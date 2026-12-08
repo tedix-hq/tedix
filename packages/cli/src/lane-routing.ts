@@ -1092,6 +1092,7 @@ interface RoutingWork {
 	excludedExecutors?: readonly string[];
 	machine?: string;
 	requiresRepository?: boolean;
+	requiresBrowser?: boolean;
 	/** A person kept this Work on its assigned tool; it never falls through. */
 	keepsTool?: boolean;
 }
@@ -1700,6 +1701,17 @@ export function routeLocalWork(
 			);
 			if (!probe.threadHost.capabilities.includes("browser-use"))
 				capabilities.delete("browser-use");
+		}
+		if (
+			work.requiresBrowser &&
+			!capabilities.has("browser-use") &&
+			!capabilities.has("computer-use") &&
+			!probe.threadHost?.capabilities.includes("browser-use")
+		) {
+			rejected.push(
+				`${route.executor}: has no browser or computer use capability`,
+			);
+			return;
 		}
 		if (work.capabilities?.some((need) => !capabilities.has(need))) {
 			rejected.push(`${route.executor}: lacks a required runner capability`);

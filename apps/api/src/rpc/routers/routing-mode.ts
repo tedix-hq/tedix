@@ -81,6 +81,7 @@ export async function resolveRoutingModeFor(
 ): Promise<
 	ResolvedRoutingMode & {
 		workTitle: string | null;
+		workVersion: number | null;
 		workLabels: { priority: string; risk: string } | null;
 	}
 > {
@@ -113,6 +114,7 @@ export async function resolveRoutingModeFor(
 			workItem: find("work_item", item?.id ?? null)?.mode,
 		}),
 		workTitle: item?.title?.slice(0, 200) ?? null,
+		workVersion: item?.version ?? null,
 		workLabels: item ? { priority: item.priority, risk: item.riskLevel } : null,
 	};
 }
@@ -329,6 +331,7 @@ const resolve = authed.resolve
 	.handler(async ({ input, context }) => {
 		const {
 			workTitle: _title,
+			workVersion: _version,
 			workLabels: _labels,
 			...resolved
 		} = await resolveRoutingModeFor(context.db, {

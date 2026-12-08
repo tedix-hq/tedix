@@ -119,7 +119,7 @@ export async function insertRoutingDecision(
 	db: DbQueryClient,
 	row: RoutingDecisionRow,
 ): Promise<void> {
-	await db.insert(routingDecisions).values(row);
+	await db.insert(routingDecisions).values(row).onConflictDoNothing();
 }
 
 export async function listRecentRoutingDecisions(

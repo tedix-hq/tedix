@@ -933,6 +933,12 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	model: DecisionModelSchema.optional().describe(
 		"Use typesafe/jev for a judgment when Clef cannot pick; otherwise Clef scores recorded outcomes",
 	),
+	stepUp: z
+		.boolean()
+		.optional()
+		.describe(
+			"Ask Clef for the strongest eligible settings after neither decider picked a route",
+		),
 	workItemId: z
 		.string()
 		.min(1)

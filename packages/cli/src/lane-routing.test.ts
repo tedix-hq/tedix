@@ -168,6 +168,29 @@ it("defaults unconfigured Devin routes to free SWE-2.1 while preserving menu cho
 });
 
 describe("local capability routing", () => {
+	it("offers Browser Work only on routes with browser or computer use", () => {
+		const policy = structuredClone(testRoutingPolicy);
+		policy.rules[0]!.routes = [
+			{ executor: "codex" },
+			{ executor: "claude-code", capabilities: ["computer-use"] },
+		];
+		expect(
+			routeLocalWork(
+				{ executor: "any-local", risk: "high", requiresBrowser: true },
+				policy,
+				available,
+				{},
+			),
+		).toMatchObject({
+			executor: "claude-code",
+			skipped: [
+				expect.stringContaining(
+					"codex: has no browser or computer use capability",
+				),
+			],
+		});
+	});
+
 	it("reroutes a capability blocker past its reporting executor and routes without the capability", () => {
 		const policy = structuredClone(testRoutingPolicy);
 		policy.rules[0]!.routes = [
@@ -1638,6 +1661,7 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 		priority: "urgent",
 		deadline: new Date(now + 30 * 60_000).toISOString(),
 		capabilities: ["browser-use", "thread-host-environment:build-mac"],
+		requiresBrowser: true,
 	};
 	expect(routeLocalWork(work, policy, probes, {}, now)).toMatchObject({
 		model: "backup/frontier",

@@ -7430,15 +7430,15 @@ describe("dispatcher admission", () => {
 		],
 		[
 			"waits after two off-menu picks",
-			["off-menu", "off-menu"],
-			["clef", "clef"],
+			["off-menu", "off-menu", "timeout", "timeout"],
+			["clef", "clef", "typesafe/jev", "step-up"],
 			null,
 		],
 		[
-			"waits when neither decider answers",
-			["timeout", "timeout"],
-			["clef", "typesafe/jev"],
-			null,
+			"steps up when neither decider answers",
+			["timeout", "timeout", "valid"],
+			["clef", "typesafe/jev", "step-up"],
+			"Clef",
 		],
 		[
 			"re-asks Jev once when it answers off-menu",
@@ -7464,12 +7464,15 @@ describe("dispatcher admission", () => {
 		config.routingConfig = routing;
 		items.splice(1);
 		const base = deps.cli!;
-		const asked: Array<{ model?: string; tools: unknown[] }> = [];
+		const asked: Array<{ model?: string; stepUp?: boolean; tools: unknown[] }> =
+			[];
+		let keepUnavailable = false;
 		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 			if (args[5] !== "choose-tool" || shadowChoice(args))
 				return base<T>(args, env);
 			const input = JSON.parse(args[args.indexOf("--input") + 1]!);
-			const reply = replies[asked.length] ?? "valid";
+			const reply =
+				replies[asked.length] ?? (keepUnavailable ? "timeout" : "valid");
 			asked.push(input);
 			const option = input.tools.find(
 				(tool: { executor: string }) => tool.executor === "opencode",
@@ -7499,7 +7502,11 @@ describe("dispatcher admission", () => {
 		};
 		const dispatcher = restart();
 		await dispatcher.tick();
-		expect(asked.map((input) => input.model ?? "clef")).toEqual([...deciders]);
+		expect(
+			asked.map((input) =>
+				input.stepUp ? "step-up" : (input.model ?? "clef"),
+			),
+		).toEqual([...deciders]);
 		for (const request of asked) expect(request.tools).toEqual(asked[0]!.tools);
 		const moves = () =>
 			events.filter(
@@ -7517,13 +7524,52 @@ describe("dispatcher admission", () => {
 			});
 		} else {
 			expect(moves()).toHaveLength(0);
-			await dispatcher.tick();
-			expect(asked).toHaveLength(deciders.length + 1);
-			expect(moves()[0]!.input).toMatchObject({
-				idleReassignment: {
-					routingPick: { decider: "Clef", executor: "opencode" },
-				},
-			});
+			const clock = spyOn(Date, "now");
+			const start = Date.now();
+			try {
+				clock.mockReturnValue(start + 60_000);
+				const restarted = restart();
+				await restarted.tick();
+				expect(asked).toHaveLength(deciders.length);
+				expect(moves()).toHaveLength(0);
+				let elapsed = 0;
+				let expectedCalls = deciders.length;
+				keepUnavailable = true;
+				for (const minutes of [5, 15, 60]) {
+					elapsed += minutes * 60_000;
+					clock.mockReturnValue(start + elapsed - 1_000);
+					await restarted.tick();
+					expect(asked).toHaveLength(expectedCalls);
+					clock.mockReturnValue(start + elapsed);
+					await restarted.tick();
+					expectedCalls += 3;
+					expect(asked).toHaveLength(expectedCalls);
+				}
+				keepUnavailable = false;
+				clock.mockReturnValue(start + elapsed + 60 * 60_000);
+				await restarted.tick();
+				expect(asked).toHaveLength(expectedCalls + 1);
+				expect(moves()[0]!.input).toMatchObject({
+					idleReassignment: {
+						routingPick: { decider: "Clef", executor: "opencode" },
+					},
+				});
+				expect(
+					events.filter(
+						(event) =>
+							event.verb === "comment" &&
+							event.args.some(
+								(arg) =>
+									arg.includes("Routing hold for revision") &&
+									arg.includes(
+										"The hold lifts when an eligible route is selected",
+									),
+							),
+					),
+				).toHaveLength(1);
+			} finally {
+				clock.mockRestore();
+			}
 		}
 	});
 

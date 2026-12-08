@@ -847,6 +847,28 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		status: "unavailable",
 		reason: "thin_data",
 	});
+	const repeatThin = () =>
+		client(context).chooseTool({
+			title: "Write a report",
+			workItemId: "scorecard-work",
+			workKind: "research",
+			tools,
+		});
+	await Promise.all([repeatThin(), repeatThin()]);
+	expect(
+		await client(context).chooseTool({
+			title: "Write an important report",
+			workItemId: "high-priority-work",
+			workKind: "research",
+			tools,
+			stepUp: true,
+		}),
+	).toMatchObject({
+		status: "ok",
+		decider: "Clef",
+		selectedModel: "claudeAgent/frontier",
+		reason: expect.stringContaining("Step-up rung"),
+	});
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Implement an important example",
@@ -915,7 +937,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(11);
+	expect(decisions).toHaveLength(12);
 	expect(decisions).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({

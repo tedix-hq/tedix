@@ -116,6 +116,36 @@ describe("scoreRoutingChoices", () => {
 		).toBeLessThan(0.05);
 	});
 
+	it("steps up to unmeasured stronger settings without reoffering a failed frontier setting", () => {
+		const weaker = { ...strong, key: "weaker", effort: "medium" };
+		const input = {
+			choices: [cheap, weaker, strong],
+			similar: [outcome(weaker, 2, 1, 0.1)],
+			sameKind: null,
+			mode: adaptive,
+			risk: "critical",
+			stepUp: true,
+		};
+		expect(
+			scoreRoutingChoices({
+				...input,
+				lastFailure: weaker,
+			}),
+		).toMatchObject({
+			chosen: strong.key,
+			escalatedFrom: expect.stringContaining("(medium)"),
+		});
+		expect(
+			scoreRoutingChoices({
+				...input,
+				lastFailure: strong,
+			}),
+		).toMatchObject({
+			chosen: null,
+			summary: expect.stringContaining("No stronger eligible settings"),
+		});
+	});
+
 	it("uses wider kind history without counting the similar cohort twice", () => {
 		const score = scoreRoutingChoices({
 			choices: [cheap, strong],

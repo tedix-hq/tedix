@@ -1150,6 +1150,13 @@ const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
  * budget, so a wait that cannot end this pass must not cost a read each pass.
  */
 const HELD_ITEM_RECHECK_MS = 5 * 60_000;
+const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
+type RoutingHold = {
+	menu: string;
+	failures: number;
+	retryAt: number;
+	noted: boolean;
+};
 /** Spreads dispatchers that wake on the same cooldown end. */
 const COOLDOWN_WAKE_JITTER_MS = 5_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
@@ -4568,6 +4575,7 @@ export class LaneDispatcher {
 	>();
 	/** Work revisions whose tool was already decided by Clef or the rules. */
 	private toolChoices?: Map<string, unknown>;
+	private routingHolds?: Map<string, RoutingHold>;
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
 	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
@@ -8012,6 +8020,7 @@ export class LaneDispatcher {
 						: undefined,
 				excludedExecutors,
 				machine: machineToolsIdentity(this.ownerEnv).machineName,
+				requiresBrowser: item.workKind === "browser",
 				requiresRepository:
 					(item.workKind !== "research" ||
 						metadata.requiresRepository !== false) &&
@@ -8749,14 +8758,30 @@ export class LaneDispatcher {
 		};
 		const live = buildOffer(this.liveOffer());
 		const { offered, candidates } = live;
+		const menu = createHash("sha256")
+			.update(
+				JSON.stringify(
+					candidates
+						.map(({ executor, settings }) =>
+							JSON.stringify([executor, settings]),
+						)
+						.sort(),
+				),
+			)
+			.digest("hex");
+		const hold = this.routingHold(item);
+		if (hold?.menu === menu && now < hold.retryAt) return null;
 		if (candidates.length === 0) {
-			await this.noteAllAtLimits(item);
+			const reason =
+				item.workKind === "browser"
+					? "No browser-capable route with eligible model settings and available capacity was offered."
+					: "No route with eligible model settings and available capacity was offered.";
+			await this.holdRouting(item, menu, reason, true);
 			return null;
 		}
 		const ask = async (
 			decider: "Clef" | "Jev",
-			tools = live.tools,
-			shadow = false,
+			{ tools = live.tools, shadow = false, stepUp = false } = {},
 		) => {
 			try {
 				return await this.call<ChooseWorkToolResult>([
@@ -8779,6 +8804,7 @@ export class LaneDispatcher {
 						tools,
 						...(decider === "Jev" ? { model: "typesafe/jev" } : {}),
 						...(shadow ? { shadow: true } : {}),
+						...(stepUp ? { stepUp: true } : {}),
 					}),
 				]);
 			} catch (error) {
@@ -8807,31 +8833,41 @@ export class LaneDispatcher {
 				: undefined;
 		const match = (answer: ChooseWorkToolResult | undefined) =>
 			matchIn(candidates, answer);
-		let decider: "Clef" | "Jev" = "Clef";
-		let answer = await ask(decider);
+		const askOnMenu = async (decider: "Clef" | "Jev") => {
+			const answer = await ask(decider);
+			if (
+				!match(answer) &&
+				(answer?.status === "ok" || answer?.reason === "off_menu")
+			) {
+				this.log(
+					"tool-choice",
+					item.id,
+					`${decider} picked outside the offered menu; asking again with the same menu`,
+				);
+				return ask(decider);
+			}
+			return answer;
+		};
+		const clef = await askOnMenu("Clef");
+		const jev = match(clef) ? undefined : await askOnMenu("Jev");
+		let answer = jev ?? clef;
 		let target = match(answer);
-		const offMenu = () =>
-			answer?.status === "ok" || answer?.reason === "off_menu";
-		if (!target && !offMenu()) {
-			decider = "Jev";
-			answer = await ask(decider);
-			target = match(answer);
-		}
-		if (!target && offMenu()) {
-			this.log(
-				"tool-choice",
-				item.id,
-				`${decider} picked outside the offered menu; asking again with the same menu`,
-			);
-			answer = await ask(decider);
+		const steppedUp = !target;
+		if (steppedUp) {
+			answer = await ask("Clef", { stepUp: true });
 			target = match(answer);
 		}
 		if (!target || !answer) {
-			this.log(
-				"tool-choice-deferred",
-				item.id,
-				`${decider} did not return an eligible route; retrying on a later pass`,
-			);
+			const reason = [
+				"Clef and Jev returned no eligible route.",
+				clef?.scoring?.summary,
+				jev?.reason,
+				answer?.scoring?.summary ??
+					"The step up to stronger settings returned no eligible route.",
+			]
+				.filter(Boolean)
+				.join(" ");
+			await this.holdRouting(item, menu, reason);
 			return null;
 		}
 		const shadow =
@@ -8859,7 +8895,11 @@ export class LaneDispatcher {
 						if (keys(all.candidates) === keys(candidates))
 							return { ...base, sameOffer: true, agrees: true };
 						const reply = all.candidates.length
-							? await ask("Clef", all.tools, true)
+							? await ask("Clef", {
+									tools: all.tools,
+									shadow: true,
+									stepUp: steppedUp,
+								})
 							: undefined;
 						const picked = matchIn(all.candidates, reply);
 						const selected = picked
@@ -8901,7 +8941,8 @@ export class LaneDispatcher {
 					? `All routes offer the same ${shadow.choices} choices as the rules`
 					: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`,
 			);
-		decider = answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
+		const decider =
+			answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
 		const { executor, settings } = target;
 		const name = `${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
 		const likely =
@@ -8994,6 +9035,70 @@ export class LaneDispatcher {
 			return null;
 		}
 	}
+	private routingHold(item: DispatchItem): RoutingHold | undefined {
+		if (!this.routingHolds) {
+			try {
+				this.routingHolds = new Map(
+					JSON.parse(
+						readFileSync(join(this.directory, "routing-holds.state"), "utf8"),
+					),
+				);
+			} catch {
+				this.routingHolds = new Map();
+			}
+		}
+		return this.routingHolds.get(toolChoiceKey(item));
+	}
+
+	private async holdRouting(
+		item: DispatchItem,
+		menu: string,
+		reason: string,
+		checkLimits = false,
+	) {
+		const previous = this.routingHold(item);
+		const key = toolChoiceKey(item);
+		const failures = Math.min(
+			(previous?.failures ?? 0) + 1,
+			ROUTING_RETRY_MINUTES.length,
+		);
+		const retryAt = Date.now() + ROUTING_RETRY_MINUTES[failures - 1]! * 60_000;
+		const hold = { menu, failures, retryAt, noted: previous?.noted ?? false };
+		const holds = this.routingHolds!;
+		holds.delete(key);
+		holds.set(key, hold);
+		if (holds.size > 1000) holds.delete(holds.keys().next().value!);
+		const prefix = `Routing hold for revision ${item.version}.`;
+		const body = `${prefix} ${reason} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
+		this.log("tool-choice-deferred", item.id, body);
+		if (!hold.noted) {
+			try {
+				const detail = await this.call<{
+					workItem?: DispatchItem;
+					comments?: WorkItemComment[];
+				}>(["work", "get", item.id, "--input", "{}"]);
+				if (detail.workItem?.version !== item.version) return;
+				if (
+					!detail.comments?.some((comment) =>
+						comment.body.startsWith(prefix),
+					) &&
+					(!checkLimits || !(await this.noteAllAtLimits(item)))
+				)
+					await this.call(["work", "comment", item.id, "--body", body]);
+				hold.noted = true;
+			} catch (error) {
+				this.log("routing-hold-note-failed", item.id, String(error));
+			}
+		}
+		try {
+			const path = join(this.directory, "routing-holds.state");
+			const temporary = `${path}.tmp`;
+			writeFileSync(temporary, JSON.stringify([...holds]), { mode: 0o600 });
+			renameSync(temporary, path);
+		} catch (error) {
+			this.log("routing-hold-save-failed", item.id, String(error));
+		}
+	}
 	/**
 	 * When every tool in a task's rule is unavailable, the task waits: it is
 	 * not failed and not retried in a loop. Say so on the task once per
@@ -9027,7 +9132,7 @@ export class LaneDispatcher {
 				this.limitNotes = new Set();
 			}
 		}
-		if (this.limitNotes.has(key)) return;
+		if (this.limitNotes.has(key)) return true;
 		this.limitNotes.add(key);
 		writeFileSync(file, JSON.stringify([...this.limitNotes].slice(-500)), {
 			mode: 0o600,
@@ -9041,6 +9146,7 @@ export class LaneDispatcher {
 			(error) => this.log("limit-note-failed", item.id, String(error)),
 		);
 		this.log("all-tools-unavailable", item.id, body);
+		return true;
 	}
 	/** A concrete assignment must match the next session's harness at admission. */
 	private async reassignRoutedWork(
@@ -9170,7 +9276,7 @@ export class LaneDispatcher {
 			(executor) => executor !== from,
 		);
 		if (
-			!(await this.chooseTool(item, undefined, eligible)) &&
+			(await this.chooseTool(item, undefined, eligible)) === false &&
 			!identityApproval
 		)
 			await this.noteAllAtLimits(item);

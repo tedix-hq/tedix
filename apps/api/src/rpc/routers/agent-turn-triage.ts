@@ -102,6 +102,7 @@ import type {
 	WorkItemKind,
 } from "@tedix/db/schema/work-items";
 import { type ClefQuestion, runClef } from "../../lib/clef";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mode";
 import {
@@ -681,26 +682,56 @@ const JEV_PICK_MODEL = "typesafe/jev";
  */
 const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
-	const offered = input.tools.map((tool) => tool.executor as string);
 	const now = Date.now();
-	const { workTitle, workLabels, ...routingMode } = await resolveRoutingModeFor(
-		context.db,
-		{
+	const { workTitle, workVersion, workLabels, ...routingMode } =
+		await resolveRoutingModeFor(context.db, {
 			organizationId,
 			workItemId: input.workItemId,
 			defaultOnSettingsError: true,
-		},
-	);
+		});
 	const answer = await decideTool(input, context, organizationId, now, {
-		offered,
 		routingMode,
 		workLabels,
 	});
 	// A shadow comparison is recorded by the runner beside its real pick.
 	if (input.shadow) return { ...answer, routingMode };
+	const reason =
+		(answer.status === "ok"
+			? (answer.reason ?? answer.evidence)
+			: ((answer.decider === "Clef" ? answer.scoring?.summary : null) ??
+				answer.reason)
+		)?.slice(0, 2_000) ?? null;
 	try {
+		// Ignore timing and load readings. Only materially different unavailable
+		// decisions for this revision belong in the routing journal.
+		const id =
+			answer.status === "unavailable" && workVersion !== null
+				? await sha256Hex(
+						JSON.stringify([
+							organizationId,
+							input.workItemId,
+							workVersion,
+							routingMode,
+							answer.model,
+							input.stepUp === true,
+							reason,
+							input.tools
+								.flatMap(
+									({ executor, menu }) =>
+										menu?.map((settings) =>
+											JSON.stringify([
+												executor,
+												settings.model,
+												runnerChoiceEffort(settings),
+											]),
+										) ?? [JSON.stringify([executor])],
+								)
+								.sort(),
+						]),
+					)
+				: crypto.randomUUID();
 		await insertRoutingDecision(context.db, {
-			id: crypto.randomUUID(),
+			id,
 			organizationId,
 			workItemId: workTitle === null ? null : (input.workItemId ?? null),
 			workTitle: workTitle ?? input.title.slice(0, 200),
@@ -713,15 +744,10 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 					answer.probabilities?.[answer.executor] ??
 					answer.confidence)
 				: null,
-			offered,
+			offered: input.tools.map((tool) => tool.executor),
 			model: answer.model,
 			latencyMs: answer.latencyMs,
-			reason:
-				(answer.status === "ok"
-					? (answer.reason ?? answer.evidence ?? null)
-					: ((answer.decider === "Clef" ? answer.scoring?.summary : null) ??
-						answer.reason)
-				)?.slice(0, 2_000) ?? null,
+			reason,
 			createdAt: new Date(now).toISOString(),
 		});
 	} catch (error) {
@@ -762,7 +788,6 @@ async function decideTool(
 		routingMode,
 		workLabels,
 	}: {
-		offered: string[];
 		routingMode: ResolvedRoutingMode;
 		workLabels: { priority: string; risk: string } | null;
 	},
@@ -779,6 +804,7 @@ async function decideTool(
 	const explorationWorkId =
 		!input.shadow &&
 		!askingJev &&
+		!input.stepUp &&
 		workLabels &&
 		(risk === "low" || risk === "medium") &&
 		routingImportance({ priority, risk }) === "routine"
@@ -993,6 +1019,7 @@ async function decideTool(
 					share: policy[0]?.policy.routing.explorationShare,
 				}
 			: undefined,
+		stepUp: input.stepUp && !askingJev,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	const model = askingJev ? JEV_PICK_MODEL : SCORED_PICK_MODEL;
