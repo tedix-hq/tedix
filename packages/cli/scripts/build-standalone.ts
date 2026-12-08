@@ -1,24 +1,17 @@
 import { execFileSync } from "node:child_process";
-import {
-	chmodSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	unlinkSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { threadHostModulePath } from "../src/thread-host";
+import { buildVersion } from "./build-version";
 
 const root = join(import.meta.dir, "..");
-const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-	version: string;
-};
+const baseVersion = buildVersion(root);
 const args = process.argv.slice(2);
 const release = args.includes("--release");
 const target = args.filter((arg) => arg !== "--release")[0];
 const version = release
-	? pkg.version
-	: `${pkg.version}+${execFileSync("git", ["rev-parse", "--short=9", "HEAD"], {
+	? baseVersion
+	: `${baseVersion}+${execFileSync("git", ["rev-parse", "--short=9", "HEAD"], {
 			cwd: root,
 			encoding: "utf8",
 		}).trim()}`;
@@ -33,7 +26,7 @@ if (runtime !== "bun" || !os || !arch) {
 const dist = join(root, "dist");
 mkdirSync(dist, { recursive: true });
 const extension = os === "windows" ? ".exe" : "";
-const outfile = join(dist, `tedix-${pkg.version}-${os}-${arch}${extension}`);
+const outfile = join(dist, `tedix-${baseVersion}-${os}-${arch}${extension}`);
 const tempDirs = [root, join(root, "../..")];
 const existingTemps = new Set(
 	tempDirs.flatMap((dir) =>

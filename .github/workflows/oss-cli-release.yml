@@ -10,49 +10,24 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   verify:
     if: github.repository == 'tedix-hq/tedix' && github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # setup-bun downloads bun from github.com/.../releases/download; a
-      # release-file outage failed every cli-v0.20.0 attempt. The pinned bun
-      # ships on npm, which `bun install` below already depends on, so this
-      # adds no new failure domain.
-      - name: Install the pinned Bun from npm
+      - name: Require certification for the exact tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="$(node -p 'require("./package.json").packageManager.match(/^bun@(.+)$/)[1]')"
-          prefix="${RUNNER_TEMP}/bun-npm"
-          for attempt in 1 2 3; do
-            if npm install --prefix "$prefix" --ignore-scripts --no-save --no-audit --no-fund "@oven/bun-linux-x64@${version}"; then
-              break
-            fi
-            echo "::warning title=Infrastructure retry::Bun npm install failed (attempt $attempt of 3); retrying"
-            if [ "$attempt" -eq 3 ]; then exit 1; fi
-            sleep $((attempt * 10))
-          done
-          bin_dir="${prefix}/node_modules/@oven/bun-linux-x64/bin"
-          test -x "${bin_dir}/bun"
-          ln -sf "${bin_dir}/bun" "${bin_dir}/bunx"
-          echo "$bin_dir" >> "$GITHUB_PATH"
-          # GITHUB_PATH applies from the next step, so check the binary itself.
-          test "$("${bin_dir}/bun" --version)" = "$version"
-      - run: bun install --frozen-lockfile
-      - name: Validate release version
-        run: |
-          VERSION=$(bun -e 'console.log(require("./packages/cli/package.json").version)')
-          test "${GITHUB_REF_NAME}" = "cli-v${VERSION}"
-      - run: bun run --cwd packages/cli test:run
-      - run: bun run --cwd packages/cli type-check
-      - run: bun run --cwd packages/cli test:protocol
-      - run: bun run --cwd packages/cli test:standalone
-      - run: bun run --cwd packages/cli test:installer
+          gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/full-suite-hourly.yml/runs" \
+            -f branch=main -f event=push -f status=success -f head_sha="$GITHUB_SHA" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+              'any(.workflow_runs[]; .head_sha == $sha and .head_branch == "main" and
+                .head_repository.full_name == $repo and .event == "push" and .conclusion == "success")'
 
   build:
     needs: verify
@@ -90,11 +65,17 @@ jobs:
           # GITHUB_PATH applies from the next step, so check the binary itself.
           test "$("${bin_dir}/bun" --version)" = "$version"
       - run: bun install --frozen-lockfile
-      - name: Validate release version
+      - name: Build the tagged version
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          VERSION=$(bun -e 'console.log(require("./packages/cli/package.json").version)')
-          test "${GITHUB_REF_NAME}" = "cli-v${VERSION}"
-      - run: bun run --cwd packages/cli build:standalone ${{ matrix.target }} --release
+          set -euo pipefail
+          export TEDIX_BUILD_CLI_VERSION="${GITHUB_REF_NAME#cli-v}"
+          bun run --cwd packages/cli build:standalone "$TARGET" --release
+          if [ "$TARGET" = bun-linux-x64 ]; then
+            binary="packages/cli/dist/tedix-${TEDIX_BUILD_CLI_VERSION}-linux-x64"
+            test "$("$binary" --version)" = "$TEDIX_BUILD_CLI_VERSION"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: tedix-${{ matrix.target }}

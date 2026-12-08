@@ -162,7 +162,7 @@ rebases onto `origin/main`, runs the pre-push checks, and retries if main moves.
 
 A user-visible CLI change needs a changeset (`bun changeset`) in the same
 commit. Do not bump the CLI version, edit its `CHANGELOG.md`, or tag a release.
-Releases are batched, at most daily; see `CONTRIBUTING.md`.
+CI cuts CLI releases from certified `main`; see `CONTRIBUTING.md`.
 
 After pushing or abandoning a change, remove your worktree and scratch files.
 Never remove a worktree used by a live session. Follow

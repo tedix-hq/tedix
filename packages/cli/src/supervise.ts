@@ -121,7 +121,7 @@ import { installNewerRelease } from "./update";
 
 export const SUPERVISE_INTERVAL_MS = 30_000;
 /** How often the supervisor looks for a new stable CLI release. */
-const CLI_UPDATE_INTERVAL_MS = 10 * 60_000;
+const CLI_UPDATE_INTERVAL_MS = 60_000;
 /** After `await-input` gave up, with a minute of grace for its last read. */
 export const CODEX_IDLE_MS = AWAIT_DRAFT_MAX_MS + 60_000;
 /** How long an open Codex window gets to take the queued message. */

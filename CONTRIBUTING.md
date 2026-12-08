@@ -110,7 +110,7 @@ Only artifacts you install carry a version:
 
 | Artifact           | Tag             | Version source                      |
 | ------------------ | --------------- | ----------------------------------- |
-| Tedix CLI          | `cli-vX.Y.Z`    | `packages/cli/package.json`         |
+| Tedix CLI          | `cli-vX.Y.Z`    | Release tag                         |
 | Tedix plugin       | `plugin-vX.Y.Z` | `plugins/tedix/plugin.json`         |
 | Source prereleases | `vX.Y.Z-beta.N` | A snapshot of `main` for evaluation |
 
@@ -118,102 +118,32 @@ The CLI and the plugin are versioned independently. Tedix Cloud services deploy
 continuously from `main`; a deployment is identified by its commit SHA, which
 the API reports on `/health`.
 
-While a version starts with `0.`, a minor release (`0.3.0`) adds a feature or
-makes a breaking change and a patch release (`0.2.1`) only fixes bugs.
+The CLI release lane plans from a successful push certification on `main`.
+If `packages/cli/` or CLI changeset notes differ from the latest stable tag,
+the next patch version identifies the exact certified commit. The release
+build takes the version from that tag. A release does not require a version
+commit or a separate Work Item.
 
-Release the CLI at most once a day. Fixes and features wait in `.changeset/`
-and ship together; release sooner only for a broken install or update, a
-security fix, or data loss. A commit that changes the CLI never edits its
-version or `CHANGELOG.md` and never tags a release. A user-visible change
-records a note instead, committed with the change (internal changes such as
-tests and refactors need none):
+A user-visible CLI change records a note in `.changeset/` in the same commit.
+Internal changes such as tests and refactors do not need a note:
 
 ```sh
-bun changeset   # pick @tedix/cli, patch or minor, one plain-language line
+bun changeset   # pick @tedix/cli and write one plain-language line
 ```
 
-To cut a CLI release, a maintainer, deliberately and not as part of a fix:
-
-Create dedicated operations Work whose accepted outcome names the release,
-and obtain a live Attempt for the push. Keep that Attempt live through both
-the version commit push and the tag push; never copy trailers from a previous
-release or finished task.
-The release commit's final paragraph must contain `Work-Item: <release work uuid>`,
-`Release-Work-Item: <same uuid>` and `Agent-Session: <admitted session>`.
-
-1. `bun changeset status` lists what is pending.
-2. `bun run release:version` bumps `packages/cli/package.json`, moves every
-   pending note into `packages/cli/CHANGELOG.md`, and runs `bun install` so
-   `bun.lock` records the new version in the same commit. Edit the new entry
-   into plain user language and add the date to its heading.
-3. Commit everything the version step changed — `packages/cli/package.json`,
-   `packages/cli/CHANGELOG.md`, the consumed `.changeset/` files, and
-   `bun.lock` — as `chore(cli): release X.Y.Z`, push, tag `cli-vX.Y.Z` on
-   that commit, and push the tag.
-4. Pushing the tag publishes the release; nobody dispatches anything. The
-   ship dispatcher in `tedix-hq/tedix-cloud-ops` waits for this repository's
-   public build of the tag ("Verify and build Tedix CLI from public source")
-   to pass, then starts its `publish-cli` run with the tag and commit.
-   That run repeats the release checks and uploads to `downloads.tedix.dev`.
-   Wait until `https://downloads.tedix.dev/releases/X.Y.Z/manifest.json`
-   exists and `https://downloads.tedix.dev/latest.json` names `X.Y.Z`,
-   usually within 30 minutes of the tag. Then look up the run once by its
-   name and record its URL with the manifest URL as release evidence:
-
-   ```sh
-   gh api 'repos/tedix-hq/tedix-cloud-ops/actions/workflows/publish-cli.yml/runs?per_page=20' \
-     --jq '.workflow_runs[] | select(.display_title == "Publish CLI cli-vX.Y.Z") | .html_url'
-   ```
-
-   A failed public build publishes nothing. Fix it in a new patch release,
-   or re-run the failed build; a passing re-run is published. If the version
-   is still missing an hour after the tag, leave that blocker on the release
-   Work instead of dispatching `publish-cli` yourself. Runner machines then
-   install the release within 10 minutes through `tedix supervise`.
+The tag build checks that the exact source already passed main certification,
+builds the standalone binaries, and checks `--version`. The private operations
+repository owns publication and its credentials. To verify publication, read
+`https://downloads.tedix.dev/releases/X.Y.Z/manifest.json` and confirm
+`https://downloads.tedix.dev/latest.json` names the released version and source.
+On a supported standalone install, `tedix supervise` checks for a new
+version every minute and supervised runners switch binaries between passes.
 
 Canonical pushes read Tedix Work and the newest Attempt before validation and
 again before sending refs. Every pushed commit must name an accepted Work
 with an unexpired running Attempt matching its session and the authenticated
-external-agent principal and current session. Personal releases use the human
-path below. Push trains group only tickets from the same session. Merge and
-bot commits have the same requirement.
-CLI version changes, release commit subjects and `cli-v` tags also require
-the dedicated operations Work and release trailer. Keep ordinary source
-changes on their own Work; the release Work covers the release cut.
-
-For a personal release, use your signed-in CLI from your own terminal, without
-an external-agent selector or owner-host agent session. Prepare the release
-candidate under existing admitted preparation Work. Give its final paragraph
-`Work-Item: <release work uuid>`, `Release-Work-Item: <same uuid>` and
-`Agent-Session: human:<same uuid>`. The human marker identifies the release
-session; the server obtains your identity from your active organization
-membership, never from a trailer, email address or Git author.
-
-Once the candidate's full commit SHA is known, admit the dedicated operations
-Work as yourself, pinning that SHA and package version:
-
-```sh
-tedix --organization <org> -w <profile> work start <release-work-uuid> \
-  --session cli:<release-work-uuid> \
-  --input '{"metadata":{"cliRelease":{"commitSha":"<full-commit-sha>","version":"X.Y.Z"}}}'
-```
-
-Keep the same `--session` on heartbeat and settlement commands. Use
-`work heartbeat <release-work-uuid> --session cli:<release-work-uuid> --watch`
-while pushing the prepared commit to main and its `cli-vX.Y.Z` tag. The hook's
-`work authorize-release` read checks the current login, newest live human
-Attempt and immutable target before and after validation. It accepts only
-that commit on main or that exact tag. A different commit, version, tag,
-human, settled Attempt or expired lease is refused. Settle the release Attempt
-after both pushes. This path requires the matching API migration, tool catalog
-sync and CLI version; unavailable authorization fails closed.
-
-The isolated integration proof uses a fictional human with an opaque user ID,
-real membership/admission handlers, the migrated database and actual disposable
-Git refs. Its CLI transport is replaced locally and source gates are checked
-in the source checkout. It does not verify production login, hosted repository
-permissions or publication. Live repository permission changes require the
-repository owner's separate decision.
+external-agent principal and current session. Push trains group only tickets
+from the same session. Merge and bot commits have the same requirement.
 
 Set `tedix.pushOrganization` and `tedix.pushWorkspace` in local Git config,
 or supply `TEDIX_PUSH_ORGANIZATION` and `TEDIX_PUSH_WORKSPACE`. The guard runs
@@ -229,9 +159,8 @@ does not prove those entry points enforce Tedix authorization.
 The CLI publishes to `downloads.tedix.dev`: `latest.json` is the stable channel
 and `beta.json` the beta channel, which alone receives prereleases. Each tagged
 CLI build publishes a `SHA256SUMS` file and a GitHub build-provenance
-attestation for every binary. A GitHub Release, with the
-[changelog](packages/cli/CHANGELOG.md) notes, is created only for a real
-release, never for an intermediate build.
+attestation for every binary. A GitHub Release is created only for a
+published version.
 
 [tedix-hq/tedix-plugins](https://github.com/tedix-hq/tedix-plugins) is the
 generated public plugin repository for every host. After tagging

@@ -7,6 +7,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { buildVersion } from "./build-version";
 
 interface PublicAsset {
 	name: string;
@@ -117,11 +118,7 @@ export function preparePublicRelease(input: {
 if (import.meta.main) {
 	const packageDir = resolve(import.meta.dir, "..");
 	const distDir = resolve(process.argv[2] ?? join(packageDir, "dist"));
-	const pkg = JSON.parse(
-		readFileSync(join(packageDir, "package.json"), "utf8"),
-	) as {
-		version: string;
-	};
+	const version = buildVersion(packageDir);
 	const sourceSha = process.argv[3] ?? process.env.GITHUB_SHA;
 	if (!sourceSha)
 		throw new Error("Source SHA argument or GITHUB_SHA is required");
@@ -129,12 +126,12 @@ if (import.meta.main) {
 		distDir,
 		packageDir,
 		sourceSha,
-		version: pkg.version,
+		version,
 	});
 	console.log(
 		JSON.stringify({
 			distDir: basename(distDir),
-			version: pkg.version,
+			version,
 			assets: result.assets.length,
 		}),
 	);

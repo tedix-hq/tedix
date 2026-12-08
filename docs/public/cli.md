@@ -450,8 +450,9 @@ with the current version. Updates fetch fresh bounded metadata, stream the
 artifact with a strict size limit, verify its size and SHA-256 hash, smoke-test
 it, and atomically replace the active macOS/Linux standalone executable under
 an exclusive install lock. One verified previous binary is retained for
-`tedix rollback`. Runners the supervisor keeps running restart onto the new
-version once their Work has finished.
+`tedix rollback`. On supported standalone installations, `tedix supervise`
+checks for updates every minute. Supervised runners switch to the new
+version between passes and keep their active Work running.
 
 Source-checkout invocations may check releases but refuse update and rollback
 mutations, so running `bun packages/cli/src/index.ts update` cannot overwrite an
