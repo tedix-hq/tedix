@@ -704,10 +704,10 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		answers: {
 			route: {
 				type: "choice" as const,
-				choice: cheapKey,
+				choice: "codex-example-low",
 				probabilities: {
-					[cheapKey]: probability,
-					[frontierKey]: 1 - probability,
+					"codex-example-low": probability,
+					"claudeagent-frontier-high": 1 - probability,
 				},
 				confidence: probability,
 			},
@@ -764,8 +764,8 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			type: "choice",
 			instructions: "Which offered route fits this Work best?",
 			criteria: {
-				[cheapKey]: "Codex for focused TypeScript changes",
-				[frontierKey]:
+				"codex-example-low": "Codex for focused TypeScript changes",
+				"claudeagent-frontier-high":
 					"thread-host with claudeAgent/frontier at high effort: Native threads",
 			},
 		},
@@ -774,17 +774,20 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	const measured = await choose();
 	expect(measured).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
-		probabilities: clefAnswer(0.55).answers.route.probabilities,
+		probabilities: { [cheapKey]: 0.55, [frontierKey]: 1 - 0.55 },
 		reason:
 			"Clef unsure (0.55); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
 	});
-	judge.mockRejectedValueOnce(new Error("timed out"));
+	judge.mockImplementationOnce(async (input) => {
+		input.onUnavailable?.("rate_missing_rate");
+		return null;
+	});
 	expect(await choose()).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
 		model: "@cf/cloudflare/clef-flash",
 		probabilities: null,
 		reason:
-			"Clef unavailable; best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef unavailable (no price for clef-flash); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
 	});
 	// A provider in back-off cannot run now, so it is not offered.
 	const backedOff = await client(context).chooseTool({
@@ -846,7 +849,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		status: "ok",
 		selectedModel: "codex/example",
 		reason:
-			"Clef unavailable; default route: thread-host codex/example low, fewer than 5 results on every route.",
+			"Clef unavailable (no route answer returned); default route: thread-host codex/example low, fewer than 5 results on every route.",
 		scoring: { basis: "default_route" },
 	});
 	// The owner switches the frontier route off; an unmeasured kind of Work

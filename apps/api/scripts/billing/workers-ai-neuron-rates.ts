@@ -12,6 +12,7 @@
  *
  * `--effective-from` applies to initial publications and must be later than
  * the publish time. A correction keeps the superseded row's start.
+ * Repeat `--model <model id>` to generate only the publications being applied.
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -44,6 +45,7 @@ export interface BuildOptions {
 	accountId: string;
 	effectiveFrom: string;
 	supersedes: Record<string, { id: string; effectiveFrom: string }>;
+	modelIds?: string[];
 }
 
 export type WorkersAiRatePublication = z.input<
@@ -64,8 +66,18 @@ export function buildWorkersAiNeuronRatePublications(
 		.digest("hex");
 	const deploymentScope = JSON.stringify(["workers-ai", options.accountId]);
 	const verifiedAt = new Date(evidence.source.retrievedAt).toISOString();
-	return evidence.models
-		.filter((model) => model.publish !== "none")
+	const publishable = evidence.models.filter(
+		(model) => model.publish !== "none",
+	);
+	for (const modelId of options.modelIds ?? []) {
+		if (!publishable.some((model) => model.modelId === modelId))
+			throw new Error(`No publishable evidence for ${modelId}`);
+	}
+	return publishable
+		.filter(
+			(model) =>
+				!options.modelIds?.length || options.modelIds.includes(model.modelId),
+		)
 		.map((model) => {
 			const prior = options.supersedes[model.modelId];
 			if (model.publish === "correction" && !prior)
@@ -89,7 +101,7 @@ export function buildWorkersAiNeuronRatePublications(
 				evidenceDigest,
 				verifiedAt,
 				changeReason:
-					`Work 90547053: price Workers AI from what Cloudflare bills. Cloudflare pricing row ${model.pricingRow}: ${neurons} at $0.011 per 1,000 Neurons (11 USD micros per Neuron). ${model.note}`.slice(
+					`Cloudflare pricing row ${model.pricingRow}: ${neurons} at $0.011 per 1,000 Neurons (11 USD micros per Neuron). ${model.note}`.slice(
 						0,
 						2000,
 					),
@@ -113,6 +125,7 @@ if (import.meta.main) {
 		options: {
 			"account-id": { type: "string" },
 			"effective-from": { type: "string" },
+			model: { type: "string", multiple: true },
 			supersede: { type: "string", multiple: true, default: [] },
 		},
 	});
@@ -124,6 +137,7 @@ if (import.meta.main) {
 			accountId: values["account-id"],
 			effectiveFrom: values["effective-from"],
 			supersedes: parseSupersedes(values.supersede),
+			modelIds: values.model,
 		},
 	);
 	console.log(JSON.stringify(publications, null, "\t"));

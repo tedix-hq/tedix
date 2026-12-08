@@ -58,6 +58,8 @@ export interface JevJudgmentInput<
 	onExecutionAttempts?: (attempts: readonly KernelExecutionAttempt[]) => void;
 	reportMissingRate?: boolean;
 	reportOffMenu?: boolean;
+	/** Report the classified failure without exposing provider or billing details. */
+	onUnavailable?: (reason: string) => void;
 	/** A real Worker/DO lifetime holder; admission remains awaited. */
 	holdUsagePersistence?: (work: Promise<void>) => void;
 }
@@ -83,7 +85,12 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		signal,
 		onExecutionAttempts,
 	} = input;
-	if (!context.organizationId || signal?.aborted) return null;
+	if (!context.organizationId || signal?.aborted) {
+		input.onUnavailable?.(
+			signal?.aborted ? "aborted_or_timeout" : "missing_organization",
+		);
+		return null;
+	}
 	let admitted: KernelGatewayContext | undefined;
 	let admittedRate: (ProviderTokenRates & { id: string }) | undefined;
 	let failureReason = "transport_configuration_or_request";
@@ -288,6 +295,9 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		if (reason === "rate_missing_rate" && input.reportMissingRate)
 			throw new JevMissingRateError();
 		if (input.reportOffMenu && error instanceof JevOffMenuError) throw error;
+		input.onUnavailable?.(
+			error instanceof JevOffMenuError ? "off_menu" : reason,
+		);
 		return null;
 	}
 }

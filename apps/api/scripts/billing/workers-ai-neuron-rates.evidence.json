@@ -2,9 +2,9 @@
 	"title": "Workers AI token rates derived from Cloudflare's published Neuron table",
 	"source": {
 		"url": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
-		"retrievedAt": "2026-11-19T13:07:09Z",
-		"retrievedWith": "firecrawl scrape (markdown)",
-		"markdownSha256": "e6fa49b7e927b7c1b14e1f8a51f864d887d527f676845867a389a90318177a97",
+		"retrievedAt": "2026-12-08T21:31:24Z",
+		"retrievedWith": "firecrawl scrape --only-main-content (markdown)",
+		"markdownSha256": "dd1eacd2c542727b6f607c81aff95b7dd39a0e8abbf40ca487933751032667d6",
 		"usdPerThousandNeurons": 0.011,
 		"freeNeuronsPerDay": 10000,
 		"freeAllocationNote": "The daily free allocation is an account-level discount on Cloudflare's invoice. It is not part of any per-call rate, so governed rates price every Neuron."
@@ -56,6 +56,16 @@
 			"note": "AI Gateway's reported cost for 5-19 Nov 2026 matches these Neurons exactly (114,865 input + 91,136 output tokens = $0.1086)."
 		},
 		{
+			"modelId": "@cf/cloudflare/clef",
+			"pricingRow": "@cf/cloudflare/clef",
+			"inputNeuronsPerMillion": 21818,
+			"cachedInputNeuronsPerMillion": null,
+			"outputNeuronsPerMillion": 0,
+			"listedUsdPerMillion": { "input": 0.24 },
+			"publish": "initial",
+			"note": "Work 2c8229d0: Cloudflare prices only input tokens, at 21,818 Neurons per million ($0.239998/M)."
+		},
+		{
 			"modelId": "@cf/cloudflare/clef-flash",
 			"pricingRow": "@cf/cloudflare/clef-flash",
 			"inputNeuronsPerMillion": 3455,
@@ -63,7 +73,7 @@
 			"outputNeuronsPerMillion": 0,
 			"listedUsdPerMillion": { "input": 0.038 },
 			"publish": "initial",
-			"note": "Clef responses carry usage.input_tokens and usage.output_tokens directly; output tokens cost 0 Neurons and input tokens cost 3,455 Neurons per million ($0.038005/M)."
+			"note": "Work 2c8229d0: Cloudflare prices only input tokens, at 3,455 Neurons per million ($0.038005/M)."
 		}
 	],
 	"reconciliation": {
@@ -71,7 +81,7 @@
 		"cloudflareNeurons": 9501283,
 		"cloudflareBilledUsd": 101.112,
 		"ledgerNeuronsFromCallTokens": 9507687,
-		"ledgerNeuronsNote": "All Workers AI calls in tedi_call_costs (every model above except clef-flash), recomputed from their input, cached-input and output tokens with these Neuron rows. Within 0.07% of Cloudflare.",
+		"ledgerNeuronsNote": "All Workers AI calls in tedi_call_costs for the four models other than Clef and Clef Flash, recomputed from their input, cached-input and output tokens with these Neuron rows. Within 0.07% of Cloudflare.",
 		"billedUsdNote": "Cloudflare's $101.11 is 9.19M billable Neurons x $0.011 / 1,000, after the free allocation; 6 Nov shows 224,356 Neurons billed at $0.",
 		"gapExplanation": "The ledger's larger 5-19 Nov total is not over-counting. Cloudflare's billable usage has no 5 Nov row for this account and had not yet posted 18-19 Nov ($98.85 in the ledger) when the $101.11 was read."
 	}

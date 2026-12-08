@@ -662,6 +662,21 @@ const JEV_PICK_MODEL = "typesafe/jev";
 const CLEF_ROUTE_TIMEOUT_MS = 1_500;
 const CLEF_ROUTE_MIN_PROBABILITY = 0.6;
 
+function clefUnavailableReason(code: string) {
+	switch (code) {
+		case "rate_missing_rate":
+			return "no price for clef-flash";
+		case "aborted_or_timeout":
+			return "request timed out or was cancelled";
+		case "off_menu":
+			return "provider picked an unoffered route";
+		case "transport_configuration_or_request":
+			return "request or transport configuration failed";
+		default:
+			return code.replaceAll("_", " ");
+	}
+}
+
 /** Clef judges fit among runnable routes; the measured picker supplies the fallback. */
 const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
@@ -1061,16 +1076,38 @@ async function decideTool(
 				: `Waiting for the previous route, ${routeLabel(previousRoute)}, to be available for this retry.`;
 		} else if (!keepRoute && scoring.choices.length >= 2) {
 			model = CLEF_FLASH_MODEL;
+			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(
-				scoring.choices.map((choice) => [
-					choice.key,
-					describeOfferedRoute(
-						choice,
-						choices.get(choice.key)!.tool.strengths,
-						profile.routeDescriptions?.[choice.key],
-					),
-				]),
+				scoring.choices.map((choice) => {
+					// A thread-host model path already starts with the runner name.
+					const name =
+						choice.tool === "thread-host" && choice.model?.includes("/")
+							? choice.model
+							: [choice.tool, choice.model].filter(Boolean).join("-");
+					const base =
+						[name, choice.effort]
+							.filter(Boolean)
+							.join("-")
+							.toLowerCase()
+							.replace(/[^a-z0-9.]+/g, "-")
+							.replace(/^[.-]+/, "")
+							.slice(0, 60)
+							.replace(/[.-]+$/, "") || choice.tool;
+					let slug = base;
+					for (let suffix = 2; routeBySlug.has(slug); suffix++)
+						slug = `${base}-${suffix}`;
+					routeBySlug.set(slug, choice);
+					return [
+						slug,
+						describeOfferedRoute(
+							choice,
+							choices.get(choice.key)!.tool.strengths,
+							profile.routeDescriptions?.[choice.key],
+						),
+					];
+				}),
 			);
+			let unavailable = "no route answer returned";
 			const judgment = await executeJevJudgment({
 				db: context.db,
 				env: context.env,
@@ -1095,26 +1132,36 @@ async function decideTool(
 				model: CLEF_FLASH_MODEL,
 				transport: "cloudflare",
 				timeoutMs: CLEF_ROUTE_TIMEOUT_MS,
+				onUnavailable: (code) => {
+					unavailable = clefUnavailableReason(code);
+				},
 				holdUsagePersistence: context.waitUntil,
 				source: "system:work-tool-choice",
 				billingSource: "system",
 				sessionType: "kernel",
-			}).catch(() => null);
+			}).catch(() => {
+				unavailable = "judgment execution failed";
+				return null;
+			});
 			const answer = judgment?.answers.route;
-			const selected =
-				answer &&
-				scoring.choices.find((choice) => choice.key === answer.choice);
+			const selected = answer && routeBySlug.get(answer.choice);
 			if (answer && selected) {
-				probabilities = answer.probabilities;
-				const probability = probabilities[selected.key]!;
+				probabilities = Object.fromEntries(
+					Array.from(routeBySlug, ([slug, route]) => [
+						route.key,
+						answer.probabilities[slug]!,
+					]),
+				);
+				const probability = answer.probabilities[answer.choice]!;
 				if (probability >= CLEF_ROUTE_MIN_PROBABILITY) {
 					picked = selected.key;
-					reason = `Clef: ${criteria[selected.key]} fits (${probability.toFixed(2)}); ${scoring.summary}.`;
+					reason = `Clef: ${criteria[answer.choice]} fits (${probability.toFixed(2)}); ${scoring.summary}.`;
 				} else {
 					reason = `Clef unsure (${probability.toFixed(2)}); ${scoring.summary}.`;
 				}
 			} else {
-				reason = `Clef unavailable; ${scoring.summary}.`;
+				const cause = answer ? clefUnavailableReason("off_menu") : unavailable;
+				reason = `Clef unavailable (${cause}); ${scoring.summary}.`;
 			}
 		}
 	}

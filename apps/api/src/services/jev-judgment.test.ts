@@ -23,16 +23,9 @@ vi.mock("@tedix/db/queries/organizations", () => ({
 vi.mock("@tedix/db/queries/tedi-usage", () => ({
 	insertCallCosts: mocks.insert,
 }));
-vi.mock("@tedix/workers-ai/jev", () => ({
+vi.mock("@tedix/workers-ai/jev", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/workers-ai/jev")>()),
 	callJev: mocks.call,
-	JevResponseError: class extends Error {
-		constructor(
-			message: string,
-			readonly usage?: { input_tokens: number; output_tokens: number },
-		) {
-			super(message);
-		}
-	},
 }));
 vi.mock(
 	"../rpc/routers/kernel/billing-reservation",
@@ -166,7 +159,9 @@ describe("shared Jev execution", () => {
 			status: "unpriced",
 			reason: "missing_rate",
 		});
-		expect(await execute()).toBeNull();
+		const onUnavailable = vi.fn();
+		expect(await execute({ onUnavailable })).toBeNull();
+		expect(onUnavailable).toHaveBeenCalledWith("rate_missing_rate");
 		expect(warn.mock.calls[0]![0]).toBe(
 			"[jev-judgment] judgment unavailable reason=rate_missing_rate",
 		);
