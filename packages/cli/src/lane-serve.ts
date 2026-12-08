@@ -5561,6 +5561,16 @@ export class LaneDispatcher {
 				),
 			);
 		};
+		const deferItemRead = (
+			item: DispatchItem,
+			event: string,
+			error: unknown,
+			retryAt?: number,
+		) => {
+			const reason = String(error);
+			observeSkip(item, reason, retryAt);
+			this.log(event, item.id, reason);
+		};
 		if (this.stopping || (await this.deps.darkWake())) {
 			this.log("deferred", undefined, "Stopping or macOS dark wake");
 			return;
@@ -5758,6 +5768,11 @@ export class LaneDispatcher {
 			});
 			this.attemptQuota.set(key, samples);
 		}
+		const holdOrphan = (row: Receipt, error: unknown) => {
+			const reason = String(error);
+			blockers.set(row.itemId, reason);
+			this.log("orphan-recovery-deferred", row.itemId, reason);
+		};
 		for (const row of retained) {
 			if (hasSettledOutcome(row)) continue;
 			if (
@@ -5769,7 +5784,7 @@ export class LaneDispatcher {
 				row.executorKey &&
 				!this.running.has(row.itemId)
 			) {
-				await this.recoverOrphan(row);
+				await this.recoverOrphan(row).catch((error) => holdOrphan(row, error));
 				continue;
 			}
 			const orphanKey = `orphan:${row.itemId}:${row.attemptId}`;
@@ -5796,7 +5811,8 @@ export class LaneDispatcher {
 					row.itemId,
 					"--input",
 					JSON.stringify({ limit: 100 }),
-				]);
+				]).catch((error) => holdOrphan(row, error));
+				if (!history) continue;
 				const attempt = history.data.find(
 					(attempt) => attempt.id === row.attemptId,
 				);
@@ -6072,7 +6088,16 @@ export class LaneDispatcher {
 					const detail = await this.call<{
 						workItem: DispatchItem;
 						comments: WorkItemComment[];
-					}>(["work", "get", item.id, "--input", "{}"]);
+					}>(["work", "get", item.id, "--input", "{}"]).catch((error) => {
+						this.holdRecheck(heldKey);
+						deferItemRead(
+							item,
+							"delegation-read-deferred",
+							error,
+							this.recheckAfter.get(heldKey),
+						);
+					});
+					if (!detail) continue;
 					current = { ...item, ...detail.workItem };
 					reason = dispatchSkip(
 						current,
@@ -6146,9 +6171,14 @@ export class LaneDispatcher {
 					this.log("waiting-on-user", item.id, reason);
 					continue;
 				}
-				const previous = existsSync(this.path(item))
-					? readReceipt(this.path(item))
-					: undefined;
+				let previous: Receipt | undefined;
+				try {
+					if (existsSync(this.path(item)))
+						previous = readReceipt(this.path(item));
+				} catch (error) {
+					deferItemRead(item, "receipt-read-deferred", error);
+					continue;
+				}
 				const identityApproval =
 					typeof assigned === "string"
 						? this.identityApproval(assigned)
@@ -6248,26 +6278,21 @@ export class LaneDispatcher {
 						continue;
 					}
 					this.holdRecheck(key);
-					const session = previous.session;
 					const readiness = await this.call<{
 						ready: boolean;
 						reasons: Array<{ detail: string }>;
 					}>(
 						["work", "readiness", item.id],
-						session,
+						previous.session,
 						previous.executorKey,
-					).catch((error: unknown) => {
-						const message = `Agent-Session "${session}" has not been started.`;
-						if (
-							!session ||
-							!(error instanceof Error) ||
-							(!error.message.includes(message) &&
-								!error.message.includes(JSON.stringify(message).slice(1, -1)))
-						)
-							throw error;
-						observeSkip(item, message, this.recheckAfter.get(key));
-						this.log("retained-readiness-deferred", item.id, message);
-					});
+					).catch((error) =>
+						deferItemRead(
+							item,
+							"retained-readiness-deferred",
+							error,
+							this.recheckAfter.get(key),
+						),
+					);
 					if (!readiness) continue;
 					if (!readiness.ready) {
 						observeSkip(
@@ -6355,12 +6380,26 @@ export class LaneDispatcher {
 						decision.kind === "approval" &&
 						decision.requestId === previous.approvalWait.id;
 					if (!approved) {
-						if (Date.now() < (previous.recheckAt ?? 0)) continue;
+						const key = `approval-wait:${item.id}:${item.version}`;
+						if (
+							Date.now() <
+							Math.max(previous.recheckAt ?? 0, this.recheckAfter.get(key) ?? 0)
+						)
+							continue;
 						const readiness = await this.call<{ ready: boolean }>(
 							["work", "readiness", item.id],
 							previous.session,
 							previous.executorKey,
-						);
+						).catch((error) => {
+							this.holdRecheck(key, Date.now() + 60_000);
+							deferItemRead(
+								item,
+								"retained-readiness-deferred",
+								error,
+								this.recheckAfter.get(key),
+							);
+						});
+						if (!readiness) continue;
 						if (!readiness.ready) {
 							previous.recheckAt = Date.now() + 60_000;
 							this.save(this.path(item), previous);
@@ -6406,7 +6445,16 @@ export class LaneDispatcher {
 						const readiness = await this.call<{
 							ready: boolean;
 							gates?: Array<{ gate: string; evaluation: string }>;
-						}>(["work", "readiness", item.id]);
+						}>(["work", "readiness", item.id]).catch((error) => {
+							this.holdRecheck(key, previous.recheckAt);
+							deferItemRead(
+								item,
+								"readiness-deferred",
+								error,
+								this.recheckAfter.get(key),
+							);
+						});
+						if (!readiness) continue;
 						// Only canonical readiness can release a saved wait after a
 						// dependency or approval change; a restart is not a change.
 						if (
@@ -6560,9 +6608,12 @@ export class LaneDispatcher {
 						["work", "readiness", item.id],
 						previous.session,
 						previous.executorKey,
-					).catch(() => undefined);
+					).catch((error) =>
+						deferItemRead(item, "retained-readiness-deferred", error),
+					);
+					if (!readiness) continue;
 					const missing =
-						readiness?.ready === false &&
+						readiness.ready === false &&
 						Array.isArray(readiness.reasons) &&
 						missingExecutorCapability(readiness.reasons);
 					if (missing) {

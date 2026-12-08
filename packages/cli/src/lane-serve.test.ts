@@ -16011,55 +16011,74 @@ describe("structured dispatcher outcomes", () => {
 			).toHaveLength(1);
 		},
 	);
-	it("admits the next candidate in the same pass when a retained session is missing", async () => {
-		const f = fixture();
-		f.items.splice(2);
-		const [retained, next] = f.items as [DispatchItem, DispatchItem];
-		const session = "thread-host:fictional-missing-retained-session";
-		const executorKey = "session:fictional-retained";
-		const path = join(f.dir, `${retained.id}-${retained.version}.json`);
-		const receipt = JSON.stringify({
-			itemId: retained.id,
-			version: retained.version,
-			phase: "deferred",
-			sharedDeferral: true,
-			session,
-			executorKey,
-		});
-		writeFileSync(path, receipt);
-		const cli = f.deps.cli!;
-		let rechecks = 0;
-		f.deps.cli = async (args, ...rest) => {
-			if (args[5] === "readiness" && args[6] === retained.id) {
-				expect(rest[0]?.TEDIX_AGENT_SESSION).toBe(session);
-				expect(rest[0]?.TEDIX_EXTERNAL_AGENT).toBe(executorKey);
-				rechecks++;
-				const message = `Agent-Session "${session}" has not been started.`;
-				throw new Error(
-					`Tedix CLI read failed (exit 1): ${JSON.stringify({ message, reason: "WORK_ERROR" })}`,
+	it.each([
+		{ wait: "shared deferral", missingSession: true },
+		{ wait: "approval wait", missingSession: true },
+		{ wait: "shared deferral", missingSession: false },
+	])(
+		"admits the next candidate after a failed $wait read (missing session: $missingSession)",
+		async ({ wait, missingSession }) => {
+			const f = fixture();
+			f.items.splice(2);
+			const [retained, next] = f.items as [DispatchItem, DispatchItem];
+			const session = "thread-host:fictional-missing-retained-session";
+			const executorKey = "session:fictional-retained";
+			const path = join(f.dir, `${retained.id}-${retained.version}.json`);
+			const receipt = JSON.stringify({
+				itemId: retained.id,
+				version: retained.version,
+				phase: "deferred",
+				...(wait === "approval wait"
+					? {
+							outcome: "cancelled",
+							approvalWait: {
+								id: "77777777-7777-4777-8777-777777777777",
+								expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+							},
+						}
+					: { sharedDeferral: true }),
+				session,
+				executorKey,
+			});
+			writeFileSync(path, receipt);
+			const cli = f.deps.cli!;
+			let rechecks = 0;
+			f.deps.cli = async (args, ...rest) => {
+				if (args[5] === "readiness" && args[6] === retained.id) {
+					expect(rest[0]?.TEDIX_AGENT_SESSION).toBe(session);
+					expect(rest[0]?.TEDIX_EXTERNAL_AGENT).toBe(executorKey);
+					rechecks++;
+					const message = missingSession
+						? `Agent-Session "${session}" has not been started.`
+						: "Readiness unavailable for this Work Item";
+					throw new Error(
+						`Tedix CLI read failed (exit 1): ${JSON.stringify({ message, reason: "WORK_ERROR" })}`,
+					);
+				}
+				return cli(args, ...rest);
+			};
+			const dispatcher = f.restart();
+			try {
+				await dispatcher.tick();
+				await until(() => f.releases.length === 1);
+				expect(rechecks).toBe(1);
+				expect(
+					f.events
+						.filter(
+							(event) => event.verb === "start" && event.args[4] === "work",
+						)
+						.map((event) => event.args[6]),
+				).toEqual([next.id]);
+				expect(readFileSync(path, "utf8")).toBe(receipt);
+				expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+					"retained-readiness-deferred",
 				);
+			} finally {
+				for (const release of f.releases) release();
+				await dispatcher.drain();
 			}
-			return cli(args, ...rest);
-		};
-		const dispatcher = f.restart();
-		try {
-			await dispatcher.tick();
-			await until(() => f.releases.length === 1);
-			expect(rechecks).toBe(1);
-			expect(
-				f.events
-					.filter((event) => event.verb === "start" && event.args[4] === "work")
-					.map((event) => event.args[6]),
-			).toEqual([next.id]);
-			expect(readFileSync(path, "utf8")).toBe(receipt);
-			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
-				"retained-readiness-deferred",
-			);
-		} finally {
-			for (const release of f.releases) release();
-			await dispatcher.drain();
-		}
-	});
+		},
+	);
 
 	it("records a deferred run's not-before date as the Work's start date, once, and starts nothing earlier", async () => {
 		const f = fixture();
