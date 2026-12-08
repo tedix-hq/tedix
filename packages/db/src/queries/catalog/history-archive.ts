@@ -104,6 +104,7 @@ export async function copyCompletedCatalogSyncLogs(
 			const found = await partition
 				.select({ id: archive.id })
 				.from(archive)
+				// bound-params: ids come from one batch of at most 8 rows.
 				.where(inArray(archive.id, ids));
 			for (const { id } of found) elsewhere.add(id);
 		}
@@ -115,6 +116,7 @@ export async function copyCompletedCatalogSyncLogs(
 			const copied = await store
 				.select()
 				.from(archive)
+				// bound-params: ids come from one batch of at most 8 rows.
 				.where(inArray(archive.id, ids))
 				.orderBy(asc(archive.startedAt), asc(archive.id));
 			const expected = batch.filter(({ id }) =>
@@ -184,6 +186,7 @@ export async function copyCatalogHealthHistory(
 			const found = await partition
 				.select({ id: archive.id })
 				.from(archive)
+				// bound-params: ids come from one batch of at most 8 rows.
 				.where(inArray(archive.id, ids));
 			for (const { id } of found) elsewhere.add(id);
 		}
@@ -195,6 +198,7 @@ export async function copyCatalogHealthHistory(
 			const copied = await store
 				.select()
 				.from(archive)
+				// bound-params: ids come from one batch of at most 8 rows.
 				.where(inArray(archive.id, ids))
 				.orderBy(asc(archive.checkedAt), asc(archive.id));
 			const expected = batch.filter(({ id }) =>
