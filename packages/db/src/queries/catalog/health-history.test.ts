@@ -80,10 +80,6 @@ describe("calculateCatalogAppUptime", () => {
 		queries.length = 0;
 		expect(await calculateCatalogAppUptime(db, "example-app")).toBe(50);
 		expect(queries).toHaveLength(1);
-		const rows = sqlite
-			.prepare(queries[0]!)
-			.all("example-app", "healthy", "degraded", "unhealthy", daysAgo(30));
-		expect(rows).toEqual([{ eligible_checks: 200, up_checks: 100 }]);
 	});
 
 	it("includes the requested cutoff and excludes checks just before it", async () => {

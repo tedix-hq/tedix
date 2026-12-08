@@ -56,31 +56,33 @@ export async function calculateCatalogAppUptime(
 	days: number = 30,
 ): Promise<number | null> {
 	const appCatalogHealthHistory = coreTable(db, schemaAppCatalogHealthHistory);
-	const conditions = [
-		eq(appCatalogHealthHistory.catalogAppId, catalogAppId),
+	const cutoffIso = days
+		? new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+		: null;
+	const eligible = and(
 		inArray(appCatalogHealthHistory.status, [
 			"healthy",
 			"degraded",
 			"unhealthy",
 		]),
-	];
-	if (days) {
-		const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
-		conditions.push(
-			gte(appCatalogHealthHistory.checkedAt, cutoff.toISOString()),
-		);
-	}
+		cutoffIso ? gte(appCatalogHealthHistory.checkedAt, cutoffIso) : undefined,
+	);
 
+	// Totals and the oldest core row come from one statement, so retention
+	// deleting a copied row cannot fall between them and double count a check.
 	const [totals] = await db
 		.select({
-			eligibleChecks: count().as("eligible_checks"),
+			eligibleChecks: sql<number>`count(case when ${eligible} then 1 end)`.as(
+				"eligible_checks",
+			),
 			upChecks:
-				sql<number>`count(case when ${appCatalogHealthHistory.status} in ('healthy', 'degraded') then 1 end)`.as(
+				sql<number>`count(case when ${eligible} and ${appCatalogHealthHistory.status} in ('healthy', 'degraded') then 1 end)`.as(
 					"up_checks",
 				),
+			oldestCheckedAt: min(appCatalogHealthHistory.checkedAt).as("oldest"),
 		})
 		.from(appCatalogHealthHistory)
-		.where(and(...conditions));
+		.where(eq(appCatalogHealthHistory.catalogAppId, catalogAppId));
 
 	let eligibleChecks = Number(totals?.eligibleChecks ?? 0);
 	let upChecks = Number(totals?.upChecks ?? 0);
@@ -90,12 +92,7 @@ export async function calculateCatalogAppUptime(
 	// Counting only those avoids double counting while a copy overlaps core.
 	const partitions = catalogHistoryPartitions(db);
 	if (partitions.length) {
-		const [oldest] = await db
-			.select({
-				checkedAt: min(appCatalogHealthHistory.checkedAt).as("oldest"),
-			})
-			.from(appCatalogHealthHistory)
-			.where(eq(appCatalogHealthHistory.catalogAppId, catalogAppId));
+		const oldest = { checkedAt: totals?.oldestCheckedAt };
 		const archive = archivedCatalogHealthHistory;
 		const archiveConditions = [
 			eq(archive.catalogAppId, catalogAppId),
