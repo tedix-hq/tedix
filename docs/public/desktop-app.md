@@ -105,6 +105,11 @@ workspace opens.
 - **Chat on this Mac** opens a separate chat with a model running in Ollama
   or LM Studio. Tedix looks for models automatically. Start either app with
   a chat model if Tedix cannot find one.
+- In **On this Mac**, choose **Connect** next to **Claude Code** to give it
+  access to local workspace tools, including tools that can change files.
+  Keep Tedix open and start a new Claude Code session to use the connection.
+  Claude Code uses its own AI provider, which may receive prompts and workspace
+  content. Choose **Remove** on the same screen to remove the local connection.
 - **Connect Cloudflare** enables chat inside the demo workspace. Sign in to
   Cloudflare, pick an account with Workers AI access, and enter your AI
   Gateway name if you use one. Cloudflare may charge that account for demo

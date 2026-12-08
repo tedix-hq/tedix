@@ -1,4 +1,5 @@
 import { createRouterClient } from "@orpc/server";
+import { LOCAL_DEMO_PROJECT_ID } from "@tedix/auth/local-demo";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { bindTestContexts } from "../test-context";
 
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 	ensureOrgAndMember: vi.fn(),
 	autoProvisionFirstTedi: vi.fn(),
 	getOrganizationAggregatorGateways: vi.fn(),
+	getAppBySlugForOrg: vi.fn(),
 	ensureOrganizationUnifiedGateway: vi.fn(),
 }));
 
@@ -22,6 +24,11 @@ vi.mock("@tedix/db/queries/organization-sync", async (importOriginal) => ({
 
 vi.mock("../../lib/tedi-provisioning", () => ({
 	autoProvisionFirstTedi: mocks.autoProvisionFirstTedi,
+}));
+
+vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@tedix/db/queries/apps")>()),
+	getAppBySlugForOrg: mocks.getAppBySlugForOrg,
 }));
 
 vi.mock("@tedix/db/queries/organization-members", async (importOriginal) => ({
@@ -195,6 +202,41 @@ describe("organizations.getMyOrganization gateway assignment", () => {
 			expect.objectContaining({
 				organizationId: ORGANIZATION_ID,
 				gatewaySlug: "personal-a1b2c3d4-unified",
+			}),
+		);
+	});
+
+	it("projects tools onto the seeded local gateway, and skips a repeat projection", async () => {
+		mocks.autoProvisionFirstTedi.mockResolvedValue(null);
+		mocks.getOrganizationAggregatorGateways.mockResolvedValue(
+			new Map([
+				[ORGANIZATION_ID, { slug: "tedix-unified", customMcpDomain: null }],
+			]),
+		);
+		mocks.getAppBySlugForOrg
+			.mockResolvedValueOnce({ metadata: { mcpConfig: { codeMode: true } } })
+			.mockResolvedValueOnce({
+				metadata: { mcpConfig: { provisioningStatus: "ready" } },
+			});
+		const { organizationsContractRouter } = await import("./organizations");
+		const context = userContext();
+		context.env = {
+			...context.env,
+			ENVIRONMENT: "development",
+			DESCOPE_PROJECT_ID: LOCAL_DEMO_PROJECT_ID,
+			TEDIX_LOCAL_DEMO_ENABLED: "true",
+		} as CloudflareEnv;
+		const client = createRouterClient(organizationsContractRouter, { context });
+		await client.getMyOrganization({});
+		await client.getMyOrganization({});
+		expect(
+			mocks.ensureOrganizationUnifiedGateway,
+		).toHaveBeenCalledExactlyOnceWith(
+			expect.anything(),
+			context.env,
+			expect.objectContaining({
+				organizationId: ORGANIZATION_ID,
+				gatewaySlug: "tedix-unified",
 			}),
 		);
 	});

@@ -279,13 +279,31 @@ function localScreen(now: PanelState): Screen {
 		? agents.map((tool) => {
 				const named = namedAgentTool(tool);
 				const appId = TOOL_APPS[named.id];
+				const local = named.id === "claude" ? now.app.localClaude : undefined;
+				const configured = local?.connection === "configured";
+				const canChange = configured || local?.connection === "absent";
 				return row({
 					key: `local-app:${named.id}`,
 					icon: TOOL_ICONS[named.id] ?? "bubble",
 					image: appId && now.setup.appIcons?.[appId],
 					title: named.name,
-					sub: "Found on this Mac.",
-					control: done("Found"),
+					sub: !local
+						? "Found on this Mac. Local workspace connection is not available for this app yet."
+						: configured
+							? "Local connection saved. Open the workspace and start a new Claude Code session to use it."
+							: canChange
+								? "Give Claude Code access to the workspace on this Mac, including tools that change files."
+								: "Check the tedix-on-this-mac entry in Claude Code’s user config.",
+					control: canChange
+						? button(
+								configured ? "Remove" : "Connect",
+								"plain",
+								() => void tedixShell.localClaude(!configured),
+								Boolean(local?.working),
+							)
+						: !local && done("Found"),
+					working: local?.working,
+					failed: local?.error,
 				});
 			})
 		: [
@@ -301,7 +319,7 @@ function localScreen(now: PanelState): Screen {
 	return {
 		headline: "Tedix on this Mac",
 		sentence:
-			"Try Tedix with no account and nothing in the cloud. Your sample workspace and its files stay on this Mac.",
+			"Try the sample workspace without a Tedix account. The workspace runs on this Mac. Connected apps may send prompts and workspace content to their own AI providers.",
 		rows: [
 			heading("AI models on this Mac"),
 			...models,

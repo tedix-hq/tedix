@@ -3,7 +3,16 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { openLocalTedix, reloadLocalTedix } from "./local-mode";
 import { scanLocalModels } from "./local-model-scan";
-import { bundledLocalAvailable, removeOldRuntimes } from "./local-service";
+import {
+	bundledLocalAvailable,
+	removeOldRuntimes,
+	startBundledLocal,
+} from "./local-service";
+import {
+	configureLocalClaude,
+	localClaudeConnection,
+	prepareLocalAgentGateway,
+} from "./local-agent";
 import { openLocalModelChat } from "./local-model-window";
 import { configDir } from "./shell";
 import {
@@ -190,10 +199,13 @@ let startLink: string | undefined;
 
 /** What Settings last heard about updates, so it hears only of changes. */
 let panelUpdate = "";
+let localClaudeWorking: string | undefined;
+let localClaudeError: string | undefined;
 async function state(): Promise<PanelState> {
 	status ??= await loadStatus();
 	const update = updateView();
 	panelUpdate = `${update.kind}|${update.text}`;
+	const localWorkspace = bundledLocalAvailable();
 	return {
 		status,
 		setup: setupState(),
@@ -217,8 +229,15 @@ async function state(): Promise<PanelState> {
 			updateFailure: failure ?? fetchFailure,
 			update: { kind: update.kind, text: update.text },
 			appearance: settings().appearance ?? "system",
-			localWorkspace: bundledLocalAvailable(),
-			localModels: bundledLocalAvailable() ? await scanLocalModels() : [],
+			localWorkspace,
+			localClaude: localWorkspace
+				? {
+						connection: await localClaudeConnection(),
+						working: localClaudeWorking,
+						error: localClaudeError,
+					}
+				: undefined,
+			localModels: localWorkspace ? await scanLocalModels() : [],
 		},
 	};
 }
@@ -2708,6 +2727,42 @@ else if (process.argv.includes("--local-model")) {
 				setupWindow?.close();
 				if (name === "done-setup") return;
 				showMain();
+			}
+		});
+		ipcMain.handle("local-claude", async (event, connect: unknown) => {
+			if (
+				event.sender !== setupWindow?.webContents ||
+				event.senderFrame !== event.sender.mainFrame ||
+				!bundledLocalAvailable() ||
+				typeof connect !== "boolean" ||
+				localClaudeWorking
+			)
+				return;
+			const progress = (message: string) => {
+				localClaudeWorking = message;
+				void publish();
+			};
+			localClaudeError = undefined;
+			progress(
+				connect
+					? "Starting the local workspace…"
+					: "Removing the local connection…",
+			);
+			try {
+				if (connect) {
+					await startBundledLocal(progress);
+					progress("Connecting Claude Code to the local workspace…");
+					await prepareLocalAgentGateway();
+				}
+				await configureLocalClaude(connect);
+			} catch (error) {
+				localClaudeError =
+					error instanceof Error
+						? error.message
+						: "Could not change the local connection.";
+			} finally {
+				localClaudeWorking = undefined;
+				await publish();
 			}
 		});
 		ipcMain.handle("setup", async (event, action: SetupAction, id: unknown) => {

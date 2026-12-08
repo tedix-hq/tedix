@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, createWriteStream } from "node:fs";
+import { existsSync, createWriteStream, statSync } from "node:fs";
 import {
 	mkdir,
 	mkdtemp,
@@ -22,6 +22,15 @@ let startup: Promise<void> | undefined;
 let preparingRuntime: Promise<string> | undefined;
 const shutdown = new AbortController();
 const localData = () => join(app.getPath("userData"), "Local Workspace");
+
+function runtimeName(): string {
+	// Local Builds can carry newer workspace code without changing app version.
+	const archive = statSync(payload(), { throwIfNoEntry: false });
+	const version = `runtime-${app.getVersion()}`;
+	return archive
+		? `${version}-${archive.size}-${Math.trunc(archive.mtimeMs)}`
+		: version;
+}
 
 export type DemoProgress = (message: string) => void;
 export type DemoCloudflare = { accountId: string; gateway: string };
@@ -74,7 +83,7 @@ async function unpack(directory: string) {
  */
 export async function removeOldRuntimes(): Promise<void> {
 	const state = localData();
-	const current = `runtime-${app.getVersion()}`;
+	const current = runtimeName();
 	for (const name of await readdir(state).catch(() => []))
 		if (name.startsWith("runtime-") && name !== current) {
 			await rm(join(state, name), { recursive: true, force: true });
@@ -86,7 +95,7 @@ function prepareRuntime(): Promise<string> {
 	return (preparingRuntime ??= (async () => {
 		const state = localData();
 		await mkdir(state, { recursive: true, mode: 0o700 });
-		const current = `runtime-${app.getVersion()}`;
+		const current = runtimeName();
 		const runtime = join(state, current);
 		await unpack(runtime);
 		// Each version unpacks about 3 GB. Drop earlier versions and anything
@@ -225,7 +234,7 @@ async function start(
 		const timeout = setTimeout(() => {
 			stop(child);
 			finish(new Error("Local workspace did not finish starting"));
-		}, 300_000);
+		}, 600_000);
 		let tail = "";
 		let phase = -1;
 		const milestones = [

@@ -80,7 +80,7 @@ export class OrganizationGatewaySlugConflictError extends Error {
 	}
 }
 
-function isCredentialFreeLocalDemo(env: CloudflareEnv): boolean {
+export function isCredentialFreeLocalDemo(env: CloudflareEnv): boolean {
 	return (
 		env.ENVIRONMENT === "development" &&
 		env.DESCOPE_PROJECT_ID === "local-development-disabled" &&

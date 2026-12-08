@@ -6,6 +6,7 @@ const api: PanelApi = {
 	state: () => ipcRenderer.invoke("state"),
 	set: (index, key, value) => ipcRenderer.invoke("set", index, key, value),
 	action: (name) => ipcRenderer.invoke("action", name),
+	localClaude: (connect) => ipcRenderer.invoke("local-claude", connect),
 	setup: (action, id) => ipcRenderer.invoke("setup", action, id),
 	copy: (text) => ipcRenderer.invoke("copy", text),
 	open: (link) => ipcRenderer.invoke("open", link),

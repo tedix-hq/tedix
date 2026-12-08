@@ -6,6 +6,8 @@ import { getDescopeManagement } from "../../lib/descope-management";
 import { descopeProjectUserIdentity } from "@tedix/auth/principal-identity";
 import type { JWTPayload } from "@tedix/auth/types";
 import { getTenantId, getTenantRoles } from "@tedix/auth/types";
+import { getAppMetadataJson } from "@tedix/db/queries/app-records";
+import { getAppBySlugForOrg } from "@tedix/db/queries/apps";
 import {
 	getMemberByCanonicalUserId,
 	getMemberByUserId,
@@ -28,6 +30,7 @@ import {
 } from "../../lib/billing-settlement-mode";
 import {
 	ensureOrganizationUnifiedGateway,
+	isCredentialFreeLocalDemo,
 	OrganizationGatewaySlugConflictError,
 	renameOrganizationUnifiedGateway,
 } from "../../lib/organization-mcp-gateway";
@@ -471,7 +474,20 @@ export const getMyOrganizationContract = authedOrganizationsOs.getMyOrganization
 		const existingGateway = (
 			await getOrganizationAggregatorGateways(db, [orgResult.organization.id])
 		).get(orgResult.organization.id);
-		if (!existingGateway || defaultTediCreated) {
+		// The sample seed creates an address for chat before projecting tools.
+		const localGateway =
+			existingGateway && isCredentialFreeLocalDemo(context.env)
+				? await getAppBySlugForOrg(
+						db,
+						existingGateway.slug,
+						orgResult.organization.id,
+					)
+				: undefined;
+		const localNeedsTools =
+			localGateway != null &&
+			getAppMetadataJson(localGateway)?.mcpConfig?.provisioningStatus !==
+				"ready";
+		if (!existingGateway || defaultTediCreated || localNeedsTools) {
 			try {
 				await ensureOrganizationUnifiedGateway(db, context.env, {
 					organizationId: orgResult.organization.id,

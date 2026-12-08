@@ -1,4 +1,5 @@
 import type { CliState } from "./cli";
+import type { LocalClaudeConnection } from "./local-agent";
 import type { SetupAction, SetupState } from "./setup";
 import type { Status } from "./status";
 
@@ -39,6 +40,11 @@ export interface PanelState {
 		update: Pick<UpdateView, "kind" | "text">;
 		appearance: Appearance;
 		localWorkspace: boolean;
+		localClaude?: {
+			connection: LocalClaudeConnection;
+			working?: string;
+			error?: string;
+		};
 		/** The AI model servers looked for on this Mac, for the on-this-Mac step. */
 		localModels: { label: string; port: number; models: number }[];
 	};
@@ -99,6 +105,7 @@ export interface PanelApi {
 		value: string | boolean | undefined,
 	): Promise<void>;
 	action(name: PanelAction): Promise<void>;
+	localClaude(connect: boolean): Promise<void>;
 	/** One button of the setup checklist; `id` names the coding tool or step. */
 	setup(action: SetupAction, id?: string): Promise<void>;
 	copy(text: string): Promise<void>;
