@@ -365,6 +365,17 @@ survives a restart. Entry still starts from the shared store's identity lookup;
 an ended or revoked record here refuses it, and an unreachable store refuses
 it too. Sessions this store never saw stay with the shared lookup.
 
+The same selector also pilots one Home request family without assigning a
+workspace: a Home request, its history, and its conversation's wake entries and
+artifact references. A read copies them from the shared store, so history,
+the pending wake order and artifact access match the shared answer. Only the
+request's owner and people granted its conversation may read it; anyone else
+is refused. Acknowledging a wake entry keeps the first time, and a retry
+returns it unchanged. Artifacts whose storage is not yet verified are not
+offered, and their access envelope never leaves the shared store. The shared
+store stays the record: nothing is retired, and moving the data for good needs
+parity, a restore and the Database owner's approval.
+
 The pilot covers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
 Send `coordination_update` with `metadata: { delivery: "none" }` and no

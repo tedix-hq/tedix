@@ -50,6 +50,7 @@ import type {
 	OrganizationAuditRuntime,
 	OrganizationAuditEvent,
 } from "@tedix/db/queries/durable-sqlite/organization-log-rpc";
+import type { OrganizationHomeRuntime } from "@tedix/db/queries/durable-sqlite/organization-home-rpc";
 import { secureEqual } from "@tedix/worker-kit/request-auth";
 import type { MemoryOwnerScope } from "@tedix/api-contract/schemas/memory-graph";
 import type { MemoryOwnerAccess } from "@tedix/db/tenant-store/memory-owner";
@@ -146,6 +147,7 @@ export class InternalEntrypoint
 		OrganizationApprovalRuntime,
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
+		OrganizationHomeRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -176,7 +178,28 @@ export class InternalEntrypoint
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
 			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
+			pilotHomeRead: OrganizationHomeRuntime["organizationHomeRead"];
+			pilotHomeAckWake: OrganizationHomeRuntime["organizationHomeAckWake"];
+			pilotHomeArtifact: OrganizationHomeRuntime["organizationHomeArtifact"];
 		};
+	}
+
+	organizationHomeRead(
+		input: Parameters<OrganizationHomeRuntime["organizationHomeRead"]>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotHomeRead(input);
+	}
+
+	organizationHomeAckWake(
+		input: Parameters<OrganizationHomeRuntime["organizationHomeAckWake"]>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotHomeAckWake(input);
+	}
+
+	organizationHomeArtifact(
+		input: Parameters<OrganizationHomeRuntime["organizationHomeArtifact"]>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotHomeArtifact(input);
 	}
 
 	organizationInteractionRead(
