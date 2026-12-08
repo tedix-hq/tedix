@@ -22,6 +22,7 @@ import {
 	rotatePersonalAgentRefreshGrant,
 } from "@tedix/db/queries/personal-agent-sessions";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { createLogger } from "@tedix/worker-kit/logger";
 import { poppyAgentIdentityDocuments } from "./poppy-agent-identity";
 import {
 	POPPY_CODE_GRANT,
@@ -29,6 +30,15 @@ import {
 	POPPY_REFRESH_GRANT,
 	poppyIssuerUrl,
 } from "./poppy-issuer-config";
+
+/** Metadata-only: event names and organization IDs, never tokens or codes. */
+export const poppyIssuerLog = createLogger<{
+	organizationId: string;
+	endpoint: string;
+	code: string;
+}>({
+	component: "poppy-issuer",
+});
 
 export async function loadPoppyIssuer(
 	env: CloudflareEnv,
@@ -288,5 +298,9 @@ export async function revokePoppyToken(
 		id: grant.id,
 		generation: grant.generation,
 		now: Date.now(),
+	});
+	poppyIssuerLog.info("Poppy issuer revoked a refresh grant", {
+		event: "poppy_issuer.grant_revoked",
+		organizationId: context.organizationId,
 	});
 }

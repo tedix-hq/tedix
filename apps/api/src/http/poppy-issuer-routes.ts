@@ -196,6 +196,13 @@ export function registerPoppyIssuerRoutes(
 						error instanceof PersonalAgentAssertionFailure ||
 						error instanceof PersonalAgentGrantError
 					) {
+						const { poppyIssuerLog } = await import("../services/poppy-issuer");
+						poppyIssuerLog.warn("Poppy issuer refused a request", {
+							event: "poppy_issuer.request_refused",
+							organizationId: c.req.param("organizationId"),
+							endpoint,
+							code: error.code,
+						});
 						return oauthError(error.code);
 					}
 					throw error;

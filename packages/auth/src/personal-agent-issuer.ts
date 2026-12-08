@@ -54,18 +54,62 @@ function checkTargets(
 	}
 }
 
-async function issuerKey(
+type IssuerPurpose = "code" | "access" | "refresh" | "consent";
+
+/**
+ * Master secret(s) for the issuer. The first entry signs and seals new tokens.
+ * Later entries are previous secrets kept only so tokens issued before a
+ * rotation still verify until they expire.
+ */
+export type IssuerSecret = string | readonly string[];
+
+function secretList(secret: IssuerSecret): [string, ...string[]] {
+	const list = typeof secret === "string" ? [secret] : [...secret];
+	const [current] = list;
+	if (!current || list.some((entry) => !entry))
+		throw new Error("Poppy issuer signing secret is unavailable");
+	return list as [string, ...string[]];
+}
+
+async function issuerKeyFor(
 	secret: string,
 	issuer: string,
-	purpose: "code" | "access" | "refresh" | "consent",
+	purpose: IssuerPurpose,
 ) {
-	if (!secret) throw new Error("Poppy issuer signing secret is unavailable");
 	const key = await deriveHkdfHmacKey(secret, `tedix:poppy:${purpose}:v1`);
 	return hmacSha256(key, issuer);
 }
 
+/** The key that signs or seals new tokens. */
+async function issuerKey(
+	secret: IssuerSecret,
+	issuer: string,
+	purpose: IssuerPurpose,
+) {
+	const [current] = secretList(secret);
+	return issuerKeyFor(current, issuer, purpose);
+}
+
+/** Opens with each accepted secret in turn; rethrows the last failure. */
+async function openWithIssuerKeys<T>(
+	secret: IssuerSecret,
+	issuer: string,
+	purpose: IssuerPurpose,
+	open: (key: Uint8Array) => Promise<T>,
+): Promise<T> {
+	let failure: unknown;
+	for (const entry of secretList(secret)) {
+		try {
+			return await open(await issuerKeyFor(entry, issuer, purpose));
+		} catch (error) {
+			failure = error;
+		}
+	}
+	throw failure;
+}
+
 export async function sealPersonalAgentConsent(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: string,
 	claims: JWTPayload,
 ) {
@@ -76,23 +120,24 @@ export async function sealPersonalAgentConsent(
 }
 
 export async function openPersonalAgentConsent(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: string,
 	token: string,
 ) {
-	const key = await issuerKey(secret, issuer, "consent");
-	const result = await jwtDecrypt(token, key, {
-		issuer,
-		keyManagementAlgorithms: ["dir"],
-		contentEncryptionAlgorithms: ["A256GCM"],
-		requiredClaims: ["jti", "exp"],
-	}).catch(() => null);
+	const result = await openWithIssuerKeys(secret, issuer, "consent", (key) =>
+		jwtDecrypt(token, key, {
+			issuer,
+			keyManagementAlgorithms: ["dir"],
+			contentEncryptionAlgorithms: ["A256GCM"],
+			requiredClaims: ["jti", "exp"],
+		}),
+	).catch(() => null);
 	return result?.payload ?? null;
 }
 
 /** Called by the sign-in flow after the user approves these exact scopes. */
 export async function mintPersonalAgentAuthorizationCode(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	grant: {
 		subject: string;
@@ -121,7 +166,7 @@ export async function mintPersonalAgentAuthorizationCode(
 }
 
 export async function exchangePersonalAgentAuthorizationCode(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	input: {
 		code: string;
@@ -141,13 +186,14 @@ export async function exchangePersonalAgentAuthorizationCode(
 		throw new PersonalAgentGrantError("invalid_target");
 	checkTargets(issuer, [audience]);
 
-	const key = await issuerKey(secret, issuer.issuer, "code");
-	const grant = await jwtDecrypt(input.code, key, {
-		issuer: issuer.issuer,
-		keyManagementAlgorithms: ["dir"],
-		contentEncryptionAlgorithms: ["A256GCM"],
-		requiredClaims: ["sub", "jti", "exp"],
-	}).catch(() => {
+	const grant = await openWithIssuerKeys(secret, issuer.issuer, "code", (key) =>
+		jwtDecrypt(input.code, key, {
+			issuer: issuer.issuer,
+			keyManagementAlgorithms: ["dir"],
+			contentEncryptionAlgorithms: ["A256GCM"],
+			requiredClaims: ["sub", "jti", "exp"],
+		}),
+	).catch(() => {
 		throw new PersonalAgentGrantError("invalid_grant");
 	});
 	const {
@@ -190,7 +236,7 @@ export async function exchangePersonalAgentAuthorizationCode(
 }
 
 export async function issueInitialPersonalAgentTokens(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	{
 		claim,
@@ -221,7 +267,7 @@ interface RefreshGrant {
 }
 
 async function issuePersonalAgentTokens(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	grant: RefreshGrant,
 ) {
@@ -260,26 +306,31 @@ async function issuePersonalAgentTokens(
 }
 
 export async function readPersonalAgentRefreshToken(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	token: string,
 	clientId: string,
 ): Promise<RefreshGrant> {
-	const key = await issuerKey(secret, issuer.issuer, "refresh");
-	const { payload } = await jwtDecrypt(token, key, {
-		issuer: issuer.issuer,
-		keyManagementAlgorithms: ["dir"],
-		contentEncryptionAlgorithms: ["A256GCM"],
-		requiredClaims: [
-			"sub",
-			"aud",
-			"jti",
-			"exp",
-			"client_id",
-			"scope",
-			"generation",
-		],
-	}).catch(() => {
+	const { payload } = await openWithIssuerKeys(
+		secret,
+		issuer.issuer,
+		"refresh",
+		(key) =>
+			jwtDecrypt(token, key, {
+				issuer: issuer.issuer,
+				keyManagementAlgorithms: ["dir"],
+				contentEncryptionAlgorithms: ["A256GCM"],
+				requiredClaims: [
+					"sub",
+					"aud",
+					"jti",
+					"exp",
+					"client_id",
+					"scope",
+					"generation",
+				],
+			}),
+	).catch(() => {
 		throw new PersonalAgentGrantError("invalid_grant");
 	});
 	const { sub, aud, jti, exp, client_id, scope, generation } = payload;
@@ -306,7 +357,7 @@ export async function readPersonalAgentRefreshToken(
 }
 
 export async function exchangePersonalAgentRefreshToken(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	input: {
 		token: string;
@@ -341,21 +392,23 @@ export async function exchangePersonalAgentRefreshToken(
 }
 
 export async function verifyPersonalAgentAccessToken(
-	secret: string,
+	secret: IssuerSecret,
 	issuer: PersonalAgentIssuer,
 	expected: { token: string; resource: string; clientId?: string },
 ) {
 	checkTargets(issuer, [expected.resource]);
-	const { payload } = await jwtVerify(
-		expected.token,
-		await issuerKey(secret, issuer.issuer, "access"),
-		{
-			algorithms: ["HS256"],
-			typ: ACCESS_TYPE,
-			issuer: issuer.issuer,
-			audience: expected.resource,
-			requiredClaims: ["exp", "sub", "client_id", "scope"],
-		},
+	const { payload } = await openWithIssuerKeys(
+		secret,
+		issuer.issuer,
+		"access",
+		(key) =>
+			jwtVerify(expected.token, key, {
+				algorithms: ["HS256"],
+				typ: ACCESS_TYPE,
+				issuer: issuer.issuer,
+				audience: expected.resource,
+				requiredClaims: ["exp", "sub", "client_id", "scope"],
+			}),
 	);
 	requireGrant(
 		payload.aud === expected.resource &&
