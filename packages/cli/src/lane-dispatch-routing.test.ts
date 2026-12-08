@@ -1112,9 +1112,17 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 		}),
 	);
 	const log = spyOn(console, "log").mockImplementation(() => {});
+	const previousConfig = process.env.TEDIX_CONFIG_DIR;
+	const previousT3 = process.env.T3CODE_CLI_PATH;
 	try {
-		await runLaneRouting(["--routing-config", routingConfig, "--json"]);
+		// The listing reads machine state and probes the thread host without a route to it.
+		process.env.TEDIX_CONFIG_DIR = f.dir;
+		process.env.T3CODE_CLI_PATH = join(f.dir, "missing-thread-host-cli");
+		expect(
+			await runLaneRouting(["--routing-config", routingConfig, "--json"]),
+		).toBe(0);
 		const listing = JSON.parse(log.mock.calls[0]![0]);
+		expect(listing.routingSource).toBe("local-file");
 		expect(listing.tools).toContainEqual(
 			expect.objectContaining({
 				executor,
@@ -1123,6 +1131,10 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 		);
 	} finally {
 		log.mockRestore();
+		if (previousConfig === undefined) delete process.env.TEDIX_CONFIG_DIR;
+		else process.env.TEDIX_CONFIG_DIR = previousConfig;
+		if (previousT3 === undefined) delete process.env.T3CODE_CLI_PATH;
+		else process.env.T3CODE_CLI_PATH = previousT3;
 	}
 	expect(
 		parseServeOptions(
