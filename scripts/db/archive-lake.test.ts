@@ -206,14 +206,36 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 });
 
 test.each([
-	["retention rowid endpoints", "42-18", "cost-a", false, true],
-	["reversed rowid endpoints", "18-42", "cost-a", false, false],
-	["paced export with rowid endpoints", "42-18", "cost-a", true, false],
-	["retention key over the R2 limit", "sha256", "x".repeat(1024), false, true],
-	["digest-only key below the R2 limit", "sha256", "cost-a", false, false],
+	["retention rowid endpoints", "42-18", "cost-a", false, true, false],
+	["reversed rowid endpoints", "18-42", "cost-a", false, false, false],
+	["paced export with rowid endpoints", "42-18", "cost-a", true, false, false],
+	[
+		"retention key over the R2 limit",
+		"sha256",
+		"x".repeat(1024),
+		false,
+		true,
+		false,
+	],
+	[
+		"digest-only key below the R2 limit",
+		"sha256",
+		"cost-a",
+		false,
+		false,
+		false,
+	],
+	[
+		"ID-keyed chunk without rowids",
+		"cost-a-cost-b",
+		"cost-a",
+		false,
+		true,
+		true,
+	],
 ] as const)(
 	"archive lake validates %s",
-	async (_label, endpoints, id, paced, valid) => {
+	async (_label, endpoints, id, paced, valid, noRowid) => {
 		const owner = "org-fixture";
 		const day = "2026-01-02";
 		const rows = [
@@ -224,7 +246,7 @@ test.each([
 				org_id: owner,
 				created_at: `${day}T09:00:00Z`,
 			},
-		];
+		].map(({ __rowid, ...row }) => (noRowid ? row : { ...row, __rowid }));
 		const input = gzipSync(rows.map((row) => JSON.stringify(row)).join("\n"));
 		const prefix = paced
 			? "d1-export/v1/tedi_call_costs/LOGS_DB"
@@ -255,6 +277,13 @@ test.each([
 			});
 			const file = decodeParquet(stored.get(costs!.files[0]!.key)!);
 			expect(file.rows.map((row) => row.id)).toEqual([id, "cost-b"]);
+			if (noRowid) {
+				expect(file.rows.map((row) => row.__rowid)).toEqual([null, null]);
+				expect(costs!.files[0]).toMatchObject({
+					minRowid: null,
+					maxRowid: null,
+				});
+			}
 		} else {
 			await expect(result).rejects.toThrow(
 				"Invalid archive chunk key or endpoint IDs",

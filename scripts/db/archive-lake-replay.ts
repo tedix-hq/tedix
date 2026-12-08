@@ -42,8 +42,8 @@ const replayManifest = z.object({
 						store: z.string(),
 						archiveRows: z.int().positive(),
 						parquetRows: z.int().positive(),
-						minRowid: z.int(),
-						maxRowid: z.int(),
+						minRowid: z.int().nullable(),
+						maxRowid: z.int().nullable(),
 					}),
 				)
 				.min(1),

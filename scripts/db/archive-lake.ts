@@ -77,8 +77,8 @@ interface PartitionReceipt {
 	parquetSha256: string;
 	archiveRows: number;
 	parquetRows: number;
-	minRowid: number;
-	maxRowid: number;
+	minRowid: number | null;
+	maxRowid: number | null;
 }
 
 interface ChunkReceipt {
@@ -93,6 +93,11 @@ type Source = Pick<HistoryBucket, "get" | "list">;
 type Destination = Pick<HistoryBucket, "get" | "put" | "list"> & {
 	readJson<T>(key: string): Promise<T | null>;
 };
+
+// ID-keyed d1-archive chunks carry no __rowid; their rows are identified by id.
+function optionalRowId(row: HistoryRow): number | null {
+	return row.__rowid === undefined || row.__rowid === null ? null : rowId(row);
+}
 
 function rowId(row: HistoryRow): number {
 	const id = row.__rowid;
@@ -148,7 +153,10 @@ async function convertChunk(
 		sourceKey !== idKey &&
 		!(
 			store === "d1-archive" &&
-			(sourceKey === `${keyPrefix}${rowId(first)}-${rowId(last)}${suffix}` ||
+			((optionalRowId(first) !== null &&
+				optionalRowId(last) !== null &&
+				sourceKey ===
+					`${keyPrefix}${optionalRowId(first)}-${optionalRowId(last)}${suffix}`) ||
 				(idKey.length > 1_024 && sourceKey === `${keyPrefix}sha256${suffix}`))
 		)
 	)
@@ -156,16 +164,22 @@ async function convertChunk(
 
 	const days = new Map<string, HistoryRow[]>();
 	const rowids = new Set<number>();
+	const rowKeys = new Set<string>();
 	for (const row of rows) {
 		// Both writers file rows with no owner value under this archive owner.
 		const value = row[table.owner];
 		const rowOwner = typeof value === "string" && value ? value : "_platform";
 		if (!table.indirect && rowOwner !== owner)
 			throw new Error(`Archive tenant mismatch: ${sourceKey}`);
-		const id = rowId(row);
-		if (typeof row.id !== "string" || rowids.has(id))
+		const id = store === "d1-archive" ? optionalRowId(row) : rowId(row);
+		if (typeof row.id !== "string" || rowKeys.has(row.id))
 			throw new Error(`Invalid archive row identity: ${sourceKey}`);
-		rowids.add(id);
+		rowKeys.add(row.id);
+		if (id !== null) {
+			if (rowids.has(id))
+				throw new Error(`Invalid archive row identity: ${sourceKey}`);
+			rowids.add(id);
+		}
 		const day = rowTime(table, row)!.slice(0, 10);
 		const partition = days.get(day) ?? [];
 		partition.push(row);
@@ -204,7 +218,7 @@ async function convertChunk(
 				id: String(row.id),
 				archive_owner: owner,
 				source_store: store,
-				__rowid: rowId(row),
+				__rowid: optionalRowId(row),
 				raw_json: JSON.stringify(row),
 			};
 		});
@@ -228,15 +242,17 @@ async function convertChunk(
 			)
 		)
 			throw new Error(`Parquet read-back row mismatch: ${key}`);
-		const ids = projected.map((row) => row.__rowid);
+		const ids = projected.flatMap((row) =>
+			row.__rowid === null ? [] : [row.__rowid],
+		);
 		partitions.push({
 			day,
 			key,
 			parquetSha256,
 			archiveRows: partition.length,
 			parquetRows: decoded.length,
-			minRowid: Math.min(...ids),
-			maxRowid: Math.max(...ids),
+			minRowid: ids.length ? Math.min(...ids) : null,
+			maxRowid: ids.length ? Math.max(...ids) : null,
 		});
 	}
 	return {
