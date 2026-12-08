@@ -787,7 +787,7 @@ export function OutputsPage() {
 	};
 
 	return (
-		<Page width="lg" className="outputs-library">
+		<Page width="full" className="outputs-library">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>
@@ -844,7 +844,7 @@ export function OutputsPage() {
 					</PageActions>
 				</PageHeader>
 				<PageToolbar
-					aria-label="Output library controls"
+					aria-label="File library controls"
 					appearance="inline"
 					className="lg:flex-col lg:items-stretch"
 				>
@@ -931,7 +931,7 @@ export function OutputsPage() {
 				<ul
 					className={
 						layout === "grid"
-							? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3"
+							? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
 							: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
 					}
 				>

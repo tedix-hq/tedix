@@ -149,12 +149,19 @@ interface SidebarProviderProps extends Omit<
 	 */
 	collapsedStorageKey?: string;
 	widthStorageKey?: string;
+	/**
+	 * Start as the icon rail without touching the saved preference. A page
+	 * that needs the width (an open workspace) keeps the main navigation one
+	 * click away; expanding it lasts until the page stops asking.
+	 */
+	compact?: boolean;
 }
 
 function SidebarProvider({
 	className,
 	collapsedStorageKey,
 	widthStorageKey,
+	compact = false,
 	children,
 	resizable = false,
 	peekable = false,
@@ -171,6 +178,12 @@ function SidebarProvider({
 		collapsedStorageKey ? !readCollapsed(collapsedStorageKey) : defaultOpen,
 	);
 	const [sheetOpen, setSheetOpen] = useState(false);
+	const [compactExpanded, setCompactExpanded] = useState(false);
+	const [compactSeen, setCompactSeen] = useState(compact);
+	if (compactSeen !== compact) {
+		setCompactSeen(compact);
+		setCompactExpanded(false);
+	}
 
 	const handleOpenChange = useCallback(
 		(next: boolean) => {
@@ -180,10 +193,14 @@ function SidebarProvider({
 				setSheetOpen(next);
 				return;
 			}
+			if (compact) {
+				setCompactExpanded(next);
+				return;
+			}
 			setExpanded(next);
 			writeCollapsed(collapsedStorageKey, !next);
 		},
-		[collapsedStorageKey, mobileBreakpoint],
+		[collapsedStorageKey, compact, mobileBreakpoint],
 	);
 
 	return (
@@ -196,7 +213,7 @@ function SidebarProvider({
 			collapsible={collapsible}
 			mobileBreakpoint={mobileBreakpoint}
 			onOpenChange={handleOpenChange}
-			open={isMobile ? sheetOpen : expanded}
+			open={isMobile ? sheetOpen : compact ? compactExpanded : expanded}
 			resizable={resizable && !isMobile}
 			defaultWidth={initialWidth}
 			minWidth={OS_SIDEBAR_MIN_WIDTH}

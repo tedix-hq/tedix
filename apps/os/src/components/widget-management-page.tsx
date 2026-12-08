@@ -84,13 +84,13 @@ export function WidgetManagementPage() {
 	const context = useQuery(operationalContextQueryOptions());
 	if (context.isPending)
 		return (
-			<Page width="xl">
+			<Page width="full">
 				<LoadingArea className="h-64" />
 			</Page>
 		);
 	if (context.isError)
 		return (
-			<Page width="xl">
+			<Page width="full">
 				<LoadError
 					title="Website chat settings unavailable"
 					error={context.error}
@@ -134,13 +134,13 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 	const hasProviderInstallations = rows.length > 0;
 	if (organizationQuery.isPending)
 		return (
-			<Page width="xl">
+			<Page width="full">
 				<LoadingArea className="h-64" />
 			</Page>
 		);
 	if (organizationQuery.isError)
 		return (
-			<Page width="xl">
+			<Page width="full">
 				<LoadError
 					title="Website chat settings unavailable"
 					error={organizationQuery.error}
@@ -159,7 +159,7 @@ function WidgetManagementBody({ organizationId }: { organizationId: string }) {
 	);
 
 	return (
-		<Page width="xl">
+		<Page width="full">
 			<Tabs
 				className="gap-8"
 				value={tab}

@@ -107,7 +107,7 @@ function OutputDetail({
 
 	return (
 		<Page width="md" className="output-detail-reading">
-			<PageBack render={<Link to="/outputs" />}>All documents</PageBack>
+			<PageBack render={<Link to="/outputs" />}>All files</PageBack>
 			{detail.isPending && <LoadingArea label="Loading document" />}
 			{/* The route loader no longer gates on this read (see
 			    `prefetchOutputRoute`), so the not-found verdict is owned here: only

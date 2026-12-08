@@ -87,7 +87,7 @@ export function WorkspaceTemplateStarters({
 					Each one creates a workspace with its apps already set up.
 				</Text>
 			</div>
-			<ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
+			<ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
 				{starters.map((item) => (
 					<Surface
 						render={<li />}

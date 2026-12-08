@@ -40,11 +40,13 @@ import {
 	PageHeader,
 	PageHeading,
 	PageTitle,
+	PageDescription,
 	PageActions,
 	PageSection,
 	SectionTitle,
 	PageToolbar,
 } from "@/components/kumo/page";
+import { getOsSurface } from "@/lib/os-navigation";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Surface } from "@/components/kumo/surface";
 import {
@@ -304,6 +306,7 @@ function GitHubDocsForm({ onClose }: { onClose: () => void }) {
 
 export function SitesPage() {
 	useOsFormattingPreferences();
+	const surface = getOsSurface("sites");
 	const navigate = useNavigate();
 	const operationalContext = useOsOperationalContext();
 	const canCreateCmsSite =
@@ -344,7 +347,7 @@ export function SitesPage() {
 		},
 		onError: (error) =>
 			toast.error(
-				error instanceof Error ? error.message : "Website creation failed",
+				error instanceof Error ? error.message : "Could not create the site",
 			),
 	});
 	const createSiteForm = useZodForm({
@@ -387,10 +390,11 @@ export function SitesPage() {
 			),
 	});
 	return (
-		<Page width="xl">
+		<Page width="full">
 			<PageHeader>
 				<PageHeading>
-					<PageTitle>Sites</PageTitle>
+					<PageTitle>{surface.label}</PageTitle>
+					<PageDescription>{surface.description}</PageDescription>
 				</PageHeading>
 				<PageActions>
 					{canCreateCmsSite ? (
@@ -406,11 +410,7 @@ export function SitesPage() {
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={
-								<Button
-									size="icon"
-									variant="ghost"
-									aria-label="Website actions"
-								/>
+								<Button size="icon" variant="ghost" aria-label="Site actions" />
 							}
 						>
 							<DotsThree size={20} />

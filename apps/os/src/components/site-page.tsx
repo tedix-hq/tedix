@@ -13,6 +13,7 @@ import {
 } from "@/components/kumo/collapsible";
 import {
 	Page,
+	PageBack,
 	PageHeader,
 	PageHeading,
 	PageTitle,
@@ -190,20 +191,20 @@ export function SitePage({ siteId }: { siteId: string }) {
 	});
 	if (!site)
 		return (
-			<Page width="xl">
-				<Link to="/sites">Sites</Link>
+			<Page width="full">
+				<PageBack render={<Link to="/sites" />}>All sites</PageBack>
 				{sites.isPending ? (
 					<ListSkeleton />
 				) : sites.isError ? (
 					<LoadError
-						title="Website is unavailable"
+						title="Site is unavailable"
 						error={sites.error}
 						retrying={sites.isFetching}
 						onRetry={() => void sites.refetch()}
 					/>
 				) : (
 					<Text as="p" role="body">
-						Website not found.
+						Site not found.
 					</Text>
 				)}
 			</Page>
@@ -219,7 +220,8 @@ export function SitePage({ siteId }: { siteId: string }) {
 				)?.createdAt
 			: points.find((point) => point.id === site.activeRevisionId)?.createdAt;
 	return (
-		<Page width="xl">
+		<Page width="full">
+			<PageBack render={<Link to="/sites" />}>All sites</PageBack>
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>{site.name}</PageTitle>
@@ -286,7 +288,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 				) : null}
 			</div>
 			<Tabs defaultValue="overview">
-				<TabsList variant="line" aria-label="Website">
+				<TabsList variant="line" aria-label="Site">
 					<TabsTrigger value="overview">Overview</TabsTrigger>
 					<TabsTrigger value="versions">Versions</TabsTrigger>
 					<TabsTrigger value="domain">Domain</TabsTrigger>
@@ -549,7 +551,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 						) : (
 							<>
 								<Text role="body">
-									{site.status === "active" ? "Working" : "Website is not live"}
+									{site.status === "active" ? "Working" : "Site is not live"}
 								</Text>
 								<KumoLink
 									href={site.url}
@@ -608,8 +610,8 @@ export function SitePage({ siteId }: { siteId: string }) {
 									<PageSection>
 										<SectionTitle>Delete site</SectionTitle>
 										<Text role="body" tone="secondary">
-											Permanently delete this website and its content, images
-											and versions. Connected tool apps are kept.
+											Permanently delete this site and its content, images and
+											versions. Connected tool apps are kept.
 										</Text>
 										<div>
 											<Button
@@ -626,7 +628,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 								</>
 							) : (
 								<Text role="body" tone="secondary">
-									You need permission to manage this website's settings.
+									You need permission to manage this site's settings.
 								</Text>
 							)}
 						</PageSection>
@@ -637,7 +639,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 				open={deleteOpen}
 				onOpenChange={setDeleteOpen}
 				title={`Delete ${site.name}?`}
-				description="This permanently deletes the website's content, images, versions and editor. Connected tool apps are kept."
+				description="This permanently deletes the site's content, images, versions and editor. Connected tool apps are kept."
 				expectedName={site.slug}
 				nameLabel="Site slug"
 				confirmLabel="Delete site"

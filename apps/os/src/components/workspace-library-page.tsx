@@ -34,11 +34,13 @@ import {
 	Collection,
 	Page,
 	PageActions,
+	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageTitle,
 	PageToolbar,
 } from "@/components/kumo/page";
+import { getOsSurface } from "@/lib/os-navigation";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Link } from "@/components/kumo/link";
@@ -83,6 +85,7 @@ export function WorkspaceLibraryPage({
 	initialView?: LibraryView;
 }) {
 	const navigate = useNavigate();
+	const surface = getOsSurface("workspaces");
 	const queryClient = useQueryClient();
 	const [view, setView] = useState<LibraryView>(initialView);
 	const [search, setSearch] = useState("");
@@ -134,11 +137,12 @@ export function WorkspaceLibraryPage({
 	};
 
 	return (
-		<Page width="lg">
+		<Page width="full">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>
-						<PageTitle>Workspaces</PageTitle>
+						<PageTitle>{surface.label}</PageTitle>
+						<PageDescription>{surface.description}</PageDescription>
 					</PageHeading>
 					<PageActions>
 						<CanvasWorkspaceControls

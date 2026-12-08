@@ -380,6 +380,7 @@ export function OsShell({
 	useOsLocale();
 	const phone = useMediaQuery("(max-width: 819px)");
 	const wideWorkspace = useMediaQuery("(min-width: 1440px)");
+	const tabletWorkspace = useMediaQuery("(min-width: 960px)");
 	const mainContent = useRef<HTMLElement>(null);
 	const overflowTrigger = useRef<HTMLButtonElement>(null);
 	const [menuActions, setMenuActions] = useState<HTMLDivElement | null>(null);
@@ -420,8 +421,12 @@ export function OsShell({
 				? tenant.slug
 				: "Tedix";
 	const workspaceWorkbench = shouldUseWorkspaceWorkbench(pathname);
+	// An open workspace keeps the main navigation as an icon rail until the
+	// screen has room for the full sidebar. Phones open it from the
+	// workspace's bottom bar instead.
 	const showNavigation =
-		!settingsOpen && (!workspaceWorkbench || wideWorkspace);
+		!settingsOpen && (!workspaceWorkbench || tabletWorkspace);
+	const compactNavigation = workspaceWorkbench && !wideWorkspace;
 
 	useEffect(() => {
 		const handleShortcut = (event: KeyboardEvent) => {
@@ -456,6 +461,7 @@ export function OsShell({
 						className="os-shell"
 						collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
 						widthStorageKey="tedix-os-sidebar-width"
+						compact={compactNavigation}
 						resizable
 						peekable
 					>

@@ -1544,7 +1544,7 @@ function GalleryExplore({
 					className="grid gap-2"
 				>
 					<SectionTitle id="blueprint-featured-title">Featured</SectionTitle>
-					<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+					<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
 						{featured.map(renderCard)}
 					</ul>
 				</section>
@@ -1587,7 +1587,7 @@ function GalleryExplore({
 					</Empty>
 				)}
 			{gallery.data && visibleItems.length > 0 && (
-				<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
+				<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
 					{visibleItems.map(renderCard)}
 				</ul>
 			)}
@@ -1948,7 +1948,7 @@ export function BlueprintsPage({
 	const [showImport, setShowImport] = useState(false);
 
 	return (
-		<Page width="lg">
+		<Page width="full">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>

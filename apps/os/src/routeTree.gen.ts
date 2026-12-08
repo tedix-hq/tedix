@@ -40,7 +40,6 @@ import { Route as SessionTenantOutputsRouteImport } from './routes/_session/_ten
 import { Route as SessionTenantSkillsRouteImport } from './routes/_session/_tenant/skills'
 import { Route as SessionTenantTeamRouteImport } from './routes/_session/_tenant/team'
 import { Route as SessionTenantUsageRouteImport } from './routes/_session/_tenant/usage'
-import { Route as SessionTenantWebsitesRouteImport } from './routes/_session/_tenant/websites'
 import { Route as SessionTenantWidgetRouteImport } from './routes/_session/_tenant/widget'
 import { Route as SessionTenantWorkRouteImport } from './routes/_session/_tenant/work'
 import { Route as SessionTenantWorkspacesRouteImport } from './routes/_session/_tenant/workspaces'
@@ -252,11 +251,6 @@ const SessionTenantTeamRoute = SessionTenantTeamRouteImport.update({
 const SessionTenantUsageRoute = SessionTenantUsageRouteImport.update({
   id: '/usage',
   path: '/usage',
-  getParentRoute: () => SessionTenantRoute,
-} as any)
-const SessionTenantWebsitesRoute = SessionTenantWebsitesRouteImport.update({
-  id: '/websites',
-  path: '/websites',
   getParentRoute: () => SessionTenantRoute,
 } as any)
 const SessionTenantWidgetRoute = SessionTenantWidgetRouteImport.update({
@@ -641,7 +635,6 @@ export interface FileRoutesByFullPath {
   '/skills': typeof SessionTenantSkillsRouteWithChildren
   '/team': typeof SessionTenantTeamRoute
   '/usage': typeof SessionTenantUsageRoute
-  '/websites': typeof SessionTenantWebsitesRoute
   '/widget': typeof SessionTenantWidgetRoute
   '/work': typeof SessionTenantWorkRouteWithChildren
   '/workspaces': typeof SessionTenantWorkspacesRoute
@@ -729,7 +722,6 @@ export interface FileRoutesByTo {
   '/outputs': typeof SessionTenantOutputsRoute
   '/team': typeof SessionTenantTeamRoute
   '/usage': typeof SessionTenantUsageRoute
-  '/websites': typeof SessionTenantWebsitesRoute
   '/widget': typeof SessionTenantWidgetRoute
   '/workspaces': typeof SessionTenantWorkspacesRoute
   '/account/authorizations': typeof SessionAccountAuthorizationsRoute
@@ -820,7 +812,6 @@ export interface FileRoutesById {
   '/_session/_tenant/skills': typeof SessionTenantSkillsRouteWithChildren
   '/_session/_tenant/team': typeof SessionTenantTeamRoute
   '/_session/_tenant/usage': typeof SessionTenantUsageRoute
-  '/_session/_tenant/websites': typeof SessionTenantWebsitesRoute
   '/_session/_tenant/widget': typeof SessionTenantWidgetRoute
   '/_session/_tenant/work': typeof SessionTenantWorkRouteWithChildren
   '/_session/_tenant/workspaces': typeof SessionTenantWorkspacesRoute
@@ -913,7 +904,6 @@ export interface FileRouteTypes {
     | '/skills'
     | '/team'
     | '/usage'
-    | '/websites'
     | '/widget'
     | '/work'
     | '/workspaces'
@@ -1001,7 +991,6 @@ export interface FileRouteTypes {
     | '/outputs'
     | '/team'
     | '/usage'
-    | '/websites'
     | '/widget'
     | '/workspaces'
     | '/account/authorizations'
@@ -1091,7 +1080,6 @@ export interface FileRouteTypes {
     | '/_session/_tenant/skills'
     | '/_session/_tenant/team'
     | '/_session/_tenant/usage'
-    | '/_session/_tenant/websites'
     | '/_session/_tenant/widget'
     | '/_session/_tenant/work'
     | '/_session/_tenant/workspaces'
@@ -1383,13 +1371,6 @@ declare module '@tanstack/react-router' {
       path: '/usage'
       fullPath: '/usage'
       preLoaderRoute: typeof SessionTenantUsageRouteImport
-      parentRoute: typeof SessionTenantRoute
-    }
-    '/_session/_tenant/websites': {
-      id: '/_session/_tenant/websites'
-      path: '/websites'
-      fullPath: '/websites'
-      preLoaderRoute: typeof SessionTenantWebsitesRouteImport
       parentRoute: typeof SessionTenantRoute
     }
     '/_session/_tenant/widget': {
@@ -2058,7 +2039,6 @@ interface SessionTenantRouteChildren {
   SessionTenantSkillsRoute: typeof SessionTenantSkillsRouteWithChildren
   SessionTenantTeamRoute: typeof SessionTenantTeamRoute
   SessionTenantUsageRoute: typeof SessionTenantUsageRoute
-  SessionTenantWebsitesRoute: typeof SessionTenantWebsitesRoute
   SessionTenantWidgetRoute: typeof SessionTenantWidgetRoute
   SessionTenantWorkRoute: typeof SessionTenantWorkRouteWithChildren
   SessionTenantWorkspacesRoute: typeof SessionTenantWorkspacesRoute
@@ -2091,7 +2071,6 @@ const SessionTenantRouteChildren: SessionTenantRouteChildren = {
   SessionTenantSkillsRoute: SessionTenantSkillsRouteWithChildren,
   SessionTenantTeamRoute: SessionTenantTeamRoute,
   SessionTenantUsageRoute: SessionTenantUsageRoute,
-  SessionTenantWebsitesRoute: SessionTenantWebsitesRoute,
   SessionTenantWidgetRoute: SessionTenantWidgetRoute,
   SessionTenantWorkRoute: SessionTenantWorkRouteWithChildren,
   SessionTenantWorkspacesRoute: SessionTenantWorkspacesRoute,
