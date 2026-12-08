@@ -7853,6 +7853,48 @@
 												"minimum": 0,
 												"maximum": 10000
 											},
+											"hostedSessions": {
+												"maxItems": 100,
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"id": {
+															"type": "string",
+															"format": "uuid",
+															"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+														},
+														"priority": {
+															"type": "string",
+															"enum": [
+																"urgent",
+																"high",
+																"normal",
+																"low"
+															]
+														},
+														"title": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 200
+														},
+														"provider": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 80
+														},
+														"attemptId": {
+															"type": "string",
+															"format": "uuid",
+															"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+														}
+													},
+													"required": [
+														"id",
+														"provider"
+													]
+												}
+											},
 											"waiting": {
 												"maxItems": 3,
 												"type": "array",
@@ -11930,10 +11972,38 @@
 								"type": "string",
 								"minLength": 1,
 								"maxLength": 4000
+							},
+							"expectedHandInVersion": {
+								"not": {}
 							}
 						},
 						"required": [
 							"id"
+						]
+					},
+					{
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"format": "uuid",
+								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+							},
+							"nativeStewardCloseout": {
+								"not": {}
+							},
+							"note": {
+								"not": {}
+							},
+							"expectedHandInVersion": {
+								"type": "integer",
+								"exclusiveMinimum": 0,
+								"maximum": 9007199254740991
+							}
+						},
+						"required": [
+							"id",
+							"expectedHandInVersion"
 						]
 					},
 					{

@@ -1282,6 +1282,7 @@ export async function completeWorkItem(
 		actor: WorkActor;
 		expectedWorkItemVersion?: number;
 		completedAt?: string;
+		requirePendingHandIn?: boolean;
 		nativeStewardCloseout?: NativeStewardCloseoutFence;
 		reclassifiedImplementationAttemptId?: string;
 		/** Internal timer closeout, fenced against a changed request, policy or Attempt. */
@@ -1356,6 +1357,25 @@ export async function completeWorkItem(
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"Settle the assigned review or fix Attempt to close this Work",
+		);
+	if (
+		(params.requirePendingHandIn &&
+			(!item.handedInAt || item.reviewPolicy !== "approval")) ||
+		(!item.handedInAt &&
+			item.reviewPolicy === "approval" &&
+			item.metadata?.handInFeedback)
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Work needs a new hand-in before approval",
+		);
+	if (
+		params.requirePendingHandIn &&
+		params.expectedWorkItemVersion !== item.version
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This hand-in changed before it could be approved",
 		);
 	if (
 		item.handedInAt &&

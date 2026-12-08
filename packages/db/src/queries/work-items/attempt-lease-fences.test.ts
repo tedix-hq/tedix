@@ -25,7 +25,8 @@ import {
 } from "../../schema/work-factory";
 import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
-import { completeWorkItem } from "./crud";
+import { completeWorkItem, listWorkItemsPage } from "./crud";
+import { landedAndUnverified } from "./dependency-readiness";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interactions";
 import {
@@ -47,6 +48,7 @@ import {
 	isReviewExcludedSession,
 	openHistoricalWorkCheck,
 	recordOverdueWorkReviews,
+	sendBackWorkHandIn,
 	workReviewWaitDetail,
 } from "./hand-in";
 import {
@@ -1504,6 +1506,123 @@ describe("Work review on hand-in", () => {
 			}
 		},
 	);
+
+	it("returns a landed hand-in once without releasing dependent Work", async () => {
+		const { db, sqlite } = await fixture();
+		await db.update(workItems).set({
+			reviewPolicy: "approval",
+			reviewerType: "user",
+			reviewerId: "owner",
+			executorType: "external_agent",
+			executorId: "any-local",
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+		});
+		const { workItem: handedIn } = await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "landed_unverified",
+			settledAt: at,
+			metadata: {
+				settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+			},
+		});
+		await db.insert(workItems).values({
+			id: "dependent",
+			orgId: "org",
+			projectId: "area",
+			title: "Dependent Work",
+			disposition: "accepted",
+			riskLevel: "low",
+			admissionSpecRevision: "dependent-revision",
+			createdAt: start,
+		});
+		await db.insert(workItemRelations).values({
+			id: "dependent-edge",
+			orgId: "org",
+			fromWorkItemId: "work",
+			toWorkItemId: "dependent",
+			relationType: "blocks",
+			createdAt: start,
+		});
+		const params = {
+			reviewerId: "owner",
+			expectedVersion: handedIn.version,
+			reason: "  Add the missing receipt.  ",
+		};
+		const results = await Promise.allSettled([
+			sendBackWorkHandIn(db, handedIn, params),
+			sendBackWorkHandIn(db, handedIn, { ...params, reason: "Other reason" }),
+		]);
+		expect(
+			results.filter((result) => result.status === "fulfilled"),
+		).toHaveLength(1);
+		const winner = results.find(
+			(result) => result.status === "fulfilled",
+		)!.value;
+		expect(winner).toMatchObject({
+			disposition: "accepted",
+			reviewPolicy: "approval",
+			handedInAt: null,
+			handedInAttemptId: null,
+			reviewDueAt: null,
+			dispatchState: "ready",
+		});
+		expect(
+			(
+				await listWorkItemsPage(db, {
+					orgId: "org",
+					awaitingApprovalBy: "owner",
+				})
+			).data,
+		).toEqual([]);
+		const feedback = await db
+			.select()
+			.from(workItemComments)
+			.where(eq(workItemComments.authorId, "owner"));
+		expect(feedback.map((comment) => comment.body)).toEqual([
+			`Sent back for changes: ${(winner.metadata?.handInFeedback as { reason: string }).reason}`,
+		]);
+		expect(
+			await db
+				.select()
+				.from(workEvents)
+				.where(eq(workEvents.eventType, "work.hand_in_sent_back")),
+		).toHaveLength(1);
+		const [state] = await db
+			.select({
+				landed: landedAndUnverified(db, sql`${"org"}`, sql`${"work"}`).as(
+					"landed",
+				),
+			})
+			.from(workItems);
+		expect(state?.landed).toBe(0);
+		expect(
+			(
+				await listWorkItemsPage(db, {
+					orgId: "org",
+					executor: "any-local",
+					dispatchReadyOnly: true,
+				})
+			).data.map((item) => item.id),
+		).toContain("work");
+		expect(() =>
+			sqlite.exec(`
+			INSERT INTO work_admissions
+				(id, org_id, work_item_id, work_item_version, admission_spec_revision,
+				 executor_type, executor_id, decision, decided_at, created_at, expires_at)
+			VALUES ('dependent-admission', 'org', 'dependent', 1, 'dependent-revision',
+				'human', 'owner', 'admitted', '${start}', '${start}', '${expiry}');
+		`),
+		).toThrow("admission dependency blocked");
+		await expect(
+			completeWorkItem(db, {
+				orgId: "org",
+				workItemId: "work",
+				actor: { type: "user", id: "owner" },
+				expectedWorkItemVersion: handedIn.version,
+			}),
+		).rejects.toThrow("new hand-in");
+	});
 
 	it("honors a person's change from approval to Check", async () => {
 		const { db } = await fixture();

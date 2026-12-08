@@ -35,6 +35,7 @@ import {
 	GetWorkItemInputSchema,
 	ListWorkItemAttemptsInputSchema,
 	CompleteWorkItemInputSchema,
+	SendBackWorkHandInInputSchema,
 	LaneDispatchPlanSchema,
 	WorkPlanningLabelsSchema,
 	DelegationAutonomyFeedbackInputSchema,
@@ -1537,6 +1538,16 @@ export const workItemsContract = oc
 				summary: "Complete Work Item",
 			})
 			.input(CompleteWorkItemInputSchema)
+			.output(WorkItemSchema),
+
+		sendBackHandIn: oc
+			.route({
+				method: "POST",
+				path: "/{id}/send-back-hand-in",
+				summary: "Send a Work hand-in back to its runner",
+				tags: ["internal"],
+			})
+			.input(SendBackWorkHandInInputSchema)
 			.output(WorkItemSchema),
 
 		addComment: oc

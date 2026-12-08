@@ -131,6 +131,7 @@ export function laneRetryBackoff(db: object, now: string) {
  * Shared by readiness, admission preview and the atomic Attempt INSERT.
  * External lanes count task failures on the current Work version.
  * Other ordinary Work excludes cancellations and rejected verdicts from maxAttempts,
+ * and each reviewer send-back allows one more run,
  * preserving the retry allowance for repaired revisions. Incomplete rejected
  * runs instead count toward workDeferralWait's consecutive-failure backoff;
  * policy-managed lanes also block revision-stamped rejected verdicts.
@@ -164,7 +165,7 @@ export function workAttemptLimitAvailable(db: object) {
 					< ${workItems.maxAttempts} + (SELECT COUNT(*) FROM work_events AS grants
 						WHERE grants.org_id = ${workItems.orgId}
 						AND grants.work_item_id = ${workItems.id}
-						AND grants.event_type = 'lane.attempt_granted')
+						AND grants.event_type IN ('lane.attempt_granted', 'work.hand_in_sent_back'))
 			) END
 		)) OR (
 			${jsonType(db, workItems.metadata, ["factoryCycle"])} = 'object'

@@ -19,6 +19,7 @@ import {
 	acceptProcedure,
 	completeProcedure,
 	cancelFactoryWorkItemProcedure,
+	sendBackHandInProcedure,
 } from "./factory-lifecycle";
 import { projectsContractRouter } from "../projects";
 import { projectMetadataForUpdate } from "../../../lib/project-metadata";
@@ -183,6 +184,38 @@ describe("project member Work operators", () => {
 		sqlite.exec("UPDATE organization_members SET status='deactivated'");
 		await expect(canComplete()).resolves.toBe(false);
 	});
+	it("lets only the assigned human reviewer send back the current hand-in", async () => {
+		const { context, sqlite } = await fixture();
+		sqlite.exec(
+			"UPDATE work_items SET disposition='accepted', review_policy='approval', handed_in_at='2026-10-19', reviewer_type='user', reviewer_id='member'",
+		);
+		const input = { id, expectedHandInVersion: 1, reason: "Add a receipt." };
+		const sendBack = (caller: BaseContext) =>
+			sendBackHandInProcedure["~orpc"].handler!({
+				context: caller,
+				input,
+				path: [],
+				procedure: sendBackHandInProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			});
+		await expect(
+			sendBack({ ...context, ownerHostSessionId: "owner-host" }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		sqlite.exec("UPDATE work_items SET reviewer_id='another-person'");
+		sqlite.exec("UPDATE organization_members SET role='owner'");
+		await expect(sendBack(context)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		sqlite.exec("UPDATE work_items SET reviewer_id='member'");
+		sqlite.exec("UPDATE organization_members SET role='member'");
+		await expect(sendBack(context)).resolves.toMatchObject({
+			disposition: "accepted",
+			handedInAt: null,
+		});
+		await expect(sendBack(context)).rejects.toMatchObject({ code: "CONFLICT" });
+	});
+
 	it("reserves checked Work closeout with a note for a directly signed-in owner or admin", async () => {
 		const { context, sqlite, setGrant } = await fixture();
 		sqlite.exec(

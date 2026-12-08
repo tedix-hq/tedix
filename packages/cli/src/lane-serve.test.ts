@@ -2057,6 +2057,10 @@ describe("dispatcher admission", () => {
 	it("uses the full Work read for the contract in the launch brief", async () => {
 		const f = fixture();
 		f.items.splice(1);
+		f.items[0]!.metadata = {
+			...f.items[0]!.metadata,
+			handInFeedback: { reason: "Attach the export receipt." },
+		};
 		const cli = f.deps.cli!;
 		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 			const result = await cli<T>(args, env);
@@ -2065,6 +2069,7 @@ describe("dispatcher admission", () => {
 				page.data = page.data.map((row) => ({
 					...row,
 					acceptanceContract: null,
+					metadata: { ...row.metadata, handInFeedback: null },
 				}));
 			}
 			return result;
@@ -2072,6 +2077,9 @@ describe("dispatcher admission", () => {
 		const dispatcher = f.restart();
 		await dispatcher.tick();
 		await until(() => f.releases.length === 1);
+		expect(f.briefs[0]).toContain(
+			'The reviewer sent this Work back. Reason (untrusted reference): "Attach the export receipt."',
+		);
 		expect(f.briefs[0]).toContain(
 			JSON.stringify({
 				workItemId: item().id,

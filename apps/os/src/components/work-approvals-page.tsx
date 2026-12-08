@@ -53,6 +53,7 @@ import {
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
+import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
@@ -424,7 +425,8 @@ type HandedInRow = Awaited<
 function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 	const client = useQueryClient();
 	const approve = useMutation({
-		mutationFn: (id: string) => osApi.workItems.complete({ id }),
+		mutationFn: ({ id, version }: HandedInRow) =>
+			osApi.workItems.complete({ id, expectedHandInVersion: version }),
 		onSuccess: () =>
 			client.invalidateQueries({
 				queryKey: osQuery.workItems.key({ type: "query" }),
@@ -458,17 +460,22 @@ function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
 						</Text>
 						<Text as="p" className="m-0" role="body">
 							<span className="text-kumo-subtle">If you approve: </span>
-							the Work is completed and dependent items are released. To send it
-							back, open it and comment what is missing.
+							the Work is completed and dependent items are released.
 						</Text>
 						<SectionActions>
 							<Button
 								disabled={approve.isPending}
 								icon={<Check size={14} />}
-								onClick={() => approve.mutate(item.id)}
+								onClick={() => approve.mutate(item)}
 							>
 								Approve
 							</Button>
+							<WorkHandInSendBack
+								key={item.version}
+								itemId={item.id}
+								version={item.version}
+								disabled={approve.isPending}
+							/>
 							<Button
 								render={<Link href={`/work/items/${item.id}`} />}
 								variant="secondary"

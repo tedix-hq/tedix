@@ -82,6 +82,8 @@ export async function canShowWorkItemCompletion(
 			);
 			return membership.userId === item.reviewerId;
 		}
+		if (item.reviewPolicy === "approval" && item.metadata?.handInFeedback)
+			return false;
 		await workItemOperatorAuthor(context, item, "completion", project);
 		return true;
 	} catch {

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { defaultRunnerChecks } from "@tedix/api-contract/schemas/runner-policy";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkItemListRowSchema } from "@tedix/api-contract/contracts/work-items";
 import {
 	WorkExecutorSchema,
@@ -222,6 +223,14 @@ function nextWorkAction(
 			since,
 			missing:
 				note ?? missing ?? reason ?? "Check why it stopped on the Work item",
+		};
+	const feedback = item.metadata?.handInFeedback;
+	if (isRecord(feedback) && (!last || feedback.attemptId === last.attemptId))
+		return {
+			label: "Sent back for changes",
+			who: item.executorId ? runner : owner,
+			since: typeof feedback.at === "string" ? feedback.at : since,
+			missing: typeof feedback.reason === "string" ? feedback.reason : null,
 		};
 	if (last?.outcome === "landed_unverified")
 		return {

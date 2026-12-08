@@ -459,6 +459,7 @@ export function reviewEvent(
 	params: {
 		item: WorkItem;
 		attempt?: WorkAttempt;
+		reviewedAttemptId?: string | null;
 		actorId?: string;
 		/** Recorded by Tedix itself, not by a person or an Attempt. */
 		system?: true;
@@ -471,6 +472,7 @@ export function reviewEvent(
 ) {
 	const items = coreTable(db, d1WorkItems);
 	const events = coreTable(db, d1WorkEvents);
+	const attempts = coreTable(db, d1WorkAttempts);
 	const { item, attempt, event, at, after, payload } = params;
 	const payloadJson = jsonParameter(db, {
 		...payload,
@@ -498,6 +500,7 @@ export function reviewEvent(
 			"id",
 			"orgId",
 			"workItemId",
+			"attemptId",
 			"actorType",
 			"actorId",
 			"actorSessionId",
@@ -511,6 +514,12 @@ export function reviewEvent(
 					id: sql<string>`${crypto.randomUUID()}`.as("id"),
 					orgId: items.orgId,
 					workItemId: items.id,
+					attemptId: (params.reviewedAttemptId
+						? sql<string | null>`(SELECT reviewed.id FROM ${attempts} reviewed
+								WHERE reviewed.id = ${params.reviewedAttemptId}
+									AND reviewed.org_id = ${item.orgId} AND reviewed.work_item_id = ${item.id})`
+						: sql<null>`NULL`
+					).as("attempt_id"),
 					actorType: sql<typeof actorType>`${actorType}`.as("actor_type"),
 					actorId: sql<string>`${attempt?.executorId ?? params.actorId}`.as(
 						"actor_id",
@@ -2154,6 +2163,118 @@ export async function buildHandInStatements(
 			}),
 		);
 	return { statements, passParent: finished ? parent : undefined };
+}
+
+export async function sendBackWorkHandIn(
+	db: DbQueryClient,
+	item: WorkItem,
+	params: { reviewerId: string; expectedVersion: number; reason: string },
+) {
+	const reason = params.reason.trim();
+	if (!reason || reason.length > 4000)
+		throw new WorkFactoryError(
+			"ACCEPTANCE_REQUIRED",
+			"Enter a reason to send Work back",
+		);
+	if (containsCardSecret(reason))
+		throw new WorkFactoryError("ACCEPTANCE_REQUIRED", CARD_SECRET_MESSAGE);
+	if (
+		item.version !== params.expectedVersion ||
+		item.disposition !== "accepted" ||
+		!item.handedInAt ||
+		item.reviewPolicy !== "approval" ||
+		item.reviewOfWorkItemId ||
+		item.reviewerType !== "user" ||
+		item.reviewerId !== params.reviewerId
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This hand-in is no longer awaiting your review",
+		);
+
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const at = new Date().toISOString();
+	const commentId = crypto.randomUUID();
+	const recorded = sql`${jsonRead(db, items.metadata, ["handInFeedback", "commentId"])} = ${commentId}`;
+	const [updated] = await db.batch([
+		db
+			.update(items)
+			.set({
+				handedInAt: null,
+				handedInAttemptId: null,
+				reviewDueAt: null,
+				reviewWorkItemId: null,
+				dispatchState: item.executorId ? "ready" : null,
+				metadata: {
+					...item.metadata,
+					handInFeedback: {
+						commentId,
+						reason,
+						attemptId: item.handedInAttemptId,
+						at,
+					},
+				},
+				version: item.version + 1,
+				updatedAt: at,
+			})
+			.where(
+				and(
+					eq(items.orgId, item.orgId),
+					eq(items.id, item.id),
+					eq(items.version, params.expectedVersion),
+					eq(items.disposition, "accepted"),
+					isNotNull(items.handedInAt),
+					eq(items.reviewPolicy, "approval"),
+					eq(items.reviewerType, "user"),
+					eq(items.reviewerId, params.reviewerId),
+				),
+			)
+			.returning({ id: items.id }),
+		reviewEvent(db, {
+			item,
+			reviewedAttemptId: item.handedInAttemptId,
+			actorId: params.reviewerId,
+			event: "work.hand_in_sent_back",
+			at,
+			after: recorded,
+			payload: { handedInAttemptId: item.handedInAttemptId, commentId, reason },
+		}),
+		db
+			.insert(
+				comments,
+				"id",
+				"orgId",
+				"workItemId",
+				"authorType",
+				"authorId",
+				"body",
+				"createdAt",
+			)
+			.select(
+				db
+					.select({
+						id: sql<string>`${commentId}`.as("id"),
+						orgId: items.orgId,
+						workItemId: items.id,
+						authorType: sql<"user">`'user'`.as("author_type"),
+						authorId: sql<string>`${params.reviewerId}`.as("author_id"),
+						body: sql<string>`${`Sent back for changes: ${reason}`}`.as("body"),
+						createdAt: sql<string>`${at}`.as("created_at"),
+					})
+					.from(items)
+					.where(
+						and(eq(items.orgId, item.orgId), eq(items.id, item.id), recorded),
+					),
+			),
+	]);
+	if (!updated.length)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"This hand-in changed before it could be sent back",
+		);
+	announceCommittedWorkItemChange(item.orgId, item.id);
+	return getScopedWorkItem(db, item.orgId, item.id);
 }
 
 export async function changePendingWorkReviewPolicy(

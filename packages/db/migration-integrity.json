@@ -2352,6 +2352,10 @@
 		{
 			"name": "20261208174245_workstation_payload_revision/migration.sql",
 			"sha256": "449f48fe5a7fbb1818d6efcf28e985307e90f9de4b1c579058839817cc4c6a86"
+		},
+		{
+			"name": "20261208211151_work_hand_in_sent_back/migration.sql",
+			"sha256": "fba57115fd0a52ac97f9022ad5780911b43aad70a050e6a782fd21d7c19ea617"
 		}
 	]
 }

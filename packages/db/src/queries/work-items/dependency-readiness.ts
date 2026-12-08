@@ -2,7 +2,7 @@ import { sql, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
-import { workAttempts, workItems } from "../../schema/work-items";
+import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 
 /** Keep this predicate in sync with the D1 and Postgres admission guards. */
 export function landedAndUnverified(
@@ -11,9 +11,14 @@ export function landedAndUnverified(
 	workItemId: SQLWrapper,
 ) {
 	const attempts = coreTable(db, workAttempts);
+	const events = coreTable(db, workEvents);
 	const metadata = sql`landing.metadata`;
 	return sql`COALESCE((
-		SELECT landing.outcome = 'landed_unverified'
+		SELECT landing.outcome = 'landed_unverified' AND NOT EXISTS (
+			SELECT 1 FROM ${events} decision
+			WHERE decision.attempt_id = landing.id
+				AND decision.event_type = 'work.hand_in_sent_back'
+		)
 		FROM ${attempts} landing
 		WHERE landing.org_id = ${orgId} AND landing.work_item_id = ${workItemId}
 			AND landing.finished_at IS NOT NULL

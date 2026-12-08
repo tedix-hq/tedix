@@ -3085,9 +3085,22 @@ export const CompleteWorkItemInputSchema = z.union([
 		id: z.uuid(),
 		nativeStewardCloseout: z.never().optional(),
 		note: z.string().trim().min(1).max(4000).optional(),
+		expectedHandInVersion: z.never().optional(),
+	}),
+	z.object({
+		id: z.uuid(),
+		nativeStewardCloseout: z.never().optional(),
+		note: z.never().optional(),
+		expectedHandInVersion: z.number().int().positive(),
 	}),
 	NativeStewardCloseoutInputSchema,
 ]);
+
+export const SendBackWorkHandInInputSchema = z.object({
+	id: z.uuid(),
+	expectedHandInVersion: z.number().int().positive(),
+	reason: z.string().trim().min(1).max(4000),
+});
 
 export const GetWorkItemResultSchema = z.object({
 	workItem: WorkItemSchema,

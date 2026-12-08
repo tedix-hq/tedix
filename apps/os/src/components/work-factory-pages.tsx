@@ -34,6 +34,7 @@ import {
 	WorkItemCommentBody,
 } from "@/components/work-item-comment-body";
 import { WorkItemCommentComposer } from "@/components/work-item-comment-composer";
+import { WorkHandInSendBack } from "@/components/work-hand-in-send-back";
 import { WorkItemRunSection } from "@/components/work-item-run-section";
 import { WorkItemSpecificationEditor } from "@/components/work-item-specification-editor";
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
@@ -888,23 +889,25 @@ function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
 
 function WorkItemCompletion({
 	itemId,
-	approval,
+	handInVersion,
 	requiresNote,
 }: {
 	itemId: string;
-	approval: boolean;
+	handInVersion?: number;
 	requiresNote: boolean;
 }) {
+	const approval = handInVersion !== undefined;
 	const label = approval ? "Approve hand-in" : OS_COPY.work.complete;
 	const [open, setOpen] = useState(false);
 	const [note, setNote] = useState("");
 	const client = useQueryClient();
 	const complete = useMutation({
 		mutationFn: () =>
-			osApi.workItems.complete({
-				id: itemId,
-				...(requiresNote ? { note: note.trim() } : {}),
-			}),
+			osApi.workItems.complete(
+				approval
+					? { id: itemId, expectedHandInVersion: handInVersion }
+					: { id: itemId, ...(requiresNote ? { note: note.trim() } : {}) },
+			),
 		onSuccess: (workItem) => {
 			setOpen(false);
 			client.setQueryData<GetWorkItemResult>(
@@ -920,7 +923,7 @@ function WorkItemCompletion({
 		},
 	});
 	return (
-		<div>
+		<div className="flex flex-wrap gap-2">
 			<Button
 				size="sm"
 				variant="outline"
@@ -932,6 +935,13 @@ function WorkItemCompletion({
 			>
 				{label}
 			</Button>
+			{approval && (
+				<WorkHandInSendBack
+					itemId={itemId}
+					version={handInVersion}
+					disabled={complete.isPending}
+				/>
+			)}
 			<ConfirmDialog
 				open={open}
 				onOpenChange={setOpen}
@@ -1591,12 +1601,10 @@ export function WorkItemPage({
 				completeAction={
 					canComplete && !hasActiveAttempt && !agentsComplete ? (
 						<WorkItemCompletion
-							key={item.id}
+							key={awaitsApproval ? `${item.id}:${item.version}` : item.id}
 							itemId={item.id}
 							requiresNote={workCompletionNeedsCheckNote(item)}
-							approval={
-								item.handedInAt !== null && item.reviewPolicy === "approval"
-							}
+							handInVersion={awaitsApproval ? item.version : undefined}
 						/>
 					) : null
 				}

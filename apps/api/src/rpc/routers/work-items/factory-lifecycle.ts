@@ -76,6 +76,7 @@ import {
 	changePendingWorkReviewPolicy,
 	decideEscalatedWorkReview,
 	openHistoricalWorkCheck,
+	sendBackWorkHandIn,
 } from "@tedix/db/queries/work-items/hand-in";
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import {
@@ -2085,6 +2086,27 @@ async function recordWorkCompletedLearning(
 
 export const completeProcedure = factoryOs.complete.handler(
 	async ({ input, context }) => {
+		const expectedHandInVersion =
+			"expectedHandInVersion" in input
+				? input.expectedHandInVersion
+				: undefined;
+		if (expectedHandInVersion !== undefined) {
+			const item = await assertWorkItemAccess(context, input.id);
+			const reviewerId = await requireHandInReviewer(context, item);
+			try {
+				const completed = await completeWorkItem(context.db, {
+					orgId: item.orgId,
+					workItemId: item.id,
+					actor: { type: "user", id: reviewerId },
+					expectedWorkItemVersion: expectedHandInVersion,
+					requirePendingHandIn: true,
+				});
+				await recordWorkCompletedLearning(context, completed);
+				return completed;
+			} catch (error) {
+				rethrowWorkItemWriteError(error);
+			}
+		}
 		if ("note" in input && input.note !== undefined) {
 			const item = await assertWorkItemAccess(context, input.id);
 			const actor = await verifiedActiveWorkActor(context, item.orgId);
@@ -2158,6 +2180,44 @@ export const completeProcedure = factoryOs.complete.handler(
 			});
 			await recordWorkCompletedLearning(context, completed);
 			return completed;
+		} catch (error) {
+			rethrowWorkItemWriteError(error);
+		}
+	},
+);
+
+async function requireHandInReviewer(
+	context: BaseContext,
+	item: Awaited<ReturnType<typeof assertWorkItemAccess>>,
+) {
+	if (context.ownerHostSessionId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the assigned reviewer can decide this hand-in",
+		);
+	const actor = await verifiedActiveWorkActor(context, item.orgId);
+	if (
+		actor.type !== "user" ||
+		item.reviewerType !== "user" ||
+		item.reviewerId !== actor.id
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only the assigned reviewer can decide this hand-in",
+		);
+	return actor.id;
+}
+
+export const sendBackHandInProcedure = factoryOs.sendBackHandIn.handler(
+	async ({ input, context }) => {
+		const item = await assertWorkItemAccess(context, input.id);
+		const reviewerId = await requireHandInReviewer(context, item);
+		try {
+			return await sendBackWorkHandIn(context.db, item, {
+				reviewerId,
+				expectedVersion: input.expectedHandInVersion,
+				reason: input.reason,
+			});
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}

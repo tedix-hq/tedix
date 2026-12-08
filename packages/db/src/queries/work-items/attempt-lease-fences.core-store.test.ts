@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { appendRunnerPolicyRevision } from "../runner-policy";
-import { completeCheckedWork } from "./hand-in";
+import { completeCheckedWork, sendBackWorkHandIn } from "./hand-in";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -18,7 +18,7 @@ import {
 import { organizationMembers } from "../../schema/organization-members";
 import { addWorkItemComment } from "./comments";
 import { settleWorkItemAttempt } from "./attempts";
-import { completeWorkItem } from "./crud";
+import { completeWorkItem, getWorkItemById } from "./crud";
 import { respondToWorkInteraction } from "./interactions";
 
 const at = "2026-11-28T00:00:00.000Z";
@@ -168,6 +168,44 @@ describe("Work completion attempt fence on postgres", () => {
 		} finally {
 			await engine.exec("SET session_replication_role = replica");
 		}
+	});
+
+	it("stores reviewer feedback and its event payload as JSON objects", async () => {
+		const id = "send-back";
+		const attemptId = await seed(id);
+		const items = coreTable(db, workItems);
+		await db
+			.update(items)
+			.set({
+				reviewPolicy: "approval",
+				reviewerType: "user",
+				reviewerId: "reviewer",
+				handedInAt: finishedAt,
+				handedInAttemptId: attemptId,
+				dispatchState: "held",
+			})
+			.where(eq(items.id, id));
+		const item = (await getWorkItemById(db, id))!;
+		const reason = "Show the original invoice.";
+		await sendBackWorkHandIn(db, item, {
+			reviewerId: "reviewer",
+			expectedVersion: item.version,
+			reason,
+		});
+		const stored = (await getWorkItemById(db, id))!;
+		expect(stored.metadata?.handInFeedback).toMatchObject({
+			reason,
+			attemptId,
+		});
+		const events = coreTable(db, workEvents);
+		const [event] = await db
+			.select()
+			.from(events)
+			.where(eq(events.workItemId, id));
+		expect(event?.payload).toMatchObject({
+			reason,
+			handedInAttemptId: attemptId,
+		});
 	});
 
 	it("completes without the optional implementation Attempt", async () => {

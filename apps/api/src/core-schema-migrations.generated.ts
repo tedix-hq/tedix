@@ -87,4 +87,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261208170216_routing-profiles",
 	"20261208173001_machine_connection_epoch",
 	"20261208174247_workstation_payload_revision",
+	"20261208211207_work_hand_in_sent_back",
 ];
