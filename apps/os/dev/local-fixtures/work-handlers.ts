@@ -983,6 +983,8 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		derivedAt: T5,
 		gates: [],
 	}),
+	// Sample Work was filed by people, so Tedix recorded no proposal verdict.
+	"workItems/getProposalVerdict": () => null,
 	// The sample company has no failed or expired Work to recover.
 	"workItems/listRecoveryProjection": () => ({
 		data: [],

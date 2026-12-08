@@ -39,7 +39,6 @@ import { WorkItemSpecificationEditor } from "@/components/work-item-specificatio
 import { WorkItemOwnerEditor } from "@/components/work-item-owner-editor";
 import { OS_COPY } from "@/shared/os-copy";
 import {
-	isActiveAttemptState,
 	isLiveAttempt,
 	WORK_CHECK_STATE_LABEL,
 	workCheckState,
@@ -113,8 +112,8 @@ import { WorkRoutingHistory } from "@/components/routing-history";
 import {
 	ReverseWorkProposalVerdict,
 	WorkProposalVerdictDetails,
+	WorkProposalVerdictEventDetails,
 } from "@/components/work-proposal-verdict";
-import { workProposalVerdictState } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -133,6 +132,7 @@ import {
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
 	workItemRelationsQueryOptions,
+	workProposalVerdictQueryOptions,
 } from "@/lib/os-query-options";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -375,7 +375,7 @@ export function WorkItemReadOnlyLedgers({
 								<Text weight="medium">
 									{sentenceCase(event.eventType.replaceAll(".", "_"))}
 								</Text>
-								<WorkProposalVerdictDetails payload={event.payload} />
+								<WorkProposalVerdictEventDetails payload={event.payload} />
 								{event.payload &&
 								isRecord(event.payload.priority) &&
 								typeof event.payload.priority.to === "string" ? (
@@ -1672,6 +1672,7 @@ export function WorkItemPage({
 		workItemEvidenceQueryOptions(itemId, evidencePaging.cursor),
 	);
 	const events = useQuery(workItemEventsQueryOptions(itemId));
+	const proposalVerdict = useQuery(workProposalVerdictQueryOptions(itemId));
 	const item = detail.data?.workItem;
 	const canComplete =
 		item?.disposition === "accepted" && detail.data?.canComplete === true;
@@ -1721,10 +1722,6 @@ export function WorkItemPage({
 		);
 	// With the checklist done, the next step is whatever the run panel says.
 	const newestAttempt = attempts.data?.data[0];
-	// Attempts move the Work version on; the newest proposal decision is current.
-	const proposalVerdict =
-		events.data &&
-		workProposalVerdictState(events.data.events, item.disposition);
 	const runNextStep = isLiveAttempt(newestAttempt)
 		? "Wait for the run in progress to finish"
 		: newestAttempt?.outcome === "landed_unverified"
@@ -1791,25 +1788,25 @@ export function WorkItemPage({
 					)?.runtimeState
 				}
 			/>
-			{proposalVerdict && (
+			{proposalVerdict.data && (
 				<Card>
 					<CardHeader>
 						<CardTitle>Proposal decision</CardTitle>
 					</CardHeader>
 					<CardContent className="space-y-3">
 						<WorkProposalVerdictDetails
-							payload={proposalVerdict.event.payload}
-							superseded={proposalVerdict.status === "superseded"}
+							verdict={proposalVerdict.data.verdict}
+							status={proposalVerdict.data.status}
+							ownerReason={proposalVerdict.data.ownerReason}
 						/>
-						{proposalVerdict.reversible &&
-							attempts.isSuccess &&
-							!isActiveAttemptState(newestAttempt?.runtimeState) && (
-								<ReverseWorkProposalVerdict
-									key={item.version}
-									id={item.id}
-									version={item.version}
-								/>
-							)}
+						{/* The server applies the same rule the reversal API enforces. */}
+						{proposalVerdict.data.reversible && (
+							<ReverseWorkProposalVerdict
+								key={proposalVerdict.data.workItemVersion}
+								id={item.id}
+								version={proposalVerdict.data.workItemVersion}
+							/>
+						)}
 					</CardContent>
 				</Card>
 			)}

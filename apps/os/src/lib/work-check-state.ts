@@ -8,20 +8,13 @@ type CheckAttempt = {
 	metadata?: Record<string, unknown> | null;
 };
 
-/** Queued, running, waiting or retrying, even past its lease until the expiry sweep settles it. */
-export function isActiveAttemptState(
-	runtimeState: string | undefined,
-): boolean {
-	return ["queued", "running", "waiting", "retrying"].includes(
-		runtimeState ?? "",
-	);
-}
-
 /** A run that is queued, running, waiting or retrying and has not expired. */
 export function isLiveAttempt(attempt: CheckAttempt | undefined): boolean {
 	return Boolean(
 		attempt &&
-		isActiveAttemptState(attempt.runtimeState) &&
+		["queued", "running", "waiting", "retrying"].includes(
+			attempt.runtimeState,
+		) &&
 		(attempt.expiresAt === null || Date.parse(attempt.expiresAt) > Date.now()),
 	);
 }

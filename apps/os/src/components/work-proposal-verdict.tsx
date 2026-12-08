@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { WorkProposalVerdictSchema } from "@tedix/api-contract/schemas/work-proposal-triage";
+import {
+	WorkProposalVerdictSchema,
+	type WorkProposalVerdictState,
+} from "@tedix/api-contract/schemas/work-proposal-triage";
 import { Button } from "@/components/kumo/button";
 import { Input } from "@/components/kumo/input";
 import { Link } from "@/components/kumo/link";
@@ -17,18 +20,33 @@ const decisionLabel = {
 	hold: "Held for review",
 };
 
-export function WorkProposalVerdictDetails({
+/** A proposal decision recorded in the Work history. */
+export function WorkProposalVerdictEventDetails({
 	payload,
-	superseded = false,
 }: {
 	payload?: Record<string, unknown>;
-	/** A person decided this proposal after Tedix did. */
-	superseded?: boolean;
 }) {
+	const reversed = payload?.reversedVerdict !== undefined;
 	const verdict = WorkProposalVerdictSchema.safeParse(
 		payload?.proposalVerdict ?? payload?.reversedVerdict,
 	);
 	if (!verdict.success) return null;
+	return (
+		<WorkProposalVerdictDetails
+			verdict={verdict.data}
+			status={reversed ? "reversed" : "current"}
+			ownerReason={
+				reversed && typeof payload?.reason === "string" ? payload.reason : null
+			}
+		/>
+	);
+}
+
+export function WorkProposalVerdictDetails({
+	verdict,
+	status,
+	ownerReason,
+}: Pick<WorkProposalVerdictState, "verdict" | "status" | "ownerReason">) {
 	const {
 		decision,
 		reason,
@@ -37,15 +55,15 @@ export function WorkProposalVerdictDetails({
 		recommendation,
 		checks,
 		duplicateOfWorkItemId,
-	} = verdict.data;
+	} = verdict;
 	return (
 		<div className="space-y-2">
 			<Text weight="medium">
-				{payload?.reversedVerdict
+				{status === "reversed"
 					? "Tedix verdict reversed"
 					: decisionLabel[decision]}
 			</Text>
-			{superseded ? (
+			{status === "superseded" ? (
 				<Text as="p" tone="secondary">
 					A person has since decided this proposal, so this verdict no longer
 					applies.
@@ -58,9 +76,7 @@ export function WorkProposalVerdictDetails({
 				{decider === "checks" ? "Fixed checks" : decider}
 				{score === null ? "" : ` · ${Math.round(score * 100)}% score`}
 			</Text>
-			{typeof payload?.reason === "string" && payload.reversedVerdict ? (
-				<Text as="p">Owner’s reason: {payload.reason}</Text>
-			) : null}
+			{ownerReason ? <Text as="p">Owner’s reason: {ownerReason}</Text> : null}
 			{duplicateOfWorkItemId ? (
 				<Link href={`/work/items/${duplicateOfWorkItemId}`}>
 					Open original Work

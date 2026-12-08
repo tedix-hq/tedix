@@ -810,6 +810,9 @@ export const workItemDetailQueryOptions = (id: string) =>
 export const workItemReadinessQueryOptions = (id: string) =>
 	osQuery.workItems.getReadiness.queryOptions({ input: { id } });
 
+export const workProposalVerdictQueryOptions = (id: string) =>
+	osQuery.workItems.getProposalVerdict.queryOptions({ input: { id } });
+
 export type WorkFactoryCursor = { at: string; id: string };
 export const WORK_QUEUE_LIMIT = 25;
 export const WORK_ITEM_LEDGER_LIMIT = 50;

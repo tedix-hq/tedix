@@ -1,7 +1,7 @@
 import {
-	WORK_PROPOSAL_DECISION_EVENT_TYPES,
 	type WorkProposalVerdict,
-	workProposalVerdictState,
+	WorkProposalVerdictSchema,
+	type WorkProposalVerdictState,
 } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
 	and,
@@ -324,6 +324,106 @@ export async function listUndeliveredProposalHolds(
 		.limit(50);
 }
 
+/** Events that decide a proposal, whoever records them. */
+const PROPOSAL_DECISION_EVENT_TYPES = [
+	"work.accepted",
+	"work.cancelled",
+	"work.proposal_held",
+	"work.proposal_reversed",
+];
+
+/** Disposition each automatic decision leaves; accepted Work may since have completed. */
+const VERDICT_DISPOSITIONS: Record<
+	WorkProposalVerdict["decision"],
+	readonly WorkItem["disposition"][]
+> = {
+	accept: ["accepted", "completed"],
+	decline: ["cancelled"],
+	duplicate: ["cancelled"],
+	hold: ["proposed"],
+};
+
+/**
+ * The proposal verdict to show for Work and whether its owner may reverse it.
+ * Reads every proposal decision, so a long event history cannot hide a later
+ * reversal or a person's accept or cancel. Only Tedix's own newest decision,
+ * with the disposition it left and no active Attempt, is reversible. The Work
+ * page and `reverseProposalVerdict` both use this.
+ */
+export async function readProposalVerdictState(
+	db: DbQueryClient,
+	item: WorkItem,
+): Promise<WorkProposalVerdictState | null> {
+	const events = coreTable(db, workEvents);
+	const attempts = coreTable(db, workAttempts);
+	const [decisions, active] = await Promise.all([
+		db
+			.select({
+				eventType: events.eventType,
+				actorType: events.actorType,
+				actorId: events.actorId,
+				payload: events.payload,
+			})
+			.from(events)
+			.where(
+				and(
+					eq(events.orgId, item.orgId),
+					eq(events.workItemId, item.id),
+					inArray(events.eventType, PROPOSAL_DECISION_EVENT_TYPES),
+				),
+			)
+			.orderBy(asc(events.sequence)),
+		db
+			.select({ attemptId: attempts.id })
+			.from(attempts)
+			.where(
+				and(
+					eq(attempts.orgId, item.orgId),
+					eq(attempts.workItemId, item.id),
+					inArray(attempts.runtimeState, [...ACTIVE_ATTEMPT_STATES]),
+				),
+			)
+			.limit(1),
+	]);
+	const automatic = (event: (typeof decisions)[number]) =>
+		event.actorType === PROPOSAL_TRIAGE_ACTOR.type &&
+		event.actorId === PROPOSAL_TRIAGE_ACTOR.id &&
+		event.eventType !== "work.proposal_reversed"
+			? WorkProposalVerdictSchema.safeParse(event.payload?.proposalVerdict).data
+			: undefined;
+	const reversed = (event: (typeof decisions)[number]) =>
+		event.eventType === "work.proposal_reversed"
+			? WorkProposalVerdictSchema.safeParse(event.payload?.reversedVerdict).data
+			: undefined;
+	const shown = decisions
+		.filter((event) => automatic(event) || reversed(event))
+		.at(-1);
+	if (!shown) return null;
+	const verdict = automatic(shown);
+	const base = { workItemVersion: item.version };
+	if (!verdict) {
+		const reason = shown.payload?.reason;
+		return {
+			...base,
+			status: "reversed",
+			verdict: reversed(shown)!,
+			ownerReason: typeof reason === "string" ? reason : null,
+			reversible: false,
+		};
+	}
+	const status = decisions.at(-1) === shown ? "current" : "superseded";
+	return {
+		...base,
+		status,
+		verdict,
+		ownerReason: null,
+		reversible:
+			status === "current" &&
+			VERDICT_DISPOSITIONS[verdict.decision].includes(item.disposition) &&
+			active.length === 0,
+	};
+}
+
 /**
  * Record the owner's correction of the current automatic verdict. Unfinished Work
  * returns to human triage; completed Work keeps its result and only gains the
@@ -340,32 +440,9 @@ export async function reverseProposalVerdict(
 	},
 ) {
 	const items = coreTable(db, workItems);
-	const events = coreTable(db, workEvents);
 	const attempts = coreTable(db, workAttempts);
 	const edges = coreTable(db, workItemRelations);
-	// Attempts move the Work version on, so the verdict is the newest proposal
-	// decision rather than the event for the current version.
-	const [event] = await db
-		.select({
-			eventType: events.eventType,
-			actorType: events.actorType,
-			actorId: events.actorId,
-			payload: events.payload,
-		})
-		.from(events)
-		.where(
-			and(
-				eq(events.orgId, item.orgId),
-				eq(events.workItemId, item.id),
-				inArray(events.eventType, [...WORK_PROPOSAL_DECISION_EVENT_TYPES]),
-			),
-		)
-		.orderBy(desc(events.sequence))
-		.limit(1);
-	const state = workProposalVerdictState(
-		event ? [event] : [],
-		item.disposition,
-	);
+	const state = await readProposalVerdictState(db, item);
 	const verdict = state?.reversible ? state.verdict : undefined;
 	if (!verdict || item.version !== p.expectedVersion)
 		throw new WorkFactoryError(

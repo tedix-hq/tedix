@@ -24,6 +24,7 @@ import {
 	MatchWorkRulesResultSchema,
 } from "../schemas/work-rules";
 import { runnerRoutingPickSchema } from "../schemas/runner-policy";
+import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
 import {
 	LaneAttemptGrantInputSchema,
 	LaneAttemptGrantSchema,
@@ -1394,6 +1395,16 @@ export const workItemsContract = oc
 				}),
 			)
 			.output(WorkItemSchema),
+
+		getProposalVerdict: oc
+			.route({
+				method: "GET",
+				path: "/{id}/proposal-verdict",
+				summary:
+					"Read the automatic proposal verdict for a Work Item and whether its owner may still reverse it",
+			})
+			.input(z.object({ id: z.uuid() }))
+			.output(WorkProposalVerdictStateSchema.nullable()),
 
 		reverseProposalVerdict: oc
 			.route({

@@ -26,7 +26,27 @@ import {
 	workTriageAuthority,
 	workTriageGrant,
 } from "./triage-policy";
-import { reverseProposalVerdict } from "@tedix/db/queries/work-items/proposal-triage";
+import {
+	readProposalVerdictState,
+	reverseProposalVerdict,
+} from "@tedix/db/queries/work-items/proposal-triage";
+
+export const getProposalVerdictProcedure = authOs.getProposalVerdict
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"The proposal verdict is read only for a Work Item in the verified organization",
+			},
+			"mcp:work.read",
+		),
+	)
+	.handler(async ({ input, context }) =>
+		readProposalVerdictState(
+			context.db,
+			await assertWorkItemAccess(context, input.id),
+		),
+	);
 
 export const reverseProposalVerdictProcedure = authOs.reverseProposalVerdict
 	.use(

@@ -6,12 +6,12 @@ import { organizations } from "../../schema/organizations";
 import { workInteractions } from "../../schema/work-factory";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { createMigratedStore } from "../../test/migrated-stores";
-import { workProposalVerdictState } from "@tedix/api-contract/schemas/work-proposal-triage";
+import { chunkForBoundParams } from "../../utils/batch";
 import { getWorkItemById } from "./crud";
-import { listWorkItemEvents } from "./events";
 import {
 	listUndeliveredProposalHolds,
 	PROPOSAL_DIGEST_SCHEMA,
+	readProposalVerdictState,
 	recordProposalHold,
 	reverseProposalVerdict,
 } from "./proposal-triage";
@@ -90,6 +90,25 @@ for (const store of ["d1", "postgres"] as const)
 
 		it("treats a held verdict as settled once a person accepts the proposal", async () => {
 			const held = (await getWorkItemById(db, "held", "org"))!;
+			expect(await readProposalVerdictState(db, held)).toMatchObject({
+				status: "current",
+				reversible: true,
+			});
+			// More history than one page of events, so the decision is not in it.
+			for (const chunk of chunkForBoundParams(
+				Array.from({ length: 100 }, (_, index) => ({
+					id: `comment-${index}`,
+					orgId: "org",
+					workItemId: "held",
+					eventType: "work.commented",
+					actorType: "user" as const,
+					actorId: "owner",
+					payload: {},
+					occurredAt: at,
+				})),
+				10,
+			))
+				await db.insert(coreTable(db, workEvents)).values(chunk);
 			const version = held.version + 1;
 			await db
 				.update(coreTable(db, workItems))
@@ -105,26 +124,20 @@ for (const store of ["d1", "postgres"] as const)
 				payload: { workItemVersion: version },
 				occurredAt: later,
 			});
-			const events = await listWorkItemEvents(db, {
-				orgId: "org",
-				workItemId: "held",
-			});
-			// The Work page and the reversal API share this eligibility.
-			expect(workProposalVerdictState(events, "accepted")).toMatchObject({
+			const accepted = (await getWorkItemById(db, "held", "org"))!;
+			// The Work page reads this state; the reversal API enforces it.
+			expect(await readProposalVerdictState(db, accepted)).toMatchObject({
 				status: "superseded",
+				verdict: { decision: "hold" },
 				reversible: false,
 			});
 			await expect(
-				reverseProposalVerdict(
-					db,
-					(await getWorkItemById(db, "held", "org"))!,
-					{
-						actor: { type: "user", id: "owner" },
-						expectedVersion: version,
-						reason: "Not worth doing now",
-						now: later,
-					},
-				),
+				reverseProposalVerdict(db, accepted, {
+					actor: { type: "user", id: "owner" },
+					expectedVersion: version,
+					reason: "Not worth doing now",
+					now: later,
+				}),
 			).rejects.toThrow("expected Tedix proposal verdict");
 		});
 
@@ -165,7 +178,14 @@ for (const store of ["d1", "postgres"] as const)
 					reason: "Not worth doing now",
 					now: later,
 				});
-			await expect(reverse()).rejects.toThrow("Attempt is still running");
+			const ran = async () => (await getWorkItemById(db, "ran", "org"))!;
+			expect(await readProposalVerdictState(db, await ran())).toMatchObject({
+				status: "current",
+				reversible: false,
+			});
+			await expect(reverse()).rejects.toThrow(
+				"expected Tedix proposal verdict",
+			);
 			await db
 				.update(attempts)
 				.set({
@@ -185,6 +205,11 @@ for (const store of ["d1", "postgres"] as const)
 					.from(attempts)
 					.where(eq(attempts.workItemId, "ran")),
 			).toEqual([{ runtimeState: "finished" }]);
+			expect(await readProposalVerdictState(db, await ran())).toMatchObject({
+				status: "reversed",
+				ownerReason: "Not worth doing now",
+				reversible: false,
+			});
 			await expect(reverse()).rejects.toThrow(
 				"expected Tedix proposal verdict",
 			);
