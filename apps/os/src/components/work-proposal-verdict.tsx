@@ -19,8 +19,11 @@ const decisionLabel = {
 
 export function WorkProposalVerdictDetails({
 	payload,
+	superseded = false,
 }: {
 	payload?: Record<string, unknown>;
+	/** A person decided this proposal after Tedix did. */
+	superseded?: boolean;
 }) {
 	const verdict = WorkProposalVerdictSchema.safeParse(
 		payload?.proposalVerdict ?? payload?.reversedVerdict,
@@ -42,6 +45,12 @@ export function WorkProposalVerdictDetails({
 					? "Tedix verdict reversed"
 					: decisionLabel[decision]}
 			</Text>
+			{superseded ? (
+				<Text as="p" tone="secondary">
+					A person has since decided this proposal, so this verdict no longer
+					applies.
+				</Text>
+			) : null}
 			<Text as="p">
 				{reason} {recommendation}
 			</Text>

@@ -1,6 +1,7 @@
 import {
-	WorkProposalVerdictSchema,
+	WORK_PROPOSAL_DECISION_EVENT_TYPES,
 	type WorkProposalVerdict,
+	workProposalVerdictState,
 } from "@tedix/api-contract/schemas/work-proposal-triage";
 import {
 	and,
@@ -323,17 +324,6 @@ export async function listUndeliveredProposalHolds(
 		.limit(50);
 }
 
-/** Disposition each automatic decision leaves; accepted Work may since have completed. */
-const VERDICT_DISPOSITIONS: Record<
-	WorkProposalVerdict["decision"],
-	readonly WorkItem["disposition"][]
-> = {
-	accept: ["accepted", "completed"],
-	decline: ["cancelled"],
-	duplicate: ["cancelled"],
-	hold: ["proposed"],
-};
-
 /**
  * Record the owner's correction of the current automatic verdict. Unfinished Work
  * returns to human triage; completed Work keeps its result and only gains the
@@ -353,41 +343,31 @@ export async function reverseProposalVerdict(
 	const events = coreTable(db, workEvents);
 	const attempts = coreTable(db, workAttempts);
 	const edges = coreTable(db, workItemRelations);
-	// Attempts move the Work version on, so the verdict is the newest triage
+	// Attempts move the Work version on, so the verdict is the newest proposal
 	// decision rather than the event for the current version.
 	const [event] = await db
-		.select({ eventType: events.eventType, payload: events.payload })
+		.select({
+			eventType: events.eventType,
+			actorType: events.actorType,
+			actorId: events.actorId,
+			payload: events.payload,
+		})
 		.from(events)
 		.where(
 			and(
 				eq(events.orgId, item.orgId),
 				eq(events.workItemId, item.id),
-				or(
-					eq(events.eventType, "work.proposal_reversed"),
-					and(
-						eq(events.actorType, "system"),
-						eq(events.actorId, PROPOSAL_TRIAGE_ACTOR.id),
-						inArray(events.eventType, [
-							"work.accepted",
-							"work.cancelled",
-							"work.proposal_held",
-						]),
-						sql`${jsonRead(db, events.payload, ["proposalVerdict", "id"])} IS NOT NULL`,
-					),
-				),
+				inArray(events.eventType, [...WORK_PROPOSAL_DECISION_EVENT_TYPES]),
 			),
 		)
 		.orderBy(desc(events.sequence))
 		.limit(1);
-	const verdict = WorkProposalVerdictSchema.safeParse(
-		event?.payload?.proposalVerdict,
+	const state = workProposalVerdictState(
+		event ? [event] : [],
+		item.disposition,
 	);
-	if (
-		!verdict.success ||
-		event?.eventType === "work.proposal_reversed" ||
-		item.version !== p.expectedVersion ||
-		!VERDICT_DISPOSITIONS[verdict.data.decision].includes(item.disposition)
-	)
+	const verdict = state?.reversible ? state.verdict : undefined;
+	if (!verdict || item.version !== p.expectedVersion)
 		throw new WorkFactoryError(
 			"NOT_READY",
 			"Work no longer has the expected Tedix proposal verdict",
@@ -441,13 +421,13 @@ export async function reverseProposalVerdict(
 			eventType: "work.proposal_reversed",
 			actor: p.actor,
 			occurredAt: p.now,
-			payload: { reversedVerdict: verdict.data, reason: p.reason },
+			payload: { reversedVerdict: verdict, reason: p.reason },
 		}),
 		db.delete(edges).where(
 			and(
 				eq(edges.orgId, item.orgId),
 				eq(edges.fromWorkItemId, item.id),
-				eq(edges.toWorkItemId, verdict.data.duplicateOfWorkItemId ?? ""),
+				eq(edges.toWorkItemId, verdict.duplicateOfWorkItemId ?? ""),
 				eq(edges.relationType, "duplicates"),
 				exists(
 					db

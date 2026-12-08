@@ -114,7 +114,7 @@ import {
 	ReverseWorkProposalVerdict,
 	WorkProposalVerdictDetails,
 } from "@/components/work-proposal-verdict";
-import { WorkProposalVerdictSchema } from "@tedix/api-contract/schemas/work-proposal-triage";
+import { workProposalVerdictState } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { usePushConversation } from "@/lib/use-push-conversation";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
@@ -1642,14 +1642,10 @@ export function WorkItemPage({
 		);
 	// With the checklist done, the next step is whatever the run panel says.
 	const newestAttempt = attempts.data?.data[0];
-	// Attempts move the Work version on; the newest decision or reversal is current.
-	const currentProposalVerdict = events.data?.events.findLast(
-		(event) =>
-			event.eventType === "work.proposal_reversed" ||
-			(event.actorType === "system" &&
-				WorkProposalVerdictSchema.safeParse(event.payload.proposalVerdict)
-					.success),
-	);
+	// Attempts move the Work version on; the newest proposal decision is current.
+	const proposalVerdict =
+		events.data &&
+		workProposalVerdictState(events.data.events, item.disposition);
 	const runNextStep = isLiveAttempt(newestAttempt)
 		? "Wait for the run in progress to finish"
 		: newestAttempt?.outcome === "landed_unverified"
@@ -1715,16 +1711,17 @@ export function WorkItemPage({
 					)?.runtimeState
 				}
 			/>
-			{currentProposalVerdict && (
+			{proposalVerdict && (
 				<Card>
 					<CardHeader>
 						<CardTitle>Proposal decision</CardTitle>
 					</CardHeader>
 					<CardContent className="space-y-3">
 						<WorkProposalVerdictDetails
-							payload={currentProposalVerdict.payload}
+							payload={proposalVerdict.event.payload}
+							superseded={proposalVerdict.status === "superseded"}
 						/>
-						{currentProposalVerdict.eventType !== "work.proposal_reversed" &&
+						{proposalVerdict.reversible &&
 							attempts.isSuccess &&
 							!isActiveAttemptState(newestAttempt?.runtimeState) && (
 								<ReverseWorkProposalVerdict

@@ -6,7 +6,9 @@ import { organizations } from "../../schema/organizations";
 import { workInteractions } from "../../schema/work-factory";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { createMigratedStore } from "../../test/migrated-stores";
+import { workProposalVerdictState } from "@tedix/api-contract/schemas/work-proposal-triage";
 import { getWorkItemById } from "./crud";
+import { listWorkItemEvents } from "./events";
 import {
 	listUndeliveredProposalHolds,
 	PROPOSAL_DIGEST_SCHEMA,
@@ -84,6 +86,46 @@ for (const store of ["d1", "postgres"] as const)
 				},
 			});
 			expect(await listUndeliveredProposalHolds(db, later)).toEqual([]);
+		});
+
+		it("treats a held verdict as settled once a person accepts the proposal", async () => {
+			const held = (await getWorkItemById(db, "held", "org"))!;
+			const version = held.version + 1;
+			await db
+				.update(coreTable(db, workItems))
+				.set({ disposition: "accepted", acceptedAt: later, version })
+				.where(eq(coreTable(db, workItems).id, "held"));
+			await db.insert(coreTable(db, workEvents)).values({
+				id: "owner-accepted",
+				orgId: "org",
+				workItemId: "held",
+				eventType: "work.accepted",
+				actorType: "user",
+				actorId: "owner",
+				payload: { workItemVersion: version },
+				occurredAt: later,
+			});
+			const events = await listWorkItemEvents(db, {
+				orgId: "org",
+				workItemId: "held",
+			});
+			// The Work page and the reversal API share this eligibility.
+			expect(workProposalVerdictState(events, "accepted")).toMatchObject({
+				status: "superseded",
+				reversible: false,
+			});
+			await expect(
+				reverseProposalVerdict(
+					db,
+					(await getWorkItemById(db, "held", "org"))!,
+					{
+						actor: { type: "user", id: "owner" },
+						expectedVersion: version,
+						reason: "Not worth doing now",
+						now: later,
+					},
+				),
+			).rejects.toThrow("expected Tedix proposal verdict");
 		});
 
 		it("lets the owner reverse an automatic acceptance once its Attempt ends", async () => {
