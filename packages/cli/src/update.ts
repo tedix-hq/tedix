@@ -19,7 +19,11 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
+import {
+	CLI_VERSION,
+	IS_STANDALONE_BUILD,
+	managedByDesktopApp,
+} from "./shared";
 
 const DEFAULT_BASE_URL = "https://downloads.tedix.dev";
 const DEFAULT_CHECK_TTL_MS = 60 * 60 * 1_000;
@@ -894,6 +898,49 @@ async function installVersion(
 		rmSync(temporary, { force: true });
 		release();
 	}
+}
+
+export type BackgroundUpdateResult =
+	| { outcome: "skipped"; reason: string }
+	| { outcome: "current"; version: string }
+	| { outcome: "installed"; previous: string; version: string };
+
+/**
+ * The supervisor's unattended `tedix update`: install the stable release when
+ * it is newer than the binary at the install path. It compares with that file,
+ * not with this process, because the supervisor keeps running the version it
+ * started with after the file is replaced. Runners see the newer file and
+ * restart onto it themselves. Installations Tedix does not own (source
+ * checkouts, Homebrew, the desktop app's copy) are left alone.
+ */
+export async function installNewerRelease(
+	runtime: UpdateRuntime = {},
+): Promise<BackgroundUpdateResult> {
+	if (!(runtime.standalone ?? IS_STANDALONE_BUILD))
+		return { outcome: "skipped", reason: "source checkout" };
+	const target = targetPath(runtime);
+	if (!existsSync(target) || !statSync(target).isFile())
+		return { outcome: "skipped", reason: `no binary at ${target}` };
+	if (isHomebrewManaged(target))
+		return { outcome: "skipped", reason: "Homebrew manages this install" };
+	if (managedByDesktopApp(target))
+		return { outcome: "skipped", reason: "the Tedix app manages this install" };
+	const latest = validateLatest(
+		await fetchJson(`${distributionBaseUrl(runtime)}/latest.json`, runtime, {
+			mutableAliasAt: runtime.now?.() ?? Date.now(),
+		}),
+		runtime,
+	);
+	const installed = (await smokeVersion(target, runtime)).replace(/\+.*$/, "");
+	if (compareVersions(latest.version, installed) <= 0)
+		return { outcome: "current", version: installed };
+	const manifest = await loadManifest(latest.version, runtime);
+	if (manifest.sourceSha !== latest.sourceSha)
+		throw new Error(
+			"Latest release metadata and manifest source SHA do not match",
+		);
+	await installVersion(manifest, runtime, false);
+	return { outcome: "installed", previous: installed, version: latest.version };
 }
 
 export async function runRollbackCommand(

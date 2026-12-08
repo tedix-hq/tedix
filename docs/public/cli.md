@@ -169,8 +169,15 @@ marks where older ones were dropped. An unchanged skip or wait reason is
 logged once an hour instead of on every check, so a busy board's log stays
 small; a changed reason is logged right away.
 
-After `tedix update`, each runner in that file moves to the new version by
-itself. On its next check it notices the newer installed binary and restarts
+The supervisor installs each new stable release by itself: every 10 minutes
+it reads `latest.json` and, when the release is newer than the installed
+binary, downloads, verifies and installs it as `tedix update` does. It skips
+Homebrew installs and the Tedix app's copy, which their own updaters own. Set
+`TEDIX_AUTO_UPDATE=0` for the supervisor to update only by hand. The
+supervisor process itself keeps its version until it restarts.
+
+After such an update, or after `tedix update`, each runner in that file moves
+to the new version by itself. On its next check it notices the newer installed binary and restarts
 at once; it does not wait for running tasks to end, so new Work never pauses
 for an update. The new runner continues each running Codex, Claude Code or
 OpenCode task in the same session and checkout under the same Attempt. A
@@ -425,8 +432,10 @@ curl -fsSL https://downloads.tedix.dev/install.sh |
   TEDIX_CLI_VERSION="VERSION_FROM_MANIFEST" sh
 ```
 
-The CLI does not silently update itself. For an installer-managed binary, use
-the explicit lifecycle commands:
+Only the supervisor updates the CLI in the background (see
+[Set up Codex and Claude Code](#set-up-codex-and-claude-code)); set `TEDIX_AUTO_UPDATE=0` for it to stop.
+Otherwise, for an installer-managed binary, use the explicit lifecycle
+commands:
 
 ```bash
 tedix update --check

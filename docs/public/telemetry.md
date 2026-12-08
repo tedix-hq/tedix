@@ -64,8 +64,12 @@ below means that file.
   reports to Tedix.
 - The tenant product and CLI do not include third-party analytics,
   advertising, or error-reporting services.
-- The CLI has no background update check. It contacts the release server only
-  when you run `tedix update`, `tedix update --check`, or `tedix setup`.
+- The CLI contacts the release server when you run `tedix update`,
+  `tedix update --check`, or `tedix setup`. The one background check is
+  `tedix supervise`, the background service for runner machines: every 10
+  minutes it reads `latest.json` with a plain `GET` and installs a newer
+  stable release. Set `TEDIX_AUTO_UPDATE=0` for the supervisor to turn this
+  off.
 
 ## How we measure adoption without telemetry
 
@@ -101,7 +105,7 @@ infrastructure, override them:
 | CLI       | `https://tedix-unified.mcp.tedix.dev/mcp`                   | Your chat turns and bearer token       | `--url` or a saved workspace                  |
 | CLI       | `https://api.tedix.dev` (workspace lookup)                  | Your token                             | `TEDIX_API_URL`                               |
 | CLI       | `https://os.tedix.dev/cli/login`                            | Browser login                          | `TEDIX_LOGIN_URL`                             |
-| CLI       | `https://downloads.tedix.dev` (`tedix update`)              | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
+| CLI       | `https://downloads.tedix.dev` (`tedix update`, supervisor)  | A plain `GET` for release metadata     | `TEDIX_CLI_BASE_URL`                          |
 | CLI       | `https://downloads.tedix.dev` (`tedix setup`)               | A plain `GET` for the release manifest | None yet                                      |
 | Widget    | `https://api.tedix.dev/widget/branding/<tenant>`            | Tenant id and locale                   | `data-tedix-api-origin`, or `branding: false` |
 | Widget    | `https://mcp-ui.tedix.dev` (MCP app frames)                 | Frame loads for MCP app widgets        | None yet                                      |

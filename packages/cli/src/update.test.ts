@@ -18,6 +18,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, spyOn, test } from "bun:test";
 import {
 	compareVersions,
+	installNewerRelease,
 	newerInstalledVersion,
 	runRollbackCommand,
 	runUpdateCommand,
@@ -1103,6 +1104,41 @@ describe("CLI update lifecycle", () => {
 			expect(existsSync(`${test.installPath}.previous`)).toBe(false);
 		} finally {
 			test.close();
+		}
+	});
+
+	test("the supervisor's background update compares with the installed file, once", async () => {
+		const test = fixture();
+		try {
+			expect(await installNewerRelease(test.runtime)).toEqual({
+				outcome: "installed",
+				previous: "0.1.0",
+				version: test.version,
+			});
+			// The supervisor still runs its older version: a second check must not
+			// download the same release again.
+			expect(await installNewerRelease(test.runtime)).toEqual({
+				outcome: "current",
+				version: test.version,
+			});
+			const artifact = new URL(test.metadata().manifest.assets[0]!.url)
+				.pathname;
+			expect(test.requests.get(artifact)).toBe(1);
+			expect(
+				await installNewerRelease({ ...test.runtime, standalone: false }),
+			).toEqual({ outcome: "skipped", reason: "source checkout" });
+		} finally {
+			test.close();
+		}
+		const brew = fixture({ homebrewManaged: true });
+		try {
+			expect(await installNewerRelease(brew.runtime)).toEqual({
+				outcome: "skipped",
+				reason: "Homebrew manages this install",
+			});
+			expect(readFileSync(brew.installPath, "utf8")).toBe(script("0.1.0"));
+		} finally {
+			brew.close();
 		}
 	});
 

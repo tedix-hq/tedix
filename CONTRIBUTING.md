@@ -150,6 +150,26 @@ The release commit's final paragraph must contain `Work-Item: <release work uuid
    `packages/cli/CHANGELOG.md`, the consumed `.changeset/` files, and
    `bun.lock` — as `chore(cli): release X.Y.Z`, push, tag `cli-vX.Y.Z` on
    that commit, and push the tag.
+4. Pushing the tag publishes the release; nobody dispatches anything. The
+   ship dispatcher in `tedix-hq/tedix-cloud-ops` waits for this repository's
+   public build of the tag ("Verify and build Tedix CLI from public source")
+   to pass, then starts its `publish-cli` run with the tag and commit.
+   That run repeats the release checks and uploads to `downloads.tedix.dev`.
+   Wait until `https://downloads.tedix.dev/releases/X.Y.Z/manifest.json`
+   exists and `https://downloads.tedix.dev/latest.json` names `X.Y.Z`,
+   usually within 30 minutes of the tag. Then look up the run once by its
+   name and record its URL with the manifest URL as release evidence:
+
+   ```sh
+   gh api 'repos/tedix-hq/tedix-cloud-ops/actions/workflows/publish-cli.yml/runs?per_page=20' \
+     --jq '.workflow_runs[] | select(.display_title == "Publish CLI cli-vX.Y.Z") | .html_url'
+   ```
+
+   A failed public build publishes nothing. Fix it in a new patch release,
+   or re-run the failed build; a passing re-run is published. If the version
+   is still missing an hour after the tag, leave that blocker on the release
+   Work instead of dispatching `publish-cli` yourself. Runner machines then
+   install the release within 10 minutes through `tedix supervise`.
 
 Canonical pushes read Tedix Work and the newest Attempt before validation and
 again before sending refs. Every pushed commit must name an accepted Work

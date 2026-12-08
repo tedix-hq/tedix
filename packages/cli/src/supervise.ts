@@ -108,8 +108,11 @@ import { MachineToolsDuty } from "./supervise-machine-tools";
 import { LeadDuty, type LeadRun } from "./supervise-lead";
 import { readDutyStatuses } from "./supervise-duty-status";
 import { laneProcessIdentity } from "./lane-process-recovery";
+import { installNewerRelease } from "./update";
 
 export const SUPERVISE_INTERVAL_MS = 30_000;
+/** How often the supervisor looks for a new stable CLI release. */
+const CLI_UPDATE_INTERVAL_MS = 10 * 60_000;
 /** After `await-input` gave up, with a minute of grace for its last read. */
 export const CODEX_IDLE_MS = AWAIT_DRAFT_MAX_MS + 60_000;
 /** How long an open Codex window gets to take the queued message. */
@@ -1276,6 +1279,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		checkRunners();
 		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
 		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
+		const stopUpdates = startCliUpdates(env);
 		const beatTimer = setInterval(
 			() => void supervisor.beat(),
 			SUPERVISOR_BEAT_INTERVAL_MS,
@@ -1292,6 +1296,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			stopped = true;
 			clearInterval(runnerTimer);
 			stopRetention();
+			stopUpdates();
 			runners?.stop();
 			machineTools?.stop();
 			halt();
@@ -1324,6 +1329,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		}
 		clearInterval(runnerTimer);
 		stopRetention();
+		stopUpdates();
 		clearInterval(beatTimer);
 		runners?.stop();
 		machineTools?.stop();
@@ -1336,6 +1342,45 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 	} finally {
 		release();
 	}
+}
+
+/**
+ * Install each new stable CLI release in the background, so runner machines
+ * need no `tedix update` by hand. A runner restarts onto the newer binary
+ * after its current pass, and its running tasks continue under the new
+ * runner. The supervisor itself keeps its version until it is restarted.
+ * Set TEDIX_AUTO_UPDATE=0 to turn this off.
+ */
+function startCliUpdates(env: NodeJS.ProcessEnv): () => void {
+	if (env.TEDIX_AUTO_UPDATE === "0") return () => {};
+	let running = false;
+	let lastSkip = "";
+	const check = async () => {
+		if (running) return;
+		running = true;
+		try {
+			const result = await installNewerRelease();
+			if (result.outcome === "installed")
+				supervisorLog(
+					env,
+					`update: installed Tedix CLI ${result.version} (was ${result.previous}); runners restart onto it after their current pass`,
+				);
+			else if (result.outcome === "skipped" && result.reason !== lastSkip) {
+				lastSkip = result.reason;
+				supervisorLog(env, `update: automatic updates off: ${result.reason}`);
+			}
+		} catch (error) {
+			supervisorLog(
+				env,
+				`update: check failed: ${String((error as Error).message ?? error).slice(0, 200)}`,
+			);
+		} finally {
+			running = false;
+		}
+	};
+	const timer = setInterval(() => void check(), CLI_UPDATE_INTERVAL_MS);
+	void check();
+	return () => clearInterval(timer);
 }
 
 /** `tedix supervise runners`: the configured runners and whether each runs. */
