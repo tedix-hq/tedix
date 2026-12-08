@@ -8,7 +8,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { coreTable, createCoreStore } from "./client";
-import { jsonParameter, jsonWrite } from "./dialect";
+import { jsonParameter, jsonRead, jsonWrite } from "./dialect";
 
 const nativeUrl = process.env.TEST_POSTGRES_URL;
 for (const store of ["d1", "pglite", "postgres"] as const) {
@@ -116,6 +116,18 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 						changed: { nested: value },
 					});
 				}
+				// The same JSON read in SELECT and GROUP BY must compile to one
+				// expression; Postgres rejects distinct bind parameters (42803).
+				const kind = jsonRead(db, table.metadata, ["seo", "title"]);
+				const groups = await db
+					.select({
+						kind: sql<string | null>`${kind}`.as("g_kind"),
+						rows: sql<number>`count(*)`.mapWith(Number).as("g_rows"),
+					})
+					.from(table)
+					.groupBy(kind)
+					.orderBy(kind);
+				expect(groups).toEqual([{ kind: "Keep", rows: values.length }]);
 			} finally {
 				await close();
 			}

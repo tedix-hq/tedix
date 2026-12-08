@@ -47,10 +47,14 @@ export function jsonRead(
 	if (!path.length) throw new Error("A JSON path needs at least one segment");
 	if (coreStore(db) === "d1")
 		return sql`json_extract(${column}, ${sqliteJsonPath(path)})`;
-	const value = sql`${column} ${kind === "json" ? sql`#>` : sql`#>>`} ${pgTextArray(path)}::text[]`;
+	// Inline the constant path, as the SQLite branch does: a bind parameter
+	// gives each use its own placeholder, so Postgres treats the same read in
+	// SELECT and GROUP BY as different expressions (error 42803).
+	const pathLiteral = sql.raw(`'${pgTextArray(path).replaceAll("'", "''")}'`);
+	const value = sql`${column} ${kind === "json" ? sql`#>` : sql`#>>`} ${pathLiteral}::text[]`;
 	if (kind === "number" || kind === "boolean") {
 		const jsonType = kind === "number" ? "number" : "boolean";
-		const typed = sql`CASE WHEN jsonb_typeof(${column} #> ${pgTextArray(path)}::text[]) = ${jsonType} THEN ${kind === "number" ? sql`(${value})::numeric` : sql`(${value})::boolean`} END`;
+		const typed = sql`CASE WHEN jsonb_typeof(${column} #> ${pathLiteral}::text[]) = ${jsonType} THEN ${kind === "number" ? sql`(${value})::numeric` : sql`(${value})::boolean`} END`;
 		// Decode selected numbers without reducing numeric precision inside SQL.
 		return kind === "number" ? typed.mapWith(Number) : typed;
 	}
