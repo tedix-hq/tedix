@@ -1212,7 +1212,7 @@ describe("blueprint gallery", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
-	it("serves only a catalog single-app sheet template as an app starter to another organization", async () => {
+	it("serves typed sheet and Work area slots of catalog app starters across organizations", async () => {
 		const sheetApp = {
 			name: "Dashboard",
 			manifest: {
@@ -1279,9 +1279,44 @@ describe("blueprint gallery", () => {
 			featured: false,
 			publishedAt: expect.any(String),
 			app: sheetApp,
-			resources: [{ slot: "rows", label: "Rows sheet" }],
+			resources: [
+				{ slot: "rows", label: "Rows sheet", resourceType: "output" },
+			],
 		});
 		expect(JSON.stringify(starter)).not.toContain("org-2");
+
+		const areaApp = {
+			...sheetApp,
+			name: "Area progress",
+			manifest: {
+				...sheetApp.manifest,
+				resourceGrants: [{ slot: "area", operations: ["work.read"] }],
+			},
+		};
+		const areaId = await publish("Area progress", {
+			gadgets: [areaApp],
+			requirements: requirements({
+				resources: [
+					{
+						slot: "area",
+						label: "Work area",
+						providerId: "tedix",
+						tokenScope: "tenant",
+						resourceType: "project",
+					},
+				],
+			}),
+		});
+		await expect(
+			c.org1.blueprints.galleryStarter({ blueprintId: areaId }),
+		).resolves.toMatchObject({
+			starter: {
+				app: areaApp,
+				resources: [
+					{ slot: "area", label: "Work area", resourceType: "project" },
+				],
+			},
+		});
 
 		const privateId = await publish(
 			"Private Dashboard",
@@ -1294,6 +1329,7 @@ describe("blueprint gallery", () => {
 
 		const workspaceTemplates = [
 			{ gadgets: [sheetApp, { ...sheetApp, name: "Second" }] },
+			{ gadgets: [areaApp], requirements: requirements({ resources: [] }) },
 			{
 				gadgets: [sheetApp],
 				requirements: requirements({

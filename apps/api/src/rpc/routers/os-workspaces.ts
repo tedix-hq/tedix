@@ -2507,8 +2507,8 @@ const blueprintsGalleryPage = readOs.blueprints.galleryPage.handler(
 const blueprintsGalleryStarter = readOs.blueprints.galleryStarter.handler(
 	async ({ input, context }) => {
 		// Cross-organization like the gallery page: the catalog predicate in
-		// getCatalogOsBlueprint is the boundary. Only the single app of a
-		// sheet-only template leaves, parsed so no unvalidated key crosses.
+		// getCatalogOsBlueprint is the boundary. Only the app and its
+		// resource slots leave, parsed so no unvalidated key crosses.
 		const db = queryDb(context);
 		const source = await getCatalogOsBlueprint(db, input.blueprintId);
 		if (!source || !source.blueprint.currentRevisionId) {
@@ -2527,8 +2527,8 @@ const blueprintsGalleryStarter = readOs.blueprints.galleryStarter.handler(
 		const definition = parseStoredOsBlueprintDefinition(
 			sourceRevision.definition,
 		);
-		const app = singleAppStarter(definition);
-		if (!app) {
+		const starter = singleAppStarter(definition);
+		if (!starter) {
 			throw createError(
 				ErrorCodes.UNPROCESSABLE_CONTENT,
 				"This template sets up a whole workspace; install it from Templates",
@@ -2542,10 +2542,7 @@ const blueprintsGalleryStarter = readOs.blueprints.galleryStarter.handler(
 				organizationName: source.organizationName,
 				featured: source.blueprint.featuredAt !== null,
 				publishedAt: sourceRevision.publishedAt,
-				app,
-				resources: (definition.requirements?.resources ?? []).map(
-					({ slot, label }) => ({ slot, label }),
-				),
+				...starter,
 			},
 		};
 	},

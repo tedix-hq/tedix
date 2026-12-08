@@ -11,12 +11,14 @@ import type {
 } from "@tedix/api-contract/contracts/os-workspaces";
 import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type {
+	OsAppStarterSlot,
 	OsBlueprintDefinition,
 	OsGadget,
 	OsGadgetManifest,
 	OsWorkspaceResource,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { projectWorkbookSheetRows } from "@tedix/api-contract/utils/catalog-surface";
+import { asRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	type OsAppStarterApp,
 	singleAppStarter,
@@ -72,14 +74,13 @@ const CONNECT_LATER = "later";
 /** Workspace sheets whose column headers are read to suggest a sheet per slot. */
 const SHEET_MATCH_LIMIT = 12;
 
-type SheetSlot = { slot: string; label: string };
 export type AppStarter = {
 	/** The template's blueprint id, in this organization or in the shared gallery. */
 	id: string;
 	name: string;
 	description: string | null;
 	app: OsAppStarterApp;
-	slots: SheetSlot[];
+	slots: OsAppStarterSlot[];
 };
 
 const isSheetResource = (resource: {
@@ -87,15 +88,30 @@ const isSheetResource = (resource: {
 	resourceType: string;
 }) => resource.providerId === "tedix" && resource.resourceType === "output";
 
+const isLinkedArea = (resource: OsWorkspaceResource) =>
+	resource.status === "active" &&
+	resource.providerId === "tedix" &&
+	resource.resourceType === "project" &&
+	resource.connectionScope === "tenant" &&
+	!resource.connectionInstanceId;
+
 function starterWithSlots(
 	template: { id: string; name: string; description: string | null },
 	app: OsAppStarterApp,
-	declared: SheetSlot[],
+	declared: OsAppStarterSlot[],
 ): AppStarter {
-	const slots = declared.map(({ slot, label }) => ({ slot, label }));
+	const slots = declared.map(({ slot, label, resourceType = "output" }) => ({
+		slot,
+		label,
+		resourceType,
+	}));
 	for (const grant of app.manifest.resourceGrants ?? [])
 		if (!slots.some(({ slot }) => slot === grant.slot))
-			slots.push({ slot: grant.slot, label: sentence(grant.slot) });
+			slots.push({
+				slot: grant.slot,
+				label: sentence(grant.slot),
+				resourceType: "output",
+			});
 	return {
 		id: template.id,
 		name: template.name,
@@ -105,23 +121,14 @@ function starterWithSlots(
 	};
 }
 
-/**
- * A template can start an app inside an existing workspace when it holds
- * exactly one ordinary app whose only outside needs are workspace sheets.
- * Output editors, Work views, and anything that brings skills, connections,
- * policies or provisioning stay out of this list.
- */
 export function appStarterFrom(
 	blueprint: OsBlueprintWithVisibility,
 	definition: OsBlueprintDefinition | undefined,
 ): AppStarter | null {
-	const app = definition ? singleAppStarter(definition) : null;
-	if (!definition || !app) return null;
-	return starterWithSlots(
-		blueprint,
-		app,
-		definition.requirements?.resources ?? [],
-	);
+	const starter = definition ? singleAppStarter(definition) : null;
+	return starter
+		? starterWithSlots(blueprint, starter.app, starter.resources)
+		: null;
 }
 
 /** A shared gallery template, already checked by the server as a starter. */
@@ -201,7 +208,7 @@ export function remapManifestSlots(
  * sheet for one slot only. A slot no sheet fits stays unconnected.
  */
 export function suggestedSheets(
-	slots: readonly SheetSlot[],
+	slots: readonly Pick<OsAppStarterSlot, "slot" | "label">[],
 	columns: ReadonlyMap<string, readonly StarterColumn[]>,
 	sheetHeaders: ReadonlyMap<string, ReadonlySet<string>>,
 ) {
@@ -226,7 +233,8 @@ export function suggestedSheets(
 export function freeSlot(preferred: string, taken: ReadonlySet<string>) {
 	if (!taken.has(preferred)) return preferred;
 	for (let suffix = 2; ; suffix += 1) {
-		const candidate = `${preferred}_${suffix}`.slice(0, 120);
+		const ending = `_${suffix}`;
+		const candidate = preferred.slice(0, 120 - ending.length) + ending;
 		if (!taken.has(candidate)) return candidate;
 	}
 }
@@ -297,8 +305,18 @@ export function CreateAppDialog({
 	const sheets = (outputs.data?.items ?? []).filter(
 		(output) => output.kind === "sheet" && output.status === "active",
 	);
+	const needsAreas = starters.some(({ slots }) =>
+		slots.some(({ resourceType }) => resourceType === "project"),
+	);
+	const resources = useQuery({
+		...workspaceResourcesQueryOptions(workspaceId),
+		enabled: needsAreas,
+	});
+	const areas = (resources.data?.items ?? []).filter(isLinkedArea);
 	// The sheets' headers, read once a starter is known to read a sheet.
-	const matchedSheets = starters.some(({ slots }) => slots.length > 0)
+	const matchedSheets = starters.some(({ slots }) =>
+		slots.some(({ resourceType }) => resourceType === "output"),
+	)
 		? sheets.slice(0, SHEET_MATCH_LIMIT)
 		: [];
 	const sheetReads = useQueries({
@@ -324,7 +342,7 @@ export function CreateAppDialog({
 		starters.map((starter) => [
 			starter.id,
 			suggestedSheets(
-				starter.slots,
+				starter.slots.filter(({ resourceType }) => resourceType === "output"),
 				starterSlotColumns(starter.app.manifest),
 				sheetHeaders,
 			),
@@ -334,6 +352,14 @@ export function CreateAppDialog({
 		bindings[`${starter.id}:${slot}`] ??
 		suggestions.get(starter.id)?.get(slot) ??
 		CONNECT_LATER;
+	const areaFor = (starter: AppStarter, slot: string) => {
+		const selected = bindings[`${starter.id}:${slot}`];
+		return selected
+			? areas.find((area) => area.id === selected)
+			: areas.length === 1
+				? areas[0]
+				: undefined;
+	};
 	const created = useRef(new Map<string, OsGadget>());
 
 	const create = useMutation({
@@ -348,7 +374,26 @@ export function CreateAppDialog({
 				existing.items.flatMap((row) => (row.slot ? [row.slot] : [])),
 			);
 			const slotMap = new Map<string, string>();
-			for (const { slot } of chosen.slots) {
+			const projectSlot = chosen.slots.find(
+				({ resourceType }) => resourceType === "project",
+			)?.slot;
+			let projectId: string | undefined;
+			if (projectSlot) {
+				const selected = areaFor(chosen, projectSlot);
+				const area = existing.items.find(
+					(row) => row.id === selected?.id && isLinkedArea(row),
+				);
+				if (!area) {
+					void resources.refetch();
+					throw new Error("Choose an area that is linked to this workspace.");
+				}
+				const assigned = await bindExisting(area, projectSlot);
+				taken.add(assigned);
+				slotMap.set(projectSlot, assigned);
+				projectId = area.providerResourceId;
+			}
+			for (const { slot, resourceType } of chosen.slots) {
+				if (resourceType !== "output") continue;
 				const outputId = sheetFor(chosen, slot);
 				const sheet =
 					outputId !== CONNECT_LATER
@@ -358,6 +403,18 @@ export function CreateAppDialog({
 				const assigned = target ?? freeSlot(slot, taken);
 				taken.add(assigned);
 				slotMap.set(slot, assigned);
+			}
+
+			async function bindExisting(row: OsWorkspaceResource, preferred: string) {
+				if (row.slot) return row.slot;
+				const slot = freeSlot(preferred, taken);
+				await osApi.osWorkspaces.resources.rename({
+					workspaceId,
+					resourceId: row.id,
+					slot,
+					expectedUpdatedAt: row.updatedAt,
+				});
+				return slot;
 			}
 
 			async function bindSheet(
@@ -371,18 +428,8 @@ export function CreateAppDialog({
 						!candidate.connectionInstanceId &&
 						candidate.providerResourceId === sheet.id,
 				);
-				// A sheet made here already has its own slot; reuse it.
-				if (row?.status === "active" && row.slot) return row.slot;
+				if (row?.status === "active") return bindExisting(row, preferred);
 				const slot = freeSlot(preferred, taken);
-				if (row?.status === "active") {
-					await osApi.osWorkspaces.resources.rename({
-						workspaceId,
-						resourceId: row.id,
-						slot,
-						expectedUpdatedAt: row.updatedAt,
-					});
-					return slot;
-				}
 				const { resource } = await osApi.osWorkspaces.resources.create({
 					workspaceId,
 					slot,
@@ -413,10 +460,23 @@ export function CreateAppDialog({
 					})
 				).gadget;
 			created.current.set(chosen.id, gadget);
+			const manifest = remapManifestSlots(chosen.app.manifest, slotMap);
+			if (projectSlot && projectId) {
+				manifest.config = {
+					version: 1,
+					...manifest.config,
+					settings: {
+						...asRecord(manifest.config?.settings),
+						slot: slotMap.get(projectSlot)!,
+						projectId,
+						baseUrl: window.location.origin,
+					},
+				};
+			}
 			const { gadget: revised } = await osApi.osWorkspaces.gadgets.revise({
 				workspaceId,
 				gadgetId: gadget.id,
-				manifest: remapManifestSlots(chosen.app.manifest, slotMap),
+				manifest,
 				...(chosen.app.files ? { files: chosen.app.files } : {}),
 				expectedRevision: 0,
 			});
@@ -459,8 +519,8 @@ export function CreateAppDialog({
 				<DialogHeader>
 					<DialogTitle>App gallery</DialogTitle>
 					<DialogDescription>
-						Add a starter app to this workspace. It reads the sheet shown on its
-						card, and you can change the app afterwards.
+						Add a starter app to this workspace. Choose the sheets or linked
+						Work area it should read.
 					</DialogDescription>
 				</DialogHeader>
 				{loadFailed && (
@@ -495,88 +555,163 @@ export function CreateAppDialog({
 						retrying={outputs.isFetching}
 					/>
 				)}
+				{needsAreas && resources.isError && (
+					<LoadError
+						title="Linked areas could not be loaded"
+						error={resources.error}
+						onRetry={() => void resources.refetch()}
+						retrying={resources.isFetching}
+					/>
+				)}
 				{starters.length > 0 && (
 					<ul
 						aria-label="Starter apps"
 						className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2"
 					>
-						{starters.map((starter) => (
-							<li
-								key={starter.id}
-								aria-label={starter.name}
-								className="flex min-w-0"
-							>
-								<Card size="sm">
-									<CardContent>
-										<AppStarterPreview
-											app={starter.app}
-											workspaceId={workspaceId}
-										/>
-									</CardContent>
-									<CardHeader>
-										<CardTitle>{starter.name}</CardTitle>
-										<CardDescription>
-											{starter.app.manifest.description ?? starter.description}
-										</CardDescription>
-									</CardHeader>
-									{starter.slots.length > 0 && (
-										<CardContent className="grid gap-3">
-											{starter.slots.map(({ slot, label }) => (
-												<KumoSelect
-													key={slot}
-													id={`new-app-${starter.id}-${slot}`}
-													label={label}
-													value={sheetFor(starter, slot)}
-													items={[
-														{ value: CONNECT_LATER, label: "Connect later" },
-														...sheets.map((sheet) => ({
-															value: sheet.id,
-															label: sheet.title,
-														})),
-													]}
-													onValueChange={(value) => {
-														if (value)
-															setBindings((current) => ({
-																...current,
-																[`${starter.id}:${slot}`]: value,
-															}));
-													}}
-													disabled={pending || outputs.isPending || matching}
-												/>
-											))}
-											{starter.slots.every(
-												({ slot }) => sheetFor(starter, slot) === CONNECT_LATER,
-											) &&
-												!outputs.isPending &&
-												!matching && (
+						{starters.map((starter) => {
+							const project = starter.slots.find(
+								({ resourceType }) => resourceType === "project",
+							);
+							const sheetSlots = starter.slots.filter(
+								({ resourceType }) => resourceType === "output",
+							);
+							return (
+								<li
+									key={starter.id}
+									aria-label={starter.name}
+									className="flex min-w-0"
+								>
+									<Card size="sm">
+										<CardContent>
+											{project ? (
+												<div className="grid aspect-[16/10] place-items-center rounded-lg border border-kumo-line bg-kumo-canvas p-4 text-center">
 													<Text
 														as="p"
-														role="label"
+														role="body"
 														tone="secondary"
 														className="m-0"
 													>
-														{sheets.length === 0
-															? "This workspace has no sheets yet. The app opens without data until a sheet is connected to it."
-															: "No sheet here has this app's columns. Pick one, or connect a sheet after adding."}
+														Live Work data appears after you add the app.
 													</Text>
-												)}
+												</div>
+											) : (
+												<AppStarterPreview
+													app={starter.app}
+													workspaceId={workspaceId}
+												/>
+											)}
 										</CardContent>
-									)}
-									<CardFooter className="mt-auto">
-										<Button
-											type="button"
-											size="sm"
-											aria-label={`Add ${starter.name}`}
-											loading={pending && create.variables?.id === starter.id}
-											disabled={pending || matching}
-											onClick={() => create.mutate(starter)}
-										>
-											Add
-										</Button>
-									</CardFooter>
-								</Card>
-							</li>
-						))}
+										<CardHeader>
+											<CardTitle>{starter.name}</CardTitle>
+											<CardDescription>
+												{starter.app.manifest.description ??
+													starter.description}
+											</CardDescription>
+										</CardHeader>
+										{starter.slots.length > 0 && (
+											<CardContent className="grid gap-3">
+												{starter.slots.map(({ slot, label, resourceType }) => {
+													const isArea = resourceType === "project";
+													return (
+														<KumoSelect
+															key={slot}
+															id={`new-app-${starter.id}-${slot}`}
+															label={label}
+															value={
+																isArea
+																	? (areaFor(starter, slot)?.id ?? null)
+																	: sheetFor(starter, slot)
+															}
+															placeholder="Choose a linked Work area"
+															items={
+																isArea
+																	? areas.map((area) => ({
+																			value: area.id,
+																			label: area.name,
+																		}))
+																	: [
+																			{
+																				value: CONNECT_LATER,
+																				label: "Connect later",
+																			},
+																			...sheets.map((sheet) => ({
+																				value: sheet.id,
+																				label: sheet.title,
+																			})),
+																		]
+															}
+															onValueChange={(value) => {
+																if (value)
+																	setBindings((current) => ({
+																		...current,
+																		[`${starter.id}:${slot}`]: value,
+																	}));
+															}}
+															disabled={
+																pending ||
+																(isArea
+																	? areas.length === 0 || resources.isError
+																	: outputs.isPending || matching)
+															}
+														/>
+													);
+												})}
+												{project &&
+													resources.isSuccess &&
+													areas.length === 0 && (
+														<Text
+															as="p"
+															role="label"
+															tone="secondary"
+															className="m-0"
+														>
+															Link a Work area in Resources to add this app.
+														</Text>
+													)}
+												{sheetSlots.length > 0 &&
+													sheetSlots.every(
+														({ slot }) =>
+															sheetFor(starter, slot) === CONNECT_LATER,
+													) &&
+													!outputs.isPending &&
+													!matching && (
+														<Text
+															as="p"
+															role="label"
+															tone="secondary"
+															className="m-0"
+														>
+															{sheets.length === 0
+																? "This workspace has no sheets yet. The app opens without data until a sheet is connected to it."
+																: "No sheet here has this app's columns. Pick one, or connect a sheet after adding."}
+														</Text>
+													)}
+											</CardContent>
+										)}
+										<CardFooter className="mt-auto">
+											<Button
+												type="button"
+												size="sm"
+												aria-label={`Add ${starter.name}`}
+												loading={pending && create.variables?.id === starter.id}
+												disabled={
+													pending ||
+													(sheetSlots.length > 0 && matching) ||
+													Boolean(
+														project &&
+														(resources.isError ||
+															!areaFor(starter, project.slot)),
+													)
+												}
+												onClick={() => create.mutate(starter)}
+											>
+												Add
+											</Button>
+										</CardFooter>
+									</Card>
+								</li>
+							);
+						})}
 					</ul>
 				)}
 			</DialogContent>

@@ -1,4 +1,5 @@
 import type {
+	OsAppStarterSlot,
 	OsBlueprintDefinition,
 	OsGadgetManifest,
 } from "../schemas/os-workspaces";
@@ -46,12 +47,13 @@ export function isBuiltInAppSurface(manifest: OsGadgetManifest): boolean {
 /**
  * The one app of a template that can be added to an existing workspace: the
  * template installs exactly one ordinary app, and its only outside needs are
- * workspace sheets. Anything that brings skills, connections, policies,
- * provisioning or a factory still needs a whole workspace from Templates.
+ * workspace sheets and at most one linked Work area. Anything that brings
+ * skills, connections, policies, provisioning or a factory still needs a
+ * whole workspace from Templates.
  */
 export function singleAppStarter(
 	definition: OsBlueprintDefinition,
-): OsAppStarterApp | null {
+): { app: OsAppStarterApp; resources: OsAppStarterSlot[] } | null {
 	if (definition.gadgets.length !== 1) return null;
 	if (definition.provisioning || definition.factory) return null;
 	const requirements = definition.requirements;
@@ -59,13 +61,36 @@ export function singleAppStarter(
 		requirements &&
 		(requirements.skills.length > 0 ||
 			requirements.connections.length > 0 ||
-			requirements.policies.length > 0 ||
-			!(requirements.resources ?? []).every(
-				(resource) =>
-					resource.providerId === "tedix" && resource.resourceType === "output",
-			))
+			requirements.policies.length > 0)
 	)
 		return null;
 	const app = definition.gadgets[0]!;
-	return isBuiltInAppSurface(app.manifest) ? null : app;
+	if (isBuiltInAppSurface(app.manifest)) return null;
+	const resources: OsAppStarterSlot[] = [];
+	let projectSlot: string | undefined;
+	for (const {
+		providerId,
+		slot,
+		label,
+		resourceType,
+	} of requirements?.resources ?? []) {
+		if (
+			providerId !== "tedix" ||
+			(resourceType !== "output" && resourceType !== "project")
+		)
+			return null;
+		if (resourceType === "project") {
+			if (projectSlot) return null;
+			projectSlot = slot;
+		}
+		resources.push({ slot, label, resourceType });
+	}
+	if (
+		app.manifest.resourceGrants?.some(
+			(grant) =>
+				grant.operations.includes("work.read") && grant.slot !== projectSlot,
+		)
+	)
+		return null;
+	return { app, resources };
 }

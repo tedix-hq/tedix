@@ -4,6 +4,21 @@ This read-only runtime app compares Work across an area's project, one epic, or
 the area projects linked to a workspace. Reload reads Work again. The app
 stores no data.
 
+## Area progress starter
+
+Run `bun apps/os/scripts/build-area-progress-starter.ts` from the
+checkout root to produce the template revision's `definition` JSON. Create or
+revise the **Area progress** template with that definition, publish it, and
+set its visibility to `catalog` to list it across organizations.
+
+In a workspace with an active Tedix project resource, choose **+ New → App**,
+select the linked Work area on **Area progress**, and choose **Add**. The card
+does not run the app in preview. On Add, the gallery sets `settings.slot`,
+`settings.projectId`, and `settings.baseUrl` for the selected area and OS
+origin. The opened app reads the area's current Work.
+
+## Manual installation
+
 Build the browser file from the checkout root with
 `bun build apps/os/src/runtime-apps/work-progress/client.tsx --target browser --format esm --production --define 'import.meta.env.DEV=false' --outfile /tmp/work-progress-client.js`.
 Install the output as `client.js` with the adjacent `server.js` and this

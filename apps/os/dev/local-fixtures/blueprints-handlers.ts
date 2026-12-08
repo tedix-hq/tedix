@@ -74,8 +74,8 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 				(row) => row.blueprintId === input.blueprintId,
 			),
 		)?.definition;
-		const app = definition ? singleAppStarter(definition) : null;
-		if (!definition || !app)
+		const starter = definition ? singleAppStarter(definition) : null;
+		if (!starter)
 			throw new RpcError(
 				"UNPROCESSABLE_CONTENT",
 				"This template sets up a whole workspace; install it from Templates",
@@ -88,10 +88,7 @@ export const blueprintHandlers: Record<string, (input: never) => unknown> = {
 				organizationName: page.organizationName,
 				featured: page.featured,
 				publishedAt: page.publishedAt,
-				app,
-				resources: (definition.requirements?.resources ?? []).map(
-					({ slot, label }) => ({ slot, label }),
-				),
+				...starter,
 			},
 		};
 	},

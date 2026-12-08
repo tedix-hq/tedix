@@ -485,6 +485,14 @@ export type OsBlueprintResourceBinding = z.infer<
 	typeof OsBlueprintResourceBindingSchema
 >;
 
+export const OsAppStarterSlotSchema = OsBlueprintResourceRequirementSchema.pick(
+	{
+		slot: true,
+		label: true,
+	},
+).extend({ resourceType: z.enum(["output", "project"]) });
+export type OsAppStarterSlot = z.infer<typeof OsAppStarterSlotSchema>;
+
 export const OsGadgetResourceGrantSchema = z
 	.object({
 		slot: OsWorkspaceResourceSlotSchema,

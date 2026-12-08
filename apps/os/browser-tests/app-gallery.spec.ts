@@ -3,6 +3,11 @@ import { mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import {
+	AREA_PROGRESS_STARTER,
+	buildAreaProgressStarter,
+} from "../scripts/build-area-progress-starter";
+import { App as AreaProgress } from "../src/runtime-apps/work-progress/server.js";
 import { startFixtureServer } from "./fixture-server";
 
 // Journey: someone opens + New → App in a workspace. The gallery lists the
@@ -88,8 +93,8 @@ const sheets = [
 const server = await startFixtureServer("/", { shared: false });
 let browser: Browser | undefined;
 
-async function seed(page: Page) {
-	const rpc = async (method: string, input: unknown) => {
+function fixtureRpc(page: Page) {
+	return async (method: string, input: unknown) => {
 		const response = await page.request.post(
 			`${server.origin}/api/rpc/${method}`,
 			{ data: { json: input } },
@@ -97,6 +102,10 @@ async function seed(page: Page) {
 		assert(response.ok(), `${method}: ${await response.text()}`);
 		return (await response.json()).json;
 	};
+}
+
+async function seed(page: Page) {
+	const rpc = fixtureRpc(page);
 	for (const { title, columns, rows } of sheets)
 		await rpc("osWorkspaces/outputs/create", {
 			kind: "sheet",
@@ -259,6 +268,118 @@ try {
 			.waitFor();
 		await page.screenshot({ path: `${evidence}/added-runtime-1280.png` });
 		console.log("PASS a one-click app with its own code reads its sheet");
+	}
+
+	// Publish the built app locally, then exercise its server and client against
+	// a fixture Work capability that checks the installed project binding.
+	{
+		const rpc = fixtureRpc(page);
+		const { blueprint } = await rpc(
+			"osWorkspaces/blueprints/create",
+			AREA_PROGRESS_STARTER,
+		);
+		await rpc("osWorkspaces/blueprints/revise", {
+			blueprintId: blueprint.id,
+			definition: await buildAreaProgressStarter(),
+		});
+		await rpc("osWorkspaces/blueprints/publish", { blueprintId: blueprint.id });
+		await rpc("osWorkspaces/blueprints/setVisibility", {
+			blueprintId: blueprint.id,
+			visibility: "catalog",
+		});
+		const gallery = await openGallery(page);
+		const card = gallery.getByLabel(AREA_PROGRESS_STARTER.name, {
+			exact: true,
+		});
+		const add = card.getByRole("button", { name: "Add Area progress" });
+		await card
+			.getByText("Link a Work area in Resources to add this app.")
+			.waitFor();
+		await card
+			.getByText("Live Work data appears after you add the app.")
+			.waitFor();
+		assert(await add.isDisabled());
+		assert.equal(await card.locator("iframe").count(), 0);
+
+		const projectId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		for (const [id, name, slot] of [
+			["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "Other area", "other_area"],
+			[projectId, "Fixture area", "linked_area"],
+		] as const)
+			await rpc("osWorkspaces/resources/create", {
+				workspaceId,
+				slot,
+				selection: {
+					providerId: "tedix",
+					connectionScope: "tenant",
+					resourceType: "project",
+					providerResourceId: id,
+					name,
+					requiredScopes: [],
+					metadata: {},
+				},
+			});
+
+		await page.route("**/api/rpc/osAppRuntime/call", async (route) => {
+			const { gadgetId, method } = route.request().postDataJSON().json;
+			assert.equal(method, "progress");
+			const { currentRevision } = await rpc("osWorkspaces/gadgets/get", {
+				workspaceId,
+				gadgetId,
+			});
+			const { config, resourceGrants } = currentRevision.manifest;
+			assert.equal(config.settings.baseUrl, server.origin);
+			assert.deepEqual(resourceGrants, [
+				{ slot: "linked_area", operations: ["work.read"] },
+			]);
+			const app = new AreaProgress(
+				{},
+				{
+					CONFIG: config,
+					TEDIX: {
+						async workRead(slot: string, args: unknown) {
+							assert.equal(slot, "linked_area");
+							assert.deepEqual(args, { view: "progress", projectId });
+							return {
+								project: { id: projectId, name: "Fixture area" },
+								counts: {
+									total: 7,
+									open: 3,
+									moving: 1,
+									stuck: 0,
+									landedUnverified: 0,
+									waitingOnPerson: 0,
+								},
+								signalCoverage: 3,
+								waves: [],
+								exceptions: [],
+								blockers: [],
+								epic: null,
+							};
+						},
+					},
+				},
+			);
+			await route.fulfill({ json: { json: { result: await app.progress() } } });
+		});
+		await openGallery(page);
+		await card.getByRole("combobox", { name: "Work area" }).click();
+		await page.getByRole("option", { name: "Fixture area" }).click();
+		await add.click();
+		await gallery.waitFor({ state: "hidden" });
+		const app = guest(page, AREA_PROGRESS_STARTER.name);
+		await app.getByRole("heading", { name: "Fixture area" }).waitFor();
+		assert.equal(
+			await app
+				.locator(".tiles div")
+				.filter({ hasText: "Total" })
+				.locator("dd")
+				.textContent(),
+			"7",
+		);
+		console.log(
+			"PASS the built Area progress starter reads the selected area's counts",
+		);
 	}
 
 	// On a phone the gallery is one column and nothing overflows sideways.

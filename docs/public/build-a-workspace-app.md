@@ -56,15 +56,19 @@ never grant access. Install and opt these apps into the Activity’s Apps list t
 In a workspace, choose **+ New → App** to open the app gallery. It lists the
 starter apps your organization can add: its own published templates and the
 shared ones, when a template holds exactly one ordinary app whose only outside
-needs are workspace sheets. A template that brings skills, connections or
+needs are workspace sheets or one linked Work area. A template that brings skills, connections or
 several apps still sets up a whole workspace from **Templates**.
 
-Each card shows the app drawn on sample rows under its own column headers, so
+Each sheet app's card shows the app drawn on sample rows under its own column headers, so
 you can see its layout before adding it. The preview never reads your sheets.
 A card also names each sheet the app reads. When a sheet in the workspace
 already has the app's columns, that sheet is chosen for you; pick another one
 or **Connect later** before adding. **Add** creates the app and opens it on
 the chosen sheets' current rows.
+
+For an app that reads Work, select an area already linked as a workspace
+resource. A single linked area is selected for you. The card does not read
+Work in preview; **Add** opens the app on that area's current Work.
 
 For a starter with its own code to get a filled preview and a suggested sheet,
 list the column headers it reads under `config.settings.columns` in its
