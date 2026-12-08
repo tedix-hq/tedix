@@ -15,7 +15,6 @@ import {
 	useParams,
 	useRouterState,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import {
 	LoadError,
 	Alert,
@@ -28,24 +27,13 @@ import {
 	PageDescription,
 	PageHeader,
 	PageHeading,
-	PageMeta,
 	PageTitle,
 } from "@/components/kumo/page";
 import { Skeleton } from "@/components/kumo/skeleton";
 import { KumoTabs } from "@/components/kumo/tabs";
-import type { App } from "@tedix/api-contract/schemas/app";
 import { AppLogo } from "@/components/app-logo";
-import { mcpEndpointHost } from "@/components/app-detail";
 import { useIsOrganizationGateway } from "@/components/app-gateway-overview";
 import { appDetailQueryOptions } from "@/lib/os-query-options";
-
-function AppMetaCode({ children }: { children: ReactNode }) {
-	return (
-		<code className="rounded-md border border-kumo-hairline bg-kumo-fill px-2 py-1 [overflow-wrap:anywhere]">
-			{children}
-		</code>
-	);
-}
 
 const APP_DETAIL_TABS = [
 	{ value: "overview", label: "Overview", suffix: "" },
@@ -110,7 +98,7 @@ export function AppDetailLayout() {
 
 	return (
 		<Page width="lg" className="lg:[--section-rail-inset:3rem]">
-			<PageBack render={<Link to="/apps" />}>All apps</PageBack>
+			<PageBack render={<Link to="/apps" />}>Installed apps</PageBack>
 
 			{detail.isPending && (
 				<div aria-hidden="true" className="grid gap-4">
@@ -134,7 +122,7 @@ export function AppDetailLayout() {
 				<Alert variant="destructive">
 					<AlertTitle>App not found</AlertTitle>
 					<AlertDescription>
-						No app with id {appId} exists in this organization.
+						Choose an app from Installed apps.
 					</AlertDescription>
 				</Alert>
 			)}
@@ -142,7 +130,7 @@ export function AppDetailLayout() {
 			{app && (
 				<>
 					<div className="grid min-w-0 gap-4">
-						<PageHeader>
+						<PageHeader divided>
 							<div className="flex min-w-0 items-start gap-4">
 								<AppLogo
 									id={app.slug}
@@ -157,17 +145,13 @@ export function AppDetailLayout() {
 									<PageTitle>{app.name}</PageTitle>
 									{isGateway ? (
 										<PageDescription>
-											Your organization&apos;s shared connection. Add it once to
-											your AI tool, such as Claude, ChatGPT or Cursor, to use
-											your organization&apos;s apps from there.
+											Connect your AI tool here to use your organization&apos;s
+											apps.
 										</PageDescription>
 									) : (
-										<>
-											{app.description && (
-												<PageDescription>{app.description}</PageDescription>
-											)}
-											<AppMeta app={app} />
-										</>
+										app.description && (
+											<PageDescription>{app.description}</PageDescription>
+										)
 									)}
 								</PageHeading>
 							</div>
@@ -183,33 +167,3 @@ export function AppDetailLayout() {
 		</Page>
 	);
 }
-
-function AppMeta({ app }: { app: App }) {
-	return (
-		<PageMeta>
-			<li>
-				Slug <strong>{app.slug}</strong>
-			</li>
-			{app.visibility && (
-				<li>
-					Visibility <strong>{app.visibility}</strong>
-				</li>
-			)}
-			{app.appStoreStatus && (
-				<li>
-					App store <strong>{app.appStoreStatus}</strong>
-				</li>
-			)}
-			{app.metadata?.mcpConfig?.authMode && (
-				<li>
-					MCP auth <strong>{app.metadata.mcpConfig.authMode}</strong>
-				</li>
-			)}
-			<li>
-				MCP endpoint <AppMetaCode>{mcpEndpointHost(app)}</AppMetaCode>
-			</li>
-		</PageMeta>
-	);
-}
-
-export { resolveAppDetailTab };

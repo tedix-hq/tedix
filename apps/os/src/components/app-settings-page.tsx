@@ -26,6 +26,7 @@ import { FormTextarea } from "@/components/forms/form-textarea";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";
 import { AppImageUpload } from "@/components/app-image-upload";
 import { mcpEndpointUrl } from "@/components/app-detail";
+import { sentenceCase } from "@/lib/format";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -270,6 +271,12 @@ function AppDetailsForm({ app, canManage }: { app: App; canManage: boolean }) {
 
 	return (
 		<SettingsSection heading="App details">
+			{app.appStoreStatus && (
+				<Text as="p" role="label" tone="secondary">
+					Catalog status{" "}
+					<Badge variant="outline">{sentenceCase(app.appStoreStatus)}</Badge>
+				</Text>
+			)}
 			<SettingsForm
 				onSubmit={(event) => {
 					event.preventDefault();

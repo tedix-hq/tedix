@@ -1,6 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AdminConnectionsPage } from "@/components/admin-connections-page";
-import { validateAdminConnectionsSearch } from "@/lib/admin-connections-search";
+import {
+	updateConnectionsSearch,
+	validateAdminConnectionsSearch,
+} from "@/lib/admin-connections-search";
 import { prefetchAdminConnectionsRoute } from "@/lib/os-route-loaders";
 import { ListPending } from "@/routes/-pending";
 export const Route = createFileRoute("/_session/_tenant/account/connections")({
@@ -18,7 +21,11 @@ function AccountConnectionsRoute() {
 			scope="personal"
 			search={search}
 			onSearchChange={(next) =>
-				void navigate({ search: (previous) => ({ ...previous, ...next }) })
+				void navigate({
+					search: (previous) => updateConnectionsSearch(previous, next),
+					replace: true,
+					resetScroll: false,
+				})
 			}
 		/>
 	);

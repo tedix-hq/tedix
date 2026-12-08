@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	CONNECTION_STATUS_FILTERS,
 	adminConnectionsSearchSchema,
+	updateConnectionsSearch,
 	validateAdminConnectionsSearch,
 } from "./admin-connections-search";
 
@@ -83,6 +84,23 @@ describe("admin connections search", () => {
 			});
 		},
 	);
+
+	it("keeps the exact account handoff when the filters change", () => {
+		const handoff = {
+			connect: "sample-provider",
+			capability: "files.read",
+			connectionInstanceId: "sample-connection",
+			scopes: "files.read,files.write",
+		};
+		const previous = validate({ ...handoff, q: "files", status: "attention" });
+		expect(updateConnectionsSearch(previous, { q: "", status: "all" })).toEqual(
+			{
+				...handoff,
+				q: undefined,
+				status: undefined,
+			},
+		);
+	});
 
 	it("preserves empty optional strings and an empty search query", () => {
 		const search = {

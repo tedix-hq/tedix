@@ -131,7 +131,7 @@ describe("App Store migration", () => {
 			"Install Acme for this organization?",
 		);
 		expect(dialog().textContent).toContain(
-			"does not connect a personal or shared account",
+			"After installing, connect the accounts it needs and choose who can use its tools.",
 		);
 		await act(async () => action("Cancel").click());
 		expect(catalog.installFromCatalog).not.toHaveBeenCalled();

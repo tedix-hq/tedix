@@ -1,8 +1,6 @@
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import {
-	CapabilityNavigation,
-	CapabilityViewNavigation,
-} from "@/components/capability-navigation";
+import { CapabilityViewNavigation } from "@/components/capability-navigation";
+import { CapabilityPageHeader } from "@/components/capability-page-header";
 /**
  * Admin › Connections
  *
@@ -66,15 +64,7 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
-import {
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { Page, PageToolbar } from "@/components/kumo/page";
 
 import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
@@ -593,22 +583,17 @@ export function AdminConnectionsPage({
 
 	return (
 		<Page width="lg">
-			<div className="grid min-w-0 gap-4">
-				<CapabilityNavigation active={scope} />
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>Accounts</PageTitle>
-						<PageDescription>
-							{scope === "organization"
-								? "Accounts shared by this organization."
-								: "Your accounts across workspaces."}
-						</PageDescription>
-					</PageHeading>
-					<PageActions className="max-sm:ms-0">
-						<CapabilityViewNavigation active={scope} />
-					</PageActions>
-				</PageHeader>
-			</div>
+			<CapabilityPageHeader
+				active={scope}
+				title="Accounts"
+				description={
+					scope === "organization"
+						? "Manage accounts shared by your organization."
+						: "Manage accounts connected just for you."
+				}
+			>
+				<CapabilityViewNavigation active={scope} />
+			</CapabilityPageHeader>
 
 			{inventory.some((row) => !canManageRow(row)) && (
 				<Alert>
@@ -633,7 +618,11 @@ export function AdminConnectionsPage({
 
 			{providersQuery.isError && (
 				<LoadError
-					title="Connection providers are unavailable"
+					title={
+						inventory.length
+							? "Could not refresh accounts"
+							: "Could not load accounts"
+					}
 					error={providersQuery.error}
 					onRetry={() => void providersQuery.refetch()}
 					retrying={providersQuery.isFetching}
@@ -656,15 +645,15 @@ export function AdminConnectionsPage({
 			{providersQuery.data?.hasMore && (
 				<Alert>
 					<AlertDescription>
-						Showing the first {inventory.length} of {providersQuery.data.total}{" "}
-						account rows. Search and status filters apply only to these loaded
-						rows; omitted rows are not evaluated here.
+						Search and filters cover the first {inventory.length} of{" "}
+						{providersQuery.data.total} accounts.
 					</AlertDescription>
 				</Alert>
 			)}
 			{isPending ? (
 				<ListSkeleton rows={4} />
-			) : providersQuery.isError ? null : inventory.length === 0 ? (
+			) : providersQuery.isError &&
+			  inventory.length === 0 ? null : inventory.length === 0 ? (
 				<Empty appearance="quiet">
 					<EmptyHeader>
 						<EmptyMedia variant="icon">
@@ -713,7 +702,7 @@ export function AdminConnectionsPage({
 						<SearchInput
 							containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
 							aria-label="Search accounts"
-							placeholder="Search accounts..."
+							placeholder="Search accounts"
 							value={q}
 							onChange={(e) => onSearchChange({ q: e.target.value })}
 							trailing={
@@ -730,9 +719,17 @@ export function AdminConnectionsPage({
 
 					{totalFiltered === 0 ? (
 						<Empty appearance="quiet">
-							<EmptyDescription>
-								No accounts match your filters
-							</EmptyDescription>
+							<EmptyHeader>
+								<EmptyTitle>No accounts match your filters</EmptyTitle>
+							</EmptyHeader>
+							<EmptyContent>
+								<Button
+									variant="outline"
+									onClick={() => onSearchChange({ q: "", status: "all" })}
+								>
+									Clear filters
+								</Button>
+							</EmptyContent>
 						</Empty>
 					) : (
 						<AccountList

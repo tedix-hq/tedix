@@ -1,9 +1,7 @@
 import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
-import {
-	CapabilityNavigation,
-	CapabilityViewNavigation,
-} from "@/components/capability-navigation";
+import { CapabilityViewNavigation } from "@/components/capability-navigation";
+import { CapabilityPageHeader } from "@/components/capability-page-header";
 import { AppLogo } from "@/components/app-logo";
 import {
 	CATALOG_HEALTH,
@@ -33,6 +31,7 @@ import {
 import {
 	Empty,
 	EmptyContent,
+	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
 	EmptyTitle,
@@ -40,11 +39,10 @@ import {
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Page,
-	PageActions,
-	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageSection,
+	PageToolbar,
 	PageTitle,
 	SectionDescription,
 	SectionHeader,
@@ -58,7 +56,7 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/components/kumo/select";
-import { Surface } from "@/components/kumo/surface";
+import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import { Text } from "@/components/kumo/text";
 import {
 	CATALOG_PAGE_SIZE,
@@ -87,7 +85,7 @@ function AppCard({ app }: { app: CatalogApp }) {
 		>
 			<Card
 				size="sm"
-				className="group h-full min-w-0 shadow-none transition-[border-color] motion-reduce:transition-none hover:border-kumo-brand/40"
+				className="group h-full hover:border-kumo-brand/40 hover:bg-kumo-tint"
 			>
 				<CardHeader className="flex flex-row items-start gap-3 space-y-0">
 					<AppLogo
@@ -283,22 +281,19 @@ function CloudAppStorePage({
 
 	return (
 		<Page width="lg">
-			<div className="grid min-w-0 gap-4">
-				<CapabilityNavigation active="browse" />
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>Browse apps</PageTitle>
-						<PageDescription>
-							Find and install apps for your organization.
-						</PageDescription>
-					</PageHeading>
-					<PageActions className="max-sm:ms-0">
-						<CapabilityViewNavigation active="browse" />
-					</PageActions>
-				</PageHeader>
-			</div>
+			<CapabilityPageHeader
+				active="browse"
+				title="Browse apps"
+				description="Find apps to add to your organization."
+			>
+				<CapabilityViewNavigation active="browse" />
+			</CapabilityPageHeader>
 			<PageSection>
-				<div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]">
+				<PageToolbar
+					aria-label="App catalog filters"
+					appearance="inline"
+					className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_12rem_auto]"
+				>
 					<div className="col-span-2 sm:col-span-1">
 						<SearchInput
 							aria-label="Search the app catalog"
@@ -356,7 +351,7 @@ function CloudAppStorePage({
 					>
 						More filters{advancedFilterCount ? ` (${advancedFilterCount})` : ""}
 					</Button>
-				</div>
+				</PageToolbar>
 				{categoriesQuery.isError ? (
 					<Text as="p" role="label" tone="secondary">
 						Category filters are unavailable. Search and browsing still work.
@@ -455,29 +450,36 @@ function CloudAppStorePage({
 					)}
 				</Text>
 				{apps.length ? (
-					<div className="grid min-w-0 gap-3 sm:grid-cols-2">
+					<div className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 						{apps.map((app) => (
 							<AppCard key={app.id} app={app} />
 						))}
 					</div>
 				) : !resultsPending ? (
-					<Card>
-						<Empty>
-							<EmptyHeader>
-								<EmptyMedia variant="icon">
-									<Stack aria-hidden="true" />
-								</EmptyMedia>
-								<EmptyTitle>No apps found</EmptyTitle>
-							</EmptyHeader>
-							{hasFilters ? (
-								<EmptyContent>
-									<Button variant="outline" onClick={clearFilters}>
-										Clear filters
-									</Button>
-								</EmptyContent>
-							) : null}
-						</Empty>
-					</Card>
+					<Empty appearance="quiet">
+						<EmptyHeader>
+							<EmptyMedia variant="icon">
+								<Stack aria-hidden="true" />
+							</EmptyMedia>
+							<EmptyTitle>
+								{hasFilters
+									? "No apps match your filters"
+									: "No apps available"}
+							</EmptyTitle>
+							<EmptyDescription>
+								{hasFilters
+									? "Try a different search or clear the filters."
+									: "Check back when apps have been added to the catalog."}
+							</EmptyDescription>
+						</EmptyHeader>
+						{hasFilters && (
+							<EmptyContent>
+								<Button variant="outline" onClick={clearFilters}>
+									Clear filters
+								</Button>
+							</EmptyContent>
+						)}
+					</Empty>
 				) : null}
 				{search.offset > 0 || data?.pagination.hasMore ? (
 					<nav
@@ -547,35 +549,15 @@ function CatalogDiagnostics() {
 					</Badge>
 				) : null}
 			</SectionHeader>
-			<Surface
-				render={<dl />}
-				className="grid grid-cols-2 overflow-hidden sm:grid-cols-4"
-			>
-				{[
-					["Total apps", stats.total],
-					["MCP apps", stats.mcp],
-					["Interactive", stats.withInteractive],
-					["With writes", stats.withWrites],
-				].map(([label, value]) => (
-					<div
-						key={label}
-						className="min-w-0 border-kumo-hairline p-3 even:border-l nth-[n+3]:border-t sm:border-l sm:first:border-l-0 sm:nth-[n+3]:border-t-0"
-					>
-						<Text as="dt" role="label" tone="secondary">
-							{label}
-						</Text>
-						<Text
-							as="dd"
-							role="title"
-							weight="semibold"
-							tone="strong"
-							className="m-0 mt-1"
-						>
-							{formatCount(Number(value))}
-						</Text>
-					</div>
-				))}
-			</Surface>
+			<MetricGrid columns={4} appearance="bounded">
+				<MetricItem label="Total apps" value={formatCount(stats.total)} />
+				<MetricItem label="MCP apps" value={formatCount(stats.mcp)} />
+				<MetricItem
+					label="Interactive"
+					value={formatCount(stats.withInteractive)}
+				/>
+				<MetricItem label="With writes" value={formatCount(stats.withWrites)} />
+			</MetricGrid>
 		</PageSection>
 	);
 }

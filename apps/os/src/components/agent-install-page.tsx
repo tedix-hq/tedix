@@ -13,6 +13,8 @@ import {
 	type MacDownload,
 	thisComputer,
 } from "@/lib/this-computer";
+import { Alert } from "@/components/kumo/alert";
+import { IconFrame } from "@/components/kumo/icon-frame";
 import { Badge } from "@/components/kumo/badge";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
 import {
@@ -34,7 +36,6 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 
 const CLI_INSTALL = "curl -fsSL https://downloads.tedix.dev/install.sh | sh";
@@ -100,7 +101,7 @@ function TerminalSteps() {
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>
-						<SectionTitle>Terminal CLI</SectionTitle>
+						<SectionTitle>Install from a terminal</SectionTitle>
 						<SectionDescription>
 							Install once on macOS or Linux, then choose your organization in
 							the browser sign-in.
@@ -112,7 +113,7 @@ function TerminalSteps() {
 						<TerminalWindow size={20} aria-hidden="true" />
 						<CardTitle>Tedix CLI</CardTitle>
 						<CardDescription>
-							Local command, separate from an agent host's MCP login.
+							Use Tedix commands from this computer.
 						</CardDescription>
 					</CardHeader>
 					<CardContent>
@@ -163,8 +164,8 @@ function TerminalSteps() {
 						<SectionTitle>Coding agents</SectionTitle>
 						<SectionDescription>
 							Use <code>tedix setup agents</code> above for guided local setup,
-							or follow the host-specific commands below. Installing a plugin
-							does not authorize MCP access.
+							or choose your coding tool below to install and connect the
+							plugin.
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
@@ -188,14 +189,13 @@ function TerminalSteps() {
 								In ChatGPT Work, choose the Tedix marketplace in the Plugins
 								Directory, enable the plugin, and start a new Work chat.
 							</Step>
-							<Step number={3} title="Authorize MCP" command={CODEX_LOGIN}>
+							<Step number={3} title="Connect to Tedix" command={CODEX_LOGIN}>
 								If <code>codex features list</code> shows{" "}
 								<code>mcp_2026_07_28</code> disabled, first run{" "}
 								<code>codex features enable mcp_2026_07_28</code> and restart
 								Codex. Review the organization, Tedix read access, and
-								connection execution access for ordinary provider reads and
-								writes. Admin access is excluded. ChatGPT Work uses its own
-								connection prompt.
+								permission to use connected accounts. In ChatGPT Work, follow
+								the connection prompt.
 							</Step>
 							<Step number={4} title="Verify" command="codex mcp list">
 								Start a new chat and ask tedix-connect to read an existing Work
@@ -214,7 +214,7 @@ function TerminalSteps() {
 						<CardHeader>
 							<CardTitle>Claude Code</CardTitle>
 							<CardDescription>
-								Marketplace install, then a separate MCP login.
+								Install the plugin and sign in to Tedix.
 							</CardDescription>
 						</CardHeader>
 						<CardContent>
@@ -232,7 +232,7 @@ function TerminalSteps() {
 							>
 								Run <code>claude plugin list</code> to confirm it loaded.
 							</Step>
-							<Step number={3} title="Authorize MCP">
+							<Step number={3} title="Connect to Tedix">
 								Open <code>/mcp</code>, select Tedix, and complete the browser
 								consent for the intended organization and read scopes.
 							</Step>
@@ -272,7 +272,7 @@ function TerminalSteps() {
 							</Step>
 							<Step
 								number={3}
-								title="Authorize MCP"
+								title="Connect to Tedix"
 								command="devin mcp login tedix"
 							>
 								Review your organization and scopes in the browser.
@@ -282,7 +282,7 @@ function TerminalSteps() {
 								organization check.
 							</Step>
 							<GuideLink href="https://docs.tedix.dev/cli/#devin-cli">
-								Devin setup and runner smoke test
+								Devin setup guide
 							</GuideLink>
 						</CardContent>
 					</Card>
@@ -333,34 +333,18 @@ function SetupHero({
 	children: ReactNode;
 }) {
 	return (
-		<Surface
-			render={<section />}
-			aria-label={title}
-			tier="panel"
-			variant="raised"
-			className="grid gap-5 p-6 sm:p-10"
-		>
-			<span className="grid size-11 place-items-center rounded-lg bg-kumo-tint text-kumo-default">
-				<Desktop size={22} aria-hidden="true" />
-			</span>
-			<div className="grid gap-2">
-				<h2 className="m-0 text-kumo-default type-tedix-title">{title}</h2>
-				<Text tone="secondary">{lead}</Text>
-			</div>
-			{children}
-		</Surface>
-	);
-}
-
-/** Working, done or failed in one fixed-height line, so nothing jumps. */
-function ActionState({ children }: { children: ReactNode }) {
-	return (
-		<div
-			className="flex min-h-10 items-start gap-2 text-kumo-subtle type-tedix-label"
-			role="status"
-		>
-			{children}
-		</div>
+		<Card tone="raised" render={<section />} aria-label={title}>
+			<CardHeader className="flex flex-row items-start gap-3">
+				<IconFrame>
+					<Desktop size={20} aria-hidden="true" />
+				</IconFrame>
+				<div className="min-w-0 space-y-1">
+					<CardTitle>{title}</CardTitle>
+					<CardDescription>{lead}</CardDescription>
+				</div>
+			</CardHeader>
+			<CardContent className="space-y-4">{children}</CardContent>
+		</Card>
 	);
 }
 
@@ -384,13 +368,24 @@ function MacDownloadHero() {
 	return (
 		<SetupHero
 			title="Get the Tedix app for Mac"
-			lead="The app sets up this Mac for you. You do not need a terminal."
+			lead="Download and open Tedix to set up this Mac."
 		>
 			<div className="flex flex-wrap items-center gap-2">
 				{failed ? (
-					<Button onClick={() => setAttempt((count) => count + 1)} size="lg">
-						Retry
-					</Button>
+					<Alert
+						className="w-full"
+						variant="destructive"
+						title="Could not find the Mac download"
+						description="Check your connection and try again."
+						action={
+							<Button
+								variant="outline"
+								onClick={() => setAttempt((count) => count + 1)}
+							>
+								Try again
+							</Button>
+						}
+					/>
 				) : download === null ? (
 					<Button disabled loading size="lg">
 						Download the Tedix app for Mac
@@ -425,17 +420,17 @@ function MacDownloadHero() {
 					</>
 				)}
 			</div>
-			<ActionState>
-				{failed
-					? "The download is not available right now. Check your connection and try again."
-					: started
+			{!failed && (
+				<Text as="p" role="label" tone="secondary" aria-live="polite">
+					{started
 						? "Open the downloaded file, drag Tedix to Applications, then open Tedix and sign in."
 						: download === null
 							? "Finding the latest version…"
 							: download.forThisMac
 								? `Version ${download.version}.`
 								: `Version ${download.version}. To check your chip, open the Apple menu and choose About This Mac.`}
-			</ActionState>
+				</Text>
+			)}
 		</SetupHero>
 	);
 }
@@ -443,7 +438,7 @@ function MacDownloadHero() {
 function DesktopAppHero() {
 	return (
 		<SetupHero
-			title="Set up this Mac"
+			title="Tedix Desktop"
 			lead="See which apps are connected and what still needs your attention."
 		>
 			<div>
@@ -459,7 +454,7 @@ export function AgentInstallPage() {
 	const computer = thisComputer();
 	return (
 		<Page width="lg">
-			<PageHeader>
+			<PageHeader divided>
 				<PageHeading>
 					<PageTitle>Set up this computer</PageTitle>
 					<PageDescription>
@@ -469,15 +464,13 @@ export function AgentInstallPage() {
 					</PageDescription>
 				</PageHeading>
 			</PageHeader>
-			<PageSection>
-				{computer === "other" ? (
-					<TerminalSteps />
-				) : computer === "desktop-app" ? (
-					<DesktopAppHero />
-				) : (
-					<MacDownloadHero />
-				)}
-			</PageSection>
+			{computer === "other" ? (
+				<TerminalSteps />
+			) : computer === "desktop-app" ? (
+				<DesktopAppHero />
+			) : (
+				<MacDownloadHero />
+			)}
 		</Page>
 	);
 }

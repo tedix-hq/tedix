@@ -424,8 +424,7 @@ describe("empty states", () => {
 	it("explains the empty app list without implying failure", () => {
 		const html = renderToStaticMarkup(<AppsEmpty />);
 		expect(html).toContain("No apps yet");
-		expect(html).toContain("App Store");
-		expect(html).not.toContain("Dashboard");
+		expect(html).toContain("Browse the catalog");
 	});
 
 	it("explains that ungranted connections gate apps", () => {

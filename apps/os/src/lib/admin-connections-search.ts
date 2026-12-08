@@ -55,3 +55,15 @@ export function validateAdminConnectionsSearch(
 ): AdminConnectionsSearch {
 	return adminConnectionsSearchSchema.parse(search);
 }
+
+export function updateConnectionsSearch(
+	previous: AdminConnectionsSearch,
+	patch: Partial<AdminConnectionsSearch>,
+) {
+	const next = { ...previous, ...patch };
+	return {
+		...next,
+		q: next.q || undefined,
+		status: next.status === "all" ? undefined : next.status,
+	};
+}

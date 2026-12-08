@@ -1,4 +1,4 @@
-import { CapabilityNavigation } from "@/components/capability-navigation";
+import { CapabilityPageHeader } from "@/components/capability-page-header";
 import type {
 	EligibilityBadge,
 	EligibilityResult,
@@ -46,12 +46,7 @@ import { AppLogo } from "@/components/app-logo";
 import {
 	Collection,
 	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	PageToolbar,
 	SectionDescription,
 	SectionHeader,
@@ -536,8 +531,7 @@ export function AppsEmpty() {
 				</EmptyMedia>
 				<EmptyTitle>No apps yet</EmptyTitle>
 				<EmptyDescription>
-					Add an app from the App Store, or ask a tedi or the Tedix CLI to set
-					one up. It will appear here.
+					Browse the catalog to add an app for your organization.
 				</EmptyDescription>
 			</EmptyHeader>
 		</Empty>
@@ -1035,25 +1029,18 @@ export function AppsPage({
 
 	return (
 		<Page width="xl" className="max-sm:gap-5">
-			<div className="grid min-w-0 gap-4">
-				<CapabilityNavigation active="installed" />
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>Installed apps</PageTitle>
-						<PageDescription>
-							Manage installed apps and their linked accounts.
-						</PageDescription>
-					</PageHeading>
-					<PageActions className="max-sm:ms-0">
-						<Button
-							role="link"
-							render={<KumoLink variant="plain" href="/explore/apps" />}
-						>
-							Browse apps
-						</Button>
-					</PageActions>
-				</PageHeader>
-			</div>
+			<CapabilityPageHeader
+				active="installed"
+				title="Installed apps"
+				description="Connect accounts and manage the tools your organization uses."
+			>
+				<Button
+					role="link"
+					render={<KumoLink variant="plain" href="/explore/apps" />}
+				>
+					Browse apps
+				</Button>
+			</CapabilityPageHeader>
 
 			{setupApp && setupApp.connectQuery != null && (
 				<Banner
@@ -1298,7 +1285,7 @@ export function AppsPage({
 					{eligibility.isError && installedApps.length > 0 && (
 						<Text role="body" tone="secondary" className="m-0">
 							App permissions could not be checked. The apps are shown without
-							permission badges.
+							permission details.
 						</Text>
 					)}
 				</PageSection>

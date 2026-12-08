@@ -24,6 +24,13 @@ import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import { Card } from "@/components/kumo/card";
+import {
+	Empty,
+	EmptyContent,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@/components/kumo/empty";
 import { CodeBlock } from "@/components/kumo/code";
 import {
 	Collapsible,
@@ -45,7 +52,6 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
-import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { catalogCategoryLabel } from "@/lib/catalog-search";
@@ -462,7 +468,7 @@ export function InstallButton({
 				open={reviewOpen}
 				onOpenChange={setReviewOpen}
 				title={`Install ${name} for this organization?`}
-				description="This creates a private organization app. It does not connect a personal or shared account, grant tool access, or start an automation. Review account setup and permissions after installation."
+				description="This adds the app for your organization. After installing, connect the accounts it needs and choose who can use its tools. Set up any automations separately."
 				confirmLabel="Install for organization"
 				pendingLabel="Installing…"
 				isPending={mutation.isPending}
@@ -480,14 +486,31 @@ export function InstallButton({
 
 export function AppStoreDetailPage({ slug }: { slug: string }) {
 	const { data: app } = useSuspenseQuery(catalogAppDetailQueryOptions(slug));
-	if (!app) return null;
+	if (!app)
+		return (
+			<Page width="lg">
+				<Empty appearance="quiet">
+					<EmptyHeader>
+						<EmptyTitle>App not found</EmptyTitle>
+						<EmptyDescription>
+							This app is unavailable in the catalog.
+						</EmptyDescription>
+					</EmptyHeader>
+					<EmptyContent>
+						<Button render={<KumoLink href="/explore/apps" />}>
+							Browse apps
+						</Button>
+					</EmptyContent>
+				</Empty>
+			</Page>
+		);
 	const tools = app.tools ?? [];
 	return (
 		<Page width="xl">
-			<PageBack render={<KumoLink href="/explore/apps?offset=0" />}>
-				Back to explore
+			<PageBack render={<KumoLink href="/explore/apps" />}>
+				Browse apps
 			</PageBack>
-			<PageHeader>
+			<PageHeader divided>
 				<div className="flex min-w-0 items-start gap-4">
 					<AppLogo
 						id={app.slug ?? app.id}
@@ -495,6 +518,7 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 						domain={app.website}
 						name={app.name}
 						size="xl"
+						decorative
 					/>
 					<PageHeading>
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -558,16 +582,13 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 						<PageSection>
 							<SectionHeader>
 								<SectionHeading>
-									<SectionTitle>Capabilities</SectionTitle>
+									<SectionTitle>Tools</SectionTitle>
 									<SectionDescription>
-										{tools.length} MCP {tools.length === 1 ? "tool" : "tools"}{" "}
-										discovered from the endpoint.
+										Actions this app provides to your assistant.
 									</SectionDescription>
 								</SectionHeading>
 							</SectionHeader>
-							<Surface className="px-3">
-								<CatalogToolList tools={tools} />
-							</Surface>
+							<CatalogToolList tools={tools} />
 						</PageSection>
 					) : null}
 					{app.seoDescription ? (

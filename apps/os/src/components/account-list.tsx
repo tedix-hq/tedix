@@ -46,6 +46,7 @@ import {
 	SectionActions,
 	SectionHeader,
 	SectionHeading,
+	SectionTitle,
 } from "@/components/kumo/page";
 import {
 	Select,
@@ -326,6 +327,7 @@ export interface AccountListProps {
 }
 
 export function AccountList(props: AccountListProps) {
+	const connectedHeading = useId();
 	const visibleGroups = props.visibleGroups ?? props.groups;
 	const active = visibleGroups.filter(
 		(group) => group.status.kind !== "available",
@@ -342,8 +344,9 @@ export function AccountList(props: AccountListProps) {
 	return (
 		<>
 			{active.length > 0 && (
-				<PageSection aria-label="Connected accounts">
-					<Collection aria-label="Connected accounts">
+				<PageSection aria-labelledby={connectedHeading}>
+					<SectionTitle id={connectedHeading}>Connected accounts</SectionTitle>
+					<Collection aria-labelledby={connectedHeading}>
 						{active.flatMap((group) =>
 							group.accounts.map((row) => (
 								<AccountGroupRow
