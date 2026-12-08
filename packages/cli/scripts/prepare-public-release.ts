@@ -15,12 +15,11 @@ interface PublicAsset {
 	url: string;
 }
 
+// What the operations publisher checks before upload. The CLI test suite ran
+// when the tagged commit was certified on main; publishing does not rerun it.
 export const CLI_RELEASE_VERIFICATION_CHECKS = [
-	"test:run",
-	"type-check",
-	"test:protocol",
-	"test:standalone",
-	"test:installer",
+	"build:standalone",
+	"smoke:version",
 ] as const;
 
 function sha256(path: string): string {

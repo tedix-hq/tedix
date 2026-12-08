@@ -53,11 +53,8 @@ describe("preparePublicRelease", () => {
 			tag: "cli-v0.1.0",
 			sourceSha: "a".repeat(40),
 			checks: [
-				{ id: "test:run", status: "passed" },
-				{ id: "type-check", status: "passed" },
-				{ id: "test:protocol", status: "passed" },
-				{ id: "test:standalone", status: "passed" },
-				{ id: "test:installer", status: "passed" },
+				{ id: "build:standalone", status: "passed" },
+				{ id: "smoke:version", status: "passed" },
 			],
 		});
 		expect(
