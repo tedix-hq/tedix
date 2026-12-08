@@ -16,8 +16,7 @@ interface BrowseMemoryParams extends TenantScope {
 	offset: number;
 }
 
-// The original live memory smoke test used this key on facts and their summaries.
-const LEGACY_PROOF_KEY = "fictional:orchard-memory-proof-20261018";
+const LEGACY_PROOF_KEY_PREFIX = "fictional:orchard-memory-proof-20261018:";
 
 export async function browseMemory(
 	db: DbQueryClient,
@@ -29,11 +28,12 @@ export async function browseMemory(
 	const visible = input.tediId
 		? sql`(${memoryFacts.visibility} IN ('org', 'shared') OR ${memoryFacts.tediId} = ${input.tediId})`
 		: sql`${memoryFacts.visibility} IN ('org', 'shared')`;
+	// Appending the separator also matches unsuffixed keys from the live smoke test.
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
 		visible,
-		sql`coalesce(${memoryFacts.topicKey}, '') <> ${LEGACY_PROOF_KEY}`,
-		sql`coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])}, '') <> ${LEGACY_PROOF_KEY}`,
+		sql`${position}(coalesce(${memoryFacts.topicKey}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
+		sql`${position}(coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])}, '') || ':', ${LEGACY_PROOF_KEY_PREFIX}) <> 1`,
 	];
 	if (input.view === "stale") {
 		// Keep the same age boundary as memory health, independent of review status.

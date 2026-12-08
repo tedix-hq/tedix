@@ -142,9 +142,20 @@ describe("memory browser D1 reads", () => {
 		await insert("b-proof-summary", {
 			metadata: { consolidation: { entityKey: key, isHistory: false } },
 		});
-		await insert("real");
-		for (const view of ["observations", "stale"] as const) {
-			const { facts, nextOffset } = await read({ view, limit: 1 });
+		await insert("c-proof-hours", { topicKey: `${key}:hours` });
+		await insert("d-proof-notebooks", { topicKey: `${key}:notebooks` });
+		await insert("e-proof-summary-hours", {
+			metadata: {
+				consolidation: { entityKey: `${key}:hours`, isHistory: false },
+			},
+		});
+		await insert("real", { topicKey: `${key}-notes` });
+		for (const filters of [
+			{ view: "observations" },
+			{ view: "observations", search: "Full text" },
+			{ view: "stale" },
+		] as const) {
+			const { facts, nextOffset } = await read({ ...filters, limit: 1 });
 			expect(facts.map((f) => f.id)).toEqual(["real"]);
 			expect(nextOffset).toBeNull();
 		}
