@@ -418,6 +418,13 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 		customerVisiblePreFilter: input?.customerVisibleOnly,
 		mattersThrough: input?.mattersThrough,
 		needsProject: input?.needsProject,
+		awaitingApprovalBy:
+			input?.awaitingApprovalBy === "me"
+				? context.authType === "user" && context.user?.sub
+					? context.user.sub
+					: // No person is calling, so nothing waits for "me".
+						"-"
+				: input?.awaitingApprovalBy,
 		changedSince: input?.changedSince,
 		changedUntil: input?.changedUntil,
 		openOrFinishedSince: input?.openOrFinishedSince,

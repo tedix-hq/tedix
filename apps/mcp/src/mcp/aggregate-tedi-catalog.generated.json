@@ -40,7 +40,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["session_key"],
+				"required": [
+					"session_key"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -50,7 +52,9 @@
 		{
 			"name": "execute",
 			"remoteName": "execute",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"description": "Run model-authored JavaScript in this tedi's network-isolated JavaScript sandbox (Cloudflare WorkerLoader), with `state.*` wired to its durable DO-SQLite workspace (readFile/writeFile/glob/diff/replaceInFiles/applyEdits). No network. HIGH-risk producer gate: if the tedi's coding session isn't pre-authorized this PARKS and returns `requires_approval` + an `execution_id` (an approval card lands in the kernel ledger); once an operator approves, re-issue the same call and it runs inline, returning `{ executionId, result, logs? }`.",
 			"inputSchema": {
@@ -61,7 +65,9 @@
 						"description": "JavaScript async arrow function to run in this tedi's network-isolated JavaScript sandbox, e.g. `async () => { await state.writeFile({ path: '/out.txt', content: 'hi' }); return await state.readFile({ path: '/out.txt' }); }`. `state.*` is wired to the tedi's durable workspace; there is no network."
 					}
 				},
-				"required": ["code"],
+				"required": [
+					"code"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -82,7 +88,9 @@
 						"type": "number"
 					}
 				},
-				"required": ["session_key"],
+				"required": [
+					"session_key"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -109,7 +117,9 @@
 						"description": "Optional provider voice name."
 					}
 				},
-				"required": ["text"],
+				"required": [
+					"text"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -133,7 +143,11 @@
 					"signalClass": {
 						"default": "quality",
 						"type": "string",
-						"enum": ["quality", "governance", "lifecycle"]
+						"enum": [
+							"quality",
+							"governance",
+							"lifecycle"
+						]
 					},
 					"eventKind": {
 						"type": "string",
@@ -170,7 +184,9 @@
 								"maxLength": 200
 							}
 						},
-						"required": ["kind"]
+						"required": [
+							"kind"
+						]
 					},
 					"issueKey": {
 						"type": "string",
@@ -217,7 +233,12 @@
 						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 					}
 				},
-				"required": ["clientEventId", "eventKind", "scope", "surface"],
+				"required": [
+					"clientEventId",
+					"eventKind",
+					"scope",
+					"surface"
+				],
 				"$defs": {
 					"__schema0": {
 						"anyOf": [
@@ -293,7 +314,13 @@
 					},
 					"scopeKind": {
 						"type": "string",
-						"enum": ["personal", "tedi", "project", "organization", "workflow"]
+						"enum": [
+							"personal",
+							"tedi",
+							"project",
+							"organization",
+							"workflow"
+						]
 					},
 					"scopeId": {
 						"type": "string"
@@ -464,7 +491,10 @@
 					},
 					"windowKind": {
 						"type": "string",
-						"enum": ["baseline", "followup"]
+						"enum": [
+							"baseline",
+							"followup"
+						]
 					},
 					"windowStart": {
 						"type": "string",
@@ -579,7 +609,10 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["subjectKind", "subjectId"]
+				"required": [
+					"subjectKind",
+					"subjectId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -596,7 +629,13 @@
 				"properties": {
 					"scopeKind": {
 						"type": "string",
-						"enum": ["personal", "tedi", "project", "organization", "workflow"]
+						"enum": [
+							"personal",
+							"tedi",
+							"project",
+							"organization",
+							"workflow"
+						]
 					},
 					"scopeId": {
 						"type": "string"
@@ -909,7 +948,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["query"],
+				"required": [
+					"query"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -968,11 +1009,19 @@
 					},
 					"priority": {
 						"type": "string",
-						"enum": ["core", "active", "background"]
+						"enum": [
+							"core",
+							"active",
+							"background"
+						]
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"topicKey": {
 						"type": "string",
@@ -988,7 +1037,9 @@
 						"maxLength": 2000
 					}
 				},
-				"required": ["factId"],
+				"required": [
+					"factId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -1026,7 +1077,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "records"]
+						"children": [
+							"summary",
+							"records"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -1141,7 +1195,10 @@
 						"type": "string"
 					},
 					"mimeType": {
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"uri": {
 						"type": "string"
@@ -1192,7 +1249,10 @@
 					},
 					"contentEncoding": {
 						"type": "string",
-						"enum": ["utf8", "base64"]
+						"enum": [
+							"utf8",
+							"base64"
+						]
 					},
 					"files": {
 						"minItems": 1,
@@ -1212,20 +1272,29 @@
 								},
 								"contentEncoding": {
 									"type": "string",
-									"enum": ["utf8", "base64"]
+									"enum": [
+										"utf8",
+										"base64"
+									]
 								},
 								"mimeType": {
 									"type": "string"
 								}
 							},
-							"required": ["path", "content"]
+							"required": [
+								"path",
+								"content"
+							]
 						}
 					},
 					"entrypoint": {
 						"type": "string"
 					}
 				},
-				"required": ["kind", "name"]
+				"required": [
+					"kind",
+					"name"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -1276,7 +1345,12 @@
 						}
 					}
 				},
-				"required": ["baselineRunId", "reason", "content", "files"]
+				"required": [
+					"baselineRunId",
+					"reason",
+					"content",
+					"files"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -1296,7 +1370,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -1324,7 +1400,11 @@
 						"maxLength": 4000
 					}
 				},
-				"required": ["id", "certificationRunId", "reason"]
+				"required": [
+					"id",
+					"certificationRunId",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -1411,7 +1491,10 @@
 											}
 										}
 									},
-									"required": ["name", "tool"]
+									"required": [
+										"name",
+										"tool"
+									]
 								}
 							},
 							"prompt": {
@@ -1484,7 +1567,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"agentSkillsFormat": {
 						"type": "string"
@@ -1568,7 +1655,11 @@
 						"default": "error",
 						"description": "Validation gate: error throws on issues, warn logs and proceeds, skip bypasses validation",
 						"type": "string",
-						"enum": ["error", "warn", "skip"]
+						"enum": [
+							"error",
+							"warn",
+							"skip"
+						]
 					},
 					"force": {
 						"description": "Bypass the near-duplicate gate. Creation is refused when an existing skill has an equivalent title — prefer improve_skills. Set force only for a genuinely distinct procedure.",
@@ -1740,7 +1831,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Revision reason",
@@ -1841,7 +1936,11 @@
 					"paceLayer": {
 						"description": "Manual pace-layer override. Auto-derived from lifecycle otherwise; requires force: true and human/operator authority, and is re-derived on the next lifecycle transition.",
 						"type": "string",
-						"enum": ["innovation", "differentiation", "record"]
+						"enum": [
+							"innovation",
+							"differentiation",
+							"record"
+						]
 					},
 					"force": {
 						"description": "Human/operator override for execute-to-promote lifecycle gating. Requires user or API-key auth; rejected for agent-authenticated callers.",
@@ -1851,10 +1950,16 @@
 						"default": "error",
 						"description": "Validation gate: error throws on issues, warn logs and proceeds, skip bypasses validation",
 						"type": "string",
-						"enum": ["error", "warn", "skip"]
+						"enum": [
+							"error",
+							"warn",
+							"skip"
+						]
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -1877,7 +1982,11 @@
 					"visibility": {
 						"default": "org",
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"lifecycleState": {
 						"description": "Target lifecycle state. Defaults to active, while preserving proven/crystallized proposals.",
@@ -1892,7 +2001,10 @@
 						]
 					},
 					"supersedesId": {
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Reason this proposal is accepted into the org library",
@@ -1919,7 +2031,10 @@
 								"description": "How this promotion is rolled back when a failure mode fires"
 							}
 						},
-						"required": ["failureModes", "rollback"]
+						"required": [
+							"failureModes",
+							"rollback"
+						]
 					},
 					"skipPremortemReason": {
 						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
@@ -1949,7 +2064,10 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id", "reason"]
+				"required": [
+					"id",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -1971,7 +2089,10 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id", "reason"]
+				"required": [
+					"id",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -2046,7 +2167,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"agentSkillsFormat": {
 						"type": "string"
@@ -2207,14 +2332,20 @@
 						"default": "all",
 						"description": "Which ownership tier to audit. Baseline means tediId is null; tedi-scoped means tediId is set.",
 						"type": "string",
-						"enum": ["all", "baseline", "tedi-scoped"]
+						"enum": [
+							"all",
+							"baseline",
+							"tedi-scoped"
+						]
 					},
 					"slug": {
 						"description": "Optional exact skill slug for targeted review.",
 						"type": "string"
 					},
 					"lifecycleStates": {
-						"default": ["active"],
+						"default": [
+							"active"
+						],
 						"description": "Lifecycle states to audit.",
 						"type": "array",
 						"items": {
@@ -2319,7 +2450,11 @@
 					"visibility": {
 						"default": "org",
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"lifecycleState": {
 						"description": "Target lifecycle state. Defaults to active, while preserving proven/crystallized candidates.",
@@ -2335,7 +2470,10 @@
 					},
 					"supersedesId": {
 						"description": "Optional baseline skill id that this promotion supersedes",
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Reason this candidate is accepted into the org library",
@@ -2366,7 +2504,10 @@
 								"description": "How this promotion is rolled back when a failure mode fires"
 							}
 						},
-						"required": ["failureModes", "rollback"]
+						"required": [
+							"failureModes",
+							"rollback"
+						]
 					},
 					"skipPremortemReason": {
 						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
@@ -2396,7 +2537,10 @@
 						"type": "string"
 					},
 					"lifecycleStates": {
-						"default": ["active", "proven"],
+						"default": [
+							"active",
+							"proven"
+						],
 						"description": "Candidate lifecycle states to include.",
 						"type": "array",
 						"items": {
@@ -2528,7 +2672,10 @@
 										},
 										"connectionScope": {
 											"type": "string",
-											"enum": ["tenant", "user"]
+											"enum": [
+												"tenant",
+												"user"
+											]
 										},
 										"personalOwnerUserId": {
 											"type": "string",
@@ -2586,7 +2733,10 @@
 								}
 							}
 						},
-						"required": ["version", "sources"],
+						"required": [
+							"version",
+							"sources"
+						],
 						"additionalProperties": false
 					},
 					"params": {
@@ -2617,7 +2767,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -2633,7 +2785,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "outcome"]
+						"children": [
+							"summary",
+							"outcome"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -2723,7 +2878,12 @@
 					"trigger": {
 						"description": "Filter by what started the run",
 						"type": "string",
-						"enum": ["scheduled", "manual", "agent", "test"]
+						"enum": [
+							"scheduled",
+							"manual",
+							"agent",
+							"test"
+						]
 					},
 					"skillRevision": {
 						"description": "Filter to runs of one skill revision",
@@ -2770,7 +2930,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "runs"]
+						"children": [
+							"summary",
+							"runs"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -2885,7 +3048,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"appId": {
 						"type": "string"
@@ -2913,7 +3080,11 @@
 					"catalogView": {
 						"description": "Skills library filter, applied before counting and paging",
 						"type": "string",
-						"enum": ["reusable", "lessons", "scripts"]
+						"enum": [
+							"reusable",
+							"lessons",
+							"scripts"
+						]
 					},
 					"lifecycleState": {
 						"description": "Filter by lifecycle state",
@@ -2958,7 +3129,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -2992,7 +3165,12 @@
 						"maximum": 9007199254740991
 					}
 				},
-				"required": ["runId", "executionEpoch", "path", "attempt"]
+				"required": [
+					"runId",
+					"executionEpoch",
+					"path",
+					"attempt"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -3041,7 +3219,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -3083,7 +3263,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -3133,7 +3315,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -3158,7 +3342,10 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["baselineRunId", "candidateRunId"]
+				"required": [
+					"baselineRunId",
+					"candidateRunId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -3214,7 +3401,9 @@
 						}
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3249,11 +3438,15 @@
 									}
 								}
 							},
-							"required": ["id"]
+							"required": [
+								"id"
+							]
 						}
 					}
 				},
-				"required": ["skills"]
+				"required": [
+					"skills"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3271,7 +3464,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3296,7 +3491,9 @@
 						"description": "The skill whose manifest-owned schedule to pause or resume"
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3394,7 +3591,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3417,7 +3616,9 @@
 								"properties": {
 									"callable": {
 										"type": "string",
-										"enum": ["work.item_status"]
+										"enum": [
+											"work.item_status"
+										]
 									},
 									"args": {
 										"type": "object",
@@ -3428,11 +3629,16 @@
 												"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 											}
 										},
-										"required": ["workItemId"],
+										"required": [
+											"workItemId"
+										],
 										"additionalProperties": false
 									}
 								},
-								"required": ["callable", "args"],
+								"required": [
+									"callable",
+									"args"
+								],
 								"additionalProperties": false
 							},
 							"until": {
@@ -3482,7 +3688,9 @@
 										"type": "number"
 									}
 								},
-								"required": ["path"],
+								"required": [
+									"path"
+								],
 								"additionalProperties": false
 							},
 							"every": {
@@ -3515,7 +3723,11 @@
 								"description": "Seconds as a number, or a string like \"30 s\", \"5 minutes\", \"2h\""
 							}
 						},
-						"required": ["check", "until", "every"],
+						"required": [
+							"check",
+							"until",
+							"every"
+						],
 						"additionalProperties": false
 					},
 					"reason": {
@@ -3523,7 +3735,9 @@
 						"maxLength": 500
 					}
 				},
-				"required": ["watch"],
+				"required": [
+					"watch"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3556,7 +3770,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3574,7 +3790,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3626,13 +3844,22 @@
 							},
 							"type": {
 								"type": "string",
-								"enum": ["do", "sleep", "waitForEvent"]
+								"enum": [
+									"do",
+									"sleep",
+									"waitForEvent"
+								]
 							}
 						},
-						"required": ["name"]
+						"required": [
+							"name"
+						]
 					}
 				},
-				"required": ["runId", "restartId"]
+				"required": [
+					"runId",
+					"restartId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3673,10 +3900,16 @@
 							},
 							"type": {
 								"type": "string",
-								"enum": ["do", "sleep", "waitForEvent"]
+								"enum": [
+									"do",
+									"sleep",
+									"waitForEvent"
+								]
 							}
 						},
-						"required": ["name"]
+						"required": [
+							"name"
+						]
 					},
 					"reason": {
 						"type": "string",
@@ -3685,7 +3918,11 @@
 						"description": "Audit reason: stop this old run only, without restarting the engine or invoking a model."
 					}
 				},
-				"required": ["runId", "restartId", "reason"],
+				"required": [
+					"runId",
+					"restartId",
+					"reason"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3727,7 +3964,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "approvalId"]
+				"required": [
+					"runId",
+					"approvalId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3767,7 +4007,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "approvalId"]
+				"required": [
+					"runId",
+					"approvalId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3808,7 +4051,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "type"]
+				"required": [
+					"runId",
+					"type"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -3841,7 +4087,9 @@
 						"default": 0
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3874,7 +4122,10 @@
 						"description": "Return decoded media as mediaBase64 plus mediaMimeType for session-authenticated in-app rendering."
 					}
 				},
-				"required": ["runId", "path"],
+				"required": [
+					"runId",
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -3920,7 +4171,11 @@
 					},
 					"paceLayer": {
 						"type": "string",
-						"enum": ["innovation", "differentiation", "record"]
+						"enum": [
+							"innovation",
+							"differentiation",
+							"record"
+						]
 					},
 					"maturityScore": {
 						"type": "number",
@@ -3928,7 +4183,10 @@
 						"maximum": 1
 					}
 				},
-				"required": ["name", "paceLayer"]
+				"required": [
+					"name",
+					"paceLayer"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -3982,7 +4240,11 @@
 					},
 					"paceLayer": {
 						"type": "string",
-						"enum": ["innovation", "differentiation", "record"]
+						"enum": [
+							"innovation",
+							"differentiation",
+							"record"
+						]
 					},
 					"maturityScore": {
 						"anyOf": [
@@ -4009,7 +4271,9 @@
 						]
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -4030,7 +4294,9 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -4053,11 +4319,18 @@
 					},
 					"status": {
 						"type": "string",
-						"enum": ["active", "archived"]
+						"enum": [
+							"active",
+							"archived"
+						]
 					},
 					"paceLayer": {
 						"type": "string",
-						"enum": ["innovation", "differentiation", "record"]
+						"enum": [
+							"innovation",
+							"differentiation",
+							"record"
+						]
 					},
 					"parentId": {
 						"anyOf": [
@@ -4177,14 +4450,24 @@
 					},
 					"entityKind": {
 						"type": "string",
-						"enum": ["skill", "app", "tedi", "external_agent", "objective"]
+						"enum": [
+							"skill",
+							"app",
+							"tedi",
+							"external_agent",
+							"objective"
+						]
 					},
 					"entityId": {
 						"type": "string",
 						"minLength": 1
 					}
 				},
-				"required": ["id", "entityKind", "entityId"]
+				"required": [
+					"id",
+					"entityKind",
+					"entityId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -4207,14 +4490,24 @@
 					},
 					"entityKind": {
 						"type": "string",
-						"enum": ["skill", "app", "tedi", "external_agent", "objective"]
+						"enum": [
+							"skill",
+							"app",
+							"tedi",
+							"external_agent",
+							"objective"
+						]
 					},
 					"entityId": {
 						"type": "string",
 						"minLength": 1
 					}
 				},
-				"required": ["id", "entityKind", "entityId"]
+				"required": [
+					"id",
+					"entityKind",
+					"entityId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -4271,7 +4564,12 @@
 					},
 					"status": {
 						"type": "string",
-						"enum": ["active", "paused", "archived", "done"]
+						"enum": [
+							"active",
+							"paused",
+							"archived",
+							"done"
+						]
 					},
 					"leadTediId": {
 						"type": "string",
@@ -4312,7 +4610,10 @@
 												"type": "array",
 												"items": {
 													"type": "string",
-													"enum": ["low", "medium"]
+													"enum": [
+														"low",
+														"medium"
+													]
 												}
 											},
 											"workKinds": {
@@ -4405,7 +4706,9 @@
 												"maxLength": 200
 											}
 										},
-										"required": ["alwaysCheck"],
+										"required": [
+											"alwaysCheck"
+										],
 										"additionalProperties": false
 									},
 									{
@@ -4438,11 +4741,19 @@
 												"type": "array",
 												"items": {
 													"type": "string",
-													"enum": ["acceptance", "completion", "cancellation"]
+													"enum": [
+														"acceptance",
+														"completion",
+														"cancellation"
+													]
 												}
 											}
 										},
-										"required": ["version", "userIds", "actions"],
+										"required": [
+											"version",
+											"userIds",
+											"actions"
+										],
 										"additionalProperties": false
 									},
 									{
@@ -4484,7 +4795,10 @@
 												"maxLength": 240
 											}
 										},
-										"required": ["everyHours", "description"]
+										"required": [
+											"everyHours",
+											"description"
+										]
 									}
 								}
 							},
@@ -4521,7 +4835,11 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["user", "tedi", "team"]
+													"enum": [
+														"user",
+														"tedi",
+														"team"
+													]
 												},
 												"id": {
 													"type": "string",
@@ -4529,7 +4847,10 @@
 													"maxLength": 300
 												}
 											},
-											"required": ["type", "id"],
+											"required": [
+												"type",
+												"id"
+											],
 											"additionalProperties": false
 										},
 										"workKind": {
@@ -4552,7 +4873,12 @@
 										},
 										"priority": {
 											"type": "string",
-											"enum": ["urgent", "high", "normal", "low"]
+											"enum": [
+												"urgent",
+												"high",
+												"normal",
+												"low"
+											]
 										},
 										"cadence": {
 											"type": "string",
@@ -4586,7 +4912,11 @@
 											"type": "boolean"
 										}
 									},
-									"required": ["key", "title", "cadence"],
+									"required": [
+										"key",
+										"title",
+										"cadence"
+									],
 									"additionalProperties": false
 								}
 							},
@@ -4645,7 +4975,9 @@
 															}
 														}
 													},
-													"required": ["contains"],
+													"required": [
+														"contains"
+													],
 													"additionalProperties": false
 												},
 												"text": {
@@ -4725,7 +5057,9 @@
 														"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
 													}
 												},
-												"required": ["label"],
+												"required": [
+													"label"
+												],
 												"additionalProperties": false
 											},
 											"description": "The incidents or Work behind the rule"
@@ -4734,7 +5068,11 @@
 											"default": "active",
 											"description": "Only active rules are applied; proposed rules wait to be adopted and retired ones stay for history",
 											"type": "string",
-											"enum": ["proposed", "active", "retired"]
+											"enum": [
+												"proposed",
+												"active",
+												"retired"
+											]
 										},
 										"addedAt": {
 											"type": "string",
@@ -4758,7 +5096,10 @@
 						}
 					}
 				},
-				"required": ["key", "name"],
+				"required": [
+					"key",
+					"name"
+				],
 				"$defs": {
 					"__schema0": {
 						"anyOf": [
@@ -4829,7 +5170,12 @@
 					},
 					"status": {
 						"type": "string",
-						"enum": ["active", "paused", "archived", "done"]
+						"enum": [
+							"active",
+							"paused",
+							"archived",
+							"done"
+						]
 					},
 					"leadTediId": {
 						"anyOf": [
@@ -4898,7 +5244,10 @@
 												"type": "array",
 												"items": {
 													"type": "string",
-													"enum": ["low", "medium"]
+													"enum": [
+														"low",
+														"medium"
+													]
 												}
 											},
 											"workKinds": {
@@ -4991,7 +5340,9 @@
 												"maxLength": 200
 											}
 										},
-										"required": ["alwaysCheck"],
+										"required": [
+											"alwaysCheck"
+										],
 										"additionalProperties": false
 									},
 									{
@@ -5024,11 +5375,19 @@
 												"type": "array",
 												"items": {
 													"type": "string",
-													"enum": ["acceptance", "completion", "cancellation"]
+													"enum": [
+														"acceptance",
+														"completion",
+														"cancellation"
+													]
 												}
 											}
 										},
-										"required": ["version", "userIds", "actions"],
+										"required": [
+											"version",
+											"userIds",
+											"actions"
+										],
 										"additionalProperties": false
 									},
 									{
@@ -5070,7 +5429,10 @@
 												"maxLength": 240
 											}
 										},
-										"required": ["everyHours", "description"]
+										"required": [
+											"everyHours",
+											"description"
+										]
 									}
 								}
 							},
@@ -5107,7 +5469,11 @@
 											"properties": {
 												"type": {
 													"type": "string",
-													"enum": ["user", "tedi", "team"]
+													"enum": [
+														"user",
+														"tedi",
+														"team"
+													]
 												},
 												"id": {
 													"type": "string",
@@ -5115,7 +5481,10 @@
 													"maxLength": 300
 												}
 											},
-											"required": ["type", "id"],
+											"required": [
+												"type",
+												"id"
+											],
 											"additionalProperties": false
 										},
 										"workKind": {
@@ -5138,7 +5507,12 @@
 										},
 										"priority": {
 											"type": "string",
-											"enum": ["urgent", "high", "normal", "low"]
+											"enum": [
+												"urgent",
+												"high",
+												"normal",
+												"low"
+											]
 										},
 										"cadence": {
 											"type": "string",
@@ -5172,7 +5546,11 @@
 											"type": "boolean"
 										}
 									},
-									"required": ["key", "title", "cadence"],
+									"required": [
+										"key",
+										"title",
+										"cadence"
+									],
 									"additionalProperties": false
 								}
 							},
@@ -5231,7 +5609,9 @@
 															}
 														}
 													},
-													"required": ["contains"],
+													"required": [
+														"contains"
+													],
 													"additionalProperties": false
 												},
 												"text": {
@@ -5311,7 +5691,9 @@
 														"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
 													}
 												},
-												"required": ["label"],
+												"required": [
+													"label"
+												],
 												"additionalProperties": false
 											},
 											"description": "The incidents or Work behind the rule"
@@ -5320,7 +5702,11 @@
 											"default": "active",
 											"description": "Only active rules are applied; proposed rules wait to be adopted and retired ones stay for history",
 											"type": "string",
-											"enum": ["proposed", "active", "retired"]
+											"enum": [
+												"proposed",
+												"active",
+												"retired"
+											]
 										},
 										"addedAt": {
 											"type": "string",
@@ -5376,7 +5762,11 @@
 										}
 									}
 								},
-								"required": ["version", "tediId", "executors"],
+								"required": [
+									"version",
+									"tediId",
+									"executors"
+								],
 								"additionalProperties": false
 							},
 							{
@@ -5385,7 +5775,9 @@
 						]
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"$defs": {
 					"__schema0": {
 						"anyOf": [
@@ -5449,7 +5841,9 @@
 						}
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -5472,7 +5866,12 @@
 					},
 					"status": {
 						"type": "string",
-						"enum": ["active", "paused", "archived", "done"]
+						"enum": [
+							"active",
+							"paused",
+							"archived",
+							"done"
+						]
 					},
 					"search": {
 						"type": "string",
@@ -5511,7 +5910,9 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -5532,7 +5933,9 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -5593,7 +5996,12 @@
 								},
 								"riskLevel": {
 									"type": "string",
-									"enum": ["low", "medium", "high", "critical"]
+									"enum": [
+										"low",
+										"medium",
+										"high",
+										"critical"
+									]
 								},
 								"gateConfig": {
 									"type": "object",
@@ -5601,12 +6009,20 @@
 										"autonomyLevel": {
 											"default": "manual",
 											"type": "string",
-											"enum": ["manual", "supervised", "autonomous"]
+											"enum": [
+												"manual",
+												"supervised",
+												"autonomous"
+											]
 										},
 										"gateType": {
 											"default": "first_n",
 											"type": "string",
-											"enum": ["always", "first_n", "threshold"]
+											"enum": [
+												"always",
+												"first_n",
+												"threshold"
+											]
 										},
 										"graduationCriteria": {
 											"default": {
@@ -5634,12 +6050,17 @@
 										},
 										"lastGraduatedAt": {
 											"default": null,
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									}
 								}
 							},
-							"required": ["title"]
+							"required": [
+								"title"
+							]
 						}
 					},
 					"tags": {
@@ -5653,7 +6074,12 @@
 					},
 					"capabilityProfile": {
 						"type": "string",
-						"enum": ["standard", "content_admin", "org_admin", "platform_admin"]
+						"enum": [
+							"standard",
+							"content_admin",
+							"org_admin",
+							"platform_admin"
+						]
 					},
 					"cronTemplateNames": {
 						"maxItems": 50,
@@ -5672,7 +6098,11 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["key", "name", "persona"]
+				"required": [
+					"key",
+					"name",
+					"persona"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -5738,7 +6168,10 @@
 						"maxLength": 40
 					}
 				},
-				"required": ["tediId", "templateKey"]
+				"required": [
+					"tediId",
+					"templateKey"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -5750,7 +6183,9 @@
 		{
 			"name": "load_repo_files",
 			"remoteName": "repo_load",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Add selected files from this tedi's configured GitHub repository to the durable repo/ workspace without leasing a workstation. This direct file fetch does not clear unrelated repo/ paths; use clone_repo when the repo/ view must be replaced by one coherent ref/path snapshot. Read-only; use commit_repo for approval-gated writes.",
@@ -5776,7 +6211,9 @@
 						"maximum": 200
 					}
 				},
-				"required": ["paths"],
+				"required": [
+					"paths"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -5786,7 +6223,9 @@
 		{
 			"name": "clone_repo",
 			"remoteName": "clone_repo",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Replace the durable repo/ workspace with a coherent shallow clone of this tedi's configured GitHub repository, including a real .git (isomorphic-git over the DO filesystem) — no workstation lease. Pass exact paths when possible: oversized repositories replace repo/ with exactly the repo_load file set and return mode=repo_load_fallback, gitAvailable=false, snapshotIsolated=true. Use run_git only when gitAvailable=true; use open_computer for full checkout/Git CLI, installs, builds, or full validation.",
@@ -5821,7 +6260,9 @@
 		{
 			"name": "run_git",
 			"remoteName": "run_git",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Run a LOCAL git subcommand against the durable repo/ working tree after clone_repo. Network subcommands are rejected: use clone_repo for the bounded authenticated clone and commit_repo for approval-gated pushes.",
@@ -5842,7 +6283,9 @@
 						"description": "Working directory; defaults to the repo/ workspace root."
 					}
 				},
-				"required": ["args"],
+				"required": [
+					"args"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -5852,7 +6295,9 @@
 		{
 			"name": "commit_repo",
 			"remoteName": "repo_commit",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Propose committing durable repo/ workspace edits through the approval-gated GitHub API path. Returns an approval/execution id; it does not directly push from the MCP call.",
@@ -5893,7 +6338,11 @@
 						"type": "string"
 					}
 				},
-				"required": ["branch", "message", "paths"],
+				"required": [
+					"branch",
+					"message",
+					"paths"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -5903,7 +6352,9 @@
 		{
 			"name": "drain_repo_commits",
 			"remoteName": "repo_commit_drain",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Drain approved/rejected commit_repo approvals and report the DO-local execution ledger status. Use after approving a commit_repo to get commit SHA, PR URL, or execution error.",
@@ -5926,7 +6377,9 @@
 		{
 			"name": "get_repo_commit_status",
 			"remoteName": "repo_commit_status",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Read sanitized commit_repo execution status without draining or executing it. Use after approval to prove whether the approval-triggered drain already committed, failed, or stayed pending.",
@@ -5949,7 +6402,9 @@
 		{
 			"name": "list_artifact_files",
 			"remoteName": "artifact_list_files",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "List files in this tedi's canonical Cloudflare Artifacts repo (durable operating files, skills, memory, daily logs, skill-workflow state). Not the scratch workspace and not a shell.",
@@ -5974,7 +6429,9 @@
 		{
 			"name": "read_artifact_file",
 			"remoteName": "artifact_read_file",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Read one UTF-8 text file from this tedi's canonical Cloudflare Artifacts repo, e.g. SOUL.md or a skill-workflow's durable state file.",
@@ -5993,7 +6450,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["path"],
+				"required": [
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6003,7 +6462,9 @@
 		{
 			"name": "write_artifact_file",
 			"remoteName": "artifact_write_file",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 300000,
 			"description": "Write one UTF-8 text file to this tedi's canonical Cloudflare Artifacts repo (git-committed and pushed). Use for durable small state that survives between skill-workflow runs — ingestion data, config, cursors.",
@@ -6022,7 +6483,10 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["path", "content"],
+				"required": [
+					"path",
+					"content"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6050,14 +6514,20 @@
 							},
 							"reviewedAgentsPresence": {
 								"type": "string",
-								"enum": ["present", "absent"]
+								"enum": [
+									"present",
+									"absent"
+								]
 							},
 							"reviewedAgentsProofSha256": {
 								"type": "string",
 								"pattern": "^[a-f0-9]{64}$"
 							}
 						},
-						"required": ["policy", "reviewedAgentsSha256"],
+						"required": [
+							"policy",
+							"reviewedAgentsSha256"
+						],
 						"additionalProperties": false
 					},
 					"executionRestriction": {
@@ -6072,7 +6542,10 @@
 								"const": "disabled"
 							}
 						},
-						"required": ["tools", "learning"],
+						"required": [
+							"tools",
+							"learning"
+						],
 						"additionalProperties": false
 					},
 					"session_key": {
@@ -6111,16 +6584,27 @@
 								},
 								"type": {
 									"type": "string",
-									"enum": ["audio", "file", "image"]
+									"enum": [
+										"audio",
+										"file",
+										"image"
+									]
 								}
 							},
-							"required": ["content", "fileName", "mimeType", "type"],
+							"required": [
+								"content",
+								"fileName",
+								"mimeType",
+								"type"
+							],
 							"additionalProperties": false
 						},
 						"maxItems": 8
 					}
 				},
-				"required": ["session_key"],
+				"required": [
+					"session_key"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6151,7 +6635,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["action"],
+				"required": [
+					"action"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6161,7 +6647,9 @@
 		{
 			"name": "open_computer",
 			"remoteName": "open_computer",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 60000,
 			"description": "Open or reuse the task Linux computer. Set repository:true to prepare the configured checkout; omit it for reuse or a clean shell. File tools and run_computer_command share its returned cwd.",
@@ -6182,7 +6670,9 @@
 		{
 			"name": "close_computer",
 			"remoteName": "close_computer",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 60000,
 			"description": "Close the task computer and release its environment. Publish changes first; completed execution results remain readable.",
@@ -6199,7 +6689,9 @@
 		{
 			"name": "run_computer_command",
 			"remoteName": "exec",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 60000,
 			"description": "Run a shell command in the selected computer. Open Linux before coding with native software. Short commands return output; long commands return executionId for read_execution. Never replay an unknown outcome.",
@@ -6228,7 +6720,9 @@
 						"maximum": 21600000
 					}
 				},
-				"required": ["command"],
+				"required": [
+					"command"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6238,7 +6732,9 @@
 		{
 			"name": "read_execution",
 			"remoteName": "read_execution",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Read command output and terminal exit status by executionId.",
@@ -6250,7 +6746,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["executionId"],
+				"required": [
+					"executionId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6260,7 +6758,9 @@
 		{
 			"name": "cancel_execution",
 			"remoteName": "cancel_execution",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Cancel a running command by executionId.",
@@ -6272,7 +6772,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["executionId"],
+				"required": [
+					"executionId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6282,7 +6784,9 @@
 		{
 			"name": "read",
 			"remoteName": "read",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Read a file from the selected computer. offset is a 1-indexed line; pass offset with a nonzero byteOffset continuation.",
@@ -6305,7 +6809,9 @@
 						"minimum": 1
 					}
 				},
-				"required": ["path"],
+				"required": [
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6315,7 +6821,9 @@
 		{
 			"name": "write",
 			"remoteName": "write",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Write file content in the selected computer, overwriting existing content.",
@@ -6329,7 +6837,10 @@
 						"type": "string"
 					}
 				},
-				"required": ["path", "content"],
+				"required": [
+					"path",
+					"content"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6339,7 +6850,9 @@
 		{
 			"name": "edit",
 			"remoteName": "edit",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Apply exact, unique, non-overlapping replacements against the original file in one call.",
@@ -6361,12 +6874,18 @@
 									"type": "string"
 								}
 							},
-							"required": ["oldText", "newText"],
+							"required": [
+								"oldText",
+								"newText"
+							],
 							"additionalProperties": false
 						}
 					}
 				},
-				"required": ["path", "edits"],
+				"required": [
+					"path",
+					"edits"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6376,7 +6895,9 @@
 		{
 			"name": "delete",
 			"remoteName": "delete",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Delete a file or directory. Set recursive:true for a non-empty directory.",
@@ -6390,7 +6911,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["path"],
+				"required": [
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6400,7 +6923,9 @@
 		{
 			"name": "list_computer_directory",
 			"remoteName": "ls",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "List directory entries in name order; use limit and offset for pagination.",
@@ -6420,7 +6945,9 @@
 						"minimum": 0
 					}
 				},
-				"required": ["path"],
+				"required": [
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6430,7 +6957,9 @@
 		{
 			"name": "find",
 			"remoteName": "find",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Find files and directories matching a glob; use the selected computer cwd as path.",
@@ -6460,7 +6989,9 @@
 						"minimum": 0
 					}
 				},
-				"required": ["pattern"],
+				"required": [
+					"pattern"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6470,7 +7001,9 @@
 		{
 			"name": "search_computer_files",
 			"remoteName": "grep",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"timeout": 30000,
 			"description": "Search file content with a literal query or regex and bounded context; use the selected computer cwd as path.",
@@ -6508,7 +7041,9 @@
 						"minimum": 0
 					}
 				},
-				"required": ["query"],
+				"required": [
+					"query"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6532,7 +7067,9 @@
 						"type": "number"
 					}
 				},
-				"required": ["startFactId"],
+				"required": [
+					"startFactId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6561,7 +7098,9 @@
 									"type": "string"
 								}
 							},
-							"required": ["email"],
+							"required": [
+								"email"
+							],
 							"additionalProperties": false
 						},
 						"minItems": 1,
@@ -6580,7 +7119,9 @@
 									"type": "string"
 								}
 							},
-							"required": ["email"],
+							"required": [
+								"email"
+							],
 							"additionalProperties": false
 						},
 						"maxItems": 50
@@ -6598,7 +7139,9 @@
 									"type": "string"
 								}
 							},
-							"required": ["email"],
+							"required": [
+								"email"
+							],
 							"additionalProperties": false
 						},
 						"maxItems": 50
@@ -6623,7 +7166,9 @@
 								"type": "string"
 							}
 						},
-						"required": ["email"],
+						"required": [
+							"email"
+						],
 						"additionalProperties": false
 					},
 					"threadId": {
@@ -6631,7 +7176,10 @@
 						"format": "uuid"
 					}
 				},
-				"required": ["to", "subject"],
+				"required": [
+					"to",
+					"subject"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6648,7 +7196,12 @@
 				"properties": {
 					"status": {
 						"type": "string",
-						"enum": ["open", "archived", "spam", "all"]
+						"enum": [
+							"open",
+							"archived",
+							"spam",
+							"all"
+						]
 					},
 					"unread": {
 						"type": "boolean"
@@ -6690,7 +7243,9 @@
 						"format": "uuid"
 					}
 				},
-				"required": ["threadId"],
+				"required": [
+					"threadId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6716,7 +7271,9 @@
 						"type": "integer"
 					}
 				},
-				"required": ["query"],
+				"required": [
+					"query"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6744,7 +7301,9 @@
 						"type": "integer"
 					}
 				},
-				"required": ["attachmentId"],
+				"required": [
+					"attachmentId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6770,13 +7329,19 @@
 					},
 					"part": {
 						"type": "string",
-						"enum": ["raw", "html"]
+						"enum": [
+							"raw",
+							"html"
+						]
 					},
 					"maxBytes": {
 						"type": "integer"
 					}
 				},
-				"required": ["messageId", "part"],
+				"required": [
+					"messageId",
+					"part"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6799,7 +7364,12 @@
 				"properties": {
 					"status": {
 						"type": "string",
-						"enum": ["active", "paused", "reserved", "all"]
+						"enum": [
+							"active",
+							"paused",
+							"reserved",
+							"all"
+						]
 					}
 				},
 				"additionalProperties": false
@@ -6823,7 +7393,12 @@
 					},
 					"kind": {
 						"type": "string",
-						"enum": ["primary", "plus", "alias", "custom_domain"]
+						"enum": [
+							"primary",
+							"plus",
+							"alias",
+							"custom_domain"
+						]
 					},
 					"routingPolicy": {
 						"type": "object",
@@ -6838,7 +7413,10 @@
 							},
 							"untrustedSenders": {
 								"type": "string",
-								"enum": ["deliver", "quarantine"],
+								"enum": [
+									"deliver",
+									"quarantine"
+								],
 								"description": "Disposition for senders not in allowedSenders: deliver runs a reply-only turn; quarantine stores the message as spam and never reaches the model."
 							},
 							"spamThreshold": {
@@ -6856,7 +7434,10 @@
 						"additionalProperties": false
 					}
 				},
-				"required": ["address", "kind"],
+				"required": [
+					"address",
+					"kind"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6877,7 +7458,10 @@
 					},
 					"status": {
 						"type": "string",
-						"enum": ["active", "paused"],
+						"enum": [
+							"active",
+							"paused"
+						],
 						"description": "active receives mail; paused keeps the address and its threads but stops routing. Omit to leave the status unchanged."
 					},
 					"routingPolicy": {
@@ -6895,7 +7479,10 @@
 									},
 									"untrustedSenders": {
 										"type": "string",
-										"enum": ["deliver", "quarantine"],
+										"enum": [
+											"deliver",
+											"quarantine"
+										],
 										"description": "Disposition for senders not in allowedSenders: deliver runs a reply-only turn; quarantine stores the message as spam and never reaches the model."
 									},
 									"spamThreshold": {
@@ -6919,7 +7506,9 @@
 						"description": "Replaces the whole routing policy; null clears it (default routing). Omit to leave it unchanged."
 					}
 				},
-				"required": ["addressId"],
+				"required": [
+					"addressId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -6939,7 +7528,9 @@
 						"format": "uuid"
 					}
 				},
-				"required": ["addressId"],
+				"required": [
+					"addressId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -7005,7 +7596,10 @@
 										"maximum": 1000000
 									}
 								},
-								"required": ["reason", "count"]
+								"required": [
+									"reason",
+									"count"
+								]
 							},
 							{
 								"type": "null"
@@ -7024,7 +7618,10 @@
 									},
 									"kind": {
 										"type": "string",
-										"enum": ["service", "task"]
+										"enum": [
+											"service",
+											"task"
+										]
 									},
 									"state": {
 										"type": "string",
@@ -7146,7 +7743,12 @@
 														},
 														"priority": {
 															"type": "string",
-															"enum": ["urgent", "high", "normal", "low"]
+															"enum": [
+																"urgent",
+																"high",
+																"normal",
+																"low"
+															]
 														},
 														"title": {
 															"type": "string",
@@ -7155,7 +7757,11 @@
 														},
 														"phase": {
 															"type": "string",
-															"enum": ["starting", "working", "finishing"]
+															"enum": [
+																"starting",
+																"working",
+																"finishing"
+															]
 														},
 														"nativeActivity": {
 															"type": "object",
@@ -7184,10 +7790,16 @@
 																	"maxLength": 100
 																}
 															},
-															"required": ["state", "observedAt"]
+															"required": [
+																"state",
+																"observedAt"
+															]
 														}
 													},
-													"required": ["id", "phase"]
+													"required": [
+														"id",
+														"phase"
+													]
 												}
 											},
 											"currentCount": {
@@ -7208,7 +7820,12 @@
 														},
 														"priority": {
 															"type": "string",
-															"enum": ["urgent", "high", "normal", "low"]
+															"enum": [
+																"urgent",
+																"high",
+																"normal",
+																"low"
+															]
 														},
 														"title": {
 															"type": "string",
@@ -7238,7 +7855,11 @@
 															]
 														}
 													},
-													"required": ["id", "reason", "retryAt"]
+													"required": [
+														"id",
+														"reason",
+														"retryAt"
+													]
 												}
 											},
 											"nextCheckAt": {
@@ -7265,7 +7886,12 @@
 															},
 															"priority": {
 																"type": "string",
-																"enum": ["urgent", "high", "normal", "low"]
+																"enum": [
+																	"urgent",
+																	"high",
+																	"normal",
+																	"low"
+																]
 															},
 															"title": {
 																"type": "string",
@@ -7278,7 +7904,10 @@
 																"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 															}
 														},
-														"required": ["id", "completedAt"]
+														"required": [
+															"id",
+															"completedAt"
+														]
 													},
 													{
 														"type": "null"
@@ -7334,7 +7963,11 @@
 															"maximum": 10000
 														}
 													},
-													"required": ["runner", "held", "supervisorKills"]
+													"required": [
+														"runner",
+														"held",
+														"supervisorKills"
+													]
 												}
 											}
 										},
@@ -7428,7 +8061,11 @@
 															]
 														}
 													},
-													"required": ["workItemId", "reason", "since"]
+													"required": [
+														"workItemId",
+														"reason",
+														"since"
+													]
 												}
 											},
 											"total": {
@@ -7437,7 +8074,10 @@
 												"maximum": 10000
 											}
 										},
-										"required": ["observedAt", "entries"]
+										"required": [
+											"observedAt",
+											"entries"
+										]
 									},
 									"providers": {
 										"maxItems": 32,
@@ -7503,7 +8143,11 @@
 													"anyOf": [
 														{
 															"type": "string",
-															"enum": ["budget", "auth", "preparation"]
+															"enum": [
+																"budget",
+																"auth",
+																"preparation"
+															]
 														},
 														{
 															"type": "null"
@@ -7522,7 +8166,10 @@
 															"minimum": 0
 														}
 													},
-													"required": ["interactivePercent", "runnerPercent"]
+													"required": [
+														"interactivePercent",
+														"runnerPercent"
+													]
 												},
 												"pace": {
 													"anyOf": [
@@ -7617,7 +8264,9 @@
 																}
 															}
 														},
-														"required": ["id"]
+														"required": [
+															"id"
+														]
 													}
 												},
 												"planUsage": {
@@ -7669,7 +8318,9 @@
 																		"maximum": 9007199254740991
 																	}
 																},
-																"required": ["name"]
+																"required": [
+																	"name"
+																]
 															}
 														},
 														"credits": {
@@ -7680,13 +8331,23 @@
 																	"minimum": 0
 																}
 															},
-															"required": ["balance"]
+															"required": [
+																"balance"
+															]
 														}
 													},
-													"required": ["source", "observedAt", "windows"]
+													"required": [
+														"source",
+														"observedAt",
+														"windows"
+													]
 												}
 											},
-											"required": ["id", "name", "connected"]
+											"required": [
+												"id",
+												"name",
+												"connected"
+											]
 										}
 									},
 									"planUsage": {
@@ -7745,7 +8406,9 @@
 																"maximum": 9007199254740991
 															}
 														},
-														"required": ["name"]
+														"required": [
+															"name"
+														]
 													}
 												},
 												"credits": {
@@ -7756,10 +8419,16 @@
 															"minimum": 0
 														}
 													},
-													"required": ["balance"]
+													"required": [
+														"balance"
+													]
 												}
 											},
-											"required": ["source", "observedAt", "windows"]
+											"required": [
+												"source",
+												"observedAt",
+												"windows"
+											]
 										}
 									}
 								},
@@ -7888,7 +8557,9 @@
 						"maximum": 48
 					}
 				},
-				"required": ["machineName"],
+				"required": [
+					"machineName"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -8059,7 +8730,10 @@
 													]
 												}
 											},
-											"required": ["balanceUsd", "expiresAt"],
+											"required": [
+												"balanceUsd",
+												"expiresAt"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -8147,7 +8821,11 @@
 															},
 															"tier": {
 																"type": "string",
-																"enum": ["mechanical", "general", "hard"]
+																"enum": [
+																	"mechanical",
+																	"general",
+																	"hard"
+																]
 															},
 															"limits": {
 																"type": "object",
@@ -8238,12 +8916,20 @@
 																}
 															}
 														},
-														"required": ["executor"],
+														"required": [
+															"executor"
+														],
 														"additionalProperties": false
 													}
 												}
 											},
-											"required": ["name", "tags", "sizes", "risks", "routes"],
+											"required": [
+												"name",
+												"tags",
+												"sizes",
+												"risks",
+												"routes"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -8269,7 +8955,10 @@
 															"maxLength": 200
 														}
 													},
-													"required": ["basis", "rateScope"],
+													"required": [
+														"basis",
+														"rateScope"
+													],
 													"additionalProperties": false
 												},
 												{
@@ -8307,11 +8996,18 @@
 									},
 									"decide": {
 										"type": "string",
-										"enum": ["clef", "rules"]
+										"enum": [
+											"clef",
+											"rules"
+										]
 									},
 									"routeOffer": {
 										"type": "string",
-										"enum": ["rules", "shadow", "all"]
+										"enum": [
+											"rules",
+											"shadow",
+											"all"
+										]
 									},
 									"tools": {
 										"type": "object",
@@ -8367,7 +9063,11 @@
 														"properties": {
 															"difficulty": {
 																"type": "string",
-																"enum": ["mechanical", "general", "hard"]
+																"enum": [
+																	"mechanical",
+																	"general",
+																	"hard"
+																]
 															},
 															"model": {
 																"type": "string",
@@ -8432,12 +9132,16 @@
 																"type": "boolean"
 															}
 														},
-														"required": ["model"],
+														"required": [
+															"model"
+														],
 														"additionalProperties": false
 													}
 												}
 											},
-											"required": ["strengths"],
+											"required": [
+												"strengths"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -8503,7 +9207,11 @@
 													"minLength": 1
 												}
 											},
-											"required": ["workItemId", "executor", "model"],
+											"required": [
+												"workItemId",
+												"executor",
+												"model"
+											],
 											"additionalProperties": false
 										}
 									}
@@ -8748,7 +9456,9 @@
 													}
 												}
 											},
-											"required": ["apiKeyRef"],
+											"required": [
+												"apiKeyRef"
+											],
 											"additionalProperties": false
 										}
 									}
@@ -8756,7 +9466,10 @@
 								"additionalProperties": false
 							}
 						},
-						"required": ["routing", "runners"],
+						"required": [
+							"routing",
+							"runners"
+						],
 						"additionalProperties": false
 					},
 					"reason": {
@@ -8765,7 +9478,10 @@
 						"maxLength": 300
 					}
 				},
-				"required": ["expectedRevision", "policy"],
+				"required": [
+					"expectedRevision",
+					"policy"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -8799,12 +9515,22 @@
 					"disposition": {
 						"description": "Server-side lifecycle filter: proposed | accepted | completed | cancelled. There is no \"status\" field — \"pending\" work is disposition proposed (not yet accepted) or accepted (admitted, not completed).",
 						"type": "string",
-						"enum": ["proposed", "accepted", "completed", "cancelled"]
+						"enum": [
+							"proposed",
+							"accepted",
+							"completed",
+							"cancelled"
+						]
 					},
 					"excludeDisposition": {
 						"description": "Server-side lifecycle filter: leave out Work Items with this disposition. excludeDisposition proposed lists accepted, completed and cancelled Work without the proposals still in triage.",
 						"type": "string",
-						"enum": ["proposed", "accepted", "completed", "cancelled"]
+						"enum": [
+							"proposed",
+							"accepted",
+							"completed",
+							"cancelled"
+						]
 					},
 					"executor": {
 						"anyOf": [
@@ -8864,7 +9590,13 @@
 					"executorType": {
 						"description": "Match this executor type. When provided, executor names match exact IDs within the type.",
 						"type": "string",
-						"enum": ["human", "tedi", "external_agent", "team", "organization"]
+						"enum": [
+							"human",
+							"tedi",
+							"external_agent",
+							"team",
+							"organization"
+						]
 					},
 					"dispatchReadyOnly": {
 						"type": "boolean"
@@ -8907,7 +9639,12 @@
 					},
 					"workClass": {
 						"type": "string",
-						"enum": ["objective", "maintenance", "incident", "hygiene"]
+						"enum": [
+							"objective",
+							"maintenance",
+							"incident",
+							"hygiene"
+						]
 					},
 					"projectId": {
 						"type": "string",
@@ -8947,6 +9684,12 @@
 						"description": "Server-side filter: keep work marked as unfiled that still has no project. Moving it into a project removes it from this list.",
 						"type": "boolean",
 						"const": true
+					},
+					"awaitingApprovalBy": {
+						"description": "Server-side filter: keep accepted Work handed in for this person's approval (review policy approval, reviewer is this user id). Pass me for the calling person.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 300
 					},
 					"changedSince": {
 						"description": "Server-side filter: keep only Work Items created or changed at or after this instant (COALESCE(updated_at, created_at)).",
@@ -8993,7 +9736,9 @@
 						"format": "uuid"
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -9084,12 +9829,18 @@
 						"maximum": 2000
 					},
 					"actions": {
-						"default": ["link_duplicates", "flag"],
+						"default": [
+							"link_duplicates",
+							"flag"
+						],
 						"minItems": 1,
 						"type": "array",
 						"items": {
 							"type": "string",
-							"enum": ["link_duplicates", "flag"]
+							"enum": [
+								"link_duplicates",
+								"flag"
+							]
 						}
 					},
 					"limit": {
@@ -9194,7 +9945,10 @@
 						}
 					}
 				},
-				"required": ["provider", "externalId"],
+				"required": [
+					"provider",
+					"externalId"
+				],
 				"$defs": {
 					"__schema0": {
 						"anyOf": [
@@ -9309,7 +10063,10 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["provider", "seenExternalIds"]
+				"required": [
+					"provider",
+					"seenExternalIds"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -9363,7 +10120,10 @@
 											"$ref": "#/$defs/__schema0"
 										}
 									},
-									"required": ["path", "equals"],
+									"required": [
+										"path",
+										"equals"
+									],
 									"additionalProperties": false
 								}
 							},
@@ -9380,7 +10140,10 @@
 										"minimum": 0
 									}
 								},
-								"required": ["maxTokens", "maxCostUsd"],
+								"required": [
+									"maxTokens",
+									"maxCostUsd"
+								],
 								"additionalProperties": false
 							},
 							"remainingDepth": {
@@ -9421,7 +10184,9 @@
 													]
 												}
 											},
-											"required": ["type"],
+											"required": [
+												"type"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -9483,7 +10248,10 @@
 								"maxLength": 300
 							}
 						},
-						"required": ["type", "id"],
+						"required": [
+							"type",
+							"id"
+						],
 						"additionalProperties": false
 					},
 					"delegationDepth": {
@@ -9552,7 +10320,10 @@
 											"maxLength": 200
 										}
 									},
-									"required": ["uri", "revision"],
+									"required": [
+										"uri",
+										"revision"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -9581,7 +10352,10 @@
 								"maximum": 100000
 							}
 						},
-						"required": ["cardSheetId", "row"],
+						"required": [
+							"cardSheetId",
+							"row"
+						],
 						"additionalProperties": false
 					},
 					"title": {
@@ -9615,12 +10389,22 @@
 					"riskLevel": {
 						"default": "medium",
 						"type": "string",
-						"enum": ["low", "medium", "high", "critical"]
+						"enum": [
+							"low",
+							"medium",
+							"high",
+							"critical"
+						]
 					},
 					"reviewPolicy": {
 						"description": "Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
 						"type": "string",
-						"enum": ["none", "check", "review", "approval"]
+						"enum": [
+							"none",
+							"check",
+							"review",
+							"approval"
+						]
 					},
 					"approvalReviewerId": {
 						"description": "Person responsible for approval after hand-in. Defaults to the accountable person.",
@@ -9651,7 +10435,12 @@
 					"accountableOwnerType": {
 						"description": "Who answers for the Work; provide it together with accountableOwnerId. Omit both owner fields and a person who creates Work answers for it; for an external agent, the person it acts for or who registered it. An external agent with no verified accountable person must name an owner here — creation is refused without one, because acceptance needs an owner and only a person can assign one later. Work a tedi proposes names nobody.",
 						"type": "string",
-						"enum": ["user", "tedi", "team", "system"]
+						"enum": [
+							"user",
+							"tedi",
+							"team",
+							"system"
+						]
 					},
 					"accountableOwnerId": {
 						"type": "string",
@@ -9659,7 +10448,12 @@
 					},
 					"stewardType": {
 						"type": "string",
-						"enum": ["user", "tedi", "team", "system"]
+						"enum": [
+							"user",
+							"tedi",
+							"team",
+							"system"
+						]
 					},
 					"stewardId": {
 						"type": "string",
@@ -9668,7 +10462,12 @@
 					"priority": {
 						"default": "normal",
 						"type": "string",
-						"enum": ["urgent", "high", "normal", "low"]
+						"enum": [
+							"urgent",
+							"high",
+							"normal",
+							"low"
+						]
 					},
 					"objectiveId": {
 						"description": "Purpose, one of: this objective; a projectId or parentWorkItemId already linked to an objective; or workClass.",
@@ -9679,7 +10478,12 @@
 					"workClass": {
 						"description": "maintenance, incident or hygiene: the purpose when no objective applies; ignored when the project or parent has one. Defaults to maintenance in a projectId without an objective.",
 						"type": "string",
-						"enum": ["objective", "maintenance", "incident", "hygiene"]
+						"enum": [
+							"objective",
+							"maintenance",
+							"incident",
+							"hygiene"
+						]
 					},
 					"purposeExceptionExpiresAt": {
 						"description": "Expiry of an operational workClass: in the future and at most 30 days ahead. Defaults to 7 days.",
@@ -9774,7 +10578,9 @@
 						}
 					}
 				},
-				"required": ["title"],
+				"required": [
+					"title"
+				],
 				"additionalProperties": false,
 				"$defs": {
 					"__schema0": {
@@ -9856,7 +10662,10 @@
 									"maxLength": 200
 								}
 							},
-							"required": ["start", "end"],
+							"required": [
+								"start",
+								"end"
+							],
 							"additionalProperties": false
 						}
 					},
@@ -9882,10 +10691,15 @@
 							"stance": {
 								"default": "corroborates",
 								"type": "string",
-								"enum": ["corroborates", "contradicts"]
+								"enum": [
+									"corroborates",
+									"contradicts"
+								]
 							}
 						},
-						"required": ["evidenceRef"],
+						"required": [
+							"evidenceRef"
+						],
 						"additionalProperties": false
 					},
 					"requestDelegation": {
@@ -9907,7 +10721,10 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["id", "body"]
+				"required": [
+					"id",
+					"body"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -9916,7 +10733,9 @@
 			"staticParams": {
 				"authorType": "tedi"
 			},
-			"tediIdDefaultParams": ["authorId"]
+			"tediIdDefaultParams": [
+				"authorId"
+			]
 		},
 		{
 			"name": "get_work_item_readiness",
@@ -9931,7 +10750,9 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -9973,7 +10794,9 @@
 										"const": "create"
 									}
 								},
-								"required": ["mode"],
+								"required": [
+									"mode"
+								],
 								"additionalProperties": false
 							},
 							{
@@ -10001,13 +10824,18 @@
 										"pattern": "^[a-f0-9]{40}$"
 									}
 								},
-								"required": ["mode", "sourceRepositoryName"],
+								"required": [
+									"mode",
+									"sourceRepositoryName"
+								],
 								"additionalProperties": false
 							}
 						]
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -10040,7 +10868,10 @@
 						"maximum": 9007199254740991
 					}
 				},
-				"required": ["id", "attemptId"]
+				"required": [
+					"id",
+					"attemptId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -10085,7 +10916,12 @@
 					"reviewPolicy": {
 						"description": "Raise the review policy at hand-in.",
 						"type": "string",
-						"enum": ["none", "check", "review", "approval"]
+						"enum": [
+							"none",
+							"check",
+							"review",
+							"approval"
+						]
 					},
 					"complete": {
 						"description": "Hand in this exact Work revision. The review policy determines whether it completes immediately.",
@@ -10097,7 +10933,9 @@
 								"maximum": 9007199254740991
 							}
 						},
-						"required": ["expectedWorkItemVersion"],
+						"required": [
+							"expectedWorkItemVersion"
+						],
 						"additionalProperties": false
 					},
 					"settlement": {
@@ -10120,7 +10958,10 @@
 										}
 									}
 								},
-								"required": ["mode", "commitShas"],
+								"required": [
+									"mode",
+									"commitShas"
+								],
 								"additionalProperties": false
 							},
 							{
@@ -10145,7 +10986,10 @@
 										"maxLength": 300
 									}
 								},
-								"required": ["mode", "commitShas"],
+								"required": [
+									"mode",
+									"commitShas"
+								],
 								"additionalProperties": false
 							},
 							{
@@ -10464,7 +11308,11 @@
 								"properties": {
 									"status": {
 										"type": "string",
-										"enum": ["not_reviewed", "approved", "changes_requested"]
+										"enum": [
+											"not_reviewed",
+											"approved",
+											"changes_requested"
+										]
 									},
 									"evidenceRef": {
 										"anyOf": [
@@ -10491,7 +11339,11 @@
 										]
 									}
 								},
-								"required": ["status", "evidenceRef", "reviewedAt"],
+								"required": [
+									"status",
+									"evidenceRef",
+									"reviewedAt"
+								],
 								"additionalProperties": false
 							},
 							"merge": {
@@ -10499,7 +11351,10 @@
 								"properties": {
 									"status": {
 										"type": "string",
-										"enum": ["not_merged", "merged"]
+										"enum": [
+											"not_merged",
+											"merged"
+										]
 									},
 									"canonicalLedger": {
 										"anyOf": [
@@ -10562,7 +11417,11 @@
 								"properties": {
 									"status": {
 										"type": "string",
-										"enum": ["not_deployed", "deployed", "failed"]
+										"enum": [
+											"not_deployed",
+											"deployed",
+											"failed"
+										]
 									},
 									"surface": {
 										"anyOf": [
@@ -10639,7 +11498,11 @@
 						"maximum": 9007199254740991
 					}
 				},
-				"required": ["id", "attemptId", "outcome"],
+				"required": [
+					"id",
+					"attemptId",
+					"outcome"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -10682,7 +11545,10 @@
 										"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 									}
 								},
-								"required": ["at", "id"],
+								"required": [
+									"at",
+									"id"
+								],
 								"additionalProperties": false
 							},
 							"limit": {
@@ -10692,7 +11558,9 @@
 								"maximum": 100
 							}
 						},
-						"required": ["id"]
+						"required": [
+							"id"
+						]
 					},
 					{
 						"type": "object",
@@ -10740,7 +11608,10 @@
 								"additionalProperties": false
 							}
 						},
-						"required": ["id", "nativeStewardCloseout"],
+						"required": [
+							"id",
+							"nativeStewardCloseout"
+						],
 						"additionalProperties": false
 					}
 				],
@@ -10779,7 +11650,10 @@
 					"mode": {
 						"description": "Use 'snapshot' to fetch a bounded tail window of the latest steps on reconnect.",
 						"type": "string",
-						"enum": ["incremental", "snapshot"]
+						"enum": [
+							"incremental",
+							"snapshot"
+						]
 					},
 					"limit": {
 						"default": 200,
@@ -10788,7 +11662,9 @@
 						"maximum": 500
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -10838,7 +11714,10 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["id", "body"],
+				"required": [
+					"id",
+					"body"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -10861,7 +11740,9 @@
 						"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -10924,7 +11805,12 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["id", "claimKey", "kind", "uri"]
+				"required": [
+					"id",
+					"claimKey",
+					"kind",
+					"uri"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -10957,7 +11843,9 @@
 								"maxLength": 4000
 							}
 						},
-						"required": ["id"]
+						"required": [
+							"id"
+						]
 					},
 					{
 						"type": "object",
@@ -11005,7 +11893,10 @@
 								"additionalProperties": false
 							}
 						},
-						"required": ["id", "nativeStewardCloseout"],
+						"required": [
+							"id",
+							"nativeStewardCloseout"
+						],
 						"additionalProperties": false
 					}
 				],
@@ -11045,7 +11936,10 @@
 								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 							}
 						},
-						"required": ["at", "id"],
+						"required": [
+							"at",
+							"id"
+						],
 						"additionalProperties": false
 					},
 					"limit": {
@@ -11055,7 +11949,9 @@
 						"maximum": 100
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -11124,7 +12020,11 @@
 														"type": "string"
 													}
 												},
-												"required": ["id", "version", "state"],
+												"required": [
+													"id",
+													"version",
+													"state"
+												],
 												"additionalProperties": false
 											},
 											{
@@ -11133,7 +12033,12 @@
 										]
 									}
 								},
-								"required": ["workItemId", "event", "message", "response"],
+								"required": [
+									"workItemId",
+									"event",
+									"message",
+									"response"
+								],
 								"additionalProperties": false
 							},
 							{
@@ -11165,7 +12070,12 @@
 										]
 									}
 								},
-								"required": ["interactionId", "version", "state", "draftId"],
+								"required": [
+									"interactionId",
+									"version",
+									"state",
+									"draftId"
+								],
 								"additionalProperties": false
 							}
 						]
@@ -11209,7 +12119,9 @@
 						"maximum": 200
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -11234,14 +12146,22 @@
 					},
 					"relationType": {
 						"type": "string",
-						"enum": ["blocks", "duplicates", "references"]
+						"enum": [
+							"blocks",
+							"duplicates",
+							"references"
+						]
 					},
 					"metadata": {
 						"type": "object",
 						"additionalProperties": true
 					}
 				},
-				"required": ["id", "toWorkItemId", "relationType"],
+				"required": [
+					"id",
+					"toWorkItemId",
+					"relationType"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -11350,7 +12270,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["candidateHarnessVersionId"]
+				"required": [
+					"candidateHarnessVersionId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -11368,7 +12290,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["harnessVersionId"]
+				"required": [
+					"harnessVersionId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -11447,7 +12371,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11483,7 +12409,9 @@
 						"maxLength": 2000
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11506,7 +12434,10 @@
 					},
 					"decision": {
 						"type": "string",
-						"enum": ["approve", "reject"]
+						"enum": [
+							"approve",
+							"reject"
+						]
 					},
 					"assignmentIds": {
 						"type": "array",
@@ -11519,7 +12450,10 @@
 						"maxLength": 2000
 					}
 				},
-				"required": ["runId", "decision"],
+				"required": [
+					"runId",
+					"decision"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11545,7 +12479,9 @@
 						"maxLength": 2000
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11573,7 +12509,10 @@
 						"maxLength": 4000
 					}
 				},
-				"required": ["runId", "instruction"],
+				"required": [
+					"runId",
+					"instruction"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11595,7 +12534,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["workItemId"],
+				"required": [
+					"workItemId"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -11631,7 +12572,10 @@
 								"type": "string"
 							}
 						},
-						"required": ["at", "id"]
+						"required": [
+							"at",
+							"id"
+						]
 					},
 					"excludeReferences": {
 						"default": [],
@@ -11700,7 +12644,10 @@
 											"$ref": "#/$defs/__schema0"
 										}
 									},
-									"required": ["path", "equals"],
+									"required": [
+										"path",
+										"equals"
+									],
 									"additionalProperties": false
 								}
 							},
@@ -11717,7 +12664,10 @@
 										"minimum": 0
 									}
 								},
-								"required": ["maxTokens", "maxCostUsd"],
+								"required": [
+									"maxTokens",
+									"maxCostUsd"
+								],
 								"additionalProperties": false
 							},
 							"remainingDepth": {
@@ -11758,7 +12708,9 @@
 													]
 												}
 											},
-											"required": ["type"],
+											"required": [
+												"type"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -11820,7 +12772,10 @@
 								"maxLength": 300
 							}
 						},
-						"required": ["type", "id"],
+						"required": [
+							"type",
+							"id"
+						],
 						"additionalProperties": false
 					},
 					"delegationDepth": {
@@ -11889,7 +12844,10 @@
 											"maxLength": 200
 										}
 									},
-									"required": ["uri", "revision"],
+									"required": [
+										"uri",
+										"revision"
+									],
 									"additionalProperties": false
 								}
 							}
@@ -11918,7 +12876,10 @@
 								"maximum": 100000
 							}
 						},
-						"required": ["cardSheetId", "row"],
+						"required": [
+							"cardSheetId",
+							"row"
+						],
 						"additionalProperties": false
 					},
 					"title": {
@@ -11952,12 +12913,22 @@
 					"riskLevel": {
 						"default": "medium",
 						"type": "string",
-						"enum": ["low", "medium", "high", "critical"]
+						"enum": [
+							"low",
+							"medium",
+							"high",
+							"critical"
+						]
 					},
 					"reviewPolicy": {
 						"description": "Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
 						"type": "string",
-						"enum": ["none", "check", "review", "approval"]
+						"enum": [
+							"none",
+							"check",
+							"review",
+							"approval"
+						]
 					},
 					"approvalReviewerId": {
 						"description": "Person responsible for approval after hand-in. Defaults to the accountable person.",
@@ -11988,7 +12959,12 @@
 					"accountableOwnerType": {
 						"description": "Who answers for the Work; provide it together with accountableOwnerId. Omit both owner fields and a person who creates Work answers for it; for an external agent, the person it acts for or who registered it. An external agent with no verified accountable person must name an owner here — creation is refused without one, because acceptance needs an owner and only a person can assign one later. Work a tedi proposes names nobody.",
 						"type": "string",
-						"enum": ["user", "tedi", "team", "system"]
+						"enum": [
+							"user",
+							"tedi",
+							"team",
+							"system"
+						]
 					},
 					"accountableOwnerId": {
 						"type": "string",
@@ -11996,7 +12972,12 @@
 					},
 					"stewardType": {
 						"type": "string",
-						"enum": ["user", "tedi", "team", "system"]
+						"enum": [
+							"user",
+							"tedi",
+							"team",
+							"system"
+						]
 					},
 					"stewardId": {
 						"type": "string",
@@ -12005,7 +12986,12 @@
 					"priority": {
 						"default": "normal",
 						"type": "string",
-						"enum": ["urgent", "high", "normal", "low"]
+						"enum": [
+							"urgent",
+							"high",
+							"normal",
+							"low"
+						]
 					},
 					"objectiveId": {
 						"description": "Purpose, one of: this objective; a projectId or parentWorkItemId already linked to an objective; or workClass.",
@@ -12016,7 +13002,12 @@
 					"workClass": {
 						"description": "maintenance, incident or hygiene: the purpose when no objective applies; ignored when the project or parent has one. Defaults to maintenance in a projectId without an objective.",
 						"type": "string",
-						"enum": ["objective", "maintenance", "incident", "hygiene"]
+						"enum": [
+							"objective",
+							"maintenance",
+							"incident",
+							"hygiene"
+						]
 					},
 					"purposeExceptionExpiresAt": {
 						"description": "Expiry of an operational workClass: in the future and at most 30 days ahead. Defaults to 7 days.",
@@ -12111,7 +13102,9 @@
 						}
 					}
 				},
-				"required": ["title"],
+				"required": [
+					"title"
+				],
 				"additionalProperties": false,
 				"$defs": {
 					"__schema0": {
@@ -12267,7 +13260,10 @@
 									},
 									"decider": {
 										"type": "string",
-										"enum": ["Clef", "Jev"]
+										"enum": [
+											"Clef",
+											"Jev"
+										]
 									},
 									"explored": {
 										"type": "boolean",
@@ -12290,7 +13286,11 @@
 							},
 							"reason": {
 								"type": "string",
-								"enum": ["unreachable", "unavailable", "chosen"],
+								"enum": [
+									"unreachable",
+									"unavailable",
+									"chosen"
+								],
 								"description": "unreachable/unavailable: the tool cannot take Work; chosen: the decision model picked another available tool (no waiting time)"
 							},
 							"detail": {
@@ -12300,7 +13300,11 @@
 								"maxLength": 300
 							}
 						},
-						"required": ["fromExecutor", "unavailableSince", "reason"],
+						"required": [
+							"fromExecutor",
+							"unavailableSince",
+							"reason"
+						],
 						"additionalProperties": false
 					},
 					"executorReference": {
@@ -12323,7 +13327,10 @@
 								"maxLength": 300
 							}
 						},
-						"required": ["type", "id"],
+						"required": [
+							"type",
+							"id"
+						],
 						"additionalProperties": false
 					},
 					"laneDispatch": {
@@ -12331,7 +13338,10 @@
 						"properties": {
 							"state": {
 								"type": "string",
-								"enum": ["held", "ready"]
+								"enum": [
+									"held",
+									"ready"
+								]
 							},
 							"score": {
 								"type": "number"
@@ -12380,7 +13390,9 @@
 								"maxLength": 200
 							}
 						},
-						"required": ["state"],
+						"required": [
+							"state"
+						],
 						"additionalProperties": false
 					},
 					"planning": {
@@ -12391,7 +13403,11 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"enum": ["mechanical", "general", "hard"]
+										"enum": [
+											"mechanical",
+											"general",
+											"hard"
+										]
 									},
 									{
 										"type": "null"
@@ -12402,7 +13418,11 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"enum": ["small", "medium", "large"]
+										"enum": [
+											"small",
+											"medium",
+											"large"
+										]
 									},
 									{
 										"type": "null"
@@ -12450,7 +13470,12 @@
 								"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 							}
 						},
-						"required": ["workspaceId", "gadgetId", "revision", "revisionId"],
+						"required": [
+							"workspaceId",
+							"gadgetId",
+							"revision",
+							"revisionId"
+						],
 						"additionalProperties": false
 					},
 					"delegationDepth": {
@@ -12568,7 +13593,12 @@
 					"workClass": {
 						"description": "Owner/admin purpose repair. Choose objective to use the project's objective and clear the exception expiry; other existing classes cannot change.",
 						"type": "string",
-						"enum": ["objective", "maintenance", "incident", "hygiene"]
+						"enum": [
+							"objective",
+							"maintenance",
+							"incident",
+							"hygiene"
+						]
 					},
 					"purposeExceptionExpiresAt": {
 						"description": "Owner/admin renewal of operational purpose, bounded to 30 days.",
@@ -12578,21 +13608,41 @@
 					},
 					"riskLevel": {
 						"type": "string",
-						"enum": ["low", "medium", "high", "critical"]
+						"enum": [
+							"low",
+							"medium",
+							"high",
+							"critical"
+						]
 					},
 					"reviewPolicy": {
 						"type": "string",
-						"enum": ["none", "check", "review", "approval"]
+						"enum": [
+							"none",
+							"check",
+							"review",
+							"approval"
+						]
 					},
 					"priority": {
 						"type": "string",
-						"enum": ["urgent", "high", "normal", "low"]
+						"enum": [
+							"urgent",
+							"high",
+							"normal",
+							"low"
+						]
 					},
 					"accountableOwnerType": {
 						"anyOf": [
 							{
 								"type": "string",
-								"enum": ["user", "tedi", "team", "system"]
+								"enum": [
+									"user",
+									"tedi",
+									"team",
+									"system"
+								]
 							},
 							{
 								"type": "null"
@@ -12614,7 +13664,12 @@
 						"anyOf": [
 							{
 								"type": "string",
-								"enum": ["user", "tedi", "team", "system"]
+								"enum": [
+									"user",
+									"tedi",
+									"team",
+									"system"
+								]
 							},
 							{
 								"type": "null"
@@ -12739,7 +13794,9 @@
 						}
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"allowExplicitTediId": false,
@@ -12790,7 +13847,9 @@
 						"additionalProperties": false
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"allowExplicitTediId": false,
 			"includeTediIdParam": false,
@@ -12888,7 +13947,9 @@
 						"description": "Message to send to the tedi's main agent session."
 					}
 				},
-				"required": ["message"],
+				"required": [
+					"message"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -12904,7 +13965,9 @@
 		{
 			"name": "execute",
 			"remoteName": "execute",
-			"runtimeKinds": ["agent"],
+			"runtimeKinds": [
+				"agent"
+			],
 			"directMcpTool": true,
 			"description": "Run model-authored JavaScript in this tedi's network-isolated JavaScript sandbox (Cloudflare WorkerLoader), with `state.*` wired to its durable DO-SQLite workspace (readFile/writeFile/glob/diff/replaceInFiles/applyEdits). No network. HIGH-risk producer gate: if the tedi's coding session isn't pre-authorized this PARKS and returns `requires_approval` + an `execution_id` (an approval card lands in the kernel ledger); once an operator approves, re-issue the same call and it runs inline, returning `{ executionId, result, logs? }`.",
 			"inputSchema": {
@@ -12915,7 +13978,9 @@
 						"description": "JavaScript async arrow function to run in this tedi's network-isolated JavaScript sandbox, e.g. `async () => { await state.writeFile({ path: '/out.txt', content: 'hi' }); return await state.readFile({ path: '/out.txt' }); }`. `state.*` is wired to the tedi's durable workspace; there is no network."
 					}
 				},
-				"required": ["code"],
+				"required": [
+					"code"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -12965,7 +14030,9 @@
 						"type": "number"
 					}
 				},
-				"required": ["session_key"],
+				"required": [
+					"session_key"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -12992,7 +14059,9 @@
 						"description": "Optional provider voice name."
 					}
 				},
-				"required": ["text"],
+				"required": [
+					"text"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -13016,7 +14085,11 @@
 					"signalClass": {
 						"default": "quality",
 						"type": "string",
-						"enum": ["quality", "governance", "lifecycle"]
+						"enum": [
+							"quality",
+							"governance",
+							"lifecycle"
+						]
 					},
 					"eventKind": {
 						"type": "string",
@@ -13053,7 +14126,9 @@
 								"maxLength": 200
 							}
 						},
-						"required": ["kind"]
+						"required": [
+							"kind"
+						]
 					},
 					"issueKey": {
 						"type": "string",
@@ -13100,7 +14175,12 @@
 						"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 					}
 				},
-				"required": ["clientEventId", "eventKind", "scope", "surface"],
+				"required": [
+					"clientEventId",
+					"eventKind",
+					"scope",
+					"surface"
+				],
 				"$defs": {
 					"__schema0": {
 						"anyOf": [
@@ -13176,7 +14256,13 @@
 					},
 					"scopeKind": {
 						"type": "string",
-						"enum": ["personal", "tedi", "project", "organization", "workflow"]
+						"enum": [
+							"personal",
+							"tedi",
+							"project",
+							"organization",
+							"workflow"
+						]
 					},
 					"scopeId": {
 						"type": "string"
@@ -13347,7 +14433,10 @@
 					},
 					"windowKind": {
 						"type": "string",
-						"enum": ["baseline", "followup"]
+						"enum": [
+							"baseline",
+							"followup"
+						]
 					},
 					"windowStart": {
 						"type": "string",
@@ -13462,7 +14551,10 @@
 						"maxLength": 200
 					}
 				},
-				"required": ["subjectKind", "subjectId"]
+				"required": [
+					"subjectKind",
+					"subjectId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -13479,7 +14571,13 @@
 				"properties": {
 					"scopeKind": {
 						"type": "string",
-						"enum": ["personal", "tedi", "project", "organization", "workflow"]
+						"enum": [
+							"personal",
+							"tedi",
+							"project",
+							"organization",
+							"workflow"
+						]
 					},
 					"scopeId": {
 						"type": "string"
@@ -13792,7 +14890,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["query"],
+				"required": [
+					"query"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -13851,11 +14951,19 @@
 					},
 					"priority": {
 						"type": "string",
-						"enum": ["core", "active", "background"]
+						"enum": [
+							"core",
+							"active",
+							"background"
+						]
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"topicKey": {
 						"type": "string",
@@ -13871,7 +14979,9 @@
 						"maxLength": 2000
 					}
 				},
-				"required": ["factId"],
+				"required": [
+					"factId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -13909,7 +15019,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "records"]
+						"children": [
+							"summary",
+							"records"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -14026,7 +15139,10 @@
 						"type": "string"
 					},
 					"mimeType": {
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"uri": {
 						"type": "string"
@@ -14077,7 +15193,10 @@
 					},
 					"contentEncoding": {
 						"type": "string",
-						"enum": ["utf8", "base64"]
+						"enum": [
+							"utf8",
+							"base64"
+						]
 					},
 					"files": {
 						"minItems": 1,
@@ -14097,20 +15216,29 @@
 								},
 								"contentEncoding": {
 									"type": "string",
-									"enum": ["utf8", "base64"]
+									"enum": [
+										"utf8",
+										"base64"
+									]
 								},
 								"mimeType": {
 									"type": "string"
 								}
 							},
-							"required": ["path", "content"]
+							"required": [
+								"path",
+								"content"
+							]
 						}
 					},
 					"entrypoint": {
 						"type": "string"
 					}
 				},
-				"required": ["kind", "name"]
+				"required": [
+					"kind",
+					"name"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14161,7 +15289,12 @@
 						}
 					}
 				},
-				"required": ["baselineRunId", "reason", "content", "files"]
+				"required": [
+					"baselineRunId",
+					"reason",
+					"content",
+					"files"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14181,7 +15314,9 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -14209,7 +15344,11 @@
 						"maxLength": 4000
 					}
 				},
-				"required": ["id", "certificationRunId", "reason"]
+				"required": [
+					"id",
+					"certificationRunId",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14296,7 +15435,10 @@
 											}
 										}
 									},
-									"required": ["name", "tool"]
+									"required": [
+										"name",
+										"tool"
+									]
 								}
 							},
 							"prompt": {
@@ -14369,7 +15511,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"agentSkillsFormat": {
 						"type": "string"
@@ -14453,7 +15599,11 @@
 						"default": "error",
 						"description": "Validation gate: error throws on issues, warn logs and proceeds, skip bypasses validation",
 						"type": "string",
-						"enum": ["error", "warn", "skip"]
+						"enum": [
+							"error",
+							"warn",
+							"skip"
+						]
 					},
 					"force": {
 						"description": "Bypass the near-duplicate gate. Creation is refused when an existing skill has an equivalent title — prefer improve_skills. Set force only for a genuinely distinct procedure.",
@@ -14625,7 +15775,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Revision reason",
@@ -14726,7 +15880,11 @@
 					"paceLayer": {
 						"description": "Manual pace-layer override. Auto-derived from lifecycle otherwise; requires force: true and human/operator authority, and is re-derived on the next lifecycle transition.",
 						"type": "string",
-						"enum": ["innovation", "differentiation", "record"]
+						"enum": [
+							"innovation",
+							"differentiation",
+							"record"
+						]
 					},
 					"force": {
 						"description": "Human/operator override for execute-to-promote lifecycle gating. Requires user or API-key auth; rejected for agent-authenticated callers.",
@@ -14736,10 +15894,16 @@
 						"default": "error",
 						"description": "Validation gate: error throws on issues, warn logs and proceeds, skip bypasses validation",
 						"type": "string",
-						"enum": ["error", "warn", "skip"]
+						"enum": [
+							"error",
+							"warn",
+							"skip"
+						]
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14762,7 +15926,11 @@
 					"visibility": {
 						"default": "org",
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"lifecycleState": {
 						"description": "Target lifecycle state. Defaults to active, while preserving proven/crystallized proposals.",
@@ -14777,7 +15945,10 @@
 						]
 					},
 					"supersedesId": {
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Reason this proposal is accepted into the org library",
@@ -14804,7 +15975,10 @@
 								"description": "How this promotion is rolled back when a failure mode fires"
 							}
 						},
-						"required": ["failureModes", "rollback"]
+						"required": [
+							"failureModes",
+							"rollback"
+						]
 					},
 					"skipPremortemReason": {
 						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
@@ -14834,7 +16008,10 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id", "reason"]
+				"required": [
+					"id",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14856,7 +16033,10 @@
 						"minLength": 1
 					}
 				},
-				"required": ["id", "reason"]
+				"required": [
+					"id",
+					"reason"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -14931,7 +16111,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"agentSkillsFormat": {
 						"type": "string"
@@ -15092,14 +16276,20 @@
 						"default": "all",
 						"description": "Which ownership tier to audit. Baseline means tediId is null; tedi-scoped means tediId is set.",
 						"type": "string",
-						"enum": ["all", "baseline", "tedi-scoped"]
+						"enum": [
+							"all",
+							"baseline",
+							"tedi-scoped"
+						]
 					},
 					"slug": {
 						"description": "Optional exact skill slug for targeted review.",
 						"type": "string"
 					},
 					"lifecycleStates": {
-						"default": ["active"],
+						"default": [
+							"active"
+						],
 						"description": "Lifecycle states to audit.",
 						"type": "array",
 						"items": {
@@ -15204,7 +16394,11 @@
 					"visibility": {
 						"default": "org",
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"lifecycleState": {
 						"description": "Target lifecycle state. Defaults to active, while preserving proven/crystallized candidates.",
@@ -15220,7 +16414,10 @@
 					},
 					"supersedesId": {
 						"description": "Optional baseline skill id that this promotion supersedes",
-						"type": ["string", "null"]
+						"type": [
+							"string",
+							"null"
+						]
 					},
 					"revisionReasoning": {
 						"description": "Reason this candidate is accepted into the org library",
@@ -15251,7 +16448,10 @@
 								"description": "How this promotion is rolled back when a failure mode fires"
 							}
 						},
-						"required": ["failureModes", "rollback"]
+						"required": [
+							"failureModes",
+							"rollback"
+						]
 					},
 					"skipPremortemReason": {
 						"description": "Operator-only premortem waiver (signed-in human or operator API key), logged into revisionReasoning; agent callers cannot skip",
@@ -15281,7 +16481,10 @@
 						"type": "string"
 					},
 					"lifecycleStates": {
-						"default": ["active", "proven"],
+						"default": [
+							"active",
+							"proven"
+						],
 						"description": "Candidate lifecycle states to include.",
 						"type": "array",
 						"items": {
@@ -15413,7 +16616,10 @@
 										},
 										"connectionScope": {
 											"type": "string",
-											"enum": ["tenant", "user"]
+											"enum": [
+												"tenant",
+												"user"
+											]
 										},
 										"personalOwnerUserId": {
 											"type": "string",
@@ -15471,7 +16677,10 @@
 								}
 							}
 						},
-						"required": ["version", "sources"],
+						"required": [
+							"version",
+							"sources"
+						],
 						"additionalProperties": false
 					},
 					"params": {
@@ -15502,7 +16711,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -15518,7 +16729,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "outcome"]
+						"children": [
+							"summary",
+							"outcome"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -15608,7 +16822,12 @@
 					"trigger": {
 						"description": "Filter by what started the run",
 						"type": "string",
-						"enum": ["scheduled", "manual", "agent", "test"]
+						"enum": [
+							"scheduled",
+							"manual",
+							"agent",
+							"test"
+						]
 					},
 					"skillRevision": {
 						"description": "Filter to runs of one skill revision",
@@ -15655,7 +16874,10 @@
 						"props": {
 							"gap": 4
 						},
-						"children": ["summary", "runs"]
+						"children": [
+							"summary",
+							"runs"
+						]
 					},
 					"summary": {
 						"type": "KeyValuePanel",
@@ -15770,7 +16992,11 @@
 					},
 					"visibility": {
 						"type": "string",
-						"enum": ["private", "shared", "org"]
+						"enum": [
+							"private",
+							"shared",
+							"org"
+						]
 					},
 					"appId": {
 						"type": "string"
@@ -15798,7 +17024,11 @@
 					"catalogView": {
 						"description": "Skills library filter, applied before counting and paging",
 						"type": "string",
-						"enum": ["reusable", "lessons", "scripts"]
+						"enum": [
+							"reusable",
+							"lessons",
+							"scripts"
+						]
 					},
 					"lifecycleState": {
 						"description": "Filter by lifecycle state",
@@ -15843,7 +17073,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15877,7 +17109,12 @@
 						"maximum": 9007199254740991
 					}
 				},
-				"required": ["runId", "executionEpoch", "path", "attempt"]
+				"required": [
+					"runId",
+					"executionEpoch",
+					"path",
+					"attempt"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15926,7 +17163,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -15968,7 +17207,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -16018,7 +17259,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -16043,7 +17286,10 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["baselineRunId", "candidateRunId"]
+				"required": [
+					"baselineRunId",
+					"candidateRunId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": true
@@ -16099,7 +17345,9 @@
 						}
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -16134,11 +17382,15 @@
 									}
 								}
 							},
-							"required": ["id"]
+							"required": [
+								"id"
+							]
 						}
 					}
 				},
-				"required": ["skills"]
+				"required": [
+					"skills"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -16156,7 +17408,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["id"]
+				"required": [
+					"id"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -16181,7 +17435,9 @@
 						"description": "The skill whose manifest-owned schedule to pause or resume"
 					}
 				},
-				"required": ["id"],
+				"required": [
+					"id"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -16279,7 +17535,9 @@
 						"type": "boolean"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16302,7 +17560,9 @@
 								"properties": {
 									"callable": {
 										"type": "string",
-										"enum": ["work.item_status"]
+										"enum": [
+											"work.item_status"
+										]
 									},
 									"args": {
 										"type": "object",
@@ -16313,11 +17573,16 @@
 												"pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
 											}
 										},
-										"required": ["workItemId"],
+										"required": [
+											"workItemId"
+										],
 										"additionalProperties": false
 									}
 								},
-								"required": ["callable", "args"],
+								"required": [
+									"callable",
+									"args"
+								],
 								"additionalProperties": false
 							},
 							"until": {
@@ -16367,7 +17632,9 @@
 										"type": "number"
 									}
 								},
-								"required": ["path"],
+								"required": [
+									"path"
+								],
 								"additionalProperties": false
 							},
 							"every": {
@@ -16400,7 +17667,11 @@
 								"description": "Seconds as a number, or a string like \"30 s\", \"5 minutes\", \"2h\""
 							}
 						},
-						"required": ["check", "until", "every"],
+						"required": [
+							"check",
+							"until",
+							"every"
+						],
 						"additionalProperties": false
 					},
 					"reason": {
@@ -16408,7 +17679,9 @@
 						"maxLength": 500
 					}
 				},
-				"required": ["watch"],
+				"required": [
+					"watch"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -16441,7 +17714,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -16459,7 +17734,9 @@
 						"type": "string"
 					}
 				},
-				"required": ["runId"]
+				"required": [
+					"runId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false
@@ -16511,13 +17788,22 @@
 							},
 							"type": {
 								"type": "string",
-								"enum": ["do", "sleep", "waitForEvent"]
+								"enum": [
+									"do",
+									"sleep",
+									"waitForEvent"
+								]
 							}
 						},
-						"required": ["name"]
+						"required": [
+							"name"
+						]
 					}
 				},
-				"required": ["runId", "restartId"]
+				"required": [
+					"runId",
+					"restartId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16558,10 +17844,16 @@
 							},
 							"type": {
 								"type": "string",
-								"enum": ["do", "sleep", "waitForEvent"]
+								"enum": [
+									"do",
+									"sleep",
+									"waitForEvent"
+								]
 							}
 						},
-						"required": ["name"]
+						"required": [
+							"name"
+						]
 					},
 					"reason": {
 						"type": "string",
@@ -16570,7 +17862,11 @@
 						"description": "Audit reason: stop this old run only, without restarting the engine or invoking a model."
 					}
 				},
-				"required": ["runId", "restartId", "reason"],
+				"required": [
+					"runId",
+					"restartId",
+					"reason"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -16612,7 +17908,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "approvalId"]
+				"required": [
+					"runId",
+					"approvalId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16652,7 +17951,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "approvalId"]
+				"required": [
+					"runId",
+					"approvalId"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16693,7 +17995,10 @@
 						"additionalProperties": {}
 					}
 				},
-				"required": ["runId", "type"]
+				"required": [
+					"runId",
+					"type"
+				]
 			},
 			"annotations": {
 				"readOnlyHint": false,
@@ -16726,7 +18031,9 @@
 						"default": 0
 					}
 				},
-				"required": ["runId"],
+				"required": [
+					"runId"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -16759,7 +18066,10 @@
 						"description": "Return decoded media as mediaBase64 plus mediaMimeType for session-authenticated in-app rendering."
 					}
 				},
-				"required": ["runId", "path"],
+				"required": [
+					"runId",
+					"path"
+				],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -16808,7 +18118,10 @@
 							"type": "string"
 						},
 						"mimeType": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"uri": {
 							"type": "string"
@@ -16852,11 +18165,19 @@
 							"type": "string"
 						}
 					},
-					"required": ["id", "tediId", "kind", "name", "createdAt"],
+					"required": [
+						"id",
+						"tediId",
+						"kind",
+						"name",
+						"createdAt"
+					],
 					"additionalProperties": false
 				}
 			},
-			"required": ["artifact"],
+			"required": [
+				"artifact"
+			],
 			"additionalProperties": false
 		},
 		"learningFeedback/recordInteraction": {
@@ -16873,20 +18194,36 @@
 						},
 						"actorType": {
 							"type": "string",
-							"enum": ["user", "tedi", "service", "api_key", "unknown"]
+							"enum": [
+								"user",
+								"tedi",
+								"service",
+								"api_key",
+								"unknown"
+							]
 						},
 						"actorId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tediId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"clientEventId": {
 							"type": "string"
 						},
 						"signalClass": {
 							"type": "string",
-							"enum": ["quality", "governance", "lifecycle"]
+							"enum": [
+								"quality",
+								"governance",
+								"lifecycle"
+							]
 						},
 						"eventKind": {
 							"type": "string",
@@ -16918,22 +18255,37 @@
 							"type": "string"
 						},
 						"issueKey": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"surface": {
 							"type": "string"
 						},
 						"targetType": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"targetId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"threadId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"runId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"metadata": {
 							"anyOf": [
@@ -16985,7 +18337,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["event", "duplicate"],
+			"required": [
+				"event",
+				"duplicate"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -17037,20 +18392,36 @@
 							},
 							"actorType": {
 								"type": "string",
-								"enum": ["user", "tedi", "service", "api_key", "unknown"]
+								"enum": [
+									"user",
+									"tedi",
+									"service",
+									"api_key",
+									"unknown"
+								]
 							},
 							"actorId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"tediId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"clientEventId": {
 								"type": "string"
 							},
 							"signalClass": {
 								"type": "string",
-								"enum": ["quality", "governance", "lifecycle"]
+								"enum": [
+									"quality",
+									"governance",
+									"lifecycle"
+								]
 							},
 							"eventKind": {
 								"type": "string",
@@ -17082,22 +18453,37 @@
 								"type": "string"
 							},
 							"issueKey": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"surface": {
 								"type": "string"
 							},
 							"targetType": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"targetId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"threadId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"runId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"metadata": {
 								"anyOf": [
@@ -17147,7 +18533,9 @@
 					}
 				}
 			},
-			"required": ["events"],
+			"required": [
+				"events"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -17227,7 +18615,10 @@
 								]
 							},
 							"rationale": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"evidenceRefs": {
 								"type": "array",
@@ -17286,7 +18677,11 @@
 					"maximum": 9007199254740991
 				}
 			},
-			"required": ["attributions", "created", "duplicates"],
+			"required": [
+				"attributions",
+				"created",
+				"duplicates"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -17342,7 +18737,10 @@
 						},
 						"windowKind": {
 							"type": "string",
-							"enum": ["baseline", "followup"]
+							"enum": [
+								"baseline",
+								"followup"
+							]
 						},
 						"windowStart": {
 							"type": "string"
@@ -17405,7 +18803,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["measurement", "duplicate"],
+			"required": [
+				"measurement",
+				"duplicate"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -17458,7 +18859,10 @@
 					"type": "string"
 				},
 				"issueKey": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"attributionCount": {
 					"type": "integer",
@@ -17596,10 +19000,16 @@
 					]
 				},
 				"recurrenceRateDelta": {
-					"type": ["number", "null"]
+					"type": [
+						"number",
+						"null"
+					]
 				},
 				"improved": {
-					"type": ["boolean", "null"]
+					"type": [
+						"boolean",
+						"null"
+					]
 				}
 			},
 			"required": [
@@ -17633,7 +19043,10 @@
 								"type": "string"
 							},
 							"tediId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"scopeKind": {
 								"type": "string",
@@ -17720,7 +19133,10 @@
 					}
 				}
 			},
-			"required": ["minimumOccurrences", "issues"],
+			"required": [
+				"minimumOccurrences",
+				"issues"
+			],
 			"additionalProperties": false
 		},
 		"learningFeedback/proposeImprovement": {
@@ -17739,7 +19155,10 @@
 							"type": "string"
 						},
 						"tediId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"scopeKind": {
 							"type": "string",
@@ -17800,29 +19219,56 @@
 							}
 						},
 						"attributionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"baselineMeasurementId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"followupMeasurementId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"evaluationNote": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"reviewReason": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"proposedByType": {
 							"type": "string",
-							"enum": ["user", "tedi", "service", "api_key", "unknown"]
+							"enum": [
+								"user",
+								"tedi",
+								"service",
+								"api_key",
+								"unknown"
+							]
 						},
 						"proposedById": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"reviewedById": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"createdAt": {
 							"type": "string"
@@ -17831,7 +19277,10 @@
 							"type": "string"
 						},
 						"reviewedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						}
 					},
 					"required": [
@@ -17866,7 +19315,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["proposal", "duplicate"],
+			"required": [
+				"proposal",
+				"duplicate"
+			],
 			"additionalProperties": false
 		},
 		"learningFeedback/listImprovements": {
@@ -17887,7 +19339,10 @@
 								"type": "string"
 							},
 							"tediId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"scopeKind": {
 								"type": "string",
@@ -17948,29 +19403,56 @@
 								}
 							},
 							"attributionId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"baselineMeasurementId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"followupMeasurementId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"evaluationNote": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"reviewReason": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"proposedByType": {
 								"type": "string",
-								"enum": ["user", "tedi", "service", "api_key", "unknown"]
+								"enum": [
+									"user",
+									"tedi",
+									"service",
+									"api_key",
+									"unknown"
+								]
 							},
 							"proposedById": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"reviewedById": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"createdAt": {
 								"type": "string"
@@ -17979,7 +19461,10 @@
 								"type": "string"
 							},
 							"reviewedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -18012,7 +19497,9 @@
 					}
 				}
 			},
-			"required": ["proposals"],
+			"required": [
+				"proposals"
+			],
 			"additionalProperties": false
 		},
 		"learningFeedback/evaluateImprovement": {
@@ -18031,7 +19518,10 @@
 							"type": "string"
 						},
 						"tediId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"scopeKind": {
 							"type": "string",
@@ -18092,29 +19582,56 @@
 							}
 						},
 						"attributionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"baselineMeasurementId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"followupMeasurementId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"evaluationNote": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"reviewReason": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"proposedByType": {
 							"type": "string",
-							"enum": ["user", "tedi", "service", "api_key", "unknown"]
+							"enum": [
+								"user",
+								"tedi",
+								"service",
+								"api_key",
+								"unknown"
+							]
 						},
 						"proposedById": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"reviewedById": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"createdAt": {
 							"type": "string"
@@ -18123,7 +19640,10 @@
 							"type": "string"
 						},
 						"reviewedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						}
 					},
 					"required": [
@@ -18171,7 +19691,10 @@
 							"type": "string"
 						},
 						"issueKey": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"attributionCount": {
 							"type": "integer",
@@ -18309,10 +19832,16 @@
 							]
 						},
 						"recurrenceRateDelta": {
-							"type": ["number", "null"]
+							"type": [
+								"number",
+								"null"
+							]
 						},
 						"improved": {
-							"type": ["boolean", "null"]
+							"type": [
+								"boolean",
+								"null"
+							]
 						}
 					},
 					"required": [
@@ -18333,7 +19862,11 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["proposal", "summary", "readyForHumanReview"],
+			"required": [
+				"proposal",
+				"summary",
+				"readyForHumanReview"
+			],
 			"additionalProperties": false
 		},
 		"skills/runWorkflow": {
@@ -18357,10 +19890,16 @@
 					]
 				},
 				"idempotencyKey": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"workItemId": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"deduplicated": {
 					"type": "boolean"
@@ -18395,11 +19934,18 @@
 				},
 				"runtimeEnvironment": {
 					"type": "string",
-					"enum": ["development", "staging", "production"]
+					"enum": [
+						"development",
+						"staging",
+						"production"
+					]
 				},
 				"lastReconciledAt": {
 					"description": "When the reconciler last compared the stored row against the Cloudflare Workflows engine. Null until a run has been reconciled once; absent only on projections that predate this field.",
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"executionEpoch": {
 					"default": 0,
@@ -18408,10 +19954,16 @@
 					"maximum": 9007199254740991
 				},
 				"restartRequestedAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"workflowRetiredAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"status": {
 					"type": "string",
@@ -18461,7 +20013,10 @@
 					]
 				},
 				"error": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"capabilityManifest": {
 					"anyOf": [
@@ -18480,22 +20035,40 @@
 					]
 				},
 				"startedAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"completedAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"pausedAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"certification": {
-					"type": ["boolean", "null"]
+					"type": [
+						"boolean",
+						"null"
+					]
 				},
 				"createdBy": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"workItemId": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"costSummary": {
 					"anyOf": [
@@ -18592,7 +20165,10 @@
 											"type": "string"
 										},
 										"connectionProviderId": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"reason": {
 											"type": "string",
@@ -18612,7 +20188,11 @@
 									"additionalProperties": false
 								}
 							},
-							"required": ["version", "latchedAt", "source"],
+							"required": [
+								"version",
+								"latchedAt",
+								"source"
+							],
 							"additionalProperties": false
 						},
 						{
@@ -18707,10 +20287,17 @@
 							},
 							"runtimeEnvironment": {
 								"type": "string",
-								"enum": ["development", "staging", "production"]
+								"enum": [
+									"development",
+									"staging",
+									"production"
+								]
 							},
 							"lastReconciledAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"executionEpoch": {
 								"default": 0,
@@ -18730,19 +20317,34 @@
 										},
 										"status": {
 											"type": "string",
-											"enum": ["completed", "failed"]
+											"enum": [
+												"completed",
+												"failed"
+											]
 										},
 										"startedAt": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"completedAt": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"error": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"failedStep": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									},
 									"required": [
@@ -18760,10 +20362,16 @@
 								"type": "string"
 							},
 							"restartRequestedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"workflowRetiredAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"status": {
 								"type": "string",
@@ -18777,22 +20385,40 @@
 								]
 							},
 							"skillSlug": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"skillRevision": {
-								"type": ["number", "null"]
+								"type": [
+									"number",
+									"null"
+								]
 							},
 							"startedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"completedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"pausedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"createdBy": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"hasResult": {
 								"default": false,
@@ -18806,7 +20432,12 @@
 								"anyOf": [
 									{
 										"type": "string",
-										"enum": ["delivered", "progressed", "blocked", "no_action"]
+										"enum": [
+											"delivered",
+											"progressed",
+											"blocked",
+											"no_action"
+										]
 									},
 									{
 										"type": "null"
@@ -18814,14 +20445,22 @@
 								]
 							},
 							"workItemId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"trigger": {
 								"description": "What started the run; null when it was not recorded",
 								"anyOf": [
 									{
 										"type": "string",
-										"enum": ["scheduled", "manual", "agent", "test"]
+										"enum": [
+											"scheduled",
+											"manual",
+											"agent",
+											"test"
+										]
 									},
 									{
 										"type": "null"
@@ -18830,11 +20469,17 @@
 							},
 							"errorPreview": {
 								"description": "The start of the run's error, at most 400 characters",
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"resultSummary": {
 								"description": "The summary or message text of the run's result, at most 300 characters",
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -18854,7 +20499,9 @@
 					}
 				}
 			},
-			"required": ["runs"],
+			"required": [
+				"runs"
+			],
 			"additionalProperties": false
 		},
 		"skills/listWorkflowRetryCandidates": {
@@ -18875,7 +20522,10 @@
 								"type": "string"
 							},
 							"skillSlug": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"status": {
 								"type": "string",
@@ -18892,10 +20542,16 @@
 								"maxLength": 128
 							},
 							"failedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -18913,7 +20569,9 @@
 					}
 				}
 			},
-			"required": ["candidates"],
+			"required": [
+				"candidates"
+			],
 			"additionalProperties": false
 		},
 		"skills/listByOrg": {
@@ -18931,19 +20589,31 @@
 								"type": "string"
 							},
 							"tediId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"proposedByTediId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"domainId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"title": {
 								"type": "string"
 							},
 							"slug": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"folderPath": {
 								"anyOf": [
@@ -18959,7 +20629,10 @@
 								]
 							},
 							"description": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"content": {
 								"type": "string"
@@ -19004,25 +20677,43 @@
 							},
 							"lastUsedAt": {
 								"description": "When the skill last ran. Reading its text is not counted, so an old or empty value does not mean the skill is unused: read the skill and check usedBy before archiving it.",
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"avgDurationMs": {
-								"type": ["number", "null"]
+								"type": [
+									"number",
+									"null"
+								]
 							},
 							"revision": {
 								"type": "number"
 							},
 							"revisionReasoning": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"supersedesId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"sourceSkillId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"sourceRevision": {
-								"type": ["number", "null"]
+								"type": [
+									"number",
+									"null"
+								]
 							},
 							"improvementAdoption": {
 								"anyOf": [
@@ -19035,13 +20726,22 @@
 												"maximum": 9007199254740991
 											},
 											"certificationRunId": {
-												"type": ["string", "null"]
+												"type": [
+													"string",
+													"null"
+												]
 											},
 											"adoptedAt": {
-												"type": ["string", "null"]
+												"type": [
+													"string",
+													"null"
+												]
 											},
 											"reason": {
-												"type": ["string", "null"]
+												"type": [
+													"string",
+													"null"
+												]
 											}
 										},
 										"required": [
@@ -19059,16 +20759,29 @@
 							},
 							"visibility": {
 								"type": "string",
-								"enum": ["private", "shared", "org"]
+								"enum": [
+									"private",
+									"shared",
+									"org"
+								]
 							},
 							"agentSkillsFormat": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"r2Path": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"appId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"toolIds": {
 								"anyOf": [
@@ -19106,7 +20819,10 @@
 								}
 							},
 							"summary": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"tags": {
 								"anyOf": [
@@ -19208,10 +20924,17 @@
 											},
 											"paceLayer": {
 												"type": "string",
-												"enum": ["innovation", "differentiation", "record"]
+												"enum": [
+													"innovation",
+													"differentiation",
+													"record"
+												]
 											}
 										},
-										"required": ["lifecycleState", "revision"],
+										"required": [
+											"lifecycleState",
+											"revision"
+										],
 										"additionalProperties": false
 									},
 									{
@@ -19220,20 +20943,36 @@
 								]
 							},
 							"reviewFlaggedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"reviewFlagReason": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"paceLayer": {
 								"type": "string",
-								"enum": ["innovation", "differentiation", "record"]
+								"enum": [
+									"innovation",
+									"differentiation",
+									"record"
+								]
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"updatedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -19254,7 +20993,10 @@
 					"type": "number"
 				}
 			},
-			"required": ["entries", "total"],
+			"required": [
+				"entries",
+				"total"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -19313,11 +21055,18 @@
 						},
 						"runtimeEnvironment": {
 							"type": "string",
-							"enum": ["development", "staging", "production"]
+							"enum": [
+								"development",
+								"staging",
+								"production"
+							]
 						},
 						"lastReconciledAt": {
 							"description": "When the reconciler last compared the stored row against the Cloudflare Workflows engine. Null until a run has been reconciled once; absent only on projections that predate this field.",
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"executionEpoch": {
 							"default": 0,
@@ -19326,10 +21075,16 @@
 							"maximum": 9007199254740991
 						},
 						"restartRequestedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workflowRetiredAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"status": {
 							"type": "string",
@@ -19379,7 +21134,10 @@
 							]
 						},
 						"error": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"capabilityManifest": {
 							"anyOf": [
@@ -19398,22 +21156,40 @@
 							]
 						},
 						"startedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"completedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"pausedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"certification": {
-							"type": ["boolean", "null"]
+							"type": [
+								"boolean",
+								"null"
+							]
 						},
 						"createdBy": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workItemId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"costSummary": {
 							"anyOf": [
@@ -19510,7 +21286,10 @@
 													"type": "string"
 												},
 												"connectionProviderId": {
-													"type": ["string", "null"]
+													"type": [
+														"string",
+														"null"
+													]
 												},
 												"reason": {
 													"type": "string",
@@ -19530,7 +21309,11 @@
 											"additionalProperties": false
 										}
 									},
-									"required": ["version", "latchedAt", "source"],
+									"required": [
+										"version",
+										"latchedAt",
+										"source"
+									],
 									"additionalProperties": false
 								},
 								{
@@ -19580,7 +21363,10 @@
 							"type": "string"
 						},
 						"skillSlug": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"revision": {
 							"anyOf": [
@@ -19606,7 +21392,10 @@
 							]
 						},
 						"observedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"observedRunCount": {
 							"type": "integer",
@@ -19614,10 +21403,16 @@
 							"maximum": 9007199254740991
 						},
 						"firstObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"lastObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"completedCount": {
 							"type": "integer",
@@ -19635,10 +21430,16 @@
 							"maximum": 9007199254740991
 						},
 						"workflowSourceSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"skillDocSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"runtimeVariants": {
 							"type": "array",
@@ -19646,28 +21447,52 @@
 								"type": "object",
 								"properties": {
 									"workerVersionId": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTag": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTimestamp": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"executionCompatibilityHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dispatchShimVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"compatibilityDate": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dynamicWorkflowsVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"loaderConfigHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"tenantCpuMs": {
 										"anyOf": [
@@ -19703,13 +21528,20 @@
 									},
 									"observation": {
 										"type": "string",
-										"enum": ["executed", "compatible", "blocked"]
+										"enum": [
+											"executed",
+											"compatible",
+											"blocked"
+										]
 									},
 									"manifestPath": {
 										"type": "string"
 									},
 									"observedAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -19739,28 +21571,52 @@
 							"type": "boolean"
 						},
 						"workerVersionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTag": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTimestamp": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"executionCompatibilityHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dispatchShimVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"compatibilityDate": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dynamicWorkflowsVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"loaderConfigHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tenantCpuMs": {
 							"anyOf": [
@@ -19828,19 +21684,34 @@
 							},
 							"status": {
 								"type": "string",
-								"enum": ["completed", "failed"]
+								"enum": [
+									"completed",
+									"failed"
+								]
 							},
 							"startedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"completedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"failedStep": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -19858,10 +21729,16 @@
 					"type": "string"
 				},
 				"workflowSource": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"skillDoc": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"artifacts": {
 					"type": "array",
@@ -19881,7 +21758,11 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"attempt": {
 								"type": "integer",
@@ -19890,13 +21771,22 @@
 							},
 							"storage": {
 								"type": "string",
-								"enum": ["inline", "r2"]
+								"enum": [
+									"inline",
+									"r2"
+								]
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"sha256": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -19933,7 +21823,10 @@
 								"maximum": 9007199254740991
 							},
 							"stepId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"kind": {
 								"type": "string",
@@ -19973,7 +21866,11 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"status": {
 								"anyOf": [
@@ -20004,13 +21901,22 @@
 								]
 							},
 							"retryable": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"sensitiveOutput": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"outputArtifactPath": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
 								"anyOf": [
@@ -20051,7 +21957,9 @@
 													"maxLength": 200
 												}
 											},
-											"required": ["source"],
+											"required": [
+												"source"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -20081,7 +21989,10 @@
 								"maximum": 9007199254740991
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"data": {
 								"anyOf": [
@@ -20092,25 +22003,46 @@
 								]
 							},
 							"phase": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"namespace": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"method": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"callId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyKey": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyRequested": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"providerConfirmation": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"connectionRecovery": {
 								"type": "object",
@@ -20121,7 +22053,10 @@
 									},
 									"status": {
 										"type": "string",
-										"enum": ["waiting", "resolved"]
+										"enum": [
+											"waiting",
+											"resolved"
+										]
 									},
 									"eventType": {
 										"type": "string",
@@ -20168,7 +22103,10 @@
 											},
 											"scope": {
 												"type": "string",
-												"enum": ["tenant", "user"]
+												"enum": [
+													"tenant",
+													"user"
+												]
 											},
 											"scopes": {
 												"maxItems": 50,
@@ -20241,7 +22179,10 @@
 								"maximum": 9007199254740991
 							},
 							"stepId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"kind": {
 								"type": "string",
@@ -20273,7 +22214,11 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"status": {
 								"anyOf": [
@@ -20304,13 +22249,22 @@
 								]
 							},
 							"retryable": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"sensitiveOutput": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"outputArtifactPath": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
 								"anyOf": [
@@ -20351,7 +22305,9 @@
 													"maxLength": 200
 												}
 											},
-											"required": ["source"],
+											"required": [
+												"source"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -20381,7 +22337,10 @@
 								"maximum": 9007199254740991
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"data": {
 								"anyOf": [
@@ -20392,25 +22351,46 @@
 								]
 							},
 							"phase": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"namespace": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"method": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"callId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyKey": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyRequested": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"providerConfirmation": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"connectionRecovery": {
 								"type": "object",
@@ -20421,7 +22401,10 @@
 									},
 									"status": {
 										"type": "string",
-										"enum": ["waiting", "resolved"]
+										"enum": [
+											"waiting",
+											"resolved"
+										]
 									},
 									"eventType": {
 										"type": "string",
@@ -20468,7 +22451,10 @@
 											},
 											"scope": {
 												"type": "string",
-												"enum": ["tenant", "user"]
+												"enum": [
+													"tenant",
+													"user"
+												]
 											},
 											"scopes": {
 												"maxItems": 50,
@@ -20573,7 +22559,11 @@
 			"properties": {
 				"status": {
 					"type": "string",
-					"enum": ["available", "unavailable", "redacted"]
+					"enum": [
+						"available",
+						"unavailable",
+						"redacted"
+					]
 				},
 				"activitySource": {
 					"type": "string",
@@ -20595,7 +22585,11 @@
 							"type": "string"
 						}
 					},
-					"required": ["id", "tediId", "runId"],
+					"required": [
+						"id",
+						"tediId",
+						"runId"
+					],
 					"additionalProperties": false
 				},
 				"runStatus": {
@@ -20643,7 +22637,11 @@
 								"type": "string"
 							}
 						},
-						"required": ["id", "kind", "createdAt"],
+						"required": [
+							"id",
+							"kind",
+							"createdAt"
+						],
 						"additionalProperties": false
 					}
 				},
@@ -20652,7 +22650,11 @@
 					"properties": {
 						"status": {
 							"type": "string",
-							"enum": ["available", "unavailable", "redacted"]
+							"enum": [
+								"available",
+								"unavailable",
+								"redacted"
+							]
 						},
 						"messageId": {
 							"type": "string"
@@ -20664,14 +22666,21 @@
 							"type": "boolean"
 						}
 					},
-					"required": ["status"],
+					"required": [
+						"status"
+					],
 					"additionalProperties": false
 				},
 				"truncated": {
 					"type": "boolean"
 				}
 			},
-			"required": ["status", "actions", "finalResult", "truncated"],
+			"required": [
+				"status",
+				"actions",
+				"finalResult",
+				"truncated"
+			],
 			"additionalProperties": false
 		},
 		"skills/listWorkflowSteps": {
@@ -20700,7 +22709,10 @@
 								"maximum": 9007199254740991
 							},
 							"stepId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"kind": {
 								"type": "string",
@@ -20740,7 +22752,11 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"status": {
 								"anyOf": [
@@ -20771,13 +22787,22 @@
 								]
 							},
 							"retryable": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"sensitiveOutput": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"outputArtifactPath": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
 								"anyOf": [
@@ -20818,7 +22843,9 @@
 													"maxLength": 200
 												}
 											},
-											"required": ["source"],
+											"required": [
+												"source"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -20848,7 +22875,10 @@
 								"maximum": 9007199254740991
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"data": {
 								"anyOf": [
@@ -20859,25 +22889,46 @@
 								]
 							},
 							"phase": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"namespace": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"method": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"callId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyKey": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyRequested": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"providerConfirmation": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"connectionRecovery": {
 								"type": "object",
@@ -20888,7 +22939,10 @@
 									},
 									"status": {
 										"type": "string",
-										"enum": ["waiting", "resolved"]
+										"enum": [
+											"waiting",
+											"resolved"
+										]
 									},
 									"eventType": {
 										"type": "string",
@@ -20935,7 +22989,10 @@
 											},
 											"scope": {
 												"type": "string",
-												"enum": ["tenant", "user"]
+												"enum": [
+													"tenant",
+													"user"
+												]
 											},
 											"scopes": {
 												"maxItems": 50,
@@ -21001,7 +23058,11 @@
 					]
 				}
 			},
-			"required": ["steps", "truncated", "nextOffset"],
+			"required": [
+				"steps",
+				"truncated",
+				"nextOffset"
+			],
 			"additionalProperties": false
 		},
 		"skills/listWorkflowToolCalls": {
@@ -21030,7 +23091,10 @@
 								"maximum": 9007199254740991
 							},
 							"stepId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"kind": {
 								"type": "string",
@@ -21062,7 +23126,11 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"status": {
 								"anyOf": [
@@ -21093,13 +23161,22 @@
 								]
 							},
 							"retryable": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"sensitiveOutput": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"outputArtifactPath": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"error": {
 								"anyOf": [
@@ -21140,7 +23217,9 @@
 													"maxLength": 200
 												}
 											},
-											"required": ["source"],
+											"required": [
+												"source"
+											],
 											"additionalProperties": false
 										}
 									},
@@ -21170,7 +23249,10 @@
 								"maximum": 9007199254740991
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"data": {
 								"anyOf": [
@@ -21181,25 +23263,46 @@
 								]
 							},
 							"phase": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"namespace": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"method": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"callId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyKey": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"idempotencyRequested": {
-								"type": ["boolean", "null"]
+								"type": [
+									"boolean",
+									"null"
+								]
 							},
 							"providerConfirmation": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"connectionRecovery": {
 								"type": "object",
@@ -21210,7 +23313,10 @@
 									},
 									"status": {
 										"type": "string",
-										"enum": ["waiting", "resolved"]
+										"enum": [
+											"waiting",
+											"resolved"
+										]
 									},
 									"eventType": {
 										"type": "string",
@@ -21257,7 +23363,10 @@
 											},
 											"scope": {
 												"type": "string",
-												"enum": ["tenant", "user"]
+												"enum": [
+													"tenant",
+													"user"
+												]
 											},
 											"scopes": {
 												"maxItems": 50,
@@ -21323,7 +23432,11 @@
 					]
 				}
 			},
-			"required": ["toolCalls", "truncated", "nextOffset"],
+			"required": [
+				"toolCalls",
+				"truncated",
+				"nextOffset"
+			],
 			"additionalProperties": false
 		},
 		"skills/listWorkflowRevisions": {
@@ -21356,7 +23469,10 @@
 								"type": "string"
 							},
 							"skillSlug": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"revision": {
 								"anyOf": [
@@ -21382,7 +23498,10 @@
 								]
 							},
 							"observedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"observedRunCount": {
 								"type": "integer",
@@ -21390,10 +23509,16 @@
 								"maximum": 9007199254740991
 							},
 							"firstObservedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastObservedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"completedCount": {
 								"type": "integer",
@@ -21411,10 +23536,16 @@
 								"maximum": 9007199254740991
 							},
 							"workflowSourceSha256": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"skillDocSha256": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"runtimeVariants": {
 								"type": "array",
@@ -21422,28 +23553,52 @@
 									"type": "object",
 									"properties": {
 										"workerVersionId": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"workerVersionTag": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"workerVersionTimestamp": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"executionCompatibilityHash": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"dispatchShimVersion": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"compatibilityDate": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"dynamicWorkflowsVersion": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"loaderConfigHash": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										},
 										"tenantCpuMs": {
 											"anyOf": [
@@ -21479,13 +23634,20 @@
 										},
 										"observation": {
 											"type": "string",
-											"enum": ["executed", "compatible", "blocked"]
+											"enum": [
+												"executed",
+												"compatible",
+												"blocked"
+											]
 										},
 										"manifestPath": {
 											"type": "string"
 										},
 										"observedAt": {
-											"type": ["string", "null"]
+											"type": [
+												"string",
+												"null"
+											]
 										}
 									},
 									"required": [
@@ -21515,28 +23677,52 @@
 								"type": "boolean"
 							},
 							"workerVersionId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"workerVersionTag": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"workerVersionTimestamp": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"executionCompatibilityHash": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"dispatchShimVersion": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"compatibilityDate": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"dynamicWorkflowsVersion": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"loaderConfigHash": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"tenantCpuMs": {
 								"anyOf": [
@@ -21622,7 +23808,10 @@
 							"type": "string"
 						},
 						"skillSlug": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"revision": {
 							"anyOf": [
@@ -21648,7 +23837,10 @@
 							]
 						},
 						"observedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"observedRunCount": {
 							"type": "integer",
@@ -21656,10 +23848,16 @@
 							"maximum": 9007199254740991
 						},
 						"firstObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"lastObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"completedCount": {
 							"type": "integer",
@@ -21677,10 +23875,16 @@
 							"maximum": 9007199254740991
 						},
 						"workflowSourceSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"skillDocSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"runtimeVariants": {
 							"type": "array",
@@ -21688,28 +23892,52 @@
 								"type": "object",
 								"properties": {
 									"workerVersionId": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTag": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTimestamp": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"executionCompatibilityHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dispatchShimVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"compatibilityDate": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dynamicWorkflowsVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"loaderConfigHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"tenantCpuMs": {
 										"anyOf": [
@@ -21745,13 +23973,20 @@
 									},
 									"observation": {
 										"type": "string",
-										"enum": ["executed", "compatible", "blocked"]
+										"enum": [
+											"executed",
+											"compatible",
+											"blocked"
+										]
 									},
 									"manifestPath": {
 										"type": "string"
 									},
 									"observedAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -21781,28 +24016,52 @@
 							"type": "boolean"
 						},
 						"workerVersionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTag": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTimestamp": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"executionCompatibilityHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dispatchShimVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"compatibilityDate": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dynamicWorkflowsVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"loaderConfigHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tenantCpuMs": {
 							"anyOf": [
@@ -21859,13 +24118,22 @@
 					"additionalProperties": false
 				},
 				"workflowSource": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"skillDoc": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				}
 			},
-			"required": ["provenance", "revision"],
+			"required": [
+				"provenance",
+				"revision"
+			],
 			"additionalProperties": false
 		},
 		"skills/compareWorkflowRevisions": {
@@ -21888,7 +24156,10 @@
 							"type": "string"
 						},
 						"skillSlug": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"revision": {
 							"anyOf": [
@@ -21914,7 +24185,10 @@
 							]
 						},
 						"observedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"observedRunCount": {
 							"type": "integer",
@@ -21922,10 +24196,16 @@
 							"maximum": 9007199254740991
 						},
 						"firstObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"lastObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"completedCount": {
 							"type": "integer",
@@ -21943,10 +24223,16 @@
 							"maximum": 9007199254740991
 						},
 						"workflowSourceSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"skillDocSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"runtimeVariants": {
 							"type": "array",
@@ -21954,28 +24240,52 @@
 								"type": "object",
 								"properties": {
 									"workerVersionId": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTag": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTimestamp": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"executionCompatibilityHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dispatchShimVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"compatibilityDate": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dynamicWorkflowsVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"loaderConfigHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"tenantCpuMs": {
 										"anyOf": [
@@ -22011,13 +24321,20 @@
 									},
 									"observation": {
 										"type": "string",
-										"enum": ["executed", "compatible", "blocked"]
+										"enum": [
+											"executed",
+											"compatible",
+											"blocked"
+										]
 									},
 									"manifestPath": {
 										"type": "string"
 									},
 									"observedAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -22047,28 +24364,52 @@
 							"type": "boolean"
 						},
 						"workerVersionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTag": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTimestamp": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"executionCompatibilityHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dispatchShimVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"compatibilityDate": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dynamicWorkflowsVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"loaderConfigHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tenantCpuMs": {
 							"anyOf": [
@@ -22137,7 +24478,10 @@
 							"type": "string"
 						},
 						"skillSlug": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"revision": {
 							"anyOf": [
@@ -22163,7 +24507,10 @@
 							]
 						},
 						"observedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"observedRunCount": {
 							"type": "integer",
@@ -22171,10 +24518,16 @@
 							"maximum": 9007199254740991
 						},
 						"firstObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"lastObservedAt": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"completedCount": {
 							"type": "integer",
@@ -22192,10 +24545,16 @@
 							"maximum": 9007199254740991
 						},
 						"workflowSourceSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"skillDocSha256": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"runtimeVariants": {
 							"type": "array",
@@ -22203,28 +24562,52 @@
 								"type": "object",
 								"properties": {
 									"workerVersionId": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTag": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"workerVersionTimestamp": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"executionCompatibilityHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dispatchShimVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"compatibilityDate": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"dynamicWorkflowsVersion": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"loaderConfigHash": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"tenantCpuMs": {
 										"anyOf": [
@@ -22260,13 +24643,20 @@
 									},
 									"observation": {
 										"type": "string",
-										"enum": ["executed", "compatible", "blocked"]
+										"enum": [
+											"executed",
+											"compatible",
+											"blocked"
+										]
 									},
 									"manifestPath": {
 										"type": "string"
 									},
 									"observedAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									}
 								},
 								"required": [
@@ -22296,28 +24686,52 @@
 							"type": "boolean"
 						},
 						"workerVersionId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTag": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"workerVersionTimestamp": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"executionCompatibilityHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dispatchShimVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"compatibilityDate": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"dynamicWorkflowsVersion": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"loaderConfigHash": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tenantCpuMs": {
 							"anyOf": [
@@ -22457,19 +24871,36 @@
 					"additionalProperties": false
 				},
 				"baselineSource": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"candidateSource": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"baselineSkillDoc": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"candidateSkillDoc": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				}
 			},
-			"required": ["provenance", "baseline", "candidate", "changes"],
+			"required": [
+				"provenance",
+				"baseline",
+				"candidate",
+				"changes"
+			],
 			"additionalProperties": false
 		},
 		"skills/getWorkflowReliability": {
@@ -22479,13 +24910,22 @@
 					"type": "object",
 					"properties": {
 						"skillId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						},
 						"tediId": {
-							"type": ["string", "null"]
+							"type": [
+								"string",
+								"null"
+							]
 						}
 					},
-					"required": ["skillId", "tediId"],
+					"required": [
+						"skillId",
+						"tediId"
+					],
 					"additionalProperties": false
 				},
 				"runCount": {
@@ -22580,14 +25020,26 @@
 									},
 									"expected": {
 										"type": "string",
-										"enum": ["completed", "failed", "canceled"]
+										"enum": [
+											"completed",
+											"failed",
+											"canceled"
+										]
 									},
 									"actual": {
 										"type": "string",
-										"enum": ["completed", "failed", "canceled"]
+										"enum": [
+											"completed",
+											"failed",
+											"canceled"
+										]
 									}
 								},
-								"required": ["runId", "expected", "actual"],
+								"required": [
+									"runId",
+									"expected",
+									"actual"
+								],
 								"additionalProperties": false
 							}
 						}
@@ -22648,7 +25100,11 @@
 								"maximum": 9007199254740991
 							}
 						},
-						"required": ["name", "count", "failures"],
+						"required": [
+							"name",
+							"count",
+							"failures"
+						],
 						"additionalProperties": false
 					}
 				},
@@ -22717,28 +25173,49 @@
 								"type": "string"
 							},
 							"lastFireAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastRunId": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastError": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastBudgetBlockedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastBudgetBlockedReason": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastBudgetResetAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lastBudgetAdmissionClass": {
 								"anyOf": [
 									{
 										"type": "string",
-										"enum": ["background", "governed_learning"]
+										"enum": [
+											"background",
+											"governed_learning"
+										]
 									},
 									{
 										"type": "null"
@@ -22746,13 +25223,22 @@
 								]
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"updatedAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"skillTitle": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"lifecycleState": {
 								"anyOf": [
@@ -22817,7 +25303,13 @@
 					"description": "Next page offset, or null when this is the last page"
 				}
 			},
-			"required": ["schedules", "total", "offset", "limit", "nextOffset"],
+			"required": [
+				"schedules",
+				"total",
+				"offset",
+				"limit",
+				"nextOffset"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -22876,10 +25368,16 @@
 										"type": "boolean"
 									},
 									"cron": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"nextRunAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"canManage": {
 										"type": "boolean"
@@ -22923,10 +25421,16 @@
 										"type": "boolean"
 									},
 									"cron": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"nextRunAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"canManage": {
 										"type": "boolean"
@@ -22964,10 +25468,16 @@
 										"type": "boolean"
 									},
 									"cron": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"nextRunAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"canManage": {
 										"type": "boolean"
@@ -23011,10 +25521,16 @@
 										"type": "boolean"
 									},
 									"cron": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"nextRunAt": {
-										"type": ["string", "null"]
+										"type": [
+											"string",
+											"null"
+										]
 									},
 									"canManage": {
 										"type": "boolean"
@@ -23070,7 +25586,11 @@
 					}
 				}
 			},
-			"required": ["items", "nextPage", "warnings"],
+			"required": [
+				"items",
+				"nextPage",
+				"warnings"
+			],
 			"additionalProperties": false
 		},
 		"skills/runWorkflowCancel": {
@@ -23119,11 +25639,17 @@
 							"const": true
 						}
 					},
-					"required": ["state", "durable"],
+					"required": [
+						"state",
+						"durable"
+					],
 					"additionalProperties": false
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23210,7 +25736,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23297,7 +25826,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23384,7 +25916,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23471,7 +26006,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23558,7 +26096,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23645,7 +26186,10 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["runId", "status"],
+			"required": [
+				"runId",
+				"status"
+			],
 			"additionalProperties": false,
 			"$defs": {
 				"__schema0": {
@@ -23688,7 +26232,9 @@
 					"type": "boolean"
 				}
 			},
-			"required": ["ok"],
+			"required": [
+				"ok"
+			],
 			"additionalProperties": false
 		},
 		"skills/listRunArtifacts": {
@@ -23710,20 +26256,33 @@
 							},
 							"outcome": {
 								"type": "string",
-								"enum": ["pending", "success", "failure"]
+								"enum": [
+									"pending",
+									"success",
+									"failure"
+								]
 							},
 							"attempt": {
 								"type": "number"
 							},
 							"storage": {
 								"type": "string",
-								"enum": ["inline", "r2"]
+								"enum": [
+									"inline",
+									"r2"
+								]
 							},
 							"createdAt": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							},
 							"sha256": {
-								"type": ["string", "null"]
+								"type": [
+									"string",
+									"null"
+								]
 							}
 						},
 						"required": [
@@ -23753,7 +26312,11 @@
 					]
 				}
 			},
-			"required": ["artifacts", "truncated", "nextOffset"],
+			"required": [
+				"artifacts",
+				"truncated",
+				"nextOffset"
+			],
 			"additionalProperties": false
 		},
 		"skills/getRunArtifact": {
@@ -23770,40 +26333,70 @@
 				},
 				"outcome": {
 					"type": "string",
-					"enum": ["pending", "success", "failure"]
+					"enum": [
+						"pending",
+						"success",
+						"failure"
+					]
 				},
 				"attempt": {
 					"type": "number"
 				},
 				"createdAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"sha256": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"content": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"r2Available": {
 					"type": "boolean"
 				},
 				"url": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"urlExpiresAt": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"mediaMimeType": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"mediaPath": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				},
 				"mediaKind": {
 					"anyOf": [
 						{
 							"type": "string",
-							"enum": ["image", "video", "audio", "other"]
+							"enum": [
+								"image",
+								"video",
+								"audio",
+								"other"
+							]
 						},
 						{
 							"type": "null"
@@ -23811,7 +26404,10 @@
 					]
 				},
 				"mediaBase64": {
-					"type": ["string", "null"]
+					"type": [
+						"string",
+						"null"
+					]
 				}
 			},
 			"required": [

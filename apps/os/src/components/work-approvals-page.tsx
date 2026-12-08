@@ -68,8 +68,10 @@ import {
 	useWorkItemOptions,
 } from "@/components/work-form-pickers";
 import {
+	osQuery,
 	osQueryKeys,
 	workApprovalsQueryOptions,
+	workItemsAwaitingMyApprovalQueryOptions,
 	workFleetQueryOptions,
 	workItemReadinessQueryOptions,
 	workSchedulerQueryOptions,
@@ -221,6 +223,8 @@ function NeedsYou({
 		(item) => item.recommendation === "approved" && isOpenDecision(item),
 	);
 	const [confirmBulk, setConfirmBulk] = useState(false);
+	const handedIn = useQuery(workItemsAwaitingMyApprovalQueryOptions());
+	const handedInRows = handedIn.data?.data ?? [];
 	const total = inbox.count;
 	const hasFocusedProposal = Boolean(
 		focusProposalId &&
@@ -320,7 +324,7 @@ function NeedsYou({
 					onRetry={inbox.retryReads}
 					retrying={inbox.readRetrying}
 				/>
-			) : total === 0 ? (
+			) : total === 0 && handedInRows.length === 0 ? (
 				<WorkEmpty
 					title="No requests awaiting approval"
 					description="When an agent needs your approval, the request will appear here."
@@ -413,8 +417,77 @@ function NeedsYou({
 					) : null}
 				</>
 			)}
+			{handedInRows.length > 0 ? <HandedInCards rows={handedInRows} /> : null}
 			{inbox.expired.length > 0 ? <ExpiredRequests inbox={inbox} /> : null}
 		</div>
+	);
+}
+
+type HandedInRow = Awaited<
+	ReturnType<typeof osApi.workItems.list>
+>["data"][number];
+
+/** Work an agent handed in that waits for this person's approval. */
+function HandedInCards({ rows }: { rows: readonly HandedInRow[] }) {
+	const client = useQueryClient();
+	const approve = useMutation({
+		mutationFn: (id: string) => osApi.workItems.complete({ id }),
+		onSuccess: () =>
+			client.invalidateQueries({
+				queryKey: osQuery.workItems.key({ type: "query" }),
+			}),
+	});
+	return (
+		<PageSection aria-labelledby="handed-in-title">
+			<SectionTitle id="handed-in-title">
+				Work handed in for your approval
+			</SectionTitle>
+			<Collection aria-labelledby="handed-in-title">
+				{rows.map((item) => (
+					<li className="grid gap-3 p-4" data-approval-card="" key={item.id}>
+						<SectionActions>
+							<Badge variant="secondary">Handed in · Awaiting approval</Badge>
+							{item.reviewDueAt ? (
+								<Badge
+									title={`Due ${absoluteTime(item.reviewDueAt)}`}
+									variant="outline"
+								>
+									<time dateTime={item.reviewDueAt}>
+										due {relativeTime(item.reviewDueAt)}
+									</time>
+								</Badge>
+							) : null}
+						</SectionActions>
+						<Text as="h3" className="m-0 break-words" role="body" tone="strong">
+							<Link variant="record" href={`/work/items/${item.id}`}>
+								{item.title}
+							</Link>
+						</Text>
+						<Text as="p" className="m-0" role="body">
+							<span className="text-kumo-subtle">If you approve: </span>
+							the Work is completed and dependent items are released. To send it
+							back, open it and comment what is missing.
+						</Text>
+						<SectionActions>
+							<Button
+								disabled={approve.isPending}
+								icon={<Check size={14} />}
+								onClick={() => approve.mutate(item.id)}
+							>
+								Approve
+							</Button>
+							<Button
+								render={<Link href={`/work/items/${item.id}`} />}
+								variant="secondary"
+							>
+								Open
+							</Button>
+						</SectionActions>
+					</li>
+				))}
+			</Collection>
+			<MutationError error={approve.error} />
+		</PageSection>
 	);
 }
 

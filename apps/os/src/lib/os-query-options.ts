@@ -1067,6 +1067,18 @@ export const workApprovalsQueryOptions = (cursor?: {
 		input: { limit: WORK_APPROVALS_LIMIT, ...(cursor ? { cursor } : {}) },
 	});
 
+/** Accepted Work handed in for the viewer's approval. */
+export const workItemsAwaitingMyApprovalQueryOptions = () =>
+	osQuery.workItems.list.queryOptions({
+		input: { awaitingApprovalBy: "me", limit: 50 },
+	});
+
+/** The open approval requests for one Work Item that the viewer decides. */
+export const workItemPendingApprovalsQueryOptions = (workItemId: string) =>
+	osQuery.workApprovals.listInbox.queryOptions({
+		input: { workItemId, statuses: ["pending"], limit: 5 },
+	});
+
 /** Pending decisions only, so history on the inbox's first page cannot hide one. */
 export const workPendingApprovalsQueryOptions = () =>
 	osQuery.workApprovals.listInbox.queryOptions({

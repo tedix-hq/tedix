@@ -253,8 +253,8 @@ describe("risk approvals for a designated approval tedi", () => {
 		});
 	});
 
-	it("hands a lapsed tedi request to a human owner, but not a rejection", async () => {
-		const { db, item, proposals } = await setup();
+	it("hands a lapsed or rejected tedi request to a human owner, once", async () => {
+		const { db, item } = await setup();
 		const later = new Date(Date.parse(now) + 2 * 86400000).toISOString();
 		await ensureWorkRiskApproval(db, item, later);
 		const after = await db.select().from(workApprovalProposals);
@@ -276,9 +276,49 @@ describe("risk approvals for a designated approval tedi", () => {
 			now,
 		});
 		await ensureWorkRiskApproval(rejected.db, rejected.item, later);
-		expect(await rejected.db.select().from(workApprovalProposals)).toHaveLength(
-			1,
+		await ensureWorkRiskApproval(rejected.db, rejected.item, later);
+		const pending = await listWorkApprovalInbox(rejected.db, {
+			orgId: "org",
+			statuses: ["pending"],
+			observedAt: later,
+		});
+		expect(pending.data).toHaveLength(1);
+		expect(pending.data[0]!.proposal).toMatchObject({
+			approverType: "user",
+			approverId: "owner",
+		});
+		expect(pending.data[0]!.proposal.rationale).toContain(
+			'The approval tedi rejected it at version 1, so you decide whether it may run. Its reason: "Scope is unbounded"',
 		);
-		expect(proposals).toHaveLength(1);
+	});
+
+	it("asks again with the reason when the Work changes after a decision", async () => {
+		const { db, item, proposals } = await setup();
+		await decideWorkApproval(db, {
+			id: "decision",
+			orgId: "org",
+			proposalId: proposals[0]!.id,
+			expectedVersion: proposals[0]!.version,
+			decision: "approved",
+			deciderType: "tedi",
+			deciderId: approverTedi,
+			rationale: "Bounded scope reviewed",
+			now,
+		});
+		const [changed] = await db
+			.update(workItems)
+			.set({ version: 2, description: "Also rewrite the dispatcher" })
+			.returning();
+		await ensureWorkRiskApproval(db, changed!, now);
+		const pending = await listWorkApprovalInbox(db, {
+			orgId: "org",
+			statuses: ["pending"],
+			observedAt: now,
+		});
+		expect(pending.data).toHaveLength(1);
+		expect(pending.data[0]!.proposal.workItemVersion).toBe(2);
+		expect(pending.data[0]!.proposal.rationale).toContain(
+			"The approval given for version 1 does not cover version 2, because the Work changed after it.",
+		);
 	});
 });

@@ -130,11 +130,13 @@ import {
 	workItemEvidenceQueryOptions,
 	workEvidencePreviewQueryOptions,
 	workItemListQueryOptions,
+	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
 	workItemRelationsQueryOptions,
 } from "@/lib/os-query-options";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
+import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { workPrincipalTooltip } from "@/lib/work-display";
@@ -612,6 +614,7 @@ export function WorkItemStatusSummary({
 	needsExecutor,
 	readyForRunner,
 	acceptAction,
+	approvalAction,
 	completeAction,
 	checkLine,
 	attemptState,
@@ -633,6 +636,8 @@ export function WorkItemStatusSummary({
 	needsExecutor?: boolean;
 	readyForRunner?: boolean;
 	acceptAction?: ReactNode;
+	/** The item's open approval request; defaults to a link to the queue. */
+	approvalAction?: ReactNode;
 	completeAction?: ReactNode;
 	checkLine?: ReactNode;
 }) {
@@ -672,7 +677,9 @@ export function WorkItemStatusSummary({
 					<Text as="p" tone="secondary">
 						{OS_COPY.work.needsApproval}
 					</Text>
-					<Link href="/work/approvals">{OS_COPY.work.openApprovals}</Link>
+					{approvalAction ?? (
+						<Link href="/work/approvals">{OS_COPY.work.openApprovals}</Link>
+					)}
 				</div>
 			) : disposition === "accepted" &&
 			  (attemptState === "running" || attemptState === "retrying") ? (
@@ -811,6 +818,74 @@ export function WorkItemAcceptance({ item }: { item: WorkItem }) {
 				<Text role="label" tone="error">
 					{/* The API names what acceptance still needs. */}
 					{errorMessage(accept.error, OS_COPY.work.acceptError)}
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
+/** The item's open approval request, decided here or opened on Approvals. */
+function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
+	const client = useQueryClient();
+	const pending = useQuery(workItemPendingApprovalsQueryOptions(itemId));
+	const row = pending.data?.data.find((entry) => entry.canDecide);
+	const decide = useMutation({
+		mutationFn: (decision: "approved" | "rejected") =>
+			osApi.workApprovals.decide({
+				proposalId: row!.proposal.id,
+				expectedProposalVersion: row!.proposal.version,
+				decision,
+				rationale:
+					decision === "approved"
+						? "Approved on the Work item page."
+						: "Rejected on the Work item page.",
+			}),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({
+					queryKey: osQuery.workApprovals.listInbox.key({ type: "query" }),
+				}),
+				client.invalidateQueries({
+					queryKey: workItemReadinessQueryOptions(itemId).queryKey,
+				}),
+			]),
+	});
+	const open = pending.data?.data[0];
+	const href = open
+		? `/work/approvals?proposal=${open.proposal.id}`
+		: "/work/approvals";
+	return (
+		<div className="grid gap-2">
+			{row ? (
+				<Text as="p" className="m-0 break-words" role="label">
+					{sanitizeUntrustedText(row.proposal.requestRationale)}
+				</Text>
+			) : null}
+			<div className="flex flex-wrap items-center gap-2">
+				{row ? (
+					<>
+						<Button
+							size="sm"
+							disabled={decide.isPending}
+							onClick={() => decide.mutate("approved")}
+						>
+							Approve
+						</Button>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={decide.isPending}
+							onClick={() => decide.mutate("rejected")}
+						>
+							Reject
+						</Button>
+					</>
+				) : null}
+				<Link href={href}>{OS_COPY.work.openApprovals}</Link>
+			</div>
+			{decide.error ? (
+				<Text as="p" className="m-0" role="label" tone="error">
+					{errorMessage(decide.error)}
 				</Text>
 			) : null}
 		</div>
@@ -1608,10 +1683,14 @@ export function WorkItemPage({
 	const latestAttempt = latestAttempts.data?.data[0];
 	const hasActiveAttempt = isLiveAttempt(latestAttempt);
 	const isCheckItem = item?.metadata?.reviewStep === "check";
+	const awaitsApproval =
+		Boolean(item?.handedInAt) && item?.reviewPolicy === "approval";
 	// Agents complete landed Work through its Check; a person completes a Check
-	// only when no run is live.
+	// only when no run is live. Work handed in for a person's approval always
+	// offers that person the approval.
 	const agentsComplete =
 		!isCheckItem &&
+		!awaitsApproval &&
 		(latestAttempt?.outcome === "landed_unverified" ||
 			(item ? workCompletionNeedsCheckNote(item) : false));
 	useDocumentTitle(item ? `${item.title} · Work` : "Work item");
@@ -1690,6 +1769,7 @@ export function WorkItemPage({
 					item.dispatchState === "ready"
 				}
 				acceptAction={<WorkItemAcceptance item={item} />}
+				approvalAction={<WorkItemApprovalRequest itemId={item.id} />}
 				checkLine={<WorkItemCheckLine item={item} />}
 				completeAction={
 					canComplete && !hasActiveAttempt && !agentsComplete ? (

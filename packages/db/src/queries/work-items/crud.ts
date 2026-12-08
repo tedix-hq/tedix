@@ -564,6 +564,8 @@ export interface ListWorkItemsPageOptions {
 	mattersThrough?: string;
 	/** Only work marked as unfiled that still has no project. */
 	needsProject?: boolean;
+	/** Accepted Work handed in for this user's approval. */
+	awaitingApprovalBy?: string;
 	/** Keep rows whose last change (updated_at, else created_at) is at or after this instant. */
 	changedSince?: string;
 	/** Keep rows whose last change (updated_at, else created_at) is at or before this instant. */
@@ -802,6 +804,15 @@ export async function listWorkItemsPage(
 			? and(
 					isNull(storeWorkItems.projectId),
 					sql`${jsonRead(db, storeWorkItems.metadata, ["needsProject"], "boolean")} = ${coreStore(db) === "d1" ? sql`1` : sql`true`}`,
+				)
+			: undefined,
+		options.awaitingApprovalBy
+			? and(
+					eq(storeWorkItems.disposition, "accepted"),
+					isNotNull(storeWorkItems.handedInAt),
+					eq(storeWorkItems.reviewPolicy, "approval"),
+					eq(storeWorkItems.reviewerType, "user"),
+					eq(storeWorkItems.reviewerId, options.awaitingApprovalBy),
 				)
 			: undefined,
 		// A never-updated row's last change is its creation.

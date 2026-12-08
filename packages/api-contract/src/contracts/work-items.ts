@@ -398,6 +398,15 @@ export const workItemsContract = oc
 							.describe(
 								"Server-side filter: keep work marked as unfiled that still has no project. Moving it into a project removes it from this list.",
 							),
+						awaitingApprovalBy: z
+							.string()
+							.trim()
+							.min(1)
+							.max(300)
+							.optional()
+							.describe(
+								"Server-side filter: keep accepted Work handed in for this person's approval (review policy approval, reviewer is this user id). Pass me for the calling person.",
+							),
 						changedSince: z.iso
 							.datetime()
 							.optional()

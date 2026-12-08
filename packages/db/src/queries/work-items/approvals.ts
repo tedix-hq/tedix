@@ -1081,10 +1081,73 @@ export function buildWorkRiskApprovalsStatement(
 		.limit(10);
 }
 
+/** Why Tedix asks again: the newest earlier decision that no longer admits the Work. */
+async function riskApprovalRequestReason(
+	db: DbQueryClient,
+	item: WorkItem,
+	authorityKey: string,
+	now: string,
+	escalated: boolean,
+) {
+	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
+	const workApprovalDecisions = coreTable(db, d1WorkApprovalDecisions);
+	const [previous] = await db
+		.select({
+			workItemVersion: workApprovalProposals.workItemVersion,
+			status:
+				sql<string>`CASE WHEN ${workApprovalProposals.status}='pending' THEN 'expired' ELSE ${workApprovalProposals.status} END`.as(
+					"previous_risk_status",
+				),
+			approverType: workApprovalProposals.approverType,
+			decisionRationale: workApprovalDecisions.rationale,
+		})
+		.from(workApprovalProposals)
+		.leftJoin(
+			workApprovalDecisions,
+			eq(workApprovalDecisions.proposalId, workApprovalProposals.id),
+		)
+		.where(
+			and(
+				eq(workApprovalProposals.orgId, item.orgId),
+				eq(workApprovalProposals.workItemId, item.id),
+				eq(workApprovalProposals.authorityKey, authorityKey),
+				eq(workApprovalProposals.action, "admission"),
+				ne(workApprovalProposals.status, "cancelled"),
+				or(
+					ne(workApprovalProposals.status, "pending"),
+					sql`${workApprovalProposals.expiresAt}<=${now}`,
+				),
+			),
+		)
+		.orderBy(
+			desc(workApprovalProposals.workItemVersion),
+			desc(workApprovalProposals.createdAt),
+		)
+		.limit(1);
+	if (!previous) return null;
+	const note = previous.decisionRationale?.trim().replace(/\s+/g, " ");
+	const quoted = note
+		? ` Its reason: "${note.length > 600 ? `${note.slice(0, 599)}…` : note}"`
+		: "";
+	if (escalated && previous.status === "rejected")
+		return `The approval tedi rejected it at version ${previous.workItemVersion}, so you decide whether it may run.${quoted}`;
+	if (escalated)
+		return "The approval tedi did not decide in time, so you decide whether it may run.";
+	if (previous.workItemVersion >= item.version) return null;
+	const earlier = `version ${previous.workItemVersion}`;
+	if (previous.status === "approved")
+		return `The approval given for ${earlier} does not cover version ${item.version}, because the Work changed after it.`;
+	if (previous.status === "rejected")
+		return `It was rejected at ${earlier}; the Work has changed since, so it needs a new decision.${quoted}`;
+	return `The request for ${earlier} expired undecided; the Work has changed since.`;
+}
+
 /**
  * Materialize the risk decision that otherwise leaves accepted Work invisible.
  * The designated approval tedi decides when one is valid; a human owner
- * decides otherwise, and also when the tedi let its request expire.
+ * decides otherwise, and also when the tedi rejected the Work or let its
+ * request expire. Each new request says why an earlier decision no longer
+ * applies.
  */
 export async function ensureWorkRiskApproval(
 	db: DbQueryClient,
@@ -1127,13 +1190,27 @@ export async function ensureWorkRiskApproval(
 	const lapsed = (row: (typeof existing)[number]) =>
 		row.status === "expired" ||
 		(row.status === "pending" && row.expiresAt <= now);
-	// A rejection is a decision, not an invitation to request approval again.
-	// Only a tedi request that lapsed undecided hands the decision to a human.
-	if (existing.some((row) => row.approverType === "user" || !lapsed(row)))
+	// A person's decision stands for this version. A tedi that rejected the
+	// Work or let its request lapse hands the decision to a person, so accepted
+	// Work never waits for an approval nobody can give.
+	if (
+		existing.some(
+			(row) =>
+				row.approverType === "user" ||
+				(!lapsed(row) && row.status !== "rejected"),
+		)
+	)
 		return;
 	const tediId = existing.length
 		? null
 		: await resolveRiskApprovalTedi(db, item);
+	const reason = await riskApprovalRequestReason(
+		db,
+		item,
+		authorityKey,
+		now,
+		existing.length > 0,
+	);
 	let approverId = tediId;
 	if (!approverId) {
 		const ownerId =
@@ -1169,6 +1246,27 @@ export async function ensureWorkRiskApproval(
 		byte.toString(16).padStart(2, "0"),
 	).join("");
 	const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+	// Requests Tedix opened for an earlier version cannot admit this one; keep
+	// a single open request for the Work.
+	await db
+		.update(workApprovalProposals)
+		.set({
+			status: "cancelled",
+			resolutionFence: crypto.randomUUID(),
+			resolvedAt: now,
+			version: sql`${workApprovalProposals.version}+1`,
+		})
+		.where(
+			and(
+				eq(workApprovalProposals.orgId, item.orgId),
+				eq(workApprovalProposals.workItemId, item.id),
+				sql`${workApprovalProposals.workItemVersion}<${item.version}`,
+				eq(workApprovalProposals.authorityKey, authorityKey),
+				eq(workApprovalProposals.action, "admission"),
+				eq(workApprovalProposals.requesterType, "system"),
+				eq(workApprovalProposals.status, "pending"),
+			),
+		);
 	try {
 		await proposeWorkApproval(db, {
 			id,
@@ -1181,7 +1279,7 @@ export async function ensureWorkRiskApproval(
 			approverType: tediId ? "tedi" : "user",
 			approverId,
 			proposal: { workItemId: item.id },
-			rationale: `This Work needs your approval before it can run because its risk is ${item.riskLevel}.`,
+			rationale: `This Work needs your approval before it can run because its risk is ${item.riskLevel}.${reason ? ` ${reason}` : ""}`,
 			// The redrive wakes a tedi every few minutes; one that cannot decide
 			// within a day hands the decision to a human owner.
 			expiresAt: new Date(
