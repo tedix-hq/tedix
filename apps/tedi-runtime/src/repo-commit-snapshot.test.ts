@@ -180,15 +180,12 @@ await fixture(
 	},
 );
 
-// A preflight rejection for missing private rules must reach repo_commit.
+// Proposed-tree code must never see private rules: tedi-runtime applies them.
 await fixture(
 	`const args = process.argv.slice(2);
-if (args.includes("--remote-url") &&
-    args[args.indexOf("--remote-url") + 1] === "https://github.com/tedix-hq/tedix.git" &&
-    !process.env.TEDIX_PRIVATE_SCAN_RULES) {
-    console.error("required private scan rules are absent or empty");
-    process.exit(1);
-}`,
+if (!args.includes("--private-rules-applied-by-tedi-runtime") ||
+    process.env.TEDIX_PRIVATE_SCAN_RULES !== undefined ||
+    process.env.TEDIX_PRIVATE_SCAN_RULES_JSON !== undefined) process.exit(1);`,
 	async (f) => {
 		f.git(
 			"remote",
@@ -201,31 +198,10 @@ if (args.includes("--remote-url") &&
 			f,
 			[{ path: "selected.txt", content: "new" }],
 			REPO_SNAPSHOT_SCRIPT,
-			{ TEDIX_PRIVATE_SCAN_RULES: "" },
-		);
-		assert.equal(result.status, 1, result.stderr);
-		assert.match(
-			result.stdout,
-			/required private scan rules are absent or empty/,
-		);
-		assert.match(result.stderr, /snapshot_gate_not_complete/);
-		assert.equal(result.parsed, null);
-	},
-);
-
-// The workstation's ops-secret rules must reach the scan as a file outside the checkout.
-await fixture(
-	`import fs from "node:fs";
-const rules = process.env.TEDIX_PRIVATE_SCAN_RULES;
-if (!rules || rules.startsWith(process.cwd()) || fs.readFileSync(rules, "utf8") !== '{"rules":[]}' ||
-    process.env.TEDIX_PRIVATE_SCAN_RULES_JSON !== undefined) process.exit(1);`,
-	async (f) => {
-		f.write("selected.txt", "new");
-		const result = await gate(
-			f,
-			[{ path: "selected.txt", content: "new" }],
-			REPO_SNAPSHOT_SCRIPT,
-			{ TEDIX_PRIVATE_SCAN_RULES_JSON: '{"rules":[]}' },
+			{
+				TEDIX_PRIVATE_SCAN_RULES: "/rules.json",
+				TEDIX_PRIVATE_SCAN_RULES_JSON: '{"rules":[]}',
+			},
 		);
 		assert.equal(result.status, 0, result.stderr);
 		assert.notEqual(result.parsed, null);

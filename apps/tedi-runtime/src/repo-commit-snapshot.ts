@@ -277,16 +277,11 @@ try {
   for (const p of dependencyLinks.keys()) resolveComponents(p.split("/"), dependencyLinks);
  }
  if (Date.now() - started > 30000) refuse("snapshot_preparation_timeout");
- const gateArgs = ["scripts/ci/preflight-gates.mjs", "--remote-url", origin.href, "--files", ...i.files.map(f => f.path)];
+ // The private customer rules never enter this shared container: tedi-runtime applies them itself (repo-commit-private-scan.ts).
+ const gateArgs = ["scripts/ci/preflight-gates.mjs", "--remote-url", origin.href, "--private-rules-applied-by-tedi-runtime", "--files", ...i.files.map(f => f.path)];
  const recipe = digest(JSON.stringify(["v1", i.baseSha, tree, "full", ["bun", ...gateArgs], dependencies.digest("hex")]));
  const gateEnv = {...gitEnv, TEDIX_PUSH_TRAIN_RANGES:"[]"};
- // The workstation receives the private customer scan rules as an ops secret. Only the gate sees them, as a file outside the checkout.
- delete gateEnv.TEDIX_PRIVATE_SCAN_RULES_JSON;
- if (process.env.TEDIX_PRIVATE_SCAN_RULES_JSON?.trim()) {
-  const rules = path.join(temporary, "private-scan-rules.json");
-  fs.writeFileSync(rules, process.env.TEDIX_PRIVATE_SCAN_RULES_JSON, {mode: 384, flag: "wx"});
-  gateEnv.TEDIX_PRIVATE_SCAN_RULES = rules;
- }
+ delete gateEnv.TEDIX_PRIVATE_SCAN_RULES; delete gateEnv.TEDIX_PRIVATE_SCAN_RULES_JSON;
  const gate = cp.spawnSync("bun", gateArgs, {cwd: checkout, encoding: "utf8", timeout: Math.max(1,Math.min(300000, started + 330000 - Date.now())), maxBuffer: 4194304, env: gateEnv});
  const output = (gate.stdout || "") + (gate.stderr || "");
  process.stdout.write(output);

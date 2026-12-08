@@ -56,9 +56,15 @@ import {
 	authorizeRepoCommitPublish,
 	buildRepoCommitDeclaration,
 	parseRepoCommitFenceDenial,
+	parseRepoCommitLedgerChanges,
 	repoCommitFenceDenialError,
 	RepoCommitFenceStore,
 } from "./repo-commit-fence";
+import {
+	renderRepoCommitPrivateScanRefusal,
+	type RepoCommitPrivateScanEnv,
+	scanRepoCommitPrivateRules,
+} from "./repo-commit-private-scan";
 import { type RepoCommitRow, RepoCommitStore } from "./repo-commit-store";
 import {
 	confineGitCwd,
@@ -761,6 +767,21 @@ export const runtimeRepository = {
 
 			if (changes.length === 0) return { ok: false, error: "no_changes" };
 
+			// The private customer rules a human push to canonical Tedix needs.
+			// Applied here, outside the shared workstation, for one organization.
+			const privateScan = scanRepoCommitPrivateRules(
+				this.env as RepoCommitPrivateScanEnv,
+				{ orgId, owner, repo, message, changes },
+			);
+			if (!privateScan.ok)
+				return {
+					ok: false,
+					error: "push_gate_failed",
+					gateOutput: renderRepoCommitPrivateScanRefusal(privateScan),
+					instruction:
+						"The private scan refused these changes. Fix the cause and propose again; do not retry unchanged.",
+				};
+
 			// The gate a human push gets. Refuse the proposal on a failure, and
 			// hand back the gate's own output as the reason.
 			const gate = await this.runRepoCommitGate(
@@ -1057,9 +1078,11 @@ export const runtimeRepository = {
 		// addressed by its isolateAgentId, this.state.tediId can still be empty
 		// here. Discover its unique canonical physical owner from D1.
 		let tediId = identityValue(this.state.tediId);
+		let orgId = identityValue(this.state.orgId);
 		if (!tediId) {
 			const resolved = await this.resolveIdentityFromD1();
 			tediId = resolved?.tediId;
+			orgId = resolved?.orgId;
 		}
 		if (!tediId) return;
 
@@ -1135,6 +1158,17 @@ export const runtimeRepository = {
 					changesJson: row.changesJson,
 				});
 
+				// Re-scan the exact bytes about to move; rules or org scope may have
+				// changed since the proposal.
+				const privateScan = verdict.authorized
+					? scanRepoCommitPrivateRules(this.env as RepoCommitPrivateScanEnv, {
+							orgId,
+							owner: row.owner,
+							repo: row.repo,
+							message: row.message,
+							changes: parseRepoCommitLedgerChanges(row.changesJson) ?? [],
+						})
+					: null;
 				let __r: RepoCommitExecuteResult;
 				if (!verdict.authorized) {
 					console.warn(
@@ -1144,6 +1178,15 @@ export const runtimeRepository = {
 						ok: false,
 						error: verdict.reason,
 						code: repoCommitFenceDenialError(verdict.code),
+					};
+				} else if (privateScan && !privateScan.ok) {
+					console.warn(
+						`[repo_commit_private_scan] publish REFUSED row=${row.id} code=${privateScan.error}`,
+					);
+					__r = {
+						ok: false,
+						error: renderRepoCommitPrivateScanRefusal(privateScan),
+						code: privateScan.error,
 					};
 				} else {
 					__r = await executeRepoCommitFromLedger({

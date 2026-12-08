@@ -42,6 +42,12 @@
  *    scripts/dev/push-gate-failure.ts and preflight-baseline.mjs.
  *
  * Usage: preflight-gates.mjs [--remote-url <url>] [--base <sha> --head <sha>] [--all] [--files <path>...]
+ *
+ * `--private-rules-applied-by-tedi-runtime` is for tedi-runtime's repo_commit
+ * exact-tree check only, together with `--files`. That check runs in a shared
+ * workstation container, so tedi-runtime applies the private customer rules
+ * itself and refuses the commit there (apps/tedi-runtime/src/
+ * repo-commit-private-scan.ts); the scan below then runs the generic rules.
  */
 
 import { spawnSync } from "node:child_process";
@@ -229,6 +235,14 @@ const fileArguments =
 	filesIndex === -1
 		? undefined
 		: process.argv.slice(filesIndex + 1).filter((a) => !a.startsWith("--"));
+
+const privateRulesAppliedByTediRuntime = process.argv.includes(
+	"--private-rules-applied-by-tedi-runtime",
+);
+if (privateRulesAppliedByTediRuntime && !fileArguments?.length)
+	throw new Error(
+		"--private-rules-applied-by-tedi-runtime is only for the tedi exact-tree check with --files",
+	);
 
 function changedFiles() {
 	if (runAll) return null;
@@ -650,7 +664,9 @@ const gates = [
 			// A push to the canonical repository fails closed without the
 			// private overlay: customer names and live ids pass the generic
 			// rules unseen. A fork keeps the generic scan.
-			...(pushesToCanonicalRepo(remoteUrl) ? ["--require-private-rules"] : []),
+			...(pushesToCanonicalRepo(remoteUrl) && !privateRulesAppliedByTediRuntime
+				? ["--require-private-rules"]
+				: []),
 			// Commit messages and identities in the pushed range publish too.
 			...pushRanges.flatMap(({ base, head }) => [
 				"--base",
