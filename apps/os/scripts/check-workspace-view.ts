@@ -385,7 +385,7 @@ async function checkSidebarPages(
 			const response = await pending;
 			if (!response?.ok())
 				throw new Error(
-					`OS ${path} read ${read} did not succeed (HTTP ${response?.status() ?? "unknown"}).`,
+					`OS ${path} read ${read} did not succeed (HTTP ${response?.status() ?? "unknown"}): ${(await response?.text().catch(() => "")) ?? ""}`,
 				);
 			executionIds[read] = z
 				.uuid()
