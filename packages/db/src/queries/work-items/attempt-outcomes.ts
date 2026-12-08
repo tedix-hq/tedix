@@ -1137,10 +1137,10 @@ export async function summarizeRoutingOutcomes(
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
-			verified:
-				sql<number>`sum(case when ${outcomes.outcome} = 'succeeded' and ${outcomes.reworkedAt} is null then 1 else 0 end)`
+			successes:
+				sql<number>`sum(case when ${outcomes.outcome} in ('succeeded', 'landed_unverified') and ${outcomes.reworkedAt} is null then 1 else 0 end)`
 					.mapWith(Number)
-					.as("g_verified"),
+					.as("g_successes"),
 			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),

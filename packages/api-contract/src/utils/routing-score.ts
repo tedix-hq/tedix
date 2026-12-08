@@ -43,8 +43,8 @@ export interface ScoringOutcome {
 	 */
 	provider?: string | null;
 	attempts: number;
-	/** Succeeded and not reworked later. */
-	verified: number;
+	/** Succeeded or landed without verification, and not reworked later. */
+	successes: number;
 	/** Reported spend over all Attempts, in micro-USD. */
 	costMicros: number;
 	/** Attempts whose spend was reported. */
@@ -142,7 +142,7 @@ export function pickRoute(input: {
 		for (const row of input.outcomes) {
 			if (!same(row, choice)) continue;
 			attempts += row.attempts;
-			successes += row.verified;
+			successes += row.successes;
 			costMicros += row.costMicros;
 			pricedAttempts += row.pricedAttempts;
 		}

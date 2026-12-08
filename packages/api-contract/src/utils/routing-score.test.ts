@@ -20,14 +20,14 @@ const strong: ScoringChoice = {
 const outcome = (
 	choice: ScoringChoice,
 	attempts: number,
-	verified: number,
+	successes: number,
 	costUsd: number,
 ): ScoringOutcome => ({
 	tool: choice.tool,
 	model: choice.model,
 	effort: choice.effort,
 	attempts,
-	verified,
+	successes,
 	costMicros: costUsd * attempts * 1_000_000,
 	pricedAttempts: attempts,
 });

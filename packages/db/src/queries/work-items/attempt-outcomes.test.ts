@@ -880,7 +880,8 @@ describe("attempt outcome records", () => {
 		]);
 		sqlite.exec(`UPDATE work_attempt_outcomes SET reworked_at='2026-10-02T10:00:00.000Z',
 			metadata=json_set(metadata,'$.routing.providerKey','opencode/azure') WHERE id='r1';
-			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode-team/azure',
+			UPDATE work_attempt_outcomes SET outcome='landed_unverified',
+				metadata=json_set(metadata,'$.routing.providerKey','opencode-team/azure',
 				'$.costBasis','metered_rate','$.actualCostMicros',2000000) WHERE id='r2'`);
 		const providers = await summarizeRoutingOutcomes(db, {
 			orgId: "org",
@@ -894,13 +895,13 @@ describe("attempt outcome records", () => {
 				expect.objectContaining({
 					provider: null,
 					attempts: 1,
-					verified: 0,
+					successes: 0,
 				}),
 				expect.objectContaining({
 					provider: "opencode-team/azure",
 					attempts: 1,
 
-					verified: 1,
+					successes: 1,
 					pricedAttempts: 1,
 					costMicros: 2_000_000,
 				}),
@@ -908,7 +909,7 @@ describe("attempt outcome records", () => {
 					provider: "opencode/azure",
 					attempts: 1,
 
-					verified: 0,
+					successes: 0,
 					pricedAttempts: 0,
 				}),
 			]),
