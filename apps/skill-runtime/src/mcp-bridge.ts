@@ -70,6 +70,40 @@ import {
 	type WorkflowMcpCallContext,
 } from "./workflow-identity";
 
+// Stored workflow revisions can still declare names from before 1b6356a8.
+const RETIRED_TEDI_TOOL_NAMES = new Map([
+	["artifact_list_files", "list_artifact_files"],
+	["artifact_read_file", "read_artifact_file"],
+	["artifact_write_file", "write_artifact_file"],
+	["conversation_get", "get_conversation"],
+	["conversations_list", "list_conversations"],
+	["cron", "manage_cron_jobs"],
+	["email_send", "send_tedi_email"],
+	["exec", "run_computer_command"],
+	["grep", "search_computer_files"],
+	["harness_compare", "compare_harness_versions"],
+	["harness_eval_runs", "list_harness_eval_runs"],
+	["harness_promote", "promote_harness_version"],
+	["harness_trace_bundle", "list_harness_trace_bundles"],
+	["harness_versions", "list_harness_versions"],
+	["ls", "list_computer_directory"],
+	["memory_graph_query", "query_memory_graph"],
+	["memory_health", "get_memory_health"],
+	["memory_search", "search_memory"],
+	["messages_read", "read_messages"],
+	["payments_list_accounts", "list_payment_accounts"],
+	["payments_list_reservations", "list_payment_reservations"],
+	["repo_commit", "commit_repo"],
+	["repo_commit_drain", "drain_repo_commits"],
+	["repo_commit_status", "get_repo_commit_status"],
+	["repo_load", "load_repo_files"],
+	["work_item_add_relation", "link_work_items"],
+	["work_item_comment", "add_work_item_comment"],
+	["work_item_create", "create_org_work_item"],
+	["work_item_get", "get_work_items_by_id"],
+	["work_items_list", "list_work_items"],
+]);
+
 // Abort guard, not a latency target: some tedi body tools are legitimately
 // slow — git-backed artifact_read/write_file (clone the Artifacts repo) and
 // run_tedi_turn (runs a full LLM turn; a report-generating judgment turn
@@ -491,6 +525,11 @@ async function executeMcpTool(
 		throw new CapabilityNotDeclaredError(namespace, method);
 	}
 
+	const upstreamMethod =
+		namespace === "tedi"
+			? (RETIRED_TEDI_TOOL_NAMES.get(method) ?? method)
+			: method;
+
 	// Resolve the upstream MCP server slug + wire tool name. Per-app namespaces
 	// map to a `<slug>.<host>` subdomain with the bare tool name; the kernel/home
 	// surface routes to the org-wide aggregate server with a prefixed name
@@ -498,7 +537,7 @@ async function executeMcpTool(
 	// tools/list retry below still recovers prefixed names for aggregate apps.
 	const { slug: resolvedSlug, toolName } = resolveMcpTarget(
 		namespace,
-		method,
+		upstreamMethod,
 		props.namespaceToSlug,
 		props.aggregateMcpSlug,
 		props.tediNamespace,
@@ -959,7 +998,7 @@ async function executeMcpTool(
 			resolveCodeModeNamespace(namespace, props.tediNamespace);
 		const wrapper = buildCodeModeCallSource(
 			codeModeNamespace,
-			method,
+			upstreamMethod,
 			authoritativeArgs,
 		);
 		const { text, contentType } = await postJsonRpc(

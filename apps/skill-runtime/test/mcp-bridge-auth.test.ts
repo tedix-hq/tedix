@@ -97,6 +97,52 @@ test("admitted workflow delegates only the provider scope and rejects undeclared
 	assert.equal(requests.length, 1);
 });
 
+test("a stored tedi call requires its declared name and dispatches the current name", async () => {
+	const call = {
+		namespace: "tedi",
+		method: "work_items_list",
+		args: { limit: 1 },
+		workflow,
+	};
+	const legacyProps = {
+		...props,
+		tediNamespace: "chief",
+		manifest: { ...manifest, mcp: { tedi: ["work_items_list"] } },
+	};
+	let dispatched = 0;
+	const probeEnv = {
+		MCP_SERVICE: {
+			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+				dispatched++;
+				const body = (await new Request(input, init).json()) as {
+					params: { name: string; arguments: { code: string } };
+				};
+				assert.equal(body.params.name, "code");
+				assert.equal(
+					body.params.arguments.code,
+					'async () => await chief.list_work_items({"limit":1})',
+				);
+				return Response.json({
+					jsonrpc: "2.0",
+					id: "reply",
+					result: { structuredContent: { executionId: "exec", result: [] } },
+				});
+			},
+		},
+	} as unknown as Parameters<typeof callMcpTool>[0];
+
+	await assert.rejects(
+		callMcpTool(probeEnv, legacyProps, { ...call, method: "list_work_items" }),
+		CapabilityNotDeclaredError,
+	);
+	assert.equal(dispatched, 0);
+	assert.deepEqual(await callMcpTool(probeEnv, legacyProps, call), {
+		__tedixMcpResult: true,
+		value: [],
+	});
+	assert.equal(dispatched, 1);
+});
+
 test("typed credential miss crosses RPC and continuation pins the selected account", async () => {
 	const recovery = {
 		providerId: "notion",
