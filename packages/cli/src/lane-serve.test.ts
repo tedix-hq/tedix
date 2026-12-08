@@ -7524,6 +7524,12 @@ describe("dispatcher admission", () => {
 			});
 		} else {
 			expect(moves()).toHaveLength(0);
+			expect(events).toContainEqual(
+				expect.objectContaining({
+					verb: "get",
+					input: { detail: "full" },
+				}),
+			);
 			const clock = spyOn(Date, "now");
 			const start = Date.now();
 			try {

@@ -9076,7 +9076,7 @@ export class LaneDispatcher {
 				const detail = await this.call<{
 					workItem?: DispatchItem;
 					comments?: WorkItemComment[];
-				}>(["work", "get", item.id, "--input", "{}"]);
+				}>(["work", "get", item.id, "--input", '{"detail":"full"}']);
 				if (detail.workItem?.version !== item.version) return;
 				if (
 					!detail.comments?.some((comment) =>
