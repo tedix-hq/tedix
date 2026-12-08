@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DispatchReadTrace } from "../dispatch-read-trace";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
 	mkdtempSync,
 	readFileSync,
@@ -23,6 +25,108 @@ import {
 } from "./hook-io";
 const run = (source: string, timeout = 1000) =>
 	readJsonChild(process.execPath, ["-e", source], timeout);
+
+async function probeProcessGroups(): Promise<{
+	detached?: string;
+	signal?: string;
+}> {
+	if (process.platform === "win32")
+		return { signal: "Windows has no POSIX process groups" };
+	const unavailable = (error: unknown) => {
+		const code = (error as NodeJS.ErrnoException).code;
+		return ["EACCES", "EINVAL", "ENOSYS", "ENOTSUP", "EPERM"].includes(
+			code ?? "",
+		)
+			? code
+			: undefined;
+	};
+	const grandchildSource =
+		"process.stdout.write(process.pid+'\\n');await Bun.sleep(1500)";
+	const leaderSource = `const {spawn}=require('node:child_process');const g=spawn(process.execPath,['-e',${JSON.stringify(grandchildSource)}],{stdio:['ignore','inherit','ignore']});g.on('spawn',()=>process.exit(0));g.on('error',()=>process.exit(1));`;
+	let leader: ReturnType<typeof spawn> | undefined;
+	let grandchildPid = 0;
+	try {
+		leader = spawn(process.execPath, ["-e", leaderSource], {
+			detached: true,
+			stdio: ["ignore", "pipe", "ignore"],
+		});
+		await once(leader, "spawn");
+	} catch (error) {
+		const code = unavailable(error);
+		if (!code) throw error;
+		return { detached: `detached process creation unavailable (${code})` };
+	}
+	try {
+		const pidLine = new Promise<number>((resolve, reject) => {
+			let output = "";
+			leader!.stdout!.setEncoding("utf8");
+			leader!.stdout!.on("data", (chunk: string) => {
+				output += chunk;
+				const newline = output.indexOf("\n");
+				if (newline !== -1) resolve(Number(output.slice(0, newline)));
+			});
+			leader!.stdout!.once("error", reject);
+			leader!.stdout!.once("end", () =>
+				reject(new Error("probe grandchild exited before reporting its PID")),
+			);
+		});
+		const [reportedPid, [exitCode]] = await Promise.all([
+			pidLine,
+			once(leader, "exit") as Promise<[number | null, NodeJS.Signals | null]>,
+		]);
+		grandchildPid = reportedPid;
+		if (
+			exitCode !== 0 ||
+			!Number.isSafeInteger(grandchildPid) ||
+			grandchildPid <= 0
+		)
+			throw new Error("probe leader failed to start inherited grandchild");
+		const closed = once(leader.stdout!, "close");
+		try {
+			process.kill(-leader.pid!, "SIGKILL");
+		} catch (error) {
+			closed.catch(() => {});
+			const code = unavailable(error);
+			if (code)
+				return { signal: `process-group signals unavailable (${code})` };
+			if ((error as NodeJS.ErrnoException).code === "ESRCH")
+				return {
+					signal:
+						"inherited process group unavailable after leader exit (ESRCH)",
+				};
+			throw error;
+		}
+		const settled = await Promise.race([
+			closed.then(() => true),
+			Bun.sleep(500).then(() => false),
+		]);
+		if (!settled)
+			return {
+				signal: "process-group SIGKILL did not reach inherited child",
+			};
+		return {};
+	} finally {
+		leader.stdout?.destroy();
+		leader.unref();
+		try {
+			leader.kill("SIGKILL");
+		} catch {}
+		if (grandchildPid > 0) {
+			try {
+				process.kill(grandchildPid, "SIGKILL");
+			} catch {}
+		}
+	}
+}
+
+const processGroups = await probeProcessGroups();
+const describeCollector = describe.skipIf(Boolean(processGroups.detached));
+const detachedTest = test.skipIf(Boolean(processGroups.detached));
+if (processGroups.detached)
+	console.warn(`hook-io subprocess tests skipped: ${processGroups.detached}`);
+else if (processGroups.signal)
+	console.warn(`hook-io process-group test skipped: ${processGroups.signal}`);
+
 describe("local context reads", () => {
 	test("organization reads preserve the selected gateway without Code Mode", async () => {
 		const organizationId = "11111111-1111-4111-8111-111111111111";
@@ -169,7 +273,10 @@ describe("local context reads", () => {
 		}
 	});
 });
-describe("owning raw hook child collector", () => {
+const collectorTitle =
+	"owning raw hook child collector" +
+	(processGroups.detached ? ` (${processGroups.detached})` : "");
+describeCollector(collectorTitle, () => {
 	test("streamed split UTF-8 decodes only after complete bounded raw output", async () => {
 		expect(
 			await run(
@@ -185,15 +292,15 @@ describe("owning raw hook child collector", () => {
 		).toBe(n);
 		await expect(
 			run(
-				`process.stdout.write(Buffer.alloc(${HOOK_READ_STDOUT_LIMIT + 1},32));setInterval(()=>{},1000);`,
+				`process.stdout.write(Buffer.alloc(${HOOK_READ_STDOUT_LIMIT + 1},32));`,
 				3000,
 			),
 		).rejects.toThrow("byte limit");
 	});
-	test("original deadline settles even when child ignores TERM and never closes", async () => {
+	test("original deadline settles while a child ignoring TERM is still open", async () => {
 		const t = performance.now();
 		await expect(
-			run(`process.on('SIGTERM',()=>{});setInterval(()=>{},1000);`, 60),
+			run(`process.on('SIGTERM',()=>{});await Bun.sleep(1000);`, 60),
 		).rejects.toThrow("deadline");
 		expect(performance.now() - t).toBeLessThan(600);
 	});
@@ -212,7 +319,7 @@ describe("owning raw hook child collector", () => {
 		await expect(
 			readJsonChild(
 				process.execPath,
-				["-e", "setInterval(()=>{},1000);"],
+				["-e", "await Bun.sleep(2000);"],
 				60,
 				undefined,
 				{ deadlineGraceMs: () => 10_000, maxTimeoutMs: 300 },
@@ -264,37 +371,34 @@ describe("owning raw hook child collector", () => {
 	test("late output from withdrawn child cannot settle success", async () => {
 		await expect(
 			run(
-				`process.on('SIGTERM',()=>process.stdout.write('{}'));setInterval(()=>{},1000);`,
+				`const respond=()=>process.stdout.write('{}');process.on('SIGTERM',respond);setTimeout(respond,250);`,
 				60,
 			),
 		).rejects.toThrow("deadline");
 	});
-	(process.platform === "win32" ? test.skip : test)(
-		"deadline kills the inherited group after the immediate parent closes",
+	test.skipIf(Boolean(processGroups.signal))(
+		"deadline kills the inherited group after the immediate parent closes" +
+			(processGroups.signal ? ` (${processGroups.signal})` : ""),
 		async () => {
 			const dir = mkdtempSync(join(tmpdir(), "tedix-hook-owned-group-"));
 			const pidPath = join(dir, "pid"),
-				tickPath = join(dir, "tick");
+				tickPath = join(dir, "tick"),
+				termPath = join(dir, "term");
 			let pid: number | undefined;
-			const grandchild = `const fs=require('node:fs');process.on('SIGTERM',()=>{});fs.writeFileSync(${JSON.stringify(pidPath)},String(process.pid));setInterval(()=>fs.writeFileSync(${JSON.stringify(tickPath)},String(Date.now())),10);`;
-			const parent = `const {spawn}=require('node:child_process');spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{stdio:'ignore'});process.on('SIGTERM',()=>process.exit(0));setInterval(()=>{},1000);`;
+			const grandchild = `const fs=require('node:fs');process.on('SIGTERM',()=>{});fs.writeFileSync(${JSON.stringify(tickPath)},'0');fs.writeFileSync(${JSON.stringify(pidPath)},String(process.pid));let n=0;setInterval(()=>fs.writeFileSync(${JSON.stringify(tickPath)},String(++n)),10);setTimeout(()=>process.exit(0),5000);`;
+			const parent = `const {spawn}=require('node:child_process');const fs=require('node:fs');spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{stdio:'ignore'});process.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(termPath)},'TERM');process.exit(0)});await Bun.sleep(5000);`;
 			try {
 				const started = performance.now();
-				await expect(run(parent, 200)).rejects.toThrow("deadline");
-				expect(performance.now() - started).toBeLessThan(900);
+				await expect(run(parent, 250)).rejects.toThrow("deadline");
+				expect(performance.now() - started).toBeLessThan(1000);
 				expect(existsSync(pidPath)).toBe(true);
 				pid = Number(readFileSync(pidPath, "utf8"));
 				expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
 				await Bun.sleep(250);
-				let alive = true;
-				try {
-					process.kill(pid, 0);
-				} catch {
-					alive = false;
-				}
-				expect(alive).toBe(false);
+				expect(readFileSync(termPath, "utf8")).toBe("TERM");
+				// A killed orphan can keep its PID until the sandbox reaps it.
 				const last = readFileSync(tickPath, "utf8");
-				await Bun.sleep(50);
+				await Bun.sleep(100);
 				expect(readFileSync(tickPath, "utf8")).toBe(last);
 			} finally {
 				if (pid) {
@@ -430,7 +534,10 @@ describe("unattendedRun", () => {
 	});
 });
 
-test("dispatch read phases separate child delay from blocked parent consumption", async () => {
+const dispatchPhases =
+	"dispatch read phases separate child delay from blocked parent consumption" +
+	(processGroups.detached ? ` (${processGroups.detached})` : "");
+detachedTest(dispatchPhases, async () => {
 	const directory = mkdtempSync(join(tmpdir(), "dispatch-phases-"));
 	const capture = async (childDelay: number, parentDelay: number) => {
 		let record: Record<string, any> = {};

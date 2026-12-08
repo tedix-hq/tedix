@@ -35,18 +35,25 @@ import {
 	syncRepoIfConfigured,
 } from "./repo-sync";
 
-// Hooks export repository-local Git variables. Every fixture subprocess must
-// drop Git's own local-variable inventory before working in a disposable repo.
-const fixtureEnv = (() => {
-	const variables = spawnSync("git", ["rev-parse", "--local-env-vars"], {
-		encoding: "utf8",
-	});
-	if (variables.status !== 0)
-		throw new Error("Cannot isolate fixture Git environment");
-	const env = { ...process.env };
-	for (const key of variables.stdout.trim().split("\n")) delete env[key];
-	return env;
-})();
+// Ignore host Git configuration, identity overrides, hooks and signing that can
+// launch external processes during the fixture's quarantine commits.
+const fixtureEnv: NodeJS.ProcessEnv = {
+	...Object.fromEntries(
+		Object.entries(process.env).filter(
+			([key]) =>
+				key === "GIT_EXEC_PATH" ||
+				(!key.startsWith("GIT_") &&
+					!key.startsWith("TEDIX_COMMIT_") &&
+					!key.startsWith("TEDIX_PUSH_") &&
+					key !== "BASH_ENV" &&
+					key !== "ENV"),
+		),
+	),
+	GIT_ATTR_NOSYSTEM: "1",
+	GIT_CONFIG_GLOBAL: "/dev/null",
+	GIT_CONFIG_NOSYSTEM: "1",
+	GIT_TERMINAL_PROMPT: "0",
+};
 
 const output = (command: string) => {
 	const result = spawnSync("bash", ["-c", command], {
@@ -224,7 +231,7 @@ describe("finite repository transaction", () => {
 			writeFileSync(join(f.workdir, "tracked"), "changed\n");
 			writeFileSync(join(f.workdir, "untracked"), "new\n");
 			const result = await f.preflight();
-			expect(result?.outcome).toBe("quarantined");
+			expect(result?.outcome, result?.reason).toBe("quarantined");
 			expect(git(f.workdir, "show", result!.rescueBranch + ":tracked")).toBe(
 				"changed",
 			);
