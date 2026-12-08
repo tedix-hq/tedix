@@ -7765,6 +7765,8 @@ describe("dispatcher admission", () => {
 						sameKind: null,
 						mode: routingMode,
 						lastFailure,
+						risk: work.riskLevel,
+						exploration: failedOn === "this runner" ? { bucket: 0 } : undefined,
 					});
 					return {
 						status: "ok",
@@ -7806,6 +7808,9 @@ describe("dispatcher admission", () => {
 						routingMode,
 						configuredModel: dispatched,
 						model: dispatched,
+						...(failedOn === "this runner" && {
+							exploration: { decider: "Clef" },
+						}),
 						clef: {
 							...(failedOn === "this runner"
 								? { afterAttemptId: "old-attempt" }

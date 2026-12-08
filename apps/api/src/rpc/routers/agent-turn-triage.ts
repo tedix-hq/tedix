@@ -108,8 +108,11 @@ import {
 	isFrontierChoice,
 	OLDER_OUTCOME_WEIGHT,
 	RECENT_OUTCOME_DAYS,
+	routingImportance,
 	scoreRoutingChoices,
 } from "@tedix/api-contract/utils/routing-score";
+import { coreStore } from "@tedix/db/core-store/dialect";
+import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import { resolveRoutingModeFor } from "./routing-mode";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
@@ -764,6 +767,22 @@ async function decideTool(
 	},
 ): Promise<ChooseWorkToolResult> {
 	const started = Date.now();
+	// A runner cannot skip the Work's risk or priority by reporting a lower one.
+	const priority = stricterLabel(
+		PRIORITY_RANK,
+		input.priority,
+		workLabels?.priority,
+	);
+	const risk = stricterLabel(RISK_RANK, input.riskLevel, workLabels?.risk);
+	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
+	const explorationWorkId =
+		!input.shadow &&
+		!askingJev &&
+		workLabels &&
+		(risk === "low" || risk === "medium") &&
+		routingImportance({ priority, risk }) === "routine"
+			? input.workItemId
+			: undefined;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
 	const since30 = new Date(now - 30 * 86_400_000).toISOString();
@@ -785,33 +804,47 @@ async function decideTool(
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;
 	const narrowed = input.riskLevel !== undefined || input.size !== undefined;
-	const [facts, similarOutcomes, kindOutcomes, lastFailure] = await Promise.all(
-		[
-			readAgentScorecardHistory(context.db, {
-				orgId: organizationId,
-				viewerUserId,
-				since: since30,
-				now: until,
-			}),
-			summarizeWorkAttemptOutcomes(context.db, {
-				...window,
-				workKind,
-				riskLevel: input.riskLevel as
-					| WorkAttemptOutcomeRow["riskLevel"]
-					| undefined,
-				size: input.size,
-			}),
-			narrowed
-				? summarizeWorkAttemptOutcomes(context.db, { ...window, workKind })
-				: Promise.resolve(null),
-			input.workItemId
-				? getLastFailedAttemptSettings(context.db, {
-						orgId: organizationId,
-						workItemId: input.workItemId,
-					})
-				: Promise.resolve(null),
-		],
-	);
+	const [
+		facts,
+		similarOutcomes,
+		kindOutcomes,
+		lastFailure,
+		policy,
+		explorationHash,
+	] = await Promise.all([
+		readAgentScorecardHistory(context.db, {
+			orgId: organizationId,
+			viewerUserId,
+			since: since30,
+			now: until,
+		}),
+		summarizeWorkAttemptOutcomes(context.db, {
+			...window,
+			workKind,
+			riskLevel: input.riskLevel as
+				| WorkAttemptOutcomeRow["riskLevel"]
+				| undefined,
+			size: input.size,
+		}),
+		narrowed
+			? summarizeWorkAttemptOutcomes(context.db, { ...window, workKind })
+			: Promise.resolve(null),
+		input.workItemId
+			? getLastFailedAttemptSettings(context.db, {
+					orgId: organizationId,
+					workItemId: input.workItemId,
+				})
+			: Promise.resolve(null),
+		explorationWorkId && coreStore(context.db) === "postgres"
+			? listRunnerPolicyRevisions(context.db, organizationId, 1)
+			: [],
+		explorationWorkId
+			? crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(`clef-explore:${explorationWorkId}`),
+				)
+			: null,
+	]);
 	const history = summarizeAgentHistory(facts, now);
 	const menuMarksFrontier = input.tools.some((tool) =>
 		tool.menu?.some((settings) => settings.frontier !== undefined),
@@ -952,17 +985,16 @@ async function decideTool(
 		similar: similarOutcomes.rows,
 		sameKind: kindOutcomes?.rows ?? null,
 		mode: routingMode,
-		// The stored Work decides importance when it is stricter, so a runner
-		// that omits or lowers priority or risk cannot skip the frontier floor.
-		priority: stricterLabel(
-			PRIORITY_RANK,
-			input.priority,
-			workLabels?.priority,
-		),
-		risk: stricterLabel(RISK_RANK, input.riskLevel, workLabels?.risk),
+		priority,
+		risk,
 		lastFailure,
+		exploration: explorationHash
+			? {
+					bucket: new DataView(explorationHash).getUint32(0) / 0x1_0000_0000,
+					share: policy[0]?.policy.routing.explorationShare,
+				}
+			: undefined,
 	});
-	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const decider = askingJev ? "Jev" : "Clef";
 	const model = askingJev ? JEV_PICK_MODEL : SCORED_PICK_MODEL;
 	let picked = scoring.chosen;

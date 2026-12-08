@@ -175,6 +175,23 @@ const usd = (value: number | null) =>
 const label = (choice: Pick<ScoringChoice, "tool" | "model" | "effort">) =>
 	`${choice.tool}${choice.model ? ` ${choice.model}` : ""}${choice.effort ? ` (${choice.effort})` : ""}`;
 
+/** Log of a Marsaglia–Tsang gamma draw. Small shapes can underflow in linear space. */
+function sampleLogGamma(shape: number, random: () => number): number {
+	if (shape < 1)
+		return sampleLogGamma(shape + 1, random) + Math.log1p(-random()) / shape;
+	const d = shape - 1 / 3;
+	const c = 1 / Math.sqrt(9 * d);
+	for (;;) {
+		const x =
+			Math.sqrt(-2 * Math.log(1 - random())) * Math.cos(2 * Math.PI * random());
+		const root = 1 + c * x;
+		if (root <= 0) continue;
+		const v = root ** 3;
+		if (Math.log(1 - random()) < (x * x) / 2 + d * (1 - v + Math.log(v)))
+			return Math.log(d * v);
+	}
+}
+
 /**
  * Score each offered choice as expected success times what success is worth,
  * minus expected cost, and pick the best one that clears the importance bar.
@@ -184,8 +201,9 @@ const label = (choice: Pick<ScoringChoice, "tool" | "model" | "effort">) =>
  * Outcomes on similar Work are used when a choice has enough of them;
  * otherwise outcomes on the same kind of Work. Important and critical Work
  * considers frontier choices only. Routine Work whose last Attempt failed
- * moves up one step from that choice. When no eligible choice is measured,
- * nothing is chosen and the routing rules decide.
+ * moves up one step from that choice. Within the exploration share, sample
+ * verified success from the same posterior, including unmeasured choices.
+ * Outside that share, thin evidence leaves the choice to Jev.
  */
 export function scoreRoutingChoices(input: {
 	choices: readonly ScoringChoice[];
@@ -194,6 +212,8 @@ export function scoreRoutingChoices(input: {
 	mode: Pick<ResolvedRoutingMode, "mode" | "economySuccessFloor">;
 	priority?: string | null;
 	risk?: string | null;
+	/** Stable Work bucket in [0, 1), with the retuned policy share if configured. */
+	exploration?: { bucket: number; share?: number; random?: () => number };
 	/** The most recent earlier Attempt on this Work that did not succeed. */
 	lastFailure?: {
 		tool: string | null;
@@ -207,7 +227,10 @@ export function scoreRoutingChoices(input: {
 	const frontierFloor = needsFrontier(importance);
 	const explorationShare = frontierFloor
 		? 0
-		: ROUTING_EXPLORATION_SHARE[input.mode.mode];
+		: Math.min(
+				ROUTING_EXPLORATION_SHARE[input.mode.mode],
+				input.exploration?.share ?? 1,
+			);
 	const pooled = [...input.similar, ...(input.sameKind ?? [])].reduce(
 		(acc, row) => ({
 			n: acc.n + row.weightedAttempts,
@@ -270,7 +293,8 @@ export function scoreRoutingChoices(input: {
 		const { row, source } = outcomeFor(choice);
 		const n = row?.weightedAttempts ?? 0;
 		const s = row?.weightedVerified ?? 0;
-		const expectedSuccess = (s + PRIOR_ATTEMPTS * prior) / (n + PRIOR_ATTEMPTS);
+		const alpha = s + PRIOR_ATTEMPTS * prior;
+		const expectedSuccess = alpha / (n + PRIOR_ATTEMPTS);
 		const expectedCostUsd =
 			row && row.pricedAttempts > 0
 				? row.costMicros / row.pricedAttempts / 1_000_000
@@ -283,6 +307,8 @@ export function scoreRoutingChoices(input: {
 			(!frontierFloor || choice.frontier) &&
 			(escalate ? escalate.has(choice.key) : true);
 		return {
+			alpha,
+			beta: n - s + PRIOR_ATTEMPTS * (1 - prior),
 			key: choice.key,
 			tool: choice.tool,
 			model: choice.model,
@@ -318,16 +344,18 @@ export function scoreRoutingChoices(input: {
 		.map((choice) => choice.expectedCostUsd)
 		.filter((cost): cost is number => cost !== null);
 	const unknownCost = knownCosts.length ? Math.max(...knownCosts) : 0;
-	const choices: ScoredChoice[] = draft.map(({ capacityCost, ...choice }) => ({
-		...choice,
-		score:
-			Math.round(
-				(choice.expectedSuccess * value -
-					(choice.expectedCostUsd ?? unknownCost) -
-					capacityCost) *
-					1000,
-			) / 1000,
-	}));
+	const choices: ScoredChoice[] = draft.map(
+		({ alpha, beta, capacityCost, ...choice }) => ({
+			...choice,
+			score:
+				Math.round(
+					(choice.expectedSuccess * value -
+						(choice.expectedCostUsd ?? unknownCost) -
+						capacityCost) *
+						1000,
+				) / 1000,
+		}),
+	);
 	const byScore = (a: ScoredChoice, b: ScoredChoice) =>
 		b.score - a.score || b.expectedSuccess - a.expectedSuccess;
 	const eligible = choices.filter((choice) => choice.eligible);
@@ -348,6 +376,33 @@ export function scoreRoutingChoices(input: {
 			fallback: "no_frontier_choice",
 			summary: `No eligible frontier choice is offered for ${weighed}.`,
 		};
+	if (
+		(input.risk === "low" || input.risk === "medium") &&
+		input.exploration &&
+		input.exploration.bucket < explorationShare
+	) {
+		const random = input.exploration.random ?? Math.random;
+		let best = -Infinity;
+		let pick = eligible[0]!;
+		// Compare beta draws in log-odds space: log(Gamma(alpha)) - log(Gamma(beta)).
+		for (const [index, choice] of draft.entries()) {
+			if (!choice.eligible) continue;
+			const sampled =
+				sampleLogGamma(choice.alpha, random) -
+				sampleLogGamma(choice.beta, random);
+			if (sampled > best) {
+				best = sampled;
+				pick = choices[index]!;
+			}
+		}
+		return {
+			...base,
+			chosen: pick.key,
+			explored: true,
+			fallback: null,
+			summary: `Clef explored ${label(pick)} for ${importance} Work. It sampled verified success across ${eligible.length} eligible choices. Expected success ${percent(pick.expectedSuccess)} from ${pick.attempts} recorded attempts. Exploration share ${percent(explorationShare)}.`,
+		};
+	}
 	// A step up after a failure goes ahead on judgment when the stronger
 	// choice is not measured yet; otherwise only measured choices are picked.
 	const measured = eligible.filter((choice) => choice.measured);

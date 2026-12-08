@@ -188,6 +188,7 @@ export const RoutingScoreSchema = z.object({
 	successValueUsd: z.number().nonnegative(),
 	frontierFloor: z.boolean(),
 	explorationShare: z.number().min(0).max(1),
+	explored: z.literal(true).optional(),
 	chosen: z.string().nullable(),
 	fallback: z
 		.enum(["thin_data", "no_frontier_choice", "below_success_floor"])

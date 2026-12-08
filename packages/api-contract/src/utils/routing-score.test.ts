@@ -63,16 +63,19 @@ describe("scoreRoutingChoices", () => {
 			{ priority: "high", risk: "low" },
 			{ priority: "normal", risk: "high" },
 			{ priority: "urgent", risk: "low" },
+			{ priority: "normal", risk: "critical" },
 		]) {
 			const score = scoreRoutingChoices({
 				choices: [cheap, strong],
 				similar: [outcome(cheap, 20, 20, 0.1), outcome(strong, 20, 19, 3)],
 				sameKind: null,
 				mode: { mode: "economy", economySuccessFloor: 0.5 },
+				exploration: { bucket: 0 },
 				...work,
 			});
 			expect(score.chosen).toBe("strong");
 			expect(score.explorationShare).toBe(0);
+			expect(score.explored).toBeUndefined();
 			expect(score.choices.find((c) => c.key === "cheap")?.eligible).toBe(
 				false,
 			);
@@ -108,6 +111,34 @@ describe("scoreRoutingChoices", () => {
 		});
 		expect(score.chosen).toBe("cheap");
 		expect(score.choices[0]).toMatchObject({ source: "kind", attempts: 10 });
+	});
+
+	it("samples an unmeasured route within both the mode and policy shares", () => {
+		const input = {
+			choices: [cheap, strong],
+			similar: [outcome(cheap, 20, 1, 0.1)],
+			sameKind: null,
+			mode: adaptive,
+			risk: "low",
+		};
+		// A fixed draw makes the unmeasured route's success sample beat the
+		// measured route's sample. Regular scoring still picks the measured one.
+		const decide = (bucket: number, share: number) =>
+			scoreRoutingChoices({
+				...input,
+				exploration: { bucket, share, random: () => 0.25 },
+			});
+		expect(decide(0.04, 0.05)).toMatchObject({
+			chosen: "strong",
+			explored: true,
+			explorationShare: 0.05,
+		});
+		expect(decide(0.05, 0.05)).toMatchObject({ chosen: "cheap" });
+		expect(decide(0.11, 1)).toMatchObject({
+			chosen: "cheap",
+			explorationShare: 0.1,
+		});
+		expect(decide(0, 0).explored).toBeUndefined();
 	});
 
 	it("picks the best score and reports when measured choices miss the floor", () => {

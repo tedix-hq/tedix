@@ -638,6 +638,14 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			createdAt: finished,
 		},
 		{
+			// This ID is in the exploration cohort.
+			id: "routine-7",
+			orgId: ORG_1,
+			title: "Write a report",
+			admissionSpecRevision: "test",
+			createdAt: finished,
+		},
+		{
 			id: "high-priority-work",
 			orgId: ORG_1,
 			title: "Important task",
@@ -802,6 +810,24 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		executor: null,
 		reason: "thin_data",
 	});
+	const cold = {
+		title: "Write a report",
+		workItemId: "routine-7",
+		workKind: "research",
+		tools: [{ ...tools[0]!, menu: [tools[0]!.menu[0]!] }],
+	};
+	expect(await client(context).chooseTool(cold)).toMatchObject({
+		status: "ok",
+		decider: "Clef",
+		selectedModel: "codex/example",
+		scoring: { explored: true },
+	});
+	expect(
+		await client(context).chooseTool({ ...cold, shadow: true }),
+	).toMatchObject({
+		status: "unavailable",
+		reason: "thin_data",
+	});
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Write an important report",
@@ -870,9 +896,15 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(10);
+	expect(decisions).toHaveLength(11);
 	expect(decisions).toEqual(
 		expect.arrayContaining([
+			expect.objectContaining({
+				workItemId: "routine-7",
+				reason: expect.stringContaining(
+					"Clef explored thread-host codex/example",
+				),
+			}),
 			expect.objectContaining({
 				workItemId: "scorecard-work",
 				mode: "quality",

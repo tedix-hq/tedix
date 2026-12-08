@@ -70,6 +70,7 @@ async function outcomes(
 		tool: string;
 		succeeded: number;
 		failed: number;
+		decider?: "explore";
 		failureOutcome?: "expired";
 		failureSource?: "agent" | "runner" | "tedix";
 		agentTurnStarted?: boolean;
@@ -108,8 +109,8 @@ async function outcomes(
 			);
 			await engine.query(
 				`INSERT INTO work_attempt_outcomes
-					(id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,executor_type,executor_id,tool,model,effort,started_at,finished_at,wall_time_ms,outcome,metadata)
-					VALUES ($1,'org','w1',$2,1,'coding','low','tedi','w',$3,'m1','high',$4,$5,3600000,$6,$7)`,
+					(id,org_id,work_item_id,attempt_id,attempt_number,work_kind,risk_level,executor_type,executor_id,tool,model,effort,started_at,finished_at,wall_time_ms,outcome,metadata,decider)
+					VALUES ($1,'org','w1',$2,1,'coding','low','tedi','w',$3,'m1','high',$4,$5,3600000,$6,$7,$8)`,
 				[
 					`r${sequence}`,
 					`a${sequence}`,
@@ -118,6 +119,7 @@ async function outcomes(
 					row.attempt?.startedAt ?? "2026-11-20T11:00:00.000Z",
 					outcome,
 					JSON.stringify({ routing }),
+					row.decider ?? null,
 				],
 			);
 		}
@@ -125,7 +127,7 @@ async function outcomes(
 }
 
 describe("routing retune", () => {
-	it("reorders priors, prunes measured losers and logs the reasons", async () => {
+	it("uses explored outcomes to reorder priors, prune measured losers and retune the share", async () => {
 		const { db, engine, close } = await fixture();
 		try {
 			await appendRunnerPolicyRevision(db, {
@@ -146,7 +148,7 @@ describe("routing retune", () => {
 			});
 			await outcomes(engine, [
 				{ tool: "devin", succeeded: 1, failed: 11 },
-				{ tool: "codex", succeeded: 8, failed: 2 },
+				{ tool: "codex", succeeded: 8, failed: 2, decider: "explore" },
 			]);
 			const counts = await retuneOrgRouting(db, env, NOW);
 			expect(counts).toMatchObject({ orgs: 1, revised: 1 });

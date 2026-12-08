@@ -181,6 +181,7 @@ export const runnerRoutingPickSchema = z.strictObject({
 	model: z.string().min(1).max(240).nullable(),
 	effort: effortSchema.nullable(),
 	decider: z.enum(["Clef", "Jev"]),
+	explored: z.literal(true).optional(),
 	reason: z.string().min(1).max(500),
 });
 export type RunnerRoutingPick = z.infer<typeof runnerRoutingPickSchema>;
@@ -390,10 +391,10 @@ const routingPolicyFields = z.strictObject({
 	/** Legacy setting accepted for stored policies. A valid pick is used at any confidence. */
 	clefMinConfidence: z.number().min(0).max(1).optional(),
 	/**
-	 * Share of comparable low and medium risk tasks sent to a different
-	 * eligible agent than the rules' top pick, so every agent is measured on
-	 * the same kinds of work. Default 0.15; 0 turns exploration off. Never
-	 * applies to high or critical risk work or items pinned to one agent.
+	 * Exploration share for comparable low and medium risk tasks. Clef caps
+	 * it by the routing mode and uses the mode's share when unset. Rules
+	 * default to 0.15. Zero turns exploration off. High and critical risk
+	 * work and pinned settings are excluded.
 	 */
 	explorationShare: z.number().min(0).max(1).optional(),
 	opencodeModel: z

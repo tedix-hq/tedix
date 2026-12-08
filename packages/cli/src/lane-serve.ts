@@ -8929,6 +8929,9 @@ export class LaneDispatcher {
 			model: settings?.model ?? null,
 			effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
 			decider,
+			...(decider === "Clef" && answer.scoring?.explored
+				? { explored: true }
+				: {}),
 			reason,
 		};
 		const choice = {
@@ -9691,7 +9694,9 @@ export class LaneDispatcher {
 				}),
 				...(selection.exploration
 					? { exploration: selection.exploration }
-					: {}),
+					: chosen.pick?.explored
+						? { exploration: { decider: "Clef" } }
+						: {}),
 				clef,
 			};
 			const hosted = hostedAgentAdapters.get(executor);
