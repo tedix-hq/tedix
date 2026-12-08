@@ -44,6 +44,7 @@ const state = {
 let recoveredThread: any;
 mock.module("chat", () => ({
 	Chat: FakeChat,
+	ConsoleLogger: class {},
 	ThreadImpl: { fromJSON: () => recoveredThread },
 }));
 mock.module("@chat-adapter/telegram", () => ({

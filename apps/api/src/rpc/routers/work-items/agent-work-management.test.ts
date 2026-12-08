@@ -125,6 +125,7 @@ async function fixture({
 	});
 	const context = {
 		db,
+		env: { ENVIRONMENT: "test" },
 		organizationId: "org",
 		authType: "service-binding",
 		headers: new Headers(),

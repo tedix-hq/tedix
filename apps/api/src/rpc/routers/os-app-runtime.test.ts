@@ -9,14 +9,7 @@ import { getOsGadgetCode } from "@tedix/db/queries/os-workspaces/gadgets";
 import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import { createRouterClient } from "@orpc/server";
 import { appRuntimeCodeDigest } from "@tedix/api-contract/utils/app-runtime";
-import {
-	APP_SOURCE_VALIDATION_VERSION,
-	APP_SOURCE_VALIDATION_VERSION_HEADER,
-} from "@tedix/api-contract/schemas/os-app-runtime";
-import {
-	AppSourceValidationError,
-	validateAppModuleSyntax,
-} from "@tedix/api-contract/utils/app-source-validation";
+import { validateAppSourceFixture } from "../../../test/app-source-validation-fixture";
 import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -167,23 +160,7 @@ async function fixture(
 		createdById: "user-1",
 	});
 	const fetch = vi.fn(async (_request: Request) => Response.json({ count: 1 }));
-	const validateFetch = vi.fn(async (request: Request) => {
-		const { files, syntaxVersion } = (await request.json()) as {
-			files: Record<string, string>;
-			syntaxVersion: number;
-		};
-		expect(syntaxVersion).toBe(APP_SOURCE_VALIDATION_VERSION);
-		const headers = {
-			[APP_SOURCE_VALIDATION_VERSION_HEADER]: String(syntaxVersion),
-		};
-		try {
-			validateAppModuleSyntax(files);
-		} catch (error) {
-			if (!(error instanceof AppSourceValidationError)) throw error;
-			return new Response(error.message, { status: 400, headers });
-		}
-		return Response.json({ valid: true }, { headers });
-	});
+	const validateFetch = vi.fn(validateAppSourceFixture);
 	const env = {
 		ENVIRONMENT: "test",
 		OS_URL: "https://os.example.test",

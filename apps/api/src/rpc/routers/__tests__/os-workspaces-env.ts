@@ -73,6 +73,7 @@ import { schemaDdl } from "@tedix/db/test/schema-ddl";
 // against the real producer rather than a hand-copied constant.
 import { bindTestContexts } from "../../test-context";
 import { osWorkspacesContractRouter } from "../os-workspaces";
+import { validateAppSourceFixture } from "../../../../test/app-source-validation-fixture";
 import { workspaceOutputFixture } from "../../../../test/workspace-output-fixture";
 
 const outputStores = new WeakMap<
@@ -151,7 +152,12 @@ export function createEnv(
 		SECRETS_MASTER_KEY: "test-gadget-export-secret",
 		AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
 		TEDIX_BILLING_SETTLEMENT_MODE: "external",
-		TEDI_SERVICE: { fetch: async () => Response.json({ closed: true }) },
+		TEDI_SERVICE: {
+			fetch: async (request: Request) =>
+				new URL(request.url).pathname === "/__internal/workspace-app/validate"
+					? validateAppSourceFixture(request)
+					: Response.json({ closed: true }),
+		},
 		DB: createD1Facade(sqlite),
 		WORKSPACE_RUNTIME: outputStore.runtime,
 	} as unknown as CloudflareEnv;
