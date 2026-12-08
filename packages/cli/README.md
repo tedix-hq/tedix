@@ -1040,13 +1040,13 @@ Long sleep/wake gaps and stopped children are recorded as interruptions. The old
 Attempt must be settled or canonically expired before fresh admission. Dead runs
 are reconciled against their exact canonical Attempt. Expired orphan process groups
 are stopped only when their saved OS start identity and native session still match;
-other live groups keep running. Cleanup removes only clean, merged worktrees using ordinary
-Git worktree removal; dirty and unverified work stays retained. Once a run
-settles, its checkout is removed as soon as every commit is on `origin/main`.
-A checkout with a live Attempt or with unpushed commits is never removed,
-even when the dispatcher has recorded their SHAs on Work. Each runner keeps `runs/` under a
+other live groups keep running. Once a run settles and proof collection ends,
+the dispatcher reclaims its checkout even while unrelated cleanup is in progress.
+It saves unpushed commits and unfinished changes in a Git recovery ref first.
+The runner holds new Work when its disk has less than 150 GB free and rechecks
+before requesting an Attempt. Each runner manages `runs/` with a
 retained-checkout cap, evicting the oldest removable checkouts first; the cap
-defaults to 10 GB and `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB`
+defaults to 10 GiB and `--checkout-cap-gb` or `TEDIX_LANE_CHECKOUT_CAP_GB`
 changes it. On start and every ten minutes the dispatcher sweeps every
 settled run instead of reclaiming one per pass, then enforces the cap. A
 removed run keeps its receipt JSON and its surviving run directory moves to
@@ -1055,8 +1055,8 @@ The sweep stays cheap on a runner with many retained runs: a finished run's
 size is measured once and again only when its directory or receipt changes
 (a run in progress, or one too large to measure in time, at most hourly), and
 a checkout whose removal was refused is tried again after 10 minutes, then 20,
-doubling up to 2 hours. A checkout an earlier retry left beside the current
-one is removed under the same rules.
+doubling up to 2 hours. Checkouts left by a retry or interrupted provisioning
+follow the same cleanup rules. Live and protected runs can put usage above the cap.
 Above the cap, a checkout idle for an hour that still holds work is removed
 after its commits and uncommitted files are saved in the source repository
 under `refs/lane-evicted/<run>/<checkout>`; a leftover folder Git no longer

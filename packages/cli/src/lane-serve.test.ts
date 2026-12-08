@@ -13407,11 +13407,13 @@ it("holds new admissions on low disk and still reclaims checkouts", async () => 
 	expect(events.filter((e) => e.verb === "list")).toHaveLength(1);
 });
 
-it("keeps polling and picking up unrelated work while a large worktree is removed", async () => {
-	const { dispatcher, dir, items, control, releases } = fixture();
-	const ready = items.splice(0);
+it("reclaims each settled run through an hour of pickup while an older checkout is still being removed", async () => {
+	const { restart, dir, items, deps, releases } = fixture();
+	items.splice(0);
+	const startedAt = Date.now();
+	const clock = spyOn(Date, "now").mockReturnValue(startedAt);
 	const old = item(99);
-	const repo = join(dir, "runs", "old", "repo");
+	const repo = join(dir, "runs", `${old.id}-${old.version}`, "repo");
 	mkdirSync(repo, { recursive: true });
 	writeFileSync(
 		join(dir, `${old.id}-2.json`),
@@ -13424,21 +13426,57 @@ it("keeps polling and picking up unrelated work while a large worktree is remove
 		}),
 	);
 	let finish!: (value: boolean) => void;
-	control.cleanupWait = new Promise<boolean>((resolve) => {
+	const oldCleanup = new Promise<boolean>((resolve) => {
 		finish = resolve;
 	});
-	await dispatcher.tick();
-	expect(control.cleanups).toBe(1);
-	items.push(ready[0]!);
+	const cleanup = spyOn(deps, "cleanup").mockImplementation(
+		async (_source, destination) => {
+			if (destination === repo) return oldCleanup;
+			rmSync(destination, { recursive: true, force: true });
+			return true;
+		},
+	);
+	const dispatcher = restart();
 	try {
 		await dispatcher.tick();
-		await until(() => releases.length === 1);
-		expect(control.cleanups).toBe(1);
+		expect(cleanup).toHaveBeenCalledTimes(1);
+		for (let minute = 10; minute <= 60; minute += 10) {
+			clock.mockReturnValue(startedAt + minute * 60_000);
+			const ready = item(minute);
+			items.splice(0, items.length, ready);
+			const run = join(dir, "runs", `${ready.id}-${ready.version}`);
+			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			expect(existsSync(run)).toBe(true);
+			releases.shift()!();
+			await until(() => !existsSync(run));
+			expect(readdirSync(join(dir, "runs"))).toEqual([basename(dirname(repo))]);
+		}
 	} finally {
 		finish(false);
 		for (const release of releases) release();
 		await dispatcher.drain();
+		clock.mockRestore();
 	}
+});
+
+it("holds an admission if preparing the checkout crosses the free disk floor", async () => {
+	const { restart, dir, items, deps, control, events } = fixture();
+	items.splice(1);
+	const install = deps.installDependencies!;
+	deps.installDependencies = async (repo) => {
+		await install(repo);
+		control.freeDiskBytes = MIN_FREE_DISK_BYTES - 1;
+	};
+	const dispatcher = restart();
+	await dispatcher.tick();
+	await dispatcher.drain();
+	expect(
+		events.some((event) => event.verb === "start" && event.args[4] === "work"),
+	).toBe(false);
+	expect(readFileSync(join(dir, "dispatcher.log"), "utf8")).toContain(
+		`At least ${MIN_FREE_DISK_BYTES / 1e9} GB of free disk space is required`,
+	);
 });
 
 it("detects a live process inside a landed worktree independently of its receipt", async () => {
@@ -13818,7 +13856,7 @@ it("removes stale recovery folders and says when the cap cannot be met", async (
 	expect(log).toContain("refused: it still has a checkout inside");
 });
 
-it("archives a run whose checkout is already gone and evicts the sibling an earlier try left", async () => {
+it("archives a run whose checkout is gone and evicts an abandoned staging worktree without losing its commit", async () => {
 	const { repo: source, git } = gitFixture(true);
 	const f = fixture({ capBytes: 1 });
 	f.items.splice(0);
@@ -13845,7 +13883,8 @@ it("archives a run whose checkout is already gone and evicts the sibling an earl
 	// A retry moved to `repo-2`, which is gone; the first checkout still
 	// holds a commit and a registration that was pruned.
 	const run = join(f.dir, "runs", `${item(2).id}-2`);
-	const sibling = join(run, "repo");
+	const stageName = "lane-d1a20b01-5862-4039-91d7-fd0d68f51e44";
+	const sibling = join(run, stageName);
 	git(["worktree", "add", "--detach", sibling]);
 	git(
 		["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "finished"],
@@ -13875,9 +13914,9 @@ it("archives a run whose checkout is already gone and evicts the sibling an earl
 	await dispatcher.drain();
 	expect(existsSync(emptied)).toBe(false);
 	expect(existsSync(run)).toBe(false);
-	expect(git(["rev-parse", `refs/lane-evicted/${item(2).id}-2/repo`])).toBe(
-		sha,
-	);
+	expect(
+		git(["rev-parse", `refs/lane-evicted/${item(2).id}-2/${stageName}`]),
+	).toBe(sha);
 	const log = readFileSync(join(f.dir, "dispatcher.log"), "utf8");
 	expect(log).not.toContain("git cannot read the checkout");
 	expect(log).not.toContain('"event":"checkout-held"');

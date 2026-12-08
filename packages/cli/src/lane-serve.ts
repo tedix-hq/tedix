@@ -1185,6 +1185,9 @@ const RUNS_SWEEP_INTERVAL_MS = 10 * 60_000;
  * which is a UUID and can never equal this.
  */
 const RUNS_SWEEP_KEY = "runs-sweep";
+// Provisioning locks a UUID-named worktree before moving it into place.
+const RUN_CHECKOUT_NAME =
+	/^(?:repo(?:-\d+)?|lane-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
 /**
  * A checkout whose cleanup was refused is tried again after this long, and
  * each further refusal doubles the wait up to the ceiling. A refusal rarely
@@ -4519,6 +4522,7 @@ export class LaneDispatcher {
 	private cleanupAfter = new Map<string, { at: number; tries: number }>();
 	private maintenance = new Map<string, Promise<void>>();
 	private runsSweptAt = 0;
+	private runsSweepChanged?: Set<string>;
 	/** Measured run directory sizes, kept across restarts in `run-sizes.state`. */
 	private runSizes: Record<
 		string,
@@ -5037,6 +5041,7 @@ export class LaneDispatcher {
 		}
 		writeFileSync(`${path}.tmp`, JSON.stringify(receipt), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
+		this.runsSweepChanged?.add(receipt.itemId);
 		if (receipt.held && !previouslyHeld)
 			recordDispatcherReliability(this.directory, {
 				id: `${receipt.itemId}:${receipt.version}`,
@@ -6476,11 +6481,12 @@ export class LaneDispatcher {
 			Date.now() - this.runsSweptAt >= RUNS_SWEEP_INTERVAL_MS
 		) {
 			this.runsSweptAt = Date.now();
-			const task = this.sweepRuns(retained)
+			const task = this.sweepRuns()
 				.catch((error) =>
 					this.log("runs-sweep-deferred", undefined, String(error)),
 				)
 				.finally(() => {
+					this.runsSweepChanged = undefined;
 					this.maintenance.delete(RUNS_SWEEP_KEY);
 					// The interval runs from the end of a sweep, so a slow sweep is
 					// not followed at once by the next.
@@ -6495,6 +6501,7 @@ export class LaneDispatcher {
 			if (
 				!["settled", "deferred", "failed"].includes(row.phase) ||
 				this.running.has(row.itemId) ||
+				blockers.has(row.itemId) ||
 				!row.repo ||
 				!existsSync(row.repo) ||
 				!this.cleanupDue(row.repo)
@@ -6503,7 +6510,7 @@ export class LaneDispatcher {
 			this.scheduleCleanup(row);
 			break;
 		}
-		if (!this.maintenance.size) this.reclaimOrphanRun(retained);
+		if (!this.maintenance.size) this.reclaimOrphanRun(retained, blockers);
 		const hasCapacity = !this.preparing.size;
 		const idle = {
 			observedAt: new Date().toISOString(),
@@ -6782,7 +6789,10 @@ export class LaneDispatcher {
 	 * revision bump or a lost receipt leaves the earlier checkout behind, and
 	 * the receipt-driven cleanup above never visits it.
 	 */
-	private reclaimOrphanRun(retained: Receipt[]) {
+	private reclaimOrphanRun(
+		retained: Receipt[],
+		blockers: ReadonlyMap<string, string>,
+	) {
 		const runs = join(this.directory, "runs");
 		const names = this.runDirectories(runs);
 		const { referenced, receipted } = this.runReferences(retained);
@@ -6791,14 +6801,16 @@ export class LaneDispatcher {
 			const run = join(runs, name);
 			const itemId = name.slice(0, 36);
 			if (
+				blockers.has(itemId) ||
 				!this.orphanRun(name, itemId, run, receipted, referenced) ||
 				!this.cleanupDue(run)
 			)
 				continue;
-			const task = this.cleanupOrphanRun(run, itemId)
-				.catch((error) => this.log("cleanup-deferred", itemId, String(error)))
-				.finally(() => this.maintenance.delete(itemId));
-			this.maintenance.set(itemId, task);
+			this.trackCleanup(itemId, () =>
+				this.cleanupOrphanRun(run, itemId).catch((error) =>
+					this.log("cleanup-deferred", itemId, String(error)),
+				),
+			);
 			break;
 		}
 	}
@@ -6810,7 +6822,7 @@ export class LaneDispatcher {
 	) {
 		let kept = false;
 		for (const name of readdirSync(run)) {
-			if (!name.startsWith("repo")) continue;
+			if (!RUN_CHECKOUT_NAME.test(name) && !name.startsWith("repo")) continue;
 			// A dispatch that began after this run looked orphaned provisions
 			// its checkout here; keep the directory for it.
 			if (this.running.has(itemId) || this.preparing.has(itemId)) return;
@@ -6852,7 +6864,7 @@ export class LaneDispatcher {
 			if (this.running.has(itemId) || this.preparing.has(itemId)) return;
 			const repo = join(run, name);
 			if (
-				!/^repo(-\d+)?$/.test(name) ||
+				!RUN_CHECKOUT_NAME.test(name) ||
 				referenced.includes(resolve(repo)) ||
 				!this.cleanupDue(evict ? `evict:${repo}` : repo)
 			)
@@ -6880,7 +6892,9 @@ export class LaneDispatcher {
 	private archiveEmptiedRun(run: string, itemId: string) {
 		if (
 			!existsSync(run) ||
-			readdirSync(run).some((name) => name.startsWith("repo"))
+			readdirSync(run).some(
+				(name) => name.startsWith("repo") || RUN_CHECKOUT_NAME.test(name),
+			)
 		)
 			return;
 		const archive = join(this.directory, "archive");
@@ -6937,7 +6951,10 @@ export class LaneDispatcher {
 	 * sequential; each candidate keeps the retry backoff the per-pass cleanup
 	 * uses.
 	 */
-	private async sweepRuns(retained: Receipt[]) {
+	private async sweepRuns() {
+		const { receipts: retained, blockers } = this.scanReceipts();
+		// A sweep can outlast an entire run. Defer receipts changed since the snapshot.
+		const changed = (this.runsSweepChanged = new Set());
 		const runs = join(this.directory, "runs");
 		for (const row of retained) {
 			if (this.stopping) return;
@@ -6947,12 +6964,15 @@ export class LaneDispatcher {
 				!existsSync(dirname(row.repo)) ||
 				this.running.has(row.itemId) ||
 				this.preparing.has(row.itemId) ||
+				this.maintenance.has(row.itemId) ||
+				blockers.has(row.itemId) ||
+				changed.has(row.itemId) ||
 				!this.checkoutCleanupReady(row) ||
 				!this.cleanupDue(row.repo)
 			)
 				continue;
 			try {
-				await this.cleanupWorktree(row);
+				await this.trackCleanup(row.itemId, () => this.cleanupWorktree(row));
 			} catch (error) {
 				this.log("cleanup-deferred", row.itemId, String(error));
 			}
@@ -6962,18 +6982,35 @@ export class LaneDispatcher {
 			if (this.stopping) return;
 			const run = join(runs, name);
 			const itemId = name.slice(0, 36);
+			if (
+				this.running.has(itemId) ||
+				this.preparing.has(itemId) ||
+				this.maintenance.has(itemId) ||
+				blockers.has(itemId) ||
+				changed.has(itemId)
+			)
+				continue;
+			const orphan = this.orphanRun(name, itemId, run, receipted, referenced);
 			try {
-				await this.removeStaleRecoveries(run, itemId);
-				if (!this.orphanRun(name, itemId, run, receipted, referenced))
-					await this.cleanupUnreferencedCheckouts(run, itemId, referenced);
-				else if (this.cleanupDue(run)) await this.cleanupOrphanRun(run, itemId);
+				await this.trackCleanup(itemId, async () => {
+					await this.removeStaleRecoveries(run, itemId);
+					if (orphan) {
+						if (this.cleanupDue(run)) await this.cleanupOrphanRun(run, itemId);
+					} else {
+						await this.cleanupUnreferencedCheckouts(run, itemId, referenced);
+					}
+				});
 			} catch (error) {
 				this.log("cleanup-deferred", itemId, String(error));
 			}
 		}
-		await this.enforceCheckoutCap(retained);
+		await this.enforceCheckoutCap(retained, blockers, changed);
 		await this.trimArchive();
-		this.pruneOldReceipts(retained);
+		this.pruneOldReceipts(
+			retained.filter(
+				(row) => !blockers.has(row.itemId) && !changed.has(row.itemId),
+			),
+		);
 	}
 	private pruneOldReceipts(retained: Receipt[]) {
 		const latestVersions = new Map<string, number>();
@@ -7077,10 +7114,14 @@ export class LaneDispatcher {
 	/**
 	 * Keeps `runs/` under the configured cap by evicting the oldest removable
 	 * checkouts first. Runs a receipt still protects, live process groups and
-	 * checkouts with unpushed commits count toward the total but are
-	 * never evicted, so a runner may stay over the cap until they finish.
+	 * checkouts with unpushed commits count toward the total. Protected
+	 * checkouts can keep usage above the cap until they are safe to remove.
 	 */
-	private async enforceCheckoutCap(retained: Receipt[]) {
+	private async enforceCheckoutCap(
+		retained: Receipt[],
+		blockers: ReadonlyMap<string, string>,
+		changed: ReadonlySet<string>,
+	) {
 		const cap =
 			this.options.checkoutCapBytes ?? DEFAULT_LANE_CHECKOUT_CAP_BYTES;
 		const runs = join(this.directory, "runs");
@@ -7125,8 +7166,14 @@ export class LaneDispatcher {
 				this.log("run-size-deferred", name.slice(0, 36), String(error));
 				continue;
 			}
+			// A terminal cleanup can archive this folder during measurement.
+			if (!existsSync(run)) continue;
 			total += size;
 			const itemId = name.slice(0, 36);
+			if (blockers.has(itemId)) {
+				hold(name, itemId, "protected: receipt needs repair");
+				continue;
+			}
 			if (row) {
 				if (!this.checkoutCleanupReady(row, true)) {
 					hold(
@@ -7174,7 +7221,7 @@ export class LaneDispatcher {
 						(repo) =>
 							repo === resolve(run) || repo.startsWith(resolve(run) + sep),
 					) &&
-					readdirSync(run).some((entry) => /^repo(-\d+)?$/.test(entry));
+					readdirSync(run).some((entry) => RUN_CHECKOUT_NAME.test(entry));
 				if (!stray)
 					hold(name, itemId, "protected: a live run or receipt refers to it");
 				else
@@ -7222,6 +7269,13 @@ export class LaneDispatcher {
 		candidates.sort((a, b) => a.at - b.at);
 		for (const candidate of candidates) {
 			if (this.stopping || total <= cap) break;
+			if (
+				this.running.has(candidate.itemId) ||
+				this.preparing.has(candidate.itemId) ||
+				this.maintenance.has(candidate.itemId) ||
+				changed.has(candidate.itemId)
+			)
+				continue;
 			// An eviction that was refused is not tried again until its backoff
 			// ends. The backoff is its own: the ordinary cleanup above visits the
 			// same checkout first on every sweep, and sharing one booking meant
@@ -7236,8 +7290,10 @@ export class LaneDispatcher {
 				continue;
 			}
 			try {
-				await candidate.remove((reason) =>
-					hold(candidate.name, candidate.itemId, `refused: ${reason}`),
+				await this.trackCleanup(candidate.itemId, () =>
+					candidate.remove((reason) =>
+						hold(candidate.name, candidate.itemId, `refused: ${reason}`),
+					),
 				);
 			} catch (error) {
 				hold(candidate.name, candidate.itemId, `failed: ${String(error)}`);
@@ -9204,6 +9260,7 @@ export class LaneDispatcher {
 		previous?: Receipt,
 		adopt?: WorkAttempt,
 	) {
+		if (this.maintenance.has(candidate.id)) return;
 		const diskHold = !adopt && this.diskHoldReason();
 		if (diskHold) {
 			this.log("disk-low", candidate.id, diskHold);
@@ -12537,13 +12594,17 @@ ${message.body}`,
 		}
 	}
 	private scheduleCleanup(receipt: Receipt, ownRun = false) {
-		if (this.maintenance.size) return;
-		const task = this.cleanupWorktree(receipt, { ownRun })
-			.catch((error) =>
+		if (this.maintenance.has(receipt.itemId)) return;
+		this.trackCleanup(receipt.itemId, () =>
+			this.cleanupWorktree(receipt, { ownRun }).catch((error) =>
 				this.log("cleanup-deferred", receipt.itemId, String(error)),
-			)
-			.finally(() => this.maintenance.delete(receipt.itemId));
-		this.maintenance.set(receipt.itemId, task);
+			),
+		);
+	}
+	private trackCleanup(itemId: string, cleanup: () => Promise<void>) {
+		const task = cleanup().finally(() => this.maintenance.delete(itemId));
+		this.maintenance.set(itemId, task);
+		return task;
 	}
 	/**
 	 * A runner whose folder is no Git repository gives every task an empty
