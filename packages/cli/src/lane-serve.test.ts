@@ -7962,17 +7962,8 @@ describe("dispatcher admission", () => {
 	] as const)(
 		"runs the %s rung Clef picked and names it on the Attempt",
 		async (rung, brief, raisesReview) => {
-			const {
-				restart,
-				deps,
-				items,
-				events,
-				dir,
-				config,
-				releases,
-				control,
-				recalls,
-			} = fixture();
+			const { restart, deps, items, events, dir, config, releases, recalls } =
+				fixture();
 			items.splice(1);
 			items[0]!.priority = "high";
 			items[0]!.reviewPolicy = "none";
@@ -8011,13 +8002,13 @@ describe("dispatcher admission", () => {
 							summary: `${rung} rung summary`,
 						},
 					} as T;
+				// Kept out of the Work read: a pick that keeps the assigned tool
+				// launches in the same pass, before any read could return it.
 				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
-					control.comments.push({
-						body: args.at(-1)!,
-						createdAt: new Date().toISOString(),
-					});
+					posted.push(args.at(-1)!);
 				return cli<T>(args, env);
 			};
+			const posted: string[] = [];
 			const dispatcher = restart();
 			await dispatcher.tick();
 			await until(() => releases.length === 1);
@@ -8029,7 +8020,7 @@ describe("dispatcher admission", () => {
 			)?.routing;
 			expect(routing?.rung).toBe(rung);
 			expect(routing?.reviewPolicy).toBe(raisesReview ? "check" : undefined);
-			expect(control.comments.at(-1)?.body).toContain(`"rung":"${rung}"`);
+			expect(posted.at(-1)).toContain(`"rung":"${rung}"`);
 			const settle = events.find((event) => event.verb === "settle");
 			expect(settle?.args.includes("--review-policy")).toBe(raisesReview);
 			expect(recalls.at(-1)?.brief).toContain(brief);

@@ -4673,6 +4673,15 @@ export class LaneDispatcher {
 	>();
 	/** Work revisions whose tool was already decided by Clef or the rules. */
 	private toolChoices?: Map<string, unknown>;
+	/**
+	 * The Runner choice comment this runner last posted for each Work Item. A
+	 * pick that keeps the assigned tool launches in the same pass, from a Work
+	 * read taken before the comment existed.
+	 */
+	private postedChoices = new Map<
+		string,
+		Pick<WorkItemComment, "body" | "createdAt">
+	>();
 	private routingHolds?: Map<string, RoutingHold>;
 	/** Work revisions already told that every tool for them is unavailable. */
 	private limitNotes?: Set<string>;
@@ -9298,22 +9307,24 @@ export class LaneDispatcher {
 		}
 
 		const note = `${detail} ${receiptLine}${refusedMove ? ` ${refusedMove.reason}` : ""}`;
-		const body = `${note}\nRunner choice: ${JSON.stringify({ ...answer, ...receipt })}`;
+		const full = `${note}\nRunner choice: ${JSON.stringify({ ...answer, ...receipt })}`;
 		// Before admission there is no Attempt to preserve oversized comment text.
-		await this.call([
-			"work",
-			"comment",
-			item.id,
-			"--body",
-			body.length <= 10_000
-				? body
+		const body =
+			full.length <= 10_000
+				? full
 				: `${note}\nRunner choice: ${JSON.stringify({
 						...receipt,
 						routingMode: answer.routingMode,
 						confidence: answer.confidence,
 						selectionConfidence: answer.selectionConfidence,
-					})}`,
-		]).catch((error) => this.log("pick-note-failed", item.id, String(error)));
+					})}`;
+		this.postedChoices.delete(item.id);
+		this.postedChoices.set(item.id, { body, createdAt: receipt.at });
+		if (this.postedChoices.size > 200)
+			this.postedChoices.delete(this.postedChoices.keys().next().value!);
+		await this.call(["work", "comment", item.id, "--body", body]).catch(
+			(error) => this.log("pick-note-failed", item.id, String(error)),
+		);
 		this.log(
 			"tool-choice",
 			item.id,
@@ -10092,8 +10103,9 @@ export class LaneDispatcher {
 					`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
 				);
 			receipt.model = selection.model;
+			const posted = this.postedChoices.get(item.id);
 			const clef = runnerChoice(
-				detail.comments ?? [],
+				[...(detail.comments ?? []), ...(posted ? [posted] : [])],
 				item.version,
 				failedAttemptId,
 			);
@@ -10105,11 +10117,13 @@ export class LaneDispatcher {
 				selection.options?.effort ??
 				selection.effort ??
 				null;
-			// The important-Work ladder rung Clef picked this route on.
-			const rung =
-				chosen.pick && isRecord(clef?.scoring)
-					? RoutingRungSchema.safeParse(clef.scoring.rung).data
-					: undefined;
+			// The important-Work ladder rung Clef picked this route on. A
+			// shortened receipt keeps the rung but drops the scoring.
+			const rung = chosen.pick
+				? RoutingRungSchema.safeParse(
+						clef?.rung ?? (isRecord(clef?.scoring) ? clef.scoring.rung : null),
+					).data
+				: undefined;
 			receipt.routing = (adopted && previous?.routing) || {
 				at: new Date().toISOString(),
 				rule: selection.rule,

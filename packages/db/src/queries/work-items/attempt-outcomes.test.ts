@@ -927,5 +927,23 @@ describe("attempt outcome records", () => {
 				})
 			)[0],
 		).toMatchObject({ provider: "opencode-team/azure" });
+		// An Attempt saved without its ladder rung takes it from the Clef
+		// decision it recorded, so the ladder does not repeat that rung. A Jev
+		// decision's scoring rung is not what the Attempt ran on.
+		sqlite.exec(`INSERT INTO routing_decisions
+			(id,organization_id,mode,mode_source,status,offered,model,latency_ms,decider,detail,created_at) VALUES
+			('clef-pick','org','adaptive','default','ok','[]','clef/score-v1',1,'Clef','{"scoring":{"rung":"reviewer"}}','${NOW}'),
+			('jev-pick','org','adaptive','default','ok','[]','jev',1,'Jev','{"scoring":{"rung":"split"}}','${NOW}');
+			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.decisionId','clef-pick') WHERE id='r2';
+			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.decisionId','jev-pick') WHERE id='r1'`);
+		expect(
+			(
+				await listWorkAttemptSettings(db, {
+					orgId: "org",
+					workItemId: "w1",
+					latestOnly: false,
+				})
+			).map((row) => row.rung),
+		).toEqual(["reviewer", null]);
 	});
 });

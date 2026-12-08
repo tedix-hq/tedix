@@ -61,6 +61,7 @@ import {
 	workBudgetReservations as d1WorkBudgetReservations,
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
+import { routingDecisions as d1RoutingDecisions } from "../../schema/routing-mode";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
@@ -1201,6 +1202,7 @@ export async function listWorkAttemptSettings(
 	params: { orgId: string; workItemId: string; latestOnly: boolean },
 ) {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const decisions = coreTable(db, d1RoutingDecisions);
 	const query = db
 		.select({
 			outcome: outcomes.outcome,
@@ -1213,12 +1215,30 @@ export async function listWorkAttemptSettings(
 			>`${jsonRead(db, outcomes.metadata, ["routing", "providerKey"])}`.as(
 				"wao_provider_key",
 			),
-			// The routing ladder rung the Attempt ran on, if any.
-			rung: sql<
-				string | null
-			>`${jsonRead(db, outcomes.metadata, ["routing", "rung"])}`.as("wao_rung"),
+			// The routing ladder rung the Attempt ran on, if any. Runners that
+			// launched before reading Clef's receipt saved no rung, so fall back
+			// to the Clef decision the Attempt recorded.
+			rung: sql<string | null>`COALESCE(${jsonRead(db, outcomes.metadata, [
+				"routing",
+				"rung",
+			])}, ${jsonRead(db, outcomes.metadata, ["routing", "clef", "rung"])}, ${jsonRead(
+				db,
+				decisions.detail,
+				["scoring", "rung"],
+			)})`.as("wao_rung"),
 		})
 		.from(outcomes)
+		.leftJoin(
+			decisions,
+			and(
+				eq(decisions.organizationId, outcomes.orgId),
+				eq(
+					decisions.id,
+					jsonRead(db, outcomes.metadata, ["routing", "decisionId"]),
+				),
+				eq(decisions.decider, "Clef"),
+			),
+		)
 		.where(
 			and(
 				eq(outcomes.orgId, params.orgId),
