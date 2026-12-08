@@ -86,6 +86,7 @@ describe("runCaptureHealthHeartbeat", () => {
 				counts: { turns: 0, drafts: 1, lessons: 3 },
 			},
 		});
+		expect(params.subject).not.toContain("tedix setup");
 		expect(params.prompt).toContain("0 turns · 1 drafts · 3 lessons");
 		expect(params.metadata.reason).toContain(
 			"No verified active agent session",

@@ -90,10 +90,20 @@ export function useWorkPrincipalNames(organizationId?: string) {
 }
 
 /** A person, tedi or agent by name and avatar; a raw id is never shown. */
-export function OperationActor({ type, id }: { type: string; id: string }) {
+export function OperationActor({
+	type,
+	id,
+	name,
+}: {
+	type: string;
+	id: string;
+	name?: string;
+}) {
 	const directory = useContext(WorkActorDirectoryContext);
 	const actor = { type, id };
-	const fallback = `Unknown ${type === "tedi" ? "tedi" : type === "user" ? "person" : "agent"}`;
+	const fallback =
+		name ??
+		`Unknown ${type === "tedi" ? "tedi" : type === "user" ? "person" : "agent"}`;
 	const resolved = resolveWorkActor(actor, fallback, directory);
 	return (
 		<span className="inline-flex min-w-0 max-w-full items-center gap-2">

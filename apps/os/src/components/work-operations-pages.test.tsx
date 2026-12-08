@@ -202,16 +202,15 @@ describe("Needs you now", () => {
 		});
 	});
 
-	it("shows urgent open requests above the assigned list only in the inbox", async () => {
+	it("shows urgent requests once and separates expired requests in the inbox", async () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
 		});
-		client.setQueryData(workInteractionsQueryOptions().queryKey, emptyPage);
 		client.setQueryData(
 			workInteractionsQueryOptions(undefined, "outbox").queryKey,
 			emptyPage,
 		);
-		client.setQueryData(workUrgentInteractionsQueryOptions().queryKey, {
+		const urgentPage = {
 			...emptyPage,
 			data: [
 				{
@@ -222,7 +221,7 @@ describe("Needs you now", () => {
 						caseId: null,
 						projectId: "33333333-3333-4333-8333-333333333333",
 						creatorSessionId: null,
-						state: "open",
+						state: "open" as const,
 						requestedAt: "2026-10-03T14:00:00Z",
 						dueAt: null,
 						expiresAt: null,
@@ -239,19 +238,58 @@ describe("Needs you now", () => {
 							},
 						},
 						subject: "acme-app · claude-code waiting: **deploy failed**",
-						kind: "question",
+						kind: "question" as const,
 						version: 1,
-						creatorType: "user",
+						creatorType: "user" as const,
 						creatorId: "user-1",
-						requestedFromType: "user",
+						requestedFromType: "user" as const,
 						requestedFromId: "user-1",
 						prompt: "The deploy failed.",
 					},
-					effectiveState: "open",
+					effectiveState: "open" as const,
 					canRespond: true,
 					canCancel: false,
 					workItem: null,
 					responseCount: 0,
+				},
+			],
+		};
+		const [urgent] = urgentPage.data;
+		const captureAlert = {
+			...urgent!,
+			request: {
+				...urgent!.request,
+				id: "capture-alert",
+				subject:
+					"Tedix captured nothing in 24 h — capture may be broken; run tedix setup agents context show",
+				prompt: "Run tedix setup agents context show",
+				creatorType: "system" as const,
+				creatorId: "tedix",
+				metadata: {
+					schema: "tedix.capture-health.v1",
+					triage: { urgency: "now" },
+				},
+			},
+		};
+		client.setQueryData(workUrgentInteractionsQueryOptions().queryKey, {
+			...urgentPage,
+			data: [...urgentPage.data, captureAlert],
+		});
+		client.setQueryData(workInteractionsQueryOptions().queryKey, {
+			...urgentPage,
+			data: [
+				...urgentPage.data,
+				captureAlert,
+				{
+					...captureAlert,
+					request: {
+						...captureAlert.request,
+						id: "expired-request",
+						subject: "Previous request",
+						metadata: {},
+					},
+					effectiveState: "expired",
+					canRespond: false,
 				},
 			],
 		});
@@ -283,9 +321,24 @@ describe("Needs you now", () => {
 		expect(text).toContain("Blocked");
 		expect(text).toContain("acme-app · claude-code");
 		expect(text).not.toContain("abcdef12");
-		expect(text.indexOf("Needs you now")).toBeLessThan(
-			text.indexOf("Nothing assigned to you"),
+		const needsYou = container.querySelector(
+			'[aria-labelledby="interaction-urgent-title"]',
 		);
+		const assigned = container.querySelector(
+			'[aria-labelledby="interaction-queue-title"]',
+		);
+		expect(needsYou?.textContent).toContain(
+			"No decisions captured in the past 24 hours",
+		);
+		expect(needsYou?.textContent).toContain("System");
+		expect(text).not.toContain("tedix setup agents context show");
+		expect(
+			assigned?.querySelector('a[href="/work/interactions/capture-alert"]'),
+		).toBeNull();
+		expect(
+			assigned?.querySelector('th[scope="rowgroup"]')?.closest("tbody")
+				?.textContent,
+		).toContain("Previous request");
 		await act(async () => {
 			await router.navigate({
 				to: "/work/interactions",
@@ -1346,7 +1399,13 @@ describe("Request and case identity presentation", () => {
 		const doc = new DOMParser().parseFromString(
 			renderToStaticMarkup(
 				<QueryClientProvider client={client}>
-					<NeedsYouNowSection />
+					<NeedsYouNowSection
+						rows={
+							client.getQueryData(workUrgentInteractionsQueryOptions().queryKey)
+								?.data ?? []
+						}
+						names={new Map()}
+					/>
 				</QueryClientProvider>,
 			),
 			"text/html",

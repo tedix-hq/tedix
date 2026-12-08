@@ -6,10 +6,13 @@ import {
 	WorkEmpty,
 } from "@/components/work-surface-primitives";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
+import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
+import type { WorkInteractionInboxRowSchema } from "@tedix/api-contract/schemas/work-interactions";
 import { latestDraftOf } from "@/components/work-interaction-draft";
 import {
 	interactionContextLabel,
 	interactionSubject,
+	isCaptureHealthRequest,
 } from "@/lib/work-interaction-display";
 import { workInteractionsSearch } from "@/lib/work-route-search";
 import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
@@ -131,22 +134,44 @@ function useExpandedGroups() {
 	};
 }
 
-export function NeedsYouNowSection() {
-	const query = useQuery(workUrgentInteractionsQueryOptions());
+type InteractionRow = z.infer<typeof WorkInteractionInboxRowSchema>;
+
+function requestSender(
+	{ request, askedBy }: InteractionRow,
+	names: ReadonlyMap<string, string>,
+) {
+	return (
+		laneRunnerAsker(request.metadata) ??
+		(request.creatorType === "system"
+			? "System"
+			: (names.get(`${request.creatorType}:${request.creatorId}`) ??
+				askedBy ??
+				namedWorkPrincipal(request.creatorType, request.creatorId, names)))
+	);
+}
+
+export function NeedsYouNowSection({
+	rows,
+	names,
+}: {
+	rows: InteractionRow[];
+	names: ReadonlyMap<string, string>;
+}) {
 	const groups = useExpandedGroups();
-	const rows = query.data?.data ?? [];
 	if (rows.length === 0) return null;
-	type UrgentRow = (typeof rows)[number];
 	const renderRow = (
-		{ request, workItem }: UrgentRow,
-		earlier?: UrgentRow[],
+		row: InteractionRow,
+		earlier?: InteractionRow[],
 		mobile = false,
 	) => {
+		const { request, workItem } = row;
 		const summary = urgentInteractionSummary(request.metadata);
 		const subject = interactionSubject(request);
-		const reason = markdownLineToPlainText(
-			request.prompt.split("\n").find((line) => line.trim()) ?? "",
-		).slice(0, 240);
+		const reason = isCaptureHealthRequest(request.metadata)
+			? ""
+			: markdownLineToPlainText(
+					request.prompt.split("\n").find((line) => line.trim()) ?? "",
+				).slice(0, 240);
 		const title = (
 			<>
 				<Link
@@ -192,7 +217,11 @@ export function NeedsYouNowSection() {
 		);
 		const origin = (
 			<div className="grid min-w-0 gap-1 break-words">
-				<OperationActor type={request.creatorType} id={request.creatorId} />
+				<OperationActor
+					type={request.creatorType}
+					id={request.creatorId}
+					name={requestSender(row, names)}
+				/>
 				{summary.origin.length ? (
 					<Text as="p" role="label" tone="secondary">
 						{summary.origin.join(" · ")}
@@ -219,11 +248,11 @@ export function NeedsYouNowSection() {
 					<Text as="p" role="label" tone="secondary">
 						Requesting session
 					</Text>
-				) : (
+				) : request.creatorType !== "system" ? (
 					<Text as="p" role="label" tone="secondary">
 						Origin not recorded
 					</Text>
-				)}
+				) : null}
 			</div>
 		);
 		return mobile ? (
@@ -325,7 +354,28 @@ export function WorkInteractionsPage() {
 		search.state === "open" ? ["open"] : undefined,
 	);
 	const query = useQuery(interactionOptions);
-	const names = useWorkPrincipalNames(query.data?.data[0]?.request.orgId);
+	const urgentQuery = useQuery({
+		...workUrgentInteractionsQueryOptions(),
+		enabled: listView === "inbox",
+	});
+	const queueRows = query.data?.data ?? [];
+	const closedIds = new Set(
+		queueRows
+			.filter((row) => row.effectiveState !== "open")
+			.map((row) => row.request.id),
+	);
+	const urgentRows =
+		listView === "inbox"
+			? (urgentQuery.data?.data ?? []).filter(
+					(row) =>
+						row.effectiveState === "open" && !closedIds.has(row.request.id),
+				)
+			: [];
+	const urgentIds = new Set(urgentRows.map((row) => row.request.id));
+	const visibleRows = queueRows.filter((row) => !urgentIds.has(row.request.id));
+	const names = useWorkPrincipalNames(
+		(queueRows[0] ?? urgentRows[0])?.request.orgId,
+	);
 	const create = useMutation({
 		mutationFn: (value: z.output<typeof interactionRequestSchema>) =>
 			osApi.workInteractions.create({
@@ -396,17 +446,19 @@ export function WorkInteractionsPage() {
 	const epicOptions = useEpicOptions();
 	const projectOptions = useProjectOptions();
 	const targetOptions = usePrincipalOptions(targetType);
-	const visibleRows = query.data?.data ?? [];
+	const currentRows = visibleRows.filter(
+		(row) => row.effectiveState !== "expired",
+	);
+	const expiredRows = visibleRows.filter(
+		(row) => row.effectiveState === "expired",
+	);
 	const renderInteractionRow = (
-		{
-			request,
-			effectiveState,
-			workItem,
-			responseCount,
-		}: (typeof visibleRows)[number],
-		earlier?: (typeof visibleRows)[number][],
+		row: InteractionRow,
+		earlier: InteractionRow[] | undefined,
 		mobile = false,
 	) => {
+		const { request, effectiveState, workItem, responseCount } = row;
+		const sender = requestSender(row, names);
 		const context = (
 			<Text as="p" role="label" tone="secondary" className="break-words">
 				{interactionContextLabel(request, {
@@ -452,7 +504,6 @@ export function WorkInteractionsPage() {
 				)}
 			</span>
 		);
-		// A four-column table squeezed the subject into a sliver on phones.
 		return mobile ? (
 			<li
 				key={request.id}
@@ -471,7 +522,7 @@ export function WorkInteractionsPage() {
 				</div>
 				{context}
 				<Text as="p" role="label" tone="secondary" className="truncate">
-					To {target} ·{" "}
+					From {sender} · To {target} ·{" "}
 					{responseCount === 1 ? "1 response" : `${responseCount} responses`}
 				</Text>
 				{toggle}
@@ -486,15 +537,16 @@ export function WorkInteractionsPage() {
 					{context}
 				</TableCell>
 				<TableCell>{state}</TableCell>
+				<TableCell>{sender}</TableCell>
 				<TableCell>{target}</TableCell>
 				<TableCell>{responseCount}</TableCell>
 			</TableRow>
 		);
 	};
-	const interactionRows = (mobile: boolean) =>
+	const interactionRows = (rows: InteractionRow[], mobile: boolean) =>
 		(listView === "inbox"
-			? groupSessionQuestions(visibleRows)
-			: visibleRows.map((row) => ({ row, earlier: [] }))
+			? groupSessionQuestions(rows)
+			: rows.map((row) => ({ row, earlier: [] }))
 		).flatMap(({ row, earlier }) => [
 			renderInteractionRow(row, earlier, mobile),
 			...(groups.isExpanded(row.request.id)
@@ -697,7 +749,7 @@ export function WorkInteractionsPage() {
 					</Surface>
 				</PageSection>
 			) : null}
-			{listView === "inbox" ? <NeedsYouNowSection /> : null}
+			<NeedsYouNowSection rows={urgentRows} names={names} />
 			<PageSection aria-labelledby="interaction-queue-title">
 				<SectionHeader>
 					<SectionHeading>
@@ -720,7 +772,9 @@ export function WorkInteractionsPage() {
 					<WorkEmpty
 						title={
 							listView === "inbox"
-								? "Nothing assigned to you"
+								? urgentRows.length
+									? "No other requests assigned to you"
+									: "Nothing assigned to you"
 								: listView === "outbox"
 									? "No requests from you"
 									: search.state === "open"
@@ -729,7 +783,7 @@ export function WorkInteractionsPage() {
 						}
 						description={
 							listView === "inbox"
-								? "No requests addressed to you match this view on this page."
+								? "No other requests match this view on this page."
 								: listView === "outbox"
 									? "Create a targeted request to populate your outbox."
 									: "No requests match this view on this page."
@@ -742,18 +796,41 @@ export function WorkInteractionsPage() {
 							aria-label="Requests"
 							className="border-kumo-line border-y sm:hidden"
 						>
-							{interactionRows(true)}
+							{interactionRows(currentRows, true)}
+							{expiredRows.length > 0 && (
+								<li className="bg-kumo-fill px-3 py-2">
+									<Text as="h3" role="label">
+										Expired requests
+									</Text>
+								</li>
+							)}
+							{interactionRows(expiredRows, true)}
 						</Collection>
 						<Table scrollLabel="Requests" containerClassName="hidden sm:block">
 							<TableHeader>
 								<TableRow>
 									<TableHead>Request</TableHead>
 									<TableHead>State</TableHead>
+									<TableHead>From</TableHead>
 									<TableHead>Target</TableHead>
 									<TableHead>Responses</TableHead>
 								</TableRow>
 							</TableHeader>
-							<TableBody>{interactionRows(false)}</TableBody>
+							<TableBody>{interactionRows(currentRows, false)}</TableBody>
+							{expiredRows.length > 0 && (
+								<TableBody>
+									<TableRow>
+										<th
+											scope="rowgroup"
+											colSpan={5}
+											className="bg-kumo-fill px-3 py-2 text-left"
+										>
+											Expired requests
+										</th>
+									</TableRow>
+									{interactionRows(expiredRows, false)}
+								</TableBody>
+							)}
 						</Table>
 					</>
 				)}

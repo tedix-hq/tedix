@@ -16,6 +16,7 @@ export function urgentReasons(labels: readonly string[] | undefined) {
 }
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";
+const CAPTURE_HEALTH_SCHEMA = "tedix.capture-health.v1";
 const DECISION_CAPTURE_HOSTS: Record<string, string> = {
 	"claude-code": "Claude Code",
 	codex: "Codex",
@@ -91,10 +92,22 @@ export function interactionSubject(request: {
 	subject: string;
 	metadata?: unknown;
 }) {
+	if (isCaptureHealthRequest(request.metadata)) {
+		return "No decisions captured in the past 24 hours";
+	}
 	const summary = decisionCaptureSummary(request.metadata);
 	if (!summary) return request.subject;
 	return (
 		summary.need || markdownLineToPlainText(request.subject) || request.subject
+	);
+}
+
+export function isCaptureHealthRequest(metadata: unknown): boolean {
+	return (
+		typeof metadata === "object" &&
+		metadata !== null &&
+		"schema" in metadata &&
+		metadata.schema === CAPTURE_HEALTH_SCHEMA
 	);
 }
 

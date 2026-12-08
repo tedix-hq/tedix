@@ -451,7 +451,11 @@ export function WorkInteractionDecisionCard({
 		(typeof request.metadata?.originChatTitle === "string"
 			? request.metadata.originChatTitle
 			: (askedBy ??
-				(request.creatorType === "tedi" ? "Your tedi" : "Your agent")));
+				(request.creatorType === "system"
+					? "System"
+					: request.creatorType === "tedi"
+						? "Your tedi"
+						: "Your agent")));
 	// A card whose answers do the thing offers exactly those answers wherever
 	// it is opened; a typed answer would run none of them.
 	if (

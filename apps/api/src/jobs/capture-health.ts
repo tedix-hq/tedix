@@ -27,7 +27,7 @@ const ACTIVE_DAYS = 14;
 const ALERT_TTL_MS = 36 * 3_600_000;
 
 export const CAPTURE_HEALTH_SUBJECT =
-	"Tedix captured nothing in 24 h — capture may be broken; run tedix setup agents context show";
+	"No decisions captured in the past 24 hours";
 
 /** A weekday window: the 24 h before `now` started Monday to Friday (UTC). */
 function windowIsWeekday(now: number): boolean {
@@ -77,7 +77,7 @@ export async function runCaptureHealthHeartbeat(
 				projectId: row.projectId,
 				kind: "coordination",
 				subject: CAPTURE_HEALTH_SUBJECT,
-				prompt: `${CAPTURE_HEALTH_SUBJECT}\n\n${counts}. Decision capture has been on for you, but no agent turn reached Tedix. Run \`tedix setup agents context show\` on the machine where capture is enabled to check the hooks and login. ${reason}`,
+				prompt: `${counts}. Decision capture has been on for you, but no agent turn reached Tedix. Run \`tedix setup agents context show\` on the machine where capture is enabled to check the hooks and login. ${reason}`,
 				creator: { type: "system", id: "tedix" },
 				targetType: agent ? "external_agent" : "user",
 				targetId: agent?.id ?? row.userId,
