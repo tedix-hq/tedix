@@ -182,18 +182,21 @@ it("unifies only the selected Agents area and keeps the primary navigation separ
 			["/work", { app: "office" }, "Needs you"],
 			["/work", { app: "11111111-1111-4111-8111-000000000001" }, "Sessions"],
 			["/work/capacity", { view: "runners" }, "Runners"],
-			["/work/capacity", { view: "budgets" }, "Capacity"],
+			["/work/capacity", {}, "Capacity"],
+			["/work/capacity", { view: "budgets" }, "Budgets"],
 		] as const) {
 			const doc = renderShell(pathname, search);
 			const nav = doc.querySelector('nav[aria-label="Agents"]');
 			expect(
 				[...nav!.querySelectorAll("a")].map((link) => link.textContent),
-			).toEqual(["Needs you", "Sessions", "Runners", "Capacity"]);
+			).toEqual(["Needs you", "Sessions", "Runners", "Capacity", "Budgets"]);
 			expect(nav!.querySelector('[aria-current="page"]')?.textContent).toBe(
 				label,
 			);
 			expect(
-				doc.querySelector('button[aria-label="More views: Agents"]'),
+				doc.querySelector(
+					`button[aria-label="More views: ${["Capacity", "Budgets", "Runners"].includes(label) ? label : "Agents"}"]`,
+				),
 			).not.toBeNull();
 		}
 		expect(

@@ -63,6 +63,7 @@ import { SETTINGS_PAGES, settingsPagePath } from "@/lib/os-settings-pages";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { workCapacitySearch } from "@/lib/work-route-search";
 import { openableWorkViews, WORK_VIEWS, type WorkView } from "@/lib/work-views";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
@@ -843,6 +844,11 @@ export function OsCommandPalette({
 		const workViewItems = workViewCommands((view) => {
 			if (view.to === "/work")
 				void navigate({ to: view.to, search: view.search });
+			else if (view.to === "/work/capacity")
+				void navigate({
+					to: view.to,
+					search: workCapacitySearch(view.search ?? {}),
+				});
 			else void navigate({ to: view.to });
 		}, workViews);
 

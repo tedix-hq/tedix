@@ -46,7 +46,7 @@ const ENGLISH_COPY = {
 		skills: "Skills",
 		gateways: "Connections",
 		sites: "Sites",
-		brain: "Memory",
+		brain: "Brain",
 		blueprints: "Templates",
 		widget: "Website chat",
 		audit: "Activity log",

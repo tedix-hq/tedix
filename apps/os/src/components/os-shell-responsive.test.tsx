@@ -394,19 +394,16 @@ describe("OS shell chrome", () => {
 		expect(primary.closest('[data-sidebar="content"]')).toBeNull();
 		expect(container.querySelector('[aria-label="Setup"]')).toBeNull();
 		expect(container.querySelector('[data-sidebar="group-label"]')).toBeNull();
-		for (const label of ["Team", "Skills", "Connections", "Sites"]) {
+		for (const label of ["Team", "Skills", "Brain", "Connections", "Sites"]) {
 			expect(
 				[...rail(container).querySelectorAll("a")].filter(
 					(a) => a.textContent === label,
 				),
 			).toHaveLength(1);
 		}
-		// Memory lives with each tedi, not as its own sidebar entry.
-		expect(
-			[...rail(container).querySelectorAll("a")].some(
-				(a) => a.textContent === "Memory",
-			),
-		).toBe(false);
+		expect(rail(container).querySelector('a[href="/brain"]')?.textContent).toBe(
+			"Brain",
+		);
 	});
 
 	it("keeps the mobile drawer open until route navigation and then dismisses it", () => {

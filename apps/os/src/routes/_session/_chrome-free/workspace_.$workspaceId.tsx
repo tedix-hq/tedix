@@ -1,4 +1,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { workspaceDetailQueryOptions } from "@/lib/os-query-options";
+import { useDocumentTitle } from "@/lib/use-document-title";
 import { lazy, Suspense } from "react";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { WorkspaceAccessBoundary } from "@/components/workspace-access-boundary";
@@ -76,6 +79,8 @@ export const Route = createFileRoute(
 
 function WorkspaceRoute() {
 	const { workspaceId } = Route.useParams();
+	const { data } = useQuery(workspaceDetailQueryOptions(workspaceId));
+	useDocumentTitle(data?.workspace.name ?? "Workspace");
 	const search = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const [resourceId, seq] = search.chatFile?.split(":") ?? [];

@@ -970,20 +970,20 @@ describe("Work request and capacity navigation", () => {
 	it("opens capacity pressure by default and preserves explicit all-pool and exact-resource journeys", () => {
 		expect(workCapacitySearch({})).toEqual({
 			resourceKey: undefined,
-			view: "resources",
+			view: undefined,
 			exhausted: false,
 			saturated: true,
 		});
 		expect(workCapacitySearch({ saturated: "false" })).toEqual({
 			resourceKey: undefined,
-			view: "resources",
+			view: undefined,
 			exhausted: false,
 			saturated: false,
 		});
 		expect(workCapacitySearch({ saturated: false }).saturated).toBe(false);
 		expect(workCapacitySearch({ resourceKey: "release:os" })).toEqual({
 			resourceKey: "release:os",
-			view: "resources",
+			view: undefined,
 			exhausted: false,
 			saturated: false,
 		});
@@ -993,7 +993,7 @@ describe("Work request and capacity navigation", () => {
 		).toBe(true);
 		expect(workCapacitySearch({ resourceKey: "x".repeat(301) })).toEqual({
 			resourceKey: undefined,
-			view: "resources",
+			view: undefined,
 			exhausted: false,
 			saturated: true,
 		});
@@ -1005,7 +1005,7 @@ describe("Work request and capacity navigation", () => {
 		).toMatchObject({ view: "budgets", exhausted: true });
 		expect(
 			workCapacitySearch({ view: "invalid", exhausted: "invalid" }),
-		).toMatchObject({ view: "resources", exhausted: false });
+		).toMatchObject({ view: undefined, exhausted: false });
 	});
 
 	it("renders the request detail on a direct nested URL", async () => {

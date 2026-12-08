@@ -23,7 +23,7 @@ function WorkCapacityRoute() {
 		<WorkCapacityPage
 			resourceKey={search.resourceKey}
 			saturatedOnly={search.saturated}
-			view={search.view}
+			view={search.view ?? "resources"}
 			exhaustedOnly={search.exhausted}
 		/>
 	);

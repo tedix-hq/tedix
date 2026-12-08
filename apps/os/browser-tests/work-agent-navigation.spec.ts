@@ -4,10 +4,10 @@ import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 // Journey: on a desktop, someone moves between the Agents tabs (Needs you,
-// Sessions, Runners, Capacity) by arrow keys, Enter and clicks, opens the More
+// Sessions, Runners, Capacity, Budgets) by arrow keys, Enter and clicks, opens the More
 // views menu, and Back returns them to the exact Sessions view. On a phone, an
 // organization without the Office, Agents and Outbound apps sees only Runners
-// and Capacity as 44px tabs, More views offers only what it can open and closes
+// Capacity and Budgets as 44px tabs, More views offers only what it can open and closes
 // after a choice, and the Agents app explains it is unavailable.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
@@ -26,6 +26,7 @@ try {
 		"Sessions",
 		"Runners",
 		"Capacity",
+		"Budgets",
 	]);
 	assert.equal(
 		await nav.locator('[aria-current="page"]').innerText(),
@@ -97,12 +98,13 @@ try {
 	});
 	await nav.getByRole("tab", { name: "Capacity", exact: true }).click();
 	await page
-		.getByRole("heading", { level: 1, name: "Resources", exact: true })
+		.getByRole("heading", { level: 1, name: "Capacity", exact: true })
 		.waitFor();
 	assert.equal(await page.locator("[data-workspace-app-entry]").count(), 0);
 	assert.equal(
 		await nav.locator('[aria-current="page"]').innerText(),
 		"Capacity",
+		"Budgets",
 	);
 	assert.ok(
 		await page.evaluate(
@@ -113,17 +115,17 @@ try {
 		path: `${evidence}/agents-tabs-capacity-${width}.png`,
 	});
 	await page
-		.getByRole("button", { name: "More views: Agents", exact: true })
+		.getByRole("button", { name: "More views: Capacity", exact: true })
 		.click();
 	const menu = page.getByRole("menu");
-	await menu.locator('[data-work-view="agents"]').waitFor();
+	const capacity = menu.getByRole("menuitem", {
+		name: "Capacity",
+		exact: true,
+	});
+	assert.equal(await capacity.getAttribute("aria-current"), "page");
+	assert.equal(await page.title(), "Capacity · Work · Tedix OS");
+	assert.equal(new URL(page.url()).searchParams.has("view"), false);
 	assert.equal(await menu.locator('[data-work-view="agents"]').count(), 1);
-	assert.equal(
-		await menu
-			.locator('[data-work-view="office"], [data-work-view="capacity"]')
-			.count(),
-		0,
-	);
 	// Every entry is named by its view; the sentence under it is its description.
 	const items = menu.getByRole("menuitem");
 	assert.equal(
@@ -154,6 +156,23 @@ try {
 	assert.equal(
 		await nav.locator('[aria-current="page"]').innerText(),
 		"Sessions",
+	);
+	await page.goto(`${server.origin}/work/capacity?view=resources`);
+	await page.getByRole("heading", { name: "Capacity", exact: true }).waitFor();
+	assert.equal(new URL(page.url()).searchParams.has("view"), false);
+	await page.getByRole("link", { name: "Brain", exact: true }).click();
+	await page.getByRole("heading", { name: "Brain", exact: true }).waitFor();
+	await page.waitForFunction(() => document.title === "Brain · Tedix OS");
+	await page.getByRole("link", { name: "Workspaces", exact: true }).click();
+	await page
+		.locator('a[href="/workspace/00000030-0000-4000-8000-000000000001"]')
+		.first()
+		.click();
+	await page
+		.getByRole("heading", { name: "Reddit opportunities", exact: true })
+		.waitFor();
+	await page.waitForFunction(
+		() => document.title === "Reddit opportunities · Tedix OS",
 	);
 	await page.close();
 
@@ -186,6 +205,7 @@ try {
 	assert.deepEqual(await restrictedNav.getByRole("tab").allTextContents(), [
 		"Runners",
 		"Capacity",
+		"Budgets",
 	]);
 	for (const tab of await restrictedNav.getByRole("tab").all()) {
 		const bounds = await tab.boundingBox();
@@ -196,20 +216,17 @@ try {
 	}
 	// The menu offers only what this organization can open.
 	await unavailable
-		.getByRole("button", { name: "More views: Agents", exact: true })
+		.getByRole("button", { name: "More views: Capacity", exact: true })
 		.click();
 	const restrictedMenu = unavailable.getByRole("menu");
-	await restrictedMenu.locator('[data-work-view="agents"]').waitFor();
+	await restrictedMenu
+		.getByRole("menuitem", { name: "Capacity", exact: true })
+		.waitFor();
 	assert.equal(
-		await restrictedMenu.locator('[data-work-view="outbound"]').count(),
+		await restrictedMenu
+			.locator('[data-work-view="agents"], [data-work-view="outbound"]')
+			.count(),
 		0,
-	);
-	// Agents stays, because Capacity needs no app.
-	assert.match(
-		(await restrictedMenu
-			.locator('[data-work-view="agents"]')
-			.getAttribute("href"))!,
-		/^\/work\/capacity(\?|$)/,
 	);
 	for (const name of ["Projects", "Goals"]) {
 		await restrictedMenu.getByRole("menuitem", { name, exact: true }).click();
@@ -227,7 +244,9 @@ try {
 		await unavailable
 			.getByRole("button", { name: `More views: ${name}`, exact: true })
 			.click();
-		await restrictedMenu.locator('[data-work-view="agents"]').waitFor();
+		await restrictedMenu
+			.getByRole("menuitem", { name: "Capacity", exact: true })
+			.waitFor();
 	}
 	await unavailable.keyboard.press("Escape");
 	await unavailable.goto(`${server.origin}/work?view=deck`);

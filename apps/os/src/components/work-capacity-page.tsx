@@ -35,7 +35,6 @@ import {
 	Page,
 	PageGrid,
 	PageSection,
-	PageToolbar,
 	SectionActions,
 	SectionDescription,
 	SectionHeader,
@@ -370,7 +369,7 @@ export function WorkCapacityPage({
 	return (
 		<Page width="full">
 			<WorkPageHeader
-				title={view === "budgets" ? "Budgets" : "Resources"}
+				title={view === "budgets" ? "Budgets" : "Capacity"}
 				description={
 					view === "budgets"
 						? "Spending and remaining allowance for work in your organization."
@@ -390,24 +389,6 @@ export function WorkCapacityPage({
 					</Button>
 				}
 			/>
-			<PageToolbar appearance="inline">
-				<nav aria-label="Capacity views" className="flex flex-wrap gap-1">
-					<Link
-						href="/work/capacity"
-						variant="navigation"
-						aria-current={view === "resources" ? "page" : undefined}
-					>
-						Resources
-					</Link>
-					<Link
-						href="/work/capacity?view=budgets"
-						variant="navigation"
-						aria-current={view === "budgets" ? "page" : undefined}
-					>
-						Budgets
-					</Link>
-				</nav>
-			</PageToolbar>
 			<Collapsible open={settingsOpen} hidden={!settingsOpen}>
 				<CollapsibleContent keepMounted>
 					<PageGrid>

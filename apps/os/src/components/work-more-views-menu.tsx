@@ -20,11 +20,12 @@ import {
 	workViewsByGroup,
 	type WorkView,
 } from "@/lib/work-views";
+import type { workAgentNavigation } from "@/lib/work-agent-navigation";
 import { OS_COPY } from "@/shared/os-copy";
 
-function viewLink(view: WorkView, agentHref: string) {
-	if (view.id === "agents") return <OsRouterLink to={agentHref} />;
-	return view.to === "/work" ? (
+function viewLink(view: WorkView, tabHref: string | undefined) {
+	if (tabHref) return <OsRouterLink to={tabHref} />;
+	return view.to === "/work" || view.to === "/work/capacity" ? (
 		<OsRouterLink to={view.to} search={view.search} />
 	) : (
 		<OsRouterLink to={view.to} />
@@ -37,15 +38,14 @@ function viewLink(view: WorkView, agentHref: string) {
  * into a tab bar.
  *
  * It lists only what opens: a view backed by a Work app appears once that app
- * is installed. Agents always has a destination, because Capacity needs no
- * app, and stands for Office and Capacity too.
+ * is installed. Capacity is available without an installed Work app.
  */
 export function WorkMoreViewsMenu({
 	apps,
 	agentNavigation,
 }: {
 	apps: Parameters<typeof openableWorkViews>[0];
-	agentNavigation?: { active: boolean; href: string };
+	agentNavigation?: ReturnType<typeof workAgentNavigation>;
 }) {
 	const itemId = useId();
 	const label = OS_COPY.workHome.moreViews;
@@ -64,19 +64,12 @@ export function WorkMoreViewsMenu({
 			);
 		},
 	});
-	const agents = WORK_VIEWS.find((view) => view.id === "agents")!;
-	const activeView =
-		agentNavigation?.active ||
-		["office", "capacity"].includes(selectedView?.id ?? "")
-			? agents
-			: selectedView;
-	const openable = openableWorkViews(apps);
+	const activeTab = agentNavigation?.tabs.find((tab) => tab.active);
+	const activeViewId =
+		activeTab?.id === "office" ? "agents" : (activeTab?.id ?? selectedView?.id);
+	const activeView = WORK_VIEWS.find((view) => view.id === activeViewId);
 	const groups = workViewsByGroup(
-		WORK_VIEWS.filter(
-			(view) =>
-				view.id === "agents" ||
-				(openable.includes(view) && !["office", "capacity"].includes(view.id)),
-		),
+		openableWorkViews(apps).filter((view) => view.id !== "office"),
 	);
 	return (
 		<DropdownMenu>
@@ -130,7 +123,8 @@ export function WorkMoreViewsMenu({
 									aria-current={activeView?.id === view.id ? "page" : undefined}
 									render={viewLink(
 										view,
-										agentNavigation?.href ?? "/work?app=agents",
+										agentNavigation?.tabs.find((tab) => tab.id === view.id)
+											?.href,
 									)}
 									className="items-start py-2 aria-[current=page]:bg-kumo-tint"
 								>

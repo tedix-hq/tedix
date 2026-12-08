@@ -10,7 +10,7 @@ type WorkApp = {
 	manifest: { entry?: string; config?: unknown };
 };
 export type AgentTab = {
-	id: "office" | "agents" | "runners" | "capacity";
+	id: "office" | "agents" | "runners" | "capacity" | "budgets";
 	label: string;
 	href: string;
 	active: boolean;
@@ -65,7 +65,8 @@ export function workAgentNavigation(
 		? workCapacitySearch(search)
 		: undefined;
 	const runners = onCapacityPath && capacitySearch?.view === "runners";
-	const capacity = onCapacityPath && !runners;
+	const budgets = capacitySearch?.view === "budgets";
+	const capacity = onCapacityPath && !runners && !budgets;
 	tabs.push(
 		{
 			id: "runners",
@@ -78,6 +79,14 @@ export function workAgentNavigation(
 			label: "Capacity",
 			active: capacity,
 			href: capacity ? href(path, capacitySearch!) : "/work/capacity",
+		},
+		{
+			id: "budgets",
+			label: "Budgets",
+			active: budgets,
+			href: budgets
+				? href(path, capacitySearch!)
+				: "/work/capacity?view=budgets",
 		},
 	);
 	return {

@@ -30,7 +30,7 @@ export function workCapacitySearch(search: Record<string, unknown>) {
 				? ("budgets" as const)
 				: search.view === "runners"
 					? ("runners" as const)
-					: ("resources" as const),
+					: undefined,
 		exhausted: search.exhausted === true || search.exhausted === "true",
 	};
 }

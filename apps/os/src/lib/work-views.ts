@@ -25,13 +25,13 @@ export type WorkView = Readonly<{
 }> &
 	Readonly<
 		| { to: "/work"; search: WorkHomeSearch }
+		| { to: "/work/capacity"; search?: { view: "budgets" | "runners" } }
 		| {
 				to:
 					| "/work/approvals"
 					| "/work/interactions"
 					| "/work/admission"
-					| "/work/cases"
-					| "/work/capacity";
+					| "/work/cases";
 				search?: undefined;
 		  }
 	>;
@@ -125,8 +125,7 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	{
 		id: "agents",
 		label: "Agents",
-		description:
-			"Your requests, agent sessions, runners and available capacity.",
+		description: "Your requests and agent sessions.",
 		group: "operations",
 		to: "/work",
 		search: { app: "agents" },
@@ -153,10 +152,25 @@ export const WORK_VIEWS: readonly WorkView[] = [
 	{
 		id: "capacity",
 		label: "Capacity",
-		description:
-			"Shared resources and budgets, and which ones are full or used up.",
+		description: "Shared resources and how much capacity is free.",
 		group: "operations",
 		to: "/work/capacity",
+	},
+	{
+		id: "budgets",
+		label: "Budgets",
+		description: "Spending and remaining allowance for work.",
+		group: "operations",
+		to: "/work/capacity",
+		search: { view: "budgets" },
+	},
+	{
+		id: "runners",
+		label: "Runners",
+		description: "Runner health and recent attempts.",
+		group: "operations",
+		to: "/work/capacity",
+		search: { view: "runners" },
 	},
 	{
 		id: "feed-history",

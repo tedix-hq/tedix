@@ -27,12 +27,13 @@ describe("Agents navigation", () => {
 			"Needs you",
 			"Runners",
 			"Capacity",
+			"Budgets",
 		]);
 		expect(navigation.tabs[0]).toMatchObject({
 			active: true,
 			href: "/work?app=office",
 		});
-		expect(workAgentNavigation([], "/work/capacity", {}).tabs).toHaveLength(2);
+		expect(workAgentNavigation([], "/work/capacity", {}).tabs).toHaveLength(3);
 		expect(
 			workAgentNavigation([], "/work/capacity", { view: "runners" }).tabs.find(
 				(tab) => tab.active,
@@ -98,6 +99,7 @@ describe("Agents navigation", () => {
 			"Sessions",
 			"Runners",
 			"Capacity",
+			"Budgets",
 		]);
 		expect(navigation.tabs.filter((tab) => tab.active)).toHaveLength(1);
 		expect(navigation.href).toBe(

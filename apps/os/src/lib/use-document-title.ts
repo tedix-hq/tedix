@@ -13,9 +13,11 @@ export function useDocumentTitle(title: string) {
 	useEffect(() => {
 		const previous = document.title;
 		const page = title.replace(TRAILING_PRODUCT_SUFFIX, "");
-		document.title = page ? `${page}${TITLE_SUFFIX}` : "Tedix OS";
+		const next = page ? `${page}${TITLE_SUFFIX}` : "Tedix OS";
+		document.title = next;
 		return () => {
-			document.title = previous;
+			// The destination can set its title before the previous screen unmounts.
+			if (document.title === next) document.title = previous;
 		};
 	}, [title]);
 }

@@ -29,6 +29,7 @@ export const OS_SHELL_NAVIGATION_SECTIONS = [
 		items: [
 			getOsSurface("team"),
 			getOsSurface("skills"),
+			getOsSurface("brain"),
 			getOsSurface("gateways"),
 			getOsSurface("sites"),
 		],
