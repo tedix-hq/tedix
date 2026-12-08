@@ -17,30 +17,6 @@ const number = (value: unknown): number | null =>
 		? value
 		: null;
 
-export function agentHistoryEvidence(
-	history: History,
-	executor: string,
-): string {
-	const format = (value: number | null) =>
-		value === null ? "unknown" : Number(value.toFixed(3));
-	return (
-		`Activity scorecard observed ${history.observedAt}. ` +
-		history.windows
-			.map((window) => {
-				const rows = window.rows.filter((row) => row.executor === executor);
-				return rows.length
-					? rows
-							.map(
-								(row) =>
-									`${window.days}d ${row.executor}/${row.model ?? "unknown model"}: ${row.attempts} attempts/${row.items} items; succeeded=${row.succeeded}, unverified=${row.landedUnverified}, failed=${row.failed}, cancelled=${row.cancelled}, waiting on a person=${row.waitingOnUser}, expired=${row.expired}, rejected=${row.rejected}, unsettled=${row.unsettled}; success=${format(row.successRate)}; median/p90 ms=${format(row.medianSettleMs)}/${format(row.p90SettleMs)}; attempts/item=${format(row.attemptsPerItem)}; landed=${row.landedItems}; USD/tokens per landed=${format(row.costPerLandedItemUsd)}/${format(row.tokensPerLandedItem)}; reverts/red CI=${format(row.reverts)}/${format(row.redCi)}; quality coverage=${row.qualityObservedCommits}/${row.landedCommits}`,
-							)
-							.join(". ")
-					: `${window.days}d: no recorded Attempts for ${executor}`;
-			})
-			.join(". ")
-	);
-}
-
 export function summarizeAgentHistory(facts: Facts, now: number): History {
 	const eventSchema = RepositoryEventSchema.pick({
 		kind: true,

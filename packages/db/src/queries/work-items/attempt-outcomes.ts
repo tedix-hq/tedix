@@ -24,6 +24,7 @@ import {
 	and,
 	desc,
 	eq,
+	exists,
 	gte,
 	inArray,
 	isNull,
@@ -754,11 +755,6 @@ export interface WorkAttemptOutcomeSummaryRow {
 	tool: string | null;
 	model: string | null;
 	effort: string | null;
-	/**
-	 * The runner's provider key ("opencode/azure", "opencode-team/azure")
-	 * when the summary is grouped by provider; older Attempts record none.
-	 */
-	provider?: string | null;
 	attempts: number;
 	succeeded: number;
 	landedUnverified: number;
@@ -840,9 +836,6 @@ export async function summarizeWorkAttemptOutcomes(
 		olderWeight?: number;
 		limit?: number;
 		includeReportMetrics?: boolean;
-		actualCostsOnly?: boolean;
-		/** Also group by the provider key the runner recorded for each Attempt. */
-		byProvider?: boolean;
 	},
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
@@ -850,18 +843,13 @@ export async function summarizeWorkAttemptOutcomes(
 	const attempts = coreTable(db, d1WorkAttempts);
 	const interactions = coreTable(db, d1WorkInteractions);
 	const limit = Math.min(Math.max(Math.trunc(params.limit ?? 500), 1), 1000);
-	const reportedCostMicros = params.actualCostsOnly
-		? observedCostMicros(db, outcomes)
-		: sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
+	const reportedCostMicros = sql`COALESCE(${outcomes.costMicros}, ${outcomes.estimatedCostUsd} * 1000000)`;
 	const headroom = jsonRead(
 		db,
 		outcomes.metadata,
 		["routing", "headroom"],
 		"number",
 	);
-	const providerKey = params.byProvider
-		? jsonRead(db, outcomes.metadata, ["routing", "providerKey"])
-		: undefined;
 	const weight = params.recentSince
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
 		: sql`1.0`;
@@ -918,11 +906,6 @@ export async function summarizeWorkAttemptOutcomes(
 			tool: outcomes.tool,
 			model: outcomes.model,
 			effort: outcomes.effort,
-			...(providerKey
-				? {
-						provider: sql<string | null>`${providerKey}`.as("g_provider_key"),
-					}
-				: {}),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
 			succeeded:
 				sql<number>`sum(case when ${outcomes.outcome}='succeeded' then 1 else 0 end)`
@@ -1079,20 +1062,13 @@ export async function summarizeWorkAttemptOutcomes(
 				params.until ? lte(outcomes.finishedAt, params.until) : undefined,
 			),
 		)
-		.groupBy(
-			outcomes.workKind,
-			outcomes.tool,
-			outcomes.model,
-			outcomes.effort,
-			...(providerKey ? [providerKey] : []),
-		)
+		.groupBy(outcomes.workKind, outcomes.tool, outcomes.model, outcomes.effort)
 		.orderBy(
 			desc(sql`count(*)`),
 			outcomes.workKind,
 			outcomes.tool,
 			outcomes.model,
 			outcomes.effort,
-			...(providerKey ? [providerKey] : []),
 		)
 		.limit(limit);
 	return {
@@ -1128,6 +1104,95 @@ export async function summarizeWorkAttemptOutcomes(
 			}),
 		),
 	};
+}
+
+/** The outcome counts and usage Clef scores, without per-item report aggregates. */
+export async function summarizeRoutingOutcomes(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		viewerUserId?: string;
+		workKind?: WorkItemKind;
+		riskLevel?: WorkAttemptOutcomeRow["riskLevel"];
+		size?: string;
+		since: string;
+		until: string;
+		recentSince: string;
+		olderWeight: number;
+	},
+) {
+	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
+	const items = coreTable(db, d1WorkItems);
+	const cost = observedCostMicros(db, outcomes);
+	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
+	const weight = sql`case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight} end`;
+	const group = [
+		outcomes.workKind,
+		outcomes.tool,
+		outcomes.model,
+		outcomes.effort,
+		provider,
+	];
+	const { viewerUserId } = params;
+	return db
+		.select({
+			tool: outcomes.tool,
+			model: outcomes.model,
+			effort: outcomes.effort,
+			provider: sql<string | null>`${provider}`.as("g_provider_key"),
+			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
+			weightedAttempts: sql<number>`sum(${weight})`
+				.mapWith(Number)
+				.as("g_weighted_attempts"),
+			weightedVerified:
+				sql<number>`sum(case when ${outcomes.outcome} = 'succeeded' and ${outcomes.reworkedAt} is null then ${weight} else 0 end)`
+					.mapWith(Number)
+					.as("g_weighted_verified"),
+			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
+				.mapWith(Number)
+				.as("g_cost_micros"),
+			pricedAttempts: sql<number>`count(${cost})`
+				.mapWith(Number)
+				.as("g_priced_attempts"),
+			personAskAttempts:
+				sql<number>`sum(case when ${outcomes.outcome} = 'waiting_on_user' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_person_ask_attempts"),
+			tokensIn: sql<number>`coalesce(sum(${outcomes.tokensIn}), 0)`
+				.mapWith(Number)
+				.as("g_tokens_in"),
+			tokensOut: sql<number>`coalesce(sum(${outcomes.tokensOut}), 0)`
+				.mapWith(Number)
+				.as("g_tokens_out"),
+		})
+		.from(outcomes)
+		.where(
+			and(
+				eq(outcomes.orgId, params.orgId),
+				gte(outcomes.finishedAt, params.since),
+				lte(outcomes.finishedAt, params.until),
+				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
+				params.riskLevel ? eq(outcomes.riskLevel, params.riskLevel) : undefined,
+				params.size ? eq(outcomes.size, params.size) : undefined,
+				viewerUserId
+					? exists(
+							db
+								.select({ id: items.id })
+								.from(items)
+								.where(
+									and(
+										eq(items.orgId, outcomes.orgId),
+										eq(items.id, outcomes.workItemId),
+										personalWorkFeedPredicate(viewerUserId),
+									),
+								),
+						)
+					: undefined,
+			),
+		)
+		.groupBy(...group)
+		.orderBy(desc(sql`count(*)`), ...group)
+		.limit(200);
 }
 
 /** Settled settings in newest-first order for one Work Item. */

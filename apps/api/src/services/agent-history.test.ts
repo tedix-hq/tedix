@@ -6,7 +6,7 @@ import { workAttempts, workItems } from "@tedix/db/schema/work-items";
 import { workAgentSessions } from "@tedix/db/schema/work-agent-sessions";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import { AgentHistorySchema } from "@tedix/api-contract/schemas/work-items";
-import { summarizeAgentHistory, agentHistoryEvidence } from "./agent-history";
+import { summarizeAgentHistory } from "./agent-history";
 
 it("keeps 7/30-day outcome, model and scope evidence distinct and attributes exact later CI/reverts", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -299,12 +299,6 @@ it("keeps 7/30-day outcome, model and scope evidence distinct and attributes exa
 		reverts: null,
 		redCi: null,
 	});
-	expect(agentHistoryEvidence(history, "codex")).toContain(
-		"7d codex/model-a: 7 attempts/1 items",
-	);
-	expect(agentHistoryEvidence(history, "devin")).toContain(
-		"no recorded Attempts",
-	);
 	expect(
 		(await readAgentScorecardHistory(db, { ...input, projectIds: [] })).rows,
 	).toEqual([]);

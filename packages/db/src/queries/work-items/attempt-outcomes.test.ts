@@ -13,6 +13,7 @@ import {
 import {
 	listWorkAttemptSettings,
 	readRunnerUsage,
+	summarizeRoutingOutcomes,
 	summarizeWorkAttemptOutcomes,
 } from "./attempt-outcomes";
 import { allocateSubscriptionCosts } from "./subscription-costs";
@@ -878,21 +879,45 @@ describe("attempt outcome records", () => {
 			["codex", 1],
 			["devin", 1],
 		]);
-		// Two provider instances serving the same model keep their own records.
-		sqlite.exec(`UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode/azure') WHERE id='r1';
-			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode-team/azure') WHERE id='r2'`);
-		const providers = await summarizeWorkAttemptOutcomes(db, {
+		sqlite.exec(`UPDATE work_attempt_outcomes SET reworked_at='2026-10-02T10:00:00.000Z',
+			metadata=json_set(metadata,'$.routing.providerKey','opencode/azure') WHERE id='r1';
+			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode-team/azure',
+				'$.costBasis','metered_rate','$.actualCostMicros',2000000) WHERE id='r2'`);
+		const providers = await summarizeRoutingOutcomes(db, {
 			orgId: "org",
 			workKind: "coding",
-			tools: ["devin"],
-			byProvider: true,
+			riskLevel: "low",
+			size: "m",
+			since: "2026-10-01T10:00:00.000Z",
+			until: "2026-10-02T11:00:00.000Z",
+			recentSince: NOW,
+			olderWeight: 0.5,
 		});
-		expect(
-			providers.rows.map((row) => [row.provider, row.attempts]).sort(),
-		).toEqual([
-			["opencode-team/azure", 1],
-			["opencode/azure", 1],
-		]);
+		expect(providers).toHaveLength(3);
+		expect(providers).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					provider: null,
+					attempts: 1,
+					weightedVerified: 0,
+				}),
+				expect.objectContaining({
+					provider: "opencode-team/azure",
+					attempts: 1,
+					weightedAttempts: 1,
+					weightedVerified: 1,
+					pricedAttempts: 1,
+					costMicros: 2_000_000,
+				}),
+				expect.objectContaining({
+					provider: "opencode/azure",
+					attempts: 1,
+					weightedAttempts: 0.5,
+					weightedVerified: 0,
+					pricedAttempts: 0,
+				}),
+			]),
+		);
 		expect(
 			(
 				await listWorkAttemptSettings(db, {

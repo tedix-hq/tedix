@@ -139,15 +139,10 @@ import {
 	resolveOrganizationAttemptPricing,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
-import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
 	listWorkAttemptSettings,
-	summarizeWorkAttemptOutcomes,
+	summarizeRoutingOutcomes,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
-import {
-	summarizeAgentHistory,
-	agentHistoryEvidence,
-} from "../../services/agent-history";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { readReplyDraftLevels } from "../../services/reply-draft-career";
 import { buildReplyDraftExamplesBlock } from "../../services/reply-draft-examples";
@@ -838,57 +833,40 @@ async function decideTool(
 		until,
 		recentSince,
 		olderWeight: OLDER_OUTCOME_WEIGHT,
-		actualCostsOnly: true,
-		// Two provider instances serving one model keep separate records.
-		byProvider: true,
-		limit: 200,
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;
 	const narrowed = input.riskLevel !== undefined || input.size !== undefined;
 	const frontier = needsFrontier(importance);
-	const [
-		facts,
-		similarOutcomes,
-		kindOutcomes,
-		attempts,
-		policy,
-		explorationHash,
-	] = await Promise.all([
-		readAgentScorecardHistory(context.db, {
-			orgId: organizationId,
-			viewerUserId,
-			since: since30,
-			now: until,
-		}),
-		summarizeWorkAttemptOutcomes(context.db, {
-			...window,
-			workKind,
-			riskLevel: input.riskLevel as
-				| WorkAttemptOutcomeRow["riskLevel"]
-				| undefined,
-			size: input.size,
-		}),
-		narrowed
-			? summarizeWorkAttemptOutcomes(context.db, { ...window, workKind })
-			: Promise.resolve(null),
-		input.workItemId
-			? listWorkAttemptSettings(context.db, {
-					orgId: organizationId,
-					workItemId: input.workItemId,
-					latestOnly: !frontier,
-				})
-			: Promise.resolve([]),
-		explorationWorkId && coreStore(context.db) === "postgres"
-			? listRunnerPolicyRevisions(context.db, organizationId, 1)
-			: [],
-		explorationWorkId
-			? crypto.subtle.digest(
-					"SHA-256",
-					new TextEncoder().encode(`clef-explore:${explorationWorkId}`),
-				)
-			: null,
-	]);
-	const history = summarizeAgentHistory(facts, now);
+	const [similarOutcomes, kindOutcomes, attempts, policy, explorationHash] =
+		await Promise.all([
+			summarizeRoutingOutcomes(context.db, {
+				...window,
+				workKind,
+				riskLevel: input.riskLevel as
+					| WorkAttemptOutcomeRow["riskLevel"]
+					| undefined,
+				size: input.size,
+			}),
+			narrowed
+				? summarizeRoutingOutcomes(context.db, { ...window, workKind })
+				: Promise.resolve(null),
+			input.workItemId
+				? listWorkAttemptSettings(context.db, {
+						orgId: organizationId,
+						workItemId: input.workItemId,
+						latestOnly: !frontier,
+					})
+				: Promise.resolve([]),
+			explorationWorkId && coreStore(context.db) === "postgres"
+				? listRunnerPolicyRevisions(context.db, organizationId, 1)
+				: [],
+			explorationWorkId
+				? crypto.subtle.digest(
+						"SHA-256",
+						new TextEncoder().encode(`clef-explore:${explorationWorkId}`),
+					)
+				: null,
+		]);
 	const menuMarksFrontier = input.tools.some((tool) =>
 		tool.menu?.some((settings) => settings.frontier !== undefined),
 	);
@@ -923,12 +901,9 @@ async function decideTool(
 			}),
 		),
 	);
-	const allOutcomeRows = [
-		...similarOutcomes.rows,
-		...(kindOutcomes?.rows ?? []),
-	];
+	const allOutcomeRows = [...similarOutcomes, ...(kindOutcomes ?? [])];
 	const outcomesByTool = new Map<string, number>();
-	for (const row of similarOutcomes.rows) {
+	for (const row of similarOutcomes) {
 		if (!row.tool) continue;
 		outcomesByTool.set(
 			row.tool,
@@ -1031,8 +1006,8 @@ async function decideTool(
 	);
 	const scoring = scoreRoutingChoices({
 		choices: choiceEntries,
-		similar: similarOutcomes.rows,
-		sameKind: kindOutcomes?.rows ?? null,
+		similar: similarOutcomes,
+		sameKind: kindOutcomes ?? null,
 		mode: routingMode,
 		priority: input.priority,
 		risk,
@@ -1182,7 +1157,7 @@ async function decideTool(
 		status: "ok",
 		chosenKey: picked!,
 		executor: tool.executor,
-		evidence: agentHistoryEvidence(history, tool.executor),
+		evidence: reason,
 		evidenceRefs: [
 			context.env.OS_URL
 				? new URL("/work?tab=in-progress", context.env.OS_URL).href
