@@ -16,6 +16,15 @@ import type {
 	RoutingMode,
 	RoutingOutcomeWindow,
 } from "@tedix/api-contract/schemas/routing-mode";
+import type {
+	RoutingProfileState,
+	RoutingProfileTarget,
+} from "@tedix/api-contract/schemas/routing-profile";
+import {
+	applyRoutingFeedback,
+	applyRoutingProfilePatch,
+	DEFAULT_ROUTING_PROFILE,
+} from "@tedix/api-contract/utils/routing-profile";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
@@ -29,6 +38,10 @@ import {
 	listRoutingDecisionAttempts,
 	listRoutingHistory,
 	listRoutingModeSettings,
+	listRoutingProfileFeedback,
+	readRoutingProfileLayers,
+	routingProfileScopes,
+	saveRoutingProfile,
 	readRoutingModeScopes,
 	upsertRoutingModeSetting,
 } from "@tedix/db/queries/routing-mode";
@@ -54,7 +67,15 @@ function memberDb(context: BaseContext) {
 }
 
 async function isOwner(context: BaseContext, organizationId: string) {
-	if (context.authType !== "user" || !context.user?.sub) return false;
+	if (
+		context.authType !== "user" ||
+		!context.user?.sub ||
+		context.ownerHostSessionId ||
+		context.externalAgentPrincipalId ||
+		context.externalAgentSessionId ||
+		context.externalAgentClientRecordId
+	)
+		return false;
 	const member = context.userId
 		? await getMemberByCanonicalUserId(
 				memberDb(context),
@@ -86,6 +107,8 @@ export async function resolveRoutingModeFor(
 		workTitle: string | null;
 		workVersion: number | null;
 		workLabels: { priority: string; risk: string } | null;
+		profileProjectId: string | null;
+		profileOwnerId: string | null;
 	}
 > {
 	const item = params.workItemId
@@ -116,6 +139,9 @@ export async function resolveRoutingModeFor(
 			project: find("project", projectId)?.mode,
 			workItem: find("work_item", item?.id ?? null)?.mode,
 		}),
+		profileProjectId: projectId,
+		profileOwnerId:
+			item?.accountableOwnerType === "user" ? item.accountableOwnerId : null,
 		workTitle: item?.title?.slice(0, 200) ?? null,
 		workVersion: item?.version ?? null,
 		workLabels: item ? { priority: item.priority, risk: item.riskLevel } : null,
@@ -378,6 +404,8 @@ const resolve = authed.resolve
 			workTitle: _title,
 			workVersion: _version,
 			workLabels: _labels,
+			profileProjectId: _project,
+			profileOwnerId: _owner,
 			...resolved
 		} = await resolveRoutingModeFor(context.db, {
 			organizationId: requireOrgId(context),
@@ -410,17 +438,22 @@ const set = authed.set
 			});
 			return readState(context, organizationId);
 		}
-		const label =
-			input.scope === "project"
-				? (
-						await getProjectByIdForOrganization(
-							context.db,
-							organizationId,
-							input.scopeId,
-						)
-					)?.name
-				: (await getWorkItemById(context.db, input.scopeId, organizationId))
-						?.title;
+		const work =
+			input.scope === "work_item"
+				? await resolveRoutingModeFor(context.db, {
+						organizationId,
+						workItemId: input.scopeId,
+					})
+				: null;
+		const label = work
+			? (work.workTitle ?? undefined)
+			: (
+					await getProjectByIdForOrganization(
+						context.db,
+						organizationId,
+						input.scopeId,
+					)
+				)?.name;
 		if (label === undefined)
 			throw baseErrorConstructors.NOT_FOUND({
 				message:
@@ -440,10 +473,153 @@ const set = authed.set
 					scopeId: input.scopeId,
 					mode: input.mode satisfies RoutingMode,
 					label: label.slice(0, 200),
+					ownerOverride: work
+						? {
+								priorMode: work.mode,
+								projectId: work.profileProjectId,
+								ownerId: work.profileOwnerId,
+							}
+						: undefined,
 					updatedBy,
 					now,
 				}));
 		return readState(context, organizationId);
 	});
 
-export const routingModeRouter = os.router({ get, history, resolve, set });
+type ProfileLayer = Awaited<
+	ReturnType<typeof readRoutingProfileLayers>
+>[number];
+
+function applyProfileLayer(
+	profile: typeof DEFAULT_ROUTING_PROFILE,
+	layer: ProfileLayer,
+	economyFloor: number,
+) {
+	const configured = layer.patch
+		? applyRoutingProfilePatch(profile, layer.patch)
+		: profile;
+	return applyRoutingFeedback(
+		configured,
+		layer.barPoints,
+		layer.successValuePercent,
+		economyFloor,
+	);
+}
+
+export async function resolveRoutingProfileFor(
+	db: BaseContext["db"],
+	organizationId: string,
+	economyFloor: number,
+	projectId: string | null,
+	ownerId: string | null,
+) {
+	const layers = await readRoutingProfileLayers(
+		db,
+		organizationId,
+		routingProfileScopes(organizationId, projectId, ownerId),
+	);
+	return layers.reduce(
+		(profile, layer) => applyProfileLayer(profile, layer, economyFloor),
+		DEFAULT_ROUTING_PROFILE,
+	);
+}
+
+async function scopeForProfile(
+	context: BaseContext,
+	organizationId: string,
+	target: RoutingProfileTarget,
+) {
+	if (target.scope === "organization")
+		return { scope: target.scope, scopeId: organizationId };
+	const exists =
+		target.scope === "project"
+			? await getProjectByIdForOrganization(
+					context.db,
+					organizationId,
+					target.scopeId,
+				)
+			: await getMemberByCanonicalUserId(
+					memberDb(context),
+					organizationId,
+					target.scopeId,
+				);
+	if (!exists)
+		throw baseErrorConstructors.NOT_FOUND({
+			message:
+				target.scope === "project"
+					? "No such project in this organization"
+					: "No such member in this organization",
+		});
+	return { scope: target.scope, scopeId: target.scopeId };
+}
+
+async function readProfile(
+	context: BaseContext,
+	organizationId: string,
+	scope: Awaited<ReturnType<typeof scopeForProfile>>,
+	canEdit: boolean,
+): Promise<RoutingProfileState> {
+	const scopes = routingProfileScopes(
+		organizationId,
+		scope.scope === "project" ? scope.scopeId : null,
+		scope.scope === "owner" ? scope.scopeId : null,
+	);
+	const [layers, mode, feedback] = await Promise.all([
+		readRoutingProfileLayers(context.db, organizationId, scopes),
+		resolveRoutingModeFor(context.db, { organizationId }),
+		canEdit
+			? listRoutingProfileFeedback(context.db, organizationId, scope)
+			: [],
+	]);
+	const layer = layers.pop()!;
+	const inherited = layers.reduce(
+		(profile, prior) =>
+			applyProfileLayer(profile, prior, mode.economySuccessFloor),
+		DEFAULT_ROUTING_PROFILE,
+	);
+	const effective = applyProfileLayer(
+		inherited,
+		layer,
+		mode.economySuccessFloor,
+	);
+	return { inherited, effective, patch: layer.patch, feedback, canEdit };
+}
+
+const getProfile = authed.getProfile
+	.use(AUTHZ.settingsRead)
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		const [scope, canEdit] = await Promise.all([
+			scopeForProfile(context, organizationId, input),
+			isOwner(context, organizationId),
+		]);
+		return readProfile(context, organizationId, scope, canEdit);
+	});
+
+const setProfile = authed.setProfile
+	.use(AUTHZ.settingsWrite)
+	.handler(async ({ context, input }) => {
+		const organizationId = requireOrgId(context);
+		if (!(await isOwner(context, organizationId)))
+			throw baseErrorConstructors.FORBIDDEN({
+				message: "Only an organization owner can change routing profiles",
+			});
+		const scope = await scopeForProfile(context, organizationId, input);
+		await saveRoutingProfile(
+			context.db,
+			organizationId,
+			scope,
+			input.patch,
+			new Date().toISOString(),
+		);
+		return readProfile(context, organizationId, scope, true);
+	});
+
+export const routingModeRouter = os.router({
+	get,
+	history,
+	resolve,
+	set,
+	getProfile,
+	setProfile,
+});

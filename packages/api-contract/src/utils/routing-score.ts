@@ -5,20 +5,34 @@ import type {
 	RoutingScoreSchema,
 	ScoredRoutingChoiceSchema,
 } from "../schemas/routing-mode";
+import type { RoutingProfile } from "../schemas/routing-profile";
+import { DEFAULT_ROUTING_PROFILE } from "./routing-profile";
 
-/**
- * How much a Work Item matters. High priority or high risk is important;
- * urgent priority or critical risk is critical. Everything else is routine.
- */
 export type RoutingImportance = "routine" | "important" | "critical";
 
-export function routingImportance(work: {
-	priority?: string | null;
-	risk?: string | null;
-}): RoutingImportance {
-	if (work.priority === "urgent" || work.risk === "critical") return "critical";
-	if (work.priority === "high" || work.risk === "high") return "important";
-	return "routine";
+const importanceOrder = ["routine", "important", "critical"] as const;
+
+export function routingImportance(
+	work: { priority?: string | null; risk?: string | null },
+	profile = DEFAULT_ROUTING_PROFILE,
+	stored?: { priority: string; risk: string } | null,
+): RoutingImportance {
+	const priorities: Partial<Record<string, RoutingImportance>> =
+		profile.priorityImportance;
+	const risks: Partial<Record<string, RoutingImportance>> =
+		profile.riskImportance;
+	return importanceOrder[
+		Math.max(
+			...[
+				priorities[work.priority ?? ""],
+				risks[work.risk ?? ""],
+				priorities[stored?.priority ?? ""],
+				risks[stored?.risk ?? ""],
+			].map((value) =>
+				Math.max(0, importanceOrder.indexOf(value ?? "routine")),
+			),
+		)
+	]!;
 }
 
 /** Important and critical Work runs only on frontier choices. */
@@ -47,17 +61,12 @@ export function isFrontierChoice(
 export function routingBar(
 	mode: Pick<ResolvedRoutingMode, "mode" | "economySuccessFloor">,
 	importance: RoutingImportance,
+	profile = DEFAULT_ROUTING_PROFILE,
 ): number {
-	const bars: Record<RoutingMode, Record<RoutingImportance, number>> = {
-		adaptive: { routine: 0.7, important: 0.85, critical: 0.9 },
-		quality: { routine: 0.8, important: 0.9, critical: 0.95 },
-		economy: {
-			routine: mode.economySuccessFloor,
-			important: Math.max(mode.economySuccessFloor, 0.85),
-			critical: Math.max(mode.economySuccessFloor, 0.9),
-		},
-	};
-	return bars[mode.mode][importance];
+	const bar = profile.successBars[mode.mode][importance];
+	return mode.mode === "economy"
+		? Math.max(mode.economySuccessFloor, bar)
+		: bar;
 }
 
 /**
@@ -68,10 +77,9 @@ export function routingBar(
 export function successValueUsd(
 	mode: RoutingMode,
 	importance: RoutingImportance,
+	profile = DEFAULT_ROUTING_PROFILE,
 ): number {
-	const base = { routine: 2, important: 20, critical: 100 }[importance];
-	const factor = { adaptive: 1, quality: 3, economy: 0.5 }[mode];
-	return base * factor;
+	return profile.successValuesUsd[importance] * profile.modeFactors[mode];
 }
 
 /** Share of routine low and medium risk Work sent to another choice to keep estimates current. */
@@ -133,6 +141,8 @@ export interface ScoringOutcome {
 	costMicros: number;
 	/** Attempts whose spend was reported. */
 	pricedAttempts: number;
+	/** Attempts that stopped to ask a person. */
+	personAskAttempts?: number;
 }
 
 type RouteSettings = Pick<ScoringOutcome, "tool" | "model" | "effort">;
@@ -221,12 +231,14 @@ function tally(rows: readonly ScoringOutcome[]) {
 	let weightedVerified = 0;
 	let costMicros = 0;
 	let pricedAttempts = 0;
+	let personAskAttempts = 0;
 	for (const row of rows) {
 		attempts += row.attempts;
 		weightedAttempts += row.weightedAttempts;
 		weightedVerified += row.weightedVerified;
 		costMicros += row.costMicros;
 		pricedAttempts += row.pricedAttempts;
+		personAskAttempts += row.personAskAttempts ?? 0;
 	}
 	return {
 		attempts,
@@ -234,6 +246,7 @@ function tally(rows: readonly ScoringOutcome[]) {
 		weightedVerified,
 		costMicros,
 		pricedAttempts,
+		personAskAttempts,
 	};
 }
 
@@ -292,6 +305,8 @@ export function scoreRoutingChoices(input: {
 	mode: Pick<ResolvedRoutingMode, "mode" | "economySuccessFloor">;
 	priority?: string | null;
 	risk?: string | null;
+	storedLabels?: { priority: string; risk: string } | null;
+	profile?: RoutingProfile;
 	/** Stable Work bucket in [0, 1), with the retuned policy share if configured. */
 	exploration?: { bucket: number; share?: number; random?: () => number };
 	stepUp?: boolean;
@@ -299,9 +314,10 @@ export function scoreRoutingChoices(input: {
 	lastFailure?: RouteSettings | null;
 	failedSettings?: readonly RouteSettings[];
 }): RoutingScore {
-	const importance = routingImportance(input);
-	const bar = routingBar(input.mode, importance);
-	const value = successValueUsd(input.mode.mode, importance);
+	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
+	const importance = routingImportance(input, profile, input.storedLabels);
+	const bar = routingBar(input.mode, importance, profile);
+	const value = successValueUsd(input.mode.mode, importance, profile);
 	const frontierFloor = needsFrontier(importance);
 	const explorationShare = frontierFloor
 		? 0
@@ -372,6 +388,9 @@ export function scoreRoutingChoices(input: {
 			expectedSuccess,
 			evidenceLevel,
 			evidence,
+			ownerAskRate: route.attempts
+				? route.personAskAttempts / route.attempts
+				: 0,
 			cost,
 			similarCost: similarRoute.pricedAttempts > 0,
 		} as const;
@@ -420,8 +439,14 @@ export function scoreRoutingChoices(input: {
 		);
 
 	const draft = input.choices.map((choice) => {
-		const { expectedSuccess, evidenceLevel, evidence, cost, similarCost } =
-			outcomeFor(choice);
+		const {
+			expectedSuccess,
+			evidenceLevel,
+			evidence,
+			cost,
+			similarCost,
+			ownerAskRate,
+		} = outcomeFor(choice);
 		const concentration = evidence.weightedAttempts + PRIOR_ATTEMPTS;
 		const expectedCostUsd =
 			cost.pricedAttempts > 0
@@ -458,6 +483,9 @@ export function scoreRoutingChoices(input: {
 					) +
 					(choice.fastFailureRisk ?? 0)),
 			expectedCostUsd,
+			...(profile.ownerQuestionUsd > 0 && {
+				expectedOwnerQuestionCostUsd: ownerAskRate * profile.ownerQuestionUsd,
+			}),
 			costSource: similarCost
 				? ("similar" as const)
 				: cost.pricedAttempts
@@ -486,6 +514,7 @@ export function scoreRoutingChoices(input: {
 				Math.round(
 					(choice.expectedSuccess * value -
 						(choice.expectedCostUsd ?? unknownCost) -
+						(choice.expectedOwnerQuestionCostUsd ?? 0) -
 						capacityCost) *
 						1000,
 				) / 1000,
@@ -626,6 +655,10 @@ export function scoreRoutingChoices(input: {
 		pick.expectedCostUsd === null
 			? `unknown cost (counted as $${unknownCost.toFixed(2)})`
 			: usd(pick.expectedCostUsd);
+	const questionCost =
+		pick.expectedOwnerQuestionCostUsd === undefined
+			? ""
+			: `; $${pick.expectedOwnerQuestionCostUsd.toFixed(2)} expected owner interruption cost`;
 	const sample = describeRoutingEvidence(pick);
 	const stepUpNote = input.stepUp
 		? "Step-up rung: strongest eligible model tier and effort after Clef and Jev returned no route. "
@@ -644,7 +677,7 @@ export function scoreRoutingChoices(input: {
 		chosen: pick.key,
 		fallback: null,
 		summary:
-			`${stepUpNote}${label(pick)}: expected success ${percent(pick.expectedSuccess)} (${sample}) ${verdict} for ${importance} Work; ${cost}; score ${pick.score.toFixed(2)} with success worth $${value}. Weighed ${pool.length} of ${choices.length} choices${frontierFloor ? " under the frontier floor" : ""}.${escalation}`.slice(
+			`${stepUpNote}${label(pick)}: expected success ${percent(pick.expectedSuccess)} (${sample}) ${verdict} for ${importance} Work; ${cost}${questionCost}; score ${pick.score.toFixed(2)} with success worth $${value}. Weighed ${pool.length} of ${choices.length} choices${frontierFloor ? " under the frontier floor" : ""}.${escalation}`.slice(
 				0,
 				600,
 			),

@@ -11,6 +11,12 @@ import {
 	RoutingHistoryResultSchema,
 } from "../schemas/routing-mode";
 
+import {
+	RoutingProfileStateSchema,
+	RoutingProfileTargetSchema,
+	SetRoutingProfileInputSchema,
+} from "../schemas/routing-profile";
+
 /**
  * Routing mode: how Clef and the nightly retune trade quality against cost
  * for the organization, a project or one Work Item.
@@ -49,6 +55,23 @@ export const routingModeContract = oc
 			})
 			.input(ResolveRoutingModeInputSchema)
 			.output(ResolvedRoutingModeSchema),
+		getProfile: oc
+			.route({
+				method: "GET",
+				path: "/profile",
+				summary: "Read a routing profile and its learning history",
+			})
+			.input(RoutingProfileTargetSchema)
+			.output(RoutingProfileStateSchema),
+		setProfile: oc
+			.route({
+				method: "POST",
+				path: "/profile",
+				summary:
+					"Set routing profile values for an organization, project or owner",
+			})
+			.input(SetRoutingProfileInputSchema)
+			.output(RoutingProfileStateSchema),
 		set: oc
 			.route({
 				method: "POST",

@@ -2340,6 +2340,10 @@
 		{
 			"name": "20261208160843_routing_history/migration.sql",
 			"sha256": "3865bfe91e0c59a33c49cb848bde24cbbc862adc868bbdd4ddf8ad3d7a575f64"
+		},
+		{
+			"name": "20261208170215_routing-profiles/migration.sql",
+			"sha256": "547ae5f60d6517386364c2b469557ca7498149a14eb331d8762c7fd6b8354bc7"
 		}
 	]
 }

@@ -26,6 +26,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { workAttemptOutcomes, workItems } from "@tedix/db/schema/work-items";
 import { organizations } from "@tedix/db/schema/organizations";
 import {
@@ -955,6 +956,41 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				.criteria!,
 		),
 	).toEqual(["thread-host.claudeAgent.1"]);
+	sqlite
+		.prepare(
+			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'route-owner' WHERE id = 'scorecard-work'",
+		)
+		.run();
+	sqlite
+		.prepare(
+			"UPDATE work_attempt_outcomes SET outcome = 'waiting_on_user' WHERE id = 'outcome-0-0'",
+		)
+		.run();
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "owner", scopeId: "route-owner" },
+		{
+			successBars: { quality: { routine: 0.6 } },
+			successValuesUsd: { routine: 5 },
+			ownerQuestionUsd: 30,
+		},
+		new Date().toISOString(),
+	);
+	const priced = await client(context).chooseTool({
+		title: "Implement an example",
+		workItemId: "scorecard-work",
+		workKind: "coding",
+		tools,
+		shadow: true,
+	});
+	expect(priced).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		scoring: { bar: 0.6, successValueUsd: 15 },
+	});
+	expect(priced.scoring?.choices[0]?.expectedOwnerQuestionCostUsd).toBe(5);
+
 	sqlite.exec("DROP TABLE routing_mode_settings");
 	for (const workItemId of ["high-priority-work", "high-risk-work"]) {
 		const fallback = await client(context).chooseTool({
@@ -983,7 +1019,10 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(19);
+	expect(decisions).toHaveLength(20);
+	expect(decisions.find(({ id }) => id === priced.decisionId)).toMatchObject({
+		detail: { shadow: true, scoring: priced.scoring },
+	});
 	expect(decisions.find(({ id }) => id === routine.decisionId)).toMatchObject({
 		decider: "Clef",
 		workVersion: 7,

@@ -14680,6 +14680,57 @@ export const routingModeSettings = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const routingProfileFeedback = pgTable(
+	"routing_profile_feedback",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+		scope: text("scope").notNull(),
+		scopeId: text("scope_id").notNull(),
+		workItemId: text("work_item_id").notNull(),
+		reason: text("reason").notNull(),
+		barPoints: bigint("bar_points", { mode: "number" }).notNull(),
+		successValuePercent: bigint("success_value_percent", {
+			mode: "number",
+		}).notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(t) => [
+		index("routing_profile_feedback_scope_idx").on(
+			t["organizationId"],
+			t["scope"],
+			t["scopeId"],
+			t["createdAt"],
+		),
+		foreignKey({
+			name: "routing_profile_feedback_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
+export const routingProfiles = pgTable(
+	"routing_profiles",
+	{
+		organizationId: text("organization_id").notNull(),
+		scope: text("scope").notNull(),
+		scopeId: text("scope_id").notNull(),
+		patch: jsonb("patch"),
+		updatedAt: text("updated_at").notNull(),
+	},
+	(t) => [
+		primaryKey({ columns: [t["organizationId"], t["scope"], t["scopeId"]] }),
+		foreignKey({
+			name: "routing_profiles_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const kernelRequestEvents = pgTable(
 	"kernel_request_events",
 	{
@@ -16578,6 +16629,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(workspaceDeletionReceipts), workspaceDeletionReceipts],
 	[getTableName(routingDecisions), routingDecisions],
 	[getTableName(routingModeSettings), routingModeSettings],
+	[getTableName(routingProfileFeedback), routingProfileFeedback],
+	[getTableName(routingProfiles), routingProfiles],
 	[getTableName(kernelRequestEvents), kernelRequestEvents],
 	[getTableName(kernelRequests), kernelRequests],
 	[getTableName(graphRetrievalBenchmarkCases), graphRetrievalBenchmarkCases],

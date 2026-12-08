@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import { DEFAULT_ROUTING_PROFILE } from "./routing-profile";
 import {
 	type ScoringChoice,
 	type ScoringOutcome,
@@ -56,6 +57,25 @@ describe("scoreRoutingChoices", () => {
 		});
 		expect(score.summary).toContain("clears the 70% bar");
 		expect(score.summary).toContain("$0.20 per attempt");
+	});
+
+	it("weighs a measured owner interruption against the cost of a stronger route", () => {
+		const input = {
+			choices: [cheap, strong],
+			similar: [
+				{ ...outcome(cheap, 20, 17, 0), personAskAttempts: 3 },
+				outcome(strong, 20, 18, 0.5),
+			],
+			sameKind: null,
+			mode: adaptive,
+		};
+		expect(scoreRoutingChoices(input).chosen).toBe("cheap");
+		const priced = scoreRoutingChoices({
+			...input,
+			profile: { ...DEFAULT_ROUTING_PROFILE, ownerQuestionUsd: 5 },
+		});
+		expect(priced.chosen).toBe("strong");
+		expect(priced.choices[0]?.expectedOwnerQuestionCostUsd).toBe(0.75);
 	});
 
 	it("keeps high priority and high risk Work on frontier choices", () => {

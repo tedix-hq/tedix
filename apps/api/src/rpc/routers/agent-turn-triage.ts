@@ -105,6 +105,7 @@ import type {
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
+import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type {
 	ResolvedRoutingMode,
 	RoutingDecisionDetail,
@@ -120,7 +121,10 @@ import {
 } from "@tedix/api-contract/utils/routing-score";
 import { coreStore } from "@tedix/db/core-store/dialect";
 import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
-import { resolveRoutingModeFor } from "./routing-mode";
+import {
+	resolveRoutingModeFor,
+	resolveRoutingProfileFor,
+} from "./routing-mode";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
@@ -687,13 +691,23 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		workTitle,
 		workVersion: storedVersion,
 		workLabels,
+		profileProjectId,
+		profileOwnerId,
 		...routingMode
 	} = await resolveRoutingModeFor(context.db, {
 		organizationId,
 		workItemId: input.workItemId,
 		defaultOnSettingsError: true,
 	});
+	const profile = await resolveRoutingProfileFor(
+		context.db,
+		organizationId,
+		routingMode.economySuccessFloor,
+		profileProjectId,
+		profileOwnerId,
+	);
 	const answer = await decideTool(input, context, organizationId, now, {
+		profile,
 		routingMode,
 		workLabels,
 	});
@@ -772,58 +786,37 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	}
 });
 
-const PRIORITY_RANK: Record<string, number> = {
-	low: 0,
-	normal: 1,
-	high: 2,
-	urgent: 3,
-};
-const RISK_RANK: Record<string, number> = {
-	low: 0,
-	medium: 1,
-	high: 2,
-	critical: 3,
-};
-
-function stricterLabel(
-	rank: Record<string, number>,
-	sent: string | undefined,
-	stored: string | undefined,
-) {
-	if (stored === undefined) return sent;
-	if (sent === undefined) return stored;
-	return (rank[stored] ?? -1) > (rank[sent] ?? -1) ? stored : sent;
-}
-
 async function decideTool(
 	input: ChooseWorkToolInput,
 	context: BaseContext,
 	organizationId: string,
 	now: number,
 	{
+		profile,
 		routingMode,
 		workLabels,
 	}: {
+		profile: RoutingProfile;
 		routingMode: ResolvedRoutingMode;
 		workLabels: { priority: string; risk: string } | null;
 	},
 ): Promise<ChooseWorkToolResult> {
 	const started = Date.now();
-	// A runner cannot skip the Work's risk or priority by reporting a lower one.
-	const priority = stricterLabel(
-		PRIORITY_RANK,
-		input.priority,
-		workLabels?.priority,
+	const risk = input.riskLevel ?? workLabels?.risk;
+	const importance = routingImportance(
+		{ priority: input.priority, risk },
+		profile,
+		workLabels,
 	);
-	const risk = stricterLabel(RISK_RANK, input.riskLevel, workLabels?.risk);
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const explorationWorkId =
 		!input.shadow &&
 		!askingJev &&
 		!input.stepUp &&
 		workLabels &&
+		(workLabels.risk === "low" || workLabels.risk === "medium") &&
 		(risk === "low" || risk === "medium") &&
-		routingImportance({ priority, risk }) === "routine"
+		importance === "routine"
 			? input.workItemId
 			: undefined;
 	const viewerUserId =
@@ -845,7 +838,7 @@ async function decideTool(
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;
 	const narrowed = input.riskLevel !== undefined || input.size !== undefined;
-	const frontier = needsFrontier(routingImportance({ priority, risk }));
+	const frontier = needsFrontier(importance);
 	const [
 		facts,
 		similarOutcomes,
@@ -1031,8 +1024,10 @@ async function decideTool(
 		similar: similarOutcomes.rows,
 		sameKind: kindOutcomes?.rows ?? null,
 		mode: routingMode,
-		priority,
+		priority: input.priority,
 		risk,
+		profile,
+		storedLabels: workLabels,
 		lastFailure: attempts[0] === failedSettings[0] ? attempts[0] : null,
 		failedSettings,
 		exploration: explorationHash

@@ -145,6 +145,11 @@ export const SETTINGS_AUDIT_NON_EMITTING: Readonly<Record<string, string>> = {
 		"Internal grant verification and lazy activation; human consent changes are audited at stage and revoke.",
 };
 export const ROUTING_MODE_AUDIT: OsAuditRegistry = {
+	setProfile: entry(
+		actions.routingProfileSet,
+		"routing_profile",
+		(frame) => inputId("scopeId")(frame) ?? organizationId(frame),
+	),
 	set: entry(
 		actions.routingModeSet,
 		"routing_mode",

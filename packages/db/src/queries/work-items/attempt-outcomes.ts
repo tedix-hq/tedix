@@ -792,6 +792,7 @@ export interface WorkAttemptOutcomeSummaryRow {
 	roundsPerSuccess: number | null;
 	/** Attempts that ended waiting on a person, per Work Item they touched. */
 	personAsks: number;
+	personAskAttempts: number;
 }
 
 export interface WorkAttemptOutcomeSummary<Row = WorkAttemptOutcomeSummaryRow> {
@@ -990,6 +991,10 @@ export async function summarizeWorkAttemptOutcomes(
 				sql<number>`coalesce(sum(case when ${outcomes.outcome}='succeeded' then ${outcomes.attemptNumber} else 0 end),0)`
 					.mapWith(Number)
 					.as("g_success_rounds"),
+			personAskAttempts:
+				sql<number>`sum(case when ${outcomes.outcome}='waiting_on_user' then 1 else 0 end)`
+					.mapWith(Number)
+					.as("g_person_ask_attempts"),
 			personAskItems:
 				sql<number>`count(distinct case when ${outcomes.outcome}='waiting_on_user' then ${outcomes.workItemId} end)`
 					.mapWith(Number)

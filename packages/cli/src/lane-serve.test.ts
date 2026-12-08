@@ -7084,7 +7084,10 @@ describe("dispatcher admission", () => {
 				status: "ok",
 				executor: "thread-host",
 				model: "clef",
-				selectedModel: mechanical.model,
+				selectedModel:
+					JSON.parse(args.at(-1)!).priority === "high"
+						? backup.model
+						: mechanical.model,
 				effort: null,
 				selectionConfidence: 0.9,
 				latencyMs: 1,
@@ -7123,7 +7126,7 @@ describe("dispatcher admission", () => {
 		const clock = spyOn(Date, "now").mockReturnValue(now);
 		try {
 			await dispatcher["chooseTool"](work);
-			expect(offered).toEqual([[mechanical, backup]]);
+			expect(offered).toEqual([[{ ...mechanical, frontier: false }, backup]]);
 			expect(dispatcher["routeWithPick"](work, policy)).toMatchObject({
 				pick: { model: mechanical.model, decider: "Clef" },
 				route: {
@@ -7147,7 +7150,15 @@ describe("dispatcher admission", () => {
 			);
 			highPriority.priority = "high";
 			await dispatcher["chooseTool"](highPriority);
-			expect(offered).toEqual([[mechanical, backup], [backup], [backup]]);
+			expect(offered).toEqual(
+				Array.from({ length: 2 }, () => [
+					{ ...mechanical, frontier: false },
+					backup,
+				]),
+			);
+			expect(
+				dispatcher["routeWithPick"](highPriority, policy).pick?.model,
+			).toBe(backup.model);
 
 			used = 90;
 			expect(dispatcher["routeWithPick"](work, policy).route).toBeUndefined();
@@ -7157,7 +7168,7 @@ describe("dispatcher admission", () => {
 	});
 
 	it.each(["shadow", "all"] as const)(
-		"offers Clef routes from every rule in %s mode, frontier-only for important Work",
+		"offers Clef routes from every rule in %s mode, with frontier eligibility marked",
 		async (mode) => {
 			const f = fixture({ executor: "thread-host" });
 			const [routine, important] = f.items;
@@ -7193,6 +7204,7 @@ describe("dispatcher admission", () => {
 				},
 			];
 			const asked: Array<{ shadow: boolean; models: string[] }> = [];
+			const allFrontiers: string[][] = [];
 			const receipts: unknown[] = [];
 			const cli = f.deps.cli!;
 			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
@@ -7205,13 +7217,20 @@ describe("dispatcher admission", () => {
 					(choice: { model: string }) => choice.model,
 				);
 				asked.push({ shadow: input.shadow === true, models });
+				const frontier = input.tools[0].menu
+					.filter((choice: { frontier: boolean }) => choice.frontier)
+					.map((choice: { model: string }) => choice.model);
+				if (models.length > 1) allFrontiers.push(frontier);
 				return {
 					status: "ok",
 					executor: "thread-host",
 					model: "clef/score-v1",
-					selectedModel: models.includes("claudeAgent/light")
-						? "claudeAgent/light"
-						: models[0],
+					selectedModel:
+						input.priority === "high"
+							? frontier[0]
+							: models.includes("claudeAgent/light")
+								? "claudeAgent/light"
+								: models[0],
 					effort: null,
 					selectionConfidence: 0.9,
 					latencyMs: 1,
@@ -7234,10 +7253,14 @@ describe("dispatcher admission", () => {
 			const all = ["standard", "strong", "light"].map(
 				(m) => `claudeAgent/${m}`,
 			);
+			expect(allFrontiers).toEqual([
+				["claudeAgent/strong"],
+				["claudeAgent/strong"],
+			]);
 			if (mode === "all") {
 				expect(asked).toEqual([
 					{ shadow: false, models: all },
-					{ shadow: false, models: ["claudeAgent/strong"] },
+					{ shadow: false, models: all },
 				]);
 				expect(receipts).toEqual([
 					expect.not.objectContaining({ shadow: expect.anything() }),
@@ -7250,7 +7273,7 @@ describe("dispatcher admission", () => {
 				{ shadow: false, models: ["claudeAgent/standard"] },
 				{ shadow: true, models: all },
 				{ shadow: false, models: ["claudeAgent/standard"] },
-				{ shadow: true, models: ["claudeAgent/strong"] },
+				{ shadow: true, models: all },
 			]);
 			expect(receipts).toEqual([
 				expect.objectContaining({
@@ -7268,7 +7291,7 @@ describe("dispatcher admission", () => {
 				}),
 				expect.objectContaining({
 					shadow: expect.objectContaining({
-						choices: 1,
+						choices: 3,
 						selected: expect.objectContaining({ model: "claudeAgent/strong" }),
 					}),
 				}),

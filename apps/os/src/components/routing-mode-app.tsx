@@ -40,6 +40,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { LoadingArea } from "@/components/loading-area";
+import { RoutingProfilePanel } from "@/components/routing-profile-panel";
 import { RunnerPolicyPanel } from "@/components/runner-policy-panel";
 import { RunnersNowBlock } from "@/components/runners-now-block";
 import { osApi } from "@/lib/api";
@@ -116,6 +117,7 @@ export function RoutingModeApp() {
 						busy={change.isPending}
 						onChange={(input) => change.mutate(input)}
 					/>
+					<RoutingProfilePanel />
 					<PinsSection
 						data={state.data}
 						busy={change.isPending}

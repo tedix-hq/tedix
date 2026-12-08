@@ -22,6 +22,7 @@ export const SETTINGS_AUDIT_ACTIONS = {
 	pushPreferencesSet: "organization.web_push.preferences_set",
 	pushVisibilitySet: "organization.web_push.visibility_set",
 	routingModeSet: "organization.routing_mode.set",
+	routingProfileSet: "organization.routing_profile.set",
 } as const;
 
 export type SettingsAuditAction =

@@ -49,6 +49,16 @@ import type {
 	RoutingHistoryInputSchema,
 	SetRoutingModeInput,
 } from "@tedix/api-contract/schemas/routing-mode";
+import type {
+	RoutingProfilePatch,
+	RoutingProfileState,
+	RoutingProfileTarget,
+	SetRoutingProfileInput,
+} from "@tedix/api-contract/schemas/routing-profile";
+import {
+	applyRoutingProfilePatch,
+	DEFAULT_ROUTING_PROFILE,
+} from "@tedix/api-contract/utils/routing-profile";
 
 const sampleRouting: GetRoutingModeResult = {
 	organization: {
@@ -207,6 +217,29 @@ function setSampleRouting(input: SetRoutingModeInput) {
 			});
 	}
 	return sampleRouting;
+}
+
+const sampleProfilePatches = new Map<string, RoutingProfilePatch | null>();
+const sampleProfileKey = (target: RoutingProfileTarget) =>
+	target.scope === "organization"
+		? target.scope
+		: `${target.scope}:${target.scopeId}`;
+
+function sampleProfile(target: RoutingProfileTarget): RoutingProfileState {
+	const patch = sampleProfilePatches.get(sampleProfileKey(target)) ?? null;
+	const inherited = applyRoutingProfilePatch(
+		DEFAULT_ROUTING_PROFILE,
+		target.scope === "organization"
+			? {}
+			: (sampleProfilePatches.get("organization") ?? {}),
+	);
+	return {
+		canEdit: true,
+		inherited,
+		patch,
+		effective: applyRoutingProfilePatch(inherited, patch ?? {}),
+		feedback: [],
+	};
 }
 
 export const organizationHandlers: Record<string, (input: never) => unknown> = {
@@ -599,6 +632,12 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	},
 	"routingMode/set": (input: SetRoutingModeInput) => setSampleRouting(input),
 	"routingMode/resolve": () => sampleRouting.organization,
+	"routingMode/getProfile": (input: RoutingProfileTarget) =>
+		sampleProfile(input),
+	"routingMode/setProfile": (input: SetRoutingProfileInput) => {
+		sampleProfilePatches.set(sampleProfileKey(input), input.patch);
+		return sampleProfile(input);
+	},
 	// Sample data never checks DNS: a domain stays pending until it is removed.
 	"organizations/beginCustomDomain": (input: { hostname: string }) => {
 		const hostname = input.hostname.trim().toLowerCase();

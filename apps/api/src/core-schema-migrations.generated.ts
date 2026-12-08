@@ -84,4 +84,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261208013757_goal-accountable-owner",
 	"20261208051137_backfill-accepted-work-executor",
 	"20261208160844_routing_history",
+	"20261208170216_routing-profiles",
 ];

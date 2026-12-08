@@ -194,11 +194,7 @@ import {
 	runnerOnMenu,
 	type EffectiveRunnerPolicy,
 } from "./runner-policy-client";
-import {
-	isFrontierChoice,
-	needsFrontier,
-	routingImportance,
-} from "@tedix/api-contract/utils/routing-score";
+import { isFrontierChoice } from "@tedix/api-contract/utils/routing-score";
 import { cachedExecutorPreflight } from "./lane-executor-preflight";
 import type { AgentOpenSession, AgentSessionSnapshot } from "./agent-adapter";
 import { AgentRuntime } from "./agent-runtime";
@@ -439,10 +435,8 @@ function receiptNeedsFailover(receipt?: Receipt) {
 	);
 }
 
-function failedRoutingAttempt(item: DispatchItem, previous?: Receipt) {
-	return receiptNeedsFailover(previous) ||
-		(previous?.outcome === "failed" &&
-			!needsFrontier(routingImportance(routingLabels(item))))
+function failedRoutingAttempt(previous?: Receipt) {
+	return receiptNeedsFailover(previous) || previous?.outcome === "failed"
 		? previous?.attemptId
 		: undefined;
 }
@@ -8464,11 +8458,9 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		policy: RoutingPolicy,
 		executor: LocalExecutor,
-		frontierFloor: boolean,
 		offer = this.liveOffer(policy),
 	) {
-		// From all routes, untiered routes are frontier when the policy lists
-		// them for critical Work; important Work is offered only those.
+		// Clef applies the configured importance floor to these runnable routes.
 		const frontier = offer === "all" ? frontierRouteKeys(policy) : undefined;
 		const menu =
 			policy.tools?.[executor]?.menu ??
@@ -8481,29 +8473,27 @@ export class LaneDispatcher {
 									effort: route.effort,
 									options: route.options,
 									difficulty: route.tier,
-									// Untiered rules list exact eligible models for their Work.
-									...(!route.tier &&
-									(frontier ? frontier.has(routeKey(route)) : frontierFloor)
-										? { frontier: true }
-										: {}),
+									frontier: route.tier
+										? route.tier === "hard"
+										: (frontier?.has(routeKey(route)) ?? true),
 								},
 							]
 						: [],
 			);
-		if (!frontierFloor) return menu;
 		const menuMarksFrontier = menu.some(
 			(choice) => choice.frontier !== undefined,
 		);
-		return menu
-			.filter((choice) => isFrontierChoice(choice, menuMarksFrontier))
-			.map((choice) => ({ ...choice, frontier: true }));
+		return menu.map((choice) => ({
+			...choice,
+			frontier: isFrontierChoice(choice, menuMarksFrontier),
+		}));
 	}
 
 	private routeWithPick(
 		item: DispatchItem,
 		policy: RoutingPolicy,
 		previous?: Receipt,
-		failedAttemptId = failedRoutingAttempt(item, previous),
+		failedAttemptId = failedRoutingAttempt(previous),
 	) {
 		if (!this.canChooseSettings(item, policy)) return {};
 		const reassignment = item.metadata?.idleReassignment;
@@ -8521,8 +8511,7 @@ export class LaneDispatcher {
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
 		const pick = parsed.data;
-		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
-		const menu = this.clefMenu(item, policy, pick.executor, frontierFloor);
+		const menu = this.clefMenu(item, policy, pick.executor);
 		const settings = menu.find(
 			(choice) =>
 				choice.model === pick.model &&
@@ -8530,8 +8519,7 @@ export class LaneDispatcher {
 		);
 		const load = this.toolLoad(Date.now());
 		let route =
-			(settings ||
-				(!frontierFloor && pick.model === null && menu.length === 0)) &&
+			(settings || (pick.model === null && menu.length === 0)) &&
 			this.routeMenuChoice(
 				item,
 				pick.executor,
@@ -8540,6 +8528,12 @@ export class LaneDispatcher {
 				undefined,
 				load,
 			);
+		if (
+			route &&
+			route.paceFallbackChoice &&
+			route.paceFallbackChoice !== settings
+		)
+			route = undefined;
 		if (!route && settings && agentTraits(pick.executor).hostedMultiProvider) {
 			// A picked lower tier can still be eligible through its higher tier.
 			for (const choice of menu) {
@@ -8571,7 +8565,7 @@ export class LaneDispatcher {
 		item: DispatchItem,
 		previous?: Receipt,
 		eligible: readonly LocalExecutor[] = policyExecutors(this.policy),
-		failedAttemptId = failedRoutingAttempt(item, previous),
+		failedAttemptId = failedRoutingAttempt(previous),
 		refusedMove?: { menu: string; reason: string },
 	): Promise<DispatchItem | false | null> {
 		const from = String(assignedExecutor(item));
@@ -8617,11 +8611,6 @@ export class LaneDispatcher {
 		const difficulty = taskDifficulty(labels);
 		const now = Date.now();
 		const load = this.toolLoad(now);
-		// Clef sees every eligible tier of each menu. High or urgent
-		// priority and high or critical risk Work is offered frontier choices
-		// only; a tool without a menu has no known model and is not offered
-		// for it.
-		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
 		const pressure = ({
 			pace,
 			creditPace,
@@ -8657,24 +8646,18 @@ export class LaneDispatcher {
 				if (!eligibleExecutors.has(executor) && executor !== from) continue;
 				const tool = this.policy.tools?.[executor];
 				if (!this.hasToolCapacity(executor, load, now)) continue;
-				const floorMenu = this.clefMenu(
-					item,
-					this.policy,
-					executor,
-					frontierFloor,
-					offer,
-				);
+				const menu = this.clefMenu(item, this.policy, executor, offer);
 				const choices = new Map<
 					RunnerModelChoice,
 					ReturnType<typeof routeLocalWork>
 				>();
-				for (const settings of floorMenu) {
+				for (const settings of menu) {
 					const route = this.routeMenuChoice(
 						item,
 						executor,
 						settings,
 						this.policy,
-						floorMenu,
+						menu,
 						load,
 						offer,
 					);
@@ -8692,9 +8675,8 @@ export class LaneDispatcher {
 					if (pressures.some((value) => value > 0))
 						pacePressure.set(executor, pressures);
 				} else if (
-					!frontierFloor &&
 					!tool?.menu &&
-					!floorMenu.length &&
+					!menu.length &&
 					!agentTraits(executor).hostedMultiProvider
 				) {
 					const route = this.routeMenuChoice(
@@ -9658,7 +9640,7 @@ export class LaneDispatcher {
 			);
 			if (!adopted && identityApproval)
 				throw new RunnerIdentityApprovalError(identityApproval);
-			const localFailedAttemptId = failedRoutingAttempt(item, previous);
+			const localFailedAttemptId = failedRoutingAttempt(previous);
 			const failedAttemptId =
 				current &&
 				(attemptEnvironmentFailure(current) || retry?.capacityRefused)

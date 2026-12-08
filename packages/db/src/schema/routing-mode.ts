@@ -13,10 +13,15 @@
  */
 
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
+import type {
+	RoutingProfilePatch,
+	RoutingProfileScope,
+} from "@tedix/api-contract/schemas/routing-profile";
 import { sql } from "drizzle-orm";
 import {
 	index,
 	integer,
+	primaryKey,
 	real,
 	sqliteTable,
 	text,
@@ -101,3 +106,44 @@ export const routingDecisions = sqliteTable(
 
 export type RoutingModeSettingRow = typeof routingModeSettings.$inferSelect;
 export type RoutingDecisionRow = typeof routingDecisions.$inferSelect;
+
+export const routingProfiles = sqliteTable(
+	"routing_profiles",
+	{
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		scope: text("scope").$type<RoutingProfileScope>().notNull(),
+		scopeId: text("scope_id").notNull(),
+		patch: text("patch", { mode: "json" }).$type<RoutingProfilePatch>(),
+		updatedAt: text("updated_at").notNull(),
+	},
+	(table) => [
+		primaryKey({ columns: [table.organizationId, table.scope, table.scopeId] }),
+	],
+);
+
+export const routingProfileFeedback = sqliteTable(
+	"routing_profile_feedback",
+	{
+		id: text("id").primaryKey(),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+		scope: text("scope").$type<RoutingProfileScope>().notNull(),
+		scopeId: text("scope_id").notNull(),
+		workItemId: text("work_item_id").notNull(),
+		reason: text("reason").notNull(),
+		barPoints: integer("bar_points").notNull(),
+		successValuePercent: integer("success_value_percent").notNull(),
+		createdAt: text("created_at").notNull(),
+	},
+	(table) => [
+		index("routing_profile_feedback_scope_idx").on(
+			table.organizationId,
+			table.scope,
+			table.scopeId,
+			table.createdAt,
+		),
+	],
+);

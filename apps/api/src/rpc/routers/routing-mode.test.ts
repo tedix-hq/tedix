@@ -2,7 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
-import { workAttempts, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttempts,
+	workEvents,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
@@ -13,7 +17,8 @@ vi.mock("@tedix/db/queries/organization-members", () => ({
 	getMemberByCanonicalUserId: member,
 	getMemberByUserId: member,
 }));
-import { routingModeRouter } from "./routing-mode";
+import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
+import { resolveRoutingProfileFor, routingModeRouter } from "./routing-mode";
 
 let sqlite: DatabaseSync;
 const context = () =>
@@ -207,4 +212,135 @@ it("pages through every Work pick and groups only identical decisions in one rev
 	await expect(api.history({ workItemId: "work-b" })).rejects.toMatchObject({
 		code: "NOT_FOUND",
 	});
+});
+
+it("inherits scoped settings, learns from owner reversals and keeps the reasons on reset", async () => {
+	const { db } = context();
+	member.mockResolvedValue({ status: "active", role: "admin" });
+	await expect(
+		client().setProfile({
+			scope: "organization",
+			patch: { ownerQuestionUsd: 5 },
+		}),
+	).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+	member.mockResolvedValue({ status: "active", role: "owner" });
+	expect(
+		(await client().getProfile({ scope: "organization" })).effective.successBars
+			.adaptive,
+	).toEqual({ routine: 0.7, important: 0.85, critical: 0.9 });
+	await client().setProfile({
+		scope: "organization",
+		patch: { ownerQuestionUsd: 5 },
+	});
+	await saveRoutingProfile(
+		db,
+		"org-a",
+		{ scope: "project", scopeId: "project-a" },
+		{
+			successBars: { adaptive: { routine: 0.75 } },
+			ownerQuestionUsd: 8,
+		},
+		"2026-12-01T10:00:00.000Z",
+	);
+	await client().setProfile({
+		scope: "owner",
+		scopeId: "person",
+		patch: {
+			successValuesUsd: { routine: 10 },
+			riskImportance: { medium: "important" },
+		},
+	});
+	sqlite
+		.prepare(
+			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'person' WHERE id = 'work-a'",
+		)
+		.run();
+
+	await client().set({
+		scope: "work_item",
+		scopeId: "work-a",
+		mode: "quality",
+	});
+	await client().set({
+		scope: "work_item",
+		scopeId: "work-a",
+		mode: "quality",
+	});
+	const assignment = {
+		previousExecutor: { id: "codex" },
+		executor: { id: "claude-code" },
+	};
+	const at = new Date(Date.now() + 1_000).toISOString();
+	await db.insert(workEvents).values([
+		{
+			id: "auto",
+			orgId: "org-a",
+			workItemId: "work-a",
+			eventType: "work.assigned",
+			actorType: "system",
+			actorId: "lane-dispatch",
+			payload: assignment,
+			occurredAt: at,
+		},
+		{
+			id: "reassign",
+			orgId: "org-a",
+			workItemId: "work-a",
+			eventType: "work.assigned",
+			actorType: "user",
+			actorId: "person",
+			payload: assignment,
+			occurredAt: at,
+		},
+		{
+			id: "reject",
+			orgId: "org-a",
+			workItemId: "work-a",
+			eventType: "attempt.settled",
+			actorType: "user",
+			actorId: "person",
+			payload: { outcome: "rejected", summary: "Acceptance criterion missed" },
+			occurredAt: at,
+		},
+	]);
+
+	const learned = await resolveRoutingProfileFor(
+		db,
+		"org-a",
+		0.8,
+		"project-a",
+		"person",
+	);
+	expect(learned.successBars.adaptive.routine).toBeCloseTo(0.78);
+	expect(learned.successValuesUsd.routine).toBe(11.5);
+	expect(learned.ownerQuestionUsd).toBe(8);
+	expect(learned.riskImportance.medium).toBe("important");
+	const owner = await client().getProfile({
+		scope: "owner",
+		scopeId: "person",
+	});
+	expect(owner.feedback.map(({ reason }) => reason)).toEqual([
+		"Owner rejected the result: Acceptance criterion missed",
+		"Owner changed the assigned executor from codex to claude-code",
+		"Owner changed the Work routing mode from adaptive to quality",
+	]);
+	await saveRoutingProfile(
+		db,
+		"org-a",
+		{ scope: "owner", scopeId: "person" },
+		null,
+		new Date(Date.now() + 2_000).toISOString(),
+	);
+	const reset = await client().getProfile({
+		scope: "owner",
+		scopeId: "person",
+	});
+	expect(reset.patch).toBeNull();
+	expect(reset.feedback).toHaveLength(3);
+	expect(reset.effective).toEqual(reset.inherited);
+	expect(
+		(await resolveRoutingProfileFor(db, "org-b", 0.8, "project-a", "person"))
+			.ownerQuestionUsd,
+	).toBe(0);
 });
