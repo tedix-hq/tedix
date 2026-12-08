@@ -574,10 +574,10 @@ export function WorkInteractionsPage() {
 								: "Requests across your organization, including past responses.",
 					};
 	return (
-		<Page width="xl">
+		<Page width="full">
 			<WorkPageHeader
 				title="Requests"
-				description="Assigned to me shows your requests. Organization requests shows who has been asked to respond."
+				description="Review requests for input and see who can respond."
 				action={
 					<Button
 						variant={interactionFormOpen ? "outline" : "default"}
@@ -590,6 +590,7 @@ export function WorkInteractionsPage() {
 				}
 			/>
 			<KumoTabs
+				variant="underline"
 				aria-label="Request view"
 				value={listView}
 				onValueChange={(value) => {

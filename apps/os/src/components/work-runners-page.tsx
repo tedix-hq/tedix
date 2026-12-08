@@ -934,7 +934,7 @@ export function WorkRunnersPage() {
 			<Page width="full">
 				<WorkPageHeader
 					title="Runners"
-					description="Local runners picking up Work, what they are doing now, and what blocks them."
+					description="See which machines are running Work and what needs attention."
 				/>
 
 				{health.isError ? (
@@ -988,9 +988,7 @@ export function WorkRunnersPage() {
 								</SectionHeading>
 							</SectionHeader>
 							{active.length === 0 ? (
-								<Text as="p" tone="secondary">
-									No machines have reported recently.
-								</Text>
+								<Empty appearance="inline" title="No recent machine reports" />
 							) : null}
 							{active.map((group) => (
 								<MachineRunnersCard

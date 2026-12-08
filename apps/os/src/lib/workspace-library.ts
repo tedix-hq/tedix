@@ -37,14 +37,17 @@ export function groupWorkspaceLibrary(
 			workspace,
 			preference: preferenceById.get(workspace.id) ?? null,
 		}))
-		// Pinned first, then the most recently used, then by name.
-		.sort(
-			(left, right) =>
-				Number(right.preference?.favorite ?? false) -
-					Number(left.preference?.favorite ?? false) ||
-				lastUsedMs(right) - lastUsedMs(left) ||
-				left.workspace.name.localeCompare(right.workspace.name),
-		);
+		.sort((left, right) => {
+			const leftPinned = left.preference?.favorite ?? false;
+			const rightPinned = right.preference?.favorite ?? false;
+			const byName =
+				left.workspace.name.localeCompare(right.workspace.name) ||
+				left.workspace.id.localeCompare(right.workspace.id);
+			return (
+				Number(rightPinned) - Number(leftPinned) ||
+				(leftPinned ? byName : lastUsedMs(right) - lastUsedMs(left) || byName)
+			);
+		});
 	return {
 		favorites: all.filter((entry) => entry.preference?.favorite),
 		recent: all

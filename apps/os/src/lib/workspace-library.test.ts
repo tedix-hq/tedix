@@ -39,18 +39,18 @@ describe("groupWorkspaceLibrary", () => {
 	const ids = (entries: { workspace: OsWorkspace }[]) =>
 		entries.map((entry) => entry.workspace.id);
 
-	it("lists pinned workspaces first, then the most recently opened, then the rest by name", () => {
+	it("keeps pinned workspaces alphabetical regardless of when they were opened", () => {
 		const groups = groupWorkspaceLibrary(workspaces, preferences, "");
 		expect(ids(groups.all)).toEqual([
-			"pin-new",
 			"pin-old",
 			"pin-never",
+			"pin-new",
 			"new",
 			"old",
 			"never-a",
 			"never-b",
 		]);
-		expect(ids(groups.favorites)).toEqual(["pin-new", "pin-old", "pin-never"]);
+		expect(ids(groups.favorites)).toEqual(["pin-old", "pin-never", "pin-new"]);
 	});
 
 	it("keeps Recent in last-opened order, pinned or not", () => {

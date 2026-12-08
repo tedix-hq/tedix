@@ -28,7 +28,14 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
 import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	type ReactNode,
+	Suspense,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import { desktopShell } from "@/lib/desktop-shell";
 import { GetStartedEntry } from "@/components/get-started";
@@ -364,10 +371,15 @@ function SettingsBack({ href }: { href: string | undefined }) {
 	);
 }
 
-export function OsShell() {
+export function OsShell({
+	workspaceContent,
+}: {
+	workspaceContent?: ReactNode;
+}) {
 	const profile = useQuery(userProfileQueryOptions());
 	useOsLocale();
 	const phone = useMediaQuery("(max-width: 819px)");
+	const wideWorkspace = useMediaQuery("(min-width: 1440px)");
 	const mainContent = useRef<HTMLElement>(null);
 	const overflowTrigger = useRef<HTMLButtonElement>(null);
 	const [menuActions, setMenuActions] = useState<HTMLDivElement | null>(null);
@@ -408,6 +420,8 @@ export function OsShell() {
 				? tenant.slug
 				: "Tedix";
 	const workspaceWorkbench = shouldUseWorkspaceWorkbench(pathname);
+	const showNavigation =
+		!settingsOpen && (!workspaceWorkbench || wideWorkspace);
 
 	useEffect(() => {
 		const handleShortcut = (event: KeyboardEvent) => {
@@ -456,10 +470,8 @@ export function OsShell() {
 							Skip to main content
 						</a>
 						<CloseMobileNavigationOnNavigate />
-						{workspaceWorkbench || settingsOpen ? null : (
-							<SidebarKeyboardShortcut />
-						)}
-						{workspaceWorkbench || settingsOpen ? null : (
+						{showNavigation ? <SidebarKeyboardShortcut /> : null}
+						{showNavigation ? (
 							<OsSidebar
 								identity={identity}
 								onOpenGetStarted={() => setGetStarted("checklist")}
@@ -467,7 +479,7 @@ export function OsShell() {
 								pathname={pathname}
 								tenantLabel={tenantLabel}
 							/>
-						)}
+						) : null}
 
 						<div className="os-main flex-1">
 							{workspaceWorkbench ? null : (
@@ -540,7 +552,7 @@ export function OsShell() {
 								<OsTopbarActionsTargetContext.Provider value={topbarActions}>
 									<WorkActorDirectory>
 										<OsSettingsFrame pathname={pathname}>
-											<Outlet />
+											{workspaceContent ?? <Outlet />}
 										</OsSettingsFrame>
 									</WorkActorDirectory>
 								</OsTopbarActionsTargetContext.Provider>
@@ -554,7 +566,7 @@ export function OsShell() {
 								/>
 							</Suspense>
 						) : null}
-						<OsQuickChat />
+						{workspaceWorkbench ? null : <OsQuickChat />}
 					</SidebarProvider>
 				</DropdownMenu>
 			</OsTopbarMenuContext.Provider>

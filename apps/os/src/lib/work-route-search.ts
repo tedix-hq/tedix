@@ -16,15 +16,9 @@ export function workCapacitySearch(search: Record<string, unknown>) {
 		search.resourceKey.length <= 300
 			? search.resourceKey
 			: undefined;
-	const explicit =
-		search.saturated === true || search.saturated === "true"
-			? true
-			: search.saturated === false || search.saturated === "false"
-				? false
-				: undefined;
 	return {
 		resourceKey,
-		saturated: explicit ?? !resourceKey,
+		saturated: search.saturated === true || search.saturated === "true",
 		view:
 			search.view === "budgets"
 				? ("budgets" as const)

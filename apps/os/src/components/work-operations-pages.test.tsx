@@ -1020,12 +1020,12 @@ describe("scheduler truncation warnings", () => {
 });
 
 describe("Work request and capacity navigation", () => {
-	it("opens capacity pressure by default and preserves explicit all-pool and exact-resource journeys", () => {
+	it("opens all resources by default and preserves the full-resource filter and exact-resource journeys", () => {
 		expect(workCapacitySearch({})).toEqual({
 			resourceKey: undefined,
 			view: undefined,
 			exhausted: false,
-			saturated: true,
+			saturated: false,
 		});
 		expect(workCapacitySearch({ saturated: "false" })).toEqual({
 			resourceKey: undefined,
@@ -1048,7 +1048,7 @@ describe("Work request and capacity navigation", () => {
 			resourceKey: undefined,
 			view: undefined,
 			exhausted: false,
-			saturated: true,
+			saturated: false,
 		});
 	});
 

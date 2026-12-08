@@ -69,6 +69,7 @@ export function SetupChip({
 
 export function TediSetupChip({ tediId }: { tediId: string }) {
 	const query = useQuery(tediSetupQueryOptions(tediId));
+	if (query.isPending) return null;
 	return (
 		<SetupChip tediId={tediId} setup={query.data} failed={query.isError} />
 	);

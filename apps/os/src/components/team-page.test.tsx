@@ -456,8 +456,9 @@ describe("TeamPage", () => {
 		const container = renderPage();
 		await flush();
 
-		expect(container.textContent).toContain("What it may do: Loading…");
-		expect(container.textContent).toContain("Setup · loading…");
+		expect(container.textContent).toContain("Loading roster permissions…");
+		expect(container.textContent).not.toContain("What it may do: Loading…");
+		expect(container.textContent).not.toContain("Setup · loading…");
 		expect(container.textContent).not.toContain("Permissions unavailable");
 
 		summaries.resolve({ data: [] });

@@ -229,6 +229,7 @@ function TediPermissionSummary({
 	profile?: TediPermissions;
 	pending?: boolean;
 }) {
+	if (!profile && pending) return null;
 	const grants = [
 		...new Set([
 			...(profile?.entrustments ?? [])
@@ -252,9 +253,7 @@ function TediPermissionSummary({
 					? `${grants.slice(0, 3).join("; ")}${grants.length > 3 ? `; ${grants.length - 3} more in Authority` : ""}.`
 					: profile
 						? "No active permissions."
-						: pending
-							? "Loading…"
-							: "Permissions unavailable."}
+						: "Permissions unavailable."}
 			</Text>
 			{track && (
 				<Text as="span" role="label" tone="secondary" className="break-words">
@@ -559,7 +558,7 @@ export function TeamPage({
 	const surface = getOsSurface("team");
 
 	return (
-		<Page width="lg" className="tedis-page">
+		<Page width="full" className="tedis-page">
 			<Tabs
 				className="gap-8"
 				value={tab}
@@ -746,6 +745,11 @@ function TediRosterPanel({
 						}
 					/>
 				) : null}
+				{summaryIds.length > 0 && summaries.isPending && (
+					<Text as="p" role="label" tone="secondary" aria-live="polite">
+						Loading roster permissions…
+					</Text>
+				)}
 				{tedis.data && roster.length > 0 && (
 					<>
 						<Collection className="tedi-roster">

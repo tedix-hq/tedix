@@ -489,7 +489,7 @@
 .fd-deck {
 	grid-template-columns: minmax(0, 1fr) auto;
 	position: relative;
-	max-width: 44rem;
+	max-width: 56rem;
 	gap: 0.5rem;
 	background-image: none;
 	min-height: 0;
@@ -741,7 +741,7 @@
 .fd-context-layout {
 	position: relative;
 	width: 100%;
-	max-width: 44rem;
+	max-width: 56rem;
 	margin-inline: auto;
 	align-items: start;
 	min-width: 0;
