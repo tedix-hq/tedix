@@ -80,6 +80,7 @@ type StoreMethods = Pick<
 	| "pilotRespond"
 	| "pilotDecideApproval"
 	| "pilotApprovalInbox"
+	| "pilotTediApprovalPayloads"
 	| "pilotAttemptClaim"
 	| "pilotAttemptConfirm"
 	| "pilotAttemptRelease"
@@ -263,6 +264,38 @@ function expectRefused(
 		);
 	});
 }
+
+test("keeps the original tedi proposal across retries and rejects changes or another organization", async () => {
+	const owner = store(orgId);
+	const proposal = {
+		id: "tool-approval",
+		payload: {
+			kind: "home_tool_write",
+			organizationId: orgId,
+			args: { description: "Exact proposal", items: ["first", "second"] },
+		},
+	};
+	const [first, replay] = await Promise.all([
+		owner.pilotTediApprovalPayloads(orgId, [proposal]),
+		owner.pilotTediApprovalPayloads(orgId, [proposal]),
+	]);
+	expect(first).toEqual([proposal]);
+	expect(replay).toEqual(first);
+	await runInDurableObject(owner, async (instance) => {
+		const runtime = instance as unknown as StoreMethods;
+		await expect(
+			runtime.pilotTediApprovalPayloads(orgId, [
+				{ ...proposal, payload: { ...proposal.payload, args: {} } },
+			]),
+		).rejects.toThrow("proposal payload changed");
+		await expect(
+			runtime.pilotTediApprovalPayloads(otherOrg, [proposal]),
+		).rejects.toThrow("pilot is not enabled");
+	});
+	await expect(
+		owner.pilotTediApprovalPayloads(orgId, [proposal]),
+	).resolves.toEqual(first);
+});
 
 test("commits one response and delivery, replays it, and restores exact tenant history", async () => {
 	const owner = store(orgId);

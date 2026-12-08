@@ -2,6 +2,11 @@ import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { approverEditedPayload } from "../../../services/approval-edits";
+import {
+	isPilotTediApprovalProposal,
+	organizationInteractionPilotEnabled,
+	pilotTediApprovalProposals,
+} from "../../../services/organization-interactions";
 import { resolveHomeAttachments } from "./attachment-storage";
 import {
 	type BaseContext,
@@ -825,11 +830,21 @@ async function respondKernelToolWriteApprovalCore(
 		);
 	}
 	assertKernelApprovalStillPending(approval);
+	const usesPilotProposal =
+		isPilotTediApprovalProposal(approval) &&
+		organizationInteractionPilotEnabled(context.env, organizationId);
+	const proposal = usesPilotProposal
+		? (
+				await pilotTediApprovalProposals(context.env, organizationId, [
+					approval,
+				])
+			)[0]!
+		: approval;
 	const status = input.decision === "approve" ? "approved" : "rejected";
 	const resolvedBy = context.user?.sub ?? context.authType ?? "unknown";
 	const edited = approverEditedPayload(
 		context,
-		approval,
+		proposal,
 		{
 			status,
 			edits: input.edits,
@@ -843,6 +858,14 @@ async function respondKernelToolWriteApprovalCore(
 		status,
 		resolvedBy,
 		resolution: input.note,
+		...(usesPilotProposal
+			? {
+					expectedProposal: {
+						orgId: organizationId,
+						payload: approval.payload,
+					},
+				}
+			: {}),
 		...(edited ? { payload: edited.payload } : {}),
 	});
 	if (!resolved) {

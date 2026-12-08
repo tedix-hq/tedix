@@ -126,6 +126,7 @@ export interface ResolveApprovalRequestParams {
 	 * the executor only ever sees the approved input.
 	 */
 	payload?: Record<string, JsonValue>;
+	expectedProposal?: Pick<TediApprovalRequest, "orgId" | "payload">;
 	delegatedApproval?: z.infer<typeof DelegatedApprovalReceiptSchema>;
 }
 
@@ -838,6 +839,13 @@ export async function resolveApprovalRequest(
 		eq(tediApprovalRequests.id, id),
 		eq(tediApprovalRequests.status, "pending"),
 	];
+	if (params.expectedProposal) {
+		const { orgId, payload } = params.expectedProposal;
+		conditions.push(
+			eq(tediApprovalRequests.orgId, orgId),
+			eq(tediApprovalRequests.payload, payload),
+		);
+	}
 	const policyGate = await runtimePolicyResolutionGate(
 		db,
 		id,
@@ -881,12 +889,17 @@ export async function resolveApprovalRequest(
 							db,
 							jsonWrite(
 								db,
-								tediApprovalRequests.payload,
-								["delegatedApproval"],
-								params.delegatedApproval,
+								jsonWrite(
+									db,
+									tediApprovalRequests.payload,
+									["delegatedApproval"],
+									params.delegatedApproval,
+								),
+								["delegatedDecisionId"],
+								decisionId,
 							),
-							["delegatedDecisionId"],
-							decisionId,
+							["delegatedDecisionStatus"],
+							params.status,
 						),
 					}
 				: {}),

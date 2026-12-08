@@ -23,7 +23,8 @@ import {
 } from "@tedix/api-contract/utils/delegated-approvals";
 import { verifyAction } from "@tedix/api-contract/utils/action-receipt";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
-import { describe, expect, it } from "vite-plus/test";
+import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
+import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import { workInteractionsContractRouter } from "./work-interactions";
 
@@ -72,7 +73,10 @@ function card() {
 	});
 }
 
-async function fixture(enabled = true) {
+async function fixture(
+	enabled = true,
+	pilot?: OrganizationApprovalRuntime["organizationTediApprovalPayloads"],
+) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
@@ -129,7 +133,16 @@ async function fixture(enabled = true) {
 	});
 	const base = {
 		db,
-		env: { DB: facade, ENVIRONMENT: "test" },
+		env: {
+			DB: facade,
+			ENVIRONMENT: "test",
+			...(pilot
+				? {
+						ORGANIZATION_INTERACTION_PILOT: org,
+						WORKSPACE_RUNTIME: { organizationTediApprovalPayloads: pilot },
+					}
+				: {}),
+		},
 		organizationId: org,
 		headers: new Headers(),
 		url: new URL("https://api.acme.test/rpc"),
@@ -798,19 +811,30 @@ describe("standing approval delegation", () => {
 		).toBe("user");
 	});
 
-	it("settles a declared internal runtime card as the own tedi and includes it in the same owner list", async () => {
+	it("keeps the approved pilot proposal and owner evidence exact through revocation and replay", async () => {
+		const pilot = vi.fn<
+			OrganizationApprovalRuntime["organizationTediApprovalPayloads"]
+		>(async (_orgId, proposals) => proposals);
 		const { owner, runtime, toolApproval, sqlite, db, delegate } =
-			await fixture();
-		const id = await toolApproval({
-			writeCapability: "write",
-			riskTier: "bounded_write",
-			blastRadius: "tenant",
-		});
-		await runtime.resolve({
+			await fixture(true, pilot);
+		const args = { description: "Exact requested edit", values: ["x", "y"] };
+		const id = await toolApproval(
+			{
+				writeCapability: "write",
+				riskTier: "bounded_write",
+				blastRadius: "tenant",
+			},
+			args,
+		);
+		const decision = {
 			id,
-			status: "approved",
+			status: "approved" as const,
 			resolution: "The edit stays inside the organization and can be revised.",
-		});
+		};
+		await runtime.resolve(decision);
+		expect(pilot).toHaveBeenCalledExactlyOnceWith(org, [
+			{ id, payload: expect.objectContaining({ args, organizationId: org }) },
+		]);
 		const list = await owner.listDecidedForYou({ limit: 25 });
 		expect(list.data).toEqual([
 			expect.objectContaining({
@@ -820,15 +844,13 @@ describe("standing approval delegation", () => {
 				receipt: expect.objectContaining({ actorId: tedi, ownerId: "owner" }),
 			}),
 		]);
-		expect(
-			(
-				await owner.reopenDelegatedApproval({
-					requestId: id,
-					source: "runtime",
-					undo: true,
-				})
-			).state,
-		).toBe("open");
+		const undo = { requestId: id, source: "runtime" as const, undo: true };
+		const review = await owner.reopenDelegatedApproval(undo);
+		expect(review.state).toBe("open");
+		await expect(runtime.resolve(decision)).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+		});
+		expect(pilot).toHaveBeenCalledTimes(1);
 		expect(
 			sqlite
 				.prepare("SELECT status FROM tedi_approval_requests WHERE id=?")
@@ -842,9 +864,18 @@ describe("standing approval delegation", () => {
 				now: now(),
 			}),
 		).toBe(false);
-		expect(
-			(await owner.listDecidedForYou({ limit: 25 })).data[0]?.undoneAt,
-		).toEqual(expect.any(String));
+		const [revoked] = (await owner.listDecidedForYou({ limit: 25 })).data;
+		expect(revoked).toEqual({ ...list.data[0], undoneAt: expect.any(String) });
+		await expect(owner.reopenDelegatedApproval(undo)).resolves.toEqual(review);
+		// Revocations made before the pilot can recover the choice from the audit.
+		sqlite
+			.prepare(
+				"UPDATE tedi_approval_requests SET payload=json_remove(payload,'$.delegatedDecisionStatus') WHERE id=?",
+			)
+			.run(id);
+		expect((await owner.listDecidedForYou({ limit: 25 })).data).toEqual([
+			revoked,
+		]);
 		expect(
 			sqlite
 				.prepare(
@@ -852,6 +883,18 @@ describe("standing approval delegation", () => {
 				)
 				.all(id),
 		).toEqual([{ actor_id: tedi }]);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT actor_id FROM audit_events WHERE action='delegated_approval.undone' AND resource_id=?",
+				)
+				.all(id),
+		).toEqual([{ actor_id: "owner" }]);
+		await expect(
+			delegate.listDecidedForYou({ limit: 25 }),
+		).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
 		await expect(
 			delegate.reopenDelegatedApproval({
 				requestId: id,
@@ -859,6 +902,37 @@ describe("standing approval delegation", () => {
 				undo: true,
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
+
+	it("refuses a decision when the shared proposal changes after the pilot read", async () => {
+		const pilot =
+			vi.fn<OrganizationApprovalRuntime["organizationTediApprovalPayloads"]>();
+		const { runtime, toolApproval, sqlite } = await fixture(true, pilot);
+		const id = await toolApproval({
+			writeCapability: "write",
+			riskTier: "bounded_write",
+			blastRadius: "tenant",
+		});
+		pilot.mockImplementation(async (_orgId, proposals) => {
+			sqlite
+				.prepare(
+					"UPDATE tedi_approval_requests SET payload=json_set(payload,'$.args.description','Changed') WHERE id=?",
+				)
+				.run(id);
+			return proposals;
+		});
+		await expect(
+			runtime.resolve({
+				id,
+				status: "approved",
+				resolution: "Apply the proposed edit",
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(
+			sqlite
+				.prepare("SELECT status FROM tedi_approval_requests WHERE id=?")
+				.get(id)?.status,
+		).toBe("pending");
 	});
 
 	it("rolls back a delegated decision if its audit cannot be written", async () => {

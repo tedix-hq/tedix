@@ -70,6 +70,7 @@ import type {
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type {
 	OrganizationApprovalRuntime,
+	TediApprovalProposalPayload,
 	WorkApprovalInboxInput,
 } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import type {
@@ -169,6 +170,7 @@ export class InternalEntrypoint
 			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
 			pilotDecideApproval: OrganizationApprovalRuntime["organizationApprovalDecide"];
 			pilotApprovalInbox: OrganizationApprovalRuntime["organizationApprovalInbox"];
+			pilotTediApprovalPayloads: OrganizationApprovalRuntime["organizationTediApprovalPayloads"];
 			pilotAttemptClaim: OrganizationAttemptRuntime["organizationAttemptClaim"];
 			pilotAttemptConfirm: OrganizationAttemptRuntime["organizationAttemptConfirm"];
 			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
@@ -220,6 +222,16 @@ export class InternalEntrypoint
 
 	organizationApprovalInbox(input: WorkApprovalInboxInput) {
 		return this.#interactionStore(input.orgId).pilotApprovalInbox(input);
+	}
+
+	organizationTediApprovalPayloads(
+		orgId: string,
+		proposals: TediApprovalProposalPayload[],
+	) {
+		return this.#interactionStore(orgId).pilotTediApprovalPayloads(
+			orgId,
+			proposals,
+		);
 	}
 
 	organizationAttemptClaim(input: OrganizationAttemptClaimInput) {

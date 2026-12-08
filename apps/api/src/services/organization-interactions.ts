@@ -18,6 +18,7 @@ import {
 import { WorkFactoryError } from "@tedix/db/queries/work-items/factory-state";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
 import { createError, ErrorCodes } from "../rpc/orpc";
+import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 
 export function organizationInteractionPilotEnabled(
 	bindings: object,
@@ -145,4 +146,40 @@ function organizationAttemptError(detail: OrganizationAttemptError) {
 		detail.code as ConstructorParameters<typeof WorkFactoryError>[0],
 		message,
 	);
+}
+
+type TediApprovalProposal = Pick<
+	TediApprovalRequest,
+	"id" | "orgId" | "actionType" | "payload"
+> &
+	Partial<Pick<TediApprovalRequest, "status">>;
+
+export function isPilotTediApprovalProposal(row: TediApprovalProposal) {
+	return (
+		(row.status === undefined || row.status === "pending") &&
+		row.actionType === "home.tool_write" &&
+		row.payload.kind === "home_tool_write"
+	);
+}
+
+/** Call only with proposals already selected by the shared access rules. */
+export async function pilotTediApprovalProposals<
+	T extends TediApprovalProposal,
+>(bindings: object, orgId: string | null, rows: T[]): Promise<T[]> {
+	if (!orgId) return rows;
+	const proposals = rows.filter(
+		(row) => row.orgId === orgId && isPilotTediApprovalProposal(row),
+	);
+	if (!proposals.length) return rows;
+	const pilot = organizationApprovalPilot(bindings, orgId);
+	if (!pilot) return rows;
+	const stored = await pilot.organizationTediApprovalPayloads(
+		orgId,
+		proposals.map(({ id, payload }) => ({ id, payload })),
+	);
+	const payloads = new Map(stored.map(({ id, payload }) => [id, payload]));
+	return rows.map((row) => {
+		const payload = payloads.get(row.id);
+		return payload ? { ...row, payload } : row;
+	});
 }

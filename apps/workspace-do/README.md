@@ -398,3 +398,17 @@ exact retry also writes a receipt missing from older history. Shared
 cancellation, expiry, or another response wins if it advances the shared version
 first; unpublished local responses are discarded. Shared inbox and organization
 views therefore keep the same response rows.
+
+The tedi approval pilot uses the same organization selector. The organization
+object owns the original pending payload for Home tool-write requests. A parked
+Home proposal is saved there before publication to the shared approval table.
+The tedi approval list, detail, manifest and decision paths adopt older pending
+rows when they first read them. Reusing the request ID with changed arguments
+fails. The shared store publishes the pending row for existing readers and
+continues to own the current decision, its executable input, consumption and
+Home delivery.
+
+The owner can undo a delegated decision to withdraw any remaining execution
+authority. Undo retains the original reviewer, choice, reason and timestamp
+alongside the revocation time. A repeated Undo returns the existing result.
+Replaying the approval after Undo cannot reopen the request or run its effect.

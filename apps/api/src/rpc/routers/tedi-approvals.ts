@@ -110,6 +110,11 @@ import {
 } from "@tedix/provisioning";
 import { getProvisioningConfig } from "./tedis/helpers";
 import { isSameBrowserTakeover } from "../../services/browser-takeover";
+import {
+	isPilotTediApprovalProposal,
+	organizationInteractionPilotEnabled,
+	pilotTediApprovalProposals,
+} from "../../services/organization-interactions";
 
 // =============================================================================
 // IMPLEMENTER
@@ -241,7 +246,13 @@ export async function buildApprovalReviewManifest(
 	if (rows.some((row) => !row || row.orgId !== organizationId)) {
 		throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 	}
-	const approvals = (rows as DbApprovalRequest[]).sort(
+	const approvals = (
+		await pilotTediApprovalProposals(
+			context.env,
+			organizationId,
+			rows as DbApprovalRequest[],
+		)
+	).sort(
 		(left, right) =>
 			left.createdAt.localeCompare(right.createdAt) ||
 			left.id.localeCompare(right.id),
@@ -721,9 +732,14 @@ const listApprovalsProcedure = authedOs.list
 			limit,
 			offset,
 		});
+		const proposals = await pilotTediApprovalProposals(
+			context.env,
+			orgId,
+			data,
+		);
 
 		return {
-			data: data.map((row) => normalizeApprovalRequest(row, context)),
+			data: proposals.map((row) => normalizeApprovalRequest(row, context)),
 			pagination: {
 				limit,
 				offset,
@@ -754,7 +770,12 @@ const getByIdProcedure = authedOs.getById
 			);
 		}
 
-		return normalizeApprovalRequest(request, context);
+		const [proposal] = await pilotTediApprovalProposals(
+			context.env,
+			request.orgId,
+			[request],
+		);
+		return normalizeApprovalRequest(proposal!, context);
 	});
 
 const getProvenanceProcedure = authedOs.getProvenance
@@ -839,6 +860,11 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 			);
 		}
 		const principalByApprovalId = new Map<string, string>();
+		const pilotProposals = new Map<string, DbApprovalRequest>();
+		const usesPilot = organizationInteractionPilotEnabled(
+			context.env,
+			organizationId,
+		);
 		const idsToValidate = new Set(
 			input.decisions.map((decision) => decision.approvalRequestId),
 		);
@@ -864,6 +890,8 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				approvalRequestId,
 				resolveApprovalPrincipal(context, row),
 			);
+			if (usesPilot && isPilotTediApprovalProposal(row))
+				pilotProposals.set(approvalRequestId, row);
 		}
 		const results: Array<{
 			approvalRequestId: string;
@@ -891,6 +919,7 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 					status: "rejected",
 					resolvedBy,
 					resolution: decision.resolution,
+					expectedProposal: pilotProposals.get(decision.approvalRequestId),
 				},
 			);
 			if (!row || !rejected) {
@@ -945,6 +974,7 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				status: "approved",
 				resolvedBy,
 				resolution: decision.resolution,
+				expectedProposal: pilotProposals.get(row.id),
 			});
 			if (!approved) {
 				results.push({
@@ -1132,29 +1162,29 @@ const resolveProcedure = authedOs.resolve
 	.handler(async ({ input, context }) => {
 		const orgId = getOrganizationId(context);
 
-		const existing = await getApprovalRequestById(context.db, input.id);
-		if (!existing) {
+		const observed = await getApprovalRequestById(context.db, input.id);
+		if (!observed) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval request not found");
 		}
-		if (orgId && existing.orgId !== orgId) {
+		if (orgId && observed.orgId !== orgId) {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Access denied to this approval request",
 			);
 		}
 		if (
-			existing.actionType === "payment_budget_override" &&
-			orgId !== existing.orgId
+			observed.actionType === "payment_budget_override" &&
+			orgId !== observed.orgId
 		) {
 			throw createError(
 				ErrorCodes.FORBIDDEN,
 				"Budget override review requires membership in its organization",
 			);
 		}
-		if (existing.status !== "pending") {
+		if (observed.status !== "pending") {
 			if (
-				existing.actionType === "mcp.tool_catalog_change" &&
-				existing.status === "cancelled"
+				observed.actionType === "mcp.tool_catalog_change" &&
+				observed.status === "cancelled"
 			) {
 				throw createError(
 					ErrorCodes.CONFLICT,
@@ -1163,11 +1193,21 @@ const resolveProcedure = authedOs.resolve
 			}
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
-				`Cannot resolve request with status "${existing.status}"`,
+				`Cannot resolve request with status "${observed.status}"`,
 			);
 		}
 
-		assertApprovalStillPending(existing);
+		assertApprovalStillPending(observed);
+		const usesPilotProposal =
+			isPilotTediApprovalProposal(observed) &&
+			organizationInteractionPilotEnabled(context.env, observed.orgId);
+		const existing = usesPilotProposal
+			? (
+					await pilotTediApprovalProposals(context.env, observed.orgId, [
+						observed,
+					])
+				)[0]!
+			: observed;
 
 		const recommendation = approvalDecision(
 			normalizeCanonicalApprovalRequest(existing),
@@ -1233,6 +1273,14 @@ const resolveProcedure = authedOs.resolve
 							: undefined
 					: undefined,
 			resolution: input.resolution,
+			...(usesPilotProposal
+				? {
+						expectedProposal: {
+							orgId: observed.orgId,
+							payload: observed.payload,
+						},
+					}
+				: {}),
 			...(delegated
 				? { delegatedApproval: { ...delegated, reason: input.resolution! } }
 				: {}),

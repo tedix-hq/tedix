@@ -435,13 +435,39 @@ export async function listDecidedForYou(
 		`${b.decidedAt}:${b.id}`.localeCompare(`${a.decidedAt}:${a.id}`),
 	);
 	const page = combined.slice(0, p.limit);
-	return {
-		data: page.flatMap(({ metadata, body, ...row }) => {
+	const evidence = await Promise.all(
+		page.map(async ({ metadata, body, ...row }) => {
 			const receipt = DelegatedApprovalReceiptSchema.safeParse(
 				metadata.delegatedApproval,
 			).data;
-			return receipt ? [{ ...row, receipt: { ...receipt, reason: body } }] : [];
+			if (!receipt) return null;
+			let decision = row.decision;
+			if (row.source === "runtime" && row.undoneAt) {
+				let recordedStatus = metadata.delegatedDecisionStatus;
+				// Older rows retained the choice only in the original decision audit.
+				if (
+					!recordedStatus &&
+					typeof metadata.delegatedDecisionId === "string"
+				) {
+					const event = await readAuditEventById(
+						db,
+						p.orgId,
+						metadata.delegatedDecisionId,
+					);
+					if (
+						event?.action === "approval_request.delegated_decision" &&
+						event.resourceId === row.requestId
+					)
+						recordedStatus = event.metadata?.status;
+				}
+				if (recordedStatus === "approved" || recordedStatus === "rejected")
+					decision = recordedStatus;
+			}
+			return { ...row, decision, receipt: { ...receipt, reason: body } };
 		}),
+	);
+	return {
+		data: evidence.filter((entry) => entry !== null),
 		nextBefore:
 			combined.length > p.limit && page.length
 				? `${page.at(-1)!.decidedAt}:${page.at(-1)!.id}`

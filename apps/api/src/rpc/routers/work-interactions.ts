@@ -14,6 +14,7 @@ import {
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
 import { DelegatedApprovalReceiptSchema } from "@tedix/api-contract/schemas/delegated-approvals";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
+import { deterministicUuidFromKeyedDigest } from "./kernel/runtime-shared";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
 import {
 	laneHoldDecision,
@@ -2679,9 +2680,15 @@ export const workInteractionsContractRouter = interactionsOs.router({
 					));
 				reviewWorkItemId = work.id;
 			}
+			const runtimeUndo = input.undo && input.source === "runtime";
 			return requestOutput(
 				await createWorkInteraction(context.db, {
-					id: crypto.randomUUID(),
+					id: runtimeUndo
+						? await deterministicUuidFromKeyedDigest(
+								"delegated-approval-undo-review",
+								`${orgId}:${input.requestId}`,
+							)
+						: crypto.randomUUID(),
 					orgId,
 					workItemId: reviewWorkItemId,
 					projectId: original?.projectId ?? undefined,
@@ -2691,7 +2698,7 @@ export const workInteractionsContractRouter = interactionsOs.router({
 						0,
 						300,
 					),
-					prompt: `${receipt.actorName} decided: ${answer}\n\n${input.undo && input.source === "runtime" ? "You cancelled this runtime approval. Unused tool calls can no longer use it. Completed effects remain; review them and say what should change." : "Review the result and say what should change. Reopening does not undo or repeat the earlier action, or change the resolved card."}`,
+					prompt: `${receipt.actorName} decided: ${answer}\n\n${runtimeUndo ? "You cancelled this runtime approval. Unused tool calls can no longer use it. Completed effects remain; review them and say what should change." : "Review the result and say what should change. Reopening does not undo or repeat the earlier action, or change the resolved card."}`,
 					creator: actor,
 					targetType: "user",
 					targetId: actor.id,

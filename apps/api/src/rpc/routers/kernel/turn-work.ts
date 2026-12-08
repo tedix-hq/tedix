@@ -77,6 +77,7 @@ import {
 } from "@tedix/db/queries/kernel-runtime-runs";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { priceKernelUsage } from "../../../services/provider-model-pricing";
+import { pilotTediApprovalProposals } from "../../../services/organization-interactions";
 import {
 	kernelRunStatusToSubmissionOutcome,
 	settleKernelSubmission,
@@ -610,11 +611,16 @@ async function planAndParkKernelWriteProposal(
 						deps.db,
 						writeApprovalId,
 					);
+					const [proposal] = await pilotTediApprovalProposals(
+						deps.env,
+						organizationId,
+						[existingApproval ?? prepared.approval],
+					);
 					const approval =
 						existingApproval ??
 						(await createApprovalRequestWithAudit(
 							deps.db,
-							prepared.approval,
+							{ ...prepared.approval, payload: proposal!.payload },
 							prepared.requestedAudit,
 						));
 					const rule = standingRulesAllowed(input)

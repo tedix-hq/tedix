@@ -25,6 +25,7 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type {
 	OrganizationApprovalRuntime,
+	TediApprovalProposalPayload,
 	WorkApprovalReceipt,
 } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
@@ -111,6 +112,10 @@ CREATE TABLE IF NOT EXISTS pending_mirrors (
 CREATE TABLE IF NOT EXISTS work_approval_receipts (
 	proposal_id TEXT PRIMARY KEY NOT NULL,
 	decision TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tedi_approval_proposals (
+	request_id TEXT PRIMARY KEY NOT NULL,
+	payload TEXT NOT NULL
 );
 ${ATTEMPT_LEASE_SCHEMA}
 ${WORK_STATE_SCHEMA}
@@ -522,6 +527,44 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 				row.decision = this.#mirrorApprovalReceipt(sql, row).decision;
 		}
 		return page;
+	}
+
+	/** Store the exact pending proposal before it is published or reviewed. */
+	async pilotTediApprovalPayloads(
+		orgId: string,
+		proposals: TediApprovalProposalPayload[],
+	) {
+		this.#requirePilot(orgId);
+		const sql = this.#store(orgId);
+		return this.ctx.storage.transactionSync(() =>
+			proposals.map(({ id, payload }) => {
+				if (
+					payload.kind !== "home_tool_write" ||
+					payload.organizationId !== orgId
+				)
+					throw new Error("Tedi approval proposal is outside the pilot scope");
+				const encoded = stableStringify(payload);
+				sql.exec(
+					"INSERT INTO tedi_approval_proposals VALUES (?, ?) ON CONFLICT DO NOTHING",
+					id,
+					encoded,
+				);
+				const stored = sql
+					.exec<{ payload: string }>(
+						"SELECT payload FROM tedi_approval_proposals WHERE request_id = ?",
+						id,
+					)
+					.one();
+				if (stored.payload !== encoded)
+					throw new Error("Tedi approval proposal payload changed");
+				return {
+					id,
+					payload: JSON.parse(
+						stored.payload,
+					) as TediApprovalProposalPayload["payload"],
+				};
+			}),
+		);
 	}
 
 	/** Bring the copy level with the shared store, then read one history page. */
