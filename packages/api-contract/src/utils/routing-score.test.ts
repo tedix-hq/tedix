@@ -334,6 +334,51 @@ describe("scoreRoutingChoices", () => {
 		);
 	});
 
+	it("resolves recorded models the same way on any menu", () => {
+		const hosted = {
+			...cheap,
+			key: "hosted",
+			tool: "thread-host",
+			model: "opencode/azure/fictional-6.2",
+			provider: "opencode/azure",
+			effort: null,
+		};
+		const codex = {
+			...hosted,
+			key: "codex",
+			tool: "codex",
+			model: "fictional-6.2",
+			provider: null,
+		};
+		// Custom instances whose names look like a recorded provider namespace
+		// or prefix: "azure/fictional-6.2" and "team/fictional-6.2".
+		const azureInstance = {
+			...hosted,
+			key: "azure-instance",
+			model: "azure/fictional-6.2",
+			provider: null,
+		};
+		const team = { ...azureInstance, key: "team", model: "team/fictional-6.2" };
+		const similar = [
+			outcome({ ...hosted, model: "azure/fictional-6.2" }, 6, 6, 0.2),
+			outcome({ ...hosted, model: "team/fictional-6.2" }, 3, 3, 0.2),
+			outcome(codex, 4, 0, 0.2),
+			outcome(strong, 20, 2, 1),
+		];
+		const score = (choices: ScoringChoice[]) =>
+			scoreRoutingChoices({ choices, similar, sameKind: null, mode: adaptive })
+				.choices;
+		const standard = score([hosted, codex]);
+		expect(standard).toMatchObject([
+			{ evidenceLevel: "route", attempts: 13 },
+			{ evidenceLevel: "route", attempts: 13 },
+		]);
+		expect(score([hosted, codex, azureInstance, team]).slice(0, 2)).toEqual(
+			standard,
+		);
+		expect(score([codex])).toEqual(standard.slice(1));
+	});
+
 	it("samples a route with only pooled evidence within both the mode and policy shares", () => {
 		const input = {
 			choices: [cheap, { ...strong, unitCost: 1 }],

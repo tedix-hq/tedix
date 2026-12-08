@@ -48,47 +48,21 @@ export function routeModelName(model: string) {
 }
 
 /**
- * Which thread-host instances name models with a provider namespace, from
- * the defaults and the offered "instance/model" routes.
- */
-export function threadHostInstances(
-	routes: readonly { tool: string | null; model: string | null }[],
-) {
-	const namespaced = new Map<string, boolean>(
-		Object.entries(THREAD_HOST_INSTANCE_PROVIDER).map(([id, provider]) => [
-			id,
-			provider === null,
-		]),
-	);
-	for (const route of routes) {
-		if (route.tool !== "thread-host" || !route.model) continue;
-		const slash = route.model.indexOf("/");
-		if (slash > 0 && slash < route.model.length - 1)
-			namespaced.set(
-				route.model.slice(0, slash),
-				route.model.includes("/", slash + 1),
-			);
-	}
-	return namespaced;
-}
-
-/**
  * Split a route into harness, provider and model.
  *
  * `provider` is the runner's provider key ("opencode/azure", "codex") when
- * known. Without one, a thread-host model drops its instance prefix only
- * when the rest has that instance's model shape, because Attempts usually
- * record the model the provider reports ("azure/gpt-6.2") without the
- * instance. The harness then stays "thread-host".
+ * known. Without one, a recorded thread-host model drops a default
+ * instance's prefix only when the rest has that instance's model shape,
+ * because Attempts usually record the model the provider reports
+ * ("azure/gpt-6.2") without the instance. Any other prefix stays the
+ * provider, so a recorded model resolves the same way whatever the current
+ * menu offers. The harness then stays "thread-host".
  */
-export function routeIdentity(
-	route: {
-		tool: string | null;
-		model: string | null;
-		provider?: string | null;
-	},
-	instances: ReadonlyMap<string, boolean> = threadHostInstances([]),
-): RouteIdentity {
+export function routeIdentity(route: {
+	tool: string | null;
+	model: string | null;
+	provider?: string | null;
+}): RouteIdentity {
 	const tool = route.tool ?? "unknown";
 	const model = route.model;
 	if (tool !== "thread-host") {
@@ -119,10 +93,12 @@ export function routeIdentity(
 	if (slash > 0 && slash < model.length - 1) {
 		const head = model.slice(0, slash);
 		const rest = model.slice(slash + 1);
+		const defaultProvider = THREAD_HOST_INSTANCE_PROVIDER[head];
 		if (
 			instanceHint
 				? head === instanceHint
-				: instances.get(head) === rest.includes("/")
+				: defaultProvider !== undefined &&
+					(defaultProvider === null) === rest.includes("/")
 		) {
 			instance = head;
 			slug = rest;
@@ -140,6 +116,24 @@ export function routeIdentity(
 					: null,
 		model: routeModelName(slug),
 	};
+}
+
+/**
+ * Split an offered route. Thread-host menu routes always name their provider
+ * instance first ("codex-team/gpt-6.2"), so a missing provider key comes
+ * from that prefix.
+ */
+export function offeredRouteIdentity(route: {
+	tool: string | null;
+	model: string | null;
+	provider?: string | null;
+}): RouteIdentity {
+	const slash = route.model?.indexOf("/") ?? -1;
+	return routeIdentity(
+		route.tool === "thread-host" && !route.provider && slash > 0
+			? { ...route, provider: route.model!.slice(0, slash) }
+			: route,
+	);
 }
 
 /** "thread-host/opencode via azure: gpt-6.2" */

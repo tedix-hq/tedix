@@ -1,8 +1,8 @@
 import type * as z from "zod";
 import {
+	offeredRouteIdentity,
 	type RouteIdentity,
 	routeIdentity,
-	threadHostInstances,
 } from "./routing-route";
 import type {
 	ResolvedRoutingMode,
@@ -294,14 +294,15 @@ export function scoreRoutingChoices(input: {
 				input.exploration?.share ?? 1,
 			);
 	const rows = input.sameKind ?? input.similar;
-	const instances = threadHostInstances(input.choices);
-	const identities = new Map<object, RouteIdentity>();
-	const identityOf = (
-		settings: RouteSettings & { provider?: string | null },
-	) => {
+	// Offered routes name their provider instance; recorded settings resolve
+	// on their own, so the same history counts the same way on any menu.
+	const identities = new Map<object, RouteIdentity>(
+		input.choices.map((choice) => [choice, offeredRouteIdentity(choice)]),
+	);
+	const identityOf = (settings: RouteSettings) => {
 		let identity = identities.get(settings);
 		if (!identity) {
-			identity = routeIdentity(settings, instances);
+			identity = routeIdentity(settings);
 			identities.set(settings, identity);
 		}
 		return identity;

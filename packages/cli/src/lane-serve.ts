@@ -41,6 +41,7 @@ import {
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
 import {
+	offeredRouteIdentity,
 	type RouteIdentity,
 	routeIdentity,
 	routeModelName,
@@ -9912,7 +9913,7 @@ export class LaneDispatcher {
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
-				route: routeIdentity({
+				route: offeredRouteIdentity({
 					tool: executor,
 					model: selection.model ?? null,
 					provider:
