@@ -13,7 +13,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
 	MACHINE_CALLS_PENDING_MESSAGE,
 	MACHINE_CLAIM_CALLS_MESSAGE,
@@ -376,9 +376,10 @@ test("a suspended ping timer resumes the socket but an awake unresponsive peer i
 });
 
 test("a tedi can edit a second approved folder and push its exact commit", async () => {
-	const root = realpathSync(
-		mkdtempSync(join(tmpdir(), "tedix-machine-folders-")),
-	);
+	// Approved folders may not sit under .tedix, which holds the release
+	// runner's temporary folder.
+	const base = tmpdir().split(sep).includes(".tedix") ? "/tmp" : tmpdir();
+	const root = realpathSync(mkdtempSync(join(base, "tedix-machine-folders-")));
 	roots.push(root);
 	const first = join(root, "first");
 	const second = join(root, "second");
