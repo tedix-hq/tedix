@@ -1213,9 +1213,10 @@ export function machineRunnerQuotas(
 
 	const quotas = new Map<string, RunnerQuotaSummary>();
 	function merge(provider: string, quota: RunnerQuotaSummary) {
-		const existing = quotas.get(provider);
+		const providerId = provider === "claudeAgent" ? "claude-code" : provider;
+		const existing = quotas.get(providerId);
 		if (!existing) {
-			quotas.set(provider, quota);
+			quotas.set(providerId, quota);
 			return;
 		}
 		existing.planType ??= quota.planType;

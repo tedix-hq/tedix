@@ -298,26 +298,43 @@ describe("WorkRunnersPage", () => {
 	it("distinguishes runner slots and shows the latest provider quota once in the machine header", async () => {
 		const resetAt = new Date(Date.now() + 4 * 86_400_000);
 		const observedAt = Date.parse(nowIso);
-		const threadHostReport = (
-			lane: string,
-			usedPercent: number,
-			sampledAt: number,
-		) => ({
+		const weekly = { name: "Weekly", resetAt: +resetAt };
+		const threadHostReport: DispatcherHealthReport = {
 			...busyReport,
 			executor: "thread-host",
-			lane,
+			lane: "thread-b",
+			duty: {
+				...busyReport.duty!,
+				providers: [
+					{
+						id: "claudeAgent",
+						name: "Claude",
+						connected: true,
+						planUsage: {
+							source: "claude",
+							observedAt,
+							plan: "Max",
+							windows: [{ ...weekly, usedPercent: 14 }],
+						},
+					},
+				],
+			},
+		};
+		const claudeReport: DispatcherHealthReport = {
+			...busyReport,
+			executor: "claude-code",
+			lane: "lane-claude",
 			duty: {
 				...busyReport.duty!,
 				planUsage: {
-					codex: {
-						source: "codex",
-						observedAt: sampledAt,
-						plan: "Pro",
-						windows: [{ name: "Weekly", usedPercent, resetAt: +resetAt }],
+					"claude-code": {
+						source: "claude",
+						observedAt: observedAt - 1000,
+						windows: [{ ...weekly, usedPercent: 10 }],
 					},
 				},
 			},
-		});
+		};
 		const stoppedReport: DispatcherHealthReport = {
 			...busyReport,
 			executor: "devin",
@@ -339,8 +356,9 @@ describe("WorkRunnersPage", () => {
 		api.listHealth.mockResolvedValue({
 			reportedAt: nowIso,
 			data: [
-				threadHostReport("thread-b", 86, observedAt),
-				threadHostReport("thread-a", 75, observedAt - 1000),
+				claudeReport,
+				threadHostReport,
+				{ ...threadHostReport, lane: "thread-a", duty: busyReport.duty },
 				stoppedReport,
 			],
 		});
@@ -352,14 +370,14 @@ describe("WorkRunnersPage", () => {
 
 		const container = await renderPage();
 		const quota = container.querySelector('[aria-label="Provider quota"]');
-		expect(quota?.textContent).toContain("Codex");
-		expect(quota?.textContent).toContain("Pro plan");
-		expect(quota?.textContent).toContain("Weekly: 14% left");
+		expect(quota?.textContent).toContain("Claude Code");
+		expect(quota?.textContent).toContain("Max plan");
+		expect(quota?.textContent).toContain("Weekly: 86% left");
 		expect(quota?.textContent).toContain("resets in 4d");
 		expect(
 			quota?.querySelectorAll(`time[datetime="${resetAt.toISOString()}"]`),
 		).toHaveLength(1);
-		expect(container.textContent).not.toContain("Weekly: 25% left");
+		expect(container.textContent).not.toContain("Weekly: 90% left");
 
 		const first = container.querySelector('[data-runner-row="thread-a"]');
 		const second = container.querySelector('[data-runner-row="thread-b"]');
