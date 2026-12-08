@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,7 +82,10 @@ describe("tedix storage", () => {
 			dryRun: true,
 			expiredRuns: 1,
 			rotatedFiles: 2,
-			rotatedBytes: 6,
+			rotatedBytes: logs.reduce(
+				(bytes, log) => bytes + statSync(`${log}.1`).blocks * 512,
+				0,
+			),
 		});
 		expect(existsSync(stale)).toBe(true);
 		for (const log of logs) {

@@ -10,7 +10,6 @@ import {
 	readdirSync,
 	readFileSync,
 	readSync,
-	renameSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
@@ -62,8 +61,6 @@ export function protectedResumeReason(
 }
 
 const RESUME_CONFIRM_MS = 60_000;
-
-const LOG_LIMIT = 1024 * 1024;
 
 export type LeadHost =
 	| "claude-code"
@@ -144,8 +141,6 @@ export function supervisorLog(env: NodeJS.ProcessEnv, line: string): void {
 		const directory = configDir(env);
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
 		const path = join(directory, "supervisor.log");
-		if (existsSync(path) && statSync(path).size > LOG_LIMIT)
-			renameSync(path, `${path}.1`);
 		appendFileSync(path, `${isoSeconds(new Date(), true)} ${line}\n`, {
 			mode: 0o600,
 		});

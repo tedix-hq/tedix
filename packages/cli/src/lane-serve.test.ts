@@ -1,3 +1,4 @@
+import { StorageBlocks } from "./storage-blocks";
 import { readExecutorBudgets } from "./lane-budget";
 import { AgentUnavailable } from "./agent-unavailable";
 import { ReportedProviderStatusSchema } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -13955,7 +13956,7 @@ it("measures every run folder in a cap sweep against one shared clone set", asyn
 			}),
 		);
 	}
-	const seenSets: Array<Set<string> | undefined> = [];
+	const seenSets: Array<StorageBlocks | undefined> = [];
 	f.deps.directoryBytes = async (_path, seen) => {
 		seenSets.push(seen);
 		return 0;
@@ -13964,7 +13965,7 @@ it("measures every run folder in a cap sweep against one shared clone set", asyn
 	await dispatcher.tick();
 	await dispatcher.drain();
 	expect(seenSets).toHaveLength(3);
-	expect(seenSets[0]).toBeInstanceOf(Set);
+	expect(seenSets[0]).toBeInstanceOf(StorageBlocks);
 	expect(seenSets[1]).toBe(seenSets[0]);
 	expect(seenSets[2]).toBe(seenSets[0]);
 });

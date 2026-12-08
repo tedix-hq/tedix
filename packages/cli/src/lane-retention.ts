@@ -1,21 +1,31 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
+	closeSync,
+	constants,
 	copyFileSync,
 	type Dirent,
 	existsSync,
+	fstatSync,
+	ftruncateSync,
 	lstatSync,
 	mkdirSync,
+	mkdtempSync,
+	openSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
+	readSync,
 	renameSync,
 	rmSync,
 	statSync,
+	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { diskUsage, StorageBlocks } from "./storage-blocks";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { unpushedLaneCommits } from "./lane-unpushed";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
@@ -25,11 +35,8 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
  * folders inside settled run worktrees are compacted an hour after a run
  * goes quiet, whole run folders expire three days after settling or seven
  * days idle (unpushed commits first land in a restore point kept 90 days),
- * and per-lane, runner and supervisor logs rotate at a size cap. `tedix
- * storage` reports real disk use — allocated blocks with APFS clone families
- * and hardlink families counted once, so `du`-style totals that count every
- * clone in full are not repeated. Every threshold lives in
- * `~/.tedix/retention.json`.
+ * and per-lane, runner and supervisor logs rotate at a size cap.
+ * Every threshold lives in `~/.tedix/retention.json`.
  */
 
 export const REGENERABLE_DIRECTORIES: ReadonlySet<string> = new Set([
@@ -120,218 +127,46 @@ export function readRetentionConfig(
 	return config;
 }
 
-/* Real disk use: allocated blocks, deduplicated per clone/hardlink family. */
-
-export interface DiskUsage {
-	bytes: number;
-	files: number;
-	dirs: number;
-}
-
-interface DarwinCloneLib {
-	getattrlist(
-		path: number,
-		attrList: number,
-		attrBuf: number,
-		attrBufSize: bigint,
-		options: bigint,
-	): number;
-}
-
-let darwinClone: DarwinCloneLib | null | undefined;
-
-function darwinGetattrlist(): DarwinCloneLib | undefined {
-	if (process.platform !== "darwin") return;
-	if (darwinClone === undefined) {
-		try {
-			darwinClone = dlopen("libSystem.B.dylib", {
-				getattrlist: {
-					args: [
-						FFIType.ptr,
-						FFIType.ptr,
-						FFIType.ptr,
-						FFIType.u64,
-						FFIType.u64,
-					],
-					returns: FFIType.i32,
-				},
-			}).symbols as unknown as DarwinCloneLib;
-		} catch {
-			darwinClone = null;
-		}
-	}
-	return darwinClone ?? undefined;
-}
-
-const ATTR_BITMAP_COUNT = 5;
-const ATTR_CMN_RETURNED_ATTRS = 0x8000_0000;
-const ATTR_CMNEXT_CLONEID = 0x100;
-const FSOPT_NOFOLLOW = 1;
-const FSOPT_PACK_INVAL_ATTRS = 8;
-const FSOPT_ATTR_CMN_EXTENDED = 0x20;
-
-/**
- * The APFS clone id of a path via `getattrlist(2)`, or undefined off macOS,
- * for directories, and when the volume does not report one. Clone family
- * members share the id, which is how `du`-style totals get corrected: a
- * family's blocks count once, at its first member in scan order.
- */
-export function apfsCloneId(path: string): bigint | undefined {
-	const lib = darwinGetattrlist();
-	if (!lib) return;
-	const name = Buffer.from(`${path}\0`, "utf8");
-	const attrList = new Uint8Array(24);
-	const view = new DataView(attrList.buffer);
-	view.setUint16(0, ATTR_BITMAP_COUNT, true);
-	view.setUint32(4, ATTR_CMN_RETURNED_ATTRS, true);
-	view.setUint32(20, ATTR_CMNEXT_CLONEID, true);
-	const out = new Uint8Array(64);
-	const result = lib.getattrlist(
-		ptr(name),
-		ptr(attrList),
-		ptr(out),
-		64n,
-		BigInt(FSOPT_NOFOLLOW | FSOPT_PACK_INVAL_ATTRS | FSOPT_ATTR_CMN_EXTENDED),
-	);
-	if (result !== 0) return;
-	const outView = new DataView(out.buffer);
-	if (outView.getUint32(0, true) < 32) return;
-	if ((outView.getUint32(20, true) & ATTR_CMNEXT_CLONEID) === 0) return;
-	const id = outView.getBigUint64(24, true);
-	return id === 0n ? undefined : id;
-}
-
-function entryBytes(
-	path: string,
-	stat: {
-		blocks?: number;
-		dev: number;
-		ino: number;
-		nlink?: number;
-	},
-	seen: Set<string>,
-): number {
-	const blocks = Number(stat.blocks ?? 0) * 512;
-	if (!blocks) return 0;
-	const clone = apfsCloneId(path);
-	if (clone !== undefined) {
-		const key = `clone:${clone}`;
-		if (seen.has(key)) return 0;
-		seen.add(key);
-		return blocks;
-	}
-	if ((stat.nlink ?? 1) > 1) {
-		const key = `ino:${stat.dev}:${stat.ino}`;
-		if (seen.has(key)) return 0;
-		seen.add(key);
-	}
-	return blocks;
-}
-
-/**
- * Allocated bytes under `root`, counting each APFS clone family and each
- * multiply-linked inode once. `seen` may be shared across calls so families
- * spanning several roots count once; the default fresh set measures `root`
- * independently.
- */
-export function diskUsage(
-	root: string,
-	seen: Set<string> = new Set(),
-): DiskUsage {
-	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
-	const stack = [root];
-	while (stack.length) {
-		const dir = stack.pop()!;
-		let entries: Dirent[];
-		try {
-			entries = readdirSync(dir, { withFileTypes: true });
-		} catch {
-			continue;
-		}
-		for (const entry of entries) {
-			const path = join(dir, entry.name);
-			let stat;
-			try {
-				stat = lstatSync(path);
-			} catch {
-				continue;
-			}
-			usage.bytes += entryBytes(path, stat, seen);
-			if (entry.isDirectory()) {
-				usage.dirs++;
-				stack.push(path);
-			} else {
-				usage.files++;
-			}
-		}
-	}
-	return usage;
-}
-
-export interface StorageArea {
-	name: string;
-	bytes: number;
-	files: number;
-	dirs: number;
-}
-
-/**
- * What `~/.tedix` uses on disk, one row per top-level entry, measured in a
- * single pass so clone families spanning areas count once (at the first area
- * the walk reaches). Loose files group under their own name.
- */
-export function measureStorage(root: string): {
-	areas: StorageArea[];
-	total: DiskUsage;
-} {
-	const areas = new Map<string, DiskUsage>();
-	const seen = new Set<string>();
-	const total: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
-	let entries: Dirent[];
-	try {
-		entries = readdirSync(root, { withFileTypes: true });
-	} catch {
-		return { areas: [], total };
-	}
-	for (const entry of entries) {
-		const path = join(root, entry.name);
-		const usage = diskUsage(path, seen);
-		// diskUsage counts a directory's children, not the directory itself.
-		try {
-			usage.bytes += entryBytes(path, lstatSync(path), seen);
-			if (entry.isDirectory()) usage.dirs++;
-			else usage.files++;
-		} catch {}
-		const row = areas.get(entry.name) ?? { bytes: 0, files: 0, dirs: 0 };
-		row.bytes += usage.bytes;
-		row.files += usage.files;
-		row.dirs += usage.dirs;
-		areas.set(entry.name, row);
-		total.bytes += usage.bytes;
-		total.files += usage.files;
-		total.dirs += usage.dirs;
-	}
-	return {
-		areas: [...areas.entries()]
-			.map(([name, usage]) => ({ name, ...usage }))
-			.sort((a, b) => b.bytes - a.bytes),
-		total,
-	};
-}
-
 /* Log rotation */
 
 export interface Rotation {
 	rotated: boolean;
-	/** Bytes the dropped oldest generation freed. */
 	freed: number;
 }
 
+function logGenerations(path: string): string[] {
+	const prefix = basename(path) + ".";
+	try {
+		return readdirSync(dirname(path))
+			.filter(
+				(name) =>
+					name.startsWith(prefix) &&
+					/^[1-9]\d*$/.test(name.slice(prefix.length)),
+			)
+			.map((name) => join(dirname(path), name));
+	} catch {
+		return [];
+	}
+}
+
+/** Keep the tail without allocating a buffer the size of an oversized log. */
+function logTail(fd: number, size: number, limit: number): Buffer {
+	const length = Math.min(size, limit);
+	const tail = Buffer.alloc(length);
+	const read = readSync(fd, tail, 0, length, size - length);
+	return tail.subarray(0, read);
+}
+
+function logStat(path: string) {
+	try {
+		const stat = lstatSync(path);
+		if (stat.isFile() && stat.nlink === 1) return stat;
+	} catch {}
+}
+
 /**
- * Rotates `path` when it exceeds `maxBytes`: `path.1` is the newest backup
- * and `path.<keepFiles>` the oldest, which is deleted. Writers that reopen
- * the file per line (the supervisor and dispatcher logs) simply create a
- * fresh `path` on the next write.
+ * Copy the tail before truncating. An inherited append descriptor (launchd
+ * or a dispatcher) must keep writing to the active path's inode.
  */
 export function rotateLogFile(
 	path: string,
@@ -339,26 +174,108 @@ export function rotateLogFile(
 	keepFiles: number,
 	apply = true,
 ): Rotation {
-	let size: number;
-	try {
-		size = statSync(path).size;
-	} catch {
-		return { rotated: false, freed: 0 };
-	}
-	if (size <= maxBytes) return { rotated: false, freed: 0 };
+	maxBytes = Math.max(1, Math.floor(maxBytes));
+	const reclaim = new StorageBlocks(true);
+	const active = logStat(path);
+	const rotate = active !== undefined && active.size > maxBytes;
+	let rotated = rotate;
 	let freed = 0;
-	const oldest = `${path}.${keepFiles}`;
-	try {
-		freed = statSync(oldest).size;
-		if (apply) rmSync(oldest, { force: true });
-	} catch {}
-	if (!apply) return { rotated: true, freed };
-	for (let i = keepFiles - 1; i >= 1; i--) {
-		const from = `${path}.${i}`;
-		if (existsSync(from)) renameSync(from, `${path}.${i + 1}`);
+	for (const generation of logGenerations(path)) {
+		const stat = logStat(generation);
+		if (!stat) continue;
+		const index = Number(generation.slice(path.length + 1));
+		if (index > keepFiles || (rotate && index === keepFiles)) {
+			freed += reclaim.bytes(generation, stat);
+			if (apply) rmSync(generation);
+			rotated = true;
+		} else if (stat.size > maxBytes) {
+			const bytes = reclaim.bytes(generation, stat);
+			const limit = Math.max(1, Math.floor(maxBytes / 2));
+			if (apply) {
+				const fd = openSync(
+					generation,
+					constants.O_RDWR | constants.O_NOFOLLOW,
+				);
+				try {
+					const tail = logTail(fd, fstatSync(fd).size, limit);
+					// Keep the inode for writers left on a legacy generation.
+					writeFileSync(fd, tail);
+					ftruncateSync(fd, tail.length);
+				} finally {
+					closeSync(fd);
+				}
+			}
+			freed += bytes - Math.ceil(limit / stat.blksize) * stat.blksize;
+			rotated = true;
+		}
 	}
-	renameSync(path, `${path}.1`);
-	return { rotated: true, freed };
+	if (rotate) {
+		const bytes = reclaim.bytes(path, active);
+		freed += bytes - Math.ceil(maxBytes / active.blksize) * active.blksize;
+		if (apply) {
+			const fd = openSync(path, constants.O_RDWR | constants.O_NOFOLLOW);
+			try {
+				const tail = logTail(fd, fstatSync(fd).size, maxBytes);
+				for (let i = keepFiles - 1; i >= 1; i--) {
+					const from = `${path}.${i}`;
+					if (logStat(from)) renameSync(from, `${path}.${i + 1}`);
+				}
+				const backup = openSync(
+					`${path}.1`,
+					constants.O_WRONLY |
+						constants.O_CREAT |
+						constants.O_EXCL |
+						constants.O_NOFOLLOW,
+					0o600,
+				);
+				try {
+					writeFileSync(backup, tail);
+				} finally {
+					closeSync(backup);
+				}
+				ftruncateSync(fd, 0);
+			} finally {
+				closeSync(fd);
+			}
+		}
+	}
+	return { rotated, freed: Math.max(0, freed) };
+}
+
+function rotateLogs(
+	dir: string,
+	match: RegExp,
+	config: RetentionConfig,
+	apply: boolean,
+) {
+	const rotations: Rotation[] = [];
+	const bases = new Set<string>();
+	try {
+		for (const name of readdirSync(dir)) {
+			const base = name.replace(/(\.log)\.\d+$/, "$1");
+			if (match.test(base)) bases.add(base);
+		}
+	} catch {
+		return rotations;
+	}
+	for (const base of bases)
+		rotations.push(
+			rotateLogFile(
+				join(dir, base),
+				config.logMaxBytes,
+				config.logKeepFiles,
+				apply,
+			),
+		);
+	return rotations;
+}
+
+const SERVICE_LOG =
+	/^(?:supervisor(?:\.launchd)?|dev\.tedix\.lane-serve\..*)\.log$/;
+
+export function capServiceLogs(env: NodeJS.ProcessEnv) {
+	const dir = tedixConfigDir(env);
+	rotateLogs(dir, SERVICE_LOG, readRetentionConfig(env, dir), true);
 }
 
 /* Git helpers */
@@ -404,18 +321,18 @@ const TERMINAL_PHASES = new Set(["settled", "failed"]);
 /** A receipt this fresh may belong to a dispatcher mid-restart. */
 const LIVE_RECEIPT_GRACE_MS = 30 * 60_000;
 const EXPIRED_SUFFIX = /\.expired-\d+$/;
-const RUN_CHECKOUT = /^(?:repo|task)(?:-\d+)?$|^repo\.orphan-/;
+const RUN_CHECKOUT =
+	/^(?:repo|task)(?:-\d+)?$|^repo\.orphan-|^lane-[a-f0-9-]{36}$/;
 const LANE_LOG = /^(?:stdout|stderr)-\d+\.log$/;
 const RECEIPT_NAME = /^([0-9a-fA-F-]{36})-(\d+)\.json$/;
 
 interface RunReceipt {
 	name: string;
-	itemId: string;
-	version: number;
 	phase?: string;
 	pid?: number;
 	repo?: string;
 	mtimeMs: number;
+	settledAt?: number;
 }
 
 function readReceipts(dispatcherDir: string): RunReceipt[] {
@@ -427,8 +344,7 @@ function readReceipts(dispatcherDir: string): RunReceipt[] {
 		return receipts;
 	}
 	for (const name of names) {
-		const match = RECEIPT_NAME.exec(name);
-		if (!match) continue;
+		if (!RECEIPT_NAME.test(name)) continue;
 		const path = join(dispatcherDir, name);
 		let row: Record<string, unknown>;
 		let mtimeMs: number;
@@ -440,12 +356,14 @@ function readReceipts(dispatcherDir: string): RunReceipt[] {
 		}
 		receipts.push({
 			name: name.slice(0, -".json".length),
-			itemId: match[1]!,
-			version: Number(match[2]),
 			phase: typeof row.phase === "string" ? row.phase : undefined,
 			pid: typeof row.pid === "number" ? row.pid : undefined,
 			repo: typeof row.repo === "string" ? row.repo : undefined,
 			mtimeMs,
+			settledAt:
+				typeof row.retentionSettledAt === "number"
+					? row.retentionSettledAt
+					: undefined,
 		});
 	}
 	return receipts;
@@ -530,12 +448,9 @@ async function pathInUse(root: string): Promise<boolean> {
  * tracked file under it. Each approved folder is renamed into a same-disk
  * trash folder inside the run first, then deleted.
  */
-export async function compactRegenerableDirs(
-	repo: string,
-	runDir: string,
-): Promise<{ dirs: number; bytes: number }> {
+async function regenerableDirs(repo: string): Promise<string[]> {
 	const probe = await git(repo, ["rev-parse", "--git-dir"]);
-	if (!probe.ok) return { dirs: 0, bytes: 0 };
+	if (!probe.ok) return [];
 	const candidates: string[] = [];
 	const stack = [""];
 	while (stack.length) {
@@ -557,7 +472,7 @@ export async function compactRegenerableDirs(
 			if (entry.name !== ".git") stack.push(childRel);
 		}
 	}
-	if (!candidates.length) return { dirs: 0, bytes: 0 };
+	if (!candidates.length) return [];
 	const approved: string[] = [];
 	for (const rel of candidates) {
 		// Exit 0 means ignored; exit 1 means not ignored; anything else is an
@@ -568,7 +483,17 @@ export async function compactRegenerableDirs(
 		if (!tracked.ok || tracked.stdout) continue;
 		approved.push(rel);
 	}
-	if (!approved.length) return { dirs: 0, bytes: 0 };
+	return approved;
+}
+
+export async function compactRegenerableDirs(
+	repo: string,
+	runDir: string,
+	apply = true,
+	blocks = new StorageBlocks(true),
+	skip = new Set<string>(),
+): Promise<{ dirs: number; bytes: number }> {
+	const approved = await regenerableDirs(repo);
 	const trash = join(runDir, ".compact-trash");
 	let bytes = 0;
 	let moved = 0;
@@ -576,13 +501,20 @@ export async function compactRegenerableDirs(
 		for (const rel of approved) {
 			const source = join(repo, rel);
 			const target = join(trash, rel);
-			mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-			bytes += diskUsage(source).bytes;
-			renameSync(source, target);
+			if (apply) {
+				mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+				renameSync(source, target);
+			} else skip.add(source);
+			bytes += diskUsage(
+				apply ? target : source,
+				blocks,
+				undefined,
+				true,
+			).bytes;
 			moved++;
 		}
 	} finally {
-		rmSync(trash, { recursive: true, force: true });
+		if (apply) rmSync(trash, { recursive: true, force: true });
 	}
 	return { dirs: moved, bytes };
 }
@@ -605,15 +537,17 @@ export async function createRestorePoint(
 	runName: string,
 	configDir: string,
 ): Promise<string | undefined> {
-	const unpushed = await unpushedLaneCommits(checkout).catch(() => undefined);
+	const unpushed = await unpushedLaneCommits(checkout);
 	const status = await git(checkout, [
 		"status",
 		"--porcelain",
 		"-z",
 		"--untracked-files=all",
 	]);
-	const dirty = status.ok && status.stdout.length > 0;
-	if ((!unpushed || unpushed.length === 0) && !dirty) return;
+	if (!status.ok)
+		throw new Error("Cannot read changes to save in a restore point");
+	const dirty = status.stdout.length > 0;
+	if (unpushed.length === 0 && !dirty) return;
 	const dir = restorePointsDir(configDir);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const base = `${runName}-${basename(checkout)}`;
@@ -622,16 +556,27 @@ export async function createRestorePoint(
 		run: runName,
 		checkout,
 		createdAt: new Date().toISOString(),
-		unpushedCommits: unpushed ?? "unknown",
+		unpushedCommits: unpushed,
 	};
-	if (unpushed?.length) {
+	if (unpushed.length) {
 		const bundle = join(dir, `${base}.bundle`);
 		const packed = await git(checkout, ["bundle", "create", bundle, "HEAD"]);
-		if (packed.ok) manifest.bundle = basename(bundle);
+		if (!packed.ok) throw new Error("Cannot write the required Git bundle");
+		const verified = await git(checkout, ["bundle", "verify", bundle]);
+		const heads = await git(checkout, ["bundle", "list-heads", bundle, "HEAD"]);
+		if (
+			!verified.ok ||
+			!heads.ok ||
+			heads.stdout.trim() !== `${unpushed[0]} HEAD`
+		)
+			throw new Error("Cannot verify HEAD in the required Git bundle");
+		manifest.bundle = basename(bundle);
 	}
 	if (dirty) {
 		const patch = await git(checkout, ["diff", "HEAD", "--binary"]);
-		if (patch.ok && patch.stdout) {
+		if (!patch.ok)
+			throw new Error("Cannot read the patch for the restore point");
+		if (patch.stdout) {
 			const path = join(dir, `${base}.patch`);
 			writeFileSync(path, patch.stdout, { mode: 0o600 });
 			manifest.patch = basename(path);
@@ -642,21 +587,28 @@ export async function createRestorePoint(
 			"--others",
 			"--exclude-standard",
 		]);
-		if (untracked.ok && untracked.stdout) {
+		if (!untracked.ok)
+			throw new Error("Cannot list untracked files for the restore point");
+		if (untracked.stdout) {
 			const filesDir = join(dir, `${base}-files`);
-			let copied = 0;
-			for (const rel of untracked.stdout.split("\0")) {
-				if (!rel || rel.includes("..")) continue;
-				const source = join(checkout, rel);
-				const target = join(filesDir, rel);
-				try {
-					if (!lstatSync(source).isFile()) continue;
+			const staged = mkdtempSync(join(dir, `${base}-files.tmp-`));
+			try {
+				const files = untracked.stdout.split("\0").filter(Boolean);
+				for (const rel of files) {
+					const source = join(checkout, rel);
+					const target = join(staged, rel);
+					const stat = lstatSync(source);
 					mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-					copyFileSync(source, target);
-					copied++;
-				} catch {}
+					if (stat.isSymbolicLink()) symlinkSync(readlinkSync(source), target);
+					else if (stat.isFile()) copyFileSync(source, target);
+					else throw new Error(`Cannot save untracked path ${rel}`);
+				}
+				rmSync(filesDir, { recursive: true, force: true });
+				renameSync(staged, filesDir);
+				manifest.untrackedFiles = files.length;
+			} finally {
+				rmSync(staged, { recursive: true, force: true });
 			}
-			if (copied) manifest.untrackedFiles = copied;
 		}
 	}
 	const path = join(dir, `${base}.json`);
@@ -707,18 +659,18 @@ async function removeExpiredCheckout(
 }
 
 /** A non-Git run folder (`task`, `repo.orphan-*`) moved into restore-points. */
-function stashRunFolder(checkout: string, runName: string, configDir: string) {
-	let entries: string[];
-	try {
-		entries = readdirSync(checkout);
-	} catch {
-		return false;
-	}
-	if (!entries.length) return false;
+function stashRunFolder(
+	checkout: string,
+	runName: string,
+	configDir: string,
+	now: number,
+) {
 	const dir = restorePointsDir(configDir);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	renameSync(checkout, join(dir, `${runName}-${basename(checkout)}`));
-	return true;
+	const target = join(dir, `${runName}-${basename(checkout)}`);
+	if (existsSync(target)) throw new Error("Restore point already exists");
+	renameSync(checkout, target);
+	utimesSync(target, new Date(now), new Date(now));
 }
 
 export interface RetentionReport {
@@ -728,11 +680,12 @@ export interface RetentionReport {
 	expiredBytes: number;
 	restorePoints: number;
 	rotatedFiles: number;
-	/** Bytes the dropped oldest log generation freed. */
+	/** Allocated bytes freed by rotation. */
 	rotatedBytes: number;
 	archivesDeleted: number;
 	archivesBytes: number;
 	restorePointsPruned: number;
+	restorePointsBytes: number;
 	protectedRuns: string[];
 	errors: string[];
 }
@@ -749,23 +702,25 @@ export interface RetentionOptions {
 
 interface RunnerPlan {
 	runsDir: string;
-	receipts: RunReceipt[];
+	receipts: Map<string, RunReceipt>;
 	liveNames: Set<string>;
 	liveRunDirs: Set<string>;
 }
 
 function planRunner(dispatcherDir: string, now: number): RunnerPlan {
-	const receipts = readReceipts(dispatcherDir);
+	const receipts = new Map<string, RunReceipt>();
 	const liveNames = new Set<string>();
 	const liveRunDirs = new Set<string>();
 	const runsDir = resolve(join(dispatcherDir, "runs"));
-	for (const receipt of receipts) {
+	for (const receipt of readReceipts(dispatcherDir)) {
+		receipts.set(receipt.name, receipt);
+		const runPath = receipt.repo ? resolve(dirname(receipt.repo)) : undefined;
+		const actualRun =
+			runPath && dirname(runPath) === runsDir ? runPath : undefined;
+		if (actualRun) receipts.set(basename(actualRun), receipt);
 		if (!receiptLive(receipt, now)) continue;
-		liveNames.add(`${receipt.itemId}-${receipt.version}`);
-		if (receipt.repo) {
-			const runDir = resolve(dirname(receipt.repo));
-			if (runDir.startsWith(runsDir + sep)) liveRunDirs.add(runDir);
-		}
+		liveNames.add(receipt.name);
+		if (actualRun) liveRunDirs.add(actualRun);
 	}
 	return {
 		runsDir: join(dispatcherDir, "runs"),
@@ -775,16 +730,37 @@ function planRunner(dispatcherDir: string, now: number): RunnerPlan {
 	};
 }
 
-function receiptMtimes(plan: RunnerPlan, name: string): number[] {
-	return plan.receipts
-		.filter((row) => row.name === name)
-		.map((row) => row.mtimeMs);
+function settledTime(receipt: RunReceipt | undefined): number | undefined {
+	if (receipt && TERMINAL_PHASES.has(receipt.phase ?? ""))
+		return receipt.settledAt ?? receipt.mtimeMs;
+}
+
+/** Find deadlines newer than the last pass, without walking checkouts. */
+export function nextRetentionDeadline(
+	env: NodeJS.ProcessEnv,
+	after: number,
+	before: number,
+): number {
+	const configDir = tedixConfigDir(env);
+	const config = readRetentionConfig(env, configDir);
+	const dispatchers = join(configDir, "dispatchers");
+	let next = before;
+	for (const name of runDirectories(dispatchers)) {
+		for (const receipt of readReceipts(join(dispatchers, name))) {
+			const at = settledTime(receipt);
+			if (at === undefined) continue;
+			for (const delay of [config.compactAfterMs, config.expireAfterMs]) {
+				const deadline = at + delay;
+				if (deadline > after && deadline < next) next = deadline;
+			}
+		}
+	}
+	return next;
 }
 
 /**
  * One retention pass over `~/.tedix`: compaction, expiry, log rotation,
- * archive aging and restore-point pruning. Safe to run at supervisor start
- * and hourly; every step is idempotent and each refusal keeps the data.
+ * archive aging and restore-point pruning.
  */
 export async function runRetention({
 	env = process.env,
@@ -805,6 +781,7 @@ export async function runRetention({
 		archivesDeleted: 0,
 		archivesBytes: 0,
 		restorePointsPruned: 0,
+		restorePointsBytes: 0,
 		protectedRuns: [],
 		errors: [],
 	};
@@ -813,276 +790,178 @@ export async function runRetention({
 		join(dispatchersDir, name),
 	);
 
+	const blocks = new StorageBlocks(true);
+	const countRotations = (rotations: Rotation[]) => {
+		for (const rotation of rotations) {
+			if (!rotation.rotated) continue;
+			report.rotatedFiles++;
+			report.rotatedBytes += rotation.freed;
+		}
+	};
+	const rotateTurnLogs = (runDir: string, dirs: string[]) => {
+		for (const child of dirs) {
+			if (!RUN_CHECKOUT.test(child) && child !== ".compact-trash")
+				countRotations(
+					rotateLogs(join(runDir, child), LANE_LOG, config, apply),
+				);
+		}
+	};
 	for (const dispatcherDir of runners) {
 		const plan = planRunner(dispatcherDir, now);
-		const runs = runDirectories(plan.runsDir);
-
-		// Pass 1: compaction of quiet run worktrees.
-		for (const name of runs) {
-			if (EXPIRED_SUFFIX.test(name)) continue;
+		const archiveDir = join(dispatcherDir, "archive");
+		for (const name of runDirectories(plan.runsDir)) {
 			const runDir = join(plan.runsDir, name);
-			if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
-				continue;
-			const activity = Math.max(
-				newestActivity(runDir),
-				...receiptMtimes(plan, name),
-				0,
-			);
-			if (now - activity < config.compactAfterMs) continue;
-			if (await pathInUse(runDir)) {
-				report.protectedRuns.push(`${name}: a process still uses it`);
-				continue;
-			}
-			if (apply)
-				// A pass killed mid-compact leaves its trash behind.
-				rmSync(join(runDir, ".compact-trash"), {
-					recursive: true,
-					force: true,
-				});
-			for (const child of runDirectories(runDir)) {
-				if (!RUN_CHECKOUT.test(child)) continue;
-				const checkout = join(runDir, child);
-				// Only Git worktrees compact; `task` folders have no ignore rules.
-				if (!existsSync(join(checkout, ".git"))) continue;
-				try {
-					const result = apply
-						? await compactRegenerableDirs(checkout, runDir)
-						: await estimateCompaction(checkout);
-					report.compactedDirs += result.dirs;
-					report.compactedBytes += result.bytes;
-				} catch (error) {
-					report.errors.push(
-						`${checkout}: ${(error as Error).message?.slice(0, 200)}`,
-					);
-				}
-			}
-		}
-
-		// Pass 2: expiry of settled or long-idle run folders.
-		for (const name of runs) {
-			const runDir = join(plan.runsDir, name);
-			if (EXPIRED_SUFFIX.test(name)) {
-				// A previous pass renamed it but died before deleting.
-				const usage = apply ? diskUsage(runDir) : estimateRunBytes(runDir);
-				if (apply) rmSync(runDir, { recursive: true, force: true });
-				report.expiredRuns++;
-				report.expiredBytes += usage.bytes;
-				continue;
-			}
-			const live =
-				plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir));
-			const mtimes = receiptMtimes(plan, name);
-			const receipt = plan.receipts.find((row) => row.name === name);
-			const activity = Math.max(newestActivity(runDir), ...mtimes, 0);
-			const settledAt =
-				receipt && TERMINAL_PHASES.has(receipt.phase ?? "") && mtimes.length
-					? Math.max(...mtimes)
-					: 0;
-			const due =
-				(settledAt > 0 && now - settledAt > config.expireAfterMs) ||
-				now - activity > config.idleMs;
-			if (live || !due) continue;
-			if (await pathInUse(runDir)) {
-				report.protectedRuns.push(`${name}: a process still uses it`);
-				continue;
-			}
-			// Restore points first: unpushed commits and uncommitted files of
-			// every checkout, then non-Git folders moved aside wholesale.
-			let blocked = false;
-			for (const child of runDirectories(runDir)) {
-				if (!RUN_CHECKOUT.test(child)) continue;
-				const checkout = join(runDir, child);
-				if (existsSync(join(checkout, ".git"))) {
-					const readable = await git(checkout, ["rev-parse", "HEAD"]);
-					if (!readable.ok) {
-						report.protectedRuns.push(`${name}: git cannot read ${child}`);
-						blocked = true;
-						break;
-					}
-					if (apply) {
-						const point = await createRestorePoint(checkout, name, configDir);
-						if (point) report.restorePoints++;
-						const source = await worktreeSource(checkout);
-						const removed = await removeExpiredCheckout(
-							checkout,
-							source,
-							(reason) =>
-								report.protectedRuns.push(`${name}: ${child}: ${reason}`),
-							inUseCheckout,
-						);
-						if (!removed) {
-							blocked = true;
-							break;
-						}
-					}
-				} else if (apply) {
-					if (stashRunFolder(checkout, name, configDir)) report.restorePoints++;
-				}
-			}
-			if (blocked) continue;
-			const usage = apply ? diskUsage(runDir) : estimateRunBytes(runDir);
-			if (apply) {
-				const expired = join(plan.runsDir, `${name}.expired-${now}`);
-				renameSync(runDir, expired);
-				rmSync(expired, { recursive: true, force: true });
-			}
-			report.expiredRuns++;
-			report.expiredBytes += usage.bytes;
-		}
-
-		// Pass 3: log rotation. Per-lane turn logs belong to attempt folders —
-		// never to a checkout, whose own files must not be touched — and only
-		// of runs that are not live, since a running turn holds its log open.
-		for (const name of runs) {
-			if (EXPIRED_SUFFIX.test(name)) continue;
-			const runDir = join(plan.runsDir, name);
-			if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
-				continue;
-			for (const child of runDirectories(runDir)) {
-				if (RUN_CHECKOUT.test(child)) continue;
-				const attemptDir = join(runDir, child);
-				let files: string[];
-				try {
-					files = readdirSync(attemptDir);
-				} catch {
+			const measure = (path: string, skip?: Set<string>) =>
+				diskUsage(path, blocks, skip, true).bytes;
+			try {
+				if (EXPIRED_SUFFIX.test(name)) {
+					const bytes = measure(runDir);
+					if (apply) rmSync(runDir, { recursive: true, force: true });
+					report.expiredRuns++;
+					report.expiredBytes += bytes;
 					continue;
 				}
-				for (const file of files) {
-					if (!LANE_LOG.test(file)) continue;
-					const path = join(attemptDir, file);
-					const rotation = rotateLogFile(
-						path,
-						config.logMaxBytes,
-						config.logKeepFiles,
-						apply,
-					);
-					if (rotation.rotated) {
-						report.rotatedFiles++;
-						report.rotatedBytes += rotation.freed;
+				if (plan.liveNames.has(name) || plan.liveRunDirs.has(resolve(runDir)))
+					continue;
+				const receipt = plan.receipts.get(name);
+				const settledAt = settledTime(receipt);
+				const activity =
+					settledAt ?? Math.max(newestActivity(runDir), receipt?.mtimeMs ?? 0);
+				const compact = now - activity >= config.compactAfterMs;
+				const expire =
+					settledAt !== undefined
+						? now - settledAt >= config.expireAfterMs
+						: now - activity >= config.idleMs;
+				if ((compact || expire) && (await pathInUse(runDir))) {
+					report.protectedRuns.push(`${name}: a process still uses it`);
+					continue;
+				}
+				const dirs = runDirectories(runDir);
+				const plannedCompaction = new Set<string>();
+				if (compact) {
+					const trash = join(runDir, ".compact-trash");
+					if (existsSync(trash)) {
+						report.compactedBytes += measure(trash);
+						if (apply) rmSync(trash, { recursive: true, force: true });
+						else plannedCompaction.add(trash);
+					}
+					for (const child of dirs) {
+						const checkout = join(runDir, child);
+						if (
+							!RUN_CHECKOUT.test(child) ||
+							!existsSync(join(checkout, ".git"))
+						)
+							continue;
+						const result = await compactRegenerableDirs(
+							checkout,
+							runDir,
+							apply,
+							blocks,
+							plannedCompaction,
+						);
+						report.compactedDirs += result.dirs;
+						report.compactedBytes += result.bytes;
 					}
 				}
+				if (expire) {
+					const skip = new Set(plannedCompaction);
+					const checkouts: { path: string; source: string }[] = [];
+					const stash: string[] = [];
+					for (const child of dirs) {
+						if (!RUN_CHECKOUT.test(child)) continue;
+						const checkout = join(runDir, child);
+						if (existsSync(join(checkout, ".git"))) {
+							const source = await worktreeSource(checkout);
+							if (!source || !(await git(checkout, ["rev-parse", "HEAD"])).ok)
+								throw new Error(`Cannot read Git worktree ${child}`);
+							if (
+								apply &&
+								(await createRestorePoint(checkout, name, configDir))
+							)
+								report.restorePoints++;
+							checkouts.push({ path: checkout, source });
+						} else if (readdirSync(checkout).length) {
+							skip.add(checkout);
+							stash.push(checkout);
+						}
+					}
+					const bytes = measure(runDir, skip);
+					if (apply) {
+						let blocked = false;
+						for (const { path, source } of checkouts) {
+							if (
+								!(await removeExpiredCheckout(
+									path,
+									source,
+									(reason) =>
+										report.protectedRuns.push(
+											`${name}: ${basename(path)}: ${reason}`,
+										),
+									inUseCheckout,
+								))
+							) {
+								blocked = true;
+								break;
+							}
+						}
+						if (blocked) continue;
+						for (const path of stash) {
+							stashRunFolder(path, name, configDir, now);
+							report.restorePoints++;
+						}
+						const expired = join(plan.runsDir, `${name}.expired-${now}`);
+						renameSync(runDir, expired);
+						rmSync(expired, { recursive: true, force: true });
+					}
+					report.expiredRuns++;
+					report.expiredBytes += bytes;
+					continue;
+				}
+				rotateTurnLogs(runDir, dirs);
+			} catch (error) {
+				report.errors.push(
+					`${name}: ${(error as Error).message?.slice(0, 200)}`,
+				);
 			}
 		}
 
-		// Pass 4: archives older than the retention window.
-		const archiveDir = join(dispatcherDir, "archive");
 		for (const name of runDirectories(archiveDir)) {
 			const path = join(archiveDir, name);
-			const stamp = Number(name.slice(name.lastIndexOf("-") + 1));
-			const at =
-				Number.isFinite(stamp) && stamp > 0 ? stamp : statSync(path).mtimeMs;
-			if (now - at <= config.archiveMaxAgeMs) continue;
-			const usage = apply ? diskUsage(path) : estimateRunBytes(path);
+			const separator = name.lastIndexOf("-");
+			const stamp = Number(name.slice(separator + 1));
+			const runName = name.slice(0, separator);
+			const receipt = plan.receipts.get(runName);
+			const settledAt = settledTime(receipt);
+			const deadline =
+				settledAt === undefined
+					? (stamp > 0 ? stamp : statSync(path).mtimeMs) +
+						config.archiveMaxAgeMs
+					: settledAt + config.expireAfterMs;
+			if (now < deadline) {
+				rotateTurnLogs(path, runDirectories(path));
+				continue;
+			}
+			if (await pathInUse(path)) continue;
+			const usage = diskUsage(path, blocks, undefined, true);
 			if (apply) rmSync(path, { recursive: true, force: true });
 			report.archivesDeleted++;
 			report.archivesBytes += usage.bytes;
 		}
 	}
 
-	// Runner and supervisor logs at the config root.
-	try {
-		for (const name of readdirSync(configDir)) {
-			if (
-				name !== "supervisor.log" &&
-				!/^dev\.tedix\.lane-serve\..*\.log$/.test(name)
-			)
-				continue;
-			const path = join(configDir, name);
-			const rotation = rotateLogFile(
-				path,
-				config.logMaxBytes,
-				config.logKeepFiles,
-				apply,
-			);
-			if (rotation.rotated) {
-				report.rotatedFiles++;
-				report.rotatedBytes += rotation.freed;
-			}
-		}
-	} catch {}
+	countRotations(rotateLogs(configDir, SERVICE_LOG, config, apply));
 
-	// Restore points past their keep window.
 	const pointsDir = restorePointsDir(configDir);
-	for (const name of runDirectories(pointsDir)) {
-		const path = join(pointsDir, name);
-		try {
-			if (now - statSync(path).mtimeMs <= config.restoreKeepMs) continue;
-		} catch {
-			continue;
+	if (existsSync(pointsDir)) {
+		for (const name of readdirSync(pointsDir)) {
+			const path = join(pointsDir, name);
+			const stat = lstatSync(path);
+			if (now - stat.mtimeMs < config.restoreKeepMs) continue;
+			const usage = diskUsage(path, blocks, undefined, true);
+			if (apply) rmSync(path, { recursive: true, force: true });
+			report.restorePointsPruned++;
+			report.restorePointsBytes += usage.bytes;
 		}
-		if (apply) rmSync(path, { recursive: true, force: true });
-		report.restorePointsPruned++;
 	}
 	return report;
-}
-
-/**
- * Dry-run estimate of what compaction would free: the regenerable folders a
- * settled worktree would lose, sized by apparent bytes (the apply pass
- * measures allocated blocks instead).
- */
-async function estimateCompaction(
-	repo: string,
-): Promise<{ dirs: number; bytes: number }> {
-	const probe = await git(repo, ["rev-parse", "--git-dir"]);
-	if (!probe.ok) return { dirs: 0, bytes: 0 };
-	const candidates: string[] = [];
-	const stack = [""];
-	while (stack.length) {
-		const rel = stack.pop()!;
-		const abs = rel ? join(repo, rel) : repo;
-		let entries: Dirent[];
-		try {
-			entries = readdirSync(abs, { withFileTypes: true });
-		} catch {
-			continue;
-		}
-		for (const entry of entries) {
-			if (!entry.isDirectory()) continue;
-			const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-			if (REGENERABLE_DIRECTORIES.has(entry.name)) {
-				candidates.push(childRel);
-				continue;
-			}
-			if (entry.name !== ".git") stack.push(childRel);
-		}
-	}
-	let dirs = 0;
-	let bytes = 0;
-	for (const rel of candidates) {
-		const ignored = await git(repo, ["check-ignore", "-q", "--", rel]);
-		if (!ignored.ok) continue;
-		const tracked = await git(repo, ["ls-files", "-z", "--", rel]);
-		if (!tracked.ok || tracked.stdout) continue;
-		dirs++;
-		bytes += estimateRunBytes(join(repo, rel)).bytes;
-	}
-	return { dirs, bytes };
-}
-
-/** Cheap size for dry-run estimates: apparent bytes, no clone walk. */
-function estimateRunBytes(root: string): DiskUsage {
-	const usage: DiskUsage = { bytes: 0, files: 0, dirs: 0 };
-	const stack = [root];
-	while (stack.length) {
-		const dir = stack.pop()!;
-		let entries: Dirent[];
-		try {
-			entries = readdirSync(dir, { withFileTypes: true });
-		} catch {
-			continue;
-		}
-		for (const entry of entries) {
-			const path = join(dir, entry.name);
-			try {
-				const stat = lstatSync(path);
-				usage.bytes += stat.size;
-				if (entry.isDirectory()) {
-					usage.dirs++;
-					stack.push(path);
-				} else usage.files++;
-			} catch {}
-		}
-	}
-	return usage;
 }

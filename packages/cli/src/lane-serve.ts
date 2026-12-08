@@ -225,8 +225,9 @@ import {
 	reapLaneProcess,
 	waitForLaneProcessIdentity,
 } from "./lane-process-recovery";
+import { createRestorePoint, tedixConfigDir } from "./lane-retention";
 import { unpushedLaneCommits } from "./lane-unpushed";
-import { diskUsage } from "./lane-retention";
+import { diskUsage, StorageBlocks } from "./storage-blocks";
 import {
 	machineAdmission,
 	type MachineRunReservation,
@@ -1563,6 +1564,7 @@ interface Receipt {
 		| "settling"
 		| "settled"
 		| "failed";
+	retentionSettledAt?: number;
 	machineReservation?: string;
 	pid?: number;
 	processIdentity?: string;
@@ -2768,6 +2770,7 @@ export async function cleanupLaneWorktree(
 	) => boolean | Promise<boolean> = laneWorktreeInUse,
 	evict: boolean | "terminal" = false,
 	refused: (reason: string) => void = () => {},
+	preserve?: () => Promise<unknown>,
 ): Promise<boolean> {
 	let failure = "";
 	const run = async (repo: string, args: string[]) => {
@@ -2914,6 +2917,12 @@ export async function cleanupLaneWorktree(
 		return false;
 	}
 	if (holdsWork) {
+		try {
+			await preserve?.();
+		} catch (error) {
+			refused(`creating a restore point failed: ${(error as Error).message}`);
+			return false;
+		}
 		// Ignored files such as generated local config count as changes but
 		// `add` stages none of them; with nothing staged there is no commit to
 		// make, and `commit` failing on that had kept such checkouts forever.
@@ -4354,12 +4363,10 @@ interface DispatcherDeps {
 		refused?: (reason: string) => void,
 	) => boolean | Promise<boolean>;
 	/**
-	 * Allocated bytes under a run directory, measured like `tedix storage`:
-	 * real blocks with APFS clone and hardlink families counted once. A shared
-	 * `seen` set lets one sweep count a family spanning several run folders
-	 * once, at its first member in scan order.
+	 * Allocated bytes under a run directory. Share the allocation scan to
+	 * deduplicate blocks across run folders.
 	 */
-	directoryBytes: (path: string, seen?: Set<string>) => Promise<number>;
+	directoryBytes: (path: string, seen?: StorageBlocks) => Promise<number>;
 	freeDiskBytes: (path: string) => number;
 	machineAdmission: ReturnType<typeof machineAdmission>;
 	gatewayCooldownUntil: typeof gatewayCooldownUntil;
@@ -4460,7 +4467,13 @@ const defaultDeps: DispatcherDeps = {
 	waitForIdentity: waitForLaneProcessIdentity,
 	darkWake: inDarkWake,
 	cleanup: (source, destination, evict, refused) =>
-		cleanupLaneWorktree(source, destination, undefined, evict, refused),
+		cleanupLaneWorktree(source, destination, undefined, evict, refused, () =>
+			createRestorePoint(
+				destination,
+				basename(dirname(destination)),
+				tedixConfigDir(process.env),
+			),
+		),
 	directoryBytes: async (path, seen) => {
 		// The walk is synchronous; yield first so a large run folder does not
 		// starve the dispatch pass and lease bookkeeping around it.
@@ -5013,6 +5026,9 @@ export class LaneDispatcher {
 			this.releasedAttempts.get(receipt.attemptId) !== receipt
 		)
 			return;
+		if (receipt.phase === "settled" || receipt.phase === "failed")
+			receipt.retentionSettledAt ??= Date.now();
+		else delete receipt.retentionSettledAt;
 		let previouslyHeld = false;
 		if (receipt.held && existsSync(path)) {
 			try {
@@ -7016,7 +7032,7 @@ export class LaneDispatcher {
 		run: string,
 		mtimeMs: number,
 		row: Receipt | undefined,
-		seen: Set<string>,
+		seen: StorageBlocks,
 	): Promise<number> {
 		const itemId = name.slice(0, 36);
 		const live =
@@ -7094,11 +7110,8 @@ export class LaneDispatcher {
 		const held = new Map<string, { itemId: string; reason: string }>();
 		const hold = (name: string, itemId: string, reason: string) =>
 			held.set(name, { itemId, reason });
-		// One shared set for the whole sweep, like `tedix storage`: an APFS
-		// clone or hardlink family spanning several run folders counts once,
-		// at its first member in scan order, so kept folders of cloned
-		// checkouts cannot inflate the total past the cap.
-		const seen = new Set<string>();
+		// Share the allocation scan across run folders.
+		const seen = new StorageBlocks();
 		for (const name of names) {
 			if (this.stopping) return;
 			const run = join(runs, name);

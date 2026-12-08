@@ -1,23 +1,29 @@
 import { execFileSync, spawn } from "node:child_process";
 import {
+	closeSync,
 	existsSync,
 	linkSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
 	rmSync,
 	statSync,
+	truncateSync,
 	utimesSync,
 	writeFileSync,
+	writeSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
+import { diskUsage, measureStorage } from "./storage-blocks";
+import { cleanupLaneWorktree } from "./lane-serve";
 import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import {
 	compactRegenerableDirs,
-	diskUsage,
-	measureStorage,
+	createRestorePoint,
+	nextRetentionDeadline,
 	readRetentionConfig,
 	RETENTION_DEFAULTS,
 	rotateLogFile,
@@ -110,7 +116,31 @@ describe("rotateLogFile", () => {
 		expect(existsSync(`${log}.1`)).toBe(true);
 		expect(existsSync(`${log}.3`)).toBe(true);
 		expect(existsSync(`${log}.4`)).toBe(false);
-		expect(readFileSync(`${log}.1`, "utf8")).toBe("y".repeat(100));
+		expect(readFileSync(`${log}.1`, "utf8")).toBe("y".repeat(10));
+		for (const path of [log, `${log}.1`, `${log}.2`, `${log}.3`])
+			expect(statSync(path).size).toBeLessThanOrEqual(10);
+	});
+
+	test("keeps inherited append descriptors on the active log and bounds older generations", () => {
+		const dir = mkdtempSync(join(tmpdir(), "tedix-log-"));
+		fixtureDirectories.push(dir);
+		const log = join(dir, "supervisor.launchd.log");
+		writeFileSync(log, "a".repeat(4096));
+		writeFileSync(`${log}.1`, "b".repeat(4096));
+		const active = openSync(log, "a");
+		const legacy = openSync(`${log}.1`, "a");
+		try {
+			rotateLogFile(log, 1024, 3);
+			writeSync(active, "active");
+			writeSync(legacy, "legacy");
+			expect(readFileSync(log, "utf8")).toBe("active");
+			expect(statSync(`${log}.1`).size).toBe(1024);
+			expect(readFileSync(`${log}.2`, "utf8").endsWith("legacy")).toBe(true);
+			expect(statSync(`${log}.2`).size).toBeLessThanOrEqual(1024);
+		} finally {
+			closeSync(active);
+			closeSync(legacy);
+		}
 	});
 });
 
@@ -162,7 +192,7 @@ describe("diskUsage", () => {
 		expect(usage.dirs).toBe(1);
 	});
 
-	test("an APFS clone family counts once, like the blocks it really uses", () => {
+	test("counts only shared APFS extents once after a partial clone rewrite", () => {
 		if (process.platform !== "darwin") return;
 		const dir = mkdtempSync(join(tmpdir(), "tedix-clone-"));
 		fixtureDirectories.push(dir);
@@ -179,6 +209,13 @@ describe("diskUsage", () => {
 		// `du` would report both names in full; real use is one copy.
 		expect(usage.bytes).toBeLessThanOrEqual(1024 * 1024 + 64 * 1024);
 		expect(usage.files).toBe(2);
+		const fd = openSync(b, "r+");
+		try {
+			writeSync(fd, Buffer.alloc(512 * 1024, 2), 0, 512 * 1024, 0);
+		} finally {
+			closeSync(fd);
+		}
+		expect(measureStorage(dir).total.bytes).toBe(1536 * 1024);
 	});
 
 	test("measureStorage reports one row per top-level entry", () => {
@@ -198,7 +235,7 @@ describe("diskUsage", () => {
 });
 
 describe("runRetention compaction", () => {
-	test("a settled run loses ignored regenerable folders an hour after quiet", async () => {
+	test("uses the settlement deadline even when the previous pass ran at minute 59", async () => {
 		const f = fixture();
 		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
 		mkdirSync(join(repo, "node_modules", "pkg"), { recursive: true });
@@ -210,10 +247,22 @@ describe("runRetention compaction", () => {
 		// Not ignored: must survive even though the name is regenerable.
 		mkdirSync(join(repo, "build"));
 		writeFileSync(join(repo, "build", "artifact"), "x");
-		const report = await runRetention({
-			env: envOf(f),
-			now: Date.now() + 2 * HOUR,
-		});
+		const settledAt = Date.now() - 2 * HOUR;
+		writeFileSync(
+			join(f.dispatcherDir, `${ITEM}-1.json`),
+			JSON.stringify({
+				phase: "settled",
+				repo,
+				retentionSettledAt: settledAt,
+			}),
+		);
+		const early = settledAt + 59 * 60_000;
+		expect(
+			(await runRetention({ env: envOf(f), now: early })).compactedDirs,
+		).toBe(0);
+		const deadline = nextRetentionDeadline(envOf(f), early, early + HOUR);
+		expect(deadline).toBe(settledAt + HOUR);
+		const report = await runRetention({ env: envOf(f), now: deadline });
 		expect(report.compactedDirs).toBe(3);
 		expect(existsSync(join(repo, "node_modules"))).toBe(false);
 		expect(existsSync(join(repo, "dist"))).toBe(false);
@@ -265,6 +314,43 @@ describe("runRetention compaction", () => {
 });
 
 describe("runRetention expiry", () => {
+	test("keeps a checkout if the required Git bundle cannot be written", async () => {
+		const f = fixture();
+		const repo = join(f.runsDir, `${ITEM}-1`, "repo");
+		git(repo, ["commit", "--allow-empty", "-m", "Unpushed work"]);
+		const head = git(repo, ["rev-parse", "HEAD"]);
+		const points = join(f.configDir, "restore-points");
+		mkdirSync(join(points, `${ITEM}-1-repo.bundle`), { recursive: true });
+		const old = new Date(Date.now() - 2 * HOUR);
+		utimesSync(repo, old, old);
+		const report = await runRetention({
+			env: envOf(f),
+			now: Date.now() + 4 * DAY,
+			inUseCheckout: async () => false,
+		});
+		expect(report.restorePoints).toBe(0);
+		expect(report.expiredRuns).toBe(0);
+		expect(report.errors.join("\n")).toContain(
+			"Cannot write the required Git bundle",
+		);
+		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
+		expect(existsSync(join(points, `${ITEM}-1-repo.json`))).toBe(false);
+		const refused: string[] = [];
+		const removed = await cleanupLaneWorktree(
+			f.source,
+			repo,
+			() => false,
+			"terminal",
+			(reason) => refused.push(reason),
+			() => createRestorePoint(repo, `${ITEM}-1`, f.configDir),
+		);
+		expect(removed).toBe(false);
+		expect(refused.join("\n")).toContain(
+			"Cannot write the required Git bundle",
+		);
+		expect(git(repo, ["rev-parse", "HEAD"])).toBe(head);
+	});
+
 	test("a settled run expires after 3 days and keeps unpushed work as a restore point", async () => {
 		const f = fixture();
 		const runDir = join(f.runsDir, `${ITEM}-1`);
@@ -309,6 +395,11 @@ describe("runRetention expiry", () => {
 			{ encoding: "utf8", env: detachedGitEnv() },
 		);
 		expect(verified).toContain("The bundle contains this ref");
+		const future = Date.now() + 95 * DAY;
+		const pruned = await runRetention({ env: envOf(f), now: future });
+		expect(pruned.restorePointsPruned).toBe(names.length);
+		for (const name of names)
+			expect(existsSync(join(points, name))).toBe(false);
 	});
 
 	test("a live process inside the run folder protects it from expiry", async () => {
@@ -352,6 +443,50 @@ describe("runRetention expiry", () => {
 	});
 });
 
+test("clean estimates allocated bytes and excludes blocks shared with retained files", async () => {
+	const configDir = mkdtempSync(join(tmpdir(), "tedix-reclaim-"));
+	fixtureDirectories.push(configDir);
+	const expired = join(
+		configDir,
+		"dispatchers",
+		"runner",
+		"runs",
+		"x.expired-123",
+	);
+	mkdirSync(expired, { recursive: true });
+	const sparse = join(expired, "sparse");
+	writeFileSync(sparse, "");
+	truncateSync(sparse, 16 * 1024 * 1024);
+	const retained = join(configDir, "retained.bin");
+	writeFileSync(retained, Buffer.alloc(1024 * 1024, 3));
+	linkSync(retained, join(expired, "hardlink"));
+	let expected = 0;
+	if (process.platform === "darwin") {
+		const clone = join(expired, "clone");
+		try {
+			execFileSync("cp", ["-c", retained, clone]);
+			expected = 512 * 1024;
+		} catch {
+			// A non-APFS Mac volume can still exercise sparse files and hardlinks.
+		}
+		if (expected) {
+			const fd = openSync(clone, "r+");
+			try {
+				writeSync(fd, Buffer.alloc(expected, 1), 0, expected, 0);
+			} finally {
+				closeSync(fd);
+			}
+		}
+	}
+	const plan = await runRetention({ configDir, apply: false });
+	expect(plan.expiredBytes).toBe(expected);
+	expect(existsSync(sparse)).toBe(true);
+	const result = await runRetention({ configDir });
+	expect(result.expiredBytes).toBe(expected);
+	expect(existsSync(expired)).toBe(false);
+	expect(statSync(retained).size).toBe(1024 * 1024);
+});
+
 describe("runRetention logs and archives", () => {
 	test("per-lane turn logs rotate at the configured cap for quiet runs", async () => {
 		const f = fixture({ settled: false });
@@ -387,6 +522,32 @@ describe("runRetention logs and archives", () => {
 		expect(report.archivesDeleted).toBe(1);
 		expect(existsSync(join(archive, oldName))).toBe(false);
 		expect(existsSync(join(archive, newName))).toBe(true);
+	});
+	test("an archived settled run expires on its three-day settlement deadline", async () => {
+		const f = fixture();
+		const name = `${ITEM}-1`;
+		const receipt = join(f.dispatcherDir, `${name}.json`);
+		const settledAt = Date.now();
+		writeFileSync(
+			receipt,
+			JSON.stringify({ phase: "settled", retentionSettledAt: settledAt }),
+		);
+		const archive = join(
+			f.dispatcherDir,
+			"archive",
+			`${name}-${settledAt + HOUR}`,
+		);
+		const attempt = join(archive, "attempt");
+		mkdirSync(attempt, { recursive: true });
+		writeFileSync(join(attempt, "stdout-0.log"), "log");
+		const at = settledAt + 3 * DAY;
+		expect(
+			(await runRetention({ env: envOf(f), now: at - 1 })).archivesDeleted,
+		).toBe(0);
+		expect(
+			(await runRetention({ env: envOf(f), now: at })).archivesDeleted,
+		).toBe(1);
+		expect(existsSync(archive)).toBe(false);
 	});
 });
 
