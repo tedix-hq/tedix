@@ -187,7 +187,7 @@ export function summarizeRunnersNow(
 	const lead = problems[0];
 	return {
 		state: "taking",
-		variant: lead && lead.variant !== "secondary" ? "alert" : "default",
+		variant: "default",
 		title: "Runners are taking Work",
 		description: lead
 			? nextStep(lead)

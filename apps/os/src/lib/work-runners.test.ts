@@ -319,7 +319,7 @@ describe("summarizeRunnersNow", () => {
 		const mixed = summarizeRunnersNow([asked, stopped], NOW);
 		expect(mixed).toMatchObject({
 			state: "taking",
-			variant: "alert",
+			variant: "default",
 			leadProblemId: "runner_down",
 			action: { label: "Check runner setup", href: "/install" },
 		});

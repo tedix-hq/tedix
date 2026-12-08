@@ -60,7 +60,6 @@ describe("OS route boundaries", () => {
 				.parseFromString(html, "text/html")
 				.querySelector('[data-slot="empty"]')?.className;
 
-		expect(emptyOf(renderToStaticMarkup(<OsRouteNotFound />))).toBe(kumoEmpty);
 		expect(
 			emptyOf(
 				renderToStaticMarkup(
