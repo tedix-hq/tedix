@@ -3,6 +3,12 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.1 (2026-12-08)
+
+### Patch Changes
+
+- Publish the 0.44.0 changes, whose release build was blocked by a test that expected Mac disk accounting on the Linux build machine.
+
 ## 0.44.0 (2026-12-08)
 
 ### Minor Changes
