@@ -452,9 +452,9 @@ The command opens `/computers`, `/computers/limits` and `/usage`, saves a
 full-page screenshot of each, and checks that a Limits change is refused. It
 prints the agent session ID, each screenshot path, and the gateway execution
 ID for every page read. Attach the screenshots and IDs to the Work Item. To
-keep a page load within the session's request budget, Computers shows only
-the 50 latest attempts and leaves out provider model lists and attempt
-details the page does not show. Names of tedis and members appear as IDs.
+keep a page load within the session's request budget, the gateway leaves out
+provider model lists and attempt details Computers does not show and sends
+each read compressed. Names of tedis and members appear as IDs.
 
 ### Check Chat and Work in headless Playwright
 

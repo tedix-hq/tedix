@@ -26,9 +26,12 @@ export function agentSidebarDocument(url: URL): OsSidebarPage | null {
 	return document.page;
 }
 
-// Runs inside the gateway sandbox. Each keeps only fields the Computers page
-// reads, so a page load stays within the agent's per-minute call budget.
+// These run inside the gateway sandbox. A gateway result arrives in pages of
+// about 12,000 characters, each a separate call against the agent's
+// per-minute budget, so a read drops fields its page never shows and is sent
+// gzip-compressed. The OS unpacks it and checks it against the contract.
 const keepReadProviders = `(result) => ({ ...result, data: result.data.map((row) => row.duty?.providers ? { ...row, duty: { ...row.duty, providers: row.duty.providers.map(({ id, name, connected, planUsage }) => ({ id, name, connected, planUsage })) } } : row) })`;
+const packResult = `async (value) => { const text = JSON.stringify(value); const bytes = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()); let binary = ""; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return { gzipBase64: btoa(binary) }; }`;
 const keepReadAttemptMetadata = `(result) => { const pick = (value, keys) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]])) : undefined; return { ...result, data: result.data.map((row) => { const source = row.attempt.metadata; const metadata = pick(source, ["agentHarness", "host", "agentSession", "machineName", "runnerSubscription"]) ?? {}; const runnerMetrics = pick(source?.runnerMetrics, ["subscription"]); const routing = pick(source?.routing, ["executor", "modelProvider", "providerKey"]); if (runnerMetrics) metadata.runnerMetrics = runnerMetrics; if (routing) metadata.routing = routing; return { ...row, attempt: { ...row.attempt, metadata } }; }) }; }`;
 
 type Validate = (
@@ -93,13 +96,8 @@ async function pageReads(): Promise<Map<string, Read>> {
 						attempts.inputSchemas![0]!["~standard"],
 						raw,
 					);
-					// The 50 latest attempts give runners their recent titles and outcomes.
-					const limit = typeof input.limit === "number" ? input.limit : 50;
-					return {
-						...input,
-						includeLaneState: false,
-						limit: Math.min(limit, 50),
-					};
+					// Lane state is the bulk of an attempt and this page does not show it.
+					return { ...input, includeLaneState: false };
 				},
 				output: attempts.outputSchemas![0]!["~standard"].validate,
 				keep: keepReadAttemptMetadata,
@@ -133,6 +131,32 @@ const readPaths = new Set([
 	"/api/rpc/workItems/listResourcePools",
 	"/api/rpc/billing/getAgentUsage",
 ]);
+
+const packed = z.object({ gzipBase64: z.string().min(1) });
+const unpackedLimit = 4 * 1024 * 1024;
+
+async function unpackResult(value: unknown): Promise<unknown> {
+	const bytes = Uint8Array.from(atob(packed.parse(value).gzipBase64), (char) =>
+		char.charCodeAt(0),
+	);
+	const reader = new Blob([bytes])
+		.stream()
+		.pipeThrough(new DecompressionStream("gzip"))
+		.getReader();
+	const chunks: BlobPart[] = [];
+	let size = 0;
+	for (;;) {
+		const { done, value: chunk } = await reader.read();
+		if (done) break;
+		size += chunk.byteLength;
+		if (size > unpackedLimit) {
+			await reader.cancel();
+			throw new Error("Page result exceeds the browser limit");
+		}
+		chunks.push(new Uint8Array(chunk));
+	}
+	return JSON.parse(await new Blob(chunks).text());
+}
 
 /** Whether this is one of the reads the Computers, Limits or Usage page makes. */
 export function isAgentPageRead(url: URL): boolean {
@@ -181,9 +205,8 @@ export async function handleAgentBrowserPage(
 						: await readAgentBrowserRpcInput(request, url),
 				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
-		code = read.keep
-			? `async () => (${read.keep})(${call})`
-			: `async () => ${call}`;
+		const value = read.keep ? `(${read.keep})(${call})` : call;
+		code = `async () => await (${packResult})(${value})`;
 	} catch {
 		return failure(400, "BAD_REQUEST", "Invalid page read.");
 	}
@@ -192,7 +215,7 @@ export async function handleAgentBrowserPage(
 		const result = await readAgentBrowserGateway(gateway, authorization, code);
 		if (!result)
 			return failure(403, "FORBIDDEN", "The agent could not read this page.");
-		const validated = await read.output(result.value);
+		const validated = await read.output(await unpackResult(result.value));
 		if (validated.issues)
 			return failure(
 				503,

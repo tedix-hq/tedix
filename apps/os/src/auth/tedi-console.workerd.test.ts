@@ -593,11 +593,18 @@ describe("agent Workspace checks", () => {
 					hasMore: false,
 				},
 			}[tool ?? ""];
+			if (!result)
+				return Response.json({ id: body.id, result: { isError: true } });
+			// The sandbox sends page reads gzip-compressed.
+			const gzip = await new Response(
+				new Blob([JSON.stringify(result)])
+					.stream()
+					.pipeThrough(new CompressionStream("gzip")),
+			).arrayBuffer();
+			const gzipBase64 = btoa(String.fromCharCode(...new Uint8Array(gzip)));
 			return Response.json({
 				id: body.id,
-				result: result
-					? { structuredContent: { executionId, result } }
-					: { isError: true },
+				result: { structuredContent: { executionId, result: { gzipBase64 } } },
 			});
 		});
 		const humanApi = vi.fn(async () => Response.json({}));
@@ -649,7 +656,7 @@ describe("agent Workspace checks", () => {
 		});
 		expect(await attempts.json()).toMatchObject({ json: { data: [] } });
 		expect(calls.pop()).toContain(
-			'work.list_attempt_projection({"limit":50,"includeLaneState":false})',
+			'work.list_attempt_projection({"limit":100,"includeLaneState":false})',
 		);
 		// The gateway's refusal stays a refusal, and writes or other pages never reach it.
 		expect(
