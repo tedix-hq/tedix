@@ -7579,6 +7579,110 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it.each(["refused", "held", "pinned"] as const)(
+		"routes assigned thread-host Work when reassignment is %s",
+		async (scenario) => {
+			const f = fixture({ executor: "thread-host" });
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.executorType = "external_agent";
+			work.executorId = "thread-host";
+			if (scenario === "pinned") work.metadata!.onlyExecutor = true;
+			const policy = structuredClone(testRoutingPolicy);
+			policy.routeOffer = "all";
+			for (const rule of policy.rules)
+				rule.routes = [
+					{ executor: "codex", model: "review-example" },
+					{ executor: "thread-host", model: "claudeAgent/standard" },
+				];
+			f.deps.threadHostProbe = async () => ({
+				environmentId: "example",
+				capabilities: [],
+				providers: [{ id: "claudeAgent", available: true, headroom: () => 90 }],
+			});
+			f.deps.prepareHostedSession = async (_executor, options) => ({
+				thread: { id: "fictional-thread", cliVersion: "1.2.3" },
+				model: options.model!.split("/")[1]!,
+				modelProvider: "claudeAgent",
+				openSession: async () => {
+					throw new Error("Use the simulated launcher");
+				},
+			});
+			const refusal =
+				"NOT_READY: Work requires its assigned executor (onlyExecutor)";
+			const cli = f.deps.cli!;
+			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				const result = await cli<T>(args, env);
+				if (args[5] === "edit") throw new CliReadError(refusal, "CONFLICT");
+				if (args[5] === "comment" && args.at(-1)!.length > 10_000)
+					throw new Error(
+						"WORK_WRITE_CLIENT_BUG: No cached Attempt for full text",
+					);
+				if (args[5] !== "choose-tool") return result;
+				const input = JSON.parse(args.at(-1)!);
+				const codex = input.tools.find(
+					(tool: { executor: string }) => tool.executor === "codex",
+				);
+				if (!codex && scenario === "held")
+					return { status: "unavailable", reason: "timeout" } as T;
+				const tool = codex ?? input.tools[0];
+				return {
+					status: "ok",
+					executor: tool.executor,
+					selectedModel: tool.menu[0].model,
+					effort: null,
+					selectionConfidence: 0.39,
+					model: "clef/score-v1",
+					latencyMs: 1,
+					reason: "Fixture recommendation",
+					evidence: "Oversized scorecard ".repeat(1_000),
+				} as T;
+			};
+			const dispatcher = f.restart();
+			dispatcher["policy"] = policy;
+			await dispatcher.tick();
+			if (scenario !== "held") {
+				await until(() => f.releases.length === 1);
+				for (const release of f.releases) release();
+			}
+			await dispatcher.drain();
+
+			const asks = f.events.filter((event) => event.verb === "choose-tool");
+			expect(asks).toHaveLength(scenario === "pinned" ? 1 : 2);
+			expect(asks.at(-1)?.input?.tools).toEqual([
+				expect.objectContaining({ executor: "thread-host" }),
+			]);
+			expect(asks.at(-1)?.input?.model).toBeUndefined();
+			expect(f.events.filter((event) => event.verb === "edit")).toHaveLength(
+				scenario === "pinned" ? 0 : 1,
+			);
+			const starts = f.events.filter(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			);
+			const note = f.events
+				.find((event) => event.verb === "comment")
+				?.args.at(-1);
+			if (scenario === "held") {
+				expect(starts).toHaveLength(0);
+				expect(note).toContain("Routing hold");
+				expect(note).toContain(refusal);
+				expect(note).toContain(
+					"Clef returned no eligible route for the assigned executor",
+				);
+				await dispatcher.tick();
+				expect(
+					f.events.filter((event) => event.verb === "choose-tool"),
+				).toHaveLength(2);
+			} else {
+				expect(starts).toHaveLength(1);
+				expect(starts[0]?.env.TEDIX_AGENT_SESSION).toStartWith("thread-host:");
+				expect(note?.length).toBeLessThanOrEqual(10_000);
+				expect(note).toContain("Clef chose");
+				if (scenario === "refused") expect(note).toContain(refusal);
+			}
+		},
+	);
+
 	it.each([
 		["accepts high risk", "high", "high", 0.9, "fast-example", "high", "Clef"],
 		[

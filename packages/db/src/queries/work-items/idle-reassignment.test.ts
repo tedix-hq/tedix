@@ -298,7 +298,21 @@ it.each([
 		sqlite.exec("UPDATE work_items SET start_at='2026-11-08T00:00:00.000Z'");
 	if (reason === "unaccepted")
 		sqlite.exec("UPDATE work_items SET disposition='proposed'");
-	await expect(reassignIdleWork(db, input)).rejects.toThrow();
+	const details: Partial<Record<typeof reason, string>> = {
+		threshold: "Assigned executor has not been idle for 15 minutes",
+		version: "Work revision changed before reassignment",
+		executor: "Work executor changed before reassignment",
+		"executor type": "Work is not assigned to an external agent",
+		capability: "Target executor lacks required capability browser",
+		authority: "Work requires execution authority",
+		"only this tool": "Work requires its assigned executor (onlyExecutor)",
+		"harness tag": "Work requires its assigned executor (requires: tag)",
+		"explicit requirement":
+			"Work requires its assigned executor (explicit executor requirement)",
+		"held coordinator": "Work dispatch state is held; expected ready",
+		unaccepted: "Work is not accepted",
+	};
+	await expect(reassignIdleWork(db, input)).rejects.toThrow(details[reason]);
 	expect(
 		sqlite.prepare("SELECT executor_id AS executor FROM work_items").get()
 			?.executor,

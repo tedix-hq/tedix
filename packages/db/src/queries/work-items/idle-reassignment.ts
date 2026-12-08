@@ -141,46 +141,66 @@ export async function reassignIdleWork(
 		block.version === item.version &&
 		block.kind === "capability" &&
 		block.reroute === true;
+	const refuse = (detail: string): never => {
+		throw new WorkFactoryError("NOT_READY", detail);
+	};
+	if (!LocalExecutorSchema.safeParse(input.executor).success)
+		refuse("Target executor is not a local executor");
 	if (
-		!LocalExecutorSchema.safeParse(input.executor).success ||
-		!(
-			LocalExecutorSchema.safeParse(input.fromExecutor).success ||
-			(input.reason === "chosen" && input.fromExecutor === "any-local")
-		) ||
-		(input.routingPick &&
-			(input.reason !== "chosen" ||
-				input.routingPick.executor !== input.executor)) ||
-		input.executor === input.fromExecutor ||
-		(capabilityReroute &&
-			Array.isArray(block.excludedExecutors) &&
-			block.excludedExecutors.includes(input.executor)) ||
-		!Number.isFinite(age) ||
-		input.minimumIdleMinutes < 1 ||
-		(input.reason !== "chosen" && age < input.minimumIdleMinutes * 60_000) ||
-		item.version !== input.expectedVersion ||
-		item.executorType !== "external_agent" ||
-		item.executorId !== input.fromExecutor ||
-		item.disposition !== "accepted" ||
-		!item.projectId ||
-		!item.acceptanceContract ||
-		findMissingCapability(
-			item.requiredCapabilities,
-			capabilityKeys(input.availableCapabilities ?? []),
-		) !== undefined ||
-		item.requiredAuthorities.length ||
-		// Only fields a person set keep Work on its tool, never its wording.
-		item.metadata?.onlyExecutor === true ||
-		item.metadata?.requiredExecutor ||
-		item.metadata?.executorRequirement ||
-		tags.some(
-			(tag) => typeof tag === "string" && tag.startsWith("requires:"),
-		) ||
-		item.dispatchState !== "ready"
+		!LocalExecutorSchema.safeParse(input.fromExecutor).success &&
+		!(input.reason === "chosen" && input.fromExecutor === "any-local")
 	)
-		throw new WorkFactoryError(
-			"NOT_READY",
-			"Work requires its assigned executor or is not eligible for idle reassignment",
+		refuse("Source executor is not eligible for this kind of reassignment");
+	if (
+		input.routingPick &&
+		(input.reason !== "chosen" || input.routingPick.executor !== input.executor)
+	)
+		refuse("Routing pick does not match the chosen reassignment");
+	if (input.executor === input.fromExecutor)
+		refuse("Target executor is already assigned");
+	if (
+		capabilityReroute &&
+		Array.isArray(block.excludedExecutors) &&
+		block.excludedExecutors.includes(input.executor)
+	)
+		refuse("Target executor is excluded by the current capability block");
+	if (!Number.isFinite(age)) refuse("Idle start time is invalid");
+	if (input.minimumIdleMinutes < 1)
+		refuse("Minimum idle time must be at least one minute");
+	if (input.reason !== "chosen" && age < input.minimumIdleMinutes * 60_000)
+		refuse(
+			`Assigned executor has not been idle for ${input.minimumIdleMinutes} minutes`,
 		);
+	if (item.version !== input.expectedVersion)
+		refuse("Work revision changed before reassignment");
+	if (item.executorType !== "external_agent")
+		refuse("Work is not assigned to an external agent");
+	if (item.executorId !== input.fromExecutor)
+		refuse("Work executor changed before reassignment");
+	if (item.disposition !== "accepted") refuse("Work is not accepted");
+	if (!item.projectId) refuse("Work has no project");
+	if (!item.acceptanceContract) refuse("Work has no acceptance contract");
+	const missingCapability = findMissingCapability(
+		item.requiredCapabilities,
+		capabilityKeys(input.availableCapabilities ?? []),
+	);
+	if (missingCapability !== undefined)
+		refuse(`Target executor lacks required capability ${missingCapability}`);
+	if (item.requiredAuthorities.length)
+		refuse("Work requires execution authority");
+	// Only fields a person set keep Work on its tool, never its wording.
+	if (item.metadata?.onlyExecutor === true)
+		refuse("Work requires its assigned executor (onlyExecutor)");
+	if (item.metadata?.requiredExecutor || item.metadata?.executorRequirement)
+		refuse(
+			"Work requires its assigned executor (explicit executor requirement)",
+		);
+	if (
+		tags.some((tag) => typeof tag === "string" && tag.startsWith("requires:"))
+	)
+		refuse("Work requires its assigned executor (requires: tag)");
+	if (item.dispatchState !== "ready")
+		refuse(`Work dispatch state is ${item.dispatchState}; expected ready`);
 	const receiptId = crypto.randomUUID();
 	const metadata = {
 		...item.metadata,

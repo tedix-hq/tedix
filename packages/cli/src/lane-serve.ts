@@ -6795,9 +6795,7 @@ export class LaneDispatcher {
 					// refusals (held, changed, waiting) are temporary.
 					this.failoverRetryAt.set(
 						retainedKey,
-						/requires its assigned executor or is not eligible/.test(
-							String(error),
-						)
+						/requires its assigned executor/.test(String(error))
 							? Number.MAX_SAFE_INTEGER
 							: Date.now() + DEFERRED_RETRY_MS,
 					);
@@ -8574,11 +8572,10 @@ export class LaneDispatcher {
 		previous?: Receipt,
 		eligible: readonly LocalExecutor[] = policyExecutors(this.policy),
 		failedAttemptId = failedRoutingAttempt(item, previous),
+		refusedMove?: { menu: string; reason: string },
 	): Promise<DispatchItem | false | null> {
 		const from = String(assignedExecutor(item));
 		if (!this.canChooseSettings(item, this.policy)) return false;
-		const moveKey = `choice:${item.id}:${item.version}`;
-		if (Date.now() < (this.failoverRetryAt.get(moveKey) ?? 0)) return null;
 		const key = toolChoiceKey(item, failedAttemptId);
 		const file = join(this.directory, "tool-choices.state");
 		if (!this.toolChoices) {
@@ -8758,25 +8755,32 @@ export class LaneDispatcher {
 		};
 		const live = buildOffer(this.liveOffer());
 		const { offered, candidates } = live;
-		const menu = createHash("sha256")
-			.update(
-				JSON.stringify(
-					candidates
-						.map(({ executor, settings }) =>
-							JSON.stringify([executor, settings]),
-						)
-						.sort(),
-				),
-			)
-			.digest("hex");
+		const menu =
+			refusedMove?.menu ??
+			createHash("sha256")
+				.update(
+					JSON.stringify(
+						candidates
+							.map(({ executor, settings }) =>
+								JSON.stringify([executor, settings]),
+							)
+							.sort(),
+					),
+				)
+				.digest("hex");
 		const hold = this.routingHold(item);
-		if (hold?.menu === menu && now < hold.retryAt) return null;
+		if (!refusedMove && hold?.menu === menu && now < hold.retryAt) return null;
 		if (candidates.length === 0) {
 			const reason =
 				item.workKind === "browser"
 					? "No browser-capable route with eligible model settings and available capacity was offered."
 					: "No route with eligible model settings and available capacity was offered.";
-			await this.holdRouting(item, menu, reason, true);
+			await this.holdRouting(
+				item,
+				menu,
+				refusedMove ? `${refusedMove.reason} ${reason}` : reason,
+				!refusedMove,
+			);
 			return null;
 		}
 		const ask = async (
@@ -8849,21 +8853,25 @@ export class LaneDispatcher {
 			return answer;
 		};
 		const clef = await askOnMenu("Clef");
-		const jev = match(clef) ? undefined : await askOnMenu("Jev");
+		const jev = refusedMove || match(clef) ? undefined : await askOnMenu("Jev");
 		let answer = jev ?? clef;
 		let target = match(answer);
-		const steppedUp = !target;
+		const steppedUp = !refusedMove && !target;
 		if (steppedUp) {
 			answer = await ask("Clef", { stepUp: true });
 			target = match(answer);
 		}
 		if (!target || !answer) {
 			const reason = [
-				"Clef and Jev returned no eligible route.",
+				refusedMove
+					? `${refusedMove.reason} Clef returned no eligible route for the assigned executor.`
+					: "Clef and Jev returned no eligible route.",
 				clef?.scoring?.summary,
 				jev?.reason,
-				answer?.scoring?.summary ??
-					"The step up to stronger settings returned no eligible route.",
+				refusedMove
+					? clef?.reason
+					: (answer?.scoring?.summary ??
+						"The step up to stronger settings returned no eligible route."),
 			]
 				.filter(Boolean)
 				.join(" ");
@@ -8871,7 +8879,7 @@ export class LaneDispatcher {
 			return null;
 		}
 		const shadow =
-			routeOffer(this.policy) === "shadow"
+			!refusedMove && routeOffer(this.policy) === "shadow"
 				? await (async (): Promise<RoutingShadow> => {
 						const all = buildOffer("all");
 						const keys = (offer: typeof candidates) =>
@@ -8975,66 +8983,83 @@ export class LaneDispatcher {
 				: {}),
 			reason,
 		};
-		const choice = {
-			...answer,
+		const receipt = {
 			workVersion: item.version,
 			...(failedAttemptId ? { afterAttemptId: failedAttemptId } : {}),
 			at: new Date(now).toISOString(),
 			decider,
-			modelRecommendation: answer,
 			difficulty,
+			modelRecommendation: { executor, model: answer.model },
 			offered,
 			selected: pick,
 			reason,
 			...(shadow ? { shadow } : {}),
 		};
+		let updated: DispatchItem | undefined;
+		if (executor !== from) {
+			try {
+				updated = await this.call<DispatchItem>([
+					"work",
+					"edit",
+					item.id,
+					"--input",
+					JSON.stringify({
+						executorReference: localWorkExecutorReference(executor),
+						expectedWorkItemVersion: item.version,
+						idleReassignment: {
+							fromExecutor: from,
+							unavailableSince: new Date(now).toISOString(),
+							minimumIdleMinutes: 1,
+							reason: "chosen",
+							detail: `${detail} ${receiptLine}`.slice(0, 300),
+							routingPick: pick,
+						},
+					}),
+				]);
+			} catch (error) {
+				const refusal = `Reassignment from ${from} to ${executor} was refused. ${String(error).slice(0, 500)}`;
+				this.log("tool-choice-deferred", item.id, refusal);
+				if (!/not startable|\bNOT_READY\b/i.test(String(error))) return null;
+
+				const assigned = eligible.find((executor) => executor === from);
+				if (assigned)
+					return this.chooseTool(item, previous, [assigned], failedAttemptId, {
+						menu,
+						reason: refusal,
+					});
+				await this.holdRouting(item, menu, refusal);
+				return null;
+			}
+			if (!updated) return null;
+		}
+
+		const note = `${detail} ${receiptLine}${refusedMove ? ` ${refusedMove.reason}` : ""}`;
+		const body = `${note}\nRunner choice: ${JSON.stringify({ ...answer, ...receipt })}`;
+		// Before admission there is no Attempt to preserve oversized comment text.
 		await this.call([
 			"work",
 			"comment",
 			item.id,
 			"--body",
-			`${detail} ${receiptLine}\nRunner choice: ${JSON.stringify(choice)}`,
+			body.length <= 10_000
+				? body
+				: `${note}\nRunner choice: ${JSON.stringify({
+						...receipt,
+						routingMode: answer.routingMode,
+						confidence: answer.confidence,
+						selectionConfidence: answer.selectionConfidence,
+					})}`,
 		]).catch((error) => this.log("pick-note-failed", item.id, String(error)));
-		if (executor === from) {
-			this.log("tool-choice", item.id, detail);
-			this.recordPick(item, executor);
-			remember(pick);
-			return false;
-		}
-		try {
-			const updated = await this.call<DispatchItem>([
-				"work",
-				"edit",
-				item.id,
-				"--input",
-				JSON.stringify({
-					executorReference: localWorkExecutorReference(executor),
-					expectedWorkItemVersion: item.version,
-					idleReassignment: {
-						fromExecutor: from,
-						unavailableSince: new Date(now).toISOString(),
-						minimumIdleMinutes: 1,
-						reason: "chosen",
-						detail: `${detail} ${receiptLine}`.slice(0, 300),
-						routingPick: pick,
-					},
-				}),
-			]);
-			this.log("tool-choice", item.id, `${detail}; moved from ${from}`);
-			this.recordPick(item, executor);
-			remember(pick);
-			return updated ?? null;
-		} catch (error) {
-			if (/not startable|NOT_READY/i.test(String(error)))
-				this.failoverRetryAt.set(moveKey, now + DEFERRED_RETRY_MS);
-			this.log(
-				"tool-choice-deferred",
-				item.id,
-				`${detail}; reassignment refused: ${String(error).slice(0, 160)}`,
-			);
-			return null;
-		}
+		this.log(
+			"tool-choice",
+			item.id,
+			updated ? `${detail}; moved from ${from}` : detail,
+		);
+		this.recordPick(item, executor);
+		remember(pick);
+		return updated ?? false;
 	}
+
 	private routingHold(item: DispatchItem): RoutingHold | undefined {
 		if (!this.routingHolds) {
 			try {
@@ -9069,7 +9094,7 @@ export class LaneDispatcher {
 		holds.set(key, hold);
 		if (holds.size > 1000) holds.delete(holds.keys().next().value!);
 		const prefix = `Routing hold for revision ${item.version}.`;
-		const body = `${prefix} ${reason} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
+		const body = `${prefix} ${reason.slice(0, 1_500)} Routing will retry at ${new Date(retryAt).toISOString()} or sooner when the available routes change. The hold lifts when an eligible route is selected.`;
 		this.log("tool-choice-deferred", item.id, body);
 		if (!hold.noted) {
 			try {
