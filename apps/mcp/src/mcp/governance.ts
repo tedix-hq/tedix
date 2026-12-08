@@ -2496,7 +2496,8 @@ export async function requireDestructiveToolApproval(
 	// lifecycle writes by the Attempt check above.
 	// Only the organization's own people and tedis inherit the default. External
 	// agents, owner-host coding sessions, service and anonymous callers keep
-	// their gates unless the organization grants explicit autonomy.
+	// their gates unless the organization grants explicit autonomy; the one
+	// exception is a runner's own Attempt start below.
 	const identity = agent.callerIdentity;
 	const inOrganizationCaller =
 		!!identity &&
@@ -2519,8 +2520,24 @@ export async function requireDestructiveToolApproval(
 		!!identity.ownerHostSessionId &&
 		!identity.kernel &&
 		!identity.externalAgentPrincipalId;
+	// An enrolled runner starting its own Attempt. The API admits it only for
+	// the verified active session on accepted Work assigned to its harness, under
+	// the organization's Work admission rules. Without this, an organization with
+	// no explicit autonomy halted every runner start on an approval nobody saw.
+	const runnerAttemptStart =
+		identity?.authType === "external_agent" &&
+		!!identity.externalAgentPrincipalId &&
+		!!identity.externalAgentSessionId &&
+		!identity.ownerHostSessionId &&
+		!identity.kernel &&
+		!!agent.app?.organizationId &&
+		identity.organizationId === agent.app.organizationId &&
+		tool.config?.transport === "rpc" &&
+		tool.config.endpoint === "workItems/startAttempt" &&
+		risk === "bounded_write" &&
+		annotations?.destructiveHint !== true;
 	const platformOperationCandidate =
-		(inOrganizationCaller || ownerHostFollowup) &&
+		(inOrganizationCaller || ownerHostFollowup || runnerAttemptStart) &&
 		!isOwnedChannelBoundary &&
 		// A person's ordinary skill start is the owner check's decision above;
 		// a certification run is not (the API checks owner/admin, draft and
