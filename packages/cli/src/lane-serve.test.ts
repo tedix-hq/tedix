@@ -8657,6 +8657,7 @@ describe("dispatcher admission", () => {
 				},
 			});
 			const path = join(dir, `${item().id}-2.json`);
+			const gets = () => events.filter((event) => event.verb === "get").length;
 			const dispatcher = restart();
 			try {
 				for (let n = 1; n <= 3; n++) {
@@ -8665,9 +8666,12 @@ describe("dispatcher admission", () => {
 					expect(existsSync(path)).toBe(false);
 					expect(
 						events.some((event) =>
-							["get", "start", "heartbeat", "settle"].includes(event.verb),
+							["start", "heartbeat", "settle"].includes(event.verb),
 						),
 					).toBe(false);
+					// The first hold reads the Work once to note it; later passes
+					// of the same pause read nothing.
+					expect(gets()).toBeLessThanOrEqual(1);
 					now += 60_000 * 2 ** (n - 1);
 				}
 				capacityReturned = true;
