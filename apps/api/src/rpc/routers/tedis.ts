@@ -1,6 +1,7 @@
 import { getSetupProcedure } from "./tedis/setup";
 import { inspectRuntimeRecoveryProcedure } from "./tedis/recovery-diagnostic";
 import { runTelegramSecretPilotProcedure } from "./tedis/telegram-secret-pilot";
+import { checkPrivateDelegationStoreProcedure } from "./tedis/private-delegation-check";
 import {
 	runTediDurableCode,
 	listTediCodeExecutions,
@@ -153,6 +154,7 @@ export const tedisContractRouter = tedisOs.router({
 	inspectRuntimeOutbox: inspectRuntimeOutboxProcedure,
 	inspectRuntimeRecovery: inspectRuntimeRecoveryProcedure,
 	runTelegramSecretPilot: runTelegramSecretPilotProcedure,
+	checkPrivateDelegationStore: checkPrivateDelegationStoreProcedure,
 	inspectAgentMemory: inspectAgentMemoryProcedure,
 	wake,
 	triggerCronSync: triggerCronSyncProcedure,

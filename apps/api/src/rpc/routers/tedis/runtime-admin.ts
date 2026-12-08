@@ -27,7 +27,8 @@ export async function agentAdminFetch(
 		| "/__admin/schedules/cancel"
 		| "/__admin/agent-memory/inspect"
 		| "/__admin/agent-memory/delete-profile"
-		| "/__admin/telegram-secret-pilot",
+		| "/__admin/telegram-secret-pilot"
+		| "/__admin/private-delegation-check",
 	options: {
 		method: "GET" | "POST";
 		body?: unknown;

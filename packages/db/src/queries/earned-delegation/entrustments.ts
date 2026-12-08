@@ -6,7 +6,9 @@ import {
 	competencyObservationAttestations,
 	competencyObservations,
 	delegationValueClaims,
+	type EntrustableActivityRow,
 	entrustableActivities,
+	type TediOwnerPermissionRow,
 	tediRoleAssignments,
 } from "../../schema/earned-delegation";
 import { workAttempts, workItems } from "../../schema/work-items";
@@ -187,35 +189,54 @@ export async function getActiveDelegationEntrustmentProjections(
 		...earned,
 		...granted.flatMap((setting) => {
 			const activity = activities.get(setting.activityId);
-			if (!activity) return [];
-			const level = ownerGrantLevel(activity.maximumLevel);
-			if (level !== "autonomous") return [];
-			return [
-				{
-					grantId: setting.id,
-					grantRevision: setting.revision,
-					decisionId: `owner-permission:${setting.id}`,
-					activityId: activity.id,
-					activityVersion: activity.version,
-					expiresAt: null,
-					level,
-					tediId: setting.tediId,
-					taskFamily: activity.taskFamily,
-					riskLevel: activity.riskLevel,
-					actionPatterns: activity.actionPatterns,
-					activityToolIds: activity.toolIds,
-					scope: {
-						actions: activity.actionPatterns,
-						toolIds: activity.toolIds,
-						environments: OWNER_GRANT_ENVIRONMENTS,
-						spendPermission: "none" as const,
-						budgetPolicyId: null,
-						constraints: {},
-					},
-				},
-			];
+			const projection = activity && ownerGrantProjection(setting, activity);
+			return projection ? [projection] : [];
 		}),
 	];
+}
+
+/**
+ * The projection an owner's `granted` setting yields for an active activity,
+ * or null when the activity's ceiling stops short of autonomous. Dispatch and
+ * the private delegation store check share this mapping.
+ */
+export function ownerGrantProjection(
+	setting: Pick<TediOwnerPermissionRow, "id" | "revision" | "tediId">,
+	activity: Pick<
+		EntrustableActivityRow,
+		| "id"
+		| "version"
+		| "maximumLevel"
+		| "taskFamily"
+		| "riskLevel"
+		| "actionPatterns"
+		| "toolIds"
+	>,
+): ActiveDelegationEntrustmentProjection | null {
+	const level = ownerGrantLevel(activity.maximumLevel);
+	if (level !== "autonomous") return null;
+	return {
+		grantId: setting.id,
+		grantRevision: setting.revision,
+		decisionId: `owner-permission:${setting.id}`,
+		activityId: activity.id,
+		activityVersion: activity.version,
+		expiresAt: null,
+		level,
+		tediId: setting.tediId,
+		taskFamily: activity.taskFamily,
+		riskLevel: activity.riskLevel,
+		actionPatterns: activity.actionPatterns,
+		activityToolIds: activity.toolIds,
+		scope: {
+			actions: activity.actionPatterns,
+			toolIds: activity.toolIds,
+			environments: OWNER_GRANT_ENVIRONMENTS,
+			spendPermission: "none",
+			budgetPolicyId: null,
+			constraints: {},
+		},
+	};
 }
 
 export async function getDelegationProfile(

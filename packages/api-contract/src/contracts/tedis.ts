@@ -83,6 +83,7 @@ import {
 	TediRuntimeRecoveryDiagnosticResponseSchema,
 	TelegramSecretPilotPhaseSchema,
 	TelegramSecretPilotReceiptSchema,
+	PrivateDelegationCheckReceiptSchema,
 	TediSchema,
 	TediStatusSchema,
 	TediSendMessageResponseSchema,
@@ -583,6 +584,19 @@ export const tedisContract = oc
 				TediIdParamSchema.extend({ phase: TelegramSecretPilotPhaseSchema }),
 			)
 			.output(TelegramSecretPilotReceiptSchema),
+
+		checkPrivateDelegationStore: oc
+			.route({
+				method: "POST",
+				path: "/{tediId}/private-delegation-check",
+				summary:
+					"Check the tedi's private delegation store against an owner grant",
+				description:
+					"Runs a fixture owner grant through the deployed private delegation store in the tedi's runtime: it must be accepted while granted and rejected after removal or a new revision. Writes no grant and changes no owner setting; returns the deployed commit and each verdict.",
+				tags: ["internal"],
+			})
+			.input(TediIdParamSchema)
+			.output(PrivateDelegationCheckReceiptSchema),
 
 		inspectRuntimeOutbox: oc
 			.route({

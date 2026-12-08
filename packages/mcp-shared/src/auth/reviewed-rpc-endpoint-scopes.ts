@@ -923,6 +923,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/authorizeCodingSession": "mcp:tedis.write",
 	"tedis/authorizeEmbeddedWidgetAccess": "platform:admin",
 	"tedis/authorizeOsPortableCall": "platform:admin",
+	"tedis/checkPrivateDelegationStore": "mcp:tedis.write",
 	"tedis/cleanupSnapshots": "platform:admin",
 	"tedis/configureProviderOnboarding": "platform:admin",
 	"tedis/create": "mcp:tedis.write",

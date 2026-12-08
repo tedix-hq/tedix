@@ -139,6 +139,26 @@ function activeActivityScope(organizationId: string) {
 	);
 }
 
+/**
+ * The first active activity, by id, that an owner grant makes autonomous for
+ * this organization. The private delegation store check uses it as a fixture.
+ */
+export async function getOwnerGrantableActivity(
+	db: DbClient,
+	organizationId: string,
+): Promise<EntrustableActivityRow | null> {
+	const activities = await db
+		.select()
+		.from(entrustableActivities)
+		.where(activeActivityScope(organizationId))
+		.orderBy(entrustableActivities.id);
+	return (
+		activities.find(
+			(activity) => ownerGrantLevel(activity.maximumLevel) === "autonomous",
+		) ?? null
+	);
+}
+
 /** Every permission the organization can give this tedi, with its state. */
 export async function listTediPermissions(
 	db: DbClient,
