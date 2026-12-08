@@ -9,6 +9,7 @@ import { writeDevinLaneConfig } from "./devin-config";
 import { AcpAgentAdapter } from "./acp-agent-adapter";
 import { acpAgents } from "./acp-agents";
 import { AgentUnavailable } from "./agent-unavailable";
+import type { NativeModelCatalog } from "./lane-routing";
 
 export function isDevinSessionBusy(error: unknown) {
 	return /Session ['"][^'"\r\n]+['"] is already open in another process \(PID \d+\)/i.test(
@@ -56,6 +57,46 @@ export async function devinAvailability(
 			reason: "Devin auth status did not confirm a login",
 		};
 	return { available: true };
+}
+
+/**
+ * The models `devin models list --format json` offers this account: every
+ * variant id and family slug, all served by Devin.
+ */
+export function parseDevinModels(output: string): NativeModelCatalog {
+	const value: unknown = JSON.parse(output);
+	const families =
+		value && typeof value === "object" && "families" in value
+			? value.families
+			: undefined;
+	if (!Array.isArray(families)) return [];
+	const models = new Set<string>();
+	for (const family of families) {
+		if (!family || typeof family !== "object") continue;
+		if (typeof family.slug === "string" && family.slug) models.add(family.slug);
+		for (const variant of Array.isArray(family.variants) ? family.variants : [])
+			if (typeof variant?.model_uid === "string" && variant.model_uid)
+				models.add(variant.model_uid);
+	}
+	return models.size ? [{ provider: "devin", models: [...models] }] : [];
+}
+
+/** Devin's own model list, or undefined when it cannot be read now. */
+export async function devinModelCatalog(
+	executable = "devin",
+	timeoutMs = 30_000,
+): Promise<NativeModelCatalog | undefined> {
+	const result = await laneCommand(
+		executable,
+		["models", "list", "--format", "json"],
+		{ env: laneChildEnv(), encoding: "utf8", timeout: timeoutMs },
+	);
+	if (result.error || result.status !== 0) return undefined;
+	try {
+		return parseDevinModels(result.stdout);
+	} catch {
+		return undefined;
+	}
 }
 
 export async function devinSessionIds(

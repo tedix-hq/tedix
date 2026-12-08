@@ -141,6 +141,12 @@ export interface ScoringOutcome {
 	tool: string | null;
 	model: string | null;
 	effort: string | null;
+	/**
+	 * The provider key the runner recorded ("opencode-team/azure"). It keeps
+	 * two provider instances serving the same model apart; older Attempts
+	 * record none and count for any provider of their model.
+	 */
+	provider?: string | null;
 	attempts: number;
 	/** Attempts weighted by recency. */
 	weightedAttempts: number;
@@ -154,7 +160,10 @@ export interface ScoringOutcome {
 	personAskAttempts?: number;
 }
 
-type RouteSettings = Pick<ScoringOutcome, "tool" | "model" | "effort">;
+type RouteSettings = Pick<
+	ScoringOutcome,
+	"tool" | "model" | "effort" | "provider"
+>;
 
 export type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 

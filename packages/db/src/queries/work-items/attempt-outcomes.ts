@@ -754,6 +754,11 @@ export interface WorkAttemptOutcomeSummaryRow {
 	tool: string | null;
 	model: string | null;
 	effort: string | null;
+	/**
+	 * The runner's provider key ("opencode/azure", "opencode-team/azure")
+	 * when the summary is grouped by provider; older Attempts record none.
+	 */
+	provider?: string | null;
 	attempts: number;
 	succeeded: number;
 	landedUnverified: number;
@@ -836,6 +841,8 @@ export async function summarizeWorkAttemptOutcomes(
 		limit?: number;
 		includeReportMetrics?: boolean;
 		actualCostsOnly?: boolean;
+		/** Also group by the provider key the runner recorded for each Attempt. */
+		byProvider?: boolean;
 	},
 ): Promise<WorkAttemptOutcomeSummary<WorkAttemptOutcomeReportRow>> {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
@@ -852,6 +859,9 @@ export async function summarizeWorkAttemptOutcomes(
 		["routing", "headroom"],
 		"number",
 	);
+	const providerKey = params.byProvider
+		? jsonRead(db, outcomes.metadata, ["routing", "providerKey"])
+		: undefined;
 	const weight = params.recentSince
 		? sql`(case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight ?? 0.5} end)`
 		: sql`1.0`;
@@ -908,6 +918,11 @@ export async function summarizeWorkAttemptOutcomes(
 			tool: outcomes.tool,
 			model: outcomes.model,
 			effort: outcomes.effort,
+			...(providerKey
+				? {
+						provider: sql<string | null>`${providerKey}`.as("g_provider_key"),
+					}
+				: {}),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
 			succeeded:
 				sql<number>`sum(case when ${outcomes.outcome}='succeeded' then 1 else 0 end)`
@@ -1064,13 +1079,20 @@ export async function summarizeWorkAttemptOutcomes(
 				params.until ? lte(outcomes.finishedAt, params.until) : undefined,
 			),
 		)
-		.groupBy(outcomes.workKind, outcomes.tool, outcomes.model, outcomes.effort)
+		.groupBy(
+			outcomes.workKind,
+			outcomes.tool,
+			outcomes.model,
+			outcomes.effort,
+			...(providerKey ? [providerKey] : []),
+		)
 		.orderBy(
 			desc(sql`count(*)`),
 			outcomes.workKind,
 			outcomes.tool,
 			outcomes.model,
 			outcomes.effort,
+			...(providerKey ? [providerKey] : []),
 		)
 		.limit(limit);
 	return {
@@ -1120,6 +1142,12 @@ export async function listWorkAttemptSettings(
 			tool: outcomes.tool,
 			model: outcomes.model,
 			effort: outcomes.effort,
+			// The runner's provider key ("opencode/azure"), if recorded.
+			provider: sql<
+				string | null
+			>`${jsonRead(db, outcomes.metadata, ["routing", "providerKey"])}`.as(
+				"wao_provider_key",
+			),
 			// The routing ladder rung the Attempt ran on, if any.
 			rung: sql<
 				string | null

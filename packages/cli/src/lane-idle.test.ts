@@ -114,6 +114,7 @@ it("reports coordinator holds without widening admission reads, and samples once
 		const dispatcher = new LaneDispatcher(options, directory, {
 			darkWake: () => false,
 			health: () => [],
+			modelCatalog: async () => undefined,
 			devinAvailability: () => ({ available: true }),
 			available: () => ({ available: true }),
 			preflight: async () => undefined,
@@ -247,6 +248,7 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 				{
 					darkWake: () => false,
 					health: () => [donor],
+					modelCatalog: async () => undefined,
 					devinAvailability: () => ({ available: true }),
 					available: () => ({ available: true }),
 					preflight: async () => undefined,

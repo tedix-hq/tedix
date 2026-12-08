@@ -155,7 +155,9 @@ import {
 	frontierRouteKeys,
 	routeKey,
 	routeLocalWork,
+	withDiscoveredDirectRoutes,
 	withDiscoveredThreadHostRoutes,
+	type NativeModelCatalog,
 	routeOffer,
 	routePool,
 	ruleFor,
@@ -196,6 +198,7 @@ import {
 } from "./external-agent";
 import {
 	cachedExecutorProbe,
+	executorBinary,
 	probeExecutorVersion,
 	probeTediLane,
 } from "./lane-executor-probe";
@@ -224,8 +227,10 @@ import { UUID_RE } from "./work-identity";
 import {
 	createDevinLaneThread,
 	devinAvailability,
+	devinModelCatalog,
 	isDevinSessionBusy,
 } from "./devin-lane-thread";
+import { opencodeModelCatalog } from "./opencode-config";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import {
@@ -4380,6 +4385,10 @@ interface DispatcherDeps {
 	available: (
 		executor: LocalExecutor,
 	) => ExecutorAvailability | Promise<ExecutorAvailability>;
+	/** The harness's own model list, read as its `modelCatalog` trait says. */
+	modelCatalog: (
+		executor: LocalExecutor,
+	) => Promise<NativeModelCatalog | undefined>;
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
 	threadHostProbe: () => Promise<ThreadHostStatus>;
 	prepareHostedSession: (
@@ -4483,6 +4492,14 @@ const defaultDeps: DispatcherDeps = {
 	confirmLogin: confirmStoredAccess,
 	gatewayCooldownUntil,
 	devinAvailability,
+	modelCatalog: async (executor) => {
+		const kind = agentTraits(executor).modelCatalog;
+		return kind === "opencode-models"
+			? opencodeModelCatalog(executorBinary(executor))
+			: kind === "devin-models"
+				? devinModelCatalog()
+				: undefined;
+	},
 	threadHostProbe: async () => new AgentRuntime(await loadThreadHost()).probe(),
 	prepareHostedSession: async (executor, options, wait) => {
 		const adapter = hostedAgentAdapters.get(executor);
@@ -5642,6 +5659,9 @@ export class LaneDispatcher {
 					if (!status.available)
 						probe = { available: false, reason: status.reason };
 				}
+				// Discovered models are offered, and preflighted, like configured ones.
+				if (traits.modelCatalog && probe.available)
+					await this.readModelCatalog(executor);
 				if (
 					this.options.executor === executor ||
 					this.options.executor === "any-local"
@@ -8183,36 +8203,71 @@ export class LaneDispatcher {
 		);
 	}
 	/**
-	 * Offer each configured thread-host model through every provider the
-	 * host can run it on now. Recomputed from the configured policy on each
+	 * Offer each configured model through every provider a harness can run
+	 * it on now: the thread host's provider instances and each direct
+	 * harness's own model list. Recomputed from the configured policy on each
 	 * probe, so a provider that disappears stops being offered.
 	 */
-	private addDiscoveredRoutes(providers: ThreadHostStatus["providers"]) {
+	private addDiscoveredRoutes() {
 		const base =
 			this.discoveredRoutes && this.policy === this.discoveredRoutes.to
 				? this.discoveredRoutes.from
 				: this.policy;
-		const to = withDiscoveredThreadHostRoutes(base, providers);
-		const added = (policy: RoutingPolicy) =>
-			policy.rules.reduce((sum, rule) => sum + rule.routes.length, 0) +
-			(policy.tools?.["thread-host"]?.menu?.length ?? 0);
-		const count = added(to) - added(base);
-		if (count !== this.discoveredRoutes?.count)
+		let to = this.threadHostProviders
+			? withDiscoveredThreadHostRoutes(base, this.threadHostProviders)
+			: base;
+		for (const [executor, { catalog }] of this.modelCatalogs)
+			if (catalog) to = withDiscoveredDirectRoutes(to, executor, catalog);
+		const counts = (policy: RoutingPolicy) => {
+			const count: Record<string, number> = {};
+			for (const rule of policy.rules)
+				for (const route of rule.routes)
+					count[route.executor] = (count[route.executor] ?? 0) + 1;
+			for (const [executor, tool] of Object.entries(policy.tools ?? {}))
+				count[executor] = (count[executor] ?? 0) + (tool?.menu?.length ?? 0);
+			return count;
+		};
+		const before = counts(base);
+		const added = Object.entries(counts(to))
+			.map(([executor, count]) => [executor, count - (before[executor] ?? 0)])
+			.filter(([, count]) => count)
+			.map(([executor, count]) => `${count} ${executor}`)
+			.join(", ");
+		if (added !== (this.discoveredRoutes?.added ?? ""))
 			this.log(
-				"thread-host-routes-discovered",
+				"routes-discovered",
 				undefined,
-				count
-					? `Offering ${count} discovered thread-host routes and menu choices through other providers`
-					: "No other provider serves a configured thread-host model",
+				added
+					? `Offering discovered routes and menu choices through other providers: ${added}`
+					: "No other provider serves a configured model",
 			);
 		this.policy = to;
-		this.discoveredRoutes = { from: base, to, count };
+		this.discoveredRoutes = { from: base, to, added };
 	}
 	private discoveredRoutes?: {
 		from: RoutingPolicy;
 		to: RoutingPolicy;
-		count: number;
+		added: string;
 	};
+	private threadHostProviders?: ThreadHostStatus["providers"];
+	private modelCatalogs = new Map<
+		LocalExecutor,
+		{ at: number; catalog?: NativeModelCatalog }
+	>();
+	/** Read a direct harness's model list at most every five minutes. */
+	private async readModelCatalog(executor: LocalExecutor) {
+		const cached = this.modelCatalogs.get(executor);
+		if (cached && Date.now() - cached.at < 5 * 60_000) return;
+		const catalog = await this.deps
+			.modelCatalog(executor)
+			.catch(() => undefined);
+		// A failed read keeps the last list instead of withdrawing its routes.
+		this.modelCatalogs.set(executor, {
+			at: Date.now(),
+			catalog: catalog ?? cached?.catalog,
+		});
+		this.addDiscoveredRoutes();
+	}
 	private async threadHostAvailability(
 		executor: LocalExecutor,
 	): Promise<ExecutorAvailability> {
@@ -8229,7 +8284,8 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
-			this.addDiscoveredRoutes(threadHost.providers);
+			this.threadHostProviders = threadHost.providers;
+			this.addDiscoveredRoutes();
 			const ledgers = new Map(
 				policyExecutors(this.policy).flatMap((id) => {
 					const traits = agentTraits(id);
@@ -10659,6 +10715,10 @@ export class LaneDispatcher {
 					provider: providerKey,
 				});
 			} else {
+				// A direct harness that serves many providers ("azure/gpt-6.2")
+				// keeps each provider's record apart, as the thread host does.
+				if (executorTraits.providerFromModelPrefix && thread.modelProvider)
+					receipt.routing.providerKey = thread.modelProvider;
 				receipt.routing.route = {
 					harness: executor,
 					provider: thread.modelProvider,

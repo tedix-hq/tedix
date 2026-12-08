@@ -18,6 +18,7 @@ import {
 	opencodeAuthFile,
 	opencodePluginEntry,
 	opencodeStatus,
+	parseOpencodeModels,
 	setupOpencode,
 	syncOpencodeOrganizationSetup,
 } from "./opencode-config";
@@ -251,4 +252,15 @@ describe("setupOpencode", () => {
 			"--json",
 		]);
 	});
+});
+
+it("groups OpenCode's model list by the provider serving each model", () => {
+	expect(
+		parseOpencodeModels(
+			"azure/fictional-6\nopenrouter/openai/fictional-6\nnot a model\nazure/other\n",
+		),
+	).toEqual([
+		{ provider: "azure", models: ["fictional-6", "other"] },
+		{ provider: "openrouter", models: ["openai/fictional-6"] },
+	]);
 });

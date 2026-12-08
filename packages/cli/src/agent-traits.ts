@@ -16,6 +16,11 @@ export interface AgentTraits {
 		transcript?: "sessions" | "projects";
 		backupCredits?: boolean;
 	};
+	/**
+	 * How the runner reads the harness's own model list, so it can offer a
+	 * configured model through every provider the harness serves it from.
+	 */
+	modelCatalog?: "opencode-models" | "devin-models";
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
 	/** Where per-run execution flags go in the command line. */
@@ -211,6 +216,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	devin: {
 		provider: "devin",
+		modelCatalog: "devin-models",
 		ownsWorkspace: true,
 		sandboxedWorkBridge: true,
 		stepLog: true,
@@ -245,6 +251,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	opencode: {
 		planLimits: { driver: "opencode", probe: "opencode-server" },
+		modelCatalog: "opencode-models",
 		usageLimits: true,
 		stripModelVariant: true,
 		providerFromModelPrefix: true,

@@ -67,10 +67,12 @@ export function routeIdentity(route: {
 	const model = route.model;
 	if (tool !== "thread-host") {
 		const slash = model?.indexOf("/") ?? -1;
+		// A direct harness's provider key is the provider ("azure" for OpenCode).
 		return {
 			harness: tool,
 			provider:
 				(model && slash > 0 ? model.slice(0, slash) : null) ??
+				route.provider ??
 				HARNESS_PROVIDER[tool] ??
 				null,
 			model: model ? routeModelName(model) : null,

@@ -11,6 +11,7 @@ import {
 	sweepElapsedWorkAttempts,
 } from "./attempts";
 import {
+	listWorkAttemptSettings,
 	readRunnerUsage,
 	summarizeWorkAttemptOutcomes,
 } from "./attempt-outcomes";
@@ -877,5 +878,29 @@ describe("attempt outcome records", () => {
 			["codex", 1],
 			["devin", 1],
 		]);
+		// Two provider instances serving the same model keep their own records.
+		sqlite.exec(`UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode/azure') WHERE id='r1';
+			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.providerKey','opencode-team/azure') WHERE id='r2'`);
+		const providers = await summarizeWorkAttemptOutcomes(db, {
+			orgId: "org",
+			workKind: "coding",
+			tools: ["devin"],
+			byProvider: true,
+		});
+		expect(
+			providers.rows.map((row) => [row.provider, row.attempts]).sort(),
+		).toEqual([
+			["opencode-team/azure", 1],
+			["opencode/azure", 1],
+		]);
+		expect(
+			(
+				await listWorkAttemptSettings(db, {
+					orgId: "org",
+					workItemId: "w1",
+					latestOnly: true,
+				})
+			)[0],
+		).toMatchObject({ provider: "opencode-team/azure" });
 	});
 });

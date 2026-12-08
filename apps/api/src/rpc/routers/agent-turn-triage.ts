@@ -839,6 +839,8 @@ async function decideTool(
 		recentSince,
 		olderWeight: OLDER_OUTCOME_WEIGHT,
 		actualCostsOnly: true,
+		// Two provider instances serving one model keep separate records.
+		byProvider: true,
 		limit: 200,
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;

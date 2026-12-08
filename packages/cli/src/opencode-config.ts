@@ -13,6 +13,9 @@ import { dirname, join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { OrganizationOpencodeSetup } from "@tedix/api-contract/schemas/runner-policy";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { laneChildEnv } from "./lane-child-env";
+import { laneCommand } from "./lane-command";
+import type { NativeModelCatalog } from "./lane-routing";
 import { withFileLockSync } from "./local-file-lock";
 import { resolveVaultSecretReference } from "./vault-cli";
 
@@ -39,6 +42,37 @@ export function opencodePluginEntry(env = process.env) {
 }
 
 /** The settings file OpenCode reads; a new one is opencode.json. */
+/**
+ * The models `opencode models` lists from the providers OpenCode has
+ * configured, one "provider/model" per line, grouped by provider. A model id
+ * can carry its own namespace ("openrouter/openai/gpt-6.2").
+ */
+export function parseOpencodeModels(output: string): NativeModelCatalog {
+	const providers = new Map<string, string[]>();
+	for (const line of output.split(/\r?\n/)) {
+		const match = line.trim().match(/^([^/\s]+)\/(\S+)$/);
+		if (!match) continue;
+		const [, provider, model] = match as unknown as [string, string, string];
+		providers.set(provider, [...(providers.get(provider) ?? []), model]);
+	}
+	return Array.from(providers, ([provider, models]) => ({ provider, models }));
+}
+
+/** OpenCode's own model list, or undefined when it cannot be read now. */
+export async function opencodeModelCatalog(
+	executable = "opencode",
+	timeoutMs = 30_000,
+): Promise<NativeModelCatalog | undefined> {
+	const result = await laneCommand(executable, ["models"], {
+		cwd: homedir(),
+		env: { ...laneChildEnv(), OPENCODE_DISABLE_AUTOUPDATE: "true" },
+		encoding: "utf8",
+		timeout: timeoutMs,
+	});
+	if (result.error || result.status !== 0) return undefined;
+	return parseOpencodeModels(result.stdout);
+}
+
 export function opencodeConfigFile(env = process.env) {
 	const directory = opencodeConfigDirectory(env);
 	const jsonc = join(directory, "opencode.jsonc");

@@ -30,7 +30,11 @@ import {
 	parseServeOptions,
 	type ServeOptions,
 } from "./lane-serve";
-import type { ExecutorBudgets, LocalExecutor } from "./lane-routing";
+import type {
+	ExecutorBudgets,
+	LocalExecutor,
+	NativeModelCatalog,
+} from "./lane-routing";
 import type { RunnerDuty } from "./supervise-runners";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 const dirs: string[] = [];
@@ -88,6 +92,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			| ((organization: string) => RunnerPolicyRevision | null)
 			| undefined,
 		preflightFailures: {} as Partial<Record<LocalExecutor, string>>,
+		modelCatalogs: {} as Partial<Record<LocalExecutor, NativeModelCatalog>>,
+		toolChoices: [] as ReturnType<typeof ChooseWorkToolInputSchema.parse>[],
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
@@ -162,6 +168,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			freeDiskBytes: () => Number.MAX_SAFE_INTEGER,
 			available: () => ({ available: true }),
 			preflight: async (executor) => control.preflightFailures[executor],
+			modelCatalog: async (executor) => control.modelCatalogs[executor],
 			devinAvailability: () => ({ available: true }),
 			budgets: () => control.budgets,
 			baseCommit: () => "a".repeat(40),
@@ -262,6 +269,7 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					const input = ChooseWorkToolInputSchema.parse(
 						JSON.parse(args[args.indexOf("--input") + 1]!),
 					);
+					control.toolChoices.push(input);
 					// Without a configured pick Clef takes the first offered tool.
 					const executor = control.clefPick ?? input.tools[0]?.executor;
 					const tool = input.tools.find((row) => row.executor === executor);
@@ -1000,6 +1008,29 @@ it("skips an incapable Auto route and a refused Auto claim, then admits the next
 	await pass(restarted);
 	expect(existsSync(path)).toBe(false);
 	expect(f.control.launches).toHaveLength(1);
+});
+
+it("offers Clef a configured model through another provider from the harness's own model list", async () => {
+	const f = fixture();
+	autoItem(f.item);
+	f.duties.push(autoDuty("opencode", f.dir));
+	f.control.clefPick = "opencode";
+	f.control.modelCatalogs.opencode = [
+		{ provider: "example", models: ["general"] },
+		{ provider: "other", models: ["general", "unrelated"] },
+	];
+	await f.create({ executor: "opencode", coordinated: true }).tick();
+	const opencode = f.control.toolChoices[0]?.tools.find(
+		(tool) => tool.executor === "opencode",
+	);
+	expect(opencode?.menu?.map((choice) => choice.model)).toEqual([
+		"example/general",
+		"other/general",
+	]);
+	// Each provider reports its own capacity.
+	expect(
+		opencode?.load?.providerCapacity?.map((capacity) => capacity?.provider),
+	).toEqual(["example", "other"]);
 });
 
 const markAtCap = (directory: string, executor: LocalExecutor) =>

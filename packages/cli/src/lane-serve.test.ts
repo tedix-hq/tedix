@@ -377,6 +377,7 @@ function fixture({
 		budgets: () => ({}),
 		readBudgets: (policy, env, executors) =>
 			readExecutorBudgets(policy, { ...env, PATH: "/missing" }, executors),
+		modelCatalog: async () => undefined,
 		devinAvailability: () =>
 			devinReady
 				? { available: true }

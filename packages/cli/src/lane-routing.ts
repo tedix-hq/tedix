@@ -1414,6 +1414,111 @@ export function withDiscoveredThreadHostRoutes(
 	};
 }
 
+/** A direct harness's own model list, grouped by the provider serving each model. */
+export type NativeModelCatalog = ReadonlyArray<{
+	provider: string;
+	models: readonly string[];
+}>;
+
+/**
+ * Add the routes a direct harness can run now, read from its own model
+ * catalog (OpenCode's configured providers, Devin's models). In each rule
+ * that already lists the harness, every model the rule configures on any
+ * harness is also offered through each catalog provider serving that model
+ * name, at the configured tier. The copy keeps the harness's own route in
+ * that rule for effort, permission, limits and capabilities, so it launches
+ * with settings that harness accepts. A harness with an owner menu offers
+ * only that menu, so there each menu choice is offered through the
+ * harness's other providers instead.
+ */
+export function withDiscoveredDirectRoutes(
+	policy: RoutingPolicy,
+	executor: LocalExecutor,
+	catalog: NativeModelCatalog,
+): RoutingPolicy {
+	const traits = agentTraits(executor);
+	// A legacy single-model pin (opencode-routing.json) keeps the harness on it.
+	if (traits.providerPrefixedModel && policy.opencodeModel) return policy;
+	const served = new Map<string, string[]>();
+	for (const { provider, models } of catalog)
+		for (const id of models) {
+			if (!id || /\s/.test(id) || /\s|\//.test(provider)) continue;
+			const name = routeModelName(id).toLowerCase();
+			const model = traits.providerPrefixedModel ? `${provider}/${id}` : id;
+			served.set(name, [...(served.get(name) ?? []), model]);
+		}
+	if (!served.size) return policy;
+	const alternatives = (model: string | undefined) =>
+		model
+			? (served.get(routeModelName(model).toLowerCase()) ?? []).filter(
+					(candidate) => candidate !== model,
+				)
+			: [];
+	const tool = policy.tools?.[executor];
+	let changed = false;
+	const rules = policy.rules.map((rule) => {
+		const own = rule.routes.filter((route) => route.executor === executor);
+		if (!own.length) return rule;
+		const seen = new Set(
+			own.map((route) => JSON.stringify([route.model ?? null, route.tier])),
+		);
+		const added: PolicyRoute[] = [];
+		// Another harness's model is offered through rules only, so not where
+		// a menu decides what this harness runs.
+		for (const source of tool?.menu ? own : rule.routes) {
+			const template = source.executor === executor ? source : own[0]!;
+			for (const model of alternatives(source.model)) {
+				const key = JSON.stringify([model, source.tier]);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				const { tier: _tier, ...settings } = template;
+				added.push({
+					...settings,
+					model,
+					...(source.tier ? { tier: source.tier } : {}),
+				});
+			}
+		}
+		if (!added.length) return rule;
+		changed = true;
+		return { ...rule, routes: [...rule.routes, ...added] };
+	});
+	let menu = tool?.menu;
+	if (menu) {
+		const choiceKey = (choice: RunnerModelChoice) =>
+			JSON.stringify([
+				choice.model,
+				runnerChoiceEffort(choice) ?? null,
+				choice.difficulty ?? null,
+			]);
+		const seen = new Set(menu.map(choiceKey));
+		const added: RunnerModelChoice[] = [];
+		for (const choice of menu)
+			for (const model of alternatives(choice.model)) {
+				const { unitCost: _ownPrice, ...copy } = { ...choice, model };
+				const key = choiceKey(copy);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				added.push(copy);
+			}
+		if (added.length) {
+			changed = true;
+			menu = [...menu, ...added].slice(
+				0,
+				Math.max(menu.length, RUNNER_MENU_MAX_CHOICES),
+			);
+		}
+	}
+	if (!changed) return policy;
+	return {
+		...policy,
+		rules,
+		...(tool && menu !== tool.menu
+			? { tools: { ...policy.tools, [executor]: { ...tool, menu } } }
+			: {}),
+	};
+}
+
 /**
  * Routes the policy reserves for critical Work. Important and critical Work
  * runs only on these when routes come from the whole pool.

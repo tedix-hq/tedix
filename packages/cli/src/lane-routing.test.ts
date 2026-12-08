@@ -15,6 +15,7 @@ import {
 	LocalExecutorCapacityError,
 	balanceTools,
 	routePool,
+	withDiscoveredDirectRoutes,
 	withDiscoveredThreadHostRoutes,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
@@ -1834,6 +1835,113 @@ describe("discovered thread-host providers", () => {
 				now,
 			),
 		).toThrow(LocalExecutorCapacityError);
+	});
+});
+
+describe("discovered direct harness models", () => {
+	const configured = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		rules: [
+			{
+				name: "hosted model with direct harnesses",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						tier: "hard",
+						model: "codex/fictional-6",
+						options: { reasoningEffort: "high" },
+					},
+					{
+						executor: "opencode",
+						tier: "general",
+						model: "azure/other-model",
+						permission: { mode: "auto" },
+					},
+					{ executor: "devin", tier: "general" },
+				],
+			},
+			{
+				name: "no direct harness",
+				tags: ["hosted-only"],
+				sizes: [],
+				risks: [],
+				routes: [{ executor: "thread-host", model: "codex/fictional-6" }],
+			},
+		],
+	});
+	const opencode = [
+		{ provider: "azure", models: ["other-model", "fictional-6"] },
+		{ provider: "openrouter", models: ["openai/fictional-6", "other-model"] },
+	];
+	const devin = [{ provider: "devin", models: ["fictional-6", "swe-fiction"] }];
+	const policy = withDiscoveredDirectRoutes(
+		withDiscoveredDirectRoutes(configured, "opencode", opencode),
+		"devin",
+		devin,
+	);
+
+	it("offers each configured model through every provider of a harness the rule lists", () => {
+		expect(
+			policy.rules[0]!.routes.slice(3).map(({ executor, model, tier }) => ({
+				executor,
+				model,
+				tier,
+			})),
+		).toEqual([
+			{ executor: "opencode", model: "azure/fictional-6", tier: "hard" },
+			{
+				executor: "opencode",
+				model: "openrouter/openai/fictional-6",
+				tier: "hard",
+			},
+			{
+				executor: "opencode",
+				model: "openrouter/other-model",
+				tier: "general",
+			},
+			{ executor: "devin", model: "fictional-6", tier: "hard" },
+		]);
+		// Copies keep the harness's own settings and stay valid routes.
+		expect(policy.rules[0]!.routes[3]).toMatchObject({
+			permission: { mode: "auto" },
+		});
+		expect(policy.rules[0]!.routes[3]).not.toHaveProperty("options");
+		expect(routingPolicySchema.parse(policy)).toEqual(policy);
+		expect(policy.rules[1]).toBe(configured.rules[1]);
+		expect(withDiscoveredDirectRoutes(policy, "devin", devin)).toBe(policy);
+	});
+
+	it("offers only the owner menu's models through other providers when the harness has a menu", () => {
+		const withMenu = routingPolicySchema.parse({
+			...configured,
+			tools: {
+				opencode: {
+					strengths: "Fictional direct coding",
+					menu: [{ difficulty: "general", model: "azure/other-model" }],
+				},
+			},
+		});
+		const discovered = withDiscoveredDirectRoutes(
+			withMenu,
+			"opencode",
+			opencode,
+		);
+		expect(
+			discovered.rules[0]!.routes.slice(3).map((route) => route.model),
+		).toEqual(["openrouter/other-model"]);
+		expect(
+			discovered.tools?.opencode?.menu?.map((choice) => choice.model),
+		).toEqual(["azure/other-model", "openrouter/other-model"]);
+	});
+
+	it("keeps a legacy single OpenCode model pin", () => {
+		const pinned = { ...configured, opencodeModel: "azure/other-model" };
+		expect(withDiscoveredDirectRoutes(pinned, "opencode", opencode)).toBe(
+			pinned,
+		);
 	});
 });
 

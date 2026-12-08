@@ -354,6 +354,82 @@ describe("scoreRoutingChoices", () => {
 		);
 	});
 
+	it("keeps two provider instances serving one model apart by their recorded provider key", () => {
+		const personal = {
+			...cheap,
+			key: "personal",
+			tool: "thread-host",
+			model: "opencode/azure/fictional-6.2",
+			provider: "opencode/azure",
+			effort: null,
+		};
+		const team = {
+			...personal,
+			key: "team",
+			model: "opencode-team/azure/fictional-6.2",
+			provider: "opencode-team/azure",
+		};
+		const score = scoreRoutingChoices({
+			choices: [personal, team],
+			// Attempts record the model the provider reports, plus the
+			// runner's provider key.
+			similar: [
+				{
+					...outcome({ ...personal, model: "azure/fictional-6.2" }, 6, 6, 0.2),
+					provider: personal.provider,
+				},
+				{
+					...outcome({ ...team, model: "azure/fictional-6.2" }, 6, 0, 1),
+					provider: team.provider,
+				},
+			],
+			sameKind: null,
+			mode: adaptive,
+		});
+		const [personalScore, teamScore] = score.choices;
+		expect(personalScore).toMatchObject({
+			evidenceLevel: "route",
+			attempts: 12,
+			expectedCostUsd: expect.closeTo(0.2),
+		});
+		expect(teamScore).toMatchObject({
+			evidenceLevel: "route",
+			attempts: 12,
+			expectedCostUsd: 1,
+		});
+		expect(personalScore!.expectedSuccess).toBeGreaterThan(
+			teamScore!.expectedSuccess,
+		);
+		// A direct harness records the model without its provider prefix.
+		const direct = {
+			...cheap,
+			key: "direct-azure",
+			tool: "opencode",
+			model: "azure/fictional-6.2",
+			provider: "azure",
+			effort: null,
+		};
+		const directOther = {
+			...direct,
+			key: "direct-openrouter",
+			model: "openrouter/fictional-6.2",
+			provider: "openrouter",
+		};
+		expect(
+			scoreRoutingChoices({
+				choices: [direct, directOther],
+				similar: [
+					{
+						...outcome({ ...direct, model: "fictional-6.2" }, 4, 4, 0.2),
+						provider: "azure",
+					},
+				],
+				sameKind: null,
+				mode: adaptive,
+			}).choices.map((choice) => choice.evidenceLevel),
+		).toEqual(["route", "model"]);
+	});
+
 	it("resolves recorded models the same way on any menu", () => {
 		const hosted = {
 			...cheap,

@@ -27,6 +27,7 @@ import {
 import {
 	createDevinLaneThread,
 	devinAvailability,
+	devinModelCatalog,
 	isDevinSessionBusy,
 } from "./devin-lane-thread";
 import { AgentUnavailable } from "./agent-unavailable";
@@ -138,6 +139,31 @@ test("Devin is an explicit executor; logged-out installations are unavailable", 
 		available: false,
 		reason: "Devin is logged out",
 	});
+});
+
+test("Devin reports its own model list as routes it can run", async () => {
+	const binary = join(temporary(), "devin");
+	writeFileSync(
+		binary,
+		`#!${process.execPath}
+if (process.argv.slice(2).join(" ") !== "models list --format json") process.exit(2);
+console.log(JSON.stringify({ families: [
+	{ family_label: "Fiction", family_uid: "f", slug: "fiction-6", variants: [
+		{ model_uid: "fiction-6-high", label: "High" },
+		{ model_uid: "fiction-6-low", label: "Low" },
+	] },
+	{ family_label: "Empty", family_uid: "e", slug: "", variants: [] },
+] }));
+`,
+	);
+	chmodSync(binary, 0o700);
+	expect(await devinModelCatalog(binary)).toEqual([
+		{
+			provider: "devin",
+			models: ["fiction-6", "fiction-6-high", "fiction-6-low"],
+		},
+	]);
+	expect(await devinModelCatalog(join(temporary(), "missing"))).toBeUndefined();
 });
 
 test("Devin accepts a status command that confirms a login", async () => {
