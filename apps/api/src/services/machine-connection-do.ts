@@ -35,7 +35,18 @@ const SILENT_MS = 100_000;
 type Attachment = MachineConnectionIdentity & {
 	openedAt: number;
 	pullsCalls?: true;
+	/** The lease this socket was opened under; absent on sockets from before leases. */
+	epoch?: number;
 };
+/** The one connection that may answer for the machine right now. */
+type ConnectionLease = { epoch: number; reporterId: string; openedAt: number };
+/** An answer already stored for a reporter, kept so a resend is acknowledged, not stored twice. */
+type AnswerReceipt = { callId: string; reporterId: string; at: number };
+
+const LEASE_KEY = "connection-lease";
+const RECEIPTS_KEY = "answer-receipts";
+const RECEIPT_TTL_MS = 3_600_000;
+const RECEIPT_MAX = 200;
 type Outcome = { callId: string; ok: boolean; result?: string; error?: string };
 
 export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
@@ -61,7 +72,10 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		const identity = JSON.parse(
 			decodeURIComponent(stamped),
 		) as MachineConnectionIdentity;
-		// One connection per machine: a new one replaces the old.
+		// One connection per machine: a new one replaces the old, and the lease
+		// moves to it before anything else runs, so two competing upgrades
+		// leave exactly one current epoch.
+		const epoch = this.#acquireLease(identity.reporterId);
 		for (const old of this.#state.getWebSockets())
 			old.close(4001, "Replaced by a newer connection");
 		const { 0: client, 1: server } = new WebSocketPair();
@@ -69,6 +83,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		server.serializeAttachment({
 			...identity,
 			openedAt: Date.now(),
+			epoch,
 		} satisfies Attachment);
 		this.#state.setWebSocketAutoResponse(
 			new WebSocketRequestResponsePair("ping", "pong"),
@@ -90,6 +105,43 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.#state.acceptWebSocket(server, [WORK_CHANGE_TAG]);
 		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	/** Move the connection lease to a new epoch; the previous holder is stale from here on. */
+	#acquireLease(reporterId: string): number {
+		const kv = this.#state.storage.kv;
+		const previous = kv.get<ConnectionLease>(LEASE_KEY);
+		const lease: ConnectionLease = {
+			epoch: (previous?.epoch ?? 0) + 1,
+			reporterId,
+			openedAt: Date.now(),
+		};
+		kv.put(LEASE_KEY, lease);
+		return lease.epoch;
+	}
+
+	/** True when the socket belongs to the current lease. */
+	#holdsLease(identity: Attachment): boolean {
+		const lease = this.#state.storage.kv.get<ConnectionLease>(LEASE_KEY);
+		// No lease yet: a socket opened before leases existed still answers.
+		if (!lease) return identity.epoch === undefined;
+		return identity.epoch === lease.epoch;
+	}
+
+	#receipts(now: number): AnswerReceipt[] {
+		return (
+			this.#state.storage.kv.get<AnswerReceipt[]>(RECEIPTS_KEY) ?? []
+		).filter((receipt) => now - receipt.at < RECEIPT_TTL_MS);
+	}
+
+	#recordReceipt(callId: string, reporterId: string): void {
+		const now = Date.now();
+		const kept = this.#receipts(now).filter(
+			(receipt) =>
+				!(receipt.callId === callId && receipt.reporterId === reporterId),
+		);
+		kept.push({ callId, reporterId, at: now });
+		this.#state.storage.kv.put(RECEIPTS_KEY, kept.slice(-RECEIPT_MAX));
 	}
 
 	/** A write to this object's Work Item committed: wake every waiter. */
@@ -250,6 +302,15 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	): Promise<void> {
 		const identity = socket.deserializeAttachment() as Attachment | null;
 		if (!identity || typeof message !== "string") return;
+		if (!this.#holdsLease(identity)) {
+			// A connection that lost the lease must not claim or store anything.
+			try {
+				socket.close(4001, "Replaced by a newer connection");
+			} catch {
+				// Already closed.
+			}
+			return;
+		}
 		const { MACHINE_CLAIM_CALLS_MESSAGE, MachineToolCallOutcomeSchema } =
 			await import("@tedix/api-contract/schemas/machines");
 		if (message === MACHINE_CLAIM_CALLS_MESSAGE) {
@@ -264,8 +325,20 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		} catch {
 			return;
 		}
+		// The same reporter resending an answer already stored gets the same
+		// acknowledgement and changes nothing; a different reporter does not.
+		const sent = this.#receipts(Date.now()).some(
+			(receipt) =>
+				receipt.callId === outcome.callId &&
+				receipt.reporterId === identity.reporterId,
+		);
+		if (sent) {
+			socket.send(JSON.stringify({ answered: outcome.callId }));
+			return;
+		}
 		try {
 			await this.#round(socket, identity, [outcome]);
+			this.#recordReceipt(outcome.callId, identity.reporterId);
 			// Until it hears this, the machine keeps the answer to send again.
 			socket.send(JSON.stringify({ answered: outcome.callId }));
 		} catch (error) {

@@ -3,6 +3,10 @@ import { MachineConnectionDO } from "./machine-connection-do";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
+const { round } = vi.hoisted(() => ({
+	round: vi.fn(async (..._args: unknown[]) => []),
+}));
+vi.mock("./machine-claim-round", () => ({ runMachineClaimRound: round }));
 const { reserve } = vi.hoisted(() => ({ reserve: vi.fn(async () => 30) }));
 vi.mock("@tedix/db/queries/external-agent-identity/sessions", () => ({
 	reserveExternalAgentExchangeBudget: reserve,
@@ -41,5 +45,99 @@ describe("external-agent exchange counter", () => {
 			await restarted.consumeExternalAgentExchange("org", "agent", 100),
 		).toBe(false);
 		expect(reserve).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("machine connection lease and answer receipts", () => {
+	function harness() {
+		const values = new Map<string, unknown>();
+		const sockets: FakeSocket[] = [];
+		class FakeSocket {
+			attachment: unknown = null;
+			sent: string[] = [];
+			closed: number | null = null;
+			send(message: string) {
+				this.sent.push(message);
+			}
+			close(code: number) {
+				this.closed = code;
+			}
+			serializeAttachment(value: unknown) {
+				this.attachment = value;
+			}
+			deserializeAttachment() {
+				return this.attachment;
+			}
+		}
+		vi.stubGlobal(
+			"WebSocketPair",
+			class {
+				0 = new FakeSocket();
+				1 = new FakeSocket();
+			},
+		);
+		vi.stubGlobal(
+			"Response",
+			class {
+				constructor(
+					_body: unknown,
+					readonly init: { status: number },
+				) {}
+				get status() {
+					return this.init.status;
+				}
+			},
+		);
+		const state = {
+			storage: {
+				kv: { get: values.get.bind(values), put: values.set.bind(values) },
+			},
+			getWebSockets: () => sockets,
+			acceptWebSocket: (socket: FakeSocket) => sockets.push(socket),
+			setWebSocketAutoResponse: () => {},
+			waitUntil: () => {},
+		} as unknown as DurableObjectState;
+		const connection = new MachineConnectionDO(state, {} as CloudflareEnv);
+		const connect = async (reporterId: string) => {
+			const before = sockets.length;
+			const request = new Request("https://x/", {
+				headers: {
+					Upgrade: "websocket",
+					"X-Tedix-Machine-Connection": encodeURIComponent(
+						JSON.stringify({ orgId: "org", machineName: "mac", reporterId }),
+					),
+				},
+			});
+			await connection.fetch(request).catch(() => {});
+			return sockets[before] as unknown as WebSocket & FakeSocket;
+		};
+		return { connection, connect, sockets };
+	}
+
+	const answer = JSON.stringify({
+		callId: "6f1c1f0e-2f6a-4f0e-9f3e-1a2b3c4d5e6f",
+		ok: true,
+		result: "x",
+	});
+
+	it("lets only the newest connection answer and acknowledges a resend once", async () => {
+		const { connection, connect } = harness();
+		round.mockClear();
+		const first = await connect("reporter-a");
+		const second = await connect("reporter-a");
+		await connection.webSocketMessage(first, answer);
+		expect(first.closed).toBe(4001);
+		const storing = () =>
+			round.mock.calls.filter(
+				(call) => (call[1] as { results?: unknown } | undefined)?.results,
+			);
+		expect(storing()).toHaveLength(0);
+
+		await connection.webSocketMessage(second, answer);
+		await connection.webSocketMessage(second, answer);
+		expect(storing()).toHaveLength(1);
+		expect(
+			second.sent.filter((message) => message.includes("6f1c1f0e")),
+		).toHaveLength(2);
 	});
 });
