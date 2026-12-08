@@ -21,6 +21,14 @@ it.each([
 			`https://${host}/work?${search}`,
 		);
 });
+it.each(["/office", "/office/"])(
+	"opens the existing Work Office view from %s",
+	(path) => {
+		expect(
+			legacyWorkRedirect(new URL(path, "https://cedar.os.example.test")),
+		).toBe("https://cedar.os.example.test/work?app=office");
+	},
+);
 it("only redirects to searches the Work page accepts", () => {
 	for (const search of Object.values(LEGACY_WORK_SEARCH))
 		expect(workHomeSearch(search)).toEqual(search);

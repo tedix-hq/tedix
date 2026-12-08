@@ -1,6 +1,5 @@
 /**
- * Old Work URLs and the Work view each one opens. The Worker redirects page
- * loads from this table; there are no route files for these paths.
+ * Work URL aliases for document requests and client-side navigation.
  */
 export const LEGACY_WORK_SEARCH = {
 	"/work/attention": { view: "feed", filter: "attention" },
@@ -8,6 +7,7 @@ export const LEGACY_WORK_SEARCH = {
 	"/work/portfolio": { app: "portfolio" },
 	"/work/agents": { app: "agents" },
 	"/work/office": { app: "office" },
+	"/office": { app: "office" },
 	"/work/outbound": { app: "outbound" },
 	"/work/attempts": { view: "feed", filter: "history" },
 	"/work/history": { view: "feed", filter: "history" },
@@ -23,14 +23,20 @@ export function legacyWorkQueueSearch(search: { disposition?: unknown }) {
 		: LEGACY_WORK_SEARCH["/work/queue"];
 }
 
-export function legacyWorkRedirect(url: URL): string | null {
-	const path = url.pathname.replace(/\/$/, "");
+export function legacyWorkSearch(pathname: string, disposition?: unknown) {
+	const path = pathname.replace(/\/$/, "");
 	if (!Object.hasOwn(LEGACY_WORK_SEARCH, path)) return null;
-	const search =
-		path === "/work/queue"
-			? legacyWorkQueueSearch({
-					disposition: url.searchParams.get("disposition"),
-				})
-			: LEGACY_WORK_SEARCH[path as keyof typeof LEGACY_WORK_SEARCH];
-	return new URL(`/work?${new URLSearchParams(search)}`, url.origin).href;
+	return path === "/work/queue"
+		? legacyWorkQueueSearch({ disposition })
+		: LEGACY_WORK_SEARCH[path as keyof typeof LEGACY_WORK_SEARCH];
+}
+
+export function legacyWorkRedirect(url: URL): string | null {
+	const search = legacyWorkSearch(
+		url.pathname,
+		url.searchParams.get("disposition"),
+	);
+	return search
+		? new URL(`/work?${new URLSearchParams(search)}`, url.origin).href
+		: null;
 }

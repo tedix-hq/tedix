@@ -26,6 +26,7 @@ import { Route as CliSessionCliLoginRouteImport } from './routes/_cli-session/cl
 import { Route as SessionChromeFreeDesktopSignInRouteImport } from './routes/_session/_chrome-free/desktop-sign-in'
 import { Route as SessionChromeFreeSharedRouteImport } from './routes/_session/_chrome-free/shared'
 import { Route as SessionTenantIndexRouteImport } from './routes/_session/_tenant/index'
+import { Route as SessionTenantSplatRouteImport } from './routes/_session/_tenant/$'
 import { Route as SessionTenantAdminRouteImport } from './routes/_session/_tenant/admin'
 import { Route as SessionTenantAppsRouteImport } from './routes/_session/_tenant/apps'
 import { Route as SessionTenantAuditRouteImport } from './routes/_session/_tenant/audit'
@@ -182,6 +183,11 @@ const SessionChromeFreeSharedRoute = SessionChromeFreeSharedRouteImport.update({
 const SessionTenantIndexRoute = SessionTenantIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => SessionTenantRoute,
+} as any)
+const SessionTenantSplatRoute = SessionTenantSplatRouteImport.update({
+  id: '/$',
+  path: '/$',
   getParentRoute: () => SessionTenantRoute,
 } as any)
 const SessionTenantAdminRoute = SessionTenantAdminRouteImport.update({
@@ -628,6 +634,7 @@ export interface FileRoutesByFullPath {
   '/cli/login': typeof CliSessionCliLoginRoute
   '/desktop-sign-in': typeof SessionChromeFreeDesktopSignInRoute
   '/shared': typeof SessionChromeFreeSharedRoute
+  '/$': typeof SessionTenantSplatRoute
   '/admin': typeof SessionTenantAdminRouteWithChildren
   '/apps': typeof SessionTenantAppsRoute
   '/audit': typeof SessionTenantAuditRoute
@@ -718,6 +725,7 @@ export interface FileRoutesByTo {
   '/cli/login': typeof CliSessionCliLoginRoute
   '/desktop-sign-in': typeof SessionChromeFreeDesktopSignInRoute
   '/shared': typeof SessionChromeFreeSharedRoute
+  '/$': typeof SessionTenantSplatRoute
   '/apps': typeof SessionTenantAppsRoute
   '/audit': typeof SessionTenantAuditRoute
   '/blueprints': typeof SessionTenantBlueprintsRoute
@@ -807,6 +815,7 @@ export interface FileRoutesById {
   '/_cli-session/cli/login': typeof CliSessionCliLoginRoute
   '/_session/_chrome-free/desktop-sign-in': typeof SessionChromeFreeDesktopSignInRoute
   '/_session/_chrome-free/shared': typeof SessionChromeFreeSharedRoute
+  '/_session/_tenant/$': typeof SessionTenantSplatRoute
   '/_session/_tenant/admin': typeof SessionTenantAdminRouteWithChildren
   '/_session/_tenant/apps': typeof SessionTenantAppsRoute
   '/_session/_tenant/audit': typeof SessionTenantAuditRoute
@@ -900,6 +909,7 @@ export interface FileRouteTypes {
     | '/cli/login'
     | '/desktop-sign-in'
     | '/shared'
+    | '/$'
     | '/admin'
     | '/apps'
     | '/audit'
@@ -990,6 +1000,7 @@ export interface FileRouteTypes {
     | '/cli/login'
     | '/desktop-sign-in'
     | '/shared'
+    | '/$'
     | '/apps'
     | '/audit'
     | '/blueprints'
@@ -1078,6 +1089,7 @@ export interface FileRouteTypes {
     | '/_cli-session/cli/login'
     | '/_session/_chrome-free/desktop-sign-in'
     | '/_session/_chrome-free/shared'
+    | '/_session/_tenant/$'
     | '/_session/_tenant/admin'
     | '/_session/_tenant/apps'
     | '/_session/_tenant/audit'
@@ -1286,6 +1298,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof SessionTenantIndexRouteImport
+      parentRoute: typeof SessionTenantRoute
+    }
+    '/_session/_tenant/$': {
+      id: '/_session/_tenant/$'
+      path: '/$'
+      fullPath: '/$'
+      preLoaderRoute: typeof SessionTenantSplatRouteImport
       parentRoute: typeof SessionTenantRoute
     }
     '/_session/_tenant/admin': {
@@ -2045,6 +2064,7 @@ const SessionTenantTeamTediIdRouteWithChildren =
   )
 
 interface SessionTenantRouteChildren {
+  SessionTenantSplatRoute: typeof SessionTenantSplatRoute
   SessionTenantAdminRoute: typeof SessionTenantAdminRouteWithChildren
   SessionTenantAppsRoute: typeof SessionTenantAppsRoute
   SessionTenantAuditRoute: typeof SessionTenantAuditRoute
@@ -2078,6 +2098,7 @@ interface SessionTenantRouteChildren {
 }
 
 const SessionTenantRouteChildren: SessionTenantRouteChildren = {
+  SessionTenantSplatRoute: SessionTenantSplatRoute,
   SessionTenantAdminRoute: SessionTenantAdminRouteWithChildren,
   SessionTenantAppsRoute: SessionTenantAppsRoute,
   SessionTenantAuditRoute: SessionTenantAuditRoute,

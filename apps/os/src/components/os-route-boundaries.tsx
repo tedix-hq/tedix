@@ -353,7 +353,7 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 export function OsRouteNotFound() {
 	const work = getOsSurface("work");
 	return (
-		<Page className="min-h-dvh items-center justify-center">
+		<Page className="items-center justify-center">
 			<Empty className="min-h-64">
 				<EmptyHeader>
 					<EmptyTitle>Page not found</EmptyTitle>

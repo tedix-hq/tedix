@@ -14,16 +14,29 @@ const read = (relative: string) => {
 };
 
 type RouteNode = { fullPath: string; parentRoute?: { id: string } };
-const routes = createRouter({
+const router = createRouter({
 	routeTree,
 	context: { queryClient: new QueryClient() },
-}).routesById as unknown as Record<string, RouteNode>;
+});
+const routes = router.routesById as unknown as Record<string, RouteNode>;
 const parentOf = (id: string) => {
 	expect(routes[id], id).toBeDefined();
 	return routes[id]!.parentRoute?.id;
 };
 
 describe("OS route generation", () => {
+	it.each(["/missing", "/work/missing"])(
+		"matches an unknown path %s inside the tenant shell",
+		(path) => {
+			expect(router.matchRoutes(path).map((match) => match.routeId)).toEqual([
+				"__root__",
+				"/_session",
+				"/_session/_tenant",
+				"/_session/_tenant/$",
+			]);
+		},
+	);
+
 	it("keeps the retired evidence plane out of the product routes", () => {
 		expect(
 			Object.values(routes).some(
