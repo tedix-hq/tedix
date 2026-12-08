@@ -700,6 +700,9 @@ describe("external-agent CLI session", () => {
 			});
 			const now = Date.UTC(2026, 11, 3, 0, 18) + secondOfMinuteMs;
 			const nowSpy = spyOn(Date, "now").mockReturnValue(now);
+			// Pin the jitter: a draw above 0.975 pushes the wait past the
+			// exchange deadline and made the "retries" case flake.
+			const randomSpy = spyOn(Math, "random").mockReturnValue(0.5);
 			const waits: number[] = [];
 			const schedule = globalThis.setTimeout;
 			const timer = spyOn(globalThis, "setTimeout").mockImplementation(((
@@ -752,6 +755,7 @@ describe("external-agent CLI session", () => {
 			} finally {
 				timer.mockRestore();
 				nowSpy.mockRestore();
+				randomSpy.mockRestore();
 			}
 		},
 	);
