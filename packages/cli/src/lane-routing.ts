@@ -9,6 +9,7 @@ import {
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
 import type { ThreadHostStatus } from "./thread-host";
+import type { ProviderRecent } from "./lane-tool-load";
 import { agentTraits } from "./agent-traits";
 import {
 	BuiltInLocalExecutorSchema,
@@ -1155,6 +1156,7 @@ export function balanceTools<T extends string>(
 	picks: Partial<Record<T, number>>,
 	now = Date.now(),
 	includeUnknown = false,
+	recent?: Readonly<Record<string, ProviderRecent>>,
 ) {
 	const resources = executors.map((executor) => {
 		const budget = budgets[executor];
@@ -1210,8 +1212,13 @@ export function balanceTools<T extends string>(
 		: headroom.length
 			? measured
 			: resources.filter((row) => row.remainingPercent === null);
-	const weight = (row: (typeof resources)[number]) =>
-		row.remainingPercent ?? 100;
+	const weight = (row: (typeof resources)[number]) => {
+		const sample = recent?.[row.executor];
+		const failureShare = sample
+			? sample.failedFastOrOnLimit / (sample.attempts + 2)
+			: 0;
+		return (row.remainingPercent ?? 100) * (1 - failureShare);
+	};
 	if (includeUnknown && eligible.length === 1 && weight(eligible[0]!) > 0)
 		return {
 			executor: eligible[0]!.executor,
@@ -1361,6 +1368,32 @@ function routeMatchesModel(
 	);
 }
 
+function routingProviderCapacity(
+	provider: string,
+	allowance: number | undefined,
+	quota: BudgetSnapshot | undefined,
+	backoffUntil: number,
+	recent: ProviderRecent | undefined,
+	now: number,
+) {
+	const resetAt = Math.min(
+		...[quota?.resetAt, ...(quota?.windows ?? []).map((w) => w.resetAt)].filter(
+			(t): t is number => t !== undefined && Number.isFinite(t) && t > now,
+		),
+	);
+	return {
+		provider,
+		allowanceLeftPercent:
+			allowance === undefined ? null : Math.max(0, Math.min(100, allowance)),
+		resetsAt: Number.isFinite(resetAt) ? new Date(resetAt).toISOString() : null,
+		backoffUntil: backoffUntil ? new Date(backoffUntil).toISOString() : null,
+		recentAttempts: recent?.attempts ?? 0,
+		fastOrLimitFailureShare: recent?.attempts
+			? recent.failedFastOrOnLimit / recent.attempts
+			: 0,
+	};
+}
+
 export function routeLocalWork(
 	work: RoutingWork & {
 		executor: string;
@@ -1388,6 +1421,10 @@ export function routeLocalWork(
 		) => readonly AttemptQuotaSample[];
 		creditDailySpendUsd?: ReadonlyMap<string, number>;
 		providerPicks?: Record<string, number>;
+		providerRecent?: (
+			executor: LocalExecutor,
+			provider: string,
+		) => ProviderRecent | undefined;
 		retry?: { tier: RoutingTier; provider?: string; capacityRefused?: boolean };
 	},
 ) {
@@ -1482,6 +1519,8 @@ export function routeLocalWork(
 		model: string | undefined;
 		headroom?: number;
 		provider?: string;
+		providerCapacity?: ReturnType<typeof routingProviderCapacity>;
+		recent?: ProviderRecent;
 		pace?: WeeklyPace;
 		creditPace?: ReturnType<typeof startupCreditPace>;
 		reduced?: boolean;
@@ -1637,6 +1676,17 @@ export function routeLocalWork(
 		}
 		let headroom: number | undefined;
 		let providerId: string | undefined;
+		const traits = agentTraits(route.executor);
+		let providerName =
+			definition?.provider ??
+			traits.provider ??
+			(traits.providerFromModelPrefix && model?.includes("/")
+				? model.split("/", 1)[0]
+				: undefined);
+		let quota =
+			fresh && (budget?.resetAt ?? Infinity) > now ? budget : undefined;
+		let allowanceLeft = quota?.remainingPercent;
+		let backoffUntil = budget?.backoffUntil ?? 0;
 		if (route.executor === "thread-host") {
 			if (work.requiresRepository === false) {
 				rejected.push("thread-host: needs a registered Git project");
@@ -1671,16 +1721,18 @@ export function routeLocalWork(
 				return;
 			}
 			const backoff = budget?.providerBackoffs?.[selected.provider];
-			const providerBackoff = backoff?.backoffUntil ?? 0;
-			if (providerBackoff > now) {
+			backoffUntil = backoff?.backoffUntil ?? 0;
+			if (backoffUntil > now) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(providerBackoff).toISOString()}`,
+					`thread-host/${selected.provider}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
 				);
 				return;
 			}
 			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
-			const quota = provider.quota?.(selected.model);
+			quota = provider.quota?.(selected.model);
+			allowanceLeft = headroom;
+			providerName = selected.provider;
 			const allowance = allowanceForRouting(
 				policy,
 				selected.provider,
@@ -1693,15 +1745,32 @@ export function routeLocalWork(
 			pace = allowance.pace;
 			const nearLimitLeft = allowance.nearLimitLeft;
 			if (
-				nearLimitLeft !== undefined &&
-				nearLimitLeft <= nearLimitFor(policy, selected.provider, route.executor)
+				headroom === 0 ||
+				(nearLimitLeft !== undefined &&
+					nearLimitLeft <=
+						nearLimitFor(policy, selected.provider, route.executor))
 			) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: ${nearLimitLeft}% remaining is at or below the near-limit`,
+					`thread-host/${selected.provider}: ${headroom === 0 ? 0 : nearLimitLeft}% remaining is at or below the near-limit`,
 				);
 				return;
 			}
+		}
+		const recent = providerName
+			? options?.providerRecent?.(route.executor, providerName)
+			: undefined;
+		if (allowanceLeft === undefined)
+			backoffUntil = Math.max(
+				backoffUntil,
+				recent?.fastFailureBackoffUntil ?? 0,
+			);
+		if (backoffUntil > now) {
+			capacityPaused = true;
+			rejected.push(
+				`${route.executor}/${providerName}: repeated fast failures; backoff until ${new Date(backoffUntil).toISOString()}`,
+			);
+			return;
 		}
 		const creditKey = startupCreditKey(route.executor, model);
 		const credit = policy.startupCredits?.[creditKey];
@@ -1797,6 +1866,17 @@ export function routeLocalWork(
 			pace,
 			creditPace,
 			provider: providerId,
+			providerCapacity: providerName
+				? routingProviderCapacity(
+						providerName,
+						allowanceLeft,
+						quota,
+						backoffUntil,
+						recent,
+						now,
+					)
+				: undefined,
+			recent,
 			reduced: steppedDown || lowerTier,
 			paceFallbackChoice,
 			skipped: [...rejected],
@@ -1826,7 +1906,11 @@ export function routeLocalWork(
 		const startingRoutes = modelChoice
 			? eligible.filter(
 					(route) =>
-						route.tier === choiceTier && route.model === modelChoice.model,
+						route.tier === choiceTier &&
+						route.model === modelChoice.model &&
+						(runnerChoiceEffort(modelChoice) === undefined ||
+							runnerChoiceEffort({ ...route, model: modelChoice.model }) ===
+								runnerChoiceEffort(modelChoice)),
 				)
 			: eligible;
 		const groups = exact
@@ -1956,6 +2040,11 @@ export function routeLocalWork(
 					options?.providerPicks ?? {},
 					now,
 					true,
+					Object.fromEntries(
+						candidates.flatMap(({ provider, recent }) =>
+							provider && recent ? [[provider, recent]] : [],
+						),
+					),
 				)
 			: !preferCreditPace &&
 				  !tiered &&
@@ -1972,6 +2061,12 @@ export function routeLocalWork(
 						policy,
 						options?.picks ?? {},
 						now,
+						false,
+						Object.fromEntries(
+							candidates.flatMap(({ route, recent }) =>
+								recent ? [[route.executor, recent]] : [],
+							),
+						),
 					)
 				: undefined;
 	const explored =
@@ -2011,6 +2106,7 @@ export function routeLocalWork(
 		skipped: tiered ? rejected : skipped,
 		model,
 		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
+		providerCapacity: pick.providerCapacity,
 		pace,
 		...(creditPace ? { creditPace } : {}),
 		rule: rule.name,

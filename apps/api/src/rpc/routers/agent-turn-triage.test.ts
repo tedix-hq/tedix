@@ -708,6 +708,52 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		evidenceRefs: ["https://console.example.test/work?view=feed"],
 	});
 	expect(routine.reason).toContain("clears the 80% bar");
+	const providerCapacity = [
+		{
+			provider: "codex",
+			allowanceLeftPercent: null,
+			resetsAt: null,
+			backoffUntil: null,
+			recentAttempts: 8,
+			fastOrLimitFailureShare: 1,
+		},
+		{
+			provider: "claudeAgent",
+			allowanceLeftPercent: 80,
+			resetsAt: new Date(Date.now() + 60_000).toISOString(),
+			backoffUntil: null,
+			recentAttempts: 8,
+			fastOrLimitFailureShare: 0,
+		},
+	];
+	const chooseWithCapacity = () =>
+		client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "scorecard-work",
+			workKind: "coding",
+			tools: [
+				{
+					...tools[0]!,
+					load: {
+						running: 0,
+						waiting: 0,
+						allowanceLeftPercent: null,
+						resetsAt: null,
+						recent: null,
+						providerCapacity,
+					},
+				},
+			],
+		});
+	expect(await chooseWithCapacity()).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+	});
+	providerCapacity[0]!.backoffUntil = providerCapacity[1]!.resetsAt;
+	const backedOff = await chooseWithCapacity();
+	expect(backedOff.scoring?.choices.map((choice) => choice.model)).toEqual([
+		"claudeAgent/frontier",
+	]);
 	const important = await client(context).chooseTool({
 		title: "Implement an example",
 		workItemId: "scorecard-work",
@@ -761,7 +807,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	}
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(6);
+	expect(decisions).toHaveLength(8);
 	expect(decisions).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({

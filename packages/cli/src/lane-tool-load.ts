@@ -2,18 +2,28 @@ import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { localExecutors, type LocalExecutor } from "./lane-routing";
 
+export interface ProviderRecent {
+	attempts: number;
+	failedFastOrOnLimit: number;
+	fastFailureBackoffUntil?: number;
+}
+
 /** What a tool is doing on this Mac now and how its tasks ended lately. */
 export interface ToolLoad {
 	running: number;
 	waiting: number;
 	picks: number;
 	providerPicks?: Record<string, number>;
+	providerRecent?: Record<string, ProviderRecent>;
 	recent: { finished: number; failed: number; total: number };
 }
 
 const FINISHED = new Set(["succeeded", "landed_unverified"]);
 const FAILED = new Set(["failed", "expired", "rejected"]);
 const RECENT_MS = 14 * 86_400_000;
+const PROVIDER_RECENT_MS = 24 * 60 * 60_000;
+const FAST_FAILURE_MS = 30_000;
+const FAST_FAILURE_BACKOFF_MS = 15 * 60_000;
 
 export function recordToolPick(
 	directory: string,
@@ -60,6 +70,10 @@ export function readToolLoad(
 	const picks = new Map<
 		string,
 		{ executor: LocalExecutor; at: number; provider?: string }
+	>();
+	const providerRuns = new Map<
+		ToolLoad,
+		Map<string, Map<string, { endedAt: number; fast: boolean; limit: boolean }>>
 	>();
 	for (const at of [now - 86_400_000, now]) {
 		try {
@@ -114,7 +128,16 @@ export function readToolLoad(
 					session?: string;
 					phase?: string;
 					outcome?: string;
-					routing?: { at?: string; executor?: string };
+					attemptId?: string;
+					retentionSettledAt?: number;
+					quotaStartedAt?: number;
+					telemetry?: { startedAt?: string; finishedAt?: string };
+					routing?: {
+						at?: string;
+						executor?: string;
+						modelProvider?: string;
+						capacityRefused?: boolean;
+					};
 				};
 				const executor = (receipt.routing?.executor ??
 					receipt.session?.split(":")[0]) as LocalExecutor;
@@ -132,17 +155,63 @@ export function readToolLoad(
 				if (receipt.phase === "running" || receipt.phase === "admitted")
 					tool.running++;
 				else if (receipt.phase === "preparing") tool.waiting++;
-				if (
-					receipt.outcome &&
-					(FINISHED.has(receipt.outcome) || FAILED.has(receipt.outcome)) &&
-					now - statSync(path).mtimeMs <= RECENT_MS
-				) {
+				const finished = FINISHED.has(receipt.outcome ?? "");
+				const failed = FAILED.has(receipt.outcome ?? "");
+				if (finished || failed) {
+					const modifiedAt = statSync(path).mtimeMs;
+					if (now - modifiedAt > RECENT_MS) continue;
 					tool.recent.total++;
-					if (FINISHED.has(receipt.outcome)) tool.recent.finished++;
+					if (finished) tool.recent.finished++;
 					else tool.recent.failed++;
+					const provider = receipt.routing?.modelProvider;
+					if (!provider || !receipt.attemptId) continue;
+					const endedAt =
+						Date.parse(receipt.telemetry?.finishedAt ?? "") ||
+						receipt.retentionSettledAt ||
+						modifiedAt;
+					if (endedAt > now || now - endedAt > PROVIDER_RECENT_MS) continue;
+					const startedAt =
+						Date.parse(receipt.telemetry?.startedAt ?? "") ||
+						receipt.quotaStartedAt ||
+						pickedAt;
+					const limit = receipt.routing?.capacityRefused === true;
+					const fast =
+						receipt.outcome === "failed" &&
+						!limit &&
+						endedAt >= startedAt &&
+						endedAt - startedAt <= FAST_FAILURE_MS;
+					const byProvider = providerRuns.get(tool) ?? new Map();
+					const runs = byProvider.get(provider) ?? new Map();
+					runs.set(receipt.attemptId, { endedAt, fast, limit });
+					byProvider.set(provider, runs);
+					providerRuns.set(tool, byProvider);
 				}
 			} catch {}
 		}
+	}
+	for (const [tool, providers] of providerRuns) {
+		tool.providerRecent = Object.fromEntries(
+			Array.from(providers, ([provider, runs]) => {
+				const recent = [...runs.values()].sort((a, b) => b.endedAt - a.endedAt);
+				const [latest, preceding] = recent;
+				return [
+					provider,
+					{
+						attempts: recent.length,
+						failedFastOrOnLimit: recent.filter((run) => run.fast || run.limit)
+							.length,
+						// A successful run breaks the streak. Old failures cannot extend
+						// the wait on every pass; only another fast failure can renew it.
+						fastFailureBackoffUntil:
+							latest?.fast &&
+							(preceding?.fast || preceding?.limit) &&
+							latest.endedAt - preceding.endedAt < FAST_FAILURE_BACKOFF_MS
+								? latest.endedAt + FAST_FAILURE_BACKOFF_MS
+								: undefined,
+					} satisfies ProviderRecent,
+				];
+			}),
+		);
 	}
 	for (const pick of picks.values()) {
 		const tool = load[pick.executor]!;

@@ -889,6 +889,24 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 							.array(z.number().min(0).max(1))
 							.max(RUNNER_MENU_MAX_CHOICES)
 							.optional(),
+						providerCapacity: z
+							.array(
+								z
+									.strictObject({
+										provider: z.string().min(1).max(240),
+										allowanceLeftPercent: z.number().min(0).max(100).nullable(),
+										resetsAt: z.iso.datetime().nullable(),
+										backoffUntil: z.iso.datetime().nullable(),
+										recentAttempts: z.number().int().nonnegative(),
+										fastOrLimitFailureShare: z.number().min(0).max(1),
+									})
+									.nullable(),
+							)
+							.max(RUNNER_MENU_MAX_CHOICES)
+							.optional()
+							.describe(
+								"Provider readings and last-day failures, in menu order",
+							),
 						allowanceLeftPercent: z.number().min(0).max(100).nullable(),
 						resetsAt: z.iso.datetime().nullable(),
 						recent: z

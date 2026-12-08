@@ -743,25 +743,32 @@ async function decideTool(
 	);
 	const choices = new Map(
 		input.tools.flatMap((tool) =>
-			(tool.menu ?? [undefined]).map((settings, index) => {
+			(tool.menu ?? [undefined]).flatMap((settings, index) => {
+				const capacity = tool.load?.providerCapacity?.[index];
+				if (capacity?.backoffUntil && Date.parse(capacity.backoffUntil) > now)
+					return [];
 				const provider =
-					tool.executor === "thread-host" && settings
+					capacity?.provider ??
+					(tool.executor === "thread-host" && settings
 						? settings.model.split("/", 1)[0]
-						: undefined;
+						: undefined);
 				const key = settings
 					? [tool.executor, provider?.replace(/[^\w.-]/g, "_"), index]
 							.filter((part) => part !== undefined)
 							.join(".")
 					: tool.executor;
 				return [
-					key,
-					{
-						tool,
-						settings,
-						provider,
-						pacePressure: tool.load?.pacePressure?.[index],
-					},
-				] as const;
+					[
+						key,
+						{
+							tool,
+							settings,
+							provider,
+							pacePressure: tool.load?.pacePressure?.[index],
+							capacity,
+						},
+					] as const,
+				];
 			}),
 		),
 	);
@@ -780,7 +787,7 @@ async function decideTool(
 	const choiceEntries = await Promise.all(
 		Array.from(
 			choices,
-			async ([key, { tool, settings, provider, pacePressure }]) => {
+			async ([key, { tool, settings, provider, pacePressure, capacity }]) => {
 				let unitCost: number | null | undefined = settings?.unitCost;
 				if (unitCost === undefined) {
 					const inferredProvider =
@@ -855,6 +862,11 @@ async function decideTool(
 					frontier: isFrontierChoice(settings, menuMarksFrontier),
 					difficulty: settings?.difficulty,
 					pacePressure,
+					allowanceLeftPercent: capacity?.allowanceLeftPercent,
+					fastFailureRisk: capacity
+						? (capacity.fastOrLimitFailureShare * capacity.recentAttempts) /
+							(capacity.recentAttempts + 2)
+						: undefined,
 					...(unitCost !== undefined ? { unitCost } : {}),
 				};
 			},

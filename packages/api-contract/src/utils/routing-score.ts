@@ -116,6 +116,8 @@ export interface ScoringChoice {
 	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
 	unitCost?: number | null;
 	pacePressure?: number;
+	allowanceLeftPercent?: number | null;
+	fastFailureRisk?: number;
 }
 
 /** Recorded outcomes for one tool, model and effort on a kind of Work. */
@@ -289,8 +291,15 @@ export function scoreRoutingChoices(input: {
 			attempts: row?.attempts ?? 0,
 			weightedAttempts: Math.round(n * 100) / 100,
 			expectedSuccess: Math.round(expectedSuccess * 1000) / 1000,
-			// Price scarce weekly capacity at up to 10% of the value of a verified result.
-			paceCost: value * 0.1 * (choice.pacePressure ?? 0),
+			// Prefer headroom without pricing an unreported allowance as exhausted.
+			capacityCost:
+				value *
+				(0.1 *
+					Math.max(
+						choice.pacePressure ?? 0,
+						1 - (choice.allowanceLeftPercent ?? 100) / 100,
+					) +
+					(choice.fastFailureRisk ?? 0)),
 			expectedCostUsd,
 			costSource:
 				row && row.pricedAttempts > 0
@@ -309,13 +318,13 @@ export function scoreRoutingChoices(input: {
 		.map((choice) => choice.expectedCostUsd)
 		.filter((cost): cost is number => cost !== null);
 	const unknownCost = knownCosts.length ? Math.max(...knownCosts) : 0;
-	const choices: ScoredChoice[] = draft.map(({ paceCost, ...choice }) => ({
+	const choices: ScoredChoice[] = draft.map(({ capacityCost, ...choice }) => ({
 		...choice,
 		score:
 			Math.round(
 				(choice.expectedSuccess * value -
 					(choice.expectedCostUsd ?? unknownCost) -
-					paceCost) *
+					capacityCost) *
 					1000,
 			) / 1000,
 	}));

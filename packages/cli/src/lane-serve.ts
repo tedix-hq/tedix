@@ -409,7 +409,8 @@ function failedRoute(attempt: WorkAttempt | undefined) {
 
 function failedRoutingAttempt(item: DispatchItem, previous?: Receipt) {
 	return previous?.outcome === "failed" &&
-		!needsFrontier(routingImportance(routingLabels(item)))
+		(previous.routing?.capacityRefused === true ||
+			!needsFrontier(routingImportance(routingLabels(item))))
 		? previous.attemptId
 		: undefined;
 }
@@ -7930,6 +7931,7 @@ export class LaneDispatcher {
 			modelChoice?: RunnerModelChoice;
 			paceFallbackMenu?: readonly RunnerModelChoice[];
 			retry?: ReturnType<typeof failedRoute>;
+			load?: Record<LocalExecutor, ToolLoad>;
 		},
 	) {
 		const metadata = item.metadata ?? {};
@@ -7970,11 +7972,7 @@ export class LaneDispatcher {
 				return { ...rule, routes };
 			}),
 		};
-		const load =
-			executor === "any-local" ||
-			(agentTraits(executor).tracksProviderLoad && !options?.stick)
-				? this.toolLoad(Date.now())
-				: undefined;
+		const load = options?.load ?? this.toolLoad(Date.now());
 		const availability = { ...this.availability };
 		if (!options?.stick) {
 			for (const executor of policyExecutors(policy)) {
@@ -8023,9 +8021,11 @@ export class LaneDispatcher {
 				attemptSamples: (executor, model) =>
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				creditDailySpendUsd: this.creditDailySpendUsd,
-				providerPicks: load?.["thread-host"]?.providerPicks,
+				providerPicks: load["thread-host"]?.providerPicks,
+				providerRecent: (executor, provider) =>
+					load[executor]?.providerRecent?.[provider],
 				picks:
-					load && executor === "any-local"
+					executor === "any-local"
 						? Object.fromEntries(
 								Object.entries(load).map(([id, row]) => [id, row.picks]),
 							)
@@ -8390,6 +8390,7 @@ export class LaneDispatcher {
 		modelChoice: RunnerModelChoice | undefined,
 		policy: RoutingPolicy,
 		paceFallbackMenu?: readonly RunnerModelChoice[],
+		load?: Record<LocalExecutor, ToolLoad>,
 	) {
 		if (
 			agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -8403,6 +8404,7 @@ export class LaneDispatcher {
 				stick: true,
 				modelChoice,
 				paceFallbackMenu,
+				load,
 			});
 		} catch {
 			return undefined;
@@ -8431,15 +8433,16 @@ export class LaneDispatcher {
 			return {};
 		const reassignment = item.metadata?.idleReassignment;
 		const failedAttemptId = failedRoutingAttempt(item, previous);
-		const saved =
-			!failedAttemptId &&
-			isRecord(reassignment) &&
-			reassignment.version === item.version
-				? reassignment.reason === "chosen" &&
-					reassignment.to === assignedExecutor(item)
-					? reassignment.routingPick
-					: undefined
-				: this.toolChoices?.get(toolChoiceKey(item, failedAttemptId));
+		const key = toolChoiceKey(item, failedAttemptId);
+		const saved = this.toolChoices?.has(key)
+			? this.toolChoices.get(key)
+			: !failedAttemptId &&
+				  isRecord(reassignment) &&
+				  reassignment.version === item.version &&
+				  reassignment.reason === "chosen" &&
+				  reassignment.to === assignedExecutor(item)
+				? reassignment.routingPick
+				: undefined;
 		const parsed = runnerRoutingPickSchema.safeParse(saved);
 		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
 			return {};
@@ -8454,8 +8457,17 @@ export class LaneDispatcher {
 				choice.model === pick.model &&
 				(runnerChoiceEffort(choice) ?? null) === pick.effort,
 		);
+		const load = settings ? this.toolLoad(Date.now()) : undefined;
 		let route =
-			settings && this.routeMenuChoice(item, pick.executor, settings, policy);
+			settings &&
+			this.routeMenuChoice(
+				item,
+				pick.executor,
+				settings,
+				policy,
+				undefined,
+				load,
+			);
 		if (!route && settings && agentTraits(pick.executor).hostedMultiProvider) {
 			// A picked lower tier can still be eligible through its higher tier.
 			for (const choice of menu ?? []) {
@@ -8466,6 +8478,7 @@ export class LaneDispatcher {
 					choice,
 					policy,
 					menu,
+					load,
 				);
 				if (fallback?.paceFallbackChoice === settings) {
 					route = fallback;
@@ -8482,8 +8495,8 @@ export class LaneDispatcher {
 	}
 
 	/**
-	 * Clef picks the tool for Work that is not kept on one, from the tools
-	 * available now, once per Work revision or failed Attempt. Returns the
+	 * Clef picks a tool and model from the routes available now. A saved
+	 * choice is reused while eligible, until the Work retries. Returns the
 	 * updated Work when it moved to another tool. The rules handle unavailable or
 	 * unusable recommendations.
 	 */
@@ -8494,15 +8507,9 @@ export class LaneDispatcher {
 	): Promise<DispatchItem | false> {
 		const from = String(assignedExecutor(item));
 		const failedAttemptId = failedRoutingAttempt(item, previous);
-		const receipt = item.metadata?.idleReassignment as
-			| { reason?: string; version?: number }
-			| undefined;
 		if (
 			!clefDecides(this.policy) ||
 			!this.canChooseSettings(item, this.policy) ||
-			(!failedAttemptId &&
-				receipt?.reason === "chosen" &&
-				receipt.version === item.version) ||
 			// This revision's last start was refused as not startable (approval,
 			// purpose, budget): another tool cannot start it either. Asked again
 			// once a start gets past admission. No extra board read.
@@ -8526,7 +8533,18 @@ export class LaneDispatcher {
 				this.toolChoices = new Map();
 			}
 		}
-		if (this.toolChoices.has(key)) return false;
+		const reassignment = item.metadata?.idleReassignment;
+		const saved = this.routeWithPick(item, this.policy, previous);
+		if (
+			saved.route ||
+			(!saved.fallbackReason &&
+				(this.toolChoices.has(key) ||
+					(!failedAttemptId &&
+						isRecord(reassignment) &&
+						reassignment.reason === "chosen" &&
+						reassignment.version === item.version)))
+		)
+			return false;
 		const remember = (pick: RunnerRoutingPick | null = null) => {
 			this.toolChoices!.set(key, pick);
 			writeFileSync(file, JSON.stringify([...this.toolChoices!].slice(-1000)), {
@@ -8561,6 +8579,12 @@ export class LaneDispatcher {
 			readonly (RunnerModelChoice | undefined)[]
 		>();
 		const pacePressure = new Map<LocalExecutor, number[]>();
+		const providerCapacity = new Map<
+			LocalExecutor,
+			(NonNullable<
+				ReturnType<typeof routeLocalWork>["providerCapacity"]
+			> | null)[]
+		>();
 		const pressure = ({
 			pace,
 			creditPace,
@@ -8579,7 +8603,10 @@ export class LaneDispatcher {
 			const tool = this.policy.tools?.[executor];
 			if (!tool || !this.hasToolCapacity(executor, load, now)) continue;
 			const floorMenu = this.clefMenu(this.policy, executor, frontierFloor);
-			const choices = new Map<RunnerModelChoice, number>();
+			const choices = new Map<
+				RunnerModelChoice,
+				ReturnType<typeof routeLocalWork>
+			>();
 			for (const settings of floorMenu ?? []) {
 				const route = this.routeMenuChoice(
 					item,
@@ -8587,13 +8614,19 @@ export class LaneDispatcher {
 					settings,
 					this.policy,
 					floorMenu,
+					load,
 				);
-				if (route)
-					choices.set(route.paceFallbackChoice ?? settings, pressure(route));
+				if (route) choices.set(route.paceFallbackChoice ?? settings, route);
 			}
 			if (choices.size) {
 				menus.set(executor, [...choices.keys()]);
-				const pressures = [...choices.values()];
+				const routes = [...choices.values()];
+				const pressures = routes.map(pressure);
+				if (routes.some((route) => route.providerCapacity))
+					providerCapacity.set(
+						executor,
+						routes.map((route) => route.providerCapacity ?? null),
+					);
 				if (pressures.some((value) => value > 0))
 					pacePressure.set(executor, pressures);
 			} else if (!frontierFloor && !tool.menu && !traits.hostedMultiProvider) {
@@ -8602,9 +8635,13 @@ export class LaneDispatcher {
 					executor,
 					undefined,
 					this.policy,
+					undefined,
+					load,
 				);
 				if (!route) continue;
 				menus.set(executor, [undefined]);
+				if (route.providerCapacity)
+					providerCapacity.set(executor, [route.providerCapacity]);
 				const value = pressure(route);
 				if (value > 0) pacePressure.set(executor, [value]);
 			}
@@ -8613,7 +8650,12 @@ export class LaneDispatcher {
 		const candidates = [...menus].flatMap(([executor, menu]) =>
 			menu.map((settings) => ({ executor, settings })),
 		);
-		if (candidates.length < 2) {
+		if (candidates.length === 0) return false;
+		if (
+			candidates.length < 2 &&
+			previous?.routing?.capacityRefused !== true &&
+			!offered.some((executor) => agentTraits(executor).hostedMultiProvider)
+		) {
 			remember();
 			return false;
 		}
@@ -8668,6 +8710,9 @@ export class LaneDispatcher {
 								...(pacePressure.has(executor)
 									? { pacePressure: pacePressure.get(executor) }
 									: {}),
+								...(providerCapacity.has(executor)
+									? { providerCapacity: providerCapacity.get(executor) }
+									: {}),
 								recent: toolLoad?.recent.total ? toolLoad.recent : null,
 							},
 						};
@@ -8713,7 +8758,7 @@ export class LaneDispatcher {
 				topPick: string;
 			} | null,
 		};
-		const recommended = candidates.find(
+		const top = candidates.find(
 			({ executor, settings }) =>
 				executor === answer.executor &&
 				(settings
@@ -8721,18 +8766,6 @@ export class LaneDispatcher {
 						(runnerChoiceEffort(settings) ?? null) === answer.effort
 					: answer.selectedModel === undefined && answer.effort === undefined),
 		);
-		const useCapacityBalance = !answer.scoring && choice.balance.weighted;
-		// Without Clef's scores, the label tier picks within the balanced tool.
-		const balanced = candidates.filter(
-			(candidate) => candidate.executor === choice.balance.executor,
-		);
-		const top = useCapacityBalance
-			? recommended?.executor === choice.balance.executor
-				? recommended
-				: (balanced.find(
-						(candidate) => candidate.settings?.difficulty === difficulty,
-					) ?? balanced[0])
-			: recommended;
 		const likely = top?.settings
 			? (answer.selectionConfidence ?? -1)
 			: ((answer.executor
@@ -8747,15 +8780,14 @@ export class LaneDispatcher {
 		const fromName = executorName(from, this.policy);
 		if (
 			!top ||
-			(!useCapacityBalance &&
-				(answer.status !== "ok" ||
-					!Number.isFinite(likely) ||
-					(!answer.scoring && likely < minimum) ||
-					likely > 1))
+			answer.status !== "ok" ||
+			!Number.isFinite(likely) ||
+			(!answer.scoring && likely < minimum) ||
+			likely > 1
 		) {
 			const why =
 				answer.status !== "ok"
-					? answer.scoring
+					? answer.scoring?.summary
 						? answer.scoring.summary.replace(
 								/,? so the routing rules decide\.$/,
 								"",
@@ -8771,12 +8803,6 @@ export class LaneDispatcher {
 			remember();
 			return false;
 		}
-		if (!answer.scoring && !useCapacityBalance && offered.length > 1) {
-			choice.fallbackReason = choice.balance.reason;
-			await comment(choice.balance.reason);
-			remember();
-			return false;
-		}
 		const describe = ({ executor, settings }: (typeof candidates)[number]) =>
 			`${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}${settings?.difficulty ? `, ${settings.difficulty} tier (labels say ${difficulty})` : ""}`;
 		const name = describe(top);
@@ -8785,16 +8811,11 @@ export class LaneDispatcher {
 			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
 			: "";
 		const reason = (
-			(useCapacityBalance
-				? `${difficulty} task. ${choice.balance.reason}`
-				: null) ||
 			answer.reason ||
 			answer.evidence ||
 			this.policy.tools![top.executor]!.strengths
 		).slice(0, 500);
-		const detail = useCapacityBalance
-			? `${decider} chose ${name}: ${reason}`
-			: `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
+		const detail = `${decider} chose ${name} (${likelyPercent}% likely${mode}): ${reason}${loadNote(top.executor, offered, load, this.policy)}`;
 		const receiptLine = answer.scoring
 			? `Scored by ${answer.model} in ${answer.latencyMs} ms from recorded outcomes.`
 			: `Model ${answer.model}, ${answer.latencyMs} ms, billed as Workers AI usage.`;
@@ -8827,7 +8848,6 @@ export class LaneDispatcher {
 			(candidate) => measuredAttempts(candidate) === fewest,
 		);
 		const explores =
-			!useCapacityBalance &&
 			!frontierFloor &&
 			!failedAttemptId &&
 			!answer.scoring?.escalatedFrom &&
@@ -8861,17 +8881,6 @@ export class LaneDispatcher {
 		choice.selected = pick;
 		choice.executor = target.executor;
 		choice.reason = reason;
-		if (useCapacityBalance) {
-			choice.status = "ok";
-			choice.selectedModel = target.settings?.model;
-			choice.effort = target.settings
-				? (runnerChoiceEffort(target.settings) ?? null)
-				: undefined;
-			choice.confidence = null;
-			choice.probabilities = null;
-			choice.selectionConfidence = undefined;
-			choice.evidence = undefined;
-		}
 		await comment(`${detail}.${explorationNote} ${receiptLine}`);
 		if (target.executor === from) {
 			this.log("tool-choice", item.id, `${detail}${explorationNote}`);
@@ -8879,7 +8888,6 @@ export class LaneDispatcher {
 			remember(pick);
 			return false;
 		}
-		remember();
 		try {
 			const updated = await this.call<DispatchItem>([
 				"work",
@@ -8905,8 +8913,10 @@ export class LaneDispatcher {
 				`${detail}${explorationNote}; moved from ${from}`,
 			);
 			this.recordPick(item, target.executor);
+			remember(pick);
 			return updated;
 		} catch (error) {
+			remember();
 			const body = `${detail}, but the move was refused (${String(error).slice(0, 160)}), so the task stays with ${fromName}.`;
 			choice.selected = null;
 			choice.fallbackReason = "The selected executor could not be assigned";
@@ -9483,7 +9493,7 @@ export class LaneDispatcher {
 				throw new RunnerIdentityApprovalError(identityApproval);
 			const failedAttemptId = failedRoutingAttempt(item, previous);
 			const chosen =
-				adopted || retry?.capacityRefused || (retry && !failedAttemptId)
+				adopted || (retry && !retry.capacityRefused && !failedAttemptId)
 					? {}
 					: this.routeWithPick(item, policy, previous);
 			const routed = adopted

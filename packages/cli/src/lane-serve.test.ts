@@ -7173,12 +7173,150 @@ describe("dispatcher admission", () => {
 			);
 			highPriority.priority = "high";
 			await dispatcher["chooseTool"](highPriority);
-			expect(offered).toHaveLength(1);
+			expect(offered).toEqual([[mechanical, backup], [backup]]);
 
 			used = 90;
 			expect(dispatcher["routeWithPick"](work, policy)).toHaveProperty(
 				"fallbackReason",
 			);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
+	it("reconsiders a quota-refused pick, skipping fast failures until their cooldown ends", async () => {
+		const f = fixture({ executor: "thread-host" });
+		const [work, next] = f.items;
+		work!.priority = "high";
+		next!.priority = "high";
+		const menu = ["spent", "flaky", "healthy"].map((provider) => ({
+			model: `${provider}/standard`,
+			difficulty: "hard" as const,
+			frontier: true,
+		}));
+		const policy = structuredClone(testRoutingPolicy);
+		policy.explorationShare = 0;
+		policy.tools = { "thread-host": { strengths: "Coding", menu } };
+		for (const rule of policy.rules)
+			rule.routes = menu.map(({ model, difficulty }) => ({
+				executor: "thread-host",
+				model,
+				tier: difficulty,
+			}));
+		const now = Date.now();
+		const resetAt = now + 60_000;
+		const offered: Array<{ menu: unknown; load: unknown }> = [];
+		const cli = f.deps.cli!;
+		f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] !== "choose-tool") return cli<T>(args, env);
+			const tool = JSON.parse(args.at(-1)!).tools[0];
+			offered.push(tool);
+			return {
+				status: "ok",
+				executor: "thread-host",
+				model: "jev",
+				selectedModel: tool.menu[0].model,
+				effort: null,
+				selectionConfidence: 0.9,
+				latencyMs: 1,
+			} as T;
+		};
+		const dispatcher = f.restart();
+		dispatcher["policy"] = policy;
+		dispatcher["availability"]["thread-host"] = {
+			available: true,
+			threadHost: {
+				environmentId: "example",
+				capabilities: [],
+				providers: [
+					{ id: "spent", available: true, headroom: () => 80 },
+					{ id: "flaky", available: true, headroom: () => undefined },
+					{
+						id: "healthy",
+						available: true,
+						headroom: () => 90,
+						quota: () => ({ source: "native", observedAt: now, resetAt }),
+					},
+				],
+			},
+		};
+		for (const n of [1, 2]) {
+			const finishedAt = now - n * 1_000;
+			writeFileSync(
+				join(f.dir, `fast-failure-${n}.json`),
+				JSON.stringify({
+					itemId: `older-work-${n}`,
+					attemptId: `older-attempt-${n}`,
+					outcome: "failed",
+					routing: {
+						executor: "thread-host",
+						modelProvider: "flaky",
+						at: new Date(finishedAt - 5_000).toISOString(),
+					},
+					retentionSettledAt: finishedAt,
+				}),
+			);
+		}
+		const previous = {
+			itemId: work!.id,
+			version: work!.version,
+			phase: "deferred" as const,
+			attemptId: "quota-attempt",
+			outcome: "failed",
+			routing: { capacityRefused: true },
+		};
+		const clock = spyOn(Date, "now").mockReturnValue(now);
+		try {
+			await dispatcher["chooseTool"](work!);
+			expect(dispatcher["routeWithPick"](work!, policy).pick?.model).toBe(
+				menu[0]!.model,
+			);
+			dispatcher["budgets"]["thread-host"] = {
+				source: "native",
+				observedAt: now,
+				providerBackoffs: {
+					spent: { source: "error", observedAt: now, backoffUntil: resetAt },
+				},
+			};
+			await dispatcher["chooseTool"](work!, previous);
+			expect(offered[1]).toMatchObject({
+				menu: [menu[2]],
+				load: {
+					providerCapacity: [
+						{
+							provider: "healthy",
+							allowanceLeftPercent: 90,
+							resetsAt: new Date(resetAt).toISOString(),
+						},
+					],
+				},
+			});
+			expect(
+				dispatcher["routeWithPick"](work!, policy, previous),
+			).toMatchObject({
+				pick: { model: menu[2]!.model, decider: "Jev" },
+				route: { model: menu[2]!.model },
+			});
+			expect(dispatcher["route"](work!).model).toBe(menu[2]!.model);
+			clock.mockReturnValue(now + 15 * 60_000);
+			await dispatcher["chooseTool"](next!);
+			expect(offered[2]).toMatchObject({
+				menu,
+				load: {
+					providerCapacity: [
+						{
+							provider: "spent",
+							backoffUntil: new Date(resetAt).toISOString(),
+						},
+						{
+							provider: "flaky",
+							recentAttempts: 2,
+							fastOrLimitFailureShare: 1,
+						},
+						{ provider: "healthy" },
+					],
+				},
+			});
 		} finally {
 			clock.mockRestore();
 		}
@@ -7274,16 +7412,12 @@ describe("dispatcher admission", () => {
 					),
 				).toBe(true);
 			} else if (answers) {
-				expect(moves).toHaveLength(0);
+				expect(moves).toHaveLength(1);
 				expect(
 					events.some(
 						(event) =>
 							event.verb === "comment" &&
-							event.args.some((arg) =>
-								arg.startsWith(
-									"Capacity signals missing, stale or exhausted; configured order decides.",
-								),
-							),
+							event.args.some((arg) => arg.startsWith("Clef chose OpenCode")),
 					),
 				).toBe(true);
 			} else {
@@ -7593,7 +7727,7 @@ describe("dispatcher admission", () => {
 	);
 
 	it.each([false, true])(
-		"uses Clef's scored pick when scoring is present (%s)",
+		"uses a valid Clef pick even when capacity balance prefers another tool (scored: %s)",
 		async (scored) => {
 			const { restart, deps, items, events, dir, config, releases } = fixture();
 			items.splice(1);
@@ -7650,34 +7784,23 @@ describe("dispatcher admission", () => {
 					: base<T>(args, env);
 			const dispatcher = restart();
 			await dispatcher.tick();
-			if (scored) {
-				await until(() => releases.length === 1);
-				releases[0]!();
-			}
+			await until(() => releases.length === 1);
+			releases[0]!();
 			await dispatcher.drain();
 			const reassignment = events.find((event) => event.verb === "edit");
-			if (scored) {
-				expect(reassignment).toBeUndefined();
-			} else {
-				expect(reassignment?.input).toMatchObject({
-					executorReference: { type: "external_agent", id: "opencode" },
-					idleReassignment: { routingPick: { model: "example/small" } },
-				});
-			}
+			expect(reassignment).toBeUndefined();
 			const comment = events
 				.filter((event) => event.verb === "comment")
 				.flatMap((event) => event.args)
 				.find((arg) => arg.includes("Runner choice: "))!;
 			const choice = JSON.parse(comment.split("Runner choice: ")[1]!);
 			expect(choice).toMatchObject({
-				executor: scored ? "codex" : "opencode",
+				executor: "codex",
 				modelRecommendation: { executor: "codex" },
 				balance: { weighted: true },
 				difficulty: "mechanical",
-				selected: scored
-					? null
-					: { executor: "opencode", model: "example/small" },
-				reason: expect.stringContaining(scored ? "score 1.60" : "81.8% share"),
+				selected: null,
+				reason: expect.stringContaining(scored ? "score 1.60" : "example"),
 			});
 		},
 	);
