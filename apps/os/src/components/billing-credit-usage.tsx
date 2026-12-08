@@ -17,20 +17,6 @@ import { formatBillingAmount } from "@/lib/billing-price";
 import type { BillingOverview } from "@tedix/api-contract/schemas/billing";
 import { formatCount, formatCredits } from "@/lib/format";
 
-export function formatCreditPeriod(start: string, end: string): string {
-	const from = new Date(start);
-	// The period end is exclusive; show the last day that still counts.
-	const to = new Date(Date.parse(end) - 1);
-	const sameYear = from.getUTCFullYear() === to.getUTCFullYear();
-	const options = {
-		month: "short",
-		day: "numeric",
-		...(sameYear ? {} : { year: "numeric" }),
-		timeZone: "UTC",
-	} satisfies Intl.DateTimeFormatOptions;
-	return `${formatDateTime(from, options)} – ${formatDateTime(to, options)}`;
-}
-
 /** The plain-English notice for the highest threshold reached this month. */
 function CreditNoticeAlert({ credits }: { credits: CreditUsage }) {
 	const notice = latestCreditNotice(credits);

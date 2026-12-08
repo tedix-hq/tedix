@@ -34,25 +34,7 @@ const api = vi.hoisted(() => ({
 	getBillingOverview: vi.fn(),
 	listBillingPlans: vi.fn(),
 	listTopUpPacks: vi.fn(),
-	listApprovals: vi.fn(),
-	listInteractions: vi.fn(),
-	listWorkApprovals: vi.fn(),
-	listSessionRequests: vi.fn(),
-	listWorkItems: vi.fn(),
-	listReadinessProjection: vi.fn(),
-	getControlTower: vi.fn(),
-	listDispatcherHealth: vi.fn(),
-	getReadiness: vi.fn(),
-	listAttempts: vi.fn(),
-	listEvidence: vi.fn(),
-	listAttemptProjection: vi.fn(),
-	listEvidenceProjection: vi.fn(),
-	listRecoveryProjection: vi.fn(),
-	listEvents: vi.fn(),
-	listRelations: vi.fn(),
-	getProjectPortfolio: vi.fn(),
 	listSkillRuns: vi.fn(),
-	getWorkItem: vi.fn(),
 	listInstalledApps: vi.fn(),
 }));
 
@@ -93,26 +75,6 @@ vi.mock("@/lib/api", () => ({
 			listWorkflowSchedules: api.listSchedules,
 			runWorkflowHistory: api.listSkillRuns,
 		},
-		tediApprovals: { list: api.listApprovals },
-		workInteractions: { listInbox: api.listInteractions },
-		workApprovals: { listInbox: api.listWorkApprovals },
-		workAgentSessions: { listRequests: api.listSessionRequests },
-		workItems: {
-			list: api.listWorkItems,
-			listReadinessProjection: api.listReadinessProjection,
-			getById: api.getWorkItem,
-			getReadiness: api.getReadiness,
-			listAttempts: api.listAttempts,
-			listEvidence: api.listEvidence,
-			listAttemptProjection: api.listAttemptProjection,
-			listEvidenceProjection: api.listEvidenceProjection,
-			listRecoveryProjection: api.listRecoveryProjection,
-			listEvents: api.listEvents,
-			listRelations: api.listRelations,
-		},
-		workFleet: { getControlTower: api.getControlTower },
-		dispatcherHealth: { list: api.listDispatcherHealth },
-		projects: { getPortfolio: api.getProjectPortfolio },
 		workflows: {
 			listDefinitionHealth: api.listDefinitionHealth,
 			listDefinitions: api.listWorkflowDefinitions,
@@ -129,14 +91,10 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 
+import { OS_LOADER_FIRST_PAINT_DEADLINE_MS } from "./os-route-loaders-impl";
 import {
-	OS_LOADER_FIRST_PAINT_DEADLINE_MS,
 	optionalUuidSearchParam,
 	prefetchBlueprintsRoute,
-	prefetchWorkQueueRoute,
-	prefetchWorkPortfolioRoute,
-	prefetchWorkAttemptsRoute,
-	prefetchWorkRecoveryRoute,
 	prefetchCatalogRoute,
 	prefetchAdminBillingRoute,
 	prefetchCanvasRoute,
@@ -186,12 +144,6 @@ import {
 	WORKFLOW_DEFINITIONS_LIMIT,
 	workflowDefinitionHealthQueryOptions,
 	workflowRunInspectQueryOptions,
-	workFleetQueryOptions,
-	workPendingApprovalsQueryOptions,
-	projectPortfolioQueryOptions,
-	workReadinessProjectionQueryOptions,
-	workAttemptProjectionQueryOptions,
-	workRecoveryProjectionQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/os-query-options";
 
@@ -212,7 +164,6 @@ beforeEach(() => {
 	});
 	api.listBillingPlans.mockResolvedValue({ plans: [] });
 	api.listTopUpPacks.mockResolvedValue([]);
-	api.listSessionRequests.mockResolvedValue({ data: [] });
 	api.listWorkspaces.mockResolvedValue({ items: [], truncated: false });
 	api.listGadgets.mockResolvedValue({ items: [], truncated: false });
 	api.listOutputs.mockResolvedValue({ items: [], truncated: false });
@@ -252,61 +203,7 @@ beforeEach(() => {
 		organization: { id: "00000000-0000-4000-8000-000000000003" },
 		permissions: ["tedis:create"],
 	});
-	api.listApprovals.mockResolvedValue({ data: [] });
-	api.listInteractions.mockResolvedValue({ data: [] });
-	api.listWorkApprovals.mockResolvedValue({ data: [] });
-	api.listWorkItems.mockResolvedValue({
-		data: [],
-		pagination: { total: 0, limit: 50, offset: 0, hasMore: false },
-	});
-	api.listReadinessProjection.mockResolvedValue({
-		data: [],
-		nextCursor: null,
-		hasMore: false,
-		observedAt: "2026-08-20T00:00:00.000Z",
-	});
-	api.getControlTower.mockResolvedValue({
-		observedAt: "2026-10-03T09:30:00.000Z",
-		attention: { actions: [] },
-	});
-	api.listRelations.mockResolvedValue({ relations: [], truncated: false });
-	api.listDispatcherHealth.mockResolvedValue({
-		reportedAt: "2026-10-03T09:30:00.000Z",
-		data: [],
-	});
-	api.getProjectPortfolio.mockResolvedValue({ data: [] });
 	api.listSkillRuns.mockResolvedValue({ runs: [] });
-	api.getWorkItem.mockResolvedValue({
-		workItem: {},
-		comments: [],
-		projections: [],
-	});
-	api.getReadiness.mockResolvedValue({
-		workItemId: OUTPUT_ID,
-		state: "ready",
-		ready: true,
-		reasons: [],
-		derivedAt: "2026-08-20T00:00:00.000Z",
-	});
-	api.listAttempts.mockResolvedValue({ data: [], nextCursor: null });
-	api.listEvidence.mockResolvedValue({ data: [], nextCursor: null });
-	api.listAttemptProjection.mockResolvedValue({
-		data: [],
-		nextCursor: null,
-		hasMore: false,
-	});
-	api.listEvidenceProjection.mockResolvedValue({
-		data: [],
-		nextCursor: null,
-		hasMore: false,
-	});
-	api.listRecoveryProjection.mockResolvedValue({
-		data: [],
-		nextCursor: null,
-		hasMore: false,
-		observedAt: "2026-08-20T00:00:00.000Z",
-	});
-	api.listEvents.mockResolvedValue({ events: [], nextSequence: null });
 });
 
 const billingManager = {
@@ -385,128 +282,6 @@ describe("OS route loaders", () => {
 			local.mockRestore();
 		}
 	});
-	it("warms the whole Portfolio with one read", async () => {
-		const queryClient = client();
-		const portfolio = { data: [{ project: { id: "project-a" }, total: 3 }] };
-		api.getProjectPortfolio.mockResolvedValue(portfolio);
-		await prefetchWorkPortfolioRoute(queryClient);
-		expect(api.getProjectPortfolio).toHaveBeenCalledTimes(1);
-		expect(
-			queryClient.getQueryData(projectPortfolioQueryOptions().queryKey),
-		).toEqual(portfolio);
-		await queryClient.ensureQueryData(projectPortfolioQueryOptions());
-		expect(api.getProjectPortfolio).toHaveBeenCalledTimes(1);
-	});
-	it("lands Portfolio after a failed read", async () => {
-		api.getProjectPortfolio.mockRejectedValue(new Error("Unavailable"));
-		await expect(prefetchWorkPortfolioRoute(client())).resolves.toBeUndefined();
-	});
-	it("releases Portfolio by its first-paint deadline when the read stalls", async () => {
-		vi.useFakeTimers();
-		try {
-			let rejectRead!: (error: Error) => void;
-			api.getProjectPortfolio.mockImplementation(
-				() =>
-					new Promise((_, reject) => {
-						rejectRead = reject;
-					}),
-			);
-			const routeLoad = prefetchWorkPortfolioRoute(client());
-			const resolved = expect(routeLoad).resolves.toBeUndefined();
-			await vi.advanceTimersByTimeAsync(OS_LOADER_FIRST_PAINT_DEADLINE_MS);
-			await resolved;
-			rejectRead(new Error("Late failure"));
-			await vi.advanceTimersByTimeAsync(0);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-	it("prefetches the bounded queue projection without per-item readiness fanout", async () => {
-		const queryClient = client();
-		await prefetchWorkQueueRoute(queryClient);
-		expect(
-			queryClient.getQueryData(workFleetQueryOptions().queryKey),
-		).toBeDefined();
-		expect(api.getControlTower).toHaveBeenCalledWith({}, expect.anything());
-		expect(api.listReadinessProjection).toHaveBeenCalledWith(
-			{ limit: 25 },
-			expect.anything(),
-		);
-		expect(api.listWorkItems).not.toHaveBeenCalled();
-		expect(api.getReadiness).not.toHaveBeenCalled();
-	});
-	it("starts queue and attention reads concurrently", async () => {
-		let resolveQueue!: (value: unknown) => void;
-		let resolveAttention!: (value: unknown) => void;
-		api.listReadinessProjection.mockImplementation(
-			() =>
-				new Promise((resolve) => {
-					resolveQueue = resolve;
-				}),
-		);
-		api.getControlTower.mockImplementation(
-			() =>
-				new Promise((resolve) => {
-					resolveAttention = resolve;
-				}),
-		);
-		const routeLoad = prefetchWorkQueueRoute(client());
-		expect(api.listReadinessProjection).toHaveBeenCalledTimes(1);
-		expect(api.getControlTower).toHaveBeenCalledTimes(1);
-		resolveQueue({ data: [] });
-		resolveAttention({ attention: { actions: [] } });
-		await expect(routeLoad).resolves.toBeUndefined();
-	});
-	it.each(["queue", "attention"] as const)(
-		"releases the route by its deadline when %s stalls and handles late rejection",
-		async (projection) => {
-			vi.useFakeTimers();
-			try {
-				let rejectRead!: (reason: Error) => void;
-				const stalledRead =
-					projection === "queue"
-						? api.listReadinessProjection
-						: api.getControlTower;
-				stalledRead.mockImplementation(
-					() =>
-						new Promise((_, reject) => {
-							rejectRead = reject;
-						}),
-				);
-				const routeLoad = prefetchWorkQueueRoute(client());
-				const resolved = expect(routeLoad).resolves.toBeUndefined();
-				await vi.advanceTimersByTimeAsync(OS_LOADER_FIRST_PAINT_DEADLINE_MS);
-				await resolved;
-				expect(api.listReadinessProjection).toHaveBeenCalledTimes(1);
-				expect(api.getControlTower).toHaveBeenCalledTimes(1);
-				rejectRead(new Error("Late projection failure"));
-				await vi.advanceTimersByTimeAsync(0);
-			} finally {
-				vi.useRealTimers();
-			}
-		},
-	);
-	it.each(["queue", "attention"] as const)(
-		"lands when %s fails and preserves the other projection cache",
-		async (projection) => {
-			const queryClient = client();
-			const failingRead =
-				projection === "queue"
-					? api.listReadinessProjection
-					: api.getControlTower;
-			failingRead.mockRejectedValue(new Error("Projection unavailable"));
-			await expect(
-				prefetchWorkQueueRoute(queryClient),
-			).resolves.toBeUndefined();
-			const successfulOptions =
-				projection === "queue"
-					? workFleetQueryOptions()
-					: workReadinessProjectionQueryOptions();
-			expect(
-				queryClient.getQueryData(successfulOptions.queryKey),
-			).toBeDefined();
-		},
-	);
 	it("validates Canvas workspace search and prefetches its shared query once", async () => {
 		const queryClient = client();
 
@@ -663,34 +438,6 @@ describe("list-route prefetchers", () => {
 		expect(
 			queryClient.getQueryData(workspacePreferencesQueryOptions().queryKey),
 		).toBeDefined();
-	});
-
-	it("warms each org-wide Work factory projection without Work Item fanout", async () => {
-		const queryClient = client();
-
-		await Promise.all([
-			prefetchWorkAttemptsRoute(queryClient),
-			prefetchWorkRecoveryRoute(queryClient),
-		]);
-
-		expect(
-			queryClient.getQueryData(workAttemptProjectionQueryOptions().queryKey),
-		).toBeDefined();
-		expect(
-			queryClient.getQueryData(workRecoveryProjectionQueryOptions().queryKey),
-		).toBeDefined();
-		expect(api.listAttemptProjection).toHaveBeenCalledWith(
-			{ limit: 100 },
-			expect.anything(),
-		);
-		expect(api.listRecoveryProjection).toHaveBeenCalledWith(
-			{ limit: 100 },
-			expect.anything(),
-		);
-		expect(api.listWorkItems).not.toHaveBeenCalled();
-		expect(api.listAttempts).not.toHaveBeenCalled();
-		expect(api.listEvidence).not.toHaveBeenCalled();
-		expect(api.getReadiness).not.toHaveBeenCalled();
 	});
 
 	it("warms the exact entry the outputs library reads", async () => {

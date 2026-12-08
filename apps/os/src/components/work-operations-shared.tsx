@@ -1,8 +1,4 @@
-import {
-	WorkListSkeleton,
-	WorkReadFailure,
-	WorkEmpty,
-} from "@/components/work-surface-primitives";
+import { WorkReadFailure } from "@/components/work-surface-primitives";
 import {
 	decisionCaptureSummary,
 	urgentReasons,
@@ -20,15 +16,6 @@ import { WorkInteractionDeliveryOverlaySchema } from "@tedix/api-contract/schema
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
-import { Link } from "@/components/kumo/link";
-import { Collection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
 import { Text } from "@/components/kumo/text";
 import { sentenceCase } from "@/lib/format";
@@ -37,7 +24,6 @@ import {
 	membersListQueryOptions,
 	tediRosterQueryOptions,
 	workExternalPrincipalsQueryOptions,
-	workReadinessProjectionQueryOptions,
 } from "@/lib/os-query-options";
 import { workPrincipalTooltip } from "@/lib/work-display";
 
@@ -184,113 +170,6 @@ export function OperationPicker({
 				</Combobox.List>
 			</Combobox.Content>
 		</Combobox>
-	);
-}
-
-export function ReadinessOverview({
-	selectedId = "",
-	onSelect,
-}: {
-	selectedId?: string;
-	onSelect?: (id: string) => void;
-}) {
-	const paging = useCursorPaging<{ at: string; id: string }>();
-	const query = useQuery(workReadinessProjectionQueryOptions(paging.cursor));
-	const rows = query.data?.data ?? [];
-	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>Ready to start or waiting</CardTitle>
-				<CardDescription>
-					Each Work Item with whether it can start now and, if not, what it is
-					waiting for. Looking at one here never starts it. The answer can
-					differ by who would do the work, and is checked again when work
-					starts.
-				</CardDescription>
-			</CardHeader>
-			<CardContent className="grid gap-3">
-				{query.isPending ? (
-					<WorkListSkeleton />
-				) : query.isError ? (
-					<WorkReadFailure
-						title="Readiness overview unavailable"
-						error={query.error}
-						onRetry={() => query.refetch({ cancelRefetch: false })}
-						retrying={query.isFetching}
-					/>
-				) : rows.length === 0 ? (
-					<WorkEmpty
-						title="Nothing to check yet"
-						description="Work Items appear here once someone adds them."
-					/>
-				) : (
-					<>
-						{onSelect && (
-							<OperationPicker
-								label="Choose a Work Item"
-								value={selectedId}
-								options={rows.map(({ workItem }) => ({
-									value: workItem.id,
-									label: workItem.title,
-								}))}
-								onSelect={onSelect}
-							/>
-						)}
-						<Collection appearance="inline" aria-label="Work readiness">
-							{rows.map(({ workItem, readiness }) => (
-								<li key={workItem.id} className="grid min-w-0 gap-2 py-3">
-									<div className="flex flex-wrap items-center gap-2">
-										{onSelect ? (
-											<Button
-												variant="ghost"
-												className="min-h-11 max-w-full justify-start whitespace-normal text-left"
-												onClick={() => onSelect(workItem.id)}
-											>
-												{workItem.title}
-											</Button>
-										) : (
-											<Link
-												href={`/work/items/${workItem.id}`}
-												className="min-h-11 py-3"
-											>
-												{workItem.title}
-											</Link>
-										)}
-										<Badge variant={readiness.ready ? "success" : "warning"}>
-											{sentenceCase(readiness.state)}
-										</Badge>
-									</div>
-									{readiness.gates
-										.filter(
-											(gate) =>
-												gate.gate === "attempt" || gate.evaluation !== "passed",
-										)
-										.map((gate) => (
-											<Text
-												key={gate.gate}
-												as="p"
-												role="label"
-												tone="secondary"
-											>
-												{sentenceCase(gate.gate)}: {gate.detail}
-											</Text>
-										))}
-								</li>
-							))}
-						</Collection>
-					</>
-				)}
-				<PageControls
-					hasPrevious={paging.hasPrevious}
-					hasNext={Boolean(query.data?.hasMore && query.data.nextCursor)}
-					onPrevious={paging.reset}
-					onBack={paging.previous}
-					onNext={() => {
-						if (query.data?.nextCursor) paging.next(query.data.nextCursor);
-					}}
-				/>
-			</CardContent>
-		</Card>
 	);
 }
 

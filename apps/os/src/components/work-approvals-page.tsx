@@ -70,7 +70,6 @@ import {
 	osQueryKeys,
 	workApprovalsQueryOptions,
 	workItemsAwaitingMyApprovalQueryOptions,
-	workFleetQueryOptions,
 	workItemReadinessQueryOptions,
 	workSchedulerQueryOptions,
 } from "@/lib/os-query-options";
@@ -812,9 +811,6 @@ function useWorkStartDecision() {
 				client.invalidateQueries({
 					queryKey: workSchedulerQueryOptions().queryKey,
 				}),
-				client.invalidateQueries({
-					queryKey: workFleetQueryOptions().queryKey,
-				}),
 			]);
 		},
 	});
@@ -979,9 +975,6 @@ function WorkStartHistory() {
 				}),
 				client.invalidateQueries({
 					queryKey: workSchedulerQueryOptions().queryKey,
-				}),
-				client.invalidateQueries({
-					queryKey: workFleetQueryOptions().queryKey,
 				}),
 			]);
 		},

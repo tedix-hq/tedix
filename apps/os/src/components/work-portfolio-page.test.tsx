@@ -356,7 +356,7 @@ describe("Projects list model", () => {
 
 	it("links cross-org entries to that organization's Projects", () => {
 		expect(crossOrgPortfolioUrl("acme-demo")).toBe(
-			"https://acme-demo.os.tedix.dev/work/portfolio",
+			"https://acme-demo.os.tedix.dev/work?tab=planned&plan=projects",
 		);
 		expect(crossOrgPortfolioUrl("not a slug")).toBeNull();
 	});
@@ -591,9 +591,11 @@ describe("PortfolioApp", () => {
 		expect(placeholder.textContent).not.toContain("No records yet");
 		expect(placeholder.textContent).toContain("No tasks yet");
 		expect(placeholder.textContent).toContain("in acme-demo");
-		expect(doc.body.innerHTML).toContain(
-			"https://acme-demo.os.tedix.dev/work/portfolio",
-		);
+		expect(
+			placeholder
+				.querySelector('a[href*="acme-demo.os.tedix.dev"]')
+				?.getAttribute("href"),
+		).toBe("https://acme-demo.os.tedix.dev/work?tab=planned&plan=projects");
 	});
 
 	it("names the owner and never prints a raw id", () => {

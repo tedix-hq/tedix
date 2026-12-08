@@ -29,17 +29,6 @@ export type CreditNotice = BillingCredits["notices"][number];
 export type CreditNoticeThreshold = CreditNotice["threshold"];
 export type CreditPayAsYouGo = BillingCredits["payAsYouGo"];
 
-export const USAGE_ACTIVITIES = [
-	{ name: "AI replies", breakdownKey: "ai", dailyKey: "aiPercent" },
-	{ name: "Tool runs", breakdownKey: "toolRuns", dailyKey: "toolRunPercent" },
-	{ name: "Service calls", breakdownKey: "services", dailyKey: "toolPercent" },
-] as const;
-
-export function formatChartShare(percent: number): string {
-	if (percent > 0 && percent < 0.1) return `<${formatPercentPoints(0.1)}`;
-	return formatPercentPoints(percent);
-}
-
 /** Credits a euro amount buys, rounded down: €0.50 in micros → 50. */
 export function microsToCredits(micros: number): number {
 	return Math.floor(micros / CREDIT_VALUE_MICROS);

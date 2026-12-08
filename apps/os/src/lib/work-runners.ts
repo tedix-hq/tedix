@@ -5,7 +5,7 @@ import type {
 import type { WorkAttemptProjectionSchema } from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type * as z from "zod";
-import { sentenceCase, formatPercentPoints } from "@/lib/format";
+import { sentenceCase } from "@/lib/format";
 import { workActorReference } from "@/lib/work-actor";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 
@@ -1034,25 +1034,6 @@ function parseQuotaWindowRecord(
 		resetAt,
 		...(detail ? { detail } : {}),
 	};
-}
-
-export function quotaBadgeVariant(
-	remainingPercent: number | null,
-): "secondary" | "warning" | "error" {
-	if (remainingPercent === null) return "secondary";
-	if (remainingPercent <= 5) return "error";
-	if (remainingPercent <= 20) return "warning";
-	return "secondary";
-}
-
-export function formatQuotaWindowBadge(window: RunnerQuotaWindow): string {
-	if (window.remainingPercent !== null) {
-		return `${window.name}: ${formatPercentPoints(window.remainingPercent)} left`;
-	}
-	if (window.detail) {
-		return `${window.name}: ${window.detail}`;
-	}
-	return window.name;
 }
 
 export function runnerQuotaSummary(

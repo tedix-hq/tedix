@@ -31,7 +31,6 @@ import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences } from "@/lib/format";
 import {
 	osQueryKeys,
-	workFleetQueryOptions,
 	workResourcePoolsQueryOptions,
 	workSchedulerQueryOptions,
 } from "@/lib/os-query-options";
@@ -186,9 +185,6 @@ export function ComputerLimitsPage({
 				client.invalidateQueries({ queryKey: osQueryKeys.workResourcePools() }),
 				client.invalidateQueries({
 					queryKey: workSchedulerQueryOptions().queryKey,
-				}),
-				client.invalidateQueries({
-					queryKey: workFleetQueryOptions().queryKey,
 				}),
 			]);
 		},

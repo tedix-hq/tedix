@@ -59,7 +59,6 @@ import {
 	osQuery,
 	osQueryKeys,
 	workAttentionQueryOptions,
-	workFleetQueryOptions,
 	workSchedulerQueryOptions,
 	workInteractionDetailQueryOptions,
 } from "@/lib/os-query-options";
@@ -198,7 +197,6 @@ export function WorkInteractionDecisionCard({
 			client.invalidateQueries({
 				queryKey: osQuery.workItems.key({ type: "query" }),
 			}),
-			client.invalidateQueries({ queryKey: workFleetQueryOptions().queryKey }),
 			client.invalidateQueries(workAttentionQueryOptions()),
 			client.invalidateQueries({
 				queryKey: osQueryKeys.agentSessionRequests(),

@@ -12,8 +12,6 @@ import {
 	osQueryKeys,
 	osSharesQueryOptions,
 	outputDetailQueryOptions,
-	workAttemptProjectionQueryOptions,
-	workRecoveryProjectionQueryOptions,
 	workReadinessProjectionQueryOptions,
 	workEvidencePreviewQueryOptions,
 	userPreferencesQueryOptions,
@@ -262,18 +260,6 @@ describe("canonical OS Query definitions", () => {
 		);
 	});
 
-	it("keeps each org-wide Work factory projection in its own generated key", () => {
-		const readiness = workReadinessProjectionQueryOptions().queryKey;
-		const attempts = workAttemptProjectionQueryOptions().queryKey;
-		const recovery = workRecoveryProjectionQueryOptions().queryKey;
-
-		expect(readiness).not.toEqual(attempts);
-		expect(attempts).not.toEqual(recovery);
-		expect(JSON.stringify(attempts)).toContain('"limit":100');
-		expect(JSON.stringify(recovery)).toContain('"limit":100');
-		expect(JSON.stringify(readiness)).toContain('"limit":25');
-	});
-
 	it("keys evidence previews by exact Work and evidence identity", () => {
 		const first = workEvidencePreviewQueryOptions(ORG, APP).queryKey;
 		const second = workEvidencePreviewQueryOptions(
@@ -292,28 +278,6 @@ describe("canonical OS Query definitions", () => {
 		expect(workReadinessProjectionQueryOptions().queryKey).not.toEqual(
 			workReadinessProjectionQueryOptions(cursor).queryKey,
 		);
-	});
-
-	it("keys every Work factory continuation separately from its bounded first page", () => {
-		const cursor = {
-			at: "2026-08-20T00:00:00.000Z",
-			id: "11111111-1111-4111-8111-111111111111",
-		};
-		const continuations = [
-			[
-				workAttemptProjectionQueryOptions().queryKey,
-				workAttemptProjectionQueryOptions(cursor).queryKey,
-			],
-			[
-				workRecoveryProjectionQueryOptions().queryKey,
-				workRecoveryProjectionQueryOptions(cursor).queryKey,
-			],
-		] as const;
-
-		for (const [first, next] of continuations) {
-			expect(next).not.toEqual(first);
-			expect(JSON.stringify(next)).toContain(cursor.id);
-		}
 	});
 });
 

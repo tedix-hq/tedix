@@ -88,7 +88,6 @@ export const SKILL_SCHEDULES_LIMIT = 200;
 export const WORKFLOW_DEFINITIONS_LIMIT = 50;
 export const MEMBERS_PAGE_SIZE = 25;
 export const API_KEYS_PAGE_SIZE = 25;
-export const WORK_FACTORY_PROJECTION_LIMIT = 100;
 export const GOALS_PAGE_LIMIT = 100;
 /** One month of runway to rotate a credential before it expires or goes overdue. */
 export const EXPIRING_API_KEYS_WINDOW_DAYS = 30;
@@ -953,27 +952,6 @@ export const workEvidencePreviewQueryOptions = (
 ) =>
 	osQuery.workItems.previewEvidence.queryOptions({ input: { id, evidenceId } });
 
-export type WorkActivityView = "active" | "history";
-
-export const workAttemptProjectionQueryOptions = (
-	cursor?: WorkFactoryCursor,
-	view?: WorkActivityView,
-) =>
-	osQuery.workItems.listAttemptProjection.queryOptions({
-		input: {
-			limit: WORK_FACTORY_PROJECTION_LIMIT,
-			...(view
-				? {
-						runtimeStates:
-							view === "history"
-								? ["finished", "failed", "expired", "cancelled"]
-								: ["queued", "running", "waiting", "retrying"],
-					}
-				: {}),
-			...(cursor ? { cursor } : {}),
-		},
-	});
-
 export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 	osQuery.workItems.listAttemptProjection.queryOptions({
 		input: {
@@ -982,16 +960,6 @@ export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 			limit: 100,
 		},
 		refetchInterval: 30_000,
-	});
-
-export const workRecoveryProjectionQueryOptions = (
-	cursor?: WorkFactoryCursor,
-) =>
-	osQuery.workItems.listRecoveryProjection.queryOptions({
-		input: {
-			limit: WORK_FACTORY_PROJECTION_LIMIT,
-			...(cursor ? { cursor } : {}),
-		},
 	});
 
 export const workItemEventsQueryOptions = (id: string) =>
@@ -1062,14 +1030,6 @@ export const workCaseDetailQueryOptions = (
 			itemLimit: 50,
 			...(itemCursor ? { itemCursor } : {}),
 		},
-	});
-
-export const projectHealthJudgmentsQueryOptions = (
-	projectId: string,
-	limit = 20,
-) =>
-	osQuery.projects.listHealthJudgments.queryOptions({
-		input: { id: projectId, limit },
 	});
 
 export const workApprovalsQueryOptions = (cursor?: {
@@ -1219,9 +1179,6 @@ export const workInteractionDetailQueryOptions = (
 			...(responseCursor ? { responseCursor } : {}),
 		},
 	});
-
-export const workFleetQueryOptions = () =>
-	osQuery.workFleet.getControlTower.queryOptions({ input: {} });
 
 export const dispatcherHealthQueryOptions = () =>
 	osQuery.dispatcherHealth.list.queryOptions({});

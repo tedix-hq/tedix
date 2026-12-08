@@ -39,7 +39,6 @@ import { formatNumber, formatUsdMicros, sentenceCase } from "@/lib/format";
 import {
 	osQueryKeys,
 	workBudgetEnvelopesQueryOptions,
-	workFleetQueryOptions,
 	workItemDetailQueryOptions,
 	workSchedulerQueryOptions,
 } from "@/lib/os-query-options";
@@ -157,9 +156,6 @@ export function UsageBudgets() {
 				}),
 				client.invalidateQueries({
 					queryKey: workSchedulerQueryOptions().queryKey,
-				}),
-				client.invalidateQueries({
-					queryKey: workFleetQueryOptions().queryKey,
 				}),
 			]);
 		},

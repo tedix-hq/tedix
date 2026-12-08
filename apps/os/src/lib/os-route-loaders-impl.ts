@@ -60,12 +60,10 @@ import {
 	modelCatalogQueryOptions,
 	latestGrowthSnapshotQueryOptions,
 	operationalContextQueryOptions,
-	pendingApprovalsQueryOptions,
 	organizationDetailQueryOptions,
 	organizationFeaturesQueryOptions,
 	outputDetailQueryOptions,
 	runtimeEventsQueryOptions,
-	projectPortfolioQueryOptions,
 	SKILL_CATALOG_LIMIT,
 	skillCatalogQueryOptions,
 	installedAppEligibilityQueryOptions,
@@ -93,15 +91,8 @@ import {
 	workflowDefinitionsQueryOptions,
 	WORKFLOW_DEFINITIONS_LIMIT,
 	workGraphItemsQueryOptions,
-	workAttemptProjectionQueryOptions,
 	workItemRelationsQueryOptions,
-	workRecoveryProjectionQueryOptions,
-	workReadinessProjectionQueryOptions,
-	workApprovalsQueryOptions,
-	workCaseListQueryOptions,
-	workFleetQueryOptions,
 	dispatcherHealthQueryOptions,
-	workPendingApprovalsQueryOptions,
 	sidebarAppQueryOptions,
 	workResourcePoolsQueryOptions,
 	workRunnerAttemptsQueryOptions,
@@ -723,51 +714,6 @@ export async function prefetchSkillSourceRoute(
 	await queryClient
 		.ensureQueryData(skillRunsQueryOptions(skillId))
 		.catch(() => undefined);
-}
-
-const WORK_ROUTE_LIMIT = 100;
-
-export async function prefetchWorkQueueRoute(queryClient: QueryClient) {
-	await withFirstPaintDeadline(
-		Promise.allSettled([
-			queryClient.ensureQueryData(workReadinessProjectionQueryOptions()),
-			queryClient.ensureQueryData(workFleetQueryOptions()),
-		]),
-	);
-}
-
-export async function prefetchWorkPortfolioRoute(queryClient: QueryClient) {
-	await withFirstPaintDeadline(
-		queryClient
-			.ensureQueryData(projectPortfolioQueryOptions())
-			.catch(() => undefined),
-	);
-}
-
-export async function prefetchWorkAttemptsRoute(queryClient: QueryClient) {
-	await queryClient
-		.ensureQueryData(workAttemptProjectionQueryOptions())
-		.catch(() => undefined);
-}
-
-export async function prefetchWorkRecoveryRoute(queryClient: QueryClient) {
-	await queryClient
-		.ensureQueryData(workRecoveryProjectionQueryOptions())
-		.catch(() => undefined);
-}
-
-export async function prefetchWorkCasesRoute(queryClient: QueryClient) {
-	await queryClient
-		.ensureQueryData(workCaseListQueryOptions())
-		.catch(() => undefined);
-}
-
-export async function prefetchWorkApprovalsRoute(queryClient: QueryClient) {
-	await Promise.allSettled([
-		queryClient.ensureQueryData(pendingApprovalsQueryOptions()),
-		queryClient.ensureQueryData(workPendingApprovalsQueryOptions()),
-		queryClient.ensureQueryData(workApprovalsQueryOptions()),
-	]);
 }
 
 /** The sidebar page opens on the organization's app, then the section it shows. */

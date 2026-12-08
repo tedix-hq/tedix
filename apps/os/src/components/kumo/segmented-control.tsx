@@ -45,11 +45,6 @@ type SegmentedControlProps<Value extends string> = {
 	| { iconOnly: true; options: readonly IconSegmentedOption<Value>[] }
 );
 
-const USAGE_PERIOD_OPTIONS = ["24h", "7d", "30d"].map((value) => ({
-	value,
-	label: value,
-})) as readonly SegmentedOption<"24h" | "7d" | "30d">[];
-
 /*
  * A row of buttons is not a choice control. Base UI's ToggleGroup (re-exported
  * by Kumo as `primitives/toggle-group`) keeps the pressed-button presentation
@@ -161,4 +156,4 @@ function SegmentedControl<Value extends string>({
 	);
 }
 
-export { SegmentedControl, type SegmentedOption, USAGE_PERIOD_OPTIONS };
+export { SegmentedControl, type SegmentedOption };

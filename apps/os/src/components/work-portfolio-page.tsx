@@ -62,6 +62,7 @@ import {
 	projectTargetLabel,
 } from "@/lib/project-target-date";
 import { normalizeD1Timestamp } from "@/lib/time";
+import { workHref } from "@/lib/work-home-search";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { buildSurfaceUrl } from "@tedix/tenant-directory";
@@ -242,7 +243,7 @@ const HEALTH_VARIANT = {
 } as const;
 
 /**
- * The same Portfolio on another organization's OS (`https://<slug>.os.tedix.dev`),
+ * The Projects tab on another organization's OS (`https://<slug>.os.tedix.dev`),
  * on the platform domain this OS runs under. Null when the slug is not a valid
  * tenant hostname label.
  */
@@ -260,7 +261,7 @@ export function crossOrgPortfolioUrl(slug: string): string | null {
 	);
 	if (!origin) return null;
 	try {
-		const url = new URL("/work/portfolio", origin);
+		const url = new URL(workHref({ tab: "planned", plan: "projects" }), origin);
 		return resolveOsTenant(url.hostname).kind === "tenant"
 			? url.toString()
 			: null;

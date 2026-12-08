@@ -12,7 +12,6 @@ vi.mock("@/lib/api", () => ({
 		workItems: { listEvidence: vi.fn(), previewEvidence: vi.fn() },
 		learningFeedback: { model: vi.fn() },
 		workScheduler: { listReady: vi.fn() },
-		workFleet: { getControlTower: vi.fn() },
 		workAgentSessions: { attention: vi.fn(), listRequests: vi.fn() },
 		workInteractions: {
 			get: vi.fn(),

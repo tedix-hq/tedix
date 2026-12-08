@@ -16,34 +16,6 @@ export function requireUuidRouteParam(value: string): string {
 	return value;
 }
 
-export function requireRunRouteParam(value: string): string {
-	if (value.length === 0 || value.length > 256 || value.trim() !== value) {
-		throw notFound();
-	}
-	return value;
-}
-
-export const OS_LOADER_FIRST_PAINT_DEADLINE_MS = 4_000;
-
-export function withFirstPaintDeadline<T>(
-	read: Promise<T>,
-	deadlineMs: number = OS_LOADER_FIRST_PAINT_DEADLINE_MS,
-): Promise<T | undefined> {
-	return new Promise<T | undefined>((resolve) => {
-		const timer = setTimeout(() => resolve(undefined), deadlineMs);
-		read.then(
-			(value) => {
-				clearTimeout(timer);
-				resolve(value);
-			},
-			() => {
-				clearTimeout(timer);
-				resolve(undefined);
-			},
-		);
-	});
-}
-
 type Loaders = typeof import("./os-route-loaders-impl");
 type LoaderName = {
 	[K in keyof Loaders]: K extends `prefetch${string}Route` ? K : never;
@@ -119,21 +91,6 @@ export const prefetchSkillSettingsRoute = demandLoaded(
 export const prefetchSkillSourceRoute = demandLoaded(
 	"prefetchSkillSourceRoute",
 );
-export const prefetchWorkQueueRoute = demandLoaded("prefetchWorkQueueRoute");
-export const prefetchWorkPortfolioRoute = demandLoaded(
-	"prefetchWorkPortfolioRoute",
-);
-export const prefetchWorkAttemptsRoute = demandLoaded(
-	"prefetchWorkAttemptsRoute",
-);
-export const prefetchWorkRecoveryRoute = demandLoaded(
-	"prefetchWorkRecoveryRoute",
-);
-export const prefetchWorkCasesRoute = demandLoaded("prefetchWorkCasesRoute");
-export const prefetchWorkApprovalsRoute = demandLoaded(
-	"prefetchWorkApprovalsRoute",
-);
-
 export const prefetchSidebarAppRoute = demandLoaded("prefetchSidebarAppRoute");
 export const prefetchCatalogRoute = demandLoaded("prefetchCatalogRoute");
 export const prefetchCatalogDetailRoute = demandLoaded(

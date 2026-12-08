@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vite-plus/test";
 import { osApi } from "@/lib/api";
+import { osQuery, workItemReadinessQueryOptions } from "@/lib/os-query-options";
 import { WorkApprovalDecisionCard } from "./work-approval-decision-card";
 import type { WorkDecisionCard } from "./work-decision-card";
 import { CardFaceContext } from "@/components/deck-presentation-context";
@@ -15,7 +16,6 @@ vi.mock("@/lib/api", () => ({
 		learningFeedback: { model: vi.fn() },
 		workItems: { getReadiness: vi.fn() },
 		workScheduler: { listReady: vi.fn() },
-		workFleet: { getControlTower: vi.fn() },
 	},
 }));
 vi.mock("./work-decision-card", () => ({
@@ -105,7 +105,14 @@ it("requires a reason and sends the exact proposal version through the existing 
 			decision: "approved",
 			rationale: "The evidence supports this scope.",
 		});
-		expect(invalidate).toHaveBeenCalledTimes(5);
+		expect(invalidate).toHaveBeenCalledWith({
+			queryKey: osQuery.workApprovals.key(),
+		});
+		expect(invalidate).toHaveBeenCalledWith(
+			expect.objectContaining({
+				queryKey: workItemReadinessQueryOptions(row.workItem.id).queryKey,
+			}),
+		);
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();

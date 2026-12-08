@@ -51,8 +51,6 @@ import {
 	workReminders,
 } from "@/lib/work-detail";
 import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
-import { FormSelect } from "@/components/forms/form-select";
-import { FormTextarea } from "@/components/forms/form-textarea";
 import { Link } from "@/components/kumo/link";
 import {
 	Alert,
@@ -76,8 +74,6 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
-import { FormField } from "@/components/kumo/forms/form-field";
-import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
 	Collection,
 	Page,
@@ -91,7 +87,6 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
-import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import {
 	Table,
@@ -102,7 +97,6 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { useWorkItemWebMcpTools } from "@/components/work-item-webmcp-tools";
-import { WorkProjectContributors } from "@/components/work-project-contributors";
 import { ProjectTargetDate } from "@/components/project-target-date";
 import {
 	isProjectOverdue,
@@ -120,15 +114,11 @@ import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	osQuery,
-	projectDetailQueryOptions,
-	projectRollupQueryOptions,
-	projectHealthJudgmentsQueryOptions,
 	workItemAttemptsQueryOptions,
 	workItemDetailQueryOptions,
 	workItemEventsQueryOptions,
 	workItemEvidenceQueryOptions,
 	workEvidencePreviewQueryOptions,
-	workItemListQueryOptions,
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
 	workItemRelationsQueryOptions,
@@ -146,7 +136,6 @@ import {
 	useWorkPrincipalNames,
 } from "./work-operations-shared";
 
-const WORK_LIST_LIMIT = 100;
 const PROJECTION_FAILURE_FALLBACK =
 	"This list could not be loaded. Try again; if it keeps failing, ask an administrator to check the service status.";
 
@@ -1214,180 +1203,6 @@ export function ProjectSummary({
 				/>
 			) : null}
 		</MetricGrid>
-	);
-}
-
-const projectHealthSchema = z.object({
-	health: z.enum(["on_track", "at_risk", "off_track", "paused"]),
-	summary: z.string().trim().min(1, "Enter an evidence-based rationale."),
-});
-
-export function WorkProjectPage({ projectId }: { projectId: string }) {
-	const queryClient = useQueryClient();
-	const project = useQuery(projectDetailQueryOptions(projectId));
-	const rollup = useQuery(projectRollupQueryOptions(projectId));
-	const health = useQuery(projectHealthJudgmentsQueryOptions(projectId));
-	const items = useQuery(
-		workItemListQueryOptions({ projectId, limit: WORK_LIST_LIMIT }),
-	);
-	const principalNames = useWorkPrincipalNames(items.data?.data[0]?.orgId);
-	const recordHealth = useMutation({
-		mutationFn: (value: z.output<typeof projectHealthSchema>) =>
-			osApi.projects.recordHealthJudgment({
-				id: projectId,
-				health: value.health,
-				summary: value.summary,
-			}),
-		onSuccess: async () => {
-			healthForm.reset();
-			await queryClient.invalidateQueries({
-				queryKey: projectHealthJudgmentsQueryOptions(projectId).queryKey,
-			});
-		},
-	});
-	const healthForm = useZodForm({
-		schema: projectHealthSchema,
-		defaultValues: { health: "on_track", summary: "" },
-		validateOn: "submit",
-		onSubmit: ({ value }) => recordHealth.mutate(value),
-	});
-	if ([project, rollup, items, health].some((query) => query.isPending))
-		return (
-			<Page width="full">
-				<WorkListSkeleton />
-			</Page>
-		);
-	if (project.isError || !project.data)
-		return (
-			<Page width="full">
-				<WorkReadFailure
-					fallback={PROJECTION_FAILURE_FALLBACK}
-					title="Project unavailable"
-					error={project.error}
-					onRetry={() => project.refetch({ cancelRefetch: false })}
-					retrying={project.isFetching}
-				/>
-			</Page>
-		);
-	if (health.isError)
-		return (
-			<Page width="full">
-				<WorkReadFailure
-					fallback={PROJECTION_FAILURE_FALLBACK}
-					title="Project health unavailable"
-					error={health.error}
-					onRetry={() => health.refetch({ cancelRefetch: false })}
-					retrying={health.isFetching}
-				/>
-			</Page>
-		);
-	return (
-		<Page width="full">
-			<WorkPageHeader
-				title={project.data.name}
-				description={`${project.data.key} · ${
-					project.data.objective
-						? `${OS_COPY.work.objective}: ${project.data.objective.title}`
-						: "No goal yet"
-				}`}
-			/>
-			<ProjectBrief description={project.data.description} />
-			<ProjectSummary
-				status={project.data.status}
-				progress={rollup.data}
-				targetDate={project.data.targetDate}
-				projectId={projectId}
-			/>
-			<WorkProjectContributors projectId={projectId} />
-			<Card>
-				<CardHeader>
-					<CardTitle>Accountable health</CardTitle>
-					<CardDescription>
-						A record of how the accountable person judges this project. A
-						finished task does not replace that judgment.
-					</CardDescription>
-				</CardHeader>
-				<CardContent className="grid gap-3">
-					<form
-						className="grid gap-3"
-						onSubmit={(event) => {
-							event.preventDefault();
-							void healthForm.handleSubmit();
-						}}
-					>
-						<FormField form={healthForm} name="health" label="Health judgment">
-							{(field, meta) => (
-								<FormSelect field={field} {...meta}>
-									<SelectItem value="on_track">On track</SelectItem>
-									<SelectItem value="at_risk">At risk</SelectItem>
-									<SelectItem value="off_track">Off track</SelectItem>
-									<SelectItem value="paused">Paused</SelectItem>
-								</FormSelect>
-							)}
-						</FormField>
-						<FormField
-							form={healthForm}
-							name="summary"
-							label="Health rationale"
-						>
-							{(field, meta) => (
-								<FormTextarea
-									field={field}
-									{...meta}
-									placeholder="Evidence-based health rationale"
-								/>
-							)}
-						</FormField>
-						<Button type="submit" disabled={recordHealth.isPending}>
-							Record judgment
-						</Button>
-					</form>
-					{recordHealth.error ? (
-						<WorkReadFailure
-							fallback={PROJECTION_FAILURE_FALLBACK}
-							title={(recordHealth.error as Error).message}
-						/>
-					) : null}
-					<ul className="m-0 grid gap-2 pl-5">
-						{health.data?.map((judgment) => (
-							<li key={judgment.id}>
-								<Badge
-									variant={
-										judgment.health === "on_track"
-											? "success"
-											: judgment.health === "off_track"
-												? "error"
-												: "warning"
-									}
-								>
-									{sentenceCase(judgment.health)}
-								</Badge>{" "}
-								{judgment.summary}
-							</li>
-						))}
-					</ul>
-				</CardContent>
-			</Card>
-			{items.isError ? (
-				<WorkReadFailure
-					fallback={PROJECTION_FAILURE_FALLBACK}
-					title="Project work unavailable"
-					error={items.error}
-					onRetry={() => items.refetch({ cancelRefetch: false })}
-					retrying={items.isFetching}
-				/>
-			) : items.data?.data.length ? (
-				<WorkItemsTable
-					items={items.data.data}
-					principalNames={principalNames}
-				/>
-			) : (
-				<WorkEmpty
-					title="No work in this project"
-					description="This project has no tasks yet. Add a task when an outcome is ready to be worked on."
-				/>
-			)}
-		</Page>
 	);
 }
 

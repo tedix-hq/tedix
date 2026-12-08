@@ -22,7 +22,6 @@ import {
 	osQuery,
 	workItemReadinessQueryOptions,
 	workSchedulerQueryOptions,
-	workFleetQueryOptions,
 } from "@/lib/os-query-options";
 import { OS_COPY } from "@/shared/os-copy";
 
@@ -172,7 +171,6 @@ export function WorkApprovalDecisionCard({
 							workItemReadinessQueryOptions(row.workItem.id),
 						),
 						client.invalidateQueries(workSchedulerQueryOptions()),
-						client.invalidateQueries(workFleetQueryOptions()),
 					]);
 				return { learningClientEventId: `work-approval:${result.decision.id}` };
 			}}

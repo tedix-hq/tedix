@@ -59,7 +59,6 @@ import {
 	projectPortfolioQueryOptions,
 	workCaseDetailQueryOptions,
 	workCaseListQueryOptions,
-	workFleetQueryOptions,
 	workItemDetailQueryOptions,
 	workItemListQueryOptions,
 	osQueryKeys,
@@ -444,12 +443,9 @@ export function WorkCasesPage() {
 						onCreated={async () => {
 							setCaseFormOpen(false);
 							paging.reset();
-							await Promise.all([
-								client.invalidateQueries({ queryKey: osQueryKeys.workCases() }),
-								client.invalidateQueries({
-									queryKey: workFleetQueryOptions().queryKey,
-								}),
-							]);
+							await client.invalidateQueries({
+								queryKey: osQueryKeys.workCases(),
+							});
 						}}
 					/>
 				</PageSection>
@@ -641,7 +637,6 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 				queryKey: workCaseDetailQueryOptions(caseId).queryKey,
 			}),
 			client.invalidateQueries({ queryKey: osQueryKeys.workCases() }),
-			client.invalidateQueries({ queryKey: workFleetQueryOptions().queryKey }),
 		]);
 	const update = useMutation({
 		mutationFn: (stage: (typeof CASE_STAGES)[number]) => {

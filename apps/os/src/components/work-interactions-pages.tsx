@@ -52,7 +52,6 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import {
-	workFleetQueryOptions,
 	workInteractionDetailQueryOptions,
 	workInteractionsQueryOptions,
 	workItemReadinessQueryOptions,
@@ -393,9 +392,6 @@ export function WorkInteractionsPage({
 				client.invalidateQueries({ queryKey: osQueryKeys.workInteractions() }),
 				client.invalidateQueries({
 					queryKey: workSchedulerQueryOptions().queryKey,
-				}),
-				client.invalidateQueries({
-					queryKey: workFleetQueryOptions().queryKey,
 				}),
 				...(value.contextType === "work_item"
 					? [

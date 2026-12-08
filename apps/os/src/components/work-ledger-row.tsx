@@ -1,4 +1,4 @@
-import { Fragment, type ComponentProps, type ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Text } from "@/components/kumo/text";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
@@ -68,25 +68,5 @@ export function LedgerRow({
 			</div>
 			{actions ? <div className="shrink-0 flex gap-2">{actions}</div> : null}
 		</li>
-	);
-}
-
-export function LedgerRowMeta({
-	items,
-}: {
-	items: readonly { term: string; value: ReactNode }[];
-}) {
-	return (
-		<dl className="m-0 flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5 text-kumo-subtle type-tedix-label">
-			{items.map(({ term, value }, index) => (
-				<Fragment key={term}>
-					{index > 0 ? <span aria-hidden="true">·</span> : null}
-					<div className="min-w-0">
-						<dt className="sr-only">{term}</dt>
-						<dd className="m-0">{value}</dd>
-					</div>
-				</Fragment>
-			))}
-		</dl>
 	);
 }
