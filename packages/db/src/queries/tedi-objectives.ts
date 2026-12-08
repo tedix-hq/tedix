@@ -34,9 +34,13 @@ function objectiveColumns(db: DbQueryClient) {
 // Types — Objectives
 // ============================================================================
 
-export interface CreateObjectiveParams {
+type ObjectiveOwner = Pick<
+	TediObjective,
+	"accountableOwnerType" | "accountableOwnerId"
+>;
+
+export type CreateObjectiveParams = {
 	id: string;
-	tediId: string;
 	orgId: string;
 	purposeCharterId?: string | null;
 	title: string;
@@ -50,7 +54,10 @@ export interface CreateObjectiveParams {
 	gateConfig?: Record<string, JsonValue>;
 	budgetConfig?: Record<string, JsonValue>;
 	createdAt: string;
-}
+} & (
+	| ({ tediId?: string } & ObjectiveOwner)
+	| { tediId: string; accountableOwnerType?: never; accountableOwnerId?: never }
+);
 
 export interface ListObjectivesOptions {
 	orgId?: string;
@@ -63,6 +70,7 @@ export interface ListObjectivesOptions {
 }
 
 export interface UpdateObjectiveParams {
+	owner?: ObjectiveOwner;
 	purposeCharterId?: string | null;
 	title?: string;
 	description?: string;
@@ -142,12 +150,18 @@ export function topActiveObjectiveQuery(db: DbQueryClient, orgId: string) {
 export async function getObjectiveById(
 	db: DbQueryClient,
 	id: string,
+	orgId?: string,
 ): Promise<TediObjective | undefined> {
 	const tediObjectives = coreTable(db, d1TediObjectives);
 	const results = await db
 		.select(objectiveColumns(db))
 		.from(tediObjectives)
-		.where(eq(tediObjectives.id, id));
+		.where(
+			and(
+				eq(tediObjectives.id, id),
+				orgId === undefined ? undefined : eq(tediObjectives.orgId, orgId),
+			),
+		);
 	return results[0];
 }
 
@@ -211,7 +225,9 @@ export async function createObjective(
 		.insert(tediObjectives)
 		.values({
 			id: data.id,
-			tediId: data.tediId,
+			tediId: data.tediId ?? null,
+			accountableOwnerType: data.accountableOwnerType ?? "tedi",
+			accountableOwnerId: data.accountableOwnerId ?? data.tediId,
 			orgId: data.orgId,
 			purposeCharterId: purposeCharter?.id ?? null,
 			title: data.title,
@@ -237,6 +253,10 @@ export async function updateObjective(
 ): Promise<TediObjective | undefined> {
 	const tediObjectives = coreTable(db, d1TediObjectives);
 	const set: Record<string, unknown> = { updatedAt: params.updatedAt };
+	if (params.owner) {
+		set.accountableOwnerType = params.owner.accountableOwnerType;
+		set.accountableOwnerId = params.owner.accountableOwnerId;
+	}
 	if (params.purposeCharterId !== undefined) {
 		set.purposeCharterId = params.purposeCharterId;
 	}

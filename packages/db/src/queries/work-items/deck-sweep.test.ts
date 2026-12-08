@@ -119,7 +119,7 @@ it("resolves the objective each Work item serves, own before project", async () 
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	const db = createDbQueryClient(createD1Facade(sqlite));
 	const objective = sqlite.prepare(
-		"INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at) VALUES(?,?,?,?,?,?,?)",
+		"INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,?,'tedi','t')",
 	);
 	objective.run(
 		"grow",

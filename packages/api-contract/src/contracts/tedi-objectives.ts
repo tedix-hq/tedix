@@ -139,9 +139,17 @@ export function parseGateConfig(
 	}
 }
 
+const ObjectiveOwnerTypeSchema = z.enum(["user", "tedi", "team"]);
+const ObjectiveOwnerInput = {
+	accountableOwnerType: ObjectiveOwnerTypeSchema.optional(),
+	accountableOwnerId: z.string().trim().min(1).max(200).optional(),
+};
+
 export const ObjectiveSchema = z.object({
 	id: z.string(),
-	tediId: z.string(),
+	tediId: z.string().nullable(),
+	accountableOwnerType: ObjectiveOwnerTypeSchema,
+	accountableOwnerId: z.string(),
 	orgId: z.string(),
 	purposeCharterId: z.uuid().nullable(),
 	title: z.string(),
@@ -188,14 +196,15 @@ export const tediObjectivesContract = oc
 				path: "" as `/${string}`,
 				summary: "Create goal (objective)",
 				description:
-					"Create a mission directive for a tedi. Available to authenticated operators and internal tedis.",
+					"Create a goal with a person, tedi, or team as its accountable owner. If no owner is named, the supplied tedi or the signed-in member owns the goal.",
 				tags: ["tedi-objectives"],
 				successStatus: 201,
 			})
 			.input(
 				z.object({
-					tediId: z.uuid(),
+					tediId: z.uuid().optional(),
 					orgId: z.uuid(),
+					...ObjectiveOwnerInput,
 					purposeCharterId: z.uuid().nullable().optional(),
 					title: z.string().min(1).max(500),
 					description: z.string().max(5000).optional(),
@@ -257,6 +266,7 @@ export const tediObjectivesContract = oc
 			.input(
 				z.object({
 					id: z.uuid(),
+					...ObjectiveOwnerInput,
 					purposeCharterId: z.uuid().nullable().optional(),
 					title: z.string().min(1).max(500).optional(),
 					description: z.string().max(5000).optional(),

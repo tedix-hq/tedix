@@ -18,7 +18,7 @@ function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite
 		.prepare(
-			"INSERT INTO tedi_objectives (id,tedi_id,org_id,title,created_at) VALUES ('objective','tedi','org','Goal',?)",
+			"INSERT INTO tedi_objectives (id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','org','Goal',?,'user','person')",
 		)
 		.run(NOW);
 	sqlite
@@ -217,7 +217,7 @@ describe("canonical Work Item purpose", () => {
 		const { sqlite, db } = fixture();
 		sqlite
 			.prepare(
-				"INSERT INTO tedi_objectives (id,tedi_id,org_id,title,created_at) VALUES ('other','tedi','org','Other',?)",
+				"INSERT INTO tedi_objectives (id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('other','org','Other',?,'user','person')",
 			)
 			.run(NOW);
 		await expect(

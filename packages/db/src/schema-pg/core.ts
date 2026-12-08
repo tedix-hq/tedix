@@ -10792,7 +10792,9 @@ export const tediObjectives = pgTable(
 	"tedi_objectives",
 	{
 		id: text("id").primaryKey(),
-		tediId: text("tedi_id").notNull(),
+		tediId: text("tedi_id"),
+		accountableOwnerType: text("accountable_owner_type").notNull(),
+		accountableOwnerId: text("accountable_owner_id").notNull(),
 		orgId: text("org_id").notNull(),
 		purposeCharterId: text("purpose_charter_id"),
 		title: text("title").notNull(),
@@ -10823,7 +10825,7 @@ export const tediObjectives = pgTable(
 			columns: [t["tediId"]],
 			foreignColumns: [referencedColumn("tedis", "id")],
 		})
-			.onDelete("cascade")
+			.onDelete("set null")
 			.onUpdate("no action"),
 		foreignKey({
 			name: "tedi_objectives_org_id_organizations_id_fk",

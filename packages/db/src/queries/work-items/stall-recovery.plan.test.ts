@@ -39,10 +39,10 @@ function fixture(productionLikeStatistics: boolean) {
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
 	sqlite.exec(
 		`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('river','${ORG}','River','river','active');
-		 INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at) VALUES
-			('o-big','${ORG}','river','Big objective','${CREATED}'),
-			('o-small','${ORG}','river','Small objective','${CREATED}'),
-			('o-other','${OTHER_ORG}','river','Foreign objective','${CREATED}');
+		 INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES
+			('o-big','${ORG}','river','Big objective','${CREATED}','tedi','river'),
+			('o-small','${ORG}','river','Small objective','${CREATED}','tedi','river'),
+			('o-other','${OTHER_ORG}','river','Foreign objective','${CREATED}','tedi','river');
 		 INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('p-other','${OTHER_ORG}','OTHER','Foreign project','${CREATED}');`,
 	);
 	const project = sqlite.prepare(
@@ -225,7 +225,7 @@ function fixture(productionLikeStatistics: boolean) {
 	// One objective is shared by projects in two statements of the page
 	// (p-15 and p-16, then p-21), so it is not a scope of its own.
 	sqlite.exec(
-		`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at) VALUES ('o-shared','${ORG}','river','Shared objective','${CREATED}');
+		`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('o-shared','${ORG}','river','Shared objective','${CREATED}','tedi','river');
 		 UPDATE projects SET objective_id = 'o-shared' WHERE org_id = '${ORG}' AND id IN ('p-15','p-16','p-21');`,
 	);
 	// Shapes of the size the main database had in November 2026: tens of

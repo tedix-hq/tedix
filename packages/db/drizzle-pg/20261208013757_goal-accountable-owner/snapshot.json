@@ -1,0 +1,118 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "44754905-b125-4198-b5c0-990d517aa816",
+	"prevIds": ["b69ae319-e6a7-4de5-9ad9-44b252b15d19"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tedi_objectives",
+				"accountable_owner_type"
+			],
+			"writes": [
+				"s|col|public.tedi_objectives.accountable_owner_type",
+				"n|col|public.tedi_objectives.accountable_owner_type",
+				"e|col|public.tedi_objectives.accountable_owner_type"
+			],
+			"reads": ["n|tbl|public.tedi_objectives", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"tedi_objectives",
+				"accountable_owner_id"
+			],
+			"writes": [
+				"s|col|public.tedi_objectives.accountable_owner_id",
+				"n|col|public.tedi_objectives.accountable_owner_id",
+				"e|col|public.tedi_objectives.accountable_owner_id"
+			],
+			"reads": ["n|tbl|public.tedi_objectives", "n|sch|public"]
+		},
+		{
+			"statementType": "alter_column",
+			"statementTarget": ["column", "public", "tedi_objectives", "tedi_id"],
+			"writes": ["s|colprop|public.tedi_objectives.tedi_id.notNull"],
+			"reads": [
+				"n|tbl|public.tedi_objectives",
+				"n|sch|public",
+				"n|col|public.tedi_objectives.tedi_id"
+			],
+			"sqlHash": "d7adc10576091aff"
+		},
+		{
+			"statementType": "recreate_fk",
+			"statementTarget": ["table", "public", "tedi_objectives"],
+			"writes": [
+				"s|fk|public.tedi_objectives.tedi_objectives_tedi_id_tedis_id_fk",
+				"n|fk|public.tedi_objectives.tedi_objectives_tedi_id_tedis_id_fk",
+				"e|fk|public.tedi_objectives.tedi_objectives_tedi_id_tedis_id_fk",
+				"n|con|public.tedi_objectives.tedi_objectives_tedi_id_tedis_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.tedi_objectives",
+				"n|sch|public",
+				"n|tbl|public.tedis",
+				"n|sch|public",
+				"n|col|public.tedi_objectives.tedi_id",
+				"n|col|public.tedis.id",
+				"e|uniqueness|public.tedis.id"
+			],
+			"sqlHash": "abbc9fa039eac4bb"
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_objectives",
+				"name": "accountable_owner_type",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "tedi_objectives",
+				"name": "accountable_owner_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "alter",
+			"key": "columns\u0000[\"public\",\"tedi_objectives\",\"tedi_id\"]",
+			"set": {
+				"notNull": false
+			}
+		},
+		{
+			"op": "alter",
+			"key": "fks\u0000[\"public\",\"tedi_objectives\",\"tedi_objectives_tedi_id_tedis_id_fk\"]",
+			"set": {
+				"onDelete": "SET NULL"
+			}
+		}
+	]
+}

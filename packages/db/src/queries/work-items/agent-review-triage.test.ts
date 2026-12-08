@@ -18,7 +18,7 @@ function fixture() {
 	sqlite.exec(`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org'),('other-org','Other org','other-org'),('other','Other','other');
  INSERT INTO tedis(id,organization_id,name,slug) VALUES ('triager','org','Triager','triager');
  INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('reviews','org','REV','Reviews','2026-10-01');
- INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at) VALUES ('objective','triager','org','Reviews','2026-10-01');`);
+ INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('objective','triager','org','Reviews','2026-10-01','tedi','triager');`);
 	return {
 		sqlite,
 		db: createDbQueryClient(createD1Facade(sqlite, { maxBoundParams: 100 })),

@@ -147,6 +147,8 @@ for (const store of ["d1", "postgres"] as const)
 				id: "grow",
 				orgId: "orchard",
 				tediId: "gardener",
+				accountableOwnerType: "tedi",
+				accountableOwnerId: "gardener",
 				title: "Grow",
 				priority: 1,
 				createdAt: at,

@@ -108,7 +108,7 @@ beforeEach(() => {
 		.run(ORG_ID);
 	sqlite
 		.prepare(
-			"INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at) VALUES (?,?,'tedi-nova','Objective','2026-08-20T00:00:00.000Z')",
+			"INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES (?,?,'tedi-nova','Objective','2026-08-20T00:00:00.000Z','tedi','tedi-nova')",
 		)
 		.run(OBJECTIVE_ID, ORG_ID);
 });
@@ -1476,14 +1476,14 @@ describe("Work Item router collaboration ledgers", () => {
 			...fileable(),
 			title: "Fictional guide",
 		});
-		await client("owner").accept({
-			id: created.id,
-			acceptanceContract: { version: 1, doneLooksLike: "A summary exists" },
-		});
 		await client("owner").addComment({
 			id: created.id,
 			body: "Delegated to the Mac Lead",
 			requestDelegation: true,
+		});
+		await client("owner").accept({
+			id: created.id,
+			acceptanceContract: { version: 1, doneLooksLike: "A summary exists" },
 		});
 		const current = await client().getById({ id: created.id });
 		expect(current.workItem).toMatchObject({

@@ -18,6 +18,8 @@ import {
 	requireProject,
 	requireWorkCase,
 	requireWorkItem,
+	workCaseColumns,
+	workCaseObjective,
 } from "./factory-validation";
 import { lifecycleEventInsert } from "./crud";
 import type { WorkActor } from "./factory-state";
@@ -44,7 +46,14 @@ export async function createWorkCase(
 	p: CreateWorkCaseParams,
 ): Promise<WorkCase> {
 	const workCases = coreTable(db, d1WorkCases);
-	if (p.projectId) await requireProject(db, p.orgId, p.projectId);
+	const project = p.projectId
+		? await requireProject(db, p.orgId, p.projectId)
+		: undefined;
+	if (project && p.objectiveId && p.objectiveId !== project.objectiveId)
+		throw new WorkControlError(
+			"CONFLICT",
+			"An epic's goal must match its project's goal",
+		);
 	await requireActivePrincipal(db, {
 		orgId: p.orgId,
 		type: p.accountableOwnerType,
@@ -57,7 +66,7 @@ export async function createWorkCase(
 				id: p.id,
 				orgId: p.orgId,
 				projectId: p.projectId,
-				objectiveId: p.objectiveId,
+				objectiveId: project ? project.objectiveId : p.objectiveId,
 				title: p.title,
 				description: p.description,
 				kind: p.kind,
@@ -71,7 +80,7 @@ export async function createWorkCase(
 				createdAt: p.now,
 				updatedAt: null,
 			})
-			.returning()
+			.returning(workCaseColumns(db))
 	)[0]!;
 }
 
@@ -155,7 +164,7 @@ export async function updateWorkCase(
 					eq(workCases.version, p.expectedVersion),
 				),
 			)
-			.returning()
+			.returning(workCaseColumns(db))
 	)[0];
 	if (!row) throw new WorkControlError("CONFLICT", "Case version changed");
 	return row;
@@ -195,7 +204,7 @@ export async function reopenWorkCase(
 				sql`${workCases.closedAt} >= ${cutoff} and ${workCases.closedAt} <= ${p.now}`,
 			),
 		)
-		.returning();
+		.returning(workCaseColumns(db));
 	if (!row)
 		throw new WorkControlError(
 			"CONFLICT",
@@ -237,7 +246,7 @@ export async function moveWorkCase(
 				eq(workCases.version, p.expectedVersion),
 			),
 		)
-		.returning();
+		.returning(workCaseColumns(db));
 	if (!row) throw new WorkControlError("CONFLICT", "Epic version changed");
 	return row;
 }
@@ -299,6 +308,7 @@ export async function getWorkCase(
 ) {
 	return requireWorkCase(db, p.orgId, p.caseId);
 }
+
 export async function listWorkCases(
 	db: DbQueryClient,
 	p: {
@@ -312,7 +322,7 @@ export async function listWorkCases(
 	const workCases = coreTable(db, d1WorkCases);
 	const limit = Math.min(Math.max(1, Math.trunc(p.limit ?? 50)), 100);
 	const rows = await db
-		.select()
+		.select(workCaseColumns(db))
 		.from(workCases)
 		.where(
 			and(
@@ -351,7 +361,12 @@ export async function listWorkCasesForWorkItem(
 	const workCaseItems = coreTable(db, d1WorkCaseItems);
 	const workCases = coreTable(db, d1WorkCases);
 	const rows = await db
-		.select({ workCase: prefixedColumns(workCases, "work_case") })
+		.select({
+			workCase: {
+				...prefixedColumns(workCases, "work_case"),
+				objectiveId: workCaseObjective(db).as("work_case_objective_id"),
+			},
+		})
 		.from(workCaseItems)
 		.innerJoin(
 			workCases,

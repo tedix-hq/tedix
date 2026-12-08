@@ -40,7 +40,7 @@ function fixture(recurringWork: unknown[], withObjective = false) {
 	if (withObjective) {
 		sqlite
 			.prepare(
-				"INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at) VALUES(?,?,?,?,?,?)",
+				"INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,'tedi','tedi-books')",
 			)
 			.run(
 				"objective-books",

@@ -2328,6 +2328,10 @@
 		{
 			"name": "20261208012613_settled_org_call_cost_archive/migration.sql",
 			"sha256": "86c6712744e3619ae76a27dbdfe0435fb46bbfab9f2435a9c2936eee847e4d42"
+		},
+		{
+			"name": "20261208013755_goal-accountable-owner/migration.sql",
+			"sha256": "2b8c220e2b9eb3d94a499b830f97ab064fb80b658f4c2843cade7b7c221353ed"
 		}
 	]
 }

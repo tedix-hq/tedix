@@ -103,6 +103,8 @@ describe.each(["d1", "postgres"] as const)("capabilities (%s)", (store) => {
 		await db.insert(coreTable(db, tediObjectives)).values({
 			id: params.id,
 			tediId: params.tediId ?? "tedi-1",
+			accountableOwnerType: "tedi",
+			accountableOwnerId: params.tediId ?? "tedi-1",
 			orgId: params.orgId ?? ORG,
 			title: params.title ?? params.id,
 			type: "standing",

@@ -72,9 +72,13 @@ export const tediObjectives = sqliteTable(
 	{
 		id: text("id").primaryKey(),
 
-		tediId: text("tedi_id")
-			.notNull()
-			.references(() => tedis.id, { onDelete: "cascade" }),
+		tediId: text("tedi_id").references(() => tedis.id, {
+			onDelete: "set null",
+		}),
+		accountableOwnerType: text("accountable_owner_type", {
+			enum: ["user", "tedi", "team"],
+		}).notNull(),
+		accountableOwnerId: text("accountable_owner_id").notNull(),
 
 		orgId: text("org_id")
 			.notNull()

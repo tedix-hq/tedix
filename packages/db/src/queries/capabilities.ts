@@ -147,7 +147,7 @@ export interface UnmappedSkillEntry {
 
 export interface UnmappedObjectiveEntry {
 	id: string;
-	tediId: string;
+	tediId: string | null;
 	title: string;
 	type: string;
 	status: string;

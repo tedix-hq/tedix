@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -18,6 +19,7 @@ import { tedis } from "../schema/tedis";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
+import { createProject, updateProject } from "./projects";
 import {
 	createObjective,
 	deleteObjective,
@@ -26,6 +28,8 @@ import {
 	topActiveObjectiveQuery,
 	updateObjective,
 } from "./tedi-objectives";
+import { createWorkCase, getWorkCase, listWorkCases } from "./work-items/cases";
+import { resolveWorkItemPurpose } from "./work-items/purpose";
 
 const baseParams = {
 	tediId: "tedi-1",
@@ -33,6 +37,51 @@ const baseParams = {
 	title: "Keep the MCP app healthy",
 	createdAt: "2026-07-16T00:00:00.000Z",
 } as const;
+
+it("backfills legacy goal ownership without losing project, Work or task links in D1", async () => {
+	const migration = "20261208013755_goal-accountable-owner";
+	const sqlite = createMigratedSqlite({ beforeMigration: migration });
+	sqlite.exec(`
+		INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org');
+		INSERT INTO tedis(id,organization_id,name,slug) VALUES ('tedi','org','Tedi','tedi');
+		INSERT INTO tedi_objectives(id,tedi_id,org_id,title,created_at)
+			VALUES ('goal','tedi','org','Legacy goal','2026-11-01');
+		INSERT INTO projects(id,org_id,key,name,objective_id,created_at)
+			VALUES ('project','org','PRJ','Project','goal','2026-11-01');
+		INSERT INTO tedi_tasks(id,org_id,tedi_id,objective_id,title,created_at)
+			VALUES ('task','org','tedi','goal','Legacy task','2026-11-01');
+		INSERT INTO work_items(id,org_id,project_id,objective_id,internal_task_id,title,work_class,created_at,admission_spec_revision)
+			VALUES ('work','org','project','goal','task','Work','objective','2026-11-01','test');
+	`);
+	const sql = readFileSync(
+		new URL(`../../drizzle/${migration}/migration.sql`, import.meta.url),
+		"utf8",
+	);
+	sqlite.exec(`BEGIN; ${sql} COMMIT;`);
+
+	const db = createDbClient(createD1Facade(sqlite));
+	expect(await getObjectiveById(db, "goal")).toMatchObject({
+		tediId: "tedi",
+		accountableOwnerType: "tedi",
+		accountableOwnerId: "tedi",
+	});
+	expect(
+		sqlite
+			.prepare("SELECT objective_id FROM projects WHERE id='project'")
+			.get(),
+	).toMatchObject({ objective_id: "goal" });
+	expect(
+		sqlite
+			.prepare(
+				"SELECT objective_id, internal_task_id FROM work_items WHERE id='work'",
+			)
+			.get(),
+	).toMatchObject({ objective_id: "goal", internal_task_id: "task" });
+	expect(
+		sqlite.prepare("SELECT objective_id FROM tedi_tasks WHERE id='task'").get(),
+	).toMatchObject({ objective_id: "goal" });
+	expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
 
 describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 	let db: DbClient;
@@ -203,6 +252,105 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 			status: "failed",
 			completedAt: retiredAt,
 		});
+	});
+
+	it("persists and reassigns a goal with no assigned tedi", async () => {
+		const created = await createObjective(db, {
+			...baseParams,
+			id: "owned-goal",
+			tediId: undefined,
+			accountableOwnerType: "user",
+			accountableOwnerId: "person-1",
+			type: "one_time",
+		});
+		expect(created).toMatchObject({
+			accountableOwnerType: "user",
+			accountableOwnerId: "person-1",
+			tediId: null,
+		});
+		await updateObjective(db, created.id, {
+			owner: {
+				accountableOwnerType: "team",
+				accountableOwnerId: "quality",
+			},
+			updatedAt: "2026-07-17T00:00:00.000Z",
+		});
+		await updateObjective(db, created.id, {
+			title: "An updated goal",
+			updatedAt: "2026-07-18T00:00:00.000Z",
+		});
+		const { data } = await listObjectives(db, {
+			orgId: "org-1",
+		});
+		expect(data).toMatchObject([
+			{
+				id: created.id,
+				accountableOwnerType: "team",
+				accountableOwnerId: "quality",
+				tediId: null,
+			},
+		]);
+	});
+
+	it("inherits a person-owned goal through a project and a parent Work Item", async () => {
+		const { orgId, createdAt } = baseParams;
+		const goal = await createObjective(db, {
+			id: "goal",
+			orgId,
+			title: "Ship the timetable",
+			type: "one_time",
+			accountableOwnerType: "user",
+			accountableOwnerId: "person-1",
+			createdAt,
+		});
+		const project = await createProject(db, {
+			id: "project",
+			orgId,
+			key: "PORT",
+			name: "Harbor timetable",
+			createdAt,
+		});
+		const epic = await createWorkCase(db, {
+			id: "epic",
+			orgId,
+			projectId: project.id,
+			title: "Publish the schedule",
+			kind: "delivery",
+			accountableOwnerType: "system",
+			accountableOwnerId: "tedix",
+			openedAt: createdAt,
+			now: createdAt,
+		});
+		expect(epic.objectiveId).toBeNull();
+
+		const now = "2026-07-17T00:00:00.000Z";
+		const updated = await updateProject(db, project.id, {
+			objectiveId: goal.id,
+			updatedAt: now,
+		});
+		expect(await getWorkCase(db, { orgId, caseId: epic.id })).toMatchObject({
+			objectiveId: goal.id,
+			version: epic.version,
+		});
+		expect(
+			(await listWorkCases(db, { orgId, projectId: project.id })).data,
+		).toMatchObject([{ id: epic.id, objectiveId: goal.id }]);
+		const purpose = await resolveWorkItemPurpose(db, {
+			orgId,
+			now,
+			project: updated,
+		});
+		expect(purpose).toMatchObject({
+			objectiveId: goal.id,
+			workClass: "objective",
+		});
+		await expect(
+			resolveWorkItemPurpose(db, {
+				orgId,
+				now,
+				parent: { ...purpose, id: "parent", projectId: project.id },
+			}),
+		).resolves.toEqual(purpose);
 	});
 
 	it("auto-applies the first_n(3) gate to a standing objective created without gateConfig", async () => {

@@ -5285,6 +5285,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		"columns": {
 			"id": "value",
 			"tedi_id": "value",
+			"accountable_owner_type": "value",
+			"accountable_owner_id": "value",
 			"org_id": "value",
 			"purpose_charter_id": "value",
 			"title": "value",

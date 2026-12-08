@@ -890,8 +890,12 @@ export function GoalsOverview({
 								href: `/work/cases/${epic.id}`,
 							}));
 						const owner =
-							directory.get(`tedi:${goal.tediId}`)?.name ??
-							"Owner name unavailable";
+							directory.get(
+								`${goal.accountableOwnerType}:${goal.accountableOwnerId}`,
+							)?.name ??
+							(goal.accountableOwnerType === "team"
+								? goal.accountableOwnerId
+								: "Owner name unavailable");
 						return (
 							<li key={goal.id} className="grid gap-3 py-3">
 								<div className="flex flex-wrap items-center justify-between gap-2">

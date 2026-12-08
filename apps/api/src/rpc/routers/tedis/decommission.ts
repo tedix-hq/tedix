@@ -281,7 +281,7 @@ export async function orchestrateTediDecommission(args: {
 				step: "d1_cascade_delete",
 				ok: true,
 				detail:
-					"deleted tedis row; FK ON DELETE CASCADE DESTROYED this worker's customer-owned cognitive state — memory_facts (and their memory_edges), tedi_expertise, knowledge_entries, skill_entries, skill_runs (and skill_run_artifacts), tedi_muscle_memory, tedi_rationale_records, tedi_artifacts, tedi_runtime_events, tedi_growth_snapshots, tedi_entrustment_grants and competency_observations — alongside tedi_secrets, tedi_session_states, tedi_objectives/tasks, tedi_email_* and every other tediId-scoped child row. This is irreversible and is NOT what `tedis.delete` does; that path retires the tedi and keeps all of the above.",
+					"Deleted the tedi row and its cascade-owned data, including memory, skills, runs, artifacts, secrets, sessions, tasks, and email records. Goals remain linked to their projects and Work Items; the deleted tedi is no longer assigned to them. A hard purge is irreversible; `tedis.delete` retires the tedi and keeps its data.",
 			});
 			result.purged = true;
 			result.residualManualSteps.push(

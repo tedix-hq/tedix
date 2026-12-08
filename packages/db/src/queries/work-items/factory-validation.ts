@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, getColumns, isNull, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { selectedStoredColumns } from "./factory-state";
@@ -183,6 +183,27 @@ export async function requireProject(
 	return row;
 }
 
+export function workCaseObjective(db: DbQueryClient) {
+	const projects = coreTable(db, d1Projects);
+	const cases = coreTable(db, d1WorkCases);
+	const projectObjective = db
+		.select({ objectiveId: projects.objectiveId })
+		.from(projects)
+		.where(
+			and(eq(projects.id, cases.projectId), eq(projects.orgId, cases.orgId)),
+		);
+	return sql<
+		string | null
+	>`case when ${cases.projectId} is null then ${cases.objectiveId} else (${projectObjective}) end`;
+}
+
+export function workCaseColumns(db: DbQueryClient) {
+	return {
+		...getColumns(coreTable(db, d1WorkCases)),
+		objectiveId: workCaseObjective(db).as("objective_id"),
+	};
+}
+
 export async function requireWorkCase(
 	db: DbQueryClient,
 	orgId: string,
@@ -191,7 +212,7 @@ export async function requireWorkCase(
 	const workCases = coreTable(db, d1WorkCases);
 	const row = (
 		await db
-			.select()
+			.select(workCaseColumns(db))
 			.from(workCases)
 			.where(and(eq(workCases.orgId, orgId), eq(workCases.id, id)))
 			.limit(1)

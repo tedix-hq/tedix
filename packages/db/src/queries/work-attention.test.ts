@@ -172,6 +172,8 @@ it("seeks latest heartbeats per Work Item without scanning Attempt history", asy
 			status,
 			title: id,
 			tediId: "tedi-example",
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "tedi-example",
 			createdAt: old,
 		});
 		if (id !== "empty")
@@ -402,6 +404,8 @@ it("keeps Postgres Attention counts, waiting asks and private runs scoped on fai
 				orgId: "org-example",
 				tediId: "tedi",
 				title: "Active",
+				accountableOwnerType: "tedi",
+				accountableOwnerId: "tedi",
 				createdAt: at,
 			},
 			{
@@ -409,6 +413,8 @@ it("keeps Postgres Attention counts, waiting asks and private runs scoped on fai
 				orgId: "org-example",
 				tediId: "tedi",
 				title: "Empty",
+				accountableOwnerType: "tedi",
+				accountableOwnerId: "tedi",
 				createdAt: at,
 			},
 		]);

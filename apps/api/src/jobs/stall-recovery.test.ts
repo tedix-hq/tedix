@@ -376,7 +376,7 @@ describe("autonomous stall recovery", () => {
 	it("tracks objective activity, avoids duplicate linked objectives and respects local lanes", async () => {
 		const { sqlite, db, scope, recover } = fixture();
 		sqlite.exec(
-			`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at) VALUES ('mission','fictional-orchard','river','Fictional mission','active','${createdAt}');`,
+			`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at,accountable_owner_type,accountable_owner_id) VALUES ('mission','fictional-orchard','river','Fictional mission','active','${createdAt}','tedi','river');`,
 		);
 		expect(
 			await listContinuityScopes(db, "", "fictional-orchard"),
@@ -583,7 +583,7 @@ describe("autonomous stall recovery", () => {
 			.prepare("UPDATE projects SET metadata=? WHERE id='orchard'")
 			.run(JSON.stringify({ continuity: "invalid" }));
 		expect((await scope()).policy).toBeNull();
-		sqlite.exec(`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at) VALUES ('mission','fictional-orchard','river','Fictional mission','active','${createdAt}');
+		sqlite.exec(`INSERT INTO tedi_objectives(id,org_id,tedi_id,title,status,created_at,accountable_owner_type,accountable_owner_id) VALUES ('mission','fictional-orchard','river','Fictional mission','active','${createdAt}','tedi','river');
    UPDATE projects SET objective_id='mission' WHERE id='orchard';
    INSERT INTO work_agent_sessions(id,organization_id,user_id,harness,session_key,project_id,state,state_since,last_event_at,created_at,updated_at) VALUES ('session','fictional-orchard','ada','codex','current','orchard','working','2026-10-17 13:00:00','2026-10-17 13:00:00','2026-10-17 13:00:00','2026-10-17 13:00:00');`);
 		expect((await scope()).lastActivityAt).toBe("2026-10-17T13:00:00.000Z");

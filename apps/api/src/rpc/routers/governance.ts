@@ -466,6 +466,7 @@ const overviewProcedure = authOs.overview
 		const cronByTedi = new Map(cronSummaries.map((row) => [row.tediId, row]));
 		const objectivesByTedi = new Map<string, TediObjective[]>();
 		for (const objective of activeObjectives.data) {
+			if (!objective.tediId) continue;
 			const list = objectivesByTedi.get(objective.tediId) ?? [];
 			list.push(objective);
 			objectivesByTedi.set(objective.tediId, list);
@@ -516,7 +517,7 @@ const overviewProcedure = authOs.overview
 		const graduationEvents: GovernanceEvent[] = activeObjectives.data.flatMap(
 			(objective) => {
 				const gate = parseGateConfig(objective.gateConfig);
-				if (!gate.lastGraduatedAt) return [];
+				if (!gate.lastGraduatedAt || !objective.tediId) return [];
 				return [
 					{
 						at: gate.lastGraduatedAt,

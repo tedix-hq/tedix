@@ -44,6 +44,8 @@ export async function seedFilingCase(test: FilingCase) {
 	await db.insert(tediObjectives).values({
 		id: "objective-ops",
 		tediId: "tedi-holdout",
+		accountableOwnerType: "tedi",
+		accountableOwnerId: "tedi-holdout",
 		orgId: FILING_ORG,
 		title: "Operations",
 		description: "Keep recurring operations reliable",

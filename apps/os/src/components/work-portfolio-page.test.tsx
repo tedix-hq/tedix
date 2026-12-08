@@ -448,37 +448,54 @@ describe("PortfolioApp", () => {
 		expect(html).not.toContain("No goals yet");
 	});
 
-	it("lists each goal with success, owner, status, projects, and epics", () => {
+	it("shows the accountable owner for both person-owned and tedi-owned goals", () => {
 		const goalId = "55555555-5555-4555-8555-555555555555";
+		const ownerUserId = "goal-owner";
+		const goal = {
+			id: goalId,
+			tediId: null,
+			accountableOwnerType: "user",
+			accountableOwnerId: ownerUserId,
+			orgId: ORG_ID,
+			purposeCharterId: null,
+			title: "Customers trust every export",
+			description: null,
+			approach: null,
+			successCriteria: "Every export is verified before delivery.",
+			constraints: null,
+			type: "standing",
+			status: "active",
+			riskLevel: "medium",
+			priority: 1,
+			gateConfig: null,
+			budgetConfig: null,
+			progress: null,
+			createdAt: "2026-11-01T00:00:00.000Z",
+			updatedAt: null,
+			completedAt: null,
+		} as const;
 		const project = projectRow(9, "Goal project", null, {
 			objectiveId: goalId,
 		});
 		const html = renderToStaticMarkup(
 			<WorkActorDirectoryContext.Provider
-				value={new Map([[`tedi:${TEDI_ID}`, { name: "Nova" }]])}
+				value={
+					new Map([
+						[`user:${ownerUserId}`, { name: "Alex" }],
+						[`tedi:${TEDI_ID}`, { name: "Nova" }],
+					])
+				}
 			>
 				<GoalsOverview
 					goals={[
+						goal,
 						{
-							id: goalId,
+							...goal,
+							id: "77777777-7777-4777-8777-777777777777",
 							tediId: TEDI_ID,
-							orgId: ORG_ID,
-							purposeCharterId: null,
-							title: "Customers trust every export",
-							description: null,
-							approach: null,
-							successCriteria: "Every export is verified before delivery.",
-							constraints: null,
-							type: "standing",
-							status: "active",
-							riskLevel: "medium",
-							priority: 1,
-							gateConfig: null,
-							budgetConfig: null,
-							progress: null,
-							createdAt: "2026-11-01T00:00:00.000Z",
-							updatedAt: null,
-							completedAt: null,
+							accountableOwnerType: "tedi",
+							accountableOwnerId: TEDI_ID,
+							title: "Operational goal",
 						},
 					]}
 					projects={[portfolioRow(project)]}
@@ -509,7 +526,8 @@ describe("PortfolioApp", () => {
 
 		expect(html).toContain("Customers trust every export");
 		expect(html).toContain("Every export is verified before delivery.");
-		expect(html).toContain("Nova");
+		expect(html).toMatch(/>Owner<\/dt><dd[^>]*>Alex<\/dd>/);
+		expect(html).toMatch(/>Owner<\/dt><dd[^>]*>Nova<\/dd>/);
 		expect(html).toContain("Active");
 		expect(html).toContain(`href="/work/projects/${project.id}"`);
 		expect(html).toContain(

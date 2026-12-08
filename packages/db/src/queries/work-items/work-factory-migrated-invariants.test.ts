@@ -1361,7 +1361,7 @@ describe("migrated Work factory raw-D1 invariants", () => {
 		seedCore(sqlite);
 		seedTedi(sqlite);
 		sqlite.exec(`
-			INSERT INTO tedi_objectives(id,tedi_id,org_id,title,priority,created_at) VALUES('objective','tedi','org','Goal',1,'2026-08-20T00:00:00.000Z');
+			INSERT INTO tedi_objectives(id,tedi_id,org_id,title,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES('objective','tedi','org','Goal',1,'2026-08-20T00:00:00.000Z','tedi','tedi');
 			INSERT INTO projects(id,org_id,key,name,created_at) VALUES('other-project','org','OTHER','Other','2026-08-20T00:00:00.000Z');
 			INSERT INTO work_items(id,org_id,title,disposition,project_id,objective_id,work_class,purpose_exception_expires_at,admission_spec_revision,created_at)
 			VALUES('parent','org','Parent','accepted','project','objective','hygiene','${LIVE_PURPOSE_EXCEPTION}','parent-revision','2026-08-20T00:00:00.000Z');

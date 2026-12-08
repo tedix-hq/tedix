@@ -119,7 +119,7 @@ const UnmappedSkillSchema = z.object({
 
 const UnmappedObjectiveSchema = z.object({
 	id: z.string(),
-	tediId: z.string(),
+	tediId: z.string().nullable(),
 	title: z.string(),
 	type: z.string(),
 	status: z.string(),

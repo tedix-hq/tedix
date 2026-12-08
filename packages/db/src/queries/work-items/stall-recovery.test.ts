@@ -41,8 +41,8 @@ it("keeps configured empty scopes and drains legacy pages without recounting Wor
 	sqlite.exec(`INSERT INTO projects(id,org_id,key,name,created_at,metadata) VALUES
 		('empty','forest','EMPTY','Empty','2026-10-01','{}'),
 		('promise','forest','PROMISE','Promise','2026-10-01','{"continuity":{"cadence":{"everyHours":24,"minResults":1,"description":"Daily result"}}}');
-		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,gate_config) VALUES
-		('goal','forest','owner','Goal','2026-10-01','{"continuity":{"idleHours":24}}');`);
+		INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,gate_config,accountable_owner_type,accountable_owner_id) VALUES
+		('goal','forest','owner','Goal','2026-10-01','{"continuity":{"idleHours":24}}','tedi','owner');`);
 	const all = await listContinuityScopes(db);
 	const expected = all.filter((s) => s.pendingCount > 0 || s.policy !== null);
 	let cursor: StallRecoveryCursor = { after: "" };
@@ -87,7 +87,7 @@ it("keeps configured empty scopes and drains legacy pages without recounting Wor
 beforeAll(() => {
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	sqlite.exec(`INSERT INTO tedis(id,organization_id,name,slug,status) VALUES ('owner','fictional-orchard','Owner','owner','active');
- INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01'),('covered','fictional-orchard','owner','Covered','2026-10-01');
+ INSERT INTO tedi_objectives(id,org_id,tedi_id,title,created_at,accountable_owner_type,accountable_owner_id) VALUES ('a','fictional-orchard','owner','Standalone','2026-10-01','tedi','owner'),('covered','fictional-orchard','owner','Covered','2026-10-01','tedi','owner');
  INSERT INTO projects(id,org_id,key,name,objective_id,created_at) VALUES ('a','fictional-orchard','A','Project','covered','2026-10-01'),('z','fictional-forest','Z','Foreign',NULL,'2026-10-01');`);
 });
 

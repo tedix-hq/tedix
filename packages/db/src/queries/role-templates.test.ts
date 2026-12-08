@@ -111,7 +111,9 @@ CREATE TABLE tedis (
 );
 CREATE TABLE tedi_objectives (
 	id TEXT PRIMARY KEY NOT NULL,
-	tedi_id TEXT NOT NULL,
+	tedi_id TEXT,
+	accountable_owner_type TEXT NOT NULL,
+	accountable_owner_id TEXT NOT NULL,
 	org_id TEXT NOT NULL,
 	purpose_charter_id TEXT,
 	title TEXT NOT NULL,

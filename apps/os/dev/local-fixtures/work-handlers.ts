@@ -327,7 +327,9 @@ export const localExternalAgentPrincipal = {
 const LOCAL_GOALS = [
 	{
 		id: fid("d5", 1),
-		tediId: TEDI_NOVA,
+		tediId: null,
+		accountableOwnerType: "user" as const,
+		accountableOwnerId: "dev-operator",
 		orgId: ORG_ID,
 		purposeCharterId: null,
 		title: "Customers trust every recommendation",

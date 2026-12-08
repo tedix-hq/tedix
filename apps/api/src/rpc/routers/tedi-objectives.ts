@@ -13,8 +13,10 @@
 import { implement } from "@orpc/server";
 import {
 	DEFAULT_STANDING_OBJECTIVE_GATE_CONFIG,
+	type Objective,
 	tediObjectivesContract,
 } from "@tedix/api-contract/contracts/tedi-objectives";
+import { getMemberByCanonicalUserId } from "@tedix/db/queries/organization-members";
 import { getPurposeCharterById } from "@tedix/db/queries/organization-purpose";
 import {
 	createObjective,
@@ -23,10 +25,11 @@ import {
 	listObjectives,
 	updateObjective,
 } from "@tedix/db/queries/tedi-objectives";
-import { getTediById } from "@tedix/db/queries/tedis";
+import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
 
-import { requireOrgId } from "../org-scope";
+import { getRequestOrganizationMembership } from "../org-membership";
+import { requireOrgId, requireOrgIdOrInput } from "../org-scope";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -58,22 +61,96 @@ const SAFE_UNTRUSTED_GATE = {
 	lastGraduatedAt: null,
 };
 
-function getOrganizationId(context: BaseContext): string | null {
-	return context.organizationId ?? null;
+type GoalOwner = Pick<Objective, "accountableOwnerType" | "accountableOwnerId">;
+type GoalOwnerInput = Partial<GoalOwner>;
+
+async function requestedGoalOwner(
+	context: BaseContext,
+	orgId: string,
+	{ accountableOwnerType, accountableOwnerId }: GoalOwnerInput,
+): Promise<GoalOwner | undefined> {
+	if (accountableOwnerType === undefined && accountableOwnerId === undefined)
+		return undefined;
+	if (!accountableOwnerType || !accountableOwnerId) {
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Supply both the goal owner type and ID",
+		);
+	}
+	if (
+		!canMutateObjectiveAuthority(context) ||
+		context.externalAgentPrincipalId
+	) {
+		throw createError(ErrorCodes.FORBIDDEN, "Cannot assign the goal owner");
+	}
+	if (accountableOwnerType === "user") {
+		const member = await getMemberByCanonicalUserId(
+			context.db,
+			orgId,
+			accountableOwnerId,
+		);
+		if (member?.status !== "active" || member.kind !== "human") {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"The goal owner must be an active person in this organization",
+			);
+		}
+	} else if (accountableOwnerType === "tedi") {
+		const tedi = await getTediByIdForOrganization(
+			context.db,
+			accountableOwnerId,
+			orgId,
+		);
+		if (!tedi || tedi.retiredAt) {
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"The goal owner must be an active tedi in this organization",
+			);
+		}
+	}
+	// Team labels follow the Work Item owner rule: there is no principal registry.
+	return { accountableOwnerType, accountableOwnerId };
+}
+
+async function defaultGoalOwner(
+	context: BaseContext,
+	orgId: string,
+	tediId?: string,
+): Promise<GoalOwner> {
+	if (tediId)
+		return { accountableOwnerType: "tedi", accountableOwnerId: tediId };
+	const subject = context.user?.sub;
+	if (
+		context.authType === "user" &&
+		subject &&
+		!context.externalAgentPrincipalId
+	) {
+		const member = await getRequestOrganizationMembership(
+			context,
+			orgId,
+			subject,
+			context.oidcScopes ? { canonicalUserId: subject } : undefined,
+		);
+		if (member?.status === "active" && member.kind === "human" && member.userId)
+			return {
+				accountableOwnerType: "user",
+				accountableOwnerId: member.userId,
+			};
+	}
+	throw createError(
+		ErrorCodes.BAD_REQUEST,
+		"An accountable goal owner is required",
+	);
 }
 
 async function assertObjectiveAccess(
 	context: BaseContext,
 	objectiveId: string,
 ): Promise<NonNullable<Awaited<ReturnType<typeof getObjectiveById>>>> {
-	const objective = await getObjectiveById(context.db, objectiveId);
+	const orgId = requireOrgId(context);
+	const objective = await getObjectiveById(context.db, objectiveId, orgId);
 	if (!objective) {
 		throw createError(ErrorCodes.NOT_FOUND, "Objective not found");
-	}
-
-	const orgId = requireOrgId(context);
-	if (objective.orgId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this objective");
 	}
 
 	return objective;
@@ -82,27 +159,12 @@ async function assertObjectiveAccess(
 async function assertTediAccess(
 	context: BaseContext,
 	tediId: string,
-	inputOrgId?: string,
-): Promise<{ tediId: string; orgId: string }> {
-	const tedi = await getTediById(context.db, tediId);
+	orgId: string,
+): Promise<void> {
+	const tedi = await getTediByIdForOrganization(context.db, tediId, orgId);
 	if (!tedi) {
 		throw createError(ErrorCodes.NOT_FOUND, "Tedi not found");
 	}
-
-	const contextOrgId = getOrganizationId(context);
-	const orgId = contextOrgId ?? inputOrgId;
-	if (!orgId) {
-		throw createError(
-			ErrorCodes.FORBIDDEN,
-			"Organization scope is required for tedi access",
-		);
-	}
-
-	if (tedi.organizationId !== orgId) {
-		throw createError(ErrorCodes.FORBIDDEN, "Access denied to this tedi");
-	}
-
-	return { tediId: tedi.id, orgId: tedi.organizationId };
 }
 
 async function assertPurposeCharterAccess(
@@ -123,20 +185,21 @@ const createProcedure = authOs.create
 	.use(AUTHZ.objectiveWrite)
 	.handler(async ({ input, context }) => {
 		const id = crypto.randomUUID();
-		const access = await assertTediAccess(context, input.tediId, input.orgId);
+		const orgId = requireOrgIdOrInput(context, input.orgId);
+		if (input.tediId) await assertTediAccess(context, input.tediId, orgId);
 		if (input.purposeCharterId) {
-			await assertPurposeCharterAccess(
-				context,
-				input.purposeCharterId,
-				access.orgId,
-			);
+			await assertPurposeCharterAccess(context, input.purposeCharterId, orgId);
 		}
 
 		const trustedAuthorityWriter = canMutateObjectiveAuthority(context);
+		const owner =
+			(await requestedGoalOwner(context, orgId, input)) ??
+			(await defaultGoalOwner(context, orgId, input.tediId));
 		const objective = await createObjective(context.db, {
 			id,
-			tediId: access.tediId,
-			orgId: access.orgId,
+			tediId: input.tediId,
+			...owner,
+			orgId,
 			purposeCharterId: input.purposeCharterId,
 			title: input.title,
 			description: input.description,
@@ -226,7 +289,9 @@ const updateProcedure = authOs.update
 				? now
 				: undefined;
 
+		const owner = await requestedGoalOwner(context, existing.orgId, input);
 		const updated = await updateObjective(context.db, input.id, {
+			owner,
 			purposeCharterId: input.purposeCharterId,
 			title: input.title,
 			description: input.description,
