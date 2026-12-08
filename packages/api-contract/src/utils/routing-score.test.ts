@@ -161,32 +161,50 @@ describe("scoreRoutingChoices", () => {
 				lastFailure: strong,
 			}),
 		).toMatchObject({
-			chosen: null,
-			summary: expect.stringContaining("No stronger eligible settings"),
+			chosen: weaker.key,
+			rung: "reviewer",
 		});
 	});
 
-	it("steps up from a below-bar frontier setting and never reuses a failed setting", () => {
+	it("steps up from a below-bar frontier setting, then climbs to review, split and the owner", () => {
 		const higher = { ...strong, key: "higher", effort: "xhigh" };
 		const highest = { ...strong, key: "highest", effort: "max" };
 		const input = {
-			choices: [strong, higher, highest],
+			choices: [strong, higher],
 			similar: [outcome(strong, 20, 8, 1)],
 			sameKind: null,
 			mode: adaptive,
 			priority: "high",
 		};
+		// The untried xhigh only borrows high's rate; it is still the step up.
 		const first = scoreRoutingChoices(input);
-		expect(first).toMatchObject({ chosen: highest.key, fallback: null });
-		expect(first.summary).toMatch(/Step-up rung.*below the 85% bar/);
-		const exhausted = scoreRoutingChoices({
-			...input,
-			lastFailure: higher,
-			failedSettings: [higher, highest],
+		expect(first).toMatchObject({
+			chosen: higher.key,
+			fallback: null,
+			rung: "stronger_settings",
 		});
-		expect(exhausted).toMatchObject({
+		expect(first.summary).toMatch(/Step-up rung.*below the 85% bar/);
+		expect(
+			scoreRoutingChoices({ ...input, choices: [strong, higher, highest] }),
+		).toMatchObject({ chosen: highest.key });
+		// A failed xhigh off the menu still outranks high: no downgrade is
+		// labelled a step up; the next rung is a reviewed run.
+		const failed = { ...input, choices: [strong], lastFailure: higher };
+		const reviewed = scoreRoutingChoices({
+			...failed,
+			failedSettings: [higher],
+		});
+		expect(reviewed).toMatchObject({ chosen: strong.key, rung: "reviewer" });
+		expect(reviewed.summary).toMatch(/^Reviewer rung: .*\(xhigh\) failed/);
+		expect(
+			scoreRoutingChoices({ ...failed, usedRungs: ["reviewer"] }),
+		).toMatchObject({ chosen: strong.key, rung: "split" });
+		expect(
+			scoreRoutingChoices({ ...failed, usedRungs: ["reviewer", "split"] }),
+		).toMatchObject({
 			chosen: null,
 			fallback: "below_success_floor",
+			rung: "owner",
 		});
 	});
 

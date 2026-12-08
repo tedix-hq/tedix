@@ -1030,6 +1030,9 @@ async function decideTool(
 		storedLabels: workLabels,
 		lastFailure: attempts[0] === failedSettings[0] ? attempts[0] : null,
 		failedSettings,
+		// A rung counts once it failed; a split that handed off to its child
+		// Work, or a reviewed run that handed in, did not.
+		usedRungs: failedSettings.flatMap(({ rung }) => (rung ? [rung] : [])),
 		exploration: explorationHash
 			? {
 					bucket: new DataView(explorationHash).getUint32(0) / 0x1_0000_0000,
@@ -1047,11 +1050,14 @@ async function decideTool(
 	let reason = scoring.summary.slice(0, 500);
 	if (askingJev) {
 		picked = null;
+		// A reviewed or splitting run is Clef's ladder step, not a route for
+		// Jev to weigh.
 		const eligible = scoring.choices.filter(
 			(choice) =>
 				choice.eligible &&
 				(!scoring.frontierFloor ||
-					choice.key === scoring.chosen ||
+					(choice.key === scoring.chosen &&
+						(!scoring.rung || scoring.rung === "stronger_settings")) ||
 					(scoring.chosen &&
 						!scoring.escalatedFrom &&
 						choice.measured &&

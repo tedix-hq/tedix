@@ -7612,6 +7612,89 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it("asks the owner once per pass for every task the routing ladder could not route", async () => {
+		const { restart, deps, items, events, dir, config } = fixture();
+		const routing = join(dir, "routing.json");
+		writeFileSync(
+			routing,
+			JSON.stringify({
+				...testRoutingPolicy,
+				decide: "rules",
+				tools: {
+					codex: { strengths: "large multi-file and risky changes" },
+					opencode: { strengths: "small routine edits and docs" },
+				},
+			}),
+		);
+		config.routingConfig = routing;
+		items.splice(2);
+		for (const work of items) work.priority = "high";
+		const base = deps.cli!;
+		let asked = 0;
+		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] !== "choose-tool" || shadowChoice(args))
+				return base<T>(args, env);
+			const input = JSON.parse(args.at(-1)!);
+			asked++;
+			return {
+				status: "unavailable",
+				executor: null,
+				confidence: null,
+				model: input.model ?? "clef/score-v1",
+				latencyMs: 1,
+				reason: "below_success_floor",
+				scoring: {
+					importance: "important",
+					bar: 0.85,
+					successValueUsd: 20,
+					frontierFloor: true,
+					explorationShare: 0,
+					chosen: null,
+					fallback: "below_success_floor",
+					escalatedFrom: null,
+					rung: "owner",
+					choices: [],
+					summary: `Owner rung: nothing stronger remains for ${input.workItemId}.`,
+				},
+			} as T;
+		};
+		const requests = () =>
+			events.filter((event) => event.verb === "interaction-create");
+		await restart().tick();
+		const firstPass = asked;
+		expect(requests()).toHaveLength(1);
+		expect(requests()[0]!.input).toMatchObject({
+			workItemId: items[0]!.id,
+			requestedFrom: { type: "user", id: "fictional-owner" },
+			subject: "How should 2 important tasks continue?",
+			metadata: {
+				source: "lane-routing-ladder",
+				rung: "owner",
+				workItems: items.map(({ id, version }) => ({ id, version })),
+			},
+		});
+		expect(requests()[0]!.input!.prompt).toContain(
+			`Owner rung: nothing stronger remains for ${items[1]!.id}.`,
+		);
+		expect(
+			events.filter(
+				(event) =>
+					event.verb === "comment" &&
+					event.args[6] === items[1]!.id &&
+					event.args.at(-1)!.includes("owner request fictional-request"),
+			),
+		).toHaveLength(1);
+		const clock = spyOn(Date, "now");
+		try {
+			clock.mockReturnValue(Date.now() + 2 * 60 * 60_000);
+			await restart().tick();
+		} finally {
+			clock.mockRestore();
+		}
+		expect(asked).toBeGreaterThan(firstPass);
+		expect(requests()).toHaveLength(1);
+	});
+
 	it.each(["refused", "held", "pinned"] as const)(
 		"routes assigned thread-host Work when reassignment is %s",
 		async (scenario) => {
@@ -7864,6 +7947,86 @@ describe("dispatcher admission", () => {
 				)?.body,
 			).toContain("Clef chose Codex on fast-example at high effort");
 			expect(asked).toBe(effort === "low" ? 2 : 1);
+		},
+	);
+
+	it.each([
+		["reviewer", "independently checked", true],
+		["split", "split what remains", false],
+	] as const)(
+		"runs the %s rung Clef picked and names it on the Attempt",
+		async (rung, brief, raisesReview) => {
+			const {
+				restart,
+				deps,
+				items,
+				events,
+				dir,
+				config,
+				releases,
+				control,
+				recalls,
+			} = fixture();
+			items.splice(1);
+			items[0]!.priority = "high";
+			items[0]!.reviewPolicy = "none";
+			const menu = [{ model: "deep-example", effort: "high", frontier: true }];
+			config.routingConfig = join(dir, "routing.json");
+			writeFileSync(
+				config.routingConfig,
+				JSON.stringify({
+					...testRoutingPolicy,
+					tools: { codex: { strengths: "Coding", menu } },
+				}),
+			);
+			const cli = deps.cli!;
+			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				if (args[5] === "choose-tool" && !shadowChoice(args))
+					return {
+						status: "ok",
+						executor: "codex",
+						model: "clef/score-v1",
+						selectedModel: "deep-example",
+						effort: "high",
+						confidence: 0.4,
+						latencyMs: 1,
+						reason: `${rung} rung summary`,
+						scoring: {
+							importance: "important",
+							bar: 0.85,
+							successValueUsd: 20,
+							frontierFloor: true,
+							explorationShare: 0,
+							chosen: "codex.0",
+							fallback: null,
+							escalatedFrom: null,
+							rung,
+							choices: [],
+							summary: `${rung} rung summary`,
+						},
+					} as T;
+				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
+					control.comments.push({
+						body: args.at(-1)!,
+						createdAt: new Date().toISOString(),
+					});
+				return cli<T>(args, env);
+			};
+			const dispatcher = restart();
+			await dispatcher.tick();
+			await until(() => releases.length === 1);
+			releases[0]!();
+			await dispatcher.drain();
+			const routing = (
+				events.find((event) => event.verb === "start" && event.input)?.input
+					?.metadata as { routing?: Record<string, unknown> } | undefined
+			)?.routing;
+			expect(routing?.rung).toBe(rung);
+			expect(routing?.reviewPolicy).toBe(raisesReview ? "check" : undefined);
+			expect(control.comments.at(-1)?.body).toContain(`"rung":"${rung}"`);
+			const settle = events.find((event) => event.verb === "settle");
+			expect(settle?.args.includes("--review-policy")).toBe(raisesReview);
+			expect(recalls.at(-1)?.brief).toContain(brief);
 		},
 	);
 

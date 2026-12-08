@@ -1120,6 +1120,10 @@ export async function listWorkAttemptSettings(
 			tool: outcomes.tool,
 			model: outcomes.model,
 			effort: outcomes.effort,
+			// The routing ladder rung the Attempt ran on, if any.
+			rung: sql<
+				string | null
+			>`${jsonRead(db, outcomes.metadata, ["routing", "rung"])}`.as("wao_rung"),
 		})
 		.from(outcomes)
 		.where(

@@ -898,24 +898,55 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		});
 	}
 	const jevCalls = vi.mocked(executeJevJudgment).mock.calls.length;
-	const exhausted = await client(context).chooseTool({
-		title: "Write an urgent report",
-		workItemId: "scorecard-work",
-		workKind: "research",
-		priority: "urgent",
-		model: "typesafe/jev",
-		tools: [
-			{
-				...tools[0]!,
-				menu: [{ ...tools[0]!.menu[1]!, model: "claudeAgent/weak-frontier" }],
-			},
-		],
-	});
-	expect(exhausted).toMatchObject({
+	const exhausted = (model?: string) =>
+		client(context).chooseTool({
+			title: "Write an urgent report",
+			workItemId: "scorecard-work",
+			workKind: "research",
+			priority: "urgent",
+			...(model ? { model } : {}),
+			tools: [
+				{
+					...tools[0]!,
+					menu: [{ ...tools[0]!.menu[1]!, model: "claudeAgent/weak-frontier" }],
+				},
+			],
+		});
+	expect(await exhausted("typesafe/jev")).toMatchObject({
 		status: "unavailable",
-		reason: "below_success_floor",
+		scoring: { rung: "reviewer" },
 	});
 	expect(vi.mocked(executeJevJudgment).mock.calls).toHaveLength(jevCalls);
+	expect(await exhausted()).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/weak-frontier",
+		reason: expect.stringMatching(/^Reviewer rung: /),
+		scoring: { rung: "reviewer" },
+	});
+	// Rungs already run on this Work, read from its settled Attempts.
+	for (const [index, rung] of ["reviewer", "split"].entries()) {
+		await context.db.insert(workAttemptOutcomes).values({
+			...rows[0]!,
+			id: `rung-outcome-${index}`,
+			attemptId: `rung-attempt-${index}`,
+			workItemId: "scorecard-work",
+			attemptNumber: index + 1,
+			workKind: "research",
+			model: "claudeAgent/weak-frontier",
+			effort: "high",
+			outcome: "failed",
+			metadata: { routing: { rung } },
+		});
+		expect(await exhausted()).toMatchObject(
+			index === 0
+				? { status: "ok", scoring: { rung: "split" } }
+				: {
+						status: "unavailable",
+						reason: "below_success_floor",
+						scoring: { rung: "owner" },
+					},
+		);
+	}
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Implement an important example",
@@ -1019,7 +1050,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(20);
+	expect(decisions).toHaveLength(23);
 	expect(decisions.find(({ id }) => id === priced.decisionId)).toMatchObject({
 		detail: { shadow: true, scoring: priced.scoring },
 	});
@@ -1062,7 +1093,12 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			expect.objectContaining({
 				status: "unavailable",
 				model: "typesafe/jev",
-				reason: expect.stringContaining("Frontier step-up unavailable"),
+				reason: expect.stringContaining("Reviewer rung"),
+			}),
+			expect.objectContaining({
+				status: "unavailable",
+				model: "clef/score-v1",
+				reason: expect.stringContaining("Owner rung"),
 			}),
 			expect.objectContaining({
 				status: "ok",

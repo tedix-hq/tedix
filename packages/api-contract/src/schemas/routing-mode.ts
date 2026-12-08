@@ -163,6 +163,14 @@ export const RoutingImportanceSchema = z.enum([
 	"critical",
 ]);
 
+export const RoutingRungSchema = z.enum([
+	"stronger_settings",
+	"reviewer",
+	"split",
+	"owner",
+]);
+export type RoutingRung = z.infer<typeof RoutingRungSchema>;
+
 export const ScoredRoutingChoiceSchema = z.object({
 	key: z.string(),
 	tool: z.string(),
@@ -197,6 +205,12 @@ export const RoutingScoreSchema = z.object({
 		.enum(["thin_data", "no_frontier_choice", "below_success_floor"])
 		.nullable(),
 	escalatedFrom: z.string().nullable(),
+	/**
+	 * The step of the important-Work ladder this pick used: stronger frontier
+	 * settings, a run with a second agent review, a split into smaller Work,
+	 * then the owner. Older receipts and ordinary picks omit it.
+	 */
+	rung: RoutingRungSchema.optional(),
 	choices: z.array(ScoredRoutingChoiceSchema).max(64),
 	summary: z.string(),
 });

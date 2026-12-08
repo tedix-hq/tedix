@@ -2,6 +2,7 @@ import type * as z from "zod";
 import type {
 	ResolvedRoutingMode,
 	RoutingMode,
+	RoutingRung,
 	RoutingScoreSchema,
 	ScoredRoutingChoiceSchema,
 } from "../schemas/routing-mode";
@@ -295,7 +296,11 @@ function sampleLogGamma(shape: number, random: () => number): number {
  * smaller adjustment, while spend and capacity stay specific to each route.
  * Exploration samples from a beta distribution with the pooled mean.
  * If neither decider picks, Clef can score the strongest eligible settings.
- * Weak or thin evidence steps frontier Work up to a stronger eligible route.
+ *
+ * Important and critical Work climbs a ladder instead of running a weak pick
+ * or picking nothing: stronger frontier settings than the best one tried or
+ * measured, then one run whose result a second agent checks, then one run
+ * that splits the Work into smaller Work Items, and only then the owner.
  */
 export function scoreRoutingChoices(input: {
 	choices: readonly ScoringChoice[];
@@ -313,6 +318,8 @@ export function scoreRoutingChoices(input: {
 	/** The most recent earlier Attempt on this Work that did not succeed. */
 	lastFailure?: RouteSettings | null;
 	failedSettings?: readonly RouteSettings[];
+	/** Ladder rungs earlier failed Attempts on this Work ran. */
+	usedRungs?: readonly string[];
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
 	const importance = routingImportance(input, profile, input.storedLabels);
@@ -545,19 +552,47 @@ export function scoreRoutingChoices(input: {
 			input.choices.map((choice) => [choice.key, strength(choice)]),
 		);
 		const rank = (choice: ScoredChoice) => ranks.get(choice.key)!;
-		const candidates = failed
-			? eligible.filter((choice) => rank(choice) > ranks.get(failed.key)!)
-			: eligible;
-		const best = measured.sort(byScore)[0];
+		const strongestFirst = (a: ScoredChoice, b: ScoredChoice) =>
+			rank(b) - rank(a) || byScore(a, b);
+		// A failed setting stays the baseline after it leaves the menu: the
+		// same model keeps its tier, an unknown one counts as the top tier.
+		const failedRank = !lastFailure
+			? null
+			: failed
+				? strength(failed)
+				: strength({
+						...(input.choices.find(
+							(choice) =>
+								choice.tool === lastFailure.tool &&
+								modelOf(choice) === modelOf(lastFailure),
+						) ??
+							input.choices
+								.filter((choice) => choice.frontier)
+								.sort((a, b) => strength(b) - strength(a))[0] ?? {
+								frontier: true,
+							}),
+						effort: lastFailure.effort,
+					} as ScoringChoice);
+		const candidates =
+			failedRank === null
+				? eligible
+				: eligible.filter((choice) => rank(choice) > failedRank);
+		// Only an estimate from this exact model and effort sets the bar to
+		// beat. A setting never tried borrows its family's rate, which says
+		// nothing about whether the stronger setting would do better.
+		const best = measured
+			.filter(
+				(choice) =>
+					choice.evidenceLevel === "route" || choice.evidenceLevel === "model",
+			)
+			.sort(byScore)[0];
 		const clearing = measured
 			.filter((choice) => candidates.includes(choice) && choice.clearsBar)
 			.sort(byScore)[0];
 		const stronger = candidates.filter(
-			(choice) => lastFailure || !best || rank(choice) > rank(best),
+			(choice) => failedRank !== null || !best || rank(choice) > rank(best),
 		);
-		const pick =
-			clearing ??
-			stronger.sort((a, b) => rank(b) - rank(a) || byScore(a, b))[0];
+		const pick = clearing ?? stronger.sort(strongestFirst)[0];
 		const priorRoute = lastFailure
 			? label({
 					...lastFailure,
@@ -571,31 +606,75 @@ export function scoreRoutingChoices(input: {
 			: best
 				? `${label(best)} was below the ${percent(bar)} bar at ${percent(best.expectedSuccess)} expected success`
 				: "too few verified outcomes to score the offered frontier routes";
+		const expected = (choice: ScoredChoice) =>
+			measured.includes(choice)
+				? `Measured expected success: ${percent(choice.expectedSuccess)}.`
+				: "Selected on judgment without enough measured outcomes.";
 		if (pick) {
 			return {
 				...base,
 				escalatedFrom: priorRoute,
 				chosen: pick.key,
 				fallback: null,
+				rung: "stronger_settings",
 				summary:
-					`Step-up rung used stronger frontier settings. Chose ${label(pick)} for ${importance} Work because ${why}. ${measured.includes(pick) ? `Measured expected success: ${percent(pick.expectedSuccess)}.` : "Selected on judgment without enough measured outcomes."}`.slice(
+					`Step-up rung used stronger frontier settings. Chose ${label(pick)} for ${importance} Work because ${why}. ${expected(pick)}`.slice(
 						0,
 						500,
 					),
 			};
 		}
-		return {
+		const frontier = choices.filter((choice) => choice.frontier);
+		if (!frontier.length)
+			return {
+				...base,
+				chosen: null,
+				fallback: "no_frontier_choice",
+				summary:
+					`Frontier step-up unavailable for ${importance} Work. No frontier settings are offered. ${why}.`.slice(
+						0,
+						500,
+					),
+			};
+		const used = new Set(input.usedRungs ?? []);
+		const exhausted = `No stronger frontier settings remain for ${importance} Work: ${why}.`;
+		const climb = (
+			rung: RoutingRung,
+			choice: ScoredChoice | null,
+			summary: string,
+		): RoutingScore => ({
 			...base,
-			chosen: null,
-			fallback: input.choices.some((choice) => choice.frontier)
-				? "below_success_floor"
-				: "no_frontier_choice",
-			summary:
-				`Frontier step-up unavailable for ${importance} Work. No stronger eligible settings remain. ${why}.`.slice(
-					0,
-					500,
-				),
-		};
+			escalatedFrom: priorRoute,
+			chosen: choice?.key ?? null,
+			fallback: choice ? null : "below_success_floor",
+			rung,
+			summary: summary.slice(0, 500),
+		});
+		if (!used.has("reviewer")) {
+			const untried = frontier.filter(
+				(choice) => !failures.some((failure) => same(failure, choice)),
+			);
+			const reviewed =
+				[...untried].sort(byScore)[0] ?? [...frontier].sort(strongestFirst)[0]!;
+			return climb(
+				"reviewer",
+				reviewed,
+				`Reviewer rung: ${exhausted} Chose ${label(reviewed)}; a second agent checks the result before the Work completes. Expected success ${percent(reviewed.expectedSuccess)} (${describeRoutingEvidence(reviewed)}).`,
+			);
+		}
+		if (!used.has("split")) {
+			const splitter = [...frontier].sort(strongestFirst)[0]!;
+			return climb(
+				"split",
+				splitter,
+				`Split rung: ${exhausted} A reviewed run was already tried. Chose ${label(splitter)} to split the remaining outcome into smaller Work Items instead of delivering it whole.`,
+			);
+		}
+		return climb(
+			"owner",
+			null,
+			`Owner rung: ${exhausted} Stronger settings, a reviewed run and a split were already tried, so the owner decides how this Work continues.`,
+		);
 	}
 	if (!eligible.length)
 		return {
