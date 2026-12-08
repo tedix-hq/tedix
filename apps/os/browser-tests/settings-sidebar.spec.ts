@@ -216,7 +216,7 @@ try {
 		"The settings exit must sit below the macOS title bar even without the Desktop user agent",
 	);
 	await leaveSettings.click();
-	await desktop.waitForURL((url) => url.pathname === "/work");
+	await desktop.waitForURL((url) => url.pathname === "/");
 	assert.equal(
 		await desktop.locator("html").getAttribute("data-desktop-action"),
 		"close-settings",

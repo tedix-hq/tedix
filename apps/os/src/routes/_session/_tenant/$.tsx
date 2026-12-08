@@ -1,24 +1,7 @@
-import { createFileRoute, Navigate, notFound } from "@tanstack/react-router";
-import { LoadingArea } from "@/components/loading-area";
+import { createFileRoute } from "@tanstack/react-router";
 import { OsRouteNotFound } from "@/components/os-route-boundaries";
-import { useWorkApps } from "@/lib/use-work-apps";
-import { selectedWorkApp } from "@/lib/work-home-search";
 
+/** An address that matches no page still opens inside the shell. */
 export const Route = createFileRoute("/_session/_tenant/$")({
-	beforeLoad: ({ location }) => {
-		if (location.pathname.replace(/\/$/, "") !== "/office")
-			throw notFound({ routeId: Route.id });
-	},
-	component: OfficeAlias,
-	notFoundComponent: OsRouteNotFound,
+	component: OsRouteNotFound,
 });
-
-function OfficeAlias() {
-	const { apps, pending } = useWorkApps();
-	if (pending) return <LoadingArea />;
-	return selectedWorkApp(apps, "office") ? (
-		<Navigate to="/work" search={{ app: "office" }} replace />
-	) : (
-		<OsRouteNotFound />
-	);
-}

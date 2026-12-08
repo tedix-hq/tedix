@@ -1,7 +1,6 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { OsHome } from "@/components/os-home";
 
 export const Route = createFileRoute("/_session/_tenant/")({
-	beforeLoad: () => {
-		throw redirect({ to: "/work" });
-	},
+	component: OsHome,
 });

@@ -15,9 +15,11 @@ import {
 import {
 	ArrowLeft,
 	DotsThree,
+	GearSix,
+	House,
 	List,
 	MagnifyingGlass,
-	SquaresFour,
+	Plug,
 	Tray,
 } from "@phosphor-icons/react";
 import { useMediaQuery } from "@/lib/use-media-query";
@@ -32,6 +34,7 @@ import {
 	lazy,
 	type ReactNode,
 	Suspense,
+	useCallback,
 	useEffect,
 	useRef,
 	useState,
@@ -41,10 +44,12 @@ import { desktopShell } from "@/lib/desktop-shell";
 import { GetStartedEntry } from "@/components/get-started";
 import {
 	isOsShellNavigationItemActive,
+	OS_SHELL_HOME_NAVIGATION,
 	OS_SHELL_NAVIGATION_SECTIONS,
-	OS_SHELL_PRIMARY_NAVIGATION,
 	type OsShellNavigationItem,
 } from "@/lib/os-shell-navigation";
+import { OsCommandPaletteContext } from "@/lib/os-command-palette-context";
+import { canAccessAdminSection } from "@/components/admin-layout";
 import { resolveOsTenant } from "@/shared/os-tenant";
 import { OsShellBreadcrumbs } from "@/components/os-shell-breadcrumbs";
 import { OsAccountMenu } from "@/components/os-account-menu";
@@ -54,6 +59,7 @@ import {
 	SidebarContent,
 	SidebarFooter,
 	SidebarGroup,
+	SidebarGroupLabel,
 	SidebarHeader,
 	SidebarMenu,
 	SidebarMenuButton,
@@ -76,6 +82,7 @@ import { useOsIdentity } from "@/lib/use-os-identity";
 import type { OsIdentity } from "@/lib/use-os-identity";
 import {
 	useOsDurableTheme,
+	useOsOperationalContext,
 	useOsOrganizationTheme,
 } from "@/lib/use-os-preferences";
 
@@ -108,7 +115,18 @@ const WorkspaceToasts = lazy(async () => ({
 const SIDEBAR_COLLAPSED_KEY = "tedix-os-sidebar-collapsed";
 
 function navigationIcon(item: OsShellNavigationItem) {
-	return item.id === "workspaces" ? SquaresFour : SURFACE_ICONS[item.id];
+	switch (item.id) {
+		case "home":
+			return House;
+		case "inbox":
+			return Tray;
+		case "connections":
+			return Plug;
+		case "settings":
+			return GearSix;
+		default:
+			return SURFACE_ICONS[item.id];
+	}
 }
 
 /**
@@ -159,6 +177,24 @@ function SearchShortcut() {
 	return <Kbd className="ms-auto">{isApple ? "⌘K" : "Ctrl+K"}</Kbd>;
 }
 
+/** Counts that ride on a row: decisions on Work, unread notices on Inbox. */
+function NavigationCount({ item }: { item: OsShellNavigationItem }) {
+	if (item.id === "work") return <WorkNeedsYouCount />;
+	if (item.id === "inbox") return <InboxUnreadCount />;
+	return null;
+}
+
+function InboxUnreadCount() {
+	const unread = useUnreadTotal();
+	return (
+		<UnreadBadge
+			className="ml-auto group-data-[state=collapsed]/sidebar:hidden"
+			count={unread}
+			label="unread"
+		/>
+	);
+}
+
 function SidebarNavigationItem({
 	item,
 	pathname,
@@ -176,30 +212,29 @@ function SidebarNavigationItem({
 			tooltip={item.label}
 		>
 			{item.label}
-			{item.id === "work" ? <WorkNeedsYouCount /> : null}
+			<NavigationCount item={item} />
 		</SidebarMenuButton>
 	);
 }
 
-/** Opens the Inbox and shows how much is new across all workspaces. */
-function SidebarUnreadItem({ pathname }: { pathname: string }) {
-	const unread = useUnreadTotal();
-	return (
-		<SidebarMenuButton
-			active={pathname === "/inbox"}
-			aria-current={pathname === "/inbox" ? "page" : undefined}
-			href="/inbox"
-			icon={Tray}
-			tooltip={unread > 0 ? `Inbox: ${unread} unread` : "Inbox"}
-		>
-			Inbox
-			<UnreadBadge
-				className="ml-auto group-data-[state=collapsed]/sidebar:hidden"
-				count={unread}
-				label="unread"
-			/>
-		</SidebarMenuButton>
-	);
+/**
+ * Settings and Connections open the organization's pages for people who can
+ * manage it, and the person's own pages for everyone else.
+ */
+function useNavigationSections() {
+	const authority = useOsOperationalContext().data?.authority;
+	const admin = authority ? canAccessAdminSection(authority) : false;
+	if (admin) return OS_SHELL_NAVIGATION_SECTIONS;
+	return OS_SHELL_NAVIGATION_SECTIONS.map((section) => ({
+		label: section.label,
+		items: section.items.map((item): OsShellNavigationItem => {
+			if (item.id === "settings")
+				return { ...item, label: item.label, path: "/account/settings" };
+			if (item.id === "connections")
+				return { ...item, label: item.label, path: "/account/connections" };
+			return item;
+		}),
+	}));
 }
 
 function OsSidebar({
@@ -217,6 +252,8 @@ function OsSidebar({
 }) {
 	const { state } = useSidebar();
 	const collapsed = state === "collapsed";
+	const sections = useNavigationSections();
+	const manage = sections.at(-1);
 
 	return (
 		<Sidebar aria-label="OS navigation">
@@ -226,7 +263,7 @@ function OsSidebar({
 				</OsWorkspaceSwitcher>
 			</SidebarHeader>
 
-			<SidebarGroup className="shrink-0 px-2 pb-2 coarse:group-data-[state=collapsed]/sidebar:px-1">
+			<SidebarGroup className="shrink-0 px-2 pb-1 coarse:group-data-[state=collapsed]/sidebar:px-1">
 				{collapsed ? null : (
 					<Button
 						aria-keyshortcuts="Meta+K Control+K"
@@ -236,46 +273,54 @@ function OsSidebar({
 						variant="outline"
 					>
 						<MagnifyingGlass size={16} />
-						<span>Quick search…</span>
+						<span>Search</span>
 						<SearchShortcut />
 					</Button>
 				)}
-
 				<SidebarGroup>
-					<SidebarMenu aria-label="Primary">
-						{OS_SHELL_PRIMARY_NAVIGATION.map((item) => (
+					<SidebarMenu aria-label="Start">
+						{OS_SHELL_HOME_NAVIGATION.map((item) => (
 							<SidebarNavigationItem
 								item={item}
 								key={item.id}
 								pathname={pathname}
 							/>
 						))}
-						<SidebarUnreadItem pathname={pathname} />
 					</SidebarMenu>
 				</SidebarGroup>
 				{/* Up here, clear of the footer where the desktop app shows its update entry. */}
 				<GetStartedEntry onOpen={onOpenGetStarted} />
 			</SidebarGroup>
 			<SidebarContent>
-				{OS_SHELL_NAVIGATION_SECTIONS.map((section) => (
-					<SidebarGroup
-						key={section.label}
-						className="border-t border-kumo-line pt-2"
-					>
-						<SidebarGroup>
-							<SidebarMenu aria-label={section.label}>
-								{section.items.map((item) => (
-									<SidebarNavigationItem
-										item={item}
-										key={item.id}
-										pathname={pathname}
-									/>
-								))}
-							</SidebarMenu>
-						</SidebarGroup>
+				{sections.slice(0, -1).map((section) => (
+					<SidebarGroup key={section.label}>
+						<SidebarGroupLabel>{section.label}</SidebarGroupLabel>
+						<SidebarMenu aria-label={section.label}>
+							{section.items.map((item) => (
+								<SidebarNavigationItem
+									item={item}
+									key={item.id}
+									pathname={pathname}
+								/>
+							))}
+						</SidebarMenu>
 					</SidebarGroup>
 				))}
 				<OsSidebarWorkspaces />
+				{manage ? (
+					<SidebarGroup>
+						<SidebarGroupLabel>{manage.label}</SidebarGroupLabel>
+						<SidebarMenu aria-label={manage.label}>
+							{manage.items.map((item) => (
+								<SidebarNavigationItem
+									item={item}
+									key={item.id}
+									pathname={pathname}
+								/>
+							))}
+						</SidebarMenu>
+					</SidebarGroup>
+				) : null}
 			</SidebarContent>
 
 			<SidebarFooter className="h-auto flex-col gap-1 border-r py-2 group-data-[state=collapsed]/sidebar:px-2 coarse:group-data-[state=collapsed]/sidebar:px-1">
@@ -356,7 +401,7 @@ function SettingsBack({ href }: { href: string | undefined }) {
 			await desktopShell()
 				?.action("close-settings")
 				.catch(() => {});
-		await router.navigate({ href: href ?? "/work" });
+		await router.navigate({ href: href ?? "/" });
 	};
 	return (
 		<Button
@@ -385,6 +430,7 @@ export function OsShell({
 	const overflowTrigger = useRef<HTMLButtonElement>(null);
 	const [menuActions, setMenuActions] = useState<HTMLDivElement | null>(null);
 	const [paletteOpen, setPaletteOpen] = useState(false);
+	const openPalette = useCallback(() => setPaletteOpen(true), []);
 	const [topbarActions, setTopbarActions] = useState<HTMLDivElement | null>(
 		null,
 	);
@@ -440,142 +486,147 @@ export function OsShell({
 	}, []);
 
 	return (
-		<SharedDeckInboxProvider>
-			<Suspense fallback={null}>
-				<WorkspaceToasts />
-				{getStartedOpen === "welcome" ? (
-					<FirstRunWelcome onDone={() => setGetStarted(null)} />
-				) : getStartedOpen === "checklist" ? (
-					<GetStartedChecklist onClose={() => setGetStarted(null)} />
-				) : null}
-			</Suspense>
-			<OsTopbarMenuContext.Provider
-				value={
-					phone && !workspaceWorkbench
-						? { target: menuActions, anchor: overflowTrigger }
-						: null
-				}
-			>
-				<DropdownMenu>
-					<SidebarProvider
-						className="os-shell"
-						collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
-						widthStorageKey="tedix-os-sidebar-width"
-						compact={compactNavigation}
-						resizable
-						peekable
-					>
-						<a
-							href="#os-main-content"
-							className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-kumo-base focus:px-4 focus:py-3 focus:text-kumo-default focus:shadow-tedix-floating focus:outline-2 focus:outline-kumo-focus"
-							onClick={(event) => {
-								event.preventDefault();
-								mainContent.current?.focus();
-							}}
+		<OsCommandPaletteContext.Provider value={openPalette}>
+			<SharedDeckInboxProvider>
+				<Suspense fallback={null}>
+					<WorkspaceToasts />
+					{getStartedOpen === "welcome" ? (
+						<FirstRunWelcome onDone={() => setGetStarted(null)} />
+					) : getStartedOpen === "checklist" ? (
+						<GetStartedChecklist onClose={() => setGetStarted(null)} />
+					) : null}
+				</Suspense>
+				<OsTopbarMenuContext.Provider
+					value={
+						phone && !workspaceWorkbench
+							? { target: menuActions, anchor: overflowTrigger }
+							: null
+					}
+				>
+					<DropdownMenu>
+						<SidebarProvider
+							className="os-shell"
+							collapsedStorageKey={SIDEBAR_COLLAPSED_KEY}
+							widthStorageKey="tedix-os-sidebar-width"
+							compact={compactNavigation}
+							resizable
+							peekable
 						>
-							Skip to main content
-						</a>
-						<CloseMobileNavigationOnNavigate />
-						{showNavigation ? <SidebarKeyboardShortcut /> : null}
-						{showNavigation ? (
-							<OsSidebar
-								identity={identity}
-								onOpenGetStarted={() => setGetStarted("checklist")}
-								onOpenPalette={() => setPaletteOpen(true)}
-								pathname={pathname}
-								tenantLabel={tenantLabel}
-							/>
-						) : null}
+							<a
+								href="#os-main-content"
+								className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-kumo-base focus:px-4 focus:py-3 focus:text-kumo-default focus:shadow-tedix-floating focus:outline-2 focus:outline-kumo-focus"
+								onClick={(event) => {
+									event.preventDefault();
+									mainContent.current?.focus();
+								}}
+							>
+								Skip to main content
+							</a>
+							<CloseMobileNavigationOnNavigate />
+							{showNavigation ? <SidebarKeyboardShortcut /> : null}
+							{showNavigation ? (
+								<OsSidebar
+									identity={identity}
+									onOpenGetStarted={() => setGetStarted("checklist")}
+									onOpenPalette={openPalette}
+									pathname={pathname}
+									tenantLabel={tenantLabel}
+								/>
+							) : null}
 
-						<div className="os-main flex-1">
-							{workspaceWorkbench ? null : (
-								<header
-									className="topbar"
-									data-settings-header={settingsOpen || undefined}
-								>
-									{settingsOpen ? (
-										<SettingsBack href={previousOsPage.current} />
-									) : (
-										<MobileNavigationTrigger />
-									)}
-									<div className="topbar-context" aria-label="Current route">
-										<OsShellBreadcrumbs pathname={pathname} />
-									</div>
-									<div className="topbar-actions">
-										{phone ? null : (
-											<>
-												<div
-													ref={setTopbarActions}
-													className="flex shrink-0 items-center empty:hidden"
-												/>
-												<SampleDataBadge />
-											</>
+							<div className="os-main flex-1">
+								{workspaceWorkbench ? null : (
+									<header
+										className="topbar"
+										data-settings-header={settingsOpen || undefined}
+									>
+										{settingsOpen ? (
+											<SettingsBack href={previousOsPage.current} />
+										) : (
+											<MobileNavigationTrigger />
 										)}
-										<SupportGetHelp organization={tenantLabel} />
-										<Suspense fallback={null}>
-											<ApprovalNotifications />
-										</Suspense>
-										<TopbarSearch
-											onOpenPalette={() => setPaletteOpen(true)}
-											settingsOpen={settingsOpen}
-										/>
-										{phone ? (
-											<>
-												<DropdownMenuTrigger
-													render={
-														<Button
-															ref={overflowTrigger}
-															aria-label="More options"
-															size="icon"
-															variant="ghost"
-														>
-															<DotsThree size={20} />
-														</Button>
-													}
-												/>
-												<DropdownMenuContent align="end">
+										<div className="topbar-context" aria-label="Current route">
+											<OsShellBreadcrumbs pathname={pathname} />
+										</div>
+										<div className="topbar-actions">
+											{phone ? null : (
+												<>
 													<div
 														ref={setTopbarActions}
-														className="flex flex-col"
+														className="flex shrink-0 items-center empty:hidden"
 													/>
-													<div ref={setMenuActions} className="flex flex-col" />
 													<SampleDataBadge />
-													<TransportStatus />
-												</DropdownMenuContent>
-											</>
-										) : (
-											<TransportStatus />
-										)}
-									</div>
-								</header>
-							)}
-							<main
-								ref={mainContent}
-								id="os-main-content"
-								tabIndex={-1}
-								className="route-content"
-							>
-								<OsTopbarActionsTargetContext.Provider value={topbarActions}>
-									<WorkActorDirectory>
-										<OsSettingsFrame pathname={pathname}>
-											{workspaceContent ?? <Outlet />}
-										</OsSettingsFrame>
-									</WorkActorDirectory>
-								</OsTopbarActionsTargetContext.Provider>
-							</main>
-						</div>
-						{paletteOpen ? (
-							<Suspense fallback={null}>
-								<OsCommandPalette
-									open={paletteOpen}
-									onOpenChange={setPaletteOpen}
-								/>
-							</Suspense>
-						) : null}
-						{workspaceWorkbench ? null : <OsQuickChat />}
-					</SidebarProvider>
-				</DropdownMenu>
-			</OsTopbarMenuContext.Provider>
-		</SharedDeckInboxProvider>
+												</>
+											)}
+											<SupportGetHelp organization={tenantLabel} />
+											<Suspense fallback={null}>
+												<ApprovalNotifications />
+											</Suspense>
+											<TopbarSearch
+												onOpenPalette={openPalette}
+												settingsOpen={settingsOpen}
+											/>
+											{phone ? (
+												<>
+													<DropdownMenuTrigger
+														render={
+															<Button
+																ref={overflowTrigger}
+																aria-label="More options"
+																size="icon"
+																variant="ghost"
+															>
+																<DotsThree size={20} />
+															</Button>
+														}
+													/>
+													<DropdownMenuContent align="end">
+														<div
+															ref={setTopbarActions}
+															className="flex flex-col"
+														/>
+														<div
+															ref={setMenuActions}
+															className="flex flex-col"
+														/>
+														<SampleDataBadge />
+														<TransportStatus />
+													</DropdownMenuContent>
+												</>
+											) : (
+												<TransportStatus />
+											)}
+										</div>
+									</header>
+								)}
+								<main
+									ref={mainContent}
+									id="os-main-content"
+									tabIndex={-1}
+									className="route-content"
+								>
+									<OsTopbarActionsTargetContext.Provider value={topbarActions}>
+										<WorkActorDirectory>
+											<OsSettingsFrame pathname={pathname}>
+												{workspaceContent ?? <Outlet />}
+											</OsSettingsFrame>
+										</WorkActorDirectory>
+									</OsTopbarActionsTargetContext.Provider>
+								</main>
+							</div>
+							{paletteOpen ? (
+								<Suspense fallback={null}>
+									<OsCommandPalette
+										open={paletteOpen}
+										onOpenChange={setPaletteOpen}
+									/>
+								</Suspense>
+							) : null}
+							{workspaceWorkbench ? null : <OsQuickChat />}
+						</SidebarProvider>
+					</DropdownMenu>
+				</OsTopbarMenuContext.Provider>
+			</SharedDeckInboxProvider>
+		</OsCommandPaletteContext.Provider>
 	);
 }

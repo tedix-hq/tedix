@@ -8,31 +8,54 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 import {
 	isOsShellNavigationItemActive,
+	OS_SHELL_HOME_NAVIGATION,
 	OS_SHELL_NAVIGATION_SECTIONS,
-	OS_SHELL_PRIMARY_NAVIGATION,
 	resolveOsShellRouteContext,
 } from "./os-shell-navigation";
 
 const OS_SHELL_ALL_NAVIGATION = [
-	...OS_SHELL_PRIMARY_NAVIGATION,
+	...OS_SHELL_HOME_NAVIGATION,
 	...OS_SHELL_NAVIGATION_SECTIONS.flatMap((section) => section.items),
 ];
 
 describe("OS shell navigation", () => {
-	it("keeps every Tedix surface reachable through the flat navigation", () => {
+	it("groups the sidebar by what people come to do", () => {
 		expect(
 			OS_SHELL_NAVIGATION_SECTIONS.map((section) => section.label),
-		).toEqual(["Team and tools"]);
-		expect(OS_SHELL_ALL_NAVIGATION.map((item) => item.id)).toEqual([
-			"work",
-			"chat",
-			"workspaces",
-			"outputs",
-			"team",
-			"skills",
-			"gateways",
-			"sites",
+		).toEqual(["Your work", "Team", "Connect", "Manage"]);
+		expect(OS_SHELL_ALL_NAVIGATION.map((item) => item.label)).toEqual([
+			"Home",
+			"Inbox",
+			"Work",
+			"Chat",
+			"Workspaces",
+			"Files",
+			"Team",
+			"Skills",
+			"Brain",
+			"Apps",
+			"Connections",
+			"Sites",
+			"Computers",
+			"Usage",
+			"Settings",
 		]);
+	});
+
+	it("selects Home only on the root and Settings across settings pages", () => {
+		const item = (id: string) =>
+			OS_SHELL_ALL_NAVIGATION.find((candidate) => candidate.id === id)!;
+		expect(isOsShellNavigationItemActive(item("home"), "/")).toBe(true);
+		expect(isOsShellNavigationItemActive(item("home"), "/work")).toBe(false);
+		expect(
+			isOsShellNavigationItemActive(item("settings"), "/admin/billing"),
+		).toBe(true);
+		expect(
+			isOsShellNavigationItemActive(item("settings"), "/admin/connections"),
+		).toBe(false);
+		expect(
+			isOsShellNavigationItemActive(item("connections"), "/admin/connections"),
+		).toBe(true);
 	});
 
 	it("keeps parent menus active for nested detail routes", () => {
@@ -60,7 +83,7 @@ describe("OS shell navigation", () => {
 			true,
 		);
 		expect(resolveOsShellRouteContext("/apps")).toEqual({
-			crumbs: [{ label: "Connections" }],
+			crumbs: [{ label: "Apps" }],
 		});
 	});
 
@@ -168,7 +191,7 @@ describe("navigation translations", () => {
 			"Registro de actividad",
 			"Uso",
 		]);
-		expect(getOsSurface("gateways").label).toBe("Conexiones");
+		expect(getOsSurface("gateways").label).toBe("Apps");
 		expect(getOsSurface("sites").label).toBe("Sitios web");
 		expect(getOsSurface("brain").label).toBe("Memoria");
 		expect(getOsSurface("install").label).toBe("Configurar este equipo");
@@ -215,7 +238,12 @@ describe("deep page breadcrumbs", () => {
 	])("resolves %s to the label the Settings menu uses", (path, expected) => {
 		expect(resolveOsShellRouteContext(path)).toEqual(expected);
 	});
-	it("has no OS fallback for registered routes, including trailing slashes", () => {
+	it("names an unknown address as not found", () => {
+		expect(resolveOsShellRouteContext("/missing")).toEqual({
+			crumbs: [{ label: "Page not found" }],
+		});
+	});
+	it("has no not-found fallback for registered routes, including trailing slashes", () => {
 		for (const page of OS_PAGES) {
 			const sample = page.path.replace(/\$[A-Za-z]+/g, "sample-id");
 			for (const path of [sample, sample === "/" ? "/" : `${sample}/`]) {
@@ -225,7 +253,7 @@ describe("deep page breadcrumbs", () => {
 				).toBeGreaterThan(0);
 				expect(
 					resolveOsShellRouteContext(path).crumbs.some(
-						(crumb) => crumb.label === "OS",
+						(crumb) => crumb.label === "Page not found",
 					),
 					path,
 				).toBe(false);

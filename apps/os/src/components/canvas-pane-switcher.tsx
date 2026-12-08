@@ -12,7 +12,7 @@ import {
 } from "@/components/kumo/sheet";
 import {
 	OS_SHELL_NAVIGATION_SECTIONS,
-	OS_SHELL_PRIMARY_NAVIGATION,
+	OS_SHELL_HOME_NAVIGATION,
 } from "@/lib/os-shell-navigation";
 import { TabBarContent } from "@/components/tab-bar-content";
 import type { CanvasMobilePane } from "@/lib/canvas-search";
@@ -74,7 +74,7 @@ export function CanvasPaneSwitcher({
 					</SheetHeader>
 					<nav aria-label="OS navigation" className="flex flex-col px-2 pb-4">
 						{[
-							...OS_SHELL_PRIMARY_NAVIGATION,
+							...OS_SHELL_HOME_NAVIGATION,
 							...OS_SHELL_NAVIGATION_SECTIONS.flatMap(
 								(section) => section.items,
 							),

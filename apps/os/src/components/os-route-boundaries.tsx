@@ -1,4 +1,9 @@
-import { ArrowsClockwise, WarningCircle } from "@phosphor-icons/react";
+import {
+	ArrowsClockwise,
+	MagnifyingGlass,
+	MapTrifold,
+	WarningCircle,
+} from "@phosphor-icons/react";
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { type ErrorComponentProps, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -15,7 +20,7 @@ import { Loader } from "@/components/kumo/loader";
 import { Page } from "@/components/kumo/page";
 import { osToastManager } from "@/components/kumo/toast";
 import { reportOsIssue } from "@/lib/error-reporting/install";
-import { getOsSurface } from "@/lib/os-navigation";
+import { useOpenCommandPalette } from "@/lib/os-command-palette-context";
 import {
 	hasUnsavedOsInput,
 	isOsDocumentLeaving,
@@ -350,21 +355,37 @@ export function OsRouteError({ error, reset }: ErrorComponentProps) {
 	);
 }
 
+/**
+ * Any address that matches no page. Inside the shell it keeps the sidebar, so
+ * the person can go anywhere from here; Home and search are the shortcuts.
+ */
 export function OsRouteNotFound() {
-	const work = getOsSurface("work");
+	const openPalette = useOpenCommandPalette();
 	return (
-		<Page>
-			<Empty appearance="inline" className="flex-none">
-				<EmptyHeader>
-					<EmptyTitle>Page not found</EmptyTitle>
-					<EmptyDescription>We couldn't find that page.</EmptyDescription>
-				</EmptyHeader>
-				<EmptyContent>
-					<Button render={<a href={work.path} />} variant="outline">
-						Go to {work.label}
-					</Button>
-				</EmptyContent>
-			</Empty>
+		<Page className="justify-center">
+			<Empty
+				icon={
+					<MapTrifold aria-hidden className="text-kumo-inactive" size={48} />
+				}
+				title="Page not found"
+				description="Nothing lives at this address. The link may be mistyped, or the page was moved or removed."
+				contents={
+					<div className="flex flex-wrap justify-center gap-2">
+						<Button render={<a href="/" />} variant="default">
+							Go to Home
+						</Button>
+						{openPalette ? (
+							<Button
+								icon={<MagnifyingGlass size={16} />}
+								onClick={openPalette}
+								variant="outline"
+							>
+								Search
+							</Button>
+						) : null}
+					</div>
+				}
+			/>
 		</Page>
 	);
 }

@@ -38,13 +38,17 @@ const ENGLISH_COPY = {
 		text: ["Shorter", "Clearer", "More concrete"],
 	},
 	navigation: {
+		home: "Home",
+		inbox: "Inbox",
 		work: "Work",
 		chat: "Chat",
 		workspaces: "Workspaces",
 		outputs: "Files",
 		team: "Team",
 		skills: "Skills",
-		gateways: "Connections",
+		gateways: "Apps",
+		connections: "Connections",
+		computers: "Computers",
 		sites: "Sites",
 		brain: "Brain",
 		blueprints: "Templates",
@@ -57,6 +61,12 @@ const ENGLISH_COPY = {
 		billing: "Billing",
 		personalSettings: "Personal settings",
 		signOut: "Sign out",
+	},
+	navigationGroups: {
+		work: "Your work",
+		team: "Team",
+		connect: "Connect",
+		manage: "Manage",
 	},
 	routePending: {
 		loading: "Loading Tedix OS…",
@@ -803,6 +813,11 @@ export const OS_COPY = {
 		return osLocale().startsWith("es")
 			? SPANISH_FEED_DECK_COPY.navigation
 			: ENGLISH_COPY.navigation;
+	},
+	get navigationGroups() {
+		return osLocale().startsWith("es")
+			? SPANISH_FEED_DECK_COPY.navigationGroups
+			: ENGLISH_COPY.navigationGroups;
 	},
 	get workHome() {
 		return osLocale().startsWith("es")

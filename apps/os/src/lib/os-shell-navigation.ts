@@ -4,34 +4,110 @@ import {
 	osPagePath,
 	ADMIN_OVERVIEW_LABEL,
 	getOsSurface,
-	type OsNavigationItem,
 	type OsPage,
+	type OsSurfaceId,
 } from "./os-navigation";
 import { OS_COPY } from "@/shared/os-copy";
 
-export type OsShellNavigationItem = OsNavigationItem;
+/**
+ * One sidebar destination. Most are Tedix surfaces; Home, Inbox,
+ * Connections and Settings are pages the sidebar names on its own.
+ */
+export type OsShellNavigationItem = Readonly<{
+	id: OsSurfaceId | "home" | "inbox" | "connections" | "settings";
+	label: string;
+	path: `/${string}`;
+}>;
 
 export type OsShellNavigationSection = Readonly<{
 	label: string;
 	items: readonly OsShellNavigationItem[];
 }>;
 
-export const OS_SHELL_PRIMARY_NAVIGATION = [
-	getOsSurface("work"),
-	getOsSurface("chat"),
-	getOsSurface("workspaces"),
-	getOsSurface("outputs"),
-] as const;
+function surfaceItem(
+	id: OsSurfaceId,
+	label: () => string = () => getOsSurface(id).label,
+): OsShellNavigationItem {
+	return {
+		id,
+		get label() {
+			return label();
+		},
+		path: getOsSurface(id).path,
+	};
+}
 
+/** Above every group: where you start and what is new. */
+export const OS_SHELL_HOME_NAVIGATION = [
+	{
+		id: "home",
+		get label() {
+			return OS_COPY.navigation.home;
+		},
+		path: "/",
+	},
+	{
+		id: "inbox",
+		get label() {
+			return OS_COPY.navigation.inbox;
+		},
+		path: "/inbox",
+	},
+] as const satisfies readonly OsShellNavigationItem[];
+
+/**
+ * The sidebar groups destinations by what people come to do, like the
+ * Cloudflare dashboard: their work, their team, what Tedix connects to, and
+ * account management last.
+ */
 export const OS_SHELL_NAVIGATION_SECTIONS = [
 	{
-		label: "Team and tools",
+		get label() {
+			return OS_COPY.navigationGroups.work;
+		},
 		items: [
-			getOsSurface("team"),
-			getOsSurface("skills"),
-			getOsSurface("brain"),
-			getOsSurface("gateways"),
-			getOsSurface("sites"),
+			surfaceItem("work"),
+			surfaceItem("chat"),
+			surfaceItem("workspaces"),
+			surfaceItem("outputs"),
+		],
+	},
+	{
+		get label() {
+			return OS_COPY.navigationGroups.team;
+		},
+		items: [surfaceItem("team"), surfaceItem("skills"), surfaceItem("brain")],
+	},
+	{
+		get label() {
+			return OS_COPY.navigationGroups.connect;
+		},
+		items: [
+			surfaceItem("gateways"),
+			{
+				id: "connections",
+				get label() {
+					return OS_COPY.navigation.connections;
+				},
+				path: "/admin/connections",
+			},
+			surfaceItem("sites"),
+		],
+	},
+	{
+		get label() {
+			return OS_COPY.navigationGroups.manage;
+		},
+		items: [
+			surfaceItem("install", () => OS_COPY.navigation.computers),
+			surfaceItem("compute", () => OS_COPY.navigation.usage),
+			{
+				id: "settings",
+				get label() {
+					return OS_COPY.navigation.settings;
+				},
+				path: "/admin",
+			},
 		],
 	},
 ] as const satisfies readonly OsShellNavigationSection[];
@@ -40,19 +116,26 @@ export function isOsShellNavigationItemActive(
 	item: OsShellNavigationItem,
 	pathname: string,
 ): boolean {
-	if (item.id === "workspaces" && pathname.startsWith("/workspace/"))
-		return true;
-	// The gateway and the apps it is filled from are one surface, so /apps and
-	// every app detail route keep this item selected.
-	if (
-		item.id === "gateways" &&
-		(pathname.startsWith("/apps") || pathname.startsWith("/explore/apps"))
-	)
-		return true;
-	if (item.id === "work") {
-		return pathname === "/work" || pathname.startsWith("/work/");
+	const path = pathname.replace(/(.)\/$/, "$1");
+	switch (item.id) {
+		case "home":
+			return path === "/";
+		case "workspaces":
+			return path === "/workspaces" || path.startsWith("/workspace/");
+		// The gateway and the apps it is filled from are one surface.
+		case "gateways":
+			return path.startsWith("/apps") || path.startsWith("/explore/apps");
+		case "connections":
+			return path === "/admin/connections" || path === "/account/connections";
+		case "settings":
+			return (
+				path === "/admin" ||
+				path.startsWith("/account/settings") ||
+				(path.startsWith("/admin/") && path !== "/admin/connections")
+			);
+		default:
+			return path === item.path || path.startsWith(`${item.path}/`);
 	}
-	return pathname === item.path || pathname.startsWith(`${item.path}/`);
 }
 
 type RouteTitles = Partial<
@@ -68,7 +151,7 @@ export function resolveOsShellRouteContext(
 	crumbs: RouteCrumb[];
 } {
 	const match = matchOsPage(pathname);
-	if (!match) return { crumbs: [{ label: "OS" }] };
+	if (!match) return { crumbs: [{ label: "Page not found" }] };
 	const chain = osPageParents(match.page);
 	// Every settings page reads "Settings › <page>", the same name the
 	// Settings menu shows, whether it lives under /account or /admin. The

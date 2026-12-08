@@ -253,28 +253,36 @@ await runShellSpec(
 			await sidebar.waitFor();
 			await sidebar.getByText("36", { exact: true }).waitFor();
 			assert.deepEqual(await sidebar.locator("a").allTextContents(), [
+				"Home",
+				"Inbox",
 				"Work36",
 				"Chat",
 				"Workspaces",
 				"Files",
-				"Inbox",
 				"Team",
 				"Skills",
+				"Brain",
+				"Apps",
 				"Connections",
 				"Sites",
+				"Computers",
+				"Usage",
+				"Settings",
 			]);
 			const team = sidebar.getByRole("link", { name: "Team", exact: true });
 			assert.equal(await team.getAttribute("aria-current"), "page");
 			const teamBounds = await team.boundingBox();
 			assert(teamBounds);
 			assert(width === 390 ? teamBounds.height >= 44 : teamBounds.height < 44);
-			const pinned = sidebar.locator('[aria-label="Pinned workspaces"]');
+			const pinned = sidebar.locator(
+				'[data-sidebar="menu-sub"][aria-label="Pinned workspaces"]',
+			);
 			await pinned
 				.getByRole("button", { name: "Reddit opportunities", exact: true })
 				.waitFor();
 			assert.deepEqual(
 				await sidebar.locator('[data-sidebar="group-label"]').allTextContents(),
-				["Pinned workspaces"],
+				["Your work", "Team", "Connect", "Manage"],
 			);
 			await sidebar
 				.getByRole("button", { name: "Recent workspaces", exact: true })
@@ -320,7 +328,7 @@ await runShellSpec(
 				),
 				"same-document",
 			);
-			assert.equal(await page.locator('[aria-label="Primary"]').count(), 0);
+			assert.equal(await page.locator('[aria-label="Start"]').count(), 0);
 			await page.getByRole("button", { name: "Leave settings" }).waitFor();
 			const settings = page.getByRole("navigation", {
 				name: "Settings sections",
@@ -397,7 +405,7 @@ await runShellSpec(
 		);
 		await assertLeanTopbar(origin, evidenceDir);
 		console.log(
-			"PASS: nine sidebar links, avatar-only footer, account menu, settings rail, retained URLs and titles; desktop light and phone dark",
+			"PASS: intent-grouped sidebar links, avatar-only footer, account menu, settings rail, retained URLs and titles; desktop light and phone dark",
 		);
 	},
 );

@@ -7,8 +7,8 @@ import { WorkspaceMutedIcon } from "@/components/workspace-muted-icon";
 import { WorkspaceUnreadBadge } from "@/components/workspace-unread-badge";
 import {
 	ClockCounterClockwise,
+	PushPin,
 	SquaresFour,
-	Star,
 } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -18,7 +18,6 @@ import {
 	SidebarCollapsibleContent,
 	SidebarCollapsibleTrigger,
 	SidebarGroup,
-	SidebarGroupLabel,
 	SidebarLoading,
 	SidebarMenu,
 	SidebarMenuButton,
@@ -143,20 +142,29 @@ function SidebarWorkspaceOverflow({ remaining }: { remaining: number }) {
 	);
 }
 
+/**
+ * A collapsible list of workspace shortcuts. Pinned workspaces keep their
+ * alphabetical order and are all listed; recent ones stop at a few.
+ */
 function SidebarWorkspaceSection({
+	defaultOpen,
 	entries,
 	icon: Icon,
 	label,
+	limit,
 	pinFor,
 }: {
+	defaultOpen: boolean;
 	entries: WorkspaceLibraryEntry[];
-	icon: typeof Star;
+	icon: typeof PushPin;
 	label: string;
+	limit?: number;
 	pinFor: (entry: WorkspaceLibraryEntry) => WorkspaceRowPin;
 }) {
+	const shown = limit ? entries.slice(0, limit) : entries;
 	return (
 		<SidebarMenuItem>
-			<SidebarCollapsible>
+			<SidebarCollapsible defaultOpen={defaultOpen}>
 				<SidebarCollapsibleTrigger
 					render={
 						<SidebarMenuButton icon={Icon} tooltip={label}>
@@ -167,16 +175,16 @@ function SidebarWorkspaceSection({
 				/>
 				<SidebarCollapsibleContent>
 					<SidebarMenuSub aria-label={label}>
-						{entries.slice(0, SIDEBAR_LIST_LIMIT).map((entry) => (
+						{shown.map((entry) => (
 							<SidebarWorkspaceRow
 								key={entry.workspace.id}
 								entry={entry}
 								pin={pinFor(entry)}
 							/>
 						))}
-						{entries.length > SIDEBAR_LIST_LIMIT ? (
+						{entries.length > shown.length ? (
 							<SidebarWorkspaceOverflow
-								remaining={entries.length - SIDEBAR_LIST_LIMIT}
+								remaining={entries.length - shown.length}
 							/>
 						) : null}
 					</SidebarMenuSub>
@@ -284,30 +292,27 @@ export function OsSidebarWorkspaces() {
 	const recent = groups.recent.filter((entry) => !entry.preference?.favorite);
 	return (
 		<SidebarGroup>
-			{groups.favorites.length ? (
-				<>
-					<SidebarGroupLabel>Pinned workspaces</SidebarGroupLabel>
-					<SidebarMenu aria-label="Pinned workspaces">
-						{groups.favorites.map((entry) => (
-							<SidebarWorkspaceRow
-								key={entry.workspace.id}
-								entry={entry}
-								pin={pinFor(entry)}
-							/>
-						))}
-					</SidebarMenu>
-				</>
-			) : null}
-			{recent.length ? (
-				<SidebarMenu aria-label="Workspace history">
+			<SidebarMenu aria-label="Workspace shortcuts">
+				{groups.favorites.length ? (
 					<SidebarWorkspaceSection
+						defaultOpen
+						entries={groups.favorites}
+						icon={PushPin}
+						label="Pinned workspaces"
+						pinFor={pinFor}
+					/>
+				) : null}
+				{recent.length ? (
+					<SidebarWorkspaceSection
+						defaultOpen={false}
 						entries={recent}
 						icon={ClockCounterClockwise}
 						label="Recent workspaces"
+						limit={SIDEBAR_LIST_LIMIT}
 						pinFor={pinFor}
 					/>
-				</SidebarMenu>
-			) : null}
+				) : null}
+			</SidebarMenu>
 		</SidebarGroup>
 	);
 }

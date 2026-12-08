@@ -91,6 +91,8 @@ describe("OS page table integrity", () => {
 		for (const page of OS_PAGES)
 			expect(routePaths, page.id).toContain(page.path);
 		for (const path of routePaths) {
+			// The catch-all only shows "Page not found"; it is not a page.
+			if (path === "/$") continue;
 			// A route that only redirects is never shown, so it has no page entry.
 			if (REDIRECT_ONLY_ROUTES.has(path)) {
 				expect(matchOsPage(path), path).toBeUndefined();

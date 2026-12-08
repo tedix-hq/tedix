@@ -329,17 +329,17 @@ describe("page commands", () => {
 	it("offers every tedi tab using the current tedi identity", () => {
 		const open = vi.fn();
 		const commands = pageCommands(open, "/team/tedi-1/memory");
-		for (const tab of [
-			"authority",
-			"learning",
-			"mailbox",
-			"memory",
-			"settings",
-			"telemetry",
+		for (const [tab, label] of [
+			["authority", "permissions"],
+			["learning", "learning"],
+			["mailbox", "email"],
+			["memory", "memory"],
+			["settings", "settings"],
+			["telemetry", "tool use"],
 		]) {
 			const command = commands.find((item) => item.id === `page-tedi-${tab}`);
 			expect(command).toBeDefined();
-			expect(matchesCommand(command!, `team tedi ${tab}`)).toBe(true);
+			expect(matchesCommand(command!, `team tedi ${label}`)).toBe(true);
 			command!.run();
 			expect(open).toHaveBeenLastCalledWith(`/team/tedi-1/${tab}`);
 		}

@@ -127,10 +127,10 @@ async function render() {
 	return host;
 }
 
-function button(host: HTMLElement, name: string) {
+function button(host: Element, name: string) {
 	const found = [...host.querySelectorAll("button")].find(
 		(element) =>
-			element.textContent === name ||
+			element.textContent?.trim() === name ||
 			element.getAttribute("aria-label") === name,
 	);
 	expect(found, name).toBeDefined();
@@ -178,6 +178,10 @@ describe("Inbox page", () => {
 		);
 		expect(rows[1]!.textContent).toContain("Launch plan was changed");
 		expect(rows[1]!.textContent).toContain("File · changed by a teammate");
+		const agentFiles = button(sections[1]!, "1 file change by agents");
+		expect(agentFiles.getAttribute("aria-expanded")).toBe("false");
+		await act(async () => agentFiles.click());
+		await settle();
 		expect(sections[1]!.textContent).toContain("Runbook was changed");
 	});
 
@@ -242,7 +246,9 @@ describe("Inbox page", () => {
 		unreadApi.markAllRead.mockResolvedValue({ ok: true });
 		const host = await render();
 		const pending = host.querySelector('[aria-label="Needs you"]')!;
-		expect(host.textContent).toContain("3 need you");
+		const needsYou = host.querySelector("[data-needs-you]")!;
+		expect(needsYou.textContent).toContain("Needs you");
+		expect(needsYou.textContent).toContain("3");
 		expect(
 			[...pending.querySelectorAll("a")]
 				.map((link) => link.getAttribute("href"))
@@ -262,10 +268,10 @@ describe("Inbox page", () => {
 				text.indexOf("Launch plan was changed"),
 			);
 		}
-		expect(host.querySelector("details")?.textContent).toContain(
-			"Runbook was changed",
-		);
-		expect(host.querySelector("details")?.open).toBe(false);
+		expect(
+			button(host, "1 file change by agents").getAttribute("aria-expanded"),
+		).toBe("false");
+		expect(text).not.toContain("Runbook was changed");
 		expect(host.textContent).toContain("4 unread");
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
 		await act(async () => button(host, "Mark all as read").click());

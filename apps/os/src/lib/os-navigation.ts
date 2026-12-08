@@ -312,9 +312,12 @@ export const OS_PAGES: readonly OsPage[] = [
 	{
 		id: "inbox",
 		path: "/inbox",
-		label: "Inbox",
+		get label() {
+			return OS_COPY.navigation.inbox;
+		},
 		palette: true,
-		description: "New chat messages and changed files in your workspaces.",
+		description:
+			"What needs you, then new chat messages and changed files in your workspaces.",
 	},
 	{ id: "account", path: "/account", label: "Account", breadcrumb: "section" },
 	{
@@ -486,8 +489,10 @@ export const OS_PAGES: readonly OsPage[] = [
 		id: "home",
 		path: "/",
 		get label() {
-			return OS_COPY.navigation.work;
+			return OS_COPY.navigation.home;
 		},
+		palette: true,
+		description: "Search, pick up recent work and see what needs you.",
 	},
 	{ id: "shared", path: "/shared", label: "Shared" },
 	{ id: "guest", path: "/guest", label: "Shared app" },

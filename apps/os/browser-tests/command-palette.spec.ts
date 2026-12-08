@@ -106,7 +106,7 @@ try {
 	const result = (name: RegExp) => paletteDialog.getByRole("option", { name });
 
 	await page.goto(origin);
-	await page.getByText("Quick search…", { exact: true }).waitFor();
+	await page.getByText("Search", { exact: true }).waitFor();
 	await openSearch("work");
 	await result(/Palette Operations/).waitFor();
 	assert.match(
@@ -178,7 +178,7 @@ try {
 	assert(firstPage.truncated);
 	assert(!firstPage.items.some((row: { id: string }) => row.id === target.id));
 	await page.goto(origin);
-	await page.getByText("Quick search…", { exact: true }).click();
+	await page.getByText("Search", { exact: true }).click();
 	const input = paletteDialog.getByRole("combobox");
 	await input.fill("BOOKS reference");
 	await page.getByText(target.name, { exact: true }).click();

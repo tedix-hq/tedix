@@ -195,8 +195,9 @@ describe("OS shell chrome", () => {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 		expect(
-			rail(container).querySelector('[aria-label="Pinned workspaces"]')
-				?.textContent,
+			rail(container).querySelector(
+				'[data-sidebar="menu-sub"][aria-label="Pinned workspaces"]',
+			)?.textContent,
 		).toContain("Shared planning");
 	});
 
@@ -208,7 +209,7 @@ describe("OS shell chrome", () => {
 		const container = renderShell();
 		const item = () =>
 			rail(container).querySelector<HTMLAnchorElement>(
-				'[aria-label="Primary"] a[href="/inbox"]',
+				'[aria-label="Start"] a[href="/inbox"]',
 			)!;
 		expect(item().textContent).toBe("Inbox");
 		expect(item().hasAttribute("data-active")).toBe(false);
@@ -228,7 +229,7 @@ describe("OS shell chrome", () => {
 				await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 		const item = rail(container).querySelector<HTMLAnchorElement>(
-			'[aria-label="Primary"] a[href="/inbox"]',
+			'[aria-label="Start"] a[href="/inbox"]',
 		)!;
 		expect(item.textContent).toBe("Inbox");
 		expect(item.hasAttribute("data-active")).toBe(true);
@@ -385,16 +386,34 @@ describe("OS shell chrome", () => {
 		expect(trigger.getAttribute("aria-label")).toBe("Collapse sidebar");
 	});
 
-	it("exposes all destinations directly and keeps primary links outside the scrolling region", () => {
+	it("keeps Home and Inbox outside the scrolling region and groups the rest by intent", () => {
 		const container = renderShell();
-		const primary = container.querySelector('[aria-label="Primary"]')!;
-		expect(
-			[...primary.querySelectorAll("a")].map((a) => a.textContent),
-		).toEqual(["Work", "Chat", "Workspaces", "Files", "Inbox"]);
-		expect(primary.closest('[data-sidebar="content"]')).toBeNull();
-		expect(container.querySelector('[aria-label="Setup"]')).toBeNull();
-		expect(container.querySelector('[data-sidebar="group-label"]')).toBeNull();
-		for (const label of ["Team", "Skills", "Brain", "Connections", "Sites"]) {
+		const start = container.querySelector('[aria-label="Start"]')!;
+		expect([...start.querySelectorAll("a")].map((a) => a.textContent)).toEqual([
+			"Home",
+			"Inbox",
+		]);
+		expect(start.closest('[data-sidebar="content"]')).toBeNull();
+		for (const group of ["Your work", "Team", "Connect", "Manage"])
+			expect(
+				rail(container).querySelector(`[aria-label="${group}"]`),
+				group,
+			).not.toBeNull();
+		for (const label of [
+			"Work",
+			"Chat",
+			"Workspaces",
+			"Files",
+			"Team",
+			"Skills",
+			"Brain",
+			"Apps",
+			"Connections",
+			"Sites",
+			"Computers",
+			"Usage",
+			"Settings",
+		]) {
 			expect(
 				[...rail(container).querySelectorAll("a")].filter(
 					(a) => a.textContent === label,

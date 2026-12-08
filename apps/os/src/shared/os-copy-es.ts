@@ -29,13 +29,17 @@ export const SPANISH_FEED_DECK_COPY = {
 		install: "Deja que Tedix trabaje con los agentes de código de este equipo.",
 	},
 	navigation: {
+		home: "Inicio",
+		inbox: "Bandeja de entrada",
 		work: "Trabajo",
 		chat: "Chat",
 		workspaces: "Espacios de trabajo",
 		outputs: "Archivos",
 		team: "Equipo",
 		skills: "Habilidades",
-		gateways: "Conexiones",
+		gateways: "Apps",
+		connections: "Conexiones",
+		computers: "Equipos",
 		sites: "Sitios web",
 		brain: "Memoria",
 		blueprints: "Plantillas",
@@ -48,6 +52,12 @@ export const SPANISH_FEED_DECK_COPY = {
 		billing: "Facturación",
 		personalSettings: "Configuración personal",
 		signOut: "Cerrar sesión",
+	},
+	navigationGroups: {
+		work: "Tu trabajo",
+		team: "Equipo",
+		connect: "Conectar",
+		manage: "Administrar",
 	},
 	learning: {
 		preference: (sentence: string) =>

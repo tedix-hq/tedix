@@ -32,6 +32,7 @@ import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
 import { useTediProfiles } from "@/lib/use-tedi-names";
 import { useChatWebMcpTools } from "@/components/chat-webmcp-tools";
 import { Button } from "@/components/kumo/button";
+import { KumoTabs } from "@/components/kumo/tabs";
 import { LoadError } from "@/components/kumo/alert";
 import { Page } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
@@ -160,27 +161,18 @@ function DesktopChat() {
 	return (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col">
 			{sessions ? (
-				<nav
-					aria-label="Chat views"
-					className="flex gap-2 border-b border-kumo-line px-3 py-1"
-				>
-					<Button
-						size="sm"
-						variant="ghost"
-						aria-pressed={!sessionsOpen}
-						onClick={() => setShowSessions(false)}
-					>
-						Conversations
-					</Button>
-					<Button
-						size="sm"
-						variant="ghost"
-						aria-pressed={sessionsOpen}
-						onClick={() => setShowSessions(true)}
-					>
-						Sessions
-					</Button>
-				</nav>
+				<div className="shrink-0 px-3">
+					<KumoTabs
+						aria-label="Chat views"
+						variant="underline"
+						value={sessionsOpen ? "sessions" : "conversations"}
+						onValueChange={(value) => setShowSessions(value === "sessions")}
+						tabs={[
+							{ value: "conversations", label: "Conversations" },
+							{ value: "sessions", label: "Sessions" },
+						]}
+					/>
+				</div>
 			) : null}
 			<div className={sessionsOpen ? "hidden" : "flex min-h-0 flex-1"}>
 				<ChatConversations />

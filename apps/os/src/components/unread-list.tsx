@@ -1,8 +1,13 @@
-import { Checks } from "@phosphor-icons/react";
+import { CaretDown, Checks } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import type { WorkspaceUnreadItem } from "@tedix/api-contract/schemas/workspace-unread";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "@/components/kumo/collapsible";
 import { Empty } from "@/components/kumo/empty";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
@@ -255,41 +260,45 @@ export function UnreadList({
 								))}
 								{agentFiles.length > 0 ? (
 									<li>
-										<details className="group">
-											<summary className="flex min-h-11 w-full cursor-pointer list-none items-center gap-2 px-4 py-2 text-kumo-subtle type-tedix-control">
+										<Collapsible>
+											<CollapsibleTrigger className="group/agent-files w-full justify-between rounded-none px-4 py-2">
 												<span className="min-w-0 flex-1">
 													{agentFiles.length} file{" "}
 													{agentFiles.length === 1 ? "change" : "changes"} by
 													agents
 												</span>
-												<span className="shrink-0 type-tedix-label group-open:hidden">
-													Show
-												</span>
-											</summary>
-											<ul className="m-0 grid list-none p-0">
-												{unreadRows(agentFiles).map(({ item }) => (
-													<li key={`${item.kind}:${item.id}`}>
-														<Link
-															className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
-															href={unreadItemHref(group.workspaceId, item)}
-															onClick={onNavigate}
-															variant="collection"
-														>
-															<span className="min-w-0 flex-1 wrap-anywhere">
-																{unreadItemLabel(item)}
-															</span>
-															<time
-																className="shrink-0 text-kumo-subtle type-tedix-label"
-																dateTime={item.occurredAt}
-																title={absoluteTime(item.occurredAt)}
+												<CaretDown
+													aria-hidden
+													className="shrink-0 group-aria-expanded/agent-files:rotate-180 motion-safe:transition-transform"
+													size={14}
+												/>
+											</CollapsibleTrigger>
+											<CollapsibleContent>
+												<ul className="m-0 grid list-none p-0">
+													{unreadRows(agentFiles).map(({ item }) => (
+														<li key={`${item.kind}:${item.id}`}>
+															<Link
+																className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-none px-4 py-2 text-kumo-default type-tedix-control"
+																href={unreadItemHref(group.workspaceId, item)}
+																onClick={onNavigate}
+																variant="collection"
 															>
-																{relativeTime(item.occurredAt)}
-															</time>
-														</Link>
-													</li>
-												))}
-											</ul>
-										</details>
+																<span className="min-w-0 flex-1 wrap-anywhere">
+																	{unreadItemLabel(item)}
+																</span>
+																<time
+																	className="shrink-0 text-kumo-subtle type-tedix-label"
+																	dateTime={item.occurredAt}
+																	title={absoluteTime(item.occurredAt)}
+																>
+																	{relativeTime(item.occurredAt)}
+																</time>
+															</Link>
+														</li>
+													))}
+												</ul>
+											</CollapsibleContent>
+										</Collapsible>
 									</li>
 								) : null}
 							</ul>

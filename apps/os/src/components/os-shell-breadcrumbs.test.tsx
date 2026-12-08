@@ -35,7 +35,7 @@ describe("shell page titles", () => {
 		[
 			"/apps/app-1/tools",
 			{ app: { name: "Calendar" } },
-			"Connections · Calendar · Tools",
+			"Apps · Calendar · Tools",
 		],
 		[
 			"/sites/site-1",

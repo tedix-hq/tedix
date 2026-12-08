@@ -9,6 +9,7 @@ import {
 	Desktop,
 	FolderOpen,
 	GearSix,
+	House,
 	Lightning,
 	MagnifyingGlass,
 	PencilSimple,
@@ -17,6 +18,7 @@ import {
 	SignOut,
 	SquaresFour,
 	Stack,
+	Tray,
 	X,
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -154,11 +156,16 @@ function pageCommands(
 				description: [
 					...chain.slice(0, -1).map((parent) => parent.label),
 					page.description,
-					page.id === "work" ? "Home" : undefined,
 				]
 					.filter(Boolean)
 					.join(" · "),
-				icon: surface ? SURFACE_ICONS[surface] : GearSix,
+				icon: surface
+					? SURFACE_ICONS[surface]
+					: page.id === "home"
+						? House
+						: page.id === "inbox"
+							? Tray
+							: GearSix,
 				run: () => open(path),
 			},
 		];

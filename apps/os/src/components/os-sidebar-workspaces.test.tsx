@@ -250,7 +250,7 @@ describe("OsSidebarWorkspaces", () => {
 			});
 			const container = await renderSidebar({ collapsed });
 			const rows = container.querySelectorAll<HTMLButtonElement>(
-				'[data-sidebar="menu-button"]',
+				'[data-sidebar="menu-button"]:not([aria-expanded])',
 			);
 			expect(rows).toHaveLength(8);
 			act(() => rows[7]!.click());
@@ -306,11 +306,13 @@ describe("OsSidebarWorkspaces", () => {
 	it("shows pinned workspaces directly without duplicate history or empty counters", async () => {
 		const container = await renderSidebar();
 		const pinnedWorkspace = container.querySelector<HTMLElement>(
-			'[data-sidebar="menu-button"]',
+			'[data-sidebar="menu-button"]:not([aria-expanded])',
 		);
 		expect(container.textContent).toContain("Pinned workspaces");
 		expect(
-			container.querySelectorAll('[data-sidebar="menu-button"]'),
+			container.querySelectorAll(
+				'[data-sidebar="menu-button"]:not([aria-expanded])',
+			),
 		).toHaveLength(1);
 		expect(container.textContent).not.toContain("Recent workspaces");
 		expect(container.textContent).not.toContain("Show all");
@@ -381,7 +383,7 @@ describe("OsSidebarWorkspaces", () => {
 
 		expect(elementWithText(container, "span", "Revenue Ops")).toBeUndefined();
 		const row = container.querySelector<HTMLElement>(
-			'[data-sidebar="menu-button"]',
+			'[data-sidebar="menu-button"]:not([aria-expanded])',
 		);
 		expect(row?.textContent?.trim()).toBe("RO");
 		expect(row?.getAttribute("aria-label")).toBe("Open Revenue Ops");
@@ -394,7 +396,7 @@ describe("OsSidebarWorkspaces", () => {
 		});
 		const container = await renderSidebar();
 		const pinned = container.querySelector<HTMLElement>(
-			'[data-sidebar="menu-button"]',
+			'[data-sidebar="menu-button"]:not([aria-expanded])',
 		);
 		expect(
 			pinned?.querySelector('[aria-label="3 unread in Revenue Ops"]')
@@ -409,7 +411,7 @@ describe("OsSidebarWorkspaces", () => {
 		});
 		const container = await renderSidebar({ collapsed: true });
 		const row = container.querySelector<HTMLElement>(
-			'[data-sidebar="menu-button"]',
+			'[data-sidebar="menu-button"]:not([aria-expanded])',
 		);
 		expect(
 			row?.querySelector('[role="img"][aria-label="3 unread in Revenue Ops"]'),

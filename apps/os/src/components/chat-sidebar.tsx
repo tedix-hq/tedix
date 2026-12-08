@@ -886,13 +886,16 @@ export function ChatSidebar({
 					>
 						{/* Delete remains authoritative: keep the row until the server confirms. */}
 						{remove.isPending && (
-							<p
-								className="m-0 text-kumo-subtle text-sm"
-								role="status"
+							<Text
+								as="p"
+								className="m-0"
+								role="label"
+								tone="secondary"
+								aria-live="polite"
 								data-slot="delete-pending"
 							>
 								Waiting for the server to confirm the delete…
-							</p>
+							</Text>
 						)}
 						{remove.isError && (
 							<div role="alert">

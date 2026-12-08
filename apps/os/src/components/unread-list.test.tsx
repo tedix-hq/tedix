@@ -120,7 +120,11 @@ describe("unread list", () => {
 			expect.stringMatching(/New chat message.*Conversation · 1 new/),
 			expect.stringMatching(/1 file change by agents/),
 		]);
-		expect(host.querySelector("details a")?.textContent).toContain(
+		const agentFiles = rows[2]!.querySelector("button")!;
+		expect(agentFiles.getAttribute("aria-expanded")).toBe("false");
+		await act(async () => agentFiles.click());
+		await settle();
+		expect(rows[2]!.querySelector("a")?.textContent).toContain(
 			"Launch plan was changed",
 		);
 		unreadApi.list.mockResolvedValue({ total: 0, groups: [] });
