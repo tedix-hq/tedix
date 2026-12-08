@@ -740,6 +740,7 @@ export function computersHeadline(
 ): string {
 	let working = 0;
 	let tasks = 0;
+	let unnamed = 0;
 	for (const group of groups) {
 		for (const row of computerAgentRows(group, running, now)) {
 			if (row.kind === "session") {
@@ -750,11 +751,19 @@ export function computersHeadline(
 			const lane = row.lane;
 			if (isScheduledCheck(lane)) continue;
 			if (runnerStatus(lane, now).kind !== "busy") continue;
-			working++;
-			tasks += row.unmatched?.count ?? laneTaskCount(lane);
+			if (row.unmatched) {
+				unnamed += row.unmatched.count;
+			} else {
+				working++;
+				tasks += laneTaskCount(lane);
+			}
 		}
 	}
 	const computers = plural(groups.length, "computer");
+	if (unnamed > 0) {
+		const agents = working > 0 ? ` · ${plural(working, "agent")} working` : "";
+		return `${computers}${agents} · ${plural(tasks + unnamed, "active task")}`;
+	}
 	return working > 0
 		? `${computers} · ${plural(working, "agent")} working on ${plural(tasks, "task")}`
 		: `${computers} · no agents working right now`;
@@ -769,12 +778,9 @@ function SessionRow({
 	session: HostedSession;
 	now: number;
 }) {
-	const { attempt, workItem } = session;
+	const { workItem, startedAt, observedAt } = session;
 	return (
-		<TableRow
-			data-runner-row={`session:${attempt.id}`}
-			data-runner-state="busy"
-		>
+		<TableRow data-runner-row={session.key} data-runner-state="busy">
 			<TableCell label="Agent" className="whitespace-normal align-top">
 				<Text
 					as="span"
@@ -805,13 +811,11 @@ function SessionRow({
 							{workItem.title || `Work ${workItem.id.slice(0, 8)}`}
 						</Text>
 					</Link>
-					<div className="text-kumo-subtle type-tedix-caption">
-						<TimeWithTooltip
-							iso={attempt.startedAt}
-							now={now}
-							prefix="Started"
-						/>
-					</div>
+					{startedAt ? (
+						<div className="text-kumo-subtle type-tedix-caption">
+							<TimeWithTooltip iso={startedAt} now={now} prefix="Started" />
+						</div>
+					) : null}
 				</div>
 			</TableCell>
 			<TableCell
@@ -819,11 +823,7 @@ function SessionRow({
 				className="whitespace-normal break-words align-top"
 			>
 				<div className="text-kumo-subtle type-tedix-caption">
-					<TimeWithTooltip
-						iso={attempt.heartbeatAt ?? attempt.startedAt}
-						now={now}
-						prefix="Checked in"
-					/>
+					<TimeWithTooltip iso={observedAt} now={now} prefix="Checked in" />
 				</div>
 			</TableCell>
 			<TableCell className="whitespace-normal align-top max-sm:hidden!" />
@@ -856,7 +856,8 @@ function ComputerCard({
 	for (const row of rows) {
 		const kind =
 			row.kind === "session" ? "busy" : runnerStatus(row.lane, now).kind;
-		if (kind === "busy") counts.working++;
+		if (kind === "busy" && !(row.kind === "lane" && row.unmatched))
+			counts.working++;
 		else if (kind === "needs_you") counts.needsYou++;
 		else if (kind === "idle") counts.idle++;
 		else if (kind === "stopped" || kind === "failed") counts.stopped++;

@@ -598,6 +598,30 @@ describe("generic task activity", () => {
 		});
 		expect(activity.waiting).toHaveLength(3);
 	});
+	test("reports the selected provider for each live hosted turn beyond the task sample", () => {
+		const f = fixture();
+		const expected = [];
+		for (const [index, provider] of [
+			"codex",
+			"claudeAgent",
+			"codex",
+			"claudeAgent",
+		].entries()) {
+			const id = `10000000-0000-4000-8000-00000000000${index}`;
+			expected.push({ id, provider });
+			f.receipt(id, 1, {
+				phase: "running",
+				session: "thread-host:session",
+				threadHostTurn: { marker: "active" },
+				routing: { modelProvider: provider },
+			});
+		}
+		const activity = f.activity();
+		expect(activity.current).toHaveLength(3);
+		expect(
+			activity.hostedSessions?.sort((a, b) => a.id.localeCompare(b.id)),
+		).toEqual(expected);
+	});
 	test("keeps a confirmed completion across restart and never replaces it with older observations", () => {
 		const f = fixture();
 		const latest = "2026-11-01T10:00:00.000Z";

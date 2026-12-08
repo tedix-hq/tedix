@@ -1246,13 +1246,19 @@ const TOOL_NAMES: Record<string, string> = {
 const HOSTING_EXECUTORS = new Set(["thread-host", "any-local"]);
 
 /** One running task of an agent host, run by its own tool. */
-export type HostedSession = WorkAttemptProjection & { tool: string };
+export type HostedSession = {
+	key: string;
+	workItem: { id: string; title?: string };
+	tool: string;
+	startedAt?: string;
+	observedAt: string;
+};
 
 type LaneWork = NonNullable<
 	NonNullable<DispatcherHealthReport["duty"]>["activity"]
 >["current"][number];
 
-/** A host's tasks that no running Attempt accounts for. */
+/** A host's tasks that no named session accounts for. */
 export type UnmatchedLaneTasks = { current: LaneWork[]; count: number };
 
 export type ComputerAgentRow =
@@ -1287,39 +1293,6 @@ function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
 	};
 }
 
-/**
- * The running tasks of agent hosts on one computer, oldest first, each named
- * after the tool its own Attempt was routed to: Claude Code, Codex, or the
- * name the computer reports for that provider.
- */
-export function hostedSessions(
-	group: RunnerMachineGroup,
-	running: readonly WorkAttemptProjection[],
-	now: number,
-): HostedSession[] {
-	const reported = new Map<string, string>();
-	for (const lane of group.runners)
-		for (const provider of lane.duty?.providers ?? [])
-			if (!reported.has(provider.id)) reported.set(provider.id, provider.name);
-	const sessions: HostedSession[] = [];
-	for (const projection of running) {
-		const { attempt } = projection;
-		if (attempt.runtimeState !== "running") continue;
-		if (Date.parse(attempt.expiresAt ?? "") <= now) continue;
-		const source = sessionProvider(attempt);
-		if (!source || source.machineName !== group.machineName) continue;
-		const tool = source.provider
-			? (TOOL_NAMES[source.provider] ??
-				reported.get(source.provider) ??
-				runnerExecutorName(source.provider))
-			: "Agent host";
-		sessions.push({ ...projection, tool });
-	}
-	return sessions.sort((a, b) =>
-		a.attempt.startedAt.localeCompare(b.attempt.startedAt),
-	);
-}
-
 function ordinal(n: number): string {
 	const tens = n % 100;
 	const suffix =
@@ -1336,44 +1309,89 @@ function ordinal(n: number): string {
 }
 
 /**
- * The agents on one computer, one row each. Each running hosted Attempt is a
- * session with its own tool, shown in place of the host that reports its
- * task; a second agent with the same tool reads "Codex · 2nd session".
- * Attempts can lag behind host reports, so a host keeps a row for the tasks
- * no session accounts for.
+ * A host report owns its sessions. Running Attempts enrich them and provide
+ * a fallback for older reports. Tasks without a named session stay visible.
  */
 export function computerAgentRows(
 	group: RunnerMachineGroup,
 	running: readonly WorkAttemptProjection[],
 	now: number,
 ): ComputerAgentRow[] {
-	const sessions = hostedSessions(group, running, now);
 	const hosts = group.runners.filter(
 		(lane) =>
 			HOSTING_EXECUTORS.has(lane.executor) &&
 			runnerStatus(lane, now).kind === "busy",
 	);
+	const labels = new Map(
+		group.runners.flatMap((lane) =>
+			(lane.duty?.providers ?? []).map(({ id, name }) => [id, name] as const),
+		),
+	);
+	const toolName = (provider: string) =>
+		(Object.hasOwn(TOOL_NAMES, provider) ? TOOL_NAMES[provider] : undefined) ??
+		labels.get(provider) ??
+		runnerExecutorName(provider);
+	const live = running.filter(
+		({ attempt }) =>
+			attempt.runtimeState === "running" &&
+			(!attempt.expiresAt || Date.parse(attempt.expiresAt) > now),
+	);
+	const byAttempt = new Map(live.map(({ attempt }) => [attempt.id, attempt]));
+	const reportedWork = new Set<string>();
 	const owned = new Map(hosts.map((lane) => [lane, [] as HostedSession[]]));
+	for (const lane of hosts) {
+		for (const ref of lane.duty?.activity?.hostedSessions ?? []) {
+			reportedWork.add(ref.id);
+			const attempt = ref.attemptId ? byAttempt.get(ref.attemptId) : undefined;
+			owned.get(lane)!.push({
+				key: `session:${ref.attemptId ?? `${lane.reporterId}:${lane.lane}:${ref.id}`}`,
+				workItem: ref,
+				tool: toolName(ref.provider),
+				startedAt: attempt?.startedAt,
+				observedAt: lane.observedAt,
+			});
+		}
+	}
+
+	const legacyHosts = hosts.filter(
+		(lane) => !lane.duty?.activity?.hostedSessions,
+	);
 	const unplaced: HostedSession[] = [];
-	for (const session of sessions) {
+	for (const { attempt, workItem } of live) {
+		if (reportedWork.has(workItem.id)) continue;
+		const source = sessionProvider(attempt);
+		if (!source?.provider || source.machineName !== group.machineName) continue;
+		const session: HostedSession = {
+			key: `session:${attempt.id}`,
+			workItem,
+			tool: toolName(source.provider),
+			startedAt: attempt.startedAt,
+			observedAt: attempt.heartbeatAt ?? attempt.startedAt,
+		};
 		const host = hosts.find((lane) =>
 			lane.duty?.activity?.current.some(
 				(work) => work.id === session.workItem.id,
 			),
 		);
 		if (host) owned.get(host)!.push(session);
-		else unplaced.push(session);
+		else if (legacyHosts.length > 0) unplaced.push(session);
 	}
-	// A host lists at most three tasks; a session no list names belongs to a
-	// host with unlisted tasks.
-	for (const lane of hosts) {
-		let unlisted =
-			laneTaskCount(lane) - (lane.duty?.activity?.current.length ?? 0);
-		while (unlisted > 0 && unplaced.length > 0) {
-			owned.get(lane)!.push(unplaced.shift()!);
-			unlisted--;
-		}
-	}
+	// Legacy reports omitted IDs after the third task. Only attribute an
+	// unlisted session to a host when there is just one possible match.
+	const legacyWithRoom = legacyHosts.filter(
+		(lane) => laneTaskCount(lane) > (lane.duty?.activity?.current.length ?? 0),
+	);
+	const [legacyHost] = legacyWithRoom;
+	if (legacyHost && legacyWithRoom.length === 1)
+		owned
+			.get(legacyHost)!
+			.push(
+				...unplaced.splice(
+					0,
+					laneTaskCount(legacyHost) -
+						(legacyHost.duty?.activity?.current.length ?? 0),
+				),
+			);
 
 	type Entry =
 		| {
@@ -1388,12 +1406,6 @@ export function computerAgentRows(
 		for (const session of list)
 			entries.push({ kind: "session", session, base: session.tool });
 	};
-	let leftoverPlaced = false;
-	const placeLeftover = () => {
-		if (leftoverPlaced) return;
-		leftoverPlaced = true;
-		pushSessions(unplaced);
-	};
 	for (const lane of group.runners) {
 		const base = runnerDisplayName(lane);
 		const own = owned.get(lane);
@@ -1401,23 +1413,14 @@ export function computerAgentRows(
 			entries.push({ kind: "lane", lane, base });
 			continue;
 		}
-		placeLeftover();
-		if (own.length === 0) {
-			entries.push({ kind: "lane", lane, base });
-			continue;
-		}
-		pushSessions(
-			[...own].sort((a, b) =>
-				a.attempt.startedAt.localeCompare(b.attempt.startedAt),
-			),
-		);
+		pushSessions(own);
 		const count = laneTaskCount(lane) - own.length;
 		if (count > 0) {
 			const shown = new Set(own.map((session) => session.workItem.id));
 			entries.push({
 				kind: "lane",
 				lane,
-				base,
+				base: "Other activity",
 				unmatched: {
 					current: (lane.duty?.activity?.current ?? []).filter(
 						(work) => !shown.has(work.id),
@@ -1427,11 +1430,15 @@ export function computerAgentRows(
 			});
 		}
 	}
-	placeLeftover();
 	// A standing agent keeps the plain name; sessions are numbered after it.
 	const numbered = [
-		...entries.filter((entry) => entry.kind === "lane"),
-		...entries.filter((entry) => entry.kind === "session"),
+		...entries.filter(
+			(entry) =>
+				entry.kind === "lane" && !HOSTING_EXECUTORS.has(entry.lane.executor),
+		),
+		...entries
+			.filter((entry) => entry.kind === "session")
+			.sort(({ session: a }, { session: b }) => a.key.localeCompare(b.key)),
 	];
 	const seen = new Map<string, number>();
 	const names = new Map<(typeof entries)[number], string>();
@@ -1444,7 +1451,7 @@ export function computerAgentRows(
 		);
 	}
 	return entries.map((entry) => {
-		const name = names.get(entry)!;
+		const name = names.get(entry) ?? entry.base;
 		return entry.kind === "lane"
 			? {
 					kind: "lane",
@@ -1455,7 +1462,7 @@ export function computerAgentRows(
 				}
 			: {
 					kind: "session",
-					key: `session:${entry.session.attempt.id}`,
+					key: entry.session.key,
 					name,
 					session: entry.session,
 				};

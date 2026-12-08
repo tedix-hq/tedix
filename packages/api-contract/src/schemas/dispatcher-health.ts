@@ -69,6 +69,12 @@ export type NativeProviderActivity = z.infer<
 	typeof NativeProviderActivitySchema
 >;
 
+export const MAX_REPORTED_HOSTED_SESSIONS = 100;
+export const ReportedHostedSessionSchema = SupervisorWorkSchema.extend({
+	provider: z.string().trim().min(1).max(80),
+	attemptId: z.uuid().optional(),
+});
+
 export const SupervisorActivitySchema = z.object({
 	current: z
 		.array(
@@ -79,6 +85,11 @@ export const SupervisorActivitySchema = z.object({
 		)
 		.max(3),
 	currentCount: z.number().int().min(0).max(10_000),
+	/** Running hosted turns, independent of the short current-task sample. */
+	hostedSessions: z
+		.array(ReportedHostedSessionSchema)
+		.max(MAX_REPORTED_HOSTED_SESSIONS)
+		.optional(),
 	waiting: z
 		.array(
 			SupervisorWorkSchema.extend({

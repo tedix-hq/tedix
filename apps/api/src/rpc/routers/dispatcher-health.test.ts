@@ -310,6 +310,7 @@ describe("reported task references", () => {
 	const own = "11111111-1111-4111-8111-111111111111";
 	const foreign = "22222222-2222-4222-8222-222222222222";
 	const done = "33333333-3333-4333-8333-333333333333";
+	const hosted = "44444444-4444-4444-8444-444444444444";
 	function report() {
 		return {
 			...row,
@@ -345,7 +346,11 @@ describe("reported task references", () => {
 						{ id: own, phase: "working", title: "Untrusted title" },
 						{ id: foreign, phase: "working", title: "Foreign title" },
 					],
-					currentCount: 2,
+					currentCount: 3,
+					hostedSessions: [
+						{ id: hosted, provider: "codex", title: "Untrusted title" },
+						{ id: foreign, provider: "claudeAgent", title: "Foreign title" },
+					],
 					waiting: [{ id: foreign, reason: "reply", retryAt: null }],
 					nextCheckAt: null,
 					lastCompleted: {
@@ -367,6 +372,12 @@ describe("reported task references", () => {
 				completedAt: null,
 			},
 			{
+				id: hosted,
+				title: "Check release",
+				disposition: "accepted",
+				completedAt: null,
+			},
+			{
 				id: done,
 				title: "Cancelled build",
 				disposition: "cancelled",
@@ -381,6 +392,9 @@ describe("reported task references", () => {
 		expect(activity.current).toEqual([
 			{ id: own, title: "Review build", phase: "working" },
 		]);
+		expect(activity.hostedSessions).toEqual([
+			{ id: hosted, title: "Check release", provider: "codex" },
+		]);
 		expect(activity.waiting).toEqual([]);
 		expect(activity.lastCompleted).toBeNull();
 		expect(
@@ -394,7 +408,7 @@ describe("reported task references", () => {
 		expect(mocks.listDispatcherWorkReferences).toHaveBeenCalledWith(
 			{},
 			"org-1",
-			expect.arrayContaining([own, foreign, done]),
+			expect.arrayContaining([own, foreign, done, hosted]),
 		);
 	});
 	it("reports canonical completion time, not a reporter's claim", async () => {

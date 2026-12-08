@@ -188,6 +188,7 @@ export const listDispatcherHealthProcedure = os.list
 		);
 		const ids = fresh.flatMap(({ duty }) => [
 			...(duty?.activity?.current.map(({ id }) => id) ?? []),
+			...(duty?.activity?.hostedSessions?.map(({ id }) => id) ?? []),
 			...(duty?.activity?.waiting.map(({ id }) => id) ?? []),
 			...(duty?.activity?.lastCompleted
 				? [duty.activity.lastCompleted.id]
@@ -232,7 +233,7 @@ export const listDispatcherHealthProcedure = os.list
 			}
 			const activity = duty.activity;
 			if (!activity) continue;
-			const current = activity.current.flatMap((ref) => {
+			const acceptedWork = <Ref extends { id: string }>(ref: Ref) => {
 				const row = work.get(ref.id);
 				return row?.disposition === "accepted"
 					? [
@@ -243,19 +244,7 @@ export const listDispatcherHealthProcedure = os.list
 							},
 						]
 					: [];
-			});
-			const waiting = activity.waiting.flatMap((ref) => {
-				const row = work.get(ref.id);
-				return row?.disposition === "accepted"
-					? [
-							{
-								...ref,
-								priority: row.priority,
-								title: row.title.slice(0, 200) || undefined,
-							},
-						]
-					: [];
-			});
+			};
 			const completed =
 				activity.lastCompleted && work.get(activity.lastCompleted.id);
 			const last = SupervisorActivitySchema.shape.lastCompleted.safeParse(
@@ -271,8 +260,9 @@ export const listDispatcherHealthProcedure = os.list
 				...duty,
 				activity: {
 					...activity,
-					current,
-					waiting,
+					current: activity.current.flatMap(acceptedWork),
+					hostedSessions: activity.hostedSessions?.flatMap(acceptedWork),
+					waiting: activity.waiting.flatMap(acceptedWork),
 					lastCompleted: last.success ? last.data : null,
 				},
 			};

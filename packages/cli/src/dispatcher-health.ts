@@ -16,8 +16,10 @@ import * as z from "zod";
 import {
 	DispatcherSkipsSchema,
 	type DispatcherSkips,
+	MAX_REPORTED_HOSTED_SESSIONS,
 	NativeProviderActivitySchema,
 	type NativeProviderActivity,
+	ReportedHostedSessionSchema,
 	ReportedProviderStatusSchema,
 	type ReportedProviderStatus,
 	type SupervisorActivity,
@@ -679,6 +681,7 @@ function receiptActivity(
 ) {
 	let active = 0;
 	const current: SupervisorActivity["current"] = [];
+	const hostedSessions: NonNullable<SupervisorActivity["hostedSessions"]> = [];
 	const waiting: SupervisorActivity["waiting"] = [];
 	const latest = new Map<
 		string,
@@ -718,6 +721,23 @@ function receiptActivity(
 				? parsedActivity.data
 				: undefined;
 		if (["admitted", "running", "settling"].includes(phase) && live) active++;
+		if (
+			phase === "running" &&
+			threadHostRun &&
+			live &&
+			hostedSessions.length < MAX_REPORTED_HOSTED_SESSIONS
+		) {
+			const routing = row.routing as { modelProvider?: unknown } | undefined;
+			const session = ReportedHostedSessionSchema.safeParse({
+				id,
+				provider: routing?.modelProvider,
+				attemptId:
+					typeof row.attemptId === "string" && UUID_RE.test(row.attemptId)
+						? row.attemptId
+						: undefined,
+			});
+			if (session.success) hostedSessions.push(session.data);
+		}
 		if (
 			(["preparing", "admitted"].includes(phase) && live) ||
 			(phase === "running" &&
@@ -783,6 +803,7 @@ function receiptActivity(
 		activity: {
 			current: current.slice(0, 3),
 			currentCount: Math.max(current.length, active),
+			hostedSessions,
 			waiting: waiting.slice(0, 3),
 			nextCheckAt:
 				typeof source.nextCheckAt === "string" &&

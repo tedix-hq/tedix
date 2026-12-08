@@ -305,15 +305,21 @@ describe("ComputersPage", () => {
 			durationMinutes: 10_080,
 			resetAt: +resetAt,
 		};
-		// Each host lists the tasks its sessions run.
+		// Reports name sessions even when the running Attempt is not visible.
 		const hostActivity = (...ids: number[]) => ({
 			...busyReport.duty!.activity!,
-			current: ids.map((id) => ({
+			current: ids.slice(0, 1).map((id) => ({
 				id: `8888888${id}-8888-4888-8888-888888888888`,
 				title: `Task ${id}`,
 				phase: "working" as const,
 			})),
 			currentCount: ids.length,
+			hostedSessions: ids.map((id) => ({
+				id: `8888888${id}-8888-4888-8888-888888888888`,
+				attemptId: `6666666${id}-6666-4666-8666-666666666666`,
+				provider: id === 2 ? "codex" : "claudeAgent",
+				title: `Task ${id}`,
+			})),
 		});
 		const threadHostReport: DispatcherHealthReport = {
 			...busyReport,
@@ -386,7 +392,7 @@ describe("ComputersPage", () => {
 				stoppedReport,
 			],
 		});
-		// Each running hosted Attempt is its own session, named by its provider.
+		// Only one of the three reported sessions has a visible running Attempt.
 		const expiresAt = new Date(Date.now() + 600_000).toISOString();
 		const session = (
 			id: number,
@@ -423,8 +429,6 @@ describe("ComputersPage", () => {
 		});
 		const running = [
 			session(1, "claudeAgent", 30),
-			session(2, "codex", 20),
-			session(3, "claudeAgent", 10),
 			session(4, "codex", 5, { machineName: "Other Mac" }),
 			session(5, "openai", 5, { executor: "codex" }),
 		];
@@ -563,7 +567,7 @@ describe("ComputersPage", () => {
 		const container = await renderPage();
 		expect(
 			container.querySelector("[data-computers-headline]")?.textContent,
-		).toBe("1 computer · 4 agents working on 9 tasks");
+		).toBe("1 computer · 1 agent working · 9 active tasks");
 		const rows = [
 			...container.querySelectorAll<HTMLElement>("[data-runner-row]"),
 		].map((row) => row.dataset.runnerRow);
