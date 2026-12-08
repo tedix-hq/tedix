@@ -92,6 +92,20 @@ type KernelPlannerStepInput = KernelTurnWorkInput & {
 
 /** ms from turn-end to stranded-wake alarm fire. */
 const INBOX_WAKE_STRANDED_DELAY_MS = 500;
+/** Rows one alarm turns into summaries, and how many pending rows it scans to find them. */
+const INBOX_WAKE_BATCH = 50;
+const INBOX_WAKE_SCAN = 500;
+const INBOX_WAKE_BACKOFF_BASE_MS = 30_000;
+const INBOX_WAKE_BACKOFF_MAX_MS = 60 * 60_000;
+/** A turn parked for its saved retry owns its wake rows until the retry settles. */
+const INBOX_WAKE_REDRIVE_HOLD_MS = 5 * 60_000;
+/** Per-row retry state: failing rows step aside so newer conversations get a turn. */
+const inboxWakeBackoff = new Map<string, { failures: number; until: number }>();
+
+function inboxWakeKey(organizationId: string, rowId: string): string {
+	return `${organizationId}:${rowId}`;
+}
+
 /** Storage key for the stranded-wake flag (persists across hibernation). */
 const INBOX_WAKE_STRANDED_KEY = "inboxWakeStranded";
 /** Storage key for the conversationId associated with a pending stranded wake. */
@@ -821,6 +835,11 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				// Late stage marks (after the terminal write took its snapshot) ride on the in-memory result only: the enqueue
 				// response shows where the time after `completedAt` went; the run row is never rewritten.
 				stageTimings.mark("doEnded");
+				// The wake receipt travels with the turn, so the saved retry and the
+				// first run both acknowledge it once the turn completes.
+				if (result?.run?.status === "completed") {
+					await this.acknowledgeInboxWakeRows(input, context);
+				}
 				const metadata = result?.run?.metadata;
 				const timings =
 					metadata && typeof metadata === "object"
@@ -862,6 +881,32 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				}
 			}
 		});
+	}
+
+	private async acknowledgeInboxWakeRows(
+		input: KernelPlannerStepInput,
+		context: { db: unknown },
+	): Promise<void> {
+		const ids = (input as { runtimeMetadata?: Record<string, unknown> })
+			.runtimeMetadata?.inboxWakeRowIds;
+		if (!Array.isArray(ids) || ids.length === 0) return;
+		try {
+			const { acknowledgeKernelWake } =
+				await import("@tedix/db/queries/kernel-do-storage");
+			await acknowledgeKernelWake(context.db as never, {
+				organizationId: input.organizationId,
+				conversationId: input.conversationId,
+				ids: ids.filter((id): id is string => typeof id === "string"),
+				ackedAt: new Date().toISOString(),
+			});
+			for (const id of ids)
+				inboxWakeBackoff.delete(inboxWakeKey(input.organizationId, String(id)));
+		} catch (error) {
+			console.warn(
+				"[inboxWake] receipt acknowledgement failed",
+				kernelErrorMessage(error),
+			);
+		}
 	}
 
 	/** A durable, once-only retry of the original saved turn, with no new ingress. */
@@ -1201,11 +1246,31 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					hasPendingKernelWake,
 					listPendingKernelWakes,
 				} = await import("@tedix/db/queries/kernel-do-storage");
-				const pendingRows = await listPendingKernelWakes(context.db, {
+				const scanned = await listPendingKernelWakes(context.db, {
 					organizationId,
-					limit: 50,
+					limit: INBOX_WAKE_SCAN,
 				});
+				const nowMs = Date.now();
+				// Rows that failed or wait on a saved retry sit out their backoff, so
+				// they cannot fill the batch ahead of newer conversations.
+				const pendingRows = scanned
+					.filter(
+						(row) =>
+							(inboxWakeBackoff.get(inboxWakeKey(organizationId, row.id))
+								?.until ?? 0) <= nowMs,
+					)
+					.slice(0, INBOX_WAKE_BATCH);
 				if (pendingRows.length === 0) {
+					if (scanned.length > 0) {
+						const next = Math.min(
+							...scanned.map(
+								(row) =>
+									inboxWakeBackoff.get(inboxWakeKey(organizationId, row.id))
+										?.until ?? nowMs + 30_000,
+							),
+						);
+						await this.ensureStorageAlarm(Math.max(next, nowMs + 1_000));
+					}
 					rethrowSdkAlarmError();
 					return;
 				}
@@ -1250,7 +1315,24 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 						// which would re-schedule under the async planner flag) so the
 						// wake-queue rows below are acked only after the turn completes.
 						const result = await this.runPlannerStep(turnInput);
-						if (result.run.status !== "completed") continue;
+						if (result.run.status !== "completed") {
+							const parked = result.run.status === "queued";
+							for (const row of rows) {
+								const key = inboxWakeKey(organizationId, row.id);
+								const failures = (inboxWakeBackoff.get(key)?.failures ?? 0) + 1;
+								const delay = parked
+									? INBOX_WAKE_REDRIVE_HOLD_MS
+									: Math.min(
+											INBOX_WAKE_BACKOFF_BASE_MS * 2 ** (failures - 1),
+											INBOX_WAKE_BACKOFF_MAX_MS,
+										);
+								inboxWakeBackoff.set(key, {
+									failures,
+									until: Date.now() + delay,
+								});
+							}
+							continue;
+						}
 						await acknowledgeKernelWake(context.db, {
 							organizationId,
 							conversationId,
@@ -1258,6 +1340,19 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 							ackedAt: new Date().toISOString(),
 						});
 					} catch (error) {
+						for (const row of sharedRows) {
+							const key = inboxWakeKey(organizationId, row.id);
+							const failures = (inboxWakeBackoff.get(key)?.failures ?? 0) + 1;
+							inboxWakeBackoff.set(key, {
+								failures,
+								until:
+									Date.now() +
+									Math.min(
+										INBOX_WAKE_BACKOFF_BASE_MS * 2 ** (failures - 1),
+										INBOX_WAKE_BACKOFF_MAX_MS,
+									),
+							});
+						}
 						console.warn(
 							"[inboxWake] alarm turn injection failed",
 							{ conversationId, count: sharedRows.length },

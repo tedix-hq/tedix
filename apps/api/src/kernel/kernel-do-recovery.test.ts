@@ -45,6 +45,7 @@ it("replays pending Home wakes after a failed turn and only acknowledges a compl
 	wakeStorage.listPendingKernelWakes
 		.mockResolvedValueOnce([row])
 		.mockResolvedValueOnce([row])
+		.mockResolvedValueOnce([row])
 		.mockResolvedValueOnce([]);
 	wakeStorage.hasPendingKernelWake
 		.mockResolvedValueOnce(true)
@@ -67,8 +68,13 @@ it("replays pending Home wakes after a failed turn and only acknowledges a compl
 	await alarm();
 	expect(wakeStorage.acknowledgeKernelWake).not.toHaveBeenCalled();
 	expect(fake.ensureStorageAlarm).toHaveBeenCalledOnce();
+	// The failed row backs off, so an immediate alarm skips it.
+	await alarm();
+	expect(readPersonalHomePage).toHaveBeenCalledTimes(1);
+	vi.useFakeTimers({ now: Date.now() + 120_000 });
 	await alarm();
 	await alarm();
+	vi.useRealTimers();
 	expect(readPersonalHomePage).toHaveBeenCalledTimes(2);
 	expect(readPersonalHomePage).toHaveBeenLastCalledWith(
 		context,
@@ -93,6 +99,44 @@ it("replays pending Home wakes after a failed turn and only acknowledges a compl
 			ackedAt: expect.any(String),
 		},
 	);
+});
+
+it("lets newer conversations run past failing wake rows and holds rows parked for retry", async () => {
+	const { KernelDOv4 } = await import("./kernel-do");
+	wakeStorage.listPendingKernelWakes.mockReset();
+	wakeStorage.hasPendingKernelWake.mockReset().mockResolvedValue(false);
+	readPersonalHomePage
+		.mockReset()
+		.mockImplementation(
+			async (
+				_c: unknown,
+				_k: unknown,
+				_t: unknown,
+				_id: unknown,
+				rows: unknown[],
+			) => rows,
+		);
+	const bad = { id: "bad-1", parentConversationId: "bad", childRunId: "c1" };
+	const good = { id: "good-1", parentConversationId: "good", childRunId: "c2" };
+	wakeStorage.listPendingKernelWakes.mockResolvedValue([bad, good]);
+	const fake = {
+		env: {},
+		ctx: {},
+		state: { organizationId: "org-backoff" },
+		processBlockedDescendantAlarm: vi.fn(),
+		turnContext: () => ({ db: {} }),
+		ensureStorageAlarm: vi.fn(),
+		runPlannerStep: vi
+			.fn()
+			.mockResolvedValueOnce({ run: { status: "queued" } })
+			.mockResolvedValue({ run: { status: "completed" } }),
+	};
+	const alarm = () => KernelDOv4.prototype.alarm.call(fake as never);
+	await alarm();
+	await alarm();
+	// "bad" was parked by its saved retry: the second alarm starts no fresh run for it.
+	const conversations = readPersonalHomePage.mock.calls.map((c) => c[3]);
+	expect(conversations).toEqual(["bad", "good", "good"]);
 });
 
 async function fixture(realProgress = false) {
