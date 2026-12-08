@@ -82,4 +82,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261208002709_remove_tedi_cron_jobs",
 	"20261208012614_settled_org_call_cost_archive",
 	"20261208013757_goal-accountable-owner",
+	"20261208051137_backfill-accepted-work-executor",
 ];

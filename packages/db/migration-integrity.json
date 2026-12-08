@@ -2332,6 +2332,10 @@
 		{
 			"name": "20261208013755_goal-accountable-owner/migration.sql",
 			"sha256": "a12d879dc0586865eb8c88d035f30b99684a52ac0b337f072f61452879cf4ffd"
+		},
+		{
+			"name": "20261208051114_backfill-accepted-work-executor/migration.sql",
+			"sha256": "a3a2f875f1b7adcd5e454c1de045a9891cd943f8c630370781bc86d947624268"
 		}
 	]
 }

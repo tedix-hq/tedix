@@ -742,6 +742,69 @@ it("lists accepted Work with no executor for the any-local lane, never held Work
 	).toEqual([]);
 });
 
+it.each(["drizzle", "drizzle-pg"])(
+	"backfills the stored lane default without releasing Work in %s",
+	async (directory) => {
+		insert({ id: "open", disposition: "accepted", workKind: "operations" });
+		insert({ id: "held", disposition: "accepted", workKind: "coding" });
+		insert({ id: "blocked", disposition: "accepted", workKind: "coding" });
+		insert({ id: "assigned", disposition: "accepted" });
+		insert({ id: "predecessor" });
+		sqlite.exec(`
+			UPDATE work_items SET dispatch_state = 'held' WHERE id = 'held';
+			UPDATE work_items SET executor_type = 'external_agent', executor_id = 'codex' WHERE id = 'assigned';
+			INSERT INTO work_item_relations
+				(id, org_id, from_work_item_id, to_work_item_id, relation_type, created_at)
+			VALUES ('dependency', 'org-1', 'predecessor', 'blocked', 'blocks', '2026-08-20');
+		`);
+		const migrations = new URL(`../../../${directory}/`, import.meta.url);
+		const migration = readdirSync(migrations).find((name) =>
+			name.endsWith("_backfill-accepted-work-executor"),
+		);
+		const sql = readFileSync(
+			new URL(`${migration}/migration.sql`, migrations),
+			"utf8",
+		);
+		sqlite.exec(sql);
+		sqlite.exec(sql);
+
+		const assignments = await listWorkItemsPage(db, {
+			orgId: ORG,
+			limit: 10,
+		});
+		expect(
+			Object.fromEntries(
+				assignments.data.map((item) => [
+					item.id,
+					[item.executorId, item.dispatchState, item.admissionSpecRevision],
+				]),
+			),
+		).toEqual({
+			assigned: ["codex", null, "test"],
+			blocked: ["any-local", "ready", "test"],
+			held: ["any-local", "held", "test"],
+			open: ["any-local", "ready", "test"],
+			predecessor: [null, null, "test"],
+		});
+
+		const ready = () =>
+			listWorkItemsPage(db, {
+				orgId: ORG,
+				executor: "any-local",
+				executorType: "external_agent",
+				dispatchReadyOnly: true,
+			});
+		expect((await ready()).data.map((item) => item.id)).toEqual(["open"]);
+		sqlite.exec(
+			"UPDATE work_items SET disposition = 'completed' WHERE id = 'predecessor'",
+		);
+		expect((await ready()).data.map((item) => item.id).sort()).toEqual([
+			"blocked",
+			"open",
+		]);
+	},
+);
+
 it("filters an executor set before pagination and count, preserving org scope", async () => {
 	for (const [n, executor] of [
 		"codex",
