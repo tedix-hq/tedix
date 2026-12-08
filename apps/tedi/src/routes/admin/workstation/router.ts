@@ -20,7 +20,11 @@ import {
 	waitWorkstationProcess,
 	cancelWorkstationProcess,
 } from "./process";
-import { openWorkstationPreview, revokeWorkstationPreview } from "./preview";
+import {
+	browseWorkstationPreview,
+	openWorkstationPreview,
+	revokeWorkstationPreview,
+} from "./preview";
 
 export const workstation = new Hono<AppEnv>();
 
@@ -39,3 +43,4 @@ workstation.post("/process/cancel", cancelWorkstationProcess);
 workstation.post("/dev-server", startWorkstationDevServer);
 workstation.post("/preview/open", openWorkstationPreview);
 workstation.post("/preview/revoke", revokeWorkstationPreview);
+workstation.post("/preview/browse", browseWorkstationPreview);

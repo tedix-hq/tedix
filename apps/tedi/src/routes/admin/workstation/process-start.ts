@@ -48,6 +48,9 @@ import { promoteWorkstationJobEvidence } from "./process-evidence";
 import { parseCwd, readBootstrapReadiness } from "./bootstrap-readiness";
 import { startCheckoutOperation } from "../../../workstation/checkout-lock";
 import { errorMessage } from "@tedix/worker-kit/error-message";
+import { coreDb } from "@tedix/db/core-store/scope";
+import { getOrganizationProfile } from "@tedix/db/queries/organizations";
+import { getOrganizationDomain } from "@tedix/db/queries/organization-domains";
 import { workstationWaitForPort } from "../../../workstation/computer-body";
 import {
 	workstationProcessAccessForRequest,
@@ -429,7 +432,7 @@ function declareDevServerPreview(
 	if (lease?.expiresAt && lease.expiresAt < expiresAt)
 		expiresAt = lease.expiresAt;
 	return {
-		id: `preview-${session.workstationId}-${port}`,
+		id: crypto.randomUUID(),
 		mode: "computer_port",
 		port,
 		path: "/",
@@ -441,6 +444,9 @@ function declareDevServerPreview(
 		sessionId: session.sessionId,
 		attemptId: lease?.attemptId ?? null,
 		workItemId: lease?.workItemId ?? null,
+		...(lease?.bodyGenerationId
+			? { bodyGenerationId: lease.bodyGenerationId }
+			: {}),
 	};
 }
 
@@ -451,6 +457,8 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		typeof body.command === "string" && body.command.trim()
 			? body.command.trim()
 			: "bun run dev";
+	if (commandMayPush(command))
+		return c.json({ ok: false, error: "Use exec for Git publication." }, 400);
 	const port = parsePort(body.port, 3000);
 	if (port === null) {
 		return c.json(
@@ -604,7 +612,11 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		portReady = false;
 		portError = errorMessage(error);
 	}
-	const status = portReady && repoReady(state.repoSync) ? "ready" : "degraded";
+	const status =
+		portReady &&
+		(workstationPreparation(session) === "shell" || repoReady(state.repoSync))
+			? "ready"
+			: "degraded";
 	const previewDeclaration = portReady
 		? declareDevServerPreview(body, session, port)
 		: null;
@@ -649,6 +661,36 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 		});
 	}
 
+	const orgId = c.get("tediConfig").organizationId;
+	let browserUrl: string | null = null;
+	if (
+		orgId &&
+		previewDeclaration?.bodyGenerationId &&
+		envelope.workstationPersistence.status === "persisted"
+	) {
+		const db = coreDb(c.env);
+		const [organization, domain] = await Promise.all([
+			getOrganizationProfile(db, orgId),
+			getOrganizationDomain(db, orgId),
+		]);
+		const os = URL.parse(c.env.OS_URL ?? "");
+		if (os && organization && /^[a-z0-9][a-z0-9-]*$/.test(organization.slug)) {
+			os.hostname = `${organization.slug}.${os.hostname}`;
+			const origin =
+				domain?.status === "active" && domain.providerHostnameId
+					? `https://${domain.hostname}`
+					: os.origin;
+			const target = [
+				orgId,
+				session.participantTediId,
+				session.leaseId,
+				previewDeclaration.id,
+			]
+				.map(encodeURIComponent)
+				.join("/");
+			browserUrl = new URL(`/api/computer-preview/open/${target}`, origin).href;
+		}
+	}
 	return c.json({
 		ok: true,
 		command,
@@ -662,6 +704,7 @@ export async function startWorkstationDevServer(c: Context<AppEnv>) {
 			mode: "computer_port",
 			port,
 			publicUrl: null,
+			browserUrl,
 			declaration: previewDeclaration,
 		},
 		sessionId: session.sessionId,

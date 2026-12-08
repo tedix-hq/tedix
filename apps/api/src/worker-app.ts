@@ -22,6 +22,7 @@ import { registerSkillMediaRoutes } from "./http/skill-media-routes";
 import { registerOsSharedRoutes } from "./http/os-shared-routes";
 import { registerExportsAndRenders } from "./http/exports-and-renders";
 import { registerArtifactRoutes } from "./http/artifact-routes";
+import { registerComputerPreviewRoutes } from "./http/computer-preview-routes";
 import { registerWebhookRoutes } from "./http/webhook-routes";
 
 const app = new Hono<{ Bindings: CloudflareEnv }>();
@@ -38,6 +39,7 @@ registerSkillMediaRoutes(app);
 registerOsSharedRoutes(app);
 registerExportsAndRenders(app);
 registerArtifactRoutes(app);
+registerComputerPreviewRoutes(app);
 registerWebhookRoutes(app);
 
 // =============================================================================

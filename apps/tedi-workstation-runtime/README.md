@@ -32,6 +32,15 @@ publication policy and preservation-aware cleanup. Native processes provide
 status, output, timeout and cancellation; native file streams carry bytes.
 There is no workstation computerd backend or stable SDK transport selection.
 
+After opening Computer, a tedi can call `start_computer_preview` with a server
+command and port, then share the returned `browserUrl`. The link requires an
+active owner or admin sign-in in the Computer's organization. It streams from
+the declared port while the server is running and its lease is active.
+Preview pages support HTML and relative assets. Scripts, forms, and WebSockets
+are disabled on the shared preview host. Installations must route their
+cookie-isolated `UNTRUSTED_CONTENT_ORIGIN` through the artifact gateway or the
+API Worker before links can open.
+
 An idle workstation saves a native container snapshot and resumes from it,
 so installed dependencies survive without a separate backup. `/health`
 reports the exact deployed Git SHA. Worker and image versions must advance

@@ -5,6 +5,7 @@ const AUTHORIZATION_HEADERS = [
 	"x-api-key",
 	"x-service-binding",
 ] as const;
+const PREVIEW_COOKIE = "__Secure-tedix-preview";
 
 function isSignedBytePath(pathname: string): boolean {
 	const segments = pathname.split("/");
@@ -46,23 +47,33 @@ function health(gitSha: string): Response {
 	);
 }
 
-function requestWithoutAuthority(request: Request): Request {
+function requestWithoutAuthority(request: Request, preview: boolean): Request {
 	const headers = new Headers(request.headers);
+	const previewCookie = preview
+		? headers
+				.get("Cookie")
+				?.split(/;\s*/)
+				.find((cookie) => cookie.startsWith(`${PREVIEW_COOKIE}=`))
+		: undefined;
 	for (const name of AUTHORIZATION_HEADERS) headers.delete(name);
+	if (previewCookie) headers.set("Cookie", previewCookie);
 	for (const name of [...headers.keys()]) {
 		if (name.startsWith("x-tedix-")) headers.delete(name);
 	}
-	return new Request(request, { headers });
+	return new Request(request, { headers, redirect: "manual" });
 }
 
 function responseWithoutAmbientAuthority(
 	response: Response,
 	gitSha: string,
+	preview: boolean,
+	exchange: boolean,
 ): Response {
 	const headers = new Headers(response.headers);
 	headers.delete("Access-Control-Allow-Credentials");
-	headers.delete("Set-Cookie");
-	headers.set("Cross-Origin-Resource-Policy", "cross-origin");
+	if (!exchange || !headers.get("Set-Cookie")?.startsWith(`${PREVIEW_COOKIE}=`))
+		headers.delete("Set-Cookie");
+	if (!preview) headers.set("Cross-Origin-Resource-Policy", "cross-origin");
 	headers.set("Referrer-Policy", "no-referrer");
 	headers.set("X-Content-Type-Options", "nosniff");
 	headers.set("X-Tedix-Git-Sha", gitSha);
@@ -81,19 +92,28 @@ export async function handleArtifactGatewayRequest(
 	// authz: public — liveness + deployed-sha probe; serves no tenant data.
 	if (request.method === "GET" && url.pathname === "/health")
 		return health(env.GIT_SHA);
-	if (request.method !== "GET" && request.method !== "HEAD")
+	// The API verifies the isolated preview grant and scopes its cookie to one link.
+	const preview = url.pathname.startsWith("/computer-preview/view/");
+	const exchange = preview && request.method === "POST";
+	if (request.method !== "GET" && request.method !== "HEAD" && !exchange)
 		return notFound(env.GIT_SHA);
 	// authz: public — the API allows only catalog asset prefixes on this route.
 	if (
+		!preview &&
 		!isSignedBytePath(url.pathname) &&
 		!url.pathname.startsWith("/catalog-assets/")
 	)
 		return notFound(env.GIT_SHA);
 
 	const response = await env.API_SERVICE.fetch(
-		requestWithoutAuthority(request),
+		requestWithoutAuthority(request, preview),
 	);
-	return responseWithoutAmbientAuthority(response, env.GIT_SHA);
+	return responseWithoutAmbientAuthority(
+		response,
+		env.GIT_SHA,
+		preview,
+		exchange,
+	);
 }
 
 export default {

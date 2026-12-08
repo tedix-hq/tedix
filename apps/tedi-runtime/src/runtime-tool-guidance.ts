@@ -63,6 +63,7 @@ const CHECKOUT_UNRELATED_TOOLS = new Set([
 const RESEARCH_SETUP_TOOLS = new Set([
 	...CHECKOUT_UNRELATED_TOOLS,
 	"open_computer",
+	"start_computer_preview",
 	"close_computer",
 	"exec",
 	"read_execution",

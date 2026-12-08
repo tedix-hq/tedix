@@ -201,6 +201,8 @@ export const WORKER_APPS: WorkerAppConfig[] = [
 				"OS share routes validate one-time or session capabilities and apply recipient authorization before returning data.",
 			"\\bhandle(?:Signed|Session)Artifact\\b":
 				"Artifact handlers verify a signed capability or a Descope session plus organization ownership before streaming bytes.",
+			"\\bhandleComputerPreview\\b":
+				"Computer preview entry requires an active organization administrator session; isolated preview reads require an expiring signature bound to that preview.",
 			"\\bhandle(?:FirecrawlWebhook|DescopeAuditWebhook|StripeWebhook|ChannelIngress)\\s*\\(":
 				"External callback handlers verify their provider signature or timestamp-bound channel HMAC before accepting work.",
 		},

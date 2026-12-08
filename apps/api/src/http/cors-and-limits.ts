@@ -99,6 +99,7 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 		if (resolution.state === "unset") return next();
 		const url = new URL(c.req.url);
 		if (url.origin !== resolution.origin) return next();
+		if (url.pathname.startsWith("/computer-preview/view/")) return next();
 		// `c.notFound()` so a refusal here is byte-identical to any other 404 on
 		// this Worker — the gate must not fingerprint which paths exist.
 		if (c.req.method !== "GET" && c.req.method !== "HEAD") return c.notFound();

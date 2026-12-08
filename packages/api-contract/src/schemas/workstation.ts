@@ -372,6 +372,7 @@ export const WorkstationLeaseSchema = z.object({
 		.nullable()
 		.optional()
 		.describe("Absent on leases created before governed attempt binding."),
+	bodyGenerationId: z.string().nullable().optional(),
 	repositoryPath: z
 		.string()
 		.nullable()
@@ -429,6 +430,7 @@ export const WorkstationPreviewDeclarationSchema = z.object({
 	sessionId: z.string(),
 	attemptId: z.string().nullable().default(null),
 	workItemId: z.string().nullable().default(null),
+	bodyGenerationId: z.string().optional(),
 });
 export type WorkstationPreviewDeclaration = z.infer<
 	typeof WorkstationPreviewDeclarationSchema

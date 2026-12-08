@@ -269,6 +269,31 @@ assert.equal(opens, 1, "reopening reuses the selected repository environment");
 	assert.equal("instruction" in shellReceipt, false);
 }
 await first.file("write", { path: "test.js", content: "exact tested bytes" });
+{
+	const browserUrl = "https://api.example.com/computer-preview/open/example";
+	const controller = new ComputerEnvironmentController(store, "live-preview", {
+		...actions,
+		devServer: async (selected, request) => {
+			assert.equal(selected.cwd, "/home/tedi/workstation");
+			assert.equal(request.port, 8080);
+			assert.equal(request.command, "python3 -m http.server 8080");
+			return { ok: true, preview: { browserUrl } };
+		},
+	});
+	const tools = createComputerEnvironmentTools({}, controller);
+	assert.equal(typeof tools.start_computer_preview?.execute, "function");
+	const start = () =>
+		controller.devServer("python3 -m http.server 8080", 8080, "preview");
+	assert.deepEqual(await start(), {
+		ok: false,
+		error: "Open a computer first.",
+	});
+	await controller.open("shell");
+	assert.equal(
+		((await start()) as { browserUrl: string }).browserUrl,
+		browserUrl,
+	);
+}
 const restarted = new ComputerEnvironmentController(store, "scope-a", actions);
 assert.equal(
 	((await restarted.file("read", { path: "test.js" })) as { content: string })

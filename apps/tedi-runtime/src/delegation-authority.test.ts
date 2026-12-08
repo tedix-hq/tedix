@@ -426,6 +426,7 @@ assert.deepEqual(
 	[
 		...Object.keys(computerTools),
 		"open_computer",
+		"start_computer_preview",
 		"close_computer",
 		"read_execution",
 		"cancel_execution",

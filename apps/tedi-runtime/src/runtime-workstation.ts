@@ -58,6 +58,7 @@ import {
 	readWorkstationStatus,
 	releaseWorkstation,
 	requestWorkstation,
+	startWorkstationDevServer,
 	startWorkstationProcess,
 	waitWorkstationProcess,
 	type WorkstationProcessCancelInput,
@@ -861,6 +862,23 @@ export const runtimeWorkstation = {
 						},
 						withWorkstationTurnContext(
 							{ ...input, ...selected, operation },
+							await this.resolveWorkstationTurnBinding(turnContext),
+						),
+					);
+				},
+				devServer: async (selected, input) => {
+					await this.ensureIdentity();
+					if (!this.state.tediId || !this.state.slug)
+						throw new Error("Tedi identity is not resolved");
+					return startWorkstationDevServer(
+						this.env,
+						{
+							tediId: this.state.tediId,
+							slug: this.state.slug,
+							orgId: this.state.orgId,
+						},
+						withWorkstationTurnContext(
+							{ ...selected, ...input, waitForPortMs: 15_000 },
 							await this.resolveWorkstationTurnBinding(turnContext),
 						),
 					);

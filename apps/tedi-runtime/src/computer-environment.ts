@@ -30,6 +30,7 @@ import { z } from "zod";
 import { createPatch } from "diff";
 import type { DurableCodeWorkspace } from "./durable-codemode";
 import { recordToolRead, refuseStaleWrite } from "./read-evidence";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 export interface ComputerEnvironment {
 	leaseId: string;
@@ -85,6 +86,10 @@ interface Actions {
 		timeoutMs: number,
 	): Promise<unknown>;
 	cancel(environment: ComputerEnvironment, id: string): Promise<unknown>;
+	devServer?(
+		environment: ComputerEnvironment,
+		input: { command: string; port: number; processId: string },
+	): Promise<unknown>;
 }
 /**
  * The runtime retains ownership before dispatch, schedules a notification only
@@ -1287,6 +1292,32 @@ export class ComputerEnvironmentController {
 		if (!ready.environment) return { ...record(ready.result), operation };
 		return this.fileIn(ready.environment, operation, input);
 	}
+	async devServer(command: string, port: number, toolCallId: string) {
+		const ready = await this.ready();
+		if (!ready.environment) return ready.result;
+		if (!this.actions.devServer)
+			return { ok: false, error: "Computer previews are unavailable." };
+		const processId = `preview-${(await sha256Hex(toolCallId)).slice(0, 32)}`;
+		const receipt = record(
+			await this.actions.devServer(ready.environment, {
+				command,
+				port,
+				processId,
+			}),
+		);
+		await this.observeLiveReceipt(ready.environment, receipt);
+		const preview = record(receipt.preview);
+		return {
+			ok: receipt.ok === true && typeof preview.browserUrl === "string",
+			port,
+			processId,
+			browserUrl: preview.browserUrl ?? null,
+			expiresAt: record(preview.declaration).expiresAt ?? null,
+			error:
+				receipt.error ??
+				(preview.browserUrl ? null : "No browser link was issued."),
+		};
+	}
 	async fileIn(
 		environment: ComputerEnvironment,
 		operation: string,
@@ -1843,6 +1874,16 @@ export function createComputerEnvironmentTools(
 			description: CODE_SEARCH_TOOL_DESCRIPTION,
 			inputSchema: codeSearchInputSchema,
 			execute: (input) => computer.codeSearch(input),
+		}),
+		start_computer_preview: tool({
+			description:
+				"Start a web server on a selected Linux Computer port and return a browser link for signed-in organization owners and admins. Previews show HTML and relative assets; scripts and forms are disabled. Serve only the preview directory. Open Computer first, then share browserUrl and leave Computer open while the person reviews it.",
+			inputSchema: z.object({
+				command: z.string().trim().min(1).max(4000),
+				port: z.number().int().min(1024).max(65535),
+			}),
+			execute: ({ command, port }, { toolCallId }) =>
+				computer.devServer(command, port, toolCallId),
 		}),
 		close_computer: tool({
 			description:

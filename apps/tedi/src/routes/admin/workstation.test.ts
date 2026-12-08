@@ -3088,6 +3088,47 @@ function createPreviewLeaseBundleFixture(
 }
 
 describe("workstation preview", () => {
+	it("serves browser traffic only from the generation and Attempt that declared the preview", async () => {
+		const f = createTestApp();
+		const fixture = createPreviewLeaseBundleFixture({
+			bodyGenerationId: "generation-1",
+		});
+		fixture.workstationLease.bodyGenerationId = "generation-1";
+		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(fixture);
+		const request = (headers?: Record<string, string>) =>
+			f.app.request(
+				"https://tedi/workstation/preview/browse",
+				{
+					method: "POST",
+					headers,
+					body: JSON.stringify({
+						leaseId: fixture.workstationLease.id,
+						previewId: "preview-1",
+						path: "/index.html",
+					}),
+				},
+				f.env,
+			);
+		const trusted = { "X-Service-Binding": "true" };
+		expect((await request()).status).toBe(404);
+		authorityMocks.getAuthoritativeWorkItemAttempt.mockRejectedValueOnce(
+			new Error("stale"),
+		);
+		expect((await request(trusted)).status).toBe(404);
+		fixture.workstationLease.bodyGenerationId = "generation-2";
+		expect((await request(trusted)).status).toBe(404);
+		expect(f.raw.containerFetch).not.toHaveBeenCalled();
+		fixture.workstationLease.bodyGenerationId = "generation-1";
+		const response = await request(trusted);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("X-Tedix-Computer-Preview")).toBe("true");
+		expect(f.raw.containerFetch).toHaveBeenCalledWith(
+			"http://localhost:3000/index.html",
+			{ method: "GET", redirect: "manual" },
+			3000,
+		);
+	});
+
 	it("opens the declared preview under the active lease", async () => {
 		const f = createTestApp();
 		dbMocks.getWorkstationLeaseBundle.mockResolvedValue(

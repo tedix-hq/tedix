@@ -73,6 +73,7 @@ export function workstationLeaseRowToContract(
 		organizationId: row.orgId,
 		workItemId: row.workItemId,
 		attemptId: row.attemptId,
+		bodyGenerationId: row.bodyGenerationId,
 		repositoryPath: row.repositoryPath,
 		repoStartSha: row.repoStartSha,
 		preparedStartSha: row.preparedStartSha,

@@ -31,6 +31,7 @@ export const COMPUTER_TOOL_CAPABILITIES = {
 	delete: "mutation",
 	exec: "execution",
 	open_computer: "execution",
+	start_computer_preview: "execution",
 	close_computer: "mutation",
 	read_execution: "read",
 	cancel_execution: "mutation",

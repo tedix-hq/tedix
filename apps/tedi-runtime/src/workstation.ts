@@ -504,6 +504,16 @@ export async function startWorkstationProcessAdapter(
 	});
 }
 
+export async function startWorkstationDevServer(
+	env: WorkstationEnv,
+	identity: WorkstationIdentity,
+	input: Record<string, unknown>,
+): Promise<unknown> {
+	return callWorkstation(env, identity, "dev-server", input, {
+		timeoutMs: 45_000,
+	});
+}
+
 export async function readWorkstationProcessAdapter(
 	env: WorkstationEnv,
 	identity: WorkstationIdentity,

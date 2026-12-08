@@ -101,6 +101,7 @@ export const WORKSTATION_PATHS = new Set([
 	"/api/admin/workstation/status",
 	"/api/admin/workstation/preview/open",
 	"/api/admin/workstation/preview/revoke",
+	"/api/admin/workstation/preview/browse",
 ]);
 
 export const CHECKOUT_CLOSING_MARKER = `${WORKSTATION_DIR}/locks/checkout.closing`;

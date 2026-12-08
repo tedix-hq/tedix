@@ -82,6 +82,39 @@ describe("artifact gateway", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
+	it("forwards only the isolated preview cookie and allows it to be set only by the exchange", async () => {
+		const fetch = vi.fn(
+			async (_request: Request) =>
+				new Response(null, {
+					status: 303,
+					headers: {
+						"Set-Cookie": "__Secure-tedix-preview=token; Secure; HttpOnly",
+					},
+				}),
+		);
+		const view =
+			"https://artifacts.example/computer-preview/view/org/tedi/lease/preview";
+		const page = await handleArtifactGatewayRequest(
+			new Request(`${view}/`, {
+				headers: {
+					Cookie: "DS=private; __Secure-tedix-preview=token; DSR=private",
+				},
+			}),
+			gateway(fetch),
+		);
+		expect(fetch.mock.calls[0]![0].headers.get("Cookie")).toBe(
+			"__Secure-tedix-preview=token",
+		);
+		expect(page.headers.get("Set-Cookie")).toBeNull();
+		const exchange = await handleArtifactGatewayRequest(
+			new Request(view, { method: "POST", body: "grant=token" }),
+			gateway(fetch),
+		);
+		expect(exchange.headers.get("Set-Cookie")).toMatch(
+			/^__Secure-tedix-preview=token/,
+		);
+	});
+
 	it("does not allow non-GET methods on health", async () => {
 		const fetch = vi.fn(async () => new Response("unexpected"));
 		const response = await handleArtifactGatewayRequest(
