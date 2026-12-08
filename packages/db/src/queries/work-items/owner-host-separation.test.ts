@@ -14,7 +14,12 @@ import {
 	resolveCanonicalWorkParties,
 } from "../external-agent-identity/canonical-party";
 import { evaluateAndRecordWorkAdmission } from "./admissions";
-import { decideWorkApproval, proposeWorkApproval } from "./approvals";
+import {
+	decideWorkApproval,
+	listWorkApprovalInbox,
+	proposeWorkApproval,
+} from "./approvals";
+import { deriveWorkItemReadiness } from "./readiness";
 
 const NOW = "2026-08-20T00:30:00.000Z";
 const LIVE_PURPOSE_EXCEPTION = "2026-09-01T00:00:00.000Z";
@@ -138,5 +143,71 @@ describe("canonical party separation of duties", () => {
 			decision: "rejected",
 			rejectionCode: "approval_blocked",
 		});
+	});
+
+	it("asks a second person when only the owner approved critical Work their agent runs", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(
+			`UPDATE work_items SET risk_level='critical', executor_type='external_agent', executor_id='owner-host', version=2, admission_spec_revision='revision-2' WHERE id='work';
+			 UPDATE organization_members SET role='owner' WHERE id='m-owner';
+			 UPDATE organization_members SET role='admin' WHERE id='m-other';
+			 INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at) VALUES('approval','org','work',2,'risk:critical','admission','{}','system','tedix','user','owner','Need approval','2026-08-21T00:00:00.000Z','2026-08-20T00:00:00.000Z')`,
+		);
+		await decideWorkApproval(db, {
+			id: "owner-decision",
+			orgId: "org",
+			proposalId: "approval",
+			expectedVersion: 1,
+			decision: "approved",
+			deciderType: "user",
+			deciderId: "owner",
+			rationale: "Owner approval",
+			now: NOW,
+		});
+		const readiness = () =>
+			deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: "work",
+				budgetAdmissible: true,
+				resourcesAvailable: true,
+				derivedAt: NOW,
+			});
+		const waiting = await readiness();
+		expect(waiting.state).toBe("approval_blocked");
+		expect(waiting.reasons[0]!.detail).toContain("needs a second approval");
+		const pending = await listWorkApprovalInbox(db, {
+			orgId: "org",
+			statuses: ["pending"],
+			observedAt: NOW,
+		});
+		expect(pending.data).toHaveLength(1);
+		const second = pending.data[0]!.proposal;
+		expect(second).toMatchObject({ approverType: "user", approverId: "other" });
+		await decideWorkApproval(db, {
+			id: "second-decision",
+			orgId: "org",
+			proposalId: second.id,
+			expectedVersion: second.version,
+			decision: "approved",
+			deciderType: "user",
+			deciderId: "other",
+			rationale: "Second approval",
+			now: NOW,
+		});
+		expect((await readiness()).state).toBe("ready");
+		const admission = await evaluateAndRecordWorkAdmission(db, {
+			id: "admission",
+			orgId: "org",
+			workItemId: "work",
+			expectedWorkItemVersion: 2,
+			expectedAdmissionSpecRevision: "revision-2",
+			executorType: "external_agent",
+			executorId: "owner-host",
+			executorSessionId: "host-session",
+			externalSessionKey: "claude-desktop:thread-1",
+			leaseTtlMs: 60_000,
+			now: NOW,
+		});
+		expect(admission.decision).toBe("admitted");
 	});
 });

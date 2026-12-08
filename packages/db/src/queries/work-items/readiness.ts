@@ -38,6 +38,7 @@ import {
 import {
 	ensureWorkRiskApproval,
 	buildWorkRiskApprovalsStatement,
+	workRunnerOwnerIds,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
 import { dependencyBlocks } from "./dependency-readiness";
@@ -71,8 +72,10 @@ import { normalizeWorkItemRow } from "./normalization";
 import {
 	evaluateWorkAdmissionApprovals,
 	evaluateWorkAdmissionEligibility,
+	independentWorkApprovals,
+	secondRiskApprovalDetail,
 	WORK_ADMISSION_APPROVAL_ACTION,
-	type WorkAdmissionApprovalReceipt,
+	type WorkAdmissionApprovalDecision,
 } from "./admission-approval-policy";
 import { hasActivePurposeContext } from "./purpose";
 
@@ -151,7 +154,9 @@ interface ReadinessFacts {
 	hasResourceRequirement: boolean;
 	hasBudgetEnvelope: boolean;
 	availableCapabilities?: string[];
-	approvalReceipts?: readonly WorkAdmissionApprovalReceipt[];
+	approvalReceipts?: readonly WorkAdmissionApprovalDecision[];
+	/** The people whose own agents run this Work; their approvals do not admit it. */
+	runnerOwnerIds?: readonly string[];
 	budgetAdmissible?: boolean;
 	/** A stop-mode credit budget of this Work that is used up. */
 	spentCreditBudget?: { scopeType: string; scopeId: string } | null;
@@ -218,14 +223,28 @@ function evaluateWorkItemReadiness(
 					item.requiredCapabilities,
 					capabilityKeys(facts.availableCapabilities),
 				);
+	// Count approvals as the assigned runner's admission does.
+	const approvalReceipts =
+		facts.approvalReceipts &&
+		independentWorkApprovals(
+			item,
+			facts.approvalReceipts,
+			{
+				type:
+					item.executorType === "human" ? "user" : (item.executorType ?? ""),
+				id: item.executorId ?? "",
+				ownerUserIds: facts.runnerOwnerIds ?? [],
+			},
+			facts.ownerDelegated,
+		);
 	const approvalEvaluation =
-		facts.approvalReceipts === undefined &&
+		approvalReceipts === undefined &&
 		!facts.inheritedAuthority &&
 		!facts.ownerDelegated
 			? undefined
 			: evaluateWorkAdmissionApprovals(
 					item,
-					facts.approvalReceipts ?? [],
+					approvalReceipts ?? [],
 					facts.inheritedAuthority || facts.ownerDelegated,
 					facts.approvalPolicy,
 				);
@@ -239,6 +258,16 @@ function evaluateWorkItemReadiness(
 	const missingRiskApproval = elevatedRisk
 		? approvalEvaluation?.missingAuthorities.includes(`risk:${item.riskLevel}`)
 		: false;
+	// The risk approval exists, but only from the person whose agents run it.
+	const secondRiskApproval =
+		missingRiskApproval &&
+		approvalReceipts !== undefined &&
+		!evaluateWorkAdmissionApprovals(
+			item,
+			facts.approvalReceipts ?? [],
+			facts.inheritedAuthority || facts.ownerDelegated,
+			facts.approvalPolicy,
+		).missingAuthorities.includes(`risk:${item.riskLevel}`);
 	const eligibility = evaluateWorkAdmissionEligibility(item, {
 		purposeActive: hasActivePurposeContext(
 			item,
@@ -353,9 +382,11 @@ function evaluateWorkItemReadiness(
 				? `Risk level ${item.riskLevel} needs no elevated approval`
 				: approvalEvaluation === undefined
 					? `Risk approval for ${item.riskLevel} was not evaluated`
-					: missingRiskApproval
-						? `Risk ${item.riskLevel} is unapproved`
-						: `Risk ${item.riskLevel} was approved`,
+					: secondRiskApproval
+						? secondRiskApprovalDetail(item.riskLevel)
+						: missingRiskApproval
+							? `Risk ${item.riskLevel} is unapproved`
+							: `Risk ${item.riskLevel} was approved`,
 		},
 		{
 			gate: "budget",
@@ -443,7 +474,12 @@ function evaluateWorkItemReadiness(
 		detail = workAttemptLimitReason(item, facts.latestTaskFailureId);
 	} else if (!eligibility.eligible) {
 		state = eligibility.blocker!;
-		detail = eligibility.detail!;
+		detail =
+			state === "approval_blocked" &&
+			secondRiskApproval &&
+			eligibility.detail === `Missing approval risk:${item.riskLevel}`
+				? secondRiskApprovalDetail(item.riskLevel)
+				: eligibility.detail!;
 	} else if (facts.humanWait) {
 		state = "evaluation_required";
 		detail = HUMAN_WAIT_DETAIL;
@@ -567,7 +603,7 @@ interface ReadinessCapacity {
 	hasBudgetEnvelope: boolean;
 	hasSpentCreditBudget: boolean;
 	changedAt: string | null;
-	approvalReceipts: WorkAdmissionApprovalReceipt[];
+	approvalReceipts: WorkAdmissionApprovalDecision[];
 	riskApprovals: Awaited<ReturnType<typeof buildWorkRiskApprovalsStatement>>;
 	history: Awaited<ReturnType<typeof buildWorkDeferralHistoryStatement>>;
 }
@@ -648,6 +684,8 @@ async function loadReadinessCapacities(
 					workItemVersion: workItems.version,
 					authorityKey: workApprovalProposals.authorityKey,
 					action: workApprovalProposals.action,
+					deciderType: workApprovalDecisions.deciderType,
+					deciderId: workApprovalDecisions.deciderId,
 					rank: sql<number>`row_number() OVER (PARTITION BY ${workApprovalProposals.workItemId})`.as(
 						"approval_rank",
 					),
@@ -708,18 +746,20 @@ async function loadReadinessCapacities(
 				).as("readiness_policy_rows"),
 				riskApprovals: sql<
 					ReadinessCapacity["riskApprovals"]
-				>`${sql`(SELECT coalesce(${jsonArray}(${jsonObject}('approverType', ${riskApprovals.approverType}, 'workItemVersion', ${riskApprovals.workItemVersion}, 'status', ${riskApprovals.status}, 'expiresAt', ${riskApprovals.expiresAt})), ${emptyArray}) FROM ${riskApprovals})`}`
+				>`${sql`(SELECT coalesce(${jsonArray}(${jsonObject}('approverType', ${riskApprovals.approverType}, 'approverId', ${riskApprovals.approverId}, 'workItemVersion', ${riskApprovals.workItemVersion}, 'status', ${riskApprovals.status}, 'expiresAt', ${riskApprovals.expiresAt})), ${emptyArray}) FROM ${riskApprovals})`}`
 					.mapWith(
 						(value): ReadinessCapacity["riskApprovals"] =>
 							(typeof value === "string" ? JSON.parse(value) : value) ?? [],
 					)
 					.as("risk_approval_rows"),
-				approvalReceipts: sql<WorkAdmissionApprovalReceipt[]>`${sql`(
+				approvalReceipts: sql<WorkAdmissionApprovalDecision[]>`${sql`(
 						SELECT coalesce(${jsonArray}(${jsonObject}(
 							'workItemId', ${approvalRows.workItemId},
 							'workItemVersion', ${approvalRows.workItemVersion},
 							'authorityKey', ${approvalRows.authorityKey},
-							'action', ${approvalRows.action}
+							'action', ${approvalRows.action},
+							'deciderType', ${approvalRows.deciderType},
+							'deciderId', ${approvalRows.deciderId}
 						)), ${emptyArray}) FROM ${approvalRows}
 						WHERE ${approvalRows.workItemId}=${workItems.id} AND ${approvalRows.rank}<=1000
 					)`}`
@@ -860,11 +900,21 @@ async function deriveReadiness(
 			`Work Item ${params.workItemId} was not found`,
 		);
 	const item = capacity.item;
+	const runnerOwnerIds =
+		capacity.approvalReceipts.some((row) => row.deciderType === "user") ||
+		capacity.riskApprovals.some(
+			(row) => row.approverType === "user" && row.status === "approved",
+		)
+			? await workRunnerOwnerIds(db, item, derivedAt)
+			: [];
 	const riskApprovalChanged = await ensureWorkRiskApproval(
 		db,
 		item,
 		derivedAt,
-		capacity,
+		{
+			...capacity,
+			runnerOwnerIds,
+		},
 	);
 	const spentCreditBudget = capacity.hasSpentCreditBudget
 		? await findSpentCreditBudget(db, {
@@ -915,6 +965,7 @@ async function deriveReadiness(
 		hasBudgetEnvelope: Boolean(capacity.hasBudgetEnvelope),
 		availableCapabilities: params.availableCapabilities,
 		approvalReceipts: capacity.approvalReceipts,
+		runnerOwnerIds,
 		budgetAdmissible: params.budgetAdmissible,
 		spentCreditBudget,
 		resourcesAvailable: params.resourcesAvailable,
@@ -1101,6 +1152,8 @@ export async function listWorkItemReadinessProjection(
 					workItemVersion: workItems.version,
 					authorityKey: workApprovalProposals.authorityKey,
 					action: workApprovalProposals.action,
+					deciderType: workApprovalDecisions.deciderType,
+					deciderId: workApprovalDecisions.deciderId,
 				})
 				.from(workApprovalProposals)
 				.innerJoin(
@@ -1186,6 +1239,11 @@ export async function listWorkItemReadinessProjection(
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),
 				approvalReceipts: boundedApprovalRows,
+				runnerOwnerIds: boundedApprovalRows.some(
+					(row) => row.workItemId === item.id && row.deciderType === "user",
+				)
+					? await workRunnerOwnerIds(db, item, observedAt)
+					: [],
 			}),
 		})),
 	);

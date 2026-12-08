@@ -13,6 +13,67 @@ export interface WorkAdmissionApprovalReceipt {
 	action: string;
 }
 
+export interface WorkAdmissionApprovalDecision extends WorkAdmissionApprovalReceipt {
+	deciderType: string;
+	deciderId: string;
+}
+
+/** Who runs the Work, and the people whose own agents those runners are. */
+export interface WorkApprovalRunner {
+	type: string;
+	id: string;
+	ownerUserIds: readonly string[];
+}
+
+/** True when the people whose own agents run the Work are only this decider. */
+export function isRunnerOwnerDecision(
+	decision: Pick<WorkAdmissionApprovalDecision, "deciderType" | "deciderId">,
+	ownerUserIds: readonly string[],
+) {
+	return (
+		decision.deciderType === "user" &&
+		ownerUserIds.length > 0 &&
+		ownerUserIds.every((id) => id === decision.deciderId)
+	);
+}
+
+/**
+ * The approvals that count for a run. An approval never counts from the party
+ * that runs the Work, and a person's approval never counts when only that
+ * person's own agents run it: such Work needs a second approval from someone
+ * else, or a runner that is not that person's agent, such as a tedi. The one
+ * exception is the owner's risk:high approval of Work they delegated.
+ */
+export function independentWorkApprovals<
+	T extends WorkAdmissionApprovalDecision,
+>(
+	item: Pick<WorkItem, "accountableOwnerId">,
+	approvals: readonly T[],
+	runner: WorkApprovalRunner,
+	ownerDelegated: boolean,
+): T[] {
+	return approvals.filter(
+		(approval) =>
+			(ownerDelegated &&
+				approval.authorityKey === "risk:high" &&
+				approval.deciderType === "user" &&
+				approval.deciderId === item.accountableOwnerId) ||
+			!(
+				(approval.deciderType === runner.type &&
+					approval.deciderId === runner.id) ||
+				isRunnerOwnerDecision(approval, runner.ownerUserIds)
+			),
+	);
+}
+
+/**
+ * Why a risk approval that exists does not admit the Work: only the person
+ * whose own agents run it gave it.
+ */
+export function secondRiskApprovalDetail(riskLevel: string) {
+	return `This ${riskLevel}-risk Work needs a second approval: the only approval came from the person whose own agents run it. Tedix asks another organization owner or admin; if there is none, add one or assign the Work to a tedi.`;
+}
+
 export interface WorkAdmissionApprovalEvaluation {
 	requiredAuthorities: string[];
 	satisfiedAuthorities: string[];

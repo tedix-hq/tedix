@@ -27,6 +27,7 @@ import {
 	desc,
 	eq,
 	getColumns,
+	gte,
 	inArray,
 	isNull,
 	ne,
@@ -56,10 +57,16 @@ import {
 } from "./factory-validation";
 import { acceptanceRefusal, missingForAcceptance } from "./acceptance-rule";
 import {
+	isRunnerOwnerDecision,
 	requiredWorkAdmissionAuthorities,
 	WORK_ADMISSION_APPROVAL_ACTION,
 } from "./admission-approval-policy";
-import { areSameWorkParty } from "../external-agent-identity/canonical-party";
+import {
+	areSameWorkParty,
+	canonicalWorkPartyOwner,
+} from "../external-agent-identity/canonical-party";
+import { externalAgentPrincipals as d1ExternalAgentPrincipals } from "../../schema/external-agent-identity";
+import { dispatcherHealthReports as d1DispatcherHealthReports } from "../../schema/dispatcher-health";
 import { humanReservedActionClasses } from "@tedix/api-contract/utils/approval-policy";
 import { getActiveOrganizationPolicyPack } from "../kernel-runtime-support";
 import { tedis as d1Tedis } from "../../schema/tedis";
@@ -1060,6 +1067,7 @@ export function buildWorkRiskApprovalsStatement(
 	return db
 		.select({
 			approverType: workApprovalProposals.approverType,
+			approverId: workApprovalProposals.approverId,
 			workItemVersion: workApprovalProposals.workItemVersion,
 			status: workApprovalProposals.status,
 			expiresAt: sql<string>`${workApprovalProposals.expiresAt}`.as(
@@ -1087,6 +1095,59 @@ export function buildWorkRiskApprovalsStatement(
 			),
 		)
 		.limit(10);
+}
+
+/** A runner that has not reported for this long no longer says who runs the Work. */
+const RUNNER_REPORT_WINDOW_MS = 7 * 86400000;
+
+/**
+ * The people whose own agents run this Work: the owner of its assigned agent,
+ * or the accounts whose machines run its lane. Empty when a runner that is no
+ * person's own agent may run it, or when that is not known.
+ */
+export async function workRunnerOwnerIds(
+	db: DbQueryClient,
+	item: Pick<WorkItem, "orgId" | "executorType" | "executorId">,
+	now: string,
+): Promise<string[]> {
+	if (item.executorType !== "external_agent" || !item.executorId) return [];
+	const principals = coreTable(db, d1ExternalAgentPrincipals);
+	const reports = coreTable(db, d1DispatcherHealthReports);
+	const [principal, lanes] = await Promise.all([
+		db
+			.select({
+				ownerId: canonicalWorkPartyOwner(db, principals).as("runner_owner_id"),
+			})
+			.from(principals)
+			.where(
+				and(
+					eq(principals.organizationId, item.orgId),
+					eq(principals.id, item.executorId),
+				),
+			)
+			.limit(1),
+		db
+			.selectDistinct({ reportedBy: reports.reportedBy })
+			.from(reports)
+			.where(
+				and(
+					eq(reports.orgId, item.orgId),
+					eq(reports.executor, item.executorId),
+					gte(
+						reports.observedAt,
+						new Date(Date.parse(now) - RUNNER_REPORT_WINDOW_MS).toISOString(),
+					),
+				),
+			)
+			.limit(50),
+	]);
+	const owners = new Set<string>();
+	if (principal[0]?.ownerId) owners.add(principal[0].ownerId);
+	for (const lane of lanes) {
+		if (!lane.reportedBy?.startsWith("user:")) return [];
+		owners.add(lane.reportedBy.slice("user:".length));
+	}
+	return [...owners];
 }
 
 /** Why Tedix asks again: the newest earlier decision that no longer admits the Work. */
@@ -1155,7 +1216,8 @@ async function riskApprovalRequestReason(
  * The designated approval tedi decides when one is valid; a human owner
  * decides otherwise, and also when the tedi rejected the Work or let its
  * request expire. Each new request says why an earlier decision no longer
- * applies.
+ * applies. A person's approval does not admit Work that only their own agents
+ * run, so Tedix then asks another organization owner or admin as well.
  */
 export async function ensureWorkRiskApproval(
 	db: DbQueryClient,
@@ -1164,6 +1226,7 @@ export async function ensureWorkRiskApproval(
 	snapshot?: {
 		ownerDelegated: boolean;
 		riskApprovals: Awaited<ReturnType<typeof buildWorkRiskApprovalsStatement>>;
+		runnerOwnerIds?: readonly string[];
 	},
 ) {
 	if (
@@ -1198,29 +1261,72 @@ export async function ensureWorkRiskApproval(
 	const lapsed = (row: (typeof existing)[number]) =>
 		row.status === "expired" ||
 		(row.status === "pending" && row.expiresAt <= now);
+	const runnerApproved = existing.filter(
+		(row) => row.status === "approved" && row.approverType === "user",
+	);
+	const runnerOwnerIds = runnerApproved.length
+		? (snapshot?.runnerOwnerIds ?? (await workRunnerOwnerIds(db, item, now)))
+		: [];
+	// The approval of the person whose own agents run the Work does not admit
+	// it, so it neither stands as the decision nor ends the search for one.
+	const ownApproval = (row: (typeof existing)[number]) =>
+		runnerApproved.includes(row) &&
+		isRunnerOwnerDecision(
+			{ deciderType: row.approverType, deciderId: row.approverId },
+			runnerOwnerIds,
+		);
+	const second = existing.some(ownApproval);
 	// A person's decision stands for this version. A tedi that rejected the
 	// Work or let its request lapse hands the decision to a person, so accepted
 	// Work never waits for an approval nobody can give.
 	if (
 		existing.some(
 			(row) =>
-				row.approverType === "user" ||
-				(!lapsed(row) && row.status !== "rejected"),
+				!ownApproval(row) &&
+				(row.approverType === "user" ||
+					(!lapsed(row) && row.status !== "rejected")),
 		)
 	)
 		return;
 	const tediId = existing.length
 		? null
 		: await resolveRiskApprovalTedi(db, item);
-	const reason = await riskApprovalRequestReason(
-		db,
-		item,
-		authorityKey,
-		now,
-		existing.length > 0,
-	);
+	const reason = second
+		? "The person whose own agents run it already approved it, so it also needs a second approval from someone else."
+		: await riskApprovalRequestReason(
+				db,
+				item,
+				authorityKey,
+				now,
+				existing.length > 0,
+			);
 	let approverId = tediId;
-	if (!approverId) {
+	if (second) {
+		const [approver] = await db
+			.select({ userId: organizationMembers.userId })
+			.from(organizationMembers)
+			.where(
+				and(
+					eq(organizationMembers.organizationId, item.orgId),
+					eq(organizationMembers.status, "active"),
+					eq(organizationMembers.kind, "human"),
+					inArray(organizationMembers.role, ["owner", "admin"]),
+					sql`${organizationMembers.userId} IS NOT NULL`,
+					runnerOwnerIds.length
+						? sql`${organizationMembers.userId} NOT IN (${sql.join(
+								runnerOwnerIds.map((id) => sql`${id}`),
+								sql`, `,
+							)})`
+						: undefined,
+				),
+			)
+			.orderBy(
+				sql`CASE WHEN ${organizationMembers.role}='owner' THEN 0 ELSE 1 END`,
+				asc(organizationMembers.userId),
+			)
+			.limit(1);
+		approverId = approver?.userId ?? null;
+	} else if (!approverId) {
 		const ownerId =
 			item.accountableOwnerType === "user" ? item.accountableOwnerId : null;
 		const [approver] = await db
@@ -1247,7 +1353,7 @@ export async function ensureWorkRiskApproval(
 	const digest = await crypto.subtle.digest(
 		"SHA-256",
 		new TextEncoder().encode(
-			`risk-approval:${item.orgId}:${item.id}:${item.version}:${item.riskLevel}${tediId ? `:tedi:${tediId}` : ""}`,
+			`risk-approval:${item.orgId}:${item.id}:${item.version}:${item.riskLevel}${tediId ? `:tedi:${tediId}` : ""}${second ? `:second:${approverId}` : ""}`,
 		),
 	);
 	const hex = Array.from(new Uint8Array(digest), (byte) =>

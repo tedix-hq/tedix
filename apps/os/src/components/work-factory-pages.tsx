@@ -640,6 +640,13 @@ export function WorkItemStatusSummary({
 		owner === OS_COPY.work.ownerUnavailable || owner === OS_COPY.work.unassigned
 			? "The owner"
 			: owner.split(/\s+/)[0]!;
+	// Say what is still needed, such as a second person's approval, unless the
+	// reason only names the missing authority.
+	const approvalReason = readiness?.reasons[0]?.detail;
+	const approvalDetail =
+		approvalReason && !/^Missing approval \S+$/.test(approvalReason)
+			? approvalReason
+			: null;
 	return (
 		<Surface
 			render={<section />}
@@ -667,6 +674,11 @@ export function WorkItemStatusSummary({
 					<Text as="p" tone="secondary">
 						{OS_COPY.work.needsApproval}
 					</Text>
+					{approvalDetail ? (
+						<Text as="p" className="m-0 basis-full break-words" role="label">
+							{approvalDetail}
+						</Text>
+					) : null}
 					{approvalAction ?? (
 						<Link href="/work?tab=needs-you&type=approvals">
 							{OS_COPY.work.openApprovals}

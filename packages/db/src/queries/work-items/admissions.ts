@@ -92,6 +92,9 @@ import {
 import {
 	evaluateWorkAdmissionApprovals,
 	evaluateWorkAdmissionEligibility,
+	independentWorkApprovals,
+	isRunnerOwnerDecision,
+	secondRiskApprovalDetail,
 } from "./admission-approval-policy";
 import {
 	isRunStopHeld,
@@ -102,11 +105,7 @@ import { hasActivePurposeContext } from "./purpose";
 import { buildWorkToolApprovalWaitStatement } from "./tool-approval-wait";
 import { chunkForBoundParams } from "../../utils/batch";
 import { aggregateScalarRows } from "../../utils/select";
-import {
-	isSameCanonicalParty,
-	canonicalWorkPartyOwner,
-	workPartyKey,
-} from "../external-agent-identity/canonical-party";
+import { canonicalWorkPartyOwner } from "../external-agent-identity/canonical-party";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
 export type WorkAdmissionRejectionCode =
@@ -831,35 +830,20 @@ async function evaluate(
 	// An approval counts only from a second party: not the executor itself
 	// (such as a designated approval tedi admitting its own run), and not the
 	// owner whose owner-host agent then executes the Work.
-	const executor = {
-		type: p.executorType === "human" ? "user" : p.executorType,
-		id: p.executorId,
-	};
-	const parties = new Map<string, string>();
-	if (p.executorType === "external_agent" && facts.executorOwnerUserId)
-		parties.set(
-			workPartyKey(executor),
-			workPartyKey({ type: "user", id: facts.executorOwnerUserId }),
-		);
-	const ownerHostExecutor = parties.has(workPartyKey(executor));
 	const ownerDelegated = Boolean(facts.ownerDelegated);
-	const independentApprovals = approvals.filter(
-		(approval) =>
-			(ownerDelegated &&
-				approval.authorityKey === "risk:high" &&
-				approval.deciderType === "user" &&
-				approval.deciderId === item.accountableOwnerId) ||
-			(!(
-				approval.deciderType === executor.type &&
-				approval.deciderId === executor.id
-			) &&
-				!(
-					ownerHostExecutor &&
-					isSameCanonicalParty(parties, executor, {
-						type: approval.deciderType,
-						id: approval.deciderId,
-					})
-				)),
+	const runnerOwnerIds =
+		p.executorType === "external_agent" && facts.executorOwnerUserId
+			? [facts.executorOwnerUserId]
+			: [];
+	const independentApprovals = independentWorkApprovals(
+		item,
+		approvals,
+		{
+			type: p.executorType === "human" ? "user" : p.executorType,
+			id: p.executorId,
+			ownerUserIds: runnerOwnerIds,
+		},
+		ownerDelegated,
 	);
 	const missingApproval = evaluateWorkAdmissionApprovals(
 		item,
@@ -872,7 +856,15 @@ async function evaluate(
 			...empty,
 			rejection: {
 				code: "approval_blocked",
-				reason: `Approval ${missingApproval} is missing`,
+				reason:
+					missingApproval === `risk:${item.riskLevel}` &&
+					approvals.some(
+						(approval) =>
+							approval.authorityKey === missingApproval &&
+							isRunnerOwnerDecision(approval, runnerOwnerIds),
+					)
+						? `Approval ${missingApproval} is missing. ${secondRiskApprovalDetail(item.riskLevel)}`
+						: `Approval ${missingApproval} is missing`,
 			},
 		};
 	const requirementFacts = {
