@@ -73,12 +73,18 @@ async function projectRules(
 	);
 }
 
+/** Hand-in reasons for a check someone asked for, not one policy added. */
+const EXPLICIT_CHECK_REASONS = new Set([
+	"This Work asks for an independent check.",
+	"The maker asked for an independent check.",
+]);
+
 /**
  * Complete low and medium risk Work that is handed in and only waiting on an
  * independent check its organization no longer asks for. The open Check is
  * cancelled; the production verification pass looks at the result instead.
- * Work in a Fix round, Work an area rule or risk policy keeps for review, and
- * Work only its owner may complete keep waiting.
+ * Work an area rule or risk policy keeps for review, Work whose check was
+ * explicitly asked for, and Work only its owner may complete keep waiting.
  */
 export async function completeWorkWaitingOnUnrequiredChecks(
 	db: DbQueryClient,
@@ -93,6 +99,7 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 	const items = coreTable(db, d1WorkItems);
 	const attempts = coreTable(db, d1WorkAttempts);
 	const comments = coreTable(db, d1WorkItemComments);
+	const events = coreTable(db, d1WorkEvents);
 	// Org and disposition lead idx_work_items_lane_executor.
 	const candidates = await db
 		.select({ id: items.id, orgId: items.orgId })
@@ -143,6 +150,21 @@ export async function completeWorkWaitingOnUnrequiredChecks(
 			checks.required &&
 			workCheckRequirement(item, checks, project?.rule, project?.name)
 		)
+			continue;
+		// A check the Work or its maker asked for stays, as at hand-in.
+		const [handIn] = await db
+			.select({ payload: events.payload })
+			.from(events)
+			.where(
+				and(
+					eq(events.orgId, item.orgId),
+					eq(events.workItemId, item.id),
+					eq(events.eventType, "work.handed_in"),
+				),
+			)
+			.orderBy(desc(events.sequence))
+			.limit(1);
+		if (EXPLICIT_CHECK_REASONS.has(String(handIn?.payload?.reviewReason)))
 			continue;
 		const at = params.now;
 		const changed = sql`version = ${item.version + 1} AND updated_at = ${at} AND disposition = 'completed'`;
