@@ -137,7 +137,7 @@ export function WorkspaceLibraryPage({
 	};
 
 	return (
-		<Page width="full">
+		<Page width="bleed">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>

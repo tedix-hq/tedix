@@ -191,7 +191,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 	});
 	if (!site)
 		return (
-			<Page width="full">
+			<Page width="bleed">
 				<PageBack render={<Link to="/sites" />}>All sites</PageBack>
 				{sites.isPending ? (
 					<ListSkeleton />
@@ -220,7 +220,7 @@ export function SitePage({ siteId }: { siteId: string }) {
 				)?.createdAt
 			: points.find((point) => point.id === site.activeRevisionId)?.createdAt;
 	return (
-		<Page width="full">
+		<Page width="bleed">
 			<PageBack render={<Link to="/sites" />}>All sites</PageBack>
 			<PageHeader>
 				<PageHeading>

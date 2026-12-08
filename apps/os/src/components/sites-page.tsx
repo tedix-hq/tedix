@@ -390,7 +390,7 @@ export function SitesPage() {
 			),
 	});
 	return (
-		<Page width="full">
+		<Page width="bleed">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>{surface.label}</PageTitle>

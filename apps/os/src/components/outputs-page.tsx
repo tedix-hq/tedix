@@ -787,7 +787,7 @@ export function OutputsPage() {
 	};
 
 	return (
-		<Page width="full" className="outputs-library">
+		<Page width="bleed" className="outputs-library">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>

@@ -1948,7 +1948,7 @@ export function BlueprintsPage({
 	const [showImport, setShowImport] = useState(false);
 
 	return (
-		<Page width="full">
+		<Page width="bleed">
 			<div className="grid min-w-0 gap-4">
 				<PageHeader>
 					<PageHeading>
