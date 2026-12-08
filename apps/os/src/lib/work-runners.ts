@@ -975,10 +975,10 @@ function normalizeQuotaWindowName(
 				? rawName.trim()
 				: null;
 		const span = QUOTA_MINUTES_NAMES[minutes]!;
-		if (prefix && !prefix.toLowerCase().includes(span.toLowerCase())) {
-			return `${prefix} ${span}`;
-		}
-		return span;
+		if (!prefix) return span;
+		return prefix.toLowerCase().includes(span.toLowerCase())
+			? prefix
+			: `${prefix} ${span}`;
 	}
 	if (typeof rawName !== "string" || !rawName.trim()) return null;
 	const trimmed = rawName.trim();

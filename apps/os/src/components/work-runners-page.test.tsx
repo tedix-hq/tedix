@@ -298,7 +298,11 @@ describe("WorkRunnersPage", () => {
 	it("distinguishes runner slots and shows the latest provider quota once in the machine header", async () => {
 		const resetAt = new Date(Date.now() + 4 * 86_400_000);
 		const observedAt = Date.parse(nowIso);
-		const weekly = { name: "Weekly", resetAt: +resetAt };
+		const weekly = {
+			name: "Weekly",
+			durationMinutes: 10_080,
+			resetAt: +resetAt,
+		};
 		const threadHostReport: DispatcherHealthReport = {
 			...busyReport,
 			executor: "thread-host",
@@ -314,7 +318,10 @@ describe("WorkRunnersPage", () => {
 							source: "claude",
 							observedAt,
 							plan: "Max",
-							windows: [{ ...weekly, usedPercent: 14 }],
+							windows: [
+								{ ...weekly, usedPercent: 14 },
+								{ ...weekly, name: "Weekly · Fable", usedPercent: 10 },
+							],
 						},
 					},
 				],
@@ -373,10 +380,11 @@ describe("WorkRunnersPage", () => {
 		expect(quota?.textContent).toContain("Claude Code");
 		expect(quota?.textContent).toContain("Max plan");
 		expect(quota?.textContent).toContain("Weekly: 86% left");
+		expect(quota?.textContent).toContain("Weekly · Fable: 90% left");
 		expect(quota?.textContent).toContain("resets in 4d");
 		expect(
 			quota?.querySelectorAll(`time[datetime="${resetAt.toISOString()}"]`),
-		).toHaveLength(1);
+		).toHaveLength(2);
 		expect(container.textContent).not.toContain("Weekly: 90% left");
 
 		const first = container.querySelector('[data-runner-row="thread-a"]');
