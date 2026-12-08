@@ -15,6 +15,7 @@ import { agentTraits } from "./agent-traits";
 import { executionFlags } from "./lane-execution-settings";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { StringDecoder } from "node:string_decoder";
 import {
 	closeSync,
 	existsSync,
@@ -886,6 +887,7 @@ async function runLaneProcessWithReporter(
 				: undefined;
 		const stdout = output?.stdout;
 		const stderr = output?.stderr;
+		const stdoutDecoder = new StringDecoder("utf8");
 		let child: ReturnType<typeof spawn> | undefined;
 		let nativePid: number | undefined;
 		let turnClosed = false;
@@ -938,7 +940,7 @@ async function runLaneProcessWithReporter(
 				stall.progress();
 				deps.onAgentEvent?.(Date.now());
 				telemetry.finalMessage = (
-					telemetry.finalMessage + chunk.toString()
+					telemetry.finalMessage + stdoutDecoder.write(chunk)
 				).slice(-24000);
 				return;
 			}
@@ -1456,6 +1458,10 @@ async function runLaneProcessWithReporter(
 			}
 			await standaloneAgent?.agent.close();
 			stdout?.close();
+			if (traits.plainTextStdout || configured)
+				telemetry.finalMessage = (
+					telemetry.finalMessage + stdoutDecoder.end()
+				).slice(-24000);
 			stderr?.close();
 			process.off("SIGINT", interrupt);
 			process.off("SIGTERM", terminate);

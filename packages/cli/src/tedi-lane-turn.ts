@@ -10,6 +10,7 @@ import { resolveStoredLoginAuth } from "./auth-resolve";
 import { resolveCodeResult } from "./code-result";
 import { fileDiscoveryCache } from "./discovery-cache";
 import { TedixHomeClient } from "./home-client";
+import { boundLaneResultMessage } from "./lane-result";
 import { machineWriteUnavailable } from "./lane-machine-tools";
 import { machineWorkspaceFolder } from "./lane-machine-workspaces";
 import { parseOptions } from "./options";
@@ -112,7 +113,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 	const text = [
 		`Use only machine workspace ${JSON.stringify(values.get("--workspace"))} on machine ${JSON.stringify(values.get("--machine"))} for local work.`,
 		"Use your own machine tools and pass the workspace ID on every file or command call. Do not open or close workspaces or use Code Mode for machine calls. Commit as the brief says.",
-		"Keep your final reply under 1,500 characters and end it with the result line the brief asks for.",
+		"Keep the prose in your final reply under 1,500 characters and end it with the complete result line the brief asks for.",
 		"",
 		brief,
 	].join("\n");
@@ -262,7 +263,7 @@ export async function runTediLaneTurn(scope: string[], args: string[]) {
 				if (event.status === "failed") throw new Error(event.failure.message);
 				if (event.status !== "completed")
 					throw new Error(`Tedi turn ${runId} was interrupted`);
-				process.stdout.write(answer);
+				process.stdout.write(boundLaneResultMessage(answer));
 				return 0;
 			}
 		}

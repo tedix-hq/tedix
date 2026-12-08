@@ -2,6 +2,7 @@ import { StorageBlocks } from "./storage-blocks";
 import { readExecutorBudgets } from "./lane-budget";
 import { AgentUnavailable } from "./agent-unavailable";
 import { ReportedProviderStatusSchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { LocalExecutorSchema } from "@tedix/api-contract/schemas/local-executor";
 import {
 	afterAll,
 	afterEach,
@@ -36,7 +37,10 @@ import {
 	PROVIDER_AUTH_FAILURE_NOTE,
 	PROVIDER_ROUTE_FAILURE_NOTE,
 } from "./lane-routing";
-import { CodexLaneResultJsonSchema } from "./lane-result";
+import {
+	boundLaneResultMessage,
+	CodexLaneResultJsonSchema,
+} from "./lane-result";
 import {
 	LaneDispatcher,
 	followUpRefusal,
@@ -669,14 +673,9 @@ function fixture({
 			return response as T;
 		},
 		launch: async (args, deps) => {
-			const nativeExecutor =
-				args[args.indexOf("--executor") + 1] === "devin"
-					? "devin"
-					: args[args.indexOf("--executor") + 1] === "claude-code"
-						? "claude-code"
-						: args[args.indexOf("--executor") + 1] === "opencode"
-							? "opencode"
-							: "codex";
+			const nativeExecutor = LocalExecutorSchema.parse(
+				args[args.indexOf("--executor") + 1],
+			);
 			const brief = readFileSync(args[args.indexOf("--brief") + 1]!, "utf8");
 			briefs.push(brief);
 			// A follow-up turn resumes the thread with only the new message.
@@ -710,9 +709,9 @@ function fixture({
 				),
 			);
 			// OpenCode, like the other adapter-backed agents, gets no command: its adapter owns the turn process.
-			expect(args.slice(args.indexOf("--") + 1)).toEqual(
-				nativeExecutor === "devin" ? ["devin"] : [],
-			);
+			const command = args.slice(args.indexOf("--") + 1);
+			if (nativeExecutor === "tedi") expect(command).toContain("tedi-turn");
+			else expect(command).toEqual(nativeExecutor === "devin" ? ["devin"] : []);
 			if (!followUp) {
 				expect(brief).toContain("runner rules version 3");
 				// The organization's own rules are added only while its skill is active.
@@ -6228,44 +6227,55 @@ describe("dispatcher admission", () => {
 			expect(() => process.kill(child.pid!, 0)).toThrow();
 		}
 	});
-	it("recovers an undeclared result from the session's result comment", async () => {
-		const f = fixture({ executor: "claude-code" });
-		f.items.splice(1);
-		f.control.declareCompleted = false;
-		f.control.finalMessage = "Result recorded in OS.";
-		await f.dispatcher.tick();
-		await until(() => f.releases.length === 1);
-		const saved = JSON.parse(
-			readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
-		);
-		f.control.comments.push({
-			id: "delivered-note",
-			workItemId: item().id,
-			orgId: "99999999-9999-4999-8999-999999999999",
-			authorType: "external_agent",
-			authorId: saved.executorKey,
-			body: "Result recorded in OS.",
-			metadata: { agentSession: saved.session },
-			createdAt: new Date().toISOString(),
-		});
-		f.control.history.data = [
-			{
-				id: saved.attemptId,
-				externalSessionKey: saved.session,
-				outcome: null,
-				expiresAt: new Date(Date.now() + 300000).toISOString(),
-				metadata: { dispatchVersion: 2 },
-			},
-		];
-		f.releases[0]!();
-		await f.dispatcher.drain();
-		const settle = f.events.find((event) => event.verb === "settle")!;
-		expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe("succeeded");
-		expect(settle.input?.metadata).toMatchObject({
-			laneResult: { outcome: "completed", workItemId: item().id },
-		});
-		expect(f.events.some(requestsCompletion)).toBe(true);
-	});
+	it.each([
+		["", "missing a TEDIX_LANE_RESULT declaration"],
+		["\nTEDIX_LANE_RESULT {", "Invalid JSON in TEDIX_LANE_RESULT line"],
+	])(
+		"recovers a declaration from the session's result comment (%j)",
+		async (declaration, diagnosis) => {
+			const f = fixture({ executor: "claude-code" });
+			f.items.splice(1);
+			f.control.declareCompleted = false;
+			f.control.finalMessage = `Result recorded in OS.${declaration}`;
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			const saved = JSON.parse(
+				readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
+			);
+			f.control.comments.push({
+				id: "delivered-note",
+				workItemId: item().id,
+				orgId: "99999999-9999-4999-8999-999999999999",
+				authorType: "external_agent",
+				authorId: saved.executorKey,
+				body: "Result recorded in OS.",
+				metadata: { agentSession: saved.session },
+				createdAt: new Date().toISOString(),
+			});
+			f.control.history.data = [
+				{
+					id: saved.attemptId,
+					externalSessionKey: saved.session,
+					outcome: null,
+					expiresAt: new Date(Date.now() + 300000).toISOString(),
+					metadata: { dispatchVersion: 2 },
+				},
+			];
+			f.releases[0]!();
+			await f.dispatcher.drain();
+			const settle = f.events.find((event) => event.verb === "settle")!;
+			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
+				"succeeded",
+			);
+			expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+				diagnosis,
+			);
+			expect(settle.input?.metadata).toMatchObject({
+				laneResult: { outcome: "completed", workItemId: item().id },
+			});
+			expect(f.events.some(requestsCompletion)).toBe(true);
+		},
+	);
 	// On 15 Nov 2026 three runs of one task ended "TypeError: undefined is not
 	// an object (evaluating 't.workItemId')": each cited the earlier commit
 	// that had fixed it and declared no result, and the custody check read the
@@ -17103,6 +17113,92 @@ describe("watching and steering a run", () => {
 		const settle = f.events.find((event) => event.verb === "settle")!;
 		expect(settle.args).toContain("succeeded");
 	});
+
+	it.each([
+		["valid", "succeeded", undefined],
+		["missing", "failed", "missing a TEDIX_LANE_RESULT declaration"],
+		["unreadable", "failed", "Invalid JSON in TEDIX_LANE_RESULT line"],
+	])(
+		"settles a tedi reply after a deferred follow-up read (%s declaration)",
+		async (kind, outcome, diagnosis) => {
+			const probe = spyOn(executorProbe, "probeTediLane").mockReturnValue({
+				available: true,
+			});
+			const f = fixture({ executor: "tedi" });
+			const configDir = process.env.TEDIX_CONFIG_DIR;
+			try {
+				process.env.TEDIX_CONFIG_DIR = f.dir;
+				f.config.tedi = "example-tedi";
+				f.items.splice(1);
+				const work = f.items[0]!;
+				work.executorType = "external_agent";
+				work.metadata = { executor: "tedi" };
+				const declaration = {
+					...completedResult(work),
+					evidenceRefs: ["current-result"],
+				};
+				const prose = "The tedi reply. ".repeat(2_000);
+				f.control.uniqueAttempts = true;
+				f.control.declareCompleted = false;
+				f.control.finalMessage = boundLaneResultMessage(
+					kind === "valid"
+						? `TEDIX_LANE_RESULT ${JSON.stringify(declaration)}\n${prose}`
+						: kind === "unreadable"
+							? `${prose}\nTEDIX_LANE_RESULT {`
+							: prose,
+				);
+				f.deps.provision = (_source, destination) => {
+					mkdirSync(destination, { recursive: true });
+					return destination;
+				};
+				f.deps.turnEndRetryMs = () => 0;
+				f.control.stepReplies = [
+					new Error("MCP tool error: Error: Internal Server Error"),
+					new Error("MCP tool error: Error: Internal Server Error"),
+					new Error("MCP tool error: Error: Internal Server Error"),
+					[],
+				];
+				const dispatcher = f.restart();
+				await dispatcher.tick();
+				await until(() => f.releases.length === 1);
+				const saved = JSON.parse(
+					readFileSync(join(f.dir, `${work.id}-${work.version}.json`), "utf8"),
+				);
+				f.control.history.data = [
+					{
+						id: saved.attemptId,
+						externalSessionKey: saved.session,
+						outcome: null,
+						expiresAt: new Date(Date.now() + 300_000).toISOString(),
+						metadata: { dispatchVersion: work.version },
+					},
+				];
+				f.releases[0]!();
+				await dispatcher.drain();
+				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
+
+				await dispatcher.tick();
+				await dispatcher.drain();
+				expect(f.releases).toHaveLength(1);
+				const settle = f.events.find((event) => event.verb === "settle")!;
+				expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(outcome);
+				if (diagnosis) {
+					expect(settle.args[settle.args.indexOf("--note") + 1]).toContain(
+						diagnosis,
+					);
+					expect(f.events.some(requestsCompletion)).toBe(false);
+				} else {
+					expect(settle.input?.metadata).toMatchObject({
+						laneResult: declaration,
+					});
+				}
+			} finally {
+				probe.mockRestore();
+				if (configDir === undefined) delete process.env.TEDIX_CONFIG_DIR;
+				else process.env.TEDIX_CONFIG_DIR = configDir;
+			}
+		},
+	);
 
 	it("recovers Devin turn-end follow-up reads and honors an unread stop without declaring success", async () => {
 		const f = fixture({ executor: "devin" });

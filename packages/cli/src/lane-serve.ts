@@ -11595,6 +11595,7 @@ ${message.body}`,
 						: undefined,
 				);
 				try {
+					delete receipt.telemetry;
 					receipt.tediTurn = {
 						followUpTurns: run.followUpTurns,
 						workspace,
@@ -11929,9 +11930,10 @@ ${message.body}`,
 			if (receipt.telemetry?.outcome === "stopped" && !run.stop)
 				receipt.interrupted = true;
 			if (receipt.interrupted) receipt.outcome = "expired";
-			const finalMessage =
-				receipt.telemetry?.finalMessage ||
-				(existsSync(last) ? readFileSync(last, "utf8") : "No final message");
+			const finalMessage = executorTraits.remoteTurn
+				? (receipt.telemetry?.finalMessage ?? "")
+				: receipt.telemetry?.finalMessage ||
+					(existsSync(last) ? readFileSync(last, "utf8") : "No final message");
 			const lostContact = receipt.interrupted && leaseContactFailed;
 			receipt.transportInterrupted =
 				lostContact ||
@@ -11993,6 +11995,8 @@ ${message.body}`,
 						declaration = parseLaneResult(finalMessage, (warning) =>
 							this.log("lane-result-warning", item.id, warning),
 						);
+						if (!declaration)
+							receipt.note = `The final answer is missing a TEDIX_LANE_RESULT declaration. Attempt evidence decides settlement. ${receipt.note}`;
 					} catch (error) {
 						const formatted = formatLaneResultValidationError(error);
 						if (
@@ -12003,10 +12007,8 @@ ${message.body}`,
 							throw new Error(formatted, { cause: error });
 						// An unreadable declaration is still no declaration: settlement
 						// recovers the outcome from Attempt evidence when it exists.
-						receipt.note = `${formatted.slice(0, 400)} ${receipt.note}`;
+						receipt.note = `The final answer has an unreadable TEDIX_LANE_RESULT declaration. ${formatted.slice(0, 400)} Attempt evidence decides settlement. ${receipt.note}`;
 					}
-					if (!declaration)
-						receipt.note = `The final answer carried no valid result declaration; Attempt evidence decides settlement. ${receipt.note}`;
 				}
 				if (isCheck)
 					validateCheckResult(declaration, item.metadata?.reviewVersion);

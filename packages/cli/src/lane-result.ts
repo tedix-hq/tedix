@@ -306,22 +306,41 @@ export function formatLaneResultValidationError(error: unknown): string {
 	return String(error);
 }
 
+const LANE_RESULT_PREFIX = "TEDIX_LANE_RESULT";
+const MAX_LANE_RESULT_LINE = 6000;
+
+/** Bound the reply for telemetry without cutting off its result declaration. */
+export function boundLaneResultMessage(message: string): string {
+	const limit = 24_000;
+	if (message.length <= limit) return message;
+	const prose: string[] = [];
+	const declarations: string[] = [];
+	for (const line of message.split("\n")) {
+		if (!line.startsWith(LANE_RESULT_PREFIX)) prose.push(line);
+		else if (declarations.length < 2)
+			declarations.push(line.slice(0, MAX_LANE_RESULT_LINE + 1));
+	}
+	if (!declarations.length) return message.slice(0, limit);
+	const declaration = declarations.join("\n");
+	return `${prose.join("\n").slice(0, limit - declaration.length - 1)}\n${declaration}`;
+}
+
 export function parseLaneResult(
 	message: string,
 	warn = console.warn,
 ): LaneResultDeclaration | undefined {
 	const lines = message
 		.split("\n")
-		.filter((line) => line.startsWith("TEDIX_LANE_RESULT"));
+		.filter((line) => line.startsWith(LANE_RESULT_PREFIX));
 	if (!lines.length) return;
 	if (
 		lines.length !== 1 ||
-		lines[0]!.length > 6000 ||
-		!lines[0]!.startsWith("TEDIX_LANE_RESULT ")
+		lines[0]!.length > MAX_LANE_RESULT_LINE ||
+		!lines[0]!.startsWith(`${LANE_RESULT_PREFIX} `)
 	)
 		throw new Error("Expected one bounded TEDIX_LANE_RESULT JSON line");
 	return parseResult(
-		JSON.parse(lines[0]!.slice("TEDIX_LANE_RESULT ".length)),
+		JSON.parse(lines[0]!.slice(LANE_RESULT_PREFIX.length + 1)),
 		false,
 		warn,
 	);

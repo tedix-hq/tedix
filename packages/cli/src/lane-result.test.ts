@@ -13,6 +13,7 @@ import * as z from "zod";
 import { workItemsContract } from "@tedix/api-contract/contracts/work-items";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import {
+	boundLaneResultMessage,
 	CodexLaneResultJsonSchema,
 	formatLaneResultValidationError,
 	parseCodexLaneResult,
@@ -94,6 +95,20 @@ function interaction() {
 }
 
 describe("structured lane results", () => {
+	it("retains a tedi declaration when bounding the reply for handoff", () => {
+		const line = `TEDIX_LANE_RESULT ${JSON.stringify(wait)}`;
+		const prose = "x".repeat(24_000);
+		const bounded = boundLaneResultMessage(`${line}\n${prose}`);
+		expect(bounded).toHaveLength(24_000);
+		expect(parseLaneResult(bounded)).toEqual(wait);
+		expect(parseLaneResult(boundLaneResultMessage(prose))).toBeUndefined();
+		expect(() =>
+			parseLaneResult(boundLaneResultMessage(`${line}\n${prose}\n${line}`)),
+		).toThrow("Expected one bounded TEDIX_LANE_RESULT JSON line");
+		expect(() =>
+			parseLaneResult(boundLaneResultMessage(`TEDIX_LANE_RESULT ${prose}`)),
+		).toThrow("Expected one bounded TEDIX_LANE_RESULT JSON line");
+	});
 	it("round trips every outcome through the Codex output schema", () => {
 		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const schema = z.fromJSONSchema(CodexLaneResultJsonSchema);
