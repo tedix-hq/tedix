@@ -704,7 +704,7 @@ describe("request ledger observer", () => {
 		});
 		expect((await rows(db))[0]?.projectId).toBe("project-example");
 	});
-	it("ignores scheduled prompts before calling either model or touching rows", async () => {
+	it("ignores scheduled and runner prompts before calling either model or touching rows", async () => {
 		const db = fixture();
 		const { model, prompts } = scripted(null);
 		model.reflectReplies = vi.fn();
@@ -713,6 +713,10 @@ describe("request ledger observer", () => {
 			"[SYSTEM NOTIFICATION: wakeup] Start lanes",
 			"<task-notification>Done</task-notification> Check health",
 			"CronCreate: Run health check",
+			"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed. Inspect the current Work and existing changes before editing.",
+			"Use the exclusive worktree for source edits.\n\nWork 9b81cd43-2684-4d48-9735-68d90c942abc\nAccepted outcome: Repair the checkout\nProject 8c5a9214-1a7b-45d3-af63-13fced53f2cf\nTedix CLI selectors: []",
+			"The Tedix app restarted while you were working on Work 9b81cd43-2684-4d48-9735-68d90c942abc, so your last turn was cut off. Continue where you stopped.",
+			"Your previous turn was stopped before it ended so that you read this now.\n\nFollow-up on Work 9b81cd43-2684-4d48-9735-68d90c942abc, sent while this run was in progress. Continue in the same worktree and session.",
 		]) {
 			expect(await observe(db, model, message)).toEqual({
 				status: "recorded",
@@ -920,6 +924,33 @@ describe("session event pipeline", () => {
 		sessionKey: SCOPE.sessionKey,
 		sourceAt,
 		text,
+	});
+
+	it("does not infer new requests from an agent turn answering a runner prompt", async () => {
+		const db = fixture();
+		const { model } = scripted();
+		model.extractObligations = vi.fn(async () => '{"new":[]}');
+		await acceptAgentSessionEvents(db, {
+			...owner,
+			now: T0,
+			events: [
+				event(
+					"prompt",
+					"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed. Inspect the current Work and existing changes before editing.",
+					T0,
+				),
+				event(
+					"turn",
+					"I will resume the earlier Work.",
+					"2026-10-06T10:01:00Z",
+				),
+			],
+		});
+		expect(
+			await processAgentSessionEvents(db, model, owner, { now: () => T0 }),
+		).toBe(2);
+		expect(model.extractObligations).not.toHaveBeenCalled();
+		expect(await rows(db)).toEqual([]);
 	});
 
 	it("uses the full queue batch even when an event takes more than a second", async () => {

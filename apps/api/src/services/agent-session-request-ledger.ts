@@ -1,4 +1,5 @@
 import { settleRequestsWithCompletedWork } from "./agent-session-request-completion";
+import { isRunnerLedgerPrompt } from "./runner-ledger-prompts";
 import { assertModelEgressAllowed } from "./unrouted-model-egress";
 /**
  * Request ledger for a person's own local agent sessions.
@@ -402,7 +403,10 @@ export async function observeAgentSessionRequests(
 			cancelled: number;
 	  }
 > {
-	if (isScheduledLedgerPrompt(input.message))
+	if (
+		isScheduledLedgerPrompt(input.message) ||
+		isRunnerLedgerPrompt(input.message)
+	)
 		return { status: "recorded", recorded: [], cancelled: 0 };
 	const previousPrompt = await getPreviousAgentSessionTurn(db, {
 		...input,
@@ -855,16 +859,18 @@ export async function reflectAgentSessionRequests(
 						parseReflectedUpdates(candidate, openRefs, source) !== null,
 					writeReceipt,
 				),
-		reflectSessionBookkeeping(
-			db,
-			model,
-			input,
-			"intake",
-			REQUEST_INTAKE_SYSTEM_PROMPT,
-			() => model.extractObligations(prompt, input.turn, userMessage ?? ""),
-			hasLedgerIntake,
-			writeReceipt,
-		),
+		userMessage && isRunnerLedgerPrompt(userMessage)
+			? Promise.resolve('{"new":[]}')
+			: reflectSessionBookkeeping(
+					db,
+					model,
+					input,
+					"intake",
+					REQUEST_INTAKE_SYSTEM_PROMPT,
+					() => model.extractObligations(prompt, input.turn, userMessage ?? ""),
+					hasLedgerIntake,
+					writeReceipt,
+				),
 		lessonsPending,
 	]);
 	if (!hasLedgerIntake(intakeRaw)) return { status: "unavailable" };

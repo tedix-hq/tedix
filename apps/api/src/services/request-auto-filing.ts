@@ -1,6 +1,9 @@
 import * as z from "zod";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import type { AgentSessionRequestOwner } from "@tedix/db/queries/agent-session-requests";
+import {
+	type AgentSessionRequestOwner,
+	updateAgentSessionRequests,
+} from "@tedix/db/queries/agent-session-requests";
 import { attentionProjectBriefs } from "@tedix/db/queries/work-attention";
 import { getWorkAgentSession } from "@tedix/db/queries/work-agent-sessions";
 import {
@@ -20,6 +23,7 @@ import {
 } from "@tedix/db/queries/work-items/crud";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
+import { isRunnerResumeRequest } from "./runner-ledger-prompts";
 import { isWorkReminder } from "./work-reminders";
 
 export const AUTO_FILING_THRESHOLD = REQUEST_FILING_POLICY.autoApplyConfidence;
@@ -81,7 +85,23 @@ export async function autoFileRequests(
 		string,
 		Awaited<ReturnType<typeof getWorkAgentSession>>
 	>();
+	async function discardRunnerResume(row: { id: string; text: string }) {
+		if (!isRunnerResumeRequest(row.text)) return false;
+		await updateAgentSessionRequests(db, {
+			...owner,
+			updates: [
+				{
+					id: row.id,
+					status: "cancelled",
+					evidence:
+						"Runner resume instructions already belong to existing Work.",
+				},
+			],
+		});
+		return true;
+	}
 	for (const row of rows.slice(0, limit)) {
+		if (await discardRunnerResume(row)) continue;
 		const sessionKey = `${row.harness}:${row.sessionKey}`;
 		if (!sessions.has(sessionKey))
 			sessions.set(
@@ -313,7 +333,11 @@ export async function autoFileRequests(
 		owner,
 		AUTO_FILING_THRESHOLD,
 	)) {
-		if (needsExistingWork(row.kind, row.text)) continue;
+		if (
+			(await discardRunnerResume(row)) ||
+			needsExistingWork(row.kind, row.text)
+		)
+			continue;
 		const sourceIntentId = `request-filing:${row.id}`;
 		try {
 			await createWorkItem(db, {

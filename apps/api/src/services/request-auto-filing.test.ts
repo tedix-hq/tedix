@@ -90,6 +90,32 @@ describe("automatic filing", () => {
 			accountableOwnerId: owner.userId,
 		});
 	});
+	it.each([false, true])(
+		"does not create Work from a runner resume (already filed: %s)",
+		async (alreadyFiled) => {
+			const { db, row, model } = await fixture(
+				"request",
+				"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed",
+			);
+			if (alreadyFiled)
+				await recordRequestFiling(db, {
+					...owner,
+					row,
+					projectId: "project-docs",
+					by: "auto",
+					confidence: 0.9,
+					reason: "Live project choice",
+					actionable: true,
+					now,
+				});
+			await autoFileRequests(db, model, { ...owner, now });
+			expect(model.chooseProject).not.toHaveBeenCalled();
+			expect((await listAgentSessionRequests(db, owner))[0]?.status).toBe(
+				"cancelled",
+			);
+			expect(await db.select().from(workItems)).toEqual([]);
+		},
+	);
 	it.each([
 		["open_loop", "Check whether the lane reported back"],
 		["request", "Dispatch the pending repair"],
