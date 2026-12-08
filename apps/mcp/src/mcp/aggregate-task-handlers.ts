@@ -26,7 +26,10 @@
  * each per-tedi server.
  */
 
-import { delegatedMachineScopes } from "@tedix/mcp-shared/auth/scopes";
+import {
+	delegatedMachineScopes,
+	hasScope,
+} from "@tedix/mcp-shared/auth/scopes";
 import {
 	eventsFromApi,
 	McpTaskError,
@@ -36,6 +39,7 @@ import {
 } from "@tedix/mcp-shared/tasks";
 import { callApiRpc } from "../lib/rpc";
 import { publishMcpTaskNotification } from "../subscription-publisher";
+import { tediToolCeilingDenial } from "../tedi-tool-ceiling";
 import type { CallerIdentity } from "./caller-identity";
 import {
 	cancelGenericTask,
@@ -442,9 +446,18 @@ export function buildAggregateTaskHandlers(
 	});
 	const { appId, env, organizationId } = input;
 
-	function taskReadHeaders(taskId: string): Record<string, string> {
+	function taskReadHeaders(
+		taskId: string,
+		endpoint:
+			| "osWorkspaces/executions/get"
+			| "cognitiveRuntime/listEvents"
+			| "cognitiveRuntime/readMessages",
+	): Record<string, string> {
 		const caller = input.callerIdentity;
+		const scope =
+			endpoint === "osWorkspaces/executions/get" ? "apps:read" : "tedis:read";
 		if (
+			scope === "tedis:read" &&
 			caller?.authType === "service" &&
 			caller.tediId &&
 			caller.skillRunId &&
@@ -454,16 +467,33 @@ export function buildAggregateTaskHandlers(
 			// The API still enforces the organization's tedi boundary.
 			return { "X-Tedix-Tedi-Scopes": "tedis:read" };
 		}
+		if (!caller || caller.authType === "anonymous") return {};
 		if (
-			(caller?.authType === "oauth" || caller?.authType === "user") &&
-			input.bearerToken
+			caller.tediId &&
+			tediToolCeilingDenial(caller.mcpEndpoints, "rpc", endpoint)
+		)
+			return {};
+
+		const scopes = caller.scopes ?? [];
+		if (
+			caller.authType === "user" ||
+			(caller.authType === "oauth" && caller.credentialMode !== "aih-m2m")
 		) {
+			if (!input.bearerToken) return {};
 			return {
 				"X-Tedix-Caller-Type": "mcp-edge-user",
 				"X-Forwarded-Authorization": `Bearer ${input.bearerToken}`,
+				...(caller.scopes
+					? { "X-Tedix-Mcp-Caller-Scopes": scopes.join(" ") }
+					: {}),
 			};
 		}
-		return {};
+		if (!hasScope([...scopes, ...delegatedMachineScopes(scopes)], scope))
+			return {};
+		return {
+			"X-Tedix-Tedi-Scopes": scope,
+			...(caller.tediId ? { "X-Tedix-Tedi-Id": caller.tediId } : {}),
+		};
 	}
 
 	function homeNotFound(taskId: string): McpTaskState {
@@ -480,7 +510,7 @@ export function buildAggregateTaskHandlers(
 			organizationId,
 			"cognitiveRuntime/listEvents",
 			{ tediId, runId, limit: AGG_TASK_EVENT_LIMIT },
-			taskReadHeaders(taskId),
+			taskReadHeaders(taskId, "cognitiveRuntime/listEvents"),
 		);
 		if (status >= 400) {
 			// The status stays in the message: JSON-RPC clients such as the
@@ -554,7 +584,12 @@ export function buildAggregateTaskHandlers(
 				// Governed gadget execution: routing triple from the store row,
 				// authoritative state from the org-scoped execution receipt
 				// (osWorkspaces/executions/get), terminal receipts inlined.
-				return getOsGadgetTaskState({ env, organizationId, taskId });
+				return getOsGadgetTaskState({
+					env,
+					organizationId,
+					taskId,
+					readHeaders: taskReadHeaders(taskId, "osWorkspaces/executions/get"),
+				});
 			}
 			if (isGraphGdsTaskId(taskId)) {
 				const { data, status } = await callGraphMaintenance(
@@ -594,7 +629,7 @@ export function buildAggregateTaskHandlers(
 				organizationId,
 				tedi.tediId,
 				state,
-				taskReadHeaders(taskId),
+				taskReadHeaders(taskId, "cognitiveRuntime/readMessages"),
 			);
 			return state;
 		},
@@ -636,6 +671,7 @@ export function buildAggregateTaskHandlers(
 					env,
 					organizationId,
 					taskId,
+					readHeaders: taskReadHeaders(taskId, "osWorkspaces/executions/get"),
 				});
 				await resolveTediApproval(taskId, state, updateInput.inputResponses);
 				return undefined;

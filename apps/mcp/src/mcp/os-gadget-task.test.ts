@@ -93,7 +93,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 function stubFetch(
-	handler: (url: string, body: Record<string, unknown>) => Response,
+	handler: (
+		url: string,
+		body: Record<string, unknown>,
+		headers: Headers,
+	) => Response,
 ) {
 	const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 	vi.stubGlobal(
@@ -104,7 +108,7 @@ function stubFetch(
 				unknown
 			>;
 			calls.push({ url: String(url), body });
-			return handler(String(url), body);
+			return handler(String(url), body, new Headers(init.headers));
 		}),
 	);
 	return calls;
@@ -366,20 +370,32 @@ describe("aggregate tasks/get — os-gadget routing", () => {
 		});
 	}
 
-	it("resolves a pending run to working with a status note", async () => {
+	it("resolves a pending run with the caller's app read scope", async () => {
 		routingSnapshot();
-		const calls = stubFetch(() =>
-			jsonResponse({
+		const calls = stubFetch((_url, _body, headers) => {
+			if (
+				headers.get("X-Tedix-Tedi-Scopes") !== "apps:read" ||
+				headers.get("X-Tedix-Org-Id") !== "org_1"
+			)
+				return jsonResponse({ json: {} }, 403);
+			return jsonResponse({
 				json: {
 					execution: execution({
 						status: "running",
 						lineage: { runId: "run-1" },
 					}),
 				},
-			}),
-		);
+			});
+		});
 
-		const state = await handlers().get({ taskId: TASK_ID });
+		const state = await buildAggregateTaskHandlers({
+			env: ENV,
+			organizationId: "org_1",
+			callerIdentity: {
+				authType: "external_agent",
+				scopes: ["mcp:apps.read", "mcp:tedis.write"],
+			},
+		}).get({ taskId: TASK_ID });
 
 		expect(calls[0]?.url).toContain("osWorkspaces/executions/get");
 		expect(calls[0]?.body).toMatchObject({

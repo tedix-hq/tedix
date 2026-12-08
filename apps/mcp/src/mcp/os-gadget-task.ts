@@ -293,14 +293,14 @@ export interface GetOsGadgetTaskStateInput {
 	env: CloudflareEnv;
 	organizationId: string;
 	taskId: string;
+	readHeaders: Record<string, string>;
 }
 
 /**
  * Resolve an `os-gadget-<executionId>` task id: read the routing triple from
  * the org-scoped store row, fetch the receipt via `osWorkspaces/executions/get`
- * (service-binding + X-Tedix-Org-Id, mirroring the tedi-run branch's
- * callCognitiveRuntime), and project it to task state. Missing/foreign rows
- * and missing receipts are indistinguishable not-found.
+ * with the caller's delegated read authority and project it to task state.
+ * Missing or foreign receipts and routing rows return the same not-found error.
  */
 export async function getOsGadgetTaskState(
 	input: GetOsGadgetTaskStateInput,
@@ -326,7 +326,10 @@ export async function getOsGadgetTaskState(
 			"osWorkspaces/executions/get",
 			{ workspaceId, gadgetId, executionId },
 			{
-				headers: { "X-Tedix-Org-Id": input.organizationId },
+				headers: {
+					...input.readHeaders,
+					"X-Tedix-Org-Id": input.organizationId,
+				},
 				timeoutMs: OS_GADGET_TASK_RPC_TIMEOUT_MS,
 			},
 		);

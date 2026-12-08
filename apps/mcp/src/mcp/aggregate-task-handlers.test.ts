@@ -48,7 +48,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 afterEach(() => vi.unstubAllGlobals());
 
 function stubFetch(
-	handler: (url: string, body: Record<string, unknown>) => Response,
+	handler: (
+		url: string,
+		body: Record<string, unknown>,
+		headers: Headers,
+	) => Response,
 ) {
 	const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 	vi.stubGlobal(
@@ -59,7 +63,7 @@ function stubFetch(
 				unknown
 			>;
 			calls.push({ url: String(url), body });
-			return handler(String(url), body);
+			return handler(String(url), body, new Headers(init.headers));
 		}),
 	);
 	return calls;
@@ -213,70 +217,107 @@ describe("aggregate task handlers — tedi-run routing", () => {
 		expect((state.result as { runId?: string })?.runId).toBe("run-1");
 	});
 
-	it("inlines the assistant reply into a completed tedi-run task via messages_read", async () => {
-		const calls = stubFetch((url) => {
-			if (url.includes("cognitiveRuntime/listEvents")) {
-				return jsonResponse({
-					json: {
-						events: [
-							{
-								kind: "message.completed",
-								runId: "run-9",
-								messageId: "msg-9",
-								conversationId: "conv-9",
-								createdAt: "2026-06-14T00:00:30Z",
-							},
-							{
-								kind: "run.completed",
-								runId: "run-9",
-								conversationId: "conv-9",
-								createdAt: "2026-06-14T00:01:00Z",
-							},
-						],
-					},
-				});
-			}
-			if (url.includes("cognitiveRuntime/readMessages")) {
-				return jsonResponse({
-					json: {
-						messages: [
-							{ id: "u-1", role: "user", content: "frage" },
-							{ id: "msg-9", role: "assistant", content: "die Antwort" },
-						],
-					},
-				});
-			}
-			return jsonResponse({ json: {} }, 404);
-		});
+	it.each(["oauth", "aih-m2m", "external_agent"])(
+		"%s reads tedi output",
+		async (mode) => {
+			const calls = stubFetch((url, _body, headers) => {
+				const readAuthorized =
+					mode === "oauth"
+						? headers.get("X-Forwarded-Authorization") ===
+								"Bearer caller-token" &&
+							headers.get("X-Tedix-Mcp-Caller-Scopes") === "mcp:tedis.read"
+						: headers.get("X-Tedix-Tedi-Scopes") === "tedis:read" &&
+							!headers.has("X-Forwarded-Authorization");
+				if (!readAuthorized || headers.get("X-Tedix-Org-Id") !== "org-1")
+					return jsonResponse({ json: {} }, 403);
+				if (url.includes("cognitiveRuntime/listEvents")) {
+					return jsonResponse({
+						json: {
+							events: [
+								{
+									kind: "message.completed",
+									runId: "run-9",
+									messageId: "msg-9",
+									conversationId: "conv-9",
+									createdAt: "2026-06-14T00:00:30Z",
+								},
+								{
+									kind: "run.completed",
+									runId: "run-9",
+									conversationId: "conv-9",
+									createdAt: "2026-06-14T00:01:00Z",
+								},
+							],
+						},
+					});
+				}
+				if (url.includes("cognitiveRuntime/readMessages")) {
+					return jsonResponse({
+						json: {
+							messages: [
+								{ id: "u-1", role: "user", content: "frage" },
+								{ id: "msg-9", role: "assistant", content: "die Antwort" },
+							],
+						},
+					});
+				}
+				return jsonResponse({ json: {} }, 404);
+			});
 
+			const handlers = buildAggregateTaskHandlers({
+				env: ENV,
+				organizationId: "org-1",
+				callerIdentity: {
+					authType: mode === "external_agent" ? "external_agent" : "oauth",
+					organizationId: "org-1",
+					...(mode === "oauth" ? { userId: "user-1" } : {}),
+					...(mode === "aih-m2m" ? { credentialMode: mode } : {}),
+					scopes:
+						mode === "oauth"
+							? ["mcp:tedis.read"]
+							: ["mcp:tedis.read", "mcp:apps.write"],
+				},
+				bearerToken: "caller-token",
+			});
+			const state = await handlers.get({ taskId: "tedi:tedi-uuid-9:run-9" });
+
+			// tasks/get is now self-sufficient: the assistant content is inlined,
+			// so a Tasks client needs no follow-up messages_read.
+			expect(state.status).toBe("completed");
+			const result = state.result as {
+				assistant?: { content?: string };
+				content?: string;
+			};
+			expect(result.assistant?.content).toBe("die Antwort");
+			expect(result.content).toBe("die Antwort");
+			// It resolved by reading the run's conversation for the output message.
+			const readCall = calls.find((c) =>
+				c.url.includes("cognitiveRuntime/readMessages"),
+			);
+			expect(readCall?.body).toMatchObject({
+				tediId: "tedi-uuid-9",
+				conversationId: "conv-9",
+			});
+		},
+	);
+
+	it("does not delegate tedi read authority to an external agent without it", async () => {
+		stubFetch((_url, _body, headers) => {
+			expect(headers.has("X-Tedix-Tedi-Scopes")).toBe(false);
+			expect(headers.has("X-Forwarded-Authorization")).toBe(false);
+			return jsonResponse({ json: {} }, 403);
+		});
 		const handlers = buildAggregateTaskHandlers({
 			env: ENV,
 			organizationId: "org-1",
-			callerIdentity: {
-				authType: "oauth",
-				organizationId: "org-1",
-				userId: "user-1",
-			},
-			bearerToken: "user-token",
+			callerIdentity: { authType: "external_agent", scopes: ["mcp:apps.read"] },
+			bearerToken: "caller-token",
 		});
-		const state = await handlers.get({ taskId: "tedi:tedi-uuid-9:run-9" });
-
-		// tasks/get is now self-sufficient: the assistant content is inlined,
-		// so a Tasks client needs no follow-up messages_read.
-		expect(state.status).toBe("completed");
-		const result = state.result as {
-			assistant?: { content?: string };
-			content?: string;
-		};
-		expect(result.assistant?.content).toBe("die Antwort");
-		expect(result.content).toBe("die Antwort");
-		// It resolved by reading the run's conversation for the output message.
-		const readCall = calls.find((c) =>
-			c.url.includes("cognitiveRuntime/readMessages"),
-		);
-		expect(readCall?.body).toMatchObject({
-			tediId: "tedi-uuid-9",
-			conversationId: "conv-9",
+		await expect(
+			handlers.get({ taskId: "tedi:t:run-1" }),
+		).rejects.toMatchObject({
+			code: -32_603,
+			message: "cognitive runtime listEvents failed with status 403",
 		});
 	});
 
