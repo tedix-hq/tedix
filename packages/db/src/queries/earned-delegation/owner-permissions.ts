@@ -147,15 +147,29 @@ export async function getOwnerGrantableActivity(
 	db: DbClient,
 	organizationId: string,
 ): Promise<EntrustableActivityRow | null> {
-	const activities = await db
-		.select()
-		.from(entrustableActivities)
-		.where(activeActivityScope(organizationId))
-		.orderBy(entrustableActivities.id);
+	// One read per partial head index, as listTediPermissions does.
+	const activeHead = sql`${entrustableActivities.status} = 'active'`;
+	const [organizationActivities, platformActivities] = await Promise.all([
+		db
+			.select()
+			.from(entrustableActivities)
+			.where(
+				and(
+					eq(entrustableActivities.organizationId, organizationId),
+					activeHead,
+				),
+			),
+		db
+			.select()
+			.from(entrustableActivities)
+			.where(and(isNull(entrustableActivities.organizationId), activeHead)),
+	]);
 	return (
-		activities.find(
-			(activity) => ownerGrantLevel(activity.maximumLevel) === "autonomous",
-		) ?? null
+		[...organizationActivities, ...platformActivities]
+			.filter(
+				(activity) => ownerGrantLevel(activity.maximumLevel) === "autonomous",
+			)
+			.sort((left, right) => left.id.localeCompare(right.id))[0] ?? null
 	);
 }
 
