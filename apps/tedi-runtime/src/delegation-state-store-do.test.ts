@@ -159,6 +159,59 @@ assert.equal(
 	store.isCurrentGrant(access, envelope, Date.parse(expiresAt)),
 	false,
 );
+
+const ownerEnvelope: DelegationAuthorityEnvelope = {
+	...envelope,
+	grantId: "owner-setting-1",
+	grantRevision: 2,
+	decisionId: "owner-permission:owner-setting-1",
+	environment: "production",
+	expiresAt: null,
+};
+const projection = {
+	grantId: ownerEnvelope.grantId,
+	grantRevision: ownerEnvelope.grantRevision,
+	decisionId: ownerEnvelope.decisionId,
+	activityId: ownerEnvelope.activityId,
+	activityVersion: ownerEnvelope.activityVersion,
+	taskFamily: ownerEnvelope.taskFamily,
+	riskLevel: ownerEnvelope.riskLevel,
+	expiresAt: null,
+	level: "autonomous",
+	tediId: owner.tediId,
+	actionPatterns: grant.scope.actions,
+	activityToolIds: grant.scope.toolIds,
+	scope: { ...grant.scope, environments: ["production"] },
+};
+const permission = { orgId: owner.orgId, projection };
+assert.equal(
+	store.isCurrentGrant(access, ownerEnvelope, now, permission),
+	true,
+);
+// A removed setting has no active projection. A changed setting or replaced
+// activity cannot validate an envelope issued for its old revision.
+assert.equal(store.isCurrentGrant(access, ownerEnvelope, now), false);
+for (const changed of [
+	{ ...projection, grantRevision: 3 },
+	{ ...projection, activityVersion: 4 },
+	{ ...projection, tediId: "tedi-b" },
+]) {
+	assert.equal(
+		store.isCurrentGrant(access, ownerEnvelope, now, {
+			...permission,
+			projection: changed,
+		}),
+		false,
+	);
+}
+assert.equal(
+	store.isCurrentGrant(access, ownerEnvelope, now, {
+		...permission,
+		orgId: "org-b",
+	}),
+	false,
+);
+
 deny(() => store.read({ ...access, tediId: "tedi-b" }, now), "wrong_owner");
 deny(
 	() => store.isCurrentGrant({ ...access, orgId: "org-b" }, envelope, now),

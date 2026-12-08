@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/earned-delegation";
 import type { DelegationAuthorityEnvelope } from "@tedix/api-contract/schemas/kernel-runtime";
 import { stableStringify } from "@tedix/api-contract/utils/stable-json";
+import type { ActiveDelegationEntrustmentProjection } from "@tedix/db/queries/earned-delegation/entrustments";
 import type {
 	TediEntrustmentRow,
 	TediRoleAssignmentRow,
@@ -188,13 +189,37 @@ export class DoDelegationStateStore {
 		return this.readSnapshot(access.entitlementEpoch);
 	}
 
-	/** Check the local revision after shared policy has approved the envelope. */
+	/**
+	 * Check the grant revision after shared policy has approved the envelope.
+	 * For an owner grant, the trusted caller must supply the matching projection
+	 * from a fresh getActiveDelegationEntrustmentProjections read for this owner.
+	 * The dispatch-time envelope alone cannot prove the setting is still on.
+	 */
 	isCurrentGrant(
 		access: SessionObjectiveAccess,
 		envelope: DelegationAuthorityEnvelope,
 		now = Date.now(),
+		currentOwnerPermission?: {
+			orgId: string;
+			projection: ActiveDelegationEntrustmentProjection;
+		},
 	): boolean {
 		this.admit(access, now);
+		if (envelope.decisionId === `owner-permission:${envelope.grantId}`) {
+			if (currentOwnerPermission?.orgId !== this.owner.orgId) return false;
+			const { projection } = currentOwnerPermission;
+			return (
+				projection.tediId === this.owner.tediId &&
+				projection.level === "autonomous" &&
+				projection.grantId === envelope.grantId &&
+				projection.grantRevision === envelope.grantRevision &&
+				projection.decisionId === envelope.decisionId &&
+				projection.activityId === envelope.activityId &&
+				projection.activityVersion === envelope.activityVersion &&
+				projection.expiresAt === null &&
+				envelope.expiresAt === null
+			);
+		}
 		const grant = this.readRecord("grant", envelope.grantId);
 		const at = new Date(now).toISOString();
 		return (
