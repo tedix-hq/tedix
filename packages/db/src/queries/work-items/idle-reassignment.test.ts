@@ -198,13 +198,19 @@ it.each(["opencode", "thread-host", "local-review"] as const)(
 	},
 );
 
-it("reassigns when the last open coordination request expires without changing either request", async () => {
+it("reassigns after a coordination request expires even with an open proposal digest", async () => {
 	const { sqlite, db, input } = fixture();
 	const insert = sqlite.prepare(
 		"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,expires_at) VALUES(?,'org-acme','work','coordination','Route work','Choose a runner','user','example-owner',?,?)",
 	);
 	insert.run("earlier", input.unavailableSince, input.unavailableSince);
 	insert.run("latest", input.unavailableSince, now);
+	sqlite
+		.prepare(
+			`INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,created_at,metadata)
+			VALUES('digest','org-acme','work','coordination','Work proposals for your decision','Review proposals','system','tedix',?,'{"schema":"tedix.work-proposal-digest.v1"}')`,
+		)
+		.run(input.unavailableSince);
 	const requests = sqlite.prepare("SELECT * FROM work_interactions").all();
 	await expect(
 		reassignIdleWork(db, {

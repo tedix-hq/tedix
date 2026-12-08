@@ -38,10 +38,13 @@ import {
 	WorkFactoryError,
 } from "./factory-state";
 import { normalizeWorkItemRow } from "./normalization";
+import {
+	isProposalDigest,
+	proposalDigestIncludes,
+	PROPOSAL_DIGEST_RETIREMENT_PREFIX,
+	PROPOSAL_TRIAGE_ACTOR,
+} from "./proposal-digests";
 import { inTriageQueue } from "./triage";
-
-export const PROPOSAL_TRIAGE_ACTOR = { type: "system", id: "tedix" } as const;
-export const PROPOSAL_DIGEST_SCHEMA = "tedix.work-proposal-digest.v1";
 
 function currentWorkEvent(db: DbQueryClient) {
 	const events = coreTable(db, workEvents);
@@ -272,18 +275,6 @@ export async function listUndeliveredProposalHolds(
 		"proposalVerdict",
 		"digestAfter",
 	]);
-	const digestIds = jsonRead(
-		db,
-		interactions.metadata,
-		["proposalVerdictIds"],
-		"json",
-	);
-	// `#>`, `#>>` and `?` share one precedence on Postgres, so unparenthesized
-	// extractions parse as `(ids ? payload) #>> path` and fail with 42883.
-	const included =
-		coreStore(db) === "postgres"
-			? sql`(${digestIds}) ? (${verdictId})`
-			: sql`EXISTS (SELECT 1 FROM json_each(${digestIds}) WHERE value = ${verdictId})`;
 	return db
 		.select({
 			id: items.id,
@@ -311,10 +302,9 @@ export async function listUndeliveredProposalHolds(
 						.where(
 							and(
 								eq(interactions.orgId, items.orgId),
-								eq(interactions.creatorType, "system"),
-								eq(interactions.creatorId, PROPOSAL_TRIAGE_ACTOR.id),
-								sql`${jsonRead(db, interactions.metadata, ["schema"])} = ${PROPOSAL_DIGEST_SCHEMA}`,
-								included,
+								isProposalDigest(db),
+								sql`coalesce(${interactions.resolutionFence}, '') NOT LIKE ${`${PROPOSAL_DIGEST_RETIREMENT_PREFIX}%`}`,
+								proposalDigestIncludes(db, "proposalVerdictIds", verdictId),
 							),
 						),
 				),

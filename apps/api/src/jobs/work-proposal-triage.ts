@@ -36,10 +36,13 @@ import {
 	listProposalPrerequisites,
 	listProposalsToJudge,
 	listUndeliveredProposalHolds,
-	PROPOSAL_DIGEST_SCHEMA,
-	PROPOSAL_TRIAGE_ACTOR,
 	recordProposalHold,
 } from "@tedix/db/queries/work-items/proposal-triage";
+import {
+	PROPOSAL_DIGEST_SCHEMA,
+	PROPOSAL_TRIAGE_ACTOR,
+	retireStaleProposalDigests,
+} from "@tedix/db/queries/work-items/proposal-digests";
 import {
 	declineProposedWorkItem,
 	markWorkItemDuplicate,
@@ -463,12 +466,23 @@ async function judgeProposal(
 	return choice;
 }
 
-async function digestId(orgId: string, ownerId: string, tick: number) {
+async function digestId(
+	orgId: string,
+	ownerId: string,
+	tick: number,
+	verdictIds: string[],
+) {
 	const hash = new Uint8Array(
 		await crypto.subtle.digest(
 			"SHA-256",
 			new TextEncoder().encode(
-				JSON.stringify([PROPOSAL_DIGEST_SCHEMA, orgId, ownerId, tick]),
+				JSON.stringify([
+					PROPOSAL_DIGEST_SCHEMA,
+					orgId,
+					ownerId,
+					tick,
+					verdictIds,
+				]),
 			),
 		),
 	);
@@ -507,7 +521,8 @@ async function deliverDigests(db: DbClient, tick: number) {
 	}
 	let delivered = 0;
 	for (const { orgId, ownerId, rows } of groups.values()) {
-		const id = await digestId(orgId, ownerId, tick);
+		const verdictIds = rows.map(({ verdict }) => verdict.id).sort();
+		const id = await digestId(orgId, ownerId, tick, verdictIds);
 		if (await getWorkInteraction(db, { orgId, interactionId: id })) continue;
 		const lines = rows.map(
 			({ id, title, verdict }) =>
@@ -531,7 +546,8 @@ async function deliverDigests(db: DbClient, tick: number) {
 			metadata: {
 				schema: PROPOSAL_DIGEST_SCHEMA,
 				triage: { status: "ok", urgency: "now" },
-				proposalVerdictIds: rows.map(({ verdict }) => verdict.id),
+				proposalVerdictIds: verdictIds,
+				proposalWorkItemIds: rows.map(({ id }) => id),
 			},
 			now,
 		});
@@ -567,6 +583,7 @@ export async function runWorkProposalTriage(env: CloudflareEnv, tick: number) {
 		}
 		counts[outcome] = (counts[outcome] ?? 0) + 1;
 	}
+	await retireStaleProposalDigests(db, new Date(tick).toISOString());
 	counts.digests = await deliverDigests(db, tick);
 	return counts;
 }

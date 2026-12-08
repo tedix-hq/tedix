@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
-import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
+import {
+	acceptWorkItem,
+	cancelWorkItem,
+	getWorkItemById,
+} from "@tedix/db/queries/work-items/crud";
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import { listWorkInteractionInbox } from "@tedix/db/queries/work-items/interactions";
 import { reverseProposalVerdict } from "@tedix/db/queries/work-items/proposal-triage";
@@ -137,6 +141,41 @@ it("dispatches routine proposals, links duplicates, batches holds, and uses owne
 	expect(inbox.data).toHaveLength(1);
 	expect(inbox.data[0]?.request.prompt).toContain("/work/items/c-risk");
 	expect(inbox.data[0]?.request.prompt).toContain("/work/items/d-unclear");
+
+	const actor = { type: "user", id: "person" } as const;
+	await acceptWorkItem(db, {
+		orgId: "org",
+		workItemId: "d-unclear",
+		actor,
+		acceptanceContract: {
+			version: 1,
+			doneLooksLike: "Publish the revised process.",
+		},
+		acceptedAt: next,
+	});
+	const openDigests = () =>
+		listWorkInteractionInbox(db, {
+			orgId: "org",
+			targetType: "user",
+			targetId: "person",
+			states: ["open"],
+			observedAt: next,
+		});
+	expect((await openDigests()).data).toEqual([]);
+	await expect(
+		runWorkProposalTriage(env, Date.parse(next)),
+	).resolves.toMatchObject({ digests: 1 });
+	const remaining = (await openDigests()).data;
+	expect(remaining).toHaveLength(1);
+	expect(remaining[0]?.request.prompt).toContain("/work/items/c-risk");
+	expect(remaining[0]?.request.prompt).not.toContain("/work/items/d-unclear");
+	await cancelWorkItem(db, {
+		orgId: "org",
+		workItemId: "c-risk",
+		actor,
+		cancelledAt: next,
+	});
+	expect((await openDigests()).data).toEqual([]);
 
 	const duplicate = (await getWorkItemById(db, "b-copy", "org"))!;
 	await reverseProposalVerdict(db, duplicate, {

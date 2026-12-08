@@ -31,6 +31,7 @@ import { normalizeWorkItemRow } from "./normalization";
 import { WORK_ASSIGNED_EVENT_TYPE, workAssignmentPayload } from "./crud";
 import { laneAgentFailures } from "./attempt-limit";
 import { isReviewWork } from "./human-wait";
+import { isProposalDigest } from "./proposal-digests";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 /**
@@ -244,9 +245,10 @@ export async function reassignIdleWork(
 					AND coalesce(${jsonRead(db, workAttempts.metadata, ["laneResult", "blocked", "kind"])}, '') = 'capability'
 				))))`,
 		sql`${laneAgentFailures(db)} < 3`,
-		// Status follow-ups and automated review deadline cards do not block admission.
+		// Informational cards do not block reassignment.
 		sql`NOT EXISTS (SELECT 1 FROM ${workInteractions} WHERE ${workInteractions.orgId} = ${input.orgId} AND ${workInteractions.workItemId} = ${item.id} AND ${workInteractions.status} = 'open'
 			AND (${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt} > ${now})
+			AND NOT ${isProposalDigest(db)}
 			AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') <> ${COMMITMENT_REMINDER_SOURCE}
 			AND (${capabilityReroute ? sql`NOT (${workInteractions.kind} = 'handoff' AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'work-run-block')` : sql`true`})
 			AND NOT (${isReviewWork(db)} AND COALESCE(${jsonRead(db, workInteractions.metadata, ["source"])}, '') = 'deadline-decisions'))`,

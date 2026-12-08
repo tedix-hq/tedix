@@ -98,6 +98,7 @@ import {
 } from "../projects";
 import { resolveWorkItemSteward } from "./stewardship";
 import { retireDecisionReviews } from "./decision-review-retirement";
+import { buildRetireDecidedProposalDigestsStatement } from "./proposal-digests";
 import {
 	appendOpenShipAlert,
 	shipRunRepository,
@@ -1224,6 +1225,12 @@ export async function acceptWorkItem(
 	const acceptanceStatements = [
 		acceptMutation,
 		acceptEvent,
+		buildRetireDecidedProposalDigestsStatement(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			priorVerdictId: prior.metadata?.proposalDecisionId,
+			now: acceptedAt,
+		}),
 		...ownerWorkApprovalStatements(
 			db,
 			{ ...prior, riskLevel, version: prior.version + 1 },
@@ -1653,6 +1660,12 @@ export async function cancelWorkItem(
 	const [cancelledRows] = await db.batch([
 		cancelMutation,
 		cancelEvent,
+		buildRetireDecidedProposalDigestsStatement(db, {
+			orgId: params.orgId,
+			workItemId: params.workItemId,
+			priorVerdictId: prior.metadata?.proposalDecisionId,
+			now: cancelledAt,
+		}),
 		...(duplicate
 			? [
 					db

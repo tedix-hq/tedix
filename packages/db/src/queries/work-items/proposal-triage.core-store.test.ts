@@ -7,10 +7,13 @@ import { workInteractions } from "../../schema/work-factory";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 import { createMigratedStore } from "../../test/migrated-stores";
 import { chunkForBoundParams } from "../../utils/batch";
-import { getWorkItemById } from "./crud";
+import { acceptWorkItem, getWorkItemById } from "./crud";
+import {
+	PROPOSAL_DIGEST_SCHEMA,
+	retireStaleProposalDigests,
+} from "./proposal-digests";
 import {
 	listUndeliveredProposalHolds,
-	PROPOSAL_DIGEST_SCHEMA,
 	readProposalVerdictState,
 	recordProposalHold,
 	reverseProposalVerdict,
@@ -109,22 +112,54 @@ for (const store of ["d1", "postgres"] as const)
 				10,
 			))
 				await db.insert(coreTable(db, workEvents)).values(chunk);
-			const version = held.version + 1;
-			await db
-				.update(coreTable(db, workItems))
-				.set({ disposition: "accepted", acceptedAt: later, version })
-				.where(eq(coreTable(db, workItems).id, "held"));
-			await db.insert(coreTable(db, workEvents)).values({
-				id: "owner-accepted",
+			const accepted = await acceptWorkItem(db, {
 				orgId: "org",
 				workItemId: "held",
-				eventType: "work.accepted",
-				actorType: "user",
-				actorId: "owner",
-				payload: { workItemVersion: version },
-				occurredAt: later,
+				actor: { type: "user", id: "owner" },
+				acceptanceContract: {
+					version: 1,
+					doneLooksLike: "Publish the result.",
+				},
+				acceptedAt: later,
+				keepUnfiled: true,
+				applyHumanAcceptanceDefaults: true,
 			});
-			const accepted = (await getWorkItemById(db, "held", "org"))!;
+			const cards = coreTable(db, workInteractions);
+			const [retired] = await db
+				.select()
+				.from(cards)
+				.where(eq(cards.id, "digest"));
+			expect(retired).toMatchObject({ status: "cancelled", version: 2 });
+			// Simulate delivery racing the acceptance decision, with the decided
+			// proposal listed after a still-proposed anchor.
+			await db.insert(cards).values({
+				id: "late-digest",
+				orgId: "org",
+				workItemId: "ran",
+				kind: "coordination",
+				subject: "Work proposals for your decision",
+				prompt: "Review these proposals.",
+				creatorType: "system",
+				creatorId: "tedix",
+				createdAt: later,
+				metadata: {
+					schema: PROPOSAL_DIGEST_SCHEMA,
+					proposalWorkItemIds: ["ran", "held"],
+				},
+			});
+			await retireStaleProposalDigests(db, later);
+			const [late] = await db
+				.select()
+				.from(cards)
+				.where(eq(cards.id, "late-digest"));
+			expect(late).toMatchObject({
+				status: "cancelled",
+				version: 2,
+				metadata: {
+					schema: PROPOSAL_DIGEST_SCHEMA,
+					proposalWorkItemIds: ["ran", "held"],
+				},
+			});
 			// The Work page reads this state; the reversal API enforces it.
 			expect(await readProposalVerdictState(db, accepted)).toMatchObject({
 				status: "superseded",
@@ -134,7 +169,7 @@ for (const store of ["d1", "postgres"] as const)
 			await expect(
 				reverseProposalVerdict(db, accepted, {
 					actor: { type: "user", id: "owner" },
-					expectedVersion: version,
+					expectedVersion: accepted.version,
 					reason: "Not worth doing now",
 					now: later,
 				}),
