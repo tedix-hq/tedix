@@ -867,6 +867,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@cloudflare/config": "catalog:",
+        "@tedix/selfhost-providers": "workspace:*",
         "@tedix/worker-kit": "workspace:*",
         "jsonc-parser": "3.3.1",
         "zod": "catalog:",
@@ -935,6 +936,16 @@
         "@cloudflare/workers-types": "catalog:",
         "@tedix/tsconfig": "workspace:*",
         "typescript": "catalog:",
+      },
+    },
+    "packages/selfhost-providers": {
+      "name": "@tedix/selfhost-providers",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@tedix/tsconfig": "workspace:*",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
       },
     },
     "packages/ssrf-guard": {
@@ -2533,6 +2544,8 @@
     "@tedix/os": ["@tedix/os@workspace:apps/os"],
 
     "@tedix/provisioning": ["@tedix/provisioning@workspace:packages/provisioning"],
+
+    "@tedix/selfhost-providers": ["@tedix/selfhost-providers@workspace:packages/selfhost-providers"],
 
     "@tedix/session-broker": ["@tedix/session-broker@workspace:apps/session-broker"],
 

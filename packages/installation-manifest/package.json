@@ -9,12 +9,13 @@
 		"./developer-example": "./src/developer-example.ts",
 		"./identity-readiness": "./src/identity-readiness.ts",
 		"./lifecycle": "./src/lifecycle.ts",
+		"./oidc-readiness": "./src/oidc-readiness.ts",
 		"./preflight": "./src/preflight.ts",
 		"./profiles": "./src/profiles.ts",
 		"./provision": "./src/provision.ts",
 		"./schema": "./src/schema.ts",
-		"./wrangler-overlay": "./src/wrangler-overlay.ts",
-		"./workspace-example": "./src/workspace-example.ts"
+		"./workspace-example": "./src/workspace-example.ts",
+		"./wrangler-overlay": "./src/wrangler-overlay.ts"
 	},
 	"scripts": {
 		"check": "bun run type-check && bun run test:run",
@@ -32,6 +33,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/config": "catalog:",
+		"@tedix/selfhost-providers": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
 		"jsonc-parser": "3.3.1",
 		"zod": "catalog:"

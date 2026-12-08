@@ -88,6 +88,16 @@ const PROVIDER_KEYS: Record<string, string> = {
 	artifacts: "Artifacts",
 };
 
+/**
+ * Provider bindings the EU providers Worker answers over a service binding.
+ * The value is the entrypoint class it exports. Browser is not here: with no
+ * EU-verified renderer it stays dropped and the feature reports itself unavailable.
+ */
+const EU_ADAPTER_ENTRYPOINTS: Record<string, string> = {
+	ai: "Ai",
+	send_email: "Email",
+};
+
 const PLATFORM_KEYS: Record<string, string> = {
 	version_metadata: "Version metadata",
 };
@@ -157,6 +167,8 @@ export interface SelfhostProfile {
 	prefix: string;
 	workers: SelfhostWorkerProfile[];
 	rateLimiter: RateLimiterProfile | null;
+	/** Name of the EU providers Worker, set when any app binds AI or Email. */
+	euProviders: string | null;
 	droppedBindings: DroppedBinding[];
 	adjustments: Adjustment[];
 }
@@ -282,6 +294,8 @@ export function buildSelfhostProfile(
 	for (const { app, source } of resolved)
 		scriptNames.set(baseName(String(source.name), env), `${prefix}-${app.id}`);
 	const rateLimiterName = `${prefix}-rate-limiter`;
+	const euProvidersName = `${prefix}-eu-providers`;
+	let euProvidersUsed = false;
 	const namespaces = new Map<string, { limit: number; period: number }>();
 
 	const workers = resolved.map(({ app, source }): SelfhostWorkerProfile => {
@@ -533,8 +547,6 @@ export function buildSelfhostProfile(
 				change: `rate limit ${name} (${limit} per ${period}s) served by the ${rateLimiterName} Worker`,
 			});
 		}
-		if (services.length) config.services = services;
-
 		const loaders = asArray(source.worker_loaders).map((loader) => ({
 			binding: loader.binding ?? null,
 		}));
@@ -560,6 +572,21 @@ export function buildSelfhostProfile(
 
 		for (const [key, category] of Object.entries(PROVIDER_KEYS)) {
 			const value = source[key];
+			const entrypoint = EU_ADAPTER_ENTRYPOINTS[key];
+			if (entrypoint && value) {
+				for (const entry of Array.isArray(value)
+					? asArray(value)
+					: [asObject(value) ?? {}]) {
+					const binding = String(entry.binding ?? entry.name ?? key);
+					services.push({ binding, service: euProvidersName, entrypoint });
+					adjustments.push({
+						app: id,
+						change: `${category} ${binding} served by the ${euProvidersName} Worker, which sends only to configured EU providers and refuses everything else`,
+					});
+				}
+				euProvidersUsed = true;
+				continue;
+			}
 			for (const entry of Array.isArray(value)
 				? asArray(value)
 				: value
@@ -573,6 +600,7 @@ export function buildSelfhostProfile(
 					"provider",
 				);
 		}
+		if (services.length) config.services = services;
 		for (const [key, category] of Object.entries(PLATFORM_KEYS)) {
 			const entry = asObject(source[key]);
 			if (entry)
@@ -643,8 +671,23 @@ export function buildSelfhostProfile(
 						.sort((left, right) => left.name.localeCompare(right.name)),
 				}
 			: null,
+		euProviders: euProvidersUsed ? euProvidersName : null,
 		droppedBindings,
 		adjustments,
+	};
+}
+
+/** Config for the Worker that serves AI and Email from EU providers only. */
+export function euProvidersConfig(
+	scriptName: string,
+	compatibilityDate: string,
+): JsonObject {
+	return {
+		name: scriptName,
+		main: "src/index.ts",
+		compatibility_date: compatibilityDate,
+		compatibility_flags: ["nodejs_compat"],
+		vars: { EU_PROVIDER_CATALOG: "[]" },
 	};
 }
 
@@ -695,6 +738,7 @@ export function profileReport(profile: SelfhostProfile): JsonObject {
 			optionalSecrets: worker.optionalSecrets,
 		})),
 		rateLimiter: profile.rateLimiter as unknown as Json,
+		euProviders: profile.euProviders,
 		droppedBindings: profile.droppedBindings as unknown as Json,
 		adjustments: profile.adjustments as unknown as Json,
 	};

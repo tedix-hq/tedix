@@ -1,0 +1,29 @@
+{
+	"name": "@tedix/selfhost-providers",
+	"version": "0.1.0",
+	"private": true,
+	"description": "EU provider adapters that stand in for Cloudflare AI, Email, Vectorize and Browser bindings on a self-hosted installation.",
+	"license": "Apache-2.0",
+	"type": "module",
+	"exports": {
+		"./catalog": "./src/catalog.ts",
+		"./ai": "./src/ai.ts",
+		"./email": "./src/email.ts",
+		"./vector": "./src/vector.ts",
+		"./browser": "./src/browser.ts"
+	},
+	"scripts": {
+		"clean": "true",
+		"test": "vp test run",
+		"test:run": "vp test run",
+		"test:ci": "bun run test:run",
+		"test:watch": "vp test",
+		"type-check": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@tedix/tsconfig": "workspace:*",
+		"typescript": "catalog:",
+		"vite": "catalog:",
+		"vite-plus": "catalog:"
+	}
+}

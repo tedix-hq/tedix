@@ -33,25 +33,18 @@
 				"STRIPE_TEST_WEBHOOK_SECRET",
 				"STRIPE_WEBHOOK_SECRET"
 			],
-			"optionalSecrets": [
-				"CORE_DATABASE_CACHED_URL"
-			]
+			"optionalSecrets": ["CORE_DATABASE_CACHED_URL"]
 		},
 		{
 			"id": "os",
 			"script": "tedix-os",
-			"requiredSecrets": [
-				"TEDIX_PROVIDER_COHORT_API_KEY"
-			],
+			"requiredSecrets": ["TEDIX_PROVIDER_COHORT_API_KEY"],
 			"optionalSecrets": []
 		},
 		{
 			"id": "workspace-do",
 			"script": "tedix-workspace-do",
-			"requiredSecrets": [
-				"CF_AI_GATEWAY_TOKEN",
-				"CORE_DATABASE_URL"
-			],
+			"requiredSecrets": ["CF_AI_GATEWAY_TOKEN", "CORE_DATABASE_URL"],
 			"optionalSecrets": []
 		},
 		{
@@ -117,6 +110,7 @@
 			}
 		]
 	},
+	"euProviders": "tedix-eu-providers",
 	"droppedBindings": [
 		{
 			"app": "api",
@@ -168,25 +162,9 @@
 		},
 		{
 			"app": "api",
-			"key": "ai",
-			"binding": "AI",
-			"category": "AI",
-			"reason": "the runtime has none for this Cloudflare product",
-			"followUp": "provider"
-		},
-		{
-			"app": "api",
 			"key": "browser",
 			"binding": "BROWSER",
 			"category": "Browser",
-			"reason": "the runtime has none for this Cloudflare product",
-			"followUp": "provider"
-		},
-		{
-			"app": "api",
-			"key": "send_email",
-			"binding": "EMAIL",
-			"category": "Email",
 			"reason": "the runtime has none for this Cloudflare product",
 			"followUp": "provider"
 		},
@@ -279,14 +257,6 @@
 			"followUp": "topology"
 		},
 		{
-			"app": "workspace-do",
-			"key": "ai",
-			"binding": "AI",
-			"category": "AI",
-			"reason": "the runtime has none for this Cloudflare product",
-			"followUp": "provider"
-		},
-		{
 			"app": "tedi-runtime",
 			"key": "services",
 			"binding": "TEDI_SERVICE",
@@ -296,25 +266,9 @@
 		},
 		{
 			"app": "tedi-runtime",
-			"key": "ai",
-			"binding": "AI",
-			"category": "AI",
-			"reason": "the runtime has none for this Cloudflare product",
-			"followUp": "provider"
-		},
-		{
-			"app": "tedi-runtime",
 			"key": "browser",
 			"binding": "BROWSER",
 			"category": "Browser",
-			"reason": "the runtime has none for this Cloudflare product",
-			"followUp": "provider"
-		},
-		{
-			"app": "tedi-runtime",
-			"key": "send_email",
-			"binding": "EMAIL",
-			"category": "Email",
 			"reason": "the runtime has none for this Cloudflare product",
 			"followUp": "provider"
 		},
@@ -494,6 +448,14 @@
 		},
 		{
 			"app": "api",
+			"change": "AI AI served by the tedix-eu-providers Worker, which sends only to configured EU providers and refuses everything else"
+		},
+		{
+			"app": "api",
+			"change": "Email EMAIL served by the tedix-eu-providers Worker, which sends only to configured EU providers and refuses everything else"
+		},
+		{
+			"app": "api",
 			"change": "setting minify not carried over"
 		},
 		{
@@ -574,6 +536,10 @@
 		},
 		{
 			"app": "workspace-do",
+			"change": "AI AI served by the tedix-eu-providers Worker, which sends only to configured EU providers and refuses everything else"
+		},
+		{
+			"app": "workspace-do",
 			"change": "setting minify not carried over"
 		},
 		{
@@ -619,6 +585,14 @@
 		{
 			"app": "tedi-runtime",
 			"change": "replayed 8 migrations into one new_sqlite_classes list; a fresh self-host installation has no earlier state to migrate"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "AI AI served by the tedix-eu-providers Worker, which sends only to configured EU providers and refuses everything else"
+		},
+		{
+			"app": "tedi-runtime",
+			"change": "Email EMAIL served by the tedix-eu-providers Worker, which sends only to configured EU providers and refuses everything else"
 		},
 		{
 			"app": "tedi-runtime",

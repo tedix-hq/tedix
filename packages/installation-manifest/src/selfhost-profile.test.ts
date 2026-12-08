@@ -86,13 +86,6 @@ describe("self-host profile", () => {
 	test("drops bindings the runtime cannot run and lists them", () => {
 		expect(config).not.toHaveProperty("ai");
 		expect(profile.droppedBindings).toContainEqual(
-			expect.objectContaining({
-				key: "ai",
-				binding: "AI",
-				followUp: "provider",
-			}),
-		);
-		expect(profile.droppedBindings).toContainEqual(
 			expect.objectContaining({ key: "services", binding: "ELSEWHERE" }),
 		);
 		expect(profile.droppedBindings).toContainEqual(
@@ -110,10 +103,37 @@ describe("self-host profile", () => {
 		expect(config.services).toEqual([
 			{ binding: "SELF_PEER", service: "tedix-api", entrypoint: "E" },
 			{ binding: "LIMIT", service: "tedix-rate-limiter", entrypoint: "LIMIT" },
+			{ binding: "AI", service: "tedix-eu-providers", entrypoint: "Ai" },
 		]);
 		expect(rateLimiterEntry(profile.rateLimiter!)).toContain(
 			'export const LIMIT = rateLimiterEntrypoint("LIMIT", 5, 60);',
 		);
+	});
+
+	test("serves AI and Email from the EU providers Worker and leaves Browser unavailable", () => {
+		const eu = buildSelfhostProfile({
+			env: "production",
+			apps: [
+				{
+					id: "api",
+					dir: "apps/api",
+					config: {
+						name: "x",
+						ai: { binding: "AI" },
+						send_email: [{ name: "EMAIL" }],
+						browser: { binding: "BROWSER" },
+					},
+				},
+			],
+		});
+		const out = eu.workers[0]!.config;
+		expect(out).not.toHaveProperty("ai");
+		expect(out.services).toEqual([
+			{ binding: "AI", service: "tedix-eu-providers", entrypoint: "Ai" },
+			{ binding: "EMAIL", service: "tedix-eu-providers", entrypoint: "Email" },
+		]);
+		expect(eu.euProviders).toBe("tedix-eu-providers");
+		expect(eu.droppedBindings.map((d) => d.binding)).toEqual(["BROWSER"]);
 	});
 
 	test("refuses a config key it has no rule for", () => {

@@ -12,6 +12,7 @@ import {
 	profileReport,
 	rateLimiterConfig,
 	rateLimiterEntry,
+	euProvidersConfig,
 	type CoreAppId,
 	type Json,
 } from "./selfhost-profile";
@@ -21,6 +22,10 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const limiterDir = resolve(
 	dirname(fileURLToPath(import.meta.url)),
 	"../selfhost/rate-limiter",
+);
+const euProvidersDir = resolve(
+	dirname(fileURLToPath(import.meta.url)),
+	"../selfhost/eu-providers",
 );
 const reportPath = resolve(
 	dirname(fileURLToPath(import.meta.url)),
@@ -106,6 +111,15 @@ async function run() {
 		write(
 			path,
 			`${JSON.stringify(rateLimiterConfig(profile.rateLimiter, date), null, "\t")}\n`,
+		);
+		configs.push(path);
+	}
+	if (profile.euProviders) {
+		const date = String(profile.workers[0]?.config.compatibility_date);
+		const path = join(euProvidersDir, GENERATED_CONFIG);
+		write(
+			path,
+			`${JSON.stringify(euProvidersConfig(profile.euProviders, date), null, "\t")}\n`,
 		);
 		configs.push(path);
 	}
