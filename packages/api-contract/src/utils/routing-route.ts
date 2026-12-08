@@ -136,6 +136,41 @@ export function offeredRouteIdentity(route: {
 	);
 }
 
+/**
+ * Whether a model recorded by a thread-host Attempt can be this offered
+ * thread-host route. Attempts record the menu route
+ * ("opencode-team/azure/gpt-6.2"), the model the provider reports without
+ * the instance ("azure/gpt-6.2"), or a bare model ("gpt-6.2"). Comparing
+ * the recorded prefix with those shapes of the offered route means no
+ * prefix has to be guessed as an instance or a provider, so the same
+ * history matches the same route whatever else the menu offers.
+ */
+export function threadHostRouteRecorded(
+	offered: { model: string; provider?: string | null },
+	recordedModel: string,
+) {
+	if (routeModelName(recordedModel) !== routeModelName(offered.model))
+		return false;
+	const slash = offered.model.indexOf("/");
+	const instance =
+		offered.provider?.split("/", 1)[0] ||
+		(slash > 0 ? offered.model.slice(0, slash) : "");
+	const slug =
+		instance && offered.model.startsWith(`${instance}/`)
+			? offered.model.slice(instance.length + 1)
+			: offered.model;
+	const namespace = slug.slice(0, Math.max(0, slug.lastIndexOf("/")));
+	const recorded = recordedModel.slice(
+		0,
+		Math.max(0, recordedModel.lastIndexOf("/")),
+	);
+	return (
+		recorded === "" ||
+		recorded === namespace ||
+		recorded === [instance, namespace].filter(Boolean).join("/")
+	);
+}
+
 /** "thread-host/opencode via azure: gpt-6.2" */
 export function describeRoute(identity: RouteIdentity) {
 	return `${identity.harness}${identity.provider ? ` via ${identity.provider}` : ""}${identity.model ? `: ${identity.model}` : ""}`;

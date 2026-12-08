@@ -397,6 +397,21 @@ describe("scoreRoutingChoices", () => {
 			standard,
 		);
 		expect(score([codex])).toEqual(standard.slice(1));
+		// A custom instance with a provider keeps its recorded route and cost.
+		const teamAzure = {
+			...hosted,
+			key: "team-azure",
+			model: "opencode-team/azure/fictional-6.2",
+			provider: "opencode-team/azure",
+		};
+		similar.push(outcome(teamAzure, 12, 12, 0.5));
+		expect(score([teamAzure, { ...teamAzure, provider: null }])).toMatchObject(
+			[0, 1].map(() => ({
+				evidenceLevel: "route",
+				attempts: 25,
+				expectedCostUsd: expect.closeTo((6 * 0.2 + 12 * 0.5) / 18),
+			})),
+		);
 	});
 
 	it("samples a route with only pooled evidence within both the mode and policy shares", () => {

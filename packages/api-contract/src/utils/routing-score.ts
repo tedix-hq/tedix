@@ -3,6 +3,7 @@ import {
 	offeredRouteIdentity,
 	type RouteIdentity,
 	routeIdentity,
+	threadHostRouteRecorded,
 } from "./routing-route";
 import type {
 	ResolvedRoutingMode,
@@ -307,20 +308,28 @@ export function scoreRoutingChoices(input: {
 		}
 		return identity;
 	};
-	// One route is a harness, provider, model and effort. A side whose
-	// harness instance or provider is unknown (older Attempts) matches any.
-	const same = (a: RouteSettings, b: RouteSettings) => {
-		if (a.tool !== b.tool || effortOf(a) !== effortOf(b)) return false;
-		const left = identityOf(a);
-		const right = identityOf(b);
+	// One route is a harness, provider, model and effort. Recorded settings
+	// whose provider is unknown (older Attempts) match any. A recorded
+	// thread-host prefix is matched against the shapes the offered route is
+	// recorded in, never guessed as an instance or a provider.
+	const same = (choice: ScoringChoice, recorded: RouteSettings) => {
+		if (
+			choice.tool !== recorded.tool ||
+			effortOf(choice) !== effortOf(recorded)
+		)
+			return false;
+		if (choice.tool === "thread-host" && choice.model && recorded.model)
+			return threadHostRouteRecorded(
+				{ model: choice.model, provider: choice.provider },
+				recorded.model,
+			);
+		const offered = identityOf(choice);
+		const past = identityOf(recorded);
 		return (
-			left.model === right.model &&
-			(left.harness === right.harness ||
-				left.harness === a.tool ||
-				right.harness === b.tool) &&
-			(left.provider === right.provider ||
-				left.provider === null ||
-				right.provider === null)
+			offered.model === past.model &&
+			(offered.provider === past.provider ||
+				offered.provider === null ||
+				past.provider === null)
 		);
 	};
 	const outcomeFor = (choice: ScoringChoice) => {
@@ -329,7 +338,7 @@ export function scoreRoutingChoices(input: {
 		// With no explicit model, the tool's history is the best available
 		// description of the settings it runs on its own.
 		const matchesRoute = (row: ScoringOutcome) =>
-			model === null ? row.tool === choice.tool : same(row, choice);
+			model === null ? row.tool === choice.tool : same(choice, row);
 		const similarRoute = tally(input.similar.filter(matchesRoute));
 		const kindRoute = input.sameKind
 			? tally(rows.filter(matchesRoute))
@@ -453,7 +462,7 @@ export function scoreRoutingChoices(input: {
 		const eligible =
 			(!frontierFloor ||
 				(choice.frontier &&
-					!failures.some((failure) => same(failure, choice)))) &&
+					!failures.some((failure) => same(choice, failure)))) &&
 			((stepUpKeys ?? escalate)?.has(choice.key) ?? true);
 		return {
 			alpha: expectedSuccess * concentration,
