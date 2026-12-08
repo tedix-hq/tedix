@@ -1,0 +1,75 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "b5325594-68db-48a7-bb14-539bf7f2171d",
+	"prevIds": ["52030c7a-5811-44b4-8ca5-ffed5e398d69"],
+	"footprints": [
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "routing_profile_feedback"],
+			"writes": [
+				"s|tbl|public.routing_profile_feedback",
+				"n|tbl|public.routing_profile_feedback",
+				"e|tbl|public.routing_profile_feedback",
+				"n|rel|public.routing_profile_feedback",
+				"n|type|public.routing_profile_feedback"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"routing_profile_feedback\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"scope\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"scope_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"work_item_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"reason\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"bar_points\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"success_value_percent\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"routing_profile_feedback\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"routing_profile_feedback_scope_idx\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"routing_profile_feedback\",\"routing_profile_feedback_organization_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"routing_profile_feedback\",\"routing_profile_feedback_pkey\"]"
+		}
+	]
+}

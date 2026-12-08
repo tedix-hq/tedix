@@ -122,28 +122,3 @@ export const routingProfiles = sqliteTable(
 		primaryKey({ columns: [table.organizationId, table.scope, table.scopeId] }),
 	],
 );
-
-export const routingProfileFeedback = sqliteTable(
-	"routing_profile_feedback",
-	{
-		id: text("id").primaryKey(),
-		organizationId: text("organization_id")
-			.notNull()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		scope: text("scope").$type<RoutingProfileScope>().notNull(),
-		scopeId: text("scope_id").notNull(),
-		workItemId: text("work_item_id").notNull(),
-		reason: text("reason").notNull(),
-		barPoints: integer("bar_points").notNull(),
-		successValuePercent: integer("success_value_percent").notNull(),
-		createdAt: text("created_at").notNull(),
-	},
-	(table) => [
-		index("routing_profile_feedback_scope_idx").on(
-			table.organizationId,
-			table.scope,
-			table.scopeId,
-			table.createdAt,
-		),
-	],
-);

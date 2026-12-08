@@ -2883,23 +2883,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "routing_profile_feedback",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"organization_id": "value",
-			"scope": "value",
-			"scope_id": "value",
-			"work_item_id": "value",
-			"reason": "value",
-			"bar_points": "value",
-			"success_value_percent": "value",
-			"created_at": "value"
-		}
-	},
-	{
 		"table": "routing_profiles",
 		"keys": [
 			"organization_id",
