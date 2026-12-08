@@ -79,6 +79,9 @@ export interface TediEnv {
 	// CORE_HYPERDRIVE; all core access goes through coreDb(env).
 	CORE_STORE?: string;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
+	// Self-host connection string, read only when CORE_HYPERDRIVE is absent.
+	CORE_DATABASE_URL?: string;
+	CORE_DATABASE_CACHED_URL?: string;
 }
 
 /**

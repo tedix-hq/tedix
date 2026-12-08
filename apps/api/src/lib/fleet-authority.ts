@@ -1,5 +1,8 @@
 import type { DbClient } from "@tedix/db/client";
-import type { CoreStoreEnv } from "@tedix/db/core-store/client";
+import {
+	coreConnectionString,
+	type CoreStoreEnv,
+} from "@tedix/db/core-store/client";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 
 export type FleetAuthorityMode = "disabled" | "co-located";
@@ -57,10 +60,10 @@ export function assertFleetAuthorityAvailable(env: FleetAuthorityEnv): void {
 			);
 		return;
 	}
-	if (env.CORE_STORE !== "postgres" || !env.CORE_HYPERDRIVE)
+	if (env.CORE_STORE !== "postgres" || !coreConnectionString(env))
 		throw new FleetAuthorityUnavailableError(
 			"missing-binding",
-			"Co-located fleet authority requires CORE_HYPERDRIVE for Postgres",
+			"Co-located fleet authority requires CORE_HYPERDRIVE or CORE_DATABASE_URL for Postgres",
 		);
 }
 

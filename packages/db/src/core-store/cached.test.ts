@@ -92,3 +92,31 @@ it("uses the supplied client on D1 and installations without a cached binding", 
 		expect(read).toHaveBeenCalledWith(primary);
 	}
 });
+
+it("reads from the configured replica URL without Hyperdrive, else from the primary", async () => {
+	const primary = {} as DbClient;
+	const replica = {} as DbClient;
+	vi.spyOn(console, "info").mockImplementation(() => {});
+	vi.mocked(createCoreStore).mockResolvedValueOnce({
+		db: replica,
+		close: vi.fn().mockResolvedValue(undefined),
+	});
+	const base = {
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: "postgres://primary.invalid/db",
+	};
+	await withCachedCoreRead(
+		{ ...base, CORE_DATABASE_CACHED_URL: "postgres://replica.invalid/db" },
+		primary,
+		"apps.list",
+		async (db) => expect(db).toBe(replica),
+	);
+	expect(createCoreStore).toHaveBeenLastCalledWith({
+		CORE_STORE: "postgres",
+		CORE_DATABASE_URL: "postgres://replica.invalid/db",
+	});
+	await withCachedCoreRead(base, primary, "apps.list", async (db) =>
+		expect(db).toBe(primary),
+	);
+	expect(createCoreStore).toHaveBeenCalledTimes(1);
+});

@@ -568,7 +568,7 @@ export function validateWorkflowSource(
 			if (specifier.value === "cloudflare:workflows") return;
 			errors.push({
 				code: "WORKFLOW_RUNTIME_IMPORT_NOT_ALLOWED",
-				message: `Runtime import "${String(specifier.value)}" is not allowed. Tenant workflows may import runtime values only from "cloudflare:workflows"; use erased \`import type\` declarations for types.`,
+				message: `Runtime module "${String(specifier.value)}" is not allowed. Tenant workflows may load runtime values only from "cloudflare:workflows"; use erased \`import type\` declarations for types.`,
 				path,
 			});
 		});

@@ -25,6 +25,7 @@ export type ObserverEnv = ObserverCallOptions["env"] &
 		DB?: D1Database;
 		CORE_STORE?: string;
 		CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
+		CORE_DATABASE_URL?: string;
 	};
 
 export interface ConfiguredObserverCallOptions extends Omit<
@@ -89,7 +90,7 @@ export async function observerCompletion(
 	const scope = await import("@tedix/db/core-store/scope");
 	const hasCoreStore = scope.isD1CoreStore(opts.env)
 		? opts.env.DB
-		: opts.env.CORE_HYPERDRIVE;
+		: (opts.env.CORE_HYPERDRIVE ?? opts.env.CORE_DATABASE_URL);
 	const catalog =
 		opts.modelCatalog ??
 		(hasCoreStore

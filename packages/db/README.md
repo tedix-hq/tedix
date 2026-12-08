@@ -78,7 +78,10 @@ not establish actual provider billing or independent verification.
 
 `createCoreStore(env)` from `@tedix/db/core-store/client` selects D1 unless
 `CORE_STORE` is explicitly `"postgres"`. Existing D1 factories and sessions
-keep their behavior. The Postgres branch requires `CORE_HYPERDRIVE` and creates
+keep their behavior. The Postgres branch requires `CORE_HYPERDRIVE`, or on a self-hosted
+installation without Hyperdrive the secret `CORE_DATABASE_URL`, read only
+when `CORE_HYPERDRIVE` is absent (`CORE_DATABASE_CACHED_URL` optionally names a
+replica for stale-tolerant reads; unset reads use the primary), and creates
 one postgres.js client per request; call `close()` after the request's queries.
 Provision that core Hyperdrive with query caching disabled
 (`caching.disabled: true`). Its connection string comes only from the binding.

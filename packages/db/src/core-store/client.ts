@@ -8,6 +8,27 @@ export interface CoreStoreEnv {
 	DB?: D1Database;
 	CORE_HYPERDRIVE?: Pick<Hyperdrive, "connectionString">;
 	CORE_HYPERDRIVE_CACHED?: Pick<Hyperdrive, "connectionString">;
+	/**
+	 * Self-hosted installations without Hyperdrive: a secret Postgres
+	 * connection string. Used only when CORE_HYPERDRIVE is absent, so a
+	 * Cloudflare installation never reads it. Pool the server side (PgBouncer).
+	 */
+	CORE_DATABASE_URL?: string;
+	/** Optional replica for stale-tolerant reads; unset reads use the primary. */
+	CORE_DATABASE_CACHED_URL?: string;
+}
+
+/** The core Postgres connection string: Hyperdrive when bound, else the self-host var. */
+export function coreConnectionString(
+	env: CoreStoreEnv,
+	cached = false,
+): string | undefined {
+	const bound = cached ? env.CORE_HYPERDRIVE_CACHED : env.CORE_HYPERDRIVE;
+	if (bound) return bound.connectionString;
+	if (env.CORE_HYPERDRIVE) return undefined;
+	return (
+		(cached ? env.CORE_DATABASE_CACHED_URL : env.CORE_DATABASE_URL) || undefined
+	);
 }
 
 type CoreTable = Parameters<typeof getTableName>[0];
@@ -59,8 +80,11 @@ export async function createCoreStore(
 			close: async () => {},
 		};
 	if (env.CORE_STORE !== "postgres") throw new Error("Unknown CORE_STORE");
-	if (!env.CORE_HYPERDRIVE)
-		throw new Error("CORE_STORE=postgres requires CORE_HYPERDRIVE");
+	const connectionString = coreConnectionString(env);
+	if (!connectionString)
+		throw new Error(
+			"CORE_STORE=postgres requires CORE_HYPERDRIVE or CORE_DATABASE_URL",
+		);
 	const { createPostgresStore } = await import("./postgres");
-	return createPostgresStore(env.CORE_HYPERDRIVE.connectionString, poolSize);
+	return createPostgresStore(connectionString, poolSize);
 }

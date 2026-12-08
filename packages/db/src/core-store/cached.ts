@@ -1,10 +1,14 @@
 import type { DbClient } from "../client";
-import { createCoreStore, type CoreStoreEnv } from "./client";
+import {
+	coreConnectionString,
+	createCoreStore,
+	type CoreStoreEnv,
+} from "./client";
 
 /**
  * Explicitly stale-tolerant display reads only. Keep authorization and writes
  * on the caller's primary client; never replace the ambient core-store scope.
- * Installations without a cached binding retain their primary read behavior.
+ * Installations without a cached binding or replica URL retain their primary read behavior.
  */
 export async function withCachedCoreRead<T>(
 	env: CoreStoreEnv,
@@ -12,11 +16,13 @@ export async function withCachedCoreRead<T>(
 	label: string,
 	read: (db: DbClient) => Promise<T>,
 ): Promise<T> {
-	if (env.CORE_STORE !== "postgres" || !env.CORE_HYPERDRIVE_CACHED)
+	if (env.CORE_STORE !== "postgres" || !coreConnectionString(env, true))
 		return read(primary);
 	const store = await createCoreStore({
 		CORE_STORE: "postgres",
-		CORE_HYPERDRIVE: env.CORE_HYPERDRIVE_CACHED,
+		...(env.CORE_HYPERDRIVE_CACHED
+			? { CORE_HYPERDRIVE: env.CORE_HYPERDRIVE_CACHED }
+			: { CORE_DATABASE_URL: env.CORE_DATABASE_CACHED_URL }),
 	});
 	const startedAt = Date.now();
 	try {
