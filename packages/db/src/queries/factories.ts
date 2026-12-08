@@ -607,6 +607,10 @@ export interface ListFactoryHealthParams {
 	artifactBucket?: Pick<R2Bucket, "get">;
 }
 
+// The tedi email tool was renamed from email_send to send_tedi_email; runs
+// recorded before the rename keep the old method name.
+const TEDI_EMAIL_SEND_METHODS = ["send_tedi_email", "email_send"];
+
 async function countFactoryEmailSends(
 	db: DbQueryClient,
 	runIds: string[],
@@ -652,7 +656,10 @@ async function countFactoryEmailSends(
 					eq(timeline.outcome, "success"),
 					eq(artifacts.outcome, "success"),
 					sql`coalesce(${jsonRead(store, receipt, ["ns"])}, ${jsonRead(store, receipt, ["namespace"])}) = 'tedi'`,
-					sql`coalesce(${jsonRead(store, receipt, ["m"])}, ${jsonRead(store, receipt, ["method"])}) = 'email_send'`,
+					inArray(
+						sql`coalesce(${jsonRead(store, receipt, ["m"])}, ${jsonRead(store, receipt, ["method"])})`,
+						TEDI_EMAIL_SEND_METHODS,
+					),
 				),
 			);
 	};
@@ -685,7 +692,8 @@ async function countFactoryEmailSends(
 					!isRecord(receipt) ||
 					receipt.kind !== "workflow_mcp_call" ||
 					receipt.namespace !== "tedi" ||
-					receipt.method !== "email_send" ||
+					typeof receipt.method !== "string" ||
+					!TEDI_EMAIL_SEND_METHODS.includes(receipt.method) ||
 					receipt.status !== "succeeded" ||
 					!isRecord(receipt.response)
 				)

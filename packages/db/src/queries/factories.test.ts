@@ -215,7 +215,7 @@ describe("listFactoryHealth", () => {
 			kind: "workflow_mcp_call",
 			status: "succeeded",
 			namespace: "tedi",
-			method: "email_send",
+			method: "send_tedi_email",
 			response: {
 				truncated: false,
 				value: { ok: true, sent: true, messageId: "message-1" },
@@ -228,7 +228,7 @@ describe("listFactoryHealth", () => {
 			v: 2,
 			k: "mcp",
 			ns: "tedi",
-			m: "email_send",
+			m: "send_tedi_email",
 		});
 		await db.run(sql`INSERT INTO skill_run_artifacts (id, run_id, path, content_inline, content_r2_key) VALUES
 			('send-timeline', ${runId}, ${"timeline/" + success}, ${timeline}, NULL),
