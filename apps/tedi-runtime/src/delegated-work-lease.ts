@@ -168,6 +168,13 @@ function authorityLostReason(bound: Binding, runId: string, state: string) {
 	return `delegated_work_authority_lost: run=${runId} attempt=${bound.attemptId} work=${bound.workItemId} state=${state}`;
 }
 
+function workflowIdentityLostReason(
+	record: DelegatedWorkLeaseRenewal,
+	runId: string,
+) {
+	return `delegated_workflow_identity_changed: run=${runId} workflow=${record.workflowInstanceId ?? "unknown"} attempt=${record.attemptId} work=${record.workItemId}`;
+}
+
 /**
  * A heartbeat that never reached a verdict: the platform answered with a
  * server or throttling status, or the call timed out or could not connect. A
@@ -319,7 +326,7 @@ export async function renewDelegatedWorkLease(
 		await deps.validateWorkflow?.(record);
 	} catch (error) {
 		if (error instanceof DelegatedWorkflowIdentityError) {
-			await deps.cancel(runId);
+			await deps.cancel(runId, workflowIdentityLostReason(record, runId));
 			await deps.storage.delete(key);
 			return false;
 		}
@@ -410,7 +417,7 @@ export async function renewDelegatedWorkLease(
 			}
 		} catch (error) {
 			if (error instanceof DelegatedWorkflowIdentityError) {
-				await deps.cancel(runId);
+				await deps.cancel(runId, workflowIdentityLostReason(record, runId));
 				await deps.storage.delete(key);
 				return false;
 			}

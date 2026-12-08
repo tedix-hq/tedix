@@ -639,6 +639,10 @@ for (const field of ["runId", "workItemId", "sessionKey"] as const) {
 	assert.equal(nativeCalls, 0);
 	assert.equal(f.heartbeats, before);
 	assert.equal(f.canceled, true);
+	assert.match(
+		String(f.rows.get("wfcancel:run-1")),
+		/^delegated_workflow_identity_changed: run=run-1 workflow=native-1 attempt=attempt-1 work=work-1$/,
+	);
 	assert.deepEqual(f.rows.get("worklease:run-1"), {
 		workItemId: "work-1",
 		attemptId: "attempt-1",
