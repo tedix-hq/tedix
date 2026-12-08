@@ -26,8 +26,8 @@ try {
 		route.abort(),
 	);
 	await page.goto(`${server.origin}/apps`);
-	const variant = width < 640 ? "mobile" : "desktop";
-	const rows = page.locator(`[data-app-row="${variant}"]`);
+	const rowSelector = "[data-app-row]";
+	const rows = page.locator(rowSelector);
 	await rows.first().waitFor();
 	assert.equal(await rows.count(), 4, `${label}: four apps`);
 	assert.equal(
@@ -58,7 +58,7 @@ try {
 					!row.textContent?.includes("Finance Ledger") ||
 					!row.querySelector(".entity-avatar img"),
 			),
-		`[data-app-row="${variant}"]`,
+		rowSelector,
 	);
 	assert.deepEqual(
 		await logo("Finance Ledger"),

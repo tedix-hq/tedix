@@ -24,7 +24,7 @@ try {
 		reducedMotion: "reduce",
 	});
 	for (const [path, tab, view] of [
-		["/apps", "Apps", "Installed"],
+		["/apps", "Apps", null],
 		["/explore/apps", "Apps", "Browse apps"],
 		["/admin/connections", "Accounts", "Organization"],
 		["/account/connections", "Accounts", "Only you"],
@@ -32,12 +32,23 @@ try {
 		const label = `${path} ${width}/${theme}`;
 		await page.goto(`${server.origin}${path}`);
 		const subnav = page.locator("[data-capability-subnav]");
-		await subnav.waitFor();
-		assert.equal(
-			(await subnav.locator('[aria-current="page"]').innerText()).trim(),
-			view,
-			`${label}: current view`,
-		);
+		if (view) {
+			await subnav.waitFor();
+			assert.equal(
+				(await subnav.locator('[aria-current="page"]').innerText()).trim(),
+				view,
+				`${label}: current view`,
+			);
+		} else {
+			await page
+				.getByRole("link", { name: "Browse apps", exact: true })
+				.waitFor();
+			assert.equal(
+				await subnav.count(),
+				0,
+				`${label}: no second navigation row`,
+			);
+		}
 		const rail = page.locator("[data-capability-nav]");
 		await rail.waitFor();
 		assert.deepEqual(

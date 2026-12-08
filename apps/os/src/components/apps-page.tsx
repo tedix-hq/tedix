@@ -1,7 +1,4 @@
-import {
-	CapabilityNavigation,
-	CapabilityViewNavigation,
-} from "@/components/capability-navigation";
+import { CapabilityNavigation } from "@/components/capability-navigation";
 import type {
 	EligibilityBadge,
 	EligibilityResult,
@@ -11,22 +8,39 @@ import type { UserConnection } from "@tedix/api-contract/schemas/connections";
 import type { ConnectionInventoryRow } from "@tedix/api-contract/schemas/connections";
 import {
 	AppWindow,
+	DotsThree,
 	MagnifyingGlass,
 	Plugs,
 	Pulse,
 } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Banner, BannerAction } from "@/components/kumo/banner";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
 import {
-	Collapsible,
-	CollapsibleDefaultContent,
-	CollapsibleDefaultTrigger,
-} from "@/components/kumo/collapsible";
+	Dialog,
+	DialogContent,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLinkItem,
+	DropdownMenuTrigger,
+} from "@/components/kumo/dropdown-menu";
+import {
+	LayerCard,
+	LayerCardPrimary,
+	LayerCardSecondary,
+} from "@/components/kumo/layer-card";
+import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
+import { toast } from "@/components/kumo/toast";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { AppLogo } from "@/components/app-logo";
 import {
@@ -344,21 +358,31 @@ export function AppRowMain({
 }) {
 	return (
 		<span className="grid min-w-0 gap-1">
-			<span className="flex flex-wrap items-center gap-2">
+			<span className="flex min-w-0 items-center gap-2">
 				<Text as="strong" weight="medium" truncate>
 					{app.name}
 				</Text>
 				{app.visibility === "disabled" ? (
-					<AppChip tone="blocked">Turned off</AppChip>
+					<span className="shrink-0 max-sm:sr-only">
+						<AppChip tone="blocked">Turned off</AppChip>
+					</span>
 				) : null}
 				{eligibility && eligibility.badge !== "ready" ? (
-					<AppChip tone={badgeTone(eligibility.badge)}>
-						{sentenceCase(BADGE_LABELS[eligibility.badge])}
-					</AppChip>
+					<span className="shrink-0 max-sm:hidden">
+						<AppChip tone={badgeTone(eligibility.badge)}>
+							{sentenceCase(BADGE_LABELS[eligibility.badge])}
+						</AppChip>
+					</span>
 				) : null}
 			</span>
 			{app.description ? (
-				<Text as="span" role="label" tone="secondary" className="line-clamp-2">
+				<Text
+					as="span"
+					role="label"
+					tone="secondary"
+					truncate
+					className="max-sm:hidden"
+				>
 					{app.description}
 				</Text>
 			) : null}
@@ -379,8 +403,7 @@ function AppServiceDetail({ check }: { check?: AppServiceCheck }) {
 	);
 }
 
-/** Gateway, endpoint and protocol facts stay behind one labelled disclosure. */
-export function AppTechnicalDetails({
+function AppTechnicalDetails({
 	app,
 	eligibility,
 	gateway,
@@ -400,81 +423,106 @@ export function AppTechnicalDetails({
 		["Address", appMcpHost(app)],
 		["Identifier", app.slug],
 		["Visibility", sentenceCase(visibilityLabel(app.visibility))],
-		...(eligibility ? [["Tools", toolCountLabel(eligibility.result)]] : []),
+		...(eligibility
+			? [
+					["Requirements", sentenceCase(BADGE_LABELS[eligibility.badge])],
+					["Tools", toolCountLabel(eligibility.result)],
+				]
+			: []),
 		["Gateway", gateway.label],
 		["MCP service", service.label],
 	];
 	return (
-		<Collapsible
-			className="min-w-0 text-kumo-subtle type-tedix-control"
-			data-app-technical-details
-		>
-			<CollapsibleDefaultTrigger className="group/disclosure">
-				Technical details
-			</CollapsibleDefaultTrigger>
-			<CollapsibleDefaultContent keepMounted>
-				<div className="grid justify-items-start gap-2 pb-1">
-					<dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
-						{facts.map(([term, value]) => (
-							<Fragment key={term}>
-								<dt>{term}</dt>
-								<dd className="m-0 wrap-anywhere text-kumo-default">{value}</dd>
-							</Fragment>
-						))}
-					</dl>
-					<AppServiceDetail check={check} />
-					<Button
-						size="sm"
-						variant="outline"
-						aria-label={`${checking ? "Checking" : "Check"} MCP service for ${app.name}`}
-						disabled={checking}
-						onClick={onCheck}
-					>
-						<Pulse size={15} aria-hidden />{" "}
-						{checking ? "Checking…" : "Check MCP"}
-					</Button>
-				</div>
-			</CollapsibleDefaultContent>
-		</Collapsible>
+		<div className="grid justify-items-start gap-3">
+			<dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 type-tedix-control">
+				{facts.map(([term, value]) => (
+					<Fragment key={term}>
+						<dt className="text-kumo-subtle">{term}</dt>
+						<dd className="m-0 wrap-anywhere">{value}</dd>
+					</Fragment>
+				))}
+			</dl>
+			<AppServiceDetail check={check} />
+			<Button
+				size="sm"
+				variant="outline"
+				aria-label={`${checking ? "Checking" : "Check"} MCP service for ${app.name}`}
+				disabled={checking}
+				onClick={onCheck}
+			>
+				<Pulse size={15} aria-hidden />
+				{checking ? "Checking…" : "Check MCP"}
+			</Button>
+		</div>
 	);
 }
 
-/** The row's own line: whether an account is connected, and what to do next. */
-function AppStatusActions({
+function appConnectHref(providerName: string) {
+	return `/account/connections?q=${encodeURIComponent(providerName)}&status=all`;
+}
+
+function AppRowActions({
 	app,
-	connection,
 	connectQuery,
+	onDetails,
 }: {
 	app: AppListItem;
-	connection: AppStatus;
 	connectQuery: string | null;
+	onDetails: (check: boolean, trigger: HTMLElement | null) => void;
 }) {
+	const trigger = useRef<HTMLButtonElement>(null);
+
 	return (
-		<div className="flex flex-wrap items-center gap-2">
-			<AppChip tone={connection.tone}>{connection.label}</AppChip>
-			<span className="ml-auto flex flex-wrap items-center gap-2">
-				{connectQuery != null ? (
-					<Button
-						size="sm"
-						aria-label={`Connect an account for ${app.name}`}
-						render={
-							<KumoLink
-								href={`/account/connections?q=${encodeURIComponent(connectQuery)}&status=all`}
-							/>
-						}
-					>
-						Connect
-					</Button>
-				) : null}
+		<div className="relative z-10 inline-flex items-center gap-1">
+			{connectQuery != null && (
 				<Button
 					size="sm"
-					variant="secondary"
-					aria-label={`Open ${app.name}`}
-					render={<KumoLink href={`/apps/${app.id}`} />}
+					role="link"
+					aria-label={`Connect an account for ${app.name}`}
+					render={
+						<KumoLink variant="plain" href={appConnectHref(connectQuery)} />
+					}
 				>
-					Open
+					Connect
 				</Button>
-			</span>
+			)}
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					ref={trigger}
+					render={
+						<Button
+							aria-label={`Actions for ${app.name}`}
+							size="icon-sm"
+							variant="ghost"
+						/>
+					}
+				>
+					<DotsThree size={20} weight="bold" aria-hidden />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="end">
+					<DropdownMenuLinkItem href={`/apps/${app.id}`}>
+						Open
+					</DropdownMenuLinkItem>
+					<DropdownMenuItem onClick={() => onDetails(true, trigger.current)}>
+						Check MCP
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						onClick={async () => {
+							try {
+								await navigator.clipboard.writeText(appMcpHost(app));
+								toast.success("MCP address copied");
+							} catch {
+								toast.error("Could not copy the MCP address");
+							}
+						}}
+					>
+						Copy address
+					</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => onDetails(false, trigger.current)}>
+						Technical details
+					</DropdownMenuItem>
+				</DropdownMenuContent>
+			</DropdownMenu>
 		</div>
 	);
 }
@@ -557,6 +605,13 @@ export function ConnectionsEmpty() {
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
+
+const APP_FILTERS = [
+	{ value: "all", label: "All" },
+	{ value: "setup", label: "Needs setup" },
+	{ value: "connected", label: "Connected" },
+] as const;
+type AppFilter = (typeof APP_FILTERS)[number]["value"];
 
 const APPS_VISIBLE_PAGE_SIZE = 15;
 const CONNECTIONS_LIMIT = 20;
@@ -795,6 +850,12 @@ export function AppsPage({
 }) {
 	useOsFormattingPreferences();
 	const [visibleLimit, setVisibleLimit] = useState(APPS_VISIBLE_PAGE_SIZE);
+	const [filter, setFilter] = useState<AppFilter>("all");
+	const [details, setDetails] = useState<{
+		appId: string;
+		open: boolean;
+		trigger: HTMLElement | null;
+	} | null>(null);
 
 	const apps = useInfiniteQuery(installedAppsQueryOptions());
 	useLoadRemainingPages(apps);
@@ -910,12 +971,7 @@ export function AppsPage({
 		}
 		return map;
 	}, [organizationConnections.data, personalConnections.data]);
-	const filteredApps = useMemo(
-		() => filterInstalledApps(installedApps, search.q),
-		[installedApps, search.q],
-	);
-	const displayedApps = filteredApps.slice(0, visibleLimit);
-	const appRows = displayedApps.map((app) => {
+	const appRows = installedApps.map((app) => {
 		const connectionRows = Array.from(
 			new Set([
 				...(connectionRowsByApp.get(app.id) ?? []),
@@ -924,11 +980,9 @@ export function AppsPage({
 		);
 		const gatewayState = gatewayMemberships.data
 			? gatewayMemberships.data.gateway
-				? gatewayMemberships.data.gateway.id === app.id
-					? "gateway"
-					: gatewayMembershipByAppId.get(app.id)
-						? "enabled"
-						: "disabled"
+				? gatewayMembershipByAppId.get(app.id)
+					? "enabled"
+					: "disabled"
 				: "unavailable"
 			: undefined;
 		return {
@@ -948,248 +1002,354 @@ export function AppsPage({
 				null,
 		};
 	});
+	const setupRows = appRows.filter((row) => row.connectQuery != null);
+	const setupApp = setupRows[0];
+	const searchIds = new Set(
+		filterInstalledApps(installedApps, search.q).map((app) => app.id),
+	);
+	const matchingRows = appRows
+		.filter((row) => searchIds.has(row.app.id))
+		.sort(
+			(a, b) => Number(b.connectQuery != null) - Number(a.connectQuery != null),
+		);
+	const rowsByFilter = {
+		all: matchingRows,
+		setup: matchingRows.filter((row) => row.connectQuery != null),
+		connected: matchingRows.filter((row) => row.connection.tone === "done"),
+	};
+	const filteredRows = rowsByFilter[filter];
+	const displayedRows = filteredRows.slice(0, visibleLimit);
+	const detailRow = appRows.find((row) => row.app.id === details?.appId);
+	const gateway = gatewayMemberships.data?.gateway;
+	const includedCount = (gatewayMemberships.data?.memberships ?? []).filter(
+		(membership) => membership.enabled,
+	).length;
+	const changeFilter = (value: AppFilter) => {
+		setVisibleLimit(APPS_VISIBLE_PAGE_SIZE);
+		setFilter(value);
+	};
 	const changeSearch = (query: string) => {
 		setVisibleLimit(APPS_VISIBLE_PAGE_SIZE);
 		onSearchChange(query);
 	};
 
 	return (
-		<Page width="lg">
+		<Page width="xl" className="max-sm:gap-5">
 			<div className="grid min-w-0 gap-4">
 				<CapabilityNavigation active="installed" />
 				<PageHeader>
 					<PageHeading>
-						<PageTitle>Apps</PageTitle>
+						<PageTitle>Installed apps</PageTitle>
 						<PageDescription>
 							Manage installed apps and their linked accounts.
 						</PageDescription>
 					</PageHeading>
 					<PageActions className="max-sm:ms-0">
-						<CapabilityViewNavigation active="installed" />
+						<Button
+							role="link"
+							render={<KumoLink variant="plain" href="/explore/apps" />}
+						>
+							Browse apps
+						</Button>
 					</PageActions>
 				</PageHeader>
 			</div>
 
-			<PageSection>
-				{apps.data && installedApps.length > 0 ? (
-					<>
+			{setupApp && setupApp.connectQuery != null && (
+				<Banner
+					variant="alert"
+					icon={<Plugs aria-hidden />}
+					title={`${setupApp.app.name} needs setup`}
+					description={
+						setupRows.length > 1
+							? `${formatCount(setupRows.length)} apps need an account connection.`
+							: "Connect an account to finish setup."
+					}
+					action={
+						<BannerAction
+							variant="secondary"
+							href={appConnectHref(setupApp.connectQuery)}
+						>
+							Connect
+						</BannerAction>
+					}
+				/>
+			)}
+
+			<div
+				className={
+					gateway
+						? "grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_16rem]"
+						: "min-w-0"
+				}
+			>
+				<PageSection>
+					{apps.data && installedApps.length > 0 && (
 						<PageToolbar appearance="inline">
+							<Tabs
+								value={filter}
+								onValueChange={(value) => changeFilter(value as AppFilter)}
+							>
+								<TabsList aria-label="Filter installed apps" variant="filter">
+									{APP_FILTERS.map(({ value, label }) => (
+										<TabsTrigger key={value} value={value} className="group">
+											<span className="flex items-center gap-1.5">
+												{label}
+												<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
+													{formatCount(rowsByFilter[value].length)}
+												</span>
+											</span>
+										</TabsTrigger>
+									))}
+								</TabsList>
+							</Tabs>
 							<SearchInput
-								containerClassName="w-full sm:w-md"
+								containerClassName="w-full lg:w-64 lg:shrink-0"
 								aria-label="Search installed apps"
-								placeholder="Search apps by name, purpose, or domain…"
+								placeholder="Search apps"
 								value={search.q}
 								onChange={(event) => changeSearch(event.target.value)}
 								trailing={
 									apps.hasNextPage ? undefined : (
 										<span
-											aria-label={`${filteredApps.length} results`}
+											aria-label={`${filteredRows.length} results`}
 											className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
 										>
-											{formatCount(filteredApps.length)}{" "}
-											{filteredApps.length === 1 ? "result" : "results"}
+											{formatCount(filteredRows.length)}{" "}
+											{filteredRows.length === 1 ? "result" : "results"}
 										</span>
 									)
 								}
 							/>
 						</PageToolbar>
-					</>
-				) : null}
-				<ListQueryBoundary
-					query={
-						apps.isFetchNextPageError
-							? { ...apps, refetch: apps.fetchNextPage }
-							: apps
-					}
-					errorTitle={
-						apps.isFetchNextPageError
-							? "Some apps could not be loaded"
-							: "Apps are unavailable"
-					}
-				/>
-				{apps.hasNextPage && !apps.isFetchNextPageError && (
-					<Text as="p" role="label" tone="secondary" className="m-0">
-						Loading more apps…
-					</Text>
-				)}
-				{apps.data && !apps.hasNextPage && installedApps.length === 0 && (
-					<AppsEmpty />
-				)}
-				{apps.data &&
-				!apps.hasNextPage &&
-				installedApps.length > 0 &&
-				filteredApps.length === 0 ? (
-					<Empty appearance="quiet">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<MagnifyingGlass size={20} />
-							</EmptyMedia>
-							<EmptyTitle>No installed apps match this search</EmptyTitle>
-							<EmptyDescription>
-								Try another app name, purpose, slug, or domain.
-							</EmptyDescription>
-						</EmptyHeader>
-						<EmptyContent>
-							<Button variant="secondary" onClick={() => changeSearch("")}>
-								Clear search
-							</Button>
-						</EmptyContent>
-					</Empty>
-				) : null}
-				{apps.data && filteredApps.length > 0 && (
-					<>
-						<Surface tier="panel" className="hidden overflow-hidden sm:block">
-							<Table scrollLabel="Installed apps">
-								<TableHeader>
-									<TableRow>
-										<TableHead>App</TableHead>
-										<TableHead>Account and actions</TableHead>
-									</TableRow>
-								</TableHeader>
-								<TableBody>
-									{appRows.map(
-										({
-											app,
-											connection,
-											connectQuery,
-											gateway,
-											service,
-											check,
-											providerLogoUrl,
-										}) => (
-											<TableRow key={app.id} data-app-row="desktop">
-												<TableCell className="min-w-60 whitespace-normal">
-													<div className="flex min-w-0 items-start gap-3">
-														<InstalledAppLogo
-															app={app}
-															providerLogoUrl={providerLogoUrl}
-														/>
-														<div className="grid min-w-0 gap-1">
-															<AppRowMain
-																app={app}
-																eligibility={eligibilityByAppId[app.id]}
-															/>
-															<AppTechnicalDetails
-																app={app}
-																eligibility={eligibilityByAppId[app.id]}
-																gateway={gateway}
-																service={service}
-																check={check}
-																onCheck={() => void checkService(app)}
-															/>
-														</div>
-													</div>
-												</TableCell>
-												<TableCell className="align-top">
-													<AppStatusActions
-														app={app}
-														connection={connection}
-														connectQuery={connectQuery}
-													/>
-												</TableCell>
-											</TableRow>
-										),
-									)}
-								</TableBody>
-							</Table>
-						</Surface>
-						<Collection
-							className="sm:hidden"
-							aria-label="Installed apps mobile"
-						>
-							{appRows.map(
-								({
-									app,
-									connection,
-									connectQuery,
-									gateway,
-									service,
-									check,
-									providerLogoUrl,
-								}) => (
-									<li
-										key={app.id}
-										data-app-row="mobile"
-										className="grid gap-3 px-4 py-3"
-									>
-										<div className="flex min-w-0 items-start gap-3">
-											<InstalledAppLogo
-												app={app}
-												providerLogoUrl={providerLogoUrl}
-											/>
-											<AppRowMain
-												app={app}
-												eligibility={eligibilityByAppId[app.id]}
-											/>
-										</div>
-										<AppStatusActions
-											app={app}
-											connection={connection}
-											connectQuery={connectQuery}
-										/>
-										<AppTechnicalDetails
-											app={app}
-											eligibility={eligibilityByAppId[app.id]}
-											gateway={gateway}
-											service={service}
-											check={check}
-											onCheck={() => void checkService(app)}
-										/>
-									</li>
-								),
-							)}
-						</Collection>
-						{filteredApps.length > APPS_VISIBLE_PAGE_SIZE ? (
-							<div
-								aria-live="polite"
-								className="flex flex-col items-center justify-between gap-2 sm:flex-row"
-							>
-								<Text as="p" role="label" tone="secondary">
-									Showing {displayedApps.length} of {filteredApps.length}{" "}
-									installed apps
-								</Text>
-								{displayedApps.length < filteredApps.length ? (
-									<Button
-										className="w-full sm:w-auto"
-										onClick={() =>
-											setVisibleLimit((limit) =>
-												Math.min(
-													limit + APPS_VISIBLE_PAGE_SIZE,
-													filteredApps.length,
-												),
-											)
-										}
-										variant="outline"
-									>
-										Show more
+					)}
+
+					<ListQueryBoundary
+						query={
+							apps.isFetchNextPageError
+								? { ...apps, refetch: apps.fetchNextPage }
+								: apps
+						}
+						errorTitle={
+							apps.isFetchNextPageError
+								? "Some apps could not be loaded"
+								: "Apps are unavailable"
+						}
+					/>
+					{apps.hasNextPage && !apps.isFetchNextPageError && (
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							Loading more apps…
+						</Text>
+					)}
+					{apps.data && !apps.hasNextPage && installedApps.length === 0 && (
+						<AppsEmpty />
+					)}
+					{apps.data &&
+					!apps.hasNextPage &&
+					installedApps.length > 0 &&
+					filteredRows.length === 0 ? (
+						<Empty appearance="quiet">
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<MagnifyingGlass size={20} />
+								</EmptyMedia>
+								<EmptyTitle>
+									{filter === "all"
+										? "No installed apps match this search"
+										: "No apps match this filter"}
+								</EmptyTitle>
+							</EmptyHeader>
+							<EmptyContent>
+								{search.q && (
+									<Button variant="secondary" onClick={() => changeSearch("")}>
+										Clear search
 									</Button>
-								) : null}
-							</div>
-						) : null}
-					</>
+								)}
+								{filter !== "all" && (
+									<Button
+										variant="secondary"
+										onClick={() => changeFilter("all")}
+									>
+										Show all apps
+									</Button>
+								)}
+							</EmptyContent>
+						</Empty>
+					) : null}
+					{apps.data && filteredRows.length > 0 && (
+						<>
+							<Surface tier="panel" className="overflow-hidden">
+								<Table scrollLabel="Installed apps" className="table-fixed">
+									<TableHeader className="max-sm:sr-only">
+										<TableRow>
+											<TableHead>App</TableHead>
+											<TableHead className="hidden w-36 sm:table-cell">
+												Account
+											</TableHead>
+											<TableHead className="hidden w-36 sm:table-cell">
+												Tools
+											</TableHead>
+											<TableHead className="w-34">
+												<span className="sr-only">Actions</span>
+											</TableHead>
+										</TableRow>
+									</TableHeader>
+									<TableBody>
+										{displayedRows.map(
+											({ app, connection, connectQuery, providerLogoUrl }) => {
+												const eligibility = eligibilityByAppId[app.id];
+												return (
+													<TableRow
+														key={app.id}
+														data-app-row=""
+														className="relative isolate has-[a:focus-visible]:bg-kumo-tint"
+													>
+														<TableCell className="min-w-0 max-sm:px-2">
+															<KumoLink
+																href={`/apps/${app.id}`}
+																variant="record"
+																aria-label={`${app.name}, ${connection.label}`}
+																className="static flex min-w-0 items-center gap-2 after:absolute after:inset-0 after:content-[''] focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-kumo-focus sm:gap-3"
+															>
+																<span className="relative shrink-0">
+																	<InstalledAppLogo
+																		app={app}
+																		providerLogoUrl={providerLogoUrl}
+																	/>
+																	<span
+																		aria-hidden
+																		data-tone={connection.tone}
+																		className="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-kumo-line ring-2 ring-kumo-base data-[tone=done]:bg-kumo-success data-[tone=warn]:bg-kumo-warning sm:hidden"
+																	/>
+																</span>
+																<AppRowMain
+																	app={app}
+																	eligibility={eligibility}
+																/>
+															</KumoLink>
+														</TableCell>
+														<TableCell className="hidden sm:table-cell">
+															<AppChip tone={connection.tone}>
+																{connection.label}
+															</AppChip>
+														</TableCell>
+														<TableCell className="hidden whitespace-normal sm:table-cell">
+															<Text as="span" role="label" tone="secondary">
+																{eligibility
+																	? toolCountLabel(eligibility.result)
+																	: "Unavailable"}
+															</Text>
+														</TableCell>
+														<TableCell className="text-right max-sm:w-[7.75rem] max-sm:px-2">
+															<AppRowActions
+																app={app}
+																connectQuery={connectQuery}
+																onDetails={(check, trigger) => {
+																	setDetails({
+																		appId: app.id,
+																		open: true,
+																		trigger,
+																	});
+																	if (
+																		check &&
+																		serviceChecks[app.id]?.status !== "checking"
+																	) {
+																		void checkService(app);
+																	}
+																}}
+															/>
+														</TableCell>
+													</TableRow>
+												);
+											},
+										)}
+									</TableBody>
+								</Table>
+							</Surface>
+							{filteredRows.length > APPS_VISIBLE_PAGE_SIZE ? (
+								<div
+									aria-live="polite"
+									className="flex flex-col items-center justify-between gap-2 sm:flex-row"
+								>
+									<Text as="p" role="label" tone="secondary">
+										Showing {displayedRows.length} of {filteredRows.length}{" "}
+										installed apps
+									</Text>
+									{displayedRows.length < filteredRows.length ? (
+										<Button
+											className="w-full sm:w-auto"
+											onClick={() =>
+												setVisibleLimit((limit) =>
+													Math.min(
+														limit + APPS_VISIBLE_PAGE_SIZE,
+														filteredRows.length,
+													),
+												)
+											}
+											variant="outline"
+										>
+											Show more
+										</Button>
+									) : null}
+								</div>
+							) : null}
+						</>
+					)}
+					{eligibility.isError && installedApps.length > 0 && (
+						<Text role="body" tone="secondary" className="m-0">
+							App permissions could not be checked. The apps are shown without
+							permission badges.
+						</Text>
+					)}
+				</PageSection>
+				{gateway && (
+					<LayerCard render={<aside aria-label="MCP gateway" />}>
+						<LayerCardPrimary className="grid gap-1">
+							<Text as="p" role="label" tone="secondary" className="m-0">
+								MCP gateway
+							</Text>
+							<SectionTitle className="wrap-anywhere">
+								{gateway.name}
+							</SectionTitle>
+							<Text as="p" role="body" tone="secondary" className="m-0">
+								{formatCount(includedCount)}{" "}
+								{includedCount === 1 ? "app" : "apps"} included
+							</Text>
+						</LayerCardPrimary>
+						<LayerCardSecondary>
+							<KumoLink href={`/apps/${gateway.id}`}>Gateway details</KumoLink>
+						</LayerCardSecondary>
+					</LayerCard>
 				)}
-				{eligibility.isError && installedApps.length > 0 && (
-					<Text role="body" tone="secondary" className="m-0">
-						App permissions could not be checked. The apps are shown without
-						permission badges.
-					</Text>
-				)}
-				{gatewayMemberships.data?.gateway ? (
-					<Text
-						as="p"
-						role="label"
-						tone="secondary"
-						data-gateway-line=""
-						className="m-0 break-words"
-					>
-						Technical details: Tedix reaches these apps through one gateway,{" "}
-						{gatewayMemberships.data.gateway.name}.{" "}
-						<KumoLink href={`/apps/${gatewayMemberships.data.gateway.id}`}>
-							Gateway details
-						</KumoLink>
-					</Text>
-				) : null}
-			</PageSection>
+			</div>
+			<Dialog
+				open={Boolean(details?.open && detailRow)}
+				onOpenChange={(open) => {
+					setDetails((current) => current && { ...current, open });
+				}}
+			>
+				<DialogContent
+					finalFocus={() =>
+						details?.trigger?.isConnected ? details.trigger : true
+					}
+				>
+					<DialogHeader>
+						<DialogTitle>
+							Technical details{detailRow ? ` · ${detailRow.app.name}` : ""}
+						</DialogTitle>
+					</DialogHeader>
+					{detailRow && (
+						<AppTechnicalDetails
+							app={detailRow.app}
+							eligibility={eligibilityByAppId[detailRow.app.id]}
+							gateway={detailRow.gateway}
+							service={detailRow.service}
+							check={detailRow.check}
+							onCheck={() => void checkService(detailRow.app)}
+						/>
+					)}
+				</DialogContent>
+			</Dialog>
 		</Page>
 	);
 }

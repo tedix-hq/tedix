@@ -480,118 +480,95 @@ describe("Installed Apps layout", () => {
 		expect(list?.textContent).toContain("Gmail");
 	});
 
-	it("shows a scannable table and a mobile collection with visible actions", async () => {
-		const page = await mountAppsPage({ apps: [baseApp] });
-		const table = page.host.querySelector('[aria-label="Installed apps"]');
-		expect(table?.getAttribute("data-slot")).toBe("table-container");
-		expect(table?.textContent).toContain("Account and actions");
-		const mobile = page.host.querySelector(
-			'[aria-label="Installed apps mobile"]',
-		);
-		expect(mobile?.getAttribute("data-slot")).toBe("collection");
-		expect(mobile?.textContent).toContain("Open");
-		expect(page.rows()).toHaveLength(1);
-		expect(page.host.querySelectorAll('[data-app-row="desktop"]')).toHaveLength(
-			1,
-		);
-		expect(page.host.querySelectorAll('[data-app-row="mobile"]')).toHaveLength(
-			1,
-		);
-	});
-
-	it("leads each row with purpose, account status and the next action; gateway and protocol facts sit in Technical details", async () => {
+	it("shows setup first, and combines account filters with search", async () => {
+		const setup = {
+			...baseApp,
+			id: "setup-app",
+			slug: "setup-app",
+			name: "Setup example",
+		};
 		const page = await mountAppsPage({
-			apps: [baseApp],
+			apps: [baseApp, setup],
 			connections: [
-				{ ...connectedInventory, accountState: "missing", connection: null },
+				connectedInventory,
+				{
+					...connectedInventory,
+					accountState: "missing",
+					connection: null,
+					references: [
+						{
+							...connectedInventory.references[0]!,
+							appId: setup.id,
+							appSlug: setup.slug,
+						},
+					],
+				},
 			],
 		});
-		for (const row of page.host.querySelectorAll("[data-app-row]")) {
-			const details = row.querySelector("[data-app-technical-details]")!;
-			const trigger = details.querySelector("button")!;
-			expect(trigger.textContent).toContain("Technical details");
-			expect(trigger.getAttribute("aria-expanded")).toBe("false");
-			for (const fact of [
-				"acme.mcp.tedix.dev",
-				"Gateway",
-				"MCP service",
-				"Not checked",
-				"Check MCP",
-			])
-				expect(details.textContent).toContain(fact);
+		const table = page.host.querySelector('[aria-label="Installed apps"]');
+		expect(table?.getAttribute("data-slot")).toBe("table-container");
+		expect(table?.textContent).toContain("Account");
+		expect(table?.textContent).toContain("Tools");
+		expect(
+			page.rows().map((row) => row.querySelector("a")?.getAttribute("href")),
+		).toEqual([`/apps/${setup.id}`, `/apps/${baseApp.id}`]);
+		const banner = page.host.querySelector('[data-slot="banner"]');
+		expect(banner?.textContent).toContain("Setup example needs setup");
+		expect(banner?.querySelector("a")?.getAttribute("href")).toBe(
+			"/account/connections?q=Initech&status=all",
+		);
+		expect(
+			page.rows()[1]?.querySelector('a[href^="/account/connections"]'),
+		).toBeNull();
+		expect(
+			page.rows()[0]?.querySelector('a[href^="/account/connections"]'),
+		).not.toBeNull();
+		expect(page.host.textContent).not.toContain("Technical details");
 
-			const lead = row.cloneNode(true) as HTMLElement;
-			lead.querySelector("[data-app-technical-details]")!.remove();
-			expect(lead.textContent).toContain("Auto repair shop operations");
-			expect(lead.textContent).toContain("Needs setup");
-			expect(lead.textContent).not.toMatch(/MCP|Gateway|tedix\.dev/i);
-			const links = [...lead.querySelectorAll("a")].map((link) => [
-				link.textContent,
-				link.getAttribute("href"),
-			]);
-			expect(links).toEqual([
-				["Connect", "/account/connections?q=Initech&status=all"],
-				["Open", `/apps/${baseApp.id}`],
-			]);
-		}
-
-		const connected = await mountAppsPage({
-			apps: [baseApp],
-			connections: [connectedInventory],
-		});
-		const row = connected.host.querySelector('[data-app-row="mobile"]')!;
-		expect(row.textContent).toContain("Connected");
-		expect(row.querySelector('a[href^="/account/connections"]')).toBeNull();
+		await act(async () => page.button("Connected1").click());
+		expect(page.rows()).toHaveLength(1);
+		expect(page.rows()[0]?.textContent).toContain("Acme");
+		await page.search("Setup");
+		expect(page.rows()).toHaveLength(0);
+		await act(async () => page.button("Needs setup1").click());
+		expect(page.rows()).toHaveLength(1);
+		expect(page.rows()[0]?.textContent).toContain(setup.name);
 	});
 
-	it("keeps one capability navigator instead of a duplicate Browse apps CTA", async () => {
+	it("keeps one capability navigator and links to the catalog from the header", async () => {
 		const page = await mountAppsPage({ apps: [baseApp] });
 		const current = page.host.querySelectorAll('[aria-current="page"]');
 		expect([...current].map((element) => element.textContent)).toEqual([
 			"Apps",
-			"Installed",
 		]);
-		const actions = page.host.querySelector('[data-slot="page-actions"]')!;
-		expect([...actions.children].map((element) => element.tagName)).toEqual([
-			"NAV",
-		]);
-		expect(actions.firstElementChild?.getAttribute("aria-label")).toBe(
-			"Apps views",
-		);
-		const browse = [...page.host.querySelectorAll("a")].filter(
-			(link) => link.getAttribute("href") === "/explore/apps",
-		);
-		expect(browse).toHaveLength(1);
-		expect(browse[0]?.closest("[data-capability-subnav]")).toBe(
-			actions.firstElementChild,
+		expect(page.host.querySelector("[data-capability-subnav]")).toBeNull();
+		const actions = page.host.querySelector('[data-slot="page-actions"]');
+		expect(actions?.querySelector('a[href="/explore/apps"]')?.textContent).toBe(
+			"Browse apps",
 		);
 	});
 
-	it("names the gateway in one quiet line instead of listing it as an app", async () => {
+	it("shows the named gateway and enabled membership count outside the app list", async () => {
 		const gateway = {
-			id: "11111111-1111-4111-8111-111111111111",
+			id: "22222222-2222-4222-8222-222222222222",
 			name: "Example gateway",
 		};
 		const page = await mountAppsPage({
-			apps: [
-				baseApp,
-				{ ...baseApp, id: "22222222-2222-4222-8222-222222222222" },
-			],
+			apps: [baseApp, { ...baseApp, ...gateway }],
 			gateway,
 		});
-		const line = page.host.querySelector("[data-gateway-line]");
-		expect(line?.textContent).toContain(
-			"Technical details: Tedix reaches these apps through one gateway, Example gateway.",
-		);
-		expect(
-			line?.compareDocumentPosition(page.host.querySelector("[data-app-row]")!),
-			"the gateway note follows the app list",
-		).toBe(Node.DOCUMENT_POSITION_PRECEDING);
-		expect(line?.querySelector("a")?.getAttribute("href")).toBe(
+		const panel = page.host.querySelector('aside[aria-label="MCP gateway"]');
+		expect(panel?.textContent).toContain("Example gateway");
+		expect(panel?.textContent).toContain("1 app included");
+		expect(panel?.querySelector("a")?.getAttribute("href")).toBe(
 			`/apps/${gateway.id}`,
 		);
+		expect(page.rows()).toHaveLength(1);
+		expect(page.rows()[0]?.textContent).not.toContain(gateway.name);
 		const none = await mountAppsPage({ apps: [baseApp] });
-		expect(none.host.querySelector("[data-gateway-line]")).toBeNull();
+		expect(
+			none.host.querySelector('aside[aria-label="MCP gateway"]'),
+		).toBeNull();
 	});
 
 	it("retains the explicit MCP service probe action", async () => {
@@ -600,7 +577,14 @@ describe("Installed Apps layout", () => {
 		mcpHealth.run.mockImplementationOnce(
 			() => new Promise((resolve) => (finish = resolve)),
 		);
-		await act(async () => page.button("Check MCP service for Acme").click());
+		await act(async () => page.button("Actions for Acme").click());
+		const menu = document.body.querySelector('[role="menu"]')!;
+		expect(menu.textContent).toContain("Copy address");
+		expect(menu.textContent).toContain("Technical details");
+		const checkAction = [
+			...menu.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((item) => item.textContent === "Check MCP")!;
+		await act(async () => checkAction.click());
 		expect(mcpHealth.run).toHaveBeenCalledWith({
 			appSlug: "acme",
 			authStrategy: "auto",
@@ -619,12 +603,14 @@ describe("Installed Apps layout", () => {
 			}),
 		);
 		expect(page.button("Check MCP service for Acme").disabled).toBe(false);
-		expect(page.host.textContent).toContain("Passed");
-		expect(page.host.textContent).toContain("4 live tools");
-		expect(page.host.textContent).toContain(
+		const dialog = document.body.querySelector('[role="dialog"]');
+		expect(dialog?.textContent).toContain("acme.mcp.tedix.dev");
+		expect(dialog?.textContent).toContain("Passed");
+		expect(dialog?.textContent).toContain("4 live tools");
+		expect(dialog?.textContent).toContain(
 			"Provider API health and credential usability were not tested",
 		);
-		expect(page.host.textContent).not.toContain("Healthy");
+		expect(dialog?.textContent).not.toContain("Healthy");
 	});
 
 	it("finds apps beyond the first page and shows confirmed status without a search", async () => {
@@ -754,7 +740,7 @@ async function mountAppsPage({
 		client.setQueryData(installedAppEligibilityQueryOptions().queryKey, []);
 		client.setQueryData(appGatewayMembershipsQueryOptions().queryKey, {
 			gateway,
-			memberships: [],
+			memberships: gateway ? [{ appId: apps[0]?.id, enabled: true }] : [],
 		} as never);
 		for (const scope of ["organization", "personal"] as const) {
 			if (scope === "personal" && personalUnavailable) continue;
@@ -771,7 +757,7 @@ async function mountAppsPage({
 		}
 	});
 	const buttonOrNull = (name: string) =>
-		[...host.querySelectorAll<HTMLButtonElement>("button")].find(
+		[...document.body.querySelectorAll<HTMLButtonElement>("button")].find(
 			(button) =>
 				button.getAttribute("aria-label") === name ||
 				button.textContent?.trim() === name,
@@ -779,10 +765,7 @@ async function mountAppsPage({
 	return {
 		host,
 		searches,
-		rows: () =>
-			[...host.querySelectorAll("li")].filter((row) =>
-				row.querySelector('a[href^="/apps/"]'),
-			),
+		rows: () => [...host.querySelectorAll("[data-app-row]")],
 		buttonOrNull,
 		button: (name: string) => {
 			const button = buttonOrNull(name);
