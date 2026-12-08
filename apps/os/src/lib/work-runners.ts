@@ -95,11 +95,23 @@ export type RunnerQuotaSummary = {
 	windows: RunnerQuotaWindow[];
 };
 
+/**
+ * The native agent-host integration names the `thread-host` executor, the way
+ * people know the app. It is found like the desktop app finds its target.
+ */
+const THREAD_HOST_NAME =
+	Object.values(
+		import.meta.glob<string>("../integrations/*/host-name.ts", {
+			eager: true,
+			import: "THREAD_HOST_NAME",
+		}),
+	)[0] ?? "Agent host";
+
 const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	"thread-host": THREAD_HOST_NAME,
 	devin: "Devin",
 	cursor: "Cursor",
 	antigravity: "Antigravity",
@@ -1253,6 +1265,8 @@ export type HostedSession = {
 	key: string;
 	workItem: { id: string; title?: string };
 	tool: string;
+	/** Agent host that runs it; its sessions are named after the host. */
+	host?: string;
 	startedAt?: string;
 	observedAt: string;
 };
@@ -1290,6 +1304,7 @@ function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
 				? routing.providerKey.split("/")[0]
 				: null;
 	return {
+		executor: routing.executor,
 		provider: provider || null,
 		machineName:
 			typeof metadata.machineName === "string" ? metadata.machineName : null,
@@ -1335,6 +1350,7 @@ export function computerAgentRows(
 				key: `session:${ref.attemptId ?? `${lane.reporterId}:${lane.lane}:${ref.id}`}`,
 				workItem: ref,
 				tool: toolName(ref.provider),
+				host: lane.executor,
 				startedAt: attempt?.startedAt,
 				observedAt: lane.observedAt,
 			});
@@ -1353,6 +1369,7 @@ export function computerAgentRows(
 			key: `session:${attempt.id}`,
 			workItem,
 			tool: toolName(source.provider),
+			host: source.executor,
 			startedAt: attempt.startedAt,
 			observedAt: attempt.heartbeatAt ?? attempt.startedAt,
 		};
@@ -1385,7 +1402,14 @@ export function computerAgentRows(
 	const entries: Entry[] = [];
 	const pushSessions = (list: readonly HostedSession[]) => {
 		for (const session of list)
-			entries.push({ kind: "session", session, base: session.tool });
+			entries.push({
+				kind: "session",
+				session,
+				base:
+					session.host === "thread-host"
+						? `${THREAD_HOST_NAME} · ${session.tool}`
+						: session.tool,
+			});
 	};
 	for (const lane of group.runners) {
 		const base = runnerDisplayName(lane);

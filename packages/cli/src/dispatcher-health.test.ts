@@ -598,7 +598,7 @@ describe("generic task activity", () => {
 		});
 		expect(activity.waiting).toHaveLength(3);
 	});
-	test("reports the selected provider for each live hosted turn beyond the task sample", () => {
+	test("reports the selected provider for each live or finishing hosted turn beyond the task sample", () => {
 		const f = fixture();
 		const expected = [];
 		for (const [index, provider] of [
@@ -610,7 +610,7 @@ describe("generic task activity", () => {
 			const id = `10000000-0000-4000-8000-00000000000${index}`;
 			expected.push({ id, provider });
 			f.receipt(id, 1, {
-				phase: "running",
+				phase: index === 3 ? "settling" : "running",
 				session: "thread-host:session",
 				threadHostTurn: { marker: "active" },
 				routing: { modelProvider: provider },

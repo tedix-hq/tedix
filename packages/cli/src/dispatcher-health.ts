@@ -721,8 +721,9 @@ function receiptActivity(
 				? parsedActivity.data
 				: undefined;
 		if (["admitted", "running", "settling"].includes(phase) && live) active++;
+		// A finishing turn still ran with its tool, so it keeps its session.
 		if (
-			phase === "running" &&
+			(phase === "running" || phase === "settling") &&
 			threadHostRun &&
 			live &&
 			hostedSessions.length < MAX_REPORTED_HOSTED_SESSIONS

@@ -5,6 +5,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComputersPage } from "./computers-page";
+import { runnerExecutorName } from "@/lib/work-runners";
+
+const HOST = runnerExecutorName("thread-host");
 
 const api = vi.hoisted(() => ({
 	listHealth: vi.fn(),
@@ -471,14 +474,11 @@ describe("ComputersPage", () => {
 		expect(names).toEqual([
 			["lane-devin", "Devin"],
 			["lane-claude", "Claude Code"],
-			[
-				"session:66666661-6666-4666-8666-666666666666",
-				"Claude Code · session 2",
-			],
-			["session:66666662-6666-4666-8666-666666666666", "Codex"],
+			["session:66666661-6666-4666-8666-666666666666", `${HOST} · Claude Code`],
+			["session:66666662-6666-4666-8666-666666666666", `${HOST} · Codex`],
 			[
 				"session:66666663-6666-4666-8666-666666666666",
-				"Claude Code · session 3",
+				`${HOST} · Claude Code · session 2`,
 			],
 		]);
 		const codex = container.querySelector(
@@ -486,6 +486,8 @@ describe("ComputersPage", () => {
 		);
 		expect(codex?.textContent).toContain("Working");
 		expect(codex?.textContent).toContain("Task 2");
+		// The native integration supplies the host's name.
+		expect(HOST).not.toBe("Agent host");
 		expect(container.querySelector("table")?.textContent).not.toContain(
 			"Thread host",
 		);
@@ -580,10 +582,10 @@ describe("ComputersPage", () => {
 			),
 		);
 		expect(names).toEqual({
-			"session:66666667-6666-4666-8666-666666666666": "Codex",
-			"thread-a": "Thread host",
-			"thread-b": "Thread host · 2",
-			"thread-c": "Thread host · 3",
+			"session:66666667-6666-4666-8666-666666666666": `${HOST} · Codex`,
+			"thread-a": HOST,
+			"thread-b": `${HOST} · 2`,
+			"thread-c": `${HOST} · 3`,
 		});
 		expect(
 			container.querySelector('[data-runner-row="thread-a"]')?.textContent,

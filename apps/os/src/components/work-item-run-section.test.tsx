@@ -13,6 +13,7 @@ import {
 	reconcileWorkRunDrafts,
 	saveWorkRunDraft,
 } from "@/lib/work-run-drafts";
+import { runnerExecutorName } from "@/lib/work-runners";
 
 const START = Date.parse("2026-11-19T10:00:00.000Z");
 const WORK_ITEM_ID = "11111111-1111-4111-8111-111111111111";
@@ -275,7 +276,7 @@ describe("WorkItemRunView", () => {
 			]),
 		);
 		expect(facts).toMatchObject({
-			Runner: "Thread host (Codex)",
+			Runner: `${runnerExecutorName("thread-host")} (Codex)`,
 			Model: "actual-model",
 			"Routing rule": "important",
 			"Why it was chosen":
