@@ -99,10 +99,10 @@ export function rankByQueryRelevance<T>(
 /**
  * Chars reserved for the route-planner SYSTEM_PROMPT, which `assembleHomeContext`
  * cannot import without a cycle (`route-planner.ts` imports the renderer from
- * this module). The measured 9,478 chars round up to 9,500; the budget test
+ * this module). The measured 9,584 chars round up to 9,600; the budget test
  * catches prompt growth past that reserve.
  */
-export const SYSTEM_PROMPT_RESERVE_CHARS = 9_500;
+export const SYSTEM_PROMPT_RESERVE_CHARS = 9_600;
 
 /**
  * Tokens held back from the window for the planner's completion. The route
