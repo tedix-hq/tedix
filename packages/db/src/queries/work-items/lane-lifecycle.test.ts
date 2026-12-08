@@ -174,6 +174,28 @@ describe("server lane lifecycle", () => {
 		sqlite.exec("UPDATE work_items SET version=4");
 		expect(await gate(expiry)).toEqual({ available: true, wait: null });
 	});
+	it("spends no retry allowance or delay on a quota refusal", async () => {
+		const { db, sqlite } = await fixture();
+		const gate = async () => {
+			const [row] = await db
+				.select({
+					available: workAttemptLimitAvailable(db, expiry).as("available"),
+					wait: laneRetryBackoff(db, expiry).as("wait"),
+				})
+				.from(workItems);
+			return { available: Boolean(row?.available), wait: row?.wait };
+		};
+		const failWith = (refused: boolean) =>
+			sqlite.exec(`
+				UPDATE work_items SET version=3, dispatch_state='ready';
+				UPDATE work_attempts SET outcome='failed', runtime_state='failed',
+					finished_at='${expiry}', metadata='{"lane":true,"dispatchVersion":3,"failureSource":"agent","routing":{"capacityRefused":${refused}}}';
+			`);
+		failWith(false);
+		expect((await gate()).wait).toEqual(expect.stringContaining("backoff"));
+		failWith(true);
+		expect(await gate()).toEqual({ available: true, wait: null });
+	});
 	it("counts elapsed leases and only current revision grants in the scheduler", async () => {
 		const { db, sqlite } = await fixture();
 		try {

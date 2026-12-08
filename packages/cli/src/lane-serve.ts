@@ -11974,11 +11974,17 @@ ${message.body}`,
 			// A final message that is only a provider limit is not the Work's
 			// result: the Work restarts on another provider instead.
 			if (receipt.routing?.capacityRefused && exit !== 0) {
-				receipt.note =
-					`Provider limit reached on ${thread.modelProvider ?? executor}; the Work restarts on another provider. ${activityOutcomeText(finalMessage)}`.slice(
+				// The provider's own wording stays in the lane log; it is not
+				// part of the Work's result.
+				this.log(
+					"provider-limit",
+					receipt.itemId,
+					`${thread.modelProvider ?? executor}: ${activityOutcomeText(finalMessage)}`.slice(
 						0,
 						600,
-					);
+					),
+				);
+				receipt.note = `Provider limit reached on ${thread.modelProvider ?? executor}; the Work restarts on another provider.`;
 			} else if (receipt.outcome !== "expired")
 				receipt.pendingCommitProof = finalMessage;
 			if (run.stop) {

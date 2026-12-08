@@ -1227,6 +1227,41 @@ describe("budget observations", () => {
 		expect(nearUsageLimit(snapshot)).toBe(false);
 		expect(describeUsage(undefined)).toBe("");
 	});
+	it("holds an exhausted quota until its stated clock reset", () => {
+		const now = Date.parse("2026-12-08T08:00:00Z");
+		const until = executorBackoff(
+			"Your weekly usage quota has been exhausted; resets at 9pm",
+			undefined,
+			now,
+		)!.backoffUntil!;
+		expect(until - now).toBeGreaterThan(60 * 60_000);
+	});
+	it("prefers a measured route with headroom over an unmeasured one", () => {
+		const now = 1_000_000;
+		const budgets = {
+			a: { source: "native", observedAt: now, remainingPercent: 80 },
+		} as const;
+		expect(
+			balanceTools(
+				["b", "a"],
+				budgets,
+				testRoutingPolicy,
+				{ a: 3, b: 0 },
+				now,
+				true,
+			).executor,
+		).toBe("a");
+		expect(
+			balanceTools(
+				["a", "b"],
+				{ a: { ...budgets.a, remainingPercent: 0 } },
+				testRoutingPolicy,
+				{},
+				now,
+				true,
+			).executor,
+		).toBe("b");
+	});
 	it("backs off a provider whose quota is exhausted", () => {
 		const message =
 			"Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings to purchase on-demand usage or turn on auto-reload.";

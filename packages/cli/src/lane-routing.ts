@@ -1016,8 +1016,17 @@ export function executorBackoff(
 	// message states no exact reset — only a bare clock time, or none — a
 	// first failure's wait ends at the soonest window reset the last reading
 	// reported, or about an hour when no reading names one.
+	// An exhausted quota stays exhausted until its stated reset, so a bare
+	// clock time counts in full there.
+	const exhausted =
+		/quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|insufficient (?:balance|credits?|funds)/i.test(
+			message,
+		);
 	const singleWait =
-		consecutiveLimits === 1 && !stated.exact && !(retryMs > 0)
+		consecutiveLimits === 1 &&
+		!stated.exact &&
+		!(exhausted && toolWait > 0) &&
+		!(retryMs > 0)
 			? Math.min(nextWindowReset(previous, now) ?? Infinity, 60 * 60_000)
 			: Number.POSITIVE_INFINITY;
 	const duration = Math.min(
@@ -1192,12 +1201,24 @@ export function balanceTools<T extends string>(
 		};
 	});
 	const measured = resources.filter((row) => row.remainingPercent !== null);
-	const unknownWeight = measured.length
-		? Math.min(...measured.map((row) => row.remainingPercent!))
-		: 100;
-	const eligible = includeUnknown ? resources : measured;
+	const headroom = measured.filter((row) => row.remainingPercent! > 0);
+	// A route with a reading and room left wins over one nobody has measured.
+	// Unmeasured routes only stand in when no measured route has room: then
+	// they count in full, and the exhausted measured ones sit out.
+	const eligible = !includeUnknown
+		? measured
+		: headroom.length
+			? measured
+			: resources.filter((row) => row.remainingPercent === null);
 	const weight = (row: (typeof resources)[number]) =>
-		row.remainingPercent ?? unknownWeight;
+		row.remainingPercent ?? 100;
+	if (includeUnknown && eligible.length === 1 && weight(eligible[0]!) > 0)
+		return {
+			executor: eligible[0]!.executor,
+			weighted: true,
+			resources,
+			reason: `Provider balance chose ${eligible[0]!.executor}: the only route with a usage reading and room left.`,
+		};
 	if (eligible.length < 2 || !eligible.some((row) => weight(row) > 0))
 		return {
 			executor: executors[0]!,

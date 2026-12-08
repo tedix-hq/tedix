@@ -1,6 +1,11 @@
 import { sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonType } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonRead,
+	jsonType,
+} from "../../core-store/dialect";
 import {
 	workItems as d1WorkItems,
 	type WorkItem,
@@ -25,13 +30,23 @@ export function laneDispatchHasNoSettledResult(db: object) {
 	)`}`;
 }
 
+/**
+ * A provider's exhausted quota refused the run before the Work was tried. The
+ * runner marks that Attempt's routing; it spends no retry allowance and starts
+ * no retry delay, so the Work restarts at once on another provider.
+ */
+function notQuotaRefusal(db: object) {
+	return sql`coalesce(${jsonRead(db, sql`failure.metadata`, ["routing", "capacityRefused"], "boolean")}, ${booleanValue(db, false)}) = ${booleanValue(db, false)}`;
+}
+
 export function laneAgentFailures(db: object) {
 	const items = coreTable(db, d1WorkItems);
 	return sql<number>`${sql`(SELECT count(*) FROM work_attempts AS failure
 		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
 		AND failure.outcome = 'failed'
 		AND ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")} = ${items.version}
-		AND ${jsonRead(db, sql`failure.metadata`, ["failureSource"])} = 'agent')`}`;
+		AND ${jsonRead(db, sql`failure.metadata`, ["failureSource"])} = 'agent'
+		AND ${notQuotaRefusal(db)})`}`;
 }
 
 export function laneRetryGrants(db: object) {
@@ -54,6 +69,7 @@ function laneNoProgressAttempts(db: object, now?: string) {
 			AND admission.org_id = failure.org_id AND admission.work_item_id = failure.work_item_id
 		WHERE failure.org_id = ${items.orgId} AND failure.work_item_id = ${items.id}
 		AND failure.executor_type = 'external_agent'
+		AND ${notQuotaRefusal(db)}
 		AND coalesce(admission.work_item_version, ${jsonRead(db, sql`failure.metadata`, ["dispatchVersion"], "number")}) = ${items.version}
 		AND (failure.outcome IN ('failed', 'rejected', 'expired')
 			${now ? sql`OR (failure.outcome IS NULL AND failure.expires_at <= ${now})` : sql.empty()})`;
