@@ -782,11 +782,11 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			criteria: {
 				"codex-example-low": "Codex for focused TypeScript changes",
 				"claudeagent-frontier-high":
-					"thread-host with claudeAgent/frontier at high effort: Native threads",
+					"thread-host frontier high, general coding",
 				"claudeagent-alternate-high":
-					"thread-host with claudeAgent/alternate at high effort: Native threads",
+					"thread-host alternate high, general coding",
 				"claudeagent-baseline-high":
-					"thread-host with claudeAgent/baseline at high effort: Native threads",
+					"thread-host baseline high, general coding",
 			},
 		},
 	});

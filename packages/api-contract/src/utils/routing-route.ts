@@ -14,9 +14,43 @@ const STALE_NOTE =
 	/\b(until|renews?|plan|quota|allowance|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{4}-\d{2}-\d{2}|prefer)\b/i;
 
 /**
+ * What each thread-host model family is good at. Thread-host routes share one
+ * tool, so the tool's strengths text cannot tell them apart; the route's own
+ * model and effort decide its line. The first matching entry wins.
+ */
+const THREAD_HOST_MODEL_FIT: { matches: RegExp; fit: string }[] = [
+	{
+		matches: /(^|\/)claude-opus/,
+		fit: "hard or risky changes across several areas, design-heavy work, tricky debugging",
+	},
+	{
+		matches: /(^|\/)claude-sonnet/,
+		fit: "general coding in one or two areas, tests, API handlers and screens",
+	},
+	{
+		matches: /(^|\/)claude-haiku/,
+		fit: "small edits, wording, docs and simple read-only checks",
+	},
+	{
+		matches: /(^|\/)claude-fable/,
+		fit: "large, long-running changes that need deep reasoning across the codebase",
+	},
+	{
+		matches: /(^|\/)azure\/gpt-6\.2-sol$/,
+		fit: "bounded fixes and general coding on Azure credits",
+	},
+	{
+		matches: /(^|\/)azure\/(gpt-6\.2-astra|gpt-6-luna)$/,
+		fit: "quick, small, low-risk edits and checks on Azure credits",
+	},
+];
+
+/**
  * One short, current "use when" line for a route: harness, model, effort and
- * what it is good at. Dated or plan-status sentences in the strengths text
- * are dropped; only the first plain clause is kept. An owner override wins.
+ * what it is good at. Thread-host routes use their model family's line, or
+ * "general coding" for an unknown model. Other routes keep the first plain
+ * clause of the tool's strengths, dropping dated or plan-status sentences.
+ * An owner override wins.
  */
 export function describeOfferedRoute(
 	route: { tool: string; model: string | null; effort: string | null },
@@ -31,11 +65,16 @@ export function describeOfferedRoute(
 	]
 		.filter(Boolean)
 		.join(" ");
-	const gist = strengths
-		.replace(/\s+/g, " ")
-		.split(/(?<=[.!?;])\s+/)
-		.map((part) => part.trim().replace(/[.!?;]+$/, ""))
-		.find((part) => part && !STALE_NOTE.test(part));
+	const gist =
+		route.tool === "thread-host"
+			? (THREAD_HOST_MODEL_FIT.find(({ matches }) =>
+					matches.test(route.model ?? ""),
+				)?.fit ?? "general coding")
+			: strengths
+					.replace(/\s+/g, " ")
+					.split(/(?<=[.!?;])\s+/)
+					.map((part) => part.trim().replace(/[.!?;]+$/, ""))
+					.find((part) => part && !STALE_NOTE.test(part));
 	const line = gist ? `${head}, ${gist}` : head;
 	return line.length > ROUTE_LINE_MAX
 		? `${line.slice(0, ROUTE_LINE_MAX - 1).trimEnd()}…`
