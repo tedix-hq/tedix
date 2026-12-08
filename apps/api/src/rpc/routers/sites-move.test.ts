@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	getAppsByOrganization: vi.fn(),
 	createApp: vi.fn(),
 	deleteApp: vi.fn(),
-	updateApp: vi.fn(),
+	upsertCmsGatewayMember: vi.fn(),
 	getOrganizationById: vi.fn(),
 	getOrganizationFeatures: vi.fn(),
 	getGateways: vi.fn(),
@@ -29,7 +29,7 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
 	createApp: mocks.createApp,
 	deleteApp: mocks.deleteApp,
-	updateApp: mocks.updateApp,
+	upsertCmsGatewayMember: mocks.upsertCmsGatewayMember,
 }));
 const CMS_APP = { id: "77777777-7777-4777-8777-777777777777", slug: "cms" };
 vi.mock("@tedix/db/queries/aggregate-app-links", async (importOriginal) => ({
@@ -94,16 +94,6 @@ const targetGateway = {
 	id: "gateway-target",
 	organizationId: TARGET,
 	slug: "target-unified",
-	metadata: {
-		mcpConfig: {
-			aggregateApps: [
-				{ appId: "other", slug: "other-app" },
-				// A link the target already held to the app about to be deleted.
-				{ appId: oldApp.id, slug: oldApp.slug, prefix: "cms_blog" },
-				{ appId: "duplicate", slug: oldApp.slug },
-			],
-		},
-	},
 };
 const input = {
 	siteId: site.id,
@@ -156,6 +146,7 @@ beforeEach(() => {
 	mocks.listSites.mockResolvedValue([]);
 	mocks.setAuthoringApp.mockResolvedValue(true);
 	mocks.createApp.mockResolvedValue(newApp);
+	mocks.upsertCmsGatewayMember.mockResolvedValue([{ id: targetGateway.id }]);
 	mocks.getGateways.mockResolvedValue(
 		new Map([[TARGET, { slug: targetGateway.slug, customMcpDomain: null }]]),
 	);
@@ -195,18 +186,17 @@ describe("moveCms", () => {
 			{},
 			{ id: site.id, organizationId: TARGET, authoringAppId: newApp.id },
 		);
-		expect(mocks.updateApp).toHaveBeenCalledOnce();
-		expect(
-			mocks.updateApp.mock.calls[0]?.[2].metadata.mcpConfig.aggregateApps,
-		).toEqual([
-			{ appId: "other", slug: "other-app" },
+		expect(mocks.upsertCmsGatewayMember).toHaveBeenCalledWith(
+			{},
+			TARGET,
+			targetGateway.id,
 			{
 				connectionLabel: "acme",
 				appId: newApp.id,
 				slug: newApp.slug,
-				prefix: "cms_blog",
+				prefix: "cms_acme",
 			},
-		]);
+		);
 		expect(mocks.purgeAggregate).toHaveBeenCalledOnce();
 		expect(mocks.audit).toHaveBeenCalledTimes(2);
 	});
@@ -220,7 +210,7 @@ describe("moveCms", () => {
 			authoringAppId: newApp.id,
 			gatewayLinked: false,
 		});
-		expect(mocks.updateApp).not.toHaveBeenCalled();
+		expect(mocks.upsertCmsGatewayMember).not.toHaveBeenCalled();
 		expect(mocks.moveSite).not.toHaveBeenCalled();
 		expect(mocks.deleteApp).not.toHaveBeenCalled();
 		expect(mocks.createApp).toHaveBeenCalledOnce();
@@ -248,23 +238,5 @@ describe("moveCms", () => {
 			code: "FORBIDDEN",
 		});
 		expect(mocks.moveSite).not.toHaveBeenCalled();
-	});
-
-	it("adds a prefixed gateway entry when the target had none", async () => {
-		siteStartsIn(SOURCE);
-		mocks.getAppBySlug.mockImplementation(async (_db: unknown, slug: string) =>
-			slug === targetGateway.slug ? { ...targetGateway, metadata: {} } : oldApp,
-		);
-		await client().moveCms(input);
-		expect(
-			mocks.updateApp.mock.calls[0]?.[2].metadata.mcpConfig.aggregateApps,
-		).toEqual([
-			{
-				appId: newApp.id,
-				slug: newApp.slug,
-				prefix: "cms_acme",
-				connectionLabel: "acme",
-			},
-		]);
 	});
 });

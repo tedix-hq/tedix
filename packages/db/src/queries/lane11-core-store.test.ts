@@ -16,6 +16,7 @@ import {
 	getAppBySlugWithTools,
 	getAppsBySlugsWithTools,
 	setAppGatewayMembership,
+	upsertCmsGatewayMember,
 } from "./app-records";
 import {
 	countAutoSyncBaseApps,
@@ -2289,6 +2290,63 @@ for (const store of stores) {
 			expect((await getAppById(db, "foreign-gateway"))?.metadata).toEqual(
 				initial,
 			);
+		});
+
+		it("keeps both CMS gateway links and their routing fields when written concurrently", async () => {
+			const table = coreTable(db, apps);
+			const gatewayId = "cms-gateway";
+			const marketing = {
+				appId: "marketing-app",
+				slug: "cms-acme-marketing",
+				connectionLabel: "acme-marketing",
+				prefix: "cms_acme_marketing",
+			};
+			const news = {
+				appId: "news-app",
+				slug: "cms-acme-news",
+				connectionLabel: "acme-news",
+				prefix: "cms_acme_news",
+			};
+			const existing = { appId: "mail", slug: "mail" };
+			const restrictions = { prefix: "cms_blog", toolIds: ["theme_deploy"] };
+			const toolScopes = { read: ["apps:read"] };
+			await db.insert(table).values({
+				id: gatewayId,
+				organizationId: "org",
+				slug: gatewayId,
+				name: "CMS Gateway",
+				metadata: {
+					custom: { keep: true },
+					mcpConfig: {
+						toolScopes,
+						aggregateApps: [
+							existing,
+							{ slug: marketing.slug },
+							{ appId: "old-marketing", slug: marketing.slug, ...restrictions },
+						],
+					},
+				},
+			});
+
+			expect(
+				await Promise.all([
+					upsertCmsGatewayMember(db, "org", gatewayId, marketing),
+					upsertCmsGatewayMember(db, "org", gatewayId, news),
+				]),
+			).toEqual([[{ id: gatewayId }], [{ id: gatewayId }]]);
+			const metadata = (await getAppById(db, gatewayId))?.metadata;
+			expect(metadata).toEqual({
+				custom: { keep: true },
+				mcpConfig: {
+					toolScopes,
+					aggregateApps: expect.arrayContaining([
+						existing,
+						{ ...marketing, ...restrictions },
+						news,
+					]),
+				},
+			});
+			expect(metadata?.mcpConfig?.aggregateApps).toHaveLength(3);
 		});
 
 		it("hydrates ordered tools with large candidate sets and faithful compact contract schemas", async () => {

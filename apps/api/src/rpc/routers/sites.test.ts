@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 	activateCmsSiteAfterMedia: vi.fn(),
 	getAppBySlug: vi.fn(),
 	createApp: vi.fn(),
-	updateApp: vi.fn(),
+	upsertCmsGatewayMember: vi.fn(),
 	getGateways: vi.fn(),
 	purgeDiscovery: vi.fn(),
 	purgeAggregate: vi.fn(),
@@ -133,7 +133,7 @@ vi.mock("@tedix/db/queries/cms-sites", () => ({
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/app-records")>()),
 	createApp: mocks.createApp,
-	updateApp: mocks.updateApp,
+	upsertCmsGatewayMember: mocks.upsertCmsGatewayMember,
 }));
 vi.mock("@tedix/db/queries/organization-members", () => ({
 	getOrganizationAggregatorGateways: mocks.getGateways,
@@ -1023,9 +1023,7 @@ describe("CMS site creation", () => {
 			appCreated = true;
 			return authoringApp;
 		});
-		mocks.updateApp.mockImplementation(async (_db, _id, patch) => {
-			gateway.metadata = patch.metadata;
-		});
+		mocks.upsertCmsGatewayMember.mockResolvedValue([{ id: gateway.id }]);
 		mocks.registerCmsSiteWithinQuota.mockResolvedValue({
 			...site,
 			status: "provisioning",
@@ -1088,15 +1086,17 @@ describe("CMS site creation", () => {
 		expect(retryMediaRequest.headers.get("X-Tedix-CMS-Media-Intent")).toBe(
 			"repair",
 		);
-		expect(gateway.metadata.mcpConfig.aggregateApps).toEqual([
-			{ slug: "existing", appId: "existing" },
+		expect(mocks.upsertCmsGatewayMember).toHaveBeenLastCalledWith(
+			expect.anything(),
+			organization.id,
+			gateway.id,
 			{
 				slug: authoringApp.slug,
 				appId: authoringApp.id,
 				connectionLabel: input.slug,
 				prefix: "cms_acme_marketing",
 			},
-		]);
+		);
 		expect(mocks.purgeDiscovery).toHaveBeenCalledWith(env, gateway.id, [
 			gateway,
 		]);

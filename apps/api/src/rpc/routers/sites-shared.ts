@@ -4,7 +4,7 @@ import { buildTedixMcpResourceUri } from "@tedix/auth/aih-audiences";
 import {
 	createApp,
 	getAppMetadataJson,
-	updateApp,
+	upsertCmsGatewayMember,
 } from "@tedix/db/queries/app-records";
 import {
 	aggregateAppEntryMatches,
@@ -17,7 +17,6 @@ import { getDocsSiteById } from "@tedix/db/queries/docs-sites/sites";
 import { getOrganizationAggregatorGateways } from "@tedix/db/queries/organization-members";
 import { purgeMcpAggregateCache } from "../../lib/mcp-subscriptions";
 import { purgeMcpDiscoveryCache } from "./app-discovery-cache";
-import { mergeAppMetadataPatch } from "./app-metadata";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import type { AppMetadata } from "@tedix/db/schema/apps";
 import { requireOrgId } from "../org-scope";
@@ -120,31 +119,22 @@ export async function linkCmsAuthoringGateway(
 	const found = gatewaySlug
 		? await getAppBySlug(context.db, gatewaySlug)
 		: null;
-	const gateway = found?.organizationId === organizationId ? found : null;
-	if (gateway) {
-		const link = aggregateAppLink(app);
-		const entries = aggregateEntries(gateway);
-		const same = entries.filter(
-			(entry) =>
-				aggregateAppEntryMatches(entry, link) || entry.slug === link.slug,
+	let gateway = null;
+	if (found?.organizationId === organizationId) {
+		const [updated] = await upsertCmsGatewayMember(
+			context.db,
+			organizationId,
+			found.id,
+			{
+				...aggregateAppLink(app),
+				connectionLabel: siteSlug,
+				prefix: `cms_${siteSlug.replaceAll("-", "_")}`,
+			},
 		);
-		const kept = same.find((entry) => entry.prefix) ?? same[0];
-		await updateApp(context.db, gateway.id, {
-			metadata: mergeAppMetadataPatch(getAppMetadataJson(gateway), {
-				mcpConfig: {
-					aggregateApps: [
-						...entries.filter((entry) => !same.includes(entry)),
-						{
-							...kept,
-							...link,
-							connectionLabel: siteSlug,
-							prefix: kept?.prefix || `cms_${siteSlug.replaceAll("-", "_")}`,
-						},
-					],
-				},
-			}),
-		});
-		await purgeMcpDiscoveryCache(context.env, gateway.id, [gateway]);
+		if (updated) {
+			gateway = found;
+			await purgeMcpDiscoveryCache(context.env, gateway.id, [gateway]);
+		}
 	}
 	await purgeMcpAggregateCache(context.env, "cms-authoring-gateway-linked");
 	return gateway;

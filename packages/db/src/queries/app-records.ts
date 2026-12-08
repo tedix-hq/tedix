@@ -38,6 +38,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbClient } from "../client";
+import type { DbQueryClient } from "../query-client";
 import type { AppMetadata, NewApp } from "../schema/apps";
 import { apps as schemaApps } from "../schema/apps";
 import {
@@ -1368,14 +1369,14 @@ function aggregateArrayRead(
 		: sql`coalesce(${value}, json('[]'))`;
 }
 
-function aggregateArrayRows(db: DbClient, array: SQL) {
+function aggregateArrayRows(db: DbQueryClient, array: SQL) {
 	return coreStore(db) === "postgres"
 		? sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${array}) = 'array' THEN ${array} ELSE '[]'::jsonb END) WITH ORDINALITY AS aggregate_entry(value, position)`
 		: sql`json_each(${array}) AS aggregate_entry`;
 }
 
 function aggregateArrayCollect(
-	db: DbClient,
+	db: DbQueryClient,
 	array: SQL,
 	where: SQL,
 	value?: SQL,
@@ -1395,6 +1396,50 @@ function aggregateArraySize(db: DbClient, array: SQL) {
 	return coreStore(db) === "postgres"
 		? sql`jsonb_array_length(${array})`
 		: sql`json_array_length(${array})`;
+}
+
+/** Replace stale CMS links for the same slug while retaining a configured prefix and restrictions. */
+export async function upsertCmsGatewayMember(
+	db: DbQueryClient,
+	organizationId: string,
+	gatewayId: string,
+	member: {
+		appId: string;
+		slug: string;
+		connectionLabel: string;
+		prefix: string;
+	},
+) {
+	const apps = coreTable(db, schemaApps);
+	const pg = coreStore(db) === "postgres";
+	const path = ["mcpConfig", "aggregateApps"];
+	const empty = pg ? sql`'[]'::jsonb` : sql`json('[]')`;
+	const members = sql`case when ${jsonType(db, apps.metadata, path)} = 'array' then ${jsonRead(db, apps.metadata, path, "json")} else ${empty} end`;
+	const value = sql`value`;
+	const matches = sql`coalesce(${jsonRead(db, value, ["appId"])} = ${member.appId} OR ${jsonRead(db, value, ["slug"])} = ${member.slug}, false)`;
+	const prefix = sql`nullif(${jsonRead(db, value, ["prefix"])}, '')`;
+	const position = pg ? sql`position` : sql`key`;
+	const fresh = pg
+		? sql`jsonb_build_object('appId', ${member.appId}::text, 'slug', ${member.slug}::text, 'connectionLabel', ${member.connectionLabel}::text, 'prefix', ${member.prefix}::text)`
+		: sql`json_object('appId', ${member.appId}, 'slug', ${member.slug}, 'connectionLabel', ${member.connectionLabel}, 'prefix', ${member.prefix})`;
+	const routingPrefix = sql`coalesce(${prefix}, ${member.prefix})`;
+	const stamped = pg
+		? sql`value || ${fresh} || jsonb_build_object('prefix', ${routingPrefix}::text)`
+		: sql`json_set(json_patch(value, ${fresh}), '$.prefix', ${routingPrefix})`;
+	const updated = sql`(select ${stamped} from ${aggregateArrayRows(db, members)} where ${matches} order by (${prefix} is not null) desc, ${position} limit 1)`;
+	const nextMember = sql`coalesce(${updated}, ${fresh})`;
+	const remaining = aggregateArrayCollect(db, members, sql`not ${matches}`);
+	const next = pg
+		? sql`${remaining} || jsonb_build_array(${nextMember})`
+		: sql`json_insert(${remaining}, '$[#]', json(${nextMember}))`;
+	const metadata = pg
+		? sql`jsonb_set(coalesce(${apps.metadata}, '{}'::jsonb), '{mcpConfig}', coalesce(nullif(${apps.metadata}->'mcpConfig', 'null'::jsonb), '{}'::jsonb) || jsonb_build_object('aggregateApps', ${next}))`
+		: sql`json_set(coalesce(${apps.metadata}, '{}'), '$.mcpConfig.aggregateApps', json(${next}))`;
+	return db
+		.update(apps)
+		.set({ metadata, updatedAt: new Date().toISOString() })
+		.where(and(eq(apps.id, gatewayId), eq(apps.organizationId, organizationId)))
+		.returning({ id: apps.id });
 }
 
 /**
