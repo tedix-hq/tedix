@@ -211,7 +211,7 @@ Handoff, in order:
 
 1. Database selects the cutoff and active writer. Confirm Wave 2A2's check has
    passed, logs have headroom, and capture the recovery point and build.
-2. Apply `0028_catalog_history.sql` through the guarded logs migration path on
+2. Apply `0029_catalog_history.sql` through the guarded logs migration path on
    the writer and every bound historical partition before deploying the readers.
    Verify the migration ledger and both `app_catalog_*` tables on each target.
 3. A platform admin calls `catalog.copyCompletedHistory` over direct RPC with
