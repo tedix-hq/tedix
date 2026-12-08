@@ -74,7 +74,7 @@ export interface OAuthUserContext {
 	clientId?: string;
 	scopes?: string[];
 	payload: JWTPayload;
-	/** Set only for AIH client-credentials tokens validated without `aud`. */
+	/** Set for validated AIH client-credentials tokens with a resource to measure. */
 	m2mAudience?: M2mAudienceAudit;
 }
 
@@ -407,25 +407,6 @@ export function resolveMcpExpectedAudience(options: {
 	return options.configuredAudience?.trim() || null;
 }
 
-/**
- * Descope AIH client-credentials tokens are bound to an exact AIH MCP server
- * through their signed issuer and registered client, but their `aud` claim is
- * the client/project pair rather than the public MCP resource URL. Human OAuth
- * tokens remain RFC 8707 URL-audience-bound.
- *
- * The decode here is deliberately untrusted: it can only choose which claim
- * shape the signature validator checks. The token is still validated below,
- * and the MCP edge subsequently resolves the signed client against this same
- * server id before granting any tedi or external-agent authority.
- */
-export function resolveMcpTokenValidationAudience(
-	options: AihClientCredentialsShapeOptions,
-): string | undefined {
-	return detectAihClientCredentialsIssuer(options)
-		? undefined
-		: options.expectedAudience;
-}
-
 type AihClientCredentialsShapeOptions = {
 	token: string;
 	projectId: string;
@@ -437,9 +418,10 @@ type AihClientCredentialsShapeOptions = {
 export type AihM2mIssuerShape = "legacy" | "current";
 
 /**
- * The untrusted shape test behind {@link resolveMcpTokenValidationAudience}:
- * the issuer form of an AIH client-credentials token for this server, or null
- * for every other token (human, federated, another server's).
+ * Classify the unverified token before the SDK normalizes its issuer.
+ * The edge validates the signature and checks the client registration
+ * separately. Only the current shape defers audience enforcement to the
+ * resource's machine audience policy.
  */
 function detectAihClientCredentialsIssuer(
 	options: AihClientCredentialsShapeOptions,
@@ -1521,20 +1503,18 @@ export async function validateAuth(
 			options?.toolScopes,
 		);
 
+		const m2mIssuerShape = detectAihClientCredentialsIssuer({
+			token,
+			projectId: env.DESCOPE_PROJECT_ID,
+			expectedAudience: options?.expectedAudience,
+			mcpServerId: options?.mcpServerId,
+		});
 		try {
-			const m2mIssuerShape = detectAihClientCredentialsIssuer({
-				token,
-				projectId: env.DESCOPE_PROJECT_ID,
-				expectedAudience: options?.expectedAudience,
-				mcpServerId: options?.mcpServerId,
-			});
 			const payload = await validateToken(token, {
 				projectId: env.DESCOPE_PROJECT_ID,
 				baseUrl: env.DESCOPE_BASE_URL,
-				// Unset only for AIH client-credentials tokens (see
-				// resolveMcpTokenValidationAudience); every other token is held to
-				// the exact resource here.
-				audience: m2mIssuerShape ? undefined : options?.expectedAudience,
+				audience:
+					m2mIssuerShape === "current" ? undefined : options?.expectedAudience,
 				allowTediJwt: true, // Tedi JWTs are valid callers on MCP endpoints
 				// Enforced `aud` is already measured per-token below for M2M; this
 				// adds the issuer-equality measurement to the same surface.
@@ -1543,8 +1523,7 @@ export async function validateAuth(
 					expected: [options?.expectedAudience ?? env.DESCOPE_PROJECT_ID],
 				},
 			});
-			// Measure, before enforcing, whether those M2M tokens already carry
-			// this resource. The edge records it once the signed client resolves.
+			// The edge records this before applying its machine audience policy.
 			const m2mAudience: M2mAudienceAudit | undefined =
 				m2mIssuerShape && options?.expectedAudience
 					? auditM2mTokenAudience(
@@ -1601,6 +1580,9 @@ export async function validateAuth(
 					error instanceof TokenValidationError
 						? error.code
 						: "validation_error",
+				...(m2mIssuerShape === "legacy"
+					? { unverifiedIssuerShape: m2mIssuerShape }
+					: {}),
 				...(requiredScopes ? { requiredScopes } : {}),
 				error,
 			});

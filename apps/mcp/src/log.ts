@@ -66,6 +66,8 @@ export type McpLogFields = {
 	hasClientId: boolean;
 	hasAuthorizedParty: boolean;
 	isTedi: boolean;
+	/** Bounded issuer shape on JWT validation failure; never the issuer itself. */
+	unverifiedIssuerShape: "legacy";
 	/** Per-request correlation ID shared with the analytics and audit planes. */
 	traceId: string;
 	/** MCP Task identifier and the execution it routes to; never task input. */

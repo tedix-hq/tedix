@@ -37,7 +37,6 @@ import {
 	resolveFreshExternalAgentAihAuthority,
 	resolveHumanMcpSelection,
 	resolveMcpExpectedAudience,
-	resolveMcpTokenValidationAudience,
 	shouldEnforceTenantMatchForOAuth,
 	validateAuth,
 	validateHumanMcpSelection,
@@ -1214,32 +1213,55 @@ describe("validateAuth audience enforcement", () => {
 		},
 	);
 
-	it("uses the signed AIH server issuer instead of a URL audience for M2M bearer tokens", async () => {
-		const payload = {
-			iss: "https://api.descope.com/v1/apps/agentic/project-id/server-id",
-			sub: "TPAclientRecord",
-			azp: "client-id",
-			aud: ["client-id", "project-id"],
-			iat: 1,
-			exp: 2,
-		};
-		const token = `eyJ.${encodePayload(payload)}.sig`;
-		validateTokenMock.mockResolvedValue(payload);
+	it.each([
+		{
+			label: "same-server issuer",
+			path: "v1/apps/agentic/project-id/server-id",
+		},
+		{
+			label: "other-server issuer",
+			path: "v1/apps/agentic/project-id/other-server",
+		},
+		{
+			label: "federated token",
+			path: "project-id",
+			tedixWorkloadFederation: true,
+		},
+	])(
+		"rejects a machine token with $label and no resource audience",
+		async ({ path, tedixWorkloadFederation }) => {
+			const payload = {
+				iss: `https://api.descope.com/${path}`,
+				sub: "TPAclientRecord",
+				azp: "client-id",
+				aud: ["client-id", "project-id"],
+				tedixWorkloadFederation,
+				iat: 1,
+				exp: 2,
+			};
+			const token = `eyJ.${encodePayload(payload)}.sig`;
+			validateTokenMock.mockRejectedValue(
+				new TokenValidationError(
+					"Audience mismatch",
+					"CLAIM_VALIDATION_FAILED",
+				),
+			);
 
-		await expect(
-			validateAuth(
+			const result = await validateAuth(
 				new Request("https://reference.mcp.tedix.dev/mcp", {
 					headers: { Authorization: `Bearer ${token}` },
 				}),
 				env,
 				{ expectedAudience, mcpServerId: "server-id" },
-			),
-		).resolves.toMatchObject({ type: "oauth", userId: "TPAclientRecord" });
-		expect(validateTokenMock).toHaveBeenCalledWith(
-			token,
-			expect.objectContaining({ audience: undefined }),
-		);
-	});
+			);
+			expect(result).toBeInstanceOf(Response);
+			expect((result as Response).status).toBe(401);
+			expect(validateTokenMock).toHaveBeenCalledWith(
+				token,
+				expect.objectContaining({ audience: expectedAudience }),
+			);
+		},
+	);
 
 	it.each([
 		{
@@ -1247,22 +1269,32 @@ describe("validateAuth audience enforcement", () => {
 			issuerShape: "current",
 			iss: "https://api.descope.com/project-id",
 			aud: [expectedAudience, "client-id"],
+			validationAudience: undefined,
+		},
+		{
+			outcome: "match",
+			issuerShape: "legacy",
+			iss: "https://api.descope.com/v1/apps/agentic/project-id/server-id",
+			aud: expectedAudience,
+			validationAudience: expectedAudience,
 		},
 		{
 			outcome: "mismatch",
-			issuerShape: "legacy",
-			iss: "https://api.descope.com/v1/apps/agentic/project-id/server-id",
+			issuerShape: "current",
+			iss: "https://api.descope.com/project-id",
 			aud: ["client-id", "project-id"],
+			validationAudience: undefined,
 		},
 		{
 			outcome: "missing",
 			issuerShape: "current",
 			iss: "https://api.descope.com/project-id",
 			aud: undefined,
+			validationAudience: undefined,
 		},
 	] as const)(
-		"accepts an M2M token unchanged and measures its audience: $outcome",
-		async ({ outcome, issuerShape, iss, aud }) => {
+		"records a $outcome audience for a validated $issuerShape M2M token",
+		async ({ outcome, issuerShape, iss, aud, validationAudience }) => {
 			const payload = {
 				iss,
 				sub: "TPAclientRecord",
@@ -1290,7 +1322,7 @@ describe("validateAuth audience enforcement", () => {
 			});
 			expect(validateTokenMock).toHaveBeenCalledWith(
 				token,
-				expect.objectContaining({ audience: undefined }),
+				expect.objectContaining({ audience: validationAudience }),
 			);
 		},
 	);
@@ -1576,60 +1608,6 @@ describe("decideM2mAudiencePolicy", () => {
 					now,
 				}),
 			).toEqual({ mode: "audit", reject: false });
-	});
-});
-
-describe("resolveMcpTokenValidationAudience", () => {
-	function token(payload: Record<string, unknown>): string {
-		const encoded = btoa(JSON.stringify(payload))
-			.replaceAll("+", "-")
-			.replaceAll("/", "_")
-			.replace(/=+$/, "");
-		return `eyJ.${encoded}.sig`;
-	}
-
-	it("keeps URL audience enforcement for a different AIH MCP server", () => {
-		expect(
-			resolveMcpTokenValidationAudience({
-				token: token({
-					iss: "https://api.descope.com/v1/apps/agentic/project-id/other-server",
-					azp: "client-id",
-				}),
-				projectId: "project-id",
-				expectedAudience: "https://tedix-unified.mcp.tedix.dev/mcp",
-				mcpServerId: "server-id",
-			}),
-		).toBe("https://tedix-unified.mcp.tedix.dev/mcp");
-	});
-
-	it("lets current Descope client-credentials tokens use signed client validation", () => {
-		expect(
-			resolveMcpTokenValidationAudience({
-				token: token({
-					iss: "https://api.descope.com/project-id",
-					azp: "client-id",
-					sub: "TPAclientRecord",
-					aud: ["client-id", "project-id"],
-				}),
-				projectId: "project-id",
-				expectedAudience: "https://tedix.mcp.tedix.dev/mcp",
-				mcpServerId: "server-id",
-			}),
-		).toBeUndefined();
-	});
-
-	it("keeps URL audience enforcement for human OAuth tokens", () => {
-		expect(
-			resolveMcpTokenValidationAudience({
-				token: token({
-					iss: "https://api.descope.com/v1/apps/agentic/project-id/server-id",
-					email: "operator@example.com",
-				}),
-				projectId: "project-id",
-				expectedAudience: "https://tedix-unified.mcp.tedix.dev/mcp",
-				mcpServerId: "server-id",
-			}),
-		).toBe("https://tedix-unified.mcp.tedix.dev/mcp");
 	});
 });
 
@@ -2890,17 +2868,6 @@ describe("federated workload session auth", () => {
 			resolveAihM2mClientScopeContext(env, payload, "resource"),
 		).rejects.toThrow();
 		expect(fetch).not.toHaveBeenCalled();
-	});
-	it("keeps exact audience enforcement even for legacy-shaped federated subjects", () => {
-		const token = `eyJ.${btoa(JSON.stringify({ ...payload, sub: "TPAshared" }))}.sig`;
-		expect(
-			resolveMcpTokenValidationAudience({
-				token,
-				projectId: "Ptest",
-				expectedAudience: "https://example.mcp.tedix.dev/mcp",
-				mcpServerId: "resource",
-			}),
-		).toBe("https://example.mcp.tedix.dev/mcp");
 	});
 });
 
