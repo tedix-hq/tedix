@@ -50,14 +50,34 @@ export async function addWorkItemRelation(
 		.limit(1);
 	if (!endpoints[0] || !target[0])
 		throw new Error("Both relation endpoints must exist in the organization");
-	const relation = (
+	const inserted = (
 		await db
 			.insert(relations)
 			.values({ ...params, metadata: params.metadata ?? {} })
+			.onConflictDoNothing()
 			.returning()
-	)[0]!;
-	await recordWorkRelationEdges(db, params.orgId, [relation]);
-	return relation;
+	)[0];
+	if (!inserted) {
+		// The same (from, to, type) relation already exists: return it unchanged.
+		const existing = (
+			await db
+				.select()
+				.from(relations)
+				.where(
+					and(
+						eq(relations.orgId, params.orgId),
+						eq(relations.fromWorkItemId, params.fromWorkItemId),
+						eq(relations.toWorkItemId, params.toWorkItemId),
+						eq(relations.relationType, params.relationType),
+					),
+				)
+				.limit(1)
+		)[0];
+		if (existing) return existing;
+		throw new Error("Work relation insert conflicted but no row was found");
+	}
+	await recordWorkRelationEdges(db, params.orgId, [inserted]);
+	return inserted;
 }
 
 export interface WorkItemDependencyRow {

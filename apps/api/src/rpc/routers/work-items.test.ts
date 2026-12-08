@@ -1529,6 +1529,19 @@ describe("Work Item router collaboration ledgers", () => {
 		).not.toThrow();
 		expect(listed.truncated).toBe(false);
 	});
+	it("returns the existing relation when the same relation is added twice", async () => {
+		const from = await client().create({ ...PURPOSE, title: "Dup from" });
+		const to = await client().create({ ...PURPOSE, title: "Dup to" });
+		const input = {
+			id: from.id,
+			toWorkItemId: to.id,
+			relationType: "references" as const,
+		};
+		const first = await client().addRelation(input);
+		const second = await client().addRelation(input);
+		expect(second.id).toBe(first.id);
+		expect((await client().listRelations({})).relations).toHaveLength(1);
+	});
 	it("deduplicates organization corroboration across API key rotations", async () => {
 		const created = await client().create({
 			...PURPOSE,
