@@ -119,6 +119,9 @@ import { scoreRoutingChoices } from "@tedix/api-contract/utils/routing-score";
 const projectId = "11111111-1111-4111-8111-111111111111";
 const dirs: string[] = [];
 const fixtureCleanup: Array<() => Promise<void>> = [];
+/** A runner's comparison request from every route, beside its real pick. */
+const shadowChoice = (args: string[]) =>
+	args[5] === "choose-tool" && JSON.parse(args.at(-1)!).shadow === true;
 afterEach(async () => {
 	await Promise.all(fixtureCleanup.splice(0).map((cleanup) => cleanup()));
 	for (const dir of dirs.splice(0))
@@ -7153,6 +7156,126 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it.each(["shadow", "all"] as const)(
+		"offers Clef routes from every rule in %s mode, frontier-only for important Work",
+		async (mode) => {
+			const f = fixture({ executor: "thread-host" });
+			const [routine, important] = f.items;
+			important!.priority = "high";
+			const route = (model: string) => ({
+				executor: "thread-host" as const,
+				model: `claudeAgent/${model}`,
+			});
+			const policy = structuredClone(testRoutingPolicy);
+			policy.explorationShare = 0;
+			policy.routeOffer = mode;
+			policy.rules = [
+				{
+					name: "hard",
+					tags: [],
+					sizes: [],
+					risks: ["critical"],
+					routes: [route("strong")],
+				},
+				{
+					name: "mechanical",
+					tags: ["docs"],
+					sizes: [],
+					risks: [],
+					routes: [route("light")],
+				},
+				{
+					name: "general",
+					tags: [],
+					sizes: [],
+					risks: [],
+					routes: [route("standard")],
+				},
+			];
+			const asked: Array<{ shadow: boolean; models: string[] }> = [];
+			const receipts: unknown[] = [];
+			const cli = f.deps.cli!;
+			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				const body = args[args.indexOf("--body") + 1];
+				if (args.includes("comment") && body?.includes("Runner choice: "))
+					receipts.push(JSON.parse(body.split("Runner choice: ")[1]!));
+				if (args[5] !== "choose-tool") return cli<T>(args, env);
+				const input = JSON.parse(args.at(-1)!);
+				const models = input.tools[0].menu.map(
+					(choice: { model: string }) => choice.model,
+				);
+				asked.push({ shadow: input.shadow === true, models });
+				return {
+					status: "ok",
+					executor: "thread-host",
+					model: "clef/score-v1",
+					selectedModel: models.includes("claudeAgent/light")
+						? "claudeAgent/light"
+						: models[0],
+					effort: null,
+					selectionConfidence: 0.9,
+					latencyMs: 1,
+				} as T;
+			};
+			const dispatcher = f.restart();
+			dispatcher["policy"] = policy;
+			dispatcher["availability"]["thread-host"] = {
+				available: true,
+				threadHost: {
+					environmentId: "example",
+					capabilities: [],
+					providers: [
+						{ id: "claudeAgent", available: true, headroom: () => 90 },
+					],
+				},
+			};
+			await dispatcher["chooseTool"](routine!);
+			await dispatcher["chooseTool"](important!);
+			const all = ["standard", "strong", "light"].map(
+				(m) => `claudeAgent/${m}`,
+			);
+			if (mode === "all") {
+				expect(asked).toEqual([
+					{ shadow: false, models: all },
+					{ shadow: false, models: ["claudeAgent/strong"] },
+				]);
+				expect(receipts).toEqual([
+					expect.not.objectContaining({ shadow: expect.anything() }),
+					expect.not.objectContaining({ shadow: expect.anything() }),
+				]);
+				return;
+			}
+			// The rules still decide; Clef's pick from every route is recorded.
+			expect(asked).toEqual([
+				{ shadow: false, models: ["claudeAgent/standard"] },
+				{ shadow: true, models: all },
+				{ shadow: false, models: ["claudeAgent/standard"] },
+				{ shadow: true, models: ["claudeAgent/strong"] },
+			]);
+			expect(receipts).toEqual([
+				expect.objectContaining({
+					selected: expect.objectContaining({ model: "claudeAgent/standard" }),
+					shadow: expect.objectContaining({
+						liveChoices: 1,
+						choices: 3,
+						agrees: false,
+						selected: {
+							executor: "thread-host",
+							model: "claudeAgent/light",
+							effort: null,
+						},
+					}),
+				}),
+				expect.objectContaining({
+					shadow: expect.objectContaining({
+						choices: 1,
+						selected: expect.objectContaining({ model: "claudeAgent/strong" }),
+					}),
+				}),
+			]);
+		},
+	);
+
 	it("reconsiders a quota-refused pick, skipping fast failures until their cooldown ends", async () => {
 		const f = fixture({ executor: "thread-host" });
 		const [work, next] = f.items;
@@ -7343,7 +7466,8 @@ describe("dispatcher admission", () => {
 		const base = deps.cli!;
 		const asked: Array<{ model?: string; tools: unknown[] }> = [];
 		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-			if (args[5] !== "choose-tool") return base<T>(args, env);
+			if (args[5] !== "choose-tool" || shadowChoice(args))
+				return base<T>(args, env);
 			const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 			const reply = replies[asked.length] ?? "valid";
 			asked.push(input);
@@ -7486,7 +7610,7 @@ describe("dispatcher admission", () => {
 			const cli = deps.cli!;
 			let asked = 0;
 			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] === "choose-tool") {
+				if (args[5] === "choose-tool" && !shadowChoice(args)) {
 					expect(JSON.parse(args.at(-1)!).tools).toEqual(
 						expect.arrayContaining([
 							expect.objectContaining({ executor: "codex", menu }),
@@ -7627,7 +7751,7 @@ describe("dispatcher admission", () => {
 			}));
 			const cli = deps.cli!;
 			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] === "choose-tool") {
+				if (args[5] === "choose-tool" && !shadowChoice(args)) {
 					const scoring = scoreRoutingChoices({
 						choices,
 						similar: choices.map((choice, index) => ({
@@ -7738,7 +7862,8 @@ describe("dispatcher admission", () => {
 			});
 			const base = deps.cli!;
 			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] !== "choose-tool") return base<T>(args, env);
+				if (args[5] !== "choose-tool" || shadowChoice(args))
+					return base<T>(args, env);
 				const { tools } = JSON.parse(args.at(-1)!);
 				const settings = tools.find(
 					(tool: { executor: string }) => tool.executor === "codex",
@@ -7813,7 +7938,7 @@ describe("dispatcher admission", () => {
 		let asked = 0;
 		const base = deps.cli!;
 		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-			if (args[5] === "choose-tool") asked++;
+			if (args[5] === "choose-tool" && !shadowChoice(args)) asked++;
 			return base<T>(args, env);
 		};
 		const dispatcher = restart();

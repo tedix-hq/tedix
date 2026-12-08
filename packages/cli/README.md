@@ -62,8 +62,16 @@ frontier. Routine Work whose last Attempt failed moves up one step (higher
 effort or a stronger tier). The task comment names the expected success, the
 bar and the cost Clef weighed.
 
-Routing rules define eligible routes and permissions. If no measured choice
-clears the success floor, Clef takes the best-scored measured choice and records
+Set `routeOffer` in the routing policy to choose which routes Clef sees.
+With `"all"`, Clef sees every configured route that can run now, meaning the
+tool is signed in, has a free slot and still has allowance. Tags, size and
+risk only affect scoring. Important and critical Work still sees only the
+routes that the rule for critical Work lists, and a route keeps the limits
+from the rule that matches the Work. With `"rules"`, Clef sees only the first
+matching rule's routes. The default, `"shadow"`, picks from the rule's routes.
+It also asks Clef what it would pick from all routes and adds that answer
+under `shadow` in the "Runner choice" comment, so you can compare the two
+before you switch. If no measured choice clears the success floor, Clef takes the best-scored measured choice and records
 that it missed the floor. If Clef cannot pick, the runner asks Jev. An off-menu
 answer gets one retry with the same menu. If the runner still has no eligible
 pick, Work waits for a later pass. The task note and Attempt identify the decider.

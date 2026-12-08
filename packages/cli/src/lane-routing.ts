@@ -1266,6 +1266,63 @@ export function ruleFor(
 	);
 }
 
+type PolicyRoute = RoutingPolicy["rules"][number]["routes"][number];
+
+/** One configured route's settings, ignoring which rule lists it. */
+export function routeKey(route: PolicyRoute) {
+	return JSON.stringify([
+		route.executor,
+		route.model ?? null,
+		route.tier ?? null,
+		route.effort ?? null,
+		route.options ?? null,
+	]);
+}
+
+/**
+ * Which routes the runner offers Clef. `rules` offers only the first matching
+ * rule's routes; `all` offers every configured route; `shadow` (the default)
+ * runs on `rules` and records what Clef would pick from `all`.
+ */
+export function routeOffer(policy: Pick<RoutingPolicy, "routeOffer">) {
+	return policy.routeOffer ?? "shadow";
+}
+
+/**
+ * Every configured route, so tags, size and risk do not limit which routes
+ * Work can use. The Work's own rule comes first: for a route several rules
+ * list, that rule's copy and its limits apply, and the result keeps its name.
+ */
+export function routePool(
+	work: RoutingWork,
+	policy: RoutingPolicy,
+	now = Date.now(),
+): RoutingPolicy["rules"][number] {
+	const rule = ruleFor(work, policy, now);
+	const seen = new Set<string>();
+	const routes = [rule, ...policy.rules.filter((row) => row !== rule)]
+		.flatMap((row) => row.routes)
+		.filter((route) => {
+			const key = routeKey(route);
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		});
+	return { ...rule, routes };
+}
+
+/**
+ * Routes the policy reserves for critical Work. Important and critical Work
+ * runs only on these when routes come from the whole pool.
+ */
+export function frontierRouteKeys(policy: RoutingPolicy, now = Date.now()) {
+	return new Set(
+		ruleFor({ risk: "critical", priority: "urgent" }, policy, now).routes.map(
+			routeKey,
+		),
+	);
+}
+
 export interface StatedReset {
 	/** The time the tool's own limit message names, if any. */
 	at: number | undefined;
@@ -1407,9 +1464,14 @@ export function routeLocalWork(
 			capacityRefused?: boolean;
 			environmentFailure?: boolean;
 		};
+		/** `all` draws routes from every rule instead of the matching one. */
+		offer?: "rules" | "all";
 	},
 ) {
-	const rule = ruleFor(work, policy, now);
+	const rule =
+		options?.offer === "all"
+			? routePool(work, policy, now)
+			: ruleFor(work, policy, now);
 	const difficulty = taskDifficulty(work);
 	const executorKind = work.required?.executor ?? work.executor;
 	const configuredTiers = rule.routes.some((route) => route.tier);

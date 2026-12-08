@@ -941,6 +941,12 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.describe(
 			"The Work Item being routed: its routing mode pin, or its project's, applies before the organization's",
 		),
+	shadow: z
+		.boolean()
+		.optional()
+		.describe(
+			"Score a comparison offer only: Clef answers, Jev is not asked and no routing decision is recorded",
+		),
 });
 export type ChooseWorkToolInput = z.infer<typeof ChooseWorkToolInputSchema>;
 

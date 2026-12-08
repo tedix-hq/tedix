@@ -857,6 +857,17 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			scoring: { importance: "important", frontierFloor: true },
 		});
 	}
+	// A runner's shadow comparison is scored by Clef only and not recorded.
+	expect(
+		await client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "scorecard-work",
+			workKind: "coding",
+			tools,
+			model: "typesafe/jev",
+			shadow: true,
+		}),
+	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
 	expect(decisions).toHaveLength(10);

@@ -14,6 +14,7 @@ import {
 	resumeThenFresh,
 	LocalExecutorCapacityError,
 	balanceTools,
+	routePool,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 
@@ -362,6 +363,21 @@ describe("local capability routing", () => {
 		expect(route.executor).toBe("devin");
 		expect(route.rule).toBe("hard");
 		expect(route.model).toBe("small-devin");
+	});
+	it("pools every rule's routes, keeping the Work's own rule's copy and limits first", () => {
+		const policy = structuredClone(testRoutingPolicy);
+		const shared = { executor: "codex" as const, model: "shared-example" };
+		policy.rules[1]!.routes.push({ ...shared, limits: { maxTurns: 5 } });
+		policy.rules[2]!.routes.unshift({ ...shared, limits: { maxTurns: 50 } });
+		const pool = routePool({ tags: ["mechanical"] }, policy);
+		expect(pool.name).toBe("mechanical");
+		expect(pool.routes.slice(0, 5)).toEqual(policy.rules[1]!.routes);
+		expect(pool.routes.filter((route) => route.model === shared.model)).toEqual(
+			[{ ...shared, limits: { maxTurns: 5 } }],
+		);
+		expect(pool.routes).toHaveLength(
+			new Set(policy.rules.flatMap((rule) => rule.routes)).size - 1,
+		);
 	});
 	it("uses free SWE-2.1 when no rule routes the pinned Devin executor", () => {
 		const policy = structuredClone(testRoutingPolicy);

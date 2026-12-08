@@ -692,6 +692,8 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		routingMode,
 		workLabels,
 	});
+	// A shadow comparison is recorded by the runner beside its real pick.
+	if (input.shadow) return { ...answer, routingMode };
 	try {
 		await insertRoutingDecision(context.db, {
 			id: crypto.randomUUID(),
@@ -960,7 +962,7 @@ async function decideTool(
 		risk: stricterLabel(RISK_RANK, input.riskLevel, workLabels?.risk),
 		lastFailure,
 	});
-	const askingJev = input.model === JEV_PICK_MODEL;
+	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
 	const decider = askingJev ? "Jev" : "Clef";
 	const model = askingJev ? JEV_PICK_MODEL : SCORED_PICK_MODEL;
 	let picked = scoring.chosen;

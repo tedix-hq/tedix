@@ -360,6 +360,13 @@ const routingPolicyFields = z.strictObject({
 		.optional(),
 	/** Legacy setting accepted for stored policies. Clef and Jev pick eligible routes. */
 	decide: z.enum(["clef", "rules"]).optional(),
+	/**
+	 * Which routes runners offer Clef. `rules`: the first matching rule's
+	 * routes. `all`: every configured route that can run now; tags, size and
+	 * risk count only as scoring features. `shadow` (default): run on `rules`
+	 * and record Clef's pick from `all` beside it for comparison.
+	 */
+	routeOffer: z.enum(["rules", "shadow", "all"]).optional(),
 	/** Each tool's strengths in the owner's words, offered to Clef. */
 	tools: z
 		.partialRecord(

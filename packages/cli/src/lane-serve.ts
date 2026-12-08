@@ -142,7 +142,11 @@ import {
 	localExecutors,
 	parseRoutingPolicy,
 	readRoutingPolicy,
+	frontierRouteKeys,
+	routeKey,
 	routeLocalWork,
+	routeOffer,
+	routePool,
 	ruleFor,
 	taskDifficulty,
 	executorBackoff,
@@ -1150,6 +1154,26 @@ const HELD_ITEM_RECHECK_MS = 5 * 60_000;
 const COOLDOWN_WAKE_JITTER_MS = 5_000;
 /** A deferred wait with no declared recheck time is revisited after this delay. */
 const DEFERRED_RETRY_MS = 60 * 60_000;
+/**
+ * What Clef would pick if offered every route that can run now, recorded on
+ * the Runner choice beside the live pick from the rules while the runner
+ * policy's routeOffer is "shadow".
+ */
+type RoutingShadow = {
+	offer: "all";
+	/** Choices the rules offered, and choices from every route. */
+	liveChoices: number;
+	choices: number;
+	sameOffer: boolean;
+	agrees: boolean;
+	status?: "ok" | "unavailable" | "failed";
+	selected?: {
+		executor: LocalExecutor;
+		model: string | null;
+		effort: string | null;
+	} | null;
+	reason?: string;
+};
 /**
  * Below this much free disk under the dispatcher directory no new Work is
  * admitted; a lane checkout with dependencies takes about 2.5 GB.
@@ -7917,6 +7941,7 @@ export class LaneDispatcher {
 			paceFallbackMenu?: readonly RunnerModelChoice[];
 			retry?: ReturnType<typeof failedRoute>;
 			load?: Record<LocalExecutor, ToolLoad>;
+			offer?: "rules" | "all";
 		},
 	) {
 		const metadata = item.metadata ?? {};
@@ -8003,6 +8028,10 @@ export class LaneDispatcher {
 				modelChoice: options?.modelChoice,
 				paceFallbackMenu: options?.paceFallbackMenu,
 				retry: options?.retry,
+				// Auto Work routed here without Clef keeps its rule's routes.
+				offer:
+					options?.offer ??
+					(executor === "any-local" ? "rules" : this.liveOffer(policy)),
 				attemptSamples: (executor, model) =>
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				creditDailySpendUsd: this.creditDailySpendUsd,
@@ -8362,19 +8391,36 @@ export class LaneDispatcher {
 		);
 	}
 
-	private routingRule(item: DispatchItem, policy: RoutingPolicy) {
+	private routingWork(item: DispatchItem) {
 		const { tags, size } = item.metadata ?? {};
-		return ruleFor(
-			{
-				...routingLabels(item),
-				tags: Array.isArray(tags)
-					? tags.filter((tag): tag is string => typeof tag === "string")
-					: [],
-				size: typeof size === "string" ? size : undefined,
-				deadline: item.deadline ?? item.dueDate ?? undefined,
-			},
-			policy,
-		);
+		return {
+			...routingLabels(item),
+			tags: Array.isArray(tags)
+				? tags.filter((tag): tag is string => typeof tag === "string")
+				: [],
+			size: typeof size === "string" ? size : undefined,
+			deadline: item.deadline ?? item.dueDate ?? undefined,
+		};
+	}
+
+	private routingRule(item: DispatchItem, policy: RoutingPolicy) {
+		return ruleFor(this.routingWork(item), policy);
+	}
+
+	/** The routes a pick may come from: the matching rule's, or all. */
+	private routingRoutes(
+		item: DispatchItem,
+		policy: RoutingPolicy,
+		offer: "rules" | "all",
+	) {
+		return offer === "all"
+			? routePool(this.routingWork(item), policy).routes
+			: this.routingRule(item, policy).routes;
+	}
+
+	/** The offer real picks use; shadow mode runs on the rules. */
+	private liveOffer(policy = this.policy): "rules" | "all" {
+		return routeOffer(policy) === "all" ? "all" : "rules";
 	}
 
 	private routeMenuChoice(
@@ -8384,6 +8430,7 @@ export class LaneDispatcher {
 		policy: RoutingPolicy,
 		paceFallbackMenu?: readonly RunnerModelChoice[],
 		load?: Record<LocalExecutor, ToolLoad>,
+		offer = this.liveOffer(policy),
 	) {
 		if (
 			agentTraits(executor).requiresPolicyWorkspaceModel &&
@@ -8398,6 +8445,7 @@ export class LaneDispatcher {
 				modelChoice,
 				paceFallbackMenu,
 				load,
+				offer,
 			});
 			return route.executor === executor ? route : undefined;
 		} catch {
@@ -8410,10 +8458,14 @@ export class LaneDispatcher {
 		policy: RoutingPolicy,
 		executor: LocalExecutor,
 		frontierFloor: boolean,
+		offer = this.liveOffer(policy),
 	) {
+		// From all routes, untiered routes are frontier when the policy lists
+		// them for critical Work; important Work is offered only those.
+		const frontier = offer === "all" ? frontierRouteKeys(policy) : undefined;
 		const menu =
 			policy.tools?.[executor]?.menu ??
-			this.routingRule(item, policy).routes.flatMap(
+			this.routingRoutes(item, policy, offer).flatMap(
 				(route): RunnerModelChoice[] =>
 					route.executor === executor && route.model
 						? [
@@ -8423,7 +8475,10 @@ export class LaneDispatcher {
 									options: route.options,
 									difficulty: route.tier,
 									// Untiered rules list exact eligible models for their Work.
-									...(!route.tier && frontierFloor ? { frontier: true } : {}),
+									...(!route.tier &&
+									(frontier ? frontier.has(routeKey(route)) : frontierFloor)
+										? { frontier: true }
+										: {}),
 								},
 							]
 						: [],
@@ -8554,10 +8609,6 @@ export class LaneDispatcher {
 			deadline: item.deadline ?? item.dueDate ?? undefined,
 		};
 		const difficulty = taskDifficulty(labels);
-		const rule = this.routingRule(item, this.policy);
-		const eligibleExecutors = new Set(
-			rule.routes.map((route) => route.executor),
-		);
 		const now = Date.now();
 		const load = this.toolLoad(now);
 		// Clef sees every eligible tier of each menu. High or urgent
@@ -8565,17 +8616,6 @@ export class LaneDispatcher {
 		// only; a tool without a menu has no known model and is not offered
 		// for it.
 		const frontierFloor = needsFrontier(routingImportance(routingLabels(item)));
-		const menus = new Map<
-			LocalExecutor,
-			readonly (RunnerModelChoice | undefined)[]
-		>();
-		const pacePressure = new Map<LocalExecutor, number[]>();
-		const providerCapacity = new Map<
-			LocalExecutor,
-			(NonNullable<
-				ReturnType<typeof routeLocalWork>["providerCapacity"]
-			> | null)[]
-		>();
 		const pressure = ({
 			pace,
 			creditPace,
@@ -8588,74 +8628,136 @@ export class LaneDispatcher {
 							Math.max(0, (pace.usedPercent / pace.allowedPercent - 0.7) / 0.3),
 						)
 					: 0;
-		for (const executor of new Set(eligible)) {
-			if (keepsItsTool(item) && executor !== from) continue;
-			if (!eligibleExecutors.has(executor) && executor !== from) continue;
-			const tool = this.policy.tools?.[executor];
-			if (!this.hasToolCapacity(executor, load, now)) continue;
-			const floorMenu = this.clefMenu(
-				item,
-				this.policy,
-				executor,
-				frontierFloor,
+		/** The routes that can run now, from the matching rule or every rule. */
+		const buildOffer = (offer: "rules" | "all") => {
+			const eligibleExecutors = new Set(
+				this.routingRoutes(item, this.policy, offer).map(
+					(route) => route.executor,
+				),
 			);
-			const choices = new Map<
-				RunnerModelChoice,
-				ReturnType<typeof routeLocalWork>
+			const menus = new Map<
+				LocalExecutor,
+				readonly (RunnerModelChoice | undefined)[]
 			>();
-			for (const settings of floorMenu) {
-				const route = this.routeMenuChoice(
+			const pacePressure = new Map<LocalExecutor, number[]>();
+			const providerCapacity = new Map<
+				LocalExecutor,
+				(NonNullable<
+					ReturnType<typeof routeLocalWork>["providerCapacity"]
+				> | null)[]
+			>();
+			for (const executor of new Set(eligible)) {
+				if (keepsItsTool(item) && executor !== from) continue;
+				if (!eligibleExecutors.has(executor) && executor !== from) continue;
+				const tool = this.policy.tools?.[executor];
+				if (!this.hasToolCapacity(executor, load, now)) continue;
+				const floorMenu = this.clefMenu(
 					item,
-					executor,
-					settings,
 					this.policy,
-					floorMenu,
-					load,
+					executor,
+					frontierFloor,
+					offer,
 				);
-				if (route) choices.set(route.paceFallbackChoice ?? settings, route);
-			}
-			if (choices.size) {
-				menus.set(executor, [...choices.keys()]);
-				const routes = [...choices.values()];
-				const pressures = routes.map(pressure);
-				if (routes.some((route) => route.providerCapacity))
-					providerCapacity.set(
+				const choices = new Map<
+					RunnerModelChoice,
+					ReturnType<typeof routeLocalWork>
+				>();
+				for (const settings of floorMenu) {
+					const route = this.routeMenuChoice(
+						item,
 						executor,
-						routes.map((route) => route.providerCapacity ?? null),
+						settings,
+						this.policy,
+						floorMenu,
+						load,
+						offer,
 					);
-				if (pressures.some((value) => value > 0))
-					pacePressure.set(executor, pressures);
-			} else if (
-				!frontierFloor &&
-				!tool?.menu &&
-				!floorMenu.length &&
-				!agentTraits(executor).hostedMultiProvider
-			) {
-				const route = this.routeMenuChoice(
-					item,
-					executor,
-					undefined,
-					this.policy,
-					undefined,
-					load,
-				);
-				if (!route) continue;
-				menus.set(executor, [undefined]);
-				if (route.providerCapacity)
-					providerCapacity.set(executor, [route.providerCapacity]);
-				const value = pressure(route);
-				if (value > 0) pacePressure.set(executor, [value]);
+					if (route) choices.set(route.paceFallbackChoice ?? settings, route);
+				}
+				if (choices.size) {
+					menus.set(executor, [...choices.keys()]);
+					const routes = [...choices.values()];
+					const pressures = routes.map(pressure);
+					if (routes.some((route) => route.providerCapacity))
+						providerCapacity.set(
+							executor,
+							routes.map((route) => route.providerCapacity ?? null),
+						);
+					if (pressures.some((value) => value > 0))
+						pacePressure.set(executor, pressures);
+				} else if (
+					!frontierFloor &&
+					!tool?.menu &&
+					!floorMenu.length &&
+					!agentTraits(executor).hostedMultiProvider
+				) {
+					const route = this.routeMenuChoice(
+						item,
+						executor,
+						undefined,
+						this.policy,
+						undefined,
+						load,
+						offer,
+					);
+					if (!route) continue;
+					menus.set(executor, [undefined]);
+					if (route.providerCapacity)
+						providerCapacity.set(executor, [route.providerCapacity]);
+					const value = pressure(route);
+					if (value > 0) pacePressure.set(executor, [value]);
+				}
 			}
-		}
-		const offered = [...menus.keys()];
-		const candidates = [...menus].flatMap(([executor, menu]) =>
-			menu.map((settings) => ({ executor, settings })),
-		);
+			const offered = [...menus.keys()];
+			return {
+				offered,
+				candidates: [...menus].flatMap(([executor, menu]) =>
+					menu.map((settings) => ({ executor, settings })),
+				),
+				tools: offered.map((executor) => {
+					const budget = this.budgets[executor];
+					const toolLoad = load[executor];
+					return {
+						executor,
+						menu: menus.get(executor)?.[0] ? menus.get(executor) : undefined,
+						strengths:
+							this.policy.tools?.[executor]?.strengths ??
+							executorName(executor, this.policy),
+						examples: this.policy.tools?.[executor]?.examples ?? [],
+						load: {
+							running: toolLoad?.running ?? 0,
+							waiting: toolLoad?.waiting ?? 0,
+							allowanceLeftPercent:
+								budget?.remainingPercent !== undefined
+									? Math.max(0, Math.min(100, budget.remainingPercent))
+									: null,
+							resetsAt:
+								budget?.resetAt && budget.resetAt > now
+									? new Date(budget.resetAt).toISOString()
+									: null,
+							...(pacePressure.has(executor)
+								? { pacePressure: pacePressure.get(executor) }
+								: {}),
+							...(providerCapacity.has(executor)
+								? { providerCapacity: providerCapacity.get(executor) }
+								: {}),
+							recent: toolLoad?.recent.total ? toolLoad.recent : null,
+						},
+					};
+				}),
+			};
+		};
+		const live = buildOffer(this.liveOffer());
+		const { offered, candidates } = live;
 		if (candidates.length === 0) {
 			await this.noteAllAtLimits(item);
 			return null;
 		}
-		const ask = async (decider: "Clef" | "Jev") => {
+		const ask = async (
+			decider: "Clef" | "Jev",
+			tools = live.tools,
+			shadow = false,
+		) => {
 			try {
 				return await this.call<ChooseWorkToolResult>([
 					"work",
@@ -8674,62 +8776,37 @@ export class LaneDispatcher {
 									.filter((tag): tag is string => typeof tag === "string")
 									.slice(0, 20)
 							: [],
-						tools: offered.map((executor) => {
-							const budget = this.budgets[executor];
-							const toolLoad = load[executor];
-							return {
-								executor,
-								menu: menus.get(executor)?.[0]
-									? menus.get(executor)
-									: undefined,
-								strengths:
-									this.policy.tools?.[executor]?.strengths ??
-									executorName(executor, this.policy),
-								examples: this.policy.tools?.[executor]?.examples ?? [],
-								load: {
-									running: toolLoad?.running ?? 0,
-									waiting: toolLoad?.waiting ?? 0,
-									allowanceLeftPercent:
-										budget?.remainingPercent !== undefined
-											? Math.max(0, Math.min(100, budget.remainingPercent))
-											: null,
-									resetsAt:
-										budget?.resetAt && budget.resetAt > now
-											? new Date(budget.resetAt).toISOString()
-											: null,
-									...(pacePressure.has(executor)
-										? { pacePressure: pacePressure.get(executor) }
-										: {}),
-									...(providerCapacity.has(executor)
-										? { providerCapacity: providerCapacity.get(executor) }
-										: {}),
-									recent: toolLoad?.recent.total ? toolLoad.recent : null,
-								},
-							};
-						}),
+						tools,
 						...(decider === "Jev" ? { model: "typesafe/jev" } : {}),
+						...(shadow ? { shadow: true } : {}),
 					}),
 				]);
 			} catch (error) {
 				this.log(
 					"tool-choice",
 					item.id,
-					`${decider} request failed: ${String(error).slice(0, 120)}`,
+					`${shadow ? "Shadow " : ""}${decider} request failed: ${String(error).slice(0, 120)}`,
 				);
 				return undefined;
 			}
 		};
+		const matchIn = (
+			offer: typeof candidates,
+			answer: ChooseWorkToolResult | undefined,
+		) =>
+			answer?.status === "ok"
+				? offer.find(
+						({ executor, settings }) =>
+							executor === answer.executor &&
+							(settings
+								? settings.model === answer.selectedModel &&
+									(runnerChoiceEffort(settings) ?? null) === answer.effort
+								: answer.selectedModel === undefined &&
+									answer.effort === undefined),
+					)
+				: undefined;
 		const match = (answer: ChooseWorkToolResult | undefined) =>
-			answer?.status === "ok" &&
-			candidates.find(
-				({ executor, settings }) =>
-					executor === answer.executor &&
-					(settings
-						? settings.model === answer.selectedModel &&
-							(runnerChoiceEffort(settings) ?? null) === answer.effort
-						: answer.selectedModel === undefined &&
-							answer.effort === undefined),
-			);
+			matchIn(candidates, answer);
 		let decider: "Clef" | "Jev" = "Clef";
 		let answer = await ask(decider);
 		let target = match(answer);
@@ -8757,6 +8834,73 @@ export class LaneDispatcher {
 			);
 			return null;
 		}
+		const shadow =
+			routeOffer(this.policy) === "shadow"
+				? await (async (): Promise<RoutingShadow> => {
+						const all = buildOffer("all");
+						const keys = (offer: typeof candidates) =>
+							JSON.stringify(
+								offer
+									.map(({ executor, settings }) =>
+										JSON.stringify([
+											executor,
+											settings?.model ?? null,
+											settings ? (runnerChoiceEffort(settings) ?? null) : null,
+										]),
+									)
+									.sort(),
+							);
+						const base = {
+							offer: "all" as const,
+							liveChoices: candidates.length,
+							choices: all.candidates.length,
+						};
+						// The same offer gets the same pick; only a wider one is asked.
+						if (keys(all.candidates) === keys(candidates))
+							return { ...base, sameOffer: true, agrees: true };
+						const reply = all.candidates.length
+							? await ask("Clef", all.tools, true)
+							: undefined;
+						const picked = matchIn(all.candidates, reply);
+						const selected = picked
+							? {
+									executor: picked.executor,
+									model: picked.settings?.model ?? null,
+									effort: picked.settings
+										? (runnerChoiceEffort(picked.settings) ?? null)
+										: null,
+								}
+							: null;
+						return {
+							...base,
+							sameOffer: false,
+							status: reply?.status ?? "failed",
+							selected,
+							agrees:
+								!!picked &&
+								picked.executor === target!.executor &&
+								selected!.model === (target!.settings?.model ?? null) &&
+								selected!.effort ===
+									(target!.settings
+										? (runnerChoiceEffort(target!.settings) ?? null)
+										: null),
+							reason: (
+								(reply?.status === "ok" ? reply.reason : undefined) ??
+								reply?.scoring?.summary ??
+								reply?.reason ??
+								"Shadow request failed"
+							).slice(0, 300),
+						};
+					})()
+				: undefined;
+		if (shadow)
+			this.log(
+				"tool-choice-shadow",
+				item.id,
+				shadow.sameOffer
+					? `All routes offer the same ${shadow.choices} choices as the rules`
+					: `All routes offer ${shadow.choices} choices (rules: ${shadow.liveChoices}); Clef would pick ${shadow.selected ? `${shadow.selected.executor}${shadow.selected.model ? ` on ${shadow.selected.model}` : ""}` : "nothing"} (${shadow.agrees ? "same as" : "differs from"} the live pick)`,
+			);
 		decider = answer.decider ?? (answer.model.includes("jev") ? "Jev" : "Clef");
 		const { executor, settings } = target;
 		const name = `${executorName(executor, this.policy)}${settings ? ` on ${settings.model} at ${runnerChoiceEffort(settings) ?? "default"} effort` : ""}`;
@@ -8798,6 +8942,7 @@ export class LaneDispatcher {
 			offered,
 			selected: pick,
 			reason,
+			...(shadow ? { shadow } : {}),
 		};
 		await this.call([
 			"work",
@@ -8853,8 +8998,9 @@ export class LaneDispatcher {
 	 */
 	private async noteAllAtLimits(item: DispatchItem) {
 		const rule = this.routingRule(item, this.policy);
+		const offer = this.liveOffer();
 		const now = Date.now();
-		const tools = rule.routes.map((route) => ({
+		const tools = this.routingRoutes(item, this.policy, offer).map((route) => ({
 			executor: route.executor,
 			until: this.budgets[route.executor]?.backoffUntil ?? 0,
 		}));
@@ -8883,7 +9029,7 @@ export class LaneDispatcher {
 		writeFileSync(file, JSON.stringify([...this.limitNotes].slice(-500)), {
 			mode: 0o600,
 		});
-		const body = `All tools for this kind of task (the “${rule.name}” routing rule) are unavailable right now${
+		const body = `${offer === "all" ? "All configured tools" : `All tools for this kind of task (the “${rule.name}” routing rule)`} are unavailable right now${
 			next
 				? `; next back: ${executorName(next.executor, this.policy)} at ${backoffEta(next.until)}`
 				: ""
