@@ -69,6 +69,7 @@ import {
 	WORK_STATE_SCHEMA,
 	readSessionState,
 	recordSession,
+	extendResources,
 	releaseResources,
 	reserveResources,
 	revokeSession,
@@ -282,8 +283,18 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			const { heartbeatWorkItemAttempt } =
 				await import("@tedix/db/queries/work-items/attempts");
 			const attempt = await heartbeatWorkItemAttempt(db, input);
-			if (attempt.expiresAt)
+			if (attempt.expiresAt) {
+				const lease = readLease(sql, input.workItemId);
 				extendLease(sql, input.workItemId, input.attemptId, attempt.expiresAt);
+				// Reservations follow the lease: a live holder keeps counting.
+				if (lease?.attempt_id === input.attemptId)
+					extendResources(
+						sql,
+						input.workItemId,
+						lease.fence,
+						attempt.expiresAt,
+					);
+			}
 			return attempt;
 		});
 	}

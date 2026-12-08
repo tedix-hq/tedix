@@ -1022,6 +1022,64 @@ test("a competing reservation is fenced and settling frees the resource", async 
 	).toEqual({ ok: { reserved: 1 } });
 });
 
+test("a heartbeat keeps the reservation counting past its first expiry", async () => {
+	const owner = store(orgId);
+	await seedAttempt("hb-res", "hb-res-attempt", "2026-12-01T12:05:00.000Z");
+	const claimed = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "hb-res",
+		now,
+	});
+	if (!("ok" in claimed)) throw new Error("expected a claim");
+	const resources = [
+		{ poolId: "pool", resourceKey: "hb-device", quantity: 1, capacity: 1 },
+	];
+	await owner.pilotResourceReserve({
+		orgId,
+		workItemId: "hb-res",
+		fence: claimed.ok.fence,
+		resources,
+		now,
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	});
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "hb-res",
+		fence: claimed.ok.fence,
+		attemptId: "hb-res-attempt",
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	});
+	await owner.pilotAttemptHeartbeat({
+		orgId,
+		workItemId: "hb-res",
+		attemptId: "hb-res-attempt",
+		executor: { type: "external_agent", id: lease.executorId },
+		sessionId: lease.sessionId,
+		externalSessionKey: lease.externalSessionKey,
+		leaseTtlMs: 600_000,
+		heartbeatAt: "2026-12-01T12:04:30.000Z",
+	});
+	const later = "2026-12-01T12:10:00.000Z";
+	const rival = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "hb-rival",
+		now: later,
+	});
+	if (!("ok" in rival)) throw new Error("expected a claim");
+	expect(
+		await owner.pilotResourceReserve({
+			orgId,
+			workItemId: "hb-rival",
+			fence: rival.ok.fence,
+			resources,
+			now: later,
+			expiresAt: "2026-12-01T12:30:00.000Z",
+		}),
+	).toMatchObject({ error: { code: "NOT_READY" } });
+});
+
 test("session revocation outlives the store instance and ended sessions never reopen", async () => {
 	const owner = store(orgId);
 	const session = { orgId, principalId: "agent", sessionId: "revoked" };

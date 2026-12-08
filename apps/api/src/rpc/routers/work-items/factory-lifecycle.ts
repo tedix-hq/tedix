@@ -122,7 +122,10 @@ import {
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
-import { listWorkAdmissionResourceClaims } from "@tedix/db/queries/work-items/resources";
+import {
+	listWorkAdmissionResourceClaims,
+	releaseWorkAdmissionHolds,
+} from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import {
 	organizationAttemptPilot,
@@ -1190,7 +1193,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 						}),
 					)
 				: undefined;
-			let admission: Awaited<ReturnType<typeof admitWorkAttempt>>;
+			let admission: Awaited<ReturnType<typeof admitWorkAttempt>> | undefined;
 			let started: Awaited<ReturnType<typeof startWorkItemAttempt>>;
 			try {
 				admission =
@@ -1251,13 +1254,21 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 					startedAt,
 				});
 			} catch (error) {
-				// No Attempt exists, so give the claim back for the next caller.
-				if (pilot && claim)
+				// No Attempt exists, so give the claim back for the next caller, and
+				// the shared holds admission set aside with it.
+				if (pilot && claim) {
 					await pilot.organizationAttemptRelease({
 						orgId: workItem.orgId,
 						workItemId: workItem.id,
 						fence: claim.fence,
 					});
+					if (admission)
+						await releaseWorkAdmissionHolds(context.db, {
+							orgId: workItem.orgId,
+							admissionId: admission.id,
+							now: new Date().toISOString(),
+						}).catch(() => undefined);
+				}
 				throw error;
 			}
 			if (pilot && claim)

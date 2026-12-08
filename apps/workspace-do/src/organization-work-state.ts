@@ -85,6 +85,21 @@ export function reserveResources(
 	return input.resources.length;
 }
 
+/** Move a Work Item's reservations to the lease's new expiry, under its fence. */
+export function extendResources(
+	sql: SqlStorage,
+	workItemId: string,
+	fence: string,
+	expiresAt: string,
+) {
+	sql.exec(
+		"UPDATE resource_reservations SET expires_at = ? WHERE work_item_id = ? AND fence = ?",
+		expiresAt,
+		workItemId,
+		fence,
+	);
+}
+
 /** Drop a Work Item's reservations; with a fence, only that fence's rows. */
 export function releaseResources(
 	sql: SqlStorage,

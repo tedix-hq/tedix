@@ -9,6 +9,7 @@ import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
 import {
 	workResourcePools as d1WorkResourcePools,
+	workBudgetReservations as d1WorkBudgetReservations,
 	workResourceReservations as d1WorkResourceReservations,
 	type WorkResourcePool,
 } from "../../schema/work-factory";
@@ -126,6 +127,47 @@ export async function listWorkAdmissionResourceClaims(
 		quantity: row.quantity,
 		capacity: row.allocationMode === "exclusive" ? 1 : row.poolCapacity,
 	}));
+}
+/**
+ * Give back every active resource and budget hold one admission set aside,
+ * for a start that was abandoned before any Attempt used it.
+ */
+export async function releaseWorkAdmissionHolds(
+	db: DbQueryClient,
+	p: { orgId: string; admissionId: string; now: string },
+) {
+	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
+	const workBudgetReservations = coreTable(db, d1WorkBudgetReservations);
+	await db.batch([
+		db
+			.update(workResourceReservations)
+			.set({
+				state: "released",
+				settledAt: p.now,
+				version: sql`${workResourceReservations.version} + 1`,
+			})
+			.where(
+				and(
+					eq(workResourceReservations.orgId, p.orgId),
+					eq(workResourceReservations.admissionId, p.admissionId),
+					eq(workResourceReservations.state, "active"),
+				),
+			),
+		db
+			.update(workBudgetReservations)
+			.set({
+				state: "released",
+				settledAt: p.now,
+				version: sql`${workBudgetReservations.version} + 1`,
+			})
+			.where(
+				and(
+					eq(workBudgetReservations.orgId, p.orgId),
+					eq(workBudgetReservations.admissionId, p.admissionId),
+					eq(workBudgetReservations.state, "active"),
+				),
+			),
+	]);
 }
 export async function getWorkResourcePoolByKey(
 	db: DbQueryClient,

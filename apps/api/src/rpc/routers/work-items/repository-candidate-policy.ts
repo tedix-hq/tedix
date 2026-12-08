@@ -79,7 +79,12 @@ export async function candidateAccess(
 		: await getRecordedWorkItemAttempt(context.db, scope);
 	if (!attempt)
 		throw createError(ErrorCodes.NOT_FOUND, "Attempt not found for this Work");
-	await assertRepositoryCandidateAdmission(context.db, work, attempt);
+	await assertRepositoryCandidateAdmission(
+		context.db,
+		work,
+		attempt,
+		context.env,
+	);
 	return { work, attempt, fence };
 }
 
