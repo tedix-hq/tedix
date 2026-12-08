@@ -1895,6 +1895,7 @@ describe("workstation release route", () => {
 
 		expect(response.status).toBe(200);
 		expect(dbMocks.releaseWorkstationLease).toHaveBeenCalledWith(
+			env.API_SERVICE,
 			dbMocks.fakeDb,
 			bundle.workstationLease.id,
 			{
@@ -2185,6 +2186,7 @@ describe("workstation join route", () => {
 
 		expect(response.status).toBe(200);
 		expect(dbMocks.joinWorkstationLease).toHaveBeenCalledWith(
+			env.API_SERVICE,
 			dbMocks.fakeDb,
 			"wl_general_org-tedix_cto",
 			[

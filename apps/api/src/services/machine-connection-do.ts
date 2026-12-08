@@ -41,7 +41,12 @@ type Attachment = MachineConnectionIdentity & {
 /** The one connection that may answer for the machine right now. */
 type ConnectionLease = { epoch: number; reporterId: string; openedAt: number };
 /** An answer already stored for a reporter, kept so a resend is acknowledged, not stored twice. */
-type AnswerReceipt = { callId: string; reporterId: string; at: number };
+type AnswerReceipt = {
+	callId: string;
+	reporterId: string;
+	digest?: string;
+	at: number;
+};
 
 const LEASE_KEY = "connection-lease";
 const RECEIPTS_KEY = "answer-receipts";
@@ -178,13 +183,13 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		).filter((receipt) => now - receipt.at < RECEIPT_TTL_MS);
 	}
 
-	#recordReceipt(callId: string, reporterId: string): void {
+	#recordReceipt(callId: string, reporterId: string, digest: string): void {
 		const now = Date.now();
 		const kept = this.#receipts(now).filter(
 			(receipt) =>
 				!(receipt.callId === callId && receipt.reporterId === reporterId),
 		);
-		kept.push({ callId, reporterId, at: now });
+		kept.push({ callId, reporterId, digest, at: now });
 		this.#state.storage.kv.put(RECEIPTS_KEY, kept.slice(-RECEIPT_MAX));
 	}
 
@@ -392,10 +397,14 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		}
 		// The same reporter resending an answer already stored gets the same
 		// acknowledgement and changes nothing; a different reporter does not.
+		const { hashValue } = await import("@tedix/agent-governance/hash");
+		const digest = await hashValue(outcome);
+		if (!this.#holdsLease(identity)) return;
 		const sent = this.#receipts(Date.now()).some(
 			(receipt) =>
 				receipt.callId === outcome.callId &&
-				receipt.reporterId === identity.reporterId,
+				receipt.reporterId === identity.reporterId &&
+				receipt.digest === digest,
 		);
 		if (sent) {
 			socket.send(JSON.stringify({ answered: outcome.callId }));
@@ -407,7 +416,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			// because this reporter no longer owns the claim stays unanswered,
 			// so the machine does not drop it.
 			if (!answered.includes(outcome.callId)) return;
-			this.#recordReceipt(outcome.callId, identity.reporterId);
+			this.#recordReceipt(outcome.callId, identity.reporterId, digest);
 			// Until it hears this, the machine keeps the answer to send again.
 			if (this.#holdsLease(identity))
 				socket.send(JSON.stringify({ answered: outcome.callId }));

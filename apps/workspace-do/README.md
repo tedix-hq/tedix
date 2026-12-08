@@ -382,10 +382,14 @@ stores anything, once a newer connection has taken the lease. The connection
 acknowledges an answer only when the store reports it stored (or already
 stored for the same reporter), so an answer refused because the reporter no
 longer owns the claim stays unanswered and is sent again. The shared store
-keeps only the machine's last-poll time for these calls. Workstation lease
-payloads (status and the JSON a lease carries) have a table here with a write
-entry; the shared store still serves them, and writing them from the
-workstation service needs a binding it does not have yet.
+keeps only the machine's last-poll time for these calls. New pilot workstation
+leases store capabilities, adapters, approval IDs, artifact references and metadata in
+immutable organization-local revisions. The shared lease row points at a
+revision only after it exists. Reads follow that pointer; older leases still
+read their inline fields. Status, owner and metadata used for readiness and
+tracing remain shared. When the workstation service saves, joins or releases
+a lease it also copies the committed status and metadata for export.
+Body-generation credentials are excluded.
 `organizationMachineStateExport` and `organizationMachineStateRestore` move the
 whole state between stores: a restore needs the person who authorized it, only
 fills gaps, never reopens a finished call, and a repeated restore id changes

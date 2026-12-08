@@ -126,6 +126,7 @@ export const workstationLeases = sqliteTable(
 			.$type<string[]>()
 			.notNull()
 			.default([]),
+		payloadRevision: text("payload_revision"),
 		artifactRefs: text("artifact_refs", { mode: "json" })
 			.$type<string[]>()
 			.notNull()

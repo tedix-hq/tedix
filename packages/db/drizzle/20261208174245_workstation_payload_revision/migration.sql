@@ -1,0 +1,1 @@
+ALTER TABLE `workstation_leases` ADD `payload_revision` text;

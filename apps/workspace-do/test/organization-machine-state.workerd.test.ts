@@ -1,4 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
+import { tableDdl } from "@tedix/db/test/schema-ddl";
+import { createDbQueryClient } from "@tedix/db/query-client";
+import { workstationLeases } from "@tedix/db/schema/workstations";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import { expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
@@ -15,7 +18,17 @@ function store(owner: string) {
 		ORGANIZATION_INTERACTIONS,
 		env,
 		`org:${owner}`,
-	) as unknown as DurableObjectStub<OrganizationInteractionStore>;
+	) as unknown as DurableObjectStub &
+		Pick<
+			OrganizationInteractionStore,
+			Extract<
+				keyof OrganizationInteractionStore,
+				| `pilotMachine${string}`
+				| `pilotWorkstation${string}`
+				| "saveWorkstationLeaseRefs"
+				| "readWorkstationLeaseRefs"
+			>
+		>;
 }
 
 const call = (id: string) => ({
@@ -133,16 +146,40 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		epoch: 3,
 		at,
 	});
-	await source.pilotWorkstationLeasePayloadPut({
+	for (const ddl of tableDdl(workstationLeases, { foreignKeys: false }))
+		await env.DB.prepare(ddl).run();
+	const body = {
 		orgId,
 		leaseId: "lease-1",
+		approvalIds: ["approval"],
+		artifactRefs: ["artifact"],
+		capabilities: ["shell" as const],
+		adapters: [],
+		metadata: { purpose: "restore test" },
+	};
+	const revision = await source.saveWorkstationLeaseRefs(body);
+	expect(await source.saveWorkstationLeaseRefs(body)).toBe(revision);
+	await createDbQueryClient(env.DB).insert(workstationLeases).values({
+		orgId,
+		id: "lease-1",
+		workstationId: "station",
+		profileId: "general",
 		workItemId: "work",
 		attemptId: "attempt",
 		status: "active",
-		payload: JSON.stringify({ capabilities: ["shell"] }),
+		payloadRevision: revision,
+		createdAt: at,
 		updatedAt: at,
 	});
+	await source.pilotWorkstationLeaseSync({ orgId, leaseId: "lease-1" });
 	const snapshot = await source.pilotMachineStateExport({ orgId });
+	expect(JSON.parse(snapshot.leasePayloads[0]!.payload)).toEqual({
+		capabilities: ["shell"],
+		adapters: [],
+		approvalIds: ["approval"],
+		artifactRefs: ["artifact"],
+		metadata: { purpose: "restore test" },
+	});
 	expect(snapshot.calls).toHaveLength(2);
 
 	// Lose the machine state, then bring back one call finished locally:
@@ -151,6 +188,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		for (const table of [
 			"machine_tool_calls",
 			"workstation_lease_payloads",
+			"workstation_lease_revisions",
 			"machine_connection_leases",
 			"machine_state_restores",
 		])
@@ -187,11 +225,19 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	const first = await target.pilotMachineStateRestore(restore);
 	if ("refused" in first) throw new Error(first.refused);
 	expect(first.replayed).toBe(false);
-	expect(first.leasePayloads).toBe(1);
+	expect(first.leasePayloads).toBe(2);
 	const again = await target.pilotMachineStateRestore(restore);
 	expect(again).toEqual({ ...first, replayed: true });
 
 	const copy = await target.pilotMachineStateExport({ orgId });
+	expect(copy.leasePayloadRevisions).toEqual(snapshot.leasePayloadRevisions);
+	expect(
+		await target.readWorkstationLeaseRefs({
+			orgId,
+			leaseId: "lease-1",
+			revision,
+		}),
+	).toMatchObject({ artifactRefs: ["artifact"], approvalIds: ["approval"] });
 	expect(copy.calls.map((c) => c.id)).toEqual(snapshot.calls.map((c) => c.id));
 	expect(copy.calls.find((c) => c.id === "c1")).toMatchObject({
 		status: "done",

@@ -86,6 +86,7 @@ describe("workstation persistence normalization", () => {
 			capabilities: ["shell"],
 			adapters: ["sandbox-workstation"],
 			approvalIds: [],
+			payloadRevision: null,
 			artifactRefs: [],
 			metadata: {},
 			bodyGenerationId: null,

@@ -50,6 +50,7 @@ export async function runMachineClaimRoundChecked(
 	let rows: { id: string; tool: MachineToolName; input: string }[];
 	let storedCalls: Parameters<typeof writeMachineToolResultRecords>[0]["calls"];
 	let answeredCallIds: string[];
+	const epoch = options.epoch ?? (options.stillCurrent ? 0 : undefined);
 	if (pilot) {
 		const result = await pilot.organizationMachineClaim({
 			orgId: params.orgId,
@@ -57,7 +58,7 @@ export async function runMachineClaimRoundChecked(
 			reporterId: params.reporterId,
 			limit: params.limit,
 			results: params.results,
-			epoch: options.epoch,
+			epoch,
 			at: params.at,
 		});
 		if (result.fenced) return { fenced: true, answeredCallIds: [] };
@@ -70,11 +71,12 @@ export async function runMachineClaimRoundChecked(
 			return { fenced: true, answeredCallIds: [] };
 		const claimed = await claimMachineToolCalls(db, {
 			...params,
-			epoch: options.stillCurrent ? (options.epoch ?? 0) : undefined,
+			epoch,
 		});
+		if (claimed.fenced) return { fenced: true, answeredCallIds: [] };
 		rows = claimed.calls;
 		storedCalls = claimed.storedCalls;
-		answeredCallIds = claimed.storedCalls.map((call) => call.id);
+		answeredCallIds = claimed.answeredCallIds ?? [];
 	}
 	await writeMachineToolResultRecords({
 		orgId: params.orgId,
@@ -83,7 +85,7 @@ export async function runMachineClaimRoundChecked(
 	});
 	// A connection replaced during the shared store's round hands nothing out;
 	// what it claimed expires unanswered and is queued again by its caller.
-	if (!pilot && options.stillCurrent && !options.stillCurrent())
+	if (options.stillCurrent && !options.stillCurrent())
 		return { fenced: true, answeredCallIds };
 	return {
 		fenced: false,

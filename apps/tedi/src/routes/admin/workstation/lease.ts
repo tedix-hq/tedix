@@ -486,11 +486,17 @@ export async function joinWorkstation(c: Context<AppEnv>) {
 			traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
 			workItemId: stringBodyValue(body, "workItemId"),
 		};
-		const result = await joinWorkstationLease(coreDb(c.env), leaseId, seats, {
-			expectedOrganizationId: tediConfig.organizationId,
-			expectedProfileId: ACTIVE_WORKSTATION_PROFILE_ID,
-			joinContext,
-		});
+		const result = await joinWorkstationLease(
+			c.env.API_SERVICE,
+			coreDb(c.env),
+			leaseId,
+			seats,
+			{
+				expectedOrganizationId: tediConfig.organizationId,
+				expectedProfileId: ACTIVE_WORKSTATION_PROFILE_ID,
+				joinContext,
+			},
+		);
 		if (!result.ok) {
 			if (result.reason === "not_lease_lead") {
 				return c.json(
@@ -757,15 +763,20 @@ export async function releaseWorkstation(c: Context<AppEnv>) {
 		}
 		await assertCheckoutAuthority(c, true);
 
-		const result = await releaseWorkstationLease(coreDb(c.env), leaseId, {
-			expectedOrganizationId: tediConfig.organizationId,
-			releaseContext: {
-				reason: stringBodyValue(body, "reason"),
-				releasedBySlug: tediConfig.slug,
-				releasedByTediId: tediConfig.id,
-				traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
+		const result = await releaseWorkstationLease(
+			c.env.API_SERVICE,
+			coreDb(c.env),
+			leaseId,
+			{
+				expectedOrganizationId: tediConfig.organizationId,
+				releaseContext: {
+					reason: stringBodyValue(body, "reason"),
+					releasedBySlug: tediConfig.slug,
+					releasedByTediId: tediConfig.id,
+					traceId: traceIdFromRequest(c) ?? stringBodyValue(body, "traceId"),
+				},
 			},
-		});
+		);
 		if (!result.ok) {
 			// A definite refusal is safe to reopen only with fresh unchanged authority.
 			const reopened = await startCheckoutOperation(c.get("sandbox"), {

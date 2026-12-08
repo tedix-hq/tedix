@@ -9,6 +9,11 @@
  */
 
 import * as z from "zod";
+import { JsonValueSchema } from "./common";
+import {
+	WorkstationCapabilitySchema,
+	WorkstationAdapterSchema,
+} from "./workstation";
 
 /**
  * The one machine scope that lists machines, queues a read-only tool call for
@@ -642,6 +647,19 @@ export const MachineStateSnapshotSchema = z.object({
 			expiresAt: z.string(),
 		}),
 	),
+	leasePayloadRevisions: z
+		.array(
+			z.object({
+				leaseId: z.string().min(1),
+				revision: z.uuid(),
+				approvalIds: z.array(z.string()),
+				artifactRefs: z.array(z.string()),
+				capabilities: z.array(WorkstationCapabilitySchema),
+				adapters: z.array(WorkstationAdapterSchema),
+				metadata: z.record(z.string(), JsonValueSchema),
+			}),
+		)
+		.optional(),
 	leasePayloads: z.array(
 		z.object({
 			leaseId: z.string().min(1),

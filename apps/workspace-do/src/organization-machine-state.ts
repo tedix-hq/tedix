@@ -16,7 +16,9 @@ import type {
 	OrganizationMachineSnapshot,
 	OrganizationMachineStoredCall,
 	OrganizationWorkstationLeasePayload,
+	WorkstationLeaseRefs,
 } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
+import { stableStringify } from "@tedix/api-contract/utils/stable-json";
 
 export const MACHINE_STATE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS machine_tool_calls (
@@ -55,7 +57,14 @@ CREATE TABLE IF NOT EXISTS machine_state_restores (
 	restore_id TEXT PRIMARY KEY NOT NULL,
 	authorized_by TEXT NOT NULL,
 	result TEXT NOT NULL
-);`;
+);
+CREATE INDEX IF NOT EXISTS machine_connection_epoch_by_name ON machine_connection_leases(machine_name COLLATE NOCASE, epoch DESC);
+CREATE TABLE IF NOT EXISTS workstation_lease_revisions (
+	revision TEXT PRIMARY KEY NOT NULL,
+	lease_id TEXT NOT NULL,
+	payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS workstation_revisions_by_lease ON workstation_lease_revisions(lease_id);`;
 
 type CallRow = {
 	id: string;
@@ -256,7 +265,7 @@ export function stopPendingCommand(sql: SqlStorage, id: string, at: string) {
 }
 
 /** Move the connection lease; only a higher epoch takes it. */
-export function acquireConnectionLease(
+function writeConnectionLease(
 	sql: SqlStorage,
 	input: {
 		machineName: string;
@@ -266,24 +275,35 @@ export function acquireConnectionLease(
 	},
 ) {
 	const current = sql
-		.exec<{ epoch: number }>(
-			"SELECT epoch FROM machine_connection_leases WHERE machine_name = ?",
+		.exec<{ epoch: number; reporter_id: string }>(
+			"SELECT epoch, reporter_id FROM machine_connection_leases WHERE machine_name = ? COLLATE NOCASE ORDER BY epoch DESC LIMIT 1",
 			input.machineName,
 		)
 		.toArray()[0];
 	if (current && current.epoch >= input.epoch)
-		return { current: current.epoch === input.epoch };
+		return current.epoch === input.epoch &&
+			current.reporter_id === input.reporterId
+			? "replayed"
+			: "stale";
 	sql.exec(
-		`INSERT INTO machine_connection_leases VALUES (?, ?, ?, ?)
-		ON CONFLICT (machine_name) DO UPDATE SET
-			epoch = excluded.epoch, reporter_id = excluded.reporter_id,
-			opened_at = excluded.opened_at`,
+		"DELETE FROM machine_connection_leases WHERE machine_name = ? COLLATE NOCASE",
+		input.machineName,
+	);
+	sql.exec(
+		"INSERT INTO machine_connection_leases VALUES (?, ?, ?, ?)",
 		input.machineName,
 		input.epoch,
 		input.reporterId,
 		input.openedAt,
 	);
-	return { current: true };
+	return "acquired";
+}
+
+export function acquireConnectionLease(
+	sql: SqlStorage,
+	lease: OrganizationMachineSnapshot["connectionLeases"][number],
+) {
+	return { current: writeConnectionLease(sql, lease) !== "stale" };
 }
 
 function workspaceOf(input: string): string | null {
@@ -307,12 +327,17 @@ export function claimRound(
 ): OrganizationMachineClaimResult {
 	if (input.epoch !== undefined) {
 		const lease = sql
-			.exec<{ epoch: number }>(
-				"SELECT epoch FROM machine_connection_leases WHERE machine_name = ?",
+			.exec<{ epoch: number; reporter_id: string }>(
+				"SELECT epoch, reporter_id FROM machine_connection_leases WHERE machine_name = ? COLLATE NOCASE ORDER BY epoch DESC LIMIT 1",
 				input.machineName,
 			)
 			.toArray()[0];
-		if (!lease || lease.epoch !== input.epoch) return { fenced: true };
+		if (
+			!lease ||
+			lease.epoch !== input.epoch ||
+			lease.reporter_id !== input.reporterId
+		)
+			return { fenced: true };
 	}
 	const { at, machineName, reporterId } = input;
 	const limit = Math.min(Math.max(1, Math.trunc(input.limit)), 10);
@@ -439,12 +464,76 @@ export function putLeasePayload(
 	return written.toArray().length > 0;
 }
 
+export function saveLeaseRefs(
+	sql: SqlStorage,
+	input: WorkstationLeaseRefs & { leaseId: string },
+) {
+	const payload = encodeLeaseBody(input);
+	const prior = sql
+		.exec<{ revision: string }>(
+			"SELECT revision FROM workstation_lease_revisions WHERE lease_id = ? AND payload = ? LIMIT 1",
+			input.leaseId,
+			payload,
+		)
+		.toArray()[0];
+	if (prior) return prior.revision;
+	const revision = crypto.randomUUID();
+	sql.exec(
+		"INSERT INTO workstation_lease_revisions VALUES (?, ?, ?)",
+		revision,
+		input.leaseId,
+		payload,
+	);
+	return revision;
+}
+
+function encodeLeaseBody({
+	approvalIds,
+	artifactRefs,
+	capabilities,
+	adapters,
+	metadata,
+}: WorkstationLeaseRefs) {
+	return stableStringify({
+		approvalIds,
+		artifactRefs,
+		capabilities,
+		adapters,
+		metadata,
+	});
+}
+
+export function readLeaseRefs(
+	sql: SqlStorage,
+	leaseId: string,
+	revision: string,
+): WorkstationLeaseRefs {
+	const row = sql
+		.exec<{ payload: string }>(
+			"SELECT payload FROM workstation_lease_revisions WHERE lease_id = ? AND revision = ?",
+			leaseId,
+			revision,
+		)
+		.one();
+	return JSON.parse(row.payload) as WorkstationLeaseRefs;
+}
+
 export function exportState(
 	sql: SqlStorage,
 	orgId: string,
 ): OrganizationMachineSnapshot {
 	return {
 		orgId,
+		leasePayloadRevisions: sql
+			.exec<{ lease_id: string; revision: string; payload: string }>(
+				"SELECT lease_id, revision, payload FROM workstation_lease_revisions ORDER BY lease_id, revision",
+			)
+			.toArray()
+			.map((row) => ({
+				leaseId: row.lease_id,
+				revision: row.revision,
+				...(JSON.parse(row.payload) as WorkstationLeaseRefs),
+			})),
 		calls: sql
 			.exec<CallRow>("SELECT * FROM machine_tool_calls ORDER BY created_at, id")
 			.toArray()
@@ -559,28 +648,31 @@ export function restoreState(
 		calls++;
 	}
 	let leasePayloads = 0;
+	for (const body of input.snapshot.leasePayloadRevisions ?? []) {
+		const { leaseId, revision } = body;
+		const payload = encodeLeaseBody(body);
+		const inserted = sql
+			.exec(
+				"INSERT INTO workstation_lease_revisions VALUES (?, ?, ?) ON CONFLICT(revision) DO NOTHING RETURNING revision",
+				revision,
+				leaseId,
+				payload,
+			)
+			.toArray().length;
+		if (
+			!inserted &&
+			JSON.stringify(readLeaseRefs(sql, leaseId, revision)) !== payload
+		)
+			throw new Error(
+				"Workstation lease payload revision conflicts with the snapshot",
+			);
+		leasePayloads += inserted;
+	}
 	for (const lease of input.snapshot.leasePayloads)
 		if (putLeasePayload(sql, lease)) leasePayloads++;
 	let connectionLeases = 0;
-	for (const lease of input.snapshot.connectionLeases) {
-		const before = sql
-			.exec<{ epoch: number }>(
-				"SELECT epoch FROM machine_connection_leases WHERE machine_name = ?",
-				lease.machineName,
-			)
-			.toArray()[0];
-		if (before && before.epoch >= lease.epoch) continue;
-		sql.exec(
-			`INSERT INTO machine_connection_leases VALUES (?, ?, ?, ?)
-			ON CONFLICT (machine_name) DO UPDATE SET epoch = excluded.epoch,
-				reporter_id = excluded.reporter_id, opened_at = excluded.opened_at`,
-			lease.machineName,
-			lease.epoch,
-			lease.reporterId,
-			lease.openedAt,
-		);
-		connectionLeases++;
-	}
+	for (const lease of input.snapshot.connectionLeases)
+		if (writeConnectionLease(sql, lease) === "acquired") connectionLeases++;
 	const result = { calls, leasePayloads, connectionLeases, replayed: false };
 	sql.exec(
 		"INSERT INTO machine_state_restores VALUES (?, ?, ?)",

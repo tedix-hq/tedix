@@ -1,0 +1,42 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "b760aa75-c5fd-4f2c-a083-2fd58179b61b",
+	"prevIds": ["b1ef4c4b-e1ff-4a2c-890d-424568f92268"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"workstation_leases",
+				"payload_revision"
+			],
+			"writes": [
+				"s|col|public.workstation_leases.payload_revision",
+				"n|col|public.workstation_leases.payload_revision",
+				"e|col|public.workstation_leases.payload_revision"
+			],
+			"reads": ["n|tbl|public.workstation_leases", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "workstation_leases",
+				"name": "payload_revision",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

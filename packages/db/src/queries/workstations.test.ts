@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import type { DbClient } from "../client";
+import { configureAuditDelivery } from "./audit-delivery-context";
+import type { WorkstationLeaseRefs } from "./durable-sqlite/organization-machine-rpc";
 import type {
 	WorkstationLeaseRow,
 	WorkstationParticipantRow,
@@ -11,6 +13,7 @@ import {
 	appendParticipantsToLeaseBundle,
 	bindWorkstationLeaseRepositoryAuthority,
 	getWorkstationInspectionAuthority,
+	getWorkstationLeaseBundle,
 	getWorkstationReadinessByTedi,
 	releaseWorkstationLeaseBundle,
 	upsertWorkstationLeaseBundle,
@@ -24,6 +27,9 @@ function fkFixture() {
 	CREATE TABLE workstation_leases (id TEXT PRIMARY KEY, workstation_id TEXT NOT NULL REFERENCES workstations(id), profile_id TEXT NOT NULL, org_id TEXT, work_item_id TEXT, attempt_id TEXT, repository_path TEXT, repo_start_sha TEXT, prepared_start_sha TEXT, kernel_run_id TEXT, trace_bundle_id TEXT, status TEXT NOT NULL, capabilities TEXT NOT NULL, adapters TEXT NOT NULL, approval_ids TEXT NOT NULL, artifact_refs TEXT NOT NULL, metadata TEXT NOT NULL, body_generation_id TEXT, body_generation_kind TEXT, body_generation_status TEXT, body_generation_token_hash TEXT, body_generation_token_expires_at TEXT, body_generation_external_id TEXT, body_generation_heartbeat_at TEXT, body_instance_id TEXT, body_instance_name TEXT, body_instance_observed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, expires_at TEXT, released_at TEXT);
 	CREATE TABLE workstation_participants (id TEXT PRIMARY KEY, lease_id TEXT NOT NULL REFERENCES workstation_leases(id), org_id TEXT, tedi_id TEXT NOT NULL, slug TEXT, role TEXT NOT NULL, status TEXT NOT NULL, permission_scopes TEXT NOT NULL, joined_at TEXT NOT NULL, left_at TEXT, metadata TEXT NOT NULL);
 	CREATE TABLE workstation_sessions (id TEXT PRIMARY KEY, lease_id TEXT NOT NULL REFERENCES workstation_leases(id), org_id TEXT, participant_id TEXT, kind TEXT NOT NULL, adapter TEXT NOT NULL, status TEXT NOT NULL, session_key TEXT, external_id TEXT, artifact_refs TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT, metadata TEXT NOT NULL);`);
+	sqlite.exec(
+		"ALTER TABLE workstation_leases ADD COLUMN payload_revision TEXT",
+	);
 	return { db: createDbClient(createD1Facade(sqlite)), sqlite };
 }
 
@@ -62,6 +68,7 @@ function leaseBundle(
 		capabilities: ["repo", "shell"],
 		adapters: ["sandbox-workstation"],
 		approvalIds: [],
+		payloadRevision: null,
 		artifactRefs: [],
 		createdAt: "2026-06-14T12:00:00.000Z",
 		updatedAt: "2026-06-14T12:00:00.000Z",
@@ -105,6 +112,50 @@ function leaseBundle(
 }
 
 describe("workstation lease owner fence", () => {
+	it("publishes a pilot payload before its pointer and reads its fields back on the normal path", async () => {
+		const { db, sqlite } = fkFixture();
+		const bundle = leaseBundle([]);
+		const lease = bundle.workstationLease;
+		lease.artifactRefs = ["artifact"];
+		lease.metadata = { note: "payload", depsReady: true };
+		let body: WorkstationLeaseRefs | undefined;
+		const runtime = {
+			async saveWorkstationLeaseRefs(input: WorkstationLeaseRefs) {
+				body = input;
+				return "version";
+			},
+			async readWorkstationLeaseRefs({ revision }: { revision: string }) {
+				expect(revision).toBe("version");
+				return body;
+			},
+		};
+		configureAuditDelivery(db, { API_SERVICE: runtime });
+		await upsertWorkstationLeaseBundle(db, bundle);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT payload_revision, capabilities, artifact_refs, metadata FROM workstation_leases",
+				)
+				.get(),
+		).toEqual({
+			payload_revision: "version",
+			capabilities: "[]",
+			artifact_refs: "[]",
+			metadata: '{"depsReady":true}',
+		});
+		expect(
+			(await getWorkstationLeaseBundle(db, lease.id))?.workstationLease,
+		).toMatchObject({
+			capabilities: lease.capabilities,
+			artifactRefs: ["artifact"],
+			metadata: lease.metadata,
+		});
+		configureAuditDelivery(db, {});
+		await expect(upsertWorkstationLeaseBundle(db, bundle)).rejects.toThrow(
+			"Missing workstation lease payload store",
+		);
+		sqlite.close();
+	});
 	it("creates the FK parent atomically and rejects owner tuple overwrite", async () => {
 		const { db, sqlite } = fkFixture();
 		const original = leaseBundle([]);

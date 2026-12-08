@@ -20,6 +20,9 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../client";
+import type { DbQueryClient } from "../query-client";
+import { auditDeliveryBindings } from "./audit-delivery-context";
+import type { WorkstationLeasePayloadStore } from "./durable-sqlite/organization-machine-rpc";
 import { coreTable } from "../core-store/client";
 import { chunkForBoundParams } from "../utils/batch";
 import {
@@ -40,6 +43,112 @@ type WorkstationSeat = WorkstationRow["seats"][number];
 
 const COMMIT_SHA = /^[a-f0-9]{40}$/;
 
+function workstationBundleTables(db: DbClient) {
+	return {
+		workstations: coreTable(db, workstations),
+		workstationLeases: coreTable(db, schemaWorkstationLeases),
+		workstationParticipants: coreTable(db, workstationParticipants),
+		workstationSessions: coreTable(db, workstationSessions),
+	};
+}
+
+function leasePayloadStore(db: DbQueryClient, orgId: string) {
+	const env = auditDeliveryBindings(db) as
+		| {
+				API_SERVICE?: WorkstationLeasePayloadStore;
+				WORKSPACE_RUNTIME?: WorkstationLeasePayloadStore;
+				ORGANIZATION_INTERACTION_PILOT?: string;
+		  }
+		| undefined;
+	if (env?.ORGANIZATION_INTERACTION_PILOT === orgId) {
+		if (!env.WORKSPACE_RUNTIME)
+			throw new Error("Missing organization payload store");
+		return env.WORKSPACE_RUNTIME;
+	}
+	return env?.API_SERVICE;
+}
+
+/** Only the portable lease payload. Body-generation credentials stay in core. */
+export async function readWorkstationLeasePayload(
+	db: DbQueryClient,
+	input: { orgId: string; leaseId: string },
+) {
+	const leases = coreTable(db, schemaWorkstationLeases);
+	const [row] = await db
+		.select({
+			leaseId: leases.id,
+			workItemId: leases.workItemId,
+			attemptId: leases.attemptId,
+			status: leases.status,
+			updatedAt: leases.updatedAt,
+			capabilities: leases.capabilities,
+			adapters: leases.adapters,
+			approvalIds: leases.approvalIds,
+			artifactRefs: leases.artifactRefs,
+			payloadRevision: leases.payloadRevision,
+			metadata: leases.metadata,
+		})
+		.from(leases)
+		.where(and(eq(leases.orgId, input.orgId), eq(leases.id, input.leaseId)))
+		.limit(1);
+	if (!row) return null;
+	const {
+		leaseId,
+		workItemId,
+		attemptId,
+		status,
+		updatedAt,
+		payloadRevision,
+		...payload
+	} = row;
+	return {
+		leaseId,
+		workItemId,
+		attemptId,
+		status,
+		updatedAt,
+		payloadRevision,
+		payload,
+	};
+}
+
+async function resolveLeaseBody(db: DbClient, row: WorkstationLeaseRow) {
+	if (!row.payloadRevision) return row;
+	const store = row.orgId && leasePayloadStore(db, row.orgId);
+	if (!row.orgId || !store)
+		throw new Error("Missing workstation lease payload store");
+	const body = await store.readWorkstationLeaseRefs({
+		orgId: row.orgId,
+		leaseId: row.id,
+		revision: row.payloadRevision,
+	});
+	return {
+		...row,
+		approvalIds: body.approvalIds,
+		artifactRefs: body.artifactRefs,
+		capabilities: body.capabilities,
+		adapters: body.adapters,
+		metadata: { ...body.metadata, ...row.metadata },
+	};
+}
+
+/** Fields used without opening a lease bundle: dispatch readiness, Home trace
+ * linkage, and the release receipt written with the terminal status. */
+function sharedLeaseMetadata(metadata: WorkstationLeaseRow["metadata"]) {
+	return Object.fromEntries(
+		Object.entries(metadata).filter(([key]) =>
+			[
+				"bootstrapReadiness",
+				"depsReady",
+				"environmentReady",
+				"installStatus",
+				"childRunId",
+				"lastRelease",
+			].includes(key),
+		),
+	);
+}
+
 export async function bindWorkstationLeaseRepositoryAuthority(
 	db: DbClient,
 	input: {
@@ -53,6 +162,7 @@ export async function bindWorkstationLeaseRepositoryAuthority(
 		preparedStartSha?: string;
 	},
 ): Promise<WorkstationLeaseRow> {
+	const workstationLeases = coreTable(db, schemaWorkstationLeases);
 	const now = new Date().toISOString();
 	if (!COMMIT_SHA.test(input.repoStartSha))
 		throw new Error("invalid repo start");
@@ -124,7 +234,7 @@ export async function bindWorkstationLeaseRepositoryAuthority(
 		(input.preparedStartSha && row.preparedStartSha !== input.preparedStartSha)
 	)
 		throw new Error("workstation repository authority changed");
-	return row;
+	return resolveLeaseBody(db, row);
 }
 
 export async function getWorkstationInspectionAuthority(
@@ -183,13 +293,19 @@ export async function getWorkstationLeaseBundle(
 	leaseId: string,
 	options: { sessionLimit?: number } = {},
 ): Promise<WorkstationLeaseRowBundle | null> {
+	const {
+		workstations,
+		workstationLeases,
+		workstationParticipants,
+		workstationSessions,
+	} = workstationBundleTables(db);
 	const leaseRows = await db
 		.select()
 		.from(workstationLeases)
 		.where(eq(workstationLeases.id, leaseId))
 		.limit(1);
-	const leaseRow = leaseRows[0];
-	if (!leaseRow) return null;
+	if (!leaseRows[0]) return null;
+	const leaseRow = await resolveLeaseBody(db, leaseRows[0]);
 
 	const workstationRows = await db
 		.select()
@@ -261,6 +377,12 @@ export async function upsertWorkstationLeaseBundle(
 	db: DbClient,
 	bundle: WorkstationLeaseRowBundle,
 ): Promise<WorkstationLeaseRowBundle> {
+	const {
+		workstations,
+		workstationLeases,
+		workstationParticipants,
+		workstationSessions,
+	} = workstationBundleTables(db);
 	const { workstation, workstationLease } = bundle;
 	const now = new Date().toISOString();
 	if (
@@ -282,6 +404,7 @@ export async function upsertWorkstationLeaseBundle(
 	const existingLease = (
 		await db
 			.select({
+				payloadRevision: workstationLeases.payloadRevision,
 				orgId: workstationLeases.orgId,
 				workItemId: workstationLeases.workItemId,
 				attemptId: workstationLeases.attemptId,
@@ -308,6 +431,43 @@ export async function upsertWorkstationLeaseBundle(
 	)[0];
 	if (existingWorkstation && existingWorkstation.orgId !== workstation.orgId)
 		throw new Error("workstation parent authority changed");
+
+	// Existing inline payloads stay in place until a separately authorized
+	// migration. For new pilot leases publish the immutable body before its pointer.
+	const {
+		orgId,
+		id: leaseId,
+		approvalIds,
+		artifactRefs,
+		capabilities,
+		adapters,
+	} = workstationLease;
+	const body = {
+		approvalIds,
+		artifactRefs,
+		capabilities,
+		adapters,
+		metadata: workstationLease.metadata,
+	};
+	let payloadRevision: string | null = null;
+	if (orgId && (!existingLease || existingLease.payloadRevision)) {
+		const store = leasePayloadStore(db, orgId);
+		payloadRevision =
+			(await store?.saveWorkstationLeaseRefs?.({ orgId, leaseId, ...body })) ??
+			null;
+		if (existingLease?.payloadRevision && !payloadRevision)
+			throw new Error("Missing workstation lease payload store");
+	}
+	const refs = payloadRevision
+		? {
+				payloadRevision,
+				approvalIds: [],
+				artifactRefs: [],
+				capabilities: [],
+				adapters: [],
+				metadata: sharedLeaseMetadata(body.metadata),
+			}
+		: { payloadRevision, ...body };
 
 	const workstationClaim = db
 		.insert(workstations)
@@ -340,11 +500,7 @@ export async function upsertWorkstationLeaseBundle(
 			kernelRunId: workstationLease.kernelRunId,
 			traceBundleId: workstationLease.traceBundleId,
 			status: workstationLease.status,
-			capabilities: workstationLease.capabilities,
-			adapters: workstationLease.adapters,
-			approvalIds: workstationLease.approvalIds,
-			artifactRefs: workstationLease.artifactRefs,
-			metadata: workstationLease.metadata,
+			...refs,
 			createdAt: workstationLease.createdAt,
 			updatedAt: workstationLease.updatedAt,
 			expiresAt: workstationLease.expiresAt,
@@ -352,7 +508,12 @@ export async function upsertWorkstationLeaseBundle(
 		})
 		.onConflictDoUpdate({
 			target: workstationLeases.id,
-			setWhere: ownerPredicate,
+			setWhere: and(
+				ownerPredicate,
+				payloadRevision
+					? isNotNull(workstationLeases.payloadRevision)
+					: isNull(workstationLeases.payloadRevision),
+			),
 			set: {
 				profileId: workstationLease.profileId,
 				orgId: workstationLease.orgId,
@@ -360,11 +521,7 @@ export async function upsertWorkstationLeaseBundle(
 				kernelRunId: workstationLease.kernelRunId,
 				traceBundleId: workstationLease.traceBundleId,
 				status: workstationLease.status,
-				capabilities: workstationLease.capabilities,
-				adapters: workstationLease.adapters,
-				approvalIds: workstationLease.approvalIds,
-				artifactRefs: workstationLease.artifactRefs,
-				metadata: workstationLease.metadata,
+				...refs,
 				updatedAt: workstationLease.updatedAt,
 				expiresAt: workstationLease.expiresAt,
 				releasedAt: workstationLease.releasedAt,
@@ -376,6 +533,7 @@ export async function upsertWorkstationLeaseBundle(
 	const persistedOwner = (
 		await db
 			.select({
+				payloadRevision: workstationLeases.payloadRevision,
 				orgId: workstationLeases.orgId,
 				workItemId: workstationLeases.workItemId,
 				attemptId: workstationLeases.attemptId,
@@ -387,6 +545,7 @@ export async function upsertWorkstationLeaseBundle(
 	)[0];
 	if (
 		!persistedOwner ||
+		persistedOwner.payloadRevision !== payloadRevision ||
 		persistedOwner.orgId !== workstationLease.orgId ||
 		persistedOwner.workItemId !== workstationLease.workItemId ||
 		persistedOwner.attemptId !== workstationLease.attemptId ||
@@ -499,7 +658,9 @@ export async function upsertWorkstationLeaseBundle(
 	// complete lease after every command made latency and response size grow with
 	// the lifetime session count. Historical sessions remain queryable through
 	// getWorkstationLeaseBundle's bounded window.
-	return bundle;
+	return payloadRevision
+		? { ...bundle, workstationLease: { ...workstationLease, payloadRevision } }
+		: bundle;
 }
 
 /**
@@ -851,6 +1012,12 @@ export async function releaseWorkstationLease(
 		releaseContext: WorkstationReleaseContext;
 	},
 ): Promise<ReleaseWorkstationLeaseResult> {
+	const {
+		workstations,
+		workstationLeases,
+		workstationParticipants,
+		workstationSessions,
+	} = workstationBundleTables(db);
 	const existing = await getWorkstationLeaseBundle(db, leaseId);
 	if (!existing) {
 		return { leaseId, ok: false, reason: "lease_not_found" };
@@ -894,7 +1061,9 @@ export async function releaseWorkstationLease(
 	await db
 		.update(workstationLeases)
 		.set({
-			metadata: releasedBundle.workstationLease.metadata,
+			metadata: existing.workstationLease.payloadRevision
+				? sharedLeaseMetadata(releasedBundle.workstationLease.metadata)
+				: releasedBundle.workstationLease.metadata,
 			releasedAt: now,
 			status: "released",
 			updatedAt: now,

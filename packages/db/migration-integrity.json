@@ -2348,6 +2348,10 @@
 		{
 			"name": "20261208172959_machine_connection_epoch/migration.sql",
 			"sha256": "e198c4e2f52ea7715afb7ede52562aadca4ccf66ac5624877d38e4963192a0a0"
+		},
+		{
+			"name": "20261208174245_workstation_payload_revision/migration.sql",
+			"sha256": "449f48fe5a7fbb1818d6efcf28e985307e90f9de4b1c579058839817cc4c6a86"
 		}
 	]
 }

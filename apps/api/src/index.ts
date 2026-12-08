@@ -17,6 +17,7 @@
  * here — that silently re-eagers the whole bundle and re-breaks deploys.
  */
 import { bindMcpServicePrincipal } from "./service-principal";
+import type { WorkstationLeasePayloadStore } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import {
 	latestRequiredCoreMigration,
 	postgresSchemaIssue,
@@ -162,6 +163,42 @@ async function serveFetch(
  * unreachable from a public request.
  */
 export class InternalEntrypoint extends WorkerEntrypoint<CloudflareEnv> {
+	async saveWorkstationLeaseRefs(
+		input: Parameters<
+			WorkstationLeasePayloadStore["saveWorkstationLeaseRefs"]
+		>[0],
+	) {
+		if (this.env.ORGANIZATION_INTERACTION_PILOT !== input.orgId) return null;
+		const { organizationMachinePilot } =
+			await import("./services/organization-machine");
+		return organizationMachinePilot(
+			this.env,
+			input.orgId,
+		)!.saveWorkstationLeaseRefs(input);
+	}
+
+	async readWorkstationLeaseRefs(
+		input: Parameters<
+			WorkstationLeasePayloadStore["readWorkstationLeaseRefs"]
+		>[0],
+	) {
+		const { organizationMachinePilot } =
+			await import("./services/organization-machine");
+		const pilot = organizationMachinePilot(this.env, input.orgId);
+		if (!pilot) throw new Error("Workstation lease payload store unavailable");
+		return pilot.readWorkstationLeaseRefs(input);
+	}
+
+	async syncWorkstationLease(input: { orgId: string; leaseId: string }) {
+		if (this.env.ORGANIZATION_INTERACTION_PILOT !== input.orgId) return;
+		const { organizationMachinePilot } =
+			await import("./services/organization-machine");
+		await organizationMachinePilot(
+			this.env,
+			input.orgId,
+		)?.organizationWorkstationLeaseSync(input);
+	}
+
 	async announceCoreChanges(changes: CoreChange[]): Promise<void> {
 		announceCoreChanges(this.env, changes, (promise) =>
 			this.ctx.waitUntil(promise),

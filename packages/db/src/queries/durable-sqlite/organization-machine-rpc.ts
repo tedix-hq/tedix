@@ -3,6 +3,7 @@ import type {
 	MachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
 import type { MachineToolCallRequesterType } from "../../schema/machines";
+import type { WorkstationLeaseRow } from "../../schema/workstations";
 
 /** One queued call as the organization store keeps it, payload included. */
 export type OrganizationMachineCall = {
@@ -80,6 +81,7 @@ export type OrganizationMachineSnapshot = {
 	orgId: string;
 	calls: OrganizationMachineCall[];
 	leasePayloads: OrganizationWorkstationLeasePayload[];
+	leasePayloadRevisions?: WorkstationLeasePayloadRevision[];
 	connectionLeases: {
 		machineName: string;
 		epoch: number;
@@ -87,6 +89,25 @@ export type OrganizationMachineSnapshot = {
 		openedAt: number;
 	}[];
 };
+
+export type WorkstationLeaseRefs = Pick<
+	WorkstationLeaseRow,
+	"approvalIds" | "artifactRefs" | "adapters" | "capabilities" | "metadata"
+>;
+export type WorkstationLeasePayloadRevision = WorkstationLeaseRefs & {
+	leaseId: string;
+	revision: string;
+};
+export interface WorkstationLeasePayloadStore {
+	saveWorkstationLeaseRefs(
+		input: WorkstationLeaseRefs & { orgId: string; leaseId: string },
+	): Promise<string | null>;
+	readWorkstationLeaseRefs(input: {
+		orgId: string;
+		leaseId: string;
+		revision: string;
+	}): Promise<WorkstationLeaseRefs>;
+}
 
 export type OrganizationMachineRestoreResult = {
 	calls: number;
@@ -104,7 +125,7 @@ export type { MachineToolInput };
  * has taken the lease. Export and restore move the whole state between
  * stores; restore only fills gaps and never reopens a finished call.
  */
-export interface OrganizationMachineRuntime {
+export interface OrganizationMachineRuntime extends WorkstationLeasePayloadStore {
 	organizationMachineCallCreate(input: {
 		orgId: string;
 		call: Pick<
@@ -160,6 +181,10 @@ export interface OrganizationMachineRuntime {
 			orgId: string;
 		} & OrganizationWorkstationLeasePayload,
 	): Promise<{ stored: boolean }>;
+	organizationWorkstationLeaseSync(input: {
+		orgId: string;
+		leaseId: string;
+	}): Promise<void>;
 	organizationMachineStateExport(input: {
 		orgId: string;
 	}): Promise<OrganizationMachineSnapshot>;

@@ -29,6 +29,24 @@ export type WorkstationLeaseBundle = {
 	workstationLease: WorkstationLease;
 };
 
+export type WorkstationLeaseSync = {
+	syncWorkstationLease?(input: {
+		orgId: string;
+		leaseId: string;
+	}): Promise<void>;
+};
+
+async function syncLease(
+	service: WorkstationLeaseSync | undefined,
+	lease: WorkstationLeaseRow,
+) {
+	if (lease.orgId)
+		await service?.syncWorkstationLease?.({
+			orgId: lease.orgId,
+			leaseId: lease.id,
+		});
+}
+
 export function workstationRowToContract(row: WorkstationRow): Workstation {
 	return {
 		id: row.id,
@@ -140,6 +158,7 @@ function contractBundleToRows(bundle: WorkstationLeaseBundle) {
 		capabilities: workstationLease.capabilities,
 		adapters: workstationLease.adapters,
 		approvalIds: workstationLease.approvalIds,
+		payloadRevision: null,
 		artifactRefs: workstationLease.artifactRefs,
 		metadata: toJsonRecord(workstationLease.metadata),
 		bodyGenerationId: null,
@@ -199,25 +218,33 @@ export async function getWorkstationLeaseBundle(
 export async function upsertWorkstationLeaseBundle(
 	db: Parameters<typeof upsertWorkstationLeaseRowBundle>[0],
 	bundle: WorkstationLeaseBundle,
+	service?: WorkstationLeaseSync,
 ) {
-	return rowBundleToContract(
-		await upsertWorkstationLeaseRowBundle(db, contractBundleToRows(bundle)),
+	const saved = await upsertWorkstationLeaseRowBundle(
+		db,
+		contractBundleToRows(bundle),
 	);
+	await syncLease(service, saved.workstationLease);
+	return rowBundleToContract(saved);
 }
 
 export async function joinWorkstationLease(
+	service: WorkstationLeaseSync | undefined,
 	...args: Parameters<typeof joinWorkstationLeaseRows>
 ) {
 	const result = await joinWorkstationLeaseRows(...args);
+	if (result.ok) await syncLease(service, result.bundle.workstationLease);
 	return result.ok
 		? { ...result, bundle: rowBundleToContract(result.bundle) }
 		: result;
 }
 
 export async function releaseWorkstationLease(
+	service: WorkstationLeaseSync | undefined,
 	...args: Parameters<typeof releaseWorkstationLeaseRows>
 ) {
 	const result = await releaseWorkstationLeaseRows(...args);
+	if (result.ok) await syncLease(service, result.bundle.workstationLease);
 	return result.ok
 		? { ...result, bundle: rowBundleToContract(result.bundle) }
 		: result;

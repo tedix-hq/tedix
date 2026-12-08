@@ -68,6 +68,8 @@ import {
 	exportState,
 	listCalls,
 	putLeasePayload,
+	readLeaseRefs,
+	saveLeaseRefs,
 	readCall,
 	restoreState,
 	stopPendingCommand,
@@ -473,7 +475,9 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	#machine<T>(orgId: string, operation: (sql: SqlStorage) => T): Promise<T> {
 		this.#requirePilot(orgId);
 		const sql = this.#store(orgId);
-		return this.#serialized(async () => operation(sql));
+		return this.#serialized(async () =>
+			this.ctx.storage.transactionSync(() => operation(sql)),
+		);
 	}
 
 	pilotMachineCallCreate(
@@ -546,6 +550,48 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 		return this.#machine(input.orgId, (sql) => ({
 			stored: putLeasePayload(sql, input),
 		}));
+	}
+
+	saveWorkstationLeaseRefs(
+		input: Parameters<
+			OrganizationMachineRuntime["saveWorkstationLeaseRefs"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) => saveLeaseRefs(sql, input));
+	}
+
+	readWorkstationLeaseRefs(
+		input: Parameters<
+			OrganizationMachineRuntime["readWorkstationLeaseRefs"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			readLeaseRefs(sql, input.leaseId, input.revision),
+		);
+	}
+
+	async pilotWorkstationLeaseSync(input: { orgId: string; leaseId: string }) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		const { readWorkstationLeasePayload } =
+			await import("@tedix/db/queries/workstations");
+		await this.#serialized(() =>
+			this.#withShared(async (db) => {
+				const lease = await readWorkstationLeasePayload(db, input);
+				if (!lease) return;
+				const refs = lease.payloadRevision
+					? readLeaseRefs(sql, lease.leaseId, lease.payloadRevision)
+					: undefined;
+				putLeasePayload(sql, {
+					...lease,
+					payload: stableStringify({
+						...lease.payload,
+						...refs,
+						metadata: { ...refs?.metadata, ...lease.payload.metadata },
+					}),
+				});
+			}),
+		);
 	}
 
 	pilotMachineStateExport(input: { orgId: string }) {

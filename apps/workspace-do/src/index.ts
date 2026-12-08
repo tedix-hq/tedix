@@ -193,6 +193,9 @@ export class InternalEntrypoint
 			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
 			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
 			pilotWorkstationLeasePayloadPut: OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"];
+			pilotWorkstationLeaseSync: OrganizationMachineRuntime["organizationWorkstationLeaseSync"];
+			saveWorkstationLeaseRefs: OrganizationMachineRuntime["saveWorkstationLeaseRefs"];
+			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
 		};
@@ -356,6 +359,26 @@ export class InternalEntrypoint
 		return this.#interactionStore(input.orgId).pilotWorkstationLeasePayloadPut(
 			input,
 		);
+	}
+
+	organizationWorkstationLeaseSync(input: { orgId: string; leaseId: string }) {
+		return this.#interactionStore(input.orgId).pilotWorkstationLeaseSync(input);
+	}
+
+	saveWorkstationLeaseRefs(
+		input: Parameters<
+			OrganizationMachineRuntime["saveWorkstationLeaseRefs"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).saveWorkstationLeaseRefs(input);
+	}
+
+	readWorkstationLeaseRefs(
+		input: Parameters<
+			OrganizationMachineRuntime["readWorkstationLeaseRefs"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).readWorkstationLeaseRefs(input);
 	}
 
 	organizationAgentSessionEntry(input: OrganizationAgentSessionIdentity) {

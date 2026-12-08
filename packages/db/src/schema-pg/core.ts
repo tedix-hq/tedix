@@ -14283,6 +14283,7 @@ export const workstationLeases = pgTable(
 		capabilities: jsonb("capabilities").notNull().default([]),
 		adapters: jsonb("adapters").notNull().default([]),
 		approvalIds: jsonb("approval_ids").notNull().default([]),
+		payloadRevision: text("payload_revision"),
 		artifactRefs: jsonb("artifact_refs").notNull().default([]),
 		metadata: jsonb("metadata").notNull().default({}),
 		bodyGenerationId: text("body_generation_id"),

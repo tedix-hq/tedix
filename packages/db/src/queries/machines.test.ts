@@ -163,6 +163,16 @@ describe("machine tool calls", () => {
 		expect(
 			await claimMachineToolCalls(db, { ...machine, epoch: 2, results }),
 		).toMatchObject({ stored: 1, calls: [{ id: second!.id }] });
+		expect(
+			await claimMachineToolCalls(db, { ...machine, epoch: 2, results }),
+		).toMatchObject({ stored: 0, answeredCallIds: [first!.id] });
+		expect(
+			await claimMachineToolCalls(db, {
+				...machine,
+				epoch: 2,
+				results: [{ ...results[0]!, result: "different" }],
+			}),
+		).toMatchObject({ stored: 0, answeredCallIds: [] });
 	});
 	it("keeps a machine online after an empty poll and throttles refreshes across runners", async () => {
 		const db = fixture();

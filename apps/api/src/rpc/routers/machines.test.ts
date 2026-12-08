@@ -893,6 +893,34 @@ describe("listing machine tool calls", () => {
 				snapshot,
 			}),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		const receipt = {
+			calls: 0,
+			leasePayloads: 0,
+			connectionLeases: 0,
+			replayed: false,
+		};
+		const owner = f.person("owner-subject", ORG, {
+			env: {
+				...f.env,
+				ORGANIZATION_INTERACTION_PILOT: ORG,
+				WORKSPACE_RUNTIME: {
+					organizationMachineStateExport: async () => snapshot,
+					organizationMachineStateRestore: async (input: unknown) => {
+						expect(input).toEqual({
+							orgId: ORG,
+							restoreId: "r1",
+							authorizedBy: "owner",
+							snapshot,
+						});
+						return receipt;
+					},
+				},
+			} as unknown as CloudflareEnv,
+		});
+		expect(await owner.machines.exportState({})).toEqual(snapshot);
+		expect(
+			await owner.machines.restoreState({ restoreId: "r1", snapshot }),
+		).toEqual(receipt);
 	});
 
 	it("pages through every call exactly once, ties included", async () => {

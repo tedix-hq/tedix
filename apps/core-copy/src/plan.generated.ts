@@ -7030,6 +7030,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"capabilities": "json",
 			"adapters": "json",
 			"approval_ids": "json",
+			"payload_revision": "value",
 			"artifact_refs": "json",
 			"metadata": "json",
 			"body_generation_id": "value",

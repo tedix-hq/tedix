@@ -14,6 +14,7 @@ import {
 	gte,
 	inArray,
 	isNotNull,
+	isNull,
 	lt,
 	lte,
 	not,
@@ -443,6 +444,8 @@ export interface StoredMachineToolCallResult {
 }
 
 export interface ClaimMachineToolCallsResult {
+	fenced?: true;
+	answeredCallIds?: string[];
 	/** How many of the sent results were stored. */
 	stored: number;
 	/** The results that were stored: only calls this reporter had claimed. */
@@ -513,13 +516,10 @@ export async function claimMachineToolCalls(
 		eq(machineToolCalls.machineName, params.machineName),
 	);
 	const outcomes = new Map(
-		(params.results ?? []).map((outcome) => [outcome.callId, outcome]),
-	);
-	const stores = [...outcomes.values()].map((outcome) =>
-		db
-			.update(machineToolCalls)
-			.set({
-				status: outcome.ok ? "done" : "failed",
+		(params.results ?? []).map((outcome) => [
+			outcome.callId,
+			{
+				status: outcome.ok ? ("done" as const) : ("failed" as const),
 				result:
 					outcome.result === undefined
 						? null
@@ -530,12 +530,17 @@ export async function claimMachineToolCalls(
 							0,
 							MACHINE_TOOL_ERROR_MAX_CHARS,
 						),
-				finishedAt: at,
-			})
+			},
+		]),
+	);
+	const stores = [...outcomes].map(([id, answer]) =>
+		db
+			.update(machineToolCalls)
+			.set({ ...answer, finishedAt: at })
 			.where(
 				and(
 					machine,
-					eq(machineToolCalls.id, outcome.callId),
+					eq(machineToolCalls.id, id),
 					eq(machineToolCalls.status, "claimed"),
 					eq(machineToolCalls.claimedByReporterId, params.reporterId),
 				),
@@ -624,6 +629,27 @@ export async function claimMachineToolCalls(
 		)
 		.returning();
 	const recordPoll = buildRecordPollStatement(db, params, at);
+	const receipts = connectionFence
+		? [...outcomes].map(([id, answer]) =>
+				db
+					.select({ id: machineToolCalls.id })
+					.from(machineToolCalls)
+					.where(
+						and(
+							machine,
+							eq(machineToolCalls.id, id),
+							eq(machineToolCalls.claimedByReporterId, params.reporterId),
+							eq(machineToolCalls.status, answer.status),
+							answer.result === null
+								? isNull(machineToolCalls.result)
+								: eq(machineToolCalls.result, answer.result),
+							answer.error === null
+								? isNull(machineToolCalls.error)
+								: eq(machineToolCalls.error, answer.error),
+						),
+					),
+			)
+		: [];
 	// Results are stored before overdue calls are settled, so an answer that
 	// arrives late still beats a timeout nobody has seen yet.
 	const [, ...rest] = await db.batch([
@@ -636,7 +662,26 @@ export async function claimMachineToolCalls(
 			connectionFence,
 		}),
 		claim,
+		...receipts,
+		...(connectionFence
+			? [
+					db
+						.select({ epoch: polls.connectionEpoch })
+						.from(polls)
+						.where(
+							and(
+								eq(polls.orgId, params.orgId),
+								eq(polls.machineName, params.machineName.toLowerCase()),
+							),
+						),
+				]
+			: []),
 	]);
+	if (
+		connectionFence &&
+		(rest.at(-1) as { epoch: number }[])[0]?.epoch !== params.epoch
+	)
+		return { fenced: true, stored: 0, calls: [], storedCalls: [] };
 	const claimed = rest[stores.length + 1] as MachineToolCallRow[];
 	// A store sets the status to "done" or "failed" only.
 	const storedCalls = (
@@ -645,6 +690,16 @@ export async function claimMachineToolCalls(
 	return {
 		stored: storedCalls.length,
 		storedCalls,
+		answeredCallIds: receipts.length
+			? (
+					rest.slice(
+						stores.length + 2,
+						stores.length + 2 + receipts.length,
+					) as { id: string }[][]
+				)
+					.flat()
+					.map((row) => row.id)
+			: storedCalls.map((row) => row.id),
 		calls: [...claimed].sort(
 			(a, b) =>
 				a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
