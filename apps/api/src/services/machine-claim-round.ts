@@ -5,35 +5,106 @@
  * same way whichever path brought it.
  */
 
-import type { MachineToolInput } from "@tedix/api-contract/schemas/machines";
+import type {
+	MachineToolInput,
+	MachineToolName,
+} from "@tedix/api-contract/schemas/machines";
 import {
 	type ClaimMachineToolCallsParams,
 	claimMachineToolCalls,
+	recordMachineToolPoll,
 } from "@tedix/db/queries/machines";
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { writeMachineToolResultRecords } from "./machine-change-records";
 import type { PushedMachineToolCall } from "./machine-connections";
+import { organizationMachinePilot } from "./organization-machine";
 
-export async function runMachineClaimRound(
+export type MachineClaimRoundResult =
+	| { fenced: true; answeredCallIds: string[] }
+	| {
+			fenced: false;
+			calls: PushedMachineToolCall[];
+			/** Answers this reporter has stored, now or in an earlier round. */
+			answeredCallIds: string[];
+	  };
+
+/**
+ * The round with its fence and the answers that really were stored. With
+ * `epoch` it is refused when a newer connection holds the lease: the pilot
+ * organization's store checks it in the same step as the claim, and the
+ * shared store is checked on either side of the round.
+ */
+export async function runMachineClaimRoundChecked(
 	db: DbQueryClient,
 	params: ClaimMachineToolCallsParams,
-): Promise<PushedMachineToolCall[]> {
-	const { calls, storedCalls } = await claimMachineToolCalls(db, params);
+	options: {
+		bindings?: object;
+		epoch?: number;
+		/** Reads the lease again after the shared store's round. */
+		stillCurrent?: () => boolean;
+	} = {},
+): Promise<MachineClaimRoundResult> {
+	const pilot = options.bindings
+		? organizationMachinePilot(options.bindings, params.orgId)
+		: undefined;
+	let rows: { id: string; tool: MachineToolName; input: string }[];
+	let storedCalls: Parameters<typeof writeMachineToolResultRecords>[0]["calls"];
+	let answeredCallIds: string[];
+	if (pilot) {
+		const result = await pilot.organizationMachineClaim({
+			orgId: params.orgId,
+			machineName: params.machineName,
+			reporterId: params.reporterId,
+			limit: params.limit,
+			results: params.results,
+			epoch: options.epoch,
+			at: params.at,
+		});
+		if (result.fenced) return { fenced: true, answeredCallIds: [] };
+		rows = result.calls;
+		storedCalls = result.storedCalls;
+		answeredCallIds = result.answeredCallIds;
+		await recordMachineToolPoll(db, params);
+	} else {
+		if (options.stillCurrent && !options.stillCurrent())
+			return { fenced: true, answeredCallIds: [] };
+		const claimed = await claimMachineToolCalls(db, params);
+		rows = claimed.calls;
+		storedCalls = claimed.storedCalls;
+		answeredCallIds = claimed.storedCalls.map((call) => call.id);
+	}
 	await writeMachineToolResultRecords({
 		orgId: params.orgId,
 		reporterId: params.reporterId,
 		calls: storedCalls,
 	});
-	return calls.map((call) => {
-		const { input, commandSession } = readStoredMachineToolInput(call.input);
-		// Older runners ignore envelope metadata and still validate the same tool input.
-		return {
-			callId: call.id,
-			tool: call.tool,
-			input,
-			...(commandSession === undefined ? {} : { commandSession }),
-		};
-	});
+	// A connection replaced during the shared store's round hands nothing out;
+	// what it claimed expires unanswered and is queued again by its caller.
+	if (!pilot && options.stillCurrent && !options.stillCurrent())
+		return { fenced: true, answeredCallIds };
+	return {
+		fenced: false,
+		answeredCallIds,
+		calls: rows.map((call) => {
+			const { input, commandSession } = readStoredMachineToolInput(call.input);
+			// Older runners ignore envelope metadata and still validate the same tool input.
+			return {
+				callId: call.id,
+				tool: call.tool,
+				input,
+				...(commandSession === undefined ? {} : { commandSession }),
+			};
+		}),
+	};
+}
+
+export async function runMachineClaimRound(
+	db: DbQueryClient,
+	params: ClaimMachineToolCallsParams,
+	options: { bindings?: object } = {},
+): Promise<PushedMachineToolCall[]> {
+	const result = await runMachineClaimRoundChecked(db, params, options);
+	return result.fenced ? [] : result.calls;
 }
 
 /**

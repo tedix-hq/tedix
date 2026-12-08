@@ -81,6 +81,7 @@ import type {
 	OrganizationAttemptRuntime,
 	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
+import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import type {
 	OrganizationAgentSessionIdentity,
 	OrganizationResourceReserveInput,
@@ -180,6 +181,15 @@ export class InternalEntrypoint
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
 			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
+			pilotMachineCallCreate: OrganizationMachineRuntime["organizationMachineCallCreate"];
+			pilotMachineCallRead: OrganizationMachineRuntime["organizationMachineCallRead"];
+			pilotMachineCallsList: OrganizationMachineRuntime["organizationMachineCallsList"];
+			pilotMachineCommandStop: OrganizationMachineRuntime["organizationMachineCommandStop"];
+			pilotMachineClaim: OrganizationMachineRuntime["organizationMachineClaim"];
+			pilotMachineLeaseAcquire: OrganizationMachineRuntime["organizationMachineLeaseAcquire"];
+			pilotWorkstationLeasePayloadPut: OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"];
+			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
+			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
 			pilotHomeRead: OrganizationHomeRuntime["organizationHomeRead"];
 			pilotHomeAckWake: OrganizationHomeRuntime["organizationHomeAckWake"];
 			pilotHomeArtifact: OrganizationHomeRuntime["organizationHomeArtifact"];
@@ -270,6 +280,80 @@ export class InternalEntrypoint
 		input: OrganizationAgentSessionIdentity & { now: string },
 	) {
 		return this.#interactionStore(input.orgId).pilotAgentSessionRevoke(input);
+	}
+
+	organizationMachineCallCreate(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallCreate"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineCallCreate(input);
+	}
+
+	organizationMachineCallRead(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallRead"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineCallRead(input);
+	}
+
+	organizationMachineCallsList(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallsList"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineCallsList(input);
+	}
+
+	organizationMachineCommandStop(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCommandStop"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineCommandStop(input);
+	}
+
+	organizationMachineClaim(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineClaim"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineClaim(input);
+	}
+
+	organizationMachineLeaseAcquire(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineLeaseAcquire"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineLeaseAcquire(input);
+	}
+
+	organizationMachineStateExport(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineStateExport"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineStateExport(input);
+	}
+
+	organizationMachineStateRestore(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineStateRestore"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotMachineStateRestore(input);
+	}
+
+	organizationWorkstationLeasePayloadPut(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotWorkstationLeasePayloadPut(
+			input,
+		);
 	}
 
 	organizationAgentSessionEntry(input: OrganizationAgentSessionIdentity) {

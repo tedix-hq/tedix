@@ -76,6 +76,11 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		// moves to it before anything else runs, so two competing upgrades
 		// leave exactly one current epoch.
 		const epoch = this.#acquireLease(identity.reporterId);
+		// The pilot organization's store holds the lease that fences its claim
+		// rounds: register the epoch there before the old socket is closed, so
+		// a round from the old connection is refused from this point on.
+		if (!(await this.#registerLease(identity, epoch)))
+			return new Response("Replaced by a newer connection", { status: 409 });
 		for (const old of this.#state.getWebSockets())
 			old.close(4001, "Replaced by a newer connection");
 		const { 0: client, 1: server } = new WebSocketPair();
@@ -89,7 +94,11 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			new WebSocketRequestResponsePair("ping", "pong"),
 		);
 		// Calls that waited while the machine was away go out at once.
-		this.#state.waitUntil(this.#round(server, identity).catch(() => {}));
+		this.#state.waitUntil(
+			this.#round(server, { ...identity, openedAt: Date.now(), epoch }).catch(
+				() => {},
+			),
+		);
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -118,6 +127,28 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		};
 		kv.put(LEASE_KEY, lease);
 		return lease.epoch;
+	}
+
+	/** False when a newer connection already holds the lease in the pilot store. */
+	async #registerLease(
+		identity: MachineConnectionIdentity,
+		epoch: number,
+	): Promise<boolean> {
+		const { organizationMachinePilot } = await import("./organization-machine");
+		const pilot = organizationMachinePilot(this.#bindings, identity.orgId);
+		if (!pilot) return this.#currentEpoch() === epoch;
+		const { current } = await pilot.organizationMachineLeaseAcquire({
+			orgId: identity.orgId,
+			machineName: identity.machineName,
+			epoch,
+			reporterId: identity.reporterId,
+			openedAt: Date.now(),
+		});
+		return current && this.#currentEpoch() === epoch;
+	}
+
+	#currentEpoch(): number | undefined {
+		return this.#state.storage.kv.get<ConnectionLease>(LEASE_KEY)?.epoch;
 	}
 
 	/** True when the socket belongs to the current lease. */
@@ -252,28 +283,49 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		return null;
 	}
 
+	/**
+	 * One round for a socket. It names the socket's lease epoch: the pilot
+	 * store refuses a superseded epoch in the same step as the claim, and the
+	 * shared store's round is checked again when it returns. Returns the ids of
+	 * answers that really were stored.
+	 */
 	async #round(
 		socket: WebSocket,
-		identity: MachineConnectionIdentity,
+		identity: Attachment,
 		results?: Outcome[],
-	): Promise<void> {
-		const [{ coreDb, withCoreStore }, { runMachineClaimRound }] =
+	): Promise<string[]> {
+		const [{ coreDb, withCoreStore }, { runMachineClaimRoundChecked }] =
 			await Promise.all([
 				import("@tedix/db/core-store/scope"),
 				import("./machine-claim-round"),
 			]);
-		const calls: PushedMachineToolCall[] = await withCoreStore(
-			this.#bindings,
-			() =>
-				runMachineClaimRound(coreDb(this.#bindings), {
+		const result = await withCoreStore(this.#bindings, () =>
+			runMachineClaimRoundChecked(
+				coreDb(this.#bindings),
+				{
 					orgId: identity.orgId,
 					machineName: identity.machineName,
 					reporterId: identity.reporterId,
 					limit: 10,
 					results,
-				}),
+				},
+				{
+					bindings: this.#bindings,
+					epoch: identity.epoch,
+					stillCurrent: () => this.#holdsLease(identity),
+				},
+			),
 		);
-		for (const call of calls) socket.send(JSON.stringify(call));
+		if (result.fenced) {
+			try {
+				socket.close(4001, "Replaced by a newer connection");
+			} catch {
+				// Already closed.
+			}
+			return result.answeredCallIds;
+		}
+		for (const call of result.calls) socket.send(JSON.stringify(call));
+		return result.answeredCallIds;
 	}
 
 	/** True while the machine holds a connection that still pings. */
@@ -337,10 +389,15 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 			return;
 		}
 		try {
-			await this.#round(socket, identity, [outcome]);
+			const answered = await this.#round(socket, identity, [outcome]);
+			// Only an answer the store accepted is acknowledged: one refused
+			// because this reporter no longer owns the claim stays unanswered,
+			// so the machine does not drop it.
+			if (!answered.includes(outcome.callId)) return;
 			this.#recordReceipt(outcome.callId, identity.reporterId);
 			// Until it hears this, the machine keeps the answer to send again.
-			socket.send(JSON.stringify({ answered: outcome.callId }));
+			if (this.#holdsLease(identity))
+				socket.send(JSON.stringify({ answered: outcome.callId }));
 		} catch (error) {
 			console.warn("[machine-connection] storing an answer failed", {
 				name: error instanceof Error ? error.name : "unknown",

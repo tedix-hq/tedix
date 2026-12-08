@@ -73,6 +73,19 @@ import {
 	reserveResources,
 	revokeSession,
 } from "./organization-work-state";
+import {
+	MACHINE_STATE_SCHEMA,
+	acquireConnectionLease,
+	claimRound,
+	createCall,
+	exportState,
+	listCalls,
+	putLeasePayload,
+	readCall,
+	restoreState,
+	stopPendingCommand,
+} from "./organization-machine-state";
+import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
 import type {
 	OrganizationAgentSessionIdentity,
 	OrganizationResourceReserveInput,
@@ -119,6 +132,7 @@ CREATE TABLE IF NOT EXISTS tedi_approval_proposals (
 );
 ${ATTEMPT_LEASE_SCHEMA}
 ${WORK_STATE_SCHEMA}
+${MACHINE_STATE_SCHEMA}
 ${HOME_STATE_SCHEMA}`;
 
 type Child = InteractionSnapshot["children"][number];
@@ -480,6 +494,104 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					message: "Artifact not available for this request",
 				});
 			return artifact;
+		});
+	}
+
+	/** Run one machine-state step serialized, for the pilot organization only. */
+	#machine<T>(orgId: string, operation: (sql: SqlStorage) => T): Promise<T> {
+		this.#requirePilot(orgId);
+		const sql = this.#store(orgId);
+		return this.#serialized(async () => operation(sql));
+	}
+
+	pilotMachineCallCreate(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallCreate"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			createCall(sql, {
+				call: input.call,
+				maxWaiting: input.maxWaiting,
+				at: input.at ?? new Date().toISOString(),
+			}),
+		);
+	}
+
+	pilotMachineCallRead(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallRead"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			readCall(sql, input.id, input.at ?? new Date().toISOString()),
+		);
+	}
+
+	pilotMachineCallsList(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCallsList"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) => listCalls(sql, input));
+	}
+
+	pilotMachineCommandStop(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineCommandStop"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			stopPendingCommand(sql, input.id, input.at ?? new Date().toISOString()),
+		);
+	}
+
+	pilotMachineClaim(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineClaim"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			claimRound(sql, { ...input, at: input.at ?? new Date().toISOString() }),
+		);
+	}
+
+	pilotMachineLeaseAcquire(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineLeaseAcquire"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) =>
+			acquireConnectionLease(sql, input),
+		);
+	}
+
+	pilotWorkstationLeasePayloadPut(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationWorkstationLeasePayloadPut"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) => ({
+			stored: putLeasePayload(sql, input),
+		}));
+	}
+
+	pilotMachineStateExport(input: { orgId: string }) {
+		return this.#machine(input.orgId, (sql) => exportState(sql, input.orgId));
+	}
+
+	pilotMachineStateRestore(
+		input: Parameters<
+			OrganizationMachineRuntime["organizationMachineStateRestore"]
+		>[0],
+	) {
+		return this.#machine(input.orgId, (sql) => {
+			// A refusal is returned, so it never breaks the object's input gate.
+			if (!input.authorizedBy)
+				return { refused: "A restore needs the person who authorized it" };
+			if (input.snapshot.orgId !== input.orgId)
+				return { refused: "The snapshot belongs to another organization" };
+			return restoreState(sql, input);
 		});
 	}
 

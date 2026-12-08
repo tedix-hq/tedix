@@ -455,6 +455,7 @@
 		"./queries/durable-sqlite/organization-log-rpc": "./src/queries/durable-sqlite/organization-log-rpc.ts",
 		"./queries/durable-sqlite/organization-attempt-rpc": "./src/queries/durable-sqlite/organization-attempt-rpc.ts",
 		"./queries/durable-sqlite/organization-work-state-rpc": "./src/queries/durable-sqlite/organization-work-state-rpc.ts",
+		"./queries/durable-sqlite/organization-machine-rpc": "./src/queries/durable-sqlite/organization-machine-rpc.ts",
 		"./queries/durable-sqlite/organization-approval-rpc": "./src/queries/durable-sqlite/organization-approval-rpc.ts",
 		"./queries/durable-sqlite/organization-home-rpc": "./src/queries/durable-sqlite/organization-home-rpc.ts",
 		"./queries/kernel-home-pilot": "./src/queries/kernel-home-pilot.ts",

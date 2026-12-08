@@ -6,6 +6,7 @@
  * them on in the runner's settings on that machine; nothing here can.
  */
 
+import { organizationMachinePilot } from "../../services/organization-machine";
 import { implement } from "@orpc/server";
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
 import {
@@ -179,7 +180,8 @@ const listToolCallsProcedure = os.listToolCalls
 				ErrorCodes.BAD_REQUEST,
 				"from must precede until, and the range may cover at most 7 days",
 			);
-		const rows = await listMachineToolCallsInRange(context.db, {
+		const pilot = organizationMachinePilot(context.env, context.organizationId);
+		const rangeParams = {
 			orgId: context.organizationId,
 			from,
 			until,
@@ -190,7 +192,10 @@ const listToolCallsProcedure = os.listToolCalls
 				? {}
 				: { after: { createdAt: input.cursor.at, id: input.cursor.id } }),
 			limit: input.limit + 1,
-		});
+		};
+		const rows = pilot
+			? await pilot.organizationMachineCallsList(rangeParams)
+			: await listMachineToolCallsInRange(context.db, rangeParams);
 		const page = rows.slice(0, input.limit);
 		const last = page.at(-1);
 		return {
@@ -249,11 +254,15 @@ const claimToolCallsProcedure = os.claimToolCalls
 			reporterId: input.reporterId,
 		};
 		const [calls, connection] = await Promise.all([
-			runMachineClaimRound(context.db, {
-				...identity,
-				limit: input.limit,
-				results: input.results,
-			}),
+			runMachineClaimRound(
+				context.db,
+				{
+					...identity,
+					limit: input.limit,
+					results: input.results,
+				},
+				{ bindings: context.env },
+			),
 			mintMachineConnectionTicket(context.env, identity),
 		]);
 		return { calls, ...(connection ? { connection } : {}) };

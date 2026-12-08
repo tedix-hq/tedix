@@ -13,12 +13,7 @@ import {
 	parseMachineToolInput,
 	type RequestMachineToolCallInputSchema,
 } from "@tedix/api-contract/schemas/machines";
-import {
-	createMachineToolCall,
-	listMachines,
-	readMachineToolCall,
-	stopPendingMachineCommand,
-} from "@tedix/db/queries/machines";
+import { listMachines } from "@tedix/db/queries/machines";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { MachineToolCallRow } from "@tedix/db/schema/machines";
 import type * as z from "zod";
@@ -30,6 +25,11 @@ import {
 	writeMachineToolRefusedRecord,
 } from "./machine-change-records";
 import { machineConnected, pushMachineToolCalls } from "./machine-connections";
+import {
+	createQueuedMachineCall,
+	readQueuedMachineCall,
+	stopQueuedMachineCommand,
+} from "./organization-machine";
 
 type Deps = Pick<BaseContext, "db" | "env">;
 
@@ -160,7 +160,7 @@ export async function queueMachineToolCall(
 			machine.machineName,
 		);
 	if (isMachineCommandControl(input.tool)) {
-		const target = await readMachineToolCall(deps.db, {
+		const target = await readQueuedMachineCall(deps, {
 			orgId,
 			id: String(checked.input.callId),
 		});
@@ -179,7 +179,7 @@ export async function queueMachineToolCall(
 		if (target.status !== "pending" && target.status !== "claimed")
 			return { callId: target.id, status: target.status };
 		if (target.status === "pending" && input.tool === "stop_command") {
-			if (await stopPendingMachineCommand(deps.db, { orgId, id: target.id }))
+			if (await stopQueuedMachineCommand(deps, { orgId, id: target.id }))
 				return { callId: target.id, status: "done" as const };
 		}
 	}
@@ -221,7 +221,7 @@ export async function queueMachineToolCall(
 					]),
 				)
 			: undefined;
-	const call = await createMachineToolCall(deps.db, {
+	const call = await createQueuedMachineCall(deps, {
 		id: callId,
 		orgId,
 		machineName: machine.machineName,
@@ -255,7 +255,7 @@ export async function readMachineToolCallFor(
 		callId: string;
 	},
 ) {
-	const call = await readMachineToolCall(deps.db, {
+	const call = await readQueuedMachineCall(deps, {
 		orgId: params.orgId,
 		id: params.callId,
 	});

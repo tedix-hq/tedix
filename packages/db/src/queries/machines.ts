@@ -376,6 +376,41 @@ export async function stopPendingMachineCommand(
 	return stopped !== undefined;
 }
 
+/** Note that a machine's runner reached the queue, at most once a minute. */
+function buildRecordPollStatement(
+	db: DbQueryClient,
+	params: { orgId: string; machineName: string },
+	at: string,
+) {
+	const machineToolPolls = coreTable(db, schemaMachineToolPolls);
+	return db
+		.insert(machineToolPolls)
+		.values({
+			orgId: params.orgId,
+			machineName: params.machineName.toLowerCase(),
+			lastPolledAt: at,
+		})
+		.onConflictDoUpdate({
+			target: [machineToolPolls.orgId, machineToolPolls.machineName],
+			set: { lastPolledAt: at },
+			setWhere: lte(
+				machineToolPolls.lastPolledAt,
+				new Date(Date.parse(at) - 60_000).toISOString(),
+			),
+		});
+}
+
+export async function recordMachineToolPoll(
+	db: DbQueryClient,
+	params: { orgId: string; machineName: string; at?: string },
+) {
+	await buildRecordPollStatement(
+		db,
+		params,
+		params.at ?? new Date().toISOString(),
+	);
+}
+
 export interface ClaimMachineToolCallsParams {
 	orgId: string;
 	machineName: string;
@@ -421,7 +456,6 @@ export async function claimMachineToolCalls(
 	params: ClaimMachineToolCallsParams,
 ): Promise<ClaimMachineToolCallsResult> {
 	const machineToolCalls = coreTable(db, schemaMachineToolCalls);
-	const machineToolPolls = coreTable(db, schemaMachineToolPolls);
 	const alias =
 		coreStore(db) === "postgres"
 			? (pgAlias as unknown as typeof sqliteAlias)
@@ -543,21 +577,7 @@ export async function claimMachineToolCalls(
 			),
 		)
 		.returning();
-	const recordPoll = db
-		.insert(machineToolPolls)
-		.values({
-			orgId: params.orgId,
-			machineName: params.machineName.toLowerCase(),
-			lastPolledAt: at,
-		})
-		.onConflictDoUpdate({
-			target: [machineToolPolls.orgId, machineToolPolls.machineName],
-			set: { lastPolledAt: at },
-			setWhere: lte(
-				machineToolPolls.lastPolledAt,
-				new Date(Date.parse(at) - 60_000).toISOString(),
-			),
-		});
+	const recordPoll = buildRecordPollStatement(db, params, at);
 	// Results are stored before overdue calls are settled, so an answer that
 	// arrives late still beats a timeout nobody has seen yet.
 	const [, ...rest] = await db.batch([

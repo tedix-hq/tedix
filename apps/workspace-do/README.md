@@ -376,6 +376,23 @@ offered, and their access envelope never leaves the shared store. The shared
 store stays the record: nothing is retired, and moving the data for good needs
 parity, a restore and the Database owner's approval.
 
+The same store keeps the pilot organization's machine queue: queued calls with
+their input, claims and answers, and the machine connection lease epoch. A
+claim round names the epoch it holds and is refused whole, before it claims or
+stores anything, once a newer connection has taken the lease. The connection
+acknowledges an answer only when the store reports it stored (or already
+stored for the same reporter), so an answer refused because the reporter no
+longer owns the claim stays unanswered and is sent again. The shared store
+keeps only the machine's last-poll time for these calls. Workstation lease
+payloads (status and the JSON a lease carries) have a table here with a write
+entry; the shared store still serves them, and writing them from the
+workstation service needs a binding it does not have yet.
+`organizationMachineStateExport` and `organizationMachineStateRestore` move the
+whole state between stores: a restore needs the person who authorized it, only
+fills gaps, never reopens a finished call, and a repeated restore id changes
+nothing. The API's `restoreOrganizationMachineState` refuses anyone who is not
+an organization administrator.
+
 The pilot covers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
 Send `coordination_update` with `metadata: { delivery: "none" }` and no

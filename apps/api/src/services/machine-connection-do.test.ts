@@ -4,9 +4,25 @@ import { MachineConnectionDO } from "./machine-connection-do";
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 const { round } = vi.hoisted(() => ({
-	round: vi.fn(async (..._args: unknown[]) => []),
+	round: vi.fn(
+		async (
+			_db: unknown,
+			params: { results?: { callId: string }[] },
+			_options?: unknown,
+		) => ({
+			fenced: false as const,
+			calls: [],
+			// The shared store accepts every answer unless a test says otherwise.
+			answeredCallIds: (params.results ?? []).map((result) => result.callId),
+		}),
+	),
 }));
-vi.mock("./machine-claim-round", () => ({ runMachineClaimRound: round }));
+vi.mock("./machine-claim-round", () => ({
+	runMachineClaimRoundChecked: round,
+}));
+vi.mock("./organization-machine", () => ({
+	organizationMachinePilot: () => undefined,
+}));
 const { reserve } = vi.hoisted(() => ({ reserve: vi.fn(async () => 30) }));
 vi.mock("@tedix/db/queries/external-agent-identity/sessions", () => ({
 	reserveExternalAgentExchangeBudget: reserve,
@@ -139,5 +155,38 @@ describe("machine connection lease and answer receipts", () => {
 		expect(
 			second.sent.filter((message) => message.includes("6f1c1f0e")),
 		).toHaveLength(2);
+	});
+
+	it("does not acknowledge an answer the store did not accept, so the machine keeps it", async () => {
+		const { connection, connect } = harness();
+		round.mockClear();
+		const socket = await connect("reporter-a");
+		round.mockImplementationOnce(async () => ({
+			fenced: false as const,
+			calls: [],
+			answeredCallIds: [],
+		}));
+		await connection.webSocketMessage(socket, answer);
+		expect(socket.sent.some((message) => message.includes("answered"))).toBe(
+			false,
+		);
+		// A resend is stored again, not dropped as already answered.
+		await connection.webSocketMessage(socket, answer);
+		expect(socket.sent.filter((m) => m.includes("answered"))).toHaveLength(1);
+	});
+
+	it("passes the socket's epoch to the round and sends nothing when the round is fenced", async () => {
+		const { connection, connect } = harness();
+		round.mockClear();
+		const socket = await connect("reporter-a");
+		round.mockImplementationOnce(async () => ({
+			fenced: true as const,
+			answeredCallIds: [],
+		}));
+		await connection.webSocketMessage(socket, answer);
+		const options = round.mock.calls.at(-1)?.[2] as { epoch?: number };
+		expect(options.epoch).toBe(1);
+		expect(socket.closed).toBe(4001);
+		expect(socket.sent).toHaveLength(0);
 	});
 });

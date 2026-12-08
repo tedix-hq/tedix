@@ -1,0 +1,220 @@
+import { env, runInDurableObject } from "cloudflare:test";
+import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
+import { expect, test } from "vite-plus/test";
+import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
+
+const orgId = "interaction-pilot";
+const at = "2026-12-01T12:00:00.000Z";
+const later = "2026-12-01T12:00:05.000Z";
+
+function store(owner: string) {
+	const { ORGANIZATION_INTERACTIONS } = env as unknown as {
+		ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
+	};
+	return durableObjectStubByName(
+		ORGANIZATION_INTERACTIONS,
+		env,
+		`org:${owner}`,
+	) as unknown as DurableObjectStub<OrganizationInteractionStore>;
+}
+
+const call = (id: string) => ({
+	id,
+	machineName: "mac",
+	tool: "read_file" as const,
+	input: JSON.stringify({ path: "a.txt" }),
+	requestedByType: "user" as const,
+	requestedById: "person",
+});
+
+test("a superseded lease epoch claims and stores nothing; the answer is acknowledged only when stored", async () => {
+	const owner = store(orgId);
+	const lease = (epoch: number, reporterId: string) => ({
+		orgId,
+		machineName: "mac",
+		epoch,
+		reporterId,
+		openedAt: 1,
+	});
+	await owner.pilotMachineLeaseAcquire(lease(1, "a"));
+	await owner.pilotMachineCallCreate({
+		orgId,
+		call: call("c1"),
+		maxWaiting: 20,
+		at,
+	});
+	const first = await owner.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "a",
+		limit: 10,
+		epoch: 1,
+		at,
+	});
+	expect(first.fenced).toBe(false);
+	if (first.fenced) throw new Error("unreachable");
+	expect(first.calls.map((c) => c.id)).toEqual(["c1"]);
+
+	// A competing connection takes the lease; the old epoch is refused whole.
+	expect(await owner.pilotMachineLeaseAcquire(lease(2, "b"))).toEqual({
+		current: true,
+	});
+	expect(await owner.pilotMachineLeaseAcquire(lease(1, "a"))).toEqual({
+		current: false,
+	});
+	const stale = await owner.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "a",
+		limit: 10,
+		epoch: 1,
+		results: [{ callId: "c1", ok: true, result: "x" }],
+		at: later,
+	});
+	expect(stale).toEqual({ fenced: true });
+	expect(
+		(await owner.pilotMachineCallRead({ orgId, id: "c1", at: later }))?.status,
+	).toBe("claimed");
+
+	// The reporter that does not own the claim is not acknowledged.
+	const other = await owner.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "b",
+		limit: 10,
+		epoch: 2,
+		results: [{ callId: "c1", ok: true, result: "x" }],
+		at: later,
+	});
+	if (other.fenced) throw new Error("unreachable");
+	expect(other.answeredCallIds).toEqual([]);
+	expect(other.storedCalls).toEqual([]);
+
+	// The owner's answer is stored once; a resend is still acknowledged.
+	const owned = {
+		orgId,
+		machineName: "mac",
+		reporterId: "a",
+		limit: 10,
+		results: [{ callId: "c1", ok: true, result: "x" }],
+		at: later,
+	};
+	const stored = await owner.pilotMachineClaim(owned);
+	if (stored.fenced) throw new Error("unreachable");
+	expect(stored.answeredCallIds).toEqual(["c1"]);
+	expect(stored.storedCalls).toHaveLength(1);
+	const resent = await owner.pilotMachineClaim(owned);
+	if (resent.fenced) throw new Error("unreachable");
+	expect(resent.answeredCallIds).toEqual(["c1"]);
+	expect(resent.storedCalls).toEqual([]);
+});
+
+test("restore rebuilds queue and lease payloads exactly, never reopens a call, and repeats safely", async () => {
+	const source = store(orgId);
+	await source.pilotMachineLeaseAcquire({
+		orgId,
+		machineName: "mac",
+		epoch: 3,
+		reporterId: "a",
+		openedAt: 1,
+	});
+	for (const id of ["c1", "c2"])
+		await source.pilotMachineCallCreate({
+			orgId,
+			call: call(id),
+			maxWaiting: 20,
+			at,
+		});
+	await source.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "a",
+		limit: 1,
+		epoch: 3,
+		at,
+	});
+	await source.pilotWorkstationLeasePayloadPut({
+		orgId,
+		leaseId: "lease-1",
+		workItemId: "work",
+		attemptId: "attempt",
+		status: "active",
+		payload: JSON.stringify({ capabilities: ["shell"] }),
+		updatedAt: at,
+	});
+	const snapshot = await source.pilotMachineStateExport({ orgId });
+	expect(snapshot.calls).toHaveLength(2);
+
+	// Lose the machine state, then bring back one call finished locally:
+	// restoring must not reopen it.
+	await runInDurableObject(source, (_object, state) => {
+		for (const table of [
+			"machine_tool_calls",
+			"workstation_lease_payloads",
+			"machine_connection_leases",
+			"machine_state_restores",
+		])
+			state.storage.sql.exec(`DELETE FROM ${table}`);
+	});
+	const target = source;
+	await target.pilotMachineCallCreate({
+		orgId,
+		call: call("c1"),
+		maxWaiting: 20,
+		at,
+	});
+	await target.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "z",
+		limit: 1,
+		at,
+	});
+	await target.pilotMachineClaim({
+		orgId,
+		machineName: "mac",
+		reporterId: "z",
+		limit: 1,
+		results: [{ callId: "c1", ok: true, result: "local" }],
+		at,
+	});
+	const restore = {
+		orgId,
+		restoreId: "restore-1",
+		authorizedBy: "admin",
+		snapshot,
+	};
+	const first = await target.pilotMachineStateRestore(restore);
+	if ("refused" in first) throw new Error(first.refused);
+	expect(first.replayed).toBe(false);
+	expect(first.leasePayloads).toBe(1);
+	const again = await target.pilotMachineStateRestore(restore);
+	expect(again).toEqual({ ...first, replayed: true });
+
+	const copy = await target.pilotMachineStateExport({ orgId });
+	expect(copy.calls.map((c) => c.id)).toEqual(snapshot.calls.map((c) => c.id));
+	expect(copy.calls.find((c) => c.id === "c1")).toMatchObject({
+		status: "done",
+		result: "local",
+	});
+	expect(copy.calls.find((c) => c.id === "c2")).toEqual(
+		snapshot.calls.find((c) => c.id === "c2"),
+	);
+	expect(copy.leasePayloads).toEqual(snapshot.leasePayloads);
+	expect(copy.connectionLeases).toEqual(snapshot.connectionLeases);
+
+	expect(
+		await target.pilotMachineStateRestore({
+			...restore,
+			restoreId: "restore-2",
+			authorizedBy: "",
+		}),
+	).toHaveProperty("refused");
+	expect(
+		await target.pilotMachineStateRestore({
+			...restore,
+			restoreId: "restore-3",
+			snapshot: { ...snapshot, orgId: "other" },
+		}),
+	).toHaveProperty("refused");
+});
