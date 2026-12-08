@@ -17,6 +17,7 @@ import {
 	runnerDutyFromServeOptions,
 	runnerServeArgs,
 } from "./supervise-runners";
+import { testRoutingPolicy } from "./lane-routing.fixture";
 import { idleReason, observeUnavailableRunners } from "./lane-idle";
 import {
 	writeDispatcherHealthSource,
@@ -218,9 +219,22 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 				);
 			}
 			const assignments: unknown[] = [];
+			// Clef chooses among the routes the policy lists.
+			const routingConfig = join(directory, "routing.json");
+			writeFileSync(
+				routingConfig,
+				JSON.stringify({
+					...testRoutingPolicy,
+					rules: testRoutingPolicy.rules.map((rule) => ({
+						...rule,
+						routes: [{ executor: "codex" }, { executor: "opencode" }],
+					})),
+				}),
+			);
 			const dispatcher = new LaneDispatcher(
 				{
 					executor: "opencode",
+					routingConfig,
 					coordinated: true,
 					acceptProposed: false,
 					rules: "rules",
@@ -256,6 +270,16 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 								data: input.executor === "codex" ? [item] : [],
 								pagination: { hasMore: false },
 							} as T;
+						if (verb === "choose-tool")
+							return {
+								status: "ok",
+								executor: "opencode",
+								confidence: 1,
+								probabilities: null,
+								model: "clef",
+								latencyMs: 0,
+								reason: null,
+							} as T;
 						if (verb === "edit") {
 							assignments.push(input);
 							return item as T;
@@ -278,8 +302,11 @@ it.each(["unreachable", "held", "retained worktree", "quota", "free donor"])(
 						expectedWorkItemVersion: 3,
 						idleReassignment: expect.objectContaining({
 							fromExecutor: "codex",
-							reason: state,
-							minimumIdleMinutes: 15,
+							reason: "chosen",
+							routingPick: expect.objectContaining({
+								decider: "Clef",
+								executor: "opencode",
+							}),
 						}),
 					}),
 				]);

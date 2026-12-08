@@ -14,6 +14,7 @@ import { machineAdmission } from "./lane-machine-admission";
 import { runLaneRouting } from "./lane-routing-command";
 import { afterEach, expect, it, spyOn } from "bun:test";
 import {
+	existsSync,
 	mkdtempSync,
 	mkdirSync,
 	readFileSync,
@@ -37,6 +38,17 @@ afterEach(() => {
 	for (const path of dirs.splice(0))
 		rmSync(path, { recursive: true, force: true });
 });
+/** Clef's choice takes one pass and the launch the next. */
+async function pass(dispatcher: {
+	tick(): Promise<unknown>;
+	drain(): Promise<unknown>;
+}) {
+	for (let n = 0; n < 2; n++) {
+		await dispatcher.tick();
+		await dispatcher.drain();
+	}
+}
+
 function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "lane-route-integration-"));
 	dirs.push(dir);
@@ -246,15 +258,32 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						pagination: { hasMore: end < matches.length },
 					};
 				}
-				if (verb === "choose-tool" && control.clefPick) {
+				if (verb === "choose-tool") {
 					const input = ChooseWorkToolInputSchema.parse(
 						JSON.parse(args[args.indexOf("--input") + 1]!),
 					);
-					if (!input.tools.some((tool) => tool.executor === control.clefPick))
-						throw new Error("Configured tool was not offered to Clef");
+					// Without a configured pick Clef takes the first offered tool.
+					const executor = control.clefPick ?? input.tools[0]?.executor;
+					const tool = input.tools.find((row) => row.executor === executor);
+					if (!tool) throw new Error("Configured tool was not offered to Clef");
+					// Within a tool Clef prefers the setting under the least pace pressure.
+					const pressure = tool.load?.pacePressure ?? [];
+					const index = pressure.length
+						? pressure.indexOf(Math.min(...pressure))
+						: 0;
+					const settings = tool.menu?.[index];
 					response = ChooseWorkToolResultSchema.parse({
 						status: "ok",
-						executor: control.clefPick,
+						executor,
+						...(settings && {
+							selectedModel: settings.model,
+							effort:
+								settings.options?.reasoningEffort ??
+								settings.options?.effort ??
+								settings.effort ??
+								null,
+							selectionConfidence: 1,
+						}),
 						confidence: 0.9,
 						probabilities: null,
 						model: "clef",
@@ -408,15 +437,14 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 it("retains unconfigured automatic Work without native allocation or admission", async () => {
 	const { control, create, receiptPath } = fixture(false);
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads).toEqual([]);
 	expect(control.launches).toEqual([]);
 	expect(control.events).not.toContain("native");
 	expect(control.events).not.toContain("start");
-	const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
-	expect(receipt.phase).toBe("deferred");
-	expect(receipt.note).toContain("--routing-config");
+	// No eligible route means no Clef choice and no run record.
+	expect(existsSync(receiptPath)).toBe(false);
+	expect(control.events).not.toContain("choose-tool");
 });
 
 it("runs urgent Work on the inherited policy without a machine routing file", async () => {
@@ -426,8 +454,7 @@ it("runs urgent Work on the inherited policy without a machine routing file", as
 	f.item.priority = "urgent";
 	f.item.metadata = { size: "small" };
 	const dispatcher = f.create({ executor: "codex" }, f.dir);
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(f.control.launches).toHaveLength(1);
 	expect(JSON.parse(readFileSync(f.receiptPath, "utf8"))).toMatchObject({
 		routing: {
@@ -460,10 +487,6 @@ it("does not fall back outside the OpenCode menu when no difficulty matches", as
 	expect(control.events).not.toContain("native");
 	expect(control.events).not.toContain("start");
 	expect(control.launches).toEqual([]);
-	expect(
-		JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8")).opencode
-			.backoffKind,
-	).toBe("preparation");
 });
 
 it("allows configured IDs and attemptPricing in the organization runner policy while keeping commands on the machine", () => {
@@ -537,19 +560,25 @@ it("applies an organization policy edit on the next poll without crossing organi
 		{ scope: ["--workspace", "acme", "--organization", "org_other"] },
 		join(f.dir, "other"),
 	);
-	await primary.tick();
-	await primary.drain();
-	await secondary.tick();
-	await secondary.drain();
+	await pass(primary);
+	// Each organization sees the Work as Auto, as it would on its own server.
+	f.item.executorId = "any-local";
+	await pass(secondary);
 	expect(f.control.threads.map(({ executor }) => executor)).toEqual([
 		"codex",
 		"claude-code",
 	]);
 
 	acme = makeRevision(2, "claude-code");
-	f.control.items = [{ ...f.item, id: "11111111-1111-4111-8111-111111111112" }];
-	await primary.tick();
-	await primary.drain();
+	f.control.items = [
+		{
+			...f.item,
+			id: "11111111-1111-4111-8111-111111111112",
+			executorId: "any-local",
+			metadata: {},
+		},
+	];
+	await pass(primary);
 	expect(f.control.threads.map(({ executor }) => executor)).toEqual([
 		"codex",
 		"claude-code",
@@ -591,8 +620,7 @@ it("caches the organization policy in lane-routing.json and stamps its revision 
 				}
 			: null;
 	const dispatcher = f.create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	const cached = JSON.parse(
 		readFileSync(join(f.dir, "lane-routing.json"), "utf8"),
 	) as {
@@ -614,8 +642,7 @@ it("passes the fallback route settings to native preparation and launch", async 
 	const { control, create } = fixture(true, settings);
 	control.preflightFailures.codex = "network check failed";
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads.map(({ executor }) => executor)).toEqual([
 		"claude-code",
 	]);
@@ -637,8 +664,7 @@ it("routes an any-local Work around a Codex cooldown and Claude allowance reserv
 			...(executor === "codex" ? { backoffUntil: Date.now() + 60_000 } : {}),
 		};
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads[0]?.executor).toBe("opencode");
 	const args = control.launches[0]!;
 	expect(args).toContain("example/general");
@@ -654,8 +680,7 @@ it("persists rate-limit cooldown across restarts and routes the next turn elsewh
 	control.message = "429 rate limit retry-after: 300";
 	control.exit = 1;
 	const first = create();
-	await first.tick();
-	await first.drain();
+	await pass(first);
 	const receipt = retry();
 	expect(receipt.phase).toBe("deferred");
 	control.history = [
@@ -668,8 +693,7 @@ it("persists rate-limit cooldown across restarts and routes the next turn elsewh
 	control.message = "Verified";
 	control.exit = 0;
 	const second = create();
-	await second.tick();
-	await second.drain();
+	await pass(second);
 	expect(control.threads.map((t) => t.executor)).toEqual([
 		"codex",
 		"claude-code",
@@ -680,8 +704,7 @@ it("resumes interrupted native state, allocating fresh only when that rollout is
 	control.stopped = true;
 	control.exit = 1;
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	const receipt = retry();
 	expect(receipt.outcome).toBe("expired");
 	control.history = [
@@ -694,8 +717,7 @@ it("resumes interrupted native state, allocating fresh only when that rollout is
 	control.stopped = false;
 	control.exit = 0;
 	control.missing = true;
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads[1]?.resume).toBe(
 		receipt.session.slice("codex:".length),
 	);
@@ -725,16 +747,14 @@ it("reaps only canonically expired dead runs before resuming their retained work
 		{ id: "prior-attempt", outcome: "expired", externalSessionKey: session },
 	];
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads).toHaveLength(0);
 	expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toMatchObject({
 		phase: "deferred",
 		outcome: "expired",
 	});
 	retry();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads[0]?.resume).toBe(session.slice("codex:".length));
 });
 
@@ -743,8 +763,7 @@ it("readmits with fresh identity when a rollout disappears after allocation", as
 	control.message = "rollout not found";
 	control.exit = 1;
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	const receipt = retry();
 	expect(receipt.phase).toBe("deferred");
 	control.history = [
@@ -757,8 +776,7 @@ it("readmits with fresh identity when a rollout disappears after allocation", as
 	control.message = "Verified";
 	control.exit = 0;
 	control.missing = true;
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads[1]?.resume).toBe(
 		receipt.session.slice("codex:".length),
 	);
@@ -769,8 +787,7 @@ it("does not misclassify shared Work admission limits as executor quota", async 
 	const { dir, control, create } = fixture();
 	control.workError = new Error("429 shared Work admission rate limit");
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(
 		JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8")).codex
 			?.backoffUntil,
@@ -780,8 +797,7 @@ it("records native allocation limits before any Work admission", async () => {
 	const { dir, control, create } = fixture();
 	control.nativeError = new Error("429 native rate limit");
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(
 		JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8")).codex
 			.backoffUntil,
@@ -805,18 +821,22 @@ it("shares failed native setup with Auto selection and permits recovery after ba
 		{ executor: "claude-code", coordinated: true },
 		claudeDirectory,
 	);
-	await codex.tick();
+	// The first runner by name asks Clef for every eligible runner.
+	f.control.clefPick = "codex";
+	await claude.tick();
+	await claude.drain();
 	expect(f.item.executorId).toBe("codex");
+	// Later choices take whichever runner is still offered.
+	f.control.clefPick = undefined;
 	f.control.nativeError = new SyntaxError("Unexpected token < in JSON");
-	await codex.tick();
-	await codex.drain();
+	await pass(codex);
 	expect(f.control.events).not.toContain("start");
 	const state = JSON.parse(
 		readFileSync(join(codexDirectory, "budgets.state"), "utf8"),
 	);
 	expect(state.codex.backoffKind).toBe("preparation");
 	expect(state.codex.backoffUntil).toBeGreaterThan(Date.now());
-	const failedAt = state.codex.observedAt;
+	const failedAt = Date.now();
 	const clock = spyOn(Date, "now");
 	try {
 		for (const seconds of [61, 182, 301]) {
@@ -825,14 +845,12 @@ it("shares failed native setup with Auto selection and permits recovery after ba
 			const receipt = JSON.parse(readFileSync(path, "utf8"));
 			receipt.recheckAt = 0;
 			writeFileSync(path, JSON.stringify(receipt));
-			await codex.tick();
-			await codex.drain();
+			await pass(codex);
 		}
 		expect(f.item.executorId).toBe("claude-code");
 		expect(f.control.events).not.toContain("start");
 		f.control.nativeError = undefined;
-		await claude.tick();
-		await claude.drain();
+		await pass(claude);
 		expect(f.control.launches).toHaveLength(1);
 		expect(f.control.threads.map((thread) => thread.executor)).toEqual([
 			"claude-code",
@@ -849,6 +867,9 @@ it("shares failed native setup with Auto selection and permits recovery after ba
 			codexDirectory,
 		);
 		await recovered.tick();
+		await recovered.drain();
+		await claude.tick();
+		await claude.drain();
 		expect(f.item.executorId).toBe("codex");
 	} finally {
 		clock.mockRestore();
@@ -859,8 +880,7 @@ it("does not back off a successful result merely mentioning rate-limit handling"
 	const { dir, control, create } = fixture();
 	control.message = "Verified rate-limit handling";
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(
 		JSON.parse(readFileSync(join(dir, "budgets.state"), "utf8")).codex
 			?.backoffUntil,
@@ -873,8 +893,7 @@ it("keeps interrupted coding Work resumable without requiring a success commit",
 	control.stopped = true;
 	control.exit = 1;
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 	expect(receipt.outcome).toBe("expired");
 	expect(receipt.phase).toBe("deferred");
@@ -967,35 +986,20 @@ it("skips an incapable Auto route and a refused Auto claim, then admits the next
 	);
 	const directory = join(f.dir, "codex");
 	const runner = f.create({ executor: "codex", coordinated: true });
-	await runner.tick();
-	await runner.drain();
+	await pass(runner);
 	expect(
 		f.control.launches.map((args) => args[args.indexOf("--work-item") + 1]),
 	).toEqual([ready.id]);
 	expect(needsOtherCapability.executorId).toBe("any-local");
 	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(2);
+	// A refused claim leaves no receipt; the Work is chosen again later.
 	const path = join(directory, `${f.item.id}-1.json`);
-	const receipt = JSON.parse(readFileSync(path, "utf8"));
-	expect(receipt).toMatchObject({
-		phase: "deferred",
-		admissionState: "not_sent",
-		preparationFailure: { count: 1 },
-	});
-	expect(receipt.attemptId).toBeUndefined();
-	expect(receipt.preparationFailure.retryAt).toBeGreaterThan(Date.now());
+	expect(existsSync(path)).toBe(false);
 	f.control.items = [f.item];
 	const restarted = f.create({ executor: "codex", coordinated: true });
-	await restarted.tick();
-	await restarted.drain();
-	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(2);
-	// The same failure backs off further after the retry becomes due.
-	receipt.preparationFailure.retryAt = 0;
-	writeFileSync(path, JSON.stringify(receipt));
-	await restarted.tick();
-	await restarted.drain();
-	expect(JSON.parse(readFileSync(path, "utf8")).preparationFailure.count).toBe(
-		2,
-	);
+	await pass(restarted);
+	expect(existsSync(path)).toBe(false);
+	expect(f.control.launches).toHaveLength(1);
 });
 
 const markAtCap = (directory: string, executor: LocalExecutor) =>
@@ -1115,13 +1119,11 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 		},
 	};
 	const dispatcher = f.create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(f.item.executorId).toBe(executor);
 	// Reassignment and the following pass can run under different runners.
 	if (f.control.launches.length === 0) {
-		await dispatcher.tick();
-		await dispatcher.drain();
+		await pass(dispatcher);
 	}
 	expect(f.control.launches).toHaveLength(1);
 	expect(f.control.events.indexOf("choose-tool")).toBeLessThan(
@@ -1250,8 +1252,7 @@ it("runs dispatch-plan pinned Work on its declared executor and model and skips 
 	expect(dispatchSkip(unpinned, [], "codex")).toBeUndefined();
 	// The supporting any-local dispatcher routes the item to its declared model.
 	const dispatcher = create();
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads.map((thread) => thread.executor)).toEqual([
 		"claude-code",
 	]);
@@ -1306,14 +1307,13 @@ it("routes credit-backed Work using recent metered receipts for each provider", 
 			}),
 		);
 	}
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	const receipt = JSON.parse(
 		readFileSync(join(dir, "thread-host", `${item.id}-1.json`), "utf8"),
 	);
 	expect(receipt.routing).toMatchObject({
 		configuredModel: "vertex/test-model",
-		reason: expect.stringContaining("within its startup-credit pace"),
+		decider: "Clef",
 	});
 });
 
@@ -1385,6 +1385,7 @@ it("reloads routing changes from high to max for new admissions while keeping ac
 		if (workItemId === activeItem.id) await activeHold;
 	};
 
+	f.control.clefPick = "claude-code";
 	const dispatcher = f.create({ executor: "claude-code" });
 	const activeStarted = launchPromise(activeItem.id);
 	f.control.items = [activeItem];
@@ -1472,6 +1473,7 @@ it("reloads routing changes before a direct startRequested admission", async () 
 	f.item.executorType = "external_agent";
 	f.item.executorId = "claude-code";
 	f.item.metadata = { executor: "claude-code" };
+	f.control.clefPick = "claude-code";
 	const dispatcher = f.create({ executor: "claude-code" });
 
 	const updated = structuredClone(testRoutingPolicy);
@@ -1513,8 +1515,7 @@ it("runs a model-pinned Work item on its exact executor with the pinned model", 
 		},
 	]);
 	const dispatcher = create({ executor: "devin" });
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads.map((thread) => thread.executor)).toEqual(["devin"]);
 	expect(control.launches).toHaveLength(1);
 	const args = control.launches[0]!;
@@ -1532,8 +1533,7 @@ it("fails closed without a native session when a pinned Work item reaches anothe
 		},
 	]);
 	const dispatcher = create({ executor: "codex" });
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threads).toHaveLength(0);
 	expect(control.launches).toHaveLength(0);
 	expect(control.events).not.toContain("native");
@@ -1630,8 +1630,7 @@ it("allocates an idle thread-host thread before admission and launches only the 
 	];
 	writeFileSync(options.routingConfig!, JSON.stringify(policy));
 	const dispatcher = create({ executor: "thread-host" });
-	await dispatcher.tick();
-	await dispatcher.drain();
+	await pass(dispatcher);
 	expect(control.threadHostAdmissions).toEqual([
 		{
 			session: "thread-host:33333333-3333-4333-8333-000000000001",

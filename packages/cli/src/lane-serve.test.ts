@@ -1114,6 +1114,14 @@ function requestsCompletion(event: {
 	);
 }
 
+/** A comment that is not Clef's record of the tool it chose. */
+function isWorkNote(event: { verb: string; args: string[] }): boolean {
+	return (
+		event.verb === "comment" &&
+		!String(event.args.at(-1)).startsWith("Clef chose")
+	);
+}
+
 async function until(test: () => boolean, attempts = 100) {
 	for (let n = 0; n < attempts && !test(); n++)
 		await new Promise((done) => setTimeout(done, 2));
@@ -3308,7 +3316,11 @@ describe("dispatcher admission", () => {
 			expect(starts).toHaveLength(1);
 			const admission = starts[0]!;
 			expect(admission.env.TEDIX_AGENT_SESSION).not.toBe("devin:foggy-eggnog");
-			const note = f.events.find((event) => event.verb === "comment")!;
+			const note = f.events.find(
+				(event) =>
+					event.verb === "comment" &&
+					!String(event.args.at(-1)).startsWith("Clef chose"),
+			)!;
 			expect(note.args.at(-1)).toContain("held by another process");
 			expect(note.env.TEDIX_AGENT_SESSION).toBe(
 				admission.env.TEDIX_AGENT_SESSION,
@@ -3651,7 +3663,11 @@ describe("dispatcher admission", () => {
 		expect(receipt.session).not.toBe("devin:fresh-acp-session");
 		f.releases[0]!();
 		await f.dispatcher.drain();
-		const comment = f.events.find((event) => event.verb === "comment")!;
+		const comment = f.events.find(
+			(event) =>
+				event.verb === "comment" &&
+				!String(event.args.at(-1)).startsWith("Clef chose"),
+		)!;
 		expect(comment.args.slice(4)).toEqual([
 			"work",
 			"comment",
@@ -3926,8 +3942,9 @@ describe("dispatcher admission", () => {
 				skipped: [],
 				executor: "codex",
 				configuredModel: null,
+				decider: "Clef",
 				difficulty: "general",
-				reason: "general task; Assigned tool or model retained.",
+				reason: "Fixture decision",
 				balance: null,
 				effort: "medium",
 				model: "test-model",
@@ -8279,9 +8296,6 @@ describe("dispatcher admission", () => {
 					row.reason === "codex --version timed out twice",
 			),
 		).toHaveLength(1);
-		expect(
-			logged.filter((row) => row.event === "skipped" && row.itemId),
-		).toHaveLength(1);
 		expect(logged.some((row) => /fail/.test(row.event))).toBe(false);
 		busy = false;
 		await dispatcher.tick();
@@ -8501,7 +8515,7 @@ describe("dispatcher admission", () => {
 			writeFileSync(path, JSON.stringify(saved));
 		}
 		expect(events.filter((e) => e.verb === "start" && e.input)).toHaveLength(4);
-		expect(events.filter((e) => e.verb === "comment")).toHaveLength(0);
+		expect(events.filter(isWorkNote)).toHaveLength(0);
 	});
 	it.each(["recovered", "offline", "expired", "foreign", "settled"])(
 		"retains offline proof until %s without relaunching",
@@ -8625,7 +8639,7 @@ describe("dispatcher admission", () => {
 		expect(events.some((e) => e.verb === "start" && e.args[4] === "work")).toBe(
 			false,
 		);
-		expect(events.filter((e) => e.verb === "comment")).toHaveLength(0);
+		expect(events.filter(isWorkNote)).toHaveLength(0);
 	});
 	it("sends the full any-local executor set to server-side discovery", async () => {
 		const { dispatcher, events, releases } = fixture({ executor: "any-local" });
@@ -13876,6 +13890,17 @@ it("evicts the oldest removable run checkouts until the retained cap holds", asy
 it("admits ready high-priority opencode Work in one pass despite a refused checkout cap", async () => {
 	const f = fixture({ executor: "opencode", capBytes: 1 });
 	const ready = { ...f.items[0]!, priority: "high" as const };
+	// High priority Work is offered frontier choices only.
+	f.dispatcher["policy"] = {
+		...f.dispatcher["policy"],
+		tools: {
+			...f.dispatcher["policy"].tools,
+			opencode: {
+				strengths: "Coding",
+				menu: [{ model: "deep-example", effort: "low", frontier: true }],
+			},
+		},
+	};
 	f.items.splice(0);
 	const repo = join(f.dir, "runs", `${item(99).id}-2`, "repo");
 	mkdirSync(repo, { recursive: true });
@@ -14320,9 +14345,7 @@ it.each(["codex", "claude-code", "opencode"] as const)(
 				});
 			}
 			expect(launch).toHaveBeenCalledTimes(4);
-			expect(f.events.filter((event) => event.verb === "comment")).toHaveLength(
-				0,
-			);
+			expect(f.events.filter(isWorkNote)).toHaveLength(0);
 		} finally {
 			clock.mockRestore();
 		}

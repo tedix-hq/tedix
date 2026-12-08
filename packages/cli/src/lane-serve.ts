@@ -7991,7 +7991,7 @@ export class LaneDispatcher {
 					(item.workKind !== "research" ||
 						metadata.requiresRepository !== false) &&
 					this.deps.hasRepository(this.options.repo),
-				keepsTool: keepsItsTool(item) || options?.stick === true,
+				keepsTool: keepsItsTool(item),
 			},
 			reviewPolicy,
 			availability,
