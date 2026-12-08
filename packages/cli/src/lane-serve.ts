@@ -129,6 +129,7 @@ import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
 import {
 	dispatchRequestsDirectory,
+	requestLocalDispatch,
 	serveDispatchRequests,
 } from "./lane-dispatch-wake";
 import { laneReservedActions, userPresenceStep } from "./lane-reserved-actions";
@@ -1207,6 +1208,10 @@ const PROPOSAL_SWEEP_INTERVAL_MS = 5 * 60_000;
  * budget, so a wait that cannot end this pass must not cost a read each pass.
  */
 const HELD_ITEM_RECHECK_MS = 5 * 60_000;
+/** A pass with this many failed item checks stops: the fault is likely shared. */
+const PASS_ITEM_FAILURE_LIMIT = 3;
+/** When an item whose check failed is checked again; later passes skip it until then. */
+const ITEM_FAILURE_RECHECK_MS = 60_000;
 const ROUTING_RETRY_MINUTES = [5, 15, 60] as const;
 type RoutingHold = {
 	menu: string;
@@ -5123,6 +5128,14 @@ export class LaneDispatcher {
 		}
 		process.stderr.write(`${line}\n`);
 	}
+	private itemFailureHolds = new Map<string, number>();
+	private holdFailedItem(key: string, until: number) {
+		const now = Date.now();
+		if (this.itemFailureHolds.size > 256)
+			for (const [held, at] of this.itemFailureHolds)
+				if (at <= now) this.itemFailureHolds.delete(held);
+		this.itemFailureHolds.set(key, until);
+	}
 	private holdRecheck(key: string, until?: number) {
 		const now = Date.now();
 		if (this.recheckAfter.size > 2048)
@@ -6024,6 +6037,7 @@ export class LaneDispatcher {
 		const rechecks: DispatchItem[] = [];
 		let recheckRound = false;
 		const listed = new Set<string>();
+		let itemFailures = 0;
 		while (!this.stopping && (admissionPause ? healthSource : true)) {
 			const page = recheckRound
 				? { data: rechecks.splice(0), pagination: { hasMore: false } }
@@ -6069,590 +6083,627 @@ export class LaneDispatcher {
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
 				this.coordinatorSample.skips.delete(item.id);
-				const blocker = blockers.get(item.id);
-				if (blocker) {
-					observeSkip(item, blocker);
+				const failedUntil =
+					this.itemFailureHolds.get(`${item.id}:${item.version}`) ?? 0;
+				if (Date.now() < failedUntil) {
+					observeSkip(item, "Its last check failed", failedUntil);
 					continue;
 				}
-				const pause =
-					admissionPause ?? this.deps.machineAdmission.status().holdReason;
-				if (pause) {
-					observeSkip(item, pause);
-					continue;
-				}
-				let reason =
-					this.needsProjectFolder(item) ??
-					dispatchSkip(
-						item,
-						[],
-						this.options.executor,
-						this.isCoordinated,
-						await this.runnerRepository(),
-					);
-				let current = item;
-				// The owner's answer arrives as a comment, which only the per-item
-				// read shows; an unanswered item is read again after the window.
-				// A delegation found once stands for this revision: preparation
-				// reads the comments again before any admission.
-				const heldKey = `delegation:${item.id}:${item.version}`;
-				if (reason?.startsWith(OWNER_HOLD) && this.delegated.has(heldKey))
-					reason = undefined;
-				if (
-					reason?.startsWith(OWNER_HOLD) &&
-					Date.now() >= (this.recheckAfter.get(heldKey) ?? 0)
-				) {
-					if (!recheckRound) {
-						rechecks.push(item);
+				try {
+					const blocker = blockers.get(item.id);
+					if (blocker) {
+						observeSkip(item, blocker);
 						continue;
 					}
-					const detail = await this.call<{
-						workItem: DispatchItem;
-						comments: WorkItemComment[];
-					}>(["work", "get", item.id, "--input", "{}"]).catch((error) => {
-						this.holdRecheck(heldKey);
-						deferItemRead(
+					const pause =
+						admissionPause ?? this.deps.machineAdmission.status().holdReason;
+					if (pause) {
+						observeSkip(item, pause);
+						continue;
+					}
+					let reason =
+						this.needsProjectFolder(item) ??
+						dispatchSkip(
 							item,
-							"delegation-read-deferred",
-							error,
-							this.recheckAfter.get(heldKey),
+							[],
+							this.options.executor,
+							this.isCoordinated,
+							await this.runnerRepository(),
 						);
-					});
-					if (!detail) continue;
-					current = { ...item, ...detail.workItem };
-					reason = dispatchSkip(
-						current,
-						detail.comments ?? [],
-						this.options.executor,
-						this.isCoordinated,
-						await this.runnerRepository(),
-					);
-					if (reason) this.holdRecheck(heldKey);
-					else {
-						this.recheckAfter.delete(heldKey);
-						if (this.delegated.size > 2048) this.delegated.clear();
-						this.delegated.add(heldKey);
+					let current = item;
+					// The owner's answer arrives as a comment, which only the per-item
+					// read shows; an unanswered item is read again after the window.
+					// A delegation found once stands for this revision: preparation
+					// reads the comments again before any admission.
+					const heldKey = `delegation:${item.id}:${item.version}`;
+					if (reason?.startsWith(OWNER_HOLD) && this.delegated.has(heldKey))
+						reason = undefined;
+					if (
+						reason?.startsWith(OWNER_HOLD) &&
+						Date.now() >= (this.recheckAfter.get(heldKey) ?? 0)
+					) {
+						if (!recheckRound) {
+							rechecks.push(item);
+							continue;
+						}
+						const detail = await this.call<{
+							workItem: DispatchItem;
+							comments: WorkItemComment[];
+						}>(["work", "get", item.id, "--input", "{}"]).catch((error) => {
+							this.holdRecheck(heldKey);
+							deferItemRead(
+								item,
+								"delegation-read-deferred",
+								error,
+								this.recheckAfter.get(heldKey),
+							);
+						});
+						if (!detail) continue;
+						current = { ...item, ...detail.workItem };
+						reason = dispatchSkip(
+							current,
+							detail.comments ?? [],
+							this.options.executor,
+							this.isCoordinated,
+							await this.runnerRepository(),
+						);
+						if (reason) this.holdRecheck(heldKey);
+						else {
+							this.recheckAfter.delete(heldKey);
+							if (this.delegated.size > 2048) this.delegated.clear();
+							this.delegated.add(heldKey);
+						}
 					}
-				}
-				const assigned = assignedExecutor(item);
-				const assignedTraits =
-					typeof assigned === "string" ? agentTraits(assigned) : undefined;
-				if (!reason && assignedTraits?.requiresSandboxStatusCheck) {
-					const status = await this.devinStatus();
-					if (!status.available) {
-						observeSkip(item, status.reason);
-						this.log("skipped", item.id, status.reason);
+					const assigned = assignedExecutor(item);
+					const assignedTraits =
+						typeof assigned === "string" ? agentTraits(assigned) : undefined;
+					if (!reason && assignedTraits?.requiresSandboxStatusCheck) {
+						const status = await this.devinStatus();
+						if (!status.available) {
+							observeSkip(item, status.reason);
+							this.log("skipped", item.id, status.reason);
+							continue;
+						}
+					}
+					if (
+						!reason &&
+						typeof assigned === "string" &&
+						assignedTraits?.requiresPreDispatchAvailabilityCheck &&
+						!this.availability[assigned as LocalExecutor]?.available
+					) {
+						const detail =
+							this.availability[assigned as LocalExecutor]?.reason ??
+							`${assigned} is unavailable`;
+						observeSkip(item, detail);
+						this.log("skipped", item.id, detail);
 						continue;
 					}
-				}
-				if (
-					!reason &&
-					typeof assigned === "string" &&
-					assignedTraits?.requiresPreDispatchAvailabilityCheck &&
-					!this.availability[assigned as LocalExecutor]?.available
-				) {
-					const detail =
-						this.availability[assigned as LocalExecutor]?.reason ??
-						`${assigned} is unavailable`;
-					observeSkip(item, detail);
-					this.log("skipped", item.id, detail);
-					continue;
-				}
-				if (reason) {
-					observeSkip(current, reason);
-					this.log("skipped", item.id, reason);
-					await this.requestDelegation(current, reason);
-					continue;
-				}
-				if (
-					retained.some(
+					if (reason) {
+						observeSkip(current, reason);
+						this.log("skipped", item.id, reason);
+						await this.requestDelegation(current, reason);
+						continue;
+					}
+					if (
+						retained.some(
+							(row) =>
+								row.itemId === item.id &&
+								row.laneResult?.outcome === "already_satisfied" &&
+								(row.pendingCommitProof !== undefined || row.completionPending),
+						)
+					) {
+						const reason =
+							"Existing outcome proof or completion remains retained";
+						observeSkip(item, reason);
+						this.log("skipped", item.id, reason);
+						continue;
+					}
+					const waits = retained.filter(
 						(row) =>
 							row.itemId === item.id &&
-							row.laneResult?.outcome === "already_satisfied" &&
-							(row.pendingCommitProof !== undefined || row.completionPending),
-					)
-				) {
-					const reason =
-						"Existing outcome proof or completion remains retained";
-					observeSkip(item, reason);
-					this.log("skipped", item.id, reason);
-					continue;
-				}
-				const waits = retained.filter(
-					(row) =>
-						row.itemId === item.id &&
-						row.laneResult?.outcome === "waiting_on_user" &&
-						!row.waitResponseId &&
-						row.waitReleasedAt === undefined,
-				);
-				if (waits.length && !(await this.releaseWaits(waits, item.version))) {
-					const reason =
-						"Existing Interaction has no verified resolving human response";
-					observeSkip(item, reason);
-					this.log("waiting-on-user", item.id, reason);
-					continue;
-				}
-				let previous: Receipt | undefined;
-				try {
-					if (existsSync(this.path(item)))
-						previous = readReceipt(this.path(item));
-				} catch (error) {
-					deferItemRead(item, "receipt-read-deferred", error);
-					continue;
-				}
-				const identityApproval =
-					typeof assigned === "string"
-						? this.identityApproval(assigned)
-						: undefined;
-				if (identityApproval) {
-					observeSkip(item, identityApproval);
-					await this.failOver(
-						item,
-						new RunnerIdentityApprovalError(identityApproval),
+							row.laneResult?.outcome === "waiting_on_user" &&
+							!row.waitResponseId &&
+							row.waitReleasedAt === undefined,
 					);
-					continue;
-				}
-				if (
-					previous?.preparationFailure?.message.includes(
-						BOOTSTRAP_AWAITING_APPROVAL,
-					)
-				) {
-					delete previous.preparationFailure;
-					this.save(this.path(item), previous);
-				}
-				if (
-					previous?.held &&
-					previous.note ===
-						"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt."
-				) {
-					// This old local hold could include environment failures. The
-					// server now decides from the classified Attempt history.
-					delete previous.held;
-					this.save(this.path(item), previous);
-				}
-				if (
-					previous?.phase === "settled" &&
-					(previous.outcome === "cancelled" ||
-						previous.outcome === "rejected") &&
-					previous.admissionState === "admitted" &&
-					!previous.held &&
-					previous.pendingCommitProof === undefined &&
-					!previous.pendingObservation &&
-					!previous.completionPending &&
-					!this.running.has(item.id) &&
-					!this.maintenance.has(item.id) &&
-					(!previous.pid || !alive(previous.pid)) &&
-					Date.now() >= (previous.recheckAt ?? 0)
-				) {
-					// Older reconciliation parked retryable results as terminal receipts.
-					// Canonical history must permit retry before releasing the receipt.
-					const history = await this.admissionHistory(item.id).catch(
-						(error) => {
-							observeSkip(item, String(error));
-							this.log("receipt-recovery-held", item.id, String(error));
-						},
-					);
-					if (!history) continue;
-					const attempt = history.data.find(
-						(row) =>
-							row.id === previous.attemptId &&
-							row.externalSessionKey === previous.session &&
-							row.metadata?.dispatchVersion === item.version,
-					);
+					if (waits.length && !(await this.releaseWaits(waits, item.version))) {
+						const reason =
+							"Existing Interaction has no verified resolving human response";
+						observeSkip(item, reason);
+						this.log("waiting-on-user", item.id, reason);
+						continue;
+					}
+					let previous: Receipt | undefined;
+					try {
+						if (existsSync(this.path(item)))
+							previous = readReceipt(this.path(item));
+					} catch (error) {
+						deferItemRead(item, "receipt-read-deferred", error);
+						continue;
+					}
+					const identityApproval =
+						typeof assigned === "string"
+							? this.identityApproval(assigned)
+							: undefined;
+					if (identityApproval) {
+						observeSkip(item, identityApproval);
+						await this.failOver(
+							item,
+							new RunnerIdentityApprovalError(identityApproval),
+						);
+						continue;
+					}
 					if (
-						attempt &&
-						(attempt.outcome === "rejected" ||
-							cancelledWithoutVerdict(attempt, previous))
-					) {
-						previous.phase = "deferred";
-						this.save(this.path(item), previous);
-						this.log("receipt-reconciled", item.id, attempt.id);
-					}
-				}
-				// Readiness can release an admission pause, but cannot erase an
-				// agent's saved wait, including after a dispatcher restart.
-				if (
-					previous?.phase === "deferred" &&
-					(previous.sharedDeferral ||
-						(previous.admissionRetryAt !== undefined &&
-							((previous.notBeforeDeferred &&
-								isSharedDeferral(previous.note)) ||
-								savedAdmissionReasons(previous.note).some(
-									(reason) =>
-										isRecord(reason) && isSharedDeferral(reason.detail),
-								)))) &&
-					!(
-						previous.laneResult?.outcome === "deferred" &&
-						previous.laneResult.notBefore
-					) &&
-					!previous.held &&
-					!previous.approvalWait &&
-					!hasRetiredQuestion(previous)
-				) {
-					const key = `shared-deferral:${item.id}:${item.version}`;
-					if (Date.now() < (this.recheckAfter.get(key) ?? 0)) {
-						observeSkip(
-							item,
-							previous.note ?? "Deferred Work is not ready",
-							previous.admissionRetryAt ?? previous.recheckAt,
-						);
-						continue;
-					}
-					this.holdRecheck(key);
-					const readiness = await this.call<{
-						ready: boolean;
-						reasons: Array<{ detail: string }>;
-					}>(
-						["work", "readiness", item.id],
-						previous.session,
-						previous.executorKey,
-					).catch((error) =>
-						deferItemRead(
-							item,
-							"retained-readiness-deferred",
-							error,
-							this.recheckAfter.get(key),
-						),
-					);
-					if (!readiness) continue;
-					if (!readiness.ready) {
-						observeSkip(
-							item,
-							readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
-							previous.admissionRetryAt ?? previous.recheckAt,
-						);
-						continue;
-					}
-					previous.recheckAt = 0;
-					delete previous.admissionRetryAt;
-					delete previous.sharedDeferral;
-					delete previous.notBeforeDeferred;
-					this.save(this.path(item), previous);
-				}
-				if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
-					if (previous?.note && !isNotBeforeDeferral(previous))
-						this.admissionErrors.set(item.id, previous.note);
-					observeSkip(
-						item,
-						previous?.note ?? "Admission retry is deferred",
-						previous?.admissionRetryAt,
-					);
-					continue;
-				}
-				if (Date.now() < (previous?.preparationFailure?.retryAt ?? 0)) {
-					this.admissionErrors.set(
-						item.id,
-						previous!.preparationFailure!.message,
-					);
-					await this.failOver(
-						item,
-						new Error(previous!.preparationFailure!.message),
-					);
-					observeSkip(
-						item,
-						previous?.note ?? "Preparation retry is deferred",
-						previous?.preparationFailure?.retryAt,
-					);
-					continue;
-				}
-				if (
-					previous?.phase === "settling" &&
-					!this.running.has(item.id) &&
-					!this.maintenance.has(item.id) &&
-					(!previous.pid || !alive(previous.pid)) &&
-					Date.now() >= (previous.recheckAt ?? 0)
-				) {
-					// The retained-receipt sweep yields to every preparation, so a busy
-					// lane never reaches it. Retry settlement before the skip check so
-					// a terminal Attempt defers and this revision can be re-admitted.
-					this.settlementChecked.add(this.path(item));
-					await this.retrySettlement(previous);
-					continue;
-				}
-				if (
-					previous?.phase === "settled" &&
-					previous.outcome === "succeeded" &&
-					previous.completionPending === undefined
-				) {
-					previous.completionPending = true;
-					this.save(this.path(item), previous);
-				}
-				const previousProcessFinished =
-					previous &&
-					(hasSettledOutcome(previous) ||
-						hasRetiredQuestion(previous) ||
-						((previous.waitResponseId !== undefined ||
-							previous.waitReleasedAt !== undefined) &&
-							previous.outcome === "cancelled" &&
-							previous.admissionState === "admitted"));
-				if (
-					previous?.phase === "deferred" &&
-					nativePreparationTimedOut(previous)
-				)
-					previous.held = false;
-				const decision = item.metadata?.decisionContinuation;
-				if (
-					previous?.approvalWait &&
-					previous.phase === "deferred" &&
-					previous.version === item.version
-				) {
-					const approved =
-						isRecord(decision) &&
-						decision.kind === "approval" &&
-						decision.requestId === previous.approvalWait.id;
-					if (!approved) {
-						const key = `approval-wait:${item.id}:${item.version}`;
-						if (
-							Date.now() <
-							Math.max(previous.recheckAt ?? 0, this.recheckAfter.get(key) ?? 0)
+						previous?.preparationFailure?.message.includes(
+							BOOTSTRAP_AWAITING_APPROVAL,
 						)
+					) {
+						delete previous.preparationFailure;
+						this.save(this.path(item), previous);
+					}
+					if (
+						previous?.held &&
+						previous.note ===
+							"Two hard-tier Attempts failed. Split the remaining outcome into smaller Work Items before another Attempt."
+					) {
+						// This old local hold could include environment failures. The
+						// server now decides from the classified Attempt history.
+						delete previous.held;
+						this.save(this.path(item), previous);
+					}
+					if (
+						previous?.phase === "settled" &&
+						(previous.outcome === "cancelled" ||
+							previous.outcome === "rejected") &&
+						previous.admissionState === "admitted" &&
+						!previous.held &&
+						previous.pendingCommitProof === undefined &&
+						!previous.pendingObservation &&
+						!previous.completionPending &&
+						!this.running.has(item.id) &&
+						!this.maintenance.has(item.id) &&
+						(!previous.pid || !alive(previous.pid)) &&
+						Date.now() >= (previous.recheckAt ?? 0)
+					) {
+						// Older reconciliation parked retryable results as terminal receipts.
+						// Canonical history must permit retry before releasing the receipt.
+						const history = await this.admissionHistory(item.id).catch(
+							(error) => {
+								observeSkip(item, String(error));
+								this.log("receipt-recovery-held", item.id, String(error));
+							},
+						);
+						if (!history) continue;
+						const attempt = history.data.find(
+							(row) =>
+								row.id === previous.attemptId &&
+								row.externalSessionKey === previous.session &&
+								row.metadata?.dispatchVersion === item.version,
+						);
+						if (
+							attempt &&
+							(attempt.outcome === "rejected" ||
+								cancelledWithoutVerdict(attempt, previous))
+						) {
+							previous.phase = "deferred";
+							this.save(this.path(item), previous);
+							this.log("receipt-reconciled", item.id, attempt.id);
+						}
+					}
+					// Readiness can release an admission pause, but cannot erase an
+					// agent's saved wait, including after a dispatcher restart.
+					if (
+						previous?.phase === "deferred" &&
+						(previous.sharedDeferral ||
+							(previous.admissionRetryAt !== undefined &&
+								((previous.notBeforeDeferred &&
+									isSharedDeferral(previous.note)) ||
+									savedAdmissionReasons(previous.note).some(
+										(reason) =>
+											isRecord(reason) && isSharedDeferral(reason.detail),
+									)))) &&
+						!(
+							previous.laneResult?.outcome === "deferred" &&
+							previous.laneResult.notBefore
+						) &&
+						!previous.held &&
+						!previous.approvalWait &&
+						!hasRetiredQuestion(previous)
+					) {
+						const key = `shared-deferral:${item.id}:${item.version}`;
+						if (Date.now() < (this.recheckAfter.get(key) ?? 0)) {
+							observeSkip(
+								item,
+								previous.note ?? "Deferred Work is not ready",
+								previous.admissionRetryAt ?? previous.recheckAt,
+							);
 							continue;
-						const readiness = await this.call<{ ready: boolean }>(
+						}
+						this.holdRecheck(key);
+						const readiness = await this.call<{
+							ready: boolean;
+							reasons: Array<{ detail: string }>;
+						}>(
 							["work", "readiness", item.id],
 							previous.session,
 							previous.executorKey,
-						).catch((error) => {
-							this.holdRecheck(key, Date.now() + 60_000);
+						).catch((error) =>
 							deferItemRead(
 								item,
 								"retained-readiness-deferred",
 								error,
 								this.recheckAfter.get(key),
-							);
-						});
+							),
+						);
 						if (!readiness) continue;
 						if (!readiness.ready) {
-							previous.recheckAt = Date.now() + 60_000;
-							this.save(this.path(item), previous);
+							observeSkip(
+								item,
+								readiness.reasons[0]?.detail ?? "Deferred Work is not ready",
+								previous.admissionRetryAt ?? previous.recheckAt,
+							);
+							continue;
+						}
+						previous.recheckAt = 0;
+						delete previous.admissionRetryAt;
+						delete previous.sharedDeferral;
+						delete previous.notBeforeDeferred;
+						this.save(this.path(item), previous);
+					}
+					if (Date.now() < (previous?.admissionRetryAt ?? 0)) {
+						if (previous?.note && !isNotBeforeDeferral(previous))
+							this.admissionErrors.set(item.id, previous.note);
+						observeSkip(
+							item,
+							previous?.note ?? "Admission retry is deferred",
+							previous?.admissionRetryAt,
+						);
+						continue;
+					}
+					if (Date.now() < (previous?.preparationFailure?.retryAt ?? 0)) {
+						this.admissionErrors.set(
+							item.id,
+							previous!.preparationFailure!.message,
+						);
+						await this.failOver(
+							item,
+							new Error(previous!.preparationFailure!.message),
+						);
+						observeSkip(
+							item,
+							previous?.note ?? "Preparation retry is deferred",
+							previous?.preparationFailure?.retryAt,
+						);
+						continue;
+					}
+					if (
+						previous?.phase === "settling" &&
+						!this.running.has(item.id) &&
+						!this.maintenance.has(item.id) &&
+						(!previous.pid || !alive(previous.pid)) &&
+						Date.now() >= (previous.recheckAt ?? 0)
+					) {
+						// The retained-receipt sweep yields to every preparation, so a busy
+						// lane never reaches it. Retry settlement before the skip check so
+						// a terminal Attempt defers and this revision can be re-admitted.
+						this.settlementChecked.add(this.path(item));
+						await this.retrySettlement(previous);
+						continue;
+					}
+					if (
+						previous?.phase === "settled" &&
+						previous.outcome === "succeeded" &&
+						previous.completionPending === undefined
+					) {
+						previous.completionPending = true;
+						this.save(this.path(item), previous);
+					}
+					const previousProcessFinished =
+						previous &&
+						(hasSettledOutcome(previous) ||
+							hasRetiredQuestion(previous) ||
+							((previous.waitResponseId !== undefined ||
+								previous.waitReleasedAt !== undefined) &&
+								previous.outcome === "cancelled" &&
+								previous.admissionState === "admitted"));
+					if (
+						previous?.phase === "deferred" &&
+						nativePreparationTimedOut(previous)
+					)
+						previous.held = false;
+					const decision = item.metadata?.decisionContinuation;
+					if (
+						previous?.approvalWait &&
+						previous.phase === "deferred" &&
+						previous.version === item.version
+					) {
+						const approved =
+							isRecord(decision) &&
+							decision.kind === "approval" &&
+							decision.requestId === previous.approvalWait.id;
+						if (!approved) {
+							const key = `approval-wait:${item.id}:${item.version}`;
+							if (
+								Date.now() <
+								Math.max(
+									previous.recheckAt ?? 0,
+									this.recheckAfter.get(key) ?? 0,
+								)
+							)
+								continue;
+							const readiness = await this.call<{ ready: boolean }>(
+								["work", "readiness", item.id],
+								previous.session,
+								previous.executorKey,
+							).catch((error) => {
+								this.holdRecheck(key, Date.now() + 60_000);
+								deferItemRead(
+									item,
+									"retained-readiness-deferred",
+									error,
+									this.recheckAfter.get(key),
+								);
+							});
+							if (!readiness) continue;
+							if (!readiness.ready) {
+								previous.recheckAt = Date.now() + 60_000;
+								this.save(this.path(item), previous);
+								continue;
+							}
+						}
+						previous.recheckAt = 0;
+					}
+					if (
+						previous?.version === item.version &&
+						hasRetiredQuestion(previous)
+					) {
+						observeSkip(
+							item,
+							"Waiting for an answer to the run's question. This ended run cannot accept answer messages. An organization owner/admin or the item's tedi owner/steward must record the answer in the Work description with update_work_item. The revised task can start a fresh Attempt; a Work comment alone does not resume it.",
+						);
+						continue;
+					}
+					if (
+						previous?.phase === "deferred" &&
+						previous.laneResult?.outcome === "deferred" &&
+						!previous.held &&
+						isRecord(decision) &&
+						typeof decision.responseId === "string" &&
+						UUID_RE.test(decision.responseId) &&
+						decision.responseId !== previous.decisionResponseId
+					) {
+						previous.recheckAt = 0;
+						this.save(this.path(item), previous);
+					}
+
+					if (
+						previous?.phase === "deferred" &&
+						previous.laneResult?.outcome === "deferred" &&
+						!previous.laneResult.notBefore &&
+						!previous.held &&
+						!previous.approvalWait &&
+						!hasRetiredQuestion(previous) &&
+						Date.now() < (previous.recheckAt ?? 0)
+					) {
+						const key = `deferral:${item.id}:${item.version}`;
+						if (Date.now() >= (this.recheckAfter.get(key) ?? 0)) {
+							const readiness = await this.call<{
+								ready: boolean;
+								gates?: Array<{ gate: string; evaluation: string }>;
+							}>(["work", "readiness", item.id]).catch((error) => {
+								this.holdRecheck(key, previous.recheckAt);
+								deferItemRead(
+									item,
+									"readiness-deferred",
+									error,
+									this.recheckAfter.get(key),
+								);
+							});
+							if (!readiness) continue;
+							// Only canonical readiness can release a saved wait after a
+							// dependency or approval change; a restart is not a change.
+							if (
+								readiness.ready &&
+								readiness.gates?.some(
+									(gate) =>
+										gate.gate === "not_before" && gate.evaluation === "passed",
+								)
+							) {
+								previous.recheckAt = 0;
+								this.save(this.path(item), previous);
+							} else this.holdRecheck(key, previous.recheckAt);
+						}
+					}
+
+					if (
+						previous?.phase === "settled" &&
+						previous.outcome === "failed" &&
+						previous.laneResult?.outcome !== "landed_unverified" &&
+						previous.pendingCommitProof === undefined &&
+						!previous.pendingObservation
+					) {
+						previous.phase = "deferred";
+					}
+					if (this.running.has(item.id) || this.maintenance.has(item.id)) {
+						// A newer revision waits for this runner's in-flight preparation,
+						// which re-reads the Work and stops before admission.
+						const reason = "Already preparing or running here";
+						observeSkip(item, reason);
+						this.log("skipped", item.id, reason);
+						continue;
+					}
+					if (
+						previous &&
+						(previous.admissionState === "unknown" ||
+							previous.held ||
+							(previous.attemptId && previous.phase !== "deferred") ||
+							!["deferred", "failed", "preparing"].includes(previous.phase) ||
+							(previous.pid &&
+								alive(previous.pid) &&
+								!previousProcessFinished) ||
+							Date.now() < (previous.recheckAt ?? 0))
+					) {
+						const reason =
+							"This Work revision has a retained receipt or pending reconciliation";
+						if (
+							previous.admissionState === "not_sent" &&
+							previous.note &&
+							!isNotBeforeDeferral(previous)
+						)
+							this.admissionErrors.set(item.id, previous.note);
+						observeSkip(
+							item,
+							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
+							previous.recheckAt && Date.now() < previous.recheckAt
+								? previous.recheckAt
+								: undefined,
+						);
+						this.log(
+							"skipped",
+							item.id,
+							`${reason}${previous.note ? `: ${previous.note}` : ""}`,
+						);
+						continue;
+					}
+					if (
+						!recheckRound &&
+						(previous?.note?.startsWith("Error: Admission not ready:") ||
+							isNotBeforeDeferral(previous) ||
+							(assigned === "any-local" && previous?.preparationFailure))
+					) {
+						rechecks.push(item);
+						continue;
+					}
+					const selected = await this.selectAuto(item, previous);
+					if (selected === null) continue;
+					if (selected) {
+						if (
+							selected.id !== item.id ||
+							selected.version !== item.version ||
+							assignedExecutor(selected) !== this.options.executor ||
+							this.stopping ||
+							this.running.has(item.id) ||
+							this.maintenance.has(item.id)
+						)
+							continue;
+						item = selected;
+					} else {
+						const availability = this.availability[assigned as LocalExecutor];
+						if (
+							assigned === this.options.executor &&
+							availability &&
+							!availability.available &&
+							(availability.transient || availability.preflightFailed)
+						) {
+							observeSkip(item, availability.reason ?? "Executor unavailable");
+							await this.failOver(item, new Error(availability.reason));
+							continue;
+						}
+						if ((await this.chooseTool(item, previous)) !== false) {
+							observeSkip(item, "Waiting for an eligible routing decision");
 							continue;
 						}
 					}
-					previous.recheckAt = 0;
-				}
-				if (
-					previous?.version === item.version &&
-					hasRetiredQuestion(previous)
-				) {
-					observeSkip(
-						item,
-						"Waiting for an answer to the run's question. This ended run cannot accept answer messages. An organization owner/admin or the item's tedi owner/steward must record the answer in the Work description with update_work_item. The revised task can start a fresh Attempt; a Work comment alone does not resume it.",
-					);
-					continue;
-				}
-				if (
-					previous?.phase === "deferred" &&
-					previous.laneResult?.outcome === "deferred" &&
-					!previous.held &&
-					isRecord(decision) &&
-					typeof decision.responseId === "string" &&
-					UUID_RE.test(decision.responseId) &&
-					decision.responseId !== previous.decisionResponseId
-				) {
-					previous.recheckAt = 0;
-					this.save(this.path(item), previous);
-				}
-
-				if (
-					previous?.phase === "deferred" &&
-					previous.laneResult?.outcome === "deferred" &&
-					!previous.laneResult.notBefore &&
-					!previous.held &&
-					!previous.approvalWait &&
-					!hasRetiredQuestion(previous) &&
-					Date.now() < (previous.recheckAt ?? 0)
-				) {
-					const key = `deferral:${item.id}:${item.version}`;
-					if (Date.now() >= (this.recheckAfter.get(key) ?? 0)) {
+					// A capacity pause is never held, so it would cost a Work read on
+					// every retry; routing is local and preparation routes again.
+					const route = (() => {
+						try {
+							return this.canChooseSettings(item, this.policy)
+								? this.routeWithPick(item, this.policy, previous).route
+								: this.route(item, undefined, this.policy, {
+										explore: false,
+										stick: true,
+									});
+						} catch (error) {
+							if (error instanceof LocalExecutorCapacityError) return error;
+						}
+					})();
+					if (route instanceof LocalExecutorCapacityError) {
+						const paused = route;
+						if (paused instanceof LocalExecutorPreflightError) {
+							observeSkip(item, "The executor preflight check failed");
+						} else {
+							observeSkip(item, paused.message);
+							this.log("skipped", item.id, String(paused));
+						}
+						if (this.options.executor === "any-local")
+							await this.noteAllAtLimits(item);
+						else await this.failOver(item, paused);
+						continue;
+					}
+					if (!route && this.canChooseSettings(item, this.policy)) continue;
+					const reassignment =
+						route && (await this.reassignRoutedWork(item, route));
+					if (reassignment) {
+						observeSkip(item, reassignment.reason, reassignment.retryAt);
+						this.log("skipped", item.id, reassignment.reason);
+						continue;
+					}
+					if (
+						previous?.session &&
+						previous.executorKey &&
+						route &&
+						route.executor === previous.routing?.executor &&
+						missingExecutorCapability(savedAdmissionReasons(previous.note))
+					) {
+						// The link belongs to the principal. Recheck it without opening
+						// a new thread, after fresh candidates across all pages.
 						const readiness = await this.call<{
 							ready: boolean;
-							gates?: Array<{ gate: string; evaluation: string }>;
-						}>(["work", "readiness", item.id]).catch((error) => {
-							this.holdRecheck(key, previous.recheckAt);
-							deferItemRead(
-								item,
-								"readiness-deferred",
-								error,
-								this.recheckAfter.get(key),
-							);
-						});
-						if (!readiness) continue;
-						// Only canonical readiness can release a saved wait after a
-						// dependency or approval change; a restart is not a change.
-						if (
-							readiness.ready &&
-							readiness.gates?.some(
-								(gate) =>
-									gate.gate === "not_before" && gate.evaluation === "passed",
-							)
-						) {
-							previous.recheckAt = 0;
-							this.save(this.path(item), previous);
-						} else this.holdRecheck(key, previous.recheckAt);
-					}
-				}
-
-				if (
-					previous?.phase === "settled" &&
-					previous.outcome === "failed" &&
-					previous.laneResult?.outcome !== "landed_unverified" &&
-					previous.pendingCommitProof === undefined &&
-					!previous.pendingObservation
-				) {
-					previous.phase = "deferred";
-				}
-				if (this.running.has(item.id) || this.maintenance.has(item.id)) {
-					// A newer revision waits for this runner's in-flight preparation,
-					// which re-reads the Work and stops before admission.
-					const reason = "Already preparing or running here";
-					observeSkip(item, reason);
-					this.log("skipped", item.id, reason);
-					continue;
-				}
-				if (
-					previous &&
-					(previous.admissionState === "unknown" ||
-						previous.held ||
-						(previous.attemptId && previous.phase !== "deferred") ||
-						!["deferred", "failed", "preparing"].includes(previous.phase) ||
-						(previous.pid && alive(previous.pid) && !previousProcessFinished) ||
-						Date.now() < (previous.recheckAt ?? 0))
-				) {
-					const reason =
-						"This Work revision has a retained receipt or pending reconciliation";
-					if (
-						previous.admissionState === "not_sent" &&
-						previous.note &&
-						!isNotBeforeDeferral(previous)
-					)
-						this.admissionErrors.set(item.id, previous.note);
-					observeSkip(
-						item,
-						`${reason}${previous.note ? `: ${previous.note}` : ""}`,
-						previous.recheckAt && Date.now() < previous.recheckAt
-							? previous.recheckAt
-							: undefined,
-					);
-					this.log(
-						"skipped",
-						item.id,
-						`${reason}${previous.note ? `: ${previous.note}` : ""}`,
-					);
-					continue;
-				}
-				if (
-					!recheckRound &&
-					(previous?.note?.startsWith("Error: Admission not ready:") ||
-						isNotBeforeDeferral(previous) ||
-						(assigned === "any-local" && previous?.preparationFailure))
-				) {
-					rechecks.push(item);
-					continue;
-				}
-				const selected = await this.selectAuto(item, previous);
-				if (selected === null) continue;
-				if (selected) {
-					if (
-						selected.id !== item.id ||
-						selected.version !== item.version ||
-						assignedExecutor(selected) !== this.options.executor ||
-						this.stopping ||
-						this.running.has(item.id) ||
-						this.maintenance.has(item.id)
-					)
-						continue;
-					item = selected;
-				} else {
-					const availability = this.availability[assigned as LocalExecutor];
-					if (
-						assigned === this.options.executor &&
-						availability &&
-						!availability.available &&
-						(availability.transient || availability.preflightFailed)
-					) {
-						observeSkip(item, availability.reason ?? "Executor unavailable");
-						await this.failOver(item, new Error(availability.reason));
-						continue;
-					}
-					if ((await this.chooseTool(item, previous)) !== false) {
-						observeSkip(item, "Waiting for an eligible routing decision");
-						continue;
-					}
-				}
-				// A capacity pause is never held, so it would cost a Work read on
-				// every retry; routing is local and preparation routes again.
-				const route = (() => {
-					try {
-						return this.canChooseSettings(item, this.policy)
-							? this.routeWithPick(item, this.policy, previous).route
-							: this.route(item, undefined, this.policy, {
-									explore: false,
-									stick: true,
-								});
-					} catch (error) {
-						if (error instanceof LocalExecutorCapacityError) return error;
-					}
-				})();
-				if (route instanceof LocalExecutorCapacityError) {
-					const paused = route;
-					if (paused instanceof LocalExecutorPreflightError) {
-						observeSkip(item, "The executor preflight check failed");
-					} else {
-						observeSkip(item, paused.message);
-						this.log("skipped", item.id, String(paused));
-					}
-					if (this.options.executor === "any-local")
-						await this.noteAllAtLimits(item);
-					else await this.failOver(item, paused);
-					continue;
-				}
-				if (!route && this.canChooseSettings(item, this.policy)) continue;
-				const reassignment =
-					route && (await this.reassignRoutedWork(item, route));
-				if (reassignment) {
-					observeSkip(item, reassignment.reason, reassignment.retryAt);
-					this.log("skipped", item.id, reassignment.reason);
-					continue;
-				}
-				if (
-					previous?.session &&
-					previous.executorKey &&
-					route &&
-					route.executor === previous.routing?.executor &&
-					missingExecutorCapability(savedAdmissionReasons(previous.note))
-				) {
-					// The link belongs to the principal. Recheck it without opening
-					// a new thread, after fresh candidates across all pages.
-					const readiness = await this.call<{
-						ready: boolean;
-						reasons: unknown[];
-					}>(
-						["work", "readiness", item.id],
-						previous.session,
-						previous.executorKey,
-					).catch((error) =>
-						deferItemRead(item, "retained-readiness-deferred", error),
-					);
-					if (!readiness) continue;
-					const missing =
-						readiness.ready === false &&
-						Array.isArray(readiness.reasons) &&
-						missingExecutorCapability(readiness.reasons);
-					if (missing) {
-						previous.admissionRefusals = (previous.admissionRefusals ?? 0) + 1;
-						previous.admissionRetryAt = admissionRetryAt(
-							previous.admissionRefusals,
+							reasons: unknown[];
+						}>(
+							["work", "readiness", item.id],
+							previous.session,
+							previous.executorKey,
+						).catch((error) =>
+							deferItemRead(item, "retained-readiness-deferred", error),
 						);
-						this.save(this.path(item), previous);
-						observeSkip(item, missing, previous.admissionRetryAt);
-						continue;
+						if (!readiness) continue;
+						const missing =
+							readiness.ready === false &&
+							Array.isArray(readiness.reasons) &&
+							missingExecutorCapability(readiness.reasons);
+						if (missing) {
+							previous.admissionRefusals =
+								(previous.admissionRefusals ?? 0) + 1;
+							previous.admissionRetryAt = admissionRetryAt(
+								previous.admissionRefusals,
+							);
+							this.save(this.path(item), previous);
+							observeSkip(item, missing, previous.admissionRetryAt);
+							continue;
+						}
 					}
+					const task = this.execute(item, previous)
+						.catch((error) => this.log("failed", item.id, String(error)))
+						.finally(() => {
+							if (this.running.get(item.id) === task)
+								this.running.delete(item.id);
+						});
+					this.running.set(item.id, task);
+				} catch (error) {
+					// A failed write or helper call for one item ends only that
+					// item's check. It used to end the pass, and the next pass met
+					// the same item first: on 8 Dec 2026 such errors ended 269
+					// passes on two runners. A fault shared by every task still
+					// ends the pass.
+					const reason = String(error);
+					if (
+						this.stopping ||
+						sharedRunnerProblem(reason) ||
+						this.cooldownUntil() > Date.now() ||
+						++itemFailures >= PASS_ITEM_FAILURE_LIMIT
+					)
+						throw error;
+					const until = Date.now() + ITEM_FAILURE_RECHECK_MS;
+					this.holdFailedItem(`${item.id}:${item.version}`, until);
+					this.admissionErrors.set(item.id, reason);
+					observeSkip(item, reason, until);
+					this.log(
+						"item-check-failed",
+						item.id,
+						`${reason}; checked again after ${new Date(until).toISOString()}`,
+					);
 				}
-				const task = this.execute(item, previous)
-					.catch((error) => this.log("failed", item.id, String(error)))
-					.finally(() => {
-						if (this.running.get(item.id) === task)
-							this.running.delete(item.id);
-					});
-				this.running.set(item.id, task);
 			}
 			if (!admissionPause && !page.pagination.hasMore && rechecks.length) {
 				recheckRound = true;
@@ -9243,6 +9294,7 @@ export class LaneDispatcher {
 				return null;
 			}
 			if (!updated) return null;
+			await this.wakeRunner(item, executor);
 		}
 
 		const note = `${detail} ${receiptLine}${refusedMove ? ` ${refusedMove.reason}` : ""}`;
@@ -9472,6 +9524,32 @@ export class LaneDispatcher {
 			}),
 		]);
 		this.log("reassigned", item.id, `${from} to ${target}: ${detail}`);
+		await this.wakeRunner(item, target);
+	}
+	/**
+	 * Tells the target tool's runner on this machine to check the Work now. It
+	 * otherwise found reassigned Work only on its own next pass: on 8 Dec 2026
+	 * thread-host admitted 57c5fcbb 8 minutes after any-local reassigned it.
+	 */
+	private async wakeRunner(item: DispatchItem, executor: LocalExecutor) {
+		if (executor === this.options.executor || !item.projectId) return;
+		const scope = this.options.scope;
+		const workspace = scope.indexOf("--workspace");
+		try {
+			const woken = await requestLocalDispatch({
+				dispatchersDirectory: dirname(this.directory),
+				duties: this.deps.runners(this.ownerEnv),
+				organization: scope[scope.indexOf("--organization") + 1]!,
+				projectId: item.projectId,
+				workspace: workspace < 0 ? undefined : scope[workspace + 1],
+				executors: [executor],
+				workItemId: item.id,
+			});
+			if (woken) this.log("runner-woken", item.id, executor);
+		} catch (error) {
+			// The target runner still finds the Work on its next pass.
+			this.log("runner-wake-failed", item.id, String(error));
+		}
 	}
 	/**
 	 * Waiting Work can be routed elsewhere once this runner's tool has been unavailable for

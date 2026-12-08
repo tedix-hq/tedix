@@ -1,6 +1,12 @@
 import { readdirSync, rmSync, watch } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import * as z from "zod";
+import {
+	type RunnerDuty,
+	runnerKey,
+	runnersForWork,
+} from "./supervise-runners";
 
 const workItemId = z.uuid();
 
@@ -8,6 +14,47 @@ const workItemId = z.uuid();
 // its own organization and runs the same checks as on a scheduled pass.
 export function dispatchRequestsDirectory(dispatcherDirectory: string) {
 	return join(dispatcherDirectory, "dispatch-requests");
+}
+
+/**
+ * Asks a runner on this machine to check one Work Item now instead of at its
+ * next pass. Tries each executor in order and writes into the first matching
+ * runner whose folder exists. Returns false when no such runner is here.
+ */
+export async function requestLocalDispatch(input: {
+	/** The folder that holds every runner's folder (`~/.tedix/dispatchers`). */
+	dispatchersDirectory: string;
+	duties: RunnerDuty[];
+	organization: string;
+	projectId: string;
+	workspace?: string;
+	executors: readonly string[];
+	workItemId: string;
+}): Promise<boolean> {
+	const duties = runnersForWork(
+		input.duties,
+		input.organization,
+		input.projectId,
+		input.workspace,
+	);
+	for (const executor of input.executors)
+		for (const duty of duties) {
+			if (duty.executor !== executor) continue;
+			const directory = join(input.dispatchersDirectory, runnerKey(duty));
+			try {
+				await writeFile(
+					join(dispatchRequestsDirectory(directory), input.workItemId),
+					"",
+					{ flag: "wx", mode: 0o600 },
+				);
+				return true;
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				if (code === "EEXIST") return true;
+				if (code !== "ENOENT") throw error;
+			}
+		}
+	return false;
 }
 
 /**

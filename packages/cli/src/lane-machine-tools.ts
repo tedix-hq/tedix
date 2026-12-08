@@ -33,7 +33,7 @@ import { dispatcherReporterId } from "./dispatcher-health";
 import { TedixHomeClient } from "./home-client";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
-import { dispatchRequestsDirectory } from "./lane-dispatch-wake";
+import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { runStepToolMissing } from "./lane-heartbeat";
 import { machineHome, supportsMachineImageRead } from "./lane-machine-home";
 import {
@@ -816,42 +816,28 @@ export function machineToolHandlers(options: {
 		},
 
 		async dispatch_work_item({ workItemId, projectId, executor }) {
-			const duties = runnersForWork(
-				readRunnerDuties(options.env ?? process.env),
+			const duties = readRunnerDuties(options.env ?? process.env);
+			const coordinated = runnersForWork(
+				duties,
 				options.organization!,
 				String(projectId),
-			);
-			const wantedExecutors =
-				executor === "any-local"
-					? [
-							"any-local",
-							...duties
-								.filter((duty) => duty.coordinated)
-								.map((duty) => duty.executor),
-						]
-					: [executor, "any-local"];
-			for (const wanted of wantedExecutors) {
-				for (const duty of duties) {
-					if (duty.executor !== wanted) continue;
-					const directory = join(
-						options.configDir,
-						"dispatchers",
-						runnerKey(duty),
-					);
-					try {
-						await writeFile(
-							join(dispatchRequestsDirectory(directory), String(workItemId)),
-							"",
-							{ flag: "wx", mode: 0o600 },
-						);
-						return "Dispatcher notified";
-					} catch (error) {
-						const code = (error as NodeJS.ErrnoException).code;
-						if (code === "EEXIST") return "Dispatcher notified";
-						if (code !== "ENOENT") throw error;
-					}
-				}
-			}
+			)
+				.filter((duty) => duty.coordinated)
+				.map((duty) => duty.executor);
+			if (
+				await requestLocalDispatch({
+					dispatchersDirectory: join(options.configDir, "dispatchers"),
+					duties,
+					organization: options.organization!,
+					projectId: String(projectId),
+					executors:
+						executor === "any-local"
+							? ["any-local", ...coordinated]
+							: [String(executor), "any-local"],
+					workItemId: String(workItemId),
+				})
+			)
+				return "Dispatcher notified";
 			throw new Error("No matching dispatcher is listening on this machine");
 		},
 

@@ -8480,9 +8480,24 @@ describe("dispatcher admission", () => {
 				);
 			return result;
 		};
+		// The target tool's runner on this machine is told at once.
+		const target = {
+			workspace: "acme",
+			organization: "org_acme",
+			executor: "claude-code",
+			repo: "/fictional/repo",
+			coordinated: false,
+			acceptProposed: false,
+			enabled: true,
+		} as const;
+		deps.runners = () => [target];
+		const requests = join(dirname(dir), runnerKey(target), "dispatch-requests");
+		mkdirSync(requests, { recursive: true });
+		dirs.push(dirname(requests));
 		const dispatcher = restart();
 		await dispatcher.tick();
 		expect(events.filter((event) => event.verb === "start")).toHaveLength(0);
+		expect(existsSync(join(requests, ready.id))).toBe(true);
 		await dispatcher.tick();
 		await until(() => releases.length === 1);
 		releases[0]!();
@@ -16012,6 +16027,45 @@ describe("structured dispatcher outcomes", () => {
 			).toHaveLength(1);
 		},
 	);
+	it("starts the next candidate when a write for one item fails, and holds only that item", async () => {
+		const f = fixture();
+		f.items.splice(2);
+		const [failing, next] = f.items as [DispatchItem, DispatchItem];
+		const dispatcher = f.restart();
+		const choices: string[] = [];
+		const routing = dispatcher as unknown as {
+			chooseTool: (item: DispatchItem) => Promise<unknown>;
+		};
+		const choose = routing.chooseTool.bind(dispatcher);
+		routing.chooseTool = async (item, ...rest: unknown[]) => {
+			choices.push(item.id);
+			if (item.id === failing.id)
+				throw new Error(
+					"Tedix CLI read failed (exit 2): CLI Work write client bug at body",
+				);
+			return (choose as (...args: unknown[]) => Promise<unknown>)(
+				item,
+				...rest,
+			);
+		};
+		try {
+			await dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			expect(
+				f.events
+					.filter((event) => event.verb === "start" && event.args[4] === "work")
+					.map((event) => event.args[6]),
+			).toEqual([next.id]);
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).toContain(
+				"item-check-failed",
+			);
+			await dispatcher.tick();
+			expect(choices.filter((id) => id === failing.id)).toHaveLength(1);
+		} finally {
+			for (const release of f.releases) release();
+			await dispatcher.drain();
+		}
+	});
 	it.each([
 		{ wait: "shared deferral", missingSession: true },
 		{ wait: "approval wait", missingSession: true },
