@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from "cloudflare:test";
 import type { WorkInteraction } from "@tedix/db/schema/work-factory";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
-import { beforeAll, expect, test } from "vite-plus/test";
+import { beforeEach, expect, test } from "vite-plus/test";
 import type { OrganizationInteractionStore } from "../src/organization-interaction-store";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
@@ -88,7 +88,7 @@ function store(owner: string) {
 
 const all = { limit: 201 };
 
-beforeAll(async () => {
+beforeEach(async () => {
 	for (const table of [
 		workItems,
 		workApprovalProposals,
