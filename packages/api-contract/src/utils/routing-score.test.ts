@@ -206,6 +206,26 @@ describe("scoreRoutingChoices", () => {
 			fallback: "below_success_floor",
 			rung: "owner",
 		});
+		// Neither later rung reruns a failed setting: after the reviewed run
+		// failed on high, the split uses another setting or falls to the owner.
+		const weaker = { ...strong, key: "weaker", effort: "medium" };
+		const reviewFailed = {
+			...input,
+			lastFailure: strong,
+			failedSettings: [strong, higher],
+			usedRungs: ["reviewer"],
+		};
+		expect(
+			scoreRoutingChoices({ ...reviewFailed, choices: [weaker, strong] }),
+		).toMatchObject({ chosen: weaker.key, rung: "split" });
+		const owner = scoreRoutingChoices({ ...reviewFailed, choices: [strong] });
+		expect(owner).toMatchObject({ chosen: null, rung: "owner" });
+		expect(owner.summary).toMatch(/no split can run without repeating one/);
+		// A menu of only failed settings skips the reviewer rung too.
+		expect(
+			scoreRoutingChoices({ ...reviewFailed, choices: [strong], usedRungs: [] })
+				.summary,
+		).toMatch(/no reviewed run or split can run/);
 	});
 
 	it("picks the strongest offered frontier setting for critical Work with thin data", () => {

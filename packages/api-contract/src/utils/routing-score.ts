@@ -638,30 +638,39 @@ export function scoreRoutingChoices(input: {
 			rung,
 			summary: summary.slice(0, 500),
 		});
-		if (!used.has("reviewer")) {
-			const untried = frontier.filter(
-				(choice) => !failures.some((failure) => same(failure, choice)),
-			);
-			const reviewed =
-				[...untried].sort(byScore)[0] ?? [...frontier].sort(strongestFirst)[0]!;
+		// Neither later rung reruns a setting that already failed this Work:
+		// on the frontier floor, eligible choices are exactly the frontier
+		// settings no earlier Attempt failed on. A rung with none left is
+		// skipped rather than repeated.
+		const reviewed = used.has("reviewer")
+			? null
+			: [...eligible].sort(byScore)[0];
+		if (reviewed)
 			return climb(
 				"reviewer",
 				reviewed,
 				`Reviewer rung: ${exhausted} Chose ${label(reviewed)}; a second agent checks the result before the Work completes. Expected success ${percent(reviewed.expectedSuccess)} (${describeRoutingEvidence(reviewed)}).`,
 			);
-		}
-		if (!used.has("split")) {
-			const splitter = [...frontier].sort(strongestFirst)[0]!;
+		const splitter = used.has("split")
+			? null
+			: [...eligible].sort(strongestFirst)[0];
+		if (splitter)
 			return climb(
 				"split",
 				splitter,
 				`Split rung: ${exhausted} A reviewed run was already tried. Chose ${label(splitter)} to split the remaining outcome into smaller Work Items instead of delivering it whole.`,
 			);
-		}
+		const skipped = (["reviewer", "split"] as const).filter(
+			(rung) => !used.has(rung),
+		);
 		return climb(
 			"owner",
 			null,
-			`Owner rung: ${exhausted} Stronger settings, a reviewed run and a split were already tried, so the owner decides how this Work continues.`,
+			`Owner rung: ${exhausted} ${
+				skipped.length
+					? `Every offered frontier setting already failed, so no ${skipped.map((rung) => (rung === "reviewer" ? "reviewed run" : "split")).join(" or ")} can run without repeating one.`
+					: "Stronger settings, a reviewed run and a split were already tried."
+			} The owner decides how this Work continues.`,
 		);
 	}
 	if (!eligible.length)

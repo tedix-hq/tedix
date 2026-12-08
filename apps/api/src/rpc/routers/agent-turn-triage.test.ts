@@ -923,30 +923,30 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		reason: expect.stringMatching(/^Reviewer rung: /),
 		scoring: { rung: "reviewer" },
 	});
-	// Rungs already run on this Work, read from its settled Attempts.
-	for (const [index, rung] of ["reviewer", "split"].entries()) {
-		await context.db.insert(workAttemptOutcomes).values({
-			...rows[0]!,
-			id: `rung-outcome-${index}`,
-			attemptId: `rung-attempt-${index}`,
-			workItemId: "scorecard-work",
-			attemptNumber: index + 1,
-			workKind: "research",
-			model: "claudeAgent/weak-frontier",
-			effort: "high",
-			outcome: "failed",
-			metadata: { routing: { rung } },
-		});
-		expect(await exhausted()).toMatchObject(
-			index === 0
-				? { status: "ok", scoring: { rung: "split" } }
-				: {
-						status: "unavailable",
-						reason: "below_success_floor",
-						scoring: { rung: "owner" },
-					},
-		);
-	}
+	// Rungs already run on this Work, read from its settled Attempts. The
+	// reviewed run failed on the only offered setting, so the split rung
+	// cannot run without repeating it and the owner decides.
+	await context.db.insert(workAttemptOutcomes).values({
+		...rows[0]!,
+		id: "rung-outcome-reviewer",
+		attemptId: "rung-attempt-reviewer",
+		workItemId: "scorecard-work",
+		attemptNumber: 1,
+		workKind: "research",
+		model: "claudeAgent/weak-frontier",
+		effort: "high",
+		outcome: "failed",
+		metadata: { routing: { rung: "reviewer" } },
+	});
+	expect(await exhausted()).toMatchObject({
+		status: "unavailable",
+		reason: "below_success_floor",
+		scoring: {
+			rung: "owner",
+			chosen: null,
+			summary: expect.stringContaining("no split can run"),
+		},
+	});
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Implement an important example",
@@ -1050,7 +1050,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(23);
+	expect(decisions).toHaveLength(22);
 	expect(decisions.find(({ id }) => id === priced.decisionId)).toMatchObject({
 		detail: { shadow: true, scoring: priced.scoring },
 	});
@@ -1077,7 +1077,9 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				mode: "quality",
 				modeSource: "work_item",
 				executor: "thread-host",
-				reason: expect.stringContaining("exact harness, provider and model, 6 pooled attempts"),
+				reason: expect.stringContaining(
+					"exact harness, provider and model, 6 pooled attempts",
+				),
 			}),
 			expect.objectContaining({
 				workItemId: "high-risk-work",
@@ -1117,7 +1119,9 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				detail: expect.objectContaining({
 					probabilities: { "thread-host.claudeAgent.1": 1 },
 				}),
-				reason: expect.stringContaining("Success evidence: exact harness, provider and model"),
+				reason: expect.stringContaining(
+					"Success evidence: exact harness, provider and model",
+				),
 			}),
 		]),
 	);
