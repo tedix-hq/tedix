@@ -97,11 +97,14 @@ const INBOX_WAKE_STRANDED_DELAY_MS = 500;
 /** Rows one alarm can turn into summaries. */
 const INBOX_WAKE_BATCH = 50;
 const INBOX_WAKE_RETRY_MS = 30_000;
+const INBOX_WAKE_RETRY_MAX_MS = 60 * 60_000;
 const INBOX_WAKE_CURSOR_KEY = "inbox-wake-cursor";
 
 type InboxWakeReceipt = {
 	runId: string;
 	rowIds: string[];
+	/** Failed turns since the conversation's last acknowledged wake. */
+	failures?: number;
 };
 
 function inboxWakeReceiptKey(organizationId: string, conversationId: string) {
@@ -1236,6 +1239,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		const key = inboxWakeReceiptKey(organizationId, conversationId);
 		let receipt = kv.get<InboxWakeReceipt>(key);
 		let rows = page;
+		let failures = 0;
 		if (!receipt) {
 			receipt =
 				(await findLegacyKernelWakeReceipt(context.db, {
@@ -1284,9 +1288,15 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					if (stale) await this.failStuckTurn(identity);
 					return;
 				}
-				if (run.status === "completed" ? !stale : age < INBOX_WAKE_RETRY_MS)
-					return;
+				// The cooldown doubles per failed turn and survives eviction, so a
+				// conversation that keeps failing does not start a turn every scan.
+				const cooldown = Math.min(
+					INBOX_WAKE_RETRY_MS * 2 ** Math.min(receipt.failures ?? 0, 10),
+					INBOX_WAKE_RETRY_MAX_MS,
+				);
+				if (run.status === "completed" ? !stale : age < cooldown) return;
 				// A failed/abandoned turn releases the batch after its cooldown.
+				failures = (receipt.failures ?? 0) + 1;
 				receipt = undefined;
 			} else {
 				// The DO committed the receipt, but persist-first ingress did not
@@ -1314,6 +1324,7 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			receipt = {
 				runId: crypto.randomUUID(),
 				rowIds: rows.map((row) => row.id),
+				...(failures > 0 && { failures }),
 			};
 			kv.put(key, receipt);
 		}

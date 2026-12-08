@@ -198,6 +198,22 @@ describe("durable inbox wake receipts", () => {
 		expect(wakeStorage.acknowledgeKernelWake).toHaveBeenCalledTimes(1);
 	});
 
+	it("doubles a failing wake's cooldown across activations", async () => {
+		const w = wakeFixture();
+		body.mockImplementation(async (_, input) => w.finish(input, "failed"));
+		await (await w.activate()).fake.alarm();
+		vi.setSystemTime(Date.now() + 30_000);
+		await (await w.activate()).fake.alarm();
+		expect(w.runs.size).toBe(2);
+		vi.setSystemTime(Date.now() + 30_000);
+		await (await w.activate()).fake.alarm();
+		expect(w.runs.size).toBe(2);
+		vi.setSystemTime(Date.now() + 30_000);
+		await (await w.activate()).fake.alarm();
+		expect(w.runs.size).toBe(3);
+		expect(w.acked.size).toBe(0);
+	});
+
 	it("resumes the same saved turn after eviction and recovers a lost acknowledgement without a second summary", async () => {
 		const w = wakeFixture();
 		body.mockImplementationOnce(async (_, input: KernelTurnWorkInput) => {

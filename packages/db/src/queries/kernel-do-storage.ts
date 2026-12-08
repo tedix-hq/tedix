@@ -45,7 +45,7 @@ export async function listPendingKernelWakes(
 					eq(table.organizationId, input.organizationId),
 					eq(table.parentConversationId, receipt.conversationId),
 					isNull(table.ackedAt),
-					inArray(table.id, receipt.rowIds),
+					anyIds(db, table.id, receipt.rowIds),
 				),
 			);
 		const order = new Map(receipt.rowIds.map((id, index) => [id, index]));
