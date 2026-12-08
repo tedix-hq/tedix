@@ -37,6 +37,10 @@
  *   newest run and every run with findings. Reservations stay in main.
  * - `work_attempt_steps`: verified copies for explicitly selected, settled
  *   Attempts. The pilot keeps source rows in core.
+ * - `app_catalog_sync_logs`, `app_catalog_health_history`: verified copies of
+ *   finished catalog sync runs and health checks. Core keeps the catalog
+ *   definitions, status authority and every source row; readers merge the
+ *   copies by id.
  *
  * Readers merge both stores through `getLogStores()` in `client.ts`. The
  * checked-in DDL under `packages/db/logs-db/migrations` is derived from this
@@ -67,6 +71,7 @@ import { widgetEvents } from "./analytics";
 import { workflowRunLedger } from "./workflow-runs";
 import { workAttemptSteps } from "./work-items";
 import type { AgentSessionEventRow } from "./agent-session-requests";
+import type { appCatalogHealthHistory, appCatalogSyncLogs } from "./catalog";
 
 /**
  * Logs-local directory, never part of the main migration chain. Apply the logs
@@ -140,6 +145,72 @@ export const archivedAgentSessionEvents = sqliteTable(
 	],
 );
 
+/** Finished sync runs. Core keeps running rows and the replay guard's source. */
+export const archivedCatalogSyncLogs = sqliteTable(
+	"app_catalog_sync_logs",
+	{
+		id: text("id").primaryKey(),
+		syncType: text("sync_type").notNull(),
+		source:
+			text("source").$type<
+				(typeof appCatalogSyncLogs.$inferSelect)["source"]
+			>(),
+		startedAt: text("started_at").notNull(),
+		completedAt: text("completed_at"),
+		appsDiscovered: integer("apps_discovered").default(0),
+		appsUpdated: integer("apps_updated").default(0),
+		appsRemoved: integer("apps_removed").default(0),
+		appsFailed: integer("apps_failed").default(0),
+		status: text("status").default("running"),
+		error: text("error"),
+		details: text("details", { mode: "json" }).$type<
+			(typeof appCatalogSyncLogs.$inferSelect)["details"]
+		>(),
+	},
+	(table) => [
+		index("idx_catalog_sync_logs_started").on(table.startedAt, table.id),
+	],
+);
+
+/** Health checks without the catalog foreign key; core owns the app rows. */
+export const archivedCatalogHealthHistory = sqliteTable(
+	"app_catalog_health_history",
+	{
+		id: text("id").primaryKey(),
+		catalogAppId: text("catalog_app_id").notNull(),
+		checkedAt: text("checked_at").notNull(),
+		status: text("status")
+			.$type<(typeof appCatalogHealthHistory.$inferSelect)["status"]>()
+			.notNull(),
+		connectTimeMs: integer("connect_time_ms"),
+		totalTimeMs: integer("total_time_ms"),
+		transportUsed:
+			text("transport_used").$type<
+				(typeof appCatalogHealthHistory.$inferSelect)["transportUsed"]
+			>(),
+		authState:
+			text("auth_state").$type<
+				(typeof appCatalogHealthHistory.$inferSelect)["authState"]
+			>(),
+		serverVersion: text("server_version"),
+		toolCount: integer("tool_count"),
+		resourceCount: integer("resource_count"),
+		promptCount: integer("prompt_count"),
+		errorMessage: text("error_message"),
+		errorClass:
+			text("error_class").$type<
+				(typeof appCatalogHealthHistory.$inferSelect)["errorClass"]
+			>(),
+	},
+	(table) => [
+		index("health_history_checked_idx").on(table.checkedAt, table.id),
+		index("health_history_app_checked_idx").on(
+			table.catalogAppId,
+			table.checkedAt,
+		),
+	],
+);
+
 export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	auditEvents,
 	auditMetadataRefs,
@@ -158,6 +229,8 @@ export const LOGS_DB_TABLES: readonly SQLiteTable[] = [
 	siteReconciliationRuns,
 	workAttemptSteps,
 	archivedAgentSessionEvents,
+	archivedCatalogSyncLogs,
+	archivedCatalogHealthHistory,
 	logPartition,
 	logDeletionFences,
 	logDeletedSkillRuns,

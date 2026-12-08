@@ -184,6 +184,49 @@ The reader audit found these other dependencies on core:
    prove parity for every affected reader and replay guard, and rehearse
    restore with the original IDs, sequences and private body references.
 
+## Completed catalog sync-log and health-history pilot
+
+The pilot copies finished `app_catalog_sync_logs` rows (status `completed` or
+`failed` with a completion time before the cutoff) and `app_catalog_health_history`
+rows older than the cutoff. Running syncs never move. Core keeps the catalog
+definitions, status authority and every source row. The pilot has no scheduled
+copy and no source deletion path. Change, tool-test and drift readers are a
+separate follow-on.
+
+Readers:
+
+- `getRecentAppCatalogSyncLogs` reads core and every bound partition with the
+  same ordering (`started_at`, then `id`, newest first), dedupes by id with core
+  first, and applies the limit after the merge.
+- `calculateCatalogAppUptime` counts core rows in the window, then counts
+  partition rows older than core's oldest row for that app. Core keeps a time
+  suffix of each app's history, so overlapping copies are never counted twice.
+- `ensureCatalogSnapshotSyncLog` returns an existing core or archived row for
+  the snapshot id before inserting, so a replay after source retirement cannot
+  recreate a finished run.
+- The copy skips ids a historical partition already holds and verifies them
+  there, so a replay after writer rotation does not duplicate rows.
+
+Handoff, in order:
+
+1. Database selects the cutoff and active writer. Confirm Wave 2A2's check has
+   passed, logs have headroom, and capture the recovery point and build.
+2. Apply `0028_catalog_history.sql` through the guarded logs migration path on
+   the writer and every bound historical partition before deploying the readers.
+   Verify the migration ledger and both `app_catalog_*` tables on each target.
+3. A platform admin calls `catalog.copyCompletedHistory` over direct RPC with
+   `table: "sync_logs"` or `"health_history"` and the UTC `before` cutoff with
+   millisecond precision. Start without `after`. Reuse the cutoff on retries and
+   pass back the returned `next` cursor until it is null. Stop on a conflict
+   error, which means an archived row differs from core.
+4. Record migration and deployed build separately. Compare
+   `catalog.getSyncLogs` and an app's uptime before copy, after copy and after
+   replay, and record the receipts on the Work Item.
+5. Source retirement needs Database-owner authorization, read parity for both
+   readers and the replay guard, and a tested restore that reproduces the
+   original ids and history after a partition outage. `deleteOldHealthHistory`
+   and catalog merge still act on core only.
+
 ## Reads
 
 Readers that can see moved rows run the same statement against both stores

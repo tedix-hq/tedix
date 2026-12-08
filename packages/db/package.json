@@ -307,6 +307,7 @@
 		"./queries/catalog/fork-propagation": "./src/queries/catalog/fork-propagation.ts",
 		"./queries/catalog/get-app": "./src/queries/catalog/get-app.ts",
 		"./queries/catalog/health-history": "./src/queries/catalog/health-history.ts",
+		"./queries/catalog/history-archive": "./src/queries/catalog/history-archive.ts",
 		"./queries/catalog/health-metrics": "./src/queries/catalog/health-metrics.ts",
 		"./queries/catalog/install": "./src/queries/catalog/install.ts",
 		"./queries/catalog/list-apps": "./src/queries/catalog/list-apps.ts",

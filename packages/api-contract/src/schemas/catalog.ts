@@ -2717,3 +2717,31 @@ export const GetSyncLogsOutputSchema = z.object({
 	logs: z.array(SyncLogSchema),
 });
 export type GetSyncLogsOutput = z.infer<typeof GetSyncLogsOutputSchema>;
+
+/** One verified page of the guarded catalog history copy to LOGS_DB. */
+export const CopyCatalogHistoryInputSchema = z.discriminatedUnion("table", [
+	z.strictObject({
+		table: z.literal("sync_logs"),
+		before: z.iso.datetime({ precision: 3 }),
+		after: z
+			.strictObject({ startedAt: z.string().min(1), id: z.string().min(1) })
+			.optional(),
+	}),
+	z.strictObject({
+		table: z.literal("health_history"),
+		before: z.iso.datetime({ precision: 3 }),
+		after: z
+			.strictObject({ checkedAt: z.string().min(1), id: z.string().min(1) })
+			.optional(),
+	}),
+]);
+
+export const CopyCatalogHistoryOutputSchema = z.strictObject({
+	verifiedRows: z.int().nonnegative(),
+	next: z
+		.union([
+			z.strictObject({ startedAt: z.string(), id: z.string() }),
+			z.strictObject({ checkedAt: z.string(), id: z.string() }),
+		])
+		.nullable(),
+});

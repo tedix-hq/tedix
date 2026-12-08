@@ -3,13 +3,15 @@
  * Split from catalog.ts (mechanical move; bodies unchanged).
  */
 
-import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, lt, min, sql } from "drizzle-orm";
 import {
 	appCatalogHealthHistory as schemaAppCatalogHealthHistory,
 	type CatalogHealthHistory,
 	type NewCatalogHealthHistory,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
+import { archivedCatalogHealthHistory } from "../../schema/logs-db";
+import { catalogHistoryPartitions } from "./history-archive";
 import type { Database } from "./tool-source-policy";
 
 // =============================================================================
@@ -80,7 +82,49 @@ export async function calculateCatalogAppUptime(
 		.from(appCatalogHealthHistory)
 		.where(and(...conditions));
 
-	const eligibleChecks = Number(totals?.eligibleChecks ?? 0);
-	if (!totals || eligibleChecks === 0) return null;
-	return (Number(totals.upChecks) / eligibleChecks) * 100;
+	let eligibleChecks = Number(totals?.eligibleChecks ?? 0);
+	let upChecks = Number(totals?.upChecks ?? 0);
+
+	// Core keeps a time suffix of each app's history (older rows are removed by
+	// age only), so a copied row older than core's oldest row is not in core.
+	// Counting only those avoids double counting while a copy overlaps core.
+	const partitions = catalogHistoryPartitions(db);
+	if (partitions.length) {
+		const [oldest] = await db
+			.select({
+				checkedAt: min(appCatalogHealthHistory.checkedAt).as("oldest"),
+			})
+			.from(appCatalogHealthHistory)
+			.where(eq(appCatalogHealthHistory.catalogAppId, catalogAppId));
+		const archive = archivedCatalogHealthHistory;
+		const archiveConditions = [
+			eq(archive.catalogAppId, catalogAppId),
+			inArray(archive.status, ["healthy", "degraded", "unhealthy"]),
+		];
+		if (days) {
+			const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+			archiveConditions.push(gte(archive.checkedAt, cutoff.toISOString()));
+		}
+		if (oldest?.checkedAt)
+			archiveConditions.push(lt(archive.checkedAt, oldest.checkedAt));
+		// A check id lives in one partition: the copy skips ids a historical
+		// partition already holds, so per-partition counts do not overlap.
+		for (const store of partitions) {
+			const [archived] = await store
+				.select({
+					eligibleChecks: count().as("eligible_checks"),
+					upChecks:
+						sql<number>`count(case when ${archive.status} in ('healthy', 'degraded') then 1 end)`.as(
+							"up_checks",
+						),
+				})
+				.from(archive)
+				.where(and(...archiveConditions));
+			eligibleChecks += Number(archived?.eligibleChecks ?? 0);
+			upChecks += Number(archived?.upChecks ?? 0);
+		}
+	}
+
+	if (eligibleChecks === 0) return null;
+	return (upChecks / eligibleChecks) * 100;
 }

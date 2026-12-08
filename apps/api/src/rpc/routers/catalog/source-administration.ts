@@ -40,6 +40,12 @@ import {
 	planCatalogPlainSlugReassignment,
 } from "@tedix/db/queries/catalog/vendor-siblings";
 import { isPlatformPrincipal } from "@tedix/auth/types";
+import { getLogStores } from "@tedix/db/client";
+import {
+	CatalogHistoryCopyError,
+	copyCatalogHealthHistory,
+	copyCompletedCatalogSyncLogs,
+} from "@tedix/db/queries/catalog/history-archive";
 import { previewOpenApiToolImport } from "../../../services/openapi-tool-import";
 import {
 	projectCatalogToolsFromBaseApp,
@@ -1323,6 +1329,30 @@ export const getHealthSummaryRoute = skipOutputValidation(
 );
 
 export const getSyncLogsRoute = skipOutputValidation(getSyncLogsCatalog);
+
+export const copyCompletedCatalogHistoryProcedure =
+	fleetCatalogOs.copyCompletedHistory
+		.use(AUTHZ.platformAdmin)
+		.handler(async ({ input, context }) => {
+			if (!isPlatformPrincipal(context))
+				throw createError(ErrorCodes.FORBIDDEN, "Platform operator required");
+			const core = context.db;
+			const logs = getLogStores(core)?.logs;
+			if (!logs)
+				throw createError(
+					ErrorCodes.SERVICE_UNAVAILABLE,
+					"The LOGS_DB writer is not configured",
+				);
+			try {
+				return input.table === "sync_logs"
+					? await copyCompletedCatalogSyncLogs(core, logs, input)
+					: await copyCatalogHealthHistory(core, logs, input);
+			} catch (error) {
+				if (error instanceof CatalogHistoryCopyError)
+					throw createError(ErrorCodes.CONFLICT, error.message);
+				throw error;
+			}
+		});
 
 export const getAppChangelogRoute = skipOutputValidation(
 	getAppChangelogCatalog,

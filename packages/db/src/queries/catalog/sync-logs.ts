@@ -13,6 +13,9 @@ import {
 	type Source,
 } from "../../schema/catalog";
 import { coreTable } from "../../core-store/client";
+import { archivedCatalogSyncLogs } from "../../schema/logs-db";
+import { mergeLogStoreRows } from "../../utils/log-store";
+import { catalogHistoryPartitions } from "./history-archive";
 import { getAffectedRows } from "../../utils/d1-result";
 import { recordCatalogChange } from "./change-tracking";
 import { catalogNow } from "./clock";
@@ -99,11 +102,32 @@ export async function getRecentAppCatalogSyncLogs(
 	limit = 10,
 ): Promise<AppCatalogSyncLog[]> {
 	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
-	return db
-		.select()
-		.from(appCatalogSyncLogs)
-		.orderBy(desc(appCatalogSyncLogs.startedAt))
-		.limit(limit);
+	const read = (
+		store: Database,
+		table: typeof appCatalogSyncLogs | typeof archivedCatalogSyncLogs,
+	): Promise<AppCatalogSyncLog[]> =>
+		store
+			.select()
+			.from(table)
+			.orderBy(desc(table.startedAt), desc(table.id))
+			.limit(limit);
+	const partitions = catalogHistoryPartitions(db);
+	const [main, ...archived] = await Promise.all([
+		read(db, appCatalogSyncLogs),
+		...partitions.map((store) =>
+			read(store as unknown as Database, archivedCatalogSyncLogs),
+		),
+	]);
+	if (!archived.length) return main;
+	// Core is listed first, so its row wins while a copy still overlaps it.
+	return mergeLogStoreRows([main, ...archived], {
+		compare: (a, b) => {
+			if (a.startedAt !== b.startedAt)
+				return a.startedAt > b.startedAt ? -1 : 1;
+			return a.id === b.id ? 0 : a.id > b.id ? -1 : 1;
+		},
+		limit,
+	});
 }
 
 /**
@@ -313,6 +337,21 @@ export async function ensureCatalogSnapshotSyncLog(
 	log: NewAppCatalogSyncLog,
 ): Promise<AppCatalogSyncLog> {
 	const appCatalogSyncLogs = coreTable(db, schemaAppCatalogSyncLogs);
+	const existing = await db
+		.select()
+		.from(appCatalogSyncLogs)
+		.where(eq(appCatalogSyncLogs.id, log.id))
+		.limit(1);
+	if (existing[0]) return existing[0];
+	// A replay after the source row is retired must not recreate a finished run.
+	for (const store of catalogHistoryPartitions(db)) {
+		const archived = await store
+			.select()
+			.from(archivedCatalogSyncLogs)
+			.where(eq(archivedCatalogSyncLogs.id, log.id))
+			.limit(1);
+		if (archived[0]) return archived[0];
+	}
 	await db.insert(appCatalogSyncLogs).values(log).onConflictDoNothing();
 	const rows = await db
 		.select()

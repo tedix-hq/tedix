@@ -40,6 +40,8 @@ import {
 	GetDriftReportsOutputSchema,
 	GetRecentChangesInputSchema,
 	GetRecentChangesOutputSchema,
+	CopyCatalogHistoryInputSchema,
+	CopyCatalogHistoryOutputSchema,
 	GetSyncLogsInputSchema,
 	GetSyncLogsOutputSchema,
 	GetToolTestsInputSchema,
@@ -202,6 +204,18 @@ export const catalogContract = oc
 			})
 			.input(GetSyncLogsInputSchema)
 			.output(GetSyncLogsOutputSchema),
+
+		copyCompletedHistory: oc
+			.route({
+				method: "POST",
+				path: "/copy-completed-history",
+				tags: ["internal"],
+				summary: "Copy and verify one page of finished catalog history",
+				description:
+					"Platform operator pilot: copies finished sync logs or health checks to LOGS_DB and keeps the core rows.",
+			})
+			.input(CopyCatalogHistoryInputSchema)
+			.output(CopyCatalogHistoryOutputSchema),
 
 		// ============================================================
 		// Internal Endpoints (service token required)
