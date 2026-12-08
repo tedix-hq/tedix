@@ -120,6 +120,29 @@ test("a superseded lease epoch claims and stores nothing; the answer is acknowle
 	if (resent.fenced) throw new Error("unreachable");
 	expect(resent.answeredCallIds).toEqual(["c1"]);
 	expect(resent.storedCalls).toEqual([]);
+
+	// An answer arriving after its call timed out was not stored, so it is
+	// not acknowledged even though this reporter held the claim.
+	await owner.pilotMachineCallCreate({
+		orgId,
+		call: call("c2"),
+		maxWaiting: 20,
+		at,
+	});
+	await owner.pilotMachineClaim({ ...owned, results: [] });
+	const nextDay = "2026-12-02T12:00:00.000Z";
+	expect(
+		(await owner.pilotMachineCallRead({ orgId, id: "c2", at: nextDay }))
+			?.status,
+	).toBe("failed");
+	const late = await owner.pilotMachineClaim({
+		...owned,
+		results: [{ callId: "c2", ok: true, result: "late" }],
+		at: nextDay,
+	});
+	if (late.fenced) throw new Error("unreachable");
+	expect(late.answeredCallIds).toEqual([]);
+	expect(late.storedCalls).toEqual([]);
 });
 
 test("restore rebuilds queue and lease payloads exactly, never reopens a call, and repeats safely", async () => {
@@ -155,7 +178,8 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		artifactRefs: ["artifact"],
 		capabilities: ["shell" as const],
 		adapters: [],
-		metadata: { purpose: "restore test" },
+		// Numeric keys reorder when parsed; restore must still match them.
+		metadata: { purpose: "restore test", "10": "a", "2": "b" },
 	};
 	const revision = await source.saveWorkstationLeaseRefs(body);
 	expect(await source.saveWorkstationLeaseRefs(body)).toBe(revision);
@@ -178,7 +202,7 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 		adapters: [],
 		approvalIds: ["approval"],
 		artifactRefs: ["artifact"],
-		metadata: { purpose: "restore test" },
+		metadata: { purpose: "restore test", "10": "a", "2": "b" },
 	});
 	expect(snapshot.calls).toHaveLength(2);
 
@@ -248,6 +272,13 @@ test("restore rebuilds queue and lease payloads exactly, never reopens a call, a
 	);
 	expect(copy.leasePayloads).toEqual(snapshot.leasePayloads);
 	expect(copy.connectionLeases).toEqual(snapshot.connectionLeases);
+
+	// A new restore into a store already holding the same revisions succeeds.
+	const repeat = await target.pilotMachineStateRestore({
+		...restore,
+		restoreId: "restore-4",
+	});
+	if ("refused" in repeat) throw new Error(repeat.refused);
 
 	expect(
 		await target.pilotMachineStateRestore({

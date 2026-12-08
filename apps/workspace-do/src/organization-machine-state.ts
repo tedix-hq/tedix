@@ -347,21 +347,27 @@ export function claimRound(
 		(input.results ?? []).map((outcome) => [outcome.callId, outcome]),
 	);
 	for (const outcome of outcomes.values()) {
-		const updated = sql.exec<CallRow>(
-			`UPDATE machine_tool_calls SET status = ?, result = ?, error = ?, finished_at = ?
-			WHERE id = ? AND machine_name = ? AND status = 'claimed'
-				AND claimed_by_reporter_id = ?
-			RETURNING *`,
-			outcome.ok ? "done" : "failed",
-			outcome.result === undefined
-				? null
-				: outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS),
-			outcome.ok
+		const answer = {
+			status: outcome.ok ? "done" : "failed",
+			result:
+				outcome.result === undefined
+					? null
+					: outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS),
+			error: outcome.ok
 				? null
 				: (outcome.error || "The machine could not run the tool").slice(
 						0,
 						MACHINE_TOOL_ERROR_MAX_CHARS,
 					),
+		};
+		const updated = sql.exec<CallRow>(
+			`UPDATE machine_tool_calls SET status = ?, result = ?, error = ?, finished_at = ?
+			WHERE id = ? AND machine_name = ? AND status = 'claimed'
+				AND claimed_by_reporter_id = ?
+			RETURNING *`,
+			answer.status,
+			answer.result,
+			answer.error,
 			at,
 			outcome.callId,
 			machineName,
@@ -383,14 +389,17 @@ export function claimRound(
 			});
 			continue;
 		}
-		// A resend of an answer this reporter already stored is still answered.
+		// A resend of the exact answer this reporter already stored is still
+		// answered. A call settled some other way, such as a timeout, holds a
+		// different answer, so the machine keeps its own to send again.
 		const existing = readCallRow(sql, outcome.callId);
 		if (
 			existing &&
 			existing.machine_name === machineName &&
 			existing.claimed_by_reporter_id === reporterId &&
-			(existing.status === "done" || existing.status === "failed") &&
-			existing.finished_at !== null
+			existing.status === answer.status &&
+			existing.result === answer.result &&
+			existing.error === answer.error
 		)
 			answered.add(existing.id);
 	}
@@ -659,9 +668,21 @@ export function restoreState(
 				payload,
 			)
 			.toArray().length;
+		// Both sides use the canonical encoding the store writes, so an
+		// unchanged revision matches whatever order its keys arrive in.
+		const stored = inserted
+			? undefined
+			: sql
+					.exec<{ lease_id: string; payload: string }>(
+						"SELECT lease_id, payload FROM workstation_lease_revisions WHERE revision = ?",
+						revision,
+					)
+					.toArray()[0];
 		if (
-			!inserted &&
-			JSON.stringify(readLeaseRefs(sql, leaseId, revision)) !== payload
+			stored &&
+			(stored.lease_id !== leaseId ||
+				encodeLeaseBody(JSON.parse(stored.payload) as WorkstationLeaseRefs) !==
+					payload)
 		)
 			throw new Error(
 				"Workstation lease payload revision conflicts with the snapshot",
