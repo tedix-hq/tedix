@@ -7,9 +7,9 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
-	existsSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveAgentContext, runAgentContext } from "../agent-context";
@@ -380,35 +380,72 @@ describeCollector(collectorTitle, () => {
 		"deadline kills the inherited group after the immediate parent closes" +
 			(processGroups.signal ? ` (${processGroups.signal})` : ""),
 		async () => {
-			const dir = mkdtempSync(join(tmpdir(), "tedix-hook-owned-group-"));
-			const pidPath = join(dir, "pid"),
-				tickPath = join(dir, "tick"),
-				termPath = join(dir, "term");
-			let pid: number | undefined;
-			const grandchild = `const fs=require('node:fs');process.on('SIGTERM',()=>{});fs.writeFileSync(${JSON.stringify(tickPath)},'0');fs.writeFileSync(${JSON.stringify(pidPath)},String(process.pid));let n=0;setInterval(()=>fs.writeFileSync(${JSON.stringify(tickPath)},String(++n)),10);setTimeout(()=>process.exit(0),5000);`;
-			const parent = `const {spawn}=require('node:child_process');const fs=require('node:fs');spawn(process.execPath,['-e',${JSON.stringify(grandchild)}],{stdio:'ignore'});process.on('SIGTERM',()=>{fs.writeFileSync(${JSON.stringify(termPath)},'TERM');process.exit(0)});await Bun.sleep(5000);`;
+			let connection: Socket | undefined;
+			let parentExited = false;
+			let parentClosed = false;
+			let readyAtDeadline = false;
+			const disconnected = Promise.withResolvers<boolean>();
+			const server = createServer((socket) => {
+				connection = socket;
+				socket.on("error", () => disconnected.resolve(false));
+				socket.once("end", () => disconnected.resolve(parentClosed));
+			});
+			const trace = new DispatchReadTrace(
+				{
+					callId: crypto.randomUUID(),
+					operation: "test",
+					queuedAt: Date.now(),
+					cooldownUntil: 0,
+				},
+				() => {},
+			);
+			trace.mark = (phase) => {
+				if (phase === "exitObservedAt") parentExited = true;
+				if (phase === "closeObservedAt") parentClosed = true;
+			};
 			try {
-				const started = performance.now();
-				await expect(run(parent, 250)).rejects.toThrow("deadline");
-				expect(performance.now() - started).toBeLessThan(1000);
-				expect(existsSync(pidPath)).toBe(true);
-				pid = Number(readFileSync(pidPath, "utf8"));
-				expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
-				await Bun.sleep(250);
-				expect(readFileSync(termPath, "utf8")).toBe("TERM");
-				// A killed orphan can keep its PID until the sandbox reaps it.
-				const last = readFileSync(tickPath, "utf8");
-				await Bun.sleep(100);
-				expect(readFileSync(tickPath, "utf8")).toBe(last);
+				server.listen(0, "127.0.0.1");
+				await once(server, "listening");
+				const { port } = server.address() as AddressInfo;
+				// Inherited stdout keeps the read open after the parent exits. The
+				// separate socket proves the grandchild died even if its PID is unreaped.
+				const grandchild = `
+					const { createConnection } = require("node:net");
+					process.on("SIGTERM", () => {});
+					createConnection(${port}, "127.0.0.1").on("close", () => process.exit(0));
+				`;
+				const parent = `
+					const { spawn } = require("node:child_process");
+					const child = spawn(process.execPath, ["-e", ${JSON.stringify(grandchild)}],
+						{ stdio: ["ignore", "inherit", "ignore"] });
+					child.once("spawn", () => process.exit(0));
+				`;
+				await expect(
+					readJsonChild(process.execPath, ["-e", parent], 25, undefined, {
+						trace,
+						// Allow fixture startup without racing two Bun processes.
+						maxTimeoutMs: 5000,
+						deadlineGraceMs: () => {
+							readyAtDeadline = parentExited && !!connection;
+							return readyAtDeadline ? 0 : 25;
+						},
+					}),
+				).rejects.toThrow("deadline");
+				expect(readyAtDeadline).toBe(true);
+				expect(
+					await Promise.race([
+						disconnected.promise,
+						Bun.sleep(3000).then(() => false),
+					]),
+					"grandchild socket must reach EOF after the collector closes the parent",
+				).toBe(true);
 			} finally {
-				if (pid) {
-					try {
-						process.kill(pid, "SIGKILL");
-					} catch {}
-				}
-				rmSync(dir, { recursive: true, force: true });
+				connection?.destroy();
+				server.close();
+				trace.continued();
 			}
 		},
+		10_000,
 	);
 
 	test("the child runs in the given directory while this process stays put", async () => {
