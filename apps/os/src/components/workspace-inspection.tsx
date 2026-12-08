@@ -85,8 +85,8 @@ export function AdminWorkspacesPage() {
 					<PageDescription>
 						Open any workspace of your organization read-only, including private
 						ones. You can see its files, apps, chats and activity, but not
-						change anything. Each visit is recorded in the audit log and shown
-						to the workspace's members.
+						change anything. Each visit is recorded in the activity log and
+						shown to the workspace's members.
 					</PageDescription>
 				</PageHeading>
 			</PageHeader>
@@ -147,7 +147,7 @@ export function AdminWorkspacesPage() {
 					if (!open) setChosen(null);
 				}}
 				title={`Inspect ${chosen ? sanitizeUntrustedText(chosen.name) : "workspace"}?`}
-				description="You will see this workspace read-only for one hour. Your visit is recorded in the audit log, and its members see that an organization admin inspected it."
+				description="You will see this workspace read-only for one hour. Your visit is recorded in the activity log, and its members see that an organization admin inspected it."
 				confirmLabel="Start inspection"
 				pendingLabel="Starting…"
 				isPending={start.isPending}
@@ -156,8 +156,8 @@ export function AdminWorkspacesPage() {
 					if (chosen) start.mutate(chosen.id);
 				}}
 			>
-				<Label className="grid gap-2 text-sm">
-					Reason (optional, kept in the audit log)
+				<Label className="grid gap-2 type-tedix-label">
+					Reason (optional, kept in the activity log)
 					<Textarea
 						aria-label="Reason"
 						value={reason}

@@ -1,6 +1,6 @@
 import { formatDateTime } from "@/lib/time";
 import { LoadingArea } from "@/components/loading-area";
-import { CaretRight } from "@phosphor-icons/react";
+import { ArrowClockwise, CaretRight } from "@phosphor-icons/react";
 import {
 	Collapsible,
 	CollapsibleTrigger,
@@ -8,17 +8,17 @@ import {
 } from "@/components/kumo/collapsible";
 import { createTanstackQueryUtils } from "@orpc/tanstack-query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { osApi } from "@/lib/api";
 import { allMyOrganizationsQueryOptions } from "./query-options";
+import { AccountFrame } from "./account-frame";
+import { LoadError, Alert, AlertTitle } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
+import { Collection, SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
+import { useOsIdentity } from "@/lib/use-os-identity";
+import { resolveOsTenant } from "@/shared/os-tenant";
 import { ConsentPermissionGroups } from "./consent-permission-groups";
 import { normalizeConsentPermissions } from "@/shared/consent-permissions";
 
@@ -55,6 +55,37 @@ function formatSignInDate(value: string | null) {
 			});
 }
 
+function organizationList(
+	ids: readonly string[],
+	organizationNames: Record<string, string>,
+) {
+	return ids.map((id) => organizationNames[id] ?? id).join(", ") || "None";
+}
+
+function Disclosure({
+	label,
+	children,
+}: {
+	label: string;
+	children: ReactNode;
+}) {
+	return (
+		<Collapsible>
+			<CollapsibleTrigger className="group/disclosure">
+				<CaretRight
+					size={14}
+					aria-hidden
+					className="shrink-0 transition-transform group-data-[panel-open]/disclosure:rotate-90 motion-reduce:transition-none"
+				/>
+				{label}
+			</CollapsibleTrigger>
+			<CollapsibleContent keepMounted>
+				<div className="grid gap-1 pt-2">{children}</div>
+			</CollapsibleContent>
+		</Collapsible>
+	);
+}
+
 export function McpSignInCard({
 	item,
 	onRevoke,
@@ -67,44 +98,39 @@ export function McpSignInCard({
 	organizationNames?: Record<string, string>;
 }) {
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>{item.clientName ?? "Unnamed agent"}</CardTitle>
-				<Text>
-					{signInDeviceLabel(item.device)} ·{" "}
-					{item.serverSlug ?? item.mcpServerId}
-				</Text>
-			</CardHeader>
-			<CardContent className="grid gap-3">
-				<Text>
-					Organizations:{" "}
-					{item.selectedTenantIds
-						.map((id) => organizationNames[id] ?? id)
-						.join(", ") || "None"}
-				</Text>
-				<Text>
-					Created {formatSignInDate(item.createdAt)} · Last used{" "}
-					{formatSignInDate(item.lastUsedAt)}
-				</Text>
-				<Collapsible>
-					<CollapsibleTrigger className="group/disclosure">
-						<CaretRight
-							size={14}
-							aria-hidden
-							className="shrink-0 transition-transform group-data-[panel-open]/disclosure:rotate-90 motion-reduce:transition-none"
-						/>
-						Sign-in details
-					</CollapsibleTrigger>
-					<CollapsibleContent keepMounted>
-						<Text className="break-all">Application ID: {item.clientId}</Text>
-						<Text className="break-all">MCP resource: {item.mcpServerId}</Text>
-					</CollapsibleContent>
-				</Collapsible>
-				<Button variant="secondary" disabled={pending} onClick={onRevoke}>
+		<div className="grid gap-2">
+			<div className="flex flex-wrap items-start justify-between gap-3">
+				<div className="grid min-w-0 gap-0.5">
+					<Text weight="medium">{item.clientName ?? "Unnamed agent"}</Text>
+					<Text role="caption" tone="secondary">
+						{signInDeviceLabel(item.device)} ·{" "}
+						{item.serverSlug ?? item.mcpServerId} · Last used{" "}
+						{formatSignInDate(item.lastUsedAt)}
+					</Text>
+				</div>
+				<Button
+					size="sm"
+					variant="secondary"
+					disabled={pending}
+					onClick={onRevoke}
+				>
 					End this sign-in
 				</Button>
-			</CardContent>
-		</Card>
+			</div>
+			<Text role="caption" tone="secondary">
+				Organizations:{" "}
+				{organizationList(item.selectedTenantIds, organizationNames)} · Signed
+				in {formatSignInDate(item.createdAt)}
+			</Text>
+			<Disclosure label="Sign-in details">
+				<Text role="caption" className="break-all">
+					Application ID: {item.clientId}
+				</Text>
+				<Text role="caption" className="break-all">
+					MCP resource: {item.mcpServerId}
+				</Text>
+			</Disclosure>
+		</div>
 	);
 }
 export function authorizationStatus(item: McpAuthorization): string {
@@ -118,6 +144,12 @@ export function authorizationStatus(item: McpAuthorization): string {
 			return "Connection not verified";
 	}
 }
+function authorizationBadgeVariant(item: McpAuthorization) {
+	if (item.status === "revoked") return "secondary" as const;
+	if (item.providerStatus === "present") return "success" as const;
+	if (item.providerStatus === "missing") return "warning" as const;
+	return "outline" as const;
+}
 export function McpAuthorizationCard({
 	item,
 	onDisable,
@@ -130,54 +162,58 @@ export function McpAuthorizationCard({
 	organizationNames?: Record<string, string>;
 }) {
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle>{item.clientName ?? "Unnamed application"}</CardTitle>
-				<Text>{authorizationStatus(item)}</Text>
-			</CardHeader>
-			<CardContent className="grid gap-3">
-				<Text>
-					Organizations:{" "}
-					{item.selectedTenantIds
-						.map((id) => organizationNames[id] ?? id)
-						.join(", ") || "None"}
-				</Text>
-				<ConsentPermissionGroups
-					expandHighRisk={false}
-					permissions={normalizeConsentPermissions(
-						item.approvedScopes.map((name) => ({ name })),
-					)}
-				/>
-				<Collapsible>
-					<CollapsibleTrigger className="group/disclosure">
-						<CaretRight
-							size={14}
-							aria-hidden
-							className="shrink-0 transition-transform group-data-[panel-open]/disclosure:rotate-90 motion-reduce:transition-none"
-						/>
-						Connection details
-					</CollapsibleTrigger>
-					<CollapsibleContent keepMounted>
-						<Text className="break-all">Application ID: {item.clientId}</Text>
-						<Text className="break-all">MCP resource: {item.mcpServerId}</Text>
-						<Text>Updated: {item.updatedAt}</Text>
-						<Text tone="secondary">
-							{item.status === "revoked"
-								? "Tedix access is off. The sign-in provider may still store this connection."
-								: "A recorded permission does not confirm that the application is currently connected."}
-						</Text>
-					</CollapsibleContent>
-				</Collapsible>
+		<div className="grid gap-2">
+			<div className="flex flex-wrap items-start justify-between gap-3">
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<Text weight="medium">
+						{item.clientName ?? "Unnamed application"}
+					</Text>
+					<Badge variant={authorizationBadgeVariant(item)}>
+						{authorizationStatus(item)}
+					</Badge>
+				</div>
 				{item.status === "active" ? (
-					<Button variant="secondary" disabled={pending} onClick={onDisable}>
+					<Button
+						size="sm"
+						variant="secondary"
+						disabled={pending}
+						onClick={onDisable}
+					>
 						Disable Tedix access
 					</Button>
 				) : null}
-			</CardContent>
-		</Card>
+			</div>
+			<Text role="caption" tone="secondary">
+				Organizations:{" "}
+				{organizationList(item.selectedTenantIds, organizationNames)}
+			</Text>
+			<ConsentPermissionGroups
+				expandHighRisk={false}
+				permissions={normalizeConsentPermissions(
+					item.approvedScopes.map((name) => ({ name })),
+				)}
+			/>
+			<Disclosure label="Connection details">
+				<Text role="caption" className="break-all">
+					Application ID: {item.clientId}
+				</Text>
+				<Text role="caption" className="break-all">
+					MCP resource: {item.mcpServerId}
+				</Text>
+				<Text role="caption">Updated: {item.updatedAt}</Text>
+				<Text role="caption" tone="secondary">
+					{item.status === "revoked"
+						? "Tedix access is off. The sign-in provider may still store this connection."
+						: "A recorded permission does not confirm that the application is currently connected."}
+				</Text>
+			</Disclosure>
+		</div>
 	);
 }
 export function McpAuthorizationsPage() {
+	const identity = useOsIdentity();
+	const localEvaluation =
+		resolveOsTenant(window.location.hostname).kind === "local";
 	const [offset, setOffset] = useState(0);
 	const [error, setError] = useState<string | null>(null);
 	const queryClient = useQueryClient();
@@ -234,110 +270,131 @@ export function McpAuthorizationsPage() {
 			setError("Could not end that sign-in. Refresh this list and try again."),
 	});
 	return (
-		<main className="mx-auto grid max-w-170 gap-4 p-6">
-			<Button render={<a href="/account/organizations" />} variant="ghost">
-				Back to workspaces
-			</Button>
-			<Card>
-				<CardHeader>
-					<CardTitle>Connected applications</CardTitle>
-				</CardHeader>
-				<CardContent className="grid gap-3">
-					<Text>
-						Manage the access you gave to ChatGPT, the Tedix CLI, and other
-						applications.
-					</Text>
-					<Collapsible>
-						<CollapsibleTrigger className="group/disclosure">
-							<CaretRight
-								size={14}
-								aria-hidden
-								className="shrink-0 transition-transform group-data-[panel-open]/disclosure:rotate-90 motion-reduce:transition-none"
-							/>
-							How to change access
-						</CollapsibleTrigger>
-						<CollapsibleContent keepMounted>
-							<Text>
-								Reconnect in the original application to change permissions. For
-								the CLI, run tedix login.
-							</Text>
-							<Text>
-								Disabling blocks access through Tedix. It does not remove saved
-								sign-in details from other services.
-							</Text>
-						</CollapsibleContent>
-					</Collapsible>
-					<Button variant="secondary" onClick={() => void query.refetch()}>
-						Refresh
-					</Button>
-				</CardContent>
-			</Card>
-			{query.isPending ? <LoadingArea label="Loading applications" /> : null}
-			{query.isError ? (
-				<Text tone="error">Could not load your applications.</Text>
+		<AccountFrame
+			activePath="/account/authorizations"
+			email={identity.email}
+			signOut={!localEvaluation}
+			title="Connected applications"
+			description="Apps such as ChatGPT and the Tedix CLI that you allowed to use Tedix for you. Reconnect in the app to change what it can do; for the CLI, run tedix login."
+			actions={
+				<Button
+					size="sm"
+					variant="secondary"
+					icon={<ArrowClockwise size={15} aria-hidden="true" />}
+					loading={query.isFetching || signInsQuery.isFetching}
+					onClick={() => {
+						void query.refetch();
+						void signInsQuery.refetch();
+					}}
+				>
+					Refresh
+				</Button>
+			}
+		>
+			{error ? (
+				<Alert variant="destructive">
+					<AlertTitle>{error}</AlertTitle>
+				</Alert>
 			) : null}
-			{error ? <Text tone="error">{error}</Text> : null}
-			<Card>
-				<CardHeader>
-					<CardTitle>Your sign-ins</CardTitle>
-				</CardHeader>
-				<CardContent className="grid gap-3">
-					<Text>
-						Each sign-in is one installation of an agent. Ending one stops only
-						that installation; your other sign-ins keep working. Sign-ins unused
-						for about 90 days end on their own.
-					</Text>
-					{signInsQuery.data?.capWarning ? (
-						<Text tone="secondary">
+			<SettingsSection
+				heading="Applications"
+				headingId="connected-applications"
+				description="Disabling an app blocks its access through Tedix. It does not delete sign-in details the app keeps elsewhere."
+			>
+				{query.isPending ? <LoadingArea label="Loading applications" /> : null}
+				{query.isError ? (
+					<LoadError
+						title="Could not load your applications"
+						error={query.error}
+						onRetry={() => void query.refetch()}
+						retrying={query.isFetching}
+					/>
+				) : null}
+				{query.data?.items.length === 0 ? (
+					<Text tone="secondary">No app has asked for access yet.</Text>
+				) : null}
+				{query.data?.items.length ? (
+					<Collection
+						aria-label="Applications"
+						className="[&>li]:px-4 [&>li]:py-3"
+					>
+						{query.data.items.map((item) => (
+							<li key={`${item.mcpServerId}:${item.clientId}`}>
+								<McpAuthorizationCard
+									item={item}
+									organizationNames={organizationNames}
+									pending={disable.isPending}
+									onDisable={() => disable.mutate(item)}
+								/>
+							</li>
+						))}
+					</Collection>
+				) : null}
+				{offset > 0 || query.data?.hasMore ? (
+					<div className="flex gap-2">
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={offset === 0}
+							onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
+						>
+							Previous
+						</Button>
+						<Button
+							size="sm"
+							variant="secondary"
+							disabled={!query.data?.hasMore}
+							onClick={() => setOffset(offset + PAGE_SIZE)}
+						>
+							Next
+						</Button>
+					</div>
+				) : null}
+			</SettingsSection>
+			<SettingsSection
+				heading="Agent sign-ins"
+				headingId="agent-sign-ins"
+				description="Each sign-in is one installed agent. Ending one stops only that installation. Sign-ins unused for about 90 days end on their own."
+			>
+				{signInsQuery.data?.capWarning ? (
+					<Alert variant="warning">
+						<AlertTitle>
 							One agent has many sign-ins. End the ones you no longer use.
-						</Text>
-					) : null}
-					{signInsQuery.isPending ? (
-						<LoadingArea label="Loading sign-ins" />
-					) : null}
-					{signInsQuery.isError ? (
-						<Text tone="error">Could not load your sign-ins.</Text>
-					) : null}
-					{signInsQuery.data?.items.length === 0 ? (
-						<Text>No sign-ins yet.</Text>
-					) : null}
-					{signInsQuery.data?.items.map((item) => (
-						<McpSignInCard
-							key={`${item.mcpServerId}:${item.clientId}:${item.revision}`}
-							item={item}
-							organizationNames={organizationNames}
-							pending={revokeSignIn.isPending}
-							onRevoke={() => revokeSignIn.mutate(item)}
-						/>
-					))}
-				</CardContent>
-			</Card>
-			{query.data?.items.length === 0 ? (
-				<Text>No applications have requested access yet.</Text>
-			) : null}
-			{query.data?.items.map((item) => (
-				<McpAuthorizationCard
-					key={`${item.mcpServerId}:${item.clientId}`}
-					item={item}
-					organizationNames={organizationNames}
-					pending={disable.isPending}
-					onDisable={() => disable.mutate(item)}
-				/>
-			))}
-			<section className="flex gap-3">
-				<Button
-					disabled={offset === 0}
-					onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-				>
-					Previous
-				</Button>
-				<Button
-					disabled={!query.data?.hasMore}
-					onClick={() => setOffset(offset + PAGE_SIZE)}
-				>
-					Next
-				</Button>
-			</section>
-		</main>
+						</AlertTitle>
+					</Alert>
+				) : null}
+				{signInsQuery.isPending ? (
+					<LoadingArea label="Loading sign-ins" />
+				) : null}
+				{signInsQuery.isError ? (
+					<LoadError
+						title="Could not load your sign-ins"
+						error={signInsQuery.error}
+						onRetry={() => void signInsQuery.refetch()}
+						retrying={signInsQuery.isFetching}
+					/>
+				) : null}
+				{signInsQuery.data?.items.length === 0 ? (
+					<Text tone="secondary">No sign-ins yet.</Text>
+				) : null}
+				{signInsQuery.data?.items.length ? (
+					<Collection
+						aria-label="Agent sign-ins"
+						className="[&>li]:px-4 [&>li]:py-3"
+					>
+						{signInsQuery.data.items.map((item) => (
+							<li key={`${item.mcpServerId}:${item.clientId}:${item.revision}`}>
+								<McpSignInCard
+									item={item}
+									organizationNames={organizationNames}
+									pending={revokeSignIn.isPending}
+									onRevoke={() => revokeSignIn.mutate(item)}
+								/>
+							</li>
+						))}
+					</Collection>
+				) : null}
+			</SettingsSection>
+		</AccountFrame>
 	);
 }

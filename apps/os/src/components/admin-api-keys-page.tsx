@@ -454,7 +454,8 @@ export function AdminApiKeysPage({
 				<PageHeading>
 					<PageTitle>API keys</PageTitle>
 					<PageDescription>
-						Manage API keys for programmatic access to the Tedix API
+						Keys let your scripts and services use the Tedix API for this
+						organization. Each key sees only what its scopes allow.
 					</PageDescription>
 				</PageHeading>
 			</PageHeader>
@@ -729,7 +730,7 @@ function AdminApiKeysBody({
 					<SectionHeading>
 						<SectionTitle id="api-key-list-title">Keys ({total})</SectionTitle>
 						<SectionDescription>
-							Active and revoked credentials for this organization.
+							Active keys and keys that no longer work.
 						</SectionDescription>
 					</SectionHeading>
 					<SectionActions>

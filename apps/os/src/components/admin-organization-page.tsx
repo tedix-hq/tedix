@@ -21,7 +21,7 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { useQuery } from "@tanstack/react-query";
 import type { OrganizationFeatures } from "@tedix/api-contract/schemas/organization";
 import { lazy, Suspense } from "react";
-import { Link } from "@/components/kumo/link";
+import { Button } from "@/components/kumo/button";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Page,
@@ -89,8 +89,8 @@ const SsoSection = lazy(() =>
 const ORGANIZATION_SECTION_ITEMS = [
 	["Profile", "organization-profile"],
 	["Appearance", "organization-appearance"],
-	["Billing", "organization-billing"],
-	["Authentication", "organization-authentication"],
+	["Plan", "organization-billing"],
+	["Sign-in", "organization-authentication"],
 ] as const;
 
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
@@ -120,8 +120,8 @@ export function AdminOrganizationPage() {
 				<PageHeading>
 					<PageTitle>Organization profile</PageTitle>
 					<PageDescription>
-						Manage your organization’s details, appearance, billing, and sign-in
-						settings.
+						Your organization’s name, address, look, plan and how people sign
+						in.
 					</PageDescription>
 				</PageHeading>
 			</PageHeader>
@@ -225,9 +225,13 @@ function AdminOrganizationBody({
 
 			<div id="organization-billing" className="scroll-mt-24 space-y-8">
 				{canManageBilling && (
-					<Link href="/admin/billing?tab=plan">
-						Manage your plan in Billing
-					</Link>
+					<Button
+						render={<a href="/admin/billing?tab=plan" />}
+						size="sm"
+						variant="secondary"
+					>
+						Change plan in Billing
+					</Button>
 				)}
 
 				{featuresQuery.isError ? (

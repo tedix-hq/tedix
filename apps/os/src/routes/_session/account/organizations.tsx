@@ -25,7 +25,8 @@ import { Button } from "@/components/kumo/button";
 import { Loader } from "@/components/kumo/loader";
 import { myWorkspacesDirectoryQueryOptions } from "@/lib/os-query-options";
 import { IDENTITY_JOURNEY_COPY } from "@/shared/identity-journey-copy";
-import { TedixBrandLogo, TedixBrandMark } from "@/shared/tedix-brand";
+import { TedixBrandLogo } from "@/shared/tedix-brand";
+import { AccountFrame } from "@/account/account-frame";
 import { useDocumentTitle } from "@/lib/use-document-title";
 import { useOsIdentity } from "@/lib/use-os-identity";
 
@@ -113,49 +114,53 @@ function AccountOrganizationsRoute() {
 	}
 	if (organizations.isError || directory.isError) {
 		return (
-			<main className="org-launcher">
-				<section className="org-launcher-card">
-					<TedixBrandMark />
-					<LoadError
-						title="Could not load your workspaces"
-						error={organizations.error ?? directory.error}
-						onRetry={() => {
-							refetchOnboardingState();
-							void directory.refetch();
-						}}
-						retrying={organizations.isFetching || directory.isFetching}
-					/>
-				</section>
-			</main>
+			<AccountFrame
+				activePath="/account/organizations"
+				email={identity.email}
+				signOut={!localEvaluation}
+				title="Organizations"
+			>
+				<LoadError
+					title="Could not load your workspaces"
+					error={organizations.error ?? directory.error}
+					onRetry={() => {
+						refetchOnboardingState();
+						void directory.refetch();
+					}}
+					retrying={organizations.isFetching || directory.isFetching}
+				/>
+			</AccountFrame>
 		);
 	}
 	if (items.length === 0 && error) {
 		return (
-			<main className="org-launcher">
-				<section className="org-launcher-card">
-					<TedixBrandMark />
-					<Alert variant="destructive">
-						<AlertTitle>Could not prepare your workspace</AlertTitle>
-						<AlertDescription>
-							<p>
-								{error instanceof Error
-									? error.message
-									: "This is usually temporary."}
-							</p>
-							<Button
-								type="button"
-								variant="secondary"
-								size="sm"
-								onClick={() => {
-									refetchOnboardingState();
-								}}
-							>
-								Try again
-							</Button>
-						</AlertDescription>
-					</Alert>
-				</section>
-			</main>
+			<AccountFrame
+				activePath="/account/organizations"
+				email={identity.email}
+				signOut={!localEvaluation}
+				title="Organizations"
+			>
+				<Alert variant="destructive">
+					<AlertTitle>Could not prepare your workspace</AlertTitle>
+					<AlertDescription>
+						<p>
+							{error instanceof Error
+								? error.message
+								: "This is usually temporary."}
+						</p>
+						<Button
+							type="button"
+							variant="secondary"
+							size="sm"
+							onClick={() => {
+								refetchOnboardingState();
+							}}
+						>
+							Try again
+						</Button>
+					</AlertDescription>
+				</Alert>
+			</AccountFrame>
 		);
 	}
 	if (items.length === 0 && onboardingOwner) {

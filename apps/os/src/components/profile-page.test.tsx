@@ -114,7 +114,7 @@ describe("ProfilePage", () => {
 		expect(
 			container.querySelector<HTMLInputElement>("#profile-email")?.value,
 		).toBe("ada@example.com");
-		expect(container.textContent).toContain("managed by Tedix Identity");
+		expect(container.textContent).toContain("Tedix Identity manages");
 		expect(container.textContent).not.toContain("Change password");
 		expect(
 			container.querySelector('input[aria-label="Choose profile photo"]'),
@@ -131,7 +131,7 @@ describe("ProfilePage", () => {
 		});
 		const { container } = await renderProfile();
 		const link = Array.from(container.querySelectorAll("a")).find((element) =>
-			element.textContent?.includes("Sign out for sign-in setup"),
+			element.textContent?.includes("Sign out to change sign-in"),
 		);
 		expect(link?.getAttribute("href")).toBe(
 			"/auth/session-broker/start?operation=logout&redirect_to=%2Faccount%2Fprofile",
@@ -145,7 +145,6 @@ describe("ProfilePage", () => {
 		expect(container.textContent).not.toContain(
 			"Sign out to set reviewer password",
 		);
-		expect(container.textContent).toContain("Tedix Identity determines");
 	});
 
 	it("updates the display name against the loaded revision", async () => {

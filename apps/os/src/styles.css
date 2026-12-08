@@ -821,17 +821,6 @@ html:has(.canvas-route-shell) {
 	text-transform: uppercase;
 }
 
-/* Full-viewport interstitial shell for the account surfaces (launcher,
-   onboarding). App-owned layout: the panel inside it is a Kumo `Surface`. */
-.org-launcher {
-	display: grid;
-	min-height: var(--viewport-tedix-height);
-	align-items: start;
-	justify-items: center;
-	padding: clamp(24px, 5vw, 56px) 20px;
-	background: var(--background-lighter);
-}
-
 /* Full-viewport interstitial (session restore, sign-in warmup, route load).
    Owns its own height so centering never depends on an ancestor's layout. */
 .centered-state {

@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ShieldCheck, Trash, UploadSimple } from "@phosphor-icons/react";
 import {
-	ArrowLeft,
-	ShieldCheck,
-	Trash,
-	UploadSimple,
-} from "@phosphor-icons/react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { AccountFrame } from "@/account/account-frame";
 import { osApi } from "@/lib/api";
 import { OutboundStyleProfile } from "@/components/outbound-card";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
@@ -21,22 +23,10 @@ import {
 } from "@/components/kumo/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/kumo/avatar";
 import { Button } from "@/components/kumo/button";
-import {
-	Card,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/kumo/card";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Loader } from "@/components/kumo/loader";
-import {
-	PageDescription,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
-import { Surface } from "@/components/kumo/surface";
+import { SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 
@@ -177,19 +167,26 @@ export function ProfilePage() {
 		);
 	}
 
+	const frame = (children: ReactNode) => (
+		<AccountFrame
+			activePath="/account/profile"
+			email={currentEmail}
+			signOut={!localEvaluation}
+			title="Profile"
+			description="Your name and photo show in every Tedix organization you belong to."
+		>
+			{children}
+		</AccountFrame>
+	);
+
 	if (!localEvaluation && profile.isError) {
-		return (
-			<main className="org-launcher">
-				<Surface tier="panel" className="grid w-full max-w-2xl gap-5 p-6">
-					<TedixBrandMark />
-					<LoadError
-						title="Could not load your profile"
-						error={profile.error}
-						onRetry={() => profile.refetch()}
-						retrying={profile.isFetching}
-					/>
-				</Surface>
-			</main>
+		return frame(
+			<LoadError
+				title="Could not load your profile"
+				error={profile.error}
+				onRetry={() => profile.refetch()}
+				retrying={profile.isFetching}
+			/>,
 		);
 	}
 
@@ -203,202 +200,166 @@ export function ProfilePage() {
 		!updateName.isPending &&
 		!avatarPending;
 
-	return (
-		<main className="org-launcher">
-			<Surface tier="panel" className="grid w-full max-w-2xl gap-6 p-5 sm:p-7">
-				<header className="grid gap-5">
-					<div className="flex items-center justify-between gap-4">
-						<TedixBrandMark />
+	return frame(
+		<>
+			{localEvaluation ? (
+				<Alert>
+					<AlertTitle>Local profile</AlertTitle>
+					<AlertDescription>
+						This session on your machine uses a fixed local profile. Changes
+						here are not saved.
+					</AlertDescription>
+				</Alert>
+			) : null}
+
+			<SettingsSection
+				heading="Photo"
+				headingId="profile-photo"
+				description="PNG, JPEG or WebP, up to 5 MB."
+			>
+				<div className="flex flex-wrap items-center gap-4">
+					<Avatar className="size-20">
+						{currentAvatar ? <AvatarImage src={currentAvatar} alt="" /> : null}
+						<AvatarFallback className="type-tedix-section font-semibold">
+							{avatarPending ? (
+								<Loader size="sm" />
+							) : (
+								profileInitials(currentName, currentEmail)
+							)}
+						</AvatarFallback>
+					</Avatar>
+					<div className="flex flex-wrap gap-2">
 						<Button
-							render={<a href="/account/organizations" />}
+							type="button"
 							size="sm"
-							variant="ghost"
-							icon={<ArrowLeft size={15} aria-hidden="true" />}
+							variant="outline"
+							disabled={
+								localEvaluation || avatarPending || updateName.isPending
+							}
+							onClick={() => fileInputRef.current?.click()}
 						>
-							Workspaces
+							<UploadSimple size={15} aria-hidden="true" />
+							Upload photo
+						</Button>
+						{currentAvatar ? (
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								disabled={
+									localEvaluation || avatarPending || updateName.isPending
+								}
+								onClick={() => deleteAvatar.mutate()}
+							>
+								<Trash size={15} aria-hidden="true" />
+								Remove
+							</Button>
+						) : null}
+						<input
+							ref={fileInputRef}
+							type="file"
+							accept={ACCEPTED_AVATAR_TYPES.join(",")}
+							className="sr-only"
+							aria-label="Choose profile photo"
+							onChange={(event) => {
+								const file = event.target.files?.[0];
+								if (file) handleFile(file);
+								event.target.value = "";
+							}}
+						/>
+					</div>
+				</div>
+				{avatarFailure ? (
+					<div role="alert">
+						<Text role="control" tone="error">
+							{avatarFailure}
+						</Text>
+					</div>
+				) : null}
+			</SettingsSection>
+
+			<SettingsSection
+				heading="Name and email"
+				headingId="profile-details"
+				description="Your sign-in provider confirms and manages your email."
+			>
+				<form className="grid max-w-xl gap-4" onSubmit={submitName}>
+					<div className="grid gap-1.5">
+						<Label htmlFor="profile-name">
+							<span id="profile-name-label">Display name</span>
+						</Label>
+						<Input
+							id="profile-name"
+							aria-labelledby="profile-name-label"
+							value={name}
+							maxLength={100}
+							disabled={localEvaluation}
+							onChange={(event) => setName(event.target.value)}
+						/>
+					</div>
+					<div className="grid gap-1.5">
+						<Label htmlFor="profile-email">
+							<span id="profile-email-label">Email</span>
+						</Label>
+						<Input
+							id="profile-email"
+							aria-labelledby="profile-email-label"
+							value={currentEmail}
+							readOnly
+							disabled
+						/>
+					</div>
+					{updateName.isError ? (
+						<Alert variant="destructive">
+							<AlertTitle>Your name was not saved</AlertTitle>
+							<AlertDescription>
+								{errorMessage(updateName.error, "Try again.")}
+							</AlertDescription>
+						</Alert>
+					) : null}
+					<div>
+						<Button
+							type="submit"
+							disabled={!canSaveName}
+							loading={updateName.isPending}
+						>
+							Save name
 						</Button>
 					</div>
-					<PageHeading>
-						<PageTitle>Your profile</PageTitle>
-						<PageDescription>
-							Your name and avatar follow you across Tedix workspaces.
-						</PageDescription>
-					</PageHeading>
-				</header>
+				</form>
+			</SettingsSection>
 
-				{localEvaluation ? (
-					<Alert>
-						<AlertTitle>Local evaluation profile</AlertTitle>
-						<AlertDescription>
-							This isolated session uses a fixed local identity and does not
-							write an account profile.
-						</AlertDescription>
-					</Alert>
+			<SettingsSection
+				heading="Sign-in and security"
+				headingId="profile-security"
+				description="Tedix Identity manages your passkeys, two-step sign-in, account recovery and active sessions. Tedix does not keep a separate password for your profile."
+			>
+				{!localEvaluation ? (
+					<div className="grid max-w-xl justify-items-start gap-3">
+						<Text>
+							To change how you sign in, sign out and confirm your email again.
+							Choose Continue by email when asked.
+						</Text>
+						<Button
+							variant="secondary"
+							icon={<ShieldCheck size={15} aria-hidden="true" />}
+							render={
+								<a
+									href={buildBrokerStartPath("/auth/session-broker", {
+										operation: "logout",
+										redirectTo: "/account/profile",
+									})}
+								/>
+							}
+						>
+							Sign out to change sign-in
+						</Button>
+					</div>
 				) : null}
-
-				<Card>
-					<CardHeader>
-						<CardTitle>Profile photo</CardTitle>
-						<CardDescription>PNG, JPEG, or WebP. Maximum 5 MB.</CardDescription>
-					</CardHeader>
-					<CardContent className="grid gap-3">
-						<div className="flex flex-wrap items-center gap-4">
-							<Avatar className="size-20">
-								{currentAvatar ? (
-									<AvatarImage src={currentAvatar} alt="" />
-								) : null}
-								<AvatarFallback className="type-tedix-section font-semibold">
-									{avatarPending ? (
-										<Loader size="sm" />
-									) : (
-										profileInitials(currentName, currentEmail)
-									)}
-								</AvatarFallback>
-							</Avatar>
-							<div className="flex flex-wrap gap-2">
-								<Button
-									type="button"
-									size="sm"
-									variant="outline"
-									disabled={
-										localEvaluation || avatarPending || updateName.isPending
-									}
-									onClick={() => fileInputRef.current?.click()}
-								>
-									<UploadSimple size={15} aria-hidden="true" />
-									Upload photo
-								</Button>
-								{currentAvatar ? (
-									<Button
-										type="button"
-										size="sm"
-										variant="ghost"
-										disabled={
-											localEvaluation || avatarPending || updateName.isPending
-										}
-										onClick={() => deleteAvatar.mutate()}
-									>
-										<Trash size={15} aria-hidden="true" />
-										Remove
-									</Button>
-								) : null}
-								<input
-									ref={fileInputRef}
-									type="file"
-									accept={ACCEPTED_AVATAR_TYPES.join(",")}
-									className="sr-only"
-									aria-label="Choose profile photo"
-									onChange={(event) => {
-										const file = event.target.files?.[0];
-										if (file) handleFile(file);
-										event.target.value = "";
-									}}
-								/>
-							</div>
-						</div>
-						{avatarFailure ? (
-							<div role="alert">
-								<Text role="control" tone="error">
-									{avatarFailure}
-								</Text>
-							</div>
-						) : null}
-					</CardContent>
-				</Card>
-
-				<Card>
-					<CardHeader>
-						<CardTitle>Personal details</CardTitle>
-						<CardDescription>
-							Your email is verified and managed by your identity provider.
-						</CardDescription>
-					</CardHeader>
-					<CardContent>
-						<form className="grid gap-4" onSubmit={submitName}>
-							<div className="grid gap-1.5">
-								<Label htmlFor="profile-name">
-									<span id="profile-name-label">Display name</span>
-								</Label>
-								<Input
-									id="profile-name"
-									aria-labelledby="profile-name-label"
-									value={name}
-									maxLength={100}
-									disabled={localEvaluation}
-									onChange={(event) => setName(event.target.value)}
-								/>
-							</div>
-							<div className="grid gap-1.5">
-								<Label htmlFor="profile-email">
-									<span id="profile-email-label">Email</span>
-								</Label>
-								<Input
-									id="profile-email"
-									aria-labelledby="profile-email-label"
-									value={currentEmail}
-									readOnly
-									disabled
-								/>
-							</div>
-							{updateName.isError ? (
-								<Alert variant="destructive">
-									<AlertTitle>Profile was not updated</AlertTitle>
-									<AlertDescription>
-										{errorMessage(updateName.error, "Try again.")}
-									</AlertDescription>
-								</Alert>
-							) : null}
-							<div className="flex justify-end">
-								<Button
-									type="submit"
-									disabled={!canSaveName}
-									loading={updateName.isPending}
-								>
-									Save name
-								</Button>
-							</div>
-						</form>
-					</CardContent>
-				</Card>
-
-				<Card>
-					<CardHeader>
-						<CardTitle className="flex items-center gap-2">
-							<ShieldCheck size={18} aria-hidden="true" /> Security
-						</CardTitle>
-						<CardDescription>
-							Passwords, passkeys, multi-factor authentication, recovery, and
-							active sessions are managed by Tedix Identity. Tedix never stores
-							a separate profile password.
-						</CardDescription>
-					</CardHeader>
-					{!localEvaluation ? (
-						<CardContent className="grid gap-3">
-							<Text>
-								To complete sign-in setup, sign out and verify your email again.
-								Choose Continue by email when offered. Tedix Identity determines
-								which setup steps are available for your account.
-							</Text>
-							<Button
-								variant="secondary"
-								render={
-									<a
-										href={buildBrokerStartPath("/auth/session-broker", {
-											operation: "logout",
-											redirectTo: "/account/profile",
-										})}
-									/>
-								}
-							>
-								Sign out for sign-in setup
-							</Button>
-						</CardContent>
-					) : null}
-				</Card>
-				{resolveOsTenant(window.location.hostname).kind === "tenant" ? (
-					<OutboundStyleProfile />
-				) : null}
-			</Surface>
-		</main>
+			</SettingsSection>
+			{resolveOsTenant(window.location.hostname).kind === "tenant" ? (
+				<OutboundStyleProfile />
+			) : null}
+		</>,
 	);
 }

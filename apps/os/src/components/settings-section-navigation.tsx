@@ -283,7 +283,9 @@ export function SettingsSectionNavigation({
 				</div>
 			</div>
 			<div className="hidden @min-[52rem]/settings:block @min-[52rem]/settings:max-h-[calc(var(--viewport-tedix-height)-8rem-var(--section-rail-inset,0px))] @min-[52rem]/settings:overflow-y-auto @min-[52rem]/settings:overscroll-y-contain">
-				<TableOfContents.Title>On this page</TableOfContents.Title>
+				<TableOfContents.Title className="normal-case tracking-normal type-tedix-label">
+					On this page
+				</TableOfContents.Title>
 				<TableOfContents.List>
 					{items.map(([label, id]) => (
 						<TableOfContents.Item

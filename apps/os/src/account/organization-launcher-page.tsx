@@ -3,15 +3,12 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowRight,
 	Browser,
-	CaretDown,
 	Check,
 	type Icon,
 	MagnifyingGlass,
 	PlugsConnected,
 	Plus,
-	SignOut,
 	Signpost,
-	UserCircle,
 } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-form";
@@ -38,15 +35,6 @@ import { Button } from "@/components/kumo/button";
 import { Card } from "@/components/kumo/card";
 import { InlineCopyText } from "@/components/kumo/clipboard-text";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuLabel,
-	DropdownMenuLinkItem,
-	DropdownMenuTrigger,
-} from "@/components/kumo/dropdown-menu";
-import {
 	Empty,
 	EmptyContent,
 	EmptyDescription,
@@ -65,15 +53,14 @@ import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import { TedixBrandMark } from "@/shared/tedix-brand";
+import { AccountFocusPanel, AccountFrame } from "./account-frame";
 
 /**
- * The bounded panel every account surface centers inside the full-viewport
- * `.org-launcher` interstitial. `Surface` owns background, semantic line, and
- * radius; only the lane width and the phone-width edge-to-edge collapse stay
- * here, because both are layout rather than surface tone.
+ * The bounded onboarding panel inside `AccountFocusPanel`. `Surface` owns
+ * background, line and radius; phones get the panel edge to edge.
  */
-const LAUNCHER_PANEL =
-	"flex w-full flex-col gap-4 p-5 sm:p-8 max-md:min-h-dvh max-md:rounded-none max-md:border-0";
+const ONBOARDING_PANEL =
+	"flex w-full max-w-140 flex-col gap-4 p-5 sm:p-8 max-md:min-h-dvh max-md:rounded-none max-md:border-0";
 
 /** Divided-collection row rhythm, shared by the enabled and provisioning rows. */
 const WORKSPACE_ROW =
@@ -249,8 +236,8 @@ export function OrganizationOnboardingFormView({
 		name.trim().length > 0 && workspaceUrl !== null && !slugUnavailable;
 	if (successUrl) {
 		return (
-			<main className="org-launcher">
-				<Surface tier="panel" className={`${LAUNCHER_PANEL} max-w-140`}>
+			<AccountFocusPanel>
+				<Surface tier="panel" className={ONBOARDING_PANEL}>
 					<TedixBrandMark />
 					<div
 						className="grid justify-items-center gap-2.5 pt-4 pb-2 text-center"
@@ -271,18 +258,13 @@ export function OrganizationOnboardingFormView({
 						</Text>
 					</div>
 				</Surface>
-			</main>
+			</AccountFocusPanel>
 		);
 	}
 	return (
-		<main className="org-launcher">
-			<Surface tier="panel" className={`${LAUNCHER_PANEL} max-w-140`}>
+		<AccountFocusPanel>
+			<Surface tier="panel" className={ONBOARDING_PANEL}>
 				<TedixBrandMark />
-				<p className="eyebrow">
-					{localEvaluation
-						? "START YOUR LOCAL TEDIX OS"
-						: "WELCOME TO TEDIX OS"}
-				</p>
 				<PageTitle>
 					{localEvaluation ? "Name your OS" : "Create your organization"}
 				</PageTitle>
@@ -450,7 +432,7 @@ export function OrganizationOnboardingFormView({
 							: "Your organization gets its own private address. Invite your team and adjust settings once you're in."}
 				</Text>
 			</Surface>
-		</main>
+		</AccountFocusPanel>
 	);
 }
 
@@ -838,160 +820,104 @@ export function OrganizationLauncherContent({
 	};
 
 	return (
-		<main className="org-launcher">
-			<Surface tier="panel" className={`${LAUNCHER_PANEL} max-w-215`}>
-				<header className="grid gap-6">
-					<div className="flex items-center justify-between gap-5">
-						<TedixBrandMark />
-						{email ? (
-							localEvaluation ? (
-								<Text
-									role="control"
-									tone="secondary"
-									truncate
-									className="max-w-70 max-[460px]:max-w-[150px]"
-								>
-									{email}
-								</Text>
-							) : (
-								<DropdownMenu>
-									<DropdownMenuTrigger
-										render={
-											<Button
-												className="max-w-70 max-[460px]:max-w-[150px]"
-												size="sm"
-												variant="ghost"
-											/>
-										}
-									>
-										<span className="truncate">{email}</span>
-										<CaretDown size={13} aria-hidden="true" />
-									</DropdownMenuTrigger>
-									<DropdownMenuContent align="end" className="w-60">
-										<DropdownMenuGroup>
-											<DropdownMenuLabel>{email}</DropdownMenuLabel>
-											<DropdownMenuLinkItem href="/account/authorizations">
-												Connected applications
-											</DropdownMenuLinkItem>
-											<DropdownMenuLinkItem href="/account/profile">
-												<UserCircle size={15} aria-hidden="true" />
-												Profile
-											</DropdownMenuLinkItem>
-											<DropdownMenuItem
-												onClick={() => window.location.assign(OS_LOGOUT_PATH)}
-											>
-												<SignOut size={15} aria-hidden="true" />
-												Sign out
-											</DropdownMenuItem>
-										</DropdownMenuGroup>
-									</DropdownMenuContent>
-								</DropdownMenu>
-							)
-						) : null}
-					</div>
-					<div className="flex flex-col items-start justify-between gap-5 md:flex-row md:items-end">
-						<div className="min-w-0">
-							<PageTitle>
-								{localEvaluation ? "Open your local OS" : "Organizations"}
-							</PageTitle>
-							<Text role="control" tone="secondary">
-								{localEvaluation
-									? "Your local OS data stays on this machine."
-									: "Open an organization or use its connected services."}
-							</Text>
-						</div>
-						{localEvaluation ? null : (
-							<Button render={<a href="/account/onboarding?new=1" />} size="sm">
-								<Plus size={15} aria-hidden="true" />
-								New organization
-							</Button>
-						)}
-					</div>
-				</header>
-				{blockedReturnTarget ? (
-					<Alert variant="destructive">
-						<AlertTitle>That organization is not available</AlertTitle>
-						<AlertDescription>
-							Pick an organization you are a member of from the list below.
-						</AlertDescription>
-					</Alert>
-				) : null}
-				{workspaces.length > 0 ? (
-					<SearchInput
-						containerClassName="w-full"
-						ref={searchRef}
-						aria-label="Search organizations"
-						placeholder="Search organizations"
-						value={query}
-						onChange={(event) => setQuery(event.target.value)}
-						trailing={
-							<>
-								<Text
-									as="span"
-									role="label"
-									tone="secondary"
-									className="whitespace-nowrap tabular-nums max-[460px]:hidden"
-									aria-live="polite"
-								>
-									{workspaceCountLabel}
-								</Text>
-								<Kbd>/</Kbd>
-							</>
-						}
-					/>
-				) : null}
-				{workspaces.length === 0 ? (
-					<Empty appearance="quiet" className="min-h-55">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<Signpost />
-							</EmptyMedia>
-							<EmptyTitle>No organization yet</EmptyTitle>
-							<EmptyDescription>
-								Ask an administrator for an invite or create an organization.
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
-				) : visibleWorkspaces.length === 0 ? (
-					<Empty appearance="quiet" className="min-h-55">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<MagnifyingGlass />
-							</EmptyMedia>
-							<EmptyTitle>No matching organization</EmptyTitle>
-							<EmptyDescription>Try another name or slug.</EmptyDescription>
-						</EmptyHeader>
-						<EmptyContent>
-							<Button
-								size="sm"
-								variant="secondary"
-								onClick={() => setQuery("")}
+		<AccountFrame
+			activePath="/account/organizations"
+			email={email}
+			signOut={!localEvaluation}
+			title={localEvaluation ? "Open your local OS" : "Organizations"}
+			description={
+				localEvaluation
+					? "Your local OS data stays on this machine."
+					: "Open an organization or use its connected services."
+			}
+			actions={
+				localEvaluation ? null : (
+					<Button render={<a href="/account/onboarding?new=1" />} size="sm">
+						<Plus size={15} aria-hidden="true" />
+						New organization
+					</Button>
+				)
+			}
+		>
+			{blockedReturnTarget ? (
+				<Alert variant="destructive">
+					<AlertTitle>That organization is not available</AlertTitle>
+					<AlertDescription>
+						Pick an organization you are a member of from the list below.
+					</AlertDescription>
+				</Alert>
+			) : null}
+			{workspaces.length > 0 ? (
+				<SearchInput
+					containerClassName="w-full"
+					ref={searchRef}
+					aria-label="Search organizations"
+					placeholder="Search organizations"
+					value={query}
+					onChange={(event) => setQuery(event.target.value)}
+					trailing={
+						<>
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="whitespace-nowrap tabular-nums max-[460px]:hidden"
+								aria-live="polite"
 							>
-								Clear search
-							</Button>
-						</EmptyContent>
-					</Empty>
-				) : (
-					<Card
-						className="gap-0 divide-y divide-kumo-hairline overflow-hidden p-0!"
-						render={<ul onKeyDown={moveWorkspaceFocus} />}
-					>
-						{visibleWorkspaces.map((workspace) => (
-							<li key={workspace.organizationId}>
-								<WorkspaceRow
-									workspace={workspace}
-									onOpen={recordWorkspaceOpen}
-								/>
-							</li>
-						))}
-					</Card>
-				)}
-				{localEvaluation ? (
-					<Text role="caption" tone="secondary" className="pt-1 text-center">
-						This local profile stays on your machine, separate from production.
-					</Text>
-				) : null}
-			</Surface>
-		</main>
+								{workspaceCountLabel}
+							</Text>
+							<Kbd>/</Kbd>
+						</>
+					}
+				/>
+			) : null}
+			{workspaces.length === 0 ? (
+				<Empty appearance="quiet" className="min-h-55">
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<Signpost />
+						</EmptyMedia>
+						<EmptyTitle>No organization yet</EmptyTitle>
+						<EmptyDescription>
+							Ask an administrator for an invite or create an organization.
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
+			) : visibleWorkspaces.length === 0 ? (
+				<Empty appearance="quiet" className="min-h-55">
+					<EmptyHeader>
+						<EmptyMedia variant="icon">
+							<MagnifyingGlass />
+						</EmptyMedia>
+						<EmptyTitle>No matching organization</EmptyTitle>
+						<EmptyDescription>Try another name or slug.</EmptyDescription>
+					</EmptyHeader>
+					<EmptyContent>
+						<Button size="sm" variant="secondary" onClick={() => setQuery("")}>
+							Clear search
+						</Button>
+					</EmptyContent>
+				</Empty>
+			) : (
+				<Card
+					className="gap-0 divide-y divide-kumo-hairline overflow-hidden p-0!"
+					render={<ul onKeyDown={moveWorkspaceFocus} />}
+				>
+					{visibleWorkspaces.map((workspace) => (
+						<li key={workspace.organizationId}>
+							<WorkspaceRow
+								workspace={workspace}
+								onOpen={recordWorkspaceOpen}
+							/>
+						</li>
+					))}
+				</Card>
+			)}
+			{localEvaluation ? (
+				<Text role="caption" tone="secondary" className="pt-1 text-center">
+					This local profile stays on your machine, separate from production.
+				</Text>
+			) : null}
+		</AccountFrame>
 	);
 }

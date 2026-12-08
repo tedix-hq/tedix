@@ -21,11 +21,13 @@ import { ChartPalette } from "@/components/kumo/event-chart";
 import { Link } from "@/components/kumo/link";
 import {
 	PageActions,
+	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageTitle,
 } from "@/components/kumo/page";
 import { RestrictedNotice } from "@/components/restricted-notice";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { useTheme } from "@/hooks/use-theme";
 import {
 	formatCount,
@@ -41,6 +43,12 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 const modes = ["Cost", "Tokens", "Limits"] as const;
 type Mode = (typeof modes)[number];
+const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
+	"24h": "Last 24 hours",
+	"7d": "Last 7 days",
+	"30d": "Last 30 days",
+	"90d": "Last 90 days",
+};
 const providerNames: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude",
@@ -145,44 +153,44 @@ export function ComputePage({
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>Usage</PageTitle>
+					<PageDescription>
+						What your agents used and what it cost, by model and provider.
+					</PageDescription>
 				</PageHeading>
-				{canRead && (
-					<PageActions className="flex flex-wrap gap-2">
-						<div role="group" aria-label="Usage metric" className="flex gap-1">
-							{modes.map((value) => (
-								<Button
-									key={value}
-									size="sm"
-									variant={mode === value ? "secondary" : "ghost"}
-									aria-pressed={mode === value}
-									onClick={() => setMode(value)}
-								>
-									{value}
-								</Button>
-							))}
-						</div>
-						{mode !== "Limits" && (
-							<div
-								role="group"
-								aria-label="Usage period"
-								className="flex gap-1"
-							>
-								{AgentUsagePeriodSchema.options.map((value) => (
-									<Button
-										key={value}
-										size="sm"
-										variant={period === value ? "secondary" : "ghost"}
-										aria-pressed={period === value}
-										onClick={() => setPeriod(value)}
-									>
-										{value}
-									</Button>
-								))}
-							</div>
-						)}
+				{permissions.includes("billing:manage") && (
+					<PageActions>
+						<Button
+							render={<a href="/admin/billing" />}
+							size="sm"
+							variant="secondary"
+						>
+							Billing and invoices
+						</Button>
 					</PageActions>
 				)}
 			</PageHeader>
+			{canRead && (
+				<div className="flex flex-wrap items-center gap-2">
+					<SegmentedControl
+						ariaLabel="Usage metric"
+						value={mode}
+						onValueChange={setMode}
+						options={modes.map((value) => ({ value, label: value }))}
+					/>
+					{mode !== "Limits" && (
+						<SegmentedControl
+							ariaLabel="Usage period"
+							value={period}
+							onValueChange={setPeriod}
+							options={AgentUsagePeriodSchema.options.map((value) => ({
+								value,
+								label: value,
+								ariaLabel: PERIOD_NAMES[value],
+							}))}
+						/>
+					)}
+				</div>
+			)}
 			{context.isPending ? (
 				<AppLoading />
 			) : context.isError ? (
@@ -213,9 +221,6 @@ export function ComputePage({
 					mode={mode}
 					hourly={period === "24h"}
 				/>
-			)}
-			{permissions.includes("billing:manage") && (
-				<Link href="/admin/billing">Billing settings and invoices</Link>
 			)}
 		</div>
 	);
@@ -350,7 +355,7 @@ function UsageMetrics({
 					<p className="text-4xl font-semibold tabular-nums">
 						{showCost ? formatUsd(totalCost) : formatCompact(summary.tokens)}
 					</p>
-					<span className="text-sm text-kumo-subtle">
+					<span className="type-tedix-body text-kumo-subtle">
 						{showCost ? "estimate" : "measured tokens"}
 					</span>
 					{summary.runs > 0 && (
@@ -365,7 +370,7 @@ function UsageMetrics({
 					)}
 				</div>
 				{showCost && (
-					<p className="text-sm text-kumo-subtle">
+					<p className="type-tedix-body text-kumo-subtle">
 						Agent runs {formatUsd(summary.cost)}
 						{creditCount > 0 && (
 							<>
@@ -447,14 +452,14 @@ function UsageMetrics({
 								</div>
 							))}
 						</div>
-						<figcaption className="flex justify-between pt-2 text-xs text-kumo-subtle">
+						<figcaption className="flex justify-between pt-2 type-tedix-caption text-kumo-subtle">
 							<span>{label(bars[0]!.bucket)}</span>
 							<span>UTC</span>
 							<span>{label(bars.at(-1)!.bucket)}</span>
 						</figcaption>
 					</figure>
 				) : (
-					<p className="border-y border-kumo-hairline py-5 text-sm text-kumo-subtle">
+					<p className="border-y border-kumo-hairline py-5 type-tedix-body text-kumo-subtle">
 						No {showCost ? "priced usage" : "measured tokens"} to chart in this
 						period.
 					</p>
@@ -476,7 +481,7 @@ function UsageMetrics({
 							/>
 						))}
 					</div>
-					<ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+					<ul className="flex flex-wrap gap-x-4 gap-y-1 type-tedix-caption">
 						{series
 							.filter((name) => (shares.get(name) ?? 0) > 0)
 							.map((name) => (
@@ -502,7 +507,7 @@ function UsageMetrics({
 					aria-label="Usage by model"
 					tabIndex={0}
 				>
-					<table className="w-full border-collapse text-sm tabular-nums">
+					<table className="w-full border-collapse type-tedix-body tabular-nums">
 						<thead className="text-kumo-subtle">
 							<tr>
 								{[
@@ -575,7 +580,7 @@ function UsageMetrics({
 				<section className="grid min-w-0 gap-2" aria-label="Success by model">
 					<h2 className="font-semibold">Success by model</h2>
 					<div className="min-w-0 overflow-x-auto" tabIndex={0}>
-						<table className="w-full border-collapse text-sm tabular-nums">
+						<table className="w-full border-collapse type-tedix-body tabular-nums">
 							<thead className="text-kumo-subtle">
 								<tr>
 									{[
@@ -628,7 +633,7 @@ function UsageMetrics({
 			{usage.bedrock && (
 				<section className="grid gap-2" aria-label="aws-bedrock usage">
 					<h2 className="font-semibold">aws-bedrock</h2>
-					<p className="text-sm">
+					<p className="type-tedix-body">
 						Calls: {formatCount(usage.bedrock.calls)} · Tokens:{" "}
 						{formatCount(usage.bedrock.tokens)}
 						{showCost &&
@@ -643,7 +648,7 @@ function UsageMetrics({
 			{usage.overEstimate.length > 0 && (
 				<section aria-label="Over estimate">
 					<h2 className="font-semibold">Over estimate</h2>
-					<ul className="divide-y divide-kumo-hairline text-sm">
+					<ul className="divide-y divide-kumo-hairline type-tedix-body">
 						{usage.overEstimate.map((row) => (
 							<li
 								key={row.workItemId}
@@ -680,7 +685,7 @@ function UsageMetrics({
 						{model ? (
 							<ModelBreakdown rows={model.rows} />
 						) : (
-							<ul className="divide-y divide-kumo-hairline text-sm">
+							<ul className="divide-y divide-kumo-hairline type-tedix-body">
 								{usage.unpriced.map((row) => (
 									<li key={row.attemptId} className="grid gap-1 py-2">
 										<span>
@@ -716,7 +721,7 @@ function ModelBreakdown({ rows }: { rows: AgentUsage["groups"] }) {
 		subscription_share: "Subscription estimate",
 	};
 	return (
-		<ul className="divide-y divide-kumo-hairline text-sm">
+		<ul className="divide-y divide-kumo-hairline type-tedix-body">
 			{Array.from(
 				groupBy(rows, (row) => providerName(row.harness)),
 				([provider, groups]) => {
@@ -776,13 +781,13 @@ function CloudflareCostTable({
 		<section className="grid gap-2" aria-label="Cloudflare billed usage">
 			<h2 className="font-semibold">Cloudflare billed usage</h2>
 			{!!usage.incompleteDays?.length && (
-				<p className="text-sm text-kumo-subtle">
+				<p className="type-tedix-body text-kumo-subtle">
 					Cloudflare billing pending for {usage.incompleteDays.join(", ")}{" "}
 					(UTC).
 				</p>
 			)}
 			{products.length ? (
-				<table className="w-full border-collapse text-sm tabular-nums">
+				<table className="w-full border-collapse type-tedix-body tabular-nums">
 					<thead className="text-kumo-subtle">
 						<tr>
 							<th scope="col" className="py-2 text-left font-medium">
@@ -817,12 +822,12 @@ function CloudflareCostTable({
 					</tfoot>
 				</table>
 			) : (
-				<p className="text-sm text-kumo-subtle">
+				<p className="type-tedix-body text-kumo-subtle">
 					No daily Cloudflare billing data is available for this period.
 				</p>
 			)}
 			{ai ? (
-				<p className="text-sm">
+				<p className="type-tedix-body">
 					Workers AI ·{" "}
 					{ai.neurons === null
 						? "Neuron count unavailable"
@@ -841,7 +846,7 @@ function CloudflareCostTable({
 				</p>
 			) : (
 				products.length > 0 && (
-					<p className="text-sm text-kumo-subtle">
+					<p className="type-tedix-body text-kumo-subtle">
 						Workers AI reconciliation is unavailable for this period.
 					</p>
 				)
@@ -864,11 +869,11 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 	return (
 		<section aria-label="Plan limits" className="divide-y divide-kumo-hairline">
 			<div className="grid gap-2 py-4">
-				<h2 className="text-sm font-semibold">
+				<h2 className="type-tedix-section font-semibold">
 					Plan movement unexplained by Attempts
 				</h2>
 				{usage.planMovement?.length ? (
-					<ul className="grid gap-2 text-sm">
+					<ul className="grid gap-2 type-tedix-body">
 						{usage.planMovement.map((movement) => (
 							<li
 								key={JSON.stringify([
@@ -889,7 +894,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 									: `${formatUsd(movement.unexplainedUsd)} difference (${formatUsd(movement.observedUsd)} estimated plan use, ${formatUsd(movement.recordedAttemptCostUsd)} recorded on Attempts)`}
 								{movement.unpricedAttempts > 0 &&
 									` · ${movement.unpricedAttempts} unpriced Attempts`}
-								<div className="text-xs text-kumo-subtle">
+								<div className="type-tedix-caption text-kumo-subtle">
 									{formatDateTime(movement.from)} to{" "}
 									{formatDateTime(movement.to)}
 								</div>
@@ -897,15 +902,17 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 						))}
 					</ul>
 				) : (
-					<p className="text-sm text-kumo-subtle">
+					<p className="type-tedix-body text-kumo-subtle">
 						No comparable plan increases observed in this period.
 					</p>
 				)}
 			</div>
 			{cloudflare && (
 				<div className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]">
-					<h2 className="text-sm font-semibold">Cloudflare startup credits</h2>
-					<div className="grid min-w-0 gap-1 text-sm">
+					<h2 className="type-tedix-section font-semibold">
+						Cloudflare startup credits
+					</h2>
+					<div className="grid min-w-0 gap-1 type-tedix-body">
 						{creditBalance ? (
 							<>
 								<span>
@@ -946,8 +953,8 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 						key={keys[0]}
 						className="grid gap-2 py-4 sm:grid-cols-[10rem_1fr]"
 					>
-						<h2 className="text-sm font-semibold">{name}</h2>
-						<div className="grid min-w-0 gap-3 text-sm">
+						<h2 className="type-tedix-section font-semibold">{name}</h2>
+						<div className="grid min-w-0 gap-3 type-tedix-body">
 							{reading ? (
 								<>
 									{reading.plan && <span>{reading.plan}</span>}
@@ -1010,7 +1017,7 @@ function PlanLimits({ usage }: { usage: AgentUsage }) {
 											{formatCount(reading.credits.balance)} credits remaining
 										</span>
 									)}
-									<span className="text-xs text-kumo-subtle">
+									<span className="type-tedix-caption text-kumo-subtle">
 										Read {formatDateTime(reading.observedAt)}
 									</span>
 								</>

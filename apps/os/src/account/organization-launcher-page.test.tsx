@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { OS_LOGOUT_PATH } from "@/shared/session-status";
 import {
 	afterEach,
 	beforeEach,
@@ -188,14 +189,16 @@ describe("OrganizationLauncherContent", () => {
 		expect(html).not.toContain("org-launcher-surface--route");
 	});
 
-	it("offers an account menu in production, but not in the local lane", () => {
+	it("offers sign-out and account pages in production, but no sign-out in the local lane", () => {
 		const html = renderToStaticMarkup(
 			<OrganizationLauncherContent
 				email="member@example.com"
 				workspaces={[]}
 			/>,
 		);
-		expect(html).toContain('aria-haspopup="menu"');
+		expect(html).toContain(`href="${OS_LOGOUT_PATH.replaceAll("&", "&amp;")}"`);
+		expect(html).toContain('href="/account/profile"');
+		expect(html).toContain('href="/account/authorizations"');
 		expect(html).toContain('href="/account/onboarding?new=1"');
 		expect(html).toContain("New organization");
 		const local = renderToStaticMarkup(
@@ -205,36 +208,10 @@ describe("OrganizationLauncherContent", () => {
 				localEvaluation
 			/>,
 		);
-		expect(local).not.toContain('aria-haspopup="menu"');
-	});
-
-	it("opens the production account menu without leaving the launcher", async () => {
-		const container = document.createElement("div");
-		document.body.append(container);
-		const root = createRoot(container);
-		await act(async () => {
-			root.render(
-				<OrganizationLauncherContent
-					email="member@example.com"
-					workspaces={[]}
-				/>,
-			);
-		});
-		const trigger = container.querySelector<HTMLButtonElement>(
-			'button[aria-haspopup="menu"]',
+		expect(local).not.toContain(
+			`href="${OS_LOGOUT_PATH.replaceAll("&", "&amp;")}"`,
 		);
-		if (!trigger) throw new Error("account menu trigger not rendered");
-		await act(async () => trigger.click());
-		expect(document.body.textContent).toContain("Sign out");
-		expect(document.body.textContent).toContain("Profile");
-		expect(
-			document.body.querySelector('a[href="/account/authorizations"]'),
-		).not.toBeNull();
-		expect(
-			document.body.querySelector('a[href="/account/profile"]'),
-		).not.toBeNull();
-		act(() => root.unmount());
-		container.remove();
+		expect(local).not.toContain("New organization");
 	});
 
 	it("explains zero provisioned memberships and denied return targets", () => {
@@ -369,7 +346,6 @@ describe("OrganizationLauncherContent", () => {
 				onSubmit={() => undefined}
 			/>,
 		);
-		expect(html).toContain("START YOUR LOCAL TEDIX OS");
 		expect(html).toContain("Name your OS");
 		expect(html).toContain("Start my OS");
 		expect(html).toContain("http://my-local-os.localhost:3030/");
