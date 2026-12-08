@@ -4,7 +4,11 @@ import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
-import { callJev, JevResponseError } from "@tedix/workers-ai/jev";
+import {
+	callJev,
+	JevOffMenuError,
+	JevResponseError,
+} from "@tedix/workers-ai/jev";
 import { resolveProviderModelRate } from "./provider-model-pricing";
 import {
 	computeCostMicros,
@@ -53,6 +57,7 @@ export interface JevJudgmentInput<
 	transport?: "cloudflare" | "direct";
 	onExecutionAttempts?: (attempts: readonly KernelExecutionAttempt[]) => void;
 	reportMissingRate?: boolean;
+	reportOffMenu?: boolean;
 	/** A real Worker/DO lifetime holder; admission remains awaited. */
 	holdUsagePersistence?: (work: Promise<void>) => void;
 }
@@ -282,6 +287,7 @@ export async function executeJevJudgment<Q extends Record<string, JevQuestion>>(
 		});
 		if (reason === "rate_missing_rate" && input.reportMissingRate)
 			throw new JevMissingRateError();
+		if (input.reportOffMenu && error instanceof JevOffMenuError) throw error;
 		return null;
 	}
 }

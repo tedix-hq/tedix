@@ -346,7 +346,7 @@ export function scoreRoutingChoices(input: {
 			...base,
 			chosen: null,
 			fallback: "no_frontier_choice",
-			summary: `No frontier choice is offered for ${weighed}, so the routing rules decide.`,
+			summary: `No eligible frontier choice is offered for ${weighed}.`,
 		};
 	// A step up after a failure goes ahead on judgment when the stronger
 	// choice is not measured yet; otherwise only measured choices are picked.
@@ -358,21 +358,10 @@ export function scoreRoutingChoices(input: {
 			...base,
 			chosen: null,
 			fallback: "thin_data",
-			summary: `Too few verified outcomes to score (${total} recorded attempts across ${choices.length} choices; each needs ${ROUTING_MIN_ATTEMPTS}) for ${weighed}, so the routing rules decide.`,
+			summary: `Too few verified outcomes to score (${total} recorded attempts across ${choices.length} choices; each needs ${ROUTING_MIN_ATTEMPTS}) for ${weighed}.`,
 		};
 	}
 	const clearing = pool.filter((choice) => choice.clearsBar);
-	if (!clearing.length && measured.length) {
-		const best = [...measured].sort(
-			(a, b) => b.expectedSuccess - a.expectedSuccess || b.score - a.score,
-		)[0]!;
-		return {
-			...base,
-			chosen: null,
-			fallback: "below_success_floor",
-			summary: `No measured choice clears the success floor for ${weighed}; the closest, ${label(best)}, expects ${percent(best.expectedSuccess)} over ${best.attempts} attempts at ${usd(best.expectedCostUsd)}, so the routing rules decide.`,
-		};
-	}
 	const pick = (clearing.length ? clearing : pool).sort(byScore)[0]!;
 	const cost =
 		pick.expectedCostUsd === null
@@ -386,7 +375,9 @@ export function scoreRoutingChoices(input: {
 		: "";
 	const verdict = clearing.length
 		? `clears the ${percent(bar)} bar`
-		: "is an unmeasured step up after a failed attempt";
+		: pick.measured
+			? `is below the ${percent(bar)} success floor (no measured choice clears it)`
+			: "is an unmeasured step up after a failed attempt";
 	return {
 		...base,
 		chosen: pick.key,

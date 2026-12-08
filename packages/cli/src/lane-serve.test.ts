@@ -64,7 +64,6 @@ import {
 	sharesHistoryWithMain,
 	dispatchSkip,
 	FAILOVER_WAIT_MS,
-	routingPickNote,
 	runnerChoice,
 	laneDelegationRequest,
 	parseServeOptions,
@@ -457,7 +456,7 @@ function fixture({
 					cliVersion: "1.2.3",
 					path: "/fictional/transcript",
 				},
-				model: "test-model",
+				model: _model ?? "test-model",
 				modelProvider: "test-provider",
 				...(executor === "codex" || executor === "claude-code"
 					? {
@@ -501,7 +500,32 @@ function fixture({
 					),
 					pagination: { hasMore: false },
 				};
-			else if (verb === "edit" && (input.laneDispatch || input.startAt)) {
+			else if (verb === "choose-tool") {
+				const item = items.find((row) => row.id === input.workItemId);
+				const tool =
+					input.tools.find(
+						(tool: { executor: string }) =>
+							tool.executor === item?.metadata?.executor,
+					) ?? input.tools[0];
+				const settings = tool.menu?.[0];
+				response = {
+					status: "ok",
+					executor: tool.executor,
+					model: "clef/score-v1",
+					confidence: 1,
+					latencyMs: 0,
+					reason: "Fixture decision",
+					...(settings && {
+						selectedModel: settings.model,
+						effort:
+							settings.options?.reasoningEffort ??
+							settings.options?.effort ??
+							settings.effort ??
+							null,
+						selectionConfidence: 1,
+					}),
+				};
+			} else if (verb === "edit" && (input.laneDispatch || input.startAt)) {
 				// Like the server: changing the dispatch plan creates a Work version.
 				const row = items.find((row) => row.id === args[6])!;
 				row.version++;
@@ -7103,12 +7127,10 @@ describe("dispatcher admission", () => {
 			);
 			highPriority.priority = "high";
 			await dispatcher["chooseTool"](highPriority);
-			expect(offered).toEqual([[mechanical, backup], [backup]]);
+			expect(offered).toEqual([[mechanical, backup], [backup], [backup]]);
 
 			used = 90;
-			expect(dispatcher["routeWithPick"](work, policy)).toHaveProperty(
-				"fallbackReason",
-			);
+			expect(dispatcher["routeWithPick"](work, policy).route).toBeUndefined();
 		} finally {
 			clock.mockRestore();
 		}
@@ -7253,119 +7275,116 @@ describe("dispatcher admission", () => {
 	});
 
 	it.each([
-		["picks another tool", true, 0.82, "82", "35"],
-		["is unavailable", false, 0, "0", "35"],
-		["is unsure", true, 0.3, "30", "35"],
-		["is just below threshold", true, 0.349, "34.9", "35.0"],
-		["is at threshold", true, 0.35, "35.0", "35.0"],
-		["is just above threshold", true, 0.351, "35.1", "35.0"],
-	] as const)(
-		"asks Clef once per revision; when Clef %s the task says so",
-		async (_name, answers, likely, percent, threshold) => {
-			const { restart, deps, items, events, dir, config, releases } = fixture();
-			const routing = join(dir, "routing.json");
-			writeFileSync(
-				routing,
-				JSON.stringify({
-					...testRoutingPolicy,
-					decide: "clef",
-					tools: {
-						codex: { strengths: "large multi-file and risky changes" },
-						opencode: { strengths: "small routine edits and docs" },
-					},
-				}),
+		["uses a low-confidence Clef choice", ["valid"], ["clef"], "Clef"],
+		[
+			"asks Jev after a Clef timeout",
+			["timeout", "valid"],
+			["clef", "typesafe/jev"],
+			"Jev",
+		],
+		[
+			"re-asks Clef once after an off-menu pick",
+			["off-menu", "valid"],
+			["clef", "clef"],
+			"Clef",
+		],
+		[
+			"waits after two off-menu picks",
+			["off-menu", "off-menu"],
+			["clef", "clef"],
+			null,
+		],
+		[
+			"waits when neither decider answers",
+			["timeout", "timeout"],
+			["clef", "typesafe/jev"],
+			null,
+		],
+		[
+			"re-asks Jev once when it answers off-menu",
+			["timeout", "off-menu", "valid"],
+			["clef", "typesafe/jev", "typesafe/jev"],
+			"Jev",
+		],
+	] as const)("%s", async (_name, replies, deciders, decider) => {
+		const { restart, deps, items, events, dir, config } = fixture();
+		const routing = join(dir, "routing.json");
+		writeFileSync(
+			routing,
+			JSON.stringify({
+				...testRoutingPolicy,
+				decide: "rules",
+				clefMinConfidence: 0.99,
+				tools: {
+					codex: { strengths: "large multi-file and risky changes" },
+					opencode: { strengths: "small routine edits and docs" },
+				},
+			}),
+		);
+		config.routingConfig = routing;
+		items.splice(1);
+		const base = deps.cli!;
+		const asked: Array<{ model?: string; tools: unknown[] }> = [];
+		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+			if (args[5] !== "choose-tool") return base<T>(args, env);
+			const input = JSON.parse(args[args.indexOf("--input") + 1]!);
+			const reply = replies[asked.length] ?? "valid";
+			asked.push(input);
+			const option = input.tools.find(
+				(tool: { executor: string }) => tool.executor === "opencode",
 			);
-			config.routingConfig = routing;
-			items.splice(1);
-			const base = deps.cli!;
-			const asked: unknown[] = [];
-			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] !== "choose-tool") return base<T>(args, env);
-				asked.push(JSON.parse(args[args.indexOf("--input") + 1]!));
-				return (
-					answers
-						? {
-								status: "ok",
-								executor: "opencode",
-								confidence: 0.12,
-								evidence:
-									"Activity scorecard: 7d 8/10 succeeded; 30d 20/25 succeeded; model example-model.",
-								evidenceRefs: ["https://os.example/work?view=feed"],
-								probabilities: { codex: 0.18, opencode: likely },
-								model: "@cf/cloudflare/clef-flash",
-								latencyMs: 400,
-								reason: null,
-								routingMode: { mode: "economy", source: "project" },
-							}
-						: {
-								status: "unavailable",
-								executor: null,
-								confidence: null,
-								model: "@cf/cloudflare/clef-flash",
-								latencyMs: 2000,
-								reason: "timeout",
-							}
-				) as T;
-			};
-			const dispatcher = restart();
-			await dispatcher.tick();
-			await dispatcher.tick();
-			// The fixture keeps the item on codex, so it starts there: let it end.
-			await until(() => releases.length >= 1);
-			for (const release of releases) release();
-			await dispatcher.drain();
-			expect(asked).toHaveLength(1);
-			expect(asked[0]).toMatchObject({
-				workItemId: items[0]!.id,
-				tools: [
-					{
-						executor: "codex",
-						strengths: "large multi-file and risky changes",
-					},
-					{ executor: "opencode", strengths: "small routine edits and docs" },
-				],
-			});
-			const moves = events.filter(
+			return (
+				reply !== "timeout"
+					? {
+							status: "ok",
+							executor: "opencode",
+							selectedModel:
+								reply === "off-menu" ? "unoffered" : option.menu[0].model,
+							effort: null,
+							selectionConfidence: 0.01,
+							model: input.model ?? "clef/score-v1",
+							latencyMs: 1,
+							reason: "Fixture recommendation",
+						}
+					: {
+							status: "unavailable",
+							executor: null,
+							confidence: null,
+							model: input.model ?? "clef/score-v1",
+							latencyMs: 2000,
+							reason: "timeout",
+						}
+			) as T;
+		};
+		const dispatcher = restart();
+		await dispatcher.tick();
+		expect(asked.map((input) => input.model ?? "clef")).toEqual([...deciders]);
+		for (const request of asked) expect(request.tools).toEqual(asked[0]!.tools);
+		const moves = () =>
+			events.filter(
 				(event) => event.verb === "edit" && event.input?.idleReassignment,
 			);
-			if (answers && likely < 0.35) {
-				expect(moves).toHaveLength(0);
-				expect(
-					events.some(
-						(event) =>
-							event.verb === "comment" &&
-							event.args.some((arg) =>
-								arg.startsWith(
-									`Clef would pick OpenCode but rates it only ${percent}% likely (threshold ${threshold}%), so the routing rules decide and the task stays with Codex.`,
-								),
-							),
-					),
-				).toBe(true);
-			} else if (answers) {
-				expect(moves).toHaveLength(1);
-				expect(
-					events.some(
-						(event) =>
-							event.verb === "comment" &&
-							event.args.some((arg) => arg.startsWith("Clef chose OpenCode")),
-					),
-				).toBe(true);
-			} else {
-				expect(moves).toHaveLength(0);
-				expect(
-					events.some(
-						(event) =>
-							event.verb === "comment" &&
-							event.args.some((arg) =>
-								arg.startsWith(
-									"Clef did not answer (timeout), so the routing rules decide and the task stays with Codex.",
-								),
-							),
-					),
-				).toBe(true);
-			}
-		},
-	);
+		expect(
+			events.some(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			),
+		).toBe(false);
+		if (decider) {
+			expect(moves()).toHaveLength(1);
+			expect(moves()[0]!.input).toMatchObject({
+				idleReassignment: { routingPick: { decider, executor: "opencode" } },
+			});
+		} else {
+			expect(moves()).toHaveLength(0);
+			await dispatcher.tick();
+			expect(asked).toHaveLength(deciders.length + 1);
+			expect(moves()[0]!.input).toMatchObject({
+				idleReassignment: {
+					routingPick: { decider: "Clef", executor: "opencode" },
+				},
+			});
+		}
+	});
 
 	it.each([
 		["accepts high risk", "high", "high", 0.9, "fast-example", "high", "Clef"],
@@ -7378,24 +7397,32 @@ describe("dispatcher admission", () => {
 			"high",
 			"Clef",
 		],
-		["explores", "medium", "high", 0.9, "deep-example", "low", "Clef"],
 		[
-			"rejects an unoffered effort",
+			"uses the exact pick",
+			"medium",
+			"high",
+			0.9,
+			"fast-example",
+			"high",
+			"Clef",
+		],
+		[
+			"retries an unoffered effort",
 			"high",
 			"low",
 			0.9,
-			"review-example",
-			"medium",
-			"rules",
+			"fast-example",
+			"high",
+			"Clef",
 		],
 		[
-			"rejects low confidence",
+			"uses low confidence",
 			"high",
 			"high",
 			0.2,
-			"review-example",
-			"medium",
-			"rules",
+			"fast-example",
+			"high",
+			"Clef",
 		],
 	] as const)(
 		"%s Clef's model and effort and records the launched settings",
@@ -7440,17 +7467,20 @@ describe("dispatcher admission", () => {
 				}),
 			);
 			const cli = deps.cli!;
+			let asked = 0;
 			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
 				if (args[5] === "choose-tool") {
-					expect(JSON.parse(args.at(-1)!).tools).toMatchObject([
-						{ executor: "codex", menu },
-					]);
+					expect(JSON.parse(args.at(-1)!).tools).toEqual(
+						expect.arrayContaining([
+							expect.objectContaining({ executor: "codex", menu }),
+						]),
+					);
 					return {
 						status: "ok",
 						executor: "codex",
 						model: "clef",
 						selectedModel: "fast-example",
-						effort,
+						effort: ++asked === 1 ? effort : "high",
 						selectionConfidence,
 						confidence: 0.9,
 						latencyMs: 200,
@@ -7486,7 +7516,7 @@ describe("dispatcher admission", () => {
 						decider,
 						reason: expect.any(String),
 						clef: {
-							exploration: riskLevel === "medium" ? { share: 1 } : null,
+							decider,
 						},
 					},
 				},
@@ -7496,18 +7526,15 @@ describe("dispatcher admission", () => {
 					({ body }) =>
 						typeof body === "string" && body.includes("\nRunner choice: "),
 				)?.body,
-			).toContain(
-				decider === "rules"
-					? "the routing rules decide"
-					: "Clef chose Codex on fast-example at high effort",
-			);
+			).toContain("Clef chose Codex on fast-example at high effort");
+			expect(asked).toBe(effort === "low" ? 2 : 1);
 		},
 	);
 
 	it.each([
-		["adaptive", 0.7, 0.1, "fast-example", "deep-example", null],
+		["adaptive", 0.7, 0.1, "fast-example", "fast-example", null],
 		["quality", 0.8, 0.05, "deep-example", "deep-example", null],
-		["economy", 0.9, 0.15, "deep-example", "fast-example", null],
+		["economy", 0.9, 0.15, "deep-example", "deep-example", null],
 		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "other runner"],
 		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "this runner"],
 	] as const)(
@@ -7648,7 +7675,7 @@ describe("dispatcher admission", () => {
 								chosen: recommended,
 								escalatedFrom: failedOn ? "codex fast-example" : null,
 							},
-							exploration: recommended === dispatched ? null : { share },
+							decider: "Clef",
 						},
 					},
 				},
@@ -7693,25 +7720,31 @@ describe("dispatcher admission", () => {
 				},
 			});
 			const base = deps.cli!;
-			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) =>
-				args[5] === "choose-tool"
-					? ({
-							status: "ok",
-							executor: "codex",
-							confidence: 0.9,
-							model: "clef",
-							latencyMs: 1,
-							reason: null,
-							...(scored && {
-								scoring: {
-									choices: [],
-									explorationShare: 0,
-								},
-								reason:
-									"Expected success 90% for routine Work, $0.20 per attempt, score 1.60.",
-							}),
-						} as T)
-					: base<T>(args, env);
+			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				if (args[5] !== "choose-tool") return base<T>(args, env);
+				const { tools } = JSON.parse(args.at(-1)!);
+				const settings = tools.find(
+					(tool: { executor: string }) => tool.executor === "codex",
+				).menu[0];
+				return {
+					status: "ok",
+					executor: "codex",
+					confidence: 0.9,
+					model: "clef",
+					selectedModel: settings.model,
+					effort: null,
+					latencyMs: 1,
+					reason: null,
+					...(scored && {
+						scoring: {
+							choices: [],
+							explorationShare: 0,
+						},
+						reason:
+							"Expected success 90% for routine Work, $0.20 per attempt, score 1.60.",
+					}),
+				} as T;
+			};
 			const dispatcher = restart();
 			await dispatcher.tick();
 			await until(() => releases.length === 1);
@@ -7727,15 +7760,14 @@ describe("dispatcher admission", () => {
 			expect(choice).toMatchObject({
 				executor: "codex",
 				modelRecommendation: { executor: "codex" },
-				balance: { weighted: true },
 				difficulty: "mechanical",
-				selected: null,
+				selected: { model: expect.any(String), decider: "Clef" },
 				reason: expect.stringContaining(scored ? "score 1.60" : "example"),
 			});
 		},
 	);
 
-	it("does not ask Clef about a revision whose last start was refused as not startable", async () => {
+	it("requires a routing decision when retrying previously refused admission", async () => {
 		const { restart, deps, items, dir, config, releases } = fixture();
 		const routing = join(dir, "routing.json");
 		writeFileSync(
@@ -7769,7 +7801,7 @@ describe("dispatcher admission", () => {
 		};
 		const dispatcher = restart();
 		await dispatcher.tick();
-		expect(asked).toBe(0);
+		expect(asked).toBe(1);
 		// The fixture lets the start through; end the run it launched.
 		await until(() => releases.length >= 1);
 		for (const release of releases) release();
@@ -7822,19 +7854,7 @@ describe("dispatcher admission", () => {
 		}
 	});
 
-	it("says in plain words which tool the rules picked and why earlier ones were skipped", () => {
-		expect(
-			routingPickNote({
-				executor: "claude-code",
-				rule: "general",
-				skipped: ["codex: budget backoff until 2026-11-22T21:00:00.000Z"],
-			}),
-		).toBe(
-			"Taken by Claude Code under the “general” routing rule. Skipped: Codex is out of credits or at its usage limit until 2026-11-22T21:00:00.000Z. The task names no tool, so the rules chose; set a tool on the task to keep it on that one.",
-		);
-	});
-
-	it("moves waiting Work to the next tool in its rule after the tool is unavailable for the wait, unless it keeps its tool", async () => {
+	it("asks Clef to move waiting Work after the probe outage wait, unless it keeps its tool", async () => {
 		const { restart, deps, items, events, dir, config } = fixture();
 		const routing = join(dir, "routing.json");
 		writeFileSync(routing, JSON.stringify(testRoutingPolicy));
@@ -7873,10 +7893,8 @@ describe("dispatcher admission", () => {
 				executorReference: { type: "external_agent", id: "claude-code" },
 				idleReassignment: {
 					fromExecutor: "codex",
-					reason: "unavailable",
-					minimumIdleMinutes: 5,
-					detail:
-						"Codex cannot take Work: No eligible local executor for general (codex --version timed out twice); assignments and capability requirements retained",
+					reason: "chosen",
+					routingPick: { decider: "Clef", executor: "claude-code" },
 				},
 			});
 			// The server's reassignment refuses any key besides these.
@@ -7933,6 +7951,16 @@ describe("dispatcher admission", () => {
 				});
 				expect(ready.executorId).toBe("codex");
 				ready.executorId = "claude-code";
+				ready.version++;
+				ready.metadata = {
+					...ready.metadata,
+					idleReassignment: {
+						...(events.at(-1)?.input?.idleReassignment as object),
+						to: "claude-code",
+						version: ready.version,
+					},
+				};
+				return ready as T;
 			}
 			if (
 				args[5] === "start" &&
@@ -7976,7 +8004,7 @@ describe("dispatcher admission", () => {
 		expect(held.executorId).toBe("codex");
 		const log = readFileSync(join(dir, "dispatcher.log"), "utf8");
 		expect(log).toContain(approvalReason);
-		expect(log).toContain("codex: budget backoff until");
+		expect(log).toContain("Clef chose Claude Code");
 	});
 
 	it("clears a recorded limit backoff once a fresh reading shows quota above the near-limit", async () => {
@@ -8402,7 +8430,7 @@ describe("dispatcher admission", () => {
 				executorReference: { type: "external_agent", id: "claude-code" },
 				idleReassignment: {
 					fromExecutor: "codex",
-					detail: "Approve runner identity for Codex",
+					routingPick: { decider: "Clef", executor: "claude-code" },
 				},
 			});
 		}

@@ -1761,7 +1761,7 @@ describe("startup-credit routing", () => {
 	});
 });
 
-it("lets a Clef menu pick set the tier of unlabeled tiered Work, with label tiers as the backup", () => {
+it("uses the exact tier and effort chosen for unlabeled multi-provider Work", () => {
 	const now = Date.parse("2026-01-01T12:00:00Z");
 	const route = (tier: string, model: string, effort: string) => ({
 		executor: "thread-host",
@@ -1798,30 +1798,24 @@ it("lets a Clef menu pick set the tier of unlabeled tiered Work, with label tier
 			},
 		},
 	};
-	const unlabeled = { executor: "thread-host", id: "work-1", keepsTool: true };
-	const pick = (difficulty: "mechanical" | "hard", model: string) =>
+	const unlabeled = { executor: "thread-host", id: "work-1" };
+	const pick = (
+		difficulty: "mechanical" | "hard",
+		model: string,
+		reasoningEffort: "low" | "high",
+	) =>
 		routeLocalWork(unlabeled, policy, probes, {}, now, {
-			modelChoice: { difficulty, model },
+			modelChoice: { difficulty, model, options: { reasoningEffort } },
 		});
 	// One model at two tiers with different effort: the pick's tier decides.
-	expect(pick("hard", "primary/two")).toMatchObject({
+	expect(pick("hard", "primary/two", "high")).toMatchObject({
 		tier: "hard",
 		options: { reasoningEffort: "high" },
 	});
-	expect(pick("mechanical", "primary/one")).toMatchObject({
+	expect(pick("mechanical", "primary/one", "low")).toMatchObject({
 		tier: "mechanical",
 	});
-	expect(() => pick("mechanical", "primary/two")).toThrow(
+	expect(() => pick("hard", "primary/two", "low")).toThrow(
 		"No eligible local executor",
 	);
-	// Without Clef the labels decide; a failed Attempt climbs one tier.
-	const rules = { executor: "thread-host", id: "work-1" };
-	expect(routeLocalWork(rules, policy, probes, {}, now)).toMatchObject({
-		tier: "general",
-	});
-	expect(
-		routeLocalWork(rules, policy, probes, {}, now, {
-			retry: { tier: "general" },
-		}),
-	).toMatchObject({ tier: "hard" });
 });

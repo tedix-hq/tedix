@@ -178,7 +178,7 @@ export function runnerChoiceEffort(choice: RunnerModelChoice) {
 
 export const runnerRoutingPickSchema = z.strictObject({
 	executor: executorSchema,
-	model: z.string().min(1).max(240),
+	model: z.string().min(1).max(240).nullable(),
 	effort: effortSchema.nullable(),
 	decider: z.enum(["Clef", "Jev"]),
 	reason: z.string().min(1).max(500),
@@ -358,11 +358,7 @@ const routingPolicyFields = z.strictObject({
 			]),
 		)
 		.optional(),
-	/**
-	 * Who picks the tool for a task that is not kept on one: "clef" asks the
-	 * Clef decision model among the tools available now, with the rules as
-	 * the backup; "rules" uses the rules alone. Default "clef".
-	 */
+	/** Legacy setting accepted for stored policies. Clef and Jev pick eligible routes. */
 	decide: z.enum(["clef", "rules"]).optional(),
 	/** Each tool's strengths in the owner's words, offered to Clef. */
 	tools: z
@@ -382,12 +378,9 @@ const routingPolicyFields = z.strictObject({
 			}),
 		)
 		.optional(),
-	/** The decision model: Clef (default: the organization's) or Jev. */
+	/** Legacy decision model setting. The runner asks Clef before Jev. */
 	decideModel: DecisionModelSchema.optional(),
-	/**
-	 * Below this probability for its pick (among the offered tools) the rules
-	 * decide. Default 0.35; four tools at random would be 0.25 each.
-	 */
+	/** Legacy setting accepted for stored policies. A valid pick is used at any confidence. */
 	clefMinConfidence: z.number().min(0).max(1).optional(),
 	/**
 	 * Share of comparable low and medium risk tasks sent to a different
@@ -746,7 +739,7 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 		version: 1,
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
-		decide: "rules",
+		decide: "clef",
 		explorationShare: 0,
 		tools: {
 			"thread-host": {

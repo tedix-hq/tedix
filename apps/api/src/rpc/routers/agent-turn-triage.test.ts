@@ -13,6 +13,9 @@ vi.mock("@tedix/db/queries/data-residency", async (original) => ({
 	...(await original<typeof import("@tedix/db/queries/data-residency")>()),
 	getOrganizationResidencyPolicy: vi.fn().mockResolvedValue(null),
 }));
+vi.mock("../../services/jev-judgment", () => ({
+	executeJevJudgment: vi.fn(),
+}));
 /**
  * Agent-turn triage router: urgency scoring over a mocked Clef binding, the
  * never-throw degradation on model error/timeout, and the policy row's
@@ -24,6 +27,7 @@ import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
 import { workAttemptOutcomes, workItems } from "@tedix/db/schema/work-items";
+import { organizations } from "@tedix/db/schema/organizations";
 import {
 	routingDecisions,
 	routingModeSettings,
@@ -32,6 +36,8 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { executeJevJudgment } from "../../services/jev-judgment";
+import { JevOffMenuError } from "@tedix/workers-ai/jev";
 import {
 	AGENT_TURN_TRIAGE_NAMESPACE,
 	agentTurnTriageContractRouter,
@@ -603,6 +609,11 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
 	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	await context.db.insert(organizations).values({
+		id: ORG_1,
+		name: "Fictional routing tenant",
+		slug: "example-routing",
+	});
 	await context.db.insert(routingModeSettings).values([
 		{
 			organizationId: ORG_1,
@@ -787,9 +798,50 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	});
 	expect(thin).toMatchObject({
 		status: "unavailable",
+		decider: "Clef",
 		executor: null,
 		reason: "thin_data",
 	});
+	const askJev = () =>
+		client(context).chooseTool({
+			title: "Write an important report",
+			workItemId: "high-priority-work",
+			workKind: "research",
+			model: "typesafe/jev",
+			tools,
+		});
+	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
+		new JevOffMenuError("Off-menu answer"),
+	);
+	expect(await askJev()).toMatchObject({
+		status: "unavailable",
+		decider: "Jev",
+		reason: "off_menu",
+	});
+	vi.mocked(executeJevJudgment).mockResolvedValueOnce({
+		model: "jev-1.13.0",
+		usage: { input_tokens: 30, output_tokens: 5 },
+		answers: {
+			route: {
+				type: "choice",
+				choice: "thread-host.claudeAgent.1",
+				probabilities: { "thread-host.claudeAgent.1": 1 },
+				confidence: 1,
+			},
+		},
+	} as Awaited<ReturnType<typeof executeJevJudgment>>);
+	expect(await askJev()).toMatchObject({
+		status: "ok",
+		decider: "Jev",
+		selectedModel: "claudeAgent/frontier",
+		effort: "high",
+	});
+	expect(
+		Object.keys(
+			vi.mocked(executeJevJudgment).mock.lastCall![0].questions.route!
+				.criteria!,
+		),
+	).toEqual(["thread-host.claudeAgent.1"]);
 	sqlite.exec("DROP TABLE routing_mode_settings");
 	for (const workItemId of ["high-priority-work", "high-risk-work"]) {
 		const fallback = await client(context).chooseTool({
@@ -807,7 +859,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	}
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(8);
+	expect(decisions).toHaveLength(10);
 	expect(decisions).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
@@ -825,7 +877,13 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			}),
 			expect.objectContaining({
 				status: "unavailable",
-				reason: expect.stringContaining("so the routing rules decide"),
+				model: "clef/score-v1",
+				reason: expect.stringContaining("Too few verified outcomes"),
+			}),
+			expect.objectContaining({
+				status: "ok",
+				model: "typesafe/jev",
+				reason: expect.stringContaining("Jev selected an eligible route"),
 			}),
 		]),
 	);

@@ -127,6 +127,8 @@ export class JevResponseError extends Error {
 		this.name = "JevResponseError";
 	}
 }
+
+export class JevOffMenuError extends JevResponseError {}
 const object = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 const probability = (value: unknown): value is number =>
@@ -261,6 +263,15 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 				? Object.keys(question.criteria)
 				: question.criteria.map((_, i) => String(i));
 		if (
+			question.type === "choice" &&
+			typeof answer.choice === "string" &&
+			!keys.includes(answer.choice)
+		)
+			throw new JevOffMenuError(
+				"Invalid Jev response: unoffered choice",
+				usage,
+			);
+		if (
 			!probability(answer.confidence) ||
 			!object(answer.probabilities) ||
 			!sameKeys(answer.probabilities, keys)
@@ -280,7 +291,6 @@ export function parseJevResult<Q extends Record<string, JevQuestion>>(
 		if (question.type === "choice") {
 			if (
 				typeof answer.choice !== "string" ||
-				!keys.includes(answer.choice) ||
 				keys.some(
 					(key) =>
 						(probabilities[key] as number) >
@@ -374,13 +384,18 @@ export async function callJev<const Q extends Record<string, JevQuestion>>(
 					? { ...result, gatewayCorrelationId: decisionTraceId }
 					: result;
 			} catch (error) {
-				if (error instanceof JevResponseError && decisionTraceId)
-					throw new JevResponseError(
+				if (error instanceof JevResponseError && decisionTraceId) {
+					const ResponseError =
+						error instanceof JevOffMenuError
+							? JevOffMenuError
+							: JevResponseError;
+					throw new ResponseError(
 						error.message,
 						error.usage,
 						error.status,
 						decisionTraceId,
 					);
+				}
 				throw error;
 			}
 		};

@@ -88,7 +88,7 @@ describe("scoreRoutingChoices", () => {
 		).toMatchObject({ chosen: null, fallback: "no_frontier_choice" });
 	});
 
-	it("leaves thin data to the routing rules and says why", () => {
+	it("reports why Clef cannot score choices with thin data", () => {
 		const score = scoreRoutingChoices({
 			choices: [cheap, strong],
 			similar: [outcome(cheap, 2, 2, 0.1)],
@@ -96,7 +96,7 @@ describe("scoreRoutingChoices", () => {
 			mode: adaptive,
 		});
 		expect(score).toMatchObject({ chosen: null, fallback: "thin_data" });
-		expect(score.summary).toContain("so the routing rules decide");
+		expect(score.summary).toContain("Too few verified outcomes to score");
 	});
 
 	it("measures from the same kind of Work when similar Work is thin", () => {
@@ -110,7 +110,7 @@ describe("scoreRoutingChoices", () => {
 		expect(score.choices[0]).toMatchObject({ source: "kind", attempts: 10 });
 	});
 
-	it("falls back when measured choices miss the minimum success rate", () => {
+	it("picks the best score and reports when measured choices miss the floor", () => {
 		const score = scoreRoutingChoices({
 			choices: [cheap, strong],
 			similar: [outcome(cheap, 20, 12, 0.1), outcome(strong, 20, 13, 1)],
@@ -118,13 +118,12 @@ describe("scoreRoutingChoices", () => {
 			mode: adaptive,
 		});
 		expect(score).toMatchObject({
-			chosen: null,
-			fallback: "below_success_floor",
+			chosen: "cheap",
+			fallback: null,
 		});
 		expect(score.summary).toContain(
-			"the closest, claude-code opus (high), expects",
+			"below the 70% success floor (no measured choice clears it)",
 		);
-		expect(score.summary).toContain("over 20 attempts at $1.00 per attempt");
 	});
 
 	it("moves routine Work up one step after a failed Attempt", () => {

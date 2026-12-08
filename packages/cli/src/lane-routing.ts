@@ -100,17 +100,6 @@ export function readRoutingPolicy(
 	}
 	return policy;
 }
-/** Clef needs at least two configured choices, which can share a tool. */
-export function clefDecides(policy: RoutingPolicy): boolean {
-	return (
-		(policy.decide ?? "clef") === "clef" &&
-		Object.values(policy.tools ?? {}).reduce(
-			(count, tool) => count + (tool?.menu?.length ?? 1),
-			0,
-		) >= 2
-	);
-}
-
 /** A kind of task in plain words, from what a routing rule matches. */
 function taskKind(rule: RoutingPolicy["rules"][number]): string {
 	const criteria = [
@@ -139,17 +128,17 @@ function taskKind(rule: RoutingPolicy["rules"][number]): string {
 		: "Other tasks";
 }
 
-/** The agents a rule tries, first choice first, in plain names. */
-function agentChain(
+/** The agents eligible under a rule, in plain names. */
+function eligibleAgents(
 	routes: RoutingPolicy["rules"][number]["routes"],
 	policy: RoutingPolicy,
 ): string {
 	const names = routes.map((route) =>
-		route.executor === "thread-host" && route.model
-			? `Thread host (${route.model})`
+		agentTraits(route.executor).hostedMultiProvider && route.model
+			? `${executorName(route.executor, policy)} (${route.model})`
 			: executorName(route.executor, policy),
 	);
-	return names.length ? names.join(", then ") : "no agent";
+	return [...new Set(names)].join(", ");
 }
 
 /**
@@ -159,41 +148,28 @@ function agentChain(
  * unless a budget file is configured.
  */
 export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
-	const chains = policy.rules.map((rule) => agentChain(rule.routes, policy));
+	const menus = policy.rules.map((rule) => eligibleAgents(rule.routes, policy));
 	const lines: string[] = [];
 	const strengths = Object.entries(policy.tools ?? {});
-	if (clefDecides(policy)) {
+	lines.push(
+		"Clef picks from the eligible tools and model settings. If Clef cannot pick, the runner asks Jev.",
+	);
+	for (const [executor, tool] of strengths)
+		lines.push(`${executorName(executor, policy)}: ${tool!.strengths}`);
+	if (menus.every((menu) => menu === menus[0])) {
 		lines.push(
-			"Clef picks from the available tools and model settings. The rules below are the backup.",
-		);
-		for (const [executor, tool] of strengths)
-			lines.push(`${executorName(executor, policy)}: ${tool!.strengths}`);
-	} else if (policy.decide === "clef")
-		lines.push(
-			"Clef needs at least two configured choices. The rules below decide.",
-		);
-	if (chains.every((chain) => chain === chains[0])) {
-		lines.push(
-			chains[0] === "no agent"
-				? "Right now no agent takes tasks."
-				: `Right now every task goes to ${chains[0]}.`,
+			menus[0]
+				? `Eligible for every kind of task: ${menus[0]}.`
+				: "No routes are configured.",
 		);
 	} else {
-		lines.push("Each kind of task goes to its own tool.");
 		for (const [index, rule] of policy.rules.entries()) {
-			const kind = taskKind(rule);
-			const target = chains[index]!;
 			lines.push(
-				`${kind} ${kind === "Everything else" ? "goes" : "go"} to ${target === "no agent" ? "no agent yet" : target}.` +
+				`${taskKind(rule)}: ${menus[index] || "no eligible routes"}.` +
 					(rule.description ? ` ${rule.description}` : ""),
 			);
 		}
 	}
-	const share = policy.explorationShare ?? 0.15;
-	if (share > 0)
-		lines.push(
-			`A fair-test share of ${Math.round(share * 100)}% of low and medium risk tasks goes to a different eligible agent; each choice is recorded.`,
-		);
 	// Pacing applies to the agents and thread-host providers the rules use.
 	const routed = new Set(
 		policy.rules.flatMap((rule) =>
@@ -1481,7 +1457,7 @@ export function routeLocalWork(
 			: modelPins;
 	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	const modelChoice =
-		pins.length || executorKind === "any-local" || (tiered && !work.keepsTool)
+		pins.length || executorKind === "any-local"
 			? undefined
 			: options?.modelChoice;
 	const chosenRoute =
@@ -1913,11 +1889,11 @@ export function routeLocalWork(
 		const startingRoutes = modelChoice
 			? eligible.filter(
 					(route) =>
-						route.tier === choiceTier &&
+						route.executor === executorKind &&
+						route.tier === modelChoice.difficulty &&
 						route.model === modelChoice.model &&
-						(runnerChoiceEffort(modelChoice) === undefined ||
-							runnerChoiceEffort({ ...route, model: modelChoice.model }) ===
-								runnerChoiceEffort(modelChoice)),
+						runnerChoiceEffort({ ...route, model: modelChoice.model }) ===
+							runnerChoiceEffort(modelChoice),
 				)
 			: eligible;
 		const groups = exact

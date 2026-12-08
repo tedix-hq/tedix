@@ -62,15 +62,11 @@ frontier. Routine Work whose last Attempt failed moves up one step (higher
 effort or a stronger tier). The task comment names the expected success, the
 bar and the cost Clef weighed.
 
-The routing rules supply permissions and take over when a combination has
-fewer than 5 recorded Attempts on similar Work or the same kind of Work, when
-no frontier entry is available for important Work, when the pick scores below
-`clefMinConfidence`, or when it falls outside the available menu. The task
-says which. Direct tools without a menu still use the rule's settings when
-selected. The `explorationShare`, capped by the routing mode (Adaptive 10%,
-Quality 5%, Economy 15%), sends a share of routine low- and medium-risk Work
-to the least measured other combination. The task note and Attempt record the
-result, and exploration is recorded as its own decider.
+Routing rules define eligible routes and permissions. If no measured choice
+clears the success floor, Clef takes the best-scored measured choice and records
+that it missed the floor. If Clef cannot pick, the runner asks Jev. An off-menu
+answer gets one retry with the same menu. If the runner still has no eligible
+pick, Work waits for a later pass. The task note and Attempt identify the decider.
 
 ### Startup credits
 
@@ -910,15 +906,14 @@ Use `tedix lane routing --routing-config <file>` to check the definition, then
 use it in an `any-local` runner or with `tedix lane serve --executor local-review
 --routing-config <file>`.
 
-Clef can pick the tool. Add each tool to the routing file and runners ask Clef,
-once per task revision, which of the tools available right now fits a task
-best. Clef scores them from recorded outcomes as described under
+Add tools to the routing file to describe their strengths to Clef and Jev.
+The runner reuses an eligible pick for the task revision until an Attempt
+fails. Clef scores routes from recorded outcomes as described under
 [Runner model menus](#runner-model-menus); the strengths are shown with the
 tool:
 
 ```json
 {
-	"decide": "clef",
 	"tools": {
 		"codex": { "strengths": "large multi-file and risky changes" },
 		"claude-code": { "strengths": "general coding and reviews" },
@@ -928,20 +923,14 @@ tool:
 }
 ```
 
-The task gets a comment such as "Clef chose OpenCode (91% likely): opencode:
+The task gets a comment such as "Clef chose OpenCode, 91% likely: opencode:
 expected success 91% (12 attempts on similar Work) clears the 70% bar for
-routine Work; $0.20 per attempt", and moves to that tool when it differs. When
-there are too few recorded outcomes, rates its pick below `clefMinConfidence`
-(default 0.35), or fewer than two described tools are available, the rules
-decide and the task says so. Tasks kept on their tool (`metadata.onlyExecutor`)
-are never asked about.
-Set `"decide": "rules"` to switch Clef off.
+routine Work; $0.20 per attempt", and moves to that tool when it differs.
+`metadata.onlyExecutor` keeps the current tool on the menu by itself.
 
 When a runner's own tool cannot take Work for 5 minutes (out of credits or at
-its usage limit, or failing its start check), Work waiting for that tool moves
-to the next available tool in the same rule. Running tasks stay where they are.
-The task gets a comment such as "Reassigned from codex to claude-code: Codex is
-out of credits or at its usage limit until about 21:00 UTC". Set
+its usage limit, or failing its start check), waiting Work can move to a
+different eligible tool chosen by Clef or Jev. Running tasks stay where they are. Set
 `metadata.onlyExecutor: true` (or `requiredExecutor`) on a task to keep it on
 its tool. The task's wording never decides this. A tool counts as back by itself at the reset
 time it named in its own limit message (Codex "try again at …", Claude Code

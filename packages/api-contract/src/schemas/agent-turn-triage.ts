@@ -931,7 +931,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
-		"Accepted from older runners and ignored: Clef scores picks from recorded outcomes without a model call",
+		"Use typesafe/jev for a judgment when Clef cannot pick; otherwise Clef scores recorded outcomes",
 	),
 	workItemId: z
 		.string()
@@ -961,6 +961,7 @@ export const ChooseWorkToolResultSchema = z.object({
 	confidence: z.number().min(0).max(1).nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
 	model: z.string().describe("The decision model that made the pick"),
+	decider: z.enum(["Clef", "Jev"]).optional(),
 	selectedModel: z
 		.string()
 		.min(1)
