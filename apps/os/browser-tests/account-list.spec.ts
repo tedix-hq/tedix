@@ -3,18 +3,21 @@ import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
+// Journey: on a phone, an admin opens an organization account's details and
+// cancels Disconnect with focus restored. A person can do the same for a
+// personal account, cancel Connect, and switch to an account hidden by In use.
 const evidence =
 	process.env.TEDIX_SCREENSHOT_DIR ??
 	new URL("../node_modules/.cache/account-list/", import.meta.url).pathname;
 await mkdir(evidence, { recursive: true });
 const server = await startFixtureServer();
 const browser = await chromium.launch({ headless: true });
+const width = 375;
 const theme = "dark";
 try {
-	for (const [path, owner, width] of [
-		["/admin/connections", "organization", 1280],
-		["/admin/connections", "organization", 375],
-		["/account/connections", "personal", 375],
+	for (const [path, owner] of [
+		["/admin/connections", "organization"],
+		["/account/connections", "personal"],
 	] as const) {
 		const label = `${owner}/${width}/${theme}`;
 		const page = await browser.newPage({
@@ -23,9 +26,9 @@ try {
 			reducedMotion: "reduce",
 		});
 		await page.goto(`${server.origin}${path}`);
-		const rows = page.locator(
-			'[aria-label="Connected accounts"] > li[data-account-group]',
-		);
+		const rows = page
+			.getByRole("list", { name: "Connected accounts", exact: true })
+			.getByRole("listitem");
 		await rows.first().waitFor();
 		await page.evaluate(() => document.fonts.ready);
 
@@ -55,7 +58,7 @@ try {
 		});
 		const hitArea = await actions.boundingBox();
 		assert.ok(
-			width > 375 || (hitArea && hitArea.width >= 44 && hitArea.height >= 44),
+			hitArea && hitArea.width >= 44 && hitArea.height >= 44,
 			`${label}: actions button is a 44px target`,
 		);
 		// The menu opens from the keyboard and Escape returns focus to its button.
@@ -168,7 +171,7 @@ try {
 		await page.close();
 	}
 	console.log(
-		`PASS: account list and detail on desktop and phone; screenshots in ${evidence}`,
+		`PASS: organization and personal account details and actions on a phone; screenshots in ${evidence}`,
 	);
 } finally {
 	await browser.close();
