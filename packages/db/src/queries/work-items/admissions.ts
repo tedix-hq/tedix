@@ -48,6 +48,7 @@ import {
 } from "@tedix/api-contract/schemas/lane-execution";
 import { and, eq, ne, or, sql, exists, type SQL } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
+import type { OrganizationResourceClaim } from "../durable-sqlite/organization-work-state-rpc";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -1169,6 +1170,7 @@ export async function prepareWorkAdmission(
 export interface PreparedWorkAdmission {
 	id: string;
 	expiresAt: string;
+	resourceClaims: OrganizationResourceClaim[];
 	statements: Parameters<DbQueryClient["batch"]>[0];
 }
 
@@ -1358,6 +1360,12 @@ function buildWorkAdmissionStatements(
 	return {
 		id: p.id,
 		expiresAt,
+		resourceClaims: eligibility.requirements.map((requirement) => ({
+			poolId: requirement.poolId!,
+			resourceKey: requirement.resourceKey,
+			quantity: requirement.quantity,
+			capacity: requirement.capacity!,
+		})),
 		admissionResultIndex: delegationStatements.length,
 		statements: [
 			...delegationStatements,

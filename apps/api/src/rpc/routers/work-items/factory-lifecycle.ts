@@ -122,10 +122,7 @@ import {
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
-import {
-	listWorkAdmissionResourceClaims,
-	releaseWorkAdmissionHolds,
-} from "@tedix/db/queries/work-items/resources";
+import { releaseWorkAdmissionHolds } from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import {
 	organizationAttemptPilot,
@@ -1212,8 +1209,8 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 								now: startedAt,
 							});
-				// The same fence reserves what admission set aside; a competing
-				// holder of a full resource refuses before any Attempt exists.
+				// Use the prepared claims: the shared reservations are inserted
+				// only when the start batch commits.
 				if (pilot && claim)
 					unwrapOrganizationAttempt(
 						await (
@@ -1222,10 +1219,7 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 							orgId: workItem.orgId,
 							workItemId: workItem.id,
 							fence: claim.fence,
-							resources: await listWorkAdmissionResourceClaims(context.db, {
-								orgId: workItem.orgId,
-								admissionId: admission.id,
-							}),
+							resources: admission.resourceClaims,
 							now: startedAt,
 							expiresAt: admission.expiresAt,
 						}),
@@ -1254,20 +1248,29 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 					startedAt,
 				});
 			} catch (error) {
-				// No Attempt exists, so give the claim back for the next caller, and
-				// the shared holds admission set aside with it.
 				if (pilot && claim) {
-					await pilot.organizationAttemptRelease({
-						orgId: workItem.orgId,
-						workItemId: workItem.id,
-						fence: claim.fence,
-					});
-					if (admission)
-						await releaseWorkAdmissionHolds(context.db, {
+					// A failure reaching the owner store must not skip shared cleanup.
+					const cleanup = await Promise.allSettled([
+						pilot.organizationAttemptRelease({
 							orgId: workItem.orgId,
-							admissionId: admission.id,
-							now: new Date().toISOString(),
-						}).catch(() => undefined);
+							workItemId: workItem.id,
+							fence: claim.fence,
+						}),
+						admission &&
+							releaseWorkAdmissionHolds(context.db, {
+								orgId: workItem.orgId,
+								admissionId: admission.id,
+								now: new Date().toISOString(),
+							}),
+					]);
+					for (const result of cleanup) {
+						if (result.status === "rejected")
+							console.warn("Work start cleanup failed", {
+								workItemId: workItem.id,
+								admissionId: admission?.id,
+								error: result.reason,
+							});
+					}
 				}
 				throw error;
 			}

@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
 	tediAccess: vi.fn(),
 	start: vi.fn(),
 	admit: vi.fn(),
+	releaseHolds: vi.fn(),
 	replace: vi.fn(),
 	readiness: vi.fn(),
 	preview: vi.fn(),
@@ -52,6 +53,12 @@ vi.mock("@tedix/db/queries/work-items/attempts", async (importOriginal) => ({
 		typeof import("@tedix/db/queries/work-items/attempts")
 	>()),
 	startWorkItemAttempt: mocks.start,
+}));
+vi.mock("@tedix/db/queries/work-items/resources", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("@tedix/db/queries/work-items/resources")
+	>()),
+	releaseWorkAdmissionHolds: mocks.releaseHolds,
 }));
 vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => ({
 	...(await importOriginal<
@@ -90,10 +97,10 @@ const workItem = {
 	accountableOwnerId: null,
 };
 
-function start() {
+function start(env: object = {}) {
 	return startAttemptProcedure["~orpc"].handler!({
 		input: { id: workItem.id },
-		context: { db: {}, tediId: "tedi-1" } as BaseContext,
+		context: { db: {}, env, tediId: "tedi-1" } as BaseContext,
 		path: ["workItems", "startAttempt"],
 		procedure: startAttemptProcedure,
 		signal: undefined,
@@ -274,6 +281,56 @@ describe("verified executor readiness", () => {
 });
 
 describe("startAttempt admission rejections", () => {
+	it("passes prepared claims to the owner and releases shared holds even if owner cleanup fails", async () => {
+		const resourceClaims = [
+			{ poolId: "pool", resourceKey: "device", quantity: 1, capacity: 1 },
+		];
+		const expiresAt = "2026-09-29T12:05:00.000Z";
+		mocks.admit.mockResolvedValue({
+			id: "admission",
+			expiresAt,
+			resourceClaims,
+		});
+		const reservationError = new Error("reservation RPC failed");
+		const owner = {
+			organizationAttemptClaim: vi
+				.fn()
+				.mockResolvedValue({ ok: { fence: "fence" } }),
+			organizationResourceReserve: vi.fn().mockRejectedValue(reservationError),
+			organizationAttemptRelease: vi
+				.fn()
+				.mockRejectedValue(new Error("owner unavailable")),
+		};
+
+		await expect(
+			start({
+				ORGANIZATION_INTERACTION_PILOT: workItem.orgId,
+				WORKSPACE_RUNTIME: owner,
+			}),
+		).rejects.toBe(reservationError);
+		expect(owner.organizationResourceReserve).toHaveBeenCalledWith(
+			expect.objectContaining({
+				fence: "fence",
+				resources: resourceClaims,
+				expiresAt,
+			}),
+		);
+		expect(mocks.start).not.toHaveBeenCalled();
+		expect(owner.organizationAttemptRelease).toHaveBeenCalledWith({
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			fence: "fence",
+		});
+		expect(mocks.releaseHolds).toHaveBeenCalledWith(
+			{},
+			{
+				orgId: workItem.orgId,
+				admissionId: "admission",
+				now: expect.any(String),
+			},
+		);
+	});
+
 	it("maps an evaluated admission rejection to CONFLICT with its rejection code", async () => {
 		mocks.admit.mockRejectedValue(
 			new WorkAdmissionError(

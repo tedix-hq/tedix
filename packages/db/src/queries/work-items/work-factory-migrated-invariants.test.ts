@@ -56,6 +56,7 @@ import {
 	updateWorkBudgetEnvelope,
 } from "./budgets";
 import { deliverCreditBudgetAlert } from "./credit-budget-alerts";
+import { releaseWorkAdmissionHolds } from "./resources";
 import {
 	delegateWorkInteraction,
 	respondToWorkInteraction,
@@ -2986,6 +2987,36 @@ describe("atomic admission and Attempt start", () => {
 			});
 		return { sqlite, db, batch, params, admission, start };
 	}
+
+	it.each(["abandoned", "started"])(
+		"exposes resource claims before writes and releases only unused holds (%s)",
+		async (state) => {
+			const { sqlite, db, params, admission, start } = await prepared();
+			const resourceHolds = sqlite.prepare(
+				"SELECT state FROM work_resource_reservations",
+			);
+			const budgetHolds = sqlite.prepare(
+				"SELECT state FROM work_budget_reservations",
+			);
+			expect(admission.resourceClaims).toEqual([
+				{ poolId: "pool", resourceKey: "browser", quantity: 1, capacity: 1 },
+			]);
+			expect(resourceHolds.all()).toEqual([]);
+			expect(budgetHolds.all()).toEqual([]);
+
+			if (state === "started") await start();
+			else await evaluateAndRecordWorkAdmission(db, params);
+			await releaseWorkAdmissionHolds(db, {
+				orgId: params.orgId,
+				admissionId: admission.id,
+				now: params.now,
+			});
+
+			const holds = [{ state: state === "started" ? "active" : "released" }];
+			expect(resourceHolds.all()).toEqual(holds);
+			expect(budgetHolds.all()).toEqual(holds);
+		},
+	);
 
 	it("admits and starts snake_case required capabilities through a kebab-case org slug", async () => {
 		const sqlite = migrated();
