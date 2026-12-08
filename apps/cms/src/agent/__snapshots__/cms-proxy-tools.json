@@ -360,17 +360,13 @@
 									"type": "null"
 								}
 							]
-						},
-						"hotCssRevision": {
-							"type": ["string", "null"]
 						}
 					},
 					"required": [
 						"templateSlug",
 						"publicUrl",
 						"activeBundleVersion",
-						"sourceRevision",
-						"hotCssRevision"
+						"sourceRevision"
 					],
 					"additionalProperties": false
 				},
