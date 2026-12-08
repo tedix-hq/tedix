@@ -1,4 +1,5 @@
-import { settleWorkItemAttempt } from "./attempts";
+import { settleWorkItemAttempt, startWorkItemAttempt } from "./attempts";
+import { previewWorkAdmission } from "./admissions";
 import { settleRecoveredRepositoryShipObservations } from "../repository-observer";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
@@ -383,7 +384,7 @@ describe("dispatch order and readiness", () => {
 	});
 });
 
-it("parks legacy deferrals after two runs and wakes on a task, dependency or approval change", async () => {
+it("keeps undated deferrals out of dispatch and admission until relevant state changes", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	try {
 		const db = createDbQueryClient(createD1Facade(sqlite));
@@ -394,6 +395,7 @@ it("parks legacy deferrals after two runs and wakes on a task, dependency or app
 			INSERT INTO work_items(id,org_id,title,disposition,created_at,admission_spec_revision,work_class,purpose_exception_expires_at)
 			VALUES('deferred','o','Waiting task','accepted','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z'),
 			('dependency','o','Dependency','completed','2026-01-01','r','maintenance','2026-11-30T00:00:00.000Z');
+			UPDATE work_items SET executor_type='tedi', executor_id='fictional', dispatch_state='ready' WHERE id='deferred';
 			INSERT INTO work_item_relations(id,org_id,from_work_item_id,to_work_item_id,relation_type,created_at) VALUES('r','o','dependency','deferred','blocks','2026-01-01');`);
 		const admission =
 			sqlite.prepare(`INSERT INTO work_admissions(id,org_id,work_item_id,work_item_version,admission_spec_revision,executor_type,executor_id,decision,decided_at,expires_at,created_at)
@@ -406,6 +408,35 @@ it("parks legacy deferrals after two runs and wakes on a task, dependency or app
 				orgId: "o",
 				workItemId: "deferred",
 				derivedAt: at,
+			});
+		const dispatched = async (at = now) =>
+			(
+				await listWorkItemsPage(db, {
+					orgId: "o",
+					executor: "fictional",
+					executorType: "tedi",
+					dispatchReadyOnly: true,
+					now: at,
+				})
+			).data.map((item) => item.id);
+		const startFromAdmission = (admissionId: string, at = now) =>
+			startWorkItemAttempt(db, {
+				orgId: "o",
+				workItemId: "deferred",
+				admissionId,
+				executor: { type: "tedi", id: "fictional" },
+				startedAt: at,
+				expiresAt: "2026-11-30",
+			});
+		const preview = (at = now) =>
+			previewWorkAdmission(db, {
+				orgId: "o",
+				workItemId: "deferred",
+				expectedWorkItemVersion: 1,
+				expectedAdmissionSpecRevision: "r",
+				executorType: "tedi",
+				executorId: "fictional",
+				now: at,
 			});
 		let nextStartAt = start;
 		for (const [n, hours] of [
@@ -444,6 +475,7 @@ it("parks legacy deferrals after two runs and wakes on a task, dependency or app
 					.ready,
 			).toBe(false);
 			expect((await readiness(retryAt)).ready).toBe(false);
+			expect(await dispatched(retryAt)).toEqual([]);
 			nextStartAt = retryAt;
 		}
 		const freshRead = await deriveWorkItemReadiness(
@@ -489,13 +521,25 @@ it("parks legacy deferrals after two runs and wakes on a task, dependency or app
 			VALUES('unrelated-approval','o','unrelated',1,'publication','publish','{}','system','tedix','tedi','fictional','Another approval','2026-11-30','${now}')`,
 		);
 		expect((await readiness()).ready).toBe(false);
+		expect(await dispatched()).toEqual([]);
+		expect((await preview()).rejection).toMatchObject({
+			code: "evaluation_required",
+			reason: expect.stringContaining("Publication is still pending"),
+		});
+		admission.run("pending-admission", now, now);
+		await expect(startFromAdmission("pending-admission")).rejects.toThrow(
+			"Attempt does not match the current admission specification",
+		);
 		sqlite.exec(
 			`UPDATE work_items SET updated_at='${now}' WHERE id='dependency'`,
 		);
 		expect((await readiness()).ready).toBe(true);
+		expect(await dispatched()).toEqual(["deferred"]);
+		expect((await preview()).rejection).toBeUndefined();
 		sqlite.exec(`UPDATE work_items SET updated_at=NULL WHERE id='dependency';
 			UPDATE work_items SET metadata=json_set(metadata,'$.decisionContinuation.at','${now}') WHERE id='deferred'`);
 		expect((await readiness()).ready).toBe(true);
+		expect(await dispatched()).toEqual(["deferred"]);
 		sqlite.exec(`UPDATE work_items SET metadata='{}' WHERE id='deferred';
 			INSERT INTO work_approval_proposals(id,org_id,work_item_id,work_item_version,authority_key,action,proposal,requester_type,requester_id,approver_type,approver_id,rationale,expires_at,created_at)
 			VALUES('p','o','deferred',1,'publication','publish','{}','system','tedix','tedi','fictional','Review publication','2026-11-30','${now}')`);
@@ -517,10 +561,19 @@ it("parks legacy deferrals after two runs and wakes on a task, dependency or app
 			}),
 		);
 		expect((await readiness(nextNow)).reasons[0]?.detail).toContain("Waiting.");
+		expect(await dispatched(nextNow)).toEqual([]);
 		sqlite.exec(
-			`UPDATE work_items SET version=2,admission_spec_revision='r2' WHERE id='deferred'`,
+			`UPDATE work_items SET metadata=json_set(metadata,'$.decisionContinuation.at','${nextNow}') WHERE id='deferred'`,
 		);
 		expect((await readiness(nextNow)).ready).toBe(true);
+		expect(await dispatched(nextNow)).toEqual(["deferred"]);
+		await expect(
+			startFromAdmission("pending-admission", nextNow),
+		).resolves.toMatchObject({
+			attempt: { attemptNumber: 8, runtimeState: "running" },
+			resumed: false,
+		});
+		expect(await dispatched(nextNow)).toEqual([]);
 	} finally {
 		sqlite.close();
 	}

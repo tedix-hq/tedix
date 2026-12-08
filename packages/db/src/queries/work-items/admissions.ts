@@ -1,5 +1,6 @@
 import { capabilityKeys, findMissingCapability } from "./capability-match";
 import { workRunBlockWait } from "./run-block";
+import { workUndatedDeferralWait } from "./deferral";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";
 import {
 	approvalPolicyRevisionFence,
@@ -445,6 +446,9 @@ async function evaluate(
 			).as("admission_policy_rows"),
 			humanWait: workHasUnresolvedHumanInteraction(db, p.now).as("human_wait"),
 			runBlockWait: workRunBlockWait(db, p.now).as("run_block_wait"),
+			undatedDeferralWait: workUndatedDeferralWait(db).as(
+				"undated_deferral_wait",
+			),
 			activePrincipal:
 				sql<boolean>`${exists(buildActivePrincipalStatement(db, { orgId: p.orgId, type: p.executorType === "human" ? "user" : p.executorType, id: p.executorId }))}`.as(
 					"active_principal",
@@ -689,6 +693,14 @@ async function evaluate(
 		return {
 			...empty,
 			rejection: { code: "evaluation_required", reason: facts.runBlockWait },
+		};
+	if (facts.undatedDeferralWait)
+		return {
+			...empty,
+			rejection: {
+				code: "evaluation_required",
+				reason: `Waiting. ${facts.undatedDeferralWait.trim().replace(/\s+/g, " ").slice(0, 1700)}. Update the Work when the blocker clears.`,
+			},
 		};
 	if (facts.humanWait)
 		return {

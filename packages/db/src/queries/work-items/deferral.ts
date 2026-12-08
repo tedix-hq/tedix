@@ -2,7 +2,12 @@ import { and, eq, lte, sql, type SQL } from "drizzle-orm";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
-import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	anyIds,
+	coreStore,
+	jsonRead,
+	jsonType,
+} from "../../core-store/dialect";
 import {
 	type WorkItem,
 	workAttempts as d1WorkAttempts,
@@ -159,6 +164,40 @@ export function workDeferralChangedAt(
 		UNION ALL SELECT ${latestOf(db, sql`coalesce(d.updated_at, d.created_at)`, sql`r.created_at`)} FROM work_item_relations r JOIN work_items d ON d.org_id=r.org_id AND d.id=r.from_work_item_id WHERE r.org_id=${item.orgId} AND r.to_work_item_id=${item.id} AND r.relation_type='blocks'
 		UNION ALL SELECT ${latestOf(db, sql`created_at`, sql`coalesce(resolved_at, created_at)`)} FROM work_approval_proposals WHERE org_id=${item.orgId} AND work_item_id=${item.id}
 	) changes)`}`;
+}
+
+/** Undated legacy deferrals hold selection and start even on a fresh dispatcher. */
+export function workUndatedDeferralWait(db: DbQueryClient) {
+	const item = coreTable(db, d1WorkItems);
+	const metadata = sql`deferred_attempt.metadata`;
+	const reason = jsonRead(db, metadata, ["laneResult", "reason"]);
+	const trimmedReason =
+		coreStore(db) === "postgres"
+			? sql`regexp_replace(${reason}, '[[:space:]]', '', 'g')`
+			: sql`trim(${reason}, char(9,10,11,12,13,32))`;
+	return sql<string | null>`${sql`(
+		SELECT CASE
+			WHEN deferred_attempt.outcome = 'cancelled'
+				AND deferred_attempt.finished_at IS NOT NULL
+				AND deferred_admission.work_item_version = ${item.version}
+				AND ${jsonRead(db, metadata, ["laneResult", "outcome"])} = 'deferred'
+				AND ${jsonType(db, metadata, ["laneResult", "reason"])} = 'string'
+				AND ${trimmedReason} <> ''
+				AND coalesce(${jsonType(db, metadata, ["laneResult", "notBefore"])}, '') <> 'string'
+				AND coalesce(${jsonType(db, metadata, ["laneResult", "until"])}, '') <> 'string'
+				AND coalesce(${workDeferralChangedAt(db, item)}, '') <= deferred_attempt.started_at
+			THEN ${reason}
+		END
+		FROM work_attempts deferred_attempt
+		JOIN work_admissions deferred_admission
+			ON deferred_admission.id = deferred_attempt.admission_id
+			AND deferred_admission.org_id = deferred_attempt.org_id
+			AND deferred_admission.work_item_id = deferred_attempt.work_item_id
+		WHERE deferred_attempt.org_id = ${item.orgId}
+			AND deferred_attempt.work_item_id = ${item.id}
+		ORDER BY deferred_attempt.attempt_number DESC
+		LIMIT 1
+	)`}`;
 }
 
 /** Readiness uses durable history, including on runners without local receipts. */

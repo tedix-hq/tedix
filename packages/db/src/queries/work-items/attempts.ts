@@ -1,4 +1,5 @@
 import { buildWorkRunBlockStatements, workRunBlockWait } from "./run-block";
+import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { unacknowledgedOwnerUpdates } from "./owner-updates";
 import {
@@ -772,6 +773,7 @@ export async function startWorkItemAttempt(
 						sql`${laneRetryBackoff(db, startedAt)} IS NULL`,
 						sql`NOT ${workHasUnresolvedHumanInteraction(db, startedAt)}`,
 						sql`${workRunBlockWait(db, startedAt)} IS NULL`,
+						sql`${workUndatedDeferralWait(db)} IS NULL`,
 						params.metadata?.lane === true
 							? laneDispatchHasNoSettledResult(db)
 							: undefined,

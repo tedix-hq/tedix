@@ -1,4 +1,5 @@
 import { workRunBlockWait } from "./run-block";
+import { workUndatedDeferralWait } from "./deferral";
 import { workHasUnresolvedHumanInteraction } from "./human-wait";
 import { workAcceptanceLabels } from "./acceptance-labels";
 import { coreTable } from "../../core-store/client";
@@ -689,7 +690,10 @@ export async function listWorkItemsPage(
 				)
 			: undefined,
 		options.dispatchReadyOnly
-			? sql`${workRunBlockWait(db, dispatchNow)} IS NULL`
+			? and(
+					sql`${workRunBlockWait(db, dispatchNow)} IS NULL`,
+					sql`${workUndatedDeferralWait(db)} IS NULL`,
+				)
 			: undefined,
 		options.dispatchReadyOnly
 			? sql`NOT EXISTS (
