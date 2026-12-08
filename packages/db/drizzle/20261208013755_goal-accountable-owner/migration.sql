@@ -8,7 +8,12 @@ CREATE TABLE `_goal_owner_links` AS
 	UNION ALL SELECT 'task', `id`, `objective_id` FROM `tedi_tasks` WHERE `objective_id` IS NOT NULL;
 --> statement-breakpoint
 CREATE UNIQUE INDEX `_goal_owner_links_lookup` ON `_goal_owner_links` (`kind`, `id`);--> statement-breakpoint
+-- Detach every reference with a plain UPDATE. Left to ON DELETE SET NULL, the
+-- drop rewrites work_items inside a foreign key action, where SQLite ignores the
+-- wake-outbox triggers' OR IGNORE and fails on an existing outbox row.
 UPDATE `tedi_tasks` SET `objective_id` = NULL WHERE `objective_id` IS NOT NULL;--> statement-breakpoint
+UPDATE `projects` SET `objective_id` = NULL WHERE `objective_id` IS NOT NULL;--> statement-breakpoint
+UPDATE `work_items` SET `objective_id` = NULL WHERE `objective_id` IS NOT NULL;--> statement-breakpoint
 CREATE TABLE `_previous_goals` AS SELECT * FROM `tedi_objectives`;--> statement-breakpoint
 DROP TABLE `tedi_objectives`;--> statement-breakpoint
 CREATE TABLE `tedi_objectives` (
