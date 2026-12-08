@@ -231,6 +231,49 @@ describe("scoreRoutingChoices", () => {
 		).toBeLessThan(0.1);
 	});
 
+	it("keeps a provider namespace when removing the thread-host instance", () => {
+		const codex = {
+			...cheap,
+			key: "codex",
+			tool: "codex",
+			model: "fictional-6.2",
+			effort: null,
+		};
+		const opencode = {
+			...codex,
+			key: "opencode",
+			tool: "opencode",
+			model: "azure/fictional-6.2",
+		};
+		const hosted = {
+			...opencode,
+			key: "hosted",
+			tool: "thread-host",
+			model: "opencode/azure/fictional-6.2",
+		};
+		// Thread-host Attempts usually record the model the provider reports,
+		// and older ones the route's "provider-instance/model".
+		const history = (model: string, attempts: number) =>
+			outcome({ ...hosted, model }, attempts, attempts, 0.2);
+		const score = scoreRoutingChoices({
+			choices: [codex, opencode, hosted, strong],
+			similar: [
+				history("azure/fictional-6.2", 5),
+				history("opencode/fictional-6.2", 4),
+				history("codex/fictional-6.2", 3),
+				outcome(strong, 2, 1, 1),
+			],
+			sameKind: null,
+			mode: adaptive,
+		});
+		expect(score.choices).toMatchObject([
+			{ evidenceLevel: "model", attempts: 3 },
+			{ evidenceLevel: "model", attempts: 5 },
+			{ evidenceLevel: "route", attempts: 5 },
+			{ evidenceLevel: "route", attempts: 2 },
+		]);
+	});
+
 	it("samples a route with only pooled evidence within both the mode and policy shares", () => {
 		const input = {
 			choices: [cheap, { ...strong, unitCost: 1 }],

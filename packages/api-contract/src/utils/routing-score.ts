@@ -141,34 +141,64 @@ export type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 
 export type RoutingScore = z.infer<typeof RoutingScoreSchema>;
 
-function normalizeChoiceModel(
-	tool: string | null,
-	model: string | null | undefined,
-): string | null {
-	if (!model) return null;
-	if (tool === "thread-host") {
-		const slash = model.indexOf("/");
-		if (slash > 0 && slash < model.length - 1) return model.slice(slash + 1);
-	}
-	return model;
-}
+const effortOf = (settings: Pick<RouteSettings, "effort">) =>
+	settings.effort ?? "model-default";
 
-const sameSettings = (a: RouteSettings, b: RouteSettings) =>
-	a.tool === b.tool &&
-	((a.model ?? null) === (b.model ?? null) ||
-		normalizeChoiceModel(a.tool, a.model) ===
-			normalizeChoiceModel(b.tool, b.model)) &&
-	(a.effort ?? "model-default") === (b.effort ?? "model-default");
+/**
+ * Whether a default thread-host provider instance names models with their own
+ * provider namespace, as OpenCode does ("azure/gpt-6.2").
+ */
+const THREAD_HOST_NAMESPACED: Record<string, boolean> = {
+	codex: false,
+	claudeAgent: false,
+	cursor: false,
+	opencode: true,
+};
+
+/**
+ * Thread-host routes name a model as "provider-instance/model", while its
+ * Attempts usually record the model the provider reports. That model can
+ * carry its own namespace: OpenCode "azure/gpt-6.2" must stay distinct from
+ * Codex "gpt-6.2". Remove a known instance prefix only when the rest has the
+ * shape that instance's models have. Offered choices add custom instances.
+ */
+function wrapperFreeModels(choices: readonly ScoringChoice[]) {
+	const namespaced = new Map(Object.entries(THREAD_HOST_NAMESPACED));
+	for (const choice of choices) {
+		if (choice.tool !== "thread-host" || !choice.model) continue;
+		const slash = choice.model.indexOf("/");
+		if (slash > 0 && slash < choice.model.length - 1)
+			namespaced.set(
+				choice.model.slice(0, slash),
+				choice.model.includes("/", slash + 1),
+			);
+	}
+	return (settings: RouteSettings): string | null => {
+		const model = settings.model;
+		if (!model) return null;
+		if (settings.tool !== "thread-host") return model;
+		const slash = model.indexOf("/");
+		const rest = model.slice(slash + 1);
+		const instanceNamespaced =
+			slash > 0 ? namespaced.get(model.slice(0, slash)) : undefined;
+		return rest && instanceNamespaced === rest.includes("/") ? rest : model;
+	};
+}
 
 function modelFamily(model: string | null): string | null {
 	if (!model) return null;
+	// Keep a provider namespace so the same model name served by another
+	// provider stays a separate family.
+	const slash = model.lastIndexOf("/");
+	const namespace = model.slice(0, slash + 1);
+	const name = model.slice(slash + 1);
 	// Keep the major generation (gpt-6, gemini-3) or the named series
 	// (claude-opus, claude-sonnet) while dropping version and variant suffixes.
-	return (
-		model.match(/^(claude-(?:opus|sonnet|haiku))(?:-|$)/)?.[1] ??
-		model.match(/^([a-z][a-z0-9-]*?-\d+)(?:[.-]|$)/)?.[1] ??
-		model
-	);
+	const family =
+		name.match(/^(claude-(?:opus|sonnet|haiku))(?:-|$)/)?.[1] ??
+		name.match(/^([a-z][a-z0-9-]*?-\d+)(?:[.-]|$)/)?.[1] ??
+		name;
+	return namespace + family;
 }
 
 const evidenceLabels = {
@@ -280,13 +310,18 @@ export function scoreRoutingChoices(input: {
 				input.exploration?.share ?? 1,
 			);
 	const rows = input.sameKind ?? input.similar;
+	const modelOf = wrapperFreeModels(input.choices);
+	const same = (a: RouteSettings, b: RouteSettings) =>
+		a.tool === b.tool &&
+		modelOf(a) === modelOf(b) &&
+		effortOf(a) === effortOf(b);
 	const outcomeFor = (choice: ScoringChoice) => {
-		const model = normalizeChoiceModel(choice.tool, choice.model);
+		const model = modelOf(choice);
 		const family = modelFamily(model);
 		// With no explicit model, the tool's history is the best available
 		// description of the settings it runs on its own.
 		const matchesRoute = (row: ScoringOutcome) =>
-			model === null ? row.tool === choice.tool : sameSettings(row, choice);
+			model === null ? row.tool === choice.tool : same(row, choice);
 		const similarRoute = tally(input.similar.filter(matchesRoute));
 		const kindRoute = input.sameKind
 			? tally(rows.filter(matchesRoute))
@@ -298,11 +333,11 @@ export function scoreRoutingChoices(input: {
 		const sameFamily: ScoringOutcome[] = [];
 		const other: ScoringOutcome[] = [];
 		for (const row of rows) {
-			const rowModel = normalizeChoiceModel(row.tool, row.model);
+			const rowModel = modelOf(row);
 			if (
 				model === null
 					? matchesRoute(row)
-					: rowModel === model && row.effort === choice.effort
+					: rowModel === model && effortOf(row) === effortOf(choice)
 			)
 				sameModel.push(row);
 			else if (family !== null && modelFamily(rowModel) === family)
@@ -343,7 +378,7 @@ export function scoreRoutingChoices(input: {
 	};
 	const lastFailure = input.lastFailure;
 	const failed = lastFailure
-		? input.choices.find((choice) => sameSettings(choice, lastFailure))
+		? input.choices.find((choice) => same(choice, lastFailure))
 		: undefined;
 	const failures = input.failedSettings ?? (lastFailure ? [lastFailure] : []);
 	const escalate =
@@ -368,7 +403,7 @@ export function scoreRoutingChoices(input: {
 			? input.choices.filter(
 					(choice) =>
 						(!frontierFloor || choice.frontier) &&
-						(!input.lastFailure || !sameSettings(choice, input.lastFailure)) &&
+						(!input.lastFailure || !same(choice, input.lastFailure)) &&
 						(!failed || strength(choice) > strength(failed)),
 				)
 			: undefined;
@@ -399,7 +434,7 @@ export function scoreRoutingChoices(input: {
 		const eligible =
 			(!frontierFloor ||
 				(choice.frontier &&
-					!failures.some((failure) => sameSettings(failure, choice)))) &&
+					!failures.some((failure) => same(failure, choice)))) &&
 			((stepUpKeys ?? escalate)?.has(choice.key) ?? true);
 		return {
 			alpha: expectedSuccess * concentration,
