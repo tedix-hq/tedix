@@ -299,7 +299,7 @@ export function AdminConnectionsPage({
 			? "Managing your own account requires workspace access."
 			: "Only an organization admin can change shared accounts and API keys.";
 	const filteredAccounts = filterAccountRows(inventory, q, statusFilter);
-	const accountGroups = groupAccounts(filteredAccounts);
+	const accountGroups = groupAccounts(inventory);
 	const totalFiltered = filteredAccounts.length;
 
 	// ---------------------------------------------------------------------------
@@ -738,6 +738,7 @@ export function AdminConnectionsPage({
 						<AccountList
 							owner={scope}
 							groups={accountGroups}
+							visibleGroups={groupAccounts(filteredAccounts)}
 							checkedAt={providersQuery.data?.observedAt}
 							isChecking={providersQuery.isFetching === true}
 							onCheck={() => void providersQuery.refetch()}

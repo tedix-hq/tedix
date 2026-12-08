@@ -288,6 +288,8 @@ function listNames(names: readonly string[], max = 3): string {
 export interface AccountListProps {
 	owner: AccountOwner;
 	groups: AccountGroup[];
+	/** Search and status filters affect the list while details use the full groups. */
+	visibleGroups?: AccountGroup[];
 	/** When the inventory was read; the result of each row's last check. */
 	checkedAt?: string;
 	isChecking: boolean;
@@ -324,11 +326,15 @@ export interface AccountListProps {
 }
 
 export function AccountList(props: AccountListProps) {
-	const active = props.groups.filter(
+	const visibleGroups = props.visibleGroups ?? props.groups;
+	const active = visibleGroups.filter(
 		(group) => group.status.kind !== "available",
 	);
-	const available = props.groups.filter(
+	const available = visibleGroups.filter(
 		(group) => group.status.kind === "available",
+	);
+	const groupsByProvider = new Map(
+		props.groups.map((group) => [group.provider.appId, group]),
 	);
 	const [showAvailable, setShowAvailable] = useState(false);
 	const availableOpen =
@@ -346,7 +352,7 @@ export function AccountList(props: AccountListProps) {
 										row.connectionInstanceId,
 									])}
 									{...props}
-									group={group}
+									group={groupsByProvider.get(group.provider.appId) ?? group}
 									row={row}
 								/>
 							)),

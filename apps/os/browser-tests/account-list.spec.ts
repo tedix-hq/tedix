@@ -33,9 +33,8 @@ try {
 		const summary = page.getByRole("button", {
 			name:
 				owner === "organization"
-					? "Pricewise details"
-					: "Google Calendar Default account details",
-			exact: true,
+					? /^Pricewise details$/
+					: /^Google Calendar(?: Default account)? details$/,
 		});
 		const targetRow = rows.filter({ has: summary });
 		const statusPill = summary.locator("[data-account-status] > *");
@@ -92,6 +91,14 @@ try {
 			await dialog.getByText("Approval required:", { exact: true }).waitFor();
 			await dialog.getByRole("button", { name: "Cancel" }).click();
 			await dialog.waitFor({ state: "hidden" });
+
+			const workAccount = page.getByRole("button", {
+				name: "Google Calendar Work details",
+				exact: true,
+			});
+			await workAccount.waitFor();
+			await page.getByRole("tab", { name: "In use", exact: true }).click();
+			await workAccount.waitFor({ state: "hidden" });
 		}
 
 		const overflow = await page.evaluate(
@@ -145,6 +152,19 @@ try {
 		assert.ok(
 			await summary.evaluate((element) => element === document.activeElement),
 		);
+		if (owner === "personal") {
+			await summary.click();
+			const picker = panel.getByRole("combobox", { name: "Choose an account" });
+			assert.ok(await picker.isVisible(), "In use keeps the account picker");
+			await picker.click();
+			const work = page.getByRole("option", { name: "Work", exact: true });
+			await work.waitFor();
+			await page.screenshot({
+				path: `${evidence}/personal-picker-in-use-${width}-${theme}.png`,
+			});
+			await work.click();
+			await picker.getByText("Work", { exact: true }).waitFor();
+		}
 		await page.close();
 	}
 	console.log(
