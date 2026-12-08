@@ -6,19 +6,14 @@
  * floor + nightly refresh gate), objective extraction/truncation, and
  * the model-output sanitizer. The Workflow class itself is not
  * exercised directly; the projection runner uses a durable-step test double
- * (`cloudflare:workers` is mocked so the module loads under
- * plain-node vitest); the storage helpers have their own node:sqlite tests in
- * packages/db.
+ * and the shared `cloudflare:workers` stub; the storage helpers have their
+ * own node:sqlite tests in packages/db.
  */
 
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("@tedix/db/queries/memory-graph/facts", () => ({
 	getFactById: vi.fn(),
-}));
-
-vi.mock("cloudflare:workers", () => ({
-	WorkflowEntrypoint: class {},
 }));
 
 vi.mock("../services/organization-storage-write", () => ({
