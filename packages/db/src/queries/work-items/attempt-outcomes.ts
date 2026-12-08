@@ -61,7 +61,6 @@ import {
 	workBudgetReservations as d1WorkBudgetReservations,
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
-import { routingDecisions as d1RoutingDecisions } from "../../schema/routing-mode";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
@@ -1114,19 +1113,15 @@ export async function summarizeRoutingOutcomes(
 		orgId: string;
 		viewerUserId?: string;
 		workKind?: WorkItemKind;
-		riskLevel?: WorkAttemptOutcomeRow["riskLevel"];
-		size?: string;
+		checks?: "only" | "exclude";
 		since: string;
 		until: string;
-		recentSince: string;
-		olderWeight: number;
 	},
 ) {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
 	const items = coreTable(db, d1WorkItems);
 	const cost = observedCostMicros(db, outcomes);
 	const provider = jsonRead(db, outcomes.metadata, ["routing", "providerKey"]);
-	const weight = sql`case when ${outcomes.finishedAt} >= ${params.recentSince} then 1.0 else ${params.olderWeight} end`;
 	const group = [
 		outcomes.workKind,
 		outcomes.tool,
@@ -1142,23 +1137,16 @@ export async function summarizeRoutingOutcomes(
 			effort: outcomes.effort,
 			provider: sql<string | null>`${provider}`.as("g_provider_key"),
 			attempts: sql<number>`count(*)`.mapWith(Number).as("g_attempts"),
-			weightedAttempts: sql<number>`sum(${weight})`
-				.mapWith(Number)
-				.as("g_weighted_attempts"),
-			weightedVerified:
-				sql<number>`sum(case when ${outcomes.outcome} = 'succeeded' and ${outcomes.reworkedAt} is null then ${weight} else 0 end)`
+			verified:
+				sql<number>`sum(case when ${outcomes.outcome} = 'succeeded' and ${outcomes.reworkedAt} is null then 1 else 0 end)`
 					.mapWith(Number)
-					.as("g_weighted_verified"),
+					.as("g_verified"),
 			costMicros: sql<number>`coalesce(sum(${cost}), 0)`
 				.mapWith(Number)
 				.as("g_cost_micros"),
 			pricedAttempts: sql<number>`count(${cost})`
 				.mapWith(Number)
 				.as("g_priced_attempts"),
-			personAskAttempts:
-				sql<number>`sum(case when ${outcomes.outcome} = 'waiting_on_user' then 1 else 0 end)`
-					.mapWith(Number)
-					.as("g_person_ask_attempts"),
 			tokensIn: sql<number>`coalesce(sum(${outcomes.tokensIn}), 0)`
 				.mapWith(Number)
 				.as("g_tokens_in"),
@@ -1173,8 +1161,20 @@ export async function summarizeRoutingOutcomes(
 				gte(outcomes.finishedAt, params.since),
 				lte(outcomes.finishedAt, params.until),
 				params.workKind ? eq(outcomes.workKind, params.workKind) : undefined,
-				params.riskLevel ? eq(outcomes.riskLevel, params.riskLevel) : undefined,
-				params.size ? eq(outcomes.size, params.size) : undefined,
+				params.checks
+					? (params.checks === "only" ? exists : notExists)(
+							db
+								.select({ id: items.id })
+								.from(items)
+								.where(
+									and(
+										eq(items.orgId, outcomes.orgId),
+										eq(items.id, outcomes.workItemId),
+										eq(jsonRead(db, items.metadata, ["reviewStep"]), "check"),
+									),
+								),
+						)
+					: undefined,
 				viewerUserId
 					? exists(
 							db
@@ -1194,57 +1194,4 @@ export async function summarizeRoutingOutcomes(
 		.groupBy(...group)
 		.orderBy(desc(sql`count(*)`), ...group)
 		.limit(200);
-}
-
-/** Settled settings in newest-first order for one Work Item. */
-export async function listWorkAttemptSettings(
-	db: DbQueryClient,
-	params: { orgId: string; workItemId: string; latestOnly: boolean },
-) {
-	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const decisions = coreTable(db, d1RoutingDecisions);
-	const query = db
-		.select({
-			outcome: outcomes.outcome,
-			tool: outcomes.tool,
-			model: outcomes.model,
-			effort: outcomes.effort,
-			// The runner's provider key ("opencode/azure"), if recorded.
-			provider: sql<
-				string | null
-			>`${jsonRead(db, outcomes.metadata, ["routing", "providerKey"])}`.as(
-				"wao_provider_key",
-			),
-			// The routing ladder rung the Attempt ran on, if any. Runners that
-			// launched before reading Clef's receipt saved no rung, so fall back
-			// to the Clef decision the Attempt recorded.
-			rung: sql<string | null>`COALESCE(${jsonRead(db, outcomes.metadata, [
-				"routing",
-				"rung",
-			])}, ${jsonRead(db, outcomes.metadata, ["routing", "clef", "rung"])}, ${jsonRead(
-				db,
-				decisions.detail,
-				["scoring", "rung"],
-			)})`.as("wao_rung"),
-		})
-		.from(outcomes)
-		.leftJoin(
-			decisions,
-			and(
-				eq(decisions.organizationId, outcomes.orgId),
-				eq(
-					decisions.id,
-					jsonRead(db, outcomes.metadata, ["routing", "decisionId"]),
-				),
-				eq(decisions.decider, "Clef"),
-			),
-		)
-		.where(
-			and(
-				eq(outcomes.orgId, params.orgId),
-				eq(outcomes.workItemId, params.workItemId),
-			),
-		)
-		.orderBy(desc(outcomes.finishedAt), desc(outcomes.attemptNumber));
-	return params.latestOnly ? query.limit(1) : query;
 }

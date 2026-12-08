@@ -97,30 +97,17 @@ import {
 	insertReplyDraft,
 } from "@tedix/db/queries/work-items/reply-drafts";
 import { getCaptureHealth } from "@tedix/db/queries/work-items/capture-health";
-import type {
-	WorkAttemptOutcomeRow,
-	WorkItem,
-	WorkItemKind,
-} from "@tedix/db/schema/work-items";
+import type { WorkItem, WorkItemKind } from "@tedix/db/schema/work-items";
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
-import type {
-	ResolvedRoutingMode,
-	RoutingDecisionDetail,
-} from "@tedix/api-contract/schemas/routing-mode";
+import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import {
-	describeRoutingEvidence,
-	isFrontierChoice,
-	needsFrontier,
-	OLDER_OUTCOME_WEIGHT,
-	RECENT_OUTCOME_DAYS,
-	routingImportance,
-	scoreRoutingChoices,
+	describeRouteResults,
+	pickRoute,
+	routeLabel,
 } from "@tedix/api-contract/utils/routing-score";
-import { coreStore } from "@tedix/db/core-store/dialect";
-import { listRunnerPolicyRevisions } from "@tedix/db/queries/runner-policy";
 import {
 	resolveRoutingModeFor,
 	resolveRoutingProfileFor,
@@ -139,10 +126,7 @@ import {
 	resolveOrganizationAttemptPricing,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
-import {
-	listWorkAttemptSettings,
-	summarizeRoutingOutcomes,
-} from "@tedix/db/queries/work-items/attempt-outcomes";
+import { summarizeRoutingOutcomes } from "@tedix/db/queries/work-items/attempt-outcomes";
 import { publishMcpInteractionResponse } from "../../lib/mcp-subscriptions";
 import { readReplyDraftLevels } from "../../services/reply-draft-career";
 import { buildReplyDraftExamplesBlock } from "../../services/reply-draft-examples";
@@ -667,17 +651,16 @@ const triage = readOs.triage.handler(async ({ input, context }) => {
 	};
 });
 
-/** The decision model id recorded for scored picks. */
+/** The decision model id recorded for Clef's picks. */
 const SCORED_PICK_MODEL = "clef/score-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
 
 /**
- * Which offered tool, model and effort takes a task. Clef scores each offered
- * choice from this organization's verified outcomes on similar Work: expected
- * success times what success is worth, minus expected cost, preferring choices
- * that clear the Work's success floor. High or urgent priority and high or critical risk
- * consider frontier choices only. When Clef cannot score a pick, the runner
- * can ask Jev to judge the same eligible menu.
+ * Which runnable route takes a task. Clef picks the route with the best
+ * measured success rate on this kind of Work among the offered routes, the
+ * cheaper one on a tie, and the owner's default route while no route has
+ * enough results. Checks are measured on checks only. A person can ask Jev
+ * to judge the same routes instead.
  */
 const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
@@ -685,7 +668,8 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const {
 		workTitle,
 		workVersion: storedVersion,
-		workLabels,
+		workLabels: _labels,
+		workIsCheck,
 		profileProjectId,
 		profileOwnerId,
 		...routingMode
@@ -697,7 +681,6 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const profile = await resolveRoutingProfileFor(
 		context.db,
 		organizationId,
-		routingMode.economySuccessFloor,
 		profileProjectId,
 		profileOwnerId,
 	);
@@ -706,7 +689,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		context,
 		organizationId,
 		now,
-		{ profile, routingMode, workLabels },
+		{ profile, workIsCheck },
 	);
 	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
 	if (input.shadow && !workItemId) return { ...answer, routingMode };
@@ -726,7 +709,6 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		chosenKey: answer.chosenKey ?? null,
 		afterAttemptId: workItemId ? (input.afterAttemptId ?? null) : null,
 		scoring: answer.scoring ?? null,
-		stepUp: input.stepUp === true,
 		shadow: input.shadow === true,
 		probabilities: answer.probabilities,
 		...(jev && { jev }),
@@ -793,83 +775,23 @@ async function decideTool(
 	now: number,
 	{
 		profile,
-		routingMode,
-		workLabels,
-	}: {
-		profile: RoutingProfile;
-		routingMode: ResolvedRoutingMode;
-		workLabels: { priority: string; risk: string } | null;
-	},
+		workIsCheck,
+	}: { profile: RoutingProfile; workIsCheck: boolean | null },
 ): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
 	const started = Date.now();
-	const risk = input.riskLevel ?? workLabels?.risk;
-	const importance = routingImportance(
-		{ priority: input.priority, risk },
-		profile,
-		workLabels,
-	);
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
-	const explorationWorkId =
-		!input.shadow &&
-		!askingJev &&
-		!input.stepUp &&
-		workLabels &&
-		(workLabels.risk === "low" || workLabels.risk === "medium") &&
-		(risk === "low" || risk === "medium") &&
-		importance === "routine"
-			? input.workItemId
-			: undefined;
 	const viewerUserId =
 		context.authType === "user" ? context.user?.sub : undefined;
 	const since30 = new Date(now - 30 * 86_400_000).toISOString();
-	const recentSince = new Date(
-		now - RECENT_OUTCOME_DAYS * 86_400_000,
-	).toISOString();
 	const until = new Date(now).toISOString();
-	const window = {
+	const outcomes = await summarizeRoutingOutcomes(context.db, {
 		orgId: organizationId,
 		viewerUserId,
 		since: since30,
 		until,
-		recentSince,
-		olderWeight: OLDER_OUTCOME_WEIGHT,
-	};
-	const workKind = input.workKind as WorkItemKind | undefined;
-	const narrowed = input.riskLevel !== undefined || input.size !== undefined;
-	const frontier = needsFrontier(importance);
-	const [similarOutcomes, kindOutcomes, attempts, policy, explorationHash] =
-		await Promise.all([
-			summarizeRoutingOutcomes(context.db, {
-				...window,
-				workKind,
-				riskLevel: input.riskLevel as
-					| WorkAttemptOutcomeRow["riskLevel"]
-					| undefined,
-				size: input.size,
-			}),
-			narrowed
-				? summarizeRoutingOutcomes(context.db, { ...window, workKind })
-				: Promise.resolve(null),
-			input.workItemId
-				? listWorkAttemptSettings(context.db, {
-						orgId: organizationId,
-						workItemId: input.workItemId,
-						latestOnly: !frontier,
-					})
-				: Promise.resolve([]),
-			explorationWorkId && coreStore(context.db) === "postgres"
-				? listRunnerPolicyRevisions(context.db, organizationId, 1)
-				: [],
-			explorationWorkId
-				? crypto.subtle.digest(
-						"SHA-256",
-						new TextEncoder().encode(`clef-explore:${explorationWorkId}`),
-					)
-				: null,
-		]);
-	const menuMarksFrontier = input.tools.some((tool) =>
-		tool.menu?.some((settings) => settings.frontier !== undefined),
-	);
+		workKind: input.workKind as WorkItemKind | undefined,
+		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
+	});
 	const choices = new Map(
 		input.tools.flatMap((tool) =>
 			(tool.menu ?? [undefined]).flatMap((settings, index) => {
@@ -886,24 +808,12 @@ async function decideTool(
 							.filter((part) => part !== undefined)
 							.join(".")
 					: tool.executor;
-				return [
-					[
-						key,
-						{
-							tool,
-							settings,
-							provider,
-							pacePressure: tool.load?.pacePressure?.[index],
-							capacity,
-						},
-					] as const,
-				];
+				return [[key, { tool, settings, provider, capacity }] as const];
 			}),
 		),
 	);
-	const allOutcomeRows = [...similarOutcomes, ...(kindOutcomes ?? [])];
 	const outcomesByTool = new Map<string, number>();
-	for (const row of similarOutcomes) {
+	for (const row of outcomes) {
 		if (!row.tool) continue;
 		outcomesByTool.set(
 			row.tool,
@@ -911,145 +821,105 @@ async function decideTool(
 		);
 	}
 	const choiceEntries = await Promise.all(
-		Array.from(
-			choices,
-			async ([key, { tool, settings, provider, pacePressure, capacity }]) => {
-				let unitCost: number | null | undefined = settings?.unitCost;
-				if (unitCost === undefined) {
-					// Pricing is configured per thread-host provider instance, so
-					// "opencode/azure" prices as "opencode".
-					const inferredProvider =
-						provider?.split("/", 1)[0] ??
-						(tool.executor === "tedi" || tool.executor === "thread-host"
-							? undefined
-							: tool.executor);
-					const orgPricing = await resolveOrganizationAttemptPricing(
-						context,
-						organizationId,
-						[tool.executor],
-						inferredProvider,
+		Array.from(choices, async ([key, { tool, settings, provider }]) => {
+			let unitCost: number | null | undefined = settings?.unitCost;
+			if (unitCost === undefined) {
+				// Pricing is configured per thread-host provider instance, so
+				// "opencode/azure" prices as "opencode".
+				const inferredProvider =
+					provider?.split("/", 1)[0] ??
+					(tool.executor === "tedi" || tool.executor === "thread-host"
+						? undefined
+						: tool.executor);
+				const orgPricing = await resolveOrganizationAttemptPricing(
+					context,
+					organizationId,
+					[tool.executor],
+					inferredProvider,
+				);
+				if (orgPricing?.basis === "subscription_share") {
+					unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
+						recentAttempts14d: tool.load?.recent?.total ?? null,
+						outcomes30d: outcomesByTool.get(tool.executor) ?? null,
+					});
+				} else if (inferredProvider) {
+					const choiceModel = settings?.model ?? null;
+					const bareChoiceModel =
+						tool.executor === "thread-host" && choiceModel?.includes("/")
+							? choiceModel.slice(choiceModel.indexOf("/") + 1)
+							: choiceModel;
+					const choiceEffort = settings
+						? (runnerChoiceEffort(settings) ?? null)
+						: null;
+					const matchingTokens = outcomes.find(
+						(row) =>
+							row.tool === tool.executor &&
+							(choiceModel === null ||
+								row.model === choiceModel ||
+								row.model === bareChoiceModel) &&
+							(choiceModel === null || (row.effort ?? null) === choiceEffort) &&
+							row.pricedAttempts === 0 &&
+							row.attempts > 0 &&
+							(row.tokensIn > 0 || row.tokensOut > 0) &&
+							Boolean(row.model),
 					);
-					if (orgPricing?.basis === "subscription_share") {
-						unitCost = subscriptionAttemptUnitCostUsd(orgPricing, {
-							recentAttempts14d: tool.load?.recent?.total ?? null,
-							outcomes30d: outcomesByTool.get(tool.executor) ?? null,
-						});
-					} else if (inferredProvider) {
-						const choiceModel = settings?.model ?? null;
-						const bareChoiceModel =
-							tool.executor === "thread-host" && choiceModel?.includes("/")
-								? choiceModel.slice(choiceModel.indexOf("/") + 1)
-								: choiceModel;
-						const choiceEffort = settings
-							? (runnerChoiceEffort(settings) ?? null)
-							: null;
-						const matchingTokens = allOutcomeRows.find(
-							(row) =>
-								row.tool === tool.executor &&
-								(choiceModel === null ||
-									row.model === choiceModel ||
-									row.model === bareChoiceModel) &&
-								(choiceModel === null ||
-									(row.effort ?? null) === choiceEffort) &&
-								row.pricedAttempts === 0 &&
-								row.attempts > 0 &&
-								(row.tokensIn > 0 || row.tokensOut > 0) &&
-								Boolean(row.model),
-						);
-						if (matchingTokens?.model) {
-							const priced = await priceLaneTelemetryUsage(context, {
-								organizationId,
-								telemetry: {
-									model: matchingTokens.model,
-									provider: inferredProvider,
-									usage: {
-										input: Math.round(
-											matchingTokens.tokensIn / matchingTokens.attempts,
-										),
-										cached: 0,
-										output: Math.round(
-											matchingTokens.tokensOut / matchingTokens.attempts,
-										),
-										reasoning: 0,
-									},
+					if (matchingTokens?.model) {
+						const priced = await priceLaneTelemetryUsage(context, {
+							organizationId,
+							telemetry: {
+								model: matchingTokens.model,
+								provider: inferredProvider,
+								usage: {
+									input: Math.round(
+										matchingTokens.tokensIn / matchingTokens.attempts,
+									),
+									cached: 0,
+									output: Math.round(
+										matchingTokens.tokensOut / matchingTokens.attempts,
+									),
+									reasoning: 0,
 								},
-								executors: [tool.executor],
-								occurredAt: until,
-								costBasisHint: "metered_rate",
-								allowBaseTierFallback: true,
-							});
-							if (priced.costUsd !== null) unitCost = priced.costUsd;
-						}
+							},
+							executors: [tool.executor],
+							occurredAt: until,
+							costBasisHint: "metered_rate",
+							allowBaseTierFallback: true,
+						});
+						if (priced.costUsd !== null) unitCost = priced.costUsd;
 					}
 				}
-				return {
-					key,
-					tool: tool.executor,
-					model: settings?.model ?? null,
-					effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
-					provider: provider ?? null,
-					frontier: isFrontierChoice(settings, menuMarksFrontier),
-					difficulty: settings?.difficulty,
-					pacePressure,
-					allowanceLeftPercent: capacity?.allowanceLeftPercent,
-					fastFailureRisk: capacity
-						? (capacity.fastOrLimitFailureShare * capacity.recentAttempts) /
-							(capacity.recentAttempts + 2)
-						: undefined,
-					...(unitCost !== undefined ? { unitCost } : {}),
-				};
-			},
-		),
+			}
+			return {
+				key,
+				tool: tool.executor,
+				model: settings?.model ?? null,
+				effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+				provider: provider ?? null,
+				...(unitCost !== undefined ? { unitCost } : {}),
+			};
+		}),
 	);
-	const failedSettings = attempts.filter(({ outcome }) =>
-		["failed", "expired", "rejected"].includes(outcome),
-	);
-	const scoring = scoreRoutingChoices({
+	const scoring = pickRoute({
 		choices: choiceEntries,
-		similar: similarOutcomes,
-		sameKind: kindOutcomes ?? null,
-		mode: routingMode,
-		priority: input.priority,
-		risk,
+		outcomes,
 		profile,
-		storedLabels: workLabels,
-		lastFailure: attempts[0] === failedSettings[0] ? attempts[0] : null,
-		failedSettings,
-		// A rung counts once it failed; a split that handed off to its child
-		// Work, or a reviewed run that handed in, did not.
-		usedRungs: failedSettings.flatMap(({ rung }) => (rung ? [rung] : [])),
-		exploration: explorationHash
-			? {
-					bucket: new DataView(explorationHash).getUint32(0) / 0x1_0000_0000,
-					share: policy[0]?.policy.routing.explorationShare,
-				}
-			: undefined,
-		stepUp: input.stepUp && !askingJev,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	const model = askingJev ? JEV_PICK_MODEL : SCORED_PICK_MODEL;
 	let picked = scoring.chosen;
-	let probabilities = Object.fromEntries(
-		scoring.choices.map((choice) => [choice.key, choice.expectedSuccess]),
+	// Only routes with enough results have a measured rate to report.
+	let probabilities: Record<string, number> = Object.fromEntries(
+		scoring.choices.flatMap((choice) =>
+			choice.measured && typeof choice.successRate === "number"
+				? [[choice.key, choice.successRate]]
+				: [],
+		),
 	);
 	let reason = scoring.summary.slice(0, 500);
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
-		// A reviewed or splitting run is Clef's ladder step, not a route for
-		// Jev to weigh.
-		const eligible = scoring.choices.filter(
-			(choice) =>
-				choice.eligible &&
-				(!scoring.frontierFloor ||
-					(choice.key === scoring.chosen &&
-						(!scoring.rung || scoring.rung === "stronger_settings")) ||
-					(scoring.chosen &&
-						!scoring.escalatedFrom &&
-						choice.measured &&
-						choice.evidenceLevel !== "all" &&
-						choice.clearsBar)),
-		);
+		const eligible = scoring.choices;
 		const tenant = eligible.length
 			? await getOrganizationById(context.db, organizationId)
 			: null;
@@ -1078,8 +948,6 @@ async function decideTool(
 					description: input.description,
 					kind: input.workKind ?? null,
 					tags: input.tags,
-					mode: routingMode.mode,
-					importance: scoring.importance,
 				},
 				questions: {
 					route: {
@@ -1121,7 +989,7 @@ async function decideTool(
 			if (answer && selected) {
 				picked = answer.choice;
 				probabilities = answer.probabilities;
-				reason = `Jev selected an eligible route using Work context and current capacity. Success evidence: ${describeRoutingEvidence(selected)}.`;
+				reason = `Jev picked ${routeLabel(selected)} on request; ${describeRouteResults(selected)}`;
 			} else {
 				reason =
 					offMenu || answer
@@ -1142,17 +1010,12 @@ async function decideTool(
 			model,
 			decider,
 			latencyMs: Date.now() - started,
-			reason:
-				scoring.fallback && (!askingJev || scoring.frontierFloor)
-					? scoring.fallback
-					: askingJev
-						? reason
-						: "no_choice",
+			reason: askingJev ? reason : (scoring.fallback ?? "no_route"),
 			scoring,
 			jev: jevReceipt,
 		};
 	const { tool, settings } = option;
-	const confidence = probabilities[picked!] ?? 0;
+	const confidence = probabilities[picked!] ?? null;
 	return {
 		status: "ok",
 		chosenKey: picked!,
@@ -1172,7 +1035,7 @@ async function decideTool(
 		...(settings && {
 			selectedModel: settings.model,
 			effort: runnerChoiceEffort(settings) ?? null,
-			selectionConfidence: confidence,
+			...(confidence !== null && { selectionConfidence: confidence }),
 		}),
 		scoring,
 		jev: jevReceipt,

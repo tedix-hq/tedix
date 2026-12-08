@@ -6,10 +6,7 @@ import {
 	insertRoutingDecision,
 	listRecentRoutingDecisions,
 	listRoutingHistory,
-	listRoutingProfileFeedback,
 	readRoutingModeScopes,
-	readRoutingProfileLayers,
-	saveRoutingProfile,
 	upsertRoutingModeSetting,
 } from "./routing-mode";
 
@@ -168,44 +165,5 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 	expect(grouped.data[0]?.decisionIds.toSorted()).toEqual([
 		"repeat-a",
 		"repeat-b",
-	]);
-	const scope = { scope: "owner", scopeId: "owner-a" } as const;
-	await saveRoutingProfile(
-		db,
-		"org-a",
-		scope,
-		{ ownerQuestionUsd: 4 },
-		"2026-11-30T12:00:00.000Z",
-	);
-	await fixture.engine.exec(`
-		INSERT INTO work_items (id, org_id, title, created_at, accountable_owner_type, accountable_owner_id)
-		VALUES ('item-a', 'org-a', 'Example', '2026-11-30T12:00:00.000Z', 'user', 'owner-a');
-		INSERT INTO work_events (id, org_id, work_item_id, event_type, actor_type, actor_id, payload, occurred_at)
-		VALUES ('owner-reversal', 'org-a', 'item-a', 'work.assigned', 'user', 'owner-a',
-			'{"previousExecutor":{"id":"codex"},"executor":{"id":"claude-code"}}', '2026-11-30T12:01:00.000Z')
-	`);
-	await upsertRoutingModeSetting(db, {
-		organizationId: "org-a",
-		scope: "work_item",
-		scopeId: "item-a",
-		mode: "quality",
-		updatedBy: "owner-a",
-		now: "2026-11-30T12:02:00.000Z",
-		ownerOverride: {
-			priorMode: "economy",
-			projectId: null,
-			ownerId: "owner-a",
-		},
-	});
-	expect(await readRoutingProfileLayers(db, "org-a", [scope])).toEqual([
-		{ patch: { ownerQuestionUsd: 4 }, barPoints: 2, successValuePercent: 10 },
-	]);
-	expect(
-		(await listRoutingProfileFeedback(db, "org-a", scope)).map(
-			({ reason }) => reason,
-		),
-	).toEqual([
-		"Owner changed the Work routing mode from economy to quality",
-		"Owner changed the assigned executor from codex to claude-code",
 	]);
 });

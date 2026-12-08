@@ -121,8 +121,7 @@ describe("runner-policy helpers", () => {
 
 	it("updates Clef decision settings, direct runners, and fallback order", () => {
 		let policy = updateClefDecisionSettings(platformRunnerPolicy, {
-			decide: "clef",
-			explorationShare: 0.3,
+			decide: "rules",
 		});
 		policy = toggleDirectRunner(policy, "tedi", false);
 
@@ -140,8 +139,7 @@ describe("runner-policy helpers", () => {
 		const diff = diffRunnerPolicies(platformRunnerPolicy, policy);
 		expect(diff).toEqual(
 			expect.arrayContaining([
-				"Decision mode: Rules only → Clef",
-				"Exploration share: 0% → 30%",
+				"Decision mode: Clef → Rules only",
 				"Disabled runner: Tedi",
 			]),
 		);

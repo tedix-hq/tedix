@@ -59,7 +59,8 @@ export const routingModeContract = oc
 			.route({
 				method: "GET",
 				path: "/profile",
-				summary: "Read a routing profile and its learning history",
+				summary:
+					"Read a routing profile: the default route and route preferences",
 			})
 			.input(RoutingProfileTargetSchema)
 			.output(RoutingProfileStateSchema),
@@ -68,7 +69,7 @@ export const routingModeContract = oc
 				method: "POST",
 				path: "/profile",
 				summary:
-					"Set routing profile values for an organization, project or owner",
+					"Set the default route and route preferences for an organization, project or owner",
 			})
 			.input(SetRoutingProfileInputSchema)
 			.output(RoutingProfileStateSchema),

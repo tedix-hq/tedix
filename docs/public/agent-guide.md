@@ -716,8 +716,8 @@ settle before stopping it and switching that project to the new duty.
 Runner routing receipts are stored on the server in each Attempt's
 `metadata.routing`: the rule, executor, actual and configured models, skipped routes and
 matching Clef choice. Clef choices are also saved as Work comments before a
-handoff, including the decision model, raw confidence, probabilities and fallback
-threshold. A null choice means no recorded Clef decision for that Work revision.
+handoff, including the chosen route and the reason. A null choice means there
+is no recorded Clef decision for that Work revision.
 
 Local runners balance eligible tools with fresh capacity readings in proportion
 to their remaining weekly allowance or prepaid credits. Picks in the last
@@ -740,22 +740,13 @@ is shown but cannot establish a proportional share. A zero backup credit
 balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
-The decision model's recommendation follows the organization's routing mode;
-local runners apply the capacity shares above to the final pick.
-**Adaptive** (the default) picks
-the cheaper agent among those that succeed about as often. **Quality** prefers
-the agent with the highest measured success, whatever it costs. **Economy**
-picks the cheapest agent whose success rate stays above a floor (80% unless
-the owner changes it). Organization owners set the mode in Tedix OS under
-**Settings → Routing**, and can pin a different mode on a project or a single
-Work Item; a Work Item pin wins over its project's, which wins over the
-organization's. The same page shows Clef's last 20 picks with the mode and
-reason, the 7- and 30-day success rate and cost per success, and for each kind
-of Work and agent, model and effort: verified success, cost per success,
-rounds, time per success and how often a person was asked, this week next to
-the week before. Read or change
-it through `routingMode/get`, `routingMode/resolve` and `routingMode/set`; the
-nightly retune reads the mode through `routingMode/resolve`.
+Clef compares routes that can run now and have at least five recorded results
+for this kind of Work. It picks the best verified success rate and uses cost
+to break ties. If every route has fewer than five results, it uses the default
+route or the first offered route when the default cannot run. Checks use
+results from other checks. In Tedix OS, **Settings → Routing** lets owners set
+the default and switch routes off. The routing history shows the reason for
+each pick alongside the recorded route.
 Admission and settlement are Work events; tool calls and run failures are
 Attempt steps. Read them through `workItems/listAttempts`, `workItems/listEvents`
 and `workItems/listAttemptSteps`, respectively.

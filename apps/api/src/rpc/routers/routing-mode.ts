@@ -21,9 +21,9 @@ import type {
 	RoutingProfileTarget,
 } from "@tedix/api-contract/schemas/routing-profile";
 import {
-	applyRoutingFeedback,
 	applyRoutingProfilePatch,
 	DEFAULT_ROUTING_PROFILE,
+	readStoredRoutingProfilePatch,
 } from "@tedix/api-contract/utils/routing-profile";
 import { resolveRoutingMode } from "@tedix/api-contract/utils/routing-mode";
 import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
@@ -38,7 +38,6 @@ import {
 	listRoutingDecisionAttempts,
 	listRoutingHistory,
 	listRoutingModeSettings,
-	listRoutingProfileFeedback,
 	readRoutingProfileLayers,
 	routingProfileScopes,
 	saveRoutingProfile,
@@ -107,6 +106,8 @@ export async function resolveRoutingModeFor(
 		workTitle: string | null;
 		workVersion: number | null;
 		workLabels: { priority: string; risk: string } | null;
+		/** Whether the Work is a check of other Work; null without Work. */
+		workIsCheck: boolean | null;
 		profileProjectId: string | null;
 		profileOwnerId: string | null;
 	}
@@ -145,6 +146,7 @@ export async function resolveRoutingModeFor(
 		workTitle: item?.title?.slice(0, 200) ?? null,
 		workVersion: item?.version ?? null,
 		workLabels: item ? { priority: item.priority, risk: item.riskLevel } : null,
+		workIsCheck: item ? item.metadata?.reviewStep === "check" : null,
 	};
 }
 
@@ -409,6 +411,7 @@ const resolve = authed.resolve
 			workTitle: _title,
 			workVersion: _version,
 			workLabels: _labels,
+			workIsCheck: _check,
 			profileProjectId: _project,
 			profileOwnerId: _owner,
 			...resolved
@@ -478,13 +481,6 @@ const set = authed.set
 					scopeId: input.scopeId,
 					mode: input.mode satisfies RoutingMode,
 					label: label.slice(0, 200),
-					ownerOverride: work
-						? {
-								priorMode: work.mode,
-								projectId: work.profileProjectId,
-								ownerId: work.profileOwnerId,
-							}
-						: undefined,
 					updatedBy,
 					now,
 				}));
@@ -498,23 +494,15 @@ type ProfileLayer = Awaited<
 function applyProfileLayer(
 	profile: typeof DEFAULT_ROUTING_PROFILE,
 	layer: ProfileLayer,
-	economyFloor: number,
 ) {
-	const configured = layer.patch
-		? applyRoutingProfilePatch(profile, layer.patch)
-		: profile;
-	return applyRoutingFeedback(
-		configured,
-		layer.barPoints,
-		layer.successValuePercent,
-		economyFloor,
-	);
+	const patch = readStoredRoutingProfilePatch(layer.patch);
+	return patch ? applyRoutingProfilePatch(profile, patch) : profile;
 }
 
+/** The default route and route preferences for Work in this project and owner. */
 export async function resolveRoutingProfileFor(
 	db: BaseContext["db"],
 	organizationId: string,
-	economyFloor: number,
 	projectId: string | null,
 	ownerId: string | null,
 ) {
@@ -523,10 +511,7 @@ export async function resolveRoutingProfileFor(
 		organizationId,
 		routingProfileScopes(organizationId, projectId, ownerId),
 	);
-	return layers.reduce(
-		(profile, layer) => applyProfileLayer(profile, layer, economyFloor),
-		DEFAULT_ROUTING_PROFILE,
-	);
+	return layers.reduce(applyProfileLayer, DEFAULT_ROUTING_PROFILE);
 }
 
 async function scopeForProfile(
@@ -569,25 +554,20 @@ async function readProfile(
 		scope.scope === "project" ? scope.scopeId : null,
 		scope.scope === "owner" ? scope.scopeId : null,
 	);
-	const [layers, mode, feedback] = await Promise.all([
-		readRoutingProfileLayers(context.db, organizationId, scopes),
-		resolveRoutingModeFor(context.db, { organizationId }),
-		canEdit
-			? listRoutingProfileFeedback(context.db, organizationId, scope)
-			: [],
-	]);
+	const layers = await readRoutingProfileLayers(
+		context.db,
+		organizationId,
+		scopes,
+	);
 	const layer = layers.pop()!;
-	const inherited = layers.reduce(
-		(profile, prior) =>
-			applyProfileLayer(profile, prior, mode.economySuccessFloor),
-		DEFAULT_ROUTING_PROFILE,
-	);
-	const effective = applyProfileLayer(
+	const inherited = layers.reduce(applyProfileLayer, DEFAULT_ROUTING_PROFILE);
+	const effective = applyProfileLayer(inherited, layer);
+	return {
 		inherited,
-		layer,
-		mode.economySuccessFloor,
-	);
-	return { inherited, effective, patch: layer.patch, feedback, canEdit };
+		effective,
+		patch: readStoredRoutingProfilePatch(layer.patch),
+		canEdit,
+	};
 }
 
 const getProfile = authed.getProfile

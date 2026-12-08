@@ -161,11 +161,7 @@ export const runnerModelChoiceSchema = z.strictObject({
 		.optional(),
 	unitCost: z.number().nonnegative().optional(),
 	context: z.string().min(1).max(300).optional(),
-	/**
-	 * A frontier choice may run high or urgent priority and high or critical
-	 * risk Work. When no choice in a tool's menus is marked, "hard" difficulty
-	 * choices count as frontier.
-	 */
+	/** Accepted from older policies; Clef no longer reserves Work for frontier choices. */
 	frontier: z.boolean().optional(),
 });
 export type RunnerModelChoice = z.infer<typeof runnerModelChoiceSchema>;
@@ -188,6 +184,7 @@ export const runnerRoutingPickSchema = z.strictObject({
 	model: z.string().min(1).max(240).nullable(),
 	effort: effortSchema.nullable(),
 	decider: z.enum(["Clef", "Jev"]),
+	/** Older picks only: Clef explored instead of picking its best route. */
 	explored: z.literal(true).optional(),
 	reason: z.string().min(1).max(500),
 });
@@ -393,16 +390,11 @@ const routingPolicyFields = z.strictObject({
 			}),
 		)
 		.optional(),
-	/** Legacy decision model setting. The runner asks Clef before Jev. */
+	/** Legacy decision model setting retained for stored policies. */
 	decideModel: DecisionModelSchema.optional(),
 	/** Legacy setting accepted for stored policies. A valid pick is used at any confidence. */
 	clefMinConfidence: z.number().min(0).max(1).optional(),
-	/**
-	 * Exploration share for comparable low and medium risk tasks. Clef caps
-	 * it by the routing mode and uses the mode's share when unset. Rules
-	 * default to 0.15. Zero turns exploration off. High and critical risk
-	 * work and pinned settings are excluded.
-	 */
+	/** Retained for older runner policies. Current runners ignore this field. */
 	explorationShare: z.number().min(0).max(1).optional(),
 	opencodeModel: z
 		.string()
@@ -777,7 +769,6 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
 		decide: "clef",
-		explorationShare: 0,
 		tools: {
 			"thread-host": {
 				strengths:

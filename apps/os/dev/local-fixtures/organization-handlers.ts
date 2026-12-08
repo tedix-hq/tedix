@@ -238,7 +238,6 @@ function sampleProfile(target: RoutingProfileTarget): RoutingProfileState {
 		inherited,
 		patch,
 		effective: applyRoutingProfilePatch(inherited, patch ?? {}),
-		feedback: [],
 	};
 }
 

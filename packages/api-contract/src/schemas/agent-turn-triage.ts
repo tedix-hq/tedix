@@ -853,13 +853,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 	description: z.string().max(4_000).default(""),
 	workKind: z.string().max(40).optional(),
 	riskLevel: z.string().max(20).optional(),
-	priority: z
-		.string()
-		.max(20)
-		.optional()
-		.describe(
-			"Work priority; high or urgent keeps the pick on frontier choices",
-		),
+	priority: z.string().max(20).optional(),
 	size: z.string().max(40).optional(),
 	tags: z.array(z.string().max(80)).max(20).default([]),
 	tools: z
@@ -931,14 +925,12 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
-		"Use typesafe/jev for a judgment when Clef cannot pick; otherwise Clef scores recorded outcomes",
+		"typesafe/jev asks Jev for a judgment when a person requests one; otherwise Clef picks the best measured route",
 	),
 	stepUp: z
 		.boolean()
 		.optional()
-		.describe(
-			"Ask Clef for the strongest eligible settings after neither decider picked a route",
-		),
+		.describe("Accepted from older runners and ignored"),
 	workItemId: z
 		.string()
 		.min(1)
@@ -951,7 +943,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.boolean()
 		.optional()
 		.describe(
-			"Score a comparison offer only: Clef answers, Jev is not asked and no routing decision is recorded",
+			"Pick from a comparison offer only: Clef answers, Jev is not asked and no routing decision is recorded",
 		),
 	workVersion: z.number().int().positive().optional(),
 	afterAttemptId: z.string().min(1).max(128).optional(),
@@ -997,7 +989,7 @@ export const ChooseWorkToolResultSchema = z.object({
 		"The routing mode Clef was asked to follow and where it was set",
 	),
 	scoring: RoutingScoreSchema.optional().describe(
-		"Expected success, importance bar and cost Clef weighed per offered choice",
+		"Each runnable route's results and the one reason for the pick",
 	),
 });
 export type ChooseWorkToolResult = z.infer<typeof ChooseWorkToolResultSchema>;

@@ -11,7 +11,6 @@ import {
 	sweepElapsedWorkAttempts,
 } from "./attempts";
 import {
-	listWorkAttemptSettings,
 	readRunnerUsage,
 	summarizeRoutingOutcomes,
 	summarizeWorkAttemptOutcomes,
@@ -886,12 +885,8 @@ describe("attempt outcome records", () => {
 		const providers = await summarizeRoutingOutcomes(db, {
 			orgId: "org",
 			workKind: "coding",
-			riskLevel: "low",
-			size: "m",
 			since: "2026-10-01T10:00:00.000Z",
 			until: "2026-10-02T11:00:00.000Z",
-			recentSince: NOW,
-			olderWeight: 0.5,
 		});
 		expect(providers).toHaveLength(3);
 		expect(providers).toEqual(
@@ -899,51 +894,24 @@ describe("attempt outcome records", () => {
 				expect.objectContaining({
 					provider: null,
 					attempts: 1,
-					weightedVerified: 0,
+					verified: 0,
 				}),
 				expect.objectContaining({
 					provider: "opencode-team/azure",
 					attempts: 1,
-					weightedAttempts: 1,
-					weightedVerified: 1,
+
+					verified: 1,
 					pricedAttempts: 1,
 					costMicros: 2_000_000,
 				}),
 				expect.objectContaining({
 					provider: "opencode/azure",
 					attempts: 1,
-					weightedAttempts: 0.5,
-					weightedVerified: 0,
+
+					verified: 0,
 					pricedAttempts: 0,
 				}),
 			]),
 		);
-		expect(
-			(
-				await listWorkAttemptSettings(db, {
-					orgId: "org",
-					workItemId: "w1",
-					latestOnly: true,
-				})
-			)[0],
-		).toMatchObject({ provider: "opencode-team/azure" });
-		// An Attempt saved without its ladder rung takes it from the Clef
-		// decision it recorded, so the ladder does not repeat that rung. A Jev
-		// decision's scoring rung is not what the Attempt ran on.
-		sqlite.exec(`INSERT INTO routing_decisions
-			(id,organization_id,mode,mode_source,status,offered,model,latency_ms,decider,detail,created_at) VALUES
-			('clef-pick','org','adaptive','default','ok','[]','clef/score-v1',1,'Clef','{"scoring":{"rung":"reviewer"}}','${NOW}'),
-			('jev-pick','org','adaptive','default','ok','[]','jev',1,'Jev','{"scoring":{"rung":"split"}}','${NOW}');
-			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.decisionId','clef-pick') WHERE id='r2';
-			UPDATE work_attempt_outcomes SET metadata=json_set(metadata,'$.routing.decisionId','jev-pick') WHERE id='r1'`);
-		expect(
-			(
-				await listWorkAttemptSettings(db, {
-					orgId: "org",
-					workItemId: "w1",
-					latestOnly: false,
-				})
-			).map((row) => row.rung),
-		).toEqual(["reviewer", null]);
 	});
 });

@@ -256,9 +256,9 @@ function RoutingDecision({
 								.join(", ")
 						: decision.offered.join(", ")}
 				</Text>
-				{scoring && (
-					<Text as="p">
-						Success bar {formatPercent(scoring.bar)}
+				{scoring?.bar !== undefined && (
+					<Text as="p" tone="secondary">
+						Earlier rule: success bar {formatPercent(scoring.bar)}
 						{scoring.escalatedFrom &&
 							` · Step-up from ${scoring.escalatedFrom}`}
 					</Text>
@@ -273,8 +273,8 @@ function RoutingDecision({
 						<TableHeader>
 							<TableRow>
 								<TableHead>Route</TableHead>
-								<TableHead>Expected success</TableHead>
-								<TableHead>Score</TableHead>
+								<TableHead>Measured success</TableHead>
+								<TableHead>Results</TableHead>
 								{decision.decider === "Jev" && (
 									<TableHead>Jev probability</TableHead>
 								)}
@@ -298,15 +298,14 @@ function RoutingDecision({
 											.filter(Boolean)
 											.join(" / ")}
 										{choice.key === detail?.chosenKey && " · Selected"}
-										{!choice.eligible && " · Ineligible"}
+										{choice.eligible === false && " · Ineligible"}
 									</TableCell>
-									<TableCell>{formatPercent(choice.expectedSuccess)}</TableCell>
 									<TableCell>
-										{formatNumber(choice.score, {
-											minimumFractionDigits: 3,
-											maximumFractionDigits: 3,
-										})}
+										{formatPercent(
+											choice.successRate ?? choice.expectedSuccess ?? null,
+										)}
 									</TableCell>
+									<TableCell>{formatNumber(choice.attempts)}</TableCell>
 									{decision.decider === "Jev" && (
 										<TableCell>
 											{formatPercent(

@@ -127,7 +127,7 @@ async function outcomes(
 }
 
 describe("routing retune", () => {
-	it("uses explored outcomes to reorder priors, prune measured losers and retune the share", async () => {
+	it("includes historical exploration outcomes when reordering priors and pruning measured losers", async () => {
 		const { db, engine, close } = await fixture();
 		try {
 			await appendRunnerPolicyRevision(db, {
@@ -141,7 +141,6 @@ describe("routing retune", () => {
 						tedi: { strengths: "reviews" },
 					},
 					["devin", "codex", "tedi"],
-					{ explorationShare: 0.3 },
 				),
 				updatedAt: "2026-11-01T00:00:00.000Z",
 				updatedBy: "owner",
@@ -164,10 +163,8 @@ describe("routing retune", () => {
 				"tedi",
 			]);
 			expect(next.runners).toEqual(["devin", "codex", "tedi"]);
-			expect(next.routing.explorationShare).toBe(0.25);
 			expect(revision!.reason).toContain("rules.default");
 			expect(revision!.reason).toContain("removed devin");
-			expect(revision!.reason).toContain("explorationShare");
 		} finally {
 			await close();
 		}
@@ -253,7 +250,7 @@ describe("routing retune", () => {
 				[{ executor: "devin" }, { executor: "codex" }],
 				{ devin: { strengths: "cloud" }, codex: { strengths: "local" } },
 				["devin", "codex"],
-				{ explorationShare: 0.1 },
+				{ nearLimitPercent: 10 },
 			);
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org",
@@ -267,11 +264,11 @@ describe("routing retune", () => {
 				expectedRevision: 1,
 				policy: {
 					...original,
-					routing: { ...original.routing, explorationShare: 0.4 },
+					routing: { ...original.routing, nearLimitPercent: 15 },
 				},
 				updatedAt: "2026-11-10T00:00:00.000Z",
 				updatedBy: "routing-retune",
-				reason: "explorationShare: raised to 0.4",
+				reason: "nearLimitPercent: raised to 15",
 			});
 			await outcomes(engine, [
 				{

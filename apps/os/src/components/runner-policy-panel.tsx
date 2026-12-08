@@ -1,9 +1,4 @@
-import {
-	formatNumber,
-	formatPercent,
-	formatPercentPoints,
-	useOsFormattingPreferences,
-} from "@/lib/format";
+import { formatNumber, formatPercentPoints } from "@/lib/format";
 import {
 	ArrowCounterClockwise,
 	ArrowDown,
@@ -116,8 +111,6 @@ const EFFORT_LABELS: Record<string, string> = {
 	xhigh: "Extra high",
 	max: "Max",
 };
-
-const EXPLORATION_SHARES = ["0", "0.15", "0.3", "0.5"];
 
 interface CellEditorTarget {
 	provider: ProviderSummary;
@@ -1142,15 +1135,10 @@ function ClefAndFallbackSection({
 	policy: OrganizationRunnerPolicy;
 	canEdit: boolean;
 	busy: boolean;
-	onUpdateClef: (next: {
-		decide?: "clef" | "rules";
-		explorationShare?: number;
-	}) => void;
+	onUpdateClef: (next: { decide?: "clef" | "rules" }) => void;
 	onMoveRoute: (tier: RoutingTier, fromIndex: number, toIndex: number) => void;
 }) {
-	useOsFormattingPreferences();
 	const decide = policy.routing.decide ?? "clef";
-	const exploration = String(policy.routing.explorationShare ?? 0.15);
 	const [selectedTier, setSelectedTier] = useState<RoutingTier>("general");
 	const routes = readTierFallbackRoutes(policy, selectedTier);
 
@@ -1160,10 +1148,10 @@ function ClefAndFallbackSection({
 				<SectionHeading>
 					<SectionTitle>How Clef decides & fallback order</SectionTitle>
 					<SectionDescription>
-						When Clef is active, it picks from the tier&apos;s menu using
-						recorded success rate, cost, load, and remaining allowance. If Clef
-						cannot decide or a provider is in back-off, the fallback order runs
-						top to bottom.
+						Clef picks the runnable route with the best measured success rate.
+						Cost breaks ties. While results are thin, Clef uses the routing
+						profile&apos;s default. The fallback order applies when the runner
+						uses rules only.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -1179,7 +1167,7 @@ function ClefAndFallbackSection({
 								compact
 								value={decide}
 								options={[
-									{ value: "clef", label: "Clef (adaptive)" },
+									{ value: "clef", label: "Clef" },
 									{ value: "rules", label: "Fallback rules only" },
 								]}
 								onValueChange={(next) =>
@@ -1188,38 +1176,7 @@ function ClefAndFallbackSection({
 							/>
 						) : (
 							<Text as="span" role="body">
-								{decide === "clef" ? "Clef (adaptive)" : "Fallback rules only"}
-							</Text>
-						)}
-					</div>
-
-					<div className="grid gap-1">
-						<Text as="span" role="label" weight="medium">
-							Exploration share
-						</Text>
-						{canEdit ? (
-							<SegmentedControl<string>
-								ariaLabel="Exploration share"
-								compact
-								value={
-									EXPLORATION_SHARES.includes(exploration)
-										? exploration
-										: "0.15"
-								}
-								options={EXPLORATION_SHARES.map((value) => {
-									const percent = formatPercent(Number(value));
-									return {
-										value,
-										label: value === "0" ? `Off (${percent})` : percent,
-									};
-								})}
-								onValueChange={(next) =>
-									!busy && onUpdateClef({ explorationShare: Number(next) })
-								}
-							/>
-						) : (
-							<Text as="span" role="body">
-								{formatPercent(policy.routing.explorationShare ?? 0.15)}
+								{decide === "clef" ? "Clef" : "Fallback rules only"}
 							</Text>
 						)}
 					</div>

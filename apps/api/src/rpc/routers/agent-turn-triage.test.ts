@@ -29,10 +29,7 @@ import { createDbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
 import { workAttemptOutcomes, workItems } from "@tedix/db/schema/work-items";
 import { organizations } from "@tedix/db/schema/organizations";
-import {
-	routingDecisions,
-	routingModeSettings,
-} from "@tedix/db/schema/routing-mode";
+import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -603,9 +600,9 @@ it("does not answer or classify when installation configuration is unavailable",
 	expect(env.AI.run).not.toHaveBeenCalled();
 });
 
-it("scores offered choices from verified outcomes under the Work Item's routing mode and records the pick", async () => {
+it("picks the best measured route, falls back to the default route and records one plain reason", async () => {
 	const { env, sqlite } = createEnv(async () => {
-		throw new Error("chooseTool scores without a model call");
+		throw new Error("chooseTool picks without a model call");
 	});
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
@@ -615,20 +612,6 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		name: "Fictional routing tenant",
 		slug: "example-routing",
 	});
-	await context.db.insert(routingModeSettings).values([
-		{
-			organizationId: ORG_1,
-			scope: "organization",
-			scopeId: ORG_1,
-			mode: "economy",
-		},
-		{
-			organizationId: ORG_1,
-			scope: "work_item",
-			scopeId: "scorecard-work",
-			mode: "quality",
-		},
-	]);
 	const finished = new Date(Date.now() - 60_000).toISOString();
 	await context.db.insert(workItems).values([
 		{
@@ -636,59 +619,58 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			orgId: ORG_1,
 			title: "Example task",
 			admissionSpecRevision: "test",
+			priority: "urgent",
+			accountableOwnerType: "user",
+			accountableOwnerId: "route-owner",
 			createdAt: finished,
 		},
 		{
-			// This ID is in the exploration cohort.
-			id: "routine-7",
+			id: "check-work",
 			orgId: ORG_1,
-			title: "Write a report",
+			title: "Check: Example task",
 			admissionSpecRevision: "test",
-			createdAt: finished,
-		},
-		{
-			id: "high-priority-work",
-			orgId: ORG_1,
-			title: "Important task",
-			admissionSpecRevision: "test",
-			priority: "high",
-			createdAt: finished,
-		},
-		{
-			id: "high-risk-work",
-			orgId: ORG_1,
-			title: "Risky task",
-			admissionSpecRevision: "test",
-			riskLevel: "high",
+			metadata: { reviewStep: "check" },
 			createdAt: finished,
 		},
 	]);
-	const settings = [
-		{ model: "codex/example", effort: "low", costMicros: 100_000 },
-		{ model: "claudeAgent/frontier", effort: "high", costMicros: 2_000_000 },
-	];
-	const rows = settings.flatMap((setting, index) =>
-		Array.from({ length: 6 }, (_, n) => ({
-			id: `outcome-${index}-${n}`,
-			orgId: ORG_1,
-			workItemId: `done-${index}-${n}`,
-			attemptId: `attempt-${index}-${n}`,
-			attemptNumber: 1,
-			workKind: "coding" as const,
-			riskLevel: "low" as const,
-			executorType: "external_agent" as const,
-			executorId: "thread-host",
-			tool: "thread-host",
-			model: setting.model,
-			effort: setting.effort,
-			costMicros: setting.costMicros,
-			startedAt: finished,
-			finishedAt: finished,
-			outcome: "succeeded" as const,
-		})),
-	);
-	for (const row of rows)
-		await context.db.insert(workAttemptOutcomes).values(row);
+	const outcome = (
+		id: string,
+		model: string,
+		effort: string,
+		outcome: "succeeded" | "failed",
+		workItemId = `done-${id}`,
+	) => ({
+		id: `outcome-${id}`,
+		orgId: ORG_1,
+		workItemId,
+		attemptId: `attempt-${id}`,
+		attemptNumber: 1,
+		workKind: "coding" as const,
+		riskLevel: "low" as const,
+		executorType: "external_agent" as const,
+		executorId: "thread-host",
+		tool: "thread-host",
+		model,
+		effort,
+		costMicros: model.includes("frontier") ? 2_000_000 : 100_000,
+		startedAt: finished,
+		finishedAt: finished,
+		outcome,
+	});
+	// The cheap route lands 4 of 6 coding results, the frontier route 6 of 6.
+	for (let n = 0; n < 6; n++) {
+		await context.db
+			.insert(workAttemptOutcomes)
+			.values([
+				outcome(
+					`cheap-${n}`,
+					"codex/example",
+					"low",
+					n < 4 ? "succeeded" : "failed",
+				),
+				outcome(`frontier-${n}`, "claudeAgent/frontier", "high", "succeeded"),
+			]);
+	}
 	const tools = [
 		{
 			executor: "thread-host" as const,
@@ -702,12 +684,11 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				{
 					model: "claudeAgent/frontier",
 					options: { effort: "high" as const },
-					frontier: true,
 				},
 			],
 		},
 	];
-	const routine = await client(context).chooseTool({
+	const measured = await client(context).chooseTool({
 		title: "Implement an example",
 		workItemId: "scorecard-work",
 		workVersion: 7,
@@ -715,249 +696,119 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		workKind: "coding",
 		tools,
 	});
-	expect(routine).toMatchObject({
+	expect(measured).toMatchObject({
 		status: "ok",
-		executor: "thread-host",
-		selectedModel: "codex/example",
-		effort: "low",
+		decider: "Clef",
 		model: "clef/score-v1",
-		routingMode: { mode: "quality", source: "work_item" },
-		scoring: {
-			importance: "routine",
-			bar: 0.8,
-			chosen: "thread-host.codex.0",
-		},
 		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
-	});
-	expect(routine.reason).toContain("clears the 80% bar");
-	const providerCapacity = [
-		{
-			provider: "codex",
-			allowanceLeftPercent: null,
-			resetsAt: null,
-			backoffUntil: null,
-			recentAttempts: 8,
-			fastOrLimitFailureShare: 1,
-		},
-		{
-			provider: "claudeAgent",
-			allowanceLeftPercent: 80,
-			resetsAt: new Date(Date.now() + 60_000).toISOString(),
-			backoffUntil: null,
-			recentAttempts: 8,
-			fastOrLimitFailureShare: 0,
-		},
-	];
-	const chooseWithCapacity = () =>
-		client(context).chooseTool({
-			title: "Implement an example",
-			workItemId: "scorecard-work",
-			workKind: "coding",
-			tools: [
-				{
-					...tools[0]!,
-					load: {
-						running: 0,
-						waiting: 0,
-						allowanceLeftPercent: null,
-						resetsAt: null,
-						recent: null,
-						providerCapacity,
-					},
-				},
-			],
-		});
-	expect(await chooseWithCapacity()).toMatchObject({
-		status: "ok",
 		selectedModel: "claudeAgent/frontier",
+		effort: "high",
+		reason:
+			"best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results",
+		scoring: { basis: "best_measured", chosen: "thread-host.claudeAgent.1" },
 	});
-	providerCapacity[0]!.backoffUntil = providerCapacity[1]!.resetsAt;
-	const backedOff = await chooseWithCapacity();
-	expect(backedOff.scoring?.choices.map((choice) => choice.model)).toEqual([
-		"claudeAgent/frontier",
-	]);
-	const important = await client(context).chooseTool({
+	// A provider in back-off cannot run now, so it is not offered.
+	const backedOff = await client(context).chooseTool({
 		title: "Implement an example",
 		workItemId: "scorecard-work",
 		workKind: "coding",
-		priority: "high",
-		tools,
-	});
-	expect(important).toMatchObject({
-		status: "ok",
-		selectedModel: "claudeAgent/frontier",
-		scoring: { importance: "important", frontierFloor: true },
-	});
-	// A runner that omits priority cannot take stored high-priority Work
-	// below the frontier floor.
-	const stored = await client(context).chooseTool({
-		title: "Implement an example",
-		workItemId: "high-priority-work",
-		workKind: "coding",
-		tools,
-	});
-	expect(stored).toMatchObject({
-		status: "ok",
-		selectedModel: "claudeAgent/frontier",
-		scoring: { importance: "important", frontierFloor: true },
-	});
-	const direct = await client(context).chooseTool({
-		title: "Implement an example",
-		workItemId: "scorecard-work",
-		workKind: "coding",
-		shadow: true,
 		tools: [
 			{
-				executor: "codex",
-				strengths: "Direct execution",
-				examples: [],
-				menu: [{ model: "example", effort: "low" }],
+				...tools[0]!,
+				load: {
+					running: 0,
+					waiting: 0,
+					allowanceLeftPercent: null,
+					resetsAt: null,
+					recent: null,
+					providerCapacity: [
+						null,
+						{
+							provider: "claudeAgent",
+							allowanceLeftPercent: 0,
+							resetsAt: null,
+							backoffUntil: new Date(Date.now() + 60_000).toISOString(),
+							recentAttempts: 2,
+							fastOrLimitFailureShare: 1,
+						},
+					],
+				},
 			},
 		],
 	});
-	expect(direct).toMatchObject({
-		status: "ok",
-		reason: expect.stringContaining("same model and effort on any provider"),
-		scoring: { choices: [{ evidenceLevel: "model", attempts: 6 }] },
-	});
-	const thin = await client(context).chooseTool({
-		title: "Write a report",
-		workItemId: "scorecard-work",
-		workKind: "research",
-		tools,
-	});
-	expect(thin).toMatchObject({
-		status: "unavailable",
-		decider: "Clef",
-		executor: null,
-		reason: "thin_data",
-	});
-	const cold = {
-		title: "Write a report",
-		workItemId: "routine-7",
-		workKind: "research",
-		tools: [{ ...tools[0]!, menu: [tools[0]!.menu[0]!] }],
-	};
-	expect(await client(context).chooseTool(cold)).toMatchObject({
-		status: "ok",
-		decider: "Clef",
+	expect(backedOff).toMatchObject({
 		selectedModel: "codex/example",
-		scoring: { explored: true },
+		reason:
+			"best measured: thread-host codex/example low, 67% of 6 similar results",
 	});
-	expect(
-		await client(context).chooseTool({ ...cold, shadow: true }),
-	).toMatchObject({
-		status: "unavailable",
-		reason: "thin_data",
-	});
-	const repeatThin = () =>
-		client(context).chooseTool({
-			title: "Write a report",
-			workItemId: "scorecard-work",
-			workKind: "research",
-			tools,
-		});
-	await Promise.all([repeatThin(), repeatThin()]);
+	// A check is measured on checks only, so the coding results do not count.
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "organization", scopeId: ORG_1 },
+		{
+			defaultRoute: {
+				tool: "thread-host",
+				model: "codex/example",
+				effort: null,
+			},
+		},
+		new Date().toISOString(),
+	);
 	expect(
 		await client(context).chooseTool({
-			title: "Write an important report",
-			workItemId: "high-priority-work",
-			workKind: "research",
+			title: "Check an example",
+			workItemId: "check-work",
+			workKind: "coding",
 			tools,
-			stepUp: true,
 		}),
 	).toMatchObject({
 		status: "ok",
-		decider: "Clef",
-		selectedModel: "claudeAgent/frontier",
-		reason: expect.stringContaining("Step-up rung"),
+		selectedModel: "codex/example",
+		reason:
+			"default route: thread-host codex/example low, fewer than 5 results on every route",
+		scoring: { basis: "default_route" },
 	});
-	const criticalThin = await client(context).chooseTool({
-		title: "Write a critical report",
-		workItemId: "scorecard-work",
-		workKind: "research",
-		priority: "urgent",
-		tools,
-	});
-	expect(criticalThin).toMatchObject({
-		status: "ok",
-		selectedModel: "claudeAgent/frontier",
-		reason: expect.stringContaining(
-			"Step-up rung used stronger frontier settings",
-		),
-	});
-	for (const [index, row] of rows.slice(0, 6).entries()) {
-		await context.db.insert(workAttemptOutcomes).values({
-			...row,
-			id: `weak-outcome-${index}`,
-			attemptId: `weak-attempt-${index}`,
-			workKind: "research",
-			model: "claudeAgent/weak-frontier",
-			effort: "high",
-			outcome: "failed",
-		});
-	}
-	const jevCalls = vi.mocked(executeJevJudgment).mock.calls.length;
-	const exhausted = (model?: string) =>
-		client(context).chooseTool({
-			title: "Write an urgent report",
-			workItemId: "scorecard-work",
-			workKind: "research",
-			priority: "urgent",
-			...(model ? { model } : {}),
-			tools: [
+	// The owner switches the frontier route off; an unmeasured kind of Work
+	// still takes the default route.
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "owner", scopeId: "route-owner" },
+		{
+			routes: [
 				{
-					...tools[0]!,
-					menu: [{ ...tools[0]!.menu[1]!, model: "claudeAgent/weak-frontier" }],
+					tool: "thread-host",
+					model: "claudeAgent/frontier",
+					effort: null,
+					enabled: false,
 				},
 			],
-		});
-	expect(await exhausted("typesafe/jev")).toMatchObject({
-		status: "unavailable",
-		scoring: { rung: "reviewer" },
-	});
-	expect(vi.mocked(executeJevJudgment).mock.calls).toHaveLength(jevCalls);
-	expect(await exhausted()).toMatchObject({
-		status: "ok",
-		selectedModel: "claudeAgent/weak-frontier",
-		reason: expect.stringMatching(/^Reviewer rung: /),
-		scoring: { rung: "reviewer" },
-	});
-	// Rungs already run on this Work, read from its settled Attempts. The
-	// reviewed run failed on the only offered setting, so the split rung
-	// cannot run without repeating it and the owner decides.
-	await context.db.insert(workAttemptOutcomes).values({
-		...rows[0]!,
-		id: "rung-outcome-reviewer",
-		attemptId: "rung-attempt-reviewer",
-		workItemId: "scorecard-work",
-		attemptNumber: 1,
-		workKind: "research",
-		model: "claudeAgent/weak-frontier",
-		effort: "high",
-		outcome: "failed",
-		metadata: { routing: { rung: "reviewer" } },
-	});
-	expect(await exhausted()).toMatchObject({
-		status: "unavailable",
-		reason: "below_success_floor",
-		scoring: {
-			rung: "owner",
-			chosen: null,
-			summary: expect.stringContaining("no split can run"),
 		},
+		new Date().toISOString(),
+	);
+	const switchedOff = await client(context).chooseTool({
+		title: "Write a report",
+		workItemId: "scorecard-work",
+		workKind: "research",
+		tools,
 	});
+	expect(switchedOff).toMatchObject({
+		selectedModel: "codex/example",
+		scoring: { choices: [{ model: "codex/example", attempts: 0 }] },
+	});
+	// A person can still ask Jev to judge the runnable routes.
+	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
+		new JevOffMenuError("Off-menu answer"),
+	);
 	const askJev = () =>
 		client(context).chooseTool({
-			title: "Implement an important example",
-			workItemId: "high-priority-work",
+			title: "Implement an example",
+			workItemId: "check-work",
 			workKind: "coding",
 			model: "typesafe/jev",
 			tools,
 		});
-	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
-		new JevOffMenuError("Off-menu answer"),
-	);
 	expect(await askJev()).toMatchObject({
 		status: "unavailable",
 		decider: "Jev",
@@ -979,191 +830,21 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		status: "ok",
 		decider: "Jev",
 		selectedModel: "claudeAgent/frontier",
-		effort: "high",
+		reason:
+			"Jev picked thread-host claudeAgent/frontier high on request; no similar results yet",
 	});
-	expect(
-		Object.keys(
-			vi.mocked(executeJevJudgment).mock.lastCall![0].questions.route!
-				.criteria!,
-		),
-	).toEqual(["thread-host.claudeAgent.1"]);
-	// With Jev off under the organization's settings, an eligible route is
-	// never sent to Jev, so the record must not show it as offered.
-	sqlite.exec(
-		`UPDATE organizations SET metadata = '{"jev":{"enabled":false}}' WHERE id = '${ORG_1}'`,
-	);
-	const jevCallsBeforeDisabled =
-		vi.mocked(executeJevJudgment).mock.calls.length;
-	const disabledJev = await askJev();
-	expect(disabledJev).toMatchObject({
-		status: "unavailable",
-		decider: "Jev",
-		reason: "Jev is unavailable under this organization's settings.",
-	});
-	expect(vi.mocked(executeJevJudgment).mock.calls).toHaveLength(
-		jevCallsBeforeDisabled,
-	);
-	sqlite.exec(`UPDATE organizations SET metadata = NULL WHERE id = '${ORG_1}'`);
-	sqlite
-		.prepare(
-			"UPDATE work_items SET accountable_owner_type = 'user', accountable_owner_id = 'route-owner' WHERE id = 'scorecard-work'",
-		)
-		.run();
-	sqlite
-		.prepare(
-			"UPDATE work_attempt_outcomes SET outcome = 'waiting_on_user' WHERE id = 'outcome-0-0'",
-		)
-		.run();
-	await saveRoutingProfile(
-		context.db,
-		ORG_1,
-		{ scope: "owner", scopeId: "route-owner" },
-		{
-			successBars: { quality: { routine: 0.6 } },
-			successValuesUsd: { routine: 5 },
-			ownerQuestionUsd: 30,
-		},
-		new Date().toISOString(),
-	);
-	const priced = await client(context).chooseTool({
-		title: "Implement an example",
-		workItemId: "scorecard-work",
-		workKind: "coding",
-		tools,
-		shadow: true,
-	});
-	expect(priced).toMatchObject({
-		status: "ok",
-		selectedModel: "claudeAgent/frontier",
-		scoring: { bar: 0.6, successValueUsd: 15 },
-	});
-	expect(priced.scoring?.choices[0]?.expectedOwnerQuestionCostUsd).toBe(5);
-
-	sqlite.exec("DROP TABLE routing_mode_settings");
-	for (const workItemId of ["high-priority-work", "high-risk-work"]) {
-		const fallback = await client(context).chooseTool({
-			title: "Implement an example",
-			workItemId,
-			workKind: "coding",
-			tools,
-		});
-		expect(fallback, workItemId).toMatchObject({
-			status: "ok",
-			selectedModel: "claudeAgent/frontier",
-			routingMode: { mode: "adaptive", source: "default" },
-			scoring: { importance: "important", frontierFloor: true },
-		});
-	}
-	// A runner's shadow comparison is scored by Clef only.
-	expect(
-		await client(context).chooseTool({
-			title: "Implement an example",
-			workItemId: "scorecard-work",
-			workKind: "coding",
-			tools,
-			model: "typesafe/jev",
-			shadow: true,
-		}),
-	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(23);
-	expect(
-		decisions.find(({ id }) => id === disabledJev.decisionId),
-	).toMatchObject({
-		offered: [],
-		detail: { jev: { called: false, shortlist: [] } },
-	});
-	expect(decisions.find(({ id }) => id === priced.decisionId)).toMatchObject({
-		detail: { shadow: true, scoring: priced.scoring },
-	});
-	expect(decisions.find(({ id }) => id === routine.decisionId)).toMatchObject({
+	expect(decisions.find(({ id }) => id === measured.decisionId)).toMatchObject({
 		decider: "Clef",
 		workVersion: 7,
+		reason: measured.reason,
 		detail: {
 			afterAttemptId: "previous-attempt",
-			chosenKey: routine.chosenKey,
-			selectedModel: "codex/example",
-			scoring: routine.scoring,
+			chosenKey: measured.chosenKey,
+			scoring: measured.scoring,
 		},
 	});
-	expect(decisions).toEqual(
-		expect.arrayContaining([
-			expect.objectContaining({
-				workItemId: "routine-7",
-				reason: expect.stringContaining(
-					"Clef explored thread-host codex/example",
-				),
-			}),
-			expect.objectContaining({
-				workItemId: "scorecard-work",
-				mode: "quality",
-				modeSource: "work_item",
-				executor: "thread-host",
-				reason: expect.stringContaining(
-					"exact harness, provider and model, 6 pooled attempts",
-				),
-			}),
-			expect.objectContaining({
-				workItemId: "high-risk-work",
-				workTitle: "Risky task",
-				mode: "adaptive",
-				modeSource: "default",
-			}),
-			expect.objectContaining({
-				status: "unavailable",
-				model: "clef/score-v1",
-				reason: expect.stringContaining("No recorded outcomes"),
-			}),
-			// The reviewer rung leaves Jev nothing to weigh, so the record
-			// shows an empty shortlist rather than the runner's menu.
-			expect.objectContaining({
-				status: "unavailable",
-				model: "typesafe/jev",
-				reason: expect.stringContaining("Reviewer rung"),
-				offered: [],
-				detail: expect.objectContaining({
-					jev: { called: false, shortlist: [] },
-				}),
-			}),
-			expect.objectContaining({
-				status: "unavailable",
-				model: "clef/score-v1",
-				reason: expect.stringContaining("Owner rung"),
-			}),
-			expect.objectContaining({
-				status: "ok",
-				model: "clef/score-v1",
-				detail: expect.objectContaining({ stepUp: true }),
-			}),
-			expect.objectContaining({
-				status: "ok",
-				model: "clef/score-v1",
-				detail: expect.objectContaining({ shadow: true }),
-			}),
-			expect.objectContaining({
-				status: "ok",
-				model: "typesafe/jev",
-				decider: "Jev",
-				offered: ["thread-host"],
-				detail: expect.objectContaining({
-					probabilities: { "thread-host.claudeAgent.1": 1 },
-					jev: {
-						called: true,
-						shortlist: [
-							{
-								key: "thread-host.claudeAgent.1",
-								executor: "thread-host",
-								model: "claudeAgent/frontier",
-								effort: "high",
-							},
-						],
-					},
-				}),
-				reason: expect.stringContaining(
-					"Success evidence: exact harness, provider and model",
-				),
-			}),
-		]),
-	);
+	for (const { reason } of decisions)
+		expect(reason).not.toMatch(/\bbar\b|rung|explor/i);
 });

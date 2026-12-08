@@ -1,6 +1,5 @@
 import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
@@ -1519,18 +1518,6 @@ export function withDiscoveredDirectRoutes(
 	};
 }
 
-/**
- * Routes the policy reserves for critical Work. Important and critical Work
- * runs only on these when routes come from the whole pool.
- */
-export function frontierRouteKeys(policy: RoutingPolicy, now = Date.now()) {
-	return new Set(
-		ruleFor({ risk: "critical", priority: "urgent" }, policy, now).routes.map(
-			routeKey,
-		),
-	);
-}
-
 export interface StatedReset {
 	/** The time the tool's own limit message names, if any. */
 	at: number | undefined;
@@ -1583,12 +1570,6 @@ export function statedResetAt(
 	now = Date.now(),
 ): number | undefined {
 	return statedReset(message, now).at;
-}
-
-/** A stable 0..1 bucket for one Work item, so every runner agrees on the draw. */
-export function explorationBucket(id: string, salt: string): number {
-	const digest = createHash("sha256").update(`${salt}:${id}`).digest();
-	return digest.readUInt32BE(0) / 0x1_0000_0000;
 }
 
 const routingTiers = routingTierSchema.options;
@@ -1644,7 +1625,7 @@ function routingProviderCapacity(
 export function routeLocalWork(
 	work: RoutingWork & {
 		executor: string;
-		/** Work item id; makes the fair-test draw stable across runners. */
+		/** Work item id for model pins. */
 		id?: string;
 		/**
 		 * The exact executor+model the Work's dispatch plan requires. A
@@ -1658,7 +1639,6 @@ export function routeLocalWork(
 	budgets: ExecutorBudgets,
 	now = Date.now(),
 	options?: {
-		explore?: boolean;
 		modelChoice?: RunnerModelChoice;
 		paceFallbackMenu?: readonly RunnerModelChoice[];
 		picks?: Partial<Record<LocalExecutor, number>>;
@@ -2283,20 +2263,6 @@ export function routeLocalWork(
 		preference = candidates.find(
 			({ creditPace }) => creditPace?.ahead === false,
 		);
-	// Fair test routing: a configurable share of comparable low and medium
-	// risk tasks goes to a different eligible agent than the rules' top pick,
-	// recorded as an exploration choice. The draw is a stable hash of the Work
-	// id so every runner on the Mac agrees on it. Never on high or critical
-	// risk, and never when the task names or pins one agent.
-	const share = policy.explorationShare ?? 0.15;
-	const explorable =
-		!tiered &&
-		options?.explore !== false &&
-		work.executor === "any-local" &&
-		(work.risk === "low" || work.risk === "medium") &&
-		candidates.length > 1 &&
-		share > 0 &&
-		!!work.id;
 	const providers =
 		tiered && !preference
 			? [...new Set(candidates.flatMap(({ provider }) => provider ?? []))]
@@ -2354,11 +2320,6 @@ export function routeLocalWork(
 						),
 					)
 				: undefined;
-	const explored =
-		!preferCreditPace &&
-		!balance?.weighted &&
-		explorable &&
-		explorationBucket(work.id!, "explore") < share;
 	const pick =
 		preference ??
 		(balance?.weighted
@@ -2368,14 +2329,7 @@ export function routeLocalWork(
 							? (candidate.provider ?? candidate.route.executor)
 							: candidate.route.executor) === balance.executor,
 				)!
-			: explored
-				? candidates[
-						1 +
-							Math.floor(
-								explorationBucket(work.id!, "pick") * (candidates.length - 1),
-							)
-					]!
-				: candidates[0]!);
+			: candidates[0]!);
 	const { route, skipped, model, headroom, pace, creditPace } = pick;
 	const pacingReason =
 		pick.reduced && pace
@@ -2398,14 +2352,6 @@ export function routeLocalWork(
 		difficulty,
 		balance,
 		reason: `${route.tier ?? difficulty} task; ${preferCreditPace ? "Selected a route within its startup-credit pace." : preference ? "Work model preference available." : (balance?.reason ?? (tiered ? "Configured route selected." : "Assigned tool or model retained."))}${pacingReason}`,
-		...(explored
-			? {
-					exploration: {
-						share,
-						topPick: candidates[0]!.route.executor,
-					},
-				}
-			: {}),
 		...(pick.paceFallbackChoice
 			? { paceFallbackChoice: pick.paceFallbackChoice }
 			: {}),

@@ -114,7 +114,6 @@ import { unpushedLaneCommits } from "./lane-unpushed";
 import * as executorProbe from "./lane-executor-probe";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
-import { scoreRoutingChoices } from "@tedix/api-contract/utils/routing-score";
 
 const projectId = "11111111-1111-4111-8111-111111111111";
 const dirs: string[] = [];
@@ -3958,7 +3957,12 @@ describe("dispatcher admission", () => {
 					provider: "test-provider",
 					model: "test-model",
 				},
-				clef: null,
+				clef: expect.objectContaining({
+					decider: "Clef",
+					executor: "codex",
+					reason: "Fixture decision",
+					workVersion: 2,
+				}),
 				policyRevision: null,
 				headroom: null,
 			},
@@ -3996,7 +4000,14 @@ describe("dispatcher admission", () => {
 			rule: expect.any(String),
 			executor: "codex",
 			model: expect.any(String),
-			clef: choice,
+			clef: {
+				workVersion: choice.workVersion,
+				status: "ok",
+				executor: "codex",
+				model: "clef/score-v1",
+				confidence: 1,
+				reason: "Fixture decision",
+			},
 		};
 		expect(starts[0]!.input).toMatchObject({ metadata: { routing } });
 		expect(starts[0]!.env.TEDIX_AGENT_SESSION).toMatch(/^codex:33333333/);
@@ -7073,7 +7084,6 @@ describe("dispatcher admission", () => {
 		} as const;
 		const menu = [general, mechanical, backup];
 		const policy = structuredClone(testRoutingPolicy);
-		policy.explorationShare = 0;
 		policy.tools = { "thread-host": { strengths: "Coding", menu } };
 		for (const rule of policy.rules)
 			rule.routes = menu.map(({ model, difficulty }) => ({
@@ -7132,7 +7142,7 @@ describe("dispatcher admission", () => {
 		const clock = spyOn(Date, "now").mockReturnValue(now);
 		try {
 			await dispatcher["chooseTool"](work);
-			expect(offered).toEqual([[{ ...mechanical, frontier: false }, backup]]);
+			expect(offered).toEqual([[mechanical, backup]]);
 			expect(dispatcher["routeWithPick"](work, policy)).toMatchObject({
 				pick: { model: mechanical.model, decider: "Clef" },
 				route: {
@@ -7157,10 +7167,7 @@ describe("dispatcher admission", () => {
 			highPriority.priority = "high";
 			await dispatcher["chooseTool"](highPriority);
 			expect(offered).toEqual(
-				Array.from({ length: 2 }, () => [
-					{ ...mechanical, frontier: false },
-					backup,
-				]),
+				Array.from({ length: 2 }, () => [mechanical, backup]),
 			);
 			expect(
 				dispatcher["routeWithPick"](highPriority, policy).pick?.model,
@@ -7174,17 +7181,15 @@ describe("dispatcher admission", () => {
 	});
 
 	it.each(["shadow", "all"] as const)(
-		"offers Clef routes from every rule in %s mode, with frontier eligibility marked",
+		"offers Clef routes from every rule in %s mode",
 		async (mode) => {
 			const f = fixture({ executor: "thread-host" });
 			const [routine, important] = f.items;
-			important!.priority = "high";
 			const route = (model: string) => ({
 				executor: "thread-host" as const,
 				model: `claudeAgent/${model}`,
 			});
 			const policy = structuredClone(testRoutingPolicy);
-			policy.explorationShare = 0;
 			policy.routeOffer = mode;
 			policy.rules = [
 				{
@@ -7210,7 +7215,6 @@ describe("dispatcher admission", () => {
 				},
 			];
 			const asked: Array<{ shadow: boolean; models: string[] }> = [];
-			const allFrontiers: string[][] = [];
 			const receipts: unknown[] = [];
 			const cli = f.deps.cli!;
 			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
@@ -7223,20 +7227,13 @@ describe("dispatcher admission", () => {
 					(choice: { model: string }) => choice.model,
 				);
 				asked.push({ shadow: input.shadow === true, models });
-				const frontier = input.tools[0].menu
-					.filter((choice: { frontier: boolean }) => choice.frontier)
-					.map((choice: { model: string }) => choice.model);
-				if (models.length > 1) allFrontiers.push(frontier);
 				return {
 					status: "ok",
 					executor: "thread-host",
 					model: "clef/score-v1",
-					selectedModel:
-						input.priority === "high"
-							? frontier[0]
-							: models.includes("claudeAgent/light")
-								? "claudeAgent/light"
-								: models[0],
+					selectedModel: models.includes("claudeAgent/light")
+						? "claudeAgent/light"
+						: models[0],
 					effort: null,
 					selectionConfidence: 0.9,
 					latencyMs: 1,
@@ -7259,10 +7256,6 @@ describe("dispatcher admission", () => {
 			const all = ["standard", "strong", "light"].map(
 				(m) => `claudeAgent/${m}`,
 			);
-			expect(allFrontiers).toEqual([
-				["claudeAgent/strong"],
-				["claudeAgent/strong"],
-			]);
 			if (mode === "all") {
 				expect(asked).toEqual([
 					{ shadow: false, models: all },
@@ -7298,7 +7291,7 @@ describe("dispatcher admission", () => {
 				expect.objectContaining({
 					shadow: expect.objectContaining({
 						choices: 3,
-						selected: expect.objectContaining({ model: "claudeAgent/strong" }),
+						selected: expect.objectContaining({ model: "claudeAgent/light" }),
 					}),
 				}),
 			]);
@@ -7316,7 +7309,6 @@ describe("dispatcher admission", () => {
 			frontier: true,
 		}));
 		const policy = structuredClone(testRoutingPolicy);
-		policy.explorationShare = 0;
 		policy.tools = { "thread-host": { strengths: "Coding", menu } };
 		for (const rule of policy.rules)
 			rule.routes = menu.map(({ model, difficulty }) => ({
@@ -7444,38 +7436,16 @@ describe("dispatcher admission", () => {
 	});
 
 	it.each([
-		["uses a low-confidence Clef choice", ["valid"], ["clef"], "Clef"],
-		[
-			"asks Jev after a Clef timeout",
-			["timeout", "valid"],
-			["clef", "typesafe/jev"],
-			"Jev",
-		],
+		["uses a low-confidence Clef choice", ["valid"], 1, "Clef"],
 		[
 			"re-asks Clef once after an off-menu pick",
 			["off-menu", "valid"],
-			["clef", "clef"],
+			2,
 			"Clef",
 		],
-		[
-			"waits after two off-menu picks",
-			["off-menu", "off-menu", "timeout", "timeout"],
-			["clef", "clef", "typesafe/jev", "step-up"],
-			null,
-		],
-		[
-			"steps up when neither decider answers",
-			["timeout", "timeout", "valid"],
-			["clef", "typesafe/jev", "step-up"],
-			"Clef",
-		],
-		[
-			"re-asks Jev once when it answers off-menu",
-			["timeout", "off-menu", "valid"],
-			["clef", "typesafe/jev", "typesafe/jev"],
-			"Jev",
-		],
-	] as const)("%s", async (_name, replies, deciders, decider) => {
+		["waits after two off-menu picks", ["off-menu", "off-menu"], 2, null],
+		["waits without asking Jev when Clef is unavailable", ["timeout"], 1, null],
+	] as const)("%s", async (_name, replies, calls, decider) => {
 		const { restart, deps, items, events, dir, config } = fixture();
 		const routing = join(dir, "routing.json");
 		writeFileSync(
@@ -7493,8 +7463,7 @@ describe("dispatcher admission", () => {
 		config.routingConfig = routing;
 		items.splice(1);
 		const base = deps.cli!;
-		const asked: Array<{ model?: string; stepUp?: boolean; tools: unknown[] }> =
-			[];
+		const asked: Array<{ model?: string; tools: unknown[] }> = [];
 		let keepUnavailable = false;
 		let failedNotes = 0;
 		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
@@ -7536,11 +7505,8 @@ describe("dispatcher admission", () => {
 		};
 		const dispatcher = restart();
 		await dispatcher.tick();
-		expect(
-			asked.map((input) =>
-				input.stepUp ? "step-up" : (input.model ?? "clef"),
-			),
-		).toEqual([...deciders]);
+		expect(asked).toHaveLength(calls);
+		for (const request of asked) expect(request.model).toBeUndefined();
 		for (const request of asked) expect(request.tools).toEqual(asked[0]!.tools);
 		const moves = () =>
 			events.filter(
@@ -7570,10 +7536,10 @@ describe("dispatcher admission", () => {
 				clock.mockReturnValue(start + 60_000);
 				const restarted = restart();
 				await restarted.tick();
-				expect(asked).toHaveLength(deciders.length);
+				expect(asked).toHaveLength(calls);
 				expect(moves()).toHaveLength(0);
 				let elapsed = 0;
-				let expectedCalls = deciders.length;
+				let expectedCalls: number = calls;
 				keepUnavailable = true;
 				for (const minutes of [5, 15, 60]) {
 					elapsed += minutes * 60_000;
@@ -7582,7 +7548,7 @@ describe("dispatcher admission", () => {
 					expect(asked).toHaveLength(expectedCalls);
 					clock.mockReturnValue(start + elapsed);
 					await restarted.tick();
-					expectedCalls += 3;
+					expectedCalls += 1;
 					expect(asked).toHaveLength(expectedCalls);
 				}
 				keepUnavailable = false;
@@ -7616,89 +7582,6 @@ describe("dispatcher admission", () => {
 				clock.mockRestore();
 			}
 		}
-	});
-
-	it("asks the owner once per pass for every task the routing ladder could not route", async () => {
-		const { restart, deps, items, events, dir, config } = fixture();
-		const routing = join(dir, "routing.json");
-		writeFileSync(
-			routing,
-			JSON.stringify({
-				...testRoutingPolicy,
-				decide: "rules",
-				tools: {
-					codex: { strengths: "large multi-file and risky changes" },
-					opencode: { strengths: "small routine edits and docs" },
-				},
-			}),
-		);
-		config.routingConfig = routing;
-		items.splice(2);
-		for (const work of items) work.priority = "high";
-		const base = deps.cli!;
-		let asked = 0;
-		deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-			if (args[5] !== "choose-tool" || shadowChoice(args))
-				return base<T>(args, env);
-			const input = JSON.parse(args.at(-1)!);
-			asked++;
-			return {
-				status: "unavailable",
-				executor: null,
-				confidence: null,
-				model: input.model ?? "clef/score-v1",
-				latencyMs: 1,
-				reason: "below_success_floor",
-				scoring: {
-					importance: "important",
-					bar: 0.85,
-					successValueUsd: 20,
-					frontierFloor: true,
-					explorationShare: 0,
-					chosen: null,
-					fallback: "below_success_floor",
-					escalatedFrom: null,
-					rung: "owner",
-					choices: [],
-					summary: `Owner rung: nothing stronger remains for ${input.workItemId}.`,
-				},
-			} as T;
-		};
-		const requests = () =>
-			events.filter((event) => event.verb === "interaction-create");
-		await restart().tick();
-		const firstPass = asked;
-		expect(requests()).toHaveLength(1);
-		expect(requests()[0]!.input).toMatchObject({
-			workItemId: items[0]!.id,
-			requestedFrom: { type: "user", id: "fictional-owner" },
-			subject: "How should 2 important tasks continue?",
-			metadata: {
-				source: "lane-routing-ladder",
-				rung: "owner",
-				workItems: items.map(({ id, version }) => ({ id, version })),
-			},
-		});
-		expect(requests()[0]!.input!.prompt).toContain(
-			`Owner rung: nothing stronger remains for ${items[1]!.id}.`,
-		);
-		expect(
-			events.filter(
-				(event) =>
-					event.verb === "comment" &&
-					event.args[6] === items[1]!.id &&
-					event.args.at(-1)!.includes("owner request fictional-request"),
-			),
-		).toHaveLength(1);
-		const clock = spyOn(Date, "now");
-		try {
-			clock.mockReturnValue(Date.now() + 2 * 60 * 60_000);
-			await restart().tick();
-		} finally {
-			clock.mockRestore();
-		}
-		expect(asked).toBeGreaterThan(firstPass);
-		expect(requests()).toHaveLength(1);
 	});
 
 	it.each(["refused", "held", "pinned"] as const)(
@@ -7881,7 +7764,6 @@ describe("dispatcher admission", () => {
 				config.routingConfig,
 				JSON.stringify({
 					...testRoutingPolicy,
-					explorationShare: 1,
 					tools: { codex: { strengths: "Coding", menu } },
 				}),
 			);
@@ -7956,234 +7838,6 @@ describe("dispatcher admission", () => {
 		},
 	);
 
-	it.each([
-		["reviewer", "independently checked", true],
-		["split", "split what remains", false],
-	] as const)(
-		"runs the %s rung Clef picked and names it on the Attempt",
-		async (rung, brief, raisesReview) => {
-			const { restart, deps, items, events, dir, config, releases, recalls } =
-				fixture();
-			items.splice(1);
-			items[0]!.priority = "high";
-			items[0]!.reviewPolicy = "none";
-			const menu = [{ model: "deep-example", effort: "high", frontier: true }];
-			config.routingConfig = join(dir, "routing.json");
-			writeFileSync(
-				config.routingConfig,
-				JSON.stringify({
-					...testRoutingPolicy,
-					tools: { codex: { strengths: "Coding", menu } },
-				}),
-			);
-			const cli = deps.cli!;
-			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] === "choose-tool" && !shadowChoice(args))
-					return {
-						status: "ok",
-						executor: "codex",
-						model: "clef/score-v1",
-						selectedModel: "deep-example",
-						effort: "high",
-						confidence: 0.4,
-						latencyMs: 1,
-						reason: `${rung} rung summary`,
-						scoring: {
-							importance: "important",
-							bar: 0.85,
-							successValueUsd: 20,
-							frontierFloor: true,
-							explorationShare: 0,
-							chosen: "codex.0",
-							fallback: null,
-							escalatedFrom: null,
-							rung,
-							choices: [],
-							summary: `${rung} rung summary`,
-						},
-					} as T;
-				// Kept out of the Work read: a pick that keeps the assigned tool
-				// launches in the same pass, before any read could return it.
-				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
-					posted.push(args.at(-1)!);
-				return cli<T>(args, env);
-			};
-			const posted: string[] = [];
-			const dispatcher = restart();
-			await dispatcher.tick();
-			await until(() => releases.length === 1);
-			releases[0]!();
-			await dispatcher.drain();
-			const routing = (
-				events.find((event) => event.verb === "start" && event.input)?.input
-					?.metadata as { routing?: Record<string, unknown> } | undefined
-			)?.routing;
-			expect(routing?.rung).toBe(rung);
-			expect(routing?.reviewPolicy).toBe(raisesReview ? "check" : undefined);
-			expect(posted.at(-1)).toContain(`"rung":"${rung}"`);
-			const settle = events.find((event) => event.verb === "settle");
-			expect(settle?.args.includes("--review-policy")).toBe(raisesReview);
-			expect(recalls.at(-1)?.brief).toContain(brief);
-		},
-	);
-
-	it.each([
-		["adaptive", 0.7, 0.1, "fast-example", "fast-example", null],
-		["quality", 0.8, 0.05, "deep-example", "deep-example", null],
-		["economy", 0.9, 0.15, "deep-example", "deep-example", null],
-		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "other runner"],
-		["adaptive", 0.7, 0.1, "deep-example", "deep-example", "this runner"],
-	] as const)(
-		"records %s routing (bar %f, exploration share %f, %s to %s, failed on %s)",
-		async (mode, bar, share, recommended, dispatched, failedOn) => {
-			const { restart, deps, items, events, dir, config, releases, control } =
-				fixture();
-			// This Work buckets at about 7.9%, between Quality and Adaptive.
-			const work = { ...item(25), riskLevel: "low" } as const;
-			items.splice(0, items.length, work);
-			const menu = [
-				{ model: "fast-example", difficulty: "mechanical" },
-				{ model: "deep-example", difficulty: "general" },
-			];
-			const lastFailure = failedOn
-				? { tool: "codex", model: "fast-example", effort: null }
-				: null;
-			if (failedOn === "this runner") {
-				control.history.data = [
-					{
-						id: "old-attempt",
-						outcome: "failed",
-						metadata: { dispatchVersion: work.version },
-					},
-				];
-				writeFileSync(
-					join(dir, `${work.id}-${work.version}.json`),
-					JSON.stringify({
-						itemId: work.id,
-						version: work.version,
-						phase: "settled",
-						outcome: "failed",
-						attemptId: "old-attempt",
-					}),
-				);
-				writeFileSync(
-					join(dir, "tool-choices.state"),
-					JSON.stringify([
-						[
-							`${work.id}:${work.version}`,
-							{
-								executor: "codex",
-								model: "fast-example",
-								effort: null,
-								decider: "Clef",
-								reason: "Previous pick",
-							},
-						],
-					]),
-				);
-			}
-			config.routingConfig = join(dir, "routing.json");
-			writeFileSync(
-				config.routingConfig,
-				JSON.stringify({
-					...testRoutingPolicy,
-					explorationShare: 1,
-					tools: { codex: { strengths: "Coding", menu } },
-				}),
-			);
-			const routingMode = {
-				mode,
-				source: "organization",
-				economySuccessFloor: 0.9,
-			} as const;
-			const choices = menu.map(({ model, difficulty }) => ({
-				key: model,
-				tool: "codex",
-				model,
-				difficulty,
-				effort: null,
-				frontier: false,
-			}));
-			const cli = deps.cli!;
-			deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
-				if (args[5] === "choose-tool" && !shadowChoice(args)) {
-					const scoring = scoreRoutingChoices({
-						choices,
-						similar: choices.map((choice, index) => ({
-							...choice,
-							attempts: 20,
-							weightedAttempts: 20,
-							weightedVerified: index === 0 ? 15 : 20,
-							costMicros: index === 0 ? 2_000_000 : 40_000_000,
-							pricedAttempts: 20,
-						})),
-						sameKind: null,
-						mode: routingMode,
-						lastFailure,
-						risk: work.riskLevel,
-						exploration: failedOn === "this runner" ? { bucket: 0 } : undefined,
-					});
-					return {
-						status: "ok",
-						executor: "codex",
-						model: "clef/score-v1",
-						selectedModel: scoring.chosen,
-						effort: null,
-						selectionConfidence: scoring.choices.find(
-							(choice) => choice.key === scoring.chosen,
-						)?.expectedSuccess,
-						latencyMs: 1,
-						reason: scoring.summary,
-						routingMode,
-						scoring,
-					} as T;
-				}
-				if (args[5] === "comment" && args.at(-1)?.includes("\nRunner choice: "))
-					control.comments.push({
-						body: args.at(-1)!,
-						createdAt: new Date().toISOString(),
-					});
-				return cli<T>(args, env);
-			};
-			const thread = deps.thread!;
-			deps.thread = async (...args) => {
-				const session = await thread(...args);
-				return { ...session, model: args[2] ?? session.model };
-			};
-			const dispatcher = restart();
-			await dispatcher.tick();
-			await until(() => releases.length === 1);
-			releases[0]!();
-			await dispatcher.drain();
-			expect(
-				events.find((event) => event.verb === "start" && event.input)?.input,
-			).toMatchObject({
-				metadata: {
-					routing: {
-						routingMode,
-						configuredModel: dispatched,
-						model: dispatched,
-						...(failedOn === "this runner" && {
-							exploration: { decider: "Clef" },
-						}),
-						clef: {
-							...(failedOn === "this runner"
-								? { afterAttemptId: "old-attempt" }
-								: {}),
-							scoring: {
-								bar,
-								explorationShare: share,
-								chosen: recommended,
-								escalatedFrom: failedOn ? "codex fast-example" : null,
-							},
-							decider: "Clef",
-						},
-					},
-				},
-			});
-		},
-	);
-
 	it.each([false, true])(
 		"uses a valid Clef pick even when capacity balance prefers another tool (scored: %s)",
 		async (scored) => {
@@ -8240,7 +7894,6 @@ describe("dispatcher admission", () => {
 					...(scored && {
 						scoring: {
 							choices: [],
-							explorationShare: 0,
 						},
 						reason:
 							"Expected success 90% for routine Work, $0.20 per attempt, score 1.60.",

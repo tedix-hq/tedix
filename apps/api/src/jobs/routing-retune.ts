@@ -5,7 +5,6 @@ import {
 import {
 	pickByRoutingMode,
 	resolveRoutingMode,
-	ROUTING_MIN_ATTEMPTS,
 	type RoutingCandidate,
 } from "@tedix/api-contract/utils/routing-mode";
 import type { DbQueryClient } from "@tedix/db/query-client";
@@ -28,8 +27,7 @@ import { safeExceptionTopology } from "../lib/safe-log-metadata";
  * weighs the last 30 days of recorded Work Attempt outcomes and rewrites the
  * policy it governs: rule route priors follow the routing mode's measured
  * pick, tools with a measured losing record leave Clef's menu, runner menus
- * shed measured losers, the exploration share rises when evidence is thin and
- * falls when a leader is clear, and the near-limit threshold follows how
+ * shed measured losers, and the near-limit threshold follows how
  * low-headroom attempts actually fared. Every applied revision carries its
  * reasons; a retune chain that measurably hurt the success rate is rolled
  * back to the revision before it.
@@ -49,13 +47,6 @@ const MENU_MIN_ATTEMPTS = 10;
 const MENU_SUCCESS_FLOOR = 0.1;
 /** Never leave Clef fewer than this many tools. */
 const MENU_MIN_TOOLS = 2;
-const EXPLORATION_MIN = 0.05;
-const EXPLORATION_MAX = 0.5;
-const EXPLORATION_STEP = 0.05;
-/** A clear leader suppresses exploration when it leads by this much. */
-const EXPLORATION_LEAD = 0.1;
-/** Total measured attempts needed before a leader counts as established. */
-const EXPLORATION_MIN_ATTEMPTS = 20;
 const NEAR_LIMIT_MIN = 5;
 const NEAR_LIMIT_MAX = 50;
 const NEAR_LIMIT_STEP = 5;
@@ -152,7 +143,7 @@ const percent = (rate: number) => `${Math.round(rate * 100)}%`;
 
 /**
  * The measured choice the routing mode makes for a rule's routes. Only tools
- * meeting {@link ROUTING_MIN_ATTEMPTS} influence the pick; an unmeasured route
+ * with enough measured outcomes influence the pick; an unmeasured route
  * keeps its place.
  */
 export function retuneRuleRoutes(
@@ -214,40 +205,6 @@ export function pruneMenu(
 		});
 	}
 	return remaining;
-}
-
-/** The exploration share that fits the evidence, or the current one. */
-export function retuneExplorationShare(
-	current: number,
-	perTool: ReadonlyMap<string, ToolStats>,
-	changes: RetuneChange[],
-) {
-	const measured = [...perTool.values()].filter(
-		(stats) => stats.attempts >= ROUTING_MIN_ATTEMPTS,
-	);
-	const total = measured.reduce((sum, stats) => sum + stats.attempts, 0);
-	const [best, runnerUp] = [...measured].sort(
-		(a, b) => b.successRate - a.successRate,
-	);
-	if (measured.length < 2 || total < EXPLORATION_MIN_ATTEMPTS) {
-		const next = Math.min(EXPLORATION_MAX, current + EXPLORATION_STEP);
-		if (next === current) return current;
-		changes.push({
-			field: "explorationShare",
-			reason: `raised to ${next}: thin evidence (${total} measured attempts) needs broader coverage`,
-		});
-		return next;
-	}
-	if (best!.successRate - (runnerUp?.successRate ?? 0) >= EXPLORATION_LEAD) {
-		const next = Math.max(EXPLORATION_MIN, current - EXPLORATION_STEP);
-		if (next === current) return current;
-		changes.push({
-			field: "explorationShare",
-			reason: `lowered to ${next}: a leader is established (${percent(best!.successRate)} vs ${percent(runnerUp!.successRate)})`,
-		});
-		return next;
-	}
-	return current;
 }
 
 /** The near-limit threshold that fits how low-headroom attempts fared. */
@@ -522,12 +479,6 @@ async function retuneOrganization(
 		(runner) => runner === "any-local" || runners.includes(runner),
 	);
 
-	const explorationShare = retuneExplorationShare(
-		routing.explorationShare ?? 0.15,
-		perTool,
-		changes,
-	);
-
 	const [below, above] = await Promise.all([
 		summarizeRetuneOutcomes(db, {
 			orgId: organizationId,
@@ -566,7 +517,6 @@ async function retuneOrganization(
 			...routing,
 			rules,
 			tools: nextTools,
-			explorationShare,
 			nearLimitPercent,
 		},
 	};

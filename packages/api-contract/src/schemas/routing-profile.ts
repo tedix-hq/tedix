@@ -1,5 +1,4 @@
 import * as z from "zod";
-import { RoutingImportanceSchema, RoutingModeSchema } from "./routing-mode";
 
 export const RoutingProfileScopeSchema = z.enum([
 	"organization",
@@ -8,48 +7,43 @@ export const RoutingProfileScopeSchema = z.enum([
 ]);
 export type RoutingProfileScope = z.infer<typeof RoutingProfileScopeSchema>;
 
-export const RoutingPrioritySchema = z.enum([
-	"low",
-	"normal",
-	"high",
-	"urgent",
-]);
-export const RoutingRiskSchema = z.enum(["low", "medium", "high", "critical"]);
+/**
+ * One route as an owner names it: the tool, and optionally the model and
+ * effort exactly as the runner offers them. A missing model or effort
+ * matches any.
+ */
+export const RoutingRouteRefSchema = z.strictObject({
+	tool: z.string().trim().min(1).max(64),
+	model: z.string().trim().min(1).max(240).nullable(),
+	effort: z.string().trim().min(1).max(32).nullable(),
+});
+export type RoutingRouteRef = z.infer<typeof RoutingRouteRefSchema>;
 
-const bar = z.number().min(0).max(1);
-const dollars = z.number().min(0).max(100_000);
-const bars = z.record(RoutingImportanceSchema, bar);
+/** Turns a route on or off for Clef. Routes are on unless switched off. */
+export const RoutingRoutePreferenceSchema = RoutingRouteRefSchema.extend({
+	enabled: z.boolean(),
+});
+export type RoutingRoutePreference = z.infer<
+	typeof RoutingRoutePreferenceSchema
+>;
 
+const routes = z.array(RoutingRoutePreferenceSchema).max(64);
+
+/**
+ * What an owner sets for routing: the default route Clef uses while no
+ * route has enough results for this kind of Work, and routes switched on
+ * or off.
+ */
 export const RoutingProfileSchema = z.strictObject({
-	successBars: z.record(RoutingModeSchema, bars),
-	successValuesUsd: z.record(RoutingImportanceSchema, dollars),
-	modeFactors: z.record(RoutingModeSchema, z.number().min(0).max(100)),
-	priorityImportance: z.record(RoutingPrioritySchema, RoutingImportanceSchema),
-	riskImportance: z.record(RoutingRiskSchema, RoutingImportanceSchema),
-	ownerQuestionUsd: dollars,
+	defaultRoute: RoutingRouteRefSchema.nullable(),
+	routes,
 });
 export type RoutingProfile = z.infer<typeof RoutingProfileSchema>;
 
 export const RoutingProfilePatchSchema = z.strictObject({
-	successBars: z
-		.partialRecord(
-			RoutingModeSchema,
-			z.partialRecord(RoutingImportanceSchema, bar),
-		)
-		.optional(),
-	successValuesUsd: z
-		.partialRecord(RoutingImportanceSchema, dollars)
-		.optional(),
-	modeFactors: z
-		.partialRecord(RoutingModeSchema, z.number().min(0).max(100))
-		.optional(),
-	priorityImportance: z
-		.partialRecord(RoutingPrioritySchema, RoutingImportanceSchema)
-		.optional(),
-	riskImportance: z
-		.partialRecord(RoutingRiskSchema, RoutingImportanceSchema)
-		.optional(),
-	ownerQuestionUsd: dollars.optional(),
+	/** null clears an inherited default route. */
+	defaultRoute: RoutingRouteRefSchema.nullable().optional(),
+	routes: routes.optional(),
 });
 export type RoutingProfilePatch = z.infer<typeof RoutingProfilePatchSchema>;
 
@@ -75,21 +69,10 @@ export type SetRoutingProfileInput = z.infer<
 	typeof SetRoutingProfileInputSchema
 >;
 
-export const RoutingProfileFeedbackSchema = z.object({
-	id: z.string(),
-	scope: RoutingProfileScopeSchema,
-	scopeId: z.string(),
-	workItemId: z.string(),
-	reason: z.string(),
-	barPoints: z.number(),
-	successValuePercent: z.number(),
-	createdAt: z.string(),
-});
 export const RoutingProfileStateSchema = z.object({
 	canEdit: z.boolean(),
 	inherited: RoutingProfileSchema,
 	effective: RoutingProfileSchema,
 	patch: RoutingProfilePatchSchema.nullable(),
-	feedback: z.array(RoutingProfileFeedbackSchema),
 });
 export type RoutingProfileState = z.infer<typeof RoutingProfileStateSchema>;

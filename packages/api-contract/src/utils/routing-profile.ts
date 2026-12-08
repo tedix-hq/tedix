@@ -1,103 +1,74 @@
-import type {
-	RoutingProfile,
-	RoutingProfilePatch,
-} from "../schemas/routing-profile";
+import {
+	type RoutingProfile,
+	type RoutingProfilePatch,
+	RoutingProfilePatchSchema,
+	type RoutingRouteRef,
+} from "@tedix/api-contract/schemas/routing-profile";
 
 export const DEFAULT_ROUTING_PROFILE: RoutingProfile = {
-	successBars: {
-		adaptive: { routine: 0.7, important: 0.85, critical: 0.9 },
-		quality: { routine: 0.8, important: 0.9, critical: 0.95 },
-		// Economy also applies the organization's existing minimum.
-		economy: { routine: 0, important: 0.85, critical: 0.9 },
-	},
-	successValuesUsd: { routine: 2, important: 20, critical: 100 },
-	modeFactors: { adaptive: 1, quality: 3, economy: 0.5 },
-	priorityImportance: {
-		low: "routine",
-		normal: "routine",
-		high: "important",
-		urgent: "critical",
-	},
-	riskImportance: {
-		low: "routine",
-		medium: "routine",
-		high: "important",
-		critical: "critical",
-	},
-	ownerQuestionUsd: 0,
+	defaultRoute: null,
+	routes: [],
 };
 
+const sameRef = (a: RoutingRouteRef, b: RoutingRouteRef) =>
+	a.tool === b.tool && a.model === b.model && a.effort === b.effort;
+
+/** A narrower scope's default route replaces the wider one; its route preferences replace the same routes. */
 export function applyRoutingProfilePatch(
 	profile: RoutingProfile,
 	patch: RoutingProfilePatch,
 ): RoutingProfile {
+	const routes = patch.routes ?? [];
 	return {
-		successBars: {
-			adaptive: {
-				...profile.successBars.adaptive,
-				...patch.successBars?.adaptive,
-			},
-			quality: {
-				...profile.successBars.quality,
-				...patch.successBars?.quality,
-			},
-			economy: {
-				...profile.successBars.economy,
-				...patch.successBars?.economy,
-			},
-		},
-		successValuesUsd: {
-			...profile.successValuesUsd,
-			...patch.successValuesUsd,
-		},
-		modeFactors: { ...profile.modeFactors, ...patch.modeFactors },
-		priorityImportance: {
-			...profile.priorityImportance,
-			...patch.priorityImportance,
-		},
-		riskImportance: { ...profile.riskImportance, ...patch.riskImportance },
-		ownerQuestionUsd: patch.ownerQuestionUsd ?? profile.ownerQuestionUsd,
+		defaultRoute:
+			patch.defaultRoute === undefined
+				? profile.defaultRoute
+				: patch.defaultRoute,
+		routes: [
+			...profile.routes.filter(
+				(route) => !routes.some((next) => sameRef(route, next)),
+			),
+			...routes,
+		],
 	};
 }
 
-export function applyRoutingFeedback(
+/**
+ * A stored patch, keeping only the fields profiles still have. Patches
+ * saved before bars and success values were removed keep their default
+ * route and route preferences, if any.
+ */
+export function readStoredRoutingProfilePatch(
+	value: unknown,
+): RoutingProfilePatch | null {
+	if (!value || typeof value !== "object") return null;
+	const { defaultRoute, routes } = value as Record<string, unknown>;
+	const parsed = RoutingProfilePatchSchema.safeParse({ defaultRoute, routes });
+	return parsed.success &&
+		(parsed.data.defaultRoute !== undefined || parsed.data.routes?.length)
+		? parsed.data
+		: null;
+}
+
+/** Whether `ref` names this offered route. A missing model or effort matches any. */
+export function routeRefMatches(
+	ref: RoutingRouteRef,
+	route: { tool: string; model: string | null; effort: string | null },
+) {
+	return (
+		ref.tool === route.tool &&
+		(ref.model === null || ref.model === route.model) &&
+		(ref.effort === null || ref.effort === route.effort)
+	);
+}
+
+/** Routes are on unless the last preference that names them switches them off. */
+export function routeEnabled(
 	profile: RoutingProfile,
-	barPoints: number,
-	successValuePercent: number,
-	economyFloor: number,
-): RoutingProfile {
-	if (!barPoints && !successValuePercent) return profile;
-	const adjustBar = (value: number, floor: number) =>
-		Math.min(1, Math.max(value, floor) + Math.min(10, barPoints) / 100);
-	const adjustValue = (value: number) =>
-		Math.min(
-			100_000,
-			(value * (100 + Math.min(50, successValuePercent))) / 100,
-		);
-	const { adaptive, quality, economy } = profile.successBars;
-	return {
-		...profile,
-		successBars: {
-			adaptive: {
-				routine: adjustBar(adaptive.routine, 0),
-				important: adjustBar(adaptive.important, 0),
-				critical: adjustBar(adaptive.critical, 0),
-			},
-			quality: {
-				routine: adjustBar(quality.routine, 0),
-				important: adjustBar(quality.important, 0),
-				critical: adjustBar(quality.critical, 0),
-			},
-			economy: {
-				routine: adjustBar(economy.routine, economyFloor),
-				important: adjustBar(economy.important, economyFloor),
-				critical: adjustBar(economy.critical, economyFloor),
-			},
-		},
-		successValuesUsd: {
-			routine: adjustValue(profile.successValuesUsd.routine),
-			important: adjustValue(profile.successValuesUsd.important),
-			critical: adjustValue(profile.successValuesUsd.critical),
-		},
-	};
+	route: { tool: string; model: string | null; effort: string | null },
+) {
+	let enabled = true;
+	for (const preference of profile.routes)
+		if (routeRefMatches(preference, route)) enabled = preference.enabled;
+	return enabled;
 }

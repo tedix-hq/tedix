@@ -1,4 +1,3 @@
-import { formatPercent } from "@/lib/format";
 import type {
 	DispatcherHealthReport,
 	ReportedProviderModel,
@@ -660,14 +659,11 @@ export function updateClefDecisionSettings(
 	policy: OrganizationRunnerPolicy,
 	next: {
 		decide?: "clef" | "rules";
-		explorationShare?: number;
 		clefMinConfidence?: number;
 	},
 ): OrganizationRunnerPolicy {
 	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
 	if (next.decide !== undefined) cloned.routing.decide = next.decide;
-	if (next.explorationShare !== undefined)
-		cloned.routing.explorationShare = next.explorationShare;
 	if (next.clefMinConfidence !== undefined)
 		cloned.routing.clefMinConfidence = next.clefMinConfidence;
 	return organizationRunnerPolicySchema.parse(cloned);
@@ -854,13 +850,6 @@ export function diffRunnerPolicies(
 	if (prevDecide !== nextDecide) {
 		lines.push(
 			`Decision mode: ${prevDecide === "clef" ? "Clef" : "Rules only"} → ${nextDecide === "clef" ? "Clef" : "Rules only"}`,
-		);
-	}
-	const prevExplore = previous.routing.explorationShare ?? 0.15;
-	const nextExplore = next.routing.explorationShare ?? 0.15;
-	if (Math.abs(prevExplore - nextExplore) > 0.0001) {
-		lines.push(
-			`Exploration share: ${formatPercent(prevExplore)} → ${formatPercent(nextExplore)}`,
 		);
 	}
 

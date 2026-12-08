@@ -1083,7 +1083,6 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 		routingConfig,
 		JSON.stringify({
 			...testRoutingPolicy,
-			explorationShare: 0,
 			executorDefinitions: {
 				[executor]: {
 					command: [command],

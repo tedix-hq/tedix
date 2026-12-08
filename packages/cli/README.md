@@ -50,31 +50,30 @@ and the runner checks provider health and quota before offering it.
 }
 ```
 
-Clef scores each offered combination from the organization's verified
-outcomes on similar Work (succeeded and not redone later, with the last 7 days
-counting double): expected success times what success is worth, minus the
-average cost per Attempt. The Work's importance sets the minimum expected
-success, and the routing mode sets how high: routine Work takes the cheapest
-combination that clears it. Mark the strongest entries `"frontier": true`.
-High or urgent priority and high or critical risk Work is offered frontier
-entries only; when no entry is marked, `hard` difficulty entries count as
-frontier. Routine Work whose last Attempt failed moves up one step (higher
-effort or a stronger tier). The task comment names the expected success, the
-bar and the cost Clef weighed.
+Clef picks the offered combination with the best measured success rate on
+the same kind of Work over the last 30 days, counting the organization's
+results from every runner (succeeded and not redone later). Only combinations
+with at least 5 results are compared, and the cheaper one wins a tie. Until
+some combination has 5 results, Clef uses the default route from the routing
+profile in Tedix OS (**Settings → Routing**), or the first offered combination
+when no default route is set or it cannot run now. The routing profile can
+also switch combinations off. Checks are measured on earlier checks only.
+Every pick records one reason, for example "best measured: codex gpt-6.2-sol
+medium, 82% of 40 similar results" or "default route: codex gpt-6.2-sol
+medium, fewer than 5 results on every route".
 
 Set `routeOffer` in the routing policy to choose which routes Clef sees.
 With `"all"`, Clef sees every configured route that can run now, meaning the
 tool is signed in, has a free slot and still has allowance. Tags, size and
-risk only affect scoring. Important and critical Work still sees only the
-routes that the rule for critical Work lists, and a route keeps the limits
-from the rule that matches the Work. With `"rules"`, Clef sees only the first
+risk do not limit the offer, and a route keeps the limits from the rule that
+matches the Work. With `"rules"`, Clef sees only the first
 matching rule's routes. The default, `"shadow"`, picks from the rule's routes.
 It also asks Clef what it would pick from all routes and adds that answer
 under `shadow` in the "Runner choice" comment, so you can compare the two
-before you switch. If no measured choice clears the success floor, Clef takes the best-scored measured choice and records
-that it missed the floor. If Clef cannot pick, the runner asks Jev. An off-menu
-answer gets one retry with the same menu. If the runner still has no eligible
-pick, Work waits for a later pass. The task note and Attempt identify the decider.
+before you switch. An off-menu answer gets one retry with the same menu. If
+the runner still has no eligible pick, Work waits for a later pass. The runner
+never asks Jev on its own; a person can ask Jev through `work choose-tool`
+with `"model": "typesafe/jev"`. The task note and Attempt identify the decider.
 
 ### Startup credits
 
@@ -95,7 +94,7 @@ expiry. The runner divides the balance by the days left and compares that
 daily target with the cost recorded for the provider's settled Attempts on
 this runner in the past 24 hours. With no recorded costs, the route has no
 pace estimate. Rules favor an eligible route within pace over one ahead of
-pace; Clef weighs pace alongside its other scoring inputs. A route with an
+pace. A route with an
 expired or zero balance is unavailable. Weekly subscription limits still apply
 independently.
 
@@ -917,9 +916,9 @@ Use `tedix lane routing --routing-config <file>` to check the definition, then
 use it in an `any-local` runner or with `tedix lane serve --executor local-review
 --routing-config <file>`.
 
-Add tools to the routing file to describe their strengths to Clef and Jev.
+Add tools to the routing file to describe their strengths to Jev.
 The runner reuses an eligible pick for the task revision until an Attempt
-fails. Clef scores routes from recorded outcomes as described under
+fails. Clef picks routes from recorded outcomes as described under
 [Runner model menus](#runner-model-menus); the strengths are shown with the
 tool:
 
@@ -934,9 +933,9 @@ tool:
 }
 ```
 
-The task gets a comment such as "Clef chose OpenCode, 91% likely: opencode:
-expected success 91% (12 attempts on similar Work) clears the 70% bar for
-routine Work; $0.20 per attempt", and moves to that tool when it differs.
+The task gets a comment such as "Clef chose OpenCode, 92% likely: best
+measured: opencode example/small, 92% of 12 similar results", and moves to
+that tool when it differs.
 `metadata.onlyExecutor` keeps the current tool on the menu by itself.
 
 When a runner's own tool cannot take Work for 5 minutes (out of credits or at

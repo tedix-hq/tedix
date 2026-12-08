@@ -2,19 +2,13 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	RoutingProfilePatchSchema,
-	RoutingPrioritySchema,
-	RoutingRiskSchema,
 	type RoutingProfileState,
 	type RoutingProfilePatch,
 	type RoutingProfileScope,
 	type RoutingProfileTarget,
+	type RoutingRouteRef,
 	type SetRoutingProfileInput,
 } from "@tedix/api-contract/schemas/routing-profile";
-import {
-	RoutingImportanceSchema,
-	RoutingModeSchema,
-} from "@tedix/api-contract/schemas/routing-mode";
-import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
@@ -32,28 +26,20 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
 import { osQuery } from "@/lib/os-query-options";
-import { absoluteTime } from "@/lib/time";
 
 const SCOPES = [
 	{ value: "organization", label: "Organization" },
 	{ value: "project", label: "Project" },
 	{ value: "owner", label: "Work owner" },
 ] as const;
-const MODES = RoutingModeSchema.options;
-const IMPORTANCE = RoutingImportanceSchema.options;
-const PRIORITIES = RoutingPrioritySchema.options;
-const RISKS = RoutingRiskSchema.options;
-const title = (value: string) => value[0]?.toUpperCase() + value.slice(1);
-const inputs = <Key extends string, Value>(
-	keys: readonly Key[],
-	read: (key: Key) => Value | undefined,
-) =>
-	Object.fromEntries(
-		keys.flatMap((key) => {
-			const value = read(key);
-			return value === undefined ? [] : [[key, value]];
-		}),
-	);
+const routeName = (route: RoutingRouteRef | null) =>
+	route
+		? [
+				route.tool,
+				route.model ?? "any model",
+				route.effort ?? "any effort",
+			].join(" · ")
+		: "None (first offered route)";
 
 export function RoutingProfilePanel() {
 	const [scope, setScope] = useState<RoutingProfileScope>("organization");
@@ -67,9 +53,10 @@ export function RoutingProfilePanel() {
 				<SectionHeading>
 					<SectionTitle>Routing profile</SectionTitle>
 					<SectionDescription>
-						Clef uses these values to weigh success, spending and interruptions.
-						Work owner overrides take precedence over project and organization
-						values.
+						Clef picks the route with the best measured success rate on this
+						kind of Work. Until some route has 5 results, it uses the default
+						route. Routes switched off are never picked. Work owner settings
+						take precedence over project and organization settings.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -165,37 +152,18 @@ function ProfileEditor({ target }: { target: RoutingProfileTarget }) {
 				busy={save.isPending}
 				onSave={(patch) => save.mutate({ ...target, patch })}
 			/>
-			{data.feedback.length > 0 && (
-				<div className="grid gap-2">
-					<Text role="label" weight="medium">
-						Recent owner feedback
-					</Text>
-					<Text role="caption" tone="secondary">
-						Each reversal adds one percentage point to success minimums and 5%
-						to success values, up to 10 points and 50% per scope. Saving or
-						resetting the profile starts learning again for that scope.
-					</Text>
-					<ul className="grid gap-2">
-						{data.feedback.map((row) => (
-							<li key={row.id}>
-								<Text as="p">{row.reason}</Text>
-								<Text as="p" role="caption" tone="secondary">
-									{absoluteTime(row.createdAt)} ·{" "}
-									<a
-										className="underline"
-										href={`/work/items/${encodeURIComponent(row.workItemId)}`}
-									>
-										Open Work
-									</a>
-								</Text>
-							</li>
-						))}
-					</ul>
-				</div>
-			)}
 		</>
 	);
 }
+
+type RouteRow = {
+	tool: string;
+	model: string;
+	effort: string;
+	enabled: boolean;
+};
+const text = (value: string | null) => value ?? "";
+const optional = (value: string) => value.trim() || null;
 
 function ProfileFields({
 	data,
@@ -208,254 +176,177 @@ function ProfileFields({
 }) {
 	const { patch, inherited, effective, canEdit } = data;
 	const [error, setError] = useState<string>();
+	const [defaultRoute, setDefaultRoute] = useState({
+		tool: text(patch?.defaultRoute?.tool ?? null),
+		model: text(patch?.defaultRoute?.model ?? null),
+		effort: text(patch?.defaultRoute?.effort ?? null),
+	});
+	const [routes, setRoutes] = useState<RouteRow[]>(
+		(patch?.routes ?? []).map((route) => ({
+			tool: route.tool,
+			model: text(route.model),
+			effort: text(route.effort),
+			enabled: route.enabled,
+		})),
+	);
+	const updateRoute = (index: number, next: Partial<RouteRow>) =>
+		setRoutes((rows) =>
+			rows.map((row, at) => (at === index ? { ...row, ...next } : row)),
+		);
+	if (!canEdit)
+		return (
+			<div className="grid gap-2">
+				<Text as="p">Default route: {routeName(effective.defaultRoute)}</Text>
+				{effective.routes.map((route) => (
+					<Text as="p" key={routeName(route)}>
+						{routeName(route)}: {route.enabled ? "on" : "off"}
+					</Text>
+				))}
+			</div>
+		);
 	return (
 		<SettingsForm
 			className="grid gap-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				const values = new FormData(event.currentTarget);
-				const value = (key: string) => {
-					const raw = String(values.get(key) ?? "").trim();
-					return raw && raw !== "inherit" ? raw : undefined;
-				};
-				const number = (key: string, scale = 1) => {
-					const raw = value(key);
-					return raw === undefined ? undefined : Number(raw) / scale;
-				};
 				const parsed = RoutingProfilePatchSchema.safeParse({
-					successBars: inputs(MODES, (mode) =>
-						inputs(IMPORTANCE, (level) => number(`${mode}.${level}`, 100)),
-					),
-					successValuesUsd: inputs(IMPORTANCE, (level) =>
-						number(`value.${level}`),
-					),
-					modeFactors: inputs(MODES, (mode) => number(`factor.${mode}`)),
-					priorityImportance: inputs(PRIORITIES, (priority) =>
-						value(`priority.${priority}`),
-					),
-					riskImportance: inputs(RISKS, (risk) => value(`risk.${risk}`)),
-					ownerQuestionUsd: number("question"),
+					...(defaultRoute.tool.trim() && {
+						defaultRoute: {
+							tool: defaultRoute.tool.trim(),
+							model: optional(defaultRoute.model),
+							effort: optional(defaultRoute.effort),
+						},
+					}),
+					...(routes.length && {
+						routes: routes.map((route) => ({
+							tool: route.tool.trim(),
+							model: optional(route.model),
+							effort: optional(route.effort),
+							enabled: route.enabled,
+						})),
+					}),
 				});
 				if (!parsed.success) {
-					setError(
-						"Check that percentages, dollar amounts and multipliers are in range.",
-					);
+					setError("Every route needs a tool name.");
 					return;
 				}
 				setError(undefined);
-				onSave(parsed.data);
+				onSave(
+					parsed.data.defaultRoute || parsed.data.routes ? parsed.data : null,
+				);
 			}}
 		>
-			{canEdit && (
+			<fieldset className="grid gap-2">
+				<legend className="mb-2">
+					<Text role="label" weight="medium">
+						Default route
+					</Text>
+				</legend>
 				<Text role="caption" tone="secondary">
-					Leave a field empty to inherit its value. This editor shows the
-					organization as the base for a Work owner. On a task with a project
-					profile, its values also apply where the owner leaves fields empty.
+					Leave the tool empty to use {routeName(inherited.defaultRoute)}. Leave
+					the model or effort empty to match any.
 				</Text>
-			)}
-			<ProfileFieldsGroup label="Minimum success rate (%)">
-				{MODES.flatMap((mode) =>
-					IMPORTANCE.map((level) => (
-						<NumberField
-							key={`${mode}.${level}`}
-							name={`${mode}.${level}`}
-							label={`${ROUTING_MODE_LABELS[mode]} · ${title(level)}`}
-							value={patch?.successBars?.[mode]?.[level]}
-							inherited={inherited.successBars[mode][level]}
-							effective={effective.successBars[mode][level]}
-							scale={100}
-							max={100}
-							canEdit={canEdit}
+				<div className="grid gap-3 sm:grid-cols-3">
+					{(["tool", "model", "effort"] as const).map((field) => (
+						<Input
+							key={field}
+							label={field[0]!.toUpperCase() + field.slice(1)}
+							value={defaultRoute[field]}
+							onChange={(event) =>
+								setDefaultRoute((route) => ({
+									...route,
+									[field]: event.target.value,
+								}))
+							}
 						/>
-					)),
-				)}
-			</ProfileFieldsGroup>
-			<Text role="caption" tone="secondary">
-				Economy also honors the organization’s Economy minimum.
-			</Text>
-			<ProfileFieldsGroup label="Value of one success (USD)">
-				{IMPORTANCE.map((level) => (
-					<NumberField
-						key={level}
-						name={`value.${level}`}
-						label={title(level)}
-						value={patch?.successValuesUsd?.[level]}
-						inherited={inherited.successValuesUsd[level]}
-						effective={effective.successValuesUsd[level]}
-						max={100_000}
-						canEdit={canEdit}
-					/>
+					))}
+				</div>
+			</fieldset>
+			<fieldset className="grid gap-2">
+				<legend className="mb-2">
+					<Text role="label" weight="medium">
+						Routes switched on or off
+					</Text>
+				</legend>
+				<Text role="caption" tone="secondary">
+					Routes are on unless switched off here.
+					{inherited.routes.some((route) => !route.enabled) &&
+						` Already off: ${inherited.routes
+							.filter((route) => !route.enabled)
+							.map(routeName)
+							.join(", ")}.`}
+				</Text>
+				{routes.map((route, index) => (
+					<div
+						// biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity until saved
+						key={index}
+						className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]"
+					>
+						{(["tool", "model", "effort"] as const).map((field) => (
+							<Input
+								key={field}
+								label={field[0]!.toUpperCase() + field.slice(1)}
+								value={route[field]}
+								onChange={(event) =>
+									updateRoute(index, { [field]: event.target.value })
+								}
+							/>
+						))}
+						<KumoSelect<"on" | "off">
+							label="Switch"
+							value={route.enabled ? "on" : "off"}
+							items={[
+								{ value: "on", label: "On" },
+								{ value: "off", label: "Off" },
+							]}
+							onValueChange={(next) =>
+								next && updateRoute(index, { enabled: next === "on" })
+							}
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							onClick={() =>
+								setRoutes((rows) => rows.filter((_, at) => at !== index))
+							}
+						>
+							Remove
+						</Button>
+					</div>
 				))}
-			</ProfileFieldsGroup>
-			<ProfileFieldsGroup label="Success value multiplier">
-				{MODES.map((mode) => (
-					<NumberField
-						key={mode}
-						name={`factor.${mode}`}
-						label={ROUTING_MODE_LABELS[mode]}
-						value={patch?.modeFactors?.[mode]}
-						inherited={inherited.modeFactors[mode]}
-						effective={effective.modeFactors[mode]}
-						max={100}
-						canEdit={canEdit}
-					/>
-				))}
-			</ProfileFieldsGroup>
-			<ProfileFieldsGroup label="Importance by priority">
-				{PRIORITIES.map((priority) => (
-					<ImportanceField
-						key={priority}
-						name={`priority.${priority}`}
-						label={title(priority)}
-						value={patch?.priorityImportance?.[priority]}
-						inherited={inherited.priorityImportance[priority]}
-						canEdit={canEdit}
-					/>
-				))}
-			</ProfileFieldsGroup>
-			<ProfileFieldsGroup label="Importance by risk">
-				{RISKS.map((risk) => (
-					<ImportanceField
-						key={risk}
-						name={`risk.${risk}`}
-						label={title(risk)}
-						value={patch?.riskImportance?.[risk]}
-						inherited={inherited.riskImportance[risk]}
-						canEdit={canEdit}
-					/>
-				))}
-			</ProfileFieldsGroup>
-			<div className="max-w-64">
-				<NumberField
-					name="question"
-					label="Cost of one owner question (USD)"
-					value={patch?.ownerQuestionUsd}
-					inherited={inherited.ownerQuestionUsd}
-					effective={effective.ownerQuestionUsd}
-					max={100_000}
-					canEdit={canEdit}
-				/>
-			</div>
+				<div>
+					<Button
+						type="button"
+						variant="outline"
+						onClick={() =>
+							setRoutes((rows) => [
+								...rows,
+								{ tool: "", model: "", effort: "", enabled: false },
+							])
+						}
+					>
+						Add route
+					</Button>
+				</div>
+			</fieldset>
 			{error && (
 				<Text as="p" role="caption">
 					{error}
 				</Text>
 			)}
-			{canEdit && (
-				<div className="flex flex-wrap gap-2">
-					<Button type="submit" disabled={busy}>
-						Save profile
-					</Button>
-					<Button
-						type="button"
-						variant="outline"
-						disabled={busy || (!patch && !data.feedback.length)}
-						onClick={() => onSave(null)}
-					>
-						Reset profile
-					</Button>
-				</div>
-			)}
+			<div className="flex flex-wrap gap-2">
+				<Button type="submit" disabled={busy}>
+					Save profile
+				</Button>
+				<Button
+					type="button"
+					variant="outline"
+					disabled={busy || !patch}
+					onClick={() => onSave(null)}
+				>
+					Reset profile
+				</Button>
+			</div>
 		</SettingsForm>
-	);
-}
-
-function ProfileFieldsGroup({
-	label,
-	children,
-}: {
-	label: string;
-	children: React.ReactNode;
-}) {
-	return (
-		<fieldset className="grid gap-2">
-			<legend className="mb-2">
-				<Text role="label" weight="medium">
-					{label}
-				</Text>
-			</legend>
-			<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
-		</fieldset>
-	);
-}
-
-function NumberField({
-	name,
-	label,
-	value,
-	inherited,
-	effective,
-	max,
-	scale = 1,
-	canEdit,
-}: {
-	name: string;
-	label: string;
-	value?: number;
-	inherited: number;
-	effective: number;
-	max: number;
-	scale?: number;
-	canEdit: boolean;
-}) {
-	const display = (number: number) =>
-		Math.round(number * scale * 10_000) / 10_000;
-	return (
-		<label className="grid gap-1">
-			<Text role="label">{label}</Text>
-			{canEdit ? (
-				<>
-					<Input
-						name={name}
-						aria-label={label}
-						type="number"
-						min={0}
-						max={max}
-						step="any"
-						defaultValue={value === undefined ? "" : display(value)}
-						placeholder={String(display(inherited))}
-					/>
-					{display(effective) !== display(value ?? inherited) && (
-						<Text role="caption" tone="secondary">
-							With learning: {display(effective)}
-						</Text>
-					)}
-				</>
-			) : (
-				<Text>{display(effective)}</Text>
-			)}
-		</label>
-	);
-}
-
-type Importance = (typeof IMPORTANCE)[number];
-function ImportanceField({
-	name,
-	label,
-	value,
-	inherited,
-	canEdit,
-}: {
-	name: string;
-	label: string;
-	value?: Importance;
-	inherited: Importance;
-	canEdit: boolean;
-}) {
-	return canEdit ? (
-		<KumoSelect<Importance | "inherit">
-			label={label}
-			name={name}
-			defaultValue={value ?? "inherit"}
-			items={[
-				{ value: "inherit", label: `Inherit (${title(inherited)})` },
-				...IMPORTANCE.map((level) => ({ value: level, label: title(level) })),
-			]}
-		/>
-	) : (
-		<div>
-			<Text role="label">{label}</Text>
-			<Text as="p">{title(value ?? inherited)}</Text>
-		</div>
 	);
 }

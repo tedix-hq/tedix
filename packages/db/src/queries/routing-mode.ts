@@ -7,11 +7,9 @@ import {
 	desc,
 	eq,
 	getColumns,
-	gt,
 	gte,
 	lt,
 	lte,
-	notExists,
 	or,
 	sql,
 	type SQLWrapper,
@@ -23,7 +21,6 @@ import type { DbQueryClient } from "../query-client";
 import {
 	routingDecisions as d1RoutingDecisions,
 	routingModeSettings,
-	routingProfileFeedback,
 	routingProfiles,
 	type RoutingDecisionRow,
 	type RoutingModeSettingRow,
@@ -91,11 +88,6 @@ export async function upsertRoutingModeSetting(
 		mode: Mode;
 		economySuccessFloor?: number | null;
 		label?: string | null;
-		ownerOverride?: {
-			priorMode: Mode;
-			projectId: string | null;
-			ownerId: string | null;
-		};
 		updatedBy: string | null;
 		now: string;
 	},
@@ -110,7 +102,7 @@ export async function upsertRoutingModeSetting(
 			: {}),
 	};
 	const settings = coreTable(db, routingModeSettings);
-	const write = db
+	await db
 		.insert(settings)
 		.values({
 			organizationId: params.organizationId,
@@ -122,42 +114,6 @@ export async function upsertRoutingModeSetting(
 			target: [settings.organizationId, settings.scope, settings.scopeId],
 			set: values,
 		});
-	const override = params.ownerOverride;
-	if (
-		params.scope !== "work_item" ||
-		!override ||
-		override.priorMode === params.mode
-	) {
-		await write;
-		return;
-	}
-	const feedback = coreTable(db, routingProfileFeedback);
-	const { scope, scopeId } = routingProfileScopes(
-		params.organizationId,
-		override.projectId,
-		override.ownerId,
-	).at(-1)!;
-	await db.batch([
-		db.insert(feedback).select(sql`
-			SELECT ${crypto.randomUUID()}, ${params.organizationId}, ${scope}, ${scopeId},
-				${params.scopeId}, ${`Owner changed the Work routing mode from ${override.priorMode} to ${params.mode}`},
-				1, 5, ${params.now}
-			WHERE ${notExists(
-				db
-					.select({ scopeId: settings.scopeId })
-					.from(settings)
-					.where(
-						and(
-							eq(settings.organizationId, params.organizationId),
-							eq(settings.scope, params.scope),
-							eq(settings.scopeId, params.scopeId),
-							eq(settings.mode, params.mode),
-						),
-					),
-			)}
-		`),
-		write,
-	]);
 }
 
 export async function deleteRoutingModeSetting(
@@ -372,20 +328,17 @@ export function routingProfileScopes(
 	];
 }
 
+/** Each scope's stored profile patch, widest first. */
 export async function readRoutingProfileLayers(
 	db: DbQueryClient,
 	organizationId: string,
 	scopes: ProfileScope[],
 ) {
 	const settings = coreTable(db, routingProfiles);
-	const feedback = coreTable(db, routingProfileFeedback);
 	return Promise.all(
 		scopes.map(async (scope) => {
 			const [setting] = await db
-				.select({
-					patch: settings.patch,
-					updatedAt: settings.updatedAt,
-				})
+				.select({ patch: settings.patch })
 				.from(settings)
 				.where(
 					and(
@@ -394,52 +347,9 @@ export async function readRoutingProfileLayers(
 						eq(settings.scopeId, scope.scopeId),
 					),
 				);
-			const changes = await db
-				.select({
-					barPoints: feedback.barPoints,
-					successValuePercent: feedback.successValuePercent,
-				})
-				.from(feedback)
-				.where(
-					and(
-						eq(feedback.organizationId, organizationId),
-						eq(feedback.scope, scope.scope),
-						eq(feedback.scopeId, scope.scopeId),
-						setting ? gt(feedback.createdAt, setting.updatedAt) : undefined,
-					),
-				)
-				.orderBy(desc(feedback.createdAt), desc(feedback.id))
-				.limit(10);
-			return {
-				patch: setting?.patch ?? null,
-				barPoints: changes.reduce((sum, row) => sum + row.barPoints, 0),
-				successValuePercent: changes.reduce(
-					(sum, row) => sum + row.successValuePercent,
-					0,
-				),
-			};
+			return { patch: setting?.patch ?? null };
 		}),
 	);
-}
-
-export async function listRoutingProfileFeedback(
-	db: DbQueryClient,
-	organizationId: string,
-	scope: ProfileScope,
-) {
-	const feedback = coreTable(db, routingProfileFeedback);
-	return db
-		.select()
-		.from(feedback)
-		.where(
-			and(
-				eq(feedback.organizationId, organizationId),
-				eq(feedback.scope, scope.scope),
-				eq(feedback.scopeId, scope.scopeId),
-			),
-		)
-		.orderBy(desc(feedback.createdAt), desc(feedback.id))
-		.limit(20);
 }
 
 export async function saveRoutingProfile(

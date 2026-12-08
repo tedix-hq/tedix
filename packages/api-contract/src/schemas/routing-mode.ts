@@ -157,20 +157,6 @@ export const ResolveRoutingModeInputSchema = z.strictObject({
 	projectId: z.string().trim().min(1).max(128).optional(),
 });
 
-export const RoutingImportanceSchema = z.enum([
-	"routine",
-	"important",
-	"critical",
-]);
-
-export const RoutingRungSchema = z.enum([
-	"stronger_settings",
-	"reviewer",
-	"split",
-	"owner",
-]);
-export type RoutingRung = z.infer<typeof RoutingRungSchema>;
-
 export const ScoredRoutingChoiceSchema = z.object({
 	key: z.string(),
 	tool: z.string(),
@@ -184,43 +170,53 @@ export const ScoredRoutingChoiceSchema = z.object({
 			model: z.string().nullable(),
 		})
 		.optional(),
-	frontier: z.boolean(),
-	/** Most specific success evidence available. Older receipts omit this. */
-	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
+	/** Settled results on this route for this kind of Work. */
 	attempts: z.number().int().nonnegative(),
-	weightedAttempts: z.number().nonnegative(),
-	expectedSuccess: z.number().min(0).max(1),
+	/** Verified successes among those results. Older receipts omit this. */
+	successes: z.number().int().nonnegative().optional(),
+	/** Measured success rate; null without results. Older receipts omit this. */
+	successRate: z.number().min(0).max(1).nullable().optional(),
 	expectedCostUsd: z.number().nonnegative().nullable(),
-	expectedOwnerQuestionCostUsd: z.number().nonnegative().optional(),
 	costSource: z.enum(["measured", "similar", "none"]).optional(),
-	score: z.number(),
+	/** Enough results to be compared. */
 	measured: z.boolean(),
-	source: z.enum(["similar", "kind", "none"]),
-	eligible: z.boolean(),
-	clearsBar: z.boolean(),
+	// Older receipts from the scored pick also carry these.
+	frontier: z.boolean().optional(),
+	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),
+	weightedAttempts: z.number().nonnegative().optional(),
+	expectedSuccess: z.number().min(0).max(1).optional(),
+	expectedOwnerQuestionCostUsd: z.number().nonnegative().optional(),
+	score: z.number().optional(),
+	source: z.enum(["similar", "kind", "none"]).optional(),
+	eligible: z.boolean().optional(),
+	clearsBar: z.boolean().optional(),
 });
 
-/** What Clef weighed for one pick: importance, its bar, and each choice's score. */
+/** What Clef weighed for one pick: each runnable route's results, and the one plain reason. */
 export const RoutingScoreSchema = z.object({
-	importance: RoutingImportanceSchema,
-	bar: z.number().min(0).max(1),
-	successValueUsd: z.number().nonnegative(),
-	frontierFloor: z.boolean(),
-	explorationShare: z.number().min(0).max(1),
-	explored: z.literal(true).optional(),
+	/** Best measured route, or the default route while results are thin. Older receipts omit it. */
+	basis: z.enum(["best_measured", "default_route"]).optional(),
 	chosen: z.string().nullable(),
 	fallback: z
-		.enum(["thin_data", "no_frontier_choice", "below_success_floor"])
+		.enum([
+			"no_route",
+			// Older receipts only.
+			"thin_data",
+			"no_frontier_choice",
+			"below_success_floor",
+		])
 		.nullable(),
-	escalatedFrom: z.string().nullable(),
-	/**
-	 * The step of the important-Work ladder this pick used: stronger frontier
-	 * settings, a run with a second agent review, a split into smaller Work,
-	 * then the owner. Older receipts and ordinary picks omit it.
-	 */
-	rung: RoutingRungSchema.optional(),
 	choices: z.array(ScoredRoutingChoiceSchema).max(64),
 	summary: z.string(),
+	// Older receipts from the scored pick also carry these.
+	importance: z.enum(["routine", "important", "critical"]).optional(),
+	bar: z.number().min(0).max(1).optional(),
+	successValueUsd: z.number().nonnegative().optional(),
+	frontierFloor: z.boolean().optional(),
+	explorationShare: z.number().min(0).max(1).optional(),
+	explored: z.literal(true).optional(),
+	escalatedFrom: z.string().nullable().optional(),
+	rung: z.enum(["stronger_settings", "reviewer", "split", "owner"]).optional(),
 });
 
 export const RoutingHistoryCursorSchema = z.object({
@@ -244,14 +240,14 @@ export const RoutingDecisionDetailSchema = z.object({
 	effort: z.string().nullable(),
 	chosenKey: z.string().nullable(),
 	afterAttemptId: z.string().nullable(),
+	/** Older receipts only: a step up after neither decider picked. */
 	stepUp: z.boolean().optional(),
 	shadow: z.boolean().optional(),
 	scoring: RoutingScoreSchema.nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
 	/**
-	 * Jev decisions only: the eligible routes Clef passed to Jev, which can be
-	 * fewer than the runner's menu, and whether Jev was asked. Older receipts
-	 * omit it.
+	 * Jev decisions only: the routes Jev was given and whether it was asked.
+	 * Older receipts omit it.
 	 */
 	jev: z
 		.object({
