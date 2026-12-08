@@ -1103,20 +1103,13 @@ export async function summarizeWorkAttemptOutcomes(
 	};
 }
 
-/**
- * The settings of the most recent settled Attempt on a Work Item that did not
- * succeed, or null when it has none or its last settled Attempt succeeded.
- */
-export async function getLastFailedAttemptSettings(
+/** Settled settings in newest-first order for one Work Item. */
+export async function listWorkAttemptSettings(
 	db: DbQueryClient,
-	params: { orgId: string; workItemId: string },
-): Promise<{
-	tool: string | null;
-	model: string | null;
-	effort: string | null;
-} | null> {
+	params: { orgId: string; workItemId: string; latestOnly: boolean },
+) {
 	const outcomes = coreTable(db, d1WorkAttemptOutcomes);
-	const [last] = await db
+	const query = db
 		.select({
 			outcome: outcomes.outcome,
 			tool: outcomes.tool,
@@ -1130,9 +1123,6 @@ export async function getLastFailedAttemptSettings(
 				eq(outcomes.workItemId, params.workItemId),
 			),
 		)
-		.orderBy(desc(outcomes.finishedAt), desc(outcomes.attemptNumber))
-		.limit(1);
-	return last && ["failed", "expired", "rejected"].includes(last.outcome)
-		? { tool: last.tool, model: last.model, effort: last.effort }
-		: null;
+		.orderBy(desc(outcomes.finishedAt), desc(outcomes.attemptNumber));
+	return params.latestOnly ? query.limit(1) : query;
 }

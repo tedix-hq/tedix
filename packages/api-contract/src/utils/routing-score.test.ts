@@ -146,6 +146,43 @@ describe("scoreRoutingChoices", () => {
 		});
 	});
 
+	it("steps up from a below-bar frontier setting and never reuses a failed setting", () => {
+		const higher = { ...strong, key: "higher", effort: "xhigh" };
+		const highest = { ...strong, key: "highest", effort: "max" };
+		const input = {
+			choices: [strong, higher, highest],
+			similar: [outcome(strong, 20, 8, 1)],
+			sameKind: null,
+			mode: adaptive,
+			priority: "high",
+		};
+		const first = scoreRoutingChoices(input);
+		expect(first).toMatchObject({ chosen: highest.key, fallback: null });
+		expect(first.summary).toMatch(/Step-up rung.*below the 85% bar/);
+		const exhausted = scoreRoutingChoices({
+			...input,
+			lastFailure: higher,
+			failedSettings: [higher, highest],
+		});
+		expect(exhausted).toMatchObject({
+			chosen: null,
+			fallback: "below_success_floor",
+		});
+	});
+
+	it("picks the strongest offered frontier setting for critical Work with thin data", () => {
+		const higher = { ...strong, key: "higher", effort: "xhigh" };
+		const pick = scoreRoutingChoices({
+			choices: [cheap, strong, higher],
+			similar: [outcome(cheap, 20, 20, 0.1)],
+			sameKind: null,
+			mode: adaptive,
+			risk: "critical",
+		});
+		expect(pick).toMatchObject({ chosen: higher.key, fallback: null });
+		expect(pick.summary).toMatch(/Step-up rung.*Selected on judgment/);
+	});
+
 	it("uses wider kind history without counting the similar cohort twice", () => {
 		const score = scoreRoutingChoices({
 			choices: [cheap, strong],

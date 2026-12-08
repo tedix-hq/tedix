@@ -135,6 +135,8 @@ export interface ScoringOutcome {
 	pricedAttempts: number;
 }
 
+type RouteSettings = Pick<ScoringOutcome, "tool" | "model" | "effort">;
+
 export type ScoredChoice = z.infer<typeof ScoredRoutingChoiceSchema>;
 
 export type RoutingScore = z.infer<typeof RoutingScoreSchema>;
@@ -151,15 +153,12 @@ function normalizeChoiceModel(
 	return model;
 }
 
-const sameSettings = (
-	a: { tool: string | null; model: string | null; effort: string | null },
-	b: { tool: string | null; model: string | null; effort: string | null },
-) =>
+const sameSettings = (a: RouteSettings, b: RouteSettings) =>
 	a.tool === b.tool &&
 	((a.model ?? null) === (b.model ?? null) ||
 		normalizeChoiceModel(a.tool, a.model) ===
 			normalizeChoiceModel(b.tool, b.model)) &&
-	(a.effort ?? null) === (b.effort ?? null);
+	(a.effort ?? "model-default") === (b.effort ?? "model-default");
 
 function modelFamily(model: string | null): string | null {
 	if (!model) return null;
@@ -253,6 +252,7 @@ function sampleLogGamma(shape: number, random: () => number): number {
  * smaller adjustment, while spend and capacity stay specific to each route.
  * Exploration samples from a beta distribution with the pooled mean.
  * If neither decider picks, Clef can score the strongest eligible settings.
+ * Weak or thin evidence steps frontier Work up to a stronger eligible route.
  */
 export function scoreRoutingChoices(input: {
 	choices: readonly ScoringChoice[];
@@ -266,11 +266,8 @@ export function scoreRoutingChoices(input: {
 	exploration?: { bucket: number; share?: number; random?: () => number };
 	stepUp?: boolean;
 	/** The most recent earlier Attempt on this Work that did not succeed. */
-	lastFailure?: {
-		tool: string | null;
-		model: string | null;
-		effort: string | null;
-	} | null;
+	lastFailure?: RouteSettings | null;
+	failedSettings?: readonly RouteSettings[];
 }): RoutingScore {
 	const importance = routingImportance(input);
 	const bar = routingBar(input.mode, importance);
@@ -344,9 +341,11 @@ export function scoreRoutingChoices(input: {
 			similarCost: similarRoute.pricedAttempts > 0,
 		} as const;
 	};
-	const failed = input.lastFailure
-		? input.choices.find((choice) => sameSettings(choice, input.lastFailure!))
+	const lastFailure = input.lastFailure;
+	const failed = lastFailure
+		? input.choices.find((choice) => sameSettings(choice, lastFailure))
 		: undefined;
+	const failures = input.failedSettings ?? (lastFailure ? [lastFailure] : []);
 	const escalate =
 		!frontierFloor && failed
 			? (() => {
@@ -364,14 +363,15 @@ export function scoreRoutingChoices(input: {
 				})()
 			: null;
 
-	const stepUpChoices = input.stepUp
-		? input.choices.filter(
-				(choice) =>
-					(!frontierFloor || choice.frontier) &&
-					(!input.lastFailure || !sameSettings(choice, input.lastFailure)) &&
-					(!failed || strength(choice) > strength(failed)),
-			)
-		: undefined;
+	const stepUpChoices =
+		input.stepUp && !frontierFloor
+			? input.choices.filter(
+					(choice) =>
+						(!frontierFloor || choice.frontier) &&
+						(!input.lastFailure || !sameSettings(choice, input.lastFailure)) &&
+						(!failed || strength(choice) > strength(failed)),
+				)
+			: undefined;
 	const strongest = stepUpChoices?.reduce(
 		(max, choice) => Math.max(max, strength(choice)),
 		-Infinity,
@@ -397,7 +397,9 @@ export function scoreRoutingChoices(input: {
 					? choice.unitCost
 					: null;
 		const eligible =
-			(!frontierFloor || choice.frontier) &&
+			(!frontierFloor ||
+				(choice.frontier &&
+					!failures.some((failure) => sameSettings(failure, choice)))) &&
 			((stepUpKeys ?? escalate)?.has(choice.key) ?? true);
 		return {
 			alpha: expectedSuccess * concentration,
@@ -467,6 +469,70 @@ export function scoreRoutingChoices(input: {
 		choices,
 	};
 	const weighed = `${importance} Work, bar ${percent(bar)}, success worth $${value}`;
+	const measured = eligible.filter(
+		(choice) =>
+			choice.measured && (!frontierFloor || choice.evidenceLevel !== "all"),
+	);
+	if (
+		frontierFloor &&
+		(lastFailure || !measured.some((choice) => choice.clearsBar))
+	) {
+		const ranks = new Map(
+			input.choices.map((choice) => [choice.key, strength(choice)]),
+		);
+		const rank = (choice: ScoredChoice) => ranks.get(choice.key)!;
+		const candidates = failed
+			? eligible.filter((choice) => rank(choice) > ranks.get(failed.key)!)
+			: eligible;
+		const best = measured.sort(byScore)[0];
+		const clearing = measured
+			.filter((choice) => candidates.includes(choice) && choice.clearsBar)
+			.sort(byScore)[0];
+		const stronger = candidates.filter(
+			(choice) => lastFailure || !best || rank(choice) > rank(best),
+		);
+		const pick =
+			clearing ??
+			stronger.sort((a, b) => rank(b) - rank(a) || byScore(a, b))[0];
+		const priorRoute = lastFailure
+			? label({
+					...lastFailure,
+					tool: lastFailure.tool ?? "the previous route",
+				})
+			: best
+				? label(best)
+				: null;
+		const why = lastFailure
+			? `${priorRoute} failed`
+			: best
+				? `${label(best)} was below the ${percent(bar)} bar at ${percent(best.expectedSuccess)} expected success`
+				: "too few verified outcomes to score the offered frontier routes";
+		if (pick) {
+			return {
+				...base,
+				escalatedFrom: priorRoute,
+				chosen: pick.key,
+				fallback: null,
+				summary:
+					`Step-up rung used stronger frontier settings. Chose ${label(pick)} for ${importance} Work because ${why}. ${measured.includes(pick) ? `Measured expected success: ${percent(pick.expectedSuccess)}.` : "Selected on judgment without enough measured outcomes."}`.slice(
+						0,
+						500,
+					),
+			};
+		}
+		return {
+			...base,
+			chosen: null,
+			fallback: input.choices.some((choice) => choice.frontier)
+				? "below_success_floor"
+				: "no_frontier_choice",
+			summary:
+				`Frontier step-up unavailable for ${importance} Work. No stronger eligible settings remain. ${why}.`.slice(
+					0,
+					500,
+				),
+		};
+	}
 	if (!eligible.length)
 		return {
 			...base,
@@ -506,7 +572,6 @@ export function scoreRoutingChoices(input: {
 	}
 	// A step up after a failure goes ahead on judgment when the stronger
 	// choice is not measured yet; otherwise only measured choices are picked.
-	const measured = eligible.filter((choice) => choice.measured);
 	const pool = measured.length
 		? measured
 		: stepUpKeys || escalate

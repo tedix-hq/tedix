@@ -108,6 +108,7 @@ import type { ResolvedRoutingMode } from "@tedix/api-contract/schemas/routing-mo
 import {
 	describeRoutingEvidence,
 	isFrontierChoice,
+	needsFrontier,
 	OLDER_OUTCOME_WEIGHT,
 	RECENT_OUTCOME_DAYS,
 	routingImportance,
@@ -132,7 +133,7 @@ import {
 } from "../../services/lane-telemetry";
 import { readAgentScorecardHistory } from "@tedix/db/queries/work-items/agent-scorecard";
 import {
-	getLastFailedAttemptSettings,
+	listWorkAttemptSettings,
 	summarizeWorkAttemptOutcomes,
 } from "@tedix/db/queries/work-items/attempt-outcomes";
 import {
@@ -698,8 +699,10 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const reason =
 		(answer.status === "ok"
 			? (answer.reason ?? answer.evidence)
-			: ((answer.decider === "Clef" ? answer.scoring?.summary : null) ??
-				answer.reason)
+			: ((answer.decider === "Clef" ||
+				answer.reason === answer.scoring?.fallback
+					? answer.scoring?.summary
+					: null) ?? answer.reason)
 		)?.slice(0, 2_000) ?? null;
 	try {
 		// Ignore timing and load readings. Only materially different unavailable
@@ -829,11 +832,12 @@ async function decideTool(
 	};
 	const workKind = input.workKind as WorkItemKind | undefined;
 	const narrowed = input.riskLevel !== undefined || input.size !== undefined;
+	const frontier = needsFrontier(routingImportance({ priority, risk }));
 	const [
 		facts,
 		similarOutcomes,
 		kindOutcomes,
-		lastFailure,
+		attempts,
 		policy,
 		explorationHash,
 	] = await Promise.all([
@@ -855,11 +859,12 @@ async function decideTool(
 			? summarizeWorkAttemptOutcomes(context.db, { ...window, workKind })
 			: Promise.resolve(null),
 		input.workItemId
-			? getLastFailedAttemptSettings(context.db, {
+			? listWorkAttemptSettings(context.db, {
 					orgId: organizationId,
 					workItemId: input.workItemId,
+					latestOnly: !frontier,
 				})
-			: Promise.resolve(null),
+			: Promise.resolve([]),
 		explorationWorkId && coreStore(context.db) === "postgres"
 			? listRunnerPolicyRevisions(context.db, organizationId, 1)
 			: [],
@@ -1005,6 +1010,9 @@ async function decideTool(
 			},
 		),
 	);
+	const failedSettings = attempts.filter(({ outcome }) =>
+		["failed", "expired", "rejected"].includes(outcome),
+	);
 	const scoring = scoreRoutingChoices({
 		choices: choiceEntries,
 		similar: similarOutcomes.rows,
@@ -1012,7 +1020,8 @@ async function decideTool(
 		mode: routingMode,
 		priority,
 		risk,
-		lastFailure,
+		lastFailure: attempts[0] === failedSettings[0] ? attempts[0] : null,
+		failedSettings,
 		exploration: explorationHash
 			? {
 					bucket: new DataView(explorationHash).getUint32(0) / 0x1_0000_0000,
@@ -1030,7 +1039,17 @@ async function decideTool(
 	let reason = scoring.summary.slice(0, 500);
 	if (askingJev) {
 		picked = null;
-		const eligible = scoring.choices.filter((choice) => choice.eligible);
+		const eligible = scoring.choices.filter(
+			(choice) =>
+				choice.eligible &&
+				(!scoring.frontierFloor ||
+					choice.key === scoring.chosen ||
+					(scoring.chosen &&
+						!scoring.escalatedFrom &&
+						choice.measured &&
+						choice.evidenceLevel !== "all" &&
+						choice.clearsBar)),
+		);
 		const tenant = eligible.length
 			? await getOrganizationById(context.db, organizationId)
 			: null;
@@ -1110,7 +1129,12 @@ async function decideTool(
 			model,
 			decider,
 			latencyMs: Date.now() - started,
-			reason: askingJev ? reason : (scoring.fallback ?? "no_choice"),
+			reason:
+				scoring.fallback && (!askingJev || scoring.frontierFloor)
+					? scoring.fallback
+					: askingJev
+						? reason
+						: "no_choice",
 			scoring,
 		};
 	const { tool, settings } = option;

@@ -869,6 +869,50 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 		selectedModel: "claudeAgent/frontier",
 		reason: expect.stringContaining("Step-up rung"),
 	});
+	const criticalThin = await client(context).chooseTool({
+		title: "Write a critical report",
+		workItemId: "scorecard-work",
+		workKind: "research",
+		priority: "urgent",
+		tools,
+	});
+	expect(criticalThin).toMatchObject({
+		status: "ok",
+		selectedModel: "claudeAgent/frontier",
+		reason: expect.stringContaining(
+			"Step-up rung used stronger frontier settings",
+		),
+	});
+	for (const [index, row] of rows.slice(0, 6).entries()) {
+		await context.db.insert(workAttemptOutcomes).values({
+			...row,
+			id: `weak-outcome-${index}`,
+			attemptId: `weak-attempt-${index}`,
+			workKind: "research",
+			model: "claudeAgent/weak-frontier",
+			effort: "high",
+			outcome: "failed",
+		});
+	}
+	const jevCalls = vi.mocked(executeJevJudgment).mock.calls.length;
+	const exhausted = await client(context).chooseTool({
+		title: "Write an urgent report",
+		workItemId: "scorecard-work",
+		workKind: "research",
+		priority: "urgent",
+		model: "typesafe/jev",
+		tools: [
+			{
+				...tools[0]!,
+				menu: [{ ...tools[0]!.menu[1]!, model: "claudeAgent/weak-frontier" }],
+			},
+		],
+	});
+	expect(exhausted).toMatchObject({
+		status: "unavailable",
+		reason: "below_success_floor",
+	});
+	expect(vi.mocked(executeJevJudgment).mock.calls).toHaveLength(jevCalls);
 	const askJev = () =>
 		client(context).chooseTool({
 			title: "Implement an important example",
@@ -937,7 +981,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	).toMatchObject({ status: "ok", decider: "Clef", model: "clef/score-v1" });
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);
-	expect(decisions).toHaveLength(12);
+	expect(decisions).toHaveLength(14);
 	expect(decisions).toEqual(
 		expect.arrayContaining([
 			expect.objectContaining({
@@ -963,6 +1007,11 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				status: "unavailable",
 				model: "clef/score-v1",
 				reason: expect.stringContaining("No recorded outcomes"),
+			}),
+			expect.objectContaining({
+				status: "unavailable",
+				model: "typesafe/jev",
+				reason: expect.stringContaining("Frontier step-up unavailable"),
 			}),
 			expect.objectContaining({
 				status: "ok",
