@@ -97,34 +97,16 @@ describe("AdminPage", () => {
 		container.remove();
 	});
 
-	it("presents actionable organization settings without platform operations", async () => {
+	it("shows organization status without platform operations", async () => {
 		const root = createRoot(container);
 		await act(async () => root.render(<AdminPage />));
 
-		expect(container.textContent).toContain("Admin overview");
-		expect(container.textContent).toContain(
-			"Manage your organization, access, connected services, and billing.",
-		);
-		expect(container.textContent).toContain("At a glance");
-		expect(container.textContent).toContain("Loading organization identity");
+		expect(container.textContent).toContain("Organization status");
+		expect(container.textContent).toContain("Loading organization details");
 		expect(state.enabled).toEqual([
 			{ key: "connections", enabled: false },
 			{ key: "billing", enabled: false },
 		]);
-		for (const destination of [
-			"Organization",
-			"Connections",
-			"API keys",
-			"Usage",
-			"Agent payments",
-			"Inspect workspaces",
-		]) {
-			expect(container.textContent).toContain(destination);
-		}
-		const frames = container.querySelectorAll(
-			'[data-slot="icon-frame"][data-appearance="fill"][data-size="sm"]',
-		);
-		expect(frames).toHaveLength(9);
 
 		for (const internalDetail of [
 			"D1 authoritative",
@@ -163,9 +145,11 @@ describe("AdminPage", () => {
 		};
 		const root = createRoot(container);
 		await act(async () => root.render(<AdminPage />));
-		expect(container.textContent).toContain("Example Organization · admin");
 		expect(container.textContent).toContain(
-			"1 missing or expired among 2 loaded accounts; inventory is partial.",
+			"Example Organization · Your role: admin",
+		);
+		expect(container.textContent).toContain(
+			"1 of 2 accounts need to be connected again; some accounts were not checked.",
 		);
 		expect(container.textContent).toContain("No Tedix credits left this month");
 		expect(container.textContent).not.toContain("Provider healthy");
@@ -220,10 +204,10 @@ describe("AdminPage", () => {
 		const root = createRoot(container);
 		await act(async () => root.render(<AdminPage />));
 		expect(container.textContent).toContain(
-			"Your credential cannot read organization connections.",
+			"You don't have access to the organization's connected accounts.",
 		);
 		expect(container.textContent).toContain(
-			"Your credential cannot read billing status.",
+			"You don't have access to billing.",
 		);
 		expect(container.textContent).not.toContain("capacity available");
 		await act(async () => root.unmount());
@@ -241,7 +225,7 @@ describe("AdminPage", () => {
 		const root = createRoot(container);
 		await act(async () => root.render(<AdminPage />));
 		expect(container.textContent).toContain(
-			"Credential inventory could not be read.",
+			"Connected accounts could not be loaded.",
 		);
 		expect(container.textContent).toContain(
 			"Plan and credits could not be read.",

@@ -350,10 +350,11 @@ export function MemoryBrowser({
 				<div className="grid gap-4">
 					<Text>{item.reason}</Text>
 					<Text>
-						Domain: {item.domain} · Status: {item.status}
+						Topic: {item.domain} · Status: {item.status}
 					</Text>
 					<Text>
-						{item.factsLearned} facts learned · {item.gapsFound} gaps found
+						{item.factsLearned} facts learned · {item.gapsFound} open questions
+						found
 					</Text>
 					<Text>Source: {item.source}</Text>
 				</div>
@@ -401,11 +402,11 @@ export function MemoryBrowser({
 		search.tab === "stale"
 			? "Review memories you can access that haven't been used in 60 days. Open a row to check its sources."
 			: search.tab === "contradictions"
-				? "Memories with a contradiction link. One memory may have several links."
+				? "Memories that disagree with another memory. One memory can conflict with several others."
 				: search.tab === "gaps"
-					? "Questions with missing evidence. Only memories you can access are listed."
+					? "Questions Tedix could not answer yet because evidence is missing. Only memories you can access are listed."
 					: factView
-						? "Current facts you can access. The overview counts all unarchived facts across the organization."
+						? "Facts you can access. The counts above include every fact in the organization."
 						: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and evidence.`;
 	return (
 		<section className="grid min-w-0 gap-4" aria-label="Memory browser">
@@ -541,8 +542,8 @@ export function MemoryBrowser({
 									{hasFilters
 										? "Try another search or clear the filters."
 										: search.tab === "stale"
-											? "There are no stale memories you can access."
-											: "Memories appear here as your tedis learn."}
+											? "Every memory you can access was used in the last 60 days."
+											: "Memories appear here as your agents learn."}
 								</EmptyDescription>
 							</EmptyHeader>
 						</Empty>

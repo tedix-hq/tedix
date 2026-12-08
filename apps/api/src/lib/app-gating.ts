@@ -251,7 +251,7 @@ function checkRequirements(
 			resolution: {
 				action: "upgrade",
 				label: `Upgrade to ${requires.plan}`,
-				href: "/settings/billing",
+				href: "/admin/billing",
 			},
 		});
 	}

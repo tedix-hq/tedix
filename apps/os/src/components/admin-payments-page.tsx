@@ -145,7 +145,7 @@ export function AdminPaymentsPage({
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="full">
+		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>Agent payments</PageTitle>
@@ -254,29 +254,29 @@ function AdminPaymentsBody({
 		<>
 			<MetricGrid columns={4} aria-label="Payment summary">
 				<MetricItem
-					label="Settled spend"
+					label="Spent"
 					emphasis="metric"
 					value={
 						primaryTotal
 							? formatMoney(primaryTotal.totalAmount, primaryTotal.currency)
 							: "0"
 					}
-					description={`${primaryTotal?.settledCount ?? 0} settled calls in ${search.hours}h`}
+					description={`${primaryTotal?.settledCount ?? 0} paid tool uses, ${paymentWindowLabel(search.hours).toLowerCase()}`}
 				/>
 				<MetricItem
 					label="Recent events"
 					emphasis="metric"
 					value={String(events.length)}
-					description="Requirements, settlements, and rejections"
+					description="Payments asked for, paid and refused"
 				/>
 				<MetricItem
-					label="Active policies"
+					label="Budgets in use"
 					emphasis="metric"
 					value={String(activePolicies.length)}
-					description={`${policies.length} managed budget policies`}
+					description={`${policies.length} budgets set up`}
 				/>
 				<MetricItem
-					label="Budget window"
+					label="Latest budget check"
 					emphasis="dialog"
 					value={
 						latestBudget
@@ -395,8 +395,8 @@ function PaymentsFilters({
 				<SectionHeading>
 					<SectionTitle>Filters</SectionTitle>
 					<SectionDescription>
-						Filter events by status, app, tool, or tedi. The window applies only
-						to spend summaries.
+						Filter payments by status, app, tool or agent. The spending period
+						changes only the totals above.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -430,7 +430,7 @@ function PaymentFilterControls({
 		>
 			<div className="min-w-0 space-y-1.5">
 				<Label htmlFor={`${idPrefix}payment-time-window`}>
-					Spend-summary window
+					Spending period
 				</Label>
 				<Select
 					value={String(search.hours)}
@@ -476,26 +476,26 @@ function PaymentFilterControls({
 			<DraftFilterField
 				id={`${idPrefix}payment-app`}
 				label="App"
-				placeholder="App slug"
+				placeholder="App name"
 				value={search.app ?? ""}
 				onCommit={(value) => onSearchChange({ app: value || undefined })}
 			/>
 			<DraftFilterField
 				id={`${idPrefix}payment-tool`}
 				label="Tool"
-				placeholder="Tool ID"
+				placeholder="Tool name"
 				value={search.tool ?? ""}
 				onCommit={(value) => onSearchChange({ tool: value || undefined })}
 			/>
 			<DraftFilterField
 				id={`${idPrefix}payment-tedi`}
-				label="Tedi"
-				placeholder="Tedi ID"
+				label="Agent"
+				placeholder="Agent ID"
 				value={search.tedi ?? ""}
 				onCommit={(value) => onSearchChange({ tedi: value || undefined })}
 				hint={
 					droppedTediFilter
-						? "Not a tedi id (UUID) — filter not applied."
+						? "This is not a valid agent ID, so the filter was not applied."
 						: undefined
 				}
 			/>
@@ -667,7 +667,7 @@ function PaymentEventsTable({
 					<SectionTitle>Payment events</SectionTitle>
 					<SectionDescription>
 						Latest events across all dates, up to {PAYMENT_EVENTS_LIMIT} events.
-						The spend-summary window does not filter this list.
+						The spending period does not change this list.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
@@ -857,7 +857,7 @@ function ToolSpendBreakdown({
 		<Card>
 			<CardHeader>
 				<CardTitle>Tool spend</CardTitle>
-				<CardDescription>Settled spend grouped by paid tool.</CardDescription>
+				<CardDescription>Money spent, grouped by paid tool.</CardDescription>
 			</CardHeader>
 			<CardContent className="space-y-4">
 				{topTool ? (

@@ -37,7 +37,7 @@ export function Breadcrumbs({
 	section?: string;
 }) {
 	// Small screens drop the section only when there are several crumbs to
-	// fit; a one-page trail such as Settings › Admin overview keeps it.
+	// fit; a one-page trail such as Settings › Organization status keeps it.
 	const sectionClass = items.length > 1 ? "max-sm:hidden" : "";
 	return (
 		<div className="flex min-w-0 items-center gap-1.5 type-tedix-control">

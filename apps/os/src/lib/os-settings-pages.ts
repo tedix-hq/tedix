@@ -21,7 +21,7 @@ export const SETTINGS_PAGES = {
 	routing: {
 		label: "Routing",
 		description:
-			"Manage providers, models per tier, pins, fallback order, and how Clef routes Work.",
+			"Choose which AI providers and models your organization uses, and what to try when one is unavailable.",
 	},
 	"connected-agents": {
 		label: "Connected agents",

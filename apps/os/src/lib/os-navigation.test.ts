@@ -67,7 +67,6 @@ const routePaths = [
 const REDIRECT_ONLY_ROUTES = new Set([
 	"/websites",
 	"/compute", // → /usage
-	"/settings/billing", // → /admin/billing
 ]);
 
 describe("OS page table integrity", () => {

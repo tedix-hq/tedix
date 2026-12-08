@@ -16,10 +16,10 @@ export const MEMORY_TABS = [
 	{ id: "rules", label: "Rules" },
 	{ id: "knowledge", label: "Knowledge" },
 	{ id: "decisions", label: "Decisions" },
-	{ id: "contradictions", label: "Contradictions" },
-	{ id: "gaps", label: "Gaps" },
-	{ id: "stale", label: "Stale" },
-	{ id: "curiosity", label: "Curiosity queue" },
+	{ id: "contradictions", label: "Conflicts" },
+	{ id: "gaps", label: "Open questions" },
+	{ id: "stale", label: "Not used lately" },
+	{ id: "curiosity", label: "To explore" },
 	{ id: "health", label: "Health" },
 ] as const;
 export const MEMORY_PAGE_SIZE = 20;

@@ -78,7 +78,7 @@ export function AdminWorkspacesPage() {
 			}),
 	});
 	return (
-		<Page width="md">
+		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>Inspect workspaces</PageTitle>
@@ -187,7 +187,7 @@ export function WorkspaceInspectionPage({
 		}),
 	);
 	return (
-		<Page width="lg">
+		<Page width="xl">
 			<Alert variant="info" data-workspace-inspection-banner>
 				<AlertTitle>Inspecting read-only. Your visit is recorded.</AlertTitle>
 				<AlertDescription>

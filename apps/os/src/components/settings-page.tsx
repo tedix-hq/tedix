@@ -578,7 +578,7 @@ export function SettingsPage({
 	const organization = operationalContext.data;
 
 	return (
-		<Page>
+		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>{page.label}</PageTitle>

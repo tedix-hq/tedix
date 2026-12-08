@@ -484,6 +484,7 @@ describe("plain activity labels", () => {
 			"Created multiple records",
 		);
 		expect(auditActionLabel("home.tool_write")).toBe("Chat action");
+		expect(auditActionLabel("skill_run.completed")).toBe("Skill run completed");
 	});
 });
 

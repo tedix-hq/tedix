@@ -68,7 +68,7 @@ describe("OS shell navigation", () => {
 		for (const path of ["/admin"]) {
 			expect(resolveOsShellRouteContext(path)).toEqual({
 				section: "Settings",
-				crumbs: [{ label: "Admin overview" }],
+				crumbs: [{ label: "Organization status" }],
 			});
 		}
 		expect(resolveOsShellRouteContext("/usage")).toEqual({

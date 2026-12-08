@@ -124,10 +124,7 @@ export function BillingCreditUsage({
 export function BillingCreditBalance({ credits }: { credits: CreditUsage }) {
 	return (
 		<BillingCard title="Credit balance" bodyClassName="p-0">
-			<MetricGrid
-				columns={4}
-				className="rounded-b-lg border-y-0 [&>div>dt]:uppercase [&>div>dt]:tracking-wider"
-			>
+			<MetricGrid columns={4} className="rounded-b-lg border-y-0">
 				<MetricItem
 					emphasis="dialog"
 					label="Left from plan"

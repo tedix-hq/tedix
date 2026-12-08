@@ -224,7 +224,7 @@ export type OsPage = Readonly<{
 }>;
 
 /** The /admin page's name in the Settings menu, header trail and title. */
-export const ADMIN_OVERVIEW_LABEL = "Admin overview";
+export const ADMIN_OVERVIEW_LABEL = "Organization status";
 
 export const OS_PAGES: readonly OsPage[] = [
 	...OS_SURFACES.map((surface): OsPage => ({

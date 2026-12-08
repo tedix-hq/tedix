@@ -63,7 +63,6 @@ import { Route as SessionTenantAdminWorkspacesRouteImport } from './routes/_sess
 import { Route as SessionTenantAppsAppIdRouteImport } from './routes/_session/_tenant/apps_.$appId'
 import { Route as SessionTenantExploreAppsRouteImport } from './routes/_session/_tenant/explore.apps'
 import { Route as SessionTenantOutputsOutputIdRouteImport } from './routes/_session/_tenant/outputs_.$outputId'
-import { Route as SessionTenantSettingsBillingRouteImport } from './routes/_session/_tenant/settings.billing'
 import { Route as SessionTenantSitesIndexRouteImport } from './routes/_session/_tenant/sites.index'
 import { Route as SessionTenantSitesSiteIdRouteImport } from './routes/_session/_tenant/sites.$siteId'
 import { Route as SessionTenantSkillsIndexRouteImport } from './routes/_session/_tenant/skills.index'
@@ -385,12 +384,6 @@ const SessionTenantOutputsOutputIdRoute =
     path: '/outputs/$outputId',
     getParentRoute: () => SessionTenantRoute,
   } as any)
-const SessionTenantSettingsBillingRoute =
-  SessionTenantSettingsBillingRouteImport.update({
-    id: '/settings/billing',
-    path: '/settings/billing',
-    getParentRoute: () => SessionTenantRoute,
-  } as any)
 const SessionTenantSitesIndexRoute = SessionTenantSitesIndexRouteImport.update({
   id: '/sites/',
   path: '/sites/',
@@ -670,7 +663,6 @@ export interface FileRoutesByFullPath {
   '/apps/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
   '/explore/apps': typeof SessionTenantExploreAppsRoute
   '/outputs/$outputId': typeof SessionTenantOutputsOutputIdRoute
-  '/settings/billing': typeof SessionTenantSettingsBillingRoute
   '/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
   '/skills/$skillId': typeof SessionTenantSkillsSkillIdRouteWithChildren
   '/team/$tediId': typeof SessionTenantTeamTediIdRouteWithChildren
@@ -757,7 +749,6 @@ export interface FileRoutesByTo {
   '/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/explore/apps': typeof SessionTenantExploreAppsRoute
   '/outputs/$outputId': typeof SessionTenantOutputsOutputIdRoute
-  '/settings/billing': typeof SessionTenantSettingsBillingRoute
   '/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
   '/team/new': typeof SessionTenantTeamNewRoute
   '/work/admission': typeof SessionTenantWorkAdmissionRoute
@@ -852,7 +843,6 @@ export interface FileRoutesById {
   '/_session/_tenant/apps_/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
   '/_session/_tenant/explore/apps': typeof SessionTenantExploreAppsRoute
   '/_session/_tenant/outputs_/$outputId': typeof SessionTenantOutputsOutputIdRoute
-  '/_session/_tenant/settings/billing': typeof SessionTenantSettingsBillingRoute
   '/_session/_tenant/sites/$siteId': typeof SessionTenantSitesSiteIdRoute
   '/_session/_tenant/skills/$skillId': typeof SessionTenantSkillsSkillIdRouteWithChildren
   '/_session/_tenant/team_/$tediId': typeof SessionTenantTeamTediIdRouteWithChildren
@@ -945,7 +935,6 @@ export interface FileRouteTypes {
     | '/apps/$appId'
     | '/explore/apps'
     | '/outputs/$outputId'
-    | '/settings/billing'
     | '/sites/$siteId'
     | '/skills/$skillId'
     | '/team/$tediId'
@@ -1032,7 +1021,6 @@ export interface FileRouteTypes {
     | '/admin/workspaces'
     | '/explore/apps'
     | '/outputs/$outputId'
-    | '/settings/billing'
     | '/sites/$siteId'
     | '/team/new'
     | '/work/admission'
@@ -1126,7 +1114,6 @@ export interface FileRouteTypes {
     | '/_session/_tenant/apps_/$appId'
     | '/_session/_tenant/explore/apps'
     | '/_session/_tenant/outputs_/$outputId'
-    | '/_session/_tenant/settings/billing'
     | '/_session/_tenant/sites/$siteId'
     | '/_session/_tenant/skills/$skillId'
     | '/_session/_tenant/team_/$tediId'
@@ -1557,13 +1544,6 @@ declare module '@tanstack/react-router' {
       path: '/outputs/$outputId'
       fullPath: '/outputs/$outputId'
       preLoaderRoute: typeof SessionTenantOutputsOutputIdRouteImport
-      parentRoute: typeof SessionTenantRoute
-    }
-    '/_session/_tenant/settings/billing': {
-      id: '/_session/_tenant/settings/billing'
-      path: '/settings/billing'
-      fullPath: '/settings/billing'
-      preLoaderRoute: typeof SessionTenantSettingsBillingRouteImport
       parentRoute: typeof SessionTenantRoute
     }
     '/_session/_tenant/sites/': {
@@ -2088,7 +2068,6 @@ interface SessionTenantRouteChildren {
   SessionTenantAppsAppIdRoute: typeof SessionTenantAppsAppIdRouteWithChildren
   SessionTenantExploreAppsRoute: typeof SessionTenantExploreAppsRoute
   SessionTenantOutputsOutputIdRoute: typeof SessionTenantOutputsOutputIdRoute
-  SessionTenantSettingsBillingRoute: typeof SessionTenantSettingsBillingRoute
   SessionTenantSitesSiteIdRoute: typeof SessionTenantSitesSiteIdRoute
   SessionTenantTeamTediIdRoute: typeof SessionTenantTeamTediIdRouteWithChildren
   SessionTenantTeamNewRoute: typeof SessionTenantTeamNewRoute
@@ -2122,7 +2101,6 @@ const SessionTenantRouteChildren: SessionTenantRouteChildren = {
   SessionTenantAppsAppIdRoute: SessionTenantAppsAppIdRouteWithChildren,
   SessionTenantExploreAppsRoute: SessionTenantExploreAppsRoute,
   SessionTenantOutputsOutputIdRoute: SessionTenantOutputsOutputIdRoute,
-  SessionTenantSettingsBillingRoute: SessionTenantSettingsBillingRoute,
   SessionTenantSitesSiteIdRoute: SessionTenantSitesSiteIdRoute,
   SessionTenantTeamTediIdRoute: SessionTenantTeamTediIdRouteWithChildren,
   SessionTenantTeamNewRoute: SessionTenantTeamNewRoute,

@@ -150,7 +150,7 @@ export function auditActionLabel(action: string): string {
 		return "An organization admin inspected a workspace";
 	if (action.split(".").at(-1)?.toLowerCase() === "createmany")
 		return "Created multiple records";
-	return sentenceCase(action);
+	return sentenceCase(action.replaceAll(".", " "));
 }
 
 export function actorTypeLabel(actorType: AuditActorType): string {
@@ -806,9 +806,10 @@ export function AuditPage({
 
 			<PageSection>
 				<SectionEyebrow
-					title="Audit events"
+					variant="console"
+					title="Events"
 					count={activeQuery.data?.pagination.total}
-					// The facet filter composes into the eyebrow row, mirroring the
+					// The facet filter composes into the heading row, mirroring the
 					// Activity status tabs. It only appears once there is something
 					// to narrow by.
 					actions={

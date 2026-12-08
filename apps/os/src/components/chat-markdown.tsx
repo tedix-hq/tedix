@@ -263,7 +263,6 @@ const APP_ROUTE_SEGMENTS = new Set(
 		oauth: true,
 		outputs: true,
 		s: true,
-		settings: true,
 		shared: true,
 		sites: true,
 		skills: true,

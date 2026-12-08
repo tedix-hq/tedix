@@ -1,6 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { Buildings } from "@phosphor-icons/react";
-import { AdminLinkRow } from "../src/components/admin-page";
+import { AdminStatusRow } from "../src/components/admin-page";
 import { Collection, Page, PageSection } from "../src/components/kumo/page";
 import "../src/styles.css";
 
@@ -8,40 +7,41 @@ const dark = new URLSearchParams(location.search).get("theme") === "dark";
 document.documentElement.dataset.mode = dark ? "dark" : "light";
 document.documentElement.style.colorScheme = dark ? "dark" : "light";
 
-const statusDetail =
-	"Credential or reference verification is incomplete; provider health is unknown.";
+const longDetail =
+	"3 of 6 accounts need to be connected again; some accounts were not checked.";
 const narrowToken =
 	"tenant-org-0000aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff6666";
 
 createRoot(document.getElementById("root")!).render(
-	<Page width="md">
+	<Page width="xl">
 		<PageSection>
 			<Collection aria-label="At a glance">
-				<AdminLinkRow
+				<AdminStatusRow
 					to="/admin/connections"
-					title="Connection credentials"
-					description={statusDetail}
+					title="Connected accounts"
 					status={{
-						label: "Partial",
-						variant: "secondary",
-						detail: statusDetail,
+						label: "Needs attention",
+						variant: "warning",
+						detail: longDetail,
 					}}
 				/>
-			</Collection>
-		</PageSection>
-		<PageSection>
-			<Collection aria-label="Manage settings">
-				<AdminLinkRow
+				<AdminStatusRow
 					to="/admin/organization"
 					title="Organization"
-					description="Profile, plan features, identity, and single sign-on"
-					icon={Buildings}
+					status={{
+						label: "Active",
+						variant: "outline",
+						detail: "Example · Your role: owner",
+					}}
 				/>
-				<AdminLinkRow
-					to="/admin/api-keys"
-					title="API keys"
-					description={narrowToken}
-					icon={Buildings}
+				<AdminStatusRow
+					to="/admin/billing"
+					title="Plan and credits"
+					status={{
+						label: "Available",
+						variant: "success",
+						detail: narrowToken,
+					}}
 				/>
 			</Collection>
 		</PageSection>

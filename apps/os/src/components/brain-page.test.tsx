@@ -92,12 +92,10 @@ describe("Memory overview", () => {
 		).toBe("73.4%");
 		expect(
 			root.querySelector('[data-vital="curiosity"]')?.textContent,
-		).toContain("3 queued · 1 exploring");
+		).toContain("3 waiting · 1 in progress");
 		const captions = root.querySelectorAll('[data-slot="metric-provenance"]');
 		expect(captions).toHaveLength(1);
-		expect(captions[0]?.textContent).toBe(
-			"Now · Memory health across the organization",
-		);
+		expect(captions[0]?.textContent).toBe("Right now, across the organization");
 		expect(
 			[...root.querySelectorAll("[data-vital]")].every(
 				(tile) => tile.getAttribute("aria-describedby") === captions[0]?.id,

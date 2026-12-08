@@ -18,6 +18,7 @@ import {
 } from "@/components/kumo/alert";
 import {
 	Page,
+	PageDescription,
 	PageHeader,
 	PageHeading,
 	PageTitle,
@@ -110,6 +111,10 @@ export function AdminBillingPage({
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>{OS_COPY.navigation.billing}</PageTitle>
+					<PageDescription>
+						See your plan and credits, buy more credits, set spending limits and
+						download invoices.
+					</PageDescription>
 				</PageHeading>
 			</PageHeader>
 			{isLocalSession() ? (

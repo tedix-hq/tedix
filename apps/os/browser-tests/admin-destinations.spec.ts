@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium, webkit } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Journey: an admin reads the Admin home destination rows on a 320px phone and
+// Journey: an admin reads the Organization status rows on a 320px phone and
 // on a 1280px desktop; every title and description, including an unbroken
 // token, wraps inside its row instead of clipping or widening the page.
 // Descriptions wrap on the phone and short ones stay on one line on the

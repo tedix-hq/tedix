@@ -40,7 +40,7 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 	const vitals: MemoryVital[] = [
 		{
 			id: "active-facts",
-			label: "Active facts",
+			label: "Facts",
 			value: formatCount(health.activeFacts),
 		},
 		{
@@ -56,16 +56,16 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 		},
 		{
 			id: "open-gaps",
-			label: "Unanswered questions",
+			label: "Open questions",
 			value: formatCount(health.totalGaps),
 			href: "/brain?tab=gaps",
 		},
 		{
 			id: "stale-facts",
-			label: "Needs you",
+			label: "To review",
 			value: reviewSize
 				? `Review up to ${formatCount(reviewSize)}`
-				: "No stale facts",
+				: "Nothing to review",
 			href: reviewSize ? "/brain?tab=stale" : undefined,
 			tone: reviewSize ? "warning" : "strong",
 		},
@@ -78,8 +78,8 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 		},
 		{
 			id: "curiosity",
-			label: "Questions to explore",
-			value: `${formatCount(health.curiosityQueue.queued)} queued · ${formatCount(health.curiosityQueue.exploring)} exploring`,
+			label: "To explore",
+			value: `${formatCount(health.curiosityQueue.queued)} waiting · ${formatCount(health.curiosityQueue.exploring)} in progress`,
 			href: "/brain?tab=curiosity",
 		},
 	];
@@ -92,7 +92,7 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 				className="m-0"
 				data-slot="metric-provenance"
 			>
-				Now · Memory health across the organization
+				Right now, across the organization
 			</Text>
 			<MetricGrid aria-label="Memory overview" columns={4}>
 				{vitals.map((vital) => (
@@ -128,7 +128,7 @@ export function BrainPage() {
 	const navigate = brainRoute.useNavigate();
 	const health = useQuery({ ...memoryHealthQueryOptions(), staleTime: 60_000 });
 	return (
-		<Page width="full">
+		<Page width="xl">
 			<PageHeader>
 				<PageHeading>
 					<PageTitle>{surface.label}</PageTitle>
