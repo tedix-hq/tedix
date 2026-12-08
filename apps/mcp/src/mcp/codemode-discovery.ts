@@ -1134,7 +1134,9 @@ function findClosestCallables(
 	callables: readonly string[],
 	limit = 5,
 ): string[] {
+	const missedTool = splitCallable(missed).tool;
 	return callables
+		.filter((callable) => splitCallable(callable).tool !== missedTool)
 		.map((callable) => ({
 			callable,
 			score: scoreCallableMatch(missed, callable),

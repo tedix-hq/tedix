@@ -545,6 +545,54 @@ const CALLER_CATALOG_PROPERTIES = {
 	},
 } satisfies PropertyDescriptorMap;
 
+function* catalogToolRows(
+	serverCtx: ServerContext,
+	namespaceOverrides: Record<string, string> | undefined,
+	collisionKeys: ReadonlySet<string>,
+	platformMounts: ReturnType<typeof connectPlatformMounts>,
+) {
+	const connectionRestricted = hasNoFundsRestriction(serverCtx);
+	for (const [toolId, tool] of serverCtx.loadedTools) {
+		const identity = projectedToolIdentity(toolId, tool, namespaceOverrides);
+		if (collisionKeys.has(identity.ownerKey)) continue;
+		const toolOrganizationId = recordFrom(tool.config)?._multiOrgOrganizationId;
+		yield {
+			toolId,
+			tool,
+			...identity,
+			toolOrganizationId,
+			platformAlias:
+				Boolean(toolOrganizationId) &&
+				platformMounts?.byNamespace.get(identity.namespace) ===
+					toolOrganizationId,
+			policyHidden: connectionRestricted && isNoFundsToolDenied(tool),
+		};
+	}
+}
+
+/** Read current public tool names without constructing discovery descriptors. */
+export function catalogToolCallables(
+	serverCtx: ServerContext,
+	namespaceOverrides: Record<string, string> | undefined,
+	collisionKeys: ReadonlySet<string>,
+): string[] {
+	const callables = new Set<string>();
+	for (const row of catalogToolRows(
+		serverCtx,
+		namespaceOverrides,
+		collisionKeys,
+		connectPlatformMounts(serverCtx),
+	)) {
+		if (row.policyHidden) continue;
+		callables.add(
+			row.platformAlias
+				? `${CONNECT_PLATFORM_NAMESPACE}.${row.safeName}`
+				: row.ownerKey,
+		);
+	}
+	return [...callables];
+}
+
 export function buildCatalogProvider(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
@@ -579,18 +627,22 @@ export function buildCatalogProvider(
 	// Connect mounts several organizations; each mounted tool records its own.
 	const namespaceOrganizations = new Map<string, string>();
 
-	// Connection-level denial is constant for the whole pass; only the per-tool
-	// financial check varies.
-	const connectionRestricted = hasNoFundsRestriction(serverCtx);
-
-	for (const [toolId, tool] of serverCtx.loadedTools) {
-		const {
-			namespace: ns,
-			safeName,
-			ownerKey,
-		} = projectedToolIdentity(toolId, tool, namespaceOverrides);
-		if (collisionKeys.has(ownerKey)) continue;
-		if (connectionRestricted && isNoFundsToolDenied(tool)) {
+	for (const {
+		toolId,
+		tool,
+		namespace: ns,
+		safeName,
+		ownerKey,
+		toolOrganizationId,
+		platformAlias,
+		policyHidden: hidden,
+	} of catalogToolRows(
+		serverCtx,
+		namespaceOverrides,
+		collisionKeys,
+		platformMounts,
+	)) {
+		if (hidden) {
 			policyHidden.set(
 				ownerKey,
 				typeof tool.config?._aggregateTediSlug === "string"
@@ -599,7 +651,6 @@ export function buildCatalogProvider(
 			);
 			continue;
 		}
-		const toolOrganizationId = recordFrom(tool.config)?._multiOrgOrganizationId;
 		if (typeof toolOrganizationId === "string" && toolOrganizationId) {
 			namespaceOrganizations.set(ns, toolOrganizationId);
 		}
@@ -662,10 +713,7 @@ export function buildCatalogProvider(
 		Object.defineProperty(primaryEntry, SHARED_CATALOG_PROJECTION, {
 			value: projection,
 		});
-		if (
-			toolOrganizationId &&
-			platformMounts?.byNamespace.get(ns) === toolOrganizationId
-		) {
+		if (platformAlias) {
 			const aliases =
 				platformAliases.get(ns) ??
 				(Object.create(null) as Record<string, CatalogToolEntry>);

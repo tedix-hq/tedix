@@ -508,6 +508,19 @@ describe("Code Mode discovery helpers", () => {
 			),
 		).toBe("unknown is not defined");
 	});
+
+	it.each(["email_send", "tedi.email_send"])(
+		"suggests the renamed tedi callable for %s without repeating the failed name",
+		(missed) => {
+			const error = enrichToolNotFoundError(`Tool "${missed}" not found`, [
+				"tedi.email_send",
+				"tedix.email_send",
+				"tedi.send_tedi_email",
+			]);
+			expect(error).toContain("Closest callables: tedi.send_tedi_email.");
+		},
+	);
+
 	it("loads callable suggestions only for matching missing-tool errors", () => {
 		let reads = 0;
 		const callables = () => {

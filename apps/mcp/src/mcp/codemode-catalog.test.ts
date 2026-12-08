@@ -28,6 +28,7 @@ import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
 import {
 	buildCatalogProvider,
+	catalogToolCallables,
 	currentCatalogOrganizationId,
 } from "./codemode-catalog";
 import { buildConnectPlatformGroup } from "./codemode-execution";
@@ -1569,6 +1570,9 @@ describe("discover.search on a multi-organization surface", () => {
 				.filter((entry) => entry.tool === "list_records")
 				.map((entry) => entry.callable),
 		).toEqual(["tedix.list_records"]);
+		expect(catalogToolCallables(context, undefined, new Set())).toEqual([
+			"tedix.list_records",
+		]);
 		const scoped = await runSearch(provider, "list records", 5, {
 			organization: "beta",
 			includeParameters: true,

@@ -66,7 +66,10 @@ import {
 	buildFlowProvider,
 } from "./codemode-flow";
 import { UI_NAMESPACE, buildUiProvider } from "./codemode-ui";
-import { resolveLazyCatalogProvider } from "./codemode-catalog";
+import {
+	catalogToolCallables,
+	resolveLazyCatalogProvider,
+} from "./codemode-catalog";
 import {
 	CONNECT_PLATFORM_NAMESPACE,
 	connectPlatformMounts,
@@ -718,10 +721,12 @@ export async function registerCodeModeTools(
 			let executionProviders: ResolvedProvider[] | undefined;
 			const getExecutionProviders = () =>
 				(executionProviders ??= [...builtins, ...buildProviders(groups)]);
-			const getAllCallables = () =>
-				getExecutionProviders().flatMap((provider) =>
+			const getAllCallables = () => [
+				...builtins.flatMap((provider) =>
 					Object.keys(provider.fns).map((name) => `${provider.name}.${name}`),
-				);
+				),
+				...catalogToolCallables(serverCtx, namespaceOverrides, collisionKeys),
+			];
 
 			try {
 				try {
