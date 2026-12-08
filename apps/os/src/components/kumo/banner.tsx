@@ -22,7 +22,7 @@ function BannerAction({
 	return (
 		<KumoBanner.Action
 			data-slot="banner-action"
-			className={cn("shrink-0", className)}
+			className={cn("shrink-0 max-sm:min-h-11 coarse:min-h-11", className)}
 			{...props}
 		/>
 	);
