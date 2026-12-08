@@ -85,7 +85,7 @@ owner of your Support project, or by whoever filed it. A ticket filed by an
 API key with no person behind it waits in triage until someone takes it; the
 ticket itself is still sent to Support.
 
-In Tedix OS, open Work, then More views, then Triage. It shows one list at a
+In Tedix OS, open Work, then Needs you, then Proposed work. It shows one list at a
 time with the four actions, and how many proposals wait in each project.
 Below it, **Unfiled** lists accepted work kept without a project, including
 tasks Home started without one. Choose a project next to an item to file it

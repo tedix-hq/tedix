@@ -16,8 +16,8 @@ stack). [Development](#development) has the details.
 ## Overview
 
 Tedix OS is the main working interface for durable company work. The entry
-route opens Work, where Activity and Decisions are the primary views; Goals is
-available through More views. Workspaces, Documents, Team, Skills, Apps and
+route opens Work, with four tabs: Needs you, In progress, Planned (all work,
+projects, goals and work groups) and Done. Workspaces, Documents, Team, Skills, Apps and
 Memory share the authenticated shell. Templates and Activity log are available
 through Settings, alongside organization and personal settings:
 personal appearance is browser-local, while durable tenant configuration uses

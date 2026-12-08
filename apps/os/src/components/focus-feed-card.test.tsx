@@ -190,7 +190,7 @@ it("points a pending decision at its Decisions card without repeating the card",
 		sentence: "Staff the booth on Friday? The plan needs two people.",
 		explanation: "A long request body that belongs on the card.",
 	});
-	const deck = "/work?view=deck#card=fictional-booth";
+	const deck = "/work?tab=needs-you&type=decisions#card=fictional-booth";
 	const chip = [...host.querySelectorAll("a")].find(
 		(a) => a.textContent === "Needs you",
 	);

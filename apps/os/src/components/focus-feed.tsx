@@ -244,7 +244,7 @@ export function FocusFeed({
 				id: `approval:${approval.id}`,
 				actor: "Tedix",
 				sentence: approval.review.operatorQuestion || approval.description,
-				source: `/work?view=deck#card=approval:${approval.id}`,
+				source: `/work?tab=needs-you&type=decisions#card=approval:${approval.id}`,
 				projectId: null,
 				workItemId: null,
 				tediId: approval.tediId,
@@ -856,7 +856,7 @@ export function FocusFeed({
 							{OS_COPY.feed.timeline.showAllActivity}
 						</Button>
 					) : (
-						<Link href="/work?view=feed">
+						<Link href="/work?tab=in-progress">
 							{OS_COPY.feed.timeline.showAllActivity}
 						</Link>
 					)}

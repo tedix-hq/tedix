@@ -1,6 +1,5 @@
 import { DecisionFilterChip } from "../src/components/decision-context-rail";
 import { useState, type ReactNode } from "react";
-import { WorkToolbarTargetContext } from "../src/components/deck-presentation-context";
 import { OsTopbarActionsTargetContext } from "../src/components/os-topbar-actions-context";
 import { WorkActorDirectoryContext } from "../src/components/work-actor-avatar";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -737,8 +736,8 @@ if (todayMode) {
 													"Codex is verifying the Office fix.",
 													"1",
 													`/work/projects/${projectId}`,
-													"/work?view=feed",
-													"/work?view=deck",
+													"/work?tab=in-progress",
+													"/work?tab=needs-you&type=decisions",
 												],
 												[
 													"Pine Studio",
@@ -747,8 +746,8 @@ if (todayMode) {
 													"Nothing running now.",
 													"0",
 													"/work/projects/22222222-2222-4222-8222-222222222222",
-													"/work?view=feed",
-													"/work?view=deck",
+													"/work?tab=in-progress",
+													"/work?tab=needs-you&type=decisions",
 												],
 											],
 										},
@@ -805,50 +804,24 @@ const manifest = OsGadgetManifestSchema.parse({
 			}),
 });
 function ProofFrame({ children }: { children: ReactNode }) {
-	const [target, setTarget] = useState<HTMLDivElement | null>(null);
 	const [topbarTarget, setTopbarTarget] = useState<HTMLDivElement | null>(null);
 	if (!params.has("shell"))
 		return <main className="mx-auto max-w-5xl p-3 md:p-8">{children}</main>;
 	return (
-		<WorkToolbarTargetContext.Provider value={target}>
-			<OsTopbarActionsTargetContext.Provider value={topbarTarget}>
-				<div className="flex h-dvh flex-col">
-					<header className="flex h-14 shrink-0 items-center justify-between border-b border-kumo-line px-4 font-semibold sm:px-6">
-						Work
-						<div ref={setTopbarTarget} />
-					</header>
-					<div className="fd-work-shell flex min-h-0 flex-1 flex-col">
-						<section
-							data-slot="page"
-							className="fd-work-home mx-auto min-h-0 w-full flex-1 overflow-y-auto px-4 sm:px-6"
-						>
-							{children}
-						</section>
-						<div className="fd-work-bar">
-							<nav className="fd-work-navigation">
-								<a
-									href="?shell&surface=feed"
-									aria-current={
-										params.get("surface") === "feed" ? "page" : undefined
-									}
-								>
-									Feed
-								</a>
-								<a
-									href="?shell&surface=question"
-									aria-current={
-										params.get("surface") !== "feed" ? "page" : undefined
-									}
-								>
-									Deck 12
-								</a>
-							</nav>
-							<div ref={setTarget} className="fd-work-toolbar-slot" />
-						</div>
-					</div>
-				</div>
-			</OsTopbarActionsTargetContext.Provider>
-		</WorkToolbarTargetContext.Provider>
+		<OsTopbarActionsTargetContext.Provider value={topbarTarget}>
+			<div className="flex h-dvh flex-col">
+				<header className="flex h-14 shrink-0 items-center justify-between border-b border-kumo-line px-4 font-semibold sm:px-6">
+					<a href="?shell&surface=question">Work</a>
+					<div ref={setTopbarTarget} />
+				</header>
+				<section
+					data-slot="page"
+					className="mx-auto min-h-0 w-full flex-1 overflow-y-auto px-4 sm:px-6"
+				>
+					{children}
+				</section>
+			</div>
+		</OsTopbarActionsTargetContext.Provider>
 	);
 }
 function ProjectFilterProof() {

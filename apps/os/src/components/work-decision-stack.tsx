@@ -146,7 +146,7 @@ export function ApprovalDecisionCard({
 				why={
 					<div className="grid gap-2">
 						<p>{approval.description}</p>
-						<Link href="/work/approvals">
+						<Link href="/work?tab=needs-you&type=approvals">
 							Review full action and execution history
 						</Link>
 					</div>

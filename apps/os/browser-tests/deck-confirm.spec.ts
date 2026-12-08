@@ -4,7 +4,7 @@ import { startFixtureServer } from "./fixture-server";
 
 // Journey: a person confirms a protected Deck card in Safari (WebKit) on an iPhone and on a desktop; the Confirm sheet shows progress at once, keeps a refused save on screen with what to do and a retry, and closes with a "Decision saved" toast that is not hidden under the sheet.
 // Live report: tapping Confirm did nothing visible, because the error went into the card behind the sheet and into a toast painted underneath it. WebKit is the engine of that report; the two widths keep their own footer layouts (stacked full-width buttons on the phone, a right-aligned row on the desktop).
-const server = await startFixtureServer("/work?view=deck", {
+const server = await startFixtureServer("/work?tab=needs-you&type=decisions", {
 	stdout: "ignore",
 });
 const { origin } = server;
@@ -196,7 +196,7 @@ try {
 			});
 		});
 		await page.goto(
-			`${origin}/work?view=deck#card=${protectedCard(cardSuffix)}`,
+			`${origin}/work?tab=needs-you&type=decisions#card=${protectedCard(cardSuffix)}`,
 		);
 		const card = page.locator(".fd-deck-current .fd-card");
 		await card.waitFor();
@@ -205,8 +205,14 @@ try {
 		await (phone ? approve.tap() : approve.click());
 		const dialog = page.getByRole("alertdialog");
 		await dialog.waitFor();
+		// Scroll-driven fades on overflowing tab lists never finish; wait for
+		// time-based animations only.
 		await page.waitForFunction(() =>
-			document.getAnimations().every((a) => a.playState !== "running"),
+			document
+				.getAnimations()
+				.every(
+					(a) => a.timeline !== document.timeline || a.playState !== "running",
+				),
 		);
 		const description = await dialog.locator("p").first().innerText();
 		assert(!/\.\./.test(description), `${label}: "${description}"`);

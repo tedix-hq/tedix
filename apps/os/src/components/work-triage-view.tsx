@@ -23,7 +23,6 @@ import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
-	Page,
 	PageSection,
 	PageToolbar,
 	SectionDescription,
@@ -56,8 +55,8 @@ import {
 import {
 	TruncatedWorkLink,
 	WorkListSkeleton,
-	WorkPageHeader,
 	WorkReadFailure,
+	WorkSectionIntro,
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
@@ -167,7 +166,7 @@ export function TriageTable({
 }) {
 	return (
 		<Table
-			scrollLabel="Triage"
+			scrollLabel="Proposed work"
 			mobileLayout="stacked"
 			className="table-fixed sm:min-w-[44rem]"
 		>
@@ -430,7 +429,7 @@ function TriageDialog({
 									? "Declined work is cancelled. Say why, so the person who proposed it can see the reason."
 									: exit === "duplicate"
 										? "Tedix links this proposal to the Work Item that already covers it and cancels the proposal."
-										: "A snoozed proposal leaves the triage lists and comes back on its own."}
+										: "A snoozed proposal leaves these lists and comes back on its own."}
 						</DialogDescription>
 					</DialogHeader>
 					{exit === "accept" ? (
@@ -803,7 +802,7 @@ function NeedsProjectSection({
 	);
 }
 
-/** Work → Triage: proposed work waiting for a decision, one queue at a time. */
+/** Work → Needs you → Proposed work: one queue at a time. */
 export function WorkTriageView({
 	project,
 	onProjectChange,
@@ -839,11 +838,8 @@ export function WorkTriageView({
 	// The API lets an organization owner or admin decide for any Work Item.
 	const mayDecide = role === "owner" || role === "admin";
 	return (
-		<Page width="full">
-			<WorkPageHeader
-				title="Triage"
-				description="Proposed work waiting for a decision. Accept it, decline it, mark it as a duplicate or snooze it."
-			/>
+		<>
+			<WorkSectionIntro description="Work someone proposed. Accept it, decline it, mark it as a duplicate or snooze it." />
 			<PageToolbar className="grid gap-1 sm:max-w-sm">
 				<Label htmlFor={queueId}>Queue</Label>
 				<Select
@@ -868,10 +864,10 @@ export function WorkTriageView({
 				</Select>
 			</PageToolbar>
 			{queue.isPending ? (
-				<WorkListSkeleton rows={6} label="Loading triage" />
+				<WorkListSkeleton rows={6} label="Loading proposed work" />
 			) : queue.isError && !items.length ? (
 				<WorkReadFailure
-					title="Triage unavailable"
+					title="Proposed work unavailable"
 					error={queue.error}
 					onRetry={() => queue.refetch()}
 					retrying={queue.isRefetching}
@@ -901,7 +897,7 @@ export function WorkTriageView({
 				{snoozed ? `${snoozed} snoozed.` : null}
 				{mayDecide
 					? null
-					: " An organization owner or admin decides what leaves triage."}
+					: " An organization owner or admin decides what happens to proposed work."}
 			</Text>
 			<NeedsProjectSection projectNames={projectNames} mayMove={mayDecide} />
 			{deciding ? (
@@ -914,6 +910,6 @@ export function WorkTriageView({
 					onClose={() => setDeciding(null)}
 				/>
 			) : null}
-		</Page>
+		</>
 	);
 }

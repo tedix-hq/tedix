@@ -408,7 +408,7 @@ it("parks an admitted external agent's destructive native call for human approva
 		approved: false,
 		approvalRequestId: "approval-1",
 		status: "pending",
-		url: "https://example.test/work/approvals#approval-1",
+		url: "https://example.test/work?tab=needs-you&type=approvals&approval=approval-1",
 	}));
 	const ctx = {
 		...base,

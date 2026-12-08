@@ -80,7 +80,7 @@ describe("work-coding-push", () => {
 			{
 				title: "Approval needed",
 				body: "A decision is waiting for you in Tedix.",
-				url: `/work/approvals?proposal=${PROPOSAL_ID}`,
+				url: `/work?tab=needs-you&type=approvals&proposal=${PROPOSAL_ID}`,
 				conversationId: `work-approval:${PROPOSAL_ID}`,
 				tag: `work-approval:${PROPOSAL_ID}`,
 			},

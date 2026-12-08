@@ -5,10 +5,10 @@ import { devices, webkit, type Browser, type Page } from "playwright";
 
 // Journey: a person opens the Work Deck on an iPhone (Safari) and reviews a
 // yes/no card; the lean card keeps one meta line and one action row, and when
-// the software keyboard opens the card keeps its size and the Feed/Deck bar
-// stays at the bottom. WebKit only: iOS shrinks just the visual viewport for
-// its keyboard, which once collapsed the card to 42px and lifted the bar.
-const server = await startFixtureServer("/work?view=deck");
+// the software keyboard opens the card keeps its size. WebKit only: iOS
+// shrinks just the visual viewport for its keyboard, which once collapsed the
+// card to 42px.
+const server = await startFixtureServer("/work?tab=needs-you&type=decisions");
 const { origin } = server;
 const shots = process.env.TEDIX_SCREENSHOT_DIR;
 const MIN_CARD_HEIGHT = 240;
@@ -25,9 +25,6 @@ function measure(page: Page) {
 		)!;
 		const footerBox = footer.getBoundingClientRect();
 		const body = card.querySelector<HTMLElement>('[data-slot="card-content"]')!;
-		const nav = document.querySelector<HTMLElement>(
-			'[data-slot="bottom-nav"]',
-		)!;
 		const failures: string[] = [];
 		if (
 			footerBox.top < cardBox.top - 1 ||
@@ -73,28 +70,10 @@ function measure(page: Page) {
 					failures.push(`${a.name} overlaps ${b.name}`);
 			}
 		}
-		// Hit-test the bar so an ancestor clipping it at the keyboard edge fails too.
-		const navBox = nav.getBoundingClientRect();
-		const hit = document.elementFromPoint(
-			navBox.left + navBox.width / 3,
-			navBox.bottom - 4,
-		);
-		if (!hit || !nav.contains(hit))
-			failures.push("Feed/Deck bar is covered or clipped");
-		// The quick-chat launcher floats above the bar, never on the Deck tab.
-		const launcher = document
-			.querySelector("[data-tedix-widget]")
-			?.shadowRoot?.querySelector(".tedix-launcher")
-			?.getBoundingClientRect();
-		if (launcher && launcher.height && launcher.bottom > navBox.top - 8)
-			failures.push(
-				`chat launcher ends at ${launcher.bottom}, bar starts at ${navBox.top}`,
-			);
 		const active = document.activeElement;
 		return {
 			failures,
 			cardHeight: cardBox.height,
-			navBottom: nav.getBoundingClientRect().bottom,
 			layoutHeight: document.documentElement.clientHeight,
 			focused:
 				active && active !== document.body
@@ -314,7 +293,7 @@ try {
 			await route.fulfill({ response, json: body });
 		},
 	);
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	// Vite can render the lazy Deck before the global stylesheet has applied.
 	await page.waitForFunction(
 		() => getComputedStyle(document.documentElement).letterSpacing !== "normal",
@@ -338,11 +317,6 @@ try {
 	assert(
 		loaded.cardHeight >= MIN_CARD_HEIGHT,
 		`${label}: card only ${loaded.cardHeight}px tall`,
-	);
-	assert(
-		Math.abs(loaded.navBottom - loaded.layoutHeight) <
-			LAYOUT_ROUNDING_TOLERANCE,
-		`${label}: Feed/Deck bar ends at ${loaded.navBottom}, viewport ${loaded.layoutHeight}`,
 	);
 	if (shots)
 		await page.screenshot({
@@ -406,11 +380,6 @@ try {
 		Math.abs(keyboard.cardHeight - reference.cardHeight) <
 			LAYOUT_ROUNDING_TOLERANCE,
 		`${label}: keyboard resized the card ${reference.cardHeight} -> ${keyboard.cardHeight}`,
-	);
-	assert(
-		Math.abs(keyboard.navBottom - keyboard.layoutHeight) <
-			LAYOUT_ROUNDING_TOLERANCE,
-		`${label}: keyboard lifted the Feed/Deck bar to ${keyboard.navBottom}`,
 	);
 	if (shots)
 		await page.screenshot({

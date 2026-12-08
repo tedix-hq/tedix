@@ -34,8 +34,8 @@ it("reads one saved edition and its receipts while rejecting external links", ()
 							"Nothing running now.",
 							"2",
 							"/work/projects/example",
-							"/work?view=feed",
-							"/work?view=deck",
+							"/work?tab=in-progress",
+							"/work?tab=needs-you&type=decisions",
 						],
 						[
 							"Unsafe",
@@ -74,13 +74,11 @@ it("reads one saved edition and its receipts while rejecting external links", ()
 	});
 	expect(digest?.quiet).toBe("6 projects quiet");
 });
-it("keeps project and day scope on the existing Work entry", () => {
-	expect(workHomeSearch({ view: "deck", project, day: "2026-10-18" })).toEqual({
-		view: "deck",
-		project,
-		day: "2026-10-18",
-	});
-	expect(workHomeSearch({ project: "foreign", day: "yesterday" })).toEqual({});
+it("keeps the tab and project scope on the Work entry and drops anything else", () => {
+	expect(
+		workHomeSearch({ tab: "needs-you", project, day: "2026-10-18" }),
+	).toEqual({ tab: "needs-you", project });
+	expect(workHomeSearch({ view: "deck", project: "foreign" })).toEqual({});
 });
 it("jumps to Today without taking t from text editing or modified shortcuts", () => {
 	expect(todayShortcut(new KeyboardEvent("keydown", { key: "t" }))).toBe(true);

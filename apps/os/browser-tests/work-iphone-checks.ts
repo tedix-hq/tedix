@@ -12,13 +12,13 @@ import { startFixtureServer, type FixtureServer } from "./fixture-server";
 
 /*
  * Shared checks for the work-iphone suite, run on iPhone Safari (WebKit):
- * Feed, Projects, a project, a Work item, Requests, Approvals, Agents, Office,
- * Outbound, Cases, Admission and Capacity. Each page keeps to the screen
+ * In progress, Done, Goals, a project, a Work item, Questions, Approvals,
+ * Work groups, Computer limits and Usage. Each page keeps to the screen
  * width, keeps its text inside its rows, and keeps its row links 44px tall.
  * Fields keep 16px text (smaller zooms the page on focus) and stay reachable
  * above the software keyboard.
  *
- * The specs split the work so CI can shard it: the Feed/Deck heading pass
+ * The specs split the work so CI can shard it: the Work heading pass
  * (`runWorkHeadings`), and per iPhone size and colour scheme "routes" (every
  * route's layout), "controls" (the view controls of the dense pages) and
  * "flows" (forms, keyboard, lists and tap targets). Screenshots go to
@@ -47,22 +47,18 @@ const DEVICES = {
 
 /** Pages, each with the element that proves it rendered. */
 const PAGES: Array<[string, string]> = [
-	["/work?view=feed", ".fd-feed"],
-	["/work?view=feed&filter=history", ".fd-feed"],
-	["/work?app=portfolio", "[data-project-row]"],
-	["/work?app=agents", "[data-agent-state]"],
-	["/work?app=office", "#office-for-you-title"],
-	[
-		"/work?app=outbound",
-		"[data-workspace-app-entry=outbound-review] .fd-decision",
-	],
-	["/work/cases", "[data-mobile-case-row]"],
-	["/work/admission", "[aria-label='Work readiness'] li"],
+	["/work?tab=in-progress", ".fd-feed"],
+	["/work?tab=done", "[aria-label='Work filters']"],
+	["/work?tab=planned&plan=goals", "[data-project-row]"],
+	["/work?tab=planned&plan=groups", "[data-mobile-case-row]"],
 	["/computers/limits", "[data-slot=card] strong"],
 	["/usage", "#budgets [data-slot=card] strong"],
-	["/work/approvals", "[role=tablist][aria-label=Approvals]"],
+	[
+		"/work?tab=needs-you&type=approvals",
+		"[role=tablist][aria-label=Approvals]",
+	],
 	// The sample requests carry no urgency, so "Needs you now" stays hidden.
-	["/work/interactions", "[data-mobile-interaction-row]"],
+	["/work?tab=needs-you&type=questions", "[data-mobile-interaction-row]"],
 	[PROJECT, "[data-contributor-state]"],
 	[ITEM, "textarea"],
 	[REQUEST, "textarea"],
@@ -279,7 +275,7 @@ async function withFixture(
 }
 
 /**
- * Desktop and phone Feed/Deck headings in one theme and the desktop Capacity
+ * Desktop and phone Work headings (In progress and Decisions) in one theme and the desktop Computer limits
  * layout in that theme.
  */
 export async function runWorkHeadings(colorScheme: ColorScheme) {
@@ -298,7 +294,9 @@ export async function runWorkHeadings(colorScheme: ColorScheme) {
 				);
 				const page = await context.newPage();
 				for (const view of ["feed", "deck"] as const) {
-					await page.goto(`${origin}/work?view=${view}`);
+					await page.goto(
+						`${origin}/work?tab=${view === "feed" ? "in-progress" : "needs-you&type=decisions"}`,
+					);
 					await page
 						.locator(
 							`[data-workspace-app-entry=${view === "feed" ? "activity-feed" : "decision-deck"}]`,
@@ -319,10 +317,7 @@ export async function runWorkHeadings(colorScheme: ColorScheme) {
 						`${width} ${colorScheme} ${view}: document viewport metrics are installed`,
 					);
 					assert.equal(await headings.count(), 1);
-					assert.equal(
-						await headings.textContent(),
-						view === "feed" ? "Activity" : "Decisions",
-					);
+					assert.equal(await headings.textContent(), "Work");
 					assert(
 						await headings.evaluate((heading) => {
 							const box = heading.getBoundingClientRect();
@@ -349,7 +344,7 @@ export async function runWorkHeadings(colorScheme: ColorScheme) {
 			}
 		}
 		console.log(
-			`Work headings: 4 Feed/Deck viewport checks passed (${colorScheme})`,
+			`Work headings: 4 In progress/Decisions viewport checks passed (${colorScheme})`,
 		);
 		{
 			const context = await browser.newContext({
@@ -417,7 +412,7 @@ export async function runWorkIphone(
 			const trace =
 				shots &&
 				part === "flows" &&
-				path === "/work?view=feed" &&
+				path === "/work?tab=in-progress" &&
 				!process.env.TEDIX_BROWSER_EVIDENCE_DIR;
 			if (trace)
 				await context.tracing.start({ snapshots: true, screenshots: true });
@@ -538,10 +533,7 @@ export async function runWorkIphone(
 				);
 		} else if (part === "controls") {
 			for (const path of [
-				"/work?app=agents",
-				"/work?app=office",
-				"/work?app=outbound",
-				"/work/cases",
+				"/work?tab=planned&plan=groups",
 				"/computers/limits",
 				"/usage",
 			]) {
@@ -554,31 +546,23 @@ export async function runWorkIphone(
 					),
 					"view control",
 				);
-				if (shots && path === "/work?app=office") {
-					await page
-						.locator("#office-leaderboard-title")
-						.scrollIntoViewIfNeeded();
-					await page.screenshot({
-						path: `${shots}/${size}-${colorScheme}-office-leaderboard.png`,
-					});
-				}
 			}
 		} else {
-			await check("/work/cases", "[data-mobile-case-row]");
+			await check("/work?tab=planned&plan=groups", "[data-mobile-case-row]");
 			await page
 				.getByRole("button", { name: "New work group", exact: true })
 				.click();
 			for (const failure of await layoutFailures(page))
-				failures.push(`/work/cases form: ${failure}`);
+				failures.push(`/work?tab=planned&plan=groups form: ${failure}`);
 			await targets(
-				"/work/cases form",
+				"/work?tab=planned&plan=groups form",
 				page.locator(
 					"#open-case-form input:visible:not([aria-hidden=true]):not([tabindex='-1']), #open-case-form button:visible",
 				),
 				"epic field",
 			);
 
-			await check("/work?view=feed", ".fd-feed");
+			await check("/work?tab=in-progress", ".fd-feed");
 			// The daily digest sits behind the closed Feed options disclosure.
 			await page.getByText("Feed options", { exact: true }).click();
 			await page.locator(".focus-today").first().waitFor();
@@ -588,7 +572,7 @@ export async function runWorkIphone(
 				"Today link",
 			);
 
-			await check("/work?app=portfolio", "[data-project-row]");
+			await check("/work?tab=planned&plan=goals", "[data-project-row]");
 			await targets(
 				"Projects",
 				page.locator("[data-project-row] a[data-link-role=record]"),
@@ -613,10 +597,13 @@ export async function runWorkIphone(
 						`${PROJECT}: contributor Work item link is ${Math.round(width * 100)}% of its row`,
 					);
 
-			await check("/work/approvals", "[role=tablist][aria-label=Approvals]");
+			await check(
+				"/work?tab=needs-you&type=approvals",
+				"[role=tablist][aria-label=Approvals]",
+			);
 			await page.getByRole("tab", { name: "History" }).click();
 			await targets(
-				"/work/approvals",
+				"/work?tab=needs-you&type=approvals",
 				page.getByRole("button", {
 					name: "Receipts for past decisions",
 					exact: true,
@@ -625,15 +612,27 @@ export async function runWorkIphone(
 			);
 
 			// Requests read as a list on phones, not a sideways table of UUIDs.
-			await check("/work/interactions", "[data-mobile-interaction-row]");
+			await check(
+				"/work?tab=needs-you&type=questions",
+				"[data-mobile-interaction-row]",
+			);
 			if (await page.locator("table:visible").count())
-				failures.push("/work/interactions: a table on a phone");
+				failures.push("/work?tab=needs-you&type=questions: a table on a phone");
 			const rows = page.locator("[data-mobile-interaction-row]");
 			if (await rows.count()) {
-				await targets("/work/interactions", rows.locator("a"), "request");
+				await targets(
+					"/work?tab=needs-you&type=questions",
+					rows.locator("a"),
+					"request",
+				);
 				if (UUID.test(await rows.first().innerText()))
-					failures.push("/work/interactions: a request row shows a raw id");
-			} else failures.push("/work/interactions: no phone request list");
+					failures.push(
+						"/work?tab=needs-you&type=questions: a request row shows a raw id",
+					);
+			} else
+				failures.push(
+					"/work?tab=needs-you&type=questions: no phone request list",
+				);
 
 			await check(ITEM, "textarea");
 			await targets(

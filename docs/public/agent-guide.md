@@ -430,7 +430,7 @@ browser using the same environment. Its unified gateway must grant
 bun apps/os/scripts/check-workspace-view.ts --work <work-item-id>
 ```
 
-The command opens `/work?view=items` and `/work/items/<work-item-id>`, checks
+The command opens `/work?tab=planned` and `/work/items/<work-item-id>`, checks
 that a Work write is refused, and prints the agent session ID and the gateway
 execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to the Work reads and the session check, plus the
@@ -473,7 +473,7 @@ session in that browser; do not export cookies or sign-in state, use a
 personal profile, or use the CLI or desktop sign-in bridge.
 
 In that tab, open `/inbox` and confirm the notice list or its empty state
-loads. Then open `/work?view=deck` and confirm the Decisions list or its
+loads. Then open `/work?tab=needs-you&type=decisions` and confirm the Decisions list or its
 empty state loads. Leave notices and decisions unchanged. Record the
 organization, OS deployment SHA from `/health`, and what rendered on each
 page on the Work Item. If the browser cannot use the authorized test tab,
@@ -579,7 +579,7 @@ turn or its activity; it is not independent verification.
 The ledger is private to its signed-in owner in the organization. It uses
 the decision-capture opt-in, not ordinary read-only preflight; see the
 [CLI hook controls](./cli.md#set-up-codex-and-claude-code).
-Open **Work → Activity → Apps → Office → Your requests** to inspect it. The prompt hook's
+Open **Files → Apps → Office → Your requests** to inspect it. The prompt hook's
 **Open requests** block brings unfinished rows back before each prompt.
 
 In workspace chat, ask "Show my open requests from my coding sessions" or

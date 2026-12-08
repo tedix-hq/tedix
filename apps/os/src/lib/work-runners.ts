@@ -485,7 +485,7 @@ export function groupRunnerProblems(
 					: "Agents need to sign in again",
 			description: `${group.runners.join(", ")}. ${group.since ? `Started ${group.since}.` : "Start time unknown."}`,
 			actionLabel: cause === "server" ? "See details" : "Check sign-in",
-			actionHref: cause === "server" ? "/work/admission" : "/install",
+			actionHref: cause === "server" ? "/work?tab=in-progress" : "/install",
 			count: group.runners.length,
 		});
 	}
@@ -643,7 +643,7 @@ export function groupRunnerProblems(
 				? `Blocking ${listNames(waitingRunners)}.`
 				: undefined,
 			actionLabel: `Answer ${plural(waitingCount, "open question")}`,
-			actionHref: "/work/interactions",
+			actionHref: "/work?tab=needs-you&type=questions",
 			count: waitingCount,
 		});
 	}
@@ -661,7 +661,7 @@ export function groupRunnerProblems(
 				? `Blocking ${listNames(approvalRunners)}.`
 				: undefined,
 			actionLabel: "Review approvals",
-			actionHref: "/work/approvals",
+			actionHref: "/work?tab=needs-you&type=approvals",
 			count,
 		});
 	}
@@ -683,7 +683,7 @@ export function groupRunnerProblems(
 					? `Paused on ${listNames(holdRunners)}.`
 					: undefined,
 			actionLabel: "Review paused work",
-			actionHref: "/work/admission",
+			actionHref: "/work?tab=in-progress",
 			count,
 		});
 	}
@@ -713,7 +713,7 @@ export function groupRunnerProblems(
 				? `Passed on by ${listNames(parkedRunners)}.`
 				: undefined,
 			actionLabel: "Inspect parked work",
-			actionHref: "/work/admission",
+			actionHref: "/work?tab=in-progress",
 			count,
 		});
 	}
@@ -740,7 +740,7 @@ export function groupRunnerProblems(
 			title: "Scheduled check reported a problem",
 			description: [...scheduledProblems][0],
 			actionLabel: "See details",
-			actionHref: "/work/admission",
+			actionHref: "/work?tab=in-progress",
 			count: scheduledProblems.size,
 		});
 	}

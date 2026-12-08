@@ -22,29 +22,6 @@ export function computerLimitsSearch(search: Record<string, unknown>) {
 	};
 }
 
-export function workInteractionsSearch(search: Record<string, unknown>): {
-	view: "inbox" | "outbox" | "audit";
-	state: "open" | "all";
-} {
-	return {
-		view:
-			search.view === "outbox" || search.view === "audit"
-				? search.view
-				: ("inbox" as const),
-		state: search.state === "open" ? ("open" as const) : ("all" as const),
-	};
-}
-
-export function workApprovalsSearch(search: Record<string, unknown>): {
-	proposal?: string;
-	approval?: string;
-} {
-	return {
-		proposal: uuidParam(search.proposal),
-		approval: uuidParam(search.approval),
-	};
-}
-
 export function workItemSearch(search: Record<string, unknown>): {
 	attempt?: string;
 	file?: string;

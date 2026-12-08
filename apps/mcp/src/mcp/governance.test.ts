@@ -2669,7 +2669,7 @@ describe("Connect multi-org governance", () => {
 					approved: false,
 					status: "pending",
 					approvalRequestId: "approval-target",
-					url: "https://target.os.example/work/approvals#approval-target",
+					url: "https://target.os.example/work?tab=needs-you&type=approvals&approval=approval-target",
 				},
 			});
 		});
@@ -2723,7 +2723,7 @@ describe("Connect multi-org governance", () => {
 			);
 			expect(result?.isError).toBe(true);
 			expect(callToolResultText(result!)).toContain(
-				"https://target.os.example/work/approvals",
+				"https://target.os.example/work?tab=needs-you&type=approvals",
 			);
 			const approval = calls.find((call) =>
 				call.path.endsWith("/requestOwnerToolApproval"),
@@ -2776,7 +2776,7 @@ describe("Connect multi-org governance", () => {
 			approved: false,
 			status: "pending",
 			approvalRequestId: "single",
-			url: "https://hosting.os.example/work/approvals#single",
+			url: "https://hosting.os.example/work?tab=needs-you&type=approvals&approval=single",
 		});
 		const result = await requireDestructiveToolApproval(
 			{

@@ -774,7 +774,7 @@ describe("external-agent CLI session", () => {
 				if (source.includes("external.create_external_agent_principal")) {
 					if (!approved || !source.includes(approvalId))
 						throw new Error(
-							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work?tab=needs-you&type=approvals&approval=${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
 						);
 					return principalResult();
 				}
@@ -874,7 +874,7 @@ describe("external-agent CLI session", () => {
 				if (source.includes("external.create_external_agent_principal")) {
 					if (!approved || !source.includes(approvalId))
 						throw new Error(
-							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work?tab=needs-you&type=approvals&approval=${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
 						);
 					return principalResult();
 				}
@@ -966,7 +966,7 @@ describe("external-agent CLI session", () => {
 						const resuming = source.includes(approvalId);
 						const id = resuming ? approvalId : nextId;
 						throw new Error(
-							`Human approval required. Request ${id} (${resuming ? status : "pending"}): https://os.example/work/approvals?approval=${id}. No side effect was executed.`,
+							`Human approval required. Request ${id} (${resuming ? status : "pending"}): https://os.example/work?tab=needs-you&type=approvals&approval=${id}. No side effect was executed.`,
 						);
 					}
 					return { result: { success: true } };
@@ -1023,7 +1023,7 @@ describe("external-agent CLI session", () => {
 				return;
 			}
 			await expect(start()).rejects.toThrow(
-				`The previous request is ${status}. Decide at https://os.example/work/approvals?approval=${freshId}.`,
+				`The previous request is ${status}. Decide at https://os.example/work?tab=needs-you&type=approvals&approval=${freshId}.`,
 			);
 			expect(sources).toHaveLength(3);
 			expect(sources[1]).toContain(approvalId);
@@ -1059,7 +1059,7 @@ describe("external-agent CLI session", () => {
 					if (resume === freshId) return principalResult();
 					const next = pendingIds[opens++]!;
 					throw new Error(
-						`Human approval required. Request ${next} (pending): https://os.example/work/approvals#${next}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${next}"}. No side effect was executed.`,
+						`Human approval required. Request ${next} (pending): https://os.example/work?tab=needs-you&type=approvals&approval=${next}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${next}"}. No side effect was executed.`,
 					);
 				}
 				return { result: { success: true } };
@@ -2354,7 +2354,7 @@ describe("one profile shared by parallel harness sessions", () => {
 							);
 						if (approved && args._meta) return principalResult();
 						throw new Error(
-							`Human approval required. Request ${approvalId} (pending): https://os.example/work/approvals#${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
+							`Human approval required. Request ${approvalId} (pending): https://os.example/work?tab=needs-you&type=approvals&approval=${approvalId}. Decide in Tedix OS, then retry the identical call with _meta {"com.tedix/approvalRequestId":"${approvalId}"}. No side effect was executed.`,
 						);
 					},
 					close: async () => {},

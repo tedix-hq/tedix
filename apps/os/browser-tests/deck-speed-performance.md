@@ -3,7 +3,7 @@
 Baseline: `ca303b3cff878b732fb09f27fd1eb60aace492da`, including the landed
 r2-work layout. [Raw samples](deck-speed-performance.results.json) record the results.
 
-The existing Vite fixture server serves the real `/work?view=deck` route.
+The existing Vite fixture server serves the real `/work?tab=needs-you&type=decisions` route.
 The browser supplies a fictional installed Deck and six recipient-scoped cards,
 empty approvals and learning history, and a 500 ms response delay. Each latency
 sample uses a fresh Chromium context, a 390×844 viewport and 4× CPU slowdown.

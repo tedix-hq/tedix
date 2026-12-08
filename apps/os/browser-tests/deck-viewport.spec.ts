@@ -316,7 +316,7 @@ try {
 	// controls, and keeps keyboard focus intact.
 	await page.setViewportSize({ width: 375, height: 812 });
 	await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	await page.locator(".fd-deck-current .fd-card").waitFor();
 	await page.evaluate(() => {
 		document.documentElement.dataset.mode = "dark";
@@ -344,7 +344,7 @@ try {
 	);
 	const afterNext = await page.evaluate(() => {
 		const toolbar = document
-			.querySelector<HTMLElement>(".fd-work-toolbar-slot")!
+			.querySelector<HTMLElement>(".fd-app-toolbar")!
 			.getBoundingClientRect();
 		const cardEl = document.querySelector<HTMLElement>(
 			".fd-deck-current .fd-card",
@@ -509,7 +509,7 @@ try {
 	);
 	const afterArrow = await page.evaluate(() => {
 		const toolbar = document
-			.querySelector<HTMLElement>(".fd-work-toolbar-slot")!
+			.querySelector<HTMLElement>(".fd-app-toolbar")!
 			.getBoundingClientRect();
 		const card = document
 			.querySelector<HTMLElement>(".fd-deck-current .fd-card")!

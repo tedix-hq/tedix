@@ -33,7 +33,6 @@ import {
 	SheetHeader,
 	SheetTitle,
 } from "@/components/kumo/sheet";
-import { WorkToolbarTargetContext } from "@/components/deck-presentation-context";
 import {
 	OsTopbarActionsTargetContext,
 	OsTopbarMenuContext,
@@ -298,10 +297,9 @@ export function DecisionContextToolbar({
 	activeFilterCount?: number;
 }) {
 	const rail = useContext(DecisionRailContext);
-	const target = useContext(WorkToolbarTargetContext);
 	if (!children && !filters) return null;
 	const activeCount = activeFilterCount > 0 ? activeFilterCount : 0;
-	const toolbar = (
+	return (
 		<div className="feed-deck fd-app-toolbar">
 			{children}
 			{filters &&
@@ -342,7 +340,6 @@ export function DecisionContextToolbar({
 				))}
 		</div>
 	);
-	return target ? createPortal(toolbar, target) : toolbar;
 }
 
 export function DecisionFilterChip({

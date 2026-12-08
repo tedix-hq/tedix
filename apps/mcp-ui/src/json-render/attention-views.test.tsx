@@ -59,7 +59,8 @@ function card(kind: string): AttentionDisplayCard {
 			: "Sample assistant",
 		evidenceUrl: "https://example.test/evidence",
 		dueAt: "2026-10-20T12:00:00Z",
-		source: "https://tedix.os.tedix.dev/work?view=deck#card=sample",
+		source:
+			"https://tedix.os.tedix.dev/work?tab=needs-you&type=decisions#card=sample",
 		draft: ["outbound", "support", "Social opportunity"].includes(kind)
 			? "Hello\n\nFull draft <script>alert(1)</script>"
 			: null,

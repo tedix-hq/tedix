@@ -189,7 +189,10 @@ function RunHeader({
 			{next ? <p className="m-0 text-kumo-subtle">{next}</p> : null}
 			{!run.live && attempt?.outcome === "waiting_on_user" ? (
 				<div>
-					<Button size="sm" render={<Link href="/work?view=deck" />}>
+					<Button
+						size="sm"
+						render={<Link href="/work?tab=needs-you&type=decisions" />}
+					>
 						Answer in Decisions
 					</Button>
 				</div>

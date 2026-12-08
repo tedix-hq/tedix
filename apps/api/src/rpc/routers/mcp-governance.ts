@@ -1212,7 +1212,7 @@ const OWNER_MACHINE_ENROLLMENT_REASON =
 	"The owner's own CLI enrolled this runner on a machine already reporting the owner's lanes, with scopes its live runner identities already hold (organization Auto rule).";
 
 function ownerApprovalUrl(origin: string, id: string, enrollment: boolean) {
-	return `${origin.replace(/\/+$/, "")}/work/approvals${enrollment ? "?approval=" : "#"}${id}`;
+	return `${origin.replace(/\/+$/, "")}/work?tab=needs-you&type=approvals&approval=${id}`;
 }
 
 /**
@@ -1354,7 +1354,7 @@ async function requestMachineApproval(
 	});
 	const now = new Date().toISOString();
 	const url = (id: string) =>
-		`${origin.replace(/\/+$/, "")}/work/approvals#${id}`;
+		`${origin.replace(/\/+$/, "")}/work?tab=needs-you&type=approvals&approval=${id}`;
 	if (input.approvalRequestId) {
 		const approval = await getApprovalRequestById(
 			context.db,

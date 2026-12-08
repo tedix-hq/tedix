@@ -37,7 +37,7 @@ function context() {
 				requestOwnerToolApproval: vi.fn(async () => ({
 					approved: false,
 					approvalRequestId: "approval-1",
-					url: "https://os.example/work/approvals",
+					url: "https://os.example/work?tab=needs-you&type=approvals",
 				})),
 			},
 		},
@@ -135,7 +135,7 @@ describe("effect-based gateway approval", () => {
 			approved: true,
 			approvalRequestId: "approval-1",
 			status: "consumed",
-			url: "https://os.example/work/approvals",
+			url: "https://os.example/work?tab=needs-you&type=approvals",
 		});
 		expect(
 			await requireDestructiveToolApproval(ctx, descope, descope.annotations, {
@@ -228,7 +228,7 @@ describe("effect-based gateway approval", () => {
 		expect(result?.isError).toBe(true);
 		expect(callToolResultText(result!)).toContain("approval-1");
 		expect(callToolResultText(result!)).toContain(
-			"https://os.example/work/approvals",
+			"https://os.example/work?tab=needs-you&type=approvals",
 		);
 		expect(
 			ctx.apiClient.mcpGovernance.requestOwnerToolApproval,
@@ -250,7 +250,7 @@ describe("effect-based gateway approval", () => {
 				approved,
 				approvalRequestId: "approval-1",
 				status: approved ? "consumed" : "expired",
-				url: "https://os.example/work/approvals",
+				url: "https://os.example/work?tab=needs-you&type=approvals",
 			});
 			return ctx;
 		}

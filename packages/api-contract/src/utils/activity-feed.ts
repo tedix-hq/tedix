@@ -671,7 +671,7 @@ export function deckPipelineFeedItems(
 			sentence: sentence(
 				`Decisions today: ${v.liveCards.value} cards at 08:30 (${v.liveCards.verdict.replace("_", "-")}), ${pct}, ${v.wrongRemovals.value} wrong removals (${v.wrongRemovals.verdict.replace("_", "-")})`,
 			),
-			source: "/work?view=deck",
+			source: "/work?tab=needs-you&type=decisions",
 			done: true,
 			explanation:
 				"Week-1 targets: at most 10 cards at 08:30 (more than 15 is a no-go), at most 25% of shown cards not useful (over 40% is a no-go), no wrong removal of a protected card and at most 5% overall.",
@@ -691,7 +691,7 @@ export function deckPipelineFeedItems(
 			sentence: sentence(
 				`Decisions cleanup has not run for over ${status.staleAfterHours} h`,
 			),
-			source: "/work?view=deck",
+			source: "/work?tab=needs-you&type=decisions",
 			explanation: `${last} Expired, finished and duplicate cards stay in Decisions until the 15-minute sweep runs again.`,
 			stalled: true,
 		},

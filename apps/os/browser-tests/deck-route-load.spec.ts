@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
-// Journey: an admin on a phone opens the supported Work > Decisions link (/work?view=deck) and sees a decision card, not "Tedix couldn't load this view"; every read the Deck depends on succeeds against the real fixture API.
+// Journey: an admin on a phone opens the supported Work > Decisions link (/work?tab=needs-you&type=decisions) and sees a decision card, not "Tedix couldn't load this view"; every read the Deck depends on succeeds against the real fixture API.
 const DECK_READS = new Set([
 	"/api/rpc/workInteractions/listInbox",
 	"/api/rpc/workApprovals/listInbox",
@@ -10,7 +10,7 @@ const DECK_READS = new Set([
 	"/api/rpc/learningFeedback/model",
 	"/api/rpc/learningFeedback/listInteractions",
 ]);
-const server = await startFixtureServer("/work?view=deck");
+const server = await startFixtureServer("/work?tab=needs-you&type=decisions");
 const browser = await chromium.launch({ headless: true });
 try {
 	const width = 375;
@@ -31,7 +31,7 @@ try {
 			if (response.status() >= 400)
 				failedReads.push(`${response.status()} ${path}`);
 		});
-		await page.goto(`${server.origin}/work?view=deck`);
+		await page.goto(`${server.origin}/work?tab=needs-you&type=decisions`);
 		await page.locator(".fd-deck-current .fd-card").waitFor();
 		await page.waitForLoadState("networkidle");
 		assert.deepEqual(failedReads, [], `Deck reads failed at ${width}px`);
@@ -61,7 +61,7 @@ try {
 		viewport: { width: 1440, height: 900 },
 		reducedMotion: "reduce",
 	});
-	await desktop.goto(`${server.origin}/work?view=deck`);
+	await desktop.goto(`${server.origin}/work?tab=needs-you&type=decisions`);
 	const title = desktop.locator('.fd-deck-current [data-slot="card-title"]');
 	const progress = desktop.locator("[data-deck-progress] p");
 	await title.waitFor();

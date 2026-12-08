@@ -3,7 +3,7 @@ import type { Locator } from "playwright";
 import { runShellSpec } from "./shell-harness";
 
 // Journey: a person heads from the collapsed sidebar rail to the Work tabs and
-// clicks Activity; the hover flyout must not open over the tab and swallow the
+// clicks In progress; the hover flyout must not open over the tab and swallow the
 // click. Runs at 800px and 900px (either side of the 820px topbar breakpoint)
 // with the rail collapsed and at 1280px expanded, then picks Work in the open
 // flyout and crosses to both tabs, which keep their row as each view loads.
@@ -31,14 +31,14 @@ await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 			(value) => localStorage.setItem("tedix-os-sidebar-collapsed", value),
 			collapsed,
 		);
-		await page.goto(`${origin}/work?view=deck`);
+		await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 		const activity = page.locator(
-			'nav[data-slot="bottom-nav"] a[href="/work?view=feed"]',
+			'a[role="tab"][href="/work?tab=in-progress"]',
 		);
 		await activity.waitFor();
 		await page.waitForLoadState("networkidle");
 		const box = await settledBox(activity);
-		assert(box, `Activity tab has no box at ${width}px`);
+		assert(box, `In progress tab has no box at ${width}px`);
 		const x = box.x + box.width / 2;
 		const y = box.y + box.height / 2;
 		const target = await page.evaluate(
@@ -48,8 +48,8 @@ await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 		);
 		assert.equal(
 			target,
-			"/work?view=feed",
-			`Activity is covered at ${width}px`,
+			"/work?tab=in-progress",
+			`In progress is covered at ${width}px`,
 		);
 		// About 25px per 40ms: a normal, unhurried move from the rail to the tab.
 		await page.mouse.move(12, y);
@@ -59,11 +59,13 @@ await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 		}
 		await page.mouse.down();
 		await page.mouse.up();
-		await page.waitForURL((url) => url.searchParams.get("view") === "feed");
+		await page.waitForURL(
+			(url) => url.searchParams.get("tab") === "in-progress",
+		);
 		assert.notEqual(
 			await rail(page).first().getAttribute("data-state"),
 			"peeking",
-			`Sidebar flyout opened on the way to Activity at ${width}px`,
+			`Sidebar flyout opened on the way to In progress at ${width}px`,
 		);
 		await capture(page, `work-activity-${width}-${collapsed}`);
 		await page.close();
@@ -102,12 +104,10 @@ await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 		// The tabs hold their row whichever view's toolbar has loaded beside them.
 		let row: number | undefined;
 		for (const [name, view] of [
-			["Decisions", "deck"],
-			["Activity", "feed"],
+			["Needs you", "needs-you"],
+			["In progress", "in-progress"],
 		] as const) {
-			const tab = page.locator(
-				`nav[data-slot="bottom-nav"] a[href="/work?view=${view}"]`,
-			);
+			const tab = page.locator(`a[role="tab"][href="/work?tab=${view}"]`);
 			await tab.waitFor();
 			const box = await settledBox(tab);
 			assert(box, `${name} tab has no box at ${width}px`);
@@ -124,7 +124,7 @@ await runShellSpec(async ({ origin, newPage, rail, capture, pageErrors }) => {
 			}
 			await page.mouse.down();
 			await page.mouse.up();
-			await page.waitForURL((url) => url.searchParams.get("view") === view, {
+			await page.waitForURL((url) => url.searchParams.get("tab") === view, {
 				timeout: 5000,
 			});
 			from = x;

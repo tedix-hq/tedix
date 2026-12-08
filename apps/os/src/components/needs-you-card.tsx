@@ -12,7 +12,7 @@ import { needsYouLabel, useNeedsYou } from "@/lib/use-needs-you";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { projectDecisionDeck } from "./decision-deck-projection";
 
-export const DECISIONS_HREF = "/work?view=deck";
+export const DECISIONS_HREF = "/work?tab=needs-you&type=decisions";
 
 /**
  * The plain status a person reads on each row: an agent either waits for an

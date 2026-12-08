@@ -60,7 +60,7 @@ export function DecidedForYou() {
 						<Link
 							href={
 								item.source === "runtime"
-									? "/work/approvals"
+									? "/work?tab=needs-you&type=approvals"
 									: `/work/interactions/${item.requestId}`
 							}
 						>

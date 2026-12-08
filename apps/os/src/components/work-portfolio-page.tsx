@@ -22,13 +22,7 @@ import { Grid, GridItem } from "@/components/kumo/grid";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	SectionActions,
 	SectionDescription,
 	SectionHeader,
@@ -1027,20 +1021,20 @@ export function PortfolioApp({
 		/>
 	);
 	return (
-		<Page width="full" className="gap-8">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>
+		<div className="grid min-w-0 gap-8">
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>
 						{projectsLead ? "Projects" : OS_COPY.work.objectives}
-					</PageTitle>
-					<PageDescription>
+					</SectionTitle>
+					<SectionDescription>
 						{projectsLead
 							? projectCount
 							: "Every goal in this organization and the work serving it."}
-					</PageDescription>
-				</PageHeading>
+					</SectionDescription>
+				</SectionHeading>
 				{isOwner ? (
-					<PageActions>
+					<SectionActions>
 						<Link
 							variant="section"
 							href="/admin/organization#organization-portfolio"
@@ -1048,9 +1042,9 @@ export function PortfolioApp({
 						>
 							Edit sections
 						</Link>
-					</PageActions>
+					</SectionActions>
 				) : null}
-			</PageHeader>
+			</SectionHeader>
 			{!projectsLead && goalsOverview}
 			{!projectsLead && (
 				<SectionHeader>
@@ -1153,6 +1147,6 @@ export function PortfolioApp({
 			)}
 			{projectsLead && goalsOverview}
 			<FactoryScoreboard />
-		</Page>
+		</div>
 	);
 }

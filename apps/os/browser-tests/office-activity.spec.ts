@@ -37,7 +37,34 @@ try {
 				else await route.continue();
 			},
 		);
-		await page.goto(`${server.origin}/work?app=office`);
+		// Office left Work; it opens like any other app in a workspace.
+		const rpc = async (procedure: string, json: unknown) => {
+			const response = await page.request.post(
+				`${server.origin}/api/rpc/${procedure}`,
+				{ data: { json } },
+			);
+			assert(response.ok(), `${procedure}: ${await response.text()}`);
+			return (await response.json()).json;
+		};
+		const { workspace } = await rpc("osWorkspaces/workspaces/create", {
+			name: "Office check",
+		});
+		const { gadget } = await rpc("osWorkspaces/gadgets/create", {
+			workspaceId: workspace.id,
+			name: "Office",
+		});
+		await rpc("osWorkspaces/gadgets/revise", {
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+			manifest: {
+				entry: "tedix:app/office",
+				capabilities: [],
+				config: { version: 1 },
+			},
+		});
+		await page.goto(
+			`${server.origin}/workspace/${workspace.id}?workpiece=${encodeURIComponent(`gadget:${gadget.id}`)}&pane=workpiece`,
+		);
 		const timeline = page.locator("[aria-labelledby=office-timeline-title]");
 		await timeline.getByRole("alert").waitFor();
 		assert.equal(

@@ -1739,7 +1739,7 @@ describe("ToolHandler result ergonomics", () => {
 			const data = {
 				cards: [{ id: "sample", ask: "Review the draft?" }],
 				markdown:
-					"- [Review the draft?](https://tedix.os.tedix.dev/work?view=deck#card=sample)",
+					"- [Review the draft?](https://tedix.os.tedix.dev/work?tab=needs-you&type=decisions#card=sample)",
 			};
 			const c = ctx({ modelSummaryTemplate: "{markdown}" });
 			expect(handler.buildTextContent({ data, status: 200 }, c)).toBe(

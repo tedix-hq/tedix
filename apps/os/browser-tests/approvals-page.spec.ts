@@ -9,7 +9,7 @@ import { startFixtureServer } from "./fixture-server";
 // can be scrolled to and tapped without the tab bar or chat button covering
 // it, and one tap approves with a toast. On the phone they also pick an app
 // and an account check in the Add a rule and Add account check sheets.
-const PATH = "/work/approvals";
+const PATH = "/work?tab=needs-you&type=approvals";
 const WAITING = 30;
 const server = await startFixtureServer(PATH);
 const evidenceDir = process.env.APPROVALS_PAGE_EVIDENCE_DIR;

@@ -22,7 +22,7 @@ try {
 		};
 	});
 	await fixture(page);
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	await page.getByRole("region", { name: title(-1), exact: true }).waitFor();
 	// waitForFunction treats an async predicate's pending Promise as truthy,
 	// so it never waited for the sheet rows. Poll the tool until the full

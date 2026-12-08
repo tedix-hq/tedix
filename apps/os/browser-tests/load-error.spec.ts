@@ -28,7 +28,7 @@ try {
 			name: "projects",
 			width: 375,
 			theme: "dark",
-			url: "/work?app=projects",
+			url: "/work?tab=planned&plan=projects",
 			endpoint: "/projects/getPortfolio",
 		},
 	] as const) {

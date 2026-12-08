@@ -4,112 +4,89 @@ import {
 	type WorkExecutor,
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
-import { cardSourceSearch } from "./card-source-filter";
 
-const WORK_FEED_FILTERS = [
-	"all",
-	"attention",
-	"office",
-	"history",
-	"stalled",
-	"queue",
+export const WORK_TABS = [
+	"needs-you",
+	"in-progress",
+	"planned",
+	"done",
 ] as const;
-export type WorkFeedFilter = (typeof WORK_FEED_FILTERS)[number];
-export const WORK_APP_ENTRIES = {
-	portfolio: "tedix:app/portfolio",
-	projects: "tedix:app/portfolio",
-	agents: "tedix:app/agents",
-	scorecard: "tedix:app/agent-scorecard",
-	office: "tedix:app/office",
-	outbound: "tedix:app/outbound-review",
-	map: "tedix:app/work-map",
-} as const;
-const appId =
-	/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+export type WorkTab = (typeof WORK_TABS)[number];
 
-export function selectedWorkApp<
-	T extends { gadget: { id: string }; manifest: { entry?: string } },
->(apps: readonly T[], selected: string): T | undefined {
-	const entry = WORK_APP_ENTRIES[selected as keyof typeof WORK_APP_ENTRIES];
-	return entry
-		? apps.find((app) => app.manifest.entry === entry)
-		: apps.find((app) => app.gadget.id === selected);
-}
-/** Goals and Projects are one page; the URL says which list leads it. */
-export function workPortfolioLead(search: {
-	app?: string;
-}): "goals" | "projects" | null {
-	return search.app === "portfolio"
-		? "goals"
-		: search.app === "projects"
-			? "projects"
-			: null;
-}
+/** What Needs you can be narrowed to. Without one it lists everything. */
+export const NEEDS_YOU_TYPES = [
+	"decisions",
+	"approvals",
+	"questions",
+	"proposed",
+] as const;
+export type NeedsYouType = (typeof NEEDS_YOU_TYPES)[number];
 
-/**
- * The overview (running, stuck, needs you, this week) belongs to Activity:
- * `?view=feed` with no narrower filter, or the bare Work URL unless it lands
- * on Decisions. It reads Work records directly, so it neither waits for nor
- * needs an installed Activity app.
- */
-export function showsWorkOverview(
-	search: WorkHomeSearch,
-	landing: { pending: boolean; role: "feed" | "deck" | null },
-): boolean {
-	if (search.app || search.project || search.day) return false;
-	if ((search.filter ?? "all") !== "all") return false;
-	if (search.view) return search.view === "feed";
-	return !landing.pending && landing.role !== "deck";
-}
+/** The lists under Planned. Without one it shows all work. */
+export const PLANNED_VIEWS = ["projects", "goals", "groups"] as const;
+export type PlannedView = (typeof PLANNED_VIEWS)[number];
 
 export type WorkHomeSearch = {
-	view?: "feed" | "deck" | "items" | "triage";
-	filter?: WorkFeedFilter;
-	app?: string;
+	/** Without a tab, Work opens Needs you when anything waits, else In progress. */
+	tab?: WorkTab;
+	type?: NeedsYouType;
+	plan?: PlannedView;
+	/** Approvals: the proposal or runtime approval a link opens. */
+	proposal?: string;
+	approval?: string;
+	/** Questions: whose requests, and whether answered ones show. */
+	requests?: "outbox" | "audit";
+	state?: "all";
 	project?: string;
-	/** All work only: keep one status or one executor. */
+	/** All work and Done: keep one status or one executor. */
 	status?: WorkItem["disposition"];
 	executor?: WorkExecutor;
-	day?: string;
-	source?: string;
 };
 
-/** The existing Work entry carries app selection and shareable feed filters. */
+const uuid =
+	/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+function oneOf<T extends string>(
+	values: readonly T[],
+	value: unknown,
+): T | undefined {
+	return values.includes(value as T) ? (value as T) : undefined;
+}
+
+function id(value: unknown): string | undefined {
+	return typeof value === "string" && uuid.test(value) ? value : undefined;
+}
+
+/** Every Work URL parameter, validated; anything else is dropped. */
 export function workHomeSearch(
 	search: Record<string, unknown>,
 ): WorkHomeSearch {
-	return {
-		...(cardSourceSearch(search.source)
-			? { source: cardSourceSearch(search.source) }
-			: {}),
-		...(typeof search.project === "string" &&
-		/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
-			search.project,
-		)
-			? { project: search.project }
-			: {}),
-		...(typeof search.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.day)
-			? { day: search.day }
-			: {}),
-		...(search.view === "deck" ||
-		search.view === "feed" ||
-		search.view === "items" ||
-		search.view === "triage"
-			? { view: search.view }
-			: {}),
-		...(WorkItemDispositionSchema.safeParse(search.status).success
-			? { status: search.status as WorkItem["disposition"] }
-			: {}),
-		...(WorkExecutorSchema.safeParse(search.executor).success
-			? { executor: search.executor as WorkExecutor }
-			: {}),
-		...(typeof search.filter === "string" &&
-		WORK_FEED_FILTERS.includes(search.filter as WorkFeedFilter)
-			? { filter: search.filter as WorkFeedFilter }
-			: {}),
-		...(typeof search.app === "string" &&
-		(Object.hasOwn(WORK_APP_ENTRIES, search.app) || appId.test(search.app))
-			? { app: search.app }
-			: {}),
+	const values: WorkHomeSearch = {
+		tab: oneOf(WORK_TABS, search.tab),
+		type: oneOf(NEEDS_YOU_TYPES, search.type),
+		plan: oneOf(PLANNED_VIEWS, search.plan),
+		proposal: id(search.proposal),
+		approval: id(search.approval),
+		requests: oneOf(["outbox", "audit"] as const, search.requests),
+		state: oneOf(["all"] as const, search.state),
+		project: id(search.project),
+		status: WorkItemDispositionSchema.safeParse(search.status).success
+			? (search.status as WorkItem["disposition"])
+			: undefined,
+		executor: WorkExecutorSchema.safeParse(search.executor).success
+			? (search.executor as WorkExecutor)
+			: undefined,
 	};
+	return Object.fromEntries(
+		Object.entries(values).filter(([, value]) => value !== undefined),
+	) as WorkHomeSearch;
+}
+
+/** A shareable Work URL for a tab and its narrower view. */
+export function workHref(search: WorkHomeSearch): string {
+	const params = new URLSearchParams();
+	for (const [key, value] of Object.entries(search))
+		if (typeof value === "string") params.set(key, value);
+	const query = params.toString();
+	return query ? `/work?${query}` : "/work";
 }

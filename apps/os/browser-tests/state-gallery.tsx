@@ -80,7 +80,7 @@ const surfaces: {
 					id: "sample-result",
 					actor: "Mira",
 					sentence: "Morning review is ready",
-					source: "/work?view=feed",
+					source: "/work?tab=in-progress",
 					projectId: null,
 					tediId: null,
 					workItemId: null,

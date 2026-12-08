@@ -46,8 +46,8 @@ const content = {
 					"Running now: Review (Codex)",
 					"2",
 					"/work/projects/website",
-					"/work?view=feed&project=website",
-					"/work?view=deck&project=website",
+					"/work?tab=in-progress&project=website",
+					"/work?tab=needs-you&type=decisions&project=website",
 				],
 			],
 		},
@@ -96,7 +96,9 @@ it("reads the saved Feed edition without recomputing progress, retaining its dat
 	expect(text).toContain("Help the team.");
 	expect(text).toContain("Updated 18 October at 06:45.");
 	expect(text).toContain("[Website](/work/projects/website)");
-	expect(text).toContain("[1 task finished.](/work?view=feed&project=website)");
+	expect(text).toContain(
+		"[1 task finished.](/work?tab=in-progress&project=website)",
+	);
 	expect(text).toContain("6 projects quiet");
 	expect(readWorkApps).toHaveBeenCalledWith(
 		db,

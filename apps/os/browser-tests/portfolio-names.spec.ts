@@ -6,7 +6,7 @@ import { startFixtureServer } from "./fixture-server";
 // unbroken name; the name starts compact, shows in full while the link has
 // keyboard focus or the pointer, compacts again on blur, and never widens the
 // page.
-const server = await startFixtureServer("/work?app=portfolio");
+const server = await startFixtureServer("/work?tab=planned&plan=goals");
 const name =
 	"Daily harbor operations digest and outstanding supplier follow-ups " +
 	"unbroken".repeat(30);
@@ -24,7 +24,7 @@ try {
 			body: (await response.text()).replaceAll("Weekly revenue report", name),
 		});
 	});
-	await page.goto(`${server.origin}/work?app=portfolio`);
+	await page.goto(`${server.origin}/work?tab=planned&plan=goals`);
 	const link = page.getByRole("link", { name, exact: true });
 	await link.waitFor();
 	const text = link.locator("span");

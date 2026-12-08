@@ -25,13 +25,6 @@ export const CardFaceContext = createContext<{
 	onOpenSettings?: () => void;
 } | null>(null);
 
-export const DeckRemainingContext = createContext<
-	((count: number) => void) | undefined
->(undefined);
-export const WorkToolbarTargetContext = createContext<HTMLDivElement | null>(
-	null,
-);
-
 export const DeckFooterContext = createContext<ReactNode>(null);
 
 /** Deck curation ("Not useful"), rendered inside the card's action row. */

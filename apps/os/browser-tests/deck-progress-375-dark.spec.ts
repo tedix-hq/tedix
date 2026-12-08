@@ -247,7 +247,7 @@ try {
 	);
 	try {
 		await fixture(page, { loading: inbox.promise });
-		await page.goto(`${origin}/work?view=deck`);
+		await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 		await skeleton.waitFor();
 		assert.equal(
 			await skeleton.count(),
@@ -278,7 +278,6 @@ try {
 		.getByRole("region", { name: "Review card 1?", exact: true })
 		.waitFor();
 	const progress = page.locator("[data-deck-progress]");
-	const tab = page.getByRole("link", { name: /^Decisions/ });
 	const checkState = async (state: string) => {
 		await settleAnimations(page, "[data-deck-progress]");
 		assert(
@@ -299,25 +298,6 @@ try {
 			});
 	};
 	assert.equal(await progress.locator("p").innerText(), `1 of ${cardCount}`);
-	/** Work bar total and card progress read one count of undecided cards. */
-	const assertCountsAgree = async (state: string) => {
-		const bar = page.getByRole("progressbar", {
-			name: "Decision progress",
-		});
-		const total = Number(await bar.getAttribute("aria-valuemax"));
-		const done = Number(await bar.getAttribute("aria-valuenow"));
-		assert.equal(
-			(await tab.innerText()).match(/\d+/)?.[0],
-			String(total - done),
-			`${width} ${colorScheme} ${state}: Work bar total matches the card`,
-		);
-	};
-	await assertCountsAgree("initial");
-	assert.equal(
-		await page.locator(".fd-work-bar [data-deck-progress]").count(),
-		0,
-		"toolbar keeps only its total",
-	);
 	await checkState("initial");
 	for (let n = 1; n <= 2; n++) {
 		await page
@@ -345,7 +325,6 @@ try {
 			.getAttribute("aria-valuemax"),
 		String(cardCount),
 	);
-	await assertCountsAgree("mid-deck");
 	await checkState("mid-deck");
 	const search = page.getByRole("textbox", { name: "Find decisions" });
 	// Phone filters live in the toolbar's sheet.
@@ -356,11 +335,6 @@ try {
 	await progress
 		.getByText(`3 of ${reviewCount} · filtered`, { exact: true })
 		.waitFor();
-	assert.equal(
-		(await tab.innerText()).match(/\d+/)?.[0],
-		String(cardCount - 2),
-		"filter does not change the toolbar total",
-	);
 	await checkState("filtered");
 	for (let n = 3; n <= reviewCount; n++)
 		await page
@@ -397,9 +371,9 @@ try {
 		.waitFor();
 	assert.equal(
 		await page
-			.getByRole("link", { name: "Back to Activity", exact: true })
+			.getByRole("link", { name: "See work in progress", exact: true })
 			.getAttribute("href"),
-		"/work?view=feed",
+		"/work?tab=in-progress",
 	);
 	await checkState("finished");
 	await context.close();

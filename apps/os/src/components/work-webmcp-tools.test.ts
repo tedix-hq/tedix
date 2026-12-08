@@ -327,7 +327,7 @@ describe("buildWorkWebMcpTools", () => {
 					expiresAt: "2026-08-27T00:00:00Z",
 				},
 			],
-			deepLink: "/work/approvals",
+			deepLink: "/work?tab=needs-you&type=approvals",
 		});
 	});
 

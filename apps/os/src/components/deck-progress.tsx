@@ -141,8 +141,8 @@ export function DeckCompletion({
 					Clear filters
 				</Button>
 			)}
-			<Link href="/work?view=feed" variant="plain">
-				Back to Activity
+			<Link href="/work?tab=in-progress" variant="plain">
+				See work in progress
 			</Link>
 		</section>
 	);

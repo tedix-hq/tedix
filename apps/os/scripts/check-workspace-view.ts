@@ -170,7 +170,7 @@ async function checkWorkView(
 	authorization: string,
 	agentSessionId: string,
 ) {
-	const listUrl = new URL("/work?view=items", osUrl);
+	const listUrl = new URL("/work?tab=planned", osUrl);
 	const itemUrl = new URL(`/work/items/${workItemId}`, osUrl);
 	const statusPath = "/auth/session-broker/status";
 	const listPath = "/api/rpc/workItems/list";

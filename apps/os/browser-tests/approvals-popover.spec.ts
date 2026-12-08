@@ -153,7 +153,7 @@ try {
 			await panel.getByRole("button", { name: /Hide details$/ }).count(),
 			1,
 		);
-		// Row action hierarchy matches /work/approvals: no per-row DotsThree menu.
+		// Row action hierarchy matches /work?tab=needs-you&type=approvals: no per-row DotsThree menu.
 		assert.equal(
 			await panel.getByRole("button", { name: /^More actions for / }).count(),
 			0,
@@ -206,7 +206,10 @@ try {
 			name: "Review requests to start Work (1)",
 		});
 		await workStart.waitFor();
-		assert.equal(await workStart.getAttribute("href"), "/work/approvals");
+		assert.equal(
+			await workStart.getAttribute("href"),
+			"/work?tab=needs-you&type=approvals",
+		);
 		assert.equal(
 			await page.getByText("No approvals waiting", { exact: true }).count(),
 			0,

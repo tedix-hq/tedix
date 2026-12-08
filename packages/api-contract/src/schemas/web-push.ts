@@ -96,7 +96,11 @@ export function webPushTemplate(kind: WebPushKind) {
 		needs_input: ["Your input is needed", "Open Tedix to help a run continue."],
 		finished: ["Your run finished", "Open Tedix to see the result."],
 	}[kind];
-	return { title: text[0], body: text[1], url: "/work?view=deck" };
+	return {
+		title: text[0],
+		body: text[1],
+		url: "/work?tab=needs-you&type=decisions",
+	};
 }
 
 /**
@@ -144,7 +148,7 @@ export function codingApprovalPushPayload(
 		return {
 			title: "Approval needed",
 			body: "A decision is waiting for you in Tedix.",
-			url: `/work/approvals?proposal=${encodeURIComponent(target.proposalId)}`,
+			url: `/work?tab=needs-you&type=approvals&proposal=${encodeURIComponent(target.proposalId)}`,
 			conversationId: `work-approval:${target.proposalId}`,
 			tag: `work-approval:${target.proposalId}`,
 		};
@@ -152,7 +156,7 @@ export function codingApprovalPushPayload(
 	return {
 		title: "Approval needed",
 		body: "A decision is waiting for you in Tedix.",
-		url: `/work/approvals?approval=${encodeURIComponent(target.approvalId)}`,
+		url: `/work?tab=needs-you&type=approvals&approval=${encodeURIComponent(target.approvalId)}`,
 		conversationId: `work-approval:${target.approvalId}`,
 		tag: `work-approval:${target.approvalId}`,
 	};

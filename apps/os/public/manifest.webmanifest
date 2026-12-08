@@ -59,7 +59,7 @@
 		},
 		{
 			"name": "Decisions",
-			"url": "/work?view=deck",
+			"url": "/work?tab=needs-you&type=decisions",
 			"icons": [
 				{
 					"src": "/icon-192.png",

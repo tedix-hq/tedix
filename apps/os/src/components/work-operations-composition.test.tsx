@@ -11,7 +11,7 @@ import {
 	createRouter,
 	RouterProvider,
 } from "@tanstack/react-router";
-import { act, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -19,7 +19,6 @@ import {
 	workItemAttemptsQueryOptions,
 	workItemDetailQueryOptions,
 } from "@/lib/os-query-options";
-import { workInteractionsSearch } from "@/lib/work-route-search";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -72,11 +71,20 @@ const { WorkCasePage } = await import("./work-cases-pages");
 const { WorkApprovalsPage } = await import("./work-approvals-page");
 const { WorkInteractionsPage, WorkInteractionPage } =
 	await import("./work-interactions-pages");
-const { WorkAdmissionPage } = await import("./work-admission-page");
+type WorkQuestionsView = Parameters<typeof WorkInteractionsPage>[0]["search"];
 const { ComputerLimitsPage } = await import("./computer-limits-page");
 const { UsageBudgets } = await import("./usage-budgets");
 const { WorkItemPage } = await import("./work-factory-pages");
 const { Page } = await import("@/components/kumo/page");
+
+/** The questions list as Needs you holds it: the view lives with its parent. */
+function Questions() {
+	const [search, setSearch] = useState<WorkQuestionsView>({
+		view: "inbox",
+		state: "all",
+	});
+	return <WorkInteractionsPage search={search} onSearchChange={setSearch} />;
+}
 
 afterEach(() => {
 	api.calls.length = 0;
@@ -112,13 +120,12 @@ async function mount(element: ReactNode) {
 	const rootRoute = createRootRoute();
 	const route = createRoute({
 		getParentRoute: () => rootRoute,
-		path: "/work/interactions",
-		validateSearch: workInteractionsSearch,
+		path: "/test",
 		component: () => element,
 	});
 	const router = createRouter({
 		routeTree: rootRoute.addChildren([route]),
-		history: createMemoryHistory({ initialEntries: ["/work/interactions"] }),
+		history: createMemoryHistory({ initialEntries: ["/test"] }),
 	});
 	api.reads["decisionGraph.getContext"] ??= {
 		context: { cardId: "", chain: [], duplicates: [], blocksCount: 0 },
@@ -223,6 +230,7 @@ it("completes an eligible task only after confirmation and keeps a refusal visib
 	const detail = { workItem: item, comments: [], canComplete: false };
 	api.reads["workItems.getById"] = detail;
 	api.reads["workItems.listAttempts"] = { data: [], nextCursor: null };
+	api.reads["workItems.listEvents"] = { events: [], nextCursor: null };
 	api.reads["externalAgentIdentity.listPrincipals"] = [];
 	const page = await mount(<WorkItemPage itemId={id} />);
 	const status = page.host.querySelector('[aria-label="Work item status"]')!;
@@ -305,14 +313,11 @@ describe("Work groups", () => {
 			nextCursor: null,
 		};
 		const page = await mount(asOwner(<WorkCasesPage />));
-		const root = page.host.querySelector('[data-slot="page"]')!;
-		expect(root.className).toBe(pageClass("xl"));
-		expect(page.host.querySelector("h1")?.textContent).toBe("Work groups");
 		const list = page.host.querySelector('section[aria-label="Work groups"]')!;
 		const create = [...page.host.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "New work group",
 		)!;
-		expect(create.closest('[data-slot="page-actions"]')).not.toBeNull();
+		expect(create.closest('[data-slot="page-toolbar"]')).not.toBeNull();
 		expect(create.getAttribute("aria-expanded")).toBe("false");
 		expect(page.host.querySelector("#open-case-form")).toBeNull();
 		await act(async () => create.click());
@@ -493,9 +498,6 @@ describe("Work approvals", () => {
 			"of 25 selected",
 		])
 			expect(text).not.toContain(jargon);
-		expect(page.host.querySelector('[data-slot="page"]')!.className).toBe(
-			pageClass("lg"),
-		);
 		expect(page.host.querySelectorAll("[data-approval-card]")).toHaveLength(27);
 		expect(text).toContain("27 waiting");
 		// The request form lives under History, not between the decisions.
@@ -541,7 +543,7 @@ describe("Work approvals", () => {
 describe("Work interactions", () => {
 	it("shows assigned requests first and reveals the request form on demand", async () => {
 		viewport(false);
-		const page = await mount(<WorkInteractionsPage />);
+		const page = await mount(<Questions />);
 		const views = page.host.querySelector('[aria-label="Request view"]');
 		expect(views?.textContent).toContain("Requested by me");
 		const queue = page.host.querySelector(
@@ -550,7 +552,7 @@ describe("Work interactions", () => {
 		const ask = [...page.host.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Ask for input",
 		)!;
-		expect(ask.closest('[data-slot="page-actions"]')).not.toBeNull();
+		expect(ask.closest('[data-slot="page-toolbar"]')).not.toBeNull();
 		expect(ask.getAttribute("aria-expanded")).toBe("false");
 		expect(page.host.querySelector("form")).toBeNull();
 		expect(queue.textContent).toContain("Assigned to me");
@@ -577,7 +579,7 @@ describe("Work interactions", () => {
 
 	it("keeps the request form out of the phone queue until opened", async () => {
 		viewport(true);
-		const page = await mount(<WorkInteractionsPage />);
+		const page = await mount(<Questions />);
 		expect(page.host.querySelector("#ask-for-input-form")).toBeNull();
 		const ask = [...page.host.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Ask for input",
@@ -607,7 +609,7 @@ describe("Work interactions", () => {
 			data: [{ id: "work-1", title: "Refund policy", version: 1 }],
 			nextCursor: null,
 		};
-		const page = await mount(<WorkInteractionsPage />);
+		const page = await mount(<Questions />);
 		const ask = [...page.host.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Ask for input",
 		)!;
@@ -684,7 +686,9 @@ describe("Work interactions", () => {
 		expect(page.host.querySelector('[data-slot="page"]')!.className).toBe(
 			pageClass("lg"),
 		);
-		expect(page.host.querySelector('a[href="/work?view=deck"]')).not.toBeNull();
+		expect(
+			page.host.querySelector('a[href="/work?tab=needs-you"]'),
+		).not.toBeNull();
 		expect(page.host.querySelectorAll('[data-slot="card"]')).toHaveLength(1);
 		expect(page.host.textContent).toContain("OS");
 		expect(page.host.textContent).not.toContain("Responses (0)");
@@ -837,25 +841,7 @@ describe("External action requests", () => {
 	);
 });
 
-describe("Work admission and capacity", () => {
-	it("uses separate schema-backed lookup and specification forms", async () => {
-		viewport(false);
-		const page = await mount(<WorkAdmissionPage />);
-		expect(page.host.querySelectorAll("form")).toHaveLength(0);
-		await page.submit("Developer details: load by ID and edit requirements");
-		expect(page.host.querySelectorAll("form")).toHaveLength(2);
-		await page.type("Work Item ID", "not-a-uuid");
-		await page.submit("Load");
-		expect(page.host.textContent).toContain(
-			"Enter the full Work Item ID (36 characters).",
-		);
-		expect(
-			api.calls.some(
-				(call) => call.path === "workItems.getAdmissionSpecification",
-			),
-		).toBe(false);
-	});
-
+describe("Computer limits", () => {
 	it("uses a schema-backed shared limit form that closes on phones after saving", async () => {
 		viewport(true);
 		asApprover();

@@ -1185,8 +1185,8 @@ async function decideTool(
 		evidence: agentHistoryEvidence(history, tool.executor),
 		evidenceRefs: [
 			context.env.OS_URL
-				? new URL("/work?view=feed", context.env.OS_URL).href
-				: "/work?view=feed",
+				? new URL("/work?tab=in-progress", context.env.OS_URL).href
+				: "/work?tab=in-progress",
 		],
 		confidence,
 		probabilities,

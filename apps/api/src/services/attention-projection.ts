@@ -449,7 +449,7 @@ async function loadConfiguredDeckProjection(
 			project,
 			urgency: "later",
 			decision: null,
-			source: `/work?view=deck#card=factory:${card.key}`,
+			source: `/work?tab=needs-you&type=decisions#card=factory:${card.key}`,
 			requestedAt: card.runCreatedAt,
 			dueAt: factoryCardDeadline(card),
 			score: 0,

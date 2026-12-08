@@ -54,7 +54,7 @@ function card(id: string, kind = "decision") {
 		project: "fictional",
 		urgency: "later",
 		decision: null,
-		source: `/work?view=deck#card=${id}`,
+		source: `/work?tab=needs-you&type=decisions#card=${id}`,
 		requestedAt: "2026-10-19T10:00:00.000Z",
 		dueAt: null,
 		score: 0,

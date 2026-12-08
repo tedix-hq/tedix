@@ -22,7 +22,6 @@ import {
 } from "@/lib/deck-detail-prefetch";
 import { DecisionRailContext } from "@/components/decision-context-rail";
 import { useDeckProgress } from "@/lib/use-deck-progress";
-import { DeckRemainingContext } from "@/components/deck-presentation-context";
 import { markCardDetails } from "@/lib/card-first-view";
 import { useDeckViewport } from "@/lib/use-deck-viewport";
 import { useDecisionInstrumentation } from "@/lib/use-decision-instrumentation";
@@ -73,7 +72,6 @@ export function useDecisionDeck(
 ) {
 	const deckRoot = useDeckViewport();
 	const rail = useContext(DecisionRailContext);
-	const reportRemaining = useContext(DeckRemainingContext);
 	useOsLocale();
 	const PROJECT_LABELS: Record<string, string> = OS_COPY.decisionDeck.projects;
 	const client = useQueryClient();
@@ -280,15 +278,9 @@ export function useDecisionDeck(
 					available.some((candidate) => candidate.id === row.id),
 				)
 			: ranked;
-	// One count of undecided cards feeds the Work bar total and, unfiltered, the
-	// card's progress, so the two cannot drift. A filter narrows only the card.
 	const remaining = available.filter(
 		(row) => !optimisticIds.includes(row.id),
 	).length;
-	useEffect(() => {
-		if (mode === "decide" && !decisions.pending && !decisions.failed)
-			reportRemaining?.(remaining);
-	}, [mode, decisions.pending, decisions.failed, remaining, reportRemaining]);
 	const filtersActive =
 		band !== "all" ||
 		kind !== "all" ||

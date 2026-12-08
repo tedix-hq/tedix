@@ -19,8 +19,10 @@ import { cn } from "@/lib/utils";
 import { Button } from "./button";
 
 // Touch targets are the only sizing the wrapper adds; heights come from
-// Kumo's `size` prop (base h-9, sm h-6.5) and underline's own rail.
+// Kumo's `size` prop (base h-9, sm h-6.5) and underline's own rail. The
+// segmented list pads its tabs by 2px, so it grows to 48px for 44px tabs.
 const TOUCH_LIST = "max-sm:h-11 coarse:h-11";
+const TOUCH_SEGMENTED_LIST = "max-sm:h-12 coarse:h-12";
 const TOUCH_TAB = "max-sm:min-w-11 max-sm:px-3 coarse:min-w-11 coarse:px-3";
 
 // Kumo does not forward an accessible name to its tablist, so the wrapper
@@ -69,7 +71,7 @@ function KumoTabs({
 				variant={variant}
 				listClassName={cn(
 					"max-w-full",
-					TOUCH_LIST,
+					isUnderline ? TOUCH_LIST : TOUCH_SEGMENTED_LIST,
 					isUnderline
 						? "box-content h-9 w-full scroll-smooth motion-reduce:scroll-auto gap-0 border-kumo-hairline border-b pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 						: "bg-kumo-recessed ring-1 ring-inset ring-kumo-hairline",

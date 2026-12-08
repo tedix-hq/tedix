@@ -382,7 +382,7 @@ describe("agent Workspace checks", () => {
 				env,
 				resolve,
 			);
-		const shell = await call("/work?view=items", {
+		const shell = await call("/work?tab=planned", {
 			headers: { Accept: "text/html" },
 		});
 		expect(shell.status).toBe(200);
@@ -415,9 +415,10 @@ describe("agent Workspace checks", () => {
 		).toBe(403);
 		for (const path of [
 			"/inbox",
-			"/work?view=deck",
-			"/work?view=items&view=deck",
-			"/work?view=items&app=portfolio",
+			"/work?tab=needs-you&type=decisions",
+			"/work?tab=in-progress",
+			"/work?tab=planned&tab=needs-you",
+			"/work?tab=planned&plan=goals",
 		]) {
 			expect(
 				(await call(path, { headers: { Accept: "text/html" } })).status,

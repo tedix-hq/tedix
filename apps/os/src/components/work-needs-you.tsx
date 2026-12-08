@@ -1,0 +1,365 @@
+import { useQuery } from "@tanstack/react-query";
+import { DecisionDeckConfigSchema } from "@tedix/api-contract/schemas/os-decision-deck";
+import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
+import { lazy, Suspense, useMemo } from "react";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
+import { PageToolbar } from "@/components/kumo/page";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { KumoTabs } from "@/components/kumo/tabs";
+import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import {
+	WorkEmpty,
+	WorkListSkeleton,
+	WorkReadFailure,
+} from "@/components/work-surface-primitives";
+import {
+	projectListQueryOptions,
+	workTriageQueryOptions,
+} from "@/lib/os-query-options";
+import { relativeTime } from "@/lib/time";
+import { useDeckCount } from "@/lib/use-deck-count";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { defaultWorkApps, useWorkApps } from "@/lib/use-work-apps";
+import { interactionSubject } from "@/lib/work-interaction-display";
+import {
+	NEEDS_YOU_TYPES,
+	workHref,
+	type NeedsYouType,
+	type WorkHomeSearch,
+} from "@/lib/work-home-search";
+import { WorkRoleApp } from "./work-role-app";
+
+const WorkApprovalsPage = lazy(() =>
+	import("./work-approvals-page").then((m) => ({
+		default: m.WorkApprovalsPage,
+	})),
+);
+const WorkInteractionsPage = lazy(() =>
+	import("./work-interactions-pages").then((m) => ({
+		default: m.WorkInteractionsPage,
+	})),
+);
+const WorkTriageView = lazy(() =>
+	import("./work-triage-view").then((m) => ({ default: m.WorkTriageView })),
+);
+
+const NEEDS_YOU_LABELS: Record<NeedsYouType, string> = {
+	decisions: "Decisions",
+	approvals: "Approvals",
+	questions: "Questions",
+	proposed: "Proposed work",
+};
+/** One row is one thing, so its type badge is singular. */
+const TYPE_LABELS: Record<NeedsYouType, string> = {
+	decisions: "Decision",
+	approvals: "Approval",
+	questions: "Question",
+	proposed: "Proposed",
+};
+const TYPE_BADGE: Record<NeedsYouType, BadgeVariant> = {
+	decisions: "primary",
+	approvals: "warning",
+	questions: "info",
+	proposed: "secondary",
+};
+
+type NeedsYouRow = {
+	key: string;
+	type: NeedsYouType;
+	title: string;
+	detail: string | null;
+	at: string | null;
+	href: string;
+};
+
+/**
+ * Everything that waits for the signed-in person, as one list: the Decisions
+ * queue (decisions, approvals and questions, the same cards and count as the
+ * sidebar badge) plus proposed work for those who may accept it.
+ */
+export function useNeedsYouList() {
+	const { apps, pending, failed, truncated } = useWorkApps();
+	const installed = apps.find((app) => app.role === "deck");
+	const config = DecisionDeckConfigSchema.safeParse(
+		installed
+			? installed.manifest.config
+			: !pending && !failed && !truncated
+				? defaultWorkApps.deck.config
+				: undefined,
+	);
+	const queue = useDeckCount(config.success ? config.data : undefined);
+	const role = useOsOperationalContext().data?.authority?.role;
+	const mayDecideProposed = role === "owner" || role === "admin";
+	const proposed = useQuery({
+		...workTriageQueryOptions(),
+		enabled: mayDecideProposed,
+	});
+	const projects = useQuery(projectListQueryOptions(100));
+	const projectNames = useMemo(
+		() => new Map((projects.data?.data ?? []).map((row) => [row.id, row.name])),
+		[projects.data],
+	);
+	const rows = useMemo(() => {
+		const list: NeedsYouRow[] = [];
+		for (const row of queue.requests) {
+			const kind = deckInteractionKind(row.request.kind, row.request.metadata);
+			const projectId = row.workItem?.projectId ?? row.request.projectId;
+			list.push({
+				key: `request:${row.request.id}`,
+				type:
+					kind === "approval"
+						? "approvals"
+						: kind === "question"
+							? "questions"
+							: "decisions",
+				title: interactionSubject(row.request),
+				detail:
+					[row.askedBy, projectId ? projectNames.get(projectId) : undefined]
+						.filter(Boolean)
+						.join(" · ") || null,
+				at: row.request.requestedAt,
+				href: `/work/interactions/${row.request.id}`,
+			});
+		}
+		for (const row of queue.work)
+			list.push({
+				key: `proposal:${row.proposal.id}`,
+				type: "approvals",
+				title: `Start “${row.workItem.title}”`,
+				detail: row.workItem.projectId
+					? (projectNames.get(row.workItem.projectId) ?? null)
+					: null,
+				at: row.proposal.requestedAt,
+				href: workHref({
+					tab: "needs-you",
+					type: "approvals",
+					proposal: row.proposal.id,
+				}),
+			});
+		for (const row of queue.approvals.data?.data ?? [])
+			list.push({
+				key: `approval:${row.id}`,
+				type: "approvals",
+				title: row.description,
+				detail: null,
+				at: row.createdAt,
+				href: workHref({
+					tab: "needs-you",
+					type: "approvals",
+					approval: row.id,
+				}),
+			});
+		if (queue.factoryCount > 0)
+			list.push({
+				key: "factory-cards",
+				type: "decisions",
+				title: `${queue.factoryCount} ${queue.factoryCount === 1 ? "result" : "results"} from scheduled work to review`,
+				detail: null,
+				at: null,
+				href: workHref({ tab: "needs-you", type: "decisions" }),
+			});
+		if (mayDecideProposed)
+			for (const item of proposed.data?.data ?? [])
+				list.push({
+					key: `proposed:${item.id}`,
+					type: "proposed",
+					title: item.title,
+					detail: item.projectId
+						? (projectNames.get(item.projectId) ?? null)
+						: null,
+					at: item.createdAt,
+					href: `/work/items/${item.id}`,
+				});
+		return list.sort(
+			(a, b) =>
+				(b.at ? Date.parse(b.at) : Number.POSITIVE_INFINITY) -
+				(a.at ? Date.parse(a.at) : Number.POSITIVE_INFINITY),
+		);
+	}, [
+		queue.requests,
+		queue.work,
+		queue.approvals.data,
+		queue.factoryCount,
+		proposed.data,
+		mayDecideProposed,
+		projectNames,
+	]);
+	// Without a project the queue lists unfiled proposals; every queue counts.
+	const proposedTotal =
+		mayDecideProposed && proposed.data
+			? proposed.data.queues.reduce((sum, row) => sum + row.count, 0)
+			: 0;
+	const counts: Record<NeedsYouType, number> = {
+		decisions: 0,
+		approvals: 0,
+		questions: 0,
+		proposed: proposedTotal,
+	};
+	for (const row of rows)
+		if (row.type !== "proposed")
+			counts[row.type] += row.key === "factory-cards" ? queue.factoryCount : 1;
+	const total =
+		counts.decisions + counts.approvals + counts.questions + counts.proposed;
+	return {
+		rows,
+		counts,
+		total,
+		more: queue.more,
+		ready:
+			config.success &&
+			!queue.queuePending &&
+			(!mayDecideProposed || !proposed.isPending),
+		failed: queue.queueFailed || proposed.isError,
+		retry: () => {
+			void queue.refetch();
+			void proposed.refetch();
+		},
+	};
+}
+
+function NeedsYouTable({ list }: { list: ReturnType<typeof useNeedsYouList> }) {
+	const { rows } = list;
+	if (!list.ready && !rows.length)
+		return <WorkListSkeleton rows={6} label="Loading what needs you" />;
+	if (list.failed && !rows.length)
+		return (
+			<WorkReadFailure
+				title="What needs you could not be loaded"
+				onRetry={list.retry}
+			/>
+		);
+	if (!rows.length)
+		return (
+			<WorkEmpty
+				appearance="default"
+				title="Nothing needs you"
+				description="Decisions, approvals, questions and proposed work appear here when someone asks you."
+			/>
+		);
+	return (
+		<Table scrollLabel="Needs you" mobileLayout="stacked">
+			<TableHeader>
+				<TableRow>
+					<TableHead>What</TableHead>
+					<TableHead>Type</TableHead>
+					<TableHead>Waiting since</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{rows.map((row) => (
+					<TableRow key={row.key}>
+						<TableCell className="whitespace-normal">
+							<Link variant="record" href={row.href}>
+								{row.title}
+							</Link>
+							{row.detail ? (
+								<Text as="p" role="caption" tone="secondary">
+									{row.detail}
+								</Text>
+							) : null}
+						</TableCell>
+						<TableCell>
+							<Badge variant={TYPE_BADGE[row.type]}>
+								{TYPE_LABELS[row.type]}
+							</Badge>
+						</TableCell>
+						<TableCell className="tabular-nums">
+							{row.at ? (
+								<time dateTime={row.at}>{relativeTime(row.at)}</time>
+							) : null}
+						</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	);
+}
+
+/** Work → Needs you: one list, narrowed by type to that type's own tools. */
+export function WorkNeedsYou({
+	list,
+	search,
+	navigate,
+}: {
+	list: ReturnType<typeof useNeedsYouList>;
+	search: WorkHomeSearch;
+	navigate: (search: WorkHomeSearch) => void;
+}) {
+	const type = search.type;
+	const count = (value: number, more = false) =>
+		list.ready ? ` ${value}${more ? "+" : ""}` : "";
+	return (
+		<>
+			<PageToolbar appearance="inline">
+				<KumoTabs
+					aria-label="Show"
+					value={type ?? "all"}
+					onValueChange={(value) =>
+						navigate({
+							tab: "needs-you",
+							...(value === "all" ? {} : { type: value as NeedsYouType }),
+						})
+					}
+					tabs={[
+						{ value: "all", label: `All${count(list.total, list.more)}` },
+						...NEEDS_YOU_TYPES.map((value) => ({
+							value,
+							label: `${NEEDS_YOU_LABELS[value]}${count(list.counts[value])}`,
+						})),
+					]}
+				/>
+			</PageToolbar>
+			{type === "decisions" ? (
+				<WorkRoleApp role="deck" />
+			) : type === "approvals" ? (
+				<Suspense fallback={<LoadingArea className="h-64" />}>
+					<WorkApprovalsPage
+						focusProposalId={search.proposal}
+						focusApprovalId={search.approval}
+					/>
+				</Suspense>
+			) : type === "questions" ? (
+				<Suspense fallback={<LoadingArea className="h-64" />}>
+					<WorkInteractionsPage
+						search={{
+							view: search.requests ?? "inbox",
+							state: search.state ?? "open",
+						}}
+						onSearchChange={(next) =>
+							navigate({
+								tab: "needs-you",
+								type: "questions",
+								...(next.view === "inbox" ? {} : { requests: next.view }),
+								...(next.state === "open" ? {} : { state: next.state }),
+							})
+						}
+					/>
+				</Suspense>
+			) : type === "proposed" ? (
+				<Suspense fallback={<LoadingArea className="h-64" />}>
+					<WorkTriageView
+						project={search.project}
+						onProjectChange={(project) =>
+							navigate({
+								tab: "needs-you",
+								type: "proposed",
+								...(project ? { project } : {}),
+							})
+						}
+					/>
+				</Suspense>
+			) : (
+				<NeedsYouTable list={list} />
+			)}
+		</>
+	);
+}

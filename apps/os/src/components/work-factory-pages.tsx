@@ -159,7 +159,7 @@ export function WorkItemInspectorPage({
 }) {
 	return (
 		<Page ref={ref} width="lg">
-			<PageBack render={<Link href="/work?view=items" />}>All work</PageBack>
+			<PageBack render={<Link href="/work?tab=planned" />}>All work</PageBack>
 			{children}
 		</Page>
 	);
@@ -678,7 +678,9 @@ export function WorkItemStatusSummary({
 						{OS_COPY.work.needsApproval}
 					</Text>
 					{approvalAction ?? (
-						<Link href="/work/approvals">{OS_COPY.work.openApprovals}</Link>
+						<Link href="/work?tab=needs-you&type=approvals">
+							{OS_COPY.work.openApprovals}
+						</Link>
 					)}
 				</div>
 			) : disposition === "accepted" &&
@@ -692,7 +694,10 @@ export function WorkItemStatusSummary({
 					<Text as="p" tone="secondary">
 						The agent asked a question and waits for your answer.
 					</Text>
-					<Button size="sm" render={<Link href="/work?view=deck" />}>
+					<Button
+						size="sm"
+						render={<Link href="/work?tab=needs-you&type=decisions" />}
+					>
 						Answer in Decisions
 					</Button>
 				</div>
@@ -852,8 +857,8 @@ function WorkItemApprovalRequest({ itemId }: { itemId: string }) {
 	});
 	const open = pending.data?.data[0];
 	const href = open
-		? `/work/approvals?proposal=${open.proposal.id}`
-		: "/work/approvals";
+		? `/work?tab=needs-you&type=approvals&proposal=${open.proposal.id}`
+		: "/work?tab=needs-you&type=approvals";
 	return (
 		<div className="grid gap-2">
 			{row ? (

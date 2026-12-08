@@ -17,9 +17,13 @@ describe("tediApprovalHref", () => {
 			"https://os.example.test/work/approvals/1",
 		);
 		expect(tediApprovalHref("/work/approvals/1")).toBe("/work/approvals/1");
-		expect(tediApprovalHref("javascript:alert(1)")).toBe("/work/approvals");
-		expect(tediApprovalHref("//evil.example")).toBe("/work/approvals");
-		expect(tediApprovalHref(null)).toBe("/work/approvals");
+		expect(tediApprovalHref("javascript:alert(1)")).toBe(
+			"/work?tab=needs-you&type=approvals",
+		);
+		expect(tediApprovalHref("//evil.example")).toBe(
+			"/work?tab=needs-you&type=approvals",
+		);
+		expect(tediApprovalHref(null)).toBe("/work?tab=needs-you&type=approvals");
 	});
 });
 
@@ -65,7 +69,7 @@ it("returns the Gmail draft link to the original card only after successful exec
 							tediId: "tedi",
 							tool: "google_gmail_tedix.create_draft",
 							description: "Create a Gmail draft",
-							url: "/work/approvals",
+							url: "/work?tab=needs-you&type=approvals",
 						}}
 					/>
 				</QueryClientProvider>,

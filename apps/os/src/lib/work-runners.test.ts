@@ -267,12 +267,12 @@ describe("groupRunnerProblems", () => {
 		expect(problems[1]).toMatchObject({
 			title: "3 tasks waiting for you",
 			actionLabel: "Answer 3 open questions",
-			actionHref: "/work/interactions",
+			actionHref: "/work?tab=needs-you&type=questions",
 		});
 		expect(problems[2]).toMatchObject({
 			title: "1 task paused by Tedix",
 			actionLabel: "Review paused work",
-			actionHref: "/work/admission",
+			actionHref: "/work?tab=in-progress",
 		});
 		expect(problems[2]?.description).toContain("Waiting for verified parity");
 	});
@@ -300,7 +300,7 @@ describe("summarizeRunnersNow", () => {
 			variant: "error",
 			description: "See what the Tedix server problem is and when it started.",
 			leadProblemId: "shared_server",
-			action: { label: "See details", href: "/work/admission" },
+			action: { label: "See details", href: "/work?tab=in-progress" },
 			otherProblems: [],
 		});
 

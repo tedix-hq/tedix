@@ -259,7 +259,7 @@ export function FeedCard({
 		? item.id.replace(/^decision:/, "")
 		: undefined;
 	const decisionHref = deckCard
-		? `/work?view=deck#card=${encodeURIComponent(deckCard)}`
+		? `/work?tab=needs-you&type=decisions#card=${encodeURIComponent(deckCard)}`
 		: item.source;
 	const story = item.needsAction
 		? {

@@ -330,7 +330,7 @@ export function ActivityPanel({
 						<div className="grid grid-cols-[minmax(0,1fr)]">
 							{!here && waitingInDecisions > 0 && (
 								<Link
-									href="/work?view=deck"
+									href="/work?tab=needs-you&type=decisions"
 									className="px-4 py-3"
 									onClick={onClose}
 								>
@@ -340,7 +340,7 @@ export function ActivityPanel({
 							)}
 							{!here && inbox.workStartPending.length > 0 && (
 								<Link
-									href="/work/approvals"
+									href="/work?tab=needs-you&type=approvals"
 									className="px-4 py-3"
 									onClick={onClose}
 								>
@@ -395,7 +395,7 @@ export function ActivityPanel({
 			<footer className="shrink-0 border-t border-kumo-hairline bg-kumo-base px-2 py-1.5">
 				<Link
 					className="flex min-h-9 w-full min-w-0 items-center justify-between rounded-md px-2 text-kumo-default type-tedix-control max-sm:min-h-11"
-					href="/work/approvals"
+					href="/work?tab=needs-you&type=approvals"
 					onClick={onClose}
 					variant="collection"
 				>

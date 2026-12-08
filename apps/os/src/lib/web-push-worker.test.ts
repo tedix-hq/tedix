@@ -115,7 +115,9 @@ describe("push service worker", () => {
 		});
 		expect(w.showNotification).toHaveBeenCalledWith(
 			"Approval needed",
-			expect.objectContaining({ data: { url: "/work?view=deck" } }),
+			expect.objectContaining({
+				data: { url: "/work?tab=needs-you&type=decisions" },
+			}),
 		);
 	});
 	it("opens only the same-origin Deck even if a payload supplies another URL", async () => {
@@ -126,7 +128,7 @@ describe("push service worker", () => {
 		});
 		expect(close).toHaveBeenCalled();
 		expect(w.openWindow).toHaveBeenCalledWith(
-			"https://team.os.example.test/work?view=deck",
+			"https://team.os.example.test/work?tab=needs-you&type=decisions",
 		);
 	});
 	it("opens the workspace a chat notification is about, and nothing else a payload names", async () => {
@@ -162,14 +164,14 @@ describe("push service worker", () => {
 				notification: { close: vi.fn(), data: { url } },
 			});
 			expect(w.openWindow).toHaveBeenLastCalledWith(
-				"https://team.os.example.test/work?view=deck",
+				"https://team.os.example.test/work?tab=needs-you&type=decisions",
 			);
 		}
 	});
 	it("reopens exact coding approval, question, and changed-file URLs in background and foreground", async () => {
 		const paths = [
-			"/work/approvals?proposal=00000000-0000-4000-8000-000000000011",
-			"/work/approvals?approval=00000000-0000-4000-8000-000000000012",
+			"/work?tab=needs-you&type=approvals&proposal=00000000-0000-4000-8000-000000000011",
+			"/work?tab=needs-you&type=approvals&approval=00000000-0000-4000-8000-000000000012",
 			"/work/interactions/00000000-0000-4000-8000-000000000022",
 			"/work/items/00000000-0000-4000-8000-000000000033?attempt=00000000-0000-4000-8000-000000000044&file=src%2Fapp.ts",
 		];
@@ -200,7 +202,7 @@ describe("push service worker", () => {
 		const navigate = vi.fn(async () => {});
 		const focus = vi.fn(async () => {});
 		const fgClient = {
-			url: "https://team.os.example.test/work?view=deck",
+			url: "https://team.os.example.test/work?tab=needs-you&type=decisions",
 			visibilityState: "visible",
 			focused: true,
 			navigate,

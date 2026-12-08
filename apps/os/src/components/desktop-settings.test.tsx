@@ -519,7 +519,8 @@ describe("DesktopSettingsSections", () => {
 					steps: {
 						"run:codex": {
 							working: "Waiting for acme to approve the Codex runner…",
-							address: "https://acme.example/work/approvals#existing",
+							address:
+								"https://acme.example/work?tab=needs-you&type=approvals&approval=existing",
 							approval: true,
 						},
 					},

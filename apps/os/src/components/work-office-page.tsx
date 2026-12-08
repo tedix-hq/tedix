@@ -350,7 +350,7 @@ function TodayMetrics({
 					value: formatCount(totals.waiting),
 					window: "now",
 					source: "open requests",
-					href: "/work/interactions",
+					href: "/work?tab=needs-you&type=questions",
 				}}
 			/>
 			<MetricTile

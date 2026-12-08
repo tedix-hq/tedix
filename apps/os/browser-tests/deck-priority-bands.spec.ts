@@ -202,7 +202,7 @@ try {
 		if (path.endsWith("/externalAgentIdentity/listPrincipals")) return json([]);
 		return route.continue();
 	});
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	const priority = page.getByRole("button", {
 		name: "Priority",
 		exact: true,

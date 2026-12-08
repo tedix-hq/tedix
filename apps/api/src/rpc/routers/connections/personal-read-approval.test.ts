@@ -102,7 +102,7 @@ it("parks a private read and consumes approval only for the same mailbox, argume
 	);
 	const approval = [...fixture.approvals.values()][0]!;
 	await expect(resolvePersonalReadApproval(context(), request)).rejects.toThrow(
-		`https://example.os.tedix.tech/work/approvals#${approval.id}`,
+		`https://example.os.tedix.tech/work?tab=needs-you&type=approvals&approval=${approval.id}`,
 	);
 	expect(fixture.created).toHaveBeenCalledOnce();
 	expect(fixture.created.mock.calls[0]?.[0].payload).not.toHaveProperty("args");

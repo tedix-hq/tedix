@@ -217,7 +217,11 @@ export async function runLaneStates() {
 				await links.evaluateAll((items) =>
 					items.map((item) => item.getAttribute("href")),
 				),
-				["/work/interactions", "/work/approvals", "/work/admission"],
+				[
+					"/work?tab=needs-you&type=questions",
+					"/work?tab=needs-you&type=approvals",
+					"/work?tab=in-progress",
+				],
 			);
 
 			// Opening an agent shows the tasks it passed on, with pause reasons.

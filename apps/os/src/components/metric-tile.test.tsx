@@ -99,9 +99,11 @@ describe("MetricTile", () => {
 
 	it("links the measured value when the tile carries a drill-down href", () => {
 		const html = renderToStaticMarkup(
-			<MetricTile tile={measured({ href: "/work/interactions" })} />,
+			<MetricTile
+				tile={measured({ href: "/work?tab=needs-you&type=questions" })}
+			/>,
 		);
-		expect(html).toContain('href="/work/interactions"');
+		expect(html).toContain('href="/work?tab=needs-you&type=questions"');
 		expect(html).toContain(">42<");
 	});
 });

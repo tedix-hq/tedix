@@ -3,6 +3,7 @@ import {
 	WorkListSkeleton,
 	WorkReadFailure,
 	WorkEmpty,
+	WorkSectionIntro,
 } from "@/components/work-surface-primitives";
 import {
 	useMutation,
@@ -11,7 +12,6 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useContext, useMemo, useState } from "react";
-import { Outlet, useRouterState } from "@tanstack/react-router";
 import { WorkActorOwnerContext } from "@/components/work-actor-avatar";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import * as z from "zod";
@@ -298,17 +298,6 @@ function useProjectNames() {
 	);
 }
 
-export function WorkCasesRoute() {
-	const pathname = useRouterState({
-		select: (state) => state.location.pathname,
-	});
-	return pathname.replace(/\/$/, "").endsWith("/work/cases") ? (
-		<WorkCasesPage />
-	) : (
-		<Outlet />
-	);
-}
-
 function NewWorkStreamForm({
 	projects,
 	onCreated,
@@ -434,10 +423,9 @@ export function WorkCasesPage() {
 			.filter(Boolean)
 			.join(" · ");
 	return (
-		<Page width="xl">
-			<WorkPageHeader
-				title="Work groups"
-				description="Link related Work Items around a deliverable, investigation, or incident. They can span projects and share an owner and a target date."
+		<>
+			<WorkSectionIntro
+				description="Related Work Items grouped around a deliverable, investigation or incident. A group can span projects and has one owner and a target date."
 				action={
 					<Button
 						variant={caseFormOpen ? "outline" : "default"}
@@ -585,7 +573,7 @@ export function WorkCasesPage() {
 					}}
 				/>
 			</PageSection>
-		</Page>
+		</>
 	);
 }
 
@@ -698,7 +686,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 	if (query.isPending)
 		return (
 			<Page width="lg">
-				<PageBack render={<Link href="/work/cases" />}>
+				<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
 					All work groups
 				</PageBack>
 				<WorkListSkeleton />
@@ -707,7 +695,7 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 	if (query.isError || !query.data)
 		return (
 			<Page width="lg">
-				<PageBack render={<Link href="/work/cases" />}>
+				<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
 					All work groups
 				</PageBack>
 				<WorkReadFailure
@@ -722,7 +710,9 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 
 	return (
 		<Page width="lg">
-			<PageBack render={<Link href="/work/cases" />}>All work groups</PageBack>
+			<PageBack render={<Link href="/work?tab=planned&plan=groups" />}>
+				All work groups
+			</PageBack>
 			<WorkPageHeader
 				title={record.title}
 				description={[

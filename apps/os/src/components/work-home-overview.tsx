@@ -488,7 +488,7 @@ export function OverviewSections() {
 				{(stuck.size > SECTION_ROWS ||
 					readiness.data?.hasMore ||
 					recovery.data?.hasMore) && (
-					<Link href="/work?view=feed&filter=stalled">More stuck Work</Link>
+					<Link href="/work?tab=in-progress">More stuck work</Link>
 				)}
 			</Section>
 
@@ -534,7 +534,9 @@ export function OverviewSections() {
 				)}
 				{((matters.data?.data.length ?? 0) > SECTION_ROWS ||
 					matters.data?.pagination.hasMore) && (
-					<Link href="/work?view=items&status=accepted">All accepted Work</Link>
+					<Link href="/work?tab=planned&status=accepted">
+						All accepted work
+					</Link>
 				)}
 			</Section>
 		</PageGrid>

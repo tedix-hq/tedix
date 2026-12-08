@@ -67,8 +67,8 @@ const revision = (
 							"Nothing running now.",
 							"2",
 							"/work/projects/example",
-							"/work?view=feed",
-							"/work?view=deck",
+							"/work?tab=in-progress",
+							"/work?tab=needs-you&type=decisions",
 						],
 					],
 				},
@@ -131,7 +131,10 @@ it.each([true, false])(
 		expect(host.textContent).not.toContain("Help the team.");
 		expect(host.textContent).not.toContain("Make customer work easier.");
 		expect(host.textContent).not.toContain("Checking Decisions");
-		expect(host.querySelector('a[href="/work?view=deck"]')?.textContent).toBe(
+		expect(
+			host.querySelector('a[href="/work?tab=needs-you&type=decisions"]')
+				?.textContent,
+		).toBe(
 			complete
 				? "7 decisions waiting → Decisions"
 				: "Open Decisions · count unavailable",
@@ -188,9 +191,10 @@ it("keeps Decisions usable while its count is pending and the digest opens", asy
 		host.querySelectorAll('[data-today-pending] [data-slot="skeleton"]').length,
 	).toBeGreaterThanOrEqual(3);
 	expect(host.querySelector("[data-today-deck-pending]")).toBeNull();
-	expect(host.querySelector('a[href="/work?view=deck"]')?.textContent).toBe(
-		"Open Decisions",
-	);
+	expect(
+		host.querySelector('a[href="/work?tab=needs-you&type=decisions"]')
+			?.textContent,
+	).toBe("Open Decisions");
 	for (const text of ["Checking Decisions…", "Opening Today…"])
 		expect(host.textContent).not.toContain(text);
 });

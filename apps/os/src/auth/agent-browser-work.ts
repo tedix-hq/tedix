@@ -47,10 +47,12 @@ const statusOutput = z.object({
 
 export function isAgentWorkDocument(url: URL): boolean {
 	if (url.pathname === "/work" || url.pathname === "/work/") {
-		const views = url.searchParams.getAll("view");
+		// Only Planned → All work, which reads nothing but the Work Item list.
+		const tabs = url.searchParams.getAll("tab");
 		return (
-			!url.searchParams.has("app") &&
-			(views.length === 0 || (views.length === 1 && views[0] === "items"))
+			!url.searchParams.has("plan") &&
+			!url.searchParams.has("type") &&
+			(tabs.length === 0 || (tabs.length === 1 && tabs[0] === "planned"))
 		);
 	}
 	const item = itemDocument.exec(url.pathname);

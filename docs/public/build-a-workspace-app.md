@@ -152,10 +152,9 @@ declared, reviewed read tools; an unconnected account links to Settings →
 Connections. Partial consent remains visible and can be retried. Revoke each
 account's access in Resources. Installing the app grants no access.
 
-Set `navigation: {"board": true}` in a manifest to show that active app in
-**Work → Activity → Apps**. Its stored name becomes the link label; it opens the same
-workspace resource. Only apps in workspaces the viewer can access appear.
-Omit the setting, set it false, or archive the app to remove the app link.
+Every active app appears in **Files → Apps** under its stored name and opens
+in its workspace. Only apps in workspaces the viewer can access appear.
+Archive the app to remove it from the list.
 
 `tedix:app/outbound-review` lists outbound Work drafts with status and search
 filters and the existing review, feedback and human approval/send controls.
@@ -1378,7 +1377,7 @@ work in its projects, and the earliest known unresolved deadline. This is
 reported activity, not human online presence. Counts and deadlines describe
 loaded records; unread sources stay visibly unavailable.
 
-Use `/work?view=feed` for Activity and `/work?view=deck` for Decisions.
+Use `/work?tab=in-progress` for Activity and `/work?tab=needs-you&type=decisions` for Decisions.
 Links to other Work apps select the installed app for that role.
 
 Each organization gets its own Activity and Decisions gadgets in its Work

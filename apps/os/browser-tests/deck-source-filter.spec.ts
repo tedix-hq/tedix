@@ -24,7 +24,7 @@ try {
 	const page = await browser.newPage({ viewport: { width, height: 900 } });
 	await fixture(page);
 
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	await page
 		.getByRole("region", { name: /Review the fictional|Pick the fictional/ })
 		.first()
@@ -61,7 +61,7 @@ try {
 		.waitFor();
 
 	// The ranked feed can hold these cards behind its daily attention budget.
-	await page.goto(`${origin}/work?view=feed&filter=attention`);
+	await page.goto(`${origin}/work?tab=in-progress`);
 	const inbox = page.getByRole("link", {
 		name: /Review the fictional inbox opportunity/,
 	});

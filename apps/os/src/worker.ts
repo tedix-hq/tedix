@@ -63,7 +63,6 @@ import {
 	injectSharePreview,
 	SHARE_PREVIEW_IMAGE_PATH,
 } from "./share-preview";
-import { legacyWorkRedirect } from "@/shared/work-redirects";
 import { applyInboundTrustHeaderHygiene } from "@tedix/worker-kit/request-auth";
 import { readTextCapped } from "@tedix/worker-kit/capped-body";
 import { handleCliOAuthRelay } from "./auth/cli-oauth-relay";
@@ -1813,12 +1812,6 @@ export async function handleOsRequest(
 			return withSecurityHeaders(Response.redirect(bounce, 302));
 		}
 	}
-
-	// Legacy collection URLs select installed apps or feed filters after the
-	// ordinary host and session gates. They never mount a second fixed view.
-	const workRedirect = legacyWorkRedirect(url);
-	if (workRedirect && (request.method === "GET" || request.method === "HEAD"))
-		return withSecurityHeaders(Response.redirect(workRedirect, 307));
 
 	let assetRequest = request;
 	if (agentDocument) {

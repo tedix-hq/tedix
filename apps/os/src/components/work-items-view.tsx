@@ -14,7 +14,7 @@ import { Button } from "@/components/kumo/button";
 import { Empty } from "@/components/kumo/empty";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
-import { Page, PageToolbar } from "@/components/kumo/page";
+import { PageToolbar } from "@/components/kumo/page";
 import {
 	Select,
 	SelectContent,
@@ -43,7 +43,7 @@ import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import {
 	TruncatedWorkLink,
 	WorkListSkeleton,
-	WorkPageHeader,
+	WorkSectionIntro,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import {
@@ -217,15 +217,16 @@ function nextWorkAction(
 			label:
 				last?.outcome === "landed_unverified"
 					? "Unblock verification"
-					: "Review the hold",
+					: "Review why it stopped",
 			who: reviewer,
 			since,
-			missing: note ?? missing ?? reason ?? "Check the hold on the Work item",
+			missing:
+				note ?? missing ?? reason ?? "Check why it stopped on the Work item",
 		};
 	if (last?.outcome === "landed_unverified")
 		return {
-			label: "Landed, verifying",
-			who: "Dispatcher",
+			label: "Delivered, checking",
+			who: "Tedix",
 			since: last?.delivery?.landedAt ?? since,
 			missing: missing ?? "Verification of the accepted outcome",
 		};
@@ -569,27 +570,39 @@ export function TriageLink({
 	project?: string;
 }) {
 	if (!count) return null;
-	const search = new URLSearchParams({ view: "triage" });
+	const search = new URLSearchParams({ tab: "needs-you", type: "proposed" });
 	if (project) search.set("project", project);
 	return (
 		<Text className="m-0">
-			<Link href={`/work?${search}`}>{count} in triage</Link>
+			<Link href={`/work?${search}`}>
+				{count} proposed {count === 1 ? "task waits" : "tasks wait"} for a
+				decision
+			</Link>
 		</Text>
 	);
 }
 
+const DONE_STATUSES = ["completed", "cancelled"] as const;
+
 /**
- * Work → All work: accepted, completed and cancelled Work Items in one list,
- * filtered in the URL. Proposed ones wait in Triage unless the status filter
- * asks for them.
+ * Work → Planned → All work: accepted, completed and cancelled Work Items in
+ * one list, filtered in the URL. Proposed ones wait in Needs you unless the
+ * status filter asks for them. Work → Done is the same list kept to finished
+ * Work Items, completed unless the filter asks for cancelled ones.
  */
 export function WorkItemsView({
-	filters,
+	filters: requested,
 	onFiltersChange,
+	done = false,
 }: {
 	filters: WorkItemsFilters;
 	onFiltersChange: (filters: WorkItemsFilters) => void;
+	done?: boolean;
 }) {
+	const filters =
+		done && requested.status !== "cancelled"
+			? { ...requested, status: "completed" as const }
+			: requested;
 	const pages = useInfiniteQuery(
 		workItemPagesQueryOptions(allWorkQuery(filters)),
 	);
@@ -615,7 +628,10 @@ export function WorkItemsView({
 		() => (pages.data?.pages ?? []).flatMap((page) => page.data),
 		[pages.data],
 	);
-	const items = useMemo(() => sortWorkItems(loaded), [loaded]);
+	const items = useMemo(
+		() => (done ? loaded : sortWorkItems(loaded)),
+		[done, loaded],
+	);
 	const principalNames = useWorkPrincipalNames(loaded[0]?.orgId);
 	const total = pages.data?.pages[0]?.pagination.total ?? 0;
 	const change = (next: Partial<WorkItemsFilters>) =>
@@ -625,11 +641,15 @@ export function WorkItemsView({
 			executor: filters.executor,
 			...next,
 		});
+	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
 	return (
-		<Page width="full">
-			<WorkPageHeader
-				title="All work"
-				description="Accepted, completed and cancelled Work Items, most important first. Proposed ones wait in Triage."
+		<>
+			<WorkSectionIntro
+				description={
+					done
+						? "Finished Work Items, newest first."
+						: "Accepted, completed and cancelled Work Items, most important first."
+				}
 			/>
 			<PageToolbar
 				role="group"
@@ -641,7 +661,7 @@ export function WorkItemsView({
 					value={filters.status}
 					options={
 						Object.fromEntries(
-							WorkItemDispositionSchema.options.map((status) => [
+							statuses.map((status) => [
 								status,
 								OS_COPY.work.dispositions[status],
 							]),
@@ -656,13 +676,13 @@ export function WorkItemsView({
 					onChange={(project) => change({ project })}
 				/>
 				<Filter<WorkExecutor>
-					label="Executor"
+					label="Done by"
 					value={filters.executor}
 					options={WORK_EXECUTOR_LABELS}
 					onChange={(executor) => change({ executor })}
 				/>
 			</PageToolbar>
-			<TriageLink count={inTriage} project={filters.project} />
+			{done ? null : <TriageLink count={inTriage} project={filters.project} />}
 			{pages.isPending ? (
 				<WorkListSkeleton rows={8} label="Loading Work Items" />
 			) : pages.isError && !items.length ? (
@@ -706,6 +726,6 @@ export function WorkItemsView({
 					}
 				/>
 			)}
-		</Page>
+		</>
 	);
 }

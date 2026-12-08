@@ -5,7 +5,7 @@ import { startFixtureServer } from "./fixture-server";
 // Journey: on a phone, someone finds a project from Goals by search, sets its
 // target date from the project page, sees it shown, and removes it again; a
 // project without a target shows no placeholder.
-const server = await startFixtureServer("/work?app=portfolio", {
+const server = await startFixtureServer("/work?tab=planned&plan=goals", {
 	shared: false,
 });
 let browser: Browser | undefined;
@@ -14,8 +14,11 @@ try {
 	const page = await browser.newPage({ viewport: { width: 375, height: 900 } });
 	// An unset target opens the current month; keep October selectable year-round.
 	await page.clock.setFixedTime(new Date("2026-10-15T12:00:00Z"));
-	await page.goto(`${server.origin}/work?app=portfolio`);
-	await page.getByRole("heading", { name: "Goals", level: 1 }).waitFor();
+	await page.goto(`${server.origin}/work?tab=planned&plan=goals`);
+	await page
+		.getByRole("heading", { name: "Goals", level: 2 })
+		.first()
+		.waitFor();
 	const rows = page.locator("[data-project-row]");
 	await rows.first().waitFor();
 	assert.equal(await rows.count(), 3, "every project is listed");

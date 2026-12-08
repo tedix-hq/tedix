@@ -200,7 +200,7 @@ export function ActivityRunningNow({
 						</Text>
 					)}
 					{queries.some((query) => query.data?.hasMore) && (
-						<Link href="/work?view=feed&filter=queue">More running work</Link>
+						<Link href="/work?tab=in-progress">More running work</Link>
 					)}
 					{/* Runner statistics are for whoever operates the runners; they load on request. */}
 					<Collapsible open={scorecard} onOpenChange={setScorecard}>

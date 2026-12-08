@@ -23,7 +23,7 @@ describe("Work fleet contract", () => {
 			count: 1,
 			label: "Decide pending approvals",
 			rationale: "Pending authority decisions block admission.",
-			href: "/work/approvals" as const,
+			href: "/work?tab=needs-you&type=approvals" as const,
 		};
 		expect(() =>
 			WorkFleetControlTowerSchema.shape.attention.shape.actions.parse(

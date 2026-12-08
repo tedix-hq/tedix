@@ -553,7 +553,7 @@ describe("PortfolioApp", () => {
 			render(seededClient()),
 			"text/html",
 		);
-		expect(doc.querySelector("h1")?.textContent).toBe("Goals");
+		expect(doc.querySelector("h2")?.textContent).toBe("Goals");
 		expect(doc.body.textContent).toContain(
 			"All 6 projects in this organization, 5 active.",
 		);

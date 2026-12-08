@@ -64,7 +64,7 @@ try {
 				},
 			}),
 	);
-	await page.goto(`${origin}/work?view=feed`);
+	await page.goto(`${origin}/work?tab=in-progress`);
 	await page.locator(".focus-feed").waitFor();
 	await page.locator("[data-focus-row]").first().waitFor();
 	await page.locator(":root[data-quick-chat-launcher]").waitFor();

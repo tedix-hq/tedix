@@ -218,6 +218,6 @@ export async function resolvePersonalReadApproval(
 	}
 	throw createError(
 		ErrorCodes.CONFLICT,
-		`The mailbox owner must approve this read at ${new URL(`/work/approvals#${id}`, origin)}. Retry the same call after approval.`,
+		`The mailbox owner must approve this read at ${new URL(`/work?tab=needs-you&type=approvals&approval=${id}`, origin)}. Retry the same call after approval.`,
 	);
 }

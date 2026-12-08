@@ -1,6 +1,6 @@
 /**
  * Web Push delivery for coding decisions and review evidence:
- * - Work approval proposals targeting a user (`/work/approvals?proposal=<id>`)
+ * - Work approval proposals targeting a user (`/work?tab=needs-you&type=approvals&proposal=<id>`)
  * - Work interactions targeting a user, including coding questions and bridged
  *   provider approvals (`/work/interactions/<id>`)
  * - Changed files and question steps reported on a live coding Attempt

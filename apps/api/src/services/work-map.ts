@@ -256,8 +256,8 @@ export function buildWorkMap(
 						? row.lastComment
 						: null) ??
 					(row.laneState === "blocked"
-						? "Automatic execution stopped after its retry also failed; inspect the latest Attempt, fix the cause and start a new Attempt."
-						: "Held by its owner; the dispatcher will not start it."))
+						? "It failed twice in a row and stopped. Check the latest run, fix the cause and start it again."
+						: "Its owner paused it, so no agent will start it."))
 				: row.lastComment &&
 					  /^Dispatcher (admission|execution) held|Automatic execution held/.test(
 							row.lastComment,
@@ -294,14 +294,14 @@ export function buildWorkMap(
 			const reason =
 				row.attemptState &&
 				["running", "waiting", "queued", "retrying"].includes(row.attemptState)
-					? `An Attempt is ${row.attemptState} but nothing has been recorded since.`
+					? "An agent started it but has not reported anything since."
 					: executor && downExecutors.has(executor)
-						? `Its ${executor} runner is down, so nothing can pick it up.`
+						? `The computer that runs ${executor} is offline, so no agent can pick it up.`
 						: executor &&
 							  !upExecutors.has(executor) &&
 							  executor !== "human" &&
 							  executor !== "tedi"
-							? `No ${executor} runner is reporting, so nothing picks it up.`
+							? `No computer that runs ${executor} is online, so no agent picks it up.`
 							: row.lastComment
 								? `No progress since the last note: “${row.lastComment.slice(0, 240)}”`
 								: row.lastEventType

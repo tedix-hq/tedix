@@ -189,7 +189,11 @@ export function TodayPost({
 				</div>
 			</CardHeader>
 			<CardContent className="grid gap-4">
-				<Link variant="record" className="tap-target-y" href="/work?view=deck">
+				<Link
+					variant="record"
+					className="tap-target-y"
+					href="/work?tab=needs-you&type=decisions"
+				>
 					{deckConfig.success && !deck.pending && !deck.failed
 						? OS_COPY.feed.decisionsWaiting(
 								`${deck.count}${deck.more ? "+" : ""}`,

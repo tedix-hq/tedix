@@ -1,9 +1,9 @@
 import { decisionOutcome } from "@/lib/decision-outcome";
 import {
-	WorkPageHeader,
 	WorkListSkeleton,
 	WorkReadFailure,
 	WorkEmpty,
+	WorkSectionIntro,
 } from "@/components/work-surface-primitives";
 import { markdownLineToPlainText } from "@tedix/api-contract/utils/markdown-plain-text";
 import { laneRunnerAsker } from "@tedix/api-contract/utils/lane-runner-asker";
@@ -14,8 +14,6 @@ import {
 	interactionSubject,
 	isCaptureHealthRequest,
 } from "@/lib/work-interaction-display";
-import { workInteractionsSearch } from "@/lib/work-route-search";
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "@tanstack/react-form";
 import { useEffect, useState } from "react";
@@ -318,34 +316,27 @@ export function NeedsYouNowSection({
 	);
 }
 
-export function WorkInteractionsRoute() {
-	const pathname = useRouterState({
-		select: (state) => state.location.pathname,
-	});
-	return pathname.replace(/\/$/, "").endsWith("/work/interactions") ? (
-		<WorkInteractionsPage />
-	) : (
-		<Outlet />
-	);
-}
+export type WorkQuestionsView = {
+	view: "inbox" | "outbox" | "audit";
+	state: "open" | "all";
+};
 
-export function WorkInteractionsPage() {
+/** Work → Needs you → Questions: requests for input, yours and others'. */
+export function WorkInteractionsPage({
+	search,
+	onSearchChange,
+}: {
+	search: WorkQuestionsView;
+	onSearchChange: (next: WorkQuestionsView) => void;
+}) {
 	const client = useQueryClient();
 	const paging = useCursorPaging<{ at: string; id: string }>();
-	const navigate = useNavigate();
-	const search = useRouterState({
-		select: (state) => workInteractionsSearch(state.location.search),
-	});
 	const listView = search.view;
 	useEffect(() => {
 		paging.reset();
 	}, [listView, search.state]);
-	const setListView = (view: "inbox" | "outbox" | "audit") => {
-		void navigate({
-			to: "/work/interactions",
-			search: { view, state: search.state },
-		});
-	};
+	const setListView = (view: WorkQuestionsView["view"]) =>
+		onSearchChange({ view, state: search.state });
 	const [interactionFormOpen, setInteractionFormOpen] = useState(false);
 	const groups = useExpandedGroups();
 	const interactionOptions = workInteractionsQueryOptions(
@@ -574,10 +565,9 @@ export function WorkInteractionsPage() {
 								: "Requests across your organization, including past responses.",
 					};
 	return (
-		<Page width="full">
-			<WorkPageHeader
-				title="Requests"
-				description="Review requests for input and see who can respond."
+		<>
+			<WorkSectionIntro
+				description="Questions and requests for input, and who can answer them."
 				action={
 					<Button
 						variant={interactionFormOpen ? "outline" : "default"}
@@ -608,12 +598,9 @@ export function WorkInteractionsPage() {
 				value={search.state}
 				onValueChange={(state) => {
 					paging.reset();
-					void navigate({
-						to: "/work/interactions",
-						search: {
-							view: listView,
-							state: state === "open" ? "open" : "all",
-						},
+					onSearchChange({
+						view: listView,
+						state: state === "open" ? "open" : "all",
 					});
 				}}
 				tabs={[
@@ -857,7 +844,7 @@ export function WorkInteractionsPage() {
 					/>
 				) : null}
 			</PageSection>
-		</Page>
+		</>
 	);
 }
 
@@ -871,11 +858,13 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 	const request = query.data?.request;
 	const draft = latestDraftOf(query.data);
 	useDocumentTitle(
-		request ? `${interactionSubject(request)} · Requests` : "Request · Work",
+		request ? `${interactionSubject(request)} · Needs you` : "Needs you · Work",
 	);
 	return (
 		<Page ref={visibilityRef} width="lg">
-			<PageBack render={<Link href="/work?view=deck" />}>Decisions</PageBack>
+			<PageBack render={<Link href="/work?tab=needs-you" />}>
+				Needs you
+			</PageBack>
 			<WorkInteractionDecisionCard
 				deliveryText={answerDeliveryLine(request?.metadata)?.text}
 				requestId={requestId}

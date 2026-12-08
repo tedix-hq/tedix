@@ -95,7 +95,7 @@ window.Tedix = {
 				}),
 			);
 			for (const [name, path] of [
-				["work-feed", "/work?view=feed"],
+				["work-feed", "/work?tab=in-progress"],
 				["settings", "/account/settings"],
 			]) {
 				if (name === "settings" && zoom !== 1) continue;

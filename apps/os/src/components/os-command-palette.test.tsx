@@ -42,7 +42,6 @@ const reads = vi.hoisted(() => ({
 	workspaceResources: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	skills: vi.fn(async (_limit: number): Promise<unknown> => ({ entries: [] })),
 	runs: vi.fn(async (_limit: number): Promise<unknown> => ({ runs: [] })),
-	workApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
 	workItems: vi.fn(async (): Promise<unknown> => ({ data: [] })),
 	tedis: vi.fn(async (): Promise<unknown> => ({ data: [] })),
 	installedApps: vi.fn(async (): Promise<unknown> => ({ items: [] })),
@@ -105,10 +104,6 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => {
 		skillRunHistoryQueryOptions: (limit: number) => ({
 			...original.skillRunHistoryQueryOptions(limit),
 			queryFn: () => reads.runs(limit),
-		}),
-		workAppsQueryOptions: () => ({
-			...original.workAppsQueryOptions(),
-			queryFn: () => reads.workApps(),
 		}),
 		workItemListQueryOptions: (
 			input: Parameters<typeof original.workItemListQueryOptions>[0],
@@ -287,22 +282,15 @@ describe("Work view commands", () => {
 		expect(open).toHaveBeenCalledTimes(WORK_VIEWS.length);
 	});
 
-	it("offers only the views it is given", () => {
-		const views = WORK_VIEWS.filter((view) => !view.requiresApp);
-		expect(
-			workViewCommands(() => undefined, views).map((command) => command.title),
-		).toEqual(views.map((view) => `Go to ${view.label}`));
-	});
-
 	it("is found by the page name and by what the page shows", () => {
 		const commands = workViewCommands(() => undefined);
-		expect(commands.filter((c) => matchesCommand(c, "approvals"))).toHaveLength(
-			1,
+		expect(commands.some((c) => matchesCommand(c, "go to approvals"))).toBe(
+			true,
 		);
 		expect(commands.some((c) => matchesCommand(c, "go to projects"))).toBe(
 			true,
 		);
-		expect(commands.some((c) => matchesCommand(c, "admission"))).toBe(true);
+		expect(commands.some((c) => matchesCommand(c, "finished work"))).toBe(true);
 	});
 });
 
@@ -376,7 +364,6 @@ describe("mounted palette resource states", () => {
 		reads.workspaceResources.mockReset().mockResolvedValue({ items: [] });
 		reads.skills.mockReset().mockResolvedValue({ entries: [] });
 		reads.runs.mockReset().mockResolvedValue({ runs: [] });
-		reads.workApps.mockReset().mockResolvedValue({ items: [] });
 		reads.preferences.mockReset().mockResolvedValue({ items: [] });
 		reads.activeWorkspaces.mockReset().mockResolvedValue({ items: [] });
 		reads.navigate.mockReset();
@@ -784,30 +771,6 @@ describe("mounted palette resource states", () => {
 		});
 	});
 
-	it("offers an app-backed Work view only once the organization has the app", async () => {
-		await mount();
-		await openPalette();
-		await settled();
-		expect(document.body.textContent).toContain("Go to Admission");
-		expect(document.body.textContent).not.toContain("Go to Outbound review");
-		expect(document.body.textContent).not.toContain("Go to Office");
-
-		reads.workApps.mockResolvedValue({
-			items: [
-				{
-					gadget: { id: "outbound-app" },
-					currentRevision: {
-						manifest: { entry: "tedix:app/outbound-review" },
-					},
-				},
-			],
-		});
-		await act(async () => client.invalidateQueries());
-		await settled();
-		expect(document.body.textContent).toContain("Go to Outbound review");
-		expect(document.body.textContent).not.toContain("Go to Office");
-	});
-
 	it("distinguishes cold loading from empty success without hiding static navigation", async () => {
 		let resolve!: (value: unknown) => void;
 		reads.apps.mockImplementation(
@@ -964,7 +927,7 @@ describe("mounted palette resource states", () => {
 		});
 		expect(reads.navigate).toHaveBeenCalledWith({
 			to: "/work",
-			search: { app: "portfolio" },
+			search: { tab: "planned", plan: "goals" },
 		});
 		await openPalette();
 		expect(document.querySelector<HTMLInputElement>("input")!.value).toBe("");

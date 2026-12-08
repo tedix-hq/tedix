@@ -254,9 +254,9 @@ describe("Inbox page", () => {
 				.map((link) => link.getAttribute("href"))
 				.sort(),
 		).toEqual([
-			"/work?view=deck#card=approval%3Areview-1",
-			"/work?view=deck#card=decision-1",
-			"/work?view=deck#card=question-1",
+			"/work?tab=needs-you&type=decisions#card=approval%3Areview-1",
+			"/work?tab=needs-you&type=decisions#card=decision-1",
+			"/work?tab=needs-you&type=decisions#card=question-1",
 		]);
 		const text = host.textContent ?? "";
 		for (const title of [

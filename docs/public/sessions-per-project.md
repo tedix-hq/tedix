@@ -63,14 +63,14 @@ an admitted Attempt before it may change a Work Item.
 
 ## Where Tedix OS shows it
 
-| View                                            | Shows                                                                                                                                                                                                                  |
-| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Work → Activity                                 | Ranked, receipt-backed changes across configured projects, with Needs action, Done, Stalled and In progress filters. Opening Work lands here.                                                                          |
-| Work → Activity → Apps → Portfolio              | Projects grouped into buckets, each card with its brief line and next item. A "Needs you" strip lists open questions in your inbox and approvals you can decide.                                                       |
-| Project page                                    | The project's **Brief** (its description, verbatim) and **Contributors**: every session that reported into the project or held an Attempt on its Work Items, active first, with state, current item and Attempt count. |
-| Work → Activity → Apps → Agents                 | Your sessions grouped by project, most urgent project first. Sessions with no binding sit under "No project".                                                                                                          |
-| Work → Decisions                                | The questions and handoffs those sessions raised, with their answers.                                                                                                                                                  |
-| Work → Activity → Apps → Office → Your requests | Your private requests, promises and open loops across your local sessions, with status and evidence.                                                                                                                   |
+| View                                  | Shows                                                                                                                                                                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Work → In progress                    | What agents and people are working on now, grouped into Working, Waiting for you, Queued and Stuck, with the latest updates below. Opening Work lands here when nothing needs you.                                     |
+| Work → Planned → Goals                | Projects grouped into buckets, each card with its brief line and next item. A "Needs you" strip lists open questions in your inbox and approvals you can decide.                                                       |
+| Project page                          | The project's **Brief** (its description, verbatim) and **Contributors**: every session that reported into the project or held an Attempt on its Work Items, active first, with state, current item and Attempt count. |
+| Files → Apps → Agents                 | Your sessions grouped by project, most urgent project first. Sessions with no binding sit under "No project".                                                                                                          |
+| Work → Needs you                      | The questions and handoffs those sessions raised, with their answers.                                                                                                                                                  |
+| Files → Apps → Office → Your requests | Your private requests, promises and open loops across your local sessions, with status and evidence.                                                                                                                   |
 
 The Activity's Today post reads **Needs you** from the current Decisions projection,
 not the saved document's interaction totals. An incomplete projection shows

@@ -52,7 +52,6 @@ import {
 	skillCatalogQueryOptions,
 	skillRunHistoryQueryOptions,
 	tediRosterQueryOptions,
-	workAppsQueryOptions,
 	workItemListQueryOptions,
 	workspaceAppSearchQueryOptions,
 	workspacePreferencesQueryOptions,
@@ -65,7 +64,7 @@ import { SETTINGS_PAGES, settingsPagePath } from "@/lib/os-settings-pages";
 import { primaryOutputNavigationTarget } from "@/lib/output-navigation";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
-import { openableWorkViews, WORK_VIEWS, type WorkView } from "@/lib/work-views";
+import { WORK_VIEWS, type WorkView } from "@/lib/work-views";
 import { workspaceOutputEditors } from "@/lib/workspace-output-editors";
 import { OS_LOGOUT_PATH } from "@/shared/session-status";
 
@@ -119,11 +118,8 @@ type PaletteGroup = {
 };
 
 /** One "Go to …" command per Work view, so ⌘K is the first way to find them. */
-function workViewCommands(
-	open: (view: WorkView) => void,
-	views: readonly WorkView[] = WORK_VIEWS,
-): PaletteCommand[] {
-	return views.map((view) => ({
+function workViewCommands(open: (view: WorkView) => void): PaletteCommand[] {
+	return WORK_VIEWS.map((view) => ({
 		id: `work-view-${view.id}`,
 		title: `Go to ${view.label}`,
 		description: `Work · ${view.description}`,
@@ -560,13 +556,6 @@ export function OsCommandPalette({
 		enabled: open,
 		staleTime: 30_000,
 	});
-	// Decides which Work views are offered; a view whose app is missing or not
-	// yet known is left out instead of leading to "not available".
-	const workApps = useQuery({
-		...workAppsQueryOptions(),
-		enabled: open,
-		staleTime: 30_000,
-	});
 	// Only orders workspaces; when it cannot be read they keep their given order.
 	const preferences = useQuery({
 		...workspacePreferencesQueryOptions(),
@@ -841,17 +830,9 @@ export function OsCommandPalette({
 			}),
 		);
 
-		const workViews = openableWorkViews(
-			(workApps.data?.items ?? []).map((item) => ({
-				gadget: item.gadget,
-				manifest: item.currentRevision.manifest,
-			})),
+		const workViewItems = workViewCommands(
+			(view) => void navigate({ to: "/work", search: view.search }),
 		);
-		const workViewItems = workViewCommands((view) => {
-			if (view.to === "/work")
-				void navigate({ to: view.to, search: view.search });
-			else void navigate({ to: view.to });
-		}, workViews);
 
 		const create = createCommands(setCreating, currentWorkspaceName);
 		const accountCommands: PaletteCommand[] = [
@@ -1038,7 +1019,6 @@ export function OsCommandPalette({
 		runs.data,
 		skills.data,
 		tedis.data,
-		workApps.data,
 		workIds.data,
 		workTitles.data,
 		workspaceActions,

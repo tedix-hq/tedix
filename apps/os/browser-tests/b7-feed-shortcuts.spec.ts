@@ -75,7 +75,7 @@ try {
 	const clicks = () =>
 		page.evaluate(() => JSON.parse(document.body.dataset.shortcutClicks!));
 	const feed = page.locator('[data-workspace-app-entry="activity-feed"]');
-	const shell = page.locator(".fd-work-navigation a").first();
+	const shell = page.locator("header a").first();
 	await shell.focus();
 	for (const key of ["j", "k", "o", "p", "h", "n"])
 		await page.keyboard.press(key);

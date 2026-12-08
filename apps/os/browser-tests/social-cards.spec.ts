@@ -14,7 +14,7 @@ import { startFixtureServer } from "./fixture-server";
 // The Activity overview shows posts only. Factory cards are app activity: the
 // Apps chip behind the closed Feed options disclosure shows their timeline.
 async function openAppActivity(page: Page) {
-	await page.goto(`${origin}/work?view=feed`);
+	await page.goto(`${origin}/work?tab=in-progress`);
 	await page.getByText("Feed options", { exact: true }).click();
 	await page.getByRole("button", { name: "Apps", exact: true }).click();
 }
@@ -22,7 +22,7 @@ async function openAppActivity(page: Page) {
 // The Deck keeps the first card it shows in place while factory sources are
 // still loading, so the fresh native question can lead. Step to a card.
 async function openDeckCard(page: Page, name: RegExp) {
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	const card = page.getByRole("region", { name });
 	const next = page
 		.getByRole("navigation", { name: "Move between cards" })

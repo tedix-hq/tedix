@@ -96,13 +96,6 @@ function RegressionDeck() {
 					<a href="#profile">Your style profile</a>
 				</div>
 			</section>
-			<nav
-				data-slot="bottom-nav"
-				className="flex shrink-0 sm:hidden"
-				style={{ minHeight: 49 }}
-			>
-				Feed · Deck
-			</nav>
 		</main>
 	);
 }

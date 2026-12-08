@@ -20,11 +20,7 @@ function findScrollContainer(node: HTMLElement): HTMLElement | null {
 }
 
 function stickyToolbarBottom(deckRoot: HTMLElement): number {
-	const candidates = [
-		document.querySelector<HTMLElement>(".fd-work-toolbar-slot"),
-		document.querySelector<HTMLElement>(".fd-work-bar"),
-		deckRoot.querySelector<HTMLElement>(".fd-app-toolbar"),
-	];
+	const candidates = [deckRoot.querySelector<HTMLElement>(".fd-app-toolbar")];
 	let bottom = 0;
 	for (const candidate of candidates) {
 		if (!candidate) continue;

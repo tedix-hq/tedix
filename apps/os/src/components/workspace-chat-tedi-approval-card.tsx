@@ -9,7 +9,7 @@ import { osQuery } from "@/lib/os-query-options";
 import type { ChatTediApproval } from "@/lib/workspace-chat-state";
 
 /** Tedix's own approval list, for a request that came without a link. */
-const APPROVALS_PAGE = "/work/approvals";
+const APPROVALS_PAGE = "/work?tab=needs-you&type=approvals";
 
 /** The request's page in Tedix's approvals; only a web or in-app address. */
 export function tediApprovalHref(url: string | null): string {

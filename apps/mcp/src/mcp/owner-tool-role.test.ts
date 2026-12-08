@@ -218,7 +218,7 @@ it.each(["rpc", "mcp"] as const)(
 			approved: false,
 			status: "pending",
 			approvalRequestId: "approval-1",
-			url: "https://example.test/work/approvals#approval-1",
+			url: "https://example.test/work?tab=needs-you&type=approvals&approval=approval-1",
 		}));
 		const agent = {
 			server: { server: { elicitInput: vi.fn() } },

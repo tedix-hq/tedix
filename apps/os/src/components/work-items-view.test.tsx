@@ -136,7 +136,7 @@ describe("All work list", () => {
 			expect(allWorkQuery({ status })).toEqual({ disposition: status });
 	});
 
-	it("links to Triage with how many proposals wait there", () => {
+	it("links to proposed work with how many proposals wait there", () => {
 		const triage = {
 			pagination: { total: 3 },
 			queues: [{ count: 3 }, { count: 4 }],
@@ -145,11 +145,13 @@ describe("All work list", () => {
 		expect(triageCount(triage, "project-pine")).toBe(3);
 		expect(triageCount(undefined, undefined)).toBe(0);
 		const link = renderToStaticMarkup(<TriageLink count={7} />);
-		expect(link).toContain('href="/work?view=triage"');
-		expect(link).toContain(">7 in triage</a>");
+		expect(link).toContain('href="/work?tab=needs-you&amp;type=proposed"');
+		expect(link).toContain(">7 proposed tasks wait for a decision</a>");
 		expect(
 			renderToStaticMarkup(<TriageLink count={3} project="project-pine" />),
-		).toContain('href="/work?view=triage&amp;project=project-pine"');
+		).toContain(
+			'href="/work?tab=needs-you&amp;type=proposed&amp;project=project-pine"',
+		);
 		expect(renderToStaticMarkup(<TriageLink count={0} />)).toBe("");
 	});
 

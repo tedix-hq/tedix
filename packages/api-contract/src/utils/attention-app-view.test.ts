@@ -27,7 +27,7 @@ function raw(
 		project: "Sample project",
 		urgency: "later",
 		decision: null,
-		source: `/work?view=deck#card=${id}`,
+		source: `/work?tab=needs-you&type=decisions#card=${id}`,
 		requestedAt: "2026-10-19T12:00:00Z",
 		dueAt: null,
 		score: 0,
@@ -377,7 +377,7 @@ describe("headless attention view adaptation", () => {
 			"Some sources could not be read",
 		);
 		expect(attentionMarkdown([view], true)).toContain(
-			"https://orchard.os.example.test/work?view=deck#card=",
+			"https://orchard.os.example.test/work?tab=needs-you&type=decisions#card=",
 		);
 		expect(attentionMarkdown([view], true).split("\n")[0]).not.toContain(id);
 		expect(attentionMarkdown([view], true)).toContain(
@@ -391,8 +391,11 @@ describe("headless attention view adaptation", () => {
 		])
 			expect(attentionSource(source)).toBe("/work");
 		expect(
-			attentionSource("/work?view=deck", "https://orchard.os.example.test"),
-		).toBe("https://orchard.os.example.test/work?view=deck");
+			attentionSource(
+				"/work?tab=needs-you&type=decisions",
+				"https://orchard.os.example.test",
+			),
+		).toBe("https://orchard.os.example.test/work?tab=needs-you&type=decisions");
 		for (const source of [
 			"/\\example.test",
 			"/\n/example.test",

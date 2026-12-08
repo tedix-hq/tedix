@@ -639,7 +639,7 @@ try {
 			exact: true,
 		});
 		await answer.waitFor();
-		await page.locator(".fd-work-toolbar-slot .fd-app-toolbar").waitFor();
+		await page.locator(".fd-app-toolbar").waitFor();
 		await settleAnimations(page);
 		const layout = await page.evaluate(() => {
 			const card = document.querySelector(".fd-card")!;
@@ -661,9 +661,11 @@ try {
 				overflow: document.documentElement.scrollWidth > innerWidth,
 			};
 		});
+		// The toolbar sits in the Deck column: views on one row, the search and
+		// filters on a second, and the card right below.
 		if (
-			layout.bar > 50 ||
-			layout.gap > 96 ||
+			layout.bar > 80 ||
+			layout.gap > 128 ||
 			layout.field < layout.min ||
 			layout.inset < 16 ||
 			layout.details ||
@@ -839,7 +841,7 @@ try {
 		});
 		if (
 			!(await needs.getAttribute("href"))?.startsWith(
-				"/work?view=deck#card=",
+				"/work?tab=needs-you&type=decisions#card=",
 			) ||
 			feed.chipBorder !== "0px" ||
 			feed.face

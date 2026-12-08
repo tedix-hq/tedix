@@ -254,7 +254,9 @@ try {
 	);
 
 	// 1. Exact approval, then a decided (stale) approval
-	await page.goto(`${origin}/work/approvals?proposal=${PROPOSAL_ID}`);
+	await page.goto(
+		`${origin}/work?tab=needs-you&type=approvals&proposal=${PROPOSAL_ID}`,
+	);
 	const focusedCard = page.locator('[data-focused-approval="true"]');
 	await focusedCard.waitFor();
 	assert.match(await focusedCard.innerText(), /Approve coding run on mobile/);
@@ -272,7 +274,9 @@ try {
 		});
 	}
 
-	await page.goto(`${origin}/work/approvals?proposal=${STALE_PROPOSAL_ID}`);
+	await page.goto(
+		`${origin}/work?tab=needs-you&type=approvals&proposal=${STALE_PROPOSAL_ID}`,
+	);
 	const staleApproval = page.locator('[data-stale-notification="true"]');
 	await staleApproval.waitFor();
 	assert.match(

@@ -15,7 +15,7 @@ try {
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
 	try {
-		await page.goto(`${server.origin}/work?view=feed`);
+		await page.goto(`${server.origin}/work?tab=in-progress`);
 		await page.evaluate((theme) => {
 			document.documentElement.dataset.mode = theme;
 		}, theme);

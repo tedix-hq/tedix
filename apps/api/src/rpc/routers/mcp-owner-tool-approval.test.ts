@@ -322,7 +322,7 @@ describe("owner gateway approvals", () => {
 		const first = await client().requestOwnerToolApproval(enrollment);
 		expect(first).toMatchObject({ approved: false, status: "pending" });
 		expect(first.url).toContain(
-			`/work/approvals?approval=${first.approvalRequestId}`,
+			`/work?tab=needs-you&type=approvals&approval=${first.approvalRequestId}`,
 		);
 		expect((await card()).orgId).toBe("org-1");
 		expect(await client().requestOwnerToolApproval(enrollment)).toMatchObject({
@@ -453,7 +453,7 @@ describe("owner gateway approvals", () => {
 			},
 		});
 		expect(result.url).toContain(
-			`/work/approvals?approval=${result.approvalRequestId}`,
+			`/work?tab=needs-you&type=approvals&approval=${result.approvalRequestId}`,
 		);
 		expect(await card()).toMatchObject({
 			actionType: "mcp.tool_call",
@@ -592,7 +592,9 @@ describe("owner gateway approvals", () => {
 	it("creates an audited pending request in the existing OS queue", async () => {
 		const result = await client().requestOwnerToolApproval(input);
 		expect(result).toMatchObject({ approved: false, status: "pending" });
-		expect(result.url).toContain(`/work/approvals#${result.approvalRequestId}`);
+		expect(result.url).toContain(
+			`/work?tab=needs-you&type=approvals&approval=${result.approvalRequestId}`,
+		);
 		expect(await card()).toMatchObject({
 			id: result.approvalRequestId,
 			status: "pending",

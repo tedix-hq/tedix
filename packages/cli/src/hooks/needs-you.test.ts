@@ -49,7 +49,7 @@ const card = (n: number): DeckCard => ({
 	project: "Example",
 	urgency: "today",
 	decision: null,
-	source: `/work?view=deck#card=${encodeURIComponent(`factory:${organizationId}:${n}`)}`,
+	source: `/work?tab=needs-you&type=decisions#card=${encodeURIComponent(`factory:${organizationId}:${n}`)}`,
 	requestedAt: "2026-10-19T12:00:00Z",
 	dueAt: null,
 	score: 100 - n,

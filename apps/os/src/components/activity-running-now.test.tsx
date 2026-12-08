@@ -229,7 +229,7 @@ it("ages fleet observations locally and marks elapsed leases without claiming he
 	const more = [...host.querySelectorAll("a")].find(
 		(link) => link.textContent === "More running work",
 	);
-	expect(more?.getAttribute("href")).toBe("/work?view=feed&filter=queue");
+	expect(more?.getAttribute("href")).toBe("/work?tab=in-progress");
 	await openScorecard();
 	await flush(75_010);
 	expect(host.textContent).toContain("No runner report since");

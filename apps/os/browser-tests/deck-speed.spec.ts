@@ -262,7 +262,7 @@ async function open(page: Page) {
 	page.on("pageerror", (error) =>
 		console.error("Browser error:", error.message),
 	);
-	await page.goto(`${origin}/work?view=deck`);
+	await page.goto(`${origin}/work?tab=needs-you&type=decisions`);
 	try {
 		await page
 			.getByRole("region", { name: "Speed card 1", exact: true })

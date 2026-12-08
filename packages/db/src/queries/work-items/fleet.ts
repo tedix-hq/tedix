@@ -285,7 +285,7 @@ export async function getWorkFleetProjection(
 			label: "Resolve admission blockers",
 			rationale:
 				"Current admission rejections identify work that cannot start under canonical policy.",
-			href: "/work/admission" as const,
+			href: "/work?tab=in-progress" as const,
 		},
 		{
 			key: "saturated_resources" as const,
@@ -303,7 +303,7 @@ export async function getWorkFleetProjection(
 			label: "Answer overdue interactions",
 			rationale:
 				"Overdue targeted responses can hold admitted work in a durable waiting state.",
-			href: "/work/interactions" as const,
+			href: "/work?tab=needs-you&type=questions" as const,
 		},
 		{
 			key: "approval_backlog" as const,
@@ -312,7 +312,7 @@ export async function getWorkFleetProjection(
 			label: "Decide pending approvals",
 			rationale:
 				"Pending authority decisions keep accepted work outside admission.",
-			href: "/work/approvals" as const,
+			href: "/work?tab=needs-you&type=approvals" as const,
 		},
 		{
 			key: "interaction_backlog" as const,
@@ -325,7 +325,7 @@ export async function getWorkFleetProjection(
 			label: "Respond to open interactions",
 			rationale:
 				"Open questions, inputs, and handoffs may be the next dependency for waiting work.",
-			href: "/work/interactions" as const,
+			href: "/work?tab=needs-you&type=questions" as const,
 		},
 	].filter((action) => action.count > 0);
 	return {

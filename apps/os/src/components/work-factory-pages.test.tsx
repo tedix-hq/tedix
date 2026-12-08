@@ -141,7 +141,7 @@ describe("Work factory queue", () => {
 		);
 
 		expect(html).toContain("max-w-5xl");
-		expect(html).toContain('href="/work?view=items"');
+		expect(html).toContain('href="/work?tab=planned"');
 		expect(html).toContain("All work");
 	});
 
@@ -577,7 +577,9 @@ describe("Work item status summary", () => {
 		expect(doc.body.textContent).toContain(
 			"Accepted · waiting for approval before it can run",
 		);
-		const link = doc.querySelector('a[href="/work/approvals"]');
+		const link = doc.querySelector(
+			'a[href="/work?tab=needs-you&type=approvals"]',
+		);
 		expect(link?.textContent).toBe("Open approvals");
 	});
 

@@ -356,7 +356,7 @@ export function DeckClosure({
 					{OS_COPY.feedDeckVisual.decisionHistory}
 				</Link>
 			) : (
-				<Link href="/work?view=feed&filter=history" variant="plain">
+				<Link href="/work?tab=done" variant="plain">
 					{OS_COPY.feedDeckVisual.decisionHistory}
 				</Link>
 			)}

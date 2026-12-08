@@ -727,7 +727,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 			bar: 0.8,
 			chosen: "thread-host.codex.0",
 		},
-		evidenceRefs: ["https://console.example.test/work?view=feed"],
+		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
 	});
 	expect(routine.reason).toContain("clears the 80% bar");
 	const providerCapacity = [

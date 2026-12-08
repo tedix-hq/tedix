@@ -130,12 +130,6 @@
  */
 @custom-variant coarse (@media (pointer: coarse));
 
-@media (width < 640px) {
-	:root:has([data-slot="bottom-nav"]) {
-		--tedix-host-bottom-inset: calc(3.5rem + 1px + env(safe-area-inset-bottom));
-	}
-}
-
 /*
  * Tedix OS palette — neutral surfaces, hairline borders, and semantic
  * interactive intent. Product identity stays in Tedix
@@ -405,11 +399,10 @@ a {
 }
 
 /*
- * Following the visual viewport in Work squeezed the Deck card to a sliver
- * and lifted the Feed/Deck bar into mid-screen, so the Work shell keeps the
- * layout viewport and its bar stays at the bottom edge, padded for the home
- * indicator itself. Dialogs and sheets portal outside the shell and still
- * follow the keyboard; Work pages with a field get keyboard scroll room below.
+ * Following the visual viewport in Work squeezed the Deck card to a sliver,
+ * so the Work shell keeps the layout viewport. Dialogs and sheets portal
+ * outside the shell and still follow the keyboard; Work pages with a field get
+ * keyboard scroll room below.
  */
 .os-shell:has(.fd-work-shell) {
 	--viewport-tedix-height: 100dvh;
@@ -445,11 +438,6 @@ html:has(.os-shell:not(:has(.fd-work-shell))),
 html:has(.canvas-route-shell) {
 	overflow: hidden;
 	overscroll-behavior: none;
-}
-@media (max-width: 639px) {
-	.os-main:has(.fd-work-shell) {
-		padding-bottom: 0;
-	}
 }
 
 /*

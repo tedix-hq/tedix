@@ -147,7 +147,9 @@ export function ActivityOwnerOverview({
 								{answering === card.id ? "Close answer" : "Answer"}
 							</Button>
 							{answering !== card.id ? null : !deck.data?.complete ? (
-								<Link href="/work?view=deck">{card.label}</Link>
+								<Link href="/work?tab=needs-you&type=decisions">
+									{card.label}
+								</Link>
 							) : card.interaction ? (
 								<WorkInteractionDecisionCard
 									requestId={card.interaction.request.id}
@@ -165,7 +167,9 @@ export function ActivityOwnerOverview({
 									onNext={() => void deck.refetch()}
 								/>
 							) : (
-								<Link href="/work?view=deck">{card.label}</Link>
+								<Link href="/work?tab=needs-you&type=decisions">
+									{card.label}
+								</Link>
 							)}
 						</div>
 					))}
@@ -179,7 +183,9 @@ export function ActivityOwnerOverview({
 						Some decision sources could not be read. The list is incomplete.
 					</p>
 				)}
-				<Link href="/work?view=deck">All requests and decisions</Link>
+				<Link href="/work?tab=needs-you&type=decisions">
+					All requests and decisions
+				</Link>
 			</Section>
 			<DecidedForYou />
 			<Section title="By area">

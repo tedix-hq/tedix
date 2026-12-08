@@ -14,6 +14,9 @@ import {
 	createMemoryHistory,
 	Outlet,
 	RouterProvider,
+	useNavigate,
+	useRouterState,
+	type AnyRoute,
 } from "@tanstack/react-router";
 import { workInteractionDetailQueryOptions } from "@/lib/os-query-options";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -39,11 +42,11 @@ import {
 	workAdmissionSpecificationQueryOptions,
 	workItemReadinessQueryOptions,
 } from "@/lib/os-query-options";
-import { WorkAdmissionPage } from "./work-admission-page";
 import {
 	NeedsYouNowSection,
-	WorkInteractionsRoute,
+	WorkInteractionsPage,
 	WorkInteractionPage,
+	type WorkQuestionsView,
 } from "./work-interactions-pages";
 import {
 	OperationActor,
@@ -55,15 +58,45 @@ import {
 	urgentInteractionSummary,
 	groupSessionQuestions,
 } from "./work-operations-shared";
-import { WorkCasesRoute } from "./work-cases-pages";
 import { WorkApprovalsPage } from "./work-approvals-page";
 import { LimitHolders } from "./computer-limits-page";
 import { BudgetScopeLink } from "./usage-budgets";
-import {
-	computerLimitsSearch,
-	workInteractionsSearch,
-} from "@/lib/work-route-search";
+import { computerLimitsSearch } from "@/lib/work-route-search";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
+
+/** The questions list behind a test route whose URL carries its view. */
+function questionsSearch(search: Record<string, unknown>): WorkQuestionsView {
+	return {
+		view:
+			search.view === "outbox" || search.view === "audit"
+				? search.view
+				: "inbox",
+		state: search.state === "open" ? "open" : "all",
+	};
+}
+
+function Questions() {
+	const search = useRouterState({
+		select: (state) => questionsSearch(state.location.search),
+	});
+	const navigate = useNavigate();
+	return (
+		<WorkInteractionsPage
+			search={search}
+			onSearchChange={(next) =>
+				void navigate({ to: "/questions", search: next } as never)
+			}
+		/>
+	);
+}
+
+function questionsRoute(parent: AnyRoute) {
+	return createRoute({
+		getParentRoute: () => parent,
+		path: "/questions",
+		component: Questions,
+	});
+}
 
 type Paging = ReturnType<typeof useCursorPaging<string>>;
 let paging: Paging | undefined;
@@ -91,17 +124,6 @@ afterEach(() => {
 });
 
 describe("Request scope navigation", () => {
-	it("preserves the personal default and rejects unknown filters", () => {
-		expect(workInteractionsSearch({})).toEqual({ view: "inbox", state: "all" });
-		expect(
-			workInteractionsSearch({ view: "other", state: "resolved" }),
-		).toEqual({ view: "inbox", state: "all" });
-		expect(workInteractionsSearch({ view: "audit", state: "open" })).toEqual({
-			view: "audit",
-			state: "open",
-		});
-	});
-
 	it("opens organization pending requests from a URL and preserves personal scope on back", async () => {
 		const client = new QueryClient({
 			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -128,15 +150,10 @@ describe("Request scope navigation", () => {
 			observedAt: "2026-10-03T15:00:00Z",
 		});
 		const routeRoot = createRootRoute({ component: Outlet });
-		const route = createRoute({
-			getParentRoute: () => routeRoot,
-			path: "/work/interactions",
-			validateSearch: workInteractionsSearch,
-			component: WorkInteractionsRoute,
-		});
+		const route = questionsRoute(routeRoot);
 		const router = createRouter({
 			routeTree: routeRoot.addChildren([route]),
-			history: createMemoryHistory({ initialEntries: ["/work/interactions"] }),
+			history: createMemoryHistory({ initialEntries: ["/questions"] }),
 		});
 		await router.load();
 		const container = document.createElement("div");
@@ -151,9 +168,9 @@ describe("Request scope navigation", () => {
 		expect(container.textContent).toContain("Nothing assigned to you");
 		await act(async () => {
 			await router.navigate({
-				to: "/work/interactions",
+				to: "/questions",
 				search: { view: "audit", state: "open" },
-			});
+			} as never);
 		});
 		expect(container.textContent).toContain("No open organization requests");
 		expect(container.textContent).not.toContain("Nothing assigned to you");
@@ -295,15 +312,10 @@ describe("Needs you now", () => {
 			],
 		});
 		const routeRoot = createRootRoute({ component: Outlet });
-		const route = createRoute({
-			getParentRoute: () => routeRoot,
-			path: "/work/interactions",
-			validateSearch: workInteractionsSearch,
-			component: WorkInteractionsRoute,
-		});
+		const route = questionsRoute(routeRoot);
 		const router = createRouter({
 			routeTree: routeRoot.addChildren([route]),
-			history: createMemoryHistory({ initialEntries: ["/work/interactions"] }),
+			history: createMemoryHistory({ initialEntries: ["/questions"] }),
 		});
 		await router.load();
 		const container = document.createElement("div");
@@ -342,9 +354,9 @@ describe("Needs you now", () => {
 		).toContain("Previous request");
 		await act(async () => {
 			await router.navigate({
-				to: "/work/interactions",
+				to: "/questions",
 				search: { view: "outbox", state: "all" },
-			});
+			} as never);
 		});
 		expect(container.textContent).not.toContain("Needs you now");
 	});
@@ -755,15 +767,10 @@ describe("Session question grouping", () => {
 			[],
 		);
 		const routeRoot = createRootRoute({ component: Outlet });
-		const route = createRoute({
-			getParentRoute: () => routeRoot,
-			path: "/work/interactions",
-			validateSearch: workInteractionsSearch,
-			component: WorkInteractionsRoute,
-		});
+		const route = questionsRoute(routeRoot);
 		const router = createRouter({
 			routeTree: routeRoot.addChildren([route]),
-			history: createMemoryHistory({ initialEntries: ["/work/interactions"] }),
+			history: createMemoryHistory({ initialEntries: ["/questions"] }),
 		});
 		await router.load();
 		const container = document.createElement("div");
@@ -1082,18 +1089,13 @@ describe("Work request and shared limit navigation", () => {
 			[],
 		);
 		const routeRoot = createRootRoute({ component: Outlet });
-		const parent = createRoute({
-			getParentRoute: () => routeRoot,
-			path: "/work/interactions",
-			component: WorkInteractionsRoute,
-		});
 		const detail = createRoute({
-			getParentRoute: () => parent,
-			path: "$requestId",
+			getParentRoute: () => routeRoot,
+			path: "/work/interactions/$requestId",
 			component: () => <WorkInteractionPage requestId={requestId} />,
 		});
 		const router = createRouter({
-			routeTree: routeRoot.addChildren([parent.addChildren([detail])]),
+			routeTree: routeRoot.addChildren([detail]),
 			history: createMemoryHistory({
 				initialEntries: [`/work/interactions/${requestId}`],
 			}),
@@ -1246,90 +1248,6 @@ describe("Work request and shared limit navigation", () => {
 	});
 });
 
-describe("Read-only operations entry", () => {
-	const id = "11111111-1111-4111-8111-111111111111";
-	it("opens admission and selects Work without replacing its specification or starting an Attempt", async () => {
-		const fetch = vi
-			.spyOn(globalThis, "fetch")
-			.mockRejectedValue(new Error("Unexpected request"));
-		const client = new QueryClient({
-			defaultOptions: {
-				queries: { enabled: false, retry: false, staleTime: Infinity },
-			},
-		});
-		client.setQueryData(workReadinessProjectionQueryOptions().queryKey, {
-			data: [
-				{
-					workItem: {
-						id,
-						title: "Review sample deployment",
-						disposition: "accepted",
-						workKind: "coding",
-						riskLevel: "low",
-						priority: "normal",
-						projectId: null,
-						accountableOwnerType: "user",
-						accountableOwnerId: "sample-owner",
-						createdAt: "2026-10-20T10:00:00Z",
-						updatedAt: null,
-					},
-					readiness: {
-						workItemId: id,
-						ready: false,
-						state: "already_running",
-						gates: [
-							{
-								gate: "attempt",
-								detail: "Active lease until tomorrow",
-								evaluation: "failed",
-							},
-						],
-						reasons: [],
-						derivedAt: "2026-10-20T10:00:00Z",
-					},
-				},
-			],
-			hasMore: false,
-			observedAt: "2026-10-20T10:00:00Z",
-			nextCursor: null,
-		});
-		client.setQueryData(workItemReadinessQueryOptions(id).queryKey, {
-			workItemId: id,
-			reasons: [],
-			ready: false,
-			state: "already_running",
-			gates: [],
-			derivedAt: "2026-10-20T10:00:00Z",
-		});
-		client.setQueryData(workAdmissionSpecificationQueryOptions(id).queryKey, {
-			workItemVersion: 2,
-			workItemId: id,
-			admissionSpecRevision: "sample-revision",
-			resources: [{ resourceKey: "sample:resource", quantity: 1 }],
-			budget: null,
-		});
-		const container = document.createElement("div");
-		root = createRoot(container);
-		await act(async () =>
-			root?.render(
-				<QueryClientProvider client={client}>
-					<WorkAdmissionPage />
-				</QueryClientProvider>,
-			),
-		);
-		expect(container.textContent).toContain("Active lease until tomorrow");
-		expect(container.querySelector("textarea")).toBeNull();
-		const inspect = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent?.includes("Review sample deployment"),
-		);
-		expect(inspect).toBeDefined();
-		await act(async () => inspect?.click());
-		expect(container.textContent).toContain("Checks for this Work Item");
-		expect(fetch).not.toHaveBeenCalled();
-		vi.restoreAllMocks();
-	});
-});
-
 describe("Request and case identity presentation", () => {
 	it("names typed owners from the shared actor directory and never prints a raw id", () => {
 		const html = renderToStaticMarkup(
@@ -1399,50 +1317,5 @@ describe("Request and case identity presentation", () => {
 		expect(
 			mobile?.querySelector('a[href="/work/items/sample-work"]'),
 		).not.toBeNull();
-	});
-});
-
-describe("Case route navigation", () => {
-	it("renders the case outlet and returns to the register", async () => {
-		const client = new QueryClient({
-			defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-		});
-		client.setQueryData(workCaseListQueryOptions({ limit: 50 }).queryKey, {
-			data: [],
-			nextCursor: null,
-		});
-		const routeRoot = createRootRoute({ component: Outlet });
-		const list = createRoute({
-			getParentRoute: () => routeRoot,
-			path: "/work/cases",
-			component: WorkCasesRoute,
-		});
-		const detail = createRoute({
-			getParentRoute: () => list,
-			path: "$caseId",
-			component: () => <p>Case detail</p>,
-		});
-		const router = createRouter({
-			routeTree: routeRoot.addChildren([list.addChildren([detail])]),
-			history: createMemoryHistory({
-				initialEntries: ["/work/cases/sample-case"],
-			}),
-		});
-		await router.load();
-		const container = document.createElement("div");
-		root = createRoot(container);
-		await act(async () =>
-			root?.render(
-				<QueryClientProvider client={client}>
-					<RouterProvider router={router} />
-				</QueryClientProvider>,
-			),
-		);
-		expect(container.textContent).toBe("Case detail");
-		await act(async () => {
-			await router.navigate({ to: "/work/cases" });
-		});
-		expect(container.textContent).toContain("Work groups");
-		expect(container.textContent).not.toContain("Case detail");
 	});
 });

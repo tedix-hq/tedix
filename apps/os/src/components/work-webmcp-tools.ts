@@ -402,7 +402,10 @@ export function buildWorkWebMcpTools(deps: WorkWebMcpDeps): WebMcpToolDef[] {
 						approverId: row.proposal.approverId,
 						expiresAt: row.proposal.expiresAt,
 					}));
-				return webMcpResult({ approvals }, "/work/approvals");
+				return webMcpResult(
+					{ approvals },
+					"/work?tab=needs-you&type=approvals",
+				);
 			} catch (error) {
 				return toWebMcpFailure(error);
 			}

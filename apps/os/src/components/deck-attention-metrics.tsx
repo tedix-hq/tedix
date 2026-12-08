@@ -23,7 +23,12 @@ function measured(
 }
 
 function empty(label: string, emptyReason: string): MetricTileData {
-	return { state: "empty", label, emptyReason, setupHref: "/work?view=deck" };
+	return {
+		state: "empty",
+		label,
+		emptyReason,
+		setupHref: "/work?tab=needs-you&type=decisions",
+	};
 }
 
 /** Plain-English name for a decision class id such as "reddit_reply". */

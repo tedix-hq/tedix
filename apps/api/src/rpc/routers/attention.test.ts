@@ -59,7 +59,7 @@ function boundedCard(
 		id: requestId,
 		kind: "question",
 		label: "Which topic should we choose?",
-		source: `/work?view=deck#card=${requestId}`,
+		source: `/work?tab=needs-you&type=decisions#card=${requestId}`,
 		interaction: {
 			request: {
 				id: requestId,
@@ -414,7 +414,9 @@ it.each([
 		client().decideDeckCard({ decision: response() }),
 	).rejects.toMatchObject({
 		code: "FORBIDDEN",
-		message: expect.stringContaining(`/work?view=deck#card=${requestId}`),
+		message: expect.stringContaining(
+			`/work?tab=needs-you&type=decisions#card=${requestId}`,
+		),
 	});
 	expect(mocks.call).not.toHaveBeenCalled();
 	expect(mocks.record).not.toHaveBeenCalled();
@@ -438,7 +440,12 @@ it.each([
 );
 it("refuses governed approval dispatch", async () => {
 	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [{ id: `approval:${requestId}`, source: "/work?view=deck" }],
+		cards: [
+			{
+				id: `approval:${requestId}`,
+				source: "/work?tab=needs-you&type=decisions",
+			},
+		],
 		complete: true,
 	});
 	await expect(
@@ -792,7 +799,7 @@ it("does not let an owner login bypass protected effects and returns the configu
 	).rejects.toMatchObject({
 		code: "FORBIDDEN",
 		message: expect.stringContaining(
-			`https://os.example.test/work?view=deck#card=${requestId}`,
+			`https://os.example.test/work?tab=needs-you&type=decisions#card=${requestId}`,
 		),
 	});
 	expect(mocks.call).not.toHaveBeenCalled();
@@ -800,7 +807,12 @@ it("does not let an owner login bypass protected effects and returns the configu
 
 it("refuses governed Work approvals before dispatch", async () => {
 	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [{ id: `work-approval:${requestId}`, source: "/work?view=deck" }],
+		cards: [
+			{
+				id: `work-approval:${requestId}`,
+				source: "/work?tab=needs-you&type=decisions",
+			},
+		],
 		complete: true,
 	});
 	await expect(

@@ -35,7 +35,6 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
 import {
 	Collection,
-	Page,
 	PageSection,
 	SectionActions,
 	SectionDescription,
@@ -57,7 +56,6 @@ import { toast } from "@/components/kumo/toast";
 import {
 	WorkEmpty,
 	WorkListSkeleton,
-	WorkPageHeader,
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import { osApi } from "@/lib/api";
@@ -141,16 +139,12 @@ export function WorkApprovalsPage({
 		: focusApprovalId
 			? `work-approval:${focusApprovalId}`
 			: null;
-	const visibilityRef = usePushConversation<HTMLElement>(visibilityKey);
+	const visibilityRef = usePushConversation<HTMLDivElement>(visibilityKey);
 	const inbox = useApprovalInbox({ focusApprovalId, showExpired: true });
 	const { workStartPending, count: waiting } = inbox;
 	const [tab, setTab] = useState<ApprovalsTab>("needs-you");
 	return (
-		<Page ref={visibilityRef} width="lg">
-			<WorkPageHeader
-				title="Approvals"
-				description="Review requests, manage what can run automatically, and see past decisions."
-			/>
+		<div ref={visibilityRef} className="grid min-w-0 gap-4">
 			<Tabs
 				className="gap-0"
 				onValueChange={(value) => setTab(value as ApprovalsTab)}
@@ -158,7 +152,7 @@ export function WorkApprovalsPage({
 			>
 				<TabsList aria-label="Approvals" variant="line">
 					<TabsTrigger className="px-2!" value="needs-you">
-						Needs you
+						Waiting
 						{waiting > 0 ? (
 							<Badge className="ml-1.5 tabular-nums" variant="secondary">
 								{waiting}
@@ -198,7 +192,7 @@ export function WorkApprovalsPage({
 					<WorkStartHistory />
 				</TabsContent>
 			</Tabs>
-		</Page>
+		</div>
 	);
 }
 
@@ -806,9 +800,7 @@ function useWorkStartDecision() {
 				expectedProposalVersion: version,
 				decision,
 				rationale:
-					decision === "approved"
-						? "Approved on the Approvals page."
-						: "Rejected on the Approvals page.",
+					decision === "approved" ? "Approved in Work." : "Rejected in Work.",
 			}),
 		onSuccess: async (_value, variables) => {
 			await Promise.all([

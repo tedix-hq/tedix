@@ -13,7 +13,9 @@ import {
 	PageHeader,
 	PageHeading,
 	PageTitle,
+	PageToolbar,
 } from "@/components/kumo/page";
+import { Text } from "@/components/kumo/text";
 import {
 	Tooltip,
 	TooltipContent,
@@ -42,6 +44,25 @@ export function WorkPageHeader({
 			</PageHeading>
 			{action ? <PageActions>{action}</PageActions> : null}
 		</PageHeader>
+	);
+}
+
+/**
+ * The first line of a Work tab's content. The Work page owns the one page
+ * header; a tab says what its list shows and offers its own action here.
+ */
+export function WorkSectionIntro({
+	description,
+	action,
+}: {
+	description: ReactNode;
+	action?: ReactNode;
+}) {
+	return (
+		<PageToolbar appearance="inline">
+			<Text tone="secondary">{description}</Text>
+			{action}
+		</PageToolbar>
 	);
 }
 
