@@ -80,8 +80,37 @@ export async function runBillingAndGatewayCostTick(
 				await import("./billing-metering");
 			const stripeEnvironment = resolveStripeEnvironment(env);
 			const stripeConfig = getStripeEnvironmentConfig(env, stripeEnvironment);
+			const archiveBucket = env.TEDI_R2_BUCKET;
+			const logs = env.LOGS_DB;
+			const archivePolicy = "settled-org-call-cost-archive";
+			let archiveOrg: string | undefined;
+			if (logs && archiveBucket) {
+				try {
+					const { getActiveSystemPolicyDefinition } =
+						await import("@tedix/db/queries/control-plane/system-policy");
+					const definition = await getActiveSystemPolicyDefinition(
+						db,
+						archivePolicy,
+					);
+					const organizationId = definition?.[archivePolicy];
+					if (typeof organizationId === "string" && organizationId.trim()) {
+						archiveOrg = organizationId;
+					}
+				} catch (error) {
+					console.warn({
+						component: "api.billing-cron",
+						event: "call_cost_archive_policy_failed",
+						exception: safeExceptionTopology(error),
+					});
+				}
+			}
 			const settlement = await measurePhase("gateway_settlement", () =>
-				settleUnbilledGatewayCosts(db, stripeEnvironment, boundWalletRpc(env)),
+				settleUnbilledGatewayCosts(
+					db,
+					stripeEnvironment,
+					boundWalletRpc(env),
+					archiveOrg,
+				),
 			);
 			if (
 				settlement.failed > 0 ||
@@ -121,6 +150,33 @@ export async function runBillingAndGatewayCostTick(
 				console.warn(
 					`[gateway-cost-ingestion] Stripe outbox claimed=${stripe.claimed} sent=${stripe.sent} failed=${stripe.failed}`,
 				);
+			}
+			if (archiveOrg && logs && archiveBucket) {
+				try {
+					const { createDbQueryClient } =
+						await import("@tedix/db/query-client");
+					const { archiveSettledOrgCallCosts } =
+						await import("../services/d1-retention-archive");
+					const organizationId = archiveOrg;
+					Object.assign(
+						affected,
+						await measurePhase("settled_call_cost_archive", () =>
+							archiveSettledOrgCallCosts(
+								db,
+								createDbQueryClient(logs),
+								archiveBucket,
+								organizationId,
+							),
+						),
+					);
+				} catch (error) {
+					console.warn({
+						component: "api.billing-cron",
+						event: "settled_call_cost_archive_failed",
+						exception: safeExceptionTopology(error),
+					});
+					Object.assign(affected, { settledCallCostArchiveFailed: 1 });
+				}
 			}
 		}
 		if (settlementMode === "managed") {

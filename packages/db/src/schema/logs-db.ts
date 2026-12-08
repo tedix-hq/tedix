@@ -21,8 +21,8 @@
  *   credential. Receipt lookups cover core and every bound partition.
  *
  * - `tedi_call_costs`: verified copies of eligible platform gateway receipts
- *   past the keep window. Core holds the source rows and the gateway uniqueness
- *   constraint. The organization ledger still reads its historical copies.
+ *   and settled organization calls. Core holds the source rows and the gateway
+ *   uniqueness constraint.
  *
  * - `kernel_request_events`: request history past the keep window. New
  *   events stay in main, where they are inserted from their request row.
@@ -169,7 +169,9 @@ export const LOGS_ORGANIZATION_TABLES = LOGS_DB_TABLES.flatMap((table) => {
 	const column =
 		table === workAttemptSteps
 			? workAttemptSteps.orgId
-			: getColumns(table).organizationId;
+			: table === tediCallCosts
+				? tediCallCosts.orgId
+				: getColumns(table).organizationId;
 	return column ? [{ table, column }] : [];
 });
 

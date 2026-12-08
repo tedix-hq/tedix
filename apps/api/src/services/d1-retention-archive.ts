@@ -32,8 +32,11 @@ import {
 	type D1RetentionTableSpec,
 	D1_RETENTION_PLATFORM_ARCHIVE_OWNER,
 	D1_RETENTION_PAGE_ROWS,
+	D1_RETENTION_TABLES,
 	D1RetentionEstimateDeadlineError,
+	acknowledgeSettledCallCostArchive,
 	copyD1RetentionRowsToLogs,
+	listSettledCallCostsToArchive,
 	countPgRetentionPartitionRows,
 	d1RetentionPolicyCutoff,
 	MCP_TELEMETRY_KEEP_DAYS,
@@ -357,7 +360,7 @@ export async function archiveChunk(
 	organizationId: string,
 	tableSpec: D1RetentionTableSpec,
 	rows: readonly D1RetentionRow[],
-	cutoff: D1RetentionPolicyCutoff,
+	cutoff?: D1RetentionPolicyCutoff,
 	correlationId?: string,
 ) {
 	bucket = fencedOrganizationBucket(bucket, organizationId);
@@ -379,8 +382,14 @@ export async function archiveChunk(
 			rows: String(rows.length),
 			firstId: String(rows[0]?.id),
 			lastId: String(rows[rows.length - 1]?.id),
-			cutoff:
-				typeof cutoff === "object" ? JSON.stringify(cutoff) : String(cutoff),
+			...(cutoff === undefined
+				? {}
+				: {
+						cutoff:
+							typeof cutoff === "object"
+								? JSON.stringify(cutoff)
+								: String(cutoff),
+					}),
 			...(correlationId ? { correlationId } : {}),
 		},
 	});
@@ -403,6 +412,34 @@ export async function archiveChunk(
 		sha256: digest,
 		compressedBytes: body.byteLength,
 	};
+}
+
+export async function archiveSettledOrgCallCosts(
+	db: DbQueryClient,
+	logs: DbQueryClient,
+	bucket: R2Bucket,
+	organizationId: string,
+): Promise<{ settledCallCostsArchived: number }> {
+	const table = D1_RETENTION_TABLES.tedi_call_costs!;
+	const rows = await listSettledCallCostsToArchive(db, organizationId, 20);
+	if (rows.length === 0) return { settledCallCostsArchived: 0 };
+
+	const copy = await copyChunkToLogs(logs, table, rows, Date.now() + 10_000);
+	if (copy.mismatched.length) {
+		throw new Error(
+			`Settled organization call costs diverged in logs: ${copy.mismatched.length}`,
+		);
+	}
+	for (const { __rowid: _, ...row } of rows) {
+		// One row per object gives it the same key across reordered and retried batches.
+		await archiveChunk(bucket, organizationId, table, [row]);
+	}
+	await acknowledgeSettledCallCostArchive(
+		db,
+		organizationId,
+		rows.map((row) => String(row.id)),
+	);
+	return { settledCallCostsArchived: rows.length };
 }
 
 async function publishArchiveReceipts(

@@ -5647,6 +5647,16 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "billing_call_cost_archive_outbox",
+		"keys": [
+			"call_id"
+		],
+		"columns": {
+			"call_id": "value",
+			"organization_id": "value"
+		}
+	},
+	{
 		"table": "billing_credit_meter_outbox",
 		"keys": [
 			"id"

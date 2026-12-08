@@ -1,0 +1,2 @@
+CREATE TRIGGER "tedi_call_costs_organization_purge_insert" BEFORE INSERT ON "tedi_call_costs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.org_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;
+CREATE TRIGGER "tedi_call_costs_organization_purge_update" BEFORE UPDATE ON "tedi_call_costs" WHEN EXISTS (SELECT 1 FROM log_deletion_fences WHERE organization_id = NEW.org_id) BEGIN SELECT RAISE(ABORT, 'Organization log storage has been purged'); END;

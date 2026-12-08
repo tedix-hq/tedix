@@ -31,7 +31,7 @@ described below.
 | `skill_run_artifacts`                           | Pointer row in main D1; body in the private artifact bucket when over 4 KiB                           | `move_to_logs_db`                                                 |
 | `external_agent_attributions`                   | Core by default. Eligible pilot receipts go to `LOGS_DB`.                                             | `move_to_logs_db`, 7-day floor; eligible MCP receipts only        |
 | Workflow source snapshots                       | Main D1 `skill_workflow_sources`, one row per skill and SHA-256                                       | n/a                                                               |
-| `tedi_call_costs`                               | Core                                                                                                  | `copy_to_logs_db`, 90-day floor for eligible platform receipts    |
+| `tedi_call_costs`                               | Core, with verified copies at settlement for the organization pilot                                   | `copy_to_logs_db`, 90-day floor for eligible platform receipts    |
 | Other financial ledgers, security audit, grants | Main D1                                                                                               | Not moved by these policies                                       |
 
 The execution telemetry allowlist covers `mcp.tool.execute`, `mcp.tool.error`,
@@ -510,14 +510,38 @@ same row and window over repeated reads, and attach the results to the Check
 as Work evidence. The tool does not change retention, replay ingestion,
 reconcile billing, or write Work evidence.
 
-Source retirement requires Database-owner authorization, same-row and exact
-reader parity across core and all relevant logs partitions, and a tested
-restore from the verified R2 copy. Before considering settled organization
-rows, identify final charge, provider-usage and quarantine receipts and their
-correction paths. Preserve review evidence and billing joins in core, prove
-tenant-scoped history and rollup rebuild parity, and prove that the original
-gateway log ID still fences replay after a source row is retired. Exercise
-interruption, overlap, restore, and replay using the same representative rows.
+### Settled organization call costs
+
+The billing tick queues a copy in the same core batch as legacy reservation
+settlement for one pilot organization. The first cohort is successful Workers
+AI Gateway token calls with no tedi, an explicit provider cost (including
+zero), and a matching core charge and settled reservation. Provider-unit calls,
+wallet settlements, and quarantines are outside this cohort. Core remains the
+authority for charges, invoice meter exports, price corrections, rollup
+rebuilds, and the Gateway replay key. The organization ledger deduplicates
+copies by call ID.
+
+Apply the core archive-outbox migration and logs migration
+`0028_call_cost_organization_purge_fences.sql` before activation. Apply the
+logs migration to the writer and every readable partition. After the API
+build is live and Database confirms writer headroom, publish the ownerless
+system/shared policy `settled-org-call-cost-archive` with
+`{"settled-org-call-cost-archive":"<pilot organization ID>"}` as its definition.
+Revoking the policy pauses new copies and the drain. Keep the same organization
+selected through the pilot to drain its pending entries.
+
+Each billing tick can copy up to 20 queued rows into LOGS_DB and R2. The tick
+reports `settledCallCostsArchived` after both copies are verified, or
+`settledCallCostArchiveFailed` when the drain fails. Failed batches stay
+queued for the next tick. R2 holds one checksum-addressed object per call
+under the organization's `d1-archive/v1/tedi_call_costs/` prefix. The logs
+writer compares all fields and reports any divergence without overwriting it.
+
+Compare provider cost, tokens, the exact organization ledger, and the Stripe
+meter export before and after a replay. Check the same call ID in core,
+LOGS_DB, and the decoded R2 object. Source retirement is a separate step
+requiring Database-owner authorization, exact parity over all partitions,
+tested restore, and a replay fence that survives removal of the core row.
 
 ## Gadget execution bodies
 

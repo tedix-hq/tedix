@@ -39,7 +39,10 @@ import {
 	retentionPartitionName,
 	type RetentionPartitionSpec,
 } from "../schema-pg/retention-partitions";
-import { billingUsageQuarantines } from "../schema/billing";
+import {
+	billingCallCostArchiveOutbox,
+	billingUsageQuarantines,
+} from "../schema/billing";
 import { skillRunArtifacts, skillRuns } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
@@ -549,6 +552,36 @@ export async function readPlatformCallCostRetentionRow(
 	return row ?? null;
 }
 
+export async function listSettledCallCostsToArchive(
+	db: DbQueryClient,
+	organizationId: string,
+	limit: number,
+): Promise<D1RetentionRow[]> {
+	const table = D1_RETENTION_TABLES.tedi_call_costs!;
+	// Walk the bounded outbox page first so SQLite seeks the ledger by call ID.
+	return db.all<D1RetentionRow>(sql`
+		SELECT ${retentionRowColumns(db, table)}
+		FROM (
+			SELECT call_id FROM ${billingCallCostArchiveOutbox}
+			WHERE organization_id = ${organizationId} ORDER BY call_id LIMIT ${limit}
+		) AS queued
+		CROSS JOIN ${tediCallCosts}
+		WHERE ${tediCallCosts.id} = queued.call_id AND ${tediCallCosts.orgId} = ${organizationId}
+		ORDER BY queued.call_id
+	`);
+}
+
+export async function acknowledgeSettledCallCostArchive(
+	db: DbQueryClient,
+	organizationId: string,
+	callIds: readonly string[],
+): Promise<void> {
+	await db.delete(coreTable(db, billingCallCostArchiveOutbox)).where(sql`
+		organization_id = ${organizationId}
+		AND ${anyIds(db, billingCallCostArchiveOutbox.callId, callIds)}
+	`);
+}
+
 /** Retention row projection plus its source fingerprint and exact timestamp cursor. */
 function retentionRowColumns(
 	db: DbQueryClient,
@@ -581,7 +614,7 @@ function retentionRowColumns(
 					}),
 				sql`, `,
 			)
-		: sql`rowid AS __rowid, *`;
+		: sql`${tableSpec.table}.rowid AS __rowid, ${tableSpec.table}.*`;
 	return sql`${projection}, ${rowFingerprint(db, tableSpec)} AS __fingerprint,
 		${pg && tableSpec.format === "epoch_seconds" ? sql`${timestamp}::text` : timestamp} AS __timestamp`;
 }

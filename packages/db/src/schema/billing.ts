@@ -25,7 +25,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { organizations } from "./organizations";
-import { tedis } from "./tedis";
+import { tediCallCosts, tedis } from "./tedis";
 
 export const BILLING_PLAN_KEYS = [
 	"starter",
@@ -495,6 +495,24 @@ export const billingUsageCharges = sqliteTable(
 		index("idx_billing_charge_org_run").on(
 			table.organizationId,
 			sql`json_extract(${table.metadata}, '$.runId')`,
+		),
+	],
+);
+
+export const billingCallCostArchiveOutbox = sqliteTable(
+	"billing_call_cost_archive_outbox",
+	{
+		callId: text("call_id")
+			.primaryKey()
+			.references(() => tediCallCosts.id, { onDelete: "cascade" }),
+		organizationId: text("organization_id")
+			.notNull()
+			.references(() => organizations.id, { onDelete: "cascade" }),
+	},
+	(table) => [
+		index("idx_billing_call_cost_archive_org_call").on(
+			table.organizationId,
+			table.callId,
 		),
 	],
 );

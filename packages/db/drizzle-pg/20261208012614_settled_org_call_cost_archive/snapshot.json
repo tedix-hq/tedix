@@ -1,0 +1,210 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "b69ae319-e6a7-4de5-9ad9-44b252b15d19",
+	"prevIds": ["f59dafe9-cce2-4ebf-9024-a00a5d5ef851"],
+	"footprints": [
+		{
+			"statementType": "create_table",
+			"statementTarget": [
+				"table",
+				"public",
+				"billing_call_cost_archive_outbox"
+			],
+			"writes": [
+				"s|tbl|public.billing_call_cost_archive_outbox",
+				"n|tbl|public.billing_call_cost_archive_outbox",
+				"e|tbl|public.billing_call_cost_archive_outbox",
+				"n|rel|public.billing_call_cost_archive_outbox",
+				"n|type|public.billing_call_cost_archive_outbox",
+				"n|rel|public.billing_call_cost_archive_outbox_pkey"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "create_index",
+			"statementTarget": [
+				"index",
+				"public",
+				"billing_call_cost_archive_outbox",
+				"idx_billing_call_cost_archive_org_call"
+			],
+			"writes": [
+				"s|idx|public.idx_billing_call_cost_archive_org_call",
+				"n|idx|public.idx_billing_call_cost_archive_org_call",
+				"e|idx|public.idx_billing_call_cost_archive_org_call",
+				"n|rel|public.idx_billing_call_cost_archive_org_call"
+			],
+			"reads": [
+				"n|tbl|public.billing_call_cost_archive_outbox",
+				"n|sch|public",
+				"n|col|public.billing_call_cost_archive_outbox.organization_id",
+				"n|col|public.billing_call_cost_archive_outbox.call_id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": [
+				"table",
+				"public",
+				"billing_call_cost_archive_outbox"
+			],
+			"writes": [
+				"s|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk",
+				"n|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk",
+				"e|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk",
+				"n|con|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.billing_call_cost_archive_outbox",
+				"n|sch|public",
+				"n|tbl|public.tedi_call_costs",
+				"n|sch|public",
+				"n|col|public.billing_call_cost_archive_outbox.call_id",
+				"n|col|public.tedi_call_costs.id",
+				"e|uniqueness|public.tedi_call_costs.id"
+			]
+		},
+		{
+			"statementType": "create_fk",
+			"statementTarget": [
+				"table",
+				"public",
+				"billing_call_cost_archive_outbox"
+			],
+			"writes": [
+				"s|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_organization_id_organizations_id_fk",
+				"n|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_organization_id_organizations_id_fk",
+				"e|fk|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_organization_id_organizations_id_fk",
+				"n|con|public.billing_call_cost_archive_outbox.billing_call_cost_archive_outbox_organization_id_organizations_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.billing_call_cost_archive_outbox",
+				"n|sch|public",
+				"n|tbl|public.organizations",
+				"n|sch|public",
+				"n|col|public.billing_call_cost_archive_outbox.organization_id",
+				"n|col|public.organizations.id",
+				"e|uniqueness|public.organizations.id"
+			]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"name": "billing_call_cost_archive_outbox",
+				"isRlsEnabled": false,
+				"entityType": "tables"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "call_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "organization_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "idx_billing_call_cost_archive_org_call",
+				"nameExplicit": true,
+				"columns": [
+					{
+						"value": "organization_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					},
+					{
+						"value": "call_id",
+						"isExpression": false,
+						"asc": true,
+						"nullsFirst": false,
+						"opclass": null
+					}
+				],
+				"isUnique": false,
+				"where": null,
+				"with": "",
+				"method": "btree",
+				"concurrently": false,
+				"entityType": "indexes"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk",
+				"nameExplicit": true,
+				"columns": ["call_id"],
+				"schemaTo": "public",
+				"tableTo": "tedi_call_costs",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "billing_call_cost_archive_outbox_organization_id_organizations_id_fk",
+				"nameExplicit": true,
+				"columns": ["organization_id"],
+				"schemaTo": "public",
+				"tableTo": "organizations",
+				"columnsTo": ["id"],
+				"onUpdate": "NO ACTION",
+				"onDelete": "CASCADE",
+				"entityType": "fks"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "billing_call_cost_archive_outbox",
+				"name": "billing_call_cost_archive_outbox_pkey",
+				"columns": ["call_id"],
+				"nameExplicit": false,
+				"entityType": "pks"
+			}
+		}
+	]
+}

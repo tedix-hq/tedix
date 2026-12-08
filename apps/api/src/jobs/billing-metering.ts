@@ -170,6 +170,7 @@ export async function settleUnbilledGatewayCosts(
 	db: DbClient,
 	stripeEnvironment: StripeEnvironment = "live",
 	wallet?: WalletRpc,
+	archivePilotOrganizationId?: string,
 ): Promise<BillingSettlementResult> {
 	const now = new Date().toISOString();
 	const scan = await scanUnsettledBillableGatewayCalls(db, {
@@ -259,6 +260,9 @@ export async function settleUnbilledGatewayCosts(
 			}
 			await settleBillingUsage(db, {
 				stripeEnvironment,
+				...(call.orgId === archivePilotOrganizationId
+					? { archiveCallCostId: call.id }
+					: {}),
 				id: crypto.randomUUID(),
 				organizationId: call.orgId,
 				tediId: call.tediId,

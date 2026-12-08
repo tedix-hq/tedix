@@ -2324,6 +2324,10 @@
 		{
 			"name": "20261208002707_remove_tedi_cron_jobs/migration.sql",
 			"sha256": "820cc80e497e791ce7f4e2fd503fb94b7bdbcc087435472d0a77b58bd96a9e7c"
+		},
+		{
+			"name": "20261208012613_settled_org_call_cost_archive/migration.sql",
+			"sha256": "86c6712744e3619ae76a27dbdfe0435fb46bbfab9f2435a9c2936eee847e4d42"
 		}
 	]
 }

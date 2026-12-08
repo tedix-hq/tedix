@@ -1337,6 +1337,33 @@ export const billingAccounts = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const billingCallCostArchiveOutbox = pgTable(
+	"billing_call_cost_archive_outbox",
+	{
+		callId: text("call_id").primaryKey(),
+		organizationId: text("organization_id").notNull(),
+	},
+	(t) => [
+		index("idx_billing_call_cost_archive_org_call").on(
+			t["organizationId"],
+			t["callId"],
+		),
+		foreignKey({
+			name: "billing_call_cost_archive_outbox_call_id_tedi_call_costs_id_fk",
+			columns: [t["callId"]],
+			foreignColumns: [referencedColumn("tedi_call_costs", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+		foreignKey({
+			name: "billing_call_cost_archive_outbox_organization_id_organizations_id_fk",
+			columns: [t["organizationId"]],
+			foreignColumns: [referencedColumn("organizations", "id")],
+		})
+			.onDelete("cascade")
+			.onUpdate("no action"),
+	],
+);
 export const billingCloudflareDailyCosts = pgTable(
 	"billing_cloudflare_daily_costs",
 	{
@@ -16167,6 +16194,7 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(auditEvents), auditEvents],
 	[getTableName(auditMetadataRefs), auditMetadataRefs],
 	[getTableName(billingAccounts), billingAccounts],
+	[getTableName(billingCallCostArchiveOutbox), billingCallCostArchiveOutbox],
 	[getTableName(billingCloudflareDailyCosts), billingCloudflareDailyCosts],
 	[getTableName(billingCostRollups), billingCostRollups],
 	[getTableName(billingCreditCaps), billingCreditCaps],
