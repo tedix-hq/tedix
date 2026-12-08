@@ -1466,6 +1466,19 @@ describe("Work Item router collaboration ledgers", () => {
 				.prepare("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?")
 				.get(created.id),
 		).toEqual({ n: 1 });
+		// A losing racer must not leave evidence behind, so keys take no observation.
+		await expect(
+			client().addComment({
+				...note,
+				idempotencyKey: "routing-hold:2",
+				observation: { evidenceRef: "output://proof", stance: "corroborates" },
+			}),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS n FROM work_events WHERE work_item_id = ?")
+				.get(created.id),
+		).toEqual({ n: 1 });
 	});
 	it("uses the canonical user identity to filter personal activity", async () => {
 		seed({ id: "personal-work", title: "Personal finding" });

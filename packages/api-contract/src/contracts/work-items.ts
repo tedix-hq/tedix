@@ -1572,12 +1572,22 @@ export const workItemsContract = oc
 							.max(200)
 							.optional()
 							.describe(
-								"One comment per key on this Work Item. The first write stores the comment; a retry or a concurrent writer with the same key gets that stored comment back and posts nothing.",
+								"One comment per key on this Work Item. The first write stores the comment; a retry or a concurrent writer with the same key gets that stored comment back and posts nothing. Cannot be combined with observation or requestDelegation.",
 							),
 					})
 					.refine(
 						(value) => !containsCardSecret([value.body, value.metadata]),
 						CARD_SECRET_MESSAGE,
+					)
+					.refine(
+						({ idempotencyKey, observation, requestDelegation }) =>
+							idempotencyKey === undefined ||
+							(observation === undefined && requestDelegation !== true),
+						{
+							path: ["idempotencyKey"],
+							message:
+								"A keyed comment cannot carry an observation or a delegation request",
+						},
 					)
 					.refine(
 						({ body, pickedMentions, mentionedTediIds }) =>
