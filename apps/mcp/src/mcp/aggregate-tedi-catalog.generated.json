@@ -4704,6 +4704,29 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 200
+											},
+											"reviewRisks": {
+												"description": "Overrides the organization's checks.reviewRisks for this project: the risk levels whose Work waits for an independent check before it completes.",
+												"maxItems": 4,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": [
+														"low",
+														"medium",
+														"high",
+														"critical"
+													]
+												}
+											},
+											"verification": {
+												"description": "Overrides whether this project's completed Work joins the production verification pass. Use 'off' to leave it out.",
+												"type": "string",
+												"enum": [
+													"after_release",
+													"hourly",
+													"off"
+												]
 											}
 										},
 										"required": [
@@ -5338,6 +5361,29 @@
 												"type": "string",
 												"minLength": 1,
 												"maxLength": 200
+											},
+											"reviewRisks": {
+												"description": "Overrides the organization's checks.reviewRisks for this project: the risk levels whose Work waits for an independent check before it completes.",
+												"maxItems": 4,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": [
+														"low",
+														"medium",
+														"high",
+														"critical"
+													]
+												}
+											},
+											"verification": {
+												"description": "Overrides whether this project's completed Work joins the production verification pass. Use 'off' to leave it out.",
+												"type": "string",
+												"enum": [
+													"after_release",
+													"hourly",
+													"off"
+												]
 											}
 										},
 										"required": [
@@ -8649,6 +8695,49 @@
 											"minLength": 1,
 											"maxLength": 200
 										}
+									},
+									"reviewRisks": {
+										"maxItems": 4,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"low",
+												"medium",
+												"high",
+												"critical"
+											]
+										}
+									},
+									"reviewKinds": {
+										"maxItems": 20,
+										"type": "array",
+										"items": {
+											"type": "string",
+											"enum": [
+												"coding",
+												"research",
+												"document",
+												"design",
+												"browser",
+												"operations",
+												"communication",
+												"outbound",
+												"finance",
+												"legal",
+												"stewardship",
+												"incident",
+												"other"
+											]
+										}
+									},
+									"verification": {
+										"type": "string",
+										"enum": [
+											"after_release",
+											"hourly",
+											"off"
+										]
 									}
 								},
 								"additionalProperties": false
