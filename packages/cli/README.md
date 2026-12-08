@@ -50,17 +50,14 @@ and the runner checks provider health and quota before offering it.
 }
 ```
 
-Clef picks the offered combination with the best measured success rate on
-the same kind of Work over the last 30 days, counting the organization's
-results from every runner (succeeded and not redone later). Only combinations
-with at least 5 results are compared, and the cheaper one wins a tie. Until
-some combination has 5 results, Clef uses the default route from the routing
-profile in Tedix OS (**Settings → Routing**), or the first offered combination
-when no default route is set or it cannot run now. The routing profile can
-also switch combinations off. Checks are measured on earlier checks only.
-Every pick records one reason, for example "best measured: codex gpt-6.2-sol
-medium, 82% of 40 similar results" or "default route: codex gpt-6.2-sol
-medium, fewer than 5 results on every route".
+Clef judges fit among runnable routes. Tedix uses its pick at 60% probability
+or higher. If Clef is unsure or unavailable, Tedix compares the last 30 days
+of verified results on the same kind of Work across the organization's runners.
+Only routes with at least five results are compared, and the cheaper one wins
+a tie. With fewer results, Tedix uses the routing profile's default or the
+first offered route if the default cannot run. Checks only count earlier
+checks. The routing profile in **Settings → Routing** can switch routes off.
+The routing record names the reason and includes the probabilities Clef returned.
 
 Set `routeOffer` in the routing policy to choose which routes Clef sees.
 With `"all"`, Clef sees every configured route that can run now, meaning the
@@ -918,11 +915,10 @@ Use `tedix lane routing --routing-config <file>` to check the definition, then
 use it in an `any-local` runner or with `tedix lane serve --executor local-review
 --routing-config <file>`.
 
-Add tools to the routing file to describe their strengths to Jev.
-The runner reuses an eligible pick for the task revision until an Attempt
-fails. Clef picks routes from recorded outcomes as described under
-[Runner model menus](#runner-model-menus); the strengths are shown with the
-tool:
+Add tools to the routing file to describe their strengths to Clef.
+The runner reuses an eligible pick for the task revision. After a cancel,
+timeout, or infrastructure stop, a retry keeps the previous route.
+See [Runner model menus](#runner-model-menus):
 
 ```json
 {

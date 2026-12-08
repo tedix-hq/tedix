@@ -925,7 +925,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		)
 		.describe("Only the tools available right now"),
 	model: DecisionModelSchema.optional().describe(
-		"typesafe/jev asks Jev for a judgment when a person requests one; otherwise Clef picks the best measured route",
+		"typesafe/jev explicitly asks Jev; ordinary routing uses Clef with a measured fallback",
 	),
 	stepUp: z
 		.boolean()
@@ -943,7 +943,7 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 		.boolean()
 		.optional()
 		.describe(
-			"Pick from a comparison offer only: Clef answers, Jev is not asked and no routing decision is recorded",
+			"Older runner comparison: use the measured picker without calling a decision model",
 		),
 	workVersion: z.number().int().positive().optional(),
 	afterAttemptId: z.string().min(1).max(128).optional(),
@@ -956,15 +956,11 @@ export const ChooseWorkToolResultSchema = z.object({
 	evidence: z
 		.string()
 		.optional()
-		.describe(
-			"Server-derived 7/30-day scorecard for the selected executor, as supplied to the decision model",
-		),
+		.describe("Plain reason for the selected route"),
 	evidenceRefs: z.array(z.string()).optional(),
 	status: z
 		.enum(["ok", "unavailable"])
-		.describe(
-			"`unavailable` when the model failed, timed out or answered outside the offered tools",
-		),
+		.describe("`unavailable` when no eligible route could be selected"),
 	executor: LocalExecutorSchema.nullable(),
 	confidence: z.number().min(0).max(1).nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),

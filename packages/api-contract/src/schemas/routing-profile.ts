@@ -28,6 +28,10 @@ export type RoutingRoutePreference = z.infer<
 >;
 
 const routes = z.array(RoutingRoutePreferenceSchema).max(64);
+const routeDescriptions = z.record(
+	z.string().regex(/^[\w.-]{1,128}$/),
+	z.string().trim().min(1).max(300),
+);
 
 /**
  * What an owner sets for routing: the default route Clef uses while no
@@ -37,6 +41,7 @@ const routes = z.array(RoutingRoutePreferenceSchema).max(64);
 export const RoutingProfileSchema = z.strictObject({
 	defaultRoute: RoutingRouteRefSchema.nullable(),
 	routes,
+	routeDescriptions: routeDescriptions.optional(),
 });
 export type RoutingProfile = z.infer<typeof RoutingProfileSchema>;
 
@@ -44,6 +49,7 @@ export const RoutingProfilePatchSchema = z.strictObject({
 	/** null clears an inherited default route. */
 	defaultRoute: RoutingRouteRefSchema.nullable().optional(),
 	routes: routes.optional(),
+	routeDescriptions: routeDescriptions.optional(),
 });
 export type RoutingProfilePatch = z.infer<typeof RoutingProfilePatchSchema>;
 

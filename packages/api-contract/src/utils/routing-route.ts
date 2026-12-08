@@ -9,6 +9,20 @@ export interface RouteIdentity {
 	model: string | null;
 }
 
+export function describeOfferedRoute(
+	route: { tool: string; model: string | null; effort: string | null },
+	strengths: string,
+	override?: string,
+): string {
+	if (override) return override;
+	const name = [
+		route.tool,
+		route.model && `with ${route.model}`,
+		route.effort && `at ${route.effort} effort`,
+	].filter(Boolean);
+	return `${name.join(" ")}: ${strengths.trim().replace(/\s+/g, " ")}`;
+}
+
 /** Providers fixed by a direct harness. */
 const HARNESS_PROVIDER: Record<string, string> = {
 	codex: "openai",

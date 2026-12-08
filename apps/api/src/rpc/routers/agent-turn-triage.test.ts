@@ -27,7 +27,12 @@ import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
-import { workAttemptOutcomes, workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttemptOutcomes,
+	workAttempts,
+	workItems,
+} from "@tedix/db/schema/work-items";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { organizations } from "@tedix/db/schema/organizations";
 import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -600,9 +605,9 @@ it("does not answer or classify when installation configuration is unavailable",
 	expect(env.AI.run).not.toHaveBeenCalled();
 });
 
-it("picks the best measured route, falls back to the default route and records one plain reason", async () => {
+it("routes with Clef, records the full distribution and falls back to measured results", async () => {
 	const { env, sqlite } = createEnv(async () => {
-		throw new Error("chooseTool picks without a model call");
+		throw new Error("chooseTool uses governed model execution");
 	});
 	env.OS_URL = "https://console.example.test";
 	sqlite.exec("PRAGMA foreign_keys=OFF");
@@ -688,24 +693,98 @@ it("picks the best measured route, falls back to the default route and records o
 			],
 		},
 	];
-	const measured = await client(context).chooseTool({
-		title: "Implement an example",
-		workItemId: "scorecard-work",
-		workVersion: 7,
-		afterAttemptId: "previous-attempt",
-		workKind: "coding",
-		tools,
+	const cheapKey = `thread-host.${await sha256Hex(JSON.stringify(["codex/example", "low"]))}`;
+	const frontierKey = `thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/frontier", "high"]))}`;
+	const judge = vi.mocked(executeJevJudgment);
+	judge.mockClear();
+	judge.mockResolvedValue(null);
+	const clefAnswer = (probability: number) => ({
+		model: "clef-flash",
+		usage: { input_tokens: 30, output_tokens: 5 },
+		answers: {
+			route: {
+				type: "choice" as const,
+				choice: cheapKey,
+				probabilities: {
+					[cheapKey]: probability,
+					[frontierKey]: 1 - probability,
+				},
+				confidence: probability,
+			},
+		},
 	});
-	expect(measured).toMatchObject({
+	await saveRoutingProfile(
+		context.db,
+		ORG_1,
+		{ scope: "owner", scopeId: "route-owner" },
+		{
+			routeDescriptions: { [cheapKey]: "Codex for focused TypeScript changes" },
+		},
+		new Date().toISOString(),
+	);
+	const choose = () =>
+		client(context).chooseTool({
+			title: "Implement an example",
+			workItemId: "scorecard-work",
+			workVersion: 7,
+			afterAttemptId: "previous-attempt",
+			workKind: "coding",
+			tools,
+		});
+	judge.mockResolvedValueOnce(clefAnswer(0.6));
+	const selected = await choose();
+	expect(selected).toMatchObject({
 		status: "ok",
 		decider: "Clef",
-		model: "clef/score-v1",
+		model: "@cf/cloudflare/clef-flash",
 		evidenceRefs: ["https://console.example.test/work?tab=in-progress"],
-		selectedModel: "claudeAgent/frontier",
-		effort: "high",
+		selectedModel: "codex/example",
+		effort: "low",
+		probabilities: { [cheapKey]: 0.6, [frontierKey]: 0.4 },
 		reason:
-			"best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results",
-		scoring: { basis: "best_measured", chosen: "thread-host.claudeAgent.1" },
+			"Clef: Codex for focused TypeScript changes fits (0.60); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+		scoring: { basis: "best_measured", chosen: frontierKey },
+	});
+	expect(judge).toHaveBeenCalledTimes(1);
+	const request = judge.mock.calls[0]![0];
+	expect(request).toMatchObject({
+		model: "@cf/cloudflare/clef-flash",
+		transport: "cloudflare",
+		timeoutMs: 1500,
+	});
+	expect(JSON.parse(request.state as string)).toEqual({
+		title: "Implement an example",
+		description: "",
+		kind: "coding",
+		tags: [],
+		isCheck: false,
+	});
+	expect(request.questions).toEqual({
+		route: {
+			type: "choice",
+			instructions: "Which offered route fits this Work best?",
+			criteria: {
+				[cheapKey]: "Codex for focused TypeScript changes",
+				[frontierKey]:
+					"thread-host with claudeAgent/frontier at high effort: Native threads",
+			},
+		},
+	});
+	judge.mockResolvedValueOnce(clefAnswer(0.55));
+	const measured = await choose();
+	expect(measured).toMatchObject({
+		selectedModel: "claudeAgent/frontier",
+		probabilities: clefAnswer(0.55).answers.route.probabilities,
+		reason:
+			"Clef unsure (0.55); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+	});
+	judge.mockRejectedValueOnce(new Error("timed out"));
+	expect(await choose()).toMatchObject({
+		selectedModel: "claudeAgent/frontier",
+		model: "@cf/cloudflare/clef-flash",
+		probabilities: null,
+		reason:
+			"Clef unavailable; best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
 	});
 	// A provider in back-off cannot run now, so it is not offered.
 	const backedOff = await client(context).chooseTool({
@@ -737,6 +816,7 @@ it("picks the best measured route, falls back to the default route and records o
 		],
 	});
 	expect(backedOff).toMatchObject({
+		model: "tedix/measured-v1",
 		selectedModel: "codex/example",
 		reason:
 			"best measured: thread-host codex/example low, 67% of 6 similar results",
@@ -766,7 +846,7 @@ it("picks the best measured route, falls back to the default route and records o
 		status: "ok",
 		selectedModel: "codex/example",
 		reason:
-			"default route: thread-host codex/example low, fewer than 5 results on every route",
+			"Clef unavailable; default route: thread-host codex/example low, fewer than 5 results on every route.",
 		scoring: { basis: "default_route" },
 	});
 	// The owner switches the frontier route off; an unmeasured kind of Work
@@ -797,6 +877,42 @@ it("picks the best measured route, falls back to the default route and records o
 		selectedModel: "codex/example",
 		scoring: { choices: [{ model: "codex/example", attempts: 0 }] },
 	});
+	expect(judge).toHaveBeenCalledTimes(4);
+	// Seed settled history directly; routing does not admit Attempts.
+	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
+	await context.db.insert(workAttempts).values({
+		id: "cancelled-attempt",
+		orgId: ORG_1,
+		workItemId: "check-work",
+		executorType: "tedi",
+		executorId: "example",
+		attemptNumber: 1,
+		runtimeState: "cancelled",
+		outcome: "cancelled",
+		startedAt: finished,
+		heartbeatAt: finished,
+		finishedAt: finished,
+		metadata: {
+			routing: {
+				executor: "thread-host",
+				configuredModel: "claudeAgent/frontier",
+				effort: "high",
+			},
+		},
+	});
+	expect(
+		await client(context).chooseTool({
+			title: "Check an example",
+			workItemId: "check-work",
+			workKind: "coding",
+			tools,
+		}),
+	).toMatchObject({
+		selectedModel: "claudeAgent/frontier",
+		model: "tedix/measured-v1",
+		reason: "Keeping thread-host claudeAgent/frontier high for this retry.",
+	});
+	expect(judge).toHaveBeenCalledTimes(4);
 	// A person can still ask Jev to judge the runnable routes.
 	vi.mocked(executeJevJudgment).mockRejectedValueOnce(
 		new JevOffMenuError("Off-menu answer"),
@@ -820,8 +936,8 @@ it("picks the best measured route, falls back to the default route and records o
 		answers: {
 			route: {
 				type: "choice",
-				choice: "thread-host.claudeAgent.1",
-				probabilities: { "thread-host.claudeAgent.1": 1 },
+				choice: frontierKey,
+				probabilities: { [frontierKey]: 1 },
 				confidence: 1,
 			},
 		},
@@ -837,12 +953,14 @@ it("picks the best measured route, falls back to the default route and records o
 	const decisions = await context.db.select().from(routingDecisions);
 	expect(decisions.find(({ id }) => id === measured.decisionId)).toMatchObject({
 		decider: "Clef",
+		model: "@cf/cloudflare/clef-flash",
 		workVersion: 7,
 		reason: measured.reason,
 		detail: {
 			afterAttemptId: "previous-attempt",
 			chosenKey: measured.chosenKey,
 			scoring: measured.scoring,
+			probabilities: measured.probabilities,
 		},
 	});
 	for (const { reason } of decisions)

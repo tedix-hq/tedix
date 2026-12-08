@@ -740,13 +740,14 @@ is shown but cannot establish a proportional share. A zero backup credit
 balance does not exhaust an unused subscription allowance. Cost estimates
 are spending history, not a credit balance.
 
-Clef compares routes that can run now and have at least five recorded results
-for this kind of Work. It picks the best verified success rate and uses cost
-to break ties. If every route has fewer than five results, it uses the default
-route or the first offered route when the default cannot run. Checks use
-results from other checks. In Tedix OS, **Settings → Routing** lets owners set
-the default and switch routes off. The routing history shows the reason for
-each pick alongside the recorded route.
+Clef judges which runnable route fits the Work. Tedix uses Clef's pick at
+60% probability or higher. When Clef is unsure or unavailable, Tedix compares
+routes with at least five recorded results for this kind of Work and uses the
+best verified success rate, with cost breaking ties. With fewer results, it
+uses the default route or the first offered route when the default cannot run.
+Checks use results from other checks. In Tedix OS, **Settings → Routing** lets
+owners set the default and switch routes off. Routing history shows the
+reason alongside the recorded route.
 Admission and settlement are Work events; tool calls and run failures are
 Attempt steps. Read them through `workItems/listAttempts`, `workItems/listEvents`
 and `workItems/listAttemptSteps`, respectively.

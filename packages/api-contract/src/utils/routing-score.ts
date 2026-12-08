@@ -16,7 +16,7 @@ import {
 	routeRefMatches,
 } from "./routing-profile";
 
-/** A route needs this many results on this kind of Work before Clef compares it. */
+/** A route needs this many results on this kind of Work to be compared by the measured picker. */
 export const MIN_ROUTE_RESULTS = 5;
 
 /** One runnable tool, provider, model and effort, as the picker sees it. */

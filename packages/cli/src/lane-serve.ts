@@ -8765,8 +8765,7 @@ export class LaneDispatcher {
 	}
 
 	/**
-	 * Clef picks a tool and model from the routes available now: the best
-	 * measured one, or the default route while results are thin. A saved
+	 * The server picks a tool and model from the routes available now. A saved
 	 * choice is reused while eligible, until the Work retries. Returns the
 	 * updated Work when it moved to another tool, false when it can start on
 	 * its current tool, and null when it must wait for a later pass.
@@ -9042,7 +9041,7 @@ export class LaneDispatcher {
 				refusedMove
 					? `${refusedMove.reason} Clef returned no eligible route for the assigned executor.`
 					: "Clef returned no eligible route.",
-				answer?.scoring?.summary ?? answer?.reason,
+				answer?.reason ?? answer?.scoring?.summary,
 			]
 				.filter(Boolean)
 				.join(" ");
@@ -9136,10 +9135,7 @@ export class LaneDispatcher {
 			"Selected from the eligible routes"
 		).slice(0, 500);
 		const detail = `${decider} chose ${name}${confidence}${mode}: ${reason}${loadNote(executor, offered, load, this.policy)}`;
-		const receiptLine =
-			decider === "Clef" && answer.scoring
-				? `Scored by ${answer.model} in ${answer.latencyMs} ms from recorded outcomes.`
-				: `Model ${answer.model}, ${answer.latencyMs} ms.`;
+		const receiptLine = `Routing model ${answer.model}, ${answer.latencyMs} ms.`;
 		const pick: RunnerRoutingPick = {
 			...(answer.decisionId ? { decisionId: answer.decisionId } : {}),
 			executor,

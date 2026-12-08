@@ -97,7 +97,12 @@ import {
 	insertReplyDraft,
 } from "@tedix/db/queries/work-items/reply-drafts";
 import { getCaptureHealth } from "@tedix/db/queries/work-items/capture-health";
-import type { WorkItem, WorkItemKind } from "@tedix/db/schema/work-items";
+import type {
+	WorkAttempt,
+	WorkItem,
+	WorkItemKind,
+} from "@tedix/db/schema/work-items";
+import { listWorkItemAttempts } from "@tedix/db/queries/work-items/attempts";
 import { type ClefQuestion, runClef } from "../../lib/clef";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
@@ -108,6 +113,7 @@ import {
 	pickRoute,
 	routeLabel,
 } from "@tedix/api-contract/utils/routing-score";
+import { describeOfferedRoute } from "@tedix/api-contract/utils/routing-route";
 import {
 	resolveRoutingModeFor,
 	resolveRoutingProfileFor,
@@ -115,7 +121,7 @@ import {
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { parseJevSettings } from "@tedix/api-contract/schemas/jev";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
-import { JevOffMenuError } from "@tedix/workers-ai/jev";
+import { CLEF_FLASH_MODEL, JevOffMenuError } from "@tedix/workers-ai/jev";
 import type {
 	ChooseWorkToolInput,
 	ChooseWorkToolResult,
@@ -651,17 +657,12 @@ const triage = readOs.triage.handler(async ({ input, context }) => {
 	};
 });
 
-/** The decision model id recorded for Clef's picks. */
-const SCORED_PICK_MODEL = "clef/score-v1";
+const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
+const CLEF_ROUTE_TIMEOUT_MS = 1_500;
+const CLEF_ROUTE_MIN_PROBABILITY = 0.6;
 
-/**
- * Which runnable route takes a task. Clef picks the route with the best
- * measured success rate on this kind of Work among the offered routes, the
- * cheaper one on a tie, and the owner's default route while no route has
- * enough results. Checks are measured on checks only. A person can ask Jev
- * to judge the same routes instead.
- */
+/** Clef judges fit among runnable routes; the measured picker supplies the fallback. */
 const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	const organizationId = requireOrgId(context);
 	const now = Date.now();
@@ -678,31 +679,33 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		workItemId: input.workItemId,
 		defaultOnSettingsError: true,
 	});
-	const profile = await resolveRoutingProfileFor(
-		context.db,
-		organizationId,
-		profileProjectId,
-		profileOwnerId,
-	);
+	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
+	const [profile, history] = await Promise.all([
+		resolveRoutingProfileFor(
+			context.db,
+			organizationId,
+			profileProjectId,
+			profileOwnerId,
+		),
+		workItemId && !input.shadow
+			? listWorkItemAttempts(context.db, {
+					orgId: organizationId,
+					workItemId,
+					limit: 1,
+				})
+			: null,
+	]);
 	const { jev, ...answer } = await decideTool(
 		input,
 		context,
 		organizationId,
 		now,
-		{ profile, workIsCheck },
+		{ profile, workIsCheck, workItemId, previous: history?.data[0] },
 	);
-	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
 	if (input.shadow && !workItemId) return { ...answer, routingMode };
 	const workVersion = workItemId ? (input.workVersion ?? storedVersion) : null;
 	const decisionId = crypto.randomUUID();
-	const reason =
-		(answer.status === "ok"
-			? (answer.reason ?? answer.evidence)
-			: ((answer.decider === "Clef" ||
-				answer.reason === answer.scoring?.fallback
-					? answer.scoring?.summary
-					: null) ?? answer.reason)
-		)?.slice(0, 2_000) ?? null;
+	const reason = answer.reason;
 	const detail: RoutingDecisionDetail = {
 		selectedModel: answer.selectedModel ?? null,
 		effort: answer.effort ?? null,
@@ -712,13 +715,21 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		shadow: input.shadow === true,
 		probabilities: answer.probabilities,
 		...(jev && { jev }),
-		menu: input.tools.map((tool) => ({
-			executor: tool.executor,
-			routes: (tool.menu ?? []).map((route) => ({
-				model: route.model,
-				effort: runnerChoiceEffort(route) ?? null,
-			})),
-		})),
+		menu: input.tools.flatMap(({ executor }) => {
+			const offered = answer.scoring?.choices.filter(
+				(choice) => choice.tool === executor,
+			);
+			return offered?.length
+				? [
+						{
+							executor,
+							routes: offered.flatMap(({ model, effort }) =>
+								model ? [{ model, effort }] : [],
+							),
+						},
+					]
+				: [];
+		}),
 	};
 	try {
 		const fingerprint = workItemId
@@ -754,7 +765,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 				: null,
 			offered: jev
 				? [...new Set(jev.shortlist.map((route) => route.executor))]
-				: input.tools.map((tool) => tool.executor),
+				: [...new Set(answer.scoring?.choices.map((route) => route.tool))],
 			model: answer.model,
 			latencyMs: answer.latencyMs,
 			reason,
@@ -776,7 +787,14 @@ async function decideTool(
 	{
 		profile,
 		workIsCheck,
-	}: { profile: RoutingProfile; workIsCheck: boolean | null },
+		workItemId,
+		previous,
+	}: {
+		profile: RoutingProfile;
+		workIsCheck: boolean | null;
+		workItemId: string | null;
+		previous?: WorkAttempt;
+	},
 ): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
 	const started = Date.now();
 	const askingJev = input.model === JEV_PICK_MODEL && !input.shadow;
@@ -793,23 +811,33 @@ async function decideTool(
 		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
 	});
 	const choices = new Map(
-		input.tools.flatMap((tool) =>
-			(tool.menu ?? [undefined]).flatMap((settings, index) => {
-				const capacity = tool.load?.providerCapacity?.[index];
-				if (capacity?.backoffUntil && Date.parse(capacity.backoffUntil) > now)
-					return [];
-				const provider =
-					capacity?.provider ??
-					(tool.executor === "thread-host" && settings
-						? settings.model.split("/", 1)[0]
-						: undefined);
-				const key = settings
-					? [tool.executor, provider?.replace(/[^\w.-]/g, "_"), index]
-							.filter((part) => part !== undefined)
-							.join(".")
-					: tool.executor;
-				return [[key, { tool, settings, provider, capacity }] as const];
-			}),
+		await Promise.all(
+			input.tools.flatMap((tool) =>
+				(tool.menu ?? [undefined]).flatMap((settings, index) => {
+					const capacity = tool.load?.providerCapacity?.[index];
+					if (capacity?.backoffUntil && Date.parse(capacity.backoffUntil) > now)
+						return [];
+					const provider =
+						capacity?.provider ??
+						(tool.executor === "thread-host" && settings
+							? settings.model.split("/", 1)[0]
+							: undefined);
+					// A route keeps its key when the runner filters or reorders the menu.
+					const key = settings
+						? sha256Hex(
+								JSON.stringify([
+									settings.model,
+									runnerChoiceEffort(settings) ?? null,
+								]),
+							).then((hash) => `${tool.executor}.${hash}`)
+						: Promise.resolve(tool.executor);
+					return [
+						key.then(
+							(id) => [id, { tool, settings, provider, capacity }] as const,
+						),
+					];
+				}),
+			),
 		),
 	);
 	const outcomesByTool = new Map<string, number>();
@@ -905,17 +933,10 @@ async function decideTool(
 		profile,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
-	const model = askingJev ? JEV_PICK_MODEL : SCORED_PICK_MODEL;
+	let model: string = askingJev ? JEV_PICK_MODEL : MEASURED_PICK_MODEL;
 	let picked = scoring.chosen;
-	// Only routes with enough results have a measured rate to report.
-	let probabilities: Record<string, number> = Object.fromEntries(
-		scoring.choices.flatMap((choice) =>
-			choice.measured && typeof choice.successRate === "number"
-				? [[choice.key, choice.successRate]]
-				: [],
-		),
-	);
-	let reason = scoring.summary.slice(0, 500);
+	let probabilities: Record<string, number> | null = null;
+	let reason = scoring.summary;
 	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
@@ -999,7 +1020,105 @@ async function decideTool(
 		} else if (eligible.length) {
 			reason = "Jev is unavailable under this organization's settings.";
 		}
+	} else if (!input.shadow) {
+		const routing = previous?.metadata.routing;
+		const previousRoute =
+			isRecord(routing) && typeof routing.executor === "string"
+				? {
+						tool: routing.executor,
+						model:
+							typeof routing.configuredModel === "string"
+								? routing.configuredModel
+								: null,
+						effort: typeof routing.effort === "string" ? routing.effort : null,
+					}
+				: null;
+		const outcome =
+			previous?.outcome ??
+			(previous?.expiresAt && Date.parse(previous.expiresAt) <= now
+				? "expired"
+				: null);
+		const keepRoute =
+			outcome === "cancelled" ||
+			outcome === "expired" ||
+			((outcome === "failed" || outcome === "rejected") &&
+				(previous?.metadata.failureCategory === "timeout" ||
+					previous?.metadata.failureClass === "environment" ||
+					previous?.metadata.failureSource === "runner" ||
+					previous?.metadata.failureSource === "tedix" ||
+					(isRecord(routing) && routing.capacityRefused === true)));
+		// A lone runnable route needs no judgment: Choice requires at least two options.
+		if (keepRoute && previousRoute) {
+			const retained = scoring.choices.find(
+				(choice) =>
+					choice.tool === previousRoute.tool &&
+					choice.model === previousRoute.model &&
+					choice.effort === previousRoute.effort,
+			);
+			picked = retained?.key ?? null;
+			reason = retained
+				? `Keeping ${routeLabel(retained)} for this retry.`
+				: `Waiting for the previous route, ${routeLabel(previousRoute)}, to be available for this retry.`;
+		} else if (!keepRoute && scoring.choices.length >= 2) {
+			model = CLEF_FLASH_MODEL;
+			const criteria = Object.fromEntries(
+				scoring.choices.map((choice) => [
+					choice.key,
+					describeOfferedRoute(
+						choice,
+						choices.get(choice.key)!.tool.strengths,
+						profile.routeDescriptions?.[choice.key],
+					),
+				]),
+			);
+			const judgment = await executeJevJudgment({
+				db: context.db,
+				env: context.env,
+				context: { organizationId, workItemId: workItemId ?? undefined },
+				state: JSON.stringify({
+					title: input.title,
+					description: input.description,
+					kind: input.workKind ?? null,
+					tags: input.tags,
+					isCheck: workIsCheck === true,
+					...(outcome && {
+						previousAttempt: { route: previousRoute, outcome },
+					}),
+				}),
+				questions: {
+					route: {
+						type: "choice",
+						instructions: "Which offered route fits this Work best?",
+						criteria,
+					},
+				},
+				model: CLEF_FLASH_MODEL,
+				transport: "cloudflare",
+				timeoutMs: CLEF_ROUTE_TIMEOUT_MS,
+				holdUsagePersistence: context.waitUntil,
+				source: "system:work-tool-choice",
+				billingSource: "system",
+				sessionType: "kernel",
+			}).catch(() => null);
+			const answer = judgment?.answers.route;
+			const selected =
+				answer &&
+				scoring.choices.find((choice) => choice.key === answer.choice);
+			if (answer && selected) {
+				probabilities = answer.probabilities;
+				const probability = probabilities[selected.key]!;
+				if (probability >= CLEF_ROUTE_MIN_PROBABILITY) {
+					picked = selected.key;
+					reason = `Clef: ${criteria[selected.key]} fits (${probability.toFixed(2)}); ${scoring.summary}.`;
+				} else {
+					reason = `Clef unsure (${probability.toFixed(2)}); ${scoring.summary}.`;
+				}
+			} else {
+				reason = `Clef unavailable; ${scoring.summary}.`;
+			}
+		}
 	}
+	reason = reason.slice(0, 500);
 	const option = picked ? choices.get(picked) : undefined;
 	if (!option)
 		return {
@@ -1010,12 +1129,12 @@ async function decideTool(
 			model,
 			decider,
 			latencyMs: Date.now() - started,
-			reason: askingJev ? reason : (scoring.fallback ?? "no_route"),
+			reason,
 			scoring,
 			jev: jevReceipt,
 		};
 	const { tool, settings } = option;
-	const confidence = probabilities[picked!] ?? null;
+	const confidence = probabilities?.[picked!] ?? null;
 	return {
 		status: "ok",
 		chosenKey: picked!,
