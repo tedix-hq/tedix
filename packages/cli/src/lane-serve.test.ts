@@ -10520,6 +10520,7 @@ it("reads an item waiting on its owner once per window, not once per pass", asyn
 			authorType: "user",
 			authorId: "fictional-owner",
 			body: "Delegation: codex work-version=2 Send only the fictional draft.",
+			createdAt: new Date(Date.now()).toISOString(),
 		});
 		await dispatcher.tick();
 		expect(reads()).toBe(2);
@@ -12933,9 +12934,25 @@ it("keeps foreign upstream commits out of two-Work rebase settlement and deploym
 	);
 }, 30_000);
 
-it("rechecks collected commit reachability and retains unknown proof on Git failure", async () => {
+it("rechecks reachability against origin/main and retains unknown proof on Git failure", async () => {
 	const { root, repo, git } = gitFixture(true);
+	const stale = join(root, "stale");
+	git(["clone", join(root, "origin.git"), stale]);
+	git([
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"--allow-empty",
+		"-m",
+		"Landed",
+	]);
 	const landed = git(["rev-parse", "HEAD"]);
+	git(["push", "origin", "main"]);
+	expect(
+		spawnSync("git", ["cat-file", "-e", landed], { cwd: stale }).status,
+	).not.toBe(0);
+	expect(await mainLaneCommits(stale, [landed])).toEqual([landed]);
+
 	git([
 		"-c",
 		"commit.gpgsign=false",
@@ -12988,26 +13005,6 @@ it("finds only main Work commits beyond the Attempt base and excludes prose, dup
 	await expect(mainWorkCommits(repo, item().id, prior)).rejects.toBeInstanceOf(
 		LaneCommitFetchError,
 	);
-});
-
-it("fetches a landed commit missing from a stale product checkout", async () => {
-	const { root, repo, git } = gitFixture(true);
-	const stale = join(root, "stale");
-	git(["clone", join(root, "origin.git"), stale]);
-	git([
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"new main",
-	]);
-	const sha = git(["rev-parse", "HEAD"]);
-	git(["push", "origin", "main"]);
-	expect(
-		spawnSync("git", ["cat-file", "-e", sha], { cwd: stale }).status,
-	).not.toBe(0);
-	expect(await mainLaneCommits(stale, [sha])).toEqual([sha]);
 });
 
 describe("existing commit custody", () => {

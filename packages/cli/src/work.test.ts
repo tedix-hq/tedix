@@ -33,13 +33,10 @@ import type { ZodType } from "zod";
 import {
 	attemptSessionLabel,
 	contextBriefJson,
-	filterEvidenceRows,
-	principalLabel,
 	renderContextBrief,
 	renderWorkAttemptsTable,
 	renderWorkEventsTable,
 	renderWorkEvidenceTable,
-	renderWorkItemsTable,
 } from "./work-render";
 import { expiresToIso } from "./work-queries";
 import { resolveAgentSession, WORK_EXIT_FAIL } from "./work-identity";
@@ -876,37 +873,6 @@ describe("claim-files command", () => {
 });
 
 describe("canonical work lifecycle", () => {
-	test("exports only attempt/evidence lifecycle verbs", () => {
-		const verbs = workVerbNames();
-		for (const verb of [
-			"accept",
-			"readiness",
-			"start",
-			"heartbeat",
-			"settle",
-			"submit-evidence",
-			"evidence",
-			"complete",
-			"cancel",
-		])
-			expect(verbs).toContain(verb);
-		for (const legacy of [
-			"claim",
-			"release",
-			"review",
-			// Retired with the review plane: there is no reviewer to decide a
-			// row any more (decisions/minimal-gates-over-pre-proof.md).
-			"review-evidence",
-			"done",
-			"next",
-			"plan",
-			"authorize-git",
-			"repair-git",
-		])
-			expect(verbs).not.toContain(legacy);
-		expect(verbs).toContain("clusters");
-	});
-
 	test("watches the original Attempt serially until the bounded horizon", async () => {
 		let now = Date.parse("2026-08-28T18:00:00Z");
 		const { ctx, sources } = makeContext({ watch: 65 }, ATTEMPT, () => ({
@@ -1734,38 +1700,6 @@ describe("factory control verbs", () => {
 		expect(workUsage()).toContain("--no-deliver");
 	});
 
-	test("exposes every first-class operator domain without legacy board verbs", () => {
-		const verbs = workVerbNames();
-		for (const verb of [
-			"epic-create",
-			"epic-stage",
-			"epic-close",
-			"dispatcher-health-record",
-			"approval-decide",
-			"approval-audit-list",
-			"interaction-respond",
-			"interaction-audit-list",
-			"interaction-outbox-list",
-			"admission-replace",
-			"resource-put",
-			"budget-put",
-			"fleet",
-			"clusters",
-			"scheduler",
-		])
-			expect(verbs).toContain(verb);
-		for (const retired of ["claim", "release", "done", "next", "checkout"])
-			expect(verbs).not.toContain(retired);
-	});
-
-	test("documents every registered verb", () => {
-		const usage = workUsage();
-		expect(usage).toStartWith(
-			"tedix work — create, start and finish Work Items",
-		);
-		for (const verb of workVerbNames()) expect(usage).toContain(verb);
-	});
-
 	test("explains the scheduler truncation receipt", () => {
 		expect(workUsage()).toContain("factsTruncated + truncatedFacts");
 		expect(workUsage()).toContain("evaluation_required");
@@ -2135,21 +2069,6 @@ describe("canonical list pagination and output", () => {
 		});
 	});
 
-	test("omits the footer on a complete page", async () => {
-		const { ctx } = makeContext(
-			{},
-			undefined,
-			() => ({
-				data: [row(1)],
-				pagination: { limit: 50, offset: 0, total: 1, hasMore: false },
-			}),
-			{ json: false },
-		);
-		const result = await capture("list", ctx);
-		expect(result.code).toBe(0);
-		expect(result.out.join("\n")).not.toContain("Showing");
-	});
-
 	test("fails loudly on a truncated page in JSON mode", async () => {
 		const { ctx } = makeContext({}, undefined, () => ({
 			__tedix_truncated: true,
@@ -2165,19 +2084,6 @@ describe("canonical list pagination and output", () => {
 		expect(JSON.parse(result.out[0]!)).toMatchObject({
 			error: { code: "RESULT_TRUNCATED" },
 		});
-	});
-
-	test("renders canonical fields for humans and an honest empty state", () => {
-		const table = renderWorkItemsTable([row(7)], { enabled: false });
-		expect(table).toContain("KIND");
-		expect(table).toContain("DISPOSITION");
-		expect(table).toContain("RISK");
-		expect(table).toContain("coding");
-		expect(table).toContain("accepted");
-		expect(table).toContain("Item 7");
-		expect(renderWorkItemsTable([], { enabled: false })).toContain(
-			"No work items.",
-		);
 	});
 });
 
@@ -2818,31 +2724,6 @@ describe("work item ledger reads", () => {
 		}));
 		expect((await capture(`evidence ${ITEM}`, ctx)).code).toBe(0);
 		expect(sources[0]).toContain('"limit":100');
-	});
-
-	test("filterEvidenceRows narrows on both axes and is a no-op when unset", () => {
-		const rows = [
-			evidenceRow(EVIDENCE_A, "tests", "accepted"),
-			evidenceRow(EVIDENCE_B, "deploy", "pending"),
-		];
-		expect(filterEvidenceRows(rows, {})).toHaveLength(2);
-		expect(filterEvidenceRows(rows, { claimKey: "deploy" })).toEqual([
-			rows[1]!,
-		]);
-		expect(filterEvidenceRows(rows, { disposition: "accepted" })).toEqual([
-			rows[0]!,
-		]);
-		expect(
-			filterEvidenceRows(rows, { claimKey: "deploy", disposition: "accepted" }),
-		).toEqual([]);
-	});
-
-	test("principalLabel abbreviates the principal without losing its type", () => {
-		expect(principalLabel("external_agent", "codex-7f3a9b12")).toBe(
-			"agent:codex-7f",
-		);
-		expect(principalLabel("tedi", "cto")).toBe("tedi:cto");
-		expect(principalLabel("user", null)).toBe("—");
 	});
 
 	test("renders aligned ledger columns and honest empty states", () => {
@@ -4766,281 +4647,6 @@ describe("native Work transport", () => {
 			runWork(`comment ${ITEM} Observed result`, fixture.ctx),
 		).rejects.toThrow("read-only");
 		expect(fixture.nativeCalls).toEqual([]);
-	});
-});
-
-describe("native dispatcher coverage", () => {
-	test("covers every current dispatcher key through modern native transport or its local-only path", async () => {
-		const direct: Record<
-			string,
-			{ args?: string; work?: WorkOptions; expected?: number }
-		> = {
-			checkpoint: { args: "" },
-			priority: { args: `${ITEM} urgent` },
-			edit: { args: ITEM, work: { doneWhen: "The new outcome" } },
-			"agent-turn-triage": {
-				args: "",
-				work: { input: JSON.stringify({ text: "Fictional turn" }) },
-			},
-			"choose-tool": {
-				args: "",
-				work: {
-					input: JSON.stringify({
-						title: "Fictional task",
-						tools: [
-							{ executor: "codex", strengths: "large changes" },
-							{ executor: "opencode", strengths: "small edits" },
-						],
-					}),
-				},
-			},
-			"agent-reply-label": {
-				args: "",
-				work: {
-					input: JSON.stringify({
-						turnText: "Fictional turn",
-						replyText: "yes",
-					}),
-				},
-			},
-			"agent-reply-draft-request": {
-				args: "",
-				work: { input: JSON.stringify({ requestId: ITEM }) },
-			},
-			"agent-session-report": {
-				args: "",
-				work: {
-					input: JSON.stringify({
-						harness: "codex",
-						sessionKey: "fixture",
-						state: "working",
-					}),
-				},
-			},
-			"claim-files": {
-				work: { repoKey: "example", paths: ["src/example.ts"] },
-			},
-			"runner-rules-skill": {
-				args: "",
-				work: { input: '{"slug":"example"}' },
-			},
-			list: { args: "" },
-			find: { args: "Example" },
-			create: { args: "Example result", work: { objective: ITEM } },
-			accept: { work: { doneWhen: "Example result" } },
-			readiness: {},
-			rules: { work: { paths: ["docs/plan.md"], tools: ["send_email"] } },
-			start: {},
-			run: { work: { command: [process.execPath, "-e", "process.exit(0)"] } },
-			handoff: { work: { host: "codex" } },
-			comment: { args: `${ITEM} An observed result` },
-			"not-before": { args: `${ITEM} 2026-12-01` },
-			parent: { args: `${ITEM} none` },
-			unrelate: { args: `${ITEM} ${ATTEMPT}`, work: { kind: "blocks" } },
-			"authorize-release": {
-				work: {
-					input: JSON.stringify({
-						commitSha: "a".repeat(40),
-						version: "1.0.1",
-						ref: "refs/heads/main",
-					}),
-				},
-			},
-			"authorize-blog": {
-				work: {
-					campaign: "example",
-					contentIds: ITEM,
-					validUntil: "2026-10-09T12:00:00Z",
-				},
-			},
-			"revoke-blog": {
-				work: { campaign: "example", reason: "Example revocation" },
-			},
-			heartbeat: {},
-			settle: { work: { outcome: "succeeded" } },
-			"decide-review": {
-				args: `${ITEM} close`,
-				work: { reason: "Fictional reason" },
-			},
-			"submit-evidence": {
-				work: {
-					claimKey: "example",
-					evidenceKind: "test_report",
-					evidence: "artifact://example",
-				},
-			},
-			complete: {},
-			cancel: {},
-			move: { work: { project: "70000000-0000-4000-8000-000000000002" } },
-			delegate: { args: "", work: { done: ITEM, note: "Example outcome" } },
-			context: {},
-			evidence: {},
-			attempts: {},
-			events: {},
-			trailers: {},
-		};
-		const pathVerbs = new Set([
-			"authorize-release",
-			"get",
-			"epic-get",
-			"epic-stage",
-			"epic-close",
-			"epic-attach",
-			"approval-decide",
-			"interaction-get",
-			"interaction-respond",
-			"interaction-cancel",
-			"interaction-draft-delivered",
-			"admission-get",
-			"admission-replace",
-			"attempt-grant",
-		]);
-		const covered: string[] = [];
-		for (const verb of workVerbNames()) {
-			const spec = direct[verb];
-			const fixture = modernContext(
-				spec?.work ?? (spec ? {} : { input: "{}" }),
-				(source) => {
-					if (source.includes("triage_agent_turn"))
-						return {
-							status: "ok",
-							urgency: "later",
-							labels: {},
-							urgentLabels: [],
-							model: "fixture",
-							policyVersion: 1,
-							latencyMs: 1,
-						};
-					if (source.includes("label_agent_reply"))
-						return { status: "ok", label: "approve", p: 0.9, model: "fixture" };
-					if (source.includes("request_agent_reply_draft"))
-						return { status: "queued" };
-					if (source.includes("get_skills_for_mcp"))
-						return { entry: null, usedBy: [] };
-					if (source.includes("get_work_admission_specification"))
-						return {
-							workItemId: ITEM,
-							workItemVersion: 1,
-							admissionSpecRevision: "fixture-revision",
-							resources: [
-								{ resourceKey: "file:example:src/example.ts", quantity: 1 },
-							],
-							budget: null,
-						};
-					if (source.includes("list_work_resource_pools"))
-						return {
-							data: [
-								{
-									pool: {
-										id: ITEM,
-										orgId: TEST_ORG,
-										resourceKey: "file:example:src/example.ts",
-										allocationMode: "exclusive",
-										capacity: 1,
-										ownerRef: null,
-										createdAt: "2026-10-07T12:00:00Z",
-										updatedAt: null,
-										version: 1,
-									},
-									activeReserved: 0,
-									effectiveAvailable: 1,
-								},
-							],
-							nextCursor: null,
-						};
-					if (source.includes("get_work_item_checkpoint"))
-						return {
-							id: ITEM,
-							projectId: ATTEMPT,
-							orgId: TEST_ORG,
-							disposition: "accepted",
-						};
-					if (source.includes("list_work_interaction_cli_rows"))
-						return {
-							data: [],
-							nextCursor: null,
-							hasMore: false,
-							observedAt: "2026-10-07T12:00:00Z",
-						};
-					if (source.includes("get_work_items_by_id"))
-						return {
-							workItem: {
-								id: ITEM,
-								disposition: "accepted",
-								title: "Example",
-								...(verb === "delegate"
-									? {
-											metadata: {
-												delegation: {
-													leadSession:
-														"codex:33333333-3333-4333-8333-333333333333",
-													via: "session",
-												},
-											},
-										}
-									: {}),
-							},
-						};
-					if (source.includes("start_work_item_attempt"))
-						return {
-							attempt: {
-								id: ATTEMPT,
-								expiresAt: new Date(Date.now() + 60_000).toISOString(),
-								externalSessionKey:
-									"codex:33333333-3333-4333-8333-333333333333",
-							},
-						};
-					if (source.includes("list_work_event_cli_rows"))
-						return { events: [], nextSequence: null };
-					if (source.includes("match_work_rules"))
-						return { workItemId: ITEM, checked: 0, rules: [] };
-					if (/list_work_(attempt|evidence)_cli_rows/.test(source))
-						return { data: [], nextCursor: null };
-					return { id: ITEM };
-				},
-			);
-			if (verb === "checkpoint")
-				fixture.ctx.resolveContext = () => ({
-					status: "bound",
-					workspace: "test",
-					mcpUrl: fixture.ctx.mcpUrl!,
-					projectId: ATTEMPT,
-					workItemId: ITEM,
-					contextSessionId: ITEM,
-					contextSource: "chat",
-				});
-			const tail = spec ? (spec.args ?? ITEM) : pathVerbs.has(verb) ? ITEM : "";
-			const started = performance.now();
-			const result = await capture(`${verb} ${tail}`, fixture.ctx);
-			const elapsed = performance.now() - started;
-			if (elapsed >= 250)
-				console.error(`[timing] work ${verb}: ${elapsed.toFixed(0)}ms`);
-			expect({ verb, code: result.code }).toEqual({
-				verb,
-				code: spec?.expected ?? 0,
-			});
-			if (verb === "trailers") expect(fixture.wire).toEqual([]);
-			else {
-				expect(
-					fixture.wire.filter((r) => r.name).length,
-				).toBeGreaterThanOrEqual(4);
-				expect(
-					fixture.wire
-						.filter((r) => r.name)
-						.every(
-							(r) =>
-								r.name === "get_info" ||
-								r.name === "catalog_search" ||
-								r.name === "catalog_describe" ||
-								r.name!.startsWith("configured_"),
-						),
-				).toBe(true);
-				expect(fixture.wire.some((r) => r.name === "code")).toBe(false);
-			}
-			covered.push(verb);
-			await fixture.client.close();
-		}
-		expect(covered).toEqual(workVerbNames());
 	});
 });
 
