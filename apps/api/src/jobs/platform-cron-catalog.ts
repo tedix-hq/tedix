@@ -1,6 +1,10 @@
-import { MAINTENANCE_CRONS } from "./staggered-maintenance";
+import {
+	MAINTENANCE_CRONS,
+	MAINTENANCE_TRIGGER,
+} from "./staggered-maintenance";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import type { PlatformCronExecutionSummary } from "@tedix/db/queries/platform-cron-executions";
+import { dispatchShadowOrganizations } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 
 export type PlatformCronFreshnessState =
 	| "healthy"
@@ -35,6 +39,7 @@ export const PLATFORM_CRON_IDS = [
 	"mcp-event-webhook-delivery",
 	"work-attempt-lease-sweep",
 	"work-due",
+	"work-dispatch-shadow",
 	"lane-stale",
 	"outbound-review",
 	"stale-delegation",
@@ -115,6 +120,12 @@ const everyTwoMinutes = everyTwoMinuteIds.map((id) => ({
 
 export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	...everyTwoMinutes,
+	{
+		id: "work-dispatch-shadow",
+		cron: MAINTENANCE_TRIGGER,
+		intervalMinutes: 2,
+		requiresFleet: true,
+	},
 	{
 		id: "dispatcher-health-alarm",
 		cron: "*/15 * * * *",
@@ -366,7 +377,10 @@ export function buildPlatformCronHealth(input: {
 					? "Fleet authority is intentionally disabled"
 					: definition.requiresBinding && !input.env[definition.requiresBinding]
 						? `${definition.requiresBinding} is not configured`
-						: null;
+						: definition.id === "work-dispatch-shadow" &&
+							  dispatchShadowOrganizations(input.env).length === 0
+							? "The dispatch shadow has no configured tenant cohort"
+							: null;
 		const enabled = optOutReason === null;
 		const graceMinutes = Math.max(
 			5,

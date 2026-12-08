@@ -4,6 +4,10 @@ import { workDue, WORK_DUE_KINDS } from "@tedix/db/schema/work-due";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { dispatchWorkDue } from "./work-due";
+import { runWorkDispatchShadow } from "./work-dispatch-shadow";
+import type { DispatchShadowSampleInput } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
+import { getPlatformCronCheckpoint } from "@tedix/db/queries/platform-cron-executions";
+import { createDbClient } from "@tedix/db/client";
 
 const maintenance = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 vi.mock("./work-maintenance-due", () => ({
@@ -132,4 +136,60 @@ it("keeps unprocessed supervision timers due ahead of already serviced superviso
 	});
 	await dispatchWorkDue(env, now + 1, track);
 	expect(second).toHaveBeenCalledWith(ids.slice(40));
+});
+
+it("rotates the bounded dispatch shadow across tenants after an unavailable store", async () => {
+	const sqlite = createMigratedSqlite();
+	const DB = createD1Facade(sqlite);
+	const now = Date.parse("2026-12-01T10:00:00.000Z");
+	const sample = vi
+		.fn(async (p: DispatchShadowSampleInput) => ({
+			summary: {
+				observedAt: p.now,
+				generation: p.orgId,
+				ready: 1,
+				dispatchable: 1,
+				due: 0,
+				saturated: 0,
+			},
+			mismatches: 0,
+			truncated: false,
+			restored: false,
+			staleSummaryRefused: false,
+			previousCandidatesRefused: 0,
+		}))
+		.mockRejectedValueOnce(new Error("Fixture store unavailable"));
+	const env = {
+		DB,
+		ENVIRONMENT: "test",
+		WORKSPACE_RUNTIME: { organizationDispatchShadowSample: sample },
+	};
+	const run = (config: object, time: number) =>
+		runWorkDispatchShadow(config as CloudflareEnv, time);
+	expect(await run(env, now)).toEqual({});
+	const enabled = { ...env, ORGANIZATION_DISPATCH_SHADOW: "beta,alpha" };
+	expect(await run(enabled, now)).toMatchObject({
+		unavailable: 1,
+		orgsChecked: 1,
+	});
+	expect(await run(enabled, now)).toEqual({ replayed: 1 });
+	expect(await run(enabled, now + 120_000)).toMatchObject({ matched: 1 });
+	expect(await run(enabled, now + 240_000)).toMatchObject({ matched: 1 });
+	expect(sample.mock.calls.map(([p]) => p.orgId)).toEqual([
+		"alpha",
+		"beta",
+		"alpha",
+	]);
+	const checkpoint = await getPlatformCronCheckpoint(
+		createDbClient(DB),
+		"work-dispatch-shadow:test",
+	);
+	expect(JSON.parse(checkpoint!)).toMatchObject({
+		after: "alpha",
+		organizations: {
+			alpha: { state: "matched", lastMatched: { ready: 1 } },
+			beta: { state: "matched", lastMatched: { ready: 1 } },
+		},
+	});
+	sqlite.close();
 });

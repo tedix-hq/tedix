@@ -91,6 +91,11 @@ import type {
 	OrganizationResourceReserveInput,
 	OrganizationWorkStateRuntime,
 } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
+import {
+	dispatchShadowOrganizations,
+	type DispatchShadowSampleInput,
+	type OrganizationDispatchShadowRuntime,
+} from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
@@ -154,16 +159,19 @@ export class InternalEntrypoint
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
 		PersonalHomeRuntime,
+		OrganizationDispatchShadowRuntime,
 		OrganizationInteractionRuntime
 {
-	#interactionStore(orgId: string) {
+	#interactionStore(orgId: string, dispatchShadow = false) {
 		const bindings = this.env as WorkspaceEnv & {
 			ORGANIZATION_INTERACTIONS?: DurableObjectNamespace;
 			ORGANIZATION_INTERACTION_PILOT?: string;
 		};
 		if (
 			!bindings.ORGANIZATION_INTERACTIONS ||
-			bindings.ORGANIZATION_INTERACTION_PILOT !== orgId
+			(dispatchShadow
+				? !dispatchShadowOrganizations(bindings).includes(orgId)
+				: bindings.ORGANIZATION_INTERACTION_PILOT !== orgId)
 		)
 			throw new Error("Organization interaction pilot is unavailable");
 		return durableObjectStubByName(
@@ -182,6 +190,7 @@ export class InternalEntrypoint
 			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
 			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
 			pilotAttemptReplay: OrganizationAttemptRuntime["organizationAttemptReplay"];
+			pilotDispatchShadowSample: OrganizationDispatchShadowRuntime["organizationDispatchShadowSample"];
 			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
 			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
 			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
@@ -267,6 +276,12 @@ export class InternalEntrypoint
 
 	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptSettle(input);
+	}
+
+	organizationDispatchShadowSample(input: DispatchShadowSampleInput) {
+		return this.#interactionStore(input.orgId, true).pilotDispatchShadowSample(
+			input,
+		);
 	}
 
 	organizationResourceReserve(input: OrganizationResourceReserveInput) {

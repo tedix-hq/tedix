@@ -27,6 +27,7 @@ export default defineConfig({
 					DO_JURISDICTION: "",
 					ENVIRONMENT: "test",
 					ORGANIZATION_INTERACTION_PILOT: "interaction-pilot",
+					ORGANIZATION_DISPATCH_SHADOW: "interaction-pilot,other-organization",
 					APPROVAL_TEST_TRIGGERS: JSON.stringify(
 						readFileSync(
 							path.resolve(

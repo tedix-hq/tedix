@@ -6,6 +6,10 @@ import type { OrganizationInteractionStore } from "../src/organization-interacti
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
+import { organizations } from "@tedix/db/schema/organizations";
+import { workDue } from "@tedix/db/schema/work-due";
+import { claimWorkDue } from "@tedix/db/queries/work-due";
+import { eq } from "drizzle-orm";
 import { tedis } from "@tedix/db/schema/tedis";
 import {
 	workAttemptMessages,
@@ -14,7 +18,9 @@ import {
 	workAttempts,
 	workEvents,
 	workItemComments,
+	workEvidence,
 	workItems,
+	workItemRelations,
 } from "@tedix/db/schema/work-items";
 import {
 	externalAgentPrincipals,
@@ -25,6 +31,7 @@ import {
 	workBudgetEnvelopes,
 	workBudgetReservations,
 	workResourceReservations,
+	workResourcePools,
 	workApprovalDecisions,
 	workApprovalProposals,
 	workInteractions,
@@ -91,6 +98,7 @@ type StoreMethods = Pick<
 	| "pilotAgentSessionRecord"
 	| "pilotAgentSessionRevoke"
 	| "pilotAgentSessionEntry"
+	| "pilotDispatchShadowSample"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
@@ -149,6 +157,149 @@ beforeEach(async () => {
 		for (const trigger of JSON.parse(source) as string[])
 			await env.DB.prepare(trigger).run();
 	}
+});
+
+test("compares mixed-tenant dispatch, refuses an old summary, and rebuilds lost shadow state", async () => {
+	for (const table of [
+		organizations,
+		workDue,
+		workEvidence,
+		workItemRelations,
+		workResourcePools,
+	]) {
+		for (const ddl of tableDdl(table, { foreignKeys: false }))
+			await env.DB.prepare(ddl).run();
+	}
+	const db = createDbQueryClient(env.DB);
+	const next = "2026-12-01T12:02:00.000Z";
+	const future = "2026-12-01T12:10:00.000Z";
+	await db
+		.insert(organizations)
+		.values([orgId, otherOrg].map((id) => ({ id, name: id, slug: id })));
+	await db.insert(workItems).values(
+		[orgId, otherOrg].map((id) => ({
+			id: `work-${id}`,
+			orgId: id,
+			title: "Work",
+			disposition: "accepted" as const,
+			executorType: "external_agent" as const,
+			executorId: "lane",
+			dispatchState: "ready" as const,
+			createdAt: now,
+			startAt: id === orgId ? null : future,
+		})),
+	);
+	await db.insert(workDue).values([
+		{ orgId, kind: "lane-stale", objectId: "ready", dueAt: now },
+		{ orgId, kind: "lane-stale", objectId: "future", dueAt: future },
+		{
+			orgId,
+			kind: "lane-stale",
+			objectId: "claimed",
+			dueAt: now,
+			leaseUntil: future,
+		},
+		{ orgId: otherOrg, kind: "lane-stale", objectId: "ready", dueAt: now },
+	]);
+	await db.insert(workResourcePools).values(
+		[orgId, otherOrg].map((id) => ({
+			id: `pool-${id}`,
+			orgId: id,
+			resourceKey: "runner",
+			allocationMode: "exclusive" as const,
+			capacity: 1,
+			createdAt: now,
+		})),
+	);
+	await db.insert(workResourceReservations).values({
+		id: "busy",
+		orgId,
+		workItemId: `work-${orgId}`,
+		admissionId: "admission",
+		poolId: `pool-${orgId}`,
+		poolVersion: 1,
+		resourceKey: "runner",
+		quantity: 1,
+		reservedAt: now,
+		expiresAt: next,
+	});
+
+	const primary = store(orgId);
+	const first = await primary.pilotDispatchShadowSample({
+		orgId,
+		now,
+		previous: null,
+	});
+	expect(first).toMatchObject({
+		summary: { ready: 1, dispatchable: 1, due: 1, saturated: 1 },
+		mismatches: 0,
+		truncated: false,
+		restored: false,
+	});
+	const second = await store(otherOrg).pilotDispatchShadowSample({
+		orgId: otherOrg,
+		now,
+		previous: null,
+	});
+	expect(second).toMatchObject({
+		summary: { ready: 0, dispatchable: 0, due: 1, saturated: 0 },
+		mismatches: 0,
+	});
+	await runInDurableObject(primary, async (instance) => {
+		await expect(
+			(instance as unknown as StoreMethods).pilotDispatchShadowSample({
+				orgId: otherOrg,
+				now,
+				previous: null,
+			}),
+		).rejects.toThrow("organization mismatch");
+	});
+	expect(
+		(await claimWorkDue(db, now, future))
+			.map((row) => [row.orgId, row.objectId])
+			.sort(),
+	).toEqual(
+		[
+			[orgId, "ready"],
+			[otherOrg, "ready"],
+		].sort(),
+	);
+
+	await db
+		.update(workItems)
+		.set({ startAt: future, version: 2 })
+		.where(eq(workItems.id, `work-${orgId}`));
+	const changed = await primary.pilotDispatchShadowSample({
+		orgId,
+		now: next,
+		previous: first.summary,
+	});
+	expect(changed).toMatchObject({
+		summary: { ready: 0, dispatchable: 0, due: 0, saturated: 0 },
+		staleSummaryRefused: true,
+		previousCandidatesRefused: 1,
+		restored: false,
+	});
+	await runInDurableObject(primary, async (_instance, state) => {
+		expect(
+			state.storage.sql.exec("SELECT * FROM attempt_leases").toArray(),
+		).toEqual([]);
+		state.storage.sql.exec(
+			"DELETE FROM dispatch_shadow_snapshot; DELETE FROM dispatch_shadow_work;",
+		);
+	});
+	expect(
+		await primary.pilotDispatchShadowSample({
+			orgId,
+			now: future,
+			previous: changed.summary,
+		}),
+	).toMatchObject({
+		summary: { ready: 1, dispatchable: 1, due: 3, saturated: 0 },
+		mismatches: 0,
+		restored: true,
+		staleSummaryRefused: true,
+	});
 });
 
 test("rebuilds the exact approval receipt after a retry and keeps the inbox in sync", async () => {

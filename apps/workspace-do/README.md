@@ -432,3 +432,33 @@ The owner can undo a delegated decision to withdraw any remaining execution
 authority. Undo retains the original reviewer, choice, reason and timestamp
 alongside the revocation time. A repeated Undo returns the existing result.
 Replaying the approval after Undo cannot reopen the request or run its effect.
+
+## Work dispatch shadow
+
+The private release can enable `ORGANIZATION_DISPATCH_SHADOW` in both API and
+workspace runtime with the same comma-separated list of two to eight pilot
+organization IDs. Choose test organizations with mixed work, due timers and
+resource claims. The odd-minute cron samples one organization in rotation
+between the normal due-claim ticks.
+Record the sequence of organizations checked, including unavailable and
+truncated samples, from the `work-dispatch-shadow` cron receipts and its
+checkpoint.
+
+The first sample creates four projection tables and one receipt table in
+that organization's existing SQLite object. It compares lane-ready Work,
+dispatcher-health Work, pending due claims, and resource pool availability
+with core at one clock. The local sample carries up to 48 Work items, due
+timers and pools each, and 128 active reservations. Samples that exceed a
+limit or disagree with core publish no current summary. The global checkpoint
+holds counts, sample generations and health for at most eight organizations.
+The detailed Work and resource identifiers stay inside each organization.
+
+To exercise stale-summary refusal, let a sample complete, then move one of its
+ready Work items to a future start date. On that organization's next turn,
+check the receipt for `staleSummaryRefused` and `previousCandidatesRefused`.
+To rehearse restoration in a test installation, restore the org's shadow
+tables to a point older than the global checkpoint, leaving core and the
+Attempt tables intact. Verify `restored`, zero mismatches, and the current
+counts in the next receipt. Shadow samples cannot claim work or resources.
+Core continues to own admission, billing, due claims and dispatch. Clearing
+the allowlist disables shadow sampling.

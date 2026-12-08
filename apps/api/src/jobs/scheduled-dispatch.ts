@@ -1,10 +1,11 @@
 import { fleetAuthorityIsEnabled } from "../lib/fleet-authority";
+import { dispatchShadowOrganizations } from "@tedix/db/queries/durable-sqlite/organization-dispatch-shadow-rpc";
 import {
 	safeErrorClassification,
 	safeExceptionTopology,
 } from "../lib/safe-log-metadata";
 import type { PlatformCronId } from "./platform-cron-catalog";
-import { maintenanceIsDue } from "./staggered-maintenance";
+import { MAINTENANCE_TRIGGER, maintenanceIsDue } from "./staggered-maintenance";
 
 async function trackPlatformCronPath(
 	env: CloudflareEnv,
@@ -146,6 +147,17 @@ const dispatchScheduled = async (
 						await import("./work-proposal-triage");
 					return runWorkProposalTriage(env, event.scheduledTime);
 				},
+			);
+		}
+
+		if (
+			fleetEnabled &&
+			cron === MAINTENANCE_TRIGGER &&
+			dispatchShadowOrganizations(env).length > 0
+		) {
+			const { runWorkDispatchShadow } = await import("./work-dispatch-shadow");
+			await trackPlatformCronPath(env, event, "work-dispatch-shadow", () =>
+				runWorkDispatchShadow(env, event.scheduledTime),
 			);
 		}
 

@@ -291,6 +291,7 @@ function dispatchable(
 	db: DbQueryClient,
 	w: ReturnType<typeof workAlias>,
 	orgId: SQLWrapper,
+	now = nowIso(db),
 ): SQL | undefined {
 	const x = alias(coreTable(db, workAttempts), "x");
 	return and(
@@ -300,7 +301,7 @@ function dispatchable(
 		// Literal: it must match the idx_work_items_lane_ready partial index.
 		sql`${w.dispatchState} = 'ready'`,
 		// Work waiting for its start date is not waiting for a runner.
-		sql`(${w.startAt} IS NULL OR ${w.startAt} <= ${nowIso(db)})`,
+		sql`(${w.startAt} IS NULL OR ${w.startAt} <= ${now})`,
 		notExists(
 			db
 				.select({ one: sql`1` })
@@ -315,6 +316,26 @@ function dispatchable(
 				),
 		),
 	);
+}
+
+export function listDispatchableWorkForShadow(
+	db: DbQueryClient,
+	orgId: string,
+	now: string,
+	limit: number,
+) {
+	const w = workAlias(db);
+	const candidates = db
+		.select({ id: w.id, createdAt: w.createdAt })
+		.from(w)
+		.where(dispatchable(db, w, sql`${orgId}`, sql`${now}`))
+		.orderBy(w.executorType, w.executorId, w.createdAt, w.id)
+		.limit(limit)
+		.as("shadow_dispatchable");
+	return db
+		.select({ id: candidates.id })
+		.from(candidates)
+		.orderBy(candidates.createdAt, candidates.id);
 }
 
 /**
