@@ -770,6 +770,7 @@ export function createOsAppRuntimeRouter() {
 				triggerId: input.triggerId,
 				enabled: input.enabled,
 				definition: appTriggerDefinition(trigger),
+				cron: trigger.kind === "schedule" ? trigger.cron : undefined,
 			});
 			if (!updated)
 				throw createError(

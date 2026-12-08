@@ -26,7 +26,6 @@ import { cmsSites } from "../schema/cms-sites";
 import { organizations } from "../schema/organizations";
 import { projects } from "../schema/projects";
 import { tenantBundles } from "../schema/tenant-bundles";
-import { tedis } from "../schema/tedis";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
 
@@ -56,16 +55,6 @@ for (const store of ["d1", "postgres"] as const)
 		describe("automation-inventory", () => {
 			beforeAll(async () => {
 				await seedOrganization(db, "ai-org");
-				await db.insert(coreTable(db, tedis)).values({
-					id: "ai-tedi",
-					organizationId: "ai-org",
-					name: "Ticker",
-					slug: "ai-tedi",
-					cronJobs: [
-						{ name: "hourly", schedule: "0 * * * *", enabled: true },
-						{ name: "paused", schedule: "0 0 * * *", enabled: false },
-					],
-				});
 				await db.insert(coreTable(db, projects)).values({
 					id: "ai-proj",
 					orgId: "ai-org",
@@ -78,7 +67,7 @@ for (const store of ["d1", "postgres"] as const)
 				});
 			});
 
-			it("counts cron jobs and recurring work per organization", async () => {
+			it("counts recurring work per organization", async () => {
 				const inventory = await listAutomationInventory(
 					db,
 					{ limit: 10 },
@@ -88,7 +77,6 @@ for (const store of ["d1", "postgres"] as const)
 				const row = inventory.organizations.find(
 					(entry) => entry.organizationId === "ai-org",
 				);
-				expect(row?.tediCronJobs).toEqual({ enabled: 1, disabled: 1 });
 				expect(row?.recurringWork).toEqual({ enabled: 2, disabled: 1 });
 				expect(row?.commitmentWakesPending).toBe(0);
 				expect(row?.cmsTenantSites).toBe(0);

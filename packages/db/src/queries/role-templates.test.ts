@@ -86,7 +86,6 @@ CREATE TABLE tedis (
 	workspace_template_set_id TEXT,
 	runtime_overrides TEXT,
 	channels TEXT,
-	cron_jobs TEXT,
 	repo_config TEXT,
 	runtime_state TEXT,
 	last_activity_at TEXT,

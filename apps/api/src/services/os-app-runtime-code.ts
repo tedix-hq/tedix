@@ -118,6 +118,8 @@ export async function runAppRuntimeCall(
 		policy?: Record<string, JsonValue>;
 		/** A caller-chosen receipt id; a trigger derives it from the event so a repeat is recognised. */
 		executionId?: string;
+		/** Claim a scheduled occurrence before calling the app, even on overlapping ticks. */
+		recordBeforeCalling?: boolean;
 		/** Receives `Server-Timing` entries for each hop of this call. */
 		timing?: string[];
 		/** Settles the receipt after the response instead of before it. */
@@ -164,6 +166,7 @@ export async function runAppRuntimeCall(
 	let result: JsonValue;
 	let failureReason = "Workspace app call failed";
 	try {
+		if (input.recordBeforeCalling) await receipt;
 		const response = await serviceBindingFetch(env.TEDI_SERVICE)(
 			"https://tedi-runtime/__internal/workspace-app/call",
 			{

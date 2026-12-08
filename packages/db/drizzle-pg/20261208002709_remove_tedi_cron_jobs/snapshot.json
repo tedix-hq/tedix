@@ -1,0 +1,25 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "f59dafe9-cce2-4ebf-9024-a00a5d5ef851",
+	"prevIds": ["cd743a18-bb71-4a0d-88db-41819874152e"],
+	"footprints": [
+		{
+			"statementType": "drop_column",
+			"statementTarget": ["column", "public", "tedis", "cron_jobs"],
+			"writes": [
+				"s|col|public.tedis.cron_jobs",
+				"n|col|public.tedis.cron_jobs",
+				"e|col|public.tedis.cron_jobs"
+			],
+			"reads": ["n|tbl|public.tedis", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"tedis\",\"cron_jobs\"]"
+		}
+	]
+}

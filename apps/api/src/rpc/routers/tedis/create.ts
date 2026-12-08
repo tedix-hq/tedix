@@ -498,7 +498,6 @@ async function createTediResources(
 			budgets: null,
 			quietHours: null,
 			channels: null,
-			cronJobs: null,
 		},
 	});
 }

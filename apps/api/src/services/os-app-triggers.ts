@@ -22,7 +22,9 @@ import {
 import {
 	AppRuntimeArgumentsSchema,
 	AppRuntimeConfigSchema,
+	appTriggerDefinition,
 	appTriggerEnabled,
+	type AppTriggerChoice,
 	type AppRuntimeTrigger,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
@@ -36,6 +38,7 @@ import {
 	getOsGadget,
 	getOsGadgetRevision,
 	listTriggeredRuntimeApps,
+	setOsAppScheduleNextRun,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -50,7 +53,7 @@ import { SKIPPED_RUN_RESULT_STATUSES } from "./workspace-schedules";
 
 export const APP_TRIGGER_PRINCIPAL_KIND = "app_trigger";
 /** The platform tick that checks schedules and skill results runs every two minutes. */
-export const APP_TRIGGER_TICK_MS = 120_000;
+const APP_TRIGGER_TICK_MS = 120_000;
 /** A signed webhook delivery older or newer than this is refused. */
 export const APP_TRIGGER_WEBHOOK_SKEW_SECONDS = 300;
 const APP_LIMIT = 200;
@@ -156,7 +159,9 @@ export async function fireAppTrigger(
 		gadget.status !== "active" ||
 		gadget.workspaceId !== app.workspaceId ||
 		gadget.currentRevisionId !== app.revisionId ||
-		!appTriggerEnabled(trigger, gadget.triggerEnabled)
+		!appTriggerEnabled(trigger, gadget.triggerEnabled) ||
+		(trigger.kind === "schedule" &&
+			gadget.triggerEnabled[trigger.id]?.nextRunAt !== event.firedAt)
 	)
 		return "disabled";
 	if (
@@ -254,6 +259,7 @@ export async function invokeAppTrigger(
 			actorUserId: actor ? app.createdById : null,
 		},
 		executionId: input.executionId,
+		recordBeforeCalling: input.trigger.kind === "schedule",
 	});
 }
 
@@ -343,11 +349,66 @@ export async function runInteractiveAppCall(
 	return result;
 }
 
-/**
- * One platform tick: run every schedule trigger with a fire time in the last
- * two minutes and every skill trigger whose skill finished a run since its
- * last receipt. Webhook triggers fire only on delivery.
- */
+async function dispatchAppSchedule(
+	env: Parameters<typeof fireAppTrigger>[0],
+	db: Db,
+	app: TriggeredApp,
+	trigger: Extract<AppRuntimeTrigger, { kind: "schedule" }>,
+	choices: Record<string, AppTriggerChoice>,
+	scheduledTime: number,
+) {
+	if (!appTriggerEnabled(trigger, choices)) return "disabled";
+	const cursor = {
+		...app,
+		triggerId: trigger.id,
+		definition: appTriggerDefinition(trigger),
+	};
+	const savedAt = utcMillis(app.revisionCreatedAt);
+	let firedAt = choices[trigger.id]?.nextRunAt;
+	if (!firedAt || Date.parse(firedAt) < savedAt) {
+		// Legacy switches have no cursor. Start in the ordinary scan window
+		// rather than replaying time before the rollout.
+		const after = firedAt
+			? savedAt - 1
+			: Math.max(savedAt - 1, scheduledTime - APP_TRIGGER_TICK_MS);
+		const nextRunAt = nextSkillScheduleFireAt(trigger.cron, after);
+		if (
+			!(await setOsAppScheduleNextRun(db, {
+				...cursor,
+				expectedNextRunAt: firedAt,
+				nextRunAt,
+			}))
+		)
+			return "disabled";
+		firedAt = nextRunAt;
+	}
+	if (Date.parse(firedAt) > scheduledTime) return "disabled";
+	const executionId = await appTriggerExecutionId([
+		app.gadgetId,
+		trigger.id,
+		"schedule",
+		firedAt,
+	]);
+	const outcome = await fireAppTrigger(
+		env,
+		db,
+		app,
+		trigger,
+		{ trigger: trigger.id, kind: "schedule", firedAt },
+		executionId,
+	);
+	// A stored receipt (including a failed run) consumes the occurrence.
+	// Coalesce any further missed occurrences into this one catch-up run.
+	if (outcome !== "disabled")
+		await setOsAppScheduleNextRun(db, {
+			...cursor,
+			expectedNextRunAt: firedAt,
+			nextRunAt: nextSkillScheduleFireAt(trigger.cron, scheduledTime),
+		});
+	return outcome;
+}
+
+/** Run due app schedules and deliver finished skill runs. Webhooks fire on delivery. */
 export async function dispatchDueAppTriggers(
 	env: Pick<
 		CloudflareEnv,
@@ -363,7 +424,6 @@ export async function dispatchDueAppTriggers(
 		duplicate: 0,
 		failed: 0,
 	};
-	const windowStart = new Date(scheduledTime - APP_TRIGGER_TICK_MS);
 	const resources = new Map<
 		string,
 		Awaited<ReturnType<typeof listOsWorkspaceResources>>
@@ -381,15 +441,21 @@ export async function dispatchDueAppTriggers(
 		const savedAt = utcMillis(app.revisionCreatedAt);
 		for (const trigger of triggersOf(revision.manifest)) {
 			try {
+				if (trigger.kind === "schedule") {
+					const outcome = await dispatchAppSchedule(
+						env,
+						db,
+						app,
+						trigger,
+						gadget.triggerEnabled,
+						scheduledTime,
+					);
+					if (outcome !== "disabled") result[outcome]++;
+					continue;
+				}
 				let event: Record<string, JsonValue> | null = null;
 				let parts: string[] = [];
-				if (trigger.kind === "schedule") {
-					const firedAt = nextSkillScheduleFireAt(trigger.cron, windowStart);
-					const at = Date.parse(firedAt);
-					if (at > scheduledTime || at < savedAt) continue;
-					event = { trigger: trigger.id, kind: "schedule", firedAt };
-					parts = ["schedule", firedAt];
-				} else if (trigger.kind === "skill") {
+				if (trigger.kind === "skill") {
 					const key = `${app.organizationId}:${app.workspaceId}`;
 					if (!resources.has(key))
 						resources.set(

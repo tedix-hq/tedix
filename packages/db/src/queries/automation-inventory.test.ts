@@ -4,7 +4,6 @@ import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import { projects } from "../schema/projects";
 import { osGadgets, osGadgetRevisions } from "../schema/os-workspaces";
 import { skillEntries, skillSchedules, skillRuns } from "../schema/cognitive";
@@ -51,14 +50,6 @@ it("counts each automation source without leaking rows, separates delivery healt
 	const future = "2026-01-01T13:00:00Z";
 	insert(organizations, { id: "a", name: "Private organization", slug: "a" });
 	insert(organizations, { id: "b", slug: "b" });
-	insert(tedis, {
-		id: "t",
-		organization_id: "a",
-		cron_jobs: JSON.stringify([
-			{ name: "secret-job", enabled: true },
-			{ enabled: false },
-		]),
-	});
 	insert(projects, {
 		id: "p",
 		org_id: "a",
@@ -179,7 +170,6 @@ it("counts each automation source without leaking rows, separates delivery healt
 		organizations: [
 			{
 				organizationId: "a",
-				tediCronJobs: { enabled: 1, disabled: 1 },
 				osAppTriggers: { enabled: 0, disabled: 1, disabledSchedules: 1 },
 				recurringWork: { enabled: 2, disabled: 1 },
 				commitmentWakesPending: 1,
@@ -209,7 +199,6 @@ it("counts each automation source without leaking rows, separates delivery healt
 	expect(empty.organizations[0]).toMatchObject({
 		organizationId: "b",
 		commitmentWakesPending: 0,
-		tediCronJobs: { enabled: 0, disabled: 0 },
 		workDueByKind: { "approval-expiry": 1 },
 	});
 	// A matching definition must enable the schedule; stale choices above must not.

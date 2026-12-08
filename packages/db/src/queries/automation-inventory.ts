@@ -1,8 +1,7 @@
-import { and, asc, eq, gt, isNull, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { booleanValue, coreStore, jsonRead } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { organizations } from "../schema/organizations";
-import { tedis } from "../schema/tedis";
 import { projects } from "../schema/projects";
 import { osGadgets, osGadgetRevisions } from "../schema/os-workspaces";
 import { skillEntries, skillSchedules } from "../schema/cognitive";
@@ -34,15 +33,15 @@ export async function listAutomationInventory(
 		.limit(input.limit + 1);
 	const page = orgs.slice(0, input.limit);
 	const postgres = coreStore(db) === "postgres";
-	/** SQLite json_each yields nothing for NULL; Postgres skips anything but an array. */
-	const jsonElements = (value: SQLWrapper, name: string) =>
-		postgres
-			? sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${value}) = 'array' THEN ${value} ELSE '[]'::jsonb END) AS ${sql.identifier(name)}(value)`
-			: sql`json_each(${value}) AS ${sql.identifier(name)}`;
+	const recurringTemplates = jsonRead(
+		db,
+		projects.metadata,
+		["recurringWork"],
+		"json",
+	);
 	const rows = await Promise.all(
 		page.map(async ({ organizationId }) => {
 			const [
-				cron,
 				recurring,
 				wakes,
 				due,
@@ -55,18 +54,6 @@ export async function listAutomationInventory(
 				db
 					.select({
 						enabled: postgres
-							? sql<number>`count(*) FILTER (WHERE job.value->'enabled' IN ('true'::jsonb, '1'::jsonb))`
-							: sql<number>`coalesce(sum(json_extract(job.value, '$.enabled') = 1), 0)`,
-						disabled: postgres
-							? sql<number>`count(*) FILTER (WHERE NOT coalesce(job.value->'enabled' IN ('true'::jsonb, '1'::jsonb), false))`
-							: sql<number>`coalesce(sum(coalesce(json_extract(job.value, '$.enabled'), 0) != 1), 0)`,
-					})
-					.from(tedis)
-					.innerJoin(jsonElements(tedis.cronJobs, "job"), sql`true`)
-					.where(eq(tedis.organizationId, organizationId)),
-				db
-					.select({
-						enabled: postgres
 							? sql<number>`count(*) FILTER (WHERE coalesce(template.value->'enabled', 'null'::jsonb) IN ('true'::jsonb, '1'::jsonb, 'null'::jsonb))`
 							: sql<number>`coalesce(sum(coalesce(json_extract(template.value, '$.enabled'), 1) = 1), 0)`,
 						disabled: postgres
@@ -76,10 +63,7 @@ export async function listAutomationInventory(
 					.from(projects)
 					.innerJoin(
 						postgres
-							? jsonElements(
-									jsonRead(db, projects.metadata, ["recurringWork"], "json"),
-									"template",
-								)
+							? sql`jsonb_array_elements(CASE WHEN jsonb_typeof(${recurringTemplates}) = 'array' THEN ${recurringTemplates} ELSE '[]'::jsonb END) AS template(value)`
 							: sql`json_each(${projects.metadata}, '$.recurringWork') AS template`,
 						sql`true`,
 					)
@@ -199,10 +183,6 @@ export async function listAutomationInventory(
 			for (const factory of health) factories[factory.verdict]++;
 			return {
 				organizationId,
-				tediCronJobs: {
-					enabled: Number(cron[0]!.enabled),
-					disabled: Number(cron[0]!.disabled),
-				},
 				osAppTriggers,
 				recurringWork: {
 					enabled: Number(recurring[0]!.enabled),

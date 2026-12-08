@@ -263,7 +263,12 @@ export type AppRuntimeTriggerState = z.infer<
  * A person's on/off choice for one trigger, tied to what the trigger did when
  * they chose. Stored per trigger id on the app.
  */
-export type AppTriggerChoice = { enabled: boolean; definition: string };
+export type AppTriggerChoice = {
+	enabled: boolean;
+	definition: string;
+	/** The earliest outstanding fire time for an enabled schedule. */
+	nextRunAt?: string;
+};
 
 /** What a trigger does (kind, method, args, cron, ...), as stable text. */
 export function appTriggerDefinition(trigger: AppRuntimeTrigger): string {

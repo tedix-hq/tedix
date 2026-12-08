@@ -186,13 +186,6 @@ export interface ChannelsConfig {
 	voice?: VoiceChannelConfig;
 }
 
-/** Cron job configuration */
-export interface CronJobConfig {
-	name: string;
-	schedule: string;
-	enabled: boolean;
-}
-
 /** Repository configuration for coding agent workloads */
 export interface RepoConfig {
 	repoUrl: string;
@@ -344,9 +337,6 @@ export const tedis = sqliteTable(
 
 		// Channel config
 		channels: text("channels", { mode: "json" }).$type<ChannelsConfig>(),
-
-		// Cron jobs config
-		cronJobs: text("cron_jobs", { mode: "json" }).$type<CronJobConfig[]>(),
 
 		// Repository config (coding agent workload)
 		repoConfig: text("repo_config", { mode: "json" }).$type<RepoConfig>(),

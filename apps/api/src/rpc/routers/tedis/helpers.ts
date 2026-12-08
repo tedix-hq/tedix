@@ -156,7 +156,6 @@ export function toTediDto(
 			isTelegramSecretPilotTarget(options.env, tedi.organizationId, tedi.id)
 				? projectPilotChannels(tedi.channels)
 				: redactChannelSecrets(tedi.channels),
-		cronJobs: tedi.cronJobs,
 		installedSkills: tedi.installedSkills,
 		installedPlugins: tedi.installedPlugins,
 		tags: tedi.tags,

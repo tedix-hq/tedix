@@ -381,6 +381,8 @@ describe("workspace app triggers", () => {
 			ran: 0,
 		});
 		expect(f.fetch).not.toHaveBeenCalled();
+		const clock = vi.spyOn(Date, "now").mockReturnValue(nineUtc - 60_000);
+		onTestFinished(() => clock.mockRestore());
 		await client.setTriggerEnabled({
 			...scope,
 			triggerId: "morning",
@@ -468,7 +470,7 @@ describe("workspace app triggers", () => {
 		// The same tick again, and a tick with no fire time, run nothing.
 		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
 			ran: 0,
-			duplicate: 1,
+			duplicate: 0,
 		});
 		expect(
 			await dispatchDueAppTriggers(f.env, nineUtc + 10 * 60_000),
@@ -485,6 +487,35 @@ describe("workspace app triggers", () => {
 		]);
 		expect(JSON.parse(runs[0]!.policyDecision)).toMatchObject({
 			trigger: { id: "morning", kind: "schedule" },
+		});
+	});
+
+	it("runs an overdue schedule on the next scan after its window was missed", async () => {
+		const f = await fixture({ triggers: [triggers[0]!] });
+		expect(
+			await dispatchDueAppTriggers(f.env, nineUtc - 120_000),
+		).toMatchObject({
+			ran: 0,
+			failed: 0,
+		});
+		// Skip the 09:00 and 09:02 scans; the original occurrence is still due.
+		const resumedAt = nineUtc + 240_000;
+		expect(await dispatchDueAppTriggers(f.env, resumedAt)).toMatchObject({
+			ran: 1,
+			failed: 0,
+		});
+		await dispatchDueAppTriggers(f.env, resumedAt);
+		expect(await f.calls()).toMatchObject([
+			{
+				method: "sweep",
+				args: ["inbox", { firedAt: "2026-10-26T09:00:00.000Z" }],
+			},
+		]);
+		expect(
+			await dispatchDueAppTriggers(f.env, nineUtc + 86_400_000),
+		).toMatchObject({
+			ran: 1,
+			failed: 0,
 		});
 	});
 
@@ -534,7 +565,7 @@ describe("workspace app triggers", () => {
 	});
 
 	it("runs a skill trigger once for each finished run of the slotted skill", async () => {
-		const f = await fixture();
+		const f = await fixture({ triggers: [triggers[2]!] });
 		await f.db.insert(osWorkspaceResources).values({
 			id: crypto.randomUUID(),
 			organizationId: "org-1",

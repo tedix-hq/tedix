@@ -8,7 +8,7 @@ import type { TediType } from "@tedix/api-contract/schemas/tedi";
  */
 
 export interface TediWiringSection {
-	id: "purpose" | "model" | "tools" | "skills" | "schedules" | "setup";
+	id: "purpose" | "model" | "tools" | "skills" | "setup";
 	title: string;
 	lines: string[];
 }
@@ -28,7 +28,6 @@ export type TediWiringInput = Pick<
 	| "installedSkills"
 	| "installedPlugins"
 	| "toolPolicy"
-	| "cronJobs"
 	| "runtimeOverrides"
 >;
 
@@ -130,17 +129,6 @@ export function renderTediWiring(
 		id: "skills",
 		title: "Skills",
 		lines: skills.length ? skills : [NONE],
-	});
-
-	sections.push({
-		id: "schedules",
-		title: "Schedules",
-		lines: tedi.cronJobs?.length
-			? tedi.cronJobs.map(
-					(job) =>
-						`${job.name}: ${job.schedule}${job.enabled ? "" : " (paused)"}`,
-				)
-			: ["Nothing is scheduled."],
 	});
 
 	const outstanding = (setup?.items ?? []).filter(

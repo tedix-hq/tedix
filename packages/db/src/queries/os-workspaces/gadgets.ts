@@ -1,7 +1,18 @@
 import { osGadgetHasWorkNavigation } from "./gadget-navigation";
-import { and, asc, desc, eq, getColumns, isNotNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	getColumns,
+	isNotNull,
+	isNull,
+	sql,
+} from "drizzle-orm";
+import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
 import { coreTable } from "../../core-store/client";
 import {
+	booleanValue,
 	changedRows,
 	containsText,
 	coreStore,
@@ -48,20 +59,39 @@ export async function setOsAppTriggerEnabled(
 		enabled: boolean;
 		/** What the trigger does now (`appTriggerDefinition`); the choice lapses when it changes. */
 		definition: string;
+		cron?: string;
 	},
 ) {
 	const osGadgets = coreTable(db, d1OsGadgets);
-	const choice = { enabled: params.enabled, definition: params.definition };
+	const now = Date.now();
+	const nextRunAt =
+		params.enabled && params.cron
+			? nextSkillScheduleFireAt(params.cron, now)
+			: undefined;
+	const choice = {
+		enabled: params.enabled,
+		definition: params.definition,
+		nextRunAt,
+	};
+	const alreadyScheduled = and(
+		matchingEnabledAppTrigger(db, osGadgets.triggerEnabled, params),
+		isNotNull(
+			jsonRead(db, osGadgets.triggerEnabled, [params.triggerId, "nextRunAt"]),
+		),
+	);
+	const updated = jsonWrite(
+		db,
+		osGadgets.triggerEnabled,
+		[params.triggerId],
+		choice,
+	);
 	const [row] = await db
 		.update(osGadgets)
 		.set({
-			triggerEnabled: jsonWrite(
-				db,
-				osGadgets.triggerEnabled,
-				[params.triggerId],
-				choice,
-			),
-			updatedAt: new Date().toISOString(),
+			triggerEnabled: nextRunAt
+				? sql`CASE WHEN ${alreadyScheduled} THEN ${osGadgets.triggerEnabled} ELSE ${updated} END`
+				: updated,
+			updatedAt: new Date(now).toISOString(),
 		})
 		.where(
 			and(
@@ -74,6 +104,63 @@ export async function setOsAppTriggerEnabled(
 		)
 		.returning();
 	return row;
+}
+
+function matchingEnabledAppTrigger(
+	db: DbQueryClient,
+	column: typeof d1OsGadgets.triggerEnabled,
+	params: { triggerId: string; definition: string },
+) {
+	return and(
+		eq(
+			jsonRead(db, column, [params.triggerId, "definition"]),
+			params.definition,
+		),
+		eq(
+			jsonRead(db, column, [params.triggerId, "enabled"], "boolean"),
+			booleanValue(db, true),
+		),
+	);
+}
+
+/** Update a schedule only if the revision, choice and previously read time still match. */
+export async function setOsAppScheduleNextRun(
+	db: DbQueryClient,
+	params: OsGadgetScopeParams & {
+		revisionId: string;
+		triggerId: string;
+		definition: string;
+		expectedNextRunAt: string | undefined;
+		nextRunAt: string;
+	},
+): Promise<boolean> {
+	const osGadgets = coreTable(db, d1OsGadgets);
+	const path = [params.triggerId, "nextRunAt"];
+	const current = jsonRead(db, osGadgets.triggerEnabled, path);
+	const [row] = await db
+		.update(osGadgets)
+		.set({
+			triggerEnabled: jsonWrite(
+				db,
+				osGadgets.triggerEnabled,
+				path,
+				params.nextRunAt,
+			),
+		})
+		.where(
+			and(
+				eq(osGadgets.organizationId, params.organizationId),
+				eq(osGadgets.id, params.gadgetId),
+				eq(osGadgets.currentRevisionId, params.revisionId),
+				eq(osGadgets.status, "active"),
+				matchingEnabledAppTrigger(db, osGadgets.triggerEnabled, params),
+				params.expectedNextRunAt === undefined
+					? isNull(current)
+					: eq(current, params.expectedNextRunAt),
+			),
+		)
+		.returning({ id: osGadgets.id });
+	return row !== undefined;
 }
 
 export async function lastOsAppTriggerRuns(

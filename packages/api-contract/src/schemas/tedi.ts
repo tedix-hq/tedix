@@ -254,13 +254,6 @@ export const ChannelsConfigSchema = z.strictObject({
 });
 export type ChannelsConfig = z.infer<typeof ChannelsConfigSchema>;
 
-export const CronJobSchema = z.object({
-	name: z.string().min(1).max(100),
-	schedule: z.string().min(1).max(100),
-	enabled: z.boolean(),
-});
-export type CronJob = z.infer<typeof CronJobSchema>;
-
 export const RepoConfigSchema = z.object({
 	repoUrl: z
 		.string()
@@ -337,7 +330,6 @@ export const TediSchema = z
 		budgets: TediBudgetsSchema.nullable().optional(),
 		quietHours: QuietHoursSchema.nullable().optional(),
 		channels: ChannelsConfigSchema.nullable().optional(),
-		cronJobs: z.array(CronJobSchema).nullable().optional(),
 		repoConfig: RepoConfigSchema.nullable().optional(),
 		runtimeOverrides: z
 			.record(z.string(), JsonValueSchema)
@@ -527,7 +519,6 @@ export const UpdateTediInputSchema = z.object({
 	budgets: TediBudgetsSchema.optional(),
 	quietHours: QuietHoursSchema.optional(),
 	channels: ChannelsConfigSchema.optional(),
-	cronJobs: z.array(CronJobSchema).optional(),
 	installedSkills: z.array(z.string()).optional(),
 	installedPlugins: z.array(z.string()).optional(),
 	runtimeOverrides: z.record(z.string(), JsonValueSchema).nullable().optional(),

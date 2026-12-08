@@ -9,6 +9,7 @@ import {
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { APPROVAL_MODES } from "@tedix/api-contract/schemas/workspace-agent-access";
+import type { AppTriggerChoice } from "@tedix/api-contract/schemas/os-app-runtime";
 import { organizations } from "./organizations";
 import { projects } from "./projects";
 
@@ -288,7 +289,7 @@ export const osGadgets = sqliteTable(
 			.default(false),
 		/** A person's switch per trigger id, with the trigger definition it was made for: it survives revisions that leave the trigger unchanged; a changed or reused id falls back to its default (schedules off). */
 		triggerEnabled: text("trigger_enabled", { mode: "json" })
-			.$type<Record<string, { enabled: boolean; definition: string }>>()
+			.$type<Record<string, AppTriggerChoice>>()
 			.notNull()
 			.default({}),
 		/** Per-gadget instantiation lineage: the blueprint revision that declared it. Plain text, no FK — must survive blueprint deletion. */

@@ -312,7 +312,6 @@ function buildTedi(overrides: Partial<Tedi> = {}): Tedi {
 		channels: null,
 		runtimeStatus: "unknown",
 		createdAt: "2026-06-12T00:00:00.000Z",
-		cronJobs: null,
 		descopeMcpResourceId: null,
 		descopeUserId: null,
 		displayName: "CTO",

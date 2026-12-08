@@ -11531,7 +11531,6 @@ export const tedis = pgTable(
 		workspaceTemplateSetId: text("workspace_template_set_id"),
 		runtimeOverrides: jsonb("runtime_overrides"),
 		channels: jsonb("channels"),
-		cronJobs: jsonb("cron_jobs"),
 		repoConfig: jsonb("repo_config"),
 		runtimeState: text("runtime_state").notNull().default("standby"),
 		lastActivityAt: text("last_activity_at"),

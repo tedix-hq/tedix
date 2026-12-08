@@ -1,6 +1,5 @@
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi";
-import { getRuntimeEntitlement } from "@tedix/db/queries/runtime-entitlements";
 import { upsertTediInferencePolicy } from "@tedix/db/queries/billing/inference-policies";
 import {
 	getRuntimeProfileById,
@@ -45,15 +44,12 @@ import {
  * - `repoConfig`: a non-empty `repoUrl` makes a tedi `embodied`
  *   (`kernel/tedi-capabilities.ts`), which changes delegation dispatch and
  *   names the repository a coding tedi writes to.
- * - `cronJobs`: durable self-scheduling (defense in depth; no runtime reads
- *   this column yet).
  * - `budgets`, `runtimeProfileId`, `runtimeOverrides`: model and spend tier.
  */
 export const AGENT_UNREACHABLE_CAPABILITY_FIELDS = [
 	"mcpCapabilityProfile",
 	"toolPolicy",
 	"repoConfig",
-	"cronJobs",
 	"budgets",
 	"runtimeProfileId",
 	// `agents.defaults.model.primary` pins the model directly.
@@ -202,20 +198,6 @@ export const updateTediProcedure = authedTedisOs.update
 				telegram && ownerLocal
 					? { ...channelsObj, telegram: withoutLegacyTelegramToken(telegram) }
 					: channelsObj;
-		}
-		if (data.cronJobs !== undefined) {
-			const entitlement = await getRuntimeEntitlement(
-				context.db,
-				existingTedi.organizationId,
-			);
-			const maxCronJobs = entitlement?.limits.maxCronJobsPerTedi ?? 0;
-			if (data.cronJobs !== null && data.cronJobs.length > maxCronJobs) {
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					`The ${entitlement?.profile.name ?? "current"} profile allows ${maxCronJobs} scheduled job(s) per tedi`,
-				);
-			}
-			updateData.cronJobs = data.cronJobs;
 		}
 		if (data.installedSkills !== undefined)
 			updateData.installedSkills = data.installedSkills;

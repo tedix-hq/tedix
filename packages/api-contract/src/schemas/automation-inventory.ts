@@ -17,7 +17,6 @@ export const AutomationInventoryResultSchema = z.object({
 	organizations: z.array(
 		z.object({
 			organizationId: z.string(),
-			tediCronJobs: switches,
 			osAppTriggers: switches.extend({ disabledSchedules: count }),
 			recurringWork: switches,
 			commitmentWakesPending: count,

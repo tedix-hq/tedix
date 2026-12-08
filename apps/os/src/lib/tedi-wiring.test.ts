@@ -14,10 +14,6 @@ const base: TediWiringInput = {
 		github: "always-allow",
 		deploy: "always-approve",
 	},
-	cronJobs: [
-		{ name: "Morning digest", schedule: "0 8 * * *", enabled: true },
-		{ name: "Weekly sweep", schedule: "0 9 * * 1", enabled: false },
-	],
 	runtimeOverrides: {
 		agents: {
 			defaults: { model: { primary: "kimi-k2", fallbacks: ["deepseek-v3"] } },
@@ -61,23 +57,20 @@ describe("renderTediWiring", () => {
 			"Falls back to: deepseek-v3",
 		]);
 		expect(section(w, "tools").lines).toContain("  - Read invoices");
-		expect(section(w, "schedules").lines[1]).toContain("(paused)");
 		expect(section(w, "setup").lines).toEqual(["No setup actions to review."]);
 	});
 
-	it("handles a tedi with no tools, skills, or schedules", () => {
+	it("handles a tedi with no tools or skills", () => {
 		const w = renderTediWiring({
 			name: "bare",
 			displayName: null,
 			personality: null,
 			installedSkills: null,
 			installedPlugins: null,
-			cronJobs: null,
 			runtimeOverrides: null,
 		});
 		expect(section(w, "tools").lines).toEqual(["None configured."]);
 		expect(section(w, "skills").lines).toEqual(["None configured."]);
-		expect(section(w, "schedules").lines).toEqual(["Nothing is scheduled."]);
 		expect(section(w, "model").lines[0]).toMatch(/organization default/);
 		expect(w.title).toBe("bare: wiring");
 	});

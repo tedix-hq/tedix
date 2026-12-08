@@ -2320,6 +2320,10 @@
 		{
 			"name": "20261205200933_personal_agent_device_grants/migration.sql",
 			"sha256": "e183f03ea62a9d14097c25449ab8a5f36b00b6a49073a163bdfae19fe125634d"
+		},
+		{
+			"name": "20261208002707_remove_tedi_cron_jobs/migration.sql",
+			"sha256": "820cc80e497e791ce7f4e2fd503fb94b7bdbcc087435472d0a77b58bd96a9e7c"
 		}
 	]
 }

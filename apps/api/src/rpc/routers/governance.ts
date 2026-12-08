@@ -174,14 +174,14 @@ export function buildDecisionRightsMatrix(): DecisionRightsRow[] {
 				"Who decides what substrate capability (workstations, self-scheduling) a tedi holds?",
 			controls: [
 				{
-					surface: `Workstation/repo capability + durable schedule field (tedis.update ${AGENT_UNREACHABLE_CAPABILITY_FIELDS.slice(2).join("/")})`,
+					surface: `Workstation/repo capability and runtime settings (tedis.update ${AGENT_UNREACHABLE_CAPABILITY_FIELDS.slice(2).join("/")})`,
 					decide: ["human", "apikey"],
 					propose: ["tedi:any (report-only finding → human approval)"],
 					enforcedBy:
 						"agentUnreachableCapabilityFieldsTouched() — apps/api/src/rpc/routers/tedis/crud.ts",
 					status: "enforced",
 					notes:
-						"repoConfig alone marks a tedi `embodied` and changes dispatch policy; cronJobs is gated as defense-in-depth (the column is inert today).",
+						"A repoConfig with a repo URL marks a tedi `embodied` and changes its dispatch policy.",
 				},
 				{
 					surface: "Live self-scheduling (runtime-native per-tedi `cron` tool)",

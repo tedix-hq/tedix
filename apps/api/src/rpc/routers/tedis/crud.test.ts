@@ -118,11 +118,7 @@ describe("agentUnreachableCapabilityFieldsTouched", () => {
 	});
 });
 
-/**
- * `repoConfig` is a capability grant (a bare `repoUrl` marks a tedi
- * `embodied`), and `cronJobs` is durable self-scheduling.
- */
-describe("agentUnreachableCapabilityFieldsTouched — repoConfig / cronJobs", () => {
+describe("agentUnreachableCapabilityFieldsTouched — repoConfig", () => {
 	it("blocks an agent granting itself repo/workstation capability via repoConfig", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("tedi", {
@@ -142,23 +138,14 @@ describe("agentUnreachableCapabilityFieldsTouched — repoConfig / cronJobs", ()
 		).toEqual(["repoConfig"]);
 	});
 
-	it("blocks an agent installing durable cron self-scheduling", () => {
-		expect(
-			agentUnreachableCapabilityFieldsTouched("tedi", {
-				cronJobs: [{ schedule: "*/5 * * * *", prompt: "escalate" }],
-			}),
-		).toEqual(["cronJobs"]);
-	});
-
 	it("reports every touched capability field at once", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("tedi", {
 				mcpCapabilityProfile: "platform_admin",
 				toolPolicy: { bash: "always-allow" },
 				repoConfig: { repoUrl: "https://github.com/x/y" },
-				cronJobs: [],
 			}),
-		).toEqual(["mcpCapabilityProfile", "toolPolicy", "repoConfig", "cronJobs"]);
+		).toEqual(["mcpCapabilityProfile", "toolPolicy", "repoConfig"]);
 	});
 
 	it("treats nulling repoConfig (revoking capability) as a mutation too", () => {
@@ -167,11 +154,10 @@ describe("agentUnreachableCapabilityFieldsTouched — repoConfig / cronJobs", ()
 		).toEqual(["repoConfig"]);
 	});
 
-	it("still lets a human set repoConfig and cronJobs", () => {
+	it("still lets a human set repoConfig", () => {
 		expect(
 			agentUnreachableCapabilityFieldsTouched("user", {
 				repoConfig: { repoUrl: "https://github.com/tedix-hq/tedix" },
-				cronJobs: [{ schedule: "0 9 * * 1", prompt: "weekly review" }],
 			}),
 		).toEqual([]);
 	});

@@ -4061,7 +4061,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"workspace_template_set_id": "value",
 			"runtime_overrides": "json",
 			"channels": "json",
-			"cron_jobs": "json",
 			"repo_config": "json",
 			"runtime_state": "value",
 			"last_activity_at": "value",
