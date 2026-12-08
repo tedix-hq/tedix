@@ -3,6 +3,18 @@
 Notes for each CLI release, newest first, collected from `.changeset/` files.
 See [CONTRIBUTING.md](../../CONTRIBUTING.md#releases) for how versions are chosen.
 
+## 0.44.5 (2026-12-08)
+
+### Patch Changes
+
+- Clef and Jev use the organization's routing profile. Set `routeOffer: "all"` to let Clef pick from every eligible route. The default, `shadow`, uses the matching rule's routes and records which route Clef would have picked from the full set.
+- Clef records when it tries an eligible route on routine Work so the nightly routing update can learn from the result. The routing mode and runner policy limit how often Clef does this.
+- A thread-host model can run through each configured provider that offers it. Providers track failures and pause independently, so one provider reaching its limit leaves other providers available. Routing records name the harness, provider instance, and model, even when provider capacity is unknown.
+- If no stronger setting is likely to finish important or critical Work, the runner tries a run with a second agent's check, then tries splitting the Work into smaller items. Both steps skip settings that already failed on the same Work. The runner groups owner requests from the same pass and records the steps it used or skipped.
+- If reassignment is refused, the runner asks Clef for a route on the assigned tool in the same pass. When Clef and Jev return no route, the runner tries stronger eligible settings and waits longer between retries if no route is available. Browser Work requires a browser-capable route.
+- Runners post one routing hold note per Work revision, even when several runners hit the same hold. `tedix work comment` accepts `--idempotency-key <key>` so repeated writes can reuse the first comment.
+- Each Attempt links to the Clef or Jev decision that selected its route.
+
 ## 0.44.4 (2026-12-08)
 
 ### Patch Changes
