@@ -4271,6 +4271,96 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"workProposalTriage": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"enabled": {
+												"type": "boolean"
+											},
+											"confidence": {
+												"type": "number",
+												"minimum": 0.5,
+												"maximum": 1
+											},
+											"autoStartRisks": {
+												"maxItems": 2,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": ["low", "medium"]
+												}
+											},
+											"workKinds": {
+												"maxItems": 13,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": [
+														"coding",
+														"research",
+														"document",
+														"design",
+														"browser",
+														"operations",
+														"communication",
+														"outbound",
+														"finance",
+														"legal",
+														"stewardship",
+														"incident",
+														"other"
+													]
+												}
+											},
+											"duplicateSimilarity": {
+												"type": "number",
+												"minimum": 0.8,
+												"maximum": 1
+											},
+											"recentlyLandedDays": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 90
+											},
+											"digestMinutes": {
+												"type": "integer",
+												"minimum": 2,
+												"maximum": 1440
+											},
+											"maxCostUsd": {
+												"anyOf": [
+													{
+														"type": "number",
+														"minimum": 0,
+														"maximum": 100000
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"maxTokens": {
+												"anyOf": [
+													{
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 100000000
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"autoDispatchCoding": {
 								"description": "Send unassigned coding Work to Auto when accepted. Existing admission rules still apply.",
 								"type": "boolean"
@@ -4767,6 +4857,96 @@
 					"metadata": {
 						"type": "object",
 						"properties": {
+							"workProposalTriage": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"enabled": {
+												"type": "boolean"
+											},
+											"confidence": {
+												"type": "number",
+												"minimum": 0.5,
+												"maximum": 1
+											},
+											"autoStartRisks": {
+												"maxItems": 2,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": ["low", "medium"]
+												}
+											},
+											"workKinds": {
+												"maxItems": 13,
+												"type": "array",
+												"items": {
+													"type": "string",
+													"enum": [
+														"coding",
+														"research",
+														"document",
+														"design",
+														"browser",
+														"operations",
+														"communication",
+														"outbound",
+														"finance",
+														"legal",
+														"stewardship",
+														"incident",
+														"other"
+													]
+												}
+											},
+											"duplicateSimilarity": {
+												"type": "number",
+												"minimum": 0.8,
+												"maximum": 1
+											},
+											"recentlyLandedDays": {
+												"type": "integer",
+												"minimum": 1,
+												"maximum": 90
+											},
+											"digestMinutes": {
+												"type": "integer",
+												"minimum": 2,
+												"maximum": 1440
+											},
+											"maxCostUsd": {
+												"anyOf": [
+													{
+														"type": "number",
+														"minimum": 0,
+														"maximum": 100000
+													},
+													{
+														"type": "null"
+													}
+												]
+											},
+											"maxTokens": {
+												"anyOf": [
+													{
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 100000000
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"additionalProperties": false
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"autoDispatchCoding": {
 								"description": "Send unassigned coding Work to Auto when accepted. Existing admission rules still apply.",
 								"type": "boolean"
@@ -8105,6 +8285,10 @@
 									"decide": {
 										"type": "string",
 										"enum": ["clef", "rules"]
+									},
+									"routeOffer": {
+										"type": "string",
+										"enum": ["rules", "shadow", "all"]
 									},
 									"tools": {
 										"type": "object",
@@ -12016,9 +12200,16 @@
 										]
 									},
 									"model": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 240
+										"anyOf": [
+											{
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 240
+											},
+											{
+												"type": "null"
+											}
+										]
 									},
 									"effort": {
 										"anyOf": [
@@ -12043,6 +12234,10 @@
 									"decider": {
 										"type": "string",
 										"enum": ["Clef", "Jev"]
+									},
+									"explored": {
+										"type": "boolean",
+										"const": true
 									},
 									"reason": {
 										"type": "string",

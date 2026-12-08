@@ -1019,6 +1019,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/acceptTriage": "mcp:work.write",
 	"workItems/decline": "mcp:work.write",
 	"workItems/markDuplicate": "mcp:work.write",
+	"workItems/reverseProposalVerdict": "mcp:work.write",
 	"workItems/snooze": "mcp:work.write",
 	"workItems/listTriage": "mcp:work.read",
 	"workItems/matchRules": "mcp:work.read",

@@ -1,3 +1,4 @@
+import { AgentTurnTriageModelSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
 import type { DbClient } from "@tedix/db/client";
 import { executeJevJudgment } from "./jev-judgment";
@@ -45,13 +46,18 @@ export async function judgeWorkProposal(
 	confidence: number,
 ) {
 	const question = { type: "choice" as const, instructions, criteria };
-	const clef = await clefWorkTriageChoice(context, {
-		orgId,
-		state,
-		question,
-		model: "@cf/cloudflare/clef-flash",
-		surface: SURFACE,
-	});
+	const model = AgentTurnTriageModelSchema.safeParse(
+		REQUEST_FILING_POLICY.choice.model,
+	);
+	const clef = model.success
+		? await clefWorkTriageChoice(context, {
+				orgId,
+				state,
+				question,
+				model: model.data,
+				surface: SURFACE,
+			})
+		: null;
 	const score = clef
 		? Math.min(clef.confidence, clef.probabilities[clef.choice] ?? 0)
 		: 0;
@@ -66,7 +72,6 @@ export async function judgeWorkProposal(
 			context: { organizationId: orgId },
 			state: JSON.stringify(state),
 			questions: { disposition: question },
-			model: REQUEST_FILING_POLICY.choice.model,
 			timeoutMs: REQUEST_FILING_POLICY.choice.timeoutMs,
 			transport: "cloudflare",
 			source: `system:${SURFACE}`,
