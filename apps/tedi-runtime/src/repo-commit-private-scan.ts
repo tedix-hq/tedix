@@ -11,7 +11,7 @@
  * whose tedis may commit to the canonical repository. Rules are read only for
  * that organization and that repository; anything else on the canonical
  * repository is refused. Findings name the path, line and rule, never the
- * matched value.
+ * matched value; a path that itself matches is named by its position.
  */
 
 export interface RepoCommitPrivateScanEnv {
@@ -94,10 +94,14 @@ export function scanRepoCommitPrivateRules(
 				if (rule.pattern.test(line))
 					findings.push(`${label}:${index + 1} [${rule.name}]`);
 	};
-	// The path itself publishes, like a human push's tracked path.
-	for (const change of input.changes) {
-		scan(`path ${change.path}`, change.path);
-		if (change.content !== null) scan(change.path, change.content);
+	// The path itself publishes, like a human push's tracked path. A path that
+	// matches is the value, so its findings name the change's position instead;
+	// refusals reach approval notes and notifications.
+	for (const [index, change] of input.changes.entries()) {
+		const pathMatches = rules.some((rule) => rule.pattern.test(change.path));
+		const label = pathMatches ? `changed file ${index + 1}` : change.path;
+		if (pathMatches) scan(`${label} path`, change.path);
+		if (change.content !== null) scan(label, change.content);
 	}
 	scan("commit message", input.message);
 	return findings.length

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { scanRepoCommitPrivateRules } from "./repo-commit-private-scan";
+import {
+	renderRepoCommitPrivateScanRefusal,
+	scanRepoCommitPrivateRules,
+} from "./repo-commit-private-scan";
 
 const env = {
 	TEDIX_PRIVATE_SCAN_ORG_ID: "org_owner",
@@ -50,6 +53,29 @@ assert.deepEqual(refused, {
 	error: "private_scan_findings",
 	findings: ["a.txt:2 [customer-name]", "a.txt:3 [customer-name]"],
 });
+// A matching path is the value too: refer to it by position, never by name.
+const matchedPath = scanRepoCommitPrivateRules(env, {
+	...commit("org_owner", "globex"),
+	changes: [
+		{ path: "a.txt", content: "clean" },
+		{ path: "docs/Globex.md", content: "line\nglobex" },
+	],
+});
+assert.deepEqual(matchedPath, {
+	ok: false,
+	error: "private_scan_findings",
+	findings: [
+		"changed file 2 path:1 [customer-name]",
+		"changed file 2:2 [customer-name]",
+	],
+});
+assert.ok(
+	!renderRepoCommitPrivateScanRefusal(
+		matchedPath as Extract<typeof matchedPath, { ok: false }>,
+	)
+		.toLowerCase()
+		.includes("globex"),
+);
 assert.deepEqual(scanRepoCommitPrivateRules(env, commit("org_owner")), {
 	ok: true,
 	applied: true,
