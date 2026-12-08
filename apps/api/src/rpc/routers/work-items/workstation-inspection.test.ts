@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
 	findPending: vi.fn(),
 	getInspection: vi.fn(),
 	requestInspection: vi.fn(),
+	identity: vi.fn(),
+}));
+vi.mock("./factory-lifecycle", () => ({
+	resolveAttemptIdentity: mocks.identity,
 }));
 
 vi.mock("./policy-helpers", async (original) => ({
@@ -35,7 +39,10 @@ vi.mock("@tedix/db/queries/work-items/attempt-inspections", () => ({
 	requestWorkAttemptInspection: mocks.requestInspection,
 }));
 
-import { inspectAttemptRepository } from "./workstation-inspection";
+import {
+	inspectAttemptRepository,
+	probeAttemptChanges,
+} from "./workstation-inspection";
 
 const validResult = {
 	baselineSha: "a".repeat(40),
@@ -349,6 +356,86 @@ describe("lane repository inspection", () => {
 		});
 		await expect(inspectAttemptRepository(args())).rejects.toThrow(
 			"Invalid repository inspection response",
+		);
+	});
+});
+
+describe("Check probe of live Changes delivery", () => {
+	const probeArgs = () =>
+		({
+			input: {
+				id: "11111111-1111-4111-8111-111111111111",
+				attemptId: "22222222-2222-4222-8222-222222222222",
+				checkWorkItemId: "33333333-3333-4333-8333-333333333333",
+				checkAttemptId: "44444444-4444-4444-8444-444444444444",
+			},
+			context: { db: "db", env: {} },
+		}) as never;
+
+	beforeEach(() => {
+		mocks.access
+			.mockReset()
+			.mockResolvedValue({ id: "work-1", orgId: "org-1" });
+		mocks.recorded.mockReset().mockResolvedValue(null);
+		mocks.findPending.mockReset().mockResolvedValue(null);
+		mocks.identity.mockReset().mockResolvedValue({
+			executor: { type: "external_agent", id: "check-agent", sessionId: "s-c" },
+			external: null,
+		});
+		mocks.attempt.mockReset().mockResolvedValue({
+			id: "attempt-1",
+			executorType: "external_agent",
+			executorId: "lane-agent",
+			executorSessionId: "s-lane",
+		});
+		const row = {
+			id: "insp-1",
+			status: "reported",
+			createdAt: new Date().toISOString(),
+			reportedAt: new Date(Date.now() + 2_000).toISOString(),
+			expiresAt: new Date(Date.now() + 60_000).toISOString(),
+			resultJson: {
+				...validResult,
+				files: [
+					{
+						path: "secret/path.ts",
+						status: "modified",
+						rawStatus: "M",
+						untracked: false,
+					},
+				],
+				entryCount: 1,
+			},
+		};
+		mocks.requestInspection.mockReset().mockResolvedValue(row);
+		mocks.getInspection.mockReset().mockResolvedValue(row);
+	});
+
+	it("returns counts and timing without paths or hashes", async () => {
+		const out = await probeAttemptChanges(probeArgs());
+		expect(out).toMatchObject({ delivered: true, entryCount: 1 });
+		expect(JSON.stringify(out)).not.toContain("secret/path.ts");
+		expect(JSON.stringify(out)).not.toContain("a".repeat(40));
+	});
+
+	it("refuses a session probing its own Attempt and non-agent callers", async () => {
+		mocks.identity.mockResolvedValueOnce({
+			executor: {
+				type: "external_agent",
+				id: "lane-agent",
+				sessionId: "s-lane",
+			},
+			external: null,
+		});
+		await expect(probeAttemptChanges(probeArgs())).rejects.toThrow(
+			/own Attempt/,
+		);
+		mocks.identity.mockResolvedValueOnce({
+			executor: { type: "human", id: "u" },
+			external: null,
+		});
+		await expect(probeAttemptChanges(probeArgs())).rejects.toThrow(
+			/external-agent Check/,
 		);
 	});
 });

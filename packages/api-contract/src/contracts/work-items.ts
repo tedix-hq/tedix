@@ -1864,6 +1864,38 @@ export const workItemsContract = oc
 			)
 			.output(RepositoryInspectionResultSchema),
 
+		probeAttemptChanges: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/changes/probe",
+				summary: "Probe live Changes delivery on a lane Attempt",
+				description:
+					"For an independently admitted external-agent Check holding its own live Attempt. Runs one status claim against the target lane Attempt and returns only counts and timings: no file paths, hashes, diffs or file content. Raw inspection stays owner/admin only.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					attemptId: z.uuid(),
+					checkWorkItemId: z.uuid(),
+					checkAttemptId: z.uuid(),
+				}),
+			)
+			.output(
+				z.object({
+					delivered: z.literal(true),
+					attemptId: z.uuid(),
+					harness: z.string().nullable(),
+					entryCount: z.number().int().nonnegative(),
+					truncated: z.boolean(),
+					timedOut: z.boolean(),
+					exitCode: z.number().int(),
+					requestedAt: z.string(),
+					reportedAt: z.string(),
+					turnaroundMs: z.number().int().nonnegative().nullable(),
+					reusedPriorAnswer: z.boolean(),
+				}),
+			),
+
 		reportAttemptRepositoryInspection: oc
 			.route({
 				method: "POST",

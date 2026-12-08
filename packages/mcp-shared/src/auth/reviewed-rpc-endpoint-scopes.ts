@@ -1029,6 +1029,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/inspectAttemptRepository": "mcp:work.read",
 	"workItems/openAttemptWorkstationPreview": "mcp:work.read",
 	"workItems/revokeAttemptWorkstationPreview": "mcp:work.write",
+	"workItems/probeAttemptChanges": "mcp:work.read",
 	"workItems/reportAttemptRepositoryInspection": "mcp:work.write",
 	"workItems/reviewAttemptRepository": "mcp:work.read",
 	"workItems/getAttemptOutcomeSummary": "mcp:work.read",

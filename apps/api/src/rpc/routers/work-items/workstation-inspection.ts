@@ -105,7 +105,7 @@ function sleep(ms: number) {
  * repository the Work Item pins, and re-verified before the stored observation
  * is returned, so a stale or replaced Attempt can never serve a response.
  */
-async function inspectLaneRepository({
+async function awaitLaneInspection({
 	input,
 	context,
 	workItem,
@@ -181,7 +181,7 @@ async function inspectLaneRepository({
 				attemptId: attempt.id,
 				...attemptSessionBinding(attempt),
 			}).catch(rethrowWorkItemWriteError);
-			return parsed.data;
+			return { result: parsed.data, row, startedAt: at };
 		}
 		if (!row || row.expiresAt <= new Date().toISOString())
 			throw createError(
@@ -201,6 +201,12 @@ async function inspectLaneRepository({
 			);
 		await sleep(LANE_INSPECTION_POLL_MS);
 	}
+}
+
+async function inspectLaneRepository(
+	args: Parameters<typeof awaitLaneInspection>[0],
+) {
+	return (await awaitLaneInspection(args)).result;
 }
 
 export async function inspectAttemptRepository({
@@ -353,3 +359,106 @@ export const reportAttemptRepositoryInspectionProcedure =
 			return { accepted: true };
 		},
 	);
+
+type ProbeHandlerArgs = Parameters<
+	Parameters<typeof authOs.probeAttemptChanges.handler>[0]
+>[0];
+
+/**
+ * Bounded Check probe: proves a live external-agent Attempt delivers Changes
+ * claims and how long the runner took, without exposing repository content.
+ * The caller must be an independently admitted external agent holding its own
+ * live Attempt (the Check's), never the probed Attempt's own session. Only the
+ * `status` operation runs, and the answer is reduced to counts and timings:
+ * no paths, hashes, diffs or file bytes leave this handler. Raw inspection
+ * stays with owner/admin principals holding secrets:manage.
+ */
+export async function probeAttemptChanges({
+	input,
+	context,
+}: ProbeHandlerArgs) {
+	const workItem = await assertWorkItemAccess(context, input.id);
+	const { executor, external } = await resolveAttemptIdentity(
+		context,
+		workItem.orgId,
+	);
+	if (executor.type !== "external_agent" || !executor.sessionId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Changes probing requires a verified external-agent Check identity",
+		);
+	await getAuthoritativeWorkItemAttempt(context.db, {
+		orgId: workItem.orgId,
+		workItemId: input.checkWorkItemId,
+		attemptId: input.checkAttemptId,
+		executor: { type: "external_agent", id: executor.id },
+		sessionId: executor.sessionId,
+		externalSessionKey: external?.externalSessionKey ?? undefined,
+	}).catch(rethrowWorkItemWriteError);
+	const scope = {
+		orgId: workItem.orgId,
+		workItemId: workItem.id,
+		attemptId: input.attemptId,
+	};
+	const recorded = await getRecordedWorkItemAttempt(context.db, scope);
+	const attempt = await getAuthoritativeWorkItemAttempt(context.db, {
+		...scope,
+		...(recorded ? attemptSessionBinding(recorded) : {}),
+	}).catch(rethrowWorkItemWriteError);
+	if (attempt.executorType !== "external_agent")
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Only lane (external-agent) Attempts can be probed",
+		);
+	if (
+		attempt.executorId === executor.id &&
+		attempt.executorSessionId === executor.sessionId
+	)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"A session cannot probe its own Attempt",
+		);
+	const calledAt = Date.now();
+	const { result, row } = await awaitLaneInspection({
+		input: {
+			operation: "status" as const,
+			id: workItem.id,
+			attemptId: attempt.id,
+		},
+		context,
+		workItem,
+		attempt,
+	});
+	const requestedAt = Date.parse(row.createdAt);
+	const reportedAt = row.reportedAt ? Date.parse(row.reportedAt) : NaN;
+	return {
+		delivered: true as const,
+		attemptId: attempt.id,
+		harness:
+			isRecord(attempt.metadata) && typeof attempt.metadata.harness === "string"
+				? attempt.metadata.harness
+				: null,
+		entryCount: result.entryCount ?? result.files?.length ?? 0,
+		truncated: result.truncated,
+		timedOut: result.timedOut,
+		exitCode: result.exitCode,
+		requestedAt: row.createdAt,
+		reportedAt: row.reportedAt ?? result.observedAt,
+		turnaroundMs: Number.isFinite(reportedAt - requestedAt)
+			? Math.max(0, reportedAt - requestedAt)
+			: null,
+		reusedPriorAnswer: requestedAt < calledAt - 1_000,
+	};
+}
+
+export const probeAttemptChangesProcedure = authOs.probeAttemptChanges
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only a verified external-agent Check holding its own live Attempt may probe; the handler verifies that Attempt and the target's organization, and returns no repository content",
+			},
+			"mcp:work.read",
+		),
+	)
+	.handler(probeAttemptChanges);

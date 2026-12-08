@@ -105,6 +105,7 @@ import {
 } from "./work-items/cases";
 import {
 	inspectAttemptRepositoryProcedure,
+	probeAttemptChangesProcedure,
 	reportAttemptRepositoryInspectionProcedure,
 } from "./work-items/workstation-inspection";
 import {
@@ -207,6 +208,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	settleAttempt: settleAttemptProcedure,
 	listAttempts: listAttemptsProcedure,
 	inspectAttemptRepository: inspectAttemptRepositoryProcedure,
+	probeAttemptChanges: probeAttemptChangesProcedure,
 	reportAttemptRepositoryInspection: reportAttemptRepositoryInspectionProcedure,
 	openAttemptWorkstationPreview: openAttemptWorkstationPreviewProcedure,
 	revokeAttemptWorkstationPreview: revokeAttemptWorkstationPreviewProcedure,
