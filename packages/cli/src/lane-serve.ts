@@ -3064,6 +3064,26 @@ export async function cleanupLaneWorktree(
 const LANE_WORKTREE_LOCK_REASON =
 	"Tedix dispatcher checkout: removed by the dispatcher after it collects proof";
 
+/**
+ * A lane worker that deletes its checkout folder leaves a registration the
+ * run sweep never revisits, and the dispatcher's lock keeps `worktree prune`
+ * from dropping it. Release our lock on every registration whose folder is
+ * gone, then prune. Call it inside `withLaneWorktreeLock`.
+ */
+async function pruneLaneWorktrees(source: string): Promise<void> {
+	const orphaned = (
+		await gitOutput(source, ["worktree", "list", "--porcelain", "-z"])
+	)
+		.split("\0\0")
+		.map((entry) => entry.split("\0"))
+		.filter((lines) => lines.includes(`locked ${LANE_WORKTREE_LOCK_REASON}`))
+		.map((lines) => lines[0]?.slice("worktree ".length) ?? "")
+		.filter((path) => path && !existsSync(path));
+	for (const path of orphaned)
+		await gitSucceeds(source, ["worktree", "unlock", path]);
+	await gitOutput(source, ["worktree", "prune"]);
+}
+
 function lockLaneWorktreeArgs(destination: string): string[] {
 	return [
 		"worktree",
@@ -3321,9 +3341,7 @@ export async function provisionLaneWorktree(
 			await gitOutput(source, ["merge", "--ff-only", fetched]);
 		return fetched;
 	});
-	await withLaneWorktreeLock(source, () =>
-		gitOutput(source, ["worktree", "prune"]),
-	);
+	await withLaneWorktreeLock(source, () => pruneLaneWorktrees(source));
 	const registered = new Set(
 		(await gitOutput(source, ["worktree", "list", "--porcelain", "-z"]))
 			.split("\0")

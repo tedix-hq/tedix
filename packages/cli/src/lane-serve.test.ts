@@ -12546,6 +12546,19 @@ it.each(["dirty", "unlanded"])(
 	30_000,
 );
 
+it("drops a locked registration whose folder a worker deleted, keeping other locks", async () => {
+	const { root, repo, git } = gitFixture(true);
+	const leaked = await provisionLaneWorktree(repo, join(root, "leaked"));
+	rmSync(leaked, { recursive: true, force: true });
+	const foreign = join(root, "foreign");
+	git(["worktree", "add", "--detach", "--lock", "--reason", "mine", foreign]);
+	rmSync(foreign, { recursive: true, force: true });
+	await provisionLaneWorktree(repo, join(root, "next"));
+	const listed = git(["worktree", "list", "--porcelain"]);
+	expect(listed).not.toContain(leaked);
+	expect(listed).toContain(foreign);
+}, 30_000);
+
 it("does not cut a stale run when origin cannot be fetched", async () => {
 	const { root, repo, git } = gitFixture(true);
 	git(["remote", "set-url", "origin", join(root, "missing.git")]);
