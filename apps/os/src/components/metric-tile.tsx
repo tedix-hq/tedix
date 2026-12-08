@@ -12,8 +12,8 @@ import {
  * The one honest metric tile.
  *
  * Renders the shared `MetricTile` contract (`@tedix/api-contract`) into a Kumo
- * `MetricItem`. A measured tile always carries its `window · source` caption in
- * the provenance slot — the contract cannot express a value without both, and
+ * `MetricItem`. A measured tile displays its `window · source` caption or
+ * references a caption shared by its group. The contract requires both, and
  * the runtime `safeParse` re-checks tiles that arrive from outside the type
  * system, so an invalid tile degrades to "Not measured" and can never render a
  * bare value. An `empty` tile renders its stated reason plus an optional
@@ -27,6 +27,7 @@ type MetricTileProps = Omit<
 	"children" | "description" | "label" | "value"
 > & {
 	tile: MetricTileData;
+	sharedProvenanceId?: string;
 };
 
 /** The label a malformed tile can still honestly show, when it has one. */
@@ -43,7 +44,11 @@ function fallbackLabel(tile: unknown): string {
 	return "Metric";
 }
 
-export function MetricTile({ tile, ...props }: MetricTileProps) {
+export function MetricTile({
+	tile,
+	sharedProvenanceId,
+	...props
+}: MetricTileProps) {
 	const parsed = MetricTileSchema.safeParse(tile);
 	if (!parsed.success) {
 		return (
@@ -81,15 +86,20 @@ export function MetricTile({ tile, ...props }: MetricTileProps) {
 				data.href ? <Link href={data.href}>{data.value}</Link> : data.value
 			}
 			description={
-				<>
-					{data.qualifier ? (
-						<span className="block">{data.qualifier}</span>
-					) : null}
-					<span className="block" data-slot="metric-provenance">
-						{data.window} · {data.source}
-					</span>
-				</>
+				sharedProvenanceId ? (
+					data.qualifier
+				) : (
+					<>
+						{data.qualifier ? (
+							<span className="block">{data.qualifier}</span>
+						) : null}
+						<span className="block" data-slot="metric-provenance">
+							{data.window} · {data.source}
+						</span>
+					</>
+				)
 			}
+			aria-describedby={sharedProvenanceId}
 			{...props}
 		/>
 	);

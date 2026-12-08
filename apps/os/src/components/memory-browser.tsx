@@ -399,13 +399,13 @@ export function MemoryBrowser({
 	);
 	const description =
 		search.tab === "stale"
-			? "Not accessed in 60 days. Only memories you can access are listed."
+			? "Review memories you can access that haven't been used in 60 days. Open a row to check its sources."
 			: search.tab === "contradictions"
 				? "Memories with a contradiction link. One memory may have several links."
 				: search.tab === "gaps"
 					? "Questions with missing evidence. Only memories you can access are listed."
 					: factView
-						? "Observations and evidence you can access."
+						? "Current facts you can access. The overview counts all unarchived facts across the organization."
 						: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and evidence.`;
 	return (
 		<section className="grid min-w-0 gap-4" aria-label="Memory browser">
@@ -540,7 +540,9 @@ export function MemoryBrowser({
 								<EmptyDescription>
 									{hasFilters
 										? "Try another search or clear the filters."
-										: "Memories appear here as your tedis learn."}
+										: search.tab === "stale"
+											? "There are no stale memories you can access."
+											: "Memories appear here as your tedis learn."}
 								</EmptyDescription>
 							</EmptyHeader>
 						</Empty>

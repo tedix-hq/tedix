@@ -78,7 +78,7 @@ beforeEach(() => {
 });
 
 describe("Memory overview", () => {
-	it("renders all eight measured figures with plain labels and provenance", () => {
+	it("renders all eight tiles with shared provenance", () => {
 		const root = overview();
 		expect(root.querySelectorAll("dt")).toHaveLength(8);
 		expect(
@@ -93,14 +93,23 @@ describe("Memory overview", () => {
 		expect(
 			root.querySelector('[data-vital="curiosity"]')?.textContent,
 		).toContain("3 queued · 1 exploring");
+		const captions = root.querySelectorAll('[data-slot="metric-provenance"]');
+		expect(captions).toHaveLength(1);
+		expect(captions[0]?.textContent).toBe(
+			"Now · Memory health across the organization",
+		);
 		expect(
-			root.querySelectorAll('[data-slot="metric-provenance"]'),
-		).toHaveLength(8);
-		expect(root.textContent).toContain("now · memory health");
+			[...root.querySelectorAll("[data-vital]")].every(
+				(tile) => tile.getAttribute("aria-describedby") === captions[0]?.id,
+			),
+		).toBe(true);
 	});
 
 	it("keeps every actionable metric linked to the existing browser tab", () => {
-		const root = overview();
+		const root = overview({ ...baseHealth, staleFacts: 23_623 });
+		expect(root.querySelector('a[href="/brain?tab=stale"]')?.textContent).toBe(
+			"Review up to 20",
+		);
 		expect(
 			[...root.querySelectorAll("a")].map((a) => a.getAttribute("href")),
 		).toEqual([

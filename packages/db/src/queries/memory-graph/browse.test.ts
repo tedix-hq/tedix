@@ -111,7 +111,7 @@ describe("memory browser D1 reads", () => {
 		).toEqual(["source"]);
 	});
 
-	it("keeps observation history out of the current view and returns full text", async () => {
+	it("shows current accessible facts, including ones without consolidation metadata", async () => {
 		const { insert, read } = await setup();
 		const content = "Long observation evidence ".repeat(150);
 		await insert("current", {
@@ -123,12 +123,30 @@ describe("memory browser D1 reads", () => {
 			source: "consolidation://observation",
 			metadata: { consolidation: { isHistory: true } },
 		});
+		await insert("learned");
+		await insert("expired", { validTo: "2026-01-01" });
+		await insert("private", { visibility: "private", tediId: "peer" });
 		await insert("gap", { factType: "gap" });
-		expect(
-			(await read({ view: "observations" })).facts.map((f) => f.content),
-		).toEqual([content]);
+		const facts = (await read({ view: "observations" })).facts;
+		expect(facts.map((f) => f.id)).toEqual(["current", "learned"]);
+		expect(facts[0]?.content).toBe(content);
 		expect((await read({ view: "gaps" })).facts.map((f) => f.id)).toEqual([
 			"gap",
 		]);
+	});
+
+	it("filters proof facts and their summaries before paginating", async () => {
+		const { insert, read } = await setup();
+		const key = "fictional:orchard-memory-proof-20261018";
+		await insert("a-proof", { topicKey: key });
+		await insert("b-proof-summary", {
+			metadata: { consolidation: { entityKey: key, isHistory: false } },
+		});
+		await insert("real");
+		for (const view of ["observations", "stale"] as const) {
+			const { facts, nextOffset } = await read({ view, limit: 1 });
+			expect(facts.map((f) => f.id)).toEqual(["real"]);
+			expect(nextOffset).toBeNull();
+		}
 	});
 });

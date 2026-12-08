@@ -1,5 +1,6 @@
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useId } from "react";
 import type { MemoryHealth } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryBrowser } from "./memory-browser";
 import { LoadError } from "@/components/kumo/alert";
@@ -12,7 +13,7 @@ import {
 	PageHeading,
 	PageTitle,
 } from "@/components/kumo/page";
-import type { TextTone } from "@/components/kumo/text";
+import { Text, type TextTone } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { MetricTile } from "@/components/metric-tile";
 import {
@@ -20,6 +21,7 @@ import {
 	formatRatioPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { MEMORY_PAGE_SIZE } from "@/lib/memory-browser";
 import { getOsSurface } from "@/lib/os-navigation";
 import { memoryHealthQueryOptions } from "@/lib/os-query-options";
 
@@ -33,6 +35,8 @@ type MemoryVital = {
 
 export function MemoryVitals({ health }: { health: MemoryHealth }) {
 	useOsFormattingPreferences();
+	const provenanceId = useId();
+	const reviewSize = Math.min(health.staleFacts, MEMORY_PAGE_SIZE);
 	const vitals: MemoryVital[] = [
 		{
 			id: "active-facts",
@@ -59,9 +63,11 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 		{
 			id: "stale-facts",
 			label: "Needs you",
-			value: formatCount(health.staleFacts),
-			href: "/brain?tab=stale",
-			tone: health.staleFacts > 0 ? "warning" : "strong",
+			value: reviewSize
+				? `Review up to ${formatCount(reviewSize)}`
+				: "No stale facts",
+			href: reviewSize ? "/brain?tab=stale" : undefined,
+			tone: reviewSize ? "warning" : "strong",
 		},
 		{
 			id: "contradictions",
@@ -78,23 +84,35 @@ export function MemoryVitals({ health }: { health: MemoryHealth }) {
 		},
 	];
 	return (
-		<MetricGrid aria-label="Memory overview" columns={4}>
-			{vitals.map((vital) => (
-				<MetricTile
-					key={vital.id}
-					data-vital={vital.id}
-					tile={{
-						state: "measured",
-						window: "now",
-						source: "memory health",
-						label: vital.label,
-						value: vital.value,
-						href: vital.href,
-					}}
-					valueTone={vital.tone}
-				/>
-			))}
-		</MetricGrid>
+		<div className="grid gap-2">
+			<Text
+				id={provenanceId}
+				role="caption"
+				tone="secondary"
+				className="m-0"
+				data-slot="metric-provenance"
+			>
+				Now · Memory health across the organization
+			</Text>
+			<MetricGrid aria-label="Memory overview" columns={4}>
+				{vitals.map((vital) => (
+					<MetricTile
+						key={vital.id}
+						data-vital={vital.id}
+						sharedProvenanceId={provenanceId}
+						tile={{
+							state: "measured",
+							window: "now",
+							source: "memory health",
+							label: vital.label,
+							value: vital.value,
+							href: vital.href,
+						}}
+						valueTone={vital.tone}
+					/>
+				))}
+			</MetricGrid>
+		</div>
 	);
 }
 

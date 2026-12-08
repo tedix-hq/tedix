@@ -16,6 +16,9 @@ interface BrowseMemoryParams extends TenantScope {
 	offset: number;
 }
 
+// The original live memory smoke test used this key on facts and their summaries.
+const LEGACY_PROOF_KEY = "fictional:orchard-memory-proof-20261018";
+
 export async function browseMemory(
 	db: DbQueryClient,
 	input: BrowseMemoryParams,
@@ -29,6 +32,8 @@ export async function browseMemory(
 	const filters = [
 		eq(memoryFacts.organizationId, input.organizationId),
 		visible,
+		sql`coalesce(${memoryFacts.topicKey}, '') <> ${LEGACY_PROOF_KEY}`,
+		sql`coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "entityKey"])}, '') <> ${LEGACY_PROOF_KEY}`,
 	];
 	if (input.view === "stale") {
 		// Keep the same age boundary as memory health, independent of review status.
@@ -52,8 +57,8 @@ export async function browseMemory(
 		if (input.view === "gaps") filters.push(eq(memoryFacts.factType, "gap"));
 		else
 			filters.push(
-				sql`${memoryFacts.source} IN ('consolidation://observation', 'consolidation://standing_summary')`,
-				sql`${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")} = ${booleanValue(db, false)}`,
+				sql`${memoryFacts.factType} <> 'gap'`,
+				sql`coalesce(${jsonRead(db, memoryFacts.metadata, ["consolidation", "isHistory"], "boolean")}, ${booleanValue(db, false)}) = ${booleanValue(db, false)}`,
 			);
 	}
 	if (input.search?.trim())

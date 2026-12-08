@@ -8,6 +8,7 @@ import {
 } from "@tedix/api-contract/schemas/memory-browser";
 import { ListAgentLessonsResultSchema } from "@tedix/api-contract/schemas/agent-session-lessons";
 import { RationaleRecordSchema } from "@tedix/api-contract/schemas/rationale-records";
+import { MEMORY_HEALTH } from "../dev/local-fixtures/memory";
 
 // Journey: someone browses what the organization's agents remember in Memory
 // (/brain). On a phone (WebKit) the page fits with 44px targets, a memory's
@@ -194,6 +195,13 @@ async function fixture(page: Page, receipt: Receipt) {
 		}
 		const endpoint = url.pathname.replace("/api/rpc/", "");
 		const json = (value: unknown) => route.fulfill({ json: { json: value } });
+		if (endpoint === "memoryGraph/health")
+			return json({
+				...MEMORY_HEALTH,
+				totalFacts: 34_442 + MEMORY_HEALTH.archivedFacts,
+				activeFacts: 34_442,
+				staleFacts: 23_623,
+			});
 		if (endpoint === "memoryGraph/browse") {
 			const input = MemoryBrowseInputSchema.parse(
 				route.request().method() === "GET"
@@ -378,6 +386,30 @@ try {
 					if (scenario === "layout") {
 						await geometry(page, receipt, viewport.width < 600);
 					} else if (scenario === "browse") {
+						await shown(
+							memory(page).getByText(/overview counts all unarchived facts/),
+						);
+						assert.equal(
+							await page.locator('[data-slot="metric-provenance"]').count(),
+							1,
+						);
+						await page
+							.getByRole("link", { name: "Review up to 20", exact: true })
+							.click();
+						await shown(
+							memory(page).getByText(/Open a row to check its sources/),
+						);
+						await pageCount(page, 1, 20);
+						assert(
+							control.inputs.some(
+								(input) => input.view === "stale" && input.offset === 0,
+							),
+						);
+						await capture(page, receipt, "review");
+						await memory(page)
+							.getByRole("tab", { name: "What we know", exact: true })
+							.click();
+						await pageCount(page, 1, 20);
 						assert(
 							await memory(page)
 								.getByRole("button", { name: "Previous page", exact: true })
