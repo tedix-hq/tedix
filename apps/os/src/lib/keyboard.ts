@@ -36,6 +36,22 @@ export function isTypingEvent(
 	);
 }
 
+const SHORTCUT_OVERLAYS =
+	"[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [aria-modal=true], dialog[open], :popover-open";
+
+/** Leave page shortcuts inactive while an editable control or overlay owns the keys. */
+export function shouldIgnorePageShortcut(event: KeyboardEvent): boolean {
+	if (event.defaultPrevented || isTypingEvent(event)) return true;
+	return Array.from(document.querySelectorAll(SHORTCUT_OVERLAYS)).some(
+		(overlay) =>
+			!overlay.closest(
+				"[data-closed], [hidden], [inert], [aria-hidden=true]",
+			) &&
+			overlay.getClientRects().length > 0 &&
+			getComputedStyle(overlay).visibility === "visible",
+	);
+}
+
 /**
  * True on a phone or tablet whose only keyboard is on screen. There Return
  * adds a line and the Send button sends, as in other AI chats: an on-screen

@@ -57,7 +57,7 @@ import {
 } from "@/components/kumo/select";
 import { Combobox } from "@/components/kumo/combobox";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
-import { isTypingEvent } from "@/lib/keyboard";
+import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 
 const RAIL_SECTIONS = [
 	"why",
@@ -129,17 +129,13 @@ export function DecisionContextRail({
 	useEffect(() => {
 		const shortcut = (event: KeyboardEvent) => {
 			if (
-				event.defaultPrevented ||
 				shortcutsOpen ||
-				(surface === "feed" && event.key === "?")
-			)
-				return;
-			if (
+				(surface === "feed" && event.key === "?") ||
 				(event.key.toLowerCase() !== "i" && event.key !== "?") ||
 				event.metaKey ||
 				event.ctrlKey ||
 				event.altKey ||
-				isTypingEvent(event)
+				shouldIgnorePageShortcut(event)
 			)
 				return;
 			event.preventDefault();

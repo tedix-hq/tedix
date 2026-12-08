@@ -94,6 +94,7 @@ import {
 	osTimeZone,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 import { relativeTime, absoluteTime } from "@/lib/time";
 import { useMoreBelow } from "@/lib/use-more-below";
 import { OS_COPY, decisionText } from "@/shared/os-copy";
@@ -1029,13 +1030,13 @@ export function WorkDecisionCard({
 			}}
 			onKeyDown={(event) => {
 				if (
-					(event.target as HTMLElement).closest(
-						"input, textarea, button, a, summary, [contenteditable=true]",
-					) ||
 					event.metaKey ||
 					event.ctrlKey ||
 					event.altKey ||
-					confirmation
+					confirmation ||
+					(event.target instanceof Element &&
+						event.target.closest("button, a, summary")) ||
+					shouldIgnorePageShortcut(event.nativeEvent)
 				)
 					return;
 				if (

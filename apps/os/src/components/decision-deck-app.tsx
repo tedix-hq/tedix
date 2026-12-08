@@ -57,7 +57,7 @@ import {
 	useState,
 } from "react";
 import { useWorkspacePresence } from "@/lib/workspace-presence";
-import { isTypingEvent } from "@/lib/keyboard";
+import { shouldIgnorePageShortcut } from "@/lib/keyboard";
 import { type DecisionDeckConfig } from "@tedix/api-contract/schemas/os-decision-deck";
 import { DecisionAttentionContext } from "@/components/decision-attention-context";
 import { DecisionEnvelopeCard } from "@/components/decision-envelope-card";
@@ -308,16 +308,14 @@ function DecisionDeckContent({
 		const page = (event: KeyboardEvent) => {
 			if (
 				(event.key !== "ArrowRight" && event.key !== "ArrowLeft") ||
-				event.defaultPrevented ||
 				event.metaKey ||
 				event.ctrlKey ||
 				event.altKey ||
 				event.shiftKey ||
 				!keyPaging.current.active ||
-				isTypingEvent(event) ||
 				(event.target instanceof Element &&
 					event.target.closest(ARROW_OWNERS)) ||
-				document.querySelector("[aria-modal=true]")
+				shouldIgnorePageShortcut(event)
 			)
 				return;
 			event.preventDefault();
