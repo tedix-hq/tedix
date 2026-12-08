@@ -2253,7 +2253,7 @@ export const CreateWorkItemInputSchema = z
 		workKind: WorkItemKindSchema.default("other"),
 		riskLevel: WorkItemRiskLevelSchema.default("medium"),
 		reviewPolicy: WorkItemReviewPolicySchema.optional().describe(
-			"Post-hand-in policy. Defaults to none for low risk, check for medium risk, and approval for high or critical risk.",
+			"Post-hand-in policy. Defaults to none for low and medium risk, which complete when they land and are checked later by the production verification pass, and approval for high or critical risk. Set check only when this Work must wait for an independent check before it completes.",
 		),
 		approvalReviewerId: z
 			.string()
