@@ -61,7 +61,7 @@ import {
 import { WorkApprovalsPage } from "./work-approvals-page";
 import { LimitHolders } from "./computer-limits-page";
 import { BudgetScopeLink } from "./usage-budgets";
-import { computerLimitsSearch } from "@/lib/work-route-search";
+import { sidebarAppSearch } from "@/lib/work-route-search";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
 /** The questions list behind a test route whose URL carries its view. */
@@ -1029,16 +1029,16 @@ describe("scheduler truncation warnings", () => {
 
 describe("Work request and shared limit navigation", () => {
 	it("opens all shared limits by default and keeps the full filter and exact-limit journeys", () => {
-		expect(computerLimitsSearch({})).toEqual({
+		expect(sidebarAppSearch({})).toEqual({
 			resourceKey: undefined,
 			full: undefined,
 		});
-		expect(computerLimitsSearch({ full: "false" }).full).toBeUndefined();
+		expect(sidebarAppSearch({ full: "false" }).full).toBeUndefined();
 		expect(
-			computerLimitsSearch({ resourceKey: "release:os", full: "true" }),
+			sidebarAppSearch({ resourceKey: "release:os", full: "true" }),
 		).toEqual({ resourceKey: "release:os", full: true });
 		expect(
-			computerLimitsSearch({ resourceKey: "x".repeat(301) }).resourceKey,
+			sidebarAppSearch({ resourceKey: "x".repeat(301) }).resourceKey,
 		).toBeUndefined();
 	});
 

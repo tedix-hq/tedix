@@ -134,8 +134,7 @@ export const prefetchWorkApprovalsRoute = demandLoaded(
 	"prefetchWorkApprovalsRoute",
 );
 
-export const prefetchComputersRoute = demandLoaded("prefetchComputersRoute");
-export const prefetchUsageRoute = demandLoaded("prefetchUsageRoute");
+export const prefetchSidebarAppRoute = demandLoaded("prefetchSidebarAppRoute");
 export const prefetchCatalogRoute = demandLoaded("prefetchCatalogRoute");
 export const prefetchCatalogDetailRoute = demandLoaded(
 	"prefetchCatalogDetailRoute",

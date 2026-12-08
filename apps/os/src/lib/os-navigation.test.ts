@@ -55,9 +55,9 @@ describe("Tedix OS tenant routing", () => {
 	});
 });
 
-/** A route with an optional segment serves one page per accepted value. */
+/** A route with parameter segments serves one page per accepted value. */
 const OPTIONAL_SEGMENT_PAGES: Record<string, string[]> = {
-	"/computers/{-$section}": ["/computers", "/computers/limits"],
+	"/$page/{-$section}": ["/computers", "/computers/limits", "/usage"],
 };
 
 const routePaths = [

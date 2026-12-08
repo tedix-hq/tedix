@@ -134,6 +134,12 @@ export function isStaleRunnerReport(
 	);
 }
 
+/** Tasks a lane reports running; its list names at most three of them. */
+export function laneTaskCount(lane: DispatcherHealthReport): number {
+	const activity = lane.duty?.activity;
+	return Math.max(activity?.currentCount ?? 0, activity?.current.length ?? 0);
+}
+
 export function runnerStatus(
 	lane: DispatcherHealthReport,
 	now: number,
@@ -167,11 +173,7 @@ export function runnerStatus(
 		return { kind: "stale", label: "Not reporting", variant: "warning" };
 	}
 
-	const activeCount = Math.max(
-		activity?.currentCount ?? 0,
-		activity?.current.length ?? 0,
-	);
-	if (activeCount > 0 || isTask) {
+	if (laneTaskCount(lane) > 0 || isTask) {
 		return { kind: "busy", label: "Working", variant: "success" };
 	}
 	if (activity?.waiting.some((work) => work.reason === "reply")) {
@@ -1265,8 +1267,22 @@ const HOSTING_EXECUTORS = new Set(["thread-host", "any-local"]);
 /** One running task of an agent host, run by its own tool. */
 export type HostedSession = WorkAttemptProjection & { tool: string };
 
+type LaneWork = NonNullable<
+	NonNullable<DispatcherHealthReport["duty"]>["activity"]
+>["current"][number];
+
+/** A host's tasks that no running Attempt accounts for. */
+export type UnmatchedLaneTasks = { current: LaneWork[]; count: number };
+
 export type ComputerAgentRow =
-	| { kind: "lane"; key: string; name: string; lane: DispatcherHealthReport }
+	| {
+			kind: "lane";
+			key: string;
+			name: string;
+			lane: DispatcherHealthReport;
+			/** Set when some of the host's tasks are shown as sessions. */
+			unmatched?: UnmatchedLaneTasks;
+	  }
 	| { kind: "session"; key: string; name: string; session: HostedSession };
 
 function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
@@ -1339,9 +1355,11 @@ function ordinal(n: number): string {
 }
 
 /**
- * The agents on one computer, one row each. An agent host's running tasks
- * are separate sessions with their own tool, so they replace the host's busy
- * rows; a second agent with the same tool reads "Codex · 2nd session".
+ * The agents on one computer, one row each. Each running hosted Attempt is a
+ * session with its own tool, shown in place of the host that reports its
+ * task; a second agent with the same tool reads "Codex · 2nd session".
+ * Attempts can lag behind host reports, so a host keeps a row for the tasks
+ * no session accounts for.
  */
 export function computerAgentRows(
 	group: RunnerMachineGroup,
@@ -1349,29 +1367,86 @@ export function computerAgentRows(
 	now: number,
 ): ComputerAgentRow[] {
 	const sessions = hostedSessions(group, running, now);
-	const replaced = (lane: DispatcherHealthReport) =>
-		sessions.length > 0 &&
-		HOSTING_EXECUTORS.has(lane.executor) &&
-		runnerStatus(lane, now).kind === "busy";
-	const entries: (
-		| { kind: "lane"; lane: DispatcherHealthReport; base: string }
-		| { kind: "session"; session: HostedSession; base: string }
-	)[] = [];
-	let placed = false;
-	const placeSessions = () => {
-		if (placed) return;
-		placed = true;
-		for (const session of sessions)
+	const hosts = group.runners.filter(
+		(lane) =>
+			HOSTING_EXECUTORS.has(lane.executor) &&
+			runnerStatus(lane, now).kind === "busy",
+	);
+	const owned = new Map(hosts.map((lane) => [lane, [] as HostedSession[]]));
+	const unplaced: HostedSession[] = [];
+	for (const session of sessions) {
+		const host = hosts.find((lane) =>
+			lane.duty?.activity?.current.some(
+				(work) => work.id === session.workItem.id,
+			),
+		);
+		if (host) owned.get(host)!.push(session);
+		else unplaced.push(session);
+	}
+	// A host lists at most three tasks; a session no list names belongs to a
+	// host with unlisted tasks.
+	for (const lane of hosts) {
+		let unlisted =
+			laneTaskCount(lane) - (lane.duty?.activity?.current.length ?? 0);
+		while (unlisted > 0 && unplaced.length > 0) {
+			owned.get(lane)!.push(unplaced.shift()!);
+			unlisted--;
+		}
+	}
+
+	type Entry =
+		| {
+				kind: "lane";
+				lane: DispatcherHealthReport;
+				base: string;
+				unmatched?: UnmatchedLaneTasks;
+		  }
+		| { kind: "session"; session: HostedSession; base: string };
+	const entries: Entry[] = [];
+	const pushSessions = (list: readonly HostedSession[]) => {
+		for (const session of list)
 			entries.push({ kind: "session", session, base: session.tool });
 	};
+	let leftoverPlaced = false;
+	const placeLeftover = () => {
+		if (leftoverPlaced) return;
+		leftoverPlaced = true;
+		pushSessions(unplaced);
+	};
 	for (const lane of group.runners) {
-		if (replaced(lane)) {
-			placeSessions();
+		const base = runnerDisplayName(lane);
+		const own = owned.get(lane);
+		if (!own) {
+			entries.push({ kind: "lane", lane, base });
 			continue;
 		}
-		entries.push({ kind: "lane", lane, base: runnerDisplayName(lane) });
+		placeLeftover();
+		if (own.length === 0) {
+			entries.push({ kind: "lane", lane, base });
+			continue;
+		}
+		pushSessions(
+			[...own].sort((a, b) =>
+				a.attempt.startedAt.localeCompare(b.attempt.startedAt),
+			),
+		);
+		const count = laneTaskCount(lane) - own.length;
+		if (count > 0) {
+			const shown = new Set(own.map((session) => session.workItem.id));
+			entries.push({
+				kind: "lane",
+				lane,
+				base,
+				unmatched: {
+					current: (lane.duty?.activity?.current ?? []).filter(
+						(work) => !shown.has(work.id),
+					),
+					count,
+				},
+			});
+		}
 	}
-	placeSessions();
+	placeLeftover();
 	// A standing agent keeps the plain name; sessions are numbered after it.
 	const numbered = [
 		...entries.filter((entry) => entry.kind === "lane"),
@@ -1395,6 +1470,7 @@ export function computerAgentRows(
 					key: `${entry.lane.reporterId}:${entry.lane.lane}`,
 					name,
 					lane: entry.lane,
+					...(entry.unmatched ? { unmatched: entry.unmatched } : {}),
 				}
 			: {
 					kind: "session",

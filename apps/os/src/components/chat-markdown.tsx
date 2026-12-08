@@ -18,6 +18,7 @@ import { Button } from "@/components/kumo/button";
 import { CodeBlock, CodeInline } from "@/components/kumo/code";
 import { Link } from "@/components/kumo/link";
 import type { FileRoutesByFullPath } from "@/routeTree.gen";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import {
 	Table,
 	TableBody,
@@ -230,11 +231,13 @@ type FirstSegment<Path> = Path extends `/${infer Segment}/${string}`
 		? Segment
 		: never;
 
-/** First segments of the app's own routes: "work" for "/work/items/$id". */
-type AppRouteSegment = Exclude<
-	FirstSegment<keyof FileRoutesByFullPath>,
-	"" | `$${string}`
->;
+/**
+ * First segments of the app's own routes: "work" for "/work/items/$id", plus
+ * the sidebar pages one route serves, such as "computers".
+ */
+type AppRouteSegment =
+	| Exclude<FirstSegment<keyof FileRoutesByFullPath>, "" | `$${string}`>
+	| OsSidebarPage;
 
 /**
  * Only a path under one of the app's routes becomes a link, so

@@ -66,6 +66,7 @@ import {
 	groupRunnersByMachine,
 	type HostedSession,
 	isAgentLane,
+	laneTaskCount,
 	machineRunnerQuotas,
 	parseSkipReason,
 	type RunnerMachineGroup,
@@ -73,6 +74,7 @@ import {
 	runnerExecutorName,
 	runnerRecentRuns,
 	runnerStatus,
+	type UnmatchedLaneTasks,
 	runnerTodayOutcomes,
 	type SkipCategory,
 	summarizeRunnerSkips,
@@ -517,6 +519,7 @@ function RunnerDetailsPanel({
 function RunnerRow({
 	lane,
 	name,
+	unmatched,
 	attempts,
 	now,
 	workTitles,
@@ -525,6 +528,8 @@ function RunnerRow({
 }: {
 	lane: DispatcherHealthReport;
 	name: string;
+	/** The tasks left once some of this host's tasks show as sessions. */
+	unmatched?: UnmatchedLaneTasks;
 	attempts: readonly WorkAttemptProjection[];
 	now: number;
 	workTitles: ReadonlyMap<string, string>;
@@ -535,8 +540,9 @@ function RunnerRow({
 	const detailsId = useId();
 	const activity = lane.duty?.activity;
 	const activeTasks = status.kind === "stopped" ? undefined : activity;
-	const current = activeTasks?.current ?? [];
-	const currentCount = activeTasks?.currentCount ?? current.length;
+	const current = unmatched?.current ?? activeTasks?.current ?? [];
+	const currentCount =
+		unmatched?.count ?? activeTasks?.currentCount ?? current.length;
 	const extraCurrent = Math.max(0, currentCount - current.length);
 	const hasCurrentTasks = current.length > 0 || extraCurrent > 0;
 
@@ -745,11 +751,7 @@ export function computersHeadline(
 			if (isScheduledCheck(lane)) continue;
 			if (runnerStatus(lane, now).kind !== "busy") continue;
 			working++;
-			const activity = lane.duty?.activity;
-			tasks += Math.max(
-				activity?.currentCount ?? 0,
-				activity?.current.length ?? 0,
-			);
+			tasks += row.unmatched?.count ?? laneTaskCount(lane);
 		}
 	}
 	const computers = plural(groups.length, "computer");
@@ -964,6 +966,7 @@ function ComputerCard({
 									key={row.key}
 									lane={row.lane}
 									name={row.name}
+									unmatched={row.unmatched}
 									attempts={attempts}
 									now={now}
 									workTitles={workTitles}

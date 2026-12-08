@@ -9,7 +9,8 @@ function uuidParam(value: unknown): string | undefined {
 		: undefined;
 }
 
-export function computerLimitsSearch(search: Record<string, unknown>) {
+/** Filters a sidebar page keeps in its address, such as the Limits filter. */
+export function sidebarAppSearch(search: Record<string, unknown>) {
 	const resourceKey =
 		typeof search.resourceKey === "string" &&
 		search.resourceKey.length > 0 &&

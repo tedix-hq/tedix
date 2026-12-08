@@ -436,7 +436,9 @@ function RuntimeGateNotice() {
 				help={
 					<>
 						We could not confirm that tedis can run.{" "}
-						<OsRouterLink to="/usage">View usage</OsRouterLink>
+						<OsRouterLink to="/$page/{-$section}" params={{ page: "usage" }}>
+							View usage
+						</OsRouterLink>
 					</>
 				}
 			/>

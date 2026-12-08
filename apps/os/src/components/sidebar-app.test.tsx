@@ -5,17 +5,22 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
-	apps: [] as unknown[],
+	apps: [] as { manifest: { navigation?: { sidebar?: string } } }[],
 	pending: false,
 }));
 
+// The page reads only the app placed on it, never the shared Work app list.
 vi.mock("@/lib/use-work-apps", async (importActual) => ({
 	...(await importActual<typeof import("@/lib/use-work-apps")>()),
-	useWorkApps: () => ({
-		apps: state.apps,
+	useWorkApps: () => {
+		throw new Error("A sidebar page must not depend on the Work app list");
+	},
+	useSidebarApp: (page: string) => ({
+		app: state.pending
+			? undefined
+			: state.apps.find((app) => app.manifest.navigation?.sidebar === page),
 		pending: state.pending,
 		failed: false,
-		truncated: false,
 		retry: () => {},
 	}),
 }));
@@ -53,7 +58,15 @@ function render(page: "computers" | "usage") {
 	const container = document.createElement("div");
 	const root = createRoot(container);
 	roots.push(root);
-	act(() => root.render(<SidebarApp page={page} />));
+	act(() =>
+		root.render(
+			<SidebarApp
+				page={page}
+				search={{ resourceKey: undefined, full: undefined }}
+				onNavigate={() => {}}
+			/>,
+		),
+	);
 	return container.querySelector("output");
 }
 

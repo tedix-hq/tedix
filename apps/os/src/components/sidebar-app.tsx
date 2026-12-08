@@ -1,29 +1,96 @@
-import type { ComputersNavigation } from "@/components/computers-app";
+import type { ComputersSection } from "@tedix/api-contract/schemas/os-session-apps";
+import {
+	type OsSidebarPage,
+	OsSidebarPageSchema,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import type { ComponentProps } from "react";
 import { ConfiguredApp } from "@/components/configured-app";
-import { defaultSidebarApps, type SidebarAppPage } from "@/lib/use-work-apps";
-
-const FAILURE_TITLES: Record<SidebarAppPage, string> = {
-	computers: "Computers unavailable",
-	usage: "Usage unavailable",
-};
+import { Page } from "@/components/kumo/page";
+import { defaultSidebarApps, useSidebarApp } from "@/lib/use-work-apps";
+import type { sidebarAppSearch } from "@/lib/work-route-search";
 
 /**
- * A sidebar page's content: the app the organization placed on that page
- * with `navigation.sidebar`, or the built-in one.
+ * How each sidebar page frames its app. `sections` lists the address
+ * segments after the page (/computers/limits); the page alone opens the
+ * app's first section.
+ */
+const SIDEBAR_PAGES: Record<
+	OsSidebarPage,
+	{
+		sections: readonly string[];
+		width: ComponentProps<typeof Page>["width"];
+		failureTitle: string;
+	}
+> = {
+	computers: {
+		sections: ["limits"],
+		width: "full",
+		failureTitle: "Computers unavailable",
+	},
+	usage: { sections: [], width: "xl", failureTitle: "Usage unavailable" },
+};
+
+/** The sidebar page an address names, or null when it names none. */
+export function sidebarPageAt(
+	page: string,
+	section: string | undefined,
+): OsSidebarPage | null {
+	const parsed = OsSidebarPageSchema.safeParse(page);
+	if (!parsed.success) return null;
+	if (
+		section !== undefined &&
+		!SIDEBAR_PAGES[parsed.data].sections.includes(section)
+	)
+		return null;
+	return parsed.data;
+}
+
+/** Filters a sidebar page keeps in its address. */
+export type SidebarAppSearch = ReturnType<typeof sidebarAppSearch>;
+
+/**
+ * A sidebar page: the app the organization placed there with
+ * `navigation.sidebar`, or the built-in one. The open section and filters
+ * stay in the address.
  */
 export function SidebarApp({
 	page,
-	computers,
+	section,
+	search,
+	onNavigate,
 }: {
-	page: SidebarAppPage;
-	computers?: ComputersNavigation;
+	page: OsSidebarPage;
+	section?: string;
+	search: SidebarAppSearch;
+	onNavigate: (section: string | undefined, search: SidebarAppSearch) => void;
 }) {
+	const { app, pending, failed, retry } = useSidebarApp(page);
+	const { width, failureTitle } = SIDEBAR_PAGES[page];
 	return (
-		<ConfiguredApp
-			select={(app) => app.manifest.navigation?.sidebar === page}
-			fallback={defaultSidebarApps[page]}
-			failureTitle={FAILURE_TITLES[page]}
-			computers={computers}
-		/>
+		<Page width={width}>
+			<ConfiguredApp
+				lookup={{
+					installed: app,
+					complete: !pending && !failed,
+					pending,
+					retry,
+				}}
+				fallback={defaultSidebarApps[page]}
+				failureTitle={failureTitle}
+				computers={{
+					section: (section ?? "computers") as ComputersSection,
+					fullOnly: search.full,
+					resourceKey: search.resourceKey,
+					onChange: (view) =>
+						onNavigate(
+							view.section === "computers" ? undefined : view.section,
+							{
+								resourceKey: undefined,
+								full: view.fullOnly || undefined,
+							},
+						),
+				}}
+			/>
+		</Page>
 	);
 }

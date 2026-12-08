@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import { isLocalSession } from "@/lib/local-inference";
 import { notFound } from "@tanstack/react-router";
 import {
@@ -101,7 +102,7 @@ import {
 	workFleetQueryOptions,
 	dispatcherHealthQueryOptions,
 	workPendingApprovalsQueryOptions,
-	workAppsQueryOptions,
+	sidebarAppQueryOptions,
 	workResourcePoolsQueryOptions,
 	workRunnerAttemptsQueryOptions,
 	workRunningAttemptsQueryOptions,
@@ -770,37 +771,36 @@ export async function prefetchWorkApprovalsRoute(queryClient: QueryClient) {
 }
 
 /** The sidebar page opens on the organization's app, then the section it shows. */
-export async function prefetchComputersRoute(
+export async function prefetchSidebarAppRoute(
 	queryClient: QueryClient,
 	view: {
-		section: "computers" | "limits";
+		page: OsSidebarPage;
+		section?: string;
 		fullOnly: boolean;
 		resourceKey?: string;
 	},
 ) {
-	if (view.section === "computers") {
-		// The page opens on computer reports; attempts fill in tool names,
-		// titles and outcomes once they arrive.
+	// The built-in Computers app opens on computer reports; attempts fill in
+	// tool names, titles and outcomes once they arrive.
+	const computers = view.page === "computers";
+	if (computers && view.section === undefined) {
 		void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
 		void queryClient.prefetchQuery(workRunningAttemptsQueryOptions());
 	}
 	await Promise.allSettled([
-		queryClient.ensureQueryData(workAppsQueryOptions()),
-		view.section === "computers"
+		queryClient.ensureQueryData(sidebarAppQueryOptions(view.page)),
+		computers && view.section === undefined
 			? queryClient.ensureQueryData(dispatcherHealthQueryOptions())
-			: queryClient.ensureQueryData(
+			: null,
+		computers && view.section === "limits"
+			? queryClient.ensureQueryData(
 					workResourcePoolsQueryOptions(
 						undefined,
 						view.resourceKey,
 						view.fullOnly,
 					),
-				),
-	]);
-}
-
-export async function prefetchUsageRoute(queryClient: QueryClient) {
-	await Promise.allSettled([
-		queryClient.ensureQueryData(workAppsQueryOptions()),
+				)
+			: null,
 	]);
 }
 

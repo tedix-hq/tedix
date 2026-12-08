@@ -748,6 +748,10 @@ export const PersonalReadConsentConfigSchema = z.strictObject({
 		.max(5),
 });
 
+/** A sidebar page an organization can fill with its own app. */
+export const OsSidebarPageSchema = z.enum(["computers", "usage"]);
+export type OsSidebarPage = z.infer<typeof OsSidebarPageSchema>;
+
 export const OsGadgetManifestSchema = z
 	.object({
 		preview: z
@@ -772,12 +776,9 @@ export const OsGadgetManifestSchema = z
 						"Open this accessible app when the workspace has no explicit selection",
 					),
 				work: z.enum(["deck", "feed"]).optional(),
-				sidebar: z
-					.enum(["computers", "usage"])
-					.optional()
-					.describe(
-						"Open this accessible app from that sidebar page instead of the built-in one",
-					),
+				sidebar: OsSidebarPageSchema.optional().describe(
+					"Open this accessible app from that sidebar page instead of the built-in one",
+				),
 				workDefault: z
 					.boolean()
 					.optional()

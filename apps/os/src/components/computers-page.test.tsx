@@ -305,12 +305,23 @@ describe("ComputersPage", () => {
 			durationMinutes: 10_080,
 			resetAt: +resetAt,
 		};
+		// Each host lists the tasks its sessions run.
+		const hostActivity = (...ids: number[]) => ({
+			...busyReport.duty!.activity!,
+			current: ids.map((id) => ({
+				id: `8888888${id}-8888-4888-8888-888888888888`,
+				title: `Task ${id}`,
+				phase: "working" as const,
+			})),
+			currentCount: ids.length,
+		});
 		const threadHostReport: DispatcherHealthReport = {
 			...busyReport,
 			executor: "thread-host",
 			lane: "thread-b",
 			duty: {
 				...busyReport.duty!,
+				activity: hostActivity(1, 2),
 				providers: [
 					{
 						id: "claudeAgent",
@@ -367,7 +378,11 @@ describe("ComputersPage", () => {
 			data: [
 				claudeReport,
 				threadHostReport,
-				{ ...threadHostReport, lane: "thread-a", duty: busyReport.duty },
+				{
+					...threadHostReport,
+					lane: "thread-a",
+					duty: { ...busyReport.duty!, activity: hostActivity(3) },
+				},
 				stoppedReport,
 			],
 		});
@@ -477,5 +492,88 @@ describe("ComputersPage", () => {
 		expect(stopped?.textContent).not.toContain("Starting");
 		expect(stopped?.textContent).not.toContain("Deliver the Computers view");
 		expect(stopped?.textContent).not.toContain("more running");
+	});
+
+	it("keeps host tasks that no running Attempt accounts for in the headline and card", async () => {
+		const task = (id: number) => ({
+			id: `9999999${id}-9999-4999-8999-999999999999`,
+			title: `Hosted ${id}`,
+			phase: "working" as const,
+		});
+		const host = (
+			lane: string,
+			listed: number[],
+			currentCount: number,
+		): DispatcherHealthReport => ({
+			...busyReport,
+			executor: "thread-host",
+			lane,
+			duty: {
+				...busyReport.duty!,
+				activity: {
+					...busyReport.duty!.activity!,
+					current: listed.map(task),
+					currentCount,
+				},
+			},
+		});
+		api.listHealth.mockResolvedValue({
+			reportedAt: nowIso,
+			data: [
+				host("thread-a", [1, 2], 2),
+				host("thread-b", [3, 4, 5], 6),
+				host("thread-c", [6], 1),
+			],
+		});
+		// Only one running Attempt is visible, for a task no host lists.
+		api.listAttempts.mockImplementation(
+			async (input: { runtimeStates?: string[] }) => ({
+				data: input?.runtimeStates
+					? [
+							{
+								attempt: {
+									id: "66666667-6666-4666-8666-666666666666",
+									executorType: "external_agent",
+									executorId: "77777777-7777-4777-8777-777777777777",
+									externalSessionKey: "thread-host:session-7",
+									runtimeState: "running",
+									outcome: null,
+									startedAt: nowIso,
+									heartbeatAt: nowIso,
+									expiresAt: new Date(Date.now() + 600_000).toISOString(),
+									finishedAt: null,
+									summary: null,
+									metadata: {
+										machineName: "Studio Mac",
+										routing: {
+											executor: "thread-host",
+											modelProvider: "codex",
+										},
+									},
+								},
+								workItem: { id: task(7).id, title: "Hosted 7" },
+							},
+						]
+					: [],
+				nextCursor: null,
+				hasMore: false,
+			}),
+		);
+
+		const container = await renderPage();
+		expect(
+			container.querySelector("[data-computers-headline]")?.textContent,
+		).toBe("1 computer · 4 agents working on 9 tasks");
+		const rows = [
+			...container.querySelectorAll<HTMLElement>("[data-runner-row]"),
+		].map((row) => row.dataset.runnerRow);
+		expect(rows).toContain("session:66666667-6666-4666-8666-666666666666");
+		expect(rows).toEqual(
+			expect.arrayContaining(["thread-a", "thread-b", "thread-c"]),
+		);
+		// The unlisted Attempt took one of thread-b's unlisted tasks.
+		const remainder = container.querySelector('[data-runner-row="thread-b"]');
+		expect(remainder?.textContent).toContain("Hosted 5");
+		expect(remainder?.textContent).toContain("+2 more running");
 	});
 });

@@ -5,15 +5,20 @@ import type { ComputersNavigation } from "@/components/computers-app";
 import { LoadingArea } from "@/components/loading-area";
 import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { WorkReadFailure } from "@/components/work-surface-primitives";
-import { useWorkApps } from "@/lib/use-work-apps";
+import type { WorkApp } from "@/lib/use-work-apps";
 
 const AppRuntime = lazy(() =>
 	import("./app-runtime-panel").then((m) => ({ default: m.AppRuntimePreview })),
 );
 
-export type InstalledNavigationApp = ReturnType<
-	typeof useWorkApps
->["apps"][number];
+/** Where OS navigation found the organization's app for one place. */
+export type AppLookup = {
+	installed?: WorkApp;
+	/** The read finished and is complete, so a missing app means none is installed. */
+	complete: boolean;
+	pending: boolean;
+	retry: () => void;
+};
 
 /**
  * An app an organization can change, shown where OS navigation places it:
@@ -21,21 +26,18 @@ export type InstalledNavigationApp = ReturnType<
  * app with default settings.
  */
 export function ConfiguredApp({
-	select,
+	lookup,
 	fallback,
 	failureTitle,
 	computers,
 }: {
-	select: (app: InstalledNavigationApp) => boolean;
+	lookup: AppLookup;
 	fallback: OsGadgetManifest;
 	failureTitle: string;
 	computers?: ComputersNavigation;
 }) {
-	const { apps, pending, failed, truncated, retry } = useWorkApps();
-	const installed = apps.find(select);
-	const manifest =
-		installed?.manifest ??
-		(!pending && !failed && !truncated ? fallback : undefined);
+	const { installed, complete, pending, retry } = lookup;
+	const manifest = installed?.manifest ?? (complete ? fallback : undefined);
 	const render = (source: OsGadgetManifest) => (
 		<WorkspaceAppRenderer
 			key={installed?.gadget.id ?? fallback.entry}

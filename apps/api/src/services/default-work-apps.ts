@@ -51,7 +51,7 @@ export async function installDefaultWorkApps(
 			organizationId,
 			{ userIds: [] },
 			201,
-			workspaceId,
+			{ workspaceId },
 		);
 		if (installed.length > 200)
 			throw new ORPCError("CONFLICT", {

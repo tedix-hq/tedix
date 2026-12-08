@@ -1356,5 +1356,28 @@ describe("Work app entry", () => {
 				(row) => row.gadget.id,
 			),
 		).toEqual([shared.gadget.id]);
+
+		// A sidebar page finds its app even when other Work apps fill the page.
+		const computers = await install(c.org1, "Computers", "org");
+		await c.org1.gadgets.revise({
+			workspaceId: computers.workspace.id,
+			gadgetId: computers.gadget.id,
+			manifest: {
+				entry: "tedix:app/computers",
+				navigation: { sidebar: "computers" },
+				capabilities: [],
+				config: { version: 1 },
+			},
+		});
+		const placed = await c.org1.gadgets.workApps({
+			limit: 1,
+			sidebar: "computers",
+		});
+		expect(placed.items.map((row) => row.gadget.id)).toEqual([
+			computers.gadget.id,
+		]);
+		expect(
+			(await c.org1.gadgets.workApps({ limit: 1, sidebar: "usage" })).items,
+		).toEqual([]);
 	});
 });

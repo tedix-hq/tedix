@@ -6,8 +6,8 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { osApi } from "@/lib/api";
 import {
-	workAppsQueryOptions,
 	canvasGadgetDetailQueryOptions,
+	osQueryKeys,
 } from "@/lib/os-query-options";
 import { Button } from "./kumo/button";
 import {
@@ -94,7 +94,7 @@ function AppearanceForm({
 			}),
 		onSettled: async () => {
 			await Promise.all([
-				client.invalidateQueries(workAppsQueryOptions()),
+				client.invalidateQueries({ queryKey: osQueryKeys.workApps() }),
 				client.invalidateQueries(
 					canvasGadgetDetailQueryOptions(workspaceId, gadgetId),
 				),
@@ -167,7 +167,8 @@ export function InstallWorkAppearance() {
 	const client = useQueryClient();
 	const install = useMutation({
 		mutationFn: () => osApi.osWorkspaces.gadgets.installWorkDefaults({}),
-		onSuccess: () => client.invalidateQueries(workAppsQueryOptions()),
+		onSuccess: () =>
+			client.invalidateQueries({ queryKey: osQueryKeys.workApps() }),
 	});
 	return (
 		<div>

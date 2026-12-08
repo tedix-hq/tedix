@@ -84,6 +84,7 @@ import {
 	OsDocumentPatchOpSchema,
 	OsPresentationPatchOpSchema,
 	OsGadgetSchema,
+	OsSidebarPageSchema,
 	OsGadgetStatusSchema,
 	OsCollaborationDocumentTypeSchema,
 	OsCollaborationProposalSchema,
@@ -1411,7 +1412,14 @@ export const osWorkspacesContract = oc
 				.output(z.object({ workspaceId: z.string().uuid() })),
 			workApps: oc
 				.route({ method: "GET" })
-				.input(z.strictObject({ limit: listLimitSchema }))
+				.input(
+					z.strictObject({
+						limit: listLimitSchema,
+						sidebar: OsSidebarPageSchema.optional().describe(
+							"Only apps placed on this sidebar page, oldest first",
+						),
+					}),
+				)
 				.output(
 					z.object({
 						items: z.array(

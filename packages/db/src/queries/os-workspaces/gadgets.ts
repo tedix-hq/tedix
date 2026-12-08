@@ -699,17 +699,26 @@ export async function createOsGadgetRevision(
 	};
 }
 
-/** Installed Work apps and their current manifests, authorized before pagination. */
+/**
+ * Installed Work apps and their current manifests, authorized before
+ * pagination. `sidebar` keeps only the apps placed on that sidebar page, so
+ * finding one never depends on how many other Work apps exist.
+ */
 export async function listOsWorkApps(
 	db: DbQueryClient,
 	organizationId: string,
 	viewer: OsWorkspaceViewer,
 	limit: number,
-	workspaceId?: string,
+	filter: { workspaceId?: string; sidebar?: string } = {},
 ) {
+	const { workspaceId, sidebar } = filter;
 	const osGadgets = coreTable(db, d1OsGadgets);
 	const osGadgetRevisions = coreTable(db, d1OsGadgetRevisions);
 	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const sidebarPage =
+		coreStore(db) === "postgres"
+			? sql`(${osGadgetRevisions.manifest}::jsonb #>> '{navigation,sidebar}')`
+			: jsonRead(db, osGadgetRevisions.manifest, ["navigation", "sidebar"]);
 	// CROSS JOIN keeps the ordered gadget seek ahead of workspace and revision lookups.
 	return db
 		.select({
@@ -736,6 +745,7 @@ export async function listOsWorkApps(
 				eq(osWorkspaces.status, "active"),
 				osWorkspaceVisibleToPredicate(viewer, db),
 				eq(osGadgets.hasWorkNavigation, true),
+				sidebar ? sql`${sidebarPage} = ${sidebar}` : undefined,
 			),
 		)
 		.orderBy(asc(osGadgets.createdAt), asc(osGadgets.id))

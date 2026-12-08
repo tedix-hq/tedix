@@ -14,6 +14,7 @@ import {
 } from "@/lib/app-runtime-code-store";
 import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
+import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 
 /**
  * Canonical TanStack Query definitions for every contract-backed OS request.
@@ -94,6 +95,15 @@ export const EXPIRING_API_KEYS_WINDOW_DAYS = 30;
 
 export const workAppsQueryOptions = () =>
 	osQuery.osWorkspaces.gadgets.workApps.queryOptions({ input: { limit: 100 } });
+
+/**
+ * The app an organization placed on one sidebar page, read on its own so
+ * other Work apps can never push it past a list limit.
+ */
+export const sidebarAppQueryOptions = (page: OsSidebarPage) =>
+	osQuery.osWorkspaces.gadgets.workApps.queryOptions({
+		input: { limit: 1, sidebar: page },
+	});
 
 /**
  * The workspace library's list. `search` filters server-side, so a match is
@@ -1796,6 +1806,8 @@ export const osQueryKeys = {
 	 * reader converges.
 	 */
 	apps: () => osQuery.apps.key({ type: "query" }),
+	/** The Work app list and each sidebar page's app. */
+	workApps: () => osQuery.osWorkspaces.gadgets.workApps.key({ type: "query" }),
 	appAdapters: () => osQuery.appAdapters.key({ type: "query" }),
 	appContentSources: () => osQuery.content.listSources.key({ type: "query" }),
 	appSecrets: () => osQuery.appSecrets.key({ type: "query" }),

@@ -118,7 +118,12 @@ export function OsAccountMenu({ identity }: { identity: OsIdentity }) {
 							</DropdownMenuLabel>
 							<DropdownMenuLinkItem
 								closeOnClick
-								render={<OsRouterLink to="/usage" />}
+								render={
+									<OsRouterLink
+										to="/$page/{-$section}"
+										params={{ page: "usage" }}
+									/>
+								}
 								icon={
 									<span className="flex size-4 shrink-0 items-center justify-center">
 										<UsageIcon size={16} />

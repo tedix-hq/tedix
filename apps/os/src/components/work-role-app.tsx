@@ -1,5 +1,5 @@
 import { ConfiguredApp } from "@/components/configured-app";
-import { defaultWorkApps } from "@/lib/use-work-apps";
+import { defaultWorkApps, useWorkApps } from "@/lib/use-work-apps";
 import "./feed-deck.css";
 
 /**
@@ -8,9 +8,15 @@ import "./feed-deck.css";
  * built-in app with its default settings is shown.
  */
 export function WorkRoleApp({ role }: { role: "deck" | "feed" }) {
+	const { apps, pending, failed, truncated, retry } = useWorkApps();
 	return (
 		<ConfiguredApp
-			select={(app) => app.role === role}
+			lookup={{
+				installed: apps.find((app) => app.role === role),
+				complete: !pending && !failed && !truncated,
+				pending,
+				retry,
+			}}
 			fallback={defaultWorkApps[role]}
 			failureTitle={
 				role === "deck" ? "Decisions unavailable" : "Updates unavailable"

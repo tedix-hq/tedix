@@ -5,7 +5,14 @@ import type {
 import { useState } from "react";
 import { ComputerLimitsPage } from "@/components/computer-limits-page";
 import { ComputersPage } from "@/components/computers-page";
+import {
+	PageDescription,
+	PageHeader,
+	PageHeading,
+	PageTitle,
+} from "@/components/kumo/page";
 import { KumoTabs } from "@/components/kumo/tabs";
+import { useDocumentTitle } from "@/lib/use-document-title";
 
 export type ComputersView = {
 	section: ComputersSection;
@@ -25,8 +32,9 @@ const SECTION_LABELS: Record<ComputersSection, string> = {
 
 /**
  * The built-in Computers app: the computers agents run on, then the shared
- * limits they wait for. Without navigation (inside a workspace) the chosen
- * section and filter stay in the app.
+ * limits they wait for. On its sidebar page it carries the page heading and
+ * keeps the section in the address; inside a workspace the chosen section
+ * and filter stay in the app.
  */
 export function ComputersApp({
 	config,
@@ -47,6 +55,7 @@ export function ComputersApp({
 	};
 	return (
 		<div className="grid min-w-0 gap-4">
+			{navigation ? <ComputersHeading section={section} /> : null}
 			{sections.length > 1 ? (
 				<KumoTabs
 					aria-label="Computers sections"
@@ -73,5 +82,20 @@ export function ComputersApp({
 				<ComputersPage />
 			)}
 		</div>
+	);
+}
+
+function ComputersHeading({ section }: { section: ComputersSection }) {
+	useDocumentTitle(section === "limits" ? "Limits · Computers" : "Computers");
+	return (
+		<PageHeader>
+			<PageHeading>
+				<PageTitle>Computers</PageTitle>
+				<PageDescription>
+					The computers your agents run on, what each agent is doing, and how
+					much of each plan is left.
+				</PageDescription>
+			</PageHeading>
+		</PageHeader>
 	);
 }

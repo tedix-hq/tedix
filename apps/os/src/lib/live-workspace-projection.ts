@@ -2,13 +2,13 @@ import type { RuntimeStreamEvent } from "@tedix/api-contract/schemas/runtime-sub
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import type { ConversationStreamStatus } from "@/lib/conversation-stream";
 import {
-	workAppsQueryOptions,
 	activeWorkspacesQueryOptions,
 	canvasGadgetDetailQueryOptions,
 	canvasGadgetsQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
 	osQuery,
+	osQueryKeys,
 	workspaceCollaboratorsQueryOptions,
 } from "@/lib/os-query-options";
 
@@ -102,7 +102,6 @@ export function publishLiveWorkspaceEvent(event: RuntimeStreamEvent): void {
 function workspaceQueryKeys(scope: LiveWorkspaceScope): QueryKey[] {
 	const keys: QueryKey[] = [
 		activeWorkspacesQueryOptions().queryKey,
-		workAppsQueryOptions().queryKey,
 		canvasGadgetsQueryOptions(scope.workspaceId).queryKey,
 		canvasOutputsQueryOptions(scope.workspaceId).queryKey,
 	];
@@ -119,13 +118,14 @@ function workspaceQueryKeys(scope: LiveWorkspaceScope): QueryKey[] {
 }
 
 /**
- * Workspace-wide reads whose inputs vary (document, status filter, limit), so
- * they match by their workspace prefix: the caller's own role, the access
- * list, proposals and drafts, and gadget runs.
+ * Reads whose inputs vary (document, status filter, limit), so they match by
+ * prefix: the Work and sidebar apps, the caller's own role, the access list,
+ * proposals and drafts, and gadget runs.
  */
 function workspacePrefixQueryKeys(workspaceId: string): QueryKey[] {
 	const input = { workspaceId };
 	return [
+		osQueryKeys.workApps(),
 		osQuery.osCollaborators.access.key({ type: "query", input }),
 		workspaceCollaboratorsQueryOptions(workspaceId).queryKey,
 		osQuery.osWorkspaces.collaboration.list.key({ type: "query", input }),

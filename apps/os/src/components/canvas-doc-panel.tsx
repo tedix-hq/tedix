@@ -81,8 +81,8 @@ import { sentenceCase } from "@/lib/format";
 import { gadgetWidgetTargetFromManifest } from "@/lib/gadget-widget-target";
 import {
 	appRuntimeCodeQueryOptions,
-	workAppsQueryOptions,
 	canvasGadgetDetailQueryOptions,
+	osQueryKeys,
 	canvasGadgetsQueryOptions,
 } from "@/lib/os-query-options";
 import {
@@ -474,7 +474,7 @@ export function CanvasDocPanel({
 			queryClient.invalidateQueries({
 				queryKey: canvasGadgetDetailQueryOptions(workspaceId, doc.id).queryKey,
 			});
-			queryClient.invalidateQueries(workAppsQueryOptions());
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.workApps() });
 			queryClient.invalidateQueries({
 				queryKey: canvasGadgetsQueryOptions(workspaceId).queryKey,
 				exact: true,

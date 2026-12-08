@@ -98,6 +98,7 @@ import {
 	getOsGadgetRevision,
 	listOsGadgetRevisions,
 	listOsGadgets,
+	listOsWorkApps,
 	restoreOsGadget,
 	searchOsWorkspaceApps,
 	updateOsGadget,
@@ -561,12 +562,21 @@ const installWorkDefaults = authorOs.gadgets.installWorkDefaults.handler(
 const workApps = readOs.gadgets.workApps.handler(async ({ input, context }) => {
 	const { resolveOsWorkspaceViewer } =
 		await import("../../services/os-workspace-visibility");
-	const rows = await readWorkApps(
-		queryDb(context),
-		requireOrgId(context),
-		await resolveOsWorkspaceViewer(context),
-		input.limit + 1,
-	);
+	const viewer = await resolveOsWorkspaceViewer(context);
+	const rows = input.sidebar
+		? await listOsWorkApps(
+				queryDb(context),
+				requireOrgId(context),
+				viewer,
+				input.limit + 1,
+				{ sidebar: input.sidebar },
+			)
+		: await readWorkApps(
+				queryDb(context),
+				requireOrgId(context),
+				viewer,
+				input.limit + 1,
+			);
 	return {
 		items: rows.slice(0, input.limit).map((row) => ({
 			gadget: mapGadget(row.gadget),

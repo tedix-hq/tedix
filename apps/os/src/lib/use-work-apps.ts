@@ -6,8 +6,16 @@ import { useQuery } from "@tanstack/react-query";
 import { AGENT_USAGE_ENTRY } from "@tedix/api-contract/schemas/billing";
 import { COMPUTERS_ENTRY } from "@tedix/api-contract/schemas/os-session-apps";
 import { workRefreshOptions } from "@/lib/work-refresh";
-import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
-import { workAppsQueryOptions } from "@/lib/os-query-options";
+import type {
+	OsGadget,
+	OsGadgetManifest,
+	OsGadgetRevision,
+	OsSidebarPage,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import {
+	sidebarAppQueryOptions,
+	workAppsQueryOptions,
+} from "@/lib/os-query-options";
 
 export const defaultWorkApps = {
 	feed: {
@@ -22,8 +30,6 @@ export const defaultWorkApps = {
 	},
 } satisfies Record<"feed" | "deck", OsGadgetManifest>;
 
-export type SidebarAppPage = "computers" | "usage";
-
 /** What a sidebar page shows when the organization has not installed its own app. */
 export const defaultSidebarApps = {
 	computers: {
@@ -36,7 +42,7 @@ export const defaultSidebarApps = {
 		capabilities: [],
 		config: { period: "7d" },
 	},
-} satisfies Record<SidebarAppPage, OsGadgetManifest>;
+} satisfies Record<OsSidebarPage, OsGadgetManifest>;
 
 function workAppRole(manifest: OsGadgetManifest): "feed" | "deck" | null {
 	if (manifest.navigation?.work) return manifest.navigation.work;
@@ -46,19 +52,26 @@ function workAppRole(manifest: OsGadgetManifest): "feed" | "deck" | null {
 	return null;
 }
 
+function workApp(data: {
+	gadget: OsGadget;
+	currentRevision: OsGadgetRevision;
+}) {
+	const manifest = workSourceManifest(data.currentRevision.manifest);
+	return {
+		gadget: data.gadget,
+		revision: data.currentRevision,
+		manifest,
+		role: workAppRole(manifest),
+	};
+}
+
+export type WorkApp = ReturnType<typeof workApp>;
+
 /** One viewer-scoped read replaces workspace → list → revision waterfalls. */
 export function useWorkApps() {
 	const query = useQuery({ ...workAppsQueryOptions(), ...workRefreshOptions });
 	const apps = (query.data?.items ?? [])
-		.map((data) => {
-			const manifest = workSourceManifest(data.currentRevision.manifest);
-			return {
-				gadget: data.gadget,
-				revision: data.currentRevision,
-				manifest,
-				role: workAppRole(manifest),
-			};
-		})
+		.map(workApp)
 		.sort(
 			(a, b) =>
 				Number(Boolean(workViewRole(b.revision.manifest))) -
@@ -69,6 +82,26 @@ export function useWorkApps() {
 		pending: query.isPending,
 		failed: query.isError,
 		truncated: Boolean(query.data?.truncated),
+		retry: () => {
+			void query.refetch();
+		},
+	};
+}
+
+/**
+ * The app the organization placed on one sidebar page, looked up by that
+ * page so the length of the Work app list never hides it.
+ */
+export function useSidebarApp(page: OsSidebarPage) {
+	const query = useQuery({
+		...sidebarAppQueryOptions(page),
+		...workRefreshOptions,
+	});
+	const item = query.data?.items[0];
+	return {
+		app: item ? workApp(item) : undefined,
+		pending: query.isPending,
+		failed: query.isError,
 		retry: () => {
 			void query.refetch();
 		},
