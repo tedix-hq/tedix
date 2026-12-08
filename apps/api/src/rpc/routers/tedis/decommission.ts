@@ -281,7 +281,7 @@ export async function orchestrateTediDecommission(args: {
 				step: "d1_cascade_delete",
 				ok: true,
 				detail:
-					"Deleted the tedi row and its cascade-owned data, including memory, skills, runs, artifacts, secrets, sessions, tasks, and email records. Goals remain linked to their projects and Work Items; the deleted tedi is no longer assigned to them. A hard purge is irreversible; `tedis.delete` retires the tedi and keeps its data.",
+					"Deleted the tedi row and its cascade-owned data: memory_facts and memory_edges, tedi_expertise, knowledge_entries, skill_entries, skill_runs and skill_run_artifacts, tedi_muscle_memory, tedi_rationale_records, tedi_artifacts, tedi_runtime_events, tedi_growth_snapshots, tedi_entrustment_grants, competency_observations, tedi_secrets, tedi_session_states, tedi_tasks, and tedi_email_* records. Goals remain linked to their projects and Work Items; the deleted tedi is no longer assigned to them. A hard purge is irreversible; `tedis.delete` retires the tedi and keeps its data.",
 			});
 			result.purged = true;
 			result.residualManualSteps.push(
