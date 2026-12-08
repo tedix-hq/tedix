@@ -3952,6 +3952,11 @@ describe("dispatcher admission", () => {
 				effort: "medium",
 				model: "test-model",
 				modelProvider: "test-provider",
+				route: {
+					harness: "codex",
+					provider: "test-provider",
+					model: "test-model",
+				},
 				clef: null,
 				policyRevision: null,
 				headroom: null,

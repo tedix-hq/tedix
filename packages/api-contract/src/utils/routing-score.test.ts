@@ -269,47 +269,69 @@ describe("scoreRoutingChoices", () => {
 		).toBeLessThan(0.1);
 	});
 
-	it("keeps a provider namespace when removing the thread-host instance", () => {
-		const codex = {
+	it("scores each harness, provider and model, pooling the model across providers", () => {
+		const azure = {
 			...cheap,
+			key: "azure",
+			tool: "thread-host",
+			model: "opencode/azure/fictional-6.2",
+			provider: "opencode/azure",
+			effort: null,
+		};
+		const openrouter = {
+			...azure,
+			key: "openrouter",
+			model: "opencode/openrouter/fictional-6.2",
+			provider: "opencode/openrouter",
+		};
+		const codex = {
+			...azure,
 			key: "codex",
 			tool: "codex",
 			model: "fictional-6.2",
-			effort: null,
 		};
-		const opencode = {
-			...codex,
-			key: "opencode",
-			tool: "opencode",
-			model: "azure/fictional-6.2",
-		};
-		const hosted = {
-			...opencode,
-			key: "hosted",
-			tool: "thread-host",
-			model: "opencode/azure/fictional-6.2",
-		};
-		// Thread-host Attempts usually record the model the provider reports,
-		// and older ones the route's "provider-instance/model".
-		const history = (model: string, attempts: number) =>
-			outcome({ ...hosted, model }, attempts, attempts, 0.2);
+		delete (codex as Partial<typeof codex>).provider;
+		// Thread-host Attempts usually record the model the provider reports.
+		const history = (model: string, attempts: number, verified: number) =>
+			outcome({ ...azure, model }, attempts, verified, 0.2);
 		const score = scoreRoutingChoices({
-			choices: [codex, opencode, hosted, strong],
+			choices: [azure, openrouter, codex, strong],
 			similar: [
-				history("azure/fictional-6.2", 5),
-				history("opencode/fictional-6.2", 4),
-				history("codex/fictional-6.2", 3),
+				history("azure/fictional-6.2", 6, 6),
+				history("codex/fictional-6.2", 4, 0),
 				outcome(strong, 2, 1, 1),
 			],
 			sameKind: null,
 			mode: adaptive,
 		});
 		expect(score.choices).toMatchObject([
-			{ evidenceLevel: "model", attempts: 3 },
-			{ evidenceLevel: "model", attempts: 5 },
-			{ evidenceLevel: "route", attempts: 5 },
+			{
+				evidenceLevel: "route",
+				attempts: 10,
+				route: {
+					harness: "thread-host/opencode",
+					provider: "azure",
+					model: "fictional-6.2",
+				},
+			},
+			{
+				evidenceLevel: "model",
+				attempts: 10,
+				route: { harness: "thread-host/opencode", provider: "openrouter" },
+			},
+			{
+				evidenceLevel: "model",
+				route: { harness: "codex", provider: "openai", model: "fictional-6.2" },
+			},
 			{ evidenceLevel: "route", attempts: 2 },
 		]);
+		const [azureScore, openrouterScore, codexScore] = score.choices;
+		// A new provider starts from the model's pooled record, and the
+		// provider with verified successes scores above it.
+		expect(openrouterScore!.expectedSuccess).toBe(codexScore!.expectedSuccess);
+		expect(azureScore!.expectedSuccess).toBeGreaterThan(
+			openrouterScore!.expectedSuccess,
+		);
 	});
 
 	it("samples a route with only pooled evidence within both the mode and policy shares", () => {

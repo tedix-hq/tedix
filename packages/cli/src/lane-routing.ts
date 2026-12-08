@@ -8,6 +8,10 @@ import {
 	capabilityKeys,
 	findMissingCapability,
 } from "@tedix/api-contract/utils/capability-match";
+import {
+	routeModelName,
+	threadHostProviderKey,
+} from "@tedix/api-contract/utils/routing-route";
 import type { ThreadHostStatus } from "./thread-host";
 import type { ProviderRecent } from "./lane-tool-load";
 import { agentTraits } from "./agent-traits";
@@ -22,6 +26,7 @@ import {
 	effortSchema,
 	localExecutors,
 	parseThreadHostModel,
+	RUNNER_MENU_MAX_CHOICES,
 	routingPolicySchema,
 	routingTierSchema,
 	runnerChoiceEffort,
@@ -1313,6 +1318,103 @@ export function routePool(
 }
 
 /**
+ * Add the routes a thread host can run now for each configured model
+ * through another provider, read from its own provider instances: the same
+ * model name served by another provider inside an instance (OpenCode
+ * "azure/gpt-6.2" and "openrouter/gpt-6.2") or by another instance of the
+ * same kind. Each copy keeps the configured tier, effort and limits, so the
+ * Work it may take is unchanged; Clef then weighs each provider's quota and
+ * record. A configured unit cost belongs to its provider and is not copied.
+ */
+export function withDiscoveredThreadHostRoutes(
+	policy: RoutingPolicy,
+	providers: ThreadHostStatus["providers"],
+): RoutingPolicy {
+	const ready = providers.filter(
+		(provider) => provider.available && provider.models?.length,
+	);
+	if (!ready.length) return policy;
+	const kindOf = new Map(
+		providers.map((provider) => [provider.id, provider.driver ?? provider.id]),
+	);
+	const alternatives = (model: string | undefined): string[] => {
+		let selected: ReturnType<typeof parseThreadHostModel>;
+		try {
+			selected = parseThreadHostModel(model);
+		} catch {
+			return [];
+		}
+		const kind = kindOf.get(selected.provider);
+		if (!kind) return [];
+		const name = routeModelName(selected.model);
+		return ready
+			.filter((provider) => (provider.driver ?? provider.id) === kind)
+			.flatMap((provider) =>
+				provider.models!.flatMap((row) =>
+					routeModelName(row.id) === name && !/\s/.test(row.id)
+						? [`${provider.id}/${row.id}`]
+						: [],
+				),
+			)
+			.filter((candidate) => candidate !== model);
+	};
+	let changed = false;
+	const rules = policy.rules.map((rule) => {
+		const seen = new Set(rule.routes.map(routeKey));
+		const routes = rule.routes.flatMap((route) => {
+			if (!agentTraits(route.executor).hostedMultiProvider) return [route];
+			const copies = alternatives(route.model).flatMap((model) => {
+				const copy = { ...route, model };
+				const key = routeKey(copy);
+				if (seen.has(key)) return [];
+				seen.add(key);
+				return [copy];
+			});
+			return [route, ...copies];
+		});
+		if (routes.length === rule.routes.length) return rule;
+		changed = true;
+		return { ...rule, routes };
+	});
+	const tool = policy.tools?.["thread-host"];
+	let menu = tool?.menu;
+	if (menu) {
+		const choiceKey = (choice: RunnerModelChoice) =>
+			JSON.stringify([
+				choice.model,
+				runnerChoiceEffort(choice) ?? null,
+				choice.difficulty ?? null,
+			]);
+		const seen = new Set(menu.map(choiceKey));
+		const added: RunnerModelChoice[] = [];
+		for (const choice of menu) {
+			for (const model of alternatives(choice.model)) {
+				const { unitCost: _ownPrice, ...copy } = { ...choice, model };
+				const key = choiceKey(copy);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				added.push(copy);
+			}
+		}
+		if (added.length) {
+			changed = true;
+			menu = [...menu, ...added].slice(
+				0,
+				Math.max(menu.length, RUNNER_MENU_MAX_CHOICES),
+			);
+		}
+	}
+	if (!changed) return policy;
+	return {
+		...policy,
+		rules,
+		...(tool && menu !== tool.menu
+			? { tools: { ...policy.tools, "thread-host": { ...tool, menu } } }
+			: {}),
+	};
+}
+
+/**
  * Routes the policy reserves for critical Work. Important and critical Work
  * runs only on these when routes come from the whole pool.
  */
@@ -1388,6 +1490,12 @@ const routingTiers = routingTierSchema.options;
 
 function nextRoutingTier(tier: RoutingTier): RoutingTier {
 	return routingTiers[routingTiers.indexOf(tier) + 1] ?? "hard";
+}
+
+/** The provider key of a thread-host route, such as "opencode/azure". */
+export function threadHostRouteProvider(model: string | undefined) {
+	const selected = parseThreadHostModel(model);
+	return threadHostProviderKey(selected.provider, selected.model);
 }
 
 function routeMatchesModel(
@@ -1764,7 +1872,13 @@ export function routeLocalWork(
 				rejected.push(`thread-host: Work requires model ${pinned}`);
 				return;
 			}
-			providerId = selected.provider;
+			// Inside one instance, each model namespace is its own provider
+			// with its own backoff and failure record ("opencode/azure").
+			const providerKey = threadHostProviderKey(
+				selected.provider,
+				selected.model,
+			);
+			providerId = providerKey;
 			const provider = probe.threadHost?.providers.find(
 				(row) => row.id === selected.provider,
 			);
@@ -1775,19 +1889,29 @@ export function routeLocalWork(
 				);
 				return;
 			}
-			const backoff = budget?.providerBackoffs?.[selected.provider];
+			// An instance-wide backoff (sign-in, setup) holds every provider in it.
+			const backoff = [
+				budget?.providerBackoffs?.[providerKey],
+				providerKey === selected.provider
+					? undefined
+					: budget?.providerBackoffs?.[selected.provider],
+			].reduce<BudgetSnapshot | undefined>(
+				(latest, row) =>
+					(row?.backoffUntil ?? 0) > (latest?.backoffUntil ?? 0) ? row : latest,
+				undefined,
+			);
 			backoffUntil = backoff?.backoffUntil ?? 0;
 			if (backoffUntil > now) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
+					`thread-host/${providerKey}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
 				);
 				return;
 			}
 			headroom = provider.headroom(selected.model, now, policy.signalMaxAgeMs);
 			quota = provider.quota?.(selected.model);
 			allowanceLeft = headroom;
-			providerName = selected.provider;
+			providerName = providerId;
 			const allowance = allowanceForRouting(
 				policy,
 				selected.provider,
@@ -1950,11 +2074,12 @@ export function routeLocalWork(
 		const eligible = routes.filter((route) => {
 			if (work.required && !routeMatchesModel(route, work.required.model))
 				return false;
-			return (
-				!retryProvider ||
-				route.executor !== "thread-host" ||
-				parseThreadHostModel(route.model).provider !== retryProvider
-			);
+			// A retry after a provider failure tries another provider; a
+			// failure recorded for a whole instance skips all of it.
+			if (!retryProvider || !agentTraits(route.executor).hostedMultiProvider)
+				return true;
+			const key = threadHostRouteProvider(route.model);
+			return key !== retryProvider && key.split("/", 1)[0] !== retryProvider;
 		});
 		// A menu choice's own tier wins over the label tier.
 		const choiceTier = modelChoice?.difficulty ?? routingTiers[startAt]!;
@@ -2000,9 +2125,7 @@ export function routeLocalWork(
 						if (
 							route.tier !== tier ||
 							!agentTraits(route.executor).hostedMultiProvider ||
-							!paceBlockedProviders.has(
-								parseThreadHostModel(route.model).provider,
-							)
+							!paceBlockedProviders.has(threadHostRouteProvider(route.model))
 						)
 							continue;
 						const fallbackChoice = paceFallbackMenu

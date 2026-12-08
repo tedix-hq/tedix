@@ -40,6 +40,12 @@ import {
 } from "@tedix/api-contract/schemas/work-items";
 import { AppendWorkAttemptStepsResultSchema } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { activityOutcomeText } from "@tedix/api-contract/utils/activity-feed";
+import {
+	type RouteIdentity,
+	routeIdentity,
+	routeModelName,
+	threadHostProviderKey,
+} from "@tedix/api-contract/utils/routing-route";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import {
@@ -148,6 +154,7 @@ import {
 	frontierRouteKeys,
 	routeKey,
 	routeLocalWork,
+	withDiscoveredThreadHostRoutes,
 	routeOffer,
 	routePool,
 	ruleFor,
@@ -422,9 +429,11 @@ function failedRoute(attempt: WorkAttempt | undefined) {
 	return {
 		tier,
 		provider:
-			typeof routing.modelProvider === "string"
-				? routing.modelProvider
-				: undefined,
+			typeof routing.providerKey === "string"
+				? routing.providerKey
+				: typeof routing.modelProvider === "string"
+					? routing.modelProvider
+					: undefined,
 		capacityRefused: routing.capacityRefused === true,
 		environmentFailure: attemptEnvironmentFailure(attempt),
 	};
@@ -8103,6 +8112,37 @@ export class LaneDispatcher {
 			},
 		);
 	}
+	/**
+	 * Offer each configured thread-host model through every provider the
+	 * host can run it on now. Recomputed from the configured policy on each
+	 * probe, so a provider that disappears stops being offered.
+	 */
+	private addDiscoveredRoutes(providers: ThreadHostStatus["providers"]) {
+		const base =
+			this.discoveredRoutes && this.policy === this.discoveredRoutes.to
+				? this.discoveredRoutes.from
+				: this.policy;
+		const to = withDiscoveredThreadHostRoutes(base, providers);
+		const added = (policy: RoutingPolicy) =>
+			policy.rules.reduce((sum, rule) => sum + rule.routes.length, 0) +
+			(policy.tools?.["thread-host"]?.menu?.length ?? 0);
+		const count = added(to) - added(base);
+		if (count !== this.discoveredRoutes?.count)
+			this.log(
+				"thread-host-routes-discovered",
+				undefined,
+				count
+					? `Offering ${count} discovered thread-host routes and menu choices through other providers`
+					: "No other provider serves a configured thread-host model",
+			);
+		this.policy = to;
+		this.discoveredRoutes = { from: base, to, count };
+	}
+	private discoveredRoutes?: {
+		from: RoutingPolicy;
+		to: RoutingPolicy;
+		count: number;
+	};
 	private async threadHostAvailability(
 		executor: LocalExecutor,
 	): Promise<ExecutorAvailability> {
@@ -8119,6 +8159,7 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
+			this.addDiscoveredRoutes(threadHost.providers);
 			const ledgers = new Map(
 				policyExecutors(this.policy).flatMap((id) => {
 					const traits = agentTraits(id);
@@ -9871,6 +9912,14 @@ export class LaneDispatcher {
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
+				route: routeIdentity({
+					tool: executor,
+					model: selection.model ?? null,
+					provider:
+						"providerCapacity" in selection
+							? selection.providerCapacity?.provider
+							: undefined,
+				}),
 				difficulty: selection.difficulty,
 				...(selection.tier
 					? { tier: selection.tier, workKind: item.workKind }
@@ -9901,10 +9950,15 @@ export class LaneDispatcher {
 					: {}),
 			};
 			const hosted = hostedAgentAdapters.get(executor);
-			const selectedProvider =
+			const selectedRoute =
 				!adopted && hosted && selection.model
-					? hosted.parseRoute(selection.model).provider
+					? hosted.parseRoute(selection.model)
 					: undefined;
+			// The provider key keeps each provider inside an instance apart
+			// ("opencode/azure") for backoff and pick balancing.
+			const selectedProvider = selectedRoute
+				? threadHostProviderKey(selectedRoute.provider, selectedRoute.model)
+				: undefined;
 			if (executorTraits.requiresSandboxStatusCheck) {
 				const status = await this.devinStatus();
 				if (!status.available)
@@ -10523,6 +10577,24 @@ export class LaneDispatcher {
 					});
 			receipt.routing.model = thread.model;
 			receipt.routing.modelProvider = thread.modelProvider;
+			if (hosted) {
+				const providerKey = threadHostProviderKey(
+					thread.modelProvider,
+					thread.model,
+				);
+				receipt.routing.providerKey = providerKey;
+				receipt.routing.route = routeIdentity({
+					tool: executor,
+					model: `${thread.modelProvider}/${thread.model}`,
+					provider: providerKey,
+				});
+			} else {
+				receipt.routing.route = {
+					harness: executor,
+					provider: thread.modelProvider,
+					model: routeModelName(thread.model),
+				} satisfies RouteIdentity;
+			}
 			if (!adopted)
 				this.recordPick(item, executor, selectedProvider, selection.tier);
 			if (!adopted && previousSession && previousSession !== heldThread)
@@ -12139,7 +12211,9 @@ ${message.body}`,
 					executor,
 					runMessage,
 					providerFault ? providerFailure : undefined,
-					executorTraits.perProviderBackoff ? thread.modelProvider : undefined,
+					executorTraits.perProviderBackoff
+						? threadHostProviderKey(thread.modelProvider, thread.model)
+						: undefined,
 					definition?.limitMessages,
 				);
 				if (refusal) {

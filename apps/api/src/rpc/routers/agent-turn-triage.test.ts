@@ -817,7 +817,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 	});
 	expect(direct).toMatchObject({
 		status: "ok",
-		reason: expect.stringContaining("same model and effort across runners"),
+		reason: expect.stringContaining("same model and effort on any provider"),
 		scoring: { choices: [{ evidenceLevel: "model", attempts: 6 }] },
 	});
 	const thin = await client(context).chooseTool({
@@ -1077,7 +1077,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				mode: "quality",
 				modeSource: "work_item",
 				executor: "thread-host",
-				reason: expect.stringContaining("exact route, 6 pooled attempts"),
+				reason: expect.stringContaining("exact harness, provider and model, 6 pooled attempts"),
 			}),
 			expect.objectContaining({
 				workItemId: "high-risk-work",
@@ -1117,7 +1117,7 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				detail: expect.objectContaining({
 					probabilities: { "thread-host.claudeAgent.1": 1 },
 				}),
-				reason: expect.stringContaining("Success evidence: exact route"),
+				reason: expect.stringContaining("Success evidence: exact harness, provider and model"),
 			}),
 		]),
 	);

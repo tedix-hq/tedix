@@ -136,6 +136,7 @@ export function readToolLoad(
 						at?: string;
 						executor?: string;
 						modelProvider?: string;
+						providerKey?: string;
 						capacityRefused?: boolean;
 					};
 				};
@@ -163,7 +164,8 @@ export function readToolLoad(
 					tool.recent.total++;
 					if (finished) tool.recent.finished++;
 					else tool.recent.failed++;
-					const provider = receipt.routing?.modelProvider;
+					const provider =
+						receipt.routing?.providerKey ?? receipt.routing?.modelProvider;
 					if (!provider || !receipt.attemptId) continue;
 					const endedAt =
 						Date.parse(receipt.telemetry?.finishedAt ?? "") ||

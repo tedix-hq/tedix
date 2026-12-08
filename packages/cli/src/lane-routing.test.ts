@@ -15,6 +15,7 @@ import {
 	LocalExecutorCapacityError,
 	balanceTools,
 	routePool,
+	withDiscoveredThreadHostRoutes,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 
@@ -1715,6 +1716,125 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 			now,
 		),
 	).toThrow("required runner capability");
+});
+
+describe("discovered thread-host providers", () => {
+	const now = Date.parse("2026-01-01T00:00:00Z");
+	const configured = routingPolicySchema.parse({
+		...testRoutingPolicy,
+		rules: [
+			{
+				name: "one provider configured",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						tier: "general",
+						model: "opencode/azure/fictional-6",
+					},
+				],
+			},
+		],
+		tools: {
+			"thread-host": {
+				strengths: "Fictional hosted coding",
+				menu: [
+					{
+						difficulty: "general",
+						model: "opencode/azure/fictional-6",
+						unitCost: 0.4,
+					},
+				],
+			},
+		},
+	});
+	const providers = [
+		{
+			id: "opencode",
+			driver: "opencode",
+			available: true,
+			models: [
+				{ id: "azure/fictional-6" },
+				{ id: "openrouter/fictional-6" },
+				{ id: "openrouter/other-model" },
+			],
+			headroom: () => undefined,
+		},
+		{
+			id: "codex",
+			available: true,
+			models: [{ id: "fictional-6" }],
+			headroom: () => undefined,
+		},
+	];
+	const policy = withDiscoveredThreadHostRoutes(configured, providers);
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: { environmentId: "test", capabilities: [], providers },
+		},
+	};
+
+	it("offers a configured model through another provider of the same harness", () => {
+		expect(policy.rules[0]!.routes.map((route) => route.model)).toEqual([
+			"opencode/azure/fictional-6",
+			"opencode/openrouter/fictional-6",
+		]);
+		// The copy keeps the tier but not the other provider's price.
+		expect(policy.tools?.["thread-host"]?.menu?.[1]).toEqual({
+			difficulty: "general",
+			model: "opencode/openrouter/fictional-6",
+		});
+		expect(withDiscoveredThreadHostRoutes(policy, providers)).toEqual(policy);
+	});
+
+	it("moves Work to the other provider while one provider is backed off", () => {
+		const backoff = {
+			observedAt: now,
+			source: "error" as const,
+			backoffUntil: now + 60_000,
+		};
+		const route = routeLocalWork(
+			{ executor: "thread-host" },
+			policy,
+			probes,
+			{
+				"thread-host": {
+					observedAt: now,
+					source: "native",
+					providerBackoffs: { "opencode/azure": backoff },
+				},
+			},
+			now,
+		);
+		expect(route).toMatchObject({
+			model: "opencode/openrouter/fictional-6",
+			providerCapacity: { provider: "opencode/openrouter" },
+		});
+		expect(route.skipped.join("; ")).toContain(
+			"thread-host/opencode/azure: budget backoff",
+		);
+		// A sign-in backoff on the whole instance holds both providers.
+		expect(() =>
+			routeLocalWork(
+				{ executor: "thread-host" },
+				policy,
+				probes,
+				{
+					"thread-host": {
+						observedAt: now,
+						source: "native",
+						providerBackoffs: {
+							opencode: { ...backoff, backoffKind: "auth" },
+						},
+					},
+				},
+				now,
+			),
+		).toThrow(LocalExecutorCapacityError);
+	});
 });
 
 describe("startup-credit routing", () => {

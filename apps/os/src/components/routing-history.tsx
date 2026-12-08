@@ -272,7 +272,16 @@ function RoutingDecision({
 							{scoring.choices.map((choice) => (
 								<TableRow key={choice.key}>
 									<TableCell>
-										{[choice.tool, choice.model, choice.effort]
+										{(choice.route
+											? [
+													choice.route.harness,
+													choice.route.provider &&
+														`via ${choice.route.provider}`,
+													choice.route.model,
+													choice.effort,
+												]
+											: [choice.tool, choice.model, choice.effort]
+										)
 											.filter(Boolean)
 											.join(" / ")}
 										{choice.key === detail?.chosenKey && " · Selected"}

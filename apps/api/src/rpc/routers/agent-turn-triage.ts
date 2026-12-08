@@ -934,8 +934,10 @@ async function decideTool(
 			async ([key, { tool, settings, provider, pacePressure, capacity }]) => {
 				let unitCost: number | null | undefined = settings?.unitCost;
 				if (unitCost === undefined) {
+					// Pricing is configured per thread-host provider instance, so
+					// "opencode/azure" prices as "opencode".
 					const inferredProvider =
-						provider ??
+						provider?.split("/", 1)[0] ??
 						(tool.executor === "tedi" || tool.executor === "thread-host"
 							? undefined
 							: tool.executor);
@@ -1003,6 +1005,7 @@ async function decideTool(
 					tool: tool.executor,
 					model: settings?.model ?? null,
 					effort: settings ? (runnerChoiceEffort(settings) ?? null) : null,
+					provider: provider ?? null,
 					frontier: isFrontierChoice(settings, menuMarksFrontier),
 					difficulty: settings?.difficulty,
 					pacePressure,

@@ -176,6 +176,14 @@ export const ScoredRoutingChoiceSchema = z.object({
 	tool: z.string(),
 	model: z.string().nullable(),
 	effort: z.string().nullable(),
+	/** The harness that runs the route, the provider serving the model, and the model. Older receipts omit this. */
+	route: z
+		.object({
+			harness: z.string(),
+			provider: z.string().nullable(),
+			model: z.string().nullable(),
+		})
+		.optional(),
 	frontier: z.boolean(),
 	/** Most specific success evidence available. Older receipts omit this. */
 	evidenceLevel: z.enum(["route", "model", "family", "all", "none"]).optional(),

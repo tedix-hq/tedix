@@ -1,4 +1,9 @@
 import type * as z from "zod";
+import {
+	type RouteIdentity,
+	routeIdentity,
+	threadHostInstances,
+} from "./routing-route";
 import type {
 	ResolvedRoutingMode,
 	RoutingMode,
@@ -119,6 +124,8 @@ export interface ScoringChoice {
 	tool: string;
 	model: string | null;
 	effort: string | null;
+	/** The runner's provider key for this route ("opencode/azure", "codex"). */
+	provider?: string | null;
 	frontier: boolean;
 	difficulty?: string;
 	/** Configured or plan-derived per-Attempt USD cost used when outcomes lack settled spend. */
@@ -155,66 +162,20 @@ export type RoutingScore = z.infer<typeof RoutingScoreSchema>;
 const effortOf = (settings: Pick<RouteSettings, "effort">) =>
 	settings.effort ?? "model-default";
 
-/**
- * Whether a default thread-host provider instance names models with their own
- * provider namespace, as OpenCode does ("azure/gpt-6.2").
- */
-const THREAD_HOST_NAMESPACED: Record<string, boolean> = {
-	codex: false,
-	claudeAgent: false,
-	cursor: false,
-	opencode: true,
-};
-
-/**
- * Thread-host routes name a model as "provider-instance/model", while its
- * Attempts usually record the model the provider reports. That model can
- * carry its own namespace: OpenCode "azure/gpt-6.2" must stay distinct from
- * Codex "gpt-6.2". Remove a known instance prefix only when the rest has the
- * shape that instance's models have. Offered choices add custom instances.
- */
-function wrapperFreeModels(choices: readonly ScoringChoice[]) {
-	const namespaced = new Map(Object.entries(THREAD_HOST_NAMESPACED));
-	for (const choice of choices) {
-		if (choice.tool !== "thread-host" || !choice.model) continue;
-		const slash = choice.model.indexOf("/");
-		if (slash > 0 && slash < choice.model.length - 1)
-			namespaced.set(
-				choice.model.slice(0, slash),
-				choice.model.includes("/", slash + 1),
-			);
-	}
-	return (settings: RouteSettings): string | null => {
-		const model = settings.model;
-		if (!model) return null;
-		if (settings.tool !== "thread-host") return model;
-		const slash = model.indexOf("/");
-		const rest = model.slice(slash + 1);
-		const instanceNamespaced =
-			slash > 0 ? namespaced.get(model.slice(0, slash)) : undefined;
-		return rest && instanceNamespaced === rest.includes("/") ? rest : model;
-	};
-}
-
 function modelFamily(model: string | null): string | null {
 	if (!model) return null;
-	// Keep a provider namespace so the same model name served by another
-	// provider stays a separate family.
-	const slash = model.lastIndexOf("/");
-	const namespace = model.slice(0, slash + 1);
-	const name = model.slice(slash + 1);
 	// Keep the major generation (gpt-6, gemini-3) or the named series
 	// (claude-opus, claude-sonnet) while dropping version and variant suffixes.
-	const family =
-		name.match(/^(claude-(?:opus|sonnet|haiku))(?:-|$)/)?.[1] ??
-		name.match(/^([a-z][a-z0-9-]*?-\d+)(?:[.-]|$)/)?.[1] ??
-		name;
-	return namespace + family;
+	return (
+		model.match(/^(claude-(?:opus|sonnet|haiku))(?:-|$)/)?.[1] ??
+		model.match(/^([a-z][a-z0-9-]*?-\d+)(?:[.-]|$)/)?.[1] ??
+		model
+	);
 }
 
 const evidenceLabels = {
-	route: "exact route",
-	model: "same model and effort across runners",
+	route: "exact harness, provider and model",
+	model: "same model and effort on any provider",
 	family: "model family",
 	all: "all routes",
 	none: "no recorded outcomes",
@@ -333,13 +294,36 @@ export function scoreRoutingChoices(input: {
 				input.exploration?.share ?? 1,
 			);
 	const rows = input.sameKind ?? input.similar;
-	const modelOf = wrapperFreeModels(input.choices);
-	const same = (a: RouteSettings, b: RouteSettings) =>
-		a.tool === b.tool &&
-		modelOf(a) === modelOf(b) &&
-		effortOf(a) === effortOf(b);
+	const instances = threadHostInstances(input.choices);
+	const identities = new Map<object, RouteIdentity>();
+	const identityOf = (
+		settings: RouteSettings & { provider?: string | null },
+	) => {
+		let identity = identities.get(settings);
+		if (!identity) {
+			identity = routeIdentity(settings, instances);
+			identities.set(settings, identity);
+		}
+		return identity;
+	};
+	// One route is a harness, provider, model and effort. A side whose
+	// harness instance or provider is unknown (older Attempts) matches any.
+	const same = (a: RouteSettings, b: RouteSettings) => {
+		if (a.tool !== b.tool || effortOf(a) !== effortOf(b)) return false;
+		const left = identityOf(a);
+		const right = identityOf(b);
+		return (
+			left.model === right.model &&
+			(left.harness === right.harness ||
+				left.harness === a.tool ||
+				right.harness === b.tool) &&
+			(left.provider === right.provider ||
+				left.provider === null ||
+				right.provider === null)
+		);
+	};
 	const outcomeFor = (choice: ScoringChoice) => {
-		const model = modelOf(choice);
+		const model = identityOf(choice).model;
 		const family = modelFamily(model);
 		// With no explicit model, the tool's history is the best available
 		// description of the settings it runs on its own.
@@ -352,11 +336,13 @@ export function scoreRoutingChoices(input: {
 		const route = similarRoute.attempts ? similarRoute : kindRoute;
 		const cost = similarRoute.pricedAttempts ? similarRoute : kindRoute;
 
+		// The same model pools across harnesses and providers, so a newly
+		// discovered provider starts from that model's record.
 		const sameModel: ScoringOutcome[] = [];
 		const sameFamily: ScoringOutcome[] = [];
 		const other: ScoringOutcome[] = [];
 		for (const row of rows) {
-			const rowModel = modelOf(row);
+			const rowModel = identityOf(row).model;
 			if (
 				model === null
 					? matchesRoute(row)
@@ -475,6 +461,7 @@ export function scoreRoutingChoices(input: {
 			tool: choice.tool,
 			model: choice.model,
 			effort: choice.effort,
+			route: identityOf(choice),
 			frontier: choice.frontier,
 			attempts: evidence.attempts,
 			weightedAttempts: Math.round(evidence.weightedAttempts * 100) / 100,
@@ -564,7 +551,7 @@ export function scoreRoutingChoices(input: {
 						...(input.choices.find(
 							(choice) =>
 								choice.tool === lastFailure.tool &&
-								modelOf(choice) === modelOf(lastFailure),
+								identityOf(choice).model === identityOf(lastFailure).model,
 						) ??
 							input.choices
 								.filter((choice) => choice.frontier)

@@ -131,6 +131,7 @@
 		"./utils/card-review-weights": "./src/utils/card-review-weights.ts",
 		"./utils/routing-mode": "./src/utils/routing-mode.ts",
 		"./utils/routing-profile": "./src/utils/routing-profile.ts",
+		"./utils/routing-route": "./src/utils/routing-route.ts",
 		"./utils/routing-score": "./src/utils/routing-score.ts",
 		"./utils/decision-class-policy": "./src/utils/decision-class-policy.ts",
 		"./utils/decision-class-streak": "./src/utils/decision-class-streak.ts",
