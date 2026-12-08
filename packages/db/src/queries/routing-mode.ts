@@ -270,8 +270,52 @@ export async function listRoutingHistory(
 
 	const data = rows.slice(0, input.limit);
 	const last = rows.length > input.limit ? data.at(-1) : undefined;
+	// A collapsed row stands for every decision in its group, so callers
+	// need each member's id to find the Attempts linked to older repeats.
+	const groupKey = (row: {
+		workItemId: string | null;
+		workVersion: number | null;
+		fingerprint: string | null;
+	}) => JSON.stringify([row.workItemId, row.workVersion, row.fingerprint]);
+	const grouped = data.filter((row) => row.repeatCount > 1 && row.fingerprint);
+	const members = new Map<string, string[]>();
+	if (grouped.length > 0) {
+		const repeats = await db
+			.select({
+				id: decisions.id,
+				workItemId: decisions.workItemId,
+				workVersion: decisions.workVersion,
+				fingerprint: decisions.fingerprint,
+			})
+			.from(decisions)
+			.where(
+				and(
+					filter,
+					// Fingerprints exist only on Work Item decisions; matching the
+					// items first keeps this on the per-item index.
+					anyIds(db, decisions.workItemId, [
+						...new Set(grouped.map((row) => row.workItemId!)),
+					]),
+					anyIds(
+						db,
+						decisions.fingerprint,
+						grouped.map((row) => row.fingerprint!),
+					),
+				),
+			);
+		for (const row of repeats) {
+			const key = groupKey(row);
+			members.set(key, [...(members.get(key) ?? []), row.id]);
+		}
+	}
 	return {
-		data,
+		data: data.map((row) => ({
+			...row,
+			decisionIds:
+				row.repeatCount > 1 && row.fingerprint
+					? (members.get(groupKey(row)) ?? [row.id])
+					: [row.id],
+		})),
 		nextCursor: last ? { at: last.createdAt, id: last.id } : null,
 	};
 }

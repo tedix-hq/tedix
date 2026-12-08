@@ -706,11 +706,13 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		profileProjectId,
 		profileOwnerId,
 	);
-	const answer = await decideTool(input, context, organizationId, now, {
-		profile,
-		routingMode,
-		workLabels,
-	});
+	const { jev, ...answer } = await decideTool(
+		input,
+		context,
+		organizationId,
+		now,
+		{ profile, routingMode, workLabels },
+	);
 	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
 	if (input.shadow && !workItemId) return { ...answer, routingMode };
 	const workVersion = workItemId ? (input.workVersion ?? storedVersion) : null;
@@ -732,6 +734,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		stepUp: input.stepUp === true,
 		shadow: input.shadow === true,
 		probabilities: answer.probabilities,
+		...(jev && { jev }),
 		menu: input.tools.map((tool) => ({
 			executor: tool.executor,
 			routes: (tool.menu ?? []).map((route) => ({
@@ -772,7 +775,9 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 					answer.probabilities?.[answer.executor] ??
 					answer.confidence)
 				: null,
-			offered: input.tools.map((tool) => tool.executor),
+			offered: jev
+				? [...new Set(jev.shortlist.map((route) => route.executor))]
+				: input.tools.map((tool) => tool.executor),
 			model: answer.model,
 			latencyMs: answer.latencyMs,
 			reason,
@@ -800,7 +805,7 @@ async function decideTool(
 		routingMode: ResolvedRoutingMode;
 		workLabels: { priority: string; risk: string } | null;
 	},
-): Promise<ChooseWorkToolResult> {
+): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
 	const started = Date.now();
 	const risk = input.riskLevel ?? workLabels?.risk;
 	const importance = routingImportance(
@@ -1051,6 +1056,7 @@ async function decideTool(
 		scoring.choices.map((choice) => [choice.key, choice.expectedSuccess]),
 	);
 	let reason = scoring.summary.slice(0, 500);
+	let jevReceipt: RoutingDecisionDetail["jev"];
 	if (askingJev) {
 		picked = null;
 		// A reviewed or splitting run is Clef's ladder step, not a route for
@@ -1071,6 +1077,15 @@ async function decideTool(
 			? await getOrganizationById(context.db, organizationId)
 			: null;
 		const jev = tenant && parseJevSettings(tenant.metadata);
+		jevReceipt = {
+			called: Boolean(jev?.enabled),
+			shortlist: eligible.map((choice) => ({
+				key: choice.key,
+				executor: choice.tool,
+				model: choice.model,
+				effort: choice.effort,
+			})),
+		};
 		if (jev?.enabled) {
 			let offMenu = false;
 			const judgment = await executeJevJudgment({
@@ -1153,6 +1168,7 @@ async function decideTool(
 						? reason
 						: "no_choice",
 			scoring,
+			jev: jevReceipt,
 		};
 	const { tool, settings } = option;
 	const confidence = probabilities[picked!] ?? 0;
@@ -1178,6 +1194,7 @@ async function decideTool(
 			selectionConfidence: confidence,
 		}),
 		scoring,
+		jev: jevReceipt,
 	};
 }
 

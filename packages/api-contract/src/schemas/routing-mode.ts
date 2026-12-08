@@ -248,6 +248,26 @@ export const RoutingDecisionDetailSchema = z.object({
 	shadow: z.boolean().optional(),
 	scoring: RoutingScoreSchema.nullable(),
 	probabilities: z.record(z.string(), z.number()).nullable(),
+	/**
+	 * Jev decisions only: the eligible routes Clef passed to Jev, which can be
+	 * fewer than the runner's menu, and whether Jev was asked. Older receipts
+	 * omit it.
+	 */
+	jev: z
+		.object({
+			called: z.boolean(),
+			shortlist: z
+				.array(
+					z.object({
+						key: z.string(),
+						executor: z.string(),
+						model: z.string().nullable(),
+						effort: z.string().nullable(),
+					}),
+				)
+				.max(64),
+		})
+		.optional(),
 	menu: z.array(
 		z.object({
 			executor: z.string(),

@@ -172,7 +172,14 @@ it("pages through every Work pick and groups only identical decisions in one rev
 	});
 	const api = client();
 	const grouped = await api.history({ limit: 1 });
-	expect(grouped.data).toMatchObject([{ id: "repeat-b", repeatCount: 2 }]);
+	// The Attempt linked to the older repeat stays on the grouped row.
+	expect(grouped.data).toMatchObject([
+		{
+			id: "repeat-b",
+			repeatCount: 2,
+			attempts: [{ id: "attempt", outcome: "succeeded" }],
+		},
+	]);
 	expect(grouped.nextCursor).not.toBeNull();
 	const older = await api.history({ cursor: grouped.nextCursor! });
 	expect(older.data.map((row) => row.id)).toEqual([

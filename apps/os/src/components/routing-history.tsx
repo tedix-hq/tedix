@@ -227,8 +227,21 @@ function RoutingDecision({
 						` · Work revision ${decision.workVersion}`}
 				</Text>
 				{decision.reason && <Text as="p">{decision.reason}</Text>}
+				{detail?.jev && (
+					<Text as="p">
+						{detail.jev.called ? "Jev was asked" : "Jev was not asked"} ·
+						Shortlist for Jev:{" "}
+						{detail.jev.shortlist.length
+							? detail.jev.shortlist
+									.map(({ executor, model, effort }) =>
+										[executor, model, effort].filter(Boolean).join(" / "),
+									)
+									.join(", ")
+							: "none"}
+					</Text>
+				)}
 				<Text as="p">
-					Offered{" "}
+					{decision.decider === "Jev" ? "Runner menu " : "Offered "}
 					{detail
 						? detail.menu
 								.map(({ executor, routes }) =>

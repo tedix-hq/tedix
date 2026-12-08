@@ -1092,10 +1092,16 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				model: "clef/score-v1",
 				reason: expect.stringContaining("No recorded outcomes"),
 			}),
+			// The reviewer rung leaves Jev nothing to weigh, so the record
+			// shows an empty shortlist rather than the runner's menu.
 			expect.objectContaining({
 				status: "unavailable",
 				model: "typesafe/jev",
 				reason: expect.stringContaining("Reviewer rung"),
+				offered: [],
+				detail: expect.objectContaining({
+					jev: { called: false, shortlist: [] },
+				}),
 			}),
 			expect.objectContaining({
 				status: "unavailable",
@@ -1116,8 +1122,20 @@ it("scores offered choices from verified outcomes under the Work Item's routing 
 				status: "ok",
 				model: "typesafe/jev",
 				decider: "Jev",
+				offered: ["thread-host"],
 				detail: expect.objectContaining({
 					probabilities: { "thread-host.claudeAgent.1": 1 },
+					jev: {
+						called: true,
+						shortlist: [
+							{
+								key: "thread-host.claudeAgent.1",
+								executor: "thread-host",
+								model: "claudeAgent/frontier",
+								effort: "high",
+							},
+						],
+					},
 				}),
 				reason: expect.stringContaining(
 					"Success evidence: exact harness, provider and model",

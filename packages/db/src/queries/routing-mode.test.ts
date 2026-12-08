@@ -78,6 +78,17 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 		afterAttemptId: null,
 		scoring: null,
 		probabilities: { "claude-code.0": 0.9 },
+		jev: {
+			called: true,
+			shortlist: [
+				{
+					key: "claude-code.0",
+					executor: "claude-code",
+					model: "sample-model",
+					effort: "high",
+				},
+			],
+		},
 		menu: [
 			{
 				executor: "claude-code",
@@ -85,8 +96,7 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 			},
 		],
 	};
-	await insertRoutingDecision(db, {
-		id: "pick-a",
+	const pick = {
 		detail,
 		organizationId: "org-a",
 		workItemId: "item-a",
@@ -101,7 +111,8 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 		latencyMs: 120,
 		reason: "highest success",
 		createdAt: "2026-11-30T12:02:00.000Z",
-	});
+	} satisfies Omit<Parameters<typeof insertRoutingDecision>[1], "id">;
+	await insertRoutingDecision(db, { ...pick, id: "pick-a" });
 	expect(
 		await listRecentRoutingDecisions(db, {
 			organizationId: "org-a",
@@ -125,9 +136,39 @@ it("stores routing modes and Clef picks on the Postgres core store", async () =>
 		limit: 1,
 	});
 	expect(page).toMatchObject({
-		data: [{ id: "pick-a", decider: "Clef", repeatCount: 1, detail }],
+		data: [
+			{
+				id: "pick-a",
+				decider: "Clef",
+				repeatCount: 1,
+				detail,
+				decisionIds: ["pick-a"],
+			},
+		],
 		nextCursor: null,
 	});
+	// A collapsed row names every decision it groups, so Attempts linked to
+	// the older repeat stay visible.
+	for (const id of ["repeat-a", "repeat-b"])
+		await insertRoutingDecision(db, {
+			...pick,
+			id,
+			workItemId: "item-b",
+			workVersion: 1,
+			fingerprint: "same",
+		});
+	const grouped = await listRoutingHistory(db, {
+		organizationId: "org-a",
+		workItemId: "item-b",
+		collapse: true,
+		limit: 5,
+	});
+	expect(grouped.data).toHaveLength(1);
+	expect(grouped.data[0]).toMatchObject({ id: "repeat-b", repeatCount: 2 });
+	expect(grouped.data[0]?.decisionIds.toSorted()).toEqual([
+		"repeat-a",
+		"repeat-b",
+	]);
 	const scope = { scope: "owner", scopeId: "owner-a" } as const;
 	await saveRoutingProfile(
 		db,

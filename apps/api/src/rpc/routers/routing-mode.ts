@@ -371,21 +371,26 @@ const history = authed.history
 			since: input.since && new Date(input.since).toISOString(),
 			until: input.until && new Date(input.until).toISOString(),
 		});
+		// A collapsed row carries the Attempts of every decision it groups.
 		const attempts = await listRoutingDecisionAttempts(
 			context.db,
 			organizationId,
-			page.data.filter((row) => row.detail && row.workItemId),
+			page.data.flatMap((row) =>
+				row.detail && row.workItemId
+					? row.decisionIds.map((id) => ({ id, workItemId: row.workItemId }))
+					: [],
+			),
 		);
 		return {
 			nextCursor: page.nextCursor,
-			data: page.data.map((row) => ({
+			data: page.data.map(({ decisionIds, ...row }) => ({
 				...routingPick(row),
 				decider: row.decider,
 				workVersion: row.workVersion,
 				detail: row.detail,
 				repeatCount: row.repeatCount,
 				attempts: attempts.flatMap(({ decisionId, workItemId, ...attempt }) =>
-					decisionId === row.id && workItemId === row.workItemId
+					decisionIds.includes(decisionId) && workItemId === row.workItemId
 						? [attempt]
 						: [],
 				),

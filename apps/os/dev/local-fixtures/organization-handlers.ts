@@ -608,7 +608,33 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 				...pick,
 				decider,
 				workVersion: 1,
-				detail: null,
+				// The Jev sample shows a shortlist narrower than the runner's menu.
+				detail:
+					decider === "Jev"
+						? {
+								selectedModel: "codex/sample-frontier",
+								effort: "high",
+								chosenKey: "codex.0",
+								afterAttemptId: null,
+								scoring: null,
+								probabilities: { "codex.0": 0.81 },
+								jev: {
+									called: true,
+									shortlist: [
+										{
+											key: "codex.0",
+											executor: "codex",
+											model: "codex/sample-frontier",
+											effort: "high",
+										},
+									],
+								},
+								menu: pick.offered.map((executor) => ({
+									executor,
+									routes: [],
+								})),
+							}
+						: null,
 				attempts: [],
 			} satisfies Omit<RoutingHistoryResult["data"][number], "repeatCount">;
 			return index === 0 && !input.collapse
