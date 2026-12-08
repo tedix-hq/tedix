@@ -74,13 +74,21 @@ import {
 	pause,
 	protectedResumeReason,
 	headlessLeadDriver,
+	LAUNCH_AGENT_LABEL,
 	resumeDriver,
 	type LeadDriver,
 	type LeadDelivery,
 	type LeadHost,
 	supervisorLog,
 } from "./supervise-drivers";
-import { acquireLock, install, uninstall } from "./supervise-launch-agent";
+import {
+	acquireLock,
+	install,
+	RELOAD_LAUNCH_AGENT,
+	runLaunchAgentReload,
+	startLaunchAgentReload,
+	uninstall,
+} from "./supervise-launch-agent";
 import { migrateStorage } from "./storage-migrate";
 import { startRetention } from "./storage";
 import { alertStrandedLogins } from "./supervise-login";
@@ -100,6 +108,7 @@ import {
 	RUNNER_RECORDS_DIR,
 	RUNNERS_FILE,
 	RunnerDuties,
+	hasRetainedRunners,
 	runnerKey,
 	readRunnerDuties,
 } from "./supervise-runners";
@@ -1198,6 +1207,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		return 0;
 	}
 	const env = { ...process.env };
+	if (first === RELOAD_LAUNCH_AGENT)
+		return runLaunchAgentReload(args.slice(1), env);
 	if (first === "install" && args.length === 1) return install(env);
 	if (first === "uninstall" && args.length === 1) return uninstall();
 	if (first === "runners" && args.length === 1) return listRunners(env);
@@ -1218,8 +1229,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		console.error("Another tedix supervise is already running.");
 		return once ? 0 : 1;
 	}
-	// Before any runner starts: nothing may use the folders being moved.
-	if (!once)
+	// A runner may have outlived the previous supervisor and still use these folders.
+	if (!once && !hasRetainedRunners(env))
 		migrateStorage({
 			env,
 			say: (line) => console.log(`tedix supervise: storage: ${line}`),
@@ -1243,6 +1254,16 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		supervisorLog(env, `supervisor started (pid ${process.pid})`);
 		const releaseAwake = holdAwake((message) => supervisorLog(env, message));
 		let stopped = false;
+		let reloadPending = false;
+		let reloading = false;
+		const tryReload = () => {
+			// Machine tools exit onto the new binary only after their calls finish.
+			if (stopped || reloading || machineTools?.isRunning()) return;
+			reloading = startLaunchAgentReload(env, () => {
+				reloading = false;
+			});
+			if (!reloading) reloadPending = false;
+		};
 		// Runners are checked on their own clock: a slow question or lead pass
 		// must not delay restarting a hung runner.
 		let policyRefresh: Promise<void> | undefined;
@@ -1268,7 +1289,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 							`runners: tick failed: ${String(error).slice(0, 200)}`,
 						),
 					);
-				machineTools?.tick();
+				if (reloadPending) tryReload();
+				else machineTools?.tick();
 			} catch (error) {
 				supervisorLog(
 					env,
@@ -1279,7 +1301,11 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		checkRunners();
 		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
 		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
-		const stopUpdates = startCliUpdates(env);
+		const stopUpdates = startCliUpdates(env, () => {
+			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL) return;
+			reloadPending = true;
+			tryReload();
+		});
 		const beatTimer = setInterval(
 			() => void supervisor.beat(),
 			SUPERVISOR_BEAT_INTERVAL_MS,
@@ -1297,7 +1323,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			clearInterval(runnerTimer);
 			stopRetention();
 			stopUpdates();
-			runners?.stop();
+			// Detached runners survive bootout and the replacement adopts them.
+			if (!reloading) runners?.stop();
 			machineTools?.stop();
 			halt();
 		};
@@ -1327,12 +1354,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 				await pause(1000);
 			}
 		}
-		clearInterval(runnerTimer);
-		stopRetention();
-		stopUpdates();
 		clearInterval(beatTimer);
-		runners?.stop();
-		machineTools?.stop();
 		releaseAwake();
 		supervisorLog(env, "supervisor stopped");
 		// A pass still in progress would keep this process alive until it
@@ -1348,10 +1370,13 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
  * Install each new stable CLI release in the background, so runner machines
  * need no `tedix update` by hand. A runner restarts onto the newer binary
  * after its current pass, and its running tasks continue under the new
- * runner. The supervisor itself keeps its version until it is restarted.
+ * runner. A launchd supervisor also reloads onto the new binary.
  * Set TEDIX_AUTO_UPDATE=0 to turn this off.
  */
-function startCliUpdates(env: NodeJS.ProcessEnv): () => void {
+function startCliUpdates(
+	env: NodeJS.ProcessEnv,
+	installed: () => void,
+): () => void {
 	if (env.TEDIX_AUTO_UPDATE === "0") return () => {};
 	let running = false;
 	let lastSkip = "";
@@ -1360,12 +1385,13 @@ function startCliUpdates(env: NodeJS.ProcessEnv): () => void {
 		running = true;
 		try {
 			const result = await installNewerRelease();
-			if (result.outcome === "installed")
+			if (result.outcome === "installed") {
 				supervisorLog(
 					env,
 					`update: installed Tedix CLI ${result.version} (was ${result.previous}); runners restart onto it after their current pass`,
 				);
-			else if (result.outcome === "skipped" && result.reason !== lastSkip) {
+				installed();
+			} else if (result.outcome === "skipped" && result.reason !== lastSkip) {
 				lastSkip = result.reason;
 				supervisorLog(env, `update: automatic updates off: ${result.reason}`);
 			}

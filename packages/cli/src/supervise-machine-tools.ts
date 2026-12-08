@@ -45,6 +45,10 @@ export class MachineToolsDuty {
 		);
 	}
 
+	isRunning(): boolean {
+		return this.running !== undefined;
+	}
+
 	tick(): void {
 		let runners;
 		try {

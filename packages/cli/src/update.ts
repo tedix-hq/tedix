@@ -906,12 +906,10 @@ export type BackgroundUpdateResult =
 	| { outcome: "installed"; previous: string; version: string };
 
 /**
- * The supervisor's unattended `tedix update`: install the stable release when
- * it is newer than the binary at the install path. It compares with that file,
- * not with this process, because the supervisor keeps running the version it
- * started with after the file is replaced. Runners see the newer file and
- * restart onto it themselves. Installations Tedix does not own (source
- * checkouts, Homebrew, the desktop app's copy) are left alone.
+ * The supervisor's unattended update compares the stable release with the
+ * binary at the install path. The file may already be newer than the running
+ * process while it waits to reload. Source checkouts, Homebrew binaries and
+ * copies managed by the Tedix app do not use this updater.
  */
 export async function installNewerRelease(
 	runtime: UpdateRuntime = {},

@@ -25,6 +25,7 @@ import { parseServeOptions } from "./lane-serve";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	capRunnerLog,
+	hasRetainedRunners,
 	RUNNER_LOG_CAP_BYTES,
 	RUNNER_LOG_KEEP_BYTES,
 	RUNNER_PASS_GRACE_MS,
@@ -727,6 +728,7 @@ describe("running the dispatchers", () => {
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();
 		f.write([runner()]);
+		expect(hasRetainedRunners(f.env)).toBe(false);
 		mkdirSync(join(config, "supervisor", "runners"), { recursive: true });
 		writeFileSync(
 			f.childFile(runner()),
@@ -736,6 +738,7 @@ describe("running the dispatchers", () => {
 				identity: "fixture-process-identity",
 			}),
 		);
+		expect(hasRetainedRunners(f.env)).toBe(true);
 		f.duties.tick();
 		expect(f.spawned).toHaveLength(0);
 		expect(f.lines[0]).toContain(`codex adopted (pid ${process.pid})`);

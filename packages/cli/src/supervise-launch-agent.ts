@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+	existsSync,
 	mkdirSync,
 	readFileSync,
 	realpathSync,
@@ -14,6 +15,7 @@ import {
 	configDir,
 	LAUNCH_AGENT_LABEL,
 	pause,
+	supervisorLog,
 } from "./supervise-drivers";
 
 /** One supervisor per user: a PID file, taken over when its owner is gone. */
@@ -157,6 +159,83 @@ const realPath = (path: string) => {
 	}
 };
 
+export const RELOAD_LAUNCH_AGENT = "--reload-launch-agent";
+
+function launchAgentRuns(target: string, pid: number, run: Launchctl): boolean {
+	const service = `gui/${process.getuid!()}/${LAUNCH_AGENT_LABEL}`;
+	const loaded = run(["print", service]);
+	const program = /^\s*program = (.+)$/m.exec(loaded.output)?.[1];
+	const runningPid = /^\s*pid = (\d+)$/m.exec(loaded.output)?.[1];
+	return (
+		loaded.status === 0 &&
+		program !== undefined &&
+		realPath(program) === realPath(target) &&
+		Number(runningPid) === pid
+	);
+}
+
+/** The helper must survive the launchd process group it unloads. */
+export function startLaunchAgentReload(
+	env: NodeJS.ProcessEnv,
+	onFailure: () => void,
+): boolean {
+	if (
+		process.platform !== "darwin" ||
+		env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL ||
+		!launchAgentRuns(process.execPath, process.pid, systemLaunchctl())
+	)
+		return false;
+	const helper = spawn(
+		process.execPath,
+		["supervise", RELOAD_LAUNCH_AGENT, String(process.pid)],
+		{ detached: true, env, stdio: ["ignore", "inherit", "inherit"] },
+	);
+	helper.on("error", (error) => {
+		supervisorLog(
+			env,
+			`update: could not start the reload helper: ${error.message}`,
+		);
+		onFailure();
+	});
+	helper.on("exit", (code) => {
+		if (code !== 0) onFailure();
+	});
+	helper.unref();
+	return true;
+}
+
+/** Called in the replacement binary, outside the supervisor's process group. */
+export async function runLaunchAgentReload(
+	args: string[],
+	env: NodeJS.ProcessEnv,
+): Promise<number> {
+	const pid = Number(args[0]);
+	const path = launchAgentPath();
+	const run = systemLaunchctl();
+	if (
+		process.platform !== "darwin" ||
+		env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL ||
+		args.length !== 1 ||
+		!Number.isSafeInteger(pid) ||
+		pid <= 1 ||
+		!existsSync(path) ||
+		!launchAgentRuns(process.execPath, pid, run)
+	) {
+		supervisorLog(
+			env,
+			"update: reload helper could not verify the old LaunchAgent",
+		);
+		return 1;
+	}
+	const error = await loadLaunchAgent(path, `gui/${process.getuid!()}`, run);
+	if (error) {
+		supervisorLog(env, `update: could not reload the LaunchAgent: ${error}`);
+		return 1;
+	}
+	supervisorLog(env, "update: reloaded the LaunchAgent");
+	return 0;
+}
+
 /**
  * After `tedix update` or `tedix rollback` replaced the file at `target`:
  * when the loaded supervisor runs that file, unload it and load it again.
@@ -226,11 +305,12 @@ export async function install(env: NodeJS.ProcessEnv): Promise<number> {
 
 export function uninstall(): number {
 	if (process.platform !== "darwin") return 0;
+	// A reload helper must not bootstrap the job after it is uninstalled.
+	rmSync(launchAgentPath(), { force: true });
 	systemLaunchctl()([
 		"bootout",
 		`gui/${process.getuid!()}/${LAUNCH_AGENT_LABEL}`,
 	]);
-	rmSync(launchAgentPath(), { force: true });
 	console.log("Removed the Tedix supervisor LaunchAgent.");
 	return 0;
 }

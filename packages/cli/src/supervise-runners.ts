@@ -12,6 +12,7 @@ import {
 	mkdirSync,
 	openSync,
 	readFileSync,
+	readdirSync,
 	readSync,
 	renameSync,
 	rmSync,
@@ -59,6 +60,20 @@ export const RUNNERS_FILE = "supervisor-runners.json";
 /** Child records live beside the supervisor's own state, never in a runner's
  * directory: the runner treats every `.json` there as a Work receipt. */
 export const RUNNER_RECORDS_DIR = ["supervisor", "runners"] as const;
+
+/** Storage migration must wait while a previous supervisor's runners are alive. */
+export function hasRetainedRunners(env: NodeJS.ProcessEnv): boolean {
+	const directory = join(configDir(env), ...RUNNER_RECORDS_DIR);
+	if (!existsSync(directory)) return false;
+	return readdirSync(directory).some((file) => {
+		try {
+			const { pid } = JSON.parse(readFileSync(join(directory, file), "utf8"));
+			return Number.isSafeInteger(pid) && pid > 1 && alive(pid);
+		} catch {
+			return false;
+		}
+	});
+}
 /**
  * A dispatcher that exits is restarted after this long, doubling per exit
  * within the exit window, up to RUNNER_RESTART_MAX_MS. Short: a stopped
