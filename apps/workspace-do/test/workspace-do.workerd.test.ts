@@ -345,6 +345,7 @@ async function seedCore() {
 		osCollaborationProposals,
 		kernelRuntimeRuns,
 		workEvidence,
+		workItemComments,
 	];
 	await testEnv.DB.batch([
 		...tables.map((table) => testEnv.DB.prepare(ddl(table))),
