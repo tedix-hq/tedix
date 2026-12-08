@@ -134,6 +134,48 @@ describe("incremental tool schema projection", () => {
 		expect((await plan(db)).endpoints).toEqual([]);
 	});
 
+	it("renames a row still carrying a retired tool id although its hash is current", async () => {
+		const { db, sqlite } = await setup();
+		const docs = { router: "docs" };
+		await runBatch(db, await plan(db, docs), docs);
+		const current = sqlite
+			.prepare(
+				"SELECT contract_hash FROM app_tools WHERE tool_id = 'list_managed_docs_sites'",
+			)
+			.get() as { contract_hash: string };
+		// Production's row: projected under the old name before the override
+		// changed, then stamped with the current contract hash by a later sync.
+		sqlite.exec(
+			"DELETE FROM app_tools WHERE tool_id = 'list_managed_docs_sites'",
+		);
+		await runToolSchemaSync(db, {
+			mode: "projection",
+			apply: true,
+			appId: APP_ID,
+			endpoints: ["docs/listSites"],
+			toolIdOverrides: { "docs/listSites": "list_docs_sites" },
+		});
+		const renamed = sqlite
+			.prepare(
+				"UPDATE app_tools SET contract_hash = ? WHERE tool_id = 'list_docs_sites' RETURNING id",
+			)
+			.get(current.contract_hash) as { id: string } | undefined;
+		if (!renamed) throw new Error("docs/listSites row missing");
+
+		const replanned = await plan(db, docs);
+		expect(replanned.endpoints).toEqual(["docs/listSites"]);
+		const result = await runBatch(db, replanned, docs);
+		expect(result.updated).toBe(1);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT id FROM app_tools WHERE tool_id = 'list_managed_docs_sites'",
+				)
+				.get(),
+		).toEqual({ id: renamed.id });
+		expect((await plan(db, docs)).endpoints).toEqual([]);
+	});
+
 	it("re-plans an endpoint whose code-derived projection changed", async () => {
 		const { db } = await setup();
 		const first = await plan(db);

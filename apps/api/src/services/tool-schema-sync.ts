@@ -58,6 +58,7 @@ import {
 	SITE_TOOL_ID_OVERRIDES,
 	SKILL_WORKFLOW_KIND_OVERRIDES,
 	SKILL_WORKFLOW_TOOL_ID_OVERRIDES,
+	TOOL_ID_RENAMES,
 	WORK_HIERARCHY_KIND_OVERRIDES,
 	WORK_HIERARCHY_TOOL_ID_OVERRIDES,
 	WORKFLOW_CATALOG_KIND_OVERRIDES,
@@ -131,6 +132,7 @@ async function runToolProjectionSync(
 		target: "input" | "output" | "both";
 		apply: boolean;
 		regenerateToolIds?: boolean;
+		toolIdRenames?: Record<string, string>;
 	},
 ): Promise<ToolSchemaSyncResult> {
 	const existingByEndpoint = new Map<string, AppTool>();
@@ -177,6 +179,7 @@ async function runToolProjectionSync(
 				widgetOverrides: options.widgetOverrides,
 				resolvedToolId,
 				regenerateToolIds: options.regenerateToolIds,
+				toolIdRenames: options.toolIdRenames,
 				schemas: projectSchemas(endpoint),
 			};
 			if (existing) {
@@ -362,6 +365,11 @@ export async function publishToolSchemaSyncEvents(
 	]);
 }
 
+/** Sync input plus the admin-app settings that only code can declare. */
+export type EffectiveToolSchemaSyncOptions = ToolSchemaSyncInput & {
+	toolIdRenames?: Record<string, string>;
+};
+
 /**
  * Merge the Tedix admin app's built-in projection overrides into the caller's
  * options. Extracted so the batch planner resolves tool ids from exactly the
@@ -373,10 +381,11 @@ export function resolveEffectiveToolSchemaSyncOptions(
 	options: ToolSchemaSyncInput,
 	appId: string,
 	adminAppId: string | undefined,
-): ToolSchemaSyncInput {
+): EffectiveToolSchemaSyncOptions {
 	return appId === adminAppId
 		? {
 				...options,
+				toolIdRenames: TOOL_ID_RENAMES,
 				toolIdOverrides: {
 					...CATALOG_TOOL_ID_OVERRIDES,
 					...SITE_TOOL_ID_OVERRIDES,
@@ -514,11 +523,13 @@ export async function planIncrementalToolSchemaSyncProjection(
 	);
 	const rows = await listToolContractHashesForSchemaSync(db, appId);
 	const byEndpoint = new Map<string, string | null>();
+	const toolIdByEndpoint = new Map<string, string>();
 	const byToolId = new Map<string, string | null>();
 	for (const row of rows) {
 		byToolId.set(row.toolId, row.contractHash);
 		if (row.transport === "rpc" && typeof row.endpoint === "string") {
 			byEndpoint.set(row.endpoint, row.contractHash);
+			toolIdByEndpoint.set(row.endpoint, row.toolId);
 		}
 	}
 
@@ -546,7 +557,12 @@ export async function planIncrementalToolSchemaSyncProjection(
 		const stored = byEndpoint.has(path)
 			? byEndpoint.get(path)
 			: byToolId.get(resolvedToolId);
-		if (stored === contractHash) {
+		// The contract hash never sees the stored tool_id, so a row that still
+		// carries a retired id matches it and must be planned explicitly.
+		const renamePending =
+			effective.toolIdRenames?.[path] !== undefined &&
+			effective.toolIdRenames[path] === toolIdByEndpoint.get(path);
+		if (stored === contractHash && !renamePending) {
 			unchanged++;
 			continue;
 		}

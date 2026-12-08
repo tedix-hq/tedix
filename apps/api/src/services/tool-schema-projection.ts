@@ -528,6 +528,11 @@ export async function buildProjectedTool(
 		 * row id (upsertTool updates by id first).
 		 */
 		regenerateToolIds?: boolean;
+		/**
+		 * Endpoint path -> stored tool_id to retire. An existing row still
+		 * carrying that id is renamed in place to the generated/override name.
+		 */
+		toolIdRenames?: Record<string, string>;
 		/** Already-generated JSON Schemas for this endpoint, to avoid a rerun. */
 		schemas?: ProjectedSchemas;
 		/** Stored on the row so later plans can skip this endpoint. */
@@ -559,10 +564,15 @@ export async function buildProjectedTool(
 		options.toolIdOverrides?.[endpointPath] ??
 		generatedToolIdForEndpoint(endpoint);
 	// Aggressive mode flips precedence: the generated/override name wins so
-	// existing rows are renamed in place. Otherwise the existing name is sticky.
-	const toolId = options.regenerateToolIds
-		? generatedToolId
-		: (existing?.toolId ?? generatedToolId);
+	// existing rows are renamed in place. A declared rename does the same for
+	// one retired id. Otherwise the existing name is sticky.
+	const retiresStoredId =
+		existing !== undefined &&
+		options.toolIdRenames?.[endpointPath] === existing.toolId;
+	const toolId =
+		options.regenerateToolIds || retiresStoredId
+			? generatedToolId
+			: (existing?.toolId ?? generatedToolId);
 	const config = mergeGeneratedConfig(
 		existing,
 		endpoint,

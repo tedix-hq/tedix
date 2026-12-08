@@ -76,8 +76,20 @@ export const CATALOG_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"catalog/createTenantOpenApiMcpApp": "create_tenant_openapi_mcp_app",
 };
 
+/**
+ * Stored tool ids that a projection renames in place to the endpoint's
+ * current override. A stored row otherwise keeps its tool_id when its
+ * override changes, so changing an override alone never renames a live tool.
+ * Each entry maps an endpoint path to the exact stored id being retired.
+ */
+export const TOOL_ID_RENAMES: Record<string, string> = {
+	// Collided with the Docs MCP connector's docs.list_docs_sites in Code Mode.
+	"docs/listSites": "list_docs_sites",
+};
+
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
-	// The Docs MCP connector already owns docs.list_docs_sites in aggregates.
+	// The Docs MCP connector already owns docs.list_docs_sites in aggregates;
+	// TOOL_ID_RENAMES moves the stored row off that name.
 	"docs/listSites": "list_managed_docs_sites",
 	"sites/list": "list_sites",
 	"sites/getRecoveryManifest": "get_site_recovery_manifest",
