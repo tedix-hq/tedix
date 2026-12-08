@@ -17,26 +17,29 @@ const FRESH_MS = 10_000;
 let cached: { at: number; found: LocalModelFound[] } | undefined;
 let scanning: Promise<LocalModelFound[]> | undefined;
 
+export async function discoverLocalModels() {
+	const ports = settings().localModels?.ports;
+	return Promise.all(
+		(Object.keys(localModelProviders) as LocalModelProvider[]).map(
+			async (provider) => {
+				const { label, port: usual } = localModelProviders[provider];
+				const port = ports?.[provider] ?? usual;
+				const ids = await listLocalModels({ provider, port }).catch(() => []);
+				return { provider, label, port, ids };
+			},
+		),
+	);
+}
+
 /** Looks at the usual local ports. A server that is not running counts zero. */
 export function scanLocalModels(force = false): Promise<LocalModelFound[]> {
 	if (!force && cached && Date.now() - cached.at < FRESH_MS)
 		return Promise.resolve(cached.found);
 	scanning ??= (async () => {
-		const ports = settings().localModels?.ports;
-		const found = await Promise.all(
-			(Object.keys(localModelProviders) as LocalModelProvider[]).map(
-				async (provider) => {
-					const { label, port: usual } = localModelProviders[provider];
-					const port = ports?.[provider] ?? usual;
-					try {
-						const models = await listLocalModels({ provider, port });
-						return { provider, label, port, models: models.length };
-					} catch {
-						return { provider, label, port, models: 0 };
-					}
-				},
-			),
-		);
+		const found = (await discoverLocalModels()).map(({ ids, ...server }) => ({
+			...server,
+			models: ids.length,
+		}));
 		cached = { at: Date.now(), found };
 		return found;
 	})().finally(() => {

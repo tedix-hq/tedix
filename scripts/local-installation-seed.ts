@@ -6,6 +6,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { ModelCatalogConfigSchema } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
+	localModelConfig,
+	localModelRef,
+} from "@tedix/api-contract/schemas/local-model";
+import {
 	RUNNER_RULES_SLUG,
 	RunnerRulesSchema,
 } from "@tedix/api-contract/schemas/runner-rules";
@@ -19,7 +23,34 @@ export const LOCAL_WORKERS_AI_MODEL_REF = `workers-ai/${LOCAL_WORKERS_AI_MODEL}`
  * A small catalog, so local chat can route and answer through Workers AI and
  * workspace chat can compare a second model.
  */
-export function localModelCatalog() {
+export function localModelCatalog(ids: readonly string[] = []) {
+	if (ids.length) {
+		const defaultRef = localModelRef(ids[0]!);
+		return ModelCatalogConfigSchema.parse({
+			version: 1,
+			entries: ids.map((id) => ({
+				ref: localModelRef(id),
+				provider: "local-openai",
+				modelId: id,
+				label: id.slice(0, 200),
+				reasoning: false,
+				tier: "balanced",
+				imageInput: "unsupported",
+				governance: {
+					weightAccess: "mixed",
+					residencyControl: "customer-provider",
+					routingMode: "fixed",
+				},
+				lifecycle: "active",
+				maxOutputTokens: 8_192,
+			})),
+			fallback: { version: 1, maxTransitions: 0, ladder: {} },
+			defaults: {
+				kernelRouteModelRef: defaultRef,
+				personChatModelRef: defaultRef,
+			},
+		});
+	}
 	return ModelCatalogConfigSchema.parse({
 		version: 1,
 		entries: [
@@ -81,28 +112,32 @@ function systemPack(slug: string, name: string, definition: unknown) {
 
 /**
  * Local installation setup only; never replaces an operator's existing
- * publication. With Workers AI on, it also publishes a model catalog: without
+ * publication. With inference on, it also publishes a model catalog: without
  * one every chat turn fails because no model is configured.
  */
 export function localInstallationSeedSql(
-	options: { workersAi?: boolean } = {},
+	options: { workersAi?: boolean; localModelIds?: readonly string[] } = {},
 ) {
 	const workOnboarding = WorkOnboardingSchema.parse({
 		version: 1,
 		definition: blueprint,
 	});
+	const modelCatalog =
+		options.workersAi || options.localModelIds?.length
+			? localModelCatalog(options.localModelIds)
+			: null;
 	return (
 		systemPack("work-onboarding", "Local Work onboarding", { workOnboarding }) +
 		systemPack(RUNNER_RULES_SLUG, "Local runner rules", {
 			runnerRules: RunnerRulesSchema.parse({ content: LOCAL_RUNNER_RULES }),
 		}) +
-		(options.workersAi
+		(modelCatalog
 			? systemPack("model-catalog", "Local model catalog", {
-					modelCatalog: localModelCatalog(),
+					modelCatalog,
 				}) +
 				// Keep the launcher's own catalog on the current local model, so a
 				// retired model does not leave an existing install without chat.
-				`UPDATE policy_packs SET definition=${q(JSON.stringify({ modelCatalog: localModelCatalog() }))}
+				`UPDATE policy_packs SET definition=${q(JSON.stringify({ modelCatalog }))}
  WHERE scope='system' AND slug='model-catalog' AND published_by='local-development' AND name='Local model catalog';\n`
 			: "")
 	);
@@ -116,6 +151,17 @@ if (import.meta.main) {
 			file,
 			localInstallationSeedSql({
 				workersAi: process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "workers-ai",
+				localModelIds:
+					process.env.TEDIX_LOCAL_INFERENCE_BACKEND === "local"
+						? localModelConfig({
+								ENVIRONMENT: "development",
+								TEDIX_LOCAL_DEMO_ENABLED: "true",
+								TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+								TEDIX_LOCAL_MODEL_BASE_URL:
+									process.env.TEDIX_LOCAL_MODEL_BASE_URL,
+								TEDIX_LOCAL_MODEL_IDS: process.env.TEDIX_LOCAL_MODEL_IDS,
+							})?.ids
+						: undefined,
 			}),
 		);
 		const run = spawnSync(

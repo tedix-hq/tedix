@@ -2356,6 +2356,10 @@
 		{
 			"name": "20261208211151_work_hand_in_sent_back/migration.sql",
 			"sha256": "fba57115fd0a52ac97f9022ad5780911b43aad70a050e6a782fd21d7c19ea617"
+		},
+		{
+			"name": "20261208220434_local_model_execution/migration.sql",
+			"sha256": "88d6b8652331724c91c68ad1cd78c02f83f1113806a51c19210ce03f7a6716db"
 		}
 	]
 }

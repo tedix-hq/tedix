@@ -32,6 +32,7 @@
 	},
 	"dependencies": {
 		"@ai-sdk/azure": "catalog:",
+		"@ai-sdk/openai-compatible": "3.0.101",
 		"@block65/webcrypto-web-push": "2",
 		"@cloudflare/ai-chat": "catalog:",
 		"@cloudflare/puppeteer": "catalog:",

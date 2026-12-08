@@ -170,8 +170,13 @@ export async function admittedProviderFetch(input: {
 			: Promise.resolve();
 
 	const headers = new Headers(input.request.headers);
-	headers.set("cf-aig-metadata", admittedGatewayMetadata(input.call, decision));
-	applyAiGatewayCustomCost(headers, decision.providerRate);
+	if (input.execution.transportKind !== "loopback") {
+		headers.set(
+			"cf-aig-metadata",
+			admittedGatewayMetadata(input.call, decision),
+		);
+		applyAiGatewayCustomCost(headers, decision.providerRate);
+	}
 	let url = input.request.url;
 	if (decision.providerApiKey && decision.providerExecution) {
 		// A regional pool sends with the organization's own provider key.

@@ -14,6 +14,10 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { LOCAL_OS_BUILD_SENTINELS } from "../apps/os/dev/build-config";
+import {
+	localModelConfig,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 
 export const LOCAL_API_URL = `http://localhost:${process.env.TEDIX_LOCAL_API_PORT || "8790"}`;
 export const LOCAL_OS_URL = `http://localhost:${process.env.TEDIX_LOCAL_OS_PORT || "3030"}`;
@@ -31,6 +35,7 @@ Requires Bun and genuine Node.js 22.23.4+, 24.22+, or 26.12+ on PATH (within tho
   --inference                       Enable paid Workers AI using your Wrangler login
   --workers-ai-account=<account-id>  Explicit 32-character Cloudflare billing account
   --inference=workers-ai            Explicit spelling of --inference
+  --inference=local                 Use an OpenAI-compatible server on this computer
   --demo                            Seed a fictional sample company, sending off, in a separate directory
   --smoke                           Run bounded validation with temporary state
   --restart-smoke                   Validate persistence across two offline boots
@@ -46,13 +51,16 @@ Worker inspectors automatically use free ports, including OS and MCP.
 Use separate checkouts for separate state, service registries and build output.
 Stop each stack with Ctrl+C in its terminal.
 
-For AI: bunx wrangler login, then bunx wrangler whoami to find your account ID.
+For local AI, set TEDIX_LOCAL_MODEL_BASE_URL (for example, http://127.0.0.1:11434/v1)
+and TEDIX_LOCAL_MODEL_IDS (comma-separated, first is the default), then run
+bun run-local --inference=local. Set TEDIX_LOCAL_MODEL_API_KEY only if needed.
+For Workers AI: bunx wrangler login, then bunx wrangler whoami to find your account ID.
 Example: bun run-local --inference --workers-ai-account=<account-id>
 Only model calls are remote and billable; application data stays local.
 Normal state: .wrangler/run-local; demo state: .wrangler/run-local-demo.
 `;
 
-export type LocalInferenceBackend = "workers-ai";
+export type LocalInferenceBackend = "workers-ai" | "local";
 
 export function assertSupportedNodeRuntime(runtime: unknown): void {
 	if (
@@ -103,9 +111,13 @@ export interface RunLocalOptions {
 	restartSmoke: boolean;
 	demo: boolean;
 	verbose: boolean;
+	localModel?: { baseUrl: string; ids: string[] };
 }
 
-export function parseRunLocalOptions(arguments_: string[]): RunLocalOptions {
+export function parseRunLocalOptions(
+	arguments_: string[],
+	env: LocalModelEnv = process.env as LocalModelEnv,
+): RunLocalOptions {
 	const exactOptions = new Set([
 		"--no-install",
 		"--smoke",
@@ -137,11 +149,28 @@ export function parseRunLocalOptions(arguments_: string[]): RunLocalOptions {
 		inferenceArgument === "--inference"
 			? "workers-ai"
 			: inferenceArgument?.slice("--inference=".length);
-	if (inferenceValue !== undefined && inferenceValue !== "workers-ai") {
+	if (
+		inferenceValue !== undefined &&
+		inferenceValue !== "workers-ai" &&
+		inferenceValue !== "local"
+	) {
 		throw new Error(
-			`Unknown inference backend: ${inferenceValue || "(empty)"}. Choose workers-ai`,
+			`Unknown inference backend: ${inferenceValue || "(empty)"}. Choose local or workers-ai`,
 		);
 	}
+	const local =
+		inferenceValue === "local"
+			? localModelConfig({
+					...env,
+					ENVIRONMENT: "development",
+					TEDIX_LOCAL_DEMO_ENABLED: "true",
+					TEDIX_LOCAL_INFERENCE_BACKEND: inferenceValue,
+				})
+			: null;
+	if (inferenceValue === "local" && !local)
+		throw new Error(
+			"--inference=local requires a loopback TEDIX_LOCAL_MODEL_BASE_URL and comma-separated TEDIX_LOCAL_MODEL_IDS",
+		);
 	const accountArguments = arguments_.filter((argument) =>
 		argument.startsWith("--workers-ai-account="),
 	);
@@ -181,7 +210,7 @@ export function parseRunLocalOptions(arguments_: string[]): RunLocalOptions {
 	);
 	const aiRouting =
 		routingArguments[0]?.slice("--ai-routing=".length) ??
-		(aiGatewayId ? "gateway" : inferenceValue ? "auto" : null);
+		(aiGatewayId ? "gateway" : inferenceValue === "workers-ai" ? "auto" : null);
 	if (
 		aiRouting !== null &&
 		aiRouting !== "auto" &&
@@ -193,7 +222,8 @@ export function parseRunLocalOptions(arguments_: string[]): RunLocalOptions {
 	if (
 		routingArguments.length > 1 ||
 		(aiRouting !== null &&
-			(!inferenceValue || (aiRouting === "gateway") !== (aiGatewayId !== null)))
+			(inferenceValue !== "workers-ai" ||
+				(aiRouting === "gateway") !== (aiGatewayId !== null)))
 	) {
 		throw new Error(
 			"--ai-routing requires --inference and one of auto, direct, or gateway. Supply --ai-gateway only with gateway routing.",
@@ -209,6 +239,9 @@ export function parseRunLocalOptions(arguments_: string[]): RunLocalOptions {
 		restartSmoke: arguments_.includes("--restart-smoke"),
 		demo: arguments_.includes("--demo"),
 		verbose: arguments_.includes("--verbose"),
+		...(local
+			? { localModel: { baseUrl: local.baseUrl, ids: local.ids } }
+			: {}),
 	};
 	if (
 		options.restartSmoke &&
@@ -253,11 +286,18 @@ export function localInferenceEnvironment(
 		TEDIX_LOCAL_INFERENCE_BACKEND: options.inference ?? "",
 		TEDIX_LOCAL_WORKERS_AI_ACCOUNT_ID: options.workersAiAccountId ?? "",
 		TEDIX_LOCAL_AI_GATEWAY_ID: gateway,
-		TEDIX_LOCAL_WORKERS_AI_ROUTE: options.inference
-			? gateway
-				? "gateway"
-				: "direct"
-			: "",
+		TEDIX_LOCAL_WORKERS_AI_ROUTE:
+			options.inference === "workers-ai"
+				? gateway
+					? "gateway"
+					: "direct"
+				: "",
+		...(options.localModel
+			? {
+					TEDIX_LOCAL_MODEL_BASE_URL: options.localModel.baseUrl,
+					TEDIX_LOCAL_MODEL_IDS: options.localModel.ids.join(","),
+				}
+			: {}),
 	};
 }
 
@@ -682,9 +722,11 @@ async function main(): Promise<void> {
 		console.log(`✓ API health: ${LOCAL_API_URL}/health`);
 		console.log(LOCAL_LOOPBACK_MESSAGE);
 		console.log(
-			options.inference
-				? `  Data stays in ${statePath}; model turns use opt-in Workers AI inference.\n`
-				: `  Data stays in ${statePath} and no cloud account is used.\n`,
+			options.inference === "local"
+				? `  Data and model requests stay on this computer. Local state: ${statePath}.\n`
+				: options.inference === "workers-ai"
+					? `  Data stays in ${statePath}; model turns use opt-in Workers AI inference.\n`
+					: `  Data stays in ${statePath} and no cloud account is used.\n`,
 		);
 		if (serverLog)
 			console.log(

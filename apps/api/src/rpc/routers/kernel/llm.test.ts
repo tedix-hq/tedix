@@ -18,6 +18,7 @@ const catalog = modelCatalogConfig(
 		"azure-openai/gpt-6-luna",
 		"azure-openai/gpt-5.6-luna",
 		"workers-ai/@cf/meta/llama-3.1-8b-instruct-fast",
+		"local-openai/test-org/test-model",
 	].map((ref) => modelCatalogEntry(ref)),
 );
 const kernelModel = (...args: Parameters<typeof selectKernelModel>) =>
@@ -33,6 +34,30 @@ const AZURE_ENV = {
 const FAKE_AI = { run: async () => ({ response: "{}" }) };
 
 describe("kernelModel provider selection", () => {
+	it("selects the configured local model only in the local installation", () => {
+		const env = {
+			ENVIRONMENT: "development",
+			TEDIX_LOCAL_DEMO_ENABLED: "true",
+			TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+			TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:1234/v1",
+			TEDIX_LOCAL_MODEL_IDS: "test-org/test-model",
+			KERNEL_MODEL_REF: "local-openai/test-org/test-model",
+		} satisfies KernelEnv;
+		const selected = kernelModel(env);
+		expect(selected?.modelRef).toBe(env.KERNEL_MODEL_REF);
+		expect(selected?.pricingIdentity).toMatchObject({
+			provider: "local-openai",
+			transportKind: "loopback",
+			providerOrigin: "http://127.0.0.1:1234",
+			requestModel: "test-org/test-model",
+			gatewayAccountId: null,
+		});
+		expect(kernelModel({ ...env, ENVIRONMENT: "production" })).toBeNull();
+		expect(
+			kernelModel({ ...env, TEDIX_LOCAL_MODEL_IDS: "other-model" }),
+		).toBeNull();
+	});
+
 	it("selects exact deployed v6 refs with Responses pricing identity", () => {
 		for (const deployment of ["gpt-6.1-sol", "gpt-6-luna"]) {
 			const selected = kernelModel(AZURE_ENV, {

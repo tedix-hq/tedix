@@ -5,14 +5,20 @@ import { randomBytes } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parse, type ParseError } from "jsonc-parser";
+import {
+	localModelConfig,
+	localModelRef,
+} from "@tedix/api-contract/schemas/local-model";
 import {
 	LOCAL_WORKERS_AI_MODEL,
 	LOCAL_WORKSPACE_WORKERS_AI_MODELS,
@@ -44,16 +50,18 @@ const localWorkersAiAccountId =
 if (
 	localInferenceBackend !== null &&
 	localInferenceBackend !== "gateway" &&
+	localInferenceBackend !== "local" &&
 	localInferenceBackend !== "workers-ai"
 ) {
 	throw new Error(
-		`Unsupported TEDIX_LOCAL_INFERENCE_BACKEND: ${localInferenceBackend || "(missing)"}. Set workers-ai or gateway`,
+		`Unsupported TEDIX_LOCAL_INFERENCE_BACKEND: ${localInferenceBackend || "(missing)"}. Set local, workers-ai or gateway`,
 	);
 }
 const localAiGatewayId = process.env.TEDIX_LOCAL_AI_GATEWAY_ID?.trim();
 const directWorkersAi = process.env.TEDIX_LOCAL_WORKERS_AI_ROUTE === "direct";
 if (
-	localInferenceBackend !== null &&
+	(localInferenceBackend === "workers-ai" ||
+		localInferenceBackend === "gateway") &&
 	(!localWorkersAiAccountId || !/^[a-f\d]{32}$/i.test(localWorkersAiAccountId))
 ) {
 	throw new Error(
@@ -66,6 +74,19 @@ if (localInferenceBackend === "gateway" && !localAiGatewayId) {
 	);
 }
 const explicitLocalPersistTo = process.env.TEDIX_LOCAL_PERSIST_TO?.trim();
+const localModel =
+	localInferenceBackend === "local"
+		? localModelConfig({
+				ENVIRONMENT: "development",
+				TEDIX_LOCAL_DEMO_ENABLED: "true",
+				TEDIX_LOCAL_INFERENCE_BACKEND: localInferenceBackend,
+				TEDIX_LOCAL_MODEL_BASE_URL: process.env.TEDIX_LOCAL_MODEL_BASE_URL,
+				TEDIX_LOCAL_MODEL_IDS: process.env.TEDIX_LOCAL_MODEL_IDS,
+				TEDIX_LOCAL_MODEL_API_KEY: process.env.TEDIX_LOCAL_MODEL_API_KEY,
+			})
+		: null;
+if (localInferenceBackend === "local" && !localModel)
+	throw new Error("Local inference requires a loopback base URL and model IDs");
 
 const LOCAL_VARS: Record<string, string> = {
 	ENVIRONMENT: "development",
@@ -386,9 +407,27 @@ export function createLocalWranglerConfig(configPath: string): JsonObject {
 	if (localInferenceBackend && isApi) {
 		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
 		config.vars = vars;
-		// Paid local inference also needs Home's normal approval/execution lane.
+		// Local inference uses Home's normal approval/execution lane.
 		vars.KERNEL_EXECUTE = "true";
 		vars.KERNEL_ROUTE_HEDGE_AFTER_MS = "0";
+	}
+	if (localModel && (isApi || config.name === LOCAL_WORKSPACE_WORKER_NAME)) {
+		const vars: JsonObject = isObject(config.vars) ? config.vars : {};
+		config.vars = vars;
+		vars.TEDIX_LOCAL_MODEL_BASE_URL = localModel.baseUrl;
+		vars.TEDIX_LOCAL_MODEL_IDS = localModel.ids.join(",");
+		vars.TEDIX_LOCAL_INFERENCE_BACKEND = "local";
+		if (isApi) {
+			vars.KERNEL_MODEL_REF = localModelRef(localModel.ids[0]!);
+			vars.TEDIX_RUNTIME_ENTITLEMENT_GRANTS = requireLocalVar(
+				"TEDIX_RUNTIME_ENTITLEMENT_GRANTS",
+			);
+		}
+		if (Array.isArray(config.compatibility_flags)) {
+			config.compatibility_flags = config.compatibility_flags.filter(
+				(flag) => flag !== "global_fetch_strictly_public",
+			);
+		}
 	}
 	if (localInferenceBackend === "gateway" && isApi) {
 		// Narrow through a local binding: `config` is a JsonObject, so writing
@@ -633,11 +672,49 @@ async function run(): Promise<void> {
 	}
 
 	await removeDeadRegistrations();
+	// Wrangler loads this as a secret binding and redacts it in startup output.
+	// The explicit file also takes precedence over developers' ambient .dev.vars.
+	const localModelDev =
+		localModel &&
+		args[0] === "wrangler" &&
+		args[1] === "dev" &&
+		/\/apps\/(?:api|workspace-do)$/.test(process.cwd());
+	const secretDir =
+		localModelDev && localModel.apiKey
+			? mkdtempSync(join(tmpdir(), "tedix-local-model-"))
+			: null;
+	if (localModelDev) {
+		const envFile = secretDir ? join(secretDir, "model.env") : "/dev/null";
+		if (secretDir) {
+			// Bearer keys must be printable, with no whitespace or dotenv syntax.
+			if (!/^[A-Za-z0-9._~+\/=-]+$/.test(localModel.apiKey!)) {
+				rmSync(secretDir, { recursive: true, force: true });
+				throw new Error(
+					"TEDIX_LOCAL_MODEL_API_KEY must be a valid bearer token",
+				);
+			}
+			writeFileSync(
+				envFile,
+				`TEDIX_LOCAL_MODEL_API_KEY=${localModel.apiKey}\n`,
+				{ mode: 0o600 },
+			);
+			process.once("exit", () =>
+				rmSync(secretDir, { recursive: true, force: true }),
+			);
+		}
+		args.push("--env-file", envFile);
+	}
 	const child = spawn(executable, args, {
 		cwd: process.cwd(),
 		env: {
 			...process.env,
 			...LOCAL_PROCESS_ENV,
+			...(localModelDev
+				? {
+						CLOUDFLARE_INCLUDE_PROCESS_ENV: "false",
+						CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "true",
+					}
+				: {}),
 			...(configPath ? { TEDIX_WRANGLER_CONFIG: configPath } : {}),
 			CLOUDFLARE_ENV: "",
 			WRANGLER_REGISTRY_PATH: resolveLocalRegistryPath(),

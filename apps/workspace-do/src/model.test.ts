@@ -542,6 +542,54 @@ test("local direct workspace chat admits once and preserves native tool calls", 
 	expect(admitted.authorized).toHaveLength(2);
 });
 
+test("a local catalog model streams through admission to its loopback server", async () => {
+	const env = {
+		ENVIRONMENT: "development",
+		TEDIX_LOCAL_DEMO_ENABLED: "true",
+		TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+		TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:11434/v1",
+		TEDIX_LOCAL_MODEL_IDS: "test-org/test-model",
+		TEDIX_LOCAL_MODEL_API_KEY: "fixture-key",
+	};
+	const ref = "local-openai/test-org/test-model";
+	const entry = modelCatalogEntry(ref);
+	expect(catalogWorkspaceModels(env, [entry])).toEqual([
+		{ id: ref, label: entry.label },
+	]);
+	expect(
+		catalogWorkspaceModels({ ...env, ENVIRONMENT: "production" }, [entry]),
+	).toEqual([]);
+	const admitted = admission(() =>
+		allowed({ settlementMode: "disabled", reservationId: null }),
+	);
+	let sent: Request | undefined;
+	const transport = spyOn(globalThis, "fetch").mockImplementation(
+		async (input, init) => {
+			sent = new Request(input, init);
+			return completion();
+		},
+	);
+	const model = createWorkspaceModel(env, attribution, admitted.port, ref);
+	const reply = await model.stream(context).result();
+	expect(reply.content).toContainEqual({ type: "text", text: "42" });
+	expect(admitted.authorized[0]?.execution).toMatchObject({
+		provider: "local-openai",
+		requestModel: "test-org/test-model",
+		providerOrigin: "http://127.0.0.1:11434",
+		gatewayAccountId: null,
+		transportKind: "loopback",
+	});
+	expect(transport).toHaveBeenCalledTimes(1);
+	expect(sent?.redirect).toBe("manual");
+	expect(sent?.url).toBe(`${env.TEDIX_LOCAL_MODEL_BASE_URL}/chat/completions`);
+	expect(sent?.headers.get("authorization")).toBe("Bearer fixture-key");
+	expect(sent?.headers.has("cf-aig-metadata")).toBe(false);
+	expect(await sent?.json()).toMatchObject({
+		model: "test-org/test-model",
+		stream: true,
+	});
+});
+
 test("Workers AI receives string content for text parts and tool-call turns", async () => {
 	const sent: Array<{ role: string; content: unknown }>[] = [];
 	const network = spyOn(globalThis, "fetch").mockImplementation(

@@ -387,6 +387,7 @@
 		"./schemas/metric-tile": "./src/schemas/metric-tile.ts",
 		"./schemas/model-generation": "./src/schemas/model-generation.ts",
 		"./schemas/model-catalog": "./src/schemas/model-catalog.ts",
+		"./schemas/local-model": "./src/schemas/local-model.ts",
 		"./schemas/model-fallback": "./src/schemas/model-fallback.ts",
 		"./schemas/model-catalog-projection": "./src/schemas/model-catalog-projection.ts",
 		"./schemas/model-route": "./src/schemas/model-route.ts",

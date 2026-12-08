@@ -53,6 +53,7 @@ network cannot reach the local stack.
 | ------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `--smoke`                             | Onboards into a temporary database, checks the result persists, exits.                        |
 | `--demo`                              | Loads a fictional sample company with sending off, kept in `.wrangler/run-local-demo`.        |
+| `--inference=local`                   | Enables chat through an OpenAI-compatible model server on this computer.                      |
 | `--inference --workers-ai-account=ID` | Turns on model calls through Workers AI on your own Cloudflare account.                       |
 | `--ai-routing=auto`                   | Uses the account's default gateway if it can be verified. Otherwise uses Workers AI directly. |
 | `--ai-routing=direct`                 | Sends model calls directly to Workers AI.                                                     |
@@ -98,8 +99,30 @@ API path. It does not prove that a tedi ran.
 
 ### Turn on model calls
 
-Model calls go to Workers AI and are billed to your Cloudflare account. All
-other data stays on your machine.
+#### Use a model on your computer
+
+Start Ollama, LM Studio, or another OpenAI-compatible server with an installed
+chat model. Use the server's API base URL and the model ID it reports. The URL
+must be on loopback. For example, with Ollama:
+
+```bash
+TEDIX_LOCAL_MODEL_BASE_URL=http://127.0.0.1:11434/v1 \
+TEDIX_LOCAL_MODEL_IDS=your-installed-model \
+bun run-local --inference=local
+```
+
+Use commas to list several model IDs for the same server. The first is the
+default. Set `TEDIX_LOCAL_MODEL_API_KEY` in your environment if the server
+requires a bearer key. This mode needs no Tedix or Cloudflare account.
+
+In Tedix Desktop, **Open Tedix on this Mac** uses a chat model it finds on a
+running local server. If you chose a model in **Chat on this Mac**, Desktop
+prefers it when it is available.
+
+#### Use Workers AI
+
+Workers AI model calls are billed to your Cloudflare account. Other data stays
+on your machine.
 
 ```bash
 bunx wrangler login

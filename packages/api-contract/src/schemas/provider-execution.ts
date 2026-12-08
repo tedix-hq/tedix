@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { localModelUrl } from "./local-model";
 
 const identifier = z.string().min(1).max(300);
 const bedrockRegion = /^[a-z]{2}(?:-[a-z]+)+-\d+$/;
@@ -96,6 +97,7 @@ export const ProviderExecutionIdentitySchema = z
 			"workers-ai",
 			"typesafe",
 			"tenant",
+			"local-openai",
 		]),
 		requestModel: identifier,
 		autoRouting: AutoRoutingIdentitySchema.optional(),
@@ -113,6 +115,7 @@ export const ProviderExecutionIdentitySchema = z
 			"workers-ai-binding",
 			"cloudflare-ai-https",
 			"direct-https",
+			"loopback",
 		]),
 		apiKind: z.enum([
 			"azure-chat",
@@ -122,6 +125,7 @@ export const ProviderExecutionIdentitySchema = z
 			"workers-ai-chat",
 			"typesafe-systemone",
 			"tenant-chat",
+			"local-openai-chat",
 		]),
 		providerResource: identifier
 			.nullable()
@@ -153,6 +157,7 @@ export const ProviderExecutionIdentitySchema = z
 			});
 		if (
 			value.transportKind !== "direct-https" &&
+			value.transportKind !== "loopback" &&
 			(!value.gatewayAccountId ||
 				(!value.gatewayId && value.transportKind !== "workers-ai-binding"))
 		)
@@ -242,6 +247,23 @@ export const ProviderExecutionIdentitySchema = z
 					message:
 						"Tenant route execution requires its declared https origin and mapped model",
 				});
+		} else if (value.provider === "local-openai") {
+			const origin = localModelUrl(value.providerOrigin ?? undefined);
+			if (
+				!origin ||
+				origin.origin !== value.providerOrigin ||
+				value.transportKind !== "loopback" ||
+				value.apiKind !== "local-openai-chat" ||
+				value.gatewayAccountId !== null ||
+				value.gatewayId !== null ||
+				value.providerResource !== null ||
+				value.deployment !== value.requestModel
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"Local OpenAI execution requires its loopback origin and model",
+				});
 		} else if (
 			value.providerResource !== null ||
 			value.providerOrigin !== null ||
@@ -265,9 +287,29 @@ export type ProviderExecutionIdentity = z.infer<
 	typeof ProviderExecutionIdentitySchema
 >;
 
+export function localModelExecutionIdentity(baseUrl: string, modelId: string) {
+	return freezeProviderExecutionIdentity({
+		provider: "local-openai",
+		requestModel: modelId,
+		gatewayAccountId: null,
+		gatewayId: null,
+		transportKind: "loopback",
+		apiKind: "local-openai-chat",
+		providerResource: null,
+		providerOrigin: new URL(baseUrl).origin,
+		deployment: modelId,
+	});
+}
+
 export function providerDeploymentScope(
 	identity: ProviderExecutionIdentity,
 ): string {
+	if (identity.provider === "local-openai")
+		return JSON.stringify([
+			identity.provider,
+			identity.providerOrigin,
+			identity.deployment,
+		]);
 	if (identity.provider === "aws-bedrock")
 		return bedrockDeploymentScope(
 			identity.providerResource!,

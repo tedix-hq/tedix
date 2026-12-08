@@ -1,6 +1,5 @@
 /**
- * The model port uses AI Gateway for hosted deployments and can use the
- * Workers AI binding directly in Local Tedix.
+ * Hosted chat uses AI Gateway. Local Tedix can also use a model over loopback.
  */
 import type {
 	AssistantMessageEventStream,
@@ -20,8 +19,16 @@ import {
 } from "@tedix/workers-ai/transport";
 import {
 	azureExecutionIdentity,
+	localModelExecutionIdentity,
 	ProviderExecutionIdentitySchema,
+	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	localModelConfig,
+	localModelFetch,
+	localModelRef,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import {
 	type ModelCatalogEntry,
@@ -150,7 +157,8 @@ export interface WorkspaceModelChoice {
 }
 
 export type WorkspaceModelEnv = AzureGatewayEnv &
-	AiGatewayTransportEnv & {
+	AiGatewayTransportEnv &
+	LocalModelEnv & {
 		DB?: D1Database;
 		ENVIRONMENT?: string;
 		TEDIX_LOCAL_WORKERS_AI_ROUTE?: string;
@@ -205,6 +213,8 @@ export function configuredWorkspaceModels(
 	env: WorkspaceModelEnv,
 ): WorkspaceModelChoice[] {
 	const models: WorkspaceModelChoice[] = [];
+	for (const id of localModelConfig(env)?.ids ?? [])
+		models.push({ id: localModelRef(id), label: `On this computer: ${id}` });
 	if (azureGatewayConfigured(env)) {
 		const deployment = configured(env.AZURE_CHAT_DEPLOYMENT)!;
 		models.push({
@@ -253,7 +263,7 @@ export function catalogWorkspaceModels(
 		const id =
 			entry.provider === "workers-ai"
 				? entry.modelId
-				: entry.provider === "azure-openai"
+				: entry.provider === "azure-openai" || entry.provider === "local-openai"
 					? entry.ref
 					: null;
 		if (!id) continue;
@@ -272,6 +282,37 @@ export function createWorkspaceModel(
 ): ModelPort {
 	const choices = configuredWorkspaceModels(env);
 	const modelId = requestedId ?? choices[0]?.id;
+	const local = localModelConfig(env);
+	const localId = local?.ids.find((id) => localModelRef(id) === modelId);
+	if (local && localId)
+		return createCompletionsModel({
+			call,
+			admission,
+			id: localModelRef(localId),
+			execution: localModelExecutionIdentity(local.baseUrl, localId),
+			send: localModelFetch(local.baseUrl, local.apiKey),
+			noRetries: true,
+			model: {
+				id: localId,
+				name: localId,
+				api: "openai-completions",
+				provider: "local-openai",
+				baseUrl: local.baseUrl,
+				input: ["text"],
+				reasoning: false,
+				contextWindow: 32_768,
+				maxTokens: 8_192,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+				compat: {
+					supportsStore: false,
+					supportsDeveloperRole: false,
+					supportsLongCacheRetention: false,
+					supportsUsageInStreaming: false,
+					supportsStrictMode: false,
+					maxTokensField: "max_tokens",
+				},
+			},
+		});
 	// A catalog entry's Azure deployment runs on the configured resource.
 	const deployment =
 		modelId && azureGatewayConfigured(env)
@@ -507,7 +548,7 @@ function createWorkersAiModel(
 	const send = transport
 		? (request: Request) => transport.fetch(request)
 		: (request: Request) => directWorkersAiResponse(env, modelId, request);
-	const local =
+	const noRetries =
 		env.ENVIRONMENT === "development" && !!env.TEDIX_LOCAL_WORKERS_AI_ROUTE;
 	const execution = ProviderExecutionIdentitySchema.parse({
 		provider: "workers-ai",
@@ -547,12 +588,40 @@ function createWorkersAiModel(
 				}
 			: undefined,
 	};
+	return createCompletionsModel({
+		call,
+		admission,
+		id: modelId,
+		execution,
+		send,
+		noRetries,
+		model,
+	});
+}
+
+function createCompletionsModel({
+	call,
+	admission,
+	id,
+	execution,
+	send,
+	noRetries,
+	model,
+}: {
+	call: WorkspaceModelCall;
+	admission: InferenceAdmissionPort;
+	id: string;
+	execution: ProviderExecutionIdentity;
+	send: (request: Request) => Promise<Response>;
+	noRetries: boolean;
+	model: Model<"openai-completions">;
+}): ModelPort {
 	let responseMetadata: { model?: string; usageReported: boolean } = {
 		usageReported: false,
 	};
 	let refusal: InferenceRefusedError | null = null;
 	return {
-		id: modelId,
+		id,
 		contextWindow: model.contextWindow,
 		maxOutputTokens: model.maxTokens,
 		responseMetadata: () => responseMetadata,
@@ -562,8 +631,9 @@ function createWorkersAiModel(
 			refusal = null;
 			const maxTokens = options?.maxTokens ?? model.maxTokens;
 			return completions.streamSimple(model, requestContext(context), {
-				apiKey: "cloudflare-ai-gateway-byok",
-				maxRetries: local ? 0 : undefined,
+				// The transport supplies credentials, if needed.
+				apiKey: "transport-managed",
+				maxRetries: noRetries ? 0 : undefined,
 				signal: options?.signal,
 				maxTokens,
 				onProviderStreamEvent(data) {

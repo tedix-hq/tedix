@@ -12,6 +12,10 @@ import {
 	freezeProviderExecutionIdentity,
 	providerDeploymentScope,
 } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	localModelConfig,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 import { FiniteExecutionAuthorizationSchema } from "@tedix/api-contract/schemas/billing";
 import { verifyRuntimeInferenceOrigin } from "@tedix/auth/runtime-inference-origin";
 import {
@@ -50,11 +54,12 @@ export async function authorizeRuntimeInference(
 	input: {
 		db: DbClient;
 		env:
-			| (CloudflareEnv & CoreStoreEnv)
+			| (CloudflareEnv & CoreStoreEnv & LocalModelEnv)
 			| ({
 					TEDIX_BILLING_SETTLEMENT_MODE?: string;
 					SECRETS_MASTER_KEY?: string;
 			  } & AiGatewayTransportEnv &
+					LocalModelEnv &
 					CoreStoreEnv);
 	} & (
 		| { plane: "remote_runtime"; request: AuthorizeRuntimeInferenceInput }
@@ -116,6 +121,18 @@ export async function authorizeRuntimeInference(
 		}
 		enterPhase("resolve_settlement_mode");
 		const mode = resolveBillingSettlementMode(input.env);
+		if (identity.provider === "local-openai") {
+			const local = localModelConfig(input.env);
+			if (
+				input.plane === "remote_runtime" ||
+				mode !== "disabled" ||
+				!local?.ids.includes(identity.requestModel) ||
+				new URL(local.baseUrl).origin !== identity.providerOrigin
+			)
+				throw new Error(
+					"Local inference requires the configured loopback model and a trusted local caller",
+				);
+		}
 		context.settlementMode = mode;
 		if (mode !== input.request.settlementMode)
 			throw new Error("Runtime settlement mode mismatch");

@@ -28,6 +28,7 @@ export const ModelProviderIdSchema = z.enum([
 	// Cloudflare credits (vs Azure credits for `azure-openai`); model ids are the
 	// `@cf/...` slugs. Routed through the AI Gateway like the other providers.
 	"workers-ai",
+	"local-openai",
 ]);
 export type ModelProviderId = z.infer<typeof ModelProviderIdSchema>;
 

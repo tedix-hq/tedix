@@ -34,8 +34,10 @@ function runtimeName(): string {
 
 export type DemoProgress = (message: string) => void;
 export type DemoCloudflare = { accountId: string; gateway: string };
+export type DemoLocalModel = { port: number; ids: string[] };
+type DemoInference = DemoCloudflare | DemoLocalModel;
 export type CloudflareAccount = { id: string; name: string };
-let cloudflare: DemoCloudflare | undefined;
+let activeInference: DemoInference | undefined;
 
 function stop(child: ChildProcess) {
 	if (child.pid && child.exitCode === null) {
@@ -77,7 +79,7 @@ async function unpack(directory: string) {
 }
 
 /**
- * Deletes the Local Workspace runtimes of earlier app versions (about 3 GB
+ * Deletes the Local Workspace runtimes of earlier builds (about 3 GB
  * each). Runs once at every start, so an update frees the space even when
  * Local Workspace is never opened again.
  */
@@ -157,12 +159,9 @@ export async function signInToCloudflare(): Promise<void> {
 	);
 }
 
-export const demoCloudflare = () => cloudflare;
+export const demoInference = () => activeInference;
 
-async function start(
-	progress: DemoProgress,
-	inference?: DemoCloudflare | null,
-) {
+async function start(progress: DemoProgress, inference?: DemoInference | null) {
 	const state = localData();
 	progress("Getting Tedix ready on this Mac");
 	const runtime = await prepareRuntime();
@@ -188,6 +187,8 @@ async function start(
 		log.end(String(error));
 		throw error;
 	}
+	const local = inference && "port" in inference ? inference : null;
+	const cloudflare = inference && "accountId" in inference ? inference : null;
 	const child = spawn(
 		join(runtime, "bin", "bun"),
 		[
@@ -195,15 +196,17 @@ async function start(
 			"--demo",
 			"--no-install",
 			"--verbose",
-			...(inference
+			...(cloudflare
 				? [
 						"--inference",
-						`--workers-ai-account=${inference.accountId}`,
-						inference.gateway
-							? `--ai-gateway=${inference.gateway}`
+						`--workers-ai-account=${cloudflare.accountId}`,
+						cloudflare.gateway
+							? `--ai-gateway=${cloudflare.gateway}`
 							: "--ai-routing=direct",
 					]
-				: []),
+				: local
+					? ["--inference=local"]
+					: []),
 		],
 		{
 			cwd: runtime,
@@ -215,6 +218,12 @@ async function start(
 				PATH: `${join(runtime, "bin")}:/usr/bin:/bin:/usr/sbin:/sbin`,
 				TEDIX_LOCAL_PERSIST_TO: join(state, "workspace"),
 				TEDIX_BUILD_SHA: sourceSha,
+				...(local
+					? {
+							TEDIX_LOCAL_MODEL_BASE_URL: `http://127.0.0.1:${local.port}/v1`,
+							TEDIX_LOCAL_MODEL_IDS: local.ids.join(","),
+						}
+					: {}),
 				CI: "1",
 				WRANGLER_SEND_METRICS: "false",
 				ASTRO_TELEMETRY_DISABLED: "1",
@@ -228,7 +237,7 @@ async function start(
 		log.end();
 		processOwner = undefined;
 		ready = false;
-		cloudflare = undefined;
+		activeInference = undefined;
 	});
 	await new Promise<void>((resolve, reject) => {
 		const timeout = setTimeout(() => {
@@ -274,7 +283,7 @@ async function start(
 				}
 			if (!tail.includes("Tedix OS: http://localhost:3030")) return;
 			ready = true;
-			cloudflare = inference ?? undefined;
+			activeInference = inference ?? undefined;
 			finish();
 		}
 		child.stdout.on("data", read);
@@ -285,9 +294,14 @@ async function start(
 
 export function startBundledLocal(
 	progress: DemoProgress,
-	inference?: DemoCloudflare | null,
+	inference?: DemoInference | null,
 ): Promise<void> {
-	if (ready && (inference === undefined || (!inference && !cloudflare)))
+	if (
+		ready &&
+		(inference === undefined ||
+			JSON.stringify(inference ?? null) ===
+				JSON.stringify(activeInference ?? null))
+	)
 		return Promise.resolve();
 	return (startup ??= (async () => {
 		if (processOwner) {

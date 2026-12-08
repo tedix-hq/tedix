@@ -31,11 +31,18 @@ import { kernelFallbackHooks } from "./model-fallback";
 import {
 	azureExecutionIdentity,
 	freezeProviderExecutionIdentity,
+	localModelExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 /** Kernel selections require a published model entry and a configured provider. */
 
 import { createAzure } from "@ai-sdk/azure";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import {
+	localModelConfig,
+	localModelFetch,
+	type LocalModelEnv,
+} from "@tedix/api-contract/schemas/local-model";
 import { isLocalDemoProject, isLoopbackUrl } from "@tedix/auth/local-demo";
 import {
 	buildModelRef,
@@ -79,6 +86,7 @@ const KERNEL_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> = new Set([
 	"aws-bedrock",
 	"workers-ai",
 	"cloudflare",
+	"local-openai",
 ]);
 
 /** Load one immutable publication before the synchronous provider adapter is selected. */
@@ -326,7 +334,7 @@ export async function configuredKernelRouteModel(
 	);
 }
 
-export interface KernelEnv extends BedrockEnv {
+export interface KernelEnv extends BedrockEnv, LocalModelEnv {
 	MCP_SERVICE?: CloudflareEnv["MCP_SERVICE"];
 	MCP_URL?: string;
 	PLATFORM_SERVICE_TOKEN?: string;
@@ -766,6 +774,35 @@ function selectKernelModel(
 			: undefined;
 	if (!registered || !KERNEL_AVAILABLE_PROVIDERS.has(registered.provider))
 		return null;
+	if (registered.provider === "local-openai") {
+		const local = localModelConfig(env);
+		if (!local?.ids.includes(registered.modelId)) return null;
+		const execution = localModelExecutionIdentity(
+			local.baseUrl,
+			registered.modelId,
+		);
+		const provider = createOpenAICompatible({
+			name: "local-openai",
+			baseURL: local.baseUrl,
+			fetch: localModelFetch(local.baseUrl, local.apiKey, async (request) => {
+				await reserveKernelBilling(env, {
+					context: gatewayContext,
+					execution,
+					body: await request.clone().text(),
+				});
+			}),
+		});
+		return {
+			modelRef: registered.ref,
+			model: observeKernelModel(
+				provider.chatModel(registered.modelId),
+				attempts,
+			),
+			pricingIdentity: execution,
+			forOperation,
+			attempts,
+		};
+	}
 	// Explicit fixed provider choices are preserved; failures do not change authority.
 	if (
 		typeof effectiveOverride.modelRef === "string" &&

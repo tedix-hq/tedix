@@ -6,11 +6,7 @@ import {
 	session,
 	WebContentsView,
 } from "electron";
-import {
-	listLocalModels,
-	localModelProviders,
-	type LocalModelProvider,
-} from "./local-model-client";
+import { discoverLocalModels } from "./local-model-scan";
 import { openLocalModelChat } from "./local-model-window";
 import {
 	localOrigin,
@@ -22,7 +18,7 @@ import {
 	bundledLocalRunning,
 	cloudflareAccounts,
 	type CloudflareAccount,
-	demoCloudflare,
+	demoInference,
 	type DemoCloudflare,
 	signInToCloudflare,
 	startBundledLocal,
@@ -116,25 +112,11 @@ async function chooseDemo() {
 		<div class="actions">${action("start", "Open Tedix on this Mac", true)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
 	render("Looking for models on this Mac…");
 	const page = setupPage;
-	const ports = settings().localModels?.ports;
-	const labels = await Promise.all(
-		(Object.keys(localModelProviders) as LocalModelProvider[]).map(
-			async (provider) => {
-				const { label, port } = localModelProviders[provider];
-				try {
-					const models = await listLocalModels({
-						provider,
-						port: ports?.[provider] ?? port,
-					});
-					return models.length ? label : "";
-				} catch {
-					return "";
-				}
-			},
-		),
-	);
+	const servers = await discoverLocalModels();
 	if (window !== owner || setupPage !== page) return;
-	const found = labels.filter(Boolean);
+	const found = servers
+		.filter(({ ids }) => ids.length)
+		.map(({ label }) => label);
 	render(
 		found.length
 			? `Found models in ${found.join(" and ")}.`
@@ -187,16 +169,48 @@ async function loadCloudflare(signIn = false) {
 	}
 }
 
-function openSample(inference: DemoCloudflare | null) {
+async function findWorkspaceModel() {
+	const preferred = settings().localModels?.modelKey;
+	const servers = (await discoverLocalModels()).flatMap(
+		({ ids, ...server }) => {
+			const eligible = ids.filter(
+				(id) =>
+					id === id.trim() && id.length <= 300 && !/[,\x00-\x1f\x7f]/.test(id),
+			);
+			return eligible.length ? [{ ...server, ids: eligible }] : [];
+		},
+	);
+	const preferredServer = servers.find(({ provider, port, ids }) =>
+		ids.some((id) => `${provider}:${port}:${id}` === preferred),
+	);
+	const server = preferredServer ?? servers[0];
+	if (!server) return null;
+	const { port, provider, ids } = server;
+	const first = ids.find((id) => `${provider}:${port}:${id}` === preferred);
+	return {
+		port,
+		ids: (first ? [first, ...ids.filter((id) => id !== first)] : ids).slice(
+			0,
+			256,
+		),
+	};
+}
+
+function openSample(cloudflare: DemoCloudflare | null) {
 	if (busy) return;
 	busy = true;
 	hideWorkspace();
 	startupMessage = "Getting Tedix ready on this Mac";
 	showProgress(startupMessage);
-	void startBundledLocal((message) => {
-		startupMessage = message;
-		if (window && bundled) showProgress(message);
-	}, inference)
+	const start = async () =>
+		startBundledLocal(
+			(message) => {
+				startupMessage = message;
+				if (window && bundled) showProgress(message);
+			},
+			cloudflare ?? (await findWorkspaceModel()),
+		);
+	void start()
 		.then(
 			() => {
 				if (window && bundled) loadWorkspace();
@@ -204,7 +218,7 @@ function openSample(inference: DemoCloudflare | null) {
 			() => {
 				if (window && bundled)
 					showError(
-						inference
+						cloudflare
 							? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
 							: "Try again. If it still won’t open, quit and reopen Tedix.",
 					);
@@ -260,9 +274,12 @@ function layOutWorkspace() {
 function loadWorkspace() {
 	if (!window) return;
 	if (bundled) {
-		const chat = demoCloudflare()
-			? "Cloudflare chat is on"
-			: "Chat is off in this workspace";
+		const inference = demoInference();
+		const chat = !inference
+			? "Chat is off in this workspace"
+			: "port" in inference
+				? "Chat uses a model on this Mac"
+				: "Cloudflare chat is on";
 		showPage(
 			`<nav><span>On this Mac · ${chat}</span>${action("models", "Chat on this Mac")}${action("choose", "Chat options")}${action("back", "Back to setup")}</nav>`,
 		);
@@ -306,7 +323,7 @@ function loadWorkspace() {
 		showError("Try again. If it still won’t open, quit and reopen Tedix.");
 	});
 	const page = bundled
-		? `${samplePath}${demoCloudflare() ? "" : "?pane=resources"}`
+		? `${samplePath}${demoInference() ? "" : "?pane=resources"}`
 		: "/chat";
 	void contents.loadURL(origin + page).catch(() => {});
 }

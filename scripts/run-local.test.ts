@@ -502,9 +502,37 @@ describe("run-local options", () => {
 		);
 		for (const backend of ["direct", "gateway"]) {
 			expect(() => parseRunLocalOptions([`--inference=${backend}`])).toThrow(
-				"Choose workers-ai",
+				"Choose local or workers-ai",
 			);
 		}
+	});
+
+	test("uses a loopback local model without resolving a Workers AI account or gateway", () => {
+		const env = {
+			TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:11434/v1/",
+			TEDIX_LOCAL_MODEL_IDS: "org/model,model:latest,org/model",
+			TEDIX_LOCAL_MODEL_API_KEY: "test-only",
+		};
+		const options = parseRunLocalOptions(["--inference=local"], env);
+		expect(
+			localInferenceEnvironment(options, () => {
+				throw new Error("Unexpected gateway lookup");
+			}),
+		).toEqual({
+			TEDIX_LOCAL_INFERENCE_ENABLED: "true",
+			TEDIX_LOCAL_INFERENCE_BACKEND: "local",
+			TEDIX_LOCAL_WORKERS_AI_ACCOUNT_ID: "",
+			TEDIX_LOCAL_AI_GATEWAY_ID: "",
+			TEDIX_LOCAL_WORKERS_AI_ROUTE: "",
+			TEDIX_LOCAL_MODEL_BASE_URL: "http://127.0.0.1:11434/v1",
+			TEDIX_LOCAL_MODEL_IDS: "org/model,model:latest",
+		});
+		expect(() =>
+			parseRunLocalOptions(["--inference=local"], {
+				...env,
+				TEDIX_LOCAL_MODEL_BASE_URL: "https://127.0.0.1.example.invalid/v1",
+			}),
+		).toThrow("loopback");
 	});
 
 	test("runs the two-boot restart smoke on its own", () => {
