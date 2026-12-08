@@ -71,6 +71,14 @@ import type {
 	OrganizationApprovalRuntime,
 	WorkApprovalInboxInput,
 } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
+import type {
+	OrganizationAttemptClaimInput,
+	OrganizationAttemptConfirmInput,
+	OrganizationAttemptHeartbeatInput,
+	OrganizationAttemptReleaseInput,
+	OrganizationAttemptRuntime,
+	OrganizationAttemptSettleInput,
+} from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
@@ -131,6 +139,7 @@ export class InternalEntrypoint
 		OrganizationLogRetentionRuntime,
 		OrganizationAuditRuntime,
 		OrganizationApprovalRuntime,
+		OrganizationAttemptRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -152,6 +161,11 @@ export class InternalEntrypoint
 			pilotRespond: OrganizationInteractionRuntime["organizationInteractionRespond"];
 			pilotDecideApproval: OrganizationApprovalRuntime["organizationApprovalDecide"];
 			pilotApprovalInbox: OrganizationApprovalRuntime["organizationApprovalInbox"];
+			pilotAttemptClaim: OrganizationAttemptRuntime["organizationAttemptClaim"];
+			pilotAttemptConfirm: OrganizationAttemptRuntime["organizationAttemptConfirm"];
+			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
+			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
+			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
 		};
 	}
 
@@ -173,6 +187,26 @@ export class InternalEntrypoint
 
 	organizationApprovalInbox(input: WorkApprovalInboxInput) {
 		return this.#interactionStore(input.orgId).pilotApprovalInbox(input);
+	}
+
+	organizationAttemptClaim(input: OrganizationAttemptClaimInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptClaim(input);
+	}
+
+	organizationAttemptConfirm(input: OrganizationAttemptConfirmInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptConfirm(input);
+	}
+
+	organizationAttemptRelease(input: OrganizationAttemptReleaseInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptRelease(input);
+	}
+
+	organizationAttemptHeartbeat(input: OrganizationAttemptHeartbeatInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptHeartbeat(input);
+	}
+
+	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {
+		return this.#interactionStore(input.orgId).pilotAttemptSettle(input);
 	}
 
 	/** Internal service binding only; the operator supplies every provider inventory page. */

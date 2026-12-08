@@ -345,6 +345,18 @@ SQLite store when both API and workspace runtime set
 v3 SQLite class migration; the selector is empty here. The production value and
 deployment belong to the private ops release.
 
+The same selector also moves Work Attempt lease authority for that
+organization into this store. Starting an Attempt first claims one fence per
+Work Item here (parallel claims get one winner), then admission and the Attempt
+are written to the shared store, then the claim is confirmed with the Attempt ID
+or released if no Attempt was created. Heartbeats and settlement run here
+first: a caller holding an older Attempt or another identity fails before it
+reaches the shared store. The first settlement stores one receipt per Attempt;
+an exact retry returns that receipt and does not settle or charge again.
+Admission, budgets, reservations and the charge stay in the shared store; no
+call assumes a transaction across both stores. A lost claim confirmation leaves
+the shared store as the final fence, and the claim expires after 60 seconds.
+
 The pilot covers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
 Send `coordination_update` with `metadata: { delivery: "none" }` and no

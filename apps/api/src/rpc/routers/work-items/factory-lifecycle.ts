@@ -122,6 +122,10 @@ import {
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
+import {
+	organizationAttemptPilot,
+	unwrapOrganizationAttempt,
+} from "../../../services/organization-interactions";
 import { requireOrgId } from "../../org-scope";
 import { requireFactoryAcceptance } from "../../../services/factory-cycle";
 import { workTriageAuthority } from "./triage-policy";
@@ -1166,45 +1170,86 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				(measured !== null && measured <= Number.MAX_SAFE_INTEGER / 100_000_000
 					? { expectedCostUsd: measured, expectedCostSource: "measured" }
 					: { expectedCostUsd: null, expectedCostSource: "none" });
-			const admission =
-				executor.type === "external_agent"
-					? await admitWorkAttempt(context.db, {
-							workItem,
-							executor,
-							externalSessionKey: external!.externalSessionKey,
-							expectedCostUsd: forecast.expectedCostUsd,
-							leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			// The pilot store decides who holds the lease before admission runs.
+			const claim = pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptClaim({
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							executorType: executor.type,
+							executorId: executor.id,
+							sessionId:
+								executor.type === "external_agent"
+									? executor.sessionId
+									: undefined,
+							externalSessionKey: external?.externalSessionKey,
 							now: startedAt,
-						})
-					: await admitWorkAttempt(context.db, {
-							workItem,
-							executor,
-							leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
-							now: startedAt,
-						});
-			const started = await startWorkItemAttempt(context.db, {
-				orgId: workItem.orgId,
-				workItemId: workItem.id,
-				admissionId: admission.id,
-				admission,
-				executor,
-				sessionId:
-					executor.type === "external_agent" ? executor.sessionId : undefined,
-				externalSessionKey: external?.externalSessionKey,
-				runId: input.runId,
-				expiresAt: admission.expiresAt,
-				metadata: external
-					? toJsonRecord(
-							stampExternalAgentMetadata(external, {
-								...input.metadata,
-								...forecast,
-							}),
-						)
-					: input.metadata
-						? toJsonRecord(input.metadata)
-						: undefined,
-				startedAt,
-			});
+						}),
+					)
+				: undefined;
+			let admission: Awaited<ReturnType<typeof admitWorkAttempt>>;
+			let started: Awaited<ReturnType<typeof startWorkItemAttempt>>;
+			try {
+				admission =
+					executor.type === "external_agent"
+						? await admitWorkAttempt(context.db, {
+								workItem,
+								executor,
+								externalSessionKey: external!.externalSessionKey,
+								expectedCostUsd: forecast.expectedCostUsd,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							})
+						: await admitWorkAttempt(context.db, {
+								workItem,
+								executor,
+								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
+								now: startedAt,
+							});
+				started = await startWorkItemAttempt(context.db, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					admissionId: admission.id,
+					admission,
+					executor,
+					sessionId:
+						executor.type === "external_agent" ? executor.sessionId : undefined,
+					externalSessionKey: external?.externalSessionKey,
+					runId: input.runId,
+					expiresAt: admission.expiresAt,
+					metadata: external
+						? toJsonRecord(
+								stampExternalAgentMetadata(external, {
+									...input.metadata,
+									...forecast,
+								}),
+							)
+						: input.metadata
+							? toJsonRecord(input.metadata)
+							: undefined,
+					startedAt,
+				});
+			} catch (error) {
+				// No Attempt exists, so give the claim back for the next caller.
+				if (pilot && claim)
+					await pilot.organizationAttemptRelease({
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						fence: claim.fence,
+					});
+				throw error;
+			}
+			if (pilot && claim)
+				unwrapOrganizationAttempt(
+					await pilot.organizationAttemptConfirm({
+						orgId: workItem.orgId,
+						workItemId: workItem.id,
+						fence: claim.fence,
+						attemptId: started.attempt.id,
+						expiresAt: started.attempt.expiresAt ?? startedAt,
+					}),
+				);
 			if (!input.repository) return started;
 			const repository = await provisionWorkAttemptRepository({
 				artifacts: context.env.ARTIFACTS,
@@ -1560,7 +1605,7 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 			workItem.orgId,
 		);
 		try {
-			return await heartbeatWorkItemAttempt(context.db, {
+			const heartbeat = {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId: input.attemptId,
@@ -1571,7 +1616,13 @@ export const heartbeatAttemptProcedure = factoryOs.heartbeatAttempt.handler(
 				heartbeatAt: new Date().toISOString(),
 				leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 				costMicros: input.costMicros,
-			});
+			};
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			return pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptHeartbeat(heartbeat),
+					)
+				: await heartbeatWorkItemAttempt(context.db, heartbeat);
 		} catch (error) {
 			rethrowWorkItemWriteError(error);
 		}
@@ -1721,7 +1772,7 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 						? Math.round(runnerCostMicros)
 						: undefined);
 			const settledAt = new Date().toISOString();
-			const settled = await settleWorkItemAttempt(context.db, {
+			const attemptSettlement = {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId: input.attemptId,
@@ -1739,7 +1790,23 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 				completion,
 				costMicros: resolvedCostMicros,
 				settledAt,
-			});
+			};
+			const pilot = organizationAttemptPilot(context.env, workItem.orgId);
+			const pilotSettled = pilot
+				? unwrapOrganizationAttempt(
+						await pilot.organizationAttemptSettle(attemptSettlement),
+					)
+				: undefined;
+			// An exact retry gets the stored receipt; nothing else runs again.
+			if (pilotSettled?.replayed)
+				return {
+					workItem: pilotSettled.workItem,
+					attempt: pilotSettled.attempt,
+					settlement,
+				};
+			const settled =
+				pilotSettled ??
+				(await settleWorkItemAttempt(context.db, attemptSettlement));
 			const { notifyAgentRunEnded } =
 				await import("../../../services/agent-run-ended-notice");
 			// The settle is recorded; reporting it to the chat must not delay or

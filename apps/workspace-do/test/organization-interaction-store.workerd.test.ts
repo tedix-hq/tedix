@@ -7,12 +7,24 @@ import { createDbQueryClient } from "@tedix/db/query-client";
 import { tableDdl } from "@tedix/db/test/schema-ddl";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { tedis } from "@tedix/db/schema/tedis";
-import { workItems } from "@tedix/db/schema/work-items";
+import {
+	workAttemptMessages,
+	workAttemptOutcomes,
+	workAttemptSteps,
+	workAttempts,
+	workEvents,
+	workItemComments,
+	workItems,
+} from "@tedix/db/schema/work-items";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "@tedix/db/schema/external-agent-identity";
 import {
+	workAdmissions,
+	workBudgetEnvelopes,
+	workBudgetReservations,
+	workResourceReservations,
 	workApprovalDecisions,
 	workApprovalProposals,
 	workInteractions,
@@ -68,6 +80,11 @@ type StoreMethods = Pick<
 	| "pilotRespond"
 	| "pilotDecideApproval"
 	| "pilotApprovalInbox"
+	| "pilotAttemptClaim"
+	| "pilotAttemptConfirm"
+	| "pilotAttemptRelease"
+	| "pilotAttemptHeartbeat"
+	| "pilotAttemptSettle"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
@@ -91,6 +108,16 @@ const all = { limit: 201 };
 beforeEach(async () => {
 	for (const table of [
 		workItems,
+		workAttempts,
+		workEvents,
+		workItemComments,
+		workAttemptMessages,
+		workAttemptOutcomes,
+		workAttemptSteps,
+		workAdmissions,
+		workBudgetEnvelopes,
+		workResourceReservations,
+		workBudgetReservations,
 		workApprovalProposals,
 		workApprovalDecisions,
 		workInteractions,
@@ -677,4 +704,222 @@ test("serves shared history of any length, mirrors the local CAS with its receip
 			),
 		).rejects.toThrow("pilot is not enabled");
 	});
+});
+
+const lease = {
+	executorType: "external_agent",
+	executorId: "agent",
+	sessionId: "session",
+	externalSessionKey: "codex:one",
+} as const;
+
+async function seedAttempt(id: string, attemptId: string, expiresAt: string) {
+	const db = createDbQueryClient(env.DB);
+	await db.insert(workItems).values({
+		id,
+		orgId,
+		title: id,
+		version: 1,
+		createdAt: now,
+	});
+	await db.insert(workAttempts).values({
+		id: attemptId,
+		orgId,
+		workItemId: id,
+		executorType: lease.executorType,
+		executorId: lease.executorId,
+		executorSessionId: lease.sessionId,
+		externalSessionKey: lease.externalSessionKey,
+		attemptNumber: 1,
+		runtimeState: "running",
+		startedAt: now,
+		heartbeatAt: now,
+		expiresAt,
+		version: 1,
+		metadata: {},
+	});
+}
+
+test("parallel claims yield one fence and stale callers fail before the shared store", async () => {
+	const owner = store(orgId);
+	const claims = await Promise.all(
+		["a", "b", "c"].map((executorId) =>
+			owner.pilotAttemptClaim({
+				...lease,
+				executorId,
+				orgId,
+				workItemId: "claimed",
+				now,
+			}),
+		),
+	);
+	const winners = claims.filter((claim) => "ok" in claim);
+	expect(winners).toHaveLength(1);
+	expect(claims.filter((claim) => "error" in claim)).toHaveLength(2);
+	const { fence } = (winners[0] as { ok: { fence: string } }).ok;
+
+	await seedAttempt("claimed", "attempt", "2026-12-01T12:05:00.000Z");
+	const confirm = {
+		orgId,
+		workItemId: "claimed",
+		fence,
+		attemptId: "attempt",
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	};
+	expect(await owner.pilotAttemptConfirm({ ...confirm, fence: "old" })).toEqual(
+		{
+			error: expect.objectContaining({ code: "STALE_ATTEMPT" }),
+		},
+	);
+	expect(await owner.pilotAttemptConfirm(confirm)).toEqual({
+		ok: { confirmed: true },
+	});
+
+	const beat = {
+		orgId,
+		workItemId: "claimed",
+		executor: { type: "external_agent", id: "a" },
+		sessionId: lease.sessionId,
+		externalSessionKey: lease.externalSessionKey,
+		leaseTtlMs: 60_000,
+		heartbeatAt: "2026-12-01T12:01:00.000Z",
+	} as const;
+	const holder = claims.findIndex((claim) => "ok" in claim);
+	const executorId = ["a", "b", "c"][holder]!;
+	expect(
+		await owner.pilotAttemptHeartbeat({
+			...beat,
+			attemptId: "older-attempt",
+			executor: { type: "external_agent", id: executorId },
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
+	expect(
+		await owner.pilotAttemptHeartbeat({
+			...beat,
+			attemptId: "attempt",
+			executor: { type: "external_agent", id: "stranger" },
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
+
+	// A live lease refuses a new claim; a released claim can be taken again.
+	const later = "2026-12-01T12:02:00.000Z";
+	expect(
+		await owner.pilotAttemptClaim({
+			...lease,
+			orgId,
+			workItemId: "claimed",
+			now: later,
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "NOT_READY" }) });
+	const free = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "free",
+		now,
+	});
+	if (!("ok" in free)) throw new Error("expected a claim");
+	expect(
+		await owner.pilotAttemptRelease({
+			orgId,
+			workItemId: "free",
+			fence: free.ok.fence,
+		}),
+	).toEqual({ released: true });
+	expect(
+		await owner.pilotAttemptClaim({
+			...lease,
+			orgId,
+			workItemId: "free",
+			now,
+		}),
+	).toEqual({ ok: { fence: expect.any(String) } });
+});
+
+test("an expired lease can be claimed and its old holder fails", async () => {
+	const owner = store(orgId);
+	await seedAttempt("settled", "settled-attempt", "2026-12-01T12:05:00.000Z");
+	const claimed = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "settled",
+		now,
+	});
+	if (!("ok" in claimed)) throw new Error("expected a claim");
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "settled",
+		fence: claimed.ok.fence,
+		attemptId: "settled-attempt",
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	});
+	// After expiry another caller takes the slot with a new fence.
+	const taken = await owner.pilotAttemptClaim({
+		...lease,
+		executorId: "next",
+		orgId,
+		workItemId: "settled",
+		now: "2026-12-01T12:06:00.000Z",
+	});
+	expect(taken).toEqual({ ok: { fence: expect.any(String) } });
+	expect(
+		await owner.pilotAttemptHeartbeat({
+			orgId,
+			workItemId: "settled",
+			attemptId: "settled-attempt",
+			executor: { type: "external_agent", id: lease.executorId },
+			sessionId: lease.sessionId,
+			externalSessionKey: lease.externalSessionKey,
+			leaseTtlMs: 60_000,
+			heartbeatAt: "2026-12-01T12:06:30.000Z",
+		}),
+	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
+});
+
+test("a retried settlement returns the first receipt without a second write", async () => {
+	const owner = store(orgId);
+	await seedAttempt("retry", "retry-attempt", "2026-12-01T12:05:00.000Z");
+	const claimed = await owner.pilotAttemptClaim({
+		...lease,
+		orgId,
+		workItemId: "retry",
+		now,
+	});
+	if (!("ok" in claimed)) throw new Error("expected a claim");
+	await owner.pilotAttemptConfirm({
+		orgId,
+		workItemId: "retry",
+		fence: claimed.ok.fence,
+		attemptId: "retry-attempt",
+		expiresAt: "2026-12-01T12:05:00.000Z",
+	});
+	const settle = {
+		orgId,
+		workItemId: "retry",
+		attemptId: "retry-attempt",
+		executor: { type: "external_agent", id: lease.executorId },
+		sessionId: lease.sessionId,
+		externalSessionKey: lease.externalSessionKey,
+		outcome: "failed",
+		summary: "stopped",
+		settledAt: "2026-12-01T12:02:00.000Z",
+	} as const;
+	const first = await owner.pilotAttemptSettle(settle);
+	if (!("ok" in first)) throw new Error(JSON.stringify(first));
+	expect(first.ok.replayed).toBe(false);
+	const eventsAfterFirst = (
+		await createDbQueryClient(env.DB).select().from(workEvents)
+	).length;
+	expect(eventsAfterFirst).toBeGreaterThan(0);
+	const retry = await owner.pilotAttemptSettle({
+		...settle,
+		settledAt: "2026-12-01T12:03:00.000Z",
+	});
+	if (!("ok" in retry)) throw new Error(JSON.stringify(retry));
+	expect(retry.ok.replayed).toBe(true);
+	expect(retry.ok.attempt).toEqual(first.ok.attempt);
+	const events = await createDbQueryClient(env.DB).select().from(workEvents);
+	expect(events.length).toBe(eventsAfterFirst);
+	expect(
+		await owner.pilotAttemptSettle({ ...settle, outcome: "succeeded" }),
+	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
 });

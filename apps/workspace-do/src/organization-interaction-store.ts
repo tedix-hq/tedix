@@ -28,6 +28,28 @@ import type {
 	WorkApprovalReceipt,
 } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
 import { WorkControlError } from "@tedix/db/queries/work-items/factory-validation";
+import type {
+	OrganizationAttemptClaimInput,
+	OrganizationAttemptConfirmInput,
+	OrganizationAttemptError,
+	OrganizationAttemptHeartbeatInput,
+	OrganizationAttemptReleaseInput,
+	OrganizationAttemptResult,
+	OrganizationAttemptRuntime,
+	OrganizationAttemptSettleInput,
+} from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
+import {
+	ATTEMPT_LEASE_SCHEMA,
+	AttemptLeaseError,
+	assertCurrentHolder,
+	claimLease,
+	confirmLease,
+	endLease,
+	extendLease,
+	readLease,
+	releaseLease,
+	leaseHoldsSlot,
+} from "./organization-attempt-lease";
 
 type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
@@ -63,7 +85,7 @@ CREATE TABLE IF NOT EXISTS work_approval_receipts (
 	proposal_id TEXT PRIMARY KEY NOT NULL,
 	decision TEXT NOT NULL
 );
-`;
+${ATTEMPT_LEASE_SCHEMA}`;
 
 type Child = InteractionSnapshot["children"][number];
 
@@ -125,6 +147,170 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			...receipt,
 			decision: JSON.parse(stored.decision) as WorkApprovalReceipt["decision"],
 		};
+	}
+
+	/**
+	 * Run one lease operation and return a refusal as data, so a stale or
+	 * lost claim never breaks the object's input gate. Unknown failures throw.
+	 */
+	async #attemptCall<T>(
+		orgId: string,
+		operation: (sql: SqlStorage, db: DbQueryClient) => Promise<T>,
+	): Promise<OrganizationAttemptResult<T>> {
+		this.#requirePilot(orgId);
+		const sql = this.#store(orgId);
+		return this.#serialized(() =>
+			this.#withShared(async (db) => {
+				try {
+					return { ok: await operation(sql, db) };
+				} catch (error) {
+					const detail = attemptErrorDetail(error);
+					if (!detail) throw error;
+					return { error: detail };
+				}
+			}),
+		);
+	}
+
+	/** First claim wins the fence; every other parallel claim is refused. */
+	async pilotAttemptClaim(
+		input: OrganizationAttemptClaimInput,
+	): ReturnType<OrganizationAttemptRuntime["organizationAttemptClaim"]> {
+		return this.#attemptCall(input.orgId, async (sql, db) => {
+			const held = readLease(sql, input.workItemId);
+			let holderEnded = false;
+			if (held && held.state === "active" && leaseHoldsSlot(held, input.now)) {
+				// Another path may have ended or reaped the Attempt already.
+				const { getRecordedWorkItemAttempt } =
+					await import("@tedix/db/queries/work-items/attempts");
+				const { ACTIVE_ATTEMPT_STATES } =
+					await import("@tedix/db/queries/work-items/factory-state");
+				const recorded = await getRecordedWorkItemAttempt(db, {
+					orgId: input.orgId,
+					workItemId: input.workItemId,
+					attemptId: held.attempt_id!,
+				});
+				holderEnded =
+					!recorded ||
+					!(ACTIVE_ATTEMPT_STATES as readonly string[]).includes(
+						recorded.runtimeState,
+					);
+			}
+			return { fence: claimLease(sql, input, holderEnded) };
+		});
+	}
+
+	async pilotAttemptConfirm(
+		input: OrganizationAttemptConfirmInput,
+	): ReturnType<OrganizationAttemptRuntime["organizationAttemptConfirm"]> {
+		return this.#attemptCall(input.orgId, async (sql) => {
+			confirmLease(sql, input);
+			return { confirmed: true as const };
+		});
+	}
+
+	async pilotAttemptRelease(input: OrganizationAttemptReleaseInput) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		return this.#serialized(async () => ({
+			released: releaseLease(sql, input),
+		}));
+	}
+
+	async pilotAttemptHeartbeat(
+		input: OrganizationAttemptHeartbeatInput,
+	): ReturnType<OrganizationAttemptRuntime["organizationAttemptHeartbeat"]> {
+		return this.#attemptCall(input.orgId, async (sql, db) => {
+			assertCurrentHolder(sql, {
+				executorType: input.executor.type,
+				executorId: input.executor.id,
+				sessionId: input.sessionId,
+				externalSessionKey: input.externalSessionKey,
+				workItemId: input.workItemId,
+				attemptId: input.attemptId,
+			});
+			const { heartbeatWorkItemAttempt } =
+				await import("@tedix/db/queries/work-items/attempts");
+			const attempt = await heartbeatWorkItemAttempt(db, input);
+			if (attempt.expiresAt)
+				extendLease(sql, input.workItemId, input.attemptId, attempt.expiresAt);
+			return attempt;
+		});
+	}
+
+	/**
+	 * Settle once. The receipt stored here is the authoritative answer for the
+	 * Attempt: an exact retry returns it without touching the shared store, so
+	 * the charge the first settlement made is never made again.
+	 */
+	async pilotAttemptSettle(
+		input: OrganizationAttemptSettleInput,
+	): ReturnType<OrganizationAttemptRuntime["organizationAttemptSettle"]> {
+		return this.#attemptCall(input.orgId, async (sql, db) => {
+			const identity = stableStringify({
+				executorType: input.executor.type,
+				executorId: input.executor.id,
+				sessionId: input.sessionId ?? null,
+				externalSessionKey: input.externalSessionKey ?? null,
+			});
+			const prior = sql
+				.exec<{
+					work_item_id: string;
+					identity: string;
+					outcome: string;
+					receipt: string;
+				}>(
+					"SELECT * FROM attempt_receipts WHERE attempt_id = ?",
+					input.attemptId,
+				)
+				.toArray()[0];
+			if (prior) {
+				if (
+					prior.work_item_id !== input.workItemId ||
+					prior.identity !== identity ||
+					prior.outcome !== input.outcome
+				)
+					throw new AttemptLeaseError({
+						name: "WorkFactoryError",
+						code: "STALE_ATTEMPT",
+						message: `STALE_ATTEMPT: Attempt ${input.attemptId} already settled with another result`,
+					});
+				return {
+					...(JSON.parse(prior.receipt) as Awaited<
+						ReturnType<
+							typeof import("@tedix/db/queries/work-items/attempts").settleWorkItemAttempt
+						>
+					>),
+					replayed: true,
+				};
+			}
+			assertCurrentHolder(sql, {
+				executorType: input.executor.type,
+				executorId: input.executor.id,
+				sessionId: input.sessionId,
+				externalSessionKey: input.externalSessionKey,
+				workItemId: input.workItemId,
+				attemptId: input.attemptId,
+			});
+			const { settleWorkItemAttempt } =
+				await import("@tedix/db/queries/work-items/attempts");
+			const settled = await settleWorkItemAttempt(db, input);
+			// The shared store has charged once; record the receipt and end the
+			// lease together. A crash before this write is recovered by the shared
+			// store refusing a second settlement as stale.
+			this.ctx.storage.transactionSync(() => {
+				sql.exec(
+					"INSERT INTO attempt_receipts VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+					input.attemptId,
+					input.workItemId,
+					identity,
+					input.outcome,
+					JSON.stringify(settled),
+				);
+				endLease(sql, input.workItemId, input.attemptId);
+			});
+			return { ...settled, replayed: false };
+		});
 	}
 
 	async pilotDecideApproval(
@@ -759,6 +945,31 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 }
 
 class AdoptionMismatch extends Error {}
+
+const ATTEMPT_ERROR_NAMES = new Set([
+	"WorkFactoryError",
+	"WorkControlError",
+	"WorkAdmissionError",
+	"WorkAdmissionSpecificationError",
+]);
+
+function attemptErrorDetail(error: unknown): OrganizationAttemptError | null {
+	if (error instanceof AttemptLeaseError) return error.detail;
+	if (!(error instanceof Error) || !ATTEMPT_ERROR_NAMES.has(error.name))
+		return null;
+	const fields = error as Error & {
+		code?: string;
+		rejectionCode?: string;
+		missingResourceKeys?: string[];
+	};
+	return {
+		name: error.name,
+		code: String(fields.code),
+		message: error.message,
+		rejectionCode: fields.rejectionCode,
+		missingResourceKeys: fields.missingResourceKeys,
+	};
+}
 
 function parseChild(row: { payload: string; delivery: string | null }): Child {
 	return {
