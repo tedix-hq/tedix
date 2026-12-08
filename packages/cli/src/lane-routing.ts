@@ -995,7 +995,7 @@ export function executorBackoff(
 	if (
 		!backoffKind &&
 		!configuredLimit &&
-		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|weekly limit|capacity exhausted|purchase more credits|out of credits|credit balance is too low/i.test(
+		!/\b429\b|\b529\b|overloaded|rate.?limit|usage limit|usageLimitExceeded|limit reached|hit your limit|quota exceeded|insufficient_quota|resource_exhausted|session limit|weekly limit|capacity exhausted|purchase more credits|out of credits|credit balance is too low|quota\b[^\n]{0,40}\bexhausted|\bexhausted\b[^\n]{0,40}\bquota|usage quota|on-demand usage|auto-?reload|insufficient (?:balance|credits?|funds)/i.test(
 			message,
 		)
 	)
@@ -1193,8 +1193,7 @@ export function balanceTools<T extends string>(
 	});
 	const measured = resources.filter((row) => row.remainingPercent !== null);
 	const unknownWeight = measured.length
-		? measured.reduce((sum, row) => sum + row.remainingPercent!, 0) /
-			measured.length
+		? Math.min(...measured.map((row) => row.remainingPercent!))
 		: 100;
 	const eligible = includeUnknown ? resources : measured;
 	const weight = (row: (typeof resources)[number]) =>

@@ -11971,7 +11971,15 @@ ${message.body}`,
 						0,
 						1800,
 					);
-			if (receipt.outcome !== "expired")
+			// A final message that is only a provider limit is not the Work's
+			// result: the Work restarts on another provider instead.
+			if (receipt.routing?.capacityRefused && exit !== 0) {
+				receipt.note =
+					`Provider limit reached on ${thread.modelProvider ?? executor}; the Work restarts on another provider. ${activityOutcomeText(finalMessage)}`.slice(
+						0,
+						600,
+					);
+			} else if (receipt.outcome !== "expired")
 				receipt.pendingCommitProof = finalMessage;
 			if (run.stop) {
 				// A stop is the person's verdict on this version of the task: no

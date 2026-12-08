@@ -1227,6 +1227,17 @@ describe("budget observations", () => {
 		expect(nearUsageLimit(snapshot)).toBe(false);
 		expect(describeUsage(undefined)).toBe("");
 	});
+	it("backs off a provider whose quota is exhausted", () => {
+		const message =
+			"Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings to purchase on-demand usage or turn on auto-reload.";
+		expect(
+			executorBackoff(message, undefined, 1000)?.backoffUntil,
+		).toBeGreaterThan(1000);
+		expect(
+			executorBackoff("All good, tests pass", undefined, 1000),
+		).toBeUndefined();
+	});
+
 	it("backs off rate limits exponentially and honors retry-after", () => {
 		expect(
 			executorBackoff("429 rate limit; retry-after: 900", undefined, 1000)
