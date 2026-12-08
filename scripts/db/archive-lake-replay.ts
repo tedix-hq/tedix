@@ -8,6 +8,15 @@ import { resend, sha256 } from "./history-export";
 
 const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const expectedLakeBindings = z
+	.array(z.string().regex(/^(DB|LOGS_DB(_\d+)?)$/))
+	.refine(
+		(bindings) =>
+			new Set(bindings).size === bindings.length &&
+			bindings.includes("DB") &&
+			bindings.includes("LOGS_DB"),
+		"Release must name DB, LOGS_DB and every additional logs binding once",
+	);
 const replayInput = z.object({
 	sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
 	manifestKey: z
@@ -16,7 +25,7 @@ const replayInput = z.object({
 			/^lake\/v1\/_runs\/\d{4}-\d{2}-\d{2}\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.json$/,
 		),
 	manifestSha256: digest,
-	expectedBindings: z.array(z.string().regex(/^(DB|LOGS_DB(_\d+)?)$/)),
+	expectedBindings: expectedLakeBindings,
 });
 const parquetFile = z.object({ key: z.string(), parquetSha256: digest });
 const replayManifest = z.object({
@@ -71,15 +80,6 @@ export function verifyReplayManifest(
 			"Run manifest does not match the release commit or UTC run date",
 		);
 
-	const bindings = new Set(receipt.expectedBindings);
-	if (
-		bindings.size !== receipt.expectedBindings.length ||
-		!bindings.has("DB") ||
-		!bindings.has("LOGS_DB")
-	)
-		throw new Error(
-			"Release must name DB, LOGS_DB and every additional logs binding once",
-		);
 	const awaiting = new Set(
 		receipt.expectedBindings.flatMap((binding) =>
 			(binding === "DB" ? MAIN_EXPORT_TABLES : LOGS_EXPORT_TABLES).map(
@@ -195,6 +195,21 @@ function required(name: string) {
 	return value;
 }
 
+export function createLakeReplayReader(account: string, bucket: string) {
+	const accessKeyId = required("LAKE_REPLAY_ACCESS_KEY_ID");
+	if (accessKeyId === process.env.LAKE_PARQUET_ACCESS_KEY_ID)
+		throw new Error("Use a separate lake read-only credential for replay");
+	const lake = new S3Client({
+		bucket,
+		endpoint: `https://${account}.eu.r2.cloudflarestorage.com`,
+		region: "auto",
+		accessKeyId,
+		secretAccessKey: required("LAKE_REPLAY_SECRET_ACCESS_KEY"),
+	});
+	if (!Bun.which("duckdb")) throw new Error("Install DuckDB for lake replay");
+	return (key: string) => lake.file(key);
+}
+
 async function main() {
 	const [sourceCommit, manifestKey, manifestSha256, ...expectedBindings] =
 		Bun.argv.slice(2);
@@ -207,16 +222,8 @@ async function main() {
 	const account = required("CLOUDFLARE_ACCOUNT_ID");
 	if (!/^[a-f0-9]{32}$/.test(account))
 		throw new Error("Invalid Cloudflare account ID");
-	const lake = new S3Client({
-		bucket: required("LAKE_PARQUET_BUCKET"),
-		endpoint: `https://${account}.eu.r2.cloudflarestorage.com`,
-		region: "auto",
-		accessKeyId: required("LAKE_REPLAY_ACCESS_KEY_ID"),
-		secretAccessKey: required("LAKE_REPLAY_SECRET_ACCESS_KEY"),
-	});
-	console.log(
-		JSON.stringify(await replayArchiveLake(input, (key) => lake.file(key))),
-	);
+	const read = createLakeReplayReader(account, required("LAKE_PARQUET_BUCKET"));
+	console.log(JSON.stringify(await replayArchiveLake(input, read)));
 }
 
 if (import.meta.main) await main();

@@ -6,6 +6,34 @@ import { exportChunkKey, exportD1ToLake } from "./archive-lake-export";
 import { verifyReplayManifest } from "./archive-lake-replay";
 import { sha256 } from "./history-export";
 
+test.each([
+	[{}, "LAKE_WORK_POSTGRES_READ_URL"],
+	[
+		{
+			LAKE_WORK_POSTGRES_READ_URL: "postgres://unused.invalid/archive",
+			LAKE_EXPORT_D1_DATABASES: JSON.stringify({
+				DB: "00000000-0000-4000-8000-000000000001",
+				LOGS_DB: "00000000-0000-4000-8000-000000000002",
+			}),
+			LAKE_EXPECTED_D1_BINDINGS: "DB,LOGS_DB,LOGS_DB_2",
+		},
+		"LAKE_EXPORT_D1_DATABASES must match the approved",
+	],
+])(
+	"nightly entry point rejects incomplete configuration before export: %j",
+	(env, error) => {
+		const run = Bun.spawnSync(
+			[process.execPath, "--no-env-file", `${import.meta.dir}/archive-lake.ts`],
+			{
+				env: { LAKE_SOURCE_COMMIT: "a".repeat(40), ...env },
+			},
+		);
+		expect(run.exitCode).not.toBe(0);
+		expect(run.stderr.toString()).toContain(error);
+		expect(run.stdout.toString()).toBe("");
+	},
+);
+
 test("replay requires release-pinned bytes, all approved exports and exact Parquet paths", () => {
 	const sourceCommit = "a".repeat(40);
 	const parquetSha256 = "b".repeat(64);

@@ -27,6 +27,11 @@ import {
 	exportD1ToLake,
 	type ExportStore,
 } from "./archive-lake-export";
+import {
+	createLakeReplayReader,
+	expectedLakeBindings,
+	replayArchiveLake,
+} from "./archive-lake-replay";
 
 const LAKE = "lake/v1";
 const commonColumns: ParquetColumnSpec[] = [
@@ -439,10 +444,39 @@ function required(name: string) {
 }
 
 async function main() {
+	const args = Bun.argv.slice(2);
+	const partial = args.length === 1 && args[0] === "--partial";
+	if (args.length && !partial)
+		throw new Error("Usage: bun scripts/db/archive-lake.ts [--partial]");
 	const startedAt = new Date().toISOString();
-	const sourceCommit = process.env.LAKE_SOURCE_COMMIT;
+	const sourceCommit = partial
+		? process.env.LAKE_SOURCE_COMMIT
+		: required("LAKE_SOURCE_COMMIT");
 	if (sourceCommit !== undefined && !/^[a-f0-9]{40}$/.test(sourceCommit))
 		throw new Error("LAKE_SOURCE_COMMIT must be the full source commit SHA");
+	const postgresUrl = partial
+		? process.env.LAKE_WORK_POSTGRES_READ_URL
+		: required("LAKE_WORK_POSTGRES_READ_URL");
+	const d1 = partial
+		? process.env.LAKE_EXPORT_D1_DATABASES
+		: required("LAKE_EXPORT_D1_DATABASES");
+	const targets = d1 ? parseD1Targets("LAKE_EXPORT_D1_DATABASES", d1) : null;
+	const expectedBindings = partial
+		? null
+		: expectedLakeBindings.parse(
+				required("LAKE_EXPECTED_D1_BINDINGS")
+					.split(",")
+					.map((binding) => binding.trim()),
+			);
+	if (
+		expectedBindings &&
+		(!targets ||
+			Object.keys(targets).length !== expectedBindings.length ||
+			expectedBindings.some((binding) => !Object.hasOwn(targets, binding)))
+	)
+		throw new Error(
+			"LAKE_EXPORT_D1_DATABASES must match the approved LAKE_EXPECTED_D1_BINDINGS",
+		);
 	const account = required("CLOUDFLARE_ACCOUNT_ID");
 	if (!/^[a-f0-9]{32}$/.test(account))
 		throw new Error("Invalid Cloudflare account ID");
@@ -465,6 +499,7 @@ async function main() {
 		accessKeyId: required("LAKE_PARQUET_ACCESS_KEY_ID"),
 		secretAccessKey: required("LAKE_PARQUET_SECRET_ACCESS_KEY"),
 	});
+	const replayReader = partial ? null : createLakeReplayReader(account, lake);
 	const bucket = createHistoryBucket(destination);
 	const lakeBucket = {
 		...bucket,
@@ -474,12 +509,9 @@ async function main() {
 				return (await file.exists()) ? ((await file.json()) as T) : null;
 			}),
 	};
-	// Optional: without D1 targets the run converts archive chunks only.
-	const d1 = process.env.LAKE_EXPORT_D1_DATABASES;
 	let exports = null;
-	if (d1) {
+	if (targets) {
 		const apiToken = required("LAKE_EXPORT_D1_API_TOKEN");
-		const targets = parseD1Targets("LAKE_EXPORT_D1_DATABASES", d1);
 		const store = (binding: string): ExportStore => ({
 			binding,
 			read: d1RestReader({
@@ -509,7 +541,6 @@ async function main() {
 		createHistoryBucket(source),
 		lakeBucket,
 	);
-	const postgresUrl = process.env.LAKE_WORK_POSTGRES_READ_URL;
 	const workCompletions = postgresUrl
 		? await resend(() => exportPostgresWorkCompletions(postgresUrl, lakeBucket))
 		: null;
@@ -523,17 +554,30 @@ async function main() {
 	};
 	const manifestKey = `${LAKE}/_runs/${manifest.completedAt.slice(0, 10)}/${randomUUID()}.json`;
 	const bytes = utf8.encode(JSON.stringify(manifest));
+	const manifestSha256 = sha256(bytes);
 	await bucket.put(manifestKey, bytes);
-	if (sha256(await bucket.get(manifestKey)) !== sha256(bytes))
+	if (sha256(await bucket.get(manifestKey)) !== manifestSha256)
 		throw new Error(
 			`Lake run manifest read-back digest mismatch: ${manifestKey}`,
 		);
+	if (replayReader && expectedBindings && sourceCommit) {
+		console.log(
+			JSON.stringify(
+				await replayArchiveLake(
+					{ sourceCommit, manifestKey, manifestSha256, expectedBindings },
+					replayReader,
+				),
+			),
+		);
+		return;
+	}
 	console.log(
 		JSON.stringify({
+			mode: "partial",
 			sourceCommit,
 			startedAt,
 			manifestKey,
-			manifestSha256: sha256(bytes),
+			manifestSha256,
 			completedAt: manifest.completedAt,
 			exports,
 			tables: tables.map(({ table, sourceObjects }) => ({

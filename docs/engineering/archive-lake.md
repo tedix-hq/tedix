@@ -2,11 +2,10 @@
 
 Schedule `bun scripts/db/archive-lake.ts` at 02:15 UTC daily in the private
 ops scheduler, with a single active run. Start with one manually triggered
-run to backfill existing chunks. Configure the scheduler to retain the run
-manifest key and alert on a failed command, missing coverage for an expected
-table, or a missing Work completion snapshot. Live provisioning requires
-owner approval for the EU destination and the source credential. Use
-private ops configuration for these values.
+run to backfill existing chunks. Run the job in the EU with DuckDB on `PATH`.
+Configure the scheduler to retain the JSON receipt and alert on a failed
+command. Live provisioning requires owner approval for the EU destination
+and the source credentials. Use private ops configuration for these values.
 
 - Set `CLOUDFLARE_ACCOUNT_ID`, `LAKE_ARCHIVE_BUCKET`, and `LAKE_PARQUET_BUCKET`.
   Both buckets must have the EU jurisdiction. The job uses the EU S3 endpoint.
@@ -14,8 +13,16 @@ private ops configuration for these values.
   `LAKE_ARCHIVE_ACCESS_KEY_ID` and `LAKE_ARCHIVE_SECRET_ACCESS_KEY`.
 - Give the job separate Object Read & Write credentials scoped to the lake
   bucket through `LAKE_PARQUET_ACCESS_KEY_ID` and
-  `LAKE_PARQUET_SECRET_ACCESS_KEY`. Give analytics consumers a separate
-  read-only lake credential. The lake contains copies of raw archive rows.
+  `LAKE_PARQUET_SECRET_ACCESS_KEY`. Give the replay step an approved, separate
+  lake-only Object Read Only credential through `LAKE_REPLAY_ACCESS_KEY_ID`
+  and `LAKE_REPLAY_SECRET_ACCESS_KEY`. The lake contains copies of raw archive
+  rows.
+- Set `LAKE_EXPECTED_D1_BINDINGS` to the comma-separated approved bindings,
+  including `DB`, `LOGS_DB` and every approved `LOGS_DB_*` shard. Set
+  `LAKE_EXPORT_D1_DATABASES` to the binding-to-database map for that exact
+  set and `LAKE_EXPORT_D1_API_TOKEN` to the approved export credential.
+- Supply `LAKE_WORK_POSTGRES_READ_URL` with the approved standby connection
+  described below, and pin `LAKE_SOURCE_COMMIT` to the source being run.
 
 The job lists the source table prefixes on every run. Late chunks enter the
 correct UTC day using each row's timestamp. The source key supplies the
@@ -56,11 +63,16 @@ writer, paced D1 exporter, standby reader, and dedicated lake replay reader.
 Publish role descriptions and approval references; keep credentials and
 provider administration in private ops.
 
-For a scheduled run, retain stdout's source commit, UTC start and completion,
-manifest key and SHA-256, and paced export results with the scheduler's
-scheduled execution ID. A manifest can exist after partial progress. Before
-posting a successful nightly receipt, run the approved replay against that
-exact manifest from an EU execution environment:
+The scheduled command exits successfully only after a read-only replay of
+the manifest it just wrote. Post its `replay: "passed"` JSON with the release
+ID and scheduled execution ID on the verification Work Item. The JSON
+identifies the source commit, UTC start and completion, exact manifest key
+and SHA-256, paced export results and replay checks. A manifest can exist
+after a failed replay; its presence alone does not demonstrate success.
+Use `--partial` only for manual conversion or backfill when full inputs
+are unavailable; it does not produce a nightly receipt.
+
+An approved EU replay environment can recheck the exact receipt:
 
 ```sh
 bun scripts/db/archive-lake-replay.ts \
@@ -73,9 +85,8 @@ approved lake-only Object Read Only `LAKE_REPLAY_ACCESS_KEY_ID` and
 `LAKE_REPLAY_SECRET_ACCESS_KEY` in that environment. The replay reads only
 the named manifest and exact Parquet keys it pins. It verifies the manifest
 digest and source revision, rejects missing or incomplete paced exports, and
-runs DuckDB checks on the mirrored files. Post the replay's JSON result with
-the scheduled run receipt and a reference to the approved replay execution.
-Do not attach the Parquet files, raw report results, or credentials to Work.
+runs DuckDB checks on the mirrored files. Do not attach the Parquet files,
+raw report results, or credentials to Work.
 
 ### Manual analytics
 
