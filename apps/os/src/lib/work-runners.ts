@@ -1253,52 +1253,74 @@ export function machineRunnerQuotas(
 	return quotas;
 }
 
-/** Provider ids a hosted agent session reports, named as people know them. */
-const PROVIDER_TOOL_NAMES: Record<string, string> = {
+/** Provider ids whose reported name is the company rather than the tool. */
+const TOOL_NAMES: Record<string, string> = {
 	claudeAgent: "Claude Code",
 	"claude-code": "Claude Code",
-	codex: "Codex",
-	opencode: "OpenCode",
-	cursor: "Cursor",
-	devin: "Devin",
-	antigravity: "Antigravity",
 };
 
 /** Agents that host whichever tool Tedix picks for each task. */
 const HOSTING_EXECUTORS = new Set(["thread-host", "any-local"]);
 
-function attemptToolName(attempt: WorkAttemptProjection["attempt"]) {
+/** One running task of an agent host, run by its own tool. */
+export type HostedSession = WorkAttemptProjection & { tool: string };
+
+export type ComputerAgentRow =
+	| { kind: "lane"; key: string; name: string; lane: DispatcherHealthReport }
+	| { kind: "session"; key: string; name: string; session: HostedSession };
+
+function sessionProvider(attempt: WorkAttemptProjection["attempt"]) {
 	const metadata = isRecord(attempt.metadata) ? attempt.metadata : {};
 	const routing = isRecord(metadata.routing) ? metadata.routing : {};
-	const provider = routing.modelProvider;
-	return typeof provider === "string" &&
-		Object.hasOwn(PROVIDER_TOOL_NAMES, provider)
-		? PROVIDER_TOOL_NAMES[provider]!
-		: null;
+	if (
+		typeof routing.executor !== "string" ||
+		!HOSTING_EXECUTORS.has(routing.executor)
+	)
+		return null;
+	const provider =
+		typeof routing.modelProvider === "string" && routing.modelProvider
+			? routing.modelProvider
+			: typeof routing.providerKey === "string"
+				? routing.providerKey.split("/")[0]
+				: null;
+	return {
+		provider: provider || null,
+		machineName:
+			typeof metadata.machineName === "string" ? metadata.machineName : null,
+	};
 }
 
 /**
- * The tool an agent runs, by the name people know: Codex, Claude Code,
- * OpenCode. A thread-host or any-agent lane is named after the tools its running
- * tasks use, read from those tasks' Attempts.
+ * The running tasks of agent hosts on one computer, oldest first, each named
+ * after the tool its own Attempt was routed to: Claude Code, Codex, or the
+ * name the computer reports for that provider.
  */
-export function agentToolName(
-	lane: DispatcherHealthReport,
-	attempts: readonly WorkAttemptProjection[],
-): string {
-	const base = runnerDisplayName(lane);
-	if (!HOSTING_EXECUTORS.has(lane.executor)) return base;
-	const current = new Set(
-		(lane.duty?.activity?.current ?? []).map((work) => work.id),
-	);
-	const tools = new Set<string>();
-	for (const { attempt, workItem } of attempts) {
-		if (attempt.runtimeState !== "running" || !current.has(workItem.id))
-			continue;
-		const tool = attemptToolName(attempt);
-		if (tool) tools.add(tool);
+export function hostedSessions(
+	group: RunnerMachineGroup,
+	running: readonly WorkAttemptProjection[],
+	now: number,
+): HostedSession[] {
+	const reported = new Map<string, string>();
+	for (const lane of group.runners)
+		for (const provider of lane.duty?.providers ?? [])
+			if (!reported.has(provider.id)) reported.set(provider.id, provider.name);
+	const sessions: HostedSession[] = [];
+	for (const projection of running) {
+		const { attempt } = projection;
+		if (attempt.runtimeState !== "running") continue;
+		if (Date.parse(attempt.expiresAt ?? "") <= now) continue;
+		const source = sessionProvider(attempt);
+		if (!source || source.machineName !== group.machineName) continue;
+		const tool = source.provider
+			? (TOOL_NAMES[source.provider] ??
+				reported.get(source.provider) ??
+				runnerExecutorName(source.provider))
+			: "Agent host";
+		sessions.push({ ...projection, tool });
 	}
-	return tools.size > 0 ? [...tools].sort().join(" + ") : base;
+	return sessions.sort((a, b) =>
+		a.attempt.startedAt.localeCompare(b.attempt.startedAt),
+	);
 }
 
 function ordinal(n: number): string {
@@ -1317,31 +1339,70 @@ function ordinal(n: number): string {
 }
 
 /**
- * Names every agent on one computer. A second agent running the same tool
- * reads "Codex · 2nd session", ordered by its stable lane id.
+ * The agents on one computer, one row each. An agent host's running tasks
+ * are separate sessions with their own tool, so they replace the host's busy
+ * rows; a second agent with the same tool reads "Codex · 2nd session".
  */
-export function agentNames(
-	lanes: readonly DispatcherHealthReport[],
-	attempts: readonly WorkAttemptProjection[],
-): Map<DispatcherHealthReport, string> {
-	const byName = new Map<string, DispatcherHealthReport[]>();
-	for (const lane of lanes) {
-		const name = agentToolName(lane, attempts);
-		const list = byName.get(name) ?? [];
-		list.push(lane);
-		byName.set(name, list);
+export function computerAgentRows(
+	group: RunnerMachineGroup,
+	running: readonly WorkAttemptProjection[],
+	now: number,
+): ComputerAgentRow[] {
+	const sessions = hostedSessions(group, running, now);
+	const replaced = (lane: DispatcherHealthReport) =>
+		sessions.length > 0 &&
+		HOSTING_EXECUTORS.has(lane.executor) &&
+		runnerStatus(lane, now).kind === "busy";
+	const entries: (
+		| { kind: "lane"; lane: DispatcherHealthReport; base: string }
+		| { kind: "session"; session: HostedSession; base: string }
+	)[] = [];
+	let placed = false;
+	const placeSessions = () => {
+		if (placed) return;
+		placed = true;
+		for (const session of sessions)
+			entries.push({ kind: "session", session, base: session.tool });
+	};
+	for (const lane of group.runners) {
+		if (replaced(lane)) {
+			placeSessions();
+			continue;
+		}
+		entries.push({ kind: "lane", lane, base: runnerDisplayName(lane) });
 	}
-	const names = new Map<DispatcherHealthReport, string>();
-	for (const [name, list] of byName) {
-		list.sort((a, b) => a.lane.localeCompare(b.lane));
-		list.forEach((lane, index) =>
-			names.set(
-				lane,
-				index === 0 ? name : `${name} · ${ordinal(index + 1)} session`,
-			),
+	placeSessions();
+	// A standing agent keeps the plain name; sessions are numbered after it.
+	const numbered = [
+		...entries.filter((entry) => entry.kind === "lane"),
+		...entries.filter((entry) => entry.kind === "session"),
+	];
+	const seen = new Map<string, number>();
+	const names = new Map<(typeof entries)[number], string>();
+	for (const entry of numbered) {
+		const count = (seen.get(entry.base) ?? 0) + 1;
+		seen.set(entry.base, count);
+		names.set(
+			entry,
+			count === 1 ? entry.base : `${entry.base} · ${ordinal(count)} session`,
 		);
 	}
-	return names;
+	return entries.map((entry) => {
+		const name = names.get(entry)!;
+		return entry.kind === "lane"
+			? {
+					kind: "lane",
+					key: `${entry.lane.reporterId}:${entry.lane.lane}`,
+					name,
+					lane: entry.lane,
+				}
+			: {
+					kind: "session",
+					key: `session:${entry.session.attempt.id}`,
+					name,
+					session: entry.session,
+				};
+	});
 }
 
 /** Agents a person works with; the background helper only keeps them running. */

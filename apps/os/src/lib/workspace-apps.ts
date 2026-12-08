@@ -153,6 +153,21 @@ const BUILTIN_APP_GUIDE: Record<
 		shows: ["How your tedis, skills and connections are wired."],
 		interactions: ["Read only."],
 	},
+	computers: {
+		shows: [
+			"The computers your agents run on, what each agent is doing, and how much of each plan is left.",
+			"Shared limits only a few tasks can use at once, and which of them are full.",
+		],
+		interactions: [
+			"Open an agent to see the tasks it passed on and its recent runs; add or change a shared limit.",
+		],
+	},
+	usage: {
+		shows: [
+			"What your agents used and what it cost, by model and provider, then your budgets.",
+		],
+		interactions: ["Choose a period; add or change a budget."],
+	},
 	schedules: {
 		shows: ["Reminders and automatic runs you can access."],
 		interactions: [

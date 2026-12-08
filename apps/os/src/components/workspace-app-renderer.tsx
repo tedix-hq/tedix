@@ -20,9 +20,11 @@ import {
 	OFFICE_ENTRY,
 	AGENTS_ENTRY,
 	AGENT_SCORECARD_ENTRY,
+	COMPUTERS_ENTRY,
 	OfficeConfigSchema,
 	AgentsConfigSchema,
 	AgentScorecardConfigSchema,
+	ComputersConfigSchema,
 } from "@tedix/api-contract/schemas/os-session-apps";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
 import {
@@ -58,6 +60,7 @@ import {
 	CatalogSurfaceConfigSchema,
 } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type { ActivityFeedNavigation } from "@/components/activity-feed-app";
+import type { ComputersNavigation } from "@/components/computers-app";
 import {
 	OUTBOUND_REVIEW_ENTRY,
 	OutboundReviewConfigSchema,
@@ -93,6 +96,12 @@ const AgentsApp = lazy(() =>
 );
 const UsageApp = lazy(() =>
 	import("./compute-page").then((m) => ({ default: m.ComputePage })),
+);
+const UsageBudgets = lazy(() =>
+	import("./usage-budgets").then((m) => ({ default: m.UsageBudgets })),
+);
+const ComputersApp = lazy(() =>
+	import("./computers-app").then((m) => ({ default: m.ComputersApp })),
 );
 const AgentScorecardApp = lazy(() =>
 	import("./agent-scorecard-app").then((m) => ({
@@ -191,12 +200,14 @@ export function WorkspaceAppRenderer({
 	browserView,
 	workspaceId,
 	activityFeed,
+	computers,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	browserView?: GuestBrowserView;
 	workspaceId?: string;
 	activityFeed?: ActivityFeedNavigation;
+	computers?: ComputersNavigation;
 	sessionControls?: boolean;
 }) {
 	if (manifest.entry === BROWSER_VIEW_ENTRY && browserView)
@@ -207,6 +218,7 @@ export function WorkspaceAppRenderer({
 				manifest={manifest}
 				workspaceId={workspaceId}
 				activityFeed={activityFeed}
+				computers={computers}
 				sessionControls={sessionControls}
 			/>
 		</Suspense>
@@ -217,11 +229,13 @@ function InstalledApp({
 	manifest,
 	workspaceId,
 	activityFeed,
+	computers,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	workspaceId?: string;
 	activityFeed?: ActivityFeedNavigation;
+	computers?: ComputersNavigation;
 	sessionControls?: boolean;
 }) {
 	const entry = manifest.entry.trim();
@@ -237,12 +251,20 @@ function InstalledApp({
 	if (entry === AGENT_BROWSER_CHAT_ENTRY) return <AgentBrowserChatApp />;
 	if (entry === AGENT_USAGE_ENTRY)
 		return (
-			<UsageApp
-				defaultPeriod={
-					AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
-				}
-			/>
+			<div className="grid min-w-0 gap-8">
+				<UsageApp
+					defaultPeriod={
+						AgentUsagePeriodSchema.safeParse(manifest.config?.period).data
+					}
+				/>
+				<UsageBudgets />
+			</div>
 		);
+	if (entry === COMPUTERS_ENTRY) {
+		const config = ComputersConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return <ComputersApp config={config.data} navigation={computers} />;
+	}
 	if (
 		entry === "tedix:app/delegated-approval-settings" &&
 		typeof manifest.config?.organizationId === "string"

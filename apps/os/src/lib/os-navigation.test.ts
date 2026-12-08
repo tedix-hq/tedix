@@ -55,11 +55,17 @@ describe("Tedix OS tenant routing", () => {
 	});
 });
 
+/** A route with an optional segment serves one page per accepted value. */
+const OPTIONAL_SEGMENT_PAGES: Record<string, string[]> = {
+	"/computers/{-$section}": ["/computers", "/computers/limits"],
+};
+
 const routePaths = [
 	...new Set(
-		[...routeSource.matchAll(/fullPath: '([^']+)'/g)].map(
-			(match) => match[1]!.replace(/\/$/, "") || "/",
-		),
+		[...routeSource.matchAll(/fullPath: '([^']+)'/g)].flatMap((match) => {
+			const path = match[1]!.replace(/\/$/, "") || "/";
+			return OPTIONAL_SEGMENT_PAGES[path] ?? [path];
+		}),
 	),
 ];
 

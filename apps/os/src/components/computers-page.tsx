@@ -51,17 +51,20 @@ import { RunnersNowUnavailable } from "@/components/runners-now-block";
 import {
 	dispatcherHealthQueryOptions,
 	workRunnerAttemptsQueryOptions,
+	workRunningAttemptsQueryOptions,
 } from "@/lib/os-query-options";
 import { sentenceCase } from "@/lib/format";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import {
-	agentNames,
+	type ComputerAgentRow,
+	computerAgentRows,
 	formatNativeActivityShort,
 	formatPhaseLabel,
 	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
+	type HostedSession,
 	isAgentLane,
 	machineRunnerQuotas,
 	parseSkipReason,
@@ -567,7 +570,7 @@ function RunnerRow({
 							onClick={onToggle}
 							className="-ms-2 h-auto min-w-0 justify-start py-1 text-left font-medium text-kumo-strong"
 						>
-							<span>{name}</span>
+							<span data-agent-name>{name}</span>
 						</Button>
 						{skipBadgeLabel ? (
 							<Badge variant="secondary" className="shrink-0">
@@ -726,12 +729,19 @@ function isScheduledCheck(lane: DispatcherHealthReport) {
 /** "2 computers · 6 agents working on 11 tasks", counted from fresh reports. */
 export function computersHeadline(
 	groups: readonly RunnerMachineGroup[],
+	running: readonly WorkAttemptProjection[],
 	now: number,
 ): string {
 	let working = 0;
 	let tasks = 0;
 	for (const group of groups) {
-		for (const lane of group.runners) {
+		for (const row of computerAgentRows(group, running, now)) {
+			if (row.kind === "session") {
+				working++;
+				tasks++;
+				continue;
+			}
+			const lane = row.lane;
 			if (isScheduledCheck(lane)) continue;
 			if (runnerStatus(lane, now).kind !== "busy") continue;
 			working++;
@@ -748,9 +758,81 @@ export function computersHeadline(
 		: `${computers} · no agents working right now`;
 }
 
+function SessionRow({
+	name,
+	session,
+	now,
+}: {
+	name: string;
+	session: HostedSession;
+	now: number;
+}) {
+	const { attempt, workItem } = session;
+	return (
+		<TableRow
+			data-runner-row={`session:${attempt.id}`}
+			data-runner-state="busy"
+		>
+			<TableCell label="Agent" className="whitespace-normal align-top">
+				<Text
+					as="span"
+					weight="medium"
+					tone="strong"
+					className="py-1"
+					data-agent-name
+				>
+					{name}
+				</Text>
+			</TableCell>
+			<TableCell label="Status" className="whitespace-normal align-top">
+				<Badge appearance="dot" variant="success">
+					Working
+				</Badge>
+			</TableCell>
+			<TableCell
+				label="Working on"
+				className="whitespace-normal break-words align-top"
+			>
+				<div className="grid min-w-0 gap-0.5">
+					<Link
+						href={`/work/items/${workItem.id}`}
+						variant="record"
+						className="min-w-0 max-w-full"
+					>
+						<Text as="span" truncate>
+							{workItem.title || `Work ${workItem.id.slice(0, 8)}`}
+						</Text>
+					</Link>
+					<div className="text-kumo-subtle type-tedix-caption">
+						<TimeWithTooltip
+							iso={attempt.startedAt}
+							now={now}
+							prefix="Started"
+						/>
+					</div>
+				</div>
+			</TableCell>
+			<TableCell
+				label="Last activity"
+				className="whitespace-normal break-words align-top"
+			>
+				<div className="text-kumo-subtle type-tedix-caption">
+					<TimeWithTooltip
+						iso={attempt.heartbeatAt ?? attempt.startedAt}
+						now={now}
+						prefix="Checked in"
+					/>
+				</div>
+			</TableCell>
+			<TableCell className="whitespace-normal align-top max-sm:hidden!" />
+		</TableRow>
+	);
+}
+
 function ComputerCard({
 	group,
 	attempts,
+	running,
 	quotaAttempts = [],
 	now,
 	workTitles,
@@ -759,17 +841,19 @@ function ComputerCard({
 }: {
 	group: RunnerMachineGroup;
 	attempts: readonly WorkAttemptProjection[];
+	running: readonly WorkAttemptProjection[];
 	quotaAttempts?: readonly WorkAttemptProjection[];
 	now: number;
 	workTitles: ReadonlyMap<string, string>;
 	openRows: ReadonlySet<string>;
 	onToggleRow: (key: string) => void;
 }) {
-	const names = agentNames(group.runners, attempts);
+	const rows: ComputerAgentRow[] = computerAgentRows(group, running, now);
 	const quotas = machineRunnerQuotas(group.runners, quotaAttempts, now);
 	const counts = { working: 0, needsYou: 0, idle: 0, stopped: 0 };
-	for (const lane of group.runners) {
-		const kind = runnerStatus(lane, now).kind;
+	for (const row of rows) {
+		const kind =
+			row.kind === "session" ? "busy" : runnerStatus(row.lane, now).kind;
 		if (kind === "busy") counts.working++;
 		else if (kind === "needs_you") counts.needsYou++;
 		else if (kind === "idle") counts.idle++;
@@ -867,21 +951,27 @@ function ComputerCard({
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{group.runners.map((lane) => {
-							const rowKey = `${lane.reporterId}:${lane.lane}`;
-							return (
+						{rows.map((row) =>
+							row.kind === "session" ? (
+								<SessionRow
+									key={row.key}
+									name={row.name}
+									session={row.session}
+									now={now}
+								/>
+							) : (
 								<RunnerRow
-									key={rowKey}
-									lane={lane}
-									name={names.get(lane)!}
+									key={row.key}
+									lane={row.lane}
+									name={row.name}
 									attempts={attempts}
 									now={now}
 									workTitles={workTitles}
-									open={openRows.has(rowKey)}
-									onToggle={() => onToggleRow(rowKey)}
+									open={openRows.has(row.key)}
+									onToggle={() => onToggleRow(row.key)}
 								/>
-							);
-						})}
+							),
+						)}
 					</TableBody>
 				</Table>
 			</LayerCardPrimary>
@@ -897,6 +987,11 @@ export function ComputersPage() {
 	});
 	const attemptsQuery = useQuery({
 		...workRunnerAttemptsQueryOptions(),
+		...workRefreshOptions,
+		refetchInterval: 30_000,
+	});
+	const runningQuery = useQuery({
+		...workRunningAttemptsQueryOptions(),
 		...workRefreshOptions,
 		refetchInterval: 30_000,
 	});
@@ -917,6 +1012,7 @@ export function ComputersPage() {
 
 	const reports = (health.data?.data ?? []).filter(isAgentLane);
 	const attempts = attemptsQuery.data?.data ?? [];
+	const running = runningQuery.data?.data ?? [];
 	const problems: RunnerProblemGroup[] = [];
 	const queueLinks = [];
 	for (const problem of groupRunnerProblems(reports, now)) {
@@ -980,7 +1076,7 @@ export function ComputersPage() {
 						id="computers-headline"
 						data-computers-headline
 					>
-						{computersHeadline(active, now)}
+						{computersHeadline(active, running, now)}
 					</Text>
 					{queueLinks.length > 0 ? (
 						<ul
@@ -1011,6 +1107,7 @@ export function ComputersPage() {
 						key={group.reporterId}
 						group={group}
 						attempts={attempts}
+						running={running}
 						quotaAttempts={active.length === 1 ? attempts : undefined}
 						now={now}
 						workTitles={workTitles}
@@ -1035,6 +1132,7 @@ export function ComputersPage() {
 									key={`historical-${group.reporterId}`}
 									group={group}
 									attempts={attempts}
+									running={[]}
 									now={now}
 									workTitles={workTitles}
 									openRows={openRows}

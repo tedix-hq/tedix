@@ -861,7 +861,9 @@ describe("Computer limits", () => {
 			],
 			nextCursor: null,
 		};
-		const page = await mount(<ComputerLimitsPage />);
+		const page = await mount(
+			<ComputerLimitsPage onFullOnlyChange={() => {}} />,
+		);
 		// Editing a limit opens its form on phones with the limit's values.
 		const edit = [
 			...page.host.querySelectorAll<HTMLButtonElement>("button"),

@@ -55,11 +55,13 @@ import {
 	OFFICE_ENTRY,
 	AGENTS_ENTRY,
 	AGENT_SCORECARD_ENTRY,
+	COMPUTERS_ENTRY,
 	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
 	OfficeConfigSchema,
 	AgentsConfigSchema,
 	AgentScorecardConfigSchema,
+	ComputersConfigSchema,
 } from "./os-session-apps";
 import { ModelRefSchema } from "./model-catalog";
 import {
@@ -770,6 +772,12 @@ export const OsGadgetManifestSchema = z
 						"Open this accessible app when the workspace has no explicit selection",
 					),
 				work: z.enum(["deck", "feed"]).optional(),
+				sidebar: z
+					.enum(["computers", "usage"])
+					.optional()
+					.describe(
+						"Open this accessible app from that sidebar page instead of the built-in one",
+					),
 				workDefault: z
 					.boolean()
 					.optional()
@@ -907,19 +915,21 @@ export const OsGadgetManifestWriteSchema = OsGadgetManifestSchema.superRefine(
 								? AgentsConfigSchema
 								: value.entry.trim() === AGENT_SCORECARD_ENTRY
 									? AgentScorecardConfigSchema
-									: value.entry.trim() === DECISION_DECK_ENTRY
-										? DecisionDeckConfigSchema
-										: value.entry.trim() === ACTIVITY_FEED_ENTRY
-											? ActivityFeedConfigSchema
-											: value.entry.trim() === WORK_DISPATCH_ENTRY
-												? WorkDispatchConfigSchema
-												: value.entry.trim() === WORK_MAP_ENTRY
-													? WorkMapConfigSchema
-													: value.entry.trim() === CATALOG_SURFACE_ENTRY
-														? CatalogSurfaceConfigSchema
-														: value.entry.trim() === APP_RUNTIME_ENTRY
-															? AppRuntimeConfigSchema
-															: null;
+									: value.entry.trim() === COMPUTERS_ENTRY
+										? ComputersConfigSchema
+										: value.entry.trim() === DECISION_DECK_ENTRY
+											? DecisionDeckConfigSchema
+											: value.entry.trim() === ACTIVITY_FEED_ENTRY
+												? ActivityFeedConfigSchema
+												: value.entry.trim() === WORK_DISPATCH_ENTRY
+													? WorkDispatchConfigSchema
+													: value.entry.trim() === WORK_MAP_ENTRY
+														? WorkMapConfigSchema
+														: value.entry.trim() === CATALOG_SURFACE_ENTRY
+															? CatalogSurfaceConfigSchema
+															: value.entry.trim() === APP_RUNTIME_ENTRY
+																? AppRuntimeConfigSchema
+																: null;
 		if (!schema) return;
 		const parsed = schema.safeParse(value.config);
 		if (!parsed.success) {

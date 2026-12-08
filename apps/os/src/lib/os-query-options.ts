@@ -1222,6 +1222,12 @@ export const workRunnerAttemptsQueryOptions = () =>
 		input: { includeLaneState: false, limit: 100 },
 	});
 
+/** Every running Attempt, so each hosted agent session gets its own row. */
+export const workRunningAttemptsQueryOptions = () =>
+	osQuery.workItems.listAttemptProjection.queryOptions({
+		input: { includeLaneState: false, runtimeStates: ["running"], limit: 100 },
+	});
+
 export const workMapQueryOptions = (stalledAfterHours: number) =>
 	osQuery.workMap.read.queryOptions({ input: { stalledAfterHours } });
 

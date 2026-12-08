@@ -1351,6 +1351,21 @@ as described above.
 - Never claim an action happened because the done column says `yes`. It
   records a decision; the provider's own record is the proof.
 
+## Sidebar pages: Computers and Usage
+
+**Computers** and **Usage** in the sidebar each show an app. Without one of
+your own, Tedix shows its built-in app: Computers (`tedix:app/computers`)
+lists the computers your agents run on, what each agent is doing and how much
+of each plan is left, then the shared limits under **Limits**; Usage
+(`tedix:app/usage`) shows what agents used and cost, then budgets.
+
+To show your own app there, set `navigation: {"sidebar": "computers"}` or
+`{"sidebar": "usage"}` on its manifest. The built-in Computers app takes
+`config: {"version": 1}` and an optional `sections` list, for example
+`["computers"]` to hide Limits. Discovery uses the viewer's accessible
+workspaces, and the oldest active app wins when several choose the same page.
+Placing an app on a page never grants access to the data it reads.
+
 ## Work: Activity and Decisions
 
 Work opens the installed Activity app unless a Work app declares

@@ -30,3 +30,21 @@ export const AgentScorecardConfigSchema = z.strictObject({
 	projectId: z.uuid().optional(),
 });
 export type AgentScorecardConfig = z.infer<typeof AgentScorecardConfigSchema>;
+
+/** The computers agents run on, and the shared limits they wait for. */
+export const COMPUTERS_ENTRY = "tedix:app/computers";
+export const ComputersSectionSchema = z.enum(["computers", "limits"]);
+export type ComputersSection = z.infer<typeof ComputersSectionSchema>;
+export const ComputersConfigSchema = z.strictObject({
+	version: z.literal(1),
+	sections: z
+		.array(ComputersSectionSchema)
+		.min(1)
+		.max(2)
+		.refine((sections) => new Set(sections).size === sections.length, {
+			message: "List each section once",
+		})
+		.optional()
+		.describe("Sections to show, in order. Defaults to computers, limits."),
+});
+export type ComputersConfig = z.infer<typeof ComputersConfigSchema>;

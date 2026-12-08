@@ -3,6 +3,8 @@ import {
 	workViewRole,
 } from "@tedix/api-contract/assets/work-view-blueprint";
 import { useQuery } from "@tanstack/react-query";
+import { AGENT_USAGE_ENTRY } from "@tedix/api-contract/schemas/billing";
+import { COMPUTERS_ENTRY } from "@tedix/api-contract/schemas/os-session-apps";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type { OsGadgetManifest } from "@tedix/api-contract/schemas/os-workspaces";
 import { workAppsQueryOptions } from "@/lib/os-query-options";
@@ -19,6 +21,22 @@ export const defaultWorkApps = {
 		config: { version: 1, gamification: false },
 	},
 } satisfies Record<"feed" | "deck", OsGadgetManifest>;
+
+export type SidebarAppPage = "computers" | "usage";
+
+/** What a sidebar page shows when the organization has not installed its own app. */
+export const defaultSidebarApps = {
+	computers: {
+		entry: COMPUTERS_ENTRY,
+		capabilities: [],
+		config: { version: 1 },
+	},
+	usage: {
+		entry: AGENT_USAGE_ENTRY,
+		capabilities: [],
+		config: { period: "7d" },
+	},
+} satisfies Record<SidebarAppPage, OsGadgetManifest>;
 
 function workAppRole(manifest: OsGadgetManifest): "feed" | "deck" | null {
 	if (manifest.navigation?.work) return manifest.navigation.work;

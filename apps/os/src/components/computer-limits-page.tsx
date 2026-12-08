@@ -19,6 +19,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { SelectItem } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import {
@@ -152,9 +153,12 @@ export function LimitHolders({
 export function ComputerLimitsPage({
 	resourceKey,
 	fullOnly = false,
+	onFullOnlyChange,
 }: {
 	resourceKey?: string;
 	fullOnly?: boolean;
+	/** Choosing All or Full also clears a single-limit filter. */
+	onFullOnlyChange: (fullOnly: boolean) => void;
 }) {
 	const client = useQueryClient();
 	const paging = useCursorPaging<string>();
@@ -211,20 +215,17 @@ export function ComputerLimitsPage({
 					</SectionDescription>
 				</SectionHeading>
 				<SectionActions role="group" aria-label="Filter shared limits">
-					<Link
-						href="/computers/limits"
-						variant="navigation"
-						aria-current={!resourceKey && !fullOnly ? "page" : undefined}
-					>
-						All
-					</Link>
-					<Link
-						href="/computers/limits?full=true"
-						variant="navigation"
-						aria-current={!resourceKey && fullOnly ? "page" : undefined}
-					>
-						Full
-					</Link>
+					{/* A single-limit filter leaves both segments unpressed. */}
+					<SegmentedControl<"all" | "full" | "one">
+						ariaLabel="Which limits to show"
+						compact
+						value={resourceKey ? "one" : fullOnly ? "full" : "all"}
+						onValueChange={(value) => onFullOnlyChange(value === "full")}
+						options={[
+							{ value: "all", label: "All" },
+							{ value: "full", label: "Full" },
+						]}
+					/>
 					<Button
 						size="sm"
 						variant="outline"

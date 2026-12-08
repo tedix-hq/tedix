@@ -77,3 +77,22 @@ it("requires a project-scoped Work app configuration while keeping legacy reads 
 		);
 	}
 });
+
+it("checks Computers settings and its sidebar placement on writes", () => {
+	const write = (manifest: Record<string, unknown>) =>
+		OsGadgetManifestWriteSchema.safeParse({
+			entry: "tedix:app/computers",
+			navigation: { sidebar: "computers" },
+			...manifest,
+		}).success;
+	expect(write({ config: { version: 1 } })).toBe(true);
+	expect(write({ config: { version: 1, sections: ["limits"] } })).toBe(true);
+	expect(
+		write({ config: { version: 1, sections: ["limits", "limits"] } }),
+	).toBe(false);
+	expect(write({ config: { version: 1, sections: [] } })).toBe(false);
+	expect(write({ config: undefined })).toBe(false);
+	expect(
+		write({ config: { version: 1 }, navigation: { sidebar: "settings" } }),
+	).toBe(false);
+});

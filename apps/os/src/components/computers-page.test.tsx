@@ -297,7 +297,7 @@ describe("ComputersPage", () => {
 		expect(detail?.querySelector(`time[datetime="${retryAt}"]`)).not.toBeNull();
 	});
 
-	it("names agents by their tool, numbers repeat sessions and shows the latest plan use once per computer", async () => {
+	it("gives each hosted session its own tool name, numbers repeat tools and shows the latest plan use once per computer", async () => {
 		const resetAt = new Date(Date.now() + 4 * 86_400_000);
 		const observedAt = Date.parse(nowIso);
 		const weekly = {
@@ -371,31 +371,55 @@ describe("ComputersPage", () => {
 				stoppedReport,
 			],
 		});
-		// The hosted sessions run Codex, read from their running Attempt.
-		api.listAttempts.mockResolvedValue({
-			data: [
-				{
-					attempt: {
-						id: "66666666-6666-4666-8666-666666666666",
-						executorType: "external_agent",
-						executorId: "77777777-7777-4777-8777-777777777777",
-						externalSessionKey: "thread-host:session-1",
-						runtimeState: "running",
-						outcome: null,
-						startedAt: nowIso,
-						finishedAt: null,
-						summary: null,
-						metadata: { routing: { modelProvider: "codex" } },
-					},
-					workItem: {
-						id: busyReport.duty!.activity!.current[0]!.id,
-						title: "Deliver the Computers view",
+		// Each running hosted Attempt is its own session, named by its provider.
+		const expiresAt = new Date(Date.now() + 600_000).toISOString();
+		const session = (
+			id: number,
+			modelProvider: string,
+			startedMinutesAgo: number,
+			overrides: { executor?: string; machineName?: string } = {},
+		) => ({
+			attempt: {
+				id: `6666666${id}-6666-4666-8666-666666666666`,
+				executorType: "external_agent",
+				executorId: "77777777-7777-4777-8777-777777777777",
+				externalSessionKey: `thread-host:session-${id}`,
+				runtimeState: "running",
+				outcome: null,
+				startedAt: new Date(
+					Date.now() - startedMinutesAgo * 60_000,
+				).toISOString(),
+				heartbeatAt: nowIso,
+				expiresAt,
+				finishedAt: null,
+				summary: null,
+				metadata: {
+					machineName: overrides.machineName ?? "Studio Mac",
+					routing: {
+						executor: overrides.executor ?? "thread-host",
+						modelProvider,
 					},
 				},
-			],
-			nextCursor: null,
-			hasMore: false,
+			},
+			workItem: {
+				id: `8888888${id}-8888-4888-8888-888888888888`,
+				title: `Task ${id}`,
+			},
 		});
+		const running = [
+			session(1, "claudeAgent", 30),
+			session(2, "codex", 20),
+			session(3, "claudeAgent", 10),
+			session(4, "codex", 5, { machineName: "Other Mac" }),
+			session(5, "openai", 5, { executor: "codex" }),
+		];
+		api.listAttempts.mockImplementation(
+			async (input: { runtimeStates?: string[] }) => ({
+				data: input?.runtimeStates ? running : [],
+				nextCursor: null,
+				hasMore: false,
+			}),
+		);
 
 		const container = await renderPage();
 		const quota = container.querySelector(
@@ -412,11 +436,37 @@ describe("ComputersPage", () => {
 			quota?.querySelectorAll(`time[datetime="${resetAt.toISOString()}"]`),
 		).toHaveLength(2);
 
-		const first = container.querySelector('[data-runner-row="thread-a"]');
-		const second = container.querySelector('[data-runner-row="thread-b"]');
-		expect(first?.querySelector("button")?.textContent).toBe("Codex");
-		expect(second?.querySelector("button")?.textContent).toBe(
-			"Codex · 2nd session",
+		expect(
+			container.querySelector("[data-computers-headline]")?.textContent,
+		).toBe("1 computer · 4 agents working on 4 tasks");
+		const names = [
+			...container.querySelectorAll<HTMLElement>("[data-runner-row]"),
+		].map((row) => [
+			row.dataset.runnerRow,
+			row.querySelector("[data-agent-name]")?.textContent,
+		]);
+		// Sessions sit where the agent host's busy row was; the standing
+		// Claude Code agent keeps the plain name wherever it is listed.
+		expect(names).toEqual([
+			["lane-devin", "Devin"],
+			[
+				"session:66666661-6666-4666-8666-666666666666",
+				"Claude Code · 2nd session",
+			],
+			["session:66666662-6666-4666-8666-666666666666", "Codex"],
+			[
+				"session:66666663-6666-4666-8666-666666666666",
+				"Claude Code · 3rd session",
+			],
+			["lane-claude", "Claude Code"],
+		]);
+		const codex = container.querySelector(
+			'[data-runner-row="session:66666662-6666-4666-8666-666666666666"]',
+		);
+		expect(codex?.textContent).toContain("Working");
+		expect(codex?.textContent).toContain("Task 2");
+		expect(container.querySelector("table")?.textContent).not.toContain(
+			"Agent host",
 		);
 		expect(container.querySelector("table")?.textContent).not.toContain(
 			"Weekly",

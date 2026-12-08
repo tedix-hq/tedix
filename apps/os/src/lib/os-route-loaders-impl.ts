@@ -101,8 +101,10 @@ import {
 	workFleetQueryOptions,
 	dispatcherHealthQueryOptions,
 	workPendingApprovalsQueryOptions,
+	workAppsQueryOptions,
 	workResourcePoolsQueryOptions,
 	workRunnerAttemptsQueryOptions,
+	workRunningAttemptsQueryOptions,
 	workspacePreferencesQueryOptions,
 } from "@/lib/os-query-options";
 import { SKILLS_PAGE_SIZE, type SkillsSearch } from "@/lib/skills-search";
@@ -767,18 +769,38 @@ export async function prefetchWorkApprovalsRoute(queryClient: QueryClient) {
 	]);
 }
 
-export async function prefetchComputersRoute(queryClient: QueryClient) {
-	// The page opens on computer reports; attempts fill in tool names, titles
-	// and outcomes once they arrive.
-	void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
+/** The sidebar page opens on the organization's app, then the section it shows. */
+export async function prefetchComputersRoute(
+	queryClient: QueryClient,
+	view: {
+		section: "computers" | "limits";
+		fullOnly: boolean;
+		resourceKey?: string;
+	},
+) {
+	if (view.section === "computers") {
+		// The page opens on computer reports; attempts fill in tool names,
+		// titles and outcomes once they arrive.
+		void queryClient.prefetchQuery(workRunnerAttemptsQueryOptions());
+		void queryClient.prefetchQuery(workRunningAttemptsQueryOptions());
+	}
 	await Promise.allSettled([
-		queryClient.ensureQueryData(dispatcherHealthQueryOptions()),
+		queryClient.ensureQueryData(workAppsQueryOptions()),
+		view.section === "computers"
+			? queryClient.ensureQueryData(dispatcherHealthQueryOptions())
+			: queryClient.ensureQueryData(
+					workResourcePoolsQueryOptions(
+						undefined,
+						view.resourceKey,
+						view.fullOnly,
+					),
+				),
 	]);
 }
 
-export async function prefetchComputerLimitsRoute(queryClient: QueryClient) {
+export async function prefetchUsageRoute(queryClient: QueryClient) {
 	await Promise.allSettled([
-		queryClient.ensureQueryData(workResourcePoolsQueryOptions()),
+		queryClient.ensureQueryData(workAppsQueryOptions()),
 	]);
 }
 

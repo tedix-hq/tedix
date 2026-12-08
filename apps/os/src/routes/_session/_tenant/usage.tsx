@@ -1,11 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AGENT_USAGE_ENTRY } from "@tedix/api-contract/schemas/billing";
 import { Page } from "@/components/kumo/page";
-import { UsageBudgets } from "@/components/usage-budgets";
-import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
+import { SidebarApp } from "@/components/sidebar-app";
+import { prefetchUsageRoute } from "@/lib/os-route-loaders";
 import { DetailPending } from "@/routes/-pending";
 
+/** The Usage sidebar page: the organization's Usage app, or the built-in one. */
 export const Route = createFileRoute("/_session/_tenant/usage")({
+	loader: ({ context }) => prefetchUsageRoute(context.queryClient),
 	component: UsageRoute,
 	pendingComponent: DetailPending,
 });
@@ -13,14 +14,7 @@ export const Route = createFileRoute("/_session/_tenant/usage")({
 function UsageRoute() {
 	return (
 		<Page width="xl">
-			<WorkspaceAppRenderer
-				manifest={{
-					entry: AGENT_USAGE_ENTRY,
-					capabilities: [],
-					config: { period: "7d" },
-				}}
-			/>
-			<UsageBudgets />
+			<SidebarApp page="usage" />
 		</Page>
 	);
 }
