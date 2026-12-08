@@ -77,6 +77,7 @@ import {
 } from "./session-objective-pilot";
 import { isTelegramSecretPilotTarget } from "@tedix/db/utils/telegram-secret-pilot";
 import { TELEGRAM_SECRET_PILOT_PATH } from "./telegram-secret-pilot";
+import { PRIVATE_DELEGATION_CHECK_PATH } from "./private-delegation-check";
 import {
 	getTediRuntimeBodyGeneration,
 	getTediRuntimeRouteBySlug,
@@ -2205,6 +2206,11 @@ const worker = {
 				if (!isTelegramSecretPilotTarget(env, tedi.orgId, tedi.id))
 					return new Response("Not Found", { status: 404 });
 			}
+			if (
+				url.pathname === PRIVATE_DELEGATION_CHECK_PATH &&
+				!isServiceBinding(request.headers)
+			)
+				return new Response("Forbidden", { status: 403 });
 			const headersForAdmin = new Headers(request.headers);
 			headersForAdmin.set("X-Tedi-Id", tedi.id);
 			if (tedi.orgId) headersForAdmin.set("X-Tedi-Org-Id", tedi.orgId);

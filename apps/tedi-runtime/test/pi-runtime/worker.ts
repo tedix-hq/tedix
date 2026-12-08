@@ -10,6 +10,10 @@ import {
 	TELEGRAM_SECRET_PILOT_PATH,
 } from "../../src/telegram-secret-pilot";
 import {
+	handlePrivateDelegationCheck,
+	PRIVATE_DELEGATION_CHECK_PATH,
+} from "../../src/private-delegation-check";
+import {
 	readPrivateInferenceOrigin,
 	requestInferenceOriginGuard,
 	type RuntimeInferenceOrigin,
@@ -107,6 +111,11 @@ export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
 			return handleTelegramSecretPilot(request, this.ctx, {
 				SECRETS_MASTER_KEY: request.headers.get("X-Fixture-Master-Key"),
 				TELEGRAM_SECRET_PILOT: "fixture-org:fixture-tedi",
+			});
+		if (pathname === PRIVATE_DELEGATION_CHECK_PATH)
+			return handlePrivateDelegationCheck(request, this.ctx, {
+				SECRETS_MASTER_KEY: "pi-native-fixture-token",
+				GIT_SHA: "fixture-sha",
 			});
 		if (pathname !== SESSION_OBJECTIVE_PILOT_PATH)
 			return super.onRequest(request);

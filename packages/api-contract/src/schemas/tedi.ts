@@ -900,6 +900,85 @@ export const TelegramSecretPilotReceiptSchema =
 export type TelegramSecretPilotReceipt = z.infer<
 	typeof TelegramSecretPilotReceiptSchema
 >;
+/** An owner-permission projection, as the dispatch read hands it on. */
+const OwnerPermissionProjectionSchema = z.strictObject({
+	grantId: z.string().min(1).max(200),
+	grantRevision: z.number().int().positive(),
+	decisionId: z.string().min(1).max(250),
+	activityId: z.string().min(1).max(200),
+	activityVersion: z.number().int().positive(),
+	expiresAt: z.string().max(64).nullable(),
+	level: z.string().min(1).max(64),
+	tediId: z.string().min(1).max(200),
+	taskFamily: z.string().min(1).max(200),
+	riskLevel: z.string().min(1).max(64),
+	actionPatterns: z.array(z.string().max(200)).max(64),
+	activityToolIds: z.array(z.string().max(200)).max(64),
+	scope: z.strictObject({
+		actions: z.array(z.string().max(200)).max(64),
+		toolIds: z.array(z.string().max(200)).max(64),
+		environments: z.array(z.string().max(64)).max(16),
+		spendPermission: z.enum(["none", "policy_bound"]),
+		budgetPolicyId: z.string().max(200).nullable(),
+		// An owner grant carries no constraints.
+		constraints: z.strictObject({}),
+	}),
+});
+/**
+ * What the API asks the tedi runtime to check: one fixture envelope and the
+ * projection a fresh dispatch read returns while the owner grant is on, after
+ * it is removed (none), and after it is granted again (a new revision).
+ */
+export const PrivateDelegationCheckRuntimeRequestSchema = z.strictObject({
+	envelope: z.strictObject({
+		version: z.literal("earned-delegation.v1"),
+		grantId: z.string().min(1).max(200),
+		grantRevision: z.number().int().positive(),
+		decisionId: z.string().min(1).max(250),
+		activityId: z.string().min(1).max(200),
+		activityVersion: z.number().int().positive(),
+		taskFamily: z.string().min(1).max(200),
+		riskLevel: z.enum(["low", "medium", "high", "critical"]),
+		environment: z.string().min(1).max(64),
+		allowedToolIds: z.array(z.string().min(1).max(200)).max(64),
+		expiresAt: z.null(),
+	}),
+	projections: z.strictObject({
+		granted: OwnerPermissionProjectionSchema,
+		revoked: z.null(),
+		regranted: OwnerPermissionProjectionSchema,
+	}),
+});
+/** Whether the deployed private store accepted the envelope at each step. */
+export const PrivateDelegationCheckRuntimeReceiptSchema = z.object({
+	ok: z.literal(true),
+	objectId: z.string().min(1).max(128),
+	deployedSha: z.string().min(1).max(64).optional(),
+	checkedAt: z.string().min(1).max(64),
+	accepted: z.object({
+		granted: z.boolean(),
+		revoked: z.boolean(),
+		regranted: z.boolean(),
+	}),
+});
+/**
+ * Receipt of one private delegation store check. It passes when the store
+ * accepts the current owner grant and rejects it after removal and after a
+ * new grant revision. The fixture grant is never written to the database.
+ */
+export const PrivateDelegationCheckReceiptSchema =
+	PrivateDelegationCheckRuntimeReceiptSchema.extend({
+		passed: z.boolean(),
+		tediId: z.string().min(1),
+		fixtureGrantId: z.string().min(1),
+		activity: z.object({
+			id: z.string().min(1),
+			version: z.number().int().positive(),
+		}),
+	});
+export type PrivateDelegationCheckReceipt = z.infer<
+	typeof PrivateDelegationCheckReceiptSchema
+>;
 /** Fixed, payload-free reason the runtime gives when it cannot read the session. */
 export const TediRuntimeRecoveryFailureCodeSchema = z.enum([
 	"pi_recovery_invalid_query",
