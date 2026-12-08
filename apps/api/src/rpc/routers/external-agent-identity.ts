@@ -17,6 +17,10 @@ import {
 	extractJwtScopes,
 } from "@tedix/auth/types";
 import { decodeTokenUnsafe, validateToken } from "@tedix/auth/jwt";
+import {
+	assertAgentSessionEntry,
+	organizationWorkStatePilot,
+} from "../../services/organization-interactions";
 import { extractMcpApprovedScopeNames } from "../../services/descope-mcp-server-reconcile";
 import { MCP_SCOPE_POLICY } from "@tedix/api-contract/utils/mcp-scope-catalog";
 import {
@@ -1191,6 +1195,16 @@ const endSession = authed.endSession.handler(async ({ input, context }) => {
 			endedAt: new Date().toISOString(),
 			zeroWorkDisposition: input.zeroWorkDisposition,
 		});
+		await organizationWorkStatePilot(
+			context.env,
+			organizationId,
+		)?.organizationAgentSessionRecord({
+			orgId: organizationId,
+			principalId: input.principalId,
+			sessionId: input.sessionId,
+			state: "ended",
+			now: ended.endedAt ?? new Date().toISOString(),
+		});
 		let revoked: Awaited<ReturnType<typeof revokeExternalAgentMcpCredential>>;
 		try {
 			revoked = await revokeExternalAgentMcpCredential(context.db, {
@@ -1242,6 +1256,16 @@ const retireAbandonedSession = authed.retireAbandonedSession.handler(
 				? requireAihEnv(context.env)
 				: null;
 		const retiredAt = new Date().toISOString();
+		// Revoke first: a retry after a partial failure still finds it final.
+		await organizationWorkStatePilot(
+			context.env,
+			organizationId,
+		)?.organizationAgentSessionRevoke({
+			orgId: organizationId,
+			principalId: input.principalId,
+			sessionId: input.sessionId,
+			now: retiredAt,
+		});
 		let session: Awaited<ReturnType<typeof endExternalAgentSession>>;
 		let alreadyEnded = false;
 		try {
@@ -1720,6 +1744,11 @@ async function issueMcpCredentialForOrganization(
 	if (!active) {
 		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 	}
+	await assertAgentSessionEntry(context.env, {
+		orgId: organizationId,
+		principalId: input.principalId,
+		sessionId: input.sessionId,
+	});
 	const allowed = await measureMcpIssuancePhase(
 		"consumeExternalAgentExchangeBudget",
 		() => {

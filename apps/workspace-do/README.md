@@ -357,6 +357,14 @@ Admission, budgets, reservations and the charge stay in the shared store; no
 call assumes a transaction across both stores. A lost claim confirmation leaves
 the shared store as the final fence, and the claim expires after 60 seconds.
 
+After admission, the same fence reserves the admitted resources here before
+the Attempt is written: a competing Work Item that holds a full resource is
+refused, and settling or releasing the claim frees them. This store also keeps
+each agent session's ended or revoked state in its own storage, so revocation
+survives a restart. Entry still starts from the shared store's identity lookup;
+an ended or revoked record here refuses it, and an unreachable store refuses
+it too. Sessions this store never saw stay with the shared lookup.
+
 The pilot covers user-targeted coordination requests with empty request metadata
 (including the API's null `blockerRouting` and `internalRouting` markers).
 Send `coordination_update` with `metadata: { delivery: "none" }` and no

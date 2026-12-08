@@ -90,6 +90,43 @@ export async function updateWorkResourcePool(
 		);
 	return row;
 }
+/** What one admission reserved in the shared store, with each pool's capacity. */
+export async function listWorkAdmissionResourceClaims(
+	db: DbQueryClient,
+	p: { orgId: string; admissionId: string },
+) {
+	const workResourcePools = coreTable(db, d1WorkResourcePools);
+	const workResourceReservations = coreTable(db, d1WorkResourceReservations);
+	const rows = await db
+		.select({
+			poolId: workResourceReservations.poolId,
+			resourceKey: workResourceReservations.resourceKey,
+			quantity: workResourceReservations.quantity,
+			allocationMode: workResourcePools.allocationMode,
+			poolCapacity: workResourcePools.capacity,
+		})
+		.from(workResourceReservations)
+		.innerJoin(
+			workResourcePools,
+			and(
+				eq(workResourcePools.orgId, workResourceReservations.orgId),
+				eq(workResourcePools.id, workResourceReservations.poolId),
+			),
+		)
+		.where(
+			and(
+				eq(workResourceReservations.orgId, p.orgId),
+				eq(workResourceReservations.admissionId, p.admissionId),
+				eq(workResourceReservations.state, "active"),
+			),
+		);
+	return rows.map((row) => ({
+		poolId: row.poolId,
+		resourceKey: row.resourceKey,
+		quantity: row.quantity,
+		capacity: row.allocationMode === "exclusive" ? 1 : row.poolCapacity,
+	}));
+}
 export async function getWorkResourcePoolByKey(
 	db: DbQueryClient,
 	p: { orgId: string; resourceKey: string; includeDisabled?: boolean },

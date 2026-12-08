@@ -50,6 +50,19 @@ import {
 	releaseLease,
 	leaseHoldsSlot,
 } from "./organization-attempt-lease";
+import {
+	WORK_STATE_SCHEMA,
+	readSessionState,
+	recordSession,
+	releaseResources,
+	reserveResources,
+	revokeSession,
+} from "./organization-work-state";
+import type {
+	OrganizationAgentSessionIdentity,
+	OrganizationResourceReserveInput,
+	OrganizationWorkStateRuntime,
+} from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 
 type StoreEnv = CoreStoreEnv & {
 	ORGANIZATION_INTERACTIONS: DurableObjectNamespace;
@@ -85,7 +98,8 @@ CREATE TABLE IF NOT EXISTS work_approval_receipts (
 	proposal_id TEXT PRIMARY KEY NOT NULL,
 	decision TEXT NOT NULL
 );
-${ATTEMPT_LEASE_SCHEMA}`;
+${ATTEMPT_LEASE_SCHEMA}
+${WORK_STATE_SCHEMA}`;
 
 type Child = InteractionSnapshot["children"][number];
 
@@ -212,9 +226,11 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 	async pilotAttemptRelease(input: OrganizationAttemptReleaseInput) {
 		this.#requirePilot(input.orgId);
 		const sql = this.#store(input.orgId);
-		return this.#serialized(async () => ({
-			released: releaseLease(sql, input),
-		}));
+		return this.#serialized(async () => {
+			const released = releaseLease(sql, input);
+			if (released) releaseResources(sql, input.workItemId, input.fence);
+			return { released };
+		});
 	}
 
 	async pilotAttemptHeartbeat(
@@ -308,8 +324,49 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 					JSON.stringify(settled),
 				);
 				endLease(sql, input.workItemId, input.attemptId);
+				releaseResources(sql, input.workItemId);
 			});
 			return { ...settled, replayed: false };
+		});
+	}
+
+	async pilotResourceReserve(
+		input: OrganizationResourceReserveInput,
+	): ReturnType<OrganizationWorkStateRuntime["organizationResourceReserve"]> {
+		return this.#attemptCall(input.orgId, async (sql) => ({
+			reserved: reserveResources(sql, input),
+		}));
+	}
+
+	async pilotAgentSessionRecord(
+		input: Parameters<
+			OrganizationWorkStateRuntime["organizationAgentSessionRecord"]
+		>[0],
+	): ReturnType<
+		OrganizationWorkStateRuntime["organizationAgentSessionRecord"]
+	> {
+		return this.#attemptCall(input.orgId, async (sql) => ({
+			state: recordSession(sql, input),
+		}));
+	}
+
+	async pilotAgentSessionRevoke(
+		input: OrganizationAgentSessionIdentity & { now: string },
+	) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		return this.#serialized(async () => {
+			revokeSession(sql, input);
+			return { state: "revoked" as const };
+		});
+	}
+
+	async pilotAgentSessionEntry(input: OrganizationAgentSessionIdentity) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		return this.#serialized(async () => {
+			const state = readSessionState(sql, input);
+			return { allowed: state === null || state === "active", state };
 		});
 	}
 

@@ -454,6 +454,7 @@
 		"./queries/durable-sqlite/output-rpc": "./src/queries/durable-sqlite/output-rpc.ts",
 		"./queries/durable-sqlite/organization-log-rpc": "./src/queries/durable-sqlite/organization-log-rpc.ts",
 		"./queries/durable-sqlite/organization-attempt-rpc": "./src/queries/durable-sqlite/organization-attempt-rpc.ts",
+		"./queries/durable-sqlite/organization-work-state-rpc": "./src/queries/durable-sqlite/organization-work-state-rpc.ts",
 		"./queries/durable-sqlite/organization-approval-rpc": "./src/queries/durable-sqlite/organization-approval-rpc.ts",
 		"./queries/durable-sqlite/organization-interaction-rpc": "./src/queries/durable-sqlite/organization-interaction-rpc.ts",
 		"./queries/durable-sqlite/workspace-skill-collaboration": "./src/queries/durable-sqlite/workspace-skill-collaboration.ts",

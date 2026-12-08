@@ -4,6 +4,7 @@ import {
 } from "@tedix/db/queries/durable-sqlite/organization-interaction-rpc";
 import type { WorkInteraction } from "@tedix/db/schema/work-factory";
 import type { OrganizationApprovalRuntime } from "@tedix/db/queries/durable-sqlite/organization-approval-rpc";
+import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import type {
 	OrganizationAttemptError,
 	OrganizationAttemptResult,
@@ -73,6 +74,45 @@ export function organizationAttemptPilot(bindings: object, orgId: string) {
 			"Organization Attempt runtime is unavailable",
 		);
 	return WORKSPACE_RUNTIME;
+}
+
+export function organizationWorkStatePilot(bindings: object, orgId: string) {
+	if (!organizationInteractionPilotEnabled(bindings, orgId)) return undefined;
+	const { WORKSPACE_RUNTIME } = bindings as {
+		WORKSPACE_RUNTIME?: OrganizationWorkStateRuntime;
+	};
+	if (!WORKSPACE_RUNTIME)
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Organization Work state runtime is unavailable",
+		);
+	return WORKSPACE_RUNTIME;
+}
+
+/**
+ * Narrow what the shared store's session lookup returned. An ended or revoked
+ * record in the organization store refuses entry, and an unreachable store
+ * refuses it too: a stale lookup never opens a session on its own.
+ */
+export async function assertAgentSessionEntry(
+	bindings: object,
+	identity: { orgId: string; principalId: string; sessionId: string },
+) {
+	const pilot = organizationWorkStatePilot(bindings, identity.orgId);
+	if (!pilot) return;
+	let entry: Awaited<
+		ReturnType<OrganizationWorkStateRuntime["organizationAgentSessionEntry"]>
+	>;
+	try {
+		entry = await pilot.organizationAgentSessionEntry(identity);
+	} catch {
+		throw createError(
+			ErrorCodes.SERVICE_UNAVAILABLE,
+			"Agent session state could not be confirmed",
+		);
+	}
+	if (!entry.allowed)
+		throw createError(ErrorCodes.NOT_FOUND, "Active session not found");
 }
 
 /** Return the value, or rebuild the typed error the pilot store refused with. */

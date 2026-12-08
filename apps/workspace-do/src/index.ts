@@ -79,6 +79,11 @@ import type {
 	OrganizationAttemptRuntime,
 	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
+import type {
+	OrganizationAgentSessionIdentity,
+	OrganizationResourceReserveInput,
+	OrganizationWorkStateRuntime,
+} from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
 import type { DecideWorkApprovalParams } from "@tedix/db/queries/work-items/approvals";
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { AgentRunReport } from "./run-report";
@@ -140,6 +145,7 @@ export class InternalEntrypoint
 		OrganizationAuditRuntime,
 		OrganizationApprovalRuntime,
 		OrganizationAttemptRuntime,
+		OrganizationWorkStateRuntime,
 		OrganizationInteractionRuntime
 {
 	#interactionStore(orgId: string) {
@@ -166,6 +172,10 @@ export class InternalEntrypoint
 			pilotAttemptRelease: OrganizationAttemptRuntime["organizationAttemptRelease"];
 			pilotAttemptHeartbeat: OrganizationAttemptRuntime["organizationAttemptHeartbeat"];
 			pilotAttemptSettle: OrganizationAttemptRuntime["organizationAttemptSettle"];
+			pilotResourceReserve: OrganizationWorkStateRuntime["organizationResourceReserve"];
+			pilotAgentSessionRecord: OrganizationWorkStateRuntime["organizationAgentSessionRecord"];
+			pilotAgentSessionRevoke: OrganizationWorkStateRuntime["organizationAgentSessionRevoke"];
+			pilotAgentSessionEntry: OrganizationWorkStateRuntime["organizationAgentSessionEntry"];
 		};
 	}
 
@@ -207,6 +217,28 @@ export class InternalEntrypoint
 
 	organizationAttemptSettle(input: OrganizationAttemptSettleInput) {
 		return this.#interactionStore(input.orgId).pilotAttemptSettle(input);
+	}
+
+	organizationResourceReserve(input: OrganizationResourceReserveInput) {
+		return this.#interactionStore(input.orgId).pilotResourceReserve(input);
+	}
+
+	organizationAgentSessionRecord(
+		input: Parameters<
+			OrganizationWorkStateRuntime["organizationAgentSessionRecord"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotAgentSessionRecord(input);
+	}
+
+	organizationAgentSessionRevoke(
+		input: OrganizationAgentSessionIdentity & { now: string },
+	) {
+		return this.#interactionStore(input.orgId).pilotAgentSessionRevoke(input);
+	}
+
+	organizationAgentSessionEntry(input: OrganizationAgentSessionIdentity) {
+		return this.#interactionStore(input.orgId).pilotAgentSessionEntry(input);
 	}
 
 	/** Internal service binding only; the operator supplies every provider inventory page. */

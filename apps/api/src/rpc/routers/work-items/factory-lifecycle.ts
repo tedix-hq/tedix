@@ -121,6 +121,8 @@ import {
 	ownAttemptCompletionProblem,
 	rethrowWorkItemWriteError,
 } from "./policy-helpers";
+import type { OrganizationWorkStateRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-state-rpc";
+import { listWorkAdmissionResourceClaims } from "@tedix/db/queries/work-items/resources";
 import { admitWorkAttempt, previewWorkAttempt } from "./attempt-admission";
 import {
 	organizationAttemptPilot,
@@ -1207,6 +1209,24 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 								leaseTtlMs: WORK_ATTEMPT_LEASE_TTL_MS,
 								now: startedAt,
 							});
+				// The same fence reserves what admission set aside; a competing
+				// holder of a full resource refuses before any Attempt exists.
+				if (pilot && claim)
+					unwrapOrganizationAttempt(
+						await (
+							pilot as unknown as OrganizationWorkStateRuntime
+						).organizationResourceReserve({
+							orgId: workItem.orgId,
+							workItemId: workItem.id,
+							fence: claim.fence,
+							resources: await listWorkAdmissionResourceClaims(context.db, {
+								orgId: workItem.orgId,
+								admissionId: admission.id,
+							}),
+							now: startedAt,
+							expiresAt: admission.expiresAt,
+						}),
+					);
 				started = await startWorkItemAttempt(context.db, {
 					orgId: workItem.orgId,
 					workItemId: workItem.id,

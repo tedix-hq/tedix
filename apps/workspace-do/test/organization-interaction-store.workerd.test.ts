@@ -85,6 +85,10 @@ type StoreMethods = Pick<
 	| "pilotAttemptRelease"
 	| "pilotAttemptHeartbeat"
 	| "pilotAttemptSettle"
+	| "pilotResourceReserve"
+	| "pilotAgentSessionRecord"
+	| "pilotAgentSessionRevoke"
+	| "pilotAgentSessionEntry"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
@@ -922,4 +926,92 @@ test("a retried settlement returns the first receipt without a second write", as
 	expect(
 		await owner.pilotAttemptSettle({ ...settle, outcome: "succeeded" }),
 	).toEqual({ error: expect.objectContaining({ code: "STALE_ATTEMPT" }) });
+});
+
+test("a competing reservation is fenced and settling frees the resource", async () => {
+	const owner = store(orgId);
+	const claim = async (workItemId: string) => {
+		const result = await owner.pilotAttemptClaim({
+			...lease,
+			orgId,
+			workItemId,
+			now,
+		});
+		return (result as { ok: { fence: string } }).ok.fence;
+	};
+	const resources = [
+		{ poolId: "pool", resourceKey: "device", quantity: 1, capacity: 1 },
+	];
+	const input = {
+		orgId,
+		now,
+		expiresAt: "2026-12-01T12:30:00.000Z",
+		resources,
+	};
+	const first = await claim("res-a");
+	const second = await claim("res-b");
+	expect(
+		await owner.pilotResourceReserve({
+			...input,
+			workItemId: "res-a",
+			fence: "old",
+		}),
+	).toMatchObject({ error: { code: "STALE_ATTEMPT" } });
+	expect(
+		await owner.pilotResourceReserve({
+			...input,
+			workItemId: "res-a",
+			fence: first,
+		}),
+	).toEqual({ ok: { reserved: 1 } });
+	expect(
+		await owner.pilotResourceReserve({
+			...input,
+			workItemId: "res-b",
+			fence: second,
+		}),
+	).toMatchObject({ error: { code: "NOT_READY" } });
+	// The owner's own repeat is not a competitor.
+	expect(
+		await owner.pilotResourceReserve({
+			...input,
+			workItemId: "res-a",
+			fence: first,
+		}),
+	).toEqual({ ok: { reserved: 1 } });
+	await owner.pilotAttemptRelease({ orgId, workItemId: "res-a", fence: first });
+	expect(
+		await owner.pilotResourceReserve({
+			...input,
+			workItemId: "res-b",
+			fence: second,
+		}),
+	).toEqual({ ok: { reserved: 1 } });
+});
+
+test("session revocation outlives the store instance and ended sessions never reopen", async () => {
+	const owner = store(orgId);
+	const session = { orgId, principalId: "agent", sessionId: "revoked" };
+	expect(await owner.pilotAgentSessionEntry(session)).toEqual({
+		allowed: true,
+		state: null,
+	});
+	await owner.pilotAgentSessionRevoke({ ...session, now });
+	// Abort resets the object, as a restart does; storage stays.
+	await runInDurableObject(owner, (_instance, state) => {
+		state.abort("restart");
+	}).catch(() => undefined);
+	const fresh = store(orgId);
+	expect(await fresh.pilotAgentSessionEntry(session)).toEqual({
+		allowed: false,
+		state: "revoked",
+	});
+	expect(
+		await fresh.pilotAgentSessionRecord({ ...session, state: "active", now }),
+	).toEqual({ ok: { state: "revoked" } });
+	const other = { ...session, sessionId: "ended" };
+	await fresh.pilotAgentSessionRecord({ ...other, state: "ended", now });
+	expect(
+		await fresh.pilotAgentSessionRecord({ ...other, state: "active", now }),
+	).toEqual({ ok: { state: "ended" } });
 });
