@@ -1633,6 +1633,73 @@ describe("Work review on hand-in", () => {
 });
 
 describe("Attempt lease write fences", () => {
+	it.each([
+		["Which test fixture covers this case?", true, "tedi"],
+		["Which test fixture covers this case?", false, null],
+		["Can you sign in and complete OAuth consent?", true, "user"],
+		["Can you approve the invoice payment?", true, "user"],
+		["Can you approve this request?", true, "user"],
+	])(
+		"routes the blocker %s with delegate configured=%s",
+		async (question, delegate, targetType) => {
+			const { db, sqlite } = await fixture();
+			const at = "2026-10-01T00:01:00.000Z";
+			await db.update(workItems).set({
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+				acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+			});
+			await db
+				.update(workAttempts)
+				.set({ metadata: { lane: true }, version: 2 });
+			if (delegate)
+				sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
+				VALUES ('verifier', 'org', 'owner', 'Verifier', 'verifier', 'active')`);
+			await settleWorkItemAttempt(db, {
+				...caller,
+				outcome: "cancelled",
+				settledAt: at,
+				metadata: {
+					laneResult: {
+						outcome: "blocked",
+						workItemId: "work",
+						workVersion: 1,
+						contractVersion: 1,
+						outcomeText: "Deliver evidence",
+						blocked: { kind: "person", question },
+					},
+				},
+			});
+			expect(await getWorkRunBlockWait(db, "org", "work", at)).toContain(
+				question,
+			);
+			const requests = await db.select().from(workInteractions);
+			expect(requests).toHaveLength(targetType ? 1 : 0);
+			expect(await db.select().from(workInteractionResponses)).toEqual([]);
+			if (!targetType) return;
+			const [request] = requests;
+			expect(request).toMatchObject({
+				status: "open",
+				targetType,
+				targetId: targetType === "user" ? "owner" : "verifier",
+			});
+			if (targetType !== "tedi") return;
+			expect(request!.prompt).toContain("cite it in your answer");
+			await respondToWorkInteraction(db, {
+				id: "fixture-reply",
+				orgId: "org",
+				interactionId: request!.id,
+				expectedVersion: request!.version,
+				responder: { type: "tedi", id: "verifier" },
+				responseKind: "answer",
+				body: "The lease fixture in the Work tests covers it.",
+				resolvesRequest: true,
+				now: "2026-10-01T00:02:00.000Z",
+			});
+			expect(await getWorkRunBlockWait(db, "org", "work", at)).toBeNull();
+		},
+	);
+
 	it.each(["unread", "delivered", "applied", "failed"])(
 		"accounts for a %s follow-up when settlement wins the race with another turn",
 		async (state) => {

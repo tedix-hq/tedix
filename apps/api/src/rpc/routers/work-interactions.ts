@@ -426,8 +426,10 @@ const createProcedure = writeOs.create.handler(async ({ input, context }) => {
 		input.requestedFrom.type === "user" && !capturedTurn
 			? await internalDecisionRouting(context, orgId, actor, input)
 			: null;
-	const { blockerAttentionRouting, needsHumanWorkAttention } =
+	const { blockerAttentionRouting } =
 		await import("../../services/blocker-attention-routing");
+	const { needsHumanWorkAttention } =
+		await import("@tedix/api-contract/utils/human-only-ask");
 	const blockerRoute =
 		input.requestedFrom.type === "user"
 			? await blockerAttentionRouting(context, orgId, actor, input)

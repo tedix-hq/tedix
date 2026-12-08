@@ -27,6 +27,7 @@ import {
 } from "../../schema/work-factory";
 import { preferredVerificationDelegate } from "./delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
 import { WorkFactoryError } from "./factory-state";
 
 /** Shared by the Work board, dispatcher selection and atomic Attempt start. */
@@ -195,7 +196,6 @@ export async function buildWorkRunBlockStatements(
 			detail = `Waiting for Ship to report ${block.commitSha} live${block.surface ? ` on ${block.surface}` : ""}`;
 			break;
 		case "person":
-			detail = `Waiting for the owner's answer: ${block.question}`;
 			break;
 		case "done":
 			detail = "Waiting for completion review";
@@ -257,12 +257,30 @@ export async function buildWorkRunBlockStatements(
 			: item.accountableOwnerType === "tedi" && item.accountableOwnerId
 				? { type: "tedi" as const, id: item.accountableOwnerId }
 				: null;
-	const target =
-		review && owner?.type === "user"
+	const delegatedQuestion =
+		block.kind === "person" &&
+		owner?.type === "user" &&
+		!needsHumanWorkAttention({ subject: "", prompt: block.question });
+	const target = delegatedQuestion
+		? await preferredVerificationDelegate(db, item.orgId, owner.id)
+		: review && owner?.type === "user"
 			? ((await preferredVerificationDelegate(db, item.orgId, owner.id)) ??
 				owner)
 			: owner;
-	const prompt = block.kind === "person" ? block.question : review;
+	const prompt =
+		block.kind === "person"
+			? delegatedQuestion
+				? `${block.question}\n\nCheck the available evidence and cite it in your answer.`
+				: block.question
+			: review;
+	if (block.kind === "person") {
+		const wait = delegatedQuestion
+			? target
+				? "Waiting for the verification delegate's answer"
+				: "No verification delegate is configured for this question"
+			: "Waiting for the owner's answer";
+		detail = `${wait}: ${block.question}`;
+	}
 	const previous = item.metadata?.runBlock;
 	const previousReview =
 		isRecord(previous) &&
@@ -286,7 +304,7 @@ export async function buildWorkRunBlockStatements(
 				at: settledAt,
 				kind: block.kind === "person" ? "question" : "handoff",
 				expiresAt:
-					block.kind === "person"
+					block.kind === "person" && !delegatedQuestion
 						? new Date(Date.parse(settledAt) + 7 * 86_400_000).toISOString()
 						: null,
 				fence: workFence,
@@ -410,6 +428,7 @@ export async function buildExpiredRunQuestionReview(
 		.select({
 			ownerType: items.accountableOwnerType,
 			ownerId: items.accountableOwnerId,
+			question: jsonRead(db, items.metadata, ["runBlock", "question"], "text"),
 		})
 		.from(items)
 		.where(and(eq(items.orgId, input.orgId), eq(items.id, input.workItemId)));
@@ -419,13 +438,14 @@ export async function buildExpiredRunQuestionReview(
 	)
 		return;
 	const target =
-		item.ownerType === "user"
-			? ((await preferredVerificationDelegate(
-					db,
-					input.orgId,
-					item.ownerId,
-				)) ?? { type: "user" as const, id: item.ownerId })
-			: { type: "tedi" as const, id: item.ownerId };
+		item.ownerType === "user" &&
+		!(
+			typeof item.question === "string" &&
+			needsHumanWorkAttention({ subject: "", prompt: item.question })
+		)
+			? await preferredVerificationDelegate(db, input.orgId, item.ownerId)
+			: { type: item.ownerType, id: item.ownerId };
+	if (!target) return;
 	return {
 		statement: buildBlockInteraction(db, {
 			id: crypto.randomUUID(),
