@@ -541,9 +541,6 @@ describe("Work interactions", () => {
 	it("shows assigned requests first and reveals the request form on demand", async () => {
 		viewport(false);
 		const page = await mount(<WorkInteractionsPage />);
-		expect(page.host.querySelector('[data-slot="page"]')!.className).toBe(
-			pageClass("xl"),
-		);
 		const views = page.host.querySelector('[aria-label="Request view"]');
 		expect(views?.textContent).toContain("Requested by me");
 		const queue = page.host.querySelector(

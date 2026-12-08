@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, createElement, useContext } from "react";
+import {
+	createMemoryHistory,
+	createRootRoute,
+	createRoute,
+	createRouter,
+	RouterProvider,
+} from "@tanstack/react-router";
+import { act, useContext } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import {
@@ -56,7 +63,7 @@ vi.mock("@/components/canvas-page", () => ({
 
 import { Route } from "./_session/_chrome-free/workspace_.$workspaceId";
 
-it("resolves people and tedis in workspace apps outside the main shell", async () => {
+it("resolves people and tedis in workspace apps", async () => {
 	const organizationId = "11111111-1111-4111-8111-111111111111";
 	const client = new QueryClient({
 		defaultOptions: { queries: { staleTime: Infinity, retry: false } },
@@ -71,6 +78,7 @@ it("resolves people and tedis in workspace apps outside the main shell", async (
 	);
 	seed(operationalContextQueryOptions().queryKey, {
 		organization: { id: organizationId },
+		authority: { role: "member", permissions: [] },
 	});
 	seed(userProfileQueryOptions().queryKey, {
 		id: "pine-owner",
@@ -86,17 +94,27 @@ it("resolves people and tedis in workspace apps outside the main shell", async (
 		{ data: [] },
 	);
 	seed(workExternalPrincipalsQueryOptions(organizationId).queryKey, []);
+	const rootRoute = createRootRoute();
+	const workspaceRoute = createRoute({
+		getParentRoute: () => rootRoute,
+		path: "/workspace/$workspaceId",
+		component: Route.options.component,
+	});
+	const router = createRouter({
+		routeTree: rootRoute.addChildren([workspaceRoute]),
+		history: createMemoryHistory({
+			initialEntries: ["/workspace/pine-workspace?pane=resources"],
+		}),
+	});
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
 	try {
-		await (
-			Route.options.component as { preload?: () => Promise<unknown> }
-		).preload?.();
+		await router.load();
 		await act(async () =>
 			root.render(
 				<QueryClientProvider client={client}>
-					{createElement(Route.options.component!)}
+					<RouterProvider router={router} />
 				</QueryClientProvider>,
 			),
 		);
