@@ -11,6 +11,7 @@
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
 		"./utils/agent-memory": "./src/utils/agent-memory.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
+		"./utils/capability-match": "./src/utils/capability-match.ts",
 		"./schemas/commit-alias-counts": "./src/schemas/commit-alias-counts.ts",
 		"./schemas/d1-retention-archive": "./src/schemas/d1-retention-archive.ts",
 		"./schemas/d1-retention-row-trace": "./src/schemas/d1-retention-row-trace.ts",

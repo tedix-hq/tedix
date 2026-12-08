@@ -9,7 +9,7 @@
  * `work_attempt_admission_insert_guard` triggers, which compare
  * `lower(replace(replace(replace(replace(v,'_','-'),'.','-'),':','-'),' ','-'))`.
  */
-export function capabilityMatchKey(value: string): string {
+function capabilityMatchKey(value: string): string {
 	return value
 		.replace(/[A-Z]/g, (c) => c.toLowerCase())
 		.replace(/[_.: ]/g, "-");

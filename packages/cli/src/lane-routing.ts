@@ -4,6 +4,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
+import {
+	capabilityKeys,
+	findMissingCapability,
+} from "@tedix/api-contract/utils/capability-match";
 import type { ThreadHostStatus } from "./thread-host";
 import { agentTraits } from "./agent-traits";
 import {
@@ -1098,6 +1102,7 @@ interface RoutingWork {
 	priority?: string;
 	deadline?: string;
 	capabilities?: string[];
+	requiredCapabilities?: readonly string[];
 	excludedExecutors?: readonly string[];
 	machine?: string;
 	requiresRepository?: boolean;
@@ -1594,6 +1599,18 @@ export function routeLocalWork(
 		if (work.capabilities?.some((need) => !capabilities.has(need))) {
 			rejected.push(`${route.executor}: lacks a required runner capability`);
 			return;
+		}
+		if (work.requiredCapabilities?.length) {
+			const missing = findMissingCapability(
+				work.requiredCapabilities,
+				capabilityKeys(capabilities),
+			);
+			if (missing !== undefined) {
+				rejected.push(
+					`${route.executor}: lacks required capability ${missing}`,
+				);
+				return;
+			}
 		}
 		let headroom: number | undefined;
 		let providerId: string | undefined;

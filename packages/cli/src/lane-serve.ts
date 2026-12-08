@@ -5350,7 +5350,7 @@ export class LaneDispatcher {
 				await this.refreshRoutingPolicy();
 				if (this.policy.startupCredits)
 					this.refreshCreditSpend(receipts, Date.now());
-				if (await this.selectAuto(item, record)) return true;
+				if ((await this.selectAuto(item, record)) !== undefined) return true;
 				this.routeWithPick(item, this.policy).route ?? this.route(item);
 				this.log("requested", item.id, "Started ahead of the pass");
 				const task = this.execute(item, record)
@@ -5914,7 +5914,7 @@ export class LaneDispatcher {
 			}
 			if (!admissionPause && offset === 0 && !recheckRound)
 				recordDispatcherAdmissionPoll(this.directory);
-			for (const item of page.data) {
+			for (let item of page.data) {
 				if (this.stopping) break;
 				if (!recheckRound && listed.has(item.id)) continue;
 				listed.add(item.id);
@@ -6349,13 +6349,26 @@ export class LaneDispatcher {
 				if (
 					!recheckRound &&
 					(previous?.note?.startsWith("Error: Admission not ready:") ||
-						isNotBeforeDeferral(previous))
+						isNotBeforeDeferral(previous) ||
+						(assigned === "any-local" && previous?.preparationFailure))
 				) {
 					rechecks.push(item);
 					continue;
 				}
-				if (await this.selectAuto(item, previous)) continue;
-				if (await this.chooseTool(item, previous)) continue;
+				const selected = await this.selectAuto(item, previous);
+				if (selected === null) continue;
+				if (selected) {
+					if (
+						selected.id !== item.id ||
+						selected.version !== item.version ||
+						assignedExecutor(selected) !== this.options.executor ||
+						this.stopping ||
+						this.running.has(item.id) ||
+						this.maintenance.has(item.id)
+					)
+						continue;
+					item = selected;
+				} else if (await this.chooseTool(item, previous)) continue;
 				// A capacity pause is never held, so it would cost a Work read on
 				// every retry; routing is local and preparation routes again.
 				const route = (() => {
@@ -7580,13 +7593,13 @@ export class LaneDispatcher {
 	private async selectAuto(
 		item: DispatchItem,
 		previous?: Receipt,
-	): Promise<boolean> {
+	): Promise<DispatchItem | null | undefined> {
 		if (
 			!this.isCoordinated ||
 			this.options.executor === "any-local" ||
 			assignedExecutor(item) !== "any-local"
 		)
-			return false;
+			return undefined;
 		const scope = this.options.scope;
 		const duties = runnersForWork(
 			this.deps.runners(this.ownerEnv),
@@ -7611,7 +7624,7 @@ export class LaneDispatcher {
 		const eligible = (different.length ? different : usable).map(
 			(duty) => duty.executor as LocalExecutor,
 		);
-		if (!eligible.includes(this.options.executor)) return true;
+		if (!eligible.includes(this.options.executor)) return null;
 		try {
 			await Promise.all(
 				eligible.map(async (executor) => {
@@ -7642,7 +7655,7 @@ export class LaneDispatcher {
 					item.id,
 					"No eligible harness has capacity; Auto stays unassigned until capacity returns",
 				);
-				return true;
+				return null;
 			}
 			const selection = this.route(item, "any-local", {
 				...this.policy,
@@ -7652,9 +7665,10 @@ export class LaneDispatcher {
 				})),
 			});
 			// Only the policy's first eligible runner selects; the server fences competing moves.
-			if (selection.executor !== this.options.executor) return true;
-			if (await this.chooseTool(item, previous, eligible)) return true;
-			await this.call([
+			if (selection.executor !== this.options.executor) return null;
+			const chosen = await this.chooseTool(item, previous, roomy);
+			if (chosen) return chosen;
+			const updated = await this.call<DispatchItem>([
 				"work",
 				"edit",
 				item.id,
@@ -7678,6 +7692,7 @@ export class LaneDispatcher {
 				item.id,
 				routingPickNote(selection, this.policy),
 			);
+			return updated ?? null;
 		} catch (error) {
 			const message = String(error).slice(0, 1800);
 			const count =
@@ -7702,7 +7717,7 @@ export class LaneDispatcher {
 				`Retry after ${new Date(retryAt).toISOString()}: ${message}`,
 			);
 		}
-		return true;
+		return null;
 	}
 
 	private async refreshRoutingPolicy() {
@@ -7981,6 +7996,12 @@ export class LaneDispatcher {
 				...routingLabels(item),
 				deadline: item.deadline ?? item.dueDate ?? undefined,
 				capabilities,
+				// Before claiming Auto, match the route's declared capabilities.
+				// Already-assigned Work uses the principal's server-side grants.
+				requiredCapabilities:
+					assignedExecutor(item) === "any-local"
+						? item.requiredCapabilities
+						: undefined,
 				excludedExecutors,
 				machine: machineToolsIdentity(this.ownerEnv).machineName,
 				requiresRepository:
@@ -8462,15 +8483,15 @@ export class LaneDispatcher {
 
 	/**
 	 * Clef picks the tool for Work that is not kept on one, from the tools
-	 * available now, once per Work revision or failed Attempt. True when the
-	 * Work moved to another tool. The routing rules handle unavailable or
+	 * available now, once per Work revision or failed Attempt. Returns the
+	 * updated Work when it moved to another tool. The rules handle unavailable or
 	 * unusable recommendations.
 	 */
 	private async chooseTool(
 		item: DispatchItem,
 		previous?: Receipt,
 		eligible: readonly LocalExecutor[] = policyExecutors(this.policy),
-	): Promise<boolean> {
+	): Promise<DispatchItem | false> {
 		const from = String(assignedExecutor(item));
 		const failedAttemptId = failedRoutingAttempt(item, previous);
 		const receipt = item.metadata?.idleReassignment as
@@ -8860,7 +8881,7 @@ export class LaneDispatcher {
 		}
 		remember();
 		try {
-			await this.call([
+			const updated = await this.call<DispatchItem>([
 				"work",
 				"edit",
 				item.id,
@@ -8884,7 +8905,7 @@ export class LaneDispatcher {
 				`${detail}${explorationNote}; moved from ${from}`,
 			);
 			this.recordPick(item, target.executor);
-			return true;
+			return updated;
 		} catch (error) {
 			const body = `${detail}, but the move was refused (${String(error).slice(0, 160)}), so the task stays with ${fromName}.`;
 			choice.selected = null;

@@ -6,7 +6,10 @@ import {
 	externalAgentPrincipals,
 	externalAgentSessions,
 } from "../../schema/external-agent-identity";
-import { capabilityKeys, findMissingCapability } from "./capability-match";
+import {
+	capabilityKeys,
+	findMissingCapability,
+} from "@tedix/api-contract/utils/capability-match";
 import { COMMITMENT_REMINDER_SOURCE } from "@tedix/api-contract/utils/commitment-reminder";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";

@@ -1,4 +1,7 @@
-import { capabilityKeys, findMissingCapability } from "./capability-match";
+import {
+	capabilityKeys,
+	findMissingCapability,
+} from "@tedix/api-contract/utils/capability-match";
 import { workRunBlockWait } from "./run-block";
 import { workUndatedDeferralWait } from "./deferral";
 import { isReviewExcludedSession, workReviewWaitDetail } from "./hand-in";

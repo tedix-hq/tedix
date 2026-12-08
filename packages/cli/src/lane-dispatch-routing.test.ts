@@ -79,7 +79,8 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 		message: "Verified",
 		nativeError: undefined as Error | undefined,
 		workError: undefined as Error | undefined,
-		reassignError: undefined as Error | undefined,
+		reassignErrors: new Map<string, Error>(),
+		dispatchPageSize: 100,
 		exit: 0,
 		stopped: false,
 		missing: false,
@@ -233,13 +234,17 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					const executors = Array.isArray(query.executor)
 						? query.executor
 						: [query.executor];
+					const matches = allItems().filter(
+						(row) =>
+							executors.includes(row.executorId ?? row.metadata?.executor) &&
+							(!query.idPrefix || row.id.startsWith(query.idPrefix)),
+					);
+					const offset = query.offset ?? 0;
+					const end =
+						offset + Math.min(query.limit ?? 100, control.dispatchPageSize);
 					response = {
-						data: allItems().filter(
-							(row) =>
-								executors.includes(row.executorId ?? row.metadata?.executor) &&
-								(!query.idPrefix || row.id.startsWith(query.idPrefix)),
-						),
-						pagination: { hasMore: false },
+						data: matches.slice(offset, end),
+						pagination: { hasMore: end < matches.length },
 					};
 				}
 				if (verb === "choose-tool" && control.clefPick) {
@@ -259,9 +264,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 					});
 				}
 				if (verb === "edit") {
-					if (control.reassignError) throw control.reassignError;
 					const input = JSON.parse(args[args.indexOf("--input") + 1]!);
 					const target = itemById(args[6]);
+					const refusal = control.reassignErrors.get(target.id);
+					if (refusal) throw refusal;
 					if (
 						(target.executorId ?? target.metadata?.executor) !==
 						input.idleReassignment.fromExecutor
@@ -275,8 +281,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 							reason: "chosen",
 							version: target.version,
 							detail: input.idleReassignment.detail,
+							routingPick: input.idleReassignment.routingPick,
 						},
 					};
+					response = structuredClone(target);
 				}
 				if (verb === "get")
 					response = { workItem: itemById(args[6]), comments: [] };
@@ -935,19 +943,28 @@ const autoDuty = (executor: LocalExecutor, repo: string): RunnerDuty => ({
 	enabled: true,
 	acceptProposed: false,
 });
-it("backs off a refused Auto claim across restart and starts the next ready item in the same pass", async () => {
+it("skips an incapable Auto route and a refused Auto claim, then admits the next Auto item in the same pass", async () => {
 	const f = fixture();
 	autoItem(f.item);
-	const ready = {
+	const needsOtherCapability = {
 		...f.item,
 		id: "11111111-1111-4111-8111-111111111112",
-		executorId: "codex",
-		metadata: { executor: "codex", laneDispatch: { state: "ready" } },
+		requiredCapabilities: ["authenticated_desktop_ui"],
 	};
-	f.control.items = [f.item, ready];
+	const ready = {
+		...f.item,
+		id: "11111111-1111-4111-8111-111111111113",
+		requiredCapabilities: ["live_ui"],
+	};
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules[2]!.routes[0]!.capabilities = ["live-ui"];
+	writeFileSync(join(f.dir, "routing.json"), JSON.stringify(policy));
+	f.control.dispatchPageSize = 2;
+	f.control.items = [needsOtherCapability, f.item, ready];
 	f.duties.push(autoDuty("codex", f.dir));
-	f.control.reassignError = new Error(
-		"CONFLICT: NOT_READY: Work changed, is held, or is waiting for a person; assignment preserved",
+	f.control.reassignErrors.set(
+		f.item.id,
+		new Error("CONFLICT: NOT_READY: executor mismatch"),
 	);
 	const directory = join(f.dir, "codex");
 	const runner = f.create({ executor: "codex", coordinated: true });
@@ -956,6 +973,8 @@ it("backs off a refused Auto claim across restart and starts the next ready item
 	expect(
 		f.control.launches.map((args) => args[args.indexOf("--work-item") + 1]),
 	).toEqual([ready.id]);
+	expect(needsOtherCapability.executorId).toBe("any-local");
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(2);
 	const path = join(directory, `${f.item.id}-1.json`);
 	const receipt = JSON.parse(readFileSync(path, "utf8"));
 	expect(receipt).toMatchObject({
@@ -969,7 +988,7 @@ it("backs off a refused Auto claim across restart and starts the next ready item
 	const restarted = f.create({ executor: "codex", coordinated: true });
 	await restarted.tick();
 	await restarted.drain();
-	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(1);
+	expect(f.control.events.filter((event) => event === "edit")).toHaveLength(2);
 	// The same failure backs off further after the retry becomes due.
 	receipt.preparationFailure.retryAt = 0;
 	writeFileSync(path, JSON.stringify(receipt));

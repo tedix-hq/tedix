@@ -1,4 +1,7 @@
-import { capabilityKeys, findMissingCapability } from "./capability-match";
+import {
+	capabilityKeys,
+	findMissingCapability,
+} from "@tedix/api-contract/utils/capability-match";
 import { isReviewExcludedSession } from "./hand-in";
 import { getOrganizationApprovalPolicy } from "../os-approval-rules";
 import { dependencyBlocks } from "./dependency-readiness";
