@@ -59,9 +59,14 @@ runs:
     # an installed library breaks the image packages that pin its exact
     # version (dbus on libdbus-1-3, libicu-dev on libicu78), which apt then
     # refuses to repair. Playwright then fetches only browsers; if dpkg
-    # fails, apt first completes or removes what dpkg left unconfigured, and
-    # Playwright installs the packages through apt, as it does when nothing
-    # was restored. On a browser cache hit the browsers are present.
+    # fails, apt first completes or removes what dpkg left unconfigured.
+    # dpkg fails when a missing package pins a newer copy of an installed
+    # one (libegl-mesa0 on libgbm1), which apt upgrades from the restored
+    # cache. When every restored package then ends up installed, Playwright
+    # again fetches only browsers: with --with-deps it also upgrades
+    # unrelated image packages through the stalled mirror. Otherwise it installs
+    # the packages through apt, as it does when nothing was restored. On a
+    # browser cache hit the browsers are present.
     # A miss downloads from the Playwright CDN; that download is the only
     # step retried, and every retry is recorded as a warning on the run.
     # An attempt that outlives its limit is a stalled mirror: it fails the
@@ -98,6 +103,16 @@ runs:
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
               echo "::error title=Playwright install stalled::Repairing the restored OS packages took over $INSTALL_LIMIT_MINUTES minutes; the apt mirror stalled"
               exit 1
+            fi
+            if [ "$status" -eq 0 ]; then
+              deps=
+              for name in "${!chosen[@]}"; do
+                state="$(dpkg-query -W --showformat='${db:Status-Status}' "$name" 2>/dev/null || true)"
+                if [ "$state" != installed ]; then deps=--with-deps; break; fi
+              done
+              if [ -z "$deps" ]; then
+                echo "apt completed the restored OS packages; Playwright installs only browsers"
+              fi
             fi
           fi
         fi
