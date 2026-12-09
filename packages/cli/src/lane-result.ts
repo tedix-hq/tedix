@@ -230,21 +230,44 @@ export const CodexLaneResultJsonSchema = {
 	required: codexResultKeys,
 };
 
+type AdmittedFence = Pick<
+	LaneResultDeclaration,
+	"workItemId" | "workVersion" | "outcomeText"
+>;
+
 function parseResult(
 	value: unknown,
 	flat: boolean,
 	warn: (message: string) => void,
+	admitted?: AdmittedFence,
 ): LaneResultDeclaration {
 	if (typeof value !== "object" || value === null || Array.isArray(value))
 		return laneResultDeclarationSchema.parse(value);
-	const outcome = (value as { outcome?: unknown }).outcome;
+	let record: object = value;
+	if (admitted) {
+		// The runner already knows the admitted fence; a reply that leaves it
+		// out is an echo slip, not a different Work.
+		const omitted = (
+			["workItemId", "workVersion", "outcomeText"] as const
+		).filter((key) => (record as Record<string, unknown>)[key] === undefined);
+		if (omitted.length) {
+			const filled = Object.fromEntries(
+				omitted.map((key) => [key, admitted[key]]),
+			);
+			record = { ...record, ...filled };
+			warn(
+				`TEDIX_LANE_RESULT omitted ${omitted.join(", ")}; filled from the admitted Work`,
+			);
+		}
+	}
+	const outcome = (record as { outcome?: unknown }).outcome;
 	const own = codexResultVariants.find(
 		(variant) =>
 			(variant.properties!.outcome as { const?: unknown }).const === outcome,
 	)?.properties;
-	if (!own) return laneResultDeclarationSchema.parse(value);
+	if (!own) return laneResultDeclarationSchema.parse(record);
 	const ignored: string[] = [];
-	const fields = Object.entries(value)
+	const fields = Object.entries(record)
 		.filter(([key, field]) => {
 			if (flat && field === null && codexResultKeys.includes(key)) return false;
 			if (Object.hasOwn(own, key)) return true;
@@ -328,6 +351,7 @@ export function boundLaneResultMessage(message: string): string {
 export function parseLaneResult(
 	message: string,
 	warn = console.warn,
+	admitted?: AdmittedFence,
 ): LaneResultDeclaration | undefined {
 	const lines = message
 		.split("\n")
@@ -343,6 +367,7 @@ export function parseLaneResult(
 		JSON.parse(lines[0]!.slice(LANE_RESULT_PREFIX.length + 1)),
 		false,
 		warn,
+		admitted,
 	);
 }
 

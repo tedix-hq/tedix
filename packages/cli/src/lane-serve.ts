@@ -12470,8 +12470,10 @@ ${message.body}`,
 					}
 				} else {
 					try {
-						declaration = parseLaneResult(finalMessage, (warning) =>
-							this.log("lane-result-warning", item.id, warning),
+						declaration = parseLaneResult(
+							finalMessage,
+							(warning) => this.log("lane-result-warning", item.id, warning),
+							fence,
 						);
 						if (!declaration)
 							receipt.note = `The final answer is missing a TEDIX_LANE_RESULT declaration. Attempt evidence decides settlement. ${receipt.note}`;
@@ -13685,13 +13687,16 @@ ${message.body}`,
 				"Structured result retained: current Work is unavailable",
 			);
 		const isCheck = item.metadata?.reviewStep === "check";
+		const admitted = admittedLaneFence({ ...item, version: receipt.version });
 		receipt.outcome = "succeeded";
 		receipt.note = activityOutcomeText(evidence.finalMessage).slice(0, 1800);
 		receipt.pendingCommitProof = evidence.finalMessage;
 		let declaration: LaneResultDeclaration | undefined;
 		try {
-			declaration = parseLaneResult(evidence.finalMessage, (warning) =>
-				this.log("lane-result-warning", receipt.itemId, warning),
+			declaration = parseLaneResult(
+				evidence.finalMessage,
+				(warning) => this.log("lane-result-warning", receipt.itemId, warning),
+				admitted,
 			);
 			if (isCheck)
 				validateCheckResult(declaration, item.metadata?.reviewVersion);
@@ -13718,7 +13723,7 @@ ${message.body}`,
 				try {
 					result = reconcileLaneResultFence(
 						declaration,
-						admittedLaneFence({ ...item, version: receipt.version }),
+						admitted,
 						(warning) => {
 							this.log("lane-result-warning", receipt.itemId, warning);
 							receipt.note = `${warning.slice(0, 600)} ${receipt.note}`;

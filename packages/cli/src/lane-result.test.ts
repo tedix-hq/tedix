@@ -155,6 +155,29 @@ describe("structured lane results", () => {
 			expect(parseCodexLaneResult(JSON.stringify(output))).toEqual(result);
 		}
 	});
+	it("fills a Check verdict's omitted fence fields from the admitted Work", () => {
+		// A Check reply on 2026-12-09 started its line at "outcome".
+		const verdict = {
+			outcome: "review_verdict",
+			verdict: "pass",
+			coversVersion: "commits 47ef3eeabc14ab5d8d8208195af99d63ebfa0ccb",
+			evidence: "Checked the live result",
+		} as const;
+		const line = `TEDIX_LANE_RESULT ${JSON.stringify(verdict)}`;
+		expect(() => parseLaneResult(line, () => {})).toThrow(z.ZodError);
+		const warnings: string[] = [];
+		const admitted = {
+			workItemId: wait.workItemId,
+			workVersion: wait.workVersion,
+			outcomeText: wait.outcomeText,
+		};
+		expect(
+			parseLaneResult(line, (warning) => warnings.push(warning), admitted),
+		).toEqual({ ...verdict, ...admitted });
+		expect(warnings).toEqual([
+			"TEDIX_LANE_RESULT omitted workItemId, workVersion, outcomeText; filled from the admitted Work",
+		]);
+	});
 	it("accepts Check evidence lists as well as legacy text and retains each entry", () => {
 		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const result = {
