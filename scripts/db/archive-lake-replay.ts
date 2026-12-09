@@ -33,10 +33,11 @@ const replayManifest = z.object({
 	startedAt: z.iso.datetime(),
 	completedAt: z.iso.datetime(),
 	tables: z.array(
-		z.object({
-			table: z.enum(tableNames),
-			files: z
-				.array(
+		z
+			.object({
+				table: z.enum(tableNames),
+				sourceObjects: z.int().nonnegative(),
+				files: z.array(
 					parquetFile.extend({
 						day: z.iso.date(),
 						store: z.string(),
@@ -45,9 +46,14 @@ const replayManifest = z.object({
 						minRowid: z.int().nullable(),
 						maxRowid: z.int().nullable(),
 					}),
-				)
-				.min(1),
-		}),
+				),
+			})
+			// A table is empty only when no archive or export object exists.
+			.refine(
+				({ sourceObjects, files }) =>
+					(sourceObjects === 0) === (files.length === 0),
+				"Parquet files do not match the table's source objects",
+			),
 	),
 	exports: z.array(
 		z.object({

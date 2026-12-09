@@ -106,6 +106,11 @@ function rowId(row: HistoryRow): number {
 	return id;
 }
 
+/** The SHA-256 a source key commits to; null for the oldest retention keys. */
+function archiveKeyDigest(key: string): string | null {
+	return /-([a-f0-9]{64})\.ndjson\.gz$/.exec(key)?.[1] ?? null;
+}
+
 function compactRowids(rowids: Set<number>): RowidRange[] {
 	const ranges: RowidRange[] = [];
 	for (const id of [...rowids].sort((a, b) => a - b)) {
@@ -124,52 +129,70 @@ async function convertChunk(
 	checkPacedRanges: (ranges: RowidRange[], rows: number) => void,
 ): Promise<ChunkReceipt> {
 	const table = HISTORY_TABLES.find((entry) => entry.table === tableName)!;
-	const parts = sourceKey.split("/");
-	const [encodedOwner, chunkDay] = parts.slice(-3);
-	const prefix = parts.slice(0, -3).join("/");
-	const store =
-		prefix === `d1-archive/v1/${tableName}`
-			? "d1-archive"
-			: prefix.startsWith(`${EXPORT_PREFIX}/${tableName}/`)
-				? prefix.slice(`${EXPORT_PREFIX}/${tableName}/`.length)
-				: null;
-	if (!store || !/^(d1-archive|DB|LOGS_DB(_\d+)?)$/.test(store))
+	const archivePrefix = `d1-archive/v1/${tableName}/`;
+	const exportPrefix = `${EXPORT_PREFIX}/${tableName}/`;
+	let store: string | undefined;
+	let path: string[] = [];
+	if (sourceKey.startsWith(archivePrefix)) {
+		store = "d1-archive";
+		path = sourceKey.slice(archivePrefix.length).split("/");
+	} else if (sourceKey.startsWith(exportPrefix))
+		[store, ...path] = sourceKey.slice(exportPrefix.length).split("/");
+	// Retention keys before 4 Nov 2026 have no organization segment.
+	if (
+		!store ||
+		!/^(d1-archive|DB|LOGS_DB(_\d+)?)$/.test(store) ||
+		!(path.length === 3 || (store === "d1-archive" && path.length === 2))
+	)
 		throw new Error(`Unexpected lake source key: ${sourceKey}`);
-	const owner = decodeURIComponent(encodedOwner!);
+	const fileName = path.at(-1)!;
+	const owner = path.length === 3 ? decodeURIComponent(path[0]!) : null;
+	if (owner === null && table.indirect)
+		throw new Error(
+			`Archive key without an organization for ${tableName}: ${sourceKey}`,
+		);
 	const input = await source.get(sourceKey);
 	const sourceSha256 = sha256(input);
-	if (!sourceKey.endsWith(`-${sourceSha256}.ndjson.gz`))
+	const keyDigest = archiveKeyDigest(sourceKey);
+	if (keyDigest !== null && keyDigest !== sourceSha256)
 		throw new Error(`Archive digest mismatch: ${sourceKey}`);
 	const rows = decodeArchiveRows(input);
 	const first = rows[0];
 	const last = rows.at(-1);
-	if (!first || !last || !owner)
+	if (!first || !last || owner === "")
 		throw new Error(`Invalid archive chunk key or endpoint IDs: ${sourceKey}`);
-	const keyPrefix = `${prefix}/${encodeURIComponent(owner)}/${chunkDay}/`;
 	const suffix = `-${sourceSha256}.ndjson.gz`;
-	const idKey = `${keyPrefix}${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}${suffix}`;
-	// Retention originally used rowids, and now omits oversized ID endpoints.
-	if (
-		sourceKey !== idKey &&
-		!(
-			store === "d1-archive" &&
-			((optionalRowId(first) !== null &&
-				optionalRowId(last) !== null &&
-				sourceKey ===
-					`${keyPrefix}${optionalRowId(first)}-${optionalRowId(last)}${suffix}`) ||
-				(idKey.length > 1_024 && sourceKey === `${keyPrefix}sha256${suffix}`))
-		)
-	)
+	const idName = `${encodeURIComponent(String(first.id))}-${encodeURIComponent(String(last.id))}${suffix}`;
+	const rowidName =
+		optionalRowId(first) !== null && optionalRowId(last) !== null
+			? `${optionalRowId(first)}-${optionalRowId(last)}`
+			: null;
+	// Retention keys, oldest first: <rowid>-<rowid> without a digest (before
+	// 21 Nov 2026), then with one (until 28 Nov), then IDs with a digest, and
+	// since 1 Dec sha256-<digest> when the ID key would exceed 1,024 bytes.
+	const validName =
+		owner === null
+			? rowidName !== null && fileName === `${rowidName}.ndjson.gz`
+			: fileName === idName ||
+				(store === "d1-archive" &&
+					((rowidName !== null &&
+						(fileName === `${rowidName}${suffix}` ||
+							fileName === `${rowidName}.ndjson.gz`)) ||
+						(sourceKey.length - fileName.length + idName.length > 1_024 &&
+							fileName === `sha256${suffix}`)));
+	if (!validName)
 		throw new Error(`Invalid archive chunk key or endpoint IDs: ${sourceKey}`);
+	const ownerOf = (row: HistoryRow) => {
+		// Both writers file rows with no owner value under this archive owner.
+		const value = row[table.owner];
+		return typeof value === "string" && value ? value : "_platform";
+	};
 
 	const days = new Map<string, HistoryRow[]>();
 	const rowids = new Set<number>();
 	const rowKeys = new Set<string>();
 	for (const row of rows) {
-		// Both writers file rows with no owner value under this archive owner.
-		const value = row[table.owner];
-		const rowOwner = typeof value === "string" && value ? value : "_platform";
-		if (!table.indirect && rowOwner !== owner)
+		if (!table.indirect && owner !== null && ownerOf(row) !== owner)
 			throw new Error(`Archive tenant mismatch: ${sourceKey}`);
 		const id = store === "d1-archive" ? optionalRowId(row) : rowId(row);
 		if (typeof row.id !== "string" || rowKeys.has(row.id))
@@ -216,7 +239,7 @@ async function convertChunk(
 			return {
 				...values,
 				id: String(row.id),
-				archive_owner: owner,
+				archive_owner: owner ?? ownerOf(row),
 				source_store: store,
 				__rowid: optionalRowId(row),
 				raw_json: JSON.stringify(row),
@@ -350,9 +373,12 @@ export async function exportArchiveLake(
 				pending.push({ key, source, store, receiptKey });
 				continue;
 			}
+			// A key without a digest is pinned by the receipt of its first conversion.
+			const keyDigest = archiveKeyDigest(key);
 			if (
 				receipt.sourceKey !== key ||
-				!key.endsWith(`-${receipt.sourceSha256}.ndjson.gz`) ||
+				!/^[a-f0-9]{64}$/.test(receipt.sourceSha256) ||
+				(keyDigest !== null && keyDigest !== receipt.sourceSha256) ||
 				!receipt.partitions.length ||
 				receipt.partitions.some((part) => part.archiveRows !== part.parquetRows)
 			)

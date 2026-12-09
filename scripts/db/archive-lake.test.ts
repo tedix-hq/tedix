@@ -45,6 +45,7 @@ test("replay requires release-pinned bytes, all approved exports and exact Parqu
 		completedAt: `${day}T02:20:00.000Z`,
 		tables: [...logsTables, "work_events"].map((table) => ({
 			table,
+			sourceObjects: 1,
 			files: [
 				{
 					key: `lake/v1/${table}/day=${day}/${parquetSha256}.parquet`,
@@ -100,6 +101,17 @@ test("replay requires release-pinned bytes, all approved exports and exact Parqu
 	manifest.exports[1]!.stoppedBy = "page_budget";
 	expect(() => verify(manifest)).toThrow("done");
 	manifest.exports[1]!.stoppedBy = "done";
+	// A table with no archive or export objects is complete with no files.
+	const withUsage = (sourceObjects: number) => ({
+		...manifest,
+		tables: manifest.tables.map((entry) =>
+			entry.table === "tedi_usage_events"
+				? { ...entry, sourceObjects, files: [] }
+				: entry,
+		),
+	});
+	expect(() => verify(withUsage(0))).not.toThrow();
+	expect(() => verify(withUsage(1))).toThrow("source objects");
 	manifest.tables[0]!.files[0]!.key = `lake/v1/audit_events/day=${day}/*.parquet`;
 	expect(() => verify(manifest)).toThrow(
 		"Invalid or repeated Parquet partition key",
@@ -207,6 +219,38 @@ test("archive lake reconciles UTC partitions and publishes receipts only after v
 
 test.each([
 	["retention rowid endpoints", "42-18", "cost-a", false, true, false],
+	[
+		"unhashed retention rowid key",
+		"42-18.ndjson.gz",
+		"cost-a",
+		false,
+		true,
+		false,
+	],
+	[
+		"pre-organization retention key",
+		"/2026-01-02/42-18.ndjson.gz",
+		"cost-a",
+		false,
+		true,
+		false,
+	],
+	[
+		"pre-organization key with a digest",
+		"/2026-01-02/42-18-",
+		"cost-a",
+		false,
+		false,
+		false,
+	],
+	[
+		"unhashed paced export key",
+		"42-18.ndjson.gz",
+		"cost-a",
+		true,
+		false,
+		false,
+	],
 	["reversed rowid endpoints", "18-42", "cost-a", false, false, false],
 	["paced export with rowid endpoints", "42-18", "cost-a", true, false, false],
 	[
@@ -251,7 +295,11 @@ test.each([
 		const prefix = paced
 			? "d1-export/v1/tedi_call_costs/LOGS_DB"
 			: "d1-archive/v1/tedi_call_costs";
-		const key = `${prefix}/${owner}/${day}/${endpoints}-${sha256(input)}.ndjson.gz`;
+		const key = endpoints.endsWith(".ndjson.gz")
+			? `${prefix}${endpoints.startsWith("/") ? "" : `/${owner}/${day}/`}${endpoints}`
+			: endpoints.startsWith("/")
+				? `${prefix}${endpoints}${sha256(input)}.ndjson.gz`
+				: `${prefix}/${owner}/${day}/${endpoints}-${sha256(input)}.ndjson.gz`;
 		const list =
 			(hasInput: boolean) =>
 			async ({ prefix }: { prefix: string }) => ({
@@ -277,6 +325,7 @@ test.each([
 			});
 			const file = decodeParquet(stored.get(costs!.files[0]!.key)!);
 			expect(file.rows.map((row) => row.id)).toEqual([id, "cost-b"]);
+			expect(file.rows.map((row) => row.archive_owner)).toEqual([owner, owner]);
 			if (noRowid) {
 				expect(file.rows.map((row) => row.__rowid)).toEqual([null, null]);
 				expect(costs!.files[0]).toMatchObject({

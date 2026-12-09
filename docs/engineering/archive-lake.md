@@ -28,7 +28,10 @@ The job lists the source table prefixes on every run. Late chunks enter the
 correct UTC day using each row's timestamp. The source key supplies the
 expected compressed SHA-256 and first and last IDs. The job verifies those,
 then verifies each written Parquet file by reading back its digest, row
-count, rowids and raw rows. `lake/v1/_sources/` holds individual verified
+count, rowids and raw rows. Retention keys written before 21 November 2026
+name only the first and last rowids and carry no digest; those written before
+4 November also have no organization folder, so each row's organization comes
+from the row. For these keys the receipt records the digest the job read. `lake/v1/_sources/` holds individual verified
 chunk receipts with the input digest, output digests, counts and rowid
 bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
@@ -41,8 +44,9 @@ referenced by receipts for the same coverage window. The final
 `lake/v1/_runs/` manifest lists the exact Parquet keys, digests and rowid
 bounds for that run and reports daily archive and Parquet counts using
 previously verified receipts for unchanged chunks. A table with zero source
-objects has unknown coverage. Keep the manifest and the files it names for
-as long as the run needs to be reproducible.
+objects has no Parquet files; the replay and DuckDB accept it as empty only
+when every paced export in the run finished. Keep the manifest and the files
+it names for as long as the run needs to be reproducible.
 
 The paced exporter stores each page in its cursor before writing any chunk.
 A retry publishes the saved bytes, then reads the next page. The converter
@@ -116,8 +120,12 @@ Rows written directly to `LOGS_DB` may be missing until that export runs.
 For Work throughput, run the paced export for the frozen main D1
 `work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
 authorized read-only connection to the EU Postgres standby with `SELECT`
-only on the `archive_lake.work_completions` projection (`org_id`,
-`work_item_id`, `occurred_at`). The job publishes a snapshot of completion
+only on the `archive_lake.work_completions` view (`org_id`, `work_item_id`,
+`occurred_at` of `work.completed` events). The deferred core migration
+`20261209093906_archive-lake-work-completions` creates the view on the
+primary; apply it through the core schema rollout with
+`{"deferredOnly": ["20261209093906_archive-lake-work-completions"]}` once the
+owner approves the standby reader, then grant that role `SELECT` on the view. The job publishes a snapshot of completion
 events with only organization ID, Work item ID, and timestamp. The snapshot
 key includes the Parquet digest and is recorded in the run manifest. DuckDB
 reads that exact snapshot, combines it with the frozen D1 export, and counts
