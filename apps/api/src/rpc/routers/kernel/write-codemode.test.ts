@@ -12,6 +12,10 @@ import {
 	readCodeModeResultPages,
 	writeDiscoveryQuery,
 } from "./write-codemode";
+import {
+	replayToolBaseName,
+	resolveReplayCatalogEntry,
+} from "./write-executor";
 
 async function runGenerated(params: Record<string, unknown>, discover: object) {
 	const args = params.arguments as { code: string };
@@ -65,6 +69,47 @@ describe("write discovery contracts", () => {
 			{ name: "notion.notion_update_page", wire: { ...wire, endpoint: null } },
 		]);
 		expect(() => codeModeReplayLookupParams('bad";call()')).toThrow();
+	});
+	it("finds a tedi's own tool when search collapses it onto another tedi", async () => {
+		const row = (namespace: string) => ({
+			tool: "open_computer",
+			callable: `${namespace}.open_computer`,
+			annotations: { readOnlyHint: false },
+			wire: { name: `${namespace}__open_computer` },
+		});
+		const search = vi.fn(async (input: Record<string, unknown>) =>
+			input.namespace
+				? { results: [row(input.namespace as string)] }
+				: {
+						results: [
+							{
+								...row("cfo"),
+								equivalentTediOwners: [
+									{ namespace: "cto", callable: "cto.open_computer" },
+								],
+							},
+						],
+					},
+		);
+		const result = await runGenerated(
+			codeModeReplayLookupParams(replayToolBaseName("cto__open_computer")),
+			{ search },
+		);
+		expect(search).toHaveBeenLastCalledWith({
+			query: "open_computer",
+			limit: 5,
+			includeMetadata: true,
+			namespace: "cto",
+		});
+		expect(
+			resolveReplayCatalogEntry(
+				parseCodeModeCatalogValue(result),
+				"cto__open_computer",
+			),
+		).toMatchObject({
+			name: "cto.open_computer",
+			wire: { name: "cto__open_computer" },
+		});
 	});
 	it("revalidates replay metadata without allocating full tool schemas", async () => {
 		const describe = vi.fn(async () => {

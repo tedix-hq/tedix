@@ -196,11 +196,18 @@ export function codeModeReplayLookupParams(
 	const predicate = rpcEndpoint
 		? `hit.wire?.endpoint === ${JSON.stringify(rpcEndpoint)}`
 		: `hit.tool === ${JSON.stringify(projectedName)}`;
-	const hits = `const hits = (Array.isArray(page) ? page : page.results ?? []).filter((hit) => ${predicate} && typeof hit.callable === "string").slice(0, 8); `;
+	const match = `const rowsOf = (page) => (Array.isArray(page) ? page : page.results ?? []).filter((hit) => ${predicate} && typeof hit.callable === "string"); `;
+	const hits = `let hits = rowsOf(page).slice(0, 8); `;
+	// Unfiltered search shows a tool every tedi has (`open_computer`) as one
+	// representative row and lists the other tedis in `equivalentTediOwners`.
+	// A namespace-filtered search returns each owner's own row and wire name.
+	const owners = rpcEndpoint
+		? ""
+		: `const seen = new Set(hits.map((hit) => hit.callable)); const owners = hits.flatMap((hit) => Array.isArray(hit.equivalentTediOwners) ? hit.equivalentTediOwners : []).filter((owner) => owner && typeof owner.namespace === "string" && typeof owner.callable === "string" && !seen.has(owner.callable) && seen.add(owner.callable)).slice(0, 16); const owned = await Promise.all(owners.map((owner) => discover.search({ ...${JSON.stringify({ query, limit: 5, includeMetadata: true })}, namespace: owner.namespace }).then(rowsOf, () => []))); hits = [...hits, ...owned.flat().filter((hit) => !hits.some((prior) => prior.callable === hit.callable))]; `;
 	return {
 		name: CODE_MODE_TOOL_NAME,
 		arguments: {
-			code: `async () => { ${search}${hits}return hits.map((hit) => ({ callable: hit.callable, annotations: hit.annotations, _meta: hit._meta, native: hit.native, wire: hit.wire })); }`,
+			code: `async () => { ${search}${match}${hits}${owners}return hits.map((hit) => ({ callable: hit.callable, annotations: hit.annotations, _meta: hit._meta, native: hit.native, wire: hit.wire })); }`,
 		},
 	};
 }
