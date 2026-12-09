@@ -54,7 +54,12 @@ export class RolloutError extends Error {
 }
 
 export type SchemaRequestOptions =
-	| { mode: "ordinary"; allowDeferred?: string[]; deferredOnly?: string[] }
+	| {
+			mode: "ordinary";
+			allowDeferred?: string[];
+			deferredOnly?: string[];
+			regularOnly?: true;
+	  }
 	| { mode: "scoped"; only: string[] };
 
 /**
@@ -90,6 +95,12 @@ export function parseSchemaRequestBody(rawBody: string): SchemaRequestOptions {
 		) &&
 		new Set(value).size === value.length;
 
+	if (keys.length === 1 && keys[0] === "regularOnly") {
+		if (record.regularOnly !== true) {
+			throw new RolloutError('"regularOnly" must be true', 400);
+		}
+		return { mode: "ordinary", regularOnly: true };
+	}
 	if (keys.length === 1 && keys[0] === "only" && isValidNameList(record.only)) {
 		return { mode: "scoped", only: record.only };
 	}

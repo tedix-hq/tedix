@@ -100,8 +100,10 @@ export default {
 			// additive rollout; an absent body applies non-deferred pending
 			// migrations; {"allowDeferred": [...]} explicitly authorizes held
 			// bundled migrations; {"deferredOnly": [...]} applies exactly those
-			// deferred migrations when nothing else is pending. Any malformed or
-			// invalid body fails closed.
+			// deferred migrations when nothing else is pending.
+			// {"regularOnly": true} applies every pending non-deferred migration and
+			// leaves deferred ones pending (reported as deferredPending). Any
+			// malformed or invalid body fails closed.
 			const denied = await requireAdmin(request, env);
 			if (denied) return denied;
 			let parsed: SchemaRequestOptions;
@@ -128,7 +130,9 @@ export default {
 							? { allowDeferred: parsed.allowDeferred }
 							: parsed.deferredOnly
 								? { deferredOnly: parsed.deferredOnly }
-								: {},
+								: parsed.regularOnly
+									? { regularOnly: true }
+									: {},
 				);
 				const receipt = result.applied.includes(
 					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,

@@ -38,6 +38,7 @@ import {
 	ACTIVE_DDL_QUERY_PATTERN,
 	API_KEY_JSONB_GUARDS_MIGRATION,
 	ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
+	DEFERRED_BUNDLED_MIGRATIONS,
 	classifyStatement,
 	inspectSchemaRolloutLock,
 	KERNEL_ARCHIVE_PILOT_MIGRATION,
@@ -224,6 +225,9 @@ describe("core-copy worker", () => {
 				JSON.stringify({ deferredOnly: [MIXED_MIGRATION] }),
 			),
 		).toEqual({ mode: "ordinary", deferredOnly: [MIXED_MIGRATION] });
+		expect(
+			parseSchemaRequestBody(JSON.stringify({ regularOnly: true })),
+		).toEqual({ mode: "ordinary", regularOnly: true });
 
 		const invalidBodies = [
 			"null",
@@ -244,6 +248,9 @@ describe("core-copy worker", () => {
 				allowDeferred: [MIXED_MIGRATION],
 			}),
 			JSON.stringify({ allowDeferred: [] }),
+			JSON.stringify({ regularOnly: false }),
+			JSON.stringify({ regularOnly: "yes" }),
+			JSON.stringify({ regularOnly: true, only: [AUDIT_POLL_MIGRATION] }),
 		];
 		for (const raw of invalidBodies) {
 			expect(() => parseSchemaRequestBody(raw)).toThrow(RolloutError);
@@ -254,6 +261,45 @@ describe("core-copy worker", () => {
 			}
 		}
 	});
+
+	test("regularOnly applies every non-deferred migration and leaves deferred ones pending", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			const query = pgliteQuery(engine);
+			const first = await applySchema(query, { regularOnly: true });
+			const deferredNames = CORE_COPY_MIGRATIONS.map((m) => m.name).filter(
+				(name) => name in DEFERRED_BUNDLED_MIGRATIONS,
+			);
+			expect(first.deferredPending).toEqual(deferredNames);
+			expect(first.applied.some((n) => n in DEFERRED_BUNDLED_MIGRATIONS)).toBe(
+				false,
+			);
+			// The gate computes remaining = total - alreadyApplied - applied.
+			expect(first.total - first.alreadyApplied - first.applied.length).toBe(
+				deferredNames.length,
+			);
+			const ledger = await engine.query(
+				`SELECT name FROM core_copy_migrations`,
+			);
+			expect(
+				ledger.rows.some(
+					(r) =>
+						String((r as { name: string }).name) in DEFERRED_BUNDLED_MIGRATIONS,
+				),
+			).toBe(false);
+			const again = await applySchema(query, { regularOnly: true });
+			expect(again.applied).toHaveLength(0);
+			expect(again.deferredPending).toEqual(deferredNames);
+			await expect(
+				applySchema(query, {
+					regularOnly: true,
+					allowDeferred: [MIXED_MIGRATION],
+				}),
+			).rejects.toThrow(/cannot be combined/);
+		} finally {
+			await engine.close();
+		}
+	}, 120_000);
 
 	test("ordinary applySchema isolates pending deferred drops unless explicitly authorized", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });

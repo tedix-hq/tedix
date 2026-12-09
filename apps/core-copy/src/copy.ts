@@ -115,12 +115,22 @@ export async function applySchema(
 		allowDeferred?: string[];
 		/** Apply exactly these deferred migrations; other deferred ones stay pending. */
 		deferredOnly?: string[];
+		/**
+		 * Apply every pending migration that is not deferred and leave deferred
+		 * ones pending; never executes a deferred migration.
+		 */
+		regularOnly?: boolean;
 	} & RolloutOptions = {},
 ) {
-	const modes = [options.only, options.allowDeferred, options.deferredOnly];
+	const modes = [
+		options.only,
+		options.allowDeferred,
+		options.deferredOnly,
+		options.regularOnly ? true : undefined,
+	];
 	if (modes.filter((value) => value !== undefined).length > 1) {
 		throw new RolloutError(
-			'"only", "allowDeferred" and "deferredOnly" cannot be combined',
+			'"only", "allowDeferred", "deferredOnly" and "regularOnly" cannot be combined',
 			400,
 		);
 	}
@@ -201,6 +211,17 @@ export async function applySchema(
 				pending = pending.filter((m) => authorizedDeferred.has(m.name));
 			}
 
+			// regularOnly: deferred migrations stay pending and are reported, never run.
+			let heldDeferred: string[] = [];
+			if (options.regularOnly) {
+				heldDeferred = pending
+					.filter((m) => Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]))
+					.map((m) => m.name);
+				pending = pending.filter(
+					(m) => !DEFERRED_BUNDLED_MIGRATIONS[m.name],
+				);
+			}
+
 			const blockedDeferred = pending.filter(
 				(m) =>
 					Boolean(DEFERRED_BUNDLED_MIGRATIONS[m.name]) &&
@@ -254,8 +275,9 @@ export async function applySchema(
 			}
 			return {
 				applied: ran,
-				alreadyApplied: manifest.length - ran.length,
+				alreadyApplied: manifest.length - ran.length - heldDeferred.length,
 				total: manifest.length,
+				...(options.regularOnly ? { deferredPending: heldDeferred } : {}),
 			};
 		},
 		{ leaseTtlMs: options.leaseTtlMs },
