@@ -165,6 +165,47 @@ describe("event triggers", () => {
 	});
 });
 
+describe("conversation event triggers", () => {
+	test("wakes a conversation instead of a skill, but never both or neither", async () => {
+		const tedi = client({
+			authType: "tedi",
+			tediId,
+			tediScopes: ["tedis:write"],
+		});
+		const trigger = {
+			event: "mcp_event" as const,
+			tediId,
+			connectionInstanceId,
+			providerId: "fictional-mcp",
+			appId: "77777777-7777-4777-8777-777777777777",
+			eventName: "thread.run_settled",
+			arguments: { threadIds: ["thread-1"] },
+		};
+		await expect(tedi.create(trigger)).rejects.toThrow();
+		await expect(
+			tedi.create({
+				...trigger,
+				skillId,
+				skillRevision: 1,
+				conversationId: "c-1",
+			}),
+		).rejects.toThrow();
+		expect(mocks.registerSubscription).not.toHaveBeenCalled();
+		await tedi
+			.create({ ...trigger, conversationId: "c-1", once: true })
+			.catch(() => undefined);
+		expect(mocks.registerSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-test",
+			expect.objectContaining({
+				skillId: undefined,
+				wakeConversationId: "c-1",
+				wakeOnce: true,
+			}),
+		);
+	});
+});
+
 describe("runtime schedules", () => {
 	test("maps a successful admin fetch to contract schedules", () => {
 		const payload = {

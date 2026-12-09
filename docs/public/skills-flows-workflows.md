@@ -252,6 +252,14 @@ wakes the skill at most 12 times an hour (`maxWakesPerHour`, up to 30). A
 trigger with empty arguments, which would follow everything the app emits, is
 refused.
 
+To be told in a conversation instead of running a workflow, replace
+`skillId` and `skillRevision` with `"conversationId"` and add `"once": true`.
+When the event arrives, Tedix wakes the tedi in that conversation with the
+event as untrusted data, and switches the trigger off. The tedi re-reads what
+happened with its own tools and replies there. This is how a tedi can start a
+long job, end its turn, and come back when the job finishes, without anyone
+asking for status.
+
 An admin can create a broader subscription with
 `register_provider_event_subscription` (oRPC `providerEvents.register`). It
 needs `integrations:manage`.

@@ -219,6 +219,14 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 			case "mcp_event":
 				return registerSubscription(context, tedi.organizationId, {
 					...target,
+					...(input.conversationId
+						? {
+								skillId: undefined,
+								skillRevision: undefined,
+								wakeConversationId: input.conversationId,
+							}
+						: {}),
+					wakeOnce: input.once,
 					adapter: "mcp_events",
 					providerId: input.providerId,
 					deliveryMode: input.deliveryMode,

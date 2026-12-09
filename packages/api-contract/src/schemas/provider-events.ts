@@ -43,50 +43,69 @@ const eventTriggerTarget = {
 	skillRevision: z.number().int().positive(),
 	connectionInstanceId: z.uuid(),
 };
-export const CreateTediEventTriggerSchema = z.discriminatedUnion("event", [
-	z.strictObject({
-		...eventTriggerTarget,
-		event: z.literal("pull_request_opened"),
-		providerId: z.enum(["github", "github-pat-key"]),
-		repository: GithubWebhookResourceKeySchema.max(1024),
-	}),
-	z.strictObject({
-		...eventTriggerTarget,
-		event: z.literal("new_email"),
-	}),
-	z.strictObject({
-		...eventTriggerTarget,
-		event: z.literal("new_channel_message"),
-		channelId: SlackChannelIdSchema.max(1024),
-	}),
-	z.strictObject({
-		...eventTriggerTarget,
-		event: z.literal("mcp_event"),
-		providerId: z.string().min(1).max(200),
-		appId: McpEventsSubscriptionSchema.shape.appId,
-		eventName: McpEventsSubscriptionSchema.shape.eventName,
-		// A tedi may only follow named resources (threads, runs, projects), never
-		// an upstream-wide feed: at least one argument must select something.
-		arguments: z
-			.record(z.string(), JsonValueSchema)
-			.refine(
-				(args) =>
-					Object.values(args).some((value) =>
-						Array.isArray(value)
-							? value.length > 0
-							: typeof value === "string" && value.length > 0,
-					),
-				"Name the threads, runs or other resources this trigger follows",
-			),
-		deliveryMode: z.enum(["push", "poll"]).default("poll"),
-		maxWakesPerHour: z
-			.number()
-			.int()
-			.min(1)
-			.max(MAX_SCOPED_MCP_EVENT_WAKES_PER_HOUR)
-			.default(MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR),
-	}),
-]);
+export const CreateTediEventTriggerSchema = z
+	.discriminatedUnion("event", [
+		z.strictObject({
+			...eventTriggerTarget,
+			event: z.literal("pull_request_opened"),
+			providerId: z.enum(["github", "github-pat-key"]),
+			repository: GithubWebhookResourceKeySchema.max(1024),
+		}),
+		z.strictObject({
+			...eventTriggerTarget,
+			event: z.literal("new_email"),
+		}),
+		z.strictObject({
+			...eventTriggerTarget,
+			event: z.literal("new_channel_message"),
+			channelId: SlackChannelIdSchema.max(1024),
+		}),
+		z.strictObject({
+			tediId: eventTriggerTarget.tediId,
+			connectionInstanceId: eventTriggerTarget.connectionInstanceId,
+			// Wake either an active workflow skill or the tedi in one conversation.
+			skillId: eventTriggerTarget.skillId.optional(),
+			skillRevision: eventTriggerTarget.skillRevision.optional(),
+			conversationId: z.string().min(1).max(300).optional(),
+			/** Switch the trigger off after its first delivered event. */
+			once: z.boolean().default(false),
+			event: z.literal("mcp_event"),
+			providerId: z.string().min(1).max(200),
+			appId: McpEventsSubscriptionSchema.shape.appId,
+			eventName: McpEventsSubscriptionSchema.shape.eventName,
+			// A tedi may only follow named resources (threads, runs, projects), never
+			// an upstream-wide feed: at least one argument must select something.
+			arguments: z
+				.record(z.string(), JsonValueSchema)
+				.refine(
+					(args) =>
+						Object.values(args).some((value) =>
+							Array.isArray(value)
+								? value.length > 0
+								: typeof value === "string" && value.length > 0,
+						),
+					"Name the threads, runs or other resources this trigger follows",
+				),
+			deliveryMode: z.enum(["push", "poll"]).default("poll"),
+			maxWakesPerHour: z
+				.number()
+				.int()
+				.min(1)
+				.max(MAX_SCOPED_MCP_EVENT_WAKES_PER_HOUR)
+				.default(MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR),
+		}),
+	])
+	.superRefine((input, ctx) => {
+		if (input.event !== "mcp_event") return;
+		const skill =
+			input.skillId !== undefined && input.skillRevision !== undefined;
+		if (skill === (input.conversationId !== undefined))
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"Name either skillId with skillRevision or a conversationId to wake",
+			});
+	});
 export const GithubWebhookSubscriptionSchema = z
 	.object({
 		events: z
@@ -123,13 +142,34 @@ export const ProviderEventRegisterSchema = z
 		personalDelegation: PersonalSubscriptionBindingSchema.optional(),
 		resourceDelegationIds: z.array(z.uuid()).max(20).optional(),
 		tediId: z.uuid(),
-		skillId: z.uuid(),
-		skillRevision: z.number().int().positive(),
+		skillId: z.uuid().optional(),
+		skillRevision: z.number().int().positive().optional(),
+		// MCP events only: wake the tedi in this conversation instead of a skill.
+		wakeConversationId: z.string().min(1).max(300).optional(),
+		wakeOnce: z.boolean().optional(),
 		// A provider may deny push subscriptions to shared calendars. Polling is explicit.
 		deliveryMode: z.enum(["push", "poll"]).default("push"),
 	})
 	.strict()
 	.superRefine((input, ctx) => {
+		const skill =
+			input.skillId !== undefined && input.skillRevision !== undefined;
+		if (skill === (input.wakeConversationId !== undefined))
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"Name either skillId with skillRevision or a wakeConversationId",
+				path: ["skillId"],
+			});
+		if (
+			input.wakeConversationId !== undefined &&
+			input.adapter !== "mcp_events"
+		)
+			ctx.addIssue({
+				code: "custom",
+				message: "Only MCP event subscriptions can wake a conversation",
+				path: ["wakeConversationId"],
+			});
 		if (input.adapter === "mcp_events") {
 			if (!input.mcpEvents)
 				ctx.addIssue({
@@ -258,8 +298,11 @@ export const ProviderEventStatusSchema = z.object({
 	executionToolId: z.string().nullable(),
 	resourceDelegationIds: z.array(z.string()),
 	tediId: z.string(),
+	// "" and 0 when the trigger wakes a conversation instead of a skill.
 	skillId: z.string(),
-	skillRevision: z.number().int().positive(),
+	skillRevision: z.number().int().nonnegative(),
+	wakeConversationId: z.string().nullable().optional(),
+	wakeOnce: z.boolean().optional(),
 	deliveryMode: z.enum(["push", "poll"]),
 	status: z.enum(["registering", "active", "error", "disabled"]),
 	expiresAt: z.string().nullable(),

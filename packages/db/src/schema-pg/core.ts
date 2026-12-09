@@ -15657,6 +15657,8 @@ export const providerEventSubscriptions = pgTable(
 		tediId: text("tedi_id").notNull(),
 		skillId: text("skill_id").notNull(),
 		skillRevision: bigint("skill_revision", { mode: "number" }).notNull(),
+		wakeConversationId: text("wake_conversation_id"),
+		wakeOnce: boolean("wake_once").notNull().default(false),
 		deliveryMode: text("delivery_mode").notNull(),
 		status: text("status").notNull(),
 		expiresAt: text("expires_at"),

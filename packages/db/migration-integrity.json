@@ -2376,6 +2376,10 @@
 		{
 			"name": "20261209140356_drop-wave-1c-leftover-tables/migration.sql",
 			"sha256": "bf151b0f6f125983b776d644cccdb86d9c5303f3d07d810c05816d3e46462602"
+		},
+		{
+			"name": "20261209165049_provider-event-conversation-wake/migration.sql",
+			"sha256": "679d1e1dfbc55cdffe7ee76af16e86e57f1d6072ebdbaa5c6ee8ede0bb9aa92d"
 		}
 	]
 }

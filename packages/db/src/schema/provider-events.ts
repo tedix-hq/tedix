@@ -45,6 +45,13 @@ export const providerEventSubscriptions = sqliteTable(
 		tediId: text("tedi_id").notNull(),
 		skillId: text("skill_id").notNull(),
 		skillRevision: integer("skill_revision").notNull(),
+		// Set instead of a skill (skillId "" and skillRevision 0): the trigger
+		// wakes the tedi in this conversation.
+		wakeConversationId: text("wake_conversation_id"),
+		// Switch the trigger off after its first dispatched event.
+		wakeOnce: integer("wake_once", { mode: "boolean" })
+			.notNull()
+			.default(false),
 		deliveryMode: text("delivery_mode", { enum: ["push", "poll"] }).notNull(),
 		status: text("status", {
 			enum: ["registering", "active", "error", "disabled"],

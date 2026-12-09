@@ -146,6 +146,10 @@ export async function registerSubscription(
 	if (!resourceKey) throw new Error("Provider resource required");
 	const row: Subscription = {
 		...registration,
+		skillId: registration.skillId ?? "",
+		skillRevision: registration.skillRevision ?? 0,
+		wakeConversationId: registration.wakeConversationId ?? null,
+		wakeOnce: registration.wakeOnce ?? false,
 		resourceKey,
 		mcpAppId: mcpEvents?.appId ?? null,
 		eventArguments:
@@ -483,6 +487,33 @@ export function reconciliationEvent(
 		},
 	};
 }
+/**
+ * A tedi turn in the conversation that set up the trigger. The event stays
+ * wrapped as untrusted data; the tedi re-reads the source with its own tools.
+ */
+export function conversationWakeEvent(
+	row: Subscription,
+	deliveryId: string,
+	event?: Record<string, unknown> | null,
+) {
+	const wrapped = event ?? {};
+	return {
+		kind: "tedi_turn" as const,
+		organizationId: row.organizationId,
+		tediId: row.tediId,
+		conversationId: row.wakeConversationId!,
+		idempotencyKey: `provider-event:${deliveryId}`,
+		source: `provider:${row.adapter}`,
+		content: [
+			`An event you asked to follow arrived: ${row.resourceKey} from ${row.providerId}.`,
+			"Re-read what it refers to with your own tools, then tell the person in this conversation what happened and anything they need to do.",
+			typeof wrapped.notice === "string" ? wrapped.notice : "",
+			typeof wrapped.content === "string" ? wrapped.content : "",
+		]
+			.filter(Boolean)
+			.join("\n\n"),
+	};
+}
 export async function dispatchProviderEventDeliveries(context: BaseContext) {
 	let sent = 0;
 	const now = new Date().toISOString();
@@ -606,7 +637,9 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 				if (!context.env.AUTOMATION_EVENTS)
 					throw new Error("Automation queue binding is not configured");
 				await context.env.AUTOMATION_EVENTS.send(
-					reconciliationEvent(row, delivery.id, delivery.payload),
+					row.wakeConversationId
+						? conversationWakeEvent(row, delivery.id, delivery.payload)
+						: reconciliationEvent(row, delivery.id, delivery.payload),
 				);
 			}
 			if (
@@ -625,6 +658,12 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 					row.id,
 					{ lastDispatchAt: now },
 				);
+				if (row.wakeOnce)
+					await disableSubscription(
+						buildInternalServiceBindingContext(context, row.organizationId),
+						row.organizationId,
+						row.id,
+					);
 				sent++;
 			}
 		} catch (error) {

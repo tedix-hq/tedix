@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "4d26a221-cdb4-403b-818a-1fe108751a54",
+	"prevIds": ["4ee983e2-8bdf-402a-9064-ef953097916e"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"provider_event_subscriptions",
+				"wake_conversation_id"
+			],
+			"writes": [
+				"s|col|public.provider_event_subscriptions.wake_conversation_id",
+				"n|col|public.provider_event_subscriptions.wake_conversation_id",
+				"e|col|public.provider_event_subscriptions.wake_conversation_id"
+			],
+			"reads": ["n|tbl|public.provider_event_subscriptions", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"provider_event_subscriptions",
+				"wake_once"
+			],
+			"writes": [
+				"s|col|public.provider_event_subscriptions.wake_once",
+				"n|col|public.provider_event_subscriptions.wake_once",
+				"e|col|public.provider_event_subscriptions.wake_once"
+			],
+			"reads": ["n|tbl|public.provider_event_subscriptions", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_event_subscriptions",
+				"name": "wake_conversation_id",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "provider_event_subscriptions",
+				"name": "wake_once",
+				"type": "boolean",
+				"typeSchema": null,
+				"notNull": true,
+				"dimensions": 0,
+				"default": "false",
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

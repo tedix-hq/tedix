@@ -1,0 +1,2 @@
+ALTER TABLE "provider_event_subscriptions" ADD COLUMN "wake_conversation_id" text;--> statement-breakpoint
+ALTER TABLE "provider_event_subscriptions" ADD COLUMN "wake_once" boolean DEFAULT false NOT NULL;

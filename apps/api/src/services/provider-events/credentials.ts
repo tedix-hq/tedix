@@ -19,7 +19,8 @@ export async function assertProviderEventTarget(
 	subscription: Pick<
 		Subscription,
 		"organizationId" | "tediId" | "skillId" | "skillRevision"
-	>,
+	> &
+		Partial<Pick<Subscription, "wakeConversationId">>,
 ) {
 	const [tedi, skill] = await Promise.all([
 		getTediByIdForOrganization(
@@ -27,16 +28,23 @@ export async function assertProviderEventTarget(
 			subscription.tediId,
 			subscription.organizationId,
 		),
-		getSkillEntry(
-			context.db,
-			subscription.skillId,
-			subscription.organizationId,
-		),
+		subscription.wakeConversationId
+			? null
+			: getSkillEntry(
+					context.db,
+					subscription.skillId,
+					subscription.organizationId,
+				),
 	]);
+	const activeTedi =
+		tedi && tedi.status === "active" && tedi.runtimeState !== "archived";
+	// A conversation trigger wakes the tedi itself; only it must be live.
+	if (subscription.wakeConversationId) {
+		if (!activeTedi) throw new Error("Active organization-owned tedi required");
+		return;
+	}
 	if (
-		!tedi ||
-		tedi.status !== "active" ||
-		tedi.runtimeState === "archived" ||
+		!activeTedi ||
 		!skill ||
 		skill.tediId !== subscription.tediId ||
 		!["active", "proven", "crystallized"].includes(

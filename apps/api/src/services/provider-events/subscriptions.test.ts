@@ -99,6 +99,8 @@ beforeEach(() => {
 		tediId: id,
 		skillId: id,
 		skillRevision: 3,
+		wakeConversationId: null,
+		wakeOnce: false,
 		deliveryMode: "push",
 		status: "active",
 		expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -300,6 +302,41 @@ describe("standing subscription lifecycle", () => {
 	});
 });
 describe("durable dispatch authority and retries", () => {
+	it("wakes the tedi in its conversation and switches a one-time trigger off", async () => {
+		row = {
+			...row,
+			adapter: "mcp_events",
+			providerId: "fictional-mcp",
+			resourceKey: "thread.run_settled",
+			skillId: "",
+			skillRevision: 0,
+			wakeConversationId: "conversation-1",
+			wakeOnce: true,
+			deliveryMode: "poll",
+		};
+		mocks.pending.mockResolvedValue([
+			{
+				id: "delivery",
+				organizationId: "org-a",
+				subscriptionId: id,
+				payload: {
+					notice: "untrusted",
+					content: "<untrusted_event_data>x</untrusted_event_data>",
+				},
+			},
+		]);
+		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
+		expect(mocks.emit).toHaveBeenCalledWith(
+			expect.objectContaining({
+				kind: "tedi_turn",
+				tediId: id,
+				conversationId: "conversation-1",
+				idempotencyKey: "provider-event:delivery",
+				content: expect.stringContaining("<untrusted_event_data>"),
+			}),
+		);
+		expect(row.status).toBe("disabled");
+	});
 	it("rechecks credential and publishes org-owned selected-calendar workflow with stable dedupe", async () => {
 		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
 		expect(mocks.credential).toHaveBeenCalledWith(

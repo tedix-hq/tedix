@@ -1027,6 +1027,8 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"tedi_id": "value",
 			"skill_id": "value",
 			"skill_revision": "value",
+			"wake_conversation_id": "value",
+			"wake_once": "boolean",
 			"delivery_mode": "value",
 			"status": "value",
 			"expires_at": "value",
