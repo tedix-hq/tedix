@@ -7580,7 +7580,10 @@ export class LaneDispatcher {
 			if (
 				!("workItemId" in result.cursor) ||
 				result.cursor.workItemId !== row.itemId ||
+				// `null` means the request is not on this Work Item; the caller
+				// releases the hold because its answer can never release it.
 				(input.interactionId !== undefined &&
+					result.cursor.interaction !== null &&
 					result.cursor.interaction?.id !== input.interactionId)
 			)
 				throw new Error("Work wait returned a cursor for another request");
@@ -7638,27 +7641,50 @@ export class LaneDispatcher {
 				try {
 					const page = await this.waitForWork(row);
 					if (!page) return false;
-					const initial = !row.waitCursor;
-					if (!initial && page.reason === "timeout") {
-						row.waitCursor = WorkWaitCursorSchema.parse(page.cursor);
-						this.save(this.path({ id: row.itemId, version: row.version }), row);
-						return false;
-					}
 					const wait = row.laneResult as LaneWait;
-					const detail = await this.call([
-						"work",
-						"interaction-get",
-						wait.interactionId,
-						"--input",
-						"{}",
-					]);
-					const responseId = laneWaitResponse(wait, detail);
-					row.waitCursor = WorkWaitCursorSchema.parse(page.cursor);
-					row.waitRetryAt = undefined;
-					this.save(this.path({ id: row.itemId, version: row.version }), row);
-					if (!responseId && !laneWaitTerminal(wait, detail)) return false;
-					if (responseId) row.waitResponseId = responseId;
+					if (
+						"interaction" in page.cursor &&
+						page.cursor.interaction === null
+					) {
+						// The run waited on a request raised on another Work Item,
+						// such as the parent it serves. Only an answer to a request
+						// on this item can resume it, so the hold would never end;
+						// dispatch the item again instead.
+						this.log(
+							"interaction-wait-released",
+							row.itemId,
+							`request ${wait.interactionId} is not on this Work Item`,
+						);
+						row.waitCursor = undefined;
+						row.waitRetryAt = undefined;
+					} else {
+						const initial = !row.waitCursor;
+						if (!initial && page.reason === "timeout") {
+							row.waitCursor = WorkWaitCursorSchema.parse(page.cursor);
+							this.save(
+								this.path({ id: row.itemId, version: row.version }),
+								row,
+							);
+							return false;
+						}
+						const detail = await this.call([
+							"work",
+							"interaction-get",
+							wait.interactionId,
+							"--input",
+							"{}",
+						]);
+						const responseId = laneWaitResponse(wait, detail);
+						row.waitCursor = WorkWaitCursorSchema.parse(page.cursor);
+						row.waitRetryAt = undefined;
+						this.save(this.path({ id: row.itemId, version: row.version }), row);
+						if (!responseId && !laneWaitTerminal(wait, detail)) return false;
+						if (responseId) row.waitResponseId = responseId;
+					}
 				} catch (error) {
+					// A saved position the server refuses would fail every pass;
+					// the next pass takes a fresh snapshot and reads the request.
+					row.waitCursor = undefined;
 					row.waitRetryAt = Date.now() + 60_000;
 					this.save(this.path({ id: row.itemId, version: row.version }), row);
 					this.log("interaction-read-held", row.itemId, String(error));

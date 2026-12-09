@@ -15241,6 +15241,58 @@ describe("structured dispatcher outcomes", () => {
 			).toHaveLength(2);
 		},
 	);
+	it("re-dispatches a wait whose request is on another Work Item instead of holding it forever", async () => {
+		const f = fixture();
+		f.items.splice(1);
+		Object.assign(f.items[0]!, { workKind: "coding", orgId });
+		f.control.finalMessage = `TEDIX_LANE_RESULT ${JSON.stringify(waiting())}`;
+		await f.dispatcher.tick();
+		await until(() => f.releases.length === 1);
+		liveFence(f);
+		f.releases[0]!();
+		await f.dispatcher.drain();
+		f.control.history.data[0]!.outcome = "cancelled";
+		f.control.history.data[0]!.metadata = {
+			dispatchVersion: 2,
+			laneResult: waiting(),
+		};
+		const cli = f.deps.cli!;
+		let detailReads = 0;
+		f.deps.cli = async <T>(
+			args: string[],
+			env: NodeJS.ProcessEnv,
+		): Promise<T> => {
+			if (args[5] === "interaction-get") detailReads++;
+			if (args[5] !== "wait") return cli<T>(args, env);
+			// Like the server: a request raised on another Work Item is not
+			// visible to this item's wait.
+			return {
+				reason: "timeout",
+				changes: [],
+				cursor: {
+					workItemId: args[6],
+					event: 0,
+					message: 0,
+					response: 0,
+					interaction: null,
+				},
+			} as T;
+		};
+		f.control.finalMessage = "The item was dispatched again.";
+		f.control.commits = ["b".repeat(40)];
+		const restarted = f.restart();
+		await restarted.tick();
+		await until(() => f.releases.length === 2);
+		f.releases[1]!();
+		await restarted.drain();
+		expect(detailReads).toBe(0);
+		expect(
+			f.events.filter(
+				(e) =>
+					e.verb === "start" && e.args[4] === "work" && e.args[6] === item().id,
+			),
+		).toHaveLength(2);
+	});
 	it("keeps holding while the waited request remains open", async () => {
 		const f = fixture();
 		f.items.splice(1);
