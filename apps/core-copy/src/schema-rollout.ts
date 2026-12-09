@@ -598,9 +598,9 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 	}),
 	[ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION]: Object.freeze({
 		name: ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
-		sha256: "0b7ecc8f699b8d4da0968a7396ee08d7f9cf05b58b410708bd167e68f9c45756",
+		sha256: "e2fabd576ff737d63d187ce4321e1a696846b11b51e7119524bf6e2806f65956",
 		reason:
-			"Create the archive lake's completed-Work view when the owner approves its standby reader",
+			"Create the archive lake's completed-Work view where it does not exist yet",
 	}),
 });
 

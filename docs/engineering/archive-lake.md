@@ -121,11 +121,13 @@ For Work throughput, run the paced export for the frozen main D1
 `work_events` and set `LAKE_WORK_POSTGRES_READ_URL` in private ops to an
 authorized read-only connection to the EU Postgres standby with `SELECT`
 only on the `archive_lake.work_completions` view (`org_id`, `work_item_id`,
-`occurred_at` of `work.completed` events). The deferred core migration
-`20261209093906_archive-lake-work-completions` creates the view on the
-primary; apply it through the core schema rollout with
-`{"deferredOnly": ["20261209093906_archive-lake-work-completions"]}` once the
-owner approves the standby reader, then grant that role `SELECT` on the view. The job publishes a snapshot of completion
+`occurred_at` of `work.completed` events). The EU primary already has this
+view and the standby reader's grants, created by hand under Work cd0dbfa3.
+The deferred core migration `20261209093906_archive-lake-work-completions`
+creates the view only where it does not exist, so applying it with
+`{"deferredOnly": ["20261209093906_archive-lake-work-completions"]}` leaves
+the production view, its owner and its grants unchanged. In a new
+installation, apply it and then grant the reader role `SELECT` on the view. The job publishes a snapshot of completion
 events with only organization ID, Work item ID, and timestamp. The snapshot
 key includes the Parquet digest and is recorded in the run manifest. DuckDB
 reads that exact snapshot, combines it with the frozen D1 export, and counts
