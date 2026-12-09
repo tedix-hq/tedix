@@ -1360,6 +1360,20 @@ export function hasTedisWriteAuthorization(context: BaseContext): boolean {
 	}
 }
 
+/** The same authority as tedis.create, for handlers that create a tedi as one step of a larger write. */
+export function hasTedisCreateAuthorization(context: BaseContext): boolean {
+	try {
+		if (context.authType === "user") {
+			if (context.oidcScopes && !context.oidcScopes.includes("apps:write"))
+				return false;
+			assertUserPermissions(context, ["tedis:create"]);
+		} else assertMachineScope(context, "apps:write");
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** Optional document context uses the same authority as AUTHZ.osRead. */
 export function hasOsReadAuthorization(context: BaseContext): boolean {
 	try {

@@ -124,6 +124,10 @@ import { extractMediaBytes, signMediaUrl } from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
 import {
+	installBlueprintPortableAssets,
+	linkBlueprintPortableAssets,
+} from "../../services/os-blueprint-portable-assets";
+import {
 	buildForkLineage,
 	buildOsBlueprintExport,
 	parseBlueprintLineage,
@@ -2228,6 +2232,13 @@ async function materializeBlueprintWorkspace(
 		}
 		declaredNames.add(declared.name);
 	}
+	// Preflight passed, so a missing steward has a template and every missing
+	// skill asset is free to record. Reused on retry; never in the D1 batch.
+	const installed = await installBlueprintPortableAssets(
+		context,
+		blueprint.organizationId,
+		definition,
+	);
 	const creator = resolveCreator(context);
 	const now = new Date().toISOString();
 	const workspaceId = crypto.randomUUID();
@@ -2333,6 +2344,12 @@ async function materializeBlueprintWorkspace(
 		gadgets: gadgetRows,
 		revisions: revisionRows,
 	});
+	await linkBlueprintPortableAssets(context, {
+		organizationId: blueprint.organizationId,
+		workspaceId: result.workspace.id,
+		definition,
+		installed,
+	});
 	const revisionsByGadget = new Map(
 		result.revisions.map((row) => [row.gadgetId, row]),
 	);
@@ -2343,6 +2360,7 @@ async function materializeBlueprintWorkspace(
 			result.blueprintCopy?.revision ?? revisionRow,
 		),
 		preflight,
+		installed,
 		resources: result.resources.map(workspaceResources.mapWorkspaceResource),
 		gadgets: result.gadgets.map((gadgetRow) => {
 			const gadgetRevision = revisionsByGadget.get(gadgetRow.id);

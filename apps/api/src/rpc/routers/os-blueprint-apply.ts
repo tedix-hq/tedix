@@ -32,6 +32,10 @@ import {
 } from "../../services/blueprint-provisioning";
 import { canonicalJson } from "../../lib/blueprint-digest";
 import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
+import {
+	installBlueprintPortableAssets,
+	linkBlueprintPortableAssets,
+} from "../../services/os-blueprint-portable-assets";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { WORKSPACE_SKILL_RESOURCE } from "@tedix/api-contract/schemas/os-workspace-schedules";
 
@@ -216,6 +220,11 @@ const apply = authed
 		}
 		const prior = await replay();
 		if (prior) return prior;
+		const installed = await installBlueprintPortableAssets(
+			context,
+			blueprint.organizationId,
+			plan.definition,
+		);
 		const creator = resolveCreator(context),
 			now = new Date().toISOString();
 		const params = await buildBlueprintApplyRows(plan, {
@@ -262,6 +271,12 @@ const apply = authed
 				);
 			throw error;
 		}
+		await linkBlueprintPortableAssets(context, {
+			organizationId: blueprint.organizationId,
+			workspaceId: plan.receipt.workspaceId,
+			definition: plan.definition,
+			installed,
+		});
 		// Each scheduled skill's tedi runs in the new Workspace.
 		for (const tediId of new Set(bindings.map(({ skill }) => skill.tediId!)))
 			await ensureWorkspaceTediRole(context, {

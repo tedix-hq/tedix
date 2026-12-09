@@ -29,7 +29,11 @@ import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 import { createRouterClient } from "@orpc/server";
 import { osWorkspacesContractRouter } from "./os-workspaces";
-import { apiKeyContext, clients } from "./__tests__/os-workspaces-env";
+import {
+	apiKeyContext,
+	clients,
+	userContext,
+} from "./__tests__/os-workspaces-env";
 
 // Governed-dispatch collaborators. The paths a receipt records (preflight,
 // budget, approvals, skill lookup, tedi ownership) are mocked per test; the
@@ -48,6 +52,27 @@ const mocks = vi.hoisted(() => ({
 	getWorkItemById: vi.fn(),
 	resolveWorkItemExecutionPreflight: vi.fn(),
 	authorizeDerivedOutputSources: vi.fn().mockResolvedValue(true),
+	createSkillFromInput: vi.fn(),
+	createTediForBlueprintSteward: vi.fn(),
+	ensureWorkspaceTediRole: vi.fn(),
+	getTediByIdForOrganization: vi.fn(),
+}));
+
+// Tedi identity provisioning and skill validation have their own suites; here
+// they only need to report what a blueprint install asked them to create.
+vi.mock("./tedis/create", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./tedis/create")>()),
+	createTediForBlueprintSteward: mocks.createTediForBlueprintSteward,
+}));
+vi.mock("../../services/os-workspace-tedi-role", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("../../services/os-workspace-tedi-role")
+	>()),
+	ensureWorkspaceTediRole: mocks.ensureWorkspaceTediRole,
+}));
+vi.mock("./cognitive-skill-shared", async (importOriginal) => ({
+	...(await importOriginal<typeof import("./cognitive-skill-shared")>()),
+	createSkillFromInput: mocks.createSkillFromInput,
 }));
 
 vi.mock(
@@ -79,6 +104,7 @@ vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/tedis")>()),
 	getTediById: mocks.getTediById,
 	getTediBySlug: mocks.getTediBySlug,
+	getTediByIdForOrganization: mocks.getTediByIdForOrganization,
 	getTediOrganizationId: mocks.getTediOrganizationId,
 }));
 vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
@@ -1450,6 +1476,176 @@ describe("blueprint gallery", () => {
 		// The copy shows up in the caller's ordinary blueprint list.
 		const listed = await c.org1.blueprints.list({ status: "published" });
 		expect(listed.items.map((item) => item.id)).toContain(result.blueprint.id);
+	});
+
+	describe("skills and a steward carried as source", () => {
+		const STEWARD_ID = "4c1d5e0a-7a43-4f0e-9b6a-2f1f4b6d9e01";
+		const SKILL_ID = "8f2b6c1e-3d4a-4b5c-8d6e-7f8a9b0c1d2e";
+		const asset = {
+			role: "flow" as const,
+			slug: "community-review",
+			title: "Community review",
+			content: "---\nname: community-review\n---\n# Review new posts",
+			files: { "scripts/workflow.ts": "export default async () => ({})" },
+		};
+
+		async function publishCarryingBlueprint(): Promise<string> {
+			const { blueprint } = await c.org2.blueprints.create({
+				name: "Community review",
+			});
+			await c.org2.blueprints.revise({
+				blueprintId: blueprint.id,
+				definition: {
+					gadgets: [],
+					skills: [asset],
+					requirements: {
+						version: 1,
+						skills: [],
+						connections: [],
+						policies: [],
+						runtime: null,
+						layout: null,
+						outputs: [],
+						steward: {
+							tediSlug: "reviewer",
+							template: { name: "Reviewer" },
+						},
+					},
+				},
+			});
+			await c.org2.blueprints.publish({ blueprintId: blueprint.id });
+			await c.org2.blueprints.setVisibility({
+				blueprintId: blueprint.id,
+				visibility: "catalog",
+			});
+			return blueprint.id;
+		}
+
+		beforeEach(() => {
+			mocks.getTediBySlug.mockReset().mockResolvedValue(null);
+			mocks.getSkillEntryBySlug.mockReset().mockResolvedValue(null);
+			mocks.ensureWorkspaceTediRole.mockReset().mockResolvedValue(true);
+			mocks.getTediByIdForOrganization.mockReset().mockResolvedValue(null);
+			mocks.createTediForBlueprintSteward
+				.mockReset()
+				.mockResolvedValue({ id: STEWARD_ID, slug: "reviewer" });
+			mocks.createSkillFromInput
+				.mockReset()
+				.mockImplementation(async (_context, _org, input) => ({
+					entry: {
+						id: SKILL_ID,
+						tediId: input.tediId ?? null,
+						revision: 1,
+						lifecycleState: "draft",
+					},
+					warnings: [],
+				}));
+		});
+
+		it("creates the steward and records the skill as its draft in the importing organization", async () => {
+			const sourceId = await publishCarryingBlueprint();
+
+			// Installing creates a tedi, so publish authority alone is not enough.
+			await expect(
+				c.org1.blueprints.instantiateFromGallery({
+					blueprintId: sourceId,
+					workspaceName: "Reviews",
+				}),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
+			expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
+
+			const admin = createRouterClient(osWorkspacesContractRouter, {
+				context: userContext({
+					env: c.env,
+					organizationId: "org-1",
+					permissions: ["settings:manage", "tedis:create", "tedis:update"],
+				}),
+			});
+			const result = await admin.blueprints.instantiateFromGallery({
+				blueprintId: sourceId,
+				workspaceName: "Reviews",
+			});
+			expect(result.revision.definition.skills).toEqual([asset]);
+			expect(
+				result.preflight.decisions.map(({ kind, subject, verdict }) => [
+					kind,
+					subject,
+					verdict,
+				]),
+			).toEqual([
+				["assignment", "steward:reviewer", "allowed"],
+				["skill", "flow:community-review", "allowed"],
+			]);
+			expect(mocks.createTediForBlueprintSteward).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ name: "Reviewer", slug: "reviewer" }),
+			);
+			expect(mocks.createSkillFromInput).toHaveBeenCalledWith(
+				expect.anything(),
+				"org-1",
+				expect.objectContaining({
+					slug: asset.slug,
+					content: asset.content,
+					files: asset.files,
+					tediId: STEWARD_ID,
+				}),
+			);
+			expect(mocks.createSkillFromInput.mock.calls[0]![2]).not.toHaveProperty(
+				"lifecycleState",
+			);
+			// The steward runs in the new workspace, which lists the skill.
+			expect(mocks.ensureWorkspaceTediRole).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					organizationId: "org-1",
+					workspaceId: result.workspace.id,
+					tediId: STEWARD_ID,
+				}),
+			);
+			const linked = await admin.resources.list({
+				workspaceId: result.workspace.id,
+			});
+			expect(linked.items).toEqual([
+				expect.objectContaining({
+					resourceType: "skill",
+					providerResourceId: SKILL_ID,
+				}),
+			]);
+			expect(result.installed).toEqual({
+				stewardTedi: { id: STEWARD_ID, slug: "reviewer", created: true },
+				skills: [
+					{
+						id: SKILL_ID,
+						slug: asset.slug,
+						tediId: STEWARD_ID,
+						revision: 1,
+						lifecycleState: "draft",
+						created: true,
+					},
+				],
+			});
+		});
+
+		it("refuses a slug a different local skill already uses, creating nothing", async () => {
+			const sourceId = await publishCarryingBlueprint();
+			mocks.getSkillEntryBySlug.mockResolvedValue({
+				id: "local-skill",
+				revision: 4,
+				lifecycleState: "active",
+				content: "# A different procedure",
+				files: null,
+			});
+
+			await expect(
+				c.org1.blueprints.instantiateFromGallery({
+					blueprintId: sourceId,
+					workspaceName: "Reviews",
+				}),
+			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
+			expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
+			expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
+		});
 	});
 
 	it("copies the PARSED definition, so planted keys cannot cross the tenant boundary", async () => {

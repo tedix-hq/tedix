@@ -2721,16 +2721,48 @@ export type OsBlueprintRuntimeRequirement = z.infer<
 >;
 
 /**
+ * What instantiation needs to create a steward tedi in an organization that
+ * has none with the declared slug. Only presentation travels: the new tedi
+ * gets the installing organization's default runtime profile, policy pack and
+ * a standard capability profile, never the publisher's identity or grants.
+ */
+export const OsBlueprintTediTemplateSchema = z
+	.object({
+		name: z.string().trim().min(1).max(100),
+		displayName: z.string().trim().min(1).max(100).optional(),
+		personality: z.string().max(5000).optional(),
+	})
+	.strict();
+export type OsBlueprintTediTemplate = z.infer<
+	typeof OsBlueprintTediTemplateSchema
+>;
+
+/**
  * The tedi accountable for operating an instance of this blueprint, named by
  * slug and resolved inside the CALLER's organization. Preflight also resolves
  * the runtime requirement against this tedi when the caller names no other, so
  * a factory's model constraint is checked against the worker that will run it.
+ *
+ * With a `template`, instantiation creates the tedi when the organization has
+ * none with this slug; without one, a missing steward is a configuration gap.
  */
 export const OsBlueprintStewardRequirementSchema = z
 	.object({
 		tediSlug: z.string().min(1).max(100),
+		template: OsBlueprintTediTemplateSchema.optional().describe(
+			"Creates the steward tedi on instantiate when no tedi has this slug",
+		),
 	})
-	.strict();
+	.strict()
+	.refine(
+		(steward) =>
+			!steward.template || /^[a-z0-9-]{1,50}$/.test(steward.tediSlug),
+		{
+			path: ["tediSlug"],
+			message:
+				"A steward with a template needs a tedi slug of at most 50 lowercase letters, digits and hyphens",
+		},
+	);
 export type OsBlueprintStewardRequirement = z.infer<
 	typeof OsBlueprintStewardRequirementSchema
 >;
@@ -2946,18 +2978,106 @@ export const OsBlueprintGadgetSchema = z
 		},
 	);
 
-export const OsBlueprintDefinitionSchema = z.object({
-	provisioning: BlueprintProvisioningSchema.optional(),
-	factory: FactoryBlueprintSchema.optional().describe(
-		"Optional portable factory operating contract; installation never accepts Work, enables schedules, or grants authority",
-	),
-	gadgets: z.array(OsBlueprintGadgetSchema).max(100).default([]),
-	requirements: OsBlueprintRequirementsSchema.nullable()
-		.default(null)
-		.describe(
-			"Version-pinned dependency declaration; null on revisions recorded before pinned requirements existed",
+export const OS_BLUEPRINT_SKILL_WORKFLOW_FILE = "scripts/workflow.ts";
+const OS_BLUEPRINT_SKILL_MAX_BYTES = 512 * 1024;
+
+/**
+ * A skill a blueprint carries as source, so another organization can install
+ * it. `requirements.skills` pins a skill row by id, which exists only in the
+ * organization that recorded it; an asset instead carries SKILL.md and its
+ * files. Instantiation records a missing asset as a DRAFT skill owned by the
+ * steward tedi, so an owner or admin there must certify and activate it before
+ * anything runs it. An existing skill with the same slug is reused only when
+ * its SKILL.md and files match the asset exactly; any other same-slug skill
+ * blocks instantiation rather than being overwritten or silently bound.
+ */
+export const OsBlueprintSkillAssetSchema = z
+	.object({
+		role: z.enum(["skill", "flow"]).default("skill"),
+		slug: z
+			.string()
+			.min(1)
+			.max(160)
+			.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+		title: z.string().trim().min(1).max(200),
+		description: z.string().max(2000).optional(),
+		content: z.string().min(1).describe("The skill's SKILL.md text"),
+		files: z
+			.record(z.string().min(1).max(200), z.string())
+			.default({})
+			.describe(
+				`Supporting files by path; a flow carries its workflow in ${OS_BLUEPRINT_SKILL_WORKFLOW_FILE}`,
+			),
+	})
+	.strict()
+	.superRefine((asset, ctx) => {
+		if (asset.role === "flow" && !asset.files[OS_BLUEPRINT_SKILL_WORKFLOW_FILE])
+			ctx.addIssue({
+				code: "custom",
+				path: ["files", OS_BLUEPRINT_SKILL_WORKFLOW_FILE],
+				message: `A flow carries its workflow in ${OS_BLUEPRINT_SKILL_WORKFLOW_FILE}`,
+			});
+		if ("SKILL.md" in asset.files)
+			ctx.addIssue({
+				code: "custom",
+				path: ["files", "SKILL.md"],
+				message: "SKILL.md goes in content, not files",
+			});
+		const bytes = [asset.content, ...Object.entries(asset.files).flat()].reduce(
+			(total, text) => total + new TextEncoder().encode(text).length,
+			0,
+		);
+		if (bytes > OS_BLUEPRINT_SKILL_MAX_BYTES)
+			ctx.addIssue({
+				code: "custom",
+				path: ["files"],
+				message: `A skill's SKILL.md and files together must stay under ${OS_BLUEPRINT_SKILL_MAX_BYTES} bytes`,
+			});
+	});
+export type OsBlueprintSkillAsset = z.infer<typeof OsBlueprintSkillAssetSchema>;
+
+export const OsBlueprintDefinitionSchema = z
+	.object({
+		provisioning: BlueprintProvisioningSchema.optional(),
+		factory: FactoryBlueprintSchema.optional().describe(
+			"Optional portable factory operating contract; installation never accepts Work, enables schedules, or grants authority",
 		),
-});
+		gadgets: z.array(OsBlueprintGadgetSchema).max(100).default([]),
+		skills: z
+			.array(OsBlueprintSkillAssetSchema)
+			.max(25)
+			.optional()
+			.describe(
+				"Skills carried as source; instantiation records each missing one as a draft for an owner or admin to certify. Absent, not empty, when there are none, so older definitions keep their digests",
+			),
+		requirements: OsBlueprintRequirementsSchema.nullable()
+			.default(null)
+			.describe(
+				"Version-pinned dependency declaration; null on revisions recorded before pinned requirements existed",
+			),
+	})
+	.superRefine((definition, ctx) => {
+		const slugs = (definition.skills ?? []).map((skill) => skill.slug);
+		const duplicate = slugs.find(
+			(slug, index) => slugs.indexOf(slug) !== index,
+		);
+		if (duplicate)
+			ctx.addIssue({
+				code: "custom",
+				path: ["skills"],
+				message: `Duplicate skill asset: ${duplicate}`,
+			});
+		const pinned = new Set(
+			(definition.requirements?.skills ?? []).map((skill) => skill.slug),
+		);
+		const both = slugs.find((slug) => pinned.has(slug));
+		if (both)
+			ctx.addIssue({
+				code: "custom",
+				path: ["skills"],
+				message: `Skill ${both} is both carried as source and pinned by id; keep one`,
+			});
+	});
 
 /**
  * Parses the stored `os_blueprint_revisions.definition` text. Factory revisions
@@ -3062,6 +3182,41 @@ export const OsBlueprintPreflightSchema = z.object({
 	resolvedAt: z.string(),
 });
 export type OsBlueprintPreflight = z.infer<typeof OsBlueprintPreflightSchema>;
+
+/** The steward tedi and skills an instantiation created or reused from the blueprint's source. */
+export const OsBlueprintInstalledAssetsSchema = z.object({
+	stewardTedi: z
+		.object({
+			id: z.string().uuid(),
+			slug: z.string(),
+			created: z.boolean(),
+		})
+		.nullable()
+		.describe("Null when the blueprint declares no steward"),
+	skills: z.array(
+		z.object({
+			id: z.string().uuid(),
+			slug: z.string(),
+			tediId: z
+				.string()
+				.uuid()
+				.nullable()
+				.describe(
+					"The tedi that owns the skill; null for an organization skill",
+				),
+			revision: z.number().int(),
+			lifecycleState: z.string().nullable(),
+			created: z
+				.boolean()
+				.describe(
+					"True when this instantiation recorded the skill as a draft; false when a matching skill already existed",
+				),
+		}),
+	),
+});
+export type OsBlueprintInstalledAssets = z.infer<
+	typeof OsBlueprintInstalledAssetsSchema
+>;
 
 // =============================================================================
 // PORTABLE EXPORT ENVELOPE — a bounded projection, never a row spread

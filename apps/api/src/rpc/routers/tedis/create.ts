@@ -138,6 +138,15 @@ export function createTediForProvider(
 	return createTediResources(context, input, true);
 }
 
+/** A blueprint's steward template; the caller must already hold tedis.create authority. */
+export function createTediForBlueprintSteward(
+	context: BaseContext,
+	input: CreateTediInput,
+) {
+	// A blueprint never hands its steward an organization's operator profile.
+	return createTediResources(context, input, false, false, true);
+}
+
 /** Import provisions a fresh destination identity without activating tools. */
 export function createTediForPortableImport(
 	context: BaseContext,
@@ -156,6 +165,7 @@ async function createTediResources(
 	input: CreateTediInput,
 	providerAuthorized = false,
 	portableImport = false,
+	standardProfile = false,
 ) {
 	const callerOrgId = requireOrganizationId(context);
 	const { orgId, forbidden } = resolveTediCreateOrg({
@@ -223,11 +233,12 @@ async function createTediResources(
 			`The ${entitlement.profile.name} profile allows ${entitlement.limits.maxTedis} tedi(s)`,
 		);
 	}
-	const mcpCapabilityProfile = portableImport
-		? "standard"
-		: resolveNewTediCapabilityProfile({
-				existingTediCount: existingOrgTedis.length,
-			});
+	const mcpCapabilityProfile =
+		portableImport || standardProfile
+			? "standard"
+			: resolveNewTediCapabilityProfile({
+					existingTediCount: existingOrgTedis.length,
+				});
 
 	const policyHeads = await listPolicyPacks(context.db, {
 		organizationId: orgId,

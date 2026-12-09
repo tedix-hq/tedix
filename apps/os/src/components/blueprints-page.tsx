@@ -197,6 +197,8 @@ export interface DefinitionDraft {
 	 * express a pin.
 	 */
 	requirements: OsBlueprintDefinition["requirements"];
+	/** Skills the blueprint carries as source; preserved verbatim, like requirements. */
+	skills?: OsBlueprintDefinition["skills"];
 }
 
 let gadgetDraftSeq = 0;
@@ -228,6 +230,7 @@ export function definitionToDraft(
 			notes: gadget.manifest.notes ?? "",
 		})),
 		requirements: definition.requirements,
+		...(definition.skills ? { skills: definition.skills } : {}),
 	};
 }
 
@@ -252,6 +255,7 @@ export function draftToDefinition(
 				...(source?.files ? { files: source.files } : {}),
 			};
 		}),
+		...(draft.skills ? { skills: draft.skills } : {}),
 		requirements: draft.requirements,
 	};
 }

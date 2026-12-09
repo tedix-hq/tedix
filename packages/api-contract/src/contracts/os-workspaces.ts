@@ -61,6 +61,7 @@ import {
 	OsAppStarterSlotSchema,
 	OsBlueprintGadgetSchema,
 	OsBlueprintResourceBindingSchema,
+	OsBlueprintInstalledAssetsSchema,
 	OsBlueprintPreflightSchema,
 	OsBlueprintExportSchema,
 	OsBlueprintRevisionSchema,
@@ -2807,7 +2808,7 @@ export const osWorkspacesContract = oc
 					path: "/blueprints/{blueprintId}/instantiate",
 					summary: "Instantiate a Tedix OS blueprint as a workspace",
 					description:
-						"Runs the dependency preflight, then materializes the blueprint's current published revision as a new workspace with every declared app at revision 1 — one D1 batch, so a failure creates nothing. Provenance recorded on the workspace is the exact pinned revision id AND number plus the preflight envelope (skills and policy packs version in place, so that evidence is not reconstructible later); each app records the declaring revision id. Only a published blueprint instantiates (BAD_REQUEST otherwise); a taken workspace name fails CONFLICT with nothing created; an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight. Unsatisfied CONNECTIONS never block: instantiation copies no credential of any kind, so they surface as `needs_consent` on the recorded preflight for the operator to connect afterwards.",
+						"Runs the dependency preflight, then materializes the blueprint's current published revision as a new workspace with every declared app at revision 1 — one D1 batch, so a failure creates nothing. Provenance recorded on the workspace is the exact pinned revision id AND number plus the preflight envelope (skills and policy packs version in place, so that evidence is not reconstructible later); each app records the declaring revision id. Only a published blueprint instantiates (BAD_REQUEST otherwise); a taken workspace name fails CONFLICT with nothing created; an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight. Unsatisfied CONNECTIONS never block: instantiation copies no credential of any kind, so they surface as `needs_consent` on the recorded preflight for the operator to connect afterwards. Before the workspace batch it installs what the blueprint carries as source: a missing steward tedi is created from the steward template, and each missing skill asset is recorded as a DRAFT owned by the steward for an owner or admin to certify; these survive a later workspace failure and are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority.",
 				})
 				.input(
 					blueprintIdInput.extend({
@@ -2836,6 +2837,8 @@ export const osWorkspacesContract = oc
 						revision: OsBlueprintRevisionSchema,
 						/** The dependency resolution recorded on the workspace. */
 						preflight: OsBlueprintPreflightSchema,
+						/** The steward tedi and draft skills installed from the blueprint's source. */
+						installed: OsBlueprintInstalledAssetsSchema,
 						resources: z.array(OsWorkspaceResourceSchema),
 						gadgets: z.array(
 							z.object({
@@ -2951,7 +2954,7 @@ export const osWorkspacesContract = oc
 					summary:
 						"Instantiate a gallery blueprint into the caller's organization",
 					description:
-						"Copies the gallery blueprint's current published revision into the caller's organization as a new published blueprint — recording gallery provenance in its description — then instantiates that copy as a workspace exactly like blueprints.instantiate. The copy and the workspace are written in ONE D1 batch, so a taken workspace name fails CONFLICT with nothing created, not even an orphan blueprint. The source resolves only while it is catalog-visible and published (NOT_FOUND otherwise, indistinguishable from a missing id). Preflight runs against the CALLER's organization: pinned skill ids and org-scoped policy packs from the publishing organization are not reachable here and fail UNPROCESSABLE_CONTENT rather than binding to a same-slug local row.",
+						"Copies the gallery blueprint's current published revision into the caller's organization as a new published blueprint — recording gallery provenance in its description — then instantiates that copy as a workspace exactly like blueprints.instantiate. The copy and the workspace are written in ONE D1 batch, so a taken workspace name fails CONFLICT with nothing created, not even an orphan blueprint. The source resolves only while it is catalog-visible and published (NOT_FOUND otherwise, indistinguishable from a missing id). Preflight runs against the CALLER's organization: pinned skill ids and org-scoped policy packs from the publishing organization are not reachable here and fail UNPROCESSABLE_CONTENT rather than binding to a same-slug local row. Skills and a steward the blueprint carries as source are installed in the caller's organization exactly as blueprints.instantiate does.",
 				})
 				.input(
 					blueprintIdInput.extend({
@@ -2980,6 +2983,8 @@ export const osWorkspacesContract = oc
 						revision: OsBlueprintRevisionSchema,
 						/** The dependency resolution recorded on the workspace. */
 						preflight: OsBlueprintPreflightSchema,
+						/** The steward tedi and draft skills installed from the blueprint's source. */
+						installed: OsBlueprintInstalledAssetsSchema,
 						resources: z.array(OsWorkspaceResourceSchema),
 						gadgets: z.array(
 							z.object({

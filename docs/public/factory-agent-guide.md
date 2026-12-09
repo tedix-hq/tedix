@@ -525,6 +525,17 @@ relevant Work, latest runs and Documents; preserve access errors, truncation and
 missing links. Blueprint setup uses its exact published revision and
 `preflight_os_blueprint` bindings; preflight grants no execution authority.
 
+A skill pinned by ID in `requirements.skills` exists only in the organization
+that recorded it. To let another organization install a blueprint, carry the
+skill as source instead: list its SKILL.md text and files (a flow keeps its
+workflow in `scripts/workflow.ts`) under the definition's `skills`, and give
+`requirements.steward` a `template` with the tedi's name. Instantiating then
+creates the steward tedi when no tedi has that slug, and records each missing
+skill as a draft owned by it. An owner or admin of that organization must
+certify and activate each draft before anything runs it. A different skill
+that already uses the same slug blocks instantiation; it is never overwritten.
+The person instantiating needs permission to create tedis and write skills.
+
 ## Observe repository changes
 
 A repository observer is advisory. Store its repository, branch, owner tedi,

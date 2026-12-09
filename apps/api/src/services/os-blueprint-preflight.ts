@@ -36,11 +36,13 @@ import { getSkillEntryBySlug } from "@tedix/db/queries/cognitive/skill-crud";
 import {
 	getPolicyPackBySlugForOrganization,
 	getRuntimeProfileById,
+	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
 import { getTediById, getTediBySlug } from "@tedix/db/queries/tedis";
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 // The same digest projection the skill-run and blueprint-export paths use.
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import { canonicalDigest } from "../lib/blueprint-digest";
 import { resolveConnectionAvailability } from "./connection-availability";
 
 type Decision = WorkItemExecutionPreflightDecision;
@@ -187,6 +189,86 @@ async function resolveSkillDecisions(input: {
 	return decisions;
 }
 
+/**
+ * The identity a carried skill is matched by: its SKILL.md and files. A
+ * same-slug skill is reused only when this digest matches, so a blueprint
+ * never binds to, or overwrites, a different skill that happens to share it.
+ */
+export function skillSourceDigest(
+	content: string | null,
+	files: Record<string, string> | null,
+): Promise<string> {
+	return canonicalDigest({ content: content ?? "", files: files ?? {} });
+}
+
+async function resolveSkillAssetDecisions(input: {
+	db: DbClient;
+	organizationId: string;
+	definition: OsBlueprintDefinition;
+}): Promise<Decision[]> {
+	const decisions: Decision[] = [];
+	for (const asset of input.definition.skills ?? []) {
+		const subject = `${asset.role}:${asset.slug}`;
+		const digest = await skillSourceDigest(asset.content, asset.files);
+		const declaredPin = { id: null, revision: null, digest };
+		const skill = await getSkillEntryBySlug(
+			input.db,
+			input.organizationId,
+			asset.slug,
+		);
+		if (!skill) {
+			decisions.push({
+				kind: "skill",
+				subject,
+				verdict: "allowed",
+				reason: `skill ${asset.slug} is not in this organization yet; instantiation records the blueprint's copy as a draft for an owner or admin to certify`,
+				declaredPin,
+				resolvedPin: null,
+			});
+			continue;
+		}
+		const resolvedPin = {
+			id: skill.id,
+			revision: skill.revision ?? null,
+			digest: await skillSourceDigest(
+				skill.content,
+				(skill.files ?? null) as Record<string, string> | null,
+			),
+		};
+		if (skill.lifecycleState === "archived") {
+			decisions.push({
+				kind: "skill",
+				subject,
+				verdict: "denied",
+				reason: `skill ${asset.slug} is archived in this organization; restore it or free the slug`,
+				declaredPin,
+				resolvedPin,
+			});
+			continue;
+		}
+		if (resolvedPin.digest !== digest) {
+			decisions.push({
+				kind: "skill",
+				subject,
+				verdict: "incompatible",
+				reason: `slug ${asset.slug} is already used by a skill whose SKILL.md or files differ from the blueprint's copy; rename that skill or make it match before instantiating`,
+				declaredPin,
+				resolvedPin,
+			});
+			continue;
+		}
+		decisions.push({
+			kind: "skill",
+			subject,
+			verdict: "allowed",
+			reason: `skill ${asset.slug} is already installed here with the blueprint's exact SKILL.md and files (${skill.lifecycleState})`,
+			declaredPin,
+			resolvedPin,
+		});
+	}
+	return decisions;
+}
+
 async function resolvePolicyDecisions(input: {
 	db: DbClient;
 	organizationId: string;
@@ -257,14 +339,19 @@ async function resolvePolicyDecisions(input: {
 
 /**
  * The declared steward must be a live tedi in the caller's organization. A
- * missing steward is a configuration gap, not a definitional one: another
- * organization satisfies it by creating or renaming its own tedi.
+ * missing steward with a template is created by instantiation. Without one it
+ * is a configuration gap, not a definitional one: another organization
+ * satisfies it by creating or renaming its own tedi.
  */
 async function resolveStewardDecision(input: {
 	db: DbClient;
 	organizationId: string;
 	requirements: OsBlueprintRequirements;
-}): Promise<{ decision: Decision; tediId: string | null } | null> {
+}): Promise<{
+	decision: Decision;
+	tediId: string | null;
+	willCreate: boolean;
+} | null> {
 	const steward = input.requirements.steward;
 	if (!steward) return null;
 	const subject = `steward:${steward.tediSlug}`;
@@ -273,6 +360,18 @@ async function resolveStewardDecision(input: {
 		input.organizationId,
 		steward.tediSlug,
 	);
+	if (!tedi && steward.template) {
+		return {
+			decision: {
+				kind: "assignment",
+				subject,
+				verdict: "allowed",
+				reason: `no tedi ${steward.tediSlug} exists in this organization yet; instantiation creates it from the blueprint's steward template`,
+			},
+			tediId: null,
+			willCreate: true,
+		};
+	}
 	if (!tedi) {
 		return {
 			decision: {
@@ -282,6 +381,7 @@ async function resolveStewardDecision(input: {
 				reason: `no tedi ${steward.tediSlug} exists in this organization to steward the blueprint`,
 			},
 			tediId: null,
+			willCreate: false,
 		};
 	}
 	const pin = { id: tedi.id, revision: null, digest: null };
@@ -295,6 +395,7 @@ async function resolveStewardDecision(input: {
 				resolvedPin: pin,
 			},
 			tediId: tedi.id,
+			willCreate: false,
 		};
 	}
 	return {
@@ -306,6 +407,7 @@ async function resolveStewardDecision(input: {
 			resolvedPin: pin,
 		},
 		tediId: tedi.id,
+		willCreate: false,
 	};
 }
 
@@ -314,6 +416,8 @@ async function resolveRuntimeDecision(input: {
 	organizationId: string;
 	requirements: OsBlueprintRequirements;
 	tediId: string | null;
+	/** True when instantiation will create the steward, which gets the system default profile. */
+	stewardWillBeCreated: boolean;
 }): Promise<Decision | null> {
 	const runtime = input.requirements.runtime;
 	if (!runtime) return null;
@@ -323,6 +427,27 @@ async function resolveRuntimeDecision(input: {
 		digest: null,
 	};
 	const subject = runtime.modelRef ?? runtime.minTier ?? "runtime";
+	if (!input.tediId && input.stewardWillBeCreated) {
+		const profile = await getSystemDefaultRuntimeProfile(input.db);
+		if (!profile) {
+			return {
+				kind: "model",
+				subject,
+				verdict: "missing",
+				reason:
+					"the steward instantiation creates gets the system default runtime profile, and none is published",
+				declaredPin,
+				resolvedPin: null,
+			};
+		}
+		return evaluateRuntimeProfile({
+			db: input.db,
+			runtime,
+			profile,
+			subject,
+			declaredPin,
+		});
+	}
 	if (!input.tediId) {
 		return {
 			kind: "model",
@@ -358,6 +483,23 @@ async function resolveRuntimeDecision(input: {
 			resolvedPin: null,
 		};
 	}
+	return evaluateRuntimeProfile({
+		db: input.db,
+		runtime,
+		profile,
+		subject,
+		declaredPin,
+	});
+}
+
+async function evaluateRuntimeProfile(input: {
+	db: DbClient;
+	runtime: NonNullable<OsBlueprintRequirements["runtime"]>;
+	profile: NonNullable<Awaited<ReturnType<typeof getRuntimeProfileById>>>;
+	subject: string;
+	declaredPin: Decision["declaredPin"];
+}): Promise<Decision> {
+	const { runtime, profile, subject, declaredPin } = input;
 	if (profile.status !== "active") {
 		return {
 			kind: "model",
@@ -673,8 +815,8 @@ export async function resolveOsBlueprintPreflight(
 	input: OsBlueprintPreflightInput,
 ): Promise<OsBlueprintPreflight> {
 	const resolvedAt = input.now ?? new Date().toISOString();
-	const requirements = input.definition.requirements;
-	if (!requirements) {
+	const declaredRequirements = input.definition.requirements;
+	if (!declaredRequirements && !input.definition.skills?.length) {
 		return {
 			blueprintId: input.blueprintId,
 			revisionId: input.revisionId,
@@ -690,6 +832,16 @@ export async function resolveOsBlueprintPreflight(
 			resolvedAt,
 		};
 	}
+	// Carried skills resolve even on a revision that declares no requirements.
+	const requirements: OsBlueprintRequirements = declaredRequirements ?? {
+		version: 1,
+		skills: [],
+		connections: [],
+		policies: [],
+		runtime: null,
+		layout: null,
+		outputs: [],
+	};
 
 	const steward = await resolveStewardDecision({
 		db: input.db,
@@ -699,6 +851,7 @@ export async function resolveOsBlueprintPreflight(
 	const targetTediId = input.tediId ?? steward?.tediId ?? null;
 	const [
 		skillDecisions,
+		skillAssetDecisions,
 		policyDecisions,
 		runtimeDecision,
 		connectionDecisions,
@@ -707,6 +860,11 @@ export async function resolveOsBlueprintPreflight(
 			db: input.db,
 			organizationId: input.organizationId,
 			requirements,
+		}),
+		resolveSkillAssetDecisions({
+			db: input.db,
+			organizationId: input.organizationId,
+			definition: input.definition,
 		}),
 		resolvePolicyDecisions({
 			db: input.db,
@@ -718,6 +876,7 @@ export async function resolveOsBlueprintPreflight(
 			organizationId: input.organizationId,
 			requirements,
 			tediId: targetTediId,
+			stewardWillBeCreated: steward?.willCreate ?? false,
 		}),
 		resolveConnectionDecisions({
 			db: input.db,
@@ -731,6 +890,7 @@ export async function resolveOsBlueprintPreflight(
 	const decisions: Decision[] = [
 		...(steward ? [steward.decision] : []),
 		...skillDecisions,
+		...skillAssetDecisions,
 		...policyDecisions,
 		...(runtimeDecision ? [runtimeDecision] : []),
 		...resolveLayoutDecisions({
@@ -794,7 +954,7 @@ export async function resolveOsBlueprintPreflight(
 		instantiateAllowed:
 			status !== "blocked" && status !== "needs_configuration",
 		targetTediId,
-		requirements,
+		requirements: declaredRequirements,
 		decisions,
 		blockingReasons,
 		consentReasons,

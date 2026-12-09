@@ -33,6 +33,8 @@ vi.mock("@tedix/db/queries/control-plane/definitions", () => ({
 	) => world.policies.get(`${org}|${ref.scope}|${ref.slug}`) ?? null,
 	getRuntimeProfileById: async (_db: unknown, id: string) =>
 		world.profiles.get(id) ?? null,
+	getSystemDefaultRuntimeProfile: async () =>
+		world.profiles.get("system-default") ?? null,
 }));
 vi.mock("@tedix/db/queries/tedis", () => ({
 	getTediBySlug: async (_db: unknown, org: string, slug: string) =>
@@ -86,7 +88,7 @@ const frontier = modelCatalogEntry("azure-openai/sample-frontier", {
 	reasoning: true,
 });
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: async () => modelCatalogConfig([economy, frontier]),
+	getPublishedModelCatalog: async () => modelCatalogConfig([economy, frontier]),
 }));
 
 function requirements(
@@ -106,10 +108,12 @@ function requirements(
 function definition(
 	reqs: OsBlueprintRequirements | null,
 	gadgets = ["board", "inbox"],
+	skills?: OsBlueprintDefinition["skills"],
 ): OsBlueprintDefinition {
 	return {
 		gadgets: gadgets.map((name) => ({ name, manifest: {} })),
 		requirements: reqs,
+		...(skills ? { skills } : {}),
 	} as unknown as OsBlueprintDefinition;
 }
 function preflight(
@@ -120,6 +124,7 @@ function preflight(
 		ownerUserId?: string | null;
 		resourceBindings?: OsBlueprintResourceBinding[];
 		gadgets?: string[];
+		skills?: OsBlueprintDefinition["skills"];
 		now?: string;
 	} = {},
 ) {
@@ -130,7 +135,7 @@ function preflight(
 		blueprintId: "blueprint-1",
 		revisionId: "revision-1",
 		revision: 3,
-		definition: definition(reqs, extra.gadgets),
+		definition: definition(reqs, extra.gadgets, extra.skills),
 		tediId: extra.tediId,
 		ownerUserId: extra.ownerUserId,
 		resourceBindings: extra.resourceBindings,
@@ -395,6 +400,76 @@ describe("resolveOsBlueprintPreflight", () => {
 			targetTediId: "tedi-paused",
 		});
 		expect(paused.decisions[0]!.verdict).toBe("denied");
+	});
+
+	it("installs carried skills and a templated steward only where nothing else holds their names", async () => {
+		const flow = {
+			role: "flow" as const,
+			slug: "community-review",
+			title: "Community review",
+			content: "# Review new posts",
+			files: { "scripts/workflow.ts": WORKFLOW },
+		};
+		world.profiles.set("system-default", {
+			id: "system-default",
+			slug: "system-default",
+			version: 2,
+			status: "active",
+			config: { modelPolicy: { chatModelRef: frontier.ref } },
+		});
+		// Another organization's identical skill and steward are invisible here.
+		world.skills.set(`${OTHER_ORG}|community-review`, {
+			id: "foreign-skill",
+			lifecycleState: "active",
+			content: flow.content,
+			files: flow.files,
+		});
+		tedi("tedi-foreign", { organizationId: OTHER_ORG, slug: "reviewer" });
+		const reqs = requirements({
+			steward: { tediSlug: "reviewer", template: { name: "Reviewer" } },
+			runtime: { minTier: "balanced", requiresReasoning: true },
+		} as Partial<OsBlueprintRequirements>);
+
+		const fresh = await preflight(reqs, { skills: [flow] });
+		expect(fresh.status).toBe("ready");
+		expect(fresh.targetTediId).toBeNull();
+		expect(
+			fresh.decisions.map(({ kind, verdict, resolvedPin }) => [
+				kind,
+				verdict,
+				resolvedPin?.id ?? null,
+			]),
+		).toEqual([
+			["assignment", "allowed", null],
+			["skill", "allowed", null],
+			// The steward instantiation creates gets the system default profile.
+			["model", "allowed", frontier.ref],
+		]);
+
+		// An exact copy is reused; a changed one blocks instead of being bound.
+		world.skills.set(`${ORG}|community-review`, {
+			id: "local-copy",
+			revision: 1,
+			lifecycleState: "draft",
+			content: flow.content,
+			files: flow.files,
+		});
+		const reused = await preflight(null, { skills: [flow] });
+		expect(reused.status).toBe("ready");
+		expect(reused.decisions[0]).toMatchObject({
+			verdict: "allowed",
+			resolvedPin: { id: "local-copy" },
+		});
+		world.skills.set(`${ORG}|community-review`, {
+			id: "local-copy",
+			revision: 2,
+			lifecycleState: "active",
+			content: "# Someone else's review",
+			files: flow.files,
+		});
+		const changed = await preflight(null, { skills: [flow] });
+		expect(changed.status).toBe("blocked");
+		expect(changed.decisions[0]!.verdict).toBe("incompatible");
 	});
 
 	it("resolves runtime profile gaps and pins", async () => {
