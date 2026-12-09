@@ -55,4 +55,6 @@ export const tenantStoreMigrations: Record<string, string> = {
 		"CREATE TABLE `graph_projection_consumers` (\n\t`organization_id` text PRIMARY KEY,\n\t`last_projected_sequence` integer DEFAULT 0 NOT NULL,\n\t`lease_token` text,\n\t`lease_until` text,\n\t`last_success_at` text,\n\t`last_error` text,\n\t`updated_at` text DEFAULT (CURRENT_TIMESTAMP) NOT NULL\n);\n--> statement-breakpoint\nCREATE INDEX `idx_graph_projection_consumers_lease` ON `graph_projection_consumers` (`lease_until`);",
 	"20261206132203_spicy_dreaming_celestial":
 		"ALTER TABLE `os_outputs` ADD `pinned_at` text;--> statement-breakpoint\nALTER TABLE `os_outputs` ADD `folder_path` text;",
+	"20261209140734_drop_memory_fact_citation_backfills":
+		"DROP TABLE `memory_fact_citation_backfills`;",
 };

@@ -1,0 +1,1 @@
+DROP TABLE `memory_fact_citation_backfills`;

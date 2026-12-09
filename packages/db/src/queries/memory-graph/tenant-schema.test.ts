@@ -56,7 +56,6 @@ const memoryTables = [
 	"memory_entity_resolution_decisions",
 	"memory_entity_resolutions",
 	"memory_fact_citations",
-	"memory_fact_citation_backfills",
 	"graph_projection_outbox",
 ];
 

@@ -10,10 +10,7 @@ import {
 	memoryEdges,
 	memoryDomains,
 } from "@tedix/db/schema/memory-graph";
-import {
-	memoryFactCitations,
-	memoryFactCitationBackfills,
-} from "@tedix/db/schema/memory-fact-citations";
+import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { OrganizationMemoryAdapter } from "@tedix/db/queries/memory-graph/memory-adapter";
 import {
 	getChangeRecord,
@@ -140,9 +137,7 @@ it("records a fact review as a new organization memory revision with a readable 
 	const sqlite = new DatabaseSync(":memory:");
 	onTestFinished(() => sqlite.close());
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(memoryFacts, memoryFactCitations, memoryFactCitationBackfills),
-	);
+	sqlite.exec(schemaDdl(memoryFacts, memoryFactCitations));
 	installOrganizationLogFixture();
 	const organizationId = "00000000-0000-4000-8000-000000000501";
 	const db = createDbClient(createD1Facade(sqlite));
@@ -279,7 +274,6 @@ it("records procedure fact lifecycles with matching revisions and preserves fact
 			memoryEdges,
 			memoryDomains,
 			memoryFactCitations,
-			memoryFactCitationBackfills,
 			learningInteractionEvents,
 		),
 	);

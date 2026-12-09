@@ -2372,6 +2372,10 @@
 		{
 			"name": "20261209113359_thinning-reference-indexes/migration.sql",
 			"sha256": "d7dac4a6f935f168aff13749b6eab6a14ad5c31fa66daf4d3c0a821656ff952e"
+		},
+		{
+			"name": "20261209140356_drop-wave-1c-leftover-tables/migration.sql",
+			"sha256": "bf151b0f6f125983b776d644cccdb86d9c5303f3d07d810c05816d3e46462602"
 		}
 	]
 }

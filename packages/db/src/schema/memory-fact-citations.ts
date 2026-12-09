@@ -1,11 +1,5 @@
 import { sql } from "drizzle-orm";
-import {
-	index,
-	integer,
-	primaryKey,
-	sqliteTable,
-	text,
-} from "drizzle-orm/sqlite-core";
+import { index, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { memoryFacts } from "./memory-graph";
 import { organizations } from "./organizations";
 
@@ -31,17 +25,4 @@ export const memoryFactCitations = sqliteTable(
 			table.citedFactId,
 		),
 	],
-);
-
-// A high-water mark also records empty/malformed evidence, which has no link rows.
-export const memoryFactCitationBackfills = sqliteTable(
-	"memory_fact_citation_backfills",
-	{
-		organizationId: text("organization_id")
-			.primaryKey()
-			.references(() => organizations.id, { onDelete: "cascade" }),
-		source: text("source").notNull(),
-		factId: text("fact_id").notNull(),
-		done: integer("done", { mode: "boolean" }).notNull().default(false),
-	},
 );

@@ -10,10 +10,7 @@ import {
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { learningInteractionEvents } from "@tedix/db/schema/learning-feedback";
-import {
-	memoryFactCitationBackfills,
-	memoryFactCitations,
-} from "@tedix/db/schema";
+import { memoryFactCitations } from "@tedix/db/schema";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
 import { organizations } from "@tedix/db/schema/organizations";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -37,14 +34,7 @@ const NOW = new Date("2026-10-08T12:00:00Z");
 function setup(): { db: DbClient; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			memoryFacts,
-			memoryFactCitations,
-			memoryFactCitationBackfills,
-		),
-	);
+	sqlite.exec(schemaDdl(organizations, memoryFacts, memoryFactCitations));
 	sqlite
 		.prepare(
 			"INSERT INTO organizations (id, name, slug, metadata) VALUES (?, 'Example', 'example', '{}')",

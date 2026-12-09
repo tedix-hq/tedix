@@ -7,7 +7,6 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sql } from "drizzle-orm";
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { apps } from "./apps";
-import { items } from "./items";
 import { organizations } from "./organizations";
 
 // ============================================
@@ -44,10 +43,9 @@ export const widgetEvents = sqliteTable(
 			],
 		}).notNull(),
 
-		// Item context (for impression/click events)
-		itemId: text("item_id").references(() => items.id, {
-			onDelete: "set null",
-		}),
+		// Item context (for impression/click events). The legacy items table is
+		// gone; historical IDs are kept as plain values.
+		itemId: text("item_id"),
 		itemPosition: integer("item_position"),
 
 		// Widget context

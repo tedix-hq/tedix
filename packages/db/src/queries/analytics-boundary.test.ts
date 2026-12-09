@@ -16,7 +16,6 @@ import { organizations } from "../schema/organizations";
 import { tediRationaleRecords } from "../schema/rationale-records";
 import { tedis } from "../schema/tedis";
 import { appTools } from "../schema/tools";
-import { items } from "../schema/items";
 import { users } from "../schema/users";
 import { providerInstallations } from "../schema/provider-installations";
 import { createD1Facade } from "../test/d1-facade";
@@ -53,7 +52,6 @@ function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 			organizations,
 			appCatalog,
 			apps,
-			items,
 			widgetEvents,
 			appTools,
 			organizationMembers,

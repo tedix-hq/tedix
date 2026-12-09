@@ -19,30 +19,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "app_templates",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"version": "value",
-			"name": "value",
-			"slug": "value",
-			"description": "value",
-			"vertical": "value",
-			"capabilities": "json",
-			"adapters": "json",
-			"tools": "json",
-			"field_mappings": "json",
-			"extraction_config": "json",
-			"required_fields": "json",
-			"optional_fields": "json",
-			"is_active": "boolean",
-			"created_at": "value",
-			"updated_at": "value"
-		}
-	},
-	{
 		"table": "audit_delivery_outbox",
 		"keys": [
 			"id"
@@ -2268,18 +2244,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "memory_fact_citation_backfills",
-		"keys": [
-			"organization_id"
-		],
-		"columns": {
-			"organization_id": "value",
-			"source": "value",
-			"fact_id": "value",
-			"done": "boolean"
-		}
-	},
-	{
 		"table": "memory_fact_org_counts",
 		"keys": [
 			"organization_id"
@@ -3703,68 +3667,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
-		"table": "items",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"app_id": "value",
-			"external_id": "value",
-			"vertical": "value",
-			"title": "value",
-			"subtitle": "value",
-			"description": "value",
-			"image": "value",
-			"images": "json",
-			"price_amount": "value",
-			"price_currency": "value",
-			"price_original": "value",
-			"price_formatted": "value",
-			"rating_value": "value",
-			"rating_count": "value",
-			"rating_max": "value",
-			"badge_text": "value",
-			"badge_variant": "value",
-			"location_lat": "value",
-			"location_lng": "value",
-			"location_address": "value",
-			"location_city": "value",
-			"location_country": "value",
-			"seller_id": "value",
-			"seller_name": "value",
-			"seller_avatar": "value",
-			"seller_verified": "value",
-			"seller_rating": "value",
-			"features": "json",
-			"actions": "json",
-			"url": "value",
-			"metadata": "json",
-			"created_at": "value",
-			"updated_at": "value"
-		}
-	},
-	{
-		"table": "jobs",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"type": "value",
-			"status": "value",
-			"app_id": "value",
-			"payload": "json",
-			"result": "json",
-			"error": "value",
-			"progress": "json",
-			"created_at": "value",
-			"started_at": "value",
-			"completed_at": "value",
-			"updated_at": "value"
-		}
-	},
-	{
 		"table": "kernel_conversation_capabilities",
 		"keys": [
 			"id"
@@ -4103,6 +4005,25 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"isolate_agent_id": "value",
 			"created_at": "value",
 			"updated_at": "value"
+		}
+	},
+	{
+		"table": "widget_events",
+		"keys": [
+			"id"
+		],
+		"columns": {
+			"id": "value",
+			"organization_id": "value",
+			"app_id": "value",
+			"session_id": "value",
+			"event_type": "value",
+			"item_id": "value",
+			"item_position": "value",
+			"widget_key": "value",
+			"display_mode": "value",
+			"metadata": "json",
+			"created_at": "value"
 		}
 	},
 	{
@@ -5627,25 +5548,6 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"metadata": "json",
 			"archive_body_sha256": "value",
 			"archive_body_bytes": "value",
-			"created_at": "value"
-		}
-	},
-	{
-		"table": "widget_events",
-		"keys": [
-			"id"
-		],
-		"columns": {
-			"id": "value",
-			"organization_id": "value",
-			"app_id": "value",
-			"session_id": "value",
-			"event_type": "value",
-			"item_id": "value",
-			"item_position": "value",
-			"widget_key": "value",
-			"display_mode": "value",
-			"metadata": "json",
 			"created_at": "value"
 		}
 	},

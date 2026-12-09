@@ -18,7 +18,6 @@ import { tedis } from "../schema/tedis";
 import { apiKeys } from "../schema/api-keys";
 import { osWorkspaces } from "../schema/os-workspaces";
 import { projects } from "../schema/projects";
-import { items } from "../schema/items";
 import {
 	policyPacks,
 	runtimeProfiles,
@@ -86,7 +85,6 @@ for (const store of ["d1", "postgres"] as const)
 						apiKeys,
 						projects,
 						osWorkspaces,
-						items,
 						widgetEvents,
 						providerInstallations,
 						auditEvents,

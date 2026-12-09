@@ -46,10 +46,6 @@ const config = (r: PgRelationsBuilder) => ({
 			from: r.apps.id,
 			to: r.appAdapterSecretBindings.appId,
 		}),
-		items: r.many.items({
-			from: r.apps.id,
-			to: r.items.appId,
-		}),
 		secrets: r.many.appSecrets({
 			from: r.apps.id,
 			to: r.appSecrets.appId,
@@ -78,10 +74,6 @@ const config = (r: PgRelationsBuilder) => ({
 		skillEntries: r.many.skillEntries({
 			from: r.apps.id,
 			to: r.skillEntries.appId,
-		}),
-		jobs: r.many.jobs({
-			from: r.apps.id,
-			to: r.jobs.appId,
 		}),
 	},
 
@@ -144,17 +136,6 @@ const config = (r: PgRelationsBuilder) => ({
 		}),
 	},
 
-	items: {
-		app: r.one.apps({
-			from: r.items.appId,
-			to: r.apps.id,
-		}),
-		widgetEvents: r.many.widgetEvents({
-			from: r.items.id,
-			to: r.widgetEvents.itemId,
-		}),
-	},
-
 	// =========================================================================
 	// ANALYTICS
 	// =========================================================================
@@ -167,10 +148,6 @@ const config = (r: PgRelationsBuilder) => ({
 		app: r.one.apps({
 			from: r.widgetEvents.appId,
 			to: r.apps.id,
-		}),
-		item: r.one.items({
-			from: r.widgetEvents.itemId,
-			to: r.items.id,
 		}),
 	},
 
@@ -1390,23 +1367,6 @@ const config = (r: PgRelationsBuilder) => ({
 		tedis: r.many.tedis({
 			from: r.workspaceTemplateSets.id,
 			to: r.tedis.workspaceTemplateSetId,
-		}),
-	},
-
-	// =========================================================================
-	// TEMPLATES
-	// =========================================================================
-
-	appTemplates: {},
-
-	// =========================================================================
-	// JOBS
-	// =========================================================================
-
-	jobs: {
-		app: r.one.apps({
-			from: r.jobs.appId,
-			to: r.apps.id,
 		}),
 	},
 

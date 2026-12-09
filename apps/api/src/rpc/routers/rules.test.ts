@@ -5,10 +5,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { memoryFacts } from "@tedix/db/schema/memory-graph";
-import {
-	memoryFactCitations,
-	memoryFactCitationBackfills,
-} from "@tedix/db/schema/memory-fact-citations";
+import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-lessons";
 import { listRuleMiningGuards } from "@tedix/db/queries/memory-graph/rules";
@@ -29,14 +26,7 @@ function fixture() {
 	const sqlite = new DatabaseSync(":memory:");
 	databases.push(sqlite);
 	sqlite.exec("PRAGMA foreign_keys = OFF");
-	sqlite.exec(
-		schemaDdl(
-			memoryFacts,
-			organizationMembers,
-			memoryFactCitations,
-			memoryFactCitationBackfills,
-		),
-	);
+	sqlite.exec(schemaDdl(memoryFacts, organizationMembers, memoryFactCitations));
 	sqlite.exec(`INSERT INTO organization_members(id,organization_id,descope_user_id,user_id,email,role,status,kind) VALUES
  ('m1','org-1','owner-sub','owner','owner@example.test','owner','active','human'),
  ('m2','org-1','member-sub','member','member@example.test','member','active','human'),

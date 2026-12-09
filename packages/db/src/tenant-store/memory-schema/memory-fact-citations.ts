@@ -1,13 +1,7 @@
 // Workspace-local memory tables keep local foreign keys. Object scope guards
 // replace references to organization and tedi records in the control plane.
 import { sql } from "drizzle-orm";
-import {
-	index,
-	integer,
-	primaryKey,
-	sqliteTable,
-	text,
-} from "drizzle-orm/sqlite-core";
+import { index, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { memoryFacts } from "./memory-graph";
 
 export const memoryFactCitations = sqliteTable(
@@ -29,13 +23,4 @@ export const memoryFactCitations = sqliteTable(
 			table.citedFactId,
 		),
 	],
-);
-export const memoryFactCitationBackfills = sqliteTable(
-	"memory_fact_citation_backfills",
-	{
-		organizationId: text("organization_id").primaryKey(),
-		source: text("source").notNull(),
-		factId: text("fact_id").notNull(),
-		done: integer("done", { mode: "boolean" }).notNull().default(false),
-	},
 );

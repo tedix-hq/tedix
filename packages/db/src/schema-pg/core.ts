@@ -845,36 +845,6 @@ export const appSecrets = pgTable(
 			.onUpdate("no action"),
 	],
 );
-export const appTemplates = pgTable(
-	"app_templates",
-	{
-		id: text("id").primaryKey(),
-		version: bigint("version", { mode: "number" }).notNull().default(1),
-		name: text("name").notNull(),
-		slug: text("slug").notNull().unique(),
-		description: text("description"),
-		vertical: text("vertical").notNull(),
-		capabilities: jsonb("capabilities"),
-		adapters: jsonb("adapters"),
-		tools: jsonb("tools"),
-		fieldMappings: jsonb("field_mappings"),
-		extractionConfig: jsonb("extraction_config"),
-		requiredFields: jsonb("required_fields"),
-		optionalFields: jsonb("optional_fields"),
-		isActive: boolean("is_active").notNull().default(true),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [],
-);
 export const appToolCspDomains = pgTable(
 	"app_tool_csp_domains",
 	{
@@ -4926,98 +4896,6 @@ export const harnessVersions = pgTable(
 			.onUpdate("no action"),
 	],
 );
-export const items = pgTable(
-	"items",
-	{
-		id: text("id").primaryKey(),
-		appId: text("app_id").notNull(),
-		externalId: text("external_id"),
-		vertical: text("vertical").notNull(),
-		title: text("title").notNull(),
-		subtitle: text("subtitle"),
-		description: text("description"),
-		image: text("image"),
-		images: jsonb("images"),
-		priceAmount: doublePrecision("price_amount"),
-		priceCurrency: text("price_currency").default("EUR"),
-		priceOriginal: doublePrecision("price_original"),
-		priceFormatted: text("price_formatted"),
-		ratingValue: doublePrecision("rating_value"),
-		ratingCount: text("rating_count"),
-		ratingMax: doublePrecision("rating_max"),
-		badgeText: text("badge_text"),
-		badgeVariant: text("badge_variant"),
-		locationLat: doublePrecision("location_lat"),
-		locationLng: doublePrecision("location_lng"),
-		locationAddress: text("location_address"),
-		locationCity: text("location_city"),
-		locationCountry: text("location_country"),
-		sellerId: text("seller_id"),
-		sellerName: text("seller_name"),
-		sellerAvatar: text("seller_avatar"),
-		sellerVerified: text("seller_verified"),
-		sellerRating: doublePrecision("seller_rating"),
-		features: jsonb("features"),
-		actions: jsonb("actions"),
-		url: text("url"),
-		metadata: jsonb("metadata"),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [
-		uniqueIndex("uq_items_app_url").on(t["appId"], t["url"]),
-		index("idx_items_vertical").on(t["vertical"]),
-		foreignKey({
-			name: "items_app_id_apps_id_fk",
-			columns: [t["appId"]],
-			foreignColumns: [referencedColumn("apps", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
-export const jobs = pgTable(
-	"jobs",
-	{
-		id: text("id").primaryKey(),
-		type: text("type").notNull(),
-		status: text("status").notNull().default("pending"),
-		appId: text("app_id").notNull(),
-		payload: jsonb("payload"),
-		result: jsonb("result"),
-		error: text("error"),
-		progress: jsonb("progress"),
-		createdAt: text("created_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-		startedAt: text("started_at"),
-		completedAt: text("completed_at"),
-		updatedAt: text("updated_at").default(
-			sql.raw(
-				"to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')",
-			),
-		),
-	},
-	(t) => [
-		foreignKey({
-			name: "jobs_app_id_apps_id_fk",
-			columns: [t["appId"]],
-			foreignColumns: [referencedColumn("apps", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
 export const kernelConversationArtifactPins = pgTable(
 	"kernel_conversation_artifact_pins",
 	{
@@ -6676,24 +6554,6 @@ export const memoryEdges = pgTable(
 			name: "memory_edges_target_fact_id_memory_facts_id_fk",
 			columns: [t["targetFactId"]],
 			foreignColumns: [referencedColumn("memory_facts", "id")],
-		})
-			.onDelete("cascade")
-			.onUpdate("no action"),
-	],
-);
-export const memoryFactCitationBackfills = pgTable(
-	"memory_fact_citation_backfills",
-	{
-		organizationId: text("organization_id").primaryKey(),
-		source: text("source").notNull(),
-		factId: text("fact_id").notNull(),
-		done: boolean("done").notNull().default(false),
-	},
-	(t) => [
-		foreignKey({
-			name: "memory_fact_citation_backfills_organization_id_organizations_id_fk",
-			columns: [t["organizationId"]],
-			foreignColumns: [referencedColumn("organizations", "id")],
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
@@ -12381,13 +12241,6 @@ export const widgetEvents = pgTable(
 		})
 			.onDelete("cascade")
 			.onUpdate("no action"),
-		foreignKey({
-			name: "widget_events_item_id_items_id_fk",
-			columns: [t["itemId"]],
-			foreignColumns: [referencedColumn("items", "id")],
-		})
-			.onDelete("set null")
-			.onUpdate("no action"),
 	],
 );
 export const workAdmissions = pgTable(
@@ -16230,7 +16083,6 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(appCatalogToolTests), appCatalogToolTests],
 	[getTableName(appConfigVersions), appConfigVersions],
 	[getTableName(appSecrets), appSecrets],
-	[getTableName(appTemplates), appTemplates],
 	[getTableName(appToolCspDomains), appToolCspDomains],
 	[getTableName(appTools), appTools],
 	[getTableName(apps), apps],
@@ -16344,8 +16196,6 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(harnessSubjectTraceBundles), harnessSubjectTraceBundles],
 	[getTableName(harnessSubjectVersions), harnessSubjectVersions],
 	[getTableName(harnessVersions), harnessVersions],
-	[getTableName(items), items],
-	[getTableName(jobs), jobs],
 	[
 		getTableName(kernelConversationArtifactPins),
 		kernelConversationArtifactPins,
@@ -16395,7 +16245,6 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(memoryDomains), memoryDomains],
 	[getTableName(memoryEdgeOrgCounts), memoryEdgeOrgCounts],
 	[getTableName(memoryEdges), memoryEdges],
-	[getTableName(memoryFactCitationBackfills), memoryFactCitationBackfills],
 	[getTableName(memoryFactCitations), memoryFactCitations],
 	[getTableName(memoryFactOrgCounts), memoryFactOrgCounts],
 	[getTableName(memoryFacts), memoryFacts],

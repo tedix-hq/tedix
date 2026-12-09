@@ -1,9 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
-import {
-	memoryFactCitations,
-	memoryFactCitationBackfills,
-} from "@tedix/db/schema/memory-fact-citations";
+import { memoryFactCitations } from "@tedix/db/schema/memory-fact-citations";
 import {
 	memoryDomains,
 	memoryFacts,
@@ -32,7 +29,6 @@ function memoryDb() {
 			memoryDomains,
 			memoryFacts,
 			memoryFactCitations,
-			memoryFactCitationBackfills,
 			organizationMembers,
 			tedis,
 			osWorkspaces,

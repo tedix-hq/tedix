@@ -1,0 +1,398 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "4ee983e2-8bdf-402a-9064-ef953097916e",
+	"prevIds": ["fca7d3e4-a271-420d-9165-bd11d14cf514"],
+	"footprints": [
+		{
+			"statementType": "drop_fk",
+			"statementTarget": ["table", "public", "widget_events"],
+			"writes": [
+				"s|fk|public.widget_events.widget_events_item_id_items_id_fk",
+				"n|fk|public.widget_events.widget_events_item_id_items_id_fk",
+				"e|fk|public.widget_events.widget_events_item_id_items_id_fk",
+				"n|con|public.widget_events.widget_events_item_id_items_id_fk"
+			],
+			"reads": [
+				"n|tbl|public.widget_events",
+				"n|sch|public",
+				"e|col|public.widget_events.item_id"
+			]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "app_templates"],
+			"writes": [
+				"s|tbl|public.app_templates",
+				"n|tbl|public.app_templates",
+				"e|tbl|public.app_templates",
+				"n|rel|public.app_templates",
+				"n|type|public.app_templates"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "items"],
+			"writes": [
+				"s|tbl|public.items",
+				"n|tbl|public.items",
+				"e|tbl|public.items",
+				"n|rel|public.items",
+				"n|type|public.items"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "jobs"],
+			"writes": [
+				"s|tbl|public.jobs",
+				"n|tbl|public.jobs",
+				"e|tbl|public.jobs",
+				"n|rel|public.jobs",
+				"n|type|public.jobs"
+			],
+			"reads": ["n|sch|public"]
+		},
+		{
+			"statementType": "drop_table",
+			"statementTarget": ["table", "public", "memory_fact_citation_backfills"],
+			"writes": [
+				"s|tbl|public.memory_fact_citation_backfills",
+				"n|tbl|public.memory_fact_citation_backfills",
+				"e|tbl|public.memory_fact_citation_backfills",
+				"n|rel|public.memory_fact_citation_backfills",
+				"n|type|public.memory_fact_citation_backfills"
+			],
+			"reads": ["n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"app_templates\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"items\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"jobs\"]"
+		},
+		{
+			"op": "drop",
+			"key": "tables\u0000[\"public\",\"memory_fact_citation_backfills\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"version\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"name\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"slug\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"description\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"vertical\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"capabilities\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"adapters\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"tools\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"field_mappings\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"extraction_config\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"required_fields\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"optional_fields\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"is_active\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"app_templates\",\"updated_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"app_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"external_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"vertical\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"title\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"subtitle\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"description\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"image\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"images\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"price_amount\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"price_currency\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"price_original\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"price_formatted\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"rating_value\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"rating_count\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"rating_max\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"badge_text\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"badge_variant\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"location_lat\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"location_lng\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"location_address\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"location_city\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"location_country\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"seller_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"seller_name\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"seller_avatar\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"seller_verified\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"seller_rating\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"features\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"actions\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"url\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"metadata\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"items\",\"updated_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"type\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"status\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"app_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"payload\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"result\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"error\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"progress\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"created_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"started_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"completed_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"jobs\",\"updated_at\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_citation_backfills\",\"organization_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_citation_backfills\",\"source\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_citation_backfills\",\"fact_id\"]"
+		},
+		{
+			"op": "drop",
+			"key": "columns\u0000[\"public\",\"memory_fact_citation_backfills\",\"done\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"uq_items_app_url\"]"
+		},
+		{
+			"op": "drop",
+			"key": "indexes\u0000[\"public\",\"idx_items_vertical\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"items\",\"items_app_id_apps_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"jobs\",\"jobs_app_id_apps_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"memory_fact_citation_backfills\",\"memory_fact_citation_backfills_organization_id_organizations_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "fks\u0000[\"public\",\"widget_events\",\"widget_events_item_id_items_id_fk\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"app_templates\",\"app_templates_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"items\",\"items_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"jobs\",\"jobs_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "pks\u0000[\"public\",\"memory_fact_citation_backfills\",\"memory_fact_citation_backfills_pkey\"]"
+		},
+		{
+			"op": "drop",
+			"key": "uniques\u0000[\"public\",\"app_templates\",\"app_templates_slug_key\"]"
+		}
+	]
+}

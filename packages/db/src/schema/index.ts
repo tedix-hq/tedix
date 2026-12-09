@@ -60,10 +60,6 @@ export * from "./workspace-feed";
 export * from "./skill-run-effects";
 export * from "./external-agent-identity";
 export * from "./graph-projection";
-export * from "./items";
-// Re-export item converter utilities
-export { itemToLayoutItem, layoutItemToItem } from "./items";
-export * from "./jobs";
 export * from "./learning-feedback";
 export * from "./organization-members";
 export * from "./organization-purpose";
@@ -119,7 +115,6 @@ export type {
 } from "./tedis";
 export * from "./tedis";
 // Relations v2 — imported directly in client.ts, not re-exported from barrel
-export * from "./templates";
 export * from "./tenant-behavioral-evals";
 export * from "./tools";
 export * from "./user-configs";

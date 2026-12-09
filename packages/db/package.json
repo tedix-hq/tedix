@@ -247,8 +247,6 @@
 		"./schema/content-sources": "./src/schema/content-sources.ts",
 		"./schema/docs-sites": "./src/schema/docs-sites.ts",
 		"./schema/tedis": "./src/schema/tedis.ts",
-		"./schema/items": "./src/schema/items.ts",
-		"./schema/jobs": "./src/schema/jobs.ts",
 		"./schema/principal-identities": "./src/schema/principal-identities.ts",
 		"./schema/organization-members": "./src/schema/organization-members.ts",
 		"./schema/organization-purpose": "./src/schema/organization-purpose.ts",

@@ -42,10 +42,6 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 			from: r.apps.id,
 			to: r.appAdapterSecretBindings.appId,
 		}),
-		items: r.many.items({
-			from: r.apps.id,
-			to: r.items.appId,
-		}),
 		secrets: r.many.appSecrets({
 			from: r.apps.id,
 			to: r.appSecrets.appId,
@@ -74,10 +70,6 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 		skillEntries: r.many.skillEntries({
 			from: r.apps.id,
 			to: r.skillEntries.appId,
-		}),
-		jobs: r.many.jobs({
-			from: r.apps.id,
-			to: r.jobs.appId,
 		}),
 	},
 
@@ -140,17 +132,6 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 		}),
 	},
 
-	items: {
-		app: r.one.apps({
-			from: r.items.appId,
-			to: r.apps.id,
-		}),
-		widgetEvents: r.many.widgetEvents({
-			from: r.items.id,
-			to: r.widgetEvents.itemId,
-		}),
-	},
-
 	// =========================================================================
 	// ANALYTICS
 	// =========================================================================
@@ -163,10 +144,6 @@ export const appRelations = (r: D1RelationsBuilder) => ({
 		app: r.one.apps({
 			from: r.widgetEvents.appId,
 			to: r.apps.id,
-		}),
-		item: r.one.items({
-			from: r.widgetEvents.itemId,
-			to: r.items.id,
 		}),
 	},
 });
