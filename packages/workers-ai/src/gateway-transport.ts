@@ -192,7 +192,9 @@ export type AiGatewayProvider =
 	| "workers-ai"
 	| "azure-openai"
 	| "aws-bedrock"
-	| "google-ai-studio";
+	| "google-ai-studio"
+	| "anthropic"
+	| "openai";
 
 /** Env surface the transport reads. Every field is optional and read defensively. */
 export interface AiGatewayTransportEnv {

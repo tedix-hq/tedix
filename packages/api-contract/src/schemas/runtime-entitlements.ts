@@ -127,6 +127,8 @@ export const RuntimeEntitlementDenialCodeSchema = z.enum([
 	"model_tier_not_allowed",
 	"work_budget_exhausted",
 	"model_route_unavailable",
+	"provider_key_unavailable",
+	"provider_spend_limit_reached",
 ]);
 
 export type RuntimeEntitlementDenialCode = z.infer<
@@ -160,6 +162,10 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 		"This Work's credit budget is used up. An owner can raise the budget on the Work Item, its project, case or objective.",
 	model_route_unavailable:
 		"The organization's model route could not serve this request. An organization owner can review its model route settings.",
+	provider_key_unavailable:
+		"The organization's own provider key could not be used. An organization owner can test or replace it on Settings > Providers.",
+	provider_spend_limit_reached:
+		"The organization's own provider key reached its monthly spend limit. An organization owner can raise or remove the limit on Settings > Providers.",
 };
 
 /** Shared by turn notices and the billing console; the code identifies the exact gate. */
@@ -213,6 +219,18 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			tenantPaid: z.literal(true).optional(),
 			/** The model-route policy revision this admission pinned. */
 			modelRouteRevisionId: z.string().optional(),
+			/**
+			 * The organization's own API key provider (Settings > Providers) that
+			 * pays this call. Its usage and monthly spend limit count against it.
+			 */
+			providerKeyId: z.string().min(1).max(80).optional(),
+			/** Service-only AWS credentials of that provider; never recorded. */
+			providerAwsCredentials: z
+				.strictObject({
+					accessKeyId: z.string().min(16).max(128),
+					secretAccessKey: z.string().min(16).max(256),
+				})
+				.optional(),
 		}),
 		z.object({
 			allowed: z.literal(false),
@@ -223,11 +241,13 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 	])
 	.superRefine((decision, ctx) => {
 		if (!decision.allowed) return;
+		const aws = Boolean(decision.providerAwsCredentials);
 		if (
-			Boolean(decision.providerApiKey) !==
+			(Boolean(decision.providerApiKey) || aws) !==
 				Boolean(decision.providerExecution) ||
+			(decision.providerApiKey && aws) ||
 			(decision.providerExecution &&
-				!["azure-openai", "tenant"].includes(
+				!(aws ? ["aws-bedrock"] : ["azure-openai", "tenant"]).includes(
 					decision.providerExecution.provider,
 				))
 		)
@@ -236,10 +256,19 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 				message:
 					"A regional or tenant credential requires its exact supported provider execution identity",
 			});
-		if (decision.tenantPaid && !decision.modelRouteRevisionId)
+		if (aws && !decision.providerKeyId)
 			ctx.addIssue({
 				code: "custom",
-				message: "A tenant-paid admission records its model-route revision",
+				message: "Provider credentials name the provider that pays the call",
+			});
+		if (
+			decision.tenantPaid &&
+			!decision.modelRouteRevisionId === !decision.providerKeyId
+		)
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"A tenant-paid admission records its model-route revision or its provider key",
 			});
 		const managed = decision.settlementMode === "managed";
 		const financial =

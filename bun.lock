@@ -66,6 +66,7 @@
         "@types/node": "catalog:",
         "agents": "catalog:",
         "ai": "catalog:",
+        "aws4fetch": "1.0.20",
         "hono": "catalog:",
         "isomorphic-git": "catalog:",
         "jsonc-parser": "3.3.1",
@@ -1108,6 +1109,7 @@
         "@ai-sdk/amazon-bedrock": "5.0.155",
         "@ai-sdk/anthropic": "4.0.115",
         "@tedix/api-contract": "workspace:*",
+        "aws4fetch": "1.0.20",
       },
       "devDependencies": {
         "@cloudflare/workers-types": "catalog:",

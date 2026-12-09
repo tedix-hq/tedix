@@ -1,0 +1,269 @@
+import { AwsV4Signer } from "aws4fetch";
+import { bedrockExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import type {
+	RunnerProviderApiKey,
+	testProviderKeyResultSchema,
+} from "@tedix/api-contract/schemas/runner-policy";
+import { parseAwsKeySecret } from "@tedix/api-contract/utils/runner-providers";
+import { signBedrockOwnKey } from "@tedix/workers-ai/bedrock";
+import {
+	resolveAiGatewayTransport,
+	type AiGatewayProvider,
+	type AiGatewayTransportEnv,
+} from "@tedix/workers-ai/gateway-transport";
+import type { z } from "zod";
+
+export type ProviderKeyTestResult = z.infer<typeof testProviderKeyResultSchema>;
+
+const TEST_TIMEOUT_MS = 20_000;
+const PROMPT = "Reply with the single word OK.";
+
+/** Small models used when the admin names none. */
+const DEFAULT_MODELS: Record<RunnerProviderApiKey["vendor"], string> = {
+	anthropic: "claude-haiku-4-5",
+	openai: "gpt-4o-mini",
+	"azure-openai": "",
+	"aws-bedrock": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+	"workers-ai": "@cf/meta/llama-3.1-8b-instruct-fast",
+};
+
+/** Never echo the key, even when a vendor reflects its request. */
+function scrub(text: string, secrets: string[]) {
+	let clean = text;
+	for (const secret of secrets)
+		if (secret.length >= 8) clean = clean.split(secret).join("[key]");
+	return clean.replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+async function failure(response: Response, secrets: string[]) {
+	const detail = await response.text().catch(() => "");
+	return scrub(
+		`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
+		secrets,
+	);
+}
+
+/** The AWS account that owns a key (STS GetCallerIdentity, signed with the key). */
+async function awsAccount(
+	key: { accessKeyId: string; secretAccessKey: string },
+	region: string,
+	fetchImpl: typeof fetch,
+) {
+	const body = "Action=GetCallerIdentity&Version=2011-06-15";
+	const signed = await new AwsV4Signer({
+		url: `https://sts.${region}.amazonaws.com/`,
+		method: "POST",
+		headers: { "content-type": "application/x-www-form-urlencoded" },
+		body,
+		...key,
+		region,
+		service: "sts",
+	}).sign();
+	const response = await fetchImpl(signed.url, {
+		method: "POST",
+		headers: signed.headers,
+		body,
+		signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+	});
+	const text = await response.text();
+	const account = /<Account>(\d{12})<\/Account>/.exec(text)?.[1];
+	if (!response.ok || !account)
+		throw new Error(
+			`AWS did not accept the key: ${response.status} ${/<Message>([^<]*)<\/Message>/.exec(text)?.[1] ?? response.statusText}`,
+		);
+	return account;
+}
+
+/**
+ * Send one short call with an organization's own key and report whether the
+ * vendor answered. Calls go through Tedix's AI Gateway, where a key sent with
+ * the request replaces the gateway's stored one; a Workers AI token calls its
+ * own Cloudflare account. A Bedrock key also reports its AWS account, which
+ * admission needs to run calls in that account.
+ */
+export async function testProviderKey(input: {
+	env: AiGatewayTransportEnv & { AI_GATEWAY_LLM_ID?: string };
+	organizationId: string;
+	apiKey: RunnerProviderApiKey;
+	secret: string;
+	model?: string;
+	fetchImpl?: typeof fetch;
+}): Promise<ProviderKeyTestResult> {
+	const { apiKey, secret } = input;
+	const fetchImpl = input.fetchImpl ?? fetch;
+	const model =
+		input.model ??
+		(apiKey.vendor === "azure-openai"
+			? (apiKey.deployment ?? "")
+			: DEFAULT_MODELS[apiKey.vendor]);
+	const startedAt = Date.now();
+	const done = (
+		result: Omit<ProviderKeyTestResult, "latencyMs" | "model">,
+	) => ({
+		model,
+		latencyMs: Date.now() - startedAt,
+		...result,
+	});
+	const aws =
+		apiKey.vendor === "aws-bedrock" ? parseAwsKeySecret(secret) : null;
+	const secrets = aws ? [aws.accessKeyId, aws.secretAccessKey] : [secret];
+	try {
+		if (apiKey.vendor === "workers-ai") {
+			const response = await fetchImpl(
+				`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(apiKey.accountId ?? "")}/ai/run/${model}`,
+				{
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${secret}`,
+						"content-type": "application/json",
+					},
+					body: JSON.stringify({
+						messages: [{ role: "user", content: PROMPT }],
+						max_tokens: 8,
+					}),
+					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+				},
+			);
+			return response.ok
+				? done({ ok: true })
+				: done({ ok: false, error: await failure(response, secrets) });
+		}
+		const segment: AiGatewayProvider = apiKey.vendor;
+		const transport = resolveAiGatewayTransport(
+			input.env,
+			input.env.AI_GATEWAY_LLM_ID ?? "",
+			segment,
+		);
+		if (!transport)
+			return done({ ok: false, error: "Tedix's AI Gateway is not configured" });
+		const metadata = JSON.stringify({
+			orgId: input.organizationId,
+			source: "provider-key-test",
+		});
+		const gatewayHeaders = {
+			"cf-aig-authorization": `Bearer ${transport.authorization}`,
+			"cf-aig-metadata": metadata,
+			"cf-aig-skip-cache": "true",
+		};
+		let request: { url: string; headers: HeadersInit; body: string };
+		let accountId: string | undefined;
+		if (apiKey.vendor === "aws-bedrock") {
+			if (!aws)
+				return done({
+					ok: false,
+					error: "Enter both the access key id and the secret access key",
+				});
+			const region = apiKey.region ?? "us-east-1";
+			accountId = await awsAccount(aws, region, fetchImpl);
+			const execution = bedrockExecutionIdentity({
+				account: accountId,
+				region,
+				model,
+				gatewayAccountId: input.env.AI_GATEWAY_ACCOUNT_ID ?? "gateway",
+				gatewayId: input.env.AI_GATEWAY_LLM_ID ?? "gateway",
+				transportKind: transport.kind,
+			});
+			const messages = execution.apiKind === "bedrock-messages";
+			const body = JSON.stringify(
+				messages
+					? {
+							model,
+							max_tokens: 8,
+							messages: [{ role: "user", content: PROMPT }],
+						}
+					: {
+							messages: [{ role: "user", content: [{ text: PROMPT }] }],
+							inferenceConfig: { maxTokens: 8 },
+						},
+			);
+			const signed = await signBedrockOwnKey({
+				providerRoot: transport.providerRoot,
+				suffix: messages
+					? "/messages"
+					: `/model/${encodeURIComponent(model)}/converse`,
+				messages,
+				body,
+				contentType: "application/json",
+				key: { ...aws, execution },
+			});
+			const headers = new Headers(signed.headers);
+			for (const [name, value] of Object.entries(gatewayHeaders))
+				headers.set(name, value);
+			if (messages) headers.set("anthropic-version", "2023-06-01");
+			request = { url: signed.url, headers, body };
+		} else if (apiKey.vendor === "anthropic") {
+			request = {
+				url: `${transport.providerRoot}/v1/messages`,
+				headers: {
+					...gatewayHeaders,
+					"x-api-key": secret,
+					"anthropic-version": "2023-06-01",
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({
+					model,
+					max_tokens: 8,
+					messages: [{ role: "user", content: PROMPT }],
+				}),
+			};
+		} else if (apiKey.vendor === "openai") {
+			request = {
+				url: `${transport.providerRoot}/chat/completions`,
+				headers: {
+					...gatewayHeaders,
+					authorization: `Bearer ${secret}`,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({
+					model,
+					max_completion_tokens: 16,
+					messages: [{ role: "user", content: PROMPT }],
+				}),
+			};
+		} else {
+			const resource = /^https:\/\/([a-z0-9-]+)\.openai\.azure\.com/i.exec(
+				apiKey.endpoint ?? "",
+			)?.[1];
+			if (!resource)
+				return done({
+					ok: false,
+					error:
+						"Use the Azure OpenAI resource address, e.g. https://example.openai.azure.com",
+				});
+			request = {
+				url: `${transport.providerRoot}/${resource}/${encodeURIComponent(model)}/chat/completions?api-version=2024-10-21`,
+				headers: {
+					...gatewayHeaders,
+					"api-key": secret,
+					"content-type": "application/json",
+				},
+				body: JSON.stringify({
+					max_completion_tokens: 16,
+					messages: [{ role: "user", content: PROMPT }],
+				}),
+			};
+		}
+		const response = await transport.fetch(request.url, {
+			method: "POST",
+			headers: request.headers,
+			body: request.body,
+			redirect: "manual",
+			signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
+		});
+		return response.ok
+			? done({ ok: true, ...(accountId ? { accountId } : {}) })
+			: done({
+					ok: false,
+					error: await failure(response, secrets),
+					...(accountId ? { accountId } : {}),
+				});
+	} catch (error) {
+		return done({
+			ok: false,
+			error: scrub(
+				error instanceof Error ? error.message : String(error),
+				secrets,
+			),
+		});
+	}
+}

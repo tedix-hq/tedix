@@ -24,9 +24,9 @@ export const SETTINGS_PAGES = {
 			"Choose which AI providers and models your organization uses, and what to try when one is unavailable.",
 	},
 	models: {
-		label: "Models",
+		label: "Providers",
 		description:
-			"Choose which coding providers and models your organization offers, and what each is good at.",
+			"Choose which providers and models your organization uses for chat and coding, add your own keys, and set spend limits.",
 	},
 	"connected-agents": {
 		label: "Connected agents",

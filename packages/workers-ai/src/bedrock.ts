@@ -1,8 +1,10 @@
 import { createAmazonBedrock } from "@ai-sdk/amazon-bedrock";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
+import { AwsV4Signer } from "aws4fetch";
 import {
 	bedrockExecutionIdentity,
+	bedrockExecutionRegion,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -27,6 +29,56 @@ export function bedrockGatewayRoute(env: BedrockEnv, model: string) {
 	return { transport, execution, messages, baseURL };
 }
 
+/** The organization's own AWS key and the execution admission chose for it. */
+export interface BedrockOwnKey {
+	accessKeyId: string;
+	secretAccessKey: string;
+	/** Admitted identity in the key's own AWS account and region. */
+	execution: ProviderExecutionIdentity;
+}
+
+/**
+ * Sign a Bedrock request with the organization's own AWS key, against the
+ * AWS origin the gateway forwards to, and return the gateway URL in the
+ * key's region. AI Gateway sends request-signed credentials instead of the
+ * gateway's stored key. Only host and date are signed, so the headers the
+ * gateway adds or removes do not break the signature.
+ * https://developers.cloudflare.com/ai-gateway/usage/providers/bedrock/
+ */
+export async function signBedrockOwnKey(input: {
+	providerRoot: string;
+	/** Path after the region-specific base, e.g. `/model/<id>/converse`. */
+	suffix: string;
+	messages: boolean;
+	body: string;
+	contentType: string;
+	key: BedrockOwnKey;
+}): Promise<{ url: string; headers: Headers }> {
+	const execution = input.key.execution;
+	const region = bedrockExecutionRegion(execution);
+	if (
+		execution.provider !== "aws-bedrock" ||
+		!region ||
+		(execution.apiKind === "bedrock-messages") !== input.messages
+	)
+		throw new Error("Bedrock key does not match its admitted execution");
+	const path = input.messages ? `/anthropic/v1${input.suffix}` : input.suffix;
+	const signed = await new AwsV4Signer({
+		url: `${execution.providerOrigin}${path}`,
+		method: "POST",
+		headers: { "content-type": input.contentType },
+		body: input.body,
+		accessKeyId: input.key.accessKeyId,
+		secretAccessKey: input.key.secretAccessKey,
+		region,
+		service: input.messages ? "bedrock-mantle" : "bedrock",
+	}).sign();
+	return {
+		url: `${input.providerRoot}/${input.messages ? `bedrock-mantle/${region}` : `bedrock-runtime/${region}`}${path}`,
+		headers: signed.headers,
+	};
+}
+
 export function bedrockGatewayModel(
 	route: NonNullable<ReturnType<typeof bedrockGatewayRoute>>,
 	authorize: (input: {
@@ -37,6 +89,8 @@ export function bedrockGatewayModel(
 		metadata: string;
 		signal?: AbortSignal;
 		beforeDispatch?: ProviderBeforeDispatch;
+		/** Present when the organization's own key pays this call. */
+		ownKey?: BedrockOwnKey | null;
 	}>,
 ) {
 	const { messages, baseURL, execution, transport } = route;
@@ -72,13 +126,26 @@ export function bedrockGatewayModel(
 		headers.delete("authorization");
 		headers.delete("x-api-key");
 		headers.delete("api-key");
+		let target = url;
+		if (admitted.ownKey) {
+			const own = await signBedrockOwnKey({
+				providerRoot: transport.providerRoot,
+				suffix: url.slice(baseURL.length),
+				messages,
+				body,
+				contentType: headers.get("content-type") ?? "application/json",
+				key: admitted.ownKey,
+			});
+			target = own.url;
+			for (const [name, value] of own.headers) headers.set(name, value);
+		}
 		headers.set("cf-aig-authorization", `Bearer ${transport.authorization}`);
 		headers.set("cf-aig-metadata", admitted.metadata);
 		headers.set("cf-aig-collect-log", "true");
 		assertProviderDispatchReady(admitted.beforeDispatch);
 		const signal = admitted.signal ?? init.signal;
 		signal?.throwIfAborted();
-		return transport.fetch(url, {
+		return transport.fetch(target, {
 			...init,
 			headers,
 			signal,

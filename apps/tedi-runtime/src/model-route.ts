@@ -147,6 +147,10 @@ export function modelForRoute(
 					metadata: aigMetadataHeader(admitted.attribution)!,
 					signal,
 					beforeDispatch: admitted.beforeDispatch,
+					ownKey: admitted.awsCredentials && {
+						...admitted.awsCredentials,
+						execution: admitted.execution,
+					},
 				};
 			},
 		);

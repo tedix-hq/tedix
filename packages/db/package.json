@@ -476,6 +476,7 @@
 		"./queries/tools": "./src/queries/tools.ts",
 		"./queries/usage-ledger": "./src/queries/usage-ledger.ts",
 		"./queries/billing/spending": "./src/queries/billing/spending.ts",
+		"./queries/billing/provider-key-spend": "./src/queries/billing/provider-key-spend.ts",
 		"./queries/billing/active-agents": "./src/queries/billing/active-agents.ts",
 		"./queries/billing/inference-admission": "./src/queries/billing/inference-admission.ts",
 		"./queries/billing/inference-policies": "./src/queries/billing/inference-policies.ts",

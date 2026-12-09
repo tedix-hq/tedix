@@ -22,6 +22,18 @@ export function kernelRegionalExecution(context: KernelGatewayContext) {
 	return providerCredentials.get(context)?.execution;
 }
 const providerRates = new WeakMap<KernelGatewayContext, AdmittedProviderRate>();
+const providerKeys = new WeakMap<
+	KernelGatewayContext,
+	{
+		accessKeyId: string;
+		secretAccessKey: string;
+		execution: ProviderExecutionIdentity;
+	}
+>();
+/** The organization's own AWS key admission chose for this Bedrock send. */
+export function kernelBedrockOwnKey(context: KernelGatewayContext) {
+	return providerKeys.get(context) ?? null;
+}
 /** The governed rate admission resolved for this send, for `cf-aig-custom-cost`. */
 export function kernelProviderRate(context: KernelGatewayContext) {
 	return providerRates.get(context);
@@ -207,6 +219,11 @@ export async function reserveKernelBilling(
 		billingReservationId: decision.reservationId ?? undefined,
 	};
 	if (decision.providerRate) providerRates.set(result, decision.providerRate);
+	if (decision.providerAwsCredentials && decision.providerExecution)
+		providerKeys.set(result, {
+			...decision.providerAwsCredentials,
+			execution: decision.providerExecution,
+		});
 	if (decision.providerApiKey)
 		providerCredentials.set(result, {
 			apiKey: decision.providerApiKey,

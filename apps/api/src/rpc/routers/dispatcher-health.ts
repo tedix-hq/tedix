@@ -2,6 +2,13 @@ import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGateway } from "../../services/gateway-probe";
+import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
+import {
+	providerKeySpendMonthStart,
+	sumProviderKeySpend,
+} from "@tedix/db/queries/billing/provider-key-spend";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
@@ -202,6 +209,71 @@ const testRunnerGateway = os.testRunnerGateway
 			secret.encryptedValue,
 		);
 		return probeGateway({ baseUrl, apiKey, model: input.model });
+	});
+
+const testProviderKey = os.testProviderKey
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId } = await requireOwner(context);
+		const secretRef = input.apiKey.secretRef;
+		const secret = await getOrgSecret(context.db, organizationId, secretRef);
+		const masterKey = context.env.SECRETS_MASTER_KEY;
+		if (!secret || !masterKey)
+			throw baseErrorConstructors.NOT_FOUND({
+				message: `Save the key first: the organization secret ${secretRef} does not exist`,
+			});
+		// A Bedrock key is tested on the Bedrock model chat runs on it.
+		const model =
+			input.model ??
+			(input.apiKey.vendor === "aws-bedrock"
+				? (
+						await getPublishedModelCatalog(context.db).catch(() => null)
+					)?.entries.find((entry) => entry.provider === "aws-bedrock")?.modelId
+				: undefined);
+		return runProviderKeyTest({
+			env: context.env,
+			organizationId,
+			apiKey: input.apiKey,
+			secret: await decryptSecret(
+				masterKey,
+				organizationId,
+				secret.encryptedValue,
+			),
+			model,
+		});
+	});
+
+const getProviderKeySpend = os.getProviderKeySpend
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context }) => {
+		const organizationId = requireOrgId(context);
+		const since = providerKeySpendMonthStart();
+		const providers = await getOrganizationProviders(
+			context.db,
+			organizationId,
+		);
+		// Bedrock keys run in their own AWS account, which attributes their calls.
+		const keyed = Object.entries(providers).flatMap(([providerId, provider]) =>
+			provider.kind === "api_key" &&
+			provider.apiKey?.vendor === "aws-bedrock" &&
+			provider.apiKey.accountId
+				? [{ providerId, accountId: provider.apiKey.accountId }]
+				: [],
+		);
+		return {
+			since,
+			providers: await Promise.all(
+				keyed.map(async ({ providerId, accountId }) => ({
+					providerId,
+					...(await sumProviderKeySpend(context.db, {
+						organizationId,
+						provider: "aws-bedrock",
+						providerResource: accountId,
+						since,
+					})),
+				})),
+			),
+		};
 	});
 
 export const listDispatcherHealthProcedure = os.list
@@ -479,4 +551,6 @@ export const dispatcherHealthContractRouter = os.router({
 	listRunnerPolicyRevisions: policyHistory,
 	setRunnerPolicy,
 	testRunnerGateway,
+	testProviderKey,
+	getProviderKeySpend,
 });

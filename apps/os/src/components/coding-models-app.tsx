@@ -12,8 +12,11 @@ import {
 	formatModelsDevPrice,
 	modelsDevProviderFor,
 } from "@tedix/api-contract/utils/models-dev";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
-import { useState } from "react";
+import {
+	effectiveProviders,
+	providerKeySecretName,
+} from "@tedix/api-contract/utils/runner-providers";
+import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
@@ -38,7 +41,17 @@ import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
-import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { formatUsd } from "@/lib/format";
+import {
+	dispatcherHealthQueryOptions,
+	operationalContextQueryOptions,
+	osQuery,
+} from "@/lib/os-query-options";
+import {
+	ProviderKeyDialog,
+	type ProviderKeySettings,
+	type ProviderKeyTest,
+} from "@/components/provider-key-dialog";
 import {
 	addCustomModel,
 	addProvider,
@@ -46,11 +59,14 @@ import {
 	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
+	removeProvider,
 	reportedLocalProvider,
 	resolveProviderSummaries,
 	setModelGoodAt,
 	setModelHidden,
 	setProviderEnabled,
+	setProviderKey,
+	setProviderSpendLimit,
 } from "@/lib/runner-policy";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 
@@ -82,6 +98,22 @@ export function CodingModelsApp() {
 	const policy = current?.policy ?? policyQuery.data?.inherited;
 	const [message, setMessage] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
+	const [keyDialog, setKeyDialog] = useState<{
+		replacing?: ProviderKeySettings;
+	} | null>(null);
+	const organizationId = useQuery(operationalContextQueryOptions()).data
+		?.organization?.id;
+	// Only owners and admins may read secret hints; others see no hint.
+	const secretsQuery = useQuery({
+		...osQuery.secrets.list.queryOptions({
+			input: { organizationId: organizationId ?? "" },
+		}),
+		enabled: canEdit && Boolean(organizationId),
+		retry: false,
+	});
+	const spendQuery = useQuery(
+		osQuery.dispatcherHealth.getProviderKeySpend.queryOptions({ input: {} }),
+	);
 
 	const save = useMutation({
 		mutationFn: (input: {
@@ -152,6 +184,49 @@ export function CodingModelsApp() {
 			setMessage(error instanceof Error ? error.message : String(error));
 		}
 	};
+	const secrets = secretsQuery.data?.data ?? [];
+	const refreshSecrets = () =>
+		queryClient.invalidateQueries({
+			queryKey: osQuery.secrets.list.key(),
+		});
+	/** Store the key, test it live, then save the provider (off when the test fails). */
+	const saveKey = async (input: {
+		settings: ProviderKeySettings;
+		secret: string;
+	}): Promise<ProviderKeyTest> => {
+		if (!organizationId) throw new Error("The organization is still loading.");
+		const secretRef = providerKeySecretName(input.settings.vendor);
+		await osApi.secrets.set({
+			organizationId,
+			name: secretRef,
+			value: input.secret,
+		});
+		await refreshSecrets();
+		const apiKey = { ...input.settings, secretRef };
+		const test = await osApi.dispatcherHealth.testProviderKey({ apiKey });
+		await save.mutateAsync({
+			previous: policy,
+			policy: setProviderKey(policy, {
+				apiKey: test.accountId
+					? { ...apiKey, accountId: test.accountId }
+					: apiKey,
+				enabled: test.ok,
+			}).policy,
+		});
+		return test;
+	};
+	/** Remove the provider first, so no call reads a key that is being deleted. */
+	const removeKey = async (id: string, secretRef: string) => {
+		if (!organizationId) return;
+		await save.mutateAsync({
+			previous: policy,
+			policy: removeProvider(policy, id),
+		});
+		const secret = secrets.find((s) => s.name === secretRef);
+		if (secret)
+			await osApi.secrets.delete({ organizationId, secretId: secret.id });
+		await refreshSecrets();
+	};
 
 	return (
 		<ListLayout
@@ -163,10 +238,20 @@ export function CodingModelsApp() {
 						{current ? `Revision #${current.revision}.` : "Not customized yet."}
 					</Text>
 					{canEdit && (
-						<Button size="sm" onClick={() => setAdding(true)}>
-							<Plus size={14} />
-							Add provider
-						</Button>
+						<div className="flex items-center gap-2">
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => setKeyDialog({})}
+							>
+								<Plus size={14} />
+								Your key
+							</Button>
+							<Button size="sm" onClick={() => setAdding(true)}>
+								<Plus size={14} />
+								Add provider
+							</Button>
+						</div>
 					)}
 				</>
 			}
@@ -198,8 +283,48 @@ export function CodingModelsApp() {
 						commit(() => setModelGoodAt(policy, id, slug, line))
 					}
 					onAddModel={(slug) => commit(() => addCustomModel(policy, id, slug))}
+					keyPanel={
+						provider.kind === "api_key" && provider.apiKey ? (
+							<ProviderKeyPanel
+								provider={provider}
+								hint={
+									secrets.find((s) => s.name === provider.apiKey?.secretRef)
+										?.hint ?? null
+								}
+								spend={spendQuery.data?.providers.find(
+									(p) => p.providerId === id,
+								)}
+								canEdit={canEdit}
+								busy={save.isPending}
+								onReplace={() => {
+									const { secretRef: _ref, ...settings } = provider.apiKey!;
+									setKeyDialog({ replacing: settings });
+								}}
+								onRemove={() =>
+									removeKey(id, provider.apiKey!.secretRef).catch((error) =>
+										setMessage(
+											error instanceof Error ? error.message : String(error),
+										),
+									)
+								}
+								onLimit={(limit) =>
+									commit(() => setProviderSpendLimit(policy, id, limit))
+								}
+							/>
+						) : null
+					}
 				/>
 			))}
+			{keyDialog && (
+				<ProviderKeyDialog
+					open
+					replacing={keyDialog.replacing}
+					onOpenChange={(open) => {
+						if (!open) setKeyDialog(null);
+					}}
+					onSave={saveKey}
+				/>
+			)}
 			<AddProviderDialog
 				open={adding}
 				onOpenChange={setAdding}
@@ -222,9 +347,12 @@ function ProviderCard({
 	onHidden,
 	onGoodAt,
 	onAddModel,
+	keyPanel,
 }: {
 	id: string;
 	provider: RunnerProvider;
+	/** Key, usage and spend limit of an own-key provider. */
+	keyPanel?: ReactNode;
 	live: ProviderSummary | undefined;
 	/** models.dev models of this provider's vendor. */
 	catalog: ModelsDevModel[];
@@ -298,6 +426,7 @@ function ProviderCard({
 					/>
 				</div>
 			</div>
+			{keyPanel}
 			{open && (
 				<div className="grid gap-3 border-t border-kumo-hairline pt-3">
 					{(provider.kind === "subscription" || provider.kind === "local") && (
@@ -396,6 +525,97 @@ function ProviderCard({
 }
 
 const MODELS_SHOWN = 25;
+
+/** An own-key provider's key hint, this month's spend and its spend limit. */
+function ProviderKeyPanel({
+	provider,
+	hint,
+	spend,
+	canEdit,
+	busy,
+	onReplace,
+	onRemove,
+	onLimit,
+}: {
+	provider: RunnerProvider;
+	hint: string | null;
+	spend: { costUsd: number; calls: number } | undefined;
+	canEdit: boolean;
+	busy: boolean;
+	onReplace: () => void;
+	onRemove: () => void;
+	onLimit: (limitUsd: number | null) => void;
+}) {
+	const saved = provider.monthlySpendLimitUsd;
+	const [limit, setLimit] = useState(saved === undefined ? "" : String(saved));
+	const [confirmRemove, setConfirmRemove] = useState(false);
+	const parsed = limit.trim() === "" ? null : Number(limit);
+	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
+	const changed = (parsed ?? undefined) !== saved;
+	const key = provider.apiKey!;
+	return (
+		<div className="grid gap-2 border-t border-kumo-hairline pt-3">
+			<Text role="caption">
+				Key {hint ?? "hidden"}
+				{key.region ? ` · ${key.region}` : ""}
+				{key.accountId ? ` · account ${key.accountId}` : ""}
+				{key.deployment ? ` · ${key.deployment}` : ""}
+			</Text>
+			<Text role="caption" tone="secondary">
+				{spend
+					? `This month: ${formatUsd(spend.costUsd)} across ${spend.calls} ${spend.calls === 1 ? "call" : "calls"}`
+					: key.vendor === "aws-bedrock"
+						? "This month: no calls yet"
+						: "Usage shows here once chat routes through this key"}
+				{saved !== undefined ? ` · limit ${formatUsd(saved)} a month` : ""}
+				{" · updates about every 15 minutes"}
+			</Text>
+			{canEdit && (
+				<div className="flex flex-wrap items-center gap-2">
+					<Input
+						size="sm"
+						className="w-40"
+						inputMode="decimal"
+						aria-label={`Monthly spend limit for ${provider.name} in US dollars`}
+						placeholder="No spend limit"
+						value={limit}
+						onChange={(event) => setLimit(event.target.value)}
+					/>
+					{changed && (
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={busy || !valid}
+							onClick={() => onLimit(parsed)}
+						>
+							{parsed === null ? "Remove limit" : "Save limit"}
+						</Button>
+					)}
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy}
+						onClick={onReplace}
+					>
+						Replace key
+					</Button>
+					<Button
+						size="sm"
+						variant={confirmRemove ? "destructive" : "ghost"}
+						disabled={busy}
+						onClick={() => {
+							if (!confirmRemove) return setConfirmRemove(true);
+							setConfirmRemove(false);
+							onRemove();
+						}}
+					>
+						{confirmRemove ? "Remove provider and key" : "Remove"}
+					</Button>
+				</div>
+			)}
+		</div>
+	);
+}
 
 /** The organization secret a provider reads, by name only; never its value. */
 function providerSecret(provider: RunnerProvider) {

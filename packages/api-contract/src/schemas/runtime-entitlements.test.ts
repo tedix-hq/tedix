@@ -124,3 +124,42 @@ it("never admits a regional key without its regional execution identity", () => 
 		}).success,
 	).toBe(false);
 });
+
+it("admits an own Bedrock key only with its Bedrock execution and provider", () => {
+	const bedrock = {
+		provider: "aws-bedrock",
+		requestModel: "us.anthropic.claude-sonnet-4-6",
+		gatewayAccountId: "account",
+		gatewayId: "gateway",
+		transportKind: "gateway-https",
+		apiKind: "bedrock-converse",
+		providerResource: "222222222222",
+		providerOrigin: "https://bedrock-runtime.us-east-1.amazonaws.com",
+		deployment: "us.anthropic.claude-sonnet-4-6",
+	};
+	const admitted = {
+		allowed: true,
+		settlementMode: "external",
+		attributionVersion: 3,
+		executionId: "11111111-1111-4111-8111-111111111111",
+		sendBefore: "2099-01-01T00:00:00.000Z",
+		reservationId: null,
+		expiresAt: null,
+		estimatedCredits: null,
+		tenantPaid: true,
+		providerKeyId: "key/aws-bedrock",
+		providerExecution: bedrock,
+		providerAwsCredentials: {
+			accessKeyId: "TESTKEYID0000000001",
+			secretAccessKey: "secretsecretsecretsecret",
+		},
+	};
+	const parse = (value: object) =>
+		AuthorizeRuntimeInferenceResponseSchema.safeParse(value).success;
+	expect(parse(admitted)).toBe(true);
+	expect(parse({ ...admitted, providerKeyId: undefined })).toBe(false);
+	expect(parse({ ...admitted, providerExecution: request.execution })).toBe(
+		false,
+	);
+	expect(parse({ ...admitted, providerApiKey: "fictional-key" })).toBe(false);
+});

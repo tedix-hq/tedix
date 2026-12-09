@@ -44,6 +44,7 @@ import {
 	tenantModelRouteHops,
 } from "@tedix/api-contract/schemas/model-route";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { admitProviderKey } from "./provider-key-admission";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	safeErrorClassification,
@@ -255,6 +256,21 @@ export async function authorizeRuntimeInference(
 					});
 		if (residency)
 			identity = freezeProviderExecutionIdentity(residency.member.execution);
+		enterPhase("provider_key");
+		const providerKey = residency
+			? null
+			: await admitProviderKey({
+					db: residencyDb,
+					masterKey: input.env.SECRETS_MASTER_KEY,
+					organizationId: input.request.organizationId,
+					identity,
+					now,
+				});
+		if (providerKey?.kind === "denied") return providerKey.response;
+		const ownKey = providerKey?.kind === "key" ? providerKey : null;
+		if (ownKey) identity = freezeProviderExecutionIdentity(ownKey.identity);
+		// The organization's own key or model route pays upstream: no credits move.
+		const tenantPaid = tenantRouteRevisionId !== null || ownKey !== null;
 		// AI Gateway prices Azure from Cloudflare's public list; senders override it
 		// with this governed rate. The estimated input picks the context band.
 		const rateRead =
@@ -308,11 +324,9 @@ export async function authorizeRuntimeInference(
 			workItemId: input.request.workItemId,
 			traceId: input.request.traceId ?? null,
 			idempotencyKey: input.request.idempotencyKey,
-			settlementMode: tenantRouteRevisionId !== null ? "external" : mode,
+			settlementMode: tenantPaid ? "external" : mode,
 			billingReservationId:
-				mode === "managed" && tenantRouteRevisionId === null
-					? crypto.randomUUID()
-					: null,
+				mode === "managed" && !tenantPaid ? crypto.randomUUID() : null,
 			deploymentScope: providerDeploymentScope(identity),
 			authorizedAt: new Date(now).toISOString(),
 			sendBefore: new Date(sendBefore).toISOString(),
@@ -371,22 +385,19 @@ export async function authorizeRuntimeInference(
 		enterPhase("budget_admission");
 		const decision = await authorizeRuntimeBudget({
 			...input,
-			tenantPaid: tenantRouteRevisionId !== null,
+			tenantPaid,
 			request: {
 				...budget,
 				provider: identity.provider,
 				model: identity.requestModel,
 			},
-			execution:
-				mode === "managed" && tenantRouteRevisionId === null
-					? execution
-					: undefined,
+			execution: mode === "managed" && !tenantPaid ? execution : undefined,
 			executionGuard: prepared?.guard,
 			executionPersisted: Boolean(existing),
 			workItemId: input.request.workItemId ?? null,
 		});
 		if (!decision.allowed) return decision;
-		if (!existing && (mode !== "managed" || tenantRouteRevisionId !== null)) {
+		if (!existing && (mode !== "managed" || tenantPaid)) {
 			enterPhase("unmanaged_insert");
 			await buildProviderExecutionInsertStatement(
 				input.db,
@@ -471,6 +482,14 @@ export async function authorizeRuntimeInference(
 						providerExecution: identity,
 						tenantPaid: true as const,
 						modelRouteRevisionId: tenantRouteRevisionId,
+					}
+				: {}),
+			...(ownKey
+				? {
+						providerAwsCredentials: ownKey.awsCredentials,
+						providerExecution: identity,
+						tenantPaid: true as const,
+						providerKeyId: ownKey.providerKeyId,
 					}
 				: {}),
 			...(rate?.status === "resolved"

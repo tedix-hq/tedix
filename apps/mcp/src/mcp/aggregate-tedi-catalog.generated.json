@@ -9030,8 +9030,7 @@
 												},
 												"region": {
 													"type": "string",
-													"minLength": 1,
-													"maxLength": 60
+													"pattern": "^[a-z]{2}(?:-[a-z]+)+-\\d+$"
 												},
 												"endpoint": {
 													"type": "string",
@@ -9042,6 +9041,10 @@
 													"type": "string",
 													"minLength": 1,
 													"maxLength": 200
+												},
+												"accountId": {
+													"type": "string",
+													"pattern": "^[A-Za-z0-9]{1,64}$"
 												},
 												"secretRef": {
 													"type": "string",

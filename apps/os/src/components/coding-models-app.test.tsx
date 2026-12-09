@@ -74,8 +74,18 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("@/lib/os-query-options", () => ({
 	dispatcherHealthQueryOptions: () => ({ queryKey: ["health"] }),
+	operationalContextQueryOptions: () => ({ queryKey: ["context"] }),
 	osQuery: {
+		secrets: {
+			list: {
+				queryOptions: () => ({ queryKey: ["secrets"] }),
+				key: () => ["secrets"],
+			},
+		},
 		dispatcherHealth: {
+			getProviderKeySpend: {
+				queryOptions: () => ({ queryKey: ["spend"] }),
+			},
 			getRunnerPolicy: {
 				queryOptions: () => ({ queryKey: ["policy"] }),
 				queryKey: () => ["policy"],

@@ -15,6 +15,9 @@ import {
 	setRunnerPolicyInputSchema,
 	testRunnerGatewayInputSchema,
 	testRunnerGatewayResultSchema,
+	testProviderKeyInputSchema,
+	testProviderKeyResultSchema,
+	providerKeySpendResultSchema,
 } from "../schemas/runner-policy";
 import * as z from "zod";
 import {
@@ -122,6 +125,26 @@ export const dispatcherHealthContract = oc
 			})
 			.input(testRunnerGatewayInputSchema)
 			.output(testRunnerGatewayResultSchema),
+		testProviderKey: oc
+			.route({
+				method: "POST",
+				path: "/runner-policy/test-provider-key",
+				summary: "Run one live test call with the organization's own model key",
+				description:
+					"Reads the key from the named organization secret and sends one short call to the vendor through Tedix's AI Gateway (Workers AI: the key's own account). A Bedrock key also reports its AWS account. The key is never returned.",
+			})
+			.input(testProviderKeyInputSchema)
+			.output(testProviderKeyResultSchema),
+		getProviderKeySpend: oc
+			.route({
+				method: "GET",
+				path: "/runner-policy/provider-key-spend",
+				summary: "This month's estimated spend of each own-key provider",
+				description:
+					"Sums the priced calls each own-key provider paid for since the first of the month (UTC), from the AI Gateway cost ledger. Ingestion runs about every 15 minutes.",
+			})
+			.input(z.object({}).strict())
+			.output(providerKeySpendResultSchema),
 		getRunnerRules: oc
 			.route({
 				method: "GET",

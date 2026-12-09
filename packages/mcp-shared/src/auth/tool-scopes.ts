@@ -620,6 +620,8 @@ const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
 	"list_runner_policy_revisions",
 	"set_runner_policy",
 	"test_runner_gateway",
+	"test_provider_key",
+	"get_provider_key_spend",
 	"heartbeat_work_attempt",
 	"list_dispatcher_health",
 	"list_work_attempts",

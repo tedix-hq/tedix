@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: async () =>
+	getPublishedModelCatalog: async () =>
 		modelCatalogConfig([
 			modelCatalogEntry("workers-ai/test"),
 			modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),

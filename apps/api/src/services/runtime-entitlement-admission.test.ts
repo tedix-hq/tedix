@@ -31,7 +31,7 @@ vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");
 	return {
-		getModelCatalogConfig: async () =>
+		getPublishedModelCatalog: async () =>
 			modelCatalogConfig([
 				modelCatalogEntry("azure-openai/custom"),
 				modelCatalogEntry("cloudflare/auto"),

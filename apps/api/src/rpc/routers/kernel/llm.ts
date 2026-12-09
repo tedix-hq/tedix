@@ -71,6 +71,7 @@ import {
 	applyKernelProviderCredential,
 	kernelProviderRate,
 	kernelRegionalExecution,
+	kernelBedrockOwnKey,
 } from "./billing-reservation";
 import {
 	type KernelGatewayContext,
@@ -905,7 +906,10 @@ function selectKernelModel(
 				throw new Error(
 					"Bedrock BYOK does not accept organization provider credentials",
 				);
-			return { metadata: JSON.stringify(kernelGatewayMetadata(admitted)) };
+			return {
+				metadata: JSON.stringify(kernelGatewayMetadata(admitted)),
+				ownKey: kernelBedrockOwnKey(admitted),
+			};
 		});
 		return {
 			modelRef: registered.ref,

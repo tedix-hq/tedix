@@ -712,19 +712,76 @@ const httpsUrlSchema = z
 	.max(500)
 	.refine((url) => url.startsWith("https://"), "Use an https address");
 
-export const RunnerProviderApiKeySchema = z.strictObject({
-	vendor: z.enum([
-		"anthropic",
-		"openai",
-		"azure-openai",
-		"aws-bedrock",
-		"workers-ai",
-	]),
-	region: z.string().trim().min(1).max(60).optional(),
-	endpoint: httpsUrlSchema.optional(),
-	deployment: z.string().trim().min(1).max(200).optional(),
-	secretRef: organizationSecretRefSchema,
-});
+export const ApiKeyVendorSchema = z.enum([
+	"anthropic",
+	"openai",
+	"azure-openai",
+	"aws-bedrock",
+	"workers-ai",
+]);
+export type ApiKeyVendor = z.infer<typeof ApiKeyVendorSchema>;
+
+/**
+ * An organization's own key with a model vendor. The key itself is an
+ * encrypted organization secret; an AWS secret holds
+ * `ACCESS_KEY_ID:SECRET_ACCESS_KEY`.
+ */
+export const RunnerProviderApiKeySchema = z
+	.strictObject({
+		vendor: ApiKeyVendorSchema,
+		/** AWS region of a Bedrock key. */
+		region: z
+			.string()
+			.trim()
+			.regex(
+				/^[a-z]{2}(?:-[a-z]+)+-\d+$/,
+				"Use an AWS region such as us-east-1",
+			)
+			.optional(),
+		/** Azure OpenAI resource address, e.g. https://example.openai.azure.com. */
+		endpoint: httpsUrlSchema.optional(),
+		/** Azure OpenAI deployment name. */
+		deployment: z.string().trim().min(1).max(200).optional(),
+		/**
+		 * Cloudflare account of a Workers AI token, or the AWS account a Bedrock
+		 * key belongs to (found by the key test).
+		 */
+		accountId: z
+			.string()
+			.trim()
+			.regex(/^[A-Za-z0-9]{1,64}$/)
+			.optional(),
+		secretRef: organizationSecretRefSchema,
+	})
+	.superRefine((key, ctx) => {
+		const need = (
+			field: "region" | "endpoint" | "deployment" | "accountId",
+		) => {
+			if (!key[field])
+				ctx.addIssue({
+					code: "custom",
+					path: [field],
+					message: `A ${key.vendor} key needs its ${field}`,
+				});
+		};
+		if (key.vendor === "aws-bedrock") need("region");
+		if (key.vendor === "azure-openai") {
+			need("endpoint");
+			need("deployment");
+		}
+		if (key.vendor === "workers-ai") need("accountId");
+		if (
+			key.vendor === "aws-bedrock" &&
+			key.accountId &&
+			!/^\d{12}$/.test(key.accountId)
+		)
+			ctx.addIssue({
+				code: "custom",
+				path: ["accountId"],
+				message: "An AWS account id has 12 digits",
+			});
+	});
+export type RunnerProviderApiKey = z.infer<typeof RunnerProviderApiKeySchema>;
 
 export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
 	z.strictObject({
@@ -1193,6 +1250,32 @@ export const testRunnerGatewayResultSchema = z.strictObject({
 		/** The gateway's own words, never the key. */
 		error: z.string().max(300).optional(),
 	}),
+});
+/** One live test call with an organization's own key, before it is saved as a provider. */
+export const testProviderKeyInputSchema = z.strictObject({
+	apiKey: RunnerProviderApiKeySchema,
+	/** Model to call; a small model of the vendor when omitted. */
+	model: z.string().trim().min(1).max(200).optional(),
+});
+export const testProviderKeyResultSchema = z.strictObject({
+	ok: z.boolean(),
+	model: z.string().nullable(),
+	latencyMs: z.number().int().nonnegative(),
+	/** The vendor's own words, never the key. */
+	error: z.string().max(300).optional(),
+	/** The AWS account a Bedrock key belongs to. */
+	accountId: z.string().max(64).optional(),
+});
+/** Estimated spend this month of each own-key provider whose usage Tedix can attribute. */
+export const providerKeySpendResultSchema = z.strictObject({
+	since: z.iso.datetime(),
+	providers: z.array(
+		z.strictObject({
+			providerId: z.string(),
+			costUsd: z.number().nonnegative(),
+			calls: z.number().int().nonnegative(),
+		}),
+	),
 });
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),

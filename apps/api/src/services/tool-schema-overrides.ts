@@ -933,6 +933,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"dispatcherHealth/listRunnerPolicyRevisions": "list_runner_policy_revisions",
 	"dispatcherHealth/setRunnerPolicy": "set_runner_policy",
 	"dispatcherHealth/testRunnerGateway": "test_runner_gateway",
+	"dispatcherHealth/testProviderKey": "test_provider_key",
+	"dispatcherHealth/getProviderKeySpend": "get_provider_key_spend",
 	"machines/list": "list_machines",
 	"machines/requestToolCall": "request_machine_tool",
 	"machines/readToolCall": "read_machine_tool_call",

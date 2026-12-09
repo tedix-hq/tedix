@@ -7,6 +7,7 @@ import {
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
 import {
 	platformRunnerPolicy,
+	type ApiKeyVendor,
 	type OrganizationRunnerPolicy,
 	type RunnerProvider,
 	type RunnerProviders,
@@ -216,4 +217,43 @@ export function catalogProviders(
 	catalog: { entries: readonly ModelCatalogEntry[] } | null | undefined,
 ): ReadonlySet<ModelProviderId> {
 	return new Set((catalog?.entries ?? []).map((entry) => entry.provider));
+}
+
+/** The provider id an organization's own key for a vendor is saved under. */
+export const providerKeyId = (vendor: ApiKeyVendor) => `key/${vendor}`;
+
+/** The organization secret that holds an organization's own key for a vendor. */
+export const providerKeySecretName = (vendor: ApiKeyVendor) =>
+	`PROVIDER_${vendor.toUpperCase().replace(/-/g, "_")}_KEY`;
+
+/**
+ * The enabled provider that pays a vendor's calls with the organization's own
+ * key. While one exists, every call to that vendor uses it instead of Tedix's
+ * account.
+ */
+export function providerKeyFor(
+	providers: RunnerProviders,
+	vendor: ApiKeyVendor,
+): { id: string; provider: RunnerProvider } | null {
+	const entry = Object.entries(providers).find(
+		([, provider]) =>
+			provider.enabled &&
+			provider.kind === "api_key" &&
+			provider.apiKey?.vendor === vendor,
+	);
+	return entry ? { id: entry[0], provider: entry[1] } : null;
+}
+
+/** An AWS key secret is `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. */
+export function parseAwsKeySecret(value: string) {
+	const separator = value.indexOf(":");
+	const accessKeyId = value.slice(0, separator).trim();
+	const secretAccessKey = value.slice(separator + 1).trim();
+	if (
+		separator < 1 ||
+		!/^[A-Z0-9]{16,128}$/.test(accessKeyId) ||
+		secretAccessKey.length < 16
+	)
+		return null;
+	return { accessKeyId, secretAccessKey };
 }

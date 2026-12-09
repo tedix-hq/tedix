@@ -4,17 +4,22 @@ import type {
 	ReportedProviderStatus,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import {
+	type ApiKeyVendor,
 	type LocalExecutor,
 	type OrganizationRunnerPolicy,
 	type RoutingTier,
 	type RunnerModelChoice,
 	type RunnerProvider,
+	type RunnerProviderApiKey,
 	type RunnerProviderKind,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 	runnerChoiceEffort,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import {
+	effectiveProviders,
+	providerKeyId,
+} from "@tedix/api-contract/utils/runner-providers";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [
 	"mechanical",
@@ -1101,6 +1106,70 @@ export function addProvider(
 	return { policy: result, id };
 }
 
+export const API_KEY_VENDOR_LABELS: Record<ApiKeyVendor, string> = {
+	"aws-bedrock": "Amazon Bedrock",
+	anthropic: "Anthropic",
+	openai: "OpenAI",
+	"azure-openai": "Azure OpenAI",
+	"workers-ai": "Cloudflare Workers AI",
+};
+
+/**
+ * Save an organization's own key for a vendor as its provider (one per
+ * vendor), keeping its models and spend limit when the key is replaced. A
+ * Bedrock key serves chat's Bedrock models; the others are kept for coding
+ * until chat can route through them.
+ */
+export function setProviderKey(
+	policy: OrganizationRunnerPolicy,
+	input: { apiKey: RunnerProviderApiKey; enabled: boolean },
+): { policy: OrganizationRunnerPolicy; id: string } {
+	const id = providerKeyId(input.apiKey.vendor);
+	const result = withProviders(policy, (providers) => {
+		const existing = providers[id];
+		providers[id] = {
+			name: `${API_KEY_VENDOR_LABELS[input.apiKey.vendor]} (your key)`,
+			kind: "api_key",
+			enabled: input.enabled,
+			billing: "Your own key: the vendor bills you, Tedix adds no fee",
+			...(existing?.monthlySpendLimitUsd
+				? { monthlySpendLimitUsd: existing.monthlySpendLimitUsd }
+				: {}),
+			apiKey: input.apiKey,
+			...(input.apiKey.vendor === "aws-bedrock"
+				? { chatProviders: ["aws-bedrock" as const] }
+				: {}),
+			efforts: [],
+			models: existing?.models ?? {},
+		};
+	});
+	return { policy: result, id };
+}
+
+/** Set or clear a provider's monthly spend limit in US dollars. */
+export function setProviderSpendLimit(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	limitUsd: number | null,
+) {
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (!provider) throw new Error("That provider no longer exists.");
+		const { monthlySpendLimitUsd: _old, ...rest } = provider;
+		providers[providerId] =
+			limitUsd === null ? rest : { ...rest, monthlySpendLimitUsd: limitUsd };
+	});
+}
+
+export function removeProvider(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+) {
+	return withProviders(policy, (providers) => {
+		delete providers[providerId];
+	});
+}
+
 export function setProviderEnabled(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
@@ -1189,12 +1258,22 @@ export function diffRunnerProviders(
 	const before = effectiveProviders(previous);
 	const after = effectiveProviders(next);
 	const lines: string[] = [];
+	for (const [id, provider] of Object.entries(before))
+		if (!after[id]) lines.push(`Removed provider ${provider.name}`);
 	for (const [id, provider] of Object.entries(after)) {
 		const was = before[id];
 		if (!was) {
 			lines.push(`Added provider ${provider.name}`);
 			continue;
 		}
+		if (JSON.stringify(was.apiKey) !== JSON.stringify(provider.apiKey))
+			lines.push(`${provider.name}: replaced key settings`);
+		if (was.monthlySpendLimitUsd !== provider.monthlySpendLimitUsd)
+			lines.push(
+				provider.monthlySpendLimitUsd === undefined
+					? `${provider.name}: removed spend limit`
+					: `${provider.name}: spend limit $${provider.monthlySpendLimitUsd} a month`,
+			);
 		if (was.enabled !== provider.enabled)
 			lines.push(
 				`${provider.name}: ${provider.enabled ? "turned on" : "turned off"}`,

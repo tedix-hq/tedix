@@ -27,6 +27,7 @@ import { decodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gatew
 import {
 	AutoRouterExecutionPolicySchema,
 	autoRoutedPricingIdentity,
+	bedrockDeploymentScope,
 	bedrockExecutionRegion,
 	normalizeBedrockModel,
 	readProviderExecutionIdentity,
@@ -73,6 +74,8 @@ interface GatewayCostIngestionEnv extends FleetAuthorityEnv {
 	HEALTH_ALERT_WEBHOOK?: string;
 	CF_ACCOUNT_ID: string;
 	AI_GATEWAY_LLM_ID: string;
+	/** Tedix's own Bedrock account; its rates price organizations' own Bedrock keys. */
+	AWS_BEDROCK_ACCOUNT_ID?: string;
 	/**
 	 * The AI-Gateway-scoped credential (`CLOUDFLARE_AI_GATEWAY_API_TOKEN` in the
 	 * secret provider).
@@ -916,20 +919,39 @@ async function ingestGateway(
 						reservationEstimates.get(execution.billingReservationId ?? ""),
 					)
 				: null;
-			const priced = execution
-				? {
-						...(await priceUsage(
-							{
-								provider: execution.provider,
-								modelId: routed?.modelId ?? execution.requestModel,
-								deploymentScope:
-									routed?.deploymentScope ?? execution.deploymentScope,
-								occurredAt: row.created_at,
-							},
-							pricing!.usage,
-						)),
-						note: pricing!.note,
-					}
+			const identity = execution && {
+				provider: execution.provider,
+				modelId: routed?.modelId ?? execution.requestModel,
+				deploymentScope: routed?.deploymentScope ?? execution.deploymentScope,
+				occurredAt: row.created_at,
+			};
+			let usagePrice = identity
+				? await priceUsage(identity, pricing!.usage)
+				: null;
+			const referenceAccount = env.AWS_BEDROCK_ACCOUNT_ID?.trim();
+			// An organization's own Bedrock key runs in its AWS account. AWS list
+			// prices do not depend on the account, so Tedix's own rate prices it.
+			if (
+				identity &&
+				usagePrice?.reason === "missing_rate" &&
+				execution?.provider === "aws-bedrock" &&
+				execution.settlementMode === "external" &&
+				referenceAccount &&
+				referenceAccount !== execution.providerResource
+			)
+				usagePrice = await priceUsage(
+					{
+						...identity,
+						deploymentScope: bedrockDeploymentScope(
+							referenceAccount,
+							bedrockExecutionRegion(execution),
+							execution.requestModel,
+						),
+					},
+					pricing!.usage,
+				);
+			const priced = usagePrice
+				? { ...usagePrice, note: pricing!.note }
 				: {
 						costUsd: null,
 						rateVersionId: null,

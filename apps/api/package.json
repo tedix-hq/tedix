@@ -64,6 +64,7 @@
 		"@types/node": "catalog:",
 		"agents": "catalog:",
 		"ai": "catalog:",
+		"aws4fetch": "1.0.20",
 		"hono": "catalog:",
 		"isomorphic-git": "catalog:",
 		"jsonc-parser": "3.3.1",

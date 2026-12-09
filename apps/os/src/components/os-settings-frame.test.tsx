@@ -96,7 +96,7 @@ describe("Settings sidebar", () => {
 				[
 					"Organization overview",
 					"Routing",
-					"Models",
+					"Providers",
 					"Organization status",
 					"Organization profile",
 					"Inspect workspaces",
