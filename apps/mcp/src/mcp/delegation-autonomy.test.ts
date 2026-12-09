@@ -270,9 +270,14 @@ describe("generated tools under org standing consent", () => {
 		],
 		{ MCP_URL: "https://mcp.example.test" } as CloudflareEnv,
 	);
-	it("auto-approves the real bounded Work-comment binding", async () => {
+	it.each([
+		"add_work_item_comment",
+		"propose_skill",
+		"propose_skill_workflow_improvement",
+		"propose_learning_improvement",
+	])("auto-approves the real bounded %s binding", async (name) => {
 		const tool = tools.find(
-			(candidate) => candidate.toolId === "echo__add_work_item_comment",
+			(candidate) => candidate.toolId === `echo__${name}`,
 		)!;
 		expect(tool).toBeDefined();
 		expect(

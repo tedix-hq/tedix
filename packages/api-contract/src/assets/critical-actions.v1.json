@@ -124,6 +124,18 @@
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
 		},
+		"propose_skill": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"propose_skill_workflow_improvement": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
+		"propose_learning_improvement": {
+			"riskTier": "bounded_write",
+			"blastRadius": "single_resource"
+		},
 		"create_work_item": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"
