@@ -5146,9 +5146,11 @@ describe("dispatcher admission", () => {
 		async (executor) => {
 			const f = fixture({ executor });
 			const slowBin = join(f.dir, "slow-agent");
+			// Never answers. The dispatcher keeps a late setup alive for a
+			// retry, so only the test runner's exit ends it: leave with it.
 			writeFileSync(
 				slowBin,
-				`#!${process.execPath}\nsetInterval(() => {}, 1000);\n`,
+				`#!${process.execPath}\nconst parent = process.ppid;\nsetInterval(() => process.ppid !== parent && process.exit(0), 200);\n`,
 			);
 			chmodSync(slowBin, 0o700);
 			f.items.splice(1);
