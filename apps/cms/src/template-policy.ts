@@ -80,6 +80,13 @@ const DEFAULT_EMDASH_PATCHES = [
 	"patches/@emdash-cms/plugin-forms@0.2.14.patch",
 	"patches/emdash@1.6.0.patch",
 ] as const;
+// tedix.dev's presentation already runs on EmDash 1.7.0; the marketing starter
+// matches it so moving that site onto the starter does not downgrade it.
+const MARKETING_EMDASH_PATCHES = [
+	"patches/@emdash-cms/cloudflare@1.7.0.patch",
+	"patches/@emdash-cms/plugin-forms@0.2.15.patch",
+	"patches/emdash@1.7.0.patch",
+] as const;
 export const TEDIX_LOCKED_FILES = [...NATIVE_THEME_LOCKED_FILES] as const;
 
 /**
@@ -155,7 +162,9 @@ export function lockedFilesForTemplate(
 	templateSlug?: string | null,
 ): readonly string[] {
 	const slug = normalizeCmsTemplateSlug(templateSlug);
-	const locked = [...LOCKED_FILES, ...DEFAULT_EMDASH_PATCHES];
+	const patches =
+		slug === "marketing" ? MARKETING_EMDASH_PATCHES : DEFAULT_EMDASH_PATCHES;
+	const locked = [...LOCKED_FILES, ...patches];
 	if (slug === "tedix") return [...locked, ...TEDIX_LOCKED_FILES];
 	return [...locked, "cms.config.mjs"];
 }

@@ -228,7 +228,7 @@ describe.each(starters)(
 	},
 );
 
-it("keeps the Tedix and marketing Forms patches identical", () => {
+it("applies the same Forms changes in the Tedix and marketing starters", () => {
 	const patch = (slug: string) => {
 		const url = (path: string) =>
 			new URL(`../templates/${slug}/${path}`, import.meta.url);
@@ -238,9 +238,13 @@ it("keeps the Tedix and marketing Forms patches identical", () => {
 		const [, path] = Object.entries(patchedDependencies).find(([key]) =>
 			key.startsWith("@emdash-cms/plugin-forms@"),
 		)!;
-		return readFileSync(url(path), "utf8");
+		// The starters may pin different plugin releases, so compare the changed
+		// lines rather than context and hunk offsets.
+		return readFileSync(url(path), "utf8")
+			.split("\n")
+			.filter((line) => /^[-+](?![-+]{2} )/.test(line));
 	};
-	expect(patch("tedix")).toBe(patch("marketing"));
+	expect(patch("marketing")).toEqual(patch("tedix"));
 });
 
 import createNativeForms from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/index.ts";

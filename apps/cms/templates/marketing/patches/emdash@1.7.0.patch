@@ -1,7 +1,7 @@
-diff --git a/dist/adapters-CMuwJgdX.d.mts b/dist/adapters-CMuwJgdX.d.mts
-index 5e57840b5..4e0f8044e 100644
---- a/dist/adapters-CMuwJgdX.d.mts
-+++ b/dist/adapters-CMuwJgdX.d.mts
+diff --git a/dist/adapters-COacXXu8.d.mts b/dist/adapters-COacXXu8.d.mts
+index 31246c1dd6..d5eb2ed29a 100644
+--- a/dist/adapters-COacXXu8.d.mts
++++ b/dist/adapters-COacXXu8.d.mts
 @@ -31,6 +31,11 @@ type CollectionDeletionGuardInput = {
    collectionSlug: string;
    leaseToken: string;
@@ -24,25 +24,57 @@ index 5e57840b5..4e0f8044e 100644
    outcome: "dropped";
  };
 diff --git a/dist/astro/middleware/auth.mjs b/dist/astro/middleware/auth.mjs
-index 4287cbaef..bc20916a1 100644
+index 7359ef1f20..c66105688e 100644
 --- a/dist/astro/middleware/auth.mjs
 +++ b/dist/astro/middleware/auth.mjs
-@@ -429,9 +429,7 @@ async function handleExternalAuth(context, next, emdash, authMode, _isApiRoute)
+@@ -5,7 +5,6 @@ import { t as getAuthMode } from "../../mode-Z5P54O8N.mjs";
+ import { o as hasScope$1, r as TRANSFER_SCOPES } from "../../api-tokens-9Uj6-WFA.mjs";
+ import { n as resolveSessionUser } from "../../session-user-DKODifWP.mjs";
+ import { t as checkPublicCsrf } from "../../csrf-9tptb_l0.mjs";
+-import { n as createFirstAdmin } from "../../setup-complete-BV2gYgP2.mjs";
+ import { a as resolveApiToken, o as resolveOAuthToken } from "../../api-tokens-CYR_ixqJ.mjs";
+ import { t as startUserSession } from "../../start-user-session-C0PIWN4j.mjs";
+ import { ulid } from "ulidx";
+@@ -103,7 +102,6 @@ function buildEmDashCsp(registry, storageEndpoint) {
+ */
+ /** Cache headers for middleware error responses (matches API_CACHE_HEADERS in api/error.ts) */
+ const MW_CACHE_HEADERS = { "Cache-Control": "private, no-store" };
+-const ROLE_ADMIN = 50;
+ const MCP_ENDPOINT_PATH = "/_emdash/api/mcp";
+ const OAUTH_CONSENT_ROUTE = "/_emdash/oauth/authorize";
+ const COMMENT_SUBMISSION_PATH = /^\/_emdash\/api\/comments\/[^/]+\/[^/]+\/?$/;
+@@ -408,27 +406,25 @@ async function handleExternalAuth(context, next, emdash, authMode, _isApiRoute)
  					...MW_CACHE_HEADERS
  				}
  			});
--			const userCount = await emdash.db.selectFrom("users").select(emdash.db.fn.count("id").as("count")).executeTakeFirst();
--			const isFirstUser = Number(userCount?.count ?? 0) === 0;
--			const role = isFirstUser ? ROLE_ADMIN : toRoleLevel(authResult.role);
+-			const isFirstUser = await createFirstAdmin(emdash.db, {
+-				email: authResult.email,
 +			const role = toRoleLevel(authResult.role);
- 			const now = (/* @__PURE__ */ new Date()).toISOString();
- 			const newUser = {
- 				id: ulid(),
-@@ -442,10 +440,14 @@ async function handleExternalAuth(context, next, emdash, authMode, _isApiRoute)
- 				created_at: now,
- 				updated_at: now
- 			};
--			await emdash.db.insertInto("users").values(newUser).execute();
++			const now = (/* @__PURE__ */ new Date()).toISOString();
++			const newUser = {
++				id: ulid(),
++				email: authResult.email.toLowerCase(),
+ 				name: authResult.name,
+-				emailVerified: true
+-			}) !== null;
+-			const role = isFirstUser ? ROLE_ADMIN : toRoleLevel(authResult.role);
+-			if (!isFirstUser) {
+-				const now = (/* @__PURE__ */ new Date()).toISOString();
+-				await emdash.db.insertInto("users").values({
+-					id: ulid(),
+-					email: authResult.email.toLowerCase(),
+-					name: authResult.name,
+-					role,
+-					email_verified: 1,
+-					created_at: now,
+-					updated_at: now
+-				}).execute();
+-			}
++				role,
++				email_verified: 1,
++				created_at: now,
++				updated_at: now
++			};
 +			// Concurrent first requests may provision the same verified external email.
 +			// Only that unique-email conflict is safe to ignore; other DB errors still fail.
 +			await emdash.db.insertInto("users").values(newUser)
@@ -56,23 +88,37 @@ index 4287cbaef..bc20916a1 100644
  			const updates = {};
  			let newName;
  			let newRole;
+diff --git a/dist/astro/middleware.mjs b/dist/astro/middleware.mjs
+index f426c8a393..c9ccf9b1cd 100644
+--- a/dist/astro/middleware.mjs
++++ b/dist/astro/middleware.mjs
+@@ -743,9 +743,7 @@ const onRequest = defineMiddleware(async (context, next) => {
+ 					metrics,
+ 					deferredTasks
+ 				};
+-				const acceptsHtml = (request.headers.get("accept") ?? "").split(",", 1)[0].trim().startsWith("text/html");
+ 				return runWithContext(ctx, async () => {
+-					if (acceptsHtml && anonScoped.db.getExecutor().adapter.supportsMultipleConnections !== false) after(() => prefetchLayoutData(context.currentLocale));
+ 					return finishScoped(lifecycle, runAnon);
+ 				});
+ 			}
 diff --git a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
-index be3aea870..940b81096 100644
+index 62fad3cbc1..b4291d182c 100644
 --- a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 +++ b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 @@ -62,8 +62,9 @@ const POST = async ({ params, request, locals }) => {
  		if (!previousState) return apiError("UPDATE_FAILED", "Failed to update plugin", 500);
  		await finalizePluginUpdate({
  			pluginId: id,
-+			requireLifecycleHook: true,
++			requireLifecycleHook: previousState.status === "active",
  			syncRuntime: () => emdash.syncRegistryPlugins(),
--			runLifecycle: () => emdash.runPluginActivateLifecycle(id),
-+			runLifecycle: () => emdash.runPluginActivateLifecycle(id, true),
+-			runLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id) : Promise.resolve(),
++			runLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id, true) : Promise.resolve(),
  			rollback: () => rollbackPluginUpdate(emdash.db, emdash.storage, previousState, result.data.newVersion, "registry"),
  			runRollbackLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id) : Promise.resolve()
  		});
 diff --git a/dist/astro/routes/api/admin/plugins/registry/install.mjs b/dist/astro/routes/api/admin/plugins/registry/install.mjs
-index be1d21743..abff52281 100644
+index c2b5285fb1..317cb17d96 100644
 --- a/dist/astro/routes/api/admin/plugins/registry/install.mjs
 +++ b/dist/astro/routes/api/admin/plugins/registry/install.mjs
 @@ -63,8 +63,9 @@ const POST = async ({ request, locals }) => {
@@ -87,28 +133,27 @@ index be1d21743..abff52281 100644
  		});
  		return unwrapResult(result, 201);
 diff --git a/dist/astro/routes/api/content/_collection_/index.mjs b/dist/astro/routes/api/content/_collection_/index.mjs
-index fcd2b1070..8c9950d16 100644
+index f7214953be..fb4345450e 100644
 --- a/dist/astro/routes/api/content/_collection_/index.mjs
 +++ b/dist/astro/routes/api/content/_collection_/index.mjs
-@@ -21,9 +21,11 @@ const GET = async ({ params, url, locals }) => {
- 	const collection = params.collection;
+@@ -22,9 +22,10 @@ const GET = async ({ params, url, locals }) => {
  	const query = parseQuery(url, contentListQuery);
  	if (isParseError(query)) return query;
--	const params_ = hasPermission(user, "content:read_drafts") ? query : {
-+	const includeDrafts = hasPermission(user, "content:read_drafts");
-+	const params_ = {
+ 	const readDrafts = hasPermission(user, "content:read_drafts");
+-	const result = await emdash.handleContentList(collection, readDrafts ? query : {
++	const result = await emdash.handleContentList(collection, {
  		...query,
 -		status: "published"
-+		...(includeDrafts ? {} : { status: "published" }),
-+		includeDrafts
- 	};
- 	return unwrapResult(await emdash.handleContentList(collection, params_));
- };
++		...(readDrafts ? {} : { status: "published" }),
++		includeDrafts: readDrafts
+ 	});
+ 	if (result.success && !readDrafts) return apiSuccess(toPublishedListView(result.data));
+ 	return unwrapResult(result);
 diff --git a/dist/astro/routes/api/mcp.mjs b/dist/astro/routes/api/mcp.mjs
-index ff25a2350..71e78043b 100644
+index 9df204d347..d36e6f6d2d 100644
 --- a/dist/astro/routes/api/mcp.mjs
 +++ b/dist/astro/routes/api/mcp.mjs
-@@ -429,6 +429,7 @@ const settingsSocialSchema = z.object({
+@@ -443,6 +443,7 @@ const settingsSocialSchema = z.object({
  const settingsSeoSchema = z.object({
  	titleSeparator: z.string().max(10).optional().describe("Separator between page title and site title (e.g. ' | ')"),
  	defaultOgImage: settingsMediaReferenceSchema.nullable().optional().describe("Default Open Graph image when content has none; null removes it"),
@@ -116,7 +161,7 @@ index ff25a2350..71e78043b 100644
  	robotsTxt: z.string().max(5e3).optional().describe("Custom robots.txt body. Leave unset for the EmDash default. Changes are rejected when the site serves its own src/pages/robots.txt."),
  	disallowAiTraining: z.boolean().optional().describe("Add robots.txt rules asking AI crawlers not to use the site for training. Changes are rejected when the site serves its own src/pages/robots.txt."),
  	googleVerification: z.string().max(100).optional().describe("Google Search Console verification token"),
-@@ -925,7 +926,8 @@ function createMcpServer(pluginTools = [], request) {
+@@ -961,7 +962,8 @@ function createMcpServer(pluginTools = [], request) {
  			cursor: args.cursor,
  			orderBy: args.orderBy,
  			order: args.order,
@@ -124,19 +169,19 @@ index ff25a2350..71e78043b 100644
 +			locale: args.locale,
 +			includeDrafts: canReadDrafts(extra)
  		});
- 		if (result.success && args.markdown) {
- 			const payload = result.data;
-@@ -946,7 +948,7 @@ function createMcpServer(pluginTools = [], request) {
+ 		const result = listed.success && !readDrafts ? {
+ 			...listed,
+@@ -986,7 +988,7 @@ function createMcpServer(pluginTools = [], request) {
  	}, async (args, extra) => {
  		requireScope(extra, "content:read");
  		const ec = getEmDash(extra);
 -		const result = await ec.handleContentGet(args.collection, args.id, args.locale);
 +		const result = await ec.handleContentGet(args.collection, args.id, args.locale, { includeDrafts: canReadDrafts(extra) });
  		if (!result.success) return unwrap(result);
- 		let item = result.data.item;
- 		if (!canReadDrafts(extra)) {
+ 		const readDrafts = canReadDrafts(extra);
+ 		if (!readDrafts && result.data.item.status !== "published") return unwrap({
 diff --git a/dist/astro/routes/api/menus/_name_/items.d.mts b/dist/astro/routes/api/menus/_name_/items.d.mts
-index dda31238c..1adfbed42 100644
+index dda31238cd..1adfbed424 100644
 --- a/dist/astro/routes/api/menus/_name_/items.d.mts
 +++ b/dist/astro/routes/api/menus/_name_/items.d.mts
 @@ -3,6 +3,7 @@ import { APIRoute } from "astro";
@@ -150,19 +195,19 @@ index dda31238c..1adfbed42 100644
  //# sourceMappingURL=items.d.mts.map
 \ No newline at end of file
 diff --git a/dist/astro/routes/api/menus/_name_/items.mjs b/dist/astro/routes/api/menus/_name_/items.mjs
-index 817843a78..66c9d7f81 100644
+index 4b33758870..2f6a2d18ef 100644
 --- a/dist/astro/routes/api/menus/_name_/items.mjs
 +++ b/dist/astro/routes/api/menus/_name_/items.mjs
 @@ -1,5 +1,5 @@
- import { t as menuTag } from "../../../../../chrome-tags-BocDVqqx.mjs";
--import { i as handleMenuItemCreate } from "../../../../../menus-DoVbs2sn.mjs";
-+import { i as handleMenuItemCreate, d as menuHandlers } from "../../../../../menus-DoVbs2sn.mjs";
- import { i as unwrapResult, r as handleError, t as apiError } from "../../../../../error-0Y0dFPxm.mjs";
- import { i as parseQuery, n as parseBody, t as isParseError } from "../../../../../parse-BTfkfMuL.mjs";
- import { b as localeFilterQuery } from "../../../../../redirects-Yo8YTJMV.mjs";
-@@ -7,6 +7,18 @@ import { n as createMenuItemBody } from "../../../../../menus-CnEw5nz8.mjs";
- import { o as requirePerm } from "../../../../../authorize-6a0h5NN5.mjs";
- import { t as invalidateRouteCache } from "../../../../../route-cache-DkhMwAIC.mjs";
+ import { t as menuTag } from "../../../../../chrome-tags-CjDLUAyO.mjs";
+-import { i as handleMenuItemCreate } from "../../../../../menus-yB8TrSug.mjs";
++import { i as handleMenuItemCreate, d as menuHandlers } from "../../../../../menus-yB8TrSug.mjs";
+ import { i as unwrapResult, r as handleError, t as apiError } from "../../../../../error-DrLQblU6.mjs";
+ import { i as parseQuery, n as parseBody, t as isParseError } from "../../../../../parse-rAzyg9TY.mjs";
+ import { b as localeFilterQuery } from "../../../../../redirects-BQI0O1-M.mjs";
+@@ -7,6 +7,18 @@ import { n as createMenuItemBody } from "../../../../../menus-DMHXkCKK.mjs";
+ import { l as requirePerm } from "../../../../../authorize-OZDOQtAt.mjs";
+ import { t as invalidateRouteCache } from "../../../../../route-cache-CsAxY21G.mjs";
  
 +import { z } from "zod";
 +
@@ -217,7 +262,7 @@ index 817843a78..66c9d7f81 100644
  //# sourceMappingURL=items.mjs.map
 \ No newline at end of file
 diff --git a/dist/astro/routes/sitemap-_collection_.xml.mjs b/dist/astro/routes/sitemap-_collection_.xml.mjs
-index eac1ce770..33ad0eb9c 100644
+index 8ed119d7e7..71b70e3ece 100644
 --- a/dist/astro/routes/sitemap-_collection_.xml.mjs
 +++ b/dist/astro/routes/sitemap-_collection_.xml.mjs
 @@ -71,7 +71,13 @@ const GET = async ({ params, locals, url }) => {
@@ -244,7 +289,7 @@ index eac1ce770..33ad0eb9c 100644
  			}
  		});
 diff --git a/dist/astro/routes/sitemap.xml.mjs b/dist/astro/routes/sitemap.xml.mjs
-index 18080da71..b80bd88ef 100644
+index 925c6af260..c5aa39a9ac 100644
 --- a/dist/astro/routes/sitemap.xml.mjs
 +++ b/dist/astro/routes/sitemap.xml.mjs
 @@ -25,14 +25,23 @@ const GET = async ({ locals, url }) => {
@@ -271,11 +316,11 @@ index 18080da71..b80bd88ef 100644
  		lines.push("</sitemapindex>");
  		return new Response(lines.join("\n"), {
  			status: 200,
-diff --git a/dist/config-B27hvMjf.d.mts b/dist/config-B27hvMjf.d.mts
-index 02b0c8042..ae6f2cc9f 100644
---- a/dist/config-B27hvMjf.d.mts
-+++ b/dist/config-B27hvMjf.d.mts
-@@ -3413,8 +3413,8 @@ declare class EmDashRuntime {
+diff --git a/dist/config-BgVLiDsj.d.mts b/dist/config-BgVLiDsj.d.mts
+index e76ac60ff3..2128972aa0 100644
+--- a/dist/config-BgVLiDsj.d.mts
++++ b/dist/config-BgVLiDsj.d.mts
+@@ -3430,8 +3430,8 @@ declare class EmDashRuntime {
    }>;
    /** Run teardown before bundle deletion, including plugins already disabled in this isolate. */
    runPluginUninstallLifecycle(pluginId: string, deleteData: boolean): Promise<void>;
@@ -286,11 +331,11 @@ index 02b0c8042..ae6f2cc9f 100644
    /**
     * Run install → activate once for each loaded plugin registered in the
     * integration config that has no `_plugin_state` row.
-diff --git a/dist/emdash-runtime-CF6KAut9.mjs b/dist/emdash-runtime-CF6KAut9.mjs
-index db1aa25cb..2d42c6de5 100644
---- a/dist/emdash-runtime-CF6KAut9.mjs
-+++ b/dist/emdash-runtime-CF6KAut9.mjs
-@@ -1989,12 +1989,22 @@ var EmDashRuntime = class EmDashRuntime {
+diff --git a/dist/emdash-runtime-DA2MbqSF.mjs b/dist/emdash-runtime-DA2MbqSF.mjs
+index 1b816a2f28..a305da7210 100644
+--- a/dist/emdash-runtime-DA2MbqSF.mjs
++++ b/dist/emdash-runtime-DA2MbqSF.mjs
+@@ -2046,12 +2046,22 @@ var EmDashRuntime = class EmDashRuntime {
  			console.error(`EmDash: Plugin ${pluginId} uninstall hook failed:`, error);
  		}
  	}
@@ -316,7 +361,7 @@ index db1aa25cb..2d42c6de5 100644
  	}
  	/**
  	* Run install → activate once for each loaded plugin registered in the
-@@ -2096,12 +2106,18 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -2153,12 +2163,18 @@ var EmDashRuntime = class EmDashRuntime {
  	/** Reconcile locally committed registry mutations through the shared state lock. */
  	async syncRegistryPlugins() {
  		if (!getRegistryConfigInput(this.config.registry)) return;
@@ -337,7 +382,7 @@ index db1aa25cb..2d42c6de5 100644
  		const repo = new PluginStateRepository(this.db);
  		const writtenGeneration = repo.getLastWrittenGeneration();
  		if (!this.runtimeDeps.sandboxBypassed && sandboxRunner) this.installedPluginSandboxAvailable = sandboxRunner.isAvailable();
-@@ -2117,6 +2133,7 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -2174,6 +2190,7 @@ var EmDashRuntime = class EmDashRuntime {
  			});
  		} catch (error) {
  			console.error("EmDash: Failed to synchronize plugin state:", error);
@@ -345,15 +390,16 @@ index db1aa25cb..2d42c6de5 100644
  		}
  	}
  	/** Whether route lookup may need runtime-installed plugin state. Does no I/O. */
-@@ -2608,6 +2625,7 @@ var EmDashRuntime = class EmDashRuntime {
- 					const { validateSeed } = await import("./validate-DBnEN6hU.mjs").then((n) => n.r);
+@@ -2665,6 +2682,7 @@ var EmDashRuntime = class EmDashRuntime {
+ 					const { validateSeed } = await import("./validate-D5iikRak.mjs").then((n) => n.r);
  					const seed = await loadSeed();
  					if (!validateSeed(seed).valid) return false;
 +					await (await assertSiteWriteAllowed(db))();
  					const seedResult = await applySeed(db, seed, { onConflict: "skip" });
  					await new OptionsRepository(db).set(AUTO_SEED_COMPLETE_OPTION, true);
  					console.log("Auto-seeded default collections");
-@@ -3350,6 +3368,7 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -3406,7 +3424,8 @@ var EmDashRuntime = class EmDashRuntime {
+ 				adminPages: pages ?? [],
  				dashboardWidgets: widgets ?? [],
  				editorPanels: meta.admin?.editorPanels,
 -				editorActions: meta.admin?.editorActions
@@ -362,7 +408,7 @@ index db1aa25cb..2d42c6de5 100644
  			};
  		}
  		let manifestTaxonomies = [];
-@@ -3439,13 +3458,44 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -3497,13 +3516,44 @@ var EmDashRuntime = class EmDashRuntime {
  		} catch {}
  	}
  	async handleContentList(collection, params) {
@@ -393,8 +439,8 @@ index db1aa25cb..2d42c6de5 100644
 +			}
 +		};
  	}
- 	async handleContentAuthors(collection) {
- 		return handleContentAuthors(this.db, collection);
+ 	async handleContentAuthors(collection, options) {
+ 		return handleContentAuthors(this.db, collection, options);
  	}
  	async handleContentGet(collection, id, locale, referenceOptions, draftOptions) {
  		const result = await handleContentGet(this.db, collection, id, locale, referenceOptions);
@@ -407,8 +453,8 @@ index db1aa25cb..2d42c6de5 100644
 +		};
  		return this.hydrateDraftData(result, draftOptions);
  	}
- 	async handleContentGetIncludingTrashed(collection, id, locale) {
-@@ -4153,10 +4202,8 @@ var EmDashRuntime = class EmDashRuntime {
+ 	async handleContentGetById(collection, id) {
+@@ -4224,10 +4274,8 @@ var EmDashRuntime = class EmDashRuntime {
  				message: "Content is no longer scheduled to publish"
  			}
  		};
@@ -421,7 +467,7 @@ index db1aa25cb..2d42c6de5 100644
  		if (name !== "content:beforeUnpublish") try {
  			current = await this.hydrateDraftData(current, {
  				includeStagedSlug: true,
-@@ -4173,6 +4220,40 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -4244,6 +4292,40 @@ var EmDashRuntime = class EmDashRuntime {
  				}
  			};
  		}
@@ -462,7 +508,7 @@ index db1aa25cb..2d42c6de5 100644
  		const origin = options.origin ?? { source: "system" };
  		const actor = options.actor && (origin.source === "api" || origin.source === "mcp" || origin.source === "visual-editor") ? {
  			...options.actor,
-@@ -4617,7 +4698,39 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -4688,7 +4770,39 @@ var EmDashRuntime = class EmDashRuntime {
  	async restoreRevision(revisionId, revision, callerUserId, role) {
  		const revisionRepo = new RevisionRepository(this.db);
  		if (revision.kind === "recovery") return this.restoreRecoveryRevision(revision, callerUserId, role);
@@ -503,10 +549,10 @@ index db1aa25cb..2d42c6de5 100644
  			const result = await handleRevisionRestore(this.db, revisionId, callerUserId);
  			if (result.success) await this.refreshContentUsageAfterSuccessfulWrite(revision.collection, [revision.entryId]);
  			return this.hydrateDraftData(result);
-diff --git a/dist/entry-lock-DJgDNfMf.mjs b/dist/entry-lock-DJgDNfMf.mjs
-index 877ca9250..81aa8c548 100644
---- a/dist/entry-lock-DJgDNfMf.mjs
-+++ b/dist/entry-lock-DJgDNfMf.mjs
+diff --git a/dist/entry-lock-BijvJFth.mjs b/dist/entry-lock-BijvJFth.mjs
+index a748027278..03b0060937 100644
+--- a/dist/entry-lock-BijvJFth.mjs
++++ b/dist/entry-lock-BijvJFth.mjs
 @@ -991,6 +991,7 @@ const socialSettings = z.object({
  const seoSettingsInput = z.object({
  	titleSeparator: z.string().max(10).optional(),
@@ -523,11 +569,11 @@ index 877ca9250..81aa8c548 100644
  	robotsTxt: z.string().max(5e3).optional(),
  	disallowAiTraining: z.boolean().optional(),
  	googleVerification: z.string().max(100).optional(),
-diff --git a/dist/hreflang-DaMRoUor.mjs b/dist/hreflang-DaMRoUor.mjs
-index 927a3693b..dc2494e36 100644
---- a/dist/hreflang-DaMRoUor.mjs
-+++ b/dist/hreflang-DaMRoUor.mjs
-@@ -9,15 +9,15 @@ import { s as getSiteSettingsWithDb } from "./settings-BApLX_aS.mjs";
+diff --git a/dist/hreflang-B3s8MJNT.mjs b/dist/hreflang-B3s8MJNT.mjs
+index b6848b0e8e..7e15b53889 100644
+--- a/dist/hreflang-B3s8MJNT.mjs
++++ b/dist/hreflang-B3s8MJNT.mjs
+@@ -9,15 +9,15 @@ import { s as getSiteSettingsWithDb } from "./settings-BcJJfvG5.mjs";
  //#region src/seo/hreflang.ts
  const ABSOLUTE_URL_RE = /^https?:\/\//i;
  /**
@@ -582,10 +628,10 @@ index 927a3693b..dc2494e36 100644
  	}
  	if (resolved.length === 0) return [];
  	resolved.sort((a, b) => a.locale.localeCompare(b.locale));
-diff --git a/dist/install-finalization-B02IcpqW.mjs b/dist/install-finalization-B02IcpqW.mjs
-index cf8950aa8..2f4ae47a1 100644
---- a/dist/install-finalization-B02IcpqW.mjs
-+++ b/dist/install-finalization-B02IcpqW.mjs
+diff --git a/dist/install-finalization-DJj8zwSq.mjs b/dist/install-finalization-DJj8zwSq.mjs
+index 56d74ff606..09f5c6f082 100644
+--- a/dist/install-finalization-DJj8zwSq.mjs
++++ b/dist/install-finalization-DJj8zwSq.mjs
 @@ -1,8 +1,15 @@
  //#region src/plugins/install-finalization.ts
 +function requireSuccessfulLifecycleHook(pluginId, result) {
@@ -613,20 +659,20 @@ index cf8950aa8..2f4ae47a1 100644
  	} catch (updateError) {
  		const failures = [updateError];
  		let rollbackSucceeded = false;
-diff --git a/dist/loader-DF6J1Fpd.mjs b/dist/loader-DF6J1Fpd.mjs
-index 033c4df02..a2adeb32d 100644
---- a/dist/loader-DF6J1Fpd.mjs
-+++ b/dist/loader-DF6J1Fpd.mjs
-@@ -2,7 +2,7 @@ import { m as __exportAll } from "./runner-Nv0yWP-G.mjs";
- import { n as isMissingColumnError, r as isMissingTableError, t as getMissingColumnIdentifier } from "./db-errors-unnO6yiZ.mjs";
- import { t as validateIdentifier } from "./validate-DANX1-Qi.mjs";
- import { n as buildStatusCondition, u as isPostgres } from "./dialect-helpers-DRe1Y08G.mjs";
+diff --git a/dist/loader-B0IkrhZx.mjs b/dist/loader-B0IkrhZx.mjs
+index 0e89ddf83b..78b526d987 100644
+--- a/dist/loader-B0IkrhZx.mjs
++++ b/dist/loader-B0IkrhZx.mjs
+@@ -2,7 +2,7 @@ import { m as __exportAll } from "./runner-Cxe2jnef.mjs";
+ import { n as isMissingColumnError, r as isMissingTableError, t as getMissingColumnIdentifier } from "./db-errors-DFMn-g6o.mjs";
+ import { n as validateIdentifier } from "./validate-Cwtdn7JL.mjs";
+ import { n as buildStatusCondition, u as isPostgres } from "./dialect-helpers-4AEEkN4w.mjs";
 -import { i as getLocaleCandidates, r as getI18nConfig } from "./config-Cs_AwWXI.mjs";
 +import { i as getLocaleCandidates, n as getFallbackChain, r as getI18nConfig } from "./config-Cs_AwWXI.mjs";
  import { getRequestContext } from "./request-context.mjs";
- import { t as after } from "./after-B8cG5P6f.mjs";
+ import { t as after } from "./after-jtqmSF2I.mjs";
  import { n as invalidateSingleFlightCache, r as singleFlightCached, t as createSingleFlightCache } from "./single-flight-cache-BCP1Tvcm.mjs";
-@@ -1074,14 +1074,28 @@ function isIndexedPivotSort(orderBy) {
+@@ -1077,14 +1077,28 @@ function isIndexedPivotSort(orderBy) {
  * to tell a few dozen assignments from thousands.
  */
  async function resolveTermGroups(db, name, slugs, locale, probeCollection, countCollection) {
@@ -661,7 +707,7 @@ index 033c4df02..a2adeb32d 100644
  	}
  	let assignments = 0;
  	for (const n of counts.values()) assignments += n;
-@@ -1362,14 +1376,20 @@ function emdashLoader() {
+@@ -1365,14 +1379,20 @@ function emdashLoader() {
  					const taxonomySlugsAsJson = taxonomyFilters.reduce((sum, taxFilter) => sum + taxFilter.slugs.length, 0) + Object.values(fieldFilters).reduce((sum, value) => sum + (Array.isArray(value) ? value.length : 0), 0) > SQL_BATCH_SIZE;
  					const fieldConds = buildFieldConditions(db, fieldFilters);
  					const fieldCondsSQL = fieldConds.length > 0 ? sql`${sql.join(fieldConds, sql` AND `)}` : null;
@@ -687,19 +733,19 @@ index 033c4df02..a2adeb32d 100644
  						)`), sql` `)}` : sql``;
  					const bylineCond = bylineFilter ? sql`AND EXISTS (
  							SELECT 1 FROM _emdash_content_bylines cb
-diff --git a/dist/media-usage-work-C5HHgfEU.mjs b/dist/media-usage-work-C5HHgfEU.mjs
-index 1e7d1d252..bd720c10e 100644
---- a/dist/media-usage-work-C5HHgfEU.mjs
-+++ b/dist/media-usage-work-C5HHgfEU.mjs
-@@ -2,7 +2,6 @@ import { r as isMissingTableError } from "./db-errors-unnO6yiZ.mjs";
- import { t as validateIdentifier } from "./validate-DANX1-Qi.mjs";
- import { u as isPostgres } from "./dialect-helpers-DRe1Y08G.mjs";
+diff --git a/dist/media-usage-work-DyphNZ3b.mjs b/dist/media-usage-work-DyphNZ3b.mjs
+index b58637246a..4c3dac3f0f 100644
+--- a/dist/media-usage-work-DyphNZ3b.mjs
++++ b/dist/media-usage-work-DyphNZ3b.mjs
+@@ -2,7 +2,6 @@ import { r as isMissingTableError } from "./db-errors-DFMn-g6o.mjs";
+ import { n as validateIdentifier } from "./validate-Cwtdn7JL.mjs";
+ import { u as isPostgres } from "./dialect-helpers-4AEEkN4w.mjs";
  import { l as decodeCursor, u as encodeCursor } from "./types-BBH-w_KS.mjs";
--import { t as withTransaction } from "./transaction-D5Kq7MTL.mjs";
- import { n as verifyMediaUsageCaptureTriggers } from "./capture-triggers-BK2pp_kZ.mjs";
- import { t as FTSManager } from "./fts-manager-m8GPxogO.mjs";
- import { sql } from "kysely";
-@@ -198,16 +197,7 @@ var MediaUsageCollectionDeletionRepository = class {
+-import { t as withTransaction } from "./transaction-CpiLX3At.mjs";
+ import { n as verifyMediaUsageCaptureTriggers } from "./capture-triggers-42yUzTnR.mjs";
+ import { t as EditorialThreadRepository } from "./editorial-threads-Dulcg_fR.mjs";
+ import { t as FTSManager } from "./fts-manager-C7mgLmcp.mjs";
+@@ -200,16 +199,7 @@ var MediaUsageCollectionDeletionRepository = class {
  		}).where("collection_id", "=", input.collectionId).where("state", "=", "leased").where("lease_token", "=", input.leaseToken).where(liveLease(this.db)).executeTakeFirst();
  		return Number(result.numUpdatedRows ?? 0) === 1;
  	}
@@ -717,7 +763,7 @@ index 1e7d1d252..bd720c10e 100644
  };
  async function deleteActivatedMediaUsageCollection(db, input, options = {}) {
  	const frontPhaseLimit = options.frontPhaseLimit ?? 3;
-@@ -281,10 +271,12 @@ async function deleteActivatedMediaUsageCollection(db, input, options = {}) {
+@@ -283,10 +273,12 @@ async function deleteActivatedMediaUsageCollection(db, input, options = {}) {
  		}
  	}
  	if (phase === "registry") {
@@ -734,7 +780,7 @@ index 1e7d1d252..bd720c10e 100644
  		phase = "table";
  		processedFrontPhases++;
  		if (processedFrontPhases >= frontPhaseLimit) {
-@@ -351,11 +343,21 @@ async function executeLocalCollectionDeletionGuard(db, input) {
+@@ -353,11 +345,21 @@ async function executeLocalCollectionDeletionGuard(db, input) {
  	return db.transaction().execute(async (trx) => {
  		if (!await lockLiveTombstone(trx, input)) return { outcome: "stale" };
  		if (input.action === "fence") return fenceCollection(trx, input);
@@ -756,7 +802,7 @@ index 1e7d1d252..bd720c10e 100644
  async function fenceCollection(trx, input) {
  	const tableName = `ec_${input.collectionSlug}`;
  	validateIdentifier(tableName, "content table");
-@@ -374,7 +376,7 @@ async function fenceCollection(trx, input) {
+@@ -376,7 +378,7 @@ async function fenceCollection(trx, input) {
  	return Number(result.numUpdatedRows ?? 0) === 1 ? { outcome: "fenced" } : { outcome: "stale" };
  }
  async function lockLiveTombstone(trx, input) {
@@ -765,11 +811,11 @@ index 1e7d1d252..bd720c10e 100644
  	if (isPostgres(trx)) return await trx.selectFrom("_emdash_media_usage_collection_deletions").select("collection_id").where("collection_id", "=", input.collectionId).where("collection_slug", "=", input.collectionSlug).where("state", "=", "leased").where("phase", "=", phase).where("lease_token", "=", input.leaseToken).where(liveLease(trx)).forUpdate().executeTakeFirst() !== void 0;
  	const locked = await trx.updateTable("_emdash_media_usage_collection_deletions").set({ updated_at: sql`updated_at` }).where("collection_id", "=", input.collectionId).where("collection_slug", "=", input.collectionSlug).where("state", "=", "leased").where("phase", "=", phase).where("lease_token", "=", input.leaseToken).where(liveLease(trx)).executeTakeFirst();
  	return Number(locked.numUpdatedRows ?? 0) === 1;
-diff --git a/dist/registry-COR9pjyi.mjs b/dist/registry-COR9pjyi.mjs
-index 391af435e..a94dd33d3 100644
---- a/dist/registry-COR9pjyi.mjs
-+++ b/dist/registry-COR9pjyi.mjs
-@@ -903,6 +903,7 @@ async function handleRegistryInstall(db, storage, sandboxRunner, registryConfigI
+diff --git a/dist/registry-DKqOjZjT.mjs b/dist/registry-DKqOjZjT.mjs
+index 31073632be..e2890d4d1c 100644
+--- a/dist/registry-DKqOjZjT.mjs
++++ b/dist/registry-DKqOjZjT.mjs
+@@ -910,6 +910,7 @@ async function handleRegistryInstall(db, storage, sandboxRunner, registryConfigI
  			success: true,
  			data: result
  		};
@@ -777,19 +823,19 @@ index 391af435e..a94dd33d3 100644
  		await storeBundleInR2(storage, pluginId, version, bundle, "registry");
  		const displayProfile = packageView.cid === records.profile.cid ? profile : packageView.profile;
  		try {
-@@ -1296,6 +1297,7 @@ async function handleRegistryUpdate(db, storage, sandboxRunner, registryConfigIn
+@@ -1303,6 +1304,7 @@ async function handleRegistryUpdate(db, storage, sandboxRunner, registryConfigIn
  				}
  			}
  		};
 +		await sandboxRunner.validateBundle?.(bundle.manifest, bundle.backendCode);
  		await storeBundleInR2(storage, pluginId, newVersion, bundle, "registry");
  		const displayProfile = packageView.cid === records.profile.cid ? profile : packageView.profile;
- 		await stateRepo.upsert(pluginId, newVersion, "active", {
-diff --git a/dist/revision-Dk9VI8Vf.mjs b/dist/revision-Dk9VI8Vf.mjs
-index 6636a4e68..3ddb82b36 100644
---- a/dist/revision-Dk9VI8Vf.mjs
-+++ b/dist/revision-Dk9VI8Vf.mjs
-@@ -252,6 +252,12 @@ var RevisionRepository = class {
+ 		await stateRepo.upsert(pluginId, newVersion, existing.status, {
+diff --git a/dist/revision-CxsqlF5j.mjs b/dist/revision-CxsqlF5j.mjs
+index 5e0468cd56..ccf38da400 100644
+--- a/dist/revision-CxsqlF5j.mjs
++++ b/dist/revision-CxsqlF5j.mjs
+@@ -303,6 +303,12 @@ var RevisionRepository = class {
  	findRow(id) {
  		return this.db.selectFrom("revisions").selectAll().where("id", "=", id).executeTakeFirst();
  	}
@@ -802,10 +848,10 @@ index 6636a4e68..3ddb82b36 100644
  	/** Shallow-merge `patch` into a stored revision's data. */
  	async mergeData(id, patch) {
  		const row = await this.db.selectFrom("revisions").select("data").where("id", "=", id).executeTakeFirst();
-diff --git a/dist/rooms-B2P1xIS_.d.mts b/dist/rooms-B2P1xIS_.d.mts
-index 4355c6772..d3e1d6bfb 100644
---- a/dist/rooms-B2P1xIS_.d.mts
-+++ b/dist/rooms-B2P1xIS_.d.mts
+diff --git a/dist/rooms-PLGn0Ks4.d.mts b/dist/rooms-PLGn0Ks4.d.mts
+index 93180f3182..ccda044d00 100644
+--- a/dist/rooms-PLGn0Ks4.d.mts
++++ b/dist/rooms-PLGn0Ks4.d.mts
 @@ -3807,6 +3807,7 @@ declare const settingsUpdateBody: z.ZodObject<{
        mediaId: z.ZodString;
        alt: z.ZodOptional<z.ZodString>;
@@ -822,10 +868,10 @@ index 4355c6772..d3e1d6bfb 100644
      robotsTxt: z.ZodOptional<z.ZodString>;
      disallowAiTraining: z.ZodOptional<z.ZodBoolean>;
      googleVerification: z.ZodOptional<z.ZodString>;
-diff --git a/dist/seo-Ie7B6cud.mjs b/dist/seo-Ie7B6cud.mjs
-index 83175a016..93005293f 100644
---- a/dist/seo-Ie7B6cud.mjs
-+++ b/dist/seo-Ie7B6cud.mjs
+diff --git a/dist/seo-CTnOeLvQ.mjs b/dist/seo-CTnOeLvQ.mjs
+index 2bda2f8c7a..c25083bc2f 100644
+--- a/dist/seo-CTnOeLvQ.mjs
++++ b/dist/seo-CTnOeLvQ.mjs
 @@ -139,7 +139,7 @@ async function handleSitemapData(db, collectionSlug, options = {}) {
  						LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
  					)
@@ -845,10 +891,10 @@ index 83175a016..93005293f 100644
  				};
  				(Number(row.on_page) === 1 ? entries : translations).push(entry);
  			}
-diff --git a/dist/transaction-D5Kq7MTL.mjs b/dist/transaction-D5Kq7MTL.mjs
-index 5bf6281f9..d6fd98104 100644
---- a/dist/transaction-D5Kq7MTL.mjs
-+++ b/dist/transaction-D5Kq7MTL.mjs
+diff --git a/dist/transaction-CpiLX3At.mjs b/dist/transaction-CpiLX3At.mjs
+index 589379c6ad..c5c625891e 100644
+--- a/dist/transaction-CpiLX3At.mjs
++++ b/dist/transaction-CpiLX3At.mjs
 @@ -24,6 +24,7 @@ async function withTransaction(db, fn) {
  	return withRoomNotificationQueue(() => runTransaction(db, fn));
  }
@@ -857,11 +903,11 @@ index 5bf6281f9..d6fd98104 100644
  	if (transactionsSupported === true) return deferObjectCacheInvalidations(() => db.transaction().execute(fn));
  	if (transactionsSupported === false) return fn(db);
  	try {
-diff --git a/dist/transfer-BwKpOrTV.mjs b/dist/transfer-BwKpOrTV.mjs
-index f3c03cc64..8eece1ffa 100644
---- a/dist/transfer-BwKpOrTV.mjs
-+++ b/dist/transfer-BwKpOrTV.mjs
-@@ -7995,6 +7995,7 @@ async function reserve(context) {
+diff --git a/dist/transfer-30c8mKBT.mjs b/dist/transfer-30c8mKBT.mjs
+index bbc7677f56..9772e17732 100644
+--- a/dist/transfer-30c8mKBT.mjs
++++ b/dist/transfer-30c8mKBT.mjs
+@@ -8022,6 +8022,7 @@ async function reserve(context) {
  		stage: "clear_scaffold",
  		step: 0
  	}, { markMutationStarted: true });
@@ -869,10 +915,10 @@ index f3c03cc64..8eece1ffa 100644
  }
  async function assertMappedUsersExist(context) {
  	const mappings = Object.entries(context.plan.decisions.principalMappings);
-diff --git a/dist/types-CeknTiV0.d.mts b/dist/types-CeknTiV0.d.mts
-index eb60acb42..04b7e9f5d 100644
---- a/dist/types-CeknTiV0.d.mts
-+++ b/dist/types-CeknTiV0.d.mts
+diff --git a/dist/types-BtW6DdhC.d.mts b/dist/types-BtW6DdhC.d.mts
+index 38ac335def..b521f3d5d7 100644
+--- a/dist/types-BtW6DdhC.d.mts
++++ b/dist/types-BtW6DdhC.d.mts
 @@ -43,6 +43,8 @@ interface SeoSettings {
    defaultOgImage?: MediaReference;
    /** Custom robots.txt content. If unset, a default is generated. */
@@ -883,10 +929,10 @@ index eb60acb42..04b7e9f5d 100644
    disallowAiTraining?: boolean;
    /** Google Search Console verification meta tag content */
 diff --git a/src/api/handlers/registry.ts b/src/api/handlers/registry.ts
-index 8918156eb..5ed04d291 100644
+index 2602c714e7..2d34c55512 100644
 --- a/src/api/handlers/registry.ts
 +++ b/src/api/handlers/registry.ts
-@@ -1035,6 +1035,11 @@ export async function handleRegistryInstall(
+@@ -1041,6 +1041,11 @@ export async function handleRegistryInstall(
  		};
  		if (opts?.verifyOnly) return { success: true, data: result };
  
@@ -898,7 +944,7 @@ index 8918156eb..5ed04d291 100644
  		// Step 7: store in R2 under the registry prefix.
  		await storeBundleInR2(storage, pluginId, version, bundle, "registry");
  
-@@ -1664,6 +1669,11 @@ export async function handleRegistryUpdate(
+@@ -1670,6 +1675,11 @@ export async function handleRegistryUpdate(
  			};
  		}
  
@@ -911,7 +957,7 @@ index 8918156eb..5ed04d291 100644
  		// so a retry of the same update is idempotent.
  		await storeBundleInR2(storage, pluginId, newVersion, bundle, "registry");
 diff --git a/src/api/schemas/settings.ts b/src/api/schemas/settings.ts
-index cdd6c05ba..3cda5b6b1 100644
+index cdd6c05bad..3cda5b6b16 100644
 --- a/src/api/schemas/settings.ts
 +++ b/src/api/schemas/settings.ts
 @@ -28,6 +28,7 @@ const socialSettings = z.object({
@@ -931,30 +977,66 @@ index cdd6c05ba..3cda5b6b1 100644
  	disallowAiTraining: z.boolean().optional(),
  	googleVerification: z.string().max(100).optional(),
 diff --git a/src/astro/middleware/auth.ts b/src/astro/middleware/auth.ts
-index 59f0a7798..56b131ee1 100644
+index 6ddf1f6bce..fe411d443b 100644
 --- a/src/astro/middleware/auth.ts
 +++ b/src/astro/middleware/auth.ts
-@@ -579,14 +579,7 @@ async function handleExternalAuth(
+@@ -25,7 +25,6 @@ import virtualConfig from "virtual:emdash/config";
+ import { checkPublicCsrf } from "../../api/csrf.js";
+ import { apiError } from "../../api/error.js";
+ import { getPublicOrigin, stripBasePath } from "../../api/public-url.js";
+-import { createFirstAdmin } from "../../api/setup-complete.js";
+ 
+ /** Cache headers for middleware error responses (matches API_CACHE_HEADERS in api/error.ts) */
+ const MW_CACHE_HEADERS = {
+@@ -67,7 +66,6 @@ declare global {
+ }
+ 
+ // Role level constants (matching @emdash-cms/auth)
+-const ROLE_ADMIN = 50;
+ const MCP_ENDPOINT_PATH = "/_emdash/api/mcp";
+ const OAUTH_CONSENT_ROUTE = "/_emdash/oauth/authorize";
+ const COMMENT_SUBMISSION_PATH = /^\/_emdash\/api\/comments\/[^/]+\/[^/]+\/?$/;
+@@ -618,39 +616,32 @@ async function handleExternalAuth(
  				});
  			}
  
--			// Check if this is the first user (they become admin)
--			const userCount = await emdash.db
--				.selectFrom("users")
--				.select(emdash.db.fn.count("id").as("count"))
--				.executeTakeFirst();
--
--			const isFirstUser = Number(userCount?.count ?? 0) === 0;
--			const role = isFirstUser ? ROLE_ADMIN : toRoleLevel(authResult.role);
+-			// The first user becomes admin; the conditional insert makes sure
+-			// only one of several concurrent first sign-ins gets that role.
+-			const firstAdmin = await createFirstAdmin(emdash.db, {
+-				email: authResult.email,
 +			const role = toRoleLevel(authResult.role);
- 
- 			// Create user
- 			const now = new Date().toISOString();
-@@ -600,15 +593,19 @@ async function handleExternalAuth(
- 				updated_at: now,
- 			};
- 
--			await emdash.db.insertInto("users").values(newUser).execute();
++
++			// Create user
++			const now = new Date().toISOString();
++			const newUser = {
++				id: ulid(),
++				email: authResult.email.toLowerCase(),
+ 				name: authResult.name,
+-				emailVerified: true,
+-			});
+-			const isFirstUser = firstAdmin !== null;
+-			const role = isFirstUser ? ROLE_ADMIN : toRoleLevel(authResult.role);
+-
+-			if (!isFirstUser) {
+-				const now = new Date().toISOString();
+-				await emdash.db
+-					.insertInto("users")
+-					.values({
+-						id: ulid(),
+-						email: authResult.email.toLowerCase(),
+-						name: authResult.name,
+-						role,
+-						email_verified: 1,
+-						created_at: now,
+-						updated_at: now,
+-					})
+-					.execute();
+-			}
++				role,
++				email_verified: 1,
++				created_at: now,
++				updated_at: now
++			};
 +			// Concurrent first requests may provision the same verified external email.
 +			// Only that unique-email conflict is safe to ignore; other DB errors still fail.
 +			await emdash.db.insertInto("users").values(newUser)
@@ -975,22 +1057,24 @@ index 59f0a7798..56b131ee1 100644
  			let newName: string | undefined;
  			let newRole: RoleLevel | undefined;
 diff --git a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts b/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
-index 267e8233d..fa981da79 100644
+index 9f3763c6b5..716b34a00a 100644
 --- a/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
 +++ b/src/astro/routes/api/admin/plugins/registry/[id]/update.ts
-@@ -88,8 +88,9 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
+@@ -88,10 +88,11 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
  
  		await finalizePluginUpdate({
  			pluginId: id,
-+			requireLifecycleHook: true,
++			requireLifecycleHook: previousState.status === "active",
  			syncRuntime: () => emdash.syncRegistryPlugins(),
--			runLifecycle: () => emdash.runPluginActivateLifecycle(id),
-+			runLifecycle: () => emdash.runPluginActivateLifecycle(id, true),
+ 			runLifecycle: () =>
+ 				previousState.status === "active"
+-					? emdash.runPluginActivateLifecycle(id)
++					? emdash.runPluginActivateLifecycle(id, true)
+ 					: Promise.resolve(),
  			rollback: () =>
  				rollbackPluginUpdate(
- 					emdash.db,
 diff --git a/src/astro/routes/api/admin/plugins/registry/install.ts b/src/astro/routes/api/admin/plugins/registry/install.ts
-index 1eef3038b..910eecdfe 100644
+index 1eef3038b4..910eecdfe5 100644
 --- a/src/astro/routes/api/admin/plugins/registry/install.ts
 +++ b/src/astro/routes/api/admin/plugins/registry/install.ts
 @@ -118,8 +118,9 @@ export const POST: APIRoute = async ({ request, locals }) => {
@@ -1005,27 +1089,20 @@ index 1eef3038b..910eecdfe 100644
  				handleRegistryUninstall(emdash.db, emdash.storage, result.data.pluginId, {
  					rollbackInstall: true,
 diff --git a/src/astro/routes/api/content/[collection]/index.ts b/src/astro/routes/api/content/[collection]/index.ts
-index c539643e0..843d0b304 100644
+index 5e6bd6b4f5..66a5eae078 100644
 --- a/src/astro/routes/api/content/[collection]/index.ts
 +++ b/src/astro/routes/api/content/[collection]/index.ts
-@@ -29,9 +29,12 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
- 	// Subscribers must only see published content; force the status filter
- 	// regardless of caller-supplied value. Any user with content:read_drafts
- 	// (CONTRIBUTOR+) keeps the requested filter.
--	const params_ = hasPermission(user, "content:read_drafts")
--		? query
--		: { ...query, status: "published" };
-+	const includeDrafts = hasPermission(user, "content:read_drafts");
-+	const params_ = {
-+		...query,
-+		...(includeDrafts ? {} : { status: "published" }),
-+		includeDrafts,
-+	};
- 
- 	const result = await emdash.handleContentList(collection, params_);
- 
+@@ -32,7 +32,7 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
+ 	const readDrafts = hasPermission(user, "content:read_drafts");
+ 	const result = await emdash.handleContentList(
+ 		collection,
+-		readDrafts ? query : { ...query, status: "published" },
++		{ ...query, ...(readDrafts ? {} : { status: "published" }), includeDrafts: readDrafts },
+ 	);
+ 	if (result.success && !readDrafts) {
+ 		// A published entry can still carry a pending draft.
 diff --git a/src/astro/routes/api/menus/[name]/items.ts b/src/astro/routes/api/menus/[name]/items.ts
-index c2fef4d77..d60f60ae3 100644
+index c2fef4d770..d60f60ae32 100644
 --- a/src/astro/routes/api/menus/[name]/items.ts
 +++ b/src/astro/routes/api/menus/[name]/items.ts
 @@ -5,15 +5,18 @@
@@ -1078,7 +1155,7 @@ index c2fef4d77..d60f60ae3 100644
 +	}
 +};
 diff --git a/src/astro/routes/sitemap.xml.ts b/src/astro/routes/sitemap.xml.ts
-index e3998c721..64e629fc6 100644
+index e3998c7214..64e629fc65 100644
 --- a/src/astro/routes/sitemap.xml.ts
 +++ b/src/astro/routes/sitemap.xml.ts
 @@ -53,15 +53,25 @@ export const GET: APIRoute = async ({ locals, url }) => {
@@ -1108,7 +1185,7 @@ index e3998c721..64e629fc6 100644
  
  		return new Response(lines.join("\n"), {
 diff --git a/src/database/repositories/revision.ts b/src/database/repositories/revision.ts
-index 2f38beef6..dbcaebd4e 100644
+index 2f38beef60..dbcaebd4ed 100644
 --- a/src/database/repositories/revision.ts
 +++ b/src/database/repositories/revision.ts
 @@ -199,6 +199,17 @@ export class RevisionRepository {
@@ -1130,7 +1207,7 @@ index 2f38beef6..dbcaebd4e 100644
  	async mergeData(id: string, patch: Record<string, unknown>): Promise<void> {
  		const row = await this.db
 diff --git a/src/database/transaction.ts b/src/database/transaction.ts
-index 1043a2373..8a8b25734 100644
+index 1043a2373a..8a8b257340 100644
 --- a/src/database/transaction.ts
 +++ b/src/database/transaction.ts
 @@ -62,6 +62,11 @@ async function runTransaction<DB, T>(
@@ -1146,7 +1223,7 @@ index 1043a2373..8a8b25734 100644
  	if (transactionsSupported === true) {
  		return deferObjectCacheInvalidations(() => db.transaction().execute(fn));
 diff --git a/src/db/adapters.ts b/src/db/adapters.ts
-index 1f98d07ec..7b4ece3c7 100644
+index 1f98d07ec5..7b4ece3c7d 100644
 --- a/src/db/adapters.ts
 +++ b/src/db/adapters.ts
 @@ -34,6 +34,12 @@ export type CollectionDeletionGuardInput =
@@ -1171,10 +1248,10 @@ index 1f98d07ec..7b4ece3c7 100644
  
  export type ExecuteCollectionDeletionGuard = (
 diff --git a/src/emdash-runtime.ts b/src/emdash-runtime.ts
-index 2faff456f..97c338ed8 100644
+index 05678a3d92..9e973ca315 100644
 --- a/src/emdash-runtime.ts
 +++ b/src/emdash-runtime.ts
-@@ -860,6 +860,7 @@ const marketplaceManifestCache = new Map<
+@@ -864,6 +864,7 @@ const marketplaceManifestCache = new Map<
  			pages?: PluginAdminPage[];
  			widgets?: PluginDashboardWidget[];
  			settingsSchema?: Record<string, SettingField>;
@@ -1182,7 +1259,7 @@ index 2faff456f..97c338ed8 100644
  			editorPanels?: PluginManifest["admin"]["editorPanels"];
  			editorActions?: PluginManifest["admin"]["editorActions"];
  		};
-@@ -1709,13 +1710,26 @@ export class EmDashRuntime {
+@@ -1785,13 +1786,26 @@ export class EmDashRuntime {
  		}
  	}
  
@@ -1212,7 +1289,7 @@ index 2faff456f..97c338ed8 100644
  	}
  
  	/**
-@@ -1896,7 +1909,13 @@ export class EmDashRuntime {
+@@ -1972,7 +1986,13 @@ export class EmDashRuntime {
  	/** Reconcile locally committed registry mutations through the shared state lock. */
  	async syncRegistryPlugins(): Promise<void> {
  		if (!getRegistryConfigInput(this.config.registry)) return;
@@ -1227,7 +1304,7 @@ index 2faff456f..97c338ed8 100644
  	}
  
  	private withPluginStateLock<T>(run: (isCurrentClaim: () => boolean) => Promise<T>): Promise<T> {
-@@ -1905,7 +1924,7 @@ export class EmDashRuntime {
+@@ -1981,7 +2001,7 @@ export class EmDashRuntime {
  		});
  	}
  
@@ -1236,7 +1313,7 @@ index 2faff456f..97c338ed8 100644
  		const repo = new PluginStateRepository(this.db);
  		const writtenGeneration = repo.getLastWrittenGeneration();
  		if (!this.runtimeDeps.sandboxBypassed && sandboxRunner) {
-@@ -1927,6 +1946,7 @@ export class EmDashRuntime {
+@@ -2003,6 +2023,7 @@ export class EmDashRuntime {
  			});
  		} catch (error) {
  			console.error("EmDash: Failed to synchronize plugin state:", error);
@@ -1244,7 +1321,7 @@ index 2faff456f..97c338ed8 100644
  		}
  	}
  
-@@ -2704,6 +2724,8 @@ export class EmDashRuntime {
+@@ -2780,6 +2801,8 @@ export class EmDashRuntime {
  						const validation = validateSeed(seed);
  						if (!validation.valid) return false;
  
@@ -1253,15 +1330,15 @@ index 2faff456f..97c338ed8 100644
  						const seedResult = await applySeed(db, seed, { onConflict: "skip" });
  						await new OptionsRepository(db).set(AUTO_SEED_COMPLETE_OPTION, true);
  						console.log("Auto-seeded default collections");
-@@ -4071,6 +4094,7 @@ export class EmDashRuntime {
+@@ -4147,6 +4170,7 @@ export class EmDashRuntime {
+ 				dashboardWidgets: widgets ?? [],
  				editorPanels: meta.admin?.editorPanels,
  				editorActions: meta.admin?.editorActions,
 +				fieldWidgets: enabled ? meta.admin?.fieldWidgets : undefined,
  			};
  		}
  
- 		// Build taxonomies from database
-@@ -4234,9 +4258,47 @@ export class EmDashRuntime {
+@@ -4312,9 +4336,47 @@ export class EmDashRuntime {
  			bylinesNone?: boolean;
  			includeInferredBylines?: boolean;
  			fieldFilters?: ContentFieldFilters;
@@ -1309,8 +1386,8 @@ index 2faff456f..97c338ed8 100644
 +		};
  	}
  
- 	async handleContentAuthors(collection: string) {
-@@ -4251,6 +4311,15 @@ export class EmDashRuntime {
+ 	async handleContentAuthors(collection: string, options?: { includeEmail?: boolean }) {
+@@ -4329,6 +4391,15 @@ export class EmDashRuntime {
  		draftOptions?: { includeStagedSlug?: boolean },
  	) {
  		const result = await handleContentGet(this.db, collection, id, locale, referenceOptions);
@@ -1326,7 +1403,7 @@ index 2faff456f..97c338ed8 100644
  		return this.hydrateDraftData(result, draftOptions);
  	}
  
-@@ -5530,7 +5599,8 @@ export class EmDashRuntime {
+@@ -5638,7 +5709,8 @@ export class EmDashRuntime {
  			};
  		}
  
@@ -1336,7 +1413,7 @@ index 2faff456f..97c338ed8 100644
  		if (name !== "content:beforeUnpublish") {
  			try {
  				current = await this.hydrateDraftData(current, {
-@@ -5547,6 +5617,40 @@ export class EmDashRuntime {
+@@ -5655,6 +5727,40 @@ export class EmDashRuntime {
  			}
  		}
  
@@ -1377,7 +1454,7 @@ index 2faff456f..97c338ed8 100644
  		const origin = options.origin ?? { source: "system" };
  		const actor =
  			options.actor &&
-@@ -6307,6 +6411,37 @@ export class EmDashRuntime {
+@@ -6415,6 +6521,37 @@ export class EmDashRuntime {
  		}
  
  		const collectionInfo = await this.schemaRegistry.getCollectionWithFields(revision.collection);
@@ -1416,7 +1493,7 @@ index 2faff456f..97c338ed8 100644
  
  		// Non-revision collections: keep the legacy behavior of writing the
 diff --git a/src/loader.ts b/src/loader.ts
-index 8d9813bae..2e14b41ba 100644
+index 72a234840d..e939435f4c 100644
 --- a/src/loader.ts
 +++ b/src/loader.ts
 @@ -24,7 +24,7 @@ import {
@@ -1427,8 +1504,8 @@ index 8d9813bae..2e14b41ba 100644
 +import { getFallbackChain, getI18nConfig, getLocaleCandidates, type I18nConfig } from "./i18n/config.js";
  import {
  	canonicalLocaleColumn,
- 	storedLocaleOrder,
-@@ -1294,47 +1294,91 @@ async function resolveTermGroups(
+ 	defaultLocaleFirst,
+@@ -1299,47 +1299,91 @@ async function resolveTermGroups(
  	probeCollection?: string,
  	countCollection?: string,
  ): Promise<{ groups: string[]; large: boolean; assignments: number }> {
@@ -1559,7 +1636,7 @@ index 8d9813bae..2e14b41ba 100644
  	}
  	let assignments = 0;
  	for (const n of counts.values()) assignments += n;
-@@ -2016,20 +2060,25 @@ export function emdashLoader(): LiveLoader<EntryData, EntryFilter, LoaderCollect
+@@ -2021,20 +2065,25 @@ export function emdashLoader(): LiveLoader<EntryData, EntryFilter, LoaderCollect
  
  					// One `EXISTS` per taxonomy, AND'd together: an entry must be
  					// tagged with a matching term in *every* requested taxonomy.
@@ -1595,10 +1672,10 @@ index 8d9813bae..2e14b41ba 100644
  									),
  									sql` `,
 diff --git a/src/mcp/server.ts b/src/mcp/server.ts
-index 83b095d8f..69a049df3 100644
+index f50f7a85a3..bc4c98a752 100644
 --- a/src/mcp/server.ts
 +++ b/src/mcp/server.ts
-@@ -172,6 +172,7 @@ const settingsSocialSchema = z.object({
+@@ -193,6 +193,7 @@ const settingsSocialSchema = z.object({
  });
  
  const settingsSeoSchema = z.object({
@@ -1606,25 +1683,25 @@ index 83b095d8f..69a049df3 100644
  	titleSeparator: z
  		.string()
  		.max(10)
-@@ -1113,6 +1114,7 @@ export function createMcpServer(
+@@ -1174,6 +1175,7 @@ export function createMcpServer(
  				orderBy: args.orderBy,
  				order: args.order,
  				locale: args.locale,
 +				includeDrafts: canReadDrafts(extra),
  			});
- 			if (result.success && args.markdown) {
- 				const payload = result.data;
-@@ -1159,7 +1161,7 @@ export function createMcpServer(
+ 			// A published entry can still carry a pending draft.
+ 			const result =
+@@ -1226,7 +1228,7 @@ export function createMcpServer(
  		async (args, extra) => {
  			requireScope(extra, "content:read");
  			const ec = getEmDash(extra);
 -			const result = await ec.handleContentGet(args.collection, args.id, args.locale);
 +			const result = await ec.handleContentGet(args.collection, args.id, args.locale, { includeDrafts: canReadDrafts(extra) });
  			if (!result.success) return unwrap(result);
- 			let item: Omit<ContentItem, "liveData" | "draftRevisionId"> = result.data.item;
- 			// Hide non-published items from users without draft access. Return a
+ 			const readDrafts = canReadDrafts(extra);
+ 			// Not-found, not forbidden, so subscribers can't enumerate draft IDs.
 diff --git a/src/media/usage/collection-deletion.ts b/src/media/usage/collection-deletion.ts
-index a7b1a1bf3..d54cf2037 100644
+index a7b1a1bf3f..d54cf20379 100644
 --- a/src/media/usage/collection-deletion.ts
 +++ b/src/media/usage/collection-deletion.ts
 @@ -8,7 +8,6 @@ import {
@@ -1750,7 +1827,7 @@ index a7b1a1bf3..d54cf2037 100644
  		const row = await trx
  			.selectFrom("_emdash_media_usage_collection_deletions")
 diff --git a/src/plugins/install-finalization.ts b/src/plugins/install-finalization.ts
-index 00446a233..6094388df 100644
+index 00446a2336..6094388df6 100644
 --- a/src/plugins/install-finalization.ts
 +++ b/src/plugins/install-finalization.ts
 @@ -3,12 +3,22 @@ import type { ApiResult } from "../api/types.js";
@@ -1799,7 +1876,7 @@ index 00446a233..6094388df 100644
  		const failures: unknown[] = [updateError];
  		let rollbackSucceeded = false;
 diff --git a/src/seo/hreflang.ts b/src/seo/hreflang.ts
-index f50951adf..31d224861 100644
+index f50951adfa..31d2248614 100644
 --- a/src/seo/hreflang.ts
 +++ b/src/seo/hreflang.ts
 @@ -36,25 +36,24 @@ import { getSiteSettingsWithDb } from "../settings/index.js";
@@ -1870,7 +1947,7 @@ index f50951adf..31d224861 100644
  	if (resolved.length === 0) return [];
  
 diff --git a/src/settings/types.ts b/src/settings/types.ts
-index 6fda24551..823d27f5a 100644
+index 6fda24551b..823d27f5a6 100644
 --- a/src/settings/types.ts
 +++ b/src/settings/types.ts
 @@ -44,6 +44,8 @@ export interface SeoSettings {
@@ -1883,7 +1960,7 @@ index 6fda24551..823d27f5a 100644
  	disallowAiTraining?: boolean;
  	/** Google Search Console verification meta tag content */
 diff --git a/src/transfer/import/advance.ts b/src/transfer/import/advance.ts
-index 4ed2e7468..c2f1f3597 100644
+index 4ed2e74685..c2f1f35974 100644
 --- a/src/transfer/import/advance.ts
 +++ b/src/transfer/import/advance.ts
 @@ -15,6 +15,7 @@ import type { Kysely } from "kysely";
