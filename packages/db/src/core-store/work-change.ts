@@ -17,7 +17,10 @@ export interface WorkItemChange {
 	workItemId: string;
 }
 
-export type CoreChange = WorkItemChange | { workspaceId: string };
+export type CoreChange =
+	| WorkItemChange
+	| { workspaceId: string }
+	| { supervisorOrgId: string };
 
 type CoreChangeSink = (changes: CoreChange[]) => void;
 
@@ -57,6 +60,10 @@ export function announceCommittedWorkItemChange(
 /** Workspace events are committed independently of the caller's store scope. */
 export function announceCommittedWorkspaceChange(workspaceId: string): void {
 	deliver([{ workspaceId }]);
+}
+
+export function announceCommittedSupervisorChange(orgId: string): void {
+	deliver([{ supervisorOrgId: orgId }]);
 }
 
 function deliver(changes: CoreChange[]): void {

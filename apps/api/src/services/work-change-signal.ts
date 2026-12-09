@@ -25,7 +25,9 @@ function signalStub(env: unknown, change: CoreChange) {
 		env,
 		"workspaceId" in change
 			? `workspace-change:${change.workspaceId}`
-			: `work-change:${change.orgId}:${change.workItemId}`,
+			: "supervisorOrgId" in change
+				? `supervisor-change:${change.supervisorOrgId}`
+				: `work-change:${change.orgId}:${change.workItemId}`,
 	);
 }
 
@@ -47,7 +49,13 @@ export function announceCoreChanges(
 	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ): void {
-	for (const change of changes) {
+	const workOrganizations = new Set(
+		changes.flatMap((change) => ("orgId" in change ? [change.orgId] : [])),
+	);
+	for (const change of [
+		...changes,
+		...[...workOrganizations].map((supervisorOrgId) => ({ supervisorOrgId })),
+	]) {
 		const stub = signalStub(env, change);
 		if (!stub) return;
 		waitUntil(stub.announceWorkChange().catch(() => undefined));

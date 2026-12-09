@@ -6,6 +6,7 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { CLI_VERSION } from "./shared";
+import { machineAdmission } from "./lane-machine-admission";
 import { retryRead } from "./read-retry";
 import { holdAwake } from "./supervise-awake";
 import type { OfficeObservation } from "@tedix/api-contract/schemas/office-activity";
@@ -133,6 +134,8 @@ const DETAIL_TIMEOUT_MS = 15_000;
 const RECHECK_MAX_MS = 10 * 60 * 1000;
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
 export const HEALTH_REPORT_INTERVAL_MS = 2 * 60 * 1000;
+const LIVE_HEALTH_INTERVAL_MS = 4_000;
+const LIVE_MEMORY_INTERVAL_MS = 20_000;
 /** The supervisor's own beat; Tedix OS shows it down after 45 s of silence. */
 export const SUPERVISOR_BEAT_INTERVAL_MS = 20_000;
 /** Each report's retries share this; the first attempt gets DETAIL_TIMEOUT_MS. */
@@ -186,6 +189,11 @@ export class Supervisor {
 	private prunedAt = Number.NEGATIVE_INFINITY;
 	private healthReportedAt = Number.NEGATIVE_INFINITY;
 	private healthPass: Promise<void> | undefined;
+	private fullHealth = new Map<string, LocalDispatcherHealth>();
+	private readonly reportedHealth = new Map<
+		string,
+		{ fingerprint: string; at: number }
+	>();
 	private readonly inputCursors = new Map<
 		string,
 		Awaited<ReturnType<typeof waitForInput>>["cursor"]
@@ -273,34 +281,119 @@ export class Supervisor {
 				`answer delivery failed: ${(error as Error).message?.slice(0, 200)}`,
 			);
 		}
-		if (
-			!this.healthPass &&
-			now - this.healthReportedAt >= HEALTH_REPORT_INTERVAL_MS
-		) {
-			this.healthReportedAt = now;
-			this.healthPass = this.reportHealth(
-				collectDispatcherHealth(
-					this.deps.env,
-					now,
-					machineToolsIdentity(this.deps.env),
-				),
-			).finally(() => {
-				this.healthPass = undefined;
-			});
-		}
+		this.refreshHealth(!waitForLead);
 		if (waitForLead) await this.healthPass;
 		await lead;
 		delivered += (await drafts).reduce<number>((sum, count) => sum + count, 0);
 		return delivered;
 	}
 
+	refreshHealth(live = false): void {
+		const now = this.now();
+		const full = now - this.healthReportedAt >= HEALTH_REPORT_INTERVAL_MS;
+		if (this.healthPass || (!full && !live)) return;
+		const reports = collectDispatcherHealth(
+			this.deps.env,
+			now,
+			machineToolsIdentity(this.deps.env),
+			full ? undefined : this.fullHealth,
+		);
+		if (full) {
+			this.healthReportedAt = now;
+			this.fullHealth = new Map(reports.map((report) => [report.lane, report]));
+		}
+		// Sample the same machine-wide gate as admission. Send one copy per organization.
+		const machines = new Set<string>();
+		let admission: NonNullable<LocalDispatcherHealth["duty"]>["admission"];
+		if (
+			live &&
+			reports.some(
+				(report) => report.running && report.duty?.kind === "service",
+			)
+		) {
+			try {
+				const status = machineAdmission({
+					configRoot: configDir(this.deps.env),
+				}).status();
+				admission = {
+					availableMemoryBytes: status.availableMemoryBytes,
+					minAvailableMemoryBytes: status.minAvailableMemoryBytes,
+					holdReason:
+						status.availableMemoryBytes === undefined
+							? "Machine admission could not read its state"
+							: status.holdReason,
+				};
+			} catch {
+				admission = {
+					holdReason: "Machine admission could not read its state",
+				};
+			}
+		}
+		const changed = reports.flatMap((report) => {
+			const key = `${report.organization}\0${report.workspace}\0${report.lane}`;
+			const scope = `${report.organization}\0${report.workspace}`;
+			const duty = report.duty;
+			if (
+				admission &&
+				report.running &&
+				duty?.kind === "service" &&
+				!machines.has(scope)
+			) {
+				machines.add(scope);
+				duty.admission = admission;
+			}
+			const fingerprint = JSON.stringify([
+				report.running,
+				duty?.state,
+				duty?.lastProblem,
+				duty?.recentRestarts,
+				duty?.dispatcherHoldReason?.replace(/\d+(?:\.\d+)?/g, "#"),
+				duty?.admission?.holdReason?.replace(/\d+(?:\.\d+)?/g, "#"),
+				duty?.admission?.minAvailableMemoryBytes,
+				duty?.providerPauses,
+				duty?.providers?.map((row) => [
+					row.id,
+					row.connected,
+					row.allowanceLeftPercent,
+					row.resetsAt,
+					row.backoffUntil,
+					row.backoffKind,
+					row.recentFailures,
+				]),
+			]);
+			const previous = this.reportedHealth.get(key);
+			if (
+				!full &&
+				previous?.fingerprint === fingerprint &&
+				(!duty?.admission || now - previous.at < LIVE_MEMORY_INTERVAL_MS)
+			)
+				return [];
+			return [{ report, key, fingerprint, at: now }];
+		});
+		this.healthPass = this.reportHealth(changed).finally(() => {
+			this.healthPass = undefined;
+		});
+	}
+
 	/**
 	 * One report at a time, off the tick: concurrent CLI children pushed each
 	 * other past the read deadline, and a slow report must not hold up answers.
 	 */
-	private async reportHealth(reports: LocalDispatcherHealth[]): Promise<void> {
+	private async reportHealth(
+		reports: {
+			report: LocalDispatcherHealth;
+			key: string;
+			fingerprint: string;
+			at: number;
+		}[],
+	): Promise<void> {
 		const clock = this.deps.now ?? (() => performance.now());
-		for (const { workspace, organization, ...report } of reports) {
+		for (const {
+			report: { workspace, organization, ...report },
+			key,
+			fingerprint,
+			at,
+		} of reports) {
 			const started = clock();
 			let attempts = 0;
 			try {
@@ -329,6 +422,7 @@ export class Supervisor {
 						wait: this.deps.sleep,
 					},
 				);
+				this.reportedHealth.set(key, { fingerprint, at });
 			} catch (error) {
 				this.log(
 					`dispatcher ${report.executor} health report failed after ${Math.round(clock() - started)} ms and ${attempts} attempt${attempts === 1 ? "" : "s"}: ${(error as Error).message?.slice(0, 200)}`,
@@ -1319,6 +1413,10 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		};
 		checkRunners();
 		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
+		const healthTimer = setInterval(
+			() => supervisor.refreshHealth(true),
+			LIVE_HEALTH_INTERVAL_MS,
+		);
 		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
 		const stopUpdates = startCliUpdates(env, () => {
 			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL && !appStarted) return;
@@ -1340,6 +1438,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 			if (stopped) return;
 			stopped = true;
 			clearInterval(runnerTimer);
+			clearInterval(healthTimer);
 			stopRetention();
 			stopUpdates();
 			// Detached runners survive bootout and the replacement adopts them.

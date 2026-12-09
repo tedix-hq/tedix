@@ -800,6 +800,9 @@ const UNPROJECTABLE_ENDPOINTS = new Set([
 	// Only a running flow.watch may call it (trusted run header); tedis reach
 	// it through their own tool surface.
 	"skills/checkWorkItemWatch",
+	// A live event stream for the Tedix OS Supervisor app; a tool call cannot
+	// hold it open. Agents read the same state with get_supervisor_activity.
+	"dispatcherHealth/watchSupervisor",
 ]);
 
 function isProjectableEndpoint(endpoint: ResolvedContractEndpoint): boolean {

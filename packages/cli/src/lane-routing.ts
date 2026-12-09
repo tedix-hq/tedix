@@ -229,6 +229,7 @@ export interface BudgetSnapshot {
 	estimatedCostUsd?: number;
 	credits?: { balance: number; total?: number; observedAt: number };
 	backoffUntil?: number;
+	backoffStartedAt?: number;
 	backoffKind?: "preparation" | "auth";
 	providerBackoffs?: Record<string, BudgetSnapshot>;
 	consecutiveLimits?: number;
@@ -1025,6 +1026,7 @@ export function executorBackoff(
 		consecutiveLimits,
 		backoffKind,
 		backoffUntil: Math.max(previous?.backoffUntil ?? 0, now + duration),
+		backoffStartedAt: now,
 	};
 }
 /**

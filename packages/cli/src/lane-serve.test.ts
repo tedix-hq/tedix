@@ -3949,6 +3949,7 @@ describe("dispatcher admission", () => {
 		expect(start.input?.metadata).toEqual({
 			dispatchVersion: 2,
 			machineName: expect.any(String),
+			machineReporterId: expect.any(String),
 			harnessVersion: "1.2.3",
 			runnerRulesVersion: 3,
 			routing: {

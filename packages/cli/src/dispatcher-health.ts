@@ -23,6 +23,8 @@ import {
 	type NativeProviderActivity,
 	ReportedHostedSessionSchema,
 	ReportedProviderStatusSchema,
+	ReportedProviderPauseSchema,
+	type ReportedProviderPause,
 	type ReportedProviderStatus,
 	type SupervisorActivity,
 	type SupervisorDutyHealth,
@@ -96,7 +98,9 @@ export interface DispatcherHealthSource {
 	threadHostName?: string;
 	identityApprovals?: Record<string, string>;
 	providers?: ReportedProviderStatus[];
+	providerPauses?: ReportedProviderPause[];
 	lastSuccessfulAdmissionPassAt?: string;
+	dispatcherHoldReason?: string | null;
 	admissionPass?: {
 		emptyPasses: number;
 		problem: string | null;
@@ -160,6 +164,7 @@ export function writeDispatcherHealthSource(
 	) {
 		source.lastAdmissionAt = previous.lastAdmissionAt;
 		source.lastCompleted = previous.lastCompleted;
+		source.providerPauses = previous.providerPauses;
 		source.identityApprovals = previous.identityApprovals;
 		// A restarted runner stays a declared user of its rules skill.
 		source.rulesSkillId = previous.rulesSkillId;
@@ -333,7 +338,50 @@ export function recordDispatcherProviders(
 	directory: string,
 	providers: ReportedProviderStatus[],
 ) {
-	updateSource(directory, { providers: providers.slice(0, 32) }, process.pid);
+	const source = readSource(join(directory, SOURCE_FILE));
+	if (!source || source.pid !== process.pid) return;
+	const pauses = new Map<string, ReportedProviderPause>();
+	for (const pause of [
+		...(Array.isArray(source.providerPauses) ? source.providerPauses : []),
+		...providers.flatMap((provider) => {
+			if (
+				!provider.backoffStartedAt ||
+				!provider.backoffUntil ||
+				!provider.backoffKind
+			)
+				return [];
+			return [
+				{
+					provider: provider.name,
+					executor: provider.executor,
+					kind: provider.backoffKind,
+					startedAt: provider.backoffStartedAt,
+					until: provider.backoffUntil,
+				},
+			];
+		}),
+	]) {
+		pauses.set(
+			JSON.stringify([pause.provider, pause.executor, pause.startedAt]),
+			pause,
+		);
+	}
+	const providerPauses = [...pauses.values()]
+		.sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+		.slice(0, 30);
+	updateSource(
+		directory,
+		{ providers: providers.slice(0, 32), providerPauses },
+		process.pid,
+	);
+}
+
+export function recordDispatcherHold(directory: string, reason: string | null) {
+	updateSource(
+		directory,
+		{ dispatcherHoldReason: reason ? safeReason(reason) : null },
+		process.pid,
+	);
 }
 
 export function recordDispatcherIdle(directory: string, idle: DispatcherIdle) {
@@ -879,6 +927,10 @@ export function supervisorDutyHealth(
 		retryAt: row.retryAt,
 		lastProblem: row.lastProblem,
 		problemSince: row.problemSince ?? null,
+		recentRestarts: row.restarts
+			.filter((at) => at <= now && now - at < 3_600_000)
+			.slice(-20)
+			.map((at) => new Date(at).toISOString()),
 		restartsLastHour: row.restarts.filter(
 			(at) => at <= now && now - at < 3_600_000,
 		).length,
@@ -894,6 +946,7 @@ export function collectDispatcherHealth(
 		machineTools: string[];
 		serving?: { workspace: string; organization: string };
 	},
+	previous?: ReadonlyMap<string, LocalDispatcherHealth>,
 ): LocalDispatcherHealth[] {
 	const root = join(
 		env.TEDIX_CONFIG_DIR || join(homedir(), ".tedix"),
@@ -908,6 +961,8 @@ export function collectDispatcherHealth(
 	const skips = new Map<string, DispatcherSkips>();
 	const providersByLane = new Map<string, ReportedProviderStatus[]>();
 	const hostAppNames = new Map<string, string>();
+	const holds = new Map<string, string | null>();
+	const pausesByLane = new Map<string, ReportedProviderPause[]>();
 	const planUsageByLane = new Map<
 		string,
 		NonNullable<SupervisorDutyHealth["planUsage"]>
@@ -919,6 +974,19 @@ export function collectDispatcherHealth(
 			const source = readSource(join(directory, SOURCE_FILE));
 			if (!source) continue;
 			const running = processAlive(source.pid);
+			const pauses = z
+				.array(ReportedProviderPauseSchema)
+				.max(30)
+				.safeParse(source.providerPauses);
+			if (pauses.success && pauses.data.length)
+				pausesByLane.set(name, pauses.data);
+			const prior = previous?.get(name);
+			if (
+				running &&
+				(source.dispatcherHoldReason === null ||
+					typeof source.dispatcherHoldReason === "string")
+			)
+				holds.set(name, source.dispatcherHoldReason);
 			if (running) {
 				try {
 					const budgets = JSON.parse(
@@ -939,9 +1007,13 @@ export function collectDispatcherHealth(
 			}
 			if (source.admissionPass?.since)
 				problemStarts.set(name, source.admissionPass.since);
-			const log = logHealth(directory, now, source.lastAdmissionAt);
-			const activity = receiptActivity(directory, source, now);
-			activities.set(name, activity.activity);
+			// Live changes use the existing bounded snapshot for receipt and log history.
+			// The regular full report still refreshes these legacy projections.
+			const log = prior ?? logHealth(directory, now, source.lastAdmissionAt);
+			const activity =
+				prior?.duty?.activity ??
+				(!prior ? receiptActivity(directory, source, now).activity : undefined);
+			if (activity) activities.set(name, activity);
 			const counts = dispatcherReliability(source, now);
 			if (counts) reliability.set(name, counts);
 			if (source.idle) idle.set(name, source.idle);
@@ -1008,6 +1080,8 @@ export function collectDispatcherHealth(
 							? { problemSince: problemStarts.get(row.id) }
 							: {}),
 						activity: activities.get(row.id),
+						dispatcherHoldReason: holds.get(row.id),
+						providerPauses: pausesByLane.get(row.id),
 						reliability: reliability.get(row.id),
 						idle: idle.get(row.id),
 						skips: skips.get(row.id),
@@ -1038,7 +1112,29 @@ export function collectDispatcherHealth(
 		// Missing duty history must not suppress the independent dispatcher observations.
 	}
 	for (const report of reports) {
-		if (!machine) break;
+		if (
+			!report.duty &&
+			report.running &&
+			(holds.has(report.lane) || providersByLane.has(report.lane))
+		) {
+			report.duty = {
+				id: report.lane,
+				kind: "service",
+				state: "running",
+				observedAt,
+				lastRunAt: null,
+				lastExitAt: null,
+				lastExitCode: null,
+				lastExecutor: report.executor,
+				restartsLastHour: 0,
+				retryAt: null,
+				lastProblem: null,
+				dispatcherHoldReason: holds.get(report.lane),
+				providers: providersByLane.get(report.lane),
+				providerPauses: pausesByLane.get(report.lane),
+			};
+		}
+		if (!machine) continue;
 		report.machineName = machine.machineName;
 		// Only the organization whose runner answers the calls is offered them.
 		report.machineTools =

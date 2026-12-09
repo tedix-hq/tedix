@@ -9,6 +9,10 @@ import type {
 	OsBlueprintGalleryStarter,
 	OsBlueprintWithVisibility,
 } from "@tedix/api-contract/contracts/os-workspaces";
+import {
+	RUNNER_SUPERVISOR_ENTRY,
+	RunnerSupervisorConfigSchema,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { CATALOG_SURFACE_ENTRY } from "@tedix/api-contract/schemas/os-catalog-surface";
 import type {
 	OsAppStarterSlot,
@@ -81,6 +85,22 @@ export type AppStarter = {
 	description: string | null;
 	app: OsAppStarterApp;
 	slots: OsAppStarterSlot[];
+};
+
+const supervisorStarter: AppStarter = {
+	id: RUNNER_SUPERVISOR_ENTRY,
+	name: "Supervisor",
+	description:
+		"Watch runner admission, provider status, routing and Work as they change.",
+	app: {
+		name: "Supervisor",
+		manifest: {
+			entry: RUNNER_SUPERVISOR_ENTRY,
+			capabilities: [],
+			config: RunnerSupervisorConfigSchema.parse(undefined),
+		},
+	},
+	slots: [],
 };
 
 const isSheetResource = (resource: {
@@ -523,6 +543,15 @@ export function CreateAppDialog({
 						Work area it should read.
 					</DialogDescription>
 				</DialogHeader>
+				<div className="flex flex-wrap items-center justify-between gap-3">
+					<Text>{supervisorStarter.description}</Text>
+					<Button
+						disabled={pending}
+						onClick={() => create.mutate(supervisorStarter)}
+					>
+						Add Supervisor
+					</Button>
+				</div>
 				{loadFailed && (
 					<LoadError
 						title="Starter apps could not be loaded"

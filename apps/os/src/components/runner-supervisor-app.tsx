@@ -1,0 +1,628 @@
+import { useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
+import type { WorkAttemptSchema } from "@tedix/api-contract/schemas/work-items";
+import { RoutingScoreSchema } from "@tedix/api-contract/schemas/routing-mode";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import type { z } from "zod";
+import { osSupervisorStream } from "@/lib/api";
+import {
+	formatNumber,
+	formatPercent,
+	useOsFormattingPreferences,
+} from "@/lib/format";
+import { absoluteTime } from "@/lib/time";
+import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import { Badge } from "./kumo/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
+import { Link } from "./kumo/link";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "./kumo/table";
+import { Text } from "./kumo/text";
+
+type SupervisorEvent = {
+	id: string;
+	at: string;
+	label: string;
+	description: string;
+	workItemId?: string;
+};
+
+function memory(bytes: number | undefined) {
+	return bytes === undefined
+		? "Unknown"
+		: `${formatNumber(bytes / 1024 ** 3, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GiB`;
+}
+
+function useSupervisorUpdates(refresh: () => Promise<unknown>) {
+	const [state, setState] = useState<"connecting" | "live" | "reconnecting">(
+		"connecting",
+	);
+	const refreshQueries = useEffectEvent(refresh);
+	useEffect(() => {
+		const stop = new AbortController();
+		let refreshPending = false;
+		let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+		let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+		let refreshing = false;
+		function scheduleRefresh() {
+			refreshPending = true;
+			if (refreshTimer || refreshing || stop.signal.aborted) return;
+			refreshTimer = setTimeout(async () => {
+				refreshTimer = undefined;
+				refreshPending = false;
+				refreshing = true;
+				try {
+					await refreshQueries();
+				} finally {
+					refreshing = false;
+					if (refreshPending) scheduleRefresh();
+				}
+			}, 600);
+		}
+		void (async () => {
+			let retry = 1_000;
+			while (!stop.signal.aborted) {
+				try {
+					const stream = await osSupervisorStream(undefined, {
+						signal: AbortSignal.any([
+							stop.signal,
+							AbortSignal.timeout(140_000),
+						]),
+					});
+					for await (const event of stream) {
+						if (stop.signal.aborted) break;
+						retry = 1_000;
+						setState("live");
+						if (event !== "heartbeat") scheduleRefresh();
+					}
+				} catch {
+					// The last fetched data remains visible while reconnecting.
+				}
+				if (stop.signal.aborted) break;
+				setState("reconnecting");
+				await new Promise<void>((resolve) => {
+					const wake = () => {
+						stop.signal.removeEventListener("abort", wake);
+						resolve();
+					};
+					reconnectTimer = setTimeout(wake, retry);
+					stop.signal.addEventListener("abort", wake, { once: true });
+				});
+				retry = Math.min(20_000, retry * 2);
+			}
+		})();
+		return () => {
+			stop.abort();
+			clearTimeout(refreshTimer);
+			clearTimeout(reconnectTimer);
+		};
+	}, []);
+	return state;
+}
+
+function TableSection({
+	title,
+	columns,
+	rows,
+	empty,
+}: {
+	title: string;
+	columns: string[];
+	rows: { id: string; cells: ReactNode[] }[];
+	empty: string;
+}) {
+	return (
+		<Card className="min-w-0">
+			<CardHeader>
+				<CardTitle>{title}</CardTitle>
+			</CardHeader>
+			<CardContent>
+				{rows.length ? (
+					<Table aria-label={title} mobileLayout="stacked" scrollLabel={title}>
+						<TableHeader>
+							<TableRow>
+								{columns.map((column) => (
+									<TableHead key={column}>{column}</TableHead>
+								))}
+							</TableRow>
+						</TableHeader>
+						<TableBody>
+							{rows.map((row) => (
+								<TableRow key={row.id}>
+									{row.cells.map((cell, index) => (
+										<TableCell
+											key={columns[index]}
+											label={columns[index]}
+											className="whitespace-normal"
+										>
+											{cell}
+										</TableCell>
+									))}
+								</TableRow>
+							))}
+						</TableBody>
+					</Table>
+				) : (
+					<Text tone="secondary">{empty}</Text>
+				)}
+			</CardContent>
+		</Card>
+	);
+}
+
+function supervisorRoute(attempt: z.infer<typeof WorkAttemptSchema>) {
+	const routing = isRecord(attempt.metadata.routing)
+		? attempt.metadata.routing
+		: {};
+	const choice = isRecord(routing.clef) ? routing.clef : {};
+	const answer = isRecord(choice.modelRecommendation)
+		? choice.modelRecommendation
+		: choice;
+	const executor =
+		typeof routing.executor === "string" ? routing.executor : null;
+	const provider =
+		typeof routing.modelProvider === "string" ? routing.modelProvider : null;
+	const model =
+		typeof routing.model === "string" && routing.model
+			? routing.model
+			: typeof routing.configuredModel === "string"
+				? routing.configuredModel
+				: null;
+	const pick =
+		isRecord(choice.selected) &&
+		choice.selected.executor === executor &&
+		choice.selected.model === routing.configuredModel
+			? choice.selected
+			: null;
+	const decider = routing.decider ?? pick?.decider;
+	const score = RoutingScoreSchema.safeParse(answer.scoring).data;
+	const measured = score?.choices.find(
+		(candidate) => candidate.key === score.chosen && candidate.measured,
+	);
+	const confidence = answer.selectionConfidence ?? answer.confidence;
+	const estimate =
+		pick && measured
+			? `${formatPercent(measured.expectedSuccess, 0)} estimated success`
+			: pick &&
+				  typeof confidence === "number" &&
+				  confidence >= 0 &&
+				  confidence <= 1
+				? `${formatPercent(confidence, 0)} confidence`
+				: null;
+	return {
+		executor,
+		provider,
+		model,
+		decider: decider === "Clef" || decider === "Jev" ? decider : null,
+		estimate,
+		machine:
+			typeof attempt.metadata.machineName === "string"
+				? attempt.metadata.machineName
+				: null,
+		reporterId:
+			typeof attempt.metadata.machineReporterId === "string"
+				? attempt.metadata.machineReporterId
+				: null,
+	};
+}
+
+const pauseLabels = {
+	budget: "Quota pause",
+	auth: "Sign-in pause",
+	preparation: "Setup pause",
+	"fast-failures": "Fast-failure pause",
+};
+
+function reporting(reports: DispatcherHealthReport[], now: number) {
+	return reports.filter(
+		(report) =>
+			!report.stale &&
+			now - Date.parse(report.reportedAt) <= report.staleAfterSeconds * 1000,
+	);
+}
+
+export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
+	useOsFormattingPreferences();
+	const [now, setNow] = useState(Date.now);
+	const day = new Date(now);
+	day.setHours(0, 0, 0, 0);
+	const health = useQuery(dispatcherHealthQueryOptions());
+	const runs = useQuery(
+		osQuery.workItems.listAttemptProjection.queryOptions({
+			input: {
+				runtimeStates: ["running"],
+				includeLaneState: false,
+				limit: 100,
+			},
+		}),
+	);
+	const backlog = useQuery(
+		osQuery.workItems.list.queryOptions({
+			input: { disposition: "accepted", limit: 1, offset: 0 },
+		}),
+	);
+	const questions = useQuery(
+		osQuery.workInteractions.listInbox.queryOptions({
+			input: { states: ["open"], limit: 100 },
+		}),
+	);
+	const approvals = useQuery(
+		osQuery.workApprovals.listInbox.queryOptions({
+			input: { statuses: ["pending"], limit: 100 },
+		}),
+	);
+	const activity = useQuery(
+		osQuery.dispatcherHealth.getSupervisorActivity.queryOptions({
+			input: { since: day.toISOString() },
+		}),
+	);
+	const landings = useQuery(
+		osQuery.workItems.listActivity.queryOptions({
+			input: { eventTypes: ["work.landed"], limit: 30 },
+		}),
+	);
+	const queries = [
+		health,
+		runs,
+		backlog,
+		questions,
+		approvals,
+		activity,
+		landings,
+	];
+	const live = useSupervisorUpdates(() => {
+		setNow(Date.now());
+		return Promise.all(
+			queries.map((query) => query.refetch({ cancelRefetch: false })),
+		);
+	});
+
+	const active = (runs.data?.data ?? [])
+		.filter(
+			({ attempt }) =>
+				!attempt.expiresAt || Date.parse(attempt.expiresAt) > now,
+		)
+		.map(({ workItem, attempt }) => ({
+			workItem,
+			attempt,
+			...supervisorRoute(attempt),
+		}));
+	const runningAccepted = new Set(
+		active
+			.filter(({ workItem }) => workItem.disposition === "accepted")
+			.map(({ workItem }) => workItem.id),
+	);
+	const reports = reporting(health.data?.data ?? [], now);
+	const machines = new Map<string, DispatcherHealthReport[]>();
+	for (const report of reports) {
+		const rows = machines.get(report.reporterId) ?? [];
+		rows.push(report);
+		machines.set(report.reporterId, rows);
+	}
+	const events: SupervisorEvent[] = [];
+	const machinesRows = [...machines].map(([id, rows]) => {
+		const sorted = rows.sort((a, b) =>
+			b.reportedAt.localeCompare(a.reportedAt),
+		);
+		const name =
+			sorted.find(({ machineName }) => machineName)?.machineName ?? id;
+		const machine = sorted.find(
+			(report) => report.running && report.duty?.admission,
+		)?.duty?.admission;
+		const lanes = sorted.filter((report) => report.duty?.kind === "service");
+		for (const report of lanes) {
+			for (const stamp of report.duty?.recentRestarts ?? []) {
+				events.push({
+					id: `restart:${id}:${report.lane}:${stamp}`,
+					at: stamp,
+					label: "Runner restarted",
+					description: `${report.executor} on ${name}`,
+				});
+			}
+			for (const pause of report.duty?.providerPauses ?? []) {
+				events.push({
+					id: `pause:${id}:${report.lane}:${pause.provider}:${pause.executor}:${pause.startedAt}`,
+					at: pause.startedAt,
+					label: pauseLabels[pause.kind],
+					description: `${pause.provider} on ${name} · until ${absoluteTime(pause.until)}`,
+				});
+			}
+		}
+		const laneHolds = [
+			...new Set(
+				lanes.flatMap((report) =>
+					report.running && report.duty?.dispatcherHoldReason
+						? [report.duty.dispatcherHoldReason]
+						: [],
+				),
+			),
+		];
+		return {
+			id,
+			cells: [
+				name,
+				lanes.length
+					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} lanes running`
+					: "No lane status",
+				memory(machine?.availableMemoryBytes),
+				memory(machine?.minAvailableMemoryBytes),
+				machine?.holdReason || laneHolds.length ? (
+					<div className="grid gap-1">
+						<Badge variant="warning">Holding admissions</Badge>
+						{[...new Set([machine?.holdReason, ...laneHolds])]
+							.filter(Boolean)
+							.map((reason) => (
+								<span key={reason!}>{reason}</span>
+							))}
+					</div>
+				) : machine ? (
+					"Open"
+				) : (
+					"No live admission report"
+				),
+			],
+		};
+	});
+	const providers = new Map<
+		string,
+		{
+			provider: NonNullable<
+				NonNullable<DispatcherHealthReport["duty"]>["providers"]
+			>[number];
+			report: DispatcherHealthReport;
+		}
+	>();
+	for (const report of reports
+		.filter((row) => row.running)
+		.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))) {
+		for (const provider of report.duty?.providers ?? []) {
+			const key = JSON.stringify([
+				report.reporterId,
+				provider.executor ?? null,
+				provider.id,
+			]);
+			if (!providers.has(key)) providers.set(key, { provider, report });
+		}
+	}
+	const providerRows = [...providers].map(([id, { provider, report }]) => {
+		const pause = provider.backoffKind
+			? pauseLabels[provider.backoffKind]
+			: "Paused";
+		const activePause =
+			provider.backoffUntil && Date.parse(provider.backoffUntil) > now;
+		const failure = provider.recentFailures;
+		const hosted = provider.executor === "thread-host";
+		if (!report.duty?.providerPauses && provider.backoffStartedAt)
+			events.push({
+				id: `pause:${id}:${provider.backoffStartedAt}`,
+				at: provider.backoffStartedAt,
+				label: pause,
+				description: `${provider.name} on ${report.machineName ?? report.reporterId}`,
+			});
+		const activeCount = active.filter(
+			(run) =>
+				(run.reporterId
+					? run.reporterId === report.reporterId
+					: run.machine && run.machine === report.machineName) &&
+				(provider.executor
+					? run.executor === provider.executor &&
+						(!hosted || run.provider === provider.id)
+					: run.provider === provider.id),
+		).length;
+		const quotaValid =
+			!provider.resetsAt || Date.parse(provider.resetsAt) > now;
+		return {
+			id,
+			cells: [
+				provider.name,
+				report.machineName ?? report.reporterId,
+				provider.allowanceLeftPercent == null || !quotaValid
+					? "Unknown"
+					: formatPercent(provider.allowanceLeftPercent / 100, 0),
+				quotaValid && provider.resetsAt ? absoluteTime(provider.resetsAt) : "—",
+				activePause ? (
+					<>
+						<Badge variant="warning">{pause}</Badge>{" "}
+						<span>until {absoluteTime(provider.backoffUntil!)}</span>
+					</>
+				) : provider.connected ? (
+					"Available"
+				) : (
+					"Unavailable"
+				),
+				failure?.attempts
+					? `${formatPercent(failure.fastFailures / failure.attempts, 0)} (${failure.fastFailures}/${failure.attempts})`
+					: "No sample",
+				runs.data ? `${activeCount}${runs.data.hasMore ? "+" : ""}` : "—",
+			],
+		};
+	});
+	for (const event of activity.data?.routing ?? []) {
+		const decider = event.decisionModel.toLowerCase().includes("jev")
+			? "Jev"
+			: "Clef";
+		events.push({
+			id: event.id,
+			at: event.at,
+			label: event.executor
+				? `${decider} chose ${event.executor}`
+				: `${decider} returned no eligible route`,
+			description:
+				event.likelihood === null
+					? event.title
+					: `${event.title} · ${formatPercent(event.likelihood, 0)} likelihood`,
+			workItemId: event.workItemId,
+		});
+	}
+	for (const event of landings.data?.events ?? []) {
+		events.push({
+			id: event.id,
+			at: event.createdAt,
+			label: "Commit landed",
+			description: event.workItemTitle,
+			workItemId: event.workItemId,
+		});
+	}
+	for (const event of activity.data?.recent ?? []) {
+		events.push({
+			id: `live:${event.id}:${event.liveAt}`,
+			at: event.liveAt,
+			label: "Went live",
+			description: event.title,
+			workItemId: event.id,
+		});
+	}
+	events.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+	const inboxCount = (page?: { data: unknown[]; hasMore: boolean }) =>
+		page ? `${page.data.length}${page.hasMore ? "+" : ""}` : "—";
+	const accepted = backlog.data?.pagination.total;
+	return (
+		<section
+			aria-label="Supervisor"
+			className="mx-auto grid w-full max-w-[90rem] min-w-0 gap-4 p-4 md:p-6"
+		>
+			<header className="flex flex-wrap items-center justify-between gap-2">
+				<Text as="h1" role="title">
+					Supervisor
+				</Text>
+				<Badge variant={live === "live" ? "success" : "warning"}>
+					{live === "live"
+						? "Live updates"
+						: live === "connecting"
+							? "Connecting"
+							: "Reconnecting"}
+				</Badge>
+			</header>
+			{queries.some((query) => query.isError) && (
+				<Text as="p" tone="secondary" role="caption">
+					Some data could not be refreshed. Values may be out of date.
+				</Text>
+			)}
+			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+				{[
+					{
+						label: "Runs now",
+						value: runs.data
+							? `${active.length}${runs.data.hasMore ? "+" : ""}`
+							: "—",
+					},
+					{
+						label: "Work live today",
+						value: activity.data
+							? `${activity.data.total} / ${dailyGoal}`
+							: `— / ${dailyGoal}`,
+						detail: "Ship confirmations · local day",
+					},
+					{
+						label: "Accepted backlog",
+						value:
+							accepted != null && runs.data && !runs.data.hasMore
+								? Math.max(0, accepted - runningAccepted.size)
+								: "—",
+					},
+					{
+						label: "Needs you",
+						value:
+							inboxCount(questions.data) + " / " + inboxCount(approvals.data),
+						detail: (
+							<Link href="/work?view=deck">Open questions / approvals</Link>
+						),
+					},
+				].map(({ label, value, detail }) => (
+					<Card key={label} size="sm">
+						<CardHeader>
+							<CardTitle>{label}</CardTitle>
+						</CardHeader>
+						<CardContent>
+							<Text role="title" className="tabular-nums">
+								{value}
+							</Text>
+							{detail && (
+								<Text as="p" role="caption" tone="secondary">
+									{detail}
+								</Text>
+							)}
+						</CardContent>
+					</Card>
+				))}
+			</div>
+			<TableSection
+				title="Machines"
+				columns={[
+					"Machine",
+					"Runners",
+					"Available RAM",
+					"Admission floor",
+					"Admission",
+				]}
+				rows={machinesRows}
+				empty={
+					health.isPending
+						? "Reading machine reports…"
+						: "No machines reporting."
+				}
+			/>
+			<TableSection
+				title="Providers"
+				columns={[
+					"Provider",
+					"Machine",
+					"Quota left",
+					"Reset",
+					"Status",
+					"Fast failures · 24 h",
+					"Runs",
+				]}
+				rows={providerRows}
+				empty={
+					health.isPending
+						? "Reading provider reports…"
+						: "No providers reporting."
+				}
+			/>
+			<TableSection
+				title="Live runs"
+				columns={["Work", "Machine", "Provider", "Model", "Routing decision"]}
+				empty={runs.isPending ? "Reading runs…" : "No active runs reported."}
+				rows={active.map((row) => ({
+					id: row.attempt.id,
+					cells: [
+						<Link href={`/work/items/${row.workItem.id}`}>
+							{row.workItem.title}
+						</Link>,
+						row.machine ?? "—",
+						row.provider ?? row.executor ?? "—",
+						row.model ?? "—",
+						[row.decider, row.estimate].filter(Boolean).join(" · ") || "—",
+					],
+				}))}
+			/>
+			<TableSection
+				title="Recent events"
+				columns={["Time", "Event", "Details"]}
+				empty="No recent events reported."
+				rows={events.slice(0, 40).map((event) => ({
+					id: event.id,
+					cells: [
+						<time dateTime={event.at}>{absoluteTime(event.at)}</time>,
+						event.label,
+						event.workItemId ? (
+							<Link href={`/work/items/${event.workItemId}`}>
+								{event.description}
+							</Link>
+						) : (
+							event.description
+						),
+					],
+				}))}
+			/>
+		</section>
+	);
+}

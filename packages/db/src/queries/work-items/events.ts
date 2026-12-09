@@ -3,10 +3,14 @@ import type { PollWorkStateChangesResultSchema } from "@tedix/api-contract/schem
 import {
 	and,
 	asc,
+	countDistinct,
+	desc,
 	eq,
 	gt,
+	gte,
 	inArray,
 	isNotNull,
+	lte,
 	max,
 	or,
 	sql,
@@ -17,7 +21,106 @@ import type { DbQueryClient } from "../../query-client";
 import {
 	type WorkEvent,
 	workEvents as d1WorkEvents,
+	workItems as d1WorkItems,
 } from "../../schema/work-items";
+import { noteWorkItemChange } from "../../core-store/work-change";
+
+export async function recordObservedWorkDeployments(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		liveAt: string;
+		surface: string;
+		work: { workItemId: string; commitSha: string }[];
+	},
+) {
+	const events = coreTable(db, d1WorkEvents);
+	const items = coreTable(db, d1WorkItems);
+	const unique = [
+		...new Map(
+			input.work.map((row) => [`${row.workItemId}:${row.commitSha}`, row]),
+		).values(),
+	];
+	for (let offset = 0; offset < unique.length; offset += 8) {
+		const batch = unique.slice(offset, offset + 8);
+		const known = new Set(
+			(
+				await db
+					.select({ id: items.id })
+					.from(items)
+					.where(
+						and(
+							eq(items.orgId, input.orgId),
+							inArray(
+								items.id,
+								batch.map((row) => row.workItemId),
+							),
+						),
+					)
+			).map((row) => row.id),
+		);
+		const values = batch
+			.filter((row) => known.has(row.workItemId))
+			.map((row) => ({
+				id: `work-live:${row.workItemId}:${row.commitSha}`,
+				orgId: input.orgId,
+				workItemId: row.workItemId,
+				eventType: "work.went_live",
+				actorType: "system" as const,
+				actorId: "ship",
+				payload: { commitSha: row.commitSha, surface: input.surface },
+				occurredAt: input.liveAt,
+			}));
+		if (!values.length) continue;
+		const inserted = await db
+			.insert(events)
+			.values(values)
+			.onConflictDoNothing()
+			.returning({ workItemId: events.workItemId });
+		for (const { workItemId } of inserted)
+			noteWorkItemChange(input.orgId, workItemId);
+	}
+}
+
+export async function listLiveWorkDeployments(
+	db: DbQueryClient,
+	orgId: string,
+	since: string,
+	until: string,
+) {
+	const events = coreTable(db, d1WorkEvents);
+	const items = coreTable(db, d1WorkItems);
+	const filter = and(
+		eq(events.orgId, orgId),
+		eq(events.eventType, "work.went_live"),
+		gte(events.occurredAt, since),
+		lte(events.occurredAt, until),
+	);
+	const latest = sql<string>`max(${events.occurredAt})`;
+	const [totals, recent] = await db.batch([
+		db
+			.select({ total: countDistinct(events.workItemId) })
+			.from(events)
+			.where(filter),
+		db
+			.select({
+				id: items.id,
+				title: items.title,
+				liveAt: latest.as("live_at"),
+			})
+			.from(events)
+			.innerJoin(
+				items,
+				and(eq(items.orgId, events.orgId), eq(items.id, events.workItemId)),
+			)
+			.where(filter)
+			.groupBy(items.id, items.title)
+			.orderBy(desc(latest), desc(items.id))
+			.limit(30),
+	]);
+	return { total: totals[0]?.total ?? 0, recent };
+}
+
 export async function listWorkItemEvents(
 	db: DbQueryClient,
 	params: {

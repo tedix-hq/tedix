@@ -3,6 +3,23 @@ import { RunnerPlanUsageSchema } from "./runner-plan-usage";
 import { WorkItemPrioritySchema } from "./work-items";
 import { MachineNameSchema, ReportedMachineToolsSchema } from "./machines";
 
+export const RUNNER_SUPERVISOR_ENTRY = "tedix:app/runner-supervisor";
+export const RunnerSupervisorConfigSchema = z
+	.object({
+		dailyGoal: z.number().int().min(1).max(100).default(7),
+	})
+	.default({ dailyGoal: 7 });
+
+export const SupervisorRoutingEventSchema = z.object({
+	id: z.string(),
+	at: z.iso.datetime(),
+	workItemId: z.uuid(),
+	title: z.string(),
+	decisionModel: z.string(),
+	executor: z.string().nullable(),
+	likelihood: z.number().min(0).max(1).nullable(),
+});
+
 export const DispatcherHealthSettingsSchema = z.strictObject({
 	staleAfterMinutes: z.number().int().min(1).max(10080).optional(),
 	reportStaleAfterSeconds: z.number().int().min(1).max(604800).optional(),
@@ -176,7 +193,23 @@ const ReportedSubscriptionUseSchema = z.object({
 	runnerPercent: z.number().nonnegative(),
 });
 
+const ProviderPauseKindSchema = z.enum([
+	"budget",
+	"auth",
+	"preparation",
+	"fast-failures",
+]);
+export const ReportedProviderPauseSchema = z.object({
+	provider: z.string().min(1).max(100),
+	executor: z.string().min(1).max(64).optional(),
+	kind: ProviderPauseKindSchema,
+	startedAt: z.iso.datetime(),
+	until: z.iso.datetime(),
+});
+export type ReportedProviderPause = z.infer<typeof ReportedProviderPauseSchema>;
+
 export const ReportedProviderStatusSchema = z.object({
+	executor: z.string().min(1).max(64).optional(),
 	id: z.string().trim().min(1).max(80),
 	name: z.string().trim().min(1).max(100),
 	connected: z.boolean(),
@@ -184,7 +217,14 @@ export const ReportedProviderStatusSchema = z.object({
 	allowanceLeftPercent: z.number().min(0).max(100).nullable().optional(),
 	resetsAt: z.iso.datetime().nullable().optional(),
 	backoffUntil: z.iso.datetime().nullable().optional(),
-	backoffKind: z.enum(["budget", "auth", "preparation"]).nullable().optional(),
+	backoffKind: ProviderPauseKindSchema.nullable().optional(),
+	backoffStartedAt: z.iso.datetime().optional(),
+	recentFailures: z
+		.object({
+			attempts: z.number().int().nonnegative(),
+			fastFailures: z.number().int().nonnegative(),
+		})
+		.optional(),
 	/** Estimated share of subscription allowance used over the past seven days. */
 	subscriptionUse: ReportedSubscriptionUseSchema.optional(),
 	/** Weekly pace: whether use runs ahead of what the reserve allows by now. */
@@ -210,6 +250,14 @@ export type ReportedProviderStatus = z.infer<
 
 /** An agent host app's own name, as its native integration supplies it. */
 export const HostAppNameSchema = z.string().trim().min(1).max(100);
+export const MachineAdmissionHealthSchema = z.object({
+	availableMemoryBytes: z.number().int().nonnegative().optional(),
+	minAvailableMemoryBytes: z.number().int().positive().optional(),
+	holdReason: z.string().max(500).nullable(),
+});
+export type MachineAdmissionHealth = z.infer<
+	typeof MachineAdmissionHealthSchema
+>;
 
 export const SupervisorDutyHealthSchema = z.object({
 	id: z.string().trim().min(1).max(256),
@@ -221,14 +269,18 @@ export const SupervisorDutyHealthSchema = z.object({
 	lastExitCode: z.number().int().nullable(),
 	lastExecutor: z.string().min(1).max(64).nullable(),
 	restartsLastHour: z.number().int().min(0).max(1000),
+	recentRestarts: z.array(z.iso.datetime()).max(20).optional(),
 	retryAt: z.iso.datetime().nullable(),
 	lastProblem: z.string().min(1).max(500).nullable(),
 	problemSince: z.iso.datetime().nullable().optional(),
+	admission: MachineAdmissionHealthSchema.optional(),
+	dispatcherHoldReason: z.string().max(500).nullable().optional(),
 	activity: SupervisorActivitySchema.optional(),
 	reliability: DispatcherReliabilitySchema.optional(),
 	idle: DispatcherIdleSchema.optional(),
 	skips: DispatcherSkipsSchema.optional(),
 	providers: z.array(ReportedProviderStatusSchema).max(32).optional(),
+	providerPauses: z.array(ReportedProviderPauseSchema).max(30).optional(),
 	planUsage: z
 		.record(z.string().min(1).max(64), RunnerPlanUsageSchema)
 		.optional(),

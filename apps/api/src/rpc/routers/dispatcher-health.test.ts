@@ -12,6 +12,8 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
+import { announceCoreChanges } from "../../services/work-change-signal";
+import { installCoreChangeSink } from "@tedix/db/core-store/work-change";
 
 const runnerPolicy = vi.hoisted(() => ({
 	listRunnerPolicyRevisions: vi.fn(),
@@ -85,6 +87,72 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("dispatcher health router", () => {
+	it("pushes a saved lane report and committed Work changes only to the same organization", async () => {
+		const subscribers = new Map<string, EventTarget>();
+		const close = vi.fn();
+		const getByName = vi.fn((name: string) => ({
+			fetch: async () => {
+				const socket = Object.assign(new EventTarget(), {
+					accept() {},
+					close() {
+						subscribers.delete(name);
+						close(name);
+					},
+				});
+				subscribers.set(name, socket);
+				return { status: 101, webSocket: socket };
+			},
+			announceWorkChange: async () => {
+				subscribers.get(name)?.dispatchEvent(new Event("message"));
+			},
+		}));
+		const env = {
+			ENVIRONMENT: "test",
+			MACHINE_CONNECTIONS: { getByName },
+		} as unknown as CloudflareEnv;
+		const client = (org: string) =>
+			createRouterClient(dispatcherHealthContractRouter, {
+				context: { ...context(org), env },
+			});
+		const stop = new AbortController();
+		const primary = await client("org-1").watchSupervisor(undefined, {
+			signal: stop.signal,
+		});
+		const other = await client("org-2").watchSupervisor();
+		installCoreChangeSink((changes) =>
+			announceCoreChanges(env, changes, () => {}),
+		);
+		try {
+			expect((await primary.next()).value).toBe("connected");
+			expect((await other.next()).value).toBe("connected");
+			const otherNext = other.next().then((result) => result.value);
+			await client("org-1").report({
+				reporterId: row.reporterId,
+				executor: row.executor,
+				lane: row.lane,
+				running: true,
+				observedAt: NOW,
+				lastAdmissionAt: null,
+				topReason: null,
+			});
+			expect((await primary.next()).value).toBe("changed");
+			announceCoreChanges(
+				env,
+				[{ orgId: "org-1", workItemId: "work-1" }],
+				() => {},
+			);
+			expect((await primary.next()).value).toBe("changed");
+			await vi.advanceTimersByTimeAsync(25_000);
+			expect(await otherNext).toBe("heartbeat");
+		} finally {
+			installCoreChangeSink();
+			stop.abort();
+			await primary.return?.();
+			await other.return?.();
+		}
+		expect(close).toHaveBeenCalledWith("supervisor-change:org-1");
+		expect(close).toHaveBeenCalledWith("supervisor-change:org-2");
+	});
 	it("lists recent machine hours with deduplicated writes and unioned awake time within the caller's organization", async () => {
 		const db = createDbClient(
 			createD1Facade(createMigratedSqlite({ foreignKeys: false })),

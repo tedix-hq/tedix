@@ -21,6 +21,10 @@ import {
 	upsertDispatcherHealthReport,
 } from "@tedix/db/queries/work-items/dispatcher-health";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
+import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
+import { listRecentRoutingDecisions } from "@tedix/db/queries/routing-mode";
+import { listLiveWorkDeployments } from "@tedix/db/queries/work-items/events";
+import { subscribeToChangeSignal } from "../../services/work-change-signal";
 import { isD1CoreStore } from "@tedix/db/core-store/scope";
 import {
 	appendRunnerPolicyRevision,
@@ -94,6 +98,7 @@ const reportProcedure = os.report
 			reportedBy,
 			rulesSkillId: input.rulesSkillId ?? null,
 		});
+		announceCommittedSupervisorChange(orgId);
 		const settings = await getDispatcherHealthSettings(context.db, orgId);
 		return toReport(row, now, settings.reportStaleAfterSeconds);
 	});
@@ -273,6 +278,76 @@ export const listDispatcherHealthProcedure = os.list
 		};
 	});
 
+const watchSupervisor = os.watchSupervisor
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async function* ({ context, signal }) {
+		const subscription = await subscribeToChangeSignal(context.env, {
+			supervisorOrgId: requireOrgId(context),
+		});
+		if (!subscription)
+			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
+				message: "Live supervisor updates are unavailable",
+			});
+		try {
+			yield "connected" as const;
+			// Recheck session permissions periodically by letting the browser reconnect.
+			const deadline = Date.now() + 120_000;
+			while (Date.now() < deadline) {
+				const wake = await subscription.next(
+					Math.min(25_000, deadline - Date.now()),
+					signal,
+				);
+				if (wake === "closed") return;
+				yield wake === "changed"
+					? ("changed" as const)
+					: ("heartbeat" as const);
+			}
+		} finally {
+			subscription.close();
+		}
+	});
+
+const getSupervisorActivity = os.getSupervisorActivity
+	.use(withAuthorization("tedis:read", "work:read"))
+	.handler(async ({ context, input }) => {
+		const now = new Date();
+		if (
+			Date.parse(input.since) < now.getTime() - 48 * 60 * 60_000 ||
+			Date.parse(input.since) > now.getTime()
+		)
+			throw baseErrorConstructors.BAD_REQUEST({
+				message: "Choose a start within the last 48 hours",
+			});
+		const organizationId = requireOrgId(context);
+		const [deployments, decisions] = await Promise.all([
+			listLiveWorkDeployments(
+				context.db,
+				organizationId,
+				input.since,
+				now.toISOString(),
+			),
+			listRecentRoutingDecisions(context.db, { organizationId, limit: 30 }),
+		]);
+		return {
+			...deployments,
+			routing: decisions.flatMap((row) =>
+				row.workItemId
+					? [
+							{
+								id: row.id,
+								at: row.createdAt,
+								workItemId: row.workItemId,
+								title: row.workTitle ?? "Work Item",
+								decisionModel: row.model,
+								executor: row.executor,
+								likelihood: row.likelihood,
+							},
+						]
+					: [],
+			),
+		};
+	});
+
 const reportRunnerThroughput = os.reportRunnerThroughput
 	.use(withAuthorization("tedis:update", "work:write"))
 	.handler(async ({ context, input }) => {
@@ -364,6 +439,8 @@ export const listRunnerThroughput = os.listRunnerThroughput
 	});
 
 export const dispatcherHealthContractRouter = os.router({
+	watchSupervisor,
+	getSupervisorActivity,
 	reportRunnerThroughput,
 	listRunnerThroughput,
 	report: reportProcedure,

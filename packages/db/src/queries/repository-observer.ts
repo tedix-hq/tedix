@@ -21,6 +21,7 @@ import { projects as d1Projects } from "../schema/projects";
 import {
 	openRepositoryObservation,
 	workAttempts as d1WorkAttempts,
+	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
 	workItems as d1WorkItems,
 	workItemStoredColumns as d1StoredColumns,
@@ -32,6 +33,9 @@ import {
 	settleShipStepAlerts,
 	shipRunRepository,
 } from "./work-items/ship-alerts";
+import { noteWorkItemChange } from "../core-store/work-change";
+import { recordObservedWorkDeployments } from "./work-items/events";
+import { RepositoryEventSchema } from "@tedix/api-contract/schemas/repository-observer";
 import { releaseWorkDeployBlocks } from "./work-items/run-block";
 import { openProductionVerificationPass } from "./work-items/production-verification";
 import { selectedStoredColumns } from "./work-items/factory-state";
@@ -664,8 +668,8 @@ export async function settleRecoveredRepositoryShipObservations(
 	},
 ) {
 	const workItems = coreTable(db, d1WorkItems);
-	if (p.pushObservationId && p.green !== undefined)
-		await db
+	if (p.pushObservationId && p.green !== undefined) {
+		const [push] = await db
 			.update(workItems)
 			.set({
 				metadata: jsonWrite(
@@ -686,7 +690,35 @@ export async function settleRecoveredRepositoryShipObservations(
 					eq(workItems.id, p.pushObservationId),
 					sql`${jsonRead(db, workItems.metadata, ["event", "kind"])} = 'push'`,
 				),
-			);
+			)
+			.returning({ metadata: workItems.metadata });
+		const observed = RepositoryEventSchema.safeParse(
+			push?.metadata?.event,
+		).data;
+		if (
+			p.green &&
+			observed?.kind === "push" &&
+			observed.sha === p.sha &&
+			observed.repository === p.repository &&
+			observed.branch === p.branch
+		) {
+			await recordObservedWorkDeployments(db, {
+				orgId: p.orgId,
+				liveAt: p.occurredAt ?? p.now,
+				surface: p.surface,
+				work: [
+					...(observed.workItemId
+						? [{ workItemId: observed.workItemId, commitSha: observed.sha }]
+						: []),
+					...(observed.commits ?? []).flatMap((commit) =>
+						commit.workItemId
+							? [{ workItemId: commit.workItemId, commitSha: commit.sha }]
+							: [],
+					),
+				],
+			});
+		}
+	}
 	if (
 		p.evidenceUrl &&
 		p.shipRepository &&
@@ -1058,18 +1090,40 @@ export async function stampWorkItemsLandedAt(
 	params: { orgId: string; workItemIds: readonly string[]; landedAt: string },
 ) {
 	const ids = [...new Set(params.workItemIds)];
-	if (ids.length === 0) return;
 	const workItems = coreTable(db, d1WorkItems);
-	await db
-		.update(workItems)
-		.set({ landedAt: params.landedAt })
-		.where(
-			and(
-				eq(workItems.orgId, params.orgId),
-				inArray(workItems.id, ids),
-				isNull(workItems.landedAt),
-			),
+	const events = coreTable(db, d1WorkEvents);
+	for (let offset = 0; offset < ids.length; offset += 50) {
+		const match = and(
+			eq(workItems.orgId, params.orgId),
+			inArray(workItems.id, ids.slice(offset, offset + 50)),
+			isNull(workItems.landedAt),
 		);
+		const [, rows] = await db.batch([
+			db
+				.insert(events)
+				.select(
+					db
+						.select({
+							id: sql<string>`'work-landed:' || ${workItems.id}`.as("id"),
+							orgId: workItems.orgId,
+							workItemId: sql<string>`${workItems.id}`.as("work_item_id"),
+							eventType: sql<string>`'work.landed'`.as("event_type"),
+							actorType: sql<"system">`'system'`.as("actor_type"),
+							actorId: sql<string>`'repository-observer'`.as("actor_id"),
+							occurredAt: sql<string>`${params.landedAt}`.as("occurred_at"),
+						})
+						.from(workItems)
+						.where(match),
+				)
+				.onConflictDoNothing(),
+			db
+				.update(workItems)
+				.set({ landedAt: params.landedAt })
+				.where(match)
+				.returning({ id: workItems.id }),
+		]);
+		for (const { id } of rows) noteWorkItemChange(params.orgId, id);
+	}
 }
 
 function observerFlag(db: DbQueryClient) {

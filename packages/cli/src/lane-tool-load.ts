@@ -4,8 +4,10 @@ import { localExecutors, type LocalExecutor } from "./lane-routing";
 
 export interface ProviderRecent {
 	attempts: number;
+	fastFailures: number;
 	failedFastOrOnLimit: number;
 	fastFailureBackoffUntil?: number;
+	fastFailureBackoffStartedAt?: number;
 }
 
 /** What a tool is doing on this Mac now and how its tasks ended lately. */
@@ -196,20 +198,25 @@ export function readToolLoad(
 			Array.from(providers, ([provider, runs]) => {
 				const recent = [...runs.values()].sort((a, b) => b.endedAt - a.endedAt);
 				const [latest, preceding] = recent;
+				const backoffStartedAt =
+					latest?.fast &&
+					(preceding?.fast || preceding?.limit) &&
+					latest.endedAt - preceding.endedAt < FAST_FAILURE_BACKOFF_MS
+						? latest.endedAt
+						: undefined;
 				return [
 					provider,
 					{
 						attempts: recent.length,
+						fastFailures: recent.filter((run) => run.fast).length,
 						failedFastOrOnLimit: recent.filter((run) => run.fast || run.limit)
 							.length,
-						// A successful run breaks the streak. Old failures cannot extend
-						// the wait on every pass; only another fast failure can renew it.
+						// A success breaks the streak. Only another fast failure can renew it.
+						fastFailureBackoffStartedAt: backoffStartedAt,
 						fastFailureBackoffUntil:
-							latest?.fast &&
-							(preceding?.fast || preceding?.limit) &&
-							latest.endedAt - preceding.endedAt < FAST_FAILURE_BACKOFF_MS
-								? latest.endedAt + FAST_FAILURE_BACKOFF_MS
-								: undefined,
+							backoffStartedAt === undefined
+								? undefined
+								: backoffStartedAt + FAST_FAILURE_BACKOFF_MS,
 					} satisfies ProviderRecent,
 				];
 			}),

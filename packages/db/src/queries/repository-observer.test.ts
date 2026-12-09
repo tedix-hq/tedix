@@ -175,6 +175,16 @@ describe("repository observation D1 effects", () => {
 				.prepare("SELECT landed_at FROM work_items WHERE id = 'work-a'")
 				.get(),
 		).toEqual({ landed_at: "2026-11-30T10:00:00Z" });
+		expect(
+			sqlite
+				.prepare(
+					"SELECT work_item_id, occurred_at FROM work_events WHERE event_type = 'work.landed' ORDER BY work_item_id",
+				)
+				.all(),
+		).toEqual([
+			{ work_item_id: "work-a", occurred_at: "2026-11-30T10:00:00Z" },
+			{ work_item_id: "work-b", occurred_at: "2026-11-30T10:00:00Z" },
+		]);
 	});
 	it("allows one repair lineage across deliveries and rejects another lesson or tenant", async () => {
 		const { db } = fixture();

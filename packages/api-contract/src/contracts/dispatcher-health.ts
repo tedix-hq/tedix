@@ -1,10 +1,11 @@
 import "@orpc/openapi/extensions/route";
-import { oc } from "@orpc/contract";
+import { eventIterator, oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import {
 	DispatcherHealthReportSchema,
 	ListDispatcherHealthResultSchema,
 	ReportDispatcherHealthInputSchema,
+	SupervisorRoutingEventSchema,
 } from "../schemas/dispatcher-health";
 import {
 	getRunnerPolicyResultSchema,
@@ -40,6 +41,33 @@ export const dispatcherHealthContract = oc
 				summary: "List current dispatcher lane health",
 			})
 			.output(ListDispatcherHealthResultSchema),
+		watchSupervisor: oc
+			.route({
+				method: "GET",
+				path: "/supervisor/changes",
+				summary: "Follow live supervisor updates",
+			})
+			.output(eventIterator(z.enum(["connected", "changed", "heartbeat"]))),
+		getSupervisorActivity: oc
+			.route({
+				method: "GET",
+				path: "/supervisor/activity",
+				summary: "Read live deployments and recent routing decisions",
+			})
+			.input(z.object({ since: z.iso.datetime() }))
+			.output(
+				z.object({
+					total: z.number().int().nonnegative(),
+					recent: z.array(
+						z.object({
+							id: z.uuid(),
+							title: z.string(),
+							liveAt: z.iso.datetime(),
+						}),
+					),
+					routing: z.array(SupervisorRoutingEventSchema),
+				}),
+			),
 		reportRunnerThroughput: oc
 			.route({
 				method: "POST",

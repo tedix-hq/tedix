@@ -35,6 +35,7 @@ import {
 	ownerOnlyAskClass,
 	type OwnerOnlyAskClass,
 } from "@tedix/api-contract/utils/human-only-ask";
+import { recordObservedWorkDeployments } from "./events";
 import { WorkFactoryError } from "./factory-state";
 
 /** Shared by the Work board, dispatcher selection and atomic Attempt start. */
@@ -1076,22 +1077,40 @@ export async function releaseWorkDeployBlocks(
 	const items = coreTable(db, workItems);
 	const metadata = items.metadata;
 	const block = (name: string) => jsonRead(db, metadata, ["runBlock", name]);
+	const matches = and(
+		eq(items.orgId, event.orgId),
+		eq(items.disposition, "accepted"),
+		sql`${block("kind")} = 'deploy'
+			AND ${anyIds(db, block("commitSha"), commits)}
+			AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface} OR ${event.surface} = 'all')
+			AND ${block("liveAt")} IS NULL
+			AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
+	);
+	const waiting = await db
+		.select({
+			id: items.id,
+			reviewOf: items.reviewOfWorkItemId,
+			commitSha: sql<string>`${block("commitSha")}`.as("commit_sha"),
+		})
+		.from(items)
+		.where(matches);
+	// A Check can wait for its parent delivery. Record the observed deployment before
+	// releasing the blocker so a retry can finish releasing it after a partial failure.
+	await recordObservedWorkDeployments(db, {
+		orgId: event.orgId,
+		liveAt: event.now,
+		surface: event.surface,
+		work: waiting.map((row) => ({
+			workItemId: row.reviewOf ?? row.id,
+			commitSha: row.commitSha,
+		})),
+	});
 	const released = await db
 		.update(items)
 		.set({
 			metadata: jsonWrite(db, metadata, ["runBlock", "liveAt"], event.now),
 		})
-		.where(
-			and(
-				eq(items.orgId, event.orgId),
-				eq(items.disposition, "accepted"),
-				sql`${block("kind")} = 'deploy'
-					AND ${anyIds(db, block("commitSha"), commits)}
-					AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface} OR ${event.surface} = 'all')
-					AND ${block("liveAt")} IS NULL
-					AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
-			),
-		)
+		.where(matches)
 		.returning({ id: items.id });
 	for (const { id } of released)
 		announceCommittedWorkItemChange(event.orgId, id);

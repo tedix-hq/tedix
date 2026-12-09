@@ -27,6 +27,7 @@ import { addWorkItemComment } from "./comments";
 import { heartbeatWorkItemAttempt, settleWorkItemAttempt } from "./attempts";
 import { completeWorkItem, listWorkItemsPage } from "./crud";
 import { landedAndUnverified } from "./dependency-readiness";
+import { listLiveWorkDeployments } from "./events";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interactions";
 import { submitWorkItemEvidence } from "./evidence";
@@ -1156,6 +1157,11 @@ describe("Work review on hand-in", () => {
 				});
 				expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
 			}
+			const day = "2026-10-01T00:00:00.000Z";
+			expect(await listLiveWorkDeployments(db, "org", day, due)).toMatchObject({
+				total: shipped ? 1 : 0,
+				recent: shipped ? [{ id: "work", liveAt: at }] : [],
+			});
 			const before = await children();
 			await recordOverdueWorkReviews(db, "org", due);
 			await recordOverdueWorkReviews(db, "org", due);

@@ -231,7 +231,7 @@ export interface ProviderSummary {
 	resetsAt: string | null;
 	allowanceSource?: string;
 	backoffUntil: string | null;
-	backoffKind: "budget" | "auth" | "preparation" | null;
+	backoffKind: NonNullable<ReportedProviderStatus["backoffKind"]> | null;
 	backoffSource?: string;
 	subscriptionUse?: ReportedProviderStatus["subscriptionUse"];
 	subscriptionUseSource?: string;

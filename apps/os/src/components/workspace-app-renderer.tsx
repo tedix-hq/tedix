@@ -13,6 +13,10 @@ import {
 	WorkspaceActivityConfigSchema,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
+import {
+	RUNNER_SUPERVISOR_ENTRY,
+	RunnerSupervisorConfigSchema,
+} from "@tedix/api-contract/schemas/dispatcher-health";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
 import {
 	WORK_DISPATCH_ENTRY,
@@ -168,6 +172,12 @@ const OrganizationDomainApp = lazy(() =>
 	})),
 );
 
+const RunnerSupervisorApp = lazy(() =>
+	import("./runner-supervisor-app").then((m) => ({
+		default: m.RunnerSupervisorApp,
+	})),
+);
+
 const RoutingModeApp = lazy(() =>
 	import("./routing-mode-app").then((m) => ({
 		default: m.RoutingModeApp,
@@ -291,6 +301,11 @@ function InstalledApp({
 			<OrganizationDomainApp organizationId={manifest.config.organizationId} />
 		);
 	if (entry === ROUTING_MODE_ENTRY) return <RoutingModeApp />;
+	if (entry === RUNNER_SUPERVISOR_ENTRY) {
+		const config = RunnerSupervisorConfigSchema.safeParse(manifest.config);
+		if (config.success)
+			return <RunnerSupervisorApp dailyGoal={config.data.dailyGoal} />;
+	}
 	if (
 		entry === "tedix:app/portfolio" ||
 		entry === "tedix:app/portfolio-settings"

@@ -313,6 +313,7 @@ import {
 	recordDispatcherAdmissionPass,
 	recordDispatcherAdmissionPoll,
 	recordDispatcherIdle,
+	recordDispatcherHold,
 	peerDispatcherIdentityApprovals,
 	readDispatcherIdentityApprovals,
 	recordDispatcherIdentityApprovals,
@@ -323,6 +324,7 @@ import {
 	recordDispatcherSkips,
 	type DispatcherSkipObservation,
 	collectDispatcherHealth,
+	dispatcherReporterId,
 	recordDispatcherCompletion,
 	recordDispatcherNextCheck,
 	recordDispatcherReliability,
@@ -4817,6 +4819,7 @@ export class LaneDispatcher {
 		const path = join(this.directory, "budgets.state");
 		writeFileSync(`${path}.tmp`, JSON.stringify(this.budgets), { mode: 0o600 });
 		renameSync(`${path}.tmp`, path);
+		this.reportProviderAllowances();
 	}
 	private recordLimit(
 		executor: LocalExecutor,
@@ -5673,6 +5676,7 @@ export class LaneDispatcher {
 					...(prior?.backoffUntil !== undefined && !quotaDisproved
 						? {
 								backoffUntil: prior.backoffUntil,
+								backoffStartedAt: prior.backoffStartedAt,
 								consecutiveLimits: prior.consecutiveLimits,
 								backoffKind: prior.backoffKind,
 							}
@@ -5687,7 +5691,6 @@ export class LaneDispatcher {
 			}),
 		);
 		this.saveBudgets();
-		this.recordProviderAllowances();
 		// A sibling's failed native setup must also exclude idle takeover and Auto.
 		const shared = toolAvailability(
 			this.ownerEnv,
@@ -5985,12 +5988,12 @@ export class LaneDispatcher {
 		const preflightFailed =
 			this.options.executor !== "any-local" &&
 			this.availability[this.options.executor]?.preflightFailed;
-		const admissionPause =
+		const laneHold =
 			diskHold ??
-			(preflightFailed
-				? "The executor preflight check failed"
-				: machine.holdReason);
+			(preflightFailed ? "The executor preflight check failed" : null);
+		const admissionPause = laneHold ?? machine.holdReason;
 		const healthSource = existsSync(join(this.directory, "health-source.json"));
+		recordDispatcherHold(this.directory, laneHold);
 		// Owner-answer reads and previously unready starts must wait until the
 		// whole list is walked, so they cannot delay fresh starts on later pages.
 		const rechecks: DispatchItem[] = [];
@@ -8402,8 +8405,44 @@ export class LaneDispatcher {
 		return sample.use;
 	}
 
+	private reportProviderAllowances() {
+		try {
+			this.recordProviderAllowances();
+		} catch {
+			// A provider that cannot report telemetry can still run Work.
+		}
+	}
+
 	private recordProviderAllowances() {
 		const now = Date.now();
+		const recent = readToolLoad(
+			this.directory,
+			now,
+			true,
+			policyExecutors(this.policy),
+		);
+		const reportBackoff = (
+			budget?: BudgetSnapshot,
+			failures?: NonNullable<ToolLoad["providerRecent"]>[string],
+		) => {
+			const fast =
+				(failures?.fastFailureBackoffUntil ?? 0) > (budget?.backoffUntil ?? 0);
+			const end = fast
+				? failures?.fastFailureBackoffUntil
+				: budget?.backoffUntil;
+			const start = fast
+				? failures?.fastFailureBackoffStartedAt
+				: budget?.backoffStartedAt;
+			return {
+				backoffUntil: end ? new Date(end).toISOString() : null,
+				backoffStartedAt: start ? new Date(start).toISOString() : undefined,
+				backoffKind: end
+					? fast
+						? ("fast-failures" as const)
+						: (budget?.backoffKind ?? ("budget" as const))
+					: null,
+			};
+		};
 		const reportSubscriptionUse = (use: BudgetSnapshot["subscriptionUse"]) =>
 			use && {
 				interactivePercent: use.interactivePercent,
@@ -8434,28 +8473,48 @@ export class LaneDispatcher {
 			: [];
 		const direct = policyExecutors(this.policy).flatMap((executor) => {
 			const availability = this.availability[executor];
+			if (!availability || executor === host) return [];
 			const id = agentTraits(executor).planLimits?.driver ?? executor;
-			if (
-				!availability?.available ||
-				hosted.some((provider) => provider.id === id)
-			)
-				return [];
 			const budget = this.budgets[executor];
 			const pace = weeklyPace(this.policy, executor, budget, now);
-			const subscriptionUse = reportSubscriptionUse(
-				freshWeeklySubscriptionUse(budget, now),
+			const quota = runnerPlanUsage(budget);
+			const window = quota?.windows
+				.filter(
+					(window) =>
+						window.usedPercent !== undefined &&
+						(!window.resetAt || window.resetAt > now),
+				)
+				.sort((a, b) => b.usedPercent! - a.usedPercent!)[0];
+			const failures = Object.values(
+				recent[executor]?.providerRecent ?? {},
+			).reduce(
+				(total, sample) => ({
+					attempts: total.attempts + sample.attempts,
+					fastFailures: total.fastFailures + sample.fastFailures,
+				}),
+				{ attempts: 0, fastFailures: 0 },
 			);
-			if (!pace && !subscriptionUse) return [];
 			return [
 				{
 					id,
+					executor,
 					name: executorName(executor, this.policy),
-					connected: true,
-					allowanceLeftPercent: pace
-						? Math.min(100, Math.max(0, 100 - pace.usedPercent))
-						: null,
-					resetsAt: pace ? new Date(pace.resetAt).toISOString() : null,
-					subscriptionUse,
+					connected: availability.available,
+					allowanceLeftPercent: window
+						? 100 - window.usedPercent!
+						: pace
+							? 100 - pace.usedPercent
+							: null,
+					resetsAt: window?.resetAt
+						? new Date(window.resetAt).toISOString()
+						: !window && pace
+							? new Date(pace.resetAt).toISOString()
+							: null,
+					...reportBackoff(budget),
+					recentFailures: failures,
+					subscriptionUse: reportSubscriptionUse(
+						freshWeeklySubscriptionUse(budget, now),
+					),
 					pace: reportPace(pace),
 				},
 			];
@@ -8463,50 +8522,32 @@ export class LaneDispatcher {
 		recordDispatcherProviders(this.directory, [
 			...hosted.map((provider) => {
 				const quota = provider.quota?.("");
-				const activeWindows = (quota?.windows ?? []).filter(
-					(w) =>
-						typeof w.usedPercent === "number" &&
-						(!Number.isFinite(w.resetAt) || (w.resetAt ?? 0) > now),
-				);
-				const allowanceLeftPercent =
-					activeWindows.length > 0
-						? Math.max(
-								0,
-								Math.min(
-									100,
-									Math.min(
-										...activeWindows.map((w) =>
-											Math.round(100 - (w.usedPercent ?? 0)),
-										),
-									),
-								),
-							)
-						: null;
-				const nextReset = activeWindows
-					.map((w) => w.resetAt)
+				const window = (quota?.windows ?? [])
 					.filter(
-						(t): t is number =>
-							typeof t === "number" && Number.isFinite(t) && t > now,
+						(window) =>
+							typeof window.usedPercent === "number" &&
+							(!window.resetAt || window.resetAt > now),
 					)
-					.sort((a, b) => a - b)[0];
-				const backoff = backoffs?.[provider.id];
-				const backoffActive =
-					backoff?.backoffUntil && backoff.backoffUntil > now;
+					.sort((a, b) => b.usedPercent! - a.usedPercent!)[0];
+				const failures = host
+					? recent[host]?.providerRecent?.[provider.id]
+					: undefined;
 				const pace = weeklyPace(this.policy, provider.id, quota, now, host);
 				return {
 					id: provider.id,
+					executor: host,
 					name: provider.name ?? provider.id,
 					connected: provider.available,
 					planUsage: runnerPlanUsage(provider.planQuota?.()),
 					...(provider.status ? { status: provider.status } : {}),
-					allowanceLeftPercent,
-					resetsAt: nextReset ? new Date(nextReset).toISOString() : null,
-					backoffUntil: backoffActive
-						? new Date(backoff.backoffUntil!).toISOString()
+					allowanceLeftPercent: window
+						? Math.max(0, Math.min(100, 100 - window.usedPercent!))
 						: null,
-					backoffKind: backoffActive
-						? (backoff.backoffKind ?? ("budget" as const))
+					resetsAt: window?.resetAt
+						? new Date(window.resetAt).toISOString()
 						: null,
+					...reportBackoff(backoffs?.[provider.id], failures),
+					recentFailures: failures ?? { attempts: 0, fastFailures: 0 },
 					subscriptionUse: reportSubscriptionUse(
 						freshWeeklySubscriptionUse(quota, now),
 					),
@@ -10978,6 +11019,7 @@ export class LaneDispatcher {
 									? { threadHostThreadId: thread.thread.id }
 									: {}),
 								machineName: machineToolsIdentity(process.env).machineName,
+								machineReporterId: dispatcherReporterId(this.ownerEnv),
 								...(thread.thread.cliVersion
 									? { harnessVersion: thread.thread.cliVersion }
 									: {}),
@@ -14466,6 +14508,7 @@ ${message.body}`,
 			);
 		}
 		this.save(path, receipt);
+		if (settled) this.reportProviderAllowances();
 	}
 	private async complete(receipt: Receipt, recovered = false) {
 		if (receipt.phase !== "settled" || receipt.outcome !== "succeeded") return;

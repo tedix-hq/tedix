@@ -1,4 +1,5 @@
 import { clefWorkTriageChoice } from "../../services/work-triage-choice";
+import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { decideAutoApproval } from "@tedix/api-contract/utils/approval-policy";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -807,6 +808,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 			reason,
 			createdAt: new Date(now).toISOString(),
 		});
+		announceCommittedSupervisorChange(organizationId);
 		return { ...answer, decisionId, routingMode };
 	} catch (error) {
 		if (workItemId) throw error;

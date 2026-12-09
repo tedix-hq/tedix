@@ -55,6 +55,7 @@ export interface MachineAdmissionStatus {
 	cap: number | null;
 	holdReason: string | null;
 	availableMemoryBytes?: number;
+	minAvailableMemoryBytes?: number;
 	memoryPressure?: MachineMemory["pressure"];
 }
 
@@ -318,6 +319,7 @@ export function machineAdmission(
 				cap: settings.maxRuns,
 				holdReason,
 				availableMemoryBytes: sample.availableBytes,
+				minAvailableMemoryBytes: settings.minAvailableMemoryBytes,
 				memoryPressure: sample.pressure,
 			} satisfies MachineAdmissionStatus,
 		};
