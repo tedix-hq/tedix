@@ -426,7 +426,13 @@ export async function listVoiceProviderUsageByGatewayLogIds(
 		.where(
 			and(
 				anyIds(db, usage.gatewayLogId, unique),
-				inArray(usage.usageKind, ["voice_stt", "voice_tts"]),
+				// D1 cannot size the id set; `+` keeps it seeking the gateway log index.
+				inArray(
+					coreStore(db) === "postgres"
+						? sql`${usage.usageKind}`
+						: sql`+${usage.usageKind}`,
+					["voice_stt", "voice_tts"],
+				),
 			),
 		);
 	return rows.flatMap((row) =>

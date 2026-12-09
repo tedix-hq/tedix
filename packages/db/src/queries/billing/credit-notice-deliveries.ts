@@ -31,12 +31,14 @@ import {
 	isNull,
 	lte,
 	or,
+	type SQL,
+	type SQLWrapper,
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { coreTable } from "../../core-store/client";
-import { anyIds, jsonRead } from "../../core-store/dialect";
+import { anyIds, coreStore, jsonRead } from "../../core-store/dialect";
 import {
 	type BillingCreditNoticeDelivery,
 	type CreditNoticeDeliveryChannel,
@@ -84,6 +86,14 @@ export function creditNoticeDeliveryId(input: {
 
 type CreditNoticeRecipient = { userId: string; email: string };
 
+/**
+ * D1 cannot size an anyIds() set, so it would seek these low-cardinality
+ * columns' indexes across every organization; `+` keeps them filters there.
+ */
+function filterOnly(db: DbQueryClient, column: SQLWrapper): SQL {
+	return coreStore(db) === "postgres" ? sql`${column}` : sql`+${column}`;
+}
+
 /** Active owners and admins of `organizationIds`, ordered per organization. */
 function adminMembersQuery(db: DbQueryClient, organizationIds: string[]) {
 	const organizationMembers = coreTable(db, schemaOrganizationMembers);
@@ -97,9 +107,9 @@ function adminMembersQuery(db: DbQueryClient, organizationIds: string[]) {
 		.where(
 			and(
 				anyIds(db, organizationMembers.organizationId, organizationIds),
-				eq(organizationMembers.status, "active"),
-				eq(organizationMembers.kind, "human"),
-				inArray(organizationMembers.role, [...ADMIN_ROLES]),
+				eq(filterOnly(db, organizationMembers.status), "active"),
+				eq(filterOnly(db, organizationMembers.kind), "human"),
+				inArray(filterOnly(db, organizationMembers.role), [...ADMIN_ROLES]),
 				isNotNull(organizationMembers.userId),
 			),
 		)
@@ -266,7 +276,7 @@ export async function planCreditNoticeDeliveries(
 									organizationMembers.descopeUserId,
 									currentMemberNotices.map((notice) => notice.subjectKey),
 								),
-								eq(organizationMembers.status, "active"),
+								eq(filterOnly(db, organizationMembers.status), "active"),
 							),
 						)
 						.orderBy(asc(organizationMembers.id)),

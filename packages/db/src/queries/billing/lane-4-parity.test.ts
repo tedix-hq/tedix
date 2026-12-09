@@ -480,7 +480,7 @@ for (const store of ["d1", "postgres"] as const)
 						["owner", "owner", "active"],
 						["admin", "admin", "active"],
 						["pat", "member", "active"],
-						["gone", "admin", "suspended"],
+						["gone", "admin", "deactivated"],
 					] as const
 				).map(([name, role, status]) => ({
 					id: `member-${name}`,
