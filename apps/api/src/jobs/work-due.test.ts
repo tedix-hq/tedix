@@ -74,7 +74,8 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 		expect(handler).toHaveBeenCalledWith(
 			...(kind === "approval-expiry" || kind === "orphan-run-sweep"
 				? [env, [kind]]
-				: kind === "agent-run-supervision"
+				: kind === "agent-run-supervision" ||
+					  kind === "interaction-review-dispatch"
 					? [env, now, [kind], expect.any(Function)]
 					: [env, now, [kind]]),
 		);
@@ -93,12 +94,26 @@ it("dispatches each kind at its due time from a single claim, with no early obje
 	await dispatchWorkDue(env, now + 1, track);
 	for (const handler of entries) expect(handler).toHaveBeenCalledTimes(1);
 	handlers.redrive.mockResolvedValueOnce({ observed: 0 });
+	handlers.review.mockImplementationOnce(async (_env, _time, ids, retire) => {
+		retire(ids);
+		return { interactionReviews: 0 };
+	});
 	await dispatchWorkDue(env, now + 120_000, track);
+	// Timers whose handler can never act on the object as it stands end here
+	// instead of coming due again every tick.
 	expect(
-		(await db.select().from(workDue)).some(
-			(row) => row.kind === "work-approval-redrive",
-		),
-	).toBe(false);
+		(await db.select().from(workDue)).map((row) => row.kind).sort(),
+	).toEqual(
+		WORK_DUE_KINDS.filter(
+			(kind) =>
+				![
+					"work-approval-redrive",
+					"interaction-review-dispatch",
+					"lane-stale",
+					"stale-delegation",
+				].includes(kind),
+		).sort(),
+	);
 });
 
 it("keeps unprocessed supervision timers due ahead of already serviced supervisors", async () => {

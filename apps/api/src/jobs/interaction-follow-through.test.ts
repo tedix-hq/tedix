@@ -496,6 +496,26 @@ it("redrives an answered ask only while its continuation receipt is missing", as
 	).toEqual({ interactionReviews: 0 });
 });
 
+it("retires only review timers that cannot come due as the ask stands", async () => {
+	const { sqlite, env, answer } = await fixture();
+	const retired: string[] = [];
+	const run = (at: number) =>
+		dispatchInteractionReviews(env, at, [ASK], (ids) => retired.push(...ids));
+	answer();
+	// An answer under five minutes old is skipped but must keep its timer.
+	expect(await run(Date.parse(now) + 60_000)).toEqual({
+		interactionReviews: 0,
+	});
+	expect(retired).toEqual([]);
+	sqlite
+		.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
+		.run(WORK);
+	expect(await run(Date.parse(now) + 360_000)).toEqual({
+		interactionReviews: 0,
+	});
+	expect(retired).toEqual([ASK]);
+});
+
 it.each([false, true])(
 	"rechecks an answered delete card before waking its executor (stale=%s)",
 	async (stale) => {

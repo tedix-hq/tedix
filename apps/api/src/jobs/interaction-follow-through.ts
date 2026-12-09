@@ -10,6 +10,7 @@ import {
 } from "@tedix/db/queries/work-items/interactions";
 import {
 	listDueWorkInteractionReviews,
+	listUnreviewableInteractionIds,
 	recordWorkInteractionReviewWake,
 } from "@tedix/db/queries/work-items/interaction-reviews";
 import {
@@ -33,17 +34,33 @@ function interactionReviewPrompt(requestId: string, version: number): string {
  * longer starve the rest of the page or take down the lease receipt. The
  * failures then surface in one `PlatformCronPathError` so this path's receipt
  * records both the partial counts and the per-candidate diagnostics.
+ *
+ * `retire` receives claimed ids that can never be reviewed as they stand
+ * (closed, expired, finished Work, inactive owner). Releasing those for the
+ * next tick kept hundreds of timers due forever.
  */
 export async function dispatchInteractionReviews(
 	env: CloudflareEnv,
 	scheduledTime: number,
 	dueIds?: string[],
+	retire?: (ids: string[]) => void,
 ) {
 	const db = coreDb(env);
 	const now = new Date(scheduledTime).toISOString();
 	let reviews = 0;
+	let deferred = 0;
 	const failures: unknown[] = [];
-	for (const row of await listDueWorkInteractionReviews(db, now, dueIds)) {
+	const due = await listDueWorkInteractionReviews(db, now, dueIds);
+	if (dueIds && retire) {
+		const listed = new Set(due.map((row) => row.id));
+		const unreviewable = await listUnreviewableInteractionIds(
+			db,
+			now,
+			dueIds.filter((id) => !listed.has(id)),
+		);
+		if (unreviewable.length) retire(unreviewable);
+	}
+	for (const row of due) {
 		try {
 			if (
 				row.status === "resolved" &&
@@ -84,7 +101,14 @@ export async function dispatchInteractionReviews(
 					ownerTediId,
 					row.orgId,
 				);
-				if (!tedi || tedi.status !== "active" || !env.TEDI_SERVICE) continue;
+				if (!tedi || tedi.status !== "active") {
+					retire?.([row.id]);
+					continue;
+				}
+				if (!env.TEDI_SERVICE) {
+					deferred++;
+					continue;
+				}
 				const accepted = await deliverTediContextWake(db, {
 					orgId: row.orgId,
 					tediId: tedi.id,
@@ -149,9 +173,10 @@ export async function dispatchInteractionReviews(
 			{
 				interactionReviews: reviews,
 				interactionReviewFailures: failures.length,
+				...(deferred ? { deferred } : {}),
 			},
 		);
-	return { interactionReviews: reviews };
+	return { interactionReviews: reviews, ...(deferred ? { deferred } : {}) };
 }
 
 async function reviewInboxId(key: string): Promise<string> {

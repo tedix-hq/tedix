@@ -27,6 +27,8 @@ export async function dispatchWorkDue(
 			const ids = claimed.map((row) => row.objectId);
 			let retire = false;
 			const unprocessed = new Set<string>();
+			// Objects a handler found it can never act on as they stand.
+			const retired = new Set<string>();
 			try {
 				switch (kind) {
 					case "lane-stale":
@@ -44,7 +46,10 @@ export async function dispatchWorkDue(
 							scheduledTime,
 							claimed,
 						);
-						retire = kind === "lane-stale";
+						// A stale-delegation candidate is cancelled, skipped by a
+						// concurrent write, or no longer eligible; each later write
+						// to the Work or its Attempts re-arms the timer.
+						retire = kind === "lane-stale" || kind === "stale-delegation";
 						return result;
 					}
 					case "approval-expiry":
@@ -63,7 +68,9 @@ export async function dispatchWorkDue(
 					case "interaction-review-dispatch":
 						return await (
 							await import("./interaction-follow-through")
-						).dispatchInteractionReviews(env, scheduledTime, ids);
+						).dispatchInteractionReviews(env, scheduledTime, ids, (done) => {
+							for (const id of done) retired.add(id);
+						});
 					case "delegated-run-deadline-sweep":
 						return await (
 							await import("./delegated-run-deadline-sweep")
@@ -93,12 +100,16 @@ export async function dispatchWorkDue(
 			} finally {
 				// Live objects which did not settle are rechecked next tick. Object
 				// mutations replace/delete their row atomically and win this CAS.
+				const settled = claimed.filter((row) => !unprocessed.has(row.objectId));
+				const next = new Date(scheduledTime + 120_000).toISOString();
+				const ends = (row: (typeof claimed)[number]) =>
+					retire || retired.has(row.objectId);
 				await releaseWorkDue(
 					db,
-					claimed.filter((row) => !unprocessed.has(row.objectId)),
-					new Date(scheduledTime + 120_000).toISOString(),
-					retire,
+					settled.filter((row) => !ends(row)),
+					next,
 				);
+				await releaseWorkDue(db, settled.filter(ends), next, true);
 				// Skipped supervisors retain their place ahead of the next-round timers.
 				for (const row of claimed.filter((row) =>
 					unprocessed.has(row.objectId),
