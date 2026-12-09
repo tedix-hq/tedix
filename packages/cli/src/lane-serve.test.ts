@@ -7610,6 +7610,90 @@ describe("dispatcher admission", () => {
 		}
 	});
 
+	it("keeps Work assigned to the local tedi on the tedi lane when Clef prefers another tool", async () => {
+		const probe = spyOn(executorProbe, "probeTediLane").mockReturnValue({
+			available: true,
+		});
+		const configDir = process.env.TEDIX_CONFIG_DIR;
+		const f = fixture({ executor: "tedi" });
+		try {
+			process.env.TEDIX_CONFIG_DIR = f.dir;
+			f.config.tedi = "example-tedi";
+			f.items.splice(1);
+			const work = f.items[0]!;
+			work.executorType = "external_agent";
+			work.executorId = "tedi";
+			work.metadata = { executor: "tedi" };
+			const policy = structuredClone(testRoutingPolicy);
+			policy.routeOffer = "all";
+			policy.tedi = "example-tedi";
+			for (const rule of policy.rules)
+				rule.routes = [
+					{ executor: "thread-host", model: "claudeAgent/standard" },
+					{ executor: "tedi" },
+				];
+			const cli = f.deps.cli!;
+			f.deps.cli = async <T>(args: string[], env: NodeJS.ProcessEnv) => {
+				const result = await cli<T>(args, env);
+				if (args[5] !== "choose-tool" || shadowChoice(args)) return result;
+				const tools = JSON.parse(args.at(-1)!).tools as {
+					executor: string;
+					menu?: { model: string }[];
+				}[];
+				// Clef would move the probe to Thread host if it were offered.
+				const tool =
+					tools.find((tool) => tool.executor === "thread-host") ?? tools[0]!;
+				return {
+					status: "ok",
+					executor: tool.executor,
+					model: "clef/score-v1",
+					confidence: 1,
+					latencyMs: 0,
+					reason: "Fixture prefers Thread host",
+					...(tool.menu?.[0] && {
+						selectedModel: tool.menu[0].model,
+						effort: null,
+						selectionConfidence: 1,
+					}),
+				} as T;
+			};
+			const dispatcher = f.restart();
+			dispatcher["policy"] = policy;
+			await dispatcher.tick();
+			await dispatcher.drain();
+
+			const asks = f.events.filter(
+				(event) => event.verb === "choose-tool" && !event.input?.shadow,
+			);
+			expect(asks.length).toBeGreaterThan(0);
+			for (const ask of asks)
+				expect(
+					(ask.input!.tools as { executor: string }[]).map(
+						(tool) => tool.executor,
+					),
+				).toEqual(["tedi"]);
+			expect(
+				f.events.some(
+					(event) => event.verb === "edit" && event.input?.idleReassignment,
+				),
+			).toBe(false);
+			expect(f.events.some((event) => event.verb === "wake")).toBe(false);
+			expect(readFileSync(join(f.dir, "dispatcher.log"), "utf8")).not.toContain(
+				"moved from tedi",
+			);
+			expect(work.executorId).toBe("tedi");
+			const starts = f.events.filter(
+				(event) => event.verb === "start" && event.args[4] === "work",
+			);
+			expect(starts).toHaveLength(1);
+			expect(starts[0]!.env.TEDIX_AGENT_SESSION).toStartWith("tedi:");
+		} finally {
+			probe.mockRestore();
+			if (configDir === undefined) delete process.env.TEDIX_CONFIG_DIR;
+			else process.env.TEDIX_CONFIG_DIR = configDir;
+		}
+	});
+
 	it.each(["refused", "held", "pinned"] as const)(
 		"routes assigned thread-host Work when reassignment is %s",
 		async (scenario) => {

@@ -602,10 +602,16 @@ export const FAILOVER_WAIT_MS = 5 * 60_000;
 class RunnerIdentityApprovalError extends Error {}
 
 /** Work a person kept on its tool: only those fields count, never wording. */
-export function keepsItsTool(item: Pick<DispatchItem, "metadata">): boolean {
+export function keepsItsTool(
+	item: Pick<DispatchItem, "metadata" | "executorId" | "executorType">,
+): boolean {
 	const metadata = item.metadata ?? {};
 	const tags = Array.isArray(metadata.tags) ? metadata.tags : [];
+	const assigned = assignedExecutor(item);
 	return (
+		(item.executorType === "external_agent" &&
+			typeof assigned === "string" &&
+			agentTraits(assigned).keepsAssignment) ||
 		metadata.onlyExecutor === true ||
 		!!metadata.requiredExecutor ||
 		!!metadata.executorRequirement ||

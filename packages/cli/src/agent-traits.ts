@@ -79,6 +79,8 @@ export interface AgentTraits {
 	emitFinalMessageStep: boolean;
 	/** Assignment only matches local lanes when executorType is external_agent. */
 	requiresExternalAgentAssignment: boolean;
+	/** An explicit assignment stays on this tool; routing never moves it to another. */
+	keepsAssignment: boolean;
 	/** How the dispatcher probes availability for this executor. */
 	probeKind: "local" | "hosted" | "remote-workspace";
 	/** Requires an extra sandbox/headless availability check before dispatch. */
@@ -162,6 +164,7 @@ const DEFAULTS: AgentTraits = {
 	remoteTurn: false,
 	emitFinalMessageStep: false,
 	requiresExternalAgentAssignment: false,
+	keepsAssignment: false,
 	probeKind: "local",
 	requiresSandboxStatusCheck: false,
 	requiresPreDispatchAvailabilityCheck: false,
@@ -275,6 +278,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		remoteTurn: true,
 		emitFinalMessageStep: true,
 		requiresExternalAgentAssignment: true,
+		keepsAssignment: true,
 		probeKind: "remote-workspace",
 		requiresPreDispatchAvailabilityCheck: true,
 		requiresPolicyWorkspaceModel: true,
