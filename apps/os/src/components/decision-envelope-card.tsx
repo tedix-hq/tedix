@@ -96,46 +96,57 @@ export function DecisionEnvelopeCard({
 							)}
 						</Text>
 					)}
-					{delegation && (
-						<div className="grid gap-2">
-							{excerpt?.trim() && (
-								<blockquote className="border-l-2 border-kumo-line pl-3 whitespace-pre-line">
-									{excerpt.trim()}
-								</blockquote>
-							)}
-							<Text className="whitespace-pre-line">{permission}</Text>
-							<Collapsible>
-								<CollapsibleDefaultTrigger>
-									{decisionText("Edit permission")}
-								</CollapsibleDefaultTrigger>
-								<CollapsibleDefaultContent keepMounted>
-									<Textarea
-										aria-label={decisionText("Edit permission")}
-										rows={4}
-										maxLength={500}
-										value={scope}
-										disabled={disabled}
-										onChange={(event) => setScope(event.target.value)}
-									/>
-								</CollapsibleDefaultContent>
-							</Collapsible>
-						</div>
+					{delegation && excerpt?.trim() && (
+						<blockquote className="border-l-2 border-kumo-line pl-3 whitespace-pre-line">
+							{excerpt.trim()}
+						</blockquote>
 					)}
-					<Text className="fd-stakes" data-risk>
-						<strong>{reversibility}</strong> ·{" "}
-						{renderCardDateText(decision.blastRadius)}
-					</Text>
+					<dl className="fd-summary" data-risk>
+						{delegation && (
+							<div>
+								<dt>{decisionText("Allowed")}</dt>
+								<dd className="whitespace-pre-line">{permission}</dd>
+							</div>
+						)}
+						<div>
+							<dt>{decisionText("Undo")}</dt>
+							<dd>{reversibility}</dd>
+						</div>
+						{decision.blastRadius && (
+							<div>
+								<dt>{decisionText("If wrong")}</dt>
+								<dd>{renderCardDateText(decision.blastRadius)}</dd>
+							</div>
+						)}
+					</dl>
+					{delegation && (
+						<Collapsible>
+							<CollapsibleDefaultTrigger>
+								{decisionText("Edit permission")}
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent keepMounted>
+								<Textarea
+									aria-label={decisionText("Edit permission")}
+									rows={4}
+									maxLength={500}
+									value={scope}
+									disabled={disabled}
+									onChange={(event) => setScope(event.target.value)}
+								/>
+							</CollapsibleDefaultContent>
+						</Collapsible>
+					)}
 				</>
 			}
 			content={
 				<div className="grid min-w-0 gap-3 break-words">
-					{decision.preview && (
+					{decision.preview && !delegation && (
 						<DecisionProposalBody
 							body={decision.preview.body}
 							inline={decision.kind === "outbound"}
 						/>
 					)}
-					{!decision.preview && (
+					{(!decision.preview || delegation) && (
 						<Text className="fd-card-summary">
 							{renderCardDateText(decision.whyNow)}
 						</Text>
@@ -143,19 +154,10 @@ export function DecisionEnvelopeCard({
 					<Text className="fd-recommendation">
 						{renderCardDateText(decision.recommendation)}
 					</Text>
-					{decision.blastRadius && (
-						<Text className="fd-stakes">
-							If wrong: {renderCardDateText(decision.blastRadius)}
-						</Text>
-					)}
 					<FeedDeckDisclosure title={OS_COPY.feed.details}>
 						<Text>
 							<strong>{decisionText("Why now:")}</strong>{" "}
 							{renderCardDateText(decision.whyNow)}
-						</Text>
-						<Text>
-							<strong>{reversibility}</strong> ·{" "}
-							{renderCardDateText(decision.blastRadius)}
 						</Text>
 						<Text>
 							{decision.confidence !== null &&

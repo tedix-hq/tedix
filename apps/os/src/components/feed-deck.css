@@ -929,6 +929,31 @@
 	line-height: 1.4;
 	color: var(--fd-muted);
 }
+/* Permission, undo and if-wrong: one structured summary, each said once. */
+.fd-summary {
+	display: grid;
+	gap: 0.375rem;
+	margin: 0;
+	font-size: 0.875rem;
+	line-height: 1.4;
+}
+.fd-summary > div {
+	display: grid;
+	grid-template-columns: 5.5rem minmax(0, 1fr);
+	gap: 0.75rem;
+}
+.fd-summary dt {
+	color: var(--fd-muted);
+}
+.fd-summary dd {
+	margin: 0;
+	color: var(--fd-ink);
+}
+/* Standalone request page: the action bar is one aligned row. */
+.feed-deck:not(.fd-deck-current)
+	[data-decision-actions]:not([data-outcome-row]) {
+	align-items: center;
+}
 /*
  * The card face: one story line, the recommendation, then at most three
  * context items. The grid gap is the only spacing between them; the feed's

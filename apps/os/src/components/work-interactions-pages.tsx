@@ -861,16 +861,18 @@ export function WorkInteractionPage({ requestId }: { requestId: string }) {
 			<PageBack render={<Link href="/work?tab=needs-you" />}>
 				Needs you
 			</PageBack>
-			<WorkInteractionDecisionCard
-				deliveryText={answerDeliveryLine(request?.metadata)?.text}
-				requestId={requestId}
-				askedBy={
-					request
-						? names.get(`${request.creatorType}:${request.creatorId}`)
-						: undefined
-				}
-				drafterName={draft ? names.get(`tedi:${draft.drafterId}`) : undefined}
-			/>
+			<div className="feed-deck fd-deck mx-auto grid w-full min-w-0">
+				<WorkInteractionDecisionCard
+					deliveryText={answerDeliveryLine(request?.metadata)?.text}
+					requestId={requestId}
+					askedBy={
+						request
+							? names.get(`${request.creatorType}:${request.creatorId}`)
+							: undefined
+					}
+					drafterName={draft ? names.get(`tedi:${draft.drafterId}`) : undefined}
+				/>
+			</div>
 		</Page>
 	);
 }

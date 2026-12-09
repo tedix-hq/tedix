@@ -1318,6 +1318,29 @@ export function WorkDecisionCard({
 														(body ? (
 															<DecisionProposalBody body={body} />
 														) : null)}
+													{actions.some((action) => action.description) && (
+														<Collapsible className="text-sm text-kumo-subtle">
+															<CollapsibleDefaultTrigger>
+																{decisionText("What each choice does")}
+															</CollapsibleDefaultTrigger>
+															<CollapsibleDefaultContent keepMounted>
+																<dl className="fd-outcomes">
+																	{actions.map((action) =>
+																		action.description ? (
+																			<div key={action.id}>
+																				<dt>{buttonLabel(action)}</dt>
+																				<dd>
+																					{plainDecisionText(
+																						action.description,
+																					)}
+																				</dd>
+																			</div>
+																		) : null,
+																	)}
+																</dl>
+															</CollapsibleDefaultContent>
+														</Collapsible>
+													)}
 												</>
 											)}
 										</div>
@@ -1594,9 +1617,10 @@ export function WorkDecisionCard({
 											data-outcome-row={outcomeRow || undefined}
 											data-multi-option={multiOption || undefined}
 											className={
-												kind === "decision" ||
-												kind === "adr" ||
-												actions.some((action) => action.description)
+												faceState &&
+												(kind === "decision" ||
+													kind === "adr" ||
+													actions.some((action) => action.description))
 													? "grid grid-cols-1 gap-3 sm:grid-cols-2"
 													: "flex flex-wrap gap-2"
 											}
@@ -1651,9 +1675,10 @@ export function WorkDecisionCard({
 																	: undefined
 															}
 															className={
-																kind === "decision" ||
-																kind === "adr" ||
-																action.description
+																faceState &&
+																(kind === "decision" ||
+																	kind === "adr" ||
+																	action.description)
 																	? "h-auto min-h-11 w-full min-w-0 justify-start whitespace-normal text-left"
 																	: "min-h-11 grow sm:grow-0"
 															}
@@ -1678,17 +1703,6 @@ export function WorkDecisionCard({
 															) : (
 																<span className="grid min-w-0 gap-1 whitespace-normal break-words">
 																	<span>{label}</span>
-																	{action.description && !faceState ? (
-																		<span
-																			className={
-																				action.intent === "approve"
-																					? "fd-action-description font-normal opacity-90"
-																					: "fd-action-description font-normal text-kumo-subtle"
-																			}
-																		>
-																			{action.description}
-																		</span>
-																	) : null}
 																</span>
 															)}
 														</Button>
