@@ -31,13 +31,22 @@ export async function readWorkListReadiness(
 ): Promise<Map<string, WorkListReadiness>> {
 	const ids = [...new Set(params.workItemIds)];
 	const result = new Map<string, WorkListReadiness>();
-	for (let start = 0; start < ids.length; start += PROJECTION_PAGE) {
-		const page = await listWorkItemReadinessProjection(db, {
-			orgId: params.orgId,
-			workItemIds: ids.slice(start, start + PROJECTION_PAGE),
-			limit: PROJECTION_PAGE,
-			observedAt: params.observedAt,
-		});
+	const starts = Array.from(
+		{ length: Math.ceil(ids.length / PROJECTION_PAGE) },
+		(_, i) => i * PROJECTION_PAGE,
+	);
+	// Pages are independent reads; run them together instead of one by one.
+	const pages = await Promise.all(
+		starts.map((start) =>
+			listWorkItemReadinessProjection(db, {
+				orgId: params.orgId,
+				workItemIds: ids.slice(start, start + PROJECTION_PAGE),
+				limit: PROJECTION_PAGE,
+				observedAt: params.observedAt,
+			}),
+		),
+	);
+	for (const page of pages)
 		for (const { workItem, readiness } of page.data)
 			result.set(workItem.id, {
 				state: readiness.state,
@@ -46,7 +55,6 @@ export async function readWorkListReadiness(
 					? null
 					: (readiness.reasons[0]?.detail ?? "Readiness gave no reason"),
 			});
-	}
 	return result;
 }
 
@@ -72,22 +80,23 @@ export async function scanWorkListReadiness(
 		options.excludeDisposition === "accepted"
 	)
 		return { rows: [], counts };
-	const items: WorkItem[] = [];
-	for (
-		let offset = 0;
-		offset < WORK_LIST_READINESS_LIMIT;
-		offset += LIST_PAGE
-	) {
-		const page = await listWorkItemsPage(db, {
+	const listPage = (offset: number) =>
+		listWorkItemsPage(db, {
 			...options,
 			disposition: "accepted",
 			excludeDisposition: undefined,
 			limit: LIST_PAGE,
 			offset,
 		});
-		items.push(...page.data);
-		counts.truncated = page.total > WORK_LIST_READINESS_LIMIT;
-		if (offset + page.data.length >= page.total || !page.data.length) break;
+	const first = await listPage(0);
+	const items: WorkItem[] = [...first.data];
+	counts.truncated = first.total > WORK_LIST_READINESS_LIMIT;
+	const wanted = Math.min(first.total, WORK_LIST_READINESS_LIMIT);
+	if (first.data.length && wanted > first.data.length) {
+		const offsets: number[] = [];
+		for (let o = LIST_PAGE; o < wanted; o += LIST_PAGE) offsets.push(o);
+		for (const page of await Promise.all(offsets.map(listPage)))
+			items.push(...page.data);
 	}
 	const readiness = await readWorkListReadiness(db, {
 		orgId: options.orgId,
