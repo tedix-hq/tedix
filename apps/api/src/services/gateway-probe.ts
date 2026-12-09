@@ -1,0 +1,134 @@
+import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import type { z } from "zod";
+import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-policy";
+
+export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
+
+const PROBE_TIMEOUT_MS = 20_000;
+
+const short = (text: string) => text.replace(/\s+/g, " ").slice(0, 300);
+
+/** Never echo the key, even when a gateway reflects its request. */
+const scrub = (text: string, apiKey: string) =>
+	apiKey ? short(text.split(apiKey).join("[key]")) : short(text);
+
+async function send(
+	fetchImpl: typeof fetch,
+	url: string,
+	apiKey: string,
+	body?: unknown,
+) {
+	return fetchImpl(url, {
+		method: body === undefined ? "GET" : "POST",
+		redirect: "error",
+		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+		headers: {
+			authorization: `Bearer ${apiKey}`,
+			...(body === undefined ? {} : { "content-type": "application/json" }),
+		},
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+}
+
+/**
+ * List a gateway's models (where it has `/models`) and send one short chat
+ * call. Cloudflare AI Gateway has no model list, so the admin names models.
+ */
+export async function probeGateway(input: {
+	baseUrl: string;
+	apiKey: string;
+	model?: string;
+	fetchImpl?: typeof fetch;
+}): Promise<GatewayProbeResult> {
+	const fetchImpl = input.fetchImpl ?? fetch;
+	const blocked = modelRouteTargetBlockReason(input.baseUrl);
+	if (blocked)
+		return {
+			models: [],
+			modelsError: short(blocked),
+			call: { ok: false, model: null, latencyMs: 0, error: short(blocked) },
+		};
+	let models: string[] = [];
+	let modelsError: string | undefined;
+	try {
+		const response = await send(
+			fetchImpl,
+			`${input.baseUrl}/models`,
+			input.apiKey,
+		);
+		if (response.ok) {
+			const body = (await response.json()) as {
+				data?: Array<{ id?: unknown }>;
+			};
+			models = (body.data ?? [])
+				.map((entry) => entry.id)
+				.filter((id): id is string => typeof id === "string" && id.length > 0)
+				.slice(0, 500);
+		} else
+			modelsError = `The gateway has no model list (HTTP ${response.status})`;
+	} catch (error) {
+		modelsError = scrub(
+			error instanceof Error ? error.message : "Model list failed",
+			input.apiKey,
+		);
+	}
+	const model = input.model ?? models[0] ?? null;
+	if (!model)
+		return {
+			models,
+			...(modelsError ? { modelsError } : {}),
+			call: {
+				ok: false,
+				model: null,
+				latencyMs: 0,
+				error: "Name a model to test the gateway with",
+			},
+		};
+	const started = Date.now();
+	try {
+		const response = await send(
+			fetchImpl,
+			`${input.baseUrl}/chat/completions`,
+			input.apiKey,
+			{
+				model,
+				messages: [{ role: "user", content: "Reply with the word ok." }],
+				max_tokens: 16,
+			},
+		);
+		const latencyMs = Date.now() - started;
+		if (!response.ok)
+			return {
+				models,
+				...(modelsError ? { modelsError } : {}),
+				call: {
+					ok: false,
+					model,
+					latencyMs,
+					error: scrub(
+						`HTTP ${response.status}: ${await response.text()}`,
+						input.apiKey,
+					),
+				},
+			};
+		return {
+			models,
+			...(modelsError ? { modelsError } : {}),
+			call: { ok: true, model, latencyMs },
+		};
+	} catch (error) {
+		return {
+			models,
+			...(modelsError ? { modelsError } : {}),
+			call: {
+				ok: false,
+				model,
+				latencyMs: Date.now() - started,
+				error: scrub(
+					error instanceof Error ? error.message : "Call failed",
+					input.apiKey,
+				),
+			},
+		};
+	}
+}

@@ -1175,6 +1175,25 @@ export const listRunnerPolicyRevisionsInputSchema = z.strictObject({
 export const listRunnerPolicyRevisionsResultSchema = z.object({
 	revisions: z.array(runnerPolicyRevisionSchema),
 });
+/** Check a customer AI gateway before it is saved: list its models, run one call. */
+export const testRunnerGatewayInputSchema = z.strictObject({
+	gateway: RunnerProviderGatewaySchema,
+	/** Model to call for the test; the first listed model when omitted. */
+	model: z.string().trim().min(1).max(200).optional(),
+});
+export const testRunnerGatewayResultSchema = z.strictObject({
+	/** Model ids the gateway lists; empty when it has no model list. */
+	models: z.array(z.string()).max(500),
+	/** Why the list is missing (the admin then adds model ids by hand). */
+	modelsError: z.string().max(300).optional(),
+	call: z.strictObject({
+		ok: z.boolean(),
+		model: z.string().nullable(),
+		latencyMs: z.number().int().nonnegative(),
+		/** The gateway's own words, never the key. */
+		error: z.string().max(300).optional(),
+	}),
+});
 export const setRunnerPolicyInputSchema = z.strictObject({
 	expectedRevision: z.number().int().nonnegative().max(2147483646),
 	policy: organizationRunnerPolicySchema,

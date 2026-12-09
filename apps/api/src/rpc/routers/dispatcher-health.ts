@@ -1,3 +1,7 @@
+import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
+import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
+import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
+import { probeGateway } from "../../services/gateway-probe";
 import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
@@ -137,26 +141,32 @@ const policyHistory = os.listRunnerPolicyRevisions
 		};
 	});
 
+/** The active owner making this request; runner policy and gateway keys are owner-only. */
+async function requireOwner(context: Parameters<typeof requireOrgId>[0]) {
+	const organizationId = requireOrgId(context);
+	const subject = context.user?.sub;
+	const member =
+		context.authType === "user" && subject
+			? await getRequestOrganizationMembership(
+					context,
+					organizationId,
+					subject,
+					{
+						canonicalUserId: context.userId ?? undefined,
+					},
+				)
+			: null;
+	if (!subject || member?.status !== "active" || member.role !== "owner")
+		throw baseErrorConstructors.FORBIDDEN({
+			message: "Only an organization owner can change runner policy",
+		});
+	return { organizationId, updatedBy: member.userId ?? subject };
+}
+
 const setRunnerPolicy = os.setRunnerPolicy
 	.use(withAuthorization("settings:manage", "work:write"))
 	.handler(async ({ context, input }) => {
-		const organizationId = requireOrgId(context);
-		const subject = context.user?.sub;
-		const member =
-			context.authType === "user" && subject
-				? await getRequestOrganizationMembership(
-						context,
-						organizationId,
-						subject,
-						{
-							canonicalUserId: context.userId ?? undefined,
-						},
-					)
-				: null;
-		if (!subject || member?.status !== "active" || member.role !== "owner")
-			throw baseErrorConstructors.FORBIDDEN({
-				message: "Only an organization owner can change runner policy",
-			});
+		const { organizationId, updatedBy } = await requireOwner(context);
 		if (isD1CoreStore(context.env))
 			throw baseErrorConstructors.SERVICE_UNAVAILABLE({
 				message: "Runner policy requires the Postgres core store",
@@ -165,7 +175,7 @@ const setRunnerPolicy = os.setRunnerPolicy
 			organizationId,
 			...input,
 			updatedAt: new Date().toISOString(),
-			updatedBy: member.userId ?? subject,
+			updatedBy,
 		});
 		if (!revision)
 			throw baseErrorConstructors.CONFLICT({
@@ -173,6 +183,25 @@ const setRunnerPolicy = os.setRunnerPolicy
 					"Runner policy changed. Read its current revision before saving again.",
 			});
 		return revision;
+	});
+
+const testRunnerGateway = os.testRunnerGateway
+	.use(withAuthorization("settings:manage", "work:write"))
+	.handler(async ({ context, input }) => {
+		const { organizationId } = await requireOwner(context);
+		const { baseUrl, secretRef } = gatewayEndpoint(input.gateway);
+		const secret = await getOrgSecret(context.db, organizationId, secretRef);
+		const masterKey = context.env.SECRETS_MASTER_KEY;
+		if (!secret || !masterKey)
+			throw baseErrorConstructors.NOT_FOUND({
+				message: `Add the organization secret ${secretRef} in Settings > Secrets first`,
+			});
+		const apiKey = await decryptSecret(
+			masterKey,
+			organizationId,
+			secret.encryptedValue,
+		);
+		return probeGateway({ baseUrl, apiKey, model: input.model });
 	});
 
 export const listDispatcherHealthProcedure = os.list
@@ -449,4 +478,5 @@ export const dispatcherHealthContractRouter = os.router({
 	getRunnerPolicy,
 	listRunnerPolicyRevisions: policyHistory,
 	setRunnerPolicy,
+	testRunnerGateway,
 });

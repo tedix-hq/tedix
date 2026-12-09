@@ -13,6 +13,8 @@ import {
 	listRunnerPolicyRevisionsResultSchema,
 	runnerPolicyRevisionSchema,
 	setRunnerPolicyInputSchema,
+	testRunnerGatewayInputSchema,
+	testRunnerGatewayResultSchema,
 } from "../schemas/runner-policy";
 import * as z from "zod";
 import {
@@ -109,6 +111,17 @@ export const dispatcherHealthContract = oc
 			})
 			.input(setRunnerPolicyInputSchema)
 			.output(runnerPolicyRevisionSchema),
+		testRunnerGateway: oc
+			.route({
+				method: "POST",
+				path: "/runner-policy/test-gateway",
+				summary:
+					"List a customer AI gateway's models and run one live test call",
+				description:
+					"Reads the gateway key from the named organization secret, lists the gateway's models where it has a list, and sends one short chat call. The key is never returned.",
+			})
+			.input(testRunnerGatewayInputSchema)
+			.output(testRunnerGatewayResultSchema),
 		getRunnerRules: oc
 			.route({
 				method: "GET",
