@@ -55,7 +55,7 @@ await consultation.prepareMcpFacetTurn({
 	},
 });
 assert.deepEqual(
-	Object.keys(prepared.tools),
+	Object.keys(prepared.tools).filter((name) => !name.includes("machine")),
 	Object.keys(
 		supervisedDelegationToolSet(
 			selectRepositoryToolSurface(offered, "research"),

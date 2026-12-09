@@ -22,7 +22,7 @@ function build(
 		answerAfter?: number;
 		answer?: Partial<MachineToolCall>;
 		platform?: Partial<PlatformClient> | null;
-		write?: boolean;
+		write?: boolean | "commands";
 	} = {},
 ) {
 	const requests: unknown[] = [];
@@ -83,6 +83,15 @@ const NAMES = [
 	"read_machine_tool_result",
 ];
 assert.deepEqual(Object.keys(build().tools), NAMES);
+
+// A run Home delegated gets the command tools and no file or workspace tool.
+assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
+	"list_machines",
+	"read_machine_command_output",
+	"read_machine_tool_result",
+	"run_machine_command",
+	"stop_machine_command",
+]);
 
 // A completed image is native model media whether it arrived immediately or by call ID.
 {
@@ -262,7 +271,6 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 	const refusedTurns = [
 		await probe({ trust: "untrusted" }),
 		await probe({ sessionKey: "embed:site:visitor-1", trust: "untrusted" }),
-		await probe(supervisedTurn),
 		await probe({
 			...supervisedTurn,
 			personChatConversationId: "home:os:chat-7",
@@ -276,6 +284,22 @@ assert.deepEqual(Object.keys(build().tools), NAMES);
 	];
 	for (const turn of refusedTurns)
 		for (const name of NAMES) assert.equal(name in turn.tools, false, name);
+
+	// A run Home delegated has no person in the chat. It gets the command
+	// tools and nothing else from the machines.
+	const delegated = await probe(supervisedTurn);
+	for (const name of NAMES)
+		assert.equal(
+			name in delegated.tools,
+			[
+				"run_machine_command",
+				"read_machine_command_output",
+				"stop_machine_command",
+				"list_machines",
+				"read_machine_tool_result",
+			].includes(name),
+			name,
+		);
 }
 
 console.log("machine-tools: ok");

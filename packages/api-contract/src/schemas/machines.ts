@@ -25,7 +25,8 @@ export const MACHINES_USE_SCOPE = "machines:use";
 /**
  * Needed on top of `machines:use` when a tedi queues one of the write tools.
  * The tedi runtime delegates it like `machines:use`, and offers the write
- * tools only in a chat with a signed-in person.
+ * tools only in a chat with a signed-in person. A run Home delegated gets
+ * only the command tools.
  */
 export const MACHINES_WRITE_SCOPE = "machines:write";
 

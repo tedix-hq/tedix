@@ -1278,33 +1278,42 @@ export const runtimeFacetTurns = {
 		// own conversation, or one a person picked in the chat, starts and
 		// steers agent runs and reads from the organization's machines.
 		const pickedInChat = supervised && Boolean(input.personChatConversationId);
-		const runTools: ToolSet =
-			supervised && !pickedInChat
-				? {}
-				: {
-						...agentRunTools({
-							getPlatform: () => this.getPlatformClient(),
-							sessionKey: input.sessionKey,
-							personChatConversationId: pickedInChat
-								? input.personChatConversationId
-								: undefined,
-							conversationId: input.conversationId,
-							runId: input.runId,
-						}),
-						...machineTools({
-							getPlatform: () => this.getPlatformClient(),
-							commandChat: input.personChatConversationId ?? input.sessionKey,
-							waitUntil: (promise) => this.ctx.waitUntil(promise),
-							// Changing files and running commands on a machine is for a
-							// chat with a person: never a scheduled turn, a turn the
-							// runtime started, or a round that checks on agent runs.
-							write:
-								!input.trustedInstructionOrigin &&
-								!input.sessionKey.startsWith(
-									AGENT_RUN_SUPERVISION_SESSION_PREFIX,
-								),
-						}),
-					};
+		// A run Home delegated has no person in the chat, but a person asked for
+		// the work. It may run commands on the organization's machines, nothing
+		// else there: no workspace, no file tool, no agent-run tools. The API
+		// still refuses a machine whose owner has not switched commands on.
+		const delegatedOnly = supervised && !pickedInChat;
+		const runTools: ToolSet = delegatedOnly
+			? machineTools({
+					getPlatform: () => this.getPlatformClient(),
+					commandChat: input.sessionKey,
+					waitUntil: (promise) => this.ctx.waitUntil(promise),
+					write: "commands",
+				})
+			: {
+					...agentRunTools({
+						getPlatform: () => this.getPlatformClient(),
+						sessionKey: input.sessionKey,
+						personChatConversationId: pickedInChat
+							? input.personChatConversationId
+							: undefined,
+						conversationId: input.conversationId,
+						runId: input.runId,
+					}),
+					...machineTools({
+						getPlatform: () => this.getPlatformClient(),
+						commandChat: input.personChatConversationId ?? input.sessionKey,
+						waitUntil: (promise) => this.ctx.waitUntil(promise),
+						// Changing files and running commands on a machine is for a
+						// chat with a person: never a scheduled turn, a turn the
+						// runtime started, or a round that checks on agent runs.
+						write:
+							!input.trustedInstructionOrigin &&
+							!input.sessionKey.startsWith(
+								AGENT_RUN_SUPERVISION_SESSION_PREFIX,
+							),
+					}),
+				};
 		const repositoryTools = tediRepositoryReadTools(
 			this.env,
 			this.state.tediId,
@@ -1403,11 +1412,14 @@ export const runtimeFacetTurns = {
 				hasOperatorRecordPlan(input.capabilityPlan),
 			),
 			// The delegated surface names none of the agent-run or repository read
-			// tools; a tedi the person picked keeps them. A capability plan, an
-			// enforced authority envelope and turn trust below still narrow them.
+			// tools; a tedi the person picked keeps them. A delegated run adds only
+			// the machine command tools. A capability plan, an enforced authority
+			// envelope and turn trust below still narrow them.
 			...(pickedInChat
 				? { ...runTools, ...repositoryTools, ...memoryTools }
-				: {}),
+				: delegatedOnly
+					? runTools
+					: {}),
 		};
 		const capabilityTools = capabilityToolSet({
 			tools: input.capabilityPlan
