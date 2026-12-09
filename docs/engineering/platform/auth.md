@@ -469,6 +469,9 @@ Consent-flow rules (`packages/auth/src/aih-client.ts`,
 4. CLI access tokens use a current-tenant JWT template: `dct` plus that tenant's
    roles and permissions, no multi-tenant `tenants` map.
 
+Agents can verify this flow live without a person: see
+[Headless Connect sign-in check](connect-signin-check.md).
+
 ## CLI OAuth lifecycle
 
 Each stage of a `tedix login` grant has one owner. Code-owned settings are

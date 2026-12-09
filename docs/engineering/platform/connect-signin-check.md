@@ -1,0 +1,83 @@
+---
+summary: "How an agent runs a Connect sign-in check headlessly with the CTO test account"
+read_when:
+  - Verifying Connect sign-in, consent or organization-choice behavior live
+  - A Check needs a real Descope sign-in and no person is available
+title: "Headless Connect sign-in check"
+---
+
+# Headless Connect sign-in check
+
+Some Connect behavior can only be confirmed with a real sign-in: the Descope
+consent skip, the organization choice, and what a token carries. An agent can
+run that sign-in itself with the designated test account. No real person's
+sign-in is involved.
+
+## The test account
+
+- Sign-in: `cto@tedix.tech`, a Descope user whose email codes arrive in the CTO
+  tedi mailbox (slug `cto`). The account belongs to Tedix, not to a person.
+- The owner of the organization allows agents to use this account for
+  verification only. Use it for nothing else, and never run this against a
+  real person's account: their sign-in and consent stay theirs.
+- The script reads the six-digit code with the agent's own Connect login
+  (`tedis.list_tedi_email_inbox`), so the agent needs read access to that
+  mailbox. It writes no Tedix CLI credentials and keeps tokens in memory.
+
+## Run it
+
+From the repository root, with your own Tedix selectors set:
+
+```sh
+TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
+  bun scripts/connect-signin-check.ts --debug --screenshot-dir <dir>
+```
+
+Flags: `--email` (default `cto@tedix.tech`), `--connect-url`,
+`--organization-name` (default `Tedix`), `--scope`, `--debug`,
+`--screenshot-dir`. It needs the Playwright package of `apps/os` and its
+Chromium (`bun run --cwd apps/os test:browser:install`), runs headless, and
+takes about two minutes.
+
+## What it does
+
+1. Starts the real OAuth flow for Connect with the public OpenCode client
+   (CIMD, loopback redirect) and a fresh browser, so there is no Descope session.
+2. Signs in on the consent page with the email code from the mailbox.
+3. Answers the consent wizard (access level, organization, Authorize), or
+   notes that Descope skipped it. A skipped screen gives a token with only
+   `dci` that Connect checks against the person's newest live grant.
+4. Exchanges the code (PKCE) and calls Connect with the token
+   (`tools/call code`, `tedix.list_mcp_sign_ins`).
+5. Ends every sign-in of that client (`tedix.revoke_mcp_sign_in`) and shows the
+   old token is refused (401).
+6. Signs in again and requires: the organization choice is shown, the token has
+   `tedixSelectedOrganizations`, and Connect accepts it.
+7. Ends that sign-in so the account is left signed out.
+
+It uses the OpenCode client on purpose: it ends only the test account's
+sign-ins of that client, so the Tedix CLI and Claude Code sign-ins that people
+and agents use are untouched. A failure prints the text of the
+screen it stopped on, and `--screenshot-dir` keeps a screenshot per step.
+
+## Check 41284a23 (Work 8d1372da)
+
+Run it after the API deploy that contains `5836478c58`. A pass is the check's
+live result: after ending the only sign-in, signing in again shows the
+organization choice and ends with a token Connect accepts.
+
+## Limits
+
+- It proves the sign-in path for this account and client. A person's
+  `tedix login` or Claude Code sign-in uses the same Descope flow but is not
+  exercised here.
+- If the account already has a live sign-in of the OpenCode client that was
+  approved with fewer than the `mcp:apps.admin` permission, the first sign-in
+  inherits that grant (Descope skips the screen), cannot end it, and the
+  script stops with Connect's "insufficient scope" refusal. End that sign-in
+  from the account's Connected applications screen. The script always signs in
+  with "All" and ends what it created, so only a manual sign-in can cause this.
+- The test account also holds an old read-only sign-in of the Tedix CLI client
+  from a first attempt at this check. The script does not touch it.
+- The consent screens are read from their text. If the wizard changes, update
+  `answerConsent` in the script.
