@@ -1,5 +1,8 @@
 import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
+import {
+	RELEASE_DEPLOY_SURFACES,
+	type WorkRunBlock,
+} from "@tedix/api-contract/schemas/work-run-block";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { coreTable } from "../../core-store/client";
 import {
@@ -980,14 +983,33 @@ export async function buildExpiredRunQuestionReview(
 	};
 }
 
+const releaseSurfaceList = sql.join(
+	RELEASE_DEPLOY_SURFACES.map((surface) => sql`${surface}`),
+	sql`, `,
+);
+
 /**
- * Every distinct commit named by an open deploy blocker, so a Ship event can
- * be checked against all of them. Read in pages after deduplication: a cap
- * would leave the remaining blockers parked after their commit went live.
+ * Which deploy blockers a deploy of `surface` can end. A Ship deploy ends a
+ * wait for any deploy (null), for its own surface, or, as "all", for every
+ * Ship surface. A released app (desktop, cli) ends only a wait naming it.
+ */
+function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
+	return (RELEASE_DEPLOY_SURFACES as readonly string[]).includes(surface)
+		? sql`${blockSurface} = ${surface}`
+		: sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface}
+			OR (${surface} = 'all' AND ${blockSurface} NOT IN (${releaseSurfaceList})))`;
+}
+
+/**
+ * Every distinct commit named by an open deploy blocker that a deploy of
+ * `surface` can end, so the event can be checked against all of them. Read in
+ * pages after deduplication: a cap would leave the remaining blockers parked
+ * after their commit went live.
  */
 export async function listOpenWorkDeployBlockCommits(
 	db: DbQueryClient,
 	orgId: string,
+	surface = "all",
 ) {
 	const items = coreTable(db, workItems);
 	const block = (name: string) =>
@@ -1005,6 +1027,7 @@ export async function listOpenWorkDeployBlockCommits(
 					eq(items.orgId, orgId),
 					eq(items.disposition, "accepted"),
 					sql`${block("kind")} = 'deploy' AND ${block("liveAt")} IS NULL
+						AND ${deployWaitMatches(block("surface"), surface)}
 						AND ${jsonRead(db, items.metadata, ["runBlock", "version"], "number")} = ${items.version}
 						AND ${block("commitSha")} > ${after}`,
 				),
@@ -1021,10 +1044,11 @@ export async function listOpenWorkDeployBlockCommits(
 }
 
 /**
- * A green Ship deploy releases every deploy blocker in the organization whose
- * commit it contains. The caller proves containment (the deployed commit
- * itself, or an ancestor of it); a deploy names the main head, rarely the
- * blocker's own commit.
+ * A green Ship deploy, or a published app release, releases every deploy
+ * blocker in the organization whose commit it contains and whose surface it
+ * covers (see deployWaitMatches). The caller proves containment (the deployed
+ * commit itself, or an ancestor of it); a deploy names the main head, rarely
+ * the blocker's own commit.
  */
 export async function releaseWorkDeployBlocks(
 	db: DbQueryClient,
@@ -1047,7 +1071,7 @@ export async function releaseWorkDeployBlocks(
 		eq(items.disposition, "accepted"),
 		sql`${block("kind")} = 'deploy'
 			AND ${anyIds(db, block("commitSha"), commits)}
-			AND (${block("surface")} IS NULL OR ${block("surface")} = ${event.surface} OR ${event.surface} = 'all')
+			AND ${deployWaitMatches(block("surface"), event.surface)}
 			AND ${block("liveAt")} IS NULL
 			AND ${jsonRead(db, metadata, ["runBlock", "version"], "number")} = ${items.version}`,
 	);

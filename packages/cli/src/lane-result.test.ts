@@ -178,6 +178,26 @@ describe("structured lane results", () => {
 			"TEDIX_LANE_RESULT omitted workItemId, workVersion, outcomeText; filled from the admitted Work",
 		]);
 	});
+	it("reads null as absent for a Check field that does not apply", () => {
+		// A Check run on 2026-12-09 failed outright on "missingCapability": null.
+		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
+		const verdict = {
+			...base,
+			outcome: "review_verdict" as const,
+			verdict: "cannot_judge" as const,
+			missing: "Tedix for Mac is not released with the fix",
+			blocked: {
+				kind: "deploy" as const,
+				commitSha: "e".repeat(40),
+				surface: "desktop",
+			},
+		};
+		expect(
+			parseLaneResult(
+				`TEDIX_LANE_RESULT ${JSON.stringify({ ...verdict, missingCapability: null, recheckAt: null })}`,
+			),
+		).toEqual(verdict);
+	});
 	it("accepts Check evidence lists as well as legacy text and retains each entry", () => {
 		const { interactionId, requestVersion, orgId, userId, ...base } = wait;
 		const result = {

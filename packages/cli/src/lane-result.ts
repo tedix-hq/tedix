@@ -261,15 +261,18 @@ function parseResult(
 		}
 	}
 	const outcome = (record as { outcome?: unknown }).outcome;
-	const own = codexResultVariants.find(
+	const variant = codexResultVariants.find(
 		(variant) =>
 			(variant.properties!.outcome as { const?: unknown }).const === outcome,
-	)?.properties;
+	);
+	const own = variant?.properties;
 	if (!own) return laneResultDeclarationSchema.parse(record);
 	const ignored: string[] = [];
 	const fields = Object.entries(record)
 		.filter(([key, field]) => {
 			if (flat && field === null && codexResultKeys.includes(key)) return false;
+			// A field that does not apply may be written as null, as the brief allows.
+			if (field === null && !variant.required?.includes(key)) return false;
 			if (Object.hasOwn(own, key)) return true;
 			ignored.push(key);
 			return false;
@@ -858,7 +861,7 @@ export function reviewCheckResultInstruction(
 		? "End with only the JSON object required by --output-schema. Use null for fields that do not apply."
 		: "End with exactly one TEDIX_LANE_RESULT JSON line.";
 	const deploy = waitForDeploy
-		? '; if the delivered commits are on main and the only unmet part is that they are not deployed yet, add "blocked": {"kind":"deploy","commitSha":"<full delivered commit>","surface":null} and this check waits for Ship to deploy it, then runs again (a fix cannot deploy, so never return "fail" for that alone)'
+		? '; if the delivered commits are on main and the only unmet part is that they are not deployed or released yet, add "blocked": {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"} and this check waits until that surface carries the commit, then runs again (a fix cannot deploy, so never return "fail" for that alone). For "surface" use "desktop" for a Tedix for Mac release, "cli" for a Tedix CLI release, one Ship surface such as "api", "mcp" or "os" when only that deploy proves it, or null when any Ship deploy proves it; Ship deploys never end a "desktop" or "cli" wait'
 		: '; if only deployment is missing, describe it in "missing" and return "cannot_judge" without a deploy blocker';
 	return (
 		`This Work is an independent Check. Verify the live result yourself using the recorded evidence in the brief. Do not change files or commit. ${format} ${checkVerdictRequirement(reviewVersion)} For "pass", record what you checked in "evidence" and cite OS evidence links in "evidenceRefs". For "fail", list unmet parts of the accepted outcome in "findings". Name each class of problem once. Prefix findings that predate this Work with "[pre-existing]" and give only the ID of an open finding already listed in the brief. From the second Check on, check only what changed since the last verdict. Use "cannot_judge" only when blocked` +

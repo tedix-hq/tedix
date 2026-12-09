@@ -559,6 +559,9 @@ function noOpenCheck(db: DbQueryClient, parent: { orgId: string; id: string }) {
 		AND ${jsonRead(db, sql`open_check.metadata`, ["reviewStep"])} = 'check')`;
 }
 
+/** Which surface a Check names when it waits for a deploy or release. */
+const CHECK_DEPLOY_SURFACES = `Name the surface that must carry the commit: "desktop" when the result needs a Tedix for Mac release, "cli" when it needs a Tedix CLI release, one Ship surface such as "api", "mcp", "os", "tedi-runtime" or "cms-runtime" when only that deploy proves it, or null when any Ship deploy containing the commit proves it. Ship deploys never end a "desktop" or "cli" wait; only that app's published release does.`;
+
 /** How every check reports, for any kind of Work (code, documents, operations, sales). */
 const CHECK_FINDING_RULES = `How to report:
 - Name a class of problem once ("every place that does X"), not each instance.
@@ -580,7 +583,7 @@ function checkBrief(
 	const lines = [
 		`Independently verify the accepted outcome and evidence of Work ${parent.id}. Judge from the recorded evidence below and verify the live result yourself. Return a verdict: pass (give the evidence checked), fail (name each unmet part of the contract as a finding), or cannot_judge (say what evidence, access or time is missing).`,
 		params.waitForDeploy
-			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":null}. This check then waits, with no runs, until Ship reports a deploy that contains that commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
+			? `Landed but not deployed is not a failed check: no fix can deploy it. If the delivered commits are on the main line and the only unmet part is that they are not live yet, return cannot_judge with blocked {"kind":"deploy","commitSha":"<full delivered commit>","surface":"<surface>"}. ${CHECK_DEPLOY_SURFACES} This check then waits, with no runs, until that surface carries the commit, and runs again on the live result. Use fail only for what a change to the delivered work can fix.`
 			: "If deployment is the only missing evidence, return cannot_judge and explain what is missing. This organization does not automatically wait for Ship, so the owner decides.",
 	];
 	if (params.version)

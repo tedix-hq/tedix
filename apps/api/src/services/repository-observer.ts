@@ -13,7 +13,12 @@ import { listApprovedAgentLessons } from "@tedix/db/queries/memory-graph/agent-l
 import { getProjectByIdForOrganization } from "@tedix/db/queries/projects";
 import { getSkillSchedule } from "@tedix/db/queries/skill-schedules";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
-import { listOpenWorkDeployBlockCommits } from "@tedix/db/queries/work-items/run-block";
+import {
+	listOpenWorkDeployBlockCommits,
+	releaseWorkDeployBlocks,
+} from "@tedix/db/queries/work-items/run-block";
+import { RELEASE_DEPLOY_SURFACES } from "@tedix/api-contract/schemas/work-run-block";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	createWorkInteraction,
 	createRepositoryCiAlert,
@@ -198,17 +203,108 @@ async function pushRecordedAncestors(
 async function deployedBlockerCommits(
 	context: BaseContext,
 	orgId: string,
-	event: { repository: string; projectId: string; sha?: string },
+	event: {
+		repository: string;
+		projectId: string;
+		sha?: string;
+		surface: string;
+	},
 ) {
 	const deployed = event.sha;
 	if (!deployed || !/^[a-f0-9]{40}$/.test(deployed)) return [];
-	const pending = new Set(
-		await listOpenWorkDeployBlockCommits(context.db, orgId),
+	return containedBlockerCommits(
+		context,
+		orgId,
+		event,
+		deployed,
+		await listOpenWorkDeployBlockCommits(context.db, orgId, event.surface),
 	);
-	pending.delete(deployed);
-	if (!pending.size) return [];
+}
+
+/**
+ * Where each released app publishes its current release. Every manifest names
+ * the exact source commit the release was built from.
+ */
+const RELEASE_MANIFESTS: Record<
+	(typeof RELEASE_DEPLOY_SURFACES)[number],
+	string
+> = {
+	desktop: "https://downloads.tedix.dev/desktop/latest.json",
+	cli: "https://downloads.tedix.dev/latest.json",
+};
+
+async function publishedSourceCommit(url: string) {
+	const response = await fetch(url, {
+		cache: "no-store",
+		redirect: "error",
+		signal: AbortSignal.timeout(5_000),
+	});
+	const body: unknown = response.ok ? await response.json() : null;
+	const sha = isRecord(body) ? body.sourceSha : undefined;
+	return typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha)
+		? sha
+		: undefined;
+}
+
+/**
+ * Ship never deploys a released app, so a wait for one (a Tedix for Mac or
+ * CLI release) is checked against that app's published manifest instead.
+ * Each green Ship event reads the manifest of every released app that has an
+ * open wait and releases the waits whose commit the published source commit
+ * contains. The Ship deploy itself never releases those waits.
+ */
+async function releasePublishedAppWaits(
+	context: BaseContext,
+	orgId: string,
+	event: { repository: string; projectId: string },
+	now: string,
+) {
+	for (const surface of RELEASE_DEPLOY_SURFACES) {
+		const waiting = await listOpenWorkDeployBlockCommits(
+			context.db,
+			orgId,
+			surface,
+		);
+		if (!waiting.length) continue;
+		const published = await publishedSourceCommit(
+			RELEASE_MANIFESTS[surface],
+		).catch((error: unknown) => {
+			console.warn("deploy_blocker.release_manifest.failed", {
+				orgId,
+				surface,
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return undefined;
+		});
+		if (!published) continue;
+		const liveCommits = await containedBlockerCommits(
+			context,
+			orgId,
+			event,
+			published,
+			waiting,
+		);
+		if (liveCommits.length)
+			await releaseWorkDeployBlocks(context.db, {
+				orgId,
+				surface,
+				now,
+				liveCommits,
+			});
+	}
+}
+
+async function containedBlockerCommits(
+	context: BaseContext,
+	orgId: string,
+	event: { repository: string; projectId: string },
+	deployed: string,
+	blockerCommits: readonly string[],
+) {
+	const pending = new Set(blockerCommits);
+	const contained = pending.delete(deployed) ? [deployed] : [];
+	if (!pending.size) return contained;
 	const headers = await githubCompareHeaders(context, orgId, event.repository);
-	const contained: string[] = [];
 	const unanswered = new Set<string>();
 	while (pending.size) {
 		const round = [...pending].slice(0, 10);
@@ -406,6 +502,19 @@ async function recordRepositoryEvent(
 				: undefined,
 			now: new Date().toISOString(),
 		});
+		// Advisory: an unreadable release must not fail the Ship bookkeeping.
+		if (event.kind === "ship_green")
+			await releasePublishedAppWaits(
+				context,
+				orgId,
+				event,
+				new Date().toISOString(),
+			).catch((error: unknown) =>
+				console.warn("deploy_blocker.release_waits.failed", {
+					orgId,
+					error: error instanceof Error ? error.message : String(error),
+				}),
+			);
 	}
 	if (event.kind === "ci_red" || event.kind === "ci_green") {
 		if (event.kind === "ci_green")

@@ -48,7 +48,8 @@ const recoveryDeps = vi.hoisted(() => ({
 	get: vi.fn(),
 	settleShip: vi.fn(),
 	enqueue: vi.fn(),
-	deployBlocks: vi.fn(async (): Promise<string[]> => []),
+	deployBlocks: vi.fn(async (..._args: unknown[]): Promise<string[]> => []),
+	releaseBlocks: vi.fn(async (..._args: unknown[]) => {}),
 	pushes: vi.fn(async (): Promise<unknown[]> => []),
 	pushPage: vi.fn(async (): Promise<unknown[]> => []),
 	aliases: new Map<string, string>(),
@@ -76,6 +77,7 @@ vi.mock("@tedix/db/queries/projects", () => ({
 }));
 vi.mock("@tedix/db/queries/work-items/run-block", () => ({
 	listOpenWorkDeployBlockCommits: recoveryDeps.deployBlocks,
+	releaseWorkDeployBlocks: recoveryDeps.releaseBlocks,
 }));
 vi.mock("@tedix/db/queries/repository-observer", () => ({
 	getRepositoryObservation: recoveryDeps.get,
@@ -203,6 +205,65 @@ it("releases every deploy blocker the green deploy contains, past any page or co
 	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
 	expect([...settled.liveCommits].sort()).toEqual(open.slice(0, 29));
 	expect(fetch.mock.calls.length).toBeLessThan(open.length);
+});
+
+it("ends a Mac release wait from the published release, never from the Ship deploy", async () => {
+	const blocker = "b".repeat(40);
+	const published = "c".repeat(40);
+	recoveryDeps.deployBlocks.mockImplementation(async (...args: unknown[]) =>
+		args[2] === "desktop" ? [blocker] : [],
+	);
+	recoveryDeps.get.mockResolvedValue(null);
+	recoveryDeps.settleShip.mockClear();
+	recoveryDeps.releaseBlocks.mockClear();
+	const fetch = vi.fn(async (url: string) =>
+		url === "https://downloads.tedix.dev/desktop/latest.json"
+			? Response.json({ sourceSha: published })
+			: url.includes(`/compare/${blocker}...${published}`)
+				? Response.json({
+						status: "ahead",
+						merge_base_commit: { sha: blocker },
+					})
+				: new Response(null, { status: 404 }),
+	);
+	vi.stubGlobal("fetch", fetch);
+	try {
+		await observeRepositoryEvent(
+			{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+			"org-example",
+			{
+				projectId: "project-example",
+				repository: "example/repo",
+				branch: "main",
+				sha: "a".repeat(40),
+				kind: "ship_green",
+				surface: "api",
+				paths: [],
+				commands: "",
+				summary: "Deployed",
+				evidenceUrl: "https://example.com/run",
+			},
+		);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+	expect(recoveryDeps.deployBlocks).toHaveBeenCalledWith(
+		{},
+		"org-example",
+		"api",
+	);
+	expect(recoveryDeps.settleShip.mock.calls[0]![1].liveCommits).toEqual([]);
+	expect(recoveryDeps.releaseBlocks).toHaveBeenCalledTimes(1);
+	expect(recoveryDeps.releaseBlocks).toHaveBeenCalledWith(
+		{},
+		expect.objectContaining({
+			orgId: "org-example",
+			surface: "desktop",
+			liveCommits: [blocker],
+		}),
+	);
+	recoveryDeps.deployBlocks.mockReset();
+	recoveryDeps.deployBlocks.mockResolvedValue([]);
 });
 
 type PushFixture = {

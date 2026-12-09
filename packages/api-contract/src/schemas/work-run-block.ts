@@ -69,6 +69,14 @@ const capabilityBlock = z
 		}),
 	);
 
+/**
+ * Apps released by publishing a manifest rather than deployed by Ship: a Tedix
+ * for Mac release ("desktop") and a Tedix CLI release ("cli"). A deploy wait
+ * on one of these ends only when that app's published release carries the
+ * commit; Ship deploys, including "all", never end it.
+ */
+export const RELEASE_DEPLOY_SURFACES = ["desktop", "cli"] as const;
+
 export const WorkRunBlockSchema = z.union([
 	z.strictObject({ kind: z.literal("person"), question: reason }),
 	z.strictObject({ kind: z.literal("approval"), proposalId: z.uuid() }),
@@ -76,7 +84,14 @@ export const WorkRunBlockSchema = z.union([
 	z.strictObject({
 		kind: z.literal("deploy"),
 		commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-		surface: z.string().trim().min(1).max(100).nullable().default(null),
+		surface: z
+			.string()
+			.trim()
+			.toLowerCase()
+			.min(1)
+			.max(100)
+			.nullable()
+			.default(null),
 	}),
 	capabilityBlock,
 	z.strictObject({ kind: z.literal("done"), evidence: reason }),
