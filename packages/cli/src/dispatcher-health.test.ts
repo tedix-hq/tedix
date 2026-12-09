@@ -5,6 +5,7 @@ import {
 	rmSync,
 	writeFileSync,
 	readFileSync,
+	utimesSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -588,6 +589,11 @@ describe("generic task activity", () => {
 		}
 		f.receipt(two, 1, { phase: "running", pid: process.pid });
 		f.receipt(three, 1, { phase: "preparing", admissionState: "unknown" });
+		// Left from before this runner started: nothing prepares it now.
+		const stale = "20000000-0000-4000-8000-000000000001";
+		f.receipt(stale, 1, { phase: "preparing", admissionState: "not_sent" });
+		const before = new Date(Date.now() - 3_600_000);
+		utimesSync(join(f.directory, `${stale}-1.json`), before, before);
 		const activity = f.activity();
 		expect(activity.current[0]).toEqual({ id: two, phase: "working" });
 		expect(activity.current[1]).toEqual({ id: three, phase: "starting" });

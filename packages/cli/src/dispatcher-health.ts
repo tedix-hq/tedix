@@ -8,6 +8,7 @@ import {
 	readSync,
 	readdirSync,
 	renameSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir, hostname } from "node:os";
@@ -674,6 +675,14 @@ function logHealth(
 	};
 }
 
+function receiptWrittenSince(path: string, since: number): boolean {
+	try {
+		return !(statSync(path).mtimeMs < since);
+	} catch {
+		return false;
+	}
+}
+
 function receiptActivity(
 	directory: string,
 	source: DispatcherHealthSource,
@@ -685,7 +694,7 @@ function receiptActivity(
 	const waiting: SupervisorActivity["waiting"] = [];
 	const latest = new Map<
 		string,
-		{ version: number; row: Record<string, unknown> }
+		{ version: number; row: Record<string, unknown>; name: string }
 	>();
 	for (const name of readdirSync(directory)) {
 		const match = /^([0-9a-f-]{36})-(\d+)\.json$/.exec(name);
@@ -701,17 +710,23 @@ function receiptActivity(
 				typeof row === "object" &&
 				(!latest.has(id) || latest.get(id)!.version < version)
 			)
-				latest.set(id, { version, row });
+				latest.set(id, { version, row, name });
 		} catch {}
 	}
-	for (const [id, { row }] of latest) {
+	const startedAt = Date.parse(source.startedAt);
+	for (const [id, { row, name }] of latest) {
 		const phase = String(row.phase);
 		const threadHostRun =
 			typeof row.session === "string" &&
 			row.session.startsWith("thread-host:") &&
 			row.threadHostTurn &&
 			typeof row.threadHostTurn === "object";
-		const live = typeof row.pid !== "number" || processAlive(row.pid);
+		// Preparation happens inside the runner, which rewrites the receipt;
+		// one left from before this runner started is not being prepared.
+		const live =
+			phase === "preparing"
+				? receiptWrittenSince(join(directory, name), startedAt)
+				: typeof row.pid !== "number" || processAlive(row.pid);
 		const parsedActivity = NativeProviderActivitySchema.safeParse(
 			row.nativeActivity,
 		);
