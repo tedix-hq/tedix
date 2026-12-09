@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	validate: vi.fn(),
 	stop: vi.fn(),
 	emit: vi.fn(),
+	home: vi.fn(),
 	standing: vi.fn(),
 	authorize: vi.fn(),
 	run: vi.fn(),
@@ -49,6 +50,9 @@ vi.mock("../personal-resource-delegation-authority", () => ({
 }));
 vi.mock("../../rpc/routers/cognitive-skill-runs/run-start", () => ({
 	skillsRunWorkflow: {},
+}));
+vi.mock("../agent-run-ended-notice", () => ({
+	enqueueHomeMessage: mocks.home,
 }));
 vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
@@ -336,6 +340,31 @@ describe("durable dispatch authority and retries", () => {
 			}),
 		);
 		expect(row.status).toBe("disabled");
+	});
+	it("answers a Home conversation through the tedi as Home's delegate", async () => {
+		row = {
+			...row,
+			adapter: "mcp_events",
+			providerId: "fictional-mcp",
+			resourceKey: "thread.run_settled",
+			skillId: "",
+			skillRevision: 0,
+			wakeConversationId: "home:chat-1",
+			wakeOnce: false,
+			deliveryMode: "poll",
+		};
+		mocks.home.mockResolvedValue({ status: "queued" });
+		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
+		expect(mocks.emit).not.toHaveBeenCalled();
+		expect(mocks.home).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				conversationId: "home:chat-1",
+				delegateToTediId: id,
+				idempotencyKey: "provider-event-delivery",
+			}),
+			{ providerEvent: true },
+		);
 	});
 	it("rechecks credential and publishes org-owned selected-calendar workflow with stable dedupe", async () => {
 		expect(await dispatchProviderEventDeliveries(context)).toBe(1);

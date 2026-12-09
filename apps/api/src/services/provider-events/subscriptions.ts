@@ -634,13 +634,34 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 				// organization, so the event goes straight to the queue like other
 				// internal producers. The emit procedure wants a tedis:update
 				// delegation the internal service principal does not carry.
-				if (!context.env.AUTOMATION_EVENTS)
-					throw new Error("Automation queue binding is not configured");
-				await context.env.AUTOMATION_EVENTS.send(
-					row.wakeConversationId
-						? conversationWakeEvent(row, delivery.id, delivery.payload)
-						: reconciliationEvent(row, delivery.id, delivery.payload),
-				);
+				const wake = row.wakeConversationId
+					? conversationWakeEvent(row, delivery.id, delivery.payload)
+					: null;
+				if (wake?.conversationId.startsWith("home:")) {
+					// A Home chat is the person's conversation: the tedi answers
+					// there as its delegate, like an agent-run-ended notice.
+					const { enqueueHomeMessage } =
+						await import("../agent-run-ended-notice");
+					const result = await enqueueHomeMessage(
+						dispatchContext,
+						{
+							organizationId: row.organizationId,
+							conversationId: wake.conversationId,
+							delegateToTediId: row.tediId,
+							idempotencyKey: `provider-event-${delivery.id}`,
+							content: wake.content,
+						},
+						{ providerEvent: true },
+					);
+					if (result.status === "failed")
+						throw new Error("Home did not accept the event message");
+				} else {
+					if (!context.env.AUTOMATION_EVENTS)
+						throw new Error("Automation queue binding is not configured");
+					await context.env.AUTOMATION_EVENTS.send(
+						wake ?? reconciliationEvent(row, delivery.id, delivery.payload),
+					);
+				}
 			}
 			if (
 				await settleProviderEventDelivery(
