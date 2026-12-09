@@ -368,6 +368,46 @@ describe("share-link guests on a runtime app", () => {
 		expect(session.actorUserId).toBeUndefined();
 	});
 
+	it("gives the guest a TSX client and the modules it imports, never the server module", async () => {
+		const { db, env } = await fixture();
+		const link = await seedLink(db);
+		const client = 'import { App } from "./data.js";\nexport default App;';
+		const data = "export class App { async overview() { return {}; } }";
+		const revised = await createOsGadgetRevision(db, {
+			id: crypto.randomUUID(),
+			organizationId: "org-1",
+			gadgetId,
+			manifest: JSON.stringify({
+				entry: "tedix:runtime/v1",
+				capabilities: [],
+				resourceGrants: [
+					{ slot: "opportunities", operations: ["outputs.read"] },
+				],
+			}),
+			createdByKind: "user",
+			createdById: "user-1",
+			code: {
+				files: JSON.stringify({
+					"server.ts": 'export { App } from "./data.js"; // serverOnly()',
+					"client.tsx": client,
+					"data.js": data,
+					"README.md": "# Notes",
+				}),
+				codeLength: data.length,
+			},
+		});
+		expect(revised.ok).toBe(true);
+		const response = await handleGuestAppOpen(env, db, {
+			sessionToken: await redeem(db, link.token),
+		});
+		expect(response.status).toBe(200);
+		const body = (await response.json()) as {
+			app: { files: Record<string, string> };
+		};
+		expect(body.app.files).toEqual({ "client.tsx": client, "data.js": data });
+		expect(JSON.stringify(body)).not.toContain("serverOnly()");
+	});
+
 	it("starts a configured follow-up after a real guest call without changing guest authority", async () => {
 		const { db, env, fetch } = await fixture({
 			triggers: [

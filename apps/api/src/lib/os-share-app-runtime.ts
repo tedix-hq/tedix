@@ -13,6 +13,9 @@
  * visitor's verified email and the file on every call.
  */
 import {
+	APP_RUNTIME_CLIENT_MODULE,
+	APP_RUNTIME_SERVER_MODULE,
+	APP_RUNTIME_SERVER_TS_MODULE,
 	AppRuntimeArgumentsSchema,
 	AppRuntimeConfigSchema,
 	AppRuntimeGuestNameSchema,
@@ -292,6 +295,22 @@ function field(body: unknown, name: string): unknown {
 }
 
 /**
+ * The files the browser builds the app from: every file except the server
+ * module and the README. A `client.tsx` entry and the modules it imports
+ * (`./data.js`) need the whole set, not `client.js` alone.
+ */
+function browserFiles(files: Record<string, string>): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(files).filter(
+			([name]) =>
+				name !== APP_RUNTIME_SERVER_MODULE &&
+				name !== APP_RUNTIME_SERVER_TS_MODULE &&
+				name !== "README.md",
+		),
+	);
+}
+
+/**
  * Open the app for a guest: the client document's source, the settings and
  * grants the client reads from `context`, and a signed app session for
  * server calls. The server module never leaves the API.
@@ -369,7 +388,8 @@ export async function handleGuestAppOpen(
 			workspaceId: scope.workspaceId,
 			...(scope.workspaceName ? { workspaceName: scope.workspaceName } : {}),
 			revision: code.revision,
-			client: code.files["client.js"] ?? "",
+			client: code.files[APP_RUNTIME_CLIENT_MODULE] ?? "",
+			files: browserFiles(code.files),
 			settings: code.config.settings ?? {},
 			recordsGuestInput: code.config.recordsGuestInput ?? false,
 			grants: code.grants,

@@ -71,6 +71,8 @@ type GuestOpen = {
 		workspaceName?: string;
 		revision: number;
 		client: string;
+		/** Every browser file of the revision; absent from an older API. */
+		files?: Record<string, string>;
 		recordsGuestInput?: boolean;
 		settings: Record<string, JsonValue>;
 		grants: { slot: string; operations: string[] }[];
@@ -610,10 +612,11 @@ function GuestApp({
 	);
 	const html = useMemo(
 		() =>
-			buildAppRuntimeDocument({
-				"client.js": app.app.client,
-			} as unknown as AppRuntimeFiles),
-		[app.app.client],
+			buildAppRuntimeDocument(
+				app.app.files ??
+					({ "client.js": app.app.client } as unknown as AppRuntimeFiles),
+			),
+		[app.app.files, app.app.client],
 	);
 	return (
 		// Like a shared artifact: one thin bar is the only chrome, and the app
