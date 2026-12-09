@@ -25,6 +25,27 @@ const descopeMock = vi.hoisted(() => ({
 			data?: { sessionJwt: string };
 		}> => ({ ok: false }),
 	),
+	otp: {
+		signIn: {
+			email: vi.fn(
+				async (
+					_loginId: string,
+				): Promise<{ ok: boolean; error?: { errorCode: string } }> => ({
+					ok: true,
+				}),
+			),
+		},
+		verify: {
+			email: vi.fn(
+				async (
+					_loginId: string,
+					_code: string,
+				): Promise<{ ok: boolean; data?: { sessionJwt: string } }> => ({
+					ok: false,
+				}),
+			),
+		},
+	},
 	sessionToken: "" as string,
 	flowProps: null as Record<string, unknown> | null,
 }));
@@ -104,6 +125,25 @@ function renderConsentPage() {
 	root.render(<InboundConsentPage />);
 }
 
+async function submitInput(selector: string, value: string) {
+	const input = container.querySelector<HTMLInputElement>(selector);
+	if (!input) throw new Error(`no input ${selector}`);
+	await act(async () => {
+		// React tracks the value property; the native setter lets its change
+		// detection see the bubbled input event.
+		Object.getOwnPropertyDescriptor(
+			window.HTMLInputElement.prototype,
+			"value",
+		)?.set?.call(input, value);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => {
+		input
+			.closest("form")
+			?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	});
+}
+
 async function clickButton(label: string) {
 	await act(async () => {
 		[...container.querySelectorAll("button")]
@@ -125,6 +165,15 @@ beforeEach(() => {
 	descopeMock.sessionToken = sessionJwt("member");
 	descopeMock.refresh.mockReset();
 	descopeMock.refresh.mockResolvedValue({ ok: false });
+	// The pre-flow refresh finds the browser's Descope session; later refreshes
+	// fail unless a test says otherwise.
+	descopeMock.refresh.mockResolvedValueOnce({
+		ok: true,
+		data: { sessionJwt: sessionJwt("member") },
+	});
+	descopeMock.otp.signIn.email.mockClear();
+	descopeMock.otp.verify.email.mockReset();
+	descopeMock.otp.verify.email.mockResolvedValue({ ok: false });
 	apiMock.consentSessionJwt = null;
 	// Consent never depends on a Tedix OS session or its broker endpoints.
 	globalThis.fetch = vi.fn(async () =>
@@ -978,66 +1027,97 @@ describe("InboundConsentPage layout", () => {
 		expect(next).not.toHaveBeenCalled();
 	});
 
-	it.each([
-		{
-			caseName: "an authorize load",
-			query:
-				"mode=multi-org&third_party_app_state_id=state-1&third_party_app_id=TPAclient1&resource=https%3A%2F%2Fconnect.mcp.tedix.dev%2Fmcp",
-		},
-		{
-			caseName: "a provider callback that lost the OAuth state",
-			query:
-				"resource=https%3A%2F%2Fconnect.mcp.tedix.dev%2Fmcp&third_party_app_id=TPAclient1",
-		},
-	])(
-		"completes consent with no Tedix session after signing in inside the flow ($caseName)",
-		async ({ query }) => {
-			// A fresh private window: no OS cookie and, until the in-flow sign-in,
-			// no Descope session for the SDK to hold.
-			descopeMock.sessionToken = "";
-			const flowSession = sessionJwt("fresh-member");
-			descopeMock.refresh.mockResolvedValue({ ok: false });
-			window.history.replaceState({}, "", `/oauth/consent?${query}`);
-			await act(async () => renderConsentPage());
-			expect(descopeMock.flowProps).toBeTruthy();
-			expect(window.location.pathname).toBe("/oauth/consent");
-			descopeMock.refresh.mockResolvedValue({
-				ok: true,
-				data: { sessionJwt: flowSession },
-			});
-			const onScreenUpdate = descopeMock.flowProps?.onScreenUpdate as (
-				screenName: string,
-				context: Record<string, unknown>,
-				next: ReturnType<typeof vi.fn>,
-			) => boolean;
-			const next = vi.fn().mockResolvedValue({ ok: true });
-			await act(async () => {
-				onScreenUpdate(
-					"Consent Screen - Verified App",
-					{ data: { inboundAppApproveScopes: [{ id: "mcp:apps.read" }] } },
-					next,
-				);
-			});
-			await expect(apiMock.consentSessionJwt?.()).resolves.toBe(flowSession);
-			await clickButton("Choose organizations");
-			await clickButton("Select all current");
-			await clickButton("Review access");
-			await clickButton("Authorize");
-			expect(globalThis.fetch).not.toHaveBeenCalled();
-			expect(window.location.pathname).toBe("/oauth/consent");
-			expect(apiMock.listMyWorkspaces).toHaveBeenCalled();
-			expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
-				expect.objectContaining({ selectedTenantIds: ["org_tedix"] }),
+	it("signs a fresh browser in before the flow so consent carries its session", async () => {
+		// A fresh private window: no OS cookie and no Descope session. A sign-in
+		// inside the flow would leave none until the flow ends.
+		descopeMock.sessionToken = "";
+		descopeMock.refresh.mockReset();
+		descopeMock.refresh.mockResolvedValue({ ok: false });
+		const signedIn = sessionJwt("fresh-member");
+		window.history.replaceState(
+			{},
+			"",
+			"/oauth/consent?mode=multi-org&third_party_app_state_id=state-1&third_party_app_id=TPAclient1&resource=https%3A%2F%2Fconnect.mcp.tedix.dev%2Fmcp",
+		);
+		await act(async () => renderConsentPage());
+		expect(descopeMock.flowProps).toBeNull();
+		expect(container.textContent).not.toContain("Continue with Google");
+
+		descopeMock.otp.signIn.email.mockResolvedValueOnce({
+			ok: false,
+			error: { errorCode: "E062108" },
+		});
+		await submitInput("#tedix-identity-email", "nobody@example.test");
+		expect(container.textContent).toContain("No Tedix account uses this email");
+		expect(container.querySelector("#tedix-identity-otp")).toBeNull();
+
+		await submitInput("#tedix-identity-email", "fresh@example.test");
+		expect(descopeMock.otp.signIn.email).toHaveBeenLastCalledWith(
+			"fresh@example.test",
+		);
+		await submitInput("#tedix-identity-otp", "111111");
+		expect(container.textContent).toContain("We could not verify that code");
+		expect(descopeMock.flowProps).toBeNull();
+
+		// Descope sets its session cookie on the auth host when the code verifies.
+		descopeMock.otp.verify.email.mockResolvedValue({
+			ok: true,
+			data: { sessionJwt: signedIn },
+		});
+		descopeMock.refresh.mockResolvedValue({
+			ok: true,
+			data: { sessionJwt: signedIn },
+		});
+		await submitInput("#tedix-identity-otp", "123456");
+		expect(descopeMock.otp.verify.email).toHaveBeenLastCalledWith(
+			"fresh@example.test",
+			"123456",
+		);
+		expect(descopeMock.flowProps).toBeTruthy();
+		const onScreenUpdate = descopeMock.flowProps?.onScreenUpdate as (
+			screenName: string,
+			context: Record<string, unknown>,
+			next: ReturnType<typeof vi.fn>,
+		) => boolean;
+		const next = vi.fn().mockResolvedValue({ ok: true });
+		await act(async () => {
+			onScreenUpdate(
+				"Consent Screen - Verified App",
+				{ data: { inboundAppApproveScopes: [{ id: "mcp:apps.read" }] } },
+				next,
 			);
-			expect(next).toHaveBeenCalledWith(
-				INBOUND_CONSENT_AUTHORIZE_INTERACTION,
-				expect.objectContaining({
-					"form.tedixSelectedOrganizations": '["org_tedix"]',
-					"form.tedixConsentRevision": consentRevision,
-				}),
-			);
-		},
-	);
+		});
+		await expect(apiMock.consentSessionJwt?.()).resolves.toBe(signedIn);
+		await clickButton("Choose organizations");
+		await clickButton("Select all current");
+		await clickButton("Review access");
+		await clickButton("Authorize");
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+		expect(apiMock.stageMultiOrgMcpConsent).toHaveBeenCalledWith(
+			expect.objectContaining({ selectedTenantIds: ["org_tedix"] }),
+		);
+		expect(next).toHaveBeenCalledWith(
+			INBOUND_CONSENT_AUTHORIZE_INTERACTION,
+			expect.objectContaining({
+				"form.tedixSelectedOrganizations": '["org_tedix"]',
+				"form.tedixConsentRevision": consentRevision,
+			}),
+		);
+	});
+
+	it("hands a provider return to the running flow without signing in again", async () => {
+		descopeMock.sessionToken = "";
+		descopeMock.refresh.mockReset();
+		descopeMock.refresh.mockResolvedValue({ ok: false });
+		window.history.replaceState(
+			{},
+			"",
+			"/oauth/consent?descope-login-flow=inbound-apps-multi-org-consent%7C%23%7Cexec.step&code=provider-code",
+		);
+		await act(async () => renderConsentPage());
+		expect(descopeMock.flowProps).toBeTruthy();
+		expect(container.querySelector("#tedix-identity-email")).toBeNull();
+	});
 
 	it("does not stage consent when the flow has no Descope session", async () => {
 		descopeMock.sessionToken = "";

@@ -13,7 +13,6 @@ import {
 	DESCOPE_LOGIN_SCREEN_NAME,
 	type DescopeByosContext,
 	type DescopeFlowNext,
-	type DescopeLoginContract,
 	isExpiredLinkError,
 } from "@/shared/descope-byos-contract";
 
@@ -50,7 +49,14 @@ export function TedixByosLoginScreen({
 	next,
 }: {
 	context?: DescopeByosContext;
-	interactions: DescopeLoginContract;
+	/** Flow interaction ids; a screen without provider ids offers email only. */
+	interactions: {
+		email: string;
+		google?: string;
+		apple?: string;
+		microsoft?: string;
+		passkey?: string;
+	};
 	next: DescopeFlowNext;
 }) {
 	const { advance, error, pending } = useByosAdvance({
@@ -60,6 +66,34 @@ export function TedixByosLoginScreen({
 	});
 	const linkExpired = isExpiredLinkError(context?.error);
 	const resendEmail = failedLinkEmail(context);
+	const providers = [
+		{
+			interaction: interactions.google,
+			label: "Continue with Google",
+			icon: <GoogleLogo aria-hidden="true" size={18} weight="bold" />,
+			form: { provider: "google" },
+		},
+		{
+			interaction: interactions.apple,
+			label: "Continue with Apple",
+			icon: <AppleLogo aria-hidden="true" size={18} weight="fill" />,
+			form: { provider: "apple" },
+		},
+		{
+			interaction: interactions.microsoft,
+			label: "Continue with Microsoft",
+			icon: undefined,
+			form: { provider: "microsoft" },
+		},
+		{
+			interaction: interactions.passkey,
+			label: "Continue with a passkey",
+			icon: <Key aria-hidden="true" size={18} weight="regular" />,
+			form: {},
+		},
+	].flatMap(({ interaction, ...provider }) =>
+		interaction ? [{ ...provider, interaction }] : [],
+	);
 	const form = useForm({
 		defaultValues: { email: resendEmail ?? "" },
 		onSubmit: ({ value }) =>
@@ -122,71 +156,35 @@ export function TedixByosLoginScreen({
 				</form.Subscribe>
 			</form>
 
-			<div className="flex items-center gap-2.5">
-				<Separator className="min-w-0 flex-1" />
-				<Text role="label" tone="secondary" aria-hidden="true">
-					or
-				</Text>
-				<Separator className="min-w-0 flex-1" />
-			</div>
-
-			<div className="identity-provider-list">
-				<Button
-					type="button"
-					variant="outline"
-					className="identity-provider-button w-full"
-					icon={<GoogleLogo aria-hidden="true" size={18} weight="bold" />}
-					loading={pending === interactions.google}
-					disabled={pending !== null}
-					onClick={() =>
-						void advance(interactions.google, { provider: "google" })
-					}
-				>
-					Continue with Google
-				</Button>
-				{"apple" in interactions ? (
-					<Button
-						type="button"
-						variant="outline"
-						className="identity-provider-button w-full"
-						icon={<AppleLogo aria-hidden="true" size={18} weight="fill" />}
-						loading={pending === interactions.apple}
-						disabled={pending !== null}
-						onClick={() =>
-							void advance(interactions.apple, { provider: "apple" })
-						}
-					>
-						Continue with Apple
-					</Button>
-				) : null}
-				{"microsoft" in interactions ? (
-					<Button
-						type="button"
-						variant="outline"
-						className="identity-provider-button w-full"
-						loading={pending === interactions.microsoft}
-						disabled={pending !== null}
-						onClick={() =>
-							void advance(interactions.microsoft, { provider: "microsoft" })
-						}
-					>
-						Continue with Microsoft
-					</Button>
-				) : null}
-				{"passkey" in interactions ? (
-					<Button
-						type="button"
-						variant="outline"
-						className="identity-provider-button w-full"
-						icon={<Key aria-hidden="true" size={18} weight="regular" />}
-						loading={pending === interactions.passkey}
-						disabled={pending !== null}
-						onClick={() => void advance(interactions.passkey)}
-					>
-						Continue with a passkey
-					</Button>
-				) : null}
-			</div>
+			{providers.length > 0 ? (
+				<>
+					<div className="flex items-center gap-2.5">
+						<Separator className="min-w-0 flex-1" />
+						<Text role="label" tone="secondary" aria-hidden="true">
+							or
+						</Text>
+						<Separator className="min-w-0 flex-1" />
+					</div>
+					<div className="identity-provider-list">
+						{providers.map((provider) => (
+							<Button
+								key={provider.interaction}
+								type="button"
+								variant="outline"
+								className="identity-provider-button w-full"
+								icon={provider.icon}
+								loading={pending === provider.interaction}
+								disabled={pending !== null}
+								onClick={() =>
+									void advance(provider.interaction, provider.form)
+								}
+							>
+								{provider.label}
+							</Button>
+						))}
+					</div>
+				</>
+			) : null}
 
 			<p className="identity-legal-copy">
 				Tedix is for businesses only. By continuing, you confirm you are signing

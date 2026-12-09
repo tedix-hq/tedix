@@ -419,11 +419,15 @@ Consent-flow rules (`packages/auth/src/aih-client.ts`,
    Single-organization resources require exactly one selection matching `dct`
    and the resource tenant; Connect enables `multiOrganization` explicitly.
 3. The consent page (`/oauth/consent` in Tedix OS) embeds the Descope flow and
-   replaces only the consent screens; authentication stays with Descope, so a
-   browser with no Tedix session signs in inside the flow. The page needs no
-   Tedix OS session: it calls `directory.listMyWorkspaces` and
-   `organizations.stageMultiOrgMcpConsent` with the flow's Descope session JWT
-   as a bearer and sends no cookies. The OS Worker accepts that bearer on the
+   replaces only the consent screens. A sign-in inside that flow creates no
+   Descope session until the flow finishes, so a browser with no Descope
+   session first signs in on the page with a Descope email code
+   (`otp.signIn.email`, existing users only). Descope then sets its session
+   cookie on the auth host, and the flow starts already signed in. A return
+   from an external provider (`descope-login-flow`) or an `error` goes
+   straight to the flow. The page needs no Tedix OS session: it calls
+   `directory.listMyWorkspaces` and `organizations.stageMultiOrgMcpConsent`
+   with that Descope session JWT as a bearer and sends no cookies. The OS Worker accepts that bearer on the
    launcher for only those two paths (plus `getMyOrganization` and
    `acceptInvitation`); every other `/api` path still needs the product
    cookie. The person always picks organizations; a `tenant` hint only

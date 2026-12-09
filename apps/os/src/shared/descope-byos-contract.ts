@@ -95,9 +95,6 @@ export type ByosOtpInteractions = {
 	back?: string;
 };
 
-export type DescopeLoginContract =
-	(typeof DESCOPE_LOGIN_INTERACTIONS)[keyof typeof DESCOPE_LOGIN_INTERACTIONS];
-
 function rawFlowErrorText(error: DescopeByosContext["error"]): string | null {
 	if (!error) return null;
 	return typeof error === "string"

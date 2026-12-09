@@ -91,7 +91,7 @@ export function TedixByosOtpScreen({
 				<Button
 					type="submit"
 					className="w-full"
-					loading={pending === INBOUND_CONSENT_OTP_INTERACTIONS.verify}
+					loading={pending === interactions.verify}
 					disabled={pending !== null}
 				>
 					Verify code

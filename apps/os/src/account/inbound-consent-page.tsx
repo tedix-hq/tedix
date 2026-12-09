@@ -479,11 +479,11 @@ function sessionTenantHint(jwt: string | null | undefined): string | undefined {
 }
 
 /**
- * Consent API calls carry the consent flow's own Descope session, so a
- * browser with no Tedix OS session can still list workspaces and stage the
- * organization choice. The SDK holds the session the pre-flow refresh found;
- * after a sign-in inside the flow it holds none until the flow ends, so one
- * refresh reads it from the Descope session cookie.
+ * Consent API calls carry the browser's Descope session, so a browser with
+ * no Tedix OS session can still list workspaces and stage the organization
+ * choice. The page signs a fresh browser in before the flow starts, because a
+ * sign-in inside the flow leaves no session until the flow ends. When the SDK
+ * holds no usable token, one refresh reads it from the auth-host cookie.
  */
 function useInboundConsentApi() {
 	const descope = useDescope();
@@ -1522,28 +1522,129 @@ function InboundConsentFlow() {
 	);
 }
 
+/** OTP screen ids for the pre-flow email sign-in, which drives the Descope API. */
+const CONSENT_SIGN_IN_OTP_INTERACTIONS = {
+	verify: "verify",
+	resend: "resend",
+	back: "back",
+} as const;
+
+const CONSENT_SIGN_IN_UNKNOWN_EMAIL =
+	"No Tedix account uses this email address. Check the address, or ask your organization's admin to invite you.";
+
+/**
+ * Email-code sign-in for a browser with no Descope session. A sign-in inside
+ * the consent flow leaves no session until that flow finishes, so the consent
+ * screen could not load its choices. This sign-in ends with Descope's own
+ * session cookie on the auth host; the consent flow that starts afterwards
+ * finds that session, skips its sign-in, and its API calls carry it. It only
+ * signs in existing users: connecting an agent needs an organization anyway.
+ */
+function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
+	const descope = useDescope();
+	const [email, setEmail] = useState<string | null>(null);
+	const [context, setContext] = useState<DescopeByosContext | undefined>();
+	const sendCode = async (address: string) => {
+		const result = await descope.otp.signIn.email(address);
+		if (result.ok) return true;
+		if (result.error?.errorCode !== "E062108") throw new Error("Code not sent");
+		setContext({ error: CONSENT_SIGN_IN_UNKNOWN_EMAIL });
+		return false;
+	};
+	if (!email) {
+		return (
+			<IdentityJourneyFrame
+				title="Authorize access"
+				description="Sign in to review the access requested by this application."
+			>
+				<TedixByosLoginScreen
+					context={context}
+					interactions={{ email: "email" }}
+					next={async (_interaction, form) => {
+						const address = String(form.email ?? "").trim();
+						setContext(undefined);
+						if (await sendCode(address)) setEmail(address);
+					}}
+				/>
+			</IdentityJourneyFrame>
+		);
+	}
+	return (
+		<IdentityJourneyFrame
+			title="Check your email"
+			description="Verify your email to continue reviewing this access request."
+		>
+			<TedixByosOtpScreen
+				interactions={CONSENT_SIGN_IN_OTP_INTERACTIONS}
+				next={async (interaction, form) => {
+					if (interaction === CONSENT_SIGN_IN_OTP_INTERACTIONS.back) {
+						setEmail(null);
+						return;
+					}
+					if (interaction === CONSENT_SIGN_IN_OTP_INTERACTIONS.resend) {
+						await sendCode(email);
+						return;
+					}
+					const result = await descope.otp.verify.email(
+						email,
+						String(form.code ?? ""),
+					);
+					if (!result.ok || !result.data?.sessionJwt) {
+						throw new Error("Code not verified");
+					}
+					onSignedIn();
+				}}
+			/>
+		</IdentityJourneyFrame>
+	);
+}
+
+/**
+ * Whether this page load continues a consent flow that is already running: a
+ * return from an external sign-in provider, or an error Descope sends back.
+ * Those must reach the flow; only a fresh authorization signs in first.
+ */
+function inboundConsentResumesFlow(locationUrl: string): boolean {
+	try {
+		const search = new URL(locationUrl).searchParams;
+		return search.has("descope-login-flow") || search.has("error");
+	} catch {
+		return false;
+	}
+}
+
 function SessionReadyInboundConsent() {
 	const descope = useDescope();
-	const [ready, setReady] = useState(false);
+	const [state, setState] = useState<"loading" | "sign-in" | "ready">(
+		"loading",
+	);
 	useEffect(() => {
 		let active = true;
 		// One forced refresh hydrates the consent session from the auth-host
 		// HttpOnly refresh cookie (the SDK persists nothing client-side, so
 		// there is no app-host copy to guard against) and advances the central
 		// broker lineage before the inbound-app flow takes over. Without a
-		// session the flow signs the person in itself; consent needs no Tedix
-		// OS session because its API calls carry the flow's Descope session.
+		// session the person signs in here first; consent needs no Tedix OS
+		// session because its API calls carry this Descope session.
 		void descope
 			.refresh(undefined, false)
-			.catch(() => undefined)
-			.then(() => {
-				if (active) setReady(true);
+			.then(
+				(result) => Boolean(result.ok && result.data?.sessionJwt),
+				() => false,
+			)
+			.then((signedIn) => {
+				if (!active) return;
+				setState(
+					signedIn || inboundConsentResumesFlow(window.location.href)
+						? "ready"
+						: "sign-in",
+				);
 			});
 		return () => {
 			active = false;
 		};
 	}, [descope]);
-	if (!ready) {
+	if (state === "loading") {
 		return (
 			<main className="centered-state" aria-busy="true">
 				<TedixBrandLogo />
@@ -1551,6 +1652,9 @@ function SessionReadyInboundConsent() {
 				<p>Getting the access request ready…</p>
 			</main>
 		);
+	}
+	if (state === "sign-in") {
+		return <InboundConsentSignIn onSignedIn={() => setState("ready")} />;
 	}
 	return <InboundConsentFlow />;
 }
