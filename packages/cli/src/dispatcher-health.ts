@@ -723,9 +723,9 @@ function receiptActivity(
 		if (["admitted", "running", "settling"].includes(phase) && live) active++;
 		// A finishing turn still ran with its tool, so it keeps its session.
 		if (
-			(phase === "running" || phase === "settling") &&
+			(((phase === "running" || phase === "settling") && live) ||
+				(row.completionPending === true && row.outcome === "succeeded")) &&
 			threadHostRun &&
-			live &&
 			hostedSessions.length < MAX_REPORTED_HOSTED_SESSIONS
 		) {
 			const routing = row.routing as { modelProvider?: unknown } | undefined;

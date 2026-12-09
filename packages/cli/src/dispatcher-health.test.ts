@@ -606,11 +606,15 @@ describe("generic task activity", () => {
 			"claudeAgent",
 			"codex",
 			"claudeAgent",
+			"opencode",
 		].entries()) {
 			const id = `10000000-0000-4000-8000-00000000000${index}`;
 			expected.push({ id, provider });
 			f.receipt(id, 1, {
-				phase: index === 3 ? "settling" : "running",
+				phase: index === 3 ? "settling" : index === 4 ? "settled" : "running",
+				...(index === 4
+					? { outcome: "succeeded", completionPending: true }
+					: {}),
 				session: "thread-host:session",
 				threadHostTurn: { marker: "active" },
 				routing: { modelProvider: provider },

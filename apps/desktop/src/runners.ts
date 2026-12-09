@@ -1,3 +1,4 @@
+import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
 import { isolatedDesktop } from "./channel";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
@@ -267,6 +268,13 @@ function onExit(ended: ChildProcess, code: number | null): void {
 	if (!wanted) {
 		log(`runners: tedix supervise stopped (exit ${code})`);
 		return changed();
+	}
+	if (code === SUPERVISOR_RELOAD_EXIT_CODE) {
+		// It installed a newer CLI; its runners keep running for the new one.
+		log("runners: tedix supervise stopped for a newer CLI; starting it again");
+		quickExits = 0;
+		void startRunners();
+		return;
 	}
 	quickExits = Date.now() - startedAt < 60_000 ? quickExits + 1 : 0;
 	const delay = Math.min(5_000 * 2 ** Math.max(0, quickExits - 1), 5 * 60_000);

@@ -14438,7 +14438,18 @@ ${message.body}`,
 	}
 	private async complete(receipt: Receipt, recovered = false) {
 		if (receipt.phase !== "settled" || receipt.outcome !== "succeeded") return;
-		if (receipt.laneResult?.outcome === "review_verdict") return;
+		if (receipt.laneResult?.outcome === "review_verdict") {
+			// The verdict settles a Check; a pending completion would keep it
+			// counted as a finishing task forever.
+			if (receipt.completionPending) {
+				receipt.completionPending = false;
+				this.save(
+					this.path({ id: receipt.itemId, version: receipt.version }),
+					receipt,
+				);
+			}
+			return;
+		}
 		if (
 			receipt.laneResult?.outcome !== "completed" &&
 			receipt.laneResult?.outcome !== "already_satisfied"

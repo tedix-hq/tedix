@@ -5956,6 +5956,17 @@ describe("dispatcher admission", () => {
 		expect(settle.args[settle.args.indexOf("--note") + 1]).toBe(
 			`Result:\nCheck passed. ${evidence}`,
 		);
+		// Still listed while the review closes: the verdict needs no completion,
+		// so the runner must not count the Check as finishing.
+		await dispatcher.tick();
+		await dispatcher.drain();
+		await dispatcher.tick();
+		await dispatcher.drain();
+		const receipt = JSON.parse(
+			readFileSync(join(f.dir, `${check.id}-${check.version}.json`), "utf8"),
+		);
+		expect(receipt.completionPending).not.toBe(true);
+		expect(f.events.some(requestsCompletion)).toBe(false);
 	});
 	it("reports the check verdict and missing access in the settlement note", async () => {
 		const f = fixture();

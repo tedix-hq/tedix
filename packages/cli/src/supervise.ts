@@ -89,6 +89,7 @@ import {
 	startLaunchAgentReload,
 	uninstall,
 } from "./supervise-launch-agent";
+import { SUPERVISOR_RELOAD_EXIT_CODE } from "@tedix/api-contract/utils/desktop-shell";
 import { migrateStorage } from "./storage-migrate";
 import { startRetention } from "./storage";
 import { alertStrandedLogins } from "./supervise-login";
@@ -1256,9 +1257,27 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		let stopped = false;
 		let reloadPending = false;
 		let reloading = false;
+		let exitCode = 0;
+		// Started by the Tedix app: stop when the app is gone, also after a crash.
+		const parent = Number(env.TEDIX_SUPERVISOR_PARENT);
+		delete env.TEDIX_SUPERVISOR_PARENT;
+		const appStarted = Number.isSafeInteger(parent) && parent > 1;
+		const orphaned = () => appStarted && process.ppid !== parent;
 		const tryReload = () => {
 			// Machine tools exit onto the new binary only after their calls finish.
 			if (stopped || reloading || machineTools?.isRunning()) return;
+			if (appStarted) {
+				// The app starts the supervisor again on the new binary, which
+				// adopts the runners; until then they keep running.
+				supervisorLog(
+					env,
+					"update: stopping so the Tedix app starts the supervisor on the new CLI; runners keep running",
+				);
+				reloading = true;
+				exitCode = SUPERVISOR_RELOAD_EXIT_CODE;
+				stop();
+				return;
+			}
 			reloading = startLaunchAgentReload(env, () => {
 				reloading = false;
 			});
@@ -1302,7 +1321,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		const runnerTimer = setInterval(checkRunners, SUPERVISE_INTERVAL_MS);
 		const stopRetention = startRetention(env, SUPERVISE_INTERVAL_MS);
 		const stopUpdates = startCliUpdates(env, () => {
-			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL) return;
+			if (env.XPC_SERVICE_NAME !== LAUNCH_AGENT_LABEL && !appStarted) return;
 			reloadPending = true;
 			tryReload();
 		});
@@ -1330,11 +1349,6 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		};
 		process.once("SIGTERM", stop);
 		process.once("SIGINT", stop);
-		// Started by the Tedix app: stop when the app is gone, also after a crash.
-		const parent = Number(env.TEDIX_SUPERVISOR_PARENT);
-		delete env.TEDIX_SUPERVISOR_PARENT;
-		const orphaned = () =>
-			Number.isSafeInteger(parent) && parent > 1 && process.ppid !== parent;
 		while (!stopped) {
 			// A question pass can take minutes; a stop does not wait for it.
 			await Promise.race([supervisor.tick(), halted]);
@@ -1360,7 +1374,7 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		// A pass still in progress would keep this process alive until it
 		// ends, and whoever asked it to stop is waiting.
 		release();
-		process.exit(0);
+		process.exit(exitCode);
 	} finally {
 		release();
 	}
@@ -1370,7 +1384,8 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
  * Install each new stable CLI release in the background, so runner machines
  * need no `tedix update` by hand. A runner restarts onto the newer binary
  * after its current pass, and its running tasks continue under the new
- * runner. A launchd supervisor also reloads onto the new binary.
+ * runner. A launchd supervisor also reloads onto the new binary, and one the
+ * Tedix app started exits for the app to start it again.
  * Set TEDIX_AUTO_UPDATE=0 to turn this off.
  */
 function startCliUpdates(
