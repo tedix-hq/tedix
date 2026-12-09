@@ -136,15 +136,20 @@ export const gadgetHandlers: Record<string, (input: never) => unknown> = {
 		}
 		return { workspaceId };
 	},
-	"osWorkspaces/gadgets/workApps": (input: { limit: number }) => {
+	"osWorkspaces/gadgets/workApps": (input: {
+		limit: number;
+		sidebar?: string;
+	}) => {
 		const items = state.gadgets.flatMap((gadget) => {
 			const currentRevision = state.gadgetRevisions.find(
 				(row) => row.id === gadget.currentRevisionId,
 			);
+			const navigation = currentRevision?.manifest.navigation;
 			return gadget.status === "active" &&
 				currentRevision &&
-				(currentRevision.manifest.navigation?.work ||
-					currentRevision.manifest.navigation?.board)
+				(navigation?.work || navigation?.board) &&
+				// A sidebar page looks up only the app placed on it.
+				(!input.sidebar || navigation?.sidebar === input.sidebar)
 				? [{ gadget, currentRevision }]
 				: [];
 		});
