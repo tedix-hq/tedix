@@ -159,8 +159,11 @@ export async function reassignIdleWork(
 		refuse("Routing pick does not match the chosen reassignment");
 	if (input.executor === input.fromExecutor)
 		refuse("Target executor is already assigned");
+	// A Clef pick between the org's own runners is the move off a stranded
+	// executor; only automatic idle moves must respect the capability block.
 	if (
 		capabilityReroute &&
+		!(input.reason === "chosen" && input.routingPick) &&
 		Array.isArray(block.excludedExecutors) &&
 		block.excludedExecutors.includes(input.executor)
 	)
