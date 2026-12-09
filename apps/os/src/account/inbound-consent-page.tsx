@@ -361,6 +361,29 @@ export function inboundConsentRequestedPermissions(
 	}));
 }
 
+const CONSENT_PROTOCOL_SCOPES = new Set(["openid", "offline_access"]);
+
+/**
+ * Descope rejects consent naming any scope the OAuth request did not ask for
+ * (E108001), and its consent record already keeps earlier grants for the
+ * client. Offer only the requested scopes the resource supports, so a second
+ * connection of the same agent never resubmits the first one's additions.
+ * A request naming no supported capability (a CLI login whose discovery
+ * advertised none) leaves every supported permission to the person.
+ */
+export function offeredConsentScopeNames(
+	supported: readonly string[],
+	requested: readonly string[],
+): string[] {
+	const protocol = requested.filter((name) =>
+		CONSENT_PROTOCOL_SCOPES.has(name),
+	);
+	const asked = supported.filter(
+		(name) => requested.includes(name) && !CONSENT_PROTOCOL_SCOPES.has(name),
+	);
+	return [...new Set([...(asked.length ? asked : supported), ...protocol])];
+}
+
 /** Bulk consent selection follows the displayed order and the organization cap. */
 export function firstConsentOrganizationIds(
 	organizations: readonly { id: string }[],
@@ -541,22 +564,22 @@ function GroupedConsentScreen({
 	} | null>(null);
 	const [optionsError, setOptionsError] = useState(false);
 	const [optionsReload, setOptionsReload] = useState(0);
-	// Descope checks protocol scopes against this specific OAuth request.
-	const protocolScopes = useMemo(
-		() =>
-			state.scopes
-				.map((scope) => scope.name)
-				.filter((name) => name === "openid" || name === "offline_access"),
+	// Descope checks consented scopes against this specific OAuth request.
+	const requestedScopeNames = useMemo(
+		() => state.scopes.map((scope) => scope.name),
 		[state.scopes],
 	);
 	const offeredScopes = useMemo(
 		() =>
 			normalizeConsentPermissions(
 				consentOptions
-					? [...new Set([...consentOptions.supportedScopes, ...protocolScopes])]
+					? offeredConsentScopeNames(
+							consentOptions.supportedScopes,
+							requestedScopeNames,
+						)
 					: [],
 			),
-		[consentOptions, protocolScopes],
+		[consentOptions, requestedScopeNames],
 	);
 	const selectableScopes = offeredScopes.filter(
 		(scope) => scope.name !== "platform:admin",
@@ -633,9 +656,12 @@ function GroupedConsentScreen({
 			.then((options) => {
 				if (!active) return;
 				setConsentOptions(options);
-				const offered = normalizeConsentPermissions([
-					...new Set([...options.supportedScopes, ...protocolScopes]),
-				]).filter((scope) => scope.name !== "platform:admin");
+				const offered = normalizeConsentPermissions(
+					offeredConsentScopeNames(
+						options.supportedScopes,
+						requestedScopeNames,
+					),
+				).filter((scope) => scope.name !== "platform:admin");
 				const stepUp = options.existingScopes.length > 0;
 				setScopePreset(stepUp ? "custom" : "minimal");
 				setPermissionsExpanded(stepUp);
@@ -664,7 +690,7 @@ function GroupedConsentScreen({
 		clientId,
 		resourceUrl,
 		state.scopes,
-		protocolScopes,
+		requestedScopeNames,
 		optionsReload,
 	]);
 	const [organizations, setOrganizations] = useState<

@@ -115,17 +115,22 @@ There are no Work, document, app, memory, skill, messaging, settings or connecte
 provider permissions in Minimal. The resource must register `profile` and
 `email`; Tedix keeps these two scopes in its verified grant ceiling.
 
-**Read only** selects the resource's known read permissions; it cannot save
-changes or run tools that change things. **All** selects
-all its ordinary permissions, including write and administration. **Custom**
-lets the person choose individually. These choices come from the resource's
-registered catalog, not the scopes the agent requested. Platform administration
-is a separate, unchecked choice requiring the person's current platform role.
-Clients still support partial consent, including self-registered clients.
+**Read only** selects the requested read permissions; it cannot save
+changes or run tools that change things. **All** selects every ordinary
+permission the agent requested, including write and administration. **Custom**
+lets the person choose individually. The page offers only the scopes in the
+agent's request that the resource supports, because the provider rejects
+consent to a scope the request did not name. Minimal therefore selects nothing
+when the request names none of its scopes. A request naming no supported
+permission, such as a CLI login whose discovery advertised none, offers the
+resource's whole catalog. Platform administration is a separate, unchecked
+choice requiring the person's current platform role. Clients still support
+partial consent, including self-registered clients.
 
-On a reconnect with an existing grant, Tedix shows **Already allowed** and
-preselects only the requested additions. Cancelling leaves existing access
-unchanged. The gateway still verifies the provider consent, the installation
+On a reconnect with an existing grant, Tedix shows **Already allowed** for the
+requested permissions the agent already holds and preselects everything the
+request names. Permissions that another connection of the same agent added are
+neither shown nor resubmitted. Cancelling leaves existing access unchanged. The gateway still verifies the provider consent, the installation
 revision and organization membership before allowing a call.
 
 With Minimal, the scope resolver permits an installed tool bound to

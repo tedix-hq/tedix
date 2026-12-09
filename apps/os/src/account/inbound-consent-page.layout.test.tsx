@@ -375,6 +375,8 @@ describe("InboundConsentPage layout", () => {
 								{ id: "mcp:apps.read", desc: "Read apps" },
 								{ id: "mcp:apps.write", desc: "Write apps" },
 								{ id: "mcp:apps.admin", desc: "Administer apps" },
+								{ id: "profile" },
+								{ id: "email" },
 							],
 						},
 					},
@@ -680,6 +682,8 @@ describe("InboundConsentPage layout", () => {
 							{ id: "mcp:apps.read", desc: "Read apps" },
 							{ id: "mcp:apps.write", desc: "Write apps" },
 							{ id: "openid", desc: "Identify you", required: true },
+							{ id: "profile" },
+							{ id: "email" },
 						],
 					},
 				},
@@ -783,7 +787,7 @@ describe("InboundConsentPage layout", () => {
 		{ protocolScopes: [] },
 		{ protocolScopes: ["offline_access", "openid"] },
 	])(
-		"preserves prior access when editing from review and submits only the requested protocol scopes on step-up ($protocolScopes)",
+		"preserves prior access when editing from review and submits only the requested scopes on step-up ($protocolScopes)",
 		async ({ protocolScopes }) => {
 			apiMock.getMcpConsentOptions.mockResolvedValue({
 				supportedScopes: [
@@ -793,7 +797,8 @@ describe("InboundConsentPage layout", () => {
 					"mcp:apps.write",
 					"mcp:work.write",
 				],
-				existingScopes: ["profile", "email", "mcp:apps.read"],
+				// Another connection of this agent added Work write; this one did not ask.
+				existingScopes: ["profile", "email", "mcp:apps.read", "mcp:work.write"],
 				selectedTenantIds: ["org_tedix"],
 			});
 			await act(async () => renderConsentPage());
@@ -862,7 +867,7 @@ describe("InboundConsentPage layout", () => {
 			const protocolCount = protocolScopes.length;
 			expect(
 				container.querySelector('[aria-live="polite"]')?.textContent,
-			).toContain(`${4 + protocolCount} of ${5 + protocolCount} selected`);
+			).toContain(`${4 + protocolCount} of ${4 + protocolCount} selected`);
 			const permissionLabel = [...container.querySelectorAll("label")].find(
 				(label) => label.textContent === "Create and update MCP apps and tools",
 			);
@@ -874,7 +879,7 @@ describe("InboundConsentPage layout", () => {
 			await act(async () => permissionLabel?.click());
 			expect(
 				container.querySelector('[aria-live="polite"]')?.textContent,
-			).toContain(`${3 + protocolCount} of ${5 + protocolCount} selected`);
+			).toContain(`${3 + protocolCount} of ${4 + protocolCount} selected`);
 			await clickButton("Choose organizations");
 			await clickButton("Review access");
 			await clickButton("Authorize");
@@ -948,7 +953,15 @@ describe("InboundConsentPage layout", () => {
 		await act(async () =>
 			update(
 				"Consent Screen - Verified App",
-				{ data: { inboundAppApproveScopes: ["mcp:apps.read"] } },
+				{
+					data: {
+						inboundAppApproveScopes: [
+							"mcp:apps.read",
+							"mcp:apps.write",
+							"profile",
+						],
+					},
+				},
 				next,
 			),
 		);
@@ -1088,6 +1101,7 @@ describe("InboundConsentPage layout", () => {
 			);
 		});
 		await expect(apiMock.consentSessionJwt?.()).resolves.toBe(signedIn);
+		await clickButton("All");
 		await clickButton("Choose organizations");
 		await clickButton("Select all current");
 		await clickButton("Review access");
@@ -1288,7 +1302,7 @@ it("narrows a tenant-bound authorization to the selected scopes and hinted organ
 	// The SDK removes provider query values before the user presses Authorize.
 	window.history.replaceState({}, "", "/oauth/consent?tenant=org_tedix");
 	expect(container.textContent).toContain("Minimal");
-	expect(container.textContent).toContain("3 of 6 selected");
+	expect(container.textContent).toContain("1 of 3 selected");
 	expect(container.textContent).toContain("Signed in as member@example.test");
 	await clickButton("Read only");
 	await clickButton("Choose organizations");
@@ -1302,7 +1316,7 @@ it("narrows a tenant-bound authorization to the selected scopes and hinted organ
 	expect(authorize).toBeDefined();
 	await act(async () => authorize?.click());
 	expect(next).toHaveBeenCalledWith(INBOUND_CONSENT_AUTHORIZE_INTERACTION, {
-		thirdPartyAppApproveScopes: ["mcp:apps.read", "email", "openid", "profile"],
+		thirdPartyAppApproveScopes: ["mcp:apps.read", "openid"],
 		"form.tedixSelectedOrganizations": JSON.stringify(["org_tedix"]),
 		"form.tedixConsentRevision": consentRevision,
 	});
@@ -1327,6 +1341,7 @@ it("keeps an accepted interaction disabled while waiting for completion", async 
 			next,
 		);
 	});
+	await clickButton("All");
 	await clickButton("Choose organizations");
 	await clickButton("Review access");
 	const authorize = [...container.querySelectorAll("button")].find(
@@ -1377,6 +1392,7 @@ it.each([
 				vi.fn().mockResolvedValue({ ok: false, error }),
 			);
 		});
+		await clickButton("All");
 		await clickButton("Choose organizations");
 		await clickButton("Review access");
 		const authorize = [...container.querySelectorAll("button")].find(
