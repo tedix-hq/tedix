@@ -562,6 +562,7 @@
 		"./queries/work-items/tool-approval-wait": "./src/queries/work-items/tool-approval-wait.ts",
 		"./queries/work-items/lane-attempt-grants": "./src/queries/work-items/lane-attempt-grants.ts",
 		"./queries/work-items/lane-lifecycle": "./src/queries/work-items/lane-lifecycle.ts",
+		"./queries/work-items/lane-recovery": "./src/queries/work-items/lane-recovery.ts",
 		"./queries/work-items/stale-delegation-sweep": "./src/queries/work-items/stale-delegation-sweep.ts",
 		"./queries/work-items/project-access": "./src/queries/work-items/project-access.ts",
 		"./queries/work-items/crud": "./src/queries/work-items/crud.ts",

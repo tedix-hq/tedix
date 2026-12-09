@@ -209,6 +209,29 @@ function workHeldDispatchDetail(
 	return "A dispatch plan holds this Work; its coordinator or a new dispatch plan releases it.";
 }
 
+/**
+ * One line for Work moved to another route on this revision: the route the
+ * routing model picked and why.
+ */
+function reroutedDetail(item: Pick<WorkItem, "metadata" | "version">) {
+	const move = item.metadata?.idleReassignment;
+	const pick =
+		move && typeof move === "object" && !Array.isArray(move)
+			? (move as { version?: unknown; routingPick?: unknown })
+			: undefined;
+	if (pick?.version !== item.version) return;
+	const route = pick.routingPick as
+		| {
+				executor?: string;
+				model?: string | null;
+				reason?: string;
+				decider?: string;
+		  }
+		| undefined;
+	if (!route?.executor) return;
+	return `Re-routed: ${route.decider ?? "Clef"} picked ${route.executor}${route.model ? ` on ${route.model}` : ""}${route.reason ? `: ${route.reason}` : ""}`;
+}
+
 const LANE_RESULT_HOLD = "Runners do not start it again: ";
 
 /**
@@ -473,7 +496,7 @@ function evaluateWorkItemReadiness(
 				? `Active attempt ${activeAttemptId}`
 				: !facts.attemptLimitAvailable
 					? workAttemptLimitReason(item, facts.latestTaskFailureId)
-					: (resultHold ?? "No active attempt"),
+					: (resultHold ?? reroutedDetail(item) ?? "No active attempt"),
 		},
 		{
 			gate: "not_before",
