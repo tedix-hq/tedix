@@ -13,11 +13,11 @@ export const ROUTING_MODE_LABELS: Record<RoutingMode, string> = {
 
 export const ROUTING_MODE_DESCRIPTIONS: Record<RoutingMode, string> = {
 	adaptive:
-		"Balance quality and cost from measured outcomes: among agents that succeed about as often, pick the cheaper one.",
+		"The nightly retune puts first, in your routing rules, the cheaper of the agents that succeed about as often.",
 	quality:
-		"Prefer the strongest agent, model and effort that succeeds, whatever it costs.",
+		"The nightly retune puts first, in your routing rules, the agent that succeeds most, whatever it costs.",
 	economy:
-		"Pick the cheapest setting whose success rate stays above the floor.",
+		"The nightly retune puts first, in your routing rules, the cheapest agent whose success rate stays above the floor.",
 };
 
 /** Agents within this many points of the best success rate count as equally good in Adaptive. */

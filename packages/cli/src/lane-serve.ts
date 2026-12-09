@@ -9159,16 +9159,13 @@ export class LaneDispatcher {
 			answer.confidence;
 		const confidence =
 			likely === null ? "" : `, ${Math.round(likely * 100)}% likely`;
-		const mode = answer.routingMode
-			? `, ${answer.routingMode.mode[0]!.toUpperCase()}${answer.routingMode.mode.slice(1)} mode`
-			: "";
 		const reason = (
 			answer.reason ||
 			answer.evidence ||
 			this.policy.tools?.[executor]?.strengths ||
 			"Selected from the eligible routes"
 		).slice(0, 500);
-		const detail = `${decider} chose ${name}${confidence}${mode}: ${reason}${loadNote(executor, offered, load, this.policy)}`;
+		const detail = `${decider} chose ${name}${confidence}: ${reason}${loadNote(executor, offered, load, this.policy)}`;
 		const receiptLine = `Routing model ${answer.model}, ${answer.latencyMs} ms.`;
 		const pick: RunnerRoutingPick = {
 			...(answer.decisionId ? { decisionId: answer.decisionId } : {}),

@@ -74,8 +74,8 @@ const SUCCESS_TRENDS: Record<string, string> = {
 };
 
 /**
- * Routing mode for the organization: how Clef and the nightly retune trade
- * quality against cost, project and Work Item pins, routing history, and cost per success with its trend. Owners edit; other
+ * Routing mode for the organization: how the nightly retune trades
+ * quality against cost (Clef's live pick ignores it), project and Work Item pins, routing history, and cost per success with its trend. Owners edit; other
  * members read.
  */
 export function RoutingModeApp() {
@@ -154,8 +154,9 @@ function ModeSection({
 				<SectionHeading>
 					<SectionTitle>Routing mode</SectionTitle>
 					<SectionDescription>
-						How Clef picks an agent for each task, and how the nightly retune
-						adjusts routing. Pins on a project or Work Item override it.
+						Used only by the nightly retune, which reorders the agents in your
+						routing rules. It does not change which agent Clef picks for a task.
+						Pins on a project or Work Item override it.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
