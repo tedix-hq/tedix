@@ -107,16 +107,17 @@ export function outputEditorGadgetId(scope: {
 }
 
 /**
- * The editor gadget an output resource opens in, when that gadget is the
- * per-output editor this module installs (not an app bound to the output).
+ * The editor gadget an output resource opens in, and the output's kind, when
+ * that gadget is the per-output editor this module installs (not an app bound
+ * to the output).
  */
-export async function boundOutputEditorGadgetId(resource: {
+export async function boundOutputEditor(resource: {
 	organizationId: string;
 	workspaceId: string;
 	resourceType: string;
 	providerResourceId: string;
 	metadata: string;
-}): Promise<string | null> {
+}): Promise<{ gadgetId: string; kind: OutputEditorKind } | null> {
 	if (resource.resourceType !== "output") return null;
 	const gadgetId = linkedGadgetId(resource.metadata);
 	const kind = resourceKind(resource.metadata);
@@ -127,7 +128,7 @@ export async function boundOutputEditorGadgetId(resource: {
 		outputId: resource.providerResourceId,
 		kind,
 	});
-	return expected === gadgetId ? gadgetId : null;
+	return expected === gadgetId ? { gadgetId, kind } : null;
 }
 
 export type EditorInput = {

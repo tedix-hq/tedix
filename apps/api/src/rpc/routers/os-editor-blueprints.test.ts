@@ -417,4 +417,60 @@ describe("editor gadget attach on create", () => {
 			"Private title",
 		);
 	});
+
+	it("saves a sheet an app reads as a declared output of that app", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Graph" });
+		await c.org1.outputs.create({
+			workspaceId: workspace.id,
+			kind: "sheet",
+			title: "Nodes",
+		});
+		const [resource] = (
+			await c.org1.resources.list({ workspaceId: workspace.id })
+		).items;
+		const slot = resource!.slot!;
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Graph view",
+		});
+		await c.org1.gadgets.revise({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+			manifest: {
+				entry: "tedix:runtime/v1",
+				config: { version: 1 },
+				capabilities: [],
+				resourceGrants: [{ slot, operations: ["outputs.read"] }],
+			},
+			files: {
+				"server.js":
+					"import { DurableObject } from 'cloudflare:workers'; export class App extends DurableObject {}",
+				"client.js": "document.body.textContent = 'Graph';",
+			},
+		});
+		const saved = await c.org1.blueprints.saveWorkspace({
+			workspaceId: workspace.id,
+			name: "Graph kit",
+		});
+		const { requirements } = saved.revision.definition;
+		expect(saved.revision.definition.gadgets.map(({ name }) => name)).toEqual([
+			"Graph view",
+		]);
+		expect(requirements?.resources).toEqual([]);
+		expect(requirements?.outputs).toEqual([
+			{ gadget: "Graph view", kind: "sheet", title: "Nodes", slot },
+		]);
+		await c.org1.blueprints.publish({ blueprintId: saved.blueprint.id });
+		const made = await c.org1.blueprints.instantiate({
+			blueprintId: saved.blueprint.id,
+			workspaceName: "Graph copy",
+		});
+		expect(made.resources).toMatchObject([
+			{ slot, resourceType: "output", metadata: { kind: "sheet" } },
+		]);
+		expect(made.resources[0]!.providerResourceId).not.toBe(
+			resource!.providerResourceId,
+		);
+	});
 });

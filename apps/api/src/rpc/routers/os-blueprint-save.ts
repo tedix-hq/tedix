@@ -17,7 +17,10 @@ import {
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
-import { boundOutputEditorGadgetId } from "../../services/os-output-editor";
+import {
+	boundOutputEditor,
+	type OutputEditorKind,
+} from "../../services/os-output-editor";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -48,6 +51,8 @@ export const saveWorkspaceBlueprint = os
 		// Each document, sheet and presentation has its own editor gadget and
 		// output binding. They belong to the workspace's files, not the
 		// template, so they neither count toward the limits nor get copied.
+		// When a saved app reads one of those slots, the slot is saved as a
+		// declared output so the new workspace gets an empty one of its own.
 		const READ_LIMIT = 500;
 		const [allApps, allResources, source] = await Promise.all([
 			listOsGadgets(db, organizationId, {
@@ -69,11 +74,23 @@ export const saveWorkspaceBlueprint = os
 				: undefined,
 		]);
 		const editors = new Set<string>();
+		const editorOutputs = new Map<
+			string,
+			{ kind: OutputEditorKind; title: string }
+		>();
 		const resources = [];
 		for (const resource of allResources) {
-			const editor = await boundOutputEditorGadgetId(resource);
-			if (editor) editors.add(editor);
-			else resources.push(resource);
+			const editor = await boundOutputEditor(resource);
+			if (!editor) {
+				resources.push(resource);
+				continue;
+			}
+			editors.add(editor.gadgetId);
+			if (resource.slot)
+				editorOutputs.set(resource.slot, {
+					kind: editor.kind,
+					title: resource.name.slice(0, 200) || editor.kind,
+				});
 		}
 		const apps = allApps.filter((app) => !editors.has(app.id));
 		if (
@@ -143,19 +160,41 @@ export const saveWorkspaceBlueprint = os
 				label: resource.slot,
 			});
 		}
+		const outputs = [...(inherited?.outputs ?? [])];
+		const titles = new Set(outputs.map((output) => output.title));
 		for (const app of gadgets)
-			for (const grant of app.manifest.resourceGrants ?? [])
-				if (!slots.has(grant.slot) && !outputSlots.has(grant.slot))
+			for (const grant of app.manifest.resourceGrants ?? []) {
+				if (slots.has(grant.slot) || outputSlots.has(grant.slot)) continue;
+				const output = editorOutputs.get(grant.slot);
+				if (!output)
 					throw createError(
 						ErrorCodes.BAD_REQUEST,
 						`Resource slot ${grant.slot} needs a resource shape before saving`,
 					);
+				let title = output.title;
+				for (let n = 2; titles.has(title); n++)
+					title = `${output.title.slice(0, 190)} ${n}`;
+				titles.add(title);
+				outputSlots.add(grant.slot);
+				outputs.push({
+					gadget: app.name,
+					kind: output.kind,
+					title,
+					slot: grant.slot,
+				});
+			}
+		if (outputs.length > 50)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Workspace exceeds the blueprint limit of 50 declared outputs",
+			);
 		const definition = OsBlueprintDefinitionSchema.parse({
 			gadgets,
 			requirements: {
 				version: 1,
 				...inherited,
 				resources: [...slots.values()],
+				outputs,
 			},
 		});
 		const creator = resolveCreator(context);
