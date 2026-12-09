@@ -33,6 +33,24 @@ describe("describeOfferedRoute", () => {
 		).toBe("thread-host gpt-6.2-sol low, general coding");
 	});
 
+	it("reads the Claude family through a Bedrock region prefix", () => {
+		const bedrock = (model: string) =>
+			describeOfferedRoute(
+				{ tool: "thread-host", model, effort: null },
+				toolStrengths,
+			);
+		expect(
+			bedrock("opencode/amazon-bedrock/us.anthropic.claude-opus-5-5"),
+		).toMatch(
+			/^thread-host us\.anthropic\.claude-opus-5-5, hard or risky changes across several areas/,
+		);
+		expect(
+			bedrock("opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5"),
+		).toBe(
+			"thread-host us.anthropic.claude-haiku-5-5, small edits, wording, docs and simple read-only checks",
+		);
+	});
+
 	it("keeps one short line and drops dated plan notes", () => {
 		const line = describeOfferedRoute(
 			{ tool: "codex", model: "gpt-6.2", effort: "medium" },

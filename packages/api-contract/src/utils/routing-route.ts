@@ -16,23 +16,24 @@ const STALE_NOTE =
 /**
  * What each thread-host model family is good at. Thread-host routes share one
  * tool, so the tool's strengths text cannot tell them apart; the route's own
- * model and effort decide its line. The first matching entry wins.
+ * model and effort decide its line. The first matching entry wins. Bedrock
+ * ids put a region and vendor before the family ("us.anthropic.claude-opus-5-5").
  */
 const THREAD_HOST_MODEL_FIT: { matches: RegExp; fit: string }[] = [
 	{
-		matches: /(^|\/)claude-opus/,
+		matches: /(^|[/.])claude-opus/,
 		fit: "hard or risky changes across several areas, design-heavy work, tricky debugging",
 	},
 	{
-		matches: /(^|\/)claude-sonnet/,
+		matches: /(^|[/.])claude-sonnet/,
 		fit: "general coding in one or two areas, tests, API handlers and screens",
 	},
 	{
-		matches: /(^|\/)claude-haiku/,
+		matches: /(^|[/.])claude-haiku/,
 		fit: "small edits, wording, docs and simple read-only checks",
 	},
 	{
-		matches: /(^|\/)claude-fable/,
+		matches: /(^|[/.])claude-fable/,
 		fit: "large, long-running changes that need deep reasoning across the codebase",
 	},
 	{

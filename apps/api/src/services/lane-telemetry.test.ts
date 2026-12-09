@@ -515,6 +515,51 @@ describe("lane list-price estimates", () => {
 				rateVersionIds: ["azure-deployment"],
 				estimatedCostUsd: 0.000448,
 			});
+			// OpenCode "amazon-bedrock/..." prices against the AWS account's Bedrock rate.
+			for (const [id, account, inputMicrousdPerMillion] of [
+				["bedrock-ours", "111111111111", 1_000_000],
+				["bedrock-other-account", "222222222222", 9_000_000],
+			] as const)
+				await publishProviderModelRate(db, {
+					...baseRate,
+					id,
+					provider: "aws-bedrock",
+					modelId: "us.anthropic.claude-haiku-5-5",
+					deploymentScope: JSON.stringify([
+						"aws-bedrock",
+						account,
+						"us-east-1",
+						"us.anthropic.claude-haiku-5-5",
+					]),
+					inputMicrousdPerMillion,
+				});
+			expect(
+				await attemptRunnerMetrics(
+					{
+						db,
+						env: {
+							...gatewayAccountContext.env,
+							AWS_BEDROCK_ACCOUNT_ID: "111111111111",
+						},
+					} as unknown as BaseContext,
+					null,
+					{
+						runnerTelemetry: {
+							...runnerTelemetry,
+							executor: "thread-host",
+							provider: "opencode",
+							model: "amazon-bedrock/us.anthropic.claude-haiku-5-5",
+							usageSamples: undefined,
+						},
+					},
+					"org-platform",
+				),
+			).toMatchObject({
+				costBasis: "metered_rate",
+				rateVersionIds: ["bedrock-ours"],
+				// 120 uncached * $1/M + 80 cached * $0.10/M + 20 output * $10/M = 328 microUSD
+				estimatedCostUsd: 0.000328,
+			});
 			// A rate scoped to another organization never prices this one.
 			expect(
 				await attemptRunnerMetrics(

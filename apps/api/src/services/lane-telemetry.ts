@@ -184,6 +184,7 @@ const KNOWN_HARNESS_MODEL_PREFIXES = [
 	"anthropic/",
 	"google-vertex/",
 	"google/",
+	"amazon-bedrock/",
 ] as const;
 
 export function stripRunnerModelPrefix(model: string): string {
@@ -226,6 +227,7 @@ export function candidateRateProviders(
 		candidates.push("anthropic");
 	else if (trimmed === "antigravity")
 		candidates.push("google", "google-vertex");
+	else if (trimmed === "amazon-bedrock") candidates.push("aws-bedrock");
 	else if (trimmed === "opencode") {
 		if (
 			withoutThreadHost.startsWith("azure/") ||
@@ -241,6 +243,8 @@ export function candidateRateProviders(
 			candidates.push("google-vertex", "google");
 		else if (withoutThreadHost.startsWith("openai/"))
 			candidates.push("openai", "azure-openai");
+		else if (withoutThreadHost.startsWith("amazon-bedrock/"))
+			candidates.push("aws-bedrock");
 		else candidates.push("openai", "azure-openai", "anthropic", "google");
 	}
 	return [...new Set(candidates.filter(Boolean))];
@@ -310,8 +314,12 @@ export async function priceLaneTelemetryUsage(
 				: selectScopedProviderModelRates(rawRates, {
 						organizationId: params.organizationId,
 						provider: providerCandidate,
+						// Bedrock rates are scoped to the AWS account that pays for them.
 						accountId:
-							context.env?.AI_GATEWAY_ACCOUNT_ID ?? context.env?.CF_ACCOUNT_ID,
+							providerCandidate === "aws-bedrock"
+								? context.env?.AWS_BEDROCK_ACCOUNT_ID
+								: (context.env?.AI_GATEWAY_ACCOUNT_ID ??
+									context.env?.CF_ACCOUNT_ID),
 					});
 			const priced = estimateLaneUsage(telemetry, rates, {
 				allowBaseTierFallback: params.allowBaseTierFallback,
