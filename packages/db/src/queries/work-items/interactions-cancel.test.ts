@@ -64,6 +64,30 @@ it("refuses anyone else unless they are an owner or admin", async () => {
 	}
 });
 
+it("lets the Work's accountable owner close a reminder that asks its agent, not a person's question", async () => {
+	const { sqlite, cancel } = fixture();
+	try {
+		sqlite.exec(`UPDATE work_items SET accountable_owner_type='user', accountable_owner_id='other' WHERE id='work';
+			INSERT INTO external_agent_principals(id,organization_id,key,display_name,credential_binding_type,credential_binding_id,created_by_type,created_by_id,created_at,updated_at) VALUES ('agent','org','fixture-agent','Fictional agent','api_key','fixture-key','user','person','${now}','${now}');
+			INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at,metadata)
+			VALUES ('nudge','org','work','question','Reminder','Read it','system','tedix','external_agent','agent','${now}','{}');`);
+		await expect(cancel("other")).rejects.toMatchObject({
+			message: expect.stringContaining("only its creator"),
+		});
+		await expect(
+			cancelWorkInteraction(createDbQueryClient(createD1Facade(sqlite)), {
+				orgId: "org",
+				interactionId: "nudge",
+				expectedVersion: 1,
+				actor: { type: "user", id: "other" },
+				now,
+			}),
+		).resolves.toMatchObject({ status: "cancelled" });
+	} finally {
+		sqlite.close();
+	}
+});
+
 it("says when the question changed or is already closed", async () => {
 	const { sqlite, cancel } = fixture();
 	try {

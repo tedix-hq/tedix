@@ -1492,6 +1492,7 @@ export async function cancelWorkInteraction(
 	},
 ) {
 	const workInteractions = coreTable(db, d1WorkInteractions);
+	const ownerWork = alias(coreTable(db, d1WorkItems), "owner_work");
 	await validateActor(db, p.orgId, p.actor);
 	const resolutionFence = crypto.randomUUID();
 	const isCreator = and(
@@ -1502,6 +1503,24 @@ export async function cancelWorkInteraction(
 	const isRecipient = and(
 		sql`${workInteractions.targetType} = ${p.actor.type}`,
 		eq(workInteractions.targetId, p.actor.id),
+	);
+	// The accountable owner of the Work may close a request that asks one of the
+	// Work's agents (a reminder), since only that agent can answer it.
+	const isWorkOwnerOfAgentRequest = and(
+		sql`${workInteractions.targetType} IN ('tedi', 'external_agent')`,
+		exists(
+			db
+				.select({ one: sql`1` })
+				.from(ownerWork)
+				.where(
+					and(
+						eq(ownerWork.orgId, workInteractions.orgId),
+						eq(ownerWork.id, workInteractions.workItemId),
+						sql`${ownerWork.accountableOwnerType} = ${p.actor.type}`,
+						eq(ownerWork.accountableOwnerId, p.actor.id),
+					),
+				),
+		),
 	);
 	const row = (
 		await db
@@ -1518,7 +1537,9 @@ export async function cancelWorkInteraction(
 					eq(workInteractions.id, p.interactionId),
 					eq(workInteractions.version, p.expectedVersion),
 					eq(workInteractions.status, "open"),
-					...(p.actorIsAdmin ? [] : [or(isCreator, isRecipient)]),
+					...(p.actorIsAdmin
+						? []
+						: [or(isCreator, isRecipient, isWorkOwnerOfAgentRequest)]),
 				),
 			)
 			.returning(interactionColumns(db))

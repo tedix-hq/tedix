@@ -103,7 +103,13 @@ export async function dispatchInteractionReviews(
 			} else if (row.creatorType === "external_agent") {
 				// Existing directed inbox + host hooks retain the exact owner session.
 				// A read-only hook is not an idle-host wake or an executed continuation.
-				const id = await reviewInboxId(key);
+				// One reminder per answered ask: the id ignores the changing wake time,
+				// so later ticks find it (open, answered or closed) and add nothing.
+				const id = await reviewInboxId(
+					row.status === "resolved"
+						? `interaction-continuation:${row.id}`
+						: key,
+				);
 				if (
 					!(await getWorkInteraction(db, {
 						orgId: row.orgId,
