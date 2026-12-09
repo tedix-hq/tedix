@@ -140,6 +140,12 @@ Changing any of those voids it, and the agent has to ask again. When an
 approved call does not run, the approval shows why, and Tedix adds a comment
 to the Work and wakes the agent that is waiting for the result.
 
+The call's result stays private to the person who started it. The agent that
+asked can also read it while it holds the current Attempt of that Work, so
+the Attempt that resumes after the approval continues from the result
+instead of asking for the same call again. Other agents, including other
+Work on the same runner, see only that the call ran.
+
 ## Trace one tool
 
 One external-transport test starts with this configuration:

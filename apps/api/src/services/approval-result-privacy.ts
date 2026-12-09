@@ -1,5 +1,6 @@
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
+import { externalSessionHoldsCurrentWorkAttempt } from "@tedix/db/queries/work-items/attempt-steps";
 import type { BaseContext } from "../rpc/orpc";
 import { parseOwnerToolCallPayload } from "../rpc/routers/kernel/owner-tool-approval-settlement";
 import { parseHomeToolWritePayload } from "../rpc/routers/kernel/write-executor";
@@ -85,6 +86,40 @@ export function canReadApprovalResult(
 	return false;
 }
 
+/**
+ * Also lets the agent that asked for an approved call read its result while
+ * it holds the current Attempt of the Work it asked for. A runner's next
+ * Attempt is a new session of the same principal; without the result it
+ * cannot use the approved call and asks for another one.
+ */
+export async function canReadApprovalResultForWork(
+	context: BaseContext,
+	approval: Approval | null | undefined,
+): Promise<boolean> {
+	if (canReadApprovalResult(context, approval)) return true;
+	if (
+		!approval ||
+		approval.actionType !== "mcp.tool_call" ||
+		!context.organizationId ||
+		context.organizationId !== approval.orgId ||
+		!context.externalAgentPrincipalId ||
+		!context.externalAgentSessionId
+	)
+		return false;
+	const call = parseOwnerToolCallPayload(approval.payload);
+	if (
+		!call?.workItemId ||
+		call.requestingAgent?.principalId !== context.externalAgentPrincipalId
+	)
+		return false;
+	return externalSessionHoldsCurrentWorkAttempt(context.db, {
+		orgId: approval.orgId,
+		workItemId: call.workItemId,
+		principalId: context.externalAgentPrincipalId,
+		sessionId: context.externalAgentSessionId,
+	});
+}
+
 export function redactApprovalResultPayload(
 	payload: Record<string, JsonValue>,
 ): Record<string, JsonValue> {
@@ -130,6 +165,16 @@ export function approvalPayloadForViewer(
 	return canReadApprovalResult(context, approval)
 		? payload
 		: redactApprovalResultPayload(payload);
+}
+
+/** approvalPayloadForViewer for a single read, where the asking Work's Attempt may read. */
+export async function approvalPayloadForWorkViewer(
+	context: BaseContext,
+	approval: Approval,
+): Promise<Record<string, JsonValue>> {
+	return (await canReadApprovalResultForWork(context, approval))
+		? approval.payload
+		: approvalPayloadForViewer(context, approval);
 }
 
 export function approvalReceiptForViewer<

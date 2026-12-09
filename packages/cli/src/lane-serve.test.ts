@@ -18076,7 +18076,10 @@ describe("watching and steering a run", () => {
 			expect(readFileSync(join(resumed.repo, "unfinished.txt"), "utf8")).toBe(
 				"Keep this change",
 			);
-			expect(f.briefs[1]).toContain(approvalWait.id);
+			// The resumed run reads the approved call's result, not a new ask.
+			expect(f.briefs[1]).toContain(
+				`get_provenance({ approvalRequestId: "${approvalWait.id}" })`,
+			);
 			f.releases[1]!();
 			await restarted.drain();
 			expect(f.events.filter(requestsCompletion)).toHaveLength(1);

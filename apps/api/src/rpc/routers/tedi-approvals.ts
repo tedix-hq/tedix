@@ -3,7 +3,8 @@ import { runtimeApprovalDelegate } from "../../services/delegated-runtime-approv
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import {
 	approvalPayloadForViewer,
-	canReadApprovalResult,
+	approvalPayloadForWorkViewer,
+	canReadApprovalResultForWork,
 	approvalReceiptForViewer,
 } from "../../services/approval-result-privacy";
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
@@ -775,7 +776,13 @@ const getByIdProcedure = authedOs.getById
 			request.orgId,
 			[request],
 		);
-		return normalizeApprovalRequest(proposal!, context);
+		return normalizeCanonicalApprovalRequest(
+			proposal!,
+			await approvalPayloadForWorkViewer(context, {
+				...proposal!,
+				payload: parseApprovalPayload(proposal!.payload),
+			}),
+		);
 	});
 
 const getProvenanceProcedure = authedOs.getProvenance
@@ -797,7 +804,7 @@ const getProvenanceProcedure = authedOs.getProvenance
 				ErrorCodes.FORBIDDEN,
 				"Access denied to this approval request",
 			);
-		const mayReadResult = canReadApprovalResult(context, request);
+		const mayReadResult = await canReadApprovalResultForWork(context, request);
 		const executionReceipts = await listApprovalExecutionReceiptPage(
 			context.db,
 			scope,

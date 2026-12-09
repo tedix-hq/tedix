@@ -1,13 +1,25 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { apiKeyContext, userContext } from "../rpc/test-context";
 import {
 	approvalPayloadForViewer,
 	approvalReceiptForViewer,
 	canReadApprovalResult,
+	canReadApprovalResultForWork,
 } from "./approval-result-privacy";
 import { normalizeApprovalRequest as runtimeApproval } from "../rpc/routers/cognitive-runtime/events-policy";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import type { BaseContext } from "../rpc/orpc";
+
+const liveHolder = vi.hoisted(() => ({ sessionId: "live-session" }));
+vi.mock("@tedix/db/queries/work-items/attempt-steps", () => ({
+	externalSessionHoldsCurrentWorkAttempt: async (
+		_db: unknown,
+		p: { workItemId: string; principalId: string; sessionId: string },
+	) =>
+		p.workItemId === "work-1" &&
+		p.principalId === "runner" &&
+		p.sessionId === liveHolder.sessionId,
+}));
 
 const SECRET = "private-result-marker";
 const payload = {
@@ -202,4 +214,39 @@ it("uses canonical Home requester identity and never substitutes the approver or
 			approval({ actionType: "runtime.permission" }),
 		),
 	).toBe(false);
+});
+
+it("gives an approved call's result to the asking runner only while it holds that Work's current Attempt", async () => {
+	const row = approval({
+		payload: {
+			...payload,
+			workItemId: "work-1",
+			requestingAgent: { principalId: "runner", sessionId: "first-session" },
+		},
+	});
+	const runner = (sessionId: string, principalId = "runner") =>
+		({
+			...apiKeyContext(),
+			externalAgentPrincipalId: principalId,
+			externalAgentSessionId: sessionId,
+		}) as BaseContext;
+	// A later Attempt of the same Work is a new session of the same runner.
+	expect(await canReadApprovalResultForWork(runner("live-session"), row)).toBe(
+		true,
+	);
+	// The runner principal is shared by every lane on a machine: another lane,
+	// an ended Attempt or another principal still sees only the redaction.
+	expect(await canReadApprovalResultForWork(runner("other-lane"), row)).toBe(
+		false,
+	);
+	expect(
+		await canReadApprovalResultForWork(runner("live-session", "other"), row),
+	).toBe(false);
+	expect(
+		await canReadApprovalResultForWork(
+			{ ...runner("live-session"), organizationId: "org-2" },
+			row,
+		),
+	).toBe(false);
+	expect(canReadApprovalResult(runner("live-session"), row)).toBe(false);
 });

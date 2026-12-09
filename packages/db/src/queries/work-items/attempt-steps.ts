@@ -338,6 +338,30 @@ export async function isWorkAttemptCurrentAndLive(
 	);
 }
 
+/** True only while this external-agent session holds the Work's newest, live Attempt. */
+export async function externalSessionHoldsCurrentWorkAttempt(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		principalId: string;
+		sessionId: string;
+		at?: string;
+	},
+): Promise<boolean> {
+	const newest = await findWorkAttemptForSteps(db, {
+		orgId: params.orgId,
+		workItemId: params.workItemId,
+	});
+	return Boolean(
+		newest &&
+		newest.executorType === "external_agent" &&
+		newest.executorId === params.principalId &&
+		newest.executorSessionId === params.sessionId &&
+		isWorkAttemptLive(newest, params.at ?? new Date().toISOString()),
+	);
+}
+
 /** Steps of one run, oldest first, with the messages sent to it. */
 export async function listWorkAttemptSteps(
 	db: DbQueryClient,
