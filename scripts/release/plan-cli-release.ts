@@ -1,8 +1,55 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { detachedGitEnv } from "../oss/git-env.ts";
 
 const stableTag = /^cli-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+
+/**
+ * Directories whose changes alter the published CLI: the CLI itself plus every
+ * workspace package it bundles, directly or through other workspace packages.
+ */
+export function cliBundledPaths(cwd: string): string[] {
+	const packagesDir = join(cwd, "packages");
+	const dirByName = new Map<string, string>();
+	const depsByDir = new Map<string, string[]>();
+	if (existsSync(packagesDir)) {
+		for (const dir of readdirSync(packagesDir)) {
+			const file = join(packagesDir, dir, "package.json");
+			if (!existsSync(file)) continue;
+			const pkg = JSON.parse(readFileSync(file, "utf8")) as {
+				name?: string;
+				dependencies?: Record<string, string>;
+				optionalDependencies?: Record<string, string>;
+				peerDependencies?: Record<string, string>;
+			};
+			if (pkg.name) dirByName.set(pkg.name, dir);
+			const all = {
+				...pkg.peerDependencies,
+				...pkg.optionalDependencies,
+				...pkg.dependencies,
+			};
+			depsByDir.set(
+				dir,
+				Object.entries(all)
+					.filter(([, range]) => range.startsWith("workspace:"))
+					.map(([name]) => name),
+			);
+		}
+	}
+	const seen = new Set<string>(["cli"]);
+	const queue = ["cli"];
+	while (queue.length) {
+		for (const name of depsByDir.get(queue.shift()!) ?? []) {
+			const dir = dirByName.get(name);
+			if (dir && !seen.has(dir)) {
+				seen.add(dir);
+				queue.push(dir);
+			}
+		}
+	}
+	return [...seen].sort().map((dir) => `packages/${dir}/`);
+}
 
 /**
  * Plan a stable release from the exact SHA independently certified by CI.
@@ -52,7 +99,7 @@ export function planCliRelease(
 			previousSha,
 			sourceSha,
 			"--",
-			"packages/cli/",
+			...cliBundledPaths(cwd),
 			":(glob).changeset/*.md",
 			":(exclude).changeset/README.md",
 		)
