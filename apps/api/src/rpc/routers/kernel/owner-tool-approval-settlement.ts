@@ -49,7 +49,10 @@ import {
 } from "@tedix/db/queries/approvals";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
-import { recordWorkDecisionContinuation } from "@tedix/db/queries/work-items/comments";
+import {
+	addWorkItemComment,
+	recordWorkDecisionContinuation,
+} from "@tedix/db/queries/work-items/comments";
 import { getOrganizationById } from "@tedix/db/queries/organizations";
 import type { TediApprovalRequest } from "@tedix/db/schema/approvals";
 import { toJsonRecord } from "@tedix/db/utils/json";
@@ -344,6 +347,58 @@ export function setOwnerToolExecutorForTest(
 	activeOwnerToolExecutor = fn ?? executeApprovedOwnerToolCall;
 }
 
+/**
+ * An approved call a Work asked for ended without running (or with an unknown
+ * outcome). The approver sees it on the request; this tells the Work: a
+ * comment people read on it, and a decision signal that wakes a waiting lane
+ * to read the request's recorded result.
+ */
+export async function noticeOwnerToolCallNotRun(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		workItemId: string;
+		approvalRequestId: string;
+		toolId?: string;
+		error: string;
+	},
+): Promise<void> {
+	const at = nowIso();
+	const call = input.toolId
+		? `The approved call ${input.toolId.split("__").at(-1)}`
+		: "An approved call";
+	const body = `${call} did not run: ${input.error} (approval ${input.approvalRequestId})`;
+	try {
+		await addWorkItemComment(context.db, {
+			id: crypto.randomUUID(),
+			workItemId: input.workItemId,
+			orgId: input.organizationId,
+			authorType: "system",
+			authorId: "approvals",
+			body,
+			metadata: {
+				approvalRequestId: input.approvalRequestId,
+				ownerToolCall: "not_run",
+			},
+			createdAt: at,
+		});
+		await recordWorkDecisionContinuation(context.db, {
+			orgId: input.organizationId,
+			workItemId: input.workItemId,
+			kind: "approval",
+			requestId: input.approvalRequestId,
+			responseId: input.approvalRequestId,
+			at,
+			body,
+		});
+	} catch (error) {
+		console.warn("[approvals] Work not-run notice failed", {
+			approvalRequestId: input.approvalRequestId,
+			error: errorMessage(error),
+		});
+	}
+}
+
 async function activeOwnerOrAdmin(
 	context: BaseContext,
 	organizationId: string,
@@ -536,6 +591,14 @@ async function runOwnerToolCall(
 				error: errorMessage(error),
 			});
 		}
+		if (observed.outcome === "failed" && !continued && payload.workItemId)
+			await noticeOwnerToolCallNotRun(context, {
+				organizationId,
+				workItemId: payload.workItemId,
+				approvalRequestId: approval.id,
+				toolId: payload.toolId,
+				error: record.error ?? observed.error,
+			});
 		if (observed.outcome === "succeeded" && payload.workItemId)
 			await recordWorkDecisionContinuation(context.db, {
 				orgId: organizationId,
@@ -772,11 +835,17 @@ export async function settleOwnerToolCallApproval(
 		now: startedAt,
 	});
 	if (!claimed) return "unknown";
-	return runOwnerToolCall(context, {
+	const run = runOwnerToolCall(context, {
 		approval: input.approval,
 		payload,
 		startedAt,
 	});
+	// The approver's client can go away mid-run (an agent script that runs out
+	// of memory cancels this request). Keep the claimed run alive so it still
+	// reaches the gateway; if even that is cut off, the approval queue reruns
+	// it once it is stale.
+	context.waitUntil?.(run);
+	return run;
 }
 
 export type OwnerToolRetryRefusal =
@@ -886,10 +955,17 @@ export async function runQueuedOwnerToolApprovals(
 	});
 	// A cut-off run the gateway already consumed can't run again; end it so it
 	// stops showing as running. Unconsumed cut-off runs are due below and rerun.
-	await failConsumedStaleOwnerToolRuns(context.db, {
+	for (const ended of await failConsumedStaleOwnerToolRuns(context.db, {
 		now: new Date(startedAt).toISOString(),
 		staleBefore: new Date(startedAt - STALE_OWNER_TOOL_RUN_MS).toISOString(),
-	});
+	}))
+		if (ended.workItemId)
+			await noticeOwnerToolCallNotRun(context, {
+				organizationId: ended.orgId,
+				workItemId: ended.workItemId,
+				approvalRequestId: ended.id,
+				error: ended.error,
+			});
 	// The first due call always runs; later ones only while time is left.
 	const mayStart = () => tick.executed === 0 || now() < deadline;
 	while (mayStart()) {
@@ -915,19 +991,28 @@ async function runDueOwnerToolApprovals(
 				(approval.payload as Record<string, unknown>).continuation,
 			) !== null;
 		if (Date.parse(approval.expiresAt) <= Date.now()) {
-			await recordOwnerToolApprovalExecution(context.db, {
+			const error = continuing
+				? "The approval expired before the call finished. Request a new approval for the rest."
+				: "The approval expired before the call could run. Request a new approval.";
+			const recorded = await recordOwnerToolApprovalExecution(context.db, {
 				id: approval.id,
 				organizationId: approval.orgId,
 				execution: {
 					status: "failed",
 					startedAt: payload.execution.startedAt,
 					finishedAt: nowIso(),
-					error: continuing
-						? "The approval expired before the call finished. Request a new approval for the rest."
-						: "The approval expired while waiting for the tool limit. Request a new approval.",
+					error,
 					retryable: false,
 				},
 			});
+			if (recorded && payload.workItemId)
+				await noticeOwnerToolCallNotRun(context, {
+					organizationId: approval.orgId,
+					workItemId: payload.workItemId,
+					approvalRequestId: approval.id,
+					toolId: payload.toolId,
+					error,
+				});
 			continue;
 		}
 		if (!mayStart()) continue;

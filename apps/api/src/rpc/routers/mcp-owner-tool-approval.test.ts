@@ -1239,6 +1239,7 @@ describe("agent exact native approvals", () => {
 			id: workItemId,
 			version: 5,
 			disposition: "accepted",
+			title: "A different outcome",
 		});
 		await expect(client().requestOwnerToolApproval(retry)).rejects.toThrow(
 			/Work changed/,
@@ -1251,6 +1252,25 @@ describe("agent exact native approvals", () => {
 		const nextCard = await card(1);
 		expect(nextCard.payload.requestingWorkVersion).toBe(5);
 		expect(nextCard.payload.fingerprint).not.toBe(row.payload.fingerprint);
+	});
+	it("keeps an approved call valid across a Work update that leaves its scope unchanged", async () => {
+		const first = await client().requestOwnerToolApproval(call);
+		decide(first.approvalRequestId, "approved", "user:owner-1");
+		// A restart bumps the version but changes nothing the approval covers.
+		seedWork(5);
+		mocks.work.mockResolvedValue({
+			id: workItemId,
+			version: 5,
+			disposition: "accepted",
+		});
+		expect(
+			await client().requestOwnerToolApproval({
+				...call,
+				requestingAgent: undefined,
+				userId: "owner-1",
+				approvalRequestId: first.approvalRequestId,
+			}),
+		).toMatchObject({ approved: true });
 	});
 	it("creates no MCP approval without a qualifying live Attempt", async () => {
 		mocks.agentWork.mockResolvedValue(undefined);

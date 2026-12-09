@@ -474,7 +474,7 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 			expect(
 				await failConsumedStaleOwnerToolRuns(db, { now, staleBefore: now }),
-			).toBe(1);
+			).toHaveLength(1);
 			expect(await getApprovalRequestById(db, "ordinary")).toMatchObject({
 				payload: {
 					consumedAt: old,

@@ -82,6 +82,16 @@ describe("owner tool execution record", () => {
 				failed({ error: "insufficient_scope: platform:admin" }),
 			),
 		).toBe(false);
+		// The requesting Work's scope changed: a rerun meets the same fence.
+		expect(
+			isRetryableOwnerToolExecution(
+				failed({
+					retryable: true,
+					error:
+						"Owner tool approval was refused (Work changed since this call was requested; request a new approval). No side effect was executed.",
+				}),
+			),
+		).toBe(false);
 		expect(
 			isRetryableOwnerToolExecution(
 				parseOwnerToolExecution({ status: "executed", startedAt: "x" }),

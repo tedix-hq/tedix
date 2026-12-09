@@ -899,7 +899,7 @@ describe("exact owner tool approval consumption", () => {
 				now: later,
 				staleBefore: "2026-01-01T01:20:00.000Z",
 			}),
-		).toBe(1);
+		).toHaveLength(1);
 		expect((await getApprovalRequestById(db, "cut-2"))?.payload).toMatchObject({
 			execution: {
 				status: "failed",

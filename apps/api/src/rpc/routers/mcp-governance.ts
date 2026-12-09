@@ -30,6 +30,7 @@ import {
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { findAgentApprovalWork } from "@tedix/db/queries/work-items/attempts";
 import { getScopedWorkItem } from "@tedix/db/queries/work-items/factory-state";
+import type { WorkItem } from "@tedix/db/schema/work-items";
 import {
 	getOrganizationById,
 	getOrganizationByDescopeId,
@@ -1037,6 +1038,31 @@ function ownerToolCallIdentity(input: {
 	};
 }
 
+/**
+ * What a Work is for and who answers for it. An agent's exact-call approval
+ * stays valid across Work updates that leave all of this unchanged, such as a
+ * restart or a priority or schedule change; any change here voids it.
+ */
+function workApprovalScopeDigest(work: WorkItem): Promise<string> {
+	return canonicalDigest({
+		title: work.title,
+		description: work.description,
+		workKind: work.workKind,
+		riskLevel: work.riskLevel,
+		acceptanceContract: work.acceptanceContract,
+		requiredCapabilities: work.requiredCapabilities,
+		requiredAuthorities: work.requiredAuthorities,
+		accountableOwnerType: work.accountableOwnerType,
+		accountableOwnerId: work.accountableOwnerId,
+		reviewerType: work.reviewerType,
+		reviewerId: work.reviewerId,
+		projectId: work.projectId,
+		objectiveId: work.objectiveId,
+		parentWorkItemId: work.parentWorkItemId,
+		rootGoal: work.rootGoal,
+	});
+}
+
 function ownerToolCallFingerprint(
 	input: Parameters<typeof ownerToolCallIdentity>[0],
 ): Promise<string> {
@@ -1794,6 +1820,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 			let workItemId = input.workItemId;
 			let requestingAttemptId: string | undefined;
 			let requestingWorkVersion: number | undefined;
+			let requestingWorkScopeDigest: string | undefined;
 			let approverUserId: string | undefined;
 			if (input.requestingAgent) {
 				const active = await resolveAuthorizedExternalAgentMcpSession(
@@ -1852,6 +1879,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				if (work.disposition !== "accepted")
 					throw createError(ErrorCodes.FORBIDDEN, "Work is no longer accepted");
 				requestingWorkVersion = work.version;
+				requestingWorkScopeDigest = await workApprovalScopeDigest(work);
 				input.userId = admittedWork.accountableOwnerId;
 				approverUserId =
 					admittedWork.reviewerId ?? admittedWork.accountableOwnerId;
@@ -2108,14 +2136,20 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 									stored.workItemId,
 								)
 							: undefined;
+					// A Work update that leaves its scope unchanged (a restart, a
+					// priority change) keeps the approval; rows parked before the
+					// scope digest existed still need the exact version.
 					if (
 						!work ||
 						work.disposition !== "accepted" ||
-						work.version !== stored.requestingWorkVersion
+						(work.version !== stored.requestingWorkVersion &&
+							(typeof stored.requestingWorkScopeDigest !== "string" ||
+								stored.requestingWorkScopeDigest !==
+									(await workApprovalScopeDigest(work))))
 					)
 						throw createError(
 							ErrorCodes.FORBIDDEN,
-							"Work changed since this call was requested; request a new approval",
+							"Work changed since this call was requested (its title, outcome, owner, reviewer, risk or project); request a new approval",
 						);
 					approvalWork = { id: work.id, version: work.version };
 				}
@@ -2494,6 +2528,7 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 									requestingAgent: input.requestingAgent,
 									requestingAttemptId,
 									requestingWorkVersion,
+									requestingWorkScopeDigest,
 									approverUserId,
 								}
 							: {}),

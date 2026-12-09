@@ -131,6 +131,15 @@ that requires an owner refuses an admin's direct call and runs only on an
 owner's approval. The approver must still be an active owner or admin when
 the approved call runs.
 
+An agent working on a Work task can ask a person to approve one exact call.
+Approving runs that call right away. If the run is cut off before the call
+reaches the tool, Tedix runs it again within about 12 minutes. A Work update
+that keeps its title, description, outcome, owner, reviewer, risk and project
+unchanged, such as a restart or a new priority, keeps the approval valid.
+Changing any of those voids it, and the agent has to ask again. When an
+approved call does not run, the approval shows why, and Tedix adds a comment
+to the Work and wakes the agent that is waiting for the result.
+
 ## Trace one tool
 
 One external-transport test starts with this configuration:

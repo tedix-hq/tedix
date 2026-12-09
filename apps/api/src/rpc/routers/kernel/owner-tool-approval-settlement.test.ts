@@ -24,9 +24,11 @@ const mocks = vi.hoisted(() => ({
 	organization: vi.fn(),
 	executor: vi.fn(),
 	continueWork: vi.fn(),
+	comment: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/work-items/comments", () => ({
 	recordWorkDecisionContinuation: mocks.continueWork,
+	addWorkItemComment: mocks.comment,
 }));
 vi.mock("@tedix/db/queries/approvals", async (load) => ({
 	...(await load<object>()),
@@ -117,7 +119,7 @@ beforeEach(() => {
 	mocks.continueRun.mockResolvedValue(true);
 	mocks.queue.mockResolvedValue(true);
 	mocks.requeueStale.mockResolvedValue(0);
-	mocks.failConsumedStale.mockResolvedValue(0);
+	mocks.failConsumedStale.mockResolvedValue([]);
 	mocks.listDue.mockResolvedValue([]);
 	mocks.record.mockImplementation(async (_db, input) => input.execution);
 	mocks.receipt.mockResolvedValue({});
@@ -1163,7 +1165,7 @@ describe("continuing an approved purge", () => {
 });
 
 it.each([true, false])(
-	"resumes linked Work only after the approved exact call succeeds: %s",
+	"tells the linked Work how the approved exact call ended: %s",
 	async (ok) => {
 		const workItemId = "33333333-3333-4333-8333-333333333333";
 		const row = approval({
@@ -1180,20 +1182,29 @@ it.each([true, false])(
 				? { ok: true, data: { id: "project-1", status: "archived" } }
 				: { ok: false, error: "Project changed" },
 		);
-		const result = await settleOwnerToolCallApproval(context, {
-			approval: row,
-			status: "approved",
-		});
+		const waitUntil = vi.fn();
+		const result = await settleOwnerToolCallApproval(
+			{ ...context, waitUntil } as BaseContext,
+			{ approval: row, status: "approved" },
+		);
 		expect(result).toBe(ok ? "succeeded" : "failed");
-		if (ok)
-			expect(mocks.continueWork).toHaveBeenCalledWith(context.db, {
-				orgId: row.orgId,
-				workItemId,
-				kind: "approval",
-				requestId: row.id,
-				responseId: row.id,
-				at: expect.any(String),
-			});
-		else expect(mocks.continueWork).not.toHaveBeenCalled();
+		// A caller that disconnects mid-run must not cut the claimed run off.
+		expect(waitUntil).toHaveBeenCalledOnce();
+		const notRun = `The approved call archive_project did not run: Project changed (approval ${row.id})`;
+		expect(mocks.continueWork).toHaveBeenCalledWith(expect.anything(), {
+			orgId: row.orgId,
+			workItemId,
+			kind: "approval",
+			requestId: row.id,
+			responseId: row.id,
+			at: expect.any(String),
+			...(ok ? {} : { body: notRun }),
+		});
+		if (ok) expect(mocks.comment).not.toHaveBeenCalled();
+		else
+			expect(mocks.comment).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({ workItemId, body: notRun }),
+			);
 	},
 );

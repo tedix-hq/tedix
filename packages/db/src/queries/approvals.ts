@@ -2089,11 +2089,14 @@ export async function getApprovalAnchor(
  * End runs that were cut off after the gateway consumed the approval. The
  * call may have changed the target, so it is never run again; the record
  * says the outcome is unknown instead of staying "running" forever.
+ * Returns the ended requests, so the Work that asked can be told.
  */
 export async function failConsumedStaleOwnerToolRuns(
 	db: DbClient,
 	input: { now: string; staleBefore: string },
-): Promise<number> {
+): Promise<
+	{ id: string; orgId: string; workItemId: string | null; error: string }[]
+> {
 	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
 	const execution: OwnerToolApprovalExecution = {
 		status: "failed",
@@ -2120,8 +2123,12 @@ export async function failConsumedStaleOwnerToolRuns(
 				sql`${tediApprovalRequests.consumedAt} IS NOT NULL`,
 			),
 		)
-		.returning({ id: tediApprovalRequests.id });
-	return rows.length;
+		.returning({
+			id: tediApprovalRequests.id,
+			orgId: tediApprovalRequests.orgId,
+			workItemId: tediApprovalRequests.workItemId,
+		});
+	return rows.map((row) => ({ ...row, error: execution.error! }));
 }
 
 export async function listDueOwnerToolApprovals(
