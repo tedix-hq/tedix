@@ -2,6 +2,7 @@ import { WorkspaceAppRenderer } from "@/components/workspace-app-renderer";
 import { DesktopSettingsSections } from "@/components/desktop-settings";
 import { ORGANIZATION_DOMAIN_ENTRY } from "@tedix/api-contract/schemas/organization-domains";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
+import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import { WebPushSettings } from "@/components/web-push-settings";
 import { SETTINGS_PAGES, type SettingsPageId } from "@/lib/os-settings-pages";
 import type {
@@ -650,6 +651,23 @@ export function SettingsPage({
 						<WorkspaceAppRenderer
 							manifest={{
 								entry: ROUTING_MODE_ENTRY,
+								capabilities: [],
+								config: { organizationId: organization.organization.id },
+							}}
+						/>
+					)}
+				</SettingsSection>
+			)}
+			{section === "models" && (
+				<SettingsSection>
+					{localEvaluation || !organization ? (
+						<Text tone="secondary">
+							Models are unavailable in the sample organization.
+						</Text>
+					) : (
+						<WorkspaceAppRenderer
+							manifest={{
+								entry: CODING_MODELS_ENTRY,
 								capabilities: [],
 								config: { organizationId: organization.organization.id },
 							}}

@@ -1,0 +1,468 @@
+import { CaretDown, CaretRight, Plus } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import { useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import { Surface } from "@/components/kumo/surface";
+import { Switch } from "@/components/kumo/switch";
+import { Text } from "@/components/kumo/text";
+import { LoadingArea } from "@/components/loading-area";
+import { osApi } from "@/lib/api";
+import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
+import {
+	addCustomModel,
+	addProvider,
+	diffRunnerPolicies,
+	PROVIDER_TEMPLATES,
+	type ProviderSummary,
+	resolveProviderSummaries,
+	setModelGoodAt,
+	setModelHidden,
+	setProviderEnabled,
+} from "@/lib/runner-policy";
+import { isRevisionConflict } from "@/lib/use-os-preferences";
+
+const CONFLICT_MESSAGE =
+	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
+
+/**
+ * Coding providers and the models each one offers. Clef is only offered
+ * enabled providers and models that are not hidden, and reads each model's
+ * good-at line. Saves go through the runner policy with its current revision.
+ */
+export function CodingModelsApp() {
+	const queryClient = useQueryClient();
+	const policyQuery = useQuery(
+		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
+	);
+	const healthQuery = useQuery(dispatcherHealthQueryOptions());
+	const routing = useQuery(osQuery.routingMode.get.queryOptions({ input: {} }));
+	const canEdit = routing.data?.canEdit ?? false;
+	const current = policyQuery.data?.current;
+	const policy = current?.policy ?? policyQuery.data?.inherited;
+	const [message, setMessage] = useState<string | null>(null);
+	const [adding, setAdding] = useState(false);
+
+	const save = useMutation({
+		mutationFn: (input: {
+			previous: OrganizationRunnerPolicy;
+			policy: OrganizationRunnerPolicy;
+		}) =>
+			osApi.dispatcherHealth.setRunnerPolicy({
+				expectedRevision: current?.revision ?? 0,
+				policy: input.policy,
+				reason: diffRunnerPolicies(input.previous, input.policy)
+					.join("; ")
+					.slice(0, 300),
+			}),
+		onSuccess: async (saved) => {
+			setMessage(null);
+			setAdding(false);
+			queryClient.setQueryData(
+				osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				{ current: saved },
+			);
+			await queryClient.invalidateQueries({
+				queryKey: osQuery.dispatcherHealth.listRunnerPolicyRevisions.queryKey({
+					input: {},
+				}),
+			});
+		},
+		onError: (error) => {
+			if (isRevisionConflict(error)) {
+				setMessage(CONFLICT_MESSAGE);
+				void queryClient.invalidateQueries({
+					queryKey: osQuery.dispatcherHealth.getRunnerPolicy.queryKey(),
+				});
+			} else {
+				setMessage(error instanceof Error ? error.message : String(error));
+			}
+		},
+	});
+
+	if (policyQuery.isPending)
+		return <LoadingArea className="h-40" label="Loading coding models" />;
+	if (policyQuery.isError || !policy)
+		return (
+			<Alert variant="destructive">
+				<AlertTitle>Coding models could not be loaded</AlertTitle>
+				<AlertDescription>
+					{policyQuery.error?.message ??
+						"This organization has no runner policy to show."}
+				</AlertDescription>
+			</Alert>
+		);
+
+	const providers = effectiveProviders(policy);
+	const summaries = new Map<string, ProviderSummary>(
+		resolveProviderSummaries(policy, healthQuery.data?.data ?? []).map((p) => [
+			p.id,
+			p,
+		]),
+	);
+	const commit = (edit: () => OrganizationRunnerPolicy) => {
+		try {
+			save.mutate({ previous: policy, policy: edit() });
+		} catch (error) {
+			setMessage(error instanceof Error ? error.message : String(error));
+		}
+	};
+
+	return (
+		<div className="grid gap-4">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<Text role="caption" tone="secondary">
+					Clef is only offered providers that are on and models that are not
+					hidden.{" "}
+					{current ? `Revision #${current.revision}.` : "Not customized yet."}
+				</Text>
+				{canEdit && (
+					<Button size="sm" onClick={() => setAdding(true)}>
+						<Plus size={14} />
+						Add provider
+					</Button>
+				)}
+			</div>
+			{message && (
+				<Alert variant="destructive">
+					<AlertTitle>Not saved</AlertTitle>
+					<AlertDescription>{message}</AlertDescription>
+				</Alert>
+			)}
+			{Object.entries(providers).map(([id, provider]) => (
+				<ProviderCard
+					key={id}
+					id={id}
+					provider={provider}
+					live={summaries.get(id)}
+					canEdit={canEdit}
+					busy={save.isPending}
+					onToggle={(enabled) =>
+						commit(() => setProviderEnabled(policy, id, enabled))
+					}
+					onHidden={(slug, hidden) =>
+						commit(() => setModelHidden(policy, id, slug, hidden))
+					}
+					onGoodAt={(slug, line) =>
+						commit(() => setModelGoodAt(policy, id, slug, line))
+					}
+					onAddModel={(slug) => commit(() => addCustomModel(policy, id, slug))}
+				/>
+			))}
+			<AddProviderDialog
+				open={adding}
+				onOpenChange={setAdding}
+				busy={save.isPending}
+				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
+			/>
+		</div>
+	);
+}
+
+function ProviderCard({
+	id,
+	provider,
+	live,
+	canEdit,
+	busy,
+	onToggle,
+	onHidden,
+	onGoodAt,
+	onAddModel,
+}: {
+	id: string;
+	provider: ReturnType<typeof effectiveProviders>[string];
+	live: ProviderSummary | undefined;
+	canEdit: boolean;
+	busy: boolean;
+	onToggle: (enabled: boolean) => void;
+	onHidden: (slug: string, hidden: boolean) => void;
+	onGoodAt: (slug: string, line: string) => void;
+	onAddModel: (slug: string) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [newModel, setNewModel] = useState("");
+	// Models the policy lists, plus models runners report that it does not.
+	const slugs = [
+		...new Set([
+			...Object.keys(provider.models),
+			...(live?.liveModels.map((m) => m.id) ?? []),
+		]),
+	];
+	return (
+		<Surface className="grid gap-3 p-4">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<button
+					type="button"
+					className="flex items-center gap-2 text-start"
+					aria-expanded={open}
+					onClick={() => setOpen(!open)}
+				>
+					{open ? <CaretDown size={14} /> : <CaretRight size={14} />}
+					<span className="grid">
+						<Text as="span" weight="medium">
+							{provider.name}
+						</Text>
+						<Text as="span" role="caption" tone="secondary">
+							{provider.billing}
+						</Text>
+					</span>
+				</button>
+				<div className="flex items-center gap-3">
+					<Badge variant="secondary">
+						{slugs.length} {slugs.length === 1 ? "model" : "models"}
+					</Badge>
+					<Switch
+						aria-label={`Enable ${provider.name}`}
+						checked={provider.enabled}
+						disabled={!canEdit || busy}
+						onCheckedChange={(checked) => onToggle(checked === true)}
+					/>
+				</div>
+			</div>
+			{open && (
+				<div className="grid gap-3 border-t border-kumo-hairline pt-3">
+					{slugs.length === 0 && (
+						<Text role="caption" tone="secondary">
+							No models yet. Add one by its id, or start a runner on a Mac that
+							reports them.
+						</Text>
+					)}
+					{slugs.map((slug) => (
+						<ModelRow
+							key={slug}
+							providerName={provider.name}
+							slug={slug}
+							model={provider.models[slug] ?? {}}
+							reported={live?.liveModels.some((m) => m.id === slug) ?? false}
+							canEdit={canEdit}
+							busy={busy}
+							onHidden={(hidden) => onHidden(slug, hidden)}
+							onGoodAt={(line) => onGoodAt(slug, line)}
+						/>
+					))}
+					{canEdit && (
+						<form
+							className="flex items-center gap-2"
+							onSubmit={(event) => {
+								event.preventDefault();
+								if (!newModel.trim()) return;
+								onAddModel(newModel);
+								setNewModel("");
+							}}
+						>
+							<Input
+								size="sm"
+								aria-label={`Add a ${provider.name} model by id`}
+								placeholder="Add a model by id"
+								value={newModel}
+								onChange={(event) => setNewModel(event.target.value)}
+							/>
+							<Button
+								type="submit"
+								size="sm"
+								variant="outline"
+								disabled={busy || !newModel.trim()}
+							>
+								Add model
+							</Button>
+						</form>
+					)}
+					<Text role="caption" tone="secondary">
+						Provider id: {id}
+					</Text>
+				</div>
+			)}
+		</Surface>
+	);
+}
+
+function ModelRow({
+	providerName,
+	slug,
+	model,
+	reported,
+	canEdit,
+	busy,
+	onHidden,
+	onGoodAt,
+}: {
+	providerName: string;
+	slug: string;
+	model: { goodAt?: string; hidden?: boolean };
+	reported: boolean;
+	canEdit: boolean;
+	busy: boolean;
+	onHidden: (hidden: boolean) => void;
+	onGoodAt: (line: string) => void;
+}) {
+	const [line, setLine] = useState(model.goodAt ?? "");
+	const saved = model.goodAt ?? "";
+	return (
+		<div className="grid gap-1.5">
+			<div className="flex items-center justify-between gap-2">
+				<Text as="span" role="label" weight="medium">
+					{slug}
+					{reported && (
+						<Badge variant="secondary" className="ms-2">
+							Reported by a runner
+						</Badge>
+					)}
+				</Text>
+				<Switch
+					aria-label={`Show ${slug} for ${providerName}`}
+					checked={!model.hidden}
+					disabled={!canEdit || busy}
+					onCheckedChange={(checked) => onHidden(checked !== true)}
+				/>
+			</div>
+			<div className="flex items-center gap-2">
+				<Input
+					size="sm"
+					aria-label={`What ${slug} is good at`}
+					placeholder="Good at (general coding when empty)"
+					maxLength={160}
+					value={line}
+					disabled={!canEdit}
+					onChange={(event) => setLine(event.target.value)}
+				/>
+				{line.trim() !== saved && (
+					<Button
+						size="sm"
+						variant="outline"
+						disabled={busy}
+						onClick={() => onGoodAt(line)}
+					>
+						Save
+					</Button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+function AddProviderDialog({
+	open,
+	onOpenChange,
+	busy,
+	onAdd,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	busy: boolean;
+	onAdd: (input: {
+		templateKey: string;
+		name: string;
+		apiKeyRef?: string;
+	}) => void;
+}) {
+	const [templateKey, setTemplateKey] = useState(PROVIDER_TEMPLATES[0]!.key);
+	const [name, setName] = useState("");
+	const [apiKeyRef, setApiKeyRef] = useState("");
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent size="sm" showCloseButton>
+				<DialogHeader>
+					<DialogTitle>Add provider</DialogTitle>
+					<DialogDescription>
+						Pick the kind of provider, give it a name, and point to its secret
+						in your password manager. Saving creates a new runner policy
+						revision.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						onAdd({ templateKey, name, apiKeyRef });
+					}}
+				>
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							Provider type
+						</Text>
+						<Select
+							value={templateKey}
+							onValueChange={(value) => setTemplateKey(String(value))}
+						>
+							<SelectTrigger aria-label="Provider type" size="sm">
+								<SelectValue>
+									{(value) =>
+										PROVIDER_TEMPLATES.find((t) => t.key === value)?.label ??
+										String(value)
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{PROVIDER_TEMPLATES.map((t) => (
+									<SelectItem key={t.key} value={t.key}>
+										{t.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</label>
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							Name
+						</Text>
+						<Input
+							size="sm"
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder="e.g. Team Codex"
+						/>
+					</label>
+					<label className="grid gap-1.5">
+						<Text role="label" weight="medium">
+							Secret reference (optional)
+						</Text>
+						<Input
+							size="sm"
+							value={apiKeyRef}
+							onChange={(event) => setApiKeyRef(event.target.value)}
+							placeholder="op://vault/item/field"
+						/>
+					</label>
+					<DialogFooter>
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							onClick={() => onOpenChange(false)}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							size="sm"
+							disabled={busy || !name.trim()}
+							loading={busy}
+						>
+							Add provider
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}

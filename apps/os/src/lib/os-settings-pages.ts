@@ -23,6 +23,11 @@ export const SETTINGS_PAGES = {
 		description:
 			"Choose which AI providers and models your organization uses, and what to try when one is unavailable.",
 	},
+	models: {
+		label: "Models",
+		description:
+			"Choose which coding providers and models your organization offers, and what each is good at.",
+	},
 	"connected-agents": {
 		label: "Connected agents",
 		description:

@@ -4,6 +4,9 @@ import {
 	type ScoringChoice,
 	type ScoringOutcome,
 } from "./routing-score";
+import { platformRunnerPolicy } from "../schemas/runner-policy";
+
+const providers = platformRunnerPolicy.providers!;
 
 const cheap: ScoringChoice = {
 	key: "cheap",
@@ -36,6 +39,7 @@ describe("pickRoute", () => {
 	it("picks the best measured rate, and the cheaper route on a tie", () => {
 		expect(
 			pickRoute({
+				providers,
 				choices: [cheap, strong],
 				outcomes: [outcome(cheap, 40, 30, 0.2), outcome(strong, 40, 33, 3)],
 			}),
@@ -47,6 +51,7 @@ describe("pickRoute", () => {
 		});
 		expect(
 			pickRoute({
+				providers,
 				choices: [strong, cheap],
 				outcomes: [outcome(cheap, 10, 8, 0.2), outcome(strong, 5, 4, 3)],
 			}).chosen,
@@ -59,7 +64,14 @@ describe("pickRoute", () => {
 			defaultRoute: { tool: "codex", model: null, effort: null },
 			routes: [],
 		};
-		expect(pickRoute({ choices: [strong, cheap], outcomes, profile })).toEqual(
+		expect(
+			pickRoute({
+				providers,
+				choices: [strong, cheap],
+				outcomes,
+				profile,
+			}),
+		).toEqual(
 			expect.objectContaining({
 				basis: "default_route",
 				chosen: "cheap",
@@ -69,6 +81,7 @@ describe("pickRoute", () => {
 		);
 		expect(
 			pickRoute({
+				providers,
 				choices: [strong, cheap],
 				outcomes,
 				profile: { ...profile, routes: [{ ...cheap, enabled: false }] },
@@ -96,6 +109,7 @@ describe("pickRoute", () => {
 			provider: "codex",
 		};
 		const score = pickRoute({
+			providers,
 			choices: [azure, openai],
 			outcomes: [
 				{ ...outcome(azure, 6, 1, 0), model: "azure/gpt-6" },
@@ -112,6 +126,7 @@ describe("pickRoute", () => {
 			provider: "opencode-team/azure",
 		};
 		const instances = pickRoute({
+			providers,
 			choices: [
 				{ ...azure, provider: undefined },
 				{ ...team, provider: "opencode-team" },

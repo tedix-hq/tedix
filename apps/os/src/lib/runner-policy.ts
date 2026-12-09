@@ -8,9 +8,12 @@ import {
 	type OrganizationRunnerPolicy,
 	type RoutingTier,
 	type RunnerModelChoice,
+	type RunnerProvider,
+	type RunnerProviders,
 	organizationRunnerPolicySchema,
 	runnerChoiceEffort,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 
 export const ROUTING_TIERS: readonly RoutingTier[] = [
 	"mechanical",
@@ -42,64 +45,22 @@ export interface ProviderDescriptor {
 	defaultBilling: string;
 }
 
-export const KNOWN_PROVIDERS: readonly ProviderDescriptor[] = [
-	{
-		id: "codex",
-		name: "Codex",
-		kind: "thread-host",
-		directExecutor: "codex",
-		effortOptionKey: "reasoningEffort",
-		supportedEfforts: ["low", "medium", "high", "xhigh"],
-		defaultBilling: "ChatGPT Pro plan (weekly allowance)",
-	},
-	{
-		id: "claudeAgent",
-		name: "Claude",
-		kind: "thread-host",
-		directExecutor: "claude-code",
-		effortOptionKey: "effort",
-		supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
-		defaultBilling: "Claude plan (weekly allowance)",
-	},
-	{
-		id: "opencode",
-		name: "OpenCode",
-		kind: "thread-host",
-		directExecutor: "opencode",
-		supportedEfforts: [],
-		defaultBilling: "Azure startup credits",
-	},
-	{
-		id: "antigravity",
-		name: "Antigravity",
-		kind: "thread-host",
-		directExecutor: "antigravity",
-		supportedEfforts: [],
-		defaultBilling: "Google Gemini via Antigravity",
-	},
-	{
-		id: "acpRegistry_devin",
-		name: "Devin",
-		kind: "thread-host",
-		directExecutor: "devin",
-		supportedEfforts: [],
-		defaultBilling: "Devin Max plan (weekly allowance)",
-	},
-	{
-		id: "tedi",
-		name: "Tedi",
-		kind: "direct",
-		directExecutor: "tedi",
-		supportedEfforts: [],
-		defaultBilling: "Included with Tedix",
-	},
-];
-
-const KNOWN_PROVIDER_MAP = new Map(KNOWN_PROVIDERS.map((p) => [p.id, p]));
-
-export function providerDescriptor(id: string): ProviderDescriptor {
-	const known = KNOWN_PROVIDER_MAP.get(id);
-	if (known) return known;
+/** A provider as the policy describes it; an unlisted id gets plain defaults. */
+export function providerDescriptor(
+	providers: RunnerProviders,
+	id: string,
+): ProviderDescriptor {
+	const listed = providers[id];
+	if (listed)
+		return {
+			id,
+			name: listed.name,
+			kind: listed.executor === "tedi" ? "direct" : "thread-host",
+			directExecutor: listed.executor,
+			effortOptionKey: listed.effortOption,
+			supportedEfforts: listed.efforts,
+			defaultBilling: listed.billing,
+		};
 	return {
 		id,
 		name: formatProviderName(id),
@@ -109,9 +70,13 @@ export function providerDescriptor(id: string): ProviderDescriptor {
 	};
 }
 
-export function formatProviderName(id: string): string {
-	const known = KNOWN_PROVIDER_MAP.get(id);
-	if (known) return known.name;
+/** The provider's name from the policy, else a readable form of its id. */
+export function formatProviderName(
+	id: string,
+	providers?: RunnerProviders,
+): string {
+	const listed = providers?.[id]?.name;
+	if (listed) return listed;
 	if (id === "claude-code") return "Claude Code";
 	if (id === "thread-host") return "Thread host";
 	if (id.startsWith("acpRegistry_")) {
@@ -222,6 +187,7 @@ export interface ProviderSummary {
 	id: string;
 	name: string;
 	kind: "thread-host" | "direct";
+	directExecutor?: LocalExecutor;
 	connected: boolean | null;
 	statusLabel: string;
 	statusTone: "success" | "warning" | "error" | "secondary";
@@ -304,7 +270,8 @@ export function resolveProviderSummaries(
 	const policyModels = collectPolicyModelsByProvider(policy);
 	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
 
-	const providerIds: string[] = KNOWN_PROVIDERS.map((p) => p.id);
+	const providers = effectiveProviders(policy);
+	const providerIds: string[] = Object.keys(providers);
 	for (const id of liveMap.keys()) {
 		if (!providerIds.includes(id)) providerIds.push(id);
 	}
@@ -323,7 +290,7 @@ export function resolveProviderSummaries(
 	);
 
 	return providerIds.map((id) => {
-		const desc = providerDescriptor(id);
+		const desc = providerDescriptor(providers, id);
 		const readings = liveMap.get(id) ?? [];
 		const latest = readings[0];
 		const live = latest?.provider;
@@ -428,8 +395,9 @@ export function resolveProviderSummaries(
 
 		return {
 			id,
-			name: live?.name ? formatProviderName(id) : desc.name,
+			name: desc.name,
 			kind: desc.kind,
+			directExecutor: desc.directExecutor,
 			connected,
 			statusLabel,
 			statusTone,
@@ -458,11 +426,12 @@ export function resolveProviderSummaries(
 }
 
 function buildThreadHostOptions(
+	providers: RunnerProviders,
 	providerId: string,
 	effort: EffortLevel | null,
 ): Record<string, string | boolean> | undefined {
 	if (!effort || effort === "model-default") return undefined;
-	const desc = providerDescriptor(providerId);
+	const desc = providerDescriptor(providers, providerId);
 	if (desc.effortOptionKey === "reasoningEffort") {
 		return { reasoningEffort: effort };
 	}
@@ -473,13 +442,14 @@ function buildThreadHostOptions(
 }
 
 function buildMenuChoice(
+	providers: RunnerProviders,
 	providerId: string,
 	tier: RoutingTier,
 	modelSlug: string,
 	effort: EffortLevel | null,
 	context: string | null,
 ): RunnerModelChoice {
-	const desc = providerDescriptor(providerId);
+	const desc = providerDescriptor(providers, providerId);
 	const options =
 		effort && effort !== "model-default"
 			? desc.effortOptionKey === "reasoningEffort"
@@ -513,6 +483,7 @@ export function updateTierProviderCell(
 	} | null,
 ): OrganizationRunnerPolicy {
 	const cloned: OrganizationRunnerPolicy = structuredClone(policy);
+	const providers = effectiveProviders(policy);
 	const prefix = `${providerId}/`;
 
 	const existingTools = cloned.routing.tools ?? {};
@@ -526,7 +497,7 @@ export function updateTierProviderCell(
 		next?.context ??
 		existingMenu.find((c) => c.model.startsWith(prefix) && c.context)
 			?.context ??
-		providerDescriptor(providerId).defaultBilling;
+		providerDescriptor(providers, providerId).defaultBilling;
 
 	// 1. Update thread-host menu
 	const firstMatchIndex = existingMenu.findIndex(
@@ -537,6 +508,7 @@ export function updateTierProviderCell(
 	);
 	if (next) {
 		const choice = buildMenuChoice(
+			providers,
 			providerId,
 			tier,
 			next.modelSlug.trim(),
@@ -563,7 +535,7 @@ export function updateTierProviderCell(
 
 	// 2. Synchronize rules that carry this tier's routes
 	const newOptions = next
-		? buildThreadHostOptions(providerId, next.effort)
+		? buildThreadHostOptions(providers, providerId, next.effort)
 		: undefined;
 	const newRoute = next
 		? {
@@ -703,6 +675,7 @@ export function readTierFallbackRoutes(
 ): TierFallbackRoute[] {
 	const rule = policy.routing.rules.find((r) => r.name === tier);
 	if (!rule) return [];
+	const providers = effectiveProviders(policy);
 	const routes: TierFallbackRoute[] = [];
 	for (const [index, route] of rule.routes.entries()) {
 		if (route.tier && route.tier !== tier) continue;
@@ -721,7 +694,7 @@ export function readTierFallbackRoutes(
 				modelSlug: parsed?.modelSlug ?? route.model,
 				effort,
 				label: parsed
-					? `${formatProviderName(parsed.providerId)} · ${formatModelLabel(parsed.providerId, parsed.modelSlug)}`
+					? `${formatProviderName(parsed.providerId, providers)} · ${formatModelLabel(parsed.providerId, parsed.modelSlug)}`
 					: route.model,
 			});
 		} else {
@@ -732,8 +705,8 @@ export function readTierFallbackRoutes(
 				modelSlug: route.model ?? null,
 				effort: route.effort ?? null,
 				label: route.model
-					? `${formatProviderName(route.executor)} · ${route.model}`
-					: formatProviderName(route.executor),
+					? `${formatProviderName(route.executor, providers)} · ${route.model}`
+					: formatProviderName(route.executor, providers),
 			});
 		}
 	}
@@ -810,8 +783,14 @@ export function diffRunnerPolicies(
 	const lines: string[] = [];
 
 	// 1. Compare tier x provider cells
+	const providers = {
+		...effectiveProviders(previous),
+		...effectiveProviders(next),
+	};
 	const allProviders = new Set<string>(
-		KNOWN_PROVIDERS.filter((p) => p.kind === "thread-host").map((p) => p.id),
+		Object.entries(providers)
+			.filter(([, p]) => p.executor !== "tedi")
+			.map(([id]) => id),
 	);
 	for (const p of [previous, next]) {
 		for (const choice of p.routing.tools?.["thread-host"]?.menu ?? []) {
@@ -826,7 +805,7 @@ export function diffRunnerPolicies(
 	};
 
 	for (const providerId of allProviders) {
-		const name = formatProviderName(providerId);
+		const name = formatProviderName(providerId, providers);
 		for (const tier of ROUTING_TIERS) {
 			const before = readTierProviderCell(previous, providerId, tier);
 			const after = readTierProviderCell(next, providerId, tier);
@@ -844,6 +823,8 @@ export function diffRunnerPolicies(
 		}
 	}
 
+	lines.push(...diffRunnerProviders(previous, next));
+
 	// 2. Compare Clef settings
 	const prevDecide = previous.routing.decide ?? "clef";
 	const nextDecide = next.routing.decide ?? "clef";
@@ -858,11 +839,11 @@ export function diffRunnerPolicies(
 	const nextRunners = new Set(next.runners);
 	for (const r of nextRunners) {
 		if (!prevRunners.has(r))
-			lines.push(`Enabled runner: ${formatProviderName(r)}`);
+			lines.push(`Enabled runner: ${formatProviderName(r, providers)}`);
 	}
 	for (const r of prevRunners) {
 		if (!nextRunners.has(r))
-			lines.push(`Disabled runner: ${formatProviderName(r)}`);
+			lines.push(`Disabled runner: ${formatProviderName(r, providers)}`);
 	}
 
 	if (Boolean(previous.coordinated) !== Boolean(next.coordinated)) {
@@ -898,18 +879,18 @@ export function diffRunnerPolicies(
 		const title = workTitles?.get(pin.workItemId) || "Unknown Work Item";
 		if (!before) {
 			lines.push(
-				`Pinned ${title} to ${formatProviderName(pin.executor)} (${pin.model})`,
+				`Pinned ${title} to ${formatProviderName(pin.executor, providers)} (${pin.model})`,
 			);
 		} else if (before.model !== pin.model) {
 			lines.push(
-				`${title} pin on ${formatProviderName(pin.executor)}: ${before.model} → ${pin.model}`,
+				`${title} pin on ${formatProviderName(pin.executor, providers)}: ${before.model} → ${pin.model}`,
 			);
 		}
 	}
 	for (const [key, pin] of prevPins) {
 		if (!nextPins.has(key)) {
 			lines.push(
-				`Unpinned ${workTitles?.get(pin.workItemId) || "Unknown Work Item"} from ${formatProviderName(pin.executor)}`,
+				`Unpinned ${workTitles?.get(pin.workItemId) || "Unknown Work Item"} from ${formatProviderName(pin.executor, providers)}`,
 			);
 		}
 	}
@@ -929,6 +910,236 @@ export function diffRunnerPolicies(
 
 	if (lines.length === 0) {
 		lines.push("Policy settings updated.");
+	}
+	return lines;
+}
+
+/** Drivers an organization can add a provider for, as the Add provider dialog offers them. */
+export interface ProviderTemplate {
+	key: string;
+	label: string;
+	/** The provider id a new instance starts from. */
+	id: string;
+	provider: Omit<RunnerProvider, "name" | "models">;
+}
+
+const openCodeTemplate = (
+	key: string,
+	label: string,
+	namespace: string,
+	provider: Pick<RunnerProvider, "billing" | "priceList">,
+): ProviderTemplate => ({
+	key,
+	label,
+	id: `opencode/${namespace}`,
+	provider: { enabled: true, efforts: [], executor: "opencode", ...provider },
+});
+
+export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
+	{
+		key: "codex",
+		label: "Codex",
+		id: "codex",
+		provider: {
+			enabled: true,
+			billing: "ChatGPT plan",
+			efforts: ["low", "medium", "high", "xhigh"],
+			effortOption: "reasoningEffort",
+			executor: "codex",
+			vendor: "openai",
+			priceList: { provider: "openai", fallback: ["azure-openai"] },
+		},
+	},
+	{
+		key: "claude",
+		label: "Claude",
+		id: "claudeAgent",
+		provider: {
+			enabled: true,
+			billing: "Claude plan",
+			efforts: ["low", "medium", "high", "xhigh", "max"],
+			effortOption: "effort",
+			executor: "claude-code",
+			vendor: "anthropic",
+			priceList: { provider: "anthropic" },
+		},
+	},
+	openCodeTemplate(
+		"opencode-bedrock",
+		"OpenCode · Amazon Bedrock",
+		"amazon-bedrock",
+		{
+			billing: "AWS credits",
+			priceList: { provider: "aws-bedrock" },
+		},
+	),
+	openCodeTemplate("opencode-azure", "OpenCode · Azure", "azure", {
+		billing: "Azure credits",
+		priceList: { provider: "azure-openai", fallback: ["openai"] },
+	}),
+	openCodeTemplate("opencode-anthropic", "OpenCode · Anthropic", "anthropic", {
+		billing: "Anthropic API",
+		priceList: { provider: "anthropic" },
+	}),
+	openCodeTemplate("opencode-openai", "OpenCode · OpenAI", "openai", {
+		billing: "OpenAI API",
+		priceList: { provider: "openai", fallback: ["azure-openai"] },
+	}),
+	{
+		key: "devin",
+		label: "Devin",
+		id: "acpRegistry_devin",
+		provider: {
+			enabled: true,
+			billing: "Devin plan",
+			efforts: [],
+			executor: "devin",
+			vendor: "devin",
+		},
+	},
+	{
+		key: "antigravity",
+		label: "Antigravity",
+		id: "antigravity",
+		provider: {
+			enabled: true,
+			billing: "Google Gemini via Antigravity",
+			efforts: [],
+			executor: "antigravity",
+			vendor: "google",
+			priceList: { provider: "google", fallback: ["google-vertex"] },
+		},
+	},
+];
+
+function withProviders(
+	policy: OrganizationRunnerPolicy,
+	change: (providers: RunnerProviders) => void,
+): OrganizationRunnerPolicy {
+	const next: OrganizationRunnerPolicy = structuredClone(policy);
+	const providers = structuredClone(effectiveProviders(policy));
+	change(providers);
+	next.providers = providers;
+	return organizationRunnerPolicySchema.parse(next);
+}
+
+const slugOf = (text: string) =>
+	text
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-|-$/g, "");
+
+/** Add a provider from a driver template. A second instance of a driver gets its own id. */
+export function addProvider(
+	policy: OrganizationRunnerPolicy,
+	input: { templateKey: string; name: string; apiKeyRef?: string },
+): { policy: OrganizationRunnerPolicy; id: string } {
+	const template = PROVIDER_TEMPLATES.find((t) => t.key === input.templateKey);
+	if (!template) throw new Error("Choose a provider type.");
+	const name = input.name.trim();
+	if (!name) throw new Error("Name the provider.");
+	let id = template.id;
+	const result = withProviders(policy, (providers) => {
+		if (providers[id]) id = `${template.id}-${slugOf(name) || "2"}`;
+		if (providers[id])
+			throw new Error(`A provider with id ${id} already exists.`);
+		providers[id] = {
+			...template.provider,
+			name,
+			models: {},
+			...(input.apiKeyRef?.trim() ? { apiKeyRef: input.apiKeyRef.trim() } : {}),
+		};
+	});
+	return { policy: result, id };
+}
+
+export function setProviderEnabled(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	enabled: boolean,
+) {
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (provider) provider.enabled = enabled;
+	});
+}
+
+/** Show or hide one model; a model the policy did not list yet gets a row. */
+export function setModelHidden(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	slug: string,
+	hidden: boolean,
+) {
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (!provider) return;
+		const model = { ...provider.models[slug] };
+		if (hidden) model.hidden = true;
+		else delete model.hidden;
+		provider.models[slug] = model;
+	});
+}
+
+/** Set the good-at line Clef reads for one model. An empty line clears it. */
+export function setModelGoodAt(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	slug: string,
+	goodAt: string,
+) {
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (!provider) return;
+		const model = { ...provider.models[slug] };
+		const line = goodAt.trim();
+		if (line) model.goodAt = line;
+		else delete model.goodAt;
+		provider.models[slug] = model;
+	});
+}
+
+export function addCustomModel(
+	policy: OrganizationRunnerPolicy,
+	providerId: string,
+	slug: string,
+) {
+	const id = slug.trim();
+	if (!id || /\s/.test(id)) throw new Error("A model id has no spaces.");
+	return withProviders(policy, (providers) => {
+		const provider = providers[providerId];
+		if (provider && !provider.models[id]) provider.models[id] = {};
+	});
+}
+
+/** Plain lines for provider changes, for the revision note. */
+export function diffRunnerProviders(
+	previous: OrganizationRunnerPolicy,
+	next: OrganizationRunnerPolicy,
+): string[] {
+	const before = effectiveProviders(previous);
+	const after = effectiveProviders(next);
+	const lines: string[] = [];
+	for (const [id, provider] of Object.entries(after)) {
+		const was = before[id];
+		if (!was) {
+			lines.push(`Added provider ${provider.name}`);
+			continue;
+		}
+		if (was.enabled !== provider.enabled)
+			lines.push(
+				`${provider.name}: ${provider.enabled ? "turned on" : "turned off"}`,
+			);
+		for (const [slug, model] of Object.entries(provider.models)) {
+			const old = was.models[slug];
+			if (!old) lines.push(`${provider.name}: added model ${slug}`);
+			if (Boolean(old?.hidden) !== Boolean(model.hidden))
+				lines.push(
+					`${provider.name}: ${model.hidden ? "hid" : "showed"} ${slug}`,
+				);
+			if ((old?.goodAt ?? "") !== (model.goodAt ?? ""))
+				lines.push(`${provider.name}: changed what ${slug} is good at`);
+		}
 	}
 	return lines;
 }

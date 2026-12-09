@@ -45,6 +45,7 @@ import {
 	threadHostProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import {
 	RuntimeAppArtifactSchema,
@@ -10097,14 +10098,17 @@ export class LaneDispatcher {
 				skipped: selection.skipped,
 				executor,
 				configuredModel: selection.model ?? null,
-				route: offeredRouteIdentity({
-					tool: executor,
-					model: selection.model ?? null,
-					provider:
-						"providerCapacity" in selection
-							? selection.providerCapacity?.provider
-							: undefined,
-				}),
+				route: offeredRouteIdentity(
+					{
+						tool: executor,
+						model: selection.model ?? null,
+						provider:
+							"providerCapacity" in selection
+								? selection.providerCapacity?.provider
+								: undefined,
+					},
+					effectiveProviders(this.organizationPolicy?.policy),
+				),
 				difficulty: selection.difficulty,
 				...(selection.tier
 					? { tier: selection.tier, workKind: item.workKind }
@@ -10763,11 +10767,14 @@ export class LaneDispatcher {
 					thread.model,
 				);
 				receipt.routing.providerKey = providerKey;
-				receipt.routing.route = routeIdentity({
-					tool: executor,
-					model: `${thread.modelProvider}/${thread.model}`,
-					provider: providerKey,
-				});
+				receipt.routing.route = routeIdentity(
+					{
+						tool: executor,
+						model: `${thread.modelProvider}/${thread.model}`,
+						provider: providerKey,
+					},
+					effectiveProviders(this.organizationPolicy?.policy),
+				);
 			} else {
 				// A direct harness that serves many providers ("azure/gpt-6.2")
 				// keeps each provider's record apart, as the thread host does.

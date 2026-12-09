@@ -1,3 +1,6 @@
+import type { RunnerProviders } from "../schemas/runner-policy";
+import { providerFor, routeGoodAt } from "./runner-providers";
+
 /**
  * One route split into the harness that runs it, the provider that serves
  * the model, and the model itself. Thread-host "opencode/azure/gpt-6.2" is
@@ -14,41 +17,8 @@ const STALE_NOTE =
 	/\b(until|renews?|plan|quota|allowance|\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{4}-\d{2}-\d{2}|prefer)\b/i;
 
 /**
- * What each thread-host model family is good at. Thread-host routes share one
- * tool, so the tool's strengths text cannot tell them apart; the route's own
- * model and effort decide its line. The first matching entry wins. Bedrock
- * ids put a region and vendor before the family ("us.anthropic.claude-opus-5-5").
- */
-const THREAD_HOST_MODEL_FIT: { matches: RegExp; fit: string }[] = [
-	{
-		matches: /(^|[/.])claude-opus/,
-		fit: "hard or risky changes across several areas, design-heavy work, tricky debugging",
-	},
-	{
-		matches: /(^|[/.])claude-sonnet/,
-		fit: "general coding in one or two areas, tests, API handlers and screens",
-	},
-	{
-		matches: /(^|[/.])claude-haiku/,
-		fit: "small edits, wording, docs and simple read-only checks",
-	},
-	{
-		matches: /(^|[/.])claude-fable/,
-		fit: "large, long-running changes that need deep reasoning across the codebase",
-	},
-	{
-		matches: /(^|\/)azure\/gpt-6\.2-sol$/,
-		fit: "bounded fixes and general coding on Azure credits",
-	},
-	{
-		matches: /(^|\/)azure\/(gpt-6\.2-astra|gpt-6-luna)$/,
-		fit: "quick, small, low-risk edits and checks on Azure credits",
-	},
-];
-
-/**
  * One short, current "use when" line for a route: harness, model, effort and
- * what it is good at. Thread-host routes use their model family's line, or
+ * what it is good at. Thread-host routes use the policy's line for their model or its family, or
  * "general coding" for an unknown model. Other routes keep the first plain
  * clause of the tool's strengths, dropping dated or plan-status sentences.
  * An owner override wins.
@@ -56,6 +26,7 @@ const THREAD_HOST_MODEL_FIT: { matches: RegExp; fit: string }[] = [
 export function describeOfferedRoute(
 	route: { tool: string; model: string | null; effort: string | null },
 	strengths: string,
+	providers: RunnerProviders,
 	override?: string,
 ): string {
 	if (override) return override;
@@ -68,9 +39,7 @@ export function describeOfferedRoute(
 		.join(" ");
 	const gist =
 		route.tool === "thread-host"
-			? (THREAD_HOST_MODEL_FIT.find(({ matches }) =>
-					matches.test(route.model ?? ""),
-				)?.fit ?? "general coding")
+			? (routeGoodAt(providers, route) ?? "general coding")
 			: strengths
 					.replace(/\s+/g, " ")
 					.split(/(?<=[.!?;])\s+/)
@@ -82,26 +51,16 @@ export function describeOfferedRoute(
 		: line;
 }
 
-/** Providers fixed by a direct harness. */
-const HARNESS_PROVIDER: Record<string, string> = {
-	codex: "openai",
-	"claude-code": "anthropic",
-	devin: "devin",
-	antigravity: "google",
-	cursor: "cursor",
-	tedi: "tedix",
-};
-
 /**
- * Default thread-host provider instances: the provider they always use, or
- * null when their models carry the provider as a namespace ("azure/gpt-6.2").
+ * The provider name a default thread-host instance always serves ("openai"
+ * for "codex"), or null when its models carry the provider as a namespace
+ * ("azure/gpt-6.2"). Undefined for an instance the policy does not list.
  */
-const THREAD_HOST_INSTANCE_PROVIDER: Record<string, string | null> = {
-	codex: "openai",
-	claudeAgent: "anthropic",
-	cursor: "cursor",
-	opencode: null,
-};
+function instanceProvider(providers: RunnerProviders, instance: string) {
+	if (instance.includes("/")) return undefined;
+	const provider = providers[instance];
+	return provider && (provider.vendor ?? null);
+}
 
 /**
  * The quota and failure bucket of one thread-host route: its provider
@@ -131,11 +90,14 @@ export function routeModelName(model: string) {
  * provider, so a recorded model resolves the same way whatever the current
  * menu offers. The harness then stays "thread-host".
  */
-export function routeIdentity(route: {
-	tool: string | null;
-	model: string | null;
-	provider?: string | null;
-}): RouteIdentity {
+export function routeIdentity(
+	route: {
+		tool: string | null;
+		model: string | null;
+		provider?: string | null;
+	},
+	providers: RunnerProviders,
+): RouteIdentity {
 	const tool = route.tool ?? "unknown";
 	const model = route.model;
 	if (tool !== "thread-host") {
@@ -146,7 +108,7 @@ export function routeIdentity(route: {
 			provider:
 				(model && slash > 0 ? model.slice(0, slash) : null) ??
 				route.provider ??
-				HARNESS_PROVIDER[tool] ??
+				providerFor(providers, tool)?.provider.vendor ??
 				null,
 			model: model ? routeModelName(model) : null,
 		};
@@ -158,7 +120,7 @@ export function routeIdentity(route: {
 			provider: route.provider?.includes("/")
 				? route.provider.slice(route.provider.indexOf("/") + 1)
 				: instanceHint
-					? (THREAD_HOST_INSTANCE_PROVIDER[instanceHint] ?? instanceHint)
+					? (instanceProvider(providers, instanceHint) ?? instanceHint)
 					: null,
 			model: null,
 		};
@@ -168,7 +130,7 @@ export function routeIdentity(route: {
 	if (slash > 0 && slash < model.length - 1) {
 		const head = model.slice(0, slash);
 		const rest = model.slice(slash + 1);
-		const defaultProvider = THREAD_HOST_INSTANCE_PROVIDER[head];
+		const defaultProvider = instanceProvider(providers, head);
 		if (
 			instanceHint
 				? head === instanceHint
@@ -187,7 +149,7 @@ export function routeIdentity(route: {
 			namespace > 0
 				? slug.slice(0, namespace)
 				: instance
-					? (THREAD_HOST_INSTANCE_PROVIDER[instance] ?? instance)
+					? (instanceProvider(providers, instance) ?? instance)
 					: null,
 		model: routeModelName(slug),
 	};
@@ -198,16 +160,20 @@ export function routeIdentity(route: {
  * instance first ("codex-team/gpt-6.2"), so a missing provider key comes
  * from that prefix.
  */
-export function offeredRouteIdentity(route: {
-	tool: string | null;
-	model: string | null;
-	provider?: string | null;
-}): RouteIdentity {
+export function offeredRouteIdentity(
+	route: {
+		tool: string | null;
+		model: string | null;
+		provider?: string | null;
+	},
+	providers: RunnerProviders,
+): RouteIdentity {
 	const slash = route.model?.indexOf("/") ?? -1;
 	return routeIdentity(
 		route.tool === "thread-host" && !route.provider && slash > 0
 			? { ...route, provider: route.model!.slice(0, slash) }
 			: route,
+		providers,
 	);
 }
 

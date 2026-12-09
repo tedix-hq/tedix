@@ -5,6 +5,7 @@ import {
 	routeIdentity,
 	threadHostRouteRecorded,
 } from "./routing-route";
+import type { RunnerProviders } from "../schemas/runner-policy";
 import type {
 	RoutingScoreSchema,
 	ScoredRoutingChoiceSchema,
@@ -97,15 +98,20 @@ export function pickRoute(input: {
 	/** Results on this kind of Work. */
 	outcomes: readonly ScoringOutcome[];
 	profile?: RoutingProfile;
+	/** The organization's providers, which say how a route's provider is named. */
+	providers: RunnerProviders;
 }): RoutingScore {
 	const profile = input.profile ?? DEFAULT_ROUTING_PROFILE;
 	const identities = new Map<object, RouteIdentity>(
-		input.choices.map((choice) => [choice, offeredRouteIdentity(choice)]),
+		input.choices.map((choice) => [
+			choice,
+			offeredRouteIdentity(choice, input.providers),
+		]),
 	);
 	const identityOf = (settings: RouteSettings) => {
 		let identity = identities.get(settings);
 		if (!identity) {
-			identity = routeIdentity(settings);
+			identity = routeIdentity(settings, input.providers);
 			identities.set(settings, identity);
 		}
 		return identity;

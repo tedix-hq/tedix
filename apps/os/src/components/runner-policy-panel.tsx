@@ -22,6 +22,7 @@ import type {
 	RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { localExecutors } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { useContext, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -720,8 +721,7 @@ function ProvidersSection({
 												disabled={busy}
 												onCheckedChange={(checked) =>
 													onToggleDirect(
-														providerDescriptor(provider.id).directExecutor ??
-															"tedi",
+														provider.directExecutor ?? "tedi",
 														checked === true,
 													)
 												}
@@ -908,7 +908,9 @@ function CellEditorDialog({
 	const cell = provider
 		? readTierProviderCell(policy, provider.id, tier)
 		: null;
-	const desc = provider ? providerDescriptor(provider.id) : null;
+	const desc = provider
+		? providerDescriptor(effectiveProviders(policy), provider.id)
+		: null;
 
 	const [selectedKey, setSelectedKey] = useState<string>("");
 	const [modelSelection, setModelSelection] = useState<string>("");

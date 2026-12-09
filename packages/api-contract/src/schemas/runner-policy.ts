@@ -666,6 +666,56 @@ export type OrganizationOpencodeSetup = z.infer<
 	typeof organizationOpencodeSetupSchema
 >;
 
+const providerEffortSchema = z.enum(["low", "medium", "high", "xhigh", "max"]);
+
+/** One model a provider offers. Models the policy does not list are still offered. */
+export const runnerProviderModelSchema = z.strictObject({
+	name: z.string().trim().min(1).max(120).optional(),
+	/** What this model is good at, in the line Clef reads. */
+	goodAt: z.string().trim().min(1).max(160).optional(),
+	hidden: z.boolean().optional(),
+});
+export type RunnerProviderModel = z.infer<typeof runnerProviderModelSchema>;
+
+/**
+ * One coding provider instance ("codex", "claudeAgent", "opencode/azure").
+ * Secrets are vault references only, never keys.
+ */
+export const runnerProviderSchema = z.strictObject({
+	name: z.string().trim().min(1).max(80),
+	enabled: z.boolean(),
+	/** How this provider is paid for, in plain words. */
+	billing: z.string().trim().min(1).max(200),
+	/** Effort levels the provider accepts, strongest last. Empty means none. */
+	efforts: z.array(providerEffortSchema).max(5),
+	/** The direct runner that drives this provider, when it has one. */
+	executor: executorSchema.optional(),
+	/** The option that carries this provider's effort in a thread-host route. */
+	effortOption: z.enum(["reasoningEffort", "effort"]).optional(),
+	/** Name its routes report ("openai"). Omit when models carry the provider ("azure/gpt-6.2"). */
+	vendor: z.string().trim().min(1).max(80).optional(),
+	/** Which price list its runs use, and the AWS or gateway account that owns it. */
+	priceList: z
+		.strictObject({
+			provider: z.string().trim().min(1).max(80),
+			account: z.string().trim().min(1).max(80).optional(),
+			/** Price lists tried after the first when it has no rate for the model. */
+			fallback: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+		})
+		.optional(),
+	/** Default good-at line by model family, e.g. "opus" for every Opus model. */
+	families: z
+		.record(z.string().trim().min(1).max(80), z.string().trim().min(1).max(160))
+		.optional(),
+	models: z.record(
+		z.string().trim().min(1).max(200),
+		runnerProviderModelSchema,
+	),
+	apiKeyRef: vaultSecretReferenceSchema.optional(),
+});
+export type RunnerProvider = z.infer<typeof runnerProviderSchema>;
+export type RunnerProviders = Record<string, RunnerProvider>;
+
 export const runnerExecutorSchema = z.union([
 	executorSchema,
 	z.literal("any-local"),
@@ -741,6 +791,10 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	rules: z.string().trim().min(1).max(120).optional(),
 	/** Non-secret OpenCode provider catalog and vault secret references synced onto connected machines. */
 	opencodeSetup: organizationOpencodeSetupSchema.optional(),
+	/** Coding providers and their models, keyed by provider instance id. */
+	providers: z
+		.record(z.string().trim().min(1).max(80), runnerProviderSchema)
+		.optional(),
 });
 export type OrganizationRunnerPolicy = z.infer<
 	typeof organizationRunnerPolicySchema
@@ -762,7 +816,137 @@ const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["rout
 		{ executor: "claude-code", effort: "high" },
 	];
 
+const claudeFamilies = {
+	opus: "hard or risky changes across several areas, design-heavy work, tricky debugging",
+	sonnet: "general coding in one or two areas, tests, API handlers and screens",
+	haiku: "small edits, wording, docs and simple read-only checks",
+	fable:
+		"large, long-running changes that need deep reasoning across the codebase",
+};
+
+const opencodeNamespace = (
+	name: string,
+	priceList: RunnerProvider["priceList"],
+	extra: Partial<RunnerProvider> = {},
+): RunnerProvider => ({
+	name,
+	enabled: true,
+	billing: "Azure startup credits",
+	efforts: [],
+	executor: "opencode",
+	priceList,
+	models: {},
+	...extra,
+});
+
+/** Coding providers every organization starts with; its own policy edits them. */
+const platformProviders: RunnerProviders = {
+	codex: {
+		name: "Codex",
+		enabled: true,
+		billing: "ChatGPT Pro plan (weekly allowance)",
+		efforts: ["low", "medium", "high", "xhigh"],
+		effortOption: "reasoningEffort",
+		executor: "codex",
+		vendor: "openai",
+		priceList: { provider: "openai", fallback: ["azure-openai"] },
+		models: {},
+	},
+	claudeAgent: {
+		name: "Claude",
+		enabled: true,
+		billing: "Claude plan (weekly allowance)",
+		efforts: ["low", "medium", "high", "xhigh", "max"],
+		effortOption: "effort",
+		executor: "claude-code",
+		vendor: "anthropic",
+		priceList: { provider: "anthropic" },
+		families: claudeFamilies,
+		models: {},
+	},
+	opencode: {
+		name: "OpenCode",
+		enabled: true,
+		billing: "Azure startup credits",
+		efforts: [],
+		executor: "opencode",
+		priceList: {
+			provider: "openai",
+			fallback: ["azure-openai", "anthropic", "google"],
+		},
+		families: claudeFamilies,
+		models: {},
+	},
+	"opencode/azure": opencodeNamespace("OpenCode on Azure", {
+		provider: "azure-openai",
+		fallback: ["openai"],
+	}),
+	"opencode/amazon-bedrock": opencodeNamespace(
+		"OpenCode on Amazon Bedrock",
+		{ provider: "aws-bedrock" },
+		{ billing: "AWS startup credits", families: claudeFamilies },
+	),
+	"opencode/anthropic": opencodeNamespace(
+		"OpenCode on Anthropic",
+		{ provider: "anthropic" },
+		{ billing: "Anthropic API", families: claudeFamilies },
+	),
+	"opencode/google-vertex": opencodeNamespace(
+		"OpenCode on Google Vertex",
+		{ provider: "google-vertex", fallback: ["google"] },
+		{ billing: "Google Cloud credits" },
+	),
+	"opencode/google": opencodeNamespace(
+		"OpenCode on Google",
+		{ provider: "google-vertex", fallback: ["google"] },
+		{ billing: "Google Gemini API" },
+	),
+	"opencode/openai": opencodeNamespace(
+		"OpenCode on OpenAI",
+		{ provider: "openai", fallback: ["azure-openai"] },
+		{ billing: "OpenAI API" },
+	),
+	antigravity: {
+		name: "Antigravity",
+		enabled: true,
+		billing: "Google Gemini via Antigravity",
+		efforts: [],
+		executor: "antigravity",
+		vendor: "google",
+		priceList: { provider: "google", fallback: ["google-vertex"] },
+		models: {},
+	},
+	acpRegistry_devin: {
+		name: "Devin",
+		enabled: true,
+		billing: "Devin Max plan (weekly allowance)",
+		efforts: [],
+		executor: "devin",
+		vendor: "devin",
+		models: {},
+	},
+	cursor: {
+		name: "Cursor",
+		enabled: true,
+		billing: "Cursor plan",
+		efforts: [],
+		executor: "cursor",
+		vendor: "cursor",
+		models: {},
+	},
+	tedi: {
+		name: "Tedi",
+		enabled: true,
+		billing: "Included with Tedix",
+		efforts: [],
+		executor: "tedi",
+		vendor: "tedix",
+		models: {},
+	},
+};
+
 export const platformRunnerPolicy: OrganizationRunnerPolicy = {
+	providers: platformProviders,
 	runners: ["any-local", ...localExecutors],
 	routing: {
 		version: 1,
@@ -862,3 +1046,6 @@ export const setRunnerPolicyInputSchema = z.strictObject({
 	policy: organizationRunnerPolicySchema,
 	reason: z.string().trim().min(1).max(300).optional(),
 });
+
+/** The Settings page where an organization manages its coding providers and models. */
+export const CODING_MODELS_ENTRY = "tedix:app/coding-models";

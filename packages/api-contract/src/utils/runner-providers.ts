@@ -1,0 +1,151 @@
+import {
+	platformRunnerPolicy,
+	type OrganizationRunnerPolicy,
+	type RunnerProvider,
+	type RunnerProviders,
+} from "../schemas/runner-policy";
+
+/** The policy's providers; a policy that lists none inherits the platform's. */
+export function effectiveProviders(
+	policy: Pick<OrganizationRunnerPolicy, "providers"> | null | undefined,
+): RunnerProviders {
+	return policy?.providers ?? platformRunnerPolicy.providers ?? {};
+}
+
+/**
+ * A provider by instance id ("codex", "opencode/azure"). An OpenCode
+ * namespace alone ("azure") and a direct runner id ("claude-code") also find
+ * their provider.
+ */
+export function providerFor(
+	providers: RunnerProviders,
+	id: string | null | undefined,
+): { id: string; provider: RunnerProvider } | null {
+	if (!id) return null;
+	for (const key of [id, `opencode/${id}`]) {
+		const provider = providers[key];
+		if (provider) return { id: key, provider };
+	}
+	const entry = Object.entries(providers).find(([, p]) => p.executor === id);
+	return entry ? { id: entry[0], provider: entry[1] } : null;
+}
+
+/**
+ * The provider that serves a route's model, with the model slug the provider
+ * lists it under. A thread-host model starts with its provider instance
+ * ("opencode/azure/gpt-6.2-sol"); the longest listed instance wins. A direct
+ * runner's model is already the slug.
+ */
+export function routeProvider(
+	providers: RunnerProviders,
+	route: { tool: string; model: string | null },
+): { id: string; provider: RunnerProvider; slug: string | null } | null {
+	if (route.tool !== "thread-host") {
+		const found = providerFor(providers, route.tool);
+		return found && { ...found, slug: route.model };
+	}
+	if (!route.model) return null;
+	let best: { id: string; provider: RunnerProvider; slug: string } | null =
+		null;
+	for (const [id, provider] of Object.entries(providers)) {
+		if (
+			route.model.startsWith(`${id}/`) &&
+			route.model.length > id.length + 1 &&
+			(!best || id.length > best.id.length)
+		)
+			best = { id, provider, slug: route.model.slice(id.length + 1) };
+	}
+	return best;
+}
+
+const escapeRegExp = (text: string) =>
+	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * What the model is good at: its own line, else its family's line on the
+ * provider. A family key matches as a whole word of the id, so
+ * "opus" reads "claude-opus-5-5" and "us.anthropic.claude-opus-5-5".
+ */
+export function modelGoodAt(provider: RunnerProvider, slug: string) {
+	const own = provider.models[slug]?.goodAt;
+	if (own) return own;
+	for (const [family, line] of Object.entries(provider.families ?? {}))
+		if (
+			new RegExp(`(^|[^a-z0-9])${escapeRegExp(family)}([^a-z0-9]|$)`).test(slug)
+		)
+			return line;
+}
+
+/**
+ * Whether Clef may be offered this route. A disabled provider and a hidden
+ * model are never offered; a model the policy does not list still is.
+ */
+export function routeOffered(
+	providers: RunnerProviders,
+	route: { tool: string; model: string | null },
+) {
+	const match = routeProvider(providers, route);
+	if (!match) return true;
+	if (!match.provider.enabled) return false;
+	return !(match.slug && match.provider.models[match.slug]?.hidden);
+}
+
+/** The good-at line for a thread-host route, or undefined for an unlisted model. */
+export function routeGoodAt(
+	providers: RunnerProviders,
+	route: { tool: string; model: string | null },
+) {
+	const match = routeProvider(providers, route);
+	return match?.slug ? modelGoodAt(match.provider, match.slug) : undefined;
+}
+
+/**
+ * Price lists to try for a run, first choice first. `provider` is the name
+ * the run reported ("codex", "azure", "opencode"); `model` may carry an
+ * OpenCode namespace ("azure/gpt-6.2"). A provider with no price list gets
+ * only its own name.
+ */
+export function priceListCandidates(
+	providers: RunnerProviders,
+	provider: string,
+	model?: string | null,
+) {
+	const name = provider.trim();
+	const rawModel = (model ?? "").trim();
+	const bare = rawModel.startsWith("opencode/")
+		? rawModel.slice("opencode/".length)
+		: rawModel;
+	const namespace = bare.includes("/")
+		? bare.slice(0, bare.indexOf("/"))
+		: null;
+	// An OpenCode run is priced by the namespace of its model when listed.
+	const found =
+		(name === "opencode" &&
+			namespace &&
+			providerFor(providers, `opencode/${namespace}`)) ||
+		providerFor(providers, name) ||
+		(() => {
+			const entry = Object.entries(providers).find(
+				([, p]) => p.priceList?.provider === name,
+			);
+			return entry ? { id: entry[0], provider: entry[1] } : null;
+		})();
+	const list = found?.provider.priceList;
+	return [
+		...new Set(
+			[name, list?.provider, ...(list?.fallback ?? [])].filter(
+				(id): id is string => Boolean(id),
+			),
+		),
+	];
+}
+
+/** The account that owns a provider's price list, when the policy names one. */
+export function priceListAccount(
+	providers: RunnerProviders,
+	priceListProvider: string,
+) {
+	return Object.values(providers).find(
+		(p) => p.priceList?.provider === priceListProvider && p.priceList.account,
+	)?.priceList?.account;
+}

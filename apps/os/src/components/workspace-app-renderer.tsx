@@ -18,6 +18,7 @@ import {
 	RunnerSupervisorConfigSchema,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { ROUTING_MODE_ENTRY } from "@tedix/api-contract/schemas/routing-mode";
+import { CODING_MODELS_ENTRY } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	WORK_DISPATCH_ENTRY,
 	WorkDispatchConfigSchema,
@@ -178,6 +179,11 @@ const RunnerSupervisorApp = lazy(() =>
 	})),
 );
 
+const CodingModelsApp = lazy(() =>
+	import("./coding-models-app").then((m) => ({
+		default: m.CodingModelsApp,
+	})),
+);
 const RoutingModeApp = lazy(() =>
 	import("./routing-mode-app").then((m) => ({
 		default: m.RoutingModeApp,
@@ -301,6 +307,7 @@ function InstalledApp({
 			<OrganizationDomainApp organizationId={manifest.config.organizationId} />
 		);
 	if (entry === ROUTING_MODE_ENTRY) return <RoutingModeApp />;
+	if (entry === CODING_MODELS_ENTRY) return <CodingModelsApp />;
 	if (entry === RUNNER_SUPERVISOR_ENTRY) {
 		const config = RunnerSupervisorConfigSchema.safeParse(manifest.config);
 		if (config.success)

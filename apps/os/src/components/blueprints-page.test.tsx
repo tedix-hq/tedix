@@ -311,9 +311,9 @@ function fieldByLabel(
 		node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement
 			? node
 			: node?.querySelector("input, textarea");
-	if (
-		!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
-	) {
+	if (!(
+		field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+	)) {
 		throw new Error(`field not found: ${label}`);
 	}
 	return field;

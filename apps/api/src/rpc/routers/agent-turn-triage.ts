@@ -118,6 +118,7 @@ import {
 	routeLabel,
 } from "@tedix/api-contract/utils/routing-score";
 import { describeOfferedRoute } from "@tedix/api-contract/utils/routing-route";
+import { routeOffered } from "@tedix/api-contract/utils/runner-providers";
 import {
 	resolveRoutingModeFor,
 	resolveRoutingProfileFor,
@@ -133,6 +134,7 @@ import type {
 import { runnerChoiceEffort } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	priceLaneTelemetryUsage,
+	readOrganizationProviders,
 	resolveOrganizationAttemptPricing,
 	subscriptionAttemptUnitCostUsd,
 } from "../../services/lane-telemetry";
@@ -848,10 +850,19 @@ async function decideTool(
 		workKind: input.workKind as WorkItemKind | undefined,
 		checks: workIsCheck === null ? undefined : workIsCheck ? "only" : "exclude",
 	});
+	const providers = await readOrganizationProviders(context, organizationId);
 	const choices = new Map(
 		await Promise.all(
 			input.tools.flatMap((tool) =>
 				(tool.menu ?? [undefined]).flatMap((settings, index) => {
+					// A disabled provider or hidden model is never offered.
+					if (
+						!routeOffered(providers, {
+							tool: tool.executor,
+							model: settings?.model ?? null,
+						})
+					)
+						return [];
 					const capacity = tool.load?.providerCapacity?.[index];
 					if (capacity?.backoffUntil && Date.parse(capacity.backoffUntil) > now)
 						return [];
@@ -969,6 +980,7 @@ async function decideTool(
 		choices: choiceEntries,
 		outcomes,
 		profile,
+		providers,
 	});
 	const decider = askingJev ? "Jev" : "Clef";
 	let model: string = askingJev ? JEV_PICK_MODEL : MEASURED_PICK_MODEL;
@@ -1126,6 +1138,7 @@ async function decideTool(
 						describeOfferedRoute(
 							choice,
 							choices.get(choice.key)!.tool.strengths,
+							providers,
 							profile.routeDescriptions?.[choice.key],
 						),
 					];

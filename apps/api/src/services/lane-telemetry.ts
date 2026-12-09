@@ -1,3 +1,8 @@
+import {
+	effectiveProviders,
+	priceListAccount,
+	priceListCandidates,
+} from "@tedix/api-contract/utils/runner-providers";
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
@@ -38,6 +43,30 @@ function rateAuthorityDb(context: BaseContext) {
 		}
 	}
 	return resolveFleetAuthorityDb(context.env);
+}
+
+/**
+ * The organization's coding providers and their price lists. A store that
+ * cannot be read falls back to the platform's providers so telemetry and
+ * settlement keep pricing.
+ */
+export async function readOrganizationProviders(
+	context: BaseContext,
+	organizationId: string | null | undefined,
+) {
+	if (organizationId && context.db && !isD1CoreStore(context.env)) {
+		try {
+			const [current] = await listRunnerPolicyRevisions(
+				context.db,
+				organizationId,
+				1,
+			);
+			return effectiveProviders(current?.policy);
+		} catch {
+			// Unreachable policy store must not block telemetry or settlement.
+		}
+	}
+	return effectiveProviders(null);
 }
 
 export async function readOrganizationAttemptPricing(
@@ -209,47 +238,6 @@ export function providerFromRunnerModel(model: string | null | undefined) {
 	return segment && KNOWN_MODEL_PROVIDER_IDS.has(segment) ? segment : null;
 }
 
-export function candidateRateProviders(
-	provider: string,
-	model?: string | null,
-): string[] {
-	const trimmed = provider.trim();
-	const rawModel = (model ?? "").trim();
-	const withoutThreadHost = rawModel.startsWith("opencode/")
-		? rawModel.slice("opencode/".length)
-		: rawModel;
-	const candidates: string[] = [trimmed];
-	if (trimmed === "codex" || trimmed === "openai")
-		candidates.push("openai", "azure-openai");
-	else if (trimmed === "azure" || trimmed === "azure-openai")
-		candidates.push("azure-openai", "openai");
-	else if (trimmed === "claudeAgent" || trimmed === "claude-code")
-		candidates.push("anthropic");
-	else if (trimmed === "antigravity")
-		candidates.push("google", "google-vertex");
-	else if (trimmed === "amazon-bedrock") candidates.push("aws-bedrock");
-	else if (trimmed === "opencode") {
-		if (
-			withoutThreadHost.startsWith("azure/") ||
-			withoutThreadHost.startsWith("azure-openai/")
-		)
-			candidates.push("azure-openai", "openai");
-		else if (withoutThreadHost.startsWith("anthropic/"))
-			candidates.push("anthropic");
-		else if (
-			withoutThreadHost.startsWith("google-vertex/") ||
-			withoutThreadHost.startsWith("google/")
-		)
-			candidates.push("google-vertex", "google");
-		else if (withoutThreadHost.startsWith("openai/"))
-			candidates.push("openai", "azure-openai");
-		else if (withoutThreadHost.startsWith("amazon-bedrock/"))
-			candidates.push("aws-bedrock");
-		else candidates.push("openai", "azure-openai", "anthropic", "google");
-	}
-	return [...new Set(candidates.filter(Boolean))];
-}
-
 export async function priceLaneTelemetryUsage(
 	context: BaseContext,
 	params: {
@@ -299,7 +287,12 @@ export async function priceLaneTelemetryUsage(
 		return unknown;
 	try {
 		const db = rateAuthorityDb(context);
-		for (const providerCandidate of candidateRateProviders(
+		const providers = await readOrganizationProviders(
+			context,
+			params.organizationId,
+		);
+		for (const providerCandidate of priceListCandidates(
+			providers,
 			telemetry.provider,
 			telemetry.model,
 		)) {
@@ -314,12 +307,14 @@ export async function priceLaneTelemetryUsage(
 				: selectScopedProviderModelRates(rawRates, {
 						organizationId: params.organizationId,
 						provider: providerCandidate,
-						// Bedrock rates are scoped to the AWS account that pays for them.
+						// A price list's account comes from the policy; Bedrock rates are
+						// otherwise scoped to the AWS account that pays for them.
 						accountId:
-							providerCandidate === "aws-bedrock"
+							priceListAccount(providers, providerCandidate) ??
+							(providerCandidate === "aws-bedrock"
 								? context.env?.AWS_BEDROCK_ACCOUNT_ID
 								: (context.env?.AI_GATEWAY_ACCOUNT_ID ??
-									context.env?.CF_ACCOUNT_ID),
+									context.env?.CF_ACCOUNT_ID)),
 					});
 			const priced = estimateLaneUsage(telemetry, rates, {
 				allowBaseTierFallback: params.allowBaseTierFallback,

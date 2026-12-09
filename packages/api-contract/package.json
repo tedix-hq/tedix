@@ -9,6 +9,7 @@
 		"./utils/desktop-shell": "./src/utils/desktop-shell.ts",
 		"./utils/os-app-starter": "./src/utils/os-app-starter.ts",
 		"./utils/runner-problem": "./src/utils/runner-problem.ts",
+		"./utils/runner-providers": "./src/utils/runner-providers.ts",
 		"./utils/agent-memory": "./src/utils/agent-memory.ts",
 		"./utils/work-attempt-run": "./src/utils/work-attempt-run.ts",
 		"./utils/capability-match": "./src/utils/capability-match.ts",

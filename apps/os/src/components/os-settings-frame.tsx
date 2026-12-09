@@ -115,6 +115,7 @@ export function settingsGroups({
 			items: [
 				settingsItem("workspace", Buildings),
 				settingsItem("routing", Path),
+				settingsItem("models", Path),
 				...admin(
 					pageItem("/admin", Gauge),
 					pageItem("/admin/organization", Buildings),
