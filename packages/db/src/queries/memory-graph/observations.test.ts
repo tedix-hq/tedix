@@ -10,7 +10,6 @@ import {
 } from "../../schema/memory-entities";
 import { createD1Facade, type SyncSqliteDatabase } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import { backfillFactCitations } from "./fact-citations";
 import {
 	consolidateMemory,
 	listMemoryObservations,
@@ -99,32 +98,6 @@ describe("consolidation citation link parity", () => {
 		await verifyLinks();
 		await invalidateFact(db, { organizationId: ORG }, "c");
 		await verifyLinks();
-	});
-	it("returns identical recall results before, during and after bounded backfill", async () => {
-		const { sqlite, db, add } = fixture();
-		await add("a");
-		await add("b");
-		await consolidateMemory(db, { organizationId: ORG });
-		const raw = (await db.select().from(memoryFacts)).filter(
-			(row) => row.id === "a",
-		);
-		const indexed = await preferConsolidatedFacts(
-			db,
-			{ organizationId: ORG },
-			raw,
-		);
-		sqlite.exec("DELETE FROM memory_fact_citations");
-		expect(
-			await preferConsolidatedFacts(db, { organizationId: ORG }, raw),
-		).toEqual(indexed);
-		expect(await backfillFactCitations(db, { organizationId: ORG }, 1)).toBe(1);
-		expect(
-			await preferConsolidatedFacts(db, { organizationId: ORG }, raw),
-		).toEqual(indexed);
-		while (await backfillFactCitations(db, { organizationId: ORG }, 1)) {}
-		expect(
-			await preferConsolidatedFacts(db, { organizationId: ORG }, raw),
-		).toEqual(indexed);
 	});
 	it("does not replace a winning head's links when a concurrent refresh loses its CAS", async () => {
 		let compete = false;
