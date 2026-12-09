@@ -109,8 +109,13 @@ To reuse a workspace, choose **Workspace actions → Save as blueprint** and
 name the draft. Agents use `save_workspace_as_blueprint` with `workspaceId`
 and `name` (API: `osWorkspaces.blueprints.saveWorkspace`). This captures active
 apps at their committed revisions, including runtime source files, manifests,
-resource-slot shapes and the workspace's pinned blueprint requirements. It
-excludes app storage, documents and chats. Publish the draft in **Blueprints**
+resource-slot shapes and the workspace's pinned blueprint requirements. A
+sheet an app reads is saved with its current columns, so each installation
+starts with the same header, even in another organization. Its rows stay
+behind unless you list the sheet's slot in `seedSheetSlots`, for example a
+Setup sheet of public starter values. A sheet built from connected or private
+sources cannot be seeded. It excludes app storage, other documents and chats.
+Publish the draft in **Blueprints**
 when it is ready; each installation creates fresh apps with independent storage
 and asks for new resource selections. Uncommitted drafts are not captured.
 

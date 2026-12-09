@@ -473,4 +473,147 @@ describe("editor gadget attach on create", () => {
 			resource!.providerResourceId,
 		);
 	});
+
+	it("carries sheet columns to another organization and rows only for seeded slots", async () => {
+		const c = clients();
+		const { workspace } = await c.org1.workspaces.create({ name: "Review" });
+		const sheet = async (
+			title: string,
+			columns: string[],
+			rows: (string | null)[][],
+		) => {
+			const made = await c.org1.outputs.create({
+				workspaceId: workspace.id,
+				kind: "sheet",
+				title,
+			});
+			await c.org1.outputs.revise({
+				outputId: made.output.id,
+				expectedRevisionId: made.revision.id,
+				content: { kind: "sheet", columns, rows },
+			});
+			return made.output.id;
+		};
+		const setup = [["Source", "r/example"]];
+		const cards = [
+			["post-a", "Help request", ""],
+			["post-b", "Help request", "decision-a"],
+			[null, null, null],
+		];
+		await sheet("Setup", ["Key", "Value"], setup);
+		await sheet("Cards", ["Card key", "Label", "Learned from"], cards);
+		await sheet(
+			"History",
+			["Decision", "Card key"],
+			[["decision-a", "post-a"]],
+		);
+		// A sheet built from another resource stays this workspace's data.
+		const [source] = (
+			await c.org1.resources.list({ workspaceId: workspace.id })
+		).items;
+		const db = createDbQueryClient(c.env.DB);
+		const derived = await seedOutputWithoutEditor(
+			db,
+			workspace.id,
+			"sheet",
+			JSON.stringify({
+				version: 1,
+				sources: [
+					{
+						workspaceResourceId: source!.id,
+						workspaceId: workspace.id,
+						providerId: source!.providerId,
+						resourceType: source!.resourceType,
+						providerResourceId: source!.providerResourceId,
+						connectionScope: "tenant",
+						requiredScopes: [],
+						operations: ["outputs.read"],
+					},
+				],
+			}),
+		);
+		await c.org1.gadgets.installOutputEditor({
+			workspaceId: workspace.id,
+			outputId: derived.output.id,
+			kind: "sheet",
+		});
+		const resources = (
+			await c.org1.resources.list({ workspaceId: workspace.id })
+		).items;
+		const slotOf = (title: string) =>
+			resources.find((resource) => resource.name === title)!.slot!;
+		const { gadget } = await c.org1.gadgets.create({
+			workspaceId: workspace.id,
+			name: "Review app",
+		});
+		await c.org1.gadgets.revise({
+			workspaceId: workspace.id,
+			gadgetId: gadget.id,
+			manifest: {
+				entry: "tedix:runtime/v1",
+				config: { version: 1 },
+				capabilities: [],
+				resourceGrants: resources.map(({ slot }) => ({
+					slot: slot!,
+					operations: ["outputs.read"],
+				})),
+			},
+			files: {
+				"server.js":
+					"import { DurableObject } from 'cloudflare:workers'; export class App extends DurableObject {}",
+				"client.js": "document.body.textContent = 'Review';",
+			},
+		});
+		await expect(
+			c.org1.blueprints.saveWorkspace({
+				workspaceId: workspace.id,
+				name: "Leaky kit",
+				seedSheetSlots: [slotOf("Keep")],
+			}),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("private sources"),
+		});
+		const saved = await c.org1.blueprints.saveWorkspace({
+			workspaceId: workspace.id,
+			name: "Review kit",
+			seedSheetSlots: [slotOf("Setup"), slotOf("Cards")],
+		});
+		await c.org1.blueprints.publish({ blueprintId: saved.blueprint.id });
+		const { export: envelope } = await c.org1.blueprints.export({
+			blueprintId: saved.blueprint.id,
+		});
+		const imported = await c.org2.blueprints.import({ export: envelope });
+		await c.org2.blueprints.publish({ blueprintId: imported.blueprint.id });
+		const made = await c.org2.blueprints.instantiate({
+			blueprintId: imported.blueprint.id,
+			workspaceName: "Review copy",
+		});
+		const copied = async (title: string) => {
+			const resource = made.resources.find(
+				({ slot }) => slot === slotOf(title),
+			);
+			const output = await c.org2.outputs.get({
+				outputId: resource!.providerResourceId,
+			});
+			const { columns, rows } = output.currentRevision.content as {
+				columns: string[];
+				rows: unknown[][];
+			};
+			return { columns, rows };
+		};
+		expect(await copied("Setup")).toEqual({
+			columns: ["Key", "Value"],
+			rows: setup,
+		});
+		expect(await copied("Cards")).toEqual({
+			columns: ["Card key", "Label", "Learned from"],
+			rows: cards.slice(0, 2),
+		});
+		expect(await copied("History")).toEqual({
+			columns: ["Decision", "Card key"],
+			rows: [],
+		});
+		expect((await copied("Keep")).rows).toEqual([]);
+	});
 });

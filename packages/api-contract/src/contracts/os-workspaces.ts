@@ -2612,12 +2612,19 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/save-blueprint",
 					summary: "Save a workspace as a blueprint",
 					description:
-						"Snapshots active apps at their current committed revisions, including runtime files, manifests and unbound resource-slot requirements. Each skill linked to the workspace is carried as source (SKILL.md and files at its current revision) so another organization can install it, and the steward gets a tedi template: the steward inherited from the workspace's source blueprint, otherwise the tedi that owns every carried skill. No skill or tedi row id is saved. Excludes app storage, outputs and chats. Creates an organization-only draft with revision 1; publishing is separate.",
+						"Snapshots active apps at their current committed revisions, including runtime files, manifests and unbound resource-slot requirements. Each skill linked to the workspace is carried as source (SKILL.md and files at its current revision) so another organization can install it, and the steward gets a tedi template: the steward inherited from the workspace's source blueprint, otherwise the tedi that owns every carried skill. No skill or tedi row id is saved. A sheet an app reads is saved as a declared output with its current columns; its rows are copied only for slots named in seedSheetSlots. Excludes app storage, other outputs and chats. Creates an organization-only draft with revision 1; publishing is separate.",
 				})
 				.input(
 					workspaceIdInput.extend({
 						name: nameSchema,
 						description: descriptionSchema,
+						seedSheetSlots: z
+							.array(OsWorkspaceResourceSlotSchema)
+							.max(50)
+							.optional()
+							.describe(
+								"Slots of declared sheets whose current rows are public starter values to copy into the blueprint. Other sheets keep only their columns. A sheet built from connected or private sources cannot be seeded.",
+							),
 					}),
 				)
 				.output(
