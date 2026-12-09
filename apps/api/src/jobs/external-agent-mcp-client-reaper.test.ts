@@ -8,6 +8,7 @@ const deleteClients = vi.hoisted(() => vi.fn());
 const deleteClient = vi.hoisted(() => vi.fn());
 const searchClients = vi.hoisted(() => vi.fn());
 const loadServers = vi.hoisted(() => vi.fn());
+const listHeld = vi.hoisted(() => vi.fn());
 
 vi.mock("@tedix/db/client", () => ({ createDbClient: () => ({}) }));
 vi.mock("../rpc/routers/descope-aih-env", () => ({
@@ -23,6 +24,7 @@ vi.mock("@tedix/auth/aih-client", () => ({
 	loadAllDescopeMcpServers: loadServers,
 }));
 vi.mock("@tedix/db/queries/external-agent-identity/mcp-credentials", () => ({
+	listHeldExternalAgentSessionClients: listHeld,
 	listReapableExternalAgentMcpCredentials: listReapable,
 	markExternalAgentMcpCredentialsReaped: markReaped,
 	markExternalAgentMcpCredentialCleanupAttempted: markAttempted,
@@ -104,7 +106,8 @@ describe("external-agent MCP client reaper", () => {
 			deleted: 2,
 			batchFailures: 0,
 			deferred: 0,
-			managementCalls: 3,
+			// Two lists, one delete and the sweep's server list.
+			managementCalls: 4,
 			revoked: 4,
 		});
 	});
@@ -155,7 +158,7 @@ describe("external-agent MCP client reaper", () => {
 			deleteFailures: 1,
 			batchFailures: 1,
 			markedAttempted: 1,
-			managementCalls: 5,
+			managementCalls: 6,
 		});
 	});
 
@@ -212,7 +215,8 @@ describe("external-agent MCP client reaper", () => {
 			missingMarkedDone: 4,
 			listFailures: 0,
 			deleted: 1,
-			managementCalls: 5,
+			// The sweep lists RS-other; RS-live's list is reused.
+			managementCalls: 6,
 		});
 	});
 
@@ -268,7 +272,7 @@ describe("external-agent MCP client reaper", () => {
 		expect(result).toMatchObject({
 			deleteFailures: 28,
 			deferred: 72,
-			managementCalls: 32,
+			managementCalls: 33,
 		});
 	});
 
@@ -294,13 +298,76 @@ describe("external-agent MCP client reaper", () => {
 		});
 	});
 
-	it("does no remote work when nothing is due", async () => {
+	it("deletes nothing when nothing is due", async () => {
 		listReapable.mockResolvedValue([]);
 		const result = await tick();
 		expect(searchClients).not.toHaveBeenCalled();
 		expect(deleteClients).not.toHaveBeenCalled();
 		expect(markReaped).not.toHaveBeenCalled();
-		expect(result).toEqual({ candidates: 0, deleted: 0, revoked: 0 });
+		expect(result).toMatchObject({ candidates: 0, deleted: 0, revoked: 0 });
+	});
+
+	it("deletes session clients outside the queue unless a live row or issuance lease holds them", async () => {
+		const session = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+		const sessionClient = (id: string, n: number, extra: string[] = []) => ({
+			id,
+			tags: [
+				"external-agent",
+				"external-agent-org:org",
+				"external-agent-principal:p",
+				`external-agent-session:${session(n)}`,
+				...extra,
+			],
+		});
+		listReapable.mockResolvedValue(rows("srv", "queued"));
+		loadServers.mockResolvedValue([{ id: "srv" }, { id: "srv-2" }]);
+		searchClients.mockImplementation((_env, { mcpServerId }) =>
+			Promise.resolve(
+				mcpServerId === "srv"
+					? [
+							sessionClient("queued", 1),
+							sessionClient("dead", 2),
+							sessionClient("issuing", 3),
+							sessionClient("live-row", 4),
+							sessionClient("tedi", 5, ["tedi:t"]),
+							{ id: "binding", tags: ["external-agent-binding"] },
+							{ id: "claude-code", tags: [] },
+						]
+					: [sessionClient("dead-2", 6)],
+			),
+		);
+		listHeld.mockResolvedValue(new Set(["issuing", "live-row"]));
+		deleteClients.mockResolvedValue(undefined);
+		reapCounts();
+
+		const result = await tick();
+
+		expect(listHeld).toHaveBeenCalledWith(expect.anything(), {
+			clients: [
+				["dead", 2],
+				["issuing", 3],
+				["live-row", 4],
+				["dead-2", 6],
+			].map(([clientRecordId, n]) => ({
+				clientRecordId,
+				organizationId: "org",
+				principalId: "p",
+				sessionId: session(n as number),
+			})),
+			now: expect.any(String),
+		});
+		expect(deleteClients.mock.calls.map((call) => call[1])).toEqual([
+			{ ids: ["queued"], mcpServerId: "srv" },
+			{ ids: ["dead"], mcpServerId: "srv" },
+			{ ids: ["dead-2"], mcpServerId: "srv-2" },
+		]);
+		expect(reapedIds()).toEqual(["dead", "dead-2", "queued"]);
+		expect(result).toMatchObject({
+			orphanSessionClients: 4,
+			orphansHeld: 2,
+			orphansDeleted: 2,
+			managementCalls: 6,
+		});
 	});
 });
 

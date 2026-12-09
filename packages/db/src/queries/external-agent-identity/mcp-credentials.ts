@@ -449,6 +449,94 @@ export async function markExternalAgentMcpCredentialsReaped(
 	return rows.length;
 }
 
+/**
+ * Which of these provider clients are still held: an active, unexpired
+ * credential row names the client, or its session holds an unexpired issuance
+ * lease (a client created moments ago whose row is not written yet). Session
+ * auth requires such a row, so a client neither holds can no longer sign in.
+ */
+export async function listHeldExternalAgentSessionClients(
+	db: DbClient,
+	params: {
+		clients: Array<{
+			clientRecordId: string;
+			organizationId: string;
+			principalId: string;
+			sessionId: string;
+		}>;
+		now: string;
+	},
+): Promise<Set<string>> {
+	if (!params.clients.length) return new Set();
+	const externalAgentMcpCredentials = coreTable(
+		db,
+		d1ExternalAgentMcpCredentials,
+	);
+	const leases = coreTable(db, d1ExternalAgentMcpIssuanceLeases);
+	const sessions = params.clients.map(
+		({ organizationId, principalId, sessionId }) => ({
+			organizationId,
+			principalId,
+			sessionId,
+		}),
+	);
+	const sessionSource =
+		coreStore(db) === "postgres"
+			? sql`jsonb_array_elements(${jsonParameter(db, sessions)})`
+			: sql`json_each(${JSON.stringify(sessions)})`;
+	const target = (key: string) => jsonRead(db, sql`lease_target.value`, [key]);
+	const [credentials, leased] = await Promise.all([
+		db
+			.select({ clientRecordId: externalAgentMcpCredentials.clientRecordId })
+			.from(externalAgentMcpCredentials)
+			.where(
+				and(
+					anyIds(
+						db,
+						externalAgentMcpCredentials.clientRecordId,
+						params.clients.map((client) => client.clientRecordId),
+					),
+					eq(externalAgentMcpCredentials.status, "active"),
+					gt(externalAgentMcpCredentials.expiresAt, params.now),
+				),
+			),
+		db
+			.select({
+				organizationId: leases.organizationId,
+				principalId: leases.principalId,
+				sessionId: leases.sessionId,
+			})
+			.from(leases)
+			.innerJoin(
+				sql`${sessionSource} AS lease_target`,
+				and(
+					eq(leases.organizationId, target("organizationId")),
+					eq(leases.principalId, target("principalId")),
+					eq(leases.sessionId, target("sessionId")),
+				),
+			)
+			.where(gt(leases.expiresAt, params.now)),
+	]);
+	const leasedSessions = new Set(
+		leased.map((row) =>
+			JSON.stringify([row.organizationId, row.principalId, row.sessionId]),
+		),
+	);
+	const held = new Set(credentials.map((row) => row.clientRecordId));
+	for (const client of params.clients)
+		if (
+			leasedSessions.has(
+				JSON.stringify([
+					client.organizationId,
+					client.principalId,
+					client.sessionId,
+				]),
+			)
+		)
+			held.add(client.clientRecordId);
+	return held;
+}
+
 export async function listActiveExternalAgentMcpCredentials(
 	db: DbClient,
 	params: {

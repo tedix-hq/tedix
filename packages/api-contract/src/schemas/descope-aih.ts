@@ -206,6 +206,8 @@ export const DescopeAihServerAuditSchema = z.object({
 	broadClientCount: z.number(),
 	codexClientCount: z.number(),
 	taggedTediClientCount: z.number(),
+	/** Legacy per-session external-agent clients (`external-agent-session:*`). */
+	sessionClientCount: z.number(),
 });
 
 export type DescopeAihServerAudit = z.infer<typeof DescopeAihServerAuditSchema>;

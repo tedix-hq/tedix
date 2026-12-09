@@ -4,6 +4,7 @@ import { createDbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import {
 	listActiveExternalAgentMcpCredentialsForSession,
+	listHeldExternalAgentSessionClients,
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialCleanupAttempted,
 	markExternalAgentMcpCredentialsReaped,
@@ -344,5 +345,61 @@ describe("markExternalAgentMcpCredentialsReaped", () => {
 				revokedAt: NOW,
 			}),
 		).toBe(0);
+	});
+});
+
+describe("listHeldExternalAgentSessionClients", () => {
+	it("holds a client an unexpired active row names or whose session is issuing", async () => {
+		const { sqlite, db } = fixture();
+		sqlite.exec(`
+			CREATE TABLE external_agent_mcp_issuance_leases (organization_id TEXT, principal_id TEXT, session_id TEXT, expires_at TEXT);
+			INSERT INTO external_agent_mcp_issuance_leases VALUES
+				('org', 'prin', 's-issuing', '2026-12-09T12:01:00.000Z'),
+				('org', 'prin', 's-stale-lease', '2026-12-09T11:59:00.000Z'),
+				('org-2', 'prin', 's-other-org', '2026-12-09T12:01:00.000Z');
+		`);
+		const now = "2026-12-09T12:00:00.000Z";
+		insert(sqlite, {
+			id: "1",
+			client: "live",
+			server: "srv",
+			status: "active",
+			expiresAt: "2026-12-10T00:00:00.000Z",
+		});
+		insert(sqlite, {
+			id: "2",
+			client: "expired",
+			server: "srv",
+			status: "active",
+			expiresAt: "2026-12-09T11:00:00.000Z",
+		});
+		insert(sqlite, {
+			id: "3",
+			client: "revoked",
+			server: "srv",
+			status: "revoked",
+			expiresAt: "2026-12-10T00:00:00.000Z",
+		});
+		const client = (clientRecordId: string, sessionId = "s-none") => ({
+			clientRecordId,
+			organizationId: "org",
+			principalId: "prin",
+			sessionId,
+		});
+
+		const held = await listHeldExternalAgentSessionClients(db, {
+			clients: [
+				client("live"),
+				client("expired"),
+				client("revoked"),
+				client("unrecorded"),
+				client("issuing", "s-issuing"),
+				client("stale-lease", "s-stale-lease"),
+				client("other-org-lease", "s-other-org"),
+			],
+			now,
+		});
+
+		expect([...held].sort()).toEqual(["issuing", "live"]);
 	});
 });

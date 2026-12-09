@@ -684,6 +684,11 @@ export function buildDescopeAihDriftReport(
 			broadClientCount: broadClients.length,
 			codexClientCount: codexClients.length,
 			taggedTediClientCount: clients.filter(isTaggedTediClient).length,
+			sessionClientCount: clients.filter((client) =>
+				(client.tags ?? []).some((tag) =>
+					tag.startsWith("external-agent-session:"),
+				),
+			).length,
 		});
 
 		if (!referencedServerIds.has(server.id)) {
