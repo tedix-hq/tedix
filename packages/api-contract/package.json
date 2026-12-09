@@ -72,6 +72,7 @@
 		"./schemas/office-activity": "./src/schemas/office-activity.ts",
 		"./schemas/installation-trust": "./src/schemas/installation-trust.ts",
 		"./schemas/catalog-maintenance-policy": "./src/schemas/catalog-maintenance-policy.ts",
+		"./schemas/bedrock-usage-meter": "./src/schemas/bedrock-usage-meter.ts",
 		"./schemas/site-routing": "./src/schemas/site-routing.ts",
 		"./utils/tenant-policy-predicate": "./src/utils/tenant-policy-predicate.ts",
 		"./schemas/organization-domains": "./src/schemas/organization-domains.ts",

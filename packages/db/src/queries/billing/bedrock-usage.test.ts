@@ -1,0 +1,129 @@
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vite-plus/test";
+import type { DbClient } from "../../client";
+import { createDbQueryClient } from "../../query-client";
+import { providerExecutionAttempts } from "../../schema/provider-executions";
+import { tediCallCosts } from "../../schema/tedis";
+import { createD1Facade } from "../../test/d1-facade";
+import { schemaDdl } from "../../test/schema-ddl";
+import {
+	listGatewayBedrockConverseUsage,
+	sumBedrockAccountLedgerCost,
+} from "./bedrock-usage";
+
+const ACCOUNT = "111122223333";
+const AT = "2026-12-09T11:20:00.000Z";
+
+async function fixture() {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec("PRAGMA foreign_keys = OFF");
+	for (const table of [providerExecutionAttempts, tediCallCosts])
+		sqlite.exec(schemaDdl(table));
+	const db = createDbQueryClient(createD1Facade(sqlite)) as unknown as DbClient;
+	const executions = [
+		["converse", "bedrock-converse", ACCOUNT, "runtime", "us-east-1"],
+		["mantle", "bedrock-messages", ACCOUNT, "mantle", "us-east-1"],
+		[
+			"other-account",
+			"bedrock-converse",
+			"999988887777",
+			"runtime",
+			"us-east-1",
+		],
+		["other-region", "bedrock-converse", ACCOUNT, "runtime", "eu-west-1"],
+	] as const;
+	for (const [id, apiKind, account, endpoint, region] of executions)
+		await db.insert(providerExecutionAttempts).values({
+			id,
+			organizationId: "org-customer",
+			source: "runtime",
+			idempotencyKey: id,
+			settlementMode: "external" as const,
+			provider: "aws-bedrock" as const,
+			requestModel: "m",
+			gatewayAccountId: "cf",
+			gatewayId: "llm",
+			transportKind: "gateway-https" as const,
+			apiKind,
+			providerResource: account,
+			providerOrigin:
+				endpoint === "runtime"
+					? `https://bedrock-runtime.${region}.amazonaws.com`
+					: `https://bedrock-mantle.${region}.api.aws`,
+			deployment: "m",
+			deploymentScope: "[]",
+			authorizedAt: "2026-12-09T11:19:00.000Z",
+			sendBefore: "2026-12-09T11:29:00.000Z",
+		});
+	const cost = (
+		id: string,
+		patch: Partial<typeof tediCallCosts.$inferInsert>,
+	): typeof tediCallCosts.$inferInsert => ({
+		id,
+		gatewayLogId: id,
+		gatewayId: "llm",
+		snapshotAt: AT,
+		model: "m",
+		provider: "aws-bedrock",
+		inputTokens: 100,
+		estimatedCostUsd: 0.25,
+		sessionType: "kernel",
+		...patch,
+	});
+	for (const row of [
+		...executions.map(([id]) =>
+			cost(`gw-${id}`, { executionId: id, orgId: "org-customer" }),
+		),
+		cost("metered", {
+			gatewayId: "aws-cloudwatch",
+			orgId: "org-runner",
+			providerResource: ACCOUNT,
+			estimatedCostUsd: 2,
+		}),
+		cost("metered-unpriced", {
+			gatewayId: "aws-cloudwatch",
+			orgId: "org-runner",
+			providerResource: ACCOUNT,
+			estimatedCostUsd: null,
+		}),
+	])
+		await db.insert(tediCallCosts).values(row);
+	return db;
+}
+
+const window = {
+	from: "2026-12-09T11:15:00.000Z",
+	to: "2026-12-09T11:30:00.000Z",
+};
+
+describe("Bedrock usage ledger reads", () => {
+	it("subtracts only gateway Converse calls from the same account and region", async () => {
+		const db = await fixture();
+		const rows = await listGatewayBedrockConverseUsage(db, {
+			accountId: ACCOUNT,
+			region: "us-east-1",
+			...window,
+		});
+		expect(rows).toEqual([
+			expect.objectContaining({ model: "m", snapshotAt: AT, inputTokens: 100 }),
+		]);
+	});
+
+	it("totals metered rows and every gateway call the account served", async () => {
+		const db = await fixture();
+		expect(
+			await sumBedrockAccountLedgerCost(db, {
+				accountId: ACCOUNT,
+				meteredOrganizationId: "org-runner",
+				...window,
+			}),
+		).toEqual({
+			// Metered 2 + gateway converse, mantle and other-region 0.25 each.
+			costMicros: 2_750_000,
+			rows: 5,
+			unpricedRows: 1,
+			meteredCostMicros: 2_000_000,
+			gatewayCostMicros: 750_000,
+		});
+	});
+});

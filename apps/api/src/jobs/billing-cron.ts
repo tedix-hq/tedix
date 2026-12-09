@@ -73,6 +73,43 @@ export async function runBillingAndGatewayCostTick(
 		const results = await measurePhase("gateway_ingestion", () =>
 			ingestGatewayLogCosts(db, env),
 		);
+		// After gateway ingestion: the meter subtracts calls the gateway recorded.
+		try {
+			const { runBedrockUsageMeter, reconcileBedrockDailyCost } =
+				await import("./bedrock-usage-meter");
+			const meter = await measurePhase("bedrock_usage_meter", () =>
+				runBedrockUsageMeter(db, env),
+			);
+			if (meter.status !== "not_configured")
+				console.log({
+					component: "api.billing-cron",
+					event: "bedrock_usage_meter",
+					...meter,
+				});
+			const now = new Date();
+			// Once a day; Cost Explorer has usually settled the previous day by then.
+			if (
+				meter.status === "metered" &&
+				now.getUTCHours() === 6 &&
+				now.getUTCMinutes() < 15
+			) {
+				const reconciliation = await measurePhase(
+					"bedrock_cost_reconciliation",
+					() => reconcileBedrockDailyCost(db, env, { now }),
+				);
+				console.log({
+					component: "api.billing-cron",
+					event: "bedrock_cost_reconciliation",
+					...reconciliation,
+				});
+			}
+		} catch (error) {
+			console.warn({
+				component: "api.billing-cron",
+				event: "bedrock_usage_meter_failed",
+				exception: safeExceptionTopology(error),
+			});
+		}
 		if (settlementMode === "managed") {
 			const { resolveStripeEnvironment, getStripeEnvironmentConfig } =
 				await import("../lib/stripe-environment");
