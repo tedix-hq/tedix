@@ -418,6 +418,16 @@ Consent-flow rules (`packages/auth/src/aih-client.ts`,
    organizations and granted scopes. The selection is not a tenant roles map.
    Single-organization resources require exactly one selection matching `dct`
    and the resource tenant; Connect enables `multiOrganization` explicitly.
+   Descope skips the consent screen when a person signs the same client in
+   again and the existing provider consent already covers the requested
+   scopes (for example a second Claude Code server entry). That token has
+   `dci` but neither `tedixConsentRevision` nor `tedixSelectedOrganizations`.
+   The edge then sends `inheritExistingGrant: true`, and the API judges the
+   token against the person's newest live grant for that exact user, resource
+   and client, with the same provider-consent, scope-ceiling, membership and
+   inbound-policy checks. A token with only one of the two claims stays
+   `token_claims_invalid`. With no live grant (ended or idle-expired) Connect
+   refuses with `grant_missing`; it never inherits an ended sign-in.
 3. The consent page (`/oauth/consent` in Tedix OS) embeds the Descope flow and
    replaces only the consent screens. A sign-in inside that flow creates no
    Descope session until the flow finishes, so a browser with no Descope

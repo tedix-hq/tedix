@@ -2141,6 +2141,102 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 	});
 
+	it("judges a re-sign-in without a Tedix selection against the person's newest live grant", async () => {
+		const newer = {
+			appId: "app-1",
+			revision: "00000000-0000-4000-8000-000000000002",
+			selectedTenantIds: [tenantIds[0]!],
+			approvedScopes: ["mcp:apps.read"],
+			selectedTools: null,
+		};
+		const older = {
+			appId: "app-1",
+			revision: input.consentRevision,
+			selectedTenantIds: tenantIds,
+			approvedScopes: ["mcp:apps.read"],
+			selectedTools: null,
+		};
+		mocks.listMcpConsentGrants.mockResolvedValue([newer, older]);
+		mocks.getMcpConsentGrant.mockImplementation(
+			async (_db: unknown, key: { revision: string }) =>
+				[newer, older].find((grant) => grant.revision === key.revision) ?? null,
+		);
+		// The provider consent already holds a wider scope; the grant caps it.
+		mocks.searchConsents.mockResolvedValue({
+			ok: true,
+			data: [
+				{
+					id: input.consentId,
+					appId: "app-1",
+					userId: input.descopeUserId,
+					scopes: ["mcp:apps.read", "mcp:work.read"],
+				},
+			],
+		});
+		const {
+			consentRevision: _revision,
+			selectedTenantIds: _selected,
+			resourceUrl: _resourceUrl,
+			...token
+		} = input;
+		const resignIn = VerifyHumanMcpGrantInputSchema.parse({
+			...token,
+			tokenScopes: ["mcp:apps.read", "mcp:work.read"],
+			supportsConsentScopeCeiling: true,
+			inheritExistingGrant: true,
+		});
+		const { verifyHumanMcpGrant, forgetHumanMcpProviderFacts } =
+			await import("./mcp-grant");
+		const allowed = await verifyHumanMcpGrant({} as never, env, resignIn);
+		expect(VerifyHumanMcpGrantResultSchema.parse(allowed)).toMatchObject({
+			allowed: true,
+			consentRevision: newer.revision,
+			effectiveScopes: ["mcp:apps.read"],
+			organizations: [{ descopeTenantId: tenantIds[0] }],
+		});
+		expect(mocks.listMcpConsentGrants).toHaveBeenCalledWith(expect.anything(), {
+			descopeUserId: input.descopeUserId,
+			mcpServerId: input.mcpServerId,
+			clientId: input.clientId,
+		});
+		// Provider consent for another client never borrows this client's grant.
+		forgetHumanMcpProviderFacts();
+		mocks.searchConsents.mockResolvedValueOnce({
+			ok: true,
+			data: [
+				{
+					...older,
+					id: input.consentId,
+					appId: "app-2",
+					userId: input.descopeUserId,
+					scopes: ["mcp:apps.read"],
+				},
+			],
+		});
+		await expect(
+			verifyHumanMcpGrant({} as never, env, resignIn),
+		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
+		// An ended or expired sign-in is never inherited.
+		mocks.listMcpConsentGrants.mockResolvedValue([]);
+		await expect(
+			verifyHumanMcpGrant({} as never, env, resignIn),
+		).resolves.toEqual({
+			allowed: false,
+			reason: "grant_missing",
+			organizations: [],
+		});
+		// An unreadable ledger is a retry, not a refusal.
+		mocks.listMcpConsentGrants.mockRejectedValue(new Error("D1 down"));
+		await expect(
+			verifyHumanMcpGrant({} as never, env, resignIn),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "provider_unavailable",
+		});
+		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
+		expect(mocks.deleteConsents).not.toHaveBeenCalled();
+	});
+
 	it.each(["invited", "pending", "inactive"])(
 		"does not stage consent for a %s member, even with provider tenant membership",
 		async (status) => {

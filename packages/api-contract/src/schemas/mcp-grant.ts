@@ -54,14 +54,11 @@ export const RevokeMcpInstallationInputSchema = z.strictObject({
 	clientSecret: z.string().max(4096).optional(),
 });
 
-/** A request from the trusted MCP edge to recheck a human OAuth grant. */
-export const VerifyHumanMcpGrantInputSchema = z.strictObject({
+const VerifyHumanMcpGrantTokenFields = {
 	descopeUserId: z.string().min(1).max(256),
-	selectedTenantIds: SelectedTenantIdsSchema,
 	mcpServerId: z.string().min(1).max(256),
 	clientId: z.string().min(1).max(2048),
 	consentId: z.string().min(1).max(256),
-	consentRevision: z.uuid(),
 	tokenScopes: SelectedScopesSchema,
 	supportsConsentScopeCeiling: z.literal(true).optional(),
 	/**
@@ -70,7 +67,35 @@ export const VerifyHumanMcpGrantInputSchema = z.strictObject({
 	 * the signed selection and consent revision are still checked in full.
 	 */
 	targetOrganization: z.string().min(1).max(256).optional(),
+};
+
+/** A token that carries the consent page's signed selection and revision. */
+export const VerifySignedHumanMcpGrantInputSchema = z.strictObject({
+	...VerifyHumanMcpGrantTokenFields,
+	selectedTenantIds: SelectedTenantIdsSchema,
+	consentRevision: z.uuid(),
 });
+
+export type VerifySignedHumanMcpGrantInput = z.infer<
+	typeof VerifySignedHumanMcpGrantInputSchema
+>;
+
+/**
+ * A request from the trusted MCP edge to recheck a human OAuth grant.
+ *
+ * When a person signs an agent in again and their existing provider consent
+ * already covers the requested scopes, the provider skips the consent screen
+ * and issues a token without a Tedix selection or revision. The edge then asks
+ * to judge the token against the person's newest live grant for that exact
+ * client, with the same checks as a signed token.
+ */
+export const VerifyHumanMcpGrantInputSchema = z.union([
+	VerifySignedHumanMcpGrantInputSchema,
+	z.strictObject({
+		...VerifyHumanMcpGrantTokenFields,
+		inheritExistingGrant: z.literal(true),
+	}),
+]);
 
 export type VerifyHumanMcpGrantInput = z.infer<
 	typeof VerifyHumanMcpGrantInputSchema
@@ -176,9 +201,12 @@ export const VerifyHumanMcpGrantResultSchema = z.strictObject({
 	allowed: z.boolean(),
 	effectiveScopes: SelectedScopesSchema.optional(),
 	allowedTools: SelectedToolsSchema.nullable().optional(),
+	/** The inherited grant's revision; only for `inheritExistingGrant` requests. */
+	consentRevision: z.uuid().optional(),
 	reason: z.enum([
 		"active",
 		"consent_missing",
+		"grant_missing",
 		"provider_consent_missing",
 		"consent_obsolete",
 		"selection_replaced",

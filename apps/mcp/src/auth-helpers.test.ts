@@ -541,6 +541,101 @@ describe("multi-organization MCP consent", () => {
 		}
 		expect(fetch).not.toHaveBeenCalled();
 	});
+	it("judges a re-sign-in token without Tedix claims against the person's existing grant", async () => {
+		// The provider skipped the consent screen: neither Tedix claim is present.
+		const {
+			tedixConsentRevision: _revision,
+			tedixSelectedOrganizations: _selected,
+			...resignIn
+		} = payload;
+		const inheritedRevision = "00000000-0000-4000-8000-000000000002";
+		const tedixOrg = {
+			organizationId: "id-1",
+			descopeTenantId: "org_tedix",
+			gatewaySlug: "tedix",
+		};
+		const fetch = vi.fn(async (request: Request) => {
+			expect(((await request.json()) as { json: unknown }).json).toEqual({
+				descopeUserId: "user-1",
+				inheritExistingGrant: true,
+				mcpServerId: config.mcpServerId,
+				clientId: "test-client",
+				consentId: "consent-1",
+				tokenScopes: ["mcp:apps.read", "mcp:work.read"],
+				supportsConsentScopeCeiling: true,
+			});
+			return Response.json({
+				json: {
+					allowed: true,
+					consentRevision: inheritedRevision,
+					effectiveScopes: ["mcp:apps.read"],
+					organizations: [tedixOrg],
+				},
+			});
+		});
+		const env = { API_SERVICE: { fetch } } as unknown as CloudflareEnv;
+		expect(await resolveHumanMcpSelection(resignIn, env, config)).toEqual({
+			ok: true,
+			selection: {
+				consentRevision: inheritedRevision,
+				organizations: [tedixOrg],
+				effectiveScopes: ["mcp:apps.read"],
+				allowedTools: null,
+			},
+		});
+		// An allow that names no inherited revision is not trusted.
+		fetch.mockResolvedValueOnce(
+			Response.json({
+				json: {
+					allowed: true,
+					effectiveScopes: ["mcp:apps.read"],
+					organizations: [tedixOrg],
+				},
+			}),
+		);
+		expect(await resolveHumanMcpSelection(resignIn, env, config)).toEqual({
+			ok: false,
+			unavailable: false,
+			reason: "selection_mismatch",
+		});
+		// A single-organization resource still requires the token's own tenant.
+		expect(
+			await resolveHumanMcpSelection({ ...resignIn, dct: "org_sample" }, env, {
+				...config,
+				multiOrganization: false,
+			}),
+		).toMatchObject({ ok: false, reason: "selection_mismatch" });
+		// No earlier sign-in to reuse is a stated refusal, not an OAuth loop.
+		fetch.mockResolvedValueOnce(
+			Response.json({
+				json: { allowed: false, reason: "grant_missing", organizations: [] },
+			}),
+		);
+		const missing = await resolveHumanMcpSelection(resignIn, env, config);
+		expect(missing).toEqual({
+			ok: false,
+			unavailable: false,
+			reason: "grant_missing",
+		});
+		const response = humanMcpGrantFailureResponse(
+			missing as Extract<typeof missing, { ok: false }>,
+			"connect.mcp.tedix.dev",
+		);
+		expect(response.status).toBe(403);
+		expect(await response.json()).toMatchObject({
+			reason: "grant_missing",
+			message: expect.stringContaining("no active earlier sign-in"),
+		});
+		// Only one of the two claims is a malformed token, never inheritance.
+		await expect(
+			validateHumanMcpSelection(
+				{ ...resignIn, tedixSelectedOrganizations: ["org_tedix"] },
+				env,
+				config,
+			),
+		).resolves.toBeNull();
+		expect(fetch).toHaveBeenCalledTimes(4);
+	});
 	it("passes explicitly granted platform authority to the live verifier and preserves exact organization selection", async () => {
 		const fetch = vi.fn().mockResolvedValue(
 			Response.json({

@@ -3,6 +3,7 @@ import type {
 	StageHumanMcpConsentInput,
 	VerifyHumanMcpGrantInput,
 } from "@tedix/api-contract/contracts/organizations";
+import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
 import {
 	allowDescopeClientPartialScopes,
 	loadDescopeMcpServer,
@@ -60,12 +61,15 @@ export type HumanMcpGrantDecision =
 			organizations: SelectedMcpOrganization[];
 			effectiveScopes?: string[];
 			allowedTools?: string[] | null;
+			/** Set only when the request inherited an existing grant. */
+			consentRevision?: string;
 	  }
 	| {
 			allowed: false;
 			reason:
 				| "provider_consent_missing"
 				| "consent_obsolete"
+				| "grant_missing"
 				| "selection_mismatch"
 				| "client_not_registered"
 				| "scope_missing"
@@ -492,7 +496,7 @@ const PROVIDER_DEADLINE_MS = 10_000;
 
 function providerFactsKey(
 	input: Pick<
-		VerifyHumanMcpGrantInput,
+		VerifySignedHumanMcpGrantInput,
 		"descopeUserId" | "mcpServerId" | "clientId" | "consentId"
 	>,
 	resource: { appId: string; organizationId: string | null },
@@ -563,11 +567,24 @@ export async function verifyHumanMcpGrant(
 		membershipsLoaded: 0,
 		broadFallback: false,
 	};
+	const inherited = "inheritExistingGrant" in input;
+	let signed: VerifySignedHumanMcpGrantInput | undefined;
 	try {
+		if (inherited) {
+			const found = await inheritExistingGrant(db, input, options.replicaDb);
+			mark("inherit");
+			if ("denied" in found) {
+				decision = deny(found.denied);
+				return decision;
+			}
+			signed = found.input;
+		} else {
+			signed = input;
+		}
 		decision = await verifyHumanMcpGrantStages(
 			db,
 			env,
-			input,
+			signed,
 			mark,
 			started + PROVIDER_DEADLINE_MS,
 			options.defer,
@@ -578,6 +595,8 @@ export async function verifyHumanMcpGrant(
 		// confirm access. Any refusal stays a retryable "unavailable".
 		if (route.replica && !decision.allowed)
 			decision = deny("provider_unavailable");
+		if (inherited && decision.allowed)
+			decision = { ...decision, consentRevision: signed.consentRevision };
 		return decision;
 	} finally {
 		console.log(
@@ -586,7 +605,8 @@ export async function verifyHumanMcpGrant(
 				total_ms: Date.now() - started,
 				...stages,
 				d1: route.replica ? "replica" : "primary",
-				organizations: input.selectedTenantIds.length,
+				inherited,
+				organizations: signed?.selectedTenantIds.length ?? 0,
 				explicit_target: input.targetOrganization !== undefined,
 				snapshot_reads: route.snapshotReads,
 				memberships_loaded: route.membershipsLoaded,
@@ -597,10 +617,59 @@ export async function verifyHumanMcpGrant(
 	}
 }
 
+/**
+ * A token issued without the consent page's selection: the person signed this
+ * client in again and the provider found their existing consent sufficient,
+ * so it skipped the consent screen. The person's newest live grant for this
+ * exact user, resource and client supplies the revision and organizations,
+ * and the token is then judged exactly like a signed one: provider consent
+ * `dci` for this client, the grant's approved scopes as the ceiling, live
+ * memberships and inbound client policy. A revoked or expired grant is never
+ * inherited, so an ended sign-in stays ended.
+ */
+async function inheritExistingGrant(
+	db: DbClient,
+	input: Extract<VerifyHumanMcpGrantInput, { inheritExistingGrant: true }>,
+	replicaDb: (() => DbClient) | undefined,
+): Promise<
+	| { input: VerifySignedHumanMcpGrantInput }
+	| { denied: "grant_missing" | "provider_unavailable" }
+> {
+	const key = {
+		descopeUserId: input.descopeUserId,
+		mcpServerId: input.mcpServerId,
+		clientId: input.clientId,
+	};
+	const primary = await readGrantState("inherit", () =>
+		listMcpConsentGrants(db, key),
+	).catch(() => undefined);
+	// Like the ledger read, a replica may confirm a grant but never deny one.
+	const grants =
+		primary ??
+		(replicaDb
+			? await readGrantState("inherit_replica", () =>
+					listMcpConsentGrants(replicaDb(), key),
+				).catch(() => undefined)
+			: undefined);
+	const newest = grants?.[0];
+	if (!newest)
+		return {
+			denied: primary ? "grant_missing" : "provider_unavailable",
+		};
+	const { inheritExistingGrant: _, ...token } = input;
+	return {
+		input: {
+			...token,
+			consentRevision: newest.revision,
+			selectedTenantIds: [...newest.selectedTenantIds],
+		},
+	};
+}
+
 async function verifyHumanMcpGrantStages(
 	db: DbClient,
 	env: CloudflareEnv,
-	input: VerifyHumanMcpGrantInput,
+	input: VerifySignedHumanMcpGrantInput,
 	mark: (stage: string) => void,
 	deadline: number,
 	defer: ((promise: Promise<unknown>) => void) | undefined,
@@ -747,7 +816,7 @@ type ProviderFactsResult =
 async function loadProviderFacts(
 	db: DbClient,
 	env: CloudflareEnv,
-	input: VerifyHumanMcpGrantInput,
+	input: VerifySignedHumanMcpGrantInput,
 	resource: NonNullable<Awaited<ReturnType<typeof getMcpConsentResource>>>,
 	mark: (stage: string) => void,
 	deadline: number,
@@ -898,7 +967,7 @@ async function loadProviderFacts(
 /** Judge the request's Tedix ledger and memberships; never cached. */
 async function judgeLedger(
 	db: DbClient,
-	input: VerifyHumanMcpGrantInput,
+	input: VerifySignedHumanMcpGrantInput,
 	resource: NonNullable<Awaited<ReturnType<typeof getMcpConsentResource>>>,
 	ledger: {
 		current: Awaited<ReturnType<typeof getMcpConsentGrant>>;

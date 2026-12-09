@@ -116,6 +116,8 @@ export type AuthContext =
 	| DelegatedMcpContext;
 
 export interface MultiOrgMcpSelection {
+	/** The consent revision this request was judged against. */
+	consentRevision?: string;
 	effectiveScopes?: string[];
 	/** Grant-selected tool profile; null or absent means unrestricted. */
 	allowedTools?: string[] | null;
@@ -186,7 +188,10 @@ export function humanMcpGrantFailureResponse(
 			: {
 					error: "human_mcp_grant_invalid",
 					reason: result.reason,
-					message: `Access denied (${result.reason}).`,
+					message:
+						result.reason === "grant_missing"
+							? "Access denied (grant_missing): this sign-in skipped choosing organizations, and you have no active earlier sign-in of this agent to reuse."
+							: `Access denied (${result.reason}).`,
 				},
 		{
 			status: result.unavailable ? 503 : 403,
@@ -263,6 +268,11 @@ export async function resolveHumanMcpSelection(
 	});
 	const exactAudience = hasResourceAudience(payload, config.audience);
 	const selected = payload.tedixSelectedOrganizations;
+	const revision = payload.tedixConsentRevision;
+	// A re-sign-in whose scopes the existing provider consent already covers
+	// skips the consent screen, so the token carries neither Tedix claim. The
+	// API then judges it against the person's newest live grant for this client.
+	const inherit = selected === undefined && revision === undefined;
 	if (
 		!exactAudience ||
 		payload.token_type !== "access_token" ||
@@ -270,15 +280,18 @@ export async function resolveHumanMcpSelection(
 		!payload.sub ||
 		typeof payload.dci !== "string" ||
 		!payload.dci ||
-		typeof payload.tedixConsentRevision !== "string" ||
-		!payload.tedixConsentRevision ||
 		typeof payload.azp !== "string" ||
 		!payload.azp ||
-		!Array.isArray(selected) ||
-		selected.length < 1 ||
-		selected.length > 10 ||
-		selected.some((id) => typeof id !== "string" || !id || id.length > 256) ||
-		new Set(selected).size !== selected.length
+		(!inherit &&
+			(typeof revision !== "string" ||
+				!revision ||
+				!Array.isArray(selected) ||
+				selected.length < 1 ||
+				selected.length > 10 ||
+				selected.some(
+					(id) => typeof id !== "string" || !id || id.length > 256,
+				) ||
+				new Set(selected).size !== selected.length))
 	) {
 		return invalid("token_claims_invalid");
 	}
@@ -286,20 +299,24 @@ export async function resolveHumanMcpSelection(
 		(scope) => !["openid", "offline_access"].includes(scope),
 	);
 	if (scopes.length === 0) return invalid("scope_missing");
-	if (
+	const singleOrganizationMismatch = (tenantIds: readonly unknown[]) =>
 		!config.multiOrganization &&
-		(selected.length !== 1 ||
-			payload.dct !== selected[0] ||
-			(config.tenantId && selected[0] !== config.tenantId))
-	)
+		(tenantIds.length !== 1 ||
+			payload.dct !== tenantIds[0] ||
+			(config.tenantId && tenantIds[0] !== config.tenantId));
+	if (!inherit && singleOrganizationMismatch(selected as unknown[]))
 		return invalid("token_claims_invalid");
 	const input = {
 		descopeUserId: payload.sub,
-		selectedTenantIds: selected as string[],
+		...(inherit
+			? { inheritExistingGrant: true as const }
+			: {
+					selectedTenantIds: selected as string[],
+					consentRevision: revision as string,
+				}),
 		mcpServerId: config.mcpServerId,
 		clientId: payload.azp,
 		consentId: payload.dci,
-		consentRevision: payload.tedixConsentRevision,
 		tokenScopes: scopes,
 		supportsConsentScopeCeiling: true as const,
 		...(config.multiOrganization &&
@@ -368,13 +385,19 @@ export async function resolveHumanMcpSelection(
 			return { ok: false, unavailable: false, invalidToken: true, reason };
 		return invalid(reason);
 	}
+	const consentRevision = inherit ? decision.consentRevision : revision;
+	const organizationTenants = decision.organizations.map(
+		(org) => org.descopeTenantId,
+	);
 	if (
-		decision.organizations.length === 0 ||
-		new Set(decision.organizations.map((org) => org.descopeTenantId)).size !==
-			decision.organizations.length ||
-		decision.organizations.some(
-			(org) => !selected.includes(org.descopeTenantId),
-		)
+		typeof consentRevision !== "string" ||
+		organizationTenants.length === 0 ||
+		new Set(organizationTenants).size !== organizationTenants.length ||
+		(inherit
+			? singleOrganizationMismatch(organizationTenants)
+			: organizationTenants.some(
+					(tenantId) => !(selected as unknown[]).includes(tenantId),
+				))
 	)
 		return invalid("selection_mismatch");
 	const effectiveScopes = decision.effectiveScopes;
@@ -388,6 +411,7 @@ export async function resolveHumanMcpSelection(
 	return {
 		ok: true,
 		selection: {
+			consentRevision,
 			organizations: decision.organizations,
 			effectiveScopes,
 			allowedTools: decision.allowedTools ?? null,
