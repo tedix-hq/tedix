@@ -113,7 +113,6 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	add_comment: "workItems/addComment",
 	attach_work_case_item: "workItems/attachCaseWorkItem",
 	authorize_owned_channel: "workItems/authorizeOwnedChannel",
-	authorize_personal_cli_release: "workItems/authorizePersonalCliRelease",
 	cancel_work_interaction: "workInteractions/cancel",
 	cancel_work_items: "workItems/cancel",
 	complete_work_item: "workItems/complete",

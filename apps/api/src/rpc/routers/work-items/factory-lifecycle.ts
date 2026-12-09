@@ -26,7 +26,6 @@ import {
 	WorkItemPurposeError,
 } from "@tedix/db/queries/work-items/purpose";
 import {
-	PersonalCliReleaseTargetSchema,
 	WorkAttemptCliRowSchema,
 	WorkAttemptSettlementSchema,
 	WorkEvidenceCliRowSchema,
@@ -1111,17 +1110,13 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 			context,
 			workItem.orgId,
 		);
-		if (executor.type === "human") {
-			if (
-				workItem.workKind !== "operations" ||
-				!PersonalCliReleaseTargetSchema.safeParse(input.metadata?.cliRelease)
-					.success
-			)
-				throw createError(
-					ErrorCodes.BAD_REQUEST,
-					"Human Attempts require operations Work and an exact cliRelease target (commitSha and version)",
-				);
-		}
+		// Human Attempts existed only for hand-cut CLI releases, which now
+		// publish automatically from certified main.
+		if (executor.type === "human")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Attempts need an agent or tedi executor; CLI releases publish automatically from certified main",
+			);
 		const startedAt = new Date().toISOString();
 		if (input.metadata?.delegatedAssignedWorkItem === true) {
 			// Home may already have admitted this actor without changing ownership.
@@ -1140,7 +1135,6 @@ export const startAttemptProcedure = factoryOs.startAttempt.handler(
 				if (active) return { workItem, attempt: active, resumed: true };
 			}
 			if (
-				executor.type === "human" ||
 				!isAssignedTediExecutor({
 					accountableOwnerType: workItem.accountableOwnerType,
 					accountableOwnerId: workItem.accountableOwnerId,
@@ -2321,64 +2315,3 @@ export const listEventCliProjectionProcedure =
 			nextSequence: rows.length === input.limit ? rows.at(-1)!.sequence : null,
 		});
 	});
-
-/** A personal login authorizes only its own live, dedicated release Attempt. */
-export const authorizePersonalCliReleaseProcedure =
-	cliLedgerOs.authorizePersonalCliRelease.handler(
-		async ({ input, context }) => {
-			const work = await assertWorkItemAccess(context, input.id);
-			if ((await verifiedExternalAgent(context, work.orgId)) || context.tediId)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Personal release authorization requires a human login",
-				);
-			const member = await verifiedActiveUserMembership(context, work.orgId);
-			const page = await listWorkItemAttempts(context.db, {
-				orgId: work.orgId,
-				workItemId: work.id,
-				limit: 1,
-			});
-			const attempt = page.data[0];
-			const admission = attempt
-				? await getWorkAttemptRepositoryAdmission(context.db, attempt)
-				: null;
-			const target = PersonalCliReleaseTargetSchema.safeParse(
-				attempt?.metadata.cliRelease,
-			);
-			const resolver = createCommitResolver(context.db);
-			if (
-				work.disposition !== "accepted" ||
-				work.workKind !== "operations" ||
-				!attempt ||
-				!admission ||
-				admission.workItemVersion !== work.version ||
-				admission.admissionSpecRevision !== work.admissionSpecRevision ||
-				attempt.executorType !== "human" ||
-				attempt.executorId !== member.userId ||
-				attempt.runtimeState !== "running" ||
-				attempt.outcome !== null ||
-				attempt.finishedAt !== null ||
-				!attempt.expiresAt ||
-				!(Date.parse(attempt.expiresAt) > Date.now()) ||
-				!target.success ||
-				(await resolver.canonicalCommit(target.data.commitSha)) !==
-					(await resolver.canonicalCommit(input.commitSha)) ||
-				target.data.version !== input.version ||
-				!["refs/heads/main", `refs/tags/cli-v${input.version}`].includes(
-					input.ref,
-				)
-			)
-				throw createError(
-					ErrorCodes.FORBIDDEN,
-					"Personal release requires a live matching Work Attempt for the exact release",
-				);
-			return {
-				userId: member.userId,
-				orgId: work.orgId,
-				attemptId: attempt.id,
-				expiresAt: attempt.expiresAt,
-				commitSha: input.commitSha,
-				ref: input.ref,
-			};
-		},
-	);

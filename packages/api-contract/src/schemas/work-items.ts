@@ -3147,26 +3147,6 @@ export type ListWorkItemAttemptsResult = z.infer<
 	typeof ListWorkItemAttemptsResultSchema
 >;
 
-/** An immutable release target recorded when a personal maintainer starts an Attempt. */
-export const PersonalCliReleaseTargetSchema = z.strictObject({
-	commitSha: z.string().regex(/^[0-9a-f]{40}$/),
-	version: z.string().regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/),
-});
-export const PersonalCliReleaseAuthorizationInputSchema = z.strictObject({
-	id: z.uuid(),
-	commitSha: z.string().regex(/^[0-9a-f]{40}$/),
-	ref: z.string().min(1).max(300),
-	version: z.string().min(1).max(100),
-});
-export const PersonalCliReleaseAuthorizationSchema = z.strictObject({
-	userId: z.string().min(1),
-	orgId: z.uuid(),
-	attemptId: z.uuid(),
-	expiresAt: z.iso.datetime(),
-	commitSha: z.string().regex(/^[0-9a-f]{40}$/),
-	ref: z.string().min(1),
-});
-
 /** Counts share a 24-hour start cohort; spend and tokens cover that time window. */
 export const AgentScorecardRowSchema = z.object({
 	id: z.string(),

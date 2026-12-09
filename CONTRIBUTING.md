@@ -118,15 +118,13 @@ The CLI and the plugin are versioned independently. Tedix Cloud services deploy
 continuously from `main`; a deployment is identified by its commit SHA, which
 the API reports on `/health`.
 
-The CLI release lane plans from a successful push certification on `main`.
-If `packages/cli/` or CLI changeset notes differ from the latest stable tag,
-the next patch version identifies the exact certified commit. The release
-build takes the version from that tag. A release does not require a version
-commit, an empty release commit or trailers on the tagged commit. To push the
-tag, hold a live Attempt for your session on an operations Work and set
-`TEDIX_RELEASE_WORK_ITEM` to that Work's id (or Git config
-`tedix.releaseWorkItem`). The push guard accepts a `cli-v` tag only when it
-matches the planned next version of the certified `origin/main` commit.
+CLI releases are automatic. When a push to `main` passes its deploy gate and
+`packages/cli/` or CLI changeset notes differ from the newest `cli-v` tag, the
+private publisher tags that exact commit with the next patch version and
+publishes it. Nobody cuts a release, opens a release Work Item, or pushes a
+`cli-v` tag; the push guard refuses those tags. The version comes from the tag,
+so a release needs no version commit or trailers. The planner is
+`scripts/release/plan-cli-release.ts <certified-sha>`.
 
 A user-visible CLI change records a note in `.changeset/` in the same commit.
 Internal changes such as tests and refactors do not need a note:
@@ -135,13 +133,15 @@ Internal changes such as tests and refactors do not need a note:
 bun changeset   # pick @tedix/cli and write one plain-language line
 ```
 
-The tag build checks that the exact source already passed main certification,
-builds the standalone binaries, and checks `--version`. The private operations
+The public tag build checks that the exact source already passed main
+certification, builds the standalone binaries, checks `--version` and attests
+them; publication does not wait for it. The private operations
 repository owns publication and its credentials. To verify publication, read
 `https://downloads.tedix.dev/releases/X.Y.Z/manifest.json` and confirm
 `https://downloads.tedix.dev/latest.json` names the released version and source.
 On a supported standalone install, `tedix supervise` checks for a new
-version every minute and supervised runners switch binaries between passes.
+version every minute and supervised runners switch binaries between passes, so
+a CLI change reaches a supervised Mac within about ten minutes of its push.
 
 Canonical pushes read Tedix Work and the newest Attempt before validation and
 again before sending refs. Every pushed commit must name an accepted Work
@@ -153,8 +153,8 @@ Set `tedix.pushOrganization` and `tedix.pushWorkspace` in local Git config,
 or supply `TEDIX_PUSH_ORGANIZATION` and `TEDIX_PUSH_WORKSPACE`. The guard runs
 the installed CLI from the home directory with both selectors. Missing tools,
 unavailable Tedix, incomplete responses and expired Attempts refuse the push.
-It never starts or renews an Attempt. A `cli-v` tag push is checked against that release Attempt
-instead of the target commit's trailers; release tags cannot be moved or deleted.
+It never starts or renews an Attempt. Release tags cannot be pushed, moved or
+deleted from a checkout.
 
 These are local hooks. GitHub direct writes, disabled hooks and private
 publisher dispatches require separate hosted enforcement. A local receipt

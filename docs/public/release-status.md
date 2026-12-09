@@ -46,9 +46,11 @@ security issue privately to [security@tedix.dev](mailto:security@tedix.dev).
 
 [Download Tedix](./download.md) or browse [published releases](./releases.md).
 
-The CLI ships versioned `cli-v*` releases. Fixes land as ordinary commits on
-product `main`; a release tag identifies the tested source used for the build.
-There are no nightly, candidate, or long-term-support channels.
+The CLI ships versioned `cli-v*` releases. Each CLI change on product `main`
+that passes its tests is released on its own, usually within minutes; the
+release tag identifies the tested source used for the build. A supervised
+standalone install picks up the new version within about a minute of its
+publication. There are no nightly, candidate, or long-term-support channels.
 
 Tedix Cloud builds from product `main` plus private operational configuration:
 credentials, live account settings, and runbooks. Public source does not

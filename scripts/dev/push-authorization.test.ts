@@ -24,7 +24,7 @@ const principal = "22222222-2222-4222-8222-222222222222";
 const org = "33333333-3333-4333-8333-333333333333";
 const session = "codex:fixture-session";
 
-function fixture(release = false, marker = release) {
+function fixture() {
 	const root = mkdtempSync(join(tmpdir(), "push-authorization-"));
 	roots.push(root);
 	const repo = join(root, "repo");
@@ -55,17 +55,12 @@ function fixture(release = false, marker = release) {
 	git("init", "--bare", "-q", remote);
 	git("remote", "add", "origin", remote);
 	git("push", "-q", "origin", "HEAD:main");
-	if (release)
-		writeFileSync(
-			join(repo, "packages/cli/package.json"),
-			'{"version":"1.0.1"}',
-		);
-	else writeFileSync(join(repo, "source.txt"), "changed");
+	writeFileSync(join(repo, "source.txt"), "changed");
 	git("add", ".");
 	git(
 		"commit",
 		"-qm",
-		`${release ? "chore(cli): release 1.0.1" : "fix behavior"}\n\nWork-Item: ${workId}\nAgent-Session: ${session}${marker ? `\nRelease-Work-Item: ${workId}` : ""}`,
+		`fix behavior\n\nWork-Item: ${workId}\nAgent-Session: ${session}`,
 	);
 	const head = git("rev-parse", "HEAD");
 	const auth = {
@@ -83,7 +78,7 @@ function fixture(release = false, marker = release) {
 		id: workId,
 		orgId: org,
 		disposition: "accepted",
-		workKind: release ? "operations" : "coding",
+		workKind: "coding",
 	};
 	const attempt = {
 		id: "44444444-4444-4444-8444-444444444444",
@@ -116,10 +111,10 @@ function fixture(release = false, marker = release) {
 	};
 }
 
-describe.each(["ordinary", "stored-login", "release-main"])(
+describe.each(["ordinary", "stored-login"])(
 	"actual pre-push guard on disposable refs: %s",
 	(path) => {
-		const f = fixture(path.startsWith("release-"));
+		const f = fixture();
 		if (path === "stored-login") f.auth.wouldUse = "stored-login";
 		const { root, repo, git, env } = f;
 		for (const file of [
@@ -128,7 +123,6 @@ describe.each(["ordinary", "stored-login", "release-main"])(
 			"scripts/dev/push-gate-lock.py",
 			"scripts/dev/push-authorization.ts",
 			"scripts/oss/git-env.ts",
-			"scripts/release/plan-cli-release.ts",
 		]) {
 			mkdirSync(dirname(join(repo, file)), { recursive: true });
 			copyFileSync(new URL(`../../${file}`, import.meta.url), join(repo, file));
@@ -246,7 +240,6 @@ printf '%s\n' "$body"
 				}
 			},
 		);
-		if (path === "release-main") return;
 		test("refuses the push when the lease expires during checks", () => {
 			writeResponse("attempts", { data: [f.attempt] });
 			const result = spawnSync("git", ["push", "origin", "HEAD:main"], {
@@ -299,29 +292,13 @@ test("wrong Work, organization, holder or session cannot authorize a commit", ()
 	);
 });
 
-test("CLI release commits need Work and marker; tags need a live release Attempt", () => {
-	const f = fixture(true, false);
+test("published refs cannot be deleted", () => {
+	const f = fixture();
 	expect(() =>
 		authorizePush(
 			f.repo,
-			[{ ref: "refs/heads/main", before: f.base, after: f.head }],
+			[{ ref: "refs/heads/main", before: f.head, after: "0".repeat(40) }],
 			f.read,
-		),
-	).toThrow("Release-Work-Item");
-	const marked = fixture(true);
-	marked.work.workKind = "coding";
-	expect(() =>
-		authorizePush(
-			marked.repo,
-			[{ ref: "refs/heads/main", before: marked.base, after: marked.head }],
-			marked.read,
-		),
-	).toThrow("dedicated operations Work");
-	expect(() =>
-		authorizePush(
-			marked.repo,
-			[{ ref: "refs/heads/main", before: marked.head, after: "0".repeat(40) }],
-			marked.read,
 		),
 	).toThrow("deleting published refs");
 });
@@ -362,40 +339,13 @@ Agent-Session: human:${workId}`,
 	);
 });
 
-test("a cli-v tag on a certified commit without trailers needs the pusher's release Attempt", () => {
+test("cli-v tags come from certified main, never from a push", () => {
 	const f = fixture();
-	f.git("tag", "cli-v1.0.0", f.base);
-	f.git("push", "-q", "origin", `${f.head}:main`);
-	f.git("fetch", "-q", "origin");
-	writeFileSync(join(f.repo, "packages/cli/x.ts"), "x");
-	f.git("add", ".");
-	f.git("commit", "-qm", "cli change\n\nWork-Item: " + workId);
-	f.git("push", "-q", "origin", "HEAD:main");
-	f.git("fetch", "-q", "origin");
-	const after = f.git("rev-parse", "HEAD");
-	const tag = (name: string, before = "0".repeat(40)) => [
-		{ ref: `refs/tags/${name}`, before, after },
-	];
-	f.work.workKind = "operations";
-	expect(
-		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId)[0],
-	).toContain("authorized CLI release");
-	expect(() => authorizePush(f.repo, tag("cli-v1.0.1"), f.read)).toThrow(
-		"TEDIX_RELEASE_WORK_ITEM",
-	);
 	expect(() =>
-		authorizePush(f.repo, tag("cli-v1.0.5"), f.read, Date.now, workId),
-	).toThrow("planned CLI release");
-	expect(() =>
-		authorizePush(f.repo, tag("cli-v1.0.1", f.base), f.read, Date.now, workId),
-	).toThrow("rewriting release tags");
-	f.work.workKind = "coding";
-	expect(() =>
-		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId),
-	).toThrow("live release Attempt");
-	f.work.workKind = "operations";
-	f.attempt.externalSessionKey = "codex:other";
-	expect(() =>
-		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId),
-	).toThrow("live release Attempt");
+		authorizePush(
+			f.repo,
+			[{ ref: "refs/tags/cli-v1.0.1", before: "0".repeat(40), after: f.head }],
+			f.read,
+		),
+	).toThrow("created automatically from certified main");
 });

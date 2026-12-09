@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { detachedGitEnv } from "../oss/git-env";
-import { planCliRelease } from "../release/plan-cli-release";
 
 export type PushUpdate = { ref: string; before: string; after: string };
 type Row = Record<string, unknown>;
@@ -49,8 +48,6 @@ export function authorizePush(
 	updates: PushUpdate[],
 	read: Read,
 	now = Date.now,
-	/** Work whose live release Attempt authorizes a cli-v tag push. */
-	releaseWorkId = "",
 ): string[] {
 	const auth = row(read(["auth", "status", "--json"]));
 	const personal = auth.wouldUse === "stored-login";
@@ -95,82 +92,11 @@ export function authorizePush(
 		]);
 		if (update.ref === "refs/heads/main" && update.before !== ZERO)
 			git(root, ["merge-base", "--is-ancestor", update.before, tip]);
-		if (update.ref.startsWith("refs/tags/cli-v")) {
-			// A CLI tag names a certified main commit and carries no trailers.
-			// The pusher's live release Attempt authorizes it.
-			const tag = update.ref.slice("refs/tags/".length);
-			if (!UUID.test(releaseWorkId))
-				throw new Error(
-					"CLI release tag push requires TEDIX_RELEASE_WORK_ITEM naming the release Work",
-				);
-			const plan = planCliRelease(root, tip, tag);
-			if (!plan || plan.tag !== tag)
-				throw new Error(
-					`${tag} does not match the planned CLI release${plan ? ` ${plan.tag}` : ""}`,
-				);
-			if (personal) {
-				const authorization = row(
-					read([
-						"work",
-						"authorize-release",
-						releaseWorkId,
-						"--input",
-						JSON.stringify({
-							commitSha: tip,
-							ref: update.ref,
-							version: plan.version,
-						}),
-						"--json",
-					]),
-				);
-				if (
-					authorization.commitSha !== tip ||
-					authorization.ref !== update.ref ||
-					!UUID.test(String(authorization.attemptId)) ||
-					!UUID.test(String(authorization.orgId)) ||
-					typeof authorization.userId !== "string" ||
-					!authorization.userId.trim() ||
-					!(Date.parse(String(authorization.expiresAt)) > now())
-				)
-					throw new Error(
-						"Personal release requires a live matching Work Attempt for this human and release",
-					);
-				expiries.push(Date.parse(String(authorization.expiresAt)));
-				receipts.push(
-					`${update.ref} ${tip}: authorized personal CLI release by Attempt ${authorization.attemptId}`,
-				);
-				continue;
-			}
-			const work = row(read(["work", "context", releaseWorkId, "--json"]));
-			const ledger = row(
-				read(["work", "attempts", releaseWorkId, "--limit", "1", "--json"]),
+		if (update.ref.startsWith("refs/tags/cli-v"))
+			// The ship dispatcher tags certified main; nobody pushes CLI releases.
+			throw new Error(
+				"CLI release tags are created automatically from certified main; do not push cli-v tags",
 			);
-			if (!Array.isArray(ledger.data) || ledger.data.length !== 1)
-				throw new Error(`${releaseWorkId}: no current Attempt`);
-			const attempt = row(ledger.data[0]);
-			if (
-				work.id !== releaseWorkId ||
-				work.orgId !== identity.organizationId ||
-				work.disposition !== "accepted" ||
-				work.workKind !== "operations" ||
-				attempt.runtimeState !== "running" ||
-				attempt.outcome !== null ||
-				attempt.finishedAt !== null ||
-				attempt.executorType !== "external_agent" ||
-				attempt.executorId !== identity.principalId ||
-				!currentSession.externalSessionKey ||
-				attempt.externalSessionKey !== currentSession.externalSessionKey ||
-				!(Date.parse(String(attempt.expiresAt)) > now())
-			)
-				throw new Error(
-					`${releaseWorkId}: CLI release tag requires a live release Attempt for this session on operations Work`,
-				);
-			expiries.push(Date.parse(String(attempt.expiresAt)));
-			receipts.push(
-				`${update.ref} ${tip}: authorized CLI release by Attempt ${attempt.id}`,
-			);
-			continue;
-		}
 		const commits = update.ref.startsWith("refs/tags/")
 			? [tip]
 			: git(root, [
@@ -184,62 +110,6 @@ export function authorizePush(
 			const session = trailer(root, sha, "Agent-Session");
 			if (!UUID.test(workId) || !/^[a-z][a-z0-9-]*:\S+$/.test(session))
 				throw new Error(`${sha}: invalid Work or session trailer`);
-			const version = (revision: string) => {
-				const result = spawnSync(
-					"git",
-					["show", `${revision}:packages/cli/package.json`],
-					{
-						cwd: root,
-						env: detachedGitEnv(),
-						encoding: "utf8",
-					},
-				);
-				return result.status === 0
-					? row(JSON.parse(result.stdout)).version
-					: undefined;
-			};
-			const release =
-				/^chore\(cli\): release\b/.test(
-					git(root, ["show", "-s", "--format=%s", sha]),
-				) || version(sha) !== version(`${sha}^`);
-			if (personal && release) {
-				if (trailer(root, sha, "Release-Work-Item") !== workId)
-					throw new Error(
-						"CLI release requires matching Release-Work-Item trailer",
-					);
-				const authorization = row(
-					read([
-						"work",
-						"authorize-release",
-						workId,
-						"--input",
-						JSON.stringify({
-							commitSha: sha,
-							ref: update.ref,
-							version: version(sha),
-						}),
-						"--json",
-					]),
-				);
-				if (
-					authorization.commitSha !== sha ||
-					authorization.ref !== update.ref ||
-					!UUID.test(String(authorization.attemptId)) ||
-					!UUID.test(String(authorization.orgId)) ||
-					typeof authorization.userId !== "string" ||
-					!authorization.userId.trim() ||
-					session !== `human:${workId}` ||
-					!(Date.parse(String(authorization.expiresAt)) > now())
-				)
-					throw new Error(
-						"Personal release requires a live matching Work Attempt for this human and release",
-					);
-				expiries.push(Date.parse(String(authorization.expiresAt)));
-				receipts.push(
-					`${update.ref} ${sha}: authorized personal CLI release by Attempt ${authorization.attemptId}`,
-				);
-				continue;
-			}
 			const work = row(read(["work", "context", workId, "--json"]));
 			const ledger = row(
 				read(["work", "attempts", workId, "--limit", "1", "--json"]),
@@ -271,17 +141,9 @@ export function authorizePush(
 				throw new Error(
 					`${workId}: push requires a live matching Work Attempt for ${session}`,
 				);
-			if (
-				release &&
-				(work.workKind !== "operations" ||
-					trailer(root, sha, "Release-Work-Item") !== workId)
-			)
-				throw new Error(
-					`${workId}: CLI release requires dedicated operations Work and matching Release-Work-Item trailer`,
-				);
 			expiries.push(Date.parse(String(attempt.expiresAt)));
 			receipts.push(
-				`${update.ref} ${sha}: authorized ${release ? "CLI release" : "push"} by Attempt ${attempt.id}`,
+				`${update.ref} ${sha}: authorized push by Attempt ${attempt.id}`,
 			);
 		}
 	}
@@ -387,13 +249,7 @@ if (import.meta.main) {
 				Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
 			}
 		};
-		for (const receipt of authorizePush(
-			root,
-			updates,
-			read,
-			Date.now,
-			process.env.TEDIX_RELEASE_WORK_ITEM || config("tedix.releaseWorkItem"),
-		))
+		for (const receipt of authorizePush(root, updates, read))
 			console.error(`pre-push: ${receipt}`);
 	} catch (error) {
 		console.error(

@@ -4,7 +4,6 @@ import {
 	getManyProcedure,
 } from "./work-items/creation-reads";
 import {
-	authorizePersonalCliReleaseProcedure,
 	listAttemptCliProjectionProcedure,
 	listEvidenceCliProjectionProcedure,
 	listEventCliProjectionProcedure,
@@ -201,7 +200,6 @@ export const workItemsContractRouter = workItemsOs.router({
 	setParent: setParentProcedure,
 	removeRelation: removeRelationProcedure,
 	addRelation: addRelationProcedure,
-	authorizePersonalCliRelease: authorizePersonalCliReleaseProcedure,
 	startAttempt: startAttemptProcedure,
 	heartbeatAttempt: heartbeatAttemptProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,

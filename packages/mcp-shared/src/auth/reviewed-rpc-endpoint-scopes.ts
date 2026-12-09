@@ -1021,7 +1021,6 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"workItems/decideEscalatedReview": "mcp:work.write",
 	"workItems/openHistoricalCheck": "mcp:work.write",
 	"workItems/authorizeOwnedChannel": "mcp:work.write",
-	"workItems/authorizePersonalCliRelease": "mcp:work.read",
 	"workItems/recordDelegationAutonomyFeedback": "mcp:work.write",
 	"workItems/createCase": "mcp:work.write",
 	"workItems/acceptTriage": "mcp:work.write",
