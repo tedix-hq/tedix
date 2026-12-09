@@ -21,7 +21,6 @@ export const PLATFORM_CRON_IDS = [
 	"factory-weight-update",
 	"routing-retune",
 	"decision-outcome-labeller",
-	"card-summary-backfill",
 	"provider-event-maintenance",
 	"graph-projection-drain",
 	"skill-schedule-dispatch",
@@ -134,11 +133,6 @@ export const PLATFORM_CRON_DEFINITIONS: readonly PlatformCronDefinition[] = [
 	{
 		id: "decision-outcome-labeller",
 		cron: MAINTENANCE_CRONS["decision-outcome-labeller"],
-		intervalMinutes: 30,
-	},
-	{
-		id: "card-summary-backfill",
-		cron: MAINTENANCE_CRONS["card-summary-backfill"],
 		intervalMinutes: 30,
 	},
 	{ id: "deck-pipeline-sweep", cron: "*/2 * * * *", intervalMinutes: 15 },

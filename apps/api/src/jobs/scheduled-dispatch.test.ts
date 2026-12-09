@@ -28,7 +28,6 @@ const FLEET_COMMERCIAL_CRONS: string[] = [];
 
 const catchup = vi.hoisted(() => ({
 	sessionEvents: vi.fn().mockResolvedValue({ queued: 0 }),
-	summaries: vi.fn().mockResolvedValue({ summaryBackfillSaved: 0 }),
 	providerEvents: vi.fn().mockResolvedValue({ dispatched: 0 }),
 	commitment: vi.fn().mockResolvedValue({ observed: 0, dispatched: 0 }),
 	billing: vi.fn(),
@@ -40,7 +39,6 @@ const catchup = vi.hoisted(() => ({
 	outcomes: [] as Array<{ id: string; status: "success" | "failure" }>,
 }));
 vi.mock("./decision-outcome-labeller", () => ({
-	runCardSummaryBackfill: catchup.summaries,
 	runDecisionOutcomeLabeller: vi
 		.fn()
 		.mockResolvedValue({ immediate: 0, delayed: 0 }),
@@ -268,7 +266,6 @@ it("dispatches the former 03:00 jobs and D1 retention only in their new slots", 
 		for (const [minute, expected] of [
 			[11, "d1-retention"],
 			[13, "output-asset-gc"],
-			[21, "card-summary-backfill"],
 			[23, null],
 		] as const) {
 			catchup.paths.length = 0;

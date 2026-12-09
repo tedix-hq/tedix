@@ -22,15 +22,3 @@ export async function runDecisionOutcomeLabeller(
 		...review,
 	};
 }
-
-export async function runCardSummaryBackfill(
-	env: CloudflareEnv,
-	scheduledTime: number,
-) {
-	const { backfillCardSummaries } =
-		await import("../services/card-summary-backfill");
-	return backfillCardSummaries(
-		{ db: coreDb(env), env },
-		new Date(scheduledTime).toISOString(),
-	);
-}

@@ -6,11 +6,7 @@ import { createDbClient, type DbClient } from "../../client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
-import {
-	advanceCardSummaryBackfill,
-	listMissingCardSummaries,
-	saveDecisionCardPresentation,
-} from "./card-presentation";
+import { saveDecisionCardPresentation } from "./card-presentation";
 import {
 	appendCardRevision,
 	latestCardChangeRequest,
@@ -215,15 +211,6 @@ for (const store of ["d1", "postgres"] as const)
 					limit: 10,
 				}),
 			).toEqual([]);
-
-			const { rows, previous } = await listMissingCardSummaries(db, LATER);
-			expect(previous).toBeNull();
-			expect(rows.map((row) => row.id)).toContain(QUESTION);
-			await advanceCardSummaryBackfill(db, null, `org:${QUESTION}`);
-			await advanceCardSummaryBackfill(db, "stale", "org:zzz");
-			expect((await listMissingCardSummaries(db, LATER)).previous).toBe(
-				`org:${QUESTION}`,
-			);
 
 			const presentation = { title: "New", summary: "Pick one" } as never;
 			const [card] = await db.all<{ version: number }>(

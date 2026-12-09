@@ -86,14 +86,6 @@ const dispatchScheduled = async (
 				runDecisionOutcomeLabeller(env, event.scheduledTime),
 			);
 		}
-		// Each card can require several governed model calls.
-		if (maintenanceIsDue("card-summary-backfill", event)) {
-			const { runCardSummaryBackfill } =
-				await import("./decision-outcome-labeller");
-			await trackPlatformCronPath(env, event, "card-summary-backfill", () =>
-				runCardSummaryBackfill(env, event.scheduledTime),
-			);
-		}
 
 		if (cron === "*/2 * * * *") {
 			await trackPlatformCronPath(

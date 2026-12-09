@@ -4,7 +4,6 @@ import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule
 export const MAINTENANCE_TRIGGER = "1-59/2 * * * *";
 export const MAINTENANCE_CRONS = {
 	"decision-outcome-labeller": "1,31 * * * *",
-	"card-summary-backfill": "21,51 * * * *",
 	"mcp-scan": "35 1 * * *",
 	"site-reconciliation": "3 * * * *",
 	"external-agent-mcp-client-reaper": "5 * * * *",

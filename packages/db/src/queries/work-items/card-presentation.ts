@@ -1,14 +1,4 @@
-import {
-	and,
-	eq,
-	gt,
-	inArray,
-	isNull,
-	or,
-	sql,
-	type SQL,
-	type SQLWrapper,
-} from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
@@ -17,23 +7,13 @@ import {
 	jsonRead,
 	jsonType,
 } from "../../core-store/dialect";
-import { platformCronCheckpoints as checkpointsTable } from "../../schema/platform-cron-executions";
 import type { DbQueryClient } from "../../query-client";
 import { chunkForBoundParams } from "../../utils/batch";
 import type { DecisionCardPresentation } from "@tedix/api-contract/schemas/decision-card-presentation";
 import {
 	workInteractionCardPresentations as presentationsTable,
 	workInteractions as interactionsTable,
-	workInteractionStoredColumns,
 } from "../../schema/work-factory";
-import { selectedStoredColumns } from "./factory-state";
-
-/** Byte order on both stores; SQLite has no "C" collation and Postgres no BINARY. */
-function binary(db: object, value: SQLWrapper): SQL {
-	return coreStore(db) === "postgres"
-		? sql`${value} COLLATE "C"`
-		: sql`${value} COLLATE BINARY`;
-}
 
 /** The new display copy with `copyHistory` set to `history` (a JSON array). */
 function withCopyHistory(
@@ -61,7 +41,6 @@ export async function saveDecisionCardPresentation(
 		personId: string;
 		expectedVersion: number;
 		presentation: DecisionCardPresentation;
-		onlyMissing?: boolean;
 	},
 ) {
 	const updatedAt = new Date().toISOString();
@@ -114,9 +93,6 @@ export async function saveDecisionCardPresentation(
 				workInteractionCardPresentations.orgId,
 				workInteractionCardPresentations.interactionId,
 			],
-			setWhere: input.onlyMissing
-				? sql`${workInteractionCardPresentations.requestVersion}<>${input.expectedVersion}`
-				: undefined,
 			set: {
 				personId: input.personId,
 				requestVersion: input.expectedVersion,
@@ -197,68 +173,4 @@ export async function listDecisionCardPresentations(
 		interactionIds: [...versions.keys()],
 	});
 	return formatDecisionCardPresentationRows(rows, versions);
-}
-
-const SUMMARY_BACKFILL = "decision-card-summary-backfill:v1";
-
-/** Platform maintenance scans at most five missing projections across tenants per tick. */
-export async function listMissingCardSummaries(db: DbQueryClient, now: string) {
-	const platformCronCheckpoints = coreTable(db, checkpointsTable);
-	const workInteractions = coreTable(db, interactionsTable);
-	const [checkpoint] = await db
-		.select()
-		.from(platformCronCheckpoints)
-		.where(eq(platformCronCheckpoints.scheduleId, SUMMARY_BACKFILL))
-		.limit(1);
-	const previous = checkpoint?.through ?? null;
-	const rows = await db
-		.select(
-			selectedStoredColumns(
-				db,
-				interactionsTable,
-				workInteractionStoredColumns,
-			),
-		)
-		.from(workInteractions)
-		.where(
-			and(
-				eq(workInteractions.status, "open"),
-				eq(workInteractions.targetType, "user"),
-				or(
-					isNull(workInteractions.expiresAt),
-					gt(workInteractions.expiresAt, now),
-				),
-				sql`${binary(db, sql`(${workInteractions.orgId} || ':' || ${workInteractions.id})`)} > ${previous ?? ""}`,
-				sql`coalesce(${jsonType(db, workInteractions.metadata, ["cardPresentation"])}, '') <> 'object'`,
-				sql`NOT EXISTS (SELECT 1 FROM work_interaction_card_presentations face
-   WHERE face.org_id=${workInteractions.orgId} AND face.interaction_id=${workInteractions.id}
-   AND face.person_id=${workInteractions.targetId} AND face.request_version=${workInteractions.version})`,
-			),
-		)
-		.orderBy(
-			binary(db, workInteractions.orgId),
-			binary(db, workInteractions.id),
-		)
-		.limit(5);
-	return { rows, previous };
-}
-
-/** CAS cursor keeps overlapping maintenance ticks from rewinding progress. Empty pages restart a pass. */
-export async function advanceCardSummaryBackfill(
-	db: DbQueryClient,
-	previous: string | null,
-	next: string,
-) {
-	const platformCronCheckpoints = coreTable(db, checkpointsTable);
-	await db
-		.insert(platformCronCheckpoints)
-		.values({ scheduleId: SUMMARY_BACKFILL, through: next })
-		.onConflictDoUpdate({
-			target: platformCronCheckpoints.scheduleId,
-			set: { through: next },
-			setWhere:
-				previous === null
-					? sql`FALSE`
-					: eq(platformCronCheckpoints.through, previous),
-		});
 }
