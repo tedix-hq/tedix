@@ -39,6 +39,7 @@ import type {
 import {
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	createDelegationWorkItem,
+	homeRequestingPerson,
 	directDelegationDispatchContent,
 } from "../kernel/delegation-work-item";
 import {
@@ -630,6 +631,16 @@ export const enqueueMessageRoute = authed.enqueueMessage
 						homeRunId: runId,
 						organizationId,
 						objectiveId: stringFromPayload(metadata.objectiveId),
+						// The person who picked the tedi sent this exact request, so
+						// sensitive wording does not stop the Work from starting.
+						...(pickedByPerson
+							? {
+									riskApprovedBy: await homeRequestingPerson(
+										context,
+										organizationId,
+									),
+								}
+							: {}),
 						workItemId: requestedDelegationWorkItemId,
 					})
 				: null;

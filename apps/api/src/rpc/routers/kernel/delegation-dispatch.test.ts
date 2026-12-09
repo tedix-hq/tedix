@@ -1228,6 +1228,24 @@ describe("decideDelegationDispatch", () => {
 		expect(d.reason).toContain("high risk");
 	});
 
+	// Its Work is rated high at acceptance. An owner approves by asking; an
+	// agent on standing policy cannot, and dispatching would fail admission.
+	it("holds wording that makes the Work high risk when an agent asks on standing policy", () => {
+		const d = decideDelegationDispatch({
+			route: makeRoute({ risk: "medium" }),
+			card: makeCard({ requiresApproval: false }),
+			speaker: { approvalAuthority: false, policyDelegationAuthority: true },
+			gating: { org: { autonomy: { version: 1, maxRisk: "medium" } } },
+			workOrderContent: "Draft the fictional invoice for the sample order",
+		});
+		expect(d).toMatchObject({
+			mode: "needs_approval",
+			approvalRoute: "agent",
+			canAutoDispatch: false,
+		});
+		expect(d.reason).toContain("high risk");
+	});
+
 	// --- Change 1: boot-vs-task preflight (boot_unavailable refusal) -----------
 
 	it("REFUSES (boot_unavailable) when an embodied-effort route hits an embodied target whose body is cold (sleeping)", () => {

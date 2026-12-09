@@ -54,7 +54,11 @@ import {
 	predictAgentRunId,
 	stringFromPayload,
 } from "../kernel/runtime-shared";
-import { createDelegationWorkItem } from "../kernel/delegation-work-item";
+import {
+	createDelegationWorkItem,
+	homeRequestingPerson,
+} from "../kernel/delegation-work-item";
+import { deriveApprovalAuthority } from "../kernel/context-assembly";
 import { createRouterClient } from "@orpc/server";
 import { ensureActiveKernelHarnessVersion } from "../../../services/harness-persistence";
 import { generateAndPersistHomeConversationTitle } from "../kernel/conversation-title";
@@ -224,8 +228,20 @@ export function buildKernelTurnWorkDeps(
 		// helper the explicit `delegateToTediId` path uses, so an auto-dispatched
 		// `delegate_tedi` route tracks a claimed Work Item keyed to its child run id
 		// (idempotent via sourceIntentId=childRunId). Fail-soft inside the helper.
-		createDelegationWorkItem: (workItemInput) =>
-			createDelegationWorkItem(context, workItemInput),
+		// The dispatch gate lets an owner or admin start high-risk Work by asking
+		// for it; their request is recorded as its risk approval.
+		createDelegationWorkItem: async (workItemInput) => {
+			const person = await homeRequestingPerson(
+				context,
+				workItemInput.organizationId,
+			);
+			return createDelegationWorkItem(context, {
+				...workItemInput,
+				...(person && deriveApprovalAuthority(person.role)
+					? { riskApprovedBy: { type: "user", id: person.id } }
+					: {}),
+			});
+		},
 		predictAutoDelegationChildRunId: ({ homeRunId, delegatedTediId }) =>
 			predictAgentRunId({
 				clientRequestId: `${homeRunId}:auto:${delegatedTediId}`,

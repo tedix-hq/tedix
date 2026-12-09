@@ -42,7 +42,10 @@ import {
 	getWorkItemBySourceIntentId,
 	listWorkItems,
 } from "@tedix/db/queries/work-items/crud";
+import { recordGivenWorkRiskApproval } from "@tedix/db/queries/work-items/approvals";
 import { workItemPurposeFor } from "@tedix/db/queries/work-items/purpose";
+import type { WorkItem } from "@tedix/db/schema/work-items";
+import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { findRequestContextProjectId } from "@tedix/db/queries/projects";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import {
@@ -337,6 +340,27 @@ export async function homeRequestProjectId(
 	});
 }
 
+/**
+ * The active person who sent or approved this Home request, with their role.
+ * Absent for tedis, API keys and internal callers that name no person.
+ */
+export async function homeRequestingPerson(
+	context: BaseContext,
+	organizationId: string,
+): Promise<{ type: "user"; id: string; role: string | null } | undefined> {
+	if (
+		context.tediId ||
+		(context.authType !== "user" && context.authType !== "service-binding")
+	)
+		return undefined;
+	const subject = context.descopeUserId ?? context.user?.sub;
+	if (!subject) return undefined;
+	const member = await getMemberByUserId(context.db, organizationId, subject);
+	return member?.status === "active" && member.kind === "human" && member.userId
+		? { type: "user", id: member.userId, role: member.role ?? null }
+		: undefined;
+}
+
 /** Marks a Home task that started without a project, so it can be sorted later. */
 export const NEEDS_PROJECT_METADATA = { needsProject: true } as const;
 
@@ -370,10 +394,31 @@ export async function createDelegationWorkItem(
 		homeRunId: string;
 		objectiveId?: string;
 		organizationId: string;
+		/**
+		 * The person or approval tedi who already approved this exact dispatch.
+		 * When acceptance rates the Work high risk from its wording, their
+		 * decision is recorded as its risk approval, so admission does not refuse
+		 * a delegation that was already approved.
+		 */
+		riskApprovedBy?: { type: "user" | "tedi"; id: string };
 		workItemId?: string;
 	},
 ): Promise<string> {
 	const agentSession = `kernel:${input.childRunId}`;
+	const recordRiskApproval = async (item: WorkItem) => {
+		if (!input.riskApprovedBy) return;
+		await recordGivenWorkRiskApproval(context.db, {
+			item,
+			approverType: input.riskApprovedBy.type,
+			approverId: input.riskApprovedBy.id,
+			source: "kernelRuntime.directDelegation",
+			rationale:
+				input.riskApprovedBy.type === "user"
+					? "Approved in Home when this delegation was sent or approved."
+					: "The approval tedi approved this Home delegation.",
+			now: input.createdAt,
+		});
+	};
 	const existing = input.workItemId
 		? await getWorkItemById(context.db, input.workItemId)
 		: await getWorkItemBySourceIntentId(context.db, {
@@ -413,6 +458,9 @@ export async function createDelegationWorkItem(
 			})
 		)
 			return existing.id;
+		// Only Home's own held item takes the carried approval; an operator-
+		// selected Work Item keeps the approvals it already needs.
+		if (homeDelegationReview) await recordRiskApproval(existing);
 		const admission = await admitWorkAttempt(context.db, {
 			workItem: existing,
 			executor: { type: "tedi", id: input.assigneeTediId },
@@ -518,6 +566,7 @@ export async function createDelegationWorkItem(
 		acceptedAt: input.createdAt,
 		allowMissingProject: !projectId,
 	});
+	await recordRiskApproval(acceptedWorkItem);
 	const admission = await admitWorkAttempt(context.db, {
 		workItem: acceptedWorkItem,
 		executor: { type: "tedi", id: input.assigneeTediId },

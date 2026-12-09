@@ -5,6 +5,7 @@ import { KernelRouteDecisionSchema } from "../kernel/route-schema";
 import {
 	buildDelegationWorkOrder,
 	decideDelegationDispatch,
+	homeDelegationWordingIsHighRisk,
 } from "../kernel/delegation-dispatch";
 import { resolveEarnedDelegationEnforcement } from "../kernel/dispatch-policy";
 import {
@@ -104,10 +105,16 @@ export async function reviewDelegationAutonomy(
 		// delegated-run limit; the next sweep releases it once one finishes.
 		targetCapacity: card ? delegationCapacity(card, load) : undefined,
 	});
+	// A policy release names no approver, and Work rated high risk by its
+	// wording cannot start without one; the operator card or approval tedi decides.
+	const releasable = decision.canAutoDispatch && decision.mode === "auto";
+	const needsApprover = releasable && homeDelegationWordingIsHighRisk(source);
 	return {
-		allowed: decision.canAutoDispatch && decision.mode === "auto",
+		allowed: releasable && !needsApprover,
 		policyPack: policy.autonomy.policyPack,
-		reason: decision.reason,
+		reason: needsApprover
+			? "the request's wording makes its Work high risk, which a policy release cannot approve"
+			: decision.reason,
 		executionBlocked:
 			decision.mode === "blocked" &&
 			decideAutonomousAction({

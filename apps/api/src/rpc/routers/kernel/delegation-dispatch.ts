@@ -28,6 +28,7 @@ import type { StewardCloseoutTargets } from "@tedix/api-contract/schemas/work-it
  *     recorded.
  */
 
+import { acceptedWorkRiskLevel } from "@tedix/db/queries/work-items/acceptance-labels";
 import {
 	decideAutonomousAction,
 	humanReservedActionClasses,
@@ -1392,6 +1393,7 @@ function routeNeedsEmbodiedSurface(route: KernelRouteDecision): boolean {
  *  | 7  | no relevant scopeGroups                             | needs_approval  |
  *  | 8  | speaker lacks approvalAuthority                    | needs_approval  |
  *  | 9  | route.risk === "high"                              | needs_approval  |
+ *  | 9b | high-risk Work wording, speaker lacks authority    | needs_approval  |
  *  | 10 | all of the above satisfied                         | auto            |
  *
  * An `auto` verdict for a target already at its concurrent delegated-run
@@ -1476,6 +1478,24 @@ export function decideDelegationDispatch(input: {
 			? { earnedDelegationShadow: true as const }
 			: {}),
 	};
+}
+
+/**
+ * True when the Work Home would create for this request is rated high risk at
+ * acceptance (billing, payments, sign-in, permissions, outbound email and
+ * similar wording). Such Work starts only with someone's approval: the owner
+ * or admin who sent the request, or whoever approves Home's held delegation.
+ */
+export function homeDelegationWordingIsHighRisk(content: string | undefined) {
+	return Boolean(
+		content &&
+		acceptedWorkRiskLevel({
+			title: "",
+			description: content,
+			riskLevel: "medium",
+			workKind: "operations",
+		}) === "high",
+	);
 }
 
 function decideDelegationDispatchWithinCapacity(
@@ -1844,6 +1864,22 @@ function computeDispatchVerdict(input: {
 			mode: "needs_approval",
 			approvalRoute: "agent",
 			reason: "route classified as high risk",
+		};
+	}
+
+	// An owner or admin who asks for high-risk Work approves it by asking. An
+	// agent relying on standing policy cannot, so a person or the approval
+	// tedi decides before the tedi starts.
+	if (
+		!speaker?.approvalAuthority &&
+		homeDelegationWordingIsHighRisk(input.workOrderContent)
+	) {
+		return {
+			canAutoDispatch: false,
+			mode: "needs_approval",
+			approvalRoute: "agent",
+			reason:
+				"the request mentions billing, payments, sign-in, permissions, outbound messages or similar, so its Work is high risk and needs approval before the tedi starts",
 		};
 	}
 

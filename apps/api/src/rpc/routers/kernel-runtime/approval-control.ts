@@ -23,6 +23,7 @@ import type {
 import {
 	KERNEL_DELEGATE_ENQUEUE_BUDGET_MS,
 	createDelegationWorkItem,
+	homeRequestingPerson,
 	directDelegationDispatchContent,
 	findForeignActiveAttempt,
 	homeRequestProjectId,
@@ -107,6 +108,32 @@ import {
 	admitWorkAttempt,
 	WORK_ATTEMPT_LEASE_TTL_MS,
 } from "../work-items/attempt-admission";
+
+/**
+ * Who approved this dispatch: the approval tedi, or the operator who clicked
+ * the card. A policy release names no one, so it never stands in for the
+ * approval that high-risk Work needs.
+ */
+async function delegationApprover(
+	context: BaseContext,
+	input: {
+		organizationId: string;
+		resolvedBy?: { type: string; id: string };
+		recordedApproval?: { resolvedBy: Record<string, unknown> | null };
+	},
+): Promise<{ type: "user" | "tedi"; id: string } | undefined> {
+	const resolvedBy = input.recordedApproval
+		? input.recordedApproval.resolvedBy
+		: input.resolvedBy;
+	if (resolvedBy)
+		return resolvedBy.type === "tedi" &&
+			typeof resolvedBy.id === "string" &&
+			resolvedBy.id
+			? { type: "tedi", id: resolvedBy.id }
+			: undefined;
+	const person = await homeRequestingPerson(context, input.organizationId);
+	return person ? { type: "user", id: person.id } : undefined;
+}
 
 export async function respondKernelDelegationRecommendationApprovalCore(
 	context: BaseContext,
@@ -412,8 +439,12 @@ export async function respondKernelDelegationRecommendationApprovalCore(
 		work: Parameters<typeof createDelegationWorkItem>[1],
 	) => {
 		try {
+			const riskApprovedBy = await delegationApprover(context, input);
 			return {
-				workItemId: await createDelegationWorkItem(context, work),
+				workItemId: await createDelegationWorkItem(context, {
+					...work,
+					...(riskApprovedBy ? { riskApprovedBy } : {}),
+				}),
 				holder: null,
 			};
 		} catch (error) {

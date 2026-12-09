@@ -17,6 +17,7 @@ vi.mock("../kernel/delegation-dispatch", () => ({
 		mode: "blocked",
 		reason: "capability gap",
 	}),
+	homeDelegationWordingIsHighRisk: () => false,
 }));
 vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
 	countActiveDelegatedRunsByTedi: async () => new Map(),

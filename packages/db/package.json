@@ -577,6 +577,7 @@
 		"./queries/work-items/projections": "./src/queries/work-items/projections.ts",
 		"./queries/work-items/cases": "./src/queries/work-items/cases.ts",
 		"./queries/work-items/health": "./src/queries/work-items/health.ts",
+		"./queries/work-items/acceptance-labels": "./src/queries/work-items/acceptance-labels.ts",
 		"./queries/work-items/approvals": "./src/queries/work-items/approvals.ts",
 		"./queries/work-items/capture-health": "./src/queries/work-items/capture-health.ts",
 		"./queries/work-items/dispatcher-health": "./src/queries/work-items/dispatcher-health.ts",

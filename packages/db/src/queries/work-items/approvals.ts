@@ -1416,3 +1416,75 @@ export async function ensureWorkRiskApproval(
 	}
 	return true;
 }
+
+/**
+ * Record a high-risk approval someone already gave for this exact run outside
+ * the Work approval inbox: the person who picked a tedi in Home, or who (or
+ * whose approval tedi) approved Home's held delegation. A pending request
+ * already addressed to the same approver is decided instead of duplicated.
+ * Critical risk is never carried this way.
+ */
+export async function recordGivenWorkRiskApproval(
+	db: DbQueryClient,
+	input: {
+		item: WorkItem;
+		approverType: "user" | "tedi";
+		approverId: string;
+		source: string;
+		rationale: string;
+		now: string;
+	},
+): Promise<void> {
+	const { item } = input;
+	if (item.disposition !== "accepted" || item.riskLevel !== "high") return;
+	const authorityKey = "risk:high";
+	const workApprovalProposals = coreTable(db, d1WorkApprovalProposals);
+	const [pending] = await db
+		.select({
+			id: workApprovalProposals.id,
+			version: workApprovalProposals.version,
+		})
+		.from(workApprovalProposals)
+		.where(
+			and(
+				eq(workApprovalProposals.orgId, item.orgId),
+				eq(workApprovalProposals.workItemId, item.id),
+				eq(workApprovalProposals.workItemVersion, item.version),
+				eq(workApprovalProposals.authorityKey, authorityKey),
+				eq(workApprovalProposals.action, WORK_ADMISSION_APPROVAL_ACTION),
+				eq(workApprovalProposals.approverType, input.approverType),
+				eq(workApprovalProposals.approverId, input.approverId),
+				eq(workApprovalProposals.status, "pending"),
+				sql`${workApprovalProposals.expiresAt}>${input.now}`,
+			),
+		)
+		.limit(1);
+	const proposal =
+		pending ??
+		(await proposeWorkApproval(db, {
+			id: crypto.randomUUID(),
+			orgId: item.orgId,
+			workItemId: item.id,
+			workItemVersion: item.version,
+			authorityKey,
+			requesterType: "system",
+			requesterId: "tedix",
+			approverType: input.approverType,
+			approverId: input.approverId,
+			proposal: { source: input.source },
+			rationale: input.rationale,
+			expiresAt: new Date(Date.parse(input.now) + 86400000).toISOString(),
+			now: input.now,
+		}));
+	await decideWorkApproval(db, {
+		id: crypto.randomUUID(),
+		orgId: item.orgId,
+		proposalId: proposal.id,
+		expectedVersion: proposal.version,
+		decision: "approved",
+		deciderType: input.approverType,
+		deciderId: input.approverId,
+		rationale: input.rationale,
+		now: input.now,
+	});
+}

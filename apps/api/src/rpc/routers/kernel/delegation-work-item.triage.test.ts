@@ -32,11 +32,13 @@ function fixture() {
 	const delegate = (
 		childRunId: string,
 		content = "Draft the fictional budget summary",
+		riskApprovedBy?: { type: "user"; id: string },
 	) =>
 		createDelegationWorkItem(context, {
 			assigneeTediId: "tedi-cfo",
 			childRunId,
 			content,
+			...(riskApprovedBy ? { riskApprovedBy } : {}),
 			conversationId: "home:os:conv",
 			createdAt: NOW,
 			executionRequirement: {
@@ -118,6 +120,31 @@ describe("Home delegation and the project a request points at", () => {
 			},
 		]);
 		expect(f.attempts()).toBe(1);
+	});
+
+	it("starts Work rated high risk by its wording with the approval of the person who sent it", async () => {
+		f.sqlite.exec(`
+			INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role,status,kind)
+			VALUES('member','${ORG_ID}','fictional-requester','fictional-sub','requester@example.test','member','active','human');
+		`);
+		await expect(
+			f.delegate("child-run-unapproved", "Draft the fictional invoice"),
+		).rejects.toThrow("Approval risk:high is missing");
+		await f.delegate("child-run-1", "Draft the fictional invoice", {
+			type: "user",
+			id: "fictional-requester",
+		});
+		expect(
+			f.sqlite
+				.prepare(
+					"SELECT w.risk_level, (SELECT count(*) FROM work_attempts a WHERE a.work_item_id=w.id) AS attempts, (SELECT d.decider_id FROM work_approval_proposals p JOIN work_approval_decisions d ON d.proposal_id=p.id WHERE p.work_item_id=w.id AND p.authority_key='risk:high' AND d.decision='approved') AS approver FROM work_items w WHERE w.source_intent_id='child-run-1'",
+				)
+				.get(),
+		).toEqual({
+			risk_level: "high",
+			attempts: 1,
+			approver: "fictional-requester",
+		});
 	});
 
 	it("falls back to the requesting person's default project", async () => {
