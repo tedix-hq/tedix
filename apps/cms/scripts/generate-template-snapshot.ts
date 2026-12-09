@@ -32,7 +32,6 @@ import {
 	type CmsTemplateSlug as TemplateSlug,
 	EDITABLE_FILES,
 	EDITABLE_DIRS,
-	LOCKED_FILES,
 	lockedFilesForTemplate,
 	lockedDirsForTemplate,
 } from "../src/template-policy";
@@ -42,7 +41,6 @@ const ROOT = resolve(__dirname, "..");
 const OUT_FILE = resolve(ROOT, "src", "template-snapshot.ts");
 const CHECK_ONLY = process.argv.includes("--check");
 
-const MARKETING_EDITABLE_SCAFFOLDS = ["src/pages/kontakt.astro"];
 const SNAPSHOT_SOURCE_EXTENSIONS = new Set([
 	".astro",
 	".css",
@@ -113,8 +111,6 @@ const EXTRA_SCAFFOLDS = [
 	"src/plugins/tedix-site-builder/index.ts",
 	"src/plugins/tedix-site-builder/admin.tsx",
 ];
-
-const SHARED_LOCKED_FILES = new Set<string>(LOCKED_FILES);
 
 async function exists(path: string): Promise<boolean> {
 	try {
@@ -195,17 +191,13 @@ export async function collectTemplateEntries(
 			...editableDirectoryFiles,
 			...EDITABLE_FILES,
 			...EXTRA_SCAFFOLDS,
-			...(slug === "marketing" ? MARKETING_EDITABLE_SCAFFOLDS : []),
 		]),
 	].sort();
 	const entries: Array<{ rel: string; content: string }> = [];
 	const missingLocked: string[] = [];
 
 	for (const rel of candidates) {
-		let entry = await loadEntry(templateDir, rel);
-		if (!entry && slug === "marketing" && SHARED_LOCKED_FILES.has(rel)) {
-			entry = await loadEntry(resolve(root, "templates", "tedix"), rel);
-		}
+		const entry = await loadEntry(templateDir, rel);
 		if (entry) {
 			entries.push(entry);
 		} else if (lockedFiles.includes(rel)) {
@@ -286,14 +278,12 @@ async function main(): Promise<void> {
 	];
 	for (const { source, target, header } of sharedFiles) {
 		const content = header + (await readFile(resolve(ROOT, source), "utf8"));
-		for (const slug of ["tedix", "marketing"]) {
-			const path = resolve(ROOT, "templates", slug, target);
-			if (CHECK_ONLY) {
-				if ((await readFile(path, "utf8").catch(() => null)) !== content)
-					throw new Error(`${slug}/${target} is stale; run snapshot:template`);
-			} else {
-				await writeFile(path, content, "utf8");
-			}
+		const path = resolve(ROOT, "templates", "tedix", target);
+		if (CHECK_ONLY) {
+			if ((await readFile(path, "utf8").catch(() => null)) !== content)
+				throw new Error(`tedix/${target} is stale; run snapshot:template`);
+		} else {
+			await writeFile(path, content, "utf8");
 		}
 	}
 	const perTemplate: Record<

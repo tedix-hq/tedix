@@ -1,1 +1,0 @@
-../../tedix/src/worker.ts

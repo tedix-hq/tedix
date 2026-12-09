@@ -1,78 +1,87 @@
 ---
-/**
- * marketing.stats — gradient stat band. Harvested from a production marketing homepage
- * stats band and the official marketing stats block.
- *
- * Items come from a native repeater: { value, label }.
- */
 import type { BlockComponentProps } from "emdash/ui";
-import type { PageContentBlock } from "../../../emdash-env.d.ts";
-import { asItems, asString } from "./value-utils";
+import type { PageContentBlock } from "../../../emdash-env";
 
-type Props = BlockComponentProps<Extract<PageContentBlock, { _type: "marketing_stats" }>>;
-const { value: node } = Astro.props;
+type StatsBlock = Extract<PageContentBlock, { _type: "marketing_stats" }>;
+type Props = BlockComponentProps<StatsBlock>;
 
-const heading = asString(node.heading);
-const items = asItems(node.items).map((row) => ({
-	value: asString(row.value),
-	label: asString(row.label),
-}));
+const { value } = Astro.props;
+const { anchor_id, headline, subheadline, stats } = value;
 ---
 
-{items.length > 0 && (
-	<section class="mk-stats">
-		<div class="mk-stats__wrap">
-			{heading && <h2 class="mk-stats__heading">{heading}</h2>}
-			<div class="mk-stats__grid">
-				{items.map((stat) => (
-					<div class="mk-stat">
-						{stat.value && <div class="mk-stat__num">{stat.value}</div>}
-						{stat.label && <div class="mk-stat__label">{stat.label}</div>}
-					</div>
-				))}
-			</div>
-		</div>
-	</section>
-)}
+<section class="stats sheet sheet--night sheet-section" id={anchor_id || undefined}>
+	<div class="container sheet-body">
+		{(headline || subheadline) && (
+			<h2 class="display stats__headline">
+				{headline}
+				{headline && subheadline && " "}
+				{subheadline && <span class="stats__subheadline">{subheadline}</span>}
+			</h2>
+		)}
+		<dl class="stats__list">
+			{stats.map((stat) => (
+				<div class="stats__item">
+					<dt class="stats__label">{stat.label}</dt>
+					<dd class="stats__value">{stat.value}</dd>
+				</div>
+			))}
+		</dl>
+	</div>
+</section>
 
 <style>
-	.mk-stats {
-		background: var(--color-brand-600);
-		background-image: var(--gradient-brand);
-		padding: 54px 0;
+	.stats__headline {
+		max-width: 26ch;
+		margin-block-end: clamp(48px, 6vw, 88px);
+		font-size: clamp(34px, 3.6vw, 52px);
+		line-height: 1.06;
 	}
-	.mk-stats__wrap {
-		max-width: 1200px;
-		width: 90%;
-		margin: 0 auto;
+
+	.stats__subheadline {
+		color: var(--color-on-night-muted);
 	}
-	.mk-stats__heading {
-		font-family: var(--font-display);
-		color: var(--color-on-brand);
-		text-align: center;
-		font-size: clamp(1.4rem, 2.6vw, 2rem);
-		margin: 0 0 2rem;
-	}
-	.mk-stats__grid {
+
+	.stats__list {
+		--stats-column-gap: 32px;
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-		gap: 24px;
-		text-align: center;
+		grid-template-columns: repeat(
+			auto-fit,
+			minmax(min(100%, max(200px, (100% - 3 * var(--stats-column-gap)) / 4)), 1fr)
+		);
+		gap: 40px var(--stats-column-gap);
 	}
-	.mk-stat__num {
+
+	.stats__item {
+		display: flex;
+		flex-direction: column-reverse;
+		justify-content: flex-end;
+	}
+
+	.stats__value {
 		font-family: var(--font-display);
-		font-weight: 800;
-		font-size: 2.4rem;
-		color: var(--color-on-brand);
+		font-size: clamp(56px, 6.2vw, 92px);
+		font-weight: var(--font-weight-display);
+		font-variant-numeric: tabular-nums;
+		line-height: 0.95;
+		letter-spacing: -0.025em;
+		overflow-wrap: anywhere;
 	}
-	.mk-stat__label {
-		color: var(--color-on-brand-muted);
-		font-size: 0.95rem;
-		margin-top: 6px;
+
+	.stats__label {
+		max-width: 24ch;
+		margin-block-start: 14px;
+		font-size: 14.5px;
+		color: var(--color-on-night-muted);
+		text-wrap: pretty;
 	}
-	@media (max-width: 560px) {
-		.mk-stats__grid {
-			grid-template-columns: 1fr;
+
+	@media (max-width: 960px) {
+		.stats__list {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.stats__value {
+			font-size: clamp(40px, 14vw, 72px);
 		}
 	}
 </style>

@@ -1,1 +1,1 @@
-export { POST, prerender } from "@emdash-cms/cloudflare/plugins/ai-search";
+../../../../tedix/src/pages/api/ai-search.ts

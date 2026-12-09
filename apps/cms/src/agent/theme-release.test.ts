@@ -43,10 +43,9 @@ describe("theme release identity", () => {
 				if (manifest.dependencies[name])
 					expect(manifest.dependencies[name]).toBe(versions[0]);
 			}
-			const emdashVersion = slug === "marketing" ? "1.7.0" : "1.6.0";
-			expect(pins.emdash).toEqual([emdashVersion]);
-			expect(manifest.patchedDependencies[`emdash@${emdashVersion}`]).toBe(
-				`patches/emdash@${emdashVersion}.patch`,
+			expect(pins.emdash).toEqual(["1.6.0"]);
+			expect(manifest.patchedDependencies["emdash@1.6.0"]).toBe(
+				"patches/emdash@1.6.0.patch",
 			);
 		},
 	);
@@ -76,7 +75,7 @@ describe("theme release identity", () => {
 			first.lockedTemplateSnapshotHash,
 		);
 	});
-	it.each(["marketing", "native-marketing", "tedix"])(
+	it.each(["marketing", "tedix"])(
 		"declares only mapped renderer types for %s",
 		async (slug) => {
 			const base = new URL(`../../templates/${slug}/`, import.meta.url);

@@ -1,1 +1,1 @@
-../../../marketing/src/lib/platform-branding.ts
+../../../tedix/src/lib/platform-branding.ts

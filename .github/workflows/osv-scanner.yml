@@ -46,7 +46,6 @@ jobs:
             --lockfile=bun.lock
             --lockfile=apps/cms/templates/blog/bun.lock
             --lockfile=apps/cms/templates/marketing/bun.lock
-            --lockfile=apps/cms/templates/native-marketing/bun.lock
             --lockfile=apps/cms/templates/portfolio/bun.lock
             --lockfile=apps/cms/templates/starter/bun.lock
             --lockfile=apps/cms/templates/tedix/bun.lock

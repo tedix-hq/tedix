@@ -8,17 +8,7 @@ import type {
 	ContentBylineCredit,
 	TaxonomyTerm,
 	PortableTextBlock,
-	ReferencePage,
 } from "emdash";
-
-export interface PageContentMarketingProseV1Block {
-	_type: "marketing_prose";
-	_version: 1;
-	_key: string;
-	body: PortableTextBlock[];
-}
-
-export type PageContentMarketingProseBlock = PageContentMarketingProseV1Block;
 
 export interface PageContentMarketingHeroV1Block {
 	_type: "marketing_hero";
@@ -30,15 +20,289 @@ export interface PageContentMarketingHeroV1Block {
 	primary_cta_url?: string | null;
 	secondary_cta_label?: string | null;
 	secondary_cta_url?: string | null;
-	image_url?: string | null;
+	image?: {
+		id: string;
+		src?: string;
+		alt?: string;
+		caption?: string;
+		width?: number;
+		height?: number;
+		filename?: string;
+		mimeType?: string;
+		blurhash?: string;
+		dominantColor?: string;
+		focalX?: number;
+		focalY?: number;
+		provider?: string;
+		previewUrl?: string;
+		meta?: Record<string, unknown>;
+		darkVariant?: {
+			id: string;
+			src?: string;
+			alt?: string;
+			caption?: string;
+			width?: number;
+			height?: number;
+			filename?: string;
+			mimeType?: string;
+			blurhash?: string;
+			dominantColor?: string;
+			focalX?: number;
+			focalY?: number;
+			provider?: string;
+			previewUrl?: string;
+			meta?: Record<string, unknown>;
+		};
+	} | null;
+	image_caption?: string | null;
+	eyebrow?: string | null;
+	eyebrow_url?: string | null;
+	centered?: boolean | null;
+	anchor_id?: string | null;
 }
 
-export interface PageContentMarketingHeroV2Block {
-	_type: "marketing_hero";
-	_version: 2;
+export type PageContentMarketingHeroBlock = PageContentMarketingHeroV1Block;
+
+export interface PageContentMarketingFeaturesV1Block {
+	_type: "marketing_features";
+	_version: 1;
 	_key: string;
 	headline: string;
 	subheadline?: string | null;
+	eyebrow?: string | null;
+	features: {
+		icon:
+			| "zap"
+			| "shield"
+			| "users"
+			| "chart"
+			| "code"
+			| "globe"
+			| "heart"
+			| "star"
+			| "check"
+			| "lock"
+			| "clock"
+			| "cloud"
+			| "building"
+			| "leaf"
+			| "gauge"
+			| "thermometer"
+			| "plug"
+			| "bell"
+			| "file"
+			| "sun"
+			| "trend";
+		title: string;
+		description: string;
+	}[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingFeaturesBlock =
+	PageContentMarketingFeaturesV1Block;
+
+export interface PageContentMarketingTestimonialsV1Block {
+	_type: "marketing_testimonials";
+	_version: 1;
+	_key: string;
+	headline?: string | null;
+	testimonials: {
+		quote: string;
+		author: string;
+		role?: string | null;
+		company?: string | null;
+		avatar?: {
+			id: string;
+			src?: string;
+			alt?: string;
+			caption?: string;
+			width?: number;
+			height?: number;
+			filename?: string;
+			mimeType?: string;
+			blurhash?: string;
+			dominantColor?: string;
+			focalX?: number;
+			focalY?: number;
+			provider?: string;
+			previewUrl?: string;
+			meta?: Record<string, unknown>;
+			darkVariant?: {
+				id: string;
+				src?: string;
+				alt?: string;
+				caption?: string;
+				width?: number;
+				height?: number;
+				filename?: string;
+				mimeType?: string;
+				blurhash?: string;
+				dominantColor?: string;
+				focalX?: number;
+				focalY?: number;
+				provider?: string;
+				previewUrl?: string;
+				meta?: Record<string, unknown>;
+			};
+		} | null;
+	}[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingTestimonialsBlock =
+	PageContentMarketingTestimonialsV1Block;
+
+export interface PageContentMarketingPricingV1Block {
+	_type: "marketing_pricing";
+	_version: 1;
+	_key: string;
+	headline?: string | null;
+	plans: {
+		name: string;
+		price: string;
+		period?: string | null;
+		description?: string | null;
+		features?: string | null;
+		cta_label: string;
+		cta_url: string;
+		highlighted?: boolean | null;
+		badge?: string | null;
+	}[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingPricingBlock =
+	PageContentMarketingPricingV1Block;
+
+export interface PageContentMarketingFaqV1Block {
+	_type: "marketing_faq";
+	_version: 1;
+	_key: string;
+	headline?: string | null;
+	subheadline?: string | null;
+	items: { question: string; answer: string }[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingFaqBlock = PageContentMarketingFaqV1Block;
+
+export interface PageContentMarketingLogosV1Block {
+	_type: "marketing_logos";
+	_version: 1;
+	_key: string;
+	headline?: string | null;
+	logos: {
+		name: string;
+		logo?: {
+			id: string;
+			src?: string;
+			alt?: string;
+			caption?: string;
+			width?: number;
+			height?: number;
+			filename?: string;
+			mimeType?: string;
+			blurhash?: string;
+			dominantColor?: string;
+			focalX?: number;
+			focalY?: number;
+			provider?: string;
+			previewUrl?: string;
+			meta?: Record<string, unknown>;
+			darkVariant?: {
+				id: string;
+				src?: string;
+				alt?: string;
+				caption?: string;
+				width?: number;
+				height?: number;
+				filename?: string;
+				mimeType?: string;
+				blurhash?: string;
+				dominantColor?: string;
+				focalX?: number;
+				focalY?: number;
+				provider?: string;
+				previewUrl?: string;
+				meta?: Record<string, unknown>;
+			};
+		} | null;
+	}[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingLogosBlock = PageContentMarketingLogosV1Block;
+
+export interface PageContentMarketingSplitV1Block {
+	_type: "marketing_split";
+	_version: 1;
+	_key: string;
+	headline: string;
+	eyebrow?: string | null;
+	body?: string | null;
+	points?: string | null;
+	cta_label?: string | null;
+	cta_url?: string | null;
+	image?: {
+		id: string;
+		src?: string;
+		alt?: string;
+		caption?: string;
+		width?: number;
+		height?: number;
+		filename?: string;
+		mimeType?: string;
+		blurhash?: string;
+		dominantColor?: string;
+		focalX?: number;
+		focalY?: number;
+		provider?: string;
+		previewUrl?: string;
+		meta?: Record<string, unknown>;
+		darkVariant?: {
+			id: string;
+			src?: string;
+			alt?: string;
+			caption?: string;
+			width?: number;
+			height?: number;
+			filename?: string;
+			mimeType?: string;
+			blurhash?: string;
+			dominantColor?: string;
+			focalX?: number;
+			focalY?: number;
+			provider?: string;
+			previewUrl?: string;
+			meta?: Record<string, unknown>;
+		};
+	} | null;
+	image_caption?: string | null;
+	image_first?: boolean | null;
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingSplitBlock = PageContentMarketingSplitV1Block;
+
+export interface PageContentMarketingStatsV1Block {
+	_type: "marketing_stats";
+	_version: 1;
+	_key: string;
+	headline?: string | null;
+	subheadline?: string | null;
+	stats: { value: string; label: string }[];
+	anchor_id?: string | null;
+}
+
+export type PageContentMarketingStatsBlock = PageContentMarketingStatsV1Block;
+
+export interface PageContentMarketingCtaV1Block {
+	_type: "marketing_cta";
+	_version: 1;
+	_key: string;
+	headline: string;
+	body?: string | null;
 	primary_cta_label?: string | null;
 	primary_cta_url?: string | null;
 	secondary_cta_label?: string | null;
@@ -77,493 +341,60 @@ export interface PageContentMarketingHeroV2Block {
 			meta?: Record<string, unknown>;
 		};
 	} | null;
+	anchor_id?: string | null;
 }
 
-export type PageContentMarketingHeroBlock =
-	| PageContentMarketingHeroV1Block
-	| PageContentMarketingHeroV2Block;
+export type PageContentMarketingCtaBlock = PageContentMarketingCtaV1Block;
 
-export interface PageContentMarketingLogoStripV1Block {
-	_type: "marketing_logo_strip";
+export interface PageContentMarketingContactV1Block {
+	_type: "marketing_contact";
 	_version: 1;
 	_key: string;
+	headline?: string | null;
 	eyebrow?: string | null;
-	items?:
-		| { url?: string | null; alt?: string | null; href?: string | null }[]
-		| null;
+	subheadline?: string | null;
+	options: {
+		icon: "email" | "support" | "sales" | "phone" | "chat" | "location";
+		title: string;
+		description?: string | null;
+		link_label: string;
+		link_url: string;
+	}[];
+	anchor_id?: string | null;
 }
 
-export interface PageContentMarketingLogoStripV2Block {
-	_type: "marketing_logo_strip";
-	_version: 2;
-	_key: string;
-	eyebrow?: string | null;
-	items?:
-		| {
-				image?: {
-					id: string;
-					src?: string;
-					alt?: string;
-					caption?: string;
-					width?: number;
-					height?: number;
-					filename?: string;
-					mimeType?: string;
-					blurhash?: string;
-					dominantColor?: string;
-					focalX?: number;
-					focalY?: number;
-					provider?: string;
-					previewUrl?: string;
-					meta?: Record<string, unknown>;
-					darkVariant?: {
-						id: string;
-						src?: string;
-						alt?: string;
-						caption?: string;
-						width?: number;
-						height?: number;
-						filename?: string;
-						mimeType?: string;
-						blurhash?: string;
-						dominantColor?: string;
-						focalX?: number;
-						focalY?: number;
-						provider?: string;
-						previewUrl?: string;
-						meta?: Record<string, unknown>;
-					};
-				} | null;
-				href?: string | null;
-		  }[]
-		| null;
-}
+export type PageContentMarketingContactBlock =
+	PageContentMarketingContactV1Block;
 
-export type PageContentMarketingLogoStripBlock =
-	| PageContentMarketingLogoStripV1Block
-	| PageContentMarketingLogoStripV2Block;
-
-export interface PageContentMarketingFeaturesV1Block {
-	_type: "marketing_features";
-	_version: 1;
-	_key: string;
-	heading?: string | null;
-	intro?: string | null;
-	items?:
-		| { title?: string | null; body?: string | null; href?: string | null }[]
-		| null;
-}
-
-export type PageContentMarketingFeaturesBlock =
-	PageContentMarketingFeaturesV1Block;
-
-export interface PageContentMarketingStatsV1Block {
-	_type: "marketing_stats";
-	_version: 1;
-	_key: string;
-	heading?: string | null;
-	items?: { value?: string | null; label?: string | null }[] | null;
-}
-
-export type PageContentMarketingStatsBlock = PageContentMarketingStatsV1Block;
-
-export interface PageContentMarketingCtaV1Block {
-	_type: "marketing_cta";
+export interface PageContentMarketingTextV1Block {
+	_type: "marketing_text";
 	_version: 1;
 	_key: string;
 	headline?: string | null;
-	body?: string | null;
-	cta_label?: string | null;
-	cta_url?: string | null;
-	image_url?: string | null;
+	body: PortableTextBlock[];
+	anchor_id?: string | null;
 }
 
-export interface PageContentMarketingCtaV2Block {
-	_type: "marketing_cta";
-	_version: 2;
-	_key: string;
-	headline?: string | null;
-	body?: string | null;
-	cta_label?: string | null;
-	cta_url?: string | null;
-	image?: {
-		id: string;
-		src?: string;
-		alt?: string;
-		caption?: string;
-		width?: number;
-		height?: number;
-		filename?: string;
-		mimeType?: string;
-		blurhash?: string;
-		dominantColor?: string;
-		focalX?: number;
-		focalY?: number;
-		provider?: string;
-		previewUrl?: string;
-		meta?: Record<string, unknown>;
-		darkVariant?: {
-			id: string;
-			src?: string;
-			alt?: string;
-			caption?: string;
-			width?: number;
-			height?: number;
-			filename?: string;
-			mimeType?: string;
-			blurhash?: string;
-			dominantColor?: string;
-			focalX?: number;
-			focalY?: number;
-			provider?: string;
-			previewUrl?: string;
-			meta?: Record<string, unknown>;
-		};
-	} | null;
-}
-
-export type PageContentMarketingCtaBlock =
-	| PageContentMarketingCtaV1Block
-	| PageContentMarketingCtaV2Block;
-
-export interface PageContentMarketingTextWithImageV1Block {
-	_type: "marketing_text_with_image";
-	_version: 1;
-	_key: string;
-	heading?: string | null;
-	body?: string | null;
-	image_url?: string | null;
-	image_side?: "left" | "right" | null;
-	cta_label?: string | null;
-	cta_url?: string | null;
-}
-
-export interface PageContentMarketingTextWithImageV2Block {
-	_type: "marketing_text_with_image";
-	_version: 2;
-	_key: string;
-	heading?: string | null;
-	body?: string | null;
-	image?: {
-		id: string;
-		src?: string;
-		alt?: string;
-		caption?: string;
-		width?: number;
-		height?: number;
-		filename?: string;
-		mimeType?: string;
-		blurhash?: string;
-		dominantColor?: string;
-		focalX?: number;
-		focalY?: number;
-		provider?: string;
-		previewUrl?: string;
-		meta?: Record<string, unknown>;
-		darkVariant?: {
-			id: string;
-			src?: string;
-			alt?: string;
-			caption?: string;
-			width?: number;
-			height?: number;
-			filename?: string;
-			mimeType?: string;
-			blurhash?: string;
-			dominantColor?: string;
-			focalX?: number;
-			focalY?: number;
-			provider?: string;
-			previewUrl?: string;
-			meta?: Record<string, unknown>;
-		};
-	} | null;
-	image_side?: "left" | "right" | null;
-	cta_label?: string | null;
-	cta_url?: string | null;
-}
-
-export type PageContentMarketingTextWithImageBlock =
-	| PageContentMarketingTextWithImageV1Block
-	| PageContentMarketingTextWithImageV2Block;
-
-export interface PageContentMarketingTestimonialsV1Block {
-	_type: "marketing_testimonials";
-	_version: 1;
-	_key: string;
-	headline?: string | null;
-	items?:
-		| {
-				quote?: string | null;
-				author?: string | null;
-				role?: string | null;
-				company?: string | null;
-				avatar?: string | null;
-		  }[]
-		| null;
-}
-
-export interface PageContentMarketingTestimonialsV2Block {
-	_type: "marketing_testimonials";
-	_version: 2;
-	_key: string;
-	headline?: string | null;
-	items?:
-		| {
-				quote?: string | null;
-				author?: string | null;
-				role?: string | null;
-				company?: string | null;
-				avatar?: {
-					id: string;
-					src?: string;
-					alt?: string;
-					caption?: string;
-					width?: number;
-					height?: number;
-					filename?: string;
-					mimeType?: string;
-					blurhash?: string;
-					dominantColor?: string;
-					focalX?: number;
-					focalY?: number;
-					provider?: string;
-					previewUrl?: string;
-					meta?: Record<string, unknown>;
-					darkVariant?: {
-						id: string;
-						src?: string;
-						alt?: string;
-						caption?: string;
-						width?: number;
-						height?: number;
-						filename?: string;
-						mimeType?: string;
-						blurhash?: string;
-						dominantColor?: string;
-						focalX?: number;
-						focalY?: number;
-						provider?: string;
-						previewUrl?: string;
-						meta?: Record<string, unknown>;
-					};
-				} | null;
-		  }[]
-		| null;
-}
-
-export type PageContentMarketingTestimonialsBlock =
-	| PageContentMarketingTestimonialsV1Block
-	| PageContentMarketingTestimonialsV2Block;
-
-export interface PageContentMarketingPricingV1Block {
-	_type: "marketing_pricing";
-	_version: 1;
-	_key: string;
-	headline?: string | null;
-	plans?:
-		| {
-				name?: string | null;
-				price?: string | null;
-				period?: string | null;
-				description?: string | null;
-				features?: string | null;
-				cta_label?: string | null;
-				cta_url?: string | null;
-				highlighted?: boolean | null;
-		  }[]
-		| null;
-}
-
-export type PageContentMarketingPricingBlock =
-	PageContentMarketingPricingV1Block;
-
-export interface PageContentMarketingFaqV1Block {
-	_type: "marketing_faq";
-	_version: 1;
-	_key: string;
-	headline?: string | null;
-	items?: { question?: string | null; answer?: string | null }[] | null;
-}
-
-export type PageContentMarketingFaqBlock = PageContentMarketingFaqV1Block;
-
-export interface PageContentMarketingLinkDirectoryV1Block {
-	_type: "marketing_link_directory";
-	_version: 1;
-	_key: string;
-	anchor?: string | null;
-	eyebrow?: string | null;
-	heading: string;
-	page_heading?: boolean | null;
-	body?: PortableTextBlock[] | null;
-	items?:
-		| {
-				title: string;
-				href: string;
-				description?: string | null;
-				label?: string | null;
-				link_label?: string | null;
-				image?: {
-					id: string;
-					src?: string;
-					alt?: string;
-					caption?: string;
-					width?: number;
-					height?: number;
-					filename?: string;
-					mimeType?: string;
-					blurhash?: string;
-					dominantColor?: string;
-					focalX?: number;
-					focalY?: number;
-					provider?: string;
-					previewUrl?: string;
-					meta?: Record<string, unknown>;
-					darkVariant?: {
-						id: string;
-						src?: string;
-						alt?: string;
-						caption?: string;
-						width?: number;
-						height?: number;
-						filename?: string;
-						mimeType?: string;
-						blurhash?: string;
-						dominantColor?: string;
-						focalX?: number;
-						focalY?: number;
-						provider?: string;
-						previewUrl?: string;
-						meta?: Record<string, unknown>;
-					};
-				} | null;
-		  }[]
-		| null;
-}
-
-export type PageContentMarketingLinkDirectoryBlock =
-	PageContentMarketingLinkDirectoryV1Block;
-
-export interface PageContentMarketingFounderProfileV1Block {
-	_type: "marketing_founder_profile";
-	_version: 1;
-	_key: string;
-	eyebrow?: string | null;
-	name: string;
-	role?: string | null;
-	image?: {
-		id: string;
-		src?: string;
-		alt?: string;
-		caption?: string;
-		width?: number;
-		height?: number;
-		filename?: string;
-		mimeType?: string;
-		blurhash?: string;
-		dominantColor?: string;
-		focalX?: number;
-		focalY?: number;
-		provider?: string;
-		previewUrl?: string;
-		meta?: Record<string, unknown>;
-		darkVariant?: {
-			id: string;
-			src?: string;
-			alt?: string;
-			caption?: string;
-			width?: number;
-			height?: number;
-			filename?: string;
-			mimeType?: string;
-			blurhash?: string;
-			dominantColor?: string;
-			focalX?: number;
-			focalY?: number;
-			provider?: string;
-			previewUrl?: string;
-			meta?: Record<string, unknown>;
-		};
-	} | null;
-	body?: PortableTextBlock[] | null;
-	links?: { label: string; href: string }[] | null;
-}
-
-export type PageContentMarketingFounderProfileBlock =
-	PageContentMarketingFounderProfileV1Block;
-
-export interface PageContentMarketingResearchSectionV1Block {
-	_type: "marketing_research_section";
-	_version: 1;
-	_key: string;
-	anchor?: string | null;
-	eyebrow?: string | null;
-	heading: string;
-	page_heading?: boolean | null;
-	body?: PortableTextBlock[] | null;
-	image?: {
-		id: string;
-		src?: string;
-		alt?: string;
-		caption?: string;
-		width?: number;
-		height?: number;
-		filename?: string;
-		mimeType?: string;
-		blurhash?: string;
-		dominantColor?: string;
-		focalX?: number;
-		focalY?: number;
-		provider?: string;
-		previewUrl?: string;
-		meta?: Record<string, unknown>;
-		darkVariant?: {
-			id: string;
-			src?: string;
-			alt?: string;
-			caption?: string;
-			width?: number;
-			height?: number;
-			filename?: string;
-			mimeType?: string;
-			blurhash?: string;
-			dominantColor?: string;
-			focalX?: number;
-			focalY?: number;
-			provider?: string;
-			previewUrl?: string;
-			meta?: Record<string, unknown>;
-		};
-	} | null;
-	caption?: string | null;
-	links?: { label: string; href: string }[] | null;
-}
-
-export type PageContentMarketingResearchSectionBlock =
-	PageContentMarketingResearchSectionV1Block;
+export type PageContentMarketingTextBlock = PageContentMarketingTextV1Block;
 
 export type PageContentBlock =
-	| PageContentMarketingProseBlock
 	| PageContentMarketingHeroBlock
-	| PageContentMarketingLogoStripBlock
 	| PageContentMarketingFeaturesBlock
-	| PageContentMarketingStatsBlock
-	| PageContentMarketingCtaBlock
-	| PageContentMarketingTextWithImageBlock
 	| PageContentMarketingTestimonialsBlock
 	| PageContentMarketingPricingBlock
 	| PageContentMarketingFaqBlock
-	| PageContentMarketingLinkDirectoryBlock
-	| PageContentMarketingFounderProfileBlock
-	| PageContentMarketingResearchSectionBlock;
+	| PageContentMarketingLogosBlock
+	| PageContentMarketingSplitBlock
+	| PageContentMarketingStatsBlock
+	| PageContentMarketingCtaBlock
+	| PageContentMarketingContactBlock
+	| PageContentMarketingTextBlock;
 
 export interface Page {
 	id: string;
 	slug: string | null;
 	status: string;
 	title: string;
-	meta_description?: string;
 	content?: PageContentBlock[];
 	createdAt: Date;
 	updatedAt: Date;
@@ -573,65 +404,8 @@ export interface Page {
 	terms?: Record<string, TaxonomyTerm[]>;
 }
 
-export interface Post {
-	id: string;
-	slug: string | null;
-	status: string;
-	title: string;
-	featured_image?: {
-		id: string;
-		src?: string;
-		alt?: string;
-		caption?: string;
-		width?: number;
-		height?: number;
-		filename?: string;
-		mimeType?: string;
-		blurhash?: string;
-		dominantColor?: string;
-		focalX?: number;
-		focalY?: number;
-		provider?: string;
-		previewUrl?: string;
-		meta?: Record<string, unknown>;
-		darkVariant?: {
-			id: string;
-			src?: string;
-			alt?: string;
-			caption?: string;
-			width?: number;
-			height?: number;
-			filename?: string;
-			mimeType?: string;
-			blurhash?: string;
-			dominantColor?: string;
-			focalX?: number;
-			focalY?: number;
-			provider?: string;
-			previewUrl?: string;
-			meta?: Record<string, unknown>;
-		};
-	};
-	content?: PortableTextBlock[];
-	excerpt?: string;
-	createdAt: Date;
-	updatedAt: Date;
-	publishedAt: Date | null;
-	byline?: BylineSummary | null;
-	bylines?: ContentBylineCredit[];
-	terms?: Record<string, TaxonomyTerm[]>;
-}
-
-export interface PostReferences {
-	related_posts: ReferencePage<Post>;
-}
-
 declare module "emdash" {
 	interface EmDashCollections {
 		pages: Page;
-		posts: Post;
-	}
-	interface EmDashCollectionReferences {
-		posts: PostReferences;
 	}
 }

@@ -74,11 +74,6 @@
 			"licenseClass": "mit-ecosystem"
 		},
 		{
-			"path": "apps/cms/templates/native-marketing",
-			"decision": "public-ecosystem",
-			"licenseClass": "mit-ecosystem"
-		},
-		{
 			"path": "apps/cms/templates/marketing",
 			"decision": "public-ecosystem",
 			"licenseClass": "mit-ecosystem"

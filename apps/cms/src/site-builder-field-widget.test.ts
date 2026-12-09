@@ -1,3 +1,5 @@
+// The Site Builder admin's i18n module disposes its listener through import.meta.hot.
+/// <reference types="vite/client" />
 import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
@@ -43,21 +45,19 @@ describe("native generated search text widget", () => {
 		);
 		expect(onChange).not.toHaveBeenCalled();
 	});
-	it("registers the text widget in the plugin and both native descriptors", () => {
+	it("registers the text widget in the plugin and the Tedix native descriptor", () => {
 		expect(createPlugin().admin?.fieldWidgets).toContainEqual({
 			name: "derived-search-text",
 			label: "Generated search text",
 			fieldTypes: ["text"],
 		});
-		for (const template of ["tedix", "marketing"]) {
-			const config = readFileSync(
-				new URL(`../templates/${template}/astro.config.mjs`, import.meta.url),
-				"utf8",
-			);
-			expect(config).toMatch(
-				/fieldWidgets:\s*\[\s*\{\s*name:\s*"derived-search-text"/,
-			);
-		}
+		const config = readFileSync(
+			new URL("../templates/tedix/astro.config.mjs", import.meta.url),
+			"utf8",
+		);
+		expect(config).toMatch(
+			/fieldWidgets:\s*\[\s*\{\s*name:\s*"derived-search-text"/,
+		);
 	});
 });
 

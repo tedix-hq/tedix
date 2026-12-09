@@ -42,7 +42,11 @@ function fixture(state = "pristine", main = "a".repeat(40)) {
 		writeFile: async (path: string, content: string) => {
 			writes.push([path, content]);
 		},
-		readFile: async (_path: string) => ({ content: "", size: 0 }),
+		readFile: async (
+			path: string,
+		): Promise<{ content: string; size: number }> => {
+			throw new Error(`Missing file: ${path}`);
+		},
 		listFiles: async () => [],
 		mkdir: async () => undefined,
 	};
@@ -86,10 +90,11 @@ describe("authoring workspace restart hydration", () => {
 			["/workspace/src/pages/index.astro", "tenant draft"],
 			["/workspace/public/custom.svg", "asset"],
 		]);
-		f.sandbox.readFile = async (path: string) => ({
-			content: files.get(path) ?? "",
-			size: 0,
-		});
+		f.sandbox.readFile = async (path: string) => {
+			const content = files.get(path);
+			if (content === undefined) throw new Error(`Missing file: ${path}`);
+			return { content, size: 0 };
+		};
 		f.sandbox.writeFile = async (path: string, content: string) => {
 			f.writes.push([path, content]);
 			files.set(path, content);

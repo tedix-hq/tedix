@@ -214,7 +214,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 						.max(63)
 						.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
 					name: z.string().min(1).max(100),
-					templateSlug: z.enum(CMS_TEMPLATE_SLUGS).default("native-marketing"),
+					templateSlug: z.enum(CMS_TEMPLATE_SLUGS).default("marketing"),
 				})
 				.strict(),
 		)
@@ -246,7 +246,7 @@ export const sitesContract = oc.errors(baseErrors).router({
 						.regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
 					name: z.string().min(1).max(100),
 					authoringAppId: z.uuid(),
-					templateSlug: z.enum(CMS_TEMPLATE_SLUGS).default("native-marketing"),
+					templateSlug: z.enum(CMS_TEMPLATE_SLUGS).default("marketing"),
 					customDomain: z
 						.string()
 						.max(253)

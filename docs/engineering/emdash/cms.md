@@ -125,7 +125,9 @@ the same import operation until its receipt reports `verification: "verified"`.
 
 ## Native block search
 
-The marketing starter registers `tedix-page-search` for every tenant. Its
+Sites built from the retired Tedix marketing starter, such as tedix.dev,
+register `tedix-page-search` in their own theme. No current starter registers
+it. Its
 `collections` plugin setting is a comma-separated list (default `pages`, empty
 means disabled). For each configured collection, every native `blocks` field
 contributes to the derived, searchable `search_text` field. The projector reads
@@ -133,7 +135,7 @@ the stored block version's schema, including repeater subfields, rich text spans
 and image descriptions. Unknown block versions stop the save rather than
 silently leaving stale text. Editors change blocks, not the generated field.
 
-New marketing sites provision the field in their seed. On install or activation,
+Those sites provision the field in their seed. On install or activation,
 `tedix-page-search` schedules a native plugin cron task automatically. Public
 page renders also reconcile the job so existing installed sites adopt it on
 bundle upgrade, and changed collection settings or block schemas re-arm it.
@@ -184,8 +186,8 @@ release for a tenant, check its migrations against that tenant's data.
 The shared serving runtime pins EmDash and `@emdash-cms/cloudflare` to 1.7.1,
 with patches in `patches/emdash@1.7.1.patch` and
 `patches/@emdash-cms/cloudflare@1.7.1.patch`. Existing tenant bundles carry the
-versions from their builds. The Marketing starter pins 1.7.0. The Tedix starter
-and the other standalone starters pin 1.6.0.
+versions from their builds. The Tedix, Marketing and other standalone starters
+pin 1.6.0.
 
 Starter patches are based on the root patches for their pinned versions.
 `worker-loader-do-sql-runtime.ts` in each starter forks the DO SQL dialect.

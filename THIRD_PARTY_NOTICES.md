@@ -62,11 +62,11 @@ Includes a patch to @emdash-cms/plugin-forms 0.2.15 that excludes raw visitor IP
 
 License: MIT (`LICENSES/third-party/emdash-cloudflare-MIT.txt`)
 
-## emdash-native-marketing-scaffold
+## emdash-marketing-scaffold
 
-Includes modified presentation and seed from EmDash templates/marketing-cloudflare at revision b66d3d18df5ce8eb86fddba91d66ac3495c2cdfe, Copyright 2026 Cloudflare Inc., under the MIT License. Tedix supplies hosting, authentication and trusted plugin integration; local provenance is recorded in apps/cms/templates/native-marketing/UPSTREAM.md.
+Includes modified presentation and seed from EmDash templates/marketing-cloudflare at revision b66d3d18df5ce8eb86fddba91d66ac3495c2cdfe, Copyright 2026 Cloudflare Inc., under the MIT License. Tedix supplies hosting, authentication and trusted plugin integration; local provenance is recorded in apps/cms/templates/marketing/UPSTREAM.md.
 
-License: MIT (`apps/cms/templates/native-marketing/LICENSE`)
+License: MIT (`apps/cms/templates/marketing/LICENSE`)
 
 ## emdash-portfolio-scaffold
 

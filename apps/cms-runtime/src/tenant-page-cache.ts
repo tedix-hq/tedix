@@ -32,7 +32,6 @@ export const MARKETING_PAGE_CACHE_CONTROL =
 
 const PUBLIC_TEMPLATES = new Set([
 	"marketing",
-	"native-marketing",
 	"tedix",
 	"blog",
 	"portfolio",

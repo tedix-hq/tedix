@@ -1,180 +1,210 @@
 ---
-/**
- * marketing.pricing — plan comparison cards. Mirrors the official marketing
- * pricing block. Plans come from a native repeater;
- * `features` retains its stored newline-separated representation.
- */
+import { Icon } from "astro-iconset/components";
+import { sanitizeHref } from "emdash";
 import type { BlockComponentProps } from "emdash/ui";
-import type { PageContentBlock } from "../../../emdash-env.d.ts";
-import { asItems, asString } from "./value-utils";
+import type { PageContentBlock } from "../../../emdash-env";
+import { toParagraphs } from "../../utils/text";
 
-type Props = BlockComponentProps<Extract<PageContentBlock, { _type: "marketing_pricing" }>>;
-const { value: node } = Astro.props;
+type PricingBlock = Extract<PageContentBlock, { _type: "marketing_pricing" }>;
+type Props = BlockComponentProps<PricingBlock>;
 
-const headline = asString(node.headline);
-const plans: Array<{
-	name?: string;
-	price?: string;
-	period?: string;
-	description?: string;
-	features: string[];
-	ctaLabel?: string;
-	ctaUrl?: string;
-	highlighted: boolean;
-}> = asItems(node.plans).map((row) => {
-	const raw = row;
-	return {
-		name: asString(raw.name),
-		price: asString(raw.price),
-		period: asString(raw.period),
-		description: asString(raw.description),
-		features: (raw.features ?? "")
-			.split("\n")
-			.map((s) => s.trim())
-			.filter(Boolean),
-		ctaLabel: asString(raw.cta_label),
-		ctaUrl: asString(raw.cta_url),
-		highlighted: raw.highlighted === true,
-	};
-});
+const { value } = Astro.props;
+const { anchor_id, headline, plans: rawPlans } = value;
+const PlanHeading = headline ? "h3" : "h2";
+
+const plans = rawPlans.map((plan) => ({
+	...plan,
+	// Plans stored before the badge field existed have no badge value and keep their "Most popular" badge; an emptied field hides it.
+	badge:
+		plan.badge == null ? (plan.highlighted ? "Most popular" : undefined) : plan.badge.trim() || undefined,
+	description: toParagraphs(plan.description),
+	features: (plan.features ?? "")
+		.split("\n")
+		.map((s) => s.trim())
+		.filter(Boolean),
+	cta: {
+		label: plan.cta_label,
+		url: sanitizeHref(plan.cta_url),
+	},
+}));
 ---
 
-{plans.length > 0 && (
-	<section class="mk-pricing">
-		<div class="mk-wrap">
-			{headline && <h2 class="mk-pricing__heading">{headline}</h2>}
-			<div class="mk-pricing__grid">
-				{plans.map((plan) => (
-					<div class:list={["mk-plan", { "mk-plan--highlighted": plan.highlighted }]}>
-						{plan.highlighted && <div class="mk-plan__badge">Most popular</div>}
-						<div class="mk-plan__header">
-							{plan.name && <h3 class="mk-plan__name">{plan.name}</h3>}
-							<div class="mk-plan__price">
-								{plan.price && <span class="mk-plan__amount">{plan.price}</span>}
-								{plan.period && <span class="mk-plan__period">{plan.period}</span>}
-							</div>
-							{plan.description && <p class="mk-plan__description">{plan.description}</p>}
-						</div>
-						{plan.features.length > 0 && (
-							<ul class="mk-plan__features">
-								{plan.features.map((feature) => (
-									<li>{feature}</li>
-								))}
-							</ul>
-						)}
-						{plan.ctaLabel && plan.ctaUrl && (
-							<a class="iw-btn mk-plan__cta" href={plan.ctaUrl}>
-								{plan.ctaLabel}
-							</a>
-						)}
+<section id={anchor_id || undefined} class="container section">
+	{
+		headline && (
+			<header class="section-header section-header--center">
+				<h2 class="section-headline">{headline}</h2>
+			</header>
+		)
+	}
+	<ul
+		class:list={["plans", { "plans--single": plans.length === 1 }]}
+		role="list"
+	>
+		{
+			plans.map((plan) => (
+				<li class:list={["card", "plan", { "plan--highlighted": plan.highlighted }]}>
+					<div class="plan__head">
+						<PlanHeading class="plan__name">{plan.name}</PlanHeading>
+						{plan.badge && <span class="plan__badge">{plan.badge}</span>}
 					</div>
-				))}
-			</div>
-		</div>
-	</section>
-)}
+					<p class="plan__price">
+						<span class="display plan__amount">{plan.price}</span>
+						{plan.period && " "}
+						{plan.period && <span class="plan__period">{plan.period}</span>}
+					</p>
+					{plan.description.map((paragraph) => (
+						<p class="plan__description">{paragraph}</p>
+					))}
+					{plan.features.length > 0 && (
+						<ul class="plan__features" role="list">
+							{plan.features.map((feature) => (
+								<li>
+									<span class="tick" aria-hidden="true">
+										<Icon name="ph:check" />
+									</span>
+									{feature}
+								</li>
+							))}
+						</ul>
+					)}
+					<div class="plan__action">
+						<a
+							href={plan.cta.url}
+							class:list={[
+								"btn",
+								"btn-lg",
+								plan.highlighted ? "btn-light" : "btn-secondary",
+							]}
+						>
+							{plan.cta.label}
+						</a>
+					</div>
+				</li>
+			))
+		}
+	</ul>
+</section>
 
 <style>
-	.mk-pricing {
-		padding: var(--spacing-4xl, 80px) 0;
-	}
-	.mk-pricing__heading {
-		font-family: var(--font-display);
-		color: var(--color-brand-600);
-		text-align: center;
-		font-size: clamp(1.6rem, 3vw, 2.2rem);
-		margin: 0 0 var(--spacing-2xl, 2.5rem);
-	}
-	.mk-pricing__grid {
+	.plans {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-		gap: var(--spacing-xl, 24px);
-		align-items: start;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+		align-items: stretch;
+		gap: 16px;
+		list-style: none;
 	}
-	.mk-plan {
-		position: relative;
+
+	.plans--single {
+		max-width: 440px;
+		margin-inline: auto;
+	}
+
+	.plan {
 		display: flex;
 		flex-direction: column;
-		gap: var(--spacing-lg, 1.25rem);
-		padding: var(--spacing-xl, 28px) var(--spacing-lg, 24px);
-		background: var(--color-bg-subtle);
-		border-radius: var(--radius, 10px);
-		border-top: 3px solid transparent;
+		padding: 32px;
+		border-radius: 24px;
 	}
-	.mk-plan--highlighted {
-		background: var(--color-surface);
-		border-top-color: var(--color-brand-500);
-		box-shadow: var(--shadow-lg, 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1));
-	}
-	.mk-plan__badge {
-		position: absolute;
-		top: 0;
-		left: 50%;
-		transform: translate(-50%, -50%);
-		padding: var(--spacing-xs, 4px) var(--spacing-md, 12px);
-		font-size: var(--font-size-xs, 0.75rem);
-		font-weight: 600;
-		color: var(--color-on-brand);
-		background: var(--color-brand-500);
-		border-radius: var(--radius-full, 9999px);
-	}
-	.mk-plan__header {
-		text-align: center;
-		padding-bottom: var(--spacing-lg, 1.25rem);
-		border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-	}
-	.mk-plan__name {
-		font-family: var(--font-display);
-		font-size: var(--font-size-lg, 1.1rem);
-		color: var(--color-brand-600);
-		margin: 0 0 var(--spacing-sm, 0.5rem);
-	}
-	.mk-plan__price {
+
+	.plan__head {
 		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px 12px;
+		/* The badge height, so prices line up across plans with and without a badge */
+		min-height: 24px;
+	}
+
+	.plan__name {
+		font-size: 15px;
+		line-height: 1.4;
+		letter-spacing: normal;
+		color: var(--color-text-secondary);
+	}
+
+	.plan__badge {
+		display: inline-flex;
+		align-items: center;
+		height: 24px;
+		margin-inline-start: auto;
+		padding-inline: 10px;
+		border-radius: var(--radius-full);
+		background: var(--color-sunken);
+		color: var(--color-text-secondary);
+		font-size: 12.5px;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.plan__price {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		justify-content: center;
-		gap: var(--spacing-xs, 4px);
+		gap: 4px 8px;
+		margin-block-start: 20px;
 	}
-	.mk-plan__amount {
-		font-family: var(--font-display);
-		font-size: var(--font-size-3xl, 2rem);
-		font-weight: 800;
-		color: var(--color-text);
+
+	.plan__amount {
+		font-size: clamp(48px, 4.6vw, 64px);
+		line-height: 1;
+		font-variant-numeric: tabular-nums;
 	}
-	.mk-plan__period {
-		font-size: var(--font-size-sm, 0.9rem);
+
+	.plan__period {
+		font-size: 14px;
 		color: var(--color-muted);
 	}
-	.mk-plan__description {
-		font-size: var(--font-size-sm, 0.9rem);
+
+	.plan__description {
+		margin-block-start: 16px;
+		font-size: 15px;
+		line-height: 1.55;
 		color: var(--color-text-secondary);
-		margin: var(--spacing-sm, 0.5rem) 0 0;
+		text-wrap: pretty;
 	}
-	.mk-plan__features {
+
+	.plan__features {
+		display: grid;
+		gap: 12px;
+		margin-block-start: 28px;
 		list-style: none;
-		margin: 0;
-		padding: 0;
-		flex: 1;
+	}
+
+	.plan__features li {
 		display: flex;
-		flex-direction: column;
-		gap: var(--spacing-sm, 0.5rem);
-		font-size: var(--font-size-sm, 0.92rem);
-		color: var(--color-text);
+		align-items: flex-start;
+		gap: 12px;
+		font-size: 14.5px;
+		color: var(--color-text-secondary);
 	}
-	.mk-plan__features li {
-		padding-left: 1.4em;
-		position: relative;
+
+	.plan__action {
+		margin-block-start: auto;
+		padding-block-start: 32px;
 	}
-	.mk-plan__features li::before {
-		content: "✓";
-		position: absolute;
-		left: 0;
-		color: var(--color-brand-500);
-		font-weight: 700;
-	}
-	.mk-plan__cta {
+
+	.plan__action .btn {
 		width: 100%;
-		text-align: center;
-		justify-content: center;
+	}
+
+	.plan--highlighted {
+		background: var(--glow-dusk), var(--color-night);
+		color: var(--color-on-night);
+	}
+
+	.plan--highlighted :is(.plan__name, .plan__period, .plan__description, .plan__features li) {
+		color: var(--color-on-night-muted);
+	}
+
+	.plan--highlighted .plan__badge {
+		background: rgb(255 255 255 / 0.12);
+		color: var(--color-on-night);
+	}
+
+	.plan--highlighted .tick {
+		background: rgb(255 255 255 / 0.12);
+		color: var(--color-on-night);
 	}
 </style>

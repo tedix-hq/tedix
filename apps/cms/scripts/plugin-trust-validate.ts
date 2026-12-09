@@ -40,8 +40,9 @@ type PluginDescriptor = {
 };
 
 const TEMPLATE_ASTRO_CONFIG = "apps/cms/templates/tedix/astro.config.mjs";
-const MARKETING_TEMPLATE_ASTRO_CONFIG =
-	"apps/cms/templates/marketing/astro.config.mjs";
+// The marketing starter takes its platform plugins from cms.config.mjs.
+const MARKETING_TEMPLATE_PLATFORM_CONFIG =
+	"apps/cms/templates/marketing/cms.config.mjs";
 const TEMPLATE_SNAPSHOT = "apps/cms/src/template-snapshot.ts";
 const CMS_DOC = "docs/engineering/emdash/cms.md";
 const SHARED_LOCKED_PLUGIN_FILES = [
@@ -56,7 +57,8 @@ const SHARED_LOCKED_PLUGIN_FILES = [
 	"src/plugins/tedix-site-builder/admin.tsx",
 ] as const;
 
-const MARKETING_ONLY_PLUGIN: PluginContract = {
+// Registered only by sites built from the retired Tedix marketing starter.
+const HOMEPAGE_POLICY_PLUGIN: PluginContract = {
 	id: "tedix-homepage-policy",
 	format: "standard",
 	capabilities: ["hooks.content-policy:register"],
@@ -380,7 +382,7 @@ async function main(): Promise<void> {
 	const [starterSource, marketingSource, snapshotSource, cmsDoc] =
 		await Promise.all([
 			read(TEMPLATE_ASTRO_CONFIG),
-			read(MARKETING_TEMPLATE_ASTRO_CONFIG),
+			read(MARKETING_TEMPLATE_PLATFORM_CONFIG),
 			read(TEMPLATE_SNAPSHOT),
 			read(CMS_DOC),
 		]);
@@ -390,7 +392,7 @@ async function main(): Promise<void> {
 		starterSource,
 	);
 	const marketingDescriptors = extractPluginDescriptors(
-		MARKETING_TEMPLATE_ASTRO_CONFIG,
+		MARKETING_TEMPLATE_PLATFORM_CONFIG,
 		marketingSource,
 	);
 	const snapshotDescriptors = extractPluginDescriptors(
@@ -398,8 +400,8 @@ async function main(): Promise<void> {
 		extractSnapshotFile(snapshotSource, "tedix", "astro.config.mjs"),
 	);
 	const marketingSnapshotDescriptors = extractPluginDescriptors(
-		"snapshot:marketing:astro.config.mjs",
-		extractSnapshotFile(snapshotSource, "marketing", "astro.config.mjs"),
+		"snapshot:marketing:cms.config.mjs",
+		extractSnapshotFile(snapshotSource, "marketing", "cms.config.mjs"),
 	);
 	const missingMarketingSnapshotPlugins = SHARED_LOCKED_PLUGIN_FILES.filter(
 		(path) => {
@@ -423,19 +425,17 @@ async function main(): Promise<void> {
 	const marketingSnapshotFailures = LOCKED_PLUGIN_CONTRACTS.flatMap(
 		(contract) => compareDescriptor(marketingSnapshotDescriptors, contract),
 	);
-	marketingFailures.push(
-		...compareDescriptor(marketingDescriptors, MARKETING_ONLY_PLUGIN),
-	);
-	marketingSnapshotFailures.push(
-		...compareDescriptor(marketingSnapshotDescriptors, MARKETING_ONLY_PLUGIN),
-	);
-	if (starterDescriptors.has(MARKETING_ONLY_PLUGIN.id))
-		starterFailures.push(
-			"homepage policy must not be registered in the Tedix starter",
-		);
-	if (snapshotDescriptors.has(MARKETING_ONLY_PLUGIN.id))
+	if (
+		starterDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id) ||
+		marketingDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id)
+	)
+		starterFailures.push("homepage policy must not be registered in a starter");
+	if (
+		snapshotDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id) ||
+		marketingSnapshotDescriptors.has(HOMEPAGE_POLICY_PLUGIN.id)
+	)
 		snapshotFailures.push(
-			"homepage policy must not be registered in the Tedix snapshot",
+			"homepage policy must not be registered in a starter snapshot",
 		);
 	const declaredAccessFailures = LOCKED_PLUGIN_CONTRACTS.flatMap((contract) => {
 		const derived = capabilitiesToDeclaredAccess(contract.capabilities, []);
@@ -445,15 +445,15 @@ async function main(): Promise<void> {
 			: [`${contract.id} derives ${stable(derived)}`];
 	});
 	const homepageAccess = capabilitiesToDeclaredAccess(
-		MARKETING_ONLY_PLUGIN.capabilities,
+		HOMEPAGE_POLICY_PLUGIN.capabilities,
 		[],
 	);
 	if (
 		stable(canonicalizeDeclaredAccess(homepageAccess)) !==
-		stable(canonicalizeDeclaredAccess(MARKETING_ONLY_PLUGIN.declaredAccess))
+		stable(canonicalizeDeclaredAccess(HOMEPAGE_POLICY_PLUGIN.declaredAccess))
 	)
 		declaredAccessFailures.push(
-			`${MARKETING_ONLY_PLUGIN.id} derives ${stable(homepageAccess)}`,
+			`${HOMEPAGE_POLICY_PLUGIN.id} derives ${stable(homepageAccess)}`,
 		);
 
 	const checks: Check[] = [
@@ -504,7 +504,7 @@ async function main(): Promise<void> {
 	const result = {
 		checks,
 		ok,
-		plugins: [...LOCKED_PLUGIN_CONTRACTS, MARKETING_ONLY_PLUGIN].map(
+		plugins: [...LOCKED_PLUGIN_CONTRACTS, HOMEPAGE_POLICY_PLUGIN].map(
 			(contract) => ({
 				id: contract.id,
 				capabilities: contract.capabilities,

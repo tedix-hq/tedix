@@ -10,13 +10,13 @@ type Check = {
 
 const TEMPLATE_PACKAGE = "apps/cms/templates/tedix/package.json";
 const MARKETING_TEMPLATE_PACKAGE = "apps/cms/templates/marketing/package.json";
-const MARKETING_TEMPLATE_SEED = "apps/cms/templates/marketing/seed/seed.json";
 const CMS_RUNTIME_PACKAGE = "apps/cms-runtime/package.json";
 const CMS_RUNTIME_ENTRY = "apps/cms-runtime/src/index.ts";
 const CMS_RUNTIME_MEDIA = "apps/cms-runtime/src/tenant-media.ts";
 const TEMPLATE_CONTENT_URL = "apps/cms/templates/tedix/src/lib/content-url.ts";
 const TEMPLATE_ASTRO_CONFIG = "apps/cms/templates/tedix/astro.config.mjs";
-const MARKETING_ASTRO_CONFIG = "apps/cms/templates/marketing/astro.config.mjs";
+// The marketing starter takes its EmDash integration settings from cms.config.mjs.
+const MARKETING_ASTRO_CONFIG = "apps/cms/templates/marketing/cms.config.mjs";
 const TEMPLATE_DIR = "apps/cms/templates/tedix";
 const MARKETING_DIR = "apps/cms/templates/marketing";
 const TEMPLATE_DO_SQL_DESCRIPTOR =
@@ -149,7 +149,6 @@ const [marketingCloudflareFile, marketingEmdashFile] = Object.values(
 const MARKETING_ONLY_EMDASH_SECTIONS = ["a/dist/astro/middleware.mjs"];
 
 const [
-	marketingTemplateSeed,
 	templateContentUrl,
 	templateAstroConfig,
 	marketingAstroConfig,
@@ -174,9 +173,6 @@ const [
 	tedixLockfile,
 	marketingLockfile,
 ] = await Promise.all([
-	readJson<{
-		collections?: Array<{ slug?: string; sortOrder?: number }>;
-	}>(MARKETING_TEMPLATE_SEED),
 	read(TEMPLATE_CONTENT_URL),
 	read(TEMPLATE_ASTRO_CONFIG),
 	read(MARKETING_ASTRO_CONFIG),
@@ -247,12 +243,6 @@ function hasCollectionDeletionGuard(
 	);
 }
 
-const marketingCollectionOrder = new Map(
-	(marketingTemplateSeed.collections ?? []).map((collection) => [
-		collection.slug,
-		collection.sortOrder,
-	]),
-);
 const checks: Check[] = [
 	{
 		name: "runtime and starter EmDash package lines",
@@ -311,14 +301,6 @@ const checks: Check[] = [
 			),
 		detail:
 			"The runtime and both starters must carry the guard for their pinned versions. Marketing may add its layout-prefetch hunk. The parent WorkerEntrypoint delegates to a checkpoint inside the owning DO transaction.",
-	},
-	{
-		name: "marketing collection order",
-		ok:
-			marketingCollectionOrder.get("pages") === 10 &&
-			marketingCollectionOrder.get("posts") === 20,
-		detail:
-			"new marketing tenants should list Pages before Posts using Emdash collection sortOrder.",
 	},
 	checkLockfile("bun.lock", lockfile, runtimeVersion),
 	checkLockfile(`${TEMPLATE_DIR}/bun.lock`, tedixLockfile, starterVersion),

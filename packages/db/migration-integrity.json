@@ -2364,6 +2364,10 @@
 		{
 			"name": "20261208225201_drop-routing-profile-feedback/migration.sql",
 			"sha256": "1dd410cf006f52a12bdb293fc052051bd56e3ef1cc790c167869d72aaa537663"
+		},
+		{
+			"name": "20261209035549_cms-marketing-starter-slug/migration.sql",
+			"sha256": "614bceda9c9a77fd7c29d7cb8775fc81ad3675b985f37985acf13a2fd8b84cf9"
 		}
 	]
 }

@@ -764,7 +764,7 @@ describe("Website actions", () => {
 		expect(lifecycleMutation.mutate).toHaveBeenCalledWith({
 			name: "New site",
 			slug: "new-site",
-			templateSlug: "native-marketing",
+			templateSlug: "marketing",
 		});
 		expect(host.textContent).toContain("Deploy a theme when you");
 	});

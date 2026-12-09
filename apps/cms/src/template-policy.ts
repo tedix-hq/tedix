@@ -80,19 +80,41 @@ const DEFAULT_EMDASH_PATCHES = [
 	"patches/@emdash-cms/plugin-forms@0.2.14.patch",
 	"patches/emdash@1.6.0.patch",
 ] as const;
-export const MARKETING_LOCKED_FILES = [
-	...NATIVE_THEME_LOCKED_FILES,
-	"patches/@emdash-cms/cloudflare@1.7.0.patch",
-	"patches/@emdash-cms/plugin-forms@0.2.15.patch",
-	"patches/emdash@1.7.0.patch",
-] as const;
 export const TEDIX_LOCKED_FILES = [...NATIVE_THEME_LOCKED_FILES] as const;
-export const MARKETING_LOCKED_DIRS = [] as const;
 
-const MARKETING_ALL_LOCKED_FILES = [
-	...LOCKED_FILES,
-	...MARKETING_LOCKED_FILES,
+/**
+ * Files only the retired Tedix-built marketing starter shipped. "marketing" now
+ * names the EmDash marketing-cloudflare scaffold, so a "marketing" site whose
+ * theme still has one of these was built from the retired starter. Syncing the
+ * new starter into it would write files that do not match the site.
+ */
+const RETIRED_MARKETING_STARTER_FILES = [
+	"src/layouts/BaseMarketing.astro",
+	"src/components/blocks/Prose.astro",
+	"src/components/blocks/CTABand.astro",
+	"src/components/blocks/LogoStrip.astro",
+	"src/components/blocks/TextWithImage.astro",
+	"src/components/blocks/FounderProfile.astro",
+	"src/components/blocks/ResearchSection.astro",
+	"src/components/blocks/LinkDirectory.astro",
 ] as const;
+
+/** Refuse to sync a starter into a site whose files came from a different starter. */
+export async function assertSiteMatchesStarter(
+	templateSlug: string | null | undefined,
+	hasFile: (path: string) => Promise<boolean>,
+): Promise<void> {
+	if (normalizeCmsTemplateSlug(templateSlug) !== "marketing") return;
+	for (const path of RETIRED_MARKETING_STARTER_FILES) {
+		if (await hasFile(path)) {
+			throw new Error(
+				`This site was built from the retired Tedix marketing starter (${path} is present). ` +
+					'The "marketing" starter is now the EmDash marketing template, so syncing it would ' +
+					"write files that do not match this site. Move the site to a matching starter first.",
+			);
+		}
+	}
+}
 
 /** Explicit adoption of site-owned presentation; old partial source cannot be restored safely. */
 export const THEME_SOURCE_MANIFEST_PATH = "src/theme-source.json";
@@ -133,16 +155,15 @@ export function lockedFilesForTemplate(
 	templateSlug?: string | null,
 ): readonly string[] {
 	const slug = normalizeCmsTemplateSlug(templateSlug);
-	if (slug === "marketing") return MARKETING_ALL_LOCKED_FILES;
 	const locked = [...LOCKED_FILES, ...DEFAULT_EMDASH_PATCHES];
 	if (slug === "tedix") return [...locked, ...TEDIX_LOCKED_FILES];
 	return [...locked, "cms.config.mjs"];
 }
 
+/** No starter locks a whole directory; unknown slugs still fail. */
 export function lockedDirsForTemplate(
 	templateSlug?: string | null,
 ): readonly string[] {
-	return normalizeCmsTemplateSlug(templateSlug) === "marketing"
-		? MARKETING_LOCKED_DIRS
-		: [];
+	normalizeCmsTemplateSlug(templateSlug);
+	return [];
 }

@@ -1,112 +1,119 @@
 ---
-/**
- * marketing.features — value-prop card grid. Harvested from a production marketing
- * homepage "Ihre Vorteile" cards and the official marketing features block.
- *
- * Items come from a native repeater: { title, body, href }.
- */
+import { Icon } from "astro-iconset/components";
 import type { BlockComponentProps } from "emdash/ui";
-import type { PageContentBlock } from "../../../emdash-env.d.ts";
-import { asItems, asString } from "./value-utils";
+import type { PageContentBlock } from "../../../emdash-env";
+import { toParagraphs } from "../../utils/text";
 
-type Props = BlockComponentProps<Extract<PageContentBlock, { _type: "marketing_features" }>>;
-const { value: node } = Astro.props;
+type FeaturesBlock = Extract<PageContentBlock, { _type: "marketing_features" }>;
+type Props = BlockComponentProps<FeaturesBlock>;
 
-const heading = asString(node.heading);
-const intro = asString(node.intro);
-const items = asItems(node.items).map((row) => ({
-	title: asString(row.title),
-	body: asString(row.body),
-	href: asString(row.href),
-}));
+const { value } = Astro.props;
+const { anchor_id, eyebrow, headline, subheadline, features } = value;
+
+const iconMap: Record<string, string> = {
+	zap: "ph:lightning",
+	shield: "ph:shield-check",
+	users: "ph:users-three",
+	chart: "ph:chart-bar",
+	code: "ph:code",
+	globe: "ph:globe",
+	heart: "ph:heart",
+	star: "ph:star",
+	check: "ph:check-circle",
+	lock: "ph:lock",
+	clock: "ph:clock",
+	cloud: "ph:cloud",
+	building: "ph:buildings",
+	leaf: "ph:leaf",
+	gauge: "ph:gauge",
+	thermometer: "ph:thermometer-simple",
+	plug: "ph:plug",
+	bell: "ph:bell-simple",
+	file: "ph:file-text",
+	sun: "ph:sun",
+	trend: "ph:trend-up",
+};
 ---
 
-{items.length > 0 && (
-	<section class="mk-features">
-		<div class="mk-wrap">
-			{heading && <h2 class="mk-features__heading">{heading}</h2>}
-			{intro && <p class="mk-features__intro">{intro}</p>}
-			<div class="mk-features__grid">
-				{items.map((item) => {
-					const inner = (
-						<>
-							{item.title && <h3>{item.title}</h3>}
-							{item.body && <p>{item.body}</p>}
-							{item.href && <span class="mk-features__more">Mehr erfahren →</span>}
-						</>
-					);
-					return item.href ? (
-						<a class="mk-feature" href={item.href}>
-							{inner}
-						</a>
-					) : (
-						<div class="mk-feature">{inner}</div>
-					);
-				})}
-			</div>
-		</div>
-	</section>
-)}
+<section
+	id={anchor_id || undefined}
+	class="sheet sheet--sunken sheet-section"
+>
+	<div class="container sheet-body">
+		<header class="section-header">
+			{eyebrow && <p class="eyebrow">{eyebrow}</p>}
+			<h2 class="section-headline">
+				{headline}
+				{subheadline && " "}
+				{
+					subheadline && (
+						<span class="section-headline__muted">{subheadline}</span>
+					)
+				}
+			</h2>
+		</header>
+		<ul class="features" role="list">
+			{
+				features.map((feature) => (
+					<li class="card card--lift feature">
+						<span class="icon-tile" aria-hidden="true">
+							<Icon name={iconMap[feature.icon] ?? "ph:sparkle"} />
+						</span>
+						<h3 class="feature__title">{feature.title}</h3>
+						{toParagraphs(feature.description).map((paragraph) => (
+							<p class="feature__description">{paragraph}</p>
+						))}
+					</li>
+				))
+			}
+		</ul>
+	</div>
+</section>
 
 <style>
-	.mk-wrap {
-		max-width: 1200px;
-		width: 90%;
-		margin: 0 auto;
-	}
-	.mk-features {
-		padding: 80px 0;
-	}
-	.mk-features__heading {
-		font-family: var(--font-display);
-		color: var(--color-brand-600);
-		font-size: clamp(1.6rem, 3vw, 2.2rem);
-		margin: 0 0 0.75rem;
-	}
-	.mk-features__intro {
-		color: var(--color-text-secondary);
-		font-size: 1.05rem;
-		margin: 0 0 2rem;
-		max-width: 760px;
-	}
-	.mk-features__grid {
+	.features {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 24px;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 16px;
+		list-style: none;
 	}
-	.mk-feature {
-		display: block;
-		background: var(--color-surface);
-		border-radius: 8px;
-		padding: 28px 24px;
-		text-decoration: none;
-		border-top: 3px solid var(--color-brand-500);
-		transition: transform 0.18s, box-shadow 0.18s;
+
+	.feature {
+		padding: 28px 28px 32px;
 	}
-	a.mk-feature:hover {
-		transform: translateY(-4px);
-		box-shadow: var(--shadow-brand);
+
+	.feature__title {
+		margin-block-start: 28px;
+		font-size: 16px;
+		line-height: 1.4;
+		letter-spacing: -0.005em;
 	}
-	.mk-feature h3 {
-		font-family: var(--font-display);
-		color: var(--color-brand-600);
-		font-size: 1.2rem;
-		margin: 0 0 0.6rem;
-	}
-	.mk-feature p {
-		color: var(--color-text-secondary);
+
+	.feature__description {
+		margin-block-start: 8px;
+		font-size: 15px;
 		line-height: 1.6;
-		font-size: 0.97rem;
-		margin: 0 0 1rem;
+		color: var(--color-muted);
+		text-wrap: pretty;
 	}
-	.mk-features__more {
-		color: var(--color-brand-500);
-		font-weight: 600;
-		font-size: 0.92rem;
+
+	@media (max-width: 960px) {
+		.features {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
 	}
-	@media (max-width: 560px) {
-		.mk-features__grid {
-			grid-template-columns: 1fr;
+
+	@media (max-width: 640px) {
+		.features {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.feature {
+			padding: 24px;
+		}
+
+		.feature__title {
+			margin-block-start: 20px;
 		}
 	}
 </style>

@@ -1,1 +1,1 @@
-../../../marketing/src/lib/authored-discovery.ts
+../../../tedix/src/lib/authored-discovery.ts

@@ -276,13 +276,7 @@ describe("tenant page cache eligibility and policy", () => {
 			freshSeconds: 1800,
 			staleSeconds: 86400,
 		});
-		for (const template of [
-			"tedix",
-			"native-marketing",
-			"blog",
-			"portfolio",
-			"starter",
-		])
+		for (const template of ["tedix", "blog", "portfolio", "starter"])
 			expect(pageCachePolicy(html("x"), template)).toEqual({
 				freshSeconds: 1800,
 				staleSeconds: 86400,

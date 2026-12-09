@@ -6,7 +6,7 @@
  * the workflow can call the same code path without going through MCP.
  *
  * Strategy: the Site Builder Worker bundles a snapshot of the canonical starters
- * (`templates/{tedix,marketing}/**`) at build time via scripts/generate-template-snapshot.ts.
+ * (`templates/<slug>/**`) at build time via scripts/generate-template-snapshot.ts.
  * Resync writes those bytes back into the sandbox; diff hashes the sandbox
  * file vs the snapshot and reports paths whose hashes differ.
  */
@@ -17,7 +17,10 @@ import {
 	TEMPLATE_SNAPSHOTS,
 } from "../template-snapshot";
 import { isPathLocked } from "./constraints";
-import { normalizeCmsTemplateSlug } from "../template-policy";
+import {
+	assertSiteMatchesStarter,
+	normalizeCmsTemplateSlug,
+} from "../template-policy";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
 const WORKSPACE = "/workspace";
@@ -166,6 +169,12 @@ export async function resyncTemplate(
 ): Promise<ResyncResult> {
 	const scope = args.scope ?? "locked";
 	const workspace = args.workspace ?? WORKSPACE;
+	await assertSiteMatchesStarter(args.templateSlug, (path) =>
+		sandbox
+			.readFile(`${workspace}/${path}`)
+			.then(() => true)
+			.catch(() => false),
+	);
 	if (scope === "all" && !args.confirm) {
 		throw new Error(
 			'theme_resync_template scope="all" requires confirm:true — this overwrites every editable theme file with the canonical starter, including any vibe-coded customizations.',

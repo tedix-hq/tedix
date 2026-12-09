@@ -14,7 +14,7 @@ describe("template-aware CMS constraints", () => {
 
 	it("leaves marketing presentation site-owned while preserving infrastructure", () => {
 		for (const path of [
-			"src/layouts/BaseMarketing.astro",
+			"src/layouts/Base.astro",
 			"src/styles/tokens.css",
 			"src/components/blocks/Hero.astro",
 			"src/components/blocks/future/NewBlock.astro",
@@ -25,6 +25,7 @@ describe("template-aware CMS constraints", () => {
 		expect(isPathLocked("src/lib/platform-branding.ts", "marketing")).toBe(
 			true,
 		);
+		expect(isPathLocked("cms.config.mjs", "marketing")).toBe(true);
 		expect(isPathEditable("src/theme-source.json", "marketing")).toBe(true);
 		expect(isPathEditable("src/i18n/strings.ts", "marketing")).toBe(true);
 		expect(isPathEditable("src/pages/[slug].astro", "marketing")).toBe(true);
@@ -43,27 +44,30 @@ describe("template-aware CMS constraints", () => {
 		const marketingPaths = TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE.marketing;
 		const tedixPaths = TEMPLATE_SNAPSHOT_PATHS_BY_TEMPLATE.tedix;
 		for (const path of [
-			"src/layouts/BaseMarketing.astro",
-			"src/styles/tokens.css",
-			"src/components/blocks/Hero.astro",
-			"src/components/blocks/TextWithImage.astro",
+			"UPSTREAM.md",
+			"cms.config.mjs",
+			"src/components/PageView.astro",
+			"src/components/blocks/CTA.astro",
+			"src/components/blocks/Contact.astro",
 			"src/components/blocks/Features.astro",
-			"src/components/blocks/Stats.astro",
-			"src/components/blocks/CTABand.astro",
-			"src/components/blocks/LogoStrip.astro",
-			"src/components/blocks/FAQ.astro",
-			"src/components/blocks/Pricing.astro",
-			"src/components/blocks/Testimonials.astro",
-			"src/components/blocks/value-utils.ts",
+			"src/components/blocks/Hero.astro",
+			"src/components/blocks/Logos.astro",
+			"src/components/blocks/Split.astro",
+			"src/components/blocks/Text.astro",
 		]) {
 			expect(marketingPaths, path).toContain(path);
 			expect(tedixPaths, path).not.toContain(path);
 		}
 		expect(marketingPaths).toContain("src/lib/platform-branding.ts");
 		expect(tedixPaths).toContain("src/lib/platform-branding.ts");
-		expect(marketingPaths).not.toContain("src/components/blocks/types.ts");
 		expect(marketingPaths).toContain("src/pages/[slug].astro");
-		expect(marketingPaths).toContain("src/pages/kontakt.astro");
+		for (const path of [
+			"src/layouts/BaseMarketing.astro",
+			"src/pages/kontakt.astro",
+			"src/components/blocks/Prose.astro",
+		]) {
+			expect(marketingPaths, path).not.toContain(path);
+		}
 	});
 
 	it("rejects traversal and ambiguous paths before directory checks", () => {

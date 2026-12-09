@@ -72,20 +72,18 @@ describe("template-aware snapshot sync", () => {
 			scope: "locked",
 			templateSlug: "marketing",
 		});
-		expect(marketingResult.copied).not.toContain(
-			"src/layouts/BaseMarketing.astro",
-		);
+		expect(marketingResult.copied).toContain("cms.config.mjs");
 		expect(marketingResult.copied).toContain("bun.lock");
-		expect(marketingResult.copied).toContain("patches/emdash@1.7.0.patch");
+		expect(marketingResult.copied).toContain("patches/emdash@1.6.0.patch");
 		expect(
 			await marketing.sandbox.readFile("/workspace/bun.lock"),
 		).toMatchObject({
 			content: TEMPLATE_SNAPSHOTS.marketing!["bun.lock"],
 		});
 		expect(
-			await marketing.sandbox.readFile("/workspace/patches/emdash@1.7.0.patch"),
+			await marketing.sandbox.readFile("/workspace/patches/emdash@1.6.0.patch"),
 		).toMatchObject({
-			content: TEMPLATE_SNAPSHOTS.marketing!["patches/emdash@1.7.0.patch"],
+			content: TEMPLATE_SNAPSHOTS.marketing!["patches/emdash@1.6.0.patch"],
 		});
 		expect(marketingResult.copied).toContain("src/lib/platform-branding.ts");
 		expect(marketingResult.copied).toContain("src/lib/platform-rpc.ts");
@@ -103,11 +101,28 @@ describe("template-aware snapshot sync", () => {
 			scope: "locked",
 			templateSlug: "tedix",
 		});
-		expect(tedixResult.copied).not.toContain("src/layouts/BaseMarketing.astro");
 		expect(tedixResult.copied).not.toContain(
 			"src/components/blocks/Hero.astro",
 		);
 	});
+
+	it.each(["locked", "all", "files"] as const)(
+		"refuses a %s marketing resync over a site built from the retired marketing starter",
+		async (scope) => {
+			const retired = createSandbox({
+				"/workspace/src/layouts/BaseMarketing.astro": "<Retired />",
+			});
+			await expect(
+				resyncTemplate(retired.sandbox, {
+					scope,
+					confirm: true,
+					paths: ["astro.config.mjs"],
+					templateSlug: "marketing",
+				}),
+			).rejects.toThrow("retired Tedix marketing starter");
+			expect(retired.writes.size).toBe(0);
+		},
+	);
 
 	it("cleans pristine old starter files but preserves authored files during explicit initialization", async () => {
 		const path = "src/components/blocks/Hero.astro";
@@ -195,7 +210,7 @@ describe("template-aware snapshot sync", () => {
 		const { sandbox } = createSandbox();
 		const result = await diffTemplate(sandbox, "locked", "marketing");
 		const shell = result.drifted.find(
-			(entry) => entry.path === "src/layouts/BaseMarketing.astro",
+			(entry) => entry.path === "src/layouts/Base.astro",
 		);
 		const block = result.drifted.find(
 			(entry) => entry.path === "src/components/blocks/Hero.astro",

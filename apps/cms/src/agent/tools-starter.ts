@@ -1,7 +1,10 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
 import { TEMPLATE_SNAPSHOTS } from "../template-snapshot";
-import { normalizeCmsTemplateSlug } from "../template-policy";
+import {
+	assertSiteMatchesStarter,
+	normalizeCmsTemplateSlug,
+} from "../template-policy";
 import {
 	ARTIFACTS_ZERO_OID,
 	commitRepoFiles,
@@ -16,6 +19,7 @@ import {
 	ensureStarterRepoCurrent,
 	listStarterChanges,
 	listStarterCommits,
+	readRepoText,
 	resolveStarterBaseline,
 	themeSourceWithStarterCommit,
 	type StarterChangeset,
@@ -58,6 +62,11 @@ async function starterRepos(ctx: SiteBuilderToolContext) {
 			`Theme repo for ${ctx.orgSlug} has no main commit; provision it first`,
 		);
 	}
+	await assertSiteMatchesStarter(
+		templateSlug,
+		async (path) =>
+			(await readRepoText(siteRepo, siteCommit.hash, path)) !== null,
+	);
 	return {
 		templateSlug,
 		starterRepo: starter.repo,

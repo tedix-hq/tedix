@@ -324,7 +324,7 @@ export function SitesPage() {
 	const reconciliation = useQuery(sitesReconciliationQueryOptions());
 	const queryClient = useQueryClient();
 	const [newSiteTemplate, setNewSiteTemplate] =
-		useState<CmsTemplateSlug>("native-marketing");
+		useState<CmsTemplateSlug>("marketing");
 	const [createOpen, setCreateOpen] = useState(false);
 	const [siteType, setSiteType] = useState<"website" | "docs">("website");
 	const [siteSearch, setSiteSearch] = useState("");
@@ -480,8 +480,7 @@ export function SitesPage() {
 										starter: "Starter",
 										blog: "Blog",
 										portfolio: "Portfolio",
-										"native-marketing": "Marketing",
-										marketing: "Tedix marketing",
+										marketing: "Marketing",
 										tedix: "Tedix",
 									}}
 									onValueChange={(value) =>
@@ -495,8 +494,7 @@ export function SitesPage() {
 										<SelectItem value="starter">Starter</SelectItem>
 										<SelectItem value="blog">Blog</SelectItem>
 										<SelectItem value="portfolio">Portfolio</SelectItem>
-										<SelectItem value="native-marketing">Marketing</SelectItem>
-										<SelectItem value="marketing">Tedix marketing</SelectItem>
+										<SelectItem value="marketing">Marketing</SelectItem>
 										<SelectItem value="tedix">Tedix</SelectItem>
 									</SelectContent>
 								</Select>

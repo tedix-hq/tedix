@@ -82,18 +82,12 @@ async function main() {
 	const scratch = await mkdtemp(join(tmpdir(), "cms-starter-seed-"));
 	try {
 		for (const slug of slugs) {
-			// Every commit touching this template; marketing also reads shared
-			// locked files from templates/tedix, so include that history.
-			const paths =
-				slug === "marketing"
-					? [`${TEMPLATE_PREFIX}/marketing`, `${TEMPLATE_PREFIX}/tedix`]
-					: [`${TEMPLATE_PREFIX}/${slug}`];
 			const revs = git(REPO_ROOT, [
 				"log",
 				"--format=%H",
 				"--reverse",
 				"--",
-				...paths,
+				`${TEMPLATE_PREFIX}/${slug}`,
 			])
 				.split("\n")
 				.map((line) => line.trim())
@@ -124,10 +118,18 @@ async function main() {
 				if (tar.status !== 0) {
 					throw new Error(`archive ${rev} failed: ${tar.stderr}`);
 				}
+				// Revisions from when "marketing" named the retired Tedix-built
+				// starter no longer form a complete starter; skip them.
 				const collected = await collectTemplateEntries(
 					slug as never,
 					join(extractDir, "apps", "cms"),
-				);
+				).catch((error: unknown) => {
+					console.log(
+						`[seed] ${slug}: ${rev.slice(0, 12)} skipped: ${error instanceof Error ? error.message.split("\n")[0] : String(error)}`,
+					);
+					return null;
+				});
+				if (!collected) continue;
 				const entries = Object.fromEntries(
 					collected.map((entry) => [entry.rel, entry.content]),
 				);

@@ -58,12 +58,13 @@ vi.mock(
 			run({ handlePluginApiRoute: mocks.aiRoute }),
 	}),
 );
+// Block schemas from the retired Tedix marketing starter, whose sites still run this plugin.
 const schemas = JSON.parse(
 	readFileSync(
-		new URL("../templates/marketing/seed/seed.json", import.meta.url),
+		new URL("./native-block-search.fixture.json", import.meta.url),
 		"utf8",
 	),
-).blockTypes as Parameters<typeof projectPageSearchText>[1];
+) as Parameters<typeof projectPageSearchText>[1];
 const settings = vi.fn();
 const stateKey = "state:backfill-search";
 const stateStore = new Map<string, { value: unknown; revision: string }>();
@@ -451,31 +452,6 @@ describe("schema-based native block search", () => {
 });
 
 describe("native search provisioning and published backfill", () => {
-	it("ships the searchable field and registers projection outside the tenant policy", () => {
-		const seed = JSON.parse(
-			readFileSync(
-				new URL("../templates/marketing/seed/seed.json", import.meta.url),
-				"utf8",
-			),
-		);
-		expect(
-			seed.collections.find((item: { slug: string }) => item.slug === "pages")
-				.fields,
-		).toContainEqual({
-			slug: "search_text",
-			label: "Generated search text",
-			type: "text",
-			searchable: true,
-			widget: "derived-search-text",
-		});
-		const config = readFileSync(
-			new URL("../templates/marketing/astro.config.mjs", import.meta.url),
-			"utf8",
-		);
-		expect(config.indexOf('id: "tedix-page-search"')).toBeLessThan(
-			config.indexOf('cmsDatabaseName === "tedix-landing"'),
-		);
-	});
 	it("provisions text, covers all locales, preserves draft pointers, and rebuilds with existing weights", async () => {
 		const entry = {
 			id: "translated",

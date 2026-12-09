@@ -1,50 +1,71 @@
+import { readFileSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { experimental_AstroContainer as AstroContainer } from "../templates/marketing/node_modules/astro/dist/container/index.js";
-import { describe, expect, it } from "vite-plus/test";
-import reactRenderer from "../templates/marketing/node_modules/@astrojs/react/dist/server.js";
-import NativePageBlock from "../templates/tedix/src/components/NativePageBlock.astro";
+import { createScaffoldDatabase } from "../scripts/template-scaffold-fixture";
 import MarketingBlocks from "../templates/marketing/src/components/MarketingBlocks.astro";
-import EditorialPortableText from "../templates/marketing/src/components/EditorialPortableText.astro";
-import {
-	getPortableToc,
-	portableToMarkdown,
-} from "../templates/marketing/src/lib/portable-content";
+import PageView from "../templates/marketing/src/components/PageView.astro";
 
-const formsLocals = {
-	emdash: {
-		handlePublicPluginApiRoute: async () => ({
-			success: true,
-			data: {
-				name: "Contact",
-				slug: "contact",
-				status: "active",
-				pages: [
+const seed = JSON.parse(
+	readFileSync(
+		new URL("../templates/marketing/seed/seed.json", import.meta.url),
+		"utf8",
+	),
+);
+type Field = {
+	slug: string;
+	type: string;
+	options?: string[];
+	validation?: { subFields?: Field[] };
+};
+
+function fieldValues(fields: Field[], marker: string): Record<string, unknown> {
+	return Object.fromEntries(
+		fields.flatMap((field) => {
+			if (field.type === "image") return [];
+			let value: unknown = marker;
+			if (field.type === "boolean") value = true;
+			else if (field.type === "select") value = field.options![0];
+			else if (field.type === "repeater")
+				value = [fieldValues(field.validation!.subFields!, marker)];
+			else if (field.type === "portableText")
+				value = [
 					{
-						title: "Contact us",
-						fields: [
+						_type: "block",
+						_key: marker,
+						style: "normal",
+						markDefs: [],
+						children: [
 							{
-								id: "email",
-								type: "email",
-								label: "Email",
-								name: "email",
-								required: true,
-								width: "full",
+								_type: "span",
+								_key: `${marker}-text`,
+								text: marker,
+								marks: [],
 							},
 						],
 					},
-				],
-				settings: { spamProtection: "honeypot", submitLabel: "Send" },
-			},
+				];
+			else if (field.type === "url" || field.slug.endsWith("_url"))
+				value = "/example";
+			return [[field.slug, value]];
 		}),
-	},
-};
+	);
+}
 
-const paragraph = (key: string, text: string, style = "normal") => ({
-	_type: "block",
-	_key: key,
-	style,
-	markDefs: [],
-	children: [{ _type: "span", _key: `${key}-text`, text, marks: [] }],
-});
+const blocks = seed.blockTypes.flatMap(
+	(block: { slug: string; versions: { version: number; fields: Field[] }[] }) =>
+		block.versions.map((version) => {
+			const marker = `${block.slug}-v${version.version}`;
+			return {
+				...fieldValues(version.fields, marker),
+				_type: block.slug,
+				_version: version.version,
+				_key: marker,
+			};
+		}),
+);
 
 async function render(
 	component: unknown,
@@ -52,230 +73,117 @@ async function render(
 	locals = {},
 ) {
 	const container = await AstroContainer.create();
-	container.addServerRenderer({ renderer: reactRenderer });
-	container.addClientRenderer({
-		name: "@astrojs/react",
-		entrypoint: "@astrojs/react/client.js",
-	});
 	return container.renderToString(
 		component as Parameters<typeof container.renderToString>[0],
-		{
-			props,
-			locals,
-			request: new Request("https://example.test/posts/article"),
-		},
+		{ props, locals, request: new Request("https://example.test/about") },
 	);
 }
 
-describe("native CMS renderer", () => {
-	it("renders retained hero schemas directly in stored order without rewriting nested fields", async () => {
-		const html = await render(MarketingBlocks, {
-			value: [
-				{
-					_type: "marketing_hero",
-					_version: 1,
-					_key: "legacy",
-					headline: "Legacy",
-					primary_cta_label: "Open legacy",
-					primary_cta_url: "/legacy",
-					image_url: "https://example.test/legacy.png",
-				},
-				{
-					_type: "marketing_hero",
-					_version: 2,
-					_key: "native",
-					headline: "Native",
-					primary_cta_label: "Open native",
-					primary_cta_url: "/native",
-					image: {
-						id: "hero",
-						src: "https://example.test/native.png",
-						alt: "Hero",
-						darkVariant: { id: "dark", src: "https://example.test/dark.png" },
-					},
-				},
-			],
-		});
-		expect(html.indexOf("Legacy")).toBeLessThan(html.indexOf("Native"));
-		expect(html).toContain('href="/legacy"');
-		expect(html).toContain('href="/native"');
-		expect(html).toContain("legacy.png");
-		expect(html).toContain("native.png");
-		expect(html).toContain("dark.png");
-	});
-
-	it("renders native and retained repeater media and pricing CTA fields", async () => {
-		const html = await render(MarketingBlocks, {
-			value: [
-				{
-					_type: "marketing_logo_strip",
-					_version: 1,
-					_key: "old-logo",
-					items: [
+describe("fresh marketing rendering", () => {
+	let fixture: Awaited<ReturnType<typeof createScaffoldDatabase>>;
+	let storedBlocks: typeof blocks;
+	beforeAll(async () => {
+		fixture = await createScaffoldDatabase("marketing");
+		const versionSeed = join(fixture.directory, "versions.json");
+		await writeFile(
+			versionSeed,
+			JSON.stringify({
+				...seed,
+				content: {
+					pages: [
 						{
-							url: "https://example.test/old-logo.svg",
-							alt: "Old partner",
-							href: "/old-partner",
+							id: "block-versions",
+							slug: "block-versions",
+							status: "draft",
+							data: { title: "Block versions", content: blocks },
 						},
 					],
 				},
-				{
-					_type: "marketing_logo_strip",
-					_version: 2,
-					_key: "new-logo",
-					items: [
-						{
-							image: {
-								id: "logo",
-								src: "https://example.test/new-logo.svg",
-								alt: "New partner",
-							},
-							href: "/new-partner",
-						},
-					],
-				},
-				{
-					_type: "marketing_pricing",
-					_version: 1,
-					_key: "pricing",
-					plans: [
-						{
-							name: "Plan",
-							features: "One\nTwo",
-							cta_label: "Choose",
-							cta_url: "/choose",
-							highlighted: true,
-						},
-					],
-				},
-			],
-		});
-		expect(html).toContain('alt="Old partner"');
-		expect(html).toContain('alt="New partner"');
-		expect(html).toContain('href="/new-partner"');
-		expect(html).toContain('href="/choose"');
-		expect(html).toContain("Most popular");
-		expect(html).toMatch(/<li[^>]*>One<\/li>/);
-	});
-
-	it("keeps prose, plugin embeds, sanitized HTML and isolated frames in native rendering", async () => {
-		const html = await render(
-			MarketingBlocks,
-			{
-				value: [
-					{
-						_type: "marketing_prose",
-						_version: 1,
-						_key: "prose",
-						body: [
-							paragraph("intro", "Readable content"),
-							{ _type: "emdash-form", _key: "plugin", formId: "contact" },
-							{
-								_type: "htmlBlock",
-								_key: "inline",
-								html: "<p>Inline content</p><script>unsafe()</script>",
-								isolated: false,
-							},
-							{
-								_type: "htmlBlock",
-								_key: "frame",
-								html: "<p>Widget content</p>",
-								css: "p{color:red}",
-								js: "console.log('widget')",
-								isolated: true,
-							},
-							{
-								_type: "iframe",
-								_key: "iframe",
-								src: "https://example.test/embed",
-								title: "External frame",
-							},
-						],
-					},
-				],
-			},
-			formsLocals,
-		);
-		expect(html).toContain("Readable content");
-		expect(html).toContain('action="/_emdash/api/plugins/emdash-forms/submit"');
-		expect(html).toContain('name="email"');
-		expect(html).toContain("Inline content");
-		expect(html).not.toContain("unsafe()");
-		expect(html).toContain("Widget content");
-		expect(html).toContain("sandbox=");
-		expect(html).toContain('src="https://example.test/embed"');
-	});
-
-	it("uses the same native form renderer in the editorial starter prose", async () => {
-		const html = await render(
-			NativePageBlock,
-			{
-				value: {
-					_type: "marketing_prose",
-					_version: 1,
-					_key: "editorial-prose",
-					body: [{ _type: "emdash-form", _key: "contact", formId: "contact" }],
-				},
-			},
-			formsLocals,
-		);
-		expect(html).toContain('data-form-id="contact"');
-		expect(html).toContain('name="email"');
-	});
-
-	it("preserves localized FAQ markup while skipping malformed retained items", async () => {
-		const html = await render(EditorialPortableText, {
-			faqHeading: "Questions",
-			value: [
-				{
-					_type: "faq",
-					_key: "questions",
-					items: [
-						{ question: "  Can I edit?  ", answer: "  Yes.  " },
-						{ question: 42, answer: "Malformed" },
-					],
-				},
-			],
-		});
-		expect(html).toContain("Questions</h2>");
-		expect(html).toContain('class="emdash-faq-item"');
-		expect(html).toContain("Can I edit?</summary>");
-		expect(html).not.toContain("Malformed");
-	});
-
-	it("preserves native edit metadata and renders an authenticated inline editor", async () => {
-		const value = [paragraph("editable", "Draft content")];
-		const metadata = { collection: "posts", id: "post-id", field: "content" };
-		Object.defineProperty(value, Symbol.for("__emdash"), { value: metadata });
-		const html = await render(EditorialPortableText, { value });
-		expect(html).toContain("astro-island");
-		expect(html).toContain("InlinePortableTextEditor");
-		expect(html).toContain("post-id");
-		expect(
-			Object.getOwnPropertyDescriptor(value, Symbol.for("__emdash"))?.value,
-		).toBe(metadata);
-	});
-
-	it("keeps duplicate-aware article heading anchors aligned with its existing TOC and Markdown export", async () => {
-		const value = [
-			paragraph("blank", "", "h2"),
-			paragraph("first", "Same heading", "h2"),
-			paragraph("second", "Same heading", "h3"),
-			paragraph("body", "Body"),
-		];
-		const html = await render(EditorialPortableText, { value });
-		for (const heading of getPortableToc(value))
-			expect(html).toContain(`id="${heading.id}"`);
-		expect(getPortableToc(value).map((heading) => heading.id)).toEqual([
-			"same-heading",
-			"same-heading-2",
-		]);
-		expect(
-			portableToMarkdown(value, {
-				origin: "https://example.test",
-				faqHeading: "FAQ",
 			}),
-		).toContain("## Same heading");
-		expect(value[0]).not.toHaveProperty("id");
+		);
+		await fixture.apply(versionSeed);
+		const db = new DatabaseSync(fixture.database);
+		try {
+			const row = db
+				.prepare("SELECT content FROM ec_pages WHERE slug = ?")
+				.get("block-versions")!;
+			storedBlocks = JSON.parse(row.content as string);
+			expect(storedBlocks).toEqual(blocks);
+		} finally {
+			db.close();
+		}
+	}, 60_000);
+	afterAll(async () => {
+		await fixture?.cleanup();
+	});
+
+	it("covers all eleven upstream types and every seed version", () => {
+		expect(seed.blockTypes).toHaveLength(11);
+		expect(storedBlocks).toHaveLength(
+			seed.blockTypes.reduce(
+				(count: number, block: { versions: unknown[] }) =>
+					count + block.versions.length,
+				0,
+			),
+		);
+	});
+
+	it.each(blocks)(
+		"renders stored $_type v$_version through the native Blocks component",
+		async (block) => {
+			const value = storedBlocks.find(
+				(stored: { _key: string }) => stored._key === block._key,
+			)!;
+			const html = await render(MarketingBlocks, { value: [value] });
+			expect(html).toContain(`id="${block._key}"`);
+			expect(html).toContain(block._key);
+			expect(html).not.toContain("Unknown block");
+		},
+	);
+
+	it("renders the page title only when there is no hero and preserves edit metadata", async () => {
+		const page = {
+			id: "about",
+			data: {
+				id: "page-id",
+				title: "About our example",
+				content: storedBlocks.filter(
+					(block: { _type: string }) => block._type === "marketing_text",
+				),
+			},
+			edit: {
+				title: { "data-edit-title": "title" },
+				content: { "data-edit-content": "content" },
+			},
+		};
+		const html = await render(PageView, { page });
+		expect(html).toMatch(
+			/<h1[^>]*data-edit-title="title"[^>]*>About our example<\/h1>/,
+		);
+		expect(html).toContain('data-edit-content="content"');
+		const heroHtml = await render(PageView, {
+			page: { ...page, data: { ...page.data, content: storedBlocks } },
+		});
+		expect(heroHtml.match(/<h1\b/g)).toHaveLength(1);
+		expect(heroHtml).not.toContain("About our example");
+	});
+
+	it("shows empty-page editor guidance only to an authenticated user", async () => {
+		const page = {
+			id: "empty",
+			data: { id: "empty-id", title: "Empty example", content: [] },
+			edit: {},
+		};
+		const publicHtml = await render(PageView, { page });
+		expect(publicHtml).toContain("Empty example");
+		expect(publicHtml).not.toContain("/_emdash/admin");
+		const editorHtml = await render(
+			PageView,
+			{ page },
+			{ user: { id: "editor" } },
+		);
+		expect(editorHtml).toContain(
+			'href="/_emdash/admin/content/pages/empty-id"',
+		);
 	});
 });

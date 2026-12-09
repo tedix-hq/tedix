@@ -228,7 +228,7 @@ describe.each(starters)(
 	},
 );
 
-it("keeps the Tedix and native-marketing Forms patches identical", () => {
+it("keeps the Tedix and marketing Forms patches identical", () => {
 	const patch = (slug: string) => {
 		const url = (path: string) =>
 			new URL(`../templates/${slug}/${path}`, import.meta.url);
@@ -240,7 +240,7 @@ it("keeps the Tedix and native-marketing Forms patches identical", () => {
 		)!;
 		return readFileSync(url(path), "utf8");
 	};
-	expect(patch("tedix")).toBe(patch("native-marketing"));
+	expect(patch("tedix")).toBe(patch("marketing"));
 });
 
 import createNativeForms from "../templates/tedix/node_modules/@emdash-cms/plugin-forms/src/index.ts";

@@ -99,24 +99,29 @@ function hasCompatibleEmdashRange(range: string | undefined): boolean {
 	return major > 0 || minor >= 19;
 }
 
-const starterSlugs = ["tedix", "marketing"] as const;
+// The marketing starter takes its image and adapter settings from cms.config.mjs.
+const starterConfigs = [
+	["tedix", "astro.config.mjs"],
+	["marketing", "cms.config.mjs"],
+] as const;
 const RUNTIME_CONFIG = "apps/cms-runtime/cloudflare.config.ts";
 const [starters, runtimeImages, runtimeSource, cmsDoc] = await Promise.all([
 	Promise.all(
-		starterSlugs.map(async (slug) => {
+		starterConfigs.map(async ([slug, configPath]) => {
 			const base = `apps/cms/templates/${slug}`;
 			const [packageSource, astroConfig, wrangler] = await Promise.all([
 				read(`${base}/package.json`),
-				read(`${base}/astro.config.mjs`),
+				read(`${base}/${configPath}`),
 				read(`${base}/wrangler.jsonc`),
 			]);
 			const manifest = JSON.parse(packageSource) as {
 				dependencies?: Record<string, string>;
 			};
-			const snapshotConfig = TEMPLATE_SNAPSHOTS[slug]?.["astro.config.mjs"];
+			const snapshotConfig = TEMPLATE_SNAPSHOTS[slug]?.[configPath];
 			return {
 				slug,
 				base,
+				configPath,
 				astroConfig,
 				snapshotConfig,
 				wrangler,
@@ -174,7 +179,7 @@ const checks: Check[] = [
 				starter.imagesEnabled &&
 				starter.snapshotConfig === starter.astroConfig &&
 				hasMountedMediaPattern(starter.astroConfig),
-			detail: `${starter.base}/astro.config.mjs and its embedded snapshot must enable cloudflare-binding, Emdash images, and only the site's HTTPS media path when PUBLIC_PATH_PREFIX is set.`,
+			detail: `${starter.base}/${starter.configPath} and its embedded snapshot must enable cloudflare-binding, Emdash images, and only the site's HTTPS media path when PUBLIC_PATH_PREFIX is set.`,
 		},
 	]),
 	{
