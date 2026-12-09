@@ -293,6 +293,59 @@ it.each(["rpc", "mcp"] as const)(
 	},
 );
 
+it.each([
+	["undeclared", false, false],
+	["declared read", true, false],
+	["declared read marked destructive", true, true],
+] as const)(
+	"asks the owner for a dispatcher's reserved-name read only when not declared read: %s",
+	async (_case, declared, destructiveHint) => {
+		const request = vi.fn(async () => ({
+			approved: false,
+			status: "pending",
+			approvalRequestId: "approval-1",
+			url: "https://example.test/work?approval=approval-1",
+		}));
+		const agent = {
+			server: { server: { elicitInput: vi.fn() } },
+			appSlug: "tedix-unified",
+			app: { organizationId: "org-1" },
+			callerIdentity: {
+				authType: "external_agent",
+				organizationId: "org-1",
+				externalAgentPrincipalId: "machine",
+				externalAgentSessionId: "session",
+				externalAgentClientRecordId: "client",
+				requestWorkItemId: "work",
+			},
+			apiClient: { mcpGovernance: { requestOwnerToolApproval: request } },
+		} as unknown as ServerContext;
+		const args = { organizationId: "org-1" };
+		const admission = await admitGatewayCall({
+			agent,
+			tool: {
+				...tool,
+				toolId: "tedix__list_secrets",
+				config: { transport: "rpc", endpoint: "secrets/list" },
+				writeCapability: "read",
+				meta: {
+					"com.tedix/policy": {
+						riskTier: "read",
+						blastRadius: "none",
+						...(declared ? { declared: true } : {}),
+					},
+				},
+			},
+			args,
+			annotations: { readOnlyHint: true, destructiveHint },
+			approval: { args, autoConfirmAgent: true, allowSyncMrtr: false },
+		});
+		const asks = !declared || destructiveHint;
+		expect(request).toHaveBeenCalledTimes(asks ? 1 : 0);
+		expect(admission.failure?.isError ?? false).toBe(asks);
+	},
+);
+
 it.each([true, false])(
 	"trusts the original requester metadata only on a kernel replay: %s",
 	async (kernel) => {

@@ -1,6 +1,7 @@
 import { getApiClient } from "../lib/api-client";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
+import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { resolveFreshExternalAgentAihAuthority } from "../auth-helpers";
@@ -2036,6 +2037,16 @@ export async function requireDestructiveToolApproval(
 		};
 	const configuredApproval = readApprovalPolicy(agent, tool);
 	const workflowCaller = agent.callerIdentity;
+	// A Tedix API tool whose stored row declares it a read ("list secrets",
+	// "get provider key spend") names a reserved subject without acting on it.
+	// The declaration is an owner's D1 statement, never derived from the name.
+	const declaredClass = declaredToolClass(tool);
+	const declaredRead =
+		tool.config?.transport === "rpc" &&
+		declaredClass?.writeCapability === "read" &&
+		declaredClass.riskTier === "read" &&
+		risk === "read" &&
+		annotations?.readOnlyHint === true;
 	const humanBoundary =
 		isExternalAgentEnrollment(tool.config) ||
 		annotations?.destructiveHint === true ||
@@ -2044,6 +2055,7 @@ export async function requireDestructiveToolApproval(
 			// Giving up the caller's own bearer reduces access; it is not the
 			// credential handling the reserved class protects.
 			!ownSessionLifecycle &&
+			!declaredRead &&
 			humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`)
 				.length > 0) ||
 		risk === "high_impact_write" ||
