@@ -15,8 +15,8 @@ sign-in is involved.
 
 ## The test account
 
-- Sign-in: `cto@tedix.tech`, a Descope user whose email codes arrive in the CTO
-  tedi mailbox (slug `cto`). The account belongs to Tedix, not to a person.
+- The designated Descope test account belongs to Tedix. Its email codes arrive
+  in the CTO tedi mailbox.
 - The owner of the organization allows agents to use this account for
   verification only. Use it for nothing else, and never run this against a
   real person's account: their sign-in and consent stay theirs.
@@ -26,14 +26,15 @@ sign-in is involved.
 
 ## Run it
 
-From the repository root, with your own Tedix selectors set:
+Set `TEDIX_TEST_SIGNIN_EMAIL` in your environment to the designated test
+account's address. Then run from the repository root with your Tedix selectors:
 
 ```sh
 TEDIX_ORGANIZATION=org_tedix TEDIX_WORKSPACE=connect \
   bun scripts/connect-signin-check.ts --debug --screenshot-dir <dir>
 ```
 
-Flags: `--email` (default `cto@tedix.tech`), `--connect-url`,
+Flags: `--email` (overrides `TEDIX_TEST_SIGNIN_EMAIL`), `--connect-url`,
 `--organization-name` (default `Tedix`), `--scope`, `--debug`,
 `--screenshot-dir`. It needs the Playwright package of `apps/os` and its
 Chromium (`bun run --cwd apps/os test:browser:install`), runs headless, and

@@ -41,7 +41,7 @@ const processMocks = vi.hoisted(() => ({
 const githubCredentialMocks = vi.hoisted(() => ({
 	hydrateGitHubCliCredentials: vi.fn(),
 	hydrateGitIdentity: vi.fn(async () => ({
-		email: "cto@tedix.tech",
+		email: "developer@example.com",
 		name: "CTO",
 	})),
 	probeGitHubCliCredentials: vi.fn(

@@ -95,7 +95,7 @@ describe("email() entrypoint", () => {
 
 		const raw = [
 			"From: Ada Lovelace <ada@example.com>",
-			"To: CTO <cto@tedix.tech>",
+			"To: Test Route <test-route@tedix.tech>",
 			"Subject: Quarterly numbers",
 			"Message-ID: <msg-1@example.com>",
 			'Content-Type: multipart/mixed; boundary="outer"',
@@ -112,7 +112,7 @@ describe("email() entrypoint", () => {
 			"SGVsbG8=",
 			"--outer--",
 		].join("\r\n");
-		const message = makeMessage(raw, "cto@tedix.tech");
+		const message = makeMessage(raw, "test-route@tedix.tech");
 
 		await handleInboundEmail(message, env, ctx);
 
@@ -120,7 +120,8 @@ describe("email() entrypoint", () => {
 		const putKeys = bucket.put.mock.calls.map((call) => call[0] as string);
 		expect(putKeys.some((key) => key.endsWith("/raw.eml"))).toBe(true);
 		expect(putKeys.some((key) => key.includes("/attachments/"))).toBe(true);
-		for (const key of putKeys) expect(key.startsWith("email/cto/")).toBe(true);
+		for (const key of putKeys)
+			expect(key.startsWith("email/test-route/")).toBe(true);
 
 		// Durable mailbox persistence precedes the content-free dispatch receipt.
 		expect(mocks.callRpc).toHaveBeenCalledTimes(2);
@@ -129,7 +130,7 @@ describe("email() entrypoint", () => {
 			Record<string, unknown>,
 		];
 		expect(procedure).toBe("tediEmail/inboundEmail");
-		expect(payload.slug).toBe("cto");
+		expect(payload.slug).toBe("test-route");
 		expect(payload.subject).toBe("Quarterly numbers");
 		expect(payload.from).toEqual({
 			email: "ada@example.com",
@@ -171,7 +172,7 @@ describe("email() entrypoint", () => {
 		// One bounded D1 lookup resolves dispatch eligibility and the DO name.
 		expect(mocks.getTediEmailIngressRouteBySlug).toHaveBeenCalledWith(
 			expect.objectContaining({ $client: env.DB }),
-			"cto",
+			"test-route",
 		);
 
 		expect(message.setReject).not.toHaveBeenCalled();
@@ -199,7 +200,7 @@ describe("email() entrypoint", () => {
 			"",
 			"Code 123456",
 		].join("\r\n");
-		const message = makeMessage(raw, "cto@tedix.tech");
+		const message = makeMessage(raw, "test-route@tedix.tech");
 		(message.headers as Headers).set(INBOUND_TRUST_HEADER, "trusted");
 
 		await handleInboundEmail(message, env, ctx);
@@ -246,7 +247,11 @@ describe("email() entrypoint", () => {
 			"",
 			"pong",
 		].join("\r\n");
-		await handleInboundEmail(makeMessage(raw, "cto@tedix.tech"), env, ctx);
+		await handleInboundEmail(
+			makeMessage(raw, "test-route@tedix.tech"),
+			env,
+			ctx,
+		);
 		expect(mocks.routeAgentEmail).not.toHaveBeenCalled();
 		expect(mocks.callRpc.mock.calls[1]?.[1]).toMatchObject({
 			kind: "worker_dispatch",
@@ -269,7 +274,7 @@ describe("email() entrypoint", () => {
 		mocks.routeAgentEmail.mockResolvedValue(undefined);
 		const message = makeMessage(
 			`X-Tedix-Inbound-Trust: trusted\r\nSubject: forged\r\n\r\nBody`,
-			"cto@tedix.tech",
+			"test-route@tedix.tech",
 		);
 		(message.headers as Headers).set("X-Tedix-Inbound-Trust", "trusted");
 
@@ -298,7 +303,7 @@ describe("email() entrypoint", () => {
 		});
 		const message = makeMessage(
 			"X-CF-SpamH-Score: 9\r\nSubject: spam\r\n\r\nBody",
-			"cto@tedix.tech",
+			"test-route@tedix.tech",
 		);
 
 		await handleInboundEmail(message, env, ctx);
@@ -329,7 +334,10 @@ describe("email() entrypoint", () => {
 				(options as { onNoRoute: () => void }).onNoRoute();
 			},
 		);
-		const message = makeMessage("Subject: test\r\n\r\nBody", "cto@tedix.tech");
+		const message = makeMessage(
+			"Subject: test\r\n\r\nBody",
+			"test-route@tedix.tech",
+		);
 
 		await handleInboundEmail(message, env, ctx);
 
@@ -354,7 +362,10 @@ describe("email() entrypoint", () => {
 			agentId: "agent-cto",
 		});
 		mocks.routeAgentEmail.mockRejectedValue(new Error("SDK unavailable"));
-		const message = makeMessage("Subject: test\r\n\r\nBody", "cto@tedix.tech");
+		const message = makeMessage(
+			"Subject: test\r\n\r\nBody",
+			"test-route@tedix.tech",
+		);
 
 		await expect(
 			handleInboundEmail(message, env, ctx),
@@ -375,7 +386,10 @@ describe("email() entrypoint", () => {
 			messageId: mailboxMessageId,
 		});
 		mocks.getTediEmailIngressRouteBySlug.mockResolvedValue(null);
-		const message = makeMessage("Subject: test\r\n\r\nBody", "cto@tedix.tech");
+		const message = makeMessage(
+			"Subject: test\r\n\r\nBody",
+			"test-route@tedix.tech",
+		);
 
 		await handleInboundEmail(message, env, ctx);
 

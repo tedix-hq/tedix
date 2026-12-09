@@ -9,7 +9,7 @@ import {
 
 /** Header block Cloudflare Email Routing prepends (real shape, dummy signature). */
 const cloudflareHeaderBlock = [
-	"Received: from o1.em1.cloudflare.com (o1.em1.cloudflare.com [1.2.3.4]) by cloudflare-email.com (cloudflare) id 4f2a8c3e for <cto@tedix.tech>",
+	"Received: from o1.em1.cloudflare.com (o1.em1.cloudflare.com [1.2.3.4]) by cloudflare-email.com (cloudflare) id 4f2a8c3e for <recipient@example.com>",
 	"ARC-Authentication-Results: i=1; mx.cloudflare.net; dkim=pass header.i=@em1.cloudflare.com header.s=s1 header.b=DUMMYSIG; dmarc=pass header.from=em1.cloudflare.com policy.dmarc=reject; spf=none (mx.cloudflare.net: no SPF record for bounces@em1.cloudflare.com)",
 	"Received-SPF: pass (mx.cloudflare.net: domain designates 1.2.3.4 as permitted sender) envelope-from=bounces@em1.cloudflare.com",
 	"Authentication-Results: mx.cloudflare.net; dkim=pass header.i=@em1.cloudflare.com header.s=s1 header.b=DUMMYSIG; dmarc=pass header.from=em1.cloudflare.com policy.dmarc=reject; spf=none (mx.cloudflare.net: no SPF record for bounces@em1.cloudflare.com)",

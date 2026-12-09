@@ -31,7 +31,7 @@ const TEST_REDIRECT_URI = "http://127.0.0.1:19876/mcp/oauth/callback";
 
 const { values: flags } = parseArgs({
 	options: {
-		email: { type: "string", default: "cto@tedix.tech" },
+		email: { type: "string" },
 		"connect-url": {
 			type: "string",
 			default: "https://connect.mcp.tedix.dev/mcp",
@@ -46,17 +46,20 @@ const { values: flags } = parseArgs({
 	},
 });
 
-const email = flags.email as string;
 const connectUrl = flags["connect-url"] as string;
 const organizationName = flags["organization-name"] as string;
 const scope = flags.scope as string;
-const mailboxSlug = email.split("@")[0] ?? "";
 
 const log = (message: string) => console.log(`[signin-check] ${message}`);
 const fail = (message: string): never => {
 	console.error(`[signin-check] FAIL: ${message}`);
 	process.exit(1);
 };
+
+const email =
+	(flags.email ?? process.env.TEDIX_TEST_SIGNIN_EMAIL)?.trim() ||
+	fail("set TEDIX_TEST_SIGNIN_EMAIL to the designated test account address");
+const mailboxSlug = email.split("@")[0] ?? "";
 
 function b64url(bytes: Buffer): string {
 	return bytes.toString("base64url");

@@ -9,7 +9,7 @@ describe("sendTransactionalEmail", () => {
 		const result = await sendTransactionalEmail(
 			{ EMAIL: email },
 			{
-				from: { name: "CTO Tedi", email: "cto@tedix.tech" },
+				from: { name: "CTO Tedi", email: "sender@example.com" },
 				to: [{ name: "Ada Lovelace", email: "customer@example.com" }],
 				cc: [{ email: "ops@example.com" }],
 				bcc: [{ name: "Audit", email: "audit@example.com" }],
@@ -24,7 +24,7 @@ describe("sendTransactionalEmail", () => {
 		);
 
 		expect(send).toHaveBeenCalledWith({
-			from: { name: "CTO Tedi", email: "cto@tedix.tech" },
+			from: { name: "CTO Tedi", email: "sender@example.com" },
 			to: [{ name: "Ada Lovelace", email: "customer@example.com" }],
 			cc: ["ops@example.com"],
 			bcc: [{ name: "Audit", email: "audit@example.com" }],
@@ -50,7 +50,7 @@ describe("sendTransactionalEmail", () => {
 			sendTransactionalEmail(
 				{},
 				{
-					from: { name: "CTO Tedi", email: "cto@tedix.tech" },
+					from: { name: "CTO Tedi", email: "sender@example.com" },
 					to: [{ email: "customer@example.com" }],
 					subject: "Hello",
 					text: "Hello Ada",
@@ -73,7 +73,7 @@ describe("sendTransactionalEmail", () => {
 		const result = await sendTransactionalEmail(
 			{ EMAIL: email },
 			{
-				from: { email: "cto@tedix.tech" },
+				from: { email: "sender@example.com" },
 				to: [{ email: "customer@example.com" }],
 				subject: "Hello",
 				text: "Hello Ada",

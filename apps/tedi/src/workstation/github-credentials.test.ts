@@ -163,15 +163,18 @@ describe("hydrateGitIdentity", () => {
 		const sandbox = identitySandbox();
 		const config = {
 			displayName: "CTO",
-			slug: "cto",
+			slug: "test-workstation",
 			secrets: {},
 		} as unknown as TediConfig;
 
 		const result = await hydrateGitIdentity(sandbox, config);
 
-		expect(result).toEqual({ email: "cto@tedix.tech", name: "CTO" });
+		expect(result).toEqual({
+			email: "test-workstation@tedix.tech",
+			name: "CTO",
+		});
 		expect(sandbox.nativeExec).toHaveBeenCalledWith(
-			"git config --global user.name 'CTO' && git config --global user.email 'cto@tedix.tech'",
+			"git config --global user.name 'CTO' && git config --global user.email 'test-workstation@tedix.tech'",
 			{ timeout: 30_000 },
 		);
 	});

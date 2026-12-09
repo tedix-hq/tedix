@@ -33,7 +33,7 @@ describe("email header parsing", () => {
 
 	it("falls back to raw MIME headers when the Worker header map is incomplete", () => {
 		const rawBody = [
-			"From: CTO <cto@tedix.tech>",
+			"From: CTO <sender@example.com>",
 			"Subject: Tedix local binding validation",
 			" mcp-local-send-after-binding-1780348378575",
 			'To: "CEO Tedi" <ceo@tedix.tech>',
@@ -51,9 +51,9 @@ describe("email header parsing", () => {
 	});
 
 	it("extracts the usable address from display headers", () => {
-		expect(extractEmailRecipient('"CTO (Tedi)" <cto@tedix.tech>').email).toBe(
-			"cto@tedix.tech",
-		);
+		expect(
+			extractEmailRecipient('"CTO (Tedi)" <sender@example.com>').email,
+		).toBe("sender@example.com");
 		expect(extractEmailRecipient('"Ada Lovelace" <Ada@Example.COM>')).toEqual({
 			email: "ada@example.com",
 			name: "Ada Lovelace",
