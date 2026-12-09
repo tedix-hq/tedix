@@ -28,7 +28,6 @@
 		.fd-card-why > button,
 		.fd-proposal-more,
 		.fd-context-section button.bg-inherit,
-		.fd-disclosure > button,
 		[data-kumo-component="Button"].bg-inherit:not(
 				[data-icon-only],
 				[data-decision-intent]
@@ -107,17 +106,24 @@
 	grid-column: 1 / -1;
 	justify-self: stretch;
 }
+/*
+ * Card disclosures (What each choice does, Context, Details for agents) keep
+ * Kumo's trigger padding, so each label starts on the card's text edge.
+ */
 .fd-disclosure {
 	color: var(--fd-muted);
 	font-size: 0.8125rem;
 }
-.fd-disclosure > [data-kumo-component="CollapsibleTrigger"] {
-	cursor: pointer;
-	width: fit-content;
-	padding-block: 0.75rem;
-}
 .fd-disclosure > [aria-expanded="true"] {
 	margin-bottom: 0.75rem;
+}
+/*
+ * Details for agents sits in the card body; right below the face it keeps
+ * the face's 0.75rem gap. A closed versions panel takes no box.
+ */
+.fd-card-body > [data-card-feedback-content] + .fd-disclosure,
+.fd-card-body > [data-card-feedback-content] + .contents + .fd-disclosure {
+	margin-top: -0.25rem;
 }
 .fd-decision-stack {
 	position: relative;

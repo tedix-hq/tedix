@@ -1210,48 +1210,39 @@ export function WorkDecisionCard({
 														</div>
 													)}
 													{outcomes.length > 0 && (
-														<Collapsible className="text-sm text-kumo-subtle">
-															<CollapsibleDefaultTrigger>
-																{decisionText("What each choice does")}
-															</CollapsibleDefaultTrigger>
-															{painted && (
-																<CollapsibleDefaultContent keepMounted>
-																	<dl
-																		className="fd-outcomes"
-																		aria-label={decisionText("What happens")}
-																	>
-																		{outcomes.map(
-																			([label, effect, actionId]) => (
-																				<div key={actionId ?? label}>
-																					<dt
-																						data-recommended={
-																							(displayRecommended &&
-																								actionId ===
-																									displayRecommended.id) ||
-																							undefined
-																						}
-																					>
-																						{label}
-																						{displayRecommended &&
-																							actionId ===
-																								displayRecommended.id && (
-																								<span>
-																									{" "}
-																									·{" "}
-																									{decisionText("Recommended")}
-																								</span>
-																							)}
-																					</dt>
-																					<dd>
-																						<InlineMarkdown text={effect} />
-																					</dd>
-																				</div>
-																			),
-																		)}
-																	</dl>
-																</CollapsibleDefaultContent>
-															)}
-														</Collapsible>
+														<FeedDeckDisclosure
+															inline
+															title={decisionText("What each choice does")}
+														>
+															<dl
+																className="fd-outcomes"
+																aria-label={decisionText("What happens")}
+															>
+																{outcomes.map(([label, effect, actionId]) => (
+																	<div key={actionId ?? label}>
+																		<dt
+																			data-recommended={
+																				(displayRecommended &&
+																					actionId === displayRecommended.id) ||
+																				undefined
+																			}
+																		>
+																			{label}
+																			{displayRecommended &&
+																				actionId === displayRecommended.id && (
+																					<span>
+																						{" "}
+																						· {decisionText("Recommended")}
+																					</span>
+																				)}
+																		</dt>
+																		<dd>
+																			<InlineMarkdown text={effect} />
+																		</dd>
+																	</div>
+																))}
+															</dl>
+														</FeedDeckDisclosure>
 													)}
 													{autoAction && autoId && (
 														<p role="status" className="fd-auto-decide">
@@ -1319,27 +1310,23 @@ export function WorkDecisionCard({
 															<DecisionProposalBody body={body} />
 														) : null)}
 													{actions.some((action) => action.description) && (
-														<Collapsible className="text-sm text-kumo-subtle">
-															<CollapsibleDefaultTrigger>
-																{decisionText("What each choice does")}
-															</CollapsibleDefaultTrigger>
-															<CollapsibleDefaultContent keepMounted>
-																<dl className="fd-outcomes">
-																	{actions.map((action) =>
-																		action.description ? (
-																			<div key={action.id}>
-																				<dt>{buttonLabel(action)}</dt>
-																				<dd>
-																					{plainDecisionText(
-																						action.description,
-																					)}
-																				</dd>
-																			</div>
-																		) : null,
-																	)}
-																</dl>
-															</CollapsibleDefaultContent>
-														</Collapsible>
+														<FeedDeckDisclosure
+															inline
+															title={decisionText("What each choice does")}
+														>
+															<dl className="fd-outcomes">
+																{actions.map((action) =>
+																	action.description ? (
+																		<div key={action.id}>
+																			<dt>{buttonLabel(action)}</dt>
+																			<dd>
+																				{plainDecisionText(action.description)}
+																			</dd>
+																		</div>
+																	) : null,
+																)}
+															</dl>
+														</FeedDeckDisclosure>
 													)}
 												</>
 											)}
@@ -1746,26 +1733,26 @@ export function WorkDecisionCard({
 											{allowEdits &&
 											(kind === "outbound" || editAction) &&
 											!disabled ? (
-												<DecisionContextSection title="Edit proposal">
-													<ShortcutTooltip
-														label={decisionText("Change…")}
-														shortcut="E"
-														keyshortcuts="E"
+												// Change stays on the action row, never in the rail.
+												<ShortcutTooltip
+													label={decisionText("Change…")}
+													shortcut="E"
+													keyshortcuts="E"
+												>
+													<Button
+														variant="outline"
+														className="min-h-11"
+														data-card-change
+														disabled={busy}
+														onClick={() => setEditing(!editing)}
 													>
-														<Button
-															variant="outline"
-															className="min-h-11"
-															disabled={busy}
-															onClick={() => setEditing(!editing)}
-														>
-															{editing
-																? decisionText("Preview")
-																: outcomeRow
-																	? decisionText("Change…")
-																	: decisionText("Change")}
-														</Button>
-													</ShortcutTooltip>
-												</DecisionContextSection>
+														{editing
+															? decisionText("Preview")
+															: outcomeRow
+																? decisionText("Change…")
+																: decisionText("Change")}
+													</Button>
+												</ShortcutTooltip>
 											) : outcomeRow &&
 											  !disabled &&
 											  ((revision && !secureConnection) || feedbackAction) ? (

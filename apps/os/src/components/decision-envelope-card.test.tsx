@@ -10,6 +10,7 @@ import {
 	laneHoldFace,
 } from "@tedix/api-contract/utils/lane-hold-decision";
 import { CardFaceContext } from "@/components/deck-presentation-context";
+import { DecisionContextRail } from "./decision-context-rail";
 import { DecisionEnvelopeCard } from "./decision-envelope-card";
 
 vi.mock("@/components/kumo/toast", () => ({ toast: { success: vi.fn() } }));
@@ -50,6 +51,40 @@ it("shows the exact source reply before approving its effect and keeps edits out
 				(button) => button.textContent === "Change",
 			),
 		).toBe(false);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+	}
+});
+
+it("keeps Change on the action row when the deck's context rail is open", async () => {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider
+					client={
+						new QueryClient({ defaultOptions: { queries: { enabled: false } } })
+					}
+				>
+					<DecisionContextRail surface="deck">
+						<DecisionEnvelopeCard
+							decision={structuredClone(DECISION_DECK_EXAMPLES[1]!)}
+							askedBy="Support"
+							defaultLowStakesToDelegate={false}
+							onDecision={vi.fn()}
+						/>
+					</DecisionContextRail>
+				</QueryClientProvider>,
+			),
+		);
+		const change = [...document.querySelectorAll("button")].filter(
+			(button) => button.textContent === "Change",
+		);
+		expect(change).toHaveLength(1);
+		expect(change[0]!.closest("[data-decision-actions]")).not.toBeNull();
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
