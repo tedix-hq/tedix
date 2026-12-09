@@ -4,6 +4,7 @@ import { fetchNamedTenantConnectionToken } from "@tedix/auth/connections";
 import {
 	getConnectionInstance,
 	getOrganizationConnectionAllowedResources,
+	recordConnectionGrant,
 } from "@tedix/db/queries/connection-instances";
 import {
 	getConnectionConsumerGrants,
@@ -76,7 +77,7 @@ export async function resolveProviderEventCredential(
 		subscription.connectionInstanceId,
 		subscription.providerId,
 	);
-	if (!instance || !instance.tokenIds.length || !instance.tokenSub)
+	if (!instance)
 		throw new Error(
 			"Connected organization-owned account required; personal delegation is not enabled",
 		);
@@ -138,13 +139,32 @@ export async function resolveProviderEventCredential(
 	if (
 		!token?.accessToken ||
 		!token.id ||
-		!instance.tokenIds.includes(token.id) ||
-		token.tokenSub !== instance.tokenSub ||
 		(token.expiresAt && token.expiresAt <= Date.now() / 1000)
 	)
 		throw new Error(
 			"Provider connection is missing, expired or lacks required scope",
 		);
+	// Same verification as tool calls (fetchNamedConnection): the named vault
+	// record is the authority, a pinned subject must match, and the first
+	// verified use pins the grant. Providers that report no subject stay allowed.
+	if (instance.tokenSub && token.tokenSub !== instance.tokenSub)
+		throw new Error(
+			"This account slot was reconnected as a different external identity",
+		);
+	if (
+		!instance.tokenIds.includes(token.id) ||
+		(!instance.tokenSub && token.tokenSub)
+	) {
+		const recorded = await recordConnectionGrant(context.db, {
+			owner: { organizationId: subscription.organizationId },
+			providerId: subscription.providerId,
+			id: instance.id,
+			tokenId: token.id,
+			tokenSub: token.tokenSub,
+		});
+		if (!recorded.length)
+			throw new Error("Provider connection changed during credential lookup");
+	}
 	const scopes = token.scopes ?? [];
 	// Non-calendar adapters validate access through their provider API under this exact token.
 	const canRead =
@@ -167,7 +187,7 @@ export async function resolveProviderEventCredential(
 	);
 	if (
 		!current?.tokenIds.includes(token.id) ||
-		current.tokenSub !== token.tokenSub
+		(current.tokenSub ?? undefined) !== token.tokenSub
 	)
 		throw new Error("Provider connection changed during credential lookup");
 	return token.accessToken;

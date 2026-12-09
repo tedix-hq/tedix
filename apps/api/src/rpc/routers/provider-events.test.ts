@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	skill: vi.fn(),
 	tenant: vi.fn(),
 	instance: vi.fn(),
+	recordGrant: vi.fn(),
 	namedToken: vi.fn(),
 	defaultToken: vi.fn(),
 }));
@@ -29,6 +30,7 @@ vi.mock("@tedix/auth/connections", () => ({
 }));
 vi.mock("@tedix/db/queries/connection-instances", () => ({
 	getConnectionInstance: mocks.instance,
+	recordConnectionGrant: mocks.recordGrant,
 }));
 vi.mock("@tedix/db/queries/organizations", () => ({
 	getOrganizationDescopeTenantId: mocks.tenant,
@@ -208,16 +210,60 @@ it("denies archived runtime regardless of active deployment status", async () =>
 	expect(mocks.namedToken).not.toHaveBeenCalled();
 });
 
-it("rejects returned credentials for a different named account", async () => {
+it("rejects a named vault record for a different provider subject", async () => {
 	mocks.namedToken.mockResolvedValue({
 		accessToken: "secret",
 		id: "other",
-		tokenSub: "account-a",
+		tokenSub: "account-b",
 		scopes: ["https://www.googleapis.com/auth/calendar.events"],
 	});
 	await expect(
 		resolveProviderEventCredential(context(), subscription),
-	).rejects.toThrow("missing");
+	).rejects.toThrow("different external identity");
+	expect(mocks.recordGrant).not.toHaveBeenCalled();
+});
+it.each([
+	["reports a subject", "account-a"],
+	["reports no subject", undefined],
+])(
+	"verifies and pins a named account with no prior grant when the provider %s",
+	async (_label, tokenSub) => {
+		const pinned = {
+			id,
+			tokenIds: ["vault-record"],
+			tokenSub: tokenSub ?? null,
+		};
+		mocks.instance
+			.mockResolvedValueOnce({ id, tokenIds: [], tokenSub: null })
+			.mockResolvedValueOnce(pinned);
+		mocks.recordGrant.mockResolvedValue([pinned]);
+		mocks.namedToken.mockResolvedValue({
+			accessToken: "private-access",
+			id: "vault-record",
+			...(tokenSub ? { tokenSub } : {}),
+			scopes: ["https://www.googleapis.com/auth/calendar.events"],
+		});
+		expect(await resolveProviderEventCredential(context(), subscription)).toBe(
+			"private-access",
+		);
+		expect(mocks.recordGrant).toHaveBeenCalledWith(
+			{},
+			{
+				owner: { organizationId: "org-a" },
+				providerId: "google",
+				id,
+				tokenId: "vault-record",
+				tokenSub,
+			},
+		);
+	},
+);
+it("fails closed when the first-use pin loses a race", async () => {
+	mocks.instance.mockResolvedValue({ id, tokenIds: [], tokenSub: null });
+	mocks.recordGrant.mockResolvedValue([]);
+	await expect(
+		resolveProviderEventCredential(context(), subscription),
+	).rejects.toThrow("changed");
 });
 it("rejects an account rotation during vault lookup", async () => {
 	mocks.instance
