@@ -39,6 +39,7 @@ const mocks = vi.hoisted(() => ({
 	searchClients: vi.fn(),
 	loadUser: vi.fn(),
 	searchConsents: vi.fn(),
+	deleteConsents: vi.fn(),
 	resource: vi.fn(),
 	revocationProof: vi.fn(),
 }));
@@ -55,7 +56,10 @@ vi.mock("@tedix/auth/client", () => ({
 	getManagementClient: () => ({
 		management: {
 			user: { loadByUserId: mocks.loadUser },
-			inboundApplication: { searchConsents: mocks.searchConsents },
+			inboundApplication: {
+				searchConsents: mocks.searchConsents,
+				deleteConsents: mocks.deleteConsents,
+			},
 		},
 	}),
 }));
@@ -277,7 +281,7 @@ describe("grant verification across D1 replica lag", () => {
 		});
 	});
 
-	it("revokes one install and its refresh token while another install sharing the same consent keeps working", async () => {
+	it("revokes one install and its refresh token while another install sharing the same consent keeps working, then releases the consent with the last install", async () => {
 		const { client, primary, replica } = fixture();
 		await replaceMcpConsentSelection(primary, selection);
 		await replaceMcpConsentSelection(replica, selection);
@@ -287,7 +291,12 @@ describe("grant verification across D1 replica lag", () => {
 		};
 		await primary.insert(mcpConsentGrants).values([
 			{ ...selection, revision: second.consentRevision },
-			{ ...selection, clientId: "cli-client", revision: "cli-install" },
+			{
+				...selection,
+				clientId: "cli-client",
+				appId: "cli-app",
+				revision: "cli-install",
+			},
 			{
 				...selection,
 				descopeUserId: "another-user",
@@ -369,6 +378,43 @@ describe("grant verification across D1 replica lag", () => {
 		expect(mocks.searchConsents).toHaveBeenCalledWith({
 			userId: input.descopeUserId,
 			consentId: input.consentId,
+		});
+		expect(mocks.deleteConsents).not.toHaveBeenCalled();
+
+		// Ending the last install of this app deletes the person's provider
+		// consent, so signing the agent in again shows the consent screen.
+		mocks.deleteConsents.mockResolvedValue({ ok: true });
+		mocks.revocationProof.mockResolvedValue({
+			descopeUserId: input.descopeUserId,
+			clientId: input.clientId,
+			revision: second.consentRevision,
+			revocationEndpoint: "https://auth.example.test/revoke",
+		});
+		await client.revokeMcpInstallation({
+			resourceUrl: "https://example.test/mcp",
+			accessToken: "signed-install-proof",
+			refreshToken: "last-install-refresh",
+		});
+		expect(mocks.deleteConsents).toHaveBeenCalledExactlyOnceWith({
+			appId: selection.appId,
+			userIds: [input.descopeUserId],
+		});
+
+		// A sign-in that still skipped the screen is sent back to sign in again.
+		const {
+			consentRevision: _revision,
+			selectedTenantIds: _selected,
+			...token
+		} = input;
+		await expect(
+			client.verify({
+				...token,
+				supportsConsentScopeCeiling: true,
+				inheritExistingGrant: true,
+			}),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "provider_consent_missing",
 		});
 	});
 

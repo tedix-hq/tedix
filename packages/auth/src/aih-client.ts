@@ -702,11 +702,10 @@ export async function deleteDescopeMcpServerClients(
 	);
 }
 
-// Inbound-application (thirdparty) consent management was removed with the inert
-// `CONSENT_PURGE_ON_SCOPE_CHANGE` path. If consent search/purge is ever needed,
-// build it on the SDK — `management.inboundApplication.searchConsents` /
-// `deleteConsents` (present in @descope/node-sdk >= 2.9.0) — not a raw-fetch
-// mirror.
+// Inbound-application (thirdparty) consent search and deletion use the SDK
+// (`management.inboundApplication.searchConsents` / `deleteConsents`), not a
+// raw-fetch mirror. `releaseUnusedProviderConsent` in apps/api deletes a
+// person's consent once no live Tedix sign-in uses it.
 
 /**
  * Exchange client_id + client_secret for a short-lived AIH access token.

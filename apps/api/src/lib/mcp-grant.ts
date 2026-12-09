@@ -35,6 +35,7 @@ import {
 	listMcpConsentSignIns,
 	listMcpConsentSignInsForTenant,
 	revokeMcpConsentGrant,
+	isMcpConsentAppInUse,
 	getMcpConsentVerificationState,
 	finalizeMcpConsentGrant,
 	MAX_MCP_CONSENT_GRANTS_PER_CLIENT,
@@ -450,7 +451,52 @@ export async function revokeHumanMcpConsent(
 		mcpServerId: registered.mcpServerId,
 		clientId: registered.clientId,
 	});
+	await releaseUnusedProviderConsent(db, env, {
+		descopeUserId,
+		appId: registered.appId,
+	});
 	return revision;
+}
+
+/**
+ * Delete one person's provider consent for an inbound app once no live Tedix
+ * sign-in or staged consent uses it. While that consent covers the requested
+ * scopes, the provider skips the consent screen, so every later sign-in of
+ * the client would skip choosing organizations and find no grant to reuse.
+ * Best effort: an ended sign-in stays ended either way. Returns whether the
+ * consent was deleted.
+ */
+export async function releaseUnusedProviderConsent(
+	db: DbClient,
+	env: CloudflareEnv,
+	key: { descopeUserId: string; appId: string },
+): Promise<boolean> {
+	if (!env.DESCOPE_MANAGEMENT_KEY) return false;
+	try {
+		if (await isMcpConsentAppInUse(db, key)) return false;
+		const management = getManagementClient({
+			DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+			DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
+			DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+		});
+		const deleted =
+			await management.management.inboundApplication.deleteConsents({
+				appId: key.appId,
+				userIds: [key.descopeUserId],
+			});
+		if (!deleted.ok) {
+			console.warn("[mcp-grant] Provider consent release failed");
+			return false;
+		}
+		forgetHumanMcpProviderFacts({ descopeUserId: key.descopeUserId });
+		return true;
+	} catch (error) {
+		console.warn(
+			"[mcp-grant] Provider consent release failed",
+			error instanceof Error ? error.message : error,
+		);
+		return false;
+	}
 }
 
 function readGrantState<T>(label: string, read: () => Promise<T>): Promise<T> {
@@ -571,7 +617,12 @@ export async function verifyHumanMcpGrant(
 	let signed: VerifySignedHumanMcpGrantInput | undefined;
 	try {
 		if (inherited) {
-			const found = await inheritExistingGrant(db, input, options.replicaDb);
+			const found = await inheritExistingGrant(
+				db,
+				env,
+				input,
+				options.replicaDb,
+			);
 			mark("inherit");
 			if ("denied" in found) {
 				decision = deny(found.denied);
@@ -625,15 +676,24 @@ export async function verifyHumanMcpGrant(
  * and the token is then judged exactly like a signed one: provider consent
  * `dci` for this client, the grant's approved scopes as the ceiling, live
  * memberships and inbound client policy. A revoked or expired grant is never
- * inherited, so an ended sign-in stays ended.
+ * inherited, so an ended sign-in stays ended. With no grant to inherit, the
+ * token's unused provider consent is deleted and the token refused as
+ * `provider_consent_missing`, so the client signs in again and this time the
+ * consent screen asks which organizations to use.
  */
 async function inheritExistingGrant(
 	db: DbClient,
+	env: CloudflareEnv,
 	input: Extract<VerifyHumanMcpGrantInput, { inheritExistingGrant: true }>,
 	replicaDb: (() => DbClient) | undefined,
 ): Promise<
 	| { input: VerifySignedHumanMcpGrantInput }
-	| { denied: "grant_missing" | "provider_unavailable" }
+	| {
+			denied:
+				| "grant_missing"
+				| "provider_consent_missing"
+				| "provider_unavailable";
+	  }
 > {
 	const key = {
 		descopeUserId: input.descopeUserId,
@@ -652,10 +712,14 @@ async function inheritExistingGrant(
 				).catch(() => undefined)
 			: undefined);
 	const newest = grants?.[0];
-	if (!newest)
+	if (!newest) {
+		if (!primary) return { denied: "provider_unavailable" };
 		return {
-			denied: primary ? "grant_missing" : "provider_unavailable",
+			denied: (await releaseTokenConsent(db, env, input))
+				? "provider_consent_missing"
+				: "grant_missing",
 		};
+	}
 	const { inheritExistingGrant: _, ...token } = input;
 	return {
 		input: {
@@ -664,6 +728,48 @@ async function inheritExistingGrant(
 			selectedTenantIds: [...newest.selectedTenantIds],
 		},
 	};
+}
+
+/**
+ * Release the provider consent this token names, when it is the person's own
+ * and no live sign-in uses its app. A consent already gone is not released
+ * again, so a client cannot loop through sign-ins on this path.
+ */
+async function releaseTokenConsent(
+	db: DbClient,
+	env: CloudflareEnv,
+	input: { descopeUserId: string; consentId: string },
+): Promise<boolean> {
+	if (!env.DESCOPE_MANAGEMENT_KEY) return false;
+	try {
+		const management = getManagementClient({
+			DESCOPE_PROJECT_ID: env.DESCOPE_PROJECT_ID,
+			DESCOPE_MANAGEMENT_KEY: env.DESCOPE_MANAGEMENT_KEY,
+			DESCOPE_BASE_URL: env.DESCOPE_BASE_URL,
+		});
+		const found = await management.management.inboundApplication.searchConsents(
+			{ userId: input.descopeUserId, consentId: input.consentId },
+		);
+		const consent = found.ok
+			? found.data?.find(
+					(row) =>
+						row.id === input.consentId &&
+						row.userId === input.descopeUserId &&
+						Boolean(row.appId),
+				)
+			: undefined;
+		if (!consent) return false;
+		return await releaseUnusedProviderConsent(db, env, {
+			descopeUserId: input.descopeUserId,
+			appId: consent.appId,
+		});
+	} catch (error) {
+		console.warn(
+			"[mcp-grant] Provider consent lookup failed",
+			error instanceof Error ? error.message : error,
+		);
+		return false;
+	}
 }
 
 async function verifyHumanMcpGrantStages(
@@ -1274,6 +1380,11 @@ export async function disableHumanMcpAuthorization(
 		mcpServerId: input.mcpServerId,
 		clientId: input.clientId,
 	});
+	if (row)
+		await releaseUnusedProviderConsent(db, env, {
+			descopeUserId,
+			appId: row.appId,
+		});
 	return row?.revision ?? null;
 }
 
@@ -1367,7 +1478,9 @@ export async function listHumanMcpSignIns(
 
 /**
  * End exactly one installation's sign-in. Other revisions of the same agent
- * client keep their grants; only a revoked selection's own fence moves.
+ * client keep their grants; only a revoked selection's own fence moves. After
+ * the last one ends, the provider consent goes too, so signing the agent in
+ * again asks which organizations to use.
  */
 export async function revokeHumanMcpSignIn(
 	db: DbClient,
@@ -1383,6 +1496,10 @@ export async function revokeHumanMcpSignIn(
 		descopeUserId,
 		mcpServerId: input.mcpServerId,
 		clientId: input.clientId,
+	});
+	await releaseUnusedProviderConsent(db, env, {
+		descopeUserId,
+		appId: grant.appId,
 	});
 	return input.revision;
 }
@@ -1436,6 +1553,10 @@ export async function revokeOrganizationMcpSignIn(
 		descopeUserId,
 		mcpServerId: input.mcpServerId,
 		clientId: input.clientId,
+	});
+	await releaseUnusedProviderConsent(db, env, {
+		descopeUserId,
+		appId: grant.appId,
 	});
 	return input.revision;
 }

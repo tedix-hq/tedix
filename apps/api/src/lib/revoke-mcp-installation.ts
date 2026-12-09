@@ -3,10 +3,14 @@ import type { RevokeMcpInstallationInputSchema } from "@tedix/api-contract/schem
 import { verifyMcpRevocationProof } from "@tedix/auth/mcp-installation-revocation";
 import type { DbClient } from "@tedix/db/client";
 import {
+	getMcpConsentGrant,
 	getMcpConsentResource,
 	revokeMcpConsentGrant,
 } from "@tedix/db/queries/mcp-consent";
-import { forgetHumanMcpProviderFacts } from "./mcp-grant";
+import {
+	forgetHumanMcpProviderFacts,
+	releaseUnusedProviderConsent,
+} from "./mcp-grant";
 
 export async function revokeMcpInstallation(
 	db: DbClient,
@@ -30,9 +34,19 @@ export async function revokeMcpInstallation(
 		clientId: proof.clientId,
 		mcpServerId,
 	};
+	const grant = await getMcpConsentGrant(db, {
+		...key,
+		revision: proof.revision,
+	});
 	await revokeMcpConsentGrant(db, { ...key, revision: proof.revision });
 	forgetHumanMcpProviderFacts(key);
-	// Consent can be shared by other installations. End only this token family.
+	// Provider consent stays while another installation still uses it.
+	if (grant)
+		await releaseUnusedProviderConsent(db, env, {
+			descopeUserId: key.descopeUserId,
+			appId: grant.appId,
+		});
+	// End only this token family.
 	const body = new URLSearchParams({
 		token: input.refreshToken,
 		token_type_hint: "refresh_token",

@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
 	stageMcpConsentPending: vi.fn(),
 	promoteMcpConsentPending: vi.fn(),
 	replaceMcpConsentSelection: vi.fn(),
+	isMcpConsentAppInUse: vi.fn(),
 	getMcpConsentResource: vi.fn(),
 	recordMcpInboundClientAttempt: vi.fn(async () => undefined),
 	managementClientOptions: vi.fn(),
@@ -106,6 +107,7 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 	stageMcpConsentPending: mocks.stageMcpConsentPending,
 	promoteMcpConsentPending: mocks.promoteMcpConsentPending,
 	replaceMcpConsentSelection: mocks.replaceMcpConsentSelection,
+	isMcpConsentAppInUse: mocks.isMcpConsentAppInUse,
 	getMcpConsentResource: mocks.getMcpConsentResource,
 	recordMcpInboundClientAttempt: mocks.recordMcpInboundClientAttempt,
 }));
@@ -2216,8 +2218,34 @@ describe("verifyHumanMcpGrant", () => {
 		await expect(
 			verifyHumanMcpGrant({} as never, env, resignIn),
 		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
-		// An ended or expired sign-in is never inherited.
+		// An ended or expired sign-in is never inherited. Its unused provider
+		// consent is deleted, so the client's next sign-in shows the consent screen.
 		mocks.listMcpConsentGrants.mockResolvedValue([]);
+		mocks.searchConsents.mockResolvedValueOnce({
+			ok: true,
+			data: [
+				{
+					id: input.consentId,
+					appId: "app-1",
+					userId: input.descopeUserId,
+					scopes: ["mcp:apps.read"],
+				},
+			],
+		});
+		mocks.isMcpConsentAppInUse.mockResolvedValue(false);
+		await expect(
+			verifyHumanMcpGrant({} as never, env, resignIn),
+		).resolves.toMatchObject({
+			allowed: false,
+			reason: "provider_consent_missing",
+		});
+		expect(mocks.deleteConsents).toHaveBeenCalledExactlyOnceWith({
+			appId: "app-1",
+			userIds: [input.descopeUserId],
+		});
+		// A consent already gone, or still used by another sign-in, is kept and
+		// the token refused without asking the client to sign in again.
+		mocks.searchConsents.mockResolvedValueOnce({ ok: true, data: [] });
 		await expect(
 			verifyHumanMcpGrant({} as never, env, resignIn),
 		).resolves.toEqual({
@@ -2225,6 +2253,12 @@ describe("verifyHumanMcpGrant", () => {
 			reason: "grant_missing",
 			organizations: [],
 		});
+		mocks.isMcpConsentAppInUse.mockResolvedValue(true);
+		await expect(
+			verifyHumanMcpGrant({} as never, env, resignIn),
+		).resolves.toMatchObject({ allowed: false, reason: "grant_missing" });
+		expect(mocks.deleteConsents).toHaveBeenCalledOnce();
+		mocks.deleteConsents.mockClear();
 		// An unreadable ledger is a retry, not a refusal.
 		mocks.listMcpConsentGrants.mockRejectedValue(new Error("D1 down"));
 		await expect(
@@ -2765,7 +2799,7 @@ describe("human authorization management", () => {
 		});
 		expect(mocks.searchConsents).not.toHaveBeenCalled();
 	});
-	it("disables owned revision without client registration or provider credential deletion", async () => {
+	it("disables owned revision without client registration, releasing unused provider consent", async () => {
 		const { disableHumanMcpAuthorization } = await import("./mcp-grant");
 		mocks.disableMcpConsentSelection.mockResolvedValue({
 			...row,
@@ -2786,7 +2820,10 @@ describe("human authorization management", () => {
 			}),
 		);
 		expect(mocks.searchDescopeMcpServerClients).not.toHaveBeenCalled();
-		expect(mocks.deleteConsents).not.toHaveBeenCalled();
+		expect(mocks.deleteConsents).toHaveBeenCalledExactlyOnceWith({
+			appId: "app-1",
+			userIds: ["user-1"],
+		});
 		mocks.disableMcpConsentSelection.mockResolvedValueOnce(null);
 		expect(
 			await disableHumanMcpAuthorization({} as never, env, "user-1", {

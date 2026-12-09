@@ -507,6 +507,43 @@ export async function listMcpConsentGrants(
 		.orderBy(desc(mcpConsentGrants.createdAt), desc(mcpConsentGrants.revision));
 }
 
+/**
+ * Whether a live sign-in or an unexpired staged consent of one person still
+ * uses this provider inbound app, on any resource or client.
+ */
+export async function isMcpConsentAppInUse(
+	db: DbQueryClient,
+	key: { descopeUserId: string; appId: string },
+): Promise<boolean> {
+	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
+	const mcpConsentPending = coreTable(db, d1McpConsentPending);
+	const [grants, pending] = await db.batch([
+		db
+			.select({ grantRevision: mcpConsentGrants.revision })
+			.from(mcpConsentGrants)
+			.where(
+				and(
+					eq(mcpConsentGrants.descopeUserId, key.descopeUserId),
+					eq(mcpConsentGrants.appId, key.appId),
+					grantLiveCondition(db),
+				),
+			)
+			.limit(1),
+		db
+			.select({ pendingRevision: mcpConsentPending.revision })
+			.from(mcpConsentPending)
+			.where(
+				and(
+					eq(mcpConsentPending.descopeUserId, key.descopeUserId),
+					eq(mcpConsentPending.appId, key.appId),
+					gt(mcpConsentPending.expiresAt, new Date().toISOString()),
+				),
+			)
+			.limit(1),
+	]);
+	return grants.length > 0 || pending.length > 0;
+}
+
 /** Sign-ins unused past the idle TTL no longer count toward the cap warning. */
 export async function countLiveMcpConsentGrants(
 	db: DbQueryClient,

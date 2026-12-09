@@ -426,8 +426,17 @@ Consent-flow rules (`packages/auth/src/aih-client.ts`,
    token against the person's newest live grant for that exact user, resource
    and client, with the same provider-consent, scope-ceiling, membership and
    inbound-policy checks. A token with only one of the two claims stays
-   `token_claims_invalid`. With no live grant (ended or idle-expired) Connect
-   refuses with `grant_missing`; it never inherits an ended sign-in.
+   `token_claims_invalid`. Connect never inherits an ended or idle-expired
+   sign-in. Instead the API deletes the token's provider consent (`dci`) when
+   no live grant or unexpired staged consent of that person uses its inbound
+   app, and refuses with `provider_consent_missing`. The edge answers 401
+   `invalid_token`, so the client signs in again and the consent screen
+   asks for organizations. A consent already gone or still in use is kept,
+   and the refusal is `grant_missing`.
+   Ending a sign-in (revoke, admin revoke, disable or installation revoke)
+   applies the same release, so the first sign-in after ending the last one
+   already shows the consent screen. Provider consent is never deleted while
+   another live sign-in of that app depends on it.
 3. The consent page (`/oauth/consent` in Tedix OS) embeds the Descope flow and
    replaces only the consent screens. A sign-in inside that flow creates no
    Descope session until the flow finishes, so a browser with no Descope

@@ -28,6 +28,7 @@ import {
 	listMcpConsentSelections,
 	getMcpConsentSelection,
 	replaceMcpConsentSelection,
+	isMcpConsentAppInUse,
 } from "./mcp-consent";
 
 const GRANTS_MIGRATION = readFileSync(
@@ -293,6 +294,26 @@ describe("pending MCP consent activation on real D1 SQL", () => {
 		expect(
 			await getMcpConsentGrant(db, { ...key, revision: staged.revision }),
 		).toBeNull();
+	});
+
+	it("counts only a person's live grants and unexpired staged consents as using an app", async () => {
+		const { db } = fixture();
+		const app = { descopeUserId: key.descopeUserId, appId: authority.appId };
+		await db.insert(mcpConsentGrants).values([
+			{ ...active, revision: "idle", createdAt: "2000-01-01T00:00:00.000Z" },
+			{ ...active, descopeUserId: "someone-else", revision: "other" },
+		]);
+		await db
+			.insert(mcpConsentPending)
+			.values({ ...pending, expiresAt: "2000-01-01T00:00:00.000Z" });
+		expect(await isMcpConsentAppInUse(db, app)).toBe(false);
+		await stageMcpConsentPending(db, { ...pending, revision: "in-flight" });
+		expect(await isMcpConsentAppInUse(db, app)).toBe(true);
+		await db.delete(mcpConsentPending);
+		await db
+			.insert(mcpConsentGrants)
+			.values({ ...active, clientId: "other-client", revision: "live" });
+		expect(await isMcpConsentAppInUse(db, app)).toBe(true);
 	});
 
 	it("adds a step-up permission while keeping the earlier installation signed in", async () => {
