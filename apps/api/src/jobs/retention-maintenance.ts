@@ -729,6 +729,8 @@ function retentionCleanupSteps(
 					await import("@tedix/db/queries/work-graph-steward");
 				const { recordOverdueWorkReviews } =
 					await import("@tedix/db/queries/work-items/hand-in");
+				const { settleLapsedLowRiskReviews } =
+					await import("@tedix/db/queries/work-items/low-risk-review-settlement");
 				const { triageHeldWorkQuestions } =
 					await import("../rpc/routers/agent-turn-triage");
 				const stewardNow = scheduledDate.toISOString();
@@ -745,6 +747,7 @@ function retentionCleanupSteps(
 					if (Date.now() >= deadlineMs) break;
 					visited++;
 					try {
+						await settleLapsedLowRiskReviews(db, orgId, stewardNow);
 						overdueReviews += await recordOverdueWorkReviews(
 							db,
 							orgId,

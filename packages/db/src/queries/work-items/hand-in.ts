@@ -172,7 +172,7 @@ const findingKey = (text: string) =>
 const PRE_EXISTING_TAG = /^\s*\[?\s*pre-?existing\s*\]?\s*[:\-–]?\s*/i;
 const FINDING_REF = /^\s*\[?\s*(F\d{1,3})\s*\]?(?=[\s:\-–]|$)\s*[:\-–]?\s*/i;
 
-function postedReviewFindings(
+export function postedReviewFindings(
 	item: Pick<WorkItem, "metadata">,
 ): ReviewFinding[] {
 	const list = item.metadata?.reviewFindings;
@@ -1046,7 +1046,7 @@ export async function completeCheckedWork(
 	return getScopedWorkItem(db, item.orgId, item.id);
 }
 
-function awaitsEscalatedReviewDecision(item: WorkItem) {
+export function awaitsEscalatedReviewDecision(item: WorkItem) {
 	const policy = workReviewPolicy(item);
 	return (
 		item.disposition === "accepted" &&
@@ -1445,6 +1445,16 @@ async function failedCheckRunStatements(
 						.update(items)
 						.set({
 							dispatchState: "held",
+							metadata: {
+								...check.metadata,
+								laneDispatch: {
+									...(isRecord(check.metadata?.laneDispatch)
+										? check.metadata.laneDispatch
+										: {}),
+									reason:
+										"The Check ended twice without a verdict. Requeue it, or let the review deadline complete low and medium risk Work.",
+								},
+							},
 							updatedAt: at,
 							version: sql`${items.version} + 1`,
 						})

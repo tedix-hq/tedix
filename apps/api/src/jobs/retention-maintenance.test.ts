@@ -114,6 +114,9 @@ vi.mock("@tedix/db/queries/work-graph-steward", () => ({
 vi.mock("@tedix/db/queries/work-items/hand-in", () => ({
 	recordOverdueWorkReviews: vi.fn().mockResolvedValue(0),
 }));
+vi.mock("@tedix/db/queries/work-items/low-risk-review-settlement", () => ({
+	settleLapsedLowRiskReviews: vi.fn().mockResolvedValue(0),
+}));
 vi.mock("@tedix/db/queries/work-items/run-block", () => ({
 	reconcileUnassignedRunQuestions: vi.fn().mockResolvedValue(0),
 	rerouteOwnerRunQuestions: vi.fn().mockResolvedValue(0),

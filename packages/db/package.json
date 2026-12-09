@@ -550,6 +550,7 @@
 		"./queries/work-items/purpose": "./src/queries/work-items/purpose.ts",
 		"./queries/work-items/relations": "./src/queries/work-items/relations.ts",
 		"./queries/work-items/hand-in": "./src/queries/work-items/hand-in.ts",
+		"./queries/work-items/low-risk-review-settlement": "./src/queries/work-items/low-risk-review-settlement.ts",
 		"./queries/work-items/production-verification": "./src/queries/work-items/production-verification.ts",
 		"./queries/work-items/run-block": "./src/queries/work-items/run-block.ts",
 		"./queries/work-items/attempts": "./src/queries/work-items/attempts.ts",
