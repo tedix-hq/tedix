@@ -1,4 +1,13 @@
-import { and, eq, lte, max, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import {
+	and,
+	eq,
+	lte,
+	max,
+	ne,
+	sql,
+	type SQL,
+	type SQLWrapper,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
@@ -19,6 +28,7 @@ import {
 	workAdmissions as d1WorkAdmissions,
 	workApprovalProposals,
 } from "../../schema/work-factory";
+import { tediApprovalRequests as d1TediApprovalRequests } from "../../schema/approvals";
 
 /** From this many failed Attempts in a row, the task waits before the next one. */
 const FAILURES_BEFORE_WAIT = 4;
@@ -169,6 +179,7 @@ export function workDeferralChangedAt(
 	const dependency = alias(items, "d");
 	const relation = alias(coreTable(db, workItemRelations), "r");
 	const approvals = coreTable(db, workApprovalProposals);
+	const toolApprovals = coreTable(db, d1TediApprovalRequests);
 	const changes = db
 		.select({
 			at: jsonRead(db, deferred.metadata, ["decisionContinuation", "at"]).as(
@@ -216,6 +227,26 @@ export function workDeferralChangedAt(
 					and(
 						eq(approvals.orgId, item.orgId),
 						eq(approvals.workItemId, item.id),
+					),
+				),
+		)
+		.unionAll(
+			// An exact-call approval a run parked on: its decision (or expiry) ends
+			// the wait even when the call's own settlement recorded no signal, such
+			// as a failed execution.
+			db
+				.select({
+					at: sql<string>`coalesce(${toolApprovals.resolvedAt}, ${toolApprovals.expiresAt})`.as(
+						"at",
+					),
+				})
+				.from(toolApprovals)
+				.where(
+					and(
+						eq(toolApprovals.orgId, item.orgId),
+						eq(toolApprovals.actionType, "mcp.tool_call"),
+						eq(toolApprovals.workItemId, item.id),
+						ne(toolApprovals.status, "pending"),
 					),
 				),
 		)

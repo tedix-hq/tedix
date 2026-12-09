@@ -40,6 +40,7 @@ import {
 	childReportStatements,
 	rootAttemptBudgetAvailable,
 } from "./child-delegation";
+import { workDeferralChangedAt } from "./deferral";
 import { findWorkToolApprovalWait } from "./tool-approval-wait";
 
 const at = "2026-11-25T12:00:00.000Z";
@@ -400,6 +401,17 @@ for (const store of ["d1", "postgres"] as const)
 				})
 				.where(eq(requests.id, "tool-request"));
 			expect(await findWorkToolApprovalWait(db, p)).toBeUndefined();
+			// The decision itself wakes a deferred run, even if execution failed.
+			await db
+				.update(requests)
+				.set({ resolvedAt: "2030-01-01T00:00:00.000Z" })
+				.where(eq(requests.id, "tool-request"));
+			const [changed] = await db
+				.select({
+					at: workDeferralChangedAt(db, { orgId: "orchard", id: "tool" }),
+				})
+				.from(sql`(SELECT 1) AS t`);
+			expect(changed?.at).toBe("2030-01-01T00:00:00.000Z");
 		});
 		it("holds an exhausted root budget for delegated rows outside the parent tree", async () => {
 			const delegated = async (
