@@ -11,6 +11,7 @@ import { workDue } from "@tedix/db/schema/work-due";
 import { claimWorkDue } from "@tedix/db/queries/work-due";
 import { eq } from "drizzle-orm";
 import { tedis } from "@tedix/db/schema/tedis";
+import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import {
 	workAttemptMessages,
 	workAttemptOutcomes,
@@ -166,6 +167,7 @@ test("compares mixed-tenant dispatch, refuses an old summary, and rebuilds lost 
 		workEvidence,
 		workItemRelations,
 		workResourcePools,
+		tediApprovalRequests,
 	]) {
 		for (const ddl of tableDdl(table, { foreignKeys: false }))
 			await env.DB.prepare(ddl).run();

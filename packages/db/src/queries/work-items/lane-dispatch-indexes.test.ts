@@ -56,6 +56,8 @@ describe("lane dispatch indexes", () => {
 			backfill,
 			executionContract,
 			generatedColumns,
+			// Work deferral reads exact-call approvals by Work.
+			"20261122130020_runner_lookup_indexes",
 			"20261128113748_work_priority",
 			"20261130174254_work_review_policy",
 			"20261130203457_melted_lethal_legion",
