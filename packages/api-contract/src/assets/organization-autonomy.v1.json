@@ -40,6 +40,13 @@
 			"pattern": "^report_(?:dispatcher_health|runner_throughput)$",
 			"endpointPattern": "^dispatcherHealth/(?:report|reportRunnerThroughput)$",
 			"callablePattern": "^$"
+		},
+		{
+			"id": "runner_routing",
+			"label": "Choosing a coding tool",
+			"pattern": "^choose_work_tool$",
+			"endpointPattern": "^agentTurnTriage/chooseTool$",
+			"callablePattern": "^$"
 		}
 	]
 }

@@ -2496,8 +2496,8 @@ export async function requireDestructiveToolApproval(
 	// lifecycle writes by the Attempt check above.
 	// Only the organization's own people and tedis inherit the default. External
 	// agents, owner-host coding sessions, service and anonymous callers keep
-	// their gates unless the organization grants explicit autonomy; the one
-	// exception is a runner's own Attempt start below.
+	// their gates unless the organization grants explicit autonomy; the
+	// exceptions are a runner's own Clef tool choice and Attempt start below.
 	const identity = agent.callerIdentity;
 	const inOrganizationCaller =
 		!!identity &&
@@ -2535,8 +2535,21 @@ export async function requireDestructiveToolApproval(
 		tool.config.endpoint === "workItems/startAttempt" &&
 		risk === "bounded_write" &&
 		annotations?.destructiveHint !== true;
+	// A runner asks Clef which tool runs its Work before it can start an
+	// Attempt. The API records only that routing decision in the caller's org.
+	const runnerToolChoice =
+		runnerSession &&
+		!!agent.app?.organizationId &&
+		identity.organizationId === agent.app.organizationId &&
+		tool.config?.transport === "rpc" &&
+		tool.config.endpoint === "agentTurnTriage/chooseTool" &&
+		risk === "bounded_write" &&
+		annotations?.destructiveHint !== true;
 	const platformOperationCandidate =
-		(inOrganizationCaller || ownerHostFollowup || runnerAttemptStart) &&
+		(inOrganizationCaller ||
+			ownerHostFollowup ||
+			runnerAttemptStart ||
+			runnerToolChoice) &&
 		!isOwnedChannelBoundary &&
 		// A person's ordinary skill start is the owner check's decision above;
 		// a certification run is not (the API checks owner/admin, draft and

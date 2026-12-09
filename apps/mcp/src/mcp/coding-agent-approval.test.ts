@@ -316,35 +316,42 @@ it("never extends the platform default to an external agent", async () => {
 });
 
 // Work 19e34f7d: a runner in an organization without explicit autonomy got an
-// input request with no approval card and never started.
-it("lets a verified runner start its own Attempt under the platform default", async () => {
-	const binding = tool("start_work_item_attempt", "workItems/startAttempt");
-	const start = async (
-		setup: (ctx: ServerContext) => void = () => undefined,
-	) => {
-		const ctx = context("external_agent");
-		Object.assign(ctx.callerIdentity!, { organizationId: "fictional-org" });
-		vi.mocked(
-			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
-		).mockResolvedValue(
-			agentTransportPolicy({ organizationId: "fictional-org" }),
-		);
-		setup(ctx);
-		return requireDestructiveToolApproval(
-			ctx,
-			binding,
-			resolveToolAnnotations(binding),
-			{ args: { id: "assigned-work" }, extra: tasks },
-		);
-	};
-	expect(await start()).toBeNull();
-	expect(await start(optOut)).not.toBeNull();
-	expect(
-		await start((ctx) =>
-			Object.assign(ctx.callerIdentity!, { organizationId: "other-org" }),
-		),
-	).not.toBeNull();
-});
+// input request with no approval card and never started. Work ff98ca0e: the
+// same runner's Clef tool choice was held the same way, before any Attempt.
+it.each([
+	["start_work_item_attempt", "workItems/startAttempt"],
+	["choose_work_tool", "agentTurnTriage/chooseTool"],
+] as const)(
+	"lets a verified runner call %s under the platform default",
+	async (toolId, endpoint) => {
+		const binding = tool(toolId, endpoint);
+		const start = async (
+			setup: (ctx: ServerContext) => void = () => undefined,
+		) => {
+			const ctx = context("external_agent");
+			Object.assign(ctx.callerIdentity!, { organizationId: "fictional-org" });
+			vi.mocked(
+				ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
+			).mockResolvedValue(
+				agentTransportPolicy({ organizationId: "fictional-org" }),
+			);
+			setup(ctx);
+			return requireDestructiveToolApproval(
+				ctx,
+				binding,
+				resolveToolAnnotations(binding),
+				{ args: { id: "assigned-work" }, extra: tasks },
+			);
+		};
+		expect(await start()).toBeNull();
+		expect(await start(optOut)).not.toBeNull();
+		expect(
+			await start((ctx) =>
+				Object.assign(ctx.callerIdentity!, { organizationId: "other-org" }),
+			),
+		).not.toBeNull();
+	},
+);
 
 it.each([true, false])(
 	"parks a runner write without organization autonomy (sync MRTR allowed: %s)",
