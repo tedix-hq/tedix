@@ -40,6 +40,7 @@ import {
 	locateDesktopApps,
 } from "./harness-target";
 import type { LocalModelPreferences } from "./local-model-client";
+import type { FolderWorkspace } from "./local-tasks";
 import { log } from "./log";
 import { readRunners, setRunnerField } from "./runners-file";
 import {
@@ -516,6 +517,10 @@ interface Settings {
 	organizationRepos?: Record<string, string>;
 	pendingRunnerEnrollments?: string[];
 	localModels?: LocalModelPreferences;
+	/** The folder Tedix on this Mac works on. */
+	localFolder?: string;
+	/** Each chosen folder's workspace in the local Tedix. */
+	localFolders?: Record<string, FolderWorkspace>;
 	appearance?: "system" | "light" | "dark";
 }
 const settingsFile = () => join(app.getPath("userData"), "settings.json");

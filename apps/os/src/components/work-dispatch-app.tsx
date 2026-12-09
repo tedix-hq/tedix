@@ -7,6 +7,7 @@ import {
 	type WorkExecutor,
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
+import type { WorkDispatchConfig } from "@tedix/api-contract/schemas/os-session-apps";
 import { Button } from "@/components/kumo/button";
 import { Label } from "@/components/kumo/label";
 import { Input } from "@/components/kumo/input";
@@ -46,23 +47,35 @@ export function workExecutorLabel(executor: WorkExecutor): string {
 	return WORK_EXECUTOR_LABELS[executor] ?? executor;
 }
 
+type ExecutorChoices = WorkDispatchConfig["choices"];
+
 function ExecutorChoice({
 	value,
 	onChange,
 	disabled,
 	id: providedId,
+	configured,
 }: {
 	value: WorkExecutor | null;
 	onChange: (value: WorkExecutor) => void;
 	disabled?: boolean;
 	id?: string;
+	configured?: ExecutorChoices;
 }) {
 	const generatedId = useId();
 	const id = providedId ?? generatedId;
-	const choices: WorkExecutor[] = [...BuiltInWorkExecutorSchema.options];
+	const labels = new Map<string, string>(
+		configured?.map(({ executor, label }) => [executor, label]),
+	);
+	const choices: WorkExecutor[] = configured
+		? configured.map(({ executor }) => executor)
+		: [...BuiltInWorkExecutorSchema.options];
 	if (value && !choices.includes(value)) choices.push(value);
 	const items = Object.fromEntries(
-		choices.map((executor) => [executor, workExecutorLabel(executor)]),
+		choices.map((executor) => [
+			executor,
+			labels.get(executor) ?? workExecutorLabel(executor),
+		]),
 	);
 	return (
 		<>
@@ -79,7 +92,7 @@ function ExecutorChoice({
 				<SelectContent>
 					{choices.map((executor) => (
 						<SelectItem key={executor} value={executor}>
-							{workExecutorLabel(executor)}
+							{items[executor]}
 						</SelectItem>
 					))}
 				</SelectContent>
@@ -126,7 +139,13 @@ export function workRunStateLabel(run: {
 	}
 }
 
-export function WorkExecutorChoice({ item }: { item: WorkItem }) {
+export function WorkExecutorChoice({
+	item,
+	choices,
+}: {
+	item: WorkItem;
+	choices?: ExecutorChoices;
+}) {
 	const client = useQueryClient();
 	const viewer = useQuery(userProfileQueryOptions());
 	const parsed = WorkExecutorSchema.safeParse(
@@ -206,6 +225,7 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 				value={executor}
 				onChange={(value) => update.mutate(value)}
 				disabled={!editable || update.isPending}
+				configured={choices}
 			/>
 			{item.disposition === "accepted" && unassigned ? (
 				<Text tone="secondary">
@@ -311,12 +331,17 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 						</form>
 					) : null}
 					{latest ? (
-						<Text tone="secondary">
-							Latest run: {workRunStateLabel(latest)}
-							{latest.heartbeatAt
-								? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
-								: ""}
-						</Text>
+						<>
+							<Text tone="secondary">
+								Latest run: {workRunStateLabel(latest)}
+								{latest.heartbeatAt
+									? ` · Last update ${absoluteTime(latest.heartbeatAt)}`
+									: ""}
+							</Text>
+							{latest.summary ? (
+								<Text className="whitespace-pre-wrap">{latest.summary}</Text>
+							) : null}
+						</>
 					) : queued && executor ? (
 						<div className="grid gap-2">
 							<Text tone="secondary">
@@ -358,12 +383,18 @@ export function WorkExecutorChoice({ item }: { item: WorkItem }) {
 }
 
 /** Workspace app: task posting uses the same Work records and admission as every other surface. */
-export function WorkDispatchApp({ projectId }: { projectId: string }) {
+export function WorkDispatchApp({
+	config: { projectId, choices },
+}: {
+	config: WorkDispatchConfig;
+}) {
 	const client = useQueryClient();
 	const viewer = useQuery(userProfileQueryOptions());
 	const [title, setTitle] = useState("");
 	const [description, setDescription] = useState("");
-	const [executor, setExecutor] = useState<WorkExecutor>("human");
+	const [executor, setExecutor] = useState<WorkExecutor>(
+		choices?.[0]?.executor ?? "human",
+	);
 	const items = useQuery(
 		osQuery.workItems.list.queryOptions({
 			input: { projectId, limit: 50, offset: 0 },
@@ -433,6 +464,7 @@ export function WorkDispatchApp({ projectId }: { projectId: string }) {
 					id="work-executor"
 					value={executor}
 					onChange={setExecutor}
+					configured={choices}
 				/>
 				<Button
 					type="submit"
@@ -465,7 +497,7 @@ export function WorkDispatchApp({ projectId }: { projectId: string }) {
 					<Text tone="secondary">
 						{OS_COPY.work.dispositions[item.disposition]}
 					</Text>
-					<WorkExecutorChoice item={item} />
+					<WorkExecutorChoice item={item} choices={choices} />
 					{item.disposition === "proposed" &&
 					item.accountableOwnerId === viewer.data?.id ? (
 						<Button

@@ -96,33 +96,51 @@ kind of task, the rules file and the project folder are under **Advanced**.
 Tasks run only while Tedix is open, so this also turns on **Open at login**
 in **Settings → General**. Switching off the last agent turns it off again.
 
-## Try the demo
+## Work on a folder on this Mac
 
-Choose **Explore sample** to browse the demo project and files. It runs on
-this Mac without an account. Tedix shows what it is getting ready while the
-workspace opens.
+Choose **Open Tedix on this Mac**, then **Choose a folder** and pick a
+folder or repository. You need no Tedix account. Tedix makes a workspace
+named after the folder, with a **Tasks** app open in front. The workspace,
+its tasks and their results stay on this Mac. A sample workspace is included
+to look around.
+
+1. In **Tasks**, describe what needs doing and pick who runs it under
+   **Run with**:
+   - **Claude Code on this Mac** works in the folder with your own Claude
+     sign-in and subscription. It can read and edit files in the folder but
+     does not run commands or use other connected tools. Claude Code sends
+     the task and the files it reads to Anthropic.
+   - **A model in Ollama, LM Studio or another OpenAI-compatible server**
+     answers on this Mac. It sees the task and the names of the files at the
+     top of the folder, not their contents. Start the app with a chat model
+     before you open the folder.
+2. Choose **Post task**, then **Accept task**. Within a few seconds the
+   agent starts. The task shows the run and its result when it finishes.
+
+Tasks run while Tedix is open. Choose **Change folder** to work on another
+folder; each folder keeps its own workspace. Other agent apps, such as Codex
+and OpenCode, cannot run these tasks yet.
 
 - **Chat on this Mac** opens a separate chat with a model running in Ollama
-  or LM Studio. Tedix looks for models automatically. Start either app with
-  a chat model if Tedix cannot find one.
-- In **On this Mac**, choose **Connect** next to **Claude Code** to give it
-  access to local workspace tools, including tools that can change files.
-  Keep Tedix open and start a new Claude Code session to use the connection.
-  Claude Code uses its own AI provider, which may receive prompts and workspace
-  content. Choose **Remove** on the same screen to remove the local connection.
-- **Connect Cloudflare** enables chat inside the demo workspace. Sign in to
+  or LM Studio.
+- In **On this Mac**, choose **Connect** next to **Claude Code** to give
+  your own Claude Code sessions access to local workspace tools, including
+  tools that can change files. Keep Tedix open and start a new Claude Code
+  session to use the connection. Choose **Remove** on the same screen to
+  remove it.
+- **Connect Cloudflare** enables chat inside the local workspace. Sign in to
   Cloudflare, pick an account with Workers AI access, and enter your AI
-  Gateway name if you use one. Cloudflare may charge that account for demo
-  chat requests. Prompts and content used for the reply go to Cloudflare.
+  Gateway name if you use one. Cloudflare may charge that account for chat
+  requests. Prompts and content used for the reply go to Cloudflare.
 
-Choose **Back to setup** or close the demo window to return to sign-in.
+Choose **Back to setup** or close the window to return to sign-in.
 
 ## Run setup again
 
 Choose **Tedix → Set up this Mac…**. Replacing the app in Applications keeps
-your saved setup, including the local demo. To test the first launch from
+your saved setup, including your local workspaces. To test the first launch from
 scratch, create a separate macOS user in **System Settings → Users & Groups**
-and open Tedix there. Your current macOS user keeps its demo and sign-ins.
+and open Tedix there. Your current macOS user keeps its local workspaces and sign-ins.
 
 ## Quitting and updating
 

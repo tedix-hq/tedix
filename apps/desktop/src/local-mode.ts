@@ -6,6 +6,8 @@ import {
 	session,
 	WebContentsView,
 } from "electron";
+import { basename } from "node:path";
+import { harnessTarget } from "./harness-target";
 import { discoverLocalModels } from "./local-model-scan";
 import { openLocalModelChat } from "./local-model-window";
 import {
@@ -23,11 +25,16 @@ import {
 	signInToCloudflare,
 	startBundledLocal,
 } from "./local-service";
-import { settings } from "./setup";
+import {
+	folderWorkspacePath,
+	openFolderWorkspace,
+	runFolderTasks,
+	type TaskSource,
+} from "./local-tasks";
+import { saveSettings, settings } from "./setup";
 
 const PARTITION = "persist:tedix-local";
 const demoOrigin = "http://localhost:3030";
-const samplePath = "/workspace/00000000-0000-4000-8000-000000000007";
 const actionOrigin = "tedix-local:";
 const toolbarHeight = 52;
 let window: BrowserWindow | undefined;
@@ -40,6 +47,10 @@ let busy = false;
 let startupMessage = "";
 let accounts: CloudflareAccount[] = [];
 let returnToSetup: (() => void) | undefined;
+/** The open folder's workspace page, once it is ready. */
+let workspacePath: string | undefined;
+/** Stops the runner of the open folder's tasks. */
+let folderTasks: AbortController | undefined;
 
 function escape(text: string): string {
 	return text
@@ -102,26 +113,49 @@ function hideWorkspace() {
 	workspace = undefined;
 }
 
-async function chooseDemo() {
+async function showHome() {
 	hideWorkspace();
 	accounts = [];
 	const owner = window;
+	const folder = settings().localFolder;
 	const render = (message: string) =>
-		showPage(`<main><h1>Tedix on this Mac</h1><p>Explore a sample project and its files, with no account. Chat needs an AI model: use one already on this Mac (from Ollama, LM Studio or another OpenAI-compatible server), or connect a Cloudflare account to use the AI models Cloudflare offers.</p>
+		showPage(`<main><h1>Tedix on this Mac</h1><p>Choose a folder or repository to work on, with no Tedix account. Post tasks in its workspace, and agents on this Mac do them: Claude Code with your own Claude sign-in, or an AI model running in Ollama, LM Studio or another OpenAI-compatible server. The workspace and its tasks stay on this Mac. A sample workspace is included to look around.</p>
+		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
 		<p role="status">${escape(message)}</p>
-		<div class="actions">${action("start", "Open Tedix on this Mac", true)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
-	render("Looking for models on this Mac…");
+		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
+	render("Looking for agents and models on this Mac…");
 	const page = setupPage;
-	const servers = await discoverLocalModels();
+	const sources = await taskSources();
 	if (window !== owner || setupPage !== page) return;
-	const found = servers
-		.filter(({ ids }) => ids.length)
-		.map(({ label }) => label);
 	render(
-		found.length
-			? `Found models in ${found.join(" and ")}.`
-			: "No local models found. Start Ollama, LM Studio or another OpenAI-compatible server with a chat model to use one.",
+		sources.length
+			? `Tasks can run with ${sources.map(({ label }) => label).join(" or ")}.`
+			: "No agent found yet. Install Claude Code and sign in, or start Ollama, LM Studio or another OpenAI-compatible server with a chat model.",
 	);
+}
+
+async function chooseFolder(): Promise<boolean> {
+	if (!window) return false;
+	const current = settings().localFolder;
+	const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+		title: "Choose a folder for Tedix on this Mac",
+		buttonLabel: "Use folder",
+		properties: ["openDirectory", "createDirectory"],
+		...(current ? { defaultPath: current } : {}),
+	});
+	const folder = filePaths[0];
+	if (canceled || !folder) return false;
+	if (folder !== current) {
+		stopFolderTasks();
+		workspacePath = undefined;
+		saveSettings({ localFolder: folder });
+	}
+	return true;
+}
+
+function stopFolderTasks() {
+	folderTasks?.abort();
+	folderTasks = undefined;
 }
 
 function selectCloudflare(signedOut = false) {
@@ -169,7 +203,7 @@ async function loadCloudflare(signIn = false) {
 	}
 }
 
-async function findWorkspaceModel() {
+async function findModelServer() {
 	const preferred = settings().localModels?.modelKey;
 	const servers = (await discoverLocalModels()).flatMap(
 		({ ids, ...server }) => {
@@ -185,9 +219,11 @@ async function findWorkspaceModel() {
 	);
 	const server = preferredServer ?? servers[0];
 	if (!server) return null;
-	const { port, provider, ids } = server;
+	const { port, provider, label, ids } = server;
 	const first = ids.find((id) => `${provider}:${port}:${id}` === preferred);
 	return {
+		provider,
+		label,
 		port,
 		ids: (first ? [first, ...ids.filter((id) => id !== first)] : ids).slice(
 			0,
@@ -196,37 +232,72 @@ async function findWorkspaceModel() {
 	};
 }
 
-function openSample(cloudflare: DemoCloudflare | null) {
+/** The agents on this Mac that can run the folder's tasks. */
+async function taskSources(): Promise<TaskSource[]> {
+	const sources: TaskSource[] = [];
+	const { command } = harnessTarget("claude");
+	if (command)
+		sources.push({
+			executor: "claude-code",
+			label: "Claude Code on this Mac",
+			command,
+		});
+	const server = await findModelServer();
+	const model = server?.ids[0];
+	if (server && model)
+		sources.push({
+			executor: "local-model",
+			label: `${model.slice(0, 80)} in ${server.label}`,
+			provider: server.provider,
+			port: server.port,
+			model,
+		});
+	return sources;
+}
+
+async function openWorkspace(cloudflare: DemoCloudflare | null) {
 	if (busy) return;
+	const folder = settings().localFolder;
+	if (!folder) {
+		if (await chooseFolder()) void openWorkspace(cloudflare);
+		return;
+	}
 	busy = true;
 	hideWorkspace();
 	startupMessage = "Getting Tedix ready on this Mac";
 	showProgress(startupMessage);
-	const start = async () =>
-		startBundledLocal(
-			(message) => {
-				startupMessage = message;
-				if (window && bundled) showProgress(message);
-			},
-			cloudflare ?? (await findWorkspaceModel()),
+	const progress = (message: string) => {
+		startupMessage = message;
+		if (window && bundled) showProgress(message);
+	};
+	try {
+		const server = await findModelServer();
+		await startBundledLocal(
+			progress,
+			cloudflare ?? (server && { port: server.port, ids: server.ids }),
 		);
-	void start()
-		.then(
-			() => {
-				if (window && bundled) loadWorkspace();
-			},
-			() => {
-				if (window && bundled)
-					showError(
-						cloudflare
-							? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
-							: "Try again. If it still won’t open, quit and reopen Tedix.",
-					);
-			},
-		)
-		.finally(() => {
-			busy = false;
+		progress(`Opening the workspace for ${basename(folder) || folder}`);
+		const sources = await taskSources();
+		const saved = settings().localFolders?.[folder];
+		const target = await openFolderWorkspace(folder, sources, saved);
+		saveSettings({
+			localFolders: { ...settings().localFolders, [folder]: target },
 		});
+		stopFolderTasks();
+		folderTasks = new AbortController();
+		runFolderTasks(folder, target, sources, folderTasks.signal);
+		workspacePath = folderWorkspacePath(target);
+		if (window && bundled) loadWorkspace();
+	} catch {
+		if (window && bundled)
+			showError(
+				cloudflare
+					? "Check that your Cloudflare account has Workers AI access and the gateway name is correct, then try again."
+					: "Try again. If it still won’t open, quit and reopen Tedix.",
+			);
+	} finally {
+		busy = false;
+	}
 }
 
 function handleAction(url: URL) {
@@ -235,10 +306,15 @@ function handleAction(url: URL) {
 			window?.close();
 			break;
 		case "choose":
-			void chooseDemo();
+			void showHome();
 			break;
 		case "start":
-			openSample(null);
+			void openWorkspace(null);
+			break;
+		case "folder":
+			void chooseFolder().then((chosen) => {
+				if (chosen) void openWorkspace(null);
+			});
 			break;
 		case "models":
 			openLocalModelChat();
@@ -258,7 +334,7 @@ function handleAction(url: URL) {
 			)
 				return;
 			accounts = [];
-			openSample({ accountId, gateway });
+			void openWorkspace({ accountId, gateway });
 			break;
 		}
 	}
@@ -280,8 +356,10 @@ function loadWorkspace() {
 			: "port" in inference
 				? "Chat uses a model on this Mac"
 				: "Cloudflare chat is on";
+		const folder = settings().localFolder;
+		const name = folder ? escape(basename(folder) || folder) : "";
 		showPage(
-			`<nav><span>On this Mac · ${chat}</span>${action("models", "Chat on this Mac")}${action("choose", "Chat options")}${action("back", "Back to setup")}</nav>`,
+			`<nav><span>On this Mac${name ? ` · ${name}` : ""} · ${chat}</span>${action("folder", "Change folder")}${action("models", "Chat on this Mac")}${action("choose", "Options")}${action("back", "Back to setup")}</nav>`,
 		);
 	}
 	hideWorkspace();
@@ -322,9 +400,7 @@ function loadWorkspace() {
 		}
 		showError("Try again. If it still won’t open, quit and reopen Tedix.");
 	});
-	const page = bundled
-		? `${samplePath}${demoInference() ? "" : "?pane=resources"}`
-		: "/chat";
+	const page = bundled ? (workspacePath ?? "/workspaces") : "/chat";
 	void contents.loadURL(origin + page).catch(() => {});
 }
 
@@ -332,7 +408,7 @@ export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {
 	if (!window || window !== focused || window.isDestroyed()) return false;
 	if (workspace) workspace.webContents.reloadIgnoringCache();
 	else if (!bundled) loadWorkspace();
-	else if (!busy) void chooseDemo();
+	else if (!busy) void showHome();
 	return true;
 }
 
@@ -340,7 +416,7 @@ export function reloadLocalTedix(focused: BaseWindow | undefined): boolean {
 export function openLocalTedix(
 	args: readonly string[] = [],
 	onReturn?: () => void,
-	start?: "sample" | "cloudflare",
+	start?: "workspace" | "cloudflare",
 ): void {
 	const requested = localOrigin(args);
 	if (requested === null) {
@@ -405,10 +481,10 @@ export function openLocalTedix(
 	void app.dock?.show();
 	if (bundled && busy) showProgress(startupMessage);
 	else if (bundled && start === "cloudflare") void loadCloudflare();
-	else if (bundled && start === "sample")
-		if (bundledLocalRunning()) loadWorkspace();
-		else openSample(null);
-	else if (bundled && (!bundledLocalRunning() || onReturn)) void chooseDemo();
+	else if (bundled && start === "workspace")
+		if (bundledLocalRunning() && workspacePath) loadWorkspace();
+		else void openWorkspace(null);
+	else if (bundled && (!bundledLocalRunning() || onReturn)) void showHome();
 	else loadWorkspace();
 	window.show();
 	window.focus();

@@ -1881,17 +1881,18 @@ async function authenticateUserJwt(
 	}
 
 	const jwtStartedAt = performance.now();
+	const localDemoUser = resolveLocalDemoUser({
+		environment: context.env.ENVIRONMENT,
+		projectId: context.env.DESCOPE_PROJECT_ID,
+		token,
+		url: context.url,
+		hostname: context.headers.get("Host")?.replace(/:\d+$/, ""),
+		enabled:
+			(context.env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string })
+				.TEDIX_LOCAL_DEMO_ENABLED === "true",
+	});
 	const payload =
-		resolveLocalDemoUser({
-			environment: context.env.ENVIRONMENT,
-			projectId: context.env.DESCOPE_PROJECT_ID,
-			token,
-			url: context.url,
-			hostname: context.headers.get("Host")?.replace(/:\d+$/, ""),
-			enabled:
-				(context.env as CloudflareEnv & { TEDIX_LOCAL_DEMO_ENABLED?: string })
-					.TEDIX_LOCAL_DEMO_ENABLED === "true",
-		}) ??
+		localDemoUser ??
 		(await validateToken(token, {
 			projectId: context.env.DESCOPE_PROJECT_ID,
 			baseUrl: context.env.DESCOPE_BASE_URL,
@@ -2064,6 +2065,15 @@ async function authenticateUserJwt(
 			context.userRole = userRole;
 		}
 	}
+	// On a local install the owner's own Mac runs tasks through harnesses such
+	// as Claude Code. With no MCP edge in that path, the owner names one of its
+	// own owner-host Agent-Sessions directly, under the same checks the edge uses.
+	if (localDemoUser && context.organizationId)
+		await bindForwardedOwnerHostSession(
+			context,
+			context.organizationId,
+			context.organizationMembership,
+		);
 }
 
 /**

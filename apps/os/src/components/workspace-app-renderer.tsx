@@ -373,8 +373,7 @@ function InstalledApp({
 	}
 	if (entry === WORK_DISPATCH_ENTRY) {
 		const config = WorkDispatchConfigSchema.safeParse(manifest.config);
-		if (config.success)
-			return <WorkDispatchApp projectId={config.data.projectId} />;
+		if (config.success) return <WorkDispatchApp config={config.data} />;
 	}
 	if (entry === "tedix:app/attention")
 		return (

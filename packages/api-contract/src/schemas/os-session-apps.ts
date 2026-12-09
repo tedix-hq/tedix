@@ -3,6 +3,7 @@ import {
 	WorkAgentSessionEffectiveStateSchema,
 	WorkAgentSessionHarnessSchema,
 } from "./work-agent-sessions";
+import { WorkExecutorSchema } from "./work-items";
 
 export const OFFICE_ENTRY = "tedix:app/office";
 export const AGENTS_ENTRY = "tedix:app/agents";
@@ -11,7 +12,22 @@ export const WORK_DISPATCH_ENTRY = "tedix:app/work";
 export const WorkDispatchConfigSchema = z.strictObject({
 	version: z.literal(1),
 	projectId: z.uuid(),
+	/**
+	 * The people and agents this workspace's tasks can run with, in order. The
+	 * first is preselected. Omitted, the app offers every built-in choice.
+	 */
+	choices: z
+		.array(
+			z.strictObject({
+				executor: WorkExecutorSchema,
+				label: z.string().trim().min(1).max(120),
+			}),
+		)
+		.min(1)
+		.max(12)
+		.optional(),
 });
+export type WorkDispatchConfig = z.infer<typeof WorkDispatchConfigSchema>;
 
 export const OfficeConfigSchema = z.strictObject({ version: z.literal(1) });
 export const AgentsConfigSchema = z.strictObject({

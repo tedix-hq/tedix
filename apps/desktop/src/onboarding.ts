@@ -319,7 +319,7 @@ function localScreen(now: PanelState): Screen {
 	return {
 		headline: "Tedix on this Mac",
 		sentence:
-			"Try the sample workspace without a Tedix account. The workspace runs on this Mac. Connected apps may send prompts and workspace content to their own AI providers.",
+			"Work on a folder without a Tedix account. Its workspace and tasks stay on this Mac, and the agents found here run its tasks. Claude Code sends what it reads to its own AI provider.",
 		rows: [
 			heading("AI models on this Mac"),
 			...models,

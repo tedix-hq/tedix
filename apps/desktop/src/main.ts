@@ -2710,7 +2710,7 @@ else if (process.argv.includes("--local-model")) {
 				openLocalTedix(
 					[],
 					returnToSetup,
-					name === "start-local-cloudflare" ? "cloudflare" : "sample",
+					name === "start-local-cloudflare" ? "cloudflare" : "workspace",
 				);
 				setupWindow.close();
 				return;
