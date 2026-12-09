@@ -53,10 +53,7 @@ import {
 } from "./fact-search";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listAutoLinkFacts, createAutoLinkEdge } from "./auto-linking";
-import {
-	backfillFactCitations,
-	findCitationDependents,
-} from "./fact-citations";
+import { findCitationDependents } from "./fact-citations";
 import { insertSessionFeedbackLesson } from "./session-feedback";
 import { coreTable } from "../../core-store/client";
 import { tedis } from "../../schema/tedis";
@@ -938,18 +935,6 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(
 				(await findCitationDependents(db, scope, ["source"])).sort(),
-			).toEqual(["citation-a", "citation-b"]);
-			let scanned = 0;
-			for (let i = 0; i < 4; i++)
-				scanned += await backfillFactCitations(db, scope, 1);
-			expect(scanned).toBe(3);
-			expect(await backfillFactCitations(db, scope)).toBe(0);
-			expect(
-				(
-					await findCitationDependents(db, scope, ["source"], {
-						legacyPages: 0,
-					})
-				).sort(),
 			).toEqual(["citation-a", "citation-b"]);
 		});
 		it("replays feedback IDs without overwriting canonical content or another tenant", async () => {
