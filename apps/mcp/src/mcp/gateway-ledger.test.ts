@@ -1,9 +1,11 @@
 import { describeGovernanceConformance } from "@tedix/agent-governance/conformance";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import type {
+	ChangeRecord,
 	ChangeRecordInput,
 	LedgerQuery,
 } from "@tedix/agent-governance/types";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import {
 	GatewayChangeRecordInputSchema,
 	GatewayLedgerQuerySchema,
@@ -19,6 +21,12 @@ import {
 	recordGatewayRefusal,
 } from "./gateway-adapters";
 import type { ServerContext } from "./server-context";
+import { INPUT_REQUIRED_META_KEY, INPUT_RESPONSES_META_KEY } from "./mrtr";
+import { agentTransportPolicyStub } from "./organization-approval-policy.test-helper";
+import * as toolExecution from "./tool-execution";
+import * as analytics from "./utils/analytics";
+import * as registerWidget from "./utils/register-widget";
+import { registerDynamicTool } from "./widget-tool-registration";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -641,6 +649,146 @@ describe("durable gateway ledger", () => {
 			["update_example", "applied"],
 		]);
 	});
+});
+
+describe("elicited approval of a direct call, through its registered handler", () => {
+	type Handler = (
+		args: Record<string, unknown>,
+		ctx: { mcpReq?: { _meta?: Record<string, unknown> } },
+	) => Promise<CallToolResult>;
+	const destructive = {
+		toolId: "cancel_example",
+		toolTypeId: "rpc",
+		title: "Cancel example",
+		enabled: true,
+		inputSchema: {
+			type: "object",
+			properties: { id: { type: "string" } },
+			required: ["id"],
+		},
+		annotations: { destructiveHint: true },
+		config: { transport: "rpc", endpoint: "examples/cancel" },
+	};
+	async function registered(surface: "plain" | "widget") {
+		const { context, stored } = setup();
+		const agent = context();
+		const pending: Promise<unknown>[] = [];
+		let handler: Handler | undefined;
+		Object.assign(agent, {
+			env: {},
+			ctx: { waitUntil: (work: Promise<unknown>) => pending.push(work) },
+			callerIdentity: { authType: "tedi", tediId: "tedi-1" },
+			server: {
+				registerTool: (_name: string, _spec: unknown, cb: Handler) => {
+					handler = cb;
+					return {};
+				},
+			},
+			registeredTools: new Map(),
+			appToolIds: new Set(),
+			loadedTools: new Map(),
+			authRequiredTools: new Set(),
+			toolOutputTemplates: new Map(),
+			appResourceIds: new Set(),
+			getWidgetDomain: () => undefined,
+		});
+		Object.assign(agent.apiClient, {
+			mcpGovernance: {
+				resolveAgentTransportPolicy: agentTransportPolicyStub({
+					organizationId: "org-a",
+				}),
+			},
+		});
+		vi.spyOn(analytics, "emitMcpAuditEvent").mockImplementation(() => {});
+		const execute = vi.spyOn(toolExecution, "executeTool").mockResolvedValue({
+			content: [{ type: "text", text: "cancelled" }],
+			structuredContent: { cancelled: true },
+			_meta: {},
+		});
+		vi.spyOn(registerWidget, "registerWidgetTool").mockImplementation(
+			async (options) => {
+				handler = options.handler as unknown as Handler;
+				return {} as never;
+			},
+		);
+		await registerDynamicTool(agent, {
+			...destructive,
+			...(surface === "widget" ? { widgetKey: "render" } : {}),
+		} as never);
+		if (!handler) throw new Error(`${surface} handler was not registered`);
+		const call = async (
+			args: Record<string, unknown>,
+			answer?: { requestState: string },
+		) => {
+			const result = await handler!(args, {
+				mcpReq: answer
+					? {
+							_meta: {
+								[INPUT_RESPONSES_META_KEY]: {
+									requestState: answer.requestState,
+									content: { reason: "cancel the stale request" },
+								},
+							},
+						}
+					: {},
+			});
+			await Promise.all(pending);
+			return result;
+		};
+		return { call, execute, stored };
+	}
+	const requestStateOf = (result: CallToolResult) =>
+		(result._meta?.[INPUT_REQUIRED_META_KEY] as { requestState: string })
+			.requestState;
+
+	it.each(["plain", "widget"] as const)(
+		"runs the approved call with a record whose argsHash is the bound one, and refuses changed arguments first (%s)",
+		async (surface) => {
+			const { call, execute, stored } = await registered(surface);
+			// The model filled in the advertised approval fields on the call.
+			const approved = {
+				id: "request-a",
+				confirmDestructive: true,
+				reason: "cancel the stale request",
+			};
+			const asked = await call(approved);
+			const requestState = requestStateOf(asked);
+			expect(execute).not.toHaveBeenCalled();
+
+			const changed = await call(
+				{ ...approved, id: "request-b" },
+				{ requestState },
+			);
+			expect(changed.isError).toBe(true);
+			expect(JSON.stringify(changed.content)).toContain(
+				"requestState is invalid (request_mismatch)",
+			);
+			expect(execute).not.toHaveBeenCalled();
+
+			const ran = await call(approved, { requestState });
+			expect(ran.isError).toBeFalsy();
+			expect(execute).toHaveBeenCalledTimes(1);
+			expect(execute.mock.calls[0]![2]).toEqual({ id: "request-a" });
+
+			const [, refused, applied] = stored() as unknown as ChangeRecord[];
+			expect(refused).toMatchObject({ outcome: "denied" });
+			expect(refused!.approval).toBeUndefined();
+			expect(applied).toMatchObject({
+				outcome: "applied",
+				source: {
+					surface: surface === "widget" ? "mcp_widget" : "mcp_gateway",
+				},
+				approval: {
+					kind: "elicitation",
+					approverId: "tedi-1",
+					presentedHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+					boundArgsHash: applied!.argsHash,
+					singleUse: false,
+				},
+			});
+			expect(refused!.argsHash).not.toBe(applied!.argsHash);
+		},
+	);
 });
 
 // The shared contract suite, with the gateway ledger as the accountability

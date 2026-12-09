@@ -168,23 +168,23 @@ export function stripDestructiveApprovalArgs(
  * never in the arguments. Code Mode binds its program source and inner
  * arguments instead.
  *
- * `requestBindingArgsHash` is `hashArguments` of those arguments, the same
- * function as the change record's `argsHash`.
+ * `requestBindingArgsHash` is the change record's `argsHash` of this call:
+ * `hashArguments` of the arguments as sent, approval-only fields included,
+ * because the record hashes those. A retry passes the binding only when it
+ * differs from the approved call in those fields alone, so the approval
+ * covered exactly the recorded call.
  */
 export async function textToolRequestBinding(
 	tool: Pick<AppTool, "toolId" | "inputSchema">,
 	args: Record<string, unknown>,
 ): Promise<{ requestBinding: string; requestBindingArgsHash: string }> {
-	const requestBindingArgsHash = await hashArguments(
-		stripDestructiveApprovalArgs(tool, args),
-	);
 	return {
 		requestBinding: await hashValue([
 			"tedix.tool-call-approval-binding.v1",
 			tool.toolId,
-			requestBindingArgsHash,
+			await hashArguments(stripDestructiveApprovalArgs(tool, args)),
 		]),
-		requestBindingArgsHash,
+		requestBindingArgsHash: await hashArguments(args),
 	};
 }
 
@@ -810,7 +810,7 @@ export interface DestructiveApprovalOptions {
 	toolName?: string;
 	/** Bind an elicited approval's retry to the exact call (see `textToolRequestBinding`). */
 	requestBinding?: string;
-	/** `hashValue` of the arguments `requestBinding` covers, for the approval evidence. */
+	/** The change record's `argsHash` of the call `requestBinding` covers, for the approval evidence. */
 	requestBindingArgsHash?: string;
 	/**
 	 * Receives evidence of the approval that let this call through, once the

@@ -537,9 +537,9 @@ describe("destructive tool approval — synchronous MRTR (agent)", () => {
 			expect(
 				await retryWith(requestState, binding, onApprovalEvidence),
 			).toBeNull();
-			// Same function as the record's argsHash, over the call's own arguments.
+			// The record's argsHash of this call, approval-only fields included.
 			expect(binding.requestBindingArgsHash).toBe(
-				await hashArguments({ id: "app-1" }),
+				await hashArguments(retryArgs),
 			);
 			expect(onApprovalEvidence).toHaveBeenCalledWith(
 				expect.objectContaining({
