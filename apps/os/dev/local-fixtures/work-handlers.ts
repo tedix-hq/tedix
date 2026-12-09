@@ -1002,12 +1002,19 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 	// Accepted queue: items with a live attempt read as already running.
 	"workItems/listReadinessProjection": (
 		input:
-			| { projectId?: string; workKind?: string; limit?: number }
+			| {
+					projectId?: string;
+					workKind?: string;
+					limit?: number;
+					workItemIds?: string[];
+			  }
 			| undefined,
 	) => {
 		const rows = WORK_ITEMS.filter(
 			(row) =>
 				row.disposition === "accepted" &&
+				(input?.workItemIds === undefined ||
+					input.workItemIds.includes(row.id)) &&
 				(input?.projectId === undefined || row.projectId === input.projectId) &&
 				(input?.workKind === undefined || row.workKind === input.workKind),
 		);

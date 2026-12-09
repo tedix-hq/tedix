@@ -1708,6 +1708,53 @@ describe("bounded CLI projections using owning D1 reads", () => {
 		});
 		expect(cloud.data.map((row) => row.id)).toEqual([cloudId]);
 	});
+	it("filters, pages and counts board rows by readiness, with the reason for the rest", async () => {
+		const ids = [1, 2, 3].map(
+			(n) => `00000000-0000-4000-8000-0000000000${20 + n}`,
+		);
+		for (const [index, id] of ids.entries())
+			seed({
+				id,
+				disposition: "accepted",
+				workClass: "objective",
+				objectiveId: "00000000-0000-4000-8000-000000000020",
+				createdAt: `2026-08-20T00:00:0${index}.000Z`,
+			});
+		seed({ id: "00000000-0000-4000-8000-000000000024" });
+		sqlite
+			.prepare("UPDATE work_items SET start_at = ? WHERE id IN (?, ?)")
+			.run("2999-01-01T00:00:00.000Z", ids[0], ids[1]);
+		const c = projectionClient();
+		const all = await c.listCliProjection({
+			view: "board",
+			disposition: "accepted",
+			includeReadiness: true,
+		});
+		expect(all.view === "board" && all.readinessCounts).toEqual({
+			ready: 1,
+			notReady: 2,
+			truncated: false,
+		});
+		const waiting = await c.listCliProjection({
+			view: "board",
+			readiness: "not_ready",
+			limit: 1,
+			offset: 1,
+		});
+		expect(waiting.pagination).toMatchObject({ total: 2, hasMore: false });
+		expect(waiting.data.map((row) => row.id)).toEqual([ids[0]]);
+		expect(waiting.data[0]).toMatchObject({
+			readiness: { state: "not_before", ready: false },
+		});
+		expect(waiting.view === "board" && waiting.readinessCounts).toBe(undefined);
+		const ready = await c.listCliProjection({
+			view: "board",
+			readiness: "ready",
+		});
+		expect(ready.data.map((row) => row.id)).toEqual([ids[2]]);
+		const plain = await c.listCliProjection({ view: "board" });
+		expect(plain.data[0]).not.toHaveProperty("readiness");
+	});
 	it("retains org and scope refusals instead of returning empty data", async () => {
 		const id = "00000000-0000-4000-8000-000000000009";
 		seed({ id, orgId: "00000000-0000-4000-8000-000000000099" });

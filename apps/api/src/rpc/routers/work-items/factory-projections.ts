@@ -46,6 +46,7 @@ export const listReadinessProjectionProcedure =
 			orgId: requireOrgId(context),
 			projectId: input?.projectId,
 			workKind: input?.workKind,
+			workItemIds: input?.workItemIds,
 			cursor: input?.cursor
 				? { createdAt: input.cursor.at, id: input.cursor.id }
 				: undefined,

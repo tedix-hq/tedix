@@ -31,6 +31,7 @@ import {
 	itemsFromList,
 	dispositionPaint,
 	renderWorkItemsTable,
+	renderReadinessCounts,
 	renderContextBrief,
 	contextBriefJson,
 	filterEvidenceRows,
@@ -65,6 +66,7 @@ async function listBoard(
 
 	const rows: unknown[] = [];
 	let pagination: unknown;
+	let readinessCounts: unknown;
 	for (let page = 0; page < LIST_MAX_PAGES; page += 1) {
 		const remaining = requested - rows.length;
 		if (remaining <= 0) break;
@@ -86,6 +88,8 @@ async function listBoard(
 		const pageRows = Array.isArray(value?.data) ? value.data : [];
 		rows.push(...pageRows);
 		pagination = value?.pagination;
+		// The server counts readiness once, on the first page of the list.
+		readinessCounts ??= value?.readinessCounts;
 		const hasMore = isRecord(pagination) ? pagination.hasMore === true : false;
 		if (pageRows.length < pageArgs.limit || !hasMore) break;
 	}
@@ -101,6 +105,7 @@ async function listBoard(
 				hasMore:
 					typeof total === "number" ? baseOffset + rows.length < total : false,
 			},
+			...(readinessCounts === undefined ? {} : { readinessCounts }),
 		},
 	};
 }
@@ -416,6 +421,12 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	const { as, project, disposition, mine, limit } = ctx.work;
 	if (["epic", "case"].includes(ctx.work.kind?.trim() ?? ""))
 		throw new Error("Epics are listed with: tedix work epics");
+	const { readiness } = listEnumArg(
+		"--readiness",
+		["ready", "not-ready"],
+		ctx.work.readiness,
+		"readiness",
+	) as { readiness?: string };
 	const base: Record<string, unknown> = {
 		limit: limit ?? DEFAULT_LIST_LIMIT,
 		...(disposition ? { disposition } : {}),
@@ -439,6 +450,8 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 				)),
 		...listInstantArg("--changed-since", ctx.work.changedSince, "changedSince"),
 		...listInstantArg("--changed-until", ctx.work.changedUntil, "changedUntil"),
+		...(readiness ? { readiness: readiness.replace("-", "_") } : {}),
+		includeReadiness: true,
 	};
 	const objective = ctx.work.objective?.trim();
 	if (objective && !isUuid(objective)) {
@@ -473,6 +486,21 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	} else {
 		call = await listWorkItems(ctx, base);
 	}
+	// A server from before list readiness refuses the field; list without it.
+	if (
+		call.error &&
+		base.readiness === undefined &&
+		call.error.message.includes("does not accept includeReadiness")
+	) {
+		delete base.includeReadiness;
+		call = mine
+			? await listBoard(
+					ctx,
+					identityBoundCallable(as!, "work.list_work_items", "list_work_items"),
+					{ ...base, mine: true },
+				)
+			: await listWorkItems(ctx, base);
+	}
 
 	if (call.error) {
 		return fail(
@@ -491,8 +519,13 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 	const nextOffset =
 		(typeof pagination?.offset === "number" ? pagination.offset : 0) +
 		items.length;
+	const counts =
+		isRecord(call.value) && isRecord(call.value.readinessCounts)
+			? call.value.readinessCounts
+			: undefined;
 	return ok(ctx, call.value, () => {
 		console.log(renderWorkItemsTable(items, ctx.color));
+		if (counts) console.log(renderReadinessCounts(counts));
 		if (pagination?.hasMore === true && total !== undefined) {
 			console.log(
 				dim(

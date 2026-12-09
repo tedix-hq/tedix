@@ -10,7 +10,11 @@ import {
 	GetAttemptOutcomeSummaryInputSchema,
 	GetAttemptOutcomeSummaryResultSchema,
 } from "../schemas/work-items";
-import {} from "../schemas/work-items";
+import {
+	WorkListReadinessCountsSchema,
+	WorkListReadinessFilterSchema,
+	WorkListReadinessSchema,
+} from "../schemas/work-items";
 import {
 	WorkWaitInputSchema,
 	WorkWaitResultSchema,
@@ -188,6 +192,7 @@ const JsonRecordSchema = z.record(z.string(), z.unknown());
  * `null` means there is no canonical Attempt.
  */
 export const WorkItemListRowSchema = WorkItemSchema.extend({
+	readiness: WorkListReadinessSchema.nullable().optional(),
 	epics: z.array(WorkCaseSchema.pick({ id: true, title: true })).optional(),
 	blockers: z.array(WorkItemSchema.pick({ id: true, title: true })).optional(),
 	firstAttemptStartedAt: z.string().nullable().optional(),
@@ -336,6 +341,13 @@ export const workItemsContract = oc
 								"Match this executor type. When provided, executor names match exact IDs within the type.",
 							),
 						dispatchReadyOnly: z.boolean().optional(),
+						readiness: WorkListReadinessFilterSchema.optional(),
+						includeReadiness: z
+							.boolean()
+							.optional()
+							.describe(
+								"Add each accepted row's readiness (the `work readiness` result and its one-line reason) and, on the first page, readinessCounts over the accepted Work these filters select.",
+							),
 						includeDelivery: z.boolean().optional(),
 						includeRelationships: z
 							.boolean()
@@ -429,6 +441,7 @@ export const workItemsContract = oc
 				z.object({
 					data: z.array(WorkItemListRowSchema),
 					pagination: PaginationMetaSchema,
+					readinessCounts: WorkListReadinessCountsSchema.optional(),
 				}),
 			),
 
@@ -453,6 +466,14 @@ export const workItemsContract = oc
 						cursor: WorkFactoryProjectionCursorSchema.optional().describe(
 							"Opaque accepted-queue timeline cursor; omit to read the newest bounded page.",
 						),
+						workItemIds: z
+							.array(z.uuid())
+							.min(1)
+							.max(50)
+							.optional()
+							.describe(
+								"Read exactly these accepted Work Items; the cursor is ignored.",
+							),
 						limit: z.number().int().min(1).max(50).default(25),
 					})
 					.optional(),

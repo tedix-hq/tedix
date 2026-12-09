@@ -1592,6 +1592,9 @@ export async function main() {
 					...(options.workChangedUntil
 						? { changedUntil: options.workChangedUntil }
 						: {}),
+					...(options.workReadiness
+						? { readiness: options.workReadiness }
+						: {}),
 					...(options.cursor ? { cursor: options.cursor } : {}),
 					...(options.workVia ? { via: options.workVia } : {}),
 					...(options.workTo ? { to: options.workTo } : {}),

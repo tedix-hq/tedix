@@ -32,6 +32,7 @@ const valueOptions = {
 	"--kind": "workKind",
 	"--changed-since": "workChangedSince",
 	"--changed-until": "workChangedUntil",
+	"--readiness": "workReadiness",
 	"--priority": "workPriority",
 	"--review-policy": "workReviewPolicy",
 	"--approval-reviewer": "workApprovalReviewer",

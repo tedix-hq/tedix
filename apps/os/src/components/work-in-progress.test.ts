@@ -74,7 +74,35 @@ describe("In progress groups", () => {
 			["unassigned", "queued", "Nobody is assigned to do it yet."],
 		]);
 		expect(inProgressHeadline(rows, 9)).toBe(
-			"1 agent working · 6 tasks in progress · 9 need you",
+			"1 agent working · 0 ready to start · 6 tasks in progress · 9 need you",
+		);
+	});
+
+	it("calls queued Work ready only when readiness says so, and shows why the rest cannot start", () => {
+		const rows = inProgressRows(
+			{
+				items: [
+					item("runnable"),
+					item("dated"),
+					item("unreadable"),
+					item("loading"),
+				],
+			},
+			VIEWER,
+			new Map([
+				["runnable", { ready: true, reason: null }],
+				["dated", { ready: false, reason: "Waits for its start date." }],
+				["unreadable", { ready: false, reason: null }],
+			]),
+		);
+		expect(rows.map((row) => [row.id, row.group, row.reason])).toEqual([
+			["runnable", "ready", "Waiting for Claude Code to pick it up."],
+			["dated", "queued", "Waits for its start date."],
+			["unreadable", "queued", "Waiting for Claude Code to pick it up."],
+			["loading", "queued", "Checking whether it can start."],
+		]);
+		expect(inProgressHeadline(rows, null)).toBe(
+			"0 agents working · 1 ready to start · 4 tasks in progress",
 		);
 	});
 

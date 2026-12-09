@@ -104,6 +104,36 @@ describe("All work list", () => {
 		},
 	);
 
+	it("shows readiness instead of the dispatch column for accepted Work", () => {
+		const html = renderToStaticMarkup(
+			<AllWorkTable
+				items={[
+					item("approval", {
+						dispatchState: "ready",
+						executorType: "external_agent",
+						executorId: "codex",
+						readiness: {
+							state: "approval_blocked",
+							ready: false,
+							reason: "Missing approval risk:high",
+						},
+					}),
+					item("runnable", {
+						dispatchState: "ready",
+						executorType: "external_agent",
+						executorId: "codex",
+						readiness: { state: "ready", ready: true, reason: null },
+					}),
+				]}
+				projectNames={new Map()}
+			/>,
+		);
+		expect(html).toContain("Waiting for approval");
+		expect(html).toContain("Needs · Missing approval risk:high");
+		expect(html).toContain("Ready to start");
+		expect(html).not.toContain("Pick up work");
+	});
+
 	it("sorts by priority, then the nearest due date, undated last", () => {
 		const sorted = sortWorkItems([
 			item("low-soon", { priority: "low", dueDate: "2026-11-02" }),

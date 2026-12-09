@@ -102,9 +102,11 @@ export function renderWorkItemsTable(
 	color: ColorMode,
 ): string {
 	if (items.length === 0) return dim("No work items.", color);
+	// Servers from before list readiness send rows without it.
+	const withReadiness = items.some((item) => "readiness" in item);
 	const lines = [
 		dim(
-			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  TITLE`,
+			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(44)}  READINESS` : "TITLE"}`,
 			color,
 		),
 	];
@@ -122,10 +124,28 @@ export function renderWorkItemsTable(
 		const holder = padEnd(workItemHolderLabel(item.activeAttempt), 22);
 		const title = truncate(String(item.title ?? ""), 44);
 		lines.push(
-			`${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${title}`,
+			withReadiness
+				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, 44)}  ${readinessCell(item.readiness, color)}`
+				: `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${title}`,
 		);
 	}
 	return lines.join("\n");
+}
+
+/** `ready`, or the readiness state and its one-line reason; blank when not accepted. */
+function readinessCell(readiness: unknown, color: ColorMode): string {
+	if (!isRecord(readiness)) return "";
+	if (readiness.ready === true) return green("ready", color);
+	const reason =
+		typeof readiness.reason === "string" ? readiness.reason : "no reason given";
+	return `${yellow(String(readiness.state ?? "not ready"), color)}: ${truncate(reason, 110)}`;
+}
+
+/** The count line under an accepted list, from the readiness check runners use. */
+export function renderReadinessCounts(counts: Record<string, unknown>): string {
+	const ready = Number(counts.ready ?? 0);
+	const notReady = Number(counts.notReady ?? 0);
+	return `Readiness: ${ready} ready, ${notReady} not ready of ${ready + notReady} accepted${counts.truncated === true ? " (first 500 evaluated)" : ""}. Not-ready rows show why; tedix work readiness <id> has every gate.`;
 }
 
 export function renderContextBrief(

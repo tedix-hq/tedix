@@ -192,6 +192,8 @@ export interface CliOptions {
 	workChangedSince?: string;
 	/** `work list`: keep items created or changed at or before this instant. */
 	workChangedUntil?: string;
+	/** `work list`: keep accepted Work whose readiness is ready, or not ready. */
+	workReadiness?: string;
 	/** `work clusters`: explicit tedi executor for an operator credential. */
 	workExecutorTedi?: string;
 	/** `work start`: provision an isolated local Git worktree after admission. */

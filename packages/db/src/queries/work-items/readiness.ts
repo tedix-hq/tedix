@@ -1058,6 +1058,8 @@ export async function listWorkItemReadinessProjection(
 		limit?: number;
 		observedAt?: string;
 		chronological?: boolean;
+		/** Read exactly these accepted Work Items (at most 50); the cursor is ignored. */
+		workItemIds?: readonly string[];
 	},
 ): Promise<{
 	data: WorkItemReadinessProjectionRow[];
@@ -1113,7 +1115,11 @@ export async function listWorkItemReadinessProjection(
 					? eq(workItems.projectId, params.projectId)
 					: undefined,
 				params.workKind ? eq(workItems.workKind, params.workKind) : undefined,
-				params.cursor
+				params.workItemIds
+					? // bound-params: callers pass at most 50 ids, the projection's page cap.
+						anyIds(db, workItems.id, [...params.workItemIds])
+					: undefined,
+				params.cursor && !params.workItemIds
 					? or(
 							lt(workItems.createdAt, params.cursor.createdAt),
 							and(
@@ -1281,7 +1287,24 @@ export async function listWorkItemReadinessProjection(
 	const requirements = new Set(requirementRows.map((row) => row.workItemId));
 	const budgets = new Set(budgetRows.map((row) => row.workItemId));
 	const boundedApprovalRows = approvalRows.length > 5000 ? [] : approvalRows;
-	const approvalPolicy = await getOrganizationApprovalPolicy(db, params.orgId);
+	const [approvalPolicy, spentCreditEnvelope] = await Promise.all([
+		getOrganizationApprovalPolicy(db, params.orgId),
+		db
+			.select({ one: sql`1` })
+			.from(workBudgetEnvelopes)
+			.where(
+				and(
+					eq(workBudgetEnvelopes.orgId, params.orgId),
+					coreStore(db) === "postgres"
+						? sql`${workBudgetEnvelopes.enabled}`
+						: sql`${workBudgetEnvelopes.enabled}=1`,
+					eq(workBudgetEnvelopes.currency, CREDIT_BUDGET_CURRENCY),
+					eq(workBudgetEnvelopes.mode, "stop"),
+					sql`${workBudgetEnvelopes.alertedPercent}>=100`,
+				),
+			)
+			.limit(1),
+	]);
 	const data = await Promise.all(
 		items.map(async (item, index): Promise<WorkItemReadinessProjectionRow> => ({
 			workItem: {
@@ -1325,6 +1348,13 @@ export async function listWorkItemReadinessProjection(
 				hasResourceRequirement: requirements.has(item.id),
 				hasBudgetEnvelope: budgets.has(item.id),
 				approvalReceipts: boundedApprovalRows,
+				// The same used-up credit budget check readiness makes for one item.
+				spentCreditBudget: spentCreditEnvelope.length
+					? await findSpentCreditBudget(db, {
+							orgId: params.orgId,
+							workItemId: item.id,
+						})
+					: null,
 				runnerOwnerIds: boundedApprovalRows.some(
 					(row) => row.workItemId === item.id && row.deciderType === "user",
 				)

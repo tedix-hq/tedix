@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { renderWorkItemsTable, workItemHolderLabel } from "./work-render";
+import {
+	renderReadinessCounts,
+	renderWorkItemsTable,
+	workItemHolderLabel,
+} from "./work-render";
 
 /**
  * `work list` used to print ID, KIND, DISPOSITION, RISK, PRI and TITLE — every
@@ -93,5 +97,31 @@ describe("renderWorkItemsTable", () => {
 		const table = renderWorkItemsTable([row], { enabled: false });
 		expect(table).not.toContain("undefined");
 		expect(table).toContain(row.title.slice(0, 20));
+		expect(table).not.toContain("READINESS");
+	});
+
+	test("shows readiness, with the reason for Work that cannot start", () => {
+		const table = renderWorkItemsTable(
+			[
+				{ ...row, readiness: { state: "ready", ready: true, reason: null } },
+				{
+					...row,
+					readiness: {
+						state: "not_before",
+						ready: false,
+						reason: "Waits for its start date, 2026-12-10T09:00:00Z.",
+					},
+				},
+			],
+			{ enabled: false },
+		);
+		expect(table).toContain("READINESS");
+		expect(table).toMatch(/\bready$/m);
+		expect(table).toContain(
+			"not_before: Waits for its start date, 2026-12-10T09:00:00Z.",
+		);
+		expect(
+			renderReadinessCounts({ ready: 2, notReady: 119, truncated: false }),
+		).toContain("2 ready, 119 not ready of 121 accepted");
 	});
 });

@@ -59,7 +59,10 @@ import { workStatusDetail } from "@/lib/work-display";
 import type { WorkHomeSearch } from "@/lib/work-home-search";
 import { OS_COPY } from "@/shared/os-copy";
 
-type WorkItemsFilters = Pick<WorkHomeSearch, "status" | "project" | "executor">;
+type WorkItemsFilters = Pick<
+	WorkHomeSearch,
+	"status" | "project" | "executor" | "readiness"
+>;
 type WorkItemRow = Pick<
 	WorkItem,
 	| "id"
@@ -96,6 +99,7 @@ type WorkItemRow = Pick<
 			| "stewardType"
 			| "latestAttempt"
 			| "activeAttempt"
+			| "readiness"
 		>
 	>;
 
@@ -106,6 +110,21 @@ const PRIORITY_LABELS: Record<WorkItem["priority"], string> = {
 	low: "Low",
 };
 const PRIORITY_ORDER = Object.keys(PRIORITY_LABELS);
+
+type ReadinessState = NonNullable<WorkItemRow["readiness"]>["state"];
+/** What accepted Work that cannot start waits for; the reason line says why. */
+const NOT_READY_LABELS: Partial<Record<ReadinessState, string>> = {
+	evaluation_required: "Needs a decision before it can start",
+	approval_blocked: "Waiting for approval",
+	dependencies_blocked: "Waiting for another task",
+	not_before: "Waiting for its start date",
+	landed_verifying: "Delivered, checking",
+	already_running: "Work in progress",
+};
+const READINESS_FILTER_LABELS = {
+	ready: "Ready to start",
+	not_ready: "Cannot start yet",
+} as const;
 const ALL = "all";
 
 const due = (item: WorkItemRow) => item.deadline || item.dueDate;
@@ -214,7 +233,16 @@ function nextWorkAction(
 			missing: null,
 		};
 	}
-	if (item.dispatchState === "held")
+	// Readiness is the check runners make; only Work it passes can start.
+	const readiness = item.readiness;
+	if (readiness && !readiness.ready)
+		return {
+			label: NOT_READY_LABELS[readiness.state] ?? "Cannot start yet",
+			who: reviewer,
+			since,
+			missing: readiness.reason,
+		};
+	if (!readiness && item.dispatchState === "held")
 		return {
 			label:
 				last?.outcome === "landed_unverified"
@@ -268,7 +296,11 @@ function nextWorkAction(
 			missing: missing ?? "A result that meets the acceptance criteria",
 		};
 	return {
-		label: item.executorId ? "Pick up work" : "Choose who should do this task",
+		label: readiness?.ready
+			? "Ready to start"
+			: item.executorId
+				? "Pick up work"
+				: "Choose who should do this task",
 		who: item.executorId ? runner : owner,
 		since,
 		missing: null,
@@ -557,7 +589,17 @@ export function allWorkQuery(filters: WorkItemsFilters) {
 			: { excludeDisposition: "proposed" as const }),
 		projectId: filters.project,
 		executor: filters.executor,
+		...(filters.readiness ? { readiness: filters.readiness } : {}),
 	};
+}
+
+/** "2 ready to start · 119 cannot start yet", from the check runners use. */
+export function readinessSummary(counts: {
+	ready: number;
+	notReady: number;
+	truncated: boolean;
+}): string {
+	return `${counts.ready} ready to start · ${counts.notReady} cannot start yet${counts.truncated ? " (first 500 checked)" : ""}`;
 }
 
 /** Proposals waiting in triage: in one project's queue, or in every queue. */
@@ -616,8 +658,14 @@ export function WorkItemsView({
 			? { ...requested, status: "completed" as const }
 			: requested;
 	const pages = useInfiniteQuery(
-		workItemPagesQueryOptions(allWorkQuery(filters)),
+		workItemPagesQueryOptions({
+			...allWorkQuery(filters),
+			...(done ? {} : { includeReadiness: true }),
+		}),
 	);
+	const readinessCounts = done
+		? undefined
+		: pages.data?.pages[0]?.readinessCounts;
 	const triage = useQuery({
 		...workTriageQueryOptions(filters.project),
 		enabled: !filters.status,
@@ -651,6 +699,7 @@ export function WorkItemsView({
 			status: filters.status,
 			project: filters.project,
 			executor: filters.executor,
+			readiness: filters.readiness,
 			...next,
 		});
 	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
@@ -666,7 +715,11 @@ export function WorkItemsView({
 			<PageToolbar
 				role="group"
 				aria-label="Work filters"
-				className="grid sm:grid-cols-3 lg:max-w-3xl"
+				className={
+					done
+						? "grid sm:grid-cols-3 lg:max-w-3xl"
+						: "grid sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4"
+				}
 			>
 				<Filter
 					label={OS_COPY.work.status}
@@ -693,8 +746,22 @@ export function WorkItemsView({
 					options={WORK_EXECUTOR_LABELS}
 					onChange={(executor) => change({ executor })}
 				/>
+				{done ? null : (
+					<Filter
+						label="Readiness"
+						value={filters.readiness}
+						options={READINESS_FILTER_LABELS}
+						onChange={(readiness) => change({ readiness })}
+					/>
+				)}
 			</PageToolbar>
 			{done ? null : <TriageLink count={inTriage} project={filters.project} />}
+			{readinessCounts ? (
+				<Text className="m-0" tone="secondary" aria-live="polite">
+					Accepted work: {readinessSummary(readinessCounts)}. Readiness is the
+					check runners make before they start a task.
+				</Text>
+			) : null}
 			{pages.isPending ? (
 				<WorkListSkeleton rows={8} label="Loading Work Items" />
 			) : pages.isError && !items.length ? (
@@ -732,7 +799,10 @@ export function WorkItemsView({
 			) : (
 				<Empty
 					title={
-						filters.status || filters.project || filters.executor
+						filters.status ||
+						filters.project ||
+						filters.executor ||
+						filters.readiness
 							? "No Work Items match these filters"
 							: "No Work Items yet"
 					}

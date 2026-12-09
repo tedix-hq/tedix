@@ -27,6 +27,7 @@ import {
 	deriveWorkItemReadiness,
 	listWorkItemReadinessProjection,
 } from "./readiness";
+import { scanWorkListReadiness } from "./list-readiness";
 
 const NOW = "2026-08-20T12:00:00.000Z";
 const CONTRACT = JSON.stringify({
@@ -1439,6 +1440,42 @@ describe("artifact-neutral work factory", () => {
 			new Set([...first.data, ...second.data].map((row) => row.workItem.id))
 				.size,
 		).toBe(55);
+	});
+
+	it("counts list readiness from the readiness check, not the dispatch column", async () => {
+		const { sqlite, db } = fixture();
+		for (const id of ["runnable", "dated", "held"]) seed(sqlite, id);
+		sqlite.exec(`
+			UPDATE work_items SET executor_type='external_agent', executor_id='codex', dispatch_state='ready';
+			UPDATE work_items SET start_at='2026-08-21T09:00:00.000Z' WHERE id='dated';
+			UPDATE work_items SET dispatch_state='held' WHERE id='held';
+		`);
+		const scan = await scanWorkListReadiness(db, { orgId: "org" }, NOW);
+		expect(scan.counts).toEqual({ ready: 1, notReady: 2, truncated: false });
+		for (const { item, readiness } of scan.rows) {
+			const single = await deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: item.id,
+				derivedAt: NOW,
+			});
+			expect([item.id, readiness.state, readiness.reason]).toEqual([
+				item.id,
+				single.state,
+				single.reasons[0]?.detail ?? null,
+			]);
+		}
+		expect(
+			scan.rows.find((row) => row.item.id === "dated")?.readiness,
+		).toMatchObject({ ready: false, state: "not_before" });
+		expect(
+			(
+				await scanWorkListReadiness(
+					db,
+					{ orgId: "org", disposition: "completed" },
+					NOW,
+				)
+			).counts,
+		).toEqual({ ready: 0, notReady: 0, truncated: false });
 	});
 });
 

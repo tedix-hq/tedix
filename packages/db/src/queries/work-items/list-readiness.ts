@@ -1,0 +1,105 @@
+/**
+ * Readiness for Work lists: the same read-only evaluation `work readiness`
+ * and runner admission make, attached to list rows and counted over the
+ * accepted Work a list filter selects. `dispatchState` alone is not readiness:
+ * failure limits, approvals, open questions, dependencies and start dates
+ * keep most dispatch-ready Work from starting.
+ */
+import type { DbQueryClient } from "../../query-client";
+import type { WorkItem, WorkItemReadiness } from "../../schema/work-items";
+import { listWorkItemsPage, type ListWorkItemsPageOptions } from "./crud";
+import { listWorkItemReadinessProjection } from "./readiness";
+
+export interface WorkListReadiness {
+	state: WorkItemReadiness;
+	ready: boolean;
+	/** The one-line reason it cannot start; null when it is ready. */
+	reason: string | null;
+}
+
+export type WorkListReadinessFilter = "ready" | "not_ready";
+
+/** Accepted Work a readiness count or filter evaluates before it says it is partial. */
+export const WORK_LIST_READINESS_LIMIT = 500;
+const PROJECTION_PAGE = 50;
+const LIST_PAGE = 100;
+
+/** Readiness of each accepted Work Item among `workItemIds`; others are absent. */
+export async function readWorkListReadiness(
+	db: DbQueryClient,
+	params: { orgId: string; workItemIds: readonly string[]; observedAt: string },
+): Promise<Map<string, WorkListReadiness>> {
+	const ids = [...new Set(params.workItemIds)];
+	const result = new Map<string, WorkListReadiness>();
+	for (let start = 0; start < ids.length; start += PROJECTION_PAGE) {
+		const page = await listWorkItemReadinessProjection(db, {
+			orgId: params.orgId,
+			workItemIds: ids.slice(start, start + PROJECTION_PAGE),
+			limit: PROJECTION_PAGE,
+			observedAt: params.observedAt,
+		});
+		for (const { workItem, readiness } of page.data)
+			result.set(workItem.id, {
+				state: readiness.state,
+				ready: readiness.ready,
+				reason: readiness.ready
+					? null
+					: (readiness.reasons[0]?.detail ?? "Readiness gave no reason"),
+			});
+	}
+	return result;
+}
+
+export interface WorkListReadinessScan {
+	/** Accepted rows in list order with their readiness. */
+	rows: { item: WorkItem; readiness: WorkListReadiness }[];
+	counts: { ready: number; notReady: number; truncated: boolean };
+}
+
+/**
+ * Evaluate every accepted Work Item the list filters select, up to
+ * {@link WORK_LIST_READINESS_LIMIT}, in the list's own order. A filter for
+ * another disposition selects no accepted Work and evaluates nothing.
+ */
+export async function scanWorkListReadiness(
+	db: DbQueryClient,
+	options: Omit<ListWorkItemsPageOptions, "limit" | "offset">,
+	observedAt: string,
+): Promise<WorkListReadinessScan> {
+	const counts = { ready: 0, notReady: 0, truncated: false };
+	if (
+		(options.disposition && options.disposition !== "accepted") ||
+		options.excludeDisposition === "accepted"
+	)
+		return { rows: [], counts };
+	const items: WorkItem[] = [];
+	for (
+		let offset = 0;
+		offset < WORK_LIST_READINESS_LIMIT;
+		offset += LIST_PAGE
+	) {
+		const page = await listWorkItemsPage(db, {
+			...options,
+			disposition: "accepted",
+			excludeDisposition: undefined,
+			limit: LIST_PAGE,
+			offset,
+		});
+		items.push(...page.data);
+		counts.truncated = page.total > WORK_LIST_READINESS_LIMIT;
+		if (offset + page.data.length >= page.total || !page.data.length) break;
+	}
+	const readiness = await readWorkListReadiness(db, {
+		orgId: options.orgId,
+		workItemIds: items.map((item) => item.id),
+		observedAt,
+	});
+	const rows = items.flatMap((item) => {
+		const value = readiness.get(item.id);
+		if (!value) return [];
+		if (value.ready) counts.ready++;
+		else counts.notReady++;
+		return [{ item, readiness: value }];
+	});
+	return { rows, counts };
+}

@@ -71,6 +71,7 @@ import {
 	replayFactoryCycle,
 } from "../../../services/factory-cycle";
 import { resolveWorkEvidenceRow } from "../../../services/work-evidence-resolution";
+import { readWorkListPage } from "../../../services/work-list-readiness";
 import { requireOrgId } from "../../org-scope";
 import { ErrorCodes, createError } from "../../orpc";
 import { canShowWorkItemCompletion } from "./operator-policy";
@@ -400,37 +401,45 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 	// filtered set. This used to prefetch 1,000 rows and filter/page them in
 	// memory, which made `total` the window size and hid every row older than
 	// the newest 1,000 of its disposition from `idPrefix`.
-	const { data, total } = await listWorkItemsPage(context.db, {
-		orgId,
-		disposition: input?.disposition,
-		excludeDisposition: input?.excludeDisposition,
-		executor: input?.executor,
-		executorType: input?.executorType,
-		dispatchReadyOnly: input?.dispatchReadyOnly,
-		workKind: input?.workKind,
-		projectId: input?.projectId,
-		objectiveId: input?.objectiveId,
-		workClass: input?.workClass,
-		accountableOwnerId: input?.accountableOwnerId,
-		objectiveLinked: input?.objectiveLinked,
-		idPrefix: input?.idPrefix,
-		titleContains: input?.titleContains,
-		customerVisiblePreFilter: input?.customerVisibleOnly,
-		mattersThrough: input?.mattersThrough,
-		needsProject: input?.needsProject,
-		awaitingApprovalBy:
-			input?.awaitingApprovalBy === "me"
-				? context.authType === "user" && context.user?.sub
-					? context.user.sub
-					: // No person is calling, so nothing waits for "me".
-						"-"
-				: input?.awaitingApprovalBy,
-		changedSince: input?.changedSince,
-		changedUntil: input?.changedUntil,
-		openOrFinishedSince: input?.openOrFinishedSince,
-		limit,
-		offset,
-	});
+	const { data, total, readiness, readinessCounts } = await readWorkListPage(
+		context.db,
+		{
+			orgId,
+			disposition: input?.disposition,
+			excludeDisposition: input?.excludeDisposition,
+			executor: input?.executor,
+			executorType: input?.executorType,
+			dispatchReadyOnly: input?.dispatchReadyOnly,
+			workKind: input?.workKind,
+			projectId: input?.projectId,
+			objectiveId: input?.objectiveId,
+			workClass: input?.workClass,
+			accountableOwnerId: input?.accountableOwnerId,
+			objectiveLinked: input?.objectiveLinked,
+			idPrefix: input?.idPrefix,
+			titleContains: input?.titleContains,
+			customerVisiblePreFilter: input?.customerVisibleOnly,
+			mattersThrough: input?.mattersThrough,
+			needsProject: input?.needsProject,
+			awaitingApprovalBy:
+				input?.awaitingApprovalBy === "me"
+					? context.authType === "user" && context.user?.sub
+						? context.user.sub
+						: // No person is calling, so nothing waits for "me".
+							"-"
+					: input?.awaitingApprovalBy,
+			changedSince: input?.changedSince,
+			changedUntil: input?.changedUntil,
+			openOrFinishedSince: input?.openOrFinishedSince,
+			limit,
+			offset,
+		},
+		{
+			filter: input?.readiness,
+			rows: input?.includeReadiness === true || input?.readiness !== undefined,
+			counts: input?.includeReadiness === true,
+		},
+	);
 	// Who holds each row, in one extra org-scoped read rather than a join —
 	// see listLiveWorkAttemptHolders for why a join here is a D1 hazard. A row
 	// with no live Attempt gets an explicit null so "nobody holds this" is
@@ -472,6 +481,9 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			) ?? { firstAttemptStartedAt: null };
 			return {
 				...item,
+				...(input?.includeReadiness || input?.readiness
+					? { readiness: readiness.get(item.id) ?? null }
+					: {}),
 				...(includeRelationships
 					? {
 							epics: epics.get(item.id) ?? [],
@@ -494,6 +506,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			total,
 			hasMore: offset + data.length < total,
 		},
+		...(readinessCounts ? { readinessCounts } : {}),
 	};
 });
 
@@ -827,23 +840,37 @@ const cliReadOs = authOs.use(
 export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
-		const page = await listWorkItemsPage(context.db, {
-			orgId,
-			disposition: input.disposition,
-			workKind: input.workKind,
-			projectId: input.projectId,
-			objectiveId: input.objectiveId,
-			workClass: input.workClass,
-			executor: input.executor,
-			executorType: input.executorType,
-			idPrefix: input.idPrefix,
-			titleContains: input.titleContains,
-			customerVisiblePreFilter: input.customerVisibleOnly,
-			changedSince: input.changedSince,
-			changedUntil: input.changedUntil,
-			limit: input.limit,
-			offset: input.offset,
-		});
+		const withReadiness =
+			input.view === "board" &&
+			(input.includeReadiness === true || input.readiness !== undefined);
+		const page = await readWorkListPage(
+			context.db,
+			{
+				orgId,
+				disposition: input.disposition,
+				workKind: input.workKind,
+				projectId: input.projectId,
+				objectiveId: input.objectiveId,
+				workClass: input.workClass,
+				executor: input.executor,
+				executorType: input.executorType,
+				idPrefix: input.idPrefix,
+				titleContains: input.titleContains,
+				customerVisiblePreFilter: input.customerVisibleOnly,
+				changedSince: input.changedSince,
+				changedUntil: input.changedUntil,
+				limit: input.limit,
+				offset: input.offset,
+			},
+			{
+				filter: input.readiness,
+				rows: withReadiness,
+				// Counting evaluates every accepted match, so only accepted lists pay for it.
+				counts:
+					withReadiness &&
+					(input.disposition === "accepted" || input.readiness !== undefined),
+			},
+		);
 		const pagination = {
 			limit: input.limit,
 			offset: input.offset,
@@ -871,9 +898,15 @@ export const listCliProjectionProcedure = cliReadOs.listCliProjection.handler(
 								executorId: holder.executorId,
 							}
 						: null,
+					...(withReadiness
+						? { readiness: page.readiness.get(row.id) ?? null }
+						: {}),
 				});
 			}),
 			pagination,
+			...(page.readinessCounts
+				? { readinessCounts: page.readinessCounts }
+				: {}),
 		});
 	},
 );

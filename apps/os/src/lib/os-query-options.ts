@@ -779,7 +779,12 @@ export const workItemListQueryOptions = (
 export const workItemPagesQueryOptions = (
 	filters: Pick<
 		ClientInput<typeof osApi.workItems.list>,
-		"disposition" | "excludeDisposition" | "projectId" | "executor"
+		| "disposition"
+		| "excludeDisposition"
+		| "projectId"
+		| "executor"
+		| "readiness"
+		| "includeReadiness"
 	>,
 ) =>
 	osQuery.workItems.list.infiniteOptions({
@@ -825,6 +830,12 @@ export const workProposalVerdictQueryOptions = (id: string) =>
 export type WorkFactoryCursor = { at: string; id: string };
 export const WORK_QUEUE_LIMIT = 25;
 export const WORK_ITEM_LEDGER_LIMIT = 50;
+
+/** Readiness of up to 50 accepted Work Items, from the check runners use. */
+export const workItemsReadinessQueryOptions = (workItemIds: string[]) =>
+	osQuery.workItems.listReadinessProjection.queryOptions({
+		input: { workItemIds, limit: 50 },
+	});
 
 export const workReadinessProjectionQueryOptions = (
 	cursor?: WorkFactoryCursor,

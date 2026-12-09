@@ -2850,6 +2850,42 @@ export const ListWorkActivityResultSchema = z.object({
 		),
 });
 
+/**
+ * One accepted Work Item's readiness in a list: the result `work readiness`
+ * and runner admission give, not the internal dispatch column.
+ */
+export const WorkListReadinessSchema = z
+	.strictObject({
+		state: WorkItemReadinessStateSchema,
+		ready: z.boolean(),
+		reason: z
+			.string()
+			.max(2_000)
+			.nullable()
+			.describe("Why it cannot start yet, in one line; null when ready."),
+	})
+	.describe(
+		"Readiness of accepted Work, from the same check `work readiness` and runners use. Null for Work that is not accepted.",
+	);
+export const WorkListReadinessFilterSchema = z
+	.enum(["ready", "not_ready"])
+	.describe(
+		"Keep only accepted Work whose readiness is ready, or only accepted Work that cannot start yet. Evaluates at most 500 accepted Work Items.",
+	);
+export const WorkListReadinessCountsSchema = z
+	.strictObject({
+		ready: z.number().int().nonnegative(),
+		notReady: z.number().int().nonnegative(),
+		truncated: z
+			.boolean()
+			.describe(
+				"More than 500 accepted Work Items matched; the counts cover the first 500 in list order.",
+			),
+	})
+	.describe(
+		"Accepted Work the filters select, counted by readiness. Present on the first page of an accepted or readiness-filtered list.",
+	);
+
 /** Exact bounded CLI read shapes; full Work records remain separate. */
 export const WorkCliBoardRowSchema = WorkItemSchema.pick({
 	id: true,
@@ -2870,10 +2906,12 @@ export const WorkCliBoardRowSchema = WorkItemSchema.pick({
 				executorId: z.string().max(300),
 			})
 			.nullable(),
+		readiness: WorkListReadinessSchema.nullable().optional(),
 	})
 	.strict();
 export const WorkCliResolveRowSchema = WorkCliBoardRowSchema.omit({
 	activeAttempt: true,
+	readiness: true,
 });
 export const ListWorkCliProjectionInputSchema = z.strictObject({
 	view: z.enum(["board", "resolve"]),
@@ -2906,6 +2944,13 @@ export const ListWorkCliProjectionInputSchema = z.strictObject({
 		.describe(
 			"Server-side filter: keep only Work Items created or changed at or before this instant (COALESCE(updated_at, created_at)).",
 		),
+	readiness: WorkListReadinessFilterSchema.optional(),
+	includeReadiness: z
+		.boolean()
+		.optional()
+		.describe(
+			"Board view: add each accepted row's readiness and, on the first page of an accepted or readiness-filtered list, readinessCounts.",
+		),
 	limit: z.number().int().min(1).max(50).default(50),
 	offset: z.number().int().nonnegative().default(0),
 });
@@ -2920,6 +2965,7 @@ export const ListWorkCliProjectionResultSchema = z.discriminatedUnion("view", [
 		view: z.literal("board"),
 		data: z.array(WorkCliBoardRowSchema).max(50),
 		pagination: WorkCliPaginationSchema,
+		readinessCounts: WorkListReadinessCountsSchema.optional(),
 	}),
 	z.strictObject({
 		view: z.literal("resolve"),

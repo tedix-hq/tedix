@@ -41,6 +41,8 @@ export type WorkHomeSearch = {
 	/** All work and Done: keep one status or one executor. */
 	status?: WorkItem["disposition"];
 	executor?: WorkExecutor;
+	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
+	readiness?: "ready" | "not_ready";
 };
 
 const uuid =
@@ -76,6 +78,7 @@ export function workHomeSearch(
 		executor: WorkExecutorSchema.safeParse(search.executor).success
 			? (search.executor as WorkExecutor)
 			: undefined,
+		readiness: oneOf(["ready", "not_ready"] as const, search.readiness),
 	};
 	return Object.fromEntries(
 		Object.entries(values).filter(([, value]) => value !== undefined),

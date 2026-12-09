@@ -180,6 +180,8 @@ export interface WorkOptions {
 	changedSince?: string;
 	/** `list`: keep items created or changed at or before this instant. */
 	changedUntil?: string;
+	/** `list`: keep accepted Work that readiness says is ready, or not ready. */
+	readiness?: string;
 	/** `events`: page cursor — the nextSequence value of a previous page. */
 	cursor?: string;
 }
@@ -300,8 +302,10 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
 
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
-                [--changed-since <iso>] [--changed-until <iso>]
+                [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
            · find <query> · get <id> · context <id>
+           Each accepted row shows its readiness, the same check runners use: ready, or why it
+           cannot start yet. --disposition accepted also counts ready and not-ready Work.
 Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]
        The organization's incident rules that apply to what this Work changed; apply each
        check while verifying your result. Reads changes from Git in --changes-from or here.

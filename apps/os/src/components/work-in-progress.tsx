@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type {
 	WorkMap,
 	WorkMapActor,
@@ -34,6 +34,7 @@ import {
 } from "@/components/work-surface-primitives";
 import {
 	userProfileQueryOptions,
+	workItemsReadinessQueryOptions,
 	workMapQueryOptions,
 } from "@/lib/os-query-options";
 import { relativeTime } from "@/lib/time";
@@ -43,8 +44,25 @@ import { WorkRoleApp } from "./work-role-app";
 export const STALLED_AFTER_HOURS = 12;
 /** In progress is a glance surface: refresh while it is open. */
 const REFRESH_MS = 15_000;
+/** Readiness reads every queued task, so it refreshes less often. */
+const READINESS_REFRESH_MS = 60_000;
 
-export type InProgressGroup = "working" | "waiting" | "queued" | "stuck";
+export type InProgressGroup =
+	| "working"
+	| "waiting"
+	| "ready"
+	| "queued"
+	| "stuck";
+
+/**
+ * Whether queued Work can start, from the readiness check runners make. A
+ * null reason means the check could not be read; a missing entry, that it is
+ * still loading.
+ */
+export type QueuedReadiness = ReadonlyMap<
+	string,
+	{ ready: boolean; reason: string | null }
+>;
 
 export type InProgressRow = {
 	id: string;
@@ -80,9 +98,17 @@ const GROUPS: readonly {
 		badge: "warning",
 	},
 	{
+		id: "ready",
+		title: "Ready to start",
+		description:
+			"Accepted work that passes the readiness check runners make, waiting for an agent.",
+		badge: "info",
+	},
+	{
 		id: "queued",
-		title: "Queued",
-		description: "Accepted work that has not started yet, and why.",
+		title: "Cannot start yet",
+		description:
+			"Accepted work that has not started, with the reason readiness gives.",
 		badge: "secondary",
 	},
 	{
@@ -122,6 +148,7 @@ function queuedReason(item: WorkMapItem, blocked: WorkMapSignal | undefined) {
 export function inProgressRows(
 	map: Pick<WorkMap, "items">,
 	viewerId: string | undefined,
+	readiness?: QueuedReadiness,
 ): InProgressRow[] {
 	return map.items
 		.filter((item) => item.disposition === "accepted")
@@ -166,24 +193,33 @@ export function inProgressRows(
 					actor: null,
 				};
 			const blocked = item.signals.find((signal) => signal.kind === "blocked");
+			const check = readiness?.get(item.id);
+			// Only Work readiness passes counts as ready to start.
 			return {
 				...base,
-				group: "queued",
-				reason: queuedReason(item, blocked),
+				group: check?.ready ? "ready" : "queued",
+				reason: check?.ready
+					? queuedReason(item, undefined)
+					: (check?.reason ??
+						(readiness && !check
+							? "Checking whether it can start."
+							: queuedReason(item, blocked))),
 				since: item.lastEventAt,
 				actor: blocked?.actor ?? null,
 			};
 		});
 }
 
-/** "6 agents working · 11 tasks in progress · 9 need you" */
+/** "6 agents working · 2 ready to start · 11 tasks in progress · 9 need you" */
 export function inProgressHeadline(
 	rows: readonly InProgressRow[],
 	needsYou: number | null,
 ): string {
 	const working = rows.filter((row) => row.group === "working").length;
+	const ready = rows.filter((row) => row.group === "ready").length;
 	const parts = [
 		`${working} ${working === 1 ? "agent" : "agents"} working`,
+		`${ready} ready to start`,
 		`${rows.length} ${rows.length === 1 ? "task" : "tasks"} in progress`,
 	];
 	if (needsYou !== null) parts.push(`${needsYou} need you`);
@@ -197,8 +233,39 @@ export function useInProgress() {
 		refetchIntervalInBackground: false,
 	});
 	const viewer = useQuery(userProfileQueryOptions());
-	const rows = query.data
+	const queuedIds = query.data
 		? inProgressRows(query.data, viewer.data?.id)
+				.filter((row) => row.group === "queued")
+				.map((row) => row.id)
+				.sort()
+		: [];
+	const chunks: string[][] = [];
+	for (let start = 0; start < queuedIds.length; start += 50)
+		chunks.push(queuedIds.slice(start, start + 50));
+	const checks = useQueries({
+		queries: chunks.map((ids) => ({
+			...workItemsReadinessQueryOptions(ids),
+			refetchInterval: READINESS_REFRESH_MS,
+			refetchIntervalInBackground: false,
+		})),
+	});
+	// A failed check falls back to the Work map's own reason, never to "ready".
+	const readiness = new Map<
+		string,
+		{ ready: boolean; reason: string | null }
+	>();
+	checks.forEach((check, index) => {
+		if (!check.data && !check.isError) return;
+		for (const id of chunks[index] ?? [])
+			readiness.set(id, { ready: false, reason: null });
+		for (const { workItem, readiness: value } of check.data?.data ?? [])
+			readiness.set(workItem.id, {
+				ready: value.ready,
+				reason: value.ready ? null : (value.reasons[0]?.detail ?? null),
+			});
+	});
+	const rows = query.data
+		? inProgressRows(query.data, viewer.data?.id, readiness)
 		: undefined;
 	return { query, rows };
 }

@@ -290,7 +290,9 @@ Runners take accepted work assigned to them, most important first:
 3. Then the oldest.
 
 Anything that cannot start says why: `tedix work readiness <id>` lists what is
-in the way.
+in the way. `tedix work list --disposition accepted` shows the same result for
+each item and counts how many are ready; `--readiness ready` lists only those.
+Work → In progress and Work → Planned use the same check.
 
 If you are an agent working by hand instead of through a runner:
 
