@@ -21,6 +21,7 @@ import {
 import { workItems, workItemComments } from "../schema/work-items";
 import { workCases, workCaseItems } from "../schema/work-factory";
 import { workDue } from "../schema/work-due";
+import { claimWorkDue, WORK_DUE_CLAIM_LIMIT } from "../queries/work-due";
 import { memoryFacts } from "../schema/memory-graph";
 import { organizationMembers } from "../schema/organization-members";
 import { hasProjectWorkItemReference } from "../queries/work-items/project-access";
@@ -488,6 +489,34 @@ INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('project','org','TES
 					.from(comments)
 					.where(likeText(db, comments.body, "QUOTE%")),
 			).toHaveLength(1);
+		});
+		it("lets due timer kinds take turns so one kind's backlog cannot starve another", async () => {
+			const due = coreTable(db, workDue);
+			await db.delete(due);
+			for (let index = 0; index < WORK_DUE_CLAIM_LIMIT + 10; index++)
+				await db.insert(due).values({
+					orgId: "org",
+					kind: "interaction-review-dispatch",
+					objectId: `review-${index}`,
+					dueAt: "2026-12-09T18:00:00.000Z",
+				});
+			await db.insert(due).values({
+				orgId: "org",
+				kind: "delegated-run-deadline-sweep",
+				objectId: "home-run",
+				dueAt: "2026-12-09T18:30:18.000Z",
+			});
+			const claimed = await claimWorkDue(
+				db,
+				"2026-12-09T18:32:11.000Z",
+				"2026-12-09T18:37:11.000Z",
+			);
+			expect(
+				claimed.filter((row) => row.kind === "delegated-run-deadline-sweep"),
+			).toHaveLength(1);
+			expect(
+				claimed.filter((row) => row.kind === "interaction-review-dispatch"),
+			).toHaveLength(WORK_DUE_CLAIM_LIMIT - 1);
 		});
 	});
 
