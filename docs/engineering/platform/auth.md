@@ -149,6 +149,16 @@ Coding agents open an immutable Agent-Session at the MCP gateway's no-store
   Existing Descope session clients remain valid until expiry or revocation;
   the reaper drains them. Local session and federated credentials are expired
   locally, never passed to Descope's client deletion API.
+- The API Worker variable `EXTERNAL_AGENT_TOKEN_EXCHANGE` is the canary switch
+  (`apps/api/src/services/external-agent-token-exchange-canary.ts`). Unset or
+  `on`, every session exchanges. `off`, every session uses the leased provider
+  path: one Descope client per session and resource, minted or refreshed only
+  under the issuance lease, reused by the reuse selector while Descope verifies
+  it, and drained by the reaper. A comma-separated list of `organizationId` or
+  `organizationId/principalId` entries exchanges for that cohort only; any
+  other value falls back to the leased path. Each issuance logs
+  `external_agent_mcp_issuance_path` with its path, so a canary window can
+  compare issuance volume with `createDescopeMcpServerClient` phases.
 - The CLI caches the session token until near expiry, bound to workspace,
   principal, session, gateway, key, and scopes. A timeout keeps the session;
   retry with it rather than creating a new identity.
@@ -516,14 +526,14 @@ even after successful refresh-token revocation; see
 
 ### Rotations
 
-| Credential               | Rotates                                              | Failure and recovery                                                                                       |
-| ------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| CLI refresh token        | Every renewal (Descope)                              | Reusing a superseded token invalidates the family (`E064006`); the CLI marks it and `tedix login` recovers |
-| Tedi access key          | Daily cron, keys older than 60 days                  | Old key deactivated only after runtime refresh; 90-day expiry still applies                                |
-| Tedi AIH client secret   | When a scope change deletes and recreates the client | The caller must re-persist the new credentials in `tedi_secrets`                                           |
-| Organization API key     | On demand, step-up required                          | Old hash stays valid for 24 hours                                                                          |
-| External-agent MCP token | Each issuance; the Descope client is reused          | Busy lease returns 409 and the CLI retries                                                                 |
-| Browser product session  | `apps/session-broker`, the only refresh owner        | See [Browser sessions](#browser-sessions)                                                                  |
+| Credential               | Rotates                                               | Failure and recovery                                                                                       |
+| ------------------------ | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| CLI refresh token        | Every renewal (Descope)                               | Reusing a superseded token invalidates the family (`E064006`); the CLI marks it and `tedix login` recovers |
+| Tedi access key          | Daily cron, keys older than 60 days                   | Old key deactivated only after runtime refresh; 90-day expiry still applies                                |
+| Tedi AIH client secret   | When a scope change deletes and recreates the client  | The caller must re-persist the new credentials in `tedi_secrets`                                           |
+| Organization API key     | On demand, step-up required                           | Old hash stays valid for 24 hours                                                                          |
+| External-agent MCP token | Each issuance; a leased-path Descope client is reused | Leased path: a busy lease returns 409 and the CLI retries                                                  |
+| Browser product session  | `apps/session-broker`, the only refresh owner         | See [Browser sessions](#browser-sessions)                                                                  |
 
 ## Security properties
 

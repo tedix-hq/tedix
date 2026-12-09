@@ -3,9 +3,11 @@ import { isLocalExternalAgentCredential } from "@tedix/auth/external-agent-crede
 /**
  * External-agent MCP client reaper.
  *
- * Older external-agent sessions registered a Descope MCP client per session.
- * New sessions use internal tokens; this job drains the legacy client rows
- * and expires local token rows without deleting a provider client.
+ * Sessions on the leased provider path (the token-exchange canary's
+ * fallback, and sessions from before the exchange) register a Descope MCP
+ * client per session. Exchanged sessions use internal tokens; this job drains
+ * the provider client rows and expires local token rows without deleting a
+ * provider client.
  *
  * This job deletes the Descope client of every credential row that expired or
  * was revoked without its deletion finishing. It only deletes clients a

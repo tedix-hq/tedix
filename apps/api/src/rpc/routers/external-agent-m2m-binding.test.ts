@@ -4,7 +4,9 @@ import {
 	createDescopeMcpServerClient,
 	deleteDescopeMcpServerClient,
 	exchangeAihClientCredentials,
+	getDescopeMcpServerClientSecret,
 	loadDescopeMcpServer,
+	searchDescopeMcpServerClients,
 } from "@tedix/auth/aih-client";
 import { validateToken } from "@tedix/auth/jwt";
 import { verifyExchangedToken } from "@tedix/auth/token-exchange";
@@ -36,6 +38,8 @@ vi.mock("@tedix/auth/aih-client", async (load) => ({
 	createDescopeMcpServerClient: vi.fn(),
 	deleteDescopeMcpServerClient: vi.fn(),
 	exchangeAihClientCredentials: vi.fn(),
+	getDescopeMcpServerClientSecret: vi.fn(),
+	searchDescopeMcpServerClients: vi.fn(),
 }));
 vi.mock("@tedix/auth/jwt", async (load) => ({
 	...(await load<typeof import("@tedix/auth/jwt")>()),
@@ -68,6 +72,8 @@ beforeEach(async () => {
 	vi.mocked(createDescopeMcpServerClient).mockReset();
 	vi.mocked(deleteDescopeMcpServerClient).mockReset();
 	vi.mocked(exchangeAihClientCredentials).mockReset();
+	vi.mocked(getDescopeMcpServerClientSecret).mockReset();
+	vi.mocked(searchDescopeMcpServerClients).mockReset();
 	vi.mocked(validateToken).mockReset();
 	sqlite = new DatabaseSync(":memory:");
 	sqlite.exec("PRAGMA foreign_keys=OFF");
@@ -119,6 +125,7 @@ function context(
 				type: "service-binding";
 				path: "authorizeWorkloadSession" | "issueMcpCredential";
 		  },
+	env: CloudflareEnv = ENV,
 ): BaseContext {
 	const ctx = {
 		authType: auth.type,
@@ -130,7 +137,7 @@ function context(
 				: undefined,
 		organizationId: ORG,
 		db,
-		env: ENV,
+		env,
 		headers: new Headers(
 			auth.type === "service-binding"
 				? {
@@ -527,5 +534,207 @@ describe("external-agent M2M binding", () => {
 				.prepare("SELECT status FROM external_agent_principals WHERE id = ?")
 				.get(created.id),
 		).not.toEqual({ status: "active" });
+	});
+});
+
+describe("session token exchange canary", () => {
+	async function openSession(
+		principalId: string,
+		externalSessionKey: string,
+		env: CloudflareEnv,
+	) {
+		const authorized = await client(
+			context({ type: "service-binding", path: "authorizeWorkloadSession" }),
+		).authorizeWorkloadSession({
+			organizationId: ORG,
+			principalId,
+			subjectToken: m2mToken({ jti: externalSessionKey }),
+			...tuple,
+			externalSessionKey,
+			scopes: ["mcp:work.read"],
+		});
+		const sessionId = authorized.session.id;
+		const issue = () => {
+			const ctx = context(
+				{ type: "service-binding", path: "issueMcpCredential" },
+				env,
+			);
+			ctx.headers.set(
+				"X-Tedix-External-Agent-Workload-Grant",
+				authorized.grantToken,
+			);
+			return client(ctx).issueMcpCredential({
+				organizationId: ORG,
+				principalId,
+				sessionId,
+				scopes: ["mcp:work.read"],
+				mcpServerUrl: RESOURCE,
+			});
+		};
+		// The MCP edge forwards the identity it verified from the bearer.
+		const gateway = (clientRecordId: string) => {
+			const ctx = context({
+				type: "service-binding",
+				path: "issueMcpCredential",
+			});
+			ctx.headers = new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Caller-Type": "mcp-edge-external-agent",
+				"X-Tedix-External-Agent-Principal-Id": principalId,
+				"X-Tedix-External-Agent-Session-Id": sessionId,
+				"X-Tedix-External-Agent-Client-Record-Id": clientRecordId,
+				"X-Tedix-Org-Id": ORG,
+			});
+			ctx.url = new URL(
+				"https://api/rpc/externalAgentIdentity/revokeMcpCredential",
+			);
+			return client(ctx);
+		};
+		return { sessionId, issue, gateway };
+	}
+
+	it("keeps sessions outside the cohort on the leased provider path: one client per session, reused, fenced by the lease", async () => {
+		const created = await bootstrapM2m();
+		const env = {
+			...ENV,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: "00000000-0000-4000-8000-0000000000ff",
+		} as CloudflareEnv;
+		vi.mocked(createDescopeMcpServerClient).mockResolvedValueOnce({
+			id: "session-record",
+			clientId: "session-client",
+			clientSecret: "session-secret",
+		});
+		vi.mocked(exchangeAihClientCredentials).mockResolvedValue({
+			accessToken: "provider-token",
+			expiresIn: 300,
+		});
+		const session = await openSession(created.id, "codex:leased", env);
+		const first = await session.issue();
+		expect(first).toMatchObject({
+			accessToken: "provider-token",
+			clientRecordId: "session-record",
+		});
+		const identityTags = [
+			"external-agent",
+			`external-agent-org:${ORG}`,
+			`external-agent-principal:${created.id}`,
+			`external-agent-session:${session.sessionId}`,
+		];
+		expect(createDescopeMcpServerClient).toHaveBeenLastCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				scopes: ["mcp:work.read"],
+				tags: identityTags,
+			}),
+		);
+
+		vi.mocked(searchDescopeMcpServerClients).mockResolvedValue([
+			{
+				id: "session-record",
+				clientId: "session-client",
+				status: "verified",
+				scopes: ["mcp:work.read"],
+				tags: identityTags,
+			},
+		] as never);
+		vi.mocked(getDescopeMcpServerClientSecret).mockResolvedValue(
+			"session-secret",
+		);
+		const second = await session.issue();
+		expect(second.clientRecordId).toBe("session-record");
+		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2); // Binding plus one session client.
+		expect(
+			sqlite
+				.prepare(
+					"SELECT client_record_id, client_id FROM external_agent_mcp_credentials WHERE session_id = ?",
+				)
+				.all(session.sessionId),
+		).toEqual([
+			{ client_record_id: "session-record", client_id: "session-client" },
+		]);
+		expect(
+			sqlite
+				.prepare("SELECT count(*) AS n FROM external_agent_mcp_issuance_leases")
+				.get(),
+		).toEqual({ n: 0 });
+
+		// A live lease held by another issuer refuses without minting a client.
+		const now = new Date().toISOString();
+		sqlite
+			.prepare(
+				"INSERT INTO external_agent_mcp_issuance_leases (id, organization_id, principal_id, session_id, mcp_server_id, owner_token, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'resource', 'other-issuer', ?, ?, ?)",
+			)
+			.run(
+				"held-lease",
+				ORG,
+				created.id,
+				session.sessionId,
+				new Date(Date.now() + 60_000).toISOString(),
+				now,
+				now,
+			);
+		await expect(session.issue()).rejects.toMatchObject({ code: "CONFLICT" });
+		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(2);
+	});
+
+	it("exchanges for the cohort without a provider client, attributes each session, and refuses a revoked bearer while another session's survives", async () => {
+		const created = await bootstrapM2m();
+		const env = {
+			...ENV,
+			EXTERNAL_AGENT_TOKEN_EXCHANGE: `00000000-0000-4000-8000-0000000000ff, ${ORG}/${created.id}`,
+		} as CloudflareEnv;
+		const a = await openSession(created.id, "codex:canary-a", env);
+		const b = await openSession(created.id, "codex:canary-b", env);
+		const issuedA = await a.issue();
+		const issuedB = await b.issue();
+		expect(createDescopeMcpServerClient).toHaveBeenCalledTimes(1); // Principal enrollment only.
+		expect(exchangeAihClientCredentials).not.toHaveBeenCalled();
+		const claims = await verifyExchangedToken(issuedA.accessToken, {
+			secret: ENV.PLATFORM_SERVICE_TOKEN,
+			audience: RESOURCE,
+		});
+		expect(claims.sub).toBe(`external-agent-session:${a.sessionId}`);
+		expect(claims.act).toEqual({ sub: `external-agent:${created.id}` });
+		const attribution = sqlite.prepare(
+			"SELECT principal_id, client_record_id, scopes FROM external_agent_mcp_credentials WHERE session_id = ?",
+		);
+		for (const [session, issued] of [
+			[a, issuedA],
+			[b, issuedB],
+		] as const)
+			expect(attribution.all(session.sessionId)).toEqual([
+				{
+					principal_id: created.id,
+					client_record_id: issued.clientRecordId,
+					scopes: JSON.stringify(["mcp:work.read"]),
+				},
+			]);
+
+		await a.gateway(issuedA.clientRecordId).revokeMcpCredential({
+			organizationId: ORG,
+			principalId: created.id,
+			sessionId: a.sessionId,
+			clientRecordId: issuedA.clientRecordId,
+		});
+		expect(deleteDescopeMcpServerClient).not.toHaveBeenCalled();
+		// The signature still verifies; the live revocation row refuses the replay.
+		await expect(
+			a.gateway(issuedA.clientRecordId).resolveSessionAuth({
+				organizationId: ORG,
+				principalId: created.id,
+				sessionId: a.sessionId,
+				clientRecordId: issuedA.clientRecordId,
+			}),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+		const survivor = await b
+			.gateway(issuedB.clientRecordId)
+			.resolveSessionAuth({
+				organizationId: ORG,
+				principalId: created.id,
+				sessionId: b.sessionId,
+				clientRecordId: issuedB.clientRecordId,
+			});
+		expect(survivor.session.id).toBe(b.sessionId);
+		expect(survivor.credentialScopes).toEqual(["mcp:work.read"]);
 	});
 });
