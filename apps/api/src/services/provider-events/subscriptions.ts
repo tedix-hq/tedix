@@ -593,14 +593,15 @@ export async function dispatchProviderEventDeliveries(context: BaseContext) {
 					resourceAccessEnvelope: authorization.resourceAccessEnvelope,
 				});
 			} else {
-				const { cognitiveRuntimeContractRouter } =
-					await import("../../rpc/routers/cognitive-runtime");
-				const client = createRouterClient(cognitiveRuntimeContractRouter, {
-					context: dispatchContext,
-				});
-				await client.emitAutomationEvent({
-					event: reconciliationEvent(row, delivery.id, delivery.payload),
-				});
+				// The credential check above proved the tedi owns this skill in this
+				// organization, so the event goes straight to the queue like other
+				// internal producers. The emit procedure wants a tedis:update
+				// delegation the internal service principal does not carry.
+				if (!context.env.AUTOMATION_EVENTS)
+					throw new Error("Automation queue binding is not configured");
+				await context.env.AUTOMATION_EVENTS.send(
+					reconciliationEvent(row, delivery.id, delivery.payload),
+				);
 			}
 			if (
 				await settleProviderEventDelivery(

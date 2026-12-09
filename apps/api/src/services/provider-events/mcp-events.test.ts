@@ -165,12 +165,6 @@ vi.mock("./credentials", () => ({
 vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
 }));
-vi.mock("../../rpc/routers/cognitive-runtime", () => ({
-	cognitiveRuntimeContractRouter: {},
-}));
-vi.mock("@orpc/server", () => ({
-	createRouterClient: () => ({ emitAutomationEvent: mocks.emit }),
-}));
 import {
 	ingestProviderEvent,
 	mcpEventsAdapter,
@@ -186,7 +180,10 @@ import { callbackTokenHash } from "./types";
 
 const APP = "22222222-2222-4222-8222-222222222222";
 const SUB = "33333333-3333-4333-8333-333333333333";
-const context = { db: {}, env: {} } as BaseContext;
+const context = {
+	db: {},
+	env: { AUTOMATION_EVENTS: { send: mocks.emit } },
+} as unknown as BaseContext;
 let row: Subscription;
 function subscription(patch: Partial<Subscription> = {}): Subscription {
 	return {
@@ -354,7 +351,7 @@ describe("mcp_events poll → wake", () => {
 		});
 
 		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		const emitted = mocks.emit.mock.calls[0]![0].event;
+		const emitted = mocks.emit.mock.calls[0]![0];
 		expect(emitted).toMatchObject({
 			kind: "skill_workflow",
 			organizationId: "org-a",

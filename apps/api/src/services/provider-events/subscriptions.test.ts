@@ -50,15 +50,11 @@ vi.mock("../personal-resource-delegation-authority", () => ({
 vi.mock("../../rpc/routers/cognitive-skill-runs/run-start", () => ({
 	skillsRunWorkflow: {},
 }));
-vi.mock("../../rpc/routers/cognitive-runtime", () => ({
-	cognitiveRuntimeContractRouter: {},
-}));
 vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 	buildInternalServiceBindingContext: (base: unknown) => base,
 }));
 vi.mock("@orpc/server", () => ({
 	createRouterClient: () => ({
-		emitAutomationEvent: mocks.emit,
 		runWorkflow: mocks.run,
 	}),
 }));
@@ -73,7 +69,10 @@ import {
 	recordSubscriptionFailure,
 } from "./subscriptions";
 const id = "11111111-1111-4111-8111-111111111111";
-const context = { db: {}, env: { API_URL: "https://api.test" } } as BaseContext;
+const context = {
+	db: {},
+	env: { API_URL: "https://api.test", AUTOMATION_EVENTS: { send: mocks.emit } },
+} as unknown as BaseContext;
 let row: Subscription;
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -310,12 +309,13 @@ describe("durable dispatch authority and retries", () => {
 				organizationId: row.organizationId,
 			}),
 		);
-		expect(mocks.emit).toHaveBeenCalledWith({
-			event: reconciliationEvent(row, "delivery"),
+		expect(mocks.emit).toHaveBeenCalledWith(
+			reconciliationEvent(row, "delivery"),
+		);
+		expect(mocks.emit.mock.calls[0][0].params.providerEvent).toMatchObject({
+			resourceKey: "selected",
+			skillRevision: 3,
 		});
-		expect(
-			mocks.emit.mock.calls[0][0].event.params.providerEvent,
-		).toMatchObject({ resourceKey: "selected", skillRevision: 3 });
 		expect(mocks.settle).toHaveBeenCalledWith(
 			{},
 			"delivery",
@@ -346,8 +346,8 @@ describe("durable dispatch authority and retries", () => {
 		}
 		mocks.emit.mockResolvedValue({ queued: true });
 		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		expect(mocks.emit.mock.calls[0][0].event.idempotencyKey).toBe(
-			mocks.emit.mock.calls[1][0].event.idempotencyKey,
+		expect(mocks.emit.mock.calls[0][0].idempotencyKey).toBe(
+			mocks.emit.mock.calls[1][0].idempotencyKey,
 		);
 	});
 	it("retries a delivery whose subscription lookup fails without stopping the batch", async () => {
