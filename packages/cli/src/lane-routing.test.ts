@@ -2004,3 +2004,69 @@ it("uses the exact tier and effort chosen for unlabeled multi-provider Work", ()
 		"No eligible local executor",
 	);
 });
+
+it("runs Work pinned to a local model only on a machine serving it", () => {
+	const policy = routingPolicySchema.parse({
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		budgetFiles: {},
+		rules: [
+			{
+				name: "tiered",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						tier: "general",
+						model: "opencode/azure/a",
+					},
+				],
+			},
+		],
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "mac",
+				capabilities: [],
+				providers: [
+					{ id: "opencode", available: true, headroom: () => undefined },
+				],
+			},
+		},
+	};
+	const work = {
+		executor: "thread-host",
+		id: "work-1",
+		required: { executor: "thread-host", model: "lmstudio/smollm2" },
+	};
+	const servers = (enabled: boolean, models: string[]) => ({
+		localModels: new Map([["opencode/lmstudio", { enabled, models }]]),
+	});
+	expect(
+		routeLocalWork(work, policy, probes, {}, 0, servers(true, ["smollm2"])),
+	).toMatchObject({
+		executor: "thread-host",
+		model: "opencode/lmstudio/smollm2",
+	});
+	for (const [enabled, models, reason] of [
+		[true, [], "smollm2 is not running on this machine"],
+		[false, ["smollm2"], "switched off for the organization"],
+	] as const) {
+		const route = () =>
+			routeLocalWork(
+				work,
+				policy,
+				probes,
+				{},
+				0,
+				servers(enabled, [...models]),
+			);
+		expect(route).toThrow(LocalExecutorCapacityError);
+		expect(route).toThrow(reason);
+	}
+});

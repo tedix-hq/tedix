@@ -1586,6 +1586,68 @@ export function threadHostRouteProvider(model: string | undefined) {
 	return threadHostProviderKey(selected.provider, selected.model);
 }
 
+/**
+ * Model servers that run on one machine, by provider key ("opencode/lmstudio"):
+ * whether the organization switched each on, and the models it is serving on
+ * this machine now (none when it is not running here).
+ */
+export type LocalModelServers = ReadonlyMap<
+	string,
+	{ enabled: boolean; models: readonly string[] }
+>;
+
+/**
+ * Why this machine cannot run a route on a local model server, or undefined
+ * when it can or the route uses none. A hosted OpenCode model
+ * ("opencode/lmstudio/qwen3") and a direct OpenCode model ("lmstudio/qwen3")
+ * both name the server as their namespace.
+ */
+export function localModelGap(
+	executor: string,
+	model: string | undefined,
+	servers: LocalModelServers | undefined,
+): string | undefined {
+	if (!servers?.size || !model) return undefined;
+	const traits = agentTraits(executor);
+	const instance = traits.hostedMultiProvider
+		? model.slice(0, Math.max(0, model.indexOf("/")))
+		: traits.providerFromModelPrefix
+			? executor
+			: "";
+	const rest = traits.hostedMultiProvider
+		? model.slice(instance.length + 1)
+		: model;
+	const slash = rest.indexOf("/");
+	if (!instance || slash <= 0) return undefined;
+	const key = `${instance}/${rest.slice(0, slash)}`;
+	const server = servers.get(key);
+	if (!server) return undefined;
+	if (!server.enabled)
+		return `${key}: this local model server is switched off for the organization`;
+	const id = rest.slice(slash + 1);
+	return server.models.includes(id)
+		? undefined
+		: `${key}: ${id} is not running on this machine`;
+}
+
+/**
+ * The thread-host model for a pin naming a local model server's model, with
+ * or without its OpenCode instance ("lmstudio/qwen3" is
+ * "opencode/lmstudio/qwen3"), or undefined for any other model.
+ */
+function pinnedLocalModel(
+	model: string,
+	servers: LocalModelServers | undefined,
+): string | undefined {
+	for (const key of servers?.keys() ?? []) {
+		if (model.startsWith(`${key}/`)) return model;
+		const slash = key.indexOf("/");
+		if (model.startsWith(`${key.slice(slash + 1)}/`))
+			return `${key.slice(0, slash)}/${model}`;
+	}
+	return undefined;
+}
+
 function routeMatchesModel(
 	route: RoutingPolicy["rules"][number]["routes"][number],
 	model: string,
@@ -1662,6 +1724,8 @@ export function routeLocalWork(
 		};
 		/** `all` draws routes from every rule instead of the matching one. */
 		offer?: "rules" | "all";
+		/** A route on one of these servers runs only where it serves the model. */
+		localModels?: LocalModelServers;
 	},
 ) {
 	const rule =
@@ -1684,9 +1748,30 @@ export function routeLocalWork(
 				)
 			: 0,
 	);
+	// Tiered policies treat local model pins as preferences unless Work is kept.
+	const modelPins = (policy.workModels ?? []).filter(
+		(pin) => pin.workItemId === work.id,
+	);
+	const hardRoute = !!work.required || !!work.keepsTool;
+	const pins = work.required
+		? [work.required]
+		: tiered && !hardRoute
+			? []
+			: modelPins;
+	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	const assigned = rule.routes.filter(
 		(route) => route.executor === executorKind,
 	);
+	// The menu lists no local model server's models; a pin to one is its route.
+	for (const pin of pins) {
+		const model =
+			pin.executor === executorKind &&
+			agentTraits(executorKind).hostedMultiProvider
+				? pinnedLocalModel(pin.model, options?.localModels)
+				: undefined;
+		if (model && !assigned.some((route) => routeMatchesModel(route, pin.model)))
+			assigned.push({ executor: executorSchema.parse(executorKind), model });
+	}
 	const fallback = policy.rules
 		.flatMap((row) => row.routes)
 		.find((route) => route.executor === executorKind);
@@ -1703,17 +1788,6 @@ export function routeLocalWork(
 		throw new Error(
 			`No routes configured for ${rule.name}; set an organization runner policy or pass --routing-config for a machine override`,
 		);
-	// Tiered policies treat local model pins as preferences unless Work is kept.
-	const modelPins = (policy.workModels ?? []).filter(
-		(pin) => pin.workItemId === work.id,
-	);
-	const hardRoute = !!work.required || !!work.keepsTool;
-	const pins = work.required
-		? [work.required]
-		: tiered && !hardRoute
-			? []
-			: modelPins;
-	const pinnedExecutors = [...new Set(pins.map((pin) => pin.executor))];
 	const modelChoice =
 		pins.length || executorKind === "any-local"
 			? undefined
@@ -1841,6 +1915,13 @@ export function routeLocalWork(
 			preflightPaused = true;
 			if (isPrimary) stayOnTool = true;
 			rejected.push(`${route.executor}: ${modelFailure}`);
+			return;
+		}
+		// Another machine may serve this local model; this one leaves it there.
+		const localGap = localModelGap(route.executor, model, options?.localModels);
+		if (localGap) {
+			capacityPaused = true;
+			rejected.push(localGap);
 			return;
 		}
 		if (!probe?.available) {

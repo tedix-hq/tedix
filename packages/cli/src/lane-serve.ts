@@ -153,6 +153,7 @@ import {
 	parseRoutingPolicy,
 	readRoutingPolicy,
 	routeLocalWork,
+	type LocalModelServers,
 	withDiscoveredDirectRoutes,
 	withDiscoveredThreadHostRoutes,
 	type NativeModelCatalog,
@@ -228,7 +229,10 @@ import {
 	isDevinSessionBusy,
 } from "./devin-lane-thread";
 import { opencodeModelCatalog } from "./opencode-config";
-import { discoverLocalModelServers } from "./local-model-servers";
+import {
+	configuredLocalServers,
+	discoverLocalModelServers,
+} from "./local-model-servers";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import {
@@ -8243,6 +8247,7 @@ export class LaneDispatcher {
 				attemptSamples: (executor, model) =>
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				creditDailySpendUsd: this.creditDailySpendUsd,
+				localModels: this.localModelRoutes(),
 				providerPicks: load["thread-host"]?.providerPicks,
 				providerRecent: (executor, provider) =>
 					load[executor]?.providerRecent?.[provider],
@@ -8434,6 +8439,31 @@ export class LaneDispatcher {
 				this.recordProviderAllowances();
 			})
 			.catch(() => {});
+	}
+	/**
+	 * Every model server this machine probes or the organization lists as
+	 * local, whether the organization switched it on, and the models it is
+	 * serving here now. Routing leaves a local model to the machine serving it.
+	 */
+	private localModelRoutes(): LocalModelServers {
+		const providers = effectiveProviders(this.organizationPolicy?.policy);
+		const keys = new Set([
+			...configuredLocalServers(process.env).map(({ id }) => `opencode/${id}`),
+			...Object.entries(providers)
+				.filter(([, provider]) => provider.kind === "local")
+				.map(([id]) => id),
+		]);
+		return new Map(
+			[...keys].map((key) => [
+				key,
+				{
+					enabled: providers[key]?.enabled === true,
+					models: (
+						this.localModelServers.find(({ id }) => id === key)?.models ?? []
+					).map(({ id }) => id),
+				},
+			]),
+		);
 	}
 
 	private reportProviderAllowances() {
