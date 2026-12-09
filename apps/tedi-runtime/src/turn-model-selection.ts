@@ -117,7 +117,7 @@ export function selectChatModelForTurn(
 		? CLOUDFLARE_AUTO_MODEL_REF
 		: useWorkersAI
 			? `workers-ai/${workersAiId}`
-			: overrideRef?.startsWith("aws-bedrock/")
+			: overrideRef && /^(?:aws-bedrock|anthropic|openai)\//.test(overrideRef)
 				? overrideRef
 				: `azure-openai/${deployment}`;
 	const route = resolveModelRoute(env, primaryRef);
@@ -135,8 +135,10 @@ export function selectChatModelForTurn(
 			} as const)
 		: useWorkersAI
 			? ({ provider: "workers-ai", model: workersAiId } as const)
-			: route.apiType === "aws-bedrock"
-				? ({ provider: "aws-bedrock", model: route.modelId } as const)
+			: route.apiType === "aws-bedrock" ||
+				  route.apiType === "anthropic" ||
+				  route.apiType === "openai"
+				? ({ provider: route.apiType, model: route.modelId } as const)
 				: ({ provider: "azure-openai", model: deployment } as const);
 	if (
 		!fallback ||

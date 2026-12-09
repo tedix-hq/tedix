@@ -31,6 +31,7 @@ import {
 	bedrockExecutionRegion,
 	normalizeBedrockModel,
 	readProviderExecutionIdentity,
+	VENDOR_KEY_ORIGINS,
 } from "@tedix/api-contract/schemas/provider-execution";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbClient } from "@tedix/db/client";
@@ -52,6 +53,7 @@ import { listVoiceProviderUsageByGatewayLogIds } from "@tedix/db/queries/billing
 import { getBillingReservationTokenEstimates } from "@tedix/db/queries/billing/reservations";
 import { estimateProviderUnitCostMicros } from "@tedix/db/utils/provider-pricing";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
+import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import type { FleetAuthorityEnv } from "../lib/fleet-authority";
 import { callCostAnalyticsEvent } from "@tedix/api-contract/schemas/call-cost-analytics";
 import { emitCallCostDataPoints } from "../lib/analytics-engine-call-costs";
@@ -132,14 +134,15 @@ function normalizeGatewayTokenUsage(row: AiGatewayLogRow) {
 		typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 			? value
 			: null;
-	const bedrock = row.provider === "aws-bedrock";
+	// Bedrock, Anthropic and OpenAI omit unused cache counters.
+	const bedrock = ["aws-bedrock", "anthropic", "openai"].includes(row.provider);
 	return {
 		inputTokens: count(row.usage_metadata?.input_tokens ?? row.tokens_in),
 		outputTokens: count(row.usage_metadata?.output_tokens ?? row.tokens_out),
 		cacheReadTokens: count(
 			row.usage_metadata?.input_cached_tokens ?? (bedrock ? 0 : null),
 		),
-		// Workers AI cannot write to the prompt cache. Bedrock omits unused cache counters.
+		// Workers AI cannot write to the prompt cache.
 		cacheWriteTokens: count(
 			row.provider === "workers-ai" || bedrock
 				? (row.usage_metadata?.input_cache_creation_tokens ?? 0)
@@ -950,6 +953,49 @@ async function ingestGateway(
 					},
 					pricing!.usage,
 				);
+			// An organization's own Anthropic, OpenAI or Azure key has no governed
+			// rate: price it from models.dev (Azure lists OpenAI's prices), else
+			// take the Gateway's own estimate of the call.
+			if (
+				identity &&
+				usagePrice?.reason === "missing_rate" &&
+				execution?.settlementMode === "external" &&
+				(execution.provider === "anthropic" ||
+					execution.provider === "openai" ||
+					execution.provider === "azure-openai")
+			) {
+				const estimate = await estimateModelsDevCost(
+					db,
+					{
+						providerOrigin:
+							execution.provider === "azure-openai"
+								? VENDOR_KEY_ORIGINS.openai
+								: (execution.providerOrigin ?? ""),
+						modelId: execution.requestModel,
+					},
+					pricing!.usage,
+				).catch(() => null);
+				const reported =
+					typeof row.cost === "number" &&
+					Number.isFinite(row.cost) &&
+					row.cost >= 0
+						? row.cost
+						: null;
+				if (estimate)
+					usagePrice = {
+						costUsd: estimate.costUsd,
+						costMicros: null,
+						rateVersionId: estimate.rateVersionId,
+						reason: null,
+					};
+				else if (reported !== null)
+					usagePrice = {
+						costUsd: reported,
+						costMicros: null,
+						rateVersionId: "ai-gateway-reported",
+						reason: null,
+					};
+			}
 			const priced = usagePrice
 				? { ...usagePrice, note: pricing!.note }
 				: {
@@ -1217,6 +1263,12 @@ export function matchesGatewayExecution(
 		const canonical = suffix.replace(/%3a/gi, ":");
 		return canonical === expected || canonical === `${expected}-stream`;
 	}
+	if (execution.provider === "anthropic" || execution.provider === "openai")
+		return (
+			row.model === execution.requestModel &&
+			path?.replace(/^\//, "") ===
+				(execution.provider === "anthropic" ? "v1/messages" : "responses")
+		);
 	const expected =
 		execution.apiKind === "azure-chat"
 			? `${execution.providerResource}/${execution.deployment}/chat/completions`

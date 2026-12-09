@@ -513,6 +513,27 @@ export function resolveBedrockGateway(env: BedrockEnv) {
 		: null;
 }
 
+/**
+ * Send a provider key admission handed out, in the header its vendor reads;
+ * AI Gateway then uses it instead of the gateway's stored key. A regional
+ * pool's key keeps the call out of gateway logs. An organization's own key
+ * (`ownKey`) keeps the log, which prices the call for its spend limit.
+ */
+export function applyProviderApiKey(
+	headers: Headers,
+	input: { provider: string; apiKey: string; ownKey: boolean },
+): void {
+	headers.delete("api-key");
+	headers.delete("x-api-key");
+	headers.delete("authorization");
+	if (input.provider === "anthropic") headers.set("x-api-key", input.apiKey);
+	else if (input.provider === "openai")
+		headers.set("authorization", `Bearer ${input.apiKey}`);
+	else headers.set("api-key", input.apiKey);
+	headers.set("cf-aig-collect-log", input.ownKey ? "true" : "false");
+	headers.set("cf-aig-skip-cache", "true");
+}
+
 /** Keep the admitted gateway and model while selecting its verified regional resource. */
 export function regionalAzureGatewayUrl(
 	url: string,

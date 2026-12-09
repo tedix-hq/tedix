@@ -3,6 +3,7 @@ import type {
 	ReportedProviderModel,
 	ReportedProviderStatus,
 } from "@tedix/api-contract/schemas/dispatcher-health";
+import type { ModelProviderId } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	type ApiKeyVendor,
 	type LocalExecutor,
@@ -1147,11 +1148,20 @@ export const API_KEY_VENDOR_LABELS: Record<ApiKeyVendor, string> = {
 	"workers-ai": "Cloudflare Workers AI",
 };
 
+/** The chat model providers an organization's own key serves. */
+const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
+	"aws-bedrock": ["aws-bedrock"],
+	"azure-openai": ["azure-openai"],
+	anthropic: ["anthropic"],
+	openai: ["openai"],
+};
+
 /**
  * Save an organization's own key for a vendor as its provider (one per
- * vendor), keeping its models and spend limit when the key is replaced. A
- * Bedrock key serves chat's Bedrock models; the others are kept for coding
- * until chat can route through them.
+ * vendor), keeping its models and spend limit when the key is replaced.
+ * Bedrock, Azure OpenAI, Anthropic and OpenAI keys serve chat's models of
+ * that vendor; a Workers AI key is kept for coding until chat can route
+ * through it.
  */
 export function setProviderKey(
 	policy: OrganizationRunnerPolicy,
@@ -1169,8 +1179,8 @@ export function setProviderKey(
 				? { monthlySpendLimitUsd: existing.monthlySpendLimitUsd }
 				: {}),
 			apiKey: input.apiKey,
-			...(input.apiKey.vendor === "aws-bedrock"
-				? { chatProviders: ["aws-bedrock" as const] }
+			...(KEY_CHAT_PROVIDERS[input.apiKey.vendor]
+				? { chatProviders: KEY_CHAT_PROVIDERS[input.apiKey.vendor] }
 				: {}),
 			efforts: [],
 			models: existing?.models ?? {},

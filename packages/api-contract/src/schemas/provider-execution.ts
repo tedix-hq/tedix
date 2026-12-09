@@ -98,6 +98,8 @@ export const ProviderExecutionIdentitySchema = z
 			"typesafe",
 			"tenant",
 			"local-openai",
+			"anthropic",
+			"openai",
 		]),
 		requestModel: identifier,
 		autoRouting: AutoRoutingIdentitySchema.optional(),
@@ -126,6 +128,8 @@ export const ProviderExecutionIdentitySchema = z
 			"typesafe-systemone",
 			"tenant-chat",
 			"local-openai-chat",
+			"anthropic-messages",
+			"openai-responses",
 		]),
 		providerResource: identifier
 			.nullable()
@@ -247,6 +251,19 @@ export const ProviderExecutionIdentitySchema = z
 					message:
 						"Tenant route execution requires its declared https origin and mapped model",
 				});
+		} else if (value.provider === "anthropic" || value.provider === "openai") {
+			// Only an organization's own key pays these (Settings > Providers).
+			if (
+				value.providerResource !== null ||
+				value.providerOrigin !== VENDOR_KEY_ORIGINS[value.provider] ||
+				value.deployment !== value.requestModel ||
+				value.apiKind !== VENDOR_KEY_API_KINDS[value.provider] ||
+				!["gateway-https", "gateway-binding"].includes(value.transportKind)
+			)
+				ctx.addIssue({
+					code: "custom",
+					message: `${value.provider} execution requires its gateway route and model`,
+				});
 		} else if (value.provider === "local-openai") {
 			const origin = localModelUrl(value.providerOrigin ?? undefined);
 			if (
@@ -287,6 +304,39 @@ export type ProviderExecutionIdentity = z.infer<
 	typeof ProviderExecutionIdentitySchema
 >;
 
+/** Upstream origins of the vendors only an organization's own key pays. */
+export const VENDOR_KEY_ORIGINS = {
+	anthropic: "https://api.anthropic.com",
+	openai: "https://api.openai.com",
+} as const;
+const VENDOR_KEY_API_KINDS = {
+	anthropic: "anthropic-messages",
+	openai: "openai-responses",
+} as const;
+export type VendorKeyProvider = keyof typeof VENDOR_KEY_ORIGINS;
+
+/** A chat call to Anthropic or OpenAI through Tedix's AI Gateway. */
+export function vendorKeyExecutionIdentity(input: {
+	provider: VendorKeyProvider;
+	model: string;
+	gatewayAccountId: string;
+	gatewayId: string;
+	transportKind: "binding" | "https";
+}): ProviderExecutionIdentity {
+	return ProviderExecutionIdentitySchema.parse({
+		provider: input.provider,
+		requestModel: input.model,
+		gatewayAccountId: input.gatewayAccountId,
+		gatewayId: input.gatewayId,
+		transportKind:
+			input.transportKind === "binding" ? "gateway-binding" : "gateway-https",
+		apiKind: VENDOR_KEY_API_KINDS[input.provider],
+		providerResource: null,
+		providerOrigin: VENDOR_KEY_ORIGINS[input.provider],
+		deployment: input.model,
+	});
+}
+
 export function localModelExecutionIdentity(baseUrl: string, modelId: string) {
 	return freezeProviderExecutionIdentity({
 		provider: "local-openai",
@@ -304,7 +354,11 @@ export function localModelExecutionIdentity(baseUrl: string, modelId: string) {
 export function providerDeploymentScope(
 	identity: ProviderExecutionIdentity,
 ): string {
-	if (identity.provider === "local-openai")
+	if (
+		identity.provider === "local-openai" ||
+		identity.provider === "anthropic" ||
+		identity.provider === "openai"
+	)
 		return JSON.stringify([
 			identity.provider,
 			identity.providerOrigin,

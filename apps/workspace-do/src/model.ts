@@ -7,8 +7,10 @@ import type {
 	Model,
 	SimpleStreamOptions,
 } from "@earendil-works/pi-ai";
+import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { azureOpenAIResponsesApi } from "@earendil-works/pi-ai/api/azure-openai-responses.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
+import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import {
 	resolveAiGatewayTransport,
 	type AiGatewayTransportEnv,
@@ -21,7 +23,9 @@ import {
 	azureExecutionIdentity,
 	localModelExecutionIdentity,
 	ProviderExecutionIdentitySchema,
+	vendorKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
+	type VendorKeyProvider,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	localModelConfig,
@@ -141,6 +145,8 @@ export function turnPricingIdentity(
 // on the first model call, keeping it out of Worker startup (Cloudflare 10021).
 const azureResponses = azureOpenAIResponsesApi();
 const completions = openAICompletionsApi();
+const anthropicMessages = anthropicMessagesApi();
+const openaiResponses = openAIResponsesApi();
 
 const AZURE_PREFIX = "azure-openai/";
 
@@ -260,14 +266,26 @@ export function catalogWorkspaceModels(
 	const models: WorkspaceModelChoice[] = [];
 	for (const entry of entries) {
 		if (!offeredInChat(entry)) continue;
+		const vendor =
+			entry.provider === "anthropic" || entry.provider === "openai"
+				? entry.provider
+				: null;
 		const id =
 			entry.provider === "workers-ai"
 				? entry.modelId
-				: entry.provider === "azure-openai" || entry.provider === "local-openai"
+				: entry.provider === "azure-openai" ||
+					  entry.provider === "local-openai" ||
+					  vendor
 					? entry.ref
 					: null;
 		if (!id) continue;
-		if (entry.provider === "azure-openai" ? azure : runnable.has(id))
+		if (
+			entry.provider === "azure-openai"
+				? azure
+				: vendor
+					? Boolean(vendorKeyTransport(env, vendor))
+					: runnable.has(id)
+		)
 			models.push({ id, label: entry.label });
 	}
 	return models;
@@ -313,6 +331,17 @@ export function createWorkspaceModel(
 				},
 			},
 		});
+	// Anthropic and OpenAI run only on the organization's own key.
+	const vendor = /^(anthropic|openai)\/(.+)$/.exec(modelId ?? "");
+	if (vendor)
+		return createVendorKeyModel(
+			env,
+			call,
+			admission,
+			vendor[1] as VendorKeyProvider,
+			vendor[2]!,
+			supportsImages,
+		);
 	// A catalog entry's Azure deployment runs on the configured resource.
 	const deployment =
 		modelId && azureGatewayConfigured(env)
@@ -457,6 +486,138 @@ export function createAzureGatewayModel(
 				model,
 				requestContext(context),
 				streamOptions,
+			);
+		},
+	};
+}
+
+/** Tedix's AI Gateway route to Anthropic or OpenAI, when the gateway is configured. */
+function vendorKeyTransport(env: WorkspaceModelEnv, vendor: VendorKeyProvider) {
+	const gateway = configured(env.AI_GATEWAY_LLM_ID);
+	const account = configured(env.AI_GATEWAY_ACCOUNT_ID);
+	const transport =
+		gateway && account
+			? resolveAiGatewayTransport(
+					{
+						...env,
+						AI_GATEWAY_ACCOUNT_ID: account,
+						CF_AI_GATEWAY_TOKEN: configured(env.CF_AI_GATEWAY_TOKEN),
+					},
+					gateway,
+					vendor,
+				)
+			: null;
+	return transport && { transport, gateway: gateway!, account: account! };
+}
+
+/**
+ * An Anthropic or OpenAI model on the organization's own key (Settings >
+ * Providers). Admission hands the key out per call and refuses a call when
+ * the organization has none, so these models cost Tedix credits nothing.
+ */
+export function createVendorKeyModel(
+	env: WorkspaceModelEnv,
+	call: WorkspaceModelCall,
+	admission: InferenceAdmissionPort,
+	vendor: VendorKeyProvider,
+	modelId: string,
+	supportsImages = false,
+): ModelPort {
+	const route = vendorKeyTransport(env, vendor);
+	if (!route)
+		throw new Error(
+			`${vendor} chat requires Tedix's AI Gateway to be configured`,
+		);
+	const { transport } = route;
+	const execution = vendorKeyExecutionIdentity({
+		provider: vendor,
+		model: modelId,
+		gatewayAccountId: route.account,
+		gatewayId: route.gateway,
+		transportKind: transport.kind,
+	});
+	const common = {
+		id: modelId,
+		name: modelId,
+		provider: vendor,
+		input: supportsImages ? ["text", "image"] : ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		reasoning: false,
+		contextWindow: 200_000,
+		maxTokens: 16_000,
+		headers: { "cf-aig-authorization": `Bearer ${transport.authorization}` },
+	} as const;
+	const model =
+		vendor === "anthropic"
+			? ({
+					...common,
+					api: "anthropic-messages",
+					// The gateway's anthropic root is api.anthropic.com.
+					baseUrl: transport.providerRoot,
+				} as Model<"anthropic-messages">)
+			: ({
+					...common,
+					api: "openai-responses",
+					// The gateway's openai root is api.openai.com/v1.
+					baseUrl: transport.providerRoot,
+				} as Model<"openai-responses">);
+	const api = vendor === "anthropic" ? anthropicMessages : openaiResponses;
+	let responseMetadata: { model?: string; usageReported: boolean } = {
+		usageReported: false,
+	};
+	let refusal: InferenceRefusedError | null = null;
+	return {
+		id: `${vendor}/${modelId}`,
+		supportsImages,
+		contextWindow: model.contextWindow,
+		maxOutputTokens: model.maxTokens,
+		responseMetadata: () => responseMetadata,
+		admissionRefusal: () => refusal?.message ?? null,
+		stream(context, options) {
+			responseMetadata = { usageReported: false };
+			refusal = null;
+			const maxTokens = options?.maxTokens ?? model.maxTokens;
+			return api.streamSimple(
+				model as Model<"anthropic-messages">,
+				requestContext(context),
+				{
+					// The organization's key replaces this in the admitted fetch.
+					apiKey: "organization-key",
+					signal: options?.signal,
+					maxTokens,
+					onProviderStreamEvent(data) {
+						const event = data as {
+							message?: { model?: unknown; usage?: unknown };
+							response?: { model?: unknown; usage?: unknown };
+							usage?: unknown;
+						};
+						const source = event.message ?? event.response;
+						if (typeof source?.model === "string")
+							responseMetadata.model = source.model;
+						if (source?.usage || event.usage)
+							responseMetadata.usageReported = true;
+					},
+					async fetch(input, init) {
+						// The SDK retries a failed fetch; a refusal stands for the stream.
+						if (refusal) throw refusal;
+						const request = new Request(input, init);
+						request.headers.delete("authorization");
+						request.headers.delete("x-api-key");
+						request.headers.delete("api-key");
+						request.headers.set("cf-aig-collect-log", "true");
+						return admittedProviderFetch({
+							admission,
+							call,
+							execution,
+							request,
+							maxOutputTokens: maxTokens,
+							send: (admitted) => transport.fetch(admitted),
+							onRefused: (error) => {
+								refusal = error;
+							},
+						});
+					},
+				} as SimpleStreamOptions,
 			);
 		},
 	};

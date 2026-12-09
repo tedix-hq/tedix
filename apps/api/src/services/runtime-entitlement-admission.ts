@@ -486,7 +486,9 @@ export async function authorizeRuntimeInference(
 				: {}),
 			...(ownKey
 				? {
-						providerAwsCredentials: ownKey.awsCredentials,
+						...("awsCredentials" in ownKey
+							? { providerAwsCredentials: ownKey.awsCredentials }
+							: { providerApiKey: ownKey.apiKey }),
 						providerExecution: identity,
 						tenantPaid: true as const,
 						providerKeyId: ownKey.providerKeyId,

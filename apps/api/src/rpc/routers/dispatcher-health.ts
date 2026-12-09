@@ -1,4 +1,5 @@
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
+import { azureKeyResource } from "@tedix/api-contract/utils/runner-providers";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGateway } from "../../services/gateway-probe";
@@ -252,23 +253,49 @@ const getProviderKeySpend = os.getProviderKeySpend
 			context.db,
 			organizationId,
 		);
-		// Bedrock keys run in their own AWS account, which attributes their calls.
-		const keyed = Object.entries(providers).flatMap(([providerId, provider]) =>
-			provider.kind === "api_key" &&
-			provider.apiKey?.vendor === "aws-bedrock" &&
-			provider.apiKey.accountId
-				? [{ providerId, accountId: provider.apiKey.accountId }]
-				: [],
+		// A Bedrock key's AWS account and an Azure key's resource attribute its
+		// calls; Anthropic and OpenAI calls run only on the organization's key.
+		type Keyed = {
+			providerId: string;
+			provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai";
+			providerResource: string | null;
+		};
+		const keyed = Object.entries(providers).flatMap(
+			([providerId, provider]): Keyed[] => {
+				const key = provider.kind === "api_key" ? provider.apiKey : undefined;
+				if (key?.vendor === "aws-bedrock" && key.accountId)
+					return [
+						{
+							providerId,
+							provider: key.vendor,
+							providerResource: key.accountId,
+						},
+					];
+				const resource =
+					key?.vendor === "azure-openai"
+						? azureKeyResource(key.endpoint)
+						: undefined;
+				if (resource)
+					return [
+						{
+							providerId,
+							provider: "azure-openai" as const,
+							providerResource: resource,
+						},
+					];
+				if (key?.vendor === "anthropic" || key?.vendor === "openai")
+					return [{ providerId, provider: key.vendor, providerResource: null }];
+				return [];
+			},
 		);
 		return {
 			since,
 			providers: await Promise.all(
-				keyed.map(async ({ providerId, accountId }) => ({
+				keyed.map(async ({ providerId, ...attribution }) => ({
 					providerId,
 					...(await sumProviderKeySpend(context.db, {
 						organizationId,
-						provider: "aws-bedrock",
-						providerResource: accountId,
+						...attribution,
 						since,
 					})),
 				})),

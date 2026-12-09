@@ -8,6 +8,7 @@ import {
 	RuntimeEntitlementDenialCodeSchema,
 	type AdmittedProviderRate,
 } from "@tedix/api-contract/schemas/runtime-entitlements";
+import { applyProviderApiKey } from "@tedix/workers-ai/gateway-transport";
 import type { z } from "zod";
 import { resolveBillingSettlementMode } from "../../../lib/billing-settlement-mode";
 import { authorizeRuntimeInference } from "../../../services/runtime-entitlement-admission";
@@ -16,7 +17,7 @@ import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
 
 const providerCredentials = new WeakMap<
 	KernelGatewayContext,
-	{ apiKey: string; execution: ProviderExecutionIdentity }
+	{ apiKey: string; execution: ProviderExecutionIdentity; ownKey: boolean }
 >();
 export function kernelRegionalExecution(context: KernelGatewayContext) {
 	return providerCredentials.get(context)?.execution;
@@ -44,9 +45,11 @@ export function applyKernelProviderCredential(
 ): boolean {
 	const key = providerCredentials.get(context);
 	if (!key) return false;
-	headers.set("api-key", key.apiKey);
-	headers.set("cf-aig-collect-log", "false");
-	headers.set("cf-aig-skip-cache", "true");
+	applyProviderApiKey(headers, {
+		provider: key.execution.provider,
+		apiKey: key.apiKey,
+		ownKey: key.ownKey,
+	});
 	return true;
 }
 
@@ -228,6 +231,7 @@ export async function reserveKernelBilling(
 		providerCredentials.set(result, {
 			apiKey: decision.providerApiKey,
 			execution: decision.providerExecution ?? input.execution,
+			ownKey: Boolean(decision.providerKeyId),
 		});
 	return result;
 }

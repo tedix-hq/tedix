@@ -57,7 +57,12 @@ export interface ExplicitPromptCacheConfig {
 }
 
 export function supportsExplicitPromptCache(input: {
-	provider: "azure-openai" | "aws-bedrock" | "workers-ai";
+	provider:
+		| "azure-openai"
+		| "aws-bedrock"
+		| "workers-ai"
+		| "anthropic"
+		| "openai";
 	model: string;
 }): boolean {
 	return (
@@ -71,7 +76,12 @@ export function supportsExplicitPromptCache(input: {
  * consent, runtime capabilities, and turn-specific guidance — remains uncached.
  */
 export function explicitPromptCacheConfig(input: {
-	provider: "azure-openai" | "aws-bedrock" | "workers-ai";
+	provider:
+		| "azure-openai"
+		| "aws-bedrock"
+		| "workers-ai"
+		| "anthropic"
+		| "openai";
 	model: string;
 	system: string;
 	stableSystemPrefix: string | null;

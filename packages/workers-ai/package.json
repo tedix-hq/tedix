@@ -8,6 +8,7 @@
 	"exports": {
 		"./gateway-transport": "./src/gateway-transport.ts",
 		"./bedrock": "./src/bedrock.ts",
+		"./vendor-key": "./src/vendor-key.ts",
 		"./jev": "./src/jev.ts",
 		"./transport": "./src/transport.ts",
 		"./model": "./src/model.ts",
@@ -28,6 +29,7 @@
 	"dependencies": {
 		"@ai-sdk/amazon-bedrock": "5.0.155",
 		"@ai-sdk/anthropic": "4.0.115",
+		"@ai-sdk/openai": "4.0.130",
 		"@tedix/api-contract": "workspace:*",
 		"aws4fetch": "1.0.20"
 	},

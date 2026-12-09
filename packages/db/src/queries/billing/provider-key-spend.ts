@@ -1,4 +1,4 @@
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
@@ -6,10 +6,13 @@ import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 
 type ProviderKeySpendParams = {
 	organizationId: string;
-	/** Provider identity of the executions the key paid for ("aws-bedrock"). */
-	provider: "aws-bedrock";
-	/** The account the key belongs to, as recorded on each execution. */
-	providerResource: string;
+	/** Provider identity of the executions the key paid for. */
+	provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai";
+	/**
+	 * The AWS account or Azure resource the key belongs to, as recorded on each
+	 * execution; null for Anthropic and OpenAI, whose executions record none.
+	 */
+	providerResource: string | null;
 	/** Start of the spend window (ISO-8601). */
 	since: string;
 };
@@ -41,7 +44,9 @@ export async function sumProviderKeySpend(
 				eq(execution.organizationId, params.organizationId),
 				eq(execution.provider, params.provider),
 				eq(execution.settlementMode, "external"),
-				eq(execution.providerResource, params.providerResource),
+				params.providerResource === null
+					? isNull(execution.providerResource)
+					: eq(execution.providerResource, params.providerResource),
 			),
 		);
 	return {

@@ -1,4 +1,8 @@
-import { bedrockExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	azureExecutionIdentity,
+	bedrockExecutionIdentity,
+	vendorKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import {
 	platformRunnerPolicy,
 	type RunnerProviders,
@@ -54,14 +58,48 @@ const withKey = (extra: Partial<RunnerProviders[string]> = {}) => ({
 	},
 });
 
-const admit = () =>
+const admit = (identity = tedixBedrock) =>
 	admitProviderKey({
 		db: {} as never,
 		masterKey: "master",
 		organizationId: "org-1",
-		identity: tedixBedrock,
+		identity,
 		now: Date.parse("2026-12-09T12:00:00Z"),
 	});
+
+const anthropic = vendorKeyExecutionIdentity({
+	provider: "anthropic",
+	model: "claude-sonnet-4-5",
+	gatewayAccountId: "gateway-account",
+	gatewayId: "llm",
+	transportKind: "https",
+});
+
+const apiKeyProvider = (
+	vendor: "anthropic" | "azure-openai",
+	extra: Record<string, unknown> = {},
+) => ({
+	...platformRunnerPolicy.providers,
+	[`key/${vendor}`]: {
+		name: "Your key",
+		kind: "api_key" as const,
+		enabled: true,
+		billing: "Your own key",
+		apiKey: {
+			vendor,
+			secretRef: "PROVIDER_KEY",
+			...(vendor === "azure-openai"
+				? {
+						endpoint: "https://Contoso-East.openai.azure.com",
+						deployment: "gpt-4o",
+					}
+				: {}),
+		},
+		efforts: [],
+		models: {},
+		...extra,
+	},
+});
 
 describe("admitProviderKey", () => {
 	beforeEach(() => {
@@ -124,6 +162,62 @@ describe("admitProviderKey", () => {
 		expect(await admit()).toMatchObject({
 			kind: "denied",
 			response: { code: "provider_key_unavailable" },
+		});
+	});
+
+	it("refuses an Anthropic call when the organization has no Anthropic key", async () => {
+		mocks.providers.mockResolvedValue(
+			platformRunnerPolicy.providers as RunnerProviders,
+		);
+		expect(await admit(anthropic)).toMatchObject({
+			kind: "denied",
+			response: { code: "provider_key_unavailable" },
+		});
+	});
+
+	it("limits an Anthropic key by the spend of calls that record no resource", async () => {
+		mocks.providers.mockResolvedValue(
+			apiKeyProvider("anthropic", {
+				monthlySpendLimitUsd: 1,
+			}) as RunnerProviders,
+		);
+		mocks.secret.mockResolvedValue({ encryptedValue: "sk-ant-test-key-1" });
+		expect(await admit(anthropic)).toMatchObject({
+			kind: "key",
+			apiKey: "sk-ant-test-key-1",
+			identity: anthropic,
+		});
+		expect(mocks.spend).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				provider: "anthropic",
+				providerResource: null,
+			}),
+		);
+	});
+
+	it("moves an Azure call to the key's resource on the same deployment", async () => {
+		mocks.providers.mockResolvedValue(
+			apiKeyProvider("azure-openai") as RunnerProviders,
+		);
+		mocks.secret.mockResolvedValue({ encryptedValue: "azure-key-0123456789" });
+		const tedixAzure = azureExecutionIdentity({
+			url: "https://gateway.ai.cloudflare.com/v1/gateway-account/llm/azure-openai/tedix-res/openai/v1/responses",
+			model: "gpt-6-luna",
+			accountId: "gateway-account",
+			gatewayId: "llm",
+			transportKind: "https",
+		});
+		expect(await admit(tedixAzure)).toMatchObject({
+			kind: "key",
+			apiKey: "azure-key-0123456789",
+			identity: {
+				provider: "azure-openai",
+				providerResource: "contoso-east",
+				providerOrigin: "https://contoso-east.openai.azure.com",
+				deployment: "gpt-6-luna",
+				apiKind: "azure-responses",
+			},
 		});
 	});
 });

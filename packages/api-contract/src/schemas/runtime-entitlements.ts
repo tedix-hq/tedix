@@ -206,7 +206,11 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			attributionVersion: z.literal(3),
 			executionId: z.uuid(),
 			sendBefore: z.iso.datetime(),
-			/** Service-only transport material. Never record in attribution or execution receipts. */
+			/**
+			 * Service-only transport material. Never record in attribution or
+			 * execution receipts. With `providerKeyId` it is the organization's own
+			 * key with that vendor (Anthropic, OpenAI or Azure OpenAI).
+			 */
 			providerApiKey: z.string().optional(),
 			providerExecution: ProviderExecutionIdentitySchema.optional(),
 			/** Absent when no single governed rate resolves; never a guessed price. */
@@ -250,16 +254,27 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 				Boolean(decision.providerExecution) ||
 			(decision.providerApiKey && aws) ||
 			(decision.providerExecution &&
-				!(aws ? ["aws-bedrock"] : ["azure-openai", "tenant"]).includes(
-					decision.providerExecution.provider,
-				))
+				!(
+					aws
+						? ["aws-bedrock"]
+						: decision.providerKeyId
+							? ["azure-openai", "anthropic", "openai"]
+							: ["azure-openai", "tenant"]
+				).includes(decision.providerExecution.provider))
 		)
 			ctx.addIssue({
 				code: "custom",
 				message:
 					"A regional or tenant credential requires its exact supported provider execution identity",
 			});
-		if (aws && !decision.providerKeyId)
+		if (
+			(aws ||
+				(decision.providerExecution &&
+					["anthropic", "openai"].includes(
+						decision.providerExecution.provider,
+					))) &&
+			!decision.providerKeyId
+		)
 			ctx.addIssue({
 				code: "custom",
 				message: "Provider credentials name the provider that pays the call",

@@ -19,6 +19,7 @@ import {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	applyAiGatewayCustomCost,
+	applyProviderApiKey,
 	regionalAzureGatewayUrl,
 } from "@tedix/workers-ai/gateway-transport";
 
@@ -178,12 +179,25 @@ export async function admittedProviderFetch(input: {
 		applyAiGatewayCustomCost(headers, decision.providerRate);
 	}
 	let url = input.request.url;
+	if (
+		(input.execution.provider === "anthropic" ||
+			input.execution.provider === "openai") &&
+		!decision.providerKeyId
+	) {
+		await release("provider_request_not_sent");
+		throw new Error(
+			`${input.execution.provider} calls need the organization's own key`,
+		);
+	}
 	if (decision.providerApiKey && decision.providerExecution) {
-		// A regional pool sends with the organization's own provider key.
+		// A regional pool or the organization's own key (Settings > Providers)
+		// sends on the organization's resource with its key.
 		url = regionalAzureGatewayUrl(url, decision.providerExecution);
-		headers.set("api-key", decision.providerApiKey);
-		headers.set("cf-aig-collect-log", "false");
-		headers.set("cf-aig-skip-cache", "true");
+		applyProviderApiKey(headers, {
+			provider: decision.providerExecution.provider,
+			apiKey: decision.providerApiKey,
+			ownKey: Boolean(decision.providerKeyId),
+		});
 	}
 	let response: Response;
 	try {

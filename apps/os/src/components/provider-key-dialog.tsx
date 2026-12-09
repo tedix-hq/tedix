@@ -70,6 +70,15 @@ const VENDOR_FIELDS: Record<ApiKeyVendor, Field[]> = {
 
 const VENDORS = Object.keys(VENDOR_FIELDS) as ApiKeyVendor[];
 
+/** What chat runs on the key once it is saved. */
+const CHAT_ON_KEY: Partial<Record<ApiKeyVendor, string>> = {
+	"aws-bedrock": " Chat's Amazon Bedrock models then run on your key.",
+	anthropic: " Chat's Anthropic models then run on your key.",
+	openai: " Chat's OpenAI models then run on your key.",
+	"azure-openai":
+		" Chat's Azure OpenAI models then run on your resource, each on the deployment named like the model.",
+};
+
 /**
  * Add or replace the organization's own key for a model vendor. Saving stores
  * the key as an encrypted organization secret, runs one short live call with
@@ -131,9 +140,7 @@ export function ProviderKeyDialog({
 						Tedix stores the key encrypted and shows only its last four
 						characters. Saving runs one short test call through Tedix's AI
 						Gateway. The vendor bills these calls to you; Tedix adds no fee.
-						{activeVendor === "aws-bedrock"
-							? " Chat's Amazon Bedrock models then run on your key."
-							: ""}
+						{CHAT_ON_KEY[activeVendor] ?? ""}
 					</DialogDescription>
 				</DialogHeader>
 				<form
@@ -230,7 +237,7 @@ export function ProviderKeyDialog({
 							/>
 						</label>
 					))}
-					{activeVendor !== "aws-bedrock" && (
+					{activeVendor === "workers-ai" && (
 						<Text role="caption" tone="secondary">
 							Tedix tests this key now. Chat does not route through{" "}
 							{API_KEY_VENDOR_LABELS[activeVendor]} keys yet.

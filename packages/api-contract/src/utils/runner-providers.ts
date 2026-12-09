@@ -270,6 +270,13 @@ export function providerKeyFor(
 	return entry ? { id: entry[0], provider: entry[1] } : null;
 }
 
+/** The lowercased resource name of an Azure OpenAI key's endpoint. */
+export function azureKeyResource(endpoint: string | undefined) {
+	return /^https:\/\/([a-z0-9-]+)\.openai\.azure\.com\/?$/i
+		.exec(endpoint ?? "")?.[1]
+		?.toLowerCase();
+}
+
 /** An AWS key secret is `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. */
 export function parseAwsKeySecret(value: string) {
 	const separator = value.indexOf(":");

@@ -83,8 +83,9 @@ export interface ModelCatalogEnv extends Omit<BedrockEnv, "AI"> {
  * Which providers the SERVING Worker can actually reach, derived from presence
  * checks only. The Azure predicate mirrors `configuredKernelModel()`'s own bail-outs
  * (authenticated gateway BYOK + a resource/base URL + a deployment); Workers AI
- * needs only the `AI` binding. `google-vertex` / `anthropic` / `openai` are
- * declared in the provider enum but wired nowhere, so they are never present.
+ * needs only the `AI` binding. Anthropic and OpenAI need only the gateway:
+ * they run on an organization's own key, which its providers config adds.
+ * `google-vertex` is declared in the provider enum but wired nowhere.
  */
 export function wiredProviders(
 	env: ModelCatalogEnv,
@@ -107,7 +108,11 @@ export function wiredProviders(
 	}
 	if (resolveBedrockGateway(env as BedrockEnv)) wired.add("aws-bedrock");
 	if (env.AI) wired.add("workers-ai");
-	if (gatewayByok) wired.add("cloudflare");
+	if (gatewayByok) {
+		wired.add("cloudflare");
+		wired.add("anthropic");
+		wired.add("openai");
+	}
 	return wired;
 }
 

@@ -4,6 +4,7 @@ import {
 	type NativeInferenceRequestProjection,
 } from "@tedix/auth/runtime-inference-origin";
 import {
+	applyProviderApiKey,
 	assertProviderDispatchReady,
 	type ProviderBeforeDispatch,
 } from "@tedix/workers-ai/gateway-transport";
@@ -440,24 +441,26 @@ export async function authorizeInferenceEntitlement(
 	);
 	assertProviderDispatchReady(beforeDispatch);
 	const { providerApiKey, providerAwsCredentials, ...receipt } = decision;
+	const execution = freezeProviderExecutionIdentity(
+		decision.providerExecution ?? input.execution,
+	);
 	return Object.freeze({
 		restricted: Boolean(providerApiKey),
 		awsCredentials: providerAwsCredentials
 			? Object.freeze({ ...providerAwsCredentials })
 			: null,
 		applyProviderCredential: (headers: Headers) => {
-			if (providerApiKey) {
-				headers.set("api-key", providerApiKey);
-				headers.set("cf-aig-collect-log", "false");
-				headers.set("cf-aig-skip-cache", "true");
-			}
+			if (providerApiKey)
+				applyProviderApiKey(headers, {
+					provider: execution.provider,
+					apiKey: providerApiKey,
+					ownKey: Boolean(decision.providerKeyId),
+				});
 		},
 		attribution: Object.freeze(
 			applyAuthorizedInferenceAttribution(input.metadata, decision),
 		),
-		execution: freezeProviderExecutionIdentity(
-			decision.providerExecution ?? input.execution,
-		),
+		execution,
 		receipt: Object.freeze(structuredClone(receipt)),
 		beforeDispatch,
 	});

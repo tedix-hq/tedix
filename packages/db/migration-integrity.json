@@ -2384,6 +2384,14 @@
 		{
 			"name": "20261209172406_models-dev-snapshots/migration.sql",
 			"sha256": "b0bc500e61ef2bff6a171f8b9e04be06143dfb23042e877de00900dbaffb39e3"
+		},
+		{
+			"name": "20261209214848_vendor-key-execution/migration.sql",
+			"sha256": "9e27a8ab270708af760178515406821a5b1c3fe014975066e6263636a4025619"
+		},
+		{
+			"name": "20261209215938_vendor-key-chat-catalog/migration.sql",
+			"sha256": "163f4d74cc34d948feaa6cab345ebcf8ab214a9e3684fba88edbbbeb543ada6f"
 		}
 	]
 }

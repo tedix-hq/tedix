@@ -1,9 +1,12 @@
 import {
 	bedrockExecutionIdentity,
+	ProviderExecutionIdentitySchema,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
+import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-policy";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
+	azureKeyResource,
 	parseAwsKeySecret,
 	providerKeyFor,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -21,12 +24,14 @@ type Denied = Extract<AuthorizeRuntimeInferenceResponse, { allowed: false }>;
 export type ProviderKeyAdmission =
 	| { kind: "none" }
 	| { kind: "denied"; response: Denied }
-	| {
+	| ({
 			kind: "key";
 			providerKeyId: string;
 			identity: ProviderExecutionIdentity;
-			awsCredentials: { accessKeyId: string; secretAccessKey: string };
-	  };
+	  } & (
+			| { awsCredentials: { accessKeyId: string; secretAccessKey: string } }
+			| { apiKey: string }
+	  ));
 
 const deny = (code: Denied["code"], message: string): ProviderKeyAdmission => ({
 	kind: "denied",
@@ -36,12 +41,30 @@ const deny = (code: Denied["code"], message: string): ProviderKeyAdmission => ({
 const usd = (value: number) =>
 	`$${value < 1 ? value.toFixed(4).replace(/0{1,2}$/, "") : value.toFixed(2)}`;
 
+/** Vendors whose calls an organization's own key can pay. */
+const KEYED_VENDORS: ReadonlySet<string> = new Set<ApiKeyVendor>([
+	"aws-bedrock",
+	"azure-openai",
+	"anthropic",
+	"openai",
+]);
+
+const VENDOR_NAMES: Record<string, string> = {
+	anthropic: "Anthropic",
+	openai: "OpenAI",
+};
+
 /**
- * The organization's own Amazon Bedrock key (Settings > Providers), when one
- * is on. Every Bedrock call of the organization then runs on that key in its
- * region and AWS account, is paid by the organization (no Tedix credits) and
+ * The organization's own key with the vendor of this call (Settings >
+ * Providers), when one is on. Every call of the organization to that vendor
+ * then runs on the key, is paid by the organization (no Tedix credits) and
  * counts against the provider's monthly spend limit. A key that cannot be
  * used refuses the call instead of falling back to Tedix's account.
+ *
+ * - Amazon Bedrock runs in the key's own AWS account and region.
+ * - Azure OpenAI runs on the key's resource, on the deployment of the same
+ *   name as the model the call asks for.
+ * - Anthropic and OpenAI have no Tedix account: a call to them needs a key.
  */
 export async function admitProviderKey(input: {
 	db: DbClient;
@@ -50,16 +73,34 @@ export async function admitProviderKey(input: {
 	identity: ProviderExecutionIdentity;
 	now: number;
 }): Promise<ProviderKeyAdmission> {
-	if (input.identity.provider !== "aws-bedrock") return { kind: "none" };
+	const vendor = input.identity.provider;
+	if (!KEYED_VENDORS.has(vendor)) return { kind: "none" };
+	const keyOnly = vendor === "anthropic" || vendor === "openai";
 	const providers = await getOrganizationProviders(
 		input.db,
 		input.organizationId,
 	);
-	const found = providerKeyFor(providers, "aws-bedrock");
-	if (!found) return { kind: "none" };
+	const found = providerKeyFor(providers, vendor as ApiKeyVendor);
+	if (!found)
+		return keyOnly
+			? deny(
+					"provider_key_unavailable",
+					`${VENDOR_NAMES[vendor]} models run only on your organization's own ${VENDOR_NAMES[vendor]} key. An organization owner can add one on Settings > Providers.`,
+				)
+			: { kind: "none" };
 	const { provider } = found;
 	const key = provider.apiKey!;
-	if (!key.accountId || !key.region || !input.masterKey)
+	const resource =
+		vendor === "aws-bedrock"
+			? key.accountId
+			: vendor === "azure-openai"
+				? azureKeyResource(key.endpoint)
+				: null;
+	if (
+		!input.masterKey ||
+		(vendor === "aws-bedrock" && (!resource || !key.region)) ||
+		(vendor === "azure-openai" && !resource)
+	)
 		return deny(
 			"provider_key_unavailable",
 			`Test the ${provider.name} key on Settings > Providers before Tedix can use it.`,
@@ -69,8 +110,12 @@ export async function admitProviderKey(input: {
 		const since = providerKeySpendMonthStart(new Date(input.now));
 		const spent = await sumProviderKeySpend(input.db, {
 			organizationId: input.organizationId,
-			provider: "aws-bedrock",
-			providerResource: key.accountId,
+			provider: vendor as
+				| "aws-bedrock"
+				| "azure-openai"
+				| "anthropic"
+				| "openai",
+			providerResource: resource ?? null,
 			since,
 		});
 		if (spent.costUsd >= limit)
@@ -84,34 +129,52 @@ export async function admitProviderKey(input: {
 		input.organizationId,
 		key.secretRef,
 	);
-	const credentials = secret
-		? parseAwsKeySecret(
+	const value = secret
+		? (
 				await decryptSecret(
 					input.masterKey,
 					input.organizationId,
 					secret.encryptedValue,
-				),
-			)
-		: null;
-	if (!credentials)
-		return deny(
+				)
+			).trim()
+		: "";
+	const unreadable = () =>
+		deny(
 			"provider_key_unavailable",
 			`The ${provider.name} key is missing or unreadable. Replace it on Settings > Providers.`,
 		);
+	if (vendor === "aws-bedrock") {
+		const credentials = value ? parseAwsKeySecret(value) : null;
+		if (!credentials) return unreadable();
+		return {
+			kind: "key",
+			providerKeyId: found.id,
+			awsCredentials: credentials,
+			identity: bedrockExecutionIdentity({
+				account: resource!,
+				region: key.region!,
+				model: input.identity.requestModel,
+				gatewayAccountId: input.identity.gatewayAccountId ?? "",
+				gatewayId: input.identity.gatewayId ?? "",
+				transportKind:
+					input.identity.transportKind === "gateway-binding"
+						? "binding"
+						: "https",
+			}),
+		};
+	}
+	if (value.length < 8) return unreadable();
 	return {
 		kind: "key",
 		providerKeyId: found.id,
-		awsCredentials: credentials,
-		identity: bedrockExecutionIdentity({
-			account: key.accountId,
-			region: key.region,
-			model: input.identity.requestModel,
-			gatewayAccountId: input.identity.gatewayAccountId ?? "",
-			gatewayId: input.identity.gatewayId ?? "",
-			transportKind:
-				input.identity.transportKind === "gateway-binding"
-					? "binding"
-					: "https",
-		}),
+		apiKey: value,
+		identity:
+			vendor === "azure-openai"
+				? ProviderExecutionIdentitySchema.parse({
+						...input.identity,
+						providerResource: resource,
+						providerOrigin: `https://${resource}.openai.azure.com`,
+					})
+				: input.identity,
 	};
 }
