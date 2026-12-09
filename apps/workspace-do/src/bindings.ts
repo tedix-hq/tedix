@@ -551,6 +551,7 @@ export function buildWorkspaceBindings(
 	const resources = {
 		rename: fileAction("resources", "rename"),
 		remove: fileAction("resources", "remove"),
+		setWorkspaceIcon: fileAction("resources", "setWorkspaceIcon"),
 		list: () => data.listResources(),
 		listDriveFiles: (args: DriveArgs<"list">) =>
 			readDrive({ operation: "list", args }),
@@ -1122,6 +1123,7 @@ export function buildWorkspaceBindings(
 			methods: {
 				rename: fileActionWrite,
 				remove: fileActionWrite,
+				setWorkspaceIcon: fileActionWrite,
 				list: { riskTier: "read", blastRadius: "none" },
 				listDriveFiles: { riskTier: "read", blastRadius: "none" },
 				readDriveFile: { riskTier: "read", blastRadius: "none" },

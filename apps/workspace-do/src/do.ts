@@ -10462,6 +10462,10 @@ export class WorkspaceBindingLoopback extends WorkerEntrypoint<
 		return this.#call("remove", args);
 	}
 
+	setWorkspaceIcon(...args: unknown[]) {
+		return this.#call("setWorkspaceIcon", args);
+	}
+
 	revise(...args: unknown[]) {
 		return this.#call("revise", args);
 	}

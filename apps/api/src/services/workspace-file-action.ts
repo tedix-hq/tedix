@@ -6,6 +6,12 @@ import {
 	type WorkspaceFileState,
 	type WorkspaceFileUndo,
 } from "@tedix/api-contract/schemas/workspace-file-action";
+import { workspaceFileKey } from "@tedix/api-contract/schemas/workspace-files";
+import {
+	OS_WORKSPACE_ICON_CONTENT_TYPES,
+	OS_WORKSPACE_ICON_MAX_BYTES,
+} from "@tedix/api-contract/schemas/os-workspaces";
+import { readWorkspaceFileManifest } from "../lib/workspace-files";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { readWorkspaceRuntimeRole } from "@tedix/db/queries/os-workspace-access";
 import { createContext } from "../rpc/context";
@@ -85,6 +91,7 @@ function agrees(
 		case "remove":
 			return current.status === expected.status;
 		case "move":
+		case "setIcon":
 			return true;
 	}
 }
@@ -136,6 +143,8 @@ function inverse(
 						method: before.status === "archived" ? "archive" : "restore",
 						id,
 					};
+		case "workspace":
+			return undefined;
 		case "resource":
 			if (action.method === "rename")
 				return after.name === before.name
@@ -219,6 +228,62 @@ export async function workspaceFileAction(
 		await requireBuild(action.workspaceId);
 
 	const rpc = { context };
+	if (action.kind === "workspace") {
+		const workspace = await requireWorkspace(context, sourceId);
+		const before = namedState({
+			...workspace,
+			workspaceId: workspace.id,
+			status: "active",
+		});
+		if (request.phase === "prepare") return { item: before };
+		if (request.phase === "undo")
+			throw createError(ErrorCodes.BAD_REQUEST, "The icon change has no undo");
+		const manifest = await readWorkspaceFileManifest(
+			env,
+			organizationId,
+			sourceId,
+			action.resourceId,
+		);
+		const contentType = manifest?.mimeType;
+		if (
+			!manifest?.chatOnly ||
+			!manifest.mimeValidated ||
+			!OS_WORKSPACE_ICON_CONTENT_TYPES.some((type) => type === contentType)
+		)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Attach a PNG, JPEG, WebP or SVG image to this chat to use as the icon",
+			);
+		if (manifest.size > OS_WORKSPACE_ICON_MAX_BYTES)
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"The icon must be 1 MB or less",
+			);
+		const object = await env.SKILL_ARTIFACTS.get(
+			workspaceFileKey(organizationId, sourceId, action.resourceId),
+		);
+		if (!object)
+			throw createError(ErrorCodes.NOT_FOUND, "The attached image is missing");
+		const { osWorkspacesContractRouter } =
+			await import("../rpc/routers/os-workspaces");
+		const { workspace: updated } = await call(
+			osWorkspacesContractRouter.workspaces.setIcon,
+			{
+				workspaceId: sourceId,
+				contentType:
+					contentType as (typeof OS_WORKSPACE_ICON_CONTENT_TYPES)[number],
+				fileData: new Uint8Array(await object.arrayBuffer()).toBase64(),
+			},
+			rpc,
+		);
+		return {
+			item: namedState({
+				...updated,
+				workspaceId: updated.id,
+				status: "active",
+			}),
+		};
+	}
 	const scope = { organizationId, workspaceId: sourceId };
 	const { id } = action;
 	const resource =

@@ -40,6 +40,12 @@ export const WorkspaceFileActionSchema = z.union([
 		name,
 	}),
 	z.object({ kind: z.literal("resource"), method: z.literal("remove"), id }),
+	// Sets this workspace's icon from an image the person uploaded to the chat.
+	z.object({
+		kind: z.literal("workspace"),
+		method: z.literal("setIcon"),
+		resourceId: id,
+	}),
 ]);
 
 export type WorkspaceFileAction = z.infer<typeof WorkspaceFileActionSchema>;

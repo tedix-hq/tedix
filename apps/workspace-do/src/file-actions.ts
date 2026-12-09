@@ -15,7 +15,7 @@ const fileBindings = {
 	resources: {
 		kind: "resource",
 		id: "resourceId",
-		methods: ["rename", "remove"],
+		methods: ["rename", "remove", "setWorkspaceIcon"],
 	},
 } as const;
 
@@ -44,6 +44,12 @@ export function parseWorkspaceFileAction(
 ): WorkspaceFileAction {
 	const { kind, id } = fileBindings[binding];
 	const fields = (input ?? {}) as Record<string, unknown>;
+	if (method === "setWorkspaceIcon")
+		return WorkspaceFileActionSchema.parse({
+			kind: "workspace",
+			method: "setIcon",
+			resourceId: fields.resourceId,
+		});
 	const { title, name, workspaceId } = fields;
 	return WorkspaceFileActionSchema.parse({
 		kind,

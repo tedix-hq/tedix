@@ -830,6 +830,7 @@ export function stepLabel(
 		resources: {
 			rename: "Renaming a workspace resource",
 			remove: "Removing a workspace resource",
+			setWorkspaceIcon: "Setting the workspace icon",
 			list: "Checking connections",
 			listDriveFiles: "Listing a connected Drive folder",
 			readDriveFile: "Reading a connected Drive file",
