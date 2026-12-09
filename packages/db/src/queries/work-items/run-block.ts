@@ -1,14 +1,10 @@
 import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
-import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
-import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
-import { listRunnerPolicyRevisions } from "../runner-policy";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import { coreTable } from "../../core-store/client";
 import {
 	anyIds,
 	booleanValue,
-	coreStore,
 	jsonParameter,
 	jsonRead,
 	jsonWrite,
@@ -324,7 +320,6 @@ export async function buildWorkRunBlockStatements(
 	);
 	let detail = "";
 	let review: string | undefined;
-	let reroute = false;
 	let excludedExecutors: string[] = [];
 	switch (block.kind) {
 		case "work": {
@@ -392,20 +387,6 @@ export async function buildWorkRunBlockStatements(
 			break;
 		case "capability": {
 			detail = `Waiting for an executor with ${block.capability}${block.note ? ` (runner wrote: ${block.note})` : ""}`;
-			const tags = item.metadata?.tags;
-			reroute =
-				!item.metadata?.onlyExecutor &&
-				!item.metadata?.requiredExecutor &&
-				!item.metadata?.executorRequirement &&
-				!item.requiredCapabilities.length &&
-				!item.requiredAuthorities.length &&
-				!laneDispatchModelRequirement(item.metadata?.laneDispatch) &&
-				!(
-					Array.isArray(tags) &&
-					tags.some(
-						(tag) => typeof tag === "string" && tag.startsWith("requires:"),
-					)
-				);
 			const previous = item.metadata?.runBlock;
 			if (
 				isRecord(previous) &&
@@ -423,20 +404,9 @@ export async function buildWorkRunBlockStatements(
 					: item.executorId;
 			if (executor && !excludedExecutors.includes(executor))
 				excludedExecutors.push(executor);
-			const policy =
-				coreStore(db) === "postgres"
-					? ((await listRunnerPolicyRevisions(db, item.orgId, 1))[0]?.policy ??
-						platformRunnerPolicy)
-					: platformRunnerPolicy;
-			const knownRoute = policy.routing.rules.some((rule) =>
-				rule.routes.some(
-					(route) =>
-						!excludedExecutors.includes(route.executor) &&
-						route.capabilities?.includes(block.capability),
-				),
-			);
-			if (!reroute || !knownRoute)
-				review = `${detail}. Review routing or arrange access before another run.`;
+			// Work that needs a capability waits for one. Another executor would
+			// only hit the same wall, so the block is handed to a person to resolve.
+			review = `${detail}. Review routing or arrange access before another run.`;
 			break;
 		}
 	}
@@ -535,20 +505,15 @@ export async function buildWorkRunBlockStatements(
 		startedAt: attempt.startedAt,
 		settledAt,
 		...(review && block.kind !== "person" ? { handoff: review } : {}),
-		...(block.kind === "capability" ? { reroute, excludedExecutors } : {}),
+		...(block.kind === "capability"
+			? { reroute: false, excludedExecutors }
+			: {}),
 	});
 	statements.push(
 		db
 			.update(items)
 			.set({
 				metadata,
-				...(reroute
-					? {
-							executorType: "external_agent" as const,
-							executorId: "any-local",
-							admissionSpecRevision: crypto.randomUUID(),
-						}
-					: {}),
 			})
 			.where(workFence),
 	);
