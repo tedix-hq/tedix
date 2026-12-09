@@ -487,7 +487,12 @@ export async function generateDecisionCard(
 				}
 			}
 			if (parsed.success) {
-				const issues = checkDecisionCardCopy(parsed.data);
+				let issues = checkDecisionCardCopy(parsed.data);
+				// Stakes are optional; drop them before rejecting an over-long face.
+				if (issues.includes("face_word_limit") && parsed.data.stakes) {
+					delete parsed.data.stakes;
+					issues = checkDecisionCardCopy(parsed.data);
+				}
 				if (options?.requireStory) {
 					if (!parsed.data.story) issues.push("story");
 					if (!parsed.data.whyMe) issues.push("why_me");

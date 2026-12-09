@@ -275,6 +275,23 @@ it("allows supported optional stakes and supplies version outside model prose", 
 		}),
 	).toMatchObject({ ...copy, stakes: "The test account expires on Friday." });
 });
+it("drops optional stakes instead of rejecting a face over the word limit", async () => {
+	const story = {
+		...copy,
+		story:
+			"The owner needs proof that sign-in works. Agreeing lets the assistant check the sample profile.",
+		whyMe: "Only you can approve a sign-in with the shared test account.",
+		stakes: "The test account expires on Friday.",
+	};
+	mocks.model.mockResolvedValue(JSON.stringify(story));
+	const result = await generateDecisionCard({ db: {}, env: {} } as never, {
+		...request,
+		prompt: "Check sign-in with the test account, which expires on Friday.",
+	});
+	expect(result).toMatchObject({ title: copy.title, story: story.story });
+	expect(result).not.toHaveProperty("stakes");
+	expect(mocks.model).toHaveBeenCalledTimes(1);
+});
 it("does not repeat an unchanged provider failure", async () => {
 	mocks.model.mockResolvedValue(null);
 	expect(
