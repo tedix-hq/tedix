@@ -59,6 +59,7 @@ import {
 import { listWorkItemEvents } from "@tedix/db/queries/work-items/events";
 import {
 	deriveWorkItemReadiness,
+	hasLaneResultHold,
 	readWorkItemReadiness,
 	type WorkItemReadinessResult,
 	type WorkItemReadinessGateName,
@@ -948,10 +949,12 @@ export const getReadinessProcedure = factoryOs.getReadiness.handler(
 		}
 		const { workItem, readiness } = snapshot;
 		const external = await verifiedExternalAgent(context, workItem.orgId);
-		// Landed Work waits for its independent Check, not for another run.
+		// Landed Work waits for its independent Check, not for another run, and
+		// a held result keeps it off runner lists even where admission would pass.
 		if (
 			(!external && !context.tediId) ||
-			readiness.state === "landed_verifying"
+			readiness.state === "landed_verifying" ||
+			hasLaneResultHold(readiness)
 		)
 			return readiness;
 		if (!external)

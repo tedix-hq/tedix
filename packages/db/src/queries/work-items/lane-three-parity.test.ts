@@ -1,5 +1,5 @@
 import { settleWorkItemAttempt } from "./attempts";
-import { deriveWorkItemReadiness } from "./readiness";
+import { deriveWorkItemReadiness, hasLaneResultHold } from "./readiness";
 import {
 	createChildWorkItem,
 	inheritedChildAuthority,
@@ -1086,6 +1086,114 @@ for (const store of ["d1", "postgres"] as const)
 			expect((await readiness(notStarted)).state).toBe("ready");
 			await admit(notStarted, verifiedAt);
 			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
+		});
+		it("reports the landed-result hold that keeps lane Work off the runner list", async () => {
+			const orgId = "orchard";
+			const workItemId = "prune-landed-lane";
+			const attemptId = `${workItemId}-attempt-1`;
+			const executor = { type: "external_agent", id: "thread-host" } as const;
+			const runner = { type: "tedi", id: "gardener" } as const;
+			// A landing on version 1 that is no longer handed in for a Check, as
+			// older landings are; owner edits since then moved the Work to version 3.
+			await db.insert(coreTable(db, workItems)).values({
+				id: workItemId,
+				orgId,
+				title: workItemId,
+				disposition: "accepted",
+				projectId: "trees",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: "2099-01-01T00:00:00.000Z",
+				admissionSpecRevision: `${workItemId}-1`,
+				createdAt: at,
+			});
+			await db.insert(coreTable(db, workAdmissions)).values({
+				id: `${workItemId}-1`,
+				orgId,
+				workItemId,
+				workItemVersion: 1,
+				admissionSpecRevision: `${workItemId}-1`,
+				executorType: runner.type,
+				executorId: runner.id,
+				decision: "admitted",
+				decidedAt: at,
+				expiresAt: expires,
+				createdAt: at,
+			});
+			await db.insert(coreTable(db, workAttempts)).values({
+				id: attemptId,
+				admissionId: `${workItemId}-1`,
+				orgId,
+				workItemId,
+				executorType: runner.type,
+				executorId: runner.id,
+				runtimeState: "running",
+				attemptNumber: 1,
+				startedAt: at,
+				heartbeatAt: at,
+				expiresAt: expires,
+			});
+			await settleWorkItemAttempt(db, {
+				orgId,
+				workItemId,
+				attemptId,
+				executor: runner,
+				outcome: "landed_unverified",
+				settledAt: at,
+				metadata: { settlement: { mode: "existing_commits" } },
+			});
+			await db
+				.update(coreTable(db, workItems))
+				.set({
+					executorType: executor.type,
+					executorId: executor.id,
+					dispatchState: "ready",
+					disposition: "accepted",
+					completedAt: null,
+					handedInAt: null,
+					handedInAttemptId: null,
+					reviewWorkItemId: null,
+					version: 3,
+					admissionSpecRevision: `${workItemId}-3`,
+				})
+				.where(eq(coreTable(db, workItems).id, workItemId));
+			const listed = async () =>
+				(
+					await listWorkItemsPage(db, {
+						orgId,
+						executor: executor.id,
+						dispatchReadyOnly: true,
+						idPrefix: workItemId,
+					})
+				).data.map((item) => item.id);
+			const readiness = () =>
+				deriveWorkItemReadiness(db, {
+					orgId,
+					workItemId,
+					derivedAt: "2026-11-25T13:00:00.000Z",
+				});
+			expect(await listed()).toEqual([]);
+			const held = await readiness();
+			expect(held).toMatchObject({
+				state: "evaluation_required",
+				ready: false,
+			});
+			expect(held.reasons[0]?.detail).toContain(`Attempt ${attemptId} landed`);
+			expect(hasLaneResultHold(held)).toBe(true);
+
+			// A send-back releases the landing for both reads.
+			await db.insert(coreTable(db, workEvents)).values({
+				id: `${workItemId}-sent-back`,
+				orgId,
+				workItemId,
+				attemptId,
+				eventType: "work.hand_in_sent_back",
+				actorType: "user",
+				actorId: "owner",
+				payload: {},
+				occurredAt: at,
+			});
+			expect(await listed()).toEqual([workItemId]);
+			expect(await readiness()).toMatchObject({ state: "ready", ready: true });
 		});
 		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
 			const items = coreTable(db, workItems);

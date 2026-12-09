@@ -1,4 +1,4 @@
-import { sql, type SQLWrapper } from "drizzle-orm";
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
 import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
@@ -10,15 +10,39 @@ export function landedAndUnverified(
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
 ) {
+	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (unverified) => unverified)}, ${booleanValue(db, false)})`;
+}
+
+/** The Attempt behind `landedAndUnverified`, or NULL when it does not hold. */
+export function unverifiedLandingAttemptId(
+	db: DbQueryClient,
+	orgId: SQLWrapper,
+	workItemId: SQLWrapper,
+) {
+	return sql<string | null>`${latestMainLanding(
+		db,
+		orgId,
+		workItemId,
+		(unverified) => sql`CASE WHEN ${unverified} THEN landing.id END`,
+	)}`;
+}
+
+function latestMainLanding(
+	db: DbQueryClient,
+	orgId: SQLWrapper,
+	workItemId: SQLWrapper,
+	project: (unverified: SQL) => SQL,
+) {
 	const attempts = coreTable(db, workAttempts);
 	const events = coreTable(db, workEvents);
 	const metadata = sql`landing.metadata`;
-	return sql`COALESCE((
-		SELECT landing.outcome = 'landed_unverified' AND NOT EXISTS (
+	const unverified = sql`landing.outcome = 'landed_unverified' AND NOT EXISTS (
 			SELECT 1 FROM ${events} decision
 			WHERE decision.attempt_id = landing.id
 				AND decision.event_type = 'work.hand_in_sent_back'
-		)
+		)`;
+	return sql`(
+		SELECT ${project(unverified)}
 		FROM ${attempts} landing
 		WHERE landing.org_id = ${orgId} AND landing.work_item_id = ${workItemId}
 			AND landing.finished_at IS NOT NULL
@@ -28,7 +52,7 @@ export function landedAndUnverified(
 				AND ${jsonRead(db, metadata, ["failureCategory"])} = 'acceptance_failed'
 			))
 		ORDER BY landing.attempt_number DESC LIMIT 1
-	), ${booleanValue(db, false)})`;
+	)`;
 }
 
 export function mainSettlement(db: DbQueryClient, metadata: SQLWrapper) {

@@ -23,6 +23,7 @@ import {
 } from "./deferral";
 import { taskContractRefusal } from "./task-contract";
 import {
+	laneDispatchHasNoSettledResult,
 	laneLatestTaskFailure,
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
@@ -41,7 +42,10 @@ import {
 	workRunnerOwnerIds,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import { dependencyBlocks } from "./dependency-readiness";
+import {
+	dependencyBlocks,
+	unverifiedLandingAttemptId,
+} from "./dependency-readiness";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -144,6 +148,10 @@ interface ReadinessFacts {
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
 	latestTaskFailureId?: string | null;
+	/** The landed, unconfirmed Attempt that keeps this Work off runner lists. */
+	unverifiedLandingAttemptId?: string | null;
+	/** This Work version already has a settled successful result. */
+	settledResult?: boolean;
 	inheritedAuthority?: boolean;
 	derivedAt: string;
 	activeAttemptId?: string;
@@ -201,6 +209,34 @@ function workHeldDispatchDetail(
 	return "A dispatch plan holds this Work; its coordinator or a new dispatch plan releases it.";
 }
 
+const LANE_RESULT_HOLD = "Runners do not start it again: ";
+
+/**
+ * Why the runner list (`dispatchReadyOnly`) leaves out lane Work that
+ * admission alone would still admit: a landed result nothing has confirmed or
+ * sent back, or a settled result on this Work version. Readiness reports the
+ * same hold so it never says `ready` for Work no runner is offered.
+ */
+function laneResultHold(facts: ReadinessFacts): string | undefined {
+	const { item } = facts;
+	const listed =
+		item.dispatchState !== null || (!item.executorType && !item.executorId);
+	if (!listed || item.handedInAt) return;
+	if (facts.unverifiedLandingAttemptId)
+		return `${LANE_RESULT_HOLD}Attempt ${facts.unverifiedLandingAttemptId} landed its result on main, nothing has confirmed it, and no Check is open. Revising the task does not release this. Its owner decides: complete the Work if the landed result holds, or cancel it and file new Work for what is still open.`;
+	if (facts.settledResult)
+		return `${LANE_RESULT_HOLD}this Work version already has a settled result. Close the Work or revise it to request another run.`;
+}
+
+/** Readiness that names a runner-list hold the admission preview cannot see. */
+export function hasLaneResultHold(readiness: WorkItemReadinessResult) {
+	return readiness.reasons.some(
+		(reason) =>
+			reason.code === "evaluation_required" &&
+			reason.detail.startsWith(LANE_RESULT_HOLD),
+	);
+}
+
 function evaluateWorkItemReadiness(
 	facts: ReadinessFacts,
 ): WorkItemReadinessResult {
@@ -216,6 +252,7 @@ function evaluateWorkItemReadiness(
 			item.disposition === "completed" || item.disposition === "cancelled",
 		accepted = item.disposition === "accepted";
 	const notBefore = workNotBefore(item, derivedAt);
+	const resultHold = accepted ? laneResultHold(facts) : undefined;
 	const missingCapability =
 		facts.availableCapabilities === undefined
 			? undefined
@@ -429,12 +466,14 @@ function evaluateWorkItemReadiness(
 		{
 			gate: "attempt",
 			evaluation:
-				activeAttemptId || !facts.attemptLimitAvailable ? "failed" : "passed",
+				activeAttemptId || !facts.attemptLimitAvailable || resultHold
+					? "failed"
+					: "passed",
 			detail: activeAttemptId
 				? `Active attempt ${activeAttemptId}`
 				: !facts.attemptLimitAvailable
 					? workAttemptLimitReason(item, facts.latestTaskFailureId)
-					: "No active attempt",
+					: (resultHold ?? "No active attempt"),
 		},
 		{
 			gate: "not_before",
@@ -469,6 +508,9 @@ function evaluateWorkItemReadiness(
 	} else if (facts.contractRefusal) {
 		state = "task_contract_blocked";
 		detail = facts.contractRefusal;
+	} else if (resultHold) {
+		state = "evaluation_required";
+		detail = resultHold;
 	} else if (!facts.attemptLimitAvailable) {
 		state = "evaluation_required";
 		detail = workAttemptLimitReason(item, facts.latestTaskFailureId);
@@ -597,6 +639,8 @@ interface ReadinessCapacity {
 	ownerDelegated: boolean;
 	attemptLimitAvailable: boolean;
 	latestTaskFailureId: string | null;
+	unverifiedLandingAttemptId: string | null;
+	settledResultFree: boolean;
 	blockingDependencyId: string | null;
 	activeAttemptId: string | null;
 	hasResourceRequirement: boolean;
@@ -793,6 +837,14 @@ async function loadReadinessCapacities(
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
 				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
 				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
+				unverifiedLandingAttemptId: unverifiedLandingAttemptId(
+					db,
+					workItems.orgId,
+					workItems.id,
+				).as("unverified_landing_attempt_id"),
+				settledResultFree: laneDispatchHasNoSettledResult(db).as(
+					"settled_result_free",
+				),
 				changedAt: workDeferralChangedAt(db, workItems).as(
 					"deferral_change_at",
 				),
@@ -873,6 +925,8 @@ async function loadReadinessCapacities(
 					ownerDelegated: Boolean(row.ownerDelegated),
 					attemptLimitAvailable: Boolean(row.attemptLimitAvailable),
 					latestTaskFailureId: row.latestTaskFailureId,
+					unverifiedLandingAttemptId: row.unverifiedLandingAttemptId,
+					settledResultFree: Boolean(row.settledResultFree),
 				},
 			]),
 		);
@@ -954,6 +1008,8 @@ async function deriveReadiness(
 		ownerDelegated: capacity.ownerDelegated,
 		attemptLimitAvailable: capacity.attemptLimitAvailable,
 		latestTaskFailureId: capacity.latestTaskFailureId,
+		unverifiedLandingAttemptId: capacity.unverifiedLandingAttemptId,
+		settledResult: !capacity.settledResultFree,
 		inheritedAuthority: await readinessInheritedAuthority(db, item, derivedAt),
 		contractRefusal: await taskContractRefusal(db, item, derivedAt),
 		derivedAt,
@@ -1010,6 +1066,14 @@ export async function listWorkItemReadinessProjection(
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
 			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
+			unverifiedLandingAttemptId: unverifiedLandingAttemptId(
+				db,
+				workItems.orgId,
+				workItems.id,
+			).as("unverified_landing_attempt_id"),
+			settledResultFree: laneDispatchHasNoSettledResult(db).as(
+				"settled_result_free",
+			),
 			humanWait: workHasUnresolvedHumanInteraction(db, observedAt).as(
 				"human_wait",
 			),
@@ -1225,6 +1289,8 @@ export async function listWorkItemReadinessProjection(
 				ownerDelegated: Boolean(rows[index]?.ownerDelegated),
 				attemptLimitAvailable: Boolean(rows[index]?.attemptLimitAvailable),
 				latestTaskFailureId: rows[index]?.latestTaskFailureId,
+				unverifiedLandingAttemptId: rows[index]?.unverifiedLandingAttemptId,
+				settledResult: rows[index] ? !rows[index].settledResultFree : false,
 				inheritedAuthority: await readinessInheritedAuthority(
 					db,
 					item,

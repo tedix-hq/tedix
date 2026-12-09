@@ -69,7 +69,12 @@ vi.mock("@tedix/db/queries/work-items/admissions", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/work-items/lane-attempt-grants", () => ({
 	grantLaneAttempt: mocks.grant,
 }));
-vi.mock("@tedix/db/queries/work-items/readiness", () => ({
+vi.mock("@tedix/db/queries/work-items/readiness", async (importOriginal) => ({
+	hasLaneResultHold: (
+		await importOriginal<
+			typeof import("@tedix/db/queries/work-items/readiness")
+		>()
+	).hasLaneResultHold,
 	deriveWorkItemReadiness: mocks.readiness,
 	readWorkItemReadiness: async () => ({
 		workItem,
@@ -210,6 +215,26 @@ describe("verified executor readiness", () => {
 		expect(result.gates.every((gate) => gate.evaluation === "passed")).toBe(
 			true,
 		);
+	});
+	it("keeps a landed-result hold that the runner list applies although admission would pass", async () => {
+		mocks.external.mockResolvedValue({
+			executor: { type: "external_agent", id: "agent", sessionId: "session" },
+			externalSessionKey: "codex:session",
+		});
+		const held = {
+			...(await mocks.readiness()),
+			reasons: [
+				{
+					code: "evaluation_required",
+					detail:
+						"Runners do not start it again: Attempt a-1 landed its result on main, nothing has confirmed it, and no Check is open.",
+				},
+			],
+		};
+		mocks.readiness.mockResolvedValue(held);
+		mocks.preview.mockResolvedValue({});
+		expect(await readiness()).toEqual(held);
+		expect(mocks.preview).not.toHaveBeenCalled();
 	});
 	it("stays not ready before the start date although the executor would be admitted", async () => {
 		const base = await mocks.readiness();
