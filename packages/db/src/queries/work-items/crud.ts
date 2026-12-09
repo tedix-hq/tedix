@@ -1587,6 +1587,59 @@ export async function completeWorkItem(
 	return normalizeWorkItemRow(completed);
 }
 
+/**
+ * Why a guarded Work write matched no row. The same refusal used to read
+ * "terminal" for accepted Work that a live Attempt or a concurrent version
+ * held, so reads said accepted while writes said terminal. Read the row
+ * again and name the guard that actually refused.
+ */
+async function refusedWorkWriteReason(
+	db: DbQueryClient,
+	p: {
+		orgId: string;
+		workItemId: string;
+		expectedVersion: number;
+		at: string;
+		terminal: string;
+		action: string;
+	},
+): Promise<string> {
+	const current = await getScopedWorkItem(db, p.orgId, p.workItemId);
+	if (
+		current.disposition === "completed" ||
+		current.disposition === "cancelled"
+	)
+		return `${p.terminal}: it is already ${current.disposition}`;
+	if (current.version !== p.expectedVersion)
+		return `Work changed before it could be ${p.action}: version ${current.version}, expected ${p.expectedVersion}. Read it again`;
+	const storeWorkAttempts = coreTable(db, workAttempts);
+	const live = (
+		await db
+			.select({ id: storeWorkAttempts.id })
+			.from(storeWorkAttempts)
+			.where(
+				and(
+					eq(storeWorkAttempts.orgId, p.orgId),
+					eq(storeWorkAttempts.workItemId, p.workItemId),
+					inArray(storeWorkAttempts.runtimeState, [
+						"queued",
+						"running",
+						"waiting",
+						"retrying",
+					]),
+					or(
+						isNull(storeWorkAttempts.expiresAt),
+						gt(storeWorkAttempts.expiresAt, p.at),
+					),
+				),
+			)
+			.limit(1)
+	)[0];
+	if (live)
+		return `Work is ${current.disposition} with active Attempt ${live.id}; it cannot be ${p.action} until that Attempt settles`;
+	return `Work is ${current.disposition} and cannot be ${p.action} in its current state`;
+}
+
 export async function cancelWorkItem(
 	db: DbQueryClient,
 	params: {
@@ -1737,7 +1790,14 @@ export async function cancelWorkItem(
 			"NOT_READY",
 			params.triage
 				? "Only proposed work can leave triage this way"
-				: "Terminal work cannot be cancelled",
+				: await refusedWorkWriteReason(db, {
+						orgId: params.orgId,
+						workItemId: params.workItemId,
+						expectedVersion: params.expectedWorkItemVersion ?? prior.version,
+						at: cancelledAt,
+						terminal: "Terminal work cannot be cancelled",
+						action: "cancelled",
+					}),
 		);
 	await retireDecisionReviews(db, {
 		orgId: params.orgId,
@@ -2175,7 +2235,14 @@ export async function updateWorkItemSpecification(
 	if (!item)
 		throw new WorkFactoryError(
 			"NOT_READY",
-			"Terminal work specifications are immutable",
+			await refusedWorkWriteReason(db, {
+				orgId: params.orgId,
+				workItemId: params.workItemId,
+				expectedVersion: params.expectedWorkItemVersion ?? prior.version,
+				at: updatedAt,
+				terminal: "Terminal work specifications are immutable",
+				action: "edited",
+			}),
 		);
 	return normalizeWorkItemRow(item);
 }

@@ -1195,10 +1195,12 @@ describe("artifact-neutral work factory", () => {
 		).toEqual({ n: 0 });
 	});
 
-	it("rejects terminal disposition while an authoritative attempt is active", async () => {
+	it("names the live Attempt, not a terminal state, when it holds an accepted cancel, and never re-admits cancelled Work", async () => {
+		// Incident 5008906a: reads said accepted and already_running while
+		// cancel said "Terminal work cannot be cancelled".
 		const { sqlite, db } = fixture();
 		seed(sqlite, "work");
-		await startWorkItemAttempt(db, {
+		const started = await startWorkItemAttempt(db, {
 			orgId: "org",
 			workItemId: "work",
 			admissionId: "admission-work-worker",
@@ -1206,19 +1208,79 @@ describe("artifact-neutral work factory", () => {
 			expiresAt: "2026-08-20T13:00:00.000Z",
 			startedAt: NOW,
 		});
-		await expect(
+		const cancel = (at: string) =>
 			cancelWorkItem(db, {
 				orgId: "org",
 				workItemId: "work",
 				actor: { type: "system", id: "operator" },
-				cancelledAt: NOW,
-			}),
-		).rejects.toMatchObject({ code: "NOT_READY" });
+				cancelledAt: at,
+			});
+		const held = cancel(NOW);
+		await expect(held).rejects.toMatchObject({ code: "NOT_READY" });
+		await expect(held).rejects.toThrow(
+			`Work is accepted with active Attempt ${started.attempt.id}; it cannot be cancelled until that Attempt settles`,
+		);
 		expect(
 			sqlite
 				.prepare("SELECT disposition FROM work_items WHERE id='work'")
 				.get(),
 		).toEqual({ disposition: "accepted" });
+		expect(
+			await deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: "work",
+				derivedAt: NOW,
+			}),
+		).toMatchObject({ ready: false, state: "already_running" });
+
+		await settleWorkItemAttempt(db, {
+			orgId: "org",
+			workItemId: "work",
+			attemptId: started.attempt.id,
+			executor: { type: "tedi", id: "worker" },
+			outcome: "failed",
+			settledAt: "2026-08-20T12:01:00.000Z",
+		});
+		await expect(cancel("2026-08-20T12:02:00.000Z")).resolves.toMatchObject({
+			disposition: "cancelled",
+		});
+		await expect(cancel("2026-08-20T12:03:00.000Z")).rejects.toThrow(
+			"Terminal work cannot be cancelled: it is already cancelled",
+		);
+		expect(
+			await deriveWorkItemReadiness(db, {
+				orgId: "org",
+				workItemId: "work",
+				derivedAt: "2026-08-20T12:03:00.000Z",
+			}),
+		).toMatchObject({ ready: false, state: "terminal" });
+		await expect(
+			startWorkItemAttempt(db, {
+				orgId: "org",
+				workItemId: "work",
+				admissionId: "admission-work-two",
+				executor: { type: "tedi", id: "two" },
+				expiresAt: "2026-08-20T13:00:00.000Z",
+				startedAt: "2026-08-20T12:03:00.000Z",
+			}),
+		).rejects.toThrow();
+	});
+
+	it("names a version race, not a terminal state, when a stale cancel finds accepted Work", async () => {
+		const { sqlite, db } = fixture();
+		seed(sqlite, "work");
+		sqlite.exec("UPDATE work_items SET version=11 WHERE id='work'");
+		await expect(
+			cancelWorkItem(db, {
+				orgId: "org",
+				workItemId: "work",
+				actor: { type: "system", id: "operator" },
+				expectedWorkItemVersion: 10,
+				cancelledAt: NOW,
+			}),
+		).rejects.toThrow(
+			"Work changed before it could be cancelled: version 11, expected 10. Read it again",
+		);
 	});
 
 	it("fails readiness closed for unevaluated budget and resources", async () => {
