@@ -1,13 +1,7 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { PageToolbar } from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { LoadingArea } from "@/components/loading-area";
 import { useDocumentTitle } from "@/lib/use-document-title";
@@ -132,41 +126,43 @@ export function WorkPage({
 	};
 	return (
 		// Tighter on a phone, where the Deck fits its card to the room below.
-		<Page width="full" className="max-sm:gap-4">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Work</PageTitle>
-					{/* The tab counts say the same on a phone, where the Deck needs the room. */}
-					<PageDescription aria-live="polite" className="max-sm:hidden">
-						{progress.rows
-							? inProgressHeadline(
-									progress.rows,
-									needsYou.ready ? needsYou.total : null,
-								)
-							: "What needs you, what is moving, and what is planned."}
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
-			<KumoTabs
-				aria-label="Work"
-				variant="underline"
-				value={tab ?? ""}
-				tabs={(Object.keys(TAB_LABELS) as WorkTab[]).map((value) => ({
-					value,
-					label: counts[value]
-						? `${TAB_LABELS[value]} ${counts[value]}`
-						: TAB_LABELS[value],
-					nativeButton: false,
-					render: (
-						<RouterLink
-							to="/work"
-							search={{ tab: value }}
-							aria-current={tab === value ? "page" : undefined}
-							preload="intent"
-						/>
-					),
-				}))}
-			/>
+		<PageShell
+			width="full"
+			className="max-sm:gap-4"
+			title="Work"
+			// The tab counts say the same on a phone, where the Deck needs the room.
+			descriptionClassName="max-sm:hidden"
+			description={
+				progress.rows
+					? inProgressHeadline(
+							progress.rows,
+							needsYou.ready ? needsYou.total : null,
+						)
+					: "What needs you, what is moving, and what is planned."
+			}
+			tabs={
+				<KumoTabs
+					aria-label="Work"
+					variant="underline"
+					value={tab ?? ""}
+					tabs={(Object.keys(TAB_LABELS) as WorkTab[]).map((value) => ({
+						value,
+						label: counts[value]
+							? `${TAB_LABELS[value]} ${counts[value]}`
+							: TAB_LABELS[value],
+						nativeButton: false,
+						render: (
+							<RouterLink
+								to="/work"
+								search={{ tab: value }}
+								aria-current={tab === value ? "page" : undefined}
+								preload="intent"
+							/>
+						),
+					}))}
+				/>
+			}
+		>
 			{tab === "needs-you" ? (
 				<WorkNeedsYou list={needsYou} search={search} navigate={navigate} />
 			) : tab === "in-progress" ? (
@@ -184,6 +180,6 @@ export function WorkPage({
 			) : (
 				<LoadingArea className="h-64" />
 			)}
-		</Page>
+		</PageShell>
 	);
 }

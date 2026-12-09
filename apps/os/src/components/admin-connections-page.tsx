@@ -1,6 +1,8 @@
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import { CapabilityViewNavigation } from "@/components/capability-navigation";
-import { CapabilityPageHeader } from "@/components/capability-page-header";
+import {
+	CapabilityNavigation,
+	CapabilityViewNavigation,
+} from "@/components/capability-navigation";
 /**
  * Admin › Connections
  *
@@ -64,7 +66,7 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
-import { Page, PageToolbar } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 
 import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
@@ -582,19 +584,18 @@ export function AdminConnectionsPage({
 	const isPending = providersQuery.isPending;
 
 	return (
-		<Page width="lg">
-			<CapabilityPageHeader
-				active={scope}
-				title="Accounts"
-				description={
-					scope === "organization"
-						? "Manage accounts shared by your organization."
-						: "Manage accounts connected just for you."
-				}
-			>
-				<CapabilityViewNavigation active={scope} />
-			</CapabilityPageHeader>
-
+		<PageShell
+			width="lg"
+			above={<CapabilityNavigation active={scope} />}
+			divided
+			title="Accounts"
+			description={
+				scope === "organization"
+					? "Manage accounts shared by your organization."
+					: "Manage accounts connected just for you."
+			}
+			actions={<CapabilityViewNavigation active={scope} />}
+		>
 			{inventory.some((row) => !canManageRow(row)) && (
 				<Alert>
 					<Info aria-hidden />
@@ -674,8 +675,9 @@ export function AdminConnectionsPage({
 				</Empty>
 			) : (
 				<>
-					<PageToolbar aria-label="Account list controls" appearance="inline">
-						<div className="min-w-0 lg:w-fit">
+					<ListLayout
+						aria-label="Account list"
+						filters={
 							<KumoTabs
 								className="min-w-0"
 								value={statusFilter}
@@ -697,41 +699,42 @@ export function AdminConnectionsPage({
 									{ value: "unused", label: "Unused", className: "text-xs" },
 								]}
 							/>
-						</div>
-
-						<SearchInput
-							containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
-							aria-label="Search accounts"
-							placeholder="Search accounts"
-							value={q}
-							onChange={(e) => onSearchChange({ q: e.target.value })}
-							trailing={
-								<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
-									{connectionInventoryCountLabel(
-										totalFiltered,
-										inventory.length,
-										Boolean(providersQuery.data?.hasMore),
-									)}
-								</span>
-							}
-						/>
-					</PageToolbar>
-
-					{totalFiltered === 0 ? (
-						<Empty appearance="quiet">
-							<EmptyHeader>
-								<EmptyTitle>No accounts match your filters</EmptyTitle>
-							</EmptyHeader>
-							<EmptyContent>
-								<Button
-									variant="outline"
-									onClick={() => onSearchChange({ q: "", status: "all" })}
-								>
-									Clear filters
-								</Button>
-							</EmptyContent>
-						</Empty>
-					) : (
+						}
+						toolbar={
+							<SearchInput
+								containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
+								aria-label="Search accounts"
+								placeholder="Search accounts"
+								value={q}
+								onChange={(e) => onSearchChange({ q: e.target.value })}
+								trailing={
+									<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
+										{connectionInventoryCountLabel(
+											totalFiltered,
+											inventory.length,
+											Boolean(providersQuery.data?.hasMore),
+										)}
+									</span>
+								}
+							/>
+						}
+						isEmpty={totalFiltered === 0}
+						empty={
+							<Empty appearance="quiet">
+								<EmptyHeader>
+									<EmptyTitle>No accounts match your filters</EmptyTitle>
+								</EmptyHeader>
+								<EmptyContent>
+									<Button
+										variant="outline"
+										onClick={() => onSearchChange({ q: "", status: "all" })}
+									>
+										Clear filters
+									</Button>
+								</EmptyContent>
+							</Empty>
+						}
+					>
 						<AccountList
 							owner={scope}
 							groups={accountGroups}
@@ -837,7 +840,7 @@ export function AdminConnectionsPage({
 							serviceHealth={serviceHealthByApp}
 							onCheckService={handleCheckService}
 						/>
-					)}
+					</ListLayout>
 				</>
 			)}
 
@@ -952,7 +955,7 @@ export function AdminConnectionsPage({
 					});
 				}}
 			/>
-		</Page>
+		</PageShell>
 	);
 }
 

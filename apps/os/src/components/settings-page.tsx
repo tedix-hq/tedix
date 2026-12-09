@@ -34,12 +34,7 @@ import {
 import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
 import { OsRouterLink } from "@/components/kumo/link-provider";
 import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	SettingsSection,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -53,6 +48,7 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
@@ -579,13 +575,7 @@ export function SettingsPage({
 	const organization = operationalContext.data;
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{page.label}</PageTitle>
-					<PageDescription>{page.description}</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell title={page.label} description={page.description}>
 			{section === "preferences" && (
 				<PersonalPreferences
 					localEvaluation={localEvaluation}
@@ -710,7 +700,7 @@ export function SettingsPage({
 			{(section === "this-mac" || section === "coding-tools") && (
 				<DesktopSettingsSections section={section} />
 			)}
-		</Page>
+		</PageShell>
 	);
 }
 

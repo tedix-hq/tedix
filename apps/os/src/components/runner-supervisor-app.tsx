@@ -1,3 +1,4 @@
+import { PageShell } from "@/components/kumo/page-shell";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
@@ -484,14 +485,11 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		page ? `${page.data.length}${page.hasMore ? "+" : ""}` : "—";
 	const accepted = backlog.data?.pagination.total;
 	return (
-		<section
+		<PageShell
 			aria-label="Supervisor"
-			className="mx-auto grid w-full max-w-[90rem] min-w-0 gap-4 p-4 md:p-6"
-		>
-			<header className="flex flex-wrap items-center justify-between gap-2">
-				<Text as="h1" role="title">
-					Supervisor
-				</Text>
+			width="full"
+			title="Supervisor"
+			actions={
 				<Badge variant={live === "live" ? "success" : "warning"}>
 					{live === "live"
 						? "Live updates"
@@ -499,7 +497,8 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 							? "Connecting"
 							: "Reconnecting"}
 				</Badge>
-			</header>
+			}
+		>
 			{queries.some((query) => query.isError) && (
 				<Text as="p" tone="secondary" role="caption">
 					Some data could not be refreshed. Values may be out of date.
@@ -623,6 +622,6 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					],
 				}))}
 			/>
-		</section>
+		</PageShell>
 	);
 }
