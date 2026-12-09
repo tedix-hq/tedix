@@ -3240,7 +3240,14 @@ export function CanvasPage({
 									className="canvas-work-view flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
 								>
 									<Suspense fallback={<CanvasStagePending />}>
-										<WorkspaceWorkPanel workspaceId={workspaceId} />
+										<WorkspaceWorkPanel
+											workspaceId={workspaceId}
+											view={canvasSearch.workView}
+											projectId={canvasSearch.workProject}
+											onAddressChange={(next) =>
+												writeCanvasSearch({ ...canvasSearch, ...next }, true)
+											}
+										/>
 									</Suspense>
 								</section>
 							) : canvasView === "agents" && workspaceId ? (

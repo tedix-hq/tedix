@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
 	lazy,
 	Suspense,
+	useContext,
 	useEffect,
 	useId,
 	useRef,
@@ -18,6 +19,7 @@ import {
 	isWorkspaceAccessDenied,
 } from "@/lib/workspace-verification";
 import { osQuery } from "@/lib/os-query-options";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { CanvasPending } from "@/routes/-pending";
 import {
 	WORKSPACE_STREAM_FALLBACK_MS,
@@ -52,9 +54,14 @@ export function WorkspaceAccessBoundary({
 	children: ReactNode;
 }) {
 	const retainedWorkspace = useRef<string | null>(null);
+	// A verified agent session has no collaborator role. The OS opened this
+	// Workspace for it only after the gateway allowed the agent to read it, and
+	// it answers only the agent's own reads, so the Workspace opens read-only.
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
 	const streamOpen = useWorkspaceEventStream(workspaceId);
 	const access = useQuery(
 		osQuery.osCollaborators.access.queryOptions({
+			enabled: !agent,
 			input: { workspaceId },
 			staleTime: 0,
 			refetchInterval: streamOpen
@@ -94,6 +101,14 @@ export function WorkspaceAccessBoundary({
 			refusedWorkspace.current = workspaceId;
 		}
 	}, [denied, verified, workspaceId]);
+	if (agent)
+		return (
+			<WorkspaceVerificationPausedContext.Provider value>
+				<WorkspaceEventStreamProvider value={streamOpen}>
+					{children}
+				</WorkspaceEventStreamProvider>
+			</WorkspaceVerificationPausedContext.Provider>
+		);
 	if (denied || (!verified && refusedWorkspace.current === workspaceId))
 		return (
 			<Suspense fallback={<CanvasPending embedded />}>

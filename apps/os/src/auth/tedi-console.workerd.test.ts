@@ -133,6 +133,16 @@ describe("agent Workspace checks", () => {
 		},
 	};
 
+	// The sandbox sends page reads gzip-compressed.
+	async function packed(value: unknown) {
+		const gzip = await new Response(
+			new Blob([JSON.stringify(value)])
+				.stream()
+				.pipeThrough(new CompressionStream("gzip")),
+		).arrayBuffer();
+		return { gzipBase64: btoa(String.fromCharCode(...new Uint8Array(gzip))) };
+	}
+
 	async function agentToken(organizationId = "acme-org") {
 		return (
 			await exchangeToken({
@@ -334,7 +344,7 @@ describe("agent Workspace checks", () => {
 				});
 			}
 			expect(code).toMatch(
-				/^async \(\) => await work\.(list_work_items|get_work_items_by_id)\(/,
+				/^async \(\) => await .*work\.(list_work_items|get_work_items_by_id)\(/,
 			);
 			const result = code.includes('"pagination.limit"')
 				? { pagination: { limit: 1 } }
@@ -344,7 +354,9 @@ describe("agent Workspace checks", () => {
 							handle: executionId,
 							total: detailJson.length,
 						}
-					: list;
+					: (expect(code).toContain('"limit":10'),
+						expect(code).not.toContain("description"),
+						await packed(list));
 			return Response.json({
 				id: body.id,
 				result: granted
@@ -595,16 +607,11 @@ describe("agent Workspace checks", () => {
 			}[tool ?? ""];
 			if (!result)
 				return Response.json({ id: body.id, result: { isError: true } });
-			// The sandbox sends page reads gzip-compressed.
-			const gzip = await new Response(
-				new Blob([JSON.stringify(result)])
-					.stream()
-					.pipeThrough(new CompressionStream("gzip")),
-			).arrayBuffer();
-			const gzipBase64 = btoa(String.fromCharCode(...new Uint8Array(gzip)));
 			return Response.json({
 				id: body.id,
-				result: { structuredContent: { executionId, result: { gzipBase64 } } },
+				result: {
+					structuredContent: { executionId, result: await packed(result) },
+				},
 			});
 		});
 		const humanApi = vi.fn(async () => Response.json({}));
@@ -673,6 +680,136 @@ describe("agent Workspace checks", () => {
 			["/api/rpc/billing/getAgentUsage", { method: "GET" }],
 			["/computers?admin=1", html],
 			["/computers/other", html],
+		] as const)
+			expect((await call(path, init)).status, path).toBeGreaterThanOrEqual(403);
+		expect(gateway.mock.calls.length).toBe(before);
+		expect(humanApi).not.toHaveBeenCalled();
+	});
+
+	it("opens a Workspace's Work panel only through the agent's gateway reads", async () => {
+		const token = await agentToken();
+		const projectId = "33333333-3333-4333-8333-333333333333";
+		const calls: string[] = [];
+		let organizationId = "acme-org";
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			calls.push(code);
+			const tool = /await (\w+\.\w+)\(/.exec(code)?.[1];
+			const result = {
+				"os.get_os_workspace": {
+					workspace: {
+						id: workspaceId,
+						organizationId,
+						name: "Engineering",
+						description: null,
+						status: "active",
+						sourceBlueprintId: null,
+						sourceBlueprintRevisionId: null,
+						sourceBlueprintRevisionNumber: null,
+						instantiationPreflight: null,
+						rollbackReference: null,
+						blueprintDecision: null,
+						createdByKind: "user",
+						createdById: "user-1",
+						createdAt: "2026-11-20T00:00:00.000Z",
+						updatedAt: "2026-11-20T00:00:00.000Z",
+						visibility: "org",
+						ownerUserId: null,
+						iconUrl: null,
+						defaultTediId: null,
+						machineAccess: true,
+						highestApprovalMode: "auto",
+					},
+					url: `https://acme.os.tedix.dev/workspace/${workspaceId}`,
+				},
+				"work.list_work_items": {
+					data: [{ ...WORK_ITEMS[0]!, latestAttempt: null }],
+					pagination: { limit: 100, offset: 0, total: 1, hasMore: false },
+				},
+			}[tool ?? ""];
+			if (!result)
+				return Response.json({ id: body.id, result: { isError: true } });
+			return Response.json({
+				id: body.id,
+				result: {
+					structuredContent: { executionId, result: await packed(result) },
+				},
+			});
+		});
+		const humanApi = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: { fetch: async () => new Response("OS shell") },
+			API_SERVICE: { fetch: humanApi },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId: "acme-org",
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, init?: RequestInit) =>
+			handleOsRequest(
+				new Request(`https://acme.os.tedix.dev${path}`, {
+					...init,
+					headers: {
+						Authorization: `Bearer ${token}`,
+						Cookie: "__Host-tedix-os-session=human",
+						...init?.headers,
+					},
+				}),
+				env,
+				resolve,
+			);
+		const html = { headers: { Accept: "text/html" } };
+		const timeline = `/workspace/${workspaceId}?pane=work&workView=timeline&workProject=${projectId}`;
+		const shell = await call(timeline, html);
+		expect(shell.status).toBe(200);
+		expect(await shell.text()).toBe("OS shell");
+		expect(calls.pop()).toContain(
+			`os.get_os_workspace({"workspaceId":"${workspaceId}"})`,
+		);
+		// One project's Work, 100 at a time, without the descriptions the
+		// panel never shows.
+		const work = await call("/api/rpc/workItems/list", {
+			method: "POST",
+			body: JSON.stringify({
+				json: { projectId, limit: 100, includeRelationships: true },
+			}),
+		});
+		expect(work.status).toBe(200);
+		expect(await work.json()).toMatchObject({
+			json: { data: [{ id: WORK_ITEMS[0]!.id }] },
+		});
+		const read = calls.pop();
+		expect(read).toContain('"limit":100');
+		expect(read).toContain("description: null");
+		// A Workspace in another organization stays closed.
+		organizationId = "other-org";
+		expect((await call(timeline, html)).status).toBe(404);
+		// Other panes, views and writes never reach the gateway.
+		const before = gateway.mock.calls.length;
+		for (const [path, init] of [
+			[`/workspace/${workspaceId}`, html],
+			[`/workspace/${workspaceId}?pane=chat`, html],
+			[`/workspace/${workspaceId}?pane=work&workView=edit`, html],
+			[`/workspace/${workspaceId}?pane=work&workpiece=gadget:x`, html],
+			[`/workspace/${workspaceId}?pane=work&pane=work`, html],
+			["/workspace/not-a-workspace?pane=work", html],
+			["/api/rpc/osWorkspaces/work/attachProject", { method: "POST" }],
+			["/api/rpc/workItems/updateSpecification", { method: "POST" }],
+			["/api/rpc/osCollaborators/access", { method: "POST" }],
 		] as const)
 			expect((await call(path, init)).status, path).toBeGreaterThanOrEqual(403);
 		expect(gateway.mock.calls.length).toBe(before);

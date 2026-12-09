@@ -44,6 +44,7 @@ import {
 import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
 import {
 	agentSidebarDocument,
+	agentWorkspaceDocument,
 	handleAgentBrowserPage,
 	isAgentPageRead,
 } from "./auth/agent-browser-pages";
@@ -1221,15 +1222,23 @@ export async function handleOsRequest(
 	const chatDocument =
 		(url.pathname === "/chat" || url.pathname === "/chat/") &&
 		isDocumentNavigation(request);
-	const sidebarDocument = isDocumentNavigation(request)
+	const sidebarPage = isDocumentNavigation(request)
 		? agentSidebarDocument(url)
 		: null;
+	const workspacePage = isDocumentNavigation(request)
+		? agentWorkspaceDocument(url)
+		: null;
+	const pageDocument = sidebarPage
+		? { sidebar: sidebarPage }
+		: workspacePage
+			? { workspaceId: workspacePage }
+			: null;
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&
 		matchesAgentBrowserGateway(agentClaims, agentGateway) &&
 		(chatDocument ||
-			sidebarDocument ||
+			pageDocument ||
 			(isAgentWorkDocument(url) && isDocumentNavigation(request))),
 	);
 	let agentDocumentExecutionId: string | null = null;
@@ -1248,14 +1257,14 @@ export async function handleOsRequest(
 					agentGateway,
 					"document",
 				)
-			: sidebarDocument || isAgentPageRead(url)
+			: pageDocument || isAgentPageRead(url)
 				? await handleAgentBrowserPage(
 						request,
 						url,
 						authorization,
 						agentClaims,
 						agentGateway,
-						sidebarDocument,
+						pageDocument,
 					)
 				: await handleAgentBrowserWork(
 						request,

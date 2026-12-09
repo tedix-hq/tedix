@@ -44,9 +44,21 @@ export type CanvasSearch = {
 	workpieces?: string;
 	view?: CanvasWorkpieceMode;
 	pane?: CanvasMobilePane;
+	/** The Work panel's view when it is not List, so a Timeline can be linked. */
+	workView?: CanvasWorkView;
+	/** The one linked project the Work panel shows. */
+	workProject?: string;
 	focus?: true;
 	source?: string;
 };
+
+export type CanvasWorkView = "list" | "board" | "timeline";
+
+const CANVAS_WORK_VIEWS = new Set<CanvasWorkView>([
+	"list",
+	"board",
+	"timeline",
+]);
 
 const CANVAS_MOBILE_PANES = new Set<CanvasMobilePane>([
 	"files",
@@ -234,6 +246,8 @@ export function validateWorkspaceSearch(
 		workpieces: canvasDocsSearchValue(workpieces),
 		view: canvasWorkpieceModeFromSearch(search.view),
 		pane: enumSearchParam(search.pane, CANVAS_MOBILE_PANES),
+		workView: enumSearchParam(search.workView, CANVAS_WORK_VIEWS),
+		workProject: optionalUuidSearchParam(search.workProject),
 		focus: focus ? true : undefined,
 		...(cardSourceSearch(search.source)
 			? { source: cardSourceSearch(search.source) }

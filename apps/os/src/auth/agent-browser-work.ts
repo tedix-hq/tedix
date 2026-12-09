@@ -10,12 +10,10 @@ import {
 } from "./agent-browser-gateway";
 
 const statusPath = "/auth/session-broker/status";
-const listPath = "/api/rpc/workItems/list";
 const itemPath = "/api/rpc/workItems/getById";
 const interactionPath = "/api/rpc/workInteractions/get";
 const itemDocument = /^\/work\/(?:items|interactions)\/([^/]+)$/;
 const uuid = z.uuid();
-const listArgs = z.looseObject({ limit: z.number().optional() });
 const statusOutput = z.object({
 	pagination: z.object({ limit: z.literal(1) }),
 });
@@ -43,10 +41,9 @@ export async function handleAgentBrowserWork(
 	document = false,
 ): Promise<Response> {
 	const status = document || url.pathname === statusPath;
-	const list = url.pathname === listPath;
 	const item = url.pathname === itemPath;
 	const interaction = url.pathname === interactionPath;
-	if (!status && !list && !item && !interaction)
+	if (!status && !item && !interaction)
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
 	if (!gateway || !matchesAgentBrowserGateway(claims, gateway))
 		return failure(
@@ -71,20 +68,6 @@ export async function handleAgentBrowserWork(
 		if (status) {
 			code = `async () => await work.list_work_items({ limit: 1, _fields: ["pagination.limit"] })`;
 			validateOutput = statusOutput["~standard"].validate;
-		} else if (list) {
-			const procedure = workItemsContract.list["~orpc"];
-			const validated = await procedure.inputSchemas![0]!["~standard"].validate(
-				await readRpcInput(request, url),
-			);
-			if (validated.issues) throw new Error("Invalid Work list");
-			const input = listArgs.parse(validated.value ?? {});
-			// Limit the amount of Work data retrieved for each browser page.
-			code = `async () => await work.list_work_items(${JSON.stringify({
-				...input,
-				_fields: ["data", "pagination"],
-				limit: Math.min(input.limit ?? 10, 10),
-			})})`;
-			validateOutput = procedure.outputSchemas![0]!["~standard"].validate;
 		} else if (interaction) {
 			// A request page reads one canonical request and its newest responses.
 			const { workInteractionsContract } =

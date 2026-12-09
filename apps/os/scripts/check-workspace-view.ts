@@ -516,6 +516,146 @@ async function checkSidebarPages(
 	return { agentSessionId, pages, readOnly: true, writeRefused: true };
 }
 
+const workspaceReads = [
+	"/api/rpc/osWorkspaces/workspaces/list",
+	"/api/rpc/osWorkspaces/workspaces/get",
+	"/api/rpc/osWorkspaces/work/listProjects",
+	"/api/rpc/projects/list",
+	"/api/rpc/projects/get",
+	"/api/rpc/workItems/list",
+	"/api/rpc/workItems/listCases",
+	"/api/rpc/workItems/listAttemptProjection",
+];
+
+/**
+ * Opens a Workspace's Work panel on the Timeline, as the OS renders it, under
+ * the agent's own credential. Only the panel's reads carry the credential; a
+ * write the page or the check attempts is refused.
+ */
+async function checkWorkspaceTimeline(
+	page: Page,
+	osUrl: string,
+	authorization: string,
+	agentSessionId: string,
+	options: {
+		workspaceId: string;
+		projectId?: string;
+		workItemId?: string;
+		screenshotDir: string;
+	},
+) {
+	const url = new URL(`/workspace/${options.workspaceId}`, osUrl);
+	url.searchParams.set("pane", "work");
+	url.searchParams.set("workView", "timeline");
+	if (options.projectId) url.searchParams.set("workProject", options.projectId);
+	const statusPath = "/auth/session-broker/status";
+	const reads = new Set(workspaceReads);
+	const executionIds = new Map<string, string>();
+	// A read the page retried successfully is not a failure.
+	const failedReads = new Map<string, number>();
+	const timeout = 50_000;
+	page.on("response", (response) => {
+		const path = new URL(response.url()).pathname;
+		if (!reads.has(path)) return;
+		const read = `${path} ${response.request().postData() ?? ""}`;
+		const executionId = z
+			.uuid()
+			.safeParse(response.headers()["x-tedix-gateway-execution-id"]);
+		if (response.ok() && executionId.success) {
+			executionIds.set(path, executionId.data);
+			failedReads.delete(read);
+		} else failedReads.set(read, response.status());
+	});
+	await page.route(
+		(candidate) =>
+			candidate.origin === url.origin &&
+			(candidate.href === url.href ||
+				candidate.pathname === statusPath ||
+				reads.has(candidate.pathname)),
+		async (route) => {
+			const request = route.request();
+			const path = new URL(request.url()).pathname;
+			const allowed =
+				path === url.pathname
+					? request.method() === "GET" &&
+						request.isNavigationRequest() &&
+						request.frame() === page.mainFrame()
+					: !request.isNavigationRequest() &&
+						request.method() === (path === statusPath ? "GET" : "POST");
+			return allowed ? fetchWithAgent(route, authorization) : route.abort();
+		},
+	);
+	const document = await page.goto(url.href, { timeout });
+	if (!document?.ok())
+		throw new Error(
+			`OS Workspace document refused (HTTP ${document?.status()}): ${await document?.text().catch(() => "")}`,
+		);
+	const timeline = page.locator('section[aria-label="Work timeline"]');
+	await timeline.waitFor({ state: "visible", timeout });
+	await page
+		.waitForLoadState("networkidle", { timeout: 30_000 })
+		.catch(() => {});
+	if (failedReads.size)
+		throw new Error(
+			`Work panel reads failed: ${JSON.stringify([...failedReads])}`,
+		);
+	const rows = timeline.locator('a[href^="/work/items/"]');
+	const item = options.workItemId
+		? rows.and(page.locator(`a[href="/work/items/${options.workItemId}"]`))
+		: null;
+	const itemText =
+		item && (await item.count())
+			? await item.locator("xpath=..").innerText()
+			: null;
+	if (options.workItemId && !itemText)
+		throw new Error(
+			`Work Item ${options.workItemId} is not on the Workspace Timeline.`,
+		);
+	await mkdir(options.screenshotDir, { recursive: true });
+	const screenshot = join(
+		options.screenshotDir,
+		`workspace-${options.workspaceId}-timeline.png`,
+	);
+	await page.screenshot({ path: screenshot, fullPage: true });
+	const refusal = await page.request.post(
+		new URL("/api/rpc/osWorkspaces/work/attachProject", osUrl).href,
+		{
+			headers: { Authorization: authorization },
+			data: { json: {} },
+			maxRedirects: 0,
+			timeout,
+		},
+	);
+	if (refusal.status() !== 403)
+		throw new Error(
+			`OS agent Workspace write was not refused (HTTP ${refusal.status()}).`,
+		);
+	return {
+		url: url.href,
+		agentSessionId,
+		title: await page.title(),
+		timelineRows: await rows.count(),
+		actualBars: await timeline.locator(".border-dashed").count(),
+		...(itemText
+			? {
+					workItem: {
+						id: options.workItemId,
+						text: itemText.split("\n").filter(Boolean),
+					},
+				}
+			: {}),
+		screenshot,
+		gatewayExecutionIds: {
+			document: z
+				.uuid()
+				.parse(document.headers()["x-tedix-gateway-execution-id"]),
+			...Object.fromEntries(executionIds),
+		},
+		readOnly: true,
+		writeRefused: true,
+	};
+}
+
 const baselineEvidence = z.object({
 	data: z.array(
 		z.object({
@@ -682,6 +822,7 @@ async function saveBaselines(
 
 async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
+	const timeline = process.argv[2] === "--workspace-timeline";
 	const baselines = process.argv[2] === "--baselines";
 	const chat = process.argv[2] === "--chat-and-work";
 	const work = chat || process.argv[2] === "--work";
@@ -690,7 +831,9 @@ async function checkOsView() {
 		? ""
 		: z
 				.uuid()
-				.parse(process.argv[work || baselines || interaction ? 3 : 2])
+				.parse(
+					process.argv[work || baselines || interaction || timeline ? 3 : 2],
+				)
 				.toLowerCase();
 	const {
 		TEDIX_EXTERNAL_AGENT: selector,
@@ -769,6 +912,36 @@ async function checkOsView() {
 						authorization,
 						agentSessionId,
 						screenshotDir,
+					),
+				),
+			);
+			return;
+		}
+		if (timeline) {
+			const flag = (name: string) => {
+				const at = process.argv.indexOf(name, 4);
+				return at > 0 ? process.argv[at + 1] : undefined;
+			};
+			const optionalId = (name: string) => {
+				const value = flag(name);
+				return value === undefined
+					? undefined
+					: z.uuid().parse(value).toLowerCase();
+			};
+			console.log(
+				JSON.stringify(
+					await checkWorkspaceTimeline(
+						page,
+						osUrl,
+						authorization,
+						agentSessionId,
+						{
+							workspaceId: id,
+							projectId: optionalId("--project"),
+							workItemId: optionalId("--item"),
+							screenshotDir:
+								flag("--out") ?? join(tmpdir(), `tedix-os-check-${Date.now()}`),
+						},
 					),
 				),
 			);

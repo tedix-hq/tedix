@@ -476,6 +476,36 @@ keep a page load within the session's request budget, the gateway leaves out
 provider model lists and attempt details Computers does not show and sends
 each read compressed. Names of tedis and members appear as IDs.
 
+### Check a Workspace Timeline in headless Playwright
+
+A runner can open a Workspace's **Work** panel on the **Timeline**, the same
+page people see, read-only under its own agent session and with the same
+environment. Its unified gateway must grant `os.get_os_workspace`,
+`os.list_os_workspaces`, `os.work_list_projects`, `projects.list_projects`,
+`projects.get_project`, `work.list_work_items`, `work.list_work_cases` and
+`work.list_attempt_projection`.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --workspace-timeline <workspace-id> \
+  [--project <project-id>] [--item <work-item-id>] [--out <screenshot-dir>]
+```
+
+The command opens
+`/workspace/<workspace-id>?pane=work&workView=timeline`, waits for the
+Timeline, saves a full-page screenshot and checks that linking a project is
+refused. It prints the agent session ID, the number of Timeline rows and
+dashed **Actual** bars, the screenshot path and a gateway execution ID for each
+kind of read. With `--item`, it fails unless that Work Item is on the Timeline
+and prints its dates line.
+
+Each page of 100 Work Items is a separate gateway request, and a session gets
+100 a minute. For a Workspace with thousands of open or recently finished
+items, pass `--project` to load one linked project. People can use the same
+address: `workView` keeps the List, Board or Timeline choice and `workProject`
+keeps the project filter. The agent sees only the Work panel. Other panes,
+chat and files stay unavailable, and Work Item descriptions are left out
+because the panel does not show them.
+
 ### Compare live pages with before screenshots
 
 A Check compares a changed page with the screenshots the original run took

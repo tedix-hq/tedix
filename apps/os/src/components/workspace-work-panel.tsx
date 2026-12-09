@@ -269,14 +269,50 @@ function ScheduleDialog({
 	);
 }
 
-export function WorkspaceWorkPanel({ workspaceId }: { workspaceId: string }) {
+/**
+ * Work for the projects linked to a Workspace. When the Workspace address
+ * carries the view and project, the panel follows it and writes changes
+ * back, so a Timeline or one project's Work can be linked.
+ */
+export function WorkspaceWorkPanel({
+	workspaceId,
+	view: addressView,
+	projectId: addressProjectId,
+	onAddressChange,
+}: {
+	workspaceId: string;
+	view?: WorkView;
+	projectId?: string;
+	onAddressChange?: (next: {
+		workView: WorkView | undefined;
+		workProject: string | undefined;
+	}) => void;
+}) {
 	const queryClient = useQueryClient();
 	const links = useQuery(workspaceWorkProjectsQueryOptions(workspaceId));
 	const projects = useQuery(projectListQueryOptions(100));
-	const [projectId, setProjectId] = useState("all");
+	const [localProjectId, setLocalProjectId] = useState("all");
 	const [epicId, setEpicId] = useState("all");
 	const [boardGrouping, setBoardGrouping] = useState("status");
-	const [view, setView] = useState<WorkView>("list");
+	const [localView, setLocalView] = useState<WorkView>("list");
+	const view = onAddressChange ? (addressView ?? "list") : localView;
+	const projectId = onAddressChange
+		? (addressProjectId ?? "all")
+		: localProjectId;
+	const setView = (next: WorkView) => {
+		setLocalView(next);
+		onAddressChange?.({
+			workView: next === "list" ? undefined : next,
+			workProject: addressProjectId,
+		});
+	};
+	const setProjectId = (next: string) => {
+		setLocalProjectId(next);
+		onAddressChange?.({
+			workView: addressView,
+			workProject: next === "all" ? undefined : next,
+		});
+	};
 	const [search, setSearch] = useState("");
 	const [status, setStatus] = useState("all");
 	const [hideEmpty, setHideEmpty] = useState(true);

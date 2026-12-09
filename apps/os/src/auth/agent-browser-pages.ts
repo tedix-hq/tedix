@@ -26,12 +26,46 @@ export function agentSidebarDocument(url: URL): OsSidebarPage | null {
 	return document.page;
 }
 
+const uuid = z.uuid();
+const workspaceDocument = /^\/workspace\/([^/]+)$/;
+const workspaceSearch: Record<string, (value: string) => boolean> = {
+	pane: (value) => value === "work",
+	workView: (value) => ["list", "board", "timeline"].includes(value),
+	workProject: (value) => uuid.safeParse(value).success,
+};
+
+/**
+ * The Workspace whose Work panel an agent may open at this address, or null.
+ * Only the Work panel opens: its view and one linked project may be named.
+ */
+export function agentWorkspaceDocument(url: URL): string | null {
+	const id = workspaceDocument.exec(url.pathname)?.[1];
+	if (!id || !uuid.safeParse(id).success) return null;
+	if (url.searchParams.get("pane") !== "work") return null;
+	for (const [key, value] of url.searchParams) {
+		const allowed = workspaceSearch[key];
+		if (!allowed?.(value) || url.searchParams.getAll(key).length !== 1)
+			return null;
+	}
+	return id.toLowerCase();
+}
+
+/** A page an agent may open: a sidebar page or a Workspace's Work panel. */
+export type AgentPageDocument =
+	| { sidebar: OsSidebarPage }
+	| { workspaceId: string };
+
 // These run inside the gateway sandbox. A gateway result arrives in pages of
 // about 12,000 characters, each a separate call against the agent's
 // per-minute budget, so a read drops fields its page never shows and is sent
 // gzip-compressed. The OS unpacks it and checks it against the contract.
 const keepReadProviders = `(result) => ({ ...result, data: result.data.map((row) => row.duty?.providers ? { ...row, duty: { ...row.duty, providers: row.duty.providers.map(({ id, name, connected, planUsage }) => ({ id, name, connected, planUsage })) } } : row) })`;
 const packResult = `async (value) => { const text = JSON.stringify(value); const bytes = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer()); let binary = ""; for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return { gzipBase64: btoa(binary) }; }`;
+// The Work panel never shows a Work Item's or project's description or
+// project metadata, and they are most of each page.
+const dropWorkItemDescriptions = `(result) => ({ ...result, data: result.data.map((item) => ({ ...item, description: null })) })`;
+const dropProjectText = `(project) => ({ ...project, description: null, metadata: null })`;
+const dropProjectListText = `(result) => ({ ...result, data: result.data.map(${dropProjectText}) })`;
 const keepReadAttemptMetadata = `(result) => { const pick = (value, keys) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(keys.filter((key) => value[key] !== undefined).map((key) => [key, value[key]])) : undefined; return { ...result, data: result.data.map((row) => { const source = row.attempt.metadata; const metadata = pick(source, ["agentHarness", "host", "agentSession", "machineName", "runnerSubscription"]) ?? {}; const runnerMetrics = pick(source?.runnerMetrics, ["subscription"]); const routing = pick(source?.routing, ["executor", "modelProvider", "providerKey"]); if (runnerMetrics) metadata.runnerMetrics = runnerMetrics; if (routing) metadata.routing = routing; return { ...row, attempt: { ...row.attempt, metadata } }; }) }; }`;
 
 type Validate = (
@@ -42,7 +76,8 @@ type Read = {
 	/** Absent for a procedure without input; its request body is ignored. */
 	input?: (raw: unknown) => Promise<object>;
 	output: Validate;
-	keep?: string;
+	/** A projection the gateway runs before packing, chosen per input. */
+	keep?: string | ((input: Record<string, unknown>) => string | undefined);
 };
 
 async function contractInput(schema: { validate: Validate }, raw: unknown) {
@@ -58,18 +93,99 @@ async function pageReads(): Promise<Map<string, Read>> {
 		{ dispatcherHealthContract },
 		{ workItemsContract },
 		{ billingContract },
+		{ projectsContract },
 	] = await Promise.all([
 		import("@tedix/api-contract/contracts/os-workspaces"),
 		import("@tedix/api-contract/contracts/dispatcher-health"),
 		import("@tedix/api-contract/contracts/work-items"),
 		import("@tedix/api-contract/contracts/billing"),
+		import("@tedix/api-contract/contracts/projects"),
 	]);
 	const workApps = osWorkspacesContract.gadgets.workApps["~orpc"];
 	const health = dispatcherHealthContract.list["~orpc"];
 	const attempts = workItemsContract.listAttemptProjection["~orpc"];
 	const pools = workItemsContract.listResourcePools["~orpc"];
 	const usage = billingContract.getAgentUsage["~orpc"];
+	const read = (
+		tool: string,
+		procedure: {
+			inputSchemas?: readonly { "~standard": { validate: Validate } }[];
+			outputSchemas?: readonly { "~standard": { validate: Validate } }[];
+		},
+		keep?: string,
+	): Read => ({
+		tool,
+		input: (raw) =>
+			contractInput(procedure.inputSchemas![0]!["~standard"], raw),
+		output: procedure.outputSchemas![0]!["~standard"].validate,
+		keep,
+	});
+	const workItems = workItemsContract.list["~orpc"];
+	const workItemsListArgs = z.looseObject({
+		projectId: z.string().optional(),
+		limit: z.number().optional(),
+	});
 	return new Map<string, Read>([
+		// The Workspace Work panel: the Workspace, its linked projects, and
+		// each project's Work, epics and running Attempts.
+		[
+			"/api/rpc/osWorkspaces/workspaces/list",
+			read(
+				"os.list_os_workspaces",
+				osWorkspacesContract.workspaces.list["~orpc"],
+			),
+		],
+		[
+			"/api/rpc/osWorkspaces/workspaces/get",
+			read("os.get_os_workspace", osWorkspacesContract.workspaces.get["~orpc"]),
+		],
+		[
+			"/api/rpc/osWorkspaces/work/listProjects",
+			read(
+				"os.work_list_projects",
+				osWorkspacesContract.work.listProjects["~orpc"],
+			),
+		],
+		[
+			"/api/rpc/projects/list",
+			read(
+				"projects.list_projects",
+				projectsContract.list["~orpc"],
+				dropProjectListText,
+			),
+		],
+		[
+			"/api/rpc/projects/get",
+			read(
+				"projects.get_project",
+				projectsContract.get["~orpc"],
+				dropProjectText,
+			),
+		],
+		[
+			"/api/rpc/workItems/listCases",
+			read("work.list_work_cases", workItemsContract.listCases["~orpc"]),
+		],
+		[
+			"/api/rpc/workItems/list",
+			{
+				tool: "work.list_work_items",
+				input: async (raw) => {
+					const input = workItemsListArgs.parse(
+						await contractInput(workItems.inputSchemas![0]!["~standard"], raw),
+					);
+					// The Work page shows at most 10 items; the Work panel pages one
+					// project 100 at a time.
+					const limit = input.projectId
+						? Math.min(input.limit ?? 100, 100)
+						: Math.min(input.limit ?? 10, 10);
+					return { ...input, _fields: ["data", "pagination"], limit };
+				},
+				output: workItems.outputSchemas![0]!["~standard"].validate,
+				keep: (input) =>
+					input.projectId ? dropWorkItemDescriptions : undefined,
+			},
+		],
 		[
 			"/api/rpc/osWorkspaces/gadgets/workApps",
 			{
@@ -125,6 +241,13 @@ async function pageReads(): Promise<Map<string, Read>> {
 }
 
 const readPaths = new Set([
+	"/api/rpc/osWorkspaces/workspaces/list",
+	"/api/rpc/osWorkspaces/workspaces/get",
+	"/api/rpc/osWorkspaces/work/listProjects",
+	"/api/rpc/projects/list",
+	"/api/rpc/projects/get",
+	"/api/rpc/workItems/listCases",
+	"/api/rpc/workItems/list",
 	"/api/rpc/osWorkspaces/gadgets/workApps",
 	"/api/rpc/dispatcherHealth/list",
 	"/api/rpc/workItems/listAttemptProjection",
@@ -132,6 +255,9 @@ const readPaths = new Set([
 	"/api/rpc/billing/getAgentUsage",
 ]);
 
+const openedWorkspace = z.object({
+	workspace: z.object({ id: z.string(), organizationId: z.string() }),
+});
 const packed = z.object({ gzipBase64: z.string().min(1) });
 const unpackedLimit = 4 * 1024 * 1024;
 
@@ -158,15 +284,16 @@ async function unpackResult(value: unknown): Promise<unknown> {
 	return JSON.parse(await new Blob(chunks).text());
 }
 
-/** Whether this is one of the reads the Computers, Limits or Usage page makes. */
+/** Whether this is one of the reads an agent page makes. */
 export function isAgentPageRead(url: URL): boolean {
 	return readPaths.has(url.pathname);
 }
 
 /**
- * Opens Computers, Limits or Usage for a verified agent session, and runs the
- * page's own reads as gateway tool calls under that session's credential. A
- * document load first checks which app the organization placed on the page.
+ * Opens Computers, Limits, Usage or a Workspace's Work panel for a verified
+ * agent session, and runs the page's own reads as gateway tool calls under
+ * that session's credential. A sidebar page load first checks which app the
+ * organization placed on the page; a Workspace load first reads the Workspace.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -174,7 +301,7 @@ export async function handleAgentBrowserPage(
 	authorization: string,
 	claims: NonNullable<ReturnType<typeof agentBrowserClaims>>,
 	gateway?: AgentBrowserGateway,
-	document: OsSidebarPage | null = null,
+	document: AgentPageDocument | null = null,
 ): Promise<Response> {
 	if (!document && !isAgentPageRead(url))
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
@@ -193,19 +320,29 @@ export async function handleAgentBrowserPage(
 
 	const reads = await pageReads();
 	const read = reads.get(
-		document ? "/api/rpc/osWorkspaces/gadgets/workApps" : url.pathname,
+		!document
+			? url.pathname
+			: "sidebar" in document
+				? "/api/rpc/osWorkspaces/gadgets/workApps"
+				: "/api/rpc/osWorkspaces/workspaces/get",
 	)!;
 	let code: string;
 	try {
 		const input = !read.input
 			? {}
 			: await read.input(
-					document
-						? { limit: 1, sidebar: document }
-						: await readAgentBrowserRpcInput(request, url),
+					!document
+						? await readAgentBrowserRpcInput(request, url)
+						: "sidebar" in document
+							? { limit: 1, sidebar: document.sidebar }
+							: { workspaceId: document.workspaceId },
 				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
-		const value = read.keep ? `(${read.keep})(${call})` : call;
+		const keep =
+			typeof read.keep === "function"
+				? read.keep(input as Record<string, unknown>)
+				: read.keep;
+		const value = keep ? `(${keep})(${call})` : call;
 		code = `async () => await (${packResult})(${value})`;
 	} catch {
 		return failure(400, "BAD_REQUEST", "Invalid page read.");
@@ -226,6 +363,14 @@ export async function handleAgentBrowserPage(
 			"Cache-Control": "private, no-store",
 			"X-Tedix-Gateway-Execution-Id": result.executionId,
 		};
+		if (document && "workspaceId" in document) {
+			const { workspace } = openedWorkspace.parse(validated.value);
+			if (
+				workspace.id !== document.workspaceId ||
+				workspace.organizationId !== gateway.organizationId
+			)
+				return failure(404, "NOT_FOUND", "Workspace not found.");
+		}
 		if (document) return new Response(null, { status: 204, headers });
 		return Response.json({ json: validated.value }, { headers });
 	} catch (error) {
