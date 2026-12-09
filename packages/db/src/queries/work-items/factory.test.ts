@@ -250,14 +250,25 @@ describe("artifact-neutral work factory", () => {
 			).data,
 		).toHaveLength(1);
 		const started = await startWorkItemAttempt(db, next("two"));
-		const settled = await settleWorkItemAttempt(db, {
+		// A wait on another Work's request could never resume this one.
+		seed(sqlite, "parent");
+		sqlite.exec(`INSERT INTO work_interactions (id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+   VALUES ('parent-ask','org','parent','question','Choose','Choose for the parent','tedi','worker','user','owner','${NOW}');`);
+		const waitOn = (interactionId: string) => ({
 			orgId: "org",
 			workItemId: "human-wait",
 			attemptId: started.attempt.id,
 			executor: next("two").executor,
-			outcome: "waiting_on_user",
+			outcome: "waiting_on_user" as const,
+			metadata: { laneResult: { outcome: "waiting_on_user", interactionId } },
 			settledAt: NOW,
 		});
+		await expect(
+			settleWorkItemAttempt(db, waitOn("parent-ask")),
+		).rejects.toThrow(
+			"NOT_READY: Interaction parent-ask belongs to Work parent, not Work human-wait, so an answer there cannot resume this Work.",
+		);
+		const settled = await settleWorkItemAttempt(db, waitOn("ask"));
 		expect(settled.attempt).toMatchObject({
 			runtimeState: "finished",
 			outcome: "waiting_on_user",

@@ -78,6 +78,7 @@ import {
 	workAdmissions as d1WorkAdmissions,
 	workBudgetEnvelopes as d1WorkBudgetEnvelopes,
 	workBudgetReservations as d1WorkBudgetReservations,
+	workInteractions as d1WorkInteractions,
 	workResourceReservations as d1WorkResourceReservations,
 } from "../../schema/work-factory";
 import {
@@ -1287,6 +1288,50 @@ export async function heartbeatWorkItemAttempt(
 	return attempt;
 }
 
+/**
+ * A run's wait must name a request on the Work it waits for. Only an answer to
+ * such a request resumes the Work; 24b94c31 waited on its parent's request and
+ * was dispatched again on every pass without counting toward its limit.
+ */
+async function assertLaneWaitOnThisWork(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		workItemId: string;
+		metadata?: Record<string, JsonValue>;
+	},
+) {
+	const result = params.metadata?.laneResult;
+	if (
+		!result ||
+		typeof result !== "object" ||
+		Array.isArray(result) ||
+		result.outcome !== "waiting_on_user" ||
+		typeof result.interactionId !== "string"
+	)
+		return;
+	const workInteractions = coreTable(db, d1WorkInteractions);
+	const [request] = await db
+		.select({ workItemId: workInteractions.workItemId })
+		.from(workInteractions)
+		.where(
+			and(
+				eq(workInteractions.orgId, params.orgId),
+				eq(workInteractions.id, result.interactionId),
+			),
+		)
+		.limit(1);
+	if (request?.workItemId === params.workItemId) return;
+	throw new WorkFactoryError(
+		"NOT_READY",
+		`${
+			!request
+				? `Interaction ${result.interactionId} does not exist in this organization`
+				: `Interaction ${result.interactionId} belongs to ${request.workItemId ? `Work ${request.workItemId}` : "no Work"}, not Work ${params.workItemId}`
+		}, so an answer there cannot resume this Work. Wait only on a request created on this Work, or return blocked.`,
+	);
+}
+
 /** Same-Attempt heartbeats racing a settle; each retry re-checks every fence. */
 const SETTLE_VERSION_RETRIES = 3;
 
@@ -1315,6 +1360,8 @@ export async function settleWorkItemAttempt(
 }> {
 	const settledAt = params.settledAt ?? new Date().toISOString();
 	noteWorkItemChange(params.orgId, params.workItemId);
+	if (params.outcome === "waiting_on_user")
+		await assertLaneWaitOnThisWork(db, params);
 	if (
 		params.outcome === "succeeded" ||
 		params.outcome === "landed_unverified"
