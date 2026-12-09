@@ -22,6 +22,7 @@ import type {
 } from "@tedix/api-contract/schemas/os-workspaces";
 import {
 	type CSSProperties,
+	type DragEvent as ReactDragEvent,
 	type MouseEvent,
 	type ReactElement,
 	useEffect,
@@ -48,7 +49,14 @@ import {
 	WORKSPACE_UPLOAD_TYPES,
 } from "@/components/output-workshop";
 import { MoveOutputDialog } from "@/components/output-move-dialog";
-import { MoveToFolderDialog } from "@/components/output-folder-dialog";
+import {
+	MoveToFolderDialog,
+	patchWorkspaceOutputs,
+} from "@/components/output-folder-dialog";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { osApi } from "@/lib/api";
+import { fileActionRefusal } from "@/lib/file-action-refusal";
+import { osQueryKeys } from "@/lib/os-query-options";
 import { WorkspaceFolderRow } from "@/components/workspace-folder-menu";
 import { WorkspaceItemMenu } from "@/components/workspace-item-menu";
 import type { CollabParticipant } from "@/collab/presence";
@@ -639,6 +647,87 @@ export function WorkspaceOutputsList({
 					"Select files with ⌘-click or Shift-click, then choose New › Folder… again. Or use Move to folder… on any file.",
 			});
 	}, [newFolderRequest, selectedItems]);
+	const queryClient = useQueryClient();
+	const [dragging, setDragging] = useState<readonly string[] | null>(null);
+	// "" is the workspace root; null means nothing is hovered.
+	const [dropTarget, setDropTarget] = useState<string | null>(null);
+	const moveByDrop = useMutation({
+		mutationFn: async ({
+			files,
+			path,
+		}: {
+			files: WorkspaceOutputsPanelItem[];
+			path: string | null;
+		}) =>
+			Promise.allSettled(
+				files.map((file) =>
+					osApi.osWorkspaces.outputs.setFolder({
+						outputId: file.outputId!,
+						folderPath: path,
+					}),
+				),
+			),
+		onMutate: ({ files, path }) => {
+			const ids = new Set(files.map((file) => file.outputId));
+			return patchWorkspaceOutputs(queryClient, workspaceId!, (row) =>
+				ids.has(row.id) ? { ...row, folderPath: path } : row,
+			);
+		},
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.outputs() }),
+		onSuccess: (results, { files, path }, undo) => {
+			const refusal = results.find((result) => result.status === "rejected");
+			const moved = files.filter(
+				(_, index) => results[index]?.status === "fulfilled",
+			);
+			if (refusal) {
+				undo?.();
+				toast.error(
+					moved.length
+						? `Moved ${moved.length} of ${files.length} files`
+						: "Could not move the dragged files",
+					{ description: fileActionRefusal(refusal.reason, "move files") },
+				);
+			} else {
+				toast.message(
+					`Moved ${files.length === 1 ? `“${files[0]!.title}”` : `${files.length} files`} to ${path ? `“${path}”` : "the workspace root"}`,
+				);
+			}
+			if (moved.length) {
+				removeFromSelection(moved.map((file) => file.key));
+				onMoved?.(moved);
+			}
+		},
+		onError: (_error, _vars, undo) => undo?.(),
+	});
+	const dragFiles = (): WorkspaceOutputsPanelItem[] =>
+		items.filter((item) => item.outputId && dragging?.includes(item.key));
+	// Dropping on a folder (or the root) moves the dragged files there.
+	const dropOn = (path: string | null) => ({
+		onDragOver: (event: ReactDragEvent) => {
+			if (!dragging) return;
+			event.preventDefault();
+			event.stopPropagation();
+			event.dataTransfer.dropEffect = "move";
+			if (dropTarget !== (path ?? "")) setDropTarget(path ?? "");
+		},
+		onDragLeave: (event: ReactDragEvent) => {
+			if (event.currentTarget.contains(event.relatedTarget as Node | null))
+				return;
+			setDropTarget((target) => (target === (path ?? "") ? null : target));
+		},
+		onDrop: (event: ReactDragEvent) => {
+			if (!dragging) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const files = dragFiles().filter(
+				(file) => (file.folderPath ?? null) !== path,
+			);
+			setDragging(null);
+			setDropTarget(null);
+			if (files.length) moveByDrop.mutate({ files, path });
+		},
+	});
 	const renderItem = (item: WorkspaceOutputsPanelItem, depth: number) => {
 		const selected = isWorkspaceOutputsItemSelected(item, selectedDoc);
 		const checked = !railed && selection.has(item.key);
@@ -703,6 +792,20 @@ export function WorkspaceOutputsList({
 			<li
 				key={item.key}
 				style={{ "--workspace-outputs-depth": depth } as CSSProperties}
+				draggable={Boolean(workspaceId && !railed && item.outputId)}
+				onDragStart={(event) => {
+					const keys =
+						checked && selectedItems.every((row) => row.outputId)
+							? selectedItems.map((row) => row.key)
+							: [item.key];
+					event.dataTransfer.effectAllowed = "move";
+					event.dataTransfer.setData("application/x-tedix-output", item.key);
+					setDragging(keys);
+				}}
+				onDragEnd={() => {
+					setDragging(null);
+					setDropTarget(null);
+				}}
 			>
 				{workspaceId && !railed && (item.outputId || gadgetId) ? (
 					<WorkspaceItemMenu
@@ -744,6 +847,8 @@ export function WorkspaceOutputsList({
 				depth={depth}
 				open={!collapsed.has(folder.path)}
 				onOpenChange={(open) => setFolderOpen(folder.path, open)}
+				dropProps={dropOn(folder.path) as never}
+				dropActive={dropTarget === folder.path}
 			>
 				<ul className="workspace-outputs-list" role="group">
 					{folder.items.map((item) => renderItem(item, depth + 1))}
@@ -776,7 +881,12 @@ export function WorkspaceOutputsList({
 					contents={emptyActions}
 				/>
 			) : (
-				<ul className="workspace-outputs-list" aria-label="Files">
+				<ul
+					className="workspace-outputs-list"
+					aria-label="Files"
+					data-drop-active={dropTarget === "" || undefined}
+					{...(workspaceId && !railed ? (dropOn(null) as never) : {})}
+				>
 					{tree.items.map((item) => renderItem(item, 0))}
 					{workspaceId && tree.folders.map((folder) => renderFolder(folder, 0))}
 				</ul>

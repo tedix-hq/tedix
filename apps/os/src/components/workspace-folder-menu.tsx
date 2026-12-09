@@ -7,7 +7,12 @@ import {
 	Trash,
 } from "@phosphor-icons/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import {
+	type CSSProperties,
+	type HTMLAttributes,
+	type ReactNode,
+	useState,
+} from "react";
 import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
@@ -52,6 +57,8 @@ export function WorkspaceFolderRow({
 	depth,
 	open,
 	onOpenChange,
+	dropProps,
+	dropActive,
 	children,
 }: {
 	workspaceId: string;
@@ -62,6 +69,10 @@ export function WorkspaceFolderRow({
 	depth: number;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** Drag handlers that make this row a drop target for files. */
+	dropProps?: HTMLAttributes<HTMLElement>;
+	/** True while a dragged file is over this row. */
+	dropActive?: boolean;
 	children: ReactNode;
 }) {
 	const queryClient = useQueryClient();
@@ -110,6 +121,8 @@ export function WorkspaceFolderRow({
 					<ContextMenuTrigger
 						className="workspace-outputs-folder"
 						data-folder-path={path}
+						data-drop-active={dropActive || undefined}
+						{...(dropProps as object)}
 						style={{ "--workspace-outputs-depth": depth } as CSSProperties}
 					>
 						<CollapsibleTrigger

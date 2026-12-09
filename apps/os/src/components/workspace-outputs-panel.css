@@ -427,3 +427,12 @@
 	vertical-align: -1px;
 	color: var(--text-color-kumo-subtle);
 }
+
+/* A folder (or the list root) a dragged file would move into. */
+.workspace-outputs-folder[data-drop-active],
+.workspace-outputs-list[data-drop-active] {
+	border-radius: 6px;
+	background: var(--color-kumo-brand-tint, rgb(0 120 255 / 0.1));
+	outline: 2px dashed var(--color-kumo-brand, #0078ff);
+	outline-offset: -2px;
+}
