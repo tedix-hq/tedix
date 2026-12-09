@@ -1,10 +1,6 @@
 import { modelCatalogEntry } from "../test/model-catalog";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
-	type ModelCatalogEntry,
-	type ModelProviderId,
-} from "./model-catalog";
+import { type ModelCatalogEntry, type ModelProviderId } from "./model-catalog";
 import {
 	evaluateModelCatalog,
 	evaluateModelCatalogEntry,
@@ -13,6 +9,14 @@ import {
 	type ModelCatalogFilter,
 	ModelCatalogModelSchema,
 } from "./model-catalog-projection";
+
+/** Chat providers the platform's default providers serve. */
+const RUNTIME_PROVIDERS = new Set<ModelProviderId>([
+	"azure-openai",
+	"aws-bedrock",
+	"workers-ai",
+	"cloudflare",
+]);
 
 const TEST_CATALOG = [
 	modelCatalogEntry("azure-openai/example-frontier", { tier: "frontier" }),
@@ -101,7 +105,7 @@ describe("model-catalog projection — shape guarantees", () => {
 			input({
 				tedi: {
 					allowedTiers: null,
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);
@@ -265,7 +269,7 @@ describe("model-catalog projection — tier policy", () => {
 			input({
 				tedi: {
 					allowedTiers: ["frontier"],
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);
@@ -282,7 +286,7 @@ describe("model-catalog projection — tier policy", () => {
 			input({
 				tedi: {
 					allowedTiers: null,
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);
@@ -299,7 +303,7 @@ describe("model-catalog projection — runtime compatibility", () => {
 			input({
 				tedi: {
 					allowedTiers: null,
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);
@@ -319,7 +323,7 @@ describe("model-catalog projection — runtime compatibility", () => {
 			input({
 				tedi: {
 					allowedTiers: null,
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);
@@ -354,7 +358,7 @@ describe("model-catalog projection — no secret can cross the boundary", () => 
 			input({
 				tedi: {
 					allowedTiers: ["balanced"],
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: RUNTIME_PROVIDERS,
 				},
 			}),
 		);

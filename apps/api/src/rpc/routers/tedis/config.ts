@@ -130,7 +130,10 @@ export const getModelPolicy = authedTedisOs.getModelPolicy
 	.handler(async ({ input, context }) => {
 		const tedi = await requireTediAccess(context, input.tediId);
 
-		const catalog = await getModelCatalogConfig(context.db);
+		const catalog = await getModelCatalogConfig(
+			context.db,
+			tedi.organizationId,
+		);
 		const overrideRef = chatModelRefFromRuntimeOverrides(
 			tedi.runtimeOverrides,
 			catalog.entries,

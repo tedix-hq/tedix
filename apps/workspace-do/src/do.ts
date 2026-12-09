@@ -9234,7 +9234,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		};
 	}
 
-	/** Reread the administrator's published model catalog at most once a minute. */
+	/**
+	 * Reread the published model catalog, narrowed to the organization's
+	 * enabled providers, at most once a minute.
+	 */
 	protected async refreshModelCatalog(organizationId: string): Promise<void> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			// The organization's hidden models and order apply at once, not after
@@ -9255,6 +9258,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			try {
 				const { entries, defaults } = await getModelCatalogConfig(
 					coreQueryDb(this.env),
+					organizationId,
 				);
 				this.#modelCatalog = {
 					entries,

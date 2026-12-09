@@ -1,6 +1,9 @@
 import { CaretDown, CaretRight, Plus } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import type {
+	OrganizationRunnerPolicy,
+	RunnerProvider,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -32,6 +35,7 @@ import {
 	addCustomModel,
 	addProvider,
 	diffRunnerPolicies,
+	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
 	resolveProviderSummaries,
@@ -45,9 +49,10 @@ const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
 
 /**
- * Coding providers and the models each one offers. Clef is only offered
- * enabled providers and models that are not hidden, and reads each model's
- * good-at line. Saves go through the runner policy with its current revision.
+ * The organization's providers and the models each one offers, for coding
+ * and chat. Chat and Clef use only enabled providers and models that are not
+ * hidden; Clef reads each model's good-at line. Saves go through the runner
+ * policy with its current revision.
  */
 export function CodingModelsApp() {
 	const queryClient = useQueryClient();
@@ -131,7 +136,7 @@ export function CodingModelsApp() {
 		<div className="grid gap-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<Text role="caption" tone="secondary">
-					Clef is only offered providers that are on and models that are not
+					Chat and coding use only providers that are on and models that are not
 					hidden.{" "}
 					{current ? `Revision #${current.revision}.` : "Not customized yet."}
 				</Text>
@@ -190,7 +195,7 @@ function ProviderCard({
 	onAddModel,
 }: {
 	id: string;
-	provider: ReturnType<typeof effectiveProviders>[string];
+	provider: RunnerProvider;
 	live: ProviderSummary | undefined;
 	canEdit: boolean;
 	busy: boolean;
@@ -224,10 +229,19 @@ function ProviderCard({
 						</Text>
 						<Text as="span" role="caption" tone="secondary">
 							{provider.billing}
+							{provider.chatProviders?.length
+								? provider.executor
+									? " · chat and coding"
+									: " · chat"
+								: ""}
+							{providerSecret(provider)
+								? ` · secret ${providerSecret(provider)}`
+								: ""}
 						</Text>
 					</span>
 				</button>
 				<div className="flex items-center gap-3">
+					<Badge variant="outline">{PROVIDER_KIND_LABELS[provider.kind]}</Badge>
 					<Badge variant="secondary">
 						{slugs.length} {slugs.length === 1 ? "model" : "models"}
 					</Badge>
@@ -294,6 +308,14 @@ function ProviderCard({
 			)}
 		</Surface>
 	);
+}
+
+/** The organization secret a provider reads, by name only; never its value. */
+function providerSecret(provider: RunnerProvider) {
+	if (provider.apiKey) return provider.apiKey.secretRef;
+	if (provider.gateway?.type === "cloudflare-ai-gateway")
+		return provider.gateway.tokenSecretRef;
+	return provider.gateway?.keySecretRef;
 }
 
 function ModelRow({
@@ -369,31 +391,25 @@ function AddProviderDialog({
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	busy: boolean;
-	onAdd: (input: {
-		templateKey: string;
-		name: string;
-		apiKeyRef?: string;
-	}) => void;
+	onAdd: (input: { templateKey: string; name: string }) => void;
 }) {
 	const [templateKey, setTemplateKey] = useState(PROVIDER_TEMPLATES[0]!.key);
 	const [name, setName] = useState("");
-	const [apiKeyRef, setApiKeyRef] = useState("");
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="sm" showCloseButton>
 				<DialogHeader>
 					<DialogTitle>Add provider</DialogTitle>
 					<DialogDescription>
-						Pick the kind of provider, give it a name, and point to its secret
-						in your password manager. Saving creates a new runner policy
-						revision.
+						Pick the kind of provider and give it a name. Runners sign in to it
+						on your machines. Saving creates a new runner policy revision.
 					</DialogDescription>
 				</DialogHeader>
 				<form
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						onAdd({ templateKey, name, apiKeyRef });
+						onAdd({ templateKey, name });
 					}}
 				>
 					<label className="grid gap-1.5">
@@ -430,17 +446,6 @@ function AddProviderDialog({
 							value={name}
 							onChange={(event) => setName(event.target.value)}
 							placeholder="e.g. Team Codex"
-						/>
-					</label>
-					<label className="grid gap-1.5">
-						<Text role="label" weight="medium">
-							Secret reference (optional)
-						</Text>
-						<Input
-							size="sm"
-							value={apiKeyRef}
-							onChange={(event) => setApiKeyRef(event.target.value)}
-							placeholder="op://vault/item/field"
 						/>
 					</label>
 					<DialogFooter>

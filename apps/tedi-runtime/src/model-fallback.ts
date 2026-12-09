@@ -10,12 +10,15 @@ export async function loadTediModelFallback(
 	env: CoreStoreEnv & { DB: D1Database },
 	tediId: string | undefined,
 	catalog?: ModelCatalogConfig,
+	organizationId?: string,
 ) {
 	if (!tediId) throw new Error("Model fallback requires a tedi identity");
 	// The published catalog fallback is the only source. Organization model
 	// routing lives in the versioned model-route capability
 	// (`resolveCapability`), never in `organization.metadata.modelFallback` —
 	// that unsettable read was removed with Work 2acc5d63.
-	const config = catalog ?? (await getModelCatalogConfig(coreDb(env)));
+	const config =
+		catalog ??
+		(await getModelCatalogConfig(coreDb(env), organizationId ?? null));
 	return validateCatalogFallback(config.fallback, config.entries);
 }

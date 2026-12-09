@@ -3,7 +3,13 @@ import {
 	organizationRunnerPolicySchema,
 	platformRunnerPolicy,
 } from "../schemas/runner-policy";
-import { priceListAccount, priceListCandidates } from "./runner-providers";
+import { modelCatalogConfig, modelCatalogEntry } from "../test/model-catalog";
+import {
+	catalogProviders,
+	organizationModelCatalog,
+	priceListAccount,
+	priceListCandidates,
+} from "./runner-providers";
 
 const providers = platformRunnerPolicy.providers!;
 
@@ -12,31 +18,65 @@ describe("runner providers in the policy", () => {
 		expect(
 			organizationRunnerPolicySchema.safeParse(platformRunnerPolicy).success,
 		).toBe(true);
-		const withKey = (apiKeyRef: string, goodAt = "ok") => ({
+		const withKey = (secretRef: string, goodAt = "ok") => ({
 			...platformRunnerPolicy,
 			providers: {
 				x: {
 					name: "X",
+					kind: "api_key",
 					enabled: true,
 					billing: "b",
 					efforts: [],
+					apiKey: { vendor: "anthropic", secretRef },
 					models: { m: { goodAt } },
-					apiKeyRef,
 				},
 			},
 		});
+		const valid = (policy: unknown) =>
+			organizationRunnerPolicySchema.safeParse(policy).success;
+		expect(valid(withKey("ANTHROPIC_API_KEY"))).toBe(true);
+		expect(valid(withKey("sk-live-123"))).toBe(false);
+		expect(valid(withKey("ANTHROPIC_API_KEY", "x".repeat(161)))).toBe(false);
+		// Settings must match the kind.
+		const { apiKey: _key, ...bare } = withKey("ANTHROPIC_API_KEY").providers.x;
+		expect(valid({ ...platformRunnerPolicy, providers: { x: bare } })).toBe(
+			false,
+		);
+	});
+
+	it("narrows chat to enabled providers and hides hidden models", () => {
+		const catalog = modelCatalogConfig(
+			[
+				modelCatalogEntry("azure-openai/terra"),
+				modelCatalogEntry("aws-bedrock/opus"),
+				modelCatalogEntry("workers-ai/@cf/kimi"),
+			],
+			{
+				fallback: {
+					version: 1,
+					maxTransitions: 1,
+					ladder: { "azure-openai/terra": ["aws-bedrock/opus"] },
+				},
+				defaults: { personChatModelRef: "aws-bedrock/opus" },
+			},
+		);
+		const edited = structuredClone(providers);
+		edited["opencode/amazon-bedrock"]!.enabled = false;
+		edited["workers-ai"]!.models["@cf/kimi"] = { hidden: true };
+		const narrowed = organizationModelCatalog(catalog, edited);
+		expect(narrowed.entries.map((entry) => [entry.ref, entry.hidden])).toEqual([
+			["azure-openai/terra", undefined],
+			["workers-ai/@cf/kimi", true],
+		]);
+		expect(narrowed.fallback.ladder).toEqual({ "azure-openai/terra": [] });
+		expect(narrowed.defaults).toEqual({});
+		expect([...catalogProviders(narrowed)]).toEqual([
+			"azure-openai",
+			"workers-ai",
+		]);
 		expect(
-			organizationRunnerPolicySchema.safeParse(withKey("op://vault/item/key"))
-				.success,
-		).toBe(true);
-		expect(
-			organizationRunnerPolicySchema.safeParse(withKey("sk-live-123")).success,
-		).toBe(false);
-		expect(
-			organizationRunnerPolicySchema.safeParse(
-				withKey("op://vault/item/key", "x".repeat(161)),
-			).success,
-		).toBe(false);
+			organizationModelCatalog(catalog, providers).entries.map((e) => e.ref),
+		).toEqual(catalog.entries.map((e) => e.ref));
 	});
 
 	it("prices from the provider's price list", () => {

@@ -200,7 +200,10 @@ export class SynthesisSessionFacet extends PiAgent<
 				const modelCatalog =
 					this.state.runId === input.runId && this.state.modelCatalog
 						? ModelCatalogConfigSchema.parse(this.state.modelCatalog)
-						: await getModelCatalogConfig(coreDb(this.env));
+						: await getModelCatalogConfig(
+								coreDb(this.env),
+								input.aigMetadata.orgId ?? null,
+							);
 				const selected = await this.prepareFacetRuntimeAdmission({
 					runId: input.runId,
 					sessionKey: input.sessionKey ?? "",

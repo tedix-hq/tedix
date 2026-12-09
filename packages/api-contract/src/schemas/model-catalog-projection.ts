@@ -13,8 +13,9 @@
  *   - org / tedi tiers     → `resolveAiGatewayAdmissionPolicy`, whose verdict this
  *                            module reproduces per-scope so a denial can name WHICH
  *                            scope denied (`aiGatewayModelTierAllowed` collapses both)
- *   - runtime compatibility→ `AGENT_RUNTIME_AVAILABLE_PROVIDERS`, the same constant
- *                            the certified Agent runtime's chat adapter enforces
+ *   - runtime compatibility→ the chat providers the organization's enabled
+ *                            providers serve (runner policy `providers`), the
+ *                            same set the Agent runtime enforces
  *   - caller authority     → `callerAuthorityModelRefs` input (currently unwired)
  *
  * SECRET-FREE by construction: {@link ModelCatalogEvaluationInput} cannot carry a
@@ -343,7 +344,7 @@ export const MODEL_CATALOG_SOURCES = {
 		"billing_accounts + billing_plan_versions (getRuntimeEntitlement)",
 	tediTiers: "billing_inference_policies.tedi.allowed_model_tiers",
 	runtimeProviders:
-		"@tedix/api-contract/schemas/model-catalog AGENT_RUNTIME_AVAILABLE_PROVIDERS",
+		"runner policy providers[].chatProviders (enabled providers)",
 	callerAuthority: "model-catalog projection input callerAuthorityModelRefs",
 	orgDefault: "env.AZURE_CHAT_DEPLOYMENT (Worker var, deployment-scoped)",
 	tediExplicit: "tedis.runtime_overrides.agents.defaults.model.primary",
@@ -506,7 +507,7 @@ function runtimeCompatibilityCheck(
 			filter: "runtime_compatibility",
 			verdict: "allow",
 			reason: "runtime_provider_supported",
-			detail: `The certified Agent runtime's chat adapter can serve provider \`${entry.provider}\`.`,
+			detail: `An enabled provider of this organization serves \`${entry.provider}\`.`,
 			input,
 		};
 	}
@@ -514,7 +515,7 @@ function runtimeCompatibilityCheck(
 		filter: "runtime_compatibility",
 		verdict: "deny",
 		reason: "runtime_provider_unsupported",
-		detail: `The certified Agent runtime's chat adapter serves only ${expected.join(", ")}; a \`${entry.provider}\` ref pinned on this tedi is discarded at selection time and the turn silently falls back to the env default deployment.`,
+		detail: `This organization's enabled providers serve only ${expected.join(", ") || "no chat providers"}; a \`${entry.provider}\` ref pinned on this tedi cannot run.`,
 		input,
 	};
 }

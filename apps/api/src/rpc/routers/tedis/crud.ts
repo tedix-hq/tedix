@@ -2,7 +2,7 @@ import { listTediRoster } from "@tedix/db/queries/tedis";
 import type { Tedi } from "@tedix/db/schema/tedis";
 import type { DbClient } from "@tedix/db/client";
 import { getRuntimeProfileById } from "@tedix/db/queries/control-plane/definitions";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { tediPrimaryModel } from "../../../lib/tedi-model-overrides";
 import {
 	AUTHZ,
@@ -26,7 +26,7 @@ async function readPrimaryModels(db: DbClient, tedis: Tedi[]) {
 		),
 	);
 	const [catalog, profiles] = await Promise.all([
-		getModelCatalogConfig(db),
+		getPublishedModelCatalog(db),
 		Promise.all(
 			[...profileIds].map(
 				async (id) => [id, await getRuntimeProfileById(db, id)] as const,

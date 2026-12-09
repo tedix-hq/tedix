@@ -145,7 +145,10 @@ export class JudgeSessionFacet extends PiAgent<
 						: await import("@tedix/db/core-store/scope").then(
 								({ withCoreStore, coreDb }) =>
 									withCoreStore(this.env, () =>
-										getModelCatalogConfig(coreDb(this.env)),
+										getModelCatalogConfig(
+											coreDb(this.env),
+											input.aigMetadata.orgId ?? null,
+										),
 									),
 							);
 				const selected = await this.prepareFacetRuntimeAdmission({

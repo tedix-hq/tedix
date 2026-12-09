@@ -23,7 +23,6 @@ describe("model settings edits", () => {
 		const added = addProvider(policy, {
 			templateKey: "opencode-azure",
 			name: "Team Azure",
-			apiKeyRef: "op://vault/azure/key",
 		});
 		policy = added.policy;
 
@@ -39,21 +38,14 @@ describe("model settings edits", () => {
 		});
 		expect(providers.codex!.models["gpt-7"]).toEqual({});
 		expect(providers.antigravity!.enabled).toBe(false);
-		expect(providers[added.id]!.apiKeyRef).toBe("op://vault/azure/key");
-		expect(() =>
-			addProvider(policy, {
-				templateKey: "codex",
-				name: "Bad",
-				apiKeyRef: "sk-raw-key",
-			}),
-		).toThrow();
+		expect(providers[added.id]!.kind).toBe("local");
 		expect(
 			diffRunnerPolicies(platformRunnerPolicy, policy).filter((line) =>
 				/hid|good at|Added provider|turned off/.test(line),
 			),
 		).toEqual(
 			expect.arrayContaining([
-				"OpenCode on Amazon Bedrock: hid us.anthropic.claude-opus-5-5",
+				"Amazon Bedrock: hid us.anthropic.claude-opus-5-5",
 				"Codex: changed what gpt-6.2-sol is good at",
 				"Antigravity: turned off",
 				"Added provider Team Azure",

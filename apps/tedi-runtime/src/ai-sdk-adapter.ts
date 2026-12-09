@@ -22,12 +22,12 @@ import {
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
 import { createAzure } from "@ai-sdk/azure";
 import {
-	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
 	buildModelRef,
 	type ModelOverride,
 	type ModelCatalogEntry,
 	resolveModelSelection,
 } from "@tedix/api-contract/schemas/model-catalog";
+import { catalogProviders } from "@tedix/api-contract/utils/runner-providers";
 import type { TedixMcpRuntimeBinding } from "@tedix/mcp-client-core/runtime";
 import {
 	defaultSettingsMiddleware,
@@ -106,7 +106,7 @@ export function selectAzureDeployment(
 	const selection = resolveModelSelection({
 		defaultRef: buildModelRef("azure-openai", env.AZURE_CHAT_DEPLOYMENT),
 		override,
-		availableProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+		availableProviders: catalogProviders({ entries: catalog }),
 		catalog,
 	});
 	// Only a VALID, allowlisted Azure override may change the deployment. Every

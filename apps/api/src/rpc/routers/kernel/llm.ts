@@ -19,7 +19,7 @@ import {
 	bedrockGatewayModel,
 	bedrockGatewayRoute,
 } from "@tedix/workers-ai/bedrock";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 import {
 	applyAiGatewayCustomCost,
@@ -97,7 +97,7 @@ export async function configuredKernelModel(
 ) {
 	if (isD1CoreStore(env) && !env.DB) return null;
 	const store = coreDb(env);
-	const config = await getModelCatalogConfig(store);
+	const config = await getPublishedModelCatalog(store);
 	// An organization's model-route override replaces the platform route for
 	// its own runs. The run pins the resolved revision (context), and the
 	// admission fence re-verifies that pin per call — an override landing
@@ -326,7 +326,7 @@ export async function configuredKernelRouteModel(
 	context?: KernelGatewayContext | string,
 ) {
 	if (isD1CoreStore(env) && !env.DB) return null;
-	const config = await getModelCatalogConfig(coreDb(env));
+	const config = await getPublishedModelCatalog(coreDb(env));
 	const ref = config.defaults?.kernelRouteModelRef;
 	return (
 		(ref ? kernelModel(env, { modelRef: ref }, context, config) : null) ??

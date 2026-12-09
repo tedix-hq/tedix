@@ -9,6 +9,7 @@ import {
 	type RoutingTier,
 	type RunnerModelChoice,
 	type RunnerProvider,
+	type RunnerProviderKind,
 	type RunnerProviders,
 	organizationRunnerPolicySchema,
 	runnerChoiceEffort,
@@ -271,7 +272,10 @@ export function resolveProviderSummaries(
 	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
 
 	const providers = effectiveProviders(policy);
-	const providerIds: string[] = Object.keys(providers);
+	// A provider that only serves chat has no coding routes to summarize.
+	const providerIds: string[] = Object.keys(providers).filter(
+		(id) => providers[id]?.executor || !providers[id]?.chatProviders?.length,
+	);
 	for (const id of liveMap.keys()) {
 		if (!providerIds.includes(id)) providerIds.push(id);
 	}
@@ -923,6 +927,15 @@ export interface ProviderTemplate {
 	provider: Omit<RunnerProvider, "name" | "models">;
 }
 
+/** How each provider kind reads on the Models page. */
+export const PROVIDER_KIND_LABELS: Record<RunnerProviderKind, string> = {
+	tedix_included: "Included with Tedix",
+	api_key: "Own API key",
+	gateway: "Own AI gateway",
+	subscription: "Plan on a runner",
+	local: "On your machines",
+};
+
 const openCodeTemplate = (
 	key: string,
 	label: string,
@@ -932,7 +945,13 @@ const openCodeTemplate = (
 	key,
 	label,
 	id: `opencode/${namespace}`,
-	provider: { enabled: true, efforts: [], executor: "opencode", ...provider },
+	provider: {
+		kind: "local",
+		enabled: true,
+		efforts: [],
+		executor: "opencode",
+		...provider,
+	},
 });
 
 export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
@@ -941,6 +960,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		label: "Codex",
 		id: "codex",
 		provider: {
+			kind: "subscription",
 			enabled: true,
 			billing: "ChatGPT plan",
 			efforts: ["low", "medium", "high", "xhigh"],
@@ -955,6 +975,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		label: "Claude",
 		id: "claudeAgent",
 		provider: {
+			kind: "subscription",
 			enabled: true,
 			billing: "Claude plan",
 			efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -990,6 +1011,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		label: "Devin",
 		id: "acpRegistry_devin",
 		provider: {
+			kind: "subscription",
 			enabled: true,
 			billing: "Devin plan",
 			efforts: [],
@@ -1002,6 +1024,7 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		label: "Antigravity",
 		id: "antigravity",
 		provider: {
+			kind: "subscription",
 			enabled: true,
 			billing: "Google Gemini via Antigravity",
 			efforts: [],
@@ -1032,7 +1055,7 @@ const slugOf = (text: string) =>
 /** Add a provider from a driver template. A second instance of a driver gets its own id. */
 export function addProvider(
 	policy: OrganizationRunnerPolicy,
-	input: { templateKey: string; name: string; apiKeyRef?: string },
+	input: { templateKey: string; name: string },
 ): { policy: OrganizationRunnerPolicy; id: string } {
 	const template = PROVIDER_TEMPLATES.find((t) => t.key === input.templateKey);
 	if (!template) throw new Error("Choose a provider type.");
@@ -1047,7 +1070,6 @@ export function addProvider(
 			...template.provider,
 			name,
 			models: {},
-			...(input.apiKeyRef?.trim() ? { apiKeyRef: input.apiKeyRef.trim() } : {}),
 		};
 	});
 	return { policy: result, id };
@@ -1129,6 +1151,10 @@ export function diffRunnerProviders(
 		if (was.enabled !== provider.enabled)
 			lines.push(
 				`${provider.name}: ${provider.enabled ? "turned on" : "turned off"}`,
+			);
+		if (was.kind !== provider.kind)
+			lines.push(
+				`${provider.name}: now ${PROVIDER_KIND_LABELS[provider.kind].toLowerCase()}`,
 			);
 		for (const [slug, model] of Object.entries(provider.models)) {
 			const old = was.models[slug];

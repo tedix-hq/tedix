@@ -108,7 +108,7 @@ export async function tediChatTurnModel(
 	db: DbClient,
 	tedi: Pick<Tedi, "runtimeOverrides" | "runtimeProfileId" | "organizationId">,
 ): Promise<TurnModelSelection | null> {
-	const catalog = await getModelCatalogConfig(db);
+	const catalog = await getModelCatalogConfig(db, tedi.organizationId);
 	const profile = tedi.runtimeProfileId
 		? await getRuntimeProfileById(db, tedi.runtimeProfileId)
 		: null;

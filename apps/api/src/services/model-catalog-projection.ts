@@ -1,7 +1,12 @@
 import {
-	getModelCatalogConfig,
+	getPublishedModelCatalog,
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
+import {
+	enabledChatProviders,
+	organizationModelCatalog,
+} from "@tedix/api-contract/utils/runner-providers";
 import {
 	applyChatModelPreferences,
 	chatDefaultModelRef,
@@ -18,7 +23,8 @@ import {
  *   tier policy  → getEffectiveInferencePolicies + resolveAiGatewayAdmissionPolicy
  *   tedi pin     → chatModelRefFromRuntimeOverrides (what tedis.getModelPolicy returns)
  *   profile      → getRuntimeProfileById → config.modelPolicy
- *   runtime      → AGENT_RUNTIME_AVAILABLE_PROVIDERS (the runtime's own constant)
+ *   providers    → getOrganizationProviders → organizationModelCatalog
+ *                  (the runtime narrows its catalog the same way)
  *
  * SECRETS: provider wiring is projected as presence booleans only. No env value
  * is copied into the response, and the resolved-tedi-config path
@@ -27,7 +33,6 @@ import {
  */
 
 import {
-	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
 	type ModelCatalogEntry,
 	findCatalogEntry,
 	PLATFORM_DEFAULT_MODEL_REF,
@@ -188,9 +193,10 @@ export async function buildModelCatalogProjection(
 	input: ModelCatalogProjectionInput,
 ): Promise<ModelCatalogProjection> {
 	const nowMs = input.nowMs ?? Date.now();
-	const [platformCatalog, entitlement, policySources, preferences] =
+	const [published, providers, entitlement, policySources, preferences] =
 		await Promise.all([
-			getModelCatalogConfig(input.db),
+			getPublishedModelCatalog(input.db),
+			getOrganizationProviders(input.db, input.organizationId),
 			getRuntimeEntitlement(input.db, input.organizationId),
 			getEffectiveInferencePolicies(
 				input.db,
@@ -199,8 +205,9 @@ export async function buildModelCatalogProjection(
 			),
 			getOrganizationChatModelPreferences(input.db, input.organizationId),
 		]);
-	// The organization's hidden models and order, applied once so every chat
-	// picker reads the same list.
+	// The organization's enabled providers, then its hidden models and order,
+	// applied once so every chat picker reads the same list.
+	const platformCatalog = organizationModelCatalog(published, providers);
 	const catalog = {
 		...platformCatalog,
 		entries: applyChatModelPreferences(platformCatalog.entries, preferences),
@@ -217,7 +224,7 @@ export async function buildModelCatalogProjection(
 		tedi: input.tedi
 			? {
 					allowedTiers: allowedTiers(policy.tedi),
-					runtimeProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+					runtimeProviders: enabledChatProviders(providers),
 				}
 			: null,
 		// No caller-scoped model grant source is wired here. The procedure’s

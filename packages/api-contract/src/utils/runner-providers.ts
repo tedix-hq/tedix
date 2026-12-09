@@ -1,4 +1,11 @@
 import {
+	findCatalogEntry,
+	offeredInChat,
+	type ModelCatalogEntry,
+	type ModelProviderId,
+} from "../schemas/model-catalog";
+import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
+import {
 	platformRunnerPolicy,
 	type OrganizationRunnerPolicy,
 	type RunnerProvider,
@@ -148,4 +155,65 @@ export function priceListAccount(
 	return Object.values(providers).find(
 		(p) => p.priceList?.provider === priceListProvider && p.priceList.account,
 	)?.priceList?.account;
+}
+
+/** Chat model providers the enabled providers serve: what chat may call. */
+export function enabledChatProviders(
+	providers: RunnerProviders,
+): ReadonlySet<ModelProviderId> {
+	return new Set(
+		Object.values(providers).flatMap((provider) =>
+			provider.enabled ? (provider.chatProviders ?? []) : [],
+		),
+	);
+}
+
+/**
+ * The platform chat catalog as one organization's providers allow it. A model
+ * whose provider no enabled provider serves is removed, so it can neither be
+ * offered nor run. A model a serving provider lists as hidden stays runnable
+ * for tedis already pinned to it but is not offered for a new choice.
+ * Fallback steps and defaults that name a removed model are dropped.
+ */
+export function organizationModelCatalog(
+	catalog: ModelCatalogConfig,
+	providers: RunnerProviders,
+): ModelCatalogConfig {
+	const serving = Object.values(providers).filter(
+		(provider) => provider.enabled && provider.chatProviders?.length,
+	);
+	const entries = catalog.entries.flatMap((entry) => {
+		const servers = serving.filter((provider) =>
+			provider.chatProviders?.includes(entry.provider),
+		);
+		if (!servers.length) return [];
+		return servers.some((provider) => provider.models[entry.modelId]?.hidden)
+			? [{ ...entry, hidden: true }]
+			: [entry];
+	});
+	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
+	const ladder = Object.fromEntries(
+		Object.entries(catalog.fallback.ladder)
+			.filter(([ref]) => kept(ref))
+			.map(([ref, next]) => [ref, next.filter(kept)]),
+	);
+	const defaults = Object.fromEntries(
+		Object.entries(catalog.defaults ?? {}).filter(([key, ref]) => {
+			const entry = ref ? findCatalogEntry(ref, entries) : undefined;
+			return entry && (key !== "personChatModelRef" || offeredInChat(entry));
+		}),
+	);
+	return {
+		...catalog,
+		entries,
+		fallback: { ...catalog.fallback, ladder },
+		...(catalog.defaults ? { defaults } : {}),
+	};
+}
+
+/** Chat model providers a narrowed catalog can call. */
+export function catalogProviders(
+	catalog: { entries: readonly ModelCatalogEntry[] } | null | undefined,
+): ReadonlySet<ModelProviderId> {
+	return new Set((catalog?.entries ?? []).map((entry) => entry.provider));
 }

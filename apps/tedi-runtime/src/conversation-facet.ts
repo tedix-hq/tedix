@@ -546,6 +546,7 @@ export class ConversationFacet extends PiAgent<
 						this.env,
 						this.state.aigMetadata?.tediId,
 						this.state.modelCatalog,
+						this.state.aigMetadata?.orgId,
 					),
 				record: async (step) => {
 					await (
@@ -1771,7 +1772,10 @@ export class ConversationFacet extends PiAgent<
 				: await import("@tedix/db/core-store/scope").then(
 						({ withCoreStore, coreDb }) =>
 							withCoreStore(this.env, () =>
-								getModelCatalogConfig(coreDb(this.env)),
+								getModelCatalogConfig(
+									coreDb(this.env),
+									input.aigMetadata.orgId ?? null,
+								),
 							),
 					);
 		const prior = this.state.turnCount;
@@ -1952,6 +1956,7 @@ export class ConversationFacet extends PiAgent<
 				this.env,
 				this.state.aigMetadata?.tediId,
 				this.state.modelCatalog,
+				this.state.aigMetadata?.orgId,
 			);
 			return policy.ladder[primaryRef]?.[0];
 		} catch (error) {

@@ -62,7 +62,7 @@ const MODEL_INPUT_BUDGET_CLIFFS: readonly ModelInputBudgetCliff[] = [
 		refPrefix: "anthropic/",
 		inputBudgetTokens: 200_000,
 		because:
-			"Anthropic bills input above 200K tokens at its long-context rate on the 1M-context models, so the cliff stays at 200K however large the window is. Not reachable on the certified runtime today (`AGENT_RUNTIME_AVAILABLE_PROVIDERS` is azure-openai only); it is here so wiring the provider cannot silently start paying the premium rate.",
+			"Anthropic bills input above 200K tokens at its long-context rate on the 1M-context models, so the cliff stays at 200K however large the window is. Not reachable on the certified runtime today (no runtime adapter serves the anthropic provider); it is here so wiring the provider cannot silently start paying the premium rate.",
 	},
 ];
 

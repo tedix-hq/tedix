@@ -6,6 +6,7 @@ import {
 	type WorkItemKind,
 	type WorkItemRiskLevel,
 } from "./work-items";
+import { ModelProviderIdSchema } from "./model-catalog";
 import {
 	BuiltInLocalExecutorSchema,
 	ConfiguredLocalExecutorSchema,
@@ -678,41 +679,147 @@ export const runnerProviderModelSchema = z.strictObject({
 export type RunnerProviderModel = z.infer<typeof runnerProviderModelSchema>;
 
 /**
- * One coding provider instance ("codex", "claudeAgent", "opencode/azure").
- * Secrets are vault references only, never keys.
+ * How an organization reaches a provider:
+ * - `tedix_included`: Tedix runs it on its own accounts.
+ * - `api_key`: the organization's own key with a model vendor.
+ * - `gateway`: the organization's own AI gateway.
+ * - `subscription`: a person's plan signed in on a runner (Codex, Claude).
+ * - `local`: models or credentials kept on the organization's own machines.
+ * Subscription and local providers are reported by runners and hold no secrets.
  */
-export const runnerProviderSchema = z.strictObject({
-	name: z.string().trim().min(1).max(80),
-	enabled: z.boolean(),
-	/** How this provider is paid for, in plain words. */
-	billing: z.string().trim().min(1).max(200),
-	/** Effort levels the provider accepts, strongest last. Empty means none. */
-	efforts: z.array(providerEffortSchema).max(5),
-	/** The direct runner that drives this provider, when it has one. */
-	executor: executorSchema.optional(),
-	/** The option that carries this provider's effort in a thread-host route. */
-	effortOption: z.enum(["reasoningEffort", "effort"]).optional(),
-	/** Name its routes report ("openai"). Omit when models carry the provider ("azure/gpt-6.2"). */
-	vendor: z.string().trim().min(1).max(80).optional(),
-	/** Which price list its runs use, and the AWS or gateway account that owns it. */
-	priceList: z
-		.strictObject({
-			provider: z.string().trim().min(1).max(80),
-			account: z.string().trim().min(1).max(80).optional(),
-			/** Price lists tried after the first when it has no rate for the model. */
-			fallback: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
-		})
-		.optional(),
-	/** Default good-at line by model family, e.g. "opus" for every Opus model. */
-	families: z
-		.record(z.string().trim().min(1).max(80), z.string().trim().min(1).max(160))
-		.optional(),
-	models: z.record(
-		z.string().trim().min(1).max(200),
-		runnerProviderModelSchema,
-	),
-	apiKeyRef: vaultSecretReferenceSchema.optional(),
+export const RunnerProviderKindSchema = z.enum([
+	"tedix_included",
+	"api_key",
+	"gateway",
+	"subscription",
+	"local",
+]);
+export type RunnerProviderKind = z.infer<typeof RunnerProviderKindSchema>;
+
+/** The name of an encrypted organization secret (Settings > Secrets); never a key. */
+export const organizationSecretRefSchema = z
+	.string()
+	.trim()
+	.min(1)
+	.max(100)
+	.regex(
+		/^[A-Z][A-Z0-9_]*$/,
+		"Name an organization secret (e.g. ANTHROPIC_API_KEY); keys are never stored in the policy",
+	);
+
+const httpsUrlSchema = z
+	.url()
+	.max(500)
+	.refine((url) => url.startsWith("https://"), "Use an https address");
+
+export const RunnerProviderApiKeySchema = z.strictObject({
+	vendor: z.enum([
+		"anthropic",
+		"openai",
+		"azure-openai",
+		"aws-bedrock",
+		"workers-ai",
+	]),
+	region: z.string().trim().min(1).max(60).optional(),
+	endpoint: httpsUrlSchema.optional(),
+	deployment: z.string().trim().min(1).max(200).optional(),
+	secretRef: organizationSecretRefSchema,
 });
+
+export const RunnerProviderGatewaySchema = z.discriminatedUnion("type", [
+	z.strictObject({
+		type: z.literal("cloudflare-ai-gateway"),
+		accountId: z.string().trim().min(1).max(64),
+		gatewayId: z.string().trim().min(1).max(64),
+		tokenSecretRef: organizationSecretRefSchema,
+	}),
+	z.strictObject({
+		type: z.literal("openai-compatible"),
+		baseUrl: httpsUrlSchema,
+		keySecretRef: organizationSecretRefSchema,
+	}),
+]);
+
+/**
+ * One provider instance ("codex", "claudeAgent", "opencode/azure"), used by
+ * coding routes and, through `chatProviders`, by chat. Secrets are
+ * organization secret names only, never keys.
+ */
+export const runnerProviderSchema = z
+	.strictObject({
+		name: z.string().trim().min(1).max(80),
+		kind: RunnerProviderKindSchema,
+		enabled: z.boolean(),
+		/** How this provider is paid for, in plain words. */
+		billing: z.string().trim().min(1).max(200),
+		/** Spend this provider may use in a month, in US dollars. */
+		monthlySpendLimitUsd: z.number().positive().max(10_000_000).optional(),
+		/** Settings of an `api_key` provider. */
+		apiKey: RunnerProviderApiKeySchema.optional(),
+		/** Settings of a `gateway` provider. */
+		gateway: RunnerProviderGatewaySchema.optional(),
+		/**
+		 * Chat model providers this instance serves. Chat offers a catalog model
+		 * only while an enabled provider lists its provider here.
+		 */
+		chatProviders: z
+			.array(ModelProviderIdSchema)
+			.max(8)
+			.refine(
+				(ids) => new Set(ids).size === ids.length,
+				"Duplicate chat provider",
+			)
+			.optional(),
+		/** Effort levels the provider accepts, strongest last. Empty means none. */
+		efforts: z.array(providerEffortSchema).max(5),
+		/** The direct runner that drives this provider, when it has one. */
+		executor: executorSchema.optional(),
+		/** The option that carries this provider's effort in a thread-host route. */
+		effortOption: z.enum(["reasoningEffort", "effort"]).optional(),
+		/** Name its routes report ("openai"). Omit when models carry the provider ("azure/gpt-6.2"). */
+		vendor: z.string().trim().min(1).max(80).optional(),
+		/** Which price list its runs use, and the AWS or gateway account that owns it. */
+		priceList: z
+			.strictObject({
+				provider: z.string().trim().min(1).max(80),
+				account: z.string().trim().min(1).max(80).optional(),
+				/** Price lists tried after the first when it has no rate for the model. */
+				fallback: z.array(z.string().trim().min(1).max(80)).max(8).optional(),
+			})
+			.optional(),
+		/** Default good-at line by model family, e.g. "opus" for every Opus model. */
+		families: z
+			.record(
+				z.string().trim().min(1).max(80),
+				z.string().trim().min(1).max(160),
+			)
+			.optional(),
+		/** Models keyed by slug; for chat, by the catalog model id. */
+		models: z.record(
+			z.string().trim().min(1).max(200),
+			runnerProviderModelSchema,
+		),
+	})
+	.superRefine((provider, ctx) => {
+		if ((provider.kind === "api_key") !== Boolean(provider.apiKey))
+			ctx.addIssue({
+				code: "custom",
+				path: ["apiKey"],
+				message:
+					provider.kind === "api_key"
+						? "An API key provider needs its vendor and secret"
+						: "Only an API key provider has API key settings",
+			});
+		if ((provider.kind === "gateway") !== Boolean(provider.gateway))
+			ctx.addIssue({
+				code: "custom",
+				path: ["gateway"],
+				message:
+					provider.kind === "gateway"
+						? "A gateway provider needs its gateway settings"
+						: "Only a gateway provider has gateway settings",
+			});
+	});
 export type RunnerProvider = z.infer<typeof runnerProviderSchema>;
 export type RunnerProviders = Record<string, RunnerProvider>;
 
@@ -830,6 +937,7 @@ const opencodeNamespace = (
 	extra: Partial<RunnerProvider> = {},
 ): RunnerProvider => ({
 	name,
+	kind: "local",
 	enabled: true,
 	billing: "Azure startup credits",
 	efforts: [],
@@ -839,10 +947,15 @@ const opencodeNamespace = (
 	...extra,
 });
 
-/** Coding providers every organization starts with; its own policy edits them. */
+/**
+ * Providers every organization starts with; its own policy edits them.
+ * Chat runs on Tedix's own Azure, Bedrock and Cloudflare accounts, so those
+ * providers are included with Tedix and serve both chat and coding.
+ */
 const platformProviders: RunnerProviders = {
 	codex: {
 		name: "Codex",
+		kind: "subscription",
 		enabled: true,
 		billing: "ChatGPT Pro plan (weekly allowance)",
 		efforts: ["low", "medium", "high", "xhigh"],
@@ -854,6 +967,7 @@ const platformProviders: RunnerProviders = {
 	},
 	claudeAgent: {
 		name: "Claude",
+		kind: "subscription",
 		enabled: true,
 		billing: "Claude plan (weekly allowance)",
 		efforts: ["low", "medium", "high", "xhigh", "max"],
@@ -866,6 +980,7 @@ const platformProviders: RunnerProviders = {
 	},
 	opencode: {
 		name: "OpenCode",
+		kind: "local",
 		enabled: true,
 		billing: "Azure startup credits",
 		efforts: [],
@@ -877,15 +992,30 @@ const platformProviders: RunnerProviders = {
 		families: claudeFamilies,
 		models: {},
 	},
-	"opencode/azure": opencodeNamespace("OpenCode on Azure", {
-		provider: "azure-openai",
-		fallback: ["openai"],
-	}),
-	"opencode/amazon-bedrock": opencodeNamespace(
-		"OpenCode on Amazon Bedrock",
-		{ provider: "aws-bedrock" },
-		{ billing: "AWS startup credits", families: claudeFamilies },
+	"opencode/azure": opencodeNamespace(
+		"Azure OpenAI",
+		{ provider: "azure-openai", fallback: ["openai"] },
+		{ kind: "tedix_included", chatProviders: ["azure-openai"] },
 	),
+	"opencode/amazon-bedrock": opencodeNamespace(
+		"Amazon Bedrock",
+		{ provider: "aws-bedrock" },
+		{
+			kind: "tedix_included",
+			billing: "AWS startup credits",
+			chatProviders: ["aws-bedrock"],
+			families: claudeFamilies,
+		},
+	),
+	"workers-ai": {
+		name: "Cloudflare Workers AI",
+		kind: "tedix_included",
+		enabled: true,
+		billing: "Cloudflare credits",
+		efforts: [],
+		chatProviders: ["workers-ai", "cloudflare"],
+		models: {},
+	},
 	"opencode/anthropic": opencodeNamespace(
 		"OpenCode on Anthropic",
 		{ provider: "anthropic" },
@@ -908,6 +1038,7 @@ const platformProviders: RunnerProviders = {
 	),
 	antigravity: {
 		name: "Antigravity",
+		kind: "subscription",
 		enabled: true,
 		billing: "Google Gemini via Antigravity",
 		efforts: [],
@@ -918,6 +1049,7 @@ const platformProviders: RunnerProviders = {
 	},
 	acpRegistry_devin: {
 		name: "Devin",
+		kind: "subscription",
 		enabled: true,
 		billing: "Devin Max plan (weekly allowance)",
 		efforts: [],
@@ -927,6 +1059,7 @@ const platformProviders: RunnerProviders = {
 	},
 	cursor: {
 		name: "Cursor",
+		kind: "subscription",
 		enabled: true,
 		billing: "Cursor plan",
 		efforts: [],
@@ -936,6 +1069,7 @@ const platformProviders: RunnerProviders = {
 	},
 	tedi: {
 		name: "Tedi",
+		kind: "tedix_included",
 		enabled: true,
 		billing: "Included with Tedix",
 		efforts: [],

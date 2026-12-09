@@ -229,24 +229,6 @@ export function resolveModelImageInput(
 	return findCatalogEntry(ref, catalog)?.imageInput ?? "unknown";
 }
 
-/**
- * Providers the certified Agent runtime's chat adapter can actually serve. The
- * runtime can serve Azure, fixed Workers AI models, and the policy-gated
- * Cloudflare Auto Router. Auto Router still requires the per-request adaptive
- * routing context below; provider availability alone never admits it.
- *
- * This lives here rather than in the runtime so the model-catalog PROJECTION
- * can explain runtime compatibility from the SAME constant the runtime
- * enforces, instead of a second copy that can drift.
- */
-export const AGENT_RUNTIME_AVAILABLE_PROVIDERS: ReadonlySet<ModelProviderId> =
-	new Set<ModelProviderId>([
-		"azure-openai",
-		"aws-bedrock",
-		"workers-ai",
-		"cloudflare",
-	]);
-
 // =============================================================================
 // PER-TURN OVERRIDE CONTRACT
 // =============================================================================

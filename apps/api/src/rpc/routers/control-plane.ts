@@ -39,7 +39,7 @@ import {
 	TOOL_GATEWAY_POLICY_SLUG,
 	ToolGatewayPolicySchema,
 } from "@tedix/api-contract/schemas/tool-gateway";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { controlPlaneContract } from "@tedix/api-contract/contracts/control-plane";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
@@ -856,7 +856,7 @@ export async function assertValidModelRoutePolicy(
 			);
 	}
 	if (pack.scope !== "system") return;
-	const catalog = await getModelCatalogConfig(db);
+	const catalog = await getPublishedModelCatalog(db);
 	for (const route of parsed.data.routes) {
 		for (const ref of Object.keys(route.models)) {
 			if (!findCatalogEntry(ref, catalog.entries))

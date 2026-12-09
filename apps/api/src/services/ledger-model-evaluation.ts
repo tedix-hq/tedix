@@ -4,7 +4,7 @@ import {
 	EvaluateLedgerModelResultSchema,
 } from "@tedix/api-contract/schemas/ledger-model-evaluation";
 import type { DbQueryClient } from "@tedix/db/query-client";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import {
 	getLedgerEvaluationCase,
@@ -34,7 +34,7 @@ export async function evaluateLedgerModel(
 			ErrorCodes.BAD_REQUEST,
 			"Unknown evaluation case or prompt variant",
 		);
-	const catalog = await getModelCatalogConfig(db);
+	const catalog = await getPublishedModelCatalog(db);
 	const model = findCatalogEntry(input.modelRef, catalog.entries);
 	if (
 		!model ||

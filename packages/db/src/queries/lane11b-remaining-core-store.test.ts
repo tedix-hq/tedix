@@ -63,7 +63,7 @@ import {
 	modelCatalogConfig,
 	modelCatalogEntry,
 } from "@tedix/api-contract/test/model-catalog";
-import { getModelCatalogConfig } from "./model-catalog";
+import { getPublishedModelCatalog } from "./model-catalog";
 import { getInstallationTrustPolicy } from "./installation-trust";
 import { workEvents } from "../schema/work-items";
 import { getKnowledgeMarketReport } from "./knowledge-market";
@@ -150,7 +150,7 @@ for (const store of ["d1", "postgres"] as const) {
 				});
 			}
 			expect(await getInstallationTrustPolicy(db)).toEqual(trust);
-			expect(await getModelCatalogConfig(db)).toEqual(modelCatalog);
+			expect(await getPublishedModelCatalog(db)).toEqual(modelCatalog);
 		});
 
 		it("claims and answers only the machine and reporter's own queue", async () => {

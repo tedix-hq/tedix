@@ -5,6 +5,7 @@ import {
 	type OrganizationRunnerPolicy,
 	type RunnerChecks,
 } from "@tedix/api-contract/schemas/runner-policy";
+import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
@@ -57,6 +58,19 @@ export async function getRunnerChecks(
 			? await listRunnerPolicyRevisions(db, orgId, 1)
 			: [];
 	return { ...defaultRunnerChecks, ...current?.policy.checks };
+}
+
+/** The organization's providers; the platform's when it has no policy of its own. */
+export async function getOrganizationProviders(
+	db: DbQueryClient,
+	organizationId: string | null,
+) {
+	// Organization runner policy revisions are stored in the Postgres core.
+	const [current] =
+		organizationId && coreStore(db) === "postgres"
+			? await listRunnerPolicyRevisions(db, organizationId, 1)
+			: [];
+	return effectiveProviders(current?.policy);
 }
 
 export async function appendRunnerPolicyRevision(

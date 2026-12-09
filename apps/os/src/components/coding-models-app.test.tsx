@@ -83,11 +83,11 @@ it("hides a model with the current revision and shows a clear conflict message",
 	await act(async () => root.render(<CodingModelsApp />));
 
 	const card = [...host.querySelectorAll("button")].find((button) =>
-		button.textContent?.includes("OpenCode on Azure"),
+		button.textContent?.includes("Azure OpenAI"),
 	)!;
 	await act(async () => card.click());
 	const show = host.querySelector<HTMLElement>(
-		'[aria-label="Show gpt-6-luna for OpenCode on Azure"]',
+		'[aria-label="Show gpt-6-luna for Azure OpenAI"]',
 	)!;
 	await act(async () => show.click());
 

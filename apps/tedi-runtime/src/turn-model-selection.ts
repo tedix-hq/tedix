@@ -32,10 +32,10 @@ import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport
 import {
 	findCatalogEntry,
 	sanitizeModelOverride,
-	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
 	type AdaptiveRoutingContext,
 	type ModelOverride,
 } from "@tedix/api-contract/schemas/model-catalog";
+import { catalogProviders } from "@tedix/api-contract/utils/runner-providers";
 import {
 	CLOUDFLARE_AUTO_MODEL_REF,
 	cloudflareAutoRouterEligible,
@@ -68,8 +68,9 @@ export function selectChatModelForTurn(
 	fallback?: Pick<ModelFallbackOptions<object>, "load" | "record">,
 	catalog?: ModelCatalogConfig,
 ): { model: LanguageModel; identity: SelectedConversationModelIdentity } {
+	// The catalog is already narrowed to the organization's enabled providers.
 	const sanitized = sanitizeModelOverride(modelOverride, {
-		availableProviders: AGENT_RUNTIME_AVAILABLE_PROVIDERS,
+		availableProviders: catalogProviders(catalog),
 		catalog: catalog?.entries,
 	});
 	const deployment = selectAzureDeployment(env, sanitized, catalog?.entries);

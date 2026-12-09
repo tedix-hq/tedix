@@ -1,4 +1,4 @@
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
 import { walletRpc } from "../lib/wallet-rpc";
 import { isolateColo } from "@tedix/worker-kit/colo";
 import {
@@ -136,7 +136,7 @@ export async function authorizeRuntimeBudget(input: {
 	const readAt = Date.now();
 	// Independent of the reads: the catalog, and the managed call's rate lookup
 	// (the plan's FX rate is applied once the reads return it).
-	const catalogRead = settle(getModelCatalogConfig(input.db));
+	const catalogRead = settle(getPublishedModelCatalog(input.db));
 	const estimateRead =
 		mode === "managed" && !input.preflightOnly && !input.tenantPaid
 			? settle(

@@ -1,8 +1,5 @@
 import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
-import {
-	AGENT_RUNTIME_AVAILABLE_PROVIDERS,
-	findCatalogEntry,
-} from "@tedix/api-contract/schemas/model-catalog";
+import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 import type { ModelCatalogConfig } from "@tedix/api-contract/schemas/model-catalog-config";
 /** Observer inference follows the configured provider and propagates failures. */
 
@@ -95,14 +92,18 @@ export async function observerCompletion(
 		opts.modelCatalog ??
 		(hasCoreStore
 			? await scope.withCoreStore(opts.env, () =>
-					getModelCatalogConfig(scope.coreDb(opts.env)),
+					getModelCatalogConfig(
+						scope.coreDb(opts.env),
+						opts.metadata?.orgId ?? null,
+					),
 				)
 			: undefined);
 	const ref =
 		opts.modelRef ??
 		`azure-openai/${opts.deployment || opts.env.AZURE_OBSERVER_DEPLOYMENT}`;
 	const entry = findCatalogEntry(ref, catalog?.entries);
-	if (!entry || !AGENT_RUNTIME_AVAILABLE_PROVIDERS.has(entry.provider))
+	// The catalog lists only models the organization's enabled providers serve.
+	if (!entry)
 		throw new Error(
 			"Observer model is not configured in the trusted model catalog",
 		);
