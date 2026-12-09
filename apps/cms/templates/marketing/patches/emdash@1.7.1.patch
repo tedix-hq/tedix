@@ -1,7 +1,28 @@
-diff --git a/dist/adapters-COacXXu8.d.mts b/dist/adapters-COacXXu8.d.mts
-index 31246c1dd6..d5eb2ed29a 100644
---- a/dist/adapters-COacXXu8.d.mts
-+++ b/dist/adapters-COacXXu8.d.mts
+diff --git a/dist/astro/middleware.mjs b/dist/astro/middleware.mjs
+index b4df4bf..8e2ed62 100644
+--- a/dist/astro/middleware.mjs
++++ b/dist/astro/middleware.mjs
+@@ -744,9 +744,7 @@ const onRequest = defineMiddleware(async (context, next) => {
+ 					deferredTasks
+ 				};
+ 				if (virtualConfig?.objectCacheEnabled && context.cache?.enabled) ctx.routeCacheFill = true;
+-				const acceptsHtml = (request.headers.get("accept") ?? "").split(",", 1)[0].trim().startsWith("text/html");
+ 				return runWithContext(ctx, async () => {
+-					if (acceptsHtml && anonScoped.db.getExecutor().adapter.supportsMultipleConnections !== false) after(() => prefetchLayoutData(context.currentLocale));
+ 					return finishScoped(lifecycle, runAnon);
+ 				});
+ 			}
+@@ -942,4 +940,4 @@ const onRequest = defineMiddleware(async (context, next) => {
+ 
+ //#endregion
+ export { onRequest as default, onRequest, runScheduledTasks, withEmDashRuntime };
+-//# sourceMappingURL=middleware.mjs.map
+\ No newline at end of file
++//# sourceMappingURL=middleware.mjs.map
+diff --git a/dist/adapters-BZFkY7l6.d.mts b/dist/adapters-BZFkY7l6.d.mts
+index 3dfe37ac43..e5f2215a92 100644
+--- a/dist/adapters-BZFkY7l6.d.mts
++++ b/dist/adapters-BZFkY7l6.d.mts
 @@ -31,6 +31,11 @@ type CollectionDeletionGuardInput = {
    collectionSlug: string;
    leaseToken: string;
@@ -24,16 +45,16 @@ index 31246c1dd6..d5eb2ed29a 100644
    outcome: "dropped";
  };
 diff --git a/dist/astro/middleware/auth.mjs b/dist/astro/middleware/auth.mjs
-index 7359ef1f20..c66105688e 100644
+index 56ba0ea37f..dd603c8b33 100644
 --- a/dist/astro/middleware/auth.mjs
 +++ b/dist/astro/middleware/auth.mjs
-@@ -5,7 +5,6 @@ import { t as getAuthMode } from "../../mode-Z5P54O8N.mjs";
- import { o as hasScope$1, r as TRANSFER_SCOPES } from "../../api-tokens-9Uj6-WFA.mjs";
- import { n as resolveSessionUser } from "../../session-user-DKODifWP.mjs";
- import { t as checkPublicCsrf } from "../../csrf-9tptb_l0.mjs";
--import { n as createFirstAdmin } from "../../setup-complete-BV2gYgP2.mjs";
- import { a as resolveApiToken, o as resolveOAuthToken } from "../../api-tokens-CYR_ixqJ.mjs";
- import { t as startUserSession } from "../../start-user-session-C0PIWN4j.mjs";
+@@ -5,7 +5,6 @@ import { t as getAuthMode } from "../../mode-BBBazBDw.mjs";
+ import { o as hasScope$1, r as TRANSFER_SCOPES } from "../../api-tokens-DmEV7W_A.mjs";
+ import { n as resolveSessionUser } from "../../session-user-BQ8TtihY.mjs";
+ import { t as checkPublicCsrf } from "../../csrf-BivsCQcP.mjs";
+-import { n as createFirstAdmin } from "../../setup-complete-SPz-CP1I.mjs";
+ import { a as resolveApiToken, o as resolveOAuthToken } from "../../api-tokens-Db5wI645.mjs";
+ import { t as startUserSession } from "../../start-user-session-Ctpkf_at.mjs";
  import { ulid } from "ulidx";
 @@ -103,7 +102,6 @@ function buildEmDashCsp(registry, storageEndpoint) {
  */
@@ -88,22 +109,8 @@ index 7359ef1f20..c66105688e 100644
  			const updates = {};
  			let newName;
  			let newRole;
-diff --git a/dist/astro/middleware.mjs b/dist/astro/middleware.mjs
-index f426c8a393..c9ccf9b1cd 100644
---- a/dist/astro/middleware.mjs
-+++ b/dist/astro/middleware.mjs
-@@ -743,9 +743,7 @@ const onRequest = defineMiddleware(async (context, next) => {
- 					metrics,
- 					deferredTasks
- 				};
--				const acceptsHtml = (request.headers.get("accept") ?? "").split(",", 1)[0].trim().startsWith("text/html");
- 				return runWithContext(ctx, async () => {
--					if (acceptsHtml && anonScoped.db.getExecutor().adapter.supportsMultipleConnections !== false) after(() => prefetchLayoutData(context.currentLocale));
- 					return finishScoped(lifecycle, runAnon);
- 				});
- 			}
 diff --git a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
-index 62fad3cbc1..b4291d182c 100644
+index d1dde2541e..67e13fb6e1 100644
 --- a/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 +++ b/dist/astro/routes/api/admin/plugins/registry/_id_/update.mjs
 @@ -62,8 +62,9 @@ const POST = async ({ params, request, locals }) => {
@@ -118,7 +125,7 @@ index 62fad3cbc1..b4291d182c 100644
  			runRollbackLifecycle: () => previousState.status === "active" ? emdash.runPluginActivateLifecycle(id) : Promise.resolve()
  		});
 diff --git a/dist/astro/routes/api/admin/plugins/registry/install.mjs b/dist/astro/routes/api/admin/plugins/registry/install.mjs
-index c2b5285fb1..317cb17d96 100644
+index 22a2b3fd4c..99f5a80108 100644
 --- a/dist/astro/routes/api/admin/plugins/registry/install.mjs
 +++ b/dist/astro/routes/api/admin/plugins/registry/install.mjs
 @@ -63,8 +63,9 @@ const POST = async ({ request, locals }) => {
@@ -133,7 +140,7 @@ index c2b5285fb1..317cb17d96 100644
  		});
  		return unwrapResult(result, 201);
 diff --git a/dist/astro/routes/api/content/_collection_/index.mjs b/dist/astro/routes/api/content/_collection_/index.mjs
-index f7214953be..fb4345450e 100644
+index 68bc97d979..3592714a97 100644
 --- a/dist/astro/routes/api/content/_collection_/index.mjs
 +++ b/dist/astro/routes/api/content/_collection_/index.mjs
 @@ -22,9 +22,10 @@ const GET = async ({ params, url, locals }) => {
@@ -150,7 +157,7 @@ index f7214953be..fb4345450e 100644
  	if (result.success && !readDrafts) return apiSuccess(toPublishedListView(result.data));
  	return unwrapResult(result);
 diff --git a/dist/astro/routes/api/mcp.mjs b/dist/astro/routes/api/mcp.mjs
-index 9df204d347..d36e6f6d2d 100644
+index ffa3511ecb..f1bc4cb655 100644
 --- a/dist/astro/routes/api/mcp.mjs
 +++ b/dist/astro/routes/api/mcp.mjs
 @@ -443,6 +443,7 @@ const settingsSocialSchema = z.object({
@@ -195,19 +202,19 @@ index dda31238cd..1adfbed424 100644
  //# sourceMappingURL=items.d.mts.map
 \ No newline at end of file
 diff --git a/dist/astro/routes/api/menus/_name_/items.mjs b/dist/astro/routes/api/menus/_name_/items.mjs
-index 4b33758870..2f6a2d18ef 100644
+index e99562f969..360dc897fa 100644
 --- a/dist/astro/routes/api/menus/_name_/items.mjs
 +++ b/dist/astro/routes/api/menus/_name_/items.mjs
 @@ -1,5 +1,5 @@
  import { t as menuTag } from "../../../../../chrome-tags-CjDLUAyO.mjs";
--import { i as handleMenuItemCreate } from "../../../../../menus-yB8TrSug.mjs";
-+import { i as handleMenuItemCreate, d as menuHandlers } from "../../../../../menus-yB8TrSug.mjs";
+-import { i as handleMenuItemCreate } from "../../../../../menus-Cdp7f4UT.mjs";
++import { i as handleMenuItemCreate, d as menuHandlers } from "../../../../../menus-Cdp7f4UT.mjs";
  import { i as unwrapResult, r as handleError, t as apiError } from "../../../../../error-DrLQblU6.mjs";
- import { i as parseQuery, n as parseBody, t as isParseError } from "../../../../../parse-rAzyg9TY.mjs";
- import { b as localeFilterQuery } from "../../../../../redirects-BQI0O1-M.mjs";
-@@ -7,6 +7,18 @@ import { n as createMenuItemBody } from "../../../../../menus-DMHXkCKK.mjs";
- import { l as requirePerm } from "../../../../../authorize-OZDOQtAt.mjs";
- import { t as invalidateRouteCache } from "../../../../../route-cache-CsAxY21G.mjs";
+ import { i as parseQuery, n as parseBody, t as isParseError } from "../../../../../parse-B8ACWP3Y.mjs";
+ import { c as localeFilterQuery } from "../../../../../common-B1BnPIGR.mjs";
+@@ -7,6 +7,18 @@ import { n as createMenuItemBody } from "../../../../../menus-CrULstgH.mjs";
+ import { l as requirePerm } from "../../../../../authorize-mEGTOyKN.mjs";
+ import { t as invalidateRouteCache } from "../../../../../route-cache-DNUWATJ1.mjs";
  
 +import { z } from "zod";
 +
@@ -262,7 +269,7 @@ index 4b33758870..2f6a2d18ef 100644
  //# sourceMappingURL=items.mjs.map
 \ No newline at end of file
 diff --git a/dist/astro/routes/sitemap-_collection_.xml.mjs b/dist/astro/routes/sitemap-_collection_.xml.mjs
-index 8ed119d7e7..71b70e3ece 100644
+index d83f4ec936..c2e284df31 100644
 --- a/dist/astro/routes/sitemap-_collection_.xml.mjs
 +++ b/dist/astro/routes/sitemap-_collection_.xml.mjs
 @@ -71,7 +71,13 @@ const GET = async ({ params, locals, url }) => {
@@ -289,7 +296,7 @@ index 8ed119d7e7..71b70e3ece 100644
  			}
  		});
 diff --git a/dist/astro/routes/sitemap.xml.mjs b/dist/astro/routes/sitemap.xml.mjs
-index 925c6af260..c5aa39a9ac 100644
+index ef2b5d5688..b19617fa14 100644
 --- a/dist/astro/routes/sitemap.xml.mjs
 +++ b/dist/astro/routes/sitemap.xml.mjs
 @@ -25,14 +25,23 @@ const GET = async ({ locals, url }) => {
@@ -316,11 +323,11 @@ index 925c6af260..c5aa39a9ac 100644
  		lines.push("</sitemapindex>");
  		return new Response(lines.join("\n"), {
  			status: 200,
-diff --git a/dist/config-BgVLiDsj.d.mts b/dist/config-BgVLiDsj.d.mts
-index e76ac60ff3..2128972aa0 100644
---- a/dist/config-BgVLiDsj.d.mts
-+++ b/dist/config-BgVLiDsj.d.mts
-@@ -3430,8 +3430,8 @@ declare class EmDashRuntime {
+diff --git a/dist/config-yeS3mruJ.d.mts b/dist/config-yeS3mruJ.d.mts
+index 4e7487bb19..1daa7f2a6b 100644
+--- a/dist/config-yeS3mruJ.d.mts
++++ b/dist/config-yeS3mruJ.d.mts
+@@ -3434,8 +3434,8 @@ declare class EmDashRuntime {
    }>;
    /** Run teardown before bundle deletion, including plugins already disabled in this isolate. */
    runPluginUninstallLifecycle(pluginId: string, deleteData: boolean): Promise<void>;
@@ -331,11 +338,11 @@ index e76ac60ff3..2128972aa0 100644
    /**
     * Run install → activate once for each loaded plugin registered in the
     * integration config that has no `_plugin_state` row.
-diff --git a/dist/emdash-runtime-DA2MbqSF.mjs b/dist/emdash-runtime-DA2MbqSF.mjs
-index 1b816a2f28..a305da7210 100644
---- a/dist/emdash-runtime-DA2MbqSF.mjs
-+++ b/dist/emdash-runtime-DA2MbqSF.mjs
-@@ -2046,12 +2046,22 @@ var EmDashRuntime = class EmDashRuntime {
+diff --git a/dist/emdash-runtime-D3BkY6sR.mjs b/dist/emdash-runtime-D3BkY6sR.mjs
+index 68dd6136d4..50fed398a3 100644
+--- a/dist/emdash-runtime-D3BkY6sR.mjs
++++ b/dist/emdash-runtime-D3BkY6sR.mjs
+@@ -2095,12 +2095,22 @@ var EmDashRuntime = class EmDashRuntime {
  			console.error(`EmDash: Plugin ${pluginId} uninstall hook failed:`, error);
  		}
  	}
@@ -361,7 +368,7 @@ index 1b816a2f28..a305da7210 100644
  	}
  	/**
  	* Run install → activate once for each loaded plugin registered in the
-@@ -2153,12 +2163,18 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -2202,12 +2212,18 @@ var EmDashRuntime = class EmDashRuntime {
  	/** Reconcile locally committed registry mutations through the shared state lock. */
  	async syncRegistryPlugins() {
  		if (!getRegistryConfigInput(this.config.registry)) return;
@@ -382,7 +389,7 @@ index 1b816a2f28..a305da7210 100644
  		const repo = new PluginStateRepository(this.db);
  		const writtenGeneration = repo.getLastWrittenGeneration();
  		if (!this.runtimeDeps.sandboxBypassed && sandboxRunner) this.installedPluginSandboxAvailable = sandboxRunner.isAvailable();
-@@ -2174,6 +2190,7 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -2223,6 +2239,7 @@ var EmDashRuntime = class EmDashRuntime {
  			});
  		} catch (error) {
  			console.error("EmDash: Failed to synchronize plugin state:", error);
@@ -390,15 +397,15 @@ index 1b816a2f28..a305da7210 100644
  		}
  	}
  	/** Whether route lookup may need runtime-installed plugin state. Does no I/O. */
-@@ -2665,6 +2682,7 @@ var EmDashRuntime = class EmDashRuntime {
- 					const { validateSeed } = await import("./validate-D5iikRak.mjs").then((n) => n.r);
+@@ -2714,6 +2731,7 @@ var EmDashRuntime = class EmDashRuntime {
+ 					const { validateSeed } = await import("./validate-BZOrZ3e3.mjs").then((n) => n.r);
  					const seed = await loadSeed();
  					if (!validateSeed(seed).valid) return false;
 +					await (await assertSiteWriteAllowed(db))();
  					const seedResult = await applySeed(db, seed, { onConflict: "skip" });
  					await new OptionsRepository(db).set(AUTO_SEED_COMPLETE_OPTION, true);
  					console.log("Auto-seeded default collections");
-@@ -3406,7 +3424,8 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -3455,7 +3473,8 @@ var EmDashRuntime = class EmDashRuntime {
  				adminPages: pages ?? [],
  				dashboardWidgets: widgets ?? [],
  				editorPanels: meta.admin?.editorPanels,
@@ -408,7 +415,7 @@ index 1b816a2f28..a305da7210 100644
  			};
  		}
  		let manifestTaxonomies = [];
-@@ -3497,13 +3516,44 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -3546,13 +3565,44 @@ var EmDashRuntime = class EmDashRuntime {
  		} catch {}
  	}
  	async handleContentList(collection, params) {
@@ -454,7 +461,7 @@ index 1b816a2f28..a305da7210 100644
  		return this.hydrateDraftData(result, draftOptions);
  	}
  	async handleContentGetById(collection, id) {
-@@ -4224,10 +4274,8 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -4331,10 +4381,8 @@ var EmDashRuntime = class EmDashRuntime {
  				message: "Content is no longer scheduled to publish"
  			}
  		};
@@ -467,7 +474,7 @@ index 1b816a2f28..a305da7210 100644
  		if (name !== "content:beforeUnpublish") try {
  			current = await this.hydrateDraftData(current, {
  				includeStagedSlug: true,
-@@ -4244,6 +4292,40 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -4351,6 +4399,40 @@ var EmDashRuntime = class EmDashRuntime {
  				}
  			};
  		}
@@ -508,7 +515,7 @@ index 1b816a2f28..a305da7210 100644
  		const origin = options.origin ?? { source: "system" };
  		const actor = options.actor && (origin.source === "api" || origin.source === "mcp" || origin.source === "visual-editor") ? {
  			...options.actor,
-@@ -4688,7 +4770,39 @@ var EmDashRuntime = class EmDashRuntime {
+@@ -4795,7 +4877,39 @@ var EmDashRuntime = class EmDashRuntime {
  	async restoreRevision(revisionId, revision, callerUserId, role) {
  		const revisionRepo = new RevisionRepository(this.db);
  		if (revision.kind === "recovery") return this.restoreRecoveryRevision(revision, callerUserId, role);
@@ -549,10 +556,10 @@ index 1b816a2f28..a305da7210 100644
  			const result = await handleRevisionRestore(this.db, revisionId, callerUserId);
  			if (result.success) await this.refreshContentUsageAfterSuccessfulWrite(revision.collection, [revision.entryId]);
  			return this.hydrateDraftData(result);
-diff --git a/dist/entry-lock-BijvJFth.mjs b/dist/entry-lock-BijvJFth.mjs
-index a748027278..03b0060937 100644
---- a/dist/entry-lock-BijvJFth.mjs
-+++ b/dist/entry-lock-BijvJFth.mjs
+diff --git a/dist/entry-lock-CZQFghNV.mjs b/dist/entry-lock-CZQFghNV.mjs
+index 93a0932e71..e96cb623ad 100644
+--- a/dist/entry-lock-CZQFghNV.mjs
++++ b/dist/entry-lock-CZQFghNV.mjs
 @@ -991,6 +991,7 @@ const socialSettings = z.object({
  const seoSettingsInput = z.object({
  	titleSeparator: z.string().max(10).optional(),
@@ -569,11 +576,11 @@ index a748027278..03b0060937 100644
  	robotsTxt: z.string().max(5e3).optional(),
  	disallowAiTraining: z.boolean().optional(),
  	googleVerification: z.string().max(100).optional(),
-diff --git a/dist/hreflang-B3s8MJNT.mjs b/dist/hreflang-B3s8MJNT.mjs
-index b6848b0e8e..7e15b53889 100644
---- a/dist/hreflang-B3s8MJNT.mjs
-+++ b/dist/hreflang-B3s8MJNT.mjs
-@@ -9,15 +9,15 @@ import { s as getSiteSettingsWithDb } from "./settings-BcJJfvG5.mjs";
+diff --git a/dist/hreflang-BfKZInkX.mjs b/dist/hreflang-BfKZInkX.mjs
+index e3ae3184c0..5159a908a7 100644
+--- a/dist/hreflang-BfKZInkX.mjs
++++ b/dist/hreflang-BfKZInkX.mjs
+@@ -9,15 +9,15 @@ import { s as getSiteSettingsWithDb } from "./settings-DHyCCCBq.mjs";
  //#region src/seo/hreflang.ts
  const ABSOLUTE_URL_RE = /^https?:\/\//i;
  /**
@@ -628,10 +635,10 @@ index b6848b0e8e..7e15b53889 100644
  	}
  	if (resolved.length === 0) return [];
  	resolved.sort((a, b) => a.locale.localeCompare(b.locale));
-diff --git a/dist/install-finalization-DJj8zwSq.mjs b/dist/install-finalization-DJj8zwSq.mjs
-index 56d74ff606..09f5c6f082 100644
---- a/dist/install-finalization-DJj8zwSq.mjs
-+++ b/dist/install-finalization-DJj8zwSq.mjs
+diff --git a/dist/install-finalization-DenVScgE.mjs b/dist/install-finalization-DenVScgE.mjs
+index a6119fe318..8b643223cf 100644
+--- a/dist/install-finalization-DenVScgE.mjs
++++ b/dist/install-finalization-DenVScgE.mjs
 @@ -1,8 +1,15 @@
  //#region src/plugins/install-finalization.ts
 +function requireSuccessfulLifecycleHook(pluginId, result) {
@@ -659,11 +666,11 @@ index 56d74ff606..09f5c6f082 100644
  	} catch (updateError) {
  		const failures = [updateError];
  		let rollbackSucceeded = false;
-diff --git a/dist/loader-B0IkrhZx.mjs b/dist/loader-B0IkrhZx.mjs
-index 0e89ddf83b..78b526d987 100644
---- a/dist/loader-B0IkrhZx.mjs
-+++ b/dist/loader-B0IkrhZx.mjs
-@@ -2,7 +2,7 @@ import { m as __exportAll } from "./runner-Cxe2jnef.mjs";
+diff --git a/dist/loader-_ui7pbtw.mjs b/dist/loader-_ui7pbtw.mjs
+index 4c1c9fcbac..65ac279ae5 100644
+--- a/dist/loader-_ui7pbtw.mjs
++++ b/dist/loader-_ui7pbtw.mjs
+@@ -2,7 +2,7 @@ import { m as __exportAll } from "./runner-wgdR9pIv.mjs";
  import { n as isMissingColumnError, r as isMissingTableError, t as getMissingColumnIdentifier } from "./db-errors-DFMn-g6o.mjs";
  import { n as validateIdentifier } from "./validate-Cwtdn7JL.mjs";
  import { n as buildStatusCondition, u as isPostgres } from "./dialect-helpers-4AEEkN4w.mjs";
@@ -733,18 +740,18 @@ index 0e89ddf83b..78b526d987 100644
  						)`), sql` `)}` : sql``;
  					const bylineCond = bylineFilter ? sql`AND EXISTS (
  							SELECT 1 FROM _emdash_content_bylines cb
-diff --git a/dist/media-usage-work-DyphNZ3b.mjs b/dist/media-usage-work-DyphNZ3b.mjs
-index b58637246a..4c3dac3f0f 100644
---- a/dist/media-usage-work-DyphNZ3b.mjs
-+++ b/dist/media-usage-work-DyphNZ3b.mjs
+diff --git a/dist/media-usage-work-DWUi5PSK.mjs b/dist/media-usage-work-DWUi5PSK.mjs
+index 0e6dce040d..e9ebd61f22 100644
+--- a/dist/media-usage-work-DWUi5PSK.mjs
++++ b/dist/media-usage-work-DWUi5PSK.mjs
 @@ -2,7 +2,6 @@ import { r as isMissingTableError } from "./db-errors-DFMn-g6o.mjs";
  import { n as validateIdentifier } from "./validate-Cwtdn7JL.mjs";
  import { u as isPostgres } from "./dialect-helpers-4AEEkN4w.mjs";
  import { l as decodeCursor, u as encodeCursor } from "./types-BBH-w_KS.mjs";
 -import { t as withTransaction } from "./transaction-CpiLX3At.mjs";
  import { n as verifyMediaUsageCaptureTriggers } from "./capture-triggers-42yUzTnR.mjs";
- import { t as EditorialThreadRepository } from "./editorial-threads-Dulcg_fR.mjs";
- import { t as FTSManager } from "./fts-manager-C7mgLmcp.mjs";
+ import { t as EditorialThreadRepository } from "./editorial-threads-D88-rpxL.mjs";
+ import { t as FTSManager } from "./fts-manager-D-0biaty.mjs";
 @@ -200,16 +199,7 @@ var MediaUsageCollectionDeletionRepository = class {
  		}).where("collection_id", "=", input.collectionId).where("state", "=", "leased").where("lease_token", "=", input.leaseToken).where(liveLease(this.db)).executeTakeFirst();
  		return Number(result.numUpdatedRows ?? 0) === 1;
@@ -811,10 +818,10 @@ index b58637246a..4c3dac3f0f 100644
  	if (isPostgres(trx)) return await trx.selectFrom("_emdash_media_usage_collection_deletions").select("collection_id").where("collection_id", "=", input.collectionId).where("collection_slug", "=", input.collectionSlug).where("state", "=", "leased").where("phase", "=", phase).where("lease_token", "=", input.leaseToken).where(liveLease(trx)).forUpdate().executeTakeFirst() !== void 0;
  	const locked = await trx.updateTable("_emdash_media_usage_collection_deletions").set({ updated_at: sql`updated_at` }).where("collection_id", "=", input.collectionId).where("collection_slug", "=", input.collectionSlug).where("state", "=", "leased").where("phase", "=", phase).where("lease_token", "=", input.leaseToken).where(liveLease(trx)).executeTakeFirst();
  	return Number(locked.numUpdatedRows ?? 0) === 1;
-diff --git a/dist/registry-DKqOjZjT.mjs b/dist/registry-DKqOjZjT.mjs
-index 31073632be..e2890d4d1c 100644
---- a/dist/registry-DKqOjZjT.mjs
-+++ b/dist/registry-DKqOjZjT.mjs
+diff --git a/dist/registry-DaQ946pK.mjs b/dist/registry-DaQ946pK.mjs
+index 91df20a5ff..0ed3b07a26 100644
+--- a/dist/registry-DaQ946pK.mjs
++++ b/dist/registry-DaQ946pK.mjs
 @@ -910,6 +910,7 @@ async function handleRegistryInstall(db, storage, sandboxRunner, registryConfigI
  			success: true,
  			data: result
@@ -831,10 +838,10 @@ index 31073632be..e2890d4d1c 100644
  		await storeBundleInR2(storage, pluginId, newVersion, bundle, "registry");
  		const displayProfile = packageView.cid === records.profile.cid ? profile : packageView.profile;
  		await stateRepo.upsert(pluginId, newVersion, existing.status, {
-diff --git a/dist/revision-CxsqlF5j.mjs b/dist/revision-CxsqlF5j.mjs
-index 5e0468cd56..ccf38da400 100644
---- a/dist/revision-CxsqlF5j.mjs
-+++ b/dist/revision-CxsqlF5j.mjs
+diff --git a/dist/revision-DYmsN55l.mjs b/dist/revision-DYmsN55l.mjs
+index 70d145fe37..8358900dac 100644
+--- a/dist/revision-DYmsN55l.mjs
++++ b/dist/revision-DYmsN55l.mjs
 @@ -303,6 +303,12 @@ var RevisionRepository = class {
  	findRow(id) {
  		return this.db.selectFrom("revisions").selectAll().where("id", "=", id).executeTakeFirst();
@@ -848,10 +855,10 @@ index 5e0468cd56..ccf38da400 100644
  	/** Shallow-merge `patch` into a stored revision's data. */
  	async mergeData(id, patch) {
  		const row = await this.db.selectFrom("revisions").select("data").where("id", "=", id).executeTakeFirst();
-diff --git a/dist/rooms-PLGn0Ks4.d.mts b/dist/rooms-PLGn0Ks4.d.mts
-index 93180f3182..ccda044d00 100644
---- a/dist/rooms-PLGn0Ks4.d.mts
-+++ b/dist/rooms-PLGn0Ks4.d.mts
+diff --git a/dist/rooms-DhhkK2LP.d.mts b/dist/rooms-DhhkK2LP.d.mts
+index c8fa5664a1..dd6bf7ae5a 100644
+--- a/dist/rooms-DhhkK2LP.d.mts
++++ b/dist/rooms-DhhkK2LP.d.mts
 @@ -3807,6 +3807,7 @@ declare const settingsUpdateBody: z.ZodObject<{
        mediaId: z.ZodString;
        alt: z.ZodOptional<z.ZodString>;
@@ -903,11 +910,11 @@ index 589379c6ad..c5c625891e 100644
  	if (transactionsSupported === true) return deferObjectCacheInvalidations(() => db.transaction().execute(fn));
  	if (transactionsSupported === false) return fn(db);
  	try {
-diff --git a/dist/transfer-30c8mKBT.mjs b/dist/transfer-30c8mKBT.mjs
-index bbc7677f56..9772e17732 100644
---- a/dist/transfer-30c8mKBT.mjs
-+++ b/dist/transfer-30c8mKBT.mjs
-@@ -8022,6 +8022,7 @@ async function reserve(context) {
+diff --git a/dist/transfer-jw8bfVmW.mjs b/dist/transfer-jw8bfVmW.mjs
+index d2147622e1..709a7a85cb 100644
+--- a/dist/transfer-jw8bfVmW.mjs
++++ b/dist/transfer-jw8bfVmW.mjs
+@@ -8023,6 +8023,7 @@ async function reserve(context) {
  		stage: "clear_scaffold",
  		step: 0
  	}, { markMutationStarted: true });
@@ -915,10 +922,10 @@ index bbc7677f56..9772e17732 100644
  }
  async function assertMappedUsersExist(context) {
  	const mappings = Object.entries(context.plan.decisions.principalMappings);
-diff --git a/dist/types-BtW6DdhC.d.mts b/dist/types-BtW6DdhC.d.mts
-index 38ac335def..b521f3d5d7 100644
---- a/dist/types-BtW6DdhC.d.mts
-+++ b/dist/types-BtW6DdhC.d.mts
+diff --git a/dist/types-OMPsGuPm.d.mts b/dist/types-OMPsGuPm.d.mts
+index 0460af0aa1..6d36459831 100644
+--- a/dist/types-OMPsGuPm.d.mts
++++ b/dist/types-OMPsGuPm.d.mts
 @@ -43,6 +43,8 @@ interface SeoSettings {
    defaultOgImage?: MediaReference;
    /** Custom robots.txt content. If unset, a default is generated. */
@@ -1248,10 +1255,10 @@ index 1f98d07ec5..7b4ece3c7d 100644
  
  export type ExecuteCollectionDeletionGuard = (
 diff --git a/src/emdash-runtime.ts b/src/emdash-runtime.ts
-index 05678a3d92..9e973ca315 100644
+index 3da5bb815e..4f31fa8a95 100644
 --- a/src/emdash-runtime.ts
 +++ b/src/emdash-runtime.ts
-@@ -864,6 +864,7 @@ const marketplaceManifestCache = new Map<
+@@ -973,6 +973,7 @@ const marketplaceManifestCache = new Map<
  			pages?: PluginAdminPage[];
  			widgets?: PluginDashboardWidget[];
  			settingsSchema?: Record<string, SettingField>;
@@ -1259,7 +1266,7 @@ index 05678a3d92..9e973ca315 100644
  			editorPanels?: PluginManifest["admin"]["editorPanels"];
  			editorActions?: PluginManifest["admin"]["editorActions"];
  		};
-@@ -1785,13 +1786,26 @@ export class EmDashRuntime {
+@@ -1894,13 +1895,26 @@ export class EmDashRuntime {
  		}
  	}
  
@@ -1289,7 +1296,7 @@ index 05678a3d92..9e973ca315 100644
  	}
  
  	/**
-@@ -1972,7 +1986,13 @@ export class EmDashRuntime {
+@@ -2081,7 +2095,13 @@ export class EmDashRuntime {
  	/** Reconcile locally committed registry mutations through the shared state lock. */
  	async syncRegistryPlugins(): Promise<void> {
  		if (!getRegistryConfigInput(this.config.registry)) return;
@@ -1304,7 +1311,7 @@ index 05678a3d92..9e973ca315 100644
  	}
  
  	private withPluginStateLock<T>(run: (isCurrentClaim: () => boolean) => Promise<T>): Promise<T> {
-@@ -1981,7 +2001,7 @@ export class EmDashRuntime {
+@@ -2090,7 +2110,7 @@ export class EmDashRuntime {
  		});
  	}
  
@@ -1313,7 +1320,7 @@ index 05678a3d92..9e973ca315 100644
  		const repo = new PluginStateRepository(this.db);
  		const writtenGeneration = repo.getLastWrittenGeneration();
  		if (!this.runtimeDeps.sandboxBypassed && sandboxRunner) {
-@@ -2003,6 +2023,7 @@ export class EmDashRuntime {
+@@ -2112,6 +2132,7 @@ export class EmDashRuntime {
  			});
  		} catch (error) {
  			console.error("EmDash: Failed to synchronize plugin state:", error);
@@ -1321,7 +1328,7 @@ index 05678a3d92..9e973ca315 100644
  		}
  	}
  
-@@ -2780,6 +2801,8 @@ export class EmDashRuntime {
+@@ -2889,6 +2910,8 @@ export class EmDashRuntime {
  						const validation = validateSeed(seed);
  						if (!validation.valid) return false;
  
@@ -1330,7 +1337,7 @@ index 05678a3d92..9e973ca315 100644
  						const seedResult = await applySeed(db, seed, { onConflict: "skip" });
  						await new OptionsRepository(db).set(AUTO_SEED_COMPLETE_OPTION, true);
  						console.log("Auto-seeded default collections");
-@@ -4147,6 +4170,7 @@ export class EmDashRuntime {
+@@ -4256,6 +4279,7 @@ export class EmDashRuntime {
  				dashboardWidgets: widgets ?? [],
  				editorPanels: meta.admin?.editorPanels,
  				editorActions: meta.admin?.editorActions,
@@ -1338,7 +1345,7 @@ index 05678a3d92..9e973ca315 100644
  			};
  		}
  
-@@ -4312,9 +4336,47 @@ export class EmDashRuntime {
+@@ -4421,9 +4445,47 @@ export class EmDashRuntime {
  			bylinesNone?: boolean;
  			includeInferredBylines?: boolean;
  			fieldFilters?: ContentFieldFilters;
@@ -1387,7 +1394,7 @@ index 05678a3d92..9e973ca315 100644
  	}
  
  	async handleContentAuthors(collection: string, options?: { includeEmail?: boolean }) {
-@@ -4329,6 +4391,15 @@ export class EmDashRuntime {
+@@ -4438,6 +4500,15 @@ export class EmDashRuntime {
  		draftOptions?: { includeStagedSlug?: boolean },
  	) {
  		const result = await handleContentGet(this.db, collection, id, locale, referenceOptions);
@@ -1403,7 +1410,7 @@ index 05678a3d92..9e973ca315 100644
  		return this.hydrateDraftData(result, draftOptions);
  	}
  
-@@ -5638,7 +5709,8 @@ export class EmDashRuntime {
+@@ -5817,7 +5888,8 @@ export class EmDashRuntime {
  			};
  		}
  
@@ -1413,7 +1420,7 @@ index 05678a3d92..9e973ca315 100644
  		if (name !== "content:beforeUnpublish") {
  			try {
  				current = await this.hydrateDraftData(current, {
-@@ -5655,6 +5727,40 @@ export class EmDashRuntime {
+@@ -5834,6 +5906,40 @@ export class EmDashRuntime {
  			}
  		}
  
@@ -1454,7 +1461,7 @@ index 05678a3d92..9e973ca315 100644
  		const origin = options.origin ?? { source: "system" };
  		const actor =
  			options.actor &&
-@@ -6415,6 +6521,37 @@ export class EmDashRuntime {
+@@ -6594,6 +6700,37 @@ export class EmDashRuntime {
  		}
  
  		const collectionInfo = await this.schemaRegistry.getCollectionWithFields(revision.collection);

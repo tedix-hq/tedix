@@ -43,7 +43,7 @@ describe("theme release identity", () => {
 				if (manifest.dependencies[name])
 					expect(manifest.dependencies[name]).toBe(versions[0]);
 			}
-			const emdash = slug === "marketing" ? "1.7.0" : "1.6.0";
+			const emdash = slug === "marketing" ? "1.7.1" : "1.6.0";
 			expect(pins.emdash).toEqual([emdash]);
 			expect(manifest.patchedDependencies[`emdash@${emdash}`]).toBe(
 				`patches/emdash@${emdash}.patch`,
