@@ -20,7 +20,7 @@ import {
 	laneRetryBackoff,
 	workAttemptLimitAvailable,
 } from "./attempt-limit";
-import { dependencyBlocks, landedAndUnverified } from "./dependency-readiness";
+import { dependencyBlocks, landedResultHolds } from "./dependency-readiness";
 import { runtimeSubmissions } from "../../schema/runtime-submissions";
 import { organizationMembers } from "../../schema/organization-members";
 import { tedis } from "../../schema/tedis";
@@ -698,7 +698,7 @@ export async function listWorkItemsPage(
 					workAttemptLimitAvailable(db),
 					sql`${laneRetryBackoff(db, dispatchNow)} IS NULL`,
 					laneDispatchHasNoSettledResult(db),
-					sql`NOT ${landedAndUnverified(db, storeWorkItems.orgId, storeWorkItems.id)}`,
+					sql`NOT ${landedResultHolds(db, storeWorkItems.orgId, storeWorkItems.id)}`,
 				)
 			: undefined,
 		options.dispatchReadyOnly

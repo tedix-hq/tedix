@@ -243,6 +243,13 @@ An organization owner or admin can always close the Work with a note instead,
 for example
 `tedix work complete <id> --note "Verified the live invoice totals myself"`.
 
+Open Work whose change already landed on main, unconfirmed, is not handed to
+a runner again, so nobody repeats it by accident. Readiness names the landing
+Attempt. To run it again, a person revises the Work, dispatches it again or
+grants an extra Attempt (`tedix work attempt-grant <id>`) after the landing.
+When a check left the Work for its owner to complete, only a request made
+after that releases it.
+
 A run that ends without a verdict never counts as a pass. The check stays
 open, retries once, and then waits for the owner's lead agent. The
 `checks` block also sets `required`, `deadlineHours`, `maxRounds`,

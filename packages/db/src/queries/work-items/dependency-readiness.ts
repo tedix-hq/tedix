@@ -1,6 +1,11 @@
 import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { booleanValue, coreStore, jsonRead } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonRead,
+	jsonType,
+} from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import { workAttempts, workEvents, workItems } from "../../schema/work-items";
 
@@ -13,8 +18,28 @@ export function landedAndUnverified(
 	return sql`COALESCE(${latestMainLanding(db, orgId, workItemId, (unverified) => unverified)}, ${booleanValue(db, false)})`;
 }
 
-/** The Attempt behind `landedAndUnverified`, or NULL when it does not hold. */
-export function unverifiedLandingAttemptId(
+/**
+ * Whether the Work's own landed, unconfirmed result keeps runners from
+ * starting it again. Unlike `landedAndUnverified`, which decides what the
+ * landing releases for dependents, this hold ends when a person asks for
+ * another run after the landing; the runner list and readiness both read it.
+ */
+export function landedResultHolds(
+	db: DbQueryClient,
+	orgId: SQLWrapper,
+	workItemId: SQLWrapper,
+) {
+	return sql`COALESCE(${latestMainLanding(
+		db,
+		orgId,
+		workItemId,
+		(unverified) =>
+			sql`(${unverified} AND NOT ${runRequestedAfterLanding(db)})`,
+	)}, ${booleanValue(db, false)})`;
+}
+
+/** The Attempt behind `landedResultHolds`, or NULL when it does not hold. */
+export function heldLandingAttemptId(
 	db: DbQueryClient,
 	orgId: SQLWrapper,
 	workItemId: SQLWrapper,
@@ -23,8 +48,39 @@ export function unverifiedLandingAttemptId(
 		db,
 		orgId,
 		workItemId,
-		(unverified) => sql`CASE WHEN ${unverified} THEN landing.id END`,
+		(unverified) =>
+			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db)} THEN landing.id END`,
 	)}`;
+}
+
+/**
+ * A person asked for another run after the landing: they revised the Work to
+ * a new admission revision, dispatched it again, or granted an Attempt. A
+ * request counts only after the latest `work.completion_required`, so Work
+ * that a passed Check left for its owner to complete stays held.
+ */
+function runRequestedAfterLanding(db: DbQueryClient) {
+	const events = coreTable(db, workEvents);
+	const payload = sql`request.payload`;
+	return sql`EXISTS (
+		SELECT 1 FROM ${events} request
+		WHERE request.org_id = landing.org_id
+			AND request.work_item_id = landing.work_item_id
+			AND request.occurred_at > landing.finished_at
+			AND (request.event_type = 'lane.attempt_granted' OR (
+				request.event_type = 'work.specification_updated'
+				AND request.actor_type = 'user'
+				AND (COALESCE(${jsonRead(db, payload, ["ownerStarted"], "boolean")} = true, false)
+					OR ${jsonType(db, payload, ["planningApproval"])} IS NULL)
+			))
+			AND NOT EXISTS (
+				SELECT 1 FROM ${events} closeout
+				WHERE closeout.org_id = request.org_id
+					AND closeout.work_item_id = request.work_item_id
+					AND closeout.event_type = 'work.completion_required'
+					AND closeout.occurred_at >= request.occurred_at
+			)
+	)`;
 }
 
 function latestMainLanding(

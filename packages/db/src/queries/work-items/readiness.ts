@@ -42,10 +42,7 @@ import {
 	workRunnerOwnerIds,
 } from "./approvals";
 import { findSpentCreditBudget } from "./budgets";
-import {
-	dependencyBlocks,
-	unverifiedLandingAttemptId,
-} from "./dependency-readiness";
+import { dependencyBlocks, heldLandingAttemptId } from "./dependency-readiness";
 import { and, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -246,7 +243,7 @@ function laneResultHold(facts: ReadinessFacts): string | undefined {
 		item.dispatchState !== null || (!item.executorType && !item.executorId);
 	if (!listed || item.handedInAt) return;
 	if (facts.unverifiedLandingAttemptId)
-		return `${LANE_RESULT_HOLD}Attempt ${facts.unverifiedLandingAttemptId} landed its result on main, nothing has confirmed it, and no Check is open. Revising the task does not release this. Its owner decides: complete the Work if the landed result holds, or cancel it and file new Work for what is still open.`;
+		return `${LANE_RESULT_HOLD}Attempt ${facts.unverifiedLandingAttemptId} landed its result on main, nothing has confirmed it, and no Check is open. Its owner decides: complete the Work if the landed result holds, revise or re-dispatch it (or grant an Attempt) to request another run, or cancel it.`;
 	if (facts.settledResult)
 		return `${LANE_RESULT_HOLD}this Work version already has a settled result. Close the Work or revise it to request another run.`;
 }
@@ -860,7 +857,7 @@ async function loadReadinessCapacities(
 				runBlockWait: workRunBlockWait(db, derivedAt).as("run_block_wait"),
 				laneRetryWait: laneRetryBackoff(db, derivedAt).as("lane_retry_wait"),
 				latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
-				unverifiedLandingAttemptId: unverifiedLandingAttemptId(
+				unverifiedLandingAttemptId: heldLandingAttemptId(
 					db,
 					workItems.orgId,
 					workItems.id,
@@ -1089,7 +1086,7 @@ export async function listWorkItemReadinessProjection(
 			runBlockWait: workRunBlockWait(db, observedAt).as("run_block_wait"),
 			laneRetryWait: laneRetryBackoff(db, observedAt).as("lane_retry_wait"),
 			latestTaskFailureId: laneLatestTaskFailure(db).as("lane_task_failure"),
-			unverifiedLandingAttemptId: unverifiedLandingAttemptId(
+			unverifiedLandingAttemptId: heldLandingAttemptId(
 				db,
 				workItems.orgId,
 				workItems.id,

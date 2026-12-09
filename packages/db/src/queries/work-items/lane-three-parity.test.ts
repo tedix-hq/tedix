@@ -7,6 +7,7 @@ import {
 } from "./child-delegation";
 import { taskContractRefusal } from "./task-contract";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { listWorkActivity } from "./activity";
 import { workAgentSessions } from "../../schema/work-agent-sessions";
 import {
@@ -1087,7 +1088,7 @@ for (const store of ["d1", "postgres"] as const)
 			await admit(notStarted, verifiedAt);
 			expect((await readiness(destructive)).state).toBe("dependencies_blocked");
 		});
-		it("reports the landed-result hold that keeps lane Work off the runner list", async () => {
+		it("holds lane Work after a landing until its owner asks for another run", async () => {
 			const orgId = "orchard";
 			const workItemId = "prune-landed-lane";
 			const attemptId = `${workItemId}-attempt-1`;
@@ -1172,6 +1173,47 @@ for (const store of ["d1", "postgres"] as const)
 					derivedAt: "2026-11-25T13:00:00.000Z",
 				});
 			expect(await listed()).toEqual([]);
+			const event = (
+				id: string,
+				eventType: string,
+				occurredAt: string,
+				payload: Record<string, JsonValue> = {},
+			) =>
+				db.insert(coreTable(db, workEvents)).values({
+					id: `${workItemId}-${id}`,
+					orgId,
+					workItemId,
+					eventType,
+					actorType: "user",
+					actorId: "owner",
+					payload,
+					occurredAt,
+				});
+			const planning = {
+				planningApproval: { admissionSpecRevision: `${workItemId}-3` },
+			};
+			// An owner revision while the Check ran, the passed Check leaving the
+			// Work for its owner to complete, then a priority change: still held.
+			await event(
+				"revised",
+				"work.specification_updated",
+				"2026-11-25T12:10:00.000Z",
+			);
+			await event(
+				"closeout",
+				"work.completion_required",
+				"2026-11-25T12:20:00.000Z",
+			);
+			await event(
+				"priority",
+				"work.specification_updated",
+				"2026-11-25T12:30:00.000Z",
+				{
+					ownerStarted: false,
+					...planning,
+				},
+			);
+			expect(await listed()).toEqual([]);
 			const held = await readiness();
 			expect(held).toMatchObject({
 				state: "evaluation_required",
@@ -1180,18 +1222,16 @@ for (const store of ["d1", "postgres"] as const)
 			expect(held.reasons[0]?.detail).toContain(`Attempt ${attemptId} landed`);
 			expect(hasLaneResultHold(held)).toBe(true);
 
-			// A send-back releases the landing for both reads.
-			await db.insert(coreTable(db, workEvents)).values({
-				id: `${workItemId}-sent-back`,
-				orgId,
-				workItemId,
-				attemptId,
-				eventType: "work.hand_in_sent_back",
-				actorType: "user",
-				actorId: "owner",
-				payload: {},
-				occurredAt: at,
-			});
+			// The owner dispatching it again releases the landing for both reads.
+			await event(
+				"redispatch",
+				"work.specification_updated",
+				"2026-11-25T12:40:00.000Z",
+				{
+					ownerStarted: true,
+					...planning,
+				},
+			);
 			expect(await listed()).toEqual([workItemId]);
 			expect(await readiness()).toMatchObject({ state: "ready", ready: true });
 		});
