@@ -791,6 +791,13 @@ export const osCollaborationProposals = sqliteTable(
 			table.sourceKind,
 			table.sourceId,
 		),
+		// Every proposal on one file, whichever workspace it was made in: a
+		// file can move to another workspace and keep its proposals.
+		index("os_collaboration_proposals_org_document_idx").on(
+			table.organizationId,
+			table.documentType,
+			table.documentId,
+		),
 	],
 );
 

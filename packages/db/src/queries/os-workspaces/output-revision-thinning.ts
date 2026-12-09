@@ -62,19 +62,61 @@ export interface OutputThinningCandidate {
 	bodyR2Key: string | null;
 }
 
-/** Core references protect revisions regardless of which store owns their bodies. */
+/**
+ * Export files that Work evidence resolves back to a revision by number
+ * (`LEGACY_EXPORT` in apps/api/src/services/work-evidence-resolution.ts):
+ * `<API origin>/os-exports/<output id>/rev-<n>.<extension>`. Exports of one
+ * tab or with a header (`rev-<n>-tab-<k>`, `rev-<n>-header`) resolve as plain
+ * links, so deleting the revision cannot break them.
+ */
+const OUTPUT_EXPORT_EVIDENCE_EXTENSIONS = [
+	"pdf",
+	"png",
+	"xlsx",
+	"docx",
+	"pptx",
+] as const;
+
+function assertExportOrigin(exportOrigin: string) {
+	let origin: string | null = null;
+	try {
+		origin = new URL(exportOrigin).origin;
+	} catch {}
+	if (origin !== exportOrigin || !/^https?:\/\//.test(exportOrigin))
+		throw new Error("Invalid output export origin");
+}
+
+/**
+ * Core references protect revisions regardless of which store owns their
+ * bodies. Each check is an index search: share links, proposals, chat runs
+ * and review batches are scoped by organization (a file keeps its
+ * organization but can move between workspaces), and evidence URIs are
+ * compared by equality.
+ */
 function outputRevisionUnreferenced(
 	db: DbQueryClient,
-	revisionId: SQLWrapper,
-	outputId: SQLWrapper,
-	revision: SQLWrapper,
+	ref: {
+		organizationId: SQLWrapper;
+		outputId: SQLWrapper;
+		revisionId: SQLWrapper;
+		revision: SQLWrapper;
+	},
+	exportOrigin: string,
 ) {
+	const { organizationId, outputId, revisionId, revision } = ref;
 	const workspaceActivity = coreTable(db, d1WorkspaceActivity);
 	const osShareLinks = coreTable(db, d1OsShareLinks);
 	const osCollaborationProposals = coreTable(db, d1OsCollaborationProposals);
 	const kernelRuntimeRuns = coreTable(db, d1KernelRuntimeRuns);
 	const osReviewBatches = coreTable(db, d1OsReviewBatches);
 	const workEvidence = coreTable(db, d1WorkEvidence);
+	const exportPrefix = sql`CAST(${exportOrigin} AS TEXT) || '/os-exports/' || ${outputId} || '/rev-' || ${revision} || '.'`;
+	const exportUris = sql.join(
+		OUTPUT_EXPORT_EVIDENCE_EXTENSIONS.map(
+			(extension) => sql`${exportPrefix} || ${sql.raw(`'${extension}'`)}`,
+		),
+		sql`, `,
+	);
 	return sql`NOT EXISTS (
 				SELECT 1 FROM ${workspaceActivity}
 				WHERE ${workspaceActivity.entityId} = ${outputId}
@@ -82,21 +124,28 @@ function outputRevisionUnreferenced(
 				AND ${workspaceActivity.changeRecordId} = ${revisionId})
 			AND NOT EXISTS (
 				SELECT 1 FROM ${osShareLinks}
-				WHERE ${osShareLinks.pinnedRevisionId} = ${revisionId})
+				WHERE ${osShareLinks.organizationId} = ${organizationId}
+				AND ${osShareLinks.resourceId} = ${outputId}
+				AND ${osShareLinks.pinnedRevisionId} = ${revisionId})
 			AND NOT EXISTS (
 				SELECT 1 FROM ${osCollaborationProposals}
-				WHERE ${osCollaborationProposals.baseRevisionId} = ${revisionId}
-				OR ${osCollaborationProposals.resultRevisionId} = ${revisionId})
+				WHERE ${osCollaborationProposals.organizationId} = ${organizationId}
+				AND ${osCollaborationProposals.documentType} = 'output'
+				AND ${osCollaborationProposals.documentId} = ${outputId}
+				AND (${osCollaborationProposals.baseRevisionId} = ${revisionId}
+				OR ${osCollaborationProposals.resultRevisionId} = ${revisionId}))
 			AND NOT EXISTS (
 				SELECT 1 FROM ${kernelRuntimeRuns}
-				WHERE ${kernelRuntimeRuns.outputRevisionId} = ${revisionId})
+				WHERE ${kernelRuntimeRuns.organizationId} = ${organizationId}
+				AND ${kernelRuntimeRuns.outputRevisionId} = ${revisionId})
 			AND NOT EXISTS (
 				SELECT 1 FROM ${osReviewBatches}
-				WHERE ${osReviewBatches.sourceRevisionId} = ${revisionId})
+				WHERE ${osReviewBatches.organizationId} = ${organizationId}
+				AND ${osReviewBatches.sourceRevisionId} = ${revisionId})
 			AND NOT EXISTS (
 				SELECT 1 FROM ${workEvidence}
-				WHERE ${workEvidence.uri} = 'output://' || ${outputId} || '/revisions/' || ${revisionId}
-				OR ${workEvidence.uri} LIKE '/os-exports/' || ${outputId} || '/rev-' || ${revision} || '.%')`;
+				WHERE ${workEvidence.uri} IN (
+				'output://' || ${outputId} || '/revisions/' || ${revisionId}, ${exportUris}))`;
 }
 
 export async function getOutputIndexMaxRowid(
@@ -128,6 +177,8 @@ export async function listObjectOutputThinningCandidates(
 		/** ISO time; only revisions created before it are considered. */
 		olderThan: string;
 		autosaveNote: string;
+		/** Origin of export links (`API_URL`); evidence can cite a revision by export. */
+		exportOrigin: string;
 	},
 ): Promise<OutputThinningCandidate[]> {
 	if (
@@ -141,6 +192,7 @@ export async function listObjectOutputThinningCandidates(
 		!params.autosaveNote
 	)
 		throw new Error("Invalid output thinning bounds");
+	assertExportOrigin(params.exportOrigin);
 	const i = coreTable(db, d1WorkspaceOutputIndex);
 	const indexRowid = insertionSequence(db, i);
 	const window = sql`CAST(${OUTPUT_THINNING_WINDOW_SECONDS} AS INTEGER)`;
@@ -171,7 +223,7 @@ export async function listObjectOutputThinningCandidates(
  AND EXISTS (SELECT 1 FROM ${i} AS kept WHERE kept.output_id = ${i.outputId}
  AND kept.revision_created_by_kind = ${i.revisionCreatedByKind} AND kept.revision_created_by_id = ${i.revisionCreatedById}
  AND kept.revision > ${i.revision} AND ${keptEpoch} / ${window} = ${rowEpoch} / ${window})
- AND ${outputRevisionUnreferenced(db, i.revisionId, i.outputId, i.revision)}`)
+ AND ${outputRevisionUnreferenced(db, i, params.exportOrigin)}`)
 		.orderBy(indexRowid)
 		.limit(params.limit);
 }
@@ -199,10 +251,12 @@ export async function unreferencedObjectOutputRevisions(
 	db: DbQueryClient,
 	scope: { organizationId: string; workspaceId: string; outputId: string },
 	revisionIds: string[],
+	exportOrigin: string,
 ): Promise<string[]> {
 	if (!revisionIds.length) return [];
 	if (revisionIds.length > OUTPUT_THINNING_MAX_LIMIT)
 		throw new Error("Too many revisions in one thinning batch");
+	assertExportOrigin(exportOrigin);
 	const i = coreTable(db, d1WorkspaceOutputIndex);
 	return (
 		await db
@@ -216,7 +270,7 @@ export async function unreferencedObjectOutputRevisions(
 					// bound-params: the function rejects more than 40 revision ids.
 					inArray(i.revisionId, revisionIds),
 					eq(i.isCurrent, 0),
-					outputRevisionUnreferenced(db, i.revisionId, i.outputId, i.revision),
+					outputRevisionUnreferenced(db, i, exportOrigin),
 				),
 			)
 	).map((row) => row.id);

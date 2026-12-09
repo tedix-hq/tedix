@@ -92,4 +92,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261209035603_cms-marketing-starter-slug",
 	"20261209093906_archive-lake-work-completions",
 	"20261209095450_lane4c-billing-guards",
+	"20261209113400_thinning-reference-indexes",
 ];

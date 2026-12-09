@@ -25,6 +25,7 @@ import {
 
 const DAY = "2026-11-11";
 const now = new Date("2026-11-12T14:00:00.000Z");
+const apiUrl = "https://api.example.test";
 
 function createFixture(options: { failRead?: () => Error | null } = {}) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
@@ -53,6 +54,7 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 								db,
 								{ ...scope, outputId: query.outputId },
 								query.revisionIds,
+								query.exportOrigin,
 							),
 						}
 					: query,
@@ -168,6 +170,7 @@ function createFixture(options: { failRead?: () => Error | null } = {}) {
 			db,
 			bucket,
 			now: at,
+			apiUrl,
 			limits,
 			runtime,
 		});
@@ -324,7 +327,7 @@ describe("thinning auto-save revisions", () => {
 		g.sqlite.exec(`
 			INSERT INTO work_evidence (id, work_item_id, org_id, claim_key, kind, uri, submitted_by_type, submitted_by_id, submitted_at) VALUES
 				('evidence-a1', 'work', 'org-1', 'proof', 'artifact', 'output://file/revisions/a1', 'user', 'u1', '${DAY}'),
-				('evidence-rev-3', 'work', 'org-1', 'proof', 'artifact', '/os-exports/file/rev-3.pdf', 'user', 'u1', '${DAY}');
+				('evidence-rev-3', 'work', 'org-1', 'proof', 'artifact', '${apiUrl}/os-exports/file/rev-3.pdf', 'user', 'u1', '${DAY}');
 		`);
 		await g.arm("apply");
 		expect((await g.tick()).tick.revisions).toBe(4);
@@ -414,6 +417,7 @@ describe("workspace owner fences", () => {
 		const result = await runOutputRevisionThinningTick({
 			db: f.db,
 			bucket: f.bucket,
+			apiUrl,
 			now,
 			runtime,
 		});
@@ -427,7 +431,12 @@ it("does not finish a pass while its workspace store is unavailable", async () =
 	morning(f);
 	await f.arm("apply");
 	await expect(
-		runOutputRevisionThinningTick({ db: f.db, bucket: f.bucket, now }),
+		runOutputRevisionThinningTick({
+			db: f.db,
+			bucket: f.bucket,
+			now,
+			apiUrl,
+		}),
 	).rejects.toThrow("Workspace output store unavailable");
 	expect(f.kept()).toHaveLength(16);
 	expect(f.json(OUTPUT_THINNING_STATE_KEY)).not.toHaveProperty("lastReportKey");
@@ -447,6 +456,7 @@ it("resumes an object pass after the owner's database is busy", async () => {
 	const failed = await runOutputRevisionThinningTick({
 		db: f.db,
 		bucket: f.bucket,
+		apiUrl,
 		runtime,
 		now,
 	});
@@ -481,6 +491,7 @@ it("stops between workspace files at its time budget and resumes without skippin
 		const first = await runOutputRevisionThinningTick({
 			db: f.db,
 			bucket: f.bucket,
+			apiUrl,
 			now,
 			runtime,
 			limits: { maxMs: 1000 },

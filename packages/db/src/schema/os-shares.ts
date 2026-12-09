@@ -223,6 +223,11 @@ export const osReviewBatches = sqliteTable(
 	(t) => [
 		index("os_review_batches_share_created_idx").on(t.shareLinkId, t.createdAt),
 		index("os_review_batches_org_idx").on(t.organizationId),
+		// Auto-save thinning asks whether any review batch cites a revision.
+		index("os_review_batches_org_source_revision_idx").on(
+			t.organizationId,
+			t.sourceRevisionId,
+		),
 	],
 );
 /** Each recipient owns their feedback; concurrency is independent from research revisions. */

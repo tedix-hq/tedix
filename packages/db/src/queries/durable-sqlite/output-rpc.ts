@@ -78,7 +78,10 @@ export interface OutputQueryInputs {
 	};
 	revise: { params: outputs.CreateOsOutputRevisionParams; excerpt?: string };
 	mergeProposal: CommitCollaborationOutputParams;
-	thin: Parameters<typeof outputs.thinOsOutputRevisions>[2];
+	thin: Parameters<typeof outputs.thinOsOutputRevisions>[2] & {
+		/** Origin of export links, for the core reference recheck before deletion. */
+		exportOrigin: string;
+	};
 	bodyReferences: { bodyKeys: string[] };
 	rebody: {
 		revisionId: string;

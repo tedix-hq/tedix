@@ -857,6 +857,8 @@ export const workEvidence = sqliteTable(
 			table.disposition,
 		),
 		index("idx_work_evidence_attempt").on(table.attemptId),
+		// Auto-save thinning asks whether any evidence cites a revision by URI.
+		index("idx_work_evidence_uri").on(table.uri),
 		uniqueIndex("uniq_work_evidence_observation").on(
 			table.orgId,
 			table.workItemId,

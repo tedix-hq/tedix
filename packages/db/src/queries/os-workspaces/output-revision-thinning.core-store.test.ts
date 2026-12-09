@@ -47,6 +47,7 @@ const PG_MIGRATIONS_DIR = fileURLToPath(
 	new URL("../../../drizzle-pg", import.meta.url),
 );
 const AUTOSAVE_NOTE = "Auto-saved";
+const EXPORT_ORIGIN = "https://api.example.test";
 
 async function insertIndexRow(
 	db: DbQueryClient,
@@ -214,11 +215,12 @@ for (const store of ["d1", "postgres"] as const) {
 				createdById: "user-1",
 			});
 
-			// 3. os_collaboration_proposals reference protects rev-6
+			// 3. os_collaboration_proposals reference protects rev-6, also after
+			// the file moved out of the workspace the proposal was made in.
 			await db.insert(coreTable(db, osCollaborationProposals)).values({
 				id: "prop-1",
 				organizationId: "org-1",
-				workspaceId: "ws-1",
+				workspaceId: "ws-2",
 				documentType: "output",
 				documentId: "out-1",
 				baseRevisionId: "rev-6",
@@ -279,7 +281,7 @@ for (const store of ["d1", "postgres"] as const) {
 				workItemId: "wi-1",
 				kind: "artifact",
 				claimKey: "claim-1",
-				uri: "/os-exports/out-1/rev-9.pdf",
+				uri: `${EXPORT_ORIGIN}/os-exports/out-1/rev-9.pdf`,
 				submittedByType: "user",
 				submittedById: "user-1",
 				submittedAt: "2026-10-10T10:11:00.000Z",
@@ -295,6 +297,7 @@ for (const store of ["d1", "postgres"] as const) {
 				limit: 1,
 				olderThan: "2026-10-12T00:00:00.000Z",
 				autosaveNote: AUTOSAVE_NOTE,
+				exportOrigin: EXPORT_ORIGIN,
 			});
 			expect(page1.map((c) => c.revisionId)).toEqual(["rev-2"]);
 			expect(typeof page1[0]!.rowid).toBe("number");
@@ -306,6 +309,7 @@ for (const store of ["d1", "postgres"] as const) {
 				limit: 10,
 				olderThan: "2026-10-12T00:00:00.000Z",
 				autosaveNote: AUTOSAVE_NOTE,
+				exportOrigin: EXPORT_ORIGIN,
 			});
 			expect(page2.map((c) => c.revisionId)).toEqual(["rev-10"]);
 
@@ -313,6 +317,7 @@ for (const store of ["d1", "postgres"] as const) {
 				db,
 				{ organizationId: "org-1", workspaceId: "ws-1", outputId: "out-1" },
 				["rev-2", "rev-4", "rev-10", "rev-11"],
+				EXPORT_ORIGIN,
 			);
 			expect(stillUnreferenced.sort()).toEqual(["rev-10", "rev-2"]);
 

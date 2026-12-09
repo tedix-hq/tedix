@@ -182,6 +182,8 @@ export async function runOutputRevisionThinningTick(input: {
 	runtime?: Pick<WorkspaceOutputRuntime, "outputQuery">;
 	bucket: OutputBodyBucket;
 	now: Date;
+	/** `API_URL`: export links on this origin can still cite a revision. */
+	apiUrl: string;
 	limits?: Partial<OutputThinningLimits>;
 }): Promise<OutputThinningTickResult> {
 	const { db, bucket } = input;
@@ -228,6 +230,7 @@ export async function runOutputRevisionThinningTick(input: {
 		input.now.getTime() - limits.keepAllMs,
 	).toISOString();
 	try {
+		const exportOrigin = new URL(input.apiUrl).origin;
 		maxRowid = await getOutputIndexMaxRowid(db);
 		// Bound each scan and the candidates removed per tick.
 		while (cursor < maxRowid) {
@@ -243,6 +246,7 @@ export async function runOutputRevisionThinningTick(input: {
 				limit: batchLimit,
 				olderThan,
 				autosaveNote: OS_OUTPUT_AUTOSAVE_NOTE,
+				exportOrigin,
 			});
 
 			const removed = new Set<string>();
@@ -279,6 +283,7 @@ export async function runOutputRevisionThinningTick(input: {
 					revisionIds: group.map((row) => row.revisionId),
 					olderThan,
 					autosaveNote: OS_OUTPUT_AUTOSAVE_NOTE,
+					exportOrigin,
 					dryRun: mode === "dry_run",
 				});
 				for (const id of ids) removed.add(id);

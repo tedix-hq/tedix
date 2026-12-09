@@ -2368,6 +2368,10 @@
 		{
 			"name": "20261209035549_cms-marketing-starter-slug/migration.sql",
 			"sha256": "614bceda9c9a77fd7c29d7cb8775fc81ad3675b985f37985acf13a2fd8b84cf9"
+		},
+		{
+			"name": "20261209113359_thinning-reference-indexes/migration.sql",
+			"sha256": "d7dac4a6f935f168aff13749b6eab6a14ad5c31fa66daf4d3c0a821656ff952e"
 		}
 	]
 }

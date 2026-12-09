@@ -299,6 +299,7 @@ const dispatchScheduled = async (
 					).WORKSPACE_RUNTIME,
 					bucket: env.R2_BUCKET,
 					now: new Date(event.scheduledTime),
+					apiUrl: env.API_URL,
 				});
 				if (result.status !== "off" && result.status !== "waiting")
 					console.log(

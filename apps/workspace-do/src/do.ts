@@ -1518,6 +1518,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 									coreQueryDb(this.env),
 									{ ...scope, outputId: operation.outputId },
 									operation.revisionIds,
+									operation.exportOrigin,
 								),
 							}
 						: operation;

@@ -9518,6 +9518,7 @@ test("groups workspace-store auto-saves while indexing every revision and recove
 		revisionIds: ["rev-doc", "burst-r2", "burst-r3", "burst-r4", "burst-r5"],
 		olderThan: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
 		autosaveNote: "Saved automatically",
+		exportOrigin: "https://api.example.test",
 		dryRun: true,
 	};
 	expect(await ws.outputQuery(scope, thinning)).toEqual(["burst-r3"]);

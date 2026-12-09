@@ -7310,6 +7310,11 @@ export const osCollaborationProposals = pgTable(
 			t["sourceKind"],
 			t["sourceId"],
 		),
+		index("os_collaboration_proposals_org_document_idx").on(
+			t["organizationId"],
+			t["documentType"],
+			t["documentId"],
+		),
 		foreignKey({
 			name: "os_collaboration_proposals_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
@@ -7680,6 +7685,10 @@ export const osReviewBatches = pgTable(
 			t["createdAt"],
 		),
 		index("os_review_batches_org_idx").on(t["organizationId"]),
+		index("os_review_batches_org_source_revision_idx").on(
+			t["organizationId"],
+			t["sourceRevisionId"],
+		),
 		foreignKey({
 			name: "os_review_batches_organization_id_organizations_id_fk",
 			columns: [t["organizationId"]],
@@ -13152,6 +13161,7 @@ export const workEvidence = pgTable(
 			t["disposition"],
 		),
 		index("idx_work_evidence_attempt").on(t["attemptId"]),
+		index("idx_work_evidence_uri").on(t["uri"]),
 		foreignKey({
 			name: "work_evidence_org_id_organizations_id_fk",
 			columns: [t["orgId"]],
