@@ -236,18 +236,16 @@ export async function recordSubscriptionFailure(
 	expectedLeaseUntil?: string,
 ) {
 	// Never persist/log upstream response bodies, bearer tokens or callback secrets.
-	console.error("[provider-events] operation failed", {
-		subscriptionId: row.id,
-		adapter: row.adapter,
-		errorName: error instanceof Error ? error.name : typeof error,
-		code:
-			error instanceof Error &&
-			"code" in error &&
-			typeof error.code === "string"
-				? error.code
-				: undefined,
-		messageChars: error instanceof Error ? error.message.length : undefined,
-	});
+	const errorName = error instanceof Error ? error.name : typeof error;
+	const code =
+		error instanceof Error && "code" in error && typeof error.code === "string"
+			? error.code
+			: "none";
+	const messageChars = error instanceof Error ? error.message.length : 0;
+	// Fields live in the message string: log viewers drop console object arguments.
+	console.error(
+		`[provider-events] operation failed subscription=${row.id} adapter=${row.adapter} errorName=${errorName} code=${code} messageChars=${messageChars}`,
+	);
 	const message =
 		error instanceof Error &&
 		/^Provider request failed \(\d+\)$/.test(error.message)
