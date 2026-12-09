@@ -513,6 +513,13 @@ export interface DeferredBundledMigration {
 	name: string;
 	sha256: string;
 	reason: string;
+	/**
+	 * The migration changes what the previous release still reads (a drop of
+	 * tables the new code stopped using), so it runs only after the new code is
+	 * live. Ship releases the Workers ahead of it and files an owner decision to
+	 * apply it; without the flag a pending deferred migration holds the release.
+	 */
+	afterRelease?: true;
 }
 
 export const MEMORY_RECALL_VECTOR_MIGRATION =
@@ -599,6 +606,7 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: "9e344035bc168a209286dfa5641c78e2f1689f29ba6addbe3e533ecafa501177",
 		reason:
 			"Drops items, jobs, app_templates and the citation checkpoint; apply after the Workers that stop reading them are live",
+		afterRelease: true,
 	}),
 });
 

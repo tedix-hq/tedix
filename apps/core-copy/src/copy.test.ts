@@ -210,6 +210,19 @@ describe("core-copy worker", () => {
 		"20261130200619_work_review_default_none_backlog";
 	const WAVE_1C_DROP_MIGRATION = "20261209140358_drop-wave-1c-leftover-tables";
 
+	test("only the Wave 1C drop releases ahead of its deferred migration", () => {
+		// Ship's schema gate releases core-store Workers past a pending deferred
+		// migration only when it says afterRelease; every other one holds them.
+		expect(DEFERRED_BUNDLED_MIGRATIONS[WAVE_1C_DROP_MIGRATION]?.afterRelease).toBe(
+			true,
+		);
+		expect(
+			Object.values(DEFERRED_BUNDLED_MIGRATIONS)
+				.filter((migration) => migration.afterRelease)
+				.map((migration) => migration.name),
+		).toEqual([WAVE_1C_DROP_MIGRATION]);
+	});
+
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
 		expect(
