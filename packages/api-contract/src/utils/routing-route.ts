@@ -80,6 +80,17 @@ export function routeModelName(model: string) {
 }
 
 /**
+ * The vendor's own model name, the same on every provider: Bedrock
+ * "us.anthropic.claude-opus-5-5" and Vertex "claude-opus-5-5@default" are
+ * both "claude-opus-5-5".
+ */
+export function vendorModelName(model: string) {
+	return routeModelName(model)
+		.replace(/^(?:[a-z]{2,6}\.)?anthropic\./, "")
+		.replace(/@.*$/, "");
+}
+
+/**
  * Split a route into harness, provider and model.
  *
  * `provider` is the runner's provider key ("opencode/azure", "codex") when

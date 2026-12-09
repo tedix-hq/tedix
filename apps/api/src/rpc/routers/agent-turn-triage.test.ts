@@ -27,6 +27,7 @@ import { createRouterClient } from "@orpc/server";
 import type { AgentTurnTriagePolicyInput } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { createDbClient } from "@tedix/db/client";
 import { saveRoutingProfile } from "@tedix/db/queries/routing-mode";
+import { publishProviderModelRate } from "@tedix/db/queries/billing/provider-model-rates";
 import {
 	workAttemptOutcomes,
 	workAttempts,
@@ -1087,4 +1088,79 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	]);
 	expect(unpriced.routeReason?.refused).toHaveLength(4);
 	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
+});
+
+it("prices a Bedrock route with no results of its own at Bedrock rates", async () => {
+	const { env, sqlite } = createEnv(async () => {
+		throw new Error("chooseTool uses governed model execution");
+	});
+	Object.assign(env, {
+		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+		AWS_BEDROCK_ACCOUNT_ID: "111111111111",
+	});
+	sqlite.exec("PRAGMA foreign_keys=OFF");
+	const context = apiKeyContext(env, ["mcp:messaging.read"]);
+	const finished = new Date(Date.now() - 60_000).toISOString();
+	// Two Claude plan Haiku runs used 3,000 input and 400 output tokens in all.
+	await context.db.insert(workAttemptOutcomes).values(
+		[1, 2].map((n) => ({
+			id: `outcome-haiku-${n}`,
+			orgId: ORG_1,
+			workItemId: `done-haiku-${n}`,
+			attemptId: `attempt-haiku-${n}`,
+			attemptNumber: 1,
+			workKind: "coding" as const,
+			riskLevel: "low" as const,
+			executorType: "external_agent" as const,
+			executorId: "thread-host",
+			tool: "thread-host",
+			model: "claudeAgent/claude-haiku-5-5",
+			tokensIn: 1_500,
+			tokensOut: 200,
+			startedAt: finished,
+			finishedAt: finished,
+			outcome: "succeeded" as const,
+		})),
+	);
+	await publishProviderModelRate(context.db, {
+		id: "bedrock-haiku",
+		provider: "aws-bedrock",
+		modelId: "us.anthropic.claude-haiku-5-5",
+		deploymentScope: JSON.stringify([
+			"aws-bedrock",
+			"111111111111",
+			"us-east-1",
+			"us.anthropic.claude-haiku-5-5",
+		]),
+		effectiveFrom: "2026-10-01T00:00:00.000Z",
+		inputMicrousdPerMillion: 1_000_000,
+		cacheReadMicrousdPerMillion: 100_000,
+		cacheWriteMicrousdPerMillion: 1_250_000,
+		outputMicrousdPerMillion: 5_000_000,
+		currency: "USD",
+		evidenceUri: "https://example.invalid/rates",
+		evidenceDigest: "sha256:0123456789abcdef",
+		verifiedAt: "2026-09-01T00:00:00.000Z",
+		publishedAt: "2026-09-01T00:00:00.000Z",
+		publishedBy: "test",
+		changeReason: "fixture",
+	});
+	vi.mocked(executeJevJudgment).mockResolvedValueOnce(null);
+	const bedrock = "opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5";
+	const result = await client(context).chooseTool({
+		title: "Fix a typo",
+		workKind: "coding",
+		tools: [
+			{
+				executor: "thread-host",
+				strengths: "Native threads",
+				examples: [],
+				menu: [{ model: bedrock }, { model: "claudeAgent/claude-haiku-5-5" }],
+			},
+		],
+	});
+	// 1,500 input * $1/M + 200 output * $5/M = $0.0025 per run.
+	expect(
+		result.scoring?.choices.find((choice) => choice.model === bedrock),
+	).toMatchObject({ attempts: 0, expectedCostUsd: 0.0025 });
 });

@@ -123,7 +123,10 @@ import {
 	pickRoute,
 	routeLabel,
 } from "@tedix/api-contract/utils/routing-score";
-import { describeOfferedRoute } from "@tedix/api-contract/utils/routing-route";
+import {
+	describeOfferedRoute,
+	vendorModelName,
+} from "@tedix/api-contract/utils/routing-route";
 import { routeOffered } from "@tedix/api-contract/utils/runner-providers";
 import {
 	resolveRoutingModeFor,
@@ -854,6 +857,35 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 	}
 });
 
+/**
+ * The token use of one model across every route that ran it, for pricing a
+ * route with no results of its own. Rows at the same effort win when any
+ * exist. Bedrock and Vertex ids match their vendor model name.
+ */
+function sameModelTokens(
+	outcomes: Awaited<ReturnType<typeof summarizeRoutingOutcomes>>,
+	model: string,
+	effort: string | null,
+) {
+	const name = vendorModelName(model);
+	const rows = outcomes.filter(
+		(row) =>
+			row.model &&
+			row.attempts > 0 &&
+			(row.tokensIn > 0 || row.tokensOut > 0) &&
+			vendorModelName(row.model) === name,
+	);
+	const sameEffort = rows.filter((row) => (row.effort ?? null) === effort);
+	const pool = sameEffort.length ? sameEffort : rows;
+	if (!pool.length) return undefined;
+	return {
+		model,
+		tokensIn: pool.reduce((sum, row) => sum + row.tokensIn, 0),
+		tokensOut: pool.reduce((sum, row) => sum + row.tokensOut, 0),
+		attempts: pool.reduce((sum, row) => sum + row.attempts, 0),
+	};
+}
+
 async function decideTool(
 	input: ChooseWorkToolInput,
 	context: BaseContext,
@@ -1007,20 +1039,24 @@ async function decideTool(
 							(row.tokensIn > 0 || row.tokensOut > 0) &&
 							Boolean(row.model),
 					);
-					if (matchingTokens?.model) {
+					// A route with no results of its own (Bedrock Opus) is priced at its
+					// own provider's rates for the tokens the same model used on other
+					// routes (Claude plan Opus).
+					const sample = matchingTokens?.model
+						? { ...matchingTokens, model: matchingTokens.model }
+						: bareChoiceModel
+							? sameModelTokens(outcomes, bareChoiceModel, choiceEffort)
+							: undefined;
+					if (sample) {
 						const priced = await priceLaneTelemetryUsage(context, {
 							organizationId,
 							telemetry: {
-								model: matchingTokens.model,
+								model: sample.model,
 								provider: inferredProvider,
 								usage: {
-									input: Math.round(
-										matchingTokens.tokensIn / matchingTokens.attempts,
-									),
+									input: Math.round(sample.tokensIn / sample.attempts),
 									cached: 0,
-									output: Math.round(
-										matchingTokens.tokensOut / matchingTokens.attempts,
-									),
+									output: Math.round(sample.tokensOut / sample.attempts),
 									reasoning: 0,
 								},
 							},
