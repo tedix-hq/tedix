@@ -1,0 +1,321 @@
+/**
+ * Fleet legacy census of tedi-runtime Durable Objects.
+ *
+ * Pages the Cloudflare AgentTediDO object list (so orphaned objects whose name
+ * is their id are included), sends each page of ids with stored data to the
+ * platform-admin `inspect_runtime_legacy_census` tool, and prints one JSON
+ * receipt: aggregate counts per legacy predicate, their union, inspected and
+ * unreadable totals, and inventory coverage. No object ids or payloads.
+ *
+ * The runtime reads each object's storage without starting it; see
+ * apps/tedi-runtime/src/legacy-census.ts. Waking a cold object still runs its
+ * class constructor. Run it only under the production-change approval.
+ *
+ * Usage:
+ *   bun scripts/ops/tedi-legacy-census.ts --namespace <AgentTediDO namespace id>
+ *     [--organization org_tedix] [--workspace connect] [--page-size 100]
+ *     [--list-only]
+ *
+ * Needs a `cf` login for the account and a Tedix CLI profile whose identity
+ * holds platform:admin. Exits 1 when coverage is incomplete.
+ */
+
+import { parseArgs } from "node:util";
+
+const PREDICATES = [
+	"unimportedLegacyHistory",
+	"thinkScheduledTasks",
+	"maintenanceLegacyUncancelled",
+	"declaredScheduleRows",
+	"preCutoverFacetHistory",
+] as const;
+type Counts = Record<(typeof PREDICATES)[number], number>;
+
+interface InventoryObject {
+	id: string;
+	hasStoredData: boolean;
+}
+
+interface CensusPage {
+	requested: number;
+	inspected: number;
+	unreadable: number;
+	invalidIds: number;
+	inert: number;
+	lifecycleStarted: number;
+	partial: number;
+	counts: Counts;
+	union: number;
+	unreadableByPredicate: Counts;
+	facets: { inspected: number; unreadable: number };
+}
+
+const INVENTORY_LIMIT = 1000;
+const CALLABLE = /^[A-Za-z_$][\w$]*\.[A-Za-z_$][\w$]*$/;
+const OBJECT_ID = /^[0-9a-f]{64}$/;
+
+export function parseOptions(args: string[]) {
+	const { values } = parseArgs({
+		args: args[0] === "--" ? args.slice(1) : args,
+		options: {
+			namespace: { type: "string" },
+			organization: { type: "string", default: "org_tedix" },
+			workspace: { type: "string", default: "connect" },
+			"page-size": { type: "string", default: "100" },
+			"list-only": { type: "boolean", default: false },
+		},
+	});
+	const pageSize = Number(values["page-size"]);
+	if (!values.namespace || !/^[0-9a-f]{32}$/.test(values.namespace))
+		throw new Error("--namespace must be the 32-hex AgentTediDO namespace id.");
+	if (!Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100)
+		throw new Error("--page-size must be an integer from 1 to 100.");
+	return {
+		namespace: values.namespace,
+		organization: values.organization!,
+		workspace: values.workspace!,
+		pageSize,
+		listOnly: values["list-only"]!,
+	};
+}
+
+async function run(command: string[]): Promise<string> {
+	const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
+	const [stdout, stderr, code] = await Promise.all([
+		new Response(child.stdout).text(),
+		new Response(child.stderr).text(),
+		child.exited,
+	]);
+	if (code !== 0)
+		throw new Error(
+			`${command[0]} exited ${code}: ${stderr.trim().slice(0, 500)}`,
+		);
+	return stdout;
+}
+
+/**
+ * One inventory page from `cf`. Accepts the raw API envelope (with a cursor)
+ * or a bare result array; a bare array proves exhaustion only when it is short.
+ */
+export function parseInventoryPage(
+	raw: string,
+	limit: number,
+): { objects: InventoryObject[]; cursor: string | null; exhausted: boolean } {
+	const parsed = JSON.parse(raw) as unknown;
+	const envelope =
+		parsed && typeof parsed === "object" && !Array.isArray(parsed)
+			? (parsed as {
+					result?: unknown;
+					result_info?: { cursor?: string | null };
+				})
+			: null;
+	const items = Array.isArray(parsed) ? parsed : envelope?.result;
+	if (!Array.isArray(items))
+		throw new Error("Unexpected Cloudflare object list output.");
+	const objects = items.map((item) => {
+		const row = item as { id?: unknown; hasStoredData?: unknown };
+		if (typeof row.id !== "string" || !OBJECT_ID.test(row.id))
+			throw new Error("Object list returned an unexpected id.");
+		return { id: row.id, hasStoredData: row.hasStoredData === true };
+	});
+	const cursor = envelope?.result_info?.cursor || null;
+	if (cursor) return { objects, cursor, exhausted: false };
+	if (envelope?.result_info || objects.length < limit)
+		return { objects, cursor: null, exhausted: true };
+	return { objects, cursor: null, exhausted: false };
+}
+
+async function listInventory(namespace: string) {
+	const objects: InventoryObject[] = [];
+	let cursor: string | null = null;
+	let pages = 0;
+	for (;;) {
+		const command = [
+			"cf",
+			"durable-objects",
+			"namespaces",
+			"objects",
+			"list",
+			"--id",
+			namespace,
+			"--limit",
+			String(INVENTORY_LIMIT),
+		];
+		if (cursor) command.push("--cursor", cursor);
+		const page = parseInventoryPage(await run(command), INVENTORY_LIMIT);
+		pages += 1;
+		objects.push(...page.objects);
+		if (page.cursor) {
+			cursor = page.cursor;
+			continue;
+		}
+		if (!page.exhausted)
+			throw new Error(
+				"The object list returned a full page without a cursor, so exhaustion cannot be shown.",
+			);
+		break;
+	}
+	if (new Set(objects.map((o) => o.id)).size !== objects.length)
+		throw new Error("The object list repeated an id across pages.");
+	return { objects, pages };
+}
+
+function unwrap(raw: string): unknown {
+	const parsed = JSON.parse(raw) as Record<string, unknown>;
+	return parsed && "executionId" in parsed && "result" in parsed
+		? parsed.result
+		: parsed;
+}
+
+async function tedixCode(
+	options: { organization: string; workspace: string },
+	code: string,
+): Promise<unknown> {
+	return unwrap(
+		await run([
+			"tedix",
+			"--organization",
+			options.organization,
+			"--workspace",
+			options.workspace,
+			"code",
+			code,
+			"--json",
+		]),
+	);
+}
+
+async function findCallable(options: {
+	organization: string;
+	workspace: string;
+}): Promise<string> {
+	const found = (await tedixCode(
+		options,
+		'async () => await discover.search({ query: "inspect runtime legacy census", limit: 10 })',
+	)) as
+		| { results?: Array<{ callable?: string }> }
+		| Array<{ callable?: string }>;
+	const results = Array.isArray(found) ? found : (found.results ?? []);
+	const callable = results
+		.map((r) => r.callable)
+		.find((name) => !!name && /\.inspect_runtime_legacy_census$/.test(name));
+	if (!callable || !CALLABLE.test(callable))
+		throw new Error(
+			"inspect_runtime_legacy_census is not in this profile's catalog (needs platform:admin and a deployed API).",
+		);
+	return callable;
+}
+
+function emptyCounts(): Counts {
+	return Object.fromEntries(PREDICATES.map((p) => [p, 0])) as Counts;
+}
+
+export function addPage(total: CensusPage, page: CensusPage): void {
+	for (const key of [
+		"requested",
+		"inspected",
+		"unreadable",
+		"invalidIds",
+		"inert",
+		"lifecycleStarted",
+		"partial",
+		"union",
+	] as const)
+		total[key] += page[key];
+	for (const p of PREDICATES) {
+		total.counts[p] += page.counts[p];
+		total.unreadableByPredicate[p] += page.unreadableByPredicate[p];
+	}
+	total.facets.inspected += page.facets.inspected;
+	total.facets.unreadable += page.facets.unreadable;
+}
+
+async function main() {
+	const options = parseOptions(process.argv.slice(2));
+	const startedAt = new Date().toISOString();
+	const inventory = await listInventory(options.namespace);
+	const stored = inventory.objects.filter((o) => o.hasStoredData);
+	const coverage = {
+		objects: inventory.objects.length,
+		withStoredData: stored.length,
+		// Objects without stored data hold no legacy state and are never woken.
+		withoutStoredData: inventory.objects.length - stored.length,
+		inventoryPages: inventory.pages,
+		inventoryExhausted: true,
+	};
+	if (options.listOnly) {
+		console.log(JSON.stringify({ startedAt, coverage }, null, 2));
+		return;
+	}
+	const callable = await findCallable(options);
+	const total: CensusPage = {
+		requested: 0,
+		inspected: 0,
+		unreadable: 0,
+		invalidIds: 0,
+		inert: 0,
+		lifecycleStarted: 0,
+		partial: 0,
+		counts: emptyCounts(),
+		union: 0,
+		unreadableByPredicate: emptyCounts(),
+		facets: { inspected: 0, unreadable: 0 },
+	};
+	const deployedShas = new Set<string>();
+	let failedPages = 0;
+	let failedPageObjects = 0;
+	for (let i = 0; i < stored.length; i += options.pageSize) {
+		const ids = stored.slice(i, i + options.pageSize).map((o) => o.id);
+		try {
+			const response = (await tedixCode(
+				options,
+				`async () => await ${callable}({ objectIds: ${JSON.stringify(ids)} })`,
+			)) as { ok?: boolean; deployedSha?: string; page?: CensusPage };
+			if (
+				!response?.ok ||
+				!response.page ||
+				response.page.requested !== ids.length
+			)
+				throw new Error("unexpected census response");
+			addPage(total, response.page);
+			if (response.deployedSha) deployedShas.add(response.deployedSha);
+		} catch (error) {
+			failedPages += 1;
+			failedPageObjects += ids.length;
+			console.error(
+				`census page ${i / options.pageSize + 1} failed: ${error instanceof Error ? error.message : String(error)}`,
+			);
+		}
+	}
+	const complete =
+		failedPageObjects === 0 &&
+		total.requested === stored.length &&
+		total.inspected === stored.length &&
+		total.partial === 0;
+	console.log(
+		JSON.stringify(
+			{
+				startedAt,
+				finishedAt: new Date().toISOString(),
+				deployedShas: [...deployedShas],
+				coverage: {
+					...coverage,
+					censusPagesFailed: failedPages,
+					objectsInFailedPages: failedPageObjects,
+					complete,
+				},
+				census: total,
+			},
+			null,
+			2,
+		),
+	);
+	if (!complete) process.exitCode = 1;
+}
+
+if (import.meta.main) {
+	main().catch((error) => {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exit(1);
+	});
+}

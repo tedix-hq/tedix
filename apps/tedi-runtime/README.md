@@ -104,6 +104,18 @@ trace tokens without pending writes schedule only their expiration cleanup.
   checked inside the DO (`TELEGRAM_WEBHOOK_SECRET`), not at the Worker edge.
 - `/__admin/*` — maintainer workflow control surface, gated inside the DO by
   a shared-secret header.
+- `/__internal/legacy-census` — fleet-scoped, service-binding-only read of one
+  page of `AgentTediDO` object ids. It reports how many objects still hold
+  state that only legacy code reads: un-imported Think history in a Pi facet,
+  `cf_think_scheduled_tasks` rows, maintenance records with
+  `legacyCancelled=false`, `_runDeclaredScheduledTask` schedule rows, and parent
+  history a first facet turn would still hydrate. Each object is read through a
+  synchronous `legacyCensus()` RPC that starts no lifecycle, and facets are
+  opened with the storage-only `LegacyCensusFacet`. Waking a cold object still
+  runs its class constructor. Operators run
+  `bun scripts/ops/tedi-legacy-census.ts --namespace <id>`, which pages the
+  Cloudflare object list and calls the platform-admin
+  `tedis.inspectRuntimeLegacyCensus` procedure; the output is aggregate counts.
 - `/.well-known/oauth-protected-resource` — RFC 9728 discovery, served at the
   Worker edge so it works without a tedi-specific auth gate.
 

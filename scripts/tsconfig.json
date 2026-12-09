@@ -28,6 +28,7 @@
 		"db/history-ledger.ts",
 		"db/verify-history-ledger.ts",
 		"db/core-copy.ts",
+		"ops/tedi-legacy-census.ts",
 		"agent-bootstrap.test.ts",
 		"bump.ts",
 		"bump.test.ts",
