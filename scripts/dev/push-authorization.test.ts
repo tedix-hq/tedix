@@ -116,7 +116,7 @@ function fixture(release = false, marker = release) {
 	};
 }
 
-describe.each(["ordinary", "stored-login", "release-main", "release-tag"])(
+describe.each(["ordinary", "stored-login", "release-main"])(
 	"actual pre-push guard on disposable refs: %s",
 	(path) => {
 		const f = fixture(path.startsWith("release-"));
@@ -128,6 +128,7 @@ describe.each(["ordinary", "stored-login", "release-main", "release-tag"])(
 			"scripts/dev/push-gate-lock.py",
 			"scripts/dev/push-authorization.ts",
 			"scripts/oss/git-env.ts",
+			"scripts/release/plan-cli-release.ts",
 		]) {
 			mkdirSync(dirname(join(repo, file)), { recursive: true });
 			copyFileSync(new URL(`../../${file}`, import.meta.url), join(repo, file));
@@ -189,12 +190,7 @@ printf '%s\n' "$body"
 			TEDIX_PUSH_ORGANIZATION: "fixture-org",
 			TEDIX_PUSH_WORKSPACE: "fixture-workspace",
 		};
-		const ref =
-			path === "release-tag" ? "refs/tags/cli-v1.0.1" : "refs/heads/main";
-		if (path === "release-tag") {
-			// The release commit is already on main: a tag-only push still needs authority.
-			git("--git-dir", f.remote, "fetch", repo, `${f.head}:refs/heads/main`);
-		}
+		const ref = "refs/heads/main";
 		const remoteRef = () =>
 			git(
 				"--git-dir",
@@ -250,7 +246,7 @@ printf '%s\n' "$body"
 				}
 			},
 		);
-		if (path === "release-main" || path === "release-tag") return;
+		if (path === "release-main") return;
 		test("refuses the push when the lease expires during checks", () => {
 			writeResponse("attempts", { data: [f.attempt] });
 			const result = spawnSync("git", ["push", "origin", "HEAD:main"], {
@@ -303,23 +299,15 @@ test("wrong Work, organization, holder or session cannot authorize a commit", ()
 	);
 });
 
-test("CLI release Work and marker are required for version commits and tags", () => {
+test("CLI release commits need Work and marker; tags need a live release Attempt", () => {
 	const f = fixture(true, false);
-	for (const ref of ["refs/heads/main", "refs/tags/cli-v1.0.1"]) {
-		expect(() =>
-			authorizePush(
-				f.repo,
-				[
-					{
-						ref,
-						before: ref.includes("tags") ? "0".repeat(40) : f.base,
-						after: f.head,
-					},
-				],
-				f.read,
-			),
-		).toThrow("Release-Work-Item");
-	}
+	expect(() =>
+		authorizePush(
+			f.repo,
+			[{ ref: "refs/heads/main", before: f.base, after: f.head }],
+			f.read,
+		),
+	).toThrow("Release-Work-Item");
 	const marked = fixture(true);
 	marked.work.workKind = "coding";
 	expect(() =>
@@ -329,19 +317,6 @@ test("CLI release Work and marker are required for version commits and tags", ()
 			marked.read,
 		),
 	).toThrow("dedicated operations Work");
-	expect(() =>
-		authorizePush(
-			marked.repo,
-			[
-				{
-					ref: "refs/tags/cli-v1.0.1",
-					before: marked.base,
-					after: marked.head,
-				},
-			],
-			marked.read,
-		),
-	).toThrow("rewriting release tags");
 	expect(() =>
 		authorizePush(
 			marked.repo,
@@ -385,4 +360,42 @@ Agent-Session: human:${workId}`,
 	expect(() => authorizePush(f.repo, updates, f.read)).toThrow(
 		"authenticated stored login",
 	);
+});
+
+test("a cli-v tag on a certified commit without trailers needs the pusher's release Attempt", () => {
+	const f = fixture();
+	f.git("tag", "cli-v1.0.0", f.base);
+	f.git("push", "-q", "origin", `${f.head}:main`);
+	f.git("fetch", "-q", "origin");
+	writeFileSync(join(f.repo, "packages/cli/x.ts"), "x");
+	f.git("add", ".");
+	f.git("commit", "-qm", "cli change\n\nWork-Item: " + workId);
+	f.git("push", "-q", "origin", "HEAD:main");
+	f.git("fetch", "-q", "origin");
+	const after = f.git("rev-parse", "HEAD");
+	const tag = (name: string, before = "0".repeat(40)) => [
+		{ ref: `refs/tags/${name}`, before, after },
+	];
+	f.work.workKind = "operations";
+	expect(
+		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId)[0],
+	).toContain("authorized CLI release");
+	expect(() => authorizePush(f.repo, tag("cli-v1.0.1"), f.read)).toThrow(
+		"TEDIX_RELEASE_WORK_ITEM",
+	);
+	expect(() =>
+		authorizePush(f.repo, tag("cli-v1.0.5"), f.read, Date.now, workId),
+	).toThrow("planned CLI release");
+	expect(() =>
+		authorizePush(f.repo, tag("cli-v1.0.1", f.base), f.read, Date.now, workId),
+	).toThrow("rewriting release tags");
+	f.work.workKind = "coding";
+	expect(() =>
+		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId),
+	).toThrow("live release Attempt");
+	f.work.workKind = "operations";
+	f.attempt.externalSessionKey = "codex:other";
+	expect(() =>
+		authorizePush(f.repo, tag("cli-v1.0.1"), f.read, Date.now, workId),
+	).toThrow("live release Attempt");
 });

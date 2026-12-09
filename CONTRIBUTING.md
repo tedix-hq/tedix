@@ -122,7 +122,11 @@ The CLI release lane plans from a successful push certification on `main`.
 If `packages/cli/` or CLI changeset notes differ from the latest stable tag,
 the next patch version identifies the exact certified commit. The release
 build takes the version from that tag. A release does not require a version
-commit or a separate Work Item.
+commit, an empty release commit or trailers on the tagged commit. To push the
+tag, hold a live Attempt for your session on an operations Work and set
+`TEDIX_RELEASE_WORK_ITEM` to that Work's id (or Git config
+`tedix.releaseWorkItem`). The push guard accepts a `cli-v` tag only when it
+matches the planned next version of the certified `origin/main` commit.
 
 A user-visible CLI change records a note in `.changeset/` in the same commit.
 Internal changes such as tests and refactors do not need a note:
@@ -149,8 +153,8 @@ Set `tedix.pushOrganization` and `tedix.pushWorkspace` in local Git config,
 or supply `TEDIX_PUSH_ORGANIZATION` and `TEDIX_PUSH_WORKSPACE`. The guard runs
 the installed CLI from the home directory with both selectors. Missing tools,
 unavailable Tedix, incomplete responses and expired Attempts refuse the push.
-It never starts or renews an Attempt. A tag push checks its target commit even
-when that commit is already on main; release tags cannot be moved or deleted.
+It never starts or renews an Attempt. A `cli-v` tag push is checked against that release Attempt
+instead of the target commit's trailers; release tags cannot be moved or deleted.
 
 These are local hooks. GitHub direct writes, disabled hooks and private
 publisher dispatches require separate hosted enforcement. A local receipt

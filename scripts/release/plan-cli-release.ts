@@ -9,7 +9,12 @@ const stableTag = /^cli-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
  * The caller fetches canonical main and tags and serializes tag allocation.
  * This command does not create or move any refs.
  */
-export function planCliRelease(cwd: string, sourceSha: string) {
+export function planCliRelease(
+	cwd: string,
+	sourceSha: string,
+	/** A tag being pushed now; it must not count as the previous release. */
+	ignoreTag?: string,
+) {
 	if (!/^[a-f0-9]{40}$/.test(sourceSha)) {
 		throw new Error("Expected the full certified main commit SHA");
 	}
@@ -30,7 +35,9 @@ export function planCliRelease(cwd: string, sourceSha: string) {
 		throw new Error("Certified source is not on origin/main");
 	}
 	const tags = git("tag", "--list", "--sort=-version:refname", "cli-v*");
-	const previousTag = tags.split("\n").find((tag) => stableTag.test(tag));
+	const previousTag = tags
+		.split("\n")
+		.find((tag) => tag !== ignoreTag && stableTag.test(tag));
 	if (!previousTag)
 		throw new Error("No stable CLI tag found; fetch release tags");
 	const previousSha = git("rev-parse", `refs/tags/${previousTag}^{commit}`);
