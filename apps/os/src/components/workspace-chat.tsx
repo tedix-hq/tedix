@@ -2181,6 +2181,14 @@ function TurnView({
 							Retrying reply…
 						</Text>
 					</div>
+				) : running && turn.runner && !turn.reply ? (
+					<div role="status" data-testid="workspace-chat-runner">
+						<Text role="caption" tone="secondary">
+							{turn.runner.state === "waiting"
+								? `Waiting for your Mac (${turn.runner.machine}). Tedix credits are off, so Claude Code on your computer answers when it is online.`
+								: `Claude Code on ${turn.runner.machine} is answering…`}
+						</Text>
+					</div>
 				) : waiting || turn.status === "waiting" ? (
 					<footer
 						className="workspace-chat-turn-footer"

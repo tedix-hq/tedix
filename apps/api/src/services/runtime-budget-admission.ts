@@ -1,4 +1,5 @@
 import { getPublishedModelCatalog } from "@tedix/db/queries/model-catalog";
+import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { walletRpc } from "../lib/wallet-rpc";
 import { isolateColo } from "@tedix/worker-kit/colo";
 import {
@@ -137,6 +138,10 @@ export async function authorizeRuntimeBudget(input: {
 	// Independent of the reads: the catalog, and the managed call's rate lookup
 	// (the plan's FX rate is applied once the reads return it).
 	const catalogRead = settle(getPublishedModelCatalog(input.db));
+	// An organization with Tedix credits off pays for every call itself.
+	const creditsOffRead = input.tenantPaid
+		? null
+		: settle(getTedixCreditsOff(input.db, input.request.organizationId));
 	const estimateRead =
 		mode === "managed" && !input.preflightOnly && !input.tenantPaid
 			? settle(
@@ -166,6 +171,10 @@ export async function authorizeRuntimeBudget(input: {
 			: undefined,
 	);
 	readMs = Date.now() - readAt;
+	if (creditsOffRead && unwrap(await creditsOffRead)) {
+		done("tedix_credits_off");
+		return { allowed: false, code: "tedix_credits_off", entitlement };
+	}
 	if (!entitlement) {
 		done("entitlement_not_configured");
 		return {

@@ -106,6 +106,28 @@ credits stops. Work starts again when:
 - an owner buys a credit pack, or
 - an owner turns on pay-as-you-go.
 
+## Switch Tedix credits off
+
+An owner can switch off all AI that Tedix runs and bills to your credits. Open
+**Settings > Providers** in Tedix OS and turn **Tedix credits** off. The page also
+lists your sources in the order they are tried, and you can move them up or
+down.
+
+While Tedix credits are off:
+
+- Chat answers through Claude Code signed in on the sender's own computer.
+  That computer needs the Tedix runner running (`tedix supervise`) and
+  Claude Code installed and signed in with a Claude subscription. Tedix never
+  uses an API key there.
+- If that computer is offline, the chat shows **Waiting for your Mac** and
+  answers when the computer comes back online. If it stays offline for 30
+  minutes, the message gets no answer, and Tedix does not answer it either.
+- Every other AI call, such as a tedi run, Home and background features,
+  uses your organization's own API keys or AI gateway. Where you have none,
+  the call is refused with a message that says so.
+
+Turn **Tedix credits** back on to go back to the usual behavior.
+
 ## Pay-as-you-go with a monthly cap
 
 Pay-as-you-go is off by default. When it is on, your tedis keep working after

@@ -1,12 +1,13 @@
 import {
+	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
-	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 	MACHINE_WRITE_TOOL_NAMES,
+	machineCallClaimWindowMs,
 } from "@tedix/api-contract/schemas/machines";
 import type {
 	OrganizationMachineCall,
@@ -139,7 +140,7 @@ export function createCall(
 		.one().n;
 	if (waiting >= input.maxWaiting) return null;
 	const expiresAt = new Date(
-		Date.parse(at) + MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
+		Date.parse(at) + machineCallClaimWindowMs(call.tool),
 	).toISOString();
 	// A repeated id keeps the first call: a retried request queues nothing twice.
 	sql.exec(
@@ -174,6 +175,9 @@ export function settleOverdue(
 	const fileDeadline = new Date(
 		Date.parse(at) - MACHINE_FILE_ANSWER_WINDOW_MS,
 	).toISOString();
+	const chatTurnDeadline = new Date(
+		Date.parse(at) - MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
+	).toISOString();
 	const where = "id" in scope ? "id = ?" : "machine_name = ?";
 	const key = "id" in scope ? scope.id : scope.machineName;
 	sql.exec(
@@ -186,6 +190,7 @@ export function settleOverdue(
 			OR (status = 'claimed' AND claimed_at <= CASE
 				WHEN tool = 'run_command' THEN ?
 				WHEN tool IN ('read_file', 'read_image') THEN ?
+				WHEN tool = 'run_chat_turn' THEN ?
 				ELSE ? END))`,
 		MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 		at,
@@ -193,6 +198,7 @@ export function settleOverdue(
 		at,
 		commandDeadline,
 		fileDeadline,
+		chatTurnDeadline,
 		answerDeadline,
 	);
 }

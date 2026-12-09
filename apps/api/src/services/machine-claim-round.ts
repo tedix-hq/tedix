@@ -7,7 +7,7 @@
 
 import type {
 	MachineToolInput,
-	MachineToolName,
+	StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import {
 	type ClaimMachineToolCallsParams,
@@ -47,7 +47,7 @@ export async function runMachineClaimRoundChecked(
 	const pilot = options.bindings
 		? organizationMachinePilot(options.bindings, params.orgId)
 		: undefined;
-	let rows: { id: string; tool: MachineToolName; input: string }[];
+	let rows: { id: string; tool: StoredMachineToolName; input: string }[];
 	let storedCalls: Parameters<typeof writeMachineToolResultRecords>[0]["calls"];
 	let answeredCallIds: string[];
 	const epoch = options.epoch ?? (options.stillCurrent ? 0 : undefined);

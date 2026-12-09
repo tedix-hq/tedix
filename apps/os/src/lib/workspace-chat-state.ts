@@ -198,6 +198,8 @@ export type ChatTurn = {
 	/** Before this turn, earlier messages were summarised to fit the model. */
 	summarizedEarlier?: boolean;
 	status: "running" | "retrying" | TurnStatus;
+	/** Tedix credits are off and the sender's own computer answers this turn. */
+	runner?: { machine: string; state: "waiting" | "answering" };
 	approvalUrl?: string;
 	/** Why the reply stopped; plain text only when `errorKind` is set. */
 	error?: string;
@@ -1091,6 +1093,12 @@ export function applyWorkspaceChatEvent(
 			}));
 			break;
 		}
+		case "turn.runner":
+			turns = place(event.turnId)((turn) => ({
+				...turn,
+				runner: { machine: event.machine, state: event.state },
+			}));
+			break;
 		case "turn.retrying":
 			turns = place(event.turnId)((turn) => ({
 				...turn,

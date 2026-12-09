@@ -13,6 +13,32 @@ import {
 	type RunnerProviders,
 } from "../schemas/runner-policy";
 
+/** Whether the organization switched Tedix credits off: Tedix then runs no AI it bills. */
+export function tedixCreditsOff(
+	policy: Pick<OrganizationRunnerPolicy, "tedixCredits"> | null | undefined,
+): boolean {
+	return policy?.tedixCredits === "off";
+}
+
+/**
+ * The providers in the order sources are tried: those `sourceOrder` names
+ * first, in its order, then the rest as listed. Unknown ids are skipped.
+ */
+export function orderedProviders(
+	providers: RunnerProviders,
+	sourceOrder: readonly string[] | undefined,
+): Array<[string, RunnerProvider]> {
+	const named = (sourceOrder ?? []).flatMap((id) => {
+		const provider = providers[id];
+		return provider ? [[id, provider] as [string, RunnerProvider]] : [];
+	});
+	const seen = new Set(named.map(([id]) => id));
+	return [
+		...named,
+		...Object.entries(providers).filter(([id]) => !seen.has(id)),
+	];
+}
+
 /** The policy's providers; a policy that lists none inherits the platform's. */
 export function effectiveProviders(
 	policy: Pick<OrganizationRunnerPolicy, "providers"> | null | undefined,

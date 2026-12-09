@@ -317,6 +317,16 @@ export type WireEventBody =
 			turnId: string;
 	  }
 	| {
+			/**
+			 * With Tedix credits off the turn is answered on the sender's own
+			 * computer: `waiting` until it picks the turn up, then `answering`.
+			 */
+			type: "turn.runner";
+			turnId: string;
+			machine: string;
+			state: "waiting" | "answering";
+	  }
+	| {
 			type: "turn.finished";
 			turnId: string;
 			status: "done" | "error" | "cancelled" | "waiting";

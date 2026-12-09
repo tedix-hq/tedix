@@ -959,6 +959,25 @@ export const organizationRunnerPolicySchema = z.strictObject({
 	providers: z
 		.record(z.string().trim().min(1).max(80), runnerProviderSchema)
 		.optional(),
+	/**
+	 * "off": Tedix runs no AI billed to Tedix credits for the organization.
+	 * Chat answers through a coding agent signed in on the sender's own
+	 * machine; every other call uses the organization's own keys or gateway,
+	 * or is refused. Omitted means on.
+	 */
+	tedixCredits: z.enum(["on", "off"]).optional(),
+	/**
+	 * The order sources are tried in, by provider instance id, first choice
+	 * first. Providers it does not name follow in their listed order.
+	 */
+	sourceOrder: z
+		.array(z.string().trim().min(1).max(80))
+		.max(64)
+		.refine(
+			(ids) => new Set(ids).size === ids.length,
+			"Duplicate source in the order",
+		)
+		.optional(),
 });
 export type OrganizationRunnerPolicy = z.infer<
 	typeof organizationRunnerPolicySchema

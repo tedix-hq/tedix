@@ -506,6 +506,13 @@ export type WorkspaceChatLedgerEvent =
 			turnId: string;
 	  })
 	| (Stamped & {
+			/** Tedix credits are off: the sender's own computer answers this turn. */
+			type: "turn.runner";
+			turnId: string;
+			machine: string;
+			state: "waiting" | "answering";
+	  })
+	| (Stamped & {
 			type: "turn.finished";
 			turnId: string;
 			status: TurnStatus;
@@ -653,6 +660,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"app_draft.staged",
 	"tedi_approval.requested",
 	"turn.retrying",
+	"turn.runner",
 	"turn.finished",
 	"conversation.updated",
 ]);

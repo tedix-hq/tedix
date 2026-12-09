@@ -28,18 +28,19 @@ import { alias as sqliteAlias } from "drizzle-orm/sqlite-core";
 import { alias as pgAlias } from "drizzle-orm/pg-core";
 import { coreStore, jsonRead } from "../core-store/dialect";
 import {
+	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
 	MACHINE_ONLINE_WINDOW_MS,
+	MACHINE_STORED_TOOL_NAMES,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
-	MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
 	MACHINE_TOOL_CALL_STATUS_VALUES,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
-	MACHINE_TOOL_NAMES,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 	MACHINE_WRITE_TOOL_NAMES,
-	type MachineToolName,
+	machineCallClaimWindowMs,
+	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import { coreTable } from "../core-store/client";
 import type { DbQueryClient } from "../query-client";
@@ -56,11 +57,11 @@ export interface ListMachinesResult {
 	executors: string[];
 	lastSeenAt: string;
 	cliVersion: string | null;
-	machineTools: MachineToolName[];
+	machineTools: StoredMachineToolName[];
 	online: boolean;
 }
 
-const KNOWN_TOOLS = new Set<string>(MACHINE_TOOL_NAMES);
+const KNOWN_TOOLS = new Set<string>(MACHINE_STORED_TOOL_NAMES);
 
 /**
  * Machines of exactly one organization, grouped by the name their runners
@@ -118,7 +119,7 @@ export async function listMachines(
 		if (Array.isArray(row.machineTools))
 			machine.machineTools = [
 				...new Set(row.machineTools.filter((tool) => KNOWN_TOOLS.has(tool))),
-			] as MachineToolName[];
+			] as StoredMachineToolName[];
 		// The supervisor's own heartbeat row is not an agent the machine runs.
 		if (
 			row.executor !== "supervisor" &&
@@ -212,7 +213,7 @@ export interface CreateMachineToolCallParams {
 	id: string;
 	orgId: string;
 	machineName: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	/** The tool's checked input as JSON text. */
 	input: string;
 	requestedBy: { type: MachineToolCallRequesterType; id: string };
@@ -234,7 +235,7 @@ export async function createMachineToolCall(
 			: sqliteAlias;
 	const at = params.at ?? new Date().toISOString();
 	const expiresAt = new Date(
-		Date.parse(at) + MACHINE_TOOL_CALL_CLAIM_WINDOW_MS,
+		Date.parse(at) + machineCallClaimWindowMs(params.tool),
 	).toISOString();
 	const waiting = alias(machineToolCalls, "waiting");
 	const [row] = await db
@@ -245,7 +246,7 @@ export async function createMachineToolCall(
 					id: sql<string>`${params.id}`.as("id"),
 					orgId: sql<string>`${params.orgId}`.as("org_id"),
 					machineName: sql<string>`${params.machineName}`.as("machine_name"),
-					tool: sql<MachineToolName>`${params.tool}`.as("tool"),
+					tool: sql<StoredMachineToolName>`${params.tool}`.as("tool"),
 					input: sql<string>`${params.input}`.as("input"),
 					requestedByType:
 						sql<MachineToolCallRequesterType>`${params.requestedBy.type}`.as(
@@ -307,8 +308,11 @@ function buildSettleOverdueStatement(
 	const fileDeadline = new Date(
 		Date.parse(params.at) - MACHINE_FILE_ANSWER_WINDOW_MS,
 	).toISOString();
+	const chatTurnDeadline = new Date(
+		Date.parse(params.at) - MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
+	).toISOString();
 	const unclaimed = sql`${machineToolCalls.status} = 'pending' AND ${machineToolCalls.expiresAt} <= ${params.at}`;
-	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} IN ('read_file', 'read_image') THEN ${fileDeadline} ELSE ${answerDeadline} END`;
+	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} IN ('read_file', 'read_image') THEN ${fileDeadline} WHEN ${machineToolCalls.tool} = 'run_chat_turn' THEN ${chatTurnDeadline} ELSE ${answerDeadline} END`;
 	return db
 		.update(machineToolCalls)
 		.set({
@@ -435,7 +439,7 @@ export interface ClaimMachineToolCallsParams {
 export interface StoredMachineToolCallResult {
 	id: string;
 	machineName: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	requestedByType: MachineToolCallRequesterType;
 	requestedById: string;
 	status: "done" | "failed";
@@ -558,7 +562,7 @@ export async function claimMachineToolCalls(
 	);
 	const next = alias(machineToolCalls, "next");
 	const earlier = alias(machineToolCalls, "earlier");
-	const fileMutations: MachineToolName[] = ["edit_file", "write_file"];
+	const fileMutations: StoredMachineToolName[] = ["edit_file", "write_file"];
 	const workspaceOf = (input: SQLWrapper) =>
 		jsonRead(
 			db,
@@ -711,7 +715,7 @@ export async function claimMachineToolCalls(
 export interface ListedMachineToolCallRow {
 	id: string;
 	machineName: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	input: string;
 	status: MachineToolCallRow["status"];
 	requestedByType: MachineToolCallRequesterType;

@@ -10,8 +10,12 @@ const mocks = vi.hoisted(() => ({
 	insertExecution: vi.fn(),
 	wallet: vi.fn(),
 	resolveStripeEnvironment: vi.fn(() => "test"),
+	tedixCreditsOff: vi.fn(),
 }));
 
+vi.mock("@tedix/db/queries/runner-policy", () => ({
+	getTedixCreditsOff: mocks.tedixCreditsOff,
+}));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
 	getPublishedModelCatalog: async () =>
 		modelCatalogConfig([
@@ -92,6 +96,7 @@ const managedEnv = {
 beforeEach(() => {
 	for (const mock of Object.values(mocks)) mock.mockReset();
 	mocks.resolveStripeEnvironment.mockReturnValue("test");
+	mocks.tedixCreditsOff.mockResolvedValue(false);
 	mocks.getInferenceAdmissionReads.mockResolvedValue({
 		...admissionReads(entitlement, {
 			organization: { dailyTokenLimit: 20_000 },
@@ -116,6 +121,37 @@ beforeEach(() => {
 });
 
 describe("runtime entitlement inference admission", () => {
+	it("refuses a Tedix-paid call while the organization has Tedix credits off", async () => {
+		mocks.tedixCreditsOff.mockResolvedValue(true);
+		const result = await authorizeRuntimeBudget({
+			db: {} as never,
+			env: managedEnv,
+			request: request("managed"),
+			nowMs,
+		});
+		expect(result).toEqual({
+			allowed: false,
+			code: "tedix_credits_off",
+			entitlement,
+		});
+		expect(mocks.wallet).not.toHaveBeenCalled();
+		expect(mocks.insertExecution).not.toHaveBeenCalled();
+	});
+
+	it("still admits a call the organization's own key pays for while credits are off", async () => {
+		mocks.tedixCreditsOff.mockResolvedValue(true);
+		const result = await authorizeRuntimeBudget({
+			db: {} as never,
+			env: managedEnv,
+			request: request("managed"),
+			tenantPaid: true,
+			nowMs,
+		});
+		expect(result).toMatchObject({ allowed: true, tenantPaid: true });
+		expect(mocks.tedixCreditsOff).not.toHaveBeenCalled();
+		expect(mocks.wallet).not.toHaveBeenCalled();
+	});
+
 	it.each(["disabled", "external"] as const)(
 		"validates active entitlement without commercial reservation in %s mode",
 		async (mode) => {

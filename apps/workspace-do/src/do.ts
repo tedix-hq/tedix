@@ -180,6 +180,11 @@ import {
 	getModelCatalogConfig,
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
+import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
+import type {
+	RunnerChatTurnInput,
+	RunnerChatTurnResult,
+} from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	applyChatModelPreferences,
 	type OrganizationChatModelPreferences,
@@ -267,6 +272,7 @@ import {
 	type AccountService,
 } from "./accounts";
 import { type MachineService, workspaceMachine } from "./machine";
+import { type RunnerTurnPort, runnerTurnModel } from "./runner-model";
 import { CommandRules, commandRuleScope } from "./command-rules";
 import { type PersonService, workspacePerson } from "./person";
 import {
@@ -946,6 +952,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	} | null = null;
 	/** The organization's chat model choices; reread on every turn and connect. */
 	#chatModelPreferences: OrganizationChatModelPreferences | null = null;
+	/** The organization's Tedix credits switch as last read; see `#creditsOff`. */
+	#tedixCreditsOff = false;
 	#chatSettings: WorkspaceChatSettings | null = null;
 	/** What each running turn may do; see `#turnPolicy`. */
 	readonly #turnPolicies = new Map<string, TurnPolicy>();
@@ -6450,6 +6458,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				"turn.model",
 				"turn.usage",
 				"turn.retrying",
+				"turn.runner",
 				"message.queue_updated",
 				"message.queue_removed",
 			].includes(event.type)
@@ -9445,6 +9454,68 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.modelFor(plan);
 	}
 
+	/**
+	 * Whether the organization has Tedix credits off, read on every turn so a
+	 * switch applies to the next message. A failed read keeps the last answer;
+	 * credit admission refuses Tedix-paid calls for such an organization anyway.
+	 */
+	async #creditsOff(organizationId: string): Promise<boolean> {
+		try {
+			this.#tedixCreditsOff = await getTedixCreditsOff(
+				coreQueryDb(this.env),
+				organizationId,
+			);
+		} catch (error) {
+			console.warn("workspace Tedix credits switch unavailable", error);
+		}
+		return this.#tedixCreditsOff;
+	}
+
+	/** Asks the sender's own computer to answer; a test subclass returns a scripted one. */
+	protected runnerTurnPort(plan: TurnPlan): RunnerTurnPort {
+		const userId = plan.memberId;
+		const api = this.env.API_SERVICE as unknown as {
+			useRunnerChatTurn(
+				input: RunnerChatTurnInput,
+			): Promise<RunnerChatTurnResult>;
+		};
+		const base = {
+			organizationId: plan.scope.organizationId,
+			workspaceId: plan.scope.workspaceId,
+		};
+		const refused = {
+			status: "refused" as const,
+			message:
+				"Tedix credits are off, so only a message a person sends is answered, on their own computer. Switch Tedix credits on under Providers for this to run.",
+		};
+		return {
+			queue: async (turn) =>
+				userId && api
+					? api.useRunnerChatTurn({ ...base, userId, op: "queue", turn })
+					: refused,
+			read: async (callId) =>
+				userId && api
+					? api.useRunnerChatTurn({ ...base, userId, op: "read", callId })
+					: refused,
+		};
+	}
+
+	/** The turn's model while Tedix credits are off: Claude Code on the sender's computer. */
+	#runnerModelFor(plan: TurnPlan, conversationId: string): ModelPort {
+		return runnerTurnModel({
+			port: this.runnerTurnPort(plan),
+			onState: (machine, state) => {
+				if (this.#turn(plan.turnId)?.status !== "running") return;
+				this.#events.append(conversationId, {
+					type: "turn.runner",
+					turnId: plan.turnId,
+					machine,
+					state,
+				});
+			},
+		});
+	}
+
 	async #execute(
 		scope: WorkspaceScope,
 		turnId: string,
@@ -9477,9 +9548,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						controller.signal.throwIfAborted();
 					}
 					const plan = await this.#plan(scope, turnId, conversationId, input);
+					// With Tedix credits off, the sender's own computer answers.
+					const onRunner = await this.#creditsOff(scope.organizationId);
 					// A run's report stays here, where its code is refused, and leaves
 					// what the person writes meanwhile to a turn of its own.
 					const isolate =
+						!onRunner &&
 						!report &&
 						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
 					const canCheckpoint =
@@ -9510,7 +9584,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						: await executeTurn(plan, {
 								env: this.env,
 								sandbox: this.#sandbox,
-								model: this.modelFor(plan),
+								model: onRunner
+									? this.#runnerModelFor(plan, conversationId)
+									: this.modelFor(plan),
 								codeRuns: {
 									env: (runId) =>
 										loopbackEnv(this.ctx.exports.WorkspaceBindingLoopback, {
@@ -9593,13 +9669,23 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					});
 					if (result.stopReason !== "aborted") {
 						answered = true;
-						// Never delays the reply; a failure is logged and dropped.
-						if (!report && !isAgentBrowserTurn(input.actorKind, input.actorId))
+						// Never delays the reply; a failure is logged and dropped. With
+						// Tedix credits off nothing Tedix pays for runs after the reply.
+						if (
+							!onRunner &&
+							!report &&
+							!isAgentBrowserTurn(input.actorKind, input.actorId)
+						)
 							trackWorkspaceWaitUntil(
 								this.ctx,
 								this.#nameConversation(plan, result.text),
 							);
-						if (input.tediId && input.actorKind === "user" && !report)
+						if (
+							!onRunner &&
+							input.tediId &&
+							input.actorKind === "user" &&
+							!report
+						)
 							trackWorkspaceWaitUntil(
 								this.ctx,
 								this.#learnFromTurn(scope, turnId, {

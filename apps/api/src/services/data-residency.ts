@@ -15,7 +15,9 @@ export class DataResidencyError extends Error {
 			| "EU_PROVIDER_POOL_REQUIRED"
 			| "EU_PROVIDER_ROUTE_REQUIRED"
 			| "EU_PROVIDER_CREDENTIAL_REQUIRED"
-			| "RESIDENCY_POLICY_UNAVAILABLE",
+			| "RESIDENCY_POLICY_UNAVAILABLE"
+			/** The organization switched Tedix credits off; Tedix pays for no model call. */
+			| "TEDIX_CREDITS_OFF",
 		message: string,
 	) {
 		super(`${code}: ${message}`);

@@ -13,6 +13,7 @@ import {
 import { implement } from "@orpc/server";
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
 import {
+	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_TOOL_CALL_LIST_DEFAULT_RANGE_MS,
 	MACHINE_TOOL_CALL_LIST_MAX_RANGE_MS,
 	MACHINES_USE_SCOPE,
@@ -208,7 +209,11 @@ const listToolCallsProcedure = os.listToolCalls
 				callId: row.id,
 				machine: row.machineName,
 				tool: row.tool,
-				input: readStoredMachineToolInput(row.input).input,
+				// A chat turn holds a person's conversation; only its sender reads it.
+				input:
+					row.tool === MACHINE_CHAT_TURN_TOOL
+						? {}
+						: readStoredMachineToolInput(row.input).input,
 				status: row.status,
 				requestedBy: { type: row.requestedByType, id: row.requestedById },
 				createdAt: row.createdAt,

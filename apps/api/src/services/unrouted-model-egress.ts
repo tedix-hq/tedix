@@ -1,7 +1,9 @@
 import type { DbQueryClient } from "@tedix/db/query-client";
 import type { CoreStoreEnv } from "@tedix/db/core-store/client";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
+import { runtimeInferenceDenialMessage } from "@tedix/api-contract/schemas/runtime-entitlements";
 import { getOrganizationResidencyPolicy } from "@tedix/db/queries/data-residency";
+import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 import { DataResidencyError } from "./data-residency";
 
 const checks = new WeakMap<object, () => Promise<void>>();
@@ -29,6 +31,12 @@ export async function requireUnrestrictedModelEgress(
 		throw new DataResidencyError(
 			"EU_PROVIDER_ROUTE_REQUIRED",
 			`This organization requires EU model processing. ${operation} has no verified regional adapter yet and is blocked. An administrator must configure a supported EU provider route before using this feature.`,
+		);
+	// These calls run on Tedix's own model accounts; a failed read refuses too.
+	if (await getTedixCreditsOff(db, organizationId).catch(() => true))
+		throw new DataResidencyError(
+			"TEDIX_CREDITS_OFF",
+			`${operation} runs on Tedix's own model accounts. ${runtimeInferenceDenialMessage("tedix_credits_off")}`,
 		);
 }
 

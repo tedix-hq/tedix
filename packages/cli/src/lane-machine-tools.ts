@@ -17,13 +17,14 @@ import {
 	MACHINE_CALLS_PENDING_MESSAGE,
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_HOME_TOOL_NAMES,
+	MACHINE_CHAT_TURN_TOOL,
 	MACHINE_READ_TOOL_NAMES,
-	MACHINE_TOOL_NAMES,
+	MACHINE_STORED_TOOL_NAMES,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
 	MACHINE_WRITE_TOOL_NAMES,
 	parseMachineToolInput,
 	type MachineToolInput,
-	type MachineToolName,
+	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { scrubText } from "@tedix/context-core/trace-safety";
@@ -32,6 +33,7 @@ import { fileDiscoveryCache } from "./discovery-cache";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { TedixHomeClient } from "./home-client";
 import { laneChildEnv } from "./lane-child-env";
+import { answerChatTurnWithClaude, claudeInstalled } from "./machine-chat-turn";
 import { laneCommand } from "./lane-command";
 import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { runStepToolMissing } from "./lane-heartbeat";
@@ -121,7 +123,7 @@ const CI_RUN_FIELDS =
 export interface MachineToolsIdentity {
 	machineName: string;
 	/** The tools this machine accepts; empty when no saved runner serves them. */
-	machineTools: MachineToolName[];
+	machineTools: StoredMachineToolName[];
 	/** True when the owner switched the write tools on for this machine. */
 	write: boolean;
 	approvedFolders?: Readonly<Record<string, string>>;
@@ -161,6 +163,8 @@ export function machineToolsIdentity(
 		machineTools: duty
 			? [
 					...MACHINE_READ_TOOL_NAMES,
+					// Chat turns of the owner's organization while it has Tedix credits off.
+					...(claudeInstalled(env) ? [MACHINE_CHAT_TURN_TOOL] : []),
 					...(duty.machineWriteMode === "allow"
 						? [
 								...MACHINE_HOME_TOOL_NAMES.filter(
@@ -300,7 +304,7 @@ export function machineToolHandlers(options: {
 	/** The owner's home folder. */
 	home?: string;
 }): Record<(typeof MACHINE_READ_TOOL_NAMES)[number], MachineToolHandler> &
-	Partial<Record<MachineToolName, MachineToolHandler>> {
+	Partial<Record<StoredMachineToolName, MachineToolHandler>> {
 	const { checkout } = options;
 	const base = laneChildEnv(options.env ?? process.env);
 	const gitEnv = {
@@ -849,6 +853,13 @@ export function machineToolHandlers(options: {
 			);
 			return sections.filter(Boolean).join("\n\n") || "No runners here";
 		},
+
+		async run_chat_turn(input, context) {
+			return answerChatTurnWithClaude(
+				{ system: String(input.system), prompt: String(input.prompt) },
+				{ env: options.env ?? process.env, signal: context?.signal },
+			);
+		},
 	};
 }
 
@@ -861,7 +872,7 @@ export async function answerMachineToolCall(
 ): Promise<{ ok: true; result: string } | { ok: false; error: string }> {
 	try {
 		const handler = handlers[tool];
-		const known = MACHINE_TOOL_NAMES.find((name) => name === tool);
+		const known = MACHINE_STORED_TOOL_NAMES.find((name) => name === tool);
 		if (!handler || !known) throw new Error(`This machine has no ${tool}`);
 		const parsed = parseMachineToolInput(known, input);
 		if (!parsed.ok) throw new Error(parsed.message);

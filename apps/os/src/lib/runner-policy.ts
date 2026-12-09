@@ -18,6 +18,7 @@ import {
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	effectiveProviders,
+	orderedProviders,
 	providerKeyId,
 } from "@tedix/api-contract/utils/runner-providers";
 
@@ -934,10 +935,42 @@ export function diffRunnerPolicies(
 		}
 	}
 
+	if ((previous.tedixCredits ?? "on") !== (next.tedixCredits ?? "on"))
+		lines.push(`Tedix credits turned ${next.tedixCredits ?? "on"}`);
+	if (
+		(previous.sourceOrder ?? []).join(",") !==
+		(next.sourceOrder ?? []).join(",")
+	)
+		lines.push("Changed the order of sources");
+
 	if (lines.length === 0) {
 		lines.push("Policy settings updated.");
 	}
 	return lines;
+}
+
+/** Switch Tedix credits on or off; off means Tedix runs no AI it bills for the organization. */
+export function setTedixCredits(
+	policy: OrganizationRunnerPolicy,
+	on: boolean,
+): OrganizationRunnerPolicy {
+	const { tedixCredits: _previous, ...rest } = policy;
+	return on ? rest : { ...rest, tedixCredits: "off" };
+}
+
+/** Move one source a place up or down; the whole order is saved. */
+export function moveSource(
+	policy: OrganizationRunnerPolicy,
+	providers: RunnerProviders,
+	providerId: string,
+	direction: -1 | 1,
+): OrganizationRunnerPolicy {
+	const ids = orderedProviders(providers, policy.sourceOrder).map(([id]) => id);
+	const from = ids.indexOf(providerId);
+	const to = from + direction;
+	if (from < 0 || to < 0 || to >= ids.length) return policy;
+	[ids[from], ids[to]] = [ids[to]!, ids[from]!];
+	return { ...policy, sourceOrder: ids };
 }
 
 /** Drivers an organization can add a provider for, as the Add provider dialog offers them. */

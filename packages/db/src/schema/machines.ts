@@ -9,7 +9,7 @@ import {
 } from "drizzle-orm/sqlite-core";
 import {
 	MACHINE_TOOL_CALL_STATUS_VALUES,
-	MACHINE_TOOL_NAMES,
+	MACHINE_STORED_TOOL_NAMES,
 } from "@tedix/api-contract/schemas/machines";
 import { organizations } from "./organizations";
 
@@ -46,7 +46,7 @@ export const machineToolCalls = sqliteTable(
 			.notNull()
 			.references(() => organizations.id, { onDelete: "cascade" }),
 		machineName: text("machine_name").notNull(),
-		tool: text("tool", { enum: MACHINE_TOOL_NAMES }).notNull(),
+		tool: text("tool", { enum: MACHINE_STORED_TOOL_NAMES }).notNull(),
 		/** The tool's input as JSON text. */
 		input: text("input").notNull(),
 		requestedByType: text("requested_by_type", {

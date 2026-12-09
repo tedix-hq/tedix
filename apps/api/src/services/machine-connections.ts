@@ -14,7 +14,7 @@
 
 import type {
 	MachineToolInput,
-	MachineToolName,
+	StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
@@ -35,7 +35,7 @@ export interface MachineConnectionIdentity {
 /** What the connection carries to the machine for one call. */
 export interface PushedMachineToolCall {
 	callId: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	input: MachineToolInput;
 	commandSession?: string;
 }

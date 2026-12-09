@@ -27,6 +27,7 @@ import type {
 import {
 	isMachineWriteTool,
 	type MachineToolName,
+	type StoredMachineToolName,
 } from "@tedix/api-contract/schemas/machines";
 import { hashArguments, hashValue } from "@tedix/agent-governance/hash";
 import { CHANGE_RECORD_SCHEMA_VERSION } from "@tedix/agent-governance/types";
@@ -64,7 +65,7 @@ const REFUSAL_GATES: Record<MachineToolRefusal, Decision["gate"]> = {
  * write tools change files inside one workspace. The machine is outside
  * Tedix, so every machine effect counts as an external system's.
  */
-function machineToolRisk(tool: MachineToolName) {
+function machineToolRisk(tool: StoredMachineToolName) {
 	return {
 		riskTier: !isMachineWriteTool(tool)
 			? ("read" as const)

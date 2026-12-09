@@ -129,6 +129,7 @@ export const RuntimeEntitlementDenialCodeSchema = z.enum([
 	"model_route_unavailable",
 	"provider_key_unavailable",
 	"provider_spend_limit_reached",
+	"tedix_credits_off",
 ]);
 
 export type RuntimeEntitlementDenialCode = z.infer<
@@ -166,6 +167,8 @@ const RUNTIME_INFERENCE_DENIAL_REASONS: Record<
 		"The organization's own provider key could not be used. An organization owner can test or replace it on Settings > Providers.",
 	provider_spend_limit_reached:
 		"The organization's own provider key reached its monthly spend limit. An organization owner can raise or remove the limit on Settings > Providers.",
+	tedix_credits_off:
+		"Tedix credits are off for this organization, so Tedix runs no AI for it. Chat answers through Claude Code signed in on your own computer; for anything else, an organization owner can add the organization's own API key on Settings > Providers, or switch Tedix credits back on there.",
 };
 
 /** Shared by turn notices and the billing console; the code identifies the exact gate. */

@@ -105,6 +105,34 @@ export const MACHINE_TOOL_NAMES = [
 ] as const;
 export const MachineToolNameSchema = z.enum(MACHINE_TOOL_NAMES);
 export type MachineToolName = z.infer<typeof MachineToolNameSchema>;
+
+/**
+ * A chat turn answered by the signed-in coding agent on the sender's own
+ * machine, while the organization has Tedix credits off. Only Tedix queues
+ * it, for the person who sent the turn; agents and tedis cannot call it, so
+ * it is not one of {@link MACHINE_TOOL_NAMES}.
+ */
+export const MACHINE_CHAT_TURN_TOOL = "run_chat_turn" as const;
+/** Every tool a queued call may name: the agent tools and the chat turn. */
+export const MACHINE_STORED_TOOL_NAMES = [
+	...MACHINE_TOOL_NAMES,
+	MACHINE_CHAT_TURN_TOOL,
+] as const;
+export const StoredMachineToolNameSchema = z.enum(MACHINE_STORED_TOOL_NAMES);
+export type StoredMachineToolName = z.infer<typeof StoredMachineToolNameSchema>;
+/** A chat turn waits this long for the person's machine to come online. */
+export const MACHINE_CHAT_TURN_CLAIM_WINDOW_MS = 30 * 60_000;
+/** A claimed chat turn may take this long to answer. */
+export const MACHINE_CHAT_TURN_ANSWER_WINDOW_MS = 10 * 60_000;
+/** The transcript and instructions a chat turn sends to the machine. */
+export const MACHINE_CHAT_TURN_PROMPT_MAX_CHARS = 200_000;
+
+/** How long a queued call waits for a runner to claim it. */
+export function machineCallClaimWindowMs(tool: StoredMachineToolName) {
+	return tool === MACHINE_CHAT_TURN_TOOL
+		? MACHINE_CHAT_TURN_CLAIM_WINDOW_MS
+		: MACHINE_TOOL_CALL_CLAIM_WINDOW_MS;
+}
 export function isMachineWriteTool(tool: string): boolean {
 	return (MACHINE_WRITE_TOOL_NAMES as readonly string[]).includes(tool);
 }
@@ -409,7 +437,13 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		),
 	read_command_output: z.strictObject({ callId: z.uuid() }),
 	stop_command: z.strictObject({ callId: z.uuid() }),
-} as const satisfies Record<MachineToolName, z.ZodType>;
+	run_chat_turn: z.strictObject({
+		/** The instructions the agent answers under. */
+		system: z.string().max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+		/** The conversation so far and the new message, as plain text. */
+		prompt: z.string().min(1).max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+	}),
+} as const satisfies Record<StoredMachineToolName, z.ZodType>;
 
 export type MachineToolInput = Record<string, string | number | boolean>;
 
@@ -418,7 +452,7 @@ export type MachineToolInput = Record<string, string | number | boolean>;
  * runner runs it again before it executes one.
  */
 export function parseMachineToolInput(
-	tool: MachineToolName,
+	tool: StoredMachineToolName,
 	input: unknown,
 ): { ok: true; input: MachineToolInput } | { ok: false; message: string } {
 	const parsed = MACHINE_TOOL_INPUT_SCHEMAS[tool].safeParse(input ?? {});
@@ -438,7 +472,9 @@ export function parseMachineToolInput(
 	const maxChars =
 		tool === "write_file" || tool === "edit_file" || tool === "apply_patch"
 			? MACHINE_WRITE_INPUT_MAX_CHARS
-			: MACHINE_TOOL_INPUT_MAX_CHARS;
+			: tool === MACHINE_CHAT_TURN_TOOL
+				? MACHINE_WRITE_INPUT_MAX_CHARS
+				: MACHINE_TOOL_INPUT_MAX_CHARS;
 	if (JSON.stringify(parsed.data).length > maxChars)
 		return { ok: false, message: "The input is too long" };
 	return { ok: true, input: parsed.data as MachineToolInput };
@@ -451,7 +487,9 @@ export const MachineSchema = z.object({
 	lastSeenAt: z.iso.datetime(),
 	/** Null until runners report their version. */
 	cliVersion: z.string().min(1).max(64).nullable(),
-	machineTools: z.array(MachineToolNameSchema).max(MACHINE_TOOL_NAMES.length),
+	machineTools: z
+		.array(StoredMachineToolNameSchema)
+		.max(MACHINE_STORED_TOOL_NAMES.length),
 	online: z.boolean(),
 });
 export type Machine = z.infer<typeof MachineSchema>;
@@ -495,7 +533,7 @@ export const ReadMachineToolCallInputSchema = z.object({
 export const MachineToolCallSchema = z.object({
 	callId: MachineToolCallIdSchema,
 	machine: MachineNameSchema,
-	tool: MachineToolNameSchema,
+	tool: StoredMachineToolNameSchema,
 	status: MachineToolCallStatusSchema,
 	result: z.string().max(MACHINE_TOOL_RESULT_MAX_CHARS).optional(),
 	error: z.string().max(MACHINE_TOOL_ERROR_MAX_CHARS).optional(),
@@ -535,7 +573,7 @@ export const ClaimMachineToolCallsResultSchema = z.object({
 		.array(
 			z.object({
 				callId: MachineToolCallIdSchema,
-				tool: MachineToolNameSchema,
+				tool: StoredMachineToolNameSchema,
 				commandSession: z
 					.string()
 					.regex(/^[a-f0-9]{64}$/)
@@ -602,8 +640,11 @@ export const ListMachineToolCallsInputSchema = z.strictObject({
 export const ListedMachineToolCallSchema = z.object({
 	callId: MachineToolCallIdSchema,
 	machine: z.string(),
-	tool: MachineToolNameSchema,
-	/** The checked input exactly as it was stored for the machine. */
+	tool: StoredMachineToolNameSchema,
+	/**
+	 * The checked input exactly as it was stored for the machine; empty for a
+	 * chat turn, whose conversation only its sender reads.
+	 */
 	input: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
 	status: MachineToolCallStatusSchema,
 	requestedBy: z.object({
@@ -637,7 +678,7 @@ export const MachineStateSnapshotSchema = z.object({
 		z.object({
 			id: z.string().min(1),
 			machineName: z.string().min(1),
-			tool: MachineToolNameSchema,
+			tool: StoredMachineToolNameSchema,
 			input: z.string(),
 			requestedByType: z.enum(["user", "tedi"]),
 			requestedById: z.string().min(1),

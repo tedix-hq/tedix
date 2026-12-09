@@ -20,6 +20,9 @@
  * `{ ok: false }` so callers can degrade to a safe default.
  */
 
+import { scopedCoreQueryDb } from "@tedix/db/core-store/scope";
+import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
+
 export const CLEF_TIMEOUT_MS = 2_500;
 
 export type ClefModelId = "@cf/cloudflare/clef-flash" | "@cf/cloudflare/clef";
@@ -56,9 +59,31 @@ export type ClefRunResult =
 	  }
 	| {
 			ok: false;
-			reason: "error" | "timeout" | "malformed";
+			/** `credits_off`: the organization switched Tedix credits off; nothing was sent. */
+			reason: "error" | "timeout" | "malformed" | "credits_off";
 			latencyMs: number;
 	  };
+
+const CREDITS_OFF_CACHE_MS = 30_000;
+const creditsOffCache = new Map<string, { off: boolean; at: number }>();
+
+/**
+ * Whether the organization switched Tedix credits off, cached briefly per
+ * isolate. Clef runs on Tedix's own Workers AI account, so it is skipped for
+ * such an organization. Without a core store scope it reads nothing and the
+ * call proceeds; a failed read refuses, since Tedix must not spend for an
+ * organization it cannot confirm pays for itself.
+ */
+async function tedixCreditsOffFor(orgId: string): Promise<boolean> {
+	const cached = creditsOffCache.get(orgId);
+	if (cached && Date.now() - cached.at < CREDITS_OFF_CACHE_MS)
+		return cached.off;
+	const db = scopedCoreQueryDb();
+	if (!db) return false;
+	const off = await getTedixCreditsOff(db, orgId).catch(() => true);
+	creditsOffCache.set(orgId, { off, at: Date.now() });
+	return off;
+}
 
 function parseTokenUsage(raw: unknown): ClefTokenUsage | undefined {
 	if (!raw || typeof raw !== "object") return undefined;
@@ -152,6 +177,12 @@ export async function runClef(
 	const timeoutMs = input.timeoutMs ?? CLEF_TIMEOUT_MS;
 	const orgId = input.organizationId?.trim();
 	const tediId = input.tediId?.trim();
+	if (orgId && (await tedixCreditsOffFor(orgId)))
+		return {
+			ok: false,
+			reason: "credits_off",
+			latencyMs: Date.now() - started,
+		};
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const timeout = new Promise<"timeout">((resolve) => {

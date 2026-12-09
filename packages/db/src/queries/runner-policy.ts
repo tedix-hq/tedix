@@ -5,7 +5,10 @@ import {
 	type OrganizationRunnerPolicy,
 	type RunnerChecks,
 } from "@tedix/api-contract/schemas/runner-policy";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import {
+	effectiveProviders,
+	tedixCreditsOff,
+} from "@tedix/api-contract/utils/runner-providers";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { runnerPolicyRevisions as revisions } from "../schema-pg/runner-policy";
@@ -71,6 +74,17 @@ export async function getOrganizationProviders(
 			? await listRunnerPolicyRevisions(db, organizationId, 1)
 			: [];
 	return effectiveProviders(current?.policy);
+}
+
+/** Whether the organization switched Tedix credits off; false without a policy of its own. */
+export async function getTedixCreditsOff(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<boolean> {
+	// Organization runner policy revisions are stored in the Postgres core.
+	if (coreStore(db) !== "postgres") return false;
+	const [current] = await listRunnerPolicyRevisions(db, organizationId, 1);
+	return tedixCreditsOff(current?.policy);
 }
 
 export async function appendRunnerPolicyRevision(

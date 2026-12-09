@@ -1,5 +1,5 @@
 import type {
-	MachineToolName,
+	StoredMachineToolName,
 	MachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
 import type { MachineToolCallRequesterType } from "../../schema/machines";
@@ -9,7 +9,7 @@ import type { WorkstationLeaseRow } from "../../schema/workstations";
 export type OrganizationMachineCall = {
 	id: string;
 	machineName: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	/** The tool's checked input as JSON text. */
 	input: string;
 	requestedByType: MachineToolCallRequesterType;
@@ -35,7 +35,7 @@ export type OrganizationMachineAnswer = {
 export type OrganizationMachineStoredCall = {
 	id: string;
 	machineName: string;
-	tool: MachineToolName;
+	tool: StoredMachineToolName;
 	requestedByType: MachineToolCallRequesterType;
 	requestedById: string;
 	status: "done" | "failed";

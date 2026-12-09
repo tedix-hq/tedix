@@ -1,4 +1,10 @@
-import { CaretDown, CaretRight, Plus } from "@phosphor-icons/react";
+import {
+	ArrowDown,
+	ArrowUp,
+	CaretDown,
+	CaretRight,
+	Plus,
+} from "@phosphor-icons/react";
 import { ListLayout } from "@/components/kumo/page-shell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
@@ -14,7 +20,9 @@ import {
 } from "@tedix/api-contract/utils/models-dev";
 import {
 	effectiveProviders,
+	orderedProviders,
 	providerKeySecretName,
+	tedixCreditsOff,
 } from "@tedix/api-contract/utils/runner-providers";
 import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -56,6 +64,7 @@ import {
 	addCustomModel,
 	addProvider,
 	diffRunnerPolicies,
+	moveSource,
 	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
@@ -67,6 +76,7 @@ import {
 	setProviderEnabled,
 	setProviderKey,
 	setProviderSpendLimit,
+	setTedixCredits,
 } from "@/lib/runner-policy";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
 
@@ -262,59 +272,83 @@ export function CodingModelsApp() {
 					<AlertDescription>{message}</AlertDescription>
 				</Alert>
 			)}
-			{Object.entries(providers).map(([id, provider]) => (
-				<ProviderCard
-					key={id}
-					id={id}
-					provider={provider}
-					live={summaries.get(id)}
-					catalog={catalogModels.filter(
-						(m) => m.provider === modelsDevProviderFor(provider),
-					)}
-					canEdit={canEdit}
-					busy={save.isPending}
-					onToggle={(enabled) =>
-						commit(() => setProviderEnabled(policy, id, enabled, providers[id]))
-					}
-					onHidden={(slug, hidden) =>
-						commit(() => setModelHidden(policy, id, slug, hidden))
-					}
-					onGoodAt={(slug, line) =>
-						commit(() => setModelGoodAt(policy, id, slug, line))
-					}
-					onAddModel={(slug) => commit(() => addCustomModel(policy, id, slug))}
-					keyPanel={
-						provider.kind === "api_key" && provider.apiKey ? (
-							<ProviderKeyPanel
-								provider={provider}
-								hint={
-									secrets.find((s) => s.name === provider.apiKey?.secretRef)
-										?.hint ?? null
-								}
-								spend={spendQuery.data?.providers.find(
-									(p) => p.providerId === id,
-								)}
-								canEdit={canEdit}
-								busy={save.isPending}
-								onReplace={() => {
-									const { secretRef: _ref, ...settings } = provider.apiKey!;
-									setKeyDialog({ replacing: settings });
-								}}
-								onRemove={() =>
-									removeKey(id, provider.apiKey!.secretRef).catch((error) =>
-										setMessage(
-											error instanceof Error ? error.message : String(error),
-										),
-									)
-								}
-								onLimit={(limit) =>
-									commit(() => setProviderSpendLimit(policy, id, limit))
-								}
-							/>
-						) : null
-					}
-				/>
-			))}
+			<TedixCreditsCard
+				off={tedixCreditsOff(policy)}
+				canEdit={canEdit}
+				busy={save.isPending}
+				onChange={(on) => commit(() => setTedixCredits(policy, on))}
+			/>
+			<Text role="caption" tone="secondary">
+				Sources, in the order they are tried.
+			</Text>
+			{orderedProviders(providers, policy.sourceOrder).map(
+				([id, provider], index, all) => (
+					<ProviderCard
+						key={id}
+						id={id}
+						position={index + 1}
+						onMove={
+							canEdit
+								? (direction) =>
+										commit(() => moveSource(policy, providers, id, direction))
+								: undefined
+						}
+						canMoveUp={index > 0}
+						canMoveDown={index < all.length - 1}
+						provider={provider}
+						live={summaries.get(id)}
+						catalog={catalogModels.filter(
+							(m) => m.provider === modelsDevProviderFor(provider),
+						)}
+						canEdit={canEdit}
+						busy={save.isPending}
+						onToggle={(enabled) =>
+							commit(() =>
+								setProviderEnabled(policy, id, enabled, providers[id]),
+							)
+						}
+						onHidden={(slug, hidden) =>
+							commit(() => setModelHidden(policy, id, slug, hidden))
+						}
+						onGoodAt={(slug, line) =>
+							commit(() => setModelGoodAt(policy, id, slug, line))
+						}
+						onAddModel={(slug) =>
+							commit(() => addCustomModel(policy, id, slug))
+						}
+						keyPanel={
+							provider.kind === "api_key" && provider.apiKey ? (
+								<ProviderKeyPanel
+									provider={provider}
+									hint={
+										secrets.find((s) => s.name === provider.apiKey?.secretRef)
+											?.hint ?? null
+									}
+									spend={spendQuery.data?.providers.find(
+										(p) => p.providerId === id,
+									)}
+									canEdit={canEdit}
+									busy={save.isPending}
+									onReplace={() => {
+										const { secretRef: _ref, ...settings } = provider.apiKey!;
+										setKeyDialog({ replacing: settings });
+									}}
+									onRemove={() =>
+										removeKey(id, provider.apiKey!.secretRef).catch((error) =>
+											setMessage(
+												error instanceof Error ? error.message : String(error),
+											),
+										)
+									}
+									onLimit={(limit) =>
+										commit(() => setProviderSpendLimit(policy, id, limit))
+									}
+								/>
+							) : null
+						}
+					/>
+				),
+			)}
 			{keyDialog && (
 				<ProviderKeyDialog
 					open
@@ -336,8 +370,51 @@ export function CodingModelsApp() {
 	);
 }
 
+/**
+ * The organization's switch for AI Tedix pays for. Off, Tedix runs no AI it
+ * bills to the organization's credits: chat answers through Claude Code on
+ * the sender's own computer, and anything else needs the organization's own
+ * key or gateway.
+ */
+function TedixCreditsCard({
+	off,
+	canEdit,
+	busy,
+	onChange,
+}: {
+	off: boolean;
+	canEdit: boolean;
+	busy: boolean;
+	onChange: (on: boolean) => void;
+}) {
+	return (
+		<Surface className="flex flex-wrap items-center justify-between gap-3 p-4">
+			<span className="grid max-w-prose">
+				<Text as="span" weight="medium">
+					Tedix credits: {off ? "off" : "on"}
+				</Text>
+				<Text as="span" role="caption" tone="secondary">
+					{off
+						? "Tedix runs no AI billed to your credits. Chat answers through Claude Code signed in on each person's own computer, and waits while that computer is offline. Other AI features need your own API key or gateway."
+						: "Tedix may run AI for this organization and bill it to your credits. Turn this off to use only your own subscriptions, keys and gateways."}
+				</Text>
+			</span>
+			<Switch
+				aria-label="Tedix credits"
+				checked={!off}
+				disabled={!canEdit || busy}
+				onCheckedChange={(checked) => onChange(checked === true)}
+			/>
+		</Surface>
+	);
+}
+
 function ProviderCard({
 	id,
+	position,
+	onMove,
+	canMoveUp,
+	canMoveDown,
 	provider,
 	live,
 	catalog,
@@ -350,6 +427,11 @@ function ProviderCard({
 	keyPanel,
 }: {
 	id: string;
+	/** Its place in the order sources are tried, from 1. */
+	position: number;
+	onMove?: (direction: -1 | 1) => void;
+	canMoveUp: boolean;
+	canMoveDown: boolean;
 	provider: RunnerProvider;
 	/** Key, usage and spend limit of an own-key provider. */
 	keyPanel?: ReactNode;
@@ -398,7 +480,7 @@ function ProviderCard({
 					{open ? <CaretDown size={14} /> : <CaretRight size={14} />}
 					<span className="grid">
 						<Text as="span" weight="medium">
-							{provider.name}
+							{position}. {provider.name}
 						</Text>
 						<Text as="span" role="caption" tone="secondary">
 							{provider.billing}
@@ -414,6 +496,28 @@ function ProviderCard({
 					</span>
 				</button>
 				<div className="flex items-center gap-3">
+					{onMove && (
+						<span className="flex items-center gap-1">
+							<Button
+								size="sm"
+								variant="ghost"
+								aria-label={`Try ${provider.name} earlier`}
+								disabled={!canMoveUp || busy}
+								onClick={() => onMove(-1)}
+							>
+								<ArrowUp size={14} />
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								aria-label={`Try ${provider.name} later`}
+								disabled={!canMoveDown || busy}
+								onClick={() => onMove(1)}
+							>
+								<ArrowDown size={14} />
+							</Button>
+						</span>
+					)}
 					<Badge variant="outline">{PROVIDER_KIND_LABELS[provider.kind]}</Badge>
 					<Badge variant="secondary">
 						{slugs.length} {slugs.length === 1 ? "model" : "models"}

@@ -487,6 +487,22 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/**
+	 * Queue a chat turn for the sender's own computer, or read its answer,
+	 * while the organization has Tedix credits off.
+	 */
+	async useRunnerChatTurn(
+		input: import("@tedix/api-contract/schemas/runner-chat-turn").RunnerChatTurnInput,
+	): Promise<
+		import("@tedix/api-contract/schemas/runner-chat-turn").RunnerChatTurnResult
+	> {
+		return this.withStore(async () => {
+			const { useRunnerChatTurn } =
+				await import("./services/workspace-runner-turn");
+			return useRunnerChatTurn(this.env, input);
+		});
+	}
+
 	/** Publish the sender's conversation draft through the app author procedures. */
 	async publishWorkspaceAppDraft(
 		input: import("@tedix/api-contract/schemas/workspace-app-draft").WorkspacePublishAppDraft,
