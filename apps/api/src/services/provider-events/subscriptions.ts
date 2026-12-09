@@ -239,6 +239,14 @@ export async function recordSubscriptionFailure(
 	console.error("[provider-events] operation failed", {
 		subscriptionId: row.id,
 		adapter: row.adapter,
+		errorName: error instanceof Error ? error.name : typeof error,
+		code:
+			error instanceof Error &&
+			"code" in error &&
+			typeof error.code === "string"
+				? error.code
+				: undefined,
+		messageChars: error instanceof Error ? error.message.length : undefined,
 	});
 	const message =
 		error instanceof Error &&
