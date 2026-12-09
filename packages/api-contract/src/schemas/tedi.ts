@@ -768,6 +768,53 @@ export type TediRuntimeOutboxDiagnosticResponse = z.infer<
 	typeof TediRuntimeOutboxDiagnosticResponseSchema
 >;
 
+/**
+ * Platform-admin legacy census of tedi-runtime objects. One page of object ids
+ * from the Cloudflare AgentTediDO inventory in; aggregate counts out. The
+ * response never carries object ids, session keys or stored payloads.
+ */
+export const TediLegacyCensusInputSchema = z.object({
+	objectIds: z
+		.array(z.string().regex(/^[0-9a-f]{64}$/))
+		.min(1)
+		.max(100)
+		.refine((ids) => new Set(ids).size === ids.length, "ids must be distinct")
+		.describe(
+			"AgentTediDO object ids with stored data, from the Cloudflare namespace object list.",
+		),
+});
+const LegacyCensusCountsSchema = z.object({
+	unimportedLegacyHistory: z.number().int().nonnegative(),
+	thinkScheduledTasks: z.number().int().nonnegative(),
+	maintenanceLegacyUncancelled: z.number().int().nonnegative(),
+	declaredScheduleRows: z.number().int().nonnegative(),
+	preCutoverFacetHistory: z.number().int().nonnegative(),
+});
+export const TediLegacyCensusResponseSchema = z.object({
+	ok: z.literal(true),
+	deployedSha: z.string().max(80),
+	checkedAt: z.string().datetime(),
+	page: z.object({
+		requested: z.number().int().nonnegative(),
+		inspected: z.number().int().nonnegative(),
+		unreadable: z.number().int().nonnegative(),
+		invalidIds: z.number().int().nonnegative(),
+		inert: z.number().int().nonnegative(),
+		lifecycleStarted: z.number().int().nonnegative(),
+		partial: z.number().int().nonnegative(),
+		counts: LegacyCensusCountsSchema,
+		union: z.number().int().nonnegative(),
+		unreadableByPredicate: LegacyCensusCountsSchema,
+		facets: z.object({
+			inspected: z.number().int().nonnegative(),
+			unreadable: z.number().int().nonnegative(),
+		}),
+	}),
+});
+export type TediLegacyCensusResponse = z.infer<
+	typeof TediLegacyCensusResponseSchema
+>;
+
 /** Operator-only native Pi scheduling metadata. Never includes task or model payloads. */
 export const TediRuntimeRecoveryQuerySchema = z.object({
 	sessionKey: z

@@ -39,6 +39,7 @@ import { health } from "./routes/health";
 import { workstationReaper } from "./routes/workstation-reaper";
 import { githubCredentialAuthority } from "./routes/github-credential-authority";
 import { masterKeyFingerprint } from "./routes/master-key-fingerprint";
+import { legacyCensus } from "./routes/legacy-census";
 import { workspaceAppRuntime } from "./routes/workspace-app-runtime";
 import {
 	attachBodyGenerationHeaders,
@@ -244,6 +245,7 @@ app.route("/", health);
 app.route("/", workstationReaper);
 app.route("/", githubCredentialAuthority);
 app.route("/", masterKeyFingerprint);
+app.route("/", legacyCensus);
 app.route("/", workspaceAppRuntime);
 
 // =============================================================================

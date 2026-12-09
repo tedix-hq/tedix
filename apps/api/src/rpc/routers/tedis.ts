@@ -86,6 +86,7 @@ import { portableSnapshotPageProcedure } from "./tedis/portable-snapshot";
 import { portableGitReadAccessProcedure } from "./tedis/portable-export-access";
 import { portableImportBeginProcedure } from "./tedis/portable-import-access";
 import { inspectRuntimeOutboxProcedure } from "./tedis/outbox-diagnostic";
+import { inspectRuntimeLegacyCensusProcedure } from "./tedis/legacy-census";
 import {
 	createEmbeddedProviderSessionProcedure,
 	getEmbeddedProviderAvailabilityProcedure,
@@ -152,6 +153,7 @@ export const tedisContractRouter = tedisOs.router({
 	listSchedules: listSchedulesProcedure,
 	createEventTrigger: createEventTriggerProcedure,
 	inspectRuntimeOutbox: inspectRuntimeOutboxProcedure,
+	inspectRuntimeLegacyCensus: inspectRuntimeLegacyCensusProcedure,
 	inspectRuntimeRecovery: inspectRuntimeRecoveryProcedure,
 	runTelegramSecretPilot: runTelegramSecretPilotProcedure,
 	checkPrivateDelegationStore: checkPrivateDelegationStoreProcedure,
