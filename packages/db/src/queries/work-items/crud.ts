@@ -45,6 +45,7 @@ import {
 	asc,
 	desc,
 	eq,
+	gt,
 	gte,
 	inArray,
 	isNotNull,
@@ -52,11 +53,13 @@ import {
 	lte,
 	lt,
 	ne,
+	notExists,
 	notInArray,
 	or,
 	sql,
 	type SQL,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { policyPacks } from "../../schema/control-plane";
 import { workAdmissions } from "../../schema/work-factory";
@@ -623,6 +626,9 @@ export async function listWorkItemsPage(
 ): Promise<ListWorkItemsPageResult> {
 	const storeWorkItems = coreTable(db, workItems);
 	const storeWorkItemOrgCounts = coreTable(db, workItemOrgCounts);
+	const relation = alias(coreTable(db, workItemRelations), "relation");
+	const blocker = alias(storeWorkItems, "blocker");
+	const liveAttempt = alias(coreTable(db, workAttempts), "live_attempt");
 	const limit = Math.min(Math.max(Math.trunc(options.limit ?? 50), 1), 100);
 	const offset = Math.max(Math.trunc(options.offset ?? 0), 0);
 	const idPrefix = options.idPrefix?.trim().toLowerCase();
@@ -708,36 +714,56 @@ export async function listWorkItemsPage(
 				)
 			: undefined,
 		options.dispatchReadyOnly
-			? sql`NOT EXISTS (
-				SELECT 1 FROM ${coreTable(db, workItemRelations)} relation
-				JOIN ${storeWorkItems} blocker
-					ON blocker.org_id = relation.org_id AND blocker.id = relation.from_work_item_id
-				WHERE relation.org_id = ${storeWorkItems.orgId}
-					AND relation.to_work_item_id = ${storeWorkItems.id}
-					AND relation.relation_type = 'blocks'
-					AND ${dependencyBlocks(
-						db,
-						{
-							orgId: sql`relation.org_id`,
-							fromId: sql`relation.from_work_item_id`,
-							toId: sql`relation.to_work_item_id`,
-							metadata: sql`relation.metadata`,
-						},
-						{
-							disposition: sql`blocker.disposition`,
-							handedInAt: sql`blocker.handed_in_at`,
-							reviewPolicy: sql`blocker.review_policy`,
-						},
-					)}
-			)`
+			? notExists(
+					db
+						.select({ one: sql`1` })
+						.from(relation)
+						.innerJoin(
+							blocker,
+							and(
+								eq(blocker.orgId, relation.orgId),
+								eq(blocker.id, relation.fromWorkItemId),
+							),
+						)
+						.where(
+							and(
+								eq(relation.orgId, storeWorkItems.orgId),
+								eq(relation.toWorkItemId, storeWorkItems.id),
+								eq(relation.relationType, "blocks").inlineParams(),
+								dependencyBlocks(
+									db,
+									{
+										orgId: relation.orgId,
+										fromId: relation.fromWorkItemId,
+										toId: relation.toWorkItemId,
+										metadata: relation.metadata,
+									},
+									blocker,
+								),
+							),
+						),
+				)
 			: undefined,
 		// An unexpired Attempt owns the Work; admission answers already_running.
 		options.dispatchReadyOnly
-			? sql`NOT EXISTS (SELECT 1 FROM work_attempts live_attempt
-				WHERE live_attempt.org_id = ${storeWorkItems.orgId}
-				AND live_attempt.work_item_id = ${storeWorkItems.id}
-				AND live_attempt.runtime_state IN ('queued','running','waiting','retrying')
-				AND live_attempt.expires_at > ${dispatchNow})`
+			? notExists(
+					db
+						.select({ one: sql`1` })
+						.from(liveAttempt)
+						.where(
+							and(
+								eq(liveAttempt.orgId, storeWorkItems.orgId),
+								eq(liveAttempt.workItemId, storeWorkItems.id),
+								inArray(liveAttempt.runtimeState, [
+									"queued",
+									"running",
+									"waiting",
+									"retrying",
+								]).inlineParams(),
+								gt(liveAttempt.expiresAt, dispatchNow),
+							),
+						),
+				)
 			: undefined,
 		options.dispatchReadyOnly
 			? sql`NOT ${workHasUnresolvedHumanInteraction(db, dispatchNow)}`

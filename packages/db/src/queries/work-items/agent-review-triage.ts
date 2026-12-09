@@ -1,19 +1,39 @@
-import { and, eq, sql } from "drizzle-orm";
+import {
+	and,
+	count,
+	eq,
+	gt,
+	gte,
+	isNull,
+	lte,
+	max,
+	notExists,
+	or,
+	sql,
+	type SQLWrapper,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import type { DbQueryClient } from "../../query-client";
 import {
 	workEvents as d1WorkEvents,
 	workItemComments as d1WorkItemComments,
+	workItems as d1WorkItems,
 } from "../../schema/work-items";
 
 import { coreTable } from "../../core-store/client";
-import { coreStore, jsonRead, jsonParameter } from "../../core-store/dialect";
+import {
+	booleanValue,
+	coreStore,
+	jsonRead,
+	jsonParameter,
+} from "../../core-store/dialect";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Materialize a bounded recent window before examining comments; never scan the project history. */
-// Raw: both CTEs need AS MATERIALIZED, which Drizzle $with cannot emit; flattened, each comment subquery runs repeatedly.
 export function buildAgentReviewsForTriageStatement(
+	db: DbQueryClient,
 	p: {
 		orgId: string;
 		projectId: string;
@@ -23,36 +43,94 @@ export function buildAgentReviewsForTriageStatement(
 		recentAfter: string;
 		limit: number;
 	},
-	db?: DbQueryClient,
 ) {
-	const dialect = db ?? {};
-	return sql`WITH recent AS MATERIALIZED (
-		SELECT id, org_id, created_at FROM work_items ${coreStore(dialect) === "d1" ? sql`INDEXED BY idx_work_items_org_project_created` : sql``}
-		WHERE org_id = ${p.orgId} AND project_id = ${p.projectId} AND created_at >= ${p.recentAfter}
-		AND ${jsonRead(dialect, sql`metadata`, ["agentReview"], "boolean")} = ${coreStore(dialect) === "d1" ? sql`1` : sql`true`}
-		ORDER BY created_at, id LIMIT 400
-	), pending AS MATERIALIZED (
-		SELECT recent.id, recent.created_at AS "createdAt",
-			(SELECT count(*) FROM work_item_comments AS retry WHERE retry.org_id = recent.org_id AND retry.work_item_id = recent.id AND ${jsonRead(dialect, sql`retry.metadata`, ["agentReviewRetry"], "boolean")} = ${coreStore(dialect) === "d1" ? sql`1` : sql`true`}) AS retries,
-			(SELECT max(retry.created_at) FROM work_item_comments AS retry WHERE retry.org_id = recent.org_id AND retry.work_item_id = recent.id AND ${jsonRead(dialect, sql`retry.metadata`, ["agentReviewRetry"], "boolean")} = ${coreStore(dialect) === "d1" ? sql`1` : sql`true`}) AS "lastRetry"
-		FROM recent
-		WHERE NOT EXISTS (SELECT 1 FROM work_item_comments AS result WHERE result.org_id = recent.org_id AND result.work_item_id = recent.id AND result.author_type = 'tedi' AND result.author_id = ${p.leadTediId} AND ${jsonRead(dialect, sql`result.metadata`, ["agentReviewTriageResult"], "boolean")} = ${coreStore(dialect) === "d1" ? sql`1` : sql`true`} AND length(trim(result.body)) > 0)
-	)
-	SELECT id, "createdAt", retries, "lastRetry" FROM pending
-	WHERE retries <= ${p.maxRetries} AND ("lastRetry" IS NULL OR "lastRetry" <= ${p.retryBefore})
-	ORDER BY "createdAt", id LIMIT ${p.limit}`;
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const retry = alias(comments, "retry");
+	const result = alias(comments, "result");
+	const isMarked = (column: SQLWrapper, flag: string) =>
+		eq(jsonRead(db, column, [flag], "boolean"), booleanValue(db, true));
+	const recentRows = db
+		.select({
+			id: sql<string>`${items.id}`.as("id"),
+			orgId: sql<string>`${items.orgId}`.as("org_id"),
+			createdAt: sql<string>`${items.createdAt}`.as("created_at"),
+		})
+		.from(
+			coreStore(db) === "d1"
+				? sql`${items} INDEXED BY idx_work_items_org_project_created`
+				: items,
+		)
+		.where(
+			and(
+				eq(items.orgId, p.orgId),
+				eq(items.projectId, p.projectId),
+				gte(items.createdAt, p.recentAfter),
+				isMarked(items.metadata, "agentReview"),
+			),
+		)
+		.orderBy(items.createdAt, items.id)
+		.limit(400);
+	const recent = db.$with("recent").as(recentRows);
+	const retryFilter = and(
+		eq(retry.orgId, recent.orgId),
+		eq(retry.workItemId, recent.id),
+		isMarked(retry.metadata, "agentReviewRetry"),
+	);
+	const retries = db.select({ count: count() }).from(retry).where(retryFilter);
+	const lastRetry = db
+		.select({ at: max(retry.createdAt) })
+		.from(retry)
+		.where(retryFilter);
+	const pendingRows = db
+		.select({
+			id: recent.id,
+			createdAt: sql<string>`${recent.createdAt}`.as("createdAt"),
+			retries: sql<number>`${retries}`.as("retries"),
+			lastRetry: sql<string | null>`${lastRetry}`.as("lastRetry"),
+		})
+		.from(recent)
+		.where(
+			notExists(
+				db
+					.select({ one: sql`1` })
+					.from(result)
+					.where(
+						and(
+							eq(result.orgId, recent.orgId),
+							eq(result.workItemId, recent.id),
+							eq(result.authorType, "tedi").inlineParams(),
+							eq(result.authorId, p.leadTediId),
+							isMarked(result.metadata, "agentReviewTriageResult"),
+							gt(sql`length(trim(${result.body}))`, sql`0`),
+						),
+					),
+			),
+		);
+	const pending = db.$with("pending").as(pendingRows);
+	const page = db
+		.select()
+		.from(pending)
+		.where(
+			and(
+				lte(pending.retries, p.maxRetries),
+				or(isNull(pending.lastRetry), lte(pending.lastRetry, p.retryBefore)),
+			),
+		)
+		.orderBy(pending.createdAt, pending.id)
+		.limit(p.limit);
+	// Drizzle's WITH builder cannot mark a CTE MATERIALIZED. Without that fence
+	// SQLite repeats the correlated comment lookups after flattening.
+	return db.all<Awaited<typeof page>[number]>(sql`
+		WITH recent AS MATERIALIZED ${recentRows}, pending AS MATERIALIZED ${pendingRows}
+		${page.getSQL()}`);
 }
 
 export async function listAgentReviewsForTriage(
 	db: DbQueryClient,
-	p: Parameters<typeof buildAgentReviewsForTriageStatement>[0],
+	p: Parameters<typeof buildAgentReviewsForTriageStatement>[1],
 ) {
-	return db.all<{
-		id: string;
-		createdAt: string;
-		retries: number;
-		lastRetry: string | null;
-	}>(buildAgentReviewsForTriageStatement(p, db));
+	return buildAgentReviewsForTriageStatement(db, p);
 }
 
 /** Claim both the project tick slot and review attempt atomically before dispatch. */

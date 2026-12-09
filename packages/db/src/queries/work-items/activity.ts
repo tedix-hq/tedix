@@ -111,7 +111,7 @@ export async function listWorkActivity(
 	);
 	const conditions = [eq(workEvents.orgId, params.orgId)];
 	if (params.viewerUserId)
-		conditions.push(personalWorkFeedPredicate(params.viewerUserId)!);
+		conditions.push(personalWorkFeedPredicate(db, params.viewerUserId)!);
 	if (params.afterSequence !== undefined)
 		conditions.push(gt(workEvents.sequence, params.afterSequence));
 	if (params.cursor)

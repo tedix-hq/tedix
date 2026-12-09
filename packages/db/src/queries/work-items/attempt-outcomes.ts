@@ -1034,7 +1034,7 @@ export async function summarizeWorkAttemptOutcomes(
 								and(
 									eq(items.orgId, outcomes.orgId),
 									eq(items.id, outcomes.workItemId),
-									personalWorkFeedPredicate(params.viewerUserId),
+									personalWorkFeedPredicate(db, params.viewerUserId),
 								),
 							)}`
 					: undefined,
@@ -1184,7 +1184,7 @@ export async function summarizeRoutingOutcomes(
 									and(
 										eq(items.orgId, outcomes.orgId),
 										eq(items.id, outcomes.workItemId),
-										personalWorkFeedPredicate(viewerUserId),
+										personalWorkFeedPredicate(db, viewerUserId),
 									),
 								),
 						)

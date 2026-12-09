@@ -146,7 +146,7 @@ export async function readAgentScorecardHistory(
 						? anyIds(db, work.projectId, input.projectIds)
 						: undefined,
 					input.viewerUserId
-						? personalWorkFeedPredicate(input.viewerUserId)
+						? personalWorkFeedPredicate(db, input.viewerUserId)
 						: undefined,
 				),
 			),
@@ -229,7 +229,7 @@ export async function readAgentScorecardActivity(
 							? anyIds(db, work.projectId, input.projectIds)
 							: undefined,
 						input.viewerUserId
-							? personalWorkFeedPredicate(input.viewerUserId)
+							? personalWorkFeedPredicate(db, input.viewerUserId)
 							: undefined,
 					),
 				),

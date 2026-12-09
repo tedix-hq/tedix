@@ -173,7 +173,7 @@ export async function listOrgWorkAttempts(
 			and(
 				eq(workAttempts.orgId, params.orgId),
 				params.viewerUserId
-					? personalWorkFeedPredicate(params.viewerUserId)
+					? personalWorkFeedPredicate(db, params.viewerUserId)
 					: undefined,
 				params.projectId
 					? eq(workItems.projectId, params.projectId)

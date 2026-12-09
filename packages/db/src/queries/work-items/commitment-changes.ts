@@ -1,10 +1,13 @@
 import {
 	and,
+	asc,
 	eq,
 	exists,
 	gt,
 	inArray,
 	isNull,
+	isNotNull,
+	lt,
 	lte,
 	notExists,
 	notInArray,
@@ -1043,7 +1046,12 @@ export async function pruneCommitmentWakeReceipts(
 	before: string,
 ) {
 	const outbox = coreTable(db, commitmentWakeOutbox);
-	await db.delete(outbox).where(sql`${outbox.id} IN (
-		SELECT id FROM commitment_wake_outbox WHERE completed_at IS NOT NULL AND completed_at < ${before}
-		ORDER BY completed_at LIMIT 100)`);
+	const expired = db
+		.select({ id: outbox.id })
+		.from(outbox)
+		.where(and(isNotNull(outbox.completedAt), lt(outbox.completedAt, before)))
+		.orderBy(asc(outbox.completedAt))
+		.limit(100);
+	// bound-params: SQL subquery with a fixed cutoff and limit, independent of row count.
+	await db.delete(outbox).where(inArray(outbox.id, expired));
 }

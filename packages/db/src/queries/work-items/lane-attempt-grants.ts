@@ -1,4 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, notInArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
 import { coreStore } from "../../core-store/dialect";
@@ -33,6 +34,7 @@ export async function grantLaneAttempt(
 ) {
 	const workAttempts = coreTable(db, d1WorkAttempts);
 	const workEvents = coreTable(db, d1WorkEvents);
+	const priorGrant = alias(workEvents, "e");
 	noteWorkItemChange(p.orgId, p.workItemId);
 	const workItems = coreTable(db, d1WorkItems);
 	const [grant] = await db
@@ -70,9 +72,23 @@ export async function grantLaneAttempt(
 						eq(workAttempts.orgId, p.orgId),
 						eq(workAttempts.workItemId, p.workItemId),
 						eq(workAttempts.id, p.attemptId),
-						sql`${workAttempts.outcome} IN ('failed','expired')`,
-						sql`${workItems.disposition} NOT IN ('completed','cancelled')`,
-						sql`NOT EXISTS (SELECT 1 FROM work_events e WHERE e.org_id = ${p.orgId} AND e.attempt_id = ${p.attemptId} AND e.event_type = ${LANE_ATTEMPT_GRANTED})`,
+						inArray(workAttempts.outcome, ["failed", "expired"]).inlineParams(),
+						notInArray(workItems.disposition, [
+							"completed",
+							"cancelled",
+						]).inlineParams(),
+						notExists(
+							db
+								.select({ one: sql`1` })
+								.from(priorGrant)
+								.where(
+									and(
+										eq(priorGrant.orgId, p.orgId),
+										eq(priorGrant.attemptId, p.attemptId),
+										eq(priorGrant.eventType, LANE_ATTEMPT_GRANTED),
+									),
+								),
+						),
 					),
 				),
 		)

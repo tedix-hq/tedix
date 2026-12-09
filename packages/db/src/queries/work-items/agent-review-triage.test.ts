@@ -131,7 +131,7 @@ it("EXPLAIN uses the project/time index before bounded comment subqueries and ex
 	});
 	expect(await listAgentReviewsForTriage(db, policy)).toEqual([]);
 	const plan = await db.all(
-		sql`EXPLAIN QUERY PLAN ${buildAgentReviewsForTriageStatement(policy)}`,
+		sql`EXPLAIN QUERY PLAN ${buildAgentReviewsForTriageStatement(db, policy).getSQL()}`,
 	);
 	expect(JSON.stringify(plan)).toContain(
 		"idx_work_items_org_project_created (org_id=? AND project_id=? AND created_at>?)",

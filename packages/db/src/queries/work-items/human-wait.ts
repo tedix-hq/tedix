@@ -1,6 +1,19 @@
-import { sql } from "drizzle-orm";
+import {
+	and,
+	eq,
+	exists,
+	gt,
+	inArray,
+	isNull,
+	ne,
+	not,
+	or,
+	sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { jsonRead } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
+import type { DbQueryClient } from "../../query-client";
 import { workItems as d1WorkItems } from "../../schema/work-items";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
 
@@ -13,27 +26,60 @@ export function isReviewWork(db: object) {
 }
 
 /** Canonical requests hold every executor, independently of local run receipts. */
-export function workHasUnresolvedHumanInteraction(db: object, now: string) {
+export function workHasUnresolvedHumanInteraction(
+	db: DbQueryClient,
+	now: string,
+) {
 	const workItems = coreTable(db, d1WorkItems);
-	const interactions = coreTable(db, d1WorkInteractions);
-	return sql<boolean>`${sql`EXISTS (
-		SELECT 1 FROM ${interactions} human_request
-		WHERE human_request.org_id = ${workItems.orgId}
-			AND human_request.work_item_id = ${workItems.id}
-			AND human_request.target_type = 'user'
-			AND human_request.kind IN ('question', 'input', 'handoff')
-			AND human_request.status = 'open'
-			AND (coalesce(human_request.source, '') <> 'work-run-block' OR (
-				human_request.id = ${jsonRead(db, workItems.metadata, ["runBlock", "interactionId"])}
-				AND ${jsonRead(db, workItems.metadata, ["runBlock", "kind"])} = 'person'
-				AND ${jsonRead(db, workItems.metadata, ["runBlock", "version"], "number")} = ${workItems.version}
-			))
-			AND NOT (
-				${isReviewWork(db)}
-				AND COALESCE(human_request.source, '') = 'deadline-decisions'
-			)
-			AND (human_request.expires_at IS NULL OR human_request.expires_at > ${now})
-	)`}`;
+	const request = alias(coreTable(db, d1WorkInteractions), "human_request");
+	const source = sql`coalesce(${request.source}, '')`;
+	return sql<boolean>`${exists(
+		db
+			.select({ one: sql`1` })
+			.from(request)
+			.where(
+				and(
+					eq(request.orgId, workItems.orgId),
+					eq(request.workItemId, workItems.id),
+					eq(request.targetType, "user").inlineParams(),
+					inArray(request.kind, [
+						"question",
+						"input",
+						"handoff",
+					]).inlineParams(),
+					eq(request.status, "open").inlineParams(),
+					or(
+						ne(source, "work-run-block").inlineParams(),
+						and(
+							eq(
+								request.id,
+								jsonRead(db, workItems.metadata, ["runBlock", "interactionId"]),
+							),
+							eq(
+								jsonRead(db, workItems.metadata, ["runBlock", "kind"]),
+								sql`'person'`,
+							),
+							eq(
+								jsonRead(
+									db,
+									workItems.metadata,
+									["runBlock", "version"],
+									"number",
+								),
+								workItems.version,
+							),
+						),
+					),
+					not(
+						and(
+							isReviewWork(db),
+							eq(source, "deadline-decisions").inlineParams(),
+						)!,
+					),
+					or(isNull(request.expiresAt), gt(request.expiresAt, now)),
+				),
+			),
+	)}`;
 }
 
 export const HUMAN_WAIT_DETAIL =

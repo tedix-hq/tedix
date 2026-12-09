@@ -1,4 +1,5 @@
-import { and, eq, lte, sql, type SQL } from "drizzle-orm";
+import { and, eq, lte, max, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { DbQueryClient } from "../../query-client";
 import { coreTable } from "../../core-store/client";
@@ -11,15 +12,19 @@ import {
 import {
 	type WorkItem,
 	workAttempts as d1WorkAttempts,
+	workItemRelations,
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
-import { workAdmissions as d1WorkAdmissions } from "../../schema/work-factory";
+import {
+	workAdmissions as d1WorkAdmissions,
+	workApprovalProposals,
+} from "../../schema/work-factory";
 
 /** From this many failed Attempts in a row, the task waits before the next one. */
 const FAILURES_BEFORE_WAIT = 4;
 
 /** SQLite's two-argument max(); Postgres spells it greatest(). */
-function latestOf(db: DbQueryClient, a: SQL, b: SQL): SQL {
+function latestOf(db: DbQueryClient, a: SQLWrapper, b: SQLWrapper): SQL {
 	return coreStore(db) === "postgres"
 		? sql`greatest(${a}, ${b})`
 		: sql`max(${a}, ${b})`;
@@ -159,11 +164,65 @@ export function workDeferralChangedAt(
 	db: DbQueryClient,
 	item: Pick<WorkItem, "orgId" | "id"> | typeof d1WorkItems,
 ) {
-	return sql<string | null>`${sql`(SELECT max(at) FROM (
-		SELECT ${jsonRead(db, sql`deferred_item.metadata`, ["decisionContinuation", "at"])} AS at FROM work_items deferred_item WHERE deferred_item.org_id=${item.orgId} AND deferred_item.id=${item.id}
-		UNION ALL SELECT ${latestOf(db, sql`coalesce(d.updated_at, d.created_at)`, sql`r.created_at`)} FROM work_item_relations r JOIN work_items d ON d.org_id=r.org_id AND d.id=r.from_work_item_id WHERE r.org_id=${item.orgId} AND r.to_work_item_id=${item.id} AND r.relation_type='blocks'
-		UNION ALL SELECT ${latestOf(db, sql`created_at`, sql`coalesce(resolved_at, created_at)`)} FROM work_approval_proposals WHERE org_id=${item.orgId} AND work_item_id=${item.id}
-	) changes)`}`;
+	const items = coreTable(db, d1WorkItems);
+	const deferred = alias(items, "deferred_item");
+	const dependency = alias(items, "d");
+	const relation = alias(coreTable(db, workItemRelations), "r");
+	const approvals = coreTable(db, workApprovalProposals);
+	const changes = db
+		.select({
+			at: jsonRead(db, deferred.metadata, ["decisionContinuation", "at"]).as(
+				"at",
+			),
+		})
+		.from(deferred)
+		.where(and(eq(deferred.orgId, item.orgId), eq(deferred.id, item.id)))
+		.unionAll(
+			db
+				.select({
+					at: latestOf(
+						db,
+						sql`coalesce(${dependency.updatedAt}, ${dependency.createdAt})`,
+						relation.createdAt,
+					).as("at"),
+				})
+				.from(relation)
+				.innerJoin(
+					dependency,
+					and(
+						eq(dependency.orgId, relation.orgId),
+						eq(dependency.id, relation.fromWorkItemId),
+					),
+				)
+				.where(
+					and(
+						eq(relation.orgId, item.orgId),
+						eq(relation.toWorkItemId, item.id),
+						eq(relation.relationType, "blocks").inlineParams(),
+					),
+				),
+		)
+		.unionAll(
+			db
+				.select({
+					at: latestOf(
+						db,
+						approvals.createdAt,
+						sql`coalesce(${approvals.resolvedAt}, ${approvals.createdAt})`,
+					).as("at"),
+				})
+				.from(approvals)
+				.where(
+					and(
+						eq(approvals.orgId, item.orgId),
+						eq(approvals.workItemId, item.id),
+					),
+				),
+		)
+		.as("changes");
+	return sql<
+		string | null
+	>`${db.select({ at: max(changes.at) }).from(changes)}`;
 }
 
 /** Undated legacy deferrals hold selection and start even on a fresh dispatcher. */
