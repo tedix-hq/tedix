@@ -168,6 +168,21 @@ async function assertEventOffered(upstream: Upstream, row: Subscription) {
 				throw new Error(
 					`Upstream event does not offer ${mode} delivery (offers: ${delivery.join(", ") || "none"})`,
 				);
+			// An upstream may ignore an argument it does not know and send every
+			// event, so a misspelled filter must fail here, not widen silently.
+			const schema = isRecord(match.inputSchema) ? match.inputSchema : null;
+			const declared = isRecord(schema?.properties)
+				? Object.keys(schema.properties)
+				: null;
+			const unknown = declared
+				? Object.keys(row.eventArguments ?? {}).filter(
+						(key) => !declared.includes(key),
+					)
+				: [];
+			if (unknown.length)
+				throw new Error(
+					`Upstream event has no argument ${unknown.join(", ")} (it takes: ${declared!.join(", ") || "none"})`,
+				);
 			return;
 		}
 		if (typeof result.nextCursor !== "string") break;

@@ -299,6 +299,35 @@ describe("mcp_events subscription registration", () => {
 	);
 });
 
+describe("mcp_events registration", () => {
+	it("refuses an argument the upstream event does not declare", async () => {
+		const listed = {
+			events: [
+				{
+					name: row.resourceKey,
+					delivery: ["poll"],
+					inputSchema: { type: "object", properties: { threadIds: {} } },
+				},
+			],
+		};
+		const poll = { ...row, deliveryMode: "poll" as const };
+		mocks.request.mockResolvedValueOnce(listed);
+		await expect(
+			mcpEventsAdapter(context, poll).validateResource("token", {
+				...poll,
+				eventArguments: { threadId: "t-1" },
+			}),
+		).rejects.toThrow("no argument threadId (it takes: threadIds)");
+		mocks.request.mockResolvedValueOnce(listed);
+		await expect(
+			mcpEventsAdapter(context, poll).validateResource("token", {
+				...poll,
+				eventArguments: { threadIds: ["t-1"] },
+			}),
+		).resolves.toBeUndefined();
+	});
+});
+
 describe("mcp_events poll → wake", () => {
 	it("starts a new poll subscription at the upstream's current cursor without delivering older events", async () => {
 		mocks.request.mockResolvedValueOnce({
