@@ -1955,14 +1955,21 @@ export async function requireDestructiveToolApproval(
 	const policy = resolveToolRiskPolicy({ meta: tool.meta ?? null });
 	// Persisted operator tools can predate policy metadata. Bind this built-in
 	// classification to the RPC route and verified identity, never request metadata.
-	const sessionEnd =
-		tool.toolId.split("__").at(-1) === "end_external_agent_session" &&
+	const toolName = tool.toolId.split("__").at(-1);
+	const sessionLifecycleTool =
 		tool.config?.transport === "rpc" &&
-		tool.config.endpoint === "externalAgentIdentity/endSession";
-	const ownSessionEnd =
-		sessionEnd &&
-		builtinToolPolicyMetadata("end_external_agent_session")?.ownSessionRisk ===
-			"low" &&
+		((toolName === "end_external_agent_session" &&
+			tool.config.endpoint === "externalAgentIdentity/endSession") ||
+			(toolName === "revoke_external_agent_mcp_credential" &&
+				tool.config.endpoint === "externalAgentIdentity/revokeMcpCredential"))
+			? toolName
+			: undefined;
+	// The API accepts these only from the gateway-verified session and client,
+	// so an owner-approved replay of an own-session call can never succeed.
+	// A credential revoke must also name the bearer this call arrived with.
+	const ownSessionLifecycle =
+		!!sessionLifecycleTool &&
+		builtinToolPolicyMetadata(sessionLifecycleTool)?.ownSessionRisk === "low" &&
 		agent.callerIdentity?.authType === "external_agent" &&
 		!!agent.callerIdentity.externalAgentPrincipalId &&
 		!!agent.callerIdentity.externalAgentSessionId &&
@@ -1972,7 +1979,10 @@ export async function requireDestructiveToolApproval(
 		options?.args?.organizationId === agent.app.organizationId &&
 		options.args.principalId ===
 			agent.callerIdentity.externalAgentPrincipalId &&
-		options.args.sessionId === agent.callerIdentity.externalAgentSessionId;
+		options.args.sessionId === agent.callerIdentity.externalAgentSessionId &&
+		(sessionLifecycleTool !== "revoke_external_agent_mcp_credential" ||
+			options.args.clientRecordId ===
+				agent.callerIdentity.externalAgentClientRecordId);
 	// An owner/admin purpose repair is bounded; any other update stays unclassified.
 	const purposeRepairPolicy =
 		policy?.argumentPolicy === "work_item_purpose_repair";
@@ -2002,16 +2012,16 @@ export async function requireDestructiveToolApproval(
 	const risk =
 		reviewedEffect ??
 		(certificationStart ? "bounded_write" : undefined) ??
-		(ownSessionEnd
+		(ownSessionLifecycle
 			? "bounded_write"
-			: sessionEnd || (policy?.argumentPolicy && !purposeRepairPolicy)
+			: sessionLifecycleTool || (policy?.argumentPolicy && !purposeRepairPolicy)
 				? "high_impact_write"
 				: purposeRepairPolicy
 					? boundedPurposeRepair
 						? "bounded_write"
 						: undefined
 					: policy?.riskTier);
-	if (ownSessionEnd || reviewedEffect || certificationStart)
+	if (ownSessionLifecycle || reviewedEffect || certificationStart)
 		annotations = {
 			...annotations,
 			readOnlyHint: reviewedEffect === "read",
@@ -2024,6 +2034,9 @@ export async function requireDestructiveToolApproval(
 		annotations?.destructiveHint === true ||
 		(!reviewedEffect &&
 			!certificationStart &&
+			// Giving up the caller's own bearer reduces access; it is not the
+			// credential handling the reserved class protects.
+			!ownSessionLifecycle &&
 			humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`)
 				.length > 0) ||
 		risk === "high_impact_write" ||
@@ -2625,7 +2638,7 @@ export async function requireDestructiveToolApproval(
 		policy: autonomy,
 		classId: `tool:${agent.appSlug ?? ""}:${tool.toolId}`,
 		risk:
-			ownSessionEnd || risk === "read"
+			ownSessionLifecycle || risk === "read"
 				? "low"
 				: risk === "bounded_write"
 					? "medium"
@@ -2635,7 +2648,9 @@ export async function requireDestructiveToolApproval(
 		content:
 			reviewedEffect || certificationStart
 				? "reviewed tool effect"
-				: `${agent.appSlug ?? ""}:${tool.toolId}`,
+				: ownSessionLifecycle
+					? "verified own-session lifecycle"
+					: `${agent.appSlug ?? ""}:${tool.toolId}`,
 	});
 	const wouldAutoApprove =
 		(autonomy && autonomousDecision.autoApprove) ||

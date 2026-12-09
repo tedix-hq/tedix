@@ -83,6 +83,11 @@
 			"blastRadius": "tenant",
 			"ownSessionRisk": "low"
 		},
+		"revoke_external_agent_mcp_credential": {
+			"riskTier": "high_impact_write",
+			"blastRadius": "tenant",
+			"ownSessionRisk": "low"
+		},
 		"cancel_work_item": {
 			"riskTier": "bounded_write",
 			"blastRadius": "single_resource"

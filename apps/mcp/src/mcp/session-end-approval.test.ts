@@ -153,3 +153,46 @@ describe("verified own-session shutdown", () => {
 		expect(result?.isError).toBe(true);
 	});
 });
+
+describe("verified own-credential revoke", () => {
+	const revokeTool = {
+		toolId: "external__revoke_external_agent_mcp_credential",
+		title: "Revoke external agent MCP credential",
+		config: {
+			transport: "rpc",
+			endpoint: "externalAgentIdentity/revokeMcpCredential",
+		},
+	};
+	const revokeArgs = { ...args, clientRecordId: "example-client" };
+
+	it("revokes the bearer this call arrived with without an approval", async () => {
+		const ctx = context();
+		expect(
+			await requireDestructiveToolApproval(
+				ctx,
+				revokeTool,
+				{ destructiveHint: true },
+				{ args: revokeArgs },
+			),
+		).toBeNull();
+		expect(ctx.server.server.elicitInput).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ clientRecordId: "another-client-of-the-same-session" },
+		{ sessionId: "another-session-of-the-same-agent" },
+		{ principalId: "other-agent" },
+	])(
+		"requires human approval for someone else's credential: %j",
+		async (target) => {
+			const result = await requireDestructiveToolApproval(
+				context(),
+				revokeTool,
+				{ destructiveHint: false },
+				{ args: { ...revokeArgs, ...target } },
+			);
+			expect(result?.isError).toBe(true);
+			expect(callToolResultText(result!)).toContain("Human approval required");
+		},
+	);
+});
