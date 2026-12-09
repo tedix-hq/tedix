@@ -8972,6 +8972,273 @@
 									}
 								},
 								"additionalProperties": false
+							},
+							"providers": {
+								"type": "object",
+								"propertyNames": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 80
+								},
+								"additionalProperties": {
+									"type": "object",
+									"properties": {
+										"name": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 80
+										},
+										"kind": {
+											"type": "string",
+											"enum": [
+												"tedix_included",
+												"api_key",
+												"gateway",
+												"subscription",
+												"local"
+											]
+										},
+										"enabled": {
+											"type": "boolean"
+										},
+										"billing": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 200
+										},
+										"monthlySpendLimitUsd": {
+											"type": "number",
+											"exclusiveMinimum": 0,
+											"maximum": 10000000
+										},
+										"apiKey": {
+											"type": "object",
+											"properties": {
+												"vendor": {
+													"type": "string",
+													"enum": [
+														"anthropic",
+														"openai",
+														"azure-openai",
+														"aws-bedrock",
+														"workers-ai"
+													]
+												},
+												"region": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 60
+												},
+												"endpoint": {
+													"type": "string",
+													"maxLength": 500,
+													"format": "uri"
+												},
+												"deployment": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 200
+												},
+												"secretRef": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 100,
+													"pattern": "^[A-Z][A-Z0-9_]*$"
+												}
+											},
+											"required": ["vendor", "secretRef"],
+											"additionalProperties": false
+										},
+										"gateway": {
+											"oneOf": [
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"const": "cloudflare-ai-gateway"
+														},
+														"accountId": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"gatewayId": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"tokenSecretRef": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 100,
+															"pattern": "^[A-Z][A-Z0-9_]*$"
+														}
+													},
+													"required": [
+														"type",
+														"accountId",
+														"gatewayId",
+														"tokenSecretRef"
+													],
+													"additionalProperties": false
+												},
+												{
+													"type": "object",
+													"properties": {
+														"type": {
+															"type": "string",
+															"const": "openai-compatible"
+														},
+														"baseUrl": {
+															"type": "string",
+															"maxLength": 500,
+															"format": "uri"
+														},
+														"keySecretRef": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 100,
+															"pattern": "^[A-Z][A-Z0-9_]*$"
+														}
+													},
+													"required": ["type", "baseUrl", "keySecretRef"],
+													"additionalProperties": false
+												}
+											]
+										},
+										"chatProviders": {
+											"maxItems": 8,
+											"type": "array",
+											"items": {
+												"type": "string",
+												"enum": [
+													"azure-openai",
+													"aws-bedrock",
+													"google-vertex",
+													"anthropic",
+													"openai",
+													"cloudflare",
+													"workers-ai",
+													"local-openai"
+												]
+											}
+										},
+										"efforts": {
+											"maxItems": 5,
+											"type": "array",
+											"items": {
+												"type": "string",
+												"enum": ["low", "medium", "high", "xhigh", "max"]
+											}
+										},
+										"executor": {
+											"anyOf": [
+												{
+													"type": "string",
+													"enum": [
+														"codex",
+														"claude-code",
+														"cursor",
+														"antigravity",
+														"opencode",
+														"devin",
+														"thread-host",
+														"tedi"
+													]
+												},
+												{
+													"type": "string",
+													"pattern": "^local-[a-z0-9]+(?:-[a-z0-9]+)*$"
+												}
+											]
+										},
+										"effortOption": {
+											"type": "string",
+											"enum": ["reasoningEffort", "effort"]
+										},
+										"vendor": {
+											"type": "string",
+											"minLength": 1,
+											"maxLength": 80
+										},
+										"priceList": {
+											"type": "object",
+											"properties": {
+												"provider": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"account": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 80
+												},
+												"fallback": {
+													"maxItems": 8,
+													"type": "array",
+													"items": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 80
+													}
+												}
+											},
+											"required": ["provider"],
+											"additionalProperties": false
+										},
+										"families": {
+											"type": "object",
+											"propertyNames": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 80
+											},
+											"additionalProperties": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 160
+											}
+										},
+										"models": {
+											"type": "object",
+											"propertyNames": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 200
+											},
+											"additionalProperties": {
+												"type": "object",
+												"properties": {
+													"name": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 120
+													},
+													"goodAt": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 160
+													},
+													"hidden": {
+														"type": "boolean"
+													}
+												},
+												"additionalProperties": false
+											}
+										}
+									},
+									"required": [
+										"name",
+										"kind",
+										"enabled",
+										"billing",
+										"efforts",
+										"models"
+									],
+									"additionalProperties": false
+								}
 							}
 						},
 						"required": ["routing", "runners"],
