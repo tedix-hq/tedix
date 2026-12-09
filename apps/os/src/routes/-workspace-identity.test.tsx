@@ -120,7 +120,7 @@ it("resolves people and tedis in workspace apps", async () => {
 		);
 		await vi.waitFor(() => {
 			expect(
-				Array.from(host.querySelectorAll("button"), (button) =>
+				Array.from(host.querySelectorAll("button.work-actor"), (button) =>
 					button.getAttribute("aria-label"),
 				),
 			).toEqual(["Morgan Lee", "Morgan Lee", "Cedar"]);

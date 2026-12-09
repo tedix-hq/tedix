@@ -31,7 +31,7 @@ function fixture() {
 			.run(id, ORG_ID, id, id, leadTediId, NOW);
 	const delegate = (
 		childRunId: string,
-		content = "Draft the fictional invoice",
+		content = "Draft the fictional budget summary",
 	) =>
 		createDelegationWorkItem(context, {
 			assigneeTediId: "tedi-cfo",
@@ -101,12 +101,12 @@ describe("Home delegation and the project a request points at", () => {
 		f.addProject("growth", null);
 		await f.delegate(
 			"child-run-1",
-			"[[tedix-context:workspace:5eed0014-0000-4000-8000-000000000014:Finance]]\n\nPlease draft the fictional invoice: use the sample prices.",
+			"[[tedix-context:workspace:5eed0014-0000-4000-8000-000000000014:Finance]]\n\nPlease draft the fictional budget summary: use the sample prices.",
 		);
 		expect(
 			f.sqlite.prepare("SELECT title FROM work_items").get(),
 		).toMatchObject({
-			title: "Draft the fictional invoice",
+			title: "Draft the fictional budget summary",
 		});
 		expect(f.work()).toEqual([
 			{

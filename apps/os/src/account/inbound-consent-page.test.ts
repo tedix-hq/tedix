@@ -480,7 +480,7 @@ it("submits every read-only capability subset without adding declined authority"
 	const read = selectConsentPreset(offered, "read").filter(
 		(name) => name.startsWith("mcp:") || name.startsWith("connections."),
 	);
-	expect(read).toHaveLength(11);
+	expect(read).toHaveLength(12);
 	for (let mask = 0; mask < 2 ** read.length; mask++) {
 		const selected = read.filter((_, index) => Boolean(mask & (1 << index)));
 		const permissions = selectedConsentPermissions(

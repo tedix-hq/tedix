@@ -23,9 +23,14 @@ vi.mock("@/lib/use-os-preferences", () => ({
 	}),
 }));
 vi.mock("@/components/kumo/link-provider", () => ({
-	OsRouterLink: ({ to, ...props }: { to: string }) => (
-		<a href={to} {...props} />
-	),
+	OsRouterLink: ({
+		to,
+		params,
+		...props
+	}: {
+		to: string;
+		params?: { page?: string };
+	}) => <a href={params?.page ? `/${params.page}` : to} {...props} />,
 }));
 vi.mock("@/lib/local-inference", () => ({
 	isLocalSession: () => viewer.local,

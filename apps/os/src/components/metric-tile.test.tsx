@@ -103,7 +103,7 @@ describe("MetricTile", () => {
 				tile={measured({ href: "/work?tab=needs-you&type=questions" })}
 			/>,
 		);
-		expect(html).toContain('href="/work?tab=needs-you&type=questions"');
+		expect(html).toContain('href="/work?tab=needs-you&amp;type=questions"');
 		expect(html).toContain(">42<");
 	});
 });

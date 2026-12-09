@@ -1,3 +1,5 @@
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vite-plus/test";
 import { WorkActorDirectoryContext } from "./work-actor-avatar";
@@ -35,6 +37,22 @@ const directory: ActorDirectory = new Map<string, ActorProfile>([
 		] as const;
 	}),
 ]);
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** Closed decision panels fill in on the render after the card appears. */
+async function renderInDocument(node: ReactNode) {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	await act(async () => root.render(node));
+	const html = host.innerHTML;
+	act(() => root.unmount());
+	host.remove();
+	return html;
+}
 
 it("shows each configured personal agent and represented user in Feed, Deck and source details", () => {
 	for (const item of PERSONAL_AGENT_FINDINGS) {
@@ -87,7 +105,7 @@ it("shows each configured personal agent and represented user in Feed, Deck and 
 	}
 });
 
-it("does not trust a body name, metadata identity or user/tedi harness label", () => {
+it("does not trust a body name, metadata identity or user/tedi harness label", async () => {
 	const actor = workActorReference("user", "morgan", {
 		host: "codex",
 		personalAgent: PERSONAL_AGENT_PRINCIPALS[0]!.metadata.personalAgent,
@@ -106,7 +124,7 @@ it("does not trust a body name, metadata identity or user/tedi harness label", (
 		expect(resolved.represented).toBeUndefined();
 		expect(resolved.image).toBeUndefined();
 	}
-	const html = renderToStaticMarkup(
+	const html = await renderInDocument(
 		<WorkDecisionCard
 			kind="proposal"
 			title="A finding"
@@ -123,7 +141,7 @@ it("does not trust a body name, metadata identity or user/tedi harness label", (
 	);
 });
 
-it("shows a personal agent's configured logo and represented user on its Decisions card", () => {
+it("shows a personal agent's configured logo and represented user on its Decisions card", async () => {
 	const contribution = {
 		sourceAgentId: "33333333-3333-4333-8333-333333333333",
 		sourceAgentName: "Wren",
@@ -144,7 +162,7 @@ it("shows a personal agent's configured logo and represented user on its Decisio
 		image: contribution.imageUrl,
 		label: "Wren for Morgan Lee",
 	});
-	const html = renderToStaticMarkup(
+	const html = await renderInDocument(
 		<WorkActorDirectoryContext.Provider value={directory}>
 			<WorkDecisionCard
 				kind="proposal"

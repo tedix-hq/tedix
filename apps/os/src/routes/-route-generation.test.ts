@@ -32,7 +32,8 @@ describe("OS route generation", () => {
 				"__root__",
 				"/_session",
 				"/_session/_tenant",
-				"/_session/_tenant/$",
+				// The sidebar page route renders not-found for unknown pages.
+				"/_session/_tenant/$page/{-$section}",
 			]);
 		},
 	);

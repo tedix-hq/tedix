@@ -559,7 +559,8 @@ describe("Work Item created, assigned and closed ledger feeds", () => {
 			]),
 		).toEqual([
 			[null, "codex"],
-			[null, "claude-code"],
+			// Acceptance put the executor-less item on the default lane.
+			["any-local", "claude-code"],
 		]);
 		expect((await read("assigned", "codex")).map((row) => row.id)).toEqual([
 			"created-a",

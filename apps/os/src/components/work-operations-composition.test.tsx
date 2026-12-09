@@ -231,6 +231,14 @@ it("completes an eligible task only after confirmation and keeps a refusal visib
 	api.reads["workItems.getById"] = detail;
 	api.reads["workItems.listAttempts"] = { data: [], nextCursor: null };
 	api.reads["workItems.listEvents"] = { events: [], nextCursor: null };
+	api.reads["workItems.getReadiness"] = {
+		workItemId: id,
+		state: "ready",
+		ready: true,
+		reasons: [],
+		gates: [],
+	};
+	api.reads["workItems.getProposalVerdict"] = null;
 	api.reads["externalAgentIdentity.listPrincipals"] = [];
 	const page = await mount(<WorkItemPage itemId={id} />);
 	const status = page.host.querySelector('[aria-label="Work item status"]')!;
