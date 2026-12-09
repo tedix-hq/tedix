@@ -13,6 +13,8 @@ export default defineConfig({
 			additionalExports: {
 				CodemodeRuntime: "DurableObject",
 				ConversationFacet: "DurableObject",
+				LegacyCensusFacet: "DurableObject",
+				LegacyCensusSeedFacet: "DurableObject",
 			},
 			miniflare: {
 				compatibilityDate: wranglerCompatibilityDate(
@@ -67,6 +69,10 @@ export default defineConfig({
 						useSQLite: true,
 					},
 					KERNEL_WAKE: { className: "KernelWakeFixture", useSQLite: true },
+					LEGACY_CENSUS: {
+						className: "LegacyCensusParentFixture",
+						useSQLite: true,
+					},
 				},
 			},
 		}),

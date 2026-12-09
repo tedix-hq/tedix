@@ -34,6 +34,11 @@ export {
 	TurnAdmissionWorkflowFixture,
 } from "./turn-admission-fixture";
 export { RegistryRestoreFixture } from "./registry-restore-fixture";
+export {
+	LegacyCensusParentFixture,
+	LegacyCensusSeedFacet,
+} from "./legacy-census-fixture";
+export { LegacyCensusFacet } from "../../src/legacy-census";
 export { PiPlatformFixture } from "./platform-fixtures";
 import { PiStorageFixture as ActualPiStorageFixture } from "./storage-fixture";
 export class PiStorageFixture extends ActualPiStorageFixture {

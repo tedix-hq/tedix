@@ -137,6 +137,7 @@ import {
 } from "./facet-registry-rebuild";
 import { type FacetHistoryInput } from "./facet-history-context";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
+import { censusLegacyObject, type LegacyObjectCensus } from "./legacy-census";
 import { type LearningTelemetry } from "./learning-telemetry";
 import {
 	readStoredRuntimeAdmission,
@@ -4817,6 +4818,15 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		scheduleIds: string[],
 	): Promise<string[]> {
 		return confirmLegacyOrphanScheduleRemoval(this.cronHost(), scheduleIds);
+	}
+
+	/**
+	 * Read-only legacy census (legacy-census.ts). Deliberately not `async`: the
+	 * Agents SDK starts the lifecycle, and so onStart, before an async RPC
+	 * method on a cold object. This entry reads storage without starting it.
+	 */
+	legacyCensus(): Promise<LegacyObjectCensus> {
+		return censusLegacyObject(this.ctx, "agent", this.lifecycle.isStarted());
 	}
 
 	async cleanupOrphanSchedules(input?: { expectedSlugs?: string[] }): Promise<{

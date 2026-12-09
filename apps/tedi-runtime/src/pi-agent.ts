@@ -18,6 +18,7 @@ import {
 	type FacetAdmissionCustody,
 } from "./runtime-admission-do";
 import { InertRuntimeDO, requiresInertReceiver } from "./inert-runtime-do";
+import { readFacetLegacyCensus, type LegacyFacetCensus } from "./legacy-census";
 import type { AdmissionOwner } from "./runtime-admission";
 export type FacetAdmissionResponse =
 	| { enabled: false; root?: NativeRootProof; custody?: FacetAdmissionCustody }
@@ -175,6 +176,11 @@ export abstract class PiAgent<Env extends Cloudflare.Env, State> extends Agent<
 		super(ctx, env);
 		// Legacy storage goes first. PiHarness's onStart supplies durable wake/recovery.
 		this.lifecycle.use(this.legacySessions).use(this.piHarness);
+	}
+
+	/** Census read for a facet that is already running; synchronous so it starts nothing. */
+	legacyCensusFacet(): LegacyFacetCensus {
+		return readFacetLegacyCensus(this.ctx.storage, "runtime");
 	}
 
 	protected override async onBeforeFacetLifecycleAlarm(): Promise<void> {
