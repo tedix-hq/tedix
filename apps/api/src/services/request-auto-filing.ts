@@ -23,7 +23,10 @@ import {
 } from "@tedix/db/queries/work-items/crud";
 import type { LedgerModel } from "./agent-session-request-ledger";
 import { REQUEST_FILING_POLICY } from "@tedix/api-contract/schemas/request-filing-policy";
-import { isRunnerResumeRequest } from "./runner-ledger-prompts";
+import {
+	isRunnerLedgerPrompt,
+	isRunnerResumeRequest,
+} from "./runner-ledger-prompts";
 import { isWorkReminder } from "./work-reminders";
 
 export const AUTO_FILING_THRESHOLD = REQUEST_FILING_POLICY.autoApplyConfidence;
@@ -85,16 +88,22 @@ export async function autoFileRequests(
 		string,
 		Awaited<ReturnType<typeof getWorkAgentSession>>
 	>();
-	async function discardRunnerResume(row: { id: string; text: string }) {
-		if (!isRunnerResumeRequest(row.text)) return false;
+	async function discardRunnerResume(
+		row: { id: string; text: string },
+		laneBrief?: string,
+	) {
+		if (
+			!isRunnerResumeRequest(row.text) &&
+			!(laneBrief && isRunnerLedgerPrompt(laneBrief))
+		)
+			return false;
 		await updateAgentSessionRequests(db, {
 			...owner,
 			updates: [
 				{
 					id: row.id,
 					status: "cancelled",
-					evidence:
-						"Runner resume instructions already belong to existing Work.",
+					evidence: "Runner lane briefs already belong to existing Work.",
 				},
 			],
 		});
@@ -113,6 +122,8 @@ export async function autoFileRequests(
 				}),
 			);
 		const session = sessions.get(sessionKey);
+		// A runner lane's brief is split into ledger rows that belong to its Work.
+		if (await discardRunnerResume(row, session?.telemetry?.brief)) continue;
 		const sourceSession = session
 			? {
 					projectId: session.projectId,

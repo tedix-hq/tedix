@@ -139,6 +139,32 @@ describe("automatic filing", () => {
 			expect(await db.select().from(workItems)).toEqual([]);
 		},
 	);
+	it("skips rows split from a runner lane's brief", async () => {
+		const { db, model } = await fixture(
+			"request",
+			"Run shell sleep of 240 seconds",
+		);
+		await db.insert(workAgentSessions).values({
+			id: "lane",
+			organizationId: owner.organizationId,
+			userId: owner.userId,
+			harness: "codex",
+			sessionKey: "session-example",
+			label: "Lane",
+			state: "working",
+			stateSince: now,
+			lastEventAt: now,
+			telemetry: {
+				brief:
+					"Work 9b81cd43-2684-4d48-9735-68d90c942abc\nAccepted outcome: Fix it\nProject 8c5a9214-1a7b-45d3-af63-13fced53f2cf\nTedix CLI selectors: []",
+			} as never,
+		});
+		await autoFileRequests(db, model, { ...owner, now });
+		expect(model.chooseProject).not.toHaveBeenCalled();
+		expect((await listAgentSessionRequests(db, owner))[0]?.status).toBe(
+			"cancelled",
+		);
+	});
 	it.each([
 		["open_loop", "Check whether the lane reported back"],
 		["request", "Dispatch the pending repair"],
