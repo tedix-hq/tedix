@@ -191,9 +191,17 @@ describe("conversation event triggers", () => {
 			}),
 		).rejects.toThrow();
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
-		await tedi
-			.create({ ...trigger, conversationId: "c-1", once: true })
-			.catch(() => undefined);
+		mocks.registerSubscription.mockRejectedValueOnce(
+			new Error(
+				"Upstream event has no argument threadId (it takes: threadIds)",
+			),
+		);
+		await expect(
+			tedi.create({ ...trigger, conversationId: "c-1", once: true }),
+		).rejects.toMatchObject({
+			code: "BAD_REQUEST",
+			message: expect.stringContaining("it takes: threadIds"),
+		});
 		expect(mocks.registerSubscription).toHaveBeenCalledWith(
 			expect.anything(),
 			"org-test",

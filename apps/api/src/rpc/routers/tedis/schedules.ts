@@ -217,25 +217,33 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 					deliveryMode: "poll",
 				});
 			case "mcp_event":
-				return registerSubscription(context, tedi.organizationId, {
-					...target,
-					...(input.conversationId
-						? {
-								skillId: undefined,
-								skillRevision: undefined,
-								wakeConversationId: input.conversationId,
-							}
-						: {}),
-					wakeOnce: input.once,
-					adapter: "mcp_events",
-					providerId: input.providerId,
-					deliveryMode: input.deliveryMode,
-					mcpEvents: {
-						appId: input.appId,
-						eventName: input.eventName,
-						arguments: input.arguments,
-						maxWakesPerHour: input.maxWakesPerHour,
-					},
-				});
+				try {
+					return await registerSubscription(context, tedi.organizationId, {
+						...target,
+						...(input.conversationId
+							? {
+									skillId: undefined,
+									skillRevision: undefined,
+									wakeConversationId: input.conversationId,
+								}
+							: {}),
+						wakeOnce: input.once,
+						adapter: "mcp_events",
+						providerId: input.providerId,
+						deliveryMode: input.deliveryMode,
+						mcpEvents: {
+							appId: input.appId,
+							eventName: input.eventName,
+							arguments: input.arguments,
+							maxWakesPerHour: input.maxWakesPerHour,
+						},
+					});
+				} catch (error) {
+					// The upstream's own answer (an unknown event, a missing delivery
+					// mode or argument) tells the caller how to fix the request.
+					if (error instanceof Error && error.message.startsWith("Upstream "))
+						throw createError(ErrorCodes.BAD_REQUEST, error.message);
+					throw error;
+				}
 		}
 	});
