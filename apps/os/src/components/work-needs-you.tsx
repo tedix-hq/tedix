@@ -117,12 +117,10 @@ export function useNeedsYouList() {
 			const project = projectId ? projectNames.get(projectId) : undefined;
 			list.push({
 				key: `request:${row.request.id}`,
-				type:
-					kind === "approval"
-						? "approvals"
-						: kind === "question"
-							? "questions"
-							: "decisions",
+				// An approval-kind request opens in the Decisions deck, not on the
+				// Approvals tab (runtime approvals, Work-start proposals), so it is
+				// counted where it can be found.
+				type: kind === "question" ? "questions" : "decisions",
 				title: interactionSubject(row.request),
 				// The project says what it is about; who asked only when there is none.
 				detail: project ?? (row.askedBy ? plainAskerName(row.askedBy) : null),

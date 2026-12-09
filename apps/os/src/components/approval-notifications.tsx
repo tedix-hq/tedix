@@ -330,11 +330,11 @@ export function ActivityPanel({
 						<div className="grid grid-cols-[minmax(0,1fr)]">
 							{!here && waitingInDecisions > 0 && (
 								<Link
-									href="/work?tab=needs-you&type=decisions"
+									href="/work?tab=needs-you"
 									className="px-4 py-3"
 									onClick={onClose}
 								>
-									Open Decisions (
+									Open Needs you (
 									{needsYouLabel(waitingInDecisions, needsYou.more)} waiting)
 								</Link>
 							)}
