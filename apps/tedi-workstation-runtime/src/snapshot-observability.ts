@@ -3,7 +3,8 @@ export type SnapshotOperation =
 	| "restore"
 	| "migrate"
 	| "discard"
-	| "fallback";
+	| "fallback"
+	| "resume";
 export type SnapshotOutcome = "success" | "failure" | "skipped";
 export type SnapshotReason =
 	| "none"
@@ -13,7 +14,10 @@ export type SnapshotReason =
 	| "provider_rejected"
 	| "sync_failed"
 	| "missing_fence"
-	| "not_running";
+	| "not_running"
+	| "no_snapshot"
+	| "disk_preserved"
+	| "start_failed";
 
 export interface SnapshotMetric {
 	operation: SnapshotOperation;

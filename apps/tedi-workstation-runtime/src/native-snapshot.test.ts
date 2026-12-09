@@ -342,4 +342,56 @@ describe("native workstation snapshot resume", () => {
 		);
 		expect(fixture.rows.has("native-resume-snapshot")).toBe(false);
 	});
+
+	it("counts a resume without a snapshot as one new-disk result, never a cold start", async () => {
+		const analytics = { writeDataPoint: vi.fn() };
+		const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+		const resumes = () =>
+			analytics.writeDataPoint.mock.calls.filter(
+				([point]) => point.blobs[1] === "resume",
+			);
+		const start = () => {
+			const instance = host();
+			(
+				instance as unknown as { env: { RUNTIME_ANALYTICS: unknown } }
+			).env.RUNTIME_ANALYTICS = analytics;
+			return instance;
+		};
+		fixture.container.start.mockImplementation(() => {
+			fixture.container.running = true;
+		});
+		const first = start();
+		await first.setOutboundPolicy(policy);
+		await first.readFile("/workspace");
+		expect(resumes()).toHaveLength(0);
+
+		// The container went away without a saved snapshot.
+		fixture.container.running = false;
+		const second = start();
+		await second.setOutboundPolicy(policy);
+		await second.readFile("/workspace");
+		expect(resumes()).toEqual([
+			[
+				{
+					blobs: ["workstation_snapshot", "resume", "success", "no_snapshot"],
+					doubles: [expect.any(Number), 0, 0],
+				},
+			],
+		]);
+
+		fixture.container.running = false;
+		fixture.container.start.mockImplementationOnce(() => {
+			throw new Error("no capacity");
+		});
+		const third = start();
+		await third.setOutboundPolicy(policy);
+		await expect(third.readFile("/workspace")).rejects.toThrow();
+		expect(resumes().at(-1)?.[0].blobs).toEqual([
+			"workstation_snapshot",
+			"resume",
+			"failure",
+			"start_failed",
+		]);
+		info.mockRestore();
+	});
 });

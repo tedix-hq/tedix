@@ -20,10 +20,14 @@ import {
 	type WorkstationResumeSnapshot,
 	type WorkstationSnapshotFence,
 } from "./snapshot-resume";
-import { emitSnapshotMetric } from "./snapshot-observability";
+import {
+	emitSnapshotMetric,
+	type SnapshotReason,
+} from "./snapshot-observability";
 import { EXPORT_WORKSPACE, IMPORT_WORKSPACE } from "./snapshot-migration";
 
 const RESUME_SNAPSHOT_KEY = "native-resume-snapshot";
+const CONTAINER_STARTED_KEY = "container-started";
 const SNAPSHOT_ALARM_DELAY_MS = 9 * 60 * 1000;
 // A raw Container, unlike the Sandbox class, does not trust the ephemeral CA
 // that HTTPS interception mounts after start, and native exec processes do not
@@ -235,7 +239,47 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 			);
 	}
 
+	// One final "resume" metric per actual resume: a start of a workstation that
+	// ran before (a started marker) or that holds a saved snapshot. A first boot
+	// is not a resume and emits none.
 	protected override async startContainer(): Promise<void> {
+		const startedAt = Date.now();
+		const saved =
+			await this.ctx.storage.get<WorkstationResumeSnapshot>(
+				RESUME_SNAPSHOT_KEY,
+			);
+		const resuming =
+			Boolean(saved) ||
+			(await this.ctx.storage.get(CONTAINER_STARTED_KEY)) === true;
+		let result: { disk: "preserved" | "new"; reason: SnapshotReason };
+		try {
+			result = await this.#startContainer();
+		} catch (error) {
+			if (resuming)
+				emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
+					operation: "resume",
+					outcome: "failure",
+					reason: "start_failed",
+					durationMs: Date.now() - startedAt,
+					retainedReference: 0,
+				});
+			throw error;
+		}
+		await this.ctx.storage.put(CONTAINER_STARTED_KEY, true);
+		if (resuming)
+			emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
+				operation: "resume",
+				outcome: "success",
+				reason: result.disk === "preserved" ? "disk_preserved" : result.reason,
+				durationMs: Date.now() - startedAt,
+				retainedReference: 0,
+			});
+	}
+
+	async #startContainer(): Promise<{
+		disk: "preserved" | "new";
+		reason: SnapshotReason;
+	}> {
 		const options = this.startOptions();
 		const image = options.image;
 		if (!image) throw new Error("Workstation container image is unavailable");
@@ -264,7 +308,7 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 					ageMs,
 					retainedReference: 0,
 				});
-				return;
+				return { disk: "preserved", reason: "none" };
 			} catch (error) {
 				emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
 					operation: "migrate",
@@ -296,7 +340,7 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 					ageMs,
 					retainedReference: 0,
 				});
-				return;
+				return { disk: "preserved", reason: "none" };
 			} catch {
 				fallbackReason = "provider_rejected";
 				if (this.container.running)
@@ -322,15 +366,31 @@ export class TediWorkstationRuntimeSandbox extends NativeContainerSandbox<TediRu
 				retainedReference: 0,
 			});
 		}
+		const fallbackStartedAt = Date.now();
+		try {
+			await super.startContainer();
+		} catch (error) {
+			if (fallbackReason)
+				emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
+					operation: "fallback",
+					outcome: "failure",
+					reason: fallbackReason,
+					durationMs: Date.now() - fallbackStartedAt,
+					ageMs,
+					retainedReference: 0,
+				});
+			throw error;
+		}
 		if (fallbackReason)
 			emitSnapshotMetric(this.env.RUNTIME_ANALYTICS, {
 				operation: "fallback",
 				outcome: "success",
 				reason: fallbackReason,
+				durationMs: Date.now() - fallbackStartedAt,
 				ageMs,
 				retainedReference: 0,
 			});
-		await super.startContainer();
+		return { disk: "new", reason: fallbackReason ?? "no_snapshot" };
 	}
 
 	protected override async afterContainerAccess(): Promise<void> {
