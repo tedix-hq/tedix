@@ -3,14 +3,33 @@ import { MCP_CLIENT_CAPABILITIES_META_KEY } from "@tedix/mcp-shared/protocol";
 import { requireDestructiveToolApproval } from "./governance";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { ServerContext } from "./server-context";
+import { resolveWireAnnotations } from "./tool-registration-policy";
 
 const ask = buildHomeSurfaceTools().find((tool) => tool.toolId === "ask")!;
+// Gateway and Code Mode calls pass these: the high-impact class reads as destructive.
+const wireAnnotations = resolveWireAnnotations(ask);
 
 function ownerContext() {
 	return {
 		server: { server: { elicitInput: vi.fn() } },
 		appSlug: "connect",
 		callerIdentity: { authType: "oauth", userId: "owner" },
+	} as unknown as ServerContext;
+}
+
+function runnerContext() {
+	return {
+		server: { server: { elicitInput: vi.fn() } },
+		appSlug: "connect",
+		app: { organizationId: "fictional-org" },
+		callerIdentity: {
+			authType: "external_agent",
+			userId: "owner",
+			organizationId: "fictional-org",
+			externalAgentPrincipalId: "fictional-runner",
+			externalAgentSessionId: "fictional-session",
+			externalAgentClientRecordId: "fictional-client",
+		},
 	} as unknown as ServerContext;
 }
 
@@ -27,15 +46,20 @@ const options = {
 };
 
 describe("Home ingress approval", () => {
-	it.each(["ask", "enqueue_kernel_runtime_message"])(
-		"lets the kernel assess the request behind %s for a tasks-capable owner CLI",
-		async (toolId) => {
-			const context = ownerContext();
+	it.each([
+		["ask", "an owner CLI"],
+		["enqueue_kernel_runtime_message", "an owner CLI"],
+		["ask", "a verified runner"],
+	] as const)(
+		"lets the kernel assess the request behind %s for %s",
+		async (toolId, caller) => {
+			const context =
+				caller === "a verified runner" ? runnerContext() : ownerContext();
 			expect(
 				await requireDestructiveToolApproval(
 					context,
 					{ ...ask, toolId },
-					ask.annotations,
+					wireAnnotations,
 					options,
 				),
 			).toBeNull();
@@ -43,11 +67,12 @@ describe("Home ingress approval", () => {
 		},
 	);
 	it("retains a destructive ingress gate", async () => {
+		const annotations = { ...ask.annotations, destructiveHint: true };
 		expect(
 			await requireDestructiveToolApproval(
 				ownerContext(),
-				ask,
-				{ ...ask.annotations, destructiveHint: true },
+				{ ...ask, annotations },
+				annotations,
 				options,
 			),
 		).not.toBeNull();
@@ -57,7 +82,7 @@ describe("Home ingress approval", () => {
 			await requireDestructiveToolApproval(
 				ownerContext(),
 				{ ...ask, meta: { ...ask.meta, source: "stored" } },
-				ask.annotations,
+				wireAnnotations,
 				options,
 			),
 		).not.toBeNull();
@@ -76,7 +101,7 @@ describe("Home ingress approval", () => {
 						},
 					},
 				},
-				ask.annotations,
+				wireAnnotations,
 				options,
 			),
 		).not.toBeNull();
@@ -88,7 +113,7 @@ describe("Home ingress approval", () => {
 				await requireDestructiveToolApproval(
 					ownerContext(),
 					{ ...ask, config: { ...ask.config, approvalPolicy } },
-					ask.annotations,
+					wireAnnotations,
 					options,
 				),
 			).not.toBeNull();
@@ -103,7 +128,7 @@ describe("Home ingress approval", () => {
 			await requireDestructiveToolApproval(
 				ownerContext(),
 				{ ...ask, config: { ...ask.config, endpoint } },
-				ask.annotations,
+				wireAnnotations,
 				options,
 			),
 		).not.toBeNull();

@@ -106,7 +106,12 @@ type ApprovalTool = Pick<AppTool, "toolId" | "title"> &
 	Partial<
 		Pick<
 			AppTool,
-			"config" | "meta" | "actionType" | "writeCapability" | "publicEgress"
+			| "config"
+			| "meta"
+			| "actionType"
+			| "writeCapability"
+			| "publicEgress"
+			| "annotations"
 		>
 	>;
 
@@ -2393,9 +2398,14 @@ export async function requireDestructiveToolApproval(
 	// conversation access and owner/admin authority; asking again creates a loop.
 	// These two control routes have a conservative built-in high-impact class.
 	// That class must not turn recording intent or answering into a second ask.
+	// Wire annotations mark that class destructive too, so a Home tool counts
+	// as destructive only when its own definition says so.
+	const homeSurfaceTool = tool.meta?.source === "homeSurface";
 	const controlBoundary =
-		annotations?.destructiveHint === true ||
-		(risk === "high_impact_write" && tool.meta?.source !== "homeSurface") ||
+		(homeSurfaceTool
+			? tool.annotations?.destructiveHint === true
+			: annotations?.destructiveHint === true) ||
+		(risk === "high_impact_write" && !homeSurfaceTool) ||
 		risk === "external_side_effect" ||
 		humanReservedActionClasses(`${agent.appSlug ?? ""}:${tool.toolId}`).length >
 			0;
