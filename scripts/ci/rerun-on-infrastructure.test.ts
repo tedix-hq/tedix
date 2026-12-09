@@ -183,9 +183,10 @@ test("retries only failed specs from a direct OS browser command", () => {
 			[command[4]!]: `bun ${runner} ${warm} ${passing} ${failing}`,
 		}),
 	).toEqual(["bun", "run", "--cwd", "apps/os", runner, warm, failing]);
-	const entries = "/outputs,/workspace/demo?workpiece=output%3Ademo";
+	// package.json quotes entries whose query strings contain `&`.
+	const entries = "/outputs,/work?tab=planned&plan=goals";
 	const pilot = {
-		[command[4]!]: `bun ${runner} --warm=1/2:/work --warm=2/2:${entries} ${passing} ${failing}`,
+		[command[4]!]: `bun ${runner} --warm=1/2:/work --warm='2/2:${entries}' ${passing} ${failing}`,
 	};
 	expect(browserFlakeCommand(command, [failing], pilot)).toEqual([
 		"bun",

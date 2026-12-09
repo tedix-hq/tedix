@@ -854,6 +854,7 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 					titleContains?: string;
 					mattersThrough?: string;
 					needsProject?: true;
+					awaitingApprovalBy?: string;
 					limit?: number;
 					offset?: number;
 			  }
@@ -862,6 +863,12 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		paginate(
 			WORK_ITEMS.filter(
 				(row) =>
+					// Handed-in work that waits for a person's approval, as the API reads it.
+					(input?.awaitingApprovalBy === undefined ||
+						(row.disposition === "accepted" &&
+							row.handedInAt !== null &&
+							(row.reviewPolicy as string) === "approval" &&
+							row.reviewerType === "user")) &&
 					(!input?.needsProject ||
 						(row.metadata?.needsProject === true &&
 							!LOCAL_PROJECT_MOVES.has(row.id))) &&

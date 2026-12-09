@@ -387,7 +387,7 @@ try {
 						await geometry(page, receipt, viewport.width < 600);
 					} else if (scenario === "browse") {
 						await shown(
-							memory(page).getByText(/overview counts all unarchived facts/),
+							memory(page).getByText(/counts above include every fact/),
 						);
 						assert.equal(
 							await page.locator('[data-slot="metric-provenance"]').count(),

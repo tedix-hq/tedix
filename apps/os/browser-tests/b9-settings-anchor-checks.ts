@@ -376,11 +376,12 @@ export async function runSettingsAnchor(
 						);
 						if (!account) {
 							await page
-								.locator(".route-content .tedis-page")
+								.locator('.route-content [data-slot="page"]')
+								.getByRole("tablist", { name: "Tedi sections", exact: true })
 								.getByRole("tab", { name: "Settings", exact: true })
 								.click();
 							await page
-								.locator('.route-content .tedis-page [aria-busy="true"]')
+								.locator('.route-content [data-slot="page"] [aria-busy="true"]')
 								.waitFor();
 							await waitForHeldRead();
 							assert(readStarted && !readFinished);

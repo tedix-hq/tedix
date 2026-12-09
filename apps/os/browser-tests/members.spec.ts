@@ -2,11 +2,12 @@ import { chromium, type Browser } from "playwright";
 import { mkdir } from "node:fs/promises";
 import { startFixtureServer } from "./fixture-server";
 
-// Journey: Luz, a non-admin member, opens Work and lands on the configured
-// decision Deck with her own and shared factory cards, never the owner's
-// private one; "Not now" snoozes a card for her alone, and the Activity feed's
-// Apps filter shows the same sources. A shared card link opens that exact card,
-// and a link to a private card says it is unavailable.
+// Journey: Luz, a non-admin member, opens Work's Decisions and sees the
+// configured decision Deck with her own and shared factory cards, never the
+// owner's private one; "Not now" snoozes a card for her alone, and the
+// Latest updates feed's Apps filter shows the same sources. A shared card
+// link opens that exact card, and a link to a private card says it is
+// unavailable.
 // Two passes: a 375px phone in Spanish (longer labels, phone card layout) and
 // a 1280px desktop in English; theme does not change this journey.
 
@@ -110,8 +111,8 @@ try {
 		await page.goto(
 			`${origin}/browser-tests/members.html?view=feed&locale=${locale}`,
 		);
-		// Factory stories are app activity; the Apps chip shows their full timeline.
-		await page.getByText("Feed options", { exact: true }).click();
+		// Factory stories are app activity; the Apps chip shows their full
+		// timeline. Since bbf04f888c Work's feed shows its chips directly.
 		await page.getByRole("button", { name: "Apps", exact: true }).click();
 		await page.locator("article").first().waitFor();
 		const feed = await page.locator("body").innerText();

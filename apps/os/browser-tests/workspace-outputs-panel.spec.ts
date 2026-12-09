@@ -307,9 +307,13 @@ try {
 			stageBoxAfter.width > stageBoxBefore.width + 200,
 			`${label}: hiding chat reclaims space for the open item (${stageBoxBefore.width} -> ${stageBoxAfter.width})`,
 		);
+		// Below 1440px the main navigation stays as an icon rail (31fd072771),
+		// so the workbench's left edge is the rail's right edge.
+		const workbenchBox = await page.locator(".os-main").boundingBox();
+		assert(workbenchBox, `${label}: workbench has a box`);
 		assert(
-			stageBoxAfter.x <= 1,
-			`${label}: open item expands to the left edge (x=${stageBoxAfter.x})`,
+			Math.abs(stageBoxAfter.x - workbenchBox.x) <= 1,
+			`${label}: open item expands to the workbench's left edge (x=${stageBoxAfter.x}, workbench x=${workbenchBox.x})`,
 		);
 
 		await showChat.focus();

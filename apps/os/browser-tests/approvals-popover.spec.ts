@@ -243,6 +243,14 @@ try {
 				name: /^Quarterly_planning_workspace_.*: 10 unread$/,
 			})
 			.waitFor();
+		// Each workspace folds its agent file changes behind a disclosure whose
+		// rows mount only when open (c436fcd443); open them so they are measured.
+		const agentFiles = unreadPanel.getByRole("button", {
+			name: "1 file change by agents",
+			exact: true,
+		});
+		assert.equal(await agentFiles.count(), 3);
+		for (const disclosure of await agentFiles.all()) await disclosure.click();
 		await fits(page, width);
 		const rows = await unreadPanel
 			.locator("section li a")

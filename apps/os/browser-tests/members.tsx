@@ -7,7 +7,7 @@ import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decisi
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
 import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-settings";
 import { FOCUS_HISTORY_SURFACES } from "@tedix/api-contract/utils/focus-feed";
-import { WorkHome } from "../src/components/work-home";
+import { WorkRoleApp } from "../src/components/work-role-app";
 import { setOsFormattingPreferences } from "../src/lib/format";
 import {
 	workAppsQueryOptions,
@@ -335,9 +335,8 @@ createRoot(document.getElementById("root")!).render(
 			<p className="mb-4 text-sm text-kumo-subtle">
 				Luz · fictional non-admin member · isolated verification
 			</p>
-			<WorkHome
-				search={params.get("view") === "feed" ? { view: "feed" } : {}}
-			/>
+			{/* Work's Needs you → Decisions and In progress → Latest updates. */}
+			<WorkRoleApp role={params.get("view") === "feed" ? "feed" : "deck"} />
 		</div>
 	</QueryClientProvider>,
 );

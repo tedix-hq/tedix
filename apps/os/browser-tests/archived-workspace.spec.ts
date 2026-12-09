@@ -118,8 +118,9 @@ try {
 
 		await page.getByRole("button", { name: "Restore workspace" }).click();
 		await page.waitForURL(new RegExp(`/workspace/${WORKSPACE_ID}`));
-		// The loading shell and the workspace's own can overlap for a moment.
-		await page.locator(".canvas-route-shell:not([aria-busy])").waitFor();
+		// The workspace opens inside the OS shell (128e8221a5), so its own
+		// title, not a route shell, shows it has loaded.
+		await page.locator(".canvas-workspace-title h1").waitFor();
 		await notice.waitFor({ state: "detached" });
 		assert.equal(state.restores, 1, `${label}: one restore`);
 		assert.equal(

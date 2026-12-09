@@ -228,6 +228,75 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			? rows
 			: rows.slice(input.window === "7d" ? -7 : -30);
 	},
+	/** Usage: two harnesses over the window, one unpriced run, no plan readings. */
+	"billing/getAgentUsage": (input: {
+		period: "24h" | "7d" | "30d" | "90d";
+	}) => {
+		const hours = { "24h": 24, "7d": 168, "30d": 720, "90d": 2160 }[
+			input.period
+		];
+		const to = new Date();
+		const from = new Date(to.getTime() - hours * 60 * 60 * 1000);
+		const bucket = (hoursAgo: number) => {
+			const at = new Date(to.getTime() - hoursAgo * 60 * 60 * 1000);
+			at.setUTCMinutes(0, 0, 0);
+			if (input.period !== "24h") at.setUTCHours(0);
+			return at.toISOString();
+		};
+		const recent = [2, 20].map(bucket);
+		return {
+			from: from.toISOString(),
+			to: to.toISOString(),
+			groups: recent.flatMap((at, index) => [
+				{
+					harness: "claude-code",
+					model: "claude-sonnet-4-5",
+					bucket: at,
+					basis: "metered_rate",
+					runs: 3 + index,
+					costUsd: 1.84 + index,
+					input: 412_000,
+					output: 38_000,
+					cached: 260_000,
+					cacheEligibleInput: 380_000,
+				},
+				{
+					harness: "codex",
+					model: "gpt-5-codex",
+					bucket: at,
+					basis: "subscription_share",
+					runs: 2,
+					costUsd: 0.92,
+					input: 205_000,
+					output: 21_000,
+					cached: 120_000,
+					cacheEligibleInput: 190_000,
+				},
+			]),
+			unpriced: [
+				{
+					harness: "codex",
+					model: null,
+					attemptId: "sample-unpriced-attempt",
+					workItemId: "00000070-0000-4000-8000-000000000001",
+					startedAt: T4,
+				},
+			],
+			credits: recent.map((at) => ({ bucket: at, credits: 120 })),
+			creditFx: null,
+			limits: {},
+			overEstimate: [],
+			modelOutcomes: [
+				{
+					model: "claude-sonnet-4-5",
+					attempts: 7,
+					succeeded: 6,
+					successRate: 6 / 7,
+					costPerSuccessUsd: 0.78,
+				},
+			],
+		};
+	},
 	"billing/listTopUpPurchases": () => [
 		{
 			id: "sample-pack-purchase",

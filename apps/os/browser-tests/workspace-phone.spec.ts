@@ -116,12 +116,13 @@ try {
 		viewport.dispatchEvent(new Event("scroll"));
 		return { top: offsetTop, bottom: offsetTop + height };
 	});
-	// The chat fits the visible part once the shell has followed it.
+	// The chat fits the visible part once the shell column has followed it.
+	// The workspace renders inside the OS shell since 128e8221a5, so its
+	// keyboard-aware column is `.os-main`.
 	await page.waitForFunction(
 		(height) =>
 			Math.round(
-				document.querySelector(".canvas-route-shell")!.getBoundingClientRect()
-					.height,
+				document.querySelector(".os-main")!.getBoundingClientRect().height,
 			) === height,
 		visible.bottom - visible.top,
 	);

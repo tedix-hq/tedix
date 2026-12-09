@@ -52,7 +52,11 @@ const PAGES: Array<[string, string]> = [
 	["/work?tab=planned&plan=goals", "[data-project-row]"],
 	["/work?tab=planned&plan=groups", "[data-mobile-case-row]"],
 	["/computers/limits", "[data-slot=card] strong"],
-	["/usage", "#budgets [data-slot=card] strong"],
+	// Usage reads its model tables separately; wait for them as well.
+	[
+		"/usage",
+		"main.route-content:has(#budgets [data-slot=card] strong):has([aria-label='Usage by model'] tbody tr):has([aria-label='Success by model'] tbody tr)",
+	],
 	[
 		"/work?tab=needs-you&type=approvals",
 		"[role=tablist][aria-label=Approvals]",
@@ -111,6 +115,8 @@ function layoutFailures(page: Page) {
 				el.scrollWidth > el.clientWidth + 1 &&
 				// A tab strip scrolls sideways on purpose, with its own arrows.
 				!el.querySelector("[role=tablist]") &&
+				// So does a wide data table in its own focusable scroller.
+				!el.matches("[tabindex='0']:has(> table)") &&
 				!el.closest("[role=tablist], pre, code, .cm-editor")
 			)
 				failures.push(`${name} scrolls sideways`);
@@ -539,11 +545,15 @@ export async function runWorkIphone(
 			]) {
 				const ready = PAGES.find(([url]) => url === path)![1];
 				await check(path, ready);
+				// A closed phone menu sheet (Usage's settings menu) is inert and
+				// off screen; nobody can tap or focus what it holds.
 				await targets(
 					path,
-					page.locator(
-						"main.route-content a[href]:visible, main.route-content button:visible:not([disabled]), main.route-content input:visible:not([aria-hidden=true]):not([tabindex='-1']), main.route-content summary:visible",
-					),
+					page
+						.locator(
+							"main.route-content a[href]:visible, main.route-content button:visible:not([disabled]), main.route-content input:visible:not([aria-hidden=true]):not([tabindex='-1']), main.route-content summary:visible",
+						)
+						.and(page.locator(":not([inert] *)")),
 					"view control",
 				);
 			}
@@ -562,9 +572,8 @@ export async function runWorkIphone(
 				"epic field",
 			);
 
+			// In progress shows the daily digest under Latest updates.
 			await check("/work?tab=in-progress", ".fd-feed");
-			// The daily digest sits behind the closed Feed options disclosure.
-			await page.getByText("Feed options", { exact: true }).click();
 			await page.locator(".focus-today").first().waitFor();
 			await targets(
 				"Today",

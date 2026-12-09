@@ -184,15 +184,25 @@ try {
 		.press("Shift+F10");
 	await desktop.getByRole("menuitem", { name: "Rename", exact: true }).click();
 	const rename = desktop.getByRole("textbox", { name: /^Rename / });
-	assert(
-		await rename.evaluate((input) => {
-			const { left, right, top, height } = input.getBoundingClientRect();
-			return [left + 4, right - 4].every(
-				(x) => document.elementFromPoint(x, top + height / 2) === input,
-			);
-		}),
-		"Both ends of the rename field are clickable beside the Office controls",
-	);
+	// The active-tab highlight follows the tab one frame after the field
+	// replaces it, so a busy machine can catch it over the field's left end.
+	// Wait for the layout to settle; a lasting overlap still fails.
+	await desktop
+		.waitForFunction(
+			(input) => {
+				const { left, right, top, height } = input.getBoundingClientRect();
+				return [left + 4, right - 4].every(
+					(x) => document.elementFromPoint(x, top + height / 2) === input,
+				);
+			},
+			await rename.elementHandle(),
+			{ timeout: 2_000 },
+		)
+		.catch(() =>
+			assert.fail(
+				"Both ends of the rename field are clickable beside the Office controls",
+			),
+		);
 	for (const action of await actions.getByRole("button").all())
 		await action.click({ trial: true });
 	await rename.press("Escape");

@@ -48,7 +48,9 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 			await page.goto(`${origin}/work`, { waitUntil: "domcontentloaded" });
 			const bar = page.locator("header.topbar");
 			await bar.waitFor();
-			await page.locator(".fd-context-main").waitFor();
+			// Work no longer has the Feed/Deck or its Decision context rail
+			// (bbf04f888c); its tabs show the page is ready.
+			await page.getByRole("tablist", { name: "Work", exact: true }).waitFor();
 			await page.evaluate(() => document.fonts.ready);
 			const title = bar.locator(".topbar-context");
 			assert((await title.innerText()).includes("Work"));
@@ -108,7 +110,6 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				const menu = page.getByRole("menu");
 				await menu.waitFor();
 				assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
-					"Info",
 					"Get help",
 				]);
 				for (const item of await menu.getByRole("menuitem").all()) {
@@ -116,25 +117,6 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 					assert(box && box.height >= 44 && box.width >= 44);
 				}
 				await capture(page, `${width}-${theme}-menu`);
-				await menu.getByRole("menuitem", { name: "Info", exact: true }).click();
-				const info = page.getByRole("dialog", {
-					name: "Decision context",
-					exact: true,
-				});
-				await info.waitFor();
-				await page
-					.getByRole("button", {
-						name: "Close decision context",
-						exact: true,
-					})
-					.click();
-				await info.waitFor({ state: "hidden" });
-				await page.waitForFunction(
-					() =>
-						document.activeElement?.getAttribute("aria-label") ===
-						"More options",
-				);
-				await more.click();
 				await menu
 					.getByRole("menuitem", { name: "Get help", exact: true })
 					.click();
@@ -148,6 +130,11 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 					.fill("Example report");
 				await page.keyboard.press("Escape");
 				await help.waitFor({ state: "hidden" });
+				await page.waitForFunction(
+					() =>
+						document.activeElement?.getAttribute("aria-label") ===
+						"More options",
+				);
 				await bar
 					.getByRole("button", {
 						name: NO_PENDING_APPROVALS_LABEL,
@@ -165,17 +152,6 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 				await bar.getByRole("button", { name: "Search", exact: true }).click();
 				await page.getByRole("dialog").waitFor();
 				await page.keyboard.press("Escape");
-				await more.click();
-				await page.keyboard.press("Escape");
-				await page.goto(`${origin}/team`, { waitUntil: "domcontentloaded" });
-				await more.click();
-				assert.equal(
-					await menu
-						.getByRole("menuitem", { name: "Info", exact: true })
-						.count(),
-					0,
-					"Info must disappear on routes without context",
-				);
 				await page.goto(
 					`${origin}/workspace/00000030-0000-4000-8000-000000000001?workpiece=gadget%3A00000031-0000-4000-8000-00000000000a&pane=workpiece`,
 					{ waitUntil: "domcontentloaded" },
@@ -256,9 +232,6 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 			} else {
 				assert.equal(await more.count(), 0);
 				await bar
-					.getByRole("button", { name: "Decision context", exact: true })
-					.waitFor();
-				await bar
 					.getByRole("button", { name: "Get help", exact: true })
 					.waitFor();
 				await bar
@@ -284,7 +257,7 @@ export async function assertLeanTopbar(origin: string, evidenceDir?: string) {
 			await page.close();
 		}
 		console.log(
-			"PASS: WebKit topbar title, phone overflow, 44px targets, info/help/activity, search, focus return, independent route menus and desktop controls; 375px dark and 1280px light",
+			"PASS: WebKit topbar title, phone overflow, 44px targets, help/activity, search, focus return, independent route menus and desktop controls; 375px dark and 1280px light",
 		);
 	} finally {
 		await browser.close();

@@ -11,11 +11,11 @@ import { startFixtureServer } from "./fixture-server";
 // Journey: with Inbox and Social factory sheets installed, a person on a phone browses the read-only card review without recording anything, decides and reopens a Social card, and finds the card in Activity's Apps timeline and the Deck; then a Deck verdict is saved into the factory sheet's own row, leaves Feed's needs-you links, and a failed verdict leaves the card and its cells unchanged.
 // One phone pass: nothing in this journey depends on the theme, and the phone is where the review, Feed and Deck could overflow.
 
-// The Activity overview shows posts only. Factory cards are app activity: the
-// Apps chip behind the closed Feed options disclosure shows their timeline.
+// Factory cards are app activity: the Apps chip in In progress's Latest
+// updates shows their timeline. Since bbf04f888c that feed shows its chips
+// directly instead of behind a Feed options disclosure.
 async function openAppActivity(page: Page) {
 	await page.goto(`${origin}/work?tab=in-progress`);
-	await page.getByText("Feed options", { exact: true }).click();
 	await page.getByRole("button", { name: "Apps", exact: true }).click();
 }
 
@@ -583,9 +583,10 @@ try {
 			name: /Review the fictional inbox opportunity/,
 		})
 		.waitFor();
+	// The Deck shows the next card without waiting for the save (f9b1c48c4f).
 	assert(
-		!verdictPending,
-		"the next factory card is visible after the previous verdict finishes saving",
+		verdictPending,
+		"the next factory card is visible before the previous verdict finishes saving",
 	);
 	await savedResponse;
 	const saved = await rpc("osWorkspaces/outputs/get", {
