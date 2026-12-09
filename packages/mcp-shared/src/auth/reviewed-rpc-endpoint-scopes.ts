@@ -538,6 +538,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"memoryGraph/stats": "mcp:memory.read",
 	"memoryGraph/synthesize": "mcp:memory.write",
 	"modelCatalog/list": "mcp:apps.read",
+	"modelCatalog/listProviderModels": "mcp:apps.read",
 	"orgUsage/getBillingLedger": "mcp:settings.read",
 	"orgUsage/getCostDrilldown": "mcp:settings.read",
 	"orgUsage/getOrgUsage": "mcp:settings.read",

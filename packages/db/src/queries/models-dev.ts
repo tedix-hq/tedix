@@ -1,6 +1,6 @@
 /** Versioned models.dev catalog snapshots: write one, read the latest. */
 
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import type { DbQueryClient } from "../query-client";
 import { coreTable } from "../core-store/client";
 import {
@@ -68,20 +68,10 @@ export async function storeModelsDevSnapshot(
 
 export async function listModelsDevModels(
 	db: DbQueryClient,
-	params: { version: number; providers?: readonly string[] },
+	params: { version: number },
 ) {
 	const models = coreTable(db, schemaModels);
-	return db
-		.select()
-		.from(models)
-		.where(
-			and(
-				eq(models.version, params.version),
-				params.providers?.length
-					? inArray(models.provider, [...params.providers])
-					: undefined,
-			),
-		);
+	return db.select().from(models).where(eq(models.version, params.version));
 }
 
 export async function getModelsDevModel(

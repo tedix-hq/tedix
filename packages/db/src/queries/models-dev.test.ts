@@ -67,9 +67,7 @@ describe("models.dev snapshots", () => {
 
 		const latest = await getLatestModelsDevSnapshot(db);
 		expect(latest).toMatchObject({ version: 6, modelCount: 1 });
-		expect(
-			await listModelsDevModels(db, { version: 6, providers: ["anthropic"] }),
-		).toHaveLength(1);
+		expect(await listModelsDevModels(db, { version: 6 })).toHaveLength(1);
 		expect(await listModelsDevModels(db, { version: 1 })).toHaveLength(0);
 		expect(
 			await getModelsDevModel(db, {
