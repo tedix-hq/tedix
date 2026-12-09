@@ -2,13 +2,13 @@ import { DEFAULT_OS_USER_PREFERENCES } from "@tedix/api-contract/schemas/user-se
 import { DecisionLearningConfigSchema } from "@tedix/api-contract/schemas/decision-learning";
 import type { LearningInteractionEvent } from "@tedix/api-contract/schemas/learning-feedback";
 import { learnDecisions } from "@tedix/api-contract/utils/decision-learning";
-import { act, useContext, useState } from "react";
+import { act, useContext, useLayoutEffect, useState } from "react";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
 import { useDeckCount } from "@/lib/use-deck-count";
 import { useDecisionInbox } from "@/lib/use-decision-inbox";
 import { toast } from "@/components/kumo/toast";
 import { CardFaceContext, DeckDraftContext } from "./deck-presentation-context";
-import { ProposerContext } from "./feed-deck-primitives";
+import { ProposerContext, ShortcutTooltip } from "./feed-deck-primitives";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -1055,4 +1055,26 @@ it("keeps phone Next button mounted and focused across Next and Previous", async
 	expect(host.textContent).toContain("1 of 2");
 	expect(document.activeElement).toBe(phonePrevious);
 	expect(writes.save).not.toHaveBeenCalled();
+});
+
+it("keeps focus on a shortcut button focused before its tooltip attaches", async () => {
+	// A slow device can focus Next before the deferred tooltip replaces it.
+	function FocusOnFirstPaint() {
+		useLayoutEffect(() => host.querySelector("button")!.focus(), []);
+		return null;
+	}
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () =>
+		root.render(
+			<>
+				<ShortcutTooltip label="Next card" shortcut="→">
+					<button type="button">Next</button>
+				</ShortcutTooltip>
+				<FocusOnFirstPaint />
+			</>,
+		),
+	);
+	expect(document.activeElement).toBe(host.querySelector("button"));
 });

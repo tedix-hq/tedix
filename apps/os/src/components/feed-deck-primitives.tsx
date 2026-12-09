@@ -13,8 +13,11 @@ import {
 	createContext,
 	useContext,
 	useDeferredValue,
+	useLayoutEffect,
+	useRef,
 	type ReactElement,
 	type ReactNode,
+	type RefCallback,
 } from "react";
 import { FileTextIcon, CaretRightIcon } from "@phosphor-icons/react";
 import {
@@ -126,13 +129,31 @@ export function ShortcutTooltip({
 	// A new card shows its controls first; their tooltips attach on the next
 	// render, before anyone can hover or focus them.
 	const ready = useDeferredValue(true, false);
+	// Attaching the tooltip replaces the control's element. On a slow device a
+	// keyboard user can focus it first; move that focus to the new element.
+	const refocus = useRef(false);
+	const trigger = useRef<HTMLButtonElement>(null);
+	useLayoutEffect(() => {
+		if (refocus.current) trigger.current?.focus({ preventScroll: true });
+		refocus.current = false;
+	}, [ready]);
 	if (!ready)
-		return cloneElement(children, {
-			"aria-keyshortcuts": keyshortcuts ?? shortcut,
-		});
+		return cloneElement(
+			children as ReactElement<{
+				"aria-keyshortcuts"?: string;
+				ref?: RefCallback<HTMLElement>;
+			}>,
+			{
+				"aria-keyshortcuts": keyshortcuts ?? shortcut,
+				ref: (node) => () => {
+					refocus.current = document.activeElement === node;
+				},
+			},
+		);
 	return (
 		<Tooltip>
 			<TooltipTrigger
+				ref={trigger}
 				render={children}
 				aria-keyshortcuts={keyshortcuts ?? shortcut}
 			/>
