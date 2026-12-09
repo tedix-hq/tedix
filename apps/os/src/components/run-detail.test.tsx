@@ -282,7 +282,7 @@ describe("RunStepRow", () => {
 			/>,
 		);
 		expect(html).toContain("gmail.send");
-		expect(html).toContain("attempt 2");
+		expect(html).toContain("try 2");
 		expect(html).toContain('data-outcome="failure"');
 	});
 

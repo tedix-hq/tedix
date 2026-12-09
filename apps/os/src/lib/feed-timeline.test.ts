@@ -238,7 +238,7 @@ describe("activity timeline", () => {
 				at: `2026-10-2${n}T09:00:00.000Z`,
 				stalled: true,
 				done: false,
-				explanation: "The linked attempt records this outcome.",
+				explanation: "The linked run records this outcome.",
 			});
 		const causes = stalledCauses([
 			paused(1),

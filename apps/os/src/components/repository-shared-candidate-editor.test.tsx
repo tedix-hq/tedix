@@ -170,7 +170,7 @@ it("explains missing initialization without acquiring another writer", async () 
 	);
 	render();
 	await click("Open shared code candidate");
-	expect(host.textContent).toContain("current executor");
+	expect(host.textContent).toContain("Current executor");
 	expect(h.input).not.toHaveBeenCalled();
 });
 it("keeps an ended session mounted and read-only so its text can be copied", async () => {

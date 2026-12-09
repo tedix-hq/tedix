@@ -26,7 +26,7 @@ const pauses = [0, 1, 2].map((n) =>
 		needsAction: false,
 		stalled: true,
 		done: false,
-		explanation: "The linked attempt records this outcome.",
+		explanation: "The linked run records this outcome.",
 		attachment: {
 			title: "Workspace file",
 			...(n === 2
