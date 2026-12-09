@@ -12,7 +12,14 @@ import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { createPGliteFacade } from "../../test/pglite-facade";
 import { organizations } from "../../schema/organizations";
 import { billingCostRollups } from "../../schema/billing-cost-rollups";
-import { billingProviderCostEvidenceVersions } from "../../schema/billing";
+import {
+	billingAccounts,
+	billingCreditNotices,
+	billingMemberCreditNotices,
+	billingPlanVersions,
+	billingProviderCostEvidenceVersions,
+} from "../../schema/billing";
+import { organizationMembers } from "../../schema/organization-members";
 import { tediCallCosts } from "../../schema/tedis";
 import {
 	applyDynamicWorkerCostAllocation,
@@ -23,6 +30,10 @@ import {
 	sumDynamicWorkerAllocatedCost,
 } from "./provider-usage";
 import { listCostRollups, rebuildCostRollupDay } from "./cost-rollups";
+import {
+	claimCreditNoticeDeliveries,
+	planCreditNoticeDeliveries,
+} from "./credit-notice-deliveries";
 import { nativeExecutionEligibilityPredicate } from "./historical-exposure";
 import {
 	commitUnsettledBillableGatewayScan,
@@ -287,7 +298,7 @@ for (const store of ["d1", "postgres"] as const)
 				await listCostRollups(query, "orchard", "2026-10-07", "2026-10-07"),
 			).toHaveLength(1);
 			const evidence = coreTable(db, billingProviderCostEvidenceVersions);
-			await db.insert(evidence).values({
+			const root = {
 				id: "evidence-1",
 				originalOrgId: "orchard",
 				sourceGatewayId: "gateway",
@@ -354,10 +365,199 @@ for (const store of ["d1", "postgres"] as const)
 				reportedEstimateSnapshot: { original: true },
 				reportedCostDecimal: "0.00219662",
 				reportedReporter: "cloudflare_ai_gateway",
-			});
+			} satisfies typeof evidence.$inferInsert;
+			await db.insert(evidence).values(root);
 			expect(
 				await listCostRollups(query, "orchard", "2026-10-07", "2026-10-07"),
 			).toEqual([]);
+
+			// Evidence is append-only and each version supersedes at most once.
+			const version = (
+				id: string,
+				overrides: Partial<typeof evidence.$inferInsert> = {},
+			) => ({
+				...root,
+				id,
+				idempotencyDigest: id,
+				supersedesEvidenceVersionId: "evidence-1",
+				...overrides,
+			});
+			await db.insert(evidence).values(version("evidence-2"));
+			// Drizzle wraps driver errors; the guard's message is on the cause.
+			const rejection = async (write: PromiseLike<unknown>) => {
+				try {
+					await write;
+				} catch (error) {
+					const cause = (error as { cause?: unknown }).cause;
+					return `${String(error)} ${String(cause)}`;
+				}
+				return "accepted";
+			};
+			for (const rejected of [
+				version("evidence-branch"),
+				version("evidence-cross", {
+					sourceCallId: "other-call",
+					supersedesEvidenceVersionId: "evidence-2",
+				}),
+				version("evidence-missing", { supersedesEvidenceVersionId: "absent" }),
+				version("evidence-self", {
+					supersedesEvidenceVersionId: "evidence-self",
+				}),
+			])
+				expect(await rejection(db.insert(evidence).values(rejected))).toMatch(
+					/invalid evidence parent/,
+				);
+			expect(
+				await rejection(
+					db
+						.insert(evidence)
+						.values(
+							version("evidence-root", { supersedesEvidenceVersionId: null }),
+						),
+				),
+			).toMatch(/unique/i);
+			expect(
+				await rejection(
+					db
+						.update(evidence)
+						.set({ providerEstimatedCostMicros: 1 })
+						.where(eq(evidence.id, "evidence-1")),
+				),
+			).toMatch(/immutable cost evidence/);
+			expect(
+				await rejection(
+					db.delete(evidence).where(eq(evidence.id, "evidence-1")),
+				),
+			).toMatch(/immutable cost evidence/);
+			expect(
+				await rejection(
+					db.insert(calls).values({
+						id: "call-unattributed",
+						gatewayId: "gateway",
+						gatewayLogId: "log-unattributed",
+						snapshotAt: "2026-10-07T00:00:00Z",
+						model: "native",
+						success: true,
+						sessionType: "kernel",
+					}),
+				),
+			).toMatch(/org_id is required/);
+		});
+
+		it("plans and claims credit notice deliveries in fixed round trips", async () => {
+			await db.insert(coreTable(db, billingPlanVersions)).values({
+				id: "plan-notice",
+				planKey: "growth",
+				version: 9003,
+				status: "active",
+				name: "Notice Plan",
+				includedMonthlyCredits: 100,
+				maxTedis: 1,
+				maxCronJobsPerTedi: 10,
+				maxIterationsPerTask: 16,
+				creditFx: {
+					microUsdPerEur: 1000000,
+					source: "https://example.test/fx",
+					asOf: "2026-11-01",
+				},
+				metadata: {},
+				effectiveAt: "2026-11-01T00:00:00.000Z",
+				createdAt: at,
+			});
+			await db.insert(coreTable(db, billingAccounts)).values({
+				organizationId: "orchard",
+				planVersionId: "plan-notice",
+				status: "active",
+				billingMode: "stripe",
+				periodStart: "2026-11-01T00:00:00.000Z",
+				periodEnd: "2026-12-01T00:00:00.000Z",
+				createdAt: at,
+				updatedAt: at,
+			});
+			await db.insert(coreTable(db, organizationMembers)).values(
+				(
+					[
+						["owner", "owner", "active"],
+						["admin", "admin", "active"],
+						["pat", "member", "active"],
+						["gone", "admin", "suspended"],
+					] as const
+				).map(([name, role, status]) => ({
+					id: `member-${name}`,
+					organizationId: "orchard",
+					descopeUserId: `d-${name}`,
+					userId: `u-${name}`,
+					email: `${name}@example.com`,
+					name: name === "pat" ? "Pat" : null,
+					role,
+					status,
+				})),
+			);
+			const reachedAt = "2026-11-19T12:00:00.000Z";
+			await db.insert(coreTable(db, billingCreditNotices)).values([
+				{
+					organizationId: "orchard",
+					periodStart: "2026-11-01T00:00:00.000Z",
+					threshold: 80,
+					reachedAt,
+				},
+				// The account has moved on from this period: stamped, nothing queued.
+				{
+					organizationId: "orchard",
+					periodStart: "2026-10-01T00:00:00.000Z",
+					threshold: 100,
+					reachedAt,
+				},
+			]);
+			await db.insert(coreTable(db, billingMemberCreditNotices)).values({
+				organizationId: "orchard",
+				periodStart: "2026-11-01T00:00:00.000Z",
+				userId: "d-pat",
+				threshold: 100,
+				reachedAt,
+			});
+
+			const now = "2026-11-19T12:30:00.000Z";
+			// Two admins on two channels, then Pat plus the two admins.
+			expect(await planCreditNoticeDeliveries(query, { now })).toEqual({
+				notices: 3,
+				queued: 10,
+				stale: 1,
+			});
+			expect(await planCreditNoticeDeliveries(query, { now })).toEqual({
+				notices: 0,
+				queued: 0,
+				stale: 0,
+			});
+			const { claimed, expired } = await claimCreditNoticeDeliveries(query, {
+				now,
+				leaseExpiresAt: "2026-11-19T12:35:00.000Z",
+				limit: 100,
+			});
+			expect(expired).toBe(0);
+			expect(claimed).toHaveLength(10);
+			expect(
+				claimed
+					.filter((row) => row.subjectKey === "d-pat")
+					.map((row) => [
+						row.recipientUserId,
+						row.memberLabel,
+						row.recipientIsSubject,
+					])
+					.sort(),
+			).toEqual(
+				[
+					["u-admin", "Pat", false],
+					["u-admin", "Pat", false],
+					["u-owner", "Pat", false],
+					["u-owner", "Pat", false],
+					["u-pat", "Pat", true],
+					["u-pat", "Pat", true],
+				].sort(),
+			);
+			expect(new Set(claimed.map((row) => row.organizationName))).toEqual(
+				new Set(["Orchard"]),
+			);
 		});
 
 		it("pages reserved gateway calls in insertion order", async () => {

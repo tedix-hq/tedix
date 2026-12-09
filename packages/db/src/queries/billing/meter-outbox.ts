@@ -4,7 +4,6 @@ import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { anyIds } from "../../core-store/dialect";
-import { chunkForBoundParams } from "../../utils/batch";
 import { billingCreditMeterOutbox as schemaBillingCreditMeterOutbox } from "../../schema/billing";
 
 /** One queued export of pay-as-you-go credits to the Stripe meter. */
@@ -49,45 +48,39 @@ export async function claimStripeMeterOutbox(
 		.orderBy(asc(billingCreditMeterOutbox.createdAt))
 		.limit(input.limit);
 	if (candidates.length === 0) return [];
-	// D1 caps bound parameters at 100 per statement; the drain batch is 100
-	// rows and the guard predicates bind params of their own, so the claim
-	// UPDATE is issued in id chunks. Each row's claim stays row-atomic.
-	const claimed: CreditMeterOutboxRow[] = [];
-	for (const chunk of chunkForBoundParams(
-		candidates.map((row) => row.id),
-		50,
-	)) {
-		claimed.push(
-			...(await db
-				.update(billingCreditMeterOutbox)
-				.set({
-					status: "sending",
-					leaseExpiresAt: input.leaseExpiresAt,
-					updatedAt: input.now,
-				})
-				.where(
-					and(
-						eq(
-							billingCreditMeterOutbox.stripeEnvironment,
-							input.stripeEnvironment ?? "live",
-						),
-						anyIds(db, billingCreditMeterOutbox.id, chunk),
-						inArray(billingCreditMeterOutbox.status, [
-							"pending",
-							"failed",
-							"sending",
-						]),
-						or(
-							eq(billingCreditMeterOutbox.status, "pending"),
-							eq(billingCreditMeterOutbox.status, "failed"),
-							lte(billingCreditMeterOutbox.leaseExpiresAt, input.now),
-						),
-					),
-				)
-				.returning()),
-		);
-	}
-	return claimed;
+	// The ids bind as one set, so one UPDATE claims the whole drain batch.
+	// Each row's claim stays row-atomic through the guard predicates.
+	return db
+		.update(billingCreditMeterOutbox)
+		.set({
+			status: "sending",
+			leaseExpiresAt: input.leaseExpiresAt,
+			updatedAt: input.now,
+		})
+		.where(
+			and(
+				eq(
+					billingCreditMeterOutbox.stripeEnvironment,
+					input.stripeEnvironment ?? "live",
+				),
+				anyIds(
+					db,
+					billingCreditMeterOutbox.id,
+					candidates.map((row) => row.id),
+				),
+				inArray(billingCreditMeterOutbox.status, [
+					"pending",
+					"failed",
+					"sending",
+				]),
+				or(
+					eq(billingCreditMeterOutbox.status, "pending"),
+					eq(billingCreditMeterOutbox.status, "failed"),
+					lte(billingCreditMeterOutbox.leaseExpiresAt, input.now),
+				),
+			),
+		)
+		.returning();
 }
 
 export async function markStripeMeterOutboxSent(

@@ -34,7 +34,7 @@ import {
 	sql,
 } from "drizzle-orm";
 import type { DbQueryClient } from "../../query-client";
-import { chunkForBoundParams } from "../../utils/batch";
+import { batchNonEmpty, chunkForBoundParams } from "../../utils/batch";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonRead } from "../../core-store/dialect";
 import {
@@ -82,67 +82,58 @@ export function creditNoticeDeliveryId(input: {
 	].join(":");
 }
 
-/** Active people who can manage billing: owners and admins, one per user. */
-export async function listCreditNoticeRecipients(
-	db: DbQueryClient,
-	organizationId: string,
-): Promise<Array<{ userId: string; email: string }>> {
+type CreditNoticeRecipient = { userId: string; email: string };
+
+/** Active owners and admins of `organizationIds`, ordered per organization. */
+function adminMembersQuery(db: DbQueryClient, organizationIds: string[]) {
 	const organizationMembers = coreTable(db, schemaOrganizationMembers);
-	const rows = await db
+	return db
 		.select({
+			organizationId: organizationMembers.organizationId,
 			userId: organizationMembers.userId,
 			email: organizationMembers.email,
 		})
 		.from(organizationMembers)
 		.where(
 			and(
-				eq(organizationMembers.organizationId, organizationId),
+				anyIds(db, organizationMembers.organizationId, organizationIds),
 				eq(organizationMembers.status, "active"),
 				eq(organizationMembers.kind, "human"),
 				inArray(organizationMembers.role, [...ADMIN_ROLES]),
 				isNotNull(organizationMembers.userId),
 			),
 		)
-		.orderBy(asc(organizationMembers.id));
-	const seen = new Set<string>();
-	const recipients: Array<{ userId: string; email: string }> = [];
-	for (const row of rows) {
-		const email = row.email.trim();
-		if (!row.userId || !email || seen.has(row.userId)) continue;
-		seen.add(row.userId);
-		recipients.push({ userId: row.userId, email });
-	}
-	return recipients;
+		.orderBy(
+			asc(organizationMembers.organizationId),
+			asc(organizationMembers.id),
+		);
 }
 
-/**
- * The member a member-cap notice is about: their canonical user id when the
- * organization member row has one, else their sign-in subject.
- */
-export async function getCreditNoticeSubjectRecipient(
+/** One recipient per user with a usable email, keyed by organization. */
+function groupAdminRecipients(
+	rows: Array<{ organizationId: string; userId: string | null; email: string }>,
+): Map<string, CreditNoticeRecipient[]> {
+	const byOrganization = new Map<string, CreditNoticeRecipient[]>();
+	const seen = new Set<string>();
+	for (const row of rows) {
+		const email = row.email.trim();
+		const key = `${row.organizationId}\u0000${row.userId}`;
+		if (!row.userId || !email || seen.has(key)) continue;
+		seen.add(key);
+		const recipients = byOrganization.get(row.organizationId) ?? [];
+		recipients.push({ userId: row.userId, email });
+		byOrganization.set(row.organizationId, recipients);
+	}
+	return byOrganization;
+}
+
+/** Active people who can manage billing: owners and admins, one per user. */
+export async function listCreditNoticeRecipients(
 	db: DbQueryClient,
-	input: { organizationId: string; subjectKey: string },
-): Promise<{ userId: string; email: string; name: string | null } | null> {
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
-	const [row] = await db
-		.select({
-			userId: organizationMembers.userId,
-			descopeUserId: organizationMembers.descopeUserId,
-			email: organizationMembers.email,
-			name: organizationMembers.name,
-		})
-		.from(organizationMembers)
-		.where(
-			and(
-				eq(organizationMembers.organizationId, input.organizationId),
-				eq(organizationMembers.descopeUserId, input.subjectKey),
-				eq(organizationMembers.status, "active"),
-			),
-		)
-		.limit(1);
-	if (!row) return null;
-	const email = row.email.trim();
-	return { userId: row.userId ?? row.descopeUserId, email, name: row.name };
+	organizationId: string,
+): Promise<CreditNoticeRecipient[]> {
+	const rows = await adminMembersQuery(db, [organizationId]);
+	return groupAdminRecipients(rows).get(organizationId) ?? [];
 }
 
 export interface PlanCreditNoticeDeliveriesResult {
@@ -152,197 +143,236 @@ export interface PlanCreditNoticeDeliveriesResult {
 	stale: number;
 }
 
+/** D1 binds at most 100 parameters per statement; a delivery row binds 13. */
+const DELIVERY_INSERT_CHUNK_ROWS = 7;
+
 /**
- * Queue deliveries for notices not yet planned. Each notice is planned in
- * one batch: its outbox rows plus the stamp, so a crash leaves it unplanned
- * and the next run redoes it without duplicates.
+ * Queue deliveries for notices not yet planned. One read finds the notices,
+ * one finds their recipients, and one batch writes every outbox row with
+ * every stamp, so a crash leaves them unplanned and the next run redoes them
+ * without duplicates.
  */
 export async function planCreditNoticeDeliveries(
 	db: DbQueryClient,
 	input: { now: string; limit?: number },
 ): Promise<PlanCreditNoticeDeliveriesResult> {
 	const billingCreditNotices = coreTable(db, schemaBillingCreditNotices);
+	const billingMemberCreditNotices = coreTable(
+		db,
+		schemaBillingMemberCreditNotices,
+	);
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
 	const billingCreditNoticeDeliveries = coreTable(
 		db,
 		schemaBillingCreditNoticeDeliveries,
 	);
-	const notices = await db
-		.select({
-			organizationId: billingCreditNotices.organizationId,
-			periodStart: billingCreditNotices.periodStart,
-			threshold: billingCreditNotices.threshold,
-			accountPeriodStart: sql<string | null>`${billingAccounts.periodStart}`.as(
-				"account_period_start",
-			),
-			accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
-				"account_period_end",
-			),
-		})
-		.from(billingCreditNotices)
-		.leftJoin(
-			billingAccounts,
-			eq(billingAccounts.organizationId, billingCreditNotices.organizationId),
-		)
-		.where(isNull(billingCreditNotices.deliveriesPlannedAt))
-		.orderBy(asc(billingCreditNotices.reachedAt))
-		.limit(input.limit ?? 50);
+	const organizationMembers = coreTable(db, schemaOrganizationMembers);
+	const [notices, memberNotices] = await db.batch([
+		db
+			.select({
+				organizationId: billingCreditNotices.organizationId,
+				periodStart: billingCreditNotices.periodStart,
+				threshold: billingCreditNotices.threshold,
+				accountPeriodStart: sql<
+					string | null
+				>`${billingAccounts.periodStart}`.as("account_period_start"),
+				accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
+					"account_period_end",
+				),
+			})
+			.from(billingCreditNotices)
+			.leftJoin(
+				billingAccounts,
+				eq(billingAccounts.organizationId, billingCreditNotices.organizationId),
+			)
+			.where(isNull(billingCreditNotices.deliveriesPlannedAt))
+			.orderBy(asc(billingCreditNotices.reachedAt))
+			.limit(input.limit ?? 50),
+		// Member-cap notices: the capped member plus the billing admins.
+		db
+			.select({
+				organizationId: billingMemberCreditNotices.organizationId,
+				periodStart: billingMemberCreditNotices.periodStart,
+				subjectKey: billingMemberCreditNotices.userId,
+				threshold: billingMemberCreditNotices.threshold,
+				accountPeriodStart: sql<
+					string | null
+				>`${billingAccounts.periodStart}`.as("member_account_period_start"),
+				accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
+					"member_account_period_end",
+				),
+			})
+			.from(billingMemberCreditNotices)
+			.leftJoin(
+				billingAccounts,
+				eq(
+					billingAccounts.organizationId,
+					billingMemberCreditNotices.organizationId,
+				),
+			)
+			.where(isNull(billingMemberCreditNotices.deliveriesPlannedAt))
+			.orderBy(asc(billingMemberCreditNotices.reachedAt))
+			.limit(input.limit ?? 50),
+	]);
 	const result: PlanCreditNoticeDeliveriesResult = {
-		notices: notices.length,
+		notices: notices.length + memberNotices.length,
 		queued: 0,
 		stale: 0,
 	};
-	for (const notice of notices) {
-		const stamp = db
-			.update(billingCreditNotices)
-			.set({ deliveriesPlannedAt: input.now })
-			.where(
-				and(
-					eq(billingCreditNotices.organizationId, notice.organizationId),
-					eq(billingCreditNotices.periodStart, notice.periodStart),
-					eq(billingCreditNotices.threshold, notice.threshold),
-					isNull(billingCreditNotices.deliveriesPlannedAt),
-				),
-			);
-		const current =
-			notice.accountPeriodStart === notice.periodStart &&
-			notice.accountPeriodEnd !== null &&
-			notice.accountPeriodEnd > input.now;
-		if (!current) {
-			await stamp;
-			result.stale++;
-			continue;
-		}
-		const recipients = await listCreditNoticeRecipients(
-			db,
-			notice.organizationId,
-		);
-		const inserts = recipients.flatMap((recipient) =>
-			CREDIT_NOTICE_DELIVERY_CHANNELS.map((channel) =>
-				db
-					.insert(billingCreditNoticeDeliveries)
-					.values({
-						id: creditNoticeDeliveryId({
-							organizationId: notice.organizationId,
-							periodStart: notice.periodStart,
-							threshold: notice.threshold,
-							channel,
-							recipientUserId: recipient.userId,
-						}),
-						organizationId: notice.organizationId,
-						periodStart: notice.periodStart,
-						threshold: notice.threshold,
-						channel,
-						recipientUserId: recipient.userId,
-						recipientEmail: recipient.email,
-						status: "pending",
-						nextAttemptAt: input.now,
-						createdAt: input.now,
-						updatedAt: input.now,
-					})
-					.onConflictDoNothing(),
+	if (result.notices === 0) return result;
+	const isCurrent = (notice: {
+		periodStart: string;
+		accountPeriodStart: string | null;
+		accountPeriodEnd: string | null;
+	}) =>
+		notice.accountPeriodStart === notice.periodStart &&
+		notice.accountPeriodEnd !== null &&
+		notice.accountPeriodEnd > input.now;
+	const currentNotices = notices.filter(isCurrent);
+	const currentMemberNotices = memberNotices.filter(isCurrent);
+	result.stale =
+		result.notices - currentNotices.length - currentMemberNotices.length;
+
+	const organizationIds = [
+		...new Set(
+			[...currentNotices, ...currentMemberNotices].map(
+				(notice) => notice.organizationId,
 			),
-		);
-		// One batch: the rows and the stamp land together or not at all.
-		await db.batch([stamp, ...inserts]);
-		result.queued += inserts.length;
+		),
+	];
+	const [adminRows, memberRows] =
+		organizationIds.length === 0
+			? [[], []]
+			: await db.batch([
+					adminMembersQuery(db, organizationIds),
+					// Over-reads pairs across organizations; the key match below picks exact ones.
+					db
+						.select({
+							organizationId: organizationMembers.organizationId,
+							descopeUserId: organizationMembers.descopeUserId,
+							userId: organizationMembers.userId,
+							email: organizationMembers.email,
+						})
+						.from(organizationMembers)
+						.where(
+							and(
+								anyIds(
+									db,
+									organizationMembers.organizationId,
+									currentMemberNotices.map((notice) => notice.organizationId),
+								),
+								anyIds(
+									db,
+									organizationMembers.descopeUserId,
+									currentMemberNotices.map((notice) => notice.subjectKey),
+								),
+								eq(organizationMembers.status, "active"),
+							),
+						)
+						.orderBy(asc(organizationMembers.id)),
+				]);
+	const admins = groupAdminRecipients(adminRows);
+	// The member a member-cap notice is about: their canonical user id when the
+	// organization member row has one, else their sign-in subject.
+	const members = new Map<string, CreditNoticeRecipient>();
+	for (const row of memberRows) {
+		const key = `${row.organizationId}\u0000${row.descopeUserId}`;
+		if (!members.has(key))
+			members.set(key, {
+				userId: row.userId ?? row.descopeUserId,
+				email: row.email.trim(),
+			});
 	}
 
-	// Member-cap notices: the capped member plus the billing admins.
-	const billingMemberCreditNotices = coreTable(
-		db,
-		schemaBillingMemberCreditNotices,
-	);
-	const memberNotices = await db
-		.select({
-			organizationId: billingMemberCreditNotices.organizationId,
-			periodStart: billingMemberCreditNotices.periodStart,
-			subjectKey: billingMemberCreditNotices.userId,
-			threshold: billingMemberCreditNotices.threshold,
-			accountPeriodStart: sql<string | null>`${billingAccounts.periodStart}`.as(
-				"member_account_period_start",
-			),
-			accountPeriodEnd: sql<string | null>`${billingAccounts.periodEnd}`.as(
-				"member_account_period_end",
-			),
-		})
-		.from(billingMemberCreditNotices)
-		.leftJoin(
-			billingAccounts,
-			eq(
-				billingAccounts.organizationId,
-				billingMemberCreditNotices.organizationId,
-			),
-		)
-		.where(isNull(billingMemberCreditNotices.deliveriesPlannedAt))
-		.orderBy(asc(billingMemberCreditNotices.reachedAt))
-		.limit(input.limit ?? 50);
-	result.notices += memberNotices.length;
-	for (const notice of memberNotices) {
-		const stamp = db
-			.update(billingMemberCreditNotices)
-			.set({ deliveriesPlannedAt: input.now })
-			.where(
-				and(
-					eq(billingMemberCreditNotices.organizationId, notice.organizationId),
-					eq(billingMemberCreditNotices.periodStart, notice.periodStart),
-					eq(billingMemberCreditNotices.userId, notice.subjectKey),
-					eq(billingMemberCreditNotices.threshold, notice.threshold),
-					isNull(billingMemberCreditNotices.deliveriesPlannedAt),
-				),
-			);
-		const current =
-			notice.accountPeriodStart === notice.periodStart &&
-			notice.accountPeriodEnd !== null &&
-			notice.accountPeriodEnd > input.now;
-		if (!current) {
-			await stamp;
-			result.stale++;
-			continue;
-		}
-		const member = await getCreditNoticeSubjectRecipient(db, {
-			organizationId: notice.organizationId,
-			subjectKey: notice.subjectKey,
-		});
-		const admins = await listCreditNoticeRecipients(db, notice.organizationId);
-		// The capped member hears about their own cap; when they are also an
-		// admin, their one row still uses the member copy.
-		const recipients = [
-			...(member ? [{ userId: member.userId, email: member.email }] : []),
-			...admins.filter((admin) => admin.userId !== member?.userId),
-		];
-		const inserts = recipients.flatMap((recipient) =>
-			CREDIT_NOTICE_DELIVERY_CHANNELS.map((channel) =>
-				db
-					.insert(billingCreditNoticeDeliveries)
-					.values({
-						id: creditNoticeDeliveryId({
-							organizationId: notice.organizationId,
-							periodStart: notice.periodStart,
-							threshold: notice.threshold,
-							subjectKey: notice.subjectKey,
-							channel,
-							recipientUserId: recipient.userId,
-						}),
+	type DeliveryRow = typeof billingCreditNoticeDeliveries.$inferInsert;
+	const rows: DeliveryRow[] = [];
+	const queue = (
+		notice: { organizationId: string; periodStart: string; threshold: number },
+		subjectKey: string,
+		recipients: CreditNoticeRecipient[],
+	) => {
+		for (const recipient of recipients)
+			for (const channel of CREDIT_NOTICE_DELIVERY_CHANNELS)
+				rows.push({
+					id: creditNoticeDeliveryId({
 						organizationId: notice.organizationId,
 						periodStart: notice.periodStart,
 						threshold: notice.threshold,
-						subjectKey: notice.subjectKey,
+						subjectKey,
 						channel,
 						recipientUserId: recipient.userId,
-						recipientEmail: recipient.email,
-						status: "pending",
-						nextAttemptAt: input.now,
-						createdAt: input.now,
-						updatedAt: input.now,
-					})
-					.onConflictDoNothing(),
-			),
+					}),
+					organizationId: notice.organizationId,
+					periodStart: notice.periodStart,
+					threshold: notice.threshold,
+					subjectKey,
+					channel,
+					recipientUserId: recipient.userId,
+					recipientEmail: recipient.email,
+					status: "pending",
+					nextAttemptAt: input.now,
+					createdAt: input.now,
+					updatedAt: input.now,
+				});
+	};
+	for (const notice of currentNotices)
+		queue(notice, "", admins.get(notice.organizationId) ?? []);
+	for (const notice of currentMemberNotices) {
+		const member = members.get(
+			`${notice.organizationId}\u0000${notice.subjectKey}`,
 		);
-		// One batch: the rows and the stamp land together or not at all.
-		await db.batch([stamp, ...inserts]);
-		result.queued += inserts.length;
+		// The capped member hears about their own cap; when they are also an
+		// admin, their one row still uses the member copy.
+		queue(notice, notice.subjectKey, [
+			...(member ? [member] : []),
+			...(admins.get(notice.organizationId) ?? []).filter(
+				(admin) => admin.userId !== member?.userId,
+			),
+		]);
 	}
+	result.queued = rows.length;
+
+	const stamps = [
+		...notices.map((notice) =>
+			db
+				.update(billingCreditNotices)
+				.set({ deliveriesPlannedAt: input.now })
+				.where(
+					and(
+						eq(billingCreditNotices.organizationId, notice.organizationId),
+						eq(billingCreditNotices.periodStart, notice.periodStart),
+						eq(billingCreditNotices.threshold, notice.threshold),
+						isNull(billingCreditNotices.deliveriesPlannedAt),
+					),
+				),
+		),
+		...memberNotices.map((notice) =>
+			db
+				.update(billingMemberCreditNotices)
+				.set({ deliveriesPlannedAt: input.now })
+				.where(
+					and(
+						eq(
+							billingMemberCreditNotices.organizationId,
+							notice.organizationId,
+						),
+						eq(billingMemberCreditNotices.periodStart, notice.periodStart),
+						eq(billingMemberCreditNotices.userId, notice.subjectKey),
+						eq(billingMemberCreditNotices.threshold, notice.threshold),
+						isNull(billingMemberCreditNotices.deliveriesPlannedAt),
+					),
+				),
+		),
+	];
+	const inserts = chunkForBoundParams(rows, DELIVERY_INSERT_CHUNK_ROWS).map(
+		(chunk) =>
+			db
+				.insert(billingCreditNoticeDeliveries)
+				.values(chunk)
+				.onConflictDoNothing(),
+	);
+	// One batch: the rows and the stamps land together or not at all.
+	await db.batch(batchNonEmpty([...stamps, ...inserts]));
 	return result;
 }
 
@@ -389,69 +419,67 @@ export async function claimCreditNoticeDeliveries(
 		schemaBillingCreditNoticeDeliveries,
 	);
 	const billingAccounts = coreTable(db, schemaBillingAccounts);
-	const expired = await db
-		.update(billingCreditNoticeDeliveries)
-		.set({ status: "expired", leaseExpiresAt: null, updatedAt: input.now })
-		.where(
-			and(
-				inArray(billingCreditNoticeDeliveries.status, [
-					"pending",
-					"failed",
-					"sending",
-				]),
-				or(
-					eq(billingCreditNoticeDeliveries.status, "pending"),
-					eq(billingCreditNoticeDeliveries.status, "failed"),
-					lte(billingCreditNoticeDeliveries.leaseExpiresAt, input.now),
-				),
-				sql`NOT EXISTS (
+	// The candidate read runs after the expiry in the same batch.
+	const [expired, candidates] = await db.batch([
+		db
+			.update(billingCreditNoticeDeliveries)
+			.set({ status: "expired", leaseExpiresAt: null, updatedAt: input.now })
+			.where(
+				and(
+					inArray(billingCreditNoticeDeliveries.status, [
+						"pending",
+						"failed",
+						"sending",
+					]),
+					or(
+						eq(billingCreditNoticeDeliveries.status, "pending"),
+						eq(billingCreditNoticeDeliveries.status, "failed"),
+						lte(billingCreditNoticeDeliveries.leaseExpiresAt, input.now),
+					),
+					sql`NOT EXISTS (
 					SELECT 1 FROM ${billingAccounts}
 					WHERE ${billingAccounts.organizationId} = ${billingCreditNoticeDeliveries.organizationId}
 						AND ${billingAccounts.periodStart} = ${billingCreditNoticeDeliveries.periodStart}
 						AND ${billingAccounts.periodEnd} > ${input.now}
 				)`,
+				),
+			)
+			.returning({ id: billingCreditNoticeDeliveries.id }),
+		db
+			.select({ id: billingCreditNoticeDeliveries.id })
+			.from(billingCreditNoticeDeliveries)
+			.where(claimable(billingCreditNoticeDeliveries, input.now))
+			.orderBy(asc(billingCreditNoticeDeliveries.createdAt))
+			.limit(input.limit),
+	]);
+	if (candidates.length === 0) return { claimed: [], expired: expired.length };
+	const leased = await db
+		.update(billingCreditNoticeDeliveries)
+		.set({
+			status: "sending",
+			leaseExpiresAt: input.leaseExpiresAt,
+			updatedAt: input.now,
+		})
+		.where(
+			and(
+				anyIds(
+					db,
+					billingCreditNoticeDeliveries.id,
+					candidates.map((row) => row.id),
+				),
+				claimable(billingCreditNoticeDeliveries, input.now),
 			),
 		)
-		.returning({ id: billingCreditNoticeDeliveries.id });
-
-	const candidates = await db
-		.select({ id: billingCreditNoticeDeliveries.id })
-		.from(billingCreditNoticeDeliveries)
-		.where(claimable(billingCreditNoticeDeliveries, input.now))
-		.orderBy(asc(billingCreditNoticeDeliveries.createdAt))
-		.limit(input.limit);
-	const leased: BillingCreditNoticeDelivery[] = [];
-	for (const chunk of chunkForBoundParams(
-		candidates.map((row) => row.id),
-		50,
-	)) {
-		leased.push(
-			...(await db
-				.update(billingCreditNoticeDeliveries)
-				.set({
-					status: "sending",
-					leaseExpiresAt: input.leaseExpiresAt,
-					updatedAt: input.now,
-				})
-				.where(
-					and(
-						inArray(billingCreditNoticeDeliveries.id, chunk),
-						claimable(billingCreditNoticeDeliveries, input.now),
-					),
-				)
-				.returning()),
-		);
-	}
+		.returning();
 	if (leased.length === 0) return { claimed: [], expired: expired.length };
 
-	const orgIds = [...new Set(leased.map((row) => row.organizationId))];
-	const context = new Map<
-		string,
-		{ organizationName: string | null; periodStart: string; periodEnd: string }
-	>();
+	// Display context: the organization's period, and for member-cap notices
+	// who the capped member is and which recipient is the member themself.
 	const organizations = coreTable(db, schemaOrganizations);
-	for (const chunk of chunkForBoundParams(orgIds, 50)) {
-		const rows = await db
+	const organizationMembers = coreTable(db, schemaOrganizationMembers);
+	const memberSubjects = leased.filter((row) => row.subjectKey !== "");
+	const [organizationRows, memberRows] = await db.batch([
+		db
 			.select({
 				organizationId: billingAccounts.organizationId,
 				organizationName: organizations.name,
@@ -463,20 +491,13 @@ export async function claimCreditNoticeDeliveries(
 				organizations,
 				eq(organizations.id, billingAccounts.organizationId),
 			)
-			.where(anyIds(db, billingAccounts.organizationId, chunk));
-		for (const row of rows) context.set(row.organizationId, row);
-	}
-
-	// Display context for member-cap notices: who the capped member is and
-	// which recipient is the member themself.
-	const memberContext = new Map<
-		string,
-		{ recipientUserId: string; label: string }
-	>();
-	const memberSubjects = leased.filter((row) => row.subjectKey !== "");
-	const organizationMembers = coreTable(db, schemaOrganizationMembers);
-	for (const chunk of chunkForBoundParams(memberSubjects, 50)) {
-		const rows = await db
+			.where(
+				anyIds(db, billingAccounts.organizationId, [
+					...new Set(leased.map((row) => row.organizationId)),
+				]),
+			),
+		// Over-reads pairs across organizations; the keyed lookup picks exact ones.
+		db
 			.select({
 				organizationId: organizationMembers.organizationId,
 				descopeUserId: organizationMembers.descopeUserId,
@@ -486,21 +507,32 @@ export async function claimCreditNoticeDeliveries(
 			})
 			.from(organizationMembers)
 			.where(
-				or(
-					...chunk.map((row) =>
-						and(
-							eq(organizationMembers.organizationId, row.organizationId),
-							eq(organizationMembers.descopeUserId, row.subjectKey),
-						),
+				and(
+					anyIds(
+						db,
+						organizationMembers.organizationId,
+						memberSubjects.map((row) => row.organizationId),
+					),
+					anyIds(
+						db,
+						organizationMembers.descopeUserId,
+						memberSubjects.map((row) => row.subjectKey),
 					),
 				),
-			);
-		for (const row of rows)
-			memberContext.set(`${row.organizationId}${row.descopeUserId}`, {
-				recipientUserId: row.userId ?? row.descopeUserId,
-				label: row.name?.trim() || row.email,
-			});
-	}
+			),
+	]);
+	const context = new Map(
+		organizationRows.map((row) => [row.organizationId, row]),
+	);
+	const memberContext = new Map<
+		string,
+		{ recipientUserId: string; label: string }
+	>();
+	for (const row of memberRows)
+		memberContext.set(`${row.organizationId}\u0000${row.descopeUserId}`, {
+			recipientUserId: row.userId ?? row.descopeUserId,
+			label: row.name?.trim() || row.email,
+		});
 	const claimed: ClaimedCreditNoticeDelivery[] = [];
 	for (const row of leased) {
 		const org = context.get(row.organizationId);
@@ -512,7 +544,7 @@ export async function claimCreditNoticeDeliveries(
 		const member =
 			row.subjectKey === ""
 				? undefined
-				: memberContext.get(`${row.organizationId}${row.subjectKey}`);
+				: memberContext.get(`${row.organizationId}\u0000${row.subjectKey}`);
 		claimed.push({
 			...row,
 			threshold: row.threshold as CreditNoticeThreshold,

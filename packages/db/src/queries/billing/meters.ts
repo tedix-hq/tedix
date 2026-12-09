@@ -12,6 +12,7 @@
  */
 
 import {
+	BILLING_METER_IDS,
 	type BillingMeterId,
 	billingMeterIncluded,
 	billingMeterOwedCredits,
@@ -198,17 +199,12 @@ function meterChargePredicate(
 	);
 }
 
-/** Credits a meter already charged this period (settled and wallet-era). */
-export async function getMeterChargedCredits(
+function meterChargedCreditsQuery(
 	db: DbClient,
-	input: {
-		organizationId: string;
-		periodStart: string;
-		meter: BillingMeterId;
-	},
-): Promise<number> {
+	input: { organizationId: string; periodStart: string; meter: BillingMeterId },
+) {
 	const consumptions = coreTable(db, schemaBillingCreditConsumptions);
-	const [row] = await db
+	return db
 		.select({ total: sql<number>`COALESCE(SUM(${consumptions.credits}), 0)` })
 		.from(consumptions)
 		.where(
@@ -218,7 +214,36 @@ export async function getMeterChargedCredits(
 				meterChargePredicate(consumptions, input.meter),
 			),
 		);
+}
+
+/** Credits a meter already charged this period (settled and wallet-era). */
+export async function getMeterChargedCredits(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		periodStart: string;
+		meter: BillingMeterId;
+	},
+): Promise<number> {
+	const [row] = await meterChargedCreditsQuery(db, input);
 	return Number(row?.total ?? 0);
+}
+
+/** Every meter's charged credits this period, read in one batch. */
+async function getChargedCreditsByMeter(
+	db: DbClient,
+	input: { organizationId: string; periodStart: string },
+): Promise<Record<BillingMeterId, number>> {
+	const [toolRuns, backgroundWork, storage] = await db.batch([
+		meterChargedCreditsQuery(db, { ...input, meter: "tool_runs" }),
+		meterChargedCreditsQuery(db, { ...input, meter: "background_work" }),
+		meterChargedCreditsQuery(db, { ...input, meter: "storage" }),
+	]);
+	return {
+		tool_runs: Number(toolRuns[0]?.total ?? 0),
+		background_work: Number(backgroundWork[0]?.total ?? 0),
+		storage: Number(storage[0]?.total ?? 0),
+	};
 }
 
 export interface OrgMeterRollup {
@@ -245,19 +270,13 @@ export async function getOrgMeterRollup(
 		background_work: usage.backgroundWorkStarts,
 		storage: usage.storageBytes,
 	};
-	const meters: OrgMeterRollup[] = [];
-	for (const id of ["tool_runs", "background_work", "storage"] as const) {
-		meters.push({
-			id,
-			included: billingMeterIncluded(config[id], usage.activeAgents),
-			used: usedByMeter[id],
-			chargedCredits: await getMeterChargedCredits(db, {
-				organizationId: input.organizationId,
-				periodStart: input.periodStart,
-				meter: id,
-			}),
-		});
-	}
+	const charged = await getChargedCreditsByMeter(db, input);
+	const meters: OrgMeterRollup[] = BILLING_METER_IDS.map((id) => ({
+		id,
+		included: billingMeterIncluded(config[id], usage.activeAgents),
+		used: usedByMeter[id],
+		chargedCredits: charged[id],
+	}));
 	return { meters, activeAgents: usage.activeAgents };
 }
 
@@ -310,21 +329,20 @@ export async function settleOrgBillingMeters(
 		background_work: usage.backgroundWorkStarts,
 		storage: usage.storageBytes,
 	};
+	const chargedByMeter = await getChargedCreditsByMeter(db, {
+		organizationId: input.organizationId,
+		periodStart: account.periodStart,
+	});
 	const statements = [];
 	let chargedCredits = 0;
-	for (const meter of ["tool_runs", "background_work", "storage"] as const) {
+	for (const meter of BILLING_METER_IDS) {
 		const included = billingMeterIncluded(config[meter], usage.activeAgents);
 		const owed = billingMeterOwedCredits(
 			config[meter],
 			included,
 			usedByMeter[meter],
 		);
-		const charged = await getMeterChargedCredits(db, {
-			organizationId: input.organizationId,
-			periodStart: account.periodStart,
-			meter,
-		});
-		const delta = owed - charged;
+		const delta = owed - chargedByMeter[meter];
 		if (delta <= 0) continue;
 		chargedCredits += delta;
 		statements.push(

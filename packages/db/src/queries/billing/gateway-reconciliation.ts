@@ -69,25 +69,19 @@ export async function getGatewayLedgerCharges(
 	params: { gatewayId: string; gatewayLogIds: string[] },
 ) {
 	const billingUsageCharges = coreTable(db, schemaBillingUsageCharges);
-	const rows = [];
-	for (const ids of chunkForBoundParams(params.gatewayLogIds, 50)) {
-		rows.push(
-			...(await db
-				.select({
-					gatewayLogId: billingUsageCharges.gatewayLogId,
-					inputTokens: billingUsageCharges.inputTokens,
-					outputTokens: billingUsageCharges.outputTokens,
-				})
-				.from(billingUsageCharges)
-				.where(
-					and(
-						anyIds(db, billingUsageCharges.gatewayLogId, ids),
-						sql`COALESCE(${jsonRead(db, billingUsageCharges.metadata, ["gatewayId"])}, ${params.gatewayId}) = ${params.gatewayId}`,
-					),
-				)),
+	return db
+		.select({
+			gatewayLogId: billingUsageCharges.gatewayLogId,
+			inputTokens: billingUsageCharges.inputTokens,
+			outputTokens: billingUsageCharges.outputTokens,
+		})
+		.from(billingUsageCharges)
+		.where(
+			and(
+				anyIds(db, billingUsageCharges.gatewayLogId, params.gatewayLogIds),
+				sql`COALESCE(${jsonRead(db, billingUsageCharges.metadata, ["gatewayId"])}, ${params.gatewayId}) = ${params.gatewayId}`,
+			),
 		);
-	}
-	return rows;
 }
 
 /** D1 binds at most 100 parameters per statement; a row binds up to 13. */
