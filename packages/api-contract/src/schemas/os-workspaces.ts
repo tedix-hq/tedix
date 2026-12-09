@@ -2781,8 +2781,24 @@ export const OsBlueprintOutputRequirementSchema = z
 		slot: OsWorkspaceResourceSlotSchema.optional().describe(
 			"Workspace slot; older declarations default to output_1, output_2, etc.",
 		),
+		columns: z
+			.array(z.string().min(1).max(200))
+			.max(OS_SHEET_MAX_COLUMNS)
+			.optional()
+			.describe("Sheet only: header columns the new sheet starts with"),
+		rows: z
+			.array(z.array(OsSheetCellSchema).max(OS_SHEET_MAX_COLUMNS))
+			.max(OS_SHEET_MAX_ROWS)
+			.optional()
+			.describe("Sheet only: optional starter rows under the columns"),
 	})
-	.strict();
+	.strict()
+	.refine(
+		(value) =>
+			value.kind === "sheet" ||
+			(value.columns === undefined && value.rows === undefined),
+		{ message: "Only a sheet output can declare columns or rows" },
+	);
 export type OsBlueprintOutputRequirement = z.infer<
 	typeof OsBlueprintOutputRequirementSchema
 >;

@@ -45,7 +45,11 @@ export async function buildBlueprintOutputRows(
 			output.kind === "document"
 				? { kind: "document", blocks: [] }
 				: output.kind === "sheet"
-					? { kind: "sheet", columns: [], rows: [] }
+					? {
+							kind: "sheet",
+							columns: output.columns ?? [],
+							rows: output.rows ?? [],
+						}
 					: { kind: "presentation", slides: [] },
 		);
 		outputs.push({
