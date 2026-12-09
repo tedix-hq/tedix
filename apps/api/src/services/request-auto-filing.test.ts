@@ -90,13 +90,36 @@ describe("automatic filing", () => {
 			accountableOwnerId: owner.userId,
 		});
 	});
-	it.each([false, true])(
-		"does not create Work from a runner resume (already filed: %s)",
-		async (alreadyFiled) => {
-			const { db, row, model } = await fixture(
-				"request",
-				"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed",
-			);
+	// Live ledger rows, one per wording older observers extracted from lane briefs.
+	it.each([
+		[
+			"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed",
+			false,
+		],
+		[
+			"Resume Work after Attempt 9b81cd43-2684-4d48-9735-68d90c942abc failed",
+			true,
+		],
+		["Resume Work after Attempt bf488502", false],
+		["Resume Work after Attempt a00a521e failed", false],
+		[
+			"Resume Work after Attempt 9730ff1b-78ad-4310-9d6e-6e1bffe3ec2c rejection",
+			false,
+		],
+		[
+			"Resume Work after Attempt acc12b1d1-3557-42b8-b37b-49fa30e225ff failed",
+			false,
+		],
+		[
+			"Resume Work after failed attempt 511356d6-10f0-4bdd-b912-9caad6cf9414",
+			true,
+		],
+		["Resume Work after failed attempt ab3820cc", false],
+		["Resume Work after failed attempt", false],
+	])(
+		"does not create Work from runner resume %j (already filed: %s)",
+		async (text, alreadyFiled) => {
+			const { db, row, model } = await fixture("request", text);
 			if (alreadyFiled)
 				await recordRequestFiling(db, {
 					...owner,

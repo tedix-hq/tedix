@@ -1,7 +1,9 @@
+// Older observers paraphrased the runner's line: a shortened or mistyped
+// Attempt ID, "failed attempt <id>", "<id> rejection", or no ID at all.
 const resumeAttempt =
-	/^Resume Work after Attempt [0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}(?: (?:failed|expired|rejected|cancelled|incomplete|landed_unverified|waiting_on_user))?(?:\.?$|\. Inspect the current Work and existing changes before editing\.)/i;
+	/^Resume Work after (?:(?:failed|expired|rejected|cancelled|incomplete) )?Attempt(?: [0-9a-f]{8}[0-9a-f-]*(?:…|\.\.\.)?)?(?: (?:failed|expired|rejected|rejection|cancelled|incomplete|landed_unverified|waiting_on_user))?(?:\.?$|\. Inspect the current Work and existing changes before editing\.)/i;
 
-/** Matches both a runner resume instruction and the headline extracted by older observers. */
+/** Matches both a runner resume instruction and the headlines older observers extracted from it. */
 export function isRunnerResumeRequest(text: string): boolean {
 	return resumeAttempt.test(text.trim());
 }
