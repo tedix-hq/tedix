@@ -424,10 +424,12 @@ describe("Work change relay", () => {
 				waitUntil,
 			);
 			await Promise.all(background);
-			expect(getByName).toHaveBeenCalledExactlyOnceWith(
-				"work-change:org-1:item-1",
-			);
-			expect(announceWorkChange).toHaveBeenCalledTimes(1);
+			// The organization's Supervisor app hears every Work change too.
+			expect(getByName.mock.calls).toEqual([
+				["work-change:org-1:item-1"],
+				["supervisor-change:org-1"],
+			]);
+			expect(announceWorkChange).toHaveBeenCalledTimes(2);
 		},
 	);
 });
