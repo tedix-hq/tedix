@@ -1324,7 +1324,7 @@ export const workItemsContract = oc
 						.literal(true)
 						.optional()
 						.describe(
-							"Accept an unfiled proposal without assigning a project.",
+							"Keep the proposal with no project at all, instead of filing it in the Inbox area.",
 						),
 					acceptanceContract: WorkItemAcceptanceContractSchema,
 					approvalReviewerId: z.string().min(1).max(300).optional(),

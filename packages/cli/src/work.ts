@@ -338,7 +338,9 @@ with no verified accountable person must name one with --owner, or creation is
 refused: acceptance needs an owner and only a person can assign one later.
 Name someone else with --owner <user|tedi|team|system>:<id>.
 
-Accept states the outcome in plain language with --done-when.
+Accept states the outcome in plain language with --done-when. A project is
+optional: Work with no project goes to your organization's Inbox area, so
+runners and boards still find it.
 Owner/admin can repair an ownerless item without recreating it:
   tedix work accept <id> --owner user:<id> --done-when "<what done looks like>"
 The owner is saved first; if acceptance fails, that assignment remains.

@@ -63,11 +63,11 @@ has agreed to it yet. For each one, a person or lead does one of these:
 4. Snoozes it until a date (`snooze_work_item`). It leaves the triage lists and
    comes back on its own at that time.
 
-Acceptance requires a statement of what done looks like. When an authorized
-person accepts a proposal without a project in Tedix OS, they can choose
-**No project** to keep it unfiled. Other acceptance clients still default
-unassigned proposals to the organization's Inbox area unless they explicitly
-request unfiled acceptance. If nobody owns the proposal, the person accepting
+Acceptance requires a statement of what done looks like. A project is
+optional: accepting a proposal with no project (in Tedix OS, with
+`tedix work accept` or from an agent) files it in the organization's Inbox
+area, created on first use, so runners and boards still find it. Only an API
+caller can ask to keep it with no project at all. If nobody owns the proposal, the person accepting
 it becomes its accountable owner. `list_work_triage` lists what still waits:
 one list per project, and one for proposals that have no project yet.
 An agent that files Work names the accountable owner at creation —

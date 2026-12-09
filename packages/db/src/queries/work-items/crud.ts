@@ -1101,8 +1101,12 @@ export async function acceptWorkItem(
 			"Only a person can accept an unfiled proposal without a project",
 		);
 	const allowMissingProject = params.allowMissingProject || params.keepUnfiled;
+	// Any accepting actor: Work with no project lands in the Inbox area.
 	const defaultToInbox =
-		acceptWithDefaults && !prior.projectId && !params.keepUnfiled;
+		params.applyHumanAcceptanceDefaults &&
+		prior.disposition === "proposed" &&
+		!prior.projectId &&
+		!params.keepUnfiled;
 	const defaultOwnerId =
 		acceptWithDefaults && !prior.accountableOwnerId
 			? params.actor.id

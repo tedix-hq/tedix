@@ -353,7 +353,8 @@ function TriageDialog({
 		(match) => match.id !== item.id && match.disposition !== "cancelled",
 	);
 	const ownerMissing = !item.accountableOwnerId;
-	const keepUnfiled = projectId === NO_PROJECT;
+	// With no project chosen, the server files the Work in the Inbox area.
+	const noProject = projectId === NO_PROJECT;
 	const ready =
 		exit === "accept"
 			? Boolean(projectId && doneWhen.trim() && (!ownerMissing || viewerId))
@@ -377,7 +378,7 @@ function TriageDialog({
 					until: snoozeUntil(Number(days)),
 				});
 			// File the proposal first only when a project was selected.
-			if (!keepUnfiled && (projectId !== item.projectId || ownerMissing))
+			if (!noProject && (projectId !== item.projectId || ownerMissing))
 				await osApi.workItems.updateSpecification({
 					id: item.id,
 					expectedWorkItemVersion: item.version,
@@ -391,7 +392,6 @@ function TriageDialog({
 				});
 			return osApi.workItems.accept({
 				id: item.id,
-				...(keepUnfiled ? { keepUnfiled: true as const } : {}),
 				acceptanceContract: { version: 1, doneLooksLike: doneWhen.trim() },
 			});
 		},
@@ -424,7 +424,7 @@ function TriageDialog({
 						</DialogTitle>
 						<DialogDescription>
 							{exit === "accept"
-								? "Say what done looks like and who owns the work. Choose a project if you want to file it now."
+								? "Say what done looks like and who owns the work. Pick a project, or leave it as No project and it goes to your Inbox."
 								: exit === "decline"
 									? "Declined work is cancelled. Say why, so the person who proposed it can see the reason."
 									: exit === "duplicate"
@@ -441,7 +441,7 @@ function TriageDialog({
 										items={{
 											...Object.fromEntries(projectNames),
 											...(!item.projectId
-												? { [NO_PROJECT]: "No project" }
+												? { [NO_PROJECT]: "No project (Inbox)" }
 												: {}),
 										}}
 										onValueChange={(next) => setProjectId(next ?? "")}
@@ -451,7 +451,9 @@ function TriageDialog({
 										</SelectTrigger>
 										<SelectContent>
 											{!item.projectId ? (
-												<SelectItem value={NO_PROJECT}>No project</SelectItem>
+												<SelectItem value={NO_PROJECT}>
+													No project (Inbox)
+												</SelectItem>
 											) : null}
 											{[...projectNames].map(([value, name]) => (
 												<SelectItem key={value} value={value}>
