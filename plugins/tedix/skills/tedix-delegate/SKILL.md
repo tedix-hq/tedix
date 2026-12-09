@@ -1,6 +1,6 @@
 ---
 name: tedix-delegate
-description: Delegate a user-requested task to Tedix Home or a named tedi and follow its durable run. Use for tedi help, handoff, or existing run progress; not for a direct tool read or local harness admission.
+description: Delegate a user-requested task to Tedix Home or a named tedi and follow its durable run. Use for tedi help, handoff, or existing run progress; not for a direct tool read, a deploy or health check, or local harness admission.
 ---
 
 # Ask a tedi and follow the result
@@ -16,6 +16,12 @@ do not submit or silently broaden consent. Offer a bounded read of an existing
 run the user identified, or prepare handoff text in this chat. Name the missing
 capability from the returned access check and explain the normal owner consent
 step when the user wants dispatch. A handoff draft is not a queued run.
+
+Never send a Home turn to check a deploy or a connection. A probe such as
+"reply with PONG" can become a question in a person's Needs you list. Read the
+service's `/health` endpoint, or use the verified-session test chat tools
+(`send_agent_browser_message`, `read_agent_browser_chat`,
+`delete_agent_browser_chat`) described in the agent guide.
 
 1. Keep the intended organization and the user's requested outcome. Discover
    the exact callable with a compact `discover.search` in that organization

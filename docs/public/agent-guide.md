@@ -562,6 +562,11 @@ IDs on the Work Item. The agent can read and delete the test chat it started
 in that session. The reply runs without tools, and the browser has no
 sign-in cookie.
 
+Without a browser, the same session can call `send_agent_browser_message`,
+read the reply with `read_agent_browser_chat` and remove the chat with
+`delete_agent_browser_chat`. Use these, not a Home turn, to check that Chat
+answers after a deploy.
+
 ### Check Inbox and Decisions with a test account
 
 Use this path when the check permits a separate test account. An organization
@@ -1117,6 +1122,12 @@ must report a refusal and request the required access rather than switch account
   tool results. Do not upgrade partial evidence into a stronger claim.
 - Never request, print, or persist browser cookies, OAuth grants, API keys, or
   secret-provider values.
+- To check a deploy, read the service's `/health` endpoint and compare its
+  deployed SHA with the commit you expect. To check that Chat answers, use
+  the verified-session test chat tools in
+  [Check Chat and Work](#check-chat-and-work-in-headless-playwright). Never
+  send a Home turn (`ask`, `tedix ask`) as a probe: Home can turn a message
+  such as "reply with PONG" into a question in a person's Needs you list.
 
 A question to a person lands in their Needs you list, so send one only for a
 decision or step that person alone can take, and give a one-line `reason`.
