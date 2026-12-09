@@ -15,6 +15,7 @@ import {
 } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
 import {
+	workEvidence,
 	workItemRelations,
 	workItems,
 	type WorkAttempt,
@@ -40,6 +41,8 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 	const approvals = coreTable(db, workApprovalProposals);
 	const interactions = coreTable(db, workInteractions);
 	const responses = coreTable(db, workInteractionResponses);
+	// A Check's prerequisite is also met by evidence its owner posts afterwards.
+	const evidence = coreTable(db, workEvidence);
 	const field = (name: string) =>
 		jsonRead(db, item.metadata, ["runBlock", name]);
 	return sql<string | null>`${sql`CASE
@@ -69,6 +72,15 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND reply.responder_type = request.target_type AND reply.responder_id = request.target_id
 					AND reply.response_kind IN ('answer','input_provided','handoff_accepted')
 					AND lower(trim(reply.body)) <> 'stop'
+			) AND NOT EXISTS (
+				SELECT 1 FROM ${evidence} posted
+				WHERE ${jsonRead(db, item.metadata, ["runBlock", "checkPrerequisite"], "boolean")} = ${booleanValue(db, true)}
+					AND ${item.accountableOwnerType} = 'user'
+					AND posted.org_id = ${item.orgId}
+					AND posted.work_item_id IN (${item.id}, ${item.reviewOfWorkItemId})
+					AND posted.attempt_id IS NULL AND posted.submitted_by_type = 'user'
+					AND posted.submitted_by_id = ${item.accountableOwnerId}
+					AND posted.submitted_at >= ${field("settledAt")}
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
 			WHEN 'capability' THEN CASE WHEN ${jsonRead(db, item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(db, false)} THEN ${field("detail")} END

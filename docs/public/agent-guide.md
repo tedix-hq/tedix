@@ -456,6 +456,36 @@ keep a page load within the session's request budget, the gateway leaves out
 provider model lists and attempt details Computers does not show and sends
 each read compressed. Names of tedis and members appear as IDs.
 
+### Compare live pages with before screenshots
+
+A Check compares a changed page with the screenshots the original run took
+before the change. The run records them on its Attempt as Work evidence with
+claim key `ui_baseline`: upload each screenshot as a workspace file (PNG,
+JPEG or WebP, up to 512 KiB) and submit its `tedix://workspaces/...` link
+with a label that names the page and the deployed SHA from `/health`.
+Evidence labelled `Before: ...` counts too.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --baselines <work-item-id> [dir]
+```
+
+The command saves each before screenshot of that Work Item under your own
+agent session, checks it against its recorded digest, and prints the file,
+evidence ID, Attempt and gateway execution ID of each. Its unified gateway
+must grant `work.list_work_item_evidence` and `work.preview_evidence`, and the
+agent must be able to open the workspace that holds the file. Open the same
+pages with the checks above and compare.
+
+### Owner evidence for a waiting Check
+
+When a Check cannot judge because something only a person can supply is
+missing, such as a page no agent session can open, it waits and names what
+is missing. The Work Item's accountable owner can add that evidence directly,
+without an Attempt, with `work.submit_work_item_evidence` and no `attemptId`.
+Evidence the owner adds to the Work Item or its Check after the Check stopped
+lets the Check run again. Other people and agents still need an active
+Attempt to add evidence.
+
 ### Check Chat and Work in headless Playwright
 
 An organization owner or admin first designates a dedicated, active

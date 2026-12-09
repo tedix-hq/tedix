@@ -1,4 +1,5 @@
-import { mkdir } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
@@ -12,7 +13,12 @@ import { buildSurfaceUrl, resolveSurfaceTenant } from "@tedix/tenant-directory";
 import { chromium, type Page, type Response, type Route } from "playwright";
 import * as z from "zod";
 import { resolveExternalAgentAuth } from "../../../packages/cli/src/external-agent";
+import {
+	callAgentBrowserGateway,
+	type AgentBrowserGateway,
+} from "../src/auth/agent-browser-gateway";
 import { plainWorkText } from "../src/lib/work-detail";
+import { McpProxyError } from "../src/widgets/proxy";
 
 async function fetchWithAgent(route: Route, authorization: string) {
 	// Playwright's request client adds the credential outside the page. Never
@@ -428,15 +434,180 @@ async function checkSidebarPages(
 	return { agentSessionId, pages, readOnly: true, writeRefused: true };
 }
 
+const baselineEvidence = z.object({
+	data: z.array(
+		z.object({
+			id: z.uuid(),
+			claimKey: z.string(),
+			label: z.string().nullable().optional(),
+			attemptId: z.uuid().nullable(),
+			submittedAt: z.string(),
+		}),
+	),
+});
+const baselinePreview = z.object({
+	status: z.string(),
+	reason: z.string().optional(),
+	digest: z.string().optional(),
+	imageDataUrl: z
+		.string()
+		.regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/)
+		.optional(),
+});
+const resultPage = z.object({
+	handle: z.uuid(),
+	complete: z.boolean(),
+	value: z.unknown().optional(),
+	text: z.string().optional(),
+	nextOffset: z.number().int().positive().optional(),
+});
+
+/**
+ * Runs one gateway read under the agent's own credential and returns its whole
+ * result, following the result handle a large value (an image) comes back as.
+ */
+async function readGateway(
+	gateway: AgentBrowserGateway,
+	authorization: string,
+	code: string,
+) {
+	const call = async (source: string) => {
+		for (let tries = 0; ; tries++) {
+			try {
+				const raw = (await callAgentBrowserGateway(
+					gateway,
+					authorization,
+					source,
+				)) as {
+					isError?: boolean;
+					structuredContent?: { executionId?: string; result?: unknown };
+				};
+				if (raw.isError || !raw.structuredContent)
+					throw new Error(
+						`Gateway read refused: ${JSON.stringify(raw).slice(0, 500)}`,
+					);
+				return raw.structuredContent;
+			} catch (error) {
+				// A spent session budget answers 429; wait it out like the CLI does.
+				if (
+					!(error instanceof McpProxyError && error.status === 429) ||
+					tries >= 4
+				)
+					throw error;
+				await new Promise((done) => setTimeout(done, 30_000));
+			}
+		}
+	};
+	const first = await call(code);
+	const executionId = z.uuid().parse(first.executionId);
+	const handle = z
+		.object({ __tedix_result_handle: z.literal(true), handle: z.uuid() })
+		.safeParse(first.result);
+	if (!handle.success) return { executionId, value: first.result };
+	let text = "";
+	let offset = 0;
+	for (let pages = 0; pages < 200; pages++) {
+		const args = JSON.stringify({
+			handle: handle.data.handle,
+			offset,
+			limit: 200_000,
+		});
+		const page = resultPage.parse(
+			(await call(`async () => await discover.read_result(${args})`)).result,
+		);
+		if (offset === 0 && page.complete && page.value !== undefined)
+			return { executionId, value: page.value };
+		text += page.text ?? "";
+		if (page.complete) return { executionId, value: JSON.parse(text) };
+		if (!page.nextOffset || page.nextOffset <= offset) break;
+		offset = page.nextOffset;
+	}
+	throw new Error("The gateway result did not finish within 200 pages.");
+}
+
+/**
+ * Saves the before-screenshots recorded on a Work Item (claim key ui_baseline,
+ * or a label starting with "Before") so a Check can compare live pages with them.
+ */
+async function saveBaselines(
+	gateway: AgentBrowserGateway,
+	authorization: string,
+	agentSessionId: string,
+	workItemId: string,
+	dir: string,
+) {
+	const listed = await readGateway(
+		gateway,
+		authorization,
+		`async () => await work.list_work_item_evidence(${JSON.stringify({ id: workItemId, limit: 100 })})`,
+	);
+	const rows = baselineEvidence
+		.parse(listed.value)
+		.data.filter(
+			(row) =>
+				row.claimKey === "ui_baseline" || /^before\b/i.test(row.label ?? ""),
+		);
+	await mkdir(dir, { recursive: true });
+	const baselines = [];
+	for (const row of rows) {
+		const read = await readGateway(
+			gateway,
+			authorization,
+			`async () => { const p = await work.preview_evidence(${JSON.stringify({ id: workItemId, evidenceId: row.id })}); return { status: p.status, reason: p.reason, digest: p.digest, imageDataUrl: p.imageDataUrl }; }`,
+		);
+		const preview = baselinePreview.parse(read.value);
+		const image = preview.imageDataUrl?.match(
+			/^data:image\/(\w+);base64,(.+)$/,
+		);
+		if (preview.status !== "available" || !image) {
+			baselines.push({
+				evidenceId: row.id,
+				label: row.label ?? null,
+				unavailable: preview.reason ?? preview.status,
+			});
+			continue;
+		}
+		const bytes = Buffer.from(image[2]!, "base64");
+		const digest = createHash("sha256").update(bytes).digest("hex");
+		if (digest !== preview.digest)
+			throw new Error(`Baseline ${row.id} does not match its recorded digest.`);
+		const name = (row.label ?? row.claimKey)
+			.replace(/[^A-Za-z0-9]+/g, "-")
+			.replace(/^-|-$/g, "")
+			.slice(0, 60);
+		const file = join(
+			dir,
+			`${row.id.slice(0, 8)}-${name || "baseline"}.${image[1] === "jpeg" ? "jpg" : image[1]}`,
+		);
+		await writeFile(file, bytes);
+		baselines.push({
+			evidenceId: row.id,
+			label: row.label ?? null,
+			attemptId: row.attemptId,
+			submittedAt: row.submittedAt,
+			file,
+			digest,
+			gatewayExecutionId: read.executionId,
+		});
+	}
+	return {
+		workItemId,
+		agentSessionId,
+		listExecutionId: listed.executionId,
+		baselines,
+	};
+}
+
 async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
+	const baselines = process.argv[2] === "--baselines";
 	const chat = process.argv[2] === "--chat-and-work";
 	const work = chat || process.argv[2] === "--work";
 	const id = pagesCheck
 		? ""
 		: z
 				.uuid()
-				.parse(process.argv[work ? 3 : 2])
+				.parse(process.argv[work || baselines ? 3 : 2])
 				.toLowerCase();
 	const {
 		TEDIX_EXTERNAL_AGENT: selector,
@@ -485,6 +656,21 @@ async function checkOsView() {
 		);
 
 	const agentSessionId = claims.sub.slice("external-agent-session:".length);
+	if (baselines) {
+		const gateway: AgentBrowserGateway = {
+			service: { fetch: (request) => fetch(request) },
+			tenantSlug: slug!,
+			organizationId: z.string().parse(claims.organizationId),
+		};
+		const dir =
+			process.argv[4] ?? join(tmpdir(), `tedix-os-baselines-${Date.now()}`);
+		console.log(
+			JSON.stringify(
+				await saveBaselines(gateway, authorization, agentSessionId, id, dir),
+			),
+		);
+		return;
+	}
 	const browser = await chromium.launch({ headless: true });
 	try {
 		const context = await browser.newContext({ serviceWorkers: "block" });

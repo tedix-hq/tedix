@@ -611,10 +611,23 @@ export async function normalizeSubmittedEvidence(
 	};
 }
 
+const WORKSPACE_FILE_REF =
+	/^tedix:\/\/workspaces\/([0-9a-f-]{36})\/files\/([0-9a-f-]{36})$/i;
+
 export async function previewWorkEvidence(
 	context: BaseContext,
 	row: WorkEvidence,
 ) {
+	const file = WORKSPACE_FILE_REF.exec(row.uri);
+	if (file?.[1] && file[2]) {
+		const { previewWorkspaceFileImage } =
+			await import("../lib/workspace-file-routes");
+		return previewWorkspaceFileImage(context, {
+			canonicalUri: row.uri,
+			workspaceId: file[1],
+			resourceId: file[2],
+		});
+	}
 	let resolved;
 	try {
 		resolved = await resolveWorkEvidenceReference(context, row.uri);

@@ -335,7 +335,9 @@ const futureTime = (value: unknown) => {
 export const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
 - Logs: from the repository root run \`bun run logs -- --service <worker> --needle <text> --since 20m\` (\`--gateway\` for grants, sessions, approvals and audit; \`--trace <id>\` for a Cloudflare trace).
 - Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
-- UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
+- Tedix OS pages: from the repository root, \`bun apps/os/scripts/check-workspace-view.ts --computers <dir>\` opens Computers, Limits and Usage read-only under your own agent session, with no sign-in, and saves screenshots; \`--work <id>\` opens All work and one Work Item (docs/public/agent-guide.md lists every page it can open). Compare them with the before screenshots the original run recorded as \`ui_baseline\` evidence: \`--baselines <original Work id> <dir>\` saves those.
+- Other UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
+- Evidence: read the original Work's evidence, including anything its accountable owner posted after this Check opened.
 - Code: \`bun install\` if packages are missing, then the focused type-check and test for the change.
 Never end with "someone else should check". If something other than a deploy is missing (access, an ability, or time for data to build up), return cannot_judge and say in missing exactly what is missing and from when it can be judged; the owner decides and can run this check again. If an ability is truly missing, file it as a Work Item and name it in missingCapability.`;
 
@@ -1539,6 +1541,12 @@ function waitCheckStatements(
 	];
 }
 
+function ownerEvidenceHint(parent: WorkItem) {
+	return parent.accountableOwnerType === "user"
+		? `The accountable owner can also add the evidence to Work ${parent.id} without an Attempt (work.submit_work_item_evidence with no attemptId); the Check then runs again.`
+		: "";
+}
+
 /** The Check waits for Ship or asks a verification delegate for the missing fact. */
 async function cannotJudgeStatements(
 	db: DbQueryClient,
@@ -1571,7 +1579,7 @@ async function cannotJudgeStatements(
 			: {
 					kind: "person",
 					target,
-					question: `${prerequisite} Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again.`,
+					question: `${prerequisite} Reply with evidence once the prerequisite is in place so the Check of “${parent.title}” can run again. ${ownerEvidenceHint(parent)}`,
 				},
 		startedAt: attempt.startedAt,
 		at,
@@ -1579,7 +1587,7 @@ async function cannotJudgeStatements(
 	});
 	const note = deploy
 		? `The independent Check waits for Ship to deploy ${deploy.commitSha} and runs again then.${verdict.missing ? ` ${verdict.missing}` : ""}`
-		: `${prerequisite} ${target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`}`;
+		: `${prerequisite} ${target ? `Check ${check.id} is waiting for verification from ${target.type} ${target.id}.` : `Check ${check.id} is held because no verification delegate is configured.`} ${ownerEvidenceHint(parent)}`;
 
 	return [
 		...statements,

@@ -29,6 +29,7 @@ import { completeWorkItem, listWorkItemsPage } from "./crud";
 import { landedAndUnverified } from "./dependency-readiness";
 import { readWorkItemReadiness } from "./readiness";
 import { respondToWorkInteraction } from "./interactions";
+import { submitWorkItemEvidence } from "./evidence";
 import {
 	getWorkRunBlockWait,
 	listOpenWorkDeployBlockCommits,
@@ -1076,6 +1077,38 @@ describe("Work review on hand-in", () => {
 		expect(await getWorkRunBlockWait(db, "org", check!.id, nextTick)).toContain(
 			"production read access",
 		);
+	});
+
+	it("lets evidence the owner posts after a Check stopped meet its prerequisite", async () => {
+		const { settleCheck, db, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "live page access",
+				missingCapability: "live_ui",
+			}),
+		);
+		const [check] = await children();
+		const later = "2026-10-01T00:04:00.000Z";
+		const post = (by: string, submittedAt: string) =>
+			submitWorkItemEvidence(db, {
+				orgId: "org",
+				workItemId: "work",
+				claimKey: "verification",
+				kind: "test_report",
+				uri: `https://example.invalid/${by}/${submittedAt}`,
+				submittedBy: { type: "user", id: by },
+				submittedAt,
+			});
+		await expect(post("member", later)).rejects.toThrow(/accountable owner/);
+		// Evidence from before the Check stopped did not satisfy it then either.
+		await post("owner", "2026-10-01T00:01:30.000Z");
+		expect(await getWorkRunBlockWait(db, "org", check!.id, later)).toContain(
+			"live page access",
+		);
+		await post("owner", later);
+		expect(await getWorkRunBlockWait(db, "org", check!.id, later)).toBeNull();
 	});
 
 	it.each([true, false])(

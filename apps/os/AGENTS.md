@@ -323,6 +323,15 @@ interaction changes in the affected screen and viewport. Exercise additional
 browser, theme, or viewport configurations when they change the behavior
 being verified.
 
+When Work changes a page an independent Check will judge, record the
+deployed page before your change lands: open it read-only under your agent
+session with `apps/os/scripts/check-workspace-view.ts` (see
+`docs/public/agent-guide.md`), upload each screenshot as a workspace file and
+submit it on your Attempt with `--claim-key ui_baseline` and a label naming
+the page and the deployed SHA from `/health`. The Check saves these with
+`--baselines <work-id>` and compares them with the live page. Keep each
+screenshot under 512 KiB.
+
 Managed deployment runs through the guarded workflow in `tedix-hq/tedix-cloud-ops`,
 not an app-local deploy command. OS owns the SQLite `CollabRoom`
 export: keep it declared with the same storage, since a changed storage is

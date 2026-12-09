@@ -4,16 +4,73 @@ import {
 	workspaceFileKey,
 } from "@tedix/api-contract/schemas/workspace-files";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { createContext } from "../rpc/orpc";
+import { createContext, type BaseContext } from "../rpc/orpc";
+import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { getFile } from "../rpc/routers/os-workspace-files";
 import {
 	readWorkspaceFileManifest,
 	verifyWorkspaceFileSignature,
+	workspaceFileMimeMatches,
 	workspaceFilePartSize,
 	streamWorkspaceFile,
 } from "./workspace-files";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
+
+/** Up to the size an evidence preview carries inline (see WorkEvidencePreviewSchema). */
+const IMAGE_PREVIEW_BYTES = 512 * 1024;
+
+/**
+ * A PNG, JPEG or WebP workspace file as an inline evidence preview, such as a
+ * before-screenshot a Check compares with the live page. Opening it runs the
+ * same access check as opening the file itself.
+ */
+export async function previewWorkspaceFileImage(
+	context: BaseContext,
+	params: { canonicalUri: string; workspaceId: string; resourceId: string },
+) {
+	const unavailable = (reason: string) =>
+		({ status: "unavailable", reason }) as const;
+	let file;
+	try {
+		file = await createRouterClient(getFile, { context })({
+			workspaceId: params.workspaceId,
+			resourceId: params.resourceId,
+		});
+	} catch (error) {
+		if (error instanceof ORPCError) return unavailable("not_found");
+		throw error;
+	}
+	const mediaType = file.mimeType.split(";")[0]!;
+	if (!/^image\/(?:png|jpeg|webp)$/.test(mediaType))
+		return unavailable("unsupported_media_type");
+	if (file.size > IMAGE_PREVIEW_BYTES) return unavailable("body_too_large");
+	const object = await context.env.SKILL_ARTIFACTS.get(
+		workspaceFileKey(
+			context.organizationId!,
+			params.workspaceId,
+			params.resourceId,
+		),
+	);
+	if (!object) return unavailable("body_unavailable");
+	const bytes = new Uint8Array(await object.arrayBuffer());
+	if (bytes.byteLength > IMAGE_PREVIEW_BYTES)
+		return unavailable("body_too_large");
+	if (!workspaceFileMimeMatches(mediaType, bytes))
+		return unavailable("media_type_mismatch");
+	let binary = "";
+	for (let i = 0; i < bytes.length; i += 0x8000)
+		binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return {
+		status: "available",
+		canonicalUri: params.canonicalUri,
+		mediaType,
+		digest: await sha256Hex(bytes),
+		text: "",
+		truncated: false,
+		imageDataUrl: `data:${mediaType};base64,${btoa(binary)}`,
+	} as const;
+}
 
 /** Binary upload is bounded per part and never enters the RPC/base64 path. */
 export async function uploadWorkspaceFilePart(

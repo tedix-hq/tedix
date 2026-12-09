@@ -125,17 +125,27 @@ export async function submitWorkItemEvidence(
 		);
 	const submittedAt = params.submittedAt ?? new Date().toISOString();
 	// Org scoping: resolves (and refuses) the item before anything is written.
-	await getScopedWorkItem(db, params.orgId, params.workItemId);
-	if (!params.attemptId && params.submittedBy.type !== "system") {
+	const item = await getScopedWorkItem(db, params.orgId, params.workItemId);
+	// The accountable owner may post evidence on their own Work (or its Check)
+	// without an Attempt, for example a live check only they could see. It can
+	// let a Check that waits for such a prerequisite run again.
+	const ownerEvidence =
+		params.submittedBy.type === "user" &&
+		item.accountableOwnerType === "user" &&
+		item.accountableOwnerId === params.submittedBy.id;
+	if (
+		!params.attemptId &&
+		params.submittedBy.type !== "system" &&
+		!ownerEvidence
+	) {
 		throw new WorkFactoryError(
 			"STALE_ATTEMPT",
-			"Executor evidence requires an active attempt fence",
+			"Executor evidence requires an active attempt fence; only the accountable owner can add evidence without one",
 		);
 	}
 	const evidenceId = crypto.randomUUID();
-	const directSystemEvidence =
-		params.submittedBy.type === "system" && !params.attemptId;
-	const insertEvidence = directSystemEvidence
+	const directEvidence = !params.attemptId;
+	const insertEvidence = directEvidence
 		? db
 				.insert(workEvidence)
 				.values({
@@ -148,8 +158,9 @@ export async function submitWorkItemEvidence(
 					digest: params.digest,
 					mediaType: params.mediaType,
 					label: params.label,
-					submittedByType: "system",
+					submittedByType: params.submittedBy.type,
 					submittedById: params.submittedBy.id,
+					submittedBySessionId: params.submittedBy.sessionId,
 					disposition: "pending",
 					submittedAt,
 					metadata: params.metadata ?? {},
