@@ -176,7 +176,14 @@ import {
 	resolveModelImageInput,
 	type ModelCatalogEntry,
 } from "@tedix/api-contract/schemas/model-catalog";
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import {
+	getModelCatalogConfig,
+	getOrganizationChatModelPreferences,
+} from "@tedix/db/queries/model-catalog";
+import {
+	applyChatModelPreferences,
+	type OrganizationChatModelPreferences,
+} from "@tedix/api-contract/schemas/model-catalog-preferences";
 import {
 	TenantStore,
 	tenantStoreDefinition,
@@ -937,6 +944,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		personChatModelRef: string | undefined;
 		readAt: number;
 	} | null = null;
+	/** The organization's chat model choices; reread on every turn and connect. */
+	#chatModelPreferences: OrganizationChatModelPreferences | null = null;
 	#chatSettings: WorkspaceChatSettings | null = null;
 	/** What each running turn may do; see `#turnPolicy`. */
 	readonly #turnPolicies = new Map<string, TurnPolicy>();
@@ -2076,7 +2085,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				const { tediId: _picked, ...rest } = input;
 				input = defaultTedi ? { ...rest, tediId: defaultTedi.tediId } : rest;
 			}
-			await this.refreshModelCatalog();
+			await this.refreshModelCatalog(scope.organizationId);
 			const models = this.configuredModels();
 			// A person's chat with a tedi, or in their own private workspace, starts
 			// on the administrator's default for a person's chat; so does a run's
@@ -2090,7 +2099,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				input.modelId ??
 				defaultWorkspaceModelId(
 					models,
-					personChat ? this.#modelCatalog?.personChatModelRef : undefined,
+					personChat ? this.personChatModelRef() : undefined,
 				);
 			if (!modelId)
 				throw new Error("No model is configured for workspace chat");
@@ -2772,7 +2781,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						...(turn.tedi_id ? { tediId: turn.tedi_id } : {}),
 						modelId: defaultWorkspaceModelId(
 							this.configuredModels(),
-							this.#modelCatalog?.personChatModelRef,
+							this.personChatModelRef(),
 						),
 						text: started.text,
 						runReport: started.runReport,
@@ -6952,7 +6961,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		// Read before the cursor below, so nothing lands in between.
 		const [approvalMode] = await Promise.all([
 			viewerId ? this.#approvalMode(scope, viewerId).catch(() => null) : null,
-			this.refreshModelCatalog(),
+			this.refreshModelCatalog(scope.organizationId),
 		]);
 		const latest = this.#events.latestSeq();
 		const usage = this.#events.usageByConversation();
@@ -9226,8 +9235,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	/** Reread the administrator's published model catalog at most once a minute. */
-	protected async refreshModelCatalog(): Promise<void> {
+	protected async refreshModelCatalog(organizationId: string): Promise<void> {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
+			// The organization's hidden models and order apply at once, not after
+			// the catalog's own cache expires. A failed read keeps the last list.
+			try {
+				this.#chatModelPreferences = await getOrganizationChatModelPreferences(
+					coreQueryDb(this.env),
+					organizationId,
+				);
+			} catch (error) {
+				console.warn("workspace chat model preferences unavailable", error);
+			}
 			if (
 				this.#modelCatalog &&
 				Date.now() - this.#modelCatalog.readAt < MODEL_CATALOG_TTL_MS
@@ -9251,7 +9270,24 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	}
 
 	protected configuredModels() {
-		return catalogWorkspaceModels(this.env, this.#modelCatalog?.entries ?? []);
+		return catalogWorkspaceModels(
+			this.env,
+			applyChatModelPreferences(
+				this.#modelCatalog?.entries ?? [],
+				this.#chatModelPreferences,
+			),
+		);
+	}
+
+	/** The default for a person's chat: the organization's choice, else the platform's. */
+	protected personChatModelRef(): string | undefined {
+		const own = this.#chatModelPreferences?.defaultRef;
+		const offered = this.configuredModels();
+		// A workers-ai model is offered by its bare id; others by their ref.
+		return own &&
+			offered.some(({ id }) => id === own || `workers-ai/${id}` === own)
+			? own
+			: this.#modelCatalog?.personChatModelRef;
 	}
 
 	/** Outbound fetch for `web.fetch`; a test subclass serves fixed pages. */

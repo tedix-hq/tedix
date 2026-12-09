@@ -732,3 +732,61 @@ it("does not revive an older registry when the new system head is malformed", as
 		.run();
 	await expect(client(ORG).list({ includeDenied: true })).rejects.toThrow();
 });
+
+describe("modelCatalog.list — organization chat model choices", () => {
+	const chatModels = {
+		hiddenRefs: ["azure-openai/sample-frontier"],
+		order: ["cloudflare/auto", "azure-openai/sample-economy"],
+		defaultRef: "azure-openai/sample-economy",
+	};
+
+	it("orders the list, hides a model from new choices and keeps it resolvable", async () => {
+		seedOrganization(ORG, { chatModels });
+		seedPlanAndAccount(ORG);
+		const result = await client(ORG).list({ includeDenied: true });
+		expect(result.models.slice(0, 2).map((model) => model.ref)).toEqual([
+			"cloudflare/auto",
+			"azure-openai/sample-economy",
+		]);
+		const frontier = result.models.find(
+			(model) => model.ref === "azure-openai/sample-frontier",
+		);
+		expect(frontier).toMatchObject({
+			selectable: false,
+			allowed: true,
+			hiddenByOrganization: true,
+		});
+		expect(result.personChatModelRef).toBe("azure-openai/sample-economy");
+	});
+
+	it("does not leak one organization's choices into another", async () => {
+		seedOrganization(ORG, { chatModels });
+		seedOrganization(OTHER_ORG);
+		seedPlanAndAccount(OTHER_ORG);
+		const result = await client(OTHER_ORG).list({ includeDenied: true });
+		expect(result.models.map((model) => model.ref)).toEqual(
+			catalog.map((entry) => entry.ref),
+		);
+		expect(result.models.some((model) => model.hiddenByOrganization)).toBe(
+			false,
+		);
+	});
+
+	it("keeps a tedi pinned to a hidden model working", async () => {
+		seedOrganization(ORG, { chatModels });
+		seedPlanAndAccount(ORG);
+		seedTedi({
+			id: TEDI,
+			organizationId: ORG,
+			runtimeOverrides: modelOverride("azure-openai/sample-frontier"),
+		});
+		const result = await client(ORG).list({
+			tediId: TEDI,
+			includeDenied: true,
+		});
+		expect(result.routing).toMatchObject({
+			modelRef: "azure-openai/sample-frontier",
+			allowed: true,
+		});
+	});
+});

@@ -188,6 +188,58 @@ describe("organizations.update metadata merge", () => {
 		);
 		expect(written.metadata.onboardingNotes).toBe("keep me");
 	});
+
+	it("saves chat model choices, refuses a hidden default and keeps other settings", async () => {
+		mocks.getOrganizationById.mockResolvedValue({
+			id: ORGANIZATION_ID,
+			name: "Acme",
+			slug: "acme",
+			type: "organization",
+			descopeTenantId: null,
+			metadata: SEEDED_METADATA,
+			createdAt: "2026-08-01T00:00:00.000Z",
+			updatedAt: "2026-08-01T00:00:00.000Z",
+		});
+		mocks.updateOrganization.mockImplementation(
+			async (_db: unknown, _id: string, data: Record<string, unknown>) => ({
+				id: ORGANIZATION_ID,
+				name: "Acme",
+				slug: "acme",
+				type: "organization",
+				createdAt: "2026-08-01T00:00:00.000Z",
+				updatedAt: "2026-08-02T00:00:00.000Z",
+				...data,
+			}),
+		);
+		const { organizationsContractRouter } = await import("./organizations");
+		const client = createRouterClient(organizationsContractRouter, {
+			context: adminContext(),
+		});
+		const chatModels = {
+			hiddenRefs: ["azure-openai/a"],
+			order: ["azure-openai/b", "azure-openai/a"],
+			defaultRef: "azure-openai/b",
+		};
+		await client.update({
+			organizationId: ORGANIZATION_ID,
+			metadata: { chatModels },
+		});
+		const written = mocks.updateOrganization.mock.calls.at(-1)?.[2] as {
+			metadata: Record<string, unknown>;
+		};
+		expect(written.metadata.chatModels).toEqual(chatModels);
+		expect(written.metadata.onboardingNotes).toBe("keep me");
+		mocks.updateOrganization.mockClear();
+		await expect(
+			client.update({
+				organizationId: ORGANIZATION_ID,
+				metadata: {
+					chatModels: { ...chatModels, defaultRef: "azure-openai/a" },
+				},
+			}),
+		).rejects.toThrow();
+		expect(mocks.updateOrganization).not.toHaveBeenCalled();
+	});
 });
 
 it("tenant administrators cannot forge an automatic provider identity", async () => {

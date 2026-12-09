@@ -1,4 +1,11 @@
-import { getModelCatalogConfig } from "@tedix/db/queries/model-catalog";
+import {
+	getModelCatalogConfig,
+	getOrganizationChatModelPreferences,
+} from "@tedix/db/queries/model-catalog";
+import {
+	applyChatModelPreferences,
+	chatDefaultModelRef,
+} from "@tedix/api-contract/schemas/model-catalog-preferences";
 /**
  * Model-catalog projection service: read the CANONICAL inputs, hand them to the
  * pure engine, and shape the selections.
@@ -181,15 +188,24 @@ export async function buildModelCatalogProjection(
 	input: ModelCatalogProjectionInput,
 ): Promise<ModelCatalogProjection> {
 	const nowMs = input.nowMs ?? Date.now();
-	const [catalog, entitlement, policySources] = await Promise.all([
-		getModelCatalogConfig(input.db),
-		getRuntimeEntitlement(input.db, input.organizationId),
-		getEffectiveInferencePolicies(
-			input.db,
-			input.organizationId,
-			input.tedi?.id ?? null,
-		),
-	]);
+	const [platformCatalog, entitlement, policySources, preferences] =
+		await Promise.all([
+			getModelCatalogConfig(input.db),
+			getRuntimeEntitlement(input.db, input.organizationId),
+			getEffectiveInferencePolicies(
+				input.db,
+				input.organizationId,
+				input.tedi?.id ?? null,
+			),
+			getOrganizationChatModelPreferences(input.db, input.organizationId),
+		]);
+	// The organization's hidden models and order, applied once so every chat
+	// picker reads the same list.
+	const catalog = {
+		...platformCatalog,
+		entries: applyChatModelPreferences(platformCatalog.entries, preferences),
+	};
+	const hiddenByOrganization = new Set(preferences?.hiddenRefs ?? []);
 	const policy = policySources
 		? resolveAiGatewayAdmissionPolicy(policySources)
 		: {};
@@ -209,7 +225,11 @@ export async function buildModelCatalogProjection(
 		// Null → the check reports `not_configured` instead of silently allowing
 		// every ref.
 		callerAuthorityModelRefs: null,
-	});
+	}).map((model) =>
+		hiddenByOrganization.has(model.ref)
+			? { ...model, hiddenByOrganization: true }
+			: model,
+	);
 
 	const selections = await buildSelections({
 		db: input.db,
@@ -228,6 +248,7 @@ export async function buildModelCatalogProjection(
 		personChatModelRef: personChatDefaultModelRef(
 			evaluated,
 			catalog.defaults?.personChatModelRef,
+			preferences?.defaultRef,
 		),
 		wiredProviders: [...wired].sort(),
 	};
@@ -239,14 +260,19 @@ export async function buildModelCatalogProjection(
  */
 function personChatDefaultModelRef(
 	models: readonly ModelCatalogModel[],
-	configured: string | undefined,
+	platformRef: string | undefined,
+	organizationRef: string | null | undefined,
 ): string | null {
-	return configured &&
-		models.some(
-			(model) => model.ref === configured && model.allowed && model.selectable,
-		)
-		? configured
-		: null;
+	const usable = new Set(
+		models
+			.filter((model) => model.allowed && model.selectable)
+			.map((model) => model.ref),
+	);
+	return chatDefaultModelRef(usable, platformRef, {
+		hiddenRefs: [],
+		order: [],
+		defaultRef: organizationRef,
+	});
 }
 
 async function buildSelections(args: {

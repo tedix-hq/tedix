@@ -62,6 +62,11 @@ const OrganizationAppearanceForm = lazy(() =>
 	})),
 );
 
+const OrganizationChatModelsSection = lazy(() =>
+	import("@/components/organization-chat-models-section").then((mod) => ({
+		default: mod.OrganizationChatModelsSection,
+	})),
+);
 const OrganizationModelFallbackForm = lazy(() =>
 	import("@/components/organization-model-fallback-form").then((mod) => ({
 		default: mod.OrganizationModelFallbackForm,
@@ -206,6 +211,13 @@ function AdminOrganizationBody({
 					/>
 				</Suspense>
 			</div>
+
+			<Suspense fallback={<LoadingArea className="h-24" />}>
+				<OrganizationChatModelsSection
+					organizationId={organization.id}
+					initialPreferences={organization.metadata?.chatModels}
+				/>
+			</Suspense>
 
 			<Suspense fallback={<LoadingArea className="h-24" />}>
 				<OrganizationModelFallbackForm

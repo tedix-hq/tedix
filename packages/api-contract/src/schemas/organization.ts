@@ -3,6 +3,7 @@
  * Zod schemas for Organization and Member entity validation
  */
 
+import { OrganizationChatModelPreferencesSchema } from "./model-catalog-preferences";
 import * as z from "zod";
 import { WorkProposalTriageOverrideSchema } from "./work-proposal-triage";
 import { AgentBrowserChatGrantSchema } from "./agent-browser-chat";
@@ -603,6 +604,7 @@ export const OrganizationMetadataSchema = z.object({
 			"Case-insensitive session-name prefixes mapped to projects. Longest prefix wins; linked Work takes precedence.",
 		),
 	modelFallback: ModelFallbackPolicySchema.nullable().optional(),
+	chatModels: OrganizationChatModelPreferencesSchema.nullable().optional(),
 	workDelegation: WorkDelegationSettingsSchema.optional(),
 	delegatedApprovals: DelegatedApprovalsPolicySchema.optional().describe(
 		"Only the human organization owner can enable delegation or designate lead agents; absent means off.",

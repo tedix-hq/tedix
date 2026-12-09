@@ -151,6 +151,12 @@ export const ModelCatalogModelSchema = z.object({
 		.describe(
 			"Whether catalog lifecycle and the administrator's hide flag permit this ref to be offered for a new selection. This is independent of `allowed`, which reports provider, entitlement, policy, runtime, and caller authority.",
 		),
+	hiddenByOrganization: z
+		.boolean()
+		.optional()
+		.describe(
+			"True when this organization's administrator hid the model. It is then not `selectable`, but tedis already pinned to it keep working.",
+		),
 	allowed: z
 		.boolean()
 		.describe("True when no check in `checks` returned verdict `deny`"),

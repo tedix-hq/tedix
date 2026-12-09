@@ -128,6 +128,7 @@ export interface OrganizationMetadata {
 	agentRequestApprovals?: OrganizationContractMetadata["agentRequestApprovals"];
 	sessionProjectBindings?: OrganizationContractMetadata["sessionProjectBindings"];
 	modelFallback?: OrganizationContractMetadata["modelFallback"];
+	chatModels?: OrganizationContractMetadata["chatModels"];
 	workStewardship?: OrganizationContractMetadata["workStewardship"];
 	workDelegation?: OrganizationContractMetadata["workDelegation"];
 	delegatedApprovals?: OrganizationContractMetadata["delegatedApprovals"];
