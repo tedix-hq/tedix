@@ -295,7 +295,10 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 			.string()
 			.min(1)
 			.max(500)
-			.regex(/^[^/\\\p{Cc}]+$/u, "Use a glob for the file name without a path"),
+			.regex(
+				/^[^/\\\u0000-\u001f\u007f-\u009f]+$/,
+				"Use a glob for the file name without a path",
+			),
 		pathPrefix: RepositoryPathSchema.optional(),
 		maxResults: z.number().int().min(1).max(200).optional(),
 		workspace: WorkspaceIdSchema.optional(),
@@ -378,7 +381,7 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 				.string()
 				.max(500)
 				.regex(
-					/^(?:https:\/\/[\w.-]+(?::\d+)?\/[^?#\s]+|(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/][^?#\s]+|\/[^\p{Cc}]+)$/u,
+					/^(?:https:\/\/[\w.-]+(?::\d+)?\/[^?#\s]+|(?:ssh:\/\/)?[\w.-]+@[\w.-]+[:/][^?#\s]+|\/[^\u0000-\u001f\u007f-\u009f]+)$/,
 					"Give the origin push URL without credentials",
 				),
 		})
