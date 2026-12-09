@@ -1,10 +1,16 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { workDue, WORK_DUE_KINDS } from "../schema/work-due";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { claimWorkDue, releaseWorkDue } from "./work-due";
+import { schemaDdl } from "../test/schema-ddl";
+import {
+	claimWorkDue,
+	releaseWorkDue,
+	WORK_DUE_CLAIM_LIMIT_PER_KIND,
+} from "./work-due";
 
 const dir = new URL("../../drizzle/", import.meta.url);
 const migration = readdirSync(dir).find((name) => name.endsWith("_work_due"))!;
@@ -172,4 +178,35 @@ it("backfills every timer kind, claims at its due time, and preserves writer cha
 		"UPDATE tedi_approval_requests SET status='expired'; UPDATE work_approval_proposals SET status='expired',resolved_at=expires_at,resolution_fence='fence',version=version+1; UPDATE work_interactions SET status='cancelled',cancelled_at=created_at,resolution_fence='fence',version=version+1; UPDATE kernel_runtime_runs SET status='completed'; UPDATE work_items SET disposition='completed'; UPDATE tedi_runtime_events SET terminal_seen=1; UPDATE work_attempts SET runtime_state='expired',outcome='expired',finished_at=expires_at,version=version+1;",
 	);
 	expect(await db.select().from(workDue)).toEqual([]);
+});
+
+it("claims each kind up to its own cap so one kind's backlog cannot starve another", async () => {
+	const sqlite = new DatabaseSync(":memory:");
+	sqlite.exec(schemaDdl(workDue));
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const insert = sqlite.prepare(
+		"INSERT INTO work_due (org_id, kind, object_id, due_at) VALUES ('org', ?, ?, ?)",
+	);
+	for (let index = 0; index < WORK_DUE_CLAIM_LIMIT_PER_KIND + 10; index++)
+		insert.run(
+			"interaction-review-dispatch",
+			`review-${index}`,
+			"2026-12-09T18:00:00.000Z",
+		);
+	insert.run(
+		"delegated-run-deadline-sweep",
+		"home-run",
+		"2026-12-09T18:30:18.000Z",
+	);
+	const claimed = await claimWorkDue(
+		db,
+		"2026-12-09T18:32:11.000Z",
+		"2026-12-09T18:37:11.000Z",
+	);
+	expect(
+		claimed.filter((row) => row.kind === "delegated-run-deadline-sweep"),
+	).toHaveLength(1);
+	expect(
+		claimed.filter((row) => row.kind === "interaction-review-dispatch"),
+	).toHaveLength(WORK_DUE_CLAIM_LIMIT_PER_KIND);
 });
