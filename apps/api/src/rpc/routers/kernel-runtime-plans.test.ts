@@ -121,7 +121,15 @@ Final acceptance: preserve both merge parents.`;
 			"tedi-cpo",
 			"tedi-echo",
 		]);
-		expect(db.workItemCommentRows).toHaveLength(2);
+		expect(
+			db.workItemCommentRows.map((row) => String(row.body).split(" at ")[0]),
+		).toEqual(
+			expect.arrayContaining([
+				"Dispatched to tedi-cpo",
+				"Dispatched to tedi-echo",
+			]),
+		);
+		expect(db.workItemCommentRows).toHaveLength(4);
 		expect(delegateRunner).toHaveBeenCalledTimes(2);
 		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
 			delegateToTediId: "tedi-cpo",

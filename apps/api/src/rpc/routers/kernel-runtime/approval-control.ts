@@ -1078,6 +1078,8 @@ async function approveHomePlanAssignmentsCore(
 				projectId: projectId ?? undefined,
 				accountableOwnerType: "tedi",
 				accountableOwnerId: assignment.ownerTediId,
+				executorType: "tedi",
+				executorId: assignment.ownerTediId,
 				...workItemPurposeFor({
 					objectiveId: existingPlan.objectiveId,
 					workClass: "maintenance",

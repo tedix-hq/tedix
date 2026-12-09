@@ -111,6 +111,8 @@ export async function requestHomeDelegationAgentReview(
 			accountableOwnerId: input.targetTediId,
 			stewardType: "system",
 			stewardId: "home",
+			executorType: "tedi",
+			executorId: input.targetTediId,
 			...workItemPurposeFor({
 				objectiveId: input.objectiveId,
 				workClass: "maintenance",

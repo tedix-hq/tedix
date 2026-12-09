@@ -216,7 +216,10 @@ describe("Home delegation agent review over the Work approval plane", () => {
 				.prepare("SELECT body FROM work_item_comments")
 				.all()
 				.map((row) => String(row.body)),
-		).toEqual([expect.stringContaining("without a project")]);
+		).toEqual([
+			expect.stringContaining("without a project"),
+			expect.stringContaining("Dispatched to tedi-cpo"),
+		]);
 	});
 
 	it("the target tedi cannot decide its own delegation", async () => {

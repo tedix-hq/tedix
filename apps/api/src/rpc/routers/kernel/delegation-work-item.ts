@@ -462,6 +462,10 @@ export async function createDelegationWorkItem(
 		accountableOwnerId: input.assigneeTediId,
 		stewardType: "system",
 		stewardId: "home",
+		// The delegated tedi runs it; without an executor, acceptance would put
+		// it on the default local lane.
+		executorType: "tedi",
+		executorId: input.assigneeTediId,
 		...workItemPurposeFor({
 			objectiveId: input.objectiveId,
 			workClass: "maintenance",

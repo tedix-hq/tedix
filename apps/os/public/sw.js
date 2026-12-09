@@ -7,7 +7,7 @@ self.addEventListener("activate", (event) =>
 // payload names, another site included, falls back to Decisions.
 const DECK_PATH = "/work?tab=needs-you&type=decisions";
 const ALLOWED_PATH =
-	/^(\/workspace\/[0-9a-f-]{36}|\/work\/interactions\/[0-9a-f-]{36}|\/work\/items\/[0-9a-f-]{36}|\/work\/approvals)$/i;
+	/^(\/workspace\/[0-9a-f-]{36}|\/work\/interactions\/[0-9a-f-]{36}|\/work\/items\/[0-9a-f-]{36}|\/work)$/i;
 const SAFE_QUERY = /^(\?[A-Za-z0-9=&%:._/-]*)?$/;
 function notificationPath(url) {
 	if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//"))
