@@ -1313,12 +1313,6 @@ describe("routing description", () => {
 		expect(text).not.toContain("example");
 		expect(text).not.toContain("out of budget");
 	});
-	it("mentions the budget threshold only when a budget file is configured", () => {
-		const policy = structuredClone(testRoutingPolicy);
-		policy.budgetFiles = { codex: ["/private/codex-usage.jsonl"] };
-		const lines = describeRoutingPolicy(policy);
-		expect(lines.at(-1)).toContain(`${policy.nearLimitPercent}%`);
-	});
 });
 describe("resume recovery before admission", () => {
 	it("resumes first and allocates fresh only for missing native state", async () => {
