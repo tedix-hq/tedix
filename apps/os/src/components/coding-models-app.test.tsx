@@ -22,7 +22,7 @@ vi.mock("@tanstack/react-query", () => ({
 		setQueryData: mocks.setData,
 	}),
 	useQuery: (options: { queryKey: string[] }) => {
-		const data: Record<string, unknown> = {
+		const data: Record<string, object> = {
 			policy: {
 				data: {
 					current: {
