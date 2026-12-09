@@ -20,7 +20,13 @@ import {
 	type WorkersAiTransportRequest,
 } from "@tedix/workers-ai/transport";
 import {
+	tapGatewayUsage,
+	type GatewayCallUsage,
+} from "@tedix/workers-ai/customer-gateway";
+import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import {
 	azureExecutionIdentity,
+	gatewayExecutionIdentity,
 	localModelExecutionIdentity,
 	ProviderExecutionIdentitySchema,
 	vendorKeyExecutionIdentity,
@@ -275,6 +281,7 @@ export function catalogWorkspaceModels(
 				? entry.modelId
 				: entry.provider === "azure-openai" ||
 					  entry.provider === "local-openai" ||
+					  entry.provider === "gateway" ||
 					  vendor
 					? entry.ref
 					: null;
@@ -284,7 +291,9 @@ export function catalogWorkspaceModels(
 				? azure
 				: vendor
 					? Boolean(vendorKeyTransport(env, vendor))
-					: runnable.has(id)
+					: entry.provider === "gateway"
+						? Boolean(entry.gatewayBaseUrl)
+						: runnable.has(id)
 		)
 			models.push({ id, label: entry.label });
 	}
@@ -297,7 +306,14 @@ export function createWorkspaceModel(
 	admission: InferenceAdmissionPort,
 	requestedId?: string,
 	supportsImages = false,
+	/** The catalog's address for a model on the organization's own gateway. */
+	gatewayBaseUrl?: string,
 ): ModelPort {
+	if (requestedId?.startsWith("gateway/")) {
+		if (!gatewayBaseUrl)
+			throw new Error("This model's gateway is not on for the organization");
+		return createGatewayModel(call, admission, requestedId, gatewayBaseUrl);
+	}
 	const choices = configuredWorkspaceModels(env);
 	const modelId = requestedId ?? choices[0]?.id;
 	const local = localModelConfig(env);
@@ -308,7 +324,7 @@ export function createWorkspaceModel(
 			admission,
 			id: localModelRef(localId),
 			execution: localModelExecutionIdentity(local.baseUrl, localId),
-			send: localModelFetch(local.baseUrl, local.apiKey),
+			send: (request) => localModelFetch(local.baseUrl, local.apiKey)(request),
 			noRetries: true,
 			model: {
 				id: localId,
@@ -760,6 +776,75 @@ function createWorkersAiModel(
 	});
 }
 
+/**
+ * A model on the organization's own gateway (Settings > Providers > Your
+ * gateway): OpenAI Chat Completions sent straight to the gateway with the key
+ * admission hands out per call, so the gateway's own logs show the call. Its
+ * usage is recorded against the gateway's spend limit; no credits move.
+ */
+function createGatewayModel(
+	call: WorkspaceModelCall,
+	admission: InferenceAdmissionPort,
+	ref: string,
+	baseUrl: string,
+): ModelPort {
+	const base = baseUrl.replace(/\/+$/, "");
+	const blocked = modelRouteTargetBlockReason(`${base}/chat/completions`);
+	if (blocked) throw new Error(blocked);
+	// `gateway/<name>/<the gateway's model id>`
+	const model = ref.split("/").slice(2).join("/");
+	const execution = gatewayExecutionIdentity({ ref, baseUrl: base, model });
+	return createCompletionsModel({
+		call,
+		admission,
+		id: ref,
+		execution,
+		send: async (request, admitted) => {
+			const started = Date.now();
+			const response = await fetch(request);
+			const record = (usage: GatewayCallUsage | null, success: boolean) =>
+				void admission
+					.recordGatewayUsage({
+						organizationId: call.organizationId,
+						executionId: admitted.executionId,
+						usage,
+						success,
+						occurredAt: new Date(started).toISOString(),
+						callDurationMs: Date.now() - started,
+					})
+					.catch(() => {
+						// The reply stands; the spend view misses this call.
+					});
+			if (!response.ok) {
+				record(null, false);
+				return response;
+			}
+			return tapGatewayUsage(response, (usage) => record(usage, true));
+		},
+		noRetries: false,
+		model: {
+			id: model,
+			name: model,
+			api: "openai-completions",
+			provider: "gateway",
+			baseUrl: base,
+			input: ["text"],
+			reasoning: false,
+			contextWindow: 128_000,
+			maxTokens: 8_192,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			compat: {
+				supportsStore: false,
+				supportsDeveloperRole: false,
+				supportsLongCacheRetention: false,
+				supportsUsageInStreaming: true,
+				supportsStrictMode: false,
+				maxTokensField: "max_tokens",
+			},
+		},
+	});
+}
+
 function createCompletionsModel({
 	call,
 	admission,
@@ -773,7 +858,10 @@ function createCompletionsModel({
 	admission: InferenceAdmissionPort;
 	id: string;
 	execution: ProviderExecutionIdentity;
-	send: (request: Request) => Promise<Response>;
+	send: (
+		request: Request,
+		admitted: { executionId: string },
+	) => Promise<Response>;
 	noRetries: boolean;
 	model: Model<"openai-completions">;
 }): ModelPort {

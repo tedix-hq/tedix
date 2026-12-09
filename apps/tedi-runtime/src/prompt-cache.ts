@@ -62,7 +62,8 @@ export function supportsExplicitPromptCache(input: {
 		| "aws-bedrock"
 		| "workers-ai"
 		| "anthropic"
-		| "openai";
+		| "openai"
+		| "gateway";
 	model: string;
 }): boolean {
 	return (
@@ -81,7 +82,8 @@ export function explicitPromptCacheConfig(input: {
 		| "aws-bedrock"
 		| "workers-ai"
 		| "anthropic"
-		| "openai";
+		| "openai"
+		| "gateway";
 	model: string;
 	system: string;
 	stableSystemPrefix: string | null;

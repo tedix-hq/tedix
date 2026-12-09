@@ -438,6 +438,21 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Record the usage of a workspace chat call to the organization's own gateway. */
+	async recordGatewayUsage(
+		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordGatewayUsageInput,
+	): Promise<{ recorded: boolean }> {
+		return this.withStore(async () => {
+			const { RecordGatewayUsageInputSchema } =
+				await import("@tedix/api-contract/schemas/runtime-entitlements");
+			const { recordGatewayUsage } = await import("./services/gateway-usage");
+			return recordGatewayUsage(
+				this.env,
+				RecordGatewayUsageInputSchema.parse(input),
+			);
+		});
+	}
+
 	/** Return the hold of a workspace chat call that never used it. */
 	async releaseInferenceReservation(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReleaseInferenceReservationInput,

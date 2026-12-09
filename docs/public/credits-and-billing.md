@@ -128,6 +128,25 @@ While Tedix credits are off:
 
 Turn **Tedix credits** back on to go back to the usual behavior.
 
+## Use your own AI gateway
+
+An owner can connect the organization's own AI gateway, so chat models run
+through it and it bills you instead of Tedix credits. Open **Settings >
+Providers**, choose **Add provider**, then **Your gateway**. Two kinds work:
+
+- **OpenAI-compatible URL**, such as OpenRouter, LiteLLM or Portkey: enter
+  its address (for example `https://openrouter.ai/api/v1`) and its API key.
+- **Cloudflare AI Gateway**: enter your account id, gateway id and a
+  Cloudflare API token that may run AI Gateway. The gateway's stored keys or
+  unified billing pay the model provider.
+
+Tedix stores the key encrypted. When you save, Tedix lists the gateway's
+models and sends one short test call. You pick which models chat offers; each
+appears in the chat model picker. Chat calls go straight to your gateway with
+your key, so they show in the gateway's own logs. Tedix adds no fee and no
+credits move. A monthly spend limit on the gateway's card stops calls once
+Tedix's estimate of their cost reaches it.
+
 ## Pay-as-you-go with a monthly cap
 
 Pay-as-you-go is off by default. When it is on, your tedis keep working after

@@ -1,0 +1,197 @@
+import { createOpenAI } from "@ai-sdk/openai";
+import { defaultSettingsMiddleware, wrapLanguageModel } from "ai";
+import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import {
+	assertProviderDispatchReady,
+	type ProviderBeforeDispatch,
+} from "./gateway-transport";
+
+/** Token counts of one gateway call; absent counts stay null. */
+export interface GatewayCallUsage {
+	inputTokens: number | null;
+	outputTokens: number | null;
+	cacheReadTokens: number | null;
+	cacheWriteTokens: number | null;
+}
+
+/**
+ * Put the organization's key on a request to its own gateway. A Cloudflare
+ * AI Gateway takes the Cloudflare API token as the bearer key (stored keys or
+ * unified billing pay the upstream) and, when the gateway requires
+ * authentication, as `cf-aig-authorization` too. Tedix's own gateway headers
+ * never leave for a customer gateway.
+ */
+export function applyGatewayKey(headers: Headers, url: string, apiKey: string) {
+	for (const name of [...headers.keys()])
+		if (name.startsWith("cf-aig-")) headers.delete(name);
+	headers.delete("api-key");
+	headers.delete("x-api-key");
+	headers.set("authorization", `Bearer ${apiKey}`);
+	if (new URL(url).hostname === "gateway.ai.cloudflare.com")
+		headers.set("cf-aig-authorization", `Bearer ${apiKey}`);
+}
+
+const count = (value: unknown): number | null =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+		? value
+		: null;
+
+/** Token counts from an OpenAI Chat Completions body or stream chunk. */
+export function chatCompletionsUsage(body: unknown): GatewayCallUsage | null {
+	const usage =
+		body && typeof body === "object"
+			? (body as { usage?: unknown }).usage
+			: undefined;
+	if (!usage || typeof usage !== "object") return null;
+	const u = usage as Record<string, unknown>;
+	const inputTokens = count(u.prompt_tokens);
+	const outputTokens = count(u.completion_tokens);
+	if (inputTokens === null && outputTokens === null) return null;
+	const details = u.prompt_tokens_details as
+		| Record<string, unknown>
+		| undefined;
+	return {
+		inputTokens,
+		outputTokens,
+		cacheReadTokens:
+			count(details?.cached_tokens) ?? (inputTokens !== null ? 0 : null),
+		cacheWriteTokens: inputTokens !== null ? 0 : null,
+	};
+}
+
+/**
+ * The same response, read once more on the way through for its usage: the
+ * last `usage` of an event stream, or the usage of a JSON body. `onDone` runs
+ * once, when the body has been read to its end.
+ */
+export function tapGatewayUsage(
+	response: Response,
+	onDone: (usage: GatewayCallUsage | null) => void,
+): Response {
+	if (!response.body) {
+		onDone(null);
+		return response;
+	}
+	const stream = (response.headers.get("content-type") ?? "").includes(
+		"text/event-stream",
+	);
+	const decoder = new TextDecoder();
+	let buffer = "";
+	let usage: GatewayCallUsage | null = null;
+	const readLine = (line: string) => {
+		const data = stream ? /^data:\s*(.*)$/.exec(line)?.[1] : line;
+		if (!data || data === "[DONE]") return;
+		try {
+			usage = chatCompletionsUsage(JSON.parse(data)) ?? usage;
+		} catch {
+			// Not a JSON event; the reply passes on unchanged.
+		}
+	};
+	const body = response.body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(chunk, controller) {
+				controller.enqueue(chunk);
+				buffer += decoder.decode(chunk, { stream: true });
+				if (!stream) return;
+				const lines = buffer.split("\n");
+				buffer = lines.pop() ?? "";
+				for (const line of lines) readLine(line.trim());
+			},
+			flush() {
+				buffer += decoder.decode();
+				readLine(buffer.trim());
+				onDone(usage);
+			},
+		}),
+	);
+	return new Response(body, {
+		status: response.status,
+		statusText: response.statusText,
+		headers: response.headers,
+	});
+}
+
+/** One admitted call: the key to send and where its usage goes. */
+export interface AdmittedGatewayCall {
+	apiKey: string;
+	signal?: AbortSignal;
+	beforeDispatch?: ProviderBeforeDispatch;
+	record: (
+		usage: GatewayCallUsage | null,
+		success: boolean,
+		callDurationMs: number,
+	) => void;
+}
+
+/**
+ * A chat model on the organization's own gateway: OpenAI Chat Completions at
+ * `baseUrl`, sent straight to the gateway (it is the customer's, so its logs
+ * show the call) with the key admission hands out per call. `model` is the
+ * gateway's model id. Refuses a private, local or Tedix address.
+ */
+export function customerGatewayModel(input: {
+	baseUrl: string;
+	model: string;
+	authorize: (request: {
+		body: string;
+		signal: AbortSignal | null | undefined;
+	}) => Promise<AdmittedGatewayCall>;
+}) {
+	const baseURL = input.baseUrl.replace(/\/+$/, "");
+	const expected = `${baseURL}/chat/completions`;
+	const blocked = modelRouteTargetBlockReason(expected);
+	if (blocked) throw new Error(blocked);
+	const fetchImpl: typeof fetch = async (url, init) => {
+		const body = init?.body;
+		if (
+			String(url) !== expected ||
+			init?.method !== "POST" ||
+			typeof body !== "string"
+		)
+			throw new Error("Unexpected gateway SDK request");
+		if (JSON.parse(body).model !== input.model)
+			throw new Error("Gateway request does not match its model");
+		init.signal?.throwIfAborted();
+		const admitted = await input.authorize({ body, signal: init.signal });
+		const headers = new Headers(init.headers);
+		applyGatewayKey(headers, expected, admitted.apiKey);
+		assertProviderDispatchReady(admitted.beforeDispatch);
+		const signal = admitted.signal ?? init.signal;
+		signal?.throwIfAborted();
+		const started = Date.now();
+		let response: Response;
+		try {
+			response = await fetch(expected, {
+				...init,
+				headers,
+				signal,
+				// Workers rejects `redirect: "error"`; "manual" returns a redirect
+				// as a non-ok response the SDK rejects.
+				redirect: "manual",
+			});
+		} catch (error) {
+			admitted.record(null, false, Date.now() - started);
+			throw error;
+		}
+		if (!response.ok) {
+			admitted.record(null, false, Date.now() - started);
+			return response;
+		}
+		return tapGatewayUsage(response, (usage) =>
+			admitted.record(usage, true, Date.now() - started),
+		);
+	};
+	const languageModel = createOpenAI({
+		baseURL,
+		// Replaced per call by the organization's key in the fetch above.
+		apiKey: "organization-key",
+		fetch: fetchImpl,
+		name: "gateway",
+	}).chat(input.model);
+	return wrapLanguageModel({
+		model: languageModel,
+		middleware: defaultSettingsMiddleware({
+			settings: { maxOutputTokens: 4096 },
+		}),
+	});
+}

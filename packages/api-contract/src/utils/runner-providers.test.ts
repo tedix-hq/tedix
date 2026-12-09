@@ -4,8 +4,10 @@ import {
 	platformRunnerPolicy,
 } from "../schemas/runner-policy";
 import { modelCatalogConfig, modelCatalogEntry } from "../test/model-catalog";
+import { ModelCatalogEntrySchema } from "../schemas/model-catalog";
 import {
 	catalogProviders,
+	gatewayForModelRef,
 	organizationModelCatalog,
 	priceListAccount,
 	priceListCandidates,
@@ -77,6 +79,43 @@ describe("runner providers in the policy", () => {
 		expect(
 			organizationModelCatalog(catalog, providers).entries.map((e) => e.ref),
 		).toEqual(catalog.entries.map((e) => e.ref));
+	});
+
+	it("offers an enabled gateway's listed models in chat, as valid catalog entries", () => {
+		const catalog = modelCatalogConfig([
+			modelCatalogEntry("azure-openai/terra"),
+		]);
+		const withGateway = {
+			...providers,
+			"gateway/team-gw": {
+				name: "Team gateway",
+				kind: "gateway" as const,
+				enabled: true,
+				billing: "Your own gateway",
+				gateway: {
+					type: "cloudflare-ai-gateway" as const,
+					accountId: "acct",
+					gatewayId: "team",
+					tokenSecretRef: "GATEWAY_TEAM_GW_KEY",
+				},
+				efforts: [],
+				models: { "workers-ai/@cf/meta/llama-3.1-8b-instruct": {} },
+			},
+		};
+		const [, entry] = organizationModelCatalog(catalog, withGateway).entries;
+		expect(ModelCatalogEntrySchema.parse(entry)).toMatchObject({
+			ref: "gateway/team-gw/workers-ai/@cf/meta/llama-3.1-8b-instruct",
+			provider: "gateway",
+			gatewayBaseUrl: "https://gateway.ai.cloudflare.com/v1/acct/team/compat",
+		});
+		expect(gatewayForModelRef(withGateway, entry!.ref)?.model).toBe(
+			"workers-ai/@cf/meta/llama-3.1-8b-instruct",
+		);
+		withGateway["gateway/team-gw"].enabled = false;
+		expect(organizationModelCatalog(catalog, withGateway).entries).toHaveLength(
+			1,
+		);
+		expect(gatewayForModelRef(withGateway, entry!.ref)).toBeNull();
 	});
 
 	it("prices from the provider's price list", () => {

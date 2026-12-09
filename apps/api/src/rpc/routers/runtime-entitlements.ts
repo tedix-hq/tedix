@@ -78,6 +78,14 @@ const authorizeInference = os.authorizeInference
 		}),
 	);
 
+const recordGatewayUsage = os.recordGatewayUsage
+	.use(withServiceAuth)
+	.handler(async ({ context, input }) => {
+		const { recordGatewayUsage: record } =
+			await import("../../services/gateway-usage");
+		return record(context.env, input);
+	});
+
 const checkModelEgress = os.checkModelEgress
 	.use(withServiceAuth)
 	.handler(async ({ context, input }) => {
@@ -100,4 +108,5 @@ export const runtimeEntitlementsContractRouter = os.router({
 	get,
 	getEffective,
 	authorizeInference,
+	recordGatewayUsage,
 });

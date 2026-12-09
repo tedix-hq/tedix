@@ -1,6 +1,7 @@
 import {
 	azureExecutionIdentity,
 	bedrockExecutionIdentity,
+	gatewayExecutionIdentity,
 	vendorKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -8,7 +9,10 @@ import {
 	type RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { admitProviderKey } from "./provider-key-admission";
+import {
+	admitGatewayProvider,
+	admitProviderKey,
+} from "./provider-key-admission";
 
 const mocks = vi.hoisted(() => ({
 	providers: vi.fn(),
@@ -219,5 +223,85 @@ describe("admitProviderKey", () => {
 				apiKind: "azure-responses",
 			},
 		});
+	});
+});
+
+describe("admitGatewayProvider", () => {
+	const gateway = (extra: Partial<RunnerProviders[string]> = {}) =>
+		({
+			"gateway/openrouter": {
+				name: "OpenRouter",
+				kind: "gateway",
+				enabled: true,
+				billing: "Your own gateway",
+				gateway: {
+					type: "openai-compatible",
+					baseUrl: "https://openrouter.ai/api/v1",
+					keySecretRef: "GATEWAY_OPENROUTER_KEY",
+				},
+				efforts: [],
+				models: { "openai/gpt-4o-mini": {} },
+				...extra,
+			},
+		}) as RunnerProviders;
+	const call = (baseUrl = "https://openrouter.ai/api/v1") =>
+		admitGatewayProvider({
+			db: {} as never,
+			masterKey: "master",
+			organizationId: "org-1",
+			identity: gatewayExecutionIdentity({
+				ref: "gateway/openrouter/openai/gpt-4o-mini",
+				baseUrl,
+				model: "openai/gpt-4o-mini",
+			}),
+			now: Date.parse("2026-12-09T12:00:00Z"),
+		});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.secret.mockResolvedValue({ encryptedValue: "sk-or-0123456789" });
+		mocks.spend.mockResolvedValue({ costUsd: 0.5, calls: 3 });
+	});
+
+	it("hands out the gateway's key for a model it lists", async () => {
+		mocks.providers.mockResolvedValue(gateway());
+		expect(await call()).toMatchObject({
+			kind: "key",
+			providerKeyId: "gateway/openrouter",
+			apiKey: "sk-or-0123456789",
+			identity: {
+				provider: "tenant",
+				providerOrigin: "https://openrouter.ai",
+				deployment: "openai/gpt-4o-mini",
+			},
+		});
+	});
+
+	it("never sends the key to another address, an off gateway or an unlisted model", async () => {
+		mocks.providers.mockResolvedValue(gateway());
+		expect(await call("https://attacker.example.com/v1")).toMatchObject({
+			kind: "denied",
+			response: { code: "model_route_unavailable" },
+		});
+		mocks.providers.mockResolvedValue(gateway({ enabled: false }));
+		expect((await call()).kind).toBe("denied");
+		mocks.providers.mockResolvedValue(gateway({ models: {} }));
+		expect((await call()).kind).toBe("denied");
+		expect(mocks.secret).not.toHaveBeenCalled();
+	});
+
+	it("refuses once the gateway's spend this month reaches its limit", async () => {
+		mocks.providers.mockResolvedValue(gateway({ monthlySpendLimitUsd: 0.5 }));
+		expect(await call()).toMatchObject({
+			kind: "denied",
+			response: { code: "provider_spend_limit_reached" },
+		});
+		expect(mocks.spend).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				provider: "tenant",
+				gatewayProviderId: "gateway/openrouter",
+			}),
+		);
 	});
 });

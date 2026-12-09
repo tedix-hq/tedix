@@ -7,6 +7,8 @@ import {
 	AuthorizeRuntimeInferenceInputSchema,
 	AuthorizeRuntimeInferenceResponseSchema,
 	BillingSettlementModeSchema,
+	RecordGatewayUsageInputSchema,
+	RecordGatewayUsageResponseSchema,
 	RuntimeEntitlementSchema,
 	RuntimeEntitlementStatusSchema,
 } from "../schemas/runtime-entitlements";
@@ -95,6 +97,17 @@ export const runtimeEntitlementsContract = oc
 			})
 			.input(AuthorizeRuntimeInferenceInputSchema)
 			.output(AuthorizeRuntimeInferenceResponseSchema),
+		recordGatewayUsage: oc
+			.route({
+				method: "POST",
+				path: "/record-gateway-usage",
+				tags: ["internal"],
+				summary: "Record the usage of a call to an organization's own gateway",
+				description:
+					"Service-authenticated. Records the token usage of one admitted call to the organization's own AI gateway so it counts against that gateway's monthly spend limit. Costs no credits; recorded once per execution.",
+			})
+			.input(RecordGatewayUsageInputSchema)
+			.output(RecordGatewayUsageResponseSchema),
 	});
 
 export type RuntimeEntitlementsContract = typeof runtimeEntitlementsContract;

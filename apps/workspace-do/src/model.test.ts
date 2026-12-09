@@ -36,6 +36,7 @@ function admission(
 		async release(input) {
 			released.push(input);
 		},
+		async recordGatewayUsage() {},
 	};
 	return { port, authorized, released };
 }

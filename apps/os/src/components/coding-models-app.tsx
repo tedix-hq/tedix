@@ -20,6 +20,7 @@ import {
 } from "@tedix/api-contract/utils/models-dev";
 import {
 	effectiveProviders,
+	gatewayProviderId,
 	orderedProviders,
 	providerKeySecretName,
 	tedixCreditsOff,
@@ -61,9 +62,16 @@ import {
 	type ProviderKeyTest,
 } from "@/components/provider-key-dialog";
 import {
+	type GatewaySettings,
+	type GatewayTest,
+	ProviderGatewayDialog,
+} from "@/components/provider-gateway-dialog";
+import {
 	addCustomModel,
 	addProvider,
 	diffRunnerPolicies,
+	gatewaySecretName,
+	gatewaySecretRef,
 	moveSource,
 	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
@@ -72,6 +80,7 @@ import {
 	reportedLocalProvider,
 	resolveProviderSummaries,
 	setModelGoodAt,
+	setGatewayProvider,
 	setModelHidden,
 	setProviderEnabled,
 	setProviderKey,
@@ -110,6 +119,9 @@ export function CodingModelsApp() {
 	const [adding, setAdding] = useState(false);
 	const [keyDialog, setKeyDialog] = useState<{
 		replacing?: ProviderKeySettings;
+	} | null>(null);
+	const [gatewayDialog, setGatewayDialog] = useState<{
+		replacing?: { id: string; name: string; settings: GatewaySettings };
 	} | null>(null);
 	const organizationId = useQuery(operationalContextQueryOptions()).data
 		?.organization?.id;
@@ -225,6 +237,49 @@ export function CodingModelsApp() {
 		});
 		return test;
 	};
+	/**
+	 * Store the gateway's key, list its models and test one call, then save the
+	 * gateway (off when the test fails) with the model that answered.
+	 */
+	const saveGateway = async (input: {
+		name: string;
+		settings: GatewaySettings;
+		secret: string;
+		model?: string;
+	}): Promise<{ id: string; test: GatewayTest }> => {
+		if (!organizationId) throw new Error("The organization is still loading.");
+		const id =
+			gatewayDialog?.replacing?.id ?? gatewayProviderId(input.name) ?? "";
+		if (!id) throw new Error("Name the gateway with letters or digits.");
+		if (!gatewayDialog?.replacing && providers[id])
+			throw new Error(`A provider named ${input.name.trim()} already exists.`);
+		const secretRef = gatewaySecretName(id);
+		const gateway =
+			input.settings.type === "cloudflare-ai-gateway"
+				? { ...input.settings, tokenSecretRef: secretRef }
+				: { ...input.settings, keySecretRef: secretRef };
+		await osApi.secrets.set({
+			organizationId,
+			name: secretRef,
+			value: input.secret,
+		});
+		await refreshSecrets();
+		const test = await osApi.dispatcherHealth.testRunnerGateway({
+			gateway,
+			...(input.model ? { model: input.model } : {}),
+		});
+		await save.mutateAsync({
+			previous: policy,
+			policy: setGatewayProvider(policy, {
+				id,
+				name: input.name,
+				gateway,
+				enabled: test.call.ok,
+				models: test.call.ok && test.call.model ? [test.call.model] : [],
+			}),
+		});
+		return { id, test };
+	};
 	/** Remove the provider first, so no call reads a key that is being deleted. */
 	const removeKey = async (id: string, secretRef: string) => {
 		if (!organizationId) return;
@@ -256,6 +311,14 @@ export function CodingModelsApp() {
 							>
 								<Plus size={14} />
 								Your key
+							</Button>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => setGatewayDialog({})}
+							>
+								<Plus size={14} />
+								Your gateway
 							</Button>
 							<Button size="sm" onClick={() => setAdding(true)}>
 								<Plus size={14} />
@@ -317,7 +380,51 @@ export function CodingModelsApp() {
 							commit(() => addCustomModel(policy, id, slug))
 						}
 						keyPanel={
-							provider.kind === "api_key" && provider.apiKey ? (
+							provider.kind === "gateway" && provider.gateway ? (
+								<ProviderKeyPanel
+									provider={provider}
+									hint={
+										secrets.find(
+											(s) => s.name === gatewaySecretRef(provider.gateway!),
+										)?.hint ?? null
+									}
+									spend={spendQuery.data?.providers.find(
+										(p) => p.providerId === id,
+									)}
+									canEdit={canEdit}
+									busy={save.isPending}
+									onReplace={() => {
+										const gateway = provider.gateway!;
+										setGatewayDialog({
+											replacing: {
+												id,
+												name: provider.name,
+												settings:
+													gateway.type === "cloudflare-ai-gateway"
+														? {
+																type: gateway.type,
+																accountId: gateway.accountId,
+																gatewayId: gateway.gatewayId,
+															}
+														: { type: gateway.type, baseUrl: gateway.baseUrl },
+											},
+										});
+									}}
+									onRemove={() =>
+										removeKey(id, gatewaySecretRef(provider.gateway!)).catch(
+											(error) =>
+												setMessage(
+													error instanceof Error
+														? error.message
+														: String(error),
+												),
+										)
+									}
+									onLimit={(limit) =>
+										commit(() => setProviderSpendLimit(policy, id, limit))
+									}
+								/>
+							) : provider.kind === "api_key" && provider.apiKey ? (
 								<ProviderKeyPanel
 									provider={provider}
 									hint={
@@ -359,9 +466,32 @@ export function CodingModelsApp() {
 					onSave={saveKey}
 				/>
 			)}
+			{gatewayDialog && (
+				<ProviderGatewayDialog
+					open
+					replacing={gatewayDialog.replacing}
+					onOpenChange={(open) => {
+						if (!open) setGatewayDialog(null);
+					}}
+					onSave={saveGateway}
+					onModels={async (id, models) => {
+						await save.mutateAsync({
+							previous: policy,
+							policy: models.reduce(
+								(next, model) => addCustomModel(next, id, model),
+								policy,
+							),
+						});
+					}}
+				/>
+			)}
 			<AddProviderDialog
 				open={adding}
 				onOpenChange={setAdding}
+				onGateway={() => {
+					setAdding(false);
+					setGatewayDialog({});
+				}}
 				busy={save.isPending}
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
 				catalogModels={catalogModels}
@@ -452,11 +582,12 @@ function ProviderCard({
 	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
 	// Models the policy lists, then models runners report, then the rest of the
 	// models.dev list. A model a gateway reports that none of them know still gets a row.
+	// Your own gateway offers chat only the models it lists.
 	const slugs = [
 		...new Set([
 			...Object.keys(provider.models),
 			...(live?.liveModels.map((m) => m.id) ?? []),
-			...catalog.map((m) => m.modelId),
+			...(provider.kind === "gateway" ? [] : catalog.map((m) => m.modelId)),
 		]),
 	];
 	const needle = filter.trim().toLowerCase();
@@ -484,7 +615,7 @@ function ProviderCard({
 						</Text>
 						<Text as="span" role="caption" tone="secondary">
 							{provider.billing}
-							{provider.chatProviders?.length
+							{provider.chatProviders?.length || provider.kind === "gateway"
 								? provider.executor
 									? " · chat and coding"
 									: " · chat"
@@ -656,23 +787,29 @@ function ProviderKeyPanel({
 	const parsed = limit.trim() === "" ? null : Number(limit);
 	const valid = parsed === null || (Number.isFinite(parsed) && parsed > 0);
 	const changed = (parsed ?? undefined) !== saved;
-	const key = provider.apiKey!;
+	const key = provider.apiKey;
+	const gateway = provider.gateway;
 	return (
 		<div className="grid gap-2 border-t border-kumo-hairline pt-3">
 			<Text role="caption">
 				Key {hint ?? "hidden"}
-				{key.region ? ` · ${key.region}` : ""}
-				{key.accountId ? ` · account ${key.accountId}` : ""}
-				{key.deployment ? ` · ${key.deployment}` : ""}
+				{key?.region ? ` · ${key.region}` : ""}
+				{key?.accountId ? ` · account ${key.accountId}` : ""}
+				{key?.deployment ? ` · ${key.deployment}` : ""}
+				{gateway?.type === "cloudflare-ai-gateway"
+					? ` · Cloudflare AI Gateway ${gateway.gatewayId} in account ${gateway.accountId}`
+					: gateway
+						? ` · ${gateway.baseUrl}`
+						: ""}
 			</Text>
 			<Text role="caption" tone="secondary">
 				{spend
 					? `This month: ${formatUsd(spend.costUsd)} across ${spend.calls} ${spend.calls === 1 ? "call" : "calls"}`
-					: key.vendor === "aws-bedrock"
+					: key?.vendor === "aws-bedrock"
 						? "This month: no calls yet"
 						: "Usage shows here once chat routes through this key"}
 				{saved !== undefined ? ` · limit ${formatUsd(saved)} a month` : ""}
-				{" · updates about every 15 minutes"}
+				{gateway ? "" : " · updates about every 15 minutes"}
 			</Text>
 			{canEdit && (
 				<div className="flex flex-wrap items-center gap-2">
@@ -818,9 +955,15 @@ function ModelRow({
 	);
 }
 
+/** The Add provider choice that opens the gateway screen. */
+const GATEWAY_CHOICE = "gateway";
+const GATEWAY_CHOICE_LABEL =
+	"Your gateway (Cloudflare AI Gateway, OpenRouter, LiteLLM, Portkey)";
+
 function AddProviderDialog({
 	open,
 	onOpenChange,
+	onGateway,
 	busy,
 	onAdd,
 	catalogModels,
@@ -828,10 +971,13 @@ function AddProviderDialog({
 	catalogModels: ModelsDevModel[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	/** Continue on the Your gateway screen. */
+	onGateway: () => void;
 	busy: boolean;
 	onAdd: (input: { templateKey: string; name: string }) => void;
 }) {
 	const [templateKey, setTemplateKey] = useState(PROVIDER_TEMPLATES[0]!.key);
+	const gateway = templateKey === GATEWAY_CHOICE;
 	const [name, setName] = useState("");
 	const template = PROVIDER_TEMPLATES.find((t) => t.key === templateKey);
 	const listed = template
@@ -846,14 +992,16 @@ function AddProviderDialog({
 					<DialogTitle>Add provider</DialogTitle>
 					<DialogDescription>
 						Pick the kind of provider and give it a name. Runners sign in to it
-						on your machines. Saving creates a new runner policy revision.
+						on your machines; your own gateway serves chat from Tedix. Saving
+						creates a new runner policy revision.
 					</DialogDescription>
 				</DialogHeader>
 				<form
 					className="grid gap-4"
 					onSubmit={(event) => {
 						event.preventDefault();
-						onAdd({ templateKey, name });
+						if (gateway) onGateway();
+						else onAdd({ templateKey, name });
 					}}
 				>
 					<label className="grid gap-1.5">
@@ -867,12 +1015,17 @@ function AddProviderDialog({
 							<SelectTrigger aria-label="Provider type" size="sm">
 								<SelectValue>
 									{(value) =>
-										PROVIDER_TEMPLATES.find((t) => t.key === value)?.label ??
-										String(value)
+										value === GATEWAY_CHOICE
+											? GATEWAY_CHOICE_LABEL
+											: (PROVIDER_TEMPLATES.find((t) => t.key === value)
+													?.label ?? String(value))
 									}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent>
+								<SelectItem value={GATEWAY_CHOICE}>
+									{GATEWAY_CHOICE_LABEL}
+								</SelectItem>
 								{PROVIDER_TEMPLATES.map((t) => (
 									<SelectItem key={t.key} value={t.key}>
 										{t.label}
@@ -881,7 +1034,13 @@ function AddProviderDialog({
 							</SelectContent>
 						</Select>
 					</label>
-					{listed.length > 0 && (
+					{gateway && (
+						<Text role="caption" tone="secondary">
+							Chat calls go straight to your gateway with your key, so they show
+							in its own logs. Next, enter its address and key.
+						</Text>
+					)}
+					{!gateway && listed.length > 0 && (
 						<Text role="caption" tone="secondary">
 							{listed.length} models from models.dev will be listed, for example{" "}
 							{listed
@@ -891,17 +1050,19 @@ function AddProviderDialog({
 							.
 						</Text>
 					)}
-					<label className="grid gap-1.5">
-						<Text role="label" weight="medium">
-							Name
-						</Text>
-						<Input
-							size="sm"
-							value={name}
-							onChange={(event) => setName(event.target.value)}
-							placeholder="e.g. Team Codex"
-						/>
-					</label>
+					{!gateway && (
+						<label className="grid gap-1.5">
+							<Text role="label" weight="medium">
+								Name
+							</Text>
+							<Input
+								size="sm"
+								value={name}
+								onChange={(event) => setName(event.target.value)}
+								placeholder="e.g. Team Codex"
+							/>
+						</label>
+					)}
 					<DialogFooter>
 						<Button
 							type="button"
@@ -914,10 +1075,10 @@ function AddProviderDialog({
 						<Button
 							type="submit"
 							size="sm"
-							disabled={busy || !name.trim()}
+							disabled={busy || (!gateway && !name.trim())}
 							loading={busy}
 						>
-							Add provider
+							{gateway ? "Continue" : "Add provider"}
 						</Button>
 					</DialogFooter>
 				</form>

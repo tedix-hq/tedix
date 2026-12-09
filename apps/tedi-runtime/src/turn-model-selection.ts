@@ -117,10 +117,11 @@ export function selectChatModelForTurn(
 		? CLOUDFLARE_AUTO_MODEL_REF
 		: useWorkersAI
 			? `workers-ai/${workersAiId}`
-			: overrideRef && /^(?:aws-bedrock|anthropic|openai)\//.test(overrideRef)
+			: overrideRef &&
+				  /^(?:aws-bedrock|anthropic|openai|gateway)\//.test(overrideRef)
 				? overrideRef
 				: `azure-openai/${deployment}`;
-	const route = resolveModelRoute(env, primaryRef);
+	const route = resolveModelRoute(env, primaryRef, catalog?.entries);
 	const model = modelForRoute(
 		route,
 		metadata,
@@ -139,7 +140,9 @@ export function selectChatModelForTurn(
 				  route.apiType === "anthropic" ||
 				  route.apiType === "openai"
 				? ({ provider: route.apiType, model: route.modelId } as const)
-				: ({ provider: "azure-openai", model: deployment } as const);
+				: route.apiType === "gateway"
+					? ({ provider: "gateway", model: route.modelRef } as const)
+					: ({ provider: "azure-openai", model: deployment } as const);
 	if (
 		!fallback ||
 		adaptiveRouting?.reproducibility === "fixed-model-required" ||
@@ -166,7 +169,7 @@ export function selectChatModelForTurn(
 				)
 					return null;
 				const candidate = modelForRoute(
-					resolveModelRoute(env, modelRef),
+					resolveModelRoute(env, modelRef, catalog?.entries),
 					metadata,
 					onRequest,
 					beforeDispatch,

@@ -13,6 +13,7 @@ import {
 	type AuthorizeRuntimeInferenceResponse,
 	AuthorizeRuntimeInferenceResponseSchema,
 	type AuthorizeWorkspaceInferenceInput,
+	type RecordGatewayUsageInput,
 	type ReleaseInferenceReservationInput,
 	type RuntimeEntitlementDenialCode,
 	runtimeInferenceDenialMessage,
@@ -22,12 +23,16 @@ import {
 	applyProviderApiKey,
 	regionalAzureGatewayUrl,
 } from "@tedix/workers-ai/gateway-transport";
+import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
+import { gatewayProviderOfRef } from "@tedix/api-contract/schemas/provider-execution";
 
 export interface InferenceAdmissionPort {
 	authorize(
 		input: AuthorizeWorkspaceInferenceInput,
 	): Promise<AuthorizeRuntimeInferenceResponse>;
 	release(input: ReleaseInferenceReservationInput): Promise<void>;
+	/** Usage of a call to the organization's own gateway, for its spend limit. */
+	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<void>;
 }
 
 /** Who a workspace chat model call is for; the gateway caps metadata at five entries. */
@@ -67,6 +72,7 @@ interface WorkspaceApiEntrypoint {
 	releaseInferenceReservation(
 		input: ReleaseInferenceReservationInput,
 	): Promise<unknown>;
+	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<unknown>;
 }
 
 /** Admission over the API service binding's workspace entrypoint. */
@@ -80,6 +86,9 @@ export function apiInferenceAdmission(api: unknown): InferenceAdmissionPort {
 		},
 		async release(input) {
 			await rpc.releaseInferenceReservation(input);
+		},
+		async recordGatewayUsage(input) {
+			await rpc.recordGatewayUsage(input);
 		},
 	};
 }
@@ -131,7 +140,10 @@ export async function admittedProviderFetch(input: {
 	request: Request;
 	maxOutputTokens: number;
 	imageCount?: number;
-	send: (request: Request) => Promise<Response>;
+	send: (
+		request: Request,
+		admitted: { executionId: string },
+	) => Promise<Response>;
 	onRefused: (error: InferenceRefusedError) => void;
 }): Promise<Response> {
 	const body = await input.request.clone().text();
@@ -171,7 +183,15 @@ export async function admittedProviderFetch(input: {
 			: Promise.resolve();
 
 	const headers = new Headers(input.request.headers);
-	if (input.execution.transportKind !== "loopback") {
+	// A call to the organization's own gateway carries its key and nothing of
+	// Tedix's gateway: no metadata, no custom cost.
+	const gateway =
+		input.execution.provider === "tenant" &&
+		gatewayProviderOfRef(input.execution.requestModel) !== null;
+	if (
+		input.execution.transportKind !== "loopback" &&
+		input.execution.transportKind !== "direct-https"
+	) {
 		headers.set(
 			"cf-aig-metadata",
 			admittedGatewayMetadata(input.call, decision),
@@ -181,15 +201,20 @@ export async function admittedProviderFetch(input: {
 	let url = input.request.url;
 	if (
 		(input.execution.provider === "anthropic" ||
-			input.execution.provider === "openai") &&
+			input.execution.provider === "openai" ||
+			gateway) &&
 		!decision.providerKeyId
 	) {
 		await release("provider_request_not_sent");
 		throw new Error(
-			`${input.execution.provider} calls need the organization's own key`,
+			gateway
+				? "Gateway calls need the organization's own key"
+				: `${input.execution.provider} calls need the organization's own key`,
 		);
 	}
-	if (decision.providerApiKey && decision.providerExecution) {
+	if (gateway && decision.providerApiKey)
+		applyGatewayKey(headers, url, decision.providerApiKey);
+	else if (decision.providerApiKey && decision.providerExecution) {
 		// A regional pool or the organization's own key (Settings > Providers)
 		// sends on the organization's resource with its key.
 		url = regionalAzureGatewayUrl(url, decision.providerExecution);
@@ -209,6 +234,7 @@ export async function admittedProviderFetch(input: {
 				signal: input.request.signal,
 				redirect: decision.providerApiKey ? "manual" : "follow",
 			}),
+			{ executionId: decision.executionId },
 		);
 	} catch (error) {
 		// A stopped turn may already have reached the provider; settle it then.

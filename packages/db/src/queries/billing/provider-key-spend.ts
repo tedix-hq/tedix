@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, like, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
@@ -7,12 +7,18 @@ import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 type ProviderKeySpendParams = {
 	organizationId: string;
 	/** Provider identity of the executions the key paid for. */
-	provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai";
+	provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai" | "tenant";
 	/**
 	 * The AWS account or Azure resource the key belongs to, as recorded on each
-	 * execution; null for Anthropic and OpenAI, whose executions record none.
+	 * execution; null for Anthropic, OpenAI and gateway calls, whose executions
+	 * record none.
 	 */
 	providerResource: string | null;
+	/**
+	 * Calls to one of the organization's own gateways: its provider id
+	 * (`gateway/<name>`), which starts the request model of each of its calls.
+	 */
+	gatewayProviderId?: string;
 	/** Start of the spend window (ISO-8601). */
 	since: string;
 };
@@ -21,7 +27,8 @@ type ProviderKeySpendParams = {
  * Estimated US dollars the organization's own provider key spent since a
  * time: the priced call costs of executions the organization paid itself
  * (external settlement) on that provider account. Calls land here when cost
- * ingestion reads their AI Gateway log, about every 15 minutes.
+ * ingestion reads their AI Gateway log, about every 15 minutes; calls to the
+ * organization's own gateway land when the sender records their usage.
  */
 export async function sumProviderKeySpend(
 	db: DbClient,
@@ -47,6 +54,9 @@ export async function sumProviderKeySpend(
 				params.providerResource === null
 					? isNull(execution.providerResource)
 					: eq(execution.providerResource, params.providerResource),
+				params.gatewayProviderId
+					? like(execution.requestModel, `${params.gatewayProviderId}/%`)
+					: undefined,
 			),
 		);
 	return {

@@ -1,5 +1,7 @@
 import {
 	bedrockExecutionIdentity,
+	gatewayExecutionIdentity,
+	gatewayProviderOfRef,
 	ProviderExecutionIdentitySchema,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
@@ -7,6 +9,7 @@ import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-policy";
 import type { AuthorizeRuntimeInferenceResponse } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	azureKeyResource,
+	gatewayForModelRef,
 	parseAwsKeySecret,
 	providerKeyFor,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -177,4 +180,89 @@ export async function admitProviderKey(input: {
 					})
 				: input.identity,
 	};
+}
+
+/**
+ * A chat call to the organization's own AI gateway (Settings > Providers >
+ * Your gateway). The gateway must be on, list the model, and sit at the
+ * address the call names; its key comes from the organization secret the
+ * gateway names. The organization pays the gateway, so no Tedix credits move;
+ * the call counts against the gateway's monthly spend limit. Not a gateway
+ * call: `none`.
+ */
+export async function admitGatewayProvider(input: {
+	db: DbClient;
+	masterKey: string | undefined;
+	organizationId: string;
+	identity: ProviderExecutionIdentity;
+	now: number;
+}): Promise<ProviderKeyAdmission> {
+	if (
+		input.identity.provider !== "tenant" ||
+		!gatewayProviderOfRef(input.identity.requestModel)
+	)
+		return { kind: "none" };
+	const providers = await getOrganizationProviders(
+		input.db,
+		input.organizationId,
+	);
+	const found = gatewayForModelRef(providers, input.identity.requestModel);
+	const identity = found
+		? gatewayExecutionIdentity({
+				ref: input.identity.requestModel,
+				baseUrl: found.baseUrl,
+				model: found.model,
+			})
+		: null;
+	if (
+		!found ||
+		!identity ||
+		identity.providerOrigin !== input.identity.providerOrigin ||
+		identity.deployment !== input.identity.deployment
+	)
+		return deny(
+			"model_route_unavailable",
+			"This model's gateway is off, was changed, or no longer lists the model. An organization owner can check it on Settings > Providers.",
+		);
+	if (!input.masterKey)
+		return deny(
+			"provider_key_unavailable",
+			`The ${found.provider.name} gateway key cannot be read right now.`,
+		);
+	const limit = found.provider.monthlySpendLimitUsd;
+	if (limit !== undefined) {
+		const since = providerKeySpendMonthStart(new Date(input.now));
+		const spent = await sumProviderKeySpend(input.db, {
+			organizationId: input.organizationId,
+			provider: "tenant",
+			providerResource: null,
+			gatewayProviderId: found.id,
+			since,
+		});
+		if (spent.costUsd >= limit)
+			return deny(
+				"provider_spend_limit_reached",
+				`${found.provider.name} reached its monthly spend limit of ${usd(limit)}: ${usd(spent.costUsd)} spent since ${since.slice(0, 10)}. An organization owner can raise or remove the limit on Settings > Providers.`,
+			);
+	}
+	const secret = await getOrgSecret(
+		input.db,
+		input.organizationId,
+		found.secretRef,
+	);
+	const apiKey = secret
+		? (
+				await decryptSecret(
+					input.masterKey,
+					input.organizationId,
+					secret.encryptedValue,
+				)
+			).trim()
+		: "";
+	if (apiKey.length < 8)
+		return deny(
+			"provider_key_unavailable",
+			`The ${found.provider.name} gateway key is missing or unreadable. Replace it on Settings > Providers.`,
+		);
+	return { kind: "key", providerKeyId: found.id, apiKey, identity };
 }

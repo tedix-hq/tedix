@@ -805,6 +805,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"rationaleRecords/getById": "mcp:memory.read",
 	"rationaleRecords/list": "mcp:memory.read",
 	"runtimeEntitlements/authorizeInference": "platform:admin",
+	// Service binding only: the tedi runtime records its own-gateway call usage.
+	"runtimeEntitlements/recordGatewayUsage": "platform:admin",
 	"runtimeEntitlements/get": "mcp:observe.read",
 	"runtimeEntitlements/getEffective": "mcp:observe.read",
 	"secrets/delete": "mcp:settings.admin",

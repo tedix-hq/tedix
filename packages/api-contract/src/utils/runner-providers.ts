@@ -5,6 +5,7 @@ import {
 	type ModelProviderId,
 } from "../schemas/model-catalog";
 import type { ModelCatalogConfig } from "../schemas/model-catalog-config";
+import { gatewayEndpoint } from "./gateway-endpoint";
 import {
 	platformRunnerPolicy,
 	type ApiKeyVendor,
@@ -209,15 +210,18 @@ export function organizationModelCatalog(
 	const serving = Object.values(providers).filter(
 		(provider) => provider.enabled && provider.chatProviders?.length,
 	);
-	const entries = catalog.entries.flatMap((entry) => {
-		const servers = serving.filter((provider) =>
-			provider.chatProviders?.includes(entry.provider),
-		);
-		if (!servers.length) return [];
-		return servers.some((provider) => provider.models[entry.modelId]?.hidden)
-			? [{ ...entry, hidden: true }]
-			: [entry];
-	});
+	const entries = [
+		...catalog.entries.flatMap((entry) => {
+			const servers = serving.filter((provider) =>
+				provider.chatProviders?.includes(entry.provider),
+			);
+			if (!servers.length) return [];
+			return servers.some((provider) => provider.models[entry.modelId]?.hidden)
+				? [{ ...entry, hidden: true }]
+				: [entry];
+		}),
+		...gatewayCatalogEntries(providers),
+	];
 	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
 	const ladder = Object.fromEntries(
 		Object.entries(catalog.fallback.ladder)
@@ -235,6 +239,100 @@ export function organizationModelCatalog(
 		entries,
 		fallback: { ...catalog.fallback, ladder },
 		...(catalog.defaults ? { defaults } : {}),
+	};
+}
+
+/** Provider ids of an organization's own gateways: `gateway/<name>`. */
+const GATEWAY_PROVIDER_ID = /^gateway\/([a-z0-9][a-z0-9-]{0,39})$/;
+
+/** The provider id a new gateway is saved under, from the name the admin gave it. */
+export function gatewayProviderId(name: string): string | null {
+	const slug = name
+		.trim()
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "")
+		.slice(0, 40)
+		.replace(/-+$/, "");
+	return slug ? `gateway/${slug}` : null;
+}
+
+/** Most models one gateway may offer in chat; the catalog holds 256 in all. */
+export const GATEWAY_CHAT_MODELS_MAX = 40;
+
+/**
+ * Chat catalog entries for the organization's enabled gateways: one per
+ * model the admin listed on the gateway, as `gateway/<name>/<model id>`.
+ * A hidden model stays runnable for tedis pinned to it.
+ */
+export function gatewayCatalogEntries(
+	providers: RunnerProviders,
+): ModelCatalogEntry[] {
+	return Object.entries(providers).flatMap(([id, provider]) => {
+		if (
+			!provider.enabled ||
+			provider.kind !== "gateway" ||
+			!provider.gateway ||
+			!GATEWAY_PROVIDER_ID.test(id)
+		)
+			return [];
+		const { baseUrl } = gatewayEndpoint(provider.gateway);
+		return Object.entries(provider.models)
+			.slice(0, GATEWAY_CHAT_MODELS_MAX)
+			.map(([model, settings]): ModelCatalogEntry => ({
+				ref: `${id}/${model}`,
+				provider: "gateway",
+				modelId: `${id.slice("gateway/".length)}/${model}`,
+				label: settings.name ?? `${model} (${provider.name})`,
+				reasoning: false,
+				tier: "balanced",
+				imageInput: "unknown",
+				governance: {
+					weightAccess: "mixed",
+					residencyControl: "customer-provider",
+					routingMode: "fixed",
+				},
+				lifecycle: "active",
+				...(settings.hidden ? { hidden: true } : {}),
+				gatewayBaseUrl: baseUrl,
+			}));
+	});
+}
+
+/**
+ * The enabled gateway provider a `gateway/<name>/<model>` ref runs on, with
+ * the model id the gateway knows it by. Null when the gateway is off, gone,
+ * or does not list the model.
+ */
+export function gatewayForModelRef(
+	providers: RunnerProviders,
+	ref: string,
+): {
+	id: string;
+	provider: RunnerProvider;
+	gateway: NonNullable<RunnerProvider["gateway"]>;
+	model: string;
+	baseUrl: string;
+	secretRef: string;
+} | null {
+	const match = /^(gateway\/[^/]+)\/(.+)$/.exec(ref);
+	if (!match || !GATEWAY_PROVIDER_ID.test(match[1]!)) return null;
+	const id = match[1]!;
+	const model = match[2]!;
+	const provider = providers[id];
+	if (
+		!provider?.enabled ||
+		provider.kind !== "gateway" ||
+		!provider.gateway ||
+		!Object.hasOwn(provider.models, model)
+	)
+		return null;
+	return {
+		id,
+		provider,
+		gateway: provider.gateway,
+		model,
+		...gatewayEndpoint(provider.gateway),
 	};
 }
 

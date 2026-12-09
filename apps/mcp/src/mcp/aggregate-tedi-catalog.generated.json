@@ -9127,7 +9127,8 @@
 													"openai",
 													"cloudflare",
 													"workers-ai",
-													"local-openai"
+													"local-openai",
+													"gateway"
 												]
 											}
 										},
@@ -9245,6 +9246,19 @@
 										"models"
 									],
 									"additionalProperties": false
+								}
+							},
+							"tedixCredits": {
+								"type": "string",
+								"enum": ["on", "off"]
+							},
+							"sourceOrder": {
+								"maxItems": 64,
+								"type": "array",
+								"items": {
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 80
 								}
 							}
 						},

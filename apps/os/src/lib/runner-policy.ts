@@ -1189,6 +1189,57 @@ export function setProviderKey(
 	return { policy: result, id };
 }
 
+export type RunnerProviderGateway = NonNullable<RunnerProvider["gateway"]>;
+
+/** The organization secret that holds a gateway's key or token. */
+export const gatewaySecretName = (providerId: string) =>
+	`${providerId.toUpperCase().replace(/[^A-Z0-9]+/g, "_")}_KEY`;
+
+/** The secret a gateway's settings name. */
+export const gatewaySecretRef = (gateway: RunnerProviderGateway) =>
+	gateway.type === "cloudflare-ai-gateway"
+		? gateway.tokenSecretRef
+		: gateway.keySecretRef;
+
+/**
+ * Add or update the organization's own AI gateway. Chat offers each model it
+ * lists, as `gateway/<name>/<model>`; the gateway bills those calls itself.
+ */
+export function setGatewayProvider(
+	policy: OrganizationRunnerPolicy,
+	input: {
+		id: string;
+		name: string;
+		gateway: RunnerProviderGateway;
+		enabled: boolean;
+		/** Model ids to offer; models already listed stay. */
+		models: string[];
+	},
+): OrganizationRunnerPolicy {
+	return withProviders(policy, (providers) => {
+		const existing = providers[input.id];
+		if (existing && existing.kind !== "gateway")
+			throw new Error(`A provider with id ${input.id} already exists.`);
+		const models = { ...existing?.models };
+		for (const model of input.models) {
+			const id = model.trim();
+			if (id && !/\s/.test(id) && !models[id]) models[id] = {};
+		}
+		providers[input.id] = {
+			name: input.name.trim(),
+			kind: "gateway",
+			enabled: input.enabled,
+			billing: "Your own gateway: it bills you, Tedix adds no fee",
+			...(existing?.monthlySpendLimitUsd
+				? { monthlySpendLimitUsd: existing.monthlySpendLimitUsd }
+				: {}),
+			gateway: input.gateway,
+			efforts: [],
+			models,
+		};
+	});
+}
+
 /** Set or clear a provider's monthly spend limit in US dollars. */
 export function setProviderSpendLimit(
 	policy: OrganizationRunnerPolicy,

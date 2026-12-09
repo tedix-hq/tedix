@@ -10,6 +10,7 @@ import type {
 } from "@tedix/api-contract/schemas/runtime-entitlements";
 import {
 	freezeProviderExecutionIdentity,
+	gatewayProviderOfRef,
 	providerDeploymentScope,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
@@ -44,7 +45,10 @@ import {
 	tenantModelRouteHops,
 } from "@tedix/api-contract/schemas/model-route";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
-import { admitProviderKey } from "./provider-key-admission";
+import {
+	admitGatewayProvider,
+	admitProviderKey,
+} from "./provider-key-admission";
 import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import {
 	safeErrorClassification,
@@ -177,7 +181,12 @@ export async function authorizeRuntimeInference(
 		// pin resolves to nothing here.
 		let tenantRouteRevisionId: string | null = null;
 		let tenantApiKey: string | null = null;
-		if (identity.provider === "tenant") {
+		// A call to the organization's own gateway (Settings > Providers) is
+		// admitted against its providers, not a model-route revision.
+		const gatewayCall =
+			identity.provider === "tenant" &&
+			gatewayProviderOfRef(identity.requestModel) !== null;
+		if (identity.provider === "tenant" && !gatewayCall) {
 			const pinned =
 				typeof input.request.metadata?.modelRouteRevisionId === "string"
 					? input.request.metadata.modelRouteRevisionId
@@ -259,7 +268,7 @@ export async function authorizeRuntimeInference(
 		enterPhase("provider_key");
 		const providerKey = residency
 			? null
-			: await admitProviderKey({
+			: await (gatewayCall ? admitGatewayProvider : admitProviderKey)({
 					db: residencyDb,
 					masterKey: input.env.SECRETS_MASTER_KEY,
 					organizationId: input.request.organizationId,

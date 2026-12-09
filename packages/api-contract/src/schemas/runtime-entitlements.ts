@@ -1,5 +1,8 @@
 import * as z from "zod";
-import { ProviderExecutionIdentitySchema } from "./provider-execution";
+import {
+	gatewayProviderOfRef,
+	ProviderExecutionIdentitySchema,
+} from "./provider-execution";
 import { JsonValueSchema } from "./common";
 
 export const BillingSettlementModeSchema = z.enum([
@@ -209,7 +212,8 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 			/**
 			 * Service-only transport material. Never record in attribution or
 			 * execution receipts. With `providerKeyId` it is the organization's own
-			 * key with that vendor (Anthropic, OpenAI or Azure OpenAI).
+			 * key with that vendor (Anthropic, OpenAI or Azure OpenAI) or with its
+			 * own AI gateway (a `tenant` execution).
 			 */
 			providerApiKey: z.string().optional(),
 			providerExecution: ProviderExecutionIdentitySchema.optional(),
@@ -258,7 +262,7 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 					aws
 						? ["aws-bedrock"]
 						: decision.providerKeyId
-							? ["azure-openai", "anthropic", "openai"]
+							? ["azure-openai", "anthropic", "openai", "tenant"]
 							: ["azure-openai", "tenant"]
 				).includes(decision.providerExecution.provider))
 		)
@@ -270,9 +274,13 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 		if (
 			(aws ||
 				(decision.providerExecution &&
-					["anthropic", "openai"].includes(
+					(["anthropic", "openai"].includes(
 						decision.providerExecution.provider,
-					))) &&
+					) ||
+						(decision.providerExecution.provider === "tenant" &&
+							gatewayProviderOfRef(
+								decision.providerExecution.requestModel,
+							))))) &&
 			!decision.providerKeyId
 		)
 			ctx.addIssue({
@@ -342,6 +350,35 @@ export const ReleaseInferenceReservationInputSchema = z.strictObject({
 export type ReleaseInferenceReservationInput = z.infer<
 	typeof ReleaseInferenceReservationInputSchema
 >;
+
+const tokenCount = z.number().int().nonnegative().max(1e9).nullable();
+
+/**
+ * Token usage of one admitted call to the organization's own gateway, which
+ * Tedix's AI Gateway never sees. The call counts against the gateway's spend
+ * limit; it costs no credits. Recorded once per execution.
+ */
+export const RecordGatewayUsageInputSchema = z.strictObject({
+	organizationId: z.string().min(1).max(200),
+	executionId: z.uuid(),
+	usage: z
+		.strictObject({
+			inputTokens: tokenCount,
+			outputTokens: tokenCount,
+			cacheReadTokens: tokenCount,
+			cacheWriteTokens: tokenCount,
+		})
+		.nullable(),
+	success: z.boolean(),
+	occurredAt: z.iso.datetime(),
+	callDurationMs: z.number().nonnegative().max(3_600_000),
+});
+export type RecordGatewayUsageInput = z.infer<
+	typeof RecordGatewayUsageInputSchema
+>;
+export const RecordGatewayUsageResponseSchema = z.object({
+	recorded: z.boolean(),
+});
 
 export const ReleaseInferenceReservationResponseSchema = z.object({
 	released: z.boolean(),

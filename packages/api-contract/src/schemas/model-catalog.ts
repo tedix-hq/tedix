@@ -29,6 +29,10 @@ export const ModelProviderIdSchema = z.enum([
 	// `@cf/...` slugs. Routed through the AI Gateway like the other providers.
 	"workers-ai",
 	"local-openai",
+	// The organization's own AI gateway (Settings > Providers > Your gateway):
+	// a Cloudflare AI Gateway or an OpenAI-compatible URL such as OpenRouter or
+	// LiteLLM. The model id is `<gateway name>/<the gateway's model id>`.
+	"gateway",
 ]);
 export type ModelProviderId = z.infer<typeof ModelProviderIdSchema>;
 
@@ -161,8 +165,24 @@ export const ModelCatalogEntrySchema = z
 			.array(z.enum(["none", "low", "medium", "high", "xhigh", "max"]))
 			.min(1)
 			.optional(),
+		/**
+		 * Where a `gateway` entry's OpenAI-style calls go (no trailing slash).
+		 * Admission checks it against the organization's providers on each call.
+		 */
+		gatewayBaseUrl: z.url().max(500).optional(),
 	})
 	.superRefine((entry, ctx) => {
+		if (
+			(entry.provider === "gateway") !==
+				Boolean(entry.gatewayBaseUrl?.startsWith("https://")) ||
+			(entry.provider === "gateway" && !entry.modelId.includes("/"))
+		)
+			ctx.addIssue({
+				code: "custom",
+				message:
+					"A gateway model names its gateway and has the gateway's https address",
+				path: ["gatewayBaseUrl"],
+			});
 		if (entry.ref !== buildModelRef(entry.provider, entry.modelId))
 			ctx.addIssue({
 				code: "custom",

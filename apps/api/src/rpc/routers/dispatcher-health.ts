@@ -257,8 +257,14 @@ const getProviderKeySpend = os.getProviderKeySpend
 		// calls; Anthropic and OpenAI calls run only on the organization's key.
 		type Keyed = {
 			providerId: string;
-			provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai";
+			provider:
+				| "aws-bedrock"
+				| "azure-openai"
+				| "anthropic"
+				| "openai"
+				| "tenant";
 			providerResource: string | null;
+			gatewayProviderId?: string;
 		};
 		const keyed = Object.entries(providers).flatMap(
 			([providerId, provider]): Keyed[] => {
@@ -285,6 +291,17 @@ const getProviderKeySpend = os.getProviderKeySpend
 					];
 				if (key?.vendor === "anthropic" || key?.vendor === "openai")
 					return [{ providerId, provider: key.vendor, providerResource: null }];
+				// The organization's own gateway: its calls' request models start
+				// with its provider id.
+				if (provider.kind === "gateway" && providerId.startsWith("gateway/"))
+					return [
+						{
+							providerId,
+							provider: "tenant",
+							providerResource: null,
+							gatewayProviderId: providerId,
+						},
+					];
 				return [];
 			},
 		);

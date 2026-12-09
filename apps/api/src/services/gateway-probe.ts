@@ -1,4 +1,5 @@
 import { modelRouteTargetBlockReason } from "@tedix/api-contract/schemas/model-route";
+import { applyGatewayKey } from "@tedix/workers-ai/customer-gateway";
 import type { z } from "zod";
 import type { testRunnerGatewayResultSchema } from "@tedix/api-contract/schemas/runner-policy";
 
@@ -18,14 +19,16 @@ async function send(
 	apiKey: string,
 	body?: unknown,
 ) {
+	// The same key headers chat sends, so a passing test means chat can call.
+	const headers = new Headers(
+		body === undefined ? {} : { "content-type": "application/json" },
+	);
+	applyGatewayKey(headers, url, apiKey);
 	return fetchImpl(url, {
 		method: body === undefined ? "GET" : "POST",
 		redirect: "error",
 		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-		headers: {
-			authorization: `Bearer ${apiKey}`,
-			...(body === undefined ? {} : { "content-type": "application/json" }),
-		},
+		headers,
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 }

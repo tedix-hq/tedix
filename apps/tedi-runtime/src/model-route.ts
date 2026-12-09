@@ -1,5 +1,11 @@
 import type { LanguageModel } from "ai";
-import { parseModelRef } from "@tedix/api-contract/schemas/model-catalog";
+import {
+	findCatalogEntry,
+	parseModelRef,
+	type ModelCatalogEntry,
+} from "@tedix/api-contract/schemas/model-catalog";
+import { gatewayExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import { customerGatewayModel } from "@tedix/workers-ai/customer-gateway";
 import {
 	bedrockGatewayModel,
 	bedrockGatewayRoute,
@@ -17,7 +23,10 @@ import {
 	resolveAiRequestTimeoutMs,
 } from "./ai-sdk-adapter";
 import { assertAiRequestSize } from "./ai-request-guard";
-import { authorizeInferenceEntitlement } from "./billing-reservation-client";
+import {
+	authorizeInferenceEntitlement,
+	recordGatewayUsage,
+} from "./billing-reservation-client";
 import { requestInferenceOriginGuard } from "./runtime-inference-origin";
 import {
 	azureBaseUrl,
@@ -42,7 +51,8 @@ export interface ResolvedModelRoute {
 		| "workers-ai"
 		| "cloudflare-auto"
 		| "anthropic"
-		| "openai";
+		| "openai"
+		| "gateway";
 	baseUrl: string;
 	auth:
 		| "gateway-byok"
@@ -55,14 +65,34 @@ export interface ResolvedModelRoute {
 	environment: Readonly<AzureChatEnv>;
 }
 
-/** Resolve platform wiring once for either a primary or a fallback selection. */
+/**
+ * Resolve platform wiring once for either a primary or a fallback selection.
+ * A model on the organization's own gateway needs the organization's catalog,
+ * whose entry names the gateway's address.
+ */
 export function resolveModelRoute(
 	env: AzureChatEnv,
 	modelRef: string,
+	catalog?: readonly ModelCatalogEntry[],
 ): ResolvedModelRoute {
 	const parsed = parseModelRef(modelRef);
 	if (!parsed) throw new Error("Invalid model route");
 	const environment = Object.freeze({ ...env });
+	if (parsed.provider === "gateway") {
+		const baseUrl = findCatalogEntry(modelRef, catalog)?.gatewayBaseUrl;
+		if (!baseUrl)
+			throw new Error("This model's gateway is not on for the organization");
+		return {
+			apiType: "gateway",
+			baseUrl,
+			auth: "organization-key",
+			credentialRef: `organization-secret:${modelRef.split("/", 2).join("/")}`,
+			modelRef,
+			// The gateway's own model id, after `<gateway name>/`.
+			modelId: parsed.modelId.slice(parsed.modelId.indexOf("/") + 1),
+			environment,
+		};
+	}
 	if (parsed.provider === "aws-bedrock") {
 		const route = bedrockGatewayRoute(environment, parsed.modelId);
 		if (!route)
@@ -213,6 +243,50 @@ export function modelForRoute(
 				};
 			},
 		);
+	}
+	if (route.apiType === "gateway") {
+		const env = route.environment;
+		const execution = gatewayExecutionIdentity({
+			ref: route.modelRef,
+			baseUrl: route.baseUrl,
+			model: route.modelId,
+		});
+		return customerGatewayModel({
+			baseUrl: route.baseUrl,
+			model: route.modelId,
+			authorize: async (request) => {
+				assertAiRequestSize(request.body, env.TEDI_MAX_AI_REQUEST_BYTES);
+				const signal = aiGatewayRequestSignal(
+					[request.signal],
+					resolveAiRequestTimeoutMs(env.TEDI_AI_REQUEST_TIMEOUT_MS),
+				);
+				const admitted = await authorizeInferenceEntitlement(env, {
+					execution,
+					body: request.body,
+					metadata,
+					signal,
+					beforeDispatch: requestInferenceOriginGuard(beforeDispatch),
+				});
+				if (!admitted.gatewayApiKey)
+					throw new Error("Gateway calls need the organization's own key");
+				const occurredAt = new Date().toISOString();
+				return {
+					apiKey: admitted.gatewayApiKey,
+					signal,
+					beforeDispatch: admitted.beforeDispatch,
+					record: (usage, success, callDurationMs) => {
+						void recordGatewayUsage(env, {
+							organizationId: metadata?.orgId ?? "",
+							executionId: admitted.receipt.executionId,
+							usage,
+							success,
+							occurredAt,
+							callDurationMs: Math.round(callDurationMs),
+						});
+					},
+				};
+			},
+		});
 	}
 	if (route.apiType === "workers-ai")
 		return workersAiRuntimeModel(

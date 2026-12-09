@@ -4,7 +4,8 @@ export interface SelectedConversationModelIdentity {
 		| "aws-bedrock"
 		| "workers-ai"
 		| "anthropic"
-		| "openai";
+		| "openai"
+		| "gateway";
 	model: string;
 }
 

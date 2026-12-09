@@ -304,6 +304,38 @@ export type ProviderExecutionIdentity = z.infer<
 	typeof ProviderExecutionIdentitySchema
 >;
 
+/**
+ * `gateway/<name>` of a `gateway/<name>/<model>` ref, else null. A `tenant`
+ * execution with such a request model is a call to the organization's own
+ * gateway (Settings > Providers); its spend limit counts these calls.
+ */
+export function gatewayProviderOfRef(ref: string): string | null {
+	return /^(gateway\/[a-z0-9][a-z0-9-]{0,39})\/./.exec(ref)?.[1] ?? null;
+}
+
+/**
+ * A chat call to the organization's own AI gateway (a Cloudflare AI Gateway
+ * or an OpenAI-compatible URL), sent straight to it with the organization's
+ * key. `ref` is `gateway/<name>/<model>`; `model` is the gateway's model id.
+ */
+export function gatewayExecutionIdentity(input: {
+	ref: string;
+	baseUrl: string;
+	model: string;
+}): ProviderExecutionIdentity {
+	return ProviderExecutionIdentitySchema.parse({
+		provider: "tenant",
+		requestModel: input.ref,
+		gatewayAccountId: null,
+		gatewayId: null,
+		transportKind: "direct-https",
+		apiKind: "tenant-chat",
+		providerResource: null,
+		providerOrigin: new URL(input.baseUrl).origin,
+		deployment: input.model,
+	});
+}
+
 /** Upstream origins of the vendors only an organization's own key pays. */
 export const VENDOR_KEY_ORIGINS = {
 	anthropic: "https://api.anthropic.com",

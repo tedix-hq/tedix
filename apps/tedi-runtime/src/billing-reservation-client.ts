@@ -15,9 +15,13 @@ import {
 } from "./runtime-inference-origin";
 import {
 	freezeProviderExecutionIdentity,
+	gatewayProviderOfRef,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
-import { AuthorizeRuntimeInferenceResponseSchema } from "@tedix/api-contract/schemas/runtime-entitlements";
+import {
+	AuthorizeRuntimeInferenceResponseSchema,
+	type RecordGatewayUsageInput,
+} from "@tedix/api-contract/schemas/runtime-entitlements";
 import { callRpc, serviceBindingFetch } from "@tedix/api-client/internal";
 import {
 	decodeAiGatewayAttribution,
@@ -270,6 +274,8 @@ export interface AuthorizedInferenceRequest {
 	>;
 	readonly beforeDispatch: ProviderBeforeDispatch;
 	readonly applyProviderCredential: (headers: Headers) => void;
+	/** The organization's own gateway key for this call; never recorded. */
+	readonly gatewayApiKey: string | null;
 	/** The organization's own AWS key for this Bedrock call; never recorded. */
 	readonly awsCredentials: Readonly<{
 		accessKeyId: string;
@@ -446,6 +452,13 @@ export async function authorizeInferenceEntitlement(
 	);
 	return Object.freeze({
 		restricted: Boolean(providerApiKey),
+		gatewayApiKey:
+			providerApiKey &&
+			decision.providerKeyId &&
+			execution.provider === "tenant" &&
+			gatewayProviderOfRef(execution.requestModel)
+				? providerApiKey
+				: null,
 		awsCredentials: providerAwsCredentials
 			? Object.freeze({ ...providerAwsCredentials })
 			: null,
@@ -464,4 +477,33 @@ export async function authorizeInferenceEntitlement(
 		receipt: Object.freeze(structuredClone(receipt)),
 		beforeDispatch,
 	});
+}
+
+/**
+ * Record the usage of one call to the organization's own gateway, which
+ * Tedix's AI Gateway never sees, so it counts against the gateway's spend
+ * limit. A failed write is logged; it never fails the answered call.
+ */
+export async function recordGatewayUsage(
+	env: BillingReservationEnv,
+	input: RecordGatewayUsageInput,
+): Promise<void> {
+	if (!env.API_SERVICE) return;
+	try {
+		await callRpc("runtimeEntitlements/recordGatewayUsage", input, {
+			apiUrl: "https://api",
+			fetch: serviceBindingFetch(env.API_SERVICE),
+			retry: 1,
+			retryStatusCodes: [500, 503],
+			headers: {
+				"X-Service-Binding": "true",
+				"X-Tedix-Org-Id": "system",
+			},
+		});
+	} catch (error) {
+		console.error("[tedi-runtime] gateway usage not recorded", {
+			executionId: input.executionId,
+			error: error instanceof Error ? error.name : "unknown",
+		});
+	}
 }

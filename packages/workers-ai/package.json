@@ -16,7 +16,8 @@
 		"./model-capabilities": "./src/model-capabilities.ts",
 		"./model-select": "./src/model-select.ts",
 		"./model-fallback": "./src/model-fallback.ts",
-		"./breaker": "./src/breaker.ts"
+		"./breaker": "./src/breaker.ts",
+		"./customer-gateway": "./src/customer-gateway.ts"
 	},
 	"scripts": {
 		"clean": "true",
