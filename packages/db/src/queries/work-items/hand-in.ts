@@ -754,9 +754,11 @@ function createReviewStep(
 					executorId: sql<
 						string | null
 					>`${check ? "any-local" : parent.executorId}`.as("executor_id"),
+					// A Check is always offered to a runner; only a Fix waiting on the
+					// owner's decision is held, and it says so.
 					dispatchState: sql<
 						"held" | "ready"
-					>`${params.hold ? "held" : "ready"}`.as("dispatch_state"),
+					>`${params.hold && !check ? "held" : "ready"}`.as("dispatch_state"),
 					reviewOfWorkItemId: params.detachedFromCheck
 						? sql<null>`NULL`.as("review_of_work_item_id")
 						: items.id,
@@ -778,6 +780,14 @@ function createReviewStep(
 							? { reviewVersion: params.version }
 							: {}),
 						...(params.rethink ? { reviewRethink: true } : {}),
+						...(params.hold && !check
+							? {
+									laneDispatch: {
+										reason:
+											"Waits for the accountable owner to decide after the Check following a rethink failed.",
+									},
+								}
+							: {}),
 					})}`.as("metadata"),
 					createdAt: sql<string>`${params.at}`.as("created_at"),
 					updatedAt: sql<string>`${params.at}`.as("updated_at"),
