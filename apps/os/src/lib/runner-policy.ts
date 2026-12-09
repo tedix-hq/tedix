@@ -204,6 +204,15 @@ export interface ProviderSummary {
 	subscriptionUseSource?: string;
 	pace: ReportedProviderStatus["pace"] | null;
 	liveModels: ReportedProviderModel[];
+	/** Set when runners report this provider as a model server on their machine. */
+	reportedKind?: ReportedProviderStatus["kind"];
+	/** Each machine that reports this provider, with the models it has. */
+	machines: {
+		source: string;
+		connected: boolean;
+		plan?: string;
+		models: string[];
+	}[];
 	liveModelCount: number;
 	liveModelsSource?: string;
 	enabledInRunners: boolean;
@@ -402,6 +411,14 @@ export function resolveProviderSummaries(
 			name: desc.name,
 			kind: desc.kind,
 			directExecutor: desc.directExecutor,
+			reportedKind: readings.find(({ provider }) => provider.kind)?.provider
+				.kind,
+			machines: readings.map(({ provider, source }) => ({
+				source,
+				connected: provider.connected,
+				plan: provider.planUsage?.plan,
+				models: (provider.models ?? []).map((model) => model.id),
+			})),
 			connected,
 			statusLabel,
 			statusTone,
@@ -1079,11 +1096,32 @@ export function setProviderEnabled(
 	policy: OrganizationRunnerPolicy,
 	providerId: string,
 	enabled: boolean,
+	/** A reported provider the policy does not list yet is added with this entry. */
+	create?: RunnerProvider,
 ) {
 	return withProviders(policy, (providers) => {
-		const provider = providers[providerId];
-		if (provider) provider.enabled = enabled;
+		const provider = providers[providerId] ?? create;
+		if (!provider) return;
+		providers[providerId] = { ...provider, enabled };
 	});
+}
+
+/**
+ * A model server a runner reports that the policy does not list yet. It starts
+ * off: an organization turns it on before Clef routes Work to it.
+ */
+export function reportedLocalProvider(
+	summary: ProviderSummary,
+): RunnerProvider {
+	return {
+		name: summary.name,
+		kind: "local",
+		enabled: false,
+		billing: "Runs on your own machine",
+		efforts: [],
+		executor: "opencode",
+		models: {},
+	};
 }
 
 /** Show or hide one model; a model the policy did not list yet gets a row. */

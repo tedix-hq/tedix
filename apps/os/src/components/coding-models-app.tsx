@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OrganizationRunnerPolicy,
 	RunnerProvider,
+	RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
@@ -38,6 +39,7 @@ import {
 	PROVIDER_KIND_LABELS,
 	PROVIDER_TEMPLATES,
 	type ProviderSummary,
+	reportedLocalProvider,
 	resolveProviderSummaries,
 	setModelGoodAt,
 	setModelHidden,
@@ -117,13 +119,18 @@ export function CodingModelsApp() {
 			</Alert>
 		);
 
-	const providers = effectiveProviders(policy);
+	const listed = effectiveProviders(policy);
 	const summaries = new Map<string, ProviderSummary>(
 		resolveProviderSummaries(policy, healthQuery.data?.data ?? []).map((p) => [
 			p.id,
 			p,
 		]),
 	);
+	// Model servers that runners report show up, off, until the organization lists them.
+	const providers: RunnerProviders = { ...listed };
+	for (const [id, summary] of summaries)
+		if (!providers[id] && summary.reportedKind === "local")
+			providers[id] = reportedLocalProvider(summary);
 	const commit = (edit: () => OrganizationRunnerPolicy) => {
 		try {
 			save.mutate({ previous: policy, policy: edit() });
@@ -162,7 +169,7 @@ export function CodingModelsApp() {
 					canEdit={canEdit}
 					busy={save.isPending}
 					onToggle={(enabled) =>
-						commit(() => setProviderEnabled(policy, id, enabled))
+						commit(() => setProviderEnabled(policy, id, enabled, providers[id]))
 					}
 					onHidden={(slug, hidden) =>
 						commit(() => setModelHidden(policy, id, slug, hidden))
@@ -255,6 +262,31 @@ function ProviderCard({
 			</div>
 			{open && (
 				<div className="grid gap-3 border-t border-kumo-hairline pt-3">
+					{(provider.kind === "subscription" || provider.kind === "local") && (
+						<div className="grid gap-1">
+							<Text role="caption" tone="secondary">
+								{provider.kind === "local"
+									? "Runs on these machines. Tedix only reads what they report."
+									: "Signed in on these machines. Tedix never holds these logins."}
+							</Text>
+							{(live?.machines ?? []).length === 0 && (
+								<Text role="caption" tone="secondary">
+									No machine reports this right now.
+								</Text>
+							)}
+							{(live?.machines ?? []).map((machine) => (
+								<Text key={machine.source} role="caption">
+									{machine.source}
+									{" · "}
+									{machine.connected ? "ready" : "not signed in"}
+									{machine.plan ? ` · ${machine.plan}` : ""}
+									{provider.kind === "local"
+										? ` · ${machine.models.length} ${machine.models.length === 1 ? "model" : "models"}`
+										: ""}
+								</Text>
+							))}
+						</div>
+					)}
 					{slugs.length === 0 && (
 						<Text role="caption" tone="secondary">
 							No models yet. Add one by its id, or start a runner on a Mac that

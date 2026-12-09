@@ -1,0 +1,111 @@
+import type { ReportedProviderStatus } from "@tedix/api-contract/schemas/dispatcher-health";
+
+/**
+ * Model servers a machine may run for its own use. Each is probed on its usual
+ * loopback port; `TEDIX_LOCAL_MODEL_SERVERS` adds more OpenAI-compatible
+ * servers as `name=http://127.0.0.1:8080/v1,other=http://localhost:9000/v1`
+ * (MLX, llama.cpp, vLLM). Only addresses on this machine are probed.
+ */
+type LocalServer = {
+	id: string;
+	name: string;
+	url: string;
+	api: "ollama" | "openai";
+};
+
+const DEFAULT_SERVERS: LocalServer[] = [
+	{
+		id: "ollama",
+		name: "Ollama",
+		url: "http://127.0.0.1:11434/api/tags",
+		api: "ollama",
+	},
+	{
+		id: "lmstudio",
+		name: "LM Studio",
+		url: "http://127.0.0.1:1234/v1/models",
+		api: "openai",
+	},
+];
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+export function configuredLocalServers(
+	env: NodeJS.ProcessEnv = process.env,
+): LocalServer[] {
+	const servers = [...DEFAULT_SERVERS];
+	for (const entry of (env.TEDIX_LOCAL_MODEL_SERVERS ?? "").split(",")) {
+		const [rawName, ...rest] = entry.trim().split("=");
+		const name = rawName?.trim().toLowerCase();
+		if (!name || !/^[a-z][a-z0-9-]{0,39}$/.test(name) || !rest.length) continue;
+		try {
+			const base = new URL(rest.join("="));
+			if (!LOOPBACK.has(base.hostname) || !/^https?:$/.test(base.protocol))
+				continue;
+			const url = `${base.origin}${base.pathname.replace(/\/+$/, "")}/models`;
+			const known = servers.findIndex((server) => server.id === name);
+			const server: LocalServer = { id: name, name, url, api: "openai" };
+			if (known >= 0)
+				servers[known] = { ...server, name: servers[known]!.name };
+			else servers.push(server);
+		} catch {
+			// A malformed address is ignored; the server is simply not probed.
+		}
+	}
+	return servers;
+}
+
+function modelIds(api: LocalServer["api"], body: unknown): string[] {
+	const list =
+		api === "ollama"
+			? (body as { models?: unknown })?.models
+			: (body as { data?: unknown })?.data;
+	if (!Array.isArray(list)) return [];
+	const ids = list.flatMap((item) => {
+		const id =
+			api === "ollama"
+				? ((item as { model?: unknown; name?: unknown })?.model ??
+					(item as { name?: unknown })?.name)
+				: (item as { id?: unknown })?.id;
+		// Embedding models cannot take a coding task.
+		return typeof id === "string" && id && !/embed/i.test(id) ? [id] : [];
+	});
+	return [...new Set(ids)].slice(0, 100);
+}
+
+/**
+ * The local model servers answering on this machine, as runner provider
+ * readings. A server that is not running is left out, so a machine without
+ * one shows nothing. Provider ids sit under `opencode/` so Clef routes to them
+ * like any other OpenCode namespace.
+ */
+export async function discoverLocalModelServers(
+	env: NodeJS.ProcessEnv = process.env,
+	fetchImpl: typeof fetch = fetch,
+): Promise<ReportedProviderStatus[]> {
+	const found = await Promise.all(
+		configuredLocalServers(env).map(async (server) => {
+			try {
+				const response = await fetchImpl(server.url, {
+					signal: AbortSignal.timeout(1500),
+				});
+				if (!response.ok) return [];
+				const models = modelIds(server.api, await response.json());
+				return [
+					{
+						id: `opencode/${server.id}`,
+						kind: "local" as const,
+						executor: "opencode",
+						name: server.name,
+						connected: true,
+						status: "Running on this machine",
+						models: models.map((id) => ({ id })),
+					},
+				];
+			} catch {
+				return [];
+			}
+		}),
+	);
+	return found.flat();
+}

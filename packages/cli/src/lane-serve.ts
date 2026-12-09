@@ -122,6 +122,7 @@ import {
 import {
 	NativeProviderActivitySchema,
 	type NativeProviderActivity,
+	type ReportedProviderStatus,
 } from "@tedix/api-contract/schemas/dispatcher-health";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
@@ -227,6 +228,7 @@ import {
 	isDevinSessionBusy,
 } from "./devin-lane-thread";
 import { opencodeModelCatalog } from "./opencode-config";
+import { discoverLocalModelServers } from "./local-model-servers";
 import { createDevinWorkBridge } from "./devin-work-bridge";
 import { laneChildEnv } from "./lane-child-env";
 import {
@@ -8421,9 +8423,23 @@ export class LaneDispatcher {
 		return sample.use;
 	}
 
+	private localModelServers: ReportedProviderStatus[] = [];
+	private localModelServersAt = 0;
+	private refreshLocalModelServers() {
+		if (Date.now() - this.localModelServersAt < 60_000) return;
+		this.localModelServersAt = Date.now();
+		void discoverLocalModelServers(process.env)
+			.then((servers) => {
+				this.localModelServers = servers;
+				this.recordProviderAllowances();
+			})
+			.catch(() => {});
+	}
+
 	private reportProviderAllowances() {
 		try {
 			this.recordProviderAllowances();
+			this.refreshLocalModelServers();
 		} catch {
 			// A provider that cannot report telemetry can still run Work.
 		}
@@ -8572,6 +8588,7 @@ export class LaneDispatcher {
 				};
 			}),
 			...direct,
+			...this.localModelServers,
 		]);
 	}
 

@@ -210,6 +210,8 @@ export type ReportedProviderPause = z.infer<typeof ReportedProviderPauseSchema>;
 
 export const ReportedProviderStatusSchema = z.object({
 	executor: z.string().min(1).max(64).optional(),
+	/** `local` for a model server on the machine; Tedix never holds its login. */
+	kind: z.enum(["subscription", "local"]).optional(),
 	id: z.string().trim().min(1).max(80),
 	name: z.string().trim().min(1).max(100),
 	connected: z.boolean(),
