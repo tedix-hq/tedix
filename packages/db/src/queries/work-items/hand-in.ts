@@ -63,6 +63,7 @@ import {
 } from "./factory-state";
 import { announceCommittedWorkItemChange } from "../../core-store/work-change";
 import type { HandInReview } from "./review-level";
+import { landedAndUnverified } from "./dependency-readiness";
 
 /** Work needing an authority that the organization's checks keep for its owner. */
 export function ownerOnlyCompletionProblem(
@@ -825,7 +826,45 @@ async function latestReviewDelivery(db: DbQueryClient, parent: WorkItem) {
 	return delivery;
 }
 
-/** Owner/admin closeout of landed Work with no Check or hand-in pending. */
+/**
+ * Whether an owner can close this Work as landed: its commits are on main
+ * (`landedAt`) or its latest landing was never confirmed, no approval
+ * waits on a person and no Check is open on it.
+ */
+async function closableLandedWork(db: DbQueryClient, item: WorkItem) {
+	if (item.metadata?.reviewStep === "check") return false;
+	if (item.handedInAt && workReviewPolicy(item) === "approval") return false;
+	const items = coreTable(db, d1WorkItems);
+	if (item.reviewWorkItemId) {
+		const [open] = await db
+			.select({ id: items.id })
+			.from(items)
+			.where(
+				and(
+					eq(items.orgId, item.orgId),
+					eq(items.id, item.reviewWorkItemId),
+					eq(items.disposition, "accepted"),
+					sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+				),
+			)
+			.limit(1);
+		if (open) return false;
+	}
+	if (item.landedAt) return true;
+	const [held] = await db
+		.select({
+			landed:
+				sql<unknown>`${landedAndUnverified(db, items.orgId, items.id)}`.as(
+					"landed_unverified",
+				),
+		})
+		.from(items)
+		.where(and(eq(items.orgId, item.orgId), eq(items.id, item.id)))
+		.limit(1);
+	return !!held?.landed;
+}
+
+/** Owner/admin closeout of landed Work with no Check or approval pending. */
 async function closeLandedWork(
 	db: DbQueryClient,
 	item: WorkItem,
@@ -845,6 +884,9 @@ async function closeLandedWork(
 				disposition: "completed",
 				completedAt: at,
 				dispatchState: "held",
+				// An open Fix stays open as its own Work.
+				reviewWorkItemId: null,
+				reviewDueAt: null,
 				metadata: jsonWrite(
 					db,
 					items.metadata,
@@ -859,7 +901,6 @@ async function closeLandedWork(
 					target,
 					eq(items.disposition, "accepted"),
 					eq(items.version, item.version),
-					isNull(items.reviewWorkItemId),
 				),
 			)
 			.returning({ id: items.id }),
@@ -924,14 +965,9 @@ export async function completeCheckedWork(
 			"Work is not waiting for an independent Check",
 		);
 	if (!workCompletionNeedsCheckNote(item)) {
-		// Landed Work no Check waits on: its commits are on the observed branch,
-		// so the owner can close it with a note. Anything else stays refused.
-		if (
-			!item.landedAt ||
-			item.reviewWorkItemId ||
-			item.reviewOfWorkItemId ||
-			item.handedInAt
-		)
+		// Landed Work no Check or approval waits on, including a landed Fix and
+		// Work held by a landed Attempt nothing confirmed, closes with a note.
+		if (!(await closableLandedWork(db, item)))
 			throw new WorkFactoryError(
 				"NOT_READY",
 				"Work is not waiting for an independent Check",

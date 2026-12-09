@@ -71,6 +71,7 @@ import {
 	WorkAdmissionSpecificationError,
 	type WorkAdmissionRejectionCode,
 } from "@tedix/db/queries/work-items/admissions";
+import { completeLandedWork } from "@tedix/db/queries/work-items/production-verification";
 import {
 	completeCheckedWork,
 	changePendingWorkReviewPolicy,
@@ -2118,13 +2119,29 @@ export const completeProcedure = factoryOs.complete.handler(
 				"Completion of checked Work",
 			);
 			try {
+				const now = new Date().toISOString();
 				const completed = await completeCheckedWork(
 					context.db,
 					item,
 					actorId,
 					input.note,
-					new Date().toISOString(),
+					now,
 				);
+				// A closed Fix also closes its landed low or medium risk original.
+				if (
+					completed.metadata?.reviewStep === "fix" &&
+					completed.reviewOfWorkItemId
+				)
+					await completeLandedWork(context.db, {
+						orgId: completed.orgId,
+						now,
+						workItemId: completed.reviewOfWorkItemId,
+					}).catch((error: unknown) =>
+						console.warn("[work-complete] original closeout failed", {
+							workItemId: completed.reviewOfWorkItemId,
+							error: error instanceof Error ? error.message : String(error),
+						}),
+					);
 				await recordWorkCompletedLearning(context, completed);
 				return completed;
 			} catch (error) {

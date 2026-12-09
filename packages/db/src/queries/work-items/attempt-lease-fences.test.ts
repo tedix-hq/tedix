@@ -40,6 +40,7 @@ import {
 } from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
+	completeLandedWork,
 	completeWorkWaitingOnUnrequiredChecks,
 	openProductionVerificationPass,
 } from "./production-verification";
@@ -1795,6 +1796,206 @@ describe("Work review on hand-in", () => {
 			disposition: "completed",
 			completedAt: closedAt,
 		});
+	});
+
+	async function landedFix(db: Awaited<ReturnType<typeof fixture>>["db"]) {
+		await db.update(workItems).set({
+			riskLevel: "medium",
+			reviewPolicy: "check",
+			handedInAt: start,
+			landedAt: start,
+			reviewWorkItemId: "fix",
+			reviewRound: 1,
+		});
+		await db.insert(workItems).values({
+			id: "fix",
+			orgId: "org",
+			title: "Fix: Lease fixture",
+			disposition: "accepted",
+			riskLevel: "medium",
+			reviewPolicy: "none",
+			reviewOfWorkItemId: "work",
+			parentWorkItemId: "work",
+			landedAt: start,
+			metadata: { reviewStep: "fix" },
+			admissionSpecRevision: "fix-revision",
+			createdAt: start,
+		});
+		return (
+			await db.select().from(workItems).where(eq(workItems.id, "fix"))
+		)[0]!;
+	}
+
+	it("lets the owner close a landed Fix and Work a landed Attempt holds, but not Work with an open Check", async () => {
+		const { db } = await fixture();
+		const closedAt = "2026-10-01T00:02:00.000Z";
+		const fix = await landedFix(db);
+		await expect(
+			completeCheckedWork(db, fix, "owner", "Fix landed.", closedAt),
+		).resolves.toMatchObject({ disposition: "completed" });
+
+		// landedAt is unset, but the latest landing on main holds the Work.
+		await db.insert(workItems).values({
+			id: "held",
+			orgId: "org",
+			title: "Held by a landing",
+			disposition: "accepted",
+			reviewPolicy: "none",
+			admissionSpecRevision: "held-revision",
+			createdAt: start,
+		});
+		await db.insert(workAttempts).values({
+			id: "landing",
+			orgId: "org",
+			workItemId: "held",
+			executorType: "external_agent",
+			executorId: "agent",
+			executorSessionId: "session",
+			externalSessionKey: "codex:session",
+			runtimeState: "finished",
+			outcome: "landed_unverified",
+			attemptNumber: 1,
+			startedAt: start,
+			heartbeatAt: start,
+			expiresAt: expiry,
+			finishedAt: start,
+			metadata: {
+				settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+			},
+		});
+		const [held] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "held"));
+		await expect(
+			completeCheckedWork(db, held!, "owner", "Landed result holds.", closedAt),
+		).resolves.toMatchObject({ disposition: "completed" });
+
+		await db.insert(workItems).values({
+			id: "check",
+			orgId: "org",
+			title: "Check",
+			disposition: "accepted",
+			reviewOfWorkItemId: "critical",
+			metadata: { reviewStep: "check" },
+			admissionSpecRevision: "check-revision",
+			createdAt: start,
+		});
+		await db.insert(workItems).values({
+			id: "critical",
+			orgId: "org",
+			title: "Critical",
+			disposition: "accepted",
+			riskLevel: "critical",
+			reviewPolicy: "check",
+			handedInAt: start,
+			landedAt: start,
+			reviewWorkItemId: "check",
+			admissionSpecRevision: "critical-revision",
+			createdAt: start,
+		});
+		const [critical] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "critical"));
+		await expect(
+			completeCheckedWork(db, critical!, "owner", "Skip it.", closedAt),
+		).rejects.toThrow("not waiting for an independent Check");
+	});
+
+	it("completes landed low and medium risk Work from the backlog and leaves high risk, fresh landings and requested reruns", async () => {
+		const { db } = await fixture();
+		await db.update(projects).set({ metadata: {} });
+		await landedFix(db);
+		const now = "2026-10-02T12:00:00.000Z";
+		await db.insert(workItems).values(
+			[
+				{ id: "high", riskLevel: "high" as const, landedAt: start },
+				{
+					id: "fresh",
+					riskLevel: "medium" as const,
+					landedAt: "2026-10-02T11:00:00.000Z",
+				},
+				{
+					id: "escalated",
+					riskLevel: "medium" as const,
+					landedAt: start,
+					handedInAt: start,
+					reviewPolicy: "check" as const,
+					reviewRound: 4,
+				},
+				{ id: "held", riskLevel: "medium" as const },
+				{ id: "rerun", riskLevel: "medium" as const },
+			].map((row) => ({
+				orgId: "org",
+				title: row.id,
+				disposition: "accepted" as const,
+				admissionSpecRevision: `${row.id}-revision`,
+				createdAt: start,
+				...row,
+			})),
+		);
+		// Both landed without landedAt; a person asked to run "rerun" again.
+		await db.insert(workAttempts).values(
+			["held", "rerun"].map((workItemId) => ({
+				id: `${workItemId}-landing`,
+				orgId: "org",
+				workItemId,
+				executorType: "external_agent" as const,
+				executorId: "agent",
+				executorSessionId: "session",
+				externalSessionKey: "codex:session",
+				runtimeState: "finished" as const,
+				outcome: "landed_unverified" as const,
+				attemptNumber: 1,
+				startedAt: start,
+				heartbeatAt: start,
+				expiresAt: expiry,
+				finishedAt: start,
+				metadata: {
+					settlement: { mode: "commit", commitShas: ["a".repeat(40)] },
+				},
+			})),
+		);
+		await db.insert(workEvents).values({
+			id: "rerun-request",
+			orgId: "org",
+			workItemId: "rerun",
+			eventType: "work.specification_updated",
+			actorType: "user",
+			actorId: "owner",
+			occurredAt: "2026-10-01T06:00:00.000Z",
+			payload: { ownerStarted: true },
+		});
+		expect(await completeLandedWork(db, { orgId: "org", now })).toBe(4);
+		const rows = await db
+			.select({
+				id: workItems.id,
+				disposition: workItems.disposition,
+				reviewWorkItemId: workItems.reviewWorkItemId,
+			})
+			.from(workItems);
+		expect(
+			Object.fromEntries(rows.map((row) => [row.id, row.disposition])),
+		).toEqual({
+			work: "completed",
+			fix: "completed",
+			escalated: "completed",
+			held: "completed",
+			high: "accepted",
+			fresh: "accepted",
+			rerun: "accepted",
+		});
+		expect(rows.find((row) => row.id === "work")?.reviewWorkItemId).toBeNull();
+		const [held] = await db
+			.select()
+			.from(workItems)
+			.where(eq(workItems.id, "held"));
+		expect(held).toMatchObject({
+			reviewPolicy: "none",
+			handedInAttemptId: "held-landing",
+		});
+		expect(await completeLandedWork(db, { orgId: "org", now })).toBe(0);
 	});
 
 	it("respects a person's explicit none policy in an area that normally checks", async () => {

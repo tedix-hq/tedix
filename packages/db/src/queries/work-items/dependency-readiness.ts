@@ -83,6 +83,35 @@ function runRequestedAfterLanding(db: DbQueryClient) {
 	)`;
 }
 
+/** When the Attempt behind `landedResultHolds` finished, or NULL. */
+export function heldLandingFinishedAt(
+	db: DbQueryClient,
+	orgId: SQLWrapper,
+	workItemId: SQLWrapper,
+) {
+	return sql<string | null>`${latestMainLanding(
+		db,
+		orgId,
+		workItemId,
+		(unverified) =>
+			sql`CASE WHEN ${unverified} AND NOT ${runRequestedAfterLanding(db)} THEN landing.finished_at END`,
+	)}`;
+}
+
+/** Whether the latest landing on main was refuted by its own verification. */
+export function latestLandingRefuted(
+	db: DbQueryClient,
+	orgId: SQLWrapper,
+	workItemId: SQLWrapper,
+) {
+	return sql`COALESCE(${latestMainLanding(
+		db,
+		orgId,
+		workItemId,
+		() => sql`landing.outcome = 'rejected'`,
+	)}, ${booleanValue(db, false)})`;
+}
+
 function latestMainLanding(
 	db: DbQueryClient,
 	orgId: SQLWrapper,

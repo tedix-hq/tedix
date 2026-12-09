@@ -213,6 +213,14 @@ item, for example by calling the API, reading routing records or using the
 browser, and files one Fix Work Item for each real failure, linked to the
 original. The pass never reopens or holds the original Work.
 
+Low and medium risk Work whose change reached the main branch without
+completing also catches up: for example a Fix whose run failed after its
+commits landed, or Work whose check rounds ran out. Once the change has been
+on main for 12 hours, Tedix completes it at its next hourly sweep or green
+deploy, and the next "Verify live" pass looks at it. A Fix that is
+still open stays open as its own Work Item, and Work a person asked to run
+again after it landed is left for that run.
+
 The organization's runner policy sets this in its `checks` block:
 `reviewRisks` (risk levels that wait for a check, `["high", "critical"]` by
 default), `reviewKinds` (Work kinds that always wait, none by default) and
@@ -242,6 +250,8 @@ verdict:
 An organization owner or admin can always close the Work with a note instead,
 for example
 `tedix work complete <id> --note "Verified the live invoice totals myself"`.
+The same command closes landed Work that no check or approval is waiting on,
+including a landed Fix.
 
 Open Work whose change already landed on main, unconfirmed, is not handed to
 a runner again, so nobody repeats it by accident. Readiness names the landing
