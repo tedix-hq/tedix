@@ -2979,6 +2979,7 @@ export const OsBlueprintGadgetSchema = z
 	);
 
 export const OS_BLUEPRINT_SKILL_WORKFLOW_FILE = "scripts/workflow.ts";
+export const OS_BLUEPRINT_MAX_SKILL_ASSETS = 25;
 const OS_BLUEPRINT_SKILL_MAX_BYTES = 512 * 1024;
 
 /**
@@ -3045,7 +3046,7 @@ export const OsBlueprintDefinitionSchema = z
 		gadgets: z.array(OsBlueprintGadgetSchema).max(100).default([]),
 		skills: z
 			.array(OsBlueprintSkillAssetSchema)
-			.max(25)
+			.max(OS_BLUEPRINT_MAX_SKILL_ASSETS)
 			.optional()
 			.describe(
 				"Skills carried as source; instantiation records each missing one as a draft for an owner or admin to certify. Absent, not empty, when there are none, so older definitions keep their digests",

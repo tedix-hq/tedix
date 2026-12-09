@@ -4,6 +4,7 @@ import {
 } from "@tedix/api-contract/test/model-catalog";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { policyPacks } from "@tedix/db/schema/control-plane";
+import { skillEntries } from "@tedix/db/schema/cognitive";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import * as calendarAccounts from "../../services/calendar-coordinator/credentials";
 import * as namedVault from "./connections/policy-resolution";
@@ -1645,6 +1646,106 @@ describe("blueprint gallery", () => {
 			).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
 			expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
 			expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
+		});
+
+		it("saves a workspace's linked skill as source that another organization installs", async () => {
+			// org-2's skill, owned by its tedi and linked to the workspace it saves.
+			const SOURCE_TEDI_ID = "0b6f3a52-91c4-4e8e-8d1f-5a7c2e9b4d10";
+			const SOURCE_SKILL_ID = "6e0d2b7a-48f1-4c3e-9a5b-1d2c3e4f5a6b";
+			const { workspace } = await c.org2.workspaces.create({
+				name: "Community reviews",
+			});
+			await c.env.DB.exec(schemaDdl(skillEntries));
+			const db = createDbQueryClient(c.env.DB);
+			await db.insert(skillEntries).values({
+				id: SOURCE_SKILL_ID,
+				organizationId: "org-2",
+				tediId: SOURCE_TEDI_ID,
+				title: asset.title,
+				slug: asset.slug,
+				content: asset.content,
+				files: asset.files,
+				lifecycleState: "active",
+				revision: 3,
+			});
+			await db.insert(osWorkspaceResources).values({
+				id: crypto.randomUUID(),
+				organizationId: "org-2",
+				workspaceId: workspace.id,
+				providerId: "tedix",
+				connectionScope: "tenant",
+				resourceType: "skill",
+				providerResourceId: SOURCE_SKILL_ID,
+				name: asset.title,
+				createdByKind: "user",
+				createdById: "user-2",
+			});
+			mocks.getTediByIdForOrganization.mockImplementation(
+				async (_db, id, organizationId) =>
+					id === SOURCE_TEDI_ID && organizationId === "org-2"
+						? {
+								id: SOURCE_TEDI_ID,
+								slug: "reviewer",
+								name: "Reviewer",
+								displayName: null,
+								personality: null,
+							}
+						: undefined,
+			);
+
+			const saved = await c.org2.blueprints.saveWorkspace({
+				workspaceId: workspace.id,
+				name: "Community review",
+			});
+			expect(saved.revision.definition.skills).toEqual([asset]);
+			expect(saved.revision.definition.requirements?.steward).toEqual({
+				tediSlug: "reviewer",
+				template: { name: "Reviewer" },
+			});
+			const serialized = JSON.stringify(saved.revision.definition);
+			expect(serialized).not.toContain(SOURCE_SKILL_ID);
+			expect(serialized).not.toContain(SOURCE_TEDI_ID);
+			await c.org2.blueprints.publish({ blueprintId: saved.blueprint.id });
+			await c.org2.blueprints.setVisibility({
+				blueprintId: saved.blueprint.id,
+				visibility: "catalog",
+			});
+
+			// org-1 resolves and installs it from the carried source alone.
+			const admin = createRouterClient(osWorkspacesContractRouter, {
+				context: userContext({
+					env: c.env,
+					organizationId: "org-1",
+					permissions: ["settings:manage", "tedis:create", "tedis:update"],
+				}),
+			});
+			const result = await admin.blueprints.instantiateFromGallery({
+				blueprintId: saved.blueprint.id,
+				workspaceName: "Reviews",
+			});
+			expect(
+				result.preflight.decisions.map(({ kind, subject, verdict }) => [
+					kind,
+					subject,
+					verdict,
+				]),
+			).toEqual([
+				["assignment", "steward:reviewer", "allowed"],
+				["skill", "flow:community-review", "allowed"],
+			]);
+			expect(mocks.createSkillFromInput).toHaveBeenCalledWith(
+				expect.anything(),
+				"org-1",
+				expect.objectContaining({
+					slug: asset.slug,
+					content: asset.content,
+					files: asset.files,
+					tediId: STEWARD_ID,
+				}),
+			);
+			expect(result.installed?.skills).toEqual([
+				expect.objectContaining({ id: SKILL_ID, created: true }),
+			]);
 		});
 	});
 

@@ -538,6 +538,12 @@ The person instantiating needs permission to create tedis and write skills.
 Applying an upgrade to a revision that adds carried skills or a steward
 template installs them the same way, and needs the same permissions.
 
+Saving a workspace as a blueprint does this for you. Each skill linked to the
+workspace is carried as source at its current revision, and the steward gets a
+template: the steward of the blueprint the workspace came from, otherwise the
+tedi that owns every carried skill. A skill that is too large to carry, or has
+no slug, stops the save with its name.
+
 ## Observe repository changes
 
 A repository observer is advisory. Store its repository, branch, owner tedi,

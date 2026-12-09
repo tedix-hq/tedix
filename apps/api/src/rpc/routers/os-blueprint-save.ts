@@ -6,6 +6,10 @@ import {
 	parseStoredOsBlueprintDefinition,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { AppRuntimeFilesSchema } from "@tedix/api-contract/schemas/os-app-runtime";
+import {
+	isWorkspaceLinkResource,
+	isWorkspaceSkillResource,
+} from "@tedix/api-contract/schemas/os-workspace-schedules";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
 import {
 	getOsBlueprintRevision,
@@ -17,6 +21,7 @@ import {
 	listOsGadgets,
 } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaceResources } from "@tedix/db/queries/os-workspaces/resources";
+import { captureWorkspacePortableAssets } from "../../services/os-blueprint-portable-assets";
 import {
 	boundOutputEditor,
 	type OutputEditorKind,
@@ -79,7 +84,15 @@ export const saveWorkspaceBlueprint = os
 			{ kind: OutputEditorKind; title: string }
 		>();
 		const resources = [];
+		const skillIds: string[] = [];
 		for (const resource of allResources) {
+			// Skill, tedi and connection links are not resource slots. A linked
+			// skill travels as source; its tedi becomes the steward.
+			if (isWorkspaceLinkResource(resource)) {
+				if (isWorkspaceSkillResource(resource))
+					skillIds.push(resource.providerResourceId);
+				continue;
+			}
 			const editor = await boundOutputEditor(resource);
 			if (!editor) {
 				resources.push(resource);
@@ -188,13 +201,26 @@ export const saveWorkspaceBlueprint = os
 				ErrorCodes.BAD_REQUEST,
 				"Workspace exceeds the blueprint limit of 50 declared outputs",
 			);
+		const carried = await captureWorkspacePortableAssets(context.db, {
+			organizationId,
+			skillIds,
+			inheritedSteward: inherited?.steward,
+		});
+		const carriedSlugs = new Set(carried.skills.map((skill) => skill.slug));
 		const definition = OsBlueprintDefinitionSchema.parse({
 			gadgets,
+			// Absent, not empty, when there are none.
+			...(carried.skills.length ? { skills: carried.skills } : {}),
 			requirements: {
 				version: 1,
 				...inherited,
+				// A skill carried as source replaces its organization-local pin.
+				skills: (inherited?.skills ?? []).filter(
+					(skill) => !carriedSlugs.has(skill.slug),
+				),
 				resources: [...slots.values()],
 				outputs,
+				...(carried.steward ? { steward: carried.steward } : {}),
 			},
 		});
 		const creator = resolveCreator(context);
