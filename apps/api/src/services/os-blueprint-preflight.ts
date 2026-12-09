@@ -38,7 +38,11 @@ import {
 	getRuntimeProfileById,
 	getSystemDefaultRuntimeProfile,
 } from "@tedix/db/queries/control-plane/definitions";
-import { getTediById, getTediBySlug } from "@tedix/db/queries/tedis";
+import {
+	getTediById,
+	getTediByIdForOrganization,
+	getTediBySlug,
+} from "@tedix/db/queries/tedis";
 import type { ModelPolicy } from "@tedix/db/schema/control-plane";
 // The same digest projection the skill-run and blueprint-export paths use.
 import { sha256Hex } from "@tedix/worker-kit/crypto";
@@ -338,21 +342,103 @@ async function resolvePolicyDecisions(input: {
 }
 
 /**
+ * Reads a tedi the installer chose as steward and reports any problem with
+ * it. It must be an active tedi of the installing organization, and either an
+ * organization tedi or the caller's own personal tedi, so nobody makes another
+ * member's personal tedi run a workspace: the same rule as a workspace's
+ * default tedi.
+ */
+export async function resolveChosenSteward(
+	db: DbClient,
+	organizationId: string,
+	tediId: string,
+	callerUserId: string | null,
+): Promise<{
+	tedi: { id: string; slug: string } | null;
+	problem: { verdict: "missing" | "denied"; reason: string } | null;
+}> {
+	const tedi = await getTediByIdForOrganization(db, tediId, organizationId);
+	if (!tedi)
+		return {
+			tedi: null,
+			problem: {
+				verdict: "missing",
+				reason: "the chosen steward tedi does not exist in this organization",
+			},
+		};
+	const found = { id: tedi.id, slug: tedi.slug };
+	if (tedi.status !== "active")
+		return {
+			tedi: found,
+			problem: {
+				verdict: "denied",
+				reason: `chosen steward tedi ${tedi.slug} is ${tedi.status ?? "not active"}`,
+			},
+		};
+	if (tedi.scope !== "organization" && tedi.ownerUserId !== callerUserId)
+		return {
+			tedi: found,
+			problem: {
+				verdict: "denied",
+				reason: `chosen steward tedi ${tedi.slug} is another member's personal tedi; choose an organization tedi or one of your own`,
+			},
+		};
+	return { tedi: found, problem: null };
+}
+
+/**
  * The declared steward must be a live tedi in the caller's organization. A
  * missing steward with a template is created by instantiation. Without one it
  * is a configuration gap, not a definitional one: another organization
- * satisfies it by creating or renaming its own tedi.
+ * satisfies it by creating or renaming its own tedi, or by choosing one.
+ *
+ * A tedi the installer chose replaces the slug lookup. Its decision records
+ * the choice as `declaredPin`, which a later upgrade reuses so the workspace
+ * keeps the steward it was bound to.
  */
 async function resolveStewardDecision(input: {
 	db: DbClient;
 	organizationId: string;
 	requirements: OsBlueprintRequirements;
+	stewardTediId: string | null;
+	callerUserId: string | null;
 }): Promise<{
 	decision: Decision;
 	tediId: string | null;
 	willCreate: boolean;
 } | null> {
 	const steward = input.requirements.steward;
+	if (input.stewardTediId) {
+		const chosen = await resolveChosenSteward(
+			input.db,
+			input.organizationId,
+			input.stewardTediId,
+			input.callerUserId,
+		);
+		const subject = `steward:${steward?.tediSlug ?? chosen.tedi?.slug ?? input.stewardTediId}`;
+		const declaredPin = {
+			id: input.stewardTediId,
+			revision: null,
+			digest: null,
+		};
+		const resolvedPin = chosen.tedi
+			? { id: chosen.tedi.id, revision: null, digest: null }
+			: null;
+		return {
+			decision: {
+				kind: "assignment",
+				subject,
+				verdict: chosen.problem?.verdict ?? "allowed",
+				reason:
+					chosen.problem?.reason ??
+					`chosen tedi ${chosen.tedi!.slug} is active in this organization and stewards the blueprint`,
+				declaredPin,
+				resolvedPin,
+			},
+			tediId: chosen.tedi?.id ?? null,
+			willCreate: false,
+		};
+	}
 	if (!steward) return null;
 	const subject = `steward:${steward.tediSlug}`;
 	const tedi = await getTediBySlug(
@@ -378,7 +464,7 @@ async function resolveStewardDecision(input: {
 				kind: "assignment",
 				subject,
 				verdict: "missing",
-				reason: `no tedi ${steward.tediSlug} exists in this organization to steward the blueprint`,
+				reason: `no tedi ${steward.tediSlug} exists in this organization to steward the blueprint; choose one with stewardTediId`,
 			},
 			tediId: null,
 			willCreate: false,
@@ -409,6 +495,17 @@ async function resolveStewardDecision(input: {
 		tediId: tedi.id,
 		willCreate: false,
 	};
+}
+
+/** The tedi a recorded preflight's steward decision was bound to by choice, if any. */
+export function chosenStewardTediId(
+	preflight: OsBlueprintPreflight | null,
+): string | null {
+	const decision = preflight?.decisions.find(
+		(entry) =>
+			entry.kind === "assignment" && entry.subject.startsWith("steward:"),
+	);
+	return decision?.declaredPin?.id ?? null;
 }
 
 async function resolveRuntimeDecision(input: {
@@ -803,8 +900,10 @@ export interface OsBlueprintPreflightInput {
 	revisionId: string;
 	revision: number;
 	definition: OsBlueprintDefinition;
-	/** Target tedi for model/runtime compatibility; defaults to the declared steward, else that kind resolves `missing`. */
+	/** Target tedi for model/runtime compatibility; defaults to the steward, else that kind resolves `missing`. */
 	tediId?: string | null;
+	/** An existing tedi of the caller's organization to steward the instance in place of the declared slug. */
+	stewardTediId?: string | null;
 	/** User identity a user-scoped connection could belong to. */
 	ownerUserId?: string | null;
 	resourceBindings?: OsBlueprintResourceBinding[];
@@ -816,7 +915,11 @@ export async function resolveOsBlueprintPreflight(
 ): Promise<OsBlueprintPreflight> {
 	const resolvedAt = input.now ?? new Date().toISOString();
 	const declaredRequirements = input.definition.requirements;
-	if (!declaredRequirements && !input.definition.skills?.length) {
+	if (
+		!declaredRequirements &&
+		!input.definition.skills?.length &&
+		!input.stewardTediId
+	) {
 		return {
 			blueprintId: input.blueprintId,
 			revisionId: input.revisionId,
@@ -847,6 +950,8 @@ export async function resolveOsBlueprintPreflight(
 		db: input.db,
 		organizationId: input.organizationId,
 		requirements,
+		stewardTediId: input.stewardTediId ?? null,
+		callerUserId: input.ownerUserId ?? null,
 	});
 	const targetTediId = input.tediId ?? steward?.tediId ?? null;
 	const [

@@ -61,6 +61,8 @@ export interface OsBlueprintUpgradeReportInput {
 	/** The envelope stored on the workspace; null when the row carries none or it no longer parses. */
 	preflightAtInstantiation: OsBlueprintPreflight | null;
 	tediId?: string | null;
+	/** The tedi bound as steward; both preflights resolve against it. */
+	stewardTediId?: string | null;
 	ownerUserId?: string | null;
 	now?: string;
 }
@@ -244,6 +246,7 @@ export async function resolveOsBlueprintUpgradeReport(
 		organizationId: input.organizationId,
 		blueprintId: input.blueprintId,
 		tediId: input.tediId ?? null,
+		stewardTediId: input.stewardTediId ?? null,
 		ownerUserId: input.ownerUserId ?? null,
 		now: resolvedAt,
 	};

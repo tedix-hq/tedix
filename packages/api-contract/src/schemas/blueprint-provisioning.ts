@@ -183,6 +183,12 @@ export const BlueprintApplyInputSchema = z.object({
 	blueprintId: z.uuid(),
 	instanceKey: z.string().min(1).max(120),
 	tediId: z.uuid().optional(),
+	stewardTediId: z
+		.uuid()
+		.optional()
+		.describe(
+			"An existing organization tedi, or your own personal tedi, to steward this instance in place of the steward the blueprint names by slug",
+		),
 	workspaceName: z.string().trim().min(1).max(120),
 	parameters: z.record(z.string(), JsonValueSchema).default({}),
 	expectedPlanSha256: z

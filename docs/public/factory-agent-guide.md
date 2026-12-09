@@ -544,6 +544,15 @@ template: the steward of the blueprint the workspace came from, otherwise the
 tedi that owns every carried skill. A skill that is too large to carry, or has
 no slug, stops the save with its name.
 
+To use a tedi your organization already has instead, pass its ID as
+`stewardTediId` to preflight, instantiate (own or gallery blueprint) or apply.
+It must be active and either an organization tedi or your own personal tedi.
+That tedi stewards the workspace and owns the carried skill drafts, so their
+runs use its own identity, runtime profile and grants. Nothing of the
+publisher's tedi is copied, and no tedi is created, so binding needs no
+permission to create tedis. A later upgrade keeps the bound tedi unless you
+pass a different `stewardTediId`.
+
 ## Observe repository changes
 
 A repository observer is advisory. Store its repository, branch, owner tedi,

@@ -2767,6 +2767,22 @@ export type OsBlueprintStewardRequirement = z.infer<
 	typeof OsBlueprintStewardRequirementSchema
 >;
 
+/**
+ * An existing tedi of the installing organization the installer binds as the
+ * blueprint's steward, in place of the slug it declares. It must be active and
+ * an organization tedi or the caller's own personal tedi. It owns the carried
+ * skills recorded as drafts, gets the workspace's executor role, and its runs
+ * use its own identity, runtime profile and grants; nothing of the publisher's
+ * tedi is copied.
+ */
+export const OsBlueprintStewardTediIdSchema = z
+	.string()
+	.uuid()
+	.optional()
+	.describe(
+		"An existing organization tedi, or your own personal tedi, to steward this instance in place of the steward the blueprint names by slug; it owns the carried skills and runs with its own identity and grants",
+	);
+
 /** One gadget's placement on the blueprint's declared grid. */
 export const OsBlueprintLayoutPlacementSchema = z
 	.object({
@@ -3193,7 +3209,9 @@ export const OsBlueprintInstalledAssetsSchema = z.object({
 			created: z.boolean(),
 		})
 		.nullable()
-		.describe("Null when the blueprint declares no steward"),
+		.describe(
+			"The chosen, same-slug or newly created steward; null when the blueprint declares no steward and none was chosen",
+		),
 	skills: z.array(
 		z.object({
 			id: z.string().uuid(),

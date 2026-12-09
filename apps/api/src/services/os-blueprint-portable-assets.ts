@@ -1,10 +1,13 @@
 /**
  * Capture a workspace's skills as blueprint source, and install what a
- * blueprint carries as source into the instantiating
- * organization: the steward tedi from its template, and each skill asset as a
- * DRAFT owned by that steward. Nothing here activates or certifies a skill; an
- * owner or admin of the installing organization still has to certify it with
- * a certification run before anything runs it unattended.
+ * blueprint carries as source into the instantiating organization: the
+ * steward tedi (one the installer chose, else the same-slug tedi, else a new
+ * one from its template), and each skill asset as a DRAFT owned by that
+ * steward. The steward is always the installing organization's own tedi with
+ * its own identity, runtime profile and grants; nothing of the publisher's
+ * tedi is copied. Nothing here activates or certifies a skill; an owner or
+ * admin of the installing organization still has to certify it with a
+ * certification run before anything runs it unattended.
  *
  * These writes happen before the workspace batch and are not part of it: a
  * tedi needs its identity provisioned outside D1. Every step is idempotent, so
@@ -43,14 +46,34 @@ import {
 	ensureWorkspaceSkillDependencyLinks,
 	ensureWorkspaceSkillLink,
 } from "../rpc/routers/os-workspaces-shared";
-import { skillSourceDigest } from "./os-blueprint-preflight";
+import {
+	resolveChosenSteward,
+	skillSourceDigest,
+} from "./os-blueprint-preflight";
 import { ensureWorkspaceTediRole } from "./os-workspace-tedi-role";
 
 async function installSteward(
 	context: BaseContext,
 	organizationId: string,
 	definition: OsBlueprintDefinition,
+	stewardTediId: string | null,
 ): Promise<OsBlueprintInstalledAssets["stewardTedi"]> {
+	if (stewardTediId) {
+		// Preflight already refused a bad choice; re-check so a tedi archived or
+		// moved in between never stewards the instance.
+		const chosen = await resolveChosenSteward(
+			context.db,
+			organizationId,
+			stewardTediId,
+			context.authType === "user" ? (context.user?.sub ?? null) : null,
+		);
+		if (chosen.problem || !chosen.tedi)
+			throw createError(
+				ErrorCodes.UNPROCESSABLE_CONTENT,
+				`The chosen steward cannot steward this blueprint: ${chosen.problem?.reason}`,
+			);
+		return { id: chosen.tedi.id, slug: chosen.tedi.slug, created: false };
+	}
 	const steward = definition.requirements?.steward;
 	if (!steward) return null;
 	const existing = await getTediBySlug(
@@ -83,8 +106,14 @@ export async function installBlueprintPortableAssets(
 	context: BaseContext,
 	organizationId: string,
 	definition: OsBlueprintDefinition,
+	options: { stewardTediId?: string | null } = {},
 ): Promise<OsBlueprintInstalledAssets> {
-	const stewardTedi = await installSteward(context, organizationId, definition);
+	const stewardTedi = await installSteward(
+		context,
+		organizationId,
+		definition,
+		options.stewardTediId ?? null,
+	);
 	const skills: OsBlueprintInstalledAssets["skills"] = [];
 	for (const asset of definition.skills ?? []) {
 		const existing = await getSkillEntryBySlug(

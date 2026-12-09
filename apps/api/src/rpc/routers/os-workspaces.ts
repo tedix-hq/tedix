@@ -122,7 +122,10 @@ import type {
 import { canonicalDigest, canonicalJson } from "../../lib/blueprint-digest";
 import { extractMediaBytes, signMediaUrl } from "../../lib/skill-media-url";
 import { untrustedContentBaseUrl } from "../../lib/untrusted-origin";
-import { resolveOsBlueprintPreflight } from "../../services/os-blueprint-preflight";
+import {
+	chosenStewardTediId,
+	resolveOsBlueprintPreflight,
+} from "../../services/os-blueprint-preflight";
 import {
 	installBlueprintPortableAssets,
 	linkBlueprintPortableAssets,
@@ -2157,6 +2160,7 @@ async function resolveBlueprintPreflight(
 	revisionRow: OsBlueprintRevisionRow,
 	definition: OsBlueprintDefinition,
 	tediId: string | undefined,
+	stewardTediId: string | undefined,
 	resourceBindings: OsBlueprintResourceBinding[],
 ): Promise<OsBlueprintPreflight> {
 	return resolveOsBlueprintPreflight({
@@ -2168,6 +2172,7 @@ async function resolveBlueprintPreflight(
 		revision: revisionRow.revision,
 		definition,
 		tediId: tediId ?? null,
+		stewardTediId: stewardTediId ?? null,
 		ownerUserId:
 			context.authType === "user" ? (context.user?.sub ?? null) : null,
 		resourceBindings: await verifiedBlueprintResourceBindings(
@@ -2212,6 +2217,7 @@ async function materializeBlueprintWorkspace(
 	resourceBindings: OsBlueprintResourceBinding[],
 	workspaceName: string,
 	description: string | null,
+	stewardTediId: string | undefined,
 	blueprintCopy?: {
 		blueprint: OsBlueprintRow;
 		revision: OsBlueprintRevisionRow;
@@ -2232,12 +2238,14 @@ async function materializeBlueprintWorkspace(
 		}
 		declaredNames.add(declared.name);
 	}
-	// Preflight passed, so a missing steward has a template and every missing
-	// skill asset is free to record. Reused on retry; never in the D1 batch.
+	// Preflight passed, so a chosen steward may steward the instance, a
+	// missing one has a template, and every missing skill asset is free to
+	// record. Reused on retry; never in the D1 batch.
 	const installed = await installBlueprintPortableAssets(
 		context,
 		blueprint.organizationId,
 		definition,
+		{ stewardTediId },
 	);
 	const creator = resolveCreator(context);
 	const now = new Date().toISOString();
@@ -2406,6 +2414,7 @@ const blueprintsPreflight = readOs.blueprints.preflight.handler(
 				revisionRow,
 				definition,
 				input.tediId,
+				input.stewardTediId,
 				input.resourceBindings,
 			),
 		};
@@ -2440,6 +2449,7 @@ const blueprintsInstantiate = publishOs.blueprints.instantiate.handler(
 			revisionRow,
 			definition,
 			input.tediId,
+			input.stewardTediId,
 			input.resourceBindings,
 		);
 		requireInstantiablePreflight(preflight);
@@ -2453,6 +2463,7 @@ const blueprintsInstantiate = publishOs.blueprints.instantiate.handler(
 				input.resourceBindings,
 				input.workspaceName,
 				input.description ?? null,
+				input.stewardTediId,
 			);
 		} catch (error) {
 			rethrowNameConflict(
@@ -2715,6 +2726,7 @@ const blueprintsInstantiateFromGallery =
 					revision: 1,
 					definition,
 					tediId: input.tediId ?? null,
+					stewardTediId: input.stewardTediId ?? null,
 					ownerUserId:
 						context.authType === "user" ? (context.user?.sub ?? null) : null,
 					resourceBindings: await verifiedBlueprintResourceBindings(
@@ -2734,6 +2746,7 @@ const blueprintsInstantiateFromGallery =
 						input.resourceBindings,
 						input.workspaceName,
 						null,
+						input.stewardTediId,
 						{ blueprint: copyBlueprint, revision: copyRevision },
 					);
 				} catch (error) {
@@ -2906,6 +2919,7 @@ async function resolveWorkspaceUpgrade(
 		workspaceId: string;
 		candidateRevisionId?: string;
 		tediId?: string;
+		stewardTediId?: string;
 	},
 ): Promise<{
 	workspace: OsWorkspaceRow;
@@ -2915,6 +2929,7 @@ async function resolveWorkspaceUpgrade(
 	candidateRevision: OsBlueprintRevisionRow;
 	candidateDefinition: OsBlueprintDefinition;
 	report: OsBlueprintUpgradeReport;
+	stewardTediId: string | null;
 }> {
 	const workspace = await requireWorkspace(context, input.workspaceId);
 	if (
@@ -2959,6 +2974,13 @@ async function resolveWorkspaceUpgrade(
 	const candidateDefinition = parseStoredOsBlueprintDefinition(
 		candidateRevision.definition,
 	);
+	const preflightAtInstantiation = parseInstantiationPreflight(
+		workspace.instantiationPreflight,
+	);
+	// A workspace keeps the steward it was bound to unless the caller names
+	// another; a slug lookup could otherwise create or pick a different tedi.
+	const stewardTediId =
+		input.stewardTediId ?? chosenStewardTediId(preflightAtInstantiation);
 	const report = await resolveOsBlueprintUpgradeReport({
 		db: context.db,
 		env: context.env,
@@ -2975,10 +2997,9 @@ async function resolveWorkspaceUpgrade(
 			revision: candidateRevision.revision,
 			definition: candidateDefinition,
 		},
-		preflightAtInstantiation: parseInstantiationPreflight(
-			workspace.instantiationPreflight,
-		),
+		preflightAtInstantiation,
 		tediId: input.tediId ?? null,
+		stewardTediId,
 		ownerUserId:
 			context.authType === "user" ? (context.user?.sub ?? null) : null,
 	});
@@ -2990,6 +3011,7 @@ async function resolveWorkspaceUpgrade(
 		candidateRevision,
 		candidateDefinition,
 		report,
+		stewardTediId,
 	};
 }
 
@@ -3206,6 +3228,7 @@ const workspacesDecideBlueprintUpgrade =
 				context,
 				organizationId,
 				resolved.candidateDefinition,
+				{ stewardTediId: resolved.stewardTediId },
 			);
 			const decision: OsWorkspaceBlueprintDecision = {
 				version: 1,

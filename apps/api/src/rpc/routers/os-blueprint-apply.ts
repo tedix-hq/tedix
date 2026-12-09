@@ -121,6 +121,7 @@ async function prepare(
 		workspaceName: string;
 		parameters: Record<string, JsonValue>;
 		tediId?: string;
+		stewardTediId?: string;
 	},
 ) {
 	const blueprint = await requireBlueprint(context, input.blueprintId);
@@ -156,6 +157,7 @@ async function prepare(
 			revision: revision.revision,
 			definition: plan.definition,
 			tediId: input.tediId ?? null,
+			stewardTediId: input.stewardTediId ?? null,
 			ownerUserId:
 				context.authType === "user" ? (context.user?.sub ?? null) : null,
 			resourceBindings: [],
@@ -224,6 +226,7 @@ const apply = authed
 			context,
 			blueprint.organizationId,
 			plan.definition,
+			{ stewardTediId: input.stewardTediId },
 		);
 		const creator = resolveCreator(context),
 			now = new Date().toISOString();

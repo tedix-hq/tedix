@@ -63,6 +63,7 @@ import {
 	OsBlueprintResourceBindingSchema,
 	OsBlueprintInstalledAssetsSchema,
 	OsBlueprintPreflightSchema,
+	OsBlueprintStewardTediIdSchema,
 	OsBlueprintExportSchema,
 	OsBlueprintRevisionSchema,
 	OsBlueprintSchema,
@@ -801,6 +802,9 @@ export const osWorkspacesContract = oc
 								.describe(
 									"Tedi whose runtime profile model/runtime compatibility resolves against; without it a declared runtime requirement resolves `missing` on BOTH sides, never assumed satisfied",
 								),
+							stewardTediId: OsBlueprintStewardTediIdSchema.describe(
+								"A tedi to steward the workspace from now on; defaults to the tedi chosen when it was instantiated, else the steward the blueprint names by slug",
+							),
 						})
 						.strict(),
 				)
@@ -812,7 +816,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/blueprint-upgrade",
 					summary: "Apply or explicitly stay pinned on a blueprint upgrade",
 					description:
-						"Records the operator's explicit decision about a named candidate revision, backed by the same report previewBlueprintUpgrade returns (it is re-resolved here, so the recorded evidence is never stale). `stay_pinned` changes no pin and no app — it writes the decision, which is what separates a reviewed workspace from an unreviewed one. `apply` re-pins the workspace and reconciles its apps in ONE D1 batch: apps the candidate adds are created at revision 1, apps whose manifest changed get an appended revision, apps the candidate drops are archived, and the workspace keeps the revision it left as its rollback reference together with the preflight envelope recorded there. Before that batch an apply installs what the candidate carries as source, exactly as blueprints.instantiate does: a missing steward tedi is created from the steward template and each missing skill asset is recorded as a DRAFT owned by the steward; these survive a later failed batch, are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority. Every write in the batch is fenced on the pin the decision was computed against, so a concurrent apply fails CONFLICT with nothing half-written. An apply whose candidate has an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight; an apply the report marks not allowed (for example a changed factory contract) fails UNPROCESSABLE_CONTENT; staying pinned is always allowed, since a blocked candidate is exactly when an operator chooses to stay.",
+						"Records the operator's explicit decision about a named candidate revision, backed by the same report previewBlueprintUpgrade returns (it is re-resolved here, so the recorded evidence is never stale). `stay_pinned` changes no pin and no app — it writes the decision, which is what separates a reviewed workspace from an unreviewed one. `apply` re-pins the workspace and reconciles its apps in ONE D1 batch: apps the candidate adds are created at revision 1, apps whose manifest changed get an appended revision, apps the candidate drops are archived, and the workspace keeps the revision it left as its rollback reference together with the preflight envelope recorded there. Before that batch an apply installs what the candidate carries as source, exactly as blueprints.instantiate does, keeping the steward chosen at instantiation unless stewardTediId names another: a missing steward tedi is created from the steward template and each missing skill asset is recorded as a DRAFT owned by the steward; these survive a later failed batch, are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority. Every write in the batch is fenced on the pin the decision was computed against, so a concurrent apply fails CONFLICT with nothing half-written. An apply whose candidate has an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight; an apply the report marks not allowed (for example a changed factory contract) fails UNPROCESSABLE_CONTENT; staying pinned is always allowed, since a blocked candidate is exactly when an operator chooses to stay.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -837,6 +841,9 @@ export const osWorkspacesContract = oc
 							.describe(
 								"Tedi to resolve model/runtime compatibility against; required in practice whenever the candidate declares runtime requirements",
 							),
+						stewardTediId: OsBlueprintStewardTediIdSchema.describe(
+							"A tedi to steward the workspace from now on; defaults to the tedi chosen when it was instantiated, else the steward the blueprint names by slug",
+						),
 					}),
 				)
 				.output(
@@ -2803,6 +2810,7 @@ export const osWorkspacesContract = oc
 							.describe(
 								"Tedi whose runtime profile model/runtime compatibility resolves against; without it a declared runtime requirement resolves `missing`, never assumed satisfied",
 							),
+						stewardTediId: OsBlueprintStewardTediIdSchema,
 						resourceBindings: z
 							.array(OsBlueprintResourceBindingSchema)
 							.max(25)
@@ -2817,7 +2825,7 @@ export const osWorkspacesContract = oc
 					path: "/blueprints/{blueprintId}/instantiate",
 					summary: "Instantiate a Tedix OS blueprint as a workspace",
 					description:
-						"Runs the dependency preflight, then materializes the blueprint's current published revision as a new workspace with every declared app at revision 1 — one D1 batch, so a failure creates nothing. Provenance recorded on the workspace is the exact pinned revision id AND number plus the preflight envelope (skills and policy packs version in place, so that evidence is not reconstructible later); each app records the declaring revision id. Only a published blueprint instantiates (BAD_REQUEST otherwise); a taken workspace name fails CONFLICT with nothing created; an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight. Unsatisfied CONNECTIONS never block: instantiation copies no credential of any kind, so they surface as `needs_consent` on the recorded preflight for the operator to connect afterwards. Before the workspace batch it installs what the blueprint carries as source: a missing steward tedi is created from the steward template, and each missing skill asset is recorded as a DRAFT owned by the steward for an owner or admin to certify; these survive a later workspace failure and are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority.",
+						"Runs the dependency preflight, then materializes the blueprint's current published revision as a new workspace with every declared app at revision 1 — one D1 batch, so a failure creates nothing. Provenance recorded on the workspace is the exact pinned revision id AND number plus the preflight envelope (skills and policy packs version in place, so that evidence is not reconstructible later); each app records the declaring revision id. Only a published blueprint instantiates (BAD_REQUEST otherwise); a taken workspace name fails CONFLICT with nothing created; an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight. Unsatisfied CONNECTIONS never block: instantiation copies no credential of any kind, so they surface as `needs_consent` on the recorded preflight for the operator to connect afterwards. Before the workspace batch it installs what the blueprint carries as source: the steward is the tedi named by stewardTediId when given (an existing organization tedi or the caller's own, which keeps its own identity and grants), else the same-slug tedi, else one created from the steward template, and each missing skill asset is recorded as a DRAFT owned by the steward for an owner or admin to certify; these survive a later workspace failure and are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority.",
 				})
 				.input(
 					blueprintIdInput.extend({
@@ -2832,6 +2840,7 @@ export const osWorkspacesContract = oc
 							.describe(
 								"Tedi to resolve model/runtime compatibility against; required in practice whenever the revision declares runtime requirements",
 							),
+						stewardTediId: OsBlueprintStewardTediIdSchema,
 						resourceBindings: z
 							.array(OsBlueprintResourceBindingSchema)
 							.max(25)
@@ -2977,6 +2986,7 @@ export const osWorkspacesContract = oc
 							.describe(
 								"Tedi to resolve model/runtime compatibility against; without it a declared runtime requirement resolves `missing`",
 							),
+						stewardTediId: OsBlueprintStewardTediIdSchema,
 						resourceBindings: z
 							.array(OsBlueprintResourceBindingSchema)
 							.max(25)

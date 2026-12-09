@@ -793,7 +793,7 @@ describe("blueprint dependency preflight", () => {
 			verdict: "missing",
 		});
 		expect(absent.preflight.configurationReasons).toContain(
-			"no tedi cto exists in this organization to steward the blueprint",
+			"no tedi cto exists in this organization to steward the blueprint; choose one with stewardTediId",
 		);
 		expect(mocks.getTediBySlug).toHaveBeenCalledWith(
 			expect.anything(),
@@ -1746,6 +1746,158 @@ describe("blueprint gallery", () => {
 			expect(result.installed?.skills).toEqual([
 				expect.objectContaining({ id: SKILL_ID, created: true }),
 			]);
+		});
+
+		describe("a steward the installer chooses", () => {
+			const BOUND_ID = "2b7e4f10-9c3d-4e5a-8b6f-1a2c3d4e5f60";
+			const builder = () =>
+				createRouterClient(osWorkspacesContractRouter, {
+					context: userContext({
+						env: c.env,
+						organizationId: "org-1",
+						// Binding creates no tedi, so tedi-create authority is not needed.
+						permissions: ["settings:manage", "tedis:update"],
+					}),
+				});
+
+			function destinationTedi(row: Record<string, unknown>) {
+				mocks.getTediByIdForOrganization.mockImplementation(
+					async (_db, id: string, organizationId: string) =>
+						id === BOUND_ID && organizationId === "org-1"
+							? {
+									id,
+									slug: "community-scout",
+									name: "Community scout",
+									status: "active",
+									...row,
+								}
+							: undefined,
+				);
+			}
+
+			beforeEach(() => {
+				// A same-slug local tedi must not win over the installer's choice.
+				mocks.getTediBySlug.mockResolvedValue({
+					id: "5d9a1c2e-0000-4000-8000-000000000001",
+					slug: "reviewer",
+					status: "active",
+				});
+				destinationTedi({ scope: "organization", ownerUserId: null });
+			});
+
+			it("binds an existing destination tedi as steward and owner of the carried skill", async () => {
+				const sourceId = await publishCarryingBlueprint();
+
+				const result = await builder().blueprints.instantiateFromGallery({
+					blueprintId: sourceId,
+					workspaceName: "Reviews",
+					stewardTediId: BOUND_ID,
+				});
+
+				expect(result.preflight.decisions[0]).toMatchObject({
+					kind: "assignment",
+					subject: "steward:reviewer",
+					verdict: "allowed",
+					declaredPin: { id: BOUND_ID },
+					resolvedPin: { id: BOUND_ID },
+				});
+				expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
+				// The run identity is the skill's tedi: the destination's own.
+				expect(mocks.createSkillFromInput).toHaveBeenCalledWith(
+					expect.anything(),
+					"org-1",
+					expect.objectContaining({ slug: asset.slug, tediId: BOUND_ID }),
+				);
+				expect(mocks.ensureWorkspaceTediRole).toHaveBeenCalledWith(
+					expect.anything(),
+					expect.objectContaining({
+						organizationId: "org-1",
+						workspaceId: result.workspace.id,
+						tediId: BOUND_ID,
+					}),
+				);
+				expect(result.installed.stewardTedi).toEqual({
+					id: BOUND_ID,
+					slug: "community-scout",
+					created: false,
+				});
+			});
+
+			it("refuses another member's personal tedi or one outside this organization, creating nothing", async () => {
+				const sourceId = await publishCarryingBlueprint();
+				destinationTedi({ scope: "personal", ownerUserId: "user-2" });
+
+				await expect(
+					builder().blueprints.instantiateFromGallery({
+						blueprintId: sourceId,
+						workspaceName: "Reviews",
+						stewardTediId: BOUND_ID,
+					}),
+				).rejects.toMatchObject({
+					code: "UNPROCESSABLE_CONTENT",
+					message: expect.stringContaining("another member's personal tedi"),
+				});
+				await expect(
+					builder().blueprints.instantiateFromGallery({
+						blueprintId: sourceId,
+						workspaceName: "Reviews",
+						stewardTediId: "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2910",
+					}),
+				).rejects.toMatchObject({
+					code: "UNPROCESSABLE_CONTENT",
+					message: expect.stringContaining(
+						"does not exist in this organization",
+					),
+				});
+				expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
+				expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
+				expect(mocks.ensureWorkspaceTediRole).not.toHaveBeenCalled();
+			});
+
+			it("keeps the bound steward when an upgrade installs a carried skill", async () => {
+				const { blueprint } = await c.org1.blueprints.create({
+					name: "Bound reviews",
+				});
+				const requirements = {
+					version: 1 as const,
+					skills: [],
+					connections: [],
+					policies: [],
+					runtime: null,
+					layout: null,
+					outputs: [],
+					steward: { tediSlug: "reviewer", template: { name: "Reviewer" } },
+				};
+				await c.org1.blueprints.revise({
+					blueprintId: blueprint.id,
+					definition: { gadgets: [], requirements },
+				});
+				await c.org1.blueprints.publish({ blueprintId: blueprint.id });
+				const instantiated = await builder().blueprints.instantiate({
+					blueprintId: blueprint.id,
+					workspaceName: "Bound reviews",
+					stewardTediId: BOUND_ID,
+				});
+				const revised = await c.org1.blueprints.revise({
+					blueprintId: blueprint.id,
+					definition: { gadgets: [], skills: [asset], requirements },
+				});
+				await c.org1.blueprints.publish({ blueprintId: blueprint.id });
+
+				const applied = await builder().workspaces.decideBlueprintUpgrade({
+					workspaceId: instantiated.workspace.id,
+					decision: "apply",
+					candidateRevisionId: revised.revision.id,
+				});
+
+				expect(applied.installed?.stewardTedi?.id).toBe(BOUND_ID);
+				expect(mocks.createTediForBlueprintSteward).not.toHaveBeenCalled();
+				expect(mocks.createSkillFromInput).toHaveBeenCalledWith(
+					expect.anything(),
+					"org-1",
+					expect.objectContaining({ tediId: BOUND_ID }),
+				);
+			});
 		});
 	});
 
