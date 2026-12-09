@@ -1,6 +1,7 @@
 import type { DispatcherHealthReport } from "@tedix/api-contract/schemas/dispatcher-health";
 import { describe, expect, it } from "vite-plus/test";
 import {
+	computerAgentRows,
 	formatSkipDetail,
 	groupRunnerProblems,
 	groupRunnersByMachine,
@@ -603,4 +604,26 @@ describe("runnerQuotaSummary", () => {
 			],
 		});
 	});
+});
+
+it("keeps a running Codex session on a fresh idle host report", () => {
+	const host = makeReport({ executor: "thread-host", lane: "lane-host" });
+	const group = groupRunnersByMachine([host], NOW).active[0]!;
+	const running = [
+		{
+			attempt: {
+				id: "attempt-1",
+				runtimeState: "running",
+				startedAt: "2026-11-28T16:30:00.000Z",
+				expiresAt: "2026-11-28T17:30:00.000Z",
+				metadata: {
+					machineName: "Dev MacBook",
+					routing: { executor: "thread-host", modelProvider: "codex" },
+				},
+			},
+			workItem: { id: "work-1", title: "Fix it" },
+		},
+	] as unknown as WorkAttemptProjection[];
+	const rows = computerAgentRows(group, running, NOW);
+	expect(rows.map((row) => row.kind)).toEqual(["session"]);
 });

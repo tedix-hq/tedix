@@ -1331,10 +1331,12 @@ export function computerAgentRows(
 	running: readonly WorkAttemptProjection[],
 	now: number,
 ): ComputerAgentRow[] {
+	// Any reporting host can carry a session: a fresh idle report may not
+	// have caught up with an Attempt that already started on this computer.
 	const hosts = group.runners.filter(
 		(lane) =>
 			HOSTING_EXECUTORS.has(lane.executor) &&
-			runnerStatus(lane, now).kind === "busy",
+			["busy", "idle", "needs_you"].includes(runnerStatus(lane, now).kind),
 	);
 	const labels = new Map(
 		group.runners.flatMap((lane) =>
@@ -1372,6 +1374,9 @@ export function computerAgentRows(
 		(lane) => !lane.duty?.activity?.hostedSessions,
 	);
 	const unplaced: HostedSession[] = [];
+	// Sessions the host report does not count yet; they never reduce its
+	// unlisted-task count, so a later report that counts them is not doubled.
+	const uncounted = new Set<HostedSession>();
 	for (const { attempt, workItem } of live) {
 		if (reportedWork.has(workItem.id)) continue;
 		const source = sessionProvider(attempt);
@@ -1391,6 +1396,14 @@ export function computerAgentRows(
 		);
 		if (host) owned.get(host)!.push(session);
 		else if (legacyHosts.length > 0) unplaced.push(session);
+		else {
+			const fallback =
+				hosts.find((lane) => lane.executor === source.executor) ?? hosts[0];
+			if (fallback) {
+				uncounted.add(session);
+				owned.get(fallback)!.push(session);
+			}
+		}
 	}
 	// Older reports list at most three task IDs and no sessions, so an
 	// unlisted session may belong to any of them. It still runs on this
@@ -1400,6 +1413,11 @@ export function computerAgentRows(
 		const room =
 			laneTaskCount(lane) - (lane.duty?.activity?.current.length ?? 0);
 		if (room > 0) owned.get(lane)!.push(...unplaced.splice(0, room));
+	}
+	// A report that has not caught up with a session cannot count it either.
+	if (unplaced.length > 0) {
+		for (const session of unplaced) uncounted.add(session);
+		owned.get(legacyHosts[0]!)!.push(...unplaced);
 	}
 
 	type Entry =
@@ -1431,8 +1449,11 @@ export function computerAgentRows(
 			continue;
 		}
 		pushSessions(own);
-		const count = laneTaskCount(lane) - own.length;
-		if (count > 0) {
+		const count =
+			laneTaskCount(lane) - own.filter((s) => !uncounted.has(s)).length;
+		if (own.length === 0 && count <= 0) {
+			entries.push({ kind: "lane", lane, base });
+		} else if (count > 0) {
 			const shown = new Set(own.map((session) => session.workItem.id));
 			entries.push({
 				kind: "lane",
