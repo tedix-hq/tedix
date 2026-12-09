@@ -544,7 +544,7 @@ function UsageMetrics({
 									<th scope="row" className="py-2 text-left font-medium">
 										<button
 											type="button"
-											className="cursor-pointer break-all text-left hover:underline"
+											className="min-h-11 cursor-pointer break-all text-left hover:underline"
 											onClick={(event) => {
 												event.stopPropagation();
 												setDetail({ model: row.model });

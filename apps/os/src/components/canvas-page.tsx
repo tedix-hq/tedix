@@ -1110,8 +1110,9 @@ export function CanvasPage({
 		[],
 	);
 
-	// The workspace screen has no OS shell around it, so it opens the command
-	// palette itself.
+	// The workspace opens its own command palette, with workspace commands and
+	// Focus-mode focus restore. It listens on document so it runs before the
+	// OS shell's window listener, which skips events already handled here.
 	const [paletteOpen, setPaletteOpen] = useState(false);
 	const [renamingItemKey, setRenamingItemKey] = useState<string | null>(null);
 	const stageContentRef = useRef<HTMLDivElement>(null);
@@ -1139,8 +1140,8 @@ export function CanvasPage({
 				});
 			}
 		};
-		window.addEventListener("keydown", togglePalette);
-		return () => window.removeEventListener("keydown", togglePalette);
+		document.addEventListener("keydown", togglePalette);
+		return () => document.removeEventListener("keydown", togglePalette);
 	}, []);
 
 	useEffect(() => {

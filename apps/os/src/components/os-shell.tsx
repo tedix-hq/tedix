@@ -33,6 +33,7 @@ import { Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import {
 	lazy,
 	type ReactNode,
+	type RefObject,
 	Suspense,
 	useCallback,
 	useEffect,
@@ -144,6 +145,25 @@ function CloseMobileNavigationOnNavigate() {
 		previousHref.current = href;
 	}, [href, isMobile, setOpenMobile]);
 
+	return null;
+}
+
+/**
+ * Remembers the last page outside Settings for "Back to Tedix". It reads the
+ * full URL on its own so a search change (opening a file in a workspace) does
+ * not re-render the whole shell.
+ */
+function RememberOsPage({
+	page,
+	settingsOpen,
+}: {
+	page: RefObject<string | undefined>;
+	settingsOpen: boolean;
+}) {
+	const href = useRouterState({ select: (state) => state.location.href });
+	useEffect(() => {
+		if (!settingsOpen) page.current = href;
+	}, [href, page, settingsOpen]);
 	return null;
 }
 
@@ -447,12 +467,8 @@ export function OsShell({
 	const pathname = useRouterState({
 		select: (state) => state.location.pathname,
 	});
-	const href = useRouterState({ select: (state) => state.location.href });
 	const settingsOpen = isOsSettingsPath(pathname);
 	const previousOsPage = useRef<string | undefined>(undefined);
-	useEffect(() => {
-		if (!settingsOpen) previousOsPage.current = href;
-	}, [href, settingsOpen]);
 	const identity = useOsIdentity();
 	// Also the app-wide hydration point for durable preferences: mounting this
 	// applies the stored theme/density/motion/contrast/locale to every surface,
@@ -475,7 +491,10 @@ export function OsShell({
 	const compactNavigation = workspaceWorkbench && !wideWorkspace;
 
 	useEffect(() => {
+		// A workspace opens its own palette (with workspace commands) from a
+		// document listener, which runs first and marks the event handled.
 		const handleShortcut = (event: KeyboardEvent) => {
+			if (event.defaultPrevented) return;
 			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
 				event.preventDefault();
 				setPaletteOpen((open) => !open);
@@ -523,6 +542,10 @@ export function OsShell({
 								Skip to main content
 							</a>
 							<CloseMobileNavigationOnNavigate />
+							<RememberOsPage
+								page={previousOsPage}
+								settingsOpen={settingsOpen}
+							/>
 							{showNavigation ? <SidebarKeyboardShortcut /> : null}
 							{showNavigation ? (
 								<OsSidebar

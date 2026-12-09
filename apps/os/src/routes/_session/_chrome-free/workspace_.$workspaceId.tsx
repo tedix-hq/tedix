@@ -77,7 +77,13 @@ export const Route = createFileRoute(
 	pendingComponent: CanvasPending,
 });
 
+// The shell stays outside the search-reading content, so opening a file (a
+// search change) re-renders the workspace and not the whole OS shell.
 function WorkspaceRoute() {
+	return <OsShell workspaceContent={<WorkspaceContent />} />;
+}
+
+function WorkspaceContent() {
 	const { workspaceId } = Route.useParams();
 	const { data } = useQuery(workspaceDetailQueryOptions(workspaceId));
 	useDocumentTitle(data?.workspace.name ?? "Workspace");
@@ -103,65 +109,61 @@ function WorkspaceRoute() {
 			}),
 		});
 	return (
-		<OsShell
-			workspaceContent={
-				<WorkspaceAccessBoundary workspaceId={workspaceId}>
-					{phoneChat ? (
-						<PhoneWorkspaceChat
-							conversationId={search.conversation ?? null}
-							onConversationChange={updateConversation}
-							onOpenAgents={() =>
-								void navigate({
-									search: (previous) => ({ ...previous, pane: "agents" }),
-								})
-							}
-							onOpenFiles={() =>
-								void navigate({
-									search: (previous) => ({ ...previous, pane: "files" }),
-								})
-							}
-							onOpenWorkspace={() =>
-								void navigate({
-									search: (previous) => ({
-										...previous,
-										pane: "resources",
-									}),
-								})
-							}
-							workspaceId={workspaceId}
-						/>
-					) : (
+		<WorkspaceAccessBoundary workspaceId={workspaceId}>
+			{phoneChat ? (
+				<PhoneWorkspaceChat
+					conversationId={search.conversation ?? null}
+					onConversationChange={updateConversation}
+					onOpenAgents={() =>
+						void navigate({
+							search: (previous) => ({ ...previous, pane: "agents" }),
+						})
+					}
+					onOpenFiles={() =>
+						void navigate({
+							search: (previous) => ({ ...previous, pane: "files" }),
+						})
+					}
+					onOpenWorkspace={() =>
+						void navigate({
+							search: (previous) => ({
+								...previous,
+								pane: "resources",
+							}),
+						})
+					}
+					workspaceId={workspaceId}
+				/>
+			) : (
+				<Suspense fallback={<CanvasPending embedded />}>
+					<CanvasPage workspaceId={workspaceId} />
+				</Suspense>
+			)}
+			<Dialog
+				open={screenshot !== null}
+				onOpenChange={(open) => {
+					if (!open)
+						void navigate({
+							replace: true,
+							search: (previous) => ({ ...previous, chatFile: undefined }),
+						});
+				}}
+			>
+				<DialogContent size="xl">
+					<DialogHeader>
+						<DialogTitle>Screenshot</DialogTitle>
+					</DialogHeader>
+					{screenshot && (
 						<Suspense fallback={<CanvasPending embedded />}>
-							<CanvasPage workspaceId={workspaceId} />
+							<WorkspaceFilePreview
+								workspaceId={workspaceId}
+								resourceId={screenshot.resourceId}
+								chat={screenshot.chat}
+							/>
 						</Suspense>
 					)}
-					<Dialog
-						open={screenshot !== null}
-						onOpenChange={(open) => {
-							if (!open)
-								void navigate({
-									replace: true,
-									search: (previous) => ({ ...previous, chatFile: undefined }),
-								});
-						}}
-					>
-						<DialogContent size="xl">
-							<DialogHeader>
-								<DialogTitle>Screenshot</DialogTitle>
-							</DialogHeader>
-							{screenshot && (
-								<Suspense fallback={<CanvasPending embedded />}>
-									<WorkspaceFilePreview
-										workspaceId={workspaceId}
-										resourceId={screenshot.resourceId}
-										chat={screenshot.chat}
-									/>
-								</Suspense>
-							)}
-						</DialogContent>
-					</Dialog>
-				</WorkspaceAccessBoundary>
-			}
-		/>
+				</DialogContent>
+			</Dialog>
+		</WorkspaceAccessBoundary>
 	);
 }

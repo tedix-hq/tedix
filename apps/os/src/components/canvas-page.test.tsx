@@ -4152,7 +4152,7 @@ describe("CanvasPage item pane", () => {
 		// and restores focus to a visible Focus-mode control instead of document.body.
 		document.body.focus();
 		act(() => {
-			window.dispatchEvent(
+			document.body.dispatchEvent(
 				new KeyboardEvent("keydown", {
 					key: "k",
 					metaKey: true,
