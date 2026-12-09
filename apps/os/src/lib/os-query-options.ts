@@ -6,7 +6,7 @@ import {
 	repositoryInspectionRetryDelay,
 	retryRepositoryInspection,
 } from "@/lib/work-refresh";
-import { createOsInspectionApi, osApi } from "@/lib/api";
+import { createOsInspectionApi, osApi, osWorkListReadApi } from "@/lib/api";
 import { readWorkRunSteps, WORK_RUN_STEP_PAGE } from "@/lib/work-run-steps";
 import {
 	loadAppRuntimeCode,
@@ -775,7 +775,14 @@ export const workItemListQueryOptions = (
 	input: ClientInput<typeof osApi.workItems.list>,
 ) => osQuery.workItems.list.queryOptions({ input });
 
-/** All work: 100 newest items per page under the same server-side filters. */
+// Created on first use, so tests that stub `@/lib/api` need not supply it.
+let workListRead: typeof osQuery | undefined;
+const workListReadQuery = () =>
+	(workListRead ??= createTanstackQueryUtils(osWorkListReadApi));
+
+/** All work: 100 newest items per page under the same server-side filters.
+ * Same cache keys as `osQuery.workItems.list`, with the longer Work list
+ * timeout so a readiness first page is not cut off and retried. */
 export const workItemPagesQueryOptions = (
 	filters: Pick<
 		ClientInput<typeof osApi.workItems.list>,
@@ -787,7 +794,7 @@ export const workItemPagesQueryOptions = (
 		| "includeReadiness"
 	>,
 ) =>
-	osQuery.workItems.list.infiniteOptions({
+	workListReadQuery().workItems.list.infiniteOptions({
 		input: (offset: number) => ({
 			...filters,
 			includeDelivery: true,

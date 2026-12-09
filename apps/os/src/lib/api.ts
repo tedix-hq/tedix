@@ -51,6 +51,10 @@ export const OS_CHAT_MUTATION_TIMEOUT_MS = 45_000;
 /** Run-event reads may include a 10s server long-poll plus connection and
  * serialization overhead. Keep that protocol wait distinct from ordinary UI reads. */
 export const OS_CHAT_READ_TIMEOUT_MS = 30_000;
+/** The first page of a Work list with readiness first checks readiness for
+ * up to 500 accepted Work Items. That can pass 15s in a large organization,
+ * and an agent's read adds its gateway calls on top. */
+export const OS_WORK_LIST_READ_TIMEOUT_MS = 30_000;
 /** Direct MCP reads perform connection verification, live tool discovery, and
  * one bounded provider call in sequence. Keep their transport alive long
  * enough for the API to return its durable success or typed failure receipt. */
@@ -134,6 +138,14 @@ export const osChatReadApi: RouterContractClient<ApiContract> =
 		credentials: "include",
 		bookmarkSession: osBookmarkSession,
 		timeoutMs: OS_CHAT_READ_TIMEOUT_MS,
+		getHeaders: osProductHeaders,
+	});
+
+export const osWorkListReadApi: RouterContractClient<ApiContract> =
+	getApiClient<ApiContract>(OS_API_URL, {
+		credentials: "include",
+		bookmarkSession: osBookmarkSession,
+		timeoutMs: OS_WORK_LIST_READ_TIMEOUT_MS,
 		getHeaders: osProductHeaders,
 	});
 
