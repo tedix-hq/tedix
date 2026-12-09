@@ -1181,7 +1181,8 @@ Omit `--service` to include other Workers in a trace. `--trace` matches
 Cloudflare `$metadata.traceId`, which differs from application trace IDs.
 
 `--gateway` finds `mcp_grant_timing`, `resolveSessionAuth`,
-`recordVerifiedMcpExecution`, `recordPolicyToolApproval`, and `/audit/createEvent`.
+`recordVerifiedMcpExecution`, `recordPolicyToolApproval`, `/audit/createEvent`,
+and `/audit/createTelemetryBatch`.
 Grant rows carry `total_ms` and stage laps. For a Connect consent lookup check,
 use an existing authorized multi-organization grant and send a read-only request
 with the gateway alias selected explicitly. Find its `mcp_grant_timing` row by
