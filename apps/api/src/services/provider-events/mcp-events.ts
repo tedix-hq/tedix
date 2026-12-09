@@ -432,6 +432,32 @@ export type McpEventPollResult = Record<McpEventIngestOutcome, number> & {
 };
 
 /**
+ * The upstream's current position, taken when a poll subscription is created.
+ * SEP-3415 reads a null cursor as "from now", so without this an event between
+ * registration and the first maintenance tick would never be delivered. Events
+ * returned here predate the subscription and are not ingested.
+ */
+export async function initializeMcpEventsPollCursor(
+	context: BaseContext,
+	row: Subscription,
+	token: string,
+): Promise<string | null> {
+	const result = await callUpstream(
+		await resolveMcpEventsUpstream(context, row, token),
+		"events/poll",
+		{
+			name: row.resourceKey,
+			arguments: row.eventArguments ?? {},
+			cursor: null,
+			maxEvents: 1,
+		},
+	);
+	return typeof result.cursor === "string" && result.cursor.length <= 4096
+		? result.cursor
+		: null;
+}
+
+/**
  * SEP-3415 events/poll from the stored cursor. A resumed poll carries
  * maxAgeMs so the upstream starts no earlier than now - maxAgeMs; events older
  * than that floor are skipped here too, in case the upstream ignores it. The

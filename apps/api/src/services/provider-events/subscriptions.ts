@@ -200,6 +200,14 @@ export async function registerSubscription(
 			row.eventCursor = await initializeNativeProviderPoll(row, token);
 		} else {
 			await adapterFor(context, row).validateResource(token, row);
+			if (row.adapter === "mcp_events" && row.deliveryMode === "poll") {
+				const { initializeMcpEventsPollCursor } = await import("./mcp-events");
+				row.eventCursor = await initializeMcpEventsPollCursor(
+					context,
+					row,
+					token,
+				);
+			}
 		}
 	}
 	await createProviderEventSubscription(context.db, row);

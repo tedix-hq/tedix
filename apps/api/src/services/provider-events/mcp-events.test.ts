@@ -168,6 +168,7 @@ vi.mock("../../rpc/routers/kernel/runtime-shared", () => ({
 import {
 	ingestProviderEvent,
 	mcpEventsAdapter,
+	initializeMcpEventsPollCursor,
 	pollMcpEvents,
 	receiveMcpEventWebhook,
 	resolveMcpEventsUpstream,
@@ -299,6 +300,23 @@ describe("mcp_events subscription registration", () => {
 });
 
 describe("mcp_events poll → wake", () => {
+	it("starts a new poll subscription at the upstream's current cursor without delivering older events", async () => {
+		mocks.request.mockResolvedValueOnce({
+			events: [event("evt-before-subscribe")],
+			cursor: "cursor-now",
+		});
+		expect(await initializeMcpEventsPollCursor(context, row, "token")).toBe(
+			"cursor-now",
+		);
+		expect(mocks.request).toHaveBeenCalledWith(
+			expect.anything(),
+			"events/poll",
+			expect.objectContaining({ cursor: null }),
+			expect.anything(),
+		);
+		expect(mocks.emit).not.toHaveBeenCalled();
+		expect(mocks.updateSubscription).not.toHaveBeenCalled();
+	});
 	it("passes the maintenance lease to cursor and rate-limit notice writes", async () => {
 		state.wakes.set(SUB, row.maxWakesPerHour!);
 		mocks.request.mockResolvedValueOnce({
