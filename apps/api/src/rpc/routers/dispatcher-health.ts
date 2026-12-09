@@ -253,8 +253,9 @@ const getProviderKeySpend = os.getProviderKeySpend
 			context.db,
 			organizationId,
 		);
-		// A Bedrock key's AWS account and an Azure key's resource attribute its
-		// calls; Anthropic and OpenAI calls run only on the organization's key.
+		// A Bedrock key's AWS account, an Azure key's resource and a Workers AI
+		// key's Cloudflare account attribute its calls; Anthropic and OpenAI calls
+		// run only on the organization's key.
 		type Keyed = {
 			providerId: string;
 			provider:
@@ -262,14 +263,18 @@ const getProviderKeySpend = os.getProviderKeySpend
 				| "azure-openai"
 				| "anthropic"
 				| "openai"
-				| "tenant";
+				| "tenant"
+				| "workers-ai";
 			providerResource: string | null;
 			gatewayProviderId?: string;
 		};
 		const keyed = Object.entries(providers).flatMap(
 			([providerId, provider]): Keyed[] => {
 				const key = provider.kind === "api_key" ? provider.apiKey : undefined;
-				if (key?.vendor === "aws-bedrock" && key.accountId)
+				if (
+					(key?.vendor === "aws-bedrock" || key?.vendor === "workers-ai") &&
+					key.accountId
+				)
 					return [
 						{
 							providerId,

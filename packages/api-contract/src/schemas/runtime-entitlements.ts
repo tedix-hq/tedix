@@ -262,7 +262,7 @@ export const AuthorizeRuntimeInferenceResponseSchema = z
 					aws
 						? ["aws-bedrock"]
 						: decision.providerKeyId
-							? ["azure-openai", "anthropic", "openai", "tenant"]
+							? ["azure-openai", "anthropic", "openai", "tenant", "workers-ai"]
 							: ["azure-openai", "tenant"]
 				).includes(decision.providerExecution.provider))
 		)
@@ -339,6 +339,23 @@ export const AuthorizeWorkspaceInferenceInputSchema = z.strictObject({
 });
 export type AuthorizeWorkspaceInferenceInput = z.infer<
 	typeof AuthorizeWorkspaceInferenceInputSchema
+>;
+
+/**
+ * Usage of one call an organization's own Workers AI key paid. The call goes
+ * to Cloudflare directly, so no gateway log prices it: the sending Worker
+ * reports the tokens the response carried.
+ */
+export const RecordProviderKeyUsageInputSchema = z.strictObject({
+	organizationId: z.string().min(1),
+	executionId: z.uuid(),
+	inputTokens: z.number().int().nonnegative().max(100_000_000),
+	outputTokens: z.number().int().nonnegative().max(100_000_000),
+	cachedInputTokens: z.number().int().nonnegative().max(100_000_000).optional(),
+	callDurationMs: z.number().int().nonnegative().optional(),
+});
+export type RecordProviderKeyUsageInput = z.infer<
+	typeof RecordProviderKeyUsageInputSchema
 >;
 
 /** Return a reservation whose provider call was never sent or was refused. */

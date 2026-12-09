@@ -1154,14 +1154,14 @@ const KEY_CHAT_PROVIDERS: Partial<Record<ApiKeyVendor, ModelProviderId[]>> = {
 	"azure-openai": ["azure-openai"],
 	anthropic: ["anthropic"],
 	openai: ["openai"],
+	"workers-ai": ["workers-ai"],
 };
 
 /**
  * Save an organization's own key for a vendor as its provider (one per
  * vendor), keeping its models and spend limit when the key is replaced.
- * Bedrock, Azure OpenAI, Anthropic and OpenAI keys serve chat's models of
- * that vendor; a Workers AI key is kept for coding until chat can route
- * through it.
+ * Bedrock, Azure OpenAI, Anthropic, OpenAI and Workers AI keys serve chat's
+ * models of that vendor.
  */
 export function setProviderKey(
 	policy: OrganizationRunnerPolicy,

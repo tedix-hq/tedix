@@ -31,6 +31,7 @@ import type {
 import type { ProviderBeforeDispatch } from "@tedix/workers-ai/gateway-transport";
 import {
 	authorizeInferenceEntitlement,
+	recordProviderKeyUsage,
 	type BillingReservationEnv,
 } from "./billing-reservation-client";
 import { type AigMetadata, aigMetadataRecord } from "./llm";
@@ -65,6 +66,23 @@ export function workersAiClient(
 ): WorkersAiClient {
 	return {
 		env,
+		recordOwnKeyUsage: async ({
+			organizationId,
+			executionId,
+			usage,
+			callDurationMs,
+		}) => {
+			await recordProviderKeyUsage(env, {
+				organizationId,
+				executionId,
+				inputTokens: usage.promptTokens ?? 0,
+				outputTokens: usage.completionTokens ?? 0,
+				...(usage.cachedInputTokens !== undefined
+					? { cachedInputTokens: usage.cachedInputTokens }
+					: {}),
+				callDurationMs,
+			});
+		},
 		authorize: async (input) => {
 			const requestGuard = requestInferenceOriginGuard(beforeDispatch);
 			const reserved = await authorizeInferenceEntitlement(env, {
@@ -76,9 +94,26 @@ export function workersAiClient(
 				beforeDispatch: requestGuard,
 				signal: input.signal,
 			});
+			const organizationId = reserved.attribution.orgId;
+			const ownKey =
+				Boolean(organizationId) &&
+				reserved.restricted &&
+				Boolean(reserved.receipt.providerKeyId) &&
+				reserved.execution.provider === "workers-ai" &&
+				reserved.execution.transportKind === "direct-https";
 			return {
 				attribution: aigMetadataRecord(reserved.attribution) ?? undefined,
 				beforeDispatch: reserved.beforeDispatch,
+				...(ownKey
+					? {
+							ownKey: {
+								organizationId: organizationId!,
+								execution: reserved.execution,
+								executionId: reserved.receipt.executionId,
+								applyCredential: reserved.applyProviderCredential,
+							},
+						}
+					: {}),
 			};
 		},
 	};

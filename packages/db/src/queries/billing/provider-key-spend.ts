@@ -7,11 +7,17 @@ import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 type ProviderKeySpendParams = {
 	organizationId: string;
 	/** Provider identity of the executions the key paid for. */
-	provider: "aws-bedrock" | "azure-openai" | "anthropic" | "openai" | "tenant";
+	provider:
+		| "aws-bedrock"
+		| "azure-openai"
+		| "anthropic"
+		| "openai"
+		| "tenant"
+		| "workers-ai";
 	/**
-	 * The AWS account or Azure resource the key belongs to, as recorded on each
-	 * execution; null for Anthropic, OpenAI and gateway calls, whose executions
-	 * record none.
+	 * The AWS account, Azure resource or Cloudflare account the key belongs to,
+	 * as recorded on each execution; null for Anthropic, OpenAI and gateway
+	 * calls, whose executions record none.
 	 */
 	providerResource: string | null;
 	/**
@@ -28,7 +34,8 @@ type ProviderKeySpendParams = {
  * time: the priced call costs of executions the organization paid itself
  * (external settlement) on that provider account. Calls land here when cost
  * ingestion reads their AI Gateway log, about every 15 minutes; calls to the
- * organization's own gateway land when the sender records their usage.
+ * organization's own gateway and a Workers AI key's calls land when the
+ * sending Worker reports their usage.
  */
 export async function sumProviderKeySpend(
 	db: DbClient,

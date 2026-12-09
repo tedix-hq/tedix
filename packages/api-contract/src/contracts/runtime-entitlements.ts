@@ -9,6 +9,7 @@ import {
 	BillingSettlementModeSchema,
 	RecordGatewayUsageInputSchema,
 	RecordGatewayUsageResponseSchema,
+	RecordProviderKeyUsageInputSchema,
 	RuntimeEntitlementSchema,
 	RuntimeEntitlementStatusSchema,
 } from "../schemas/runtime-entitlements";
@@ -108,6 +109,17 @@ export const runtimeEntitlementsContract = oc
 			})
 			.input(RecordGatewayUsageInputSchema)
 			.output(RecordGatewayUsageResponseSchema),
+		recordProviderKeyUsage: oc
+			.route({
+				method: "POST",
+				path: "/record-provider-key-usage",
+				tags: ["internal"],
+				summary: "Record usage of an organization's own Workers AI key",
+				description:
+					"Service-authenticated. Prices one admitted Workers AI call that ran on the organization's own Cloudflare key and writes its cost row, which counts against the provider's monthly spend limit. Idempotent per execution.",
+			})
+			.input(RecordProviderKeyUsageInputSchema)
+			.output(z.object({ recorded: z.boolean() })),
 	});
 
 export type RuntimeEntitlementsContract = typeof runtimeEntitlementsContract;

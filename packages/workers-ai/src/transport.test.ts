@@ -14,6 +14,7 @@ import {
 	it,
 	vi,
 } from "vite-plus/test";
+import { workersAiKeyExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	callWorkersAi,
 	recoverBareJsonToolCallText,
@@ -527,6 +528,77 @@ describe("callWorkersAi over the gateway", () => {
 });
 
 // ── binding fallback ─────────────────────────────────────────────────────────
+
+describe("callWorkersAi on an organization's own Cloudflare key", () => {
+	const ownKey = {
+		organizationId: "org-1",
+		executionId: "00000000-0000-4000-8000-000000000001",
+		execution: workersAiKeyExecutionIdentity({
+			account: "orgacct123",
+			model: "@cf/openai/gpt-oss-120b",
+		}),
+		applyCredential: (headers: Headers) =>
+			headers.set("authorization", "Bearer org-token"),
+	};
+
+	it("calls the organization's account with only its token and reports usage", async () => {
+		const fetchSpy = vi.fn(async () => chatResponse("hello"));
+		globalThis.fetch = fetchSpy as unknown as typeof fetch;
+		const recordOwnKeyUsage = vi.fn(async () => {});
+		const out = await callWorkersAi(
+			{
+				env: GATEWAY_ENV,
+				authorize: async () => ({ ownKey }),
+				recordOwnKeyUsage,
+			},
+			"@cf/openai/gpt-oss-120b",
+			{ messages: [{ role: "user", content: "hi" }] },
+		);
+		expect(out.text).toBe("hello");
+		const [url, init] = fetchSpy.mock.calls[0] as unknown as [
+			string,
+			RequestInit,
+		];
+		expect(url).toBe(
+			"https://api.cloudflare.com/client/v4/accounts/orgacct123/ai/v1/chat/completions",
+		);
+		const headers = new Headers(init.headers);
+		expect(headers.get("authorization")).toBe("Bearer org-token");
+		expect([...headers.keys()].some((name) => name.startsWith("cf-aig"))).toBe(
+			false,
+		);
+		expect(init.redirect).toBe("manual");
+		expect(JSON.parse(String(init.body)).model).toBe("@cf/openai/gpt-oss-120b");
+		expect(recordOwnKeyUsage).toHaveBeenCalledWith(
+			expect.objectContaining({
+				organizationId: "org-1",
+				executionId: ownKey.executionId,
+				usage: expect.objectContaining({
+					promptTokens: 11,
+					completionTokens: 7,
+				}),
+			}),
+		);
+	});
+
+	it("keeps the reply when the usage report fails", async () => {
+		globalThis.fetch = (async () =>
+			chatResponse("still here")) as unknown as typeof fetch;
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		const out = await callWorkersAi(
+			{
+				env: GATEWAY_ENV,
+				authorize: async () => ({ ownKey }),
+				recordOwnKeyUsage: async () => {
+					throw new Error("api down");
+				},
+			},
+			"@cf/openai/gpt-oss-120b",
+			{ messages: [{ role: "user", content: "hi" }] },
+		);
+		expect(out.text).toBe("still here");
+	});
+});
 
 describe("callWorkersAi over the env.AI binding", () => {
 	it("reads the OpenAI chat shape when `response` is absent", async () => {

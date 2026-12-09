@@ -1,5 +1,6 @@
 import {
 	ProviderExecutionIdentitySchema,
+	workersAiKeyChatUrl,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 /**
@@ -76,11 +77,26 @@ export interface WorkersAiAuthorizeInput {
 	attribution?: Record<string, string>;
 }
 
+/**
+ * The organization's own Cloudflare key, handed out by admission for one call.
+ * Such a call goes to the organization's account directly (it cannot pass
+ * through Tedix's AI Gateway) and its usage is reported after it.
+ */
+export interface WorkersAiOwnKey {
+	/** The own-account execution identity admission recorded. */
+	execution: Readonly<ProviderExecutionIdentity>;
+	executionId: string;
+	organizationId: string;
+	/** Puts the organization's API token on the request. */
+	applyCredential: (headers: Headers) => void;
+}
+
 /** Private authorization belongs to one request; only attribution reaches the wire. */
 export interface WorkersAiAuthorization {
 	attribution?: Record<string, string>;
 	beforeDispatch?: ProviderBeforeDispatch;
 	signal?: AbortSignal;
+	ownKey?: WorkersAiOwnKey;
 }
 
 /** Authorize one inference before it leaves the Worker. No attribution-only return. */
@@ -119,6 +135,16 @@ export interface WorkersAiClient {
 	authorize: WorkersAiAuthorize;
 	/** Optional for non-DO clients; supplied authority is checked at every actual wire send. */
 	beforeDispatch?: ProviderBeforeDispatch;
+	/**
+	 * Reports the tokens of a call that ran on the organization's own key, so
+	 * its spend is recorded. A failure here never fails the call.
+	 */
+	recordOwnKeyUsage?: (input: {
+		organizationId: string;
+		executionId: string;
+		usage: WorkersAiTransportResult["usage"];
+		callDurationMs: number;
+	}) => Promise<void>;
 }
 
 /**
@@ -371,7 +397,13 @@ async function callViaGateway(
 			serialized,
 		);
 	}
-	const data = (await response.json()) as OpenAiChatResponse;
+	return chatCompletionResult((await response.json()) as OpenAiChatResponse);
+}
+
+/** Parse an OpenAI-shaped chat completion into the normalized result. */
+function chatCompletionResult(
+	data: OpenAiChatResponse,
+): WorkersAiTransportResult {
 	const message = data.choices?.[0]?.message;
 	const reasoning = reasoningContent(message);
 	const finishReason = data.choices?.[0]?.finish_reason;
@@ -382,6 +414,42 @@ async function callViaGateway(
 		toolCalls: openAiToolCalls(message),
 		usage: normalizedUsage(data.usage),
 	};
+}
+
+/**
+ * A call on the organization's own Cloudflare account: Cloudflare's
+ * OpenAI-compatible endpoint with the organization's API token. Only that
+ * token leaves; Tedix's gateway and Workers AI credentials never apply.
+ */
+async function callViaOwnKey(
+	ownKey: WorkersAiOwnKey,
+	modelId: string,
+	req: WorkersAiTransportRequest,
+	serialized: string,
+	beforeDispatch: ProviderBeforeDispatch,
+): Promise<WorkersAiTransportResult> {
+	const headers = new Headers({ "Content-Type": "application/json" });
+	ownKey.applyCredential(headers);
+	assertProviderDispatchReady(beforeDispatch);
+	const response = await fetch(workersAiKeyChatUrl(ownKey.execution), {
+		method: "POST",
+		headers,
+		body: serialized,
+		signal: req.signal,
+		// A redirect would carry the token elsewhere; "manual" returns it unfollowed.
+		redirect: "manual",
+	});
+	if (!response.ok) {
+		const detail = await response.text().catch(() => "");
+		throw aiGatewayHttpError(
+			`workers-ai account ${modelId}`,
+			response.status,
+			response.statusText,
+			detail,
+			serialized,
+		);
+	}
+	return chatCompletionResult((await response.json()) as OpenAiChatResponse);
 }
 
 async function callViaBinding(
@@ -716,21 +784,46 @@ export async function callWorkersAi(
 				},
 			}
 		: null;
-	const result = authorizedTransport
-		? await callViaGateway(
-				env,
-				authorizedTransport,
+	const ownKey = authorization.ownKey;
+	const startedAt = Date.now();
+	const result = ownKey
+		? await callViaOwnKey(
+				ownKey,
 				modelId,
 				authorized,
-				serialized,
-			)
-		: await callViaBinding(
-				env,
-				modelId,
-				authorized,
-				body,
+				// The account endpoint takes the gateway's OpenAI-shaped body.
+				JSON.stringify(chatBody(modelId, req, true)),
 				dispatch.beforeDispatch,
-			);
+			)
+		: authorizedTransport
+			? await callViaGateway(
+					env,
+					authorizedTransport,
+					modelId,
+					authorized,
+					serialized,
+				)
+			: await callViaBinding(
+					env,
+					modelId,
+					authorized,
+					body,
+					dispatch.beforeDispatch,
+				);
+	if (ownKey && client.recordOwnKeyUsage)
+		await client
+			.recordOwnKeyUsage({
+				organizationId: ownKey.organizationId,
+				executionId: ownKey.executionId,
+				usage: result.usage,
+				callDurationMs: Date.now() - startedAt,
+			})
+			.catch((error) => {
+				console.error("[workers-ai] own-key usage not recorded", {
+					executionId: ownKey.executionId,
+					message: error instanceof Error ? error.message : String(error),
+				});
+			});
 	const recovered = recoverInlineToolCallTokens(result);
 	return req.tools && req.tools.length > 0
 		? recoverBareJsonToolCallText(recovered)

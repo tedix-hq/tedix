@@ -15,7 +15,10 @@ import type { NewProviderExecutionAttemptRow } from "../schema/provider-executio
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { schemaDdl } from "../test/schema-ddl";
-import { providerDeploymentScope } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	providerDeploymentScope,
+	workersAiKeyExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import {
 	assertProviderExecutionMatches,
 	buildProviderExecutionInsertStatement,
@@ -471,6 +474,39 @@ it("preserves populated execution ledger and indexes through Jev migration", () 
 			.all()
 			.map((row) => row.name),
 	).toEqual(expect.arrayContaining(["uniq_provider_execution_admission"]));
+	sqlite.close();
+});
+
+it("persists a Workers AI call on an organization's own account only when it pays externally", async () => {
+	const sqlite = createMigratedSqlite();
+	const db = createDbClient(createD1Facade(sqlite));
+	const identity = workersAiKeyExecutionIdentity({
+		account: "orgacct123",
+		model: "@cf/openai/gpt-oss-120b",
+	});
+	await buildProviderExecutionInsertStatement(
+		db,
+		receipt({
+			...identity,
+			deploymentScope: providerDeploymentScope(identity),
+		}),
+	);
+	expect(
+		await findProviderExecutionAdmission(db, "org", "attempt-key"),
+	).toMatchObject(identity);
+	await expect(
+		buildProviderExecutionInsertStatement(
+			db,
+			receipt({
+				...identity,
+				id: "managed",
+				idempotencyKey: "managed-key",
+				settlementMode: "managed",
+				billingReservationId: "reservation",
+				deploymentScope: providerDeploymentScope(identity),
+			}),
+		),
+	).rejects.toThrow();
 	sqlite.close();
 });
 

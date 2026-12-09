@@ -281,6 +281,22 @@ export const ProviderExecutionIdentitySchema = z
 					message:
 						"Local OpenAI execution requires its loopback origin and model",
 				});
+		} else if (value.transportKind === "direct-https") {
+			// A Workers AI call on an organization's own Cloudflare account.
+			if (
+				!/^[A-Za-z0-9]{1,64}$/.test(value.providerResource ?? "") ||
+				value.providerOrigin !== WORKERS_AI_KEY_ORIGIN ||
+				value.deployment !== null ||
+				value.gatewayAccountId !== null ||
+				value.gatewayId !== null ||
+				value.apiKind !== "workers-ai-chat" ||
+				!value.requestModel.startsWith("@cf/")
+			)
+				ctx.addIssue({
+					code: "custom",
+					message:
+						"Workers AI key execution requires its Cloudflare account and model",
+				});
 		} else if (
 			value.providerResource !== null ||
 			value.providerOrigin !== null ||
@@ -369,6 +385,38 @@ export function vendorKeyExecutionIdentity(input: {
 	});
 }
 
+/** Cloudflare's API origin: an organization's own Workers AI key calls it directly. */
+export const WORKERS_AI_KEY_ORIGIN = "https://api.cloudflare.com";
+
+/**
+ * A Workers AI chat call on an organization's own Cloudflare account and API
+ * token. It cannot run through Tedix's AI Gateway, so it goes to Cloudflare
+ * directly and its usage is reported after the call.
+ */
+export function workersAiKeyExecutionIdentity(input: {
+	account: string;
+	model: string;
+}): ProviderExecutionIdentity {
+	return ProviderExecutionIdentitySchema.parse({
+		provider: "workers-ai",
+		requestModel: input.model,
+		gatewayAccountId: null,
+		gatewayId: null,
+		transportKind: "direct-https",
+		apiKind: "workers-ai-chat",
+		providerResource: input.account,
+		providerOrigin: WORKERS_AI_KEY_ORIGIN,
+		deployment: null,
+	});
+}
+
+/** The chat completions URL of an own-key Workers AI execution. */
+export function workersAiKeyChatUrl(
+	identity: Pick<ProviderExecutionIdentity, "providerResource">,
+): string {
+	return `${WORKERS_AI_KEY_ORIGIN}/client/v4/accounts/${identity.providerResource}/ai/v1/chat/completions`;
+}
+
 export function localModelExecutionIdentity(baseUrl: string, modelId: string) {
 	return freezeProviderExecutionIdentity({
 		provider: "local-openai",
@@ -396,6 +444,8 @@ export function providerDeploymentScope(
 			identity.providerOrigin,
 			identity.deployment,
 		]);
+	if (identity.provider === "workers-ai" && identity.providerResource)
+		return JSON.stringify(["workers-ai-key", identity.providerResource]);
 	if (identity.provider === "aws-bedrock")
 		return bedrockDeploymentScope(
 			identity.providerResource!,

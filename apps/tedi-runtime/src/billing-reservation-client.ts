@@ -285,6 +285,41 @@ export interface AuthorizedInferenceRequest {
 }
 
 /**
+ * Report the tokens of a call an organization's own Workers AI key paid, so
+ * its cost row and monthly spend limit see them. The call already ran: a
+ * failure surfaces to the caller, which logs it and keeps the reply.
+ */
+export async function recordProviderKeyUsage(
+	env: BillingReservationEnv,
+	input: {
+		organizationId: string;
+		executionId: string;
+		inputTokens: number;
+		outputTokens: number;
+		cachedInputTokens?: number;
+		callDurationMs?: number;
+	},
+): Promise<void> {
+	if (!env.API_SERVICE)
+		throw new BillingAdmissionError(
+			"billing_service_unavailable",
+			"Recording provider key usage requires the API_SERVICE billing binding",
+		);
+	await callRpc<{ recorded: boolean }>(
+		"runtimeEntitlements/recordProviderKeyUsage",
+		input,
+		{
+			apiUrl: "https://api",
+			fetch: serviceBindingFetch(env.API_SERVICE),
+			// The report is idempotent per execution.
+			retry: 1,
+			retryStatusCodes: [500, 503],
+			headers: { "X-Service-Binding": "true", "X-Tedix-Org-Id": "system" },
+		},
+	);
+}
+
+/**
  * Reserve the organization entitlement before a provider request and thread the
  * reservation id into the existing packed Gateway attribution field.
  */

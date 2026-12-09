@@ -11,6 +11,7 @@ import {
 } from "@tedix/db/queries/runtime-entitlements";
 import { resolveBillingSettlementMode } from "../../lib/billing-settlement-mode";
 import { resolveAiGatewayAdmissionPolicy } from "../../services/ai-gateway-admission-policy";
+import { recordProviderKeyUsage } from "../../services/provider-key-usage";
 import { authorizeRuntimeInference } from "../../services/runtime-entitlement-admission";
 import { withOrg } from "../org-scope";
 import { AUTHZ, type BaseContext, withAuth, withServiceAuth } from "../orpc";
@@ -86,6 +87,16 @@ const recordGatewayUsage = os.recordGatewayUsage
 		return record(context.env, input);
 	});
 
+const recordKeyUsage = os.recordProviderKeyUsage
+	.use(withServiceAuth)
+	.handler(({ context, input }) =>
+		recordProviderKeyUsage({
+			db: context.db,
+			env: context.env,
+			request: input,
+		}),
+	);
+
 const checkModelEgress = os.checkModelEgress
 	.use(withServiceAuth)
 	.handler(async ({ context, input }) => {
@@ -109,4 +120,5 @@ export const runtimeEntitlementsContractRouter = os.router({
 	getEffective,
 	authorizeInference,
 	recordGatewayUsage,
+	recordProviderKeyUsage: recordKeyUsage,
 });

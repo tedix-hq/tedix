@@ -3,6 +3,7 @@ import {
 	bedrockExecutionIdentity,
 	gatewayExecutionIdentity,
 	vendorKeyExecutionIdentity,
+	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	platformRunnerPolicy,
@@ -222,6 +223,76 @@ describe("admitProviderKey", () => {
 				deployment: "gpt-6-luna",
 				apiKind: "azure-responses",
 			},
+		});
+	});
+
+	describe("Workers AI", () => {
+		const tedixWorkersAi = {
+			provider: "workers-ai" as const,
+			requestModel: "@cf/openai/gpt-oss-120b",
+			gatewayAccountId: "gateway-account",
+			gatewayId: "llm",
+			transportKind: "gateway-https" as const,
+			apiKind: "workers-ai-chat" as const,
+			providerResource: null,
+			providerOrigin: null,
+			deployment: null,
+		};
+		const workersAiKey = (extra: Record<string, unknown> = {}) => ({
+			...platformRunnerPolicy.providers,
+			"key/workers-ai": {
+				name: "Workers AI (your key)",
+				kind: "api_key" as const,
+				enabled: true,
+				billing: "Your own key",
+				apiKey: {
+					vendor: "workers-ai" as const,
+					accountId: "orgacct123",
+					secretRef: "PROVIDER_KEY",
+				},
+				efforts: [],
+				models: {},
+				...extra,
+			},
+		});
+
+		it("moves the call to the key's Cloudflare account", async () => {
+			mocks.providers.mockResolvedValue(workersAiKey() as RunnerProviders);
+			mocks.secret.mockResolvedValue({ encryptedValue: "cf-token-0123456789" });
+			expect(await admit(tedixWorkersAi)).toEqual({
+				kind: "key",
+				providerKeyId: "key/workers-ai",
+				apiKey: "cf-token-0123456789",
+				identity: workersAiKeyExecutionIdentity({
+					account: "orgacct123",
+					model: "@cf/openai/gpt-oss-120b",
+				}),
+			});
+		});
+
+		it("leaves Auto Router calls on Tedix's account", async () => {
+			mocks.providers.mockResolvedValue(workersAiKey() as RunnerProviders);
+			expect(
+				await admit({ ...tedixWorkersAi, requestModel: "cloudflare/auto" }),
+			).toEqual({ kind: "none" });
+		});
+
+		it("refuses once the key's monthly spend reaches its limit", async () => {
+			mocks.providers.mockResolvedValue(
+				workersAiKey({ monthlySpendLimitUsd: 0.001 }) as RunnerProviders,
+			);
+			const result = await admit(tedixWorkersAi);
+			expect(result).toMatchObject({
+				kind: "denied",
+				response: { code: "provider_spend_limit_reached" },
+			});
+			expect(mocks.spend).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining({
+					provider: "workers-ai",
+					providerResource: "orgacct123",
+				}),
+			);
 		});
 	});
 });

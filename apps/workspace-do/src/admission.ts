@@ -8,12 +8,16 @@
  * provider refused, releases its hold at once.
  */
 import { encodeAiGatewayAttribution } from "@tedix/api-contract/schemas/ai-gateway-attribution";
-import type { ProviderExecutionIdentity } from "@tedix/api-contract/schemas/provider-execution";
+import {
+	workersAiKeyChatUrl,
+	type ProviderExecutionIdentity,
+} from "@tedix/api-contract/schemas/provider-execution";
 import {
 	type AuthorizeRuntimeInferenceResponse,
 	AuthorizeRuntimeInferenceResponseSchema,
 	type AuthorizeWorkspaceInferenceInput,
 	type RecordGatewayUsageInput,
+	type RecordProviderKeyUsageInput,
 	type ReleaseInferenceReservationInput,
 	type RuntimeEntitlementDenialCode,
 	runtimeInferenceDenialMessage,
@@ -33,6 +37,8 @@ export interface InferenceAdmissionPort {
 	release(input: ReleaseInferenceReservationInput): Promise<void>;
 	/** Usage of a call to the organization's own gateway, for its spend limit. */
 	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<void>;
+	/** Reports the usage of a call an organization's own Workers AI key paid. */
+	recordProviderKeyUsage?(input: RecordProviderKeyUsageInput): Promise<void>;
 }
 
 /** Who a workspace chat model call is for; the gateway caps metadata at five entries. */
@@ -73,6 +79,7 @@ interface WorkspaceApiEntrypoint {
 		input: ReleaseInferenceReservationInput,
 	): Promise<unknown>;
 	recordGatewayUsage(input: RecordGatewayUsageInput): Promise<unknown>;
+	recordProviderKeyUsage(input: RecordProviderKeyUsageInput): Promise<unknown>;
 }
 
 /** Admission over the API service binding's workspace entrypoint. */
@@ -89,6 +96,9 @@ export function apiInferenceAdmission(api: unknown): InferenceAdmissionPort {
 		},
 		async recordGatewayUsage(input) {
 			await rpc.recordGatewayUsage(input);
+		},
+		async recordProviderKeyUsage(input) {
+			await rpc.recordProviderKeyUsage(input);
 		},
 	};
 }
@@ -125,6 +135,116 @@ export function admittedGatewayMetadata(
 				? { billingReservationId: decision.reservationId }
 				: {}),
 		}),
+	});
+}
+
+interface ChatCompletionBody {
+	id?: string;
+	model?: string;
+	choices?: Array<{
+		message?: {
+			content?: string | null;
+			reasoning_content?: string | null;
+			tool_calls?: Array<{
+				id?: string;
+				function?: { name?: string; arguments?: string };
+			}>;
+		};
+		finish_reason?: string | null;
+	}>;
+	usage?: {
+		prompt_tokens?: number;
+		completion_tokens?: number;
+		prompt_tokens_details?: { cached_tokens?: number };
+	};
+}
+
+/**
+ * Send one call on the organization's own Workers AI key. It goes straight to
+ * the organization's Cloudflare account (never through Tedix's gateway), so
+ * only that token leaves, the reply is read whole and its usage is reported
+ * to be priced. The stream the chat expects is rebuilt from the reply.
+ */
+async function ownKeyWorkersAiResponse(input: {
+	admission: InferenceAdmissionPort;
+	organizationId: string;
+	executionId: string;
+	execution: ProviderExecutionIdentity;
+	apiKey: string;
+	body: string;
+	signal: AbortSignal;
+}): Promise<Response> {
+	const payload = JSON.parse(input.body) as Record<string, unknown>;
+	payload.stream = false;
+	delete payload.stream_options;
+	const startedAt = Date.now();
+	const response = await fetch(workersAiKeyChatUrl(input.execution), {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			authorization: `Bearer ${input.apiKey}`,
+		},
+		body: JSON.stringify(payload),
+		signal: input.signal,
+		redirect: "manual",
+	});
+	if (!response.ok) return response;
+	const data = (await response.json()) as ChatCompletionBody;
+	const choice = data.choices?.[0];
+	const toolCalls = (choice?.message?.tool_calls ?? []).map((tool, index) => ({
+		index,
+		id: tool.id ?? `call_${crypto.randomUUID().replaceAll("-", "")}`,
+		type: "function",
+		function: {
+			name: tool.function?.name ?? "",
+			arguments: tool.function?.arguments ?? "{}",
+		},
+	}));
+	const promptTokens = data.usage?.prompt_tokens ?? 0;
+	const completionTokens = data.usage?.completion_tokens ?? 0;
+	await input.admission
+		.recordProviderKeyUsage?.({
+			organizationId: input.organizationId,
+			executionId: input.executionId,
+			inputTokens: promptTokens,
+			outputTokens: completionTokens,
+			...(data.usage?.prompt_tokens_details?.cached_tokens !== undefined
+				? { cachedInputTokens: data.usage.prompt_tokens_details.cached_tokens }
+				: {}),
+			callDurationMs: Date.now() - startedAt,
+		})
+		.catch((error) => {
+			// The reply stands; the missing cost row is the only loss.
+			console.error("[workspace-chat] own-key usage not recorded", {
+				executionId: input.executionId,
+				message: error instanceof Error ? error.message : String(error),
+			});
+		});
+	const chunk = {
+		id: data.id ?? crypto.randomUUID(),
+		model: data.model ?? input.execution.requestModel,
+		choices: [
+			{
+				index: 0,
+				delta: {
+					role: "assistant",
+					content: choice?.message?.content ?? "",
+					reasoning_content: choice?.message?.reasoning_content,
+					...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+				},
+				finish_reason: toolCalls.length
+					? "tool_calls"
+					: (choice?.finish_reason ?? "stop"),
+			},
+		],
+		usage: {
+			prompt_tokens: promptTokens,
+			completion_tokens: completionTokens,
+			total_tokens: promptTokens + completionTokens,
+		},
+	};
+	return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+		headers: { "content-type": "text/event-stream" },
 	});
 }
 
@@ -181,6 +301,31 @@ export async function admittedProviderFetch(input: {
 						// Unreleased holds expire on their own; the reply still stands.
 					})
 			: Promise.resolve();
+
+	if (
+		decision.providerKeyId &&
+		decision.providerApiKey &&
+		decision.providerExecution?.provider === "workers-ai" &&
+		decision.providerExecution.transportKind === "direct-https"
+	) {
+		try {
+			const response = await ownKeyWorkersAiResponse({
+				admission: input.admission,
+				organizationId: input.call.organizationId,
+				executionId: decision.executionId,
+				execution: decision.providerExecution,
+				apiKey: decision.providerApiKey,
+				body,
+				signal: input.request.signal,
+			});
+			if (!response.ok) await release("provider_request_failed");
+			return response;
+		} catch (error) {
+			if (!input.request.signal.aborted)
+				await release("provider_request_not_sent");
+			throw error;
+		}
+	}
 
 	const headers = new Headers(input.request.headers);
 	// A call to the organization's own gateway carries its key and nothing of

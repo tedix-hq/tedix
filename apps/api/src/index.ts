@@ -453,6 +453,26 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
+	/** Record the usage of a workspace chat call an own Workers AI key paid. */
+	async recordProviderKeyUsage(
+		input: import("@tedix/api-contract/schemas/runtime-entitlements").RecordProviderKeyUsageInput,
+	): Promise<{ recorded: boolean }> {
+		return this.withStore(async () => {
+			const [{ RecordProviderKeyUsageInputSchema }, { coreDb }] =
+				await Promise.all([
+					import("@tedix/api-contract/schemas/runtime-entitlements"),
+					import("@tedix/db/core-store/scope"),
+				]);
+			const { recordProviderKeyUsage } =
+				await import("./services/provider-key-usage");
+			return recordProviderKeyUsage({
+				db: coreDb(this.env),
+				env: this.env,
+				request: RecordProviderKeyUsageInputSchema.parse(input),
+			});
+		});
+	}
+
 	/** Return the hold of a workspace chat call that never used it. */
 	async releaseInferenceReservation(
 		input: import("@tedix/api-contract/schemas/runtime-entitlements").ReleaseInferenceReservationInput,

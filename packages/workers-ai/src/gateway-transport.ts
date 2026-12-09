@@ -527,7 +527,7 @@ export function applyProviderApiKey(
 	headers.delete("x-api-key");
 	headers.delete("authorization");
 	if (input.provider === "anthropic") headers.set("x-api-key", input.apiKey);
-	else if (input.provider === "openai")
+	else if (input.provider === "openai" || input.provider === "workers-ai")
 		headers.set("authorization", `Bearer ${input.apiKey}`);
 	else headers.set("api-key", input.apiKey);
 	headers.set("cf-aig-collect-log", input.ownKey ? "true" : "false");

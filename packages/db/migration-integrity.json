@@ -2392,6 +2392,10 @@
 		{
 			"name": "20261209215938_vendor-key-chat-catalog/migration.sql",
 			"sha256": "163f4d74cc34d948feaa6cab345ebcf8ab214a9e3684fba88edbbbeb543ada6f"
+		},
+		{
+			"name": "20261209221610_workers-ai-key-execution/migration.sql",
+			"sha256": "a745f2afe7744685ab5c07629529a5b579c530363fb4786568782929effbc67b"
 		}
 	]
 }

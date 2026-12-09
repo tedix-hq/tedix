@@ -6,6 +6,7 @@ import {
 	readProviderExecutionIdentity,
 	ProviderExecutionIdentitySchema,
 	providerDeploymentScope,
+	workersAiKeyExecutionIdentity,
 } from "./provider-execution";
 const input = {
 	url: "https://gateway.ai.cloudflare.com/v1/account/gateway/azure-openai/resource/model/chat/completions?api-version=2025-03-01-preview",
@@ -364,4 +365,26 @@ it("refuses contradictory or noncanonical Auto snapshots and fixed routing metad
 			requestModel: "@cf/example/model",
 		}).success,
 	).toBe(false);
+});
+
+it("binds a Workers AI key call to the organization's account", () => {
+	const identity = workersAiKeyExecutionIdentity({
+		account: "orgacct123",
+		model: "@cf/openai/gpt-oss-120b",
+	});
+	expect(providerDeploymentScope(identity)).toBe(
+		JSON.stringify(["workers-ai-key", "orgacct123"]),
+	);
+	expect(() =>
+		ProviderExecutionIdentitySchema.parse({
+			...identity,
+			providerOrigin: "https://evil.test",
+		}),
+	).toThrow();
+	expect(() =>
+		workersAiKeyExecutionIdentity({
+			account: "orgacct123",
+			model: "cloudflare/auto",
+		}),
+	).toThrow();
 });

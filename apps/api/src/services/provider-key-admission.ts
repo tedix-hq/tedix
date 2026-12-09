@@ -3,6 +3,7 @@ import {
 	gatewayExecutionIdentity,
 	gatewayProviderOfRef,
 	ProviderExecutionIdentitySchema,
+	workersAiKeyExecutionIdentity,
 	type ProviderExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import type { ApiKeyVendor } from "@tedix/api-contract/schemas/runner-policy";
@@ -50,6 +51,7 @@ const KEYED_VENDORS: ReadonlySet<string> = new Set<ApiKeyVendor>([
 	"azure-openai",
 	"anthropic",
 	"openai",
+	"workers-ai",
 ]);
 
 const VENDOR_NAMES: Record<string, string> = {
@@ -68,6 +70,9 @@ const VENDOR_NAMES: Record<string, string> = {
  * - Azure OpenAI runs on the key's resource, on the deployment of the same
  *   name as the model the call asks for.
  * - Anthropic and OpenAI have no Tedix account: a call to them needs a key.
+ * - Workers AI runs on the key's Cloudflare account, called directly (it
+ *   cannot pass through Tedix's AI Gateway). Auto Router calls and models
+ *   outside `@cf/` stay on Tedix's account.
  */
 export async function admitProviderKey(input: {
 	db: DbClient;
@@ -78,6 +83,12 @@ export async function admitProviderKey(input: {
 }): Promise<ProviderKeyAdmission> {
 	const vendor = input.identity.provider;
 	if (!KEYED_VENDORS.has(vendor)) return { kind: "none" };
+	if (
+		vendor === "workers-ai" &&
+		(!input.identity.requestModel.startsWith("@cf/") ||
+			input.identity.transportKind === "direct-https")
+	)
+		return { kind: "none" };
 	const keyOnly = vendor === "anthropic" || vendor === "openai";
 	const providers = await getOrganizationProviders(
 		input.db,
@@ -94,7 +105,7 @@ export async function admitProviderKey(input: {
 	const { provider } = found;
 	const key = provider.apiKey!;
 	const resource =
-		vendor === "aws-bedrock"
+		vendor === "aws-bedrock" || vendor === "workers-ai"
 			? key.accountId
 			: vendor === "azure-openai"
 				? azureKeyResource(key.endpoint)
@@ -102,6 +113,7 @@ export async function admitProviderKey(input: {
 	if (
 		!input.masterKey ||
 		(vendor === "aws-bedrock" && (!resource || !key.region)) ||
+		(vendor === "workers-ai" && !resource) ||
 		(vendor === "azure-openai" && !resource)
 	)
 		return deny(
@@ -117,7 +129,8 @@ export async function admitProviderKey(input: {
 				| "aws-bedrock"
 				| "azure-openai"
 				| "anthropic"
-				| "openai",
+				| "openai"
+				| "workers-ai",
 			providerResource: resource ?? null,
 			since,
 		});
@@ -178,7 +191,12 @@ export async function admitProviderKey(input: {
 						providerResource: resource,
 						providerOrigin: `https://${resource}.openai.azure.com`,
 					})
-				: input.identity,
+				: vendor === "workers-ai"
+					? workersAiKeyExecutionIdentity({
+							account: resource!,
+							model: input.identity.requestModel,
+						})
+					: input.identity,
 	};
 }
 

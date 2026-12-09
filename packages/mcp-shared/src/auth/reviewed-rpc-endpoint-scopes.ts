@@ -809,6 +809,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"runtimeEntitlements/recordGatewayUsage": "platform:admin",
 	"runtimeEntitlements/get": "mcp:observe.read",
 	"runtimeEntitlements/getEffective": "mcp:observe.read",
+	"runtimeEntitlements/recordProviderKeyUsage": "platform:admin",
 	"secrets/delete": "mcp:settings.admin",
 	"secrets/get": "platform:admin",
 	"secrets/list": "mcp:settings.read",
