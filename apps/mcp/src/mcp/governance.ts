@@ -2047,8 +2047,17 @@ export async function requireDestructiveToolApproval(
 		declaredClass.riskTier === "read" &&
 		risk === "read" &&
 		annotations?.readOnlyHint === true;
+	// So only a person may declare a tool a read; standing autonomy covers
+	// ordinary tool edits, not this statement.
+	const agentDeclaresRead =
+		callerIsAgent(agent, options?.extra) &&
+		tool.config?.transport === "rpc" &&
+		(tool.config.endpoint === "appTools/create" ||
+			tool.config.endpoint === "appTools/update") &&
+		options?.args?.writeCapability === "read";
 	const humanBoundary =
 		isExternalAgentEnrollment(tool.config) ||
+		agentDeclaresRead ||
 		annotations?.destructiveHint === true ||
 		(!reviewedEffect &&
 			!certificationStart &&

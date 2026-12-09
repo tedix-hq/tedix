@@ -67,6 +67,32 @@ const notion = {
 };
 
 describe("authorized bounded writes", () => {
+	it.each([
+		[{ title: "Renamed" }, false],
+		[{ writeCapability: "read" }, true],
+	] as const)(
+		"keeps an agent's tool-class read declaration out of standing autonomy: %j",
+		async (change, asks) => {
+			const result = await requireDestructiveToolApproval(
+				context(),
+				{
+					toolId: "tedix__update_app_tool",
+					title: "Update app tool",
+					config: { transport: "rpc", endpoint: "appTools/update" },
+					meta: {
+						"com.tedix/policy": {
+							riskTier: "bounded_write",
+							blastRadius: "single_resource",
+						},
+					},
+				},
+				{ readOnlyHint: false, destructiveHint: false },
+				{ args: { appId: "app-1", toolId: "tool-1", ...change } },
+			);
+			expect(result?.isError ?? false).toBe(asks);
+		},
+	);
+
 	it("allows a reviewed bounded call despite an upstream destructive hint, but preserves higher-impact floors", async () => {
 		const candidate = {
 			descriptor: { kind: "profile" },
