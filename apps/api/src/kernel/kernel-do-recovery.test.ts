@@ -198,6 +198,38 @@ describe("durable inbox wake receipts", () => {
 		expect(wakeStorage.acknowledgeKernelWake).toHaveBeenCalledTimes(1);
 	});
 
+	it("keeps a wake pending while its direct parent stays open, then retries it alone", async () => {
+		const [open, settled] = [wake("wake-1"), wake("wake-2")];
+		const w = wakeFixture([open, settled]);
+		const finishHolding =
+			(held: string[]) => async (_: unknown, input: KernelTurnWorkInput) => {
+				const { run } = w.finish(input, "completed");
+				run.metadata = {
+					...run.metadata,
+					kernelInboxWake: { heldChildRunIds: held },
+				};
+				return { run };
+			};
+		body.mockImplementationOnce(finishHolding([open.childRunId]));
+		const { fake } = await w.activate();
+		await fake.alarm();
+		expect(startKernelTurn.mock.calls[0]?.[1].metadata).toMatchObject({
+			kernelInboxQueuedAt: { [open.childRunId]: open.queuedAt },
+		});
+		expect([...w.acked]).toEqual([settled.id]);
+
+		await fake.alarm();
+		expect(startKernelTurn).toHaveBeenCalledTimes(1);
+
+		vi.setSystemTime(Date.now() + 30_000);
+		body.mockImplementationOnce(finishHolding([]));
+		await fake.alarm();
+		expect(startKernelTurn.mock.calls[1]?.[1].metadata).toMatchObject({
+			kernelInboxRunIds: [open.childRunId],
+		});
+		expect([...w.acked].sort()).toEqual([open.id, settled.id]);
+	});
+
 	it("doubles a failing wake's cooldown across activations", async () => {
 		const w = wakeFixture();
 		body.mockImplementation(async (_, input) => w.finish(input, "failed"));

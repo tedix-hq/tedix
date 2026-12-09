@@ -369,6 +369,7 @@ export interface KernelTurnWorkDeps {
 	reconcileInboxWakeRuns?: (input: {
 		organizationId: string;
 		childRunIds: string[];
+		wake?: { queuedAtByChildRunId: Readonly<Record<string, string>> };
 	}) => Promise<{
 		runs: Array<HomeRun>;
 		freshlySettledBranches?: Array<{
@@ -387,6 +388,8 @@ export interface KernelTurnWorkDeps {
 		}>;
 		freshlySettledChildRunIds: ReadonlySet<string>;
 		canonicalDirectCompletionChildRunIds?: ReadonlySet<string>;
+		/** Children whose direct parent is still open; their wake rows stay pending. */
+		heldChildRunIds?: ReadonlySet<string>;
 	}>;
 	/**
 	 * Optional delegation-synthesis reader. The wake intercept calls this for each completed child run to get the full result

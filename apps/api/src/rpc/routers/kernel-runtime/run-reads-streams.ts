@@ -217,20 +217,8 @@ export async function readChildRunStatuses(
  *
  * Called by the inbox-wake turn body in `turn-work.ts` when
  * `runtimeMetadata.source === "kernel.inboxWakeAlarm"`. Fail-soft: errors are
- * logged and an empty array is returned so the wake turn still settles cleanly.
- */
-
-/**
- * Reconcile a set of kernel home-run rows whose CHILD run IDs are known (the
- * IDs stored in `metadata.kernelInboxRunIds` on a wake turn, which are the
- * child-run IDs that woke the alarm). Finds the PARENT rows by `childRunId IN
- * (childRunIds)`, then runs the standard on-read reconciler against current
- * child-run event evidence so their status/progress/preview reflect the
- * completed delegations.
- *
- * Called by the inbox-wake turn body in `turn-work.ts` when
- * `runtimeMetadata.source === "kernel.inboxWakeAlarm"`. Fail-soft: errors are
- * logged and an empty array is returned so the wake turn still settles cleanly.
+ * logged and an empty result is returned so the wake turn still settles
+ * cleanly; every requested child is then held so its wake row stays pending.
  */
 export type InboxWakeReconcileResult = {
 	runs: Array<HomeRun>;
@@ -262,13 +250,53 @@ export type InboxWakeReconcileResult = {
 	 * assistant message on the wake.
 	 */
 	freshlySettledChildRunIds: ReadonlySet<string>;
+	/**
+	 * Children whose direct parent row is still open after this reconcile while
+	 * the child read does not prove the child is still running. Their wake rows
+	 * must stay pending so a later wake settles the parent.
+	 */
+	heldChildRunIds: ReadonlySet<string>;
 };
+
+const LIVE_CHILD_RUN_STATUSES = new Set([
+	"queued",
+	"running",
+	"streaming",
+	"requires_approval",
+]);
+
+/** A non-terminal child read counts only with activity after its wake was queued. */
+function childRunProvenLive(
+	observed: Record<string, unknown> | undefined,
+	wakeQueuedAt: string | undefined,
+): boolean {
+	if (
+		!observed ||
+		!LIVE_CHILD_RUN_STATUSES.has(String(observed.childRunStatus))
+	)
+		return false;
+	const latestMs =
+		typeof observed.childRunLatestEventAt === "string"
+			? Date.parse(observed.childRunLatestEventAt)
+			: Number.NaN;
+	const queuedMs = wakeQueuedAt ? Date.parse(wakeQueuedAt) : Number.NaN;
+	return (
+		Number.isFinite(latestMs) &&
+		Number.isFinite(queuedMs) &&
+		latestMs > queuedMs
+	);
+}
 
 export async function reconcileInboxWakeRuns(
 	context: BaseContext,
 	input: {
 		organizationId: string;
 		childRunIds: string[];
+		/**
+		 * Set by the inbox wake: wake-row `queuedAt` per child run. Only a wake
+		 * reports held children; the sweep backstop has no wake row to keep.
+		 */
+		wake?: { queuedAtByChildRunId: Readonly<Record<string, string>> };
 	},
 ): Promise<InboxWakeReconcileResult> {
 	const empty: InboxWakeReconcileResult = {
@@ -277,6 +305,7 @@ export async function reconcileInboxWakeRuns(
 		freshlySettledBranches: [],
 		synthesisBranches: [],
 		freshlySettledChildRunIds: new Set(),
+		heldChildRunIds: new Set(),
 	};
 	if (input.childRunIds.length === 0) return empty;
 	try {
@@ -466,11 +495,44 @@ export async function reconcileInboxWakeRuns(
 				)
 				.map((r) => r.childRunId as string),
 		]);
+		// A completion wake whose direct parent is still open did not deliver.
+		// The reconcile can leave it open silently: the child ledger read was
+		// stale or unavailable, or another writer won the parent's status CAS.
+		const heldChildRunIds = new Set<string>();
+		for (const row of input.wake ? reconciledRows : []) {
+			if (
+				!row.delegatedTediId ||
+				!row.childRunId ||
+				!wantedChildIds.has(row.childRunId) ||
+				readOptionalHomePlanFromRun(row) ||
+				isTerminalHomeRunStatus(row.status as TediRunStatus)
+			)
+				continue;
+			const childKey = childRunStatusKey(row.delegatedTediId, row.childRunId);
+			const observed = childRunStatuses.get(childKey);
+			if (
+				childRunProvenLive(
+					observed,
+					input.wake?.queuedAtByChildRunId[row.childRunId],
+				)
+			)
+				continue;
+			heldChildRunIds.add(row.childRunId);
+			console.warn("[inboxWake] direct parent still open after wake", {
+				parentRunId: row.id,
+				parentStatus: row.status,
+				childRunId: row.childRunId,
+				childRunStatus: observed?.childRunStatus ?? null,
+				childRunLatestEventAt: observed?.childRunLatestEventAt ?? null,
+				childReadUnavailable: unavailableChildRunKeys.has(childKey),
+			});
+		}
 		return {
 			runs,
 			canonicalDirectCompletionChildRunIds,
 			freshlySettledBranches,
 			freshlySettledChildRunIds,
+			heldChildRunIds,
 			synthesisBranches,
 		};
 	} catch (error) {
@@ -479,7 +541,9 @@ export async function reconcileInboxWakeRuns(
 			organizationId: input.organizationId,
 			childRunIds: input.childRunIds,
 		});
-		return empty;
+		return input.wake
+			? { ...empty, heldChildRunIds: new Set(input.childRunIds) }
+			: empty;
 	}
 }
 

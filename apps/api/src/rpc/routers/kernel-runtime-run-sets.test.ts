@@ -746,6 +746,69 @@ describe("kernel runtime router: run-sets", () => {
 		).toBeGreaterThan(replyIndex);
 	});
 
+	it("holds a completion wake whose direct parent stays open until the child read proves otherwise", async () => {
+		const db = createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
+			childConversationId: "agent:main:main",
+			childRunId: input.childRunId,
+			status: "queued",
+		}));
+		await client.enqueueMessage({
+			conversationId: "home:wake-hold",
+			content: "Ask Echo for a data check",
+			delegateToTediId: "tedi-echo",
+			idempotencyKey: "home-wake-hold",
+		});
+		const childRunId = "tedi-echo:mcp:home-wake-hold_delegate_tedi-echo";
+		const parent = db.runs.find((run) => run.id === "home-wake-hold")!;
+		parent.status = "queued";
+		const wake = {
+			queuedAtByChildRunId: { [childRunId]: "2026-06-06T08:03:00.000Z" },
+		};
+		const reconcile = () =>
+			reconcileInboxWakeRuns(createContext(db), {
+				organizationId: ORG_ID,
+				childRunIds: [childRunId],
+				wake,
+			});
+		const childEvent = (createdAt: string, kind: string, payload = {}) =>
+			childRuntimeEvent({
+				createdAt,
+				id: `runtime-wake-hold-${createdAt}`,
+				kind,
+				payload,
+				runId: childRunId,
+				tediId: "tedi-echo",
+			});
+
+		// The ledger read predates the terminal event the wake row reports.
+		db.runtimeEvents.push(
+			childEvent("2026-06-06T08:02:00.000Z", "run.started"),
+		);
+		expect([...(await reconcile()).heldChildRunIds]).toEqual([childRunId]);
+		expect(parent.status).not.toBe("completed");
+
+		// Activity after the wake was queued proves the child is still running.
+		db.runtimeEvents.push(
+			childEvent("2026-06-06T08:04:00.000Z", "tool.started"),
+		);
+		expect((await reconcile()).heldChildRunIds.size).toBe(0);
+
+		db.runtimeEvents.push(
+			childEvent("2026-06-06T08:05:00.000Z", "message.completed", {
+				role: "assistant",
+				content: "Data check: totals match.",
+			}),
+			childEvent("2026-06-06T08:05:01.000Z", "run.completed", {
+				status: "completed",
+			}),
+		);
+		const settled = await reconcile();
+		expect(parent.status).toBe("completed");
+		expect(settled.heldChildRunIds.size).toBe(0);
+	});
+
 	it("keeps concurrent delegated CPO and Echo runs separated in one Home conversation", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));

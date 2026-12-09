@@ -84,6 +84,13 @@ export async function runInboxWakeIntercept(
 			? ids.filter((id): id is string => typeof id === "string")
 			: null;
 	})();
+	const wakeQueuedAtByChildRunId = Object.fromEntries(
+		Object.entries(
+			nonNullRecord(runtimeMetadata?.kernelInboxQueuedAt) ?? {},
+		).filter(
+			(entry): entry is [string, string] => typeof entry[1] === "string",
+		),
+	);
 	// A wake turn (source kernel.inboxWakeAlarm) must be fully handled here and
 	// never fall through to normal routing — even when kernelInboxRunIds is
 	// empty/absent (a stale or already-consumed wake). Otherwise the synthetic
@@ -100,9 +107,11 @@ export async function runInboxWakeIntercept(
 			synthesisBranches = [],
 			freshlySettledChildRunIds,
 			canonicalDirectCompletionChildRunIds = new Set<string>(),
+			heldChildRunIds = new Set<string>(),
 		} = await deps.reconcileInboxWakeRuns({
 			organizationId,
 			childRunIds: inboxChildRunIds ?? [],
+			wake: { queuedAtByChildRunId: wakeQueuedAtByChildRunId },
 		});
 
 		// Direct runs are delivered by the deterministic completion event on their
@@ -178,8 +187,12 @@ export async function runInboxWakeIntercept(
 				failedCount: freshFailedCount,
 				// Audit: all child run IDs that were already delivered before this wake
 				alreadyDeliveredChildRunIds: (inboxChildRunIds ?? []).filter(
-					(id) => !freshlySettledChildRunIds.has(id),
+					(id) =>
+						!freshlySettledChildRunIds.has(id) && !heldChildRunIds.has(id),
 				),
+				// The Kernel DO leaves these wake rows pending (see
+				// acknowledgeInboxWakeReceipt): their direct parent is still open.
+				heldChildRunIds: [...heldChildRunIds],
 			},
 		};
 		await transitionKernelRuntimeRunStatus(deps.db, {

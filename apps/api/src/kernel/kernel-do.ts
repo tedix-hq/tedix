@@ -111,6 +111,32 @@ function inboxWakeReceiptKey(organizationId: string, conversationId: string) {
 	return `inbox-wake-receipt:${organizationId}:${conversationId}`;
 }
 
+/**
+ * Wake rows a wake turn left pending because their direct parent stayed open,
+ * keyed by wake-row id. Each retry waits longer; after the last one the row is
+ * acknowledged and the reconcile sweep keeps owning the parent.
+ */
+type InboxWakeHolds = Record<string, { attempts: number; notBefore: number }>;
+const INBOX_WAKE_HOLD_MAX_ATTEMPTS = 8;
+const INBOX_WAKE_HOLD_MAX_DELAY_MS = 8 * 60_000;
+
+function inboxWakeHoldKey(organizationId: string, conversationId: string) {
+	return `inbox-wake-hold:${organizationId}:${conversationId}`;
+}
+
+/** Child runs a wake turn reported as held (`metadata.kernelInboxWake`). */
+function heldInboxWakeChildRunIds(metadata: unknown): string[] {
+	const wake =
+		metadata && typeof metadata === "object"
+			? (metadata as { kernelInboxWake?: { heldChildRunIds?: unknown } })
+					.kernelInboxWake
+			: undefined;
+	const ids = wake?.heldChildRunIds;
+	return Array.isArray(ids)
+		? ids.filter((id): id is string => typeof id === "string")
+		: [];
+}
+
 /** Storage key for the stranded-wake flag (persists across hibernation). */
 const INBOX_WAKE_STRANDED_KEY = "inboxWakeStranded";
 /** Storage key for the conversationId associated with a pending stranded wake. */
@@ -850,7 +876,11 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 					// Both planner paths share the alarm's durable receipt. The alarm
 					// can also recover it if the completion-to-ack handoff is lost.
 					try {
-						await this.acknowledgeInboxWakeReceipt(context, input);
+						await this.acknowledgeInboxWakeReceipt(
+							context,
+							input,
+							heldInboxWakeChildRunIds(result.run.metadata),
+						);
 					} catch (error) {
 						console.warn(
 							"[inboxWake] receipt acknowledgement failed",
@@ -901,6 +931,11 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 		});
 	}
 
+	/**
+	 * Acknowledge the receipt's wake rows, except rows for `heldChildRunIds`:
+	 * their direct parent is still open, so they stay pending and a later wake
+	 * reconciles the parent again.
+	 */
 	private async acknowledgeInboxWakeReceipt(
 		{ db }: Pick<BaseContext, "db">,
 		{
@@ -908,19 +943,62 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			conversationId,
 			runId,
 		}: Pick<KernelTurnWorkInput, "organizationId" | "conversationId" | "runId">,
+		heldChildRunIds: readonly string[] = [],
 	): Promise<void> {
 		const kv = this.ctx.storage.kv;
 		const key = inboxWakeReceiptKey(organizationId, conversationId);
 		const receipt = kv.get<InboxWakeReceipt>(key);
 		if (receipt?.runId !== runId) return;
-		const { acknowledgeKernelWake } =
+		const { acknowledgeKernelWake, listPendingKernelWakes } =
 			await import("@tedix/db/queries/kernel-do-storage");
+		const held = new Set(heldChildRunIds);
+		const heldRowIds = new Set(
+			held.size === 0
+				? []
+				: (
+						await listPendingKernelWakes(db, {
+							organizationId,
+							limit: receipt.rowIds.length,
+							receipt: { conversationId, rowIds: receipt.rowIds },
+						})
+					)
+						.filter((row) => held.has(row.childRunId))
+						.map((row) => row.id),
+		);
+		const holdKey = inboxWakeHoldKey(organizationId, conversationId);
+		const holds = { ...kv.get<InboxWakeHolds>(holdKey) };
+		const now = Date.now();
+		for (const id of receipt.rowIds) {
+			const attempts = (holds[id]?.attempts ?? 0) + 1;
+			if (!heldRowIds.has(id)) {
+				delete holds[id];
+			} else if (attempts > INBOX_WAKE_HOLD_MAX_ATTEMPTS) {
+				console.warn("[inboxWake] releasing wake whose parent stayed open", {
+					conversationId,
+					attempts: attempts - 1,
+				});
+				heldRowIds.delete(id);
+				delete holds[id];
+			} else {
+				holds[id] = {
+					attempts,
+					notBefore:
+						now +
+						Math.min(
+							INBOX_WAKE_RETRY_MS * 2 ** (attempts - 1),
+							INBOX_WAKE_HOLD_MAX_DELAY_MS,
+						),
+				};
+			}
+		}
 		await acknowledgeKernelWake(db, {
 			organizationId,
 			conversationId,
-			ids: receipt.rowIds,
-			ackedAt: new Date().toISOString(),
+			ids: receipt.rowIds.filter((id) => !heldRowIds.has(id)),
+			ackedAt: new Date(now).toISOString(),
 		});
+		if (Object.keys(holds).length > 0) kv.put(holdKey, holds);
+		else kv.delete(holdKey);
 		if (kv.get<InboxWakeReceipt>(key)?.runId === runId) kv.delete(key);
 	}
 
@@ -1270,7 +1348,11 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 						limit: 1,
 					});
 					if (completion?.payload?.status === "completed") {
-						await this.acknowledgeInboxWakeReceipt(context, identity);
+						await this.acknowledgeInboxWakeReceipt(
+							context,
+							identity,
+							heldInboxWakeChildRunIds(run.metadata),
+						);
 						return;
 					}
 				}
@@ -1312,6 +1394,15 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 				}
 			}
 		}
+		if (!receipt) {
+			// Rows held for an open parent wait out their backoff.
+			const holds = kv.get<InboxWakeHolds>(
+				inboxWakeHoldKey(organizationId, conversationId),
+			);
+			const now = Date.now();
+			rows = rows.filter((row) => (holds?.[row.id]?.notBefore ?? 0) <= now);
+			if (rows.length === 0) return;
+		}
 		const { readPersonalHomePage } = await import("./personal-home-pilot");
 		rows = await readPersonalHomePage(
 			context,
@@ -1340,6 +1431,9 @@ export class KernelDOv4 extends AIChatAgent<CloudflareEnv, KernelState> {
 			metadata: {
 				dispatchMode: "kernel-inbox-wake",
 				kernelInboxRunIds: rows.map((row) => row.childRunId),
+				kernelInboxQueuedAt: Object.fromEntries(
+					rows.map((row) => [row.childRunId, row.queuedAt]),
+				),
 			},
 		});
 		await this.runPlannerStep({ ...turnInput, ingressWatchdogId: watchdogId });
