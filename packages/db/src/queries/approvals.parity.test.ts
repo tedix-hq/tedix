@@ -26,7 +26,9 @@ import {
 	createApprovalRequestWithAudit,
 	resolveApprovalRequest,
 	listApprovalRequests,
+	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
+	rebindPendingAgentToolApproval,
 	claimOwnerToolApprovalExecution,
 	queueOwnerToolApprovalExecution,
 	consumeOwnerToolApproval,
@@ -309,6 +311,76 @@ for (const store of ["d1", "postgres"] as const) {
 						),
 					),
 			).toEqual([]);
+		});
+
+		it("finds an agent's open card for a tool on its Work and moves it to a later Attempt", async () => {
+			const payload = {
+				kind: "mcp_tool_call",
+				fingerprint: "agent-call",
+				workItemId: "work-1",
+				requestingAgent: { principalId: "agent-1" },
+				appSlug: "cms",
+				toolId: "publish",
+				args: { page: "home" },
+				requestingAttemptId: "attempt-1",
+				requestingWorkVersion: 4,
+			};
+			await createApprovalRequest(
+				db,
+				request("agent-call", { actionType: "mcp.tool_call", payload }),
+			);
+			const find = {
+				organizationId: "org",
+				workItemId: "work-1",
+				principalId: "agent-1",
+				appSlug: "cms",
+				toolId: "publish",
+				now,
+			};
+			expect((await findPendingAgentToolApproval(db, find))?.id).toBe(
+				"agent-call",
+			);
+			for (const miss of [
+				{ principalId: "agent-2" },
+				{ toolId: "delete" },
+				{ workItemId: "work-2" },
+				{ organizationId: "other" },
+			])
+				expect(
+					await findPendingAgentToolApproval(db, { ...find, ...miss }),
+				).toBeUndefined();
+			const rebind = {
+				id: "agent-call",
+				organizationId: "org",
+				fromFingerprint: "agent-call",
+				fingerprint: "agent-call-2",
+				requestingAttemptId: "attempt-2",
+				requestingWorkVersion: 5,
+				requestingWorkScopeDigest: "scope",
+			};
+			expect(await rebindPendingAgentToolApproval(db, rebind)).toBe(true);
+			// A concurrent retry that read the old fingerprint changes nothing.
+			expect(await rebindPendingAgentToolApproval(db, rebind)).toBe(false);
+			expect((await getApprovalRequestById(db, "agent-call"))?.payload).toEqual(
+				{
+					...payload,
+					fingerprint: "agent-call-2",
+					requestingAttemptId: "attempt-2",
+					requestingWorkVersion: 5,
+					requestingWorkScopeDigest: "scope",
+				},
+			);
+			await resolveApprovalRequest(db, "agent-call", {
+				status: "rejected",
+				resolvedBy: "person",
+			});
+			expect(await findPendingAgentToolApproval(db, find)).toBeUndefined();
+			expect(
+				await rebindPendingAgentToolApproval(db, {
+					...rebind,
+					fromFingerprint: "agent-call-2",
+				}),
+			).toBe(false);
 		});
 
 		it("fences tool claims, retries, continuations and stale receipts to their owning run", async () => {

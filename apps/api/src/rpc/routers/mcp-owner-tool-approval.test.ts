@@ -1334,6 +1334,58 @@ describe("agent exact native approvals", () => {
 		).rejects.toThrow();
 		expect(cardIds()).toEqual([]);
 	});
+	it("returns the open card to a retry from a later Attempt or with other arguments", async () => {
+		const first = await client().requestOwnerToolApproval(call);
+		mocks.agentWork.mockResolvedValue({
+			...admittedWork,
+			attemptId: "attempt-2",
+		});
+		// A restart bumps the version without changing the approved scope.
+		mocks.work.mockResolvedValue({
+			id: workItemId,
+			version: 5,
+			disposition: "accepted",
+		});
+		expect(await client().requestOwnerToolApproval(call)).toEqual({
+			approved: false,
+			approvalRequestId: first.approvalRequestId,
+			status: "pending",
+			url: first.url,
+		});
+		expect((await card()).payload).toMatchObject({
+			requestingAttemptId: "attempt-2",
+			requestingWorkVersion: 5,
+			args: call.args,
+		});
+		// The moved card is found again as this Attempt's exact call.
+		expect(await client().requestOwnerToolApproval(call)).toMatchObject({
+			approvalRequestId: first.approvalRequestId,
+		});
+		expect(
+			await client().requestOwnerToolApproval({
+				...call,
+				args: { items: [] },
+			}),
+		).toMatchObject({
+			approvalRequestId: first.approvalRequestId,
+			status: "pending",
+			forEarlierCall: true,
+		});
+		expect((await card()).payload.args).toEqual(call.args);
+		expect(cardIds()).toHaveLength(1);
+		await client().requestOwnerToolApproval({ ...call, toolId: "other_tool" });
+		expect(cardIds()).toHaveLength(2);
+		// A Work change the card no longer covers opens a fresh card.
+		mocks.work.mockResolvedValue({
+			id: workItemId,
+			version: 6,
+			disposition: "accepted",
+			title: "A different outcome",
+		});
+		const changed = await client().requestOwnerToolApproval(call);
+		expect(changed.approvalRequestId).not.toBe(first.approvalRequestId);
+		expect(cardIds()).toHaveLength(3);
+	});
 	it("polls the stored outcome on a successor Attempt without consuming it", async () => {
 		const first = await client().requestOwnerToolApproval(call);
 		decide(first.approvalRequestId, "approved", "user:owner-1", {

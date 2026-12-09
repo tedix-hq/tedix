@@ -1094,7 +1094,9 @@ async function ownerToolApproval(
 					? `Request ${approval.approvalRequestId} was already used (${approval.status}); an approval runs once. See ${approval.url}. No side effect was executed.`
 					: replay
 						? `Request ${approval.approvalRequestId} is ${approval.status}, so the approved call did not run. No side effect was executed.`
-						: `Human approval required. Request ${approval.approvalRequestId} (${approval.status}): ${approval.url}. Approving in Tedix OS runs this exact call once. No side effect was executed.`,
+						: approval.forEarlierCall
+							? `Your earlier call of this tool for this Work already waits for approval in request ${approval.approvalRequestId}: ${approval.url}. Approving runs that earlier call, not this one. Call again once it is decided. No side effect was executed.`
+							: `Human approval required. Request ${approval.approvalRequestId} (${approval.status}): ${approval.url}. Approving in Tedix OS runs this exact call once. No side effect was executed.`,
 			),
 			_meta: { "com.tedix/approval": approval },
 		};

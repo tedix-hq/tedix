@@ -40,6 +40,7 @@ import {
 } from "./decision-graph-writers";
 import {
 	type AnyColumn,
+	type SQL,
 	type SQLWrapper,
 	and,
 	desc,
@@ -1573,6 +1574,90 @@ export async function findPendingOwnerToolApproval(
 		.orderBy(desc(tediApprovalRequests.createdAt))
 		.limit(1);
 	return row;
+}
+
+/**
+ * The open request an agent parked for this tool on this Work, from
+ * any of its Attempts or with any arguments. A retry returns it instead of
+ * opening another card.
+ */
+export async function findPendingAgentToolApproval(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		workItemId: string;
+		principalId: string;
+		appSlug: string;
+		toolId: string;
+		now: string;
+	},
+): Promise<TediApprovalRequest | undefined> {
+	const table = coreTable(db, d1TediApprovalRequests);
+	const [row] = await db
+		.select(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		)
+		.from(table)
+		.where(
+			and(
+				eq(table.orgId, input.organizationId),
+				eq(table.actionType, "mcp.tool_call"),
+				eq(table.workItemId, input.workItemId),
+				eq(table.status, "pending"),
+				gt(table.expiresAt, input.now),
+				sql`${jsonRead(db, table.payload, ["requestingAgent", "principalId"])} = ${input.principalId}`,
+				sql`${jsonRead(db, table.payload, ["appSlug"])} = ${input.appSlug}`,
+				sql`${jsonRead(db, table.payload, ["toolId"])} = ${input.toolId}`,
+			),
+		)
+		// No ORDER BY: sorting on created_at steers D1 to the org+status index
+		// and every pending request of the organization. Retries keep one card.
+		.limit(1);
+	return row;
+}
+
+/**
+ * Move a still-pending agent request to the agent's current Attempt and Work
+ * revision. The stored call, and so what approving runs, stays the same.
+ */
+export async function rebindPendingAgentToolApproval(
+	db: DbClient,
+	input: {
+		id: string;
+		organizationId: string;
+		fromFingerprint: string;
+		fingerprint: string;
+		requestingAttemptId: string;
+		requestingWorkVersion: number;
+		requestingWorkScopeDigest: string;
+	},
+): Promise<boolean> {
+	const table = coreTable(db, d1TediApprovalRequests);
+	let payload: SQL = sql`${table.payload}`;
+	for (const [key, value] of [
+		["fingerprint", input.fingerprint],
+		["requestingAttemptId", input.requestingAttemptId],
+		["requestingWorkVersion", input.requestingWorkVersion],
+		["requestingWorkScopeDigest", input.requestingWorkScopeDigest],
+	] as const)
+		payload = jsonWrite(db, payload, [key], value);
+	const rows = await db
+		.update(table)
+		.set({ payload })
+		.where(
+			and(
+				eq(table.id, input.id),
+				eq(table.orgId, input.organizationId),
+				eq(table.status, "pending"),
+				sql`${jsonRead(db, table.payload, ["fingerprint"])} = ${input.fromFingerprint}`,
+			),
+		)
+		.returning({ id: table.id });
+	return rows.length === 1;
 }
 
 export async function findPersonalConnectionReadApproval(

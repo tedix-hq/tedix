@@ -23,8 +23,10 @@ import {
 	getApprovalRequestById,
 	consumeHomeToolApprovalCall,
 	consumeOwnerToolApproval,
+	findPendingAgentToolApproval,
 	findPendingOwnerToolApproval,
 	getApprovalAnchor,
+	rebindPendingAgentToolApproval,
 	resolveApprovalRequest,
 } from "@tedix/db/queries/approvals";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
@@ -2029,23 +2031,25 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					approvedUserId: input.userId,
 				};
 			}
-			const fingerprint = await canonicalDigest({
-				organizationId: input.organizationId,
-				userId: requestingUserId,
-				appSlug: input.appSlug,
-				toolId: input.toolId,
-				target: input.target,
-				args: input.args,
-				...(input.requestingAgent
-					? {
-							workItemId,
-							requestingAttemptId,
-							requestingWorkVersion,
-							approverUserId,
-							principalId: input.requestingAgent.principalId,
-						}
-					: {}),
-			});
+			const fingerprintFor = (call: { target: unknown; args: unknown }) =>
+				canonicalDigest({
+					organizationId: input.organizationId,
+					userId: requestingUserId,
+					appSlug: input.appSlug,
+					toolId: input.toolId,
+					target: call.target,
+					args: call.args,
+					...(input.requestingAgent
+						? {
+								workItemId,
+								requestingAttemptId,
+								requestingWorkVersion,
+								approverUserId,
+								principalId: input.requestingAgent.principalId,
+							}
+						: {}),
+				});
+			const fingerprint = await fingerprintFor(input);
 			const callIdentity = ownerToolCallIdentity({
 				...input,
 				userId: requestingUserId,
@@ -2366,6 +2370,59 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 					status: "pending",
 					url: approvalUrl(pending.id),
 				};
+			}
+			// One open card per agent, tool and Work: a retry from a later
+			// Attempt or Work revision, or with other arguments, gets the card
+			// already waiting. It moves to the current Attempt so this run parks
+			// on it; approving still runs only the call the card shows.
+			if (
+				input.requestingAgent &&
+				workItemId &&
+				requestingAttemptId &&
+				requestingWorkVersion !== undefined &&
+				requestingWorkScopeDigest
+			) {
+				const open = await findPendingAgentToolApproval(context.db, {
+					organizationId: input.organizationId,
+					workItemId,
+					principalId: input.requestingAgent.principalId,
+					appSlug: input.appSlug,
+					toolId: input.toolId,
+					now,
+				});
+				const stored = open?.payload as Record<string, unknown> | undefined;
+				if (
+					open &&
+					stored &&
+					typeof stored.fingerprint === "string" &&
+					stored.initiatedByUserId === requestingUserId &&
+					stored.approverUserId === approverUserId &&
+					(stored.requestingWorkVersion === requestingWorkVersion ||
+						stored.requestingWorkScopeDigest === requestingWorkScopeDigest) &&
+					(await rebindPendingAgentToolApproval(context.db, {
+						id: open.id,
+						organizationId: input.organizationId,
+						fromFingerprint: stored.fingerprint,
+						fingerprint: await fingerprintFor({
+							target: stored.target,
+							args: stored.args,
+						}),
+						requestingAttemptId,
+						requestingWorkVersion,
+						requestingWorkScopeDigest,
+					}))
+				) {
+					const sameCall =
+						canonicalJson(stored.target) === canonicalJson(input.target) &&
+						canonicalJson(stored.args) === canonicalJson(input.args);
+					return {
+						approved: false,
+						approvalRequestId: open.id,
+						status: "pending",
+						url: approvalUrl(open.id),
+						...(sameCall ? {} : { forEarlierCall: true }),
+					};
+				}
 			}
 			// Enrollment stays human-reserved except for the Auto rule's own-machine
 			// case: the owner's CLI on a machine already reporting the owner's lanes,

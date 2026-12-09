@@ -397,6 +397,11 @@ export const RequestOwnerToolApprovalResponseSchema = z.object({
 	url: z.string().url(),
 	/** Present when a parked request was consumed by this call. */
 	evidence: ConsumedApprovalEvidenceSchema.optional(),
+	/**
+	 * True when the open request is the agent's earlier call of this tool on
+	 * the same Work with other arguments; approving runs that call, not this.
+	 */
+	forEarlierCall: z.literal(true).optional(),
 });
 
 /**
