@@ -87,6 +87,8 @@ const EXPECTED_THEME_CONTROL_TOOLS = [
 	"provision_theme_artifact_repo",
 	"read_theme_artifact_head",
 	"read_theme_artifact_file",
+	"read_theme_artifact_log",
+	"read_theme_artifact_diff",
 	"checkout_theme_artifact_source",
 	"commit_theme_artifact_files",
 	"theme_artifact_commit_status",

@@ -22,6 +22,8 @@ const EXTERNAL_AGENT_THEME_TOOL_SCOPES: Readonly<
 > = {
 	read_theme_artifact_head: "mcp:content.read",
 	read_theme_artifact_file: "mcp:content.read",
+	read_theme_artifact_log: "mcp:content.read",
+	read_theme_artifact_diff: "mcp:content.read",
 	theme_list_versions: "mcp:content.read",
 	theme_fleet_status: "mcp:content.read",
 	get_theme_candidate: "mcp:content.read",

@@ -1,6 +1,10 @@
 import type { McpServer } from "@tedix/mcp-shared/server";
 import * as z from "zod";
 import {
+	readThemeArtifactDiff,
+	readThemeArtifactLog,
+} from "./artifact-source-history";
+import {
 	readThemeArtifactFile,
 	readThemeArtifactHead,
 } from "./artifact-source-read";
@@ -282,6 +286,101 @@ export function registerThemeArtifactTools(
 				sourceCommit: args.sourceCommit,
 				path: args.path,
 				artifacts: ctx.artifacts,
+			});
+			return {
+				content: [{ type: "text" as const, text: JSON.stringify(output) }],
+				structuredContent: output,
+			};
+		},
+	);
+
+	server.registerTool(
+		"read_theme_artifact_log",
+		{
+			title: "Read Theme Artifact Commit Log",
+			description:
+				"List commits in this tenant's Artifacts theme repository (newest first along main, or from an exact commit): sourceCommit, message, author, authoredAt. Use it with theme_list_versions to see every commit a candidate carries beyond the live version, then read_theme_artifact_diff to inspect them. Read-only; needs no sandbox or credentials.",
+			inputSchema: schema(
+				z.object({
+					limit: z.number().int().min(1).max(100).optional(),
+					offset: z.number().int().min(0).optional(),
+					ref: z
+						.string()
+						.regex(/^(main|[a-f0-9]{40})$/)
+						.optional()
+						.describe("main (default) or a full commit ID to walk back from."),
+				}),
+			),
+			outputSchema: schema(
+				z.object({
+					ref: z.string(),
+					commits: z.array(
+						z.object({
+							sourceCommit: z.string(),
+							message: z.string(),
+							author: z.string(),
+							authoredAt: z.string(),
+							parents: z.array(z.string()),
+						}),
+					),
+				}),
+			),
+			annotations: { readOnlyHint: true },
+		},
+		async (args: { limit?: number; offset?: number; ref?: string }) => {
+			if (!ctx.artifacts)
+				return forbidden("CMS Artifacts binding is not configured");
+			const output = await readThemeArtifactLog({
+				orgSlug: ctx.orgSlug,
+				artifacts: ctx.artifacts,
+				...args,
+			});
+			return {
+				content: [{ type: "text" as const, text: JSON.stringify(output) }],
+				structuredContent: output,
+			};
+		},
+	);
+
+	server.registerTool(
+		"read_theme_artifact_diff",
+		{
+			title: "Read Theme Artifact Diff",
+			description:
+				"Show the changed files and a unified diff between two exact tenant theme commits, for example the live version's sourceCommit (from theme_list_versions) and a candidate's. Patches cover editable theme source, package.json and bun.lock; other changed paths are listed without a patch. Large or binary files and output past the size budget are listed with patchOmitted. Read-only; needs no sandbox or credentials.",
+			inputSchema: schema(
+				z.object({
+					from: z.string().regex(/^[a-f0-9]{40}$/),
+					to: z.string().regex(/^[a-f0-9]{40}$/),
+				}),
+			),
+			outputSchema: schema(
+				z.object({
+					from: z.string(),
+					to: z.string(),
+					files: z.array(
+						z.object({
+							path: z.string(),
+							status: z.enum(["added", "modified", "deleted"]),
+							patch: z.string().optional(),
+							patchOmitted: z
+								.enum(["binary", "too_large", "budget", "not_readable"])
+								.optional(),
+						}),
+					),
+					truncated: z.boolean(),
+				}),
+			),
+			annotations: { readOnlyHint: true },
+		},
+		async (args: { from: string; to: string }) => {
+			if (!ctx.artifacts)
+				return forbidden("CMS Artifacts binding is not configured");
+			const output = await readThemeArtifactDiff({
+				orgSlug: ctx.orgSlug,
+				templateSlug: ctx.templateSlug,
+				artifacts: ctx.artifacts,
+				...args,
 			});
 			return {
 				content: [{ type: "text" as const, text: JSON.stringify(output) }],
