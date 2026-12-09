@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	createApp: vi.fn(),
 	getAppBySlug: vi.fn(),
+	getAppsByOrganization: vi.fn(),
 	getTedisByOrganization: vi.fn(),
 	getManagementClient: vi.fn(),
 	getAssignedAppRoles: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@tedix/db/queries/app-records", async (importOriginal) => ({
 vi.mock("@tedix/db/queries/apps", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tedix/db/queries/apps")>()),
 	getAppBySlug: mocks.getAppBySlug,
+	getAppsByOrganization: mocks.getAppsByOrganization,
 }));
 
 vi.mock("@tedix/db/queries/tedis", async (importOriginal) => ({
@@ -586,5 +588,73 @@ describe("renameOrganizationUnifiedGateway", () => {
 		).resolves.toBeNull();
 		expect(mocks.updateApp).not.toHaveBeenCalled();
 		expect(mocks.createApp).not.toHaveBeenCalled();
+	});
+});
+
+describe("addTediToOrganizationGateway", () => {
+	const gateway = (aggregateTedis: unknown[]) =>
+		app({
+			mcpConfig: {
+				authMode: "authenticated",
+				codeMode: true,
+				aggregateApps: [{ slug: "work" }],
+				aggregateTedis,
+			},
+		});
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mocks.updateApp.mockImplementation(
+			async (_db: unknown, id: string, update: Record<string, unknown>) => ({
+				...app(update.metadata as Record<string, unknown>),
+				id,
+			}),
+		);
+	});
+
+	it("gives a new tedi the full entry its skills route the tedi namespace through", async () => {
+		const { addTediToOrganizationGateway } =
+			await import("./organization-mcp-gateway");
+		const { tediNamespaceCheck } = await import("../services/skill-tedi-move");
+		mocks.getAppsByOrganization.mockResolvedValue([
+			gateway([{ slug: "tedi-first", surface: "full" }]),
+		]);
+
+		const updated = await addTediToOrganizationGateway({} as never, {
+			organizationId: "org-1",
+			tediSlug: "scout",
+		});
+
+		expect(updated).not.toBeNull();
+		expect(
+			tediNamespaceCheck({
+				namespaces: ["tedi"],
+				gateway: updated,
+				target: { slug: "scout" },
+			}).status,
+		).toBe("pass");
+		expect(
+			(updated?.metadata as { mcpConfig: { aggregateTedis: unknown[] } })
+				.mcpConfig.aggregateTedis,
+		).toEqual([
+			{ slug: "tedi-first", surface: "full" },
+			{ slug: "scout", surface: "full" },
+		]);
+	});
+
+	it("keeps an existing entry, including a narrower one, without writing", async () => {
+		const { addTediToOrganizationGateway } =
+			await import("./organization-mcp-gateway");
+		mocks.getAppsByOrganization.mockResolvedValue([
+			gateway([{ slug: "scout", surface: "collaboration" }]),
+		]);
+
+		await expect(
+			addTediToOrganizationGateway({} as never, {
+				organizationId: "org-1",
+				tediSlug: "scout",
+			}),
+		).resolves.toBeNull();
+		expect(mocks.updateApp).not.toHaveBeenCalled();
 	});
 });

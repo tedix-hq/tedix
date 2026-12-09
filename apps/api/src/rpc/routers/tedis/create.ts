@@ -1,3 +1,4 @@
+import { addTediToOrganizationGateway } from "../../../lib/organization-mcp-gateway";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { CreateTediInput } from "@tedix/api-contract/schemas/tedi";
 import { getManagementClient } from "@tedix/auth/client";
@@ -27,6 +28,7 @@ import { invalidateKernelContextCache } from "../../../kernel/context-cache";
 import { TEDI_RUNTIME_ACCESS_TOKEN_SECRET_NAME } from "@tedix/db/schema/tedi-secrets";
 import type { McpCapabilityProfile } from "@tedix/db/schema/tedis";
 import { toJsonRecord } from "@tedix/db/utils/json";
+import { purgeMcpDiscoveryCache } from "../app-discovery-cache";
 import { auditActor, emitAuditEvent } from "../../audit-helpers";
 import {
 	withAuthorization,
@@ -309,6 +311,24 @@ async function createTediResources(
 	console.log(
 		`[Tedis] Created tedi: ${tedi.name} (${tedi.id}) for org ${orgId}`,
 	);
+
+	// A skill owned by this tedi reaches `env.MCP.tedi.*` only through its
+	// gateway entry. Personal tedis stay off the shared organization gateway.
+	if (tedi.scope === "organization") {
+		try {
+			const gateway = await addTediToOrganizationGateway(context.db, {
+				organizationId: orgId,
+				tediSlug: tedi.slug,
+			});
+			if (gateway)
+				await purgeMcpDiscoveryCache(context.env, gateway.id, [gateway]);
+		} catch (error) {
+			console.warn(
+				`[Tedis] Failed to add ${tedi.slug} to the organization gateway; its skills cannot call the tedi namespace until it is added`,
+				{ exception: safeExceptionTopology(error) },
+			);
+		}
+	}
 
 	const masterKey = context.env.SECRETS_MASTER_KEY;
 
