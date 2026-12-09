@@ -285,6 +285,24 @@ export function parseCodeModeCatalog(result: unknown): CodeModeCatalogTool[] {
 	return parseCodeModeCatalogValue(parsed);
 }
 
+/**
+ * Describe results, reassembling an entry Code Mode kept behind a result
+ * handle. One tool's full schema can exceed the model-facing result budget
+ * (`create_os_output` described at 27,691 characters on 2026-12-09, against
+ * about 12,000), and the handle envelope alone has no callable.
+ */
+export async function parseDescribedCatalog(
+	result: unknown,
+	readPage: (params: Record<string, unknown>) => Promise<unknown>,
+): Promise<CodeModeCatalogTool[]> {
+	const tools = parseCodeModeCatalog(result);
+	if (tools.length > 0) return tools;
+	const handle = codeModeResultHandle(result);
+	return handle
+		? parseCodeModeCatalogValue(await readCodeModeResultPages(handle, readPage))
+		: tools;
+}
+
 /** Catalog entries from an already-parsed Code Mode value. */
 export function parseCodeModeCatalogValue(
 	parsed: unknown,

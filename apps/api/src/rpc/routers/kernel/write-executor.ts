@@ -60,6 +60,7 @@ import {
 	codeModeResultData,
 	type KernelWriteTransport,
 	parseCodeModeCatalog,
+	parseDescribedCatalog,
 } from "./write-codemode";
 import {
 	CREDENTIAL_MISSING_META_KEY,
@@ -802,17 +803,24 @@ export async function executeApprovedKernelWrite(args: {
 						payload.initiatedByUserId ?? undefined,
 					)
 				: { items: [], truncated: false };
+		const describe = (params: Record<string, unknown>) =>
+			mcpCall(
+				env,
+				host,
+				payload.organizationId,
+				"tools/call",
+				params,
+				payload.initiatedByUserId ?? undefined,
+			);
+		// A large schema (create_os_output's) comes back behind a result handle;
+		// page it as the proposal did instead of reporting the tool missing.
 		const described =
 			transport === "codemode"
-				? parseCodeModeCatalog(
-						await mcpCall(
-							env,
-							host,
-							payload.organizationId,
-							"tools/call",
-							codeModeCanonicalDescribeParams(payload.toolName),
-							payload.initiatedByUserId ?? undefined,
-						),
+				? (
+						await parseDescribedCatalog(
+							await describe(codeModeCanonicalDescribeParams(payload.toolName)),
+							describe,
+						)
 					).find((candidate) => candidate.name === payload.toolName)
 				: undefined;
 		const tool =

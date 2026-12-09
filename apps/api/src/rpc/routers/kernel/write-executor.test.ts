@@ -742,6 +742,53 @@ describe("executeApprovedKernelWrite", () => {
 		});
 	});
 
+	it("pages a described schema kept behind a result handle before creating the output", async () => {
+		const codes: string[] = [];
+		const service = mcpService((body) => {
+			const code = String(
+				(body.params as { arguments?: { code?: unknown } }).arguments?.code,
+			);
+			codes.push(code);
+			const result = code.includes("discover.describe")
+				? { __tedix_result_handle: true, handle: "h-1", total: 27_691 }
+				: code.includes("discover.read_result")
+					? {
+							complete: true,
+							value: {
+								callable: "os.create_os_output",
+								annotations: { readOnlyHint: false },
+								parameters: { properties: { title: { type: "string" } } },
+							},
+						}
+					: { output: { id: "out-1" } };
+			return {
+				json: {
+					jsonrpc: "2.0",
+					id: 1,
+					result: { structuredContent: { executionId: "exec", result } },
+				},
+			};
+		});
+		const result = await executeApprovedKernelWrite({
+			env: env(service),
+			payload: payload({
+				appSlug: "tedix",
+				toolName: "os.create_os_output",
+				args: { kind: "document", title: "Plan" },
+				transport: "codemode",
+			}),
+		});
+
+		expect(result).toMatchObject({
+			ok: true,
+			data: { output: { id: "out-1" } },
+		});
+		expect(codes[1]).toContain('discover.read_result({"handle":"h-1"');
+		expect(codes[2]).toBe(
+			'async () => await os.create_os_output({"kind":"document","title":"Plan"})',
+		);
+	});
+
 	it("creates each Work item of an approved batch as its own call", async () => {
 		const created: string[] = [];
 		const service = mcpService((body) => {

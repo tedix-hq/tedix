@@ -104,26 +104,11 @@ import {
 	isCodeModeCatalog,
 	type KernelWriteTransport,
 	parseCodeModeCatalog,
-	parseCodeModeCatalogValue,
-	codeModeResultHandle,
-	readCodeModeResultPages,
+	parseDescribedCatalog,
 	writeDiscoveryQuery,
 } from "./write-codemode";
 import { planDocumentCreate } from "./document-create-plan";
 import { fetchConversationHistory } from "./context-history";
-
-/** Describe results, reassembling a schema Code Mode kept behind a handle. */
-async function parseDescribedCatalog(
-	result: unknown,
-	readPage: (params: Record<string, unknown>) => Promise<unknown>,
-): Promise<McpTool[]> {
-	const tools = parseCodeModeCatalog(result);
-	if (tools.length > 0) return tools;
-	const handle = codeModeResultHandle(result);
-	return handle
-		? parseCodeModeCatalogValue(await readCodeModeResultPages(handle, readPage))
-		: tools;
-}
 
 export interface WriteProposalEnv extends JevActionEnv {
 	MCP_SERVICE?: {
