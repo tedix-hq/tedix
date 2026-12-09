@@ -1,6 +1,7 @@
 import { CMS_TEMPLATE_SLUGS } from "../src/template-policy";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { join, relative } from "node:path";
+import { cp, mkdir, readdir, realpath, rm } from "node:fs/promises";
 import { checkPublicJsBudget } from "./public-js-budget";
 
 const templateFlag = process.argv.indexOf("--template");
@@ -13,34 +14,71 @@ if (templates.length === 0)
 	throw new Error(`Unknown CMS template: ${selectedTemplate}`);
 
 const installOnly = process.argv.includes("--install-only");
-const commands = [["bun", "install", "--frozen-lockfile"]];
-if (!installOnly) {
-	commands.push([
-		"bun",
-		"run",
-		"build",
-		"--config",
-		"../../scripts/template-validation.config.mjs",
-	]);
-}
+const validationConfig = fileURLToPath(
+	new URL("./template-validation.config.mjs", import.meta.url),
+);
+const generatedEntries = new Set(["node_modules", "dist", ".astro"]);
 
 const templateDirectory = (slug: string) =>
-	fileURLToPath(new URL(`../templates/${slug}/`, import.meta.url));
+	realpath(fileURLToPath(new URL(`../templates/${slug}/`, import.meta.url)));
 
-for (const slug of templates) {
-	const cwd = templateDirectory(slug);
-	for (const command of commands) {
-		const code = await Bun.spawn(command, {
-			cwd,
-			stdout: "inherit",
-			stderr: "inherit",
-		}).exited;
-		if (code !== 0) process.exit(code);
+class CommandFailure extends Error {
+	constructor(
+		command: string[],
+		readonly code: number,
+	) {
+		super(`${command.join(" ")} exited with code ${code}`);
 	}
-	if (!installOnly) {
+}
+
+async function run(command: string[], cwd: string) {
+	const code = await Bun.spawn(command, {
+		cwd,
+		stdout: "inherit",
+		stderr: "inherit",
+	}).exited;
+	if (code !== 0) throw new CommandFailure(command, code);
+}
+
+// Starters share platform files with templates/tedix through symlinks, and
+// Node and Vite resolve a symlink's imports from its target's directory, so a
+// starter on its own EmDash version would load templates/tedix/node_modules.
+// Deploys build from the snapshot, where those files are real. Build a copy
+// with the same layout inside the template, so packages still resolve from
+// the template's own node_modules.
+async function buildFromSnapshotLayout(slug: string, templateDir: string) {
+	const buildDir = join(templateDir, "dist", "snapshot-build");
+	await rm(buildDir, { recursive: true, force: true });
+	await mkdir(buildDir, { recursive: true });
+	try {
+		for (const entry of await readdir(templateDir)) {
+			if (generatedEntries.has(entry)) continue;
+			await cp(join(templateDir, entry), join(buildDir, entry), {
+				recursive: true,
+				dereference: true,
+			});
+		}
+		// Astro joins --config onto the project root.
+		await run(
+			["bun", "run", "build", "--config", relative(buildDir, validationConfig)],
+			buildDir,
+		);
 		console.log(
 			`[${slug}] public JS:`,
-			await checkPublicJsBudget(resolve(cwd, "dist/client")),
+			await checkPublicJsBudget(join(buildDir, "dist/client")),
 		);
+	} finally {
+		await rm(buildDir, { recursive: true, force: true });
 	}
+}
+
+try {
+	for (const slug of templates) {
+		const cwd = await templateDirectory(slug);
+		await run(["bun", "install", "--frozen-lockfile"], cwd);
+		if (!installOnly) await buildFromSnapshotLayout(slug, cwd);
+	}
+} catch (error) {
+	if (!(error instanceof CommandFailure)) throw error;
+	process.exitCode = error.code;
 }
