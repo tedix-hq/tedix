@@ -327,3 +327,23 @@ it.each([
 		sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 	).toBe(0);
 });
+
+it("lets a routing pick move ready any-local Work past settled Attempts, but not a live lease", async () => {
+	const { sqlite, db, input, attempt } = fixture();
+	sqlite.exec(`UPDATE work_items SET executor_id='any-local'`);
+	attempt(1, "succeeded");
+	attempt(2, "cancelled");
+	const pick = {
+		...input,
+		fromExecutor: "any-local",
+		reason: "chosen" as const,
+	};
+	expect((await reassignIdleWork(db, pick)).executorId).toBe("opencode");
+	sqlite.exec(
+		`UPDATE work_items SET executor_id='any-local'; DROP TRIGGER IF EXISTS x;`,
+	);
+	attempt(3, null);
+	await expect(reassignIdleWork(db, pick)).rejects.toThrow(
+		/assignment preserved/,
+	);
+});

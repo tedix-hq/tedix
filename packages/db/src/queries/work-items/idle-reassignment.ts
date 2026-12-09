@@ -234,7 +234,12 @@ export async function reassignIdleWork(
 		// their runner. When the runner itself reports its tool unavailable, it
 		// has already checked its own records for a kept result, so a cancelled
 		// Attempt (a restart, or a run its tool refused) no longer pins the Work.
-		sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} WHERE ${workAttempts.orgId} = ${input.orgId} AND ${workAttempts.workItemId} = ${item.id}
+		// A routing pick is made on Work the API just derived as ready, so only a
+		// live lease keeps it; settled or lapsed Attempts are not a held result.
+		input.reason === "chosen"
+			? sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} WHERE ${workAttempts.orgId} = ${input.orgId} AND ${workAttempts.workItemId} = ${item.id}
+			AND ${workAttempts.outcome} IS NULL AND (${workAttempts.expiresAt} IS NULL OR ${workAttempts.expiresAt} > ${now}))`
+			: sql`NOT EXISTS (SELECT 1 FROM ${workAttempts} WHERE ${workAttempts.orgId} = ${input.orgId} AND ${workAttempts.workItemId} = ${item.id}
 			AND (${workAttempts.outcome} IS NULL OR (${workAttempts.outcome} NOT IN (${sql.join(
 				(input.reason === "unavailable"
 					? ["failed", "expired", "cancelled"]
