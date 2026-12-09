@@ -147,6 +147,9 @@ export async function readChildRunStatusesForRunRows(
 		string,
 		{
 			workstationDispatch: boolean;
+			// Kernel Durable Object turns carry no organization in their context,
+			// so every child read names the parent row's organization.
+			organizationId: string;
 			runId: string;
 			tediId: string;
 			verifyCommand?: string | null;
@@ -163,6 +166,7 @@ export async function readChildRunStatusesForRunRows(
 			if (!isTerminalHomeRunStatus(row.status as TediRunStatus)) {
 				refs.set(childRunStatusKey(row.delegatedTediId, row.childRunId), {
 					workstationDispatch: isWorkstationDispatchedRunRow(row),
+					organizationId: row.organizationId,
 					runId: row.childRunId,
 					tediId: row.delegatedTediId,
 					verifyCommand: delegationVerifyCommand(row.metadata),
@@ -179,6 +183,7 @@ export async function readChildRunStatusesForRunRows(
 		) {
 			refs.set(childRunStatusKey(row.delegatedTediId, steerRunId), {
 				workstationDispatch: false,
+				organizationId: row.organizationId,
 				runId: steerRunId,
 				tediId: row.delegatedTediId,
 			});
@@ -199,6 +204,7 @@ export async function readChildRunStatusesForRunRows(
 				childRunStatusKey(assignment.ownerTediId, assignment.childRunId),
 				{
 					workstationDispatch: false,
+					organizationId: row.organizationId,
 					runId: assignment.childRunId,
 					tediId: assignment.ownerTediId,
 				},
@@ -218,6 +224,7 @@ export async function readChildRunStatusesForRunRows(
 					artifactLimit: 0,
 					eventLimit: 25,
 					includeMappedWorkstationRun: ref.workstationDispatch,
+					organizationId: ref.organizationId,
 					runId: ref.runId,
 					tediId: ref.tediId,
 				});

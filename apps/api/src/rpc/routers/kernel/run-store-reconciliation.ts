@@ -113,6 +113,7 @@ async function stopCanceledParentChildIfLive(
 	if (coreStop?.outcome === "succeeded") return null;
 	if (nonNullRecord(metadata.canceledChildStopReconcile)) return null;
 	const summary = await readSingleChildRunSummary(context, {
+		organizationId: row.organizationId,
 		tediId: row.delegatedTediId,
 		runId: row.childRunId,
 	});
@@ -305,7 +306,6 @@ export async function reconcileHomeRunRowsFromChildStatus(
 							},
 							{ enqueue: kernelUnblockEnqueue(context) },
 						);
-						await settleTerminalHomeRunSubmission(context, row, run.status);
 						if (!completionMessageExists) {
 							await recordHomeDelegationCompletionMessage(context, {
 								createdAt:
@@ -324,6 +324,9 @@ export async function reconcileHomeRunRowsFromChildStatus(
 								run,
 							});
 						}
+						// Settle after the reply: submission.settled closes open run
+						// streams, and the reply is dated before it.
+						await settleTerminalHomeRunSubmission(context, row, run.status);
 						const metadata = toJsonRecord({
 							...runMetadata,
 							delegationDisposedChildRunId: row.childRunId,
@@ -519,7 +522,6 @@ export async function reconcileHomeRunRowsFromChildStatus(
 				}
 				if (terminal) {
 					try {
-						await settleTerminalHomeRunSubmission(context, row, run.status);
 						// Persist the proof verdict before publishing the completion message.
 						const disposition = await disposeTerminalDirectDelegationWorkItem(
 							context,
@@ -541,6 +543,9 @@ export async function reconcileHomeRunRowsFromChildStatus(
 							row,
 							run,
 						});
+						// Settle after the reply: submission.settled closes open run
+						// streams, and the reply is dated before it.
+						await settleTerminalHomeRunSubmission(context, row, run.status);
 						const metadata = {
 							...nextMetadata,
 							delegationDisposedChildRunId: row.childRunId,

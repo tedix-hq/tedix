@@ -3,6 +3,7 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { controlHomeRunSteering } from "./run-steering";
 import { steeringWithdrawalEventId } from "@tedix/db/queries/kernel-runtime-steering";
 import { insertKernelRuntimeEvent } from "../kernel/run-store";
+import { homeDelegationCompletionEventId } from "../kernel/run-store-completion";
 import { EnqueueHomeMessageInputSchema } from "@tedix/api-contract/schemas/kernel-runtime";
 import { isHomeRouteRetryable } from "@tedix/api-contract/utils/home-route-retry";
 import {
@@ -323,13 +324,30 @@ export const readRunEventsRoute = authed.readRunEvents
 				// then re-read the same bounded page so this response can carry the
 				// deterministic submission.settled fence and close immediately.
 				settlementRepairAttempted = true;
-				await settleKernelSubmission(context.db, {
-					runId: homeRunId,
-					organizationId,
-					conversationId: runRow.conversationId,
-					outcome: submissionOutcome,
-				});
-				continue;
+				// A direct delegation turns terminal before its reply is written,
+				// and the reply is dated at the child's finish. Closing now would
+				// end this stream before the reply lands, so leave settlement to
+				// the reconciler that writes it.
+				const replyPending =
+					runRow.delegatedTediId &&
+					runRow.childRunId &&
+					!readOptionalHomePlanFromRun(runRow) &&
+					(
+						await listKernelRuntimeEvents(context.db, {
+							id: homeDelegationCompletionEventId(runRow),
+							organizationId,
+							limit: 1,
+						})
+					).length === 0;
+				if (!replyPending) {
+					await settleKernelSubmission(context.db, {
+						runId: homeRunId,
+						organizationId,
+						conversationId: runRow.conversationId,
+						outcome: submissionOutcome,
+					});
+					continue;
+				}
 			}
 			if (
 				input.tail ||

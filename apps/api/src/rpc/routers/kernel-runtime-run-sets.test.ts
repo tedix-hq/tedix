@@ -679,6 +679,73 @@ describe("kernel runtime router: run-sets", () => {
 		});
 	});
 
+	it("relays a finished delegation from a Kernel DO wake, whose context has no organization", async () => {
+		const db = createKernelRuntimeDb();
+		const client = createKernelRuntimeClient(createContext(db));
+		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
+			childConversationId: "agent:main:main",
+			childRunId: input.childRunId,
+			status: "queued",
+		}));
+		await client.enqueueMessage({
+			conversationId: "home:wake-relay",
+			content: "Ask Echo for a data check",
+			delegateToTediId: "tedi-echo",
+			idempotencyKey: "home-wake-relay",
+		});
+		const childRunId = "tedi-echo:mcp:home-wake-relay_delegate_tedi-echo";
+		db.runtimeEvents.push(
+			childRuntimeEvent({
+				createdAt: "2026-06-06T08:02:59.000Z",
+				id: "runtime-wake-relay-final",
+				kind: "message.completed",
+				payload: { role: "assistant", content: "Data check: totals match." },
+				runId: childRunId,
+				tediId: "tedi-echo",
+			}),
+			childRuntimeEvent({
+				createdAt: "2026-06-06T08:03:00.000Z",
+				id: "runtime-wake-relay-completed",
+				kind: "run.completed",
+				payload: { status: "completed" },
+				runId: childRunId,
+				tediId: "tedi-echo",
+			}),
+		);
+		// An open chat polling while the row is terminal but the reply is not
+		// written yet must not be closed by a settlement repair.
+		const parent = db.runs.find((run) => run.id === "home-wake-relay")!;
+		parent.status = "completed";
+		const early = await client.readRunEvents({ runId: "home-wake-relay" });
+		expect(early.stream.closed).toBe(false);
+		parent.status = "queued";
+		// KernelDO.turnContext() builds its context from a bare request.
+		const doContext = {
+			...createContext(db),
+			apiKey: undefined,
+			organizationId: undefined,
+		};
+
+		await reconcileInboxWakeRuns(doContext, {
+			organizationId: ORG_ID,
+			childRunIds: [childRunId],
+		});
+
+		expect(parent.status).toBe("completed");
+		const page = await client.readRunEvents({ runId: "home-wake-relay" });
+		const replyIndex = page.events.findIndex(
+			(event) =>
+				event.messageId === "home-wake-relay:async-completion:assistant",
+		);
+		expect(page.events[replyIndex]?.payload).toMatchObject({
+			content: "Data check: totals match.",
+		});
+		expect(page.stream.closed).toBe(true);
+		expect(
+			page.events.findIndex((event) => event.kind === "submission.settled"),
+		).toBeGreaterThan(replyIndex);
+	});
+
 	it("keeps concurrent delegated CPO and Echo runs separated in one Home conversation", async () => {
 		const db = createKernelRuntimeDb();
 		const client = createKernelRuntimeClient(createContext(db));
