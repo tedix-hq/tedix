@@ -441,6 +441,21 @@ execution IDs. The browser does not need a saved profile or sign-in cookie.
 The credential is sent only to the Work reads and the session check, plus the
 explicit write-refusal check.
 
+### Check a Work request page in headless Playwright
+
+A runner can open one request page (the decision card) read-only under its own
+agent session, with the same environment. Its unified gateway must grant
+`work.get_work_interaction`.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --interaction <request-id> [screenshot-dir]
+```
+
+The command opens `/work/interactions/<request-id>`, saves a full-page
+screenshot, checks that a request write is refused, and prints the agent
+session ID, the screenshot path and the gateway execution ID. Names of people
+and agents are not loaded in this mode.
+
 ### Check Computers, Limits and Usage in headless Playwright
 
 A runner can open **Computers**, **Limits** and **Usage** read-only under its

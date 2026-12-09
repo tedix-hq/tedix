@@ -12,7 +12,8 @@ import {
 const statusPath = "/auth/session-broker/status";
 const listPath = "/api/rpc/workItems/list";
 const itemPath = "/api/rpc/workItems/getById";
-const itemDocument = /^\/work\/items\/([^/]+)$/;
+const interactionPath = "/api/rpc/workInteractions/get";
+const itemDocument = /^\/work\/(?:items|interactions)\/([^/]+)$/;
 const uuid = z.uuid();
 const listArgs = z.looseObject({ limit: z.number().optional() });
 const statusOutput = z.object({
@@ -44,7 +45,8 @@ export async function handleAgentBrowserWork(
 	const status = document || url.pathname === statusPath;
 	const list = url.pathname === listPath;
 	const item = url.pathname === itemPath;
-	if (!status && !list && !item)
+	const interaction = url.pathname === interactionPath;
+	if (!status && !list && !item && !interaction)
 		return failure(403, "FORBIDDEN", "This agent browser path is not allowed.");
 	if (!gateway || !matchesAgentBrowserGateway(claims, gateway))
 		return failure(
@@ -82,6 +84,17 @@ export async function handleAgentBrowserWork(
 				_fields: ["data", "pagination"],
 				limit: Math.min(input.limit ?? 10, 10),
 			})})`;
+			validateOutput = procedure.outputSchemas![0]!["~standard"].validate;
+		} else if (interaction) {
+			// A request page reads one canonical request and its newest responses.
+			const { workInteractionsContract } =
+				await import("@tedix/api-contract/contracts/work-interactions");
+			const procedure = workInteractionsContract.get["~orpc"];
+			const validated = await procedure.inputSchemas![0]!["~standard"].validate(
+				await readRpcInput(request, url),
+			);
+			if (validated.issues) throw new Error("Invalid request read");
+			code = `async () => await work.get_work_interaction(${JSON.stringify(validated.value)})`;
 			validateOutput = procedure.outputSchemas![0]!["~standard"].validate;
 		} else {
 			// The Work RPC also accepts an internal closeout envelope. The
