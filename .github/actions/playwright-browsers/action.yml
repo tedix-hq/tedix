@@ -54,11 +54,14 @@ runs:
         restore-keys: ${{ steps.playwright.outputs.apt-prefix }}
 
     # Restored OS packages install through dpkg, without the mirror, whose
-    # index update alone has stalled for over 9 minutes. Each package is
-    # installed at its newest restored version unless the image already has
-    # that version or a newer one. Playwright then fetches only browsers; if
-    # dpkg fails, or nothing was restored, Playwright installs the packages
-    # through apt. On a browser cache hit the browsers are present.
+    # index update alone has stalled for over 9 minutes. Only packages the
+    # image lacks are installed, at their newest restored version: upgrading
+    # an installed library breaks the image packages that pin its exact
+    # version (dbus on libdbus-1-3, libicu-dev on libicu78), which apt then
+    # refuses to repair. Playwright then fetches only browsers; if dpkg
+    # fails, apt first completes or removes what dpkg left unconfigured, and
+    # Playwright installs the packages through apt, as it does when nothing
+    # was restored. On a browser cache hit the browsers are present.
     # A miss downloads from the Playwright CDN; that download is the only
     # step retried, and every retry is recorded as a warning on the run.
     # An attempt that outlives its limit is a stalled mirror: it fails the
@@ -78,8 +81,8 @@ runs:
           [ -e "$deb" ] || continue
           restored=$((restored + 1))
           read -r name version < <(dpkg-deb -W --showformat='${Package} ${Version}\n' "$deb")
-          read -r state installed < <(dpkg-query -W --showformat='${db:Status-Status} ${Version}\n' "$name" 2>/dev/null || echo "absent -")
-          if [ "$state" = installed ] && dpkg --compare-versions "$installed" ge "$version"; then continue; fi
+          state="$(dpkg-query -W --showformat='${db:Status-Status}' "$name" 2>/dev/null || true)"
+          if [ "$state" = installed ]; then continue; fi
           if [ -n "${chosen[$name]:-}" ] && dpkg --compare-versions "$(dpkg-deb -f "${chosen[$name]}" Version)" ge "$version"; then continue; fi
           chosen[$name]=$deb
         done
@@ -89,6 +92,13 @@ runs:
             deps=
           else
             echo "::warning title=Infrastructure retry::Installing the restored OS packages failed; installing them through apt"
+            status=0
+            timeout --kill-after=30s "${INSTALL_LIMIT_MINUTES}m" sh -c \
+              'sudo apt-get update && sudo apt-get install -f -y --no-install-recommends' || status=$?
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error title=Playwright install stalled::Repairing the restored OS packages took over $INSTALL_LIMIT_MINUTES minutes; the apt mirror stalled"
+              exit 1
+            fi
           fi
         fi
         for attempt in 1 2 3; do
