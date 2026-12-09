@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { spawn, spawnSync } from "node:child_process";
@@ -16,7 +17,8 @@ import {
 	ReaderRefusal,
 	redactDiagnostic,
 	REQUIRED_PROJECTION_ENDPOINTS,
-	TOOL_SCHEMA_SELECT,
+	TOOL_SCHEMA_PAGE_BYTES,
+	toolSchemaPageSelect,
 	type ReaderChild,
 	type ReaderIo,
 	type ReaderTools,
@@ -49,6 +51,7 @@ class Child extends EventEmitter implements ReaderChild {
 		setImmediate(() => this.emit("close", code, signal));
 	}
 }
+const FIRST_PAGE = toolSchemaPageSelect(null);
 const report = (results: unknown[]) =>
 	JSON.stringify([{ success: true, results, meta: { changes: 0 } }]);
 function fixture(
@@ -126,11 +129,13 @@ function row(endpoint: string, id = "fiction-tool") {
 			zodToStructuredOutputJsonSchema(proc.outputSchema),
 		),
 		endpoint,
+		has_more: 0,
 	};
 }
+// Zero-padded so the ids are already in the order a SELECT page returns them.
 const requiredRows = () =>
 	REQUIRED_PROJECTION_ENDPOINTS.map((endpoint, i) =>
-		row(endpoint, `fiction-${i}`),
+		row(endpoint, `fiction-${String(i).padStart(2, "0")}`),
 	);
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -150,7 +155,7 @@ describe("owned bounded collector", () => {
 		expect(f.kills).toEqual([]);
 		expect(scope.rawBytes).toBeGreaterThan(0);
 	});
-	test("shared stdout/stderr exact8MiB accepted, next byte cancels before rejection", async () => {
+	test("shared stdout/stderr exact budget accepted, next byte cancels before rejection", async () => {
 		for (const extra of [0, 1]) {
 			const body = report([]),
 				half = 4_194_304;
@@ -177,16 +182,14 @@ describe("owned bounded collector", () => {
 			}
 		}
 	});
-	test("budget shared across commands and checked safe integer before retention", async () => {
+	test("budget is per command and checked safe integer before retention", async () => {
 		const f = fixture((c) => c.finish(report([]))),
 			scope = createReaderScope(f.io);
-		scope.charge(READER_RAW_BYTE_LIMIT - Buffer.byteLength(report([])));
+		scope.meter()(READER_RAW_BYTE_LIMIT);
 		await executeD1("SELECT fictional", scope, f.io, tools);
-		await expect(
-			executeD1("SELECT fictional", scope, f.io, tools),
-		).rejects.toThrow("raw byte budget");
+		expect(scope.rawBytes).toBeGreaterThan(READER_RAW_BYTE_LIMIT);
 		for (const n of [NaN, Infinity, -1, Number.MAX_SAFE_INTEGER + 1])
-			expect(() => createReaderScope(f.io).charge(n)).toThrow();
+			expect(() => createReaderScope(f.io).meter()(n)).toThrow();
 	});
 	for (const body of [
 		"",
@@ -368,7 +371,7 @@ describe("real registry and owning main", () => {
 			f = fixture((c) => c.finish(report(rows)));
 		expect(await main(["--check"], f.io)).toBe(0);
 		expect(f.commands).toHaveLength(2);
-		expect(f.commands[1]!.at(-1)).toBe(TOOL_SCHEMA_SELECT);
+		expect(f.commands[1]!.at(-1)).toBe(FIRST_PAGE);
 		expect(f.commands[1]!.slice(2, 10)).toEqual([
 			"d1",
 			"execute",
@@ -381,6 +384,97 @@ describe("real registry and owning main", () => {
 		]);
 		expect(f.logs.join("\n")).toContain("Check passed");
 		expect(f.errors).toEqual([]);
+	});
+	// Regression: Ship's repair step failed once one SELECT of every schema
+	// passed the reader's byte budget. Pages keep each read bounded.
+	test("apply pages a schema total larger than one command's byte budget", async () => {
+		const db = new Database(":memory:");
+		db.run("CREATE TABLE apps (id TEXT PRIMARY KEY, slug TEXT)");
+		db.run(
+			"CREATE TABLE app_tools (id TEXT PRIMARY KEY, app_id TEXT, tool_id TEXT, tool_type_id TEXT, schema_dialect TEXT, input_schema TEXT, output_schema TEXT, config TEXT)",
+		);
+		db.run("INSERT INTO apps VALUES ('fiction-app', 'tedix'), ('other', 'x')");
+		const insert = db.prepare(
+			"INSERT INTO app_tools VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		);
+		const config = (endpoint: string, transport = "rpc") =>
+			JSON.stringify({ endpoint, transport });
+		for (const r of requiredRows())
+			insert.run(
+				r.id,
+				"fiction-app",
+				r.tool_id,
+				r.tool_type_id,
+				r.schema_dialect,
+				r.input_schema,
+				r.output_schema,
+				config(r.endpoint),
+			);
+		const padding = JSON.stringify({ description: "x".repeat(1_048_576) });
+		const stale = 40;
+		for (let i = 0; i < stale; i++)
+			insert.run(
+				`fiction-stale-${i}`,
+				"fiction-app",
+				`stale-${i}`,
+				"rpc",
+				"json-schema-2020-12",
+				padding,
+				padding,
+				config("fiction/missing"),
+			);
+		// Rows outside the tedix app or the rpc transport are never read.
+		insert.run(
+			"a-other-app",
+			"other",
+			"x",
+			"rpc",
+			null,
+			padding,
+			null,
+			config("fiction/missing"),
+		);
+		insert.run(
+			"a-not-rpc",
+			"fiction-app",
+			"y",
+			"rpc",
+			null,
+			padding,
+			null,
+			config("fiction/missing", "mcp"),
+		);
+		const outputs: number[] = [];
+		const f = fixture((c, argv) => {
+			const out = report(db.query(argv.at(-1)!).all());
+			outputs.push(Buffer.byteLength(out));
+			c.finish(out);
+		});
+		try {
+			expect(await main(["--apply"], f.io)).toBe(0);
+			const reads = f.commands.filter((a) => a.at(-1)!.startsWith("WITH"));
+			expect(reads.length).toBeGreaterThan(2);
+			expect(reads[0]!.at(-1)).toBe(FIRST_PAGE);
+			const readBytes = outputs.slice(0, reads.length);
+			expect(readBytes.reduce((a, b) => a + b)).toBeGreaterThan(
+				READER_RAW_BYTE_LIMIT,
+			);
+			for (const size of readBytes)
+				expect(size).toBeLessThan(
+					2 * TOOL_SCHEMA_PAGE_BYTES + 3 * padding.length,
+				);
+			expect(f.logs.join("\n")).toContain(
+				`over ${REQUIRED_PROJECTION_ENDPOINTS.length + stale} rpc-transport tools`,
+			);
+			expect(db.query("SELECT id FROM app_tools ORDER BY id").all()).toEqual(
+				["a-not-rpc", "a-other-app", ...requiredRows().map((r) => r.id)]
+					.sort()
+					.map((id) => ({ id })),
+			);
+			expect(f.errors).toEqual([]);
+		} finally {
+			db.close();
+		}
 	});
 	test("empty valid data still fails all required missing projections", async () => {
 		const f = fixture();
@@ -432,6 +526,7 @@ describe("real registry and owning main", () => {
 						input_schema: null,
 						output_schema: null,
 						endpoint,
+						has_more: 0,
 					},
 				]),
 			),
@@ -452,7 +547,7 @@ describe("real registry and owning main", () => {
 			);
 			expect([...f.logs, ...f.errors].join("\n")).not.toContain(rawMarker);
 			expect(f.commands).toHaveLength(2);
-			expect(f.commands[1]!.at(-1)).toBe(TOOL_SCHEMA_SELECT);
+			expect(f.commands[1]!.at(-1)).toBe(FIRST_PAGE);
 			expect(f.logs.join("\n")).not.toContain("Check passed");
 		} finally {
 			converter.mockRestore();
@@ -479,7 +574,7 @@ describe("real registry and owning main", () => {
 			endpoint: "fiction/missing",
 		};
 		const f = fixture((c, a) =>
-			c.finish(report(a.at(-1) === TOOL_SCHEMA_SELECT ? [valid, stale] : [])),
+			c.finish(report(a.at(-1) === FIRST_PAGE ? [valid, stale] : [])),
 		);
 		expect(
 			await main(["--check", "--apply", "--only=needs-update,stale"], f.io),
@@ -508,7 +603,7 @@ describe("real registry and owning main", () => {
 		}));
 		const f = fixture((c, a, i) =>
 			c.finish(
-				report(a.at(-1) === TOOL_SCHEMA_SELECT ? rows : []),
+				report(a.at(-1) === FIRST_PAGE ? rows : []),
 				`write failed with ${FICTION_TOKEN}`,
 				i === 3 ? 1 : 0,
 			),
@@ -614,7 +709,7 @@ describe("publication and immutable original scope", () => {
 		}));
 		const f = fixture((c, a, i) => {
 			if (i === 2) f.advance(30_000);
-			c.finish(report(a.at(-1) === TOOL_SCHEMA_SELECT ? rows : []));
+			c.finish(report(a.at(-1) === FIRST_PAGE ? rows : []));
 		});
 		expect(await main(["--apply", "--only=a,b"], f.io)).toBe(1);
 		expect(f.commands).toHaveLength(3);
@@ -663,7 +758,7 @@ describe("diagnosable refusals", () => {
 		expect(cause).toContain("More than one account available");
 		expect(cause).not.toContain(FICTION_TOKEN);
 		expect(cause).not.toContain("\u001b");
-		expect(cause).not.toContain(TOOL_SCHEMA_SELECT);
+		expect(cause).not.toContain(FIRST_PAGE);
 		expect(cause.length).toBeLessThan(2 * READER_DIAGNOSTIC_TAIL_CHARS + 500);
 	});
 	test("spawn failure names the errno", async () => {

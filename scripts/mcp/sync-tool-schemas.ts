@@ -96,7 +96,15 @@ export const REQUIRED_PROJECTION_ENDPOINTS = [
 	"graphRetrievalBenchmarks/getGate",
 ] as const;
 
+/**
+ * Raw stdout+stderr bytes one child command may produce. The schema read is
+ * paged (see TOOL_SCHEMA_PAGE_BYTES), so this bounds one page, not the total
+ * schema size: a page of up to 8 MiB of schema JSON plus one more row, with
+ * every character JSON-escaped once more in Wrangler's output, stays under it.
+ */
 export const READER_RAW_BYTE_LIMIT = 33_554_432;
+/** Schema JSON bytes after which a SELECT page stops taking further rows. */
+export const TOOL_SCHEMA_PAGE_BYTES = 8_388_608;
 export const READER_DEADLINE_MS = 30_000;
 /** Per-stream tail kept for refusal diagnostics; bounded and redacted before printing. */
 export const READER_DIAGNOSTIC_TAIL_CHARS = 2_000;
@@ -187,14 +195,19 @@ export interface ReaderIo {
 }
 export interface ReaderScope {
 	readonly signal: AbortSignal | undefined;
+	/** Raw bytes read across all commands; observed only, never a limit. */
 	readonly rawBytes: number;
 	check(): void;
 	remaining(): number;
-	charge(bytes: number): void;
+	/** A fresh READER_RAW_BYTE_LIMIT budget for one child command. */
+	meter(): (bytes: number) => void;
 	fail(stage: string, detail?: string): Error;
 }
 
-/** One original monotonic deadline and shared budget, private from its callers. */
+/**
+ * One original monotonic deadline for the whole run, private from its callers,
+ * and a raw byte budget per command so paged reads never depend on total size.
+ */
 export function createReaderScope(
 	io: ReaderIo,
 	signal?: AbortSignal,
@@ -235,16 +248,19 @@ export function createReaderScope(
 			check();
 			return deadline - now();
 		},
-		charge(size: number) {
-			check();
-			if (
-				!Number.isSafeInteger(size) ||
-				size < 0 ||
-				!Number.isSafeInteger(bytes + size) ||
-				bytes + size > READER_RAW_BYTE_LIMIT
-			)
-				throw fail("raw byte budget");
-			bytes += size;
+		meter() {
+			let used = 0;
+			return (size: number) => {
+				check();
+				if (
+					!Number.isSafeInteger(size) ||
+					size < 0 ||
+					used + size > READER_RAW_BYTE_LIMIT
+				)
+					throw fail("raw byte budget");
+				used += size;
+				bytes += size;
+			};
 		},
 		fail,
 	});
@@ -381,6 +397,7 @@ function collectCommand(
 		let stdoutEnd = false;
 		let stderrEnd = false;
 		const chunks: string[] = [];
+		const charge = scope.meter();
 		// Bounded rolling tail of stderr, only ever printed (redacted) on refusal.
 		let stderrTail = "";
 		const keepTail = (text: string) => {
@@ -435,7 +452,7 @@ function collectCommand(
 			if (terminal) return;
 			try {
 				if (!(chunk instanceof Uint8Array)) throw scope.fail("stream chunk");
-				scope.charge(chunk.byteLength);
+				charge(chunk.byteLength);
 				const decoded = decoder.decode(chunk, { stream: true });
 				if (keep) chunks.push(decoded);
 				else keepTail(decoded);
@@ -567,19 +584,50 @@ interface D1ToolState {
 	outputSchema: unknown;
 	endpoint: string | null;
 }
-export const TOOL_SCHEMA_SELECT = `SELECT id, tool_id, tool_type_id, schema_dialect, json(input_schema) AS input_schema, json(output_schema) AS output_schema, json_extract(config, '$.endpoint') AS endpoint FROM app_tools WHERE app_id = ${TEDIX_APP_ID_SQL} AND json_extract(config, '$.transport') = 'rpc'`;
+const SCHEMA_JSON_BYTES = `COALESCE(length(CAST(json(input_schema) AS BLOB)), 0) + COALESCE(length(CAST(json(output_schema) AS BLOB)), 0)`;
+/**
+ * One keyset page of contract-backed RPC rows, ordered by id after `after`.
+ * Rows are taken until TOOL_SCHEMA_PAGE_BYTES of schema JSON precede the next
+ * one (the first row always fits), so each Wrangler result stays bounded
+ * however many tools exist. `has_more` says whether rows remain after the page.
+ */
+export function toolSchemaPageSelect(after: string | null): string {
+	const cursor = after === null ? "" : ` AND id > ${sqlString(after)}`;
+	return `WITH remaining AS (SELECT id, SUM(${SCHEMA_JSON_BYTES}) OVER (ORDER BY id ROWS UNBOUNDED PRECEDING) - (${SCHEMA_JSON_BYTES}) AS bytes_before FROM app_tools WHERE app_id = ${TEDIX_APP_ID_SQL} AND json_extract(config, '$.transport') = 'rpc'${cursor}) SELECT t.id AS id, t.tool_id AS tool_id, t.tool_type_id AS tool_type_id, t.schema_dialect AS schema_dialect, json(t.input_schema) AS input_schema, json(t.output_schema) AS output_schema, json_extract(t.config, '$.endpoint') AS endpoint, EXISTS (SELECT 1 FROM remaining WHERE bytes_before >= ${TOOL_SCHEMA_PAGE_BYTES}) AS has_more FROM app_tools t JOIN remaining r ON r.id = t.id WHERE r.bytes_before < ${TOOL_SCHEMA_PAGE_BYTES} ORDER BY t.id`;
+}
 async function fetchD1Rows(
 	scope: ReaderScope,
 	io: ReaderIo,
 	tools: ReaderTools,
 ): Promise<D1ToolState[]> {
-	const parsed = await executeD1(TOOL_SCHEMA_SELECT, scope, io, tools);
+	const rows: D1ToolState[] = [];
+	let after: string | null = null;
+	for (;;) {
+		const page = await fetchD1Page(after, scope, io, tools);
+		rows.push(...page.rows);
+		const last = page.rows.at(-1);
+		if (!page.hasMore || !last) return rows;
+		after = last.id;
+	}
+}
+async function fetchD1Page(
+	after: string | null,
+	scope: ReaderScope,
+	io: ReaderIo,
+	tools: ReaderTools,
+): Promise<{ rows: D1ToolState[]; hasMore: boolean }> {
+	const parsed = await executeD1(toolSchemaPageSelect(after), scope, io, tools);
 	scope.check();
-	return parsed.results.map((row) => {
+	let hasMore = false;
+	let previous = after;
+	const rows = parsed.results.map((row) => {
 		scope.check();
 		if (
 			!record(row) ||
 			typeof row.id !== "string" ||
+			// Strictly increasing ids keep paging finite and free of repeats.
+			(previous !== null && row.id <= previous) ||
+			(row.has_more !== 0 && row.has_more !== 1) ||
 			typeof row.tool_id !== "string" ||
 			![
 				"tool_type_id",
@@ -594,6 +642,8 @@ async function fetchD1Rows(
 			)
 		)
 			throw scope.fail("SELECT row aliases");
+		previous = row.id;
+		hasMore ||= row.has_more === 1;
 		try {
 			const value = {
 				id: row.id,
@@ -616,6 +666,7 @@ async function fetchD1Rows(
 			throw scope.fail("nested schema JSON");
 		}
 	});
+	return { rows, hasMore };
 }
 
 function diff(
