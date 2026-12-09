@@ -4,6 +4,7 @@
  */
 
 import { drizzle } from "drizzle-orm/d1";
+import { coreStore } from "./core-store/dialect";
 import * as schema from "./schema/index";
 import { getD1Relations } from "./schema/relations";
 import { observeD1, registerD1BindingKey } from "./slow-query";
@@ -54,12 +55,30 @@ export interface LogStores {
 }
 
 const logStores = new WeakMap<object, LogStores>();
-/** Discover current and historical logs bindings without a fixed partition cap. */
+
+/**
+ * The plain main store for `db`. A registered client keeps its main: on the
+ * Postgres core store that is a view of the scope client, while `db.$client`
+ * is the pg pool, which a D1 client cannot query.
+ */
+function mainStore(db: DbClient): DbClient {
+	const registered = logStores.get(db)?.main;
+	if (registered) return registered;
+	if (coreStore(db) === "postgres")
+		throw new Error("A Postgres client needs an explicit main log store");
+	return createDbClient(db.$client);
+}
+
+/**
+ * Discover current and historical logs bindings without a fixed partition cap.
+ * Configuring a registered client again keeps its main store and archives
+ * unless the caller passes new ones.
+ */
 export function configureLogStore(
 	db: DbClient,
 	bindings: object,
-	archives: readonly LogArchiveSource[] = [],
-	main: DbClient = createDbClient(db.$client),
+	archives: readonly LogArchiveSource[] = logStores.get(db)?.archives ?? [],
+	main?: DbClient,
 ): void {
 	const seen = new Set<D1Database>();
 	const partitions = Object.entries(bindings)
@@ -72,7 +91,7 @@ export function configureLogStore(
 		});
 	if (!partitions.length && !archives.length) return;
 	logStores.set(db, {
-		main,
+		main: main ?? mainStore(db),
 		logs: partitions.find((partition) => partition.binding === "LOGS_DB")?.db,
 		partitions,
 		archives: [...archives],
@@ -85,7 +104,7 @@ export function configureLogArchives(
 	archives: readonly LogArchiveSource[],
 ): void {
 	const stores = logStores.get(db) ?? {
-		main: createDbClient(db.$client),
+		main: mainStore(db),
 		partitions: [],
 	};
 	stores.archives = [...archives];

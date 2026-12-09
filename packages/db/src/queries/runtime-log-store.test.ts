@@ -5,8 +5,12 @@
  */
 
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { sql } from "drizzle-orm";
+import { readMigrationFiles } from "drizzle-orm/migrator";
 import { describe, expect, it } from "vite-plus/test";
 import { configureLogStore, createDbClient } from "../client";
+import { postgresClientView } from "../core-store/client";
 import { skillRunArtifacts } from "../schema/cognitive";
 import {
 	kernelRuntimeEvents,
@@ -14,6 +18,7 @@ import {
 } from "../schema/cognitive-runtime";
 import { logPartition } from "../schema/logs-db";
 import { createD1Facade } from "../test/d1-facade";
+import { createPGliteFacade } from "../test/pglite-facade";
 import { tableDdl } from "../test/schema-ddl";
 import {
 	getTediRuntimeEventById,
@@ -316,4 +321,42 @@ describe("merged runtime event reads", () => {
 		});
 		expect(terminal.map((row) => row.id)).toEqual(["c4"]);
 	});
+
+	it("keeps the Postgres main store when a job configures the scope client again", async () => {
+		const pg = await createPGliteFacade();
+		try {
+			for (const migration of readMigrationFiles({
+				migrationsFolder: fileURLToPath(
+					new URL("../../drizzle-pg", import.meta.url),
+				),
+			}))
+				for (const ddl of migration.sql) await pg.engine.exec(ddl);
+			await pg.engine.exec("SET session_replication_role = replica");
+			await pg.db.run(
+				sql`INSERT INTO tedi_runtime_events(id, organization_id, tedi_id, kind, runtime_backend, created_at) VALUES ('new', ${ORG}, ${TEDI}, 'message.completed', 'custom', '2026-10-02T00:00:00.000Z')`,
+			);
+			const logs = store();
+			logs.tedi("old", "2026-10-01T00:00:00.000Z");
+			// withCoreStore registers the scope client; work maintenance then
+			// configured it again with only the bindings.
+			configureLogStore(
+				pg.db,
+				{ LOGS_DB: logs.binding },
+				[],
+				postgresClientView(pg.db),
+			);
+			configureLogStore(pg.db, { LOGS_DB: logs.binding });
+			const rows = await listTediRuntimeEventsForRouter(pg.db, {
+				organizationId: ORG,
+				tediId: TEDI,
+				kinds: ["message.received", "message.completed"],
+				since: "2026-09-30T00:00:00.000Z",
+				order: "desc",
+				limit: 80,
+			});
+			expect(rows.map((row) => row.id)).toEqual(["new", "old"]);
+		} finally {
+			await pg.close();
+		}
+	}, 60_000);
 });
