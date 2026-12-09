@@ -18,13 +18,25 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { beforeEach, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { createBaseAppFromCatalog } from "@tedix/db/queries/catalog/create-base-app";
 import { connectMcpServer } from "../../../lib/mcp-client";
 import type { BaseContext } from "../../orpc";
-import { createFromEndpointCatalog } from "./source-administration";
+import { ensurePendingToolReviewApprovals } from "../../../services/tool-review-approvals";
+import {
+	createBaseAppFromCatalogProcedure,
+	createFromEndpointCatalog,
+} from "./source-administration";
 
 vi.mock("../../../lib/mcp-client", async (load) => ({
 	...(await load<typeof import("../../../lib/mcp-client")>()),
 	connectMcpServer: vi.fn(),
+}));
+
+vi.mock("@tedix/db/queries/catalog/create-base-app", () => ({
+	createBaseAppFromCatalog: vi.fn(),
+}));
+vi.mock("../../../services/tool-review-approvals", () => ({
+	ensurePendingToolReviewApprovals: vi.fn(),
 }));
 
 function setup() {
@@ -60,7 +72,7 @@ function setup() {
 			url: new URL("https://api.example.test/rpc/catalog/createFromEndpoint"),
 		} as BaseContext,
 	});
-	return { db, submit };
+	return { db, binding, submit };
 }
 
 const endpoint = "https://mcp.example.test/mcp";
@@ -216,4 +228,56 @@ it("never reports success for a mixed tool and event set from racing reimports",
 	if (outcomes.every((o) => o.status === "fulfilled"))
 		expect(consistent).toBe(true);
 	expect(outcomes.some((o) => o.status === "fulfilled")).toBe(true);
+});
+
+it("opens tool review for a new base app only when not a dry run", async () => {
+	const { db, binding } = setup();
+	const app = {
+		id: "00000000-0000-4000-8000-000000000010",
+		slug: "example",
+		name: "Example",
+		organizationId: "00000000-0000-4000-8000-000000000001",
+	};
+	vi.mocked(createBaseAppFromCatalog).mockResolvedValue({
+		app,
+		created: true,
+		sync: {
+			catalogAppId: definitionId,
+			catalogAppName: "Example",
+			appId: app.id,
+			appName: app.name,
+			mcpServerUrl: endpoint,
+			dryRun: false,
+			results: [],
+			summary: "",
+		},
+	} as never);
+	const create = createRouterClient(createBaseAppFromCatalogProcedure, {
+		context: {
+			db,
+			env: {
+				ENVIRONMENT: "test",
+				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
+				DB: binding,
+			},
+			organizationId: app.organizationId,
+			headers: new Headers({
+				"X-Service-Binding": "true",
+				"X-Tedix-Tedi-Scopes": "catalog:manage",
+			}),
+			url: new URL("https://api.example.test/rpc/catalog/createBaseApp"),
+		} as BaseContext,
+	});
+	const input = {
+		catalogAppId: definitionId,
+		organizationId: app.organizationId,
+	};
+	await create({ ...input, dryRun: true });
+	expect(ensurePendingToolReviewApprovals).not.toHaveBeenCalled();
+	await create({ ...input, dryRun: false });
+	expect(ensurePendingToolReviewApprovals).toHaveBeenCalledWith(db, {
+		organizationId: app.organizationId,
+		appId: app.id,
+		appName: app.name,
+	});
 });

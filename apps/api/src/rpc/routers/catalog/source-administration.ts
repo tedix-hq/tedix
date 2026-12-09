@@ -514,6 +514,13 @@ export const createBaseAppFromCatalogProcedure =
 			requireCatalogOperatorAccess(context);
 			const { db } = context;
 			const result = await createBaseAppFromCatalog(db, input);
+			if (!input.dryRun) {
+				await ensurePendingToolReviewApprovals(db, {
+					organizationId: result.app.organizationId,
+					appId: result.app.id,
+					appName: result.app.name,
+				});
+			}
 			return {
 				app: {
 					id: result.app.id,
