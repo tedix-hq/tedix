@@ -407,6 +407,17 @@ export function patchReverseProxyHtml(html: string, org: OrgInfo): string {
 	return patched;
 }
 
+// Theme layouts written before the hot stylesheet was retired on 8 Dec 2026
+// still link to /_tedix/theme.css, which now returns 404.
+const RETIRED_HOT_THEME_LINK =
+	/[ \t]*<link\b[^>]*\bdata-tedix-hot-theme\b[^>]*>\r?\n?/gi;
+
+export function dropRetiredHotThemeLink(html: string): string {
+	return html.includes("data-tedix-hot-theme")
+		? html.replace(RETIRED_HOT_THEME_LINK, "")
+		: html;
+}
+
 export async function withLeadAttribution(
 	html: string,
 	requestUrl: URL,

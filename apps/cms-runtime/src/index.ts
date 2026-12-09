@@ -152,6 +152,7 @@ import {
 	canonicalizeSitemapUrls,
 	sitemapUsesTrailingSlash,
 	patchReverseProxyHtml,
+	dropRetiredHotThemeLink,
 	withLeadAttribution,
 	patchReverseProxyLocation,
 	normalizePublicProxyRequest,
@@ -1920,7 +1921,7 @@ async function finishTenantResponse(
 			if (shouldPatchReverseProxyText) {
 				const decodedBody = new TextDecoder().decode(body);
 				const textBody = ct.startsWith("text/html")
-					? ensureWebMcpBridge(decodedBody, org)
+					? ensureWebMcpBridge(dropRetiredHotThemeLink(decodedBody), org)
 					: canonicalizeSitemapUrls(
 							decodedBody,
 							sitemapUsesTrailingSlash(org, env),

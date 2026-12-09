@@ -22,7 +22,7 @@ import {
 	marketingResponse,
 	type MarketingEnv,
 } from "./marketing";
-import { patchReverseProxyHtml } from "./public-proxy";
+import { dropRetiredHotThemeLink, patchReverseProxyHtml } from "./public-proxy";
 import { tenantMediaKeyFromHref } from "./tenant-media";
 const env = {
 	MARKETING_DOMAINS: "landing.tedix.dev",
@@ -71,6 +71,12 @@ describe("path-mounted CMS image variants", () => {
 		expect(patched).toContain('href="https://www.example.com/journal/_image?');
 		expect(patched).toContain('src="https://other.example/_image?');
 		expect(patched).not.toContain("/journal/journal/_image");
+	});
+	it("drops only the retired hot-theme stylesheet links", () => {
+		const kept =
+			'<link rel="stylesheet" href="/_astro/PostCard.css">\n\t\t<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2">';
+		const html = `<head>\n\t\t<link rel="stylesheet" href="/_tedix/theme.css" data-tedix-hot-theme>\n\t\t${kept}\n\t\t<link data-tedix-hot-theme rel="stylesheet" href="/_tedix/theme.css" />\n</head>`;
+		expect(dropRetiredHotThemeLink(html)).toBe(`<head>\n\t\t${kept}\n</head>`);
 	});
 	it("accepts only the resolved tenant prefix and safe media keys", () => {
 		expect(
