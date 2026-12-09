@@ -5393,6 +5393,9 @@ export class LaneDispatcher {
 						"list",
 						"--input",
 						JSON.stringify({
+							// The gateway trims Work reads to a few fields unless asked; routing needs
+							// metadata (the dispatch plan pin, tags, run block).
+							detail: "full",
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
 								? { executor: [...policyExecutors(this.policy), "any-local"] }
@@ -6033,6 +6036,9 @@ export class LaneDispatcher {
 						"list",
 						"--input",
 						JSON.stringify({
+							// The gateway trims Work reads to a few fields unless asked; routing needs
+							// metadata (the dispatch plan pin, tags, run block).
+							detail: "full",
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
 								? { executor: [...policyExecutors(this.policy), "any-local"] }
@@ -6804,6 +6810,9 @@ export class LaneDispatcher {
 						"list",
 						"--input",
 						JSON.stringify({
+							// The gateway trims Work reads to a few fields unless asked; routing needs
+							// metadata (the dispatch plan pin, tags, run block).
+							detail: "full",
 							disposition: "accepted",
 							executor:
 								this.options.executor === "any-local"
@@ -6903,6 +6912,9 @@ export class LaneDispatcher {
 				"list",
 				"--input",
 				JSON.stringify({
+					// The gateway trims Work reads to a few fields unless asked; routing needs
+					// metadata (the dispatch plan pin, tags, run block).
+					detail: "full",
 					disposition: "accepted",
 					executor: donor,
 					dispatchReadyOnly: true,
@@ -7817,6 +7829,9 @@ export class LaneDispatcher {
 			"list",
 			"--input",
 			JSON.stringify({
+				// The gateway trims Work reads to a few fields unless asked; routing needs
+				// metadata (the dispatch plan pin, tags, run block).
+				detail: "full",
 				disposition: "proposed",
 				...(this.options.executor === "any-local"
 					? { executor: policyExecutors(this.policy) }
