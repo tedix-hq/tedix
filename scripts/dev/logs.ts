@@ -3,6 +3,13 @@ import { parseArgs } from "node:util";
 const gatewayNeedle =
 	"mcp_grant_timing|resolveSessionAuth|recordVerifiedMcpExecution|recordPolicyToolApproval|/audit/createEvent|/audit/createTelemetryBatch";
 
+export const usage =
+	"Usage: bun run logs -- [--service <name>] [--needle <text>] [--gateway] [--trace <id>] [--since <20m|ISO>] [--until <ISO>] [--limit <1-1000>]";
+
+export function wantsHelp(args: string[]) {
+	return args.some((arg) => arg === "--help" || arg === "-h");
+}
+
 export function buildQuery(args: string[], now = Date.now()) {
 	const { values } = parseArgs({
 		args: args[0] === "--" ? args.slice(1) : args,
@@ -146,6 +153,10 @@ export function compactRow(event: LogEvent) {
 
 if (import.meta.main) {
 	try {
+		if (wantsHelp(Bun.argv.slice(2))) {
+			console.log(usage);
+			process.exit(0);
+		}
 		const query = buildQuery(Bun.argv.slice(2));
 		const child = Bun.spawn(
 			["cf", "o11y", "telemetry", "query", "--body", JSON.stringify(query)],

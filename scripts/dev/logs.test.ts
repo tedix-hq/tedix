@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildQuery, compactRow } from "./logs";
+import { buildQuery, compactRow, usage, wantsHelp } from "./logs";
 
 test("trace and service filters reach Cloudflare together with a bounded window", () => {
 	const query = buildQuery(
@@ -138,4 +138,28 @@ test("call-cost retention logs keep fields that join scan and settlement receipt
 	expect(
 		JSON.parse(compactRow({ timestamp: 0, source: receipt })),
 	).toMatchObject(receipt);
+});
+
+test("--help prints usage and exits 0 without querying", () => {
+	expect(wantsHelp(["--", "--help"])).toBe(true);
+	expect(wantsHelp(["-h"])).toBe(true);
+	expect(wantsHelp(["--service", "x"])).toBe(false);
+	for (const flag of [
+		"--service",
+		"--needle",
+		"--gateway",
+		"--trace",
+		"--since",
+		"--until",
+		"--limit",
+	])
+		expect(usage).toContain(flag);
+	const run = Bun.spawnSync(
+		[process.execPath, "scripts/dev/logs.ts", "--help"],
+		{
+			env: { ...process.env, PATH: "/nonexistent" },
+		},
+	);
+	expect(run.exitCode).toBe(0);
+	expect(run.stdout.toString()).toContain("Usage:");
 });
