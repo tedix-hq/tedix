@@ -372,6 +372,14 @@ export function registerThemeArtifactTools(
 						.max(20),
 				}),
 			),
+			// The tenant's own theme repo; never force-pushes, builds or deploys.
+			annotations: { destructiveHint: false },
+			_meta: {
+				"com.tedix/policy": {
+					riskTier: "bounded_write",
+					blastRadius: "tenant",
+				},
+			},
 		},
 		async (args: {
 			expectedHead: string;

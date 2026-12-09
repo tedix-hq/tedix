@@ -269,9 +269,10 @@ export function registerDeployTools(
 				}),
 			),
 			annotations: { destructiveHint: false },
+			// A private, non-activated preview; activation is theme_deploy.
 			_meta: {
 				"com.tedix/policy": {
-					riskTier: "high_impact_write",
+					riskTier: "bounded_write",
 					blastRadius: "tenant",
 				},
 			},
