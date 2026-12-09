@@ -208,6 +208,7 @@ describe("core-copy worker", () => {
 		"20261130200000_work_review_session_independence";
 	const REVIEW_BACKLOG_MIGRATION =
 		"20261130200619_work_review_default_none_backlog";
+	const WAVE_1C_DROP_MIGRATION = "20261209140358_drop-wave-1c-leftover-tables";
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
 		expect(parseSchemaRequestBody("")).toEqual({ mode: "ordinary" });
@@ -344,7 +345,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}, ${WAVE_1C_DROP_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -364,6 +365,7 @@ describe("core-copy worker", () => {
 					API_KEY_JSONB_GUARDS_MIGRATION,
 					LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+					WAVE_1C_DROP_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -494,6 +496,7 @@ describe("core-copy worker", () => {
 				API_KEY_JSONB_GUARDS_MIGRATION,
 				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
+				WAVE_1C_DROP_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),

@@ -594,6 +594,12 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		reason:
 			"Reconcile duplicate rows and enforce uniqueness after the Postgres cutover",
 	}),
+	"20261209140358_drop-wave-1c-leftover-tables": Object.freeze({
+		name: "20261209140358_drop-wave-1c-leftover-tables",
+		sha256: "9e344035bc168a209286dfa5641c78e2f1689f29ba6addbe3e533ecafa501177",
+		reason:
+			"Drops items, jobs, app_templates and the citation checkpoint; apply after the Workers that stop reading them are live",
+	}),
 });
 
 export interface ReviewedIndexKeyExpectation {
