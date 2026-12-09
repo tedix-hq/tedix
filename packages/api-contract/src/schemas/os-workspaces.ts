@@ -107,7 +107,8 @@ const WorkspaceEventPilotWitnessSchema = z.object({
 	historySha256: Sha256HexSchema,
 });
 export const WorkspaceRecoveryDrillResultSchema = z.object({
-	state: z.enum(["prepared", "verified"]),
+	/** `restarting`: restore reset the fixture object; call verify next. */
+	state: z.enum(["prepared", "restarting", "verified"]),
 	capturedAt: z.string(),
 	eventPilot: z
 		.object({

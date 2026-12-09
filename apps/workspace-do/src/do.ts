@@ -84,7 +84,7 @@ import {
 import { DurableObject, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import type {
 	runWorkspaceRecoveryDrill,
-	WorkspaceRecoveryPhase,
+	WorkspaceRecoveryDrillPhase,
 } from "./workspace-recovery-drill";
 import type { Message } from "@earendil-works/pi-ai";
 import { createDbSession } from "@tedix/db/client";
@@ -1230,7 +1230,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 
 	async rehearseStorageRecovery(
 		scope: WorkspaceScope,
-		phase: WorkspaceRecoveryPhase,
+		phase: WorkspaceRecoveryDrillPhase,
 		agentId: string,
 		drillId: string,
 	) {
@@ -9788,7 +9788,7 @@ export interface WorkspaceRpc
 	};
 	rehearseStorageRecovery(
 		scope: WorkspaceScope,
-		phase: WorkspaceRecoveryPhase,
+		phase: WorkspaceRecoveryDrillPhase,
 		agentId: string,
 		drillId: string,
 	): ReturnType<typeof runWorkspaceRecoveryDrill>;

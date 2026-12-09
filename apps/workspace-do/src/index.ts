@@ -523,12 +523,21 @@ export class InternalEntrypoint
 			agentId,
 			drillId,
 		);
-		return stubFor(this.env, scope).rehearseStorageRecovery(
+		const stub = stubFor(this.env, scope);
+		const result = await stub.rehearseStorageRecovery(
 			scope,
 			phase,
 			agentId,
 			drillId,
 		);
+		if (result.state === "restarting") {
+			try {
+				await stub.rehearseStorageRecovery(scope, "restart", agentId, drillId);
+			} catch {
+				// ctx.abort() disconnects the RPC; the verify phase is the proof.
+			}
+		}
+		return result;
 	}
 	readGadgetExecutionOutput(
 		scope: WorkspaceScope,

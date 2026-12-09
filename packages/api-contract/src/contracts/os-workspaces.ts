@@ -439,7 +439,7 @@ export const osWorkspacesContract = oc
 					summary:
 						"Rehearse workspace SQLite, document, execution receipt, and app state mutation recovery in a disposable EU fixture",
 					description:
-						"Machine-agent only. Use one drill ID for prepare, restore and verify. Restore restarts the disposable object, so the verification call determines whether it succeeded. No existing workspace can be targeted.",
+						"Machine-agent only. Use one drill ID for prepare, restore and verify. Prepare copies the document and sheet bodies to a separate backup prefix; restore deletes the live bodies, copies them back from that backup and returns `restarting` while the disposable object restarts. Verify then reads the restored bodies without rewriting them, and only its result determines whether recovery succeeded. No existing workspace can be targeted.",
 				})
 				.input(WorkspaceRecoveryDrillInputSchema)
 				.output(WorkspaceRecoveryDrillResultSchema),

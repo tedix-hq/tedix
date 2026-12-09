@@ -51,6 +51,8 @@ import type { checkGadgetStatePilot } from "./gadget-state-pilot";
 import { deleteGadgetState } from "./gadget-state";
 
 export type WorkspaceRecoveryPhase = "prepare" | "restore" | "verify";
+/** Internal follow-up to restore: resets the object in its own call. */
+export type WorkspaceRecoveryDrillPhase = WorkspaceRecoveryPhase | "restart";
 
 export async function workspaceRecoveryScope(
 	organizationId: string,
@@ -69,19 +71,25 @@ export async function workspaceRecoveryScope(
 interface FixtureOutput {
 	id: string;
 	revisionId: string;
-	body: string;
 	bodyKey: string;
 	expectedSha256: string;
+}
+
+/** A document or sheet body object copied byte for byte under the drill prefix. */
+interface BackedUpBody {
+	key: string;
+	sha256: string;
 }
 
 type Receipt =
 	| { state: "preparing" }
 	| {
-			state: "prepared" | "verified";
+			state: "prepared" | "restarting" | "verified";
 			bookmark: string;
 			capturedAt: string;
 			outputs: FixtureOutput[];
 			bodyKeys: string[];
+			backup?: BackedUpBody[];
 			ownerId: string;
 			revokedId: string;
 			executionId: string;
@@ -138,7 +146,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 	db: TenantStoreDb;
 	env: WorkspaceEnv;
 	scope: WorkspaceScope;
-	phase: WorkspaceRecoveryPhase;
+	phase: WorkspaceRecoveryDrillPhase;
 	agentId: string;
 	copyExecution(
 		executionId: string,
@@ -164,7 +172,9 @@ export async function runWorkspaceRecoveryDrill(input: {
 		throw new Error("Workspace recovery requires a reserved EU fixture");
 	}
 	const bucket = env.R2_BUCKET;
-	const receiptKey = `workspace-recovery-drill/v1/${encodeURIComponent(scope.organizationId)}/${encodeURIComponent(scope.workspaceId)}/receipt.json`;
+	const drillPrefix = `workspace-recovery-drill/v1/${encodeURIComponent(scope.organizationId)}/${encodeURIComponent(scope.workspaceId)}`;
+	const receiptKey = `${drillPrefix}/receipt.json`;
+	const backupKey = (key: string) => `${drillPrefix}/backup/${key}`;
 	const object = await bucket.get(receiptKey);
 	const prior = object ? await object.json<Receipt>() : null;
 	const sourceHistory = () =>
@@ -358,10 +368,19 @@ export async function runWorkspaceRecoveryDrill(input: {
 			outputs.push({
 				id,
 				revisionId,
-				body,
 				bodyKey: stored.bodyR2Key,
 				expectedSha256: await sha256Hex(await readOutputBody(bucket, revision)),
 			});
+		}
+		// The independent copy restore reads back; verify never rewrites a body.
+		const backup: BackedUpBody[] = [];
+		for (const key of bodyKeys) {
+			const source = await bucket.get(key);
+			if (!source) throw new Error("Workspace recovery body was not stored");
+			const bytes = await source.arrayBuffer();
+			const sha256 = await sha256Hex(bytes);
+			await bucket.put(backupKey(key), bytes, { sha256 });
+			backup.push({ key, sha256 });
 		}
 		const gadget = await prepareGadgetPilot(
 			shared,
@@ -415,6 +434,7 @@ export async function runWorkspaceRecoveryDrill(input: {
 			capturedAt,
 			outputs,
 			bodyKeys: [...bodyKeys, ...gadgetPilotBodyKeys(scope, gadget)],
+			backup,
 			ownerId,
 			revokedId,
 			executionId,
@@ -431,6 +451,17 @@ export async function runWorkspaceRecoveryDrill(input: {
 	if (!prior || prior.state === "preparing")
 		throw new Error("Workspace recovery checkpoint is unavailable");
 	if (prior.state === "verified") return recoveryResult(prior);
+	if (!prior.backup)
+		throw new Error("Use a fresh drill ID; this fixture has no body backup");
+
+	if (phase === "restart") {
+		if (
+			prior.state === "restarting" &&
+			(await ctx.storage.get(markerKey)) === "After recovery point"
+		)
+			restart();
+		return recoveryResult(prior);
+	}
 
 	if (phase === "restore") {
 		const current = await ctx.storage.get(markerKey);
@@ -448,14 +479,28 @@ export async function runWorkspaceRecoveryDrill(input: {
 		await updateOsWorkspace(shared, scope, { status: "archived" });
 		// Only delete bodies with content unique to this reserved fixture.
 		await bucket.delete(prior.bodyKeys);
+		for (const { key, sha256 } of prior.backup) {
+			const copy = await bucket.get(backupKey(key));
+			if (!copy) throw new Error("Workspace recovery backup is missing a body");
+			// R2 rejects the write unless the backup bytes match their digest.
+			await bucket.put(key, await copy.arrayBuffer(), { sha256 });
+		}
 		await ctx.storage.onNextSessionRestoreBookmark(prior.bookmark);
-		restart();
-		throw new Error("Workspace recovery restart scheduled");
+		const restarting = { ...prior, state: "restarting" } as const;
+		await bucket.put(receiptKey, JSON.stringify(restarting));
+		return recoveryResult(restarting);
 	}
 
 	const marker = await ctx.storage.get(markerKey);
 	if (marker !== scope.workspaceId && marker !== eventsReplayedMarker)
 		throw new Error("Workspace storage restore has not been observed");
+	// A fresh view skips the in-memory sheet cache, so every body comes from R2.
+	const restoredBodies: OutputBodyBucket = {
+		get: (key) => bucket.get(key),
+		put: () => {
+			throw new Error("Workspace recovery verify must not write bodies");
+		},
+	};
 	for (const output of prior.outputs) {
 		const row = await getOsOutput(db, { ...scope, outputId: output.id });
 		const revision = await getOsOutputRevision(db, {
@@ -469,14 +514,9 @@ export async function runWorkspaceRecoveryDrill(input: {
 		) {
 			throw new Error("Workspace document or sheet metadata did not restore");
 		}
-		const stored = await storeOutputBody(
-			bucket,
-			scope.organizationId,
-			output.body,
-		);
 		if (
-			stored.bodyR2Key !== output.bodyKey ||
-			(await sha256Hex(await readOutputBody(bucket, revision))) !==
+			revision.bodyR2Key !== output.bodyKey ||
+			(await sha256Hex(await readOutputBody(restoredBodies, revision))) !==
 				output.expectedSha256
 		) {
 			throw new Error("Workspace document or sheet body did not restore");
