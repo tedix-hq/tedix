@@ -116,6 +116,7 @@ vi.mock("@tedix/db/queries/work-items/hand-in", () => ({
 }));
 vi.mock("@tedix/db/queries/work-items/run-block", () => ({
 	reconcileUnassignedRunQuestions: vi.fn().mockResolvedValue(0),
+	rerouteOwnerRunQuestions: vi.fn().mockResolvedValue(0),
 }));
 afterEach(() => vi.restoreAllMocks());
 

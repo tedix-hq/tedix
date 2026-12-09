@@ -38,7 +38,10 @@ import { organizationModelEnv } from "../../services/unrouted-model-egress";
  * The drafting prompt is the versioned `replyDraft` block of the D1 publication.
  */
 
-import { reconcileUnassignedRunQuestions } from "@tedix/db/queries/work-items/run-block";
+import {
+	reconcileUnassignedRunQuestions,
+	rerouteOwnerRunQuestions,
+} from "@tedix/db/queries/work-items/run-block";
 import { needsHumanWorkAttention } from "@tedix/api-contract/utils/human-only-ask";
 import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { learningAutoReadiness } from "@tedix/api-contract/utils/decision-learning";
@@ -515,15 +518,33 @@ export async function judgeHeldWorkQuestion(
 		: null;
 }
 
-export function triageHeldWorkQuestions(
+/**
+ * The Work question gate's sweep: attach held questions and review handoffs
+ * once Clef has judged them or a recipient exists, then move open run-blocker
+ * questions outside the owner-only classes from the owner to the answerer.
+ */
+export async function triageHeldWorkQuestions(
 	context: Pick<BaseContext, "db" | "env">,
 	input: { orgId: string; at: string; deadlineMs: number; workItemId?: string },
 ) {
-	return reconcileUnassignedRunQuestions(context.db, input.orgId, input.at, {
-		deadlineMs: input.deadlineMs,
-		workItemId: input.workItemId,
-		judge: (question) => judgeHeldWorkQuestion(context, question),
-	});
+	const attached = await reconcileUnassignedRunQuestions(
+		context.db,
+		input.orgId,
+		input.at,
+		{
+			deadlineMs: input.deadlineMs,
+			workItemId: input.workItemId,
+			judge: (question) => judgeHeldWorkQuestion(context, question),
+		},
+	);
+	if (Date.now() >= input.deadlineMs) return attached;
+	return (
+		attached +
+		(await rerouteOwnerRunQuestions(context.db, input.orgId, input.at, {
+			deadlineMs: input.deadlineMs,
+			workItemId: input.workItemId,
+		}))
+	);
 }
 
 function protectedQuestionAttention(

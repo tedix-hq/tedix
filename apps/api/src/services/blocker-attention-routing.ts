@@ -1,14 +1,20 @@
 import { preferredVerificationDelegate } from "@tedix/db/queries/work-items/delegated-approvals";
 import {
+	isEvidenceCheckQuestion,
 	isRoutineWorkQuestion,
 	needsHumanWorkAttention,
+	ownerOnlyAskClass,
 } from "@tedix/api-contract/utils/human-only-ask";
 import { getWorkItemById } from "@tedix/db/queries/work-items/crud";
 import { queryWorkItemBlockers } from "@tedix/db/queries/work-items/relations";
 import type { BaseContext } from "../rpc/orpc";
 import type { VerifiedActiveWorkActor } from "../rpc/routers/work-items-principal";
 
-/** Assigns investigation, never approval or execution authority. */
+/**
+ * Assigns investigation, never approval or execution authority. An agent's
+ * question outside the owner-only classes goes to the named answerer; the
+ * answerer itself may still ask the owner (an escalation).
+ */
 export async function blockerAttentionRouting(
 	context: BaseContext,
 	orgId: string,
@@ -37,15 +43,16 @@ export async function blockerAttentionRouting(
 		? await getWorkItemById(context.db, input.workItemId, orgId)
 		: null;
 	if (input.workItemId && !work) return null;
-	if (
-		!asksForFacts &&
-		m.source !== "commitment_followup" &&
-		!(
-			m.source === "agent-turn-end" && m.schema === "tedix.decision-capture.v1"
-		) &&
-		!isRoutineWorkQuestion(input)
-	)
-		return null;
+	const investigation =
+		asksForFacts ||
+		m.source === "commitment_followup" ||
+		(m.source === "agent-turn-end" &&
+			m.schema === "tedix.decision-capture.v1") ||
+		isRoutineWorkQuestion(input) ||
+		isEvidenceCheckQuestion(input.subject);
+	// The gate: anything outside the owner-only classes has another answerer.
+	const gated = !investigation && ownerOnlyAskClass(input) === null;
+	if (!investigation && !gated) return null;
 	if (typeof m.blockerWorkItemId === "string" && work) {
 		const blockers = await queryWorkItemBlockers(context.db, work.id, orgId);
 		if (
@@ -68,17 +75,24 @@ export async function blockerAttentionRouting(
 	const lead = ownerId
 		? await preferredVerificationDelegate(context.db, orgId, ownerId)
 		: null;
-	const target =
+	const answerer =
 		lead ??
 		(work?.stewardType === "tedi" && work.stewardId
 			? { type: "tedi" as const, id: work.stewardId }
 			: work?.accountableOwnerType === "tedi" && work.accountableOwnerId
 				? { type: "tedi" as const, id: work.accountableOwnerId }
-				: actor);
+				: null);
+	if (
+		gated &&
+		(!answerer || (answerer.type === actor.type && answerer.id === actor.id))
+	)
+		return null;
+	const target = answerer ?? actor;
 	return {
 		target,
-		reason:
-			"Routine blocker investigation belongs to the machine owner; execution still requires admission.",
+		reason: gated
+			? "Not an owner-only ask (approval, sign-in or consent, money, outbound, legal or people); the named answerer answers from evidence or escalates."
+			: "Routine blocker investigation belongs to the machine owner; execution still requires admission.",
 		evidenceRef: work ? `/work/items/${work.id}` : null,
 	};
 }

@@ -35,6 +35,7 @@ import {
 	listOpenWorkDeployBlockCommits,
 	reconcileUnassignedRunQuestions,
 	releaseWorkDeployBlocks,
+	rerouteOwnerRunQuestions,
 } from "./run-block";
 import { summarizeWorkVerificationOutcomes } from "./verification-outcomes";
 import {
@@ -368,7 +369,7 @@ describe("Work review on hand-in", () => {
 				createdAt: start,
 			});
 			await db.insert(workItemRelations).values({
-				id: "dependency",
+				id: "00000000-0000-4000-8000-0000000000d1",
 				orgId: "org",
 				fromWorkItemId: "work",
 				toWorkItemId: "dependent",
@@ -1913,7 +1914,7 @@ describe("Attempt lease write fences", () => {
 		["Can you approve the invoice payment?", true, "user"],
 		["Can you approve this request?", true, "user"],
 		["Can you sign the NDA?", true, "user"],
-		["Can you decide what to do next?", true, "held"],
+		["Can you decide what to do next?", true, "escalated"],
 		["Is the evidence on the linked Work sufficient?", false, "judged"],
 	])(
 		"routes the blocker %s with delegate configured=%s",
@@ -1954,16 +1955,14 @@ describe("Attempt lease write fences", () => {
 			expect(await db.select().from(workInteractions)).toHaveLength(
 				initiallyAssigned ? 1 : 0,
 			);
-			if (targetType === "held") {
+			// Triage could not classify it: it escalates one level, never waits.
+			if (targetType === "escalated")
 				expect(
 					await reconcileUnassignedRunQuestions(db, "org", at, {
 						judge: async () => null,
 					}),
-				).toBe(0);
-				expect(await db.select().from(workInteractions)).toEqual([]);
-				return;
-			}
-			if (!initiallyAssigned) {
+				).toBe(1);
+			else if (!initiallyAssigned) {
 				const judge =
 					targetType === "judged"
 						? async () => "investigate" as const
@@ -2005,6 +2004,174 @@ describe("Attempt lease write fences", () => {
 			expect(await getWorkRunBlockWait(db, "org", "work", at)).toBeNull();
 		},
 	);
+
+	it.each([
+		["capability", { kind: "capability", capability: "cloudflare:d1 write" }],
+		[
+			"proposed dependency",
+			{ kind: "work", workItemId: "00000000-0000-4000-8000-0000000000d1" },
+		],
+	] as const)(
+		"sends a held %s review once a delegate exists",
+		async (_name, blocked) => {
+			const { db, sqlite } = await fixture();
+			const at = "2026-10-01T00:01:00.000Z";
+			await db.update(workItems).set({
+				accountableOwnerType: "user",
+				accountableOwnerId: "owner",
+				acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+				metadata: { onlyExecutor: "agent" },
+			});
+			await db.insert(workItems).values({
+				id: "00000000-0000-4000-8000-0000000000d1",
+				orgId: "org",
+				projectId: "area",
+				title: "Proposed dependency",
+				disposition: "proposed",
+				admissionSpecRevision: "dependency",
+				createdAt: start,
+			});
+			await db
+				.update(workAttempts)
+				.set({ metadata: { lane: true }, version: 2 });
+			await settleWorkItemAttempt(db, {
+				...caller,
+				outcome: "cancelled",
+				settledAt: at,
+				metadata: {
+					laneResult: {
+						outcome: "blocked",
+						workItemId: "work",
+						workVersion: 1,
+						contractVersion: 1,
+						outcomeText: "Deliver evidence",
+						blocked,
+					},
+				},
+			});
+			expect(await db.select().from(workInteractions)).toEqual([]);
+			sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
+				VALUES ('verifier', 'org', 'owner', 'Verifier', 'verifier', 'active')`);
+			expect(await reconcileUnassignedRunQuestions(db, "org", at)).toBe(1);
+			const [request, ...others] = await db.select().from(workInteractions);
+			expect(others).toEqual([]);
+			expect(request).toMatchObject({
+				kind: "handoff",
+				targetType: "tedi",
+				targetId: "verifier",
+			});
+			const [work] = await db
+				.select({ metadata: workItems.metadata })
+				.from(workItems)
+				.where(eq(workItems.id, "work"));
+			expect(work?.metadata?.runBlock).toMatchObject({
+				interactionId: request!.id,
+			});
+		},
+	);
+
+	it("asks a tedi-owned Work's human for an owner-only blocker", async () => {
+		const { db, sqlite } = await fixture();
+		const at = "2026-10-01T00:01:00.000Z";
+		sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
+			VALUES ('steward', 'org', 'owner', 'Steward', 'steward', 'active')`);
+		await db.update(workItems).set({
+			accountableOwnerType: "tedi",
+			accountableOwnerId: "steward",
+			acceptanceContract: { version: 1, doneLooksLike: "Deliver evidence" },
+		});
+		await db.update(workAttempts).set({ metadata: { lane: true }, version: 2 });
+		await settleWorkItemAttempt(db, {
+			...caller,
+			outcome: "cancelled",
+			settledAt: at,
+			metadata: {
+				laneResult: {
+					outcome: "blocked",
+					workItemId: "work",
+					workVersion: 1,
+					contractVersion: 1,
+					outcomeText: "Deliver evidence",
+					blocked: {
+						kind: "person",
+						question: "Can you approve the invoice payment?",
+					},
+				},
+			},
+		});
+		expect(await db.select().from(workInteractions)).toMatchObject([
+			{ targetType: "user", targetId: "owner", kind: "question" },
+		]);
+	});
+
+	it("moves an open owner question that is not owner-only to the delegate", async () => {
+		const { db, sqlite } = await fixture();
+		const at = "2026-10-01T00:01:00.000Z";
+		await db.update(workItems).set({
+			accountableOwnerType: "user",
+			accountableOwnerId: "owner",
+			metadata: {
+				runBlock: {
+					kind: "person",
+					question: "Which deployment strategy should we use for config?",
+					detail: "Waiting for the owner's answer",
+					version: 1,
+					interactionId: "owner-copy",
+					startedAt: start,
+					settledAt: at,
+				},
+			},
+		});
+		await db.insert(workInteractions).values({
+			id: "owner-copy",
+			orgId: "org",
+			workItemId: "work",
+			kind: "question",
+			subject: "Answer needed for Work",
+			prompt: "Which deployment strategy should we use for config?",
+			creatorType: "system",
+			creatorId: "tedix",
+			targetType: "user",
+			targetId: "owner",
+			createdAt: at,
+			metadata: { source: "work-run-block" },
+		});
+		expect(await rerouteOwnerRunQuestions(db, "org", at)).toBe(0);
+		sqlite.exec(`INSERT INTO tedis (id, organization_id, owner_user_id, name, slug, status)
+			VALUES ('verifier', 'org', 'owner', 'Verifier', 'verifier', 'active')`);
+		const counts = await Promise.all([
+			rerouteOwnerRunQuestions(db, "org", at),
+			rerouteOwnerRunQuestions(db, "org", at),
+		]);
+		expect(counts.sort()).toEqual([0, 1]);
+		const rows = await db.select().from(workInteractions);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.id === "owner-copy")).toMatchObject({
+			status: "cancelled",
+		});
+		const moved = rows.find((row) => row.id !== "owner-copy")!;
+		expect(moved).toMatchObject({
+			status: "open",
+			targetType: "tedi",
+			targetId: "verifier",
+			metadata: {
+				triage: { answerer: "delegate", reroutedFrom: "owner-copy" },
+			},
+		});
+		expect(await db.select().from(workInteractionResponses)).toEqual([]);
+		await respondToWorkInteraction(db, {
+			id: "verifier-reply",
+			orgId: "org",
+			interactionId: moved.id,
+			expectedVersion: moved.version,
+			responder: { type: "tedi", id: "verifier" },
+			responseKind: "answer",
+			body: "Use the staged rollout described in the runbook.",
+			resolvesRequest: true,
+			now: "2026-10-01T00:02:00.000Z",
+		});
+		expect(await getWorkRunBlockWait(db, "org", "work", at)).toBeNull();
+	});
 
 	it.each(["unread", "delivered", "applied", "failed"])(
 		"accounts for a %s follow-up when settlement wins the race with another turn",

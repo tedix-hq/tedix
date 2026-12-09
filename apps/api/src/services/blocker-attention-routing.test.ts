@@ -170,3 +170,39 @@ it("routes an ordinary engineering question to the configured lead before the st
 	).toMatchObject({ target: { type: "external_agent", id: "lead" } });
 	expect(mocks.delegate).toHaveBeenCalledWith(context.db, "org", "owner");
 });
+
+it("sends a non-owner-only agent question to the lead and keeps owner-only asks", async () => {
+	mocks.work.mockResolvedValue({
+		id: "work",
+		accountableOwnerType: "user",
+		accountableOwnerId: "owner",
+	});
+	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
+	const ask = (subject: string, from = actor) =>
+		blockerAttentionRouting(context, "org", from, {
+			...input,
+			subject,
+			prompt: "",
+			requestedFrom: { type: "user", id: "owner" },
+		});
+	expect(
+		await ask("Which deployment strategy should we use for config?"),
+	).toMatchObject({ target: { type: "external_agent", id: "lead" } });
+	expect(await ask("Has the signed application been submitted?")).toMatchObject(
+		{ target: { type: "external_agent", id: "lead" } },
+	);
+	// The lead asking the owner is an escalation, not a loop back to itself.
+	expect(
+		await ask("Which deployment strategy should we use for config?", {
+			type: "external_agent",
+			id: "lead",
+		} as never),
+	).toBeNull();
+	for (const subject of [
+		"Allow a read-only Google Drive check?",
+		"What hourly pay did you and Adriana agree to?",
+		"Write the Show HN submission and first comment",
+		"Who should be invited to Azul, and what role should they have?",
+	])
+		expect(await ask(subject)).toBeNull();
+});

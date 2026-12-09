@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { WorkRunBlock } from "@tedix/api-contract/schemas/work-run-block";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import { laneDispatchModelRequirement } from "@tedix/api-contract/schemas/work-items";
@@ -26,11 +26,14 @@ import {
 	workInteractions,
 	workInteractionResponses,
 } from "../../schema/work-factory";
+import { tedis } from "../../schema/tedis";
 import { preferredVerificationDelegate } from "./delegated-approvals";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
+	isEvidenceCheckQuestion,
 	isRoutineWorkQuestion,
-	needsHumanWorkAttention,
+	ownerOnlyAskClass,
+	type OwnerOnlyAskClass,
 } from "@tedix/api-contract/utils/human-only-ask";
 import { WorkFactoryError } from "./factory-state";
 
@@ -150,6 +153,61 @@ export async function workVerificationTarget(
 	);
 }
 
+/**
+ * Who answers a Work question that is not owner-only: the verification
+ * delegate, with the Work's human steward as the named backup.
+ */
+export async function workAnswerer(
+	db: DbQueryClient,
+	item: Parameters<typeof workVerificationTarget>[1],
+) {
+	const delegate = await workVerificationTarget(db, item);
+	if (delegate) return delegate;
+	return item.accountableOwnerType === "user" &&
+		item.stewardType === "user" &&
+		item.stewardId &&
+		item.stewardId !== item.accountableOwnerId
+		? { type: "user" as const, id: item.stewardId }
+		: null;
+}
+
+/**
+ * The person who may settle an owner-only ask on this Work: the accountable
+ * user, or for tedi-owned Work its human steward or the tedi's owner.
+ */
+export async function workAccountableHuman(
+	db: DbQueryClient,
+	item: Pick<
+		WorkItem,
+		| "orgId"
+		| "accountableOwnerType"
+		| "accountableOwnerId"
+		| "stewardType"
+		| "stewardId"
+	>,
+) {
+	if (!item.accountableOwnerId) return null;
+	if (item.accountableOwnerType === "user")
+		return { type: "user" as const, id: item.accountableOwnerId };
+	if (item.accountableOwnerType !== "tedi") return null;
+	if (item.stewardType === "user" && item.stewardId)
+		return { type: "user" as const, id: item.stewardId };
+	const table = coreTable(db, tedis);
+	const [tedi] = await db
+		.select({ ownerUserId: table.ownerUserId })
+		.from(table)
+		.where(
+			and(
+				eq(table.organizationId, item.orgId),
+				eq(table.id, item.accountableOwnerId),
+			),
+		)
+		.limit(1);
+	return tedi?.ownerUserId
+		? { type: "user" as const, id: tedi.ownerUserId }
+		: null;
+}
+
 export const checkPrerequisiteSubject =
 	"Verify a prerequisite for an independent Check";
 
@@ -160,6 +218,13 @@ type QuestionJudge = (input: {
 	question: string;
 }) => Promise<"owner" | "investigate" | null>;
 
+/**
+ * The question gate for a run blocker. Owner-only classes go to the
+ * accountable person; every other question goes to a named answerer that
+ * answers from evidence or escalates. Without a judge (at settlement) an
+ * unclassified question waits briefly for Clef triage; once triage has run,
+ * an unclear verdict escalates one level to the answerer instead of waiting.
+ */
 async function routeRunQuestion(
 	db: DbQueryClient,
 	item: QuestionWork,
@@ -168,42 +233,64 @@ async function routeRunQuestion(
 	checkPrerequisite = false,
 	judge?: QuestionJudge,
 ) {
-	const owner =
-		item.accountableOwnerId && item.accountableOwnerType === "user"
-			? { type: "user" as const, id: item.accountableOwnerId }
-			: null;
 	const ask = { subject: question, prompt: "" };
-	let reserved = !checkPrerequisite && needsHumanWorkAttention(ask);
-	let investigation = checkPrerequisite || isRoutineWorkQuestion(ask);
+	const ownerClass = checkPrerequisite ? null : ownerOnlyAskClass(ask);
+	const investigation =
+		checkPrerequisite ||
+		(!ownerClass &&
+			(isRoutineWorkQuestion(ask) || isEvidenceCheckQuestion(question)));
 	const judgment =
-		!reserved && !investigation && owner && judge
-			? await judge({ orgId: item.orgId, ownerId: owner.id, question })
+		!ownerClass &&
+		!investigation &&
+		item.accountableOwnerType === "user" &&
+		item.accountableOwnerId &&
+		judge
+			? await judge({
+					orgId: item.orgId,
+					ownerId: item.accountableOwnerId,
+					question,
+				})
 			: null;
-	reserved ||= judgment === "owner";
-	investigation ||= judgment === "investigate";
+	const reserved = Boolean(ownerClass) || judgment === "owner";
+	const triaged =
+		investigation ||
+		judge !== undefined ||
+		item.accountableOwnerType !== "user";
 	const target = reserved
-		? owner
-		: investigation || !owner
-			? await workVerificationTarget(db, item)
+		? await workAccountableHuman(db, item)
+		: triaged
+			? checkPrerequisite
+				? await workVerificationTarget(db, item)
+				: await workAnswerer(db, item)
 			: null;
-	const waiting =
-		target?.type === "user"
-			? "Waiting for the owner's answer"
-			: target
-				? "Waiting for the verification delegate's answer"
-				: investigation
-					? "No verification delegate is configured for this question"
-					: reserved
-						? "Waiting for an accountable person to answer"
-						: "Waiting for triage to identify who can answer this question";
+	const answerer = target && !reserved;
+	const waiting = reserved
+		? target
+			? `Waiting for the accountable person's answer (${ownerClass ?? "owner-only"})`
+			: "No accountable person can answer this owner-only question yet"
+		: target
+			? target.type === "user"
+				? "Waiting for the Work steward's answer"
+				: "Waiting for the verification delegate's answer"
+			: triaged
+				? "No verification delegate or steward is configured for this question"
+				: "Waiting for triage to identify who can answer this question";
 	return {
 		target,
 		detail: `${waiting}: ${question}`,
 		prompt:
-			investigation && !checkPrerequisite
-				? `${question}\n\nCheck the available evidence and cite it in your answer. This request grants no authority to take action.`
+			answerer && !checkPrerequisite
+				? `${question}\n\nCheck the available evidence and cite it in your answer. If only the accountable person can settle this (approval, sign-in or consent, money, outbound message, legal or people decision), say so and cite that evidence so it moves to them. This request grants no authority to take action.`
 				: question,
 		judgment,
+		ownerClass,
+		answererRole: reserved
+			? ("owner" as const)
+			: target?.type === "user"
+				? ("steward" as const)
+				: target
+					? ("delegate" as const)
+					: null,
 		expiresAt:
 			target &&
 			(target.type === "user" ||
@@ -359,10 +446,12 @@ export async function buildWorkRunBlockStatements(
 	const target = questionRoute
 		? questionRoute.target
 		: review
-			? await workVerificationTarget(db, item)
+			? await workAnswerer(db, item)
 			: null;
 	const prompt = questionRoute?.prompt ?? review;
 	if (questionRoute) detail = questionRoute.detail;
+	else if (review && !target)
+		detail = `${detail}. No verification delegate or steward is configured; the review request is sent when one is`;
 	const previous = item.metadata?.runBlock;
 	const previousReview =
 		isRecord(previous) &&
@@ -373,19 +462,34 @@ export async function buildWorkRunBlockStatements(
 		typeof previous.interactionId === "string"
 			? previous.interactionId
 			: null;
+	const kind = block.kind === "person" ? "question" : "handoff";
+	const existing =
+		!previousReview && prompt && target
+			? await openEquivalentBlockRequest(db, {
+					orgId: item.orgId,
+					workItemId: item.id,
+					target,
+					kind,
+					prompt,
+					at: settledAt,
+				})
+			: null;
 	const interactionId =
-		previousReview ?? (prompt && target ? crypto.randomUUID() : null);
+		previousReview ??
+		existing ??
+		(prompt && target ? crypto.randomUUID() : null);
 	const statements = [];
 
-	if (interactionId && !previousReview && target && prompt)
+	if (interactionId && !previousReview && !existing && target && prompt)
 		statements.push(
 			buildBlockInteraction(db, {
 				id: interactionId,
 				target,
 				prompt,
 				at: settledAt,
-				kind: block.kind === "person" ? "question" : "handoff",
+				kind,
 				expiresAt: questionRoute?.expiresAt ?? null,
+				route: questionRoute ?? undefined,
 				fence: workFence,
 			}),
 		);
@@ -429,6 +533,7 @@ export async function buildWorkRunBlockStatements(
 		interactionId,
 		startedAt: attempt.startedAt,
 		settledAt,
+		...(review && block.kind !== "person" ? { handoff: review } : {}),
 		...(block.kind === "capability" ? { reroute, excludedExecutors } : {}),
 	});
 	statements.push(
@@ -449,6 +554,55 @@ export async function buildWorkRunBlockStatements(
 	return statements;
 }
 
+/** What the question gate decided, kept on the request for the owner digest and replay. */
+function questionGateRecord(route: {
+	judgment: "owner" | "investigate" | null;
+	ownerClass: OwnerOnlyAskClass | null;
+	answererRole: "owner" | "steward" | "delegate" | null;
+}) {
+	return {
+		gate: "work-question-gate.v1",
+		answerer: route.answererRole,
+		...(route.ownerClass ? { ownerClass: route.ownerClass } : {}),
+		...(route.judgment ? { model: "clef", disposition: route.judgment } : {}),
+	};
+}
+
+/**
+ * An open request on the same Work that already asks the same recipient the
+ * same thing. A repeated blocker points at it instead of asking again.
+ */
+async function openEquivalentBlockRequest(
+	db: DbQueryClient,
+	input: {
+		orgId: string;
+		workItemId: string;
+		target: { type: "user" | "tedi" | "external_agent"; id: string };
+		kind: "question" | "handoff";
+		prompt: string;
+		at: string;
+	},
+) {
+	const interactions = coreTable(db, workInteractions);
+	const [row] = await db
+		.select({ id: interactions.id })
+		.from(interactions)
+		.where(
+			and(
+				eq(interactions.orgId, input.orgId),
+				eq(interactions.workItemId, input.workItemId),
+				eq(interactions.status, "open"),
+				eq(interactions.kind, input.kind),
+				eq(interactions.targetType, input.target.type),
+				eq(interactions.targetId, input.target.id),
+				eq(interactions.prompt, input.prompt),
+				sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${input.at})`,
+			),
+		)
+		.limit(1);
+	return row?.id ?? null;
+}
+
 export function buildBlockInteraction(
 	db: DbQueryClient,
 	input: {
@@ -459,7 +613,13 @@ export function buildBlockInteraction(
 		at: string;
 		kind: "question" | "handoff";
 		expiresAt: string | null;
-		judgment?: "owner" | "investigate" | null;
+		route?: {
+			judgment: "owner" | "investigate" | null;
+			ownerClass: OwnerOnlyAskClass | null;
+			answererRole: "owner" | "steward" | "delegate" | null;
+		};
+		/** The owner's withdrawn copy this request replaces. */
+		reroutedFrom?: string;
 		fence: SQL | undefined;
 	},
 ) {
@@ -485,7 +645,7 @@ export function buildBlockInteraction(
 				expiresAt: sql<string | null>`${input.expiresAt}`.as("expires_at"),
 				createdAt: sql<string>`${input.at}`.as("created_at"),
 				metadata:
-					sql`${jsonParameter(db, { source: "work-run-block", ...(input.judgment ? { triage: { model: "clef", disposition: input.judgment } } : {}) })}`.as(
+					sql`${jsonParameter(db, { source: "work-run-block", ...(input.route ? { triage: { ...questionGateRecord(input.route), ...(input.reroutedFrom ? { reroutedFrom: input.reroutedFrom } : {}) } } : {}) })}`.as(
 						"metadata",
 					),
 			})
@@ -495,8 +655,10 @@ export function buildBlockInteraction(
 }
 
 /**
- * A delegate may become available after settlement. Attach the request and its
- * run-block pointer together; a concurrent sweep or Work edit wins at most once.
+ * A recipient may become available after settlement. Attach the request and
+ * its run-block pointer together; a concurrent sweep or Work edit wins at most
+ * once. Covers held questions and held review handoffs on user- and
+ * tedi-owned Work.
  */
 export async function reconcileUnassignedRunQuestions(
 	db: DbQueryClient,
@@ -519,8 +681,9 @@ export async function reconcileUnassignedRunQuestions(
 		eq(items.orgId, orgId),
 		workItemId ? eq(items.id, workItemId) : undefined,
 		eq(items.disposition, "accepted"),
-		eq(items.accountableOwnerType, "user"),
-		sql`${field("kind")} = 'person' AND ${field("version", "number")} = ${items.version}`,
+		inArray(items.accountableOwnerType, ["user", "tedi"]),
+		sql`${field("version", "number")} = ${items.version}
+			AND (${field("kind")} = 'person' OR ${field("handoff")} IS NOT NULL)`,
 		isNull(field("interactionId")),
 	);
 	let after = "";
@@ -544,19 +707,27 @@ export async function reconcileUnassignedRunQuestions(
 		for (const item of rows) {
 			if (Date.now() >= deadlineMs) return attached;
 			const block = item.metadata?.runBlock;
-			if (
-				!isRecord(block) ||
-				typeof block.question !== "string" ||
-				typeof block.settledAt !== "string"
-			)
-				continue;
-			const question = block.question;
+			if (!isRecord(block) || typeof block.settledAt !== "string") continue;
+			const question =
+				block.kind === "person" && typeof block.question === "string"
+					? block.question
+					: null;
+			const handoff =
+				block.kind !== "person" && typeof block.handoff === "string"
+					? block.handoff
+					: null;
+			if (!question && !handoff) continue;
 			const check =
 				item.metadata?.reviewStep === "check" &&
 				block.checkPrerequisite === true;
-			const { target, detail, prompt, expiresAt, judgment } =
-				await routeRunQuestion(db, item, question, at, check, judge);
+			const route = question
+				? await routeRunQuestion(db, item, question, at, check, judge)
+				: null;
+			const target = route ? route.target : await workAnswerer(db, item);
 			if (!target || Date.now() >= deadlineMs) continue;
+			const detail =
+				route?.detail ??
+				`Waiting for the ${target.type === "user" ? "Work steward" : "verification delegate"} to review this blocker: ${handoff}`;
 			const id = crypto.randomUUID();
 			const updatedBlock = jsonWrite(
 				db,
@@ -580,7 +751,10 @@ export async function reconcileUnassignedRunQuestions(
 							pending,
 							eq(items.id, item.id),
 							eq(items.version, item.version),
-							sql`${field("question")} = ${question} AND ${field("settledAt")} = ${block.settledAt}`,
+							question
+								? sql`${field("question")} = ${question}`
+								: sql`${field("handoff")} = ${handoff}`,
+							sql`${field("settledAt")} = ${block.settledAt}`,
 						),
 					)
 					.returning({ id: items.id }),
@@ -588,11 +762,11 @@ export async function reconcileUnassignedRunQuestions(
 					id,
 					target,
 					subject: check ? checkPrerequisiteSubject : undefined,
-					prompt,
+					prompt: route?.prompt ?? handoff!,
 					at,
-					kind: "question",
-					expiresAt,
-					judgment,
+					kind: route ? "question" : "handoff",
+					expiresAt: route?.expiresAt ?? null,
+					route: route ?? undefined,
 					fence: and(
 						eq(items.orgId, orgId),
 						eq(items.id, item.id),
@@ -611,6 +785,177 @@ export async function reconcileUnassignedRunQuestions(
 	return attached;
 }
 
+/**
+ * Move open run-blocker questions that reached the accountable owner without
+ * an owner-only class to the Work's named answerer. A request's recipient is
+ * immutable, so the owner's copy is withdrawn and the answerer is asked in
+ * the same batch; each step is fenced on the one before, so a concurrent
+ * answer or Work edit leaves everything unchanged. Nothing is answered.
+ */
+export async function rerouteOwnerRunQuestions(
+	db: DbQueryClient,
+	orgId: string,
+	at: string,
+	{
+		deadlineMs = Infinity,
+		workItemId,
+	}: { deadlineMs?: number; workItemId?: string } = {},
+) {
+	const items = coreTable(db, workItems);
+	const interactions = coreTable(db, workInteractions);
+	const field = (name: string, kind: "text" | "number" = "text") =>
+		jsonRead(db, items.metadata, ["runBlock", name], kind);
+	let moved = 0;
+	for (let after = ""; Date.now() < deadlineMs;) {
+		const rows = await db
+			.select({
+				orgId: items.orgId,
+				id: items.id,
+				version: items.version,
+				accountableOwnerType: items.accountableOwnerType,
+				accountableOwnerId: items.accountableOwnerId,
+				stewardType: items.stewardType,
+				stewardId: items.stewardId,
+				metadata: items.metadata,
+				requestId: sql<string>`${interactions.id}`.as("request_id"),
+				requestVersion: sql<number>`${interactions.version}`.as(
+					"request_version",
+				),
+				requestSubject: sql<string>`${interactions.subject}`.as(
+					"request_subject",
+				),
+				requestDisposition: sql<string | null>`${jsonRead(
+					db,
+					interactions.metadata,
+					["triage", "disposition"],
+				)}`.as("request_disposition"),
+			})
+			.from(items)
+			.innerJoin(
+				interactions,
+				and(
+					eq(interactions.orgId, items.orgId),
+					eq(interactions.workItemId, items.id),
+					sql`${interactions.id} = ${field("interactionId")}`,
+				),
+			)
+			.where(
+				and(
+					eq(items.orgId, orgId),
+					workItemId ? eq(items.id, workItemId) : undefined,
+					eq(items.disposition, "accepted"),
+					eq(items.accountableOwnerType, "user"),
+					sql`${field("kind")} = 'person' AND ${field("version", "number")} = ${items.version}`,
+					eq(interactions.status, "open"),
+					eq(interactions.kind, "question"),
+					eq(interactions.creatorType, "system"),
+					eq(interactions.targetType, "user"),
+					sql`${interactions.targetId} = ${items.accountableOwnerId}`,
+					sql`${jsonRead(db, interactions.metadata, ["source"])} = 'work-run-block'`,
+					sql`(${interactions.expiresAt} IS NULL OR ${interactions.expiresAt} > ${at})`,
+					gt(items.id, after),
+				),
+			)
+			.orderBy(items.id)
+			.limit(50);
+		for (const row of rows) {
+			if (Date.now() >= deadlineMs) break;
+			const block = row.metadata?.runBlock;
+			if (!isRecord(block) || typeof block.question !== "string") continue;
+			const check =
+				row.metadata?.reviewStep === "check" &&
+				block.checkPrerequisite === true;
+			// Clef already judged it owner-only, or its words name an owner-only class.
+			if (
+				row.requestDisposition === "owner" ||
+				(!check && ownerOnlyAskClass({ subject: block.question }) !== null)
+			)
+				continue;
+			const target = await workAnswerer(db, row);
+			if (!target) continue;
+			const route = await routeRunQuestion(
+				db,
+				row,
+				block.question,
+				at,
+				check,
+				async () => "investigate",
+			);
+			if (route.target?.type !== target.type || route.target.id !== target.id)
+				continue;
+			const id = crypto.randomUUID();
+			const fence = crypto.randomUUID();
+			const [, updated] = await db.batch([
+				db
+					.update(interactions)
+					.set({
+						status: "cancelled",
+						cancelledAt: at,
+						resolutionFence: fence,
+						version: sql`${interactions.version}+1`,
+					})
+					.where(
+						and(
+							eq(interactions.orgId, orgId),
+							eq(interactions.id, row.requestId),
+							eq(interactions.version, row.requestVersion),
+							eq(interactions.status, "open"),
+						),
+					),
+				db
+					.update(items)
+					.set({
+						metadata: jsonWrite(
+							db,
+							jsonWrite(db, items.metadata, ["runBlock", "interactionId"], id),
+							["runBlock", "detail"],
+							route.detail,
+						),
+					})
+					.where(
+						and(
+							eq(items.orgId, orgId),
+							eq(items.id, row.id),
+							eq(items.version, row.version),
+							sql`${field("interactionId")} = ${row.requestId}`,
+							sql`EXISTS (SELECT 1 FROM ${interactions} withdrawn
+							WHERE withdrawn.org_id = ${orgId} AND withdrawn.id = ${row.requestId}
+							AND withdrawn.resolution_fence = ${fence})`,
+						),
+					)
+					.returning({ id: items.id }),
+				buildBlockInteraction(db, {
+					id,
+					target,
+					subject: check ? checkPrerequisiteSubject : row.requestSubject,
+					prompt: route.prompt,
+					at,
+					kind: "question",
+					expiresAt: route.expiresAt,
+					route: {
+						judgment: null,
+						ownerClass: null,
+						answererRole: route.answererRole,
+					},
+					reroutedFrom: row.requestId,
+					fence: and(
+						eq(items.orgId, orgId),
+						eq(items.id, row.id),
+						sql`${field("interactionId")} = ${id}`,
+					),
+				}),
+			]);
+			if (updated.length) {
+				moved++;
+				announceCommittedWorkItemChange(orgId, row.id);
+			}
+		}
+		if (rows.length < 50) break;
+		after = rows.at(-1)!.id;
+	}
+	return moved;
+}
+
 export async function buildExpiredRunQuestionReview(
 	db: DbQueryClient,
 	input: {
@@ -624,23 +969,30 @@ export async function buildExpiredRunQuestionReview(
 	const items = coreTable(db, workItems);
 	const [item] = await db
 		.select({
-			ownerType: items.accountableOwnerType,
-			ownerId: items.accountableOwnerId,
+			orgId: items.orgId,
+			accountableOwnerType: items.accountableOwnerType,
+			accountableOwnerId: items.accountableOwnerId,
+			stewardType: items.stewardType,
+			stewardId: items.stewardId,
 			question: jsonRead(db, items.metadata, ["runBlock", "question"], "text"),
 		})
 		.from(items)
 		.where(and(eq(items.orgId, input.orgId), eq(items.id, input.workItemId)));
 	if (
-		!item?.ownerId ||
-		(item.ownerType !== "user" && item.ownerType !== "tedi")
+		!item?.accountableOwnerId ||
+		(item.accountableOwnerType !== "user" &&
+			item.accountableOwnerType !== "tedi")
 	)
 		return;
-	const target =
-		item.ownerType === "user" &&
+	// Owner-only questions stay with the accountable person; anything else goes
+	// to the named answerer, and to that person only when no answerer exists.
+	const ownerOnly =
 		typeof item.question === "string" &&
-		isRoutineWorkQuestion({ subject: item.question, prompt: "" })
-			? await preferredVerificationDelegate(db, input.orgId, item.ownerId)
-			: { type: item.ownerType, id: item.ownerId };
+		ownerOnlyAskClass({ subject: item.question }) !== null;
+	const target = ownerOnly
+		? await workAccountableHuman(db, item)
+		: ((await workAnswerer(db, item)) ??
+			(await workAccountableHuman(db, item)));
 	if (!target) return;
 	return {
 		statement: buildBlockInteraction(db, {
