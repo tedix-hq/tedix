@@ -487,7 +487,7 @@ describe("ComputersPage", () => {
 		expect(codex?.textContent).toContain("Working");
 		expect(codex?.textContent).toContain("Task 2");
 		// The native integration supplies the host's name.
-		expect(HOST).not.toBe("Agent host");
+		expect(HOST).not.toBe("Thread host");
 		expect(container.querySelector("table")?.textContent).not.toContain(
 			"Thread host",
 		);
@@ -518,6 +518,8 @@ describe("ComputersPage", () => {
 			lane,
 			duty: {
 				...busyReport.duty!,
+				// The runner's integration names its host app at runtime.
+				hostAppName: "Desk Host",
 				activity: {
 					...busyReport.duty!.activity!,
 					current: listed.map(task),
@@ -582,10 +584,10 @@ describe("ComputersPage", () => {
 			),
 		);
 		expect(names).toEqual({
-			"session:66666667-6666-4666-8666-666666666666": `${HOST} · Codex`,
-			"thread-a": HOST,
-			"thread-b": `${HOST} · 2`,
-			"thread-c": `${HOST} · 3`,
+			"session:66666667-6666-4666-8666-666666666666": "Desk Host · Codex",
+			"thread-a": "Desk Host",
+			"thread-b": "Desk Host · 2",
+			"thread-c": "Desk Host · 3",
 		});
 		expect(
 			container.querySelector('[data-runner-row="thread-a"]')?.textContent,

@@ -13,6 +13,8 @@ export interface ThreadHostTurnReceipt {
 
 export interface ThreadHostStatus {
 	environmentId: string;
+	/** The host app's own name, supplied by its native integration. */
+	productName?: string;
 	capabilities: string[];
 	providers: Array<{
 		id: string;

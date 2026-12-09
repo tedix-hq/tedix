@@ -317,6 +317,7 @@ import {
 	readDispatcherIdentityApprovals,
 	recordDispatcherIdentityApprovals,
 	recordDispatcherProviders,
+	recordThreadHostName,
 	recordThreadHostProblem,
 	observeDispatcherSkip,
 	recordDispatcherSkips,
@@ -4455,7 +4456,13 @@ const defaultDeps: DispatcherDeps = {
 				? devinModelCatalog()
 				: undefined;
 	},
-	threadHostProbe: async () => new AgentRuntime(await loadThreadHost()).probe(),
+	threadHostProbe: async () => {
+		const host = await loadThreadHost();
+		const status = await new AgentRuntime(host).probe();
+		return host.productName
+			? { ...status, productName: host.productName }
+			: status;
+	},
 	prepareHostedSession: async (executor, options, wait) => {
 		const adapter = hostedAgentAdapters.get(executor);
 		if (!adapter) throw new Error(`No hosted agent adapter for ${executor}`);
@@ -8309,6 +8316,7 @@ export class LaneDispatcher {
 		try {
 			const threadHost = await this.deps.threadHostProbe();
 			recordThreadHostProblem(this.directory);
+			recordThreadHostName(this.directory, threadHost.productName);
 			this.threadHostProviders = threadHost.providers;
 			this.addDiscoveredRoutes();
 			const ledgers = new Map(

@@ -16,6 +16,7 @@ import { basename, join } from "node:path";
 import * as z from "zod";
 import {
 	DispatcherSkipsSchema,
+	HostAppNameSchema,
 	type DispatcherSkips,
 	MAX_REPORTED_HOSTED_SESSIONS,
 	NativeProviderActivitySchema,
@@ -91,6 +92,8 @@ export interface DispatcherHealthSource {
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
 	threadHostProblem?: string;
+	/** The thread host app's own name, from its native integration. */
+	threadHostName?: string;
 	identityApprovals?: Record<string, string>;
 	providers?: ReportedProviderStatus[];
 	lastSuccessfulAdmissionPassAt?: string;
@@ -315,6 +318,15 @@ export function recordThreadHostProblem(
 	threadHostProblem?: string,
 ) {
 	updateSource(directory, { threadHostProblem }, process.pid);
+}
+
+export function recordThreadHostName(
+	directory: string,
+	threadHostName?: string,
+) {
+	const source = readSource(join(directory, SOURCE_FILE));
+	if (source?.threadHostName === threadHostName) return;
+	updateSource(directory, { threadHostName }, process.pid);
 }
 
 export function recordDispatcherProviders(
@@ -895,6 +907,7 @@ export function collectDispatcherHealth(
 	const idle = new Map<string, DispatcherIdle>();
 	const skips = new Map<string, DispatcherSkips>();
 	const providersByLane = new Map<string, ReportedProviderStatus[]>();
+	const hostAppNames = new Map<string, string>();
 	const planUsageByLane = new Map<
 		string,
 		NonNullable<SupervisorDutyHealth["planUsage"]>
@@ -942,6 +955,9 @@ export function collectDispatcherHealth(
 				if (parsed.success && parsed.data.length > 0)
 					providersByLane.set(name, parsed.data);
 			}
+			const hostAppName = HostAppNameSchema.safeParse(source.threadHostName);
+			if (running && hostAppName.success)
+				hostAppNames.set(name, hostAppName.data);
 			const identityReason = Object.values(source.identityApprovals ?? {})[0];
 			reports.push({
 				workspace: source.workspace,
@@ -998,6 +1014,9 @@ export function collectDispatcherHealth(
 						planUsage: planUsageByLane.get(row.id),
 						...(providersByLane.has(row.id)
 							? { providers: providersByLane.get(row.id) }
+							: {}),
+						...(hostAppNames.has(row.id)
+							? { hostAppName: hostAppNames.get(row.id) }
 							: {}),
 					};
 			} else {

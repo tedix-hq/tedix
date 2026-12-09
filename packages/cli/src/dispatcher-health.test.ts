@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { recordDutyStatus } from "./supervise-duty-status";
 import {
 	collectDispatcherHealth,
+	recordThreadHostName,
 	observeDispatcherSkip,
 	recordDispatcherSkips,
 	recordDispatcherAdmission,
@@ -263,6 +264,35 @@ describe("local dispatcher health", () => {
 			reason: `Paused <path> <session> ${"x".repeat(500)}`.slice(0, 500),
 			since,
 		});
+	});
+
+	test("reports the host app's name its integration supplies", () => {
+		const { root, directory } = lane();
+		const env = { TEDIX_CONFIG_DIR: root };
+		const identity = {
+			id: "lane-key",
+			kind: "service" as const,
+			workspace: "fixture",
+			organization: "org_fixture",
+			executor: "thread-host",
+		};
+		writeDispatcherHealthSource(directory, {
+			scope: [
+				"--workspace",
+				identity.workspace,
+				"--organization",
+				identity.organization,
+			],
+			executor: identity.executor,
+		});
+		recordDutyStatus(env, identity, { state: "running" }, Date.now());
+		expect(collectDispatcherHealth(env)[0]?.duty).not.toHaveProperty(
+			"hostAppName",
+		);
+		recordThreadHostName(directory, "Desk Host");
+		expect(collectDispatcherHealth(env)[0]?.duty?.hostAppName).toBe(
+			"Desk Host",
+		);
 	});
 
 	test("keeps parked skip reason masked and stable while carrying typed retryAt", () => {

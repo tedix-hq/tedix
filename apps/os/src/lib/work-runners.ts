@@ -98,6 +98,7 @@ export type RunnerQuotaSummary = {
 /**
  * The native agent-host integration names the `thread-host` executor, the way
  * people know the app. It is found like the desktop app finds its target.
+ * A lane's report names its own host app and takes precedence.
  */
 const THREAD_HOST_NAME =
 	Object.values(
@@ -105,7 +106,14 @@ const THREAD_HOST_NAME =
 			eager: true,
 			import: "THREAD_HOST_NAME",
 		}),
-	)[0] ?? "Agent host";
+	)[0] ?? "Thread host";
+
+/** The agent host app's name, as the runner's integration reports it. */
+function threadHostName(lanes: readonly DispatcherHealthReport[]): string {
+	for (const lane of lanes)
+		if (lane.duty?.hostAppName) return lane.duty.hostAppName;
+	return THREAD_HOST_NAME;
+}
 
 const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
@@ -127,7 +135,10 @@ export function runnerExecutorName(executor: string): string {
 }
 
 export function runnerDisplayName(lane: DispatcherHealthReport): string {
-	const base = runnerExecutorName(lane.executor);
+	const base =
+		lane.executor === "thread-host"
+			? threadHostName([lane])
+			: runnerExecutorName(lane.executor);
 	const isScheduledTask =
 		lane.duty?.kind === "task" ||
 		(!lane.duty && lane.lane === "supervisor-lead");
@@ -1400,6 +1411,7 @@ export function computerAgentRows(
 		  }
 		| { kind: "session"; session: HostedSession; base: string };
 	const entries: Entry[] = [];
+	const hostName = threadHostName(group.runners);
 	const pushSessions = (list: readonly HostedSession[]) => {
 		for (const session of list)
 			entries.push({
@@ -1407,7 +1419,7 @@ export function computerAgentRows(
 				session,
 				base:
 					session.host === "thread-host"
-						? `${THREAD_HOST_NAME} · ${session.tool}`
+						? `${hostName} · ${session.tool}`
 						: session.tool,
 			});
 	};

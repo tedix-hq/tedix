@@ -208,6 +208,9 @@ export type ReportedProviderStatus = z.infer<
 	typeof ReportedProviderStatusSchema
 >;
 
+/** An agent host app's own name, as its native integration supplies it. */
+export const HostAppNameSchema = z.string().trim().min(1).max(100);
+
 export const SupervisorDutyHealthSchema = z.object({
 	id: z.string().trim().min(1).max(256),
 	kind: z.enum(["service", "task"]),
@@ -229,6 +232,8 @@ export const SupervisorDutyHealthSchema = z.object({
 	planUsage: z
 		.record(z.string().min(1).max(64), RunnerPlanUsageSchema)
 		.optional(),
+	/** The host app's own name, reported by a lane that runs an agent host. */
+	hostAppName: HostAppNameSchema.optional(),
 });
 export type SupervisorDutyHealth = z.infer<typeof SupervisorDutyHealthSchema>;
 
