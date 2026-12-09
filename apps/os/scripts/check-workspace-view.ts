@@ -244,7 +244,7 @@ async function checkWorkView(
 		const payload: unknown = await data.json();
 		if (apiPath === listPath) {
 			await page
-				.getByRole("heading", { name: "All work", exact: true })
+				.getByRole("heading", { name: "Work", exact: true })
 				.waitFor({ timeout });
 			await page
 				.locator("table")

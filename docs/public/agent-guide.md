@@ -422,7 +422,7 @@ kinds. It cannot open documents, run installed apps, or change anything.
 
 ### Check Work in headless Playwright
 
-A runner can also open **All work** and a specific Work Item in a fresh
+A runner can also open the **Work** page (Planned tab) and a specific Work Item in a fresh
 browser using the same environment. Its unified gateway must grant
 `work.list_work_items` and `work.get_work_items_by_id`.
 
@@ -505,7 +505,7 @@ bun apps/os/scripts/check-workspace-view.ts --chat-and-work <work-item-id>
 
 In a clean Chromium context, the command opens `/chat`, sends a message in
 the designated workspace, checks that Chat displays the generated reply,
-opens All work and the selected Work Item read-only, then deletes the test
+opens the Work page (Planned tab) and the selected Work Item read-only, then deletes the test
 chat. It checks that an ungranted workspace and a Work write are refused.
 Record the printed agent session, conversation, turn, and gateway execution
 IDs on the Work Item. The agent can read and delete the test chat it started
