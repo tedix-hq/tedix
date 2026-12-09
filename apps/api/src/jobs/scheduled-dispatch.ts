@@ -491,6 +491,13 @@ const dispatchScheduled = async (
 			);
 		}
 
+		if (maintenanceIsDue("models-dev-sync", event)) {
+			const { runModelsDevSync } = await import("./models-dev-sync");
+			await trackPlatformCronPath(env, event, "models-dev-sync", () =>
+				runModelsDevSync(env),
+			);
+		}
+
 		if (maintenanceIsDue("content-sync", event)) {
 			const { runContentSync } = await import("./catalog-scan-cron");
 			await trackPlatformCronPath(env, event, "content-sync", () =>

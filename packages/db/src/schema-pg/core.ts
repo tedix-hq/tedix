@@ -6753,6 +6753,46 @@ export const memoryFacts = pgTable(
 			.onUpdate("no action"),
 	],
 );
+export const modelsDevModels = pgTable(
+	"models_dev_models",
+	{
+		version: bigint("version", { mode: "number" }).notNull(),
+		provider: text("provider").notNull(),
+		modelId: text("model_id").notNull(),
+		name: text("name").notNull(),
+		contextTokens: bigint("context_tokens", { mode: "number" }),
+		outputTokens: bigint("output_tokens", { mode: "number" }),
+		imageInput: boolean("image_input").notNull().default(false),
+		reasoning: boolean("reasoning").notNull().default(false),
+		reasoningEfforts: text("reasoning_efforts"),
+		inputMicrousdPerMillion: bigint("input_microusd_per_million", {
+			mode: "number",
+		}),
+		outputMicrousdPerMillion: bigint("output_microusd_per_million", {
+			mode: "number",
+		}),
+		cacheReadMicrousdPerMillion: bigint("cache_read_microusd_per_million", {
+			mode: "number",
+		}),
+		cacheWriteMicrousdPerMillion: bigint("cache_write_microusd_per_million", {
+			mode: "number",
+		}),
+	},
+	(t) => [
+		primaryKey({ columns: [t["version"], t["provider"], t["modelId"]] }),
+		index("idx_models_dev_models_provider").on(t["version"], t["provider"]),
+	],
+);
+export const modelsDevSnapshots = pgTable(
+	"models_dev_snapshots",
+	{
+		version: bigint("version", { mode: "number" }).primaryKey(),
+		fetchedAt: text("fetched_at").notNull(),
+		sourceDigest: text("source_digest").notNull(),
+		modelCount: bigint("model_count", { mode: "number" }).notNull(),
+	},
+	(t) => [],
+);
 export const opsAlertState = pgTable(
 	"ops_alert_state",
 	{
@@ -16250,6 +16290,8 @@ const tablesByName = new Map<string, PgTable>([
 	[getTableName(memoryFactCitations), memoryFactCitations],
 	[getTableName(memoryFactOrgCounts), memoryFactOrgCounts],
 	[getTableName(memoryFacts), memoryFacts],
+	[getTableName(modelsDevModels), modelsDevModels],
+	[getTableName(modelsDevSnapshots), modelsDevSnapshots],
 	[getTableName(opsAlertState), opsAlertState],
 	[getTableName(orgCapabilities), orgCapabilities],
 	[getTableName(organizationMembers), organizationMembers],

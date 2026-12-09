@@ -617,6 +617,7 @@
 		"./test/schema-ddl": "./src/test/schema-ddl.ts",
 		"./queries/billing/historical-exposure": "./src/queries/billing/historical-exposure.ts",
 		"./queries/billing/provider-model-rates": "./src/queries/billing/provider-model-rates.ts",
+		"./queries/models-dev": "./src/queries/models-dev.ts",
 		"./queries/provider-executions": "./src/queries/provider-executions.ts",
 		"./schema/provider-executions": "./src/schema/provider-executions.ts",
 		"./schema/personal-resource-delegations": "./src/schema/personal-resource-delegations.ts",

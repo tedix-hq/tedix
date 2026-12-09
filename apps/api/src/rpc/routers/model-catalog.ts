@@ -3,6 +3,7 @@ import { implement } from "@orpc/server";
 import { modelCatalogContract } from "@tedix/api-contract/contracts/model-catalog";
 import { getTediById } from "@tedix/db/queries/tedis";
 import { isPlatformAdmin } from "@tedix/auth/types";
+import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { buildModelCatalogProjection } from "../../services/model-catalog-projection";
 import { withOrg } from "../org-scope";
 import {
@@ -80,4 +81,17 @@ const list = os.list
 		});
 	});
 
-export const modelCatalogContractRouter = os.router({ list });
+const listProviderModels = os.listProviderModels
+	.use(withAuth)
+	.use(AUTHZ.osRead)
+	.use(withOrg)
+	.handler(async ({ input, context }) => {
+		const { loadModelsDevCatalog } =
+			await import("../../services/models-dev-catalog");
+		return loadModelsDevCatalog(coreQueryDb(context.env), input.providers);
+	});
+
+export const modelCatalogContractRouter = os.router({
+	list,
+	listProviderModels,
+});

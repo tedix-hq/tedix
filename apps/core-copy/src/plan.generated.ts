@@ -776,6 +776,41 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 		}
 	},
 	{
+		"table": "models_dev_models",
+		"keys": [
+			"model_id",
+			"provider",
+			"version"
+		],
+		"columns": {
+			"version": "value",
+			"provider": "value",
+			"model_id": "value",
+			"name": "value",
+			"context_tokens": "value",
+			"output_tokens": "value",
+			"image_input": "boolean",
+			"reasoning": "boolean",
+			"reasoning_efforts": "value",
+			"input_microusd_per_million": "value",
+			"output_microusd_per_million": "value",
+			"cache_read_microusd_per_million": "value",
+			"cache_write_microusd_per_million": "value"
+		}
+	},
+	{
+		"table": "models_dev_snapshots",
+		"keys": [
+			"version"
+		],
+		"columns": {
+			"version": "value",
+			"fetched_at": "value",
+			"source_digest": "value",
+			"model_count": "value"
+		}
+	},
+	{
 		"table": "ops_alert_state",
 		"keys": [
 			"condition_key"

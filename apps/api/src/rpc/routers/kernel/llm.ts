@@ -1,6 +1,7 @@
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 
-import { coreDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { coreDb, coreQueryDb, isD1CoreStore } from "@tedix/db/core-store/scope";
+import { estimateModelsDevCost } from "../../../services/models-dev-catalog";
 import { resolveCapability } from "@tedix/db/queries/control-plane/capability";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
 import { insertCallCosts } from "@tedix/db/queries/tedi-usage";
@@ -296,6 +297,16 @@ async function recordTenantPaidCall(
 			(candidate) => candidate.executionId === context.executionId,
 		);
 		if (attempt && usage) attempt.usage = usage;
+		const estimate = usage
+			? await estimateModelsDevCost(
+					coreQueryDb(env),
+					{
+						providerOrigin: execution.providerOrigin ?? "",
+						modelId: execution.deployment ?? execution.requestModel,
+					},
+					usage,
+				).catch(() => null)
+			: null;
 		await insertCallCosts(coreDb(env), [
 			buildTenantPaidCallRow({
 				organizationId: context.organizationId,
@@ -307,6 +318,7 @@ async function recordTenantPaidCall(
 				upstreamModelId: execution.deployment ?? execution.requestModel,
 				providerOrigin: execution.providerOrigin ?? "",
 				usage,
+				estimate,
 				success: response?.ok === true,
 				occurredAt: input.occurredAt,
 				callDurationMs: input.callDurationMs,

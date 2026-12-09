@@ -1,0 +1,46 @@
+import * as z from "zod";
+
+/** Tedix provider ids whose models are loaded from models.dev. */
+export const MODELS_DEV_PROVIDER_IDS = [
+	"anthropic",
+	"openai",
+	"aws-bedrock",
+	"openrouter",
+] as const;
+export const ModelsDevProviderIdSchema = z.enum(MODELS_DEV_PROVIDER_IDS);
+export type ModelsDevProviderId = z.infer<typeof ModelsDevProviderIdSchema>;
+
+/** models.dev provider key for each Tedix provider id. */
+export const MODELS_DEV_SOURCE_KEYS: Record<ModelsDevProviderId, string> = {
+	anthropic: "anthropic",
+	openai: "openai",
+	"aws-bedrock": "amazon-bedrock",
+	openrouter: "openrouter",
+};
+
+const priceSchema = z.number().nonnegative().nullable();
+
+/** One models.dev model. Prices are US dollars per million tokens. */
+export const ModelsDevModelSchema = z.strictObject({
+	provider: ModelsDevProviderIdSchema,
+	modelId: z.string(),
+	name: z.string(),
+	contextTokens: z.number().int().nullable(),
+	outputTokens: z.number().int().nullable(),
+	imageInput: z.boolean(),
+	reasoning: z.boolean(),
+	reasoningEfforts: z.array(z.string()),
+	inputUsdPerMillion: priceSchema,
+	outputUsdPerMillion: priceSchema,
+	cacheReadUsdPerMillion: priceSchema,
+	cacheWriteUsdPerMillion: priceSchema,
+});
+export type ModelsDevModel = z.infer<typeof ModelsDevModelSchema>;
+
+export const ModelsDevCatalogSchema = z.strictObject({
+	/** Null until the first scheduled refresh has stored a snapshot. */
+	version: z.number().int().nullable(),
+	fetchedAt: z.string().nullable(),
+	models: z.array(ModelsDevModelSchema),
+});
+export type ModelsDevCatalog = z.infer<typeof ModelsDevCatalogSchema>;

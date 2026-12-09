@@ -35,6 +35,28 @@ vi.mock("@tanstack/react-query", () => ({
 			},
 			health: { data: { data: [] } },
 			routing: { data: { canEdit: true } },
+			catalog: {
+				data: {
+					version: 3,
+					fetchedAt: "2026-12-09T03:29:00.000Z",
+					models: [
+						{
+							provider: "anthropic",
+							modelId: "claude-sonnet-9",
+							name: "Claude Sonnet 9",
+							contextTokens: 1_000_000,
+							outputTokens: 64000,
+							imageInput: true,
+							reasoning: true,
+							reasoningEfforts: ["low", "high"],
+							inputUsdPerMillion: 3,
+							outputUsdPerMillion: 15,
+							cacheReadUsdPerMillion: 0.3,
+							cacheWriteUsdPerMillion: 3.75,
+						},
+					],
+				},
+			},
 		};
 		return { isPending: false, isError: false, ...data[options.queryKey[0]!] };
 	},
@@ -61,6 +83,11 @@ vi.mock("@/lib/os-query-options", () => ({
 			listRunnerPolicyRevisions: { queryKey: () => ["history"] },
 		},
 		routingMode: { get: { queryOptions: () => ({ queryKey: ["routing"] }) } },
+		modelCatalog: {
+			listProviderModels: {
+				queryOptions: () => ({ queryKey: ["catalog"] }),
+			},
+		},
 	},
 }));
 vi.mock("@/lib/api", () => ({
@@ -103,4 +130,20 @@ it("hides a model with the current revision and shows a clear conflict message",
 	expect(saved.reason).toContain("hid gpt-6-luna");
 	await act(async () => {});
 	expect(host.textContent).toContain("Someone saved a newer version");
+});
+
+it("lists the models.dev models of an Anthropic provider without a code change", async () => {
+	host = document.createElement("div");
+	document.body.append(host);
+	root = createRoot(host);
+	await act(async () => root.render(<CodingModelsApp />));
+
+	const card = [...host.querySelectorAll("button")].find((button) =>
+		button.textContent?.includes("Claude"),
+	)!;
+	await act(async () => card.click());
+
+	expect(host.textContent).toContain("Claude Sonnet 9");
+	expect(host.textContent).toContain("1M context");
+	expect(host.textContent).toContain("$3 in / $15 out per 1M tokens");
 });

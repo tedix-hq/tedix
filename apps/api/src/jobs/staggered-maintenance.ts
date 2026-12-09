@@ -22,6 +22,7 @@ export const MAINTENANCE_CRONS = {
 	"capture-health-heartbeat": "19 7 * * *",
 	"platform-health-digest": "13 8 * * *",
 	"cost-anomaly-check": "13 9 * * *",
+	"models-dev-sync": "29 3 * * *",
 	"tedi-mcp-access-health": "25 */6 * * *",
 	"d1-retention": "11,27,41,57 * * * *",
 } as const;

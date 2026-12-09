@@ -2380,6 +2380,10 @@
 		{
 			"name": "20261209165049_provider-event-conversation-wake/migration.sql",
 			"sha256": "679d1e1dfbc55cdffe7ee76af16e86e57f1d6072ebdbaa5c6ee8ede0bb9aa92d"
+		},
+		{
+			"name": "20261209172406_models-dev-snapshots/migration.sql",
+			"sha256": "b0bc500e61ef2bff6a171f8b9e04be06143dfb23042e877de00900dbaffb39e3"
 		}
 	]
 }

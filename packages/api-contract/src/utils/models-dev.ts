@@ -1,0 +1,79 @@
+import type {
+	ModelsDevModel,
+	ModelsDevProviderId,
+} from "../schemas/models-dev";
+import type { RunnerProvider } from "../schemas/runner-policy";
+
+/** Price-list and vendor names that read a models.dev provider's models. */
+const NAME_TO_MODELS_DEV: Record<string, ModelsDevProviderId> = {
+	anthropic: "anthropic",
+	openai: "openai",
+	"aws-bedrock": "aws-bedrock",
+	openrouter: "openrouter",
+};
+
+/**
+ * The models.dev provider a provider instance lists models from, or null when
+ * models.dev has no list for it (for example Azure deployments, which are
+ * named by the organization).
+ */
+export function modelsDevProviderFor(
+	provider: Pick<
+		RunnerProvider,
+		"apiKey" | "gateway" | "priceList" | "vendor" | "chatProviders"
+	>,
+): ModelsDevProviderId | null {
+	if (
+		provider.gateway?.type === "openai-compatible" &&
+		new URL(provider.gateway.baseUrl).hostname.endsWith("openrouter.ai")
+	)
+		return "openrouter";
+	const candidates = [
+		provider.apiKey?.vendor,
+		provider.priceList?.provider,
+		provider.vendor,
+		...(provider.chatProviders ?? []),
+	];
+	for (const candidate of candidates) {
+		const found = candidate ? NAME_TO_MODELS_DEV[candidate] : undefined;
+		if (found) return found;
+	}
+	return null;
+}
+
+/** The models.dev provider behind an OpenAI-compatible endpoint's origin, if it is one of the four. */
+export function modelsDevProviderForOrigin(
+	origin: string,
+): ModelsDevProviderId | null {
+	let host: string;
+	try {
+		host = new URL(origin).hostname;
+	} catch {
+		return null;
+	}
+	if (host === "api.anthropic.com") return "anthropic";
+	if (host === "api.openai.com") return "openai";
+	if (host === "openrouter.ai" || host.endsWith(".openrouter.ai"))
+		return "openrouter";
+	if (/^bedrock-runtime[.-].*\.amazonaws\.com$/.test(host))
+		return "aws-bedrock";
+	return null;
+}
+
+/** "200K context" / "1M context". */
+export function formatContextTokens(tokens: number | null): string | null {
+	if (!tokens) return null;
+	if (tokens >= 1_000_000)
+		return `${Number((tokens / 1_000_000).toFixed(1))}M context`;
+	return `${Math.round(tokens / 1000)}K context`;
+}
+
+/** "$3 in / $15 out per 1M tokens", or null when models.dev lists no price. */
+export function formatModelsDevPrice(
+	model: Pick<ModelsDevModel, "inputUsdPerMillion" | "outputUsdPerMillion">,
+): string | null {
+	if (model.inputUsdPerMillion === null || model.outputUsdPerMillion === null)
+		return null;
+	const usd = (value: number) => `$${Number(value.toFixed(4))}`;
+	return `${usd(model.inputUsdPerMillion)} in / ${usd(model.outputUsdPerMillion)} out per 1M tokens`;
+}

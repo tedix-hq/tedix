@@ -10,6 +10,10 @@ import {
 	ModelCatalogSelectionSchema,
 } from "../schemas/model-catalog-projection";
 import { ModelProviderIdSchema } from "../schemas/model-catalog";
+import {
+	ModelsDevCatalogSchema,
+	ModelsDevProviderIdSchema,
+} from "../schemas/models-dev";
 
 /**
  * The ONE contract-backed model catalog. Every surface that needs to know which
@@ -90,6 +94,23 @@ export const modelCatalogContract = oc
 						),
 				}),
 			),
+		listProviderModels: oc
+			.route({
+				method: "GET",
+				path: "/provider-models",
+				summary:
+					"List the models.dev models of Anthropic, OpenAI, Bedrock and OpenRouter",
+				description:
+					"Reads the newest platform snapshot of the models.dev catalog, refreshed daily: per model its name, context size, image input, reasoning efforts and input, output and cache prices in US dollars per million tokens. Pass `providers` to narrow the list. `version` is null until the first refresh has stored a snapshot.",
+			})
+			.input(
+				z
+					.object({
+						providers: z.array(ModelsDevProviderIdSchema).max(4).optional(),
+					})
+					.strict(),
+			)
+			.output(ModelsDevCatalogSchema),
 	});
 
 export type ModelCatalogContract = typeof modelCatalogContract;

@@ -5,6 +5,12 @@ import type {
 	RunnerProvider,
 	RunnerProviders,
 } from "@tedix/api-contract/schemas/runner-policy";
+import type { ModelsDevModel } from "@tedix/api-contract/schemas/models-dev";
+import {
+	formatContextTokens,
+	formatModelsDevPrice,
+	modelsDevProviderFor,
+} from "@tedix/api-contract/utils/models-dev";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
@@ -62,6 +68,13 @@ export function CodingModelsApp() {
 		osQuery.dispatcherHealth.getRunnerPolicy.queryOptions(),
 	);
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
+	const catalogQuery = useQuery(
+		osQuery.modelCatalog.listProviderModels.queryOptions({
+			input: {},
+			staleTime: 5 * 60_000,
+		}),
+	);
+	const catalogModels = catalogQuery.data?.models ?? [];
 	const routing = useQuery(osQuery.routingMode.get.queryOptions({ input: {} }));
 	const canEdit = routing.data?.canEdit ?? false;
 	const current = policyQuery.data?.current;
@@ -166,6 +179,9 @@ export function CodingModelsApp() {
 					id={id}
 					provider={provider}
 					live={summaries.get(id)}
+					catalog={catalogModels.filter(
+						(m) => m.provider === modelsDevProviderFor(provider),
+					)}
 					canEdit={canEdit}
 					busy={save.isPending}
 					onToggle={(enabled) =>
@@ -185,6 +201,7 @@ export function CodingModelsApp() {
 				onOpenChange={setAdding}
 				busy={save.isPending}
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
+				catalogModels={catalogModels}
 			/>
 		</div>
 	);
@@ -194,6 +211,7 @@ function ProviderCard({
 	id,
 	provider,
 	live,
+	catalog,
 	canEdit,
 	busy,
 	onToggle,
@@ -204,6 +222,8 @@ function ProviderCard({
 	id: string;
 	provider: RunnerProvider;
 	live: ProviderSummary | undefined;
+	/** models.dev models of this provider's vendor. */
+	catalog: ModelsDevModel[];
 	canEdit: boolean;
 	busy: boolean;
 	onToggle: (enabled: boolean) => void;
@@ -213,13 +233,27 @@ function ProviderCard({
 }) {
 	const [open, setOpen] = useState(false);
 	const [newModel, setNewModel] = useState("");
-	// Models the policy lists, plus models runners report that it does not.
+	const [filter, setFilter] = useState("");
+	const [showAll, setShowAll] = useState(false);
+	const catalogById = new Map(catalog.map((m) => [m.modelId, m]));
+	// Models the policy lists, then models runners report, then the rest of the
+	// models.dev list. A model a gateway reports that none of them know still gets a row.
 	const slugs = [
 		...new Set([
 			...Object.keys(provider.models),
 			...(live?.liveModels.map((m) => m.id) ?? []),
+			...catalog.map((m) => m.modelId),
 		]),
 	];
+	const needle = filter.trim().toLowerCase();
+	const matching = needle
+		? slugs.filter(
+				(slug) =>
+					slug.toLowerCase().includes(needle) ||
+					catalogById.get(slug)?.name.toLowerCase().includes(needle),
+			)
+		: slugs;
+	const visible = showAll ? matching : matching.slice(0, MODELS_SHOWN);
 	return (
 		<Surface className="grid gap-3 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
@@ -293,11 +327,21 @@ function ProviderCard({
 							reports them.
 						</Text>
 					)}
-					{slugs.map((slug) => (
+					{slugs.length > MODELS_SHOWN && (
+						<Input
+							size="sm"
+							aria-label={`Search ${provider.name} models`}
+							placeholder={`Search ${slugs.length} models`}
+							value={filter}
+							onChange={(event) => setFilter(event.target.value)}
+						/>
+					)}
+					{visible.map((slug) => (
 						<ModelRow
 							key={slug}
 							providerName={provider.name}
 							slug={slug}
+							info={catalogById.get(slug)}
 							model={provider.models[slug] ?? {}}
 							reported={live?.liveModels.some((m) => m.id === slug) ?? false}
 							canEdit={canEdit}
@@ -306,6 +350,11 @@ function ProviderCard({
 							onGoodAt={(line) => onGoodAt(slug, line)}
 						/>
 					))}
+					{!showAll && matching.length > MODELS_SHOWN && (
+						<Button size="sm" variant="ghost" onClick={() => setShowAll(true)}>
+							Show {matching.length - MODELS_SHOWN} more
+						</Button>
+					)}
 					{canEdit && (
 						<form
 							className="flex items-center gap-2"
@@ -342,6 +391,8 @@ function ProviderCard({
 	);
 }
 
+const MODELS_SHOWN = 25;
+
 /** The organization secret a provider reads, by name only; never its value. */
 function providerSecret(provider: RunnerProvider) {
 	if (provider.apiKey) return provider.apiKey.secretRef;
@@ -353,6 +404,7 @@ function providerSecret(provider: RunnerProvider) {
 function ModelRow({
 	providerName,
 	slug,
+	info,
 	model,
 	reported,
 	canEdit,
@@ -362,6 +414,8 @@ function ModelRow({
 }: {
 	providerName: string;
 	slug: string;
+	/** What models.dev lists for this model, when it lists it. */
+	info: ModelsDevModel | undefined;
 	model: { goodAt?: string; hidden?: boolean };
 	reported: boolean;
 	canEdit: boolean;
@@ -375,7 +429,12 @@ function ModelRow({
 		<div className="grid gap-1.5">
 			<div className="flex items-center justify-between gap-2">
 				<Text as="span" role="label" weight="medium">
-					{slug}
+					{info?.name ?? slug}
+					{model.goodAt && (
+						<Badge variant="outline" className="ms-2">
+							Recommended
+						</Badge>
+					)}
 					{reported && (
 						<Badge variant="secondary" className="ms-2">
 							Reported by a runner
@@ -389,6 +448,23 @@ function ModelRow({
 					onCheckedChange={(checked) => onHidden(checked !== true)}
 				/>
 			</div>
+			{info && (
+				<Text as="span" role="caption" tone="secondary">
+					{[
+						info.name === slug ? null : slug,
+						formatContextTokens(info.contextTokens),
+						info.imageInput ? "image input" : null,
+						info.reasoningEfforts.length
+							? `reasoning: ${info.reasoningEfforts.join(", ")}`
+							: info.reasoning
+								? "reasoning"
+								: null,
+						formatModelsDevPrice(info),
+					]
+						.filter(Boolean)
+						.join(" · ")}
+				</Text>
+			)}
 			<div className="flex items-center gap-2">
 				<Input
 					size="sm"
@@ -419,7 +495,9 @@ function AddProviderDialog({
 	onOpenChange,
 	busy,
 	onAdd,
+	catalogModels,
 }: {
+	catalogModels: ModelsDevModel[];
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	busy: boolean;
@@ -427,6 +505,12 @@ function AddProviderDialog({
 }) {
 	const [templateKey, setTemplateKey] = useState(PROVIDER_TEMPLATES[0]!.key);
 	const [name, setName] = useState("");
+	const template = PROVIDER_TEMPLATES.find((t) => t.key === templateKey);
+	const listed = template
+		? catalogModels.filter(
+				(m) => m.provider === modelsDevProviderFor(template.provider),
+			)
+		: [];
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent size="sm" showCloseButton>
@@ -469,6 +553,16 @@ function AddProviderDialog({
 							</SelectContent>
 						</Select>
 					</label>
+					{listed.length > 0 && (
+						<Text role="caption" tone="secondary">
+							{listed.length} models from models.dev will be listed, for example{" "}
+							{listed
+								.slice(0, 3)
+								.map((m) => m.name)
+								.join(", ")}
+							.
+						</Text>
+					)}
 					<label className="grid gap-1.5">
 						<Text role="label" weight="medium">
 							Name

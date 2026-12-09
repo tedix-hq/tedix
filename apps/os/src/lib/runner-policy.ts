@@ -1023,6 +1023,15 @@ export const PROVIDER_TEMPLATES: readonly ProviderTemplate[] = [
 		billing: "OpenAI API",
 		priceList: { provider: "openai", fallback: ["azure-openai"] },
 	}),
+	openCodeTemplate(
+		"opencode-openrouter",
+		"OpenCode · OpenRouter",
+		"openrouter",
+		{
+			billing: "OpenRouter credits",
+			priceList: { provider: "openrouter" },
+		},
+	),
 	{
 		key: "devin",
 		label: "Devin",
