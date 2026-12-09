@@ -216,5 +216,18 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 					resourceKey: input.channelId,
 					deliveryMode: "poll",
 				});
+			case "mcp_event":
+				return registerSubscription(context, tedi.organizationId, {
+					...target,
+					adapter: "mcp_events",
+					providerId: input.providerId,
+					deliveryMode: input.deliveryMode,
+					mcpEvents: {
+						appId: input.appId,
+						eventName: input.eventName,
+						arguments: input.arguments,
+						maxWakesPerHour: input.maxWakesPerHour,
+					},
+				});
 		}
 	});

@@ -12,6 +12,8 @@ export function isNativeProviderPoll(adapter: string) {
 	return adapter === "gmail_inbox" || adapter === "slack_channel";
 }
 export const MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR = 12;
+/** Wake ceiling for an event trigger a tedi installs without an admin. */
+export const MAX_SCOPED_MCP_EVENT_WAKES_PER_HOUR = 30;
 /** Draft SEP-3415 events of one connected upstream MCP app. */
 export const McpEventsSubscriptionSchema = z
 	.object({
@@ -56,6 +58,33 @@ export const CreateTediEventTriggerSchema = z.discriminatedUnion("event", [
 		...eventTriggerTarget,
 		event: z.literal("new_channel_message"),
 		channelId: SlackChannelIdSchema.max(1024),
+	}),
+	z.strictObject({
+		...eventTriggerTarget,
+		event: z.literal("mcp_event"),
+		providerId: z.string().min(1).max(200),
+		appId: McpEventsSubscriptionSchema.shape.appId,
+		eventName: McpEventsSubscriptionSchema.shape.eventName,
+		// A tedi may only follow named resources (threads, runs, projects), never
+		// an upstream-wide feed: at least one argument must select something.
+		arguments: z
+			.record(z.string(), JsonValueSchema)
+			.refine(
+				(args) =>
+					Object.values(args).some((value) =>
+						Array.isArray(value)
+							? value.length > 0
+							: typeof value === "string" && value.length > 0,
+					),
+				"Name the threads, runs or other resources this trigger follows",
+			),
+		deliveryMode: z.enum(["push", "poll"]).default("poll"),
+		maxWakesPerHour: z
+			.number()
+			.int()
+			.min(1)
+			.max(MAX_SCOPED_MCP_EVENT_WAKES_PER_HOUR)
+			.default(MCP_EVENTS_DEFAULT_MAX_WAKES_PER_HOUR),
 	}),
 ]);
 export const GithubWebhookSubscriptionSchema = z

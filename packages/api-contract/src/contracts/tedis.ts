@@ -552,9 +552,9 @@ export const tedisContract = oc
 				method: "POST",
 				path: "/{tediId}/event-triggers",
 				summary:
-					"Run a tedi workflow when a pull request, email, or Slack message arrives",
+					"Run a tedi workflow when a pull request, email, Slack message or MCP event arrives",
 				description:
-					"Use the exact connected organization account and an active workflow skill owned by the tedi. Choose pull_request_opened for a GitHub repository, new_email for Gmail Inbox, or new_channel_message for a Slack channel ID. The trigger is ready when the returned status is active. Check list_tedi_schedules before creating a trigger that may already exist.",
+					"Use the exact connected organization account and an active workflow skill owned by the tedi. Choose pull_request_opened for a GitHub repository, new_email for Gmail Inbox, new_channel_message for a Slack channel ID, or mcp_event for an event an organization MCP app lists in events/list (for example a coding host's run-finished event with arguments { threadIds: [<thread id>] }). An mcp_event trigger must name the threads, runs or other resources it follows. The trigger is ready when the returned status is active. Check list_tedi_schedules before creating a trigger that may already exist.",
 			})
 			.input(CreateTediEventTriggerSchema)
 			.output(ProviderEventStatusSchema),

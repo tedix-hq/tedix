@@ -112,6 +112,57 @@ describe("event triggers", () => {
 		).rejects.toThrow("A tedi can only install its own event trigger");
 		expect(mocks.registerSubscription).not.toHaveBeenCalled();
 	});
+
+	test("lets a tedi follow named MCP event resources but never a whole feed", async () => {
+		const tedi = client({
+			authType: "tedi",
+			tediId,
+			tediScopes: ["tedis:write"],
+		});
+		const trigger = {
+			event: "mcp_event" as const,
+			tediId,
+			skillId,
+			skillRevision: 3,
+			connectionInstanceId,
+			providerId: "fictional-mcp",
+			appId: "77777777-7777-4777-8777-777777777777",
+			eventName: "thread.run_settled",
+		};
+		await expect(tedi.create({ ...trigger, arguments: {} })).rejects.toThrow();
+		await expect(
+			tedi.create({ ...trigger, arguments: { threadIds: [] } }),
+		).rejects.toThrow();
+		await expect(
+			tedi.create({
+				...trigger,
+				arguments: { threadIds: ["thread-1"] },
+				maxWakesPerHour: 31,
+			}),
+		).rejects.toThrow();
+		expect(mocks.registerSubscription).not.toHaveBeenCalled();
+
+		// The mocked registration returns no status row; only its input matters.
+		await tedi
+			.create({ ...trigger, arguments: { threadIds: ["thread-1"] } })
+			.catch(() => undefined);
+		expect(mocks.registerSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-test",
+			expect.objectContaining({
+				adapter: "mcp_events",
+				providerId: "fictional-mcp",
+				connectionScope: "tenant",
+				deliveryMode: "poll",
+				mcpEvents: {
+					appId: trigger.appId,
+					eventName: "thread.run_settled",
+					arguments: { threadIds: ["thread-1"] },
+					maxWakesPerHour: 12,
+				},
+			}),
+		);
+	});
 });
 
 describe("runtime schedules", () => {

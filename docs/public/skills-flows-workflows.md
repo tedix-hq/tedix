@@ -225,9 +225,36 @@ Use `list_tedi_schedules` to see the triggers with the tedi's other schedules.
 
 A tedi skill can run when a connected MCP app emits an event. Tedix supports
 the draft MCP Events extension (SEP-3415). The extension is experimental, so
-its field names may still change. Each subscription is a row of organization
-data, created with `register_provider_event_subscription` (oRPC
-`providerEvents.register`). It needs `integrations:manage`.
+its field names may still change.
+
+A tedi can set this up itself, without an admin or an approval, when it
+follows named things. For example, a tedi that starts a run on a coding host can
+ask to be woken when that thread's run ends. It calls
+`create_tedi_event_trigger` with its own active workflow skill, the
+organization's approved connection, and arguments that name what to follow:
+
+```json
+{
+	"event": "mcp_event",
+	"tediId": "TEDI_UUID",
+	"skillId": "SKILL_UUID",
+	"skillRevision": 1,
+	"connectionInstanceId": "CONNECTION_INSTANCE_UUID",
+	"providerId": "PROVIDER_ID",
+	"appId": "APP_UUID",
+	"eventName": "thread.run_settled",
+	"arguments": { "threadIds": ["THREAD_ID"] }
+}
+```
+
+Tedix checks the event every minute by default (`deliveryMode: "poll"`) and
+wakes the skill at most 12 times an hour (`maxWakesPerHour`, up to 30). A
+trigger with empty arguments, which would follow everything the app emits, is
+refused.
+
+An admin can create a broader subscription with
+`register_provider_event_subscription` (oRPC `providerEvents.register`). It
+needs `integrations:manage`.
 
 ```json
 {
