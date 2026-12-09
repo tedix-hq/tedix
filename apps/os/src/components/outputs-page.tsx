@@ -45,15 +45,7 @@ import { toast } from "@/components/kumo/toast";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { Button } from "@/components/kumo/button";
 import { IconFrame } from "@/components/kumo/icon-frame";
-import {
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageToolbar,
-	PageTitle,
-} from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
 	Dialog,
 	DialogContent,
@@ -787,225 +779,228 @@ export function OutputsPage() {
 	};
 
 	return (
-		<Page width="bleed" className="outputs-library">
-			<div className="grid min-w-0 gap-4">
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>{surface.label}</PageTitle>
-						<PageDescription>{surface.description}</PageDescription>
-					</PageHeading>
-					<PageActions>
-						<NewResourceMenu
-							onAppCreated={(gadget) =>
+		<PageShell
+			width="bleed"
+			className="outputs-library"
+			title={surface.label}
+			description={surface.description}
+			actions={
+				<>
+					<NewResourceMenu
+						onAppCreated={(gadget) =>
+							void navigate({
+								to: "/workspace/$workspaceId",
+								params: { workspaceId: gadget.workspaceId },
+								search: {
+									pane: "workpiece",
+									workpiece: `gadget:${gadget.id}`,
+								},
+							})
+						}
+						onCreated={(output) => {
+							if (output.workspaceId)
 								void navigate({
 									to: "/workspace/$workspaceId",
-									params: { workspaceId: gadget.workspaceId },
+									params: { workspaceId: output.workspaceId },
 									search: {
 										pane: "workpiece",
-										workpiece: `gadget:${gadget.id}`,
+										workpiece: `output:${output.id}`,
 									},
-								})
-							}
-							onCreated={(output) => {
-								if (output.workspaceId)
-									void navigate({
-										to: "/workspace/$workspaceId",
-										params: { workspaceId: output.workspaceId },
-										search: {
-											pane: "workpiece",
-											workpiece: `output:${output.id}`,
-										},
-									});
-								else
-									void navigate({
-										to: "/outputs/$outputId",
-										params: { outputId: output.id },
-									});
-							}}
-						/>
-						<SegmentedControl
-							ariaLabel="Layout"
-							iconOnly
-							value={layout}
-							onValueChange={setLayout}
-							options={[
-								{
-									value: "list",
-									label: "List view",
-									icon: <ListIcon aria-hidden size={16} />,
-								},
-								{
-									value: "grid",
-									label: "Grid view",
-									icon: <SquaresFour aria-hidden size={16} />,
-								},
-							]}
-						/>
-					</PageActions>
-				</PageHeader>
-				<PageToolbar
-					aria-label="File library controls"
-					appearance="inline"
-					className="lg:flex-col lg:items-stretch"
-				>
-					<Tabs
-						className="w-full min-w-0 max-w-full shrink"
-						value={kind}
-						onValueChange={(value) => setKind(value as KindFilter)}
-					>
-						<TabsList aria-label="Filter by type" variant="filter">
-							{KIND_FILTERS.map((filter) => (
-								<TabsTrigger key={filter} value={filter} className="group">
-									<span className="flex items-center gap-1.5">
-										<span>{kindLabel(filter)} </span>
-										<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
-											{kindCounts[filter]}
-										</span>
-									</span>
-								</TabsTrigger>
-							))}
-						</TabsList>
-					</Tabs>
-					<div className="flex w-full min-w-0 items-center gap-2">
-						<ScopeSelect
-							value={scope}
-							counts={scopeCounts}
-							onChange={setScope}
-						/>
-						<SearchInput
-							containerClassName="min-w-0 flex-1 sm:w-60 sm:flex-none"
-							aria-label="Search files"
-							value={query}
-							onChange={(event) => setQuery(event.target.value)}
-							placeholder="Search"
-						/>
-					</div>
-				</PageToolbar>
-			</div>
-
-			{(kind === "all" || kind === "app") && apps.failed && (
-				<LoadError title="Apps are unavailable" onRetry={apps.retry} />
-			)}
-			{(kind === "all" || kind === "app") && apps.truncated && (
-				<Text role="label" tone="secondary">
-					Showing apps from the loaded workspaces. Open a workspace to see its
-					full library.
-				</Text>
-			)}
-			{outputs.isPending ? <ListSkeleton /> : null}
-			{outputs.isError ? (
-				<LoadError
-					title="Files are unavailable"
-					error={outputs.error}
-					onRetry={() => void outputs.refetch()}
-					retrying={outputs.isFetching}
-				/>
-			) : null}
-			{outputs.data &&
-			visibleOutputs.length === 0 &&
-			visibleApps.length === 0 &&
-			!apps.pending ? (
-				<Empty appearance="quiet">
-					<EmptyHeader>
-						<EmptyMedia variant="icon">
-							<EmptyIcon size={20} />
-						</EmptyMedia>
-						<EmptyTitle>
-							{allItems.length > 0
-								? "No matching files"
-								: kind === "archived"
-									? "No archived files"
-									: "No files yet"}
-						</EmptyTitle>
-						<EmptyDescription>
-							{allItems.length > 0
-								? "Try another search, format, or sharing scope."
-								: kind === "archived"
-									? "Files you archive appear here, and you can restore them from the ⋯ menu."
-									: "Create a document from a blank page or a template. Documents, sheets, and presentations created with your tedi also appear here."}
-						</EmptyDescription>
-					</EmptyHeader>
-				</Empty>
-			) : null}
-			{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
-				<ul
-					className={
-						layout === "grid"
-							? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-							: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
-					}
-				>
-					{displayedApps.map(({ gadget, workspace }) => (
-						<li key={`app:${gadget.id}`} className="min-w-0">
-							<WorkspaceAppCard
-								workspaceId={workspace.id}
-								gadget={gadget}
-								selected={false}
-								layout={layout}
-								onOpen={() =>
-									void navigate({
-										to: "/workspace/$workspaceId",
-										params: { workspaceId: workspace.id },
-										search: {
-											pane: "workpiece",
-											workpiece: `gadget:${gadget.id}`,
-										},
-									})
-								}
-							/>
-						</li>
-					))}
-					{displayedOutputs.map((item) => (
-						<OutputCard
-							key={item.output.id}
-							item={item}
-							layout={layout}
-							affordance={affordanceOf(item)}
-							onOpen={() => openOutput(item)}
-							onOpenStandalone={() => openStandaloneOutput(item)}
-							onOpenReadOnly={() => openReadOnlyOutput(item)}
-							onOpenWorkspace={() => openWorkspace(item)}
-							onRename={() => {
-								rename.reset();
-								setRenameTarget(item);
-							}}
-							onShare={() => setShareTarget(item)}
-							onArchive={() => {
-								if (!archive.isPending)
-									archive.mutate({ outputId: item.output.id });
-							}}
-							onRestore={() => restore.mutate({ outputId: item.output.id })}
-						/>
-					))}
-				</ul>
-			) : null}
-			{visibleCount > OUTPUT_LIBRARY_PAGE_SIZE ? (
-				<div
-					className="flex min-h-11 items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
-					aria-live="polite"
-				>
-					<Text role="label" tone="secondary">
-						Showing {displayedCount} of {visibleCount} items
-					</Text>
-					{hasMoreOutputs ? (
-						<Button
-							type="button"
-							variant="outline"
-							size="sm"
-							onClick={() =>
-								setVisibleLimit((limit) => limit + OUTPUT_LIBRARY_PAGE_SIZE)
-							}
+								});
+							else
+								void navigate({
+									to: "/outputs/$outputId",
+									params: { outputId: output.id },
+								});
+						}}
+					/>
+					<SegmentedControl
+						ariaLabel="Layout"
+						iconOnly
+						value={layout}
+						onValueChange={setLayout}
+						options={[
+							{
+								value: "list",
+								label: "List view",
+								icon: <ListIcon aria-hidden size={16} />,
+							},
+							{
+								value: "grid",
+								label: "Grid view",
+								icon: <SquaresFour aria-hidden size={16} />,
+							},
+						]}
+					/>
+				</>
+			}
+		>
+			<ListLayout
+				toolbarProps={{
+					"aria-label": "File library controls",
+					className: "lg:flex-col lg:items-stretch",
+				}}
+				toolbar={
+					<>
+						<Tabs
+							className="w-full min-w-0 max-w-full shrink"
+							value={kind}
+							onValueChange={(value) => setKind(value as KindFilter)}
 						>
-							Show more
-						</Button>
-					) : null}
-				</div>
-			) : null}
-			{outputs.data?.truncated ? (
-				<Text role="label" tone="secondary" className="text-center">
-					Showing the 200 most recently updated files.
-				</Text>
-			) : null}
+							<TabsList aria-label="Filter by type" variant="filter">
+								{KIND_FILTERS.map((filter) => (
+									<TabsTrigger key={filter} value={filter} className="group">
+										<span className="flex items-center gap-1.5">
+											<span>{kindLabel(filter)} </span>
+											<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
+												{kindCounts[filter]}
+											</span>
+										</span>
+									</TabsTrigger>
+								))}
+							</TabsList>
+						</Tabs>
+						<div className="flex w-full min-w-0 items-center gap-2">
+							<ScopeSelect
+								value={scope}
+								counts={scopeCounts}
+								onChange={setScope}
+							/>
+							<SearchInput
+								containerClassName="min-w-0 flex-1 sm:w-60 sm:flex-none"
+								aria-label="Search files"
+								value={query}
+								onChange={(event) => setQuery(event.target.value)}
+								placeholder="Search"
+							/>
+						</div>
+					</>
+				}
+			>
+				{(kind === "all" || kind === "app") && apps.failed && (
+					<LoadError title="Apps are unavailable" onRetry={apps.retry} />
+				)}
+				{(kind === "all" || kind === "app") && apps.truncated && (
+					<Text role="label" tone="secondary">
+						Showing apps from the loaded workspaces. Open a workspace to see its
+						full library.
+					</Text>
+				)}
+				{outputs.isPending ? <ListSkeleton /> : null}
+				{outputs.isError ? (
+					<LoadError
+						title="Files are unavailable"
+						error={outputs.error}
+						onRetry={() => void outputs.refetch()}
+						retrying={outputs.isFetching}
+					/>
+				) : null}
+				{outputs.data &&
+				visibleOutputs.length === 0 &&
+				visibleApps.length === 0 &&
+				!apps.pending ? (
+					<Empty appearance="quiet">
+						<EmptyHeader>
+							<EmptyMedia variant="icon">
+								<EmptyIcon size={20} />
+							</EmptyMedia>
+							<EmptyTitle>
+								{allItems.length > 0
+									? "No matching files"
+									: kind === "archived"
+										? "No archived files"
+										: "No files yet"}
+							</EmptyTitle>
+							<EmptyDescription>
+								{allItems.length > 0
+									? "Try another search, format, or sharing scope."
+									: kind === "archived"
+										? "Files you archive appear here, and you can restore them from the ⋯ menu."
+										: "Create a document from a blank page or a template. Documents, sheets, and presentations created with your tedi also appear here."}
+							</EmptyDescription>
+						</EmptyHeader>
+					</Empty>
+				) : null}
+				{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
+					<ul
+						className={
+							layout === "grid"
+								? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+								: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
+						}
+					>
+						{displayedApps.map(({ gadget, workspace }) => (
+							<li key={`app:${gadget.id}`} className="min-w-0">
+								<WorkspaceAppCard
+									workspaceId={workspace.id}
+									gadget={gadget}
+									selected={false}
+									layout={layout}
+									onOpen={() =>
+										void navigate({
+											to: "/workspace/$workspaceId",
+											params: { workspaceId: workspace.id },
+											search: {
+												pane: "workpiece",
+												workpiece: `gadget:${gadget.id}`,
+											},
+										})
+									}
+								/>
+							</li>
+						))}
+						{displayedOutputs.map((item) => (
+							<OutputCard
+								key={item.output.id}
+								item={item}
+								layout={layout}
+								affordance={affordanceOf(item)}
+								onOpen={() => openOutput(item)}
+								onOpenStandalone={() => openStandaloneOutput(item)}
+								onOpenReadOnly={() => openReadOnlyOutput(item)}
+								onOpenWorkspace={() => openWorkspace(item)}
+								onRename={() => {
+									rename.reset();
+									setRenameTarget(item);
+								}}
+								onShare={() => setShareTarget(item)}
+								onArchive={() => {
+									if (!archive.isPending)
+										archive.mutate({ outputId: item.output.id });
+								}}
+								onRestore={() => restore.mutate({ outputId: item.output.id })}
+							/>
+						))}
+					</ul>
+				) : null}
+				{visibleCount > OUTPUT_LIBRARY_PAGE_SIZE ? (
+					<div
+						className="flex min-h-11 items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
+						aria-live="polite"
+					>
+						<Text role="label" tone="secondary">
+							Showing {displayedCount} of {visibleCount} items
+						</Text>
+						{hasMoreOutputs ? (
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								onClick={() =>
+									setVisibleLimit((limit) => limit + OUTPUT_LIBRARY_PAGE_SIZE)
+								}
+							>
+								Show more
+							</Button>
+						) : null}
+					</div>
+				) : null}
+				{outputs.data?.truncated ? (
+					<Text role="label" tone="secondary" className="text-center">
+						Showing the 200 most recently updated files.
+					</Text>
+				) : null}
+			</ListLayout>
 			<RenameDialog
 				item={renameTarget}
 				busy={rename.isPending}
@@ -1025,6 +1020,6 @@ export function OutputsPage() {
 					}}
 				/>
 			) : null}
-		</Page>
+		</PageShell>
 	);
 }

@@ -1,4 +1,5 @@
-import { CapabilityPageHeader } from "@/components/capability-page-header";
+import { CapabilityNavigation } from "@/components/capability-navigation";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import type {
 	EligibilityBadge,
 	EligibilityResult,
@@ -45,9 +46,6 @@ import { IconFrame } from "@/components/kumo/icon-frame";
 import { AppLogo } from "@/components/app-logo";
 import {
 	Collection,
-	Page,
-	PageSection,
-	PageToolbar,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -1028,20 +1026,21 @@ export function AppsPage({
 	};
 
 	return (
-		<Page width="xl" className="max-sm:gap-5">
-			<CapabilityPageHeader
-				active="installed"
-				title="Installed apps"
-				description="Connect accounts and manage the tools your organization uses."
-			>
+		<PageShell
+			className="max-sm:gap-5"
+			divided
+			above={<CapabilityNavigation active="installed" />}
+			title="Installed apps"
+			description="Connect accounts and manage the tools your organization uses."
+			actions={
 				<Button
 					role="link"
 					render={<KumoLink variant="plain" href="/explore/apps" />}
 				>
 					Browse apps
 				</Button>
-			</CapabilityPageHeader>
-
+			}
+		>
 			{setupApp && setupApp.connectQuery != null && (
 				<Banner
 					variant="alert"
@@ -1070,47 +1069,50 @@ export function AppsPage({
 						: "min-w-0"
 				}
 			>
-				<PageSection>
-					{apps.data && installedApps.length > 0 && (
-						<PageToolbar appearance="inline">
-							<Tabs
-								value={filter}
-								onValueChange={(value) => changeFilter(value as AppFilter)}
-							>
-								<TabsList aria-label="Filter installed apps" variant="filter">
-									{APP_FILTERS.map(({ value, label }) => (
-										<TabsTrigger key={value} value={value} className="group">
-											<span className="flex items-center gap-1.5">
-												{label}
-												<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
-													{formatCount(rowsByFilter[value].length)}
+				<ListLayout
+					toolbar={
+						apps.data &&
+						installedApps.length > 0 && (
+							<>
+								<Tabs
+									value={filter}
+									onValueChange={(value) => changeFilter(value as AppFilter)}
+								>
+									<TabsList aria-label="Filter installed apps" variant="filter">
+										{APP_FILTERS.map(({ value, label }) => (
+											<TabsTrigger key={value} value={value} className="group">
+												<span className="flex items-center gap-1.5">
+													{label}
+													<span className="tabular-nums text-kumo-inactive group-aria-selected:text-kumo-subtle">
+														{formatCount(rowsByFilter[value].length)}
+													</span>
 												</span>
+											</TabsTrigger>
+										))}
+									</TabsList>
+								</Tabs>
+								<SearchInput
+									containerClassName="w-full lg:w-64 lg:shrink-0"
+									aria-label="Search installed apps"
+									placeholder="Search apps"
+									value={search.q}
+									onChange={(event) => changeSearch(event.target.value)}
+									trailing={
+										apps.hasNextPage ? undefined : (
+											<span
+												aria-label={`${filteredRows.length} results`}
+												className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
+											>
+												{formatCount(filteredRows.length)}{" "}
+												{filteredRows.length === 1 ? "result" : "results"}
 											</span>
-										</TabsTrigger>
-									))}
-								</TabsList>
-							</Tabs>
-							<SearchInput
-								containerClassName="w-full lg:w-64 lg:shrink-0"
-								aria-label="Search installed apps"
-								placeholder="Search apps"
-								value={search.q}
-								onChange={(event) => changeSearch(event.target.value)}
-								trailing={
-									apps.hasNextPage ? undefined : (
-										<span
-											aria-label={`${filteredRows.length} results`}
-											className="whitespace-nowrap tabular-nums text-kumo-subtle type-tedix-label"
-										>
-											{formatCount(filteredRows.length)}{" "}
-											{filteredRows.length === 1 ? "result" : "results"}
-										</span>
-									)
-								}
-							/>
-						</PageToolbar>
-					)}
-
+										)
+									}
+								/>
+							</>
+						)
+					}
+				>
 					<ListQueryBoundary
 						query={
 							apps.isFetchNextPageError
@@ -1288,7 +1290,7 @@ export function AppsPage({
 							permission details.
 						</Text>
 					)}
-				</PageSection>
+				</ListLayout>
 				{gateway && (
 					<LayerCard render={<aside aria-label="MCP gateway" />}>
 						<LayerCardPrimary className="grid gap-1">
@@ -1337,6 +1339,6 @@ export function AppsPage({
 					)}
 				</DialogContent>
 			</Dialog>
-		</Page>
+		</PageShell>
 	);
 }

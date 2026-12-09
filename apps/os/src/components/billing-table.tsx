@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ListLayout } from "@/components/kumo/page-shell";
 import { DataTable, type DataTableProps } from "@/components/kumo/data-table";
 import { Pagination } from "@/components/kumo/pagination";
 import type { CreditUsage } from "@/lib/billing-credits";
@@ -39,7 +40,7 @@ export function BillingTable<T extends Record<string, unknown>>(
 	);
 	const start = (page - 1) * BILLING_PAGE_SIZE;
 	return (
-		<div className="grid gap-3">
+		<ListLayout>
 			<BillingDataTable
 				{...props}
 				data={props.data.slice(start, start + BILLING_PAGE_SIZE)}
@@ -56,7 +57,7 @@ export function BillingTable<T extends Record<string, unknown>>(
 					<Pagination.Controls controls="simple" />
 				</Pagination>
 			)}
-		</div>
+		</ListLayout>
 	);
 }
 

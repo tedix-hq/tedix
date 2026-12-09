@@ -16,6 +16,7 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { ListLayout } from "@/components/kumo/page-shell";
 import {
 	Table,
 	TableBody,
@@ -359,7 +360,7 @@ export function WorkInProgress({
 	const { query, rows } = progress;
 	const names = useWorkPrincipalNames(query.data?.organizationId);
 	return (
-		<>
+		<ListLayout>
 			{!rows ? (
 				query.isError ? (
 					<WorkReadFailure
@@ -406,6 +407,6 @@ export function WorkInProgress({
 				</SectionHeader>
 				<WorkRoleApp role="feed" />
 			</PageSection>
-		</>
+		</ListLayout>
 	);
 }

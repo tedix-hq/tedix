@@ -1,4 +1,5 @@
 import { CaretDown, CaretRight, Plus } from "@phosphor-icons/react";
+import { ListLayout } from "@/components/kumo/page-shell";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	OrganizationRunnerPolicy,
@@ -153,20 +154,23 @@ export function CodingModelsApp() {
 	};
 
 	return (
-		<div className="grid gap-4">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<Text role="caption" tone="secondary">
-					Chat and coding use only providers that are on and models that are not
-					hidden.{" "}
-					{current ? `Revision #${current.revision}.` : "Not customized yet."}
-				</Text>
-				{canEdit && (
-					<Button size="sm" onClick={() => setAdding(true)}>
-						<Plus size={14} />
-						Add provider
-					</Button>
-				)}
-			</div>
+		<ListLayout
+			toolbar={
+				<>
+					<Text role="caption" tone="secondary">
+						Chat and coding use only providers that are on and models that are
+						not hidden.{" "}
+						{current ? `Revision #${current.revision}.` : "Not customized yet."}
+					</Text>
+					{canEdit && (
+						<Button size="sm" onClick={() => setAdding(true)}>
+							<Plus size={14} />
+							Add provider
+						</Button>
+					)}
+				</>
+			}
+		>
 			{message && (
 				<Alert variant="destructive">
 					<AlertTitle>Not saved</AlertTitle>
@@ -203,7 +207,7 @@ export function CodingModelsApp() {
 				onAdd={(input) => commit(() => addProvider(policy, input).policy)}
 				catalogModels={catalogModels}
 			/>
-		</div>
+		</ListLayout>
 	);
 }
 

@@ -17,6 +17,7 @@ import { dispatcherHealthQueryOptions, osQuery } from "@/lib/os-query-options";
 import { Badge } from "./kumo/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./kumo/card";
 import { Link } from "./kumo/link";
+import { MetricGrid, MetricItem } from "./kumo/metric-grid";
 import {
 	Table,
 	TableBody,
@@ -504,7 +505,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 					Some data could not be refreshed. Values may be out of date.
 				</Text>
 			)}
-			<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+			<MetricGrid columns={4} appearance="bounded">
 				{[
 					{
 						label: "Runs now",
@@ -535,23 +536,15 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 						),
 					},
 				].map(({ label, value, detail }) => (
-					<Card key={label} size="sm">
-						<CardHeader>
-							<CardTitle>{label}</CardTitle>
-						</CardHeader>
-						<CardContent>
-							<Text role="title" className="tabular-nums">
-								{value}
-							</Text>
-							{detail && (
-								<Text as="p" role="caption" tone="secondary">
-									{detail}
-								</Text>
-							)}
-						</CardContent>
-					</Card>
+					<MetricItem
+						key={label}
+						label={label}
+						value={value}
+						description={detail}
+						emphasis="metric"
+					/>
 				))}
-			</div>
+			</MetricGrid>
 			<TableSection
 				title="Machines"
 				columns={[

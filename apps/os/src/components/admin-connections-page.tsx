@@ -589,6 +589,7 @@ export function AdminConnectionsPage({
 			above={<CapabilityNavigation active={scope} />}
 			divided
 			title="Accounts"
+			announceDescription
 			description={
 				scope === "organization"
 					? "Manage accounts shared by your organization."

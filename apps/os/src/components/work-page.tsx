@@ -1,7 +1,6 @@
 import { Link as RouterLink } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
-import { PageToolbar } from "@/components/kumo/page";
-import { PageShell } from "@/components/kumo/page-shell";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { KumoTabs } from "@/components/kumo/tabs";
 import { LoadingArea } from "@/components/loading-area";
 import { useDocumentTitle } from "@/lib/use-document-title";
@@ -64,8 +63,8 @@ function WorkPlanned({
 }) {
 	const plan = search.plan;
 	return (
-		<>
-			<PageToolbar appearance="inline">
+		<ListLayout
+			filters={
 				<KumoTabs
 					aria-label="Planned work"
 					value={plan ?? "work"}
@@ -79,7 +78,8 @@ function WorkPlanned({
 						(value) => ({ value, label: PLANNED_LABELS[value] }),
 					)}
 				/>
-			</PageToolbar>
+			}
+		>
 			<Suspense fallback={<LoadingArea className="h-64" />}>
 				{plan === "projects" || plan === "goals" ? (
 					<OrganizationPortfolioApp lead={plan} />
@@ -94,7 +94,7 @@ function WorkPlanned({
 					/>
 				)}
 			</Suspense>
-		</>
+		</ListLayout>
 	);
 }
 
@@ -132,6 +132,7 @@ export function WorkPage({
 			title="Work"
 			// The tab counts say the same on a phone, where the Deck needs the room.
 			descriptionClassName="max-sm:hidden"
+			announceDescription
 			description={
 				progress.rows
 					? inProgressHeadline(

@@ -4,7 +4,7 @@ import { deckInteractionKind } from "@tedix/api-contract/utils/deck-projection";
 import { lazy, Suspense, useMemo } from "react";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Link } from "@/components/kumo/link";
-import { PageToolbar } from "@/components/kumo/page";
+import { ListLayout } from "@/components/kumo/page-shell";
 import {
 	Table,
 	TableBody,
@@ -296,8 +296,8 @@ export function WorkNeedsYou({
 	const count = (value: number, more = false) =>
 		list.ready ? ` ${value}${more ? "+" : ""}` : "";
 	return (
-		<>
-			<PageToolbar appearance="inline">
+		<ListLayout
+			filters={
 				<KumoTabs
 					aria-label="Show"
 					value={type ?? "all"}
@@ -315,7 +315,8 @@ export function WorkNeedsYou({
 						})),
 					]}
 				/>
-			</PageToolbar>
+			}
+		>
 			{type === "decisions" ? (
 				<WorkRoleApp role="deck" />
 			) : type === "approvals" ? (
@@ -358,6 +359,6 @@ export function WorkNeedsYou({
 			) : (
 				<NeedsYouTable list={list} />
 			)}
-		</>
+		</ListLayout>
 	);
 }

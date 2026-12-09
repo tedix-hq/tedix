@@ -16,6 +16,7 @@ import { Empty } from "@/components/kumo/empty";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { PageToolbar } from "@/components/kumo/page";
+import { ListLayout } from "@/components/kumo/page-shell";
 import {
 	Select,
 	SelectContent,
@@ -712,102 +713,109 @@ export function WorkItemsView({
 						: "Accepted, completed and cancelled Work Items, most important first."
 				}
 			/>
-			<PageToolbar
-				role="group"
-				aria-label="Work filters"
-				className={
-					done
+			<ListLayout
+				toolbarProps={{
+					role: "group",
+					"aria-label": "Work filters",
+					appearance: "bounded",
+					className: done
 						? "grid sm:grid-cols-3 lg:max-w-3xl"
-						: "grid sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4"
+						: "grid sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4",
+				}}
+				toolbar={
+					<>
+						<Filter
+							label={OS_COPY.work.status}
+							value={filters.status}
+							options={
+								Object.fromEntries(
+									statuses.map((status) => [
+										status,
+										OS_COPY.work.dispositions[status],
+									]),
+								) as Record<WorkItem["disposition"], string>
+							}
+							onChange={(status) => change({ status })}
+						/>
+						<Filter
+							label={OS_COPY.work.project}
+							value={filters.project}
+							options={Object.fromEntries(projectNames)}
+							onChange={(project) => change({ project })}
+						/>
+						<Filter<WorkExecutor>
+							label="Done by"
+							value={filters.executor}
+							options={WORK_EXECUTOR_LABELS}
+							onChange={(executor) => change({ executor })}
+						/>
+						{done ? null : (
+							<Filter
+								label="Readiness"
+								value={filters.readiness}
+								options={READINESS_FILTER_LABELS}
+								onChange={(readiness) => change({ readiness })}
+							/>
+						)}
+					</>
 				}
 			>
-				<Filter
-					label={OS_COPY.work.status}
-					value={filters.status}
-					options={
-						Object.fromEntries(
-							statuses.map((status) => [
-								status,
-								OS_COPY.work.dispositions[status],
-							]),
-						) as Record<WorkItem["disposition"], string>
-					}
-					onChange={(status) => change({ status })}
-				/>
-				<Filter
-					label={OS_COPY.work.project}
-					value={filters.project}
-					options={Object.fromEntries(projectNames)}
-					onChange={(project) => change({ project })}
-				/>
-				<Filter<WorkExecutor>
-					label="Done by"
-					value={filters.executor}
-					options={WORK_EXECUTOR_LABELS}
-					onChange={(executor) => change({ executor })}
-				/>
 				{done ? null : (
-					<Filter
-						label="Readiness"
-						value={filters.readiness}
-						options={READINESS_FILTER_LABELS}
-						onChange={(readiness) => change({ readiness })}
+					<TriageLink count={inTriage} project={filters.project} />
+				)}
+				{readinessCounts ? (
+					<Text className="m-0" tone="secondary" aria-live="polite">
+						Accepted work: {readinessSummary(readinessCounts)}. Readiness is the
+						check runners make before they start a task.
+					</Text>
+				) : null}
+				{pages.isPending ? (
+					<WorkListSkeleton rows={8} label="Loading Work Items" />
+				) : pages.isError && !items.length ? (
+					<WorkReadFailure
+						title="Work Items unavailable"
+						error={pages.error}
+						onRetry={() => pages.refetch()}
+						retrying={pages.isRefetching}
+					/>
+				) : items.length ? (
+					<>
+						<AllWorkTable
+							items={items}
+							projectNames={projectNames}
+							principalNames={principalNames}
+						/>
+						<PageToolbar appearance="inline">
+							<Text tone="secondary" aria-live="polite">
+								{pages.hasNextPage
+									? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
+									: `${total} ${total === 1 ? "Work Item" : "Work Items"}`}
+							</Text>
+							{pages.hasNextPage ? (
+								<Button
+									variant="outline"
+									onClick={() => void pages.fetchNextPage()}
+									disabled={pages.isFetchingNextPage}
+									loading={pages.isFetchingNextPage}
+								>
+									Show more
+								</Button>
+							) : null}
+						</PageToolbar>
+					</>
+				) : (
+					<Empty
+						title={
+							filters.status ||
+							filters.project ||
+							filters.executor ||
+							filters.readiness
+								? "No Work Items match these filters"
+								: "No Work Items yet"
+						}
 					/>
 				)}
-			</PageToolbar>
-			{done ? null : <TriageLink count={inTriage} project={filters.project} />}
-			{readinessCounts ? (
-				<Text className="m-0" tone="secondary" aria-live="polite">
-					Accepted work: {readinessSummary(readinessCounts)}. Readiness is the
-					check runners make before they start a task.
-				</Text>
-			) : null}
-			{pages.isPending ? (
-				<WorkListSkeleton rows={8} label="Loading Work Items" />
-			) : pages.isError && !items.length ? (
-				<WorkReadFailure
-					title="Work Items unavailable"
-					error={pages.error}
-					onRetry={() => pages.refetch()}
-					retrying={pages.isRefetching}
-				/>
-			) : items.length ? (
-				<>
-					<AllWorkTable
-						items={items}
-						projectNames={projectNames}
-						principalNames={principalNames}
-					/>
-					<PageToolbar appearance="inline">
-						<Text tone="secondary" aria-live="polite">
-							{pages.hasNextPage
-								? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
-								: `${total} ${total === 1 ? "Work Item" : "Work Items"}`}
-						</Text>
-						{pages.hasNextPage ? (
-							<Button
-								variant="outline"
-								onClick={() => void pages.fetchNextPage()}
-								disabled={pages.isFetchingNextPage}
-								loading={pages.isFetchingNextPage}
-							>
-								Show more
-							</Button>
-						) : null}
-					</PageToolbar>
-				</>
-			) : (
-				<Empty
-					title={
-						filters.status ||
-						filters.project ||
-						filters.executor ||
-						filters.readiness
-							? "No Work Items match these filters"
-							: "No Work Items yet"
-					}
-				/>
-			)}
+			</ListLayout>
 		</>
 	);
 }

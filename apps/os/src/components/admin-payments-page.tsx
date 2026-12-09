@@ -43,20 +43,15 @@ import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
-	Page,
-	PageActions,
 	Collection,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	PageToolbar,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
 	Select,
 	SelectContent,
@@ -145,20 +140,15 @@ export function AdminPaymentsPage({
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>Agent payments</PageTitle>
-					<PageDescription>
-						Review paid tool spending, budgets, and receipts.
-					</PageDescription>
-				</PageHeading>
-				<PageActions>
-					<Badge variant="outline" className="w-fit">
-						Test data
-					</Badge>
-				</PageActions>
-			</PageHeader>
+		<PageShell
+			title="Agent payments"
+			description="Review paid tool spending, budgets, and receipts."
+			actions={
+				<Badge variant="outline" className="w-fit">
+					Test data
+				</Badge>
+			}
+		>
 			{context.isPending ? (
 				<PaymentsPending />
 			) : context.isError || !context.data ? (
@@ -175,7 +165,7 @@ export function AdminPaymentsPage({
 			) : (
 				<AdminPaymentsBody search={search} onSearchChange={onSearchChange} />
 			)}
-		</Page>
+		</PageShell>
 	);
 }
 
@@ -661,7 +651,7 @@ function PaymentEventsTable({
 	const hasMoreEvents = showingCount < events.length;
 
 	return (
-		<PageSection className="min-w-0">
+		<ListLayout>
 			<SectionHeader>
 				<SectionHeading>
 					<SectionTitle>Payment events</SectionTitle>
@@ -829,7 +819,7 @@ function PaymentEventsTable({
 					) : null}
 				</div>
 			) : null}
-		</PageSection>
+		</ListLayout>
 	);
 }
 

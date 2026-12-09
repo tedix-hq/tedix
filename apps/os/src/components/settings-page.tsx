@@ -575,7 +575,11 @@ export function SettingsPage({
 	const organization = operationalContext.data;
 
 	return (
-		<PageShell title={page.label} description={page.description}>
+		<PageShell
+			title={page.label}
+			description={page.description}
+			announceDescription
+		>
 			{section === "preferences" && (
 				<PersonalPreferences
 					localEvaluation={localEvaluation}

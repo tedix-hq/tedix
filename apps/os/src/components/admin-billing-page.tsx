@@ -16,13 +16,7 @@ import {
 	AlertDescription,
 	AlertTitle,
 } from "@/components/kumo/alert";
-import {
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageTitle,
-} from "@/components/kumo/page";
+import { PageShell } from "@/components/kumo/page-shell";
 import {
 	Tabs,
 	TabsContent,
@@ -107,16 +101,10 @@ export function AdminBillingPage({
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{OS_COPY.navigation.billing}</PageTitle>
-					<PageDescription>
-						See your plan and credits, buy more credits, set spending limits and
-						download invoices.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			title={OS_COPY.navigation.billing}
+			description="See your plan and credits, buy more credits, set spending limits and download invoices."
+		>
 			{isLocalSession() ? (
 				<LocalCapabilityNotice capability="billing" />
 			) : context.isPending ? (
@@ -140,7 +128,7 @@ export function AdminBillingPage({
 					onClearCheckout={onClearCheckout}
 				/>
 			)}
-		</Page>
+		</PageShell>
 	);
 }
 

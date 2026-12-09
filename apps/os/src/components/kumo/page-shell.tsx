@@ -19,6 +19,7 @@ function PageShell({
 	title,
 	description,
 	descriptionClassName,
+	announceDescription,
 	actions,
 	above,
 	tabs,
@@ -31,6 +32,7 @@ function PageShell({
 	title: ReactNode;
 	description?: ReactNode;
 	descriptionClassName?: string;
+	announceDescription?: boolean;
 	/** The page's primary action, on the right of the title. */
 	actions?: ReactNode;
 	/** Navigation shown above the title, such as the account-scope links. */
@@ -47,7 +49,7 @@ function PageShell({
 					<PageTitle>{title}</PageTitle>
 					{description ? (
 						<PageDescription
-							aria-live="polite"
+							aria-live={announceDescription ? "polite" : undefined}
 							className={descriptionClassName}
 						>
 							{description}
@@ -70,6 +72,7 @@ function PageShell({
  */
 function ListLayout({
 	toolbar,
+	toolbarProps,
 	filters,
 	empty,
 	isEmpty = false,
@@ -79,6 +82,7 @@ function ListLayout({
 }: Omit<ComponentProps<"div">, "children"> & {
 	/** Search box and list actions. */
 	toolbar?: ReactNode;
+	toolbarProps?: Omit<ComponentProps<typeof PageToolbar>, "children">;
 	/** Status or type filters, shown beside the search. */
 	filters?: ReactNode;
 	/** Shown instead of the list when `isEmpty` is true. */
@@ -94,7 +98,11 @@ function ListLayout({
 			{...props}
 		>
 			{filters || toolbar ? (
-				<PageToolbar appearance="inline" aria-label="List controls">
+				<PageToolbar
+					appearance="inline"
+					aria-label="List controls"
+					{...toolbarProps}
+				>
 					{filters ? <div className="min-w-0 lg:w-fit">{filters}</div> : null}
 					{toolbar}
 				</PageToolbar>

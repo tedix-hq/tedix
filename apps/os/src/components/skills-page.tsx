@@ -39,17 +39,8 @@ import { KumoSelect } from "@/components/kumo/select";
 import { ArchiveUnusedSkillDrafts } from "@/components/archive-unused-skill-drafts";
 import { type CardRunLinkProps, RunLinkChip } from "@/components/chat-cards";
 import { IconFrame } from "@/components/kumo/icon-frame";
-import {
-	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageSection,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { Collection, PageSection } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
 	Empty,
 	EmptyDescription,
@@ -758,28 +749,24 @@ export function SkillsPage({
 				: undefined;
 
 	return (
-		<Page width="lg">
-			<div className="grid min-w-0 gap-4">
-				<CapabilityNavigation active="skills" />
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>{surface.label}</PageTitle>
-						<PageDescription>
-							Reusable instructions and scheduled automations your tedis can
-							run.
-						</PageDescription>
-					</PageHeading>
-					{canManage && search.section === "skills" ? (
-						<PageActions>
-							<Button variant="outline" onClick={() => setShowImport(true)}>
-								<UploadSimple size={14} /> Import bundle
-							</Button>
-							<ArchiveUnusedSkillDrafts
-								onArchived={() => onSearchChange({ page: 1 })}
-							/>
-						</PageActions>
-					) : null}
-				</PageHeader>
+		<PageShell
+			width="lg"
+			above={<CapabilityNavigation active="skills" />}
+			title={surface.label}
+			description="Reusable instructions and scheduled automations your tedis can run."
+			actions={
+				canManage && search.section === "skills" ? (
+					<>
+						<Button variant="outline" onClick={() => setShowImport(true)}>
+							<UploadSimple size={14} /> Import bundle
+						</Button>
+						<ArchiveUnusedSkillDrafts
+							onArchived={() => onSearchChange({ page: 1 })}
+						/>
+					</>
+				) : null
+			}
+			tabs={
 				<KumoTabs
 					aria-label="Skills sections"
 					value={search.section}
@@ -791,177 +778,186 @@ export function SkillsPage({
 					}
 					tabs={SKILLS_SECTIONS.map(({ id, label }) => ({ value: id, label }))}
 				/>
-				<PageToolbar
-					appearance="inline"
-					className="flex-row flex-wrap items-center justify-between lg:flex-wrap"
-				>
-					<SearchInput
-						aria-label={searchLabel}
-						placeholder={`Search ${search.section} by name or purpose…`}
-						containerClassName="w-full sm:w-md"
-						value={search.q}
-						onChange={(event) =>
-							onSearchChange({ q: event.target.value, page: 1 })
-						}
-						trailing={
-							resultCount == null ? undefined : (
-								<span
-									aria-label={`${resultCount} results`}
-									className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+			}
+		>
+			<ListLayout
+				toolbarProps={{
+					className:
+						"flex-row flex-wrap items-center justify-between lg:flex-wrap",
+				}}
+				toolbar={
+					<>
+						<SearchInput
+							aria-label={searchLabel}
+							placeholder={`Search ${search.section} by name or purpose…`}
+							containerClassName="w-full sm:w-md"
+							value={search.q}
+							onChange={(event) =>
+								onSearchChange({ q: event.target.value, page: 1 })
+							}
+							trailing={
+								resultCount == null ? undefined : (
+									<span
+										aria-label={`${resultCount} results`}
+										className="whitespace-nowrap text-kumo-subtle type-tedix-label"
+									>
+										{formatCount(resultCount)} results
+									</span>
+								)
+							}
+						/>
+						{search.section === "skills" ? (
+							<>
+								<KumoSelect
+									aria-label="Skill type"
+									className="max-w-52"
+									value={search.catalogView}
+									renderValue={(view) => CATALOG_VIEW_LABELS[view]}
+									onValueChange={(catalogView) => {
+										if (catalogView) onSearchChange({ catalogView, page: 1 });
+									}}
 								>
-									{formatCount(resultCount)} results
-								</span>
-							)
-						}
-					/>
-					{search.section === "skills" ? (
-						<>
-							<KumoSelect
-								aria-label="Skill type"
-								className="max-w-52"
-								value={search.catalogView}
-								renderValue={(view) => CATALOG_VIEW_LABELS[view]}
-								onValueChange={(catalogView) => {
-									if (catalogView) onSearchChange({ catalogView, page: 1 });
-								}}
-							>
-								{SKILL_CATALOG_VIEWS.map((view) => (
-									<KumoSelect.Option key={view} value={view}>
-										{CATALOG_VIEW_LABELS[view]}
-									</KumoSelect.Option>
-								))}
-							</KumoSelect>
-							<Button
-								variant="ghost"
-								size="sm"
-								className="shrink-0"
-								aria-pressed={search.showArchived}
-								onClick={() =>
-									onSearchChange({
-										showArchived: !search.showArchived,
-										page: 1,
-									})
-								}
-							>
-								{search.showArchived ? "Hide archived" : "Show archived"}
-								{archived.data ? ` (${archived.data.total})` : ""}
-							</Button>
-						</>
-					) : null}
-				</PageToolbar>
-			</div>
-
-			{search.section === "skills" ? (
-				<PageSection>
-					<ListQueryBoundary
-						query={skills}
-						errorTitle="Skills are unavailable"
-					/>
-					{skills.data &&
-						skillEntries.length === 0 &&
-						(search.q || search.catalogView !== "reusable" ? (
-							<Empty appearance="inline">
-								<EmptyDescription>No matching skills.</EmptyDescription>
-							</Empty>
-						) : (
-							<SkillsEmpty />
-						))}
-					{skills.data && skillEntries.length > 0 && (
-						<>
-							{readySkills.length > 0 && (
-								<SkillCatalogTree entries={readySkills} {...catalogTreeProps} />
-							)}
-							{otherSkills.length > 0 && (
-								<>
-									{readySkills.length > 0 && (
-										<Text as="h2" role="section">
-											Other skills
-										</Text>
-									)}
+									{SKILL_CATALOG_VIEWS.map((view) => (
+										<KumoSelect.Option key={view} value={view}>
+											{CATALOG_VIEW_LABELS[view]}
+										</KumoSelect.Option>
+									))}
+								</KumoSelect>
+								<Button
+									variant="ghost"
+									size="sm"
+									className="shrink-0"
+									aria-pressed={search.showArchived}
+									onClick={() =>
+										onSearchChange({
+											showArchived: !search.showArchived,
+											page: 1,
+										})
+									}
+								>
+									{search.showArchived ? "Hide archived" : "Show archived"}
+									{archived.data ? ` (${archived.data.total})` : ""}
+								</Button>
+							</>
+						) : null}
+					</>
+				}
+			>
+				{search.section === "skills" ? (
+					<PageSection>
+						<ListQueryBoundary
+							query={skills}
+							errorTitle="Skills are unavailable"
+						/>
+						{skills.data &&
+							skillEntries.length === 0 &&
+							(search.q || search.catalogView !== "reusable" ? (
+								<Empty appearance="inline">
+									<EmptyDescription>No matching skills.</EmptyDescription>
+								</Empty>
+							) : (
+								<SkillsEmpty />
+							))}
+						{skills.data && skillEntries.length > 0 && (
+							<>
+								{readySkills.length > 0 && (
 									<SkillCatalogTree
-										entries={otherSkills}
+										entries={readySkills}
 										{...catalogTreeProps}
 									/>
-								</>
+								)}
+								{otherSkills.length > 0 && (
+									<>
+										{readySkills.length > 0 && (
+											<Text as="h2" role="section">
+												Other skills
+											</Text>
+										)}
+										<SkillCatalogTree
+											entries={otherSkills}
+											{...catalogTreeProps}
+										/>
+									</>
+								)}
+								<SkillsPagination
+									total={skills.data.total}
+									search={search}
+									onSearchChange={onSearchChange}
+								/>
+							</>
+						)}
+						{linkageDefinitions.isError &&
+							skills.data &&
+							skillEntries.length > 0 && (
+								<Text role="body" tone="secondary" className="m-0">
+									Automation details are unavailable right now — skills are
+									listed without their execution badges.
+								</Text>
 							)}
-							<SkillsPagination
-								total={skills.data.total}
-								search={search}
-								onSearchChange={onSearchChange}
-							/>
-						</>
-					)}
-					{linkageDefinitions.isError &&
-						skills.data &&
-						skillEntries.length > 0 && (
-							<Text role="body" tone="secondary" className="m-0">
-								Automation details are unavailable right now — skills are listed
-								without their execution badges.
-							</Text>
-						)}
-				</PageSection>
-			) : null}
+					</PageSection>
+				) : null}
 
-			{search.section === "triggers" ? (
-				<TriggersPanel
-					search={search}
-					onPageChange={(page) => onSearchChange({ page })}
-				/>
-			) : null}
-
-			{search.section === "workflows" ? (
-				<PageSection>
-					<ListQueryBoundary
-						query={definitions}
-						errorTitle="Automations are unavailable"
+				{search.section === "triggers" ? (
+					<TriggersPanel
+						search={search}
+						onPageChange={(page) => onSearchChange({ page })}
 					/>
-					{definitions.data &&
-						workflowDefinitions.length === 0 &&
-						(search.q ? (
-							<Empty appearance="inline">
-								<EmptyDescription>No matching automations.</EmptyDescription>
-							</Empty>
-						) : (
-							<WorkflowsEmpty />
-						))}
-					{definitions.data && workflowDefinitions.length > 0 && (
-						<>
-							<Collection>
-								{workflowDefinitions.map((definition) => (
-									<WorkflowRow
-										key={definition.id}
-										definition={definition}
-										health={healthById[definition.id]}
-										schedules={
-											definition.kind === "dynamic_skill"
-												? (schedulesBySkillId[definition.skillId] ?? [])
-												: []
-										}
-										tediNames={tediNames}
-									/>
-								))}
-							</Collection>
-							<SkillsPagination
-								total={definitions.data.counts.total}
-								search={search}
-								onSearchChange={onSearchChange}
-							/>
-						</>
-					)}
-					{health.isError &&
-						definitions.data &&
-						workflowDefinitions.length > 0 && (
-							<Text role="body" tone="secondary" className="m-0">
-								Health evaluation is unavailable right now — definitions are
-								listed without health and drift chips.
-							</Text>
+				) : null}
+
+				{search.section === "workflows" ? (
+					<PageSection>
+						<ListQueryBoundary
+							query={definitions}
+							errorTitle="Automations are unavailable"
+						/>
+						{definitions.data &&
+							workflowDefinitions.length === 0 &&
+							(search.q ? (
+								<Empty appearance="inline">
+									<EmptyDescription>No matching automations.</EmptyDescription>
+								</Empty>
+							) : (
+								<WorkflowsEmpty />
+							))}
+						{definitions.data && workflowDefinitions.length > 0 && (
+							<>
+								<Collection>
+									{workflowDefinitions.map((definition) => (
+										<WorkflowRow
+											key={definition.id}
+											definition={definition}
+											health={healthById[definition.id]}
+											schedules={
+												definition.kind === "dynamic_skill"
+													? (schedulesBySkillId[definition.skillId] ?? [])
+													: []
+											}
+											tediNames={tediNames}
+										/>
+									))}
+								</Collection>
+								<SkillsPagination
+									total={definitions.data.counts.total}
+									search={search}
+									onSearchChange={onSearchChange}
+								/>
+							</>
 						)}
-				</PageSection>
-			) : null}
+						{health.isError &&
+							definitions.data &&
+							workflowDefinitions.length > 0 && (
+								<Text role="body" tone="secondary" className="m-0">
+									Health evaluation is unavailable right now — definitions are
+									listed without health and drift chips.
+								</Text>
+							)}
+					</PageSection>
+				) : null}
+			</ListLayout>
 			{showImport ? (
 				<SkillBundleImportDialog onClose={() => setShowImport(false)} />
 			) : null}
-		</Page>
+		</PageShell>
 	);
 }
 

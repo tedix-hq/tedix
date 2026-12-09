@@ -35,17 +35,8 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
-import {
-	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageSection,
-	PageToolbar,
-	PageTitle,
-} from "@/components/kumo/page";
+import { Collection, PageToolbar } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import {
 	Empty,
 	EmptyDescription,
@@ -784,13 +775,11 @@ export function AuditPage({
 	const filtered = facet !== AUDIT_ALL_RESOURCES || search.action.trim() !== "";
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>{surface.label}</PageTitle>
-					<PageDescription>{surface.description}</PageDescription>
-				</PageHeading>
-				<PageActions>
+		<PageShell
+			title={surface.label}
+			description={surface.description}
+			actions={
+				<>
 					<Button
 						variant="outline"
 						disabled={activeQuery.isFetching}
@@ -801,10 +790,10 @@ export function AuditPage({
 						Refresh
 					</Button>
 					<AuditExportButton search={search} />
-				</PageActions>
-			</PageHeader>
-
-			<PageSection>
+				</>
+			}
+		>
+			<ListLayout>
 				<SectionEyebrow
 					variant="console"
 					title="Events"
@@ -934,7 +923,7 @@ export function AuditPage({
 							)}
 						</>
 					)}
-			</PageSection>
+			</ListLayout>
 			<Dialog
 				open={inspectedEvent !== null}
 				onOpenChange={(open) => {
@@ -956,6 +945,6 @@ export function AuditPage({
 					</DialogContent>
 				)}
 			</Dialog>
-		</Page>
+		</PageShell>
 	);
 }

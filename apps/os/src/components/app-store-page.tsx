@@ -1,7 +1,10 @@
 import { formatCount } from "@/lib/format";
 import { LoadingArea } from "@/components/loading-area";
-import { CapabilityViewNavigation } from "@/components/capability-navigation";
-import { CapabilityPageHeader } from "@/components/capability-page-header";
+import {
+	CapabilityNavigation,
+	CapabilityViewNavigation,
+} from "@/components/capability-navigation";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { AppLogo } from "@/components/app-logo";
 import {
 	CATALOG_HEALTH,
@@ -38,12 +41,7 @@ import {
 } from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
-	Page,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageToolbar,
-	PageTitle,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
@@ -191,14 +189,9 @@ export function AppStorePage(props: {
 }) {
 	if (isLocalSession())
 		return (
-			<Page width="xl">
-				<PageHeader>
-					<PageHeading>
-						<PageTitle>Browse apps</PageTitle>
-					</PageHeading>
-				</PageHeader>
+			<PageShell title="Browse apps">
 				<LocalCapabilityNotice capability="catalog" />
-			</Page>
+			</PageShell>
 		);
 	return <CloudAppStorePage {...props} />;
 }
@@ -280,78 +273,83 @@ function CloudAppStorePage({
 	};
 
 	return (
-		<Page width="lg">
-			<CapabilityPageHeader
-				active="browse"
-				title="Browse apps"
-				description="Find apps to add to your organization."
+		<PageShell
+			width="lg"
+			divided
+			above={<CapabilityNavigation active="browse" />}
+			title="Browse apps"
+			description="Find apps to add to your organization."
+			actions={<CapabilityViewNavigation active="browse" />}
+		>
+			<ListLayout
+				toolbarProps={{
+					"aria-label": "App catalog filters",
+					className:
+						"grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_12rem_auto]",
+				}}
+				toolbar={
+					<>
+						<div className="col-span-2 sm:col-span-1">
+							<SearchInput
+								aria-label="Search the app catalog"
+								value={searchDraft}
+								placeholder="Search apps…"
+								onChange={(event) => changeSearch(event.target.value)}
+								onCompositionStart={() => {
+									composingSearch.current = true;
+									clearTimeout(searchTimer.current);
+								}}
+								onCompositionEnd={(event) => {
+									composingSearch.current = false;
+									changeSearch(event.currentTarget.value);
+								}}
+								onKeyDown={(event) => {
+									if (event.key === "Enter" && !composingSearch.current) {
+										event.preventDefault();
+										submitSearch(searchDraft);
+									}
+								}}
+							/>
+						</div>
+						<Select
+							value={search.category ?? "all"}
+							onValueChange={(value) =>
+								updateSearch({
+									category: value === "all" ? undefined : (value ?? undefined),
+									offset: 0,
+								})
+							}
+						>
+							<SelectTrigger aria-label="Filter catalog by category">
+								<SelectValue>
+									{search.category
+										? catalogCategoryLabel(search.category)
+										: "All categories"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value="all">All categories</SelectItem>
+								{categories.map((item) =>
+									item.name ? (
+										<SelectItem key={item.name} value={item.name}>
+											{catalogCategoryLabel(item.name)} ({item.count})
+										</SelectItem>
+									) : null,
+								)}
+							</SelectContent>
+						</Select>
+						<Button
+							variant="outline"
+							aria-expanded={moreFilters}
+							aria-controls="catalog-advanced-filters"
+							onClick={() => setMoreFilters(!moreFilters)}
+						>
+							More filters
+							{advancedFilterCount ? ` (${advancedFilterCount})` : ""}
+						</Button>
+					</>
+				}
 			>
-				<CapabilityViewNavigation active="browse" />
-			</CapabilityPageHeader>
-			<PageSection>
-				<PageToolbar
-					aria-label="App catalog filters"
-					appearance="inline"
-					className="grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_12rem_auto]"
-				>
-					<div className="col-span-2 sm:col-span-1">
-						<SearchInput
-							aria-label="Search the app catalog"
-							value={searchDraft}
-							placeholder="Search apps…"
-							onChange={(event) => changeSearch(event.target.value)}
-							onCompositionStart={() => {
-								composingSearch.current = true;
-								clearTimeout(searchTimer.current);
-							}}
-							onCompositionEnd={(event) => {
-								composingSearch.current = false;
-								changeSearch(event.currentTarget.value);
-							}}
-							onKeyDown={(event) => {
-								if (event.key === "Enter" && !composingSearch.current) {
-									event.preventDefault();
-									submitSearch(searchDraft);
-								}
-							}}
-						/>
-					</div>
-					<Select
-						value={search.category ?? "all"}
-						onValueChange={(value) =>
-							updateSearch({
-								category: value === "all" ? undefined : (value ?? undefined),
-								offset: 0,
-							})
-						}
-					>
-						<SelectTrigger aria-label="Filter catalog by category">
-							<SelectValue>
-								{search.category
-									? catalogCategoryLabel(search.category)
-									: "All categories"}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="all">All categories</SelectItem>
-							{categories.map((item) =>
-								item.name ? (
-									<SelectItem key={item.name} value={item.name}>
-										{catalogCategoryLabel(item.name)} ({item.count})
-									</SelectItem>
-								) : null,
-							)}
-						</SelectContent>
-					</Select>
-					<Button
-						variant="outline"
-						aria-expanded={moreFilters}
-						aria-controls="catalog-advanced-filters"
-						onClick={() => setMoreFilters(!moreFilters)}
-					>
-						More filters{advancedFilterCount ? ` (${advancedFilterCount})` : ""}
-					</Button>
-				</PageToolbar>
 				{categoriesQuery.isError ? (
 					<Text as="p" role="label" tone="secondary">
 						Category filters are unavailable. Search and browsing still work.
@@ -508,7 +506,7 @@ function CloudAppStorePage({
 						</Button>
 					</nav>
 				) : null}
-			</PageSection>
+			</ListLayout>
 			<Collapsible>
 				<CollapsibleDefaultTrigger className="w-fit text-kumo-subtle">
 					Catalog diagnostics
@@ -517,7 +515,7 @@ function CloudAppStorePage({
 					<CatalogDiagnostics />
 				</CollapsibleDefaultContent>
 			</Collapsible>
-		</Page>
+		</PageShell>
 	);
 }
 

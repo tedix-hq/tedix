@@ -16,17 +16,8 @@ import { Button } from "@/components/kumo/button";
 import { Link } from "@/components/kumo/link";
 import { Pagination } from "@/components/kumo/pagination";
 import { OsRouterLink } from "@/components/kumo/link-provider";
-import {
-	Collection,
-	Page,
-	PageActions,
-	PageDescription,
-	PageHeader,
-	PageHeading,
-	PageSection,
-	PageTitle,
-	PageToolbar,
-} from "@/components/kumo/page";
+import { Collection } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	Select,
@@ -219,36 +210,33 @@ export function TeamPage({
 	const surface = getOsSurface("team");
 
 	return (
-		<Page width="full">
-			<Tabs
-				className="gap-8"
-				value={tab}
-				onValueChange={(value) => {
-					const next = TEAM_TABS.find((entry) => entry.id === value);
-					if (next) onTabChange?.(next.id);
-				}}
-			>
-				<div className="grid min-w-0 gap-4">
-					<PageHeader className="font-normal">
-						<PageHeading>
-							<PageTitle>{surface.label}</PageTitle>
-							<PageDescription>{surface.description}</PageDescription>
-						</PageHeading>
-						{tab === "tedis" ? (
-							<PageActions>
-								<Button
-									render={
-										<OsRouterLink
-											to="/team/new"
-											search={{ channel: "telegram", mode: "basic" }}
-										/>
-									}
-								>
-									Add a tedi
-								</Button>
-							</PageActions>
-						) : null}
-					</PageHeader>
+		<Tabs
+			className="min-h-0 flex-1"
+			value={tab}
+			onValueChange={(value) => {
+				const next = TEAM_TABS.find((entry) => entry.id === value);
+				if (next) onTabChange?.(next.id);
+			}}
+		>
+			<PageShell
+				width="full"
+				title={surface.label}
+				description={surface.description}
+				actions={
+					tab === "tedis" ? (
+						<Button
+							render={
+								<OsRouterLink
+									to="/team/new"
+									search={{ channel: "telegram", mode: "basic" }}
+								/>
+							}
+						>
+							Add a tedi
+						</Button>
+					) : null
+				}
+				tabs={
 					<TabsList aria-label="Team sections" variant="line">
 						{TEAM_TABS.map((entry) => (
 							<TabsTrigger key={entry.id} value={entry.id}>
@@ -256,7 +244,8 @@ export function TeamPage({
 							</TabsTrigger>
 						))}
 					</TabsList>
-				</div>
+				}
+			>
 				<TabsContent value={tab}>
 					{tab === "members" ? (
 						<TeamMembersPanel
@@ -269,8 +258,8 @@ export function TeamPage({
 						<TediRosterPanel page={page} onPageChange={onPageChange} />
 					)}
 				</TabsContent>
-			</Tabs>
-		</Page>
+			</PageShell>
+		</Tabs>
 	);
 }
 
@@ -313,46 +302,53 @@ function TediRosterPanel({
 		<div className="grid min-w-0 gap-8">
 			<RuntimeGateNotice />
 
-			<PageSection>
-				<PageToolbar
-					appearance="inline"
-					className="grid grid-cols-[minmax(0,1fr)_9.5rem] items-center gap-2 lg:flex"
-				>
-					<SearchInput
-						aria-label="Search tedis"
-						placeholder="Search by name or role"
-						maxLength={200}
-						containerClassName="w-full lg:max-w-md"
-						value={search}
-						onChange={(event) => {
-							setSearch(event.target.value);
-							onPageChange?.(1);
-						}}
-					/>
-					<Select
-						value={status}
-						onValueChange={(value) => {
-							setStatus(value as TediStatusFilter);
-							onPageChange?.(1);
-						}}
-					>
-						<SelectTrigger
-							aria-label="Filter by status"
-							className="w-full lg:w-44"
+			<ListLayout
+				toolbarProps={{
+					className:
+						"grid grid-cols-[minmax(0,1fr)_9.5rem] items-center gap-2 lg:flex",
+				}}
+				toolbar={
+					<>
+						<SearchInput
+							aria-label="Search tedis"
+							placeholder="Search by name or role"
+							maxLength={200}
+							containerClassName="w-full lg:max-w-md"
+							value={search}
+							onChange={(event) => {
+								setSearch(event.target.value);
+								onPageChange?.(1);
+							}}
+						/>
+						<Select
+							value={status}
+							onValueChange={(value) => {
+								setStatus(value as TediStatusFilter);
+								onPageChange?.(1);
+							}}
 						>
-							<SelectValue>
-								{STATUS_FILTERS.find((entry) => entry.value === status)?.label}
-							</SelectValue>
-						</SelectTrigger>
-						<SelectContent>
-							{STATUS_FILTERS.map((entry) => (
-								<SelectItem key={entry.value} value={entry.value}>
-									{entry.label}
-								</SelectItem>
-							))}
-						</SelectContent>
-					</Select>
-				</PageToolbar>
+							<SelectTrigger
+								aria-label="Filter by status"
+								className="w-full lg:w-44"
+							>
+								<SelectValue>
+									{
+										STATUS_FILTERS.find((entry) => entry.value === status)
+											?.label
+									}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								{STATUS_FILTERS.map((entry) => (
+									<SelectItem key={entry.value} value={entry.value}>
+										{entry.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</>
+				}
+			>
 				<ListQueryBoundary
 					query={tedis}
 					rows={4}
@@ -413,7 +409,7 @@ function TediRosterPanel({
 						) : null}
 					</>
 				)}
-			</PageSection>
+			</ListLayout>
 		</div>
 	);
 }

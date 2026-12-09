@@ -77,18 +77,14 @@ import {
 import { Loader } from "@/components/kumo/loader";
 import {
 	Collection,
-	Page,
-	PageDescription,
-	PageHeader,
-	PageHeading,
 	PageSection,
-	PageTitle,
 	SectionActions,
 	SectionDescription,
 	SectionHeader,
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import { ListLayout, PageShell } from "@/components/kumo/page-shell";
 import { Pagination } from "@/components/kumo/pagination";
 import {
 	Popover,
@@ -449,16 +445,10 @@ export function AdminApiKeysPage({
 	const context = useOsOperationalContext();
 
 	return (
-		<Page width="xl">
-			<PageHeader>
-				<PageHeading>
-					<PageTitle>API keys</PageTitle>
-					<PageDescription>
-						Keys let your scripts and services use the Tedix API for this
-						organization. Each key sees only what its scopes allow.
-					</PageDescription>
-				</PageHeading>
-			</PageHeader>
+		<PageShell
+			title="API keys"
+			description="Keys let your scripts and services use the Tedix API for this organization. Each key sees only what its scopes allow."
+		>
 			{context.isPending ? (
 				<ApiKeysPanelPending />
 			) : context.isError || !context.data ? (
@@ -480,7 +470,7 @@ export function AdminApiKeysPage({
 					page={page}
 				/>
 			)}
-		</Page>
+		</PageShell>
 	);
 }
 
@@ -725,96 +715,100 @@ function AdminApiKeysBody({
 				</Alert>
 			) : null}
 
-			<PageSection aria-labelledby="api-key-list-title">
-				<SectionHeader>
-					<SectionHeading>
-						<SectionTitle id="api-key-list-title">Keys ({total})</SectionTitle>
-						<SectionDescription>
-							Active keys and keys that no longer work.
-						</SectionDescription>
-					</SectionHeading>
-					<SectionActions>
-						<Tooltip>
-							<TooltipTrigger
-								render={
-									<Button
-										aria-label="Refresh API keys"
-										disabled={listQuery.isFetching}
-										onClick={() => void listQuery.refetch()}
-										size="icon-sm"
-										variant="ghost"
-									/>
-								}
+			<section aria-labelledby="api-key-list-title">
+				<ListLayout>
+					<SectionHeader>
+						<SectionHeading>
+							<SectionTitle id="api-key-list-title">
+								Keys ({total})
+							</SectionTitle>
+							<SectionDescription>
+								Active keys and keys that no longer work.
+							</SectionDescription>
+						</SectionHeading>
+						<SectionActions>
+							<Tooltip>
+								<TooltipTrigger
+									render={
+										<Button
+											aria-label="Refresh API keys"
+											disabled={listQuery.isFetching}
+											onClick={() => void listQuery.refetch()}
+											size="icon-sm"
+											variant="ghost"
+										/>
+									}
+								>
+									{listQuery.isFetching ? (
+										<Loader aria-label="Refreshing" size={14} />
+									) : (
+										<ArrowsClockwise className="size-3.5" />
+									)}
+								</TooltipTrigger>
+								<TooltipContent>Refresh</TooltipContent>
+							</Tooltip>
+							<Button
+								onClick={() => {
+									setInitialDraft(null);
+									setShowCreate(true);
+								}}
+								size="sm"
 							>
-								{listQuery.isFetching ? (
-									<Loader aria-label="Refreshing" size={14} />
-								) : (
-									<ArrowsClockwise className="size-3.5" />
-								)}
-							</TooltipTrigger>
-							<TooltipContent>Refresh</TooltipContent>
-						</Tooltip>
-						<Button
-							onClick={() => {
-								setInitialDraft(null);
-								setShowCreate(true);
-							}}
-							size="sm"
-						>
-							<Plus className="size-4" />
-							Create key
-						</Button>
-					</SectionActions>
-				</SectionHeader>
-				<Surface tier="panel" className="overflow-hidden">
-					{keys.length > 0 ? (
-						<Collection
-							aria-label="API keys"
-							className="rounded-none border-0 lg:hidden"
-						>
-							{keys.map((apiKey) => (
-								<ApiKeyMobileRow
-									key={apiKey.id}
-									apiKey={apiKey}
-									onAction={setPendingAction}
-								/>
-							))}
-						</Collection>
-					) : null}
-					<DataTable
-						className={keys.length > 0 ? "max-lg:hidden" : undefined}
-						data={keys}
-						columns={columns}
-						error={
-							listQuery.isError
-								? errorMessage(listQuery.error, "The key read failed.")
-								: null
-						}
-						errorTitle="The API key list is unavailable"
-						isLoading={listQuery.isPending}
-						loadingRows={3}
-						onRetry={() => void listQuery.refetch()}
-						rowKey="id"
-						scrollLabel="API keys"
-						tableClassName="w-full [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-head]:first-child]:pl-4 [&_[data-slot=table-cell]:first-child]:pl-4 [&_[data-slot=table-head]:last-child]:pr-3 [&_[data-slot=table-cell]:last-child]:pr-3"
-						emptyTitle="No API keys"
-						emptyMessage="Create your first API key to get started."
-						emptyIcon={<Key className="size-8 text-kumo-subtle" />}
-					/>
-					{total > 0 ? (
-						<Pagination
-							className="flex-col items-stretch gap-3 border-t px-4 py-4 sm:flex-row sm:items-center sm:px-6"
-							page={page}
-							perPage={API_KEYS_PAGE_SIZE}
-							totalCount={total}
-							setPage={onPageChange}
-						>
-							<Pagination.Info />
-							<Pagination.Controls controls="simple" />
-						</Pagination>
-					) : null}
-				</Surface>
-			</PageSection>
+								<Plus className="size-4" />
+								Create key
+							</Button>
+						</SectionActions>
+					</SectionHeader>
+					<Surface tier="panel" className="overflow-hidden">
+						{keys.length > 0 ? (
+							<Collection
+								aria-label="API keys"
+								className="rounded-none border-0 lg:hidden"
+							>
+								{keys.map((apiKey) => (
+									<ApiKeyMobileRow
+										key={apiKey.id}
+										apiKey={apiKey}
+										onAction={setPendingAction}
+									/>
+								))}
+							</Collection>
+						) : null}
+						<DataTable
+							className={keys.length > 0 ? "max-lg:hidden" : undefined}
+							data={keys}
+							columns={columns}
+							error={
+								listQuery.isError
+									? errorMessage(listQuery.error, "The key read failed.")
+									: null
+							}
+							errorTitle="The API key list is unavailable"
+							isLoading={listQuery.isPending}
+							loadingRows={3}
+							onRetry={() => void listQuery.refetch()}
+							rowKey="id"
+							scrollLabel="API keys"
+							tableClassName="w-full [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-head]:first-child]:pl-4 [&_[data-slot=table-cell]:first-child]:pl-4 [&_[data-slot=table-head]:last-child]:pr-3 [&_[data-slot=table-cell]:last-child]:pr-3"
+							emptyTitle="No API keys"
+							emptyMessage="Create your first API key to get started."
+							emptyIcon={<Key className="size-8 text-kumo-subtle" />}
+						/>
+						{total > 0 ? (
+							<Pagination
+								className="flex-col items-stretch gap-3 border-t px-4 py-4 sm:flex-row sm:items-center sm:px-6"
+								page={page}
+								perPage={API_KEYS_PAGE_SIZE}
+								totalCount={total}
+								setPage={onPageChange}
+							>
+								<Pagination.Info />
+								<Pagination.Controls controls="simple" />
+							</Pagination>
+						) : null}
+					</Surface>
+				</ListLayout>
+			</section>
 
 			{showCreate ? (
 				<CreateKeyDialog

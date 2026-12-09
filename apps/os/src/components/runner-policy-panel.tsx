@@ -1,4 +1,5 @@
 import { formatNumber, formatPercentPoints } from "@/lib/format";
+import { ListLayout } from "@/components/kumo/page-shell";
 import {
 	ArrowCounterClockwise,
 	ArrowDown,
@@ -256,32 +257,34 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	};
 
 	return (
-		<div className="grid gap-6">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<div className="flex flex-wrap items-center gap-2">
-					<Badge variant={currentRevision ? "primary" : "secondary"}>
-						{currentRevision
-							? `Revision #${currentRevision.revision}`
-							: "Platform default"}
-					</Badge>
-					{currentRevision ? (
+		<ListLayout
+			toolbar={
+				<>
+					<div className="flex flex-wrap items-center gap-2">
+						<Badge variant={currentRevision ? "primary" : "secondary"}>
+							{currentRevision
+								? `Revision #${currentRevision.revision}`
+								: "Platform default"}
+						</Badge>
+						{currentRevision ? (
+							<Text as="span" role="caption" tone="secondary">
+								Updated {absoluteTime(currentRevision.updatedAt)} by{" "}
+								{editorName(currentRevision.updatedBy)}
+							</Text>
+						) : (
+							<Text as="span" role="caption" tone="secondary">
+								Not customized yet. Your first save creates revision #1.
+							</Text>
+						)}
+					</div>
+					{!canEdit && (
 						<Text as="span" role="caption" tone="secondary">
-							Updated {absoluteTime(currentRevision.updatedAt)} by{" "}
-							{editorName(currentRevision.updatedBy)}
-						</Text>
-					) : (
-						<Text as="span" role="caption" tone="secondary">
-							Not customized yet. Your first save creates revision #1.
+							Read-only · Only an organization owner can edit runner routing.
 						</Text>
 					)}
-				</div>
-				{!canEdit && (
-					<Text as="span" role="caption" tone="secondary">
-						Read-only · Only an organization owner can edit runner routing.
-					</Text>
-				)}
-			</div>
-
+				</>
+			}
+		>
 			{saveMutation.isSuccess && (
 				<Alert role="status">
 					<AlertTitle>
@@ -403,7 +406,7 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 					)
 				}
 			/>
-		</div>
+		</ListLayout>
 	);
 }
 
