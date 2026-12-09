@@ -169,12 +169,14 @@ marks where older ones were dropped. An unchanged skip or wait reason is
 logged once an hour instead of on every check, so a busy board's log stays
 small; a changed reason is logged right away.
 
-The supervisor installs each new stable release by itself: every 10 minutes
+The supervisor installs each new stable release by itself: every minute
 it reads `latest.json` and, when the release is newer than the installed
 binary, downloads, verifies and installs it as `tedix update` does. It skips
 Homebrew installs and the Tedix app's copy, which their own updaters own. Set
-`TEDIX_AUTO_UPDATE=0` for the supervisor to update only by hand. The
-supervisor process itself keeps its version until it restarts.
+`TEDIX_AUTO_UPDATE=0` for the supervisor to update only by hand. After an
+install the supervisor restarts onto the new version too: the Tedix app starts
+it again, and a login service reloads it. A supervisor started by an older
+CLI that lacks this keeps its version until you choose Restart Runners.
 
 After such an update, or after `tedix update`, each runner in that file moves
 to the new version by itself. On its next check it notices the newer installed binary and restarts

@@ -422,7 +422,7 @@ tedix --version
 
 Set `TEDIX_CLI_VERSION` for an exact initial install. Installed standalone
 binaries update through `tedix update` or, on a machine running
-`tedix supervise`, by the supervisor's 10-minute check for a newer stable
+`tedix supervise`, by the supervisor's check every minute for a newer stable
 release (`TEDIX_AUTO_UPDATE=0` turns it off). Check without mutation through
 `tedix update --check [version]`, and restore the retained previous binary
 through `tedix rollback`. Public R2 releases include the exact source SHA,

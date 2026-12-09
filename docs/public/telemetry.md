@@ -66,8 +66,8 @@ below means that file.
   advertising, or error-reporting services.
 - The CLI contacts the release server when you run `tedix update`,
   `tedix update --check`, or `tedix setup`. The one background check is
-  `tedix supervise`, the background service for runner machines: every 10
-  minutes it reads `latest.json` with a plain `GET` and installs a newer
+  `tedix supervise`, the background service for runner machines: every
+  minute it reads `latest.json` with a plain `GET` and installs a newer
   stable release. Set `TEDIX_AUTO_UPDATE=0` for the supervisor to turn this
   off.
 
