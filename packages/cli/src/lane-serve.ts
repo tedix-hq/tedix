@@ -458,6 +458,15 @@ function failedRoutingAttempt(previous?: Receipt) {
 		: undefined;
 }
 
+// Whole percent, except within a point of the 35% Clef threshold, where a value
+// just under it would otherwise round up and read as meeting the threshold.
+function likelyPercent(likely: number): string {
+	const percent = likely * 100;
+	return Math.abs(percent - 35) < 1
+		? percent.toFixed(1)
+		: String(Math.round(percent));
+}
+
 function toolChoiceKey(item: DispatchItem, failedAttemptId?: string) {
 	const revision = `${item.id}:${item.version}`;
 	return failedAttemptId ? `${revision}:${failedAttemptId}` : revision;
@@ -9205,7 +9214,7 @@ export class LaneDispatcher {
 			answer.probabilities?.[executor] ??
 			answer.confidence;
 		const confidence =
-			likely === null ? "" : `, ${Math.round(likely * 100)}% likely`;
+			likely === null ? "" : `, ${likelyPercent(likely)}% likely`;
 		const reason = (
 			answer.reason ||
 			answer.evidence ||
