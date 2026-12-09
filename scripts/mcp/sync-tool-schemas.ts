@@ -96,7 +96,7 @@ export const REQUIRED_PROJECTION_ENDPOINTS = [
 	"graphRetrievalBenchmarks/getGate",
 ] as const;
 
-export const READER_RAW_BYTE_LIMIT = 8_388_608;
+export const READER_RAW_BYTE_LIMIT = 33_554_432;
 export const READER_DEADLINE_MS = 30_000;
 /** Per-stream tail kept for refusal diagnostics; bounded and redacted before printing. */
 export const READER_DIAGNOSTIC_TAIL_CHARS = 2_000;
