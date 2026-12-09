@@ -1396,7 +1396,7 @@ it("executes a shared catalog tool only through the matching tenant proxy", asyn
 			expect(new Headers(init?.headers).get("Authorization")).toBe(
 				"Bearer tenant-a-token",
 			);
-			expect(init?.redirect).toBe("error");
+			expect(init?.redirect).toBe("manual");
 		}
 	} finally {
 		vi.unstubAllGlobals();

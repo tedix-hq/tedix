@@ -206,9 +206,7 @@ export async function executeMcpTransport(
 	let fetcher: typeof globalThis.fetch = serviceBinding
 		? serviceBinding.fetch.bind(serviceBinding)
 		: globalThis.fetch.bind(globalThis);
-	if (tenantEndpointRequired)
-		fetcher = (target, init) =>
-			globalThis.fetch(target, { ...init, redirect: "error" });
+	if (tenantEndpointRequired) fetcher = refuseRedirectFetch;
 	if (
 		ctx.requestedConnectionInstanceId &&
 		ctx.callerIdentity?.ownerHostSessionId &&
@@ -222,8 +220,7 @@ export async function executeMcpTransport(
 						"The selected Gmail account requires the verified Gmail endpoint",
 				},
 			};
-		fetcher = async (target, init) =>
-			globalThis.fetch(target, { ...init, redirect: "error" });
+		fetcher = refuseRedirectFetch;
 	}
 	const managedMcpUrl = isTedixManagedMcpUrl(mcpServerUrl);
 	if (
@@ -1396,6 +1393,20 @@ export async function executeMcpTransport(
 		clearTimeout(timer);
 	}
 }
+
+// Workers reject `redirect: "error"` without a compatibility flag, so a
+// credentialed egress answers redirects instead of following them.
+const refuseRedirectFetch: typeof globalThis.fetch = async (target, init) => {
+	const response = await globalThis.fetch(target, {
+		...init,
+		redirect: "manual",
+	});
+	if (response.status >= 300 && response.status < 400)
+		throw new Error(
+			`MCP endpoint attempted a redirect (status ${response.status})`,
+		);
+	return response;
+};
 
 function namespaceAggregateTediTaskLinkage(
 	data: unknown,
