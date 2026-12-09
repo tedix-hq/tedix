@@ -9,7 +9,7 @@ import {
 	osWorkspaceAccessEdges,
 	osWorkspaceShareLinks,
 } from "@tedix/db/schema/os-collaborators";
-import { InternalEntrypoint } from "../src/index";
+import worker, { InternalEntrypoint } from "../src/index";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import {
 	createExecutionContext,
@@ -565,6 +565,20 @@ const READ_ONLY_CODE = `export default async (env) => {
 }`;
 
 describe("WorkspaceDO", () => {
+	test("public health reports the Ship SHA under both release receipt keys", async () => {
+		const sha = "cdaea38726b807324fdda38baab7d3557ec472fb";
+		const bindings = { ...testEnv, GIT_SHA: sha };
+		const internal = new InternalEntrypoint(createExecutionContext(), bindings);
+		const request = new Request("https://workspace.example.test/health");
+		for (const response of [
+			await worker.fetch(request, bindings),
+			await internal.fetch(request),
+		]) {
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ deployedSha: sha, sha });
+		}
+	});
+
 	test("moves skill collaboration receipts once and fences revoked replay after eviction", async () => {
 		await seedCore();
 		const pilot = { ...scope, workspaceId: "skill-collaboration-pilot" };

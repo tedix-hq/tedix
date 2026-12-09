@@ -51,6 +51,7 @@ and authorization are specific to each procedure or endpoint.
 | `/v1/*`                                                                | Explicitly published REST operations, a subset of RPC  |
 | `/openapi.json`, `/docs`                                               | Public REST specification and API reference UI         |
 | `/health`                                                              | Worker health and revision metadata                    |
+| `/health/workspace-do`                                                 | Workspace worker health and its own deployed commit    |
 | `/kernel/ws-token`                                                     | Scoped token issuance for kernel voice                 |
 | `/kernel/voice/*`                                                      | Home voice transport and transcription                 |
 | `/webhooks/descope/audit`, `/webhooks/stripe`, `/webhooks/stripe/test` | Provider callbacks with endpoint-specific verification |

@@ -142,6 +142,16 @@ export function registerOpenApiDocs(app: Hono<{ Bindings: CloudflareEnv }>) {
 		}),
 	);
 
+	// authz: public — only the bound workspace worker's liveness and release.
+	app.get("/health/workspace-do", async (c) => {
+		const response = await c.env.WORKSPACE_RUNTIME.fetch(
+			"https://workspace-do/health",
+		);
+		if (!response.ok)
+			return c.json({ status: "error", service: "workspace-do" }, 502);
+		return response;
+	});
+
 	// authz: public OAuth authorization servers must reach this callback; the
 	// authenticated, encrypted state binds tenant, operator, issuer, PKCE verifier,
 	// resource, and expiry before any authorization code is redeemed.

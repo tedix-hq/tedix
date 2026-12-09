@@ -775,6 +775,8 @@ export class InternalEntrypoint
 	}
 	/** WebSocket subscribe and MCP: forwarded with the scope headers set by the caller. */
 	override fetch(request: Request): Promise<Response> {
+		if (request.method === "GET" && new URL(request.url).pathname === "/health")
+			return Promise.resolve(workspaceHealth(this.env));
 		const organizationId = request.headers.get("X-Workspace-Org");
 		const workspaceId = request.headers.get("X-Workspace-Id");
 		if (!organizationId || !workspaceId)
@@ -825,19 +827,27 @@ async function seedLocalDemo(
 	return Response.json(await stubFor(env, scope).seedLocalDemo(scope, tables));
 }
 
+function workspaceHealth(env: WorkspaceEnv): Response {
+	const deployedSha = env.GIT_SHA || "unknown";
+	return Response.json(
+		{
+			status: "ok",
+			service: "workspace-do",
+			sha: deployedSha,
+			deployedSha,
+			timestamp: new Date().toISOString(),
+		},
+		{ headers: { "Cache-Control": "no-store" } },
+	);
+}
+
 export default {
 	async fetch(request: Request, env: WorkspaceEnv): Promise<Response> {
 		const url = new URL(request.url);
 		const seed = url.pathname.match(LOCAL_SEED_PATH);
 		if (seed && env.ENVIRONMENT === "development")
 			return seedLocalDemo(request, env, seed);
-		if (url.pathname === "/health") {
-			return Response.json({
-				status: "ok",
-				service: "workspace-do",
-				sha: env.GIT_SHA ?? "unknown",
-			});
-		}
+		if (url.pathname === "/health") return workspaceHealth(env);
 		return new Response("Not found", { status: 404 });
 	},
 } satisfies ExportedHandler<WorkspaceEnv>;

@@ -92,6 +92,26 @@ const env = {
 const ctx = {} as ExecutionContext;
 
 describe("public API discovery routes", () => {
+	it("serves the workspace worker's health from its own binding", async () => {
+		const fetch = vi.fn(async () =>
+			Response.json({ service: "workspace-do", deployedSha: "workspace-sha" }),
+		);
+		const response = await worker.fetch(
+			new Request("https://api.tedix.dev/health/workspace-do"),
+			{
+				...baseEnv,
+				GIT_SHA: "api-sha",
+				WORKSPACE_RUNTIME: { fetch },
+			} as unknown as CloudflareEnv,
+			context,
+		);
+		expect(fetch).toHaveBeenCalledWith("https://workspace-do/health");
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			deployedSha: "workspace-sha",
+		});
+	});
+
 	it("returns canonical catalog URLs and Link discovery from the API root", async () => {
 		const response = await worker.fetch(
 			new Request("https://untrusted.example/"),
