@@ -7,6 +7,7 @@ import {
 } from "@tedix/mcp-shared/auth/consent-scopes";
 import { TEDI_MCP_SCOPES } from "@tedix/mcp-shared/auth/scopes";
 import {
+	isInheritedConnectSignIn,
 	isValidSelectedOrganizations,
 	scopesBeyondGrant,
 	validatedLoginTenant,
@@ -823,6 +824,9 @@ export class WorkspaceOAuthProvider implements OAuthClientProvider {
 			oauthTokens: tokens,
 			...(this.#client ? { oauthClientInformation: this.#client } : {}),
 			...(this.#discovery ? { oauthDiscoveryState: this.#discovery } : {}),
+			...(this.#credential?.connectSelection
+				? { connectSelection: this.#credential.connectSelection }
+				: {}),
 		};
 	}
 
@@ -1333,16 +1337,22 @@ export async function refreshStoredSession(
 			return markAccountMismatch();
 		}
 		if (isMultiOrganizationMcpUrl(renewalResource ?? "")) {
-			const before = decodeJwtPayload(
-				tokens?.access_token ?? "",
-			)?.tedixSelectedOrganizations;
+			const beforeClaims = decodeJwtPayload(tokens?.access_token ?? "");
+			const before = beforeClaims?.tedixSelectedOrganizations;
 			const after = renewedClaims?.tedixSelectedOrganizations;
+			// A skipped-consent sign-in names no organizations before or after;
+			// it must keep the same consent and person.
+			const inherited =
+				isInheritedConnectSignIn(beforeClaims) &&
+				isInheritedConnectSignIn(renewedClaims) &&
+				beforeClaims?.dci === renewedClaims?.dci;
 			// Organization order has no authorization meaning; unique membership does.
 			if (
-				!isValidSelectedOrganizations(before) ||
-				!isValidSelectedOrganizations(after) ||
-				before.length !== after.length ||
-				before.some((id) => !after.includes(id))
+				!inherited &&
+				(!isValidSelectedOrganizations(before) ||
+					!isValidSelectedOrganizations(after) ||
+					before.length !== after.length ||
+					before.some((id) => !after.includes(id)))
 			) {
 				console.error(
 					"[tedix] Stored session renewal changed the selected organizations. Credentials were not updated; run `tedix login` to review access again.",

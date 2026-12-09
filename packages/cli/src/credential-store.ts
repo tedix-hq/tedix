@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { withFileLockSync } from "./local-file-lock";
+import { isValidSelectedOrganizations } from "./oauth-tenant";
 import {
 	chmodSync,
 	existsSync,
@@ -38,6 +39,18 @@ export interface WorkspaceCredential {
 	oauthTokens?: StoredOAuthTokens;
 	oauthClientInformation?: StoredOAuthClientInformation;
 	oauthDiscoveryState?: OAuthDiscoveryState;
+	/**
+	 * Organizations Connect reported for a sign-in whose token carries no
+	 * selection (a skipped consent screen). Bound to that token's consent ID and
+	 * subject. A routing hint only: Connect checks the live grant on every call.
+	 */
+	connectSelection?: ConnectSelection;
+}
+
+export interface ConnectSelection {
+	consentId: string;
+	subject: string;
+	organizations: string[];
 }
 
 export const DEFAULT_WORKSPACE = "default";
@@ -140,6 +153,17 @@ function coerceWorkspace(value: unknown): WorkspaceCredential | null {
 		cred.oauthClientInformation = client as StoredOAuthClientInformation;
 	}
 
+	const selection = v.connectSelection;
+	if (
+		typeof selection === "object" &&
+		selection !== null &&
+		typeof (selection as ConnectSelection).consentId === "string" &&
+		typeof (selection as ConnectSelection).subject === "string" &&
+		isValidSelectedOrganizations((selection as ConnectSelection).organizations)
+	) {
+		const { consentId, subject, organizations } = selection as ConnectSelection;
+		cred.connectSelection = { consentId, subject, organizations };
+	}
 	if (
 		typeof v.oauthDiscoveryState === "object" &&
 		v.oauthDiscoveryState !== null
@@ -256,6 +280,19 @@ export function readWorkspaceCredentials(
 	const store = loadStore(opts);
 	// Absence is normal (no diagnostic).
 	return store.workspaces[workspace] ?? null;
+}
+
+/** The saved organizations for a skipped-consent Connect sign-in, if any. */
+export function findConnectSelection(
+	consentId: string,
+	subject: string,
+	opts?: CredentialStoreOpts,
+): string[] | undefined {
+	return Object.values(loadStore(opts).workspaces).find(
+		(cred) =>
+			cred.connectSelection?.consentId === consentId &&
+			cred.connectSelection.subject === subject,
+	)?.connectSelection?.organizations;
 }
 
 export class CredentialWriteConflictError extends Error {

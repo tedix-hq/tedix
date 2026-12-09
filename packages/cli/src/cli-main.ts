@@ -18,7 +18,12 @@ import {
 import { readFileSync } from "node:fs";
 import { ListAgentSessionEventsResultSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { LOCAL_TEDIX_MCP_URL, parseOptions } from "./options";
-import { type AvailableWorkspace, listAvailableWorkspaces } from "./account";
+import {
+	type AvailableWorkspace,
+	listAvailableWorkspaces,
+	readConnectSelection,
+} from "./account";
+import { isInheritedConnectSignIn } from "./oauth-tenant";
 import { selectWorkspaceInBrowser } from "./browser-workspace-selection";
 import {
 	printAuthStatus,
@@ -118,6 +123,7 @@ import {
 	organizationScopedAttemptStore,
 	resolveCliTarget,
 	resolveCliSelectors,
+	selectedCliOrganizations,
 } from "./organization-target";
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
@@ -680,14 +686,12 @@ export async function main() {
 		} finally {
 			await accountClient.close();
 		}
-		const claims = decodeJwtPayload(
+		const orgsToken =
 			(await auth.oauthProvider?.tokens())?.access_token ??
-				auth.headers.Authorization?.replace(/^Bearer\s+/i, "") ??
-				"",
-		);
-		const selected = Array.isArray(claims?.tedixSelectedOrganizations)
-			? claims.tedixSelectedOrganizations
-			: [];
+			auth.headers.Authorization?.replace(/^Bearer\s+/i, "") ??
+			"";
+		const claims = decodeJwtPayload(orgsToken);
+		const selected = selectedCliOrganizations(orgsToken);
 		const approved = (o: AvailableWorkspace) =>
 			(!isMultiOrganizationMcpUrl(stored?.mcpUrl ?? options.url) &&
 				claims?.dct === o.descopeTenantId) ||
@@ -902,7 +906,33 @@ export async function main() {
 			let workspace = provisionalWorkspace;
 			try {
 				await beginSdkOAuthLogin(provider, options.url, {
-					commit: (validatedCredential) => {
+					commit: async (validatedCredential) => {
+						const accessToken = validatedCredential.oauthTokens?.access_token;
+						const claims = decodeJwtPayload(accessToken ?? "");
+						if (multiOrganizationLogin && isInheritedConnectSignIn(claims)) {
+							// Descope skipped the consent screen, so the token names no
+							// organizations. Save the ones Connect reports for this sign-in;
+							// mutate in place so the provider keeps them too.
+							const selectionClient = new TedixHomeClient({
+								url: options.url,
+								headers: { Authorization: `Bearer ${accessToken}` },
+							});
+							try {
+								validatedCredential.connectSelection = {
+									consentId: claims?.dci as string,
+									subject: claims?.sub as string,
+									organizations: await readConnectSelection({
+										client: selectionClient,
+									}),
+								};
+							} catch (error) {
+								throw new Error(
+									`Tedix Connect did not accept this sign-in, which skipped choosing organizations. Credentials were not saved. (${errorText(error)})`,
+								);
+							} finally {
+								await selectionClient.close();
+							}
+						}
 						credential = validatedCredential;
 						tokenTenant = credential.org;
 						// Name the slot from the login's ACTUAL tenant (the token's `dct`), not
@@ -969,10 +999,10 @@ export async function main() {
 				`Granted scopes: ${issuedOAuthScopes(credential)?.join(", ") ?? "(not reported by issuer)"}`,
 			);
 			if (multiOrganizationLogin) {
-				const selected = decodeJwtPayload(
-					credential.oauthTokens?.access_token ?? "",
-				)?.tedixSelectedOrganizations;
-				if (Array.isArray(selected))
+				const selected = selectedCliOrganizations(
+					credential.oauthTokens?.access_token,
+				);
+				if (selected.length)
 					console.log(`Selected organizations: ${selected.join(", ")}`);
 			}
 			// When the tenant has no friendly slug (an auto-generated Descope key), the

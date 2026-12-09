@@ -7,6 +7,7 @@ import {
 	resolveCliTarget as resolveTarget,
 } from "./organization-target";
 import { createFileWorkAttemptStore } from "./work-attempt-store";
+import { removeWorkspace, writeWorkspaceCredentials } from "./credential-store";
 import { parseOptions } from "./options";
 import { resolveCliSelectors } from "./organization-target";
 
@@ -176,6 +177,41 @@ describe("CLI organization target", () => {
 				resolveCliTarget({ ...base, accessToken: token(selected) }),
 			).toThrow();
 		}
+	});
+	test("a skipped-consent sign-in routes with the organizations saved for its consent", () => {
+		const inherited = (claims: Record<string, unknown>) =>
+			`x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.x`;
+		const skipped = inherited({ dci: "consent-1", sub: "user-1" });
+		expect(() => resolveCliTarget({ ...base, accessToken: skipped })).toThrow(
+			"no valid organization selection",
+		);
+		writeWorkspaceCredentials(
+			"connect",
+			{
+				loginId: "user-1",
+				mcpUrl: url,
+				connectSelection: {
+					consentId: "consent-1",
+					subject: "user-1",
+					organizations: ["org_tedix"],
+				},
+			},
+			{ configDir },
+		);
+		expect(resolveCliTarget({ ...base, accessToken: skipped }).headers).toEqual(
+			{ "X-Tedix-Organization": "org_tedix" },
+		);
+		// Another consent, another person, or a token with one Tedix claim
+		// never borrows that list.
+		for (const claims of [
+			{ dci: "consent-2", sub: "user-1" },
+			{ dci: "consent-1", sub: "user-2" },
+			{ dci: "consent-1", sub: "user-1", tedixConsentRevision: "r1" },
+		])
+			expect(() =>
+				resolveCliTarget({ ...base, accessToken: inherited(claims) }),
+			).toThrow();
+		removeWorkspace("connect", { configDir });
 	});
 	test("preserves raw Code Mode and direct tenant profiles", () => {
 		expect(

@@ -74,7 +74,7 @@ test("login requires a human terminal outside agent harnesses", () => {
 	}
 });
 
-test("multi-organization login accepts only a signed bounded selection", () => {
+test("multi-organization login accepts a signed bounded selection or a skipped consent screen", () => {
 	const valid = {
 		iss: "https://api.descope.com/v1/apps/agentic/Ptest/RStest",
 		azp: "client-1",
@@ -99,13 +99,32 @@ test("multi-organization login accepts only a signed bounded selection", () => {
 			tokenClaims: { ...valid, aud: [valid.azp, "Ptest", valid.aud] },
 		}),
 	).toBeUndefined();
+	// A skipped Descope consent screen issues a token with neither Tedix
+	// claim; Connect judges it against the person's newest live grant.
+	expect(
+		validatedLoginTenant({
+			isTedixHosted: true,
+			multiOrganizationResource: true,
+			expectedResource: TEDIX_CONNECT_MCP_URL,
+			tokenClaims: {
+				...valid,
+				sub: "user-1",
+				tedixSelectedOrganizations: undefined,
+			},
+		}),
+	).toBeUndefined();
 	for (const bad of [
 		{ ...valid, aud: [valid.azp, valid.iss] },
 		{ ...valid, aud: [valid.aud, "Pother"] },
 		{ ...valid, aud: [valid.aud, "https://another.example/mcp"] },
 		{ ...valid, aud: [valid.aud, 123] },
-		// A skipped Descope consent screen issues a token without the claim.
-		{ ...valid, tedixSelectedOrganizations: undefined },
+		// Only one of the two Tedix claims: not a skipped consent screen.
+		{
+			...valid,
+			tedixSelectedOrganizations: undefined,
+			tedixConsentRevision: "r1",
+		},
+		{ ...valid, tedixSelectedOrganizations: undefined, dci: undefined },
 		{ ...valid, tedixSelectedOrganizations: [] },
 		{ ...valid, tedixSelectedOrganizations: ["org_tedix", "org_tedix"] },
 		{ ...valid, dci: undefined },
@@ -1397,6 +1416,21 @@ describe("proactive session refresh", () => {
 			expected: "refreshed" as const,
 		},
 		{
+			// A skipped consent screen: neither token names organizations.
+			name: "skipped consent, same consent",
+			before: undefined,
+			after: undefined,
+			consent: ["consent-1", "consent-1"],
+			expected: "refreshed" as const,
+		},
+		{
+			name: "skipped consent, another consent",
+			before: undefined,
+			after: undefined,
+			consent: ["consent-1", "consent-2"],
+			expected: "failed" as const,
+		},
+		{
 			name: "added",
 			before: ["org_tedix"],
 			after: ["org_tedix", "org_sample"],
@@ -1446,12 +1480,18 @@ describe("proactive session refresh", () => {
 		]),
 	])(
 		"validates selected organization membership on renewal: $name",
-		async ({ before, after, expected }) => {
-			const oldToken = jwt({ tedixSelectedOrganizations: before });
+		async (row) => {
+			const { before, after, expected } = row;
+			const consent = "consent" in row ? row.consent : undefined;
+			const oldToken = jwt({
+				tedixSelectedOrganizations: before,
+				...(consent ? { dci: consent[0], sub: "user-1" } : {}),
+			});
 			const renewedToken = jwt({
 				aud: TEDIX_CONNECT_MCP_URL,
 				token_type: "access_token",
-				dci: "client-1",
+				dci: consent?.[1] ?? "client-1",
+				...(consent ? { sub: "user-1" } : {}),
 				tedixSelectedOrganizations: after,
 			});
 			const provider = new WorkspaceOAuthProvider({

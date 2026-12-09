@@ -4,10 +4,15 @@ import { isMultiOrganizationMcpUrl } from "./oauth-provider";
 import { savedDefaultOrganization } from "./agent-context-store";
 import {
 	DEFAULT_WORKSPACE,
+	findConnectSelection,
 	getCurrentWorkspace,
 	readWorkspaceCredentials,
 	type CredentialStoreOpts,
 } from "./credential-store";
+import {
+	isInheritedConnectSignIn,
+	isValidSelectedOrganizations,
+} from "./oauth-tenant";
 
 /** Resolve selectors before choosing credentials for a command. */
 export function resolveCliSelectors(
@@ -40,19 +45,21 @@ export function cliTargetError(detail: string): Error {
 	);
 }
 
-export function selectedCliOrganizations(accessToken?: string): string[] {
-	const selected = decodeJwtPayload(
-		accessToken ?? "",
-	)?.tedixSelectedOrganizations;
-	return Array.isArray(selected) &&
-		selected.length >= 1 &&
-		selected.length <= 10 &&
-		selected.every(
-			(id): id is string =>
-				typeof id === "string" && id.length > 0 && id.length <= 256,
-		) &&
-		new Set(selected).size === selected.length
-		? selected
+export function selectedCliOrganizations(
+	accessToken?: string,
+	options?: CredentialStoreOpts,
+): string[] {
+	const claims = decodeJwtPayload(accessToken ?? "");
+	const selected = claims?.tedixSelectedOrganizations;
+	if (isValidSelectedOrganizations(selected)) return selected;
+	// A skipped consent screen leaves the token without a selection; use the
+	// organizations Connect reported for that sign-in when it was saved.
+	return isInheritedConnectSignIn(claims)
+		? (findConnectSelection(
+				claims?.dci as string,
+				claims?.sub as string,
+				options,
+			) ?? [])
 		: [];
 }
 
@@ -107,7 +114,7 @@ export function resolveCliTarget(
 	if ((input.command === "code" || input.command === "mcp") && !organization) {
 		return { headers: {}, workspace: input.workspace };
 	}
-	const selected = selectedCliOrganizations(input.accessToken);
+	const selected = selectedCliOrganizations(input.accessToken, options);
 	let target = organization;
 	if (target && input.localBinding && !selected.includes(target)) {
 		if (

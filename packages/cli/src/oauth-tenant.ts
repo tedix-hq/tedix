@@ -15,6 +15,25 @@ export function isValidSelectedOrganizations(
 	);
 }
 
+/**
+ * A Connect sign-in whose scopes the person's Descope consent already covered
+ * skips the consent screen, so its token carries neither Tedix claim. Connect
+ * judges such a token against the person's newest live grant for the same
+ * client; a token with only one of the two claims stays invalid.
+ */
+export function isInheritedConnectSignIn(
+	claims: Record<string, unknown> | null | undefined,
+): boolean {
+	return (
+		claims?.tedixSelectedOrganizations === undefined &&
+		claims?.tedixConsentRevision === undefined &&
+		typeof claims?.dci === "string" &&
+		claims.dci.length > 0 &&
+		typeof claims.sub === "string" &&
+		claims.sub.length > 0
+	);
+}
+
 function scopeSet(value: unknown): string[] | null {
 	if (typeof value === "string") return value.split(/\s+/).filter(Boolean);
 	if (Array.isArray(value) && value.every((scope) => typeof scope === "string"))
@@ -68,7 +87,8 @@ export function validatedLoginTenant(input: {
 			!exactAudience ||
 			input.tokenClaims?.token_type !== "access_token" ||
 			typeof input.tokenClaims.dci !== "string" ||
-			!isValidSelectedOrganizations(selected)
+			(!isValidSelectedOrganizations(selected) &&
+				!isInheritedConnectSignIn(input.tokenClaims))
 		) {
 			throw new Error(
 				"Tedix Connect returned no valid selected organizations. Credentials were not saved.",

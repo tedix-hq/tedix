@@ -27,7 +27,7 @@ export const CODEMODE_CATALOG_TOOLS = {
 	__runtime: {
 		name: "Inspect Code Mode Runtime",
 		description:
-			"Return this Code Mode execution context: executionId, app/org, actor, traceId, tool counts, module names, and direct gateway execution-surface proof.",
+			"Return this Code Mode execution context: executionId, app/org, selected Connect organizations, actor, traceId, tool counts, module names, and direct gateway execution-surface proof.",
 		parameters: {
 			type: "object",
 			properties: {},

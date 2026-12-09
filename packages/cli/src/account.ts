@@ -2,6 +2,7 @@ import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
 import type { TedixHomeClient } from "./home-client";
+import { isValidSelectedOrganizations } from "./oauth-tenant";
 
 export interface AvailableWorkspace {
 	org: string;
@@ -137,4 +138,24 @@ export async function listAvailableWorkspaces(opts: {
 		});
 	}
 	return workspaces;
+}
+
+/**
+ * Ask Connect which organizations a sign-in covers when its token carries no
+ * selection (Descope skipped the consent screen). Connect resolves them from
+ * the person's newest live grant for this client.
+ */
+export async function readConnectSelection(opts: {
+	client: Pick<TedixHomeClient, "runCode">;
+}): Promise<string[]> {
+	const value = normalizeCodeResult(
+		await opts.client.runCode(
+			"async () => { const r = await codemode.__runtime(); return Array.isArray(r.selectedOrganizations) ? r.selectedOrganizations.map((o) => o.tenantId) : null; }",
+		),
+	).value;
+	if (!isValidSelectedOrganizations(value))
+		throw new Error(
+			"Tedix Connect accepted this sign-in but did not report which organizations it covers. Credentials were not saved. Try again after Tedix Connect is updated.",
+		);
+	return value;
 }

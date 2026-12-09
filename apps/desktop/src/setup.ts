@@ -1901,6 +1901,10 @@ export async function refreshSetup(deep: boolean): Promise<void> {
 
 function classifySignIn(output: string): string {
 	const reason = lastLine(safe(output));
+	// The command-line tool reached Tedix and refused what came back. Earlier
+	// output lines may still mention a network problem it recovered from.
+	if (/Credentials were not saved/i.test(reason))
+		return `Tedix did not accept this sign-in. (${reason})`;
 	if (
 		/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|network|offline/i.test(
 			output,

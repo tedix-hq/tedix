@@ -304,7 +304,8 @@ export function hardenDescopeMcpServerRegistration<T extends McpServerRecord>(
 		cimdSettings: hardenCimdSettings(server.cimdSettings),
 		// Every grant goes through the Tedix consent screen, which records the
 		// organization choice the token's `tedixSelectedOrganizations` claim
-		// carries. A skipped screen yields a token the CLI and Connect reject.
+		// carries. Descope still skips it when existing consent covers the
+		// scopes; Connect and the CLI then use the person's newest live grant.
 		skipConsentScreen: false,
 	};
 }

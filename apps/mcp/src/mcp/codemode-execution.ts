@@ -140,7 +140,7 @@ export function runSerializedSideEffect<T>(
 const CODEMODE_PROVIDER_TYPES = [
 	"declare namespace codemode {",
 	"  /** Inspect this Code Mode execution context for live proof, audit correlation, and current gateway/tool counts. */",
-	'  function __runtime(): Promise<{ mode: "stateless"; surface: "mcp-gateway"; executionId: string | null; appId: string; appSlug: string; organizationId: string | null; defaultOrganization?: { id: string; slug: string }; traceId: string; actor: { authType: string; userId: string | null; tediId: string | null; clientId: string | null; externalAgentPrincipalId: string | null; externalAgentSessionId: string | null; externalAgentHarness: string | null; externalAgentModel: string | null }; toolCount: number; namespaceCount: number; modules: string[]; executionSurface: { kind: "mcp-gateway"; surfaceId: string; sessionIds: string[]; participantIds: string[] } }>; ',
+	'  function __runtime(): Promise<{ mode: "stateless"; surface: "mcp-gateway"; executionId: string | null; appId: string; appSlug: string; organizationId: string | null; defaultOrganization?: { id: string; slug: string }; selectedOrganizations?: Array<{ id: string; slug: string; tenantId: string }>; traceId: string; actor: { authType: string; userId: string | null; tediId: string | null; clientId: string | null; externalAgentPrincipalId: string | null; externalAgentSessionId: string | null; externalAgentHarness: string | null; externalAgentModel: string | null }; toolCount: number; namespaceCount: number; modules: string[]; executionSurface: { kind: "mcp-gateway"; surfaceId: string; sessionIds: string[]; participantIds: string[] } }>; ',
 	"}",
 ].join("\n");
 
@@ -1104,6 +1104,10 @@ export function buildRuntimeProvider(
 					const counts = getCounts();
 					const defaultOrg =
 						serverCtx.callerIdentity?.connectDefaultOrganization;
+					// A Connect sign-in that skipped the organization choice carries no
+					// selection in its token; this is how its client learns what it covers.
+					const selectedOrgs =
+						serverCtx.callerIdentity?.verifiedMultiOrgOrganizations;
 					const userId = serverCtx.callerIdentity?.userId ?? null;
 					const tediId = serverCtx.callerIdentity?.tediId ?? null;
 					const externalAgentPrincipalId =
@@ -1131,6 +1135,15 @@ export function buildRuntimeProvider(
 										id: defaultOrg.organizationId,
 										slug: defaultOrg.gatewaySlug.replace(/-unified$/, ""),
 									},
+								}
+							: {}),
+						...(selectedOrgs?.length
+							? {
+									selectedOrganizations: selectedOrgs.map((org) => ({
+										id: org.organizationId,
+										slug: org.gatewaySlug.replace(/-unified$/, ""),
+										tenantId: org.descopeTenantId,
+									})),
 								}
 							: {}),
 						traceId: serverCtx.traceId,
