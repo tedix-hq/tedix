@@ -64,8 +64,6 @@ import { graphRetrievalBenchmarksContract } from "./graph-retrieval-benchmarks";
 import { growthSnapshotsContract } from "./growth-snapshots";
 import { harnessContract } from "./harness";
 import { imagesContract } from "./images";
-import { itemsContract } from "./items";
-import { jobsContract } from "./jobs";
 import { kernelRuntimeContract } from "./kernel-runtime";
 import { learningFeedbackContract } from "./learning-feedback";
 import { listingsContract } from "./listings";
@@ -99,7 +97,6 @@ import { tediObjectivesContract } from "./tedi-objectives";
 import { tediSecretsContract } from "./tedi-secrets";
 import { tediUsageContract } from "./tedi-usage";
 import { tedisContract } from "./tedis";
-import { templatesContract } from "./templates";
 import { tenantCatalogContract } from "./tenant-catalog";
 import { tenantMembershipContract } from "./tenant-membership";
 import { tenantBehavioralEvalsContract } from "./tenant-behavioral-evals";
@@ -137,7 +134,6 @@ import { workflowsContract } from "./workflows";
  * - /v1/catalog/...
  * - /v1/tedis/...
  * - /v1/tedi-app-assignments/...
- * - /v1/templates/...
  *
  * A contract route is metadata, not publication. Backend-only domains are
  * excluded by default, and `internal` remains an additional deny tag.
@@ -191,12 +187,6 @@ export const apiContract = oc.route({ prefix: "/v1" }).router({
 	memoryEntities: memoryEntitiesContract,
 	graphRetrievalBenchmarks: graphRetrievalBenchmarksContract,
 	learningFeedback: learningFeedbackContract,
-
-	// Items (extracted items from apps)
-	items: itemsContract,
-
-	// Templates
-	templates: templatesContract,
 
 	// Workflows
 	workflows: workflowsContract,
@@ -359,9 +349,6 @@ export const apiContract = oc.route({ prefix: "/v1" }).router({
 
 	// Governance overview (Weill & Ross decision-rights one-pager — read-only)
 	governance: governanceContract,
-
-	// Background job tracking (blog generation, discovery, etc.)
-	jobs: jobsContract,
 
 	// Flywheel health (pulse, fact lifecycle, cron status — dashboard)
 	flywheelHealth: flywheelHealthContract,

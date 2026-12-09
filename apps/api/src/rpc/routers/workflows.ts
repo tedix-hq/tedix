@@ -134,14 +134,6 @@ function staticWorkflowDefinition(input: {
 export const STATIC_WORKFLOW_DEFINITIONS: readonly StaticWorkflowDefinition[] =
 	[
 		staticWorkflowDefinition({
-			workflowType: "import",
-			title: "Import",
-			description: "Batch item import and normalization.",
-			binding: "IMPORT_WORKFLOW",
-			entrypoint: "ImportWorkflow",
-			triggers: ["api"],
-		}),
-		staticWorkflowDefinition({
 			workflowType: "mcp_eval",
 			title: "MCP evaluation",
 			description: "Asynchronous model-powered MCP routing evaluation.",

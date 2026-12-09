@@ -38,7 +38,6 @@ export type WorkflowStatus = z.infer<typeof WorkflowStatusSchema>;
  * Workflow type discriminator
  */
 export const WorkflowTypeSchema = z.enum([
-	"import",
 	"mcp_eval",
 	"tool_schema_sync",
 	"openapi_sync",

@@ -147,11 +147,6 @@ export const apiRouter = {
 			(m) => m.graphRetrievalBenchmarksContractRouter,
 		),
 	),
-	items: lazyRouter(() => import("./items").then((m) => m.itemsContractRouter)),
-
-	templates: lazyRouter(() =>
-		import("./templates").then((m) => m.templatesContractRouter),
-	),
 	workflows: lazyRouter(() =>
 		import("./workflows").then((m) => m.workflowsContractRouter),
 	),
@@ -373,7 +368,6 @@ export const apiRouter = {
 	governance: lazyRouter(() =>
 		import("./governance").then((m) => m.governanceContractRouter),
 	),
-	jobs: lazyRouter(() => import("./jobs").then((m) => m.jobsContractRouter)),
 	flywheelHealth: lazyRouter(() =>
 		import("./flywheel-health").then((m) => m.flywheelHealthContractRouter),
 	),

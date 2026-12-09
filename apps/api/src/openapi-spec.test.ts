@@ -83,7 +83,6 @@ describe("OpenAPI spec generation", () => {
 			"/connections/store-api-key",
 			"/content/apps/{appId}/sources",
 			"/docs/sites",
-			"/apps/{appId}/items",
 			"/mcp-payments/events",
 			"/seo/research-keywords",
 			"/submissions",

@@ -386,13 +386,6 @@ function retentionCleanupSteps(
 			}),
 		},
 		{
-			id: "jobs",
-			run: async () => {
-				const { cleanupOldJobs } = await import("@tedix/db/queries/jobs");
-				return { jobsDeleted: await cleanupOldJobs(db, 7) };
-			},
-		},
-		{
 			id: "tedi-snapshots",
 			run: async () => {
 				const { cleanupOldSnapshots } = await import("@tedix/db/queries/tedis");

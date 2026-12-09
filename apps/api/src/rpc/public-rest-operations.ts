@@ -80,10 +80,6 @@ export const PUBLIC_REST_OPERATION_LIST = [
 	"POST /tedi-app-assignments",
 	"PATCH /tedi-app-assignments/{assignmentId}",
 	"DELETE /tedi-app-assignments/{assignmentId}",
-	/** Global template browse/apply for controlled organizations; registry writes excluded. */
-	"GET /templates",
-	"GET /templates/{templateId}",
-	"POST /templates/apply",
 	/** Scoped operator cost, usage, and audit reads without runtime payload internals. */
 	"GET /organizations/{organizationId}/usage",
 	"GET /organizations/{organizationId}/cost-drilldown",

@@ -5,7 +5,6 @@ import { auditContract } from "./audit";
 import { capabilitiesContract } from "./capabilities";
 import { directoryContract } from "./directory";
 import { growthSnapshotsContract } from "./growth-snapshots";
-import { jobsContract } from "./jobs";
 import { organizationsContract } from "./organizations";
 import { projectsContract } from "./projects";
 import { rationaleRecordsContract } from "./rationale-records";
@@ -13,7 +12,6 @@ import { roleTemplatesContract } from "./role-templates";
 import { tediApprovalsContract } from "./tedi-approvals";
 import { tediObjectivesContract } from "./tedi-objectives";
 import { tedisContract } from "./tedis";
-import { templatesContract } from "./templates";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const cases = [
@@ -42,11 +40,6 @@ const cases = [
 		name: "growth snapshots",
 		procedure: growthSnapshotsContract.list,
 		input: { tediId: id },
-	},
-	{
-		name: "jobs",
-		procedure: jobsContract.listJobs,
-		input: { appId: id, status: "running" },
 	},
 	{ name: "organizations", procedure: organizationsContract.list, input: {} },
 	{
@@ -99,7 +92,6 @@ const cases = [
 		procedure: tedisContract.list,
 		input: { search: "example", includeRetired: true },
 	},
-	{ name: "templates", procedure: templatesContract.list, input: {} },
 ];
 
 describe.each(cases)("$name pagination input", ({ procedure, input }) => {

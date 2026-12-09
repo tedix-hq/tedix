@@ -51,9 +51,6 @@ vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
 		deleteOldTraceBundles: vi.fn().mockResolvedValue(0),
 	};
 });
-vi.mock("@tedix/db/queries/jobs", () => ({
-	cleanupOldJobs: vi.fn().mockResolvedValue(0),
-}));
 vi.mock("@tedix/db/queries/tedis", () => ({
 	cleanupOldSnapshots: vi.fn().mockResolvedValue(0),
 }));

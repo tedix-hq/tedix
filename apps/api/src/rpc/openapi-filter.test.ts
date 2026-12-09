@@ -4,7 +4,6 @@ import { catalogContract } from "@tedix/api-contract/contracts/catalog";
 import { connectionsContract } from "@tedix/api-contract/contracts/connections";
 import { imagesContract } from "@tedix/api-contract/contracts/images";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
-import { templatesContract } from "@tedix/api-contract/contracts/templates";
 import { describe, expect, it } from "vite-plus/test";
 import { isPublicProcedure } from "./openapi-filter";
 import {
@@ -24,10 +23,6 @@ describe("public OpenAPI filter", () => {
 
 	it("does not publish another operation merely because it shares a tag", () => {
 		expect(isPublicProcedure(appsContract.provision)).toBe(false);
-		expect(isPublicProcedure(templatesContract.list)).toBe(true);
-		expect(isPublicProcedure(templatesContract.create)).toBe(false);
-		expect(isPublicProcedure(templatesContract.update)).toBe(false);
-		expect(isPublicProcedure(templatesContract.delete)).toBe(false);
 	});
 
 	it("keeps unlisted and runtime namespaces private by default", () => {

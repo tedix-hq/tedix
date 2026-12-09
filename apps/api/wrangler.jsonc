@@ -292,11 +292,6 @@
 			"class_name": "CmsDeprovisionWorkflow",
 		},
 		{
-			"binding": "IMPORT_WORKFLOW",
-			"name": "public-installation-workflow-base-2",
-			"class_name": "ImportWorkflow",
-		},
-		{
 			"binding": "CONTENT_SYNC_WORKFLOW",
 			"name": "public-installation-workflow-base-3",
 			"class_name": "ContentSyncWorkflow",
@@ -732,11 +727,6 @@
 					"binding": "CMS_DEPROVISION_WORKFLOW",
 					"name": "public-installation-workflow-env-production-0",
 					"class_name": "CmsDeprovisionWorkflow",
-				},
-				{
-					"binding": "IMPORT_WORKFLOW",
-					"name": "public-installation-workflow-env-production-2",
-					"class_name": "ImportWorkflow",
 				},
 				{
 					"binding": "CONTENT_SYNC_WORKFLOW",

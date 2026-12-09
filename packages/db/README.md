@@ -248,16 +248,9 @@ directly.
 
 ```typescript
 import { getAppById } from "@tedix/db/queries/app-records";
-import { getItemsByApp } from "@tedix/db/queries/items";
 
-// The application authorizes appId before calling these query helpers.
+// The application authorizes appId before calling query helpers.
 const app = await getAppById(db, appId);
-
-// List items for an app
-const items = await getItemsByApp(db, appId, {
-	limit: 20,
-	offset: 0,
-});
 ```
 
 ### Inserting Data

@@ -144,13 +144,6 @@ import {
 	tediExpertise,
 } from "../schema/memory-graph";
 import { tediRationaleRecords } from "../schema/rationale-records";
-import {
-	upsertItems,
-	getItemById,
-	searchItems,
-	deleteItemsByApp,
-	getItemCount,
-} from "./items";
 import { skillEntries, tediMuscleMemory } from "../schema/cognitive";
 import {
 	collectAllTediGrowthMetrics,
@@ -184,21 +177,6 @@ import {
 	findOpenCmsTemplateUpstreamWork,
 } from "./cms-template-upstream";
 
-import {
-	createTemplate,
-	applyTemplate,
-	updateTemplate,
-	deleteTemplate,
-	getTemplates,
-} from "./templates";
-import {
-	createJob,
-	updateJobStatus,
-	updateJobProgress,
-	getJobsByApp,
-	countJobsByApp,
-	cleanupOldJobs,
-} from "./jobs";
 import { tediPlugins } from "../schema/plugins";
 import {
 	createPluginInstall,
@@ -1016,78 +994,6 @@ for (const store of stores) {
 			}
 		});
 
-		it("batches item imports in order, retaining successes around conflicts and isolating apps", async () => {
-			await db.insert(coreTable(db, apps)).values([
-				{ id: "item-app", organizationId: "org", name: "Items", slug: "items" },
-				{
-					id: "foreign-item-app",
-					organizationId: "other",
-					name: "Items",
-					slug: "items",
-				},
-			]);
-			const batch = vi.spyOn(db, "batch");
-			try {
-				expect(
-					await upsertItems(db, "item-app", [
-						{
-							id: "item-first",
-							externalId: "external",
-							title: "First",
-							vertical: "ecommerce",
-							url: "https://example.test/first",
-							metadata: { nested: [true, null] },
-						},
-						{
-							id: "item-updated",
-							externalId: "external",
-							title: "Updated",
-							vertical: "ecommerce",
-						},
-						{
-							id: "item-conflict",
-							externalId: "conflict",
-							title: "Conflict",
-							vertical: "ecommerce",
-							url: "https://example.test/first",
-						},
-						...Array.from({ length: 120 }, (_, i) => ({
-							id: `bulk-item-${i}`,
-							title: `ÄLPHA product ${i}`,
-							vertical: "ecommerce",
-						})),
-					]),
-				).toEqual({
-					inserted: 121,
-					updated: 1,
-					errors: [expect.stringContaining('"Conflict"')],
-				});
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
-			expect((await getItemById(db, "item-updated"))?.metadata).toEqual({
-				nested: [true, null],
-			});
-			expect(await searchItems(db, "item-app", "älpha")).toEqual([]);
-			expect(
-				await searchItems(db, "item-app", "Älpha", { limit: 150 }),
-			).toHaveLength(120);
-			expect(
-				await upsertItems(db, "foreign-item-app", [
-					{
-						id: "foreign-item",
-						externalId: "external",
-						title: "Foreign",
-						vertical: "ecommerce",
-					},
-				]),
-			).toMatchObject({ inserted: 1, updated: 0 });
-			expect(await getItemCount(db, "item-app")).toBe(121);
-			expect(await deleteItemsByApp(db, "item-app")).toBe(121);
-			expect(await getItemCount(db, "foreign-item-app")).toBe(1);
-		});
-
 		it("collects growth metrics with bounded sets, numeric results and structured snapshots", async () => {
 			const rows = Array.from({ length: 120 }, (_, i) => ({
 				id: `growth-tedi-${i}`,
@@ -1438,91 +1344,6 @@ for (const store of stores) {
 					"Absent",
 				),
 			).toBeNull();
-		});
-
-		it("applies app templates in one atomic batch and persists structured job results", async () => {
-			const template = await createTemplate(db, {
-				slug: "PARITY-TEMPLATE",
-				name: "Parity",
-				vertical: "ecommerce",
-				isActive: true,
-				adapters: [
-					{
-						name: "example",
-						adapterType: "custom",
-						config: { baseUrl: "https://example.test" },
-					},
-				],
-				tools: [
-					{
-						toolId: "read_items",
-						title: "Read",
-						toolTypeId: "rpc",
-						writeCapability: "read",
-						widgetKey: "render",
-						config: { endpoint: "items/list" },
-					},
-				],
-			});
-			const batch = vi.spyOn(db, "batch");
-			let result: Awaited<ReturnType<typeof applyTemplate>>;
-			try {
-				result = await applyTemplate(db, template.id, {
-					organizationId: "org",
-					name: "Template app",
-					slug: "template-app",
-					primaryDomain: "template.example.test",
-				});
-				expect(batch).toHaveBeenCalledTimes(1);
-			} finally {
-				batch.mockRestore();
-			}
-			expect(result.adapters).toMatchObject([
-				{ config: { baseUrl: "https://example.test" } },
-			]);
-			expect(result.tools).toMatchObject([
-				{ toolId: "read_items", writeCapability: "read" },
-			]);
-			await expect(
-				applyTemplate(db, template.id, {
-					organizationId: "org",
-					name: "Duplicate",
-					slug: "template-app",
-					primaryDomain: "duplicate.example.test",
-				}),
-			).rejects.toThrow();
-			const job = await createJob(db, {
-				appId: result.app.id,
-				type: "scrape",
-				payload: { nested: [true, null] },
-			});
-			expect(job.payload).toEqual({ nested: [true, null] });
-			expect(await updateJobStatus(db, job.id, "running")).toMatchObject({
-				startedAt: expect.any(String),
-			});
-			expect(await updateJobProgress(db, job.id, { count: 3 })).toMatchObject({
-				progress: { count: 3 },
-			});
-			expect(
-				await updateJobStatus(db, job.id, "completed", {
-					result: { values: [1, 2] },
-				}),
-			).toMatchObject({
-				result: { values: [1, 2] },
-				completedAt: expect.any(String),
-			});
-			expect(
-				await countJobsByApp(db, result.app.id, { status: "completed" }),
-			).toBe(1);
-			expect(await getJobsByApp(db, "foreign-item-app")).toEqual([]);
-			expect(await cleanupOldJobs(db, 7)).toBe(0);
-			expect(
-				await updateTemplate(db, template.id, { name: "Renamed" }),
-			).toMatchObject({ name: "Renamed" });
-			await deleteTemplate(db, template.id);
-			expect(
-				(await getTemplates(db)).some((row) => row.id === template.id),
-			).toBe(false);
 		});
 
 		it("paginates plugin installs and events with isolated JSON values", async () => {

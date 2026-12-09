@@ -779,12 +779,6 @@ export class GraphGdsRefreshWorkflow extends LazyWorkflow {
 		return m.GraphGdsRefreshWorkflow as unknown as WorkflowImplClass;
 	}
 }
-export class ImportWorkflow extends LazyWorkflow {
-	protected async loadImpl(): Promise<WorkflowImplClass> {
-		const m = await import("./workflows/import-workflow");
-		return m.ImportWorkflow as unknown as WorkflowImplClass;
-	}
-}
 export class KernelGoalLoopWorkflow extends LazyWorkflow {
 	protected async loadImpl(): Promise<WorkflowImplClass> {
 		const m = await import("./workflows/kernel-goal-loop-workflow");

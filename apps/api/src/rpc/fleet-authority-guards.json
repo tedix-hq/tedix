@@ -30,10 +30,6 @@
 				"setBudgetPolicy"
 			]
 		},
-		"templates": {
-			"guard": "namespace",
-			"tenantExceptions": []
-		},
 		"tenantMembership": {
 			"guard": "namespace",
 			"tenantExceptions": []

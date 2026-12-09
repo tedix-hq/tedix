@@ -54,8 +54,6 @@ import { graphRetrievalBenchmarksContract } from "../contracts/graph-retrieval-b
 import { growthSnapshotsContract } from "../contracts/growth-snapshots";
 import { harnessContract } from "../contracts/harness";
 import { imagesContract } from "../contracts/images";
-import { itemsContract } from "../contracts/items";
-import { jobsContract } from "../contracts/jobs";
 import { kernelRuntimeContract } from "../contracts/kernel-runtime";
 import { learningFeedbackContract } from "../contracts/learning-feedback";
 import { listingsContract } from "../contracts/listings";
@@ -103,7 +101,6 @@ import { tediObjectivesContract } from "../contracts/tedi-objectives";
 import { tediSecretsContract } from "../contracts/tedi-secrets";
 import { tediUsageContract } from "../contracts/tedi-usage";
 import { tedisContract } from "../contracts/tedis";
-import { templatesContract } from "../contracts/templates";
 import { tenantCatalogContract } from "../contracts/tenant-catalog";
 import { tenantMembershipContract } from "../contracts/tenant-membership";
 import { tenantBehavioralEvalsContract } from "../contracts/tenant-behavioral-evals";
@@ -169,8 +166,6 @@ export const ROUTERS: Record<string, unknown> = {
 	kernelRuntime: kernelRuntimeContract,
 	learningFeedback: learningFeedbackContract,
 	images: imagesContract,
-	items: itemsContract,
-	jobs: jobsContract,
 	knowledge: knowledgeContract,
 	listings: listingsContract,
 	mcpCredentials: mcpCredentialsContract,
@@ -224,7 +219,6 @@ export const ROUTERS: Record<string, unknown> = {
 	tediSecrets: tediSecretsContract,
 	tediUsage: tediUsageContract,
 	tedis: tedisContract,
-	templates: templatesContract,
 	tenantMembership: tenantMembershipContract,
 	toolSchemaSync: toolSchemaSyncContract,
 	personalAgentInbound: personalAgentInboundContract,
