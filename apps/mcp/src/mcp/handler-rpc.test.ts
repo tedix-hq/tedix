@@ -1,8 +1,9 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 import { skillsContract } from "@tedix/api-contract/contracts/cognitive";
+import { CreateTediEventTriggerSchema } from "@tedix/api-contract/schemas/provider-events";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ZodType } from "zod";
+import { z, type ZodType } from "zod";
 import { buildAggregateTediTools } from "./aggregate-tedis";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
@@ -867,6 +868,41 @@ describe("ToolHandler RPC transport logging", () => {
 		expect(apiFetch).toHaveBeenCalledOnce();
 		expect((body?.json ?? {}) as Record<string, unknown>).toMatchObject({
 			appId: "app_1",
+			tediId: "tedi_1",
+		});
+	});
+
+	it("forwards a scoped MCP event trigger with the caller's tedi and selected app", async () => {
+		const trigger = {
+			event: "mcp_event",
+			tediId: "caller_supplied_tedi",
+			appId: "upstream_app",
+			skillId: "owned_workflow",
+			skillRevision: 3,
+			connectionInstanceId: "tenant_connection",
+			providerId: "example-mcp",
+			eventName: "thread.run_settled",
+			arguments: { threadIds: ["test-thread"] },
+		};
+		const apiFetch = vi.fn(async (_request: Request) =>
+			Response.json({ json: { status: "active" } }),
+		);
+		const result = await new ToolHandler().execute(trigger, {
+			...ctx({ transport: "rpc", endpoint: "tedis/createEventTrigger" }),
+			toolInputSchema: {
+				...z.toJSONSchema(CreateTediEventTriggerSchema, { io: "input" }),
+				properties: { _fields: { type: "array", items: { type: "string" } } },
+			},
+			env: {
+				ENVIRONMENT: "test",
+				API_SERVICE: { fetch: apiFetch },
+			} as unknown as CloudflareEnv,
+		});
+
+		expect(result).toMatchObject({ status: 200, data: { status: "active" } });
+		expect(apiFetch).toHaveBeenCalledOnce();
+		expect((await jsonFromFetch(apiFetch.mock.calls[0]![0])).json).toEqual({
+			...trigger,
 			tediId: "tedi_1",
 		});
 	});

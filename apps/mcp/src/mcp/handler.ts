@@ -1426,6 +1426,13 @@ export class ToolHandler {
 	): boolean {
 		if (endpoint && endpointConsumesPathParam(endpoint, field)) return true;
 		if (!schema) return true;
+		// The gateway adds properties like _fields at the root of projected
+		// unions. A context field is safe to inject only if every variant accepts it.
+		if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) {
+			return schema.oneOf.every(
+				(variant) => isRecord(variant) && this.schemaAccepts(variant, field),
+			);
+		}
 		const properties = schema.properties;
 		const hasPropertyMap = isRecord(properties);
 		if (hasPropertyMap && Object.hasOwn(properties, field)) return true;
