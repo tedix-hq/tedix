@@ -325,7 +325,9 @@ export const workspaceHandlers: Record<string, (input: never) => unknown> = {
 		};
 		workspace.blueprintDecision = decision;
 		workspace.updatedAt = decidedAt;
-		return { workspace, report, decision };
+		const installed =
+			input.decision === "apply" ? { stewardTedi: null, skills: [] } : null;
+		return { workspace, report, decision, installed };
 	},
 	"osWorkspaces/workspaces/update": (input: {
 		workspaceId: string;

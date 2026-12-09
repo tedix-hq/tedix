@@ -3067,7 +3067,12 @@ const workspacesDecideBlueprintUpgrade =
 						"The workspace moved to a different blueprint revision while the decision was being recorded; re-read the preview and decide again",
 					);
 				}
-				return { workspace: mapWorkspace(row), report, decision };
+				return {
+					workspace: mapWorkspace(row),
+					report,
+					decision,
+					installed: null,
+				};
 			}
 
 			if (report.upToDate) {
@@ -3080,6 +3085,12 @@ const workspacesDecideBlueprintUpgrade =
 			// THIS organization — an upgrade may not materialize a pin that does not
 			// resolve here.
 			requireInstantiablePreflight(report.candidatePreflightNow);
+			if (!report.applyAllowed) {
+				throw createError(
+					ErrorCodes.UNPROCESSABLE_CONTENT,
+					`This upgrade cannot be applied: ${report.blockingReasons.join("; ")}`,
+				);
+			}
 
 			const existing = await listOsGadgets(db, organizationId, {
 				workspaceId: workspace.id,
@@ -3188,6 +3199,14 @@ const workspacesDecideBlueprintUpgrade =
 				);
 			}
 
+			// The candidate's preflight reported a missing carried skill or steward
+			// as installable, so install them exactly as instantiation does: before
+			// the batch, idempotent, reused when a retry follows a failed apply.
+			const installed = await installBlueprintPortableAssets(
+				context,
+				organizationId,
+				resolved.candidateDefinition,
+			);
 			const decision: OsWorkspaceBlueprintDecision = {
 				version: 1,
 				decision: "applied",
@@ -3225,7 +3244,18 @@ const workspacesDecideBlueprintUpgrade =
 					"The workspace moved to a different blueprint revision while the upgrade was being applied; nothing was written — re-read the preview and decide again",
 				);
 			}
-			return { workspace: mapWorkspace(result.workspace), report, decision };
+			await linkBlueprintPortableAssets(context, {
+				organizationId,
+				workspaceId: workspace.id,
+				definition: resolved.candidateDefinition,
+				installed,
+			});
+			return {
+				workspace: mapWorkspace(result.workspace),
+				report,
+				decision,
+				installed,
+			};
 		},
 	);
 

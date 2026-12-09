@@ -2598,6 +2598,125 @@ describe("blueprint upgrade preview and decision", () => {
 		);
 	});
 
+	it("installs the skills and steward a candidate adds, as instantiation does", async () => {
+		const STEWARD_ID = "4c1d5e0a-7a43-4f0e-9b6a-2f1f4b6d9e01";
+		const SKILL_ID = "8f2b6c1e-3d4a-4b5c-8d6e-7f8a9b0c1d2e";
+		const asset = {
+			role: "flow" as const,
+			slug: "community-review",
+			title: "Community review",
+			content: "---\nname: community-review\n---\n# Review new posts",
+			files: { "scripts/workflow.ts": "export default async () => ({})" },
+		};
+		mocks.getSkillEntryBySlug.mockResolvedValue(null);
+		mocks.getTediBySlug.mockReset().mockResolvedValue(null);
+		mocks.ensureWorkspaceTediRole.mockReset().mockResolvedValue(true);
+		mocks.createTediForBlueprintSteward
+			.mockReset()
+			.mockResolvedValue({ id: STEWARD_ID, slug: "reviewer" });
+		mocks.createSkillFromInput
+			.mockReset()
+			.mockImplementation(async (_context, _org, input) => ({
+				entry: {
+					id: SKILL_ID,
+					tediId: input.tediId ?? null,
+					revision: 1,
+					lifecycleState: "draft",
+				},
+				warnings: [],
+			}));
+		const { blueprint } = await c.org1.blueprints.create({ name: "Reviews" });
+		await c.org1.blueprints.revise({
+			blueprintId: blueprint.id,
+			definition: { gadgets: [] },
+		});
+		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
+		const instantiated = await c.org1.blueprints.instantiate({
+			blueprintId: blueprint.id,
+			workspaceName: "Reviews",
+		});
+		const revised = await c.org1.blueprints.revise({
+			blueprintId: blueprint.id,
+			definition: {
+				gadgets: [],
+				skills: [asset],
+				requirements: {
+					version: 1,
+					skills: [],
+					connections: [],
+					policies: [],
+					runtime: null,
+					layout: null,
+					outputs: [],
+					steward: { tediSlug: "reviewer", template: { name: "Reviewer" } },
+				},
+			},
+		});
+		await c.org1.blueprints.publish({ blueprintId: blueprint.id });
+		const upgrade = {
+			workspaceId: instantiated.workspace.id,
+			decision: "apply" as const,
+			candidateRevisionId: revised.revision.id,
+		};
+
+		const { report } = await c.org1.workspaces.previewBlueprintUpgrade({
+			workspaceId: upgrade.workspaceId,
+		});
+		expect(report.applyAllowed).toBe(true);
+
+		// Installing creates a tedi, so publish authority alone refuses — before
+		// the re-pin.
+		await expect(
+			c.org1.workspaces.decideBlueprintUpgrade(upgrade),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.createSkillFromInput).not.toHaveBeenCalled();
+		expect(
+			(await c.org1.workspaces.get({ workspaceId: upgrade.workspaceId }))
+				.workspace.sourceBlueprintRevisionId,
+		).toBe(instantiated.revision.id);
+
+		const admin = createRouterClient(osWorkspacesContractRouter, {
+			context: userContext({
+				env: c.env,
+				organizationId: "org-1",
+				permissions: ["settings:manage", "tedis:create", "tedis:update"],
+			}),
+		});
+		const applied = await admin.workspaces.decideBlueprintUpgrade(upgrade);
+		expect(applied.workspace.sourceBlueprintRevisionId).toBe(
+			revised.revision.id,
+		);
+		expect(applied.installed).toEqual({
+			stewardTedi: { id: STEWARD_ID, slug: "reviewer", created: true },
+			skills: [
+				{
+					id: SKILL_ID,
+					slug: asset.slug,
+					tediId: STEWARD_ID,
+					revision: 1,
+					lifecycleState: "draft",
+					created: true,
+				},
+			],
+		});
+		expect(mocks.ensureWorkspaceTediRole).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({
+				workspaceId: upgrade.workspaceId,
+				tediId: STEWARD_ID,
+			}),
+		);
+		const linked = await admin.resources.list({
+			workspaceId: upgrade.workspaceId,
+		});
+		expect(linked.items).toEqual([
+			expect.objectContaining({
+				resourceType: "skill",
+				providerResourceId: SKILL_ID,
+			}),
+		]);
+	});
+
 	it("records a stay_pinned review that moves nothing, and is distinguishable from never having looked", async () => {
 		const seeded = await seedUpgrade();
 		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, revision: 5 });

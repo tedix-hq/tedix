@@ -535,6 +535,8 @@ skill as a draft owned by it. An owner or admin of that organization must
 certify and activate each draft before anything runs it. A different skill
 that already uses the same slug blocks instantiation; it is never overwritten.
 The person instantiating needs permission to create tedis and write skills.
+Applying an upgrade to a revision that adds carried skills or a steward
+template installs them the same way, and needs the same permissions.
 
 ## Observe repository changes
 

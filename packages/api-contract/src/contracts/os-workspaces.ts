@@ -812,7 +812,7 @@ export const osWorkspacesContract = oc
 					path: "/workspaces/{workspaceId}/blueprint-upgrade",
 					summary: "Apply or explicitly stay pinned on a blueprint upgrade",
 					description:
-						"Records the operator's explicit decision about a named candidate revision, backed by the same report previewBlueprintUpgrade returns (it is re-resolved here, so the recorded evidence is never stale). `stay_pinned` changes no pin and no app — it writes the decision, which is what separates a reviewed workspace from an unreviewed one. `apply` re-pins the workspace and reconciles its apps in ONE D1 batch: apps the candidate adds are created at revision 1, apps whose manifest changed get an appended revision, apps the candidate drops are archived, and the workspace keeps the revision it left as its rollback reference together with the preflight envelope recorded there. Every write in the batch is fenced on the pin the decision was computed against, so a concurrent apply fails CONFLICT with nothing half-written. An apply whose candidate has an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight; staying pinned is always allowed, since a blocked candidate is exactly when an operator chooses to stay.",
+						"Records the operator's explicit decision about a named candidate revision, backed by the same report previewBlueprintUpgrade returns (it is re-resolved here, so the recorded evidence is never stale). `stay_pinned` changes no pin and no app — it writes the decision, which is what separates a reviewed workspace from an unreviewed one. `apply` re-pins the workspace and reconciles its apps in ONE D1 batch: apps the candidate adds are created at revision 1, apps whose manifest changed get an appended revision, apps the candidate drops are archived, and the workspace keeps the revision it left as its rollback reference together with the preflight envelope recorded there. Before that batch an apply installs what the candidate carries as source, exactly as blueprints.instantiate does: a missing steward tedi is created from the steward template and each missing skill asset is recorded as a DRAFT owned by the steward; these survive a later failed batch, are reused on retry, and `installed` names them. Creating them needs the caller's tedi-create and skill-write authority. Every write in the batch is fenced on the pin the decision was computed against, so a concurrent apply fails CONFLICT with nothing half-written. An apply whose candidate has an unresolvable definitional pin fails UNPROCESSABLE_CONTENT carrying the preflight; an apply the report marks not allowed (for example a changed factory contract) fails UNPROCESSABLE_CONTENT; staying pinned is always allowed, since a blocked candidate is exactly when an operator chooses to stay.",
 				})
 				.input(
 					workspaceIdInput.extend({
@@ -845,6 +845,8 @@ export const osWorkspacesContract = oc
 						/** The report the decision was recorded against. */
 						report: OsBlueprintUpgradeReportSchema,
 						decision: OsWorkspaceBlueprintDecisionSchema,
+						/** The steward tedi and draft skills an apply installed from the candidate's source; null for stay_pinned. */
+						installed: OsBlueprintInstalledAssetsSchema.nullable(),
 					}),
 				),
 		}),
