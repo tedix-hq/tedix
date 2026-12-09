@@ -177,6 +177,8 @@ export const LastRelatedDecisionSchema = z.strictObject({
 });
 
 // Owner-update interactions reuse the comment ID, including decision answers.
+// System questions keyed per Work keep their stored composite IDs: a lane
+// failure-limit question per Work version, and the retired overdue-review card.
 const WorkInteractionRequestIdSchema = z.union([
 	z.uuid(),
 	z.templateLiteral([
@@ -185,6 +187,13 @@ const WorkInteractionRequestIdSchema = z.union([
 		":",
 		z.union([z.uuid(), z.literal("not-useful")]),
 	]),
+	z.templateLiteral([
+		"lane-failure-limit:",
+		z.uuid(),
+		":",
+		z.number().int().positive(),
+	]),
+	z.templateLiteral(["review-overdue:", z.uuid(), ":", z.iso.datetime()]),
 ]);
 
 export const WorkInteractionRequestSchema = z.strictObject({

@@ -2028,6 +2028,41 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 	},
 );
 
+/** Outbox and audit rows; an unreadable stored row is logged and skipped, never fails the page. */
+function ledgerRows(
+	rows: Awaited<ReturnType<typeof listWorkInteractionInbox>>["data"],
+	canCancel: (row: { effectiveState: string }) => boolean,
+) {
+	return rows.flatMap((row) => {
+		let request: ReturnType<typeof requestOutput>;
+		try {
+			request = requestOutput(
+				row.request,
+				rowAttention(row),
+				rowResolution(row),
+			);
+		} catch {
+			console.warn("Skipped invalid Work interaction inbox row", {
+				interactionId: row.request.id,
+				issues: [{ path: "request.requestedFromId", code: "missing" }],
+			});
+			return [];
+		}
+		return validInboxRow(
+			WorkInteractionInboxRowSchema,
+			{
+				request,
+				effectiveState: row.effectiveState,
+				canRespond: false,
+				canCancel: canCancel(row),
+				workItem: row.workItem?.id ? row.workItem : null,
+				responseCount: row.responseCount,
+			},
+			row.request.id,
+		);
+	});
+}
+
 const listOutboxProcedure = readOs.listOutbox.handler(
 	async ({ input, context }) => {
 		const orgId = requireOrgId(context);
@@ -2047,18 +2082,7 @@ const listOutboxProcedure = readOs.listOutbox.handler(
 			observedAt,
 		});
 		return {
-			data: page.data.map((row) => ({
-				request: requestOutput(
-					row.request,
-					rowAttention(row),
-					rowResolution(row),
-				),
-				effectiveState: row.effectiveState,
-				canRespond: false,
-				canCancel: row.effectiveState === "open",
-				workItem: row.workItem?.id ? row.workItem : null,
-				responseCount: row.responseCount,
-			})),
+			data: ledgerRows(page.data, (row) => row.effectiveState === "open"),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,
@@ -2088,18 +2112,7 @@ const listAuditProcedure = readOs.listAudit.handler(
 			observedAt,
 		});
 		return {
-			data: page.data.map((row) => ({
-				request: requestOutput(
-					row.request,
-					rowAttention(row),
-					rowResolution(row),
-				),
-				effectiveState: row.effectiveState,
-				canRespond: false,
-				canCancel: false,
-				workItem: row.workItem?.id ? row.workItem : null,
-				responseCount: row.responseCount,
-			})),
+			data: ledgerRows(page.data, () => false),
 			nextCursor: page.nextCursor,
 			hasMore: page.hasMore,
 			observedAt,

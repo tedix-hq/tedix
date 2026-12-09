@@ -1278,6 +1278,47 @@ describe("Work interaction canonical actor projections", () => {
 		).toMatchObject({ canRespond: false, canCancel: false });
 	});
 
+	it("reads stored system question IDs and skips an unreadable row instead of failing the page", async () => {
+		const { sqlite, owner } = fixture();
+		const insert = sqlite.prepare(`INSERT INTO work_interactions
+			(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at)
+			VALUES (?,?,?,'question',?,'Decide','system','tedix','user','owner-id',?)`);
+		const overdue = `review-overdue:${WORK_ITEM_ID}:2026-12-02T03:39:12.788Z`;
+		const failing = `lane-failure-limit:${WORK_ITEM_ID}:3`;
+		insert.run(
+			overdue,
+			ORG_ID,
+			WORK_ITEM_ID,
+			"Overdue",
+			"2026-12-03T03:27:55.000Z",
+		);
+		insert.run(
+			failing,
+			ORG_ID,
+			WORK_ITEM_ID,
+			"Failing",
+			"2026-12-03T03:27:56.000Z",
+		);
+		insert.run(
+			"00000000-0000-4000-8000-000000000007",
+			ORG_ID,
+			WORK_ITEM_ID,
+			"x".repeat(301),
+			"2026-12-03T03:27:57.000Z",
+		);
+		for (const page of [
+			await owner.listAudit({ limit: 50 }),
+			await owner.listInbox({ limit: 50 }),
+		])
+			expect(page.data.map((row) => row.request.id)).toEqual([
+				failing,
+				overdue,
+			]);
+		expect(await owner.get({ requestId: overdue })).toMatchObject({
+			request: { id: overdue },
+		});
+	});
+
 	it("authorizes detail to creator or target and gives audit-only readers no action flags", async () => {
 		const { owner, target, other } = fixture();
 		const request = await createTargetedInteraction(owner);
