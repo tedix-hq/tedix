@@ -452,7 +452,13 @@ Consent-flow rules (`packages/auth/src/aih-client.ts`,
    Descope session until the flow finishes, so a browser with no Descope
    session first signs in on the page with a Descope email code
    (`otp.signIn.email`, existing users only). Descope then sets its session
-   cookie on the auth host, and the flow starts already signed in. A return
+   cookie on the auth host, and the flow starts already signed in. An account
+   with a password, such as a marketplace reviewer's, chooses "Sign in with a
+   password" instead: the page runs the `sign-up-or-in` flow, whose reviewer
+   password screen keeps Descope's identity and membership check, and that
+   flow's session carries consent. Descope rejects the password API directly
+   (`E061001`), and any route other than the password returns to the email
+   code. A return
    from an external provider (`descope-login-flow`) or an `error` goes
    straight to the flow. The page needs no Tedix OS session: it calls
    `directory.listMyWorkspaces` and `organizations.stageMultiOrgMcpConsent`

@@ -104,6 +104,7 @@ function sessionJwt(subject: string, tenant?: string): string {
 import {
 	INBOUND_CONSENT_AUTHORIZE_INTERACTION,
 	INBOUND_CONSENT_CANCEL_INTERACTION,
+	INBOUND_CONSENT_FLOW_ID,
 	InboundConsentPage,
 } from "./inbound-consent-page";
 import {
@@ -1117,6 +1118,71 @@ describe("InboundConsentPage layout", () => {
 				"form.tedixConsentRevision": consentRevision,
 			}),
 		);
+	});
+
+	it("lets a password account such as a reviewer sign in before the flow", async () => {
+		// Descope accepts the reviewer password only inside a flow, and the consent
+		// flow creates its session too late, so sign-up-or-in runs first.
+		descopeMock.sessionToken = "";
+		descopeMock.refresh.mockReset();
+		descopeMock.refresh.mockResolvedValue({ ok: false });
+		await act(async () => renderConsentPage());
+		type ScreenUpdate = (
+			screenName: string,
+			context: Record<string, unknown>,
+			next: ReturnType<typeof vi.fn>,
+		) => boolean;
+
+		// An address the flow routes anywhere but a password goes back to the code.
+		await clickButton("Sign in with a password");
+		expect(descopeMock.flowProps?.flowId).toBe("sign-up-or-in");
+		const linkNext = vi.fn();
+		await act(async () => {
+			expect(
+				(descopeMock.flowProps?.onScreenUpdate as ScreenUpdate)(
+					"Check Your Email",
+					{},
+					linkNext,
+				),
+			).toBe(true);
+		});
+		expect(container.querySelector("[data-descope-flow]")).toBeNull();
+		expect(container.textContent).toContain("can't sign in with a password");
+		expect(container.querySelector("#tedix-identity-email")).not.toBeNull();
+
+		await clickButton("Sign in with a password");
+		const update = descopeMock.flowProps?.onScreenUpdate as ScreenUpdate;
+		const emailNext = vi.fn().mockResolvedValue({ ok: true });
+		await act(async () => {
+			expect(update("Welcome Screen", {}, emailNext)).toBe(true);
+		});
+		expect(container.textContent).not.toContain("Continue with Google");
+		await submitInput("#tedix-identity-email", "reviewer@example.test");
+		expect(emailNext).toHaveBeenCalledWith(
+			DESCOPE_LOGIN_INTERACTIONS["sign-up-or-in"].email,
+			{ email: "reviewer@example.test" },
+		);
+		const passwordNext = vi.fn().mockResolvedValue({ ok: true });
+		await act(async () => {
+			expect(
+				update(DESCOPE_REVIEWER_PASSWORD_SCREEN_NAME, {}, passwordNext),
+			).toBe(true);
+		});
+		await submitInput('input[type="password"]', "reviewer-password");
+		expect(passwordNext).toHaveBeenCalledWith(expect.any(String), {
+			password: "reviewer-password",
+		});
+		expect(descopeMock.otp.signIn.email).not.toHaveBeenCalled();
+
+		// The flow ends with a Descope session, so consent starts signed in.
+		descopeMock.refresh.mockResolvedValue({
+			ok: true,
+			data: { sessionJwt: sessionJwt("reviewer") },
+		});
+		await act(async () => {
+			(descopeMock.flowProps?.onSuccess as () => void)();
+		});
+		expect(descopeMock.flowProps?.flowId).toBe(INBOUND_CONSENT_FLOW_ID);
 	});
 
 	it("hands a provider return to the running flow without signing in again", async () => {

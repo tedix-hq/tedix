@@ -40,6 +40,7 @@ import { createInboundConsentApi } from "@/lib/api";
 import { TedixBrandLogo } from "@/shared/tedix-brand";
 import { IdentityJourneyFrame } from "@/account/identity-journey";
 import { ConsentPermissionGroups } from "@/account/consent-permission-groups";
+import { InboundConsentPasswordSignIn } from "@/account/inbound-consent-password-sign-in";
 import {
 	CONSENT_STEPS,
 	ConsentOrganizationChips,
@@ -1565,10 +1566,13 @@ const CONSENT_SIGN_IN_UNKNOWN_EMAIL =
  * session cookie on the auth host; the consent flow that starts afterwards
  * finds that session, skips its sign-in, and its API calls carry it. It only
  * signs in existing users: connecting an agent needs an organization anyway.
+ * An account with a password, such as a marketplace reviewer's, can choose
+ * the password sign-in instead.
  */
 function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 	const descope = useDescope();
 	const [email, setEmail] = useState<string | null>(null);
+	const [password, setPassword] = useState(false);
 	const [context, setContext] = useState<DescopeByosContext | undefined>();
 	const sendCode = async (address: string) => {
 		const result = await descope.otp.signIn.email(address);
@@ -1577,6 +1581,17 @@ function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 		setContext({ error: CONSENT_SIGN_IN_UNKNOWN_EMAIL });
 		return false;
 	};
+	if (password) {
+		return (
+			<InboundConsentPasswordSignIn
+				onSignedIn={onSignedIn}
+				onUseEmailCode={(error) => {
+					setContext(error ? { error } : undefined);
+					setPassword(false);
+				}}
+			/>
+		);
+	}
 	if (!email) {
 		return (
 			<IdentityJourneyFrame
@@ -1592,6 +1607,16 @@ function InboundConsentSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 						if (await sendCode(address)) setEmail(address);
 					}}
 				/>
+				<Button
+					type="button"
+					variant="ghost"
+					onClick={() => {
+						setContext(undefined);
+						setPassword(true);
+					}}
+				>
+					Sign in with a password
+				</Button>
 			</IdentityJourneyFrame>
 		);
 	}
