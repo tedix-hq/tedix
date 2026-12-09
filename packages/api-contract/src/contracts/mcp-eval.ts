@@ -43,8 +43,8 @@ export const RunEvalInputSchema = z.object({
 });
 
 const EvalResultSchema = z.object({
-	jobId: z.string(),
-	status: z.enum(["pending", "running", "completed", "failed"]),
+	workflowId: z.string(),
+	status: z.enum(["pending"]),
 	message: z.string(),
 });
 
@@ -62,7 +62,7 @@ export const mcpEvalContract = oc
 				path: "/mcp-eval/run",
 				summary: "Run MCP eval",
 				description:
-					"Start an async LLM-powered evaluation of an app's MCP tool routing. Returns a jobId for polling via get_job_status.",
+					"Start an async LLM-powered evaluation of an app's MCP tool routing. Returns a workflowId; get_workflow_status reports progress and the scored result.",
 			})
 			.input(RunEvalInputSchema)
 			.output(EvalResultSchema),

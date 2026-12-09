@@ -3,14 +3,14 @@ import { findCatalogEntry } from "@tedix/api-contract/schemas/model-catalog";
 /**
  * MCP Eval Router
  *
- * Starts async LLM-powered MCP eval workflows and returns jobId for polling.
+ * Starts async LLM-powered MCP eval workflows. The workflow instance ID is the
+ * run's handle: get_workflow_status reports its state and, once complete, its
+ * scored result.
  */
 
 import { implement } from "@orpc/server";
 import { mcpEvalContract } from "@tedix/api-contract/contracts/mcp-eval";
-import { createJob } from "@tedix/db/queries/jobs";
 import { getAppBySlug } from "@tedix/db/queries/apps";
-import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -22,8 +22,6 @@ import {
 
 const mcpEvalOs = implement(mcpEvalContract).$context<BaseContext>();
 const authed = mcpEvalOs.use(withAuth).use(withFleetAuthority);
-
-const TEDIX_ADMIN_APP_SLUG = "tedix";
 
 export const mcpEvalContractRouter = mcpEvalOs.router({
 	run: authed.run
@@ -45,34 +43,18 @@ export const mcpEvalContractRouter = mcpEvalOs.router({
 				);
 			}
 
-			const adminApp = await getAppBySlug(db, TEDIX_ADMIN_APP_SLUG);
-			if (!adminApp) {
-				throw createError(
-					ErrorCodes.INTERNAL_SERVER_ERROR,
-					`Tedix admin app "${TEDIX_ADMIN_APP_SLUG}" is not provisioned`,
-				);
-			}
-			const job = await createJob(db, {
-				type: "mcp_eval",
-				appId: adminApp.id,
-				payload: toJsonRecord({ appSlug, model, customTests }),
-			});
+			if (!(await getAppBySlug(db, appSlug)))
+				throw createError(ErrorCodes.NOT_FOUND, `App "${appSlug}" not found`);
 
-			// Start workflow
-			await env.MCP_EVAL_WORKFLOW.create({
-				id: job.id,
-				params: {
-					jobId: job.id,
-					appSlug,
-					model,
-					customTests,
-				},
+			const instance = await env.MCP_EVAL_WORKFLOW.create({
+				id: crypto.randomUUID(),
+				params: { appSlug, model, customTests },
 			});
 
 			return {
-				jobId: job.id,
+				workflowId: instance.id,
 				status: "pending" as const,
-				message: `MCP eval started for ${appSlug}. Poll with get_job_status (appId: ${adminApp.id}, jobId: ${job.id})`,
+				message: `MCP eval started for ${appSlug}. Poll with get_workflow_status (workflowId: ${instance.id}); the result is its output once complete.`,
 			};
 		}),
 });

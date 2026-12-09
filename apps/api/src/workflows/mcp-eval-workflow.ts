@@ -9,7 +9,8 @@ import { configuredKernelModel } from "../rpc/routers/kernel/llm";
  * 2. Tool Discovery - List all available tools
  * 3. Test Generation - Build test suite (custom or auto-generated)
  * 4. LLM Evaluation - Run each test through its configured model and metered gateway
- * 5. Scoring - Calculate pass/fail rates and save results
+ * 5. Scoring - Calculate pass/fail rates; the result is the workflow output,
+ *    read with get_workflow_status
  */
 
 import {
@@ -22,8 +23,6 @@ import { NonRetryableError } from "cloudflare:workflows";
 import { coreDb } from "@tedix/db/core-store/scope";
 import { withCoreStoreSteps } from "./core-store-step";
 import { getAppBySlug } from "@tedix/db/queries/apps";
-import { updateJobProgress, updateJobStatus } from "@tedix/db/queries/jobs";
-import { toJsonValue } from "@tedix/db/utils/json";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 
 import { buildMcpHost, buildMcpUrl } from "../lib/mcp-client";
@@ -36,7 +35,6 @@ import { listMcpEvalTools, type McpEvalTool } from "./mcp-eval-client";
 // =============================================================================
 
 export interface McpEvalWorkflowParams {
-	jobId: string;
 	appSlug: string;
 	model: string;
 	customTests?: Array<{
@@ -147,25 +145,11 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 > {
 	async run(event: WorkflowEvent<McpEvalWorkflowParams>, step: WorkflowStep) {
 		step = withCoreStoreSteps(this.env, step);
-		const { jobId, appSlug, model, customTests } = event.payload;
+		const { appSlug, model, customTests } = event.payload;
 		const db = coreDb(this.env);
 		const overallStart = Date.now();
 
-		// Step 1: Mark job as running
-		await step.do(
-			"mark-running",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "10 seconds" },
-			async () => {
-				await updateJobStatus(db, jobId, "running");
-				await updateJobProgress(db, jobId, {
-					stage: "connecting",
-					message: "Connecting to MCP server...",
-					progress: 0,
-				});
-			},
-		);
-
-		// Step 2: Connect to MCP and list tools
+		// Step 1: Connect to MCP and list tools
 		const rawTools = await step.do(
 			"mcp-connect-and-list-tools",
 			{ retries: { limit: 2, delay: "5 seconds" } },
@@ -206,26 +190,15 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 		);
 		const tools = rawTools as McpTool[];
 
-		// Step 3: Build test suite (custom tests or tool-derived tests)
+		// Step 2: Build test suite (custom tests or tool-derived tests)
 		const rawTests = await step.do(
 			"build-test-suite",
-			async (): Promise<EvalTestCase[]> => {
-				const { suite, source } = buildMcpEvalTestSuite(tools, customTests);
-
-				await updateJobProgress(db, jobId, {
-					stage: "evaluating",
-					message: `Running ${suite.length} ${source} tests with ${model}...`,
-					progress: 10,
-					testsCompleted: 0,
-					totalTests: suite.length,
-				});
-
-				return suite;
-			},
+			async (): Promise<EvalTestCase[]> =>
+				buildMcpEvalTestSuite(tools, customTests).suite,
 		);
 		const tests = rawTests as EvalTestCase[];
 
-		// Step 4: Run each test (1 at a time for LLM).
+		// Step 3: Run each test (1 at a time for LLM).
 		// Build OpenAI tool definitions
 		const openaiTools: OpenAIToolDef[] = tools.map((t) => ({
 			name: t.name,
@@ -287,50 +260,21 @@ export class McpEvalWorkflow extends WorkflowEntrypoint<
 					}
 				},
 			);
-			const testResult = rawTestResult as EvalTestResult;
-
-			results.push(testResult);
-
-			// Update progress every test
-			await step.do(
-				`progress-${i}`,
-				{ retries: { limit: 1, delay: "1 second" }, timeout: "10 seconds" },
-				async () => {
-					await updateJobProgress(db, jobId, {
-						stage: "evaluating",
-						message: `Test ${i + 1}/${tests.length}: ${testResult.passed ? "PASS" : "FAIL"} - ${test.title}`,
-						progress: Math.round(10 + ((i + 1) / tests.length) * 80),
-						testsCompleted: i + 1,
-						totalTests: tests.length,
-					});
-				},
-			);
+			results.push(rawTestResult as EvalTestResult);
 		}
 
-		// Step 5: Score and save results
-		await step.do(
-			"save-results",
-			{ retries: { limit: 2, delay: "2 seconds" }, timeout: "30 seconds" },
-			async () => {
-				const passed = results.filter((r) => r.passed).length;
-				const failed = results.filter((r) => !r.passed).length;
-				const totalDurationMs = Date.now() - overallStart;
-				const score =
-					results.length > 0 ? Math.round((passed / results.length) * 100) : 0;
-
-				await updateJobStatus(db, jobId, "completed", {
-					result: {
-						appSlug,
-						model,
-						totalTests: results.length,
-						passed,
-						failed,
-						score,
-						durationMs: totalDurationMs,
-						tests: toJsonValue(results),
-					},
-				});
-			},
-		);
+		// Step 4: Score; get_workflow_status returns this as the run's output.
+		const passed = results.filter((r) => r.passed).length;
+		return {
+			appSlug,
+			model,
+			totalTests: results.length,
+			passed,
+			failed: results.length - passed,
+			score:
+				results.length > 0 ? Math.round((passed / results.length) * 100) : 0,
+			durationMs: Date.now() - overallStart,
+			tests: results,
+		};
 	}
 }

@@ -8,14 +8,12 @@ import type { BaseContext } from "../orpc";
 const mocks = vi.hoisted(() => ({
 	registry: vi.fn(),
 	app: vi.fn(),
-	job: vi.fn(),
 	workflow: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
 	getModelCatalogConfig: mocks.registry,
 }));
 vi.mock("@tedix/db/queries/apps", () => ({ getAppBySlug: mocks.app }));
-vi.mock("@tedix/db/queries/jobs", () => ({ createJob: mocks.job }));
 import { mcpEvalContractRouter } from "./mcp-eval";
 const context = {
 	authType: "user",
@@ -40,21 +38,22 @@ beforeEach(() => {
 	mocks.registry.mockResolvedValue(
 		modelCatalogConfig([modelCatalogEntry("azure-openai/sample-eval")]),
 	);
-	mocks.app.mockResolvedValue({ id: "admin-app" });
-	mocks.job.mockResolvedValue({ id: "job-example" });
+	mocks.app.mockResolvedValue({ id: "sample-app" });
+	mocks.workflow.mockImplementation(async ({ id }: { id: string }) => ({ id }));
 });
 describe("evaluation registry boundary", () => {
-	it("rejects unregistered refs before creating a job or dispatch", async () => {
+	it("rejects unregistered refs before dispatch", async () => {
 		await expect(
 			client.run({ appSlug: "sample", model: "azure-openai/unregistered" }),
 		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(mocks.job).not.toHaveBeenCalled();
 		expect(mocks.workflow).not.toHaveBeenCalled();
 	});
 	it("dispatches a configured custom model", async () => {
-		await expect(
-			client.run({ appSlug: "sample", model: "azure-openai/sample-eval" }),
-		).resolves.toMatchObject({ jobId: "job-example" });
+		const started = await client.run({
+			appSlug: "sample",
+			model: "azure-openai/sample-eval",
+		});
+		expect(started.workflowId).toBe(mocks.workflow.mock.calls[0]?.[0].id);
 		expect(mocks.workflow).toHaveBeenCalledWith(
 			expect.objectContaining({
 				params: expect.objectContaining({ model: "azure-openai/sample-eval" }),
