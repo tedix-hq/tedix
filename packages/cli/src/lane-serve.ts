@@ -1336,7 +1336,11 @@ export const DISPATCHER_LOG_CAP_BYTES = 4 * 1024 * 1024;
  */
 const STATE_LOG_REPEAT_MS = 60 * 60_000;
 /** The per-pass per-item events the repeat limit applies to. */
-const STATE_LOG_EVENTS = new Set(["skipped", "waiting-on-user"]);
+const STATE_LOG_EVENTS = new Set([
+	"skipped",
+	"waiting-on-user",
+	"admission-rechecked",
+]);
 
 /** Only explicit dates schedule another run. */
 function laneDeferralAt(result: LaneDeferral) {
@@ -4663,6 +4667,8 @@ export class LaneDispatcher {
 	private idleItems = new Map<string, ReturnType<typeof idleReason>>();
 	/** The reason and time of each item's last written state log. */
 	private loggedStates = new Map<string, { reason: string; at: number }>();
+	/** Last Attempt logged as admitted per item, so a re-poll logs it once. */
+	private admittedAttempts = new Map<string, string>();
 	private routedSelections = new Map<string, string>();
 	/** Executors whose slow version probe was already logged. */
 	private slowProbes = new Set<LocalExecutor>();
@@ -5065,6 +5071,17 @@ export class LaneDispatcher {
 				itemId,
 				event === "execution-held" ? "held" : idleReason(reason),
 			);
+		}
+		if (event === "admitted" && itemId) {
+			const attempt = /^Attempt (\S+?),/.exec(reason ?? "")?.[1];
+			if (attempt && this.admittedAttempts.get(itemId) === attempt) {
+				event = "admission-rechecked";
+				reason = `Attempt ${attempt}`;
+				admission = undefined;
+			} else if (attempt) {
+				if (this.admittedAttempts.size > 2048) this.admittedAttempts.clear();
+				this.admittedAttempts.set(itemId, attempt);
+			}
 		}
 		if (event === "admitted") {
 			this.passAdmissions++;
