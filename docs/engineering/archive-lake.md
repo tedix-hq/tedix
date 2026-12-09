@@ -123,11 +123,13 @@ authorized read-only connection to the EU Postgres standby with `SELECT`
 only on the `archive_lake.work_completions` view (`org_id`, `work_item_id`,
 `occurred_at` of `work.completed` events). The EU primary already has this
 view and the standby reader's grants, created by hand under Work cd0dbfa3.
-The deferred core migration `20261209093906_archive-lake-work-completions`
-creates the view only where it does not exist, so applying it with
-`{"deferredOnly": ["20261209093906_archive-lake-work-completions"]}` leaves
-the production view, its owner and its grants unchanged. In a new
-installation, apply it and then grant the reader role `SELECT` on the view. The job publishes a snapshot of completion
+The view arrives with the ordinary schema rollout: the regular core migration
+`20261209093906_archive-lake-work-completions` creates it only where it does
+not exist, so Ship's apply leaves the production view, its owner and its
+grants unchanged. The view alone grants no one access. Only the standby
+reader role and its `SELECT` grant on the view need owner approval; in a new
+installation, create that role and grant it after the rollout. The job
+publishes a snapshot of completion
 events with only organization ID, Work item ID, and timestamp. The snapshot
 key includes the Parquet digest and is recorded in the run manifest. DuckDB
 reads that exact snapshot, combines it with the frozen D1 export, and counts

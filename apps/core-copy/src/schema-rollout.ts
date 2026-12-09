@@ -527,8 +527,6 @@ export const LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION =
 	"20261201190740_learning_interaction_org_summaries";
 export const RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION =
 	"20261202094155_restore-task-and-catalog-uniques";
-export const ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION =
-	"20261209093906_archive-lake-work-completions";
 
 /**
  * Bundled migrations held out of ordinary empty-body POST /schema until the
@@ -595,12 +593,6 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: "6e56189dcea2451697709eb95811ec2ed39bc67fdfae500fd4c1e52f78454c57",
 		reason:
 			"Reconcile duplicate rows and enforce uniqueness after the Postgres cutover",
-	}),
-	[ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION]: Object.freeze({
-		name: ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
-		sha256: "e2fabd576ff737d63d187ce4321e1a696846b11b51e7119524bf6e2806f65956",
-		reason:
-			"Create the archive lake's completed-Work view where it does not exist yet",
 	}),
 });
 

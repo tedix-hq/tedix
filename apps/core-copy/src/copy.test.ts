@@ -37,7 +37,6 @@ import { backfillMemoryRecallVector } from "./memory-recall-backfill.ts";
 import {
 	ACTIVE_DDL_QUERY_PATTERN,
 	API_KEY_JSONB_GUARDS_MIGRATION,
-	ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
 	DEFERRED_BUNDLED_MIGRATIONS,
 	classifyStatement,
 	inspectSchemaRolloutLock,
@@ -274,6 +273,18 @@ describe("core-copy worker", () => {
 			expect(first.applied.some((n) => n in DEFERRED_BUNDLED_MIGRATIONS)).toBe(
 				false,
 			);
+			// The archive lake view is a regular migration: Ship applies it with
+			// regularOnly while the deferred ones stay pending.
+			expect(first.applied).toContain(
+				"20261209093906_archive-lake-work-completions",
+			);
+			expect(
+				(
+					await engine.query(
+						"SELECT to_regclass('archive_lake.work_completions') IS NOT NULL AS present",
+					)
+				).rows,
+			).toEqual([{ present: true }]);
 			// The gate computes remaining = total - alreadyApplied - applied.
 			expect(first.total - first.alreadyApplied - first.applied.length).toBe(
 				deferredNames.length,
@@ -301,6 +312,28 @@ describe("core-copy worker", () => {
 		}
 	}, 120_000);
 
+	test("regularOnly leaves a hand-made archive lake view in place and records its migration", async () => {
+		const engine = new PGlite({ extensions: { pg_trgm } });
+		try {
+			const query = pgliteQuery(engine);
+			// Production: the view was created by hand with the reader's grants.
+			await engine.exec(`
+				CREATE SCHEMA archive_lake;
+				CREATE VIEW archive_lake.work_completions AS SELECT 'hand-made'::text AS marker;
+			`);
+			const result = await applySchema(query, { regularOnly: true });
+			expect(result.applied).toContain(
+				"20261209093906_archive-lake-work-completions",
+			);
+			const view = await engine.query(
+				"SELECT * FROM archive_lake.work_completions",
+			);
+			expect(view.rows).toEqual([{ marker: "hand-made" }]);
+		} finally {
+			await engine.close();
+		}
+	}, 120_000);
+
 	test("ordinary applySchema isolates pending deferred drops unless explicitly authorized", async () => {
 		const engine = new PGlite({ extensions: { pg_trgm } });
 		try {
@@ -311,7 +344,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}, ${ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -331,7 +364,6 @@ describe("core-copy worker", () => {
 					API_KEY_JSONB_GUARDS_MIGRATION,
 					LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-					ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
@@ -462,7 +494,6 @@ describe("core-copy worker", () => {
 				API_KEY_JSONB_GUARDS_MIGRATION,
 				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
-				ARCHIVE_LAKE_WORK_COMPLETIONS_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),

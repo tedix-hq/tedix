@@ -90,5 +90,6 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261208211207_work_hand_in_sent_back",
 	"20261208225203_drop-routing-profile-feedback",
 	"20261209035603_cms-marketing-starter-slug",
+	"20261209093906_archive-lake-work-completions",
 	"20261209095450_lane4c-billing-guards",
 ];
