@@ -123,6 +123,21 @@ export function agentRunEndedMessage(
 	work: NoticeWork,
 	attempt: NoticeAttempt,
 ): AgentRunEndedMessage | null {
+	const chat = launcherTediChat(work);
+	if (!chat) return null;
+	const content = runEndedSentence(work, attempt);
+	if (!content) return null;
+	return {
+		...chat,
+		idempotencyKey: `agent-run-ended:${attempt.id}`,
+		content,
+	};
+}
+
+/** The tedi chat that started this run, or null for any other Work Item. */
+function launcherTediChat(
+	work: NoticeWork,
+): Pick<AgentRunEndedMessage, "tediId" | "conversationId"> | null {
 	const sessionKey = work.sourceSessionKey;
 	if (!sessionKey?.trim()) return null;
 	if (work.stewardType !== "tedi" || !work.stewardId) return null;
@@ -134,14 +149,50 @@ export function agentRunEndedMessage(
 	const conversationId = fromTediChat ? sessionKey : sessionKey.trim();
 	if (!fromTediChat && !conversationId.toLowerCase().startsWith("agent:"))
 		return null;
-	const content = runEndedSentence(work, attempt);
-	if (!content) return null;
+	return { tediId: work.stewardId, conversationId };
+}
+
+/**
+ * The message that wakes the launching tedi when its run asks a question,
+ * so a run that needs input reaches it live instead of waiting for a
+ * supervision round. Null for a Work Item no tedi chat started.
+ */
+export function agentRunQuestionMessage(
+	work: NoticeWork,
+	attemptId: string,
+	seq: number,
+): AgentRunEndedMessage | null {
+	const chat = launcherTediChat(work);
+	if (!chat) return null;
 	return {
-		tediId: work.stewardId,
-		conversationId,
-		idempotencyKey: `agent-run-ended:${attempt.id}`,
-		content,
+		...chat,
+		idempotencyKey: `agent-run-question:${attemptId}:${seq}`,
+		content: `[System: the agent run for "${work.title}", which you started from this chat, is waiting for an answer. Read the question with read_agent_run, ask the person if it is theirs to answer, and pass their own answer on with send_agent_run_message. Never answer for them.] Task: /work/items/${work.id}`,
 	};
+}
+
+/** Wakes the launching tedi about a question; never throws. */
+export async function notifyAgentRunQuestion(
+	context: BaseContext,
+	work: NoticeWork,
+	step: { attemptId: string; seq: number },
+	enqueue: Enqueue = enqueueTediMessage,
+): Promise<"sent" | "skipped" | "failed"> {
+	const message = agentRunQuestionMessage(work, step.attemptId, step.seq);
+	if (!message) return "skipped";
+	try {
+		const result = await enqueue(
+			buildInternalServiceBindingContext(context, work.orgId),
+			message,
+		);
+		return result.status === "failed" ? "failed" : "sent";
+	} catch (error) {
+		console.warn("[agent-run-question] could not message the chat", {
+			attemptId: step.attemptId,
+			exception: safeExceptionTopology(error),
+		});
+		return "failed";
+	}
 }
 
 /**

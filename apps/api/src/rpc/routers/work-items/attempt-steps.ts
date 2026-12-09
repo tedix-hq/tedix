@@ -137,6 +137,27 @@ export const appendAttemptStepsProcedure = runnerOs.appendAttemptSteps.handler(
 					.catch(() => {});
 				context.waitUntil?.(push);
 			}
+			const asked = input.steps.filter((step) => step.kind === "question");
+			if (
+				result.accepted > 0 &&
+				executor.type === "external_agent" &&
+				asked.length > 0
+			) {
+				// The launching tedi hears about a question as it is asked.
+				const wake = import("../../../services/agent-run-ended-notice")
+					.then(async ({ notifyAgentRunQuestion }) => {
+						const step = asked.filter((candidate) =>
+							result.acceptedSeqs.includes(candidate.seq),
+						)[0];
+						if (step)
+							await notifyAgentRunQuestion(context, workItem, {
+								attemptId: input.attemptId,
+								seq: step.seq,
+							});
+					})
+					.catch(() => {});
+				context.waitUntil?.(wake);
+			}
 			return {
 				approvalWait:
 					executor.type === "external_agent"

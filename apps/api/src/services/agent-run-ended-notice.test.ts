@@ -8,6 +8,7 @@ import type { BaseContext } from "../rpc/orpc";
 import {
 	agentRunEndedHomeMessage,
 	agentRunEndedMessage,
+	agentRunQuestionMessage,
 	notifyAgentRunEnded,
 } from "./agent-run-ended-notice";
 
@@ -258,5 +259,18 @@ describe("agent run ended notice", () => {
 		})!;
 		expect(long.content.match(/x+/)?.[0]).toHaveLength(500);
 		expect(long.content).toContain(`/work/items/${workItemId}`);
+	});
+
+	it("wakes the launching tedi once per question and only for tedi chats", async () => {
+		const { work } = await fixture();
+		const message = agentRunQuestionMessage(work, "attempt-1", 7)!;
+		expect(message).toMatchObject({
+			tediId: "tedi-1",
+			conversationId: "agent:main:chat-1",
+			idempotencyKey: "agent-run-question:attempt-1:7",
+		});
+		expect(message.content).toContain(`/work/items/${workItemId}`);
+		const other = await fixture({ sourceSessionKey: "workspace:x" });
+		expect(agentRunQuestionMessage(other.work, "attempt-1", 7)).toBeNull();
 	});
 });
