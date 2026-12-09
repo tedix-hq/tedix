@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { readdir } from "node:fs/promises";
-import { basename } from "node:path";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { LOCAL_DEMO_TOKEN } from "@tedix/auth/local-demo";
 import { OWNER_HOST_SESSION_HEADER } from "@tedix/api-contract/contracts/external-agent-identity";
 import {
@@ -11,6 +12,7 @@ import {
 	streamLocalModelReply,
 	type LocalModelProvider,
 } from "./local-model-client";
+import { askApiKeyModel, type ApiKeyProvider } from "./local-api-keys";
 import { log } from "./log";
 import { run } from "./shell";
 
@@ -25,6 +27,7 @@ const POLL_MS = 5_000;
 const HEARTBEAT_MS = 60_000;
 const CLAUDE_TIMEOUT_MS = 30 * 60_000;
 const MODEL_TIMEOUT_MS = 10 * 60_000;
+const AGENT_TIMEOUT_MS = 30 * 60_000;
 const SUMMARY_LIMIT = 10_000;
 
 export type FolderWorkspace = {
@@ -33,8 +36,20 @@ export type FolderWorkspace = {
 	appId: string;
 };
 
+type CommandSource = { label: string; command: string };
+type ApiKeySource = {
+	label: string;
+	provider: ApiKeyProvider;
+	key: string;
+	model: string;
+};
+
 export type TaskSource =
-	| { executor: "claude-code"; label: string; command: string }
+	| ({ executor: "claude-code" } & CommandSource)
+	| ({ executor: "codex" } & CommandSource)
+	| ({ executor: "opencode" } & CommandSource)
+	| ({ executor: "local-api-anthropic" } & ApiKeySource)
+	| ({ executor: "local-api-openai" } & ApiKeySource)
 	| {
 			executor: "local-model";
 			label: string;
@@ -224,7 +239,7 @@ async function runClaude(
 	item: WorkItem,
 	signal: AbortSignal,
 ): Promise<{ ok: boolean; text: string }> {
-	const prompt = `This task was posted in the Tedix workspace for this folder.\n\n${brief(item)}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
+	const prompt = folderPrompt(item);
 	const result = await run(
 		source.command,
 		[
@@ -270,6 +285,199 @@ async function runClaude(
 	};
 }
 
+function folderPrompt(item: WorkItem): string {
+	return `This task was posted in the Tedix workspace for this folder.\n\n${brief(item)}\n\nWork in this folder. When you finish, reply with the result for the person who posted the task.`;
+}
+
+/**
+ * Codex runs with this folder only: no user config (so none of the person's
+ * plugins, hooks or MCP servers), no execpolicy rules, a workspace-write
+ * sandbox and no saved session.
+ */
+async function runCodex(
+	source: Extract<TaskSource, { executor: "codex" }>,
+	folder: string,
+	item: WorkItem,
+	signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+	const scratch = await mkdtemp(join(tmpdir(), "tedix-codex-"));
+	const reply = join(scratch, "reply.txt");
+	try {
+		const result = await run(
+			source.command,
+			[
+				"exec",
+				"--cd",
+				folder,
+				"--sandbox",
+				"workspace-write",
+				"--ignore-user-config",
+				"--ignore-rules",
+				"--ephemeral",
+				"--skip-git-repo-check",
+				"--color",
+				"never",
+				"--output-last-message",
+				reply,
+				folderPrompt(item),
+			],
+			{
+				cwd: folder,
+				timeoutMs: AGENT_TIMEOUT_MS,
+				onStart: (stop) =>
+					signal.addEventListener("abort", stop, { once: true }),
+			},
+		);
+		const text = (await readFile(reply, "utf8").catch(() => "")).trim();
+		if (text) return { ok: result.ok, text };
+		return {
+			ok: false,
+			text: `Codex stopped without a result. ${result.output.trim().slice(-2_000)}`,
+		};
+	} finally {
+		await rm(scratch, { recursive: true, force: true }).catch(() => {});
+	}
+}
+
+/** JSON with comments and trailing commas, as OpenCode's config files allow. */
+function parseJsonc(text: string): unknown {
+	let out = "";
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (c === '"') {
+			let j = i + 1;
+			while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+			out += text.slice(i, j + 1);
+			i = j;
+		} else if (c === "/" && text[i + 1] === "/") {
+			while (i < text.length && text[i] !== "\n") i++;
+			out += "\n";
+		} else if (c === "/" && text[i + 1] === "*") {
+			const end = text.indexOf("*/", i + 2);
+			i = end < 0 ? text.length : end + 1;
+		} else out += c;
+	}
+	return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+}
+
+/**
+ * The person's own OpenCode config without what could reach other services:
+ * their providers, model and permissions stay, so their sign-ins still work;
+ * plugins and MCP servers (and the config folder's plugin and command files)
+ * are left out. Bash is denied and sharing is off.
+ */
+async function isolatedOpenCodeConfig(scratch: string): Promise<string> {
+	let base: Record<string, unknown> = {};
+	for (const name of ["opencode.jsonc", "opencode.json"]) {
+		try {
+			const parsed = parseJsonc(
+				await readFile(join(homedir(), ".config", "opencode", name), "utf8"),
+			);
+			if (parsed && typeof parsed === "object") {
+				base = parsed as Record<string, unknown>;
+				break;
+			}
+		} catch {
+			/* No such file, or one this reader cannot parse: run without it. */
+		}
+	}
+	for (const key of [
+		"mcp",
+		"plugin",
+		"plugins",
+		"command",
+		"commands",
+		"hooks",
+	])
+		delete base[key];
+	const file = join(scratch, "opencode.json");
+	await writeFile(file, JSON.stringify(base), { mode: 0o600 });
+	return file;
+}
+
+/**
+ * OpenCode runs on a private server (its background service carries the
+ * person's own config) with an empty config folder, so no plugins or MCP
+ * servers load. Shell commands are denied; its provider sign-ins stay.
+ */
+async function runOpenCode(
+	source: Extract<TaskSource, { executor: "opencode" }>,
+	folder: string,
+	item: WorkItem,
+	signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+	const scratch = await mkdtemp(join(tmpdir(), "tedix-opencode-"));
+	const env: Record<string, string> = {
+		XDG_CONFIG_HOME: scratch,
+		OPENCODE_CONFIG_PROJECT_DISABLE: "1",
+		OPENCODE_DISABLE_CLAUDE_CODE: "1",
+		OPENCODE_DISABLE_AUTOUPDATE: "1",
+		OPENCODE_CONFIG_CONTENT: JSON.stringify({
+			share: "disabled",
+			permissions: [{ action: "bash", resource: "**", effect: "deny" }],
+		}),
+	};
+	try {
+		env.OPENCODE_CONFIG = await isolatedOpenCodeConfig(scratch);
+		const result = await run(
+			source.command,
+			[
+				"run",
+				"--standalone",
+				"--auto",
+				...(process.env.OPENCODE_MODEL
+					? ["--model", process.env.OPENCODE_MODEL]
+					: []),
+				folderPrompt(item),
+			],
+			{
+				cwd: folder,
+				timeoutMs: AGENT_TIMEOUT_MS,
+				env,
+				onStart: (stop) =>
+					signal.addEventListener("abort", stop, { once: true }),
+			},
+		);
+		const text = result.output
+			// eslint-disable-next-line no-control-regex
+			.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
+			// Progress lines ("> build · model", "→ Read file") are not the reply.
+			.split(/\r?\n/)
+			.filter((line) => !/^\s*(>|→) /.test(line))
+			.join("\n")
+			.trim();
+		return result.ok && text
+			? { ok: true, text }
+			: {
+					ok: false,
+					text: `OpenCode stopped without a result. ${text.slice(-2_000)}`,
+				};
+	} finally {
+		await rm(scratch, { recursive: true, force: true }).catch(() => {});
+	}
+}
+
+async function runApiKey(
+	source: Extract<TaskSource, { provider: ApiKeyProvider }>,
+	folder: string,
+	item: WorkItem,
+	signal: AbortSignal,
+): Promise<{ ok: boolean; text: string }> {
+	const names = (await readdir(folder).catch(() => []))
+		.filter((name) => !name.startsWith("."))
+		.slice(0, 100);
+	const listing = names.length
+		? `Its top level holds: ${names.join(", ")}.`
+		: "It looks empty.";
+	const content = `You help with a task posted in the Tedix workspace for the folder "${basename(folder)}" on this Mac. You cannot open files. ${listing}\n\n${brief(item)}\n\nReply with the result for the person who posted the task.`;
+	const text = await askApiKeyModel(
+		source,
+		content.slice(0, 48_000),
+		AbortSignal.any([signal, AbortSignal.timeout(MODEL_TIMEOUT_MS)]),
+	);
+	return { ok: true, text };
+}
+
 async function runModel(
 	source: Extract<TaskSource, { executor: "local-model" }>,
 	folder: string,
@@ -296,6 +504,53 @@ async function runModel(
 	return { ok: true, text };
 }
 
+/** Who the owner-host Agent-Session says ran the task: one session per harness. */
+function sessionIdentity(source: TaskSource) {
+	switch (source.executor) {
+		case "claude-code":
+			return {
+				harness: "claude-code",
+				harnessVersion: "local",
+				modelProvider: "anthropic",
+				modelId: "claude-code-subscription",
+				modelVersion: "subscription",
+			};
+		case "codex":
+			return {
+				harness: "codex",
+				harnessVersion: "local",
+				modelProvider: "openai",
+				modelId: "codex-subscription",
+				modelVersion: "subscription",
+			};
+		case "opencode":
+			return {
+				harness: "opencode",
+				harnessVersion: "local",
+				modelProvider: "opencode",
+				modelId: "opencode-configured",
+				modelVersion: "local",
+			};
+		case "local-api-anthropic":
+		case "local-api-openai":
+			return {
+				harness: source.executor,
+				harnessVersion: "local",
+				modelProvider: source.provider,
+				modelId: source.model.slice(0, 200),
+				modelVersion: "api-key",
+			};
+		case "local-model":
+			return {
+				harness: "local-model",
+				harnessVersion: "local",
+				modelProvider: source.provider,
+				modelId: source.model.slice(0, 200),
+				modelVersion: "local",
+			};
+	}
+}
+
 /**
  * Runs the folder's accepted tasks assigned to an agent on this Mac until
  * `signal` aborts. Each task runs under an Attempt opened for an owner-host
@@ -317,21 +572,7 @@ export function runFolderTasks(
 		if (known) return known;
 		const { session } = await call<{ session: { id: string } }>(
 			"externalAgentIdentity/openOwnerHostSession",
-			source.executor === "claude-code"
-				? {
-						harness: "claude-code",
-						harnessVersion: "local",
-						modelProvider: "anthropic",
-						modelId: "claude-code-subscription",
-						modelVersion: "subscription",
-					}
-				: {
-						harness: "local-model",
-						harnessVersion: "local",
-						modelProvider: source.provider,
-						modelId: source.model.slice(0, 200),
-						modelVersion: "local",
-					},
+			sessionIdentity(source),
 		);
 		sessions.set(source.executor, session.id);
 		return session.id;
@@ -357,7 +598,13 @@ export function runFolderTasks(
 			outcome =
 				source.executor === "claude-code"
 					? await runClaude(source, folder, item, signal)
-					: await runModel(source, folder, item, signal);
+					: source.executor === "codex"
+						? await runCodex(source, folder, item, signal)
+						: source.executor === "opencode"
+							? await runOpenCode(source, folder, item, signal)
+							: source.executor === "local-model"
+								? await runModel(source, folder, item, signal)
+								: await runApiKey(source, folder, item, signal);
 		} catch (error) {
 			outcome = {
 				ok: false,

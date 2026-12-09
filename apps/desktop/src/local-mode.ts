@@ -25,6 +25,7 @@ import {
 	signInToCloudflare,
 	startBundledLocal,
 } from "./local-service";
+import { findApiKeySources } from "./local-api-keys";
 import {
 	folderWorkspacePath,
 	openFolderWorkspace,
@@ -119,7 +120,7 @@ async function showHome() {
 	const owner = window;
 	const folder = settings().localFolder;
 	const render = (message: string) =>
-		showPage(`<main><h1>Tedix on this Mac</h1><p>Choose a folder or repository to work on, with no Tedix account. Post tasks in its workspace, and agents on this Mac do them: Claude Code with your own Claude sign-in, or an AI model running in Ollama, LM Studio or another OpenAI-compatible server. The workspace and its tasks stay on this Mac. A sample workspace is included to look around.</p>
+		showPage(`<main><h1>Tedix on this Mac</h1><p>Choose a folder or repository to work on, with no Tedix account. Post tasks in its workspace, and agents on this Mac do them: Claude Code, Codex or OpenCode with your own sign-ins, an Anthropic or OpenAI API key already on this Mac, or an AI model running in Ollama, LM Studio or another OpenAI-compatible server. The workspace and its tasks stay on this Mac. A sample workspace is included to look around.</p>
 		<p>${folder ? `Folder: <strong>${escape(folder)}</strong>` : "No folder chosen yet."}</p>
 		<p role="status">${escape(message)}</p>
 		<div class="actions">${folder ? action("start", `Open ${escape(basename(folder) || folder)}`, true) : ""}${action("folder", folder ? "Choose another folder" : "Choose a folder", !folder)}${action("models", "Chat on this Mac")}${action("cloudflare", "Connect Cloudflare")}${action("back", "Back to setup")}</div></main>`);
@@ -130,7 +131,7 @@ async function showHome() {
 	render(
 		sources.length
 			? `Tasks can run with ${sources.map(({ label }) => label).join(" or ")}.`
-			: "No agent found yet. Install Claude Code and sign in, or start Ollama, LM Studio or another OpenAI-compatible server with a chat model.",
+			: "No agent found yet. Install Claude Code, Codex or OpenCode and sign in, set an API key, or start Ollama, LM Studio or another OpenAI-compatible server with a chat model.",
 	);
 }
 
@@ -242,6 +243,21 @@ async function taskSources(): Promise<TaskSource[]> {
 			label: "Claude Code on this Mac",
 			command,
 		});
+	const codex = harnessTarget("codex").command;
+	if (codex)
+		sources.push({
+			executor: "codex",
+			label: "Codex on this Mac",
+			command: codex,
+		});
+	const opencode = harnessTarget("opencode").command;
+	if (opencode)
+		sources.push({
+			executor: "opencode",
+			label: "OpenCode on this Mac",
+			command: opencode,
+		});
+	sources.push(...(await findApiKeySources()));
 	const server = await findModelServer();
 	const model = server?.ids[0];
 	if (server && model)
