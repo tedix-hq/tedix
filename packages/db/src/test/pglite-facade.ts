@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { pg_trgm } from "@electric-sql/pglite/contrib/pg_trgm";
 import { getPostgresRelations } from "../schema-pg/relations";
-import { drizzle } from "drizzle-orm/pglite";
+import { drizzle, pgliteRawTextParsers } from "drizzle-orm/pglite";
 import { adaptPostgresClient } from "../core-store/postgres";
 
 /** In-memory only: no connection strings, filesystem database or production bindings. */
@@ -16,7 +16,7 @@ export async function createPGliteFacade() {
 					const result = await transaction.query(
 						statement.sql,
 						statement.params,
-						{ rowMode: "array" },
+						{ rowMode: "array", parsers: pgliteRawTextParsers },
 					);
 					results.push({
 						rows: result.rows as unknown[][],

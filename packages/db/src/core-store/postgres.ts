@@ -172,6 +172,9 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 		// A parser, not a custom type: a custom serializer makes postgres.js
 		// describe every statement first.
 		batchSql.options.parsers[20] = Number;
+		// Give Drizzle the same raw text as the single-statement pg path.
+		for (const oid of RAW_TEXT_TYPES)
+			batchSql.options.parsers[oid] = (value: string) => value;
 		return batchSql;
 	};
 	const run: RunAtomicBatch = async (statements) => {
