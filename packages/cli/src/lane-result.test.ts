@@ -378,6 +378,11 @@ describe("structured lane results", () => {
 				`TEDIX_LANE_RESULT ${JSON.stringify({ ...base, outcome: "completed", repositoryProof })}`,
 			),
 		).toMatchObject({ repositoryProof });
+		expect(
+			parseLaneResult(
+				`TEDIX_LANE_RESULT ${JSON.stringify({ ...base, outcome: "completed", repositoryProof: { ...repositoryProof, runId: "123" } })}`,
+			),
+		).toMatchObject({ repositoryProof });
 		for (const bad of [
 			{ ...repositoryProof, repository: "other" },
 			{ ...repositoryProof, commitSha: "abc123" },

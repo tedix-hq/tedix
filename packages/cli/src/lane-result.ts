@@ -29,7 +29,7 @@ const repositoryProof = {
 				.regex(/^[\w.-]+\/[\w.-]+$/)
 				.max(300),
 			commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-			runId: z.number().int().positive(),
+			runId: z.coerce.number().int().positive(),
 			workflowName: z.string().min(1).max(300),
 		})
 		.optional(),
@@ -134,7 +134,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		// Retain older receipts so one missing approval cannot stop the whole dispatcher.
 		ciApprovalId: z.uuid().optional(),
 		commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-		runId: z.number().int().positive(),
+		runId: z.coerce.number().int().positive(),
 		workflowName: z.string().min(1).max(300),
 		minimumCommit: z.string().regex(/^[a-f0-9]{7,40}$/),
 		rootCause: z.string().min(10).max(1000),
