@@ -15,8 +15,8 @@
 		"build": "tsc -p tsconfig.build.json"
 	},
 	"dependencies": {
-		"@modelcontextprotocol/client": "2.4.0",
-		"@modelcontextprotocol/server": "2.4.0",
+		"@modelcontextprotocol/client": "2.5.0",
+		"@modelcontextprotocol/server": "2.5.0",
 		"@modelcontextprotocol/server-memory": "2.2.3"
 	},
 	"devDependencies": {

@@ -94,7 +94,7 @@ is needed by the extracted modules.
 
 The private alpha uses the
 [MCP reference memory server](https://github.com/modelcontextprotocol/servers/tree/main/src/memory)
-at version 2.2.1. Copy `memory-review-server.mjs` into `examples/` in the
+at version 2.2.3. Copy `memory-review-server.mjs` into `examples/` in the
 independent directory above, install its manifest dependencies, and build.
 Use Node 24 or later to launch it as a private stdio MCP server:
 
