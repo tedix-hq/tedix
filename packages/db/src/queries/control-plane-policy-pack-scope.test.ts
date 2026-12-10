@@ -165,7 +165,6 @@ describe("policy pack slug resolution", () => {
 				slug: "revenue-ops",
 			}),
 		).toBeNull();
-		// Proof the row is genuinely there and reachable by its owner.
 		expect(
 			await getPolicyPackBySlugForOrganization(db, "org-1", {
 				scope: "organization",

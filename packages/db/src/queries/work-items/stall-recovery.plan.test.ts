@@ -440,7 +440,6 @@ describe.each([
 		);
 		// One more statement per 10 scopes for the history outside Work.
 		expect(statements.filter(isHistory)).toHaveLength(3);
-		// No extra columns leak to callers.
 		expect(Object.keys(scopes[0]!)).not.toContain("workEnd");
 	});
 

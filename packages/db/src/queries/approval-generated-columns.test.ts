@@ -142,7 +142,6 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			},
 		]);
 
-		// Apply the approval fields + partial indexes migration (and any later migrations).
 		for (const migration of migrations.slice(splitIndex)) {
 			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 		}

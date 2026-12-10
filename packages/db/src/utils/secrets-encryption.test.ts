@@ -50,7 +50,6 @@ describe("rotation window", () => {
 		const next = generateMasterKey();
 		const stored = await encryptSecret(previous, ORG, "hunter2");
 
-		// The window: new key first, old key still accepted.
 		expect(await decryptSecret(`${next},${previous}`, ORG, stored)).toBe(
 			"hunter2",
 		);

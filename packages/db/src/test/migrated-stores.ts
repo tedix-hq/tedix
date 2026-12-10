@@ -20,7 +20,7 @@ export async function createMigratedStore(
 	if (store === "d1") {
 		const sqlite = createMigratedSqlite();
 		return {
-			db: createDbClient(createD1Facade(sqlite, { maxBoundParams: 100 })),
+			db: createDbClient(createD1Facade(sqlite)),
 			close: () => {
 				if (sqlite.isOpen) sqlite.close();
 			},

@@ -446,7 +446,6 @@ describe("workspace object outputs", () => {
 		}))!;
 		expect(pinned.pinnedAt).toBe("2026-08-15T00:00:00.000Z");
 		expect(pinned.folderPath).toBeNull();
-		// The older-but-pinned file now leads.
 		expect(await ids()).toEqual(["out-1", "out-2"]);
 		const unpinned = (await executeOutputQuery(t.db, scope, {
 			op: "update",
@@ -499,7 +498,6 @@ describe("workspace object outputs", () => {
 			"reports/monthly",
 		]);
 
-		// Renaming the parent carries the nested file along.
 		expect(
 			await executeOutputQuery(t.db, scope, {
 				op: "renameFolder",

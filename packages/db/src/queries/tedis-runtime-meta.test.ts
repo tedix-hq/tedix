@@ -153,7 +153,6 @@ describe("listCallableTedisBySlugs", () => {
 				.map((row) => row.slug)
 				.sort();
 
-		// The owner, by canonical user id or by sign-in subject.
 		expect(await callable("user-owner")).toEqual(["mine", "shared"]);
 		expect(await callable("subject-owner")).toEqual(["mine", "shared"]);
 		// Another member, a deactivated owner, a stranger and a caller that is

@@ -61,7 +61,6 @@ function metadataOf(sqlite: DatabaseSync, id: string) {
 describe("installFromCatalog", () => {
 	it("links the proxy to its base app by id and slug", async () => {
 		const { db, sqlite } = realDb();
-		// The ORM insert applies the schema's runtime defaults.
 		const catalogApp: typeof appCatalog.$inferInsert = {
 			id: "catalog-mail",
 			name: "Sample Mail",

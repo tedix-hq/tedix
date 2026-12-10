@@ -1703,7 +1703,6 @@ describe("Work review on hand-in", () => {
 			reviewWorkItemId: expect.any(String),
 			reviewDueAt: new Date(Date.parse(at) + 86_400_000).toISOString(),
 		});
-		// The pending-check sweep leaves a check the Work asked for.
 		expect(
 			await completeWorkWaitingOnUnrequiredChecks(db, {
 				orgId: "org",

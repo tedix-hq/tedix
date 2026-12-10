@@ -26,7 +26,6 @@ const EXPLICIT_TRANSACTION_CONTROL =
 /** D1's ceiling on a LIKE/GLOB pattern, in bytes (SQLite's own is 50,000). */
 export const D1_MAX_LIKE_PATTERN_BYTES = 50;
 
-/** A LIKE/GLOB operand: a `?` placeholder or a single-quoted literal. */
 const LIKE_OPERAND = /\b(?:like|glob)\s+(\?|'(?:[^']|'')*')/gi;
 
 const utf8 = new TextEncoder();
@@ -42,7 +41,7 @@ function likePatterns(query: string): {
 	const boundOrdinals: number[] = [];
 	const oversizedLiterals: string[] = [];
 	for (const match of query.matchAll(LIKE_OPERAND)) {
-		const operand = match[1] ?? "";
+		const operand = match[1]!;
 		const operandStart = match.index + match[0].length - operand.length;
 		if (operand === "?") {
 			let ordinal = 0;
@@ -110,8 +109,8 @@ export function createD1Facade(
 				);
 			}
 			if (validatedProjections.size >= 128) {
-				const oldest = validatedProjections.values().next().value;
-				if (oldest !== undefined) validatedProjections.delete(oldest);
+				const oldest = validatedProjections.values().next().value!;
+				validatedProjections.delete(oldest);
 			}
 			validatedProjections.add(query);
 		}

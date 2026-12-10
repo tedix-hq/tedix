@@ -71,7 +71,6 @@ describe("resolveCapability — organization model routes", () => {
 		expect(resolved?.revisionId).toBe(pack.id);
 		expect(resolved?.version).toBe(1);
 
-		// The organization publishes a new override — the run's pin holds.
 		const next = await publish(db, pack.id, {
 			modelRoutes: { ...ROUTES_V1.modelRoutes, platformFallback: true },
 		});

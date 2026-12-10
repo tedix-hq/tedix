@@ -198,7 +198,6 @@ for (const store of ["d1", "postgres"] as const) {
 					revisionId: "rev-1",
 				}),
 			).toBeUndefined();
-			// The hash is readable on its own, and only inside the organization.
 			expect(
 				await getOsGadgetCodeHash(db, {
 					organizationId: "org-1",

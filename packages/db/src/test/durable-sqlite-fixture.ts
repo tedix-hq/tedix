@@ -1,21 +1,3 @@
-/**
- * Durable Object SQLite test double.
- *
- * Wraps a `node:sqlite` database in the `DurableObjectStorage` surface
- * `drizzle-orm/durable-sqlite` actually touches: `storage.sql.exec` returning
- * a `SqlStorageCursor`, and `storage.transactionSync` wrapping the callback
- * in BEGIN/COMMIT/ROLLBACK. Rows are materialized eagerly; for a test double
- * that is exact, not lazy.
- *
- * It deliberately does not emulate input gating or output gates: DO SQLite
- * executes synchronously on the isolate's single thread, and the real
- * transaction primitive is what `transactionSync` supplies. What this double
- * proves is that the tenant-store query leaves issue the same statements and
- * make the same read/write decisions against a DO-shaped client as the D1
- * variants do against `createD1Facade` — the parity the sibling `.test.ts`
- * files assert.
- */
-
 import type { SyncSqliteDatabase } from "./d1-facade";
 
 /** Structural slice of `SqlStorageCursor` the fixture produces. */

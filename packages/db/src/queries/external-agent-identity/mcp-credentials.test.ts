@@ -194,7 +194,6 @@ describe("listReapableExternalAgentMcpCredentials", () => {
 			limit: 10,
 		});
 
-		// The smaller server comes first; within srv-a the failed row is last.
 		expect(reapable.map((r) => r.clientRecordId)).toEqual([
 			"expired-new",
 			"revoked-unfinished",

@@ -133,7 +133,17 @@ describe("duplicate detection", () => {
 	});
 });
 
-describe("the facade enforces this on every query a test runs", () => {
+describe("D1 batch guards", () => {
+	it("rejects explicit transactions with D1 error 7500", () => {
+		const sqlite = new DatabaseSync(":memory:");
+		try {
+			const d1 = createD1Facade(sqlite);
+			expect(() => d1.prepare("BEGIN")).toThrow(/code: 7500/);
+		} finally {
+			sqlite.close();
+		}
+	});
+
 	it("rejects a colliding select before it can return wrong rows", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		sqlite.exec(schemaDdl(organizations, organizationMembers));
@@ -212,7 +222,6 @@ describe("prefixedColumns", () => {
 
 		const [row] = await joined(db);
 
-		// The fields that would decode from the other table without the prefix.
 		expect(row?.account.status).toBe("trial");
 		expect(row?.plan.status).toBe("active");
 		expect(row?.account.organizationId).toBe("org-1");

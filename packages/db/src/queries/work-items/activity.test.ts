@@ -82,9 +82,6 @@ describe("listWorkActivity", () => {
 			orgId: "org",
 			workItemId: "sweep",
 		});
-		// The whole point: a per-item audit trail must contain only that item.
-		// Before this filter existed the caller got the org-wide feed and could
-		// not tell the difference.
 		expect(events.map((e) => e.id)).toEqual(["e2", "e1"]);
 		expect(events.every((e) => e.workItemId === "sweep")).toBe(true);
 	});
