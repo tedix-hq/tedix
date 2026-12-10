@@ -527,3 +527,42 @@ describe("changes waiting for review", () => {
 		expect(container.textContent).not.toContain("voids stale drafts");
 	});
 });
+
+describe("tool details", () => {
+	it("expands a row to show input fields, and says so when never synced", () => {
+		const container = renderTools(
+			pageResponse(
+				[
+					makeTool({
+						inputSchema: {
+							type: "object",
+							properties: {
+								email: { type: "string", description: "Customer email" },
+							},
+							required: ["email"],
+						},
+					}),
+					makeTool({ id: "row-2", title: "Ping", toolId: "ping" }),
+				],
+				{ total: 2 },
+			),
+		);
+		const toggle = toolsSection(container).querySelector<HTMLButtonElement>(
+			"button[aria-expanded]",
+		);
+		expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+		act(() => toggle?.click());
+		expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+		const text = sectionText(container);
+		expect(text).toContain("email");
+		expect(text).toContain("string, required — Customer email");
+		expect(text).toContain("Never synced");
+		const buttons = toolsSection(container).querySelectorAll<HTMLButtonElement>(
+			"button[aria-expanded]",
+		);
+		act(() => buttons[1]?.click());
+		expect(sectionText(container)).toContain(
+			"This tool takes no input fields.",
+		);
+	});
+});

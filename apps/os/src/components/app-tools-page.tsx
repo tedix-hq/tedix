@@ -17,7 +17,7 @@
  * an inventory screen into an oversized response or an incomplete local search.
  */
 
-import { useDeferredValue, useState } from "react";
+import { Fragment, useDeferredValue, useId, useState } from "react";
 import {
 	useMutation,
 	useQueryClient,
@@ -26,7 +26,7 @@ import {
 } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { CAPABILITY_SCOPE_METADATA } from "@tedix/mcp-shared/auth/scopes";
-import { Plugs, Wrench } from "@phosphor-icons/react";
+import { CaretDown, CaretRight, Plugs, Wrench } from "@phosphor-icons/react";
 import { toast } from "@/components/kumo/toast";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -45,6 +45,7 @@ import {
 	AppTabLoading,
 } from "./app-detail-tab-shared";
 import { osApi } from "@/lib/api";
+import { relativeTime } from "@/lib/time";
 import {
 	APPS_MANAGE_DENIED_REASON,
 	useCanManageApps,
@@ -224,6 +225,62 @@ function ToolSafetyBadges({ tool }: { tool: ToolRowData }) {
 	);
 }
 
+/** Fields listed per tool before the rest are summarised; schemas can be huge. */
+const MAX_DETAIL_FIELDS = 50;
+
+/** "Schema synced 3 hours ago" or "Never synced". */
+export function schemaFreshness(syncedAt: string | null | undefined): string {
+	if (!syncedAt) return "Never synced";
+	const ago = relativeTime(syncedAt);
+	return ago ? `Schema synced ${ago}` : "Never synced";
+}
+
+function ToolDetail({ tool, id }: { tool: ToolRowData; id: string }) {
+	const fields = [...inputFields(tool.inputSchema as ReviewInputSchema)];
+	const shown = fields.slice(0, MAX_DETAIL_FIELDS);
+	const hasOutput = tool.outputSchema != null;
+	return (
+		<TableRow>
+			<TableCell colSpan={2} className="whitespace-normal bg-kumo-recessed">
+				<div id={id} role="region" aria-label={`${tool.title} details`}>
+					<Text as="p" role="label" weight="medium" className="mb-1 mt-0">
+						Input fields
+					</Text>
+					{fields.length === 0 ? (
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							This tool takes no input fields.
+						</Text>
+					) : (
+						<ul className="m-0 list-none space-y-1 p-0">
+							{shown.map(([name, { field, required }]) => (
+								<li key={name} className="break-words">
+									<code>{name}</code>
+									{": "}
+									{describeInputField(field, required)}
+								</li>
+							))}
+							{fields.length > shown.length && (
+								<li>and {fields.length - shown.length} more fields</li>
+							)}
+						</ul>
+					)}
+					<Text as="p" role="label" tone="secondary" className="mb-0 mt-2">
+						{hasOutput ? "Has an output schema." : "No output schema."}
+					</Text>
+					<Text as="p" role="label" tone="secondary" className="mb-0 mt-1">
+						Schema source:{" "}
+						{tool.schemaSource
+							? `${tool.schemaSource}${tool.schemaSourceRef ? ` (${tool.schemaSourceRef})` : ""}`
+							: "not recorded"}
+						{" · "}
+						{schemaFreshness(tool.schemaSyncedAt)}
+					</Text>
+				</div>
+			</TableCell>
+		</TableRow>
+	);
+}
+
 function ToolRow({
 	tool,
 	appId,
@@ -236,6 +293,8 @@ function ToolRow({
 	listKey: QueryKey;
 }) {
 	const queryClient = useQueryClient();
+	const [expanded, setExpanded] = useState(false);
+	const detailId = useId();
 	const isEnabled = tool.enabled !== false;
 	const toggleMutation = useMutation({
 		mutationFn: (checked: boolean) =>
@@ -276,67 +335,83 @@ function ToolRow({
 		},
 	});
 
+	const Caret = expanded ? CaretDown : CaretRight;
 	return (
-		<TableRow>
-			<TableCell className="whitespace-normal">
-				<div className="flex min-w-0 items-center gap-3">
-					<div className="min-w-0 flex-1">
-						<div className="flex min-w-0 flex-wrap items-center gap-2">
-							<Text
-								as="span"
-								role="body"
-								weight="medium"
-								className="min-w-0 max-w-full truncate"
-							>
-								{tool.title}
-							</Text>
-							{tool.toolTypeId && (
-								<Badge variant="outline" className="max-w-full truncate">
-									{tool.toolTypeId}
-								</Badge>
-							)}
-							{tool.visibility === "private" && (
-								<Badge variant="secondary">Private</Badge>
-							)}
-							{tool.widgetRoute && <Badge variant="outline">Widget</Badge>}
-							{(tool.requiredScopes ?? []).map((scope) => (
-								<Badge
-									key={scope}
-									title={scopeHint(scope)}
-									variant={scope === "platform:admin" ? "secondary" : "outline"}
+		<Fragment>
+			<TableRow>
+				<TableCell className="whitespace-normal">
+					<div className="flex min-w-0 items-center gap-3">
+						<div className="min-w-0 flex-1">
+							<div className="flex min-w-0 flex-wrap items-center gap-2">
+								<button
+									type="button"
+									className="inline-flex shrink-0 cursor-pointer items-center border-0 bg-transparent p-0"
+									aria-expanded={expanded}
+									aria-controls={expanded ? detailId : undefined}
+									aria-label={`${expanded ? "Hide" : "Show"} details for ${tool.title}`}
+									onClick={() => setExpanded((open) => !open)}
 								>
-									{scope}
-								</Badge>
-							))}
-							{tool.requiredScopes?.length === 0 && (
-								<Badge variant="outline">No scope required</Badge>
+									<Caret size={14} aria-hidden="true" />
+								</button>
+								<Text
+									as="span"
+									role="body"
+									weight="medium"
+									className="min-w-0 max-w-full truncate"
+								>
+									{tool.title}
+								</Text>
+								{tool.toolTypeId && (
+									<Badge variant="outline" className="max-w-full truncate">
+										{tool.toolTypeId}
+									</Badge>
+								)}
+								{tool.visibility === "private" && (
+									<Badge variant="secondary">Private</Badge>
+								)}
+								{tool.widgetRoute && <Badge variant="outline">Widget</Badge>}
+								{(tool.requiredScopes ?? []).map((scope) => (
+									<Badge
+										key={scope}
+										title={scopeHint(scope)}
+										variant={
+											scope === "platform:admin" ? "secondary" : "outline"
+										}
+									>
+										{scope}
+									</Badge>
+								))}
+								{tool.requiredScopes?.length === 0 && (
+									<Badge variant="outline">No scope required</Badge>
+								)}
+							</div>
+							{tool.description && (
+								<Text
+									as="p"
+									role="label"
+									tone="secondary"
+									className="mt-0.5 mb-0 line-clamp-1"
+								>
+									{tool.description}
+								</Text>
 							)}
 							<ToolSafetyBadges tool={tool} />
 						</div>
-						{tool.description && (
-							<Text
-								as="p"
-								role="label"
-								tone="secondary"
-								className="mt-0.5 mb-0 line-clamp-1"
-							>
-								{tool.description}
-							</Text>
-						)}
 					</div>
-				</div>
-			</TableCell>
-			<TableCell className="w-16 text-right">
-				<Switch
-					className="shrink-0"
-					aria-label={`${isEnabled ? "Disable" : "Enable"} ${tool.title}`}
-					checked={isEnabled}
-					onCheckedChange={(checked) => toggleMutation.mutate(checked)}
-					disabled={!canManage || toggleMutation.isPending}
-					title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
-				/>
-			</TableCell>
-		</TableRow>
+				</TableCell>
+				<TableCell className="w-16 text-right">
+					<Switch
+						className="shrink-0"
+						aria-label={`${isEnabled ? "Disable" : "Enable"} ${tool.title}`}
+						checked={isEnabled}
+						onCheckedChange={(checked) => toggleMutation.mutate(checked)}
+						disabled={!canManage || toggleMutation.isPending}
+						title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+					/>
+				</TableCell>
+			</TableRow>
+			{expanded && <ToolDetail tool={tool} id={detailId} />}
+		</Fragment>
 	);
 }
 
