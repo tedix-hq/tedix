@@ -1274,6 +1274,32 @@ describe("progressive disclosure (namespace filter, description budget, schema p
 			expect(skill).not.toHaveProperty("unresolvedTools");
 		});
 
+		it("walks namespaces and reads a tool by path", async () => {
+			const tools = buildCatalogProvider(ctx(), undefined).tools as Record<
+				string,
+				{ execute: (input: unknown) => Promise<unknown> }
+			>;
+			const root = (await tools.ls!.execute(undefined)) as {
+				entries: Array<{ name: string; kind: string; tools?: number }>;
+			};
+			expect(root.entries.find((e) => e.name === "work")).toMatchObject({
+				kind: "namespace",
+				tools: 2,
+			});
+			const work = (await tools.ls!.execute("/work")) as {
+				entries: Array<{ path: string; kind: string }>;
+			};
+			expect(work.entries.map((e) => e.path)).toContain("work/list_work_items");
+			const read = (await tools.read!.execute("work/list_work_items")) as {
+				callable: string;
+			};
+			expect(read.callable).toBe("work.list_work_items");
+			await expect(tools.read!.execute("work")).rejects.toThrow(/discover\.ls/);
+			await expect(tools.ls!.execute("nope")).rejects.toThrow(
+				/Unknown namespace/,
+			);
+		});
+
 		it("reports tools that no skill names", async () => {
 			const tools = buildCatalogProvider(ctx(), undefined).tools as Record<
 				string,

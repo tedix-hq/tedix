@@ -954,7 +954,7 @@ export function buildCatalogProvider(
 					organizationNames.get(id),
 				);
 
-	return {
+	const discoverSurface = {
 		name: "discover",
 		tools: {
 			search: {
@@ -1511,6 +1511,10 @@ export function buildCatalogProvider(
 			"  /** Fetch ONE tool's input definition (parameters, full description, annotations, schemaFreshness) by exact callable. Output schemas require includeOutputSchema: true. The cheap second step after a compact search — prefer this over includeParameters on a broad search. format: 'ts' returns a TypeScript declaration (interface Input, type Output) instead. Throws a current-catalog recovery diagnostic for an unknown callable. */",
 			"  function describe(input: string | { callable: string; organization?: string; includeOutputSchema?: boolean; format?: 'json' }): Promise<{ callable: string; namespace: string; tool: string; name: string; displayName: string; description: string; resultEnvelopeKeys?: string[]; resultType: string; outputSchemaProvenance?: 'inferred' | 'declared'; parameters?: Record<string, unknown>; outputSchema?: Record<string, unknown>; annotations?: { destructiveHint?: boolean; readOnlyHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean }; native?: { name: string; toolRowId: string; endpoint: string; eligible: boolean; authorized: boolean; schemaFreshness: { source: string | null; sourceRef: string | null; sourceHash: string | null; syncedAt: string | null } }; schemaFreshness?: { dialect?: string; source?: string; sourceRef?: string; sourceHash?: string; syncedAt?: string; toolUpdatedAt?: string } }>;",
 			"  function describe(input: { callable: string; organization?: string; format: 'ts' }): Promise<{ callable: string; format: 'ts'; declaration: string; authorized: boolean; missingScopes?: string[] }>;",
+			'  /** List the catalog like directories: ls() lists namespaces, ls("ns") lists that namespace\'s tools. */',
+			"  function ls(input?: string | { path?: string; limit?: number; offset?: number }): Promise<{ path: string; total: number; entries: Array<{ name: string; kind: 'namespace' | 'tool'; path: string; tools?: number; callable?: string; description?: string }> }>;",
+			'  /** Read one tool by path, e.g. read("work/list_work_items"). Same result as describe; accepts includeOutputSchema and format. */',
+			"  function read(input: string | { path: string; includeOutputSchema?: boolean; format?: 'json' | 'ts' }): Promise<unknown>;",
 			"  /** List namespace names and counts. countsOnly takes precedence over detail options. */",
 			"  function list_namespaces(input: { countsOnly: true }): Promise<Record<string, number>>;",
 			'  function list_namespaces(input?: { includeTools?: boolean; includeSkillCoverage?: boolean }): Promise<Record<string, { tools: number; toolNames?: string[]; quarantinedTools?: string[]; skillCoverage?: { coveredTools: number; uncoveredTools: string[] }; governance: { owner: string; class: "discovery" | "host" | "platform" | "tenant_app" | "virtual_tedi"; aliases: readonly string[]; requiredScopes: readonly string[]; visibility: "internal" | "tenant"; freshness: "build" | "request" | "d1_config"; collisionPolicy: "reserved_wins" | "reject_duplicate" } }>>;',
@@ -1519,4 +1523,100 @@ export function buildCatalogProvider(
 			"}",
 		].join("\n"),
 	};
+	// Filesystem-style views over the same per-request catalog: ls walks
+	// namespaces then tools, read returns one tool's definition by path.
+	const firstLine = (text: string): string => {
+		const line = text.split("\n")[0]?.trim() ?? "";
+		return line.length > 160 ? `${line.slice(0, 157)}...` : line;
+	};
+	const lsTool = {
+		description:
+			'List the catalog like directories. discover.ls() or discover.ls("/") lists namespaces with tool counts; discover.ls("work") (or "/work") lists that namespace\'s tools with one-line descriptions. Returns { path, entries: [{ name, kind: "namespace" | "tool", path, tools?, description?, authorized? }] }. Optional { path, limit, offset }.',
+		execute: async (input: unknown) => {
+			const record = recordFrom(input);
+			const raw =
+				typeof input === "string"
+					? input
+					: typeof record?.path === "string"
+						? record.path
+						: "";
+			const path = raw.replace(/^\/+|\/+$/g, "");
+			const limit =
+				typeof record?.limit === "number" && record.limit > 0
+					? Math.min(Math.floor(record.limit), 500)
+					: 200;
+			const offset =
+				typeof record?.offset === "number" && record.offset > 0
+					? Math.floor(record.offset)
+					: 0;
+			if (!path) {
+				const all = namespaces.map((ns) => ({
+					name: ns,
+					kind: "namespace" as const,
+					path: ns,
+					tools: Object.keys(catalog[ns] ?? {}).length,
+				}));
+				return {
+					path: "",
+					entries: all.slice(offset, offset + limit),
+					total: all.length,
+				};
+			}
+			if (path.includes("/")) {
+				throw new Error(
+					`discover.ls takes a namespace path like "work", received ${JSON.stringify(raw)}. Use discover.read("namespace/tool") for one tool.`,
+				);
+			}
+			const tools = catalog[path];
+			if (!tools) {
+				throw new Error(
+					`Unknown namespace ${JSON.stringify(path)}. Nearest namespaces: ${
+						nearestCatalogNamespaces(path, catalog)
+							.map((entry) => entry.namespace)
+							.join(", ") || "none"
+					}. discover.ls() lists all namespaces.`,
+				);
+			}
+			const all = Object.entries(tools).map(([name, entry]) => ({
+				name,
+				kind: "tool" as const,
+				path: `${path}/${name}`,
+				callable: entry.callable,
+				description: firstLine(String(entry.description ?? "")),
+			}));
+			return {
+				path,
+				entries: all.slice(offset, offset + limit),
+				total: all.length,
+			};
+		},
+	};
+	const readTool = {
+		description:
+			'Read one tool by path: discover.read("work/list_work_items") (a leading "/" or the dotted "work.list_work_items" also work). Returns the same definition as discover.describe, including parameters, description and annotations; pass { path, includeOutputSchema: true } for the return shape or { path, format: "ts" } for a typed declaration. A namespace path is an error: use discover.ls(path).',
+		execute: async (input: unknown) => {
+			const record = recordFrom(input);
+			const raw =
+				typeof input === "string"
+					? input
+					: typeof record?.path === "string"
+						? record.path
+						: "";
+			const trimmed = raw.replace(/^\/+|\/+$/g, "");
+			const slash = trimmed.indexOf("/");
+			const callable =
+				slash > 0
+					? `${trimmed.slice(0, slash)}.${trimmed.slice(slash + 1)}`
+					: trimmed;
+			if (!callable.includes(".")) {
+				throw new Error(
+					`discover.read requires a tool path like "work/list_work_items", received ${JSON.stringify(raw)}. Use discover.ls(${JSON.stringify(trimmed)}) to list a namespace.`,
+				);
+			}
+			const { path: _path, ...rest } = record ?? {};
+			return discoverSurface.tools.describe.execute({ ...rest, callable });
+		},
+	};
+	Object.assign(discoverSurface.tools, { ls: lsTool, read: readTool });
+	return discoverSurface;
 }
