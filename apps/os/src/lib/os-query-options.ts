@@ -1381,6 +1381,12 @@ export const workInteractionDetailQueryOptions = (
 export const dispatcherHealthQueryOptions = () =>
 	osQuery.dispatcherHealth.list.queryOptions({});
 
+/** Hourly admissions and outcomes one machine reported over the last 12 hours. */
+export const runnerThroughputQueryOptions = (machineName: string) =>
+	osQuery.dispatcherHealth.listRunnerThroughput.queryOptions({
+		input: { machineName, hours: 12 },
+	});
+
 /** Recent attempts the Runners view joins to runner reports for titles and outcomes. */
 export const workRunnerAttemptsQueryOptions = () =>
 	osQuery.workItems.listAttemptProjection.queryOptions({

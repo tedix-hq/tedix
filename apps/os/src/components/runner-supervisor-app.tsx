@@ -26,6 +26,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "./kumo/table";
+import { RunnerThroughputPanel } from "./runner-throughput-panel";
 import { Text } from "./kumo/text";
 
 type SupervisorEvent = {
@@ -560,6 +561,16 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 						? "Reading machine reports…"
 						: "No machines reporting."
 				}
+			/>
+			<RunnerThroughputPanel
+				machines={[...machines].map(([id, rows]) => ({
+					name: rows.find(({ machineName }) => machineName)?.machineName ?? id,
+					lastSeen: rows.reduce(
+						(latest, { reportedAt }) =>
+							reportedAt > latest ? reportedAt : latest,
+						"",
+					),
+				}))}
 			/>
 			<TableSection
 				title="Providers"
