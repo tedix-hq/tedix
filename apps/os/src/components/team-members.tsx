@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	Member,
 	MemberRole,
+	MemberStatus,
 } from "@tedix/api-contract/schemas/organization";
 import {
 	ASSIGNABLE_ROLES,
@@ -81,6 +82,8 @@ import {
 } from "@/components/kumo/select";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Label } from "@/components/kumo/label";
+import { MEMBER_ROLE_FILTERS, MEMBER_STATUS_FILTERS } from "@/lib/team-tabs";
+import { cn } from "@/lib/utils";
 import { errorMessage } from "@/lib/orpc-error";
 import { Text } from "@/components/kumo/text";
 import {
@@ -398,10 +401,23 @@ function MembersPanelPending() {
 // Panel
 // ---------------------------------------------------------------------------
 
+export type MemberFilters = { role?: MemberRole; status?: MemberStatus };
+
+const STATUS_FILTER_LABELS: Record<MemberStatus, string> = {
+	active: "Active",
+	invited: "Invited",
+	deactivated: "Deactivated",
+};
+const ALL = "all";
+
 export function TeamMembersPanel({
 	page,
 	onPageChange,
+	filters = {},
+	onFiltersChange,
 }: {
+	filters?: MemberFilters;
+	onFiltersChange?: (filters: MemberFilters) => void;
 	/** 1-based page from the route's validated search — never component state. */
 	page: number;
 	onPageChange: (page: number) => void;
@@ -431,6 +447,8 @@ export function TeamMembersPanel({
 			onPageChange={onPageChange}
 			organizationId={context.data.organization.id}
 			page={page}
+			filters={filters}
+			onFiltersChange={onFiltersChange ?? (() => {})}
 		/>
 	);
 }
@@ -442,7 +460,11 @@ function TeamMembersPanelBody({
 	identityEmail,
 	page,
 	onPageChange,
+	filters,
+	onFiltersChange,
 }: {
+	filters: MemberFilters;
+	onFiltersChange: (filters: MemberFilters) => void;
 	organizationId: string;
 	canManage: boolean;
 	isPersonalOrg: boolean;
@@ -463,6 +485,8 @@ function TeamMembersPanelBody({
 			organizationId,
 			limit: MEMBERS_PAGE_SIZE,
 			offset,
+			...(filters.role ? { role: filters.role } : {}),
+			...(filters.status ? { status: filters.status } : {}),
 		}),
 		staleTime: 30_000,
 	});
@@ -520,6 +544,8 @@ function TeamMembersPanelBody({
 
 	const data = membersQuery.data;
 	const members = data.data;
+	const filtered = Boolean(filters.role || filters.status);
+	const noMatches = filtered && members.length === 0;
 	const normalizedIdentityEmail = identityEmail.trim().toLowerCase();
 	const isCurrentUser = (member: Member) =>
 		normalizedIdentityEmail.length > 0 &&
@@ -596,7 +622,87 @@ function TeamMembersPanelBody({
 						</Alert>
 					) : null}
 
-					<div className="hidden @min-[42rem]:block">
+					<div className="mb-3 flex flex-wrap items-center gap-2">
+						<Select
+							value={filters.role ?? ALL}
+							onValueChange={(value) =>
+								onFiltersChange({
+									...filters,
+									role:
+										!value || value === ALL ? undefined : (value as MemberRole),
+								})
+							}
+						>
+							<SelectTrigger
+								aria-label="Filter by role"
+								className="w-40"
+								size="sm"
+							>
+								<SelectValue>
+									{filters.role ? roleLabel(filters.role) : "All roles"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>All roles</SelectItem>
+								{MEMBER_ROLE_FILTERS.map((role) => (
+									<SelectItem key={role} value={role}>
+										{roleLabel(role)}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select
+							value={filters.status ?? ALL}
+							onValueChange={(value) =>
+								onFiltersChange({
+									...filters,
+									status:
+										!value || value === ALL
+											? undefined
+											: (value as MemberStatus),
+								})
+							}
+						>
+							<SelectTrigger
+								aria-label="Filter by status"
+								className="w-40"
+								size="sm"
+							>
+								<SelectValue>
+									{filters.status
+										? STATUS_FILTER_LABELS[filters.status]
+										: "All statuses"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent>
+								<SelectItem value={ALL}>All statuses</SelectItem>
+								{MEMBER_STATUS_FILTERS.map((status) => (
+									<SelectItem key={status} value={status}>
+										{STATUS_FILTER_LABELS[status]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
+
+					{noMatches ? (
+						<div className="flex flex-col items-center gap-3 py-8 text-center">
+							<Text role="body" tone="secondary">
+								No members match these filters
+							</Text>
+							<Button
+								onClick={() => onFiltersChange({})}
+								size="sm"
+								variant="secondary"
+							>
+								Clear filters
+							</Button>
+						</div>
+					) : null}
+
+					<div
+						className={cn("hidden @min-[42rem]:block", noMatches && "!hidden")}
+					>
 						<Table aria-label="Team members" className="w-full table-fixed">
 							<TableHeader>
 								<TableRow>
@@ -662,7 +768,7 @@ function TeamMembersPanelBody({
 					<Collection
 						appearance="inline"
 						aria-label="Organization members"
-						className="@min-[42rem]:hidden"
+						className={cn("@min-[42rem]:hidden", noMatches && "hidden")}
 					>
 						{members.map((member) => {
 							const self = isCurrentUser(member);

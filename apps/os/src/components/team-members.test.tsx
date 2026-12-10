@@ -485,6 +485,8 @@ async function mountPanel(options: {
 	members?: Member[];
 	page?: number;
 	contextPending?: boolean;
+	filters?: { role?: "admin"; status?: "active" };
+	onFiltersChange?: (filters: object) => void;
 }) {
 	const client = new QueryClient({
 		defaultOptions: {
@@ -512,6 +514,7 @@ async function mountPanel(options: {
 			organizationId: "org-1",
 			limit: MEMBERS_PAGE_SIZE,
 			offset: (page - 1) * MEMBERS_PAGE_SIZE,
+			...options.filters,
 		}).queryKey,
 		{
 			data: members,
@@ -528,7 +531,12 @@ async function mountPanel(options: {
 	await act(async () => {
 		root.render(
 			<QueryClientProvider client={client}>
-				<TeamMembersPanel page={page} onPageChange={() => {}} />
+				<TeamMembersPanel
+					page={page}
+					onPageChange={() => {}}
+					filters={options.filters}
+					onFiltersChange={options.onFiltersChange}
+				/>
 			</QueryClientProvider>,
 		);
 	});
@@ -547,6 +555,23 @@ async function mountPanel(options: {
 const MANAGE = ["team:manage"];
 
 describe("members surface", () => {
+	it("reads the filtered list and offers Clear filters when nothing matches", async () => {
+		const onFiltersChange = vi.fn();
+		const mounted = await mountPanel({
+			members: [],
+			filters: { role: "admin", status: "active" },
+			onFiltersChange,
+		});
+		expect(mounted.host.textContent).toContain(
+			"No members match these filters",
+		);
+		expect(membersApi.listMembers).not.toHaveBeenCalled();
+		await act(async () => {
+			mounted.button("Clear filters")?.click();
+		});
+		expect(onFiltersChange).toHaveBeenCalledWith({});
+	});
+
 	it("labels browser agents separately from their role and saves identity through the contract", async () => {
 		const juniper = member({
 			email: "juniper@example.test",

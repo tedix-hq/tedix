@@ -34,7 +34,10 @@ import {
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { ListEmpty, ListState } from "@/components/list-state";
-import { TeamMembersPanel } from "@/components/team-members";
+import {
+	TeamMembersPanel,
+	type MemberFilters,
+} from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
 import { TEAM_TABS, type TeamTab } from "@/lib/team-tabs";
@@ -185,7 +188,11 @@ export function TeamPage({
 	page = 1,
 	onTabChange,
 	onPageChange,
+	memberFilters,
+	onMemberFiltersChange,
 }: {
+	memberFilters?: MemberFilters;
+	onMemberFiltersChange?: (filters: MemberFilters) => void;
 	/** URL-validated tab from the route's search — never component state. */
 	tab?: TeamTab;
 	/** 1-based roster or members page from the route's search. */
@@ -236,6 +243,8 @@ export function TeamPage({
 					{tab === "members" ? (
 						<TeamMembersPanel
 							page={page}
+							filters={memberFilters}
+							onFiltersChange={(filters) => onMemberFiltersChange?.(filters)}
 							onPageChange={(nextPage) => onPageChange?.(nextPage)}
 						/>
 					) : tab === "roles" ? (

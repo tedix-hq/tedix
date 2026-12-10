@@ -1,4 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type {
+	MemberRole,
+	MemberStatus,
+} from "@tedix/api-contract/schemas/organization";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import { isLocalSession } from "@/lib/local-inference";
 import { notFound } from "@tanstack/react-router";
@@ -317,7 +321,12 @@ export async function prefetchOutputsRoute(queryClient: QueryClient) {
 
 export async function prefetchTeamRoute(
 	queryClient: QueryClient,
-	deps: { tab: "tedis" | "members" | "roles"; page: number } = {
+	deps: {
+		tab: "tedis" | "members" | "roles";
+		page: number;
+		role?: MemberRole;
+		status?: MemberStatus;
+	} = {
 		tab: "tedis",
 		page: 1,
 	},
@@ -347,6 +356,8 @@ export async function prefetchTeamRoute(
 							organizationId: context.organization.id,
 							limit: MEMBERS_PAGE_SIZE,
 							offset: (deps.page - 1) * MEMBERS_PAGE_SIZE,
+							...(deps.role ? { role: deps.role } : {}),
+							...(deps.status ? { status: deps.status } : {}),
 						}),
 					),
 				),
