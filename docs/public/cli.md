@@ -727,6 +727,19 @@ rm -rf ~/.tedix
 This is permanent local cleanup. It does not delete cloud conversations, runs,
 or organization data. To install the CLI again later, follow [Install](#install).
 
+## Check runner setup with `tedix doctor`
+
+Run `tedix -w connect --organization <org> doctor` to see the selected identity
+and organization, saved workspace, effective runner policy, external-agent store
+size, agent commands on `PATH`, and installed CLI version compared with the
+latest release. Add `--json` for the same checks as structured records.
+
+Each line says `ok`, `warn`, or `fail` and gives a command to investigate.
+A failed check sets exit code 1; warnings alone do not. The store-size check
+warns at 4 MiB and fails at 12 MiB because large profile files can slow credential
+exchanges. Doctor reads metadata and policy with the available credential. It
+does not refresh credentials, start sign-in or consent, run agents, or install updates.
+
 ## Troubleshooting
 
 - `tedix: command not found`: open a new terminal first, because the

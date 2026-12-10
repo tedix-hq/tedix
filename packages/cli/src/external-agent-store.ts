@@ -282,7 +282,9 @@ function resolveStoreDir(options?: ExternalAgentStoreOptions): string {
 	);
 }
 
-function resolveStorePath(options?: ExternalAgentStoreOptions): string {
+export function externalAgentStorePath(
+	options?: ExternalAgentStoreOptions,
+): string {
 	return join(resolveStoreDir(options), "external-agents.json");
 }
 
@@ -368,7 +370,7 @@ function coerceProfile(value: unknown): StoredExternalAgentProfile | null {
 }
 
 function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
-	const path = resolveStorePath(options);
+	const path = externalAgentStorePath(options);
 	if (!existsSync(path)) return { version: 1, workspaces: {} };
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
@@ -438,7 +440,7 @@ function writeStore(
 	const dir = resolveStoreDir(options);
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	chmodSync(dir, 0o700);
-	const path = resolveStorePath(options);
+	const path = externalAgentStorePath(options);
 	const temp = `${path}.${randomUUID()}.tmp`;
 	try {
 		writeFileSync(temp, JSON.stringify(store), {

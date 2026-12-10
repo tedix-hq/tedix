@@ -511,6 +511,12 @@ function cachePath(runtime: UpdateRuntime): string {
 	return join(configDir(runtime), "update-check.json");
 }
 
+export async function readLatestReleaseVersion(
+	runtime: UpdateRuntime = {},
+): Promise<string> {
+	return (await loadLatest(runtime, false)).latest.version;
+}
+
 async function loadLatest(
 	runtime: UpdateRuntime,
 	useCache: boolean,

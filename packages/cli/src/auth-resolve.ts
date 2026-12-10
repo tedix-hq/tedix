@@ -289,7 +289,7 @@ export async function renewStoredLogin(
  * A `derived` session is a best-effort PPID grouping, not a durable identity,
  * so it never carries a binding.
  */
-function assertSessionWorkspaceBinding(
+export function assertSessionWorkspaceBinding(
 	options: CliOptions,
 	workspace: string,
 ): void {

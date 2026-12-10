@@ -26,6 +26,7 @@ import {
 	writeBootstrapApproval,
 	discardExternalAgentCredential,
 	laneAgentStoreActive,
+	readExternalAgentCredential,
 	readExternalAgentCredentialEntry,
 	writeExternalAgentCredential,
 	removeExternalAgentSession,
@@ -1344,9 +1345,9 @@ export async function resolveExternalAgentAuth(options: {
 	};
 }
 
-async function resolveExternalAgentCredential(
+function selectedSessionContext(
 	options: Parameters<typeof resolveExternalAgentAuth>[0],
-): Promise<Record<string, string>> {
+) {
 	const {
 		slot,
 		profile,
@@ -1370,6 +1371,26 @@ async function resolveExternalAgentCredential(
 			`TEDIX_EXTERNAL_AGENT selects "${selector}", but this workspace is bound to "${profile.key}".`,
 		);
 	}
+	return { slot, profile, stored };
+}
+
+/** Diagnostics may use this session's current credential, never exchange it. */
+export function readCachedAgentAuth(
+	options: Parameters<typeof resolveExternalAgentAuth>[0],
+) {
+	const { slot, profile, stored } = selectedSessionContext(options);
+	return {
+		url: profile.mcpUrl,
+		identity: profile.key,
+		organization: profile.organizationId,
+		token: readExternalAgentCredential(slot, profile, stored),
+	};
+}
+
+async function resolveExternalAgentCredential(
+	options: Parameters<typeof resolveExternalAgentAuth>[0],
+): Promise<Record<string, string>> {
+	const { slot, profile, stored } = selectedSessionContext(options);
 	const credential = await issueSessionCredential(
 		slot,
 		profile,

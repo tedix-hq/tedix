@@ -239,6 +239,12 @@ export async function main() {
 					headers: options.mcpHeader,
 				})
 			: undefined;
+	if (command === "doctor") {
+		if (options.prompt?.trim()) throw new Error("Usage: tedix doctor [--json]");
+		const { runDoctor } = await import("./doctor");
+		process.exitCode = await runDoctor(options);
+		return;
+	}
 	if (command === "update") {
 		process.exitCode = await runUpdateCommand(
 			{

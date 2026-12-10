@@ -62,6 +62,16 @@ const HUMAN_JSON = ["human", "json"] as const;
 /** Canonical shell command inventory. Aliases resolve to, but never duplicate, a row. */
 export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	{
+		name: "doctor",
+		surface: "mixed",
+		summary:
+			"Check sign-in, workspace, runner policy, local tools and CLI version",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: () =>
+			"Usage: tedix doctor [-w <workspace>] [--organization <org>] [--json]\nReports runner setup problems without logging in or making changes.",
+	},
+	{
 		name: "deck",
 		argHint: "<list|show|decide>",
 		surface: "gateway-direct",
