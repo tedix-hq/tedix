@@ -2564,6 +2564,7 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 		sessionKey: string;
 		userText: string;
 		trust: SurfaceTrust;
+		personaOnly?: true;
 	}): Promise<{ systemPrompt: string; addenda: string }> {
 		return withCoreStore(
 			this.env,
@@ -2572,6 +2573,9 @@ export class AgentTediDO extends Agent<Cloudflare.Env, State> {
 					tediId: input.tediId,
 					orgId: input.organizationId,
 				});
+				// Local replies must not use hosted model calls for memory recall.
+				if (input.personaOnly)
+					return { systemPrompt: await this.getSystemPrompt(), addenda: "" };
 				const [systemPrompt, addenda, coreMemory] = await Promise.all([
 					this.getSystemPrompt(),
 					this.cognitiveAddenda(input.sessionKey, input.userText),

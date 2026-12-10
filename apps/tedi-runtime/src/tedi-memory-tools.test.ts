@@ -283,4 +283,16 @@ const platformWith = (over: Partial<PlatformClient>) =>
 		profile.addenda,
 		/### Notes you can open\n- release-checklist: Review steps/,
 	);
+
+	assert.deepEqual(
+		await guest.guestProfile({
+			tediId: "tedi-1",
+			organizationId: "org-1",
+			sessionKey: "workspace:launch",
+			userText: "",
+			trust: "untrusted",
+			personaOnly: true,
+		}),
+		{ systemPrompt: "Guest persona", addenda: "" },
+	);
 }
