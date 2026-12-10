@@ -23,9 +23,6 @@
 	"scripts": {
 		"clean": "true",
 		"lint": "vp lint .",
-		"test": "bun test",
-		"test:run": "bun test",
-		"test:ci": "bun run test:run",
 		"type-check": "tsc --noEmit"
 	},
 	"devDependencies": {

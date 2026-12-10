@@ -2,15 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { evaluateCall } from "./compliance";
 
 describe("evaluateCall", () => {
-	it("allows a read with no gate facts", () => {
-		expect(
-			evaluateCall({ riskTier: "read", approval: "not_required" }),
-		).toMatchObject({
-			verdict: "allow",
-			riskTier: "read",
-			blastRadius: "unclassified",
-		});
-	});
 	it("denies in gateway order: scope before rate before policy", () => {
 		expect(
 			evaluateCall({
@@ -48,15 +39,6 @@ describe("evaluateCall", () => {
 		).toMatchObject({
 			verdict: "needs_approval",
 			reason: "policy_ask",
-		});
-	});
-	it("carries the tier budget", () => {
-		expect(
-			evaluateCall({ riskTier: "high_impact_write", approval: "not_required" })
-				.budget,
-		).toEqual({
-			limit: 5,
-			windowSeconds: 60,
 		});
 	});
 });

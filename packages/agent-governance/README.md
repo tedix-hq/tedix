@@ -144,9 +144,7 @@ export as an empty string. No storage migration is needed.
   rate limiter, destructive approval) and `AccountabilityAdapter` over its
   audit stream. `guardGatewayCall` wraps native and widget tool calls;
   `admitGatewayCall` does check -> execute -> settle for Code Mode.
-  `gateway-adapters.test.ts` proves the gateway and `wrapBinding` decide
-  identically for reads, budgeted and rate-limited writes, and destructive
-  calls that are pending, approved or declined. Refusals are written as
+  Refusals are written as
   `access_denied` audit events; applied calls are already written as
   `tool_call` events by the telemetry wrapper.
 - `apps/workspace-do`: the workspace object implements the three contracts

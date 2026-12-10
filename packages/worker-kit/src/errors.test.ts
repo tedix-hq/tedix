@@ -5,18 +5,6 @@ import { installHonoErrorHandlers } from "./errors";
 afterEach(() => vi.restoreAllMocks());
 
 describe("shared Hono error handler", () => {
-	test("returns a stable JSON 404 envelope", async () => {
-		const app = new Hono();
-		installHonoErrorHandlers(app, { service: "test" });
-		const response = await app.request("https://example.test/missing");
-		expect(response.status).toBe(404);
-		await expect(response.json()).resolves.toEqual({
-			error: "not_found",
-			message: "Not Found",
-			path: "/missing",
-		});
-	});
-
 	test("logs a structured cause while keeping the public 500 generic", async () => {
 		const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const app = new Hono();

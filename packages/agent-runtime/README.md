@@ -196,10 +196,6 @@ implementation.
 ## Checking it
 
 ```bash
-bun run --cwd packages/agent-runtime test:run
-```
-
-```bash
 bun run --cwd packages/agent-runtime type-check
 ```
 

@@ -56,16 +56,6 @@ type, message, stack, cause chain and aggregate errors. The shared Hono error
 handler uses this logger for uncaught request failures. Other direct `console`
 call sites do not inherit the structured shape until migrated.
 
-`src/logger.test.ts` checks each prohibition with a `// @ts-expect-error` line,
-so if the mapped type is ever weakened the _unused_ directive fails the build.
-
-The type-level assertions are checked by `tsc`, not by Vitest:
-
-```sh
-bun run --filter @tedix/worker-kit type-check   # proves the prohibition bites
-bun run --filter @tedix/worker-kit test:run     # proves the emission shape
-```
-
 ## Public surface
 
 One entrypoint, `@tedix/worker-kit/logger` (no barrel):

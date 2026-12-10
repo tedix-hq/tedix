@@ -138,7 +138,7 @@ Run the existing memory conformance cases and the end-to-end stdio proof:
 
 ```sh
 bun run --cwd packages/agent-governance type-check
-bun run --cwd packages/agent-governance test:run src/memory-mcp.test.ts src/conformance.test.ts
+bun run --cwd packages/agent-governance test:run
 ```
 
 The external-store test covers write/read/list/history, immutable review,

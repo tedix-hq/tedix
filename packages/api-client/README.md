@@ -83,9 +83,8 @@ every RPC uses POST and may perform a non-idempotent write. A caller may opt in
 per call only for a read or an operation carrying an idempotency key. `callRpc`
 exposes this as `retry` and `retryDelayMs`; typed clients accept the equivalent
 oRPC call context. Both surfaces go through `RPCLink`, so oRPC owns the request
-body, content type, error format, and output decoding. Tests in
-`src/internal.test.ts` pin the v2 request shape, fail-closed retry policy, and
-absence of the obsolete empty `meta` array.
+body, content type, error format, and output decoding. `src/internal.test.ts`
+pins the fail-closed retry policy for writes.
 
 Independently published Emdash plugins and standalone tenant templates cannot
 resolve this private workspace package. Those deployment artifacts construct

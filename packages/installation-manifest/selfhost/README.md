@@ -49,8 +49,7 @@ environment a config does not declare uses its top level). The generated
 list for the provider adapters. `topology` entries are bindings to Workers or
 durable object classes outside the core set or in another Worker. `platform`
 entries are runtime gaps (version metadata). Each change that is not a drop is
-in `adjustments`. `bun src/selfhost-profile-cli.ts --check` and the test in
-`src/selfhost-profile.test.ts` fail when the report is out of date.
+in `adjustments`. `bun src/selfhost-profile-cli.ts --check` fails when the report is out of date.
 
 ## EU provider adapters
 

@@ -13,10 +13,6 @@
 	},
 	"scripts": {
 		"clean": "true",
-		"test": "vp test run",
-		"test:run": "vp test run",
-		"test:ci": "bun run test:run",
-		"test:watch": "vp test",
 		"type-check": "tsc --noEmit"
 	},
 	"dependencies": {

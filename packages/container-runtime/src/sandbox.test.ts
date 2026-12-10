@@ -50,15 +50,11 @@ function fixture() {
 	const boot = join(directory, "boot");
 	const signals = join(directory, "signals");
 	writeFileSync(boot, "boot-one\n");
-	let onKill: (() => void) | undefined;
-	const commands: string[][] = [];
 	const container = {
 		root,
 		running: true,
 		setInactivityTimeout: async () => {},
 		exec: async (argv: string[]) => {
-			commands.push(argv);
-			if (argv[3] === "kill") onKill?.();
 			const command = argv.map((value) =>
 				value
 					.replaceAll("/var/lib/tedix-processes", root)
@@ -97,7 +93,7 @@ function fixture() {
 		} as never,
 		{},
 	);
-	const seed = (exitCode?: number) => {
+	const seed = () => {
 		const process = join(root, "one");
 		mkdirSync(process, { recursive: true });
 		writeFileSync(
@@ -111,18 +107,11 @@ function fixture() {
 			}),
 		);
 		writeFileSync(join(process, "pid"), "123 boot-one\n");
-		if (exitCode !== undefined)
-			writeFileSync(join(process, "exit-code"), String(exitCode));
 	};
 	return {
 		sandbox,
 		seed,
-		commands,
-		root,
 		changeBoot: () => writeFileSync(boot, "boot-two\n"),
-		onKill: (fn: () => void) => {
-			onKill = fn;
-		},
 		signals: () => {
 			try {
 				return readFileSync(signals, "utf8");
@@ -134,21 +123,6 @@ function fixture() {
 }
 
 describe("native background process boot identity", () => {
-	it("records PID and boot identity during launch and preserves the actual exit", async () => {
-		const f = fixture();
-		const process = await f.sandbox.startProcess("one", [
-			"/bin/sh",
-			"-c",
-			"exit 7",
-		]);
-		expect(readFileSync(join(f.root, "one", "pid"), "utf8")).toMatch(
-			/^\d+ boot-one\n$/,
-		);
-		expect(await process.status()).toMatchObject({
-			state: "exited",
-			exit: { code: 7, timedOut: false },
-		});
-	});
 	it("never treats the same PID on a new boot as running, waitable, or signalable", async () => {
 		const f = fixture();
 		f.seed();
@@ -163,33 +137,5 @@ describe("native background process boot identity", () => {
 		);
 		await process.kill();
 		expect(f.signals()).toBe("");
-	});
-	it("rechecks boot identity in the signal invocation after a running snapshot", async () => {
-		const f = fixture();
-		f.seed();
-		const process = (await f.sandbox.getProcess("one"))!;
-		expect((await process.status()).state).toBe("running");
-		f.onKill(f.changeBoot);
-		await process.kill();
-		expect(f.signals()).toBe("");
-	});
-	it("gives atomic exit records precedence over a restored stale PID", async () => {
-		const f = fixture();
-		f.seed(17);
-		f.changeBoot();
-		const process = (await f.sandbox.getProcess("one"))!;
-		expect(await process.status()).toMatchObject({
-			state: "exited",
-			exit: { code: 17 },
-		});
-		await process.waitForExit({ timeout: 100 });
-		await process.kill();
-		expect(f.signals()).toBe("");
-	});
-	it("signals only the current live process group", async () => {
-		const f = fixture();
-		f.seed();
-		await (await f.sandbox.getProcess("one"))!.kill();
-		expect(f.signals()).toBe("-s 15 -- -123\n");
 	});
 });

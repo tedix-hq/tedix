@@ -1,7 +1,7 @@
 /* Shared public-page tokens and base styles aligned with ./public.css.
  * Kept as a plain TypeScript string so Cloudflare Workers, Vite, Vitest,
  * Node, and standalone Bun CLI binaries can inline it without bundler-specific
- * CSS loaders. `design-tokens.test.ts` enforces exact parity with `public.css`. */
+ * CSS loaders. */
 export const PUBLIC_PAGE_FONT_SANS =
 	'"FT Kunst Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 
