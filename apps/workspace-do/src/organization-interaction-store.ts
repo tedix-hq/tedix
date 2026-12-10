@@ -75,6 +75,15 @@ import {
 	stopPendingCommand,
 } from "./organization-machine-state";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
+import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
+import {
+	WORK_RECORD_SCHEMA,
+	WorkRecordConflict,
+	applyWorkRecordSource,
+	compareWorkRecord,
+	exportWorkRecords,
+	restoreWorkRecords,
+} from "./organization-work-records";
 import type {
 	OrganizationAgentSessionIdentity,
 	OrganizationResourceReserveInput,
@@ -125,7 +134,8 @@ CREATE TABLE IF NOT EXISTS tedi_approval_proposals (
 );
 ${ATTEMPT_LEASE_SCHEMA}
 ${WORK_STATE_SCHEMA}
-${MACHINE_STATE_SCHEMA}`;
+${MACHINE_STATE_SCHEMA}
+${WORK_RECORD_SCHEMA}`;
 
 type Child = InteractionSnapshot["children"][number];
 
@@ -636,6 +646,70 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 			if (input.snapshot.orgId !== input.orgId)
 				return { refused: "The snapshot belongs to another organization" };
 			return restoreState(sql, input);
+		});
+	}
+
+	async #workRecord(
+		input: { orgId: string; workItemId: string },
+		apply: boolean,
+	) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		const { readWorkRecordSource } =
+			await import("@tedix/db/queries/work-items/organization-records");
+		return this.#serialized(() =>
+			this.#withShared(async (db) => {
+				const source = await readWorkRecordSource(db, input);
+				return this.ctx.storage.transactionSync(() => {
+					if (apply && source)
+						applyWorkRecordSource(sql, source, new Date().toISOString());
+					return compareWorkRecord(sql, input.workItemId, source);
+				});
+			}),
+		);
+	}
+
+	/** Bring one Work Item's copy level with the shared store and report parity. */
+	pilotWorkRecordSync(input: { orgId: string; workItemId: string }) {
+		return this.#workRecord(input, true);
+	}
+
+	pilotWorkRecordParity(input: { orgId: string; workItemId: string }) {
+		return this.#workRecord(input, false);
+	}
+
+	pilotWorkRecordExport(input: { orgId: string }) {
+		return this.#machine(input.orgId, (sql) =>
+			exportWorkRecords(sql, input.orgId),
+		);
+	}
+
+	pilotWorkRecordRestore(
+		input: Parameters<
+			OrganizationWorkRecordRuntime["organizationWorkRecordRestore"]
+		>[0],
+	) {
+		this.#requirePilot(input.orgId);
+		const sql = this.#store(input.orgId);
+		// A refusal is returned, so it never breaks the object's input gate.
+		if (!input.authorizedBy)
+			return Promise.resolve({
+				refused: "A restore needs the person who authorized it",
+			});
+		if (input.snapshot.orgId !== input.orgId)
+			return Promise.resolve({
+				refused: "The snapshot belongs to another organization",
+			});
+		return this.#serialized(async () => {
+			try {
+				return this.ctx.storage.transactionSync(() =>
+					restoreWorkRecords(sql, input),
+				);
+			} catch (error) {
+				if (error instanceof WorkRecordConflict)
+					return { refused: error.message };
+				throw error;
+			}
 		});
 	}
 

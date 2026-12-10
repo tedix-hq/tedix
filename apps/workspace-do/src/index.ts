@@ -86,6 +86,7 @@ import type {
 	OrganizationAttemptSettleInput,
 } from "@tedix/db/queries/durable-sqlite/organization-attempt-rpc";
 import type { OrganizationMachineRuntime } from "@tedix/db/queries/durable-sqlite/organization-machine-rpc";
+import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import type {
 	OrganizationAgentSessionIdentity,
 	OrganizationResourceReserveInput,
@@ -158,6 +159,7 @@ export class InternalEntrypoint
 		OrganizationApprovalRuntime,
 		OrganizationAttemptRuntime,
 		OrganizationWorkStateRuntime,
+		OrganizationWorkRecordRuntime,
 		PersonalHomeRuntime,
 		OrganizationDispatchShadowRuntime,
 		OrganizationInteractionRuntime
@@ -207,6 +209,10 @@ export class InternalEntrypoint
 			readWorkstationLeaseRefs: OrganizationMachineRuntime["readWorkstationLeaseRefs"];
 			pilotMachineStateExport: OrganizationMachineRuntime["organizationMachineStateExport"];
 			pilotMachineStateRestore: OrganizationMachineRuntime["organizationMachineStateRestore"];
+			pilotWorkRecordSync: OrganizationWorkRecordRuntime["organizationWorkRecordSync"];
+			pilotWorkRecordParity: OrganizationWorkRecordRuntime["organizationWorkRecordParity"];
+			pilotWorkRecordExport: OrganizationWorkRecordRuntime["organizationWorkRecordExport"];
+			pilotWorkRecordRestore: OrganizationWorkRecordRuntime["organizationWorkRecordRestore"];
 		};
 	}
 
@@ -364,6 +370,38 @@ export class InternalEntrypoint
 		>[0],
 	) {
 		return this.#interactionStore(input.orgId).pilotMachineStateRestore(input);
+	}
+
+	organizationWorkRecordSync(
+		input: Parameters<
+			OrganizationWorkRecordRuntime["organizationWorkRecordSync"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotWorkRecordSync(input);
+	}
+
+	organizationWorkRecordParity(
+		input: Parameters<
+			OrganizationWorkRecordRuntime["organizationWorkRecordParity"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotWorkRecordParity(input);
+	}
+
+	organizationWorkRecordExport(
+		input: Parameters<
+			OrganizationWorkRecordRuntime["organizationWorkRecordExport"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotWorkRecordExport(input);
+	}
+
+	organizationWorkRecordRestore(
+		input: Parameters<
+			OrganizationWorkRecordRuntime["organizationWorkRecordRestore"]
+		>[0],
+	) {
+		return this.#interactionStore(input.orgId).pilotWorkRecordRestore(input);
 	}
 
 	organizationWorkstationLeasePayloadPut(

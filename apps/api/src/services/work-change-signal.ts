@@ -6,6 +6,7 @@
  */
 import type { ConversationWorkLink } from "@tedix/api-contract/schemas/workspace-work-chat";
 import type { CoreChange } from "@tedix/db/core-store/work-change";
+import type { OrganizationWorkRecordRuntime } from "@tedix/db/queries/durable-sqlite/organization-work-record-rpc";
 import { durableObjectStubByName } from "@tedix/worker-kit/durable-objects";
 import type { MachineConnectionDO } from "./machine-connection-do";
 
@@ -43,12 +44,49 @@ export async function subscribeConversationToWork(
 	await stub.subscribeConversationToWork(link);
 }
 
+type WorkRecordPilotEnv = {
+	ORGANIZATION_INTERACTION_PILOT?: string;
+	WORKSPACE_RUNTIME?: Pick<
+		OrganizationWorkRecordRuntime,
+		"organizationWorkRecordSync"
+	>;
+};
+
+/**
+ * The pilot organization's Work copy follows each committed change. A failed
+ * sync leaves the shared store as the record; the next change or a parity
+ * check brings the copy level.
+ */
+function syncPilotWorkRecords(
+	env: unknown,
+	changes: CoreChange[],
+	waitUntil: (promise: Promise<unknown>) => void,
+) {
+	const { ORGANIZATION_INTERACTION_PILOT: orgId, WORKSPACE_RUNTIME: runtime } =
+		env as WorkRecordPilotEnv;
+	if (!orgId || !runtime) return;
+	const workItemIds = new Set(
+		changes.flatMap((change) =>
+			"workItemId" in change && change.orgId === orgId
+				? [change.workItemId]
+				: [],
+		),
+	);
+	for (const workItemId of workItemIds)
+		waitUntil(
+			runtime
+				.organizationWorkRecordSync({ orgId, workItemId })
+				.catch(() => undefined),
+		);
+}
+
 /** Announce settled writes; a failed announcement only delays a waiter. */
 export function announceCoreChanges(
 	env: unknown,
 	changes: CoreChange[],
 	waitUntil: (promise: Promise<unknown>) => void,
 ): void {
+	syncPilotWorkRecords(env, changes, waitUntil);
 	const workOrganizations = new Set(
 		changes.flatMap((change) => ("orgId" in change ? [change.orgId] : [])),
 	);

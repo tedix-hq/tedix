@@ -13,6 +13,7 @@ import { eq } from "drizzle-orm";
 import { tedis } from "@tedix/db/schema/tedis";
 import { tediApprovalRequests } from "@tedix/db/schema/approvals";
 import {
+	commitmentWakeOutbox,
 	workAttemptMessages,
 	workAttemptOutcomes,
 	workAttemptSteps,
@@ -100,6 +101,10 @@ type StoreMethods = Pick<
 	| "pilotAgentSessionRevoke"
 	| "pilotAgentSessionEntry"
 	| "pilotDispatchShadowSample"
+	| "pilotWorkRecordSync"
+	| "pilotWorkRecordParity"
+	| "pilotWorkRecordExport"
+	| "pilotWorkRecordRestore"
 >;
 type StoreStub = {
 	[Method in keyof StoreMethods]: (
@@ -1312,4 +1317,271 @@ test("session revocation outlives the store instance and ended sessions never re
 	expect(
 		await fresh.pilotAgentSessionRecord({ ...other, state: "active", now }),
 	).toEqual({ ok: { state: "ended" } });
+});
+
+test("Work identity, comments and wakes agree with the shared store across restore and replay", async () => {
+	for (const ddl of tableDdl(commitmentWakeOutbox, { foreignKeys: false }))
+		await env.DB.prepare(ddl).run();
+	const db = createDbQueryClient(env.DB);
+	const later = "2026-12-01T12:05:00.000Z";
+	await db.insert(workItems).values([
+		{
+			id: "record",
+			orgId,
+			title: "Pilot Work",
+			disposition: "accepted",
+			executorType: "external_agent",
+			executorId: "lane",
+			dispatchState: "ready",
+			version: 2,
+			createdAt: now,
+		},
+		{ id: "foreign", orgId: otherOrg, title: "Other", createdAt: now },
+	]);
+	await db.insert(workAdmissions).values({
+		id: "admission-1",
+		orgId,
+		workItemId: "record",
+		workItemVersion: 2,
+		admissionSpecRevision: "spec",
+		executorType: "external_agent",
+		executorId: "lane",
+		decision: "admitted",
+		decidedAt: now,
+		expiresAt: later,
+		createdAt: now,
+	});
+	await db.insert(workItemComments).values([
+		{
+			id: "comment-1",
+			orgId,
+			workItemId: "record",
+			authorType: "user",
+			authorId: "owner",
+			body: "First note",
+			createdAt: now,
+		},
+		{
+			id: "comment-2",
+			orgId,
+			workItemId: "record",
+			authorType: "external_agent",
+			authorId: "lane",
+			body: "Progress",
+			metadata: { decisionImpact: "progress" },
+			createdAt: now,
+		},
+		{
+			id: "comment-foreign",
+			orgId: otherOrg,
+			workItemId: "foreign",
+			authorType: "user",
+			body: "Not copied",
+			createdAt: now,
+		},
+	]);
+	await db.insert(workEvents).values({
+		id: "event-accepted",
+		orgId,
+		workItemId: "record",
+		eventType: "work.accepted",
+		actorType: "user",
+		actorId: "owner",
+		occurredAt: now,
+	});
+	await db.insert(workInteractions).values({
+		...interaction,
+		id: "owner-update",
+		workItemId: "record",
+	});
+	const wake = (sourceKind: string, sourceId: string, dueAt: string) => ({
+		id: `${sourceKind}:${sourceId}:${dueAt}`,
+		kind: "commitment_wake" as const,
+		orgId,
+		sourceKind: sourceKind as "work_item",
+		sourceId,
+		dueAt,
+		nextSendAt: dueAt,
+	});
+	await db.insert(commitmentWakeOutbox).values([
+		wake("work_item", "record", later),
+		{ ...wake("work_event", "event-accepted", now), completedAt: now },
+		wake("interaction", "owner-update", later),
+		// Same prefix family, other Work Items and organizations: never copied.
+		wake("work_item", "record-2", later),
+		{ ...wake("work_item", "foreign", later), orgId: otherOrg },
+	]);
+
+	const owner = store(orgId);
+	expect(
+		await owner.pilotWorkRecordSync({ orgId, workItemId: "record" }),
+	).toEqual({
+		workItemId: "record",
+		found: true,
+		comments: 2,
+		wakes: 3,
+		mismatches: [],
+	});
+	const before = await owner.pilotWorkRecordExport({ orgId });
+	expect(
+		before.records.map((record) => [record.id, record.admission?.id]),
+	).toEqual([["record", "admission-1"]]);
+
+	// Route the Work elsewhere, admit it again, edit, remove and add comments,
+	// and finish a wake in the shared store.
+	await db
+		.update(workItems)
+		.set({ executorId: "other-lane", version: 3 })
+		.where(eq(workItems.id, "record"));
+	await db.insert(workAdmissions).values({
+		id: "admission-2",
+		orgId,
+		workItemId: "record",
+		workItemVersion: 3,
+		admissionSpecRevision: "spec",
+		executorType: "external_agent",
+		executorId: "other-lane",
+		decision: "admitted",
+		decidedAt: later,
+		expiresAt: later,
+		createdAt: later,
+	});
+	await db
+		.update(workItemComments)
+		.set({ body: "First note, edited", metadata: { editedAt: later } })
+		.where(eq(workItemComments.id, "comment-1"));
+	await db.delete(workItemComments).where(eq(workItemComments.id, "comment-2"));
+	await db.insert(workItemComments).values({
+		id: "comment-3",
+		orgId,
+		workItemId: "record",
+		authorType: "user",
+		authorId: "owner",
+		body: "Later note",
+		createdAt: later,
+	});
+	await db
+		.update(commitmentWakeOutbox)
+		.set({ completedAt: later })
+		.where(eq(commitmentWakeOutbox.id, `work_item:record:${later}`));
+
+	const drift = await owner.pilotWorkRecordParity({
+		orgId,
+		workItemId: "record",
+	});
+	expect(
+		drift.mismatches
+			.map(({ kind, id, reason }) => `${kind}:${id}:${reason}`)
+			.sort(),
+	).toEqual(
+		[
+			"identity:record:changed",
+			"comment:comment-1:changed",
+			"comment:comment-3:missing",
+			"comment:comment-2:extra",
+			`wake:work_item:record:${later}:changed`,
+		].sort(),
+	);
+	expect(
+		(await owner.pilotWorkRecordSync({ orgId, workItemId: "record" }))
+			.mismatches,
+	).toEqual([]);
+	const after = await owner.pilotWorkRecordExport({ orgId });
+	expect(after.records[0]).toMatchObject({
+		executorId: "other-lane",
+		admission: { id: "admission-2", workItemVersion: 3 },
+	});
+	expect(
+		after.comments.map((comment) => [comment.id, comment.removedAt !== null]),
+	).toEqual([
+		["comment-1", false],
+		["comment-2", true],
+		["comment-3", false],
+	]);
+
+	// Lose the copy, then restore it from the export.
+	await runInDurableObject(owner, (_instance, state) => {
+		state.storage.sql.exec(
+			"DELETE FROM work_records; DELETE FROM work_record_comments; DELETE FROM work_record_wakes;",
+		);
+	});
+	expect(
+		(await owner.pilotWorkRecordParity({ orgId, workItemId: "record" }))
+			.mismatches.length,
+	).toBeGreaterThan(0);
+	const restore = {
+		orgId,
+		restoreId: "restore-1",
+		authorizedBy: "admin",
+		snapshot: after,
+	};
+	expect(await owner.pilotWorkRecordRestore(restore)).toEqual({
+		records: 1,
+		comments: 3,
+		wakes: 3,
+		replayed: false,
+	});
+	expect(await owner.pilotWorkRecordRestore(restore)).toEqual({
+		records: 1,
+		comments: 3,
+		wakes: 3,
+		replayed: true,
+	});
+	expect(
+		await owner.pilotWorkRecordParity({ orgId, workItemId: "record" }),
+	).toMatchObject({ comments: 2, wakes: 3, mismatches: [] });
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
+
+	// An older snapshot reopens no wake, brings back no removed comment and
+	// keeps the newer routing and admission.
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-older",
+			snapshot: before,
+		}),
+	).toEqual({ records: 0, comments: 0, wakes: 0, replayed: false });
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
+
+	// A snapshot that moves an original ID is refused whole.
+	const moved = {
+		...after,
+		records: [...after.records, { ...after.records[0]!, id: "record-2" }],
+		comments: after.comments.map((comment) =>
+			comment.id === "comment-1"
+				? { ...comment, workItemId: "record-2" }
+				: comment,
+		),
+	};
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-moved",
+			snapshot: moved,
+		}),
+	).toEqual({
+		refused: "Comment comment-1 belongs to another Work Item in this store",
+	});
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-moved",
+			snapshot: after,
+		}),
+	).toMatchObject({ replayed: false });
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-unauthorized",
+			authorizedBy: "",
+		}),
+	).toEqual({ refused: "A restore needs the person who authorized it" });
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-foreign",
+			snapshot: { ...after, orgId: otherOrg },
+		}),
+	).toEqual({ refused: "The snapshot belongs to another organization" });
 });

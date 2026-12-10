@@ -433,6 +433,39 @@ authority. Undo retains the original reviewer, choice, reason and timestamp
 alongside the revocation time. A repeated Undo returns the existing result.
 Replaying the approval after Undo cannot reopen the request or run its effect.
 
+### Work identity and comments
+
+The same selector keeps a copy of the pilot organization's Work identity and
+comments in this store. For each Work Item it holds the original ID, creation
+time, routing fields (executor, dispatch state, priority, start date), the
+latest admission decision, every comment, and the wake outbox rows raised by
+the Work Item, its events and its requests. The shared store stays the
+record: comments, admission, routing and wakes are still written there.
+
+After each committed Work change the API asks this store to bring that Work
+Item's copy level (`organizationWorkRecordSync`), in pages of 200 with no
+length limit. A comment removed from the shared store keeps its row with a
+removal time, and a finished wake stays finished. A shared row whose original
+ID now names another organization, creation time, Work Item or wake source is
+not copied; parity reports it instead. `organizationWorkRecordParity` compares
+without writing. A failed sync leaves the copy behind until the next change or
+parity run. A finished wake the shared store has pruned is history, not a
+mismatch.
+
+`organizationWorkRecordExport` and `organizationWorkRecordRestore` move the
+copy between stores. A restore needs the person who authorized it. It keeps
+original IDs, fills gaps, takes a newer identity version, and never reopens a
+wake or brings back a removed comment. A snapshot that would give an existing
+ID another identity is refused whole. A repeated restore id changes nothing.
+
+Retiring the shared rows is out of scope for the pilot. A retirement would
+cover only this organization's `work_item_comments` rows and Work identity
+columns. It needs three things first: clean parity for every copied Work
+Item, a restore drill from an export that ends in clean parity, and
+authorization from the Database owner. Relations, sources, epics, projects
+and configuration move in later slices. Admission, budgets, routing writes
+and the wake outbox stay in the shared store until their own slices move them.
+
 ## Work dispatch shadow
 
 The private release can enable `ORGANIZATION_DISPATCH_SHADOW` in both API and
