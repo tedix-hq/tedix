@@ -4,6 +4,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { TediSetupChecklist } from "@/components/tedi-setup";
+import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
@@ -221,6 +222,7 @@ export function TediOverview({ tediId }: { tediId: string }) {
 			{tediQuery.data && (
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}
+			<TediCodeExecutions tediId={tediId} />
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
