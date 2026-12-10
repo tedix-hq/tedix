@@ -210,6 +210,9 @@ export const workspaceWorkOfferProjectsQueryOptions = (workspaceId: string) =>
 export const workflowRunInspectQueryOptions = (runId: string) =>
 	osQuery.skills.inspectWorkflowRun.queryOptions({ input: { runId } });
 
+export const runUsefulnessQueryOptions = (runId: string) =>
+	osQuery.skills.getRunUsefulness.queryOptions({ input: { runId } });
+
 export const workflowRunTimelineQueryOptions = (runId: string) =>
 	osQuery.skills.getWorkflowRunTimeline.queryOptions({ input: { runId } });
 

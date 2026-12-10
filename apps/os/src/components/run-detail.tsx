@@ -60,6 +60,7 @@ import {
 	SkillRunStepsSection,
 	useSkillRunFailedItem,
 } from "@/components/skill-run-steps";
+import { SkillRunUsefulnessSection } from "@/components/skill-run-usefulness";
 import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
 import { RunRecordingNotes } from "@/components/run-recording-notes";
@@ -475,6 +476,7 @@ export function RunDetailPage() {
 						cost={runCostReading(run.id, costs).reading}
 						failureItem={failureItem}
 					/>
+					<SkillRunUsefulnessSection runId={runId} />
 					<RunTimeline runId={runId} />
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
