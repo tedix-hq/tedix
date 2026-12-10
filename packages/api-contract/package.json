@@ -466,6 +466,7 @@
 		"./utils/body-execution-result": "./src/utils/body-execution-result.ts",
 		"./utils/catalog-categories": "./src/utils/catalog-categories.ts",
 		"./utils/contract-routers": "./src/utils/contract-routers.ts",
+		"./utils/signed-in-route": "./src/utils/signed-in-route.ts",
 		"./utils/execution-requirement": "./src/utils/execution-requirement.ts",
 		"./utils/fact-evidence": "./src/utils/fact-evidence.ts",
 		"./utils/credit-pricing": "./src/utils/credit-pricing.ts",

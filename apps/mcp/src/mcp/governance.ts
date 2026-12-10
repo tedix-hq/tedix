@@ -1,3 +1,8 @@
+import { resolveContractEndpoint } from "@tedix/api-contract/utils/contract-routers";
+import {
+	signedInOnlyRole,
+	type SignedInRole,
+} from "@tedix/api-contract/utils/signed-in-route";
 import { getApiClient } from "../lib/api-client";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
@@ -904,25 +909,31 @@ function ownerApprovalRefusal(error: unknown): string | null {
 }
 
 /**
- * API routes that accept only a signed-in owner or admin. The kernel replay of
- * an approved card is not one, so a card for them can never run.
+ * The role a signed-in person needs for a call that no approval card can run.
+ * The kernel replay of an approved card is not a signed-in person. Routes
+ * declare this with a `signedInOnly` tag in their contract; certification
+ * runs of a skill are the one case decided by an argument.
  */
-const SIGNED_IN_PERSON_ENDPOINTS = new Set([
-	"dispatcherHealth/setRunnerPolicy",
-	"dispatcherHealth/testRunnerGateway",
-	"dispatcherHealth/testProviderKey",
-]);
-
-function onlyASignedInPersonCanRun(
+function signedInRoleNeeded(
 	tool: ApprovalTool,
 	args: Record<string, unknown> | undefined,
-): boolean {
-	if (tool.config?.transport !== "rpc") return false;
+): SignedInRole | undefined {
+	if (tool.config?.transport !== "rpc") return undefined;
 	const endpoint = tool.config.endpoint;
-	return (
-		(typeof endpoint === "string" &&
-			SIGNED_IN_PERSON_ENDPOINTS.has(endpoint)) ||
-		(endpoint === "skills/runWorkflow" && args?.certification === true)
+	if (typeof endpoint !== "string") return undefined;
+	if (endpoint === "skills/runWorkflow" && args?.certification === true)
+		return "admin_or_owner";
+	return signedInOnlyRole(resolveContractEndpoint(endpoint)?.route?.tags);
+}
+
+function signedInOnlyFailure(
+	tool: ApprovalTool,
+	role: SignedInRole,
+): CallToolResult {
+	const who =
+		role === "owner" ? "organization owner" : "organization owner or admin";
+	return approvalFailure(
+		`Only a signed-in ${who} can do "${tool.toolId}". An approval card could not run it, so none was created. Ask a ${who} to run it themselves, in Tedix OS or with the Tedix CLI signed in as them. For a draft skill test, that is the Test run button on the draft skill's page.`,
 	);
 }
 
@@ -959,14 +970,17 @@ async function ownerToolApproval(
 	tool: ApprovalTool,
 	options?: DestructiveApprovalOptions,
 ): Promise<CallToolResult | null | undefined> {
-	if (
-		!isOwnerApprovalReplayCall(agent, options) &&
-		onlyASignedInPersonCanRun(tool, options?.args)
-	)
-		return approvalFailure(
-			`Only a signed-in organization owner or admin can do "${tool.toolId}", in Tedix OS. An approval card could not run it, so none was created. Ask the owner to do it there; for a draft skill test, that is the Test run button on the draft skill's page.`,
-		);
 	const identity = agent.callerIdentity;
+	// A person calling directly is the signed-in caller the route wants; the
+	// API checks their role. Agents and the approval replay are not.
+	const signedInRole =
+		isOwnerApprovalReplayCall(agent, options) ||
+		(callerIsUserPrincipalPath(agent) &&
+			!identity?.ownerHostSessionId &&
+			!identity?.externalAgentPrincipalId)
+			? undefined
+			: signedInRoleNeeded(tool, options?.args);
+	if (signedInRole) return signedInOnlyFailure(tool, signedInRole);
 	const requestingAgent =
 		identity?.authType === "external_agent" &&
 		identity.externalAgentPrincipalId &&

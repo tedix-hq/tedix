@@ -20,6 +20,7 @@ import {
 	providerKeySpendResultSchema,
 } from "../schemas/runner-policy";
 import * as z from "zod";
+import { signedInOnly } from "../utils/signed-in-route";
 import {
 	ListRunnerThroughputInputSchema,
 	ListRunnerThroughputResultSchema,
@@ -108,6 +109,7 @@ export const dispatcherHealthContract = oc
 			.output(listRunnerPolicyRevisionsResultSchema),
 		setRunnerPolicy: oc
 			.route({
+				tags: [signedInOnly("owner")],
 				method: "POST",
 				path: "/runner-policy",
 				summary: "Save a runner policy revision as an organization owner",
@@ -116,6 +118,7 @@ export const dispatcherHealthContract = oc
 			.output(runnerPolicyRevisionSchema),
 		testRunnerGateway: oc
 			.route({
+				tags: [signedInOnly("owner")],
 				method: "POST",
 				path: "/runner-policy/test-gateway",
 				summary:
@@ -127,6 +130,7 @@ export const dispatcherHealthContract = oc
 			.output(testRunnerGatewayResultSchema),
 		testProviderKey: oc
 			.route({
+				tags: [signedInOnly("owner")],
 				method: "POST",
 				path: "/runner-policy/test-provider-key",
 				summary: "Run one live test call with the organization's own model key",
