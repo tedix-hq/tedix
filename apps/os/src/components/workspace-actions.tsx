@@ -21,6 +21,7 @@ import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Text } from "@/components/kumo/text";
 import { WorkspaceEffectList } from "@/components/workspace-delete-dialog";
 import { WorkspaceIconField } from "@/components/workspace-icon-field";
+import { WorkspaceChatsField } from "@/components/workspace-chats-field";
 import { WorkspaceDefaultTediField } from "@/components/workspace-default-tedi-field";
 import { WorkspaceAgentAccessField } from "@/components/workspace-agent-access-field";
 import { useWorkspaceMuteState } from "@/components/workspace-muted-icon";
@@ -159,6 +160,7 @@ export function WorkspaceFormDialog({
 						<>
 							<WorkspaceIconField workspace={workspace} />
 							<WorkspaceDefaultTediField workspace={workspace} />
+							<WorkspaceChatsField workspace={workspace} />
 							<WorkspaceAgentAccessField workspace={workspace} />
 						</>
 					) : null}
