@@ -4693,6 +4693,7 @@ const defaultDeps: DispatcherDeps = {
 };
 
 export class LaneDispatcher {
+	private static antigravityPathLogged = false;
 	private running = new Map<string, Promise<void>>();
 	private identityReads = new Set<Promise<void>>();
 	private preparing = new Set<string>();
@@ -4823,6 +4824,11 @@ export class LaneDispatcher {
 		deps: Partial<DispatcherDeps> = {},
 	) {
 		this.deps = { ...defaultDeps, ...deps };
+		const antigravity = antigravityCommand();
+		if (antigravity && !LaneDispatcher.antigravityPathLogged) {
+			LaneDispatcher.antigravityPathLogged = true;
+			this.log("antigravity-path-resolved", undefined, antigravity);
+		}
 		this.identityApprovals = readDispatcherIdentityApprovals(directory);
 		this.preflight = cachedExecutorPreflight(
 			options.repo,

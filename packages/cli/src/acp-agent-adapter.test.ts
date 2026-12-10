@@ -1,4 +1,7 @@
 import { expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { AcpAgentAdapter } from "./acp-agent-adapter";
 import { acpAgents } from "./acp-agents";
 import { type AcpConnection } from "./acp-process";
@@ -74,6 +77,58 @@ function fixture(agent: keyof typeof acpAgents): AdapterFixture {
 
 for (const agent of ["antigravity", "devin"] as const)
 	adapterConformance(`${agent} ACP`, () => fixture(agent));
+
+it("reuses the Antigravity executable while its version check leaves timers running", async () => {
+	const directory = mkdtempSync(join(tmpdir(), "tedix-agy-"));
+	try {
+		const binary = join(directory, "agy");
+		writeFileSync(
+			binary,
+			"#!/bin/sh\nfor i in 1 2 3 4 5 6 7 8 9 10; do\n" +
+				'  if [ -f "$TEDIX_TEST_AGY_READY" ]; then echo 1.2.3; exit 0; fi\n' +
+				"  /bin/sleep 0.1\ndone\nexit 1\n",
+			{ mode: 0o700 },
+		);
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				"-e",
+				`
+					import assert from "node:assert/strict";
+					import { acpAgentRow } from "./acp-agents";
+					import { antigravityStatus } from "./antigravity-config";
+					let lookups = 0;
+					Bun.which = () => { lookups++; return process.env.TEDIX_TEST_AGY; };
+					assert.equal(acpAgentRow("antigravity").command, process.env.TEDIX_TEST_AGY);
+					const ready = Bun.sleep(25).then(() => Bun.write(process.env.TEDIX_TEST_AGY_READY, ""));
+					const status = await antigravityStatus();
+					await ready;
+					assert.equal(status.version, "1.2.3");
+					assert.equal(acpAgentRow("antigravity").command, process.env.TEDIX_TEST_AGY);
+					assert.equal(lookups, 1);
+				`,
+			],
+			{
+				cwd: import.meta.dir,
+				env: {
+					...process.env,
+					ANTIGRAVITY_CONFIG_DIR: directory,
+					TEDIX_TEST_AGY: binary,
+					TEDIX_TEST_AGY_READY: join(directory, "ready"),
+				},
+				stderr: "pipe",
+				timeout: 3_000,
+			},
+		);
+		const [exitCode, stderr] = await Promise.all([
+			child.exited,
+			new Response(child.stderr).text(),
+		]);
+		expect(exitCode, stderr).toBe(0);
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
+});
 
 it("leaves a lost prompt delivery unknown and never replays it", async () => {
 	let sends = 0;

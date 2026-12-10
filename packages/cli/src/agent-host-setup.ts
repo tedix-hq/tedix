@@ -1144,7 +1144,7 @@ export async function runAgentHostSetup(
 								? [
 										devinStatus(),
 										cursorStatus(),
-										antigravityStatus(),
+										await antigravityStatus(),
 										opencodeStatus(),
 										...(t3Status ? [t3Status] : []),
 									]
@@ -1183,7 +1183,7 @@ export async function runAgentHostSetup(
 					`cursor: Tedix MCP ${cursor.installed ? "configured" : "absent; run tedix setup agents --cursor --yes"}${cursor.version ? `; agent ${cursor.version}` : ""}; Connect OAuth: check Cursor's MCP settings.`,
 				);
 			if (cursor.problem) console.error(cursor.problem);
-			const antigravity = antigravityStatus();
+			const antigravity = await antigravityStatus();
 			if (antigravity.found)
 				console.log(
 					`antigravity: Tedix MCP ${antigravity.installed ? "configured" : "absent; run tedix setup agents --antigravity --yes"}${antigravity.version ? `; agy ${antigravity.version}` : ""}; sign-in: check Antigravity's MCP settings.`,
@@ -1274,7 +1274,7 @@ export async function runAgentHostSetup(
 				"Use --antigravity with --yes, --dry-run or --status only",
 			);
 		if (args.includes("--status")) {
-			const status = antigravityStatus();
+			const status = await antigravityStatus();
 			console.log(
 				`antigravity: ${status.found ? "found" : "not found"}; Tedix MCP ${status.installed ? "configured" : "absent"}${status.version ? `; agent ${status.version}` : ""}.`,
 			);

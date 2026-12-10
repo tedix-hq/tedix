@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
 	copyFileSync,
 	existsSync,
@@ -11,6 +10,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { applyEdits, modify, parse, type ParseError } from "jsonc-parser";
+import { laneCommand } from "./lane-command";
 import { withFileLockSync } from "./local-file-lock";
 
 const ANTIGRAVITY_CONNECT_URL = "https://connect.mcp.tedix.dev/mcp";
@@ -244,29 +244,28 @@ export interface AntigravityStatus {
 	problem?: string;
 }
 
+// Null caches a miss for this process.
+let resolvedCommand: string | null | undefined;
+
 /** Prefer an app-bundled CLI, then PATH and the standalone installer location. */
 export function antigravityCommand(): string | undefined {
-	const candidates = [
-		"/Applications/Antigravity.app/Contents/Resources/bin/agy",
-		join(homedir(), "Applications/Antigravity.app/Contents/Resources/bin/agy"),
-		"agy",
-		join(homedir(), ".local/bin/agy"),
-	];
-	for (const command of candidates) {
-		const probe = spawnSync(command, ["--version"], {
-			stdio: "ignore",
-			timeout: 5_000,
-		});
-		if (
-			probe.status === 0 ||
-			(probe.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT"
-		)
-			return command;
-	}
-	return undefined;
+	if (resolvedCommand === undefined)
+		resolvedCommand =
+			Bun.which("/Applications/Antigravity.app/Contents/Resources/bin/agy") ??
+			Bun.which(
+				join(
+					homedir(),
+					"Applications/Antigravity.app/Contents/Resources/bin/agy",
+				),
+			) ??
+			Bun.which("agy") ??
+			Bun.which(join(homedir(), ".local/bin/agy"));
+	return resolvedCommand ?? undefined;
 }
 
-export function antigravityStatus(env = process.env): AntigravityStatus {
+export async function antigravityStatus(
+	env = process.env,
+): Promise<AntigravityStatus> {
 	const command = antigravityCommand();
 	const status: AntigravityStatus = {
 		host: "antigravity",
@@ -279,11 +278,10 @@ export function antigravityStatus(env = process.env): AntigravityStatus {
 		status.problem = error instanceof Error ? error.message : String(error);
 	}
 	if (command) {
-		const version = spawnSync(command, ["--version"], {
-			encoding: "utf8",
+		const version = await laneCommand(command, ["--version"], {
 			timeout: 20_000,
 		});
-		const text = `${version.stdout ?? ""}${version.stderr ?? ""}`.trim();
+		const text = `${version.stdout}${version.stderr}`.trim();
 		if (text) status.version = text.split(/\s+/)[0];
 	}
 	return status;
