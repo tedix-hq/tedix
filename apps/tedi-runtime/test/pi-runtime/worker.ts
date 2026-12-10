@@ -158,7 +158,7 @@ export class PiRuntimeFixture extends Agent<Cloudflare.Env, State> {
 						return { receipt: crypto.randomUUID() };
 					},
 					settled: async (receipt, _message, measurement) => {
-						if (!receipt || !measurement.hasUsage)
+						if (!receipt || !measurement.usage)
 							throw new Error("usage receipt unavailable");
 						this.setState({ ...this.state, receipts: this.state.receipts + 1 });
 					},
