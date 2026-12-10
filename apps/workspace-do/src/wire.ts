@@ -1,4 +1,5 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -71,6 +72,7 @@ export interface QueuedMessageBody {
 	text: string;
 	displayText?: string;
 	attachments?: WorkspaceChatAttachment[];
+	focus?: WorkspaceChatFocus;
 	authorId: string;
 	authorKind: AuthorKind;
 	/** The workspace app the person asked from. */
@@ -87,6 +89,7 @@ export type WireEventBody =
 			text: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];
+			focus?: WorkspaceChatFocus;
 			authorId: string;
 			authorKind: AuthorKind;
 			/** The workspace app the person asked from. */
@@ -596,6 +599,7 @@ export type ClientFrame =
 			answerer?: "agent";
 			modelId?: string;
 			attachments?: WorkspaceChatAttachmentInput[];
+			focus?: WorkspaceChatFocus;
 			/** The workspace app the person asked from. */
 			fromAppId?: string;
 	  }

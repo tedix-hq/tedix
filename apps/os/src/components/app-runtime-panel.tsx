@@ -61,6 +61,7 @@ import {
 	DialogTitle,
 } from "@/components/kumo/dialog";
 import { AppRuntimeFrame } from "@/components/app-runtime-frame";
+import { useReportWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
 import { type OsThemeMode, useWorkspaceGadgetTheme } from "@/lib/theme";
 import {
 	AppRuntimeErrorBar,
@@ -819,6 +820,7 @@ export function AppRuntimeSandbox({
 		[reportsErrors, workspaceId, gadget.id, queryClient],
 	);
 	const chatTakesDrafts = useWorkspaceChatDraftHost(workspaceId);
+	const reportChatFocus = useReportWorkspaceChatFocus(gadget.id);
 	const docResourceAvailable = boundOutputs.some(
 		(row) => row.slot === context.settings.slot,
 	);
@@ -944,6 +946,11 @@ export function AppRuntimeSandbox({
 			}
 			html={html}
 			title={title}
+			onFocusChange={
+				!draftScopeId && revisionId && revisionId === liveRevisionId
+					? reportChatFocus
+					: undefined
+			}
 			onCall={async (method, args) => {
 				if (method === "doc.pickWorkspaceFile" || method === "doc.fileSlots") {
 					if (

@@ -1,3 +1,8 @@
+import {
+	AppRuntimeFocusSchema,
+	type WorkspaceChatFocus,
+} from "@tedix/api-contract/schemas/workspace-chat-focus";
+
 export const APP_RUNTIME_CALL_METHOD = "tedix/call";
 export const APP_RUNTIME_EXPORT_METHOD = "tedix/export";
 export const APP_RUNTIME_EXPORT_RESULT_METHOD = "tedix/export-result";
@@ -8,11 +13,7 @@ export const APP_RUNTIME_LANGUAGE_METHOD = "tedix/language";
 export const APP_RUNTIME_FOCUS_METHOD = "tedix/focus";
 export const APP_RUNTIME_NAVIGATE_METHOD = "tedix/navigate";
 
-export interface AppRuntimeFocus {
-	anchor: string;
-	label: string;
-	context?: string;
-}
+export type AppRuntimeFocus = Omit<WorkspaceChatFocus, "appId">;
 
 export function readAppRuntimeFocus(
 	params: unknown,
@@ -21,24 +22,10 @@ export function readAppRuntimeFocus(
 	if (!params || typeof params !== "object") return undefined;
 	const { focus } = params as { focus?: unknown };
 	if (focus === null) return null;
-	if (!focus || typeof focus !== "object") return undefined;
-	const { anchor, label, context } = focus as Record<string, unknown>;
-	if (
-		typeof anchor !== "string" ||
-		!anchor.trim() ||
-		anchor.length > 256 ||
-		typeof label !== "string" ||
-		!label.trim() ||
-		label.length > 120 ||
-		(context !== undefined &&
-			(typeof context !== "string" || context.length > 2_000))
-	)
-		return undefined;
-	return {
-		anchor: anchor.trim(),
-		label: label.trim(),
-		...(typeof context === "string" && context ? { context } : {}),
-	};
+	const parsed = AppRuntimeFocusSchema.safeParse(focus);
+	if (!parsed.success) return undefined;
+	const { anchor, label, context } = parsed.data;
+	return { anchor, label, ...(context ? { context } : {}) };
 }
 
 export interface AppRuntimeOutputRevision {

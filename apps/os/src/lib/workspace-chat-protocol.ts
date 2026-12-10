@@ -1,4 +1,5 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -110,6 +111,7 @@ export type WorkspaceChatClientMessage =
 			answerer?: "agent";
 			modelId?: string;
 			attachments?: WorkspaceChatAttachmentInput[];
+			focus?: WorkspaceChatFocus;
 			/** The workspace app the person asked from; shown under their message. */
 			fromAppId?: string;
 	  }
@@ -251,6 +253,7 @@ type QueuedMessage = Stamped & {
 	text: string;
 	displayText?: string;
 	attachments?: WorkspaceChatAttachment[];
+	focus?: WorkspaceChatFocus;
 	authorId: string;
 	authorKind: "person" | "tedi";
 };
@@ -295,6 +298,7 @@ export type WorkspaceChatLedgerEvent =
 			retryOfTurnId?: string;
 			displayText?: string;
 			attachments?: WorkspaceChatAttachment[];
+			focus?: WorkspaceChatFocus;
 			text: string;
 			respondingTediId?: string | null;
 			/** Why the workspace agent answers instead of the default tedi. */

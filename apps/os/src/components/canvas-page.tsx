@@ -182,6 +182,7 @@ import { useWorkspacePresence } from "@/lib/workspace-presence";
 import { useWorkspaceRole } from "@/lib/workspace-view-only";
 import { hostWorkspaceChatDrafts } from "@/lib/workspace-chat-draft-handoff";
 import type { ConversationSummary } from "@/lib/workspace-chat-protocol";
+import { WorkspaceChatFocusProvider } from "@/lib/workspace-chat-focus";
 import {
 	setChatNotifications,
 	useWorkspaceUnread,
@@ -3592,7 +3593,14 @@ export function CanvasPage({
 	);
 	return (
 		<AppRuntimeDraftProvider scope={workspaceId ?? "none"}>
-			<KeepAliveProvider>{page}</KeepAliveProvider>
+			<WorkspaceChatFocusProvider
+				key={workspaceId}
+				activeAppId={
+					showSelectedGadget && stageOpen ? selectedDoc.id : undefined
+				}
+			>
+				<KeepAliveProvider>{page}</KeepAliveProvider>
+			</WorkspaceChatFocusProvider>
 			{paletteOpen ? (
 				<Suspense fallback={null}>
 					<OsCommandPalette

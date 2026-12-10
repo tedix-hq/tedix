@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { WorkspaceChatClientMessage } from "../src/lib/workspace-chat-protocol";
 import { startEditorTabs } from "./doc-editor-tabs";
 
 // Journey: someone selects Sheet data, saves charts, and creates a read-only
@@ -43,9 +44,113 @@ const tabs = await startEditorTabs({
 });
 
 try {
-	const tab = await tabs.open();
+	const sent: Extract<WorkspaceChatClientMessage, { type: "send_turn" }>[] = [];
+	let seq = 0;
+	const conversationId = "sheet-focus-chat";
+	const tab = await tabs.open((page) => {
+		void page.routeWebSocket("**/workspace/*/chat", (socket) => {
+			const push = (event: object) => socket.send(JSON.stringify(event));
+			let subscribed = false;
+			socket.onMessage((raw) => {
+				const message = JSON.parse(String(raw)) as WorkspaceChatClientMessage;
+				const at = new Date().toISOString();
+				if (message.type === "subscribe") {
+					if (!subscribed) {
+						subscribed = true;
+						push({
+							type: "hello",
+							cursor: seq,
+							serverTime: at,
+							viewerId: "writer",
+							waiting: [],
+							conversations: [],
+						});
+					}
+					push({ type: "caught_up", conversationId: message.conversationId });
+					return;
+				}
+				if (message.type !== "send_turn") return;
+				sent.push(message);
+				const turnId = message.clientTurnId;
+				push({
+					type: "turn.accepted",
+					clientTurnId: turnId,
+					turnId,
+					conversationId,
+				});
+				const base = { turnId, conversationId, at };
+				push({
+					...base,
+					type: "turn.started",
+					seq: ++seq,
+					text: message.text,
+					focus: message.focus,
+					authorId: "writer",
+					authorKind: "person",
+				});
+				push({
+					...base,
+					type: "assistant.done",
+					seq: ++seq,
+					messageId: turnId,
+					text: `Reply ${sent.length}`,
+				});
+				push({
+					...base,
+					type: "turn.finished",
+					seq: ++seq,
+					status: "done",
+					durationMs: 1,
+				});
+			});
+		});
+	});
 	const frame = tab.frame;
 	const range = frame.getByRole("textbox", { name: "Cell or range" });
+	const chat = tab.page.getByRole("complementary", { name: "Workspace chat" });
+	const removeSelection = chat.getByRole("button", {
+		name: "Remove app selection",
+	});
+	const composer = chat.locator("[data-workspace-chat-input]");
+	const selectRange = async (value: string) => {
+		await range.fill(value);
+		await range.press("Enter");
+		await removeSelection.waitFor();
+	};
+	await selectRange("A2:B3");
+	await removeSelection.click();
+	await removeSelection.waitFor({ state: "hidden" });
+	await selectRange("A1:C4");
+	await composer.fill("What is in this range?");
+	await composer.press("Enter");
+	await chat
+		.getByText("Reply 1", { exact: true })
+		.waitFor({ timeout: 10_000 })
+		.catch(async (error: unknown) => {
+			throw new Error(
+				`Fixture received ${sent.map(({ text }) => text).join(", ")}; chat shows: ${await chat.innerText()}`,
+				{ cause: error },
+			);
+		});
+	await removeSelection.waitFor({ state: "hidden" });
+	await chat.getByText("Sales · A1:C4", { exact: true }).waitFor();
+	assert.equal(sent[0]?.focus?.label, "Sales · A1:C4");
+	assert.equal(sent[0]?.focus?.anchor, "sales:A1:C4");
+	assert.deepEqual(JSON.parse(sent[0]?.focus?.context ?? "null"), {
+		outputId: tabs.outputId,
+		sheetId: "sales",
+		sheetName: "Sales",
+		range: "A1:C4",
+	});
+	await composer.fill("A new question");
+	await composer.press("Enter");
+	await chat.getByText("Reply 2", { exact: true }).waitFor();
+	assert.equal(sent[1]?.focus, undefined);
+	assert.equal(
+		await chat.getByText("Sales · A1:C4", { exact: true }).count(),
+		1,
+	);
+
 	await range.fill("A1:C4");
 	await range.press("Enter");
 

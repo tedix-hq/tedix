@@ -217,6 +217,10 @@ import {
 } from "./person-chats";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { wrapUntrustedInput } from "@tedix/chat-transport/untrusted-input";
+import {
+	WorkspaceChatFocusSchema,
+	type WorkspaceChatFocus,
+} from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	Actor,
 	ChangeRecord,
@@ -583,6 +587,13 @@ interface TurnCheckpoint {
 	seq: number;
 	text: string;
 	modelId?: string;
+	focus?: WorkspaceChatFocus;
+}
+
+function appFocusPrompt(focus: WorkspaceChatFocus | undefined): string {
+	return focus
+		? `\n\n${wrapUntrustedInput(JSON.stringify(focus), "app_focus")}`
+		: "";
 }
 
 /** The tedi that answers a turn: a picked guest or the tedi that started it. */
@@ -1117,6 +1128,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					tediId: row.tedi_id,
 					text: checkpoint.text,
 					modelId: checkpoint.modelId,
+					focus: checkpoint.focus,
 					isolate: false,
 				},
 				controller,
@@ -2121,6 +2133,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				throw new Error("This model is not configured for workspace chat");
 			const text = input.text.trim();
 			if (!text) throw new Error("A turn needs text");
+			const focus =
+				input.actorKind === "user" && !input.fromAppId
+					? WorkspaceChatFocusSchema.safeParse(input.focus).data
+					: undefined;
+			input = { ...input, focus };
 			const selected = await resolveAttachments(
 				this.#dataPort(scope, input.actorKind),
 				input.attachments,
@@ -2190,6 +2207,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				const shown: QueuedRequest["shown"] = {
 					text,
 					...(displayText ? { displayText } : {}),
+					...(focus ? { focus } : {}),
 					...(selected.attachments.length
 						? { attachments: selected.attachments }
 						: {}),
@@ -2207,7 +2225,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.#queueMessage(working, turnId, now, {
 						actorId: input.actorId,
 						actorKind: input.actorKind,
-						modelText: text + selected.context,
+						modelText: text + selected.context + appFocusPrompt(focus),
 						request,
 					}),
 				);
@@ -2266,6 +2284,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				turnId,
 				text,
 				...(displayText ? { displayText } : {}),
+				...(focus ? { focus } : {}),
 				...(selected.attachments.length
 					? { attachments: selected.attachments }
 					: {}),
@@ -5889,6 +5908,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 							text: frame.text,
 							modelId: frame.modelId,
 							attachments: frame.attachments,
+							focus: frame.focus,
 							...(tediId ? { tediId } : {}),
 							...(inheritRecipient && !recipient ? { defaultTedi: true } : {}),
 							...(typeof frame.fromAppId === "string" &&
@@ -9273,7 +9293,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			imageAttachments: input.imageAttachments,
 			userText:
 				input.actorKind === "user"
-					? input.text
+					? input.text + appFocusPrompt(input.focus)
 					: input.actorKind === "service" && input.scheduledTask
 						? `Run the task the person scheduled and report the result here.\n\n${input.text}`
 						: wrapUntrustedInput(input.text, input.actorKind),
@@ -9653,6 +9673,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 												seq: this.#events.latestSeq(),
 												text: input.text,
 												modelId: input.modelId,
+												focus: input.focus,
 											} satisfies TurnCheckpoint)
 									: undefined,
 								resumeStep,

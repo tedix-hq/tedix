@@ -155,6 +155,9 @@ import { errorMessage } from "@/lib/orpc-error";
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
+import { useWorkspaceChatFocus } from "@/lib/workspace-chat-focus";
+import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import {
 	canvasGadgetsQueryOptions,
 	dispatcherHealthQueryOptions,
@@ -572,6 +575,7 @@ export function WorkspaceChat({
 			tediId?: string,
 			retryOfTurnId?: string,
 			files?: PendingChatFile[],
+			focus?: WorkspaceChatFocus,
 		) => {
 			const trimmed = text.trim();
 			if (!trimmed || !client || viewOnly || chatOff) return;
@@ -583,6 +587,7 @@ export function WorkspaceChat({
 				...(sentModelId ? { modelId: sentModelId } : {}),
 				...(attachments?.length ? { attachments } : {}),
 				...(files?.length ? { pendingFiles: files } : {}),
+				...(focus ? { focus } : {}),
 			});
 		},
 		[client, sentModelId, notePost, pinnedTediId, viewOnly, chatOff],
@@ -715,7 +720,7 @@ export function WorkspaceChat({
 					newDraftScope={newDraftScope}
 					placeholder={placeholder}
 					label={composerLabel}
-					onSend={(text, attachments, tediId, files) => {
+					onSend={(text, attachments, tediId, files, focus) => {
 						if (viewOnly || chatOff) return undefined;
 						onSelectConversation(null);
 						notePost(text);
@@ -726,6 +731,7 @@ export function WorkspaceChat({
 							...(sentModelId ? { modelId: sentModelId } : {}),
 							...(attachments?.length ? { attachments } : {}),
 							...(files?.length ? { pendingFiles: files } : {}),
+							...(focus ? { focus } : {}),
 						});
 					}}
 					disabledReason={viewOnly ? VIEW_ONLY_CHAT_REASON : chatOff}
@@ -980,7 +986,7 @@ export function WorkspaceChat({
 				newDraftScope={newDraftScope}
 				placeholder={placeholder}
 				label={composerLabel}
-				onSend={(text, attachments, tediId, files) => {
+				onSend={(text, attachments, tediId, files, focus) => {
 					const editing = editingTurnId.current;
 					const lastTurn = state.turns.at(-1)?.turnId;
 					const id = send(
@@ -989,6 +995,7 @@ export function WorkspaceChat({
 						tediId,
 						editing && editing === lastTurn ? editing : undefined,
 						files,
+						focus,
 					);
 					if (id) editingTurnId.current = null;
 					return id;
@@ -1471,6 +1478,7 @@ function Thread({
 						{(!pendingSend.retryOfTurnId ||
 							pendingSend.retryOfTurnId !== visibleTurns.at(-1)?.turnId) && (
 							<UserBubble text={pendingSend.text} sentAt={pendingSend.sentAt}>
+								<WorkspaceChatFocusChip focus={pendingSend.focus} />
 								<PendingChatFiles
 									workspaceId={workspaceId}
 									files={pendingSend.files}
@@ -1919,6 +1927,7 @@ function TurnView({
 					{turn.fromAppId ? (
 						<AskedFromApp workspaceId={workspaceId} appId={turn.fromAppId} />
 					) : null}
+					<WorkspaceChatFocusChip focus={turn.focus} />
 				</>
 			) : null}
 			<WorkspaceChatMessageFiles
@@ -3127,6 +3136,7 @@ function Composer({
 		attachments?: WorkspaceChatAttachmentInput[],
 		answerer?: string,
 		files?: PendingChatFile[],
+		focus?: WorkspaceChatFocus,
 	) => string | undefined;
 	state: WorkspaceChatState;
 	client: WorkspaceChatClient | null;
@@ -3139,11 +3149,13 @@ function Composer({
 	modelControl: ReactNode;
 }) {
 	const localAiRoute = localWorkersAiRouteLabel();
+	const appSelection = useWorkspaceChatFocus();
 	const attachmentPicker = useRef<HTMLInputElement>(null);
 	type Submission = {
 		text: string;
 		files: WorkspaceChatComposerFile[];
 		answerer?: string;
+		focus?: WorkspaceChatFocus;
 	};
 	const waitingToSend = useRef<Submission[]>([]);
 	const [submitted, setSubmitted] = useState<
@@ -3438,6 +3450,7 @@ function Composer({
 			})),
 			submission.answerer,
 			submission.files,
+			submission.focus,
 		);
 		if (!id) return false;
 		returnedMessages.sent(id);
@@ -3478,9 +3491,11 @@ function Composer({
 			draft,
 			recipients.map(({ id, name }) => [id, name]),
 		);
-		const submission = {
+		const focus = appSelection.read();
+		const submission: Submission = {
 			text: draft,
 			files: selected,
+			...(focus ? { focus } : {}),
 			answerer:
 				mentioned.length === 1
 					? mentioned[0]
@@ -3494,6 +3509,7 @@ function Composer({
 		// In a new chat the first send also assigns the conversation id.
 		if (submitted) waitingToSend.current.push(submission);
 		else if (!sendSubmission(submission)) return;
+		appSelection.clear?.(focus);
 		historyPosition.current = null;
 		setDraft("");
 		setSelected(() => []);
@@ -3709,6 +3725,13 @@ function Composer({
 					skills={skillPills}
 					onRemove={(slug) => {
 						setDraft(removeSkillReference(draft, slug));
+						textarea.current?.focus();
+					}}
+				/>
+				<WorkspaceChatFocusChip
+					focus={disabledReason ? null : appSelection.focus}
+					onRemove={() => {
+						appSelection.clear?.(appSelection.focus);
 						textarea.current?.focus();
 					}}
 				/>

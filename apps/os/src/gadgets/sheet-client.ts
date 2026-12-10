@@ -1,4 +1,5 @@
 import type { AppRuntimeFormatters } from "@/lib/app-runtime-formatting";
+import type { AppRuntimeFocus } from "../lib/app-runtime-protocol";
 import type {
 	OsOutputContent,
 	OsWorkbook,
@@ -97,6 +98,7 @@ type RetainedDraft = { revision: number; content: Content };
 export interface SheetClientBridge {
 	format: AppRuntimeFormatters;
 	call<T = unknown>(method: string, args?: unknown): Promise<T>;
+	reportFocus?(focus: AppRuntimeFocus | null): void;
 }
 
 /** Grid metrics in CSS pixels. */
@@ -1587,9 +1589,26 @@ export async function mountSheetClient(
 					: "";
 		});
 	}
-	function selectionChanged() {
-		paintSelection();
-		syncChrome();
+	function selectionChanged(rebuildGrid = false) {
+		if (rebuildGrid) syncGrid();
+		else {
+			paintSelection();
+			syncChrome();
+		}
+		if (!loaded || !bridge.reportFocus) return;
+		const { id: sheetId, name: sheetName } = sheet();
+		const range = namebox.value;
+		const label = `${sheetName.slice(0, 117 - range.length).toWellFormed()} · ${range}`;
+		bridge.reportFocus({
+			anchor: `${sheetId}:${range}`,
+			label,
+			context: JSON.stringify({
+				outputId: loaded.output.id,
+				sheetId,
+				sheetName: sheetName.slice(0, 120).toWellFormed(),
+				range,
+			}),
+		});
 	}
 	function renderCharts() {
 		chartLayer.replaceChildren();
@@ -1724,8 +1743,7 @@ export async function mountSheetClient(
 			focus: { row, column },
 		};
 		clampSelection();
-		if (grow) syncGrid();
-		else selectionChanged();
+		selectionChanged(grow);
 	}
 	/** Scroll just enough to bring the active cell into view. */
 	function reveal(point = selection.focus) {
@@ -2360,6 +2378,7 @@ export async function mountSheetClient(
 		selection = { anchor: { row: 0, column: 0 }, focus: { row: 0, column: 0 } };
 		grid.scrollTop = grid.scrollLeft = 0;
 		syncGrid();
+		bridge.reportFocus?.(null);
 		if (dirty) retainSoon();
 	}
 	function command(
@@ -3359,8 +3378,7 @@ export async function mountSheetClient(
 			focus: { row: match.row, column: match.column },
 		};
 		const d = dimensions();
-		if (match.row >= d.rows || match.column >= d.columns) syncGrid();
-		else selectionChanged();
+		selectionChanged(match.row >= d.rows || match.column >= d.columns);
 		reveal();
 		countFind();
 		paintFind();
@@ -3621,11 +3639,12 @@ export async function mountSheetClient(
 			selection.focus = clampCoordinate(next.focus, MAX_ROWS, MAX_COLUMNS);
 			const rows = Math.max(selection.focus.row, selection.anchor.row) + 1,
 				columns = Math.max(selection.focus.column, selection.anchor.column) + 1;
-			if (rows > d.rows || columns > d.columns) {
+			const grow = rows > d.rows || columns > d.columns;
+			if (grow) {
 				viewRows = Math.max(d.rows, rows);
 				viewColumns = Math.max(d.columns, columns);
-				syncGrid();
-			} else selectionChanged();
+			}
+			selectionChanged(grow);
 			reveal();
 			grid.focus();
 		} else note("Enter a cell or range such as A1:C5.", true);

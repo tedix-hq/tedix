@@ -7,6 +7,7 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import type { QueuedMessageChange } from "@/lib/workspace-chat-protocol";
 import type { ChatQueuedMessage } from "@/lib/workspace-chat-state";
 import { WorkspaceChatAuthor } from "./workspace-chat-author";
+import { WorkspaceChatFocusChip } from "./workspace-chat-focus-chip";
 import { WorkspaceChatMessageFiles } from "./workspace-chat-message-files";
 
 import { UserBubble } from "./workspace-chat-user-message";
@@ -72,6 +73,7 @@ export function QueuedMessages({
 							/>
 						</div>
 					)}
+					<WorkspaceChatFocusChip focus={message.focus} />
 					<WorkspaceChatMessageFiles
 						workspaceId={workspaceId}
 						files={message.attachments}
@@ -247,6 +249,7 @@ export function AddedMessages({
 							ownMessage(message, viewerId) ? Date.parse(message.at) : undefined
 						}
 					/>
+					<WorkspaceChatFocusChip focus={message.focus} />
 					<WorkspaceChatMessageFiles
 						workspaceId={workspaceId}
 						files={message.attachments}

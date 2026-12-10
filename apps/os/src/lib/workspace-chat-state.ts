@@ -1,4 +1,5 @@
 import type { WorkspaceCommandRule } from "@tedix/api-contract/schemas/workspace-machine";
+import type { WorkspaceChatFocus } from "@tedix/api-contract/schemas/workspace-chat-focus";
 import type {
 	ConversationWorkCard,
 	TrackWorkDraft,
@@ -140,6 +141,7 @@ export type ChatQueuedMessage = {
 	next?: boolean;
 	editing?: boolean;
 	attachments?: ChatTurn["attachments"];
+	focus?: WorkspaceChatFocus;
 	attachmentSeq?: number;
 	conversationId?: string;
 };
@@ -164,6 +166,7 @@ export type ChatTurn = {
 	text: string;
 	/** The workspace app the person asked from. */
 	fromAppId?: string;
+	focus?: WorkspaceChatFocus;
 	attachments?: WorkspaceChatAttachment[];
 	attachmentSeq?: number;
 	/** Assistant prose so far; grows with every delta and settles on done. */
@@ -298,6 +301,7 @@ export type WorkspaceChatState = {
 		clientTurnId: string;
 		text: string;
 		sentAt: number;
+		focus?: WorkspaceChatFocus;
 		/** The files attached, shown in the sending bubble until it is echoed. */
 		files?: PendingChatFile[];
 	} | null;
@@ -372,6 +376,7 @@ function newTurn(
 		retryOfTurnId: event.retryOfTurnId,
 		text: event.displayText ?? event.text,
 		...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
+		focus: event.focus,
 		attachments: event.attachments,
 		attachmentSeq: event.seq,
 		reply: "",
@@ -624,6 +629,7 @@ export function applyWorkspaceChatEvent(
 					retryOfTurnId: event.retryOfTurnId,
 					text: event.displayText ?? event.text,
 					...(event.fromAppId ? { fromAppId: event.fromAppId } : {}),
+					focus: event.focus,
 					...(event.runReport ? { runReport: event.runReport } : {}),
 					attachments: event.attachments,
 					attachmentSeq: event.seq,
@@ -1204,6 +1210,7 @@ function queuedMessage(
 		at: event.type === "message.queue_updated" ? event.queuedAt : event.at,
 		authorId: event.authorId,
 		authorKind: event.authorKind,
+		focus: event.focus,
 		...(event.type === "message.queued" ||
 		event.type === "message.queue_updated"
 			? { queueSeq: event.seq }

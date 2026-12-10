@@ -121,6 +121,7 @@ export type WorkspaceChatClient = {
 		pendingFiles?: PendingChatFile[];
 		/** The workspace app the person asked from. */
 		fromAppId?: string;
+		focus?: Extract<WorkspaceChatClientMessage, { type: "send_turn" }>["focus"];
 	}): string;
 	/** `likeThis` also approves the same kind of action for the rest of that turn. */
 	decideApproval(
@@ -764,6 +765,7 @@ export function createWorkspaceChatClient(
 				clientTurnId,
 				text: input.text,
 				sentAt: nowFn(),
+				...(input.focus ? { focus: input.focus } : {}),
 				...(input.pendingFiles?.length ? { files: input.pendingFiles } : {}),
 				...(input.retryOfTurnId ? { retryOfTurnId: input.retryOfTurnId } : {}),
 			});
@@ -785,6 +787,7 @@ export function createWorkspaceChatClient(
 				...(input.modelId !== undefined ? { modelId: input.modelId } : {}),
 				attachments: input.attachments,
 				...(input.fromAppId ? { fromAppId: input.fromAppId } : {}),
+				...(input.focus ? { focus: input.focus } : {}),
 			};
 			outbox.set(clientTurnId, message);
 			if (!send(message)) {
