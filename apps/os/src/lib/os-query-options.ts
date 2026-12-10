@@ -790,6 +790,14 @@ export const rationaleListQueryOptions = (
 export const tediRationaleQueryOptions = (tediId: string, limit: number) =>
 	rationaleListQueryOptions({ tediId, limit });
 
+/** Totals, daily cost history and recommendations for the tedi Efficiency card. */
+export const tediUsageQueryOptions = (
+	tediId: string,
+	period: NonNullable<
+		ClientInput<typeof osApi.tediUsage.getTediUsage>["period"]
+	>,
+) => osQuery.tediUsage.getTediUsage.queryOptions({ input: { tediId, period } });
+
 /** Per-run USD comes from `tedi_call_costs` rows, grouped by runId client-side. */
 export const tediCallCostsQueryOptions = (
 	tediId: string,
