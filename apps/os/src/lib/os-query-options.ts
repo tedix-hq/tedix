@@ -1392,6 +1392,12 @@ export const notebookLessonsQueryOptions = () =>
 		refetchInterval: WORK_OFFICE_REFETCH_MS,
 	});
 
+/** Delivered vs holdout corrections for the caller's lessons over recent weeks. */
+export const lessonEffectivenessQueryOptions = (weeks: number) =>
+	osQuery.agentTurnTriage.getLessonEffectiveness.queryOptions({
+		input: { weeks },
+	});
+
 export const workInteractionDetailQueryOptions = (
 	requestId: string,
 	responseCursor?: { at: string; id: string },

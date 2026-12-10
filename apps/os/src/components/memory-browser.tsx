@@ -54,6 +54,7 @@ import { Text } from "./kumo/text";
 import { LoadError } from "./kumo/alert";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription } from "./kumo/empty";
 import { ListSkeleton } from "./list-skeleton";
+import { LessonEffectiveness } from "./lesson-effectiveness";
 import {
 	collapseWhitespace,
 	MemoryHealthFindingsSection,
@@ -570,6 +571,7 @@ export function MemoryBrowser({
 							</div>
 						)}
 					</div>
+					{search.tab === "rules" && <LessonEffectiveness />}
 					{activeQuery.isError && (
 						<LoadError
 							title={`${label} is unavailable`}
