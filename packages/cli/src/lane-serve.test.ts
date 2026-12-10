@@ -7960,6 +7960,16 @@ describe("dispatcher admission", () => {
 						effort: ++asked === 1 ? effort : "high",
 						selectionConfidence,
 						confidence: 0.9,
+						routeReason: {
+							probability: selectionConfidence,
+							cutoff: 0.3,
+							refused: [
+								{
+									route: "codex / slow-example",
+									why: "its provider is backing off after a refusal",
+								},
+							],
+						},
 						latencyMs: 200,
 						reason: "Short tasks",
 					} as T;
@@ -7993,6 +8003,16 @@ describe("dispatcher admission", () => {
 						effort: launchedEffort,
 						decider,
 						reason: expect.any(String),
+						routeReason: {
+							probability: selectionConfidence,
+							cutoff: 0.3,
+							refused: [
+								{
+									route: "codex / slow-example",
+									why: "its provider is backing off after a refusal",
+								},
+							],
+						},
 						clef: {
 							decider,
 						},

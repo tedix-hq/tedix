@@ -17,7 +17,10 @@ import {
 	parseThreadHostModel,
 	resolveAttemptPricing,
 } from "@tedix/api-contract/schemas/runner-policy";
-import type { ChooseWorkToolResult } from "@tedix/api-contract/schemas/agent-turn-triage";
+import {
+	type ChooseWorkToolResult,
+	RouteReasonSchema,
+} from "@tedix/api-contract/schemas/agent-turn-triage";
 import { ResolvedRoutingModeSchema } from "@tedix/api-contract/schemas/routing-mode";
 import {
 	ConfiguredLocalExecutorSchema,
@@ -9393,6 +9396,7 @@ export class LaneDispatcher {
 				: `${note}\nRunner choice: ${JSON.stringify({
 						...receipt,
 						routingMode: answer.routingMode,
+						routeReason: answer.routeReason,
 						confidence: answer.confidence,
 						selectionConfidence: answer.selectionConfidence,
 					})}`;
@@ -10188,6 +10192,7 @@ export class LaneDispatcher {
 			const routingMode = ResolvedRoutingModeSchema.safeParse(
 				clef?.routingMode,
 			);
+			const routeReason = RouteReasonSchema.safeParse(clef?.routeReason);
 			const effort =
 				selection.options?.reasoningEffort ??
 				selection.options?.effort ??
@@ -10227,6 +10232,7 @@ export class LaneDispatcher {
 					reason: chosen.pick.reason,
 				}),
 				clef,
+				...(routeReason.success ? { routeReason: routeReason.data } : {}),
 			};
 			const hosted = hostedAgentAdapters.get(executor);
 			const selectedRoute =

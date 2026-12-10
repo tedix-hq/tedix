@@ -1,3 +1,4 @@
+import { RouteReasonSchema } from "@tedix/api-contract/schemas/agent-turn-triage";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { formatCount, formatUsd } from "@/lib/format";
 import { runnerExecutorName } from "@/lib/work-runners";
@@ -93,11 +94,46 @@ export function readWorkAttemptTelemetry(
 	const runner = executor ? runnerExecutorName(executor) : null;
 	const exploration = isRecord(routing.exploration) ? routing.exploration : {};
 	const usualRunner = nonEmptyText(exploration.topPick);
+	const decider =
+		routing.decider === "Clef" || routing.decider === "Jev"
+			? routing.decider
+			: null;
+	const why = nonEmptyText(routing.reason)?.replace(/^(Clef|Jev):\s*/, "");
+	const picked = executor
+		? [
+				runnerExecutorName(executor),
+				nonEmptyText(routing.configuredModel) &&
+					`on ${nonEmptyText(routing.configuredModel)}`,
+				nonEmptyText(routing.effort) &&
+					`at ${nonEmptyText(routing.effort)} effort`,
+			]
+				.filter(Boolean)
+				.join(" ")
+		: null;
+	const routeReason = RouteReasonSchema.safeParse(routing.routeReason);
+	const clef = isRecord(routing.clef) ? routing.clef : {};
 	const routingReason = [
 		usualRunner
 			? `This run tested an alternative to the rule’s first choice, ${runnerExecutorName(usualRunner)}.`
 			: null,
-		nonEmptyText(routing.reason),
+		decider && picked && why
+			? `${decider} picked ${picked} because ${why.replace(/\.$/, "")}.`
+			: why,
+		routeReason.success && routeReason.data.probability !== null
+			? `It rated this route ${Math.round(routeReason.data.probability * 100)}% likely to fit${
+					routeReason.data.cutoff !== null
+						? `; it needs at least ${Math.round(routeReason.data.cutoff * 100)}%`
+						: ""
+				}.`
+			: null,
+		routeReason.success && routeReason.data.refused.length > 0
+			? `It left out ${routeReason.data.refused
+					.map(({ route, why }) => `${route} (${why})`)
+					.join("; ")}.`
+			: null,
+		typeof clef.afterAttemptId === "string"
+			? "This was a retry, so Clef chose the route again."
+			: null,
 	]
 		.filter(Boolean)
 		.join(" ");

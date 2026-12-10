@@ -1085,4 +1085,6 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		"claudeAgent/alternate",
 		"claudeAgent/baseline",
 	]);
+	expect(unpriced.routeReason?.refused).toHaveLength(4);
+	expect(unpriced.routeReason?.refused[0]?.why).toMatch(/no price/);
 });

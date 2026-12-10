@@ -64,6 +64,7 @@ import {
 	type AgentTurnTriagePolicyState,
 	AgentTurnTriagePolicySchema,
 	type AgentTurnSteeringPolicy,
+	type RouteReason,
 	type TriageResult,
 } from "@tedix/api-contract/schemas/agent-turn-triage";
 import {
@@ -686,6 +687,16 @@ const triage = readOs.triage.handler(async ({ input, context }) => {
 	};
 });
 
+function refusedRouteName(
+	executor: string,
+	settings?: { model: string } & Parameters<typeof runnerChoiceEffort>[0],
+) {
+	return [executor, settings?.model, settings && runnerChoiceEffort(settings)]
+		.filter(Boolean)
+		.join(" / ")
+		.slice(0, 200);
+}
+
 const MEASURED_PICK_MODEL = "tedix/measured-v1";
 const JEV_PICK_MODEL = "typesafe/jev";
 const CLEF_ROUTE_TIMEOUT_MS = 1_500;
@@ -733,6 +744,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		: null;
 	const lanePolicy = lanePolicyParse?.success ? lanePolicyParse.data : null;
 	const laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]> = [];
+	const refused: RouteReason["refused"] = [];
 	const [profile, history] = await Promise.all([
 		resolveRoutingProfileFor(
 			context.db,
@@ -760,6 +772,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 			previous: history?.data[0],
 			lanePolicy,
 			laneDropped,
+			refused,
 		},
 	);
 	if (input.shadow && !workItemId) return { ...answer, routingMode };
@@ -853,6 +866,7 @@ async function decideTool(
 		previous,
 		lanePolicy,
 		laneDropped,
+		refused,
 	}: {
 		profile: RoutingProfile;
 		workIsCheck: boolean | null;
@@ -860,6 +874,7 @@ async function decideTool(
 		previous?: WorkAttempt;
 		lanePolicy: LaneExecutionPolicy | null;
 		laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]>;
+		refused: RouteReason["refused"];
 	},
 ): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
 	const started = Date.now();
@@ -888,6 +903,10 @@ async function decideTool(
 							model: settings?.model ?? null,
 							reason: `lane executor ${tool.executor} has no price; admission refuses it`,
 						});
+						refused.push({
+							route: refusedRouteName(tool.executor, settings),
+							why: "its lane executor has no price, so admission refuses it",
+						});
 						return [];
 					}
 					// A disabled provider or hidden model is never offered.
@@ -896,11 +915,24 @@ async function decideTool(
 							tool: tool.executor,
 							model: settings?.model ?? null,
 						})
-					)
+					) {
+						refused.push({
+							route: refusedRouteName(tool.executor, settings),
+							why: "its provider or model is turned off for this organization",
+						});
 						return [];
+					}
 					const capacity = tool.load?.providerCapacity?.[index];
-					if (capacity?.backoffUntil && Date.parse(capacity.backoffUntil) > now)
+					if (
+						capacity?.backoffUntil &&
+						Date.parse(capacity.backoffUntil) > now
+					) {
+						refused.push({
+							route: refusedRouteName(tool.executor, settings),
+							why: "its provider is backing off after a refusal",
+						});
 						return [];
+					}
 					const provider =
 						capacity?.provider ??
 						(tool.executor === "thread-host" && settings
@@ -1239,9 +1271,15 @@ async function decideTool(
 	}
 	reason = reason.slice(0, 500);
 	const option = picked ? choices.get(picked) : undefined;
+	const routeReason = (probability: number | null): RouteReason => ({
+		probability,
+		cutoff: model === CLEF_FLASH_MODEL ? CLEF_ROUTE_MIN_PROBABILITY : null,
+		refused: refused.slice(0, 16),
+	});
 	if (!option)
 		return {
 			status: "unavailable",
+			routeReason: routeReason(null),
 			executor: null,
 			confidence: null,
 			probabilities: null,
@@ -1268,6 +1306,7 @@ async function decideTool(
 		probabilities,
 		model,
 		decider,
+		routeReason: routeReason(confidence),
 		latencyMs: Date.now() - started,
 		reason,
 		...(settings && {

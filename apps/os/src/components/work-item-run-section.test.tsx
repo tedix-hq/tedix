@@ -284,6 +284,46 @@ describe("WorkItemRunView", () => {
 		});
 	});
 
+	it("says in plain words why Clef picked the route", () => {
+		const doc = page(
+			<WorkItemRunView
+				run={run({ steps: [], messages: [] })}
+				attempt={{
+					id: ATTEMPT_ID,
+					executorType: "external_agent",
+					executorId: "agent-1",
+					outcome: null,
+					metadata: {
+						routing: {
+							executor: "codex",
+							configuredModel: "fast-example",
+							effort: "high",
+							decider: "Clef",
+							reason: "Clef: Short tasks fits (0.62); best measured route.",
+							routeReason: {
+								probability: 0.62,
+								cutoff: 0.3,
+								refused: [
+									{
+										route: "codex / slow-example",
+										why: "its provider is backing off after a refusal",
+									},
+								],
+							},
+							clef: { afterAttemptId: "attempt-0" },
+						},
+					},
+				}}
+			/>,
+		);
+		const why = [...doc.querySelectorAll("dt")].find(
+			(label) => label.textContent === "Why it was chosen",
+		)?.nextElementSibling?.textContent;
+		expect(why).toBe(
+			"Clef picked Codex on fast-example at high effort because Short tasks fits (0.62); best measured route. It rated this route 62% likely to fit; it needs at least 30%. It left out codex / slow-example (its provider is backing off after a refusal). This was a retry, so Clef chose the route again.",
+		);
+	});
+
 	it("keeps an empty failed run's reason and next action visible", () => {
 		const doc = page(
 			<WorkItemRunView

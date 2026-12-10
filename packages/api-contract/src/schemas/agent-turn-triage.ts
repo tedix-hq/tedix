@@ -950,6 +950,25 @@ export const ChooseWorkToolInputSchema = z.strictObject({
 });
 export type ChooseWorkToolInput = z.infer<typeof ChooseWorkToolInputSchema>;
 
+/**
+ * Why a route was picked, in numbers and short phrases only: never the Work
+ * text or a prompt. `cutoff` is the lowest probability Clef accepts and is null
+ * when no Clef judgment ran (a measured pick or a retry that kept its route).
+ */
+export const RouteReasonSchema = z.object({
+	probability: z.number().min(0).max(1).nullable(),
+	cutoff: z.number().min(0).max(1).nullable(),
+	refused: z
+		.array(
+			z.object({
+				route: z.string().max(200),
+				why: z.string().max(200),
+			}),
+		)
+		.max(16),
+});
+export type RouteReason = z.infer<typeof RouteReasonSchema>;
+
 export const ChooseWorkToolResultSchema = z.object({
 	decisionId: z.string().uuid().optional(),
 	chosenKey: z.string().optional(),
@@ -974,6 +993,9 @@ export const ChooseWorkToolResultSchema = z.object({
 		.describe("The execution model selected from the menu"),
 	effort: effortSchema.nullable().optional(),
 	selectionConfidence: z.number().min(0).max(1).optional(),
+	routeReason: RouteReasonSchema.optional().describe(
+		"Probability, cutoff and refused routes behind the pick",
+	),
 	latencyMs: z.number().int().nonnegative(),
 	reason: z
 		.string()
