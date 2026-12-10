@@ -90,6 +90,44 @@ describe("CustomAdapter", () => {
 		expect(result.items[0]?.id).toBe("product-1");
 	});
 
+	it("parses XML responses into items", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi
+				.fn()
+				.mockResolvedValue(
+					new Response(
+						'<?xml version="1.0"?><root><items><id>p-1</id><title>Example</title></items></root>',
+						{ headers: { "content-type": "application/xml" } },
+					),
+				),
+		);
+		const adapter = new CustomAdapter({
+			id: "adapter-1",
+			appId: "app-1",
+			name: "example",
+			displayName: null,
+			adapterType: "custom",
+			config: {
+				baseUrl: "https://example.com",
+				endpoints: { search: "/search" },
+				itemsPath: "root.items",
+				responseFormat: "xml",
+			},
+			fieldMappings: null,
+			verticals: null,
+			enabled: true,
+			priority: 0,
+			createdAt: null,
+			updatedAt: null,
+		});
+
+		const result = await adapter.search("example", {}, { env: {} });
+
+		expect(result.success).toBe(true);
+		expect(result.items[0]?.id).toBe("p-1");
+	});
+
 	it.each([
 		"http://localhost:8787",
 		"https://api.tedix.dev",

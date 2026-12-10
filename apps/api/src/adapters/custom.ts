@@ -15,6 +15,7 @@
  * @module @tedix/api/adapters/custom
  */
 
+import { XMLParser } from "fast-xml-parser";
 import { guardedFetch } from "@tedix/ssrf-guard";
 import { isUnsafePathSegment } from "@tedix/api-contract/schemas/adapter-bindings";
 import type {
@@ -285,7 +286,15 @@ export class CustomAdapter extends BaseAdapter {
 
 			// Extract items array from response
 			const itemsPath = this.customConfig.itemsPath ?? "data";
-			const rawItems = getByPath(data, itemsPath);
+			const found = getByPath(data, itemsPath);
+			// XML collapses a single repeated element into an object
+			const rawItems =
+				this.customConfig.responseFormat === "xml" &&
+				found !== null &&
+				typeof found === "object" &&
+				!Array.isArray(found)
+					? [found]
+					: found;
 
 			if (!Array.isArray(rawItems)) {
 				return this.createSuccessResult([], {
@@ -670,14 +679,12 @@ export class CustomAdapter extends BaseAdapter {
 		const responseFormat = this.customConfig.responseFormat ?? "json";
 
 		if (responseFormat === "xml") {
-			// XML parsing would require a library like fast-xml-parser
-			// For now, try to parse as JSON anyway in case it's actually JSON
 			const text = await response.text();
-			try {
-				return JSON.parse(text);
-			} catch {
-				throw new Error("XML response format not yet supported");
-			}
+			return new XMLParser({
+				ignoreAttributes: false,
+				attributeNamePrefix: "@_",
+				processEntities: true,
+			}).parse(text);
 		}
 
 		return response.json();
