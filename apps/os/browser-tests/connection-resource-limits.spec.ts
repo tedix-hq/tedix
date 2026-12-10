@@ -25,26 +25,6 @@ try {
 	});
 	const errors: string[] = [];
 	page.on("pageerror", (error) => errors.push(error.message));
-	await page.route(
-		"**/api/rpc/connections/getConnectionsOverview*",
-		async (route) => {
-			const response = await route.fetch();
-			const body = await response.json();
-			const row = structuredClone(body.json.rows[0]);
-			row.provider = {
-				...row.provider,
-				appId: "github",
-				name: "GitHub",
-				category: "development",
-			};
-			row.accountLabel = "GitHub";
-			row.references = [];
-			row.connectionInstanceId = undefined;
-			body.json.rows.push(row);
-			body.json.total++;
-			await route.fulfill({ response, json: body });
-		},
-	);
 	await page.goto(`${server.origin}/admin/connections`);
 	const row = page.locator('li[data-account-group="github"]');
 	await row

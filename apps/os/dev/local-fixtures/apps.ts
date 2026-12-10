@@ -494,6 +494,7 @@ export const ORGANIZATION_INVENTORY: ConnectionInventoryRow[] = [
 	inventoryRow(INVENTORY_PROVIDERS.sentry, "tenant", "missing", [
 		["sentry", "Sentry issues"],
 	]),
+	inventoryRow(INVENTORY_PROVIDERS.github, "tenant", "present", []),
 ];
 
 export const PERSONAL_INVENTORY: ConnectionInventoryRow[] = [
