@@ -49,6 +49,7 @@ import {
 	AppTabLoading,
 } from "./app-detail-tab-shared";
 import { ToolSafetyDialog } from "./app-tool-safety-dialog";
+import { AdapterBoundSecrets } from "./app-adapter-secret-usage";
 import { osApi } from "@/lib/api";
 import { relativeTime } from "@/lib/time";
 import {
@@ -494,6 +495,7 @@ function AdapterRow({
 						)}
 					</div>
 				</div>
+				<AdapterBoundSecrets adapterId={adapter.id} />
 			</TableCell>
 			<TableCell className="w-16 text-right">
 				<Switch

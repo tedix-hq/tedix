@@ -25,6 +25,7 @@ import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";
 import { AppImageUpload } from "@/components/app-image-upload";
+import { SecretAdapterUsage } from "@/components/app-adapter-secret-usage";
 import { mcpEndpointUrl } from "@/components/app-detail";
 import { sentenceCase } from "@/lib/format";
 import {
@@ -625,6 +626,7 @@ function SecretRow({
 							({secret.hint})
 						</Text>
 					)}
+					<SecretAdapterUsage appId={appId} secretId={secret.id} />
 				</div>
 			</TableCell>
 			<TableCell>

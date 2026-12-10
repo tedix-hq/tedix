@@ -47,6 +47,9 @@ vi.mock("@/components/app-gateway-membership", () => ({
 vi.mock("@/components/app-image-upload", () => ({
 	AppImageUpload: () => null,
 }));
+vi.mock("@/components/app-adapter-secret-usage", () => ({
+	SecretAdapterUsage: () => null,
+}));
 vi.mock("@/components/app-mcp-oauth-settings", () => ({
 	McpOAuthSettings: () => null,
 }));
