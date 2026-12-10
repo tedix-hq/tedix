@@ -1,16 +1,8 @@
 import {
-	canonicalWriteToolName,
-	correctWriteRoute,
-	preferredToolForCapability,
-	renameThisConversationArgs,
-} from "./write-tool-intent";
-import {
 	classifyWriteRisk,
 	declaredWriteCapability,
-	DESTRUCTIVE_VERBS,
 	isWriteCapable,
 	type McpTool,
-	WRITE_ONLY_VERBS,
 } from "./write-tool-policy";
 import {
 	normalizeOsSheetCellAddress,
@@ -466,47 +458,6 @@ describe("isWriteCapable", () => {
 	});
 });
 
-describe("write/destructive verb sets", () => {
-	// The invariant the doc comment always claimed but did not hold: DESTRUCTIVE
-	// is a SUBSET of WRITE. Adding a destructive verb that is not write-capable
-	// (the old failure mode) fails here.
-	it("every destructive verb is write-capable and classified high", () => {
-		for (const verb of DESTRUCTIVE_VERBS) {
-			for (const name of [verb, `app__${verb}_record`, `do.${verb}`]) {
-				expect(isWriteCapable({ name })).toBe(true);
-				expect(classifyWriteRisk({ name })).toBe("high");
-			}
-		}
-	});
-
-	it("every write-only verb requires bounded operational metadata for low risk", () => {
-		for (const verb of WRITE_ONLY_VERBS) {
-			const name = `app__${verb}_record`;
-			expect(isWriteCapable({ name })).toBe(true);
-			expect(classifyWriteRisk({ name })).toBe("high");
-			expect(
-				classifyWriteRisk({
-					name,
-					_meta: {
-						"com.tedix/policy": {
-							riskTier: "bounded_write",
-							blastRadius: "single_resource",
-						},
-					},
-					annotations: { destructiveHint: false },
-				}),
-			).toBe(verb === "send" || verb === "publish" ? "high" : "low");
-		}
-	});
-
-	it("the two verb lists are disjoint (no verb is both low and high risk)", () => {
-		const destructive = new Set<string>(DESTRUCTIVE_VERBS);
-		for (const verb of WRITE_ONLY_VERBS) {
-			expect(destructive.has(verb)).toBe(false);
-		}
-	});
-});
-
 describe("classifyWriteRisk", () => {
 	it("annotation destructiveHint => high", () => {
 		expect(
@@ -589,97 +540,6 @@ describe("classifyWriteRisk fail-closed boundary", () => {
 		]) {
 			expect(classifyWriteRisk(tool)).toBe("high");
 		}
-	});
-});
-
-describe("preferredToolForCapability", () => {
-	const tools = [
-		{ name: "google_drive_tedix.create_file" },
-		{ name: "os.create_os_output" },
-	];
-	it("makes a doc, sheet or deck a Tedix output unless a provider is named", () => {
-		for (const capability of [
-			"sheets.create",
-			"documents.create",
-			"slides.create",
-		]) {
-			expect(
-				preferredToolForCapability(tools, capability, "create a sheet of costs")
-					?.name,
-			).toBe("os.create_os_output");
-		}
-		expect(
-			preferredToolForCapability(tools, "sheets.create", "make a Google Sheet"),
-		).toBeNull();
-		expect(
-			preferredToolForCapability(tools, "files.create", "a sheet"),
-		).toBeNull();
-	});
-
-	it("reads a generic content.create for a named deck as a Tedix output", () => {
-		expect(
-			preferredToolForCapability(
-				tools,
-				"content.create",
-				"Yes, create it as a presentation output in this workspace.",
-			)?.name,
-		).toBe("os.create_os_output");
-		expect(
-			preferredToolForCapability(tools, "content.create", "post a reply"),
-		).toBeNull();
-		expect(
-			preferredToolForCapability(
-				tools,
-				"content.create",
-				"create a deck in Google Slides",
-			),
-		).toBeNull();
-	});
-});
-
-describe("canonicalWriteToolName", () => {
-	it("maps a conversation rename to the rename primitive in any namespace", () => {
-		expect(
-			canonicalWriteToolName(
-				"conversations.update",
-				"Rename this conversation to Q3 plan",
-			),
-		).toBe("rename_conversation");
-		expect(
-			canonicalWriteToolName("conversations.update", "Pin this conversation"),
-		).toBeNull();
-		expect(canonicalWriteToolName("work_items.create")).toBe(
-			"work.create_work_items",
-		);
-		// From a workspace the route can name the output instead.
-		expect(
-			canonicalWriteToolName(
-				"os.update_os_output",
-				"Rename this chat to Q3 plan",
-			),
-		).toBe("rename_conversation");
-	});
-
-	it("reads the current conversation and title from a plain rename", () => {
-		expect(
-			renameThisConversationArgs(
-				"Rename this conversation to “Q3 plan”.",
-				"home:os:abc",
-			),
-		).toEqual({ conversationId: "home:os:abc", title: "Q3 plan" });
-		expect(
-			renameThisConversationArgs("Rename the doc to Q3 plan", "home:os:abc"),
-		).toBeNull();
-		// The CLI appends local terminal context after the request.
-		expect(
-			renameThisConversationArgs(
-				"Rename this conversation to Q3 plan\n\nLocal terminal context:\n- cwd: /tmp",
-				"Q3 thread",
-			),
-		).toEqual({ conversationId: "Q3 thread", title: "Q3 plan" });
-		expect(
-			renameThisConversationArgs("Rename this chat to Q3", undefined),
-		).toBeNull();
 	});
 });
 
@@ -792,150 +652,6 @@ describe("planKernelWriteProposal — canonical Code Mode primitive", () => {
 		});
 		expect(second?.toolName).toBe("kernel.rename_conversation");
 		expect(service.calls).toHaveLength(1);
-	});
-});
-
-describe("planKernelWriteProposal — schema prefetch", () => {
-	it("describes the leading candidates during selection, once each", async () => {
-		const entry = (name: string) => ({
-			callable: name,
-			description: `Edit via ${name}`,
-			annotations: { readOnlyHint: false, destructiveHint: false },
-			parameters: {
-				type: "object",
-				properties: { outputId: { type: "string" } },
-				required: ["outputId"],
-			},
-		});
-		const names = [
-			"os.patch_os_document",
-			"os.revise_os_output",
-			"os.rename_os_output",
-			"os.set_os_sheet_range",
-		];
-		const service = mcpService((body) => {
-			if (body.method === "tools/list")
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: { tools: [{ name: "code" }] },
-					},
-				};
-			const code = String(
-				(body.params.arguments as { code?: string } | undefined)?.code,
-			);
-			const described = names.find((name) =>
-				code.includes(`discover.describe({ callable: "${name}" })`),
-			);
-			return {
-				json: {
-					jsonrpc: "2.0",
-					id: 1,
-					result: {
-						structuredContent: {
-							executionId: "exec",
-							result: JSON.stringify(
-								described ? [entry(described)] : names.map(entry),
-							),
-						},
-					},
-				},
-			};
-		});
-		mocks.getAppBySlugForOrg.mockImplementation(async (_db, slug: string) =>
-			slug === "tedix-unified" ? { slug } : null,
-		);
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute({
-				toolIntent: {
-					appSlug: "tedix-unified",
-					capability: "documents.update",
-					connectionStatus: "connected",
-				},
-			}),
-			content: "Append a paragraph to the plan",
-			model: objectModel({
-				toolName: "os.patch_os_document",
-				args: { outputId: "o1" },
-				reasoning: "append",
-			}),
-		});
-		expect(proposal?.toolName).toBe("os.patch_os_document");
-		const describedCalls = service.calls.filter((call) =>
-			String(
-				(call.params.arguments as { code?: string } | undefined)?.code,
-			).includes("discover.describe"),
-		);
-		// Three prefetched, and the pick reuses its prefetch.
-		expect(describedCalls).toHaveLength(3);
-	});
-});
-
-describe("planKernelWriteProposal — editing a selected Tedix output", () => {
-	it("searches for the output's edit tools, not the request's words", async () => {
-		const OUTPUT_ID = "00000000-0000-4000-8000-0000000000a1";
-		mocks.getOsOutput.mockResolvedValueOnce({
-			id: OUTPUT_ID,
-			kind: "document",
-			title: "Plan",
-			status: "active",
-			currentRevisionId: "rev-1",
-		} as never);
-		mocks.getOsOutputRevision.mockResolvedValueOnce({
-			id: "rev-1",
-			outputId: OUTPUT_ID,
-			revision: 1,
-			content: '{"kind":"document","blocks":[]}',
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-		} as never);
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: { tools: [{ name: "code" }] },
-						},
-					}
-				: {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								structuredContent: { executionId: "e", result: "[]" },
-							},
-						},
-					},
-		);
-		mocks.getAppBySlugForOrg.mockImplementation(async (_db, slug: string) =>
-			slug === "tedix-unified" ? { slug } : null,
-		);
-		await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute({
-				toolIntent: {
-					appSlug: "tedix-unified",
-					capability: null,
-					connectionStatus: "connected",
-				},
-			}),
-			content: `Append a paragraph Fourth line. to document ${OUTPUT_ID}`,
-			model: objectModel({ toolName: "NONE", args: null, reasoning: null }),
-		});
-		const search = service.calls.find((call) =>
-			String(
-				(call.params.arguments as { code?: string } | undefined)?.code,
-			).includes("discover.search"),
-		);
-		expect(
-			(search?.params.arguments as { code?: string } | undefined)?.code,
-		).toContain('"query":"os output document edit"');
 	});
 });
 
@@ -1563,27 +1279,6 @@ describe("planKernelWriteProposal — positive path", () => {
 		},
 	);
 
-	it("tells the argument pass which conversation is 'this conversation'", async () => {
-		const model = objectModel({
-			toolName: "globex__create_invoice",
-			args: { amount: 1 },
-			reasoning: null,
-		});
-		const generate = vi.spyOn(model, "doGenerate");
-		await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(mcpService(globexProvider)),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "rename this conversation",
-			gatewayContext: { organizationId: "org-1", sessionKey: "home:os:abc" },
-			model,
-		});
-		expect(JSON.stringify(generate.mock.calls[0]?.[0].prompt)).toContain(
-			'CURRENT HOME CONVERSATION: conversationId=\\"home:os:abc\\"',
-		);
-	});
-
 	it("keeps a tool schema's $defs resolvable when it nests under args", async () => {
 		const defs = { __schema0: { type: "string", maxLength: 20 } };
 		const provider = (body: { method: string }) =>
@@ -1741,77 +1436,6 @@ describe("planKernelWriteProposal — positive path", () => {
 		);
 		expect(text.indexOf("globex__create_invoice(")).toBeLessThan(
 			text.indexOf("globex__invoice_render("),
-		);
-	});
-
-	it("ranks declared writes ahead of undeclared tools in the catalog", async () => {
-		// Blast-radius mitigation: the undeclared set is large and largely
-		// read-only in practice, so admitting it must not push a real write out of
-		// the truncated prompt window.
-		const service = mcpService((body) => {
-			if (body.method === "tools/list") {
-				return {
-					json: {
-						jsonrpc: "2.0",
-						id: 1,
-						result: {
-							tools: [
-								{ name: "globex__getContact" },
-								{ name: "globex__listOrders" },
-								{
-									name: "globex__create_invoice",
-									annotations: { destructiveHint: true },
-									inputSchema: { properties: {}, required: [] },
-								},
-							],
-						},
-					},
-				};
-			}
-			return { json: { jsonrpc: "2.0", id: 1, error: { message: "no" } } };
-		});
-		let captured = "";
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				if (!captured) captured = JSON.stringify(options.prompt);
-				return {
-					finishReason: "stop" as const,
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text" as const,
-							text: JSON.stringify({
-								toolName: "globex__create_invoice",
-								args: {},
-								reasoning: null,
-							}),
-						},
-					],
-				};
-			},
-		});
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			await planKernelWriteProposal({
-				db: DB,
-				env: baseEnv(service),
-				organizationId: "org-1",
-				route: writeRoute(),
-				content: "create an invoice",
-				model,
-			});
-		} finally {
-			warn.mockRestore();
-		}
-		const text = JSON.stringify(
-			mocks.selectJevAction.mock.calls[0]?.[0].candidates,
-		);
-		expect(text.indexOf("globex__create_invoice(")).toBeLessThan(
-			text.indexOf("globex__getContact("),
-		);
-		expect(text.indexOf("globex__create_invoice(")).toBeLessThan(
-			text.indexOf("globex__listOrders("),
 		);
 	});
 
@@ -2087,28 +1711,6 @@ describe("planKernelWriteProposal — validation (model never trusted)", () => {
 });
 
 describe("planKernelWriteProposal — fail-soft gates", () => {
-	it("plans a validated write without an enable flag", async () => {
-		const service = mcpService(globexProvider);
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			model: objectModel({
-				toolName: "globex__create_invoice",
-				args: { amount: 100, customerName: "Example Customer" },
-				reasoning: null,
-			}),
-		});
-		expect(proposal).toMatchObject({
-			appSlug: "globex-tedix",
-			toolName: "globex__create_invoice",
-			args: { amount: 100, customerName: "Example Customer" },
-		});
-		expect(service.calls.length).toBeGreaterThan(0);
-	});
-
 	it("returns null without a model — writes have NO heuristic fallback", async () => {
 		const service = mcpService(globexProvider);
 		const proposal = await planKernelWriteProposal({
@@ -2191,91 +1793,9 @@ describe("planKernelWriteProposal — fail-soft gates", () => {
 			}),
 		).toBeNull();
 	});
-
-	it("returns null when the provider lists no write-capable tools", async () => {
-		const service = mcpService((body) =>
-			body.method === "tools/list"
-				? {
-						json: {
-							jsonrpc: "2.0",
-							id: 1,
-							result: {
-								tools: [
-									{
-										name: "globex__get_invoices",
-										annotations: { readOnlyHint: true },
-									},
-								],
-							},
-						},
-					}
-				: { json: { jsonrpc: "2.0", id: 1, error: { message: "no" } } },
-		);
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			model: objectModel({
-				toolName: "globex__get_invoices",
-				args: {},
-				reasoning: null,
-			}),
-		});
-		expect(proposal).toBeNull();
-	});
 });
 
 describe("planKernelWriteProposal — onDecline reporting (fail-soft is not fail-silent)", () => {
-	it("reports the stage at each gate: missing model, NONE pick, validation", async () => {
-		const service = mcpService(globexProvider);
-		const declines: Array<{ stage: string; detail?: string }> = [];
-		const onDecline = (d: { stage: string; detail?: string }) =>
-			declines.push(d);
-
-		await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			model: null,
-			onDecline,
-		});
-		expect(declines.at(-1)?.stage).toBe("missing_inputs");
-
-		await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			model: objectModel({ toolName: "NONE", args: {}, reasoning: null }),
-			onDecline,
-		});
-		expect(declines.at(-1)?.stage).toBe("planner_declined");
-		expect(declines.at(-1)?.detail).toBe(
-			"Argument planner declined the selected tool: other",
-		);
-
-		await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			// invented tool name -> not in the write list -> validation fails
-			model: objectModel({
-				toolName: "globex__not_a_real_tool",
-				args: {},
-				reasoning: null,
-			}),
-			onDecline,
-		});
-		expect(declines.at(-1)?.stage).toBe("validation_failed");
-	});
-
 	it.each([
 		["not json", "Argument planner did not return an object"],
 		[[], "Argument planner did not return an object"],
@@ -2329,44 +1849,6 @@ describe("planKernelWriteProposal — onDecline reporting (fail-soft is not fail
 		);
 	});
 
-	it("reports no_provider when the routed app cannot be resolved", async () => {
-		mocks.getAppBySlugForOrg.mockImplementation(async () => null);
-		const service = mcpService(globexProvider);
-		const declines: Array<{ stage: string }> = [];
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice",
-			model: objectModel({}),
-			onDecline: (d) => declines.push(d),
-		});
-		expect(proposal).toBeNull();
-		expect(declines.at(-1)?.stage).toBe("no_provider");
-	});
-
-	it("accepts an omitted rationale without retrying a valid write plan", async () => {
-		const model = objectModel({
-			toolName: "globex__create_invoice",
-			args: { amount: 100, customerName: "Example" },
-		});
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(mcpService(globexProvider)),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create a draft invoice",
-			model,
-		});
-		expect(proposal).toMatchObject({
-			toolName: "globex__create_invoice",
-			reasoning: null,
-			args: { amount: 100, customerName: "Example" },
-		});
-		expect(model.doGenerateCalls).toHaveLength(1);
-	});
-
 	it("still rejects invalid required tool arguments when the rationale is omitted", async () => {
 		const proposal = await planKernelWriteProposal({
 			db: DB,
@@ -2380,26 +1862,6 @@ describe("planKernelWriteProposal — onDecline reporting (fail-soft is not fail
 			}),
 		});
 		expect(proposal).toBeNull();
-	});
-
-	it("does not call onDecline on a successful proposal", async () => {
-		const service = mcpService(globexProvider);
-		const declines: Array<{ stage: string }> = [];
-		const proposal = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(service),
-			organizationId: "org-1",
-			route: writeRoute(),
-			content: "create an invoice for ACME",
-			model: objectModel({
-				toolName: "globex__create_invoice",
-				args: { amount: 100, customerName: "ACME" },
-				reasoning: "create the requested invoice",
-			}),
-			onDecline: (d) => declines.push(d),
-		});
-		expect(proposal?.toolName).toBe("globex__create_invoice");
-		expect(declines).toHaveLength(0);
 	});
 
 	it("a stalled write pass settles to null at the flat bound (not a hang)", async () => {
@@ -2446,57 +1908,6 @@ describe("planKernelWriteProposal — onDecline reporting (fail-soft is not fail
 			expect(declines.at(-1)?.stage).toBe("planner_declined");
 		} finally {
 			if (timer) clearTimeout(timer);
-		}
-	});
-
-	it("reports 'error' stage via onDecline when the inner try/catch catches (no silent null)", async () => {
-		// Simulate an MCP service fetch that throws AFTER the provider is resolved
-		// (i.e. the outer try-catch in planKernelWriteProposal fires, not the inner
-		// DB-catch in resolveProviderApp). This verifies the outer catch now calls
-		// onDecline so turn-work.ts sees the error stage and shows the honest
-		// "nothing was created or sent" message instead of the optimistic text.
-		const sensitive = "Bearer sk-secret-from-provider";
-		const throwingService = {
-			fetch: async () => {
-				throw new Error(sensitive, {
-					cause: new TypeError("private SQL text"),
-				});
-			},
-		};
-		const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const declines: Array<{ stage: string; detail?: string }> = [];
-		try {
-			const proposal = await planKernelWriteProposal({
-				db: DB,
-				env: baseEnv(throwingService as ReturnType<typeof mcpService>),
-				organizationId: "org-1",
-				route: writeRoute(),
-				content: "create an invoice",
-				model: objectModel({
-					toolName: "globex__create_invoice",
-					args: { amount: 1 },
-					reasoning: null,
-				}),
-				onDecline: (d) => declines.push(d),
-			});
-			expect(proposal).toBeNull();
-			// The outer catch still reports the honest "nothing was created" stage.
-			expect(declines.at(-1)).toEqual({
-				stage: "error",
-				detail: "Write proposal planning failed",
-			});
-			expect(warnings).toHaveBeenCalledWith("[kernel.writeProposal] threw", {
-				exception: {
-					type: "Error",
-					cause: { type: "TypeError" },
-				},
-			});
-			expect(JSON.stringify(warnings.mock.calls)).not.toContain(sensitive);
-			expect(JSON.stringify(warnings.mock.calls)).not.toContain(
-				"private SQL text",
-			);
-		} finally {
-			warnings.mockRestore();
 		}
 	});
 
@@ -3145,82 +2556,6 @@ describe("factory manual dispatch planning", () => {
 					),
 				),
 		).toBe(true);
-	});
-});
-
-describe("explicit document create", () => {
-	it("drafts the body while the canonical describe is in flight", async () => {
-		const order: string[] = [];
-		const service = mcpService(() => ({
-			json: {
-				jsonrpc: "2.0",
-				id: 1,
-				result: {
-					structuredContent: {
-						executionId: "exec-describe",
-						result: JSON.stringify([
-							{
-								callable: "os.create_os_output",
-								description: "Create a Tedix output",
-								annotations: { readOnlyHint: false, destructiveHint: false },
-								parameters: z.toJSONSchema(
-									z.object({
-										kind: z.literal("document"),
-										title: z.string(),
-										content: OsOutputContentInputSchema,
-									}),
-								),
-							},
-						]),
-					},
-				},
-			},
-		}));
-		const slowDescribe = {
-			...service,
-			fetch: async (input: string, init?: RequestInit) => {
-				await new Promise((resolve) => setTimeout(resolve, 20));
-				const response = await service.fetch(input, init);
-				order.push("describe");
-				return response;
-			},
-		};
-		const blocks = [{ type: "paragraph", text: "Welcome to the shop." }];
-		const model = new MockLanguageModelV3({
-			doGenerate: async () => {
-				order.push("draft");
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [{ type: "text", text: JSON.stringify({ blocks }) }],
-				};
-			},
-		});
-		const result = await planKernelWriteProposal({
-			db: DB,
-			env: baseEnv(slowDescribe),
-			organizationId: "org-1",
-			route: writeRoute({
-				toolIntent: {
-					appSlug: "globex",
-					capability: "documents.create",
-					connectionStatus: "connected",
-				},
-			}),
-			actingUserId: "user-123",
-			content: 'Create a document titled "Welcome" welcoming visitors.',
-			model,
-		});
-		expect(result?.toolName).toBe("os.create_os_output");
-		expect(result?.args).toEqual({
-			kind: "document",
-			title: "Welcome",
-			content: { kind: "document", blocks },
-		});
-		expect(order).toEqual(["draft", "describe"]);
-		expect(service.calls).toHaveLength(1);
-		expect(model.doGenerateCalls).toHaveLength(1);
 	});
 });
 

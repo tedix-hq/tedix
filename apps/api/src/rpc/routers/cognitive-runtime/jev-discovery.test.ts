@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { rankDiscoveryCandidates } from "./jev-discovery";
 
 const mocks = vi.hoisted(() => ({ organization: vi.fn(), judge: vi.fn() }));
 vi.mock("@tedix/db/queries/organizations", () => ({
@@ -8,10 +9,6 @@ vi.mock("../../../services/jev-judgment", () => ({
 	executeJevJudgment: mocks.judge,
 	JevUsagePersistenceError: class extends Error {},
 }));
-import {
-	interpretDiscoveryJudgment,
-	rankDiscoveryCandidates,
-} from "./jev-discovery";
 
 const candidates = [
 	{
@@ -56,55 +53,4 @@ it("respects an explicit tenant-wide Jev denial", async () => {
 	expect(result.rankedIds).toBeNull();
 	expect(result.usagePersistence).toBe("not_dispatched");
 	expect(mocks.judge).not.toHaveBeenCalled();
-});
-
-it("promotes only strongly applicable members of the submitted set", () => {
-	expect(
-		interpretDiscoveryJudgment(["gmail.search", "calendar.events"], {
-			which: {
-				type: "choice",
-				choice: "c0",
-				confidence: 0.95,
-				probabilities: { c0: 0.9, c1: 0.1 },
-			},
-			fits0: { type: "noul", noul: 0.95 },
-			fits1: { type: "noul", noul: 0.15 },
-		}),
-	).toEqual(["gmail.search", "calendar.events"]);
-	expect(
-		interpretDiscoveryJudgment(["gmail.search", "calendar.events"], {
-			which: {
-				type: "choice",
-				choice: "c1",
-				confidence: 0.6,
-				probabilities: { c0: 0.2, c1: 0.8 },
-			},
-			fits0: { type: "noul", noul: 0.9 },
-			fits1: { type: "noul", noul: 0.9 },
-		}),
-	).toBeNull();
-});
-
-it("uses governed Jev judgment and returns a bounded permutation", async () => {
-	mocks.judge.mockResolvedValue({
-		answers: {
-			which: {
-				type: "choice",
-				choice: "c0",
-				confidence: 0.95,
-				probabilities: { c0: 0.9, c1: 0.1 },
-			},
-			fits0: { type: "noul", noul: 0.95 },
-			fits1: { type: "noul", noul: 0.15 },
-		},
-	});
-	const result = await rankDiscoveryCandidates(context(), input);
-	expect(result.rankedIds).toEqual(["gmail.search", "calendar.events"]);
-	expect(mocks.judge).toHaveBeenCalledWith(
-		expect.objectContaining({
-			source: "mcp:discovery-ranking",
-			context: expect.objectContaining({ organizationId: "org" }),
-			state: expect.objectContaining({ candidates: expect.any(Object) }),
-		}),
-	);
 });

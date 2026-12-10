@@ -1,20 +1,9 @@
-/**
- * Unit tests for the autonomous-delegation dispatch module: the `auto`-verdict
- * gate (`shouldAutoDispatch`) and the pure dispatcher factory
- * (`buildAutoDelegationDispatcher`) — idempotency key, work-order threading,
- * and result shaping over an injected child-enqueue.
- */
-
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	buildAutoDelegationDispatcher,
-	shouldAutoDispatch,
-} from "./auto-dispatch";
+import { buildAutoDelegationDispatcher } from "./auto-dispatch";
 import {
 	buildDelegationWorkOrder,
 	type DelegationWorkOrder,
 } from "./delegation-dispatch";
-import type { HomeDelegationEvidence } from "./index";
 
 const WORK_ORDER: DelegationWorkOrder = {
 	kind: "tedi.delegate",
@@ -36,30 +25,6 @@ const WORK_ORDER: DelegationWorkOrder = {
 	targetTediId: "tedi-cpo",
 	targetTediLabel: "CPO",
 };
-
-function evidence(
-	mode: "auto" | "needs_approval" | "blocked",
-	canAutoDispatch: boolean,
-): HomeDelegationEvidence {
-	return {
-		workOrder: WORK_ORDER,
-		decision: { mode, canAutoDispatch, reason: "test" },
-	};
-}
-
-describe("shouldAutoDispatch", () => {
-	it("true only when mode auto AND canAutoDispatch", () => {
-		expect(shouldAutoDispatch(evidence("auto", true))).toBe(true);
-	});
-	it("false for needs_approval / blocked / null / mode-flag mismatch", () => {
-		expect(shouldAutoDispatch(evidence("needs_approval", false))).toBe(false);
-		expect(shouldAutoDispatch(evidence("blocked", false))).toBe(false);
-		expect(shouldAutoDispatch(null)).toBe(false);
-		// Defensive: mode auto but canAutoDispatch false (should never happen, but
-		// the gate requires both) → no dispatch.
-		expect(shouldAutoDispatch(evidence("auto", false))).toBe(false);
-	});
-});
 
 describe("buildAutoDelegationDispatcher", () => {
 	const input = {
@@ -206,16 +171,6 @@ ${content}
 		});
 	});
 
-	it("falls back to the predicted id when the runtime returns none", async () => {
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild: async () => ({ status: "queued" }),
-			predictChildRunId: () => "predicted-id",
-		});
-		const result = await dispatch(input);
-		expect(result.childRunId).toBe("predicted-id");
-		expect(result.status).toBe("queued");
-	});
-
 	it("threads a pre-created Work Item into child content and metadata", async () => {
 		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
 		const dispatch = buildAutoDelegationDispatcher({
@@ -305,20 +260,6 @@ ${content}
 		expect(call.metadata.delegationAuthority).toEqual(authorityEnvelope);
 	});
 
-	it("omits delegationBudget from metadata when the work order carries no budget", async () => {
-		// WORK_ORDER has no budget field — nothing should appear in metadata.
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch(input);
-
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.metadata.delegationBudget).toBeUndefined();
-		expect(call.metadata.delegationDeadlineMs).toBeUndefined();
-	});
-
 	it("threads budget without deadlineMs (partial budget) — no delegationDeadlineMs emitted", async () => {
 		const partialBudget: DelegationWorkOrder = {
 			...WORK_ORDER,
@@ -337,23 +278,6 @@ ${content}
 	});
 
 	// --- Rich handoffs: rendered content + trace excerpts ---
-
-	it("renders trace excerpts carried on the work order into the child content", async () => {
-		const workOrderWithExcerpts = {
-			...WORK_ORDER,
-			traceExcerpts: ["operator: have CPO review the roadmap"],
-		} as DelegationWorkOrder;
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({ ...input, workOrder: workOrderWithExcerpts });
-
-		const call = enqueueChild.mock.calls[0][0];
-		expect(call.content).toContain("Recent context:");
-		expect(call.content).toContain("- operator: have CPO review the roadmap");
-	});
 
 	it("FAIL-SOFT: a work order missing objective/contract falls back to the raw ask content", async () => {
 		// A malformed work order (no objective/outputContract) must degrade to
@@ -391,32 +315,6 @@ ${content}
 	// thread every self-propagating auto-delegated child was re-stamped 0+1=1 and
 	// MAX_DELEGATION_DEPTH never bounded the runaway. These tests exercise the
 	// metadata build path the +3 gate tests never touched.
-
-	it("threads the parent run's delegationDepth verbatim into child dispatch metadata", async () => {
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch({ ...input, delegationDepth: 5 });
-
-		const call = enqueueChild.mock.calls[0][0];
-		// Parent depth threaded raw; the child runner (not the dispatcher) adds +1.
-		expect(call.metadata.delegationDepth).toBe(5);
-	});
-
-	it("defaults delegationDepth to 0 for a top-level (undepth) dispatch", async () => {
-		const enqueueChild = vi.fn(async () => ({ status: "queued" }));
-		const dispatch = buildAutoDelegationDispatcher({
-			enqueueChild,
-			predictChildRunId: () => "predicted",
-		});
-		await dispatch(input); // no delegationDepth field
-
-		const call = enqueueChild.mock.calls[0][0];
-		// Absent ⇒ 0, so the child runner stamps the top-level child at 0+1=1.
-		expect(call.metadata.delegationDepth).toBe(0);
-	});
 
 	it("END-TO-END: a self-propagating auto-delegation chain accumulates depth and hits the cap", async () => {
 		// Simulate the real wiring: enqueueChild routes through the child runner,

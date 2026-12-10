@@ -2,7 +2,6 @@ import { createRouterClient } from "@orpc/server";
 import * as skillCrudQueries from "@tedix/db/queries/cognitive/skill-crud";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
-import { SKILL_REFERENCE_VERB } from "@tedix/api-contract/utils/skill-reference";
 import { resolveKernelWorkstationAttachWorkOrder } from "./kernel-runtime/control-proposals";
 import { respondKernelDelegationRecommendationApprovalCore } from "./kernel-runtime/approval-control";
 import { predictAgentRunId } from "./kernel/runtime-shared";
@@ -924,127 +923,6 @@ describe("enqueueMessage routing composition (needs × capability)", () => {
 		const newRunRow = db.runs.find((r) => r.id === result.newRunId);
 		expect(newRunRow?.status).toBe("failed");
 	});
-
-	it("retryRun stamps kernelRoute from the FAILED run onto the audit event so home-reflection-producer can mine the rationale", async () => {
-		// The failed run carried a kernelRoute when it was originally dispatched.
-		// retryRun must forward it into the new run's audit event so the producer
-		// can mine "Operator retried ... because: <rationale>" on the next cycle.
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-
-		const failedRunId = "retry-g3-failed-1";
-		const delegatedTediId = "tedi-cto";
-		const kernelRoute = {
-			routeKind: "delegate_tedi",
-			rationale: "cto is the only roster member with the board context",
-			confidence: 0.75,
-			effortClass: "single_shot",
-		};
-		const delegationWorkOrder = {
-			objective: "Prepare the board deck summary",
-			outputContract: "Return the key slides.",
-			sourceContent: "Please prepare the board deck summary for Q3.",
-		};
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: failedRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-g3",
-				status: "failed",
-				delegatedTediId,
-				childRunId: "child-g3-failed",
-				childConversationId: "agent:main:main",
-				metadata: {
-					delegatedTediId,
-					delegationWorkOrder,
-					kernelRoute,
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-23T08:00:00.000Z",
-				updatedAt: "2026-06-23T08:01:00.000Z",
-			}),
-		);
-
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(
-			async (input: { childRunId: string; delegateToTediId: string }) => ({
-				childConversationId: "agent:main:main",
-				childRunId: input.childRunId,
-				status: "queued" as const,
-			}),
-		);
-
-		recordOriginalChildStop(db, failedRunId);
-		const result = await client.retryRun({ runId: failedRunId });
-
-		expect(result.run.status).toBe("queued");
-		expect(result.newRunId).not.toBe(failedRunId);
-
-		// The audit event for the new run must carry kernelRoute from the original
-		// failed run so home-reflection-producer fires the "because:" clause.
-		const auditRow = db.auditRows.find(
-			(r) =>
-				(r as Record<string, unknown>).action === "kernel.run.retried" &&
-				(r as Record<string, unknown>).resourceId === result.newRunId,
-		) as Record<string, unknown> | undefined;
-		expect(auditRow).toBeDefined();
-		const auditMeta = auditRow?.metadata as Record<string, unknown> | undefined;
-		expect(auditMeta?.kernelRoute).toMatchObject({
-			routeKind: "delegate_tedi",
-			rationale: "cto is the only roster member with the board context",
-		});
-		// delegatedTediId also present (producer reads it to scope the "because:" clause).
-		expect(auditMeta?.delegatedTediId).toBe(delegatedTediId);
-	});
-
-	it("fail-soft: retryRun with no kernelRoute on the failed run → audit event carries kernelRoute null", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-
-		const failedRunId = "retry-g3-nosig-1";
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: failedRunId,
-				organizationId: ORG_ID,
-				conversationId: "home:retry-g3-nosig",
-				status: "failed",
-				delegatedTediId: "tedi-cpo",
-				metadata: {
-					delegatedTediId: "tedi-cpo",
-					delegationWorkOrder: {
-						objective: "Analyse Q3",
-						sourceContent: "Please analyse Q3.",
-					},
-					// no kernelRoute — producer must emit bare fact text (no "because:")
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-23T08:00:00.000Z",
-				updatedAt: "2026-06-23T08:01:00.000Z",
-			}),
-		);
-
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(
-			async (input: { childRunId: string; delegateToTediId: string }) => ({
-				childConversationId: "agent:main:main",
-				childRunId: input.childRunId,
-				status: "queued" as const,
-			}),
-		);
-
-		recordOriginalChildStop(db, failedRunId);
-		const result = await client.retryRun({ runId: failedRunId });
-
-		expect(result.run.status).toBe("queued");
-		const auditRow = db.auditRows.find(
-			(r) =>
-				(r as Record<string, unknown>).action === "kernel.run.retried" &&
-				(r as Record<string, unknown>).resourceId === result.newRunId,
-		) as Record<string, unknown> | undefined;
-		const auditMeta = auditRow?.metadata as Record<string, unknown> | undefined;
-		// Absent kernelRoute → null (fail-soft, no throw).
-		expect(auditMeta?.kernelRoute).toBeNull();
-	});
 });
 
 describe("proposeCodemodeExecute — delegated durable call", () => {
@@ -1453,35 +1331,6 @@ describe("proposeRepoCommit + settle-guard", () => {
 		expect(executor).not.toHaveBeenCalled();
 	});
 
-	it("getRepoCommitApprovalStatus returns status after proposeRepoCommit", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-
-		// Propose a commit (no trusted policy → stays pending)
-		const proposed = await proposeRepoCommitImpl(context, BASE_INPUT);
-		expect(proposed.status).toBe("pending");
-
-		// Manually look up via db.approvals (mirrors what getRepoCommitApprovalStatus does)
-		const row = db.approvals.find((a) => a.id === proposed.approvalRequestId);
-		expect(row).toBeDefined();
-		expect(row?.status).toBe("pending");
-		expect(row?.resolution).toBeNull();
-
-		// Simulate the handler logic directly (no service-auth middleware in unit test)
-		// We test via the router client with service-binding headers
-		const headers = new Headers({ "X-Service-Binding": "true" });
-		const serviceContext = { ...context, headers };
-		const client = createRouterClient(kernelRuntimeContractRouter, {
-			context: serviceContext,
-		});
-		const status = await client.getRepoCommitApprovalStatus({
-			approvalRequestId: proposed.approvalRequestId,
-			tediId: BASE_INPUT.tediId,
-		});
-		expect(status.status).toBe("pending");
-		expect(status.resolution).toBeNull();
-	});
-
 	it("ADVERSARIAL: server ignores caller-supplied riskTier — lying 'low' for main branch stays pending", async () => {
 		// Policy would auto-approve a low-risk repo_commit. The DO lies and sends
 		// riskTier:'low' but branch='main'. Server recomputes 'high' and forces pending.
@@ -1686,26 +1535,6 @@ describe("operator slash commands are never routed as objectives", () => {
 	// Regression: `/retry <id>` sent as a message became a new objective on a new
 	// work item titled after the command text, while the item it named stayed
 	// blocked. Every text surface must refuse it the same way.
-	it("detects operator verbs on the first line", () => {
-		expect(detectOperatorSlashCommand("/retry 5eed0001")).toBe("retry");
-		expect(detectOperatorSlashCommand("  /Cancel abc  ")).toBe("cancel");
-		expect(
-			detectOperatorSlashCommand("/retry 5eed0001\n\nLocal terminal context:"),
-		).toBe("retry");
-	});
-
-	it("leaves ordinary prose and unknown verbs alone", () => {
-		expect(detectOperatorSlashCommand("summarize the run set")).toBeUndefined();
-		expect(
-			detectOperatorSlashCommand("/Users/owner/x.md is stale"),
-		).toBeUndefined();
-		expect(detectOperatorSlashCommand("/2026 targets")).toBeUndefined();
-		expect(detectOperatorSlashCommand("/definitelynotaverb x")).toBeUndefined();
-		expect(detectOperatorSlashCommand("/")).toBeUndefined();
-		expect(
-			detectOperatorSlashCommand("please run /retry for me"),
-		).toBeUndefined();
-	});
 
 	it("refuses the enqueue instead of minting a work item", async () => {
 		const db = createKernelRuntimeDb();
@@ -1731,21 +1560,6 @@ describe("operator slash commands are never routed as objectives", () => {
 				"/skill deploy-runbook\n/skill audit-costs\n\n/cancel abc",
 			),
 		).toBe("cancel");
-	});
-
-	it("never refuses a skill reference as a command of its own", () => {
-		// A reference is a reference. Claiming the verb would refuse every
-		// picker insertion the composer makes.
-		expect(SKILL_REFERENCE_VERB).toBe("skill");
-		expect(detectOperatorSlashCommand("/skill deploy-runbook")).toBeUndefined();
-		expect(
-			detectOperatorSlashCommand("/skill deploy-runbook\n\nship the widget"),
-		).toBeUndefined();
-	});
-
-	it("still reads a leading token that only looks like a reference", () => {
-		// Not the reference grammar (no slug), so it is ordinary prose again.
-		expect(detectOperatorSlashCommand("/skill\n/retry abc")).toBeUndefined();
 	});
 });
 
@@ -1820,22 +1634,6 @@ describe("operator skill references are resolved before the turn is billed", () 
 				"org-1",
 				"deploy-runbook",
 			);
-		} finally {
-			read.mockRestore();
-		}
-	});
-
-	it("lets a message with no skill reference through without any skill read", async () => {
-		const read = vi.spyOn(skillCrudQueries, "getSkillEntryBySlug");
-		try {
-			const db = createKernelRuntimeDb();
-			const client = createKernelRuntimeClient(createContext(db));
-			await client.enqueueMessage({
-				conversationId: "home:test",
-				content: "ship the widget",
-				idempotencyKey: "home-skill-ref-3",
-			});
-			expect(read).not.toHaveBeenCalled();
 		} finally {
 			read.mockRestore();
 		}

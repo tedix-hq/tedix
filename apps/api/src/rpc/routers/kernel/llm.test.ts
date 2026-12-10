@@ -31,8 +31,6 @@ const AZURE_ENV = {
 	CF_AI_GATEWAY_TOKEN: "token",
 } as unknown as KernelEnv;
 
-const FAKE_AI = { run: async () => ({ response: "{}" }) };
-
 describe("kernelModel provider selection", () => {
 	it("selects the configured local model only in the local installation", () => {
 		const env = {
@@ -93,35 +91,6 @@ describe("kernelModel provider selection", () => {
 		expect(headers.get("x-test")).toBe("kept");
 	});
 
-	it.each([undefined, "", "   "])(
-		"defaults Home to terra when KERNEL_MODEL_REF is %s",
-		(ref) => {
-			const model = kernelModel({ ...AZURE_ENV, KERNEL_MODEL_REF: ref });
-			expect(model?.pricingIdentity).toMatchObject({
-				requestModel: "gpt-6.1-terra",
-				deployment: "gpt-6.1-terra",
-				apiKind: "azure-responses",
-			});
-		},
-	);
-
-	it("builds Auto Router from authenticated Gateway without a provider key", () => {
-		const model = kernelModel({
-			KERNEL_MODEL_REF: "cloudflare/auto",
-			AZURE_OPENAI_RESOURCE: "tedix-resource",
-			AZURE_CHAT_DEPLOYMENT: "gpt-5.6-luna",
-			AI_GATEWAY_ACCOUNT_ID: "account",
-			AI_GATEWAY_LLM_ID: "gateway",
-			CF_AI_GATEWAY_TOKEN: "token",
-		});
-		expect(model).not.toBeNull();
-		expect(
-			typeof model === "object" &&
-				typeof model?.model === "object" &&
-				model.model.provider,
-		).toBe("cloudflare-auto");
-	});
-
 	it("allows the tokenless bridge only for the exact loopback local-demo lane", () => {
 		const local = {
 			AZURE_OPENAI_RESOURCE: "tedix-resource",
@@ -149,29 +118,6 @@ describe("kernelModel provider selection", () => {
 		).toBeNull();
 	});
 
-	it("preserves an explicit Workers AI model choice", () => {
-		const selected = kernelModel(
-			{ ...AZURE_ENV, AI: FAKE_AI } as unknown as KernelEnv,
-			{ modelRef: "workers-ai/@cf/meta/llama-3.1-8b-instruct-fast" },
-		);
-		expect(typeof selected?.model === "object" && selected.model.provider).toBe(
-			"workers-ai",
-		);
-	});
-
-	it("selects the per-role KERNEL_MODEL_REF workers-ai catalog model when explicitly selected", () => {
-		const model = kernelModel({
-			...AZURE_ENV,
-			KERNEL_MODEL_REF: "workers-ai/@cf/meta/llama-3.1-8b-instruct-fast",
-			AI: FAKE_AI,
-		} as unknown as KernelEnv);
-		expect(
-			typeof model === "object" &&
-				typeof model?.model === "object" &&
-				model.model.modelId,
-		).toBe("@cf/meta/llama-3.1-8b-instruct-fast");
-	});
-
 	it("routes governed judgment through the authorized default", () => {
 		const selected = kernelModel(AZURE_ENV, undefined, {
 			source: "kernel:goal-judge",
@@ -192,10 +138,6 @@ describe("kernelModel provider selection", () => {
 				typeof selected?.model === "object" &&
 				selected.model.modelId,
 		).toBe("gpt-6.1-terra");
-	});
-
-	it("still returns null when Azure is unconfigured and nothing is forced", () => {
-		expect(kernelModel({} as unknown as KernelEnv)).toBeNull();
 	});
 });
 

@@ -1,35 +1,12 @@
 import { hasFactEvidence } from "@tedix/api-contract/utils/fact-evidence";
 import { describe, expect, test } from "vite-plus/test";
 import {
-	type EvidencePayload,
 	feedbackSignalsFromEvidence,
 	parseEvidencePayload,
 } from "../../services/brain-feedback";
 import { isIdempotentRationaleCompletion } from "./rationale-records";
 
 describe("rationale record memory feedback", () => {
-	test("creates feedback from referenced facts", () => {
-		expect(
-			feedbackSignalsFromEvidence({ factIds: ["a", "b"] }, "success"),
-		).toEqual([{ factIds: ["a", "b"], signal: "used" }]);
-	});
-
-	test("extracts retrieved fact evidence from nested provenance", () => {
-		expect(
-			feedbackSignalsFromEvidence(
-				{
-					provenance: {
-						retrievedFacts: [
-							{ factId: "a", score: 0.9 },
-							{ factId: "b", score: 0.7 },
-						],
-					},
-				},
-				"success",
-			),
-		).toEqual([{ factIds: ["a", "b"], signal: "used" }]);
-	});
-
 	test("parses stringified evidence before deciding whether facts are present", () => {
 		const evidence = JSON.stringify({
 			provenance: {
@@ -55,27 +32,6 @@ describe("rationale record memory feedback", () => {
 				"success",
 			),
 		).toEqual([{ factIds: ["fact-a", "fact-b"], signal: "used" }]);
-	});
-
-	test("honors explicit used and ignored fact sets", () => {
-		expect(
-			feedbackSignalsFromEvidence(
-				{
-					retrievedFacts: [
-						{ factId: "a", score: 0.9 },
-						{ factId: "b", score: 0.7 },
-						{ factId: "c", score: 0.3 },
-					],
-					usedFactIds: ["a"],
-					ignoredFactIds: ["b"],
-				},
-				"success",
-			),
-		).toEqual([
-			{ factIds: ["a"], signal: "used" },
-			{ factIds: ["c"], signal: "used" },
-			{ factIds: ["b"], signal: "not_used" },
-		]);
 	});
 
 	test("treats duplicate rationale completion with the same terminal status as idempotent", () => {

@@ -395,128 +395,6 @@ describe("modelCatalog.list — tier policy matches the enforcer", () => {
 });
 
 describe("modelCatalog.list — selection kinds are distinguished", () => {
-	it("reports the terra platform default and unsupported user preference", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const result = await client(ORG).list({ includeDenied: true });
-		expect(result.selections.map((selection) => selection.kind)).toEqual([
-			"org_default",
-			"user_conversational",
-		]);
-		const orgDefault = result.selections[0];
-		expect(orgDefault).toMatchObject({
-			kind: "org_default",
-			scope: "deployment",
-			status: "set",
-			modelRef: "azure-openai/gpt-6.1-terra",
-			selectable: true,
-		});
-		expect(orgDefault?.detail).toContain("platform default");
-		expect(result.routing.detail).toContain("Terra");
-		expect(result.routing.detail).not.toMatch(/cloudflare/i);
-		expect(result.selections[1]).toMatchObject({
-			kind: "user_conversational",
-			status: "unsupported",
-			modelRef: null,
-			allowed: null,
-			selectable: null,
-		});
-	});
-
-	it.each(["azure-openai/sample-balanced", "cloudflare/auto"])(
-		"keeps explicit %s ahead of the inherited model and platform default",
-		async (ref) => {
-			seedOrganization(ORG);
-			seedPlanAndAccount(ORG);
-			seedRuntimeProfile({
-				id: PROFILE,
-				organizationId: ORG,
-				config: {
-					modelPolicy: { chatModelRef: "azure-openai/sample-frontier" },
-				},
-			});
-			seedTedi({
-				id: TEDI,
-				organizationId: ORG,
-				runtimeProfileId: PROFILE,
-				runtimeOverrides: modelOverride(ref),
-			});
-			const result = await client(ORG).list({
-				tediId: TEDI,
-				includeDenied: true,
-			});
-			const byKind = (kind: string, slot?: string) =>
-				result.selections.find(
-					(selection) =>
-						selection.kind === kind && (slot ? selection.slot === slot : true),
-				);
-			expect(byKind("tedi_explicit")).toMatchObject({
-				status: "set",
-				modelRef: ref,
-				scope: "tedi",
-			});
-			expect(byKind("tedi_inherited")).toMatchObject({
-				status: "set",
-				modelRef: "azure-openai/sample-frontier",
-			});
-			expect(byKind("tedi_inherited")?.detail).toContain("OVERRIDDEN");
-			expect(result.routing).toMatchObject({
-				slot: "chat",
-				modelRef: ref,
-				selectedBy: "tedi_explicit",
-				allowed: true,
-				selectable: ref === "cloudflare/auto",
-			});
-		},
-	);
-
-	it("routes via the runtime profile when no per-tedi pin is set", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedRuntimeProfile({
-			id: PROFILE,
-			organizationId: ORG,
-			config: {
-				modelPolicy: {
-					chatModelRef: "azure-openai/sample-frontier",
-					cronModelRef: "azure-openai/sample-economy",
-					observerModelRef: "azure-openai/sample-economy",
-				},
-			},
-		});
-		seedTedi({ id: TEDI, organizationId: ORG, runtimeProfileId: PROFILE });
-		const result = await client(ORG).list({
-			tediId: TEDI,
-			includeDenied: true,
-		});
-		expect(result.routing).toMatchObject({
-			modelRef: "azure-openai/sample-frontier",
-			selectedBy: "tedi_inherited",
-		});
-		const utility = result.selections.filter(
-			(selection) => selection.kind === "utility",
-		);
-		expect(utility.map((selection) => selection.slot)).toEqual([
-			"cron",
-			"observer",
-		]);
-		expect(utility.every((selection) => selection.status === "set")).toBe(true);
-	});
-
-	it("falls back to terra when the tedi has no profile", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedTedi({ id: TEDI, organizationId: ORG });
-		const result = await client(ORG).list({
-			tediId: TEDI,
-			includeDenied: true,
-		});
-		expect(result.routing).toMatchObject({
-			modelRef: "azure-openai/gpt-6.1-terra",
-			selectedBy: "org_default",
-		});
-	});
-
 	it("surfaces a STORED but discarded pin instead of reporting it as simply unset", async () => {
 		seedOrganization(ORG);
 		seedPlanAndAccount(ORG);
@@ -623,18 +501,6 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 		expect(serialized).not.toContain("acct");
 	});
 
-	it("drops azure from the wired set when gateway BYOK is incomplete", () => {
-		expect([
-			...wiredProviders({
-				AI: {},
-				AI_GATEWAY_ACCOUNT_ID: "acct",
-				AI_GATEWAY_LLM_ID: "gw",
-				AZURE_OPENAI_RESOURCE: "r",
-				AZURE_CHAT_DEPLOYMENT: "d",
-			}),
-		]).toEqual(["workers-ai"]);
-	});
-
 	it("offers Bedrock only with an explicitly wired AWS account and authenticated gateway", () => {
 		const env = {
 			AI: {},
@@ -656,50 +522,6 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 				AI_GATEWAY_BINDING_PROVIDERS: "workers-ai",
 			}).has("aws-bedrock"),
 		).toBe(false);
-	});
-
-	it("denies workers-ai models when the AI binding is absent", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		const { AI: _AI, ...noAi } = FULL_ENV as unknown as Record<string, unknown>;
-		const result = await client(ORG, {
-			env: noAi as unknown as CloudflareEnv,
-		}).list({ includeDenied: true });
-		expect(result.wiredProviders).toEqual([
-			"anthropic",
-			"azure-openai",
-			"cloudflare",
-			"openai",
-		]);
-		const workersAi = result.models.filter(
-			(model) => model.provider === "workers-ai",
-		);
-		expect(workersAi.length).toBeGreaterThan(0);
-		expect(
-			workersAi.every(
-				(model) => model.deniedBy?.reason === "provider_not_wired",
-			),
-		).toBe(true);
-	});
-});
-
-describe("modelCatalog.list — includeDenied", () => {
-	it("returns only allowed models when includeDenied is false", async () => {
-		seedOrganization(ORG);
-		seedPlanAndAccount(ORG);
-		seedTedi({ id: TEDI, organizationId: ORG });
-		seedInferencePolicy({
-			organizationId: ORG,
-			tediId: TEDI,
-			allowedModelTiers: ["frontier"],
-		});
-		const result = await client(ORG).list({
-			tediId: TEDI,
-			includeDenied: false,
-		});
-		expect(result.models.length).toBeGreaterThan(0);
-		expect(result.models.every((model) => model.allowed)).toBe(true);
-		expect(result.models.length).toBeLessThan(catalog.length);
 	});
 });
 

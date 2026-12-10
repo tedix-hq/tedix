@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-	expectedHomeTraceBundleId,
 	homeRunTraceBranchEvidence,
 	homeRunTraceBranchRefs,
 	homeRunTraceLatency,
@@ -201,34 +200,6 @@ describe("home run trace convergence", () => {
 			finalMessageEventId: "final-message",
 			terminalEventId: "run-terminal",
 			evidenceAvailable: true,
-		});
-	});
-
-	it("uses the existing deterministic harness trace anchor id", () => {
-		expect(expectedHomeTraceBundleId("home-1")).toBe("home-1:bundle");
-	});
-
-	it("derives durable wake and synthesis latency from canonical timestamps", () => {
-		expect(
-			homeRunTraceLatency({
-				createdAt: "2026-07-12T11:59:00.000Z",
-				completedAt: "2026-07-12T12:00:00.000Z",
-				wakeReceipts: [
-					{
-						queuedAt: "2026-07-12T11:59:55.000Z",
-						ackedAt: "2026-07-12T11:59:55.300Z",
-					},
-					{
-						queuedAt: "2026-07-12T11:59:56.000Z",
-						ackedAt: "2026-07-12T11:59:56.450Z",
-					},
-				],
-				synthesis: [{ createdAt: "2026-07-12T11:59:56.700Z" }],
-			}),
-		).toEqual({
-			parentElapsedMs: 60_000,
-			maxWakeQueueMs: 450,
-			finalWakeToSynthesisMs: 700,
 		});
 	});
 

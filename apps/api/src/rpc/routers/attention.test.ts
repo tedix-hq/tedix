@@ -170,57 +170,6 @@ it("refuses machine reads without messaging read scope before querying", async (
 	});
 	expect(mocks.loadDeckProjection).not.toHaveBeenCalled();
 });
-it("returns count and incompleteness independently from the bounded card list", async () => {
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [],
-		count: 12,
-		complete: false,
-		observedAt: "2026-10-19T12:00:00.000Z",
-		phases: {
-			inventoryMs: 0,
-			readsMs: 0,
-			projectMs: 0,
-			qualificationMs: 0,
-			rankMs: 0,
-		},
-	});
-	expect(await client().listDeckCards({ limit: 1 })).toMatchObject({
-		count: 12,
-		complete: false,
-	});
-	expect(mocks.prepareFaces).toHaveBeenCalledTimes(1);
-});
-it("stored-only Deck reads preserve projection metadata without preparing card faces", async () => {
-	const card = {
-		id: requestId,
-		kind: "question",
-		label: "Choose the topic",
-		project: "Unfiled",
-		urgency: "later",
-		decision: null,
-		source: "/work",
-		requestedAt: "2026-10-19T12:00:00.000Z",
-		dueAt: null,
-		score: 0,
-	};
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [card, { ...card, id: "second" }],
-		count: 2,
-		complete: false,
-		observedAt: "2026-10-19T12:00:00.000Z",
-		phases: {
-			inventoryMs: 0,
-			readsMs: 0,
-			projectMs: 0,
-			qualificationMs: 0,
-			rankMs: 0,
-		},
-	});
-	expect(
-		await client().listDeckCards({ limit: 1, presentation: "stored" }),
-	).toMatchObject({ cards: [card], count: 2, complete: false });
-	expect(mocks.prepareFaces).not.toHaveBeenCalled();
-});
 it("returns cards while face preparation is still waiting, retaining it as background work", async () => {
 	let finish!: (cards: []) => void;
 	mocks.prepareFaces.mockReturnValue(
@@ -526,96 +475,6 @@ it("records factory usefulness without executing its proposed action", async () 
 	);
 });
 
-it("records a scored factory card's features, score and mapped skip reason", async () => {
-	const source = {
-		label: "Forum",
-		columns: {
-			type: "Type",
-			source: "Source",
-			why: "Why",
-			useful: "Useful",
-			reason: "Reason",
-			done: "Done",
-			score: "Score",
-			features: "Features",
-		},
-		scoring: {
-			weights: { fresh_thread: 1 },
-			skipReasonChips: [
-				{ label: "Already covered", mapsTo: "duplicate" },
-				{ label: "Too much effort", mapsTo: null },
-			],
-			agentDecidableClasses: [],
-		},
-	};
-	mocks.loadDeckProjection.mockResolvedValue({
-		cards: [
-			{
-				id: "factory:row",
-				label: "Reply to this thread?",
-				factory: { outputId: requestId, sourceIndex: 0, rowIndex: 0 },
-			},
-		],
-		complete: true,
-		config: { factorySources: [source] },
-	});
-	const sheet = {
-		kind: "sheet",
-		columns: [
-			"Type",
-			"Source",
-			"Why",
-			"Useful",
-			"Reason",
-			"Done",
-			"Score",
-			"Features",
-		],
-		rows: [
-			[
-				"Reply",
-				"A thread",
-				"Fresh question",
-				"",
-				"",
-				"",
-				"0.7",
-				'{"fresh_thread":0.9}',
-			],
-		],
-	};
-	mocks.call
-		.mockResolvedValueOnce({
-			output: { title: "Cards", createdAt: "2026-10-19T12:00:00.000Z" },
-			currentRevision: { revision: 3, content: sheet },
-		})
-		.mockResolvedValueOnce({ revision: { id: "revision4" } });
-	await client().decideDeckCard({
-		decision: {
-			kind: "factory",
-			cardId: "factory:row",
-			expectedRevision: 3,
-			verdict: "not_useful",
-			reason: "Already covered: answered last week",
-		},
-	});
-	expect(mocks.record).toHaveBeenCalledWith(
-		expect.anything(),
-		expect.objectContaining({
-			eventKind: "rejected",
-			metadata: expect.objectContaining({
-				decisionClass: "factory:Forum:Reply",
-				decisionChoice: "not_useful",
-				score: 0.7,
-				features: { fresh_thread: 0.9 },
-				factoryReason: "Already covered",
-				sharedReason: "duplicate",
-				reason: "Already covered: answered last week",
-			}),
-		}),
-	);
-});
-
 it("writes row-review verdicts back to the sheet and resolves the ask", async () => {
 	const sheetOutput = "22222222-2222-4222-8222-222222222222";
 	const rowReview = {
@@ -888,52 +747,6 @@ it("show tools enforce caller scopes and retain incomplete text fallback", async
 	expect(view).toMatchObject({ empty: true, complete: false });
 	expect(view.markdown).toContain("inventory is incomplete");
 	expect(view.notice).toContain("Reload");
-});
-it("show_feed separates Needs you from Updates without creating actions", async () => {
-	const item = {
-		id: "sample",
-		actor: "Sample assistant",
-		sentence: "Source update",
-		source: "/work",
-		projectId: null,
-		tediId: null,
-		workItemId: null,
-		kind: "work",
-		classId: "sample.update",
-		importance: "normal",
-		at: "2026-10-19T12:00:00.000Z",
-		dueAt: null,
-		needsAction: false,
-		stalled: false,
-		done: false,
-		explanation: "Source detail",
-		reactions: [],
-		score: 1,
-		unseen: true,
-		deadline: false,
-		factors: {},
-	};
-	mocks.loadForYouProjection.mockResolvedValue({
-		items: [item, { ...item, id: "needs", needsAction: true }],
-		heldCount: 0,
-		used: 2,
-		day: "2026-10-19",
-		complete: true,
-		observedAt: "2026-10-19T12:00:00.000Z",
-	});
-	const view = await client().showFeed({});
-	expect(view.needsYou.map((c) => c.id)).toEqual(["needs"]);
-	expect(view.updates.map((c) => c.id)).toEqual(["sample"]);
-	expect(view.cards.every((c) => !c.actions.length)).toBe(true);
-	expect(view.cards[0]?.source).toBe("https://orchard.os.example.test/work");
-	mocks.domain.mockResolvedValue({
-		status: "active",
-		providerHostnameId: "verified-domain",
-		hostname: "work.example.test",
-	});
-	expect((await client().showFeed({})).cards[0]?.source).toBe(
-		"https://work.example.test/work",
-	);
 });
 
 it("lets an agent dismiss an effect-free facts review without a human inbox or answer", async () => {

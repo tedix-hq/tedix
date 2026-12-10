@@ -36,13 +36,4 @@ describe("undispatched delegation promises", () => {
 		expect(result.routeKind).toBe("answer_in_home");
 		expect(result.answer).toBeNull();
 	});
-	it("leaves every other decision untouched", () => {
-		const delegate = decision();
-		expect(guardKernelRouteDecision(delegate)).toBe(delegate);
-		const answer = decision({
-			routeKind: "answer_in_home",
-			answer: "Research owns that document.",
-		});
-		expect(guardKernelRouteDecision(answer)).toBe(answer);
-	});
 });

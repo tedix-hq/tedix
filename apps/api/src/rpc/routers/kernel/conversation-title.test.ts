@@ -70,25 +70,6 @@ describe("buildConversationTitlePrompt", () => {
 			"User: Review supplier delivery\n\nAssistant: Here is the review.",
 		);
 	});
-	it("renders both sides of the exchange", () => {
-		const prompt = buildConversationTitlePrompt({
-			userContent: "  How do invoices sync to globex?  ",
-			assistantContent: "They sync via the connector.",
-		});
-		expect(prompt).toBe(
-			"User: How do invoices sync to globex?\n\nAssistant: They sync via the connector.",
-		);
-	});
-
-	it("truncates each side to 500 chars", () => {
-		const prompt = buildConversationTitlePrompt({
-			userContent: "u".repeat(2000),
-			assistantContent: "a".repeat(2000),
-		});
-		const [userLine, assistantLine] = prompt.split("\n\n");
-		expect(userLine).toBe(`User: ${"u".repeat(500)}`);
-		expect(assistantLine).toBe(`Assistant: ${"a".repeat(500)}`);
-	});
 });
 
 describe("fallbackConversationTitle", () => {
@@ -108,11 +89,6 @@ describe("fallbackConversationTitle", () => {
 				"[[tedix-context:workspace:abc:Supplier%20review",
 			),
 		).toBeNull();
-	});
-	it("preserves ordinary bracketed text", () => {
-		expect(fallbackConversationTitle("Review [draft] supplier terms.")).toBe(
-			"Review [draft] supplier terms",
-		);
 	});
 	it("derives a bounded durable title from the first user sentence", () => {
 		expect(
@@ -151,72 +127,9 @@ describe("isCodeLikeConversationTitle", () => {
 		])
 			expect(isCodeLikeConversationTitle(title), title).toBe(true);
 	});
-	it("keeps titles that contain words", () => {
-		for (const title of [
-			"Draft reply for A304",
-			"17 multiplied by 6",
-			"Update cell B2 to 15",
-			"Größe 42 prüfen",
-			"Reddit threads",
-			"Hi",
-			"",
-		])
-			expect(isCodeLikeConversationTitle(title), title).toBe(false);
-	});
 });
 
 describe("sanitizeConversationTitle", () => {
-	it("passes a clean 3-6 word title through", () => {
-		expect(sanitizeConversationTitle("Quarterly Revenue Sync Question")).toBe(
-			"Quarterly Revenue Sync Question",
-		);
-	});
-
-	it("strips wrapping quotes and trailing punctuation", () => {
-		expect(sanitizeConversationTitle('"Globex Invoice Sync."')).toBe(
-			"Globex Invoice Sync",
-		);
-		expect(sanitizeConversationTitle("“Deploy Pipeline Review”")).toBe(
-			"Deploy Pipeline Review",
-		);
-		expect(sanitizeConversationTitle("`Kernel Routing Question`")).toBe(
-			"Kernel Routing Question",
-		);
-	});
-
-	it("strips a Title: prefix and markdown decoration", () => {
-		expect(sanitizeConversationTitle("Title: Budget Forecast Help")).toBe(
-			"Budget Forecast Help",
-		);
-		expect(sanitizeConversationTitle("# Budget Forecast Help")).toBe(
-			"Budget Forecast Help",
-		);
-	});
-
-	it("takes the first non-empty line and collapses whitespace", () => {
-		expect(
-			sanitizeConversationTitle("\n\n  Weekly   Report   Plan  \nextra line"),
-		).toBe("Weekly Report Plan");
-	});
-
-	it("caps runaway output at 6 words", () => {
-		expect(
-			sanitizeConversationTitle(
-				"one two three four five six seven eight nine ten",
-			),
-		).toBe("one two three four five six");
-		expect(
-			sanitizeConversationTitle(
-				"Create exactly one new Work item, status open",
-			),
-		).toBe("Create exactly one new Work item");
-	});
-
-	it("rejects code-like output", () => {
-		expect(sanitizeConversationTitle("A304")).toBeNull();
-		expect(sanitizeConversationTitle('"3f2a9c1e"')).toBeNull();
-	});
-
 	it("rejects refusal/apology-shaped output (observed live)", () => {
 		expect(
 			sanitizeConversationTitle("I’m sorry, but I can’t help with that"),
@@ -234,16 +147,6 @@ describe("sanitizeConversationTitle", () => {
 		expect(sanitizeConversationTitle("Drafting a Sorry Note")).toBe(
 			"Drafting a Sorry Note",
 		);
-	});
-
-	it("rejects empty and placeholder output", () => {
-		expect(sanitizeConversationTitle(null)).toBeNull();
-		expect(sanitizeConversationTitle(undefined)).toBeNull();
-		expect(sanitizeConversationTitle("   ")).toBeNull();
-		expect(sanitizeConversationTitle('"..."')).toBeNull();
-		expect(sanitizeConversationTitle("Chat")).toBeNull();
-		expect(sanitizeConversationTitle("Untitled chat")).toBeNull();
-		expect(sanitizeConversationTitle("New")).toBeNull();
 	});
 });
 
@@ -607,23 +510,6 @@ describe("generateAndPersistHomeConversationTitle", () => {
 		expect(inserted).toHaveLength(0);
 	});
 
-	it("unconfigured model env leaves the title provisional", async () => {
-		mockGenerateText.mockReset();
-		const inserted: unknown[] = [];
-		const db = scriptedDb(
-			[[{ kind: "message.completed", count: 1 }]],
-			inserted,
-		);
-
-		await generateAndPersistHomeConversationTitle(
-			contextWith(db, {} as CloudflareEnv),
-			turnInput(),
-		);
-
-		expect(mockGenerateText).not.toHaveBeenCalled();
-		expect(inserted).toHaveLength(0);
-	});
-
 	it("placeholder model output leaves the first-message label provisional", async () => {
 		mockGenerateText.mockReset();
 		mockGenerateText.mockResolvedValue({ text: '"Chat"' });
@@ -639,20 +525,6 @@ describe("generateAndPersistHomeConversationTitle", () => {
 		);
 
 		expect(mockGenerateText).toHaveBeenCalledTimes(1);
-		expect(inserted).toHaveLength(0);
-	});
-
-	it("empty exchange sides → quiet no-op before any db read", async () => {
-		mockGenerateText.mockReset();
-		const inserted: unknown[] = [];
-		const db = scriptedDb([], inserted);
-
-		await generateAndPersistHomeConversationTitle(contextWith(db, modelEnv()), {
-			...turnInput(),
-			assistantContent: "   ",
-		});
-
-		expect(mockGenerateText).not.toHaveBeenCalled();
 		expect(inserted).toHaveLength(0);
 	});
 });

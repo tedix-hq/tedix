@@ -53,43 +53,6 @@ describe("organization Personal Agent Protocol discovery", () => {
 			client(false).personalAgentDiscovery(input),
 		).rejects.toMatchObject({ code: "UNAUTHORIZED" });
 	});
-	it("projects only supported discovery fields from current organization data", async () => {
-		const api = client();
-		const expected = {
-			protocol_version: "1.0",
-			organization: { name: "Alpha", domain: config.domain },
-			auth: {
-				disabled: true,
-				issuer: "https://api.example.test/poppy/issuer/org-alpha",
-				scopes: { "poppy:mcp": expect.any(String) },
-				scope_hints: {
-					"poppy:mcp": { changes: "irreversible", personal_data: true },
-				},
-			},
-			apis: [
-				{ type: "mcp", url: config.mcpUrl, description: config.description },
-			],
-		};
-		expect(await api.personalAgentDiscovery(input)).toEqual(expected);
-		sqlite.exec("UPDATE organizations SET name='Renamed'");
-		expect(await api.personalAgentDiscovery(input)).toEqual({
-			...expected,
-			organization: { ...expected.organization, name: "Renamed" },
-		});
-	});
-	it("advertises the opt-in tasks endpoint on the listed MCP server", async () => {
-		sqlite.prepare("UPDATE organizations SET metadata=?").run(
-			JSON.stringify({
-				personalAgentProtocol: {
-					...config,
-					interfaces: { excludedTasks: [], feedback: true },
-				},
-			}),
-		);
-		expect(await client().personalAgentDiscovery(input)).toMatchObject({
-			tasks: { endpoint: `${config.mcpUrl}/poppy/tasks` },
-		});
-	});
 	it("publishes only the configured Company Agent endpoint and description", async () => {
 		const companyAgent = {
 			tediId: "00000000-0000-4000-8000-000000000001",

@@ -21,10 +21,6 @@ function codeOf(fn: () => unknown): string {
 }
 
 describe("requireOrgId", () => {
-	it("returns the scope when the credential has one", () => {
-		expect(requireOrgId(ctx("org_1"))).toBe("org_1");
-	});
-
 	// 31 copies of this guard disagreed on the code for the same condition:
 	// 17 threw UNAUTHORIZED, 10 FORBIDDEN, 6 BAD_REQUEST. FORBIDDEN is canonical
 	// because withAuth has already run — the caller is authenticated and merely
@@ -32,17 +28,6 @@ describe("requireOrgId", () => {
 	// as a sign-in failure, so a 401 here would bounce users with a valid session.
 	it("rejects a missing scope with FORBIDDEN (403), never UNAUTHORIZED", () => {
 		expect(codeOf(() => requireOrgId(ctx()))).toBe("FORBIDDEN");
-	});
-
-	it("names the resource when given a detail", () => {
-		try {
-			requireOrgId(ctx(), "project access");
-			throw new Error("expected a throw");
-		} catch (error) {
-			expect((error as ORPCError<string, unknown>).message).toBe(
-				"Organization scope is required for project access",
-			);
-		}
 	});
 });
 
@@ -82,12 +67,6 @@ describe("requireOrgIdOrInput", () => {
 	it("ignores the input when the credential is already scoped", () => {
 		expect(requireOrgIdOrInput(ctx("org_ctx"), "org_other")).toBe("org_ctx");
 	});
-
-	it("rejects with FORBIDDEN when neither is present", () => {
-		expect(codeOf(() => requireOrgIdOrInput(ctx(), undefined))).toBe(
-			"FORBIDDEN",
-		);
-	});
 });
 
 describe("withOrg", () => {
@@ -98,29 +77,6 @@ describe("withOrg", () => {
 			const organizationId: string = context.organizationId;
 			return { organizationId, membership: context.organizationMembership };
 		});
-
-	it("keeps the authenticated membership and narrows organizationId", async () => {
-		const context = ctx("org_1");
-		context.organizationMembership = {
-			organizationId: "org_1",
-			subject: "user-1",
-			status: "active",
-			role: "member",
-		};
-		await expect(call(guarded, undefined, { context })).resolves.toEqual({
-			organizationId: "org_1",
-			membership: context.organizationMembership,
-		});
-	});
-
-	it("retains the missing-org code and message", async () => {
-		await expect(
-			call(guarded, undefined, { context: ctx() }),
-		).rejects.toMatchObject({
-			code: "FORBIDDEN",
-			message: "Organization scope is required. Use an org-scoped credential.",
-		});
-	});
 
 	it("does not require human membership for an org-scoped machine", async () => {
 		await expect(

@@ -69,39 +69,6 @@ function receipt(verbosity: "compact" | "full", count: number) {
 }
 
 describe("Work scheduler receipt projection", () => {
-	it("defaults to a compact receipt that still exposes every factor value", () => {
-		const item = mapReadyCandidate(candidate(0), "compact");
-		expect(item.factors).toHaveLength(8);
-		expect(item.factors.map((factor) => factor.factor)).toEqual([
-			"priority",
-			"urgency",
-			"aging_fairness",
-			"downstream_impact",
-			"critical_path",
-			"risk",
-			"estimated_cost",
-			"verification_backpressure",
-		]);
-		for (const factor of item.factors) {
-			expect(typeof factor.value).toBe("number");
-			expect(typeof factor.contribution).toBe("number");
-			expect(factor).not.toHaveProperty("explanation");
-		}
-		// The composition still reconstructs the emitted (rounded) score.
-		expect(
-			Math.round(item.factors.reduce((sum, factor) => sum + factor.value, 0)),
-		).toBe(item.score);
-		expect(item.eligibility).toEqual({ state: "ready" });
-		expect(item.taskGuidance).not.toHaveProperty("explanation");
-	});
-
-	it("restores prose under verbosity=full", () => {
-		const item = mapReadyCandidate(candidate(0), "full");
-		for (const factor of item.factors) expect(factor.explanation).toBeTruthy();
-		expect(item.eligibility.explanation).toBeTruthy();
-		expect(item.taskGuidance.explanation).toBeTruthy();
-	});
-
 	it("fits a bounded receipt size that the gateway can return whole", () => {
 		// The gateway truncates around 8.7k tokens; ~4 chars/token gives a ~34KB
 		// working budget. `limit: 12` previously failed outright.

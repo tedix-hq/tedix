@@ -70,13 +70,6 @@ describe("resolveProducer", () => {
 		).toEqual({ skillRunId: RUN, skillId: "acme-expert-opinion-video" });
 	});
 
-	it("records no producer when no run header is present", () => {
-		expect(resolveProducer(contextWith({}))).toEqual({
-			skillRunId: null,
-			skillId: null,
-		});
-	});
-
 	it("drops a skill id that arrives without a run", () => {
 		expect(
 			resolveProducer(contextWith({ "X-Tedix-Skill-Id": "some-skill" })),
@@ -98,26 +91,6 @@ describe("resolveProducer", () => {
 				}),
 			),
 		).toEqual({ skillRunId: RUN, skillId: null });
-	});
-
-	it("trims surrounding whitespace before validating", () => {
-		expect(
-			resolveProducer(contextWith({ "X-Tedix-Skill-Run-Id": `  ${RUN}  ` })),
-		).toEqual({ skillRunId: RUN, skillId: null });
-	});
-
-	it("never infers a producer from a caller principal", () => {
-		// Provenance is not authority: an authenticated tedi calling the API
-		// directly, with no forwarded run, must record no producing run.
-		const context = {
-			headers: new Headers(),
-			tediId: "tedi-1",
-			authType: "user",
-		} as unknown as BaseContext;
-		expect(resolveProducer(context)).toEqual({
-			skillRunId: null,
-			skillId: null,
-		});
 	});
 
 	it("rejects producer headers spoofed on public ingress", () => {

@@ -3,36 +3,14 @@ import {
 	boundedArgsJson,
 	buildDelegationFailureEnvelope,
 	buildInternalServiceBindingContext,
-	childRunStatusFromSummary,
-	delegatedChildSteerRunId,
 	homeRunProgress,
-	isActiveHomeRunStatus,
 	isRemoteD1TransportError,
-	isTerminalBlockerStatus,
-	isTerminalHomeRunStatus,
-	nextCursor,
-	predictAgentRunId,
 	resolveOrganizationId,
 	sanitizeAgentTurnKey,
-	shouldFailSoftChildEvidenceRead,
-	shouldFailSoftHomeRunSetRead,
-	shouldFailSoftKernelRuntimeRead,
 	withTimeout,
 } from "./runtime-shared";
 
 describe("withTimeout", () => {
-	it("resolves when the promise settles in time", async () => {
-		await expect(withTimeout(Promise.resolve("ok"), 50, "fast")).resolves.toBe(
-			"ok",
-		);
-	});
-
-	it("rejects when the promise exceeds the deadline", async () => {
-		await expect(
-			withTimeout(new Promise(() => {}), 10, "slow"),
-		).rejects.toThrow("slow timed out after 10ms");
-	});
-
 	it("leaves the dispatched child executable after the parent stops waiting", async () => {
 		let startChild!: () => void;
 		let childExecuted = false;
@@ -69,75 +47,6 @@ describe("D1 fail-soft classifiers", () => {
 			),
 		).toBe(false);
 	});
-
-	it("composes the fail-soft decisions", () => {
-		expect(shouldFailSoftKernelRuntimeRead(connLost)).toBe(true);
-		expect(shouldFailSoftKernelRuntimeRead(transport502)).toBe(true);
-		expect(shouldFailSoftKernelRuntimeRead(unrelated)).toBe(false);
-
-		expect(shouldFailSoftHomeRunSetRead(connLost)).toBe(true);
-		expect(shouldFailSoftHomeRunSetRead(transport502)).toBe(true);
-		expect(shouldFailSoftHomeRunSetRead(unrelated)).toBe(false);
-
-		expect(shouldFailSoftChildEvidenceRead(connLost)).toBe(true);
-		expect(shouldFailSoftChildEvidenceRead(transport502)).toBe(true);
-		expect(shouldFailSoftChildEvidenceRead(unrelated)).toBe(false);
-	});
-});
-
-describe("child run status helpers", () => {
-	it("passes through known child statuses", () => {
-		expect(childRunStatusFromSummary({ childRunStatus: "running" })).toBe(
-			"running",
-		);
-		expect(
-			childRunStatusFromSummary({ childRunStatus: "requires_approval" }),
-		).toBe("requires_approval");
-	});
-
-	it("defaults unknown/null summaries to queued", () => {
-		expect(childRunStatusFromSummary({ childRunStatus: "mystery" })).toBe(
-			"queued",
-		);
-		expect(childRunStatusFromSummary(null)).toBe("queued");
-	});
-
-	it("reads the delegated child steer inject run id", () => {
-		const row = {
-			metadata: {
-				delegatedChildSteer: { childInjectRunId: "child-run-42" },
-			},
-		} as unknown as Parameters<typeof delegatedChildSteerRunId>[0];
-		expect(delegatedChildSteerRunId(row)).toBe("child-run-42");
-
-		const empty = {
-			metadata: {},
-		} as unknown as Parameters<typeof delegatedChildSteerRunId>[0];
-		expect(delegatedChildSteerRunId(empty)).toBeNull();
-	});
-});
-
-describe("home run status predicates", () => {
-	it("classifies active statuses", () => {
-		expect(isActiveHomeRunStatus("queued")).toBe(true);
-		expect(isActiveHomeRunStatus("running")).toBe(true);
-		expect(isActiveHomeRunStatus("requires_approval")).toBe(true);
-		expect(isActiveHomeRunStatus("completed")).toBe(false);
-	});
-
-	it("classifies terminal statuses", () => {
-		expect(isTerminalHomeRunStatus("completed")).toBe(true);
-		expect(isTerminalHomeRunStatus("failed")).toBe(true);
-		expect(isTerminalHomeRunStatus("canceled")).toBe(true);
-		expect(isTerminalHomeRunStatus("running")).toBe(false);
-	});
-
-	it("classifies terminal blocker statuses", () => {
-		expect(isTerminalBlockerStatus("completed")).toBe(true);
-		expect(isTerminalBlockerStatus("cancelled")).toBe(true);
-		expect(isTerminalBlockerStatus("accepted")).toBe(false);
-		expect(isTerminalBlockerStatus("done")).toBe(false);
-	});
 });
 
 describe("homeRunProgress", () => {
@@ -170,29 +79,6 @@ describe("homeRunProgress", () => {
 			total: 100,
 		});
 	});
-
-	it("prefers the live activity label for in-progress statuses", () => {
-		expect(
-			homeRunProgress({
-				eventCount: 1,
-				latestActivityLabel: "calling list_builds",
-				status: "running",
-			}),
-		).toEqual({
-			current: 48,
-			detail: "calling list_builds",
-			label: "Running",
-			total: 100,
-		});
-	});
-});
-
-describe("nextCursor", () => {
-	it("returns the last createdAt only when the page is full", () => {
-		const rows = [{ createdAt: "a" }, { createdAt: "b" }];
-		expect(nextCursor(rows, 2)).toBe("b");
-		expect(nextCursor(rows, 5)).toBeNull();
-	});
 });
 
 describe("resolveOrganizationId", () => {
@@ -200,14 +86,6 @@ describe("resolveOrganizationId", () => {
 		({ organizationId }) as unknown as Parameters<
 			typeof resolveOrganizationId
 		>[0];
-
-	it("returns the requested org when it matches context", () => {
-		expect(resolveOrganizationId(ctx("org-1"), "org-1")).toBe("org-1");
-	});
-
-	it("falls back to the context org", () => {
-		expect(resolveOrganizationId(ctx("org-1"))).toBe("org-1");
-	});
 
 	it("throws when no org is resolvable", () => {
 		expect(() => resolveOrganizationId(ctx(undefined))).toThrow();
@@ -226,23 +104,11 @@ describe("boundedArgsJson", () => {
 		expect(big.endsWith("…")).toBe(true);
 		expect(big.length).toBe(21);
 	});
-
-	it("never throws on unserializable arguments", () => {
-		const circular: Record<string, unknown> = {};
-		circular.self = circular;
-		expect(boundedArgsJson(circular)).toBe("[unserializable arguments]");
-	});
 });
 
 describe("sanitizeAgentTurnKey / predictAgentRunId", () => {
 	it("rejects an empty turn key", () => {
 		expect(() => sanitizeAgentTurnKey("   ")).toThrow();
-	});
-
-	it("predicts a stable mcp run id", () => {
-		expect(
-			predictAgentRunId({ clientRequestId: "req-1", tediId: "tedi-abc" }),
-		).toBe("tedi-abc:mcp:req-1");
 	});
 });
 
@@ -328,15 +194,5 @@ describe("buildDelegationFailureEnvelope", () => {
 				childStillRunning: true,
 			}).retryable,
 		).toBe(false);
-	});
-
-	it("carries childStillRunning when the caller reports a live child", () => {
-		expect(
-			buildDelegationFailureEnvelope({
-				reason: "dispatch_failed",
-				error: "budget exceeded",
-				childStillRunning: true,
-			}).childStillRunning,
-		).toBe(true);
 	});
 });

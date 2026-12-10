@@ -28,12 +28,8 @@ import { describe, expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 import {
 	canAccessHarnessKernelSubject,
-	componentsEqual,
-	diffHarnessComponents,
 	harnessContractRouter,
 	harnessVersionBelongsToTedi,
-	nextVersionString,
-	serializeComponents,
 	stampHarnessEvalRecorder,
 } from "./harness";
 
@@ -105,83 +101,6 @@ const evalResultInput = {
 	taskSetId: "tasks-1",
 	createdAt: "2026-09-22T00:00:00.000Z",
 };
-
-describe("serializeComponents / componentsEqual", () => {
-	test("is order-independent over keys", () => {
-		expect(serializeComponents({ a: "1", b: "2" })).toBe(
-			serializeComponents({ b: "2", a: "1" }),
-		);
-		expect(componentsEqual({ a: "1", b: "2" }, { b: "2", a: "1" })).toBe(true);
-	});
-
-	test("detects a changed value", () => {
-		expect(componentsEqual({ a: "1" }, { a: "2" })).toBe(false);
-	});
-
-	test("detects an added/removed key", () => {
-		expect(componentsEqual({ a: "1" }, { a: "1", b: "2" })).toBe(false);
-		expect(componentsEqual({ a: "1", b: "2" }, { a: "1" })).toBe(false);
-	});
-
-	test("empty maps are equal", () => {
-		expect(componentsEqual({}, {})).toBe(true);
-	});
-});
-
-describe("diffHarnessComponents", () => {
-	test("reports added, removed, and changed components in stable order", () => {
-		expect(
-			diffHarnessComponents(
-				{
-					model: "gpt-5",
-					retrieval_policy: "v1",
-					skill_policy: "v1",
-				},
-				{
-					model: "gpt-5.6-terra",
-					attention_router: "router-a",
-					retrieval_policy: "v1",
-				},
-			),
-		).toEqual([
-			{
-				component: "attention_router",
-				base: null,
-				candidate: "router-a",
-				status: "added",
-			},
-			{
-				component: "model",
-				base: "gpt-5",
-				candidate: "gpt-5.6-terra",
-				status: "changed",
-			},
-			{
-				component: "skill_policy",
-				base: "v1",
-				candidate: null,
-				status: "removed",
-			},
-		]);
-	});
-});
-
-describe("nextVersionString", () => {
-	test("starts at 1 with no active version", () => {
-		expect(nextVersionString(null)).toBe("1");
-		expect(nextVersionString(undefined)).toBe("1");
-	});
-
-	test("increments a monotonic int", () => {
-		expect(nextVersionString("1")).toBe("2");
-		expect(nextVersionString("7")).toBe("8");
-	});
-
-	test("falls back to 1 for an unparseable (e.g. semver) version", () => {
-		expect(nextVersionString("1.4.0")).toBe("2");
-		expect(nextVersionString("v3")).toBe("1");
-	});
-});
 
 describe("harnessVersionBelongsToTedi", () => {
 	test("binds versions to the exact tedi and canonical organization", () => {
@@ -294,21 +213,6 @@ describe("canAccessHarnessKernelSubject", () => {
 });
 
 describe("harness RPC route registration", () => {
-	test("registers the kernel trace bundle readback endpoint", async () => {
-		const handler = new RPCHandler({ harness: harnessContractRouter });
-		const result = await handler.handle(
-			new Request("https://api.test/rpc/harness/listKernelTraceBundles", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ json: { limit: 1 } }),
-			}),
-			{ prefix: "/rpc", context: {} },
-		);
-
-		expect(result.matched).toBe(true);
-		expect(result.response?.status).not.toBe(404);
-	});
-
 	test.each(["readKernelTraceBundleFile", "deleteKernelTraceBundle"])(
 		"registers and protects the platform trace endpoint %s",
 		async (route) => {

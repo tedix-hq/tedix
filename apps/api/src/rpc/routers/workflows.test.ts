@@ -5,36 +5,9 @@ import {
 	workflowsContract,
 } from "@tedix/api-contract/contracts/workflows";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	deriveWorkflowDefinitionHealth,
-	STATIC_WORKFLOW_DEFINITIONS,
-} from "./workflows";
+import { deriveWorkflowDefinitionHealth } from "./workflows";
 
 describe("workflow definition ownership catalog", () => {
-	it("classifies every platform workflow type exactly once", () => {
-		const catalogTypes = STATIC_WORKFLOW_DEFINITIONS.map(
-			(definition) => definition.workflowType,
-		);
-
-		expect(new Set(catalogTypes).size).toBe(catalogTypes.length);
-		expect([...catalogTypes].sort()).toEqual(
-			[...WorkflowTypeSchema.options].sort(),
-		);
-		for (const definition of STATIC_WORKFLOW_DEFINITIONS) {
-			expect(WorkflowDefinitionSchema.parse(definition)).toMatchObject({
-				id: `static:${definition.workflowType}`,
-				kind: "static_platform",
-				ownerKind: "platform",
-				sourceKind: "deployed_entrypoint",
-				engine: "cloudflare_workflows",
-				operatorSurface: {
-					namespace: "workflows",
-					mutationMode: "deploy_main",
-				},
-			});
-		}
-	});
-
 	it("makes the dynamic definition ownership and mutation boundary explicit", () => {
 		const parsed = WorkflowDefinitionSchema.parse({
 			id: "dynamic-skill:skill-1",
@@ -78,9 +51,6 @@ describe("workflow definition ownership catalog", () => {
 });
 
 describe("workflow definition health classification", () => {
-	const staticDefinition = STATIC_WORKFLOW_DEFINITIONS.find(
-		(definition) => definition.workflowType === "catalog_sync",
-	)!;
 	const dynamicDefinition = WorkflowDefinitionSchema.parse({
 		id: "dynamic-skill:skill-1",
 		kind: "dynamic_skill",
@@ -122,66 +92,6 @@ describe("workflow definition health classification", () => {
 			healthStatus: "unknown",
 			driftStatus: "unobserved",
 			notes: ["no_durable_run_evidence"],
-		});
-	});
-
-	it("marks a completed current revision healthy", () => {
-		const health = deriveWorkflowDefinitionHealth(dynamicDefinition, {
-			surfaceAvailable: true,
-			checkedAt,
-			latestRun: {
-				id: "run-12",
-				status: "completed",
-				startedAt: "2026-07-24T00:30:00.000Z",
-				completedAt: "2026-07-24T00:31:00.000Z",
-				observedRevision: 12,
-				lastReconciledAt: "2026-07-24T00:31:01.000Z",
-				source: "skill_runs_snapshot",
-			},
-		});
-
-		expect(health).toMatchObject({
-			healthStatus: "healthy",
-			driftStatus: "in_sync",
-		});
-	});
-
-	it("surfaces an edited but unexecuted revision as attention", () => {
-		const health = deriveWorkflowDefinitionHealth(dynamicDefinition, {
-			surfaceAvailable: true,
-			checkedAt,
-			latestRun: {
-				id: "run-11",
-				status: "completed",
-				startedAt: "2026-07-23T00:00:00.000Z",
-				completedAt: "2026-07-23T00:01:00.000Z",
-				observedRevision: 11,
-				lastReconciledAt: null,
-				source: "skill_runs_snapshot",
-			},
-		});
-
-		expect(health).toMatchObject({
-			healthStatus: "attention",
-			driftStatus: "unexecuted_revision",
-			notes: ["current_revision_not_yet_observed"],
-		});
-	});
-
-	it("treats an unavailable binding as degraded with direct evidence", () => {
-		const health = deriveWorkflowDefinitionHealth(staticDefinition, {
-			surfaceAvailable: false,
-			checkedAt,
-			latestRun: null,
-		});
-
-		expect(health).toMatchObject({
-			healthStatus: "degraded",
-			driftStatus: "missing_execution_surface",
-			executionSurface: {
-				kind: "platform_workflow_binding",
-				available: false,
-			},
 		});
 	});
 

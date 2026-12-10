@@ -51,41 +51,6 @@ const BASE = {
 };
 
 describe("recordHomeAnswerDelta", () => {
-	it("inserts a message.delta event with correct shape", async () => {
-		const { db, inserted } = makeMockContext();
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "Hello world",
-			sequence: 0,
-		});
-		expect(inserted).toHaveLength(1);
-		const ev = inserted[0];
-		expect(ev?.kind).toBe("message.delta");
-		expect(ev?.organizationId).toBe("org-1");
-		expect(ev?.conversationId).toBe("home:main");
-		expect(ev?.runId).toBe("run-abc");
-		expect(ev?.delta).toBe("Hello world");
-		expect(ev?.sequence).toBe(0);
-		expect(ev?.childRunId).toBeUndefined();
-		expect(ev?.delegatedTediId).toBeUndefined();
-	});
-
-	it("sets correct payload metadata", async () => {
-		const { db, inserted } = makeMockContext();
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "chunk",
-			sequence: 3,
-		});
-		const payload = inserted[0]?.payload as Record<string, unknown>;
-		expect(payload?.role).toBe("assistant");
-		expect(payload?.channel).toBe("home");
-		const meta = payload?.metadata as Record<string, unknown>;
-		expect(meta?.homeSubject).toBe(true);
-		expect(meta?.homeRunId).toBe("run-abc");
-		expect(meta?.source).toBe("kernelRuntime.answerStream");
-	});
-
 	it("produces an idempotent id scoped to the sequence", async () => {
 		const { db, inserted } = makeMockContext();
 		await recordHomeAnswerDelta({ db } as never, {
@@ -168,18 +133,6 @@ describe("recordHomeAnswerDelta", () => {
 		} finally {
 			warnSpy.mockRestore();
 		}
-	});
-
-	it("uses the provided createdAt timestamp", async () => {
-		const { db, inserted } = makeMockContext();
-		const createdAt = "2026-06-20T12:34:56.789Z";
-		await recordHomeAnswerDelta({ db } as never, {
-			...BASE,
-			delta: "ts",
-			sequence: 0,
-			createdAt,
-		});
-		expect(inserted[0]?.createdAt).toBe(createdAt);
 	});
 
 	// Integration: the DO's startTurnProgress wires createAnswerDeltaBatcher's

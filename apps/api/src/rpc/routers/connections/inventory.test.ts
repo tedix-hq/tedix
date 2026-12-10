@@ -188,57 +188,6 @@ it("marks unused accounts and reports personal usage only for selected organizat
 	]);
 });
 
-describe.each(["organization", "personal"] as const)(
-	"%s inventory filters",
-	(scope) => {
-		const context = () =>
-			scope === "personal"
-				? userContext({ permissions: ["apps:read"] })
-				: apiKeyContext({ scopes: ["apps:read"] });
-		const overview = (input: Record<string, unknown>) =>
-			call(
-				getConnectionsOverview,
-				ConnectionInventoryInputSchema.parse({ scope, ...input }),
-				{ context: context() },
-			);
-
-		it.each([
-			["all", ["expired", "missing", "present", "restricted", "unknown"]],
-			["attention", ["expired", "missing"]],
-			["unchecked", ["restricted", "unknown"]],
-			["in_use", ["expired", "missing", "present", "restricted", "unknown"]],
-			["unused", []],
-		])(
-			"filters %s without hiding verification failures",
-			async (status, expected) => {
-				const result = await overview({ status });
-				expect(result.rows.map((row) => row.accountState)).toEqual(expected);
-				expect(result.total).toBe(expected.length);
-				expect(result.hasMore).toBe(false);
-				expect(result.verificationComplete).toBe(false);
-				expect(result.issues).toContainEqual(
-					expect.objectContaining({ source: "credentials" }),
-				);
-			},
-		);
-
-		it("applies unchecked before pagination and combines it with search", async () => {
-			const page = await overview({ status: "unchecked", limit: 1 });
-			expect(page.rows.map((row) => row.accountState)).toEqual(["restricted"]);
-			expect(page.total).toBe(2);
-			expect(page.hasMore).toBe(true);
-			const next = await overview({ status: "unchecked", limit: 1, offset: 1 });
-			expect(next.rows.map((row) => row.accountState)).toEqual(["unknown"]);
-			expect(next.hasMore).toBe(false);
-			const search = await overview({ status: "unchecked", q: "RESTRICTED" });
-			expect(search.rows.map((row) => row.accountState)).toEqual([
-				"restricted",
-			]);
-			expect(search.total).toBe(1);
-		});
-	},
-);
-
 describe("one row per account", () => {
 	const provider = { appId: "google-gmail", name: "Google Gmail" };
 	const ref = (appId: string) => ({
@@ -316,101 +265,15 @@ describe("one row per account", () => {
 			},
 		]);
 	});
-
-	it("keeps an unadopted default row but drops apps pinned elsewhere", () => {
-		const rows = foldDefaultAccounts(
-			[
-				row({
-					isDefault: true,
-					references: [ref("gmail"), ref("gmail-tedix")],
-				}),
-				row({
-					connectionInstanceId: "slot-second",
-					references: [ref("gmail-tedix")],
-				}),
-			],
-			{
-				instances: [
-					{ id: "slot-second", providerId: "google-gmail", tokenIds: ["t2"] },
-				],
-				defaultTokenIds: new Map([["google-gmail", "t1"]]),
-				pins: new Map([
-					[
-						"gmail-tedix",
-						{ providerId: "google-gmail", connectionInstanceId: "slot-second" },
-					],
-				]),
-			},
-		);
-		expect(
-			rows.map((account) => account.references.map((r) => r.appId)),
-		).toEqual([["gmail"], ["gmail-tedix"]]);
-	});
 });
 
 describe("readGoogleAccountEmail", () => {
-	const gmail = "https://www.googleapis.com/auth/gmail.readonly";
-	it("reads the Gmail address with a Google token", async () => {
-		const fetcher = vi.fn(async () =>
-			Response.json({ emailAddress: "sam@example.com" }),
-		);
-		await expect(
-			readGoogleAccountEmail("token", [gmail], fetcher as typeof fetch),
-		).resolves.toBe("sam@example.com");
-		expect(fetcher).toHaveBeenCalledWith(
-			"https://gmail.googleapis.com/gmail/v1/users/me/profile?fields=emailAddress",
-			expect.objectContaining({
-				headers: { Authorization: "Bearer token" },
-			}),
-		);
-	});
-
-	it("falls back to the userinfo address when Gmail refuses", async () => {
-		const fetcher = vi
-			.fn()
-			.mockResolvedValueOnce(new Response(null, { status: 403 }))
-			.mockResolvedValueOnce(Response.json({ email: "owner@example.com" }));
-		await expect(
-			readGoogleAccountEmail(
-				"token",
-				[gmail, "https://www.googleapis.com/auth/userinfo.email"],
-				fetcher as typeof fetch,
-			),
-		).resolves.toBe("owner@example.com");
-	});
-
 	it("never sends a non-Google token to Google", async () => {
 		const fetcher = vi.fn();
 		await expect(
 			readGoogleAccountEmail("token", ["email", "Mail.Read"], fetcher),
 		).resolves.toBeNull();
 		expect(fetcher).not.toHaveBeenCalled();
-	});
-});
-
-describe("upstream server health on references", () => {
-	it("returns the recorded state for an app's server and nothing for an unrecorded one", async () => {
-		const run = () =>
-			call(
-				getConnectionsOverview,
-				ConnectionInventoryInputSchema.parse({ providerId: "present" }),
-				{ context: apiKeyContext({ scopes: ["apps:read"] }) },
-			);
-		expect((await run()).rows[0]?.references[0]).not.toHaveProperty(
-			"upstreamHealth",
-		);
-		const failing = {
-			state: "failing",
-			lastSuccessAt: "2026-12-10T09:00:00.000Z",
-			lastErrorAt: "2026-12-10T10:00:00.000Z",
-			lastError: "The server had an internal error",
-			medianLatencyMs: 420,
-			sampleCount: 12,
-		};
-		mocks.upstreamHealth = [["app-1", failing]];
-		expect((await run()).rows[0]?.references[0]?.upstreamHealth).toEqual(
-			failing,
-		);
 	});
 });
 

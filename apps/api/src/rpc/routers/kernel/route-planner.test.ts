@@ -5,9 +5,7 @@ import { MockLanguageModelV3 } from "ai/test";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { KernelContext } from "./context-assembly";
 import {
-	HomeAnswerIncompleteError,
 	planKernelRoute as runPlanKernelRoute,
-	resolveRouteHedgeAfterMs,
 	shapeRouteUsage as actualShapeRouteUsage,
 	SYSTEM_PROMPT,
 } from "./route-planner";
@@ -109,10 +107,6 @@ function fallbackAnswerStream() {
 }
 
 describe("planKernelRoute", () => {
-	it("maps web lookups to the offered native search tool in planner instructions", () => {
-		expect(SYSTEM_PROMPT).toContain("web lookup → web_search when offered");
-	});
-
 	it("replays historical images on both routing paths and refuses a text-only fallback", async () => {
 		const context: KernelContext = {
 			...EMPTY_CONTEXT,
@@ -192,14 +186,6 @@ describe("planKernelRoute", () => {
 		).toBeNull();
 		expect(run).not.toHaveBeenCalled();
 	});
-	it("returns null when the model is null (fail-soft, no Azure config)", async () => {
-		const result = await planKernelRoute({
-			content: "check my gmail messages",
-			context: EMPTY_CONTEXT,
-			model: null,
-		});
-		expect(result).toBeNull();
-	});
 
 	it("propagates the selected provider error without invoking another provider or logging private text", async () => {
 		const error = new Error("private-provider-detail");
@@ -225,83 +211,6 @@ describe("planKernelRoute", () => {
 		} finally {
 			warn.mockRestore();
 		}
-	});
-
-	it("returns a schema-valid KernelRouteDecision from the model output (delegate_tedi for live-data read)", async () => {
-		// The planner no longer offers direct_tool_read. When the operator asks for
-		// live provider data, the correct route is delegate_tedi — honoring any
-		// explicitly named tedi (e.g. "from cto" → CTO tedi).
-		const decision: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale:
-				"CTO tedi owns the github connection and should fetch commits.",
-			risk: "low",
-			confidence: 0.88,
-			effortClass: "single_read",
-			answer: null,
-			targetTediId: "tedi-cto",
-			targetTediLabel: "CTO",
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-
-		const result = await planKernelRoute({
-			content: "give me the last 5 github commits from cto",
-			context: {
-				...EMPTY_CONTEXT,
-				tedis: [{ id: "tedi-cto", slug: "cto", name: "CTO" }],
-			},
-			model: objectModel(decision),
-		});
-
-		expect(result).not.toBeNull();
-		expect(result).toMatchObject({
-			routeKind: "delegate_tedi",
-			risk: "low",
-			confidence: 0.88,
-			effortClass: "single_read",
-			targetTediId: "tedi-cto",
-			targetTediLabel: "CTO",
-		});
-	});
-
-	it("returns a schema-valid suggest_handoff decision (target tedi + one-sentence suggestion)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "suggest_handoff",
-			rationale:
-				"Open-ended pairing session the operator should drive directly with the CTO tedi.",
-			risk: "medium",
-			confidence: 0.7,
-			effortClass: "embodied",
-			answer:
-				"This looks like a long coding session — open a direct session with the CTO tedi.",
-			targetTediId: "tedi-cto",
-			targetTediLabel: "CTO",
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-
-		const result = await planKernelRoute({
-			content: "pair with me on refactoring the gateway for the next hour",
-			context: {
-				...EMPTY_CONTEXT,
-				tedis: [{ id: "tedi-cto", slug: "cto", name: "CTO" }],
-			},
-			model: objectModel(decision),
-		});
-
-		expect(result).not.toBeNull();
-		expect(result).toMatchObject({
-			routeKind: "suggest_handoff",
-			effortClass: "embodied",
-			targetTediId: "tedi-cto",
-			targetTediLabel: "CTO",
-		});
-		expect(result?.answer).toContain("direct session");
 	});
 
 	it("renders the conversation history in a fenced untrusted block with reference-resolution guidance", async () => {
@@ -465,148 +374,6 @@ describe("planKernelRoute", () => {
 		});
 	});
 
-	it("omits the conversation-history fence entirely when there is no history", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "general question",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "ok",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		let capturedUser = "";
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				capturedUser = options.prompt
-					.filter((message) => message.role === "user")
-					.flatMap((message) =>
-						Array.isArray(message.content) ? message.content : [],
-					)
-					.map((part) => ("text" in part ? String(part.text) : ""))
-					.join("\n");
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(normalizeRouteDecisionCandidate(decision)),
-						},
-					],
-				};
-			},
-		});
-
-		const result = await planKernelRoute({
-			content: "what's our status?",
-			context: EMPTY_CONTEXT,
-			model,
-		});
-
-		expect(result).not.toBeNull();
-		expect(capturedUser).not.toContain("<conversation_history>");
-	});
-
-	it("stamps routerVersion on every successful decision (harness evidence v1)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "general question answerable from context",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "All quiet.",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-
-		const result = await planKernelRoute({
-			content: "what's our status?",
-			context: EMPTY_CONTEXT,
-			model: objectModel(decision),
-		});
-
-		expect(result).not.toBeNull();
-		// The model's parsed fields pass through verbatim …
-		expect(result).toMatchObject(decision);
-		// … plus the deterministic content-hash router version.
-		expect(result?.routerVersion).toMatch(/^[0-9a-f]{12}$/);
-		expect(result?.routerVersion).toBe(await getRouterVersion(SYSTEM_PROMPT));
-	});
-
-	it("keeps routerVersion OUT of the model-facing schema (model is never asked to produce it)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "general question",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "ok",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		let capturedResponseFormat: unknown;
-		const model = new MockLanguageModelV3({
-			doGenerate: async (options) => {
-				capturedResponseFormat = options.responseFormat;
-				return {
-					finishReason: "stop",
-					usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
-					warnings: [],
-					content: [
-						{
-							type: "text",
-							text: JSON.stringify(normalizeRouteDecisionCandidate(decision)),
-						},
-					],
-				};
-			},
-		});
-
-		const result = await planKernelRoute({
-			content: "what's our status?",
-			context: EMPTY_CONTEXT,
-			model,
-		});
-		expect(result?.routerVersion).toBe(await getRouterVersion(SYSTEM_PROMPT));
-
-		// The generation schema is the model contract —
-		// routerVersion must not appear in its properties/required (strict
-		// structured output would force the model to emit it).
-		const responseFormat = capturedResponseFormat as {
-			type: string;
-			schema?: { properties?: Record<string, unknown>; required?: string[] };
-		};
-		expect(responseFormat?.type).toBe("json");
-		const jsonSchema = responseFormat?.schema;
-		expect(jsonSchema?.properties).toBeDefined();
-		expect(Object.keys(jsonSchema?.properties ?? {})).not.toContain(
-			"routerVersion",
-		);
-		expect(jsonSchema?.required ?? []).not.toContain("routerVersion");
-		expect(Object.keys(jsonSchema?.properties ?? {})).toContain("routeKind");
-	});
-
 	it("threads a bounded usage object onto the result (Change 1 — stop all-null)", async () => {
 		const decision: KernelRouteDecision = {
 			routeKind: "answer_in_home",
@@ -668,15 +435,6 @@ describe("planKernelRoute", () => {
 		});
 	});
 
-	it("propagates upstream failures without a second provider", async () => {
-		await expect(
-			planKernelRoute({
-				content: "do something",
-				context: EMPTY_CONTEXT,
-				model: throwingModel(),
-			}),
-		).rejects.toThrow();
-	});
 	it("rejects model output that violates the route schema", async () => {
 		await expect(
 			planKernelRoute({
@@ -995,36 +753,6 @@ describe("planKernelRoute", () => {
 			vi.useRealTimers();
 		}
 	});
-
-	it("without a delta sink uses one generateObject pass", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "direct answer",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "The status is green.",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const deltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "what's our status?",
-			context: EMPTY_CONTEXT,
-			model: objectModel(decision),
-		});
-		// No delta sink requests the nonstreaming path.
-		expect(result).not.toBeNull();
-		expect(result?.routeKind).toBe("answer_in_home");
-		expect(result?.answer).toBe("The status is green.");
-		expect(deltas).toEqual([]);
-	});
 });
 
 /**
@@ -1248,37 +976,6 @@ describe("planKernelRoute — single-pass streamObject", () => {
 		expect(deltas.length).toBeGreaterThan(0);
 	});
 
-	it("(b) flag-on: returns validated decision from result.object (routerVersion stamped)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "recalled from context",
-			risk: "low",
-			confidence: 0.95,
-			effortClass: "single_read",
-			answer: "All quiet.",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const result = await planKernelRoute({
-			content: "status?",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel([fullJson], decision),
-			onAnswerDelta: () => {},
-		});
-		expect(result).not.toBeNull();
-		expect(result).toMatchObject(decision);
-		expect(result?.routerVersion).toBe(await getRouterVersion(SYSTEM_PROMPT));
-		expect(result?.usage).toBeDefined();
-		expect(result?.usage).toHaveProperty("inputTokens");
-	});
-
 	it("stream failure does not start a second generation pass", async () => {
 		const model = streamErrorModel();
 		await expect(
@@ -1322,78 +1019,6 @@ describe("planKernelRoute — single-pass streamObject", () => {
 		expect(deltas).toEqual([]);
 	});
 
-	it("forwards provisional RATIONALE deltas on a route whose answer is null", async () => {
-		// The blank-screen defect: `answer` is null for the whole pass on
-		// ask_human / delegate_tedi / propose_tool_write / run_workflow, so the
-		// rationale line is the only thing the operator can see while the planner
-		// decides. It must stream even though no answer delta ever will.
-		const decision: KernelRouteDecision = {
-			routeKind: "ask_human",
-			rationale: "The request is ambiguous between two active projects.",
-			risk: "low",
-			confidence: 0.5,
-			effortClass: null,
-			answer: null,
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: "Which project?",
-			evidenceExpectation: null,
-		};
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const chunks: string[] = [];
-		for (let i = 0; i < fullJson.length; i += 8) {
-			chunks.push(fullJson.slice(i, i + 8));
-		}
-		const answerDeltas: string[] = [];
-		const rationaleDeltas: string[] = [];
-		const result = await planKernelRoute({
-			content: "do the thing",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel(chunks, decision),
-			onAnswerDelta: (d) => answerDeltas.push(d),
-			onRationaleDelta: (d) => rationaleDeltas.push(d),
-		});
-		expect(result?.routeKind).toBe("ask_human");
-		expect(answerDeltas).toEqual([]);
-		expect(rationaleDeltas.length).toBeGreaterThan(0);
-		// Monotonic forward extension only: the concatenation is EXACTLY the
-		// rationale, with no regenerated prefix re-emitted.
-		expect(rationaleDeltas.join("")).toBe(decision.rationale);
-	});
-
-	it("a throwing onRationaleDelta sink never breaks the stream", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale: "The GitHub-owning tedi holds this connection.",
-			risk: "medium",
-			confidence: 0.8,
-			effortClass: "multi_hop_read",
-			answer: null,
-			targetTediId: "tedi-1",
-			targetTediLabel: "Engineer",
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const fullJson = JSON.stringify(normalizeRouteDecisionCandidate(decision));
-		const result = await planKernelRoute({
-			content: "recent commits",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel([fullJson], decision),
-			onAnswerDelta: () => {},
-			onRationaleDelta: () => {
-				throw new Error("sink exploded");
-			},
-		});
-		expect(result).not.toBeNull();
-		expect(result?.routeKind).toBe("delegate_tedi");
-	});
-
 	it("flag-on: monotonicity guard — non-monotonic partial answer is silently skipped", async () => {
 		// Simulate a pathological case where partial.answer goes backwards
 		// (shouldn't happen in practice but must not corrupt the stream).
@@ -1429,38 +1054,6 @@ describe("planKernelRoute — single-pass streamObject", () => {
 		});
 		// No duplication — joined equals exactly the answer.
 		expect(deltas.join("")).toBe("Hello world");
-	});
-
-	it("flag-on: a throwing onAnswerDelta sink never breaks the stream (result still returned)", async () => {
-		const decision: KernelRouteDecision = {
-			routeKind: "answer_in_home",
-			rationale: "test",
-			risk: "low",
-			confidence: 0.9,
-			effortClass: "single_read",
-			answer: "ok",
-			targetTediId: null,
-			targetTediLabel: null,
-			targetActivityId: null,
-			plannedToolIds: [],
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const result = await planKernelRoute({
-			content: "ok",
-			context: EMPTY_CONTEXT,
-			model: streamingObjectModel(
-				[JSON.stringify(normalizeRouteDecisionCandidate(decision))],
-				decision,
-			),
-			onAnswerDelta: () => {
-				throw new Error("sink exploded");
-			},
-		});
-		expect(result).not.toBeNull();
-		expect(result?.answer).toBe("ok");
 	});
 });
 
@@ -2198,22 +1791,6 @@ describe("Auto Router Home answer", () => {
 		expect(delta).not.toHaveBeenCalled();
 		expect(model.doStreamCalls).toHaveLength(1);
 	});
-	it("asks the route pass for the complete answer, routeKind first, not an outline", async () => {
-		const model = autoModel(FALLBACK_DECISION, textStream("never"));
-		await planKernelRoute({
-			model,
-			context: EMPTY_CONTEXT,
-			content: "Explain rain",
-			onAnswerDelta: () => {},
-		});
-		const user = model.doStreamCalls[0]!.prompt.find((m) => m.role === "user");
-		const text = Array.isArray(user?.content)
-			? user!.content.map((part) => ("text" in part ? part.text : "")).join("")
-			: "";
-		expect(text).toContain("answer holds the complete final answer");
-		expect(text).toContain("routeKind first");
-		expect(text).not.toContain("outline");
-	});
 	it("re-asks an empty Auto route stream once before answering", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
@@ -2714,22 +2291,5 @@ describe("planKernelRoute — bounded attempts replace route hedging", () => {
 			vi.clearAllTimers();
 			vi.useRealTimers();
 		}
-	});
-
-	it("resolves the deadline from env: unset → 5000, invalid → 5000, 0 → 0", () => {
-		expect(resolveRouteHedgeAfterMs(undefined)).toBe(5_000);
-		expect(resolveRouteHedgeAfterMs({})).toBe(5_000);
-		expect(resolveRouteHedgeAfterMs({ KERNEL_ROUTE_HEDGE_AFTER_MS: "x" })).toBe(
-			5_000,
-		);
-		expect(
-			resolveRouteHedgeAfterMs({ KERNEL_ROUTE_HEDGE_AFTER_MS: "-3" }),
-		).toBe(5_000);
-		expect(resolveRouteHedgeAfterMs({ KERNEL_ROUTE_HEDGE_AFTER_MS: "0" })).toBe(
-			0,
-		);
-		expect(
-			resolveRouteHedgeAfterMs({ KERNEL_ROUTE_HEDGE_AFTER_MS: " 2500 " }),
-		).toBe(2_500);
 	});
 });

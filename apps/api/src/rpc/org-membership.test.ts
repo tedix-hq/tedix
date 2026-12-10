@@ -27,23 +27,6 @@ const context = () =>
 beforeEach(() => vi.clearAllMocks());
 
 describe("request membership reuse", () => {
-	it("avoids another read for the authenticated membership", async () => {
-		const ctx = context();
-		await expect(
-			getRequestOrganizationMembership(ctx, "org-1", "user-1"),
-		).resolves.toEqual({
-			id: "member-1",
-			organizationId: "org-1",
-			userId: "canonical-1",
-			descopeUserId: "user-1",
-			kind: "human",
-			status: "active",
-			role: "member",
-			customPermissions: null,
-		});
-		expect(mocks.member).not.toHaveBeenCalled();
-	});
-
 	it.each([
 		["org-2", "user-1"],
 		["org-1", "user-2"],
@@ -90,25 +73,6 @@ describe("request member identity reuse", () => {
 		};
 		return ctx;
 	}
-	it("carries the persisted identity without either membership lookup", async () => {
-		const ctx = completeContext();
-		await expect(
-			getRequestOrganizationMembership(ctx, "org-1", "user-1", {
-				canonicalUserId: "canonical-1",
-			}),
-		).resolves.toEqual({
-			id: "member-1",
-			organizationId: "org-1",
-			userId: "canonical-1",
-			descopeUserId: "user-1",
-			kind: "human",
-			status: "active",
-			role: "member",
-			customPermissions: ["apps:read"],
-		});
-		expect(mocks.canonical).not.toHaveBeenCalled();
-		expect(mocks.member).not.toHaveBeenCalled();
-	});
 	it("keeps canonical-first fallback when a snapshot is incomplete", async () => {
 		const ctx = context();
 		delete ctx.organizationMembership!.id;

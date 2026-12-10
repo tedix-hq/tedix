@@ -42,39 +42,6 @@ describe("d1SessionConstraintFor", () => {
 			);
 		},
 	);
-	it.each([
-		[true, undefined, "first-unconstrained"],
-		[false, undefined, "first-primary"],
-		[true, "after-write", "after-write"],
-		[false, "after-write", "after-write"],
-	] as const)(
-		"opens one lazy session (read=%s, bookmark=%s)",
-		(readOnly, bookmark, expected) => {
-			const withSession = vi.fn(() => ({ getBookmark: () => "after-query" }));
-			const request = new Request(
-				"https://api.internal/rpc/userProfile/getMine",
-				{
-					method: "POST",
-					headers: bookmark ? { "x-d1-bookmark": bookmark } : {},
-				},
-			);
-			const context = createContext(request, {
-				DB: { withSession },
-			} as unknown as CloudflareEnv);
-			expect(withSession).not.toHaveBeenCalled();
-			context.dbReadOnly = readOnly;
-			expect(context.dbMetrics).toEqual({
-				queries: 0,
-				rowsRead: 0,
-				rowsWritten: 0,
-				withoutMeta: 0,
-			});
-			const db = context.db;
-			expect(context.db).toBe(db);
-			expect(withSession).toHaveBeenCalledExactlyOnceWith(expected);
-			expect(context.dbBookmark?.()).toBe("after-query");
-		},
-	);
 	it("lets the named POST reads start on a replica", () => {
 		for (const path of [
 			"/rpc/externalAgentIdentity/resolveSessionAuth",

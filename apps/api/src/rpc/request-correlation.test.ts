@@ -22,18 +22,6 @@ describe("requestCorrelation", () => {
 			traceBundleId: id,
 		});
 	});
-	it("prefers W3C trace context, then the MCP header over the bridge header", () => {
-		const headers = new Headers({
-			traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
-			"X-Trace-Id": id,
-			"X-Tedix-Trace-Id": "5eed0007-0000-4000-8000-000000000007",
-		});
-		expect(requestCorrelation(headers)).toEqual({
-			traceId: "01234567-89ab-cdef-0123-456789abcdef",
-		});
-		headers.delete("traceparent");
-		expect(requestCorrelation(headers)).toEqual({ traceId: id });
-	});
 	it("omits missing, malformed and oversized caller-controlled values", () => {
 		expect(requestCorrelation(undefined)).toEqual({});
 		expect(

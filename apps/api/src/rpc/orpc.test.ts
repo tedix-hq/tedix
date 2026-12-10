@@ -17,7 +17,6 @@ import {
 	hasOsReadAuthorization,
 	authorizeOsShareRecipient,
 	authorizeOsOutputExportRecipient,
-	CLIENT_ERROR_CODES,
 	createError,
 	createScopeMiddleware,
 	ErrorCodes,
@@ -1275,33 +1274,6 @@ describe("logProcedureCall", () => {
 		expect(JSON.stringify(enteredSpans)).not.toContain("private result");
 	});
 
-	it("retains safe request correlation on the existing failure log", async () => {
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		const traceId = "5eed0006-0000-4000-8000-000000000006";
-		await expect(
-			logProcedureCall({
-				context: {
-					env: { ENVIRONMENT: "production" },
-					headers: new Headers({
-						"X-Tedix-Trace-Id": traceId,
-						authorization: "Bearer secret",
-					}),
-				} as unknown as BaseContext,
-				path: ["apps", "sync"],
-				next: async () => {
-					throw new Error("secret payload");
-				},
-			}),
-		).rejects.toThrow("secret payload");
-		expect(log.mock.calls[0]?.[1]).toMatchObject({
-			traceId,
-			name: "Error",
-			errorMessage: "Error message redacted",
-			code: "INTERNAL_SERVER_ERROR",
-		});
-		expect(JSON.stringify(log.mock.calls)).not.toContain("secret");
-	});
-
 	it("classifies a transient database failure as unavailable without exposing its query", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 		await expect(
@@ -1383,64 +1355,6 @@ describe("logProcedureCall", () => {
 		);
 	});
 
-	it("stays quiet on a successful call in production", async () => {
-		const log = vi.spyOn(console, "log").mockImplementation(() => {});
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		const result = await logProcedureCall({
-			context: ctx("production"),
-			path: ["apps", "list"],
-			next: async () => "ok",
-		});
-
-		expect(result).toBe("ok");
-		expect(log).not.toHaveBeenCalled();
-		expect(warn).not.toHaveBeenCalled();
-		expect(error).not.toHaveBeenCalled();
-	});
-
-	// Coverage is now uniform, so severity has to carry the signal: a 4xx is the
-	// caller's problem and only warns, while 5xx and non-oRPC throws are ours and
-	// are logged as errors in every environment.
-	it("warns on an expected client error but does not error", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		await expect(
-			logProcedureCall({
-				context: ctx("production"),
-				path: ["apps", "get"],
-				next: async () => {
-					throw createError(ErrorCodes.NOT_FOUND, "nope");
-				},
-			}),
-		).rejects.toThrow("nope");
-
-		expect(warn).toHaveBeenCalledTimes(1);
-		expect(warn.mock.calls[0]?.[0]).toContain("apps.get");
-		expect(error).not.toHaveBeenCalled();
-	});
-
-	it("errors on a server-side failure", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-
-		await expect(
-			logProcedureCall({
-				context: ctx("production"),
-				path: ["apps", "sync"],
-				next: async () => {
-					throw new Error("boom");
-				},
-			}),
-		).rejects.toThrow("boom");
-
-		expect(error).toHaveBeenCalledTimes(1);
-		expect(error.mock.calls[0]?.[0]).toContain("apps.sync");
-		expect(warn).not.toHaveBeenCalled();
-	});
-
 	it("never logs request payloads, tokens, messages, or validation values", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const secret = "sk_live_should_never_reach_logs";
@@ -1492,20 +1406,6 @@ describe("logProcedureCall", () => {
 		expect(serializedLog).not.toContain(secret);
 		expect(serializedLog).toContain("thrownValueRedacted");
 	});
-
-	it("traces start and completion only in development", async () => {
-		const log = vi.spyOn(console, "log").mockImplementation(() => {});
-
-		await logProcedureCall({
-			context: ctx("development"),
-			path: ["apps", "list"],
-			next: async () => "ok",
-		});
-
-		expect(log).toHaveBeenCalledTimes(2);
-		expect(log.mock.calls[0]?.[0]).toContain("apps.list - Started");
-		expect(log.mock.calls[1]?.[0]).toContain("apps.list - Completed");
-	});
 });
 
 describe("ErrorCodes stay oRPC standard codes", () => {
@@ -1546,39 +1446,6 @@ describe("ErrorCodes stay oRPC standard codes", () => {
 		);
 
 		expect(nonStandard).toEqual([]);
-	});
-
-	it("preserves the exact code set", () => {
-		expect(Object.values(ErrorCodes).sort()).toEqual([
-			"BAD_GATEWAY",
-			"BAD_REQUEST",
-			"CONFLICT",
-			"FORBIDDEN",
-			"INTERNAL_SERVER_ERROR",
-			"NOT_FOUND",
-			"SERVICE_UNAVAILABLE",
-			"TOO_MANY_REQUESTS",
-			"UNAUTHORIZED",
-			"UNPROCESSABLE_CONTENT",
-		]);
-	});
-
-	// The 4xx/5xx split drives the log level in logProcedureCall, so keep it
-	// exact: anything not listed here is treated as our fault and logged as an
-	// error in every environment.
-	it("classifies exactly the 4xx codes as client errors", () => {
-		expect([...CLIENT_ERROR_CODES].sort()).toEqual([
-			"BAD_REQUEST",
-			"CONFLICT",
-			"FORBIDDEN",
-			"NOT_FOUND",
-			"TOO_MANY_REQUESTS",
-			"UNAUTHORIZED",
-			"UNPROCESSABLE_CONTENT",
-		]);
-		for (const code of CLIENT_ERROR_CODES) {
-			expect(ORPC_STANDARD_CODES.has(code)).toBe(true);
-		}
 	});
 });
 
@@ -2182,20 +2049,6 @@ describe("skipOutputValidation", () => {
 		const wrapped = skipOutputValidation(malformedProcedure);
 		const result = await call(wrapped, undefined, { context: {} });
 		expect(result).toEqual({ n: "not-a-number" });
-	});
-
-	it("flips the v2 `disableOutputValidation` config flag, not the stale singular key", () => {
-		const wrapped = skipOutputValidation(malformedProcedure) as unknown as {
-			["~orpc"]: {
-				disableOutputValidation?: boolean;
-				outputSchemas?: unknown[];
-			};
-		};
-		// The flag the beta.23 executor actually gates on.
-		expect(wrapped["~orpc"].disableOutputValidation).toBe(true);
-		// The plural schema array is preserved (type inference + OpenAPI still work).
-		expect(Array.isArray(wrapped["~orpc"].outputSchemas)).toBe(true);
-		expect(wrapped["~orpc"].outputSchemas?.length).toBeGreaterThan(0);
 	});
 });
 

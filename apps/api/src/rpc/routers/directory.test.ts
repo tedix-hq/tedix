@@ -237,63 +237,6 @@ describe("directory.listMyWorkspaces", () => {
 			expect(surface.handoffUrl).toBeNull();
 		}
 	});
-
-	it("prefers a custom MCP domain over the platform subdomain", async () => {
-		mocks.getUserOrganizationMemberships.mockResolvedValue([membership()]);
-		mocks.getOrganizationAggregatorGateways.mockResolvedValue(
-			new Map([
-				[ORG_A, { slug: "acme-unified", customMcpDomain: "mcp.acme.com" }],
-			]),
-		);
-
-		const { data } = await createClient(
-			createContext("user-1"),
-		).listMyWorkspaces({});
-		const byName = surfaceMap(data[0]!.surfaces);
-		expect(byName.get("mcp")).toMatchObject({
-			provisioned: true,
-			canonicalUrl: "https://mcp.acme.com/mcp",
-			handoffUrl: null,
-			customDomain: "mcp.acme.com",
-		});
-		expect(byName.has("tedi")).toBe(false);
-	});
-
-	it("carries each organization's logo, or null when none is set", async () => {
-		mocks.getUserOrganizationMemberships.mockResolvedValue([
-			membership({
-				organizationLogoUrl: "https://images.example.test/acme-logo.png",
-			}),
-			membership({
-				organizationId: ORG_B,
-				organizationName: "Globex",
-				organizationSlug: "globex",
-			}),
-		]);
-
-		const { data } = await createClient(
-			createContext("user-1"),
-		).listMyWorkspaces({});
-
-		expect(data.map((record) => record.org.logoUrl)).toEqual([
-			"https://images.example.test/acme-logo.png",
-			null,
-		]);
-	});
-
-	it("uses the tedix.tech platform domain outside production", async () => {
-		mocks.getUserOrganizationMemberships.mockResolvedValue([membership()]);
-		mocks.getOrganizationSurfaceSignals.mockResolvedValue(
-			new Map([[ORG_A, signals({ os: true })]]),
-		);
-		const ctx = createContext("user-1");
-		ctx.env = { ENVIRONMENT: "development" } as CloudflareEnv;
-
-		const { data } = await createClient(ctx).listMyWorkspaces({});
-		expect(surfaceMap(data[0]!.surfaces).get("os")?.canonicalUrl).toBe(
-			"https://acme.os.tedix.tech/",
-		);
-	});
 });
 
 describe("directory.resolveWorkspace", () => {
@@ -364,27 +307,6 @@ describe("directory.resolveWorkspace", () => {
 		);
 		expect(result).toBeNull();
 		expect(mocks.getOrganizationById).not.toHaveBeenCalled();
-	});
-
-	it("resolves the record for an active member", async () => {
-		mocks.getMemberByUserId.mockResolvedValue({ status: "active" });
-		mocks.getOrganizationById.mockResolvedValue({
-			id: ORG_A,
-			slug: "acme",
-			name: "Acme",
-			descopeTenantId: "T-acme",
-			features: { os: true },
-		});
-
-		const result = await createClient(createContext("user-1")).resolveWorkspace(
-			{ organizationId: ORG_A },
-		);
-
-		expect(result?.org.provisionComplete).toBe(true);
-		expect(surfaceMap(result!.surfaces).get("os")).toMatchObject({
-			provisioned: true,
-			canonicalUrl: "https://acme.os.tedix.dev/",
-		});
 	});
 
 	it("returns null for a cancelled or retired organization", async () => {

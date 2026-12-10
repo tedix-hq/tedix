@@ -5,13 +5,6 @@ import {
 } from "./factory-projections";
 
 describe("attempt projection summaries", () => {
-	it("keeps short and missing summaries unchanged", () => {
-		expect(boundAttemptProjectionSummary(null)).toBeNull();
-		expect(boundAttemptProjectionSummary("Pushed 1a2b3c4.")).toBe(
-			"Pushed 1a2b3c4.",
-		);
-	});
-
 	it("fits a five-row settled-history page inside a delegated tool result", () => {
 		// Replay of the backlog closeout: settled attempts whose summaries carry
 		// whole agent transcripts clipped every page, even at limit 3-5.

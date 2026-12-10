@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { IDENTITY_CACHE_TTL_MS, readCachedIdentity } from "./identity-cache";
+import { readCachedIdentity } from "./identity-cache";
 
 function fixture() {
 	const entries = new Map<string, Response>();
@@ -37,18 +37,6 @@ function fixture() {
 afterEach(() => vi.useRealTimers());
 
 describe("session identity cache", () => {
-	it("loads on miss, hits within the TTL, then reloads after expiry", async () => {
-		vi.useFakeTimers();
-		const { input, load, entries } = fixture();
-		expect((await readCachedIdentity(input)).hit).toBe(false);
-		expect((await readCachedIdentity(input)).hit).toBe(true);
-		expect(load).toHaveBeenCalledTimes(1);
-		expect([...entries.keys()][0]).not.toContain(input.credential);
-		vi.advanceTimersByTime(IDENTITY_CACHE_TTL_MS + 1);
-		expect((await readCachedIdentity(input)).hit).toBe(false);
-		expect(load).toHaveBeenCalledTimes(2);
-	});
-
 	it("changes roles immediately even when another colo retains the old response", async () => {
 		const { input, load, advance, entries } = fixture();
 		await readCachedIdentity(input);

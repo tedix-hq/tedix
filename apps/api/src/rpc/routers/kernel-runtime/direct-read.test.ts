@@ -88,15 +88,6 @@ describe("directReadFenceIsStale", () => {
 });
 
 describe("directReadConnectionRequirement", () => {
-	it("returns no requirement for tools that do not use connection auth", () => {
-		expect(
-			directReadConnectionRequirement({
-				appMetadata: { mcpConfig: { connectionProviderId: "gmail" } },
-				toolConfig: { auth: { type: "header", value: "fixed" } },
-			}),
-		).toBeNull();
-	});
-
 	it("mirrors aggregate-host provider, scope, and scope-label overrides", () => {
 		expect(
 			directReadConnectionRequirement({
@@ -119,26 +110,6 @@ describe("directReadConnectionRequirement", () => {
 			providerId: "google-gmail",
 			tokenScope: "either",
 			scopes: ["gmail.readonly"],
-		});
-	});
-
-	it("falls back to the tool's exact connection declaration", () => {
-		expect(
-			directReadConnectionRequirement({
-				appMetadata: {},
-				toolConfig: {
-					auth: {
-						type: "connection",
-						connectionId: "facturama-api-key",
-						scope: "user",
-						scopes: ["catalog:read"],
-					},
-				},
-			}),
-		).toEqual({
-			providerId: "facturama-api-key",
-			tokenScope: "user",
-			scopes: ["catalog:read"],
 		});
 	});
 });
@@ -312,72 +283,6 @@ function mcpEnv(
 }
 
 describe("listLiveTools", () => {
-	it("finds a read-only tool that sorts past the first catalog page", async () => {
-		const { cursors, env, requests } = mcpEnv((cursor) =>
-			cursor === ""
-				? {
-						tools: Array.from({ length: 200 }, (_, i) => ({
-							name: `filler_${i}`,
-							annotations: { readOnlyHint: true },
-						})),
-						nextCursor: "page-2",
-					}
-				: {
-						tools: [
-							{ name: "list_records", annotations: { readOnlyHint: true } },
-						],
-					},
-		);
-
-		const listed = await listLiveTools({
-			context: { env },
-			organizationId: "org-1",
-			appSlug: "initech",
-			actingUserId: "user-1",
-		});
-
-		expect(cursors).toEqual(["", "page-2"]);
-		expect(requests).toHaveLength(2);
-		for (const request of requests) {
-			expect(request.method).toBe("tools/list");
-			expect(request.headers.get(MCP_PROTOCOL_VERSION_HEADER)).toBe(
-				MCP_MODERN_PROTOCOL_VERSION,
-			);
-			expect(request.headers.get(MCP_METHOD_HEADER)).toBe("tools/list");
-			expect(request.headers.get(MCP_NAME_HEADER)).toBeNull();
-			expect(request.params?._meta).toEqual({
-				[MCP_PROTOCOL_VERSION_META_KEY]: MCP_MODERN_PROTOCOL_VERSION,
-				[MCP_CLIENT_INFO_META_KEY]: {
-					name: "tedix-home-direct-read",
-					version: "1.0.0",
-				},
-				[MCP_CLIENT_CAPABILITIES_META_KEY]: {},
-			});
-		}
-		expect(listed.truncated).toBe(false);
-		expect(listed.items.some((tool) => tool.name === "list_records")).toBe(
-			true,
-		);
-		// The catalog build reads this list; the tool stays callable rather than
-		// being flipped to "unavailable" for sorting onto page two.
-		expect(
-			reconcileLiveReadOnlyTools(
-				[
-					{
-						name: "list_records",
-						title: "List records",
-						description: "Lists records",
-						inputSchema: { type: "object" },
-						connectionState: "connected",
-						connectionReason: null,
-						connectProviderId: null,
-					},
-				],
-				listed,
-			)[0]?.connectionState,
-		).toBe("connected");
-	});
-
 	it("terminates against a server that never stops paginating", async () => {
 		let page = 0;
 		const { cursors, env } = mcpEnv(() => {

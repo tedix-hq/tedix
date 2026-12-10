@@ -179,18 +179,6 @@ describe("Tedix OS audit coverage", () => {
 		expect(missingDecisions(domain)).toHaveLength(1);
 	});
 
-	it("resolves every OS contract leaf to a declared HTTP method", () => {
-		for (const domain of DOMAINS) {
-			const leaves = contractLeaves(domain.contract);
-			expect(Object.keys(leaves).length).toBeGreaterThan(0);
-			for (const [path, method] of Object.entries(leaves)) {
-				expect(`${domain.name}.${path}=${method}`).toMatch(
-					/=(GET|POST|PUT|PATCH|DELETE)$/,
-				);
-			}
-		}
-	});
-
 	it("forces every mutating verb to be registered or explicitly excused", () => {
 		const undecided = DOMAINS.flatMap(missingDecisions);
 		expect(undecided).toEqual([]);

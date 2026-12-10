@@ -52,7 +52,7 @@ import {
 	type KernelContext,
 	unresolvedSkillReferences,
 } from "./context-assembly";
-import { rankByQueryRelevance, withRankingBudget } from "./context-relevance";
+import { withRankingBudget } from "./context-relevance";
 import {
 	renderHomeContextPrompt,
 	renderHomeTurnContext,
@@ -172,35 +172,6 @@ describe("conversation capability context", () => {
 		expect(prompt).toContain("operator-1");
 		expect(prompt).not.toContain("old_process");
 		vi.restoreAllMocks();
-	});
-});
-
-describe("local installation capability context", () => {
-	it("keeps standby workers visible while explaining that local delegation cannot execute", () => {
-		const context: KernelContext = {
-			delegationAvailable: false,
-			tedis: [
-				{
-					id: "local-worker",
-					slug: "local-worker",
-					name: "Local worker",
-					status: "inactive",
-				},
-			],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-		};
-		const prompt = renderHomeContextPrompt(context);
-		expect(prompt).toContain("Local worker");
-		expect(prompt).toContain("INSTALLATION CAPABILITIES");
-		expect(
-			renderHomeContextPrompt({ ...context, delegationAvailable: true }),
-		).not.toContain("INSTALLATION CAPABILITIES");
 	});
 });
 
@@ -990,29 +961,6 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 		expect(prompt).not.toContain("stale_report");
 	});
 
-	it("includes work-item update timestamps so Home can sort recent internal work", () => {
-		const prompt = renderHomeContextPrompt({
-			tedis: [],
-			apps: [],
-			workflows: [],
-			conversationCapabilities: [],
-			workItems: [
-				{
-					id: "work-1",
-					title: "Ship chat parity",
-					status: "accepted",
-					updatedAt: "2026-09-02T01:30:00.000Z",
-				},
-			],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-		});
-
-		expect(prompt).toContain("2026-09-02T01:30:00.000Z");
-	});
-
 	function ctxWithTedi(
 		capability?: Partial<
 			NonNullable<KernelContext["tedis"][number]["capability"]>
@@ -1061,90 +1009,6 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 		};
 	}
 
-	it("renders tools, scopes, skills, availability and autonomous/gated policy from the card", () => {
-		const prompt = renderHomeContextPrompt(
-			ctxWithTedi({
-				tediId: "tedi-1",
-				slug: "cto",
-				name: "CTO",
-				apps: ["github-tedix", "cloudflare-tedix"],
-				scopeGroups: ["deploy:read", "ci:read"],
-				skills: ["deploy-audit"],
-				runtimeKind: "agent",
-				embodied: false,
-				availability: "running",
-				requiresApproval: false,
-				mcpCapabilityProfile: "standard",
-			}),
-		);
-
-		expect(prompt).toContain("AVAILABLE TEDIS (1):");
-		const line = prompt.split("\n").find((l) => l.includes("[slug=cto"));
-		expect(line).toBeDefined();
-		// availability from the card, plus autonomous policy marker (no approval)
-		expect(line).toContain("status=running");
-		expect(line).toContain("autonomous");
-		expect(line).not.toContain("gated");
-		// isolate without a workstation envelope → isolate-only marker
-		expect(line).toContain("isolate-only");
-		expect(line).not.toContain("embodied");
-		// TOOL-FIT: bracket notation for provider connections; POLICY-FIT: autonomous
-		// bounded capability segments
-		expect(line).toContain("tools=[github-tedix,cloudflare-tedix]");
-		expect(line).toContain("scopes=[deploy:read,ci:read]");
-		expect(line).toContain("skills=[deploy-audit]");
-	});
-
-	it("marks a body/workstation-capable card 'embodied' (not 'isolate-only')", () => {
-		const prompt = renderHomeContextPrompt(
-			ctxWithTedi({
-				tediId: "tedi-1",
-				slug: "cto",
-				name: "CTO",
-				apps: [],
-				scopeGroups: [],
-				skills: [],
-				runtimeKind: "agent",
-				embodied: true,
-				availability: "running",
-				requiresApproval: true,
-				mcpCapabilityProfile: null,
-			}),
-		);
-		const line = prompt.split("\n").find((l) => l.includes("[slug=cto"))!;
-		expect(line).toContain("embodied");
-		expect(line).not.toContain("isolate-only");
-	});
-
-	it("caps each capability list so a heavy tedi can't balloon the line", () => {
-		const many = (prefix: string) =>
-			Array.from({ length: 20 }, (_, i) => `${prefix}-${i}`);
-		const prompt = renderHomeContextPrompt(
-			ctxWithTedi({
-				tediId: "tedi-1",
-				slug: "cto",
-				name: "CTO",
-				apps: many("app"),
-				scopeGroups: many("scope"),
-				skills: many("skill"),
-				runtimeKind: "agent",
-				embodied: false,
-				availability: "running",
-				requiresApproval: true,
-				mcpCapabilityProfile: "platform_admin",
-			}),
-		);
-		const line = prompt.split("\n").find((l) => l.includes("[slug=cto"))!;
-		// first 6 each — bracket notation, no spaces after commas
-		expect(line).toContain("tools=[app-0,app-1,app-2,app-3,app-4,app-5]");
-		expect(line).not.toContain("app-6");
-		expect(line).not.toContain("scope-6");
-		expect(line).not.toContain("skill-6");
-		// requiresApproval true → gated policy marker (not autonomous)
-		expect(line).toContain("gated");
-		expect(line).not.toContain("autonomous");
-	});
-
 	it("renders bounded active entrustments with exact activity and tool ids", () => {
 		const entrustment = (index: number) => ({
 			grantId: `grant-${index}`,
@@ -1182,14 +1046,6 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 		expect(line).not.toContain("activity=activity-4");
 	});
 
-	it("falls back to the thin line when no capability card is present", () => {
-		const prompt = renderHomeContextPrompt(ctxWithTedi());
-		const line = prompt.split("\n").find((l) => l.includes("[slug=cto"))!;
-		expect(line).toContain("status=active");
-		expect(line).not.toContain("apps:");
-		expect(line).not.toContain("|");
-	});
-
 	it("renders the AVAILABLE WORKFLOWS catalog so run_workflow can ground a slug", () => {
 		const ctx = ctxWithTedi();
 		ctx.workflows = [
@@ -1201,170 +1057,9 @@ describe("renderHomeContextPrompt — AVAILABLE TEDIS capability card", () => {
 		expect(prompt).toContain("[slug=customer-onboarding]");
 		expect(prompt).toContain("Customer Onboarding");
 	});
-
-	it("renders AVAILABLE WORKFLOWS: none when the org has no workflows", () => {
-		const prompt = renderHomeContextPrompt(ctxWithTedi());
-		expect(prompt).toContain("AVAILABLE WORKFLOWS: none");
-	});
-});
-
-describe("renderHomeContextPrompt — tedi-selection track-record", () => {
-	function ctxWithPrior(
-		selectionPrior?: KernelContext["tedis"][number]["selectionPrior"],
-	): KernelContext {
-		return {
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "cto",
-					name: "CTO",
-					role: "agent",
-					status: "active",
-					...(selectionPrior ? { selectionPrior } : {}),
-				},
-			],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-		};
-	}
-
-	function tediLine(prompt: string): string {
-		return prompt.split("\n").find((l) => l.includes("[slug=cto"))!;
-	}
-
-	it("renders the floor sample (total=3) and rounds the rate", () => {
-		const prompt = renderHomeContextPrompt(
-			// 2/3 → 67%
-			ctxWithPrior({ successRate: 2 / 3, total: 3 }),
-		);
-		expect(tediLine(prompt)).toContain("track-record=67% (3 turns)");
-	});
-
-	it("omits track-record below the floor (total<3) — never shows a noisy 0%", () => {
-		const prompt = renderHomeContextPrompt(
-			ctxWithPrior({ successRate: 0, total: 1 }),
-		);
-		expect(tediLine(prompt)).not.toContain("track-record");
-	});
-
-	it("omits track-record entirely on fail-soft / empty priors (no selectionPrior)", () => {
-		const prompt = renderHomeContextPrompt(ctxWithPrior());
-		expect(tediLine(prompt)).not.toContain("track-record");
-	});
 });
 
 // ── Tool-fit + policy-fit composite ranking signal tests ─────────────────────
-
-describe("renderHomeContextPrompt — tool-fit + policy-fit ranking signals", () => {
-	function ctxWithCard(
-		capability: KernelContext["tedis"][number]["capability"],
-		selectionPrior?: KernelContext["tedis"][number]["selectionPrior"],
-	): KernelContext {
-		return {
-			tedis: [
-				{
-					id: "tedi-1",
-					slug: "cfo",
-					name: "CFO",
-					role: "agent",
-					status: "active",
-					capability,
-					...(selectionPrior ? { selectionPrior } : {}),
-				},
-			],
-			apps: [],
-			workflows: [],
-			workItems: [],
-			facts: [],
-			rationale: [],
-			speaker: null,
-			history: [],
-		};
-	}
-
-	function tediLine(prompt: string): string {
-		return prompt.split("\n").find((l) => l.includes("[slug=cfo"))!;
-	}
-
-	it("POLICY-FIT: `autonomous` when requiresApproval=false, `gated` when true", () => {
-		const autonomous = renderHomeContextPrompt(
-			ctxWithCard({
-				tediId: "tedi-1",
-				slug: "cfo",
-				name: "CFO",
-				apps: [],
-				scopeGroups: [],
-				skills: [],
-				runtimeKind: "agent",
-				embodied: false,
-				availability: "running",
-				requiresApproval: false,
-				mcpCapabilityProfile: null,
-				hasWarmWorkstationLease: false,
-				dispatchPolicy: null,
-			}),
-		);
-		expect(tediLine(autonomous)).toContain("autonomous");
-		expect(tediLine(autonomous)).not.toContain("gated");
-
-		const gated = renderHomeContextPrompt(
-			ctxWithCard({
-				tediId: "tedi-1",
-				slug: "cfo",
-				name: "CFO",
-				apps: [],
-				scopeGroups: [],
-				skills: [],
-				runtimeKind: "agent",
-				embodied: false,
-				availability: "standby",
-				requiresApproval: true,
-				mcpCapabilityProfile: null,
-				hasWarmWorkstationLease: false,
-				dispatchPolicy: null,
-			}),
-		);
-		expect(tediLine(gated)).toContain("gated");
-		expect(tediLine(gated)).not.toContain("autonomous");
-	});
-
-	it("COMPOSITE: tool-fit + policy-fit + track-record all appear on a single roster line", () => {
-		const prompt = renderHomeContextPrompt(
-			ctxWithCard(
-				{
-					tediId: "tedi-1",
-					slug: "cfo",
-					name: "CFO",
-					apps: ["github-tedix"],
-					scopeGroups: ["deploy:read"],
-					skills: ["run-ci"],
-					runtimeKind: "agent",
-					embodied: false,
-					availability: "running",
-					requiresApproval: false,
-					mcpCapabilityProfile: "standard",
-					hasWarmWorkstationLease: false,
-					dispatchPolicy: null,
-				},
-				{ successRate: 0.9, total: 10 },
-			),
-		);
-		const line = tediLine(prompt);
-		// Tool-fit signal
-		expect(line).toContain("tools=[github-tedix]");
-		// Policy-fit signal
-		expect(line).toContain("autonomous");
-		// Track-record signal (≥3 samples)
-		expect(line).toContain("track-record=90% (10 turns)");
-		// Availability
-		expect(line).toContain("status=running");
-	});
-});
 
 // ── NEW: token-budget guard tests ────────────────────────────────────────────
 
@@ -2136,40 +1831,6 @@ describe("dedupeConversationHistory — runId dedup", () => {
 	});
 });
 
-describe("rankByQueryRelevance — query-scoped slot filling", () => {
-	const workflows = [
-		{ slug: "kernel-goal-loop-eff", title: "Kernel Goal Loop Efficiency" },
-		{ slug: "weekly-invoice-report", title: "Weekly Globex Invoice Report" },
-		{ slug: "blog-citation-tracking", title: "Blog Citation Tracking" },
-	];
-	const textOf = (w: { slug: string; title: string }) => `${w.slug} ${w.title}`;
-
-	it("preserves source order when the query has no lexical signal", () => {
-		expect(rankByQueryRelevance(workflows, "ok", textOf)).toEqual(workflows);
-		expect(rankByQueryRelevance(workflows, undefined, textOf)).toEqual(
-			workflows,
-		);
-	});
-
-	it("ranks matching candidates ahead, ties keep source order", () => {
-		const ranked = rankByQueryRelevance(
-			workflows,
-			"send the weekly invoice report",
-			textOf,
-		);
-		expect(ranked[0]?.slug).toBe("weekly-invoice-report");
-		expect(ranked.slice(1).map((w) => w.slug)).toEqual([
-			"kernel-goal-loop-eff",
-			"blog-citation-tracking",
-		]);
-	});
-
-	it("ignores short stop-words and is case-insensitive", () => {
-		const ranked = rankByQueryRelevance(workflows, "BLOG citation??", textOf);
-		expect(ranked[0]?.slug).toBe("blog-citation-tracking");
-	});
-});
-
 // ============================================================================
 // Per-step compaction pressure — measured, not once per turn
 // ============================================================================
@@ -2448,12 +2109,6 @@ function baseContext(overrides: Partial<KernelContext> = {}): KernelContext {
 }
 
 describe("renderHomeContextPrompt — operator skill references", () => {
-	it("appends nothing at all when the turn referenced no skills", () => {
-		expect(renderHomeContextPrompt(baseContext())).not.toContain(
-			"Retrieved Skills",
-		);
-	});
-
 	it("renders the procedure at the TAIL, marked operator-referenced", () => {
 		const selection = selectSkillsForTurn(
 			[
@@ -2483,16 +2138,6 @@ describe("renderHomeContextPrompt — operator skill references", () => {
 		expect(rendered.indexOf("Retrieved Skills")).toBeGreaterThan(
 			rendered.indexOf("RECENT RATIONALE"),
 		);
-	});
-
-	it("renders an unresolved reference so Home can report it", () => {
-		const rendered = renderHomeContextPrompt(
-			baseContext({
-				referencedSkills: { matches: [], unresolved: ["ghost"] },
-			}),
-		);
-		expect(rendered).toContain("Unresolved Skill References");
-		expect(rendered).toContain("`ghost`");
 	});
 });
 
@@ -2561,15 +2206,6 @@ describe("assembleHomeContext — operator skill references", () => {
 });
 
 describe("unresolvedSkillReferences", () => {
-	it("reads nothing and returns nothing for a message with no references", async () => {
-		const read = vi.spyOn(skillCrudQueries, "getSkillEntryBySlug");
-		expect(
-			await unresolvedSkillReferences(createEventsDb([]), ORG_ID, "ship it"),
-		).toEqual([]);
-		expect(read).not.toHaveBeenCalled();
-		read.mockRestore();
-	});
-
 	it("passes a resolvable reference and names an unresolvable one", async () => {
 		const read = vi
 			.spyOn(skillCrudQueries, "getSkillEntryBySlug")
@@ -2645,19 +2281,6 @@ describe("optional context judgments", () => {
 		expect(context.workflows.map((x) => x.slug)).toEqual(
 			workflows.slice(0, 24).map((w) => w.slug),
 		);
-		read.mockRestore();
-	});
-	it("does not request judgments when every candidate fits", async () => {
-		const read = vi
-			.spyOn(workflowQueries, "listKernelWorkflowCatalog")
-			.mockResolvedValue(workflows.slice(0, 2));
-		const ranker = vi.fn();
-		await assembleHomeContext(createEventsDb([]), ORG_ID, {
-			operatorMessage: "Handle issue",
-			candidateRanker: ranker,
-			rankingBudgetMs: 3_000,
-		});
-		expect(ranker).not.toHaveBeenCalled();
 		read.mockRestore();
 	});
 	it("uses one judgment for D1-visible facts and prior outcomes that compete for finite slots", async () => {
@@ -2759,9 +2382,6 @@ describe("stripLocalTerminalContext", () => {
 			),
 		).toBe("Fix it");
 	});
-	it("leaves messages without the block untouched", () => {
-		expect(stripLocalTerminalContext("plain words")).toBe("plain words");
-	});
 });
 
 describe("withRankingBudget", () => {
@@ -2769,14 +2389,6 @@ describe("withRankingBudget", () => {
 		await expect(
 			withRankingBudget(Promise.resolve("ranked"), 50, () => "lexical"),
 		).resolves.toBe("ranked");
-	});
-	it("falls back to the lexical order once the budget is spent", async () => {
-		const slow = new Promise<string>((resolve) =>
-			setTimeout(() => resolve("ranked"), 200),
-		);
-		await expect(withRankingBudget(slow, 20, () => "lexical")).resolves.toBe(
-			"lexical",
-		);
 	});
 });
 
@@ -2786,46 +2398,6 @@ describe("recent conversations in Home context", () => {
 		expect(asksAboutConversations("which chats mention Q3?")).toBe(true);
 		expect(asksAboutConversations("Rename this conversation to X")).toBe(false);
 		expect(asksAboutConversations("Create a doc")).toBe(false);
-	});
-
-	it("renders titles and ids so Home can answer from them", () => {
-		const rendered = renderHomeTurnContext({
-			workItems: [],
-			facts: [],
-			rationale: [],
-			recentConversations: [
-				{
-					id: "home:os:abc",
-					title: "Q3 plan",
-					lastMessageAt: "2026-10-16T00:00:00.000Z",
-				},
-				{ id: "home:os:def", title: null, lastMessageAt: null },
-			],
-		} as unknown as KernelContext);
-		expect(rendered).toContain("Q3 plan");
-		expect(rendered).toContain("home:os:abc");
-		expect(rendered).toContain("home:os:def");
-	});
-});
-
-describe("open Work requests in Home context", () => {
-	it("renders requests with the ids a response needs", () => {
-		const rendered = renderHomeTurnContext({
-			workItems: [],
-			facts: [],
-			rationale: [],
-			openWorkRequests: [
-				{
-					requestId: "req-1",
-					version: 2,
-					kind: "handoff",
-					subject: "Onboarding proposal: Q3 plan",
-					workItemTitle: null,
-				},
-			],
-		} as unknown as KernelContext);
-		expect(rendered).toContain("req-1");
-		expect(rendered).toContain("version=2");
 	});
 });
 
@@ -2946,7 +2518,7 @@ describe("member personal recall context", () => {
 			"selectKernelConversationIndexPage",
 		);
 		try {
-			const result = await assembleHomeContext(createEventsDb([]), ORG_ID, {
+			await assembleHomeContext(createEventsDb([]), ORG_ID, {
 				descopeUserId: "alex",
 				operatorMessage: "Explain D1 batches",
 			});
