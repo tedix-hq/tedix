@@ -3632,6 +3632,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			conversationId: turn.conversation_id,
 			status: turn.status,
 			reply: turn.text?.slice(0, 4000) ?? null,
+			error: turn.error?.slice(0, 1000) ?? null,
 			model: this.#store.get<string>(modelKey) ?? null,
 		};
 	}

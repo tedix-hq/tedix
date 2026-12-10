@@ -20,6 +20,13 @@ export const AgentBrowserChatTurnSchema = z.object({
 	turnId: z.uuid(),
 	status: z.enum(["running", "finished", "failed", "cancelled", "waiting"]),
 	reply: z.string().nullable(),
+	error: z
+		.string()
+		.nullable()
+		.optional()
+		.describe(
+			"Why the turn ended failed or cancelled; null while it runs or when it finished.",
+		),
 	model: z
 		.string()
 		.nullable()
