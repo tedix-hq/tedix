@@ -74,11 +74,11 @@ export interface WorkstationMeteringResult {
  * unique index on `provider_usage_id` and `recordBillingProviderUsage` does
  * ON CONFLICT DO NOTHING, so replaying a window is free rather than duplicative.
  */
-export function workstationUsageId(leaseId: string): string {
+function workstationUsageId(leaseId: string): string {
 	return `workstation-lease:${leaseId}`;
 }
 
-export function workstationMeteringWindow(
+function workstationMeteringWindow(
 	now: Date,
 	lookbackHours = WORKSTATION_METERING_LOOKBACK_HOURS,
 ): { since: string; until: string } {

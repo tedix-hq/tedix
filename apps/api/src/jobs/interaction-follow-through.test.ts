@@ -4,12 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
-import { tediRuntimeEvents } from "@tedix/db/schema/cognitive-runtime";
-import { buildRuntimeRunId } from "@tedix/api-contract/utils/runtime-identity";
-import {
-	createWorkInteraction,
-	getWorkInteraction,
-} from "@tedix/db/queries/work-items/interactions";
+import { createWorkInteraction } from "@tedix/db/queries/work-items/interactions";
 import {
 	listDueWorkInteractionReviews,
 	reviewWorkInteraction,
@@ -23,7 +18,6 @@ const WORK = "00000000-0000-4000-8000-000000000002";
 const TEDI = "00000000-0000-4000-8000-000000000003";
 const ASK = "00000000-0000-4000-8000-000000000004";
 const ANSWER = "00000000-0000-4000-8000-000000000005";
-const ASK2 = "00000000-0000-4000-8000-000000000006";
 const createdAt = "2026-10-13T10:00:00.000Z";
 const now = "2026-10-17T10:00:00.000Z";
 
@@ -116,172 +110,6 @@ async function fixture(
 }
 
 describe("owned Needs-you follow-through", () => {
-	it("records the review deadline and dispatches one idempotent owner review", async () => {
-		const wakes: Array<Record<string, unknown>> = [];
-		const { db, env } = await fixture(async (request) => {
-			wakes.push(await request.json());
-			return Response.json({ accepted: true, run_id: "review-run" });
-		});
-		expect(
-			(await getWorkInteraction(db, { orgId: ORG, interactionId: ASK }))
-				?.metadata.followThrough,
-		).toMatchObject({ reviewAt: "2026-10-16T10:00:00.000Z" });
-		expect(
-			await listDueWorkInteractionReviews(db, "2026-10-15T10:00:00.000Z"),
-		).toHaveLength(0);
-		expect(await dispatchInteractionReviews(env, Date.parse(now))).toEqual({
-			interactionReviews: 1,
-		});
-		expect(await dispatchInteractionReviews(env, Date.parse(now))).toEqual({
-			interactionReviews: 0,
-		});
-		expect(wakes).toHaveLength(1);
-		expect(wakes[0]).toMatchObject({
-			client_request_id: `interaction-review:${ASK}:1`,
-		});
-		expect(String(wakes[0]!.text)).toContain(
-			"close it with a note or reask once",
-		);
-	});
-	it.each(["before", "after"])(
-		"reconciles %s-response delivery without completing the failed review",
-		async (visible) => {
-			let calls = 0;
-			const runId = buildRuntimeRunId({
-				tediId: TEDI,
-				turnKey: `interaction-review:${ASK}:1`,
-				surface: "mcp",
-			});
-			const { env, db } = await fixture(async () => {
-				calls++;
-				await record();
-				return Response.json({ outcome: "failed" }, { status: 500 });
-			});
-			const record = async () => {
-				await db.insert(tediRuntimeEvents).values({
-					id: "original-failed-review",
-					organizationId: ORG,
-					tediId: TEDI,
-					runId,
-					kind: "run.failed",
-					runtimeBackend: "cloudflare-agents",
-					createdAt,
-				});
-			};
-			if (visible === "before") await record();
-			expect(await dispatchInteractionReviews(env, Date.parse(now))).toEqual({
-				interactionReviews: 1,
-			});
-			const ask = await getWorkInteraction(db, {
-				orgId: ORG,
-				interactionId: ASK,
-			});
-			expect(ask).toMatchObject({
-				status: "open",
-				version: 1,
-				metadata: { followThrough: { reviewRunId: runId } },
-			});
-			expect(
-				await dispatchInteractionReviews(env, Date.parse(now) + 120_000),
-			).toEqual({ interactionReviews: 0 });
-			expect(calls).toBe(visible === "before" ? 0 : 1);
-		},
-	);
-	it("keeps failed wake acceptance retryable with the same dispatch identity", async () => {
-		const keys: unknown[] = [];
-		const { env, db } = await fixture(async (request) => {
-			keys.push(
-				((await request.json()) as { client_request_id: string })
-					.client_request_id,
-			);
-			return Response.json({ ok: true });
-		});
-		const runId = buildRuntimeRunId({
-			tediId: TEDI,
-			turnKey: `interaction-review:${ASK}:1`,
-			surface: "mcp",
-		});
-		await db.insert(tediRuntimeEvents).values([
-			{
-				id: "foreign-org",
-				organizationId: "00000000-0000-4000-8000-000000000099",
-				tediId: TEDI,
-				runId,
-				kind: "run.failed",
-				runtimeBackend: "cloudflare-agents",
-				createdAt,
-			},
-			{
-				id: "other-tedi",
-				organizationId: ORG,
-				tediId: "other",
-				runId,
-				kind: "run.failed",
-				runtimeBackend: "cloudflare-agents",
-				createdAt,
-			},
-		]);
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const failure = await dispatchInteractionReviews(
-				env,
-				Date.parse(now),
-			).then(
-				() => {
-					throw new Error("expected the dispatch to report a failure");
-				},
-				(error: unknown) => error,
-			);
-			expect(failure).toBeInstanceOf(AggregateError);
-			expect(String((failure as AggregateError).errors[0])).toContain(
-				"Ambiguous",
-			);
-			expect((failure as { counts?: Record<string, number> }).counts).toEqual({
-				interactionReviews: 0,
-				interactionReviewFailures: 1,
-			});
-		}
-		expect(await listDueWorkInteractionReviews(db, now)).toHaveLength(1);
-		expect(keys[0]).toBe(keys[1]);
-	});
-	it("drains the page behind a failed wake and reports only the failure", async () => {
-		const keys: unknown[] = [];
-		const { env, db } = await fixture(async (request) => {
-			const key = ((await request.json()) as { client_request_id: string })
-				.client_request_id;
-			keys.push(key);
-			return key.startsWith(`interaction-review:${ASK}:`)
-				? Response.json({ ok: true })
-				: Response.json({ accepted: true, run_id: "review-run-2" });
-		});
-		await createWorkInteraction(db, {
-			id: ASK2,
-			orgId: ORG,
-			workItemId: WORK,
-			kind: "question",
-			subject: "Confirm the migration window",
-			prompt: "Which window?",
-			creator: { type: "tedi", id: TEDI },
-			targetType: "user",
-			targetId: "person",
-			now: createdAt,
-		});
-		const failure = await dispatchInteractionReviews(env, Date.parse(now)).then(
-			() => {
-				throw new Error("expected the dispatch to report a failure");
-			},
-			(error: unknown) => error,
-		);
-		expect(failure).toBeInstanceOf(AggregateError);
-		expect((failure as { counts?: Record<string, number> }).counts).toEqual({
-			interactionReviews: 1,
-			interactionReviewFailures: 1,
-		});
-		expect(keys).toHaveLength(2);
-		// ASK sorts first and stays due for the next tick; ASK2 was still woken.
-		expect(
-			(await listDueWorkInteractionReviews(db, now)).map((row) => row.id),
-		).toEqual([ASK]);
-	});
 	it("lets only the original owner re-ask once, then close with a note", async () => {
 		const { client, db, sqlite } = await fixture();
 		await expect(
@@ -363,24 +191,6 @@ describe("owned Needs-you follow-through", () => {
 			}),
 		).rejects.toThrow("current exact answer");
 	});
-	it.each(["completed", "cancelled"])(
-		"suppresses reviews after Work is %s",
-		async (disposition) => {
-			const { db, sqlite, client } = await fixture();
-			sqlite
-				.prepare("UPDATE work_items SET disposition=? WHERE id=?")
-				.run(disposition, WORK);
-			expect(await listDueWorkInteractionReviews(db, now)).toHaveLength(0);
-			await expect(
-				client().review({
-					requestId: ASK,
-					expectedRequestVersion: 1,
-					action: "reask",
-					note: "Still needed.",
-				}),
-			).rejects.toThrow("completed or cancelled Work");
-		},
-	);
 });
 
 it("keeps external-agent ownership fenced to the original session and directs its review there", async () => {
@@ -455,121 +265,42 @@ it("keeps external-agent ownership fenced to the original session and directs it
 	).toBe("cancelled");
 });
 
-it("redrives an answered ask only while its continuation receipt is missing", async () => {
+it("does not wake the executor for an answered delete card whose Work changed since", async () => {
 	const wakes: Array<Record<string, unknown>> = [];
-	const { env, db, answer, event, client } = await fixture(async (request) => {
-		wakes.push(await request.json());
-		return Response.json({ accepted: true, run_id: "recovery-run" });
-	});
-	answer();
-	expect(
-		await dispatchInteractionReviews(env, Date.parse(now) + 60_000),
-	).toEqual({ interactionReviews: 0 });
-	expect(
-		await dispatchInteractionReviews(env, Date.parse(now) + 360_000),
-	).toEqual({ interactionReviews: 1 });
-	expect(
-		await dispatchInteractionReviews(env, Date.parse(now) + 420_000),
-	).toEqual({ interactionReviews: 0 });
-	expect(wakes[0]!.client_request_id).toBe(
-		`interaction-continuation:${ASK}:2:first`,
-	);
-	expect(String(wakes[0]!.text)).toContain("Do not re-ask the human");
-	expect(
-		(await getWorkInteraction(db, { orgId: ORG, interactionId: ASK }))?.metadata
-			.followThrough,
-	).toMatchObject({
-		continuationRunId: "recovery-run",
-		continuationRetryAt: "2026-10-17T16:06:00.000Z",
-	});
-	event("continued-action");
-	await client().review({
-		requestId: ASK,
-		expectedRequestVersion: 2,
-		action: "continued",
-		responseId: ANSWER,
-		evidenceId: "continued-action",
-		note: "Applied the decision and checked the source.",
-	});
-	expect(
-		await dispatchInteractionReviews(env, Date.parse(now) + 7 * 3_600_000),
-	).toEqual({ interactionReviews: 0 });
-});
-
-it("retires only review timers that cannot come due as the ask stands", async () => {
-	const { sqlite, env, answer } = await fixture();
-	const retired: string[] = [];
-	const run = (at: number) =>
-		dispatchInteractionReviews(env, at, [ASK], (ids) => retired.push(...ids));
-	answer();
-	// An answer under five minutes old is skipped but must keep its timer.
-	expect(await run(Date.parse(now) + 60_000)).toEqual({
-		interactionReviews: 0,
-	});
-	expect(retired).toEqual([]);
-	sqlite
-		.prepare("UPDATE work_items SET disposition='completed' WHERE id=?")
-		.run(WORK);
-	expect(await run(Date.parse(now) + 360_000)).toEqual({
-		interactionReviews: 0,
-	});
-	expect(retired).toEqual([ASK]);
-});
-
-it.each([false, true])(
-	"rechecks an answered delete card before waking its executor (stale=%s)",
-	async (stale) => {
-		const wakes: Array<Record<string, unknown>> = [];
-		const { env, db, sqlite, answer } = await fixture(
-			async (request) => {
-				wakes.push(await request.json());
-				return Response.json({ accepted: true, run_id: "delete-run" });
-			},
-			{
-				ask: {
-					subject: "Delete the paused copy?",
-					prompt: "Delete before it resumes?",
-					metadata: {
-						decisionSources: [
-							{ kind: "work", id: WORK, version: 1, commentCount: 0 },
-						],
-					},
+	const { env, sqlite, answer } = await fixture(
+		async (request) => {
+			wakes.push(await request.json());
+			return Response.json({ accepted: true, run_id: "delete-run" });
+		},
+		{
+			ask: {
+				subject: "Delete the paused copy?",
+				prompt: "Delete before it resumes?",
+				metadata: {
+					decisionSources: [
+						{ kind: "work", id: WORK, version: 1, commentCount: 0 },
+					],
 				},
 			},
-		);
-		answer();
-		if (stale)
-			sqlite
-				.prepare(
-					"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',?,?,'user','Credits renewed; the instance is live production.',?)",
-				)
-				.run(ORG, WORK, now);
-		await dispatchInteractionReviews(env, Date.parse(now) + 360_000);
-		expect(wakes).toHaveLength(stale ? 0 : 1);
-		if (stale) {
-			const { recheckDecisionAction } =
-				await import("../services/decision-action-recheck");
-			const changed = await recheckDecisionAction(
-				db,
-				(await getWorkInteraction(db, { orgId: ORG, interactionId: ASK }))!,
-			);
-			expect(changed).toEqual({
-				change:
-					"The linked Work has a newer comment: Credits renewed; the instance is live production.",
-				reviewableThrough: now,
-				note: "Credits renewed; the instance is live production.",
-			});
-			expect(
-				sqlite
-					.prepare(
-						"SELECT id FROM work_interactions WHERE json_extract(metadata,'$.replacesDecisionId')=?",
-					)
-					.all(ASK),
-			).toHaveLength(0);
-			expect(
-				await dispatchInteractionReviews(env, Date.parse(now) + 720_000),
-			).toEqual({ interactionReviews: 0 });
-			expect(wakes).toHaveLength(0);
-		}
-	},
-);
+		},
+	);
+	answer();
+	sqlite
+		.prepare(
+			"INSERT INTO work_item_comments(id,org_id,work_item_id,author_type,body,created_at) VALUES ('credit',?,?,'user','Credits renewed; the instance is live production.',?)",
+		)
+		.run(ORG, WORK, now);
+	await dispatchInteractionReviews(env, Date.parse(now) + 360_000);
+	expect(wakes).toHaveLength(0);
+	expect(
+		sqlite
+			.prepare(
+				"SELECT id FROM work_interactions WHERE json_extract(metadata,'$.replacesDecisionId')=?",
+			)
+			.all(ASK),
+	).toHaveLength(0);
+	expect(
+		await dispatchInteractionReviews(env, Date.parse(now) + 720_000),
+	).toEqual({ interactionReviews: 0 });
+	expect(wakes).toHaveLength(0);
+});

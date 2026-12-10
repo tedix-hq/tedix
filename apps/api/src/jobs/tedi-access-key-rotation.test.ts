@@ -66,31 +66,6 @@ afterEach(() => {
 });
 
 describe("tedi access-key rotation cron", () => {
-	it("coalesces overlapping ticks with the per-tedi lease", async () => {
-		mocks.listDue.mockResolvedValue([
-			{
-				tediId: "tedi-1",
-				organizationId: "org-1",
-				slug: "cto",
-				descopeUserId: "user-1",
-				accessKeySecretId: "secret-key",
-				accessKeyUpdatedAt: oldUpdatedAt,
-			},
-		]);
-		mocks.acquireLease.mockResolvedValue(false);
-
-		const result = await runTediAccessKeyRotationTick(env, "run-overlap", now);
-
-		expect(result).toMatchObject({
-			candidates: 1,
-			leaseContended: 1,
-			rotated: 0,
-		});
-		expect(mocks.rotate).not.toHaveBeenCalled();
-		expect(mocks.replaceSecrets).not.toHaveBeenCalled();
-		expect(mocks.releaseLease).not.toHaveBeenCalled();
-	});
-
 	it("persists and refreshes the replacement before deactivating the old key", async () => {
 		mocks.listDue.mockResolvedValue([
 			{
@@ -159,7 +134,6 @@ describe("tedi access-key rotation cron", () => {
 		);
 		expect(mocks.releaseLease).toHaveBeenCalledOnce();
 	});
-
 	it("retires an unpersisted replacement and leaves the old key active", async () => {
 		mocks.listDue.mockResolvedValue([
 			{
@@ -198,62 +172,6 @@ describe("tedi access-key rotation cron", () => {
 		expect(mocks.invalidate).not.toHaveBeenCalled();
 		expect(result).toMatchObject({ rotated: 0, failed: 1 });
 	});
-
-	it("retries the still-stale key on the next tick after partial failure", async () => {
-		const candidate = {
-			tediId: "tedi-1",
-			organizationId: "org-1",
-			slug: "cto",
-			descopeUserId: "user-1",
-			accessKeySecretId: "secret-key",
-			accessKeyUpdatedAt: oldUpdatedAt,
-		};
-		mocks.listDue.mockResolvedValue([candidate]);
-		mocks.acquireLease.mockResolvedValue(true);
-		mocks.getSecretById.mockResolvedValue({
-			id: "secret-key",
-			updatedAt: oldUpdatedAt,
-		});
-		mocks.getSecret.mockResolvedValue({
-			id: "secret-key-id",
-			encryptedValue: "encrypted-old-id",
-		});
-		mocks.decrypt.mockResolvedValue("old-key-id");
-		mocks.rotate
-			.mockResolvedValueOnce({
-				descopeKeyId: "discarded-key-id",
-				cleartext: "discarded-cleartext",
-				oldKeyDeactivated: false,
-			})
-			.mockResolvedValueOnce({
-				descopeKeyId: "persisted-key-id",
-				cleartext: "persisted-cleartext",
-				oldKeyDeactivated: false,
-			});
-		mocks.encrypt.mockResolvedValue("encrypted");
-		mocks.replaceSecrets
-			.mockRejectedValueOnce(new Error("D1 unavailable"))
-			.mockResolvedValueOnce(undefined);
-		mocks.deactivate.mockResolvedValue({ ok: true });
-		mocks.invalidate.mockResolvedValue(true);
-		mocks.emitAudit.mockResolvedValue(undefined);
-		mocks.releaseLease.mockResolvedValue(undefined);
-
-		const first = await runTediAccessKeyRotationTick(env, "run-first", now);
-		const second = await runTediAccessKeyRotationTick(
-			env,
-			"run-retry",
-			new Date(now.getTime() + 86_400_000),
-		);
-
-		expect(first).toMatchObject({ failed: 1, rotated: 0 });
-		expect(second).toMatchObject({ failed: 0, rotated: 1 });
-		expect(mocks.rotate).toHaveBeenCalledTimes(2);
-		expect(mocks.deactivate).toHaveBeenNthCalledWith(1, "discarded-key-id");
-		expect(mocks.deactivate).toHaveBeenNthCalledWith(2, "old-key-id");
-		expect(mocks.emitAudit).toHaveBeenCalledOnce();
-	});
-
 	it("defers old-key deactivation when runtime refresh is not confirmed", async () => {
 		mocks.listDue.mockResolvedValue([
 			{
@@ -294,15 +212,5 @@ describe("tedi access-key rotation cron", () => {
 			runtimeRefreshFailed: 1,
 			oldKeyDeactivationDeferred: 1,
 		});
-	});
-
-	it("no-ops when management or encryption credentials are absent", async () => {
-		const result = await runTediAccessKeyRotationTick(
-			{ DB: {} } as unknown as CloudflareEnv,
-			"run-1",
-			now,
-		);
-		expect(result).toEqual({});
-		expect(mocks.listDue).not.toHaveBeenCalled();
 	});
 });

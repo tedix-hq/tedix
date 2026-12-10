@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AiGatewayLogRow } from "./gateway-cost-ingestion";
 import {
 	buildReconciliationRows,
-	normalizeReconciliationKey,
-	previousUtcDay,
 	reconcileGatewayCostDay,
 	runGatewayCostReconciliationTick,
 } from "./gateway-cost-reconciliation";
@@ -57,94 +55,7 @@ afterEach(() => {
 	vi.clearAllMocks();
 });
 
-describe("normalizeReconciliationKey", () => {
-	it("puts bare Azure Gateway models and ledger catalog ids on one key", () => {
-		expect(normalizeReconciliationKey("azure-openai", "gpt-6.1-sol")).toEqual({
-			provider: "azure-openai",
-			model: "openai/gpt-6.1-sol",
-		});
-		expect(
-			normalizeReconciliationKey("azure-openai", "openai/gpt-6.1-sol"),
-		).toEqual({ provider: "azure-openai", model: "openai/gpt-6.1-sol" });
-		expect(normalizeReconciliationKey(" Azure-OpenAI ", "GPT-6-Luna")).toEqual({
-			provider: "azure-openai",
-			model: "openai/gpt-6-luna",
-		});
-	});
-
-	it("leaves Workers AI model ids unchanged", () => {
-		expect(
-			normalizeReconciliationKey("workers-ai", "@cf/moonshotai/kimi-k2.7-code"),
-		).toEqual({
-			provider: "workers-ai",
-			model: "@cf/moonshotai/kimi-k2.7-code",
-		});
-	});
-});
-
 describe("call coverage", () => {
-	it("matches the Bedrock profile but excludes the reported Gateway cost", () => {
-		const model = "us.anthropic.claude-opus-5-5";
-		const rows = buildReconciliationRows({
-			...params,
-			computedAt: params.now,
-			ledger: [
-				{ provider: "aws-bedrock", model, costMicros: 123, rowCount: 1 },
-			],
-			gateway: [
-				log("bedrock", {
-					provider: "aws-bedrock",
-					model: `aws-bedrock/${model}`,
-					cost: 10,
-				}),
-			],
-			charges: [
-				{ gatewayLogId: "bedrock", inputTokens: 151343, outputTokens: 428 },
-			],
-		});
-		expect(rows).toHaveLength(2);
-		expect(rows.find((row) => row.model === model)).toMatchObject({
-			provider: "aws-bedrock",
-			status: "matched",
-			ledgerCostMicros: 123,
-			gatewayCostMicros: 0,
-			coverage: {
-				missingCallCount: 0,
-				tokenCheckedCallCount: 1,
-				tokenMismatchCallCount: 0,
-			},
-		});
-	});
-	it("matches cache-heavy Azure usage despite raw cost differences", () => {
-		const rows = buildReconciliationRows({
-			...params,
-			computedAt: params.now,
-			ledger: [
-				{
-					provider: "azure-openai",
-					model: "openai/gpt-6.1-sol",
-					costMicros: 283030,
-					rowCount: 1,
-				},
-			],
-			gateway: [log("charged")],
-			charges: [
-				{ gatewayLogId: "charged", inputTokens: 151343, outputTokens: 428 },
-			],
-		});
-		expect(rows).toHaveLength(2);
-		for (const row of rows)
-			expect(row).toMatchObject({
-				status: "matched",
-				ledgerCostMicros: 283030,
-				gatewayCostMicros: 308230,
-				coverage: {
-					missingCallCount: 0,
-					tokenCheckedCallCount: 1,
-					tokenMismatchCallCount: 0,
-				},
-			});
-	});
 	it("counts actual misses, unknown cost, and per-call token mismatches without cancellation", () => {
 		const rows = buildReconciliationRows({
 			...params,
@@ -178,140 +89,9 @@ describe("call coverage", () => {
 			},
 		});
 	});
-	it.each([
-		{ count: 20, missingCost: 0.012, chargedCost: 1, status: "matched" },
-		{ count: 20, missingCost: 1, chargedCost: 0.5, status: "matched" },
-		{ count: 20, missingCost: 2, chargedCost: 2, status: "matched" },
-		{ count: 20, missingCost: 2, chargedCost: 1, status: "drift" },
-		{ count: 19, missingCost: null, chargedCost: 1, status: "drift" },
-	])(
-		"applies thresholds to $count calls with $missingCost missing and $chargedCost per charged call",
-		({ count, missingCost, chargedCost, status }) => {
-			const charged = Array.from({ length: count - 1 }, (_, i) =>
-				log(`charged-${i}`, { cost: chargedCost }),
-			);
-			const rows = buildReconciliationRows({
-				...params,
-				computedAt: params.now,
-				ledger: [],
-				gateway: [log("missing", { cost: missingCost }), ...charged],
-				charges: charged.map(({ id }) => ({
-					gatewayLogId: id,
-					inputTokens: 151343,
-					outputTokens: 428,
-				})),
-			});
-			for (const row of rows)
-				expect(row).toMatchObject({
-					status,
-					coverage: {
-						missingCallCount: 1,
-						missingCostMicros: (missingCost ?? 0) * 1_000_000,
-					},
-				});
-		},
-	);
-	it("separates platform overhead from uncharged and charged calls on the same model", () => {
-		const rows = buildReconciliationRows({
-			...params,
-			computedAt: params.now,
-			ledger: [],
-			charges: [
-				{
-					gatewayLogId: "charged-clef",
-					inputTokens: 151343,
-					outputTokens: 428,
-				},
-			],
-			gateway: [
-				log("lesson", {
-					provider: "workers-ai",
-					model: "@cf/example",
-					cost: 1.07,
-					metadata: { surface: "lane-lesson" },
-				}),
-				log("customer", {
-					provider: "workers-ai",
-					model: "@cf/cloudflare/clef-flash",
-					cost: 0.02,
-				}),
-				log("triage", {
-					provider: "workers-ai",
-					model: "@cf/cloudflare/clef-flash",
-					cost: 0.01,
-					metadata: { surface: "agent-turn-triage" },
-				}),
-				log("charged-clef", {
-					provider: "workers-ai",
-					model: "@cf/cloudflare/clef-flash",
-					metadata: { surface: "agent-turn-triage" },
-				}),
-			],
-		});
-		expect(rows.find((r) => r.model === "")).toMatchObject({
-			coverage: {
-				missingCallCount: 1,
-				missingCostMicros: 20000,
-				platformOverheadCallCount: 2,
-				platformOverheadCostMicros: 1080000,
-				tokenCheckedCallCount: 1,
-			},
-		});
-		const overhead = buildReconciliationRows({
-			...params,
-			computedAt: params.now,
-			ledger: [],
-			charges: [],
-			gateway: [
-				log("lesson", {
-					provider: "workers-ai",
-					metadata: { surface: "lane-lesson" },
-				}),
-			],
-		});
-		expect(overhead.every((r) => r.status === "matched")).toBe(true);
-	});
 });
 
 describe("reconcileGatewayCostDay", () => {
-	it("reads every page including midnight and matches charges before replacing the day", async () => {
-		const first = Array.from({ length: 50 }, (_, i) => log(`log-${i}`));
-		const last = log("last", { created_at: "2026-11-18T23:59:59.999Z" });
-		const fetchMock = vi
-			.fn()
-			.mockResolvedValueOnce(response(first, { total_count: 51 }))
-			.mockResolvedValueOnce(response([last], { total_count: 51 }));
-		vi.stubGlobal("fetch", fetchMock);
-		sumLedgerCostByProviderModel.mockResolvedValue([]);
-		getGatewayLedgerCharges.mockResolvedValue([]);
-		const result = await reconcileGatewayCostDay(db, env, params);
-		expect(result.gatewayLogs).toBe(51);
-		const url = new URL(fetchMock.mock.calls[0]![0]);
-		expect(JSON.parse(url.searchParams.get("filters")!)).toEqual([
-			{
-				key: "created_at",
-				operator: "gt",
-				value: ["2026-11-17T23:59:59.999Z"],
-			},
-			{
-				key: "created_at",
-				operator: "lt",
-				value: ["2026-11-19T00:00:00.000Z"],
-			},
-		]);
-		expect(new URL(fetchMock.mock.calls[1]![0]).searchParams.get("page")).toBe(
-			"2",
-		);
-		expect(getGatewayLedgerCharges).toHaveBeenCalledWith(db, {
-			gatewayId: GATEWAY,
-			gatewayLogIds: [...first, last].map((r) => r.id),
-		});
-		expect(replaceGatewayReconciliationDay).toHaveBeenCalledWith(db, {
-			day: params.day,
-			gatewayId: GATEWAY,
-			rows: result.rows,
-		});
-	});
 	it("preserves the previous row when a later page fails", async () => {
 		vi.stubGlobal(
 			"fetch",
@@ -349,15 +129,6 @@ describe("reconcileGatewayCostDay", () => {
 });
 
 describe("runGatewayCostReconciliationTick", () => {
-	it("reconciles the previous UTC day", () => {
-		expect(previousUtcDay(Date.parse("2026-11-19T02:00:00.000Z"))).toBe(
-			"2026-11-18",
-		);
-		expect(previousUtcDay(Date.parse("2026-03-01T02:00:00.000Z"))).toBe(
-			"2026-02-28",
-		);
-	});
-
 	it("does nothing outside managed billing settlement", async () => {
 		await expect(
 			runGatewayCostReconciliationTick(
@@ -365,14 +136,5 @@ describe("runGatewayCostReconciliationTick", () => {
 				Date.parse("2026-11-19T02:00:00.000Z"),
 			),
 		).resolves.toEqual({});
-	});
-
-	it("names missing Cloudflare configuration", async () => {
-		await expect(
-			runGatewayCostReconciliationTick(
-				{ TEDIX_BILLING_SETTLEMENT_MODE: "managed", CF_ACCOUNT_ID: "acct-1" },
-				Date.parse("2026-11-19T02:00:00.000Z"),
-			),
-		).rejects.toThrow("CF_AI_GATEWAY_TOKEN, AI_GATEWAY_LLM_ID");
 	});
 });

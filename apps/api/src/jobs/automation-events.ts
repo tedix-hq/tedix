@@ -67,7 +67,7 @@ const MIXED_VERSION_KIND_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 const SAFE_ISSUE_SEGMENT = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 /** Normalize `body.kind` to a bounded allowlist (`unknown` / `missing` otherwise). */
-export function normalizeReceivedQueueKind(
+function normalizeReceivedQueueKind(
 	body: unknown,
 ): NormalizedQueueReceivedKind {
 	if (!body || typeof body !== "object" || Array.isArray(body))

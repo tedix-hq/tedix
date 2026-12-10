@@ -20,7 +20,7 @@ function homeDelegationWakeScope(proposal: Record<string, unknown>): string {
 		: "";
 }
 
-export function buildWorkApprovalWakeRequest(input: {
+function buildWorkApprovalWakeRequest(input: {
 	candidate: PendingTediWorkApproval;
 	tediSlug: string;
 	domain: string;

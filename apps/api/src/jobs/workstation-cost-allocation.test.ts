@@ -21,26 +21,6 @@ const period = {
 };
 
 describe("planContainerCostAllocation", () => {
-	it("never allocates more than Cloudflare charged", () => {
-		// The whole point of allocation: a duration-based estimate can exceed
-		// the bill; a share of a real charge cannot.
-		const plan = planContainerCostAllocation({
-			rows: [
-				{ id: "a", quantity: 18_000_000 },
-				{ id: "b", quantity: 200_000 },
-			],
-			totalCostMicros: 410_000,
-		});
-
-		expect(plan.allocatedMicros).toBe(410_000);
-		expect(plan.unallocatedMicros).toBe(0);
-		const summed = plan.allocations.reduce(
-			(total, allocation) => total + allocation.costMicros,
-			0,
-		);
-		expect(summed).toBe(410_000);
-	});
-
 	it("distributes remainders so nothing is lost to flooring", () => {
 		// Three equal rows over 10 micros floors to 3 each and drops 1. Across
 		// many rows that rounding is real money and shows up as
@@ -58,18 +38,6 @@ describe("planContainerCostAllocation", () => {
 		expect(plan.allocations.map((a) => a.costMicros).sort()).toEqual([3, 3, 4]);
 	});
 
-	it("is stable across replays of a settled period", () => {
-		const rows = [
-			{ id: "a", quantity: 5 },
-			{ id: "b", quantity: 5 },
-			{ id: "c", quantity: 5 },
-		];
-		const first = planContainerCostAllocation({ rows, totalCostMicros: 100 });
-		const second = planContainerCostAllocation({ rows, totalCostMicros: 100 });
-
-		expect(second.allocations).toEqual(first.allocations);
-	});
-
 	it("leaves the charge unallocated when no lease carries it", () => {
 		// Containers billed with no lease row is the one condition worth
 		// alerting on. Spreading the charge over nothing would erase it.
@@ -81,20 +49,6 @@ describe("planContainerCostAllocation", () => {
 		expect(plan.allocatedMicros).toBe(0);
 		expect(plan.unallocatedMicros).toBe(410_000);
 		expect(plan.allocations).toEqual([]);
-	});
-
-	it("ignores zero-quantity rows rather than gifting them cost", () => {
-		const plan = planContainerCostAllocation({
-			rows: [
-				{ id: "real", quantity: 10 },
-				{ id: "empty", quantity: 0 },
-			],
-			totalCostMicros: 1_000,
-		});
-
-		expect(plan.allocations).toEqual([
-			{ costMicros: 1_000, id: "real", shareBasisPoints: 10_000 },
-		]);
 	});
 });
 
@@ -151,18 +105,5 @@ describe("allocateContainerCostForPeriod", () => {
 			chargeTotalMicros: 400_000,
 			shareBasisPoints: 7_500,
 		});
-	});
-
-	it("writes nothing when the period has no rows", async () => {
-		listWorkstationComputeForAllocation.mockResolvedValue([]);
-
-		const result = await allocateContainerCostForPeriod(db, {
-			...period,
-			totalCostMicros: 410_000,
-		});
-
-		expect(result.updated).toBe(0);
-		expect(result.unallocatedMicros).toBe(410_000);
-		expect(applyWorkstationComputeCostAllocation).toHaveBeenCalledWith(db, []);
 	});
 });

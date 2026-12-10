@@ -46,7 +46,7 @@ export interface CreditNoticeDeliveryResult {
 }
 
 /** Plain-text email: the story, then the link to Settings › Billing › Usage. */
-export function creditNoticeEmail(
+function creditNoticeEmail(
 	delivery: Pick<
 		ClaimedCreditNoticeDelivery,
 		| "threshold"

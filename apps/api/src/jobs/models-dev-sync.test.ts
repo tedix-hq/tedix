@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { modelsDevProviderForOrigin } from "@tedix/api-contract/utils/models-dev";
 import { normalizeModelsDev } from "./models-dev-sync";
 
 const provider = (id: string, count = 5) => ({
@@ -52,18 +51,5 @@ describe("models.dev normalization", () => {
 		expect(() =>
 			normalizeModelsDev({ ...body, openrouter: undefined }),
 		).toThrow("no openrouter list");
-	});
-
-	it("names the models.dev provider behind a BYOK endpoint", () => {
-		expect(modelsDevProviderForOrigin("https://api.openai.com")).toBe("openai");
-		expect(modelsDevProviderForOrigin("https://openrouter.ai")).toBe(
-			"openrouter",
-		);
-		expect(
-			modelsDevProviderForOrigin(
-				"https://bedrock-runtime.us-east-1.amazonaws.com",
-			),
-		).toBe("aws-bedrock");
-		expect(modelsDevProviderForOrigin("https://llm.example.com")).toBeNull();
 	});
 });

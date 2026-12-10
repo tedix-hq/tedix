@@ -36,12 +36,12 @@ const WINDOW_MS = 120_000;
 const DEBOUNCE_MS = 30_000;
 const MAX_REPLAY_WINDOWS = 10;
 const MAX_WAKE_AGE_MS = 15 * 60_000;
-export const MAX_COMMITMENT_CHANGES_PER_RUN = 25;
+const MAX_COMMITMENT_CHANGES_PER_RUN = 25;
 const RUN_BUDGET_MS = 40_000;
 const DELIVERY_TIMEOUT_MS = 15_000;
 const OPERATION_TIMEOUT_MS = 5_000;
 
-export function commitmentWakeWindows(
+function commitmentWakeWindows(
 	checkpoint: string | null,
 	nowMs: number,
 ): Array<{ after: string; through: string }> {
@@ -57,7 +57,7 @@ export function commitmentWakeWindows(
 	return windows;
 }
 
-export function buildCommitmentWakeRequest(
+function buildCommitmentWakeRequest(
 	changes: CommitmentChange[],
 	through: string,
 	env: TediHostEnv,

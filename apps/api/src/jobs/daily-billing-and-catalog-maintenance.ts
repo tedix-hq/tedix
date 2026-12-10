@@ -74,7 +74,7 @@ export async function runDailyBillingAndCatalogMaintenance(
 }
 
 /** Organization-days rebuilt per run; usage reads raw rows for the rest. */
-export const COST_ROLLUP_DAYS_PER_RUN = 200;
+const COST_ROLLUP_DAYS_PER_RUN = 200;
 
 /**
  * Build daily cost rollups for closed UTC days that have raw calls but no

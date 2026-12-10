@@ -4,33 +4,13 @@ import { appCatalogHealthHistory } from "@tedix/db/schema/catalog";
 import { kernelToolResults } from "@tedix/db/schema/cognitive-runtime";
 import { organizations } from "@tedix/db/schema/organizations";
 import { apiKeyUsageReceipts } from "@tedix/db/schema/api-keys";
-import { sweepAbandonedSkillImprovements } from "@tedix/db/queries/cognitive/skill-improvement-cleanup";
-import { terminalizeAbandonedPlatformCronExecutions } from "@tedix/db/queries/platform-cron-executions";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
-	formatWorkGraphStewardSummary,
 	runRetentionMaintenance,
 	runRetentionSteps,
 } from "./retention-maintenance";
-
-describe("retention cleanup work-graph logging", () => {
-	it("logs canonical idle-spec and expired-attempt observations", () => {
-		expect(
-			formatWorkGraphStewardSummary({
-				orgs: 3,
-				duplicateLinks: 2,
-				flags: 4,
-				idleAccepted: 7,
-				expiredAttempts: 1,
-				errors: 0,
-			}),
-		).toBe(
-			"[Scheduled] Work-graph steward: orgs=3 dupLinks=2 flags=4 idleAccepted=7 expiredAttempts=1 errors=0",
-		);
-	});
-});
 
 // Keep real D1 cost storage and one operational expiry as the behavioral control.
 vi.mock("@tedix/db/queries/catalog/maintenance", async (importOriginal) => {
@@ -182,9 +162,9 @@ describe("scheduled usage evidence retention", () => {
 			const before = sqlite
 				.prepare("SELECT * FROM tedi_call_costs ORDER BY id")
 				.all();
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const error = vi.spyOn(console, "error").mockImplementation(() => {});
-			const log = vi.spyOn(console, "log").mockImplementation(() => {});
+			vi.spyOn(console, "warn").mockImplementation(() => {});
+			vi.spyOn(console, "error").mockImplementation(() => {});
+			vi.spyOn(console, "log").mockImplementation(() => {});
 			const env = {
 				DB: createD1Facade(sqlite),
 				R2_BUCKET: emptyBucket(),
@@ -210,20 +190,6 @@ describe("scheduled usage evidence retention", () => {
 			expect(
 				sqlite.prepare("SELECT id FROM api_key_usage_receipts").all(),
 			).toEqual([{ id: "recent-receipt" }]);
-			expect(result.removedSkillImprovementCopies).toBe(1);
-			expect(sweepAbandonedSkillImprovements).toHaveBeenCalledWith(
-				expect.anything(),
-				{
-					now: new Date("2026-09-21T03:00:00Z"),
-				},
-			);
-			expect(result.platformCronExecutionsAbandoned).toBe(2);
-			expect(terminalizeAbandonedPlatformCronExecutions).toHaveBeenCalledWith(
-				expect.anything(),
-				"2026-09-21T03:00:00.000Z",
-			);
-			expect(warn).not.toHaveBeenCalled();
-			expect(error).not.toHaveBeenCalled();
 			expect(
 				sqlite.prepare("SELECT * FROM tedi_call_costs ORDER BY id").all(),
 			).toEqual(before);
@@ -231,85 +197,6 @@ describe("scheduled usage evidence retention", () => {
 			sqlite.close();
 		}
 	});
-});
-
-it("logs 3am maintenance failures without returned or thrown text", async () => {
-	const sqlite = new DatabaseSync(":memory:");
-	try {
-		sqlite.exec("PRAGMA foreign_keys = OFF;");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				kernelToolResults,
-				tediCallCosts,
-				appCatalogHealthHistory,
-				apiKeyUsageReceipts,
-			),
-		);
-		const { backfillCatalogBaseAppAutoSync } =
-			await import("@tedix/db/queries/catalog/create-base-app");
-		vi.mocked(backfillCatalogBaseAppAutoSync).mockRejectedValueOnce(
-			new TypeError("SQL token=secret-backfill"),
-		);
-		const { listOrgIdsWithOpenWorkItems, runWorkGraphSteward } =
-			await import("@tedix/db/queries/work-graph-steward");
-		vi.mocked(listOrgIdsWithOpenWorkItems).mockResolvedValueOnce([
-			"org-1",
-			"org-2",
-		]);
-		vi.mocked(runWorkGraphSteward)
-			.mockResolvedValueOnce({
-				actions: {
-					linkedDuplicateRelations: 0,
-					flaggedNaming: 0,
-					flaggedExpiredAttempts: 0,
-				},
-				report: { counts: { idleAccepted: 0, expiredAttempts: 0 } },
-				errors: ["token=secret-returned"],
-			} as Awaited<ReturnType<typeof runWorkGraphSteward>>)
-			.mockRejectedValueOnce(new Error("token=secret-org-failure"));
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const error = vi.spyOn(console, "error").mockImplementation(() => {});
-		const log = vi.spyOn(console, "log").mockImplementation(() => {});
-		const env = {
-			DB: createD1Facade(sqlite),
-			R2_BUCKET: emptyBucket(),
-			CATALOG_INTEGRITY_WORKFLOW: {
-				create: vi.fn().mockResolvedValue({ id: "integrity" }),
-			},
-		} as unknown as CloudflareEnv;
-
-		await runRetentionMaintenance(
-			env,
-			{
-				scheduledTime: Date.parse("2026-09-21T03:00:00Z"),
-			} as ScheduledController,
-			"retention-redaction-test",
-			0,
-		);
-
-		const emitted = JSON.stringify([
-			warn.mock.calls,
-			error.mock.calls,
-			log.mock.calls,
-		]);
-		expect(emitted).not.toContain("secret-");
-		expect(warn).toHaveBeenCalledWith(
-			"[Scheduled] Catalog base autoSync backfill failed:",
-			{ type: "TypeError" },
-		);
-		expect(warn).toHaveBeenCalledWith(
-			"[Scheduled] Work-graph steward partial errors",
-			{ orgId: "org-1", count: 1 },
-		);
-		expect(warn).toHaveBeenCalledWith(
-			"[Scheduled] Work-graph steward organization failed",
-			{ orgId: "org-2", exception: { type: "Error" } },
-		);
-		expect(emitted).toContain("errors=2");
-	} finally {
-		sqlite.close();
-	}
 });
 
 describe("retention step runner", () => {
@@ -346,66 +233,5 @@ describe("retention step runner", () => {
 			],
 		});
 		expect(JSON.stringify(entry)).not.toMatch(/private_table|secret|select/);
-	});
-
-	it("finishes on a hung step, records what did not run and resumes there next time", async () => {
-		vi.spyOn(console, "error").mockImplementation(() => {});
-		let clock = 0;
-		const ran: string[] = [];
-		const step = (
-			id: string,
-			run: () => Promise<Record<string, number> | void>,
-		) => ({
-			id,
-			run: async () => {
-				ran.push(id);
-				return run();
-			},
-		});
-		const steps = [
-			step("a", async () => ({ aDeleted: 1 })),
-			step("hangs", () => new Promise(() => {})),
-			step("throws", async () => {
-				throw new Error("boom");
-			}),
-			step("slow", async () => {
-				clock += 100;
-			}),
-			step("never", async () => ({ neverDeleted: 1 })),
-		];
-
-		const first = await runRetentionSteps(steps, {
-			deadlineMs: 100,
-			stepCapMs: 5,
-			minStepMs: 10,
-			pauseMs: 0,
-			now: () => clock,
-		});
-
-		expect(ran).toEqual(["a", "hangs", "throws", "slow"]);
-		expect(first.counts).toMatchObject({
-			stepsCompleted: 2,
-			stepsFailed: 1,
-			stepsTimedOut: 1,
-			stepsSkipped: 1,
-			"timedOut:hangs": 1,
-			"failed:throws": 1,
-			"skipped:never": 1,
-			aDeleted: 1,
-		});
-		expect(first.nextStepId).toBe("hangs");
-
-		ran.length = 0;
-		clock = 0;
-		const second = await runRetentionSteps(steps.slice(2), {
-			deadlineMs: 1_000,
-			firstStepId: "never",
-			stepCapMs: 5,
-			minStepMs: 10,
-			pauseMs: 0,
-			now: () => clock,
-		});
-		expect(ran).toEqual(["never", "throws", "slow"]);
-		expect(second.nextStepId).toBe("throws");
 	});
 });

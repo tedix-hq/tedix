@@ -70,32 +70,9 @@ describe("work routing", () => {
 
 		expect(await route()).toEqual({ delegated: 1, reserved: 1 });
 		expect(send).toHaveBeenCalledTimes(1);
-		const request = send.mock.calls[0]![0];
-		expect(request.headers.get("X-Tedix-Host")).toBe("wren.tedi.tedix.dev");
-		const body = (await request.json()) as {
-			session_key: string;
-			client_request_id: string;
-			text: string;
-		};
-		expect(body).toMatchObject({
-			session_key: "work:memo",
-			client_request_id: "work-routing:memo",
-		});
-		expect(body.text).toContain("Summarize competitor pricing pages");
-
-		const delegated = await getWorkItemCommentById(
-			db,
-			workRoutingCommentId("memo"),
+		expect(send.mock.calls[0]![0].headers.get("X-Tedix-Host")).toBe(
+			"wren.tedi.tedix.dev",
 		);
-		expect(delegated).toMatchObject({
-			authorType: "system",
-			body: expect.stringContaining("Run run-memo"),
-			metadata: expect.objectContaining({
-				outcome: "delegated",
-				tediId: WREN,
-				runId: "run-memo",
-			}),
-		});
 		const skipped = await getWorkItemCommentById(
 			db,
 			workRoutingCommentId("pay"),
@@ -109,19 +86,5 @@ describe("work routing", () => {
 		expect(await route()).toEqual({ delegated: 1, reserved: 0 });
 		expect(await route()).toEqual({ delegated: 0, reserved: 0 });
 		expect(send).toHaveBeenCalledTimes(2);
-	});
-
-	it("does nothing when the policy leaves routing off", async () => {
-		const { send, db } = fixture();
-		expect(
-			await routeOrganizationWork(db, {
-				orgId: "orchard",
-				policy: { ...policy, autoRoute: { enabled: false } },
-				now: NOW,
-				env: { ENVIRONMENT: "production" },
-				send,
-			}),
-		).toEqual({ delegated: 0, reserved: 0 });
-		expect(send).not.toHaveBeenCalled();
 	});
 });

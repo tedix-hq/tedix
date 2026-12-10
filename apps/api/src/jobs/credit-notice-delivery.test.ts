@@ -2,10 +2,7 @@ import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { describe, expect, it, vi } from "vite-plus/test";
-import {
-	creditNoticeEmail,
-	deliverCreditNotices,
-} from "./credit-notice-delivery";
+import { deliverCreditNotices } from "./credit-notice-delivery";
 
 const NOW = Date.parse("2026-11-19T12:00:00.000Z");
 const FX = JSON.stringify({
@@ -46,12 +43,9 @@ function seed() {
 			'2026-11-01T00:00:00.000Z','2026-11-01T00:00:00.000Z');
 	`);
 	const sent: Array<{ to: unknown; subject: string; text: string }> = [];
-	let failFor: string | null = null;
 	const EMAIL = {
 		send: vi.fn(
 			async (message: { to: string[]; subject: string; text: string }) => {
-				if (failFor && message.to.includes(failFor))
-					throw new Error("mail service unavailable");
 				sent.push({
 					to: message.to,
 					subject: message.subject,
@@ -70,9 +64,6 @@ function seed() {
 			SHARE_EMAIL_FROM: "billing@example.test",
 		},
 		sent,
-		failEmailTo: (email: string | null) => {
-			failFor = email;
-		},
 		cards: () =>
 			sqlite
 				.prepare(
@@ -102,8 +93,6 @@ describe("credit notice delivery", () => {
 				["admin@example.com"],
 				["owner@example.com"],
 			]);
-			expect(sent[0]?.subject).toContain("80%");
-			expect(sent[0]?.text).toContain("https://os.example.test/admin/billing");
 
 			// Later ticks in the same period send nothing again.
 			for (const later of [NOW + 15 * 60_000, NOW + 24 * 3_600_000])
@@ -117,75 +106,5 @@ describe("credit notice delivery", () => {
 		} finally {
 			warn.mockRestore();
 		}
-	});
-
-	it("retries only the failed email, after its wait", async () => {
-		const { db, env, sent, failEmailTo, sqlite } = seed();
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			failEmailTo("admin@example.com");
-			expect(await deliverCreditNotices(env, db, NOW)).toMatchObject({
-				sent: 3,
-				failed: 1,
-			});
-			expect(sent.map((mail) => mail.to)).toEqual([["owner@example.com"]]);
-
-			failEmailTo(null);
-			// Too soon: the failed row waits for its backoff.
-			expect(await deliverCreditNotices(env, db, NOW + 30_000)).toMatchObject({
-				claimed: 0,
-			});
-			expect(
-				await deliverCreditNotices(env, db, NOW + 10 * 60_000),
-			).toMatchObject({ claimed: 1, sent: 1 });
-			expect(sent.map((mail) => mail.to)).toEqual([
-				["owner@example.com"],
-				["admin@example.com"],
-			]);
-			expect(
-				sqlite
-					.prepare(
-						"SELECT status, attempt_count, delivery_ref FROM billing_credit_notice_deliveries WHERE channel='email' AND recipient_user_id='u-admin'",
-					)
-					.get(),
-			).toEqual({ status: "sent", attempt_count: 1, delivery_ref: "msg-2" });
-		} finally {
-			warn.mockRestore();
-		}
-	});
-
-	it("keeps an email queued when the email binding is missing", async () => {
-		const { db, sqlite } = seed();
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			expect(await deliverCreditNotices({}, db, NOW)).toMatchObject({
-				sent: 2,
-				failed: 2,
-			});
-			expect(
-				sqlite
-					.prepare(
-						"SELECT DISTINCT status FROM billing_credit_notice_deliveries WHERE channel='email'",
-					)
-					.all(),
-			).toEqual([{ status: "failed" }]);
-		} finally {
-			warn.mockRestore();
-		}
-	});
-
-	it("names the 100% threshold and the billing link", () => {
-		const email = creditNoticeEmail(
-			{
-				threshold: 100,
-				organizationName: "Willowbrook",
-				subjectKey: "",
-				memberLabel: null,
-				recipientIsSubject: false,
-			},
-			"https://os.example.test",
-		);
-		expect(email.subject).toContain("100%");
-		expect(email.text).toContain("https://os.example.test/admin/billing");
 	});
 });

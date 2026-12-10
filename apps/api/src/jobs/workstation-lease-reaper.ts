@@ -107,7 +107,7 @@ export interface WorkstationReaperResult {
 	byPreviousStatus: Record<string, number>;
 }
 
-export function workstationIdleCutoff(
+function workstationIdleCutoff(
 	now: Date,
 	idleHours = WORKSTATION_LEASE_IDLE_EXPIRY_HOURS,
 ): string {

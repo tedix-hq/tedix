@@ -26,7 +26,7 @@ import type { TediHostEnv } from "../lib/platform-hosts";
 
 const writeRecoveryDiagnostic = createTelemetryWriter("stall-recovery");
 
-export function continuityPolicy(
+function continuityPolicy(
 	raw: string | null,
 ): z.infer<typeof ContinuityPolicySchema> {
 	try {
@@ -95,7 +95,7 @@ export async function assessContinuity(
 	};
 }
 
-export function buildStallResumeRequest(
+function buildStallResumeRequest(
 	scope: ContinuityScope,
 	assessment: ContinuityAssessment,
 	env: TediHostEnv,

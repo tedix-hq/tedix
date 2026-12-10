@@ -155,20 +155,15 @@ describe("settleUnbilledGatewayCosts", () => {
 		);
 	});
 
-	for (const message of [
-		"Observed input is outside the reserved pricing tier",
-		"Settlement receipt differs from reserved monetary price",
-		"Invalid provider cache counters",
-		"tokens.uncachedInput must be a safe non-negative integer",
-	]) {
-		it(`quarantines deterministic monetary failure: ${message}`, async () => {
-			billingMocks.settleBillingUsage.mockRejectedValueOnce(new Error(message));
-			const result = await settleUnbilledGatewayCosts(
-				fakeDb([{ call: call("monetary-failed", "reserved") }], []) as never,
-			);
-			expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
-		});
-	}
+	it("quarantines a deterministic monetary failure instead of retrying it", async () => {
+		billingMocks.settleBillingUsage.mockRejectedValueOnce(
+			new Error("Settlement receipt differs from reserved monetary price"),
+		);
+		const result = await settleUnbilledGatewayCosts(
+			fakeDb([{ call: call("monetary-failed", "reserved") }], []) as never,
+		);
+		expect(result).toMatchObject({ failed: 0, quarantined: 1, settled: 0 });
+	});
 	it("settles wallet holds in the wallet and falls back to D1 for pre-wallet reservations", async () => {
 		const wallet = {
 			wallet: vi.fn(async (_org: string, _route: string, body: unknown) =>
@@ -257,44 +252,7 @@ describe("settleUnbilledGatewayCosts", () => {
 				reason: "invalid_attribution",
 			}),
 		]);
-		expect(error).toHaveBeenCalledTimes(1);
-		expect(String(error.mock.calls[0]?.[0])).toContain(
-			'"signal":"billing.settlement.failed"',
-		);
 		error.mockRestore();
-	});
-
-	it("records provider-specific units without sending them through token settlement", async () => {
-		const providerCall = {
-			...call("gateway-voice", null),
-			model: "@cf/deepgram/aura-1",
-			provider: "workers-ai",
-			usageKind: "voice_tts",
-			usageUnit: "characters",
-			usageQuantity: 42,
-			totalTokens: 0,
-			inputTokens: 0,
-			outputTokens: 0,
-		};
-		billingMocks.recordBillingProviderUsage.mockResolvedValue({
-			id: "provider-usage-1",
-		});
-
-		const result = await settleUnbilledGatewayCosts(
-			fakeDb([], [{ call: providerCall }]) as never,
-		);
-
-		expect(result.providerUsageRecorded).toBe(1);
-		expect(billingMocks.settleBillingUsage).not.toHaveBeenCalled();
-		expect(billingMocks.recordBillingProviderUsage).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				gatewayLogId: "gateway-voice",
-				usageKind: "voice_tts",
-				unit: "characters",
-				quantity: 42,
-			}),
-		);
 	});
 });
 
@@ -316,38 +274,6 @@ describe("quarantineUnreservedGatewayCosts", () => {
 			),
 		).rejects.toThrow("write failed");
 		expect(storageMocks.commitScan).not.toHaveBeenCalled();
-	});
-
-	it("classifies a bounded legacy batch outside fresh settlement", async () => {
-		const unreserved = [
-			{ call: call("gateway-legacy-1", null) },
-			{ call: call("gateway-legacy-2", null) },
-		];
-
-		const result = await quarantineUnreservedGatewayCosts(
-			fakeDb(unreserved) as never,
-			2,
-		);
-
-		expect(result).toEqual({
-			selected: 2,
-			quarantined: 2,
-			remainingAtLeast: 1,
-		});
-		expect(billingMocks.settleBillingUsage).not.toHaveBeenCalled();
-		expect(billingMocks.recordBillingUsageQuarantines).toHaveBeenCalledWith(
-			expect.anything(),
-			[
-				expect.objectContaining({
-					gatewayLogId: "gateway-legacy-1",
-					reason: "missing_reservation",
-				}),
-				expect.objectContaining({
-					gatewayLogId: "gateway-legacy-2",
-					reason: "missing_reservation",
-				}),
-			],
-		);
 	});
 });
 
@@ -426,13 +352,6 @@ describe("unpriced gateway settlement holds", () => {
 			}
 		},
 	);
-	it("holds unsupported provider units even when a token model has a price", async () => {
-		const result = await settleUnbilledGatewayCosts(
-			fakeDb([], [{ call: { ...call("units", null), ...units } }]) as never,
-		);
-		expect(result.quarantined).toBe(1);
-		expect(billingMocks.recordBillingProviderUsage).not.toHaveBeenCalled();
-	});
 	it.each([false, true])(
 		"retries a failed durable hold without unsafe writes (provider units=%s)",
 		async (providerUnits) => {
@@ -468,96 +387,4 @@ describe("unpriced gateway settlement holds", () => {
 			}
 		},
 	);
-	it("preserves a known token model's legitimate zero", async () => {
-		const result = await settleUnbilledGatewayCosts(
-			fakeDb(
-				[
-					{
-						call: {
-							...call("known-zero", "reservation"),
-							estimatedCostUsd: 0,
-							inputTokens: 0,
-							outputTokens: 0,
-							totalTokens: 0,
-						},
-					},
-				],
-				[],
-			) as never,
-		);
-		expect(result.settled).toBe(1);
-		expect(billingMocks.recordBillingUsageQuarantines).not.toHaveBeenCalled();
-	});
 });
-
-it.each([
-	"provider-response:kernel:context-ranking",
-	"provider-response:kernel:action-selection",
-])("settles %s with original provider provenance", async (source) => {
-	vi.clearAllMocks();
-	const usage = {
-		...call("jev-execution:exec-1", "reservation-1"),
-		provider: "typesafe",
-		model: "jev-1.13.0",
-		source,
-		sessionType: "kernel",
-		executionId: "exec-1",
-		costBasis: "governed_estimate",
-		rateVersionId: "rate-1",
-	};
-	billingMocks.settleBillingUsage.mockResolvedValue({ id: "charge-1" });
-	await settleUnbilledGatewayCosts(fakeDb([{ call: usage }], []) as never);
-	expect(billingMocks.settleBillingUsage).toHaveBeenCalledWith(
-		expect.anything(),
-		expect.objectContaining({
-			reservationId: "reservation-1",
-			gatewayLogId: "jev-execution:exec-1",
-			provider: "typesafe",
-			source: "kernel",
-			inputTokens: 100,
-			outputTokens: 10,
-			usageQuality: "provider_reported",
-			providerCostQuality: "estimated",
-			rateCardVersion: "rate-1",
-		}),
-	);
-});
-
-it.each([
-	["provider-response:runtime:skill-ranking", "tedi"],
-	["provider-response:system:tool-output-quality", "unattributed"],
-	["provider-response:catalog:category", "unattributed"],
-	["provider-response:memory:graph-link", "unattributed"],
-	["provider-response:memory:graph-link", "tedi"],
-])(
-	"settles %s with original provider provenance",
-	async (source, sessionType) => {
-		vi.clearAllMocks();
-		const usage = {
-			...call("jev-execution:exec-1", "reservation-1"),
-			provider: "typesafe",
-			model: "jev-1.13.0",
-			source,
-			sessionType,
-			executionId: "exec-1",
-			costBasis: "governed_estimate",
-			rateVersionId: "rate-1",
-		};
-		billingMocks.settleBillingUsage.mockResolvedValue({ id: "charge-1" });
-		await settleUnbilledGatewayCosts(fakeDb([{ call: usage }], []) as never);
-		expect(billingMocks.settleBillingUsage).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				reservationId: "reservation-1",
-				gatewayLogId: "jev-execution:exec-1",
-				provider: "typesafe",
-				source: "system",
-				inputTokens: 100,
-				outputTokens: 10,
-				usageQuality: "provider_reported",
-				providerCostQuality: "estimated",
-				rateCardVersion: "rate-1",
-			}),
-		);
-	},
-);

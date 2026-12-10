@@ -26,8 +26,7 @@ const ACTIVE_DAYS = 14;
 /** The item expires before the next run can raise a fresh one. */
 const ALERT_TTL_MS = 36 * 3_600_000;
 
-export const CAPTURE_HEALTH_SUBJECT =
-	"No decisions captured in the past 24 hours";
+const CAPTURE_HEALTH_SUBJECT = "No decisions captured in the past 24 hours";
 
 /** A weekday window: the 24 h before `now` started Monday to Friday (UTC). */
 function windowIsWeekday(now: number): boolean {
@@ -35,7 +34,7 @@ function windowIsWeekday(now: number): boolean {
 	return day >= 1 && day <= 5;
 }
 
-export function captureLooksBroken(
+function captureLooksBroken(
 	row: Pick<CaptureHealthRow, "turns" | "lessons">,
 	now: number,
 ): boolean {

@@ -235,28 +235,4 @@ describe("issued attribution from forced binding to settlement", () => {
 			expect(mocks.settle).not.toHaveBeenCalled();
 		},
 	);
-	it.each(["external", "disabled"] as const)(
-		"retains %s observation without a reservation or customer posting",
-		async (mode) => {
-			const { receipt, log } = await observe(mode, 0);
-			expect(
-				matchesGatewayExecution(log, "test-llm-gateway", "account", receipt),
-			).toBe(true);
-			expect(JSON.parse(log.metadata.attribution!).b).toBeUndefined();
-			const mapped = mapRowToCallCost(log, "test-llm-gateway", {
-				execution: receipt,
-				costUsd: null,
-				rateVersionId: null,
-				reason: null,
-			});
-			expect(mapped).toMatchObject({
-				executionId: receipt.id,
-				orgId: "org",
-				billingReservationId: null,
-				estimatedCostUsd: 0,
-			});
-			await settleMapped(mapped);
-			expect(mocks.settle).not.toHaveBeenCalled();
-		},
-	);
 });

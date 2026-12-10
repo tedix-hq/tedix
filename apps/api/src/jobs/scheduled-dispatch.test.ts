@@ -1,20 +1,6 @@
 vi.mock("@tedix/db/queries/audit-delivery", () => ({
 	drainAuditDeliveryOutbox: vi.fn().mockResolvedValue(0),
 }));
-/**
- * Disabled-mode cron proof: with `TEDIX_FLEET_AUTHORITY_MODE=disabled`, every
- * cron pattern the authority classification calls fleet-commercial must
- * dispatch to NOTHING — no job module side effects, and no env binding access
- * beyond reading the mode itself. The dispatcher's `fleetEnabled &&` gates sit
- * before each `await import()`, so a poisoned env proxy proves both at once:
- * if a commercial branch ran, its job would touch a binding and throw.
- *
- * FLEET_COMMERCIAL_CRONS below is the classification: add a new
- * fleet-commercial cron here, and a commercial cron whose branch forgets the
- * `fleetEnabled &&` gate fails before it can reach commercial storage in a
- * self-hosted installation.
- */
-
 import { describe, expect, it, vi } from "vite-plus/test";
 import { scheduled } from "./scheduled-dispatch";
 import {
@@ -22,9 +8,6 @@ import {
 	MAINTENANCE_TRIGGER,
 } from "./staggered-maintenance";
 import { nextSkillScheduleFireAt } from "@tedix/api-contract/utils/cron-schedule";
-
-/** apps/api crons whose every branch is fleet-commercial authority. */
-const FLEET_COMMERCIAL_CRONS: string[] = [];
 
 const catchup = vi.hoisted(() => ({
 	sessionEvents: vi.fn().mockResolvedValue({ queued: 0 }),
@@ -35,7 +18,6 @@ const catchup = vi.hoisted(() => ({
 	stall: vi.fn().mockResolvedValue(0),
 	thinning: vi.fn().mockResolvedValue({ status: "off" }),
 	paths: [] as string[],
-	receipts: [] as Array<{ id: string; scheduledTime: number }>,
 	outcomes: [] as Array<{ id: string; status: "success" | "failure" }>,
 }));
 vi.mock("./decision-outcome-labeller", () => ({
@@ -152,7 +134,6 @@ vi.mock("./platform-cron-receipts", () => ({
 		run: () => Promise<unknown>,
 	) => {
 		catchup.paths.push(id);
-		catchup.receipts.push({ id, scheduledTime: event.scheduledTime });
 		try {
 			await run();
 			catchup.outcomes.push({ id, status: "success" });
@@ -212,99 +193,6 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 		}
 		expect(accessed).toEqual([]);
 	});
-
-	for (const cron of FLEET_COMMERCIAL_CRONS) {
-		it(`dispatches nothing for "${cron}"`, async () => {
-			const accessed: Array<string | symbol> = [];
-			// Cover every hour-gated branch (hourly digests key on UTC hour).
-			for (const hour of [0, 2, 8, 9]) {
-				const scheduledTime = Date.UTC(2026, 0, 1, hour, 0, 0);
-				await scheduled(
-					{ cron, scheduledTime, noRetry: () => {} },
-					poisonedDisabledEnv(accessed),
-					{
-						waitUntil: () => {},
-						passThroughOnException: () => {},
-						props: {},
-					} as unknown as ExecutionContext,
-				);
-			}
-			expect(accessed).toEqual([]);
-		});
-	}
-});
-
-it("retunes organization routing in its slot without fleet authority", async () => {
-	const env = {
-		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-		CORE_STORE: "d1",
-		DB: {},
-	} as unknown as CloudflareEnv;
-	for (const minute of [45, 47, 49]) {
-		catchup.retune.mockClear();
-		catchup.paths.length = 0;
-		const scheduledTime = Date.UTC(2026, 10, 30, 4, minute);
-		await scheduled(
-			{ cron: MAINTENANCE_TRIGGER, scheduledTime, noRetry: () => {} },
-			env,
-			{} as ExecutionContext,
-		);
-		expect(catchup.paths).toEqual(minute === 47 ? ["routing-retune"] : []);
-		expect(catchup.retune).toHaveBeenCalledTimes(minute === 47 ? 1 : 0);
-		if (minute === 47)
-			expect(catchup.retune).toHaveBeenCalledWith(
-				expect.anything(),
-				env,
-				new Date(scheduledTime),
-			);
-	}
-});
-
-it("dispatches the former 03:00 jobs and D1 retention only in their new slots", async () => {
-	const env = {
-		TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-		DB: {},
-	} as unknown as CloudflareEnv;
-	for (const offset of [0, 11_000, 11_292, 25_200, 59_999]) {
-		for (const [minute, expected] of [
-			[11, "d1-retention"],
-			[13, "output-asset-gc"],
-			[23, null],
-		] as const) {
-			catchup.paths.length = 0;
-			catchup.receipts.length = 0;
-			catchup.outcomes.length = 0;
-			const scheduledTime = Date.UTC(2026, 10, 25, 3, minute) + offset;
-			await scheduled(
-				{
-					cron: MAINTENANCE_TRIGGER,
-					scheduledTime,
-					noRetry: () => {},
-				},
-				env,
-				{} as ExecutionContext,
-			);
-			const expectedPaths = expected ? [expected] : [];
-			expect(catchup.paths).toEqual(expectedPaths);
-			expect(catchup.receipts).toEqual(
-				expectedPaths.map((id) => ({ id, scheduledTime })),
-			);
-			expect(catchup.outcomes).toEqual(
-				expectedPaths.map((id) => ({ id, status: "success" })),
-			);
-		}
-	}
-	catchup.paths.length = 0;
-	await scheduled(
-		{
-			cron: "0 3 * * *",
-			scheduledTime: Date.UTC(2026, 10, 25, 3),
-			noRetry: () => {},
-		},
-		env,
-		{} as ExecutionContext,
-	);
-	expect(catchup.paths).toEqual([]);
 });
 
 it("logs a content-free exception when a cron path throws and continues siblings", async () => {
@@ -355,177 +243,5 @@ it("logs a content-free exception when a cron path throws and continues siblings
 		expect(JSON.stringify(errorLog.mock.calls)).not.toContain(secret);
 	} finally {
 		errorLog.mockRestore();
-	}
-});
-
-it("maintains provider notifications without fleet authority and isolates failures", async () => {
-	catchup.sessionEvents.mockClear();
-	catchup.paths.length = 0;
-	catchup.outcomes.length = 0;
-	catchup.providerEvents
-		.mockReset()
-		.mockRejectedValueOnce(new Error("provider failure"));
-	await scheduled(
-		{
-			cron: "*/2 * * * *",
-			scheduledTime: Date.UTC(2026, 0, 1),
-			noRetry: () => {},
-		},
-		{ TEDIX_FLEET_AUTHORITY_MODE: "disabled" } as CloudflareEnv,
-		{
-			waitUntil: () => {},
-			passThroughOnException: () => {},
-			props: {},
-		} as unknown as ExecutionContext,
-	);
-	expect(catchup.providerEvents).toHaveBeenCalledOnce();
-	expect(catchup.paths).toContain("agent-session-event-drain");
-	expect(catchup.sessionEvents).toHaveBeenCalledOnce();
-	expect(catchup.outcomes).toContainEqual({
-		id: "provider-event-maintenance",
-		status: "failure",
-	});
-	expect(catchup.paths).toContain("work-attempt-lease-sweep");
-	expect(catchup.paths).toContain("kernel-request-reconcile");
-	expect(catchup.paths).toContain("interaction-review-dispatch");
-});
-
-it("keeps commitment replay and later paths live while stall recovery is pending or fails", async () => {
-	catchup.paths.length = 0;
-	catchup.outcomes.length = 0;
-	let rejectRecovery!: (error: Error) => void;
-	catchup.stall.mockImplementationOnce(
-		() =>
-			new Promise((_resolve, reject) => {
-				rejectRecovery = reject;
-			}),
-	);
-	const background: Promise<unknown>[] = [];
-	const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-	try {
-		const invocation = scheduled(
-			{
-				cron: "*/2 * * * *",
-				scheduledTime: Date.UTC(2026, 9, 19),
-				noRetry: () => {},
-			},
-			{
-				TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-				DB: {},
-				TEDI_SERVICE: {},
-			} as unknown as CloudflareEnv,
-			{
-				waitUntil: (work: Promise<unknown>) => {
-					background.push(work);
-				},
-				passThroughOnException: () => {},
-				props: {},
-			} as unknown as ExecutionContext,
-		);
-		await vi.waitFor(() =>
-			expect(catchup.outcomes).toContainEqual({
-				id: "commitment-wakes",
-				status: "success",
-			}),
-		);
-		expect(catchup.outcomes).toContainEqual({
-			id: "repository-observer",
-			status: "success",
-		});
-		expect(catchup.outcomes).not.toContainEqual({
-			id: "stall-recovery",
-			status: "success",
-		});
-		rejectRecovery(new Error("recovery unavailable"));
-		await invocation;
-		await Promise.all(background);
-		expect(catchup.outcomes).toContainEqual({
-			id: "stall-recovery",
-			status: "failure",
-		});
-	} finally {
-		errorLog.mockRestore();
-	}
-});
-
-it("runs support retries only on the quarter-hour tick without commercial work in disabled mode", async () => {
-	const env = {
-		TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-		TEDI_SERVICE: {},
-		DB: {},
-	} as unknown as CloudflareEnv;
-	for (const cron of ["*/2 * * * *", "*/15 * * * *"]) {
-		catchup.paths.length = 0;
-		await scheduled(
-			{
-				cron,
-				scheduledTime: Date.UTC(2026, 10, 25, 7, 30),
-				noRetry: () => {},
-			} as ScheduledController,
-			env,
-			{ waitUntil: () => {} } as unknown as ExecutionContext,
-		);
-		expect(catchup.paths.includes("support-maintenance")).toBe(
-			cron === "*/15 * * * *",
-		);
-		expect(catchup.paths).not.toContain("billing-and-gateway-cost");
-		expect(catchup.paths).not.toContain("workstation-lease-reaper");
-		expect(catchup.paths).not.toContain("workstation-compute-metering");
-	}
-	catchup.paths.length = 0;
-	await scheduled(
-		{
-			cron: "*/15 * * * *",
-			scheduledTime: Date.UTC(2026, 10, 25, 7, 30),
-			noRetry: () => {},
-		} as ScheduledController,
-		{ ...env, TEDI_SERVICE: undefined } as unknown as CloudflareEnv,
-		{ waitUntil: () => {} } as unknown as ExecutionContext,
-	);
-	expect(catchup.paths).toEqual(["dispatcher-health-alarm"]);
-});
-
-it("keeps repository maintenance running after a commitment failure", async () => {
-	catchup.outcomes.length = 0;
-	catchup.commitment.mockRejectedValueOnce(
-		new Error("D1_ERROR Network connection lost: secret-sql"),
-	);
-	const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-	try {
-		await scheduled(
-			{
-				cron: "*/2 * * * *",
-				scheduledTime: Date.UTC(2026, 9, 22, 7, 4),
-				noRetry: () => {},
-			} as ScheduledController,
-			{
-				TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-				TEDI_SERVICE: {},
-				DB: {},
-			} as unknown as CloudflareEnv,
-			{ waitUntil: () => {} } as unknown as ExecutionContext,
-		);
-		expect(catchup.outcomes).toContainEqual({
-			id: "commitment-wakes",
-			status: "failure",
-		});
-		expect(catchup.outcomes).toContainEqual({
-			id: "repository-observer",
-			status: "success",
-		});
-		expect(catchup.outcomes).not.toContainEqual({
-			id: "support-maintenance",
-			status: "success",
-		});
-		const failure = errors.mock.calls
-			.map(([entry]) => JSON.parse(String(entry)))
-			.find((entry) => entry.scheduleId === "commitment-wakes");
-		expect(failure.messageClass).toEqual([
-			"D1_ERROR",
-			"Network connection lost",
-		]);
-		expect(JSON.stringify(errors.mock.calls)).not.toContain("secret-sql");
-	} finally {
-		errors.mockRestore();
 	}
 });

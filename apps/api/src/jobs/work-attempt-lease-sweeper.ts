@@ -18,7 +18,7 @@ import { runHourlyProductionVerification } from "@tedix/db/queries/work-items/pr
 const MAX_ATTEMPTS_PER_TICK = 100;
 
 /** True on the first two-minute tick of each UTC hour. */
-export function staleDelegationSweepDue(scheduledTime: number): boolean {
+function staleDelegationSweepDue(scheduledTime: number): boolean {
 	return new Date(scheduledTime).getUTCMinutes() < 2;
 }
 const MAX_INTERACTION_WRITES_PER_TICK = 100;

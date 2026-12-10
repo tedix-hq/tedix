@@ -80,7 +80,7 @@ export async function deckRankPool(
  * Model order as the live Deck applies it (penalties only, protected first)
  * beside the deterministic rule order, so the model ranker has a baseline to beat.
  */
-export function compareShadowRanking(
+function compareShadowRanking(
 	cards: readonly SweepCard[],
 	penalties: ReadonlyMap<string, number>,
 	now: Date,

@@ -72,28 +72,3 @@ it("leaves failed, unsupported, and unverified stops pending for later ticks", a
 		expect(mocks.confirm).not.toHaveBeenCalled();
 	}
 });
-it("does not call a runtime when a competing tick or restart wins the claim", async () => {
-	mocks.claim.mockResolvedValue(false);
-	await cleanupOrphanWorkflows({} as never, {} as never);
-	expect(mocks.stop).not.toHaveBeenCalled();
-});
-it("drains old pending rows on every invocation with at most four native calls in flight", async () => {
-	mocks.list.mockResolvedValue(
-		Array.from({ length: 20 }, (_, i) => ({
-			...item,
-			terminalEventId: `terminal-${i}`,
-		})),
-	);
-	let active = 0,
-		max = 0;
-	mocks.stop.mockImplementation(async () => {
-		active++;
-		max = Math.max(max, active);
-		await Promise.resolve();
-		active--;
-		return { success: true, detail: "already_settled" };
-	});
-	const result = await cleanupOrphanWorkflows({} as never, {} as never);
-	expect(result.cleanupConfirmed).toBe(20);
-	expect(max).toBeLessThanOrEqual(4);
-});

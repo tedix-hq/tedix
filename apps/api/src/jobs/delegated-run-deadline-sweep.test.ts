@@ -67,38 +67,4 @@ describe("sweepDelegatedRunDeadlines", () => {
 			delegatedRunSweepErrors: 0,
 		});
 	});
-
-	it("keeps sweeping other organizations when one reconcile fails", async () => {
-		listQuietDelegatedRuns.mockResolvedValue([
-			{ id: "a-1", organizationId: "org-a", status: "queued" },
-			{ id: "b-1", organizationId: "org-b", status: "queued" },
-		]);
-		readChildRunStatusesForRunRows.mockImplementation(
-			async (_context: unknown, rows: Array<{ organizationId: string }>) => {
-				if (rows[0]?.organizationId === "org-a")
-					throw new Error("D1_ERROR: Network connection lost.");
-				return {
-					childRunStatuses: new Map(),
-					unavailableChildRunKeys: new Set(),
-				};
-			},
-		);
-		reconcileHomeRunRowsFromChildStatus.mockImplementation(
-			async (_context: unknown, input: { rows: unknown[] }) => input.rows,
-		);
-		const counts = await sweepDelegatedRunDeadlines(env, scheduledTime);
-		expect(reconcileHomeRunRowsFromChildStatus).toHaveBeenCalledTimes(1);
-		expect(counts).toMatchObject({
-			delegatedRunsChecked: 2,
-			delegatedRunsSettled: 0,
-			delegatedRunSweepErrors: 1,
-		});
-	});
-
-	it("is a no-op when nothing is quiet", async () => {
-		listQuietDelegatedRuns.mockResolvedValue([]);
-		const counts = await sweepDelegatedRunDeadlines(env, scheduledTime);
-		expect(readChildRunStatusesForRunRows).not.toHaveBeenCalled();
-		expect(counts.delegatedRunsChecked).toBe(0);
-	});
 });

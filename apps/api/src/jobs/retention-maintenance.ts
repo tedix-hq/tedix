@@ -39,7 +39,7 @@ export interface WorkGraphStewardSummary {
 	errors: number;
 }
 
-export function formatWorkGraphStewardSummary(
+function formatWorkGraphStewardSummary(
 	summary: WorkGraphStewardSummary,
 ): string {
 	return `[Scheduled] Work-graph steward: orgs=${summary.orgs} dupLinks=${summary.duplicateLinks} flags=${summary.flags} idleAccepted=${summary.idleAccepted} expiredAttempts=${summary.expiredAttempts} errors=${summary.errors}`;

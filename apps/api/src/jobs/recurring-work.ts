@@ -40,7 +40,7 @@ const MONTHS = [
 ];
 
 /** The month a template is due for at `now`, or null before its day. */
-export function recurringWorkPeriod(
+function recurringWorkPeriod(
 	now: Date,
 	dayOfMonth: number,
 ): { key: string; label: string; endsAt: string } | null {

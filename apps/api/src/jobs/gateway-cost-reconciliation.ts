@@ -34,7 +34,7 @@ export type GatewayReconciliationEnv = BillingSettlementBindings &
  * the ledger stores the catalog id (`openai/gpt-6.1-sol`). Workers AI models
  * are `@cf/...` on both sides and pass through unchanged.
  */
-export function normalizeReconciliationKey(
+function normalizeReconciliationKey(
 	provider: string,
 	model: string,
 ): { provider: string; model: string } {
