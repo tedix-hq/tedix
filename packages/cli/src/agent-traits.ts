@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { createAntigravityLaneThread } from "./antigravity-lane-thread";
+import { antigravityCommand } from "./antigravity-config";
+import { createDevinLaneThread } from "./devin-lane-thread";
+import { CLI_VERSION } from "./shared";
+
 /**
  * What the runner needs to know about an agent that is not a session
  * capability (see AgentCapabilities in ./agent-adapter). This file is the one
@@ -5,6 +11,23 @@
  * rejects agent-name comparisons anywhere else. Callers read a trait, never the
  * executor name. An unknown executor gets the conservative defaults.
  */
+
+/** Session and turn launch for an agent that is not behind an AgentAdapter. */
+export interface LegacyLaneLaunch {
+	openThread(input: {
+		cwd: string;
+		model?: string;
+		resume?: string;
+		executable?: string;
+		timeoutMs?: number;
+	}): Promise<{
+		thread: { id: string; cliVersion: string; path?: string };
+		model: string;
+		modelProvider: string;
+	}>;
+	/** Command for one turn; empty when the runner supplies none. */
+	turnCommand(threadId: string): string[];
+}
 
 export interface AgentTraits {
 	/** Model provider recorded in telemetry when the route names none. */
@@ -131,10 +154,8 @@ export interface AgentTraits {
 	commitAttributionNote?: string;
 	/** Ignores transport-disconnect patterns in finalMessage text. */
 	ignoresTransportDisconnectText: boolean;
-	/** Non-adapter session preparation strategy for defaultDeps.thread. */
-	legacySessionKind?: "sandbox-acp" | "remote-workspace" | "precreated-acp";
-	/** Non-adapter turn launch command strategy in lane-serve.ts. */
-	legacyTurnCommand?: "sandbox-acp" | "stream-json-acp";
+	/** Non-adapter session and turn launch used by lane-serve.ts. */
+	legacyLaunch?: LegacyLaneLaunch;
 }
 
 const DEFAULTS: AgentTraits = {
@@ -232,8 +253,17 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		commitAttributionNote:
 			"Disable automatic Devin attribution and add Co-Authored-By: Devin <noreply@devin.ai> to that trailer paragraph. Return every resulting full commit SHA.",
 		ignoresTransportDisconnectText: true,
-		legacySessionKind: "sandbox-acp",
-		legacyTurnCommand: "sandbox-acp",
+		legacyLaunch: {
+			openThread: (i) =>
+				createDevinLaneThread(
+					i.cwd,
+					i.executable ?? "devin",
+					i.model,
+					i.timeoutMs ?? 30_000,
+					i.resume,
+				),
+			turnCommand: () => ["devin"],
+		},
 	},
 	antigravity: {
 		planLimits: { driver: "antigravity", probe: "agy" },
@@ -244,8 +274,25 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		transcriptMatchesNativeId: true,
 		requiresAcpResult: true,
 		streamsStepJson: true,
-		legacySessionKind: "precreated-acp",
-		legacyTurnCommand: "stream-json-acp",
+		legacyLaunch: {
+			openThread: (i) =>
+				createAntigravityLaneThread(
+					i.cwd,
+					i.model,
+					i.resume,
+					i.executable,
+					i.timeoutMs,
+				),
+			turnCommand: (threadId) => [
+				antigravityCommand() ?? "agy",
+				"--output-format",
+				"stream-json",
+				"--conversation",
+				threadId,
+				"--print-timeout",
+				"0",
+			],
+		},
 	},
 	cursor: {
 		provider: "cursor",
@@ -285,7 +332,14 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		retriesImmutableSessionConflict: true,
 		waitsForTurnBeforeFollowUp: true,
 		machineWorkspace: true,
-		legacySessionKind: "remote-workspace",
+		legacyLaunch: {
+			openThread: async (i) => ({
+				thread: { id: i.resume ?? randomUUID(), cliVersion: CLI_VERSION },
+				model: i.model!,
+				modelProvider: "tedix",
+			}),
+			turnCommand: () => [],
+		},
 	},
 	"thread-host": {
 		probeKind: "hosted",

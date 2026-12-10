@@ -4569,32 +4569,16 @@ const defaultDeps: DispatcherDeps = {
 				settings,
 				{ wait, setupTimeoutMs: agentSetup?.timeoutMs },
 			);
-		switch (agentTraits(executor).legacySessionKind) {
-			case "sandbox-acp":
-				return createDevinLaneThread(
-					cwd,
-					agentSetup?.executable ?? builtInExecutors.devin.command,
-					model,
-					agentSetup?.timeoutMs ?? 30_000,
-					resume,
-				);
-			case "remote-workspace":
-				return Promise.resolve({
-					thread: { id: resume ?? randomUUID(), cliVersion: CLI_VERSION },
-					model: model!,
-					modelProvider: agentTraits(executor).provider ?? "tedix",
-				});
-			case "precreated-acp":
-				return createAntigravityLaneThread(
-					cwd,
-					model,
-					resume,
-					agentSetup?.executable,
-					agentSetup?.timeoutMs,
-				);
-			default:
-				throw new Error(`No native session preparation for ${executor}`);
-		}
+		const launch = agentTraits(executor).legacyLaunch;
+		if (!launch)
+			throw new Error(`No native session preparation for ${executor}`);
+		return launch.openThread({
+			cwd,
+			model,
+			resume,
+			executable: agentSetup?.executable,
+			timeoutMs: agentSetup?.timeoutMs,
+		});
 	},
 	launch: runLaneProcess,
 	writeLaneCredential: writeLaneExternalAgentCredential,
@@ -12198,19 +12182,7 @@ ${message.body}`,
 				if (!executorTraits.remoteTurn)
 					return launchTurn(
 						turnBrief,
-						executorTraits.legacyTurnCommand === "sandbox-acp"
-							? [builtInExecutors.devin.command]
-							: executorTraits.legacyTurnCommand === "stream-json-acp"
-								? [
-										antigravityCommand() ?? "agy",
-										"--output-format",
-										"stream-json",
-										"--conversation",
-										thread.thread.id,
-										"--print-timeout",
-										"0",
-									]
-								: [],
+						executorTraits.legacyLaunch?.turnCommand(thread.thread.id) ?? [],
 					);
 				const status = this.tediStatus();
 				if (!status.available) throw new Error(status.reason);
