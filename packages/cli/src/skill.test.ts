@@ -232,6 +232,35 @@ describe("finding, scheduling, inspecting and editing skills", () => {
 		stdout.mockRestore();
 	});
 
+	it("pauses and resumes a schedule by slug, and says when nothing changed", async () => {
+		const stdout = spyOn(console, "log").mockImplementation(() => {});
+		const paused = harness({
+			slug: "ship-health",
+			changed: true,
+			scheduleEnabled: false,
+			nextFireAt: null,
+		});
+		paused.ctx.json = false;
+		expect(await runSkillCommand("pause ship-health", paused.ctx)).toBe(0);
+		expect(paused.calls[0]).toContain("skills.pause_skill_schedule");
+		expect(String(stdout.mock.calls[0]?.[0])).toBe(
+			"ship-health schedule paused",
+		);
+		const again = harness({
+			slug: "ship-health",
+			changed: false,
+			scheduleEnabled: true,
+			nextFireAt: "2026-12-10T12:10:00.000Z",
+		});
+		again.ctx.json = false;
+		expect(await runSkillCommand("resume ship-health", again.ctx)).toBe(0);
+		expect(again.calls[0]).toContain("skills.resume_skill_schedule");
+		expect(String(stdout.mock.calls[1]?.[0])).toBe(
+			"already enabled, nothing changed; ship-health schedule enabled, next fire 2026-12-10T12:10:00.000Z",
+		);
+		stdout.mockRestore();
+	});
+
 	it("inspects a run without step output, failed steps first", async () => {
 		const stdout = spyOn(console, "log").mockImplementation(() => {});
 		const { calls, ctx } = harness({

@@ -53,6 +53,8 @@ export function skillUsage(): string {
 		"  tedix skill find <query> [--limit <n>]",
 		"  tedix skill show <skillUuid|slug> [--file SKILL.md|<path>]",
 		"  tedix skill schedule <skillUuid|slug>",
+		"  tedix skill pause <skillUuid|slug>     stop the skill's schedule (keeps cron and params)",
+		"  tedix skill resume <skillUuid|slug>    start a paused schedule again (does not run now)",
 		"  tedix skill edit <skillUuid> --file SKILL.md [--file scripts/workflow.ts ...] [--reason <text>]",
 		"  tedix skill run <skillUuid> [--watch[=secs]] [--param k=v] [--params '<json>']",
 		"  tedix skill status <runId> [--watch[=secs]]",
@@ -230,6 +232,33 @@ async function showSchedule(ctx: SkillContext, id: string): Promise<number> {
 	return 0;
 }
 
+/** Pause or resume one skill's schedule; both are idempotent on the server. */
+async function controlSchedule(
+	ctx: SkillContext,
+	id: string,
+	verb: "pause" | "resume",
+): Promise<number> {
+	if (!UUID_RE.test(id) && !SLUG_RE.test(id))
+		throw new Error(`skill ${verb} requires a UUID or canonical slug`);
+	const tool =
+		verb === "pause" ? "pause_skill_schedule" : "resume_skill_schedule";
+	const result = await runSkillProjection(
+		ctx,
+		`async () => { ${skillReadStatements(id)} const r = await skills.${tool}({ id: e.id }); return { skillId: r.skillId, slug: r.slug, action: r.action, changed: r.changed, scheduleEnabled: r.scheduleEnabled, nextFireAt: r.nextFireAt ?? null }; }`,
+	);
+	if (result.missing) throw new Error(`no skill ${id} in this organization`);
+	if (ctx.json) {
+		console.log(JSON.stringify(result));
+		return 0;
+	}
+	const state = result.scheduleEnabled ? "enabled" : "paused";
+	const note = result.changed ? "" : `already ${state}, nothing changed; `;
+	console.log(
+		`${note}${String(result.slug ?? id)} schedule ${state}${result.scheduleEnabled ? `, next fire ${String(result.nextFireAt ?? "—")}` : ""}`,
+	);
+	return 0;
+}
+
 /** Steps of one run, failed first, without step output. */
 async function inspectRun(ctx: SkillContext, runId: string): Promise<number> {
 	if (!runId) throw new Error("Usage: tedix skill inspect <runId>");
@@ -394,6 +423,11 @@ export async function runSkillCommand(
 				if (!target)
 					throw new Error("Usage: tedix skill schedule <skillUuid|slug>");
 				return await showSchedule(ctx, target);
+			case "pause":
+			case "resume":
+				if (!target)
+					throw new Error(`Usage: tedix skill ${verb} <skillUuid|slug>`);
+				return await controlSchedule(ctx, target, verb);
 			case "edit":
 				if (!target)
 					throw new Error(
@@ -419,7 +453,7 @@ export async function runSkillCommand(
 				return await listRuns(ctx);
 			default:
 				throw new Error(
-					`unknown skill verb "${verb}" — expected list, find, show, schedule, edit, run, status, inspect, or runs`,
+					`unknown skill verb "${verb}" — expected list, find, show, schedule, pause, resume, edit, run, status, inspect, or runs`,
 				);
 		}
 	} catch (error) {
