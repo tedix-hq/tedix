@@ -245,25 +245,6 @@ function buildKernelRequestTransitionStatements(
 	] as const;
 }
 
-/** Internal org coordinator scan only. Source readers still enforce user/conversation ACLs. */
-export async function listDueKernelRequests(
-	db: DbQueryClient,
-	p: { organizationId: string; now: string; limit: number },
-) {
-	const kernelRequests = coreTable(db, d1KernelRequests);
-	return db
-		.select()
-		.from(kernelRequests)
-		.where(
-			and(
-				eq(kernelRequests.organizationId, p.organizationId),
-				lte(kernelRequests.nextDueAt, p.now),
-			),
-		)
-		.orderBy(asc(kernelRequests.nextDueAt), asc(kernelRequests.id))
-		.limit(Math.min(50, Math.max(1, p.limit)));
-}
-
 /** Read the same oldest-due page and its Home sources in one round trip. */
 export async function listDueKernelRequestsWithHomeRuns(
 	db: DbQueryClient,

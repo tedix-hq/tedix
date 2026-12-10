@@ -3,7 +3,7 @@ import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
-	listDecisionLearningHistory,
+	buildDecisionLearningHistoryStatement,
 	listLearningInteractions,
 } from "./learning-feedback";
 
@@ -112,7 +112,7 @@ describe.each<{ statistics: Statistics }>([
 		for (const limit of [5, 40, 500, 2000]) {
 			const expected = await previousRead(db, "ada", limit);
 			plans.length = 0;
-			const rows = await listDecisionLearningHistory(db, {
+			const rows = await buildDecisionLearningHistoryStatement(db, {
 				organizationId: "org-example",
 				personalScopeId: "ada",
 				limit,
@@ -152,7 +152,7 @@ describe.each<{ statistics: Statistics }>([
 		for (const limit of [5, 500, 2000]) {
 			const expected = await previousRead(db, null, limit);
 			plans.length = 0;
-			const rows = await listDecisionLearningHistory(db, {
+			const rows = await buildDecisionLearningHistoryStatement(db, {
 				organizationId: "org-example",
 				personalScopeId: null,
 				limit,

@@ -333,7 +333,7 @@ describe("workspace object outputs", () => {
 		).toBeUndefined();
 	});
 
-	it("resolves revision metadata and referenced body hashes identically", async () => {
+	it("resolves revision metadata and workspace-scoped body keys", async () => {
 		const t = tenantDb();
 		await seedTenant(t.db);
 		expect(
@@ -349,10 +349,6 @@ describe("workspace object outputs", () => {
 		});
 		expect(meta).toHaveLength(1);
 		expect(meta[0]).not.toHaveProperty("content");
-		const sha = await sha256Hex(BODY);
-		expect(
-			await tenant.referencedOutputBodyHashes(t.db, "org-1", [sha, "other"]),
-		).toEqual(new Set([sha]));
 		const scope = { organizationId: "org-1", workspaceId: "ws-1" };
 		expect(
 			await tenant.referencedOutputBodyKeys(t.db, scope, [

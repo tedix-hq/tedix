@@ -12,7 +12,6 @@ import {
 	receiveKernelRequest,
 	transitionKernelRequest,
 	transitionKernelRequests,
-	listDueKernelRequests,
 	listDueKernelRequestsWithHomeRuns,
 	wakeRepositoryKernelRequests,
 	listDueKernelRequestOrganizations,
@@ -137,7 +136,7 @@ describe("kernel request persistence", () => {
 		expect(replay).toEqual(first);
 		expect(await listKernelRequestEvents(db, scope)).toHaveLength(1);
 		expect(
-			await listDueKernelRequests(db, {
+			await listDueKernelRequestsWithHomeRuns(db, {
 				organizationId: scope.organizationId,
 				now,
 				limit: 50,
@@ -211,7 +210,7 @@ describe("kernel request persistence", () => {
 			).toBeUndefined();
 		}
 		expect(
-			await listDueKernelRequests(db, {
+			await listDueKernelRequestsWithHomeRuns(db, {
 				organizationId: "org-other",
 				now,
 				limit: 50,
@@ -282,8 +281,12 @@ describe("kernel request persistence", () => {
 			});
 		const params = { organizationId: scope.organizationId, now, limit: 2 };
 		const sources = await listDueKernelRequestsWithHomeRuns(db, params);
-		expect(sources.map((s) => s.request)).toEqual(
-			await listDueKernelRequests(db, params),
+		expect(sources.map((row) => row.request)).toEqual(
+			await Promise.all(
+				["local-source", "matching-run"].map((id) =>
+					getKernelRequest(db, { ...scope, id }),
+				),
+			),
 		);
 		expect(sources[0]?.homeRun).toBeNull();
 		expect(sources[0]?.work).toBeNull();

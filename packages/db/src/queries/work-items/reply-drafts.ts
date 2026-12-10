@@ -182,17 +182,6 @@ export function buildLatestReplyDraftsStatement(
 		);
 }
 
-/** One bounded read per inbox page, rather than a detail round trip per card. */
-export async function listLatestReplyDrafts(
-	db: DbQueryClient,
-	orgId: string,
-	interactionIds: string[],
-): Promise<WorkInteractionReplyDraft[]> {
-	const ids = [...new Set(interactionIds)];
-	if (!ids.length) return [];
-	return buildLatestReplyDraftsStatement(db, orgId, ids);
-}
-
 export async function getLatestReplyDraft(
 	db: DbQueryClient,
 	p: GetLatestReplyDraftParams,

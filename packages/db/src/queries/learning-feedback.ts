@@ -470,17 +470,6 @@ export function buildDecisionLearningHistoryStatement(
 		.limit(input.limit);
 }
 
-export async function listDecisionLearningHistory(
-	db: DbQueryClient,
-	input: {
-		organizationId: string;
-		personalScopeId: string | null;
-		limit: number;
-	},
-): Promise<LearningInteractionEventRow[]> {
-	return buildDecisionLearningHistoryStatement(db, input);
-}
-
 /**
  * Server-side reflection read of one organization's events on the given
  * surfaces, every scope included. Personal events are returned for every

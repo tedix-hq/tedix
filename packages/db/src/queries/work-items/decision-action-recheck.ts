@@ -47,19 +47,6 @@ export type DecisionActionChange = {
 	note?: string;
 };
 
-/** An answer is evidence of a choice, never a durable grant over changed facts. */
-export async function decisionActionChange(
-	db: DbQueryClient,
-	orgId: string,
-	request: Decision,
-	options: { reviewedThrough?: string } = {},
-): Promise<string | null> {
-	return (
-		(await decisionActionChangeDetail(db, orgId, request, options))?.text ??
-		null
-	);
-}
-
 /** The time a resolving answer said its person had read the Work through. */
 async function answeredReviewThrough(
 	db: DbQueryClient,

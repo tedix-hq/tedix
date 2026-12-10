@@ -1,4 +1,4 @@
-import { listExternalAgentSessionHarnessesByIds } from "./external-agent-identity/session-state";
+import { buildExternalAgentSessionHarnessesByIdsStatement } from "./external-agent-identity/session-state";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { renderLogsDbSchema } from "../../scripts/logs-db-schema";
@@ -1542,7 +1542,7 @@ it("reads legacy proposer harnesses in one tenant-scoped set query", async () =>
 		});
 	}
 	statements.length = 0;
-	const rows = await listExternalAgentSessionHarnessesByIds(db, {
+	const rows = await buildExternalAgentSessionHarnessesByIdsStatement(db, {
 		organizationId: ORG,
 		sessionIds: [...ids, ...ids],
 	});
@@ -1554,13 +1554,13 @@ it("reads legacy proposer harnesses in one tenant-scoped set query", async () =>
 	).toBe(true);
 	expect(statements).toHaveLength(1);
 	expect(
-		await listExternalAgentSessionHarnessesByIds(db, {
+		await buildExternalAgentSessionHarnessesByIdsStatement(db, {
 			organizationId: "fictional-other-org",
 			sessionIds: ids,
 		}),
 	).toEqual([]);
 	expect(
-		await listExternalAgentSessionHarnessesByIds(db, {
+		await buildExternalAgentSessionHarnessesByIdsStatement(db, {
 			organizationId: ORG,
 			sessionIds: [],
 		}),

@@ -2,10 +2,7 @@ import { expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
-import {
-	decisionActionChange,
-	decisionActionChangeDetail,
-} from "./decision-action-recheck";
+import { decisionActionChangeDetail } from "./decision-action-recheck";
 
 const orgId = "org";
 const workId = "00000000-0000-4000-8000-000000000001";
@@ -46,7 +43,8 @@ function fixture() {
 	return {
 		sqlite,
 		request,
-		check: () => decisionActionChange(db, orgId, request),
+		check: async () =>
+			(await decisionActionChangeDetail(db, orgId, request))?.text ?? null,
 		detail: (reviewedThrough?: string) =>
 			decisionActionChangeDetail(
 				db,

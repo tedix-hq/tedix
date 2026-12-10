@@ -131,22 +131,6 @@ export async function listObjectives(
 	return { data, total };
 }
 
-/**
- * The organization's most important active objective (lowest priority
- * number, then id), as a one-row query that can also run as a subquery.
- */
-export function topActiveObjectiveQuery(db: DbQueryClient, orgId: string) {
-	const tediObjectives = coreTable(db, d1TediObjectives);
-	return db
-		.select({ id: tediObjectives.id })
-		.from(tediObjectives)
-		.where(
-			and(eq(tediObjectives.orgId, orgId), eq(tediObjectives.status, "active")),
-		)
-		.orderBy(tediObjectives.priority, tediObjectives.id)
-		.limit(1);
-}
-
 export async function getObjectiveById(
 	db: DbQueryClient,
 	id: string,

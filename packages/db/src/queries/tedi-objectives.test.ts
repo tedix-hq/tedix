@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { eq, sql } from "drizzle-orm";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import {
 	afterAll,
@@ -25,7 +24,6 @@ import {
 	deleteObjective,
 	getObjectiveById,
 	listObjectives,
-	topActiveObjectiveQuery,
 	updateObjective,
 } from "./tedi-objectives";
 import { createWorkCase, getWorkCase, listWorkCases } from "./work-items/cases";
@@ -173,70 +171,6 @@ describe.each(["d1", "postgres"] as const)("tedi-objectives (%s)", (store) => {
 		const stored = await readLinkedDomains(created.id);
 		expect(typeof stored === "string" ? JSON.parse(stored) : stored).toEqual([
 			"historical",
-		]);
-	});
-
-	it("selects the lowest-priority active objective in the organization directly and as a subquery", async () => {
-		await createObjective(db, {
-			...baseParams,
-			id: "obj-other-org",
-			orgId: "org-2",
-			tediId: "tedi-2",
-			priority: 0,
-			type: "one_time",
-		});
-		await createObjective(db, {
-			...baseParams,
-			id: "obj-paused",
-			priority: 0,
-			type: "one_time",
-		});
-		await updateObjective(db, "obj-paused", {
-			status: "paused",
-			updatedAt: "2026-07-17T00:00:00.000Z",
-		});
-		await createObjective(db, {
-			...baseParams,
-			id: "obj-b",
-			priority: 1,
-			type: "one_time",
-		});
-		await createObjective(db, {
-			...baseParams,
-			id: "obj-a",
-			priority: 1,
-			type: "one_time",
-		});
-		await createObjective(db, {
-			...baseParams,
-			id: "obj-low",
-			priority: 5,
-			type: "one_time",
-		});
-
-		expect(await topActiveObjectiveQuery(db, "org-1")).toEqual([
-			{ id: "obj-a" },
-		]);
-
-		const objectives = coreTable(db, tediObjectives);
-		const matched = await db
-			.select({
-				id: objectives.id,
-				isTop:
-					sql<number>`${objectives.id} = (${topActiveObjectiveQuery(db, "org-1")})`.as(
-						"is_top",
-					),
-			})
-			.from(objectives)
-			.where(eq(objectives.orgId, "org-1"))
-			.orderBy(objectives.id);
-		expect(
-			matched.map((row) => ({ id: row.id, isTop: Boolean(row.isTop) })),
-		).toEqual([
-			{ id: "obj-a", isTop: true },
-			{ id: "obj-b", isTop: false },
-			{ id: "obj-low", isTop: false },
-			{ id: "obj-paused", isTop: false },
 		]);
 	});
 

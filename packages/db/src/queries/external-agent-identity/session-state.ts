@@ -65,15 +65,6 @@ export async function diagnoseMutableSession(
 	);
 }
 
-type ListExternalAgentSessionHarnessesParams = {
-	organizationId: string;
-	sessionIds: string[];
-};
-type ListExternalAgentSessionHarnessesResult = Pick<
-	ExternalAgentSession,
-	"id" | "principalId" | "harness"
->;
-
 export function buildExternalAgentSessionHarnessesByIdsStatement(
 	db: DbQueryClient,
 	params: { organizationId: string; sessionIds: readonly string[] },
@@ -97,16 +88,4 @@ export function buildExternalAgentSessionHarnessesByIdsStatement(
 				anyIds(db, externalAgentSessions.id, params.sessionIds),
 			),
 		);
-}
-
-export async function listExternalAgentSessionHarnessesByIds(
-	db: DbQueryClient,
-	params: ListExternalAgentSessionHarnessesParams,
-): Promise<ListExternalAgentSessionHarnessesResult[]> {
-	const ids = [...new Set(params.sessionIds)];
-	if (!ids.length) return [];
-	return buildExternalAgentSessionHarnessesByIdsStatement(db, {
-		organizationId: params.organizationId,
-		sessionIds: ids,
-	});
 }

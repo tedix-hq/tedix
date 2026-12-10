@@ -38,7 +38,6 @@ import {
 	getKernelRequest,
 	listDispatcherAttemptCaptureOrganizations,
 	listDueKernelRequestOrganizations,
-	listDueKernelRequests,
 	listDueKernelRequestsWithHomeRuns,
 	listKernelRequestEvents,
 	listLocalRequestsForKernelCapture,
@@ -308,8 +307,12 @@ for (const store of ["d1", "postgres"] as const) {
 			await projectKernelRequestOnHomeRun(db, home!);
 			const params = { organizationId: "org", now, limit: 50 };
 			const joined = await listDueKernelRequestsWithHomeRuns(db, params);
-			expect(joined.map((r) => r.request)).toEqual(
-				await listDueKernelRequests(db, params),
+			expect(joined.map((row) => row.request)).toEqual(
+				await Promise.all(
+					["cas", "home:home-run", "second"].map((id) =>
+						getKernelRequest(db, intake(id)),
+					),
+				),
 			);
 			expect(joined.find((r) => r.request.id === home!.id)).toMatchObject({
 				homeRun: {

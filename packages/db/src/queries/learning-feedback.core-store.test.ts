@@ -12,7 +12,7 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	recordLearningInteraction,
 	recordLearningInteractionsBatch,
-	listDecisionLearningHistory,
+	buildDecisionLearningHistoryStatement,
 	listLearningInteractionsForReflection,
 	listFactoryVerdictEvents,
 	getLearningInteractionsByIds,
@@ -162,9 +162,11 @@ for (const store of ["d1", "postgres"] as const)
 				limit: 10,
 			};
 			// Decision history continues to exclude Feed impressions and apply its owner fence.
-			expect(await listDecisionLearningHistory(db, history)).toEqual(exact);
+			expect(await buildDecisionLearningHistoryStatement(db, history)).toEqual(
+				exact,
+			);
 			expect(
-				await listDecisionLearningHistory(db, {
+				await buildDecisionLearningHistoryStatement(db, {
 					...history,
 					personalScopeId: null,
 				}),
@@ -202,7 +204,7 @@ for (const store of ["d1", "postgres"] as const)
 			});
 			expect(
 				(
-					await listDecisionLearningHistory(db, {
+					await buildDecisionLearningHistoryStatement(db, {
 						organizationId: "org",
 						personalScopeId: null,
 						limit: 20,
@@ -211,7 +213,7 @@ for (const store of ["d1", "postgres"] as const)
 			).toEqual(["shared"]);
 			expect(
 				(
-					await listDecisionLearningHistory(db, {
+					await buildDecisionLearningHistoryStatement(db, {
 						organizationId: "org",
 						personalScopeId: "owner",
 						limit: 20,
