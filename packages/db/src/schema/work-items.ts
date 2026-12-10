@@ -707,6 +707,10 @@ export const workAttempts = sqliteTable(
 			table.runtimeState,
 			table.startedAt,
 		),
+		// 'human' is allowed here and in drizzle-pg (20261126010000). The D1
+		// chain in drizzle/ keeps the older CHECK (tedi/external_agent only):
+		// its widening rebuild exceeded D1's CPU limit and was emptied in
+		// 20261123181318_human-release-attempts, so D1 refuses human Attempts.
 		check(
 			"chk_work_attempt_identity",
 			sql`(${table.executorType} IN ('human', 'tedi') AND ${table.executorSessionId} IS NULL AND ${table.externalSessionKey} IS NULL) OR (${table.executorType} = 'external_agent' AND ${table.executorSessionId} IS NOT NULL AND ${table.externalSessionKey} IS NOT NULL)`,
