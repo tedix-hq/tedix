@@ -85,7 +85,15 @@ const DECK_CONFIG = DecisionDeckConfigSchema.parse({
 });
 
 /** How many open decisions wait in each area, most first. */
-function AreaDecisions({ refreshMs }: { refreshMs: number }) {
+function AreaDecisions({
+	refreshMs,
+	selected,
+	onSelect,
+}: {
+	refreshMs: number;
+	selected: string | undefined;
+	onSelect: (projectId: string | undefined) => void;
+}) {
 	const decisions = useDeckInbox(DECK_CONFIG, "deck", refreshMs);
 	const projects = useQuery(projectListQueryOptions(100));
 	const { now, timeZone } = useCardSchedule();
@@ -110,12 +118,18 @@ function AreaDecisions({ refreshMs }: { refreshMs: number }) {
 		const names = new Map(
 			(projects.data?.data ?? []).map((row) => [row.id, row.name]),
 		);
-		const byArea = new Map<string, number>();
+		const byArea = new Map<string, { area: string; count: number }>();
 		for (const row of rows) {
-			const area = names.get(row.project) ?? row.project;
-			byArea.set(area, (byArea.get(area) ?? 0) + 1);
+			const entry = byArea.get(row.project) ?? {
+				area: names.get(row.project) ?? row.project,
+				count: 0,
+			};
+			entry.count += 1;
+			byArea.set(row.project, entry);
 		}
-		return [...byArea].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+		return [...byArea]
+			.map(([id, { area, count }]) => ({ id, area, count }))
+			.sort((a, b) => b.count - a.count || a.area.localeCompare(b.area));
 	}, [
 		requests,
 		work,
@@ -130,10 +144,17 @@ function AreaDecisions({ refreshMs }: { refreshMs: number }) {
 		return <Text tone="secondary">No open decisions in any area.</Text>;
 	return (
 		<ul className="grid gap-1" data-area-decisions>
-			{counts.map(([area, count]) => (
-				<li key={area} className="flex items-center justify-between gap-2">
-					<Text>{area}</Text>
-					<Badge variant="warning">{count}</Badge>
+			{counts.map(({ id, area, count }) => (
+				<li key={id}>
+					<button
+						type="button"
+						aria-pressed={selected === id}
+						onClick={() => onSelect(selected === id ? undefined : id)}
+						className="flex w-full items-center justify-between gap-2 rounded px-1 py-0.5 text-left hover:bg-kumo-tint aria-pressed:bg-kumo-tint"
+					>
+						<Text>{area}</Text>
+						<Badge variant="warning">{count}</Badge>
+					</button>
 				</li>
 			))}
 		</ul>
@@ -156,6 +177,7 @@ export function WorkDashboardApp({
 		scope.kind === "project" || scope.kind === "epic"
 			? scope.projectId
 			: undefined;
+	const [area, setArea] = useState<string | undefined>();
 	const [now, setNow] = useState(() => Date.now());
 	const [showAllEpics, setShowAllEpics] = useState(false);
 	useEffect(() => {
@@ -422,14 +444,31 @@ export function WorkDashboardApp({
 					Decisions only a person can make. Answer them here.
 				</Text>
 				{scope.kind === "organization" && (
-					<AreaDecisions refreshMs={REFRESH_MS} />
+					<AreaDecisions
+						refreshMs={REFRESH_MS}
+						selected={area}
+						onSelect={setArea}
+					/>
+				)}
+				{area && (
+					<Text tone="secondary" role="caption">
+						Showing one area's decisions.{" "}
+						<button
+							type="button"
+							className="underline"
+							onClick={() => setArea(undefined)}
+						>
+							Show all areas
+						</button>
+					</Text>
 				)}
 				<DecisionDeckApp
+					key={area ?? "all"}
 					workspaceId={workspaceId}
 					refreshMs={REFRESH_MS}
 					config={DecisionDeckConfigSchema.parse({
 						version: 1,
-						projectId,
+						projectId: area ?? projectId,
 						cardLayout: "compact",
 						gamification: false,
 						limit: 20,
