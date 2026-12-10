@@ -65,6 +65,9 @@ vi.mock("@/components/connection-consumer-grants", () => ({
 vi.mock("@/lib/use-os-preferences", () => ({
 	useOsOperationalContext: () => ({ data: undefined }),
 }));
+vi.mock("@/components/provider-audit-panel", () => ({
+	ProviderAuditPanel: () => null,
+}));
 vi.mock("@/lib/webmcp/use-webmcp-tools", () => ({ useWebMcpTools: () => {} }));
 vi.mock("@/lib/os-query-options", () => ({
 	connectionsOverviewQueryOptions: () => ({}),

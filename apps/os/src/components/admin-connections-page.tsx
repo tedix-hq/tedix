@@ -65,6 +65,7 @@ import {
 	groupAccounts,
 	type ServiceHealth,
 } from "@/components/account-list";
+import { ProviderAuditPanel } from "@/components/provider-audit-panel";
 import { ConnectionResourceLimitsEditor } from "@/components/connection-resource-limits";
 import { ConnectionAccountAccess } from "@/components/connection-account-access";
 import { ConnectionConsumerGrantsEditor } from "@/components/connection-consumer-grants";
@@ -644,6 +645,9 @@ export function AdminConnectionsPage({
 				</Alert>
 			)}
 			{scope === "organization" && canManageConnections ? (
+				<ProviderAuditPanel />
+			) : null}
+			{scope === "organization" && canManageConnections ? (
 				<KumoTabs
 					className="min-w-0"
 					value={search.view ?? "accounts"}
@@ -663,193 +667,194 @@ export function AdminConnectionsPage({
 			canManageConnections ? (
 				<ConnectionAccountAccess />
 			) : (
-			<ListState
-				query={providersQuery}
-				label="accounts"
-				rows={4}
-				isEmpty={inventory.length === 0}
-				empty={
-					<ListEmpty
-						icon={<Plugs aria-hidden="true" />}
-						title="No accounts yet"
-						description={
-							scope === "organization"
-								? "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
-								: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
-						}
-						action={
-							<Button render={<OsRouterLink to="/explore/apps" />}>
-								Browse apps to add
-							</Button>
-						}
-					/>
-				}
-			>
-				<ListLayout
-					aria-label="Account list"
-					filters={
-						<KumoTabs
-							className="min-w-0"
-							value={statusFilter}
-							onValueChange={(value) =>
-								onSearchChange({
-									status: value as ConnectionStatusFilter,
-								})
-							}
-							aria-label="Account status"
-							size="sm"
-							tabs={[
-								{ value: "all", label: "All", className: "text-xs" },
-								{
-									value: "attention",
-									label: "Needs attention",
-									className: "text-xs",
-								},
-								{ value: "used", label: "In use", className: "text-xs" },
-								{ value: "unused", label: "Unused", className: "text-xs" },
-							]}
-						/>
-					}
-					toolbar={
-						<SearchInput
-							containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
-							aria-label="Search accounts"
-							placeholder="Search accounts"
-							value={q}
-							onChange={(e) => onSearchChange({ q: e.target.value })}
-							trailing={
-								<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
-									{connectionInventoryCountLabel(
-										totalFiltered,
-										inventory.length,
-										Boolean(providersQuery.data?.hasMore),
-									)}
-								</span>
-							}
-						/>
-					}
-					isEmpty={totalFiltered === 0}
+				<ListState
+					query={providersQuery}
+					label="accounts"
+					rows={4}
+					isEmpty={inventory.length === 0}
 					empty={
 						<ListEmpty
-							title="No accounts match your filters"
-							description="Try another search, or clear the filters to see every account."
+							icon={<Plugs aria-hidden="true" />}
+							title="No accounts yet"
+							description={
+								scope === "organization"
+									? "When an app in this organization needs an account, it appears here to connect. Browse apps to add one."
+									: "When an app you use needs your own account, it appears here to connect. Browse apps to add one."
+							}
 							action={
-								<Button
-									variant="outline"
-									onClick={() => onSearchChange({ q: "", status: "all" })}
-								>
-									Clear filters
+								<Button render={<OsRouterLink to="/explore/apps" />}>
+									Browse apps to add
 								</Button>
 							}
 						/>
 					}
 				>
-					<AccountList
-						owner={scope}
-						groups={accountGroups}
-						visibleGroups={groupAccounts(filteredAccounts)}
-						checkedAt={providersQuery.data?.observedAt}
-						isChecking={providersQuery.isFetching === true}
-						onCheck={() => void providersQuery.refetch()}
-						canManage={canManageRow}
-						deniedReason={deniedReason}
-						canAdd={canAddAccount}
-						canBind={
-							canBindPersonalAccounts &&
-							(accountScope === "user" || canManageConnections)
+					<ListLayout
+						aria-label="Account list"
+						filters={
+							<KumoTabs
+								className="min-w-0"
+								value={statusFilter}
+								onValueChange={(value) =>
+									onSearchChange({
+										status: value as ConnectionStatusFilter,
+									})
+								}
+								aria-label="Account status"
+								size="sm"
+								tabs={[
+									{ value: "all", label: "All", className: "text-xs" },
+									{
+										value: "attention",
+										label: "Needs attention",
+										className: "text-xs",
+									},
+									{ value: "used", label: "In use", className: "text-xs" },
+									{ value: "unused", label: "Unused", className: "text-xs" },
+								]}
+							/>
 						}
-						isConnecting={connectingAppId !== null}
-						isDisconnecting={disconnectMutation.isPending}
-						isBinding={bindMutation.isPending}
-						isAccountModePending={accountModeMutation.isPending}
-						availableOpen={Boolean(q.trim()) || statusFilter !== "all"}
-						onConnect={(row) => {
-							if (!canManageRow(row)) return;
-							setReviewedProvider(row.provider);
-							setPendingConnect(row);
-						}}
-						onReconnect={(row) => {
-							if (!canManageRow(row)) return;
-							setReviewedProvider(row.provider);
-							setPendingConnect({ ...row, reconnect: true });
-						}}
-						onAdd={handleAddPersonalAccount}
-						onAccountModeChange={
-							scope === "organization" && canManageConnections
-								? (provider, accountMode) =>
-										accountModeMutation.mutate({
-											appId: provider.appId,
-											accountMode,
-										})
-								: undefined
+						toolbar={
+							<SearchInput
+								containerClassName="w-full max-sm:min-h-11 lg:w-72 lg:shrink-0"
+								aria-label="Search accounts"
+								placeholder="Search accounts"
+								value={q}
+								onChange={(e) => onSearchChange({ q: e.target.value })}
+								trailing={
+									<span className="hidden whitespace-nowrap text-kumo-subtle type-tedix-label sm:inline">
+										{connectionInventoryCountLabel(
+											totalFiltered,
+											inventory.length,
+											Boolean(providersQuery.data?.hasMore),
+										)}
+									</span>
+								}
+							/>
 						}
-						onRename={(row) => {
-							if (!row.connectionInstanceId || !canManageRow(row)) return;
-							setAccountEditor({
-								providerId: row.provider.appId,
-								id: row.connectionInstanceId,
-								initialLabel: row.instanceLabel ?? "",
-							});
-						}}
-						onDisconnect={(row) => {
-							if (!canManageRow(row)) return;
-							setDisconnectTarget({
-								appId: row.provider.appId,
-								providerName: row.connectionInstanceId
-									? `${friendlyProviderName(row.provider)} · ${accountDisplayLabel(row)}`
-									: friendlyProviderName(row.provider),
-								tokenScope: row.scope,
-								connectionInstanceId: row.connectionInstanceId,
-							});
-						}}
-						onBind={(row, reference) => {
-							if (!row.connectionInstanceId || !canBindPersonalAccounts) return;
-							bindMutation.mutate({
-								appId: reference.appId,
-								providerId: row.provider.appId,
-								connectionInstanceId: row.connectionInstanceId,
-							});
-						}}
-						onSetAccessCheck={(row, checkEachPersonsAccess) => {
-							if (!row.connectionInstanceId || !canManageRow(row)) return;
-							accessCheckMutation.mutate({
-								id: row.connectionInstanceId,
-								checkEachPersonsAccess,
-							});
-						}}
-						isSettingAccessCheck={accessCheckMutation.isPending}
-						renderConsumerGrants={
-							scope === "organization"
-								? (row) => (
-										<div className="grid gap-4">
-											<ConnectionConsumerGrantsEditor
-												providerId={row.provider.appId}
-												connectionInstanceId={row.connectionInstanceId}
-												accountLabel={accountDisplayLabel(row)}
-												canManage={canManageConnections}
-											/>
-											<ConnectionResourceLimitsEditor
-												row={row}
-												canManage={canManageConnections}
-											/>
-										</div>
-									)
-								: (row) =>
-										row.scope === "user" ? (
-											<ConnectionConsumerGrantsEditor
-												scope="user"
-												providerId={row.provider.appId}
-												connectionInstanceId={row.connectionInstanceId}
-												accountLabel={accountDisplayLabel(row)}
-												canManage={canManagePersonalOauthConnections}
-											/>
-										) : null
+						isEmpty={totalFiltered === 0}
+						empty={
+							<ListEmpty
+								title="No accounts match your filters"
+								description="Try another search, or clear the filters to see every account."
+								action={
+									<Button
+										variant="outline"
+										onClick={() => onSearchChange({ q: "", status: "all" })}
+									>
+										Clear filters
+									</Button>
+								}
+							/>
 						}
-						serviceHealth={serviceHealthByApp}
-						onCheckService={handleCheckService}
-					/>
-				</ListLayout>
-			</ListState>
+					>
+						<AccountList
+							owner={scope}
+							groups={accountGroups}
+							visibleGroups={groupAccounts(filteredAccounts)}
+							checkedAt={providersQuery.data?.observedAt}
+							isChecking={providersQuery.isFetching === true}
+							onCheck={() => void providersQuery.refetch()}
+							canManage={canManageRow}
+							deniedReason={deniedReason}
+							canAdd={canAddAccount}
+							canBind={
+								canBindPersonalAccounts &&
+								(accountScope === "user" || canManageConnections)
+							}
+							isConnecting={connectingAppId !== null}
+							isDisconnecting={disconnectMutation.isPending}
+							isBinding={bindMutation.isPending}
+							isAccountModePending={accountModeMutation.isPending}
+							availableOpen={Boolean(q.trim()) || statusFilter !== "all"}
+							onConnect={(row) => {
+								if (!canManageRow(row)) return;
+								setReviewedProvider(row.provider);
+								setPendingConnect(row);
+							}}
+							onReconnect={(row) => {
+								if (!canManageRow(row)) return;
+								setReviewedProvider(row.provider);
+								setPendingConnect({ ...row, reconnect: true });
+							}}
+							onAdd={handleAddPersonalAccount}
+							onAccountModeChange={
+								scope === "organization" && canManageConnections
+									? (provider, accountMode) =>
+											accountModeMutation.mutate({
+												appId: provider.appId,
+												accountMode,
+											})
+									: undefined
+							}
+							onRename={(row) => {
+								if (!row.connectionInstanceId || !canManageRow(row)) return;
+								setAccountEditor({
+									providerId: row.provider.appId,
+									id: row.connectionInstanceId,
+									initialLabel: row.instanceLabel ?? "",
+								});
+							}}
+							onDisconnect={(row) => {
+								if (!canManageRow(row)) return;
+								setDisconnectTarget({
+									appId: row.provider.appId,
+									providerName: row.connectionInstanceId
+										? `${friendlyProviderName(row.provider)} · ${accountDisplayLabel(row)}`
+										: friendlyProviderName(row.provider),
+									tokenScope: row.scope,
+									connectionInstanceId: row.connectionInstanceId,
+								});
+							}}
+							onBind={(row, reference) => {
+								if (!row.connectionInstanceId || !canBindPersonalAccounts)
+									return;
+								bindMutation.mutate({
+									appId: reference.appId,
+									providerId: row.provider.appId,
+									connectionInstanceId: row.connectionInstanceId,
+								});
+							}}
+							onSetAccessCheck={(row, checkEachPersonsAccess) => {
+								if (!row.connectionInstanceId || !canManageRow(row)) return;
+								accessCheckMutation.mutate({
+									id: row.connectionInstanceId,
+									checkEachPersonsAccess,
+								});
+							}}
+							isSettingAccessCheck={accessCheckMutation.isPending}
+							renderConsumerGrants={
+								scope === "organization"
+									? (row) => (
+											<div className="grid gap-4">
+												<ConnectionConsumerGrantsEditor
+													providerId={row.provider.appId}
+													connectionInstanceId={row.connectionInstanceId}
+													accountLabel={accountDisplayLabel(row)}
+													canManage={canManageConnections}
+												/>
+												<ConnectionResourceLimitsEditor
+													row={row}
+													canManage={canManageConnections}
+												/>
+											</div>
+										)
+									: (row) =>
+											row.scope === "user" ? (
+												<ConnectionConsumerGrantsEditor
+													scope="user"
+													providerId={row.provider.appId}
+													connectionInstanceId={row.connectionInstanceId}
+													accountLabel={accountDisplayLabel(row)}
+													canManage={canManagePersonalOauthConnections}
+												/>
+											) : null
+							}
+							serviceHealth={serviceHealthByApp}
+							onCheckService={handleCheckService}
+						/>
+					</ListLayout>
+				</ListState>
 			)}
 
 			<Dialog

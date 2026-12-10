@@ -376,6 +376,10 @@ export const homeConversationsQueryKey = (
 export const connectionProvidersQueryOptions = () =>
 	osQuery.connections.listProviders.queryOptions({ input: {} });
 
+/** On-demand provider settings audit; a mutation because it calls upstream discovery. */
+export const providerAuditMutationOptions = () =>
+	osQuery.connections.auditProviderSettings.mutationOptions();
+
 /** A single gadget document, the twin of `outputDetailQueryOptions`. */
 export const canvasGadgetDetailQueryOptions = (
 	workspaceId: string,
