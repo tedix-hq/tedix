@@ -58,3 +58,22 @@ test("a Converse reply becomes one chat chunk with its usage", async () => {
 	);
 	expect(chunk.usage.prompt_tokens).toBe(12);
 });
+
+test.each([
+	[[" \n<think", "ing>first\nstep</thinking>\n\nnova ok"], "nova ok"],
+	[["<thinking>unfinished"], ""],
+	[
+		["  Here is a literal <thinking> tag."],
+		"  Here is a literal <thinking> tag.",
+	],
+] as const)(
+	"keeps only answer text in the Converse chat delta: %j",
+	async (parts, answer) => {
+		const { response } = chatStreamFromConverse(
+			{ output: { message: { content: parts.map((text) => ({ text })) } } },
+			"us.amazon.nova-micro-v1:0",
+		);
+		const [line] = (await response.text()).split("\n");
+		expect(JSON.parse(line!.slice(6)).choices[0].delta.content).toBe(answer);
+	},
+);

@@ -189,6 +189,12 @@ export function chatStreamFromConverse(
 	const reasoning = blocks
 		.map((block) => block.reasoningContent?.reasoningText?.text ?? "")
 		.join("");
+	// Some Converse models put their reasoning at the start of ordinary text.
+	// If the token limit cuts it short, none of that block is an answer.
+	const content = blocks
+		.map((block) => block.text ?? "")
+		.join("")
+		.replace(/^(?:\s*<thinking>[\s\S]*?(?:<\/thinking>|$))+\s*/, "");
 	const inputTokens = reply.usage?.inputTokens ?? 0;
 	const outputTokens = reply.usage?.outputTokens ?? 0;
 	const finish = toolCalls.length
@@ -204,7 +210,7 @@ export function chatStreamFromConverse(
 				index: 0,
 				delta: {
 					role: "assistant",
-					content: blocks.map((block) => block.text ?? "").join(""),
+					content,
 					...(reasoning ? { reasoning_content: reasoning } : {}),
 					...(toolCalls.length ? { tool_calls: toolCalls } : {}),
 				},
