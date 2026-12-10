@@ -703,26 +703,18 @@ export const HealthSummarySchema = z.object({
 	}),
 	protocolInventory: z.object({
 		modern2026: z.number(),
-		legacyStreamable: z.number(),
-		legacySse: z.number(),
 		unknown: z.number(),
 		freshWithin24h: z.object({
 			modern2026: z.number(),
-			legacyStreamable: z.number(),
-			legacySse: z.number(),
 			unknown: z.number(),
 		}),
 		staleOrUnscanned: z.number(),
 		enabled: z.object({
 			total: z.number(),
 			modern2026: z.number(),
-			legacyStreamable: z.number(),
-			legacySse: z.number(),
 			unknown: z.number(),
 			freshWithin24h: z.object({
 				modern2026: z.number(),
-				legacyStreamable: z.number(),
-				legacySse: z.number(),
 				unknown: z.number(),
 			}),
 			staleOrUnscanned: z.number(),
@@ -730,13 +722,9 @@ export const HealthSummarySchema = z.object({
 		tedixOwned: z.object({
 			total: z.number(),
 			modern2026: z.number(),
-			legacyStreamable: z.number(),
-			legacySse: z.number(),
 			unknown: z.number(),
 			freshWithin24h: z.object({
 				modern2026: z.number(),
-				legacyStreamable: z.number(),
-				legacySse: z.number(),
 				unknown: z.number(),
 			}),
 			staleOrUnscanned: z.number(),
@@ -750,12 +738,7 @@ export const HealthSummarySchema = z.object({
 						.describe(
 							"Null when the latest Tedix-owned endpoint scan did not negotiate a revision.",
 						),
-					protocolEra: z.enum([
-						"modern_2026",
-						"legacy_streamable_2025",
-						"legacy_sse_2024",
-						"unknown",
-					]),
+					protocolEra: z.enum(["modern_2026", "unknown"]),
 					healthStatus: z
 						.string()
 						.nullable()
@@ -772,101 +755,6 @@ export const HealthSummarySchema = z.object({
 			),
 			appsTruncated: z.boolean(),
 		}),
-		legacyApps: z.array(
-			z.object({
-				slug: z.string(),
-				protocolVersion: z
-					.string()
-					.nullable()
-					.describe(
-						"Null when the last external scan did not negotiate a revision.",
-					),
-				protocolEra: z.enum(["legacy_streamable_2025", "legacy_sse_2024"]),
-				healthStatus: z
-					.string()
-					.nullable()
-					.describe(
-						"Null for catalog rows that have not completed a health scan.",
-					),
-				protocolObservedAt: z
-					.string()
-					.nullable()
-					.describe(
-						"Null until a scan successfully negotiates a protocol revision with the endpoint.",
-					),
-			}),
-		),
-		legacyAppsTruncated: z.boolean(),
-	}),
-	compatibilityUsage: z.object({
-		status: z.enum(["available", "unconfigured", "unavailable"]),
-		from: z.string(),
-		to: z.string(),
-		sampled: z.literal(true),
-		uses: z
-			.object({
-				external: z.object({
-					modern2026: z.number(),
-					legacyStreamable: z.number(),
-					legacySse: z.number(),
-				}),
-				firstParty: z.object({
-					modern2026: z.number(),
-					legacyStreamable: z.number(),
-					legacySse: z.number(),
-				}),
-			})
-			.nullable()
-			.describe(
-				"Null when Analytics Engine querying is unconfigured or temporarily unavailable; never interpret null as zero use.",
-			),
-		callerClasses: z.array(
-			z.object({
-				callerClass: z.enum([
-					"os",
-					"tedi_runtime",
-					"human_client",
-					"api_client",
-					"external_agent",
-					"internal_service",
-					"unknown",
-					"pre_attribution",
-				]),
-				boundary: z.enum(["external", "first_party"]),
-				protocolEra: z.enum([
-					"modern_2026",
-					"legacy_streamable_2025",
-					"legacy_sse_2024",
-				]),
-				estimatedUses: z.number(),
-			}),
-		),
-		attributionCoverage: z
-			.object({
-				version: z.literal("caller_class_v1"),
-				attributedUses: z.number(),
-				unknownUses: z.number(),
-				preAttributionUses: z.number(),
-				attributedPercent: z.number(),
-			})
-			.nullable()
-			.describe(
-				"Null for legacy health snapshots produced before caller attribution coverage was recorded.",
-			),
-		legacyApps: z.array(
-			z.object({
-				slug: z.string(),
-				protocolEra: z.enum(["legacy_streamable_2025", "legacy_sse_2024"]),
-				estimatedUses: z.number(),
-				lastObservedAt: z
-					.string()
-					.nullable()
-					.describe(
-						"Null only when Analytics Engine returned a legacy aggregate without a valid maximum event timestamp.",
-					),
-			}),
-		),
-		legacyAppsTruncated: z.boolean(),
 	}),
 	scanBacklog: z
 		.object({

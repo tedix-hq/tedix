@@ -100,8 +100,7 @@ apps/api's calls to Tedix's own MCP surfaces use the same client pinned to
 must pass `resultType: "task"` and `tasks/*` answers through untouched (the OS
 widget proxy and the skill-runtime bridge) use `bindModernMcpRequest()`
 (`packages/mcp-shared/src/protocol.ts`), because the SDK client rewrites those
-results. `upstream_protocol` analytics rows record calls per era; a legacy
-branch is removable only when usage and inventory are both zero.
+results.
 
 ## Request Path
 
@@ -342,7 +341,7 @@ registered in `apps/tedi-runtime/src/mcp-mount.ts` (conversation tools,
 ## Telemetry
 
 - Inbound tool metrics go to Analytics Engine (`session_init`, `tool_call`,
-  `prompt_get`, `code_exec`, `resource_read`, `upstream_protocol`); Code Mode
+  `prompt_get`, `code_exec`, `resource_read`); Code Mode
   runs share an `executionId` between `code_exec` and inner `tool_call`s.
 - `tool_call`, `prompt_get`, and `code_exec` also write D1 `audit_events` via
   `emitMcpAuditEvent()`, including risk tier, blast radius, and denial reason.

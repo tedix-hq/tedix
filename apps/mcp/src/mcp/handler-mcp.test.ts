@@ -1,10 +1,6 @@
 import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { type ToolExecutionContext, ToolHandler } from "./handler";
-import {
-	classifyUpstreamProtocolCaller,
-	emitUpstreamProtocolMetric,
-} from "./handler-upstream-protocol";
 import { resetUpstreamEraCache } from "./upstream-mcp-client";
 import { preflightSecretEgress } from "./tool-execution";
 import type { AppTool, ServerContext } from "./server-context";
@@ -364,81 +360,6 @@ describe("ToolHandler MCP transport", () => {
 		expect(removed.status).toBe(409);
 		expect(ctx.env.API_SERVICE!.fetch).not.toHaveBeenCalled();
 	});
-	it("emits a bounded upstream protocol metric without endpoint data", () => {
-		const writeDataPoint = vi.fn();
-		emitUpstreamProtocolMetric(
-			{ ANALYTICS: { writeDataPoint } } as unknown as CloudflareEnv,
-			{
-				protocolEra: "legacy_sse_2024",
-				appSlug: "tenant-app",
-				toolName: "search",
-				boundary: "external",
-				callerClass: "external_agent",
-			},
-		);
-		expect(writeDataPoint).toHaveBeenCalledWith({
-			blobs: [
-				"upstream_protocol",
-				"legacy_sse_2024",
-				"tenant-app",
-				"search",
-				"external",
-				"external_agent",
-				"caller_class_v1",
-			],
-			doubles: [1],
-			indexes: ["tenant-app"],
-		});
-	});
-	it.each(["throw", "reject"])(
-		"keeps upstream calls successful when protocol metrics %s",
-		async (failure) => {
-			const ctx = mcpCtx({
-				transport: "mcp",
-				mcpServerUrl: "https://cto.tedi.tedix.dev/mcp",
-				mcpToolName: "code",
-				_aggregateTediId: "cto_tedi_1",
-				_aggregateTediOrgId: "org_1",
-			});
-			const writeDataPoint = vi.fn(() => {
-				if (failure === "reject")
-					return Promise.reject(
-						new Error("Analytics Engine write limit exceeded"),
-					);
-				throw new Error("Analytics Engine write limit exceeded");
-			});
-			ctx.env.ANALYTICS = {
-				writeDataPoint,
-			} as unknown as AnalyticsEngineDataset;
-			await expect(new ToolHandler().execute({}, ctx)).resolves.toMatchObject({
-				status: 200,
-				data: { ok: true },
-			});
-			expect(writeDataPoint).toHaveBeenCalled();
-		},
-	);
-
-	it("classifies callers without recording identity-bearing fields", () => {
-		expect(classifyUpstreamProtocolCaller(undefined)).toBe("unknown");
-		expect(classifyUpstreamProtocolCaller({ authType: "oauth" })).toBe(
-			"human_client",
-		);
-		expect(
-			classifyUpstreamProtocolCaller({ authType: "service", kernel: true }),
-		).toBe("os");
-		expect(
-			classifyUpstreamProtocolCaller({
-				authType: "tedi",
-				tediId: "private-tedi-id",
-			}),
-		).toBe("tedi_runtime");
-		expect(
-			classifyUpstreamProtocolCaller({
-				authType: "external_agent",
-				externalAgentPrincipalId: "private-principal-id",
-			}),
-		).toBe("external_agent");
-	});
 	it("uses internal tedi service-binding auth without per-tedi AIH credentials", async () => {
 		const ctx = mcpCtx({
 			transport: "mcp",
@@ -496,28 +417,6 @@ describe("ToolHandler MCP transport", () => {
 
 		expect(result).toMatchObject({ status: 502 });
 		expect(writeDataPoint).not.toHaveBeenCalled();
-	});
-
-	it("attributes successful compatibility use to the aggregate source app", async () => {
-		const ctx = mcpCtx({
-			transport: "mcp",
-			mcpServerUrl: "https://cto.tedi.tedix.dev/mcp",
-			mcpToolName: "code",
-			_sourceAppSlug: "cto-provider",
-			_aggregateTediId: "cto_tedi_1",
-			_aggregateTediOrgId: "org_1",
-		});
-		const writeDataPoint = vi.fn();
-		ctx.env.ANALYTICS = { writeDataPoint } as AnalyticsEngineDataset;
-
-		const result = await new ToolHandler().execute({}, ctx);
-
-		expect(result).toMatchObject({ status: 200 });
-		expect(writeDataPoint).toHaveBeenCalledWith(
-			expect.objectContaining({
-				blobs: expect.arrayContaining(["cto-provider"]),
-			}),
-		);
 	});
 
 	it("uses the Docs service binding and preserves external-agent attribution", async () => {

@@ -6,7 +6,6 @@ import {
 	buildMcpAnalyticsDataPoint,
 	buildMcpCodeModeAnalyticsDataPoint,
 	buildMcpDiscoveryCacheAnalyticsDataPoint,
-	buildMcpUpstreamProtocolDataPoint,
 	FACET_TURN_ANALYTICS_BLOB_ORDER,
 	FACET_TURN_ANALYTICS_DOUBLE_ORDER,
 	hashAnalyticsLabel,
@@ -46,30 +45,6 @@ describe("MCP Analytics Engine data point contract", () => {
 			indexes: ["org-1"],
 		});
 	});
-	it("builds a secret-free upstream protocol removal metric", () => {
-		expect(
-			buildMcpUpstreamProtocolDataPoint({
-				protocolEra: "legacy_streamable_2025",
-				appSlug: "tenant-app",
-				toolName: "search",
-				boundary: "external",
-				callerClass: "external_agent",
-			}),
-		).toEqual({
-			blobs: [
-				"upstream_protocol",
-				"legacy_streamable_2025",
-				"tenant-app",
-				"search",
-				"external",
-				"external_agent",
-				"caller_class_v1",
-			],
-			doubles: [1],
-			indexes: ["tenant-app"],
-		});
-	});
-
 	it("builds the inbound MCP blob, double, and index slots", () => {
 		const dataPoint = buildMcpAnalyticsDataPoint({
 			eventType: "tool_call",

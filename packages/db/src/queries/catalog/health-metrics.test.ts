@@ -268,48 +268,7 @@ describe("updateCatalogAppHealthMetrics", () => {
 });
 
 describe("getCatalogHealthSummary protocol inventory", () => {
-	it("bounds the legacy app sample while preserving the total", async () => {
-		const db = setup();
-		for (let index = 0; index < 26; index++) {
-			await db.insert(appCatalog).values({
-				id: `legacy-${index}`,
-				name: `Legacy ${index}`,
-				slug: `legacy-${String(index).padStart(2, "0")}`,
-				toolSource: "upstream_mcp",
-				connectorType: "MCP",
-				mcpEndpointNormalized: `https://legacy-${index}.example/mcp`,
-				protocolVersion: "2025-03-26",
-				healthStatus: "healthy",
-				lastSyncedAt: STAMP,
-				createdAt: STAMP,
-				updatedAt: STAMP,
-			});
-		}
-		await db.insert(appCatalog).values({
-			id: "disabled-legacy",
-			name: "Disabled Legacy",
-			slug: "00-disabled-legacy",
-			toolSource: "upstream_mcp",
-			connectorType: "MCP",
-			mcpEndpointNormalized: "https://disabled-legacy.example/mcp",
-			protocolVersion: "2025-03-26",
-			healthStatus: "healthy",
-			status: "DISABLED",
-			lastSyncedAt: STAMP,
-			createdAt: STAMP,
-			updatedAt: STAMP,
-		});
-
-		const inventory = (await getCatalogHealthSummary(db)).protocolInventory;
-		expect(inventory.legacyStreamable).toBe(27);
-		expect(inventory.legacyApps).toHaveLength(25);
-		expect(inventory.legacyApps).not.toContainEqual(
-			expect.objectContaining({ slug: "00-disabled-legacy" }),
-		);
-		expect(inventory.legacyAppsTruncated).toBe(true);
-	});
-
-	it("classifies persisted modern, legacy streamable, legacy SSE, and unknown servers", async () => {
+	it("counts only the 2026 revision as modern and everything else as unknown", async () => {
 		const db = setup();
 		const freshCheckedAt = new Date().toISOString();
 		const rows = [
@@ -402,42 +361,21 @@ describe("getCatalogHealthSummary protocol inventory", () => {
 		const summary = await getCatalogHealthSummary(db);
 		expect(summary.protocolInventory).toEqual({
 			modern2026: 2,
-			legacyStreamable: 1,
-			legacySse: 1,
-			unknown: 1,
-			freshWithin24h: {
-				modern2026: 2,
-				legacyStreamable: 1,
-				legacySse: 0,
-				unknown: 0,
-			},
+			unknown: 3,
+			freshWithin24h: { modern2026: 2, unknown: 1 },
 			staleOrUnscanned: 2,
 			enabled: {
 				total: 4,
 				modern2026: 1,
-				legacyStreamable: 1,
-				legacySse: 1,
-				unknown: 1,
-				freshWithin24h: {
-					modern2026: 1,
-					legacyStreamable: 1,
-					legacySse: 0,
-					unknown: 0,
-				},
+				unknown: 3,
+				freshWithin24h: { modern2026: 1, unknown: 1 },
 				staleOrUnscanned: 2,
 			},
 			tedixOwned: {
 				total: 1,
 				modern2026: 1,
-				legacyStreamable: 0,
-				legacySse: 0,
 				unknown: 0,
-				freshWithin24h: {
-					modern2026: 1,
-					legacyStreamable: 0,
-					legacySse: 0,
-					unknown: 0,
-				},
+				freshWithin24h: { modern2026: 1, unknown: 0 },
 				staleOrUnscanned: 0,
 				apps: [
 					{
@@ -451,23 +389,6 @@ describe("getCatalogHealthSummary protocol inventory", () => {
 				],
 				appsTruncated: false,
 			},
-			legacyApps: [
-				{
-					slug: "legacy-streamable",
-					protocolVersion: "2025-03-26",
-					protocolEra: "legacy_streamable_2025",
-					healthStatus: "degraded",
-					protocolObservedAt: freshCheckedAt,
-				},
-				{
-					slug: "legacy-sse",
-					protocolVersion: "2024-11-05",
-					protocolEra: "legacy_sse_2024",
-					healthStatus: "healthy",
-					protocolObservedAt: "2026-08-22T12:00:00.000Z",
-				},
-			],
-			legacyAppsTruncated: false,
 		});
 	});
 });

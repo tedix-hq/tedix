@@ -37,10 +37,6 @@ import {
 } from "./caller-identity";
 import { getByPath, redactByPath } from "./handlers/path-utils";
 import {
-	classifyUpstreamProtocolCaller,
-	emitUpstreamProtocolMetric,
-} from "./handler-upstream-protocol";
-import {
 	getTedixManagedTediHost,
 	isTedixManagedMcpUrl,
 	resolveManagedMcpAuthHeaders,
@@ -1104,21 +1100,6 @@ export async function executeMcpTransport(
 						? "mcp_error"
 						: "mcp_result",
 			);
-
-		// This is compatibility-removal evidence, so record only calls whose
-		// transport and JSON-RPC layers both succeeded. Negotiation probes and
-		// upstream tool errors must not look like active successful consumers.
-		const sourceAppSlug = readToolConfigExtension(ctx.config, "_sourceAppSlug");
-		emitUpstreamProtocolMetric(ctx.env, {
-			protocolEra: upstreamProtocol,
-			appSlug: typeof sourceAppSlug === "string" ? sourceAppSlug : ctx.app.slug,
-			toolName: mcpToolName,
-			boundary:
-				usesInternalTediServiceBinding || managedMcpUrl
-					? "first_party"
-					: "external",
-			callerClass: classifyUpstreamProtocolCaller(ctx.callerIdentity),
-		});
 
 		// An input_required result the edge could not fulfil agent-in-the-loop
 		// (e.g. a sampling request that needs a model, or a booleans-only

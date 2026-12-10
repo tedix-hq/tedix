@@ -412,7 +412,6 @@ export interface CatalogScanBacklogSummary {
 	unhealthyZeroToolCandidates: number;
 }
 
-const LEGACY_PROTOCOL_SAMPLE_LIMIT = 25;
 const TEDIX_OWNED_PROTOCOL_SAMPLE_LIMIT = 25;
 
 function isTedixOwnedMcpEndpoint(endpoint: string | null): endpoint is string {
@@ -580,65 +579,32 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 	qualityScorecard: CatalogQualityScorecard;
 	protocolInventory: {
 		modern2026: number;
-		legacyStreamable: number;
-		legacySse: number;
 		unknown: number;
-		freshWithin24h: {
-			modern2026: number;
-			legacyStreamable: number;
-			legacySse: number;
-			unknown: number;
-		};
+		freshWithin24h: { modern2026: number; unknown: number };
 		staleOrUnscanned: number;
 		enabled: {
 			total: number;
 			modern2026: number;
-			legacyStreamable: number;
-			legacySse: number;
 			unknown: number;
-			freshWithin24h: {
-				modern2026: number;
-				legacyStreamable: number;
-				legacySse: number;
-				unknown: number;
-			};
+			freshWithin24h: { modern2026: number; unknown: number };
 			staleOrUnscanned: number;
 		};
 		tedixOwned: {
 			total: number;
 			modern2026: number;
-			legacyStreamable: number;
-			legacySse: number;
 			unknown: number;
-			freshWithin24h: {
-				modern2026: number;
-				legacyStreamable: number;
-				legacySse: number;
-				unknown: number;
-			};
+			freshWithin24h: { modern2026: number; unknown: number };
 			staleOrUnscanned: number;
 			apps: Array<{
 				slug: string;
 				endpoint: string;
 				protocolVersion: string | null;
-				protocolEra:
-					| "modern_2026"
-					| "legacy_streamable_2025"
-					| "legacy_sse_2024"
-					| "unknown";
+				protocolEra: "modern_2026" | "unknown";
 				healthStatus: string | null;
 				protocolObservedAt: string | null;
 			}>;
 			appsTruncated: boolean;
 		};
-		legacyApps: Array<{
-			slug: string;
-			protocolVersion: string | null;
-			protocolEra: "legacy_streamable_2025" | "legacy_sse_2024";
-			healthStatus: string | null;
-			protocolObservedAt: string | null;
-		}>;
-		legacyAppsTruncated: boolean;
 	};
 	scanBacklog: CatalogScanBacklogSummary;
 }> {
@@ -675,46 +641,21 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 			.where(sql`${appCatalog.mcpEndpointNormalized} IS NOT NULL`),
 		getCatalogScanBacklogSummary(db),
 	]);
-	const legacyApps: Array<{
-		slug: string;
-		protocolVersion: string | null;
-		protocolEra: "legacy_streamable_2025" | "legacy_sse_2024";
-		healthStatus: string | null;
-		protocolObservedAt: string | null;
-	}> = [];
 	const protocolInventory = {
 		modern2026: 0,
-		legacyStreamable: 0,
-		legacySse: 0,
 		unknown: 0,
-		freshWithin24h: {
-			modern2026: 0,
-			legacyStreamable: 0,
-			legacySse: 0,
-			unknown: 0,
-		},
+		freshWithin24h: { modern2026: 0, unknown: 0 },
 		tedixOwned: {
 			total: 0,
 			modern2026: 0,
-			legacyStreamable: 0,
-			legacySse: 0,
 			unknown: 0,
-			freshWithin24h: {
-				modern2026: 0,
-				legacyStreamable: 0,
-				legacySse: 0,
-				unknown: 0,
-			},
+			freshWithin24h: { modern2026: 0, unknown: 0 },
 			staleOrUnscanned: 0,
 			apps: [] as Array<{
 				slug: string;
 				endpoint: string;
 				protocolVersion: string | null;
-				protocolEra:
-					| "modern_2026"
-					| "legacy_streamable_2025"
-					| "legacy_sse_2024"
-					| "unknown";
+				protocolEra: "modern_2026" | "unknown";
 				healthStatus: string | null;
 				protocolObservedAt: string | null;
 			}>,
@@ -724,59 +665,20 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 		enabled: {
 			total: 0,
 			modern2026: 0,
-			legacyStreamable: 0,
-			legacySse: 0,
 			unknown: 0,
-			freshWithin24h: {
-				modern2026: 0,
-				legacyStreamable: 0,
-				legacySse: 0,
-				unknown: 0,
-			},
+			freshWithin24h: { modern2026: 0, unknown: 0 },
 			staleOrUnscanned: 0,
 		},
-		legacyApps,
-		legacyAppsTruncated: false,
 	};
 	const freshCutoff = Date.now() - 24 * 60 * 60 * 1000;
 	for (const row of protocolRows) {
-		const transportUsed = row.healthData?.transportUsed;
-		let protocolEra:
-			| "modern2026"
-			| "legacyStreamable"
-			| "legacySse"
-			| "unknown";
-		if (transportUsed === "sse") {
-			protocolEra = "legacySse";
-			protocolInventory.legacySse++;
-			if (row.status === "ENABLED" && row.slug) {
-				legacyApps.push({
-					slug: row.slug,
-					protocolVersion: row.protocolVersion,
-					protocolEra: "legacy_sse_2024",
-					healthStatus: row.healthStatus,
-					protocolObservedAt: row.mcpMetadata?.protocolObservedAt ?? null,
-				});
-			}
-		} else if (row.protocolVersion === "2026-07-28") {
-			protocolEra = "modern2026";
-			protocolInventory.modern2026++;
-		} else if (row.protocolVersion) {
-			protocolEra = "legacyStreamable";
-			protocolInventory.legacyStreamable++;
-			if (row.status === "ENABLED" && row.slug) {
-				legacyApps.push({
-					slug: row.slug,
-					protocolVersion: row.protocolVersion,
-					protocolEra: "legacy_streamable_2025",
-					healthStatus: row.healthStatus,
-					protocolObservedAt: row.mcpMetadata?.protocolObservedAt ?? null,
-				});
-			}
-		} else {
-			protocolEra = "unknown";
-			protocolInventory.unknown++;
-		}
+		// Anything not confirmed as the 2026-07-28 revision counts as unknown.
+		const protocolEra =
+			row.healthData?.transportUsed !== "sse" &&
+			row.protocolVersion === "2026-07-28"
+				? "modern2026"
+				: "unknown";
+		protocolInventory[protocolEra]++;
 		const protocolObservedAt = row.mcpMetadata?.protocolObservedAt;
 		if (protocolObservedAt && Date.parse(protocolObservedAt) >= freshCutoff) {
 			protocolInventory.freshWithin24h[protocolEra]++;
@@ -808,34 +710,12 @@ export async function getCatalogHealthSummary(db: Database): Promise<{
 				slug: row.slug,
 				endpoint: row.mcpEndpointNormalized,
 				protocolVersion: row.protocolVersion,
-				protocolEra:
-					protocolEra === "modern2026"
-						? "modern_2026"
-						: protocolEra === "legacyStreamable"
-							? "legacy_streamable_2025"
-							: protocolEra === "legacySse"
-								? "legacy_sse_2024"
-								: "unknown",
+				protocolEra: protocolEra === "modern2026" ? "modern_2026" : "unknown",
 				healthStatus: row.healthStatus,
 				protocolObservedAt: protocolObservedAt ?? null,
 			});
 		}
 	}
-	legacyApps.sort((a, b) => {
-		const aCheckedAt = a.protocolObservedAt
-			? Date.parse(a.protocolObservedAt)
-			: 0;
-		const bCheckedAt = b.protocolObservedAt
-			? Date.parse(b.protocolObservedAt)
-			: 0;
-		return bCheckedAt - aCheckedAt || a.slug.localeCompare(b.slug);
-	});
-	protocolInventory.legacyAppsTruncated =
-		legacyApps.length > LEGACY_PROTOCOL_SAMPLE_LIMIT;
-	protocolInventory.legacyApps = legacyApps.slice(
-		0,
-		LEGACY_PROTOCOL_SAMPLE_LIMIT,
-	);
 	protocolInventory.tedixOwned.apps.sort((a, b) => {
 		const aCheckedAt = a.protocolObservedAt
 			? Date.parse(a.protocolObservedAt)

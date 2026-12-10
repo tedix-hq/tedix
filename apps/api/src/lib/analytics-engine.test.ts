@@ -13,10 +13,7 @@ import {
 	getAppToolBreakdownFromAE,
 	getUserToolCallMetrics,
 } from "./analytics-engine";
-import {
-	getExternalAgentValidationSloFromAE,
-	getUpstreamProtocolUsageFromAE,
-} from "./analytics-engine-protocol";
+import { getExternalAgentValidationSloFromAE } from "./analytics-engine-protocol";
 import { queryCodemodeAnalyticsSummary } from "./analytics-engine-codemode";
 
 import { queryAE } from "./analytics-engine-query";
@@ -200,109 +197,6 @@ afterEach(() => {
 	// Individual tests restore fetch explicitly. This keeps a failed test from
 	// leaking a mock into the next one.
 	globalThis.fetch = realFetch;
-});
-
-test("upstream protocol usage is sampling-adjusted, bounded, and content-free", async () => {
-	const legacyRows = Array.from({ length: 26 }, (_, index) => ({
-		appSlug: `legacy-${index.toString().padStart(2, "0")}`,
-		protocolEra: "legacy_streamable_2025",
-		estimatedUses: 26 - index,
-		lastObservedAt: "2026-09-01 23:58:30",
-	}));
-	const mock = mockAEFetch([
-		{
-			data: [
-				{
-					protocolEra: "modern_2026",
-					boundary: "first_party",
-					estimatedUses: 8,
-				},
-				{
-					protocolEra: "legacy_streamable_2025",
-					boundary: "external",
-					estimatedUses: 3.6,
-				},
-			],
-		},
-		{ data: legacyRows },
-		{
-			data: [
-				{
-					callerClass: "tedi_runtime",
-					boundary: "first_party",
-					protocolEra: "modern_2026",
-					estimatedUses: 7.6,
-				},
-				{
-					callerClass: "pre_attribution",
-					boundary: "external",
-					protocolEra: "legacy_streamable_2025",
-					estimatedUses: 3.6,
-				},
-				{
-					callerClass: "unknown",
-					boundary: "external",
-					protocolEra: "modern_2026",
-					estimatedUses: 1,
-				},
-			],
-		},
-	]);
-	try {
-		const result = await getUpstreamProtocolUsageFromAE(
-			env,
-			"2026-08-03T00:00:00.000Z",
-			"2026-09-02T00:00:00.000Z",
-		);
-		expect(result.uses.first_party.modern_2026).toBe(8);
-		expect(result.uses.external.legacy_streamable_2025).toBe(4);
-		expect(result.uses.external.legacy_sse_2024).toBe(0);
-		expect(result.callerClasses).toEqual([
-			{
-				callerClass: "tedi_runtime",
-				boundary: "first_party",
-				protocolEra: "modern_2026",
-				estimatedUses: 8,
-			},
-			{
-				callerClass: "pre_attribution",
-				boundary: "external",
-				protocolEra: "legacy_streamable_2025",
-				estimatedUses: 4,
-			},
-			{
-				callerClass: "unknown",
-				boundary: "external",
-				protocolEra: "modern_2026",
-				estimatedUses: 1,
-			},
-		]);
-		expect(result.attributionCoverage).toEqual({
-			version: "caller_class_v1",
-			attributedUses: 8,
-			unknownUses: 1,
-			preAttributionUses: 4,
-			attributedPercent: 61.54,
-		});
-		expect(result.legacyApps).toHaveLength(25);
-		expect(result.legacyAppsTruncated).toBe(true);
-		expect(result.legacyApps[0]?.lastObservedAt).toBe(
-			"2026-09-01T23:58:30.000Z",
-		);
-		expect(mock.queries).toHaveLength(3);
-		expect(mock.queries[0]).toContain("SUM(_sample_interval)");
-		expect(mock.queries[0]).toContain("blob1 = 'upstream_protocol'");
-		expect(mock.queries[1]).toContain("blob5 = 'external'");
-		expect(mock.queries[1]).toContain("LIMIT 26");
-		expect(mock.queries[2]).toContain("empty(blob7)");
-		expect(mock.queries[2]).toContain("empty(blob6)");
-		expect(mock.queries[2]).toContain("'pre_attribution'");
-		expect(mock.queries.join("\n")).not.toMatch(
-			/credential|argument|input|output/i,
-		);
-	} finally {
-		mock.restore();
-	}
 });
 
 describe("analytics-engine Code Mode app correlation", () => {

@@ -59,7 +59,6 @@ import {
 	isSupportedCatalogR2Path,
 	loadCatalogMaintenancePolicy,
 } from "../../../lib/catalog-sync-source";
-import { getUpstreamProtocolUsageFromAE } from "../../../lib/analytics-engine-protocol";
 import { hasAEConfig } from "../../../lib/analytics-engine-query";
 
 /** Installability states the catalog list hides behind a runnable sibling. */
@@ -573,61 +572,7 @@ export const getStatsCatalog = fleetCatalogOs.getStats
 export const getHealthSummaryCatalog = fleetCatalogOs.getHealthSummary
 	.use(AUTHZ.appsRead)
 	.handler(async ({ context }) => {
-		const { db, env } = context;
-		const to = new Date();
-		const from = new Date(to.getTime() - 30 * 24 * 60 * 60 * 1000);
-		const [health, usage] = await Promise.all([
-			getCatalogHealthSummary(db),
-			hasAEConfig(env)
-				? getUpstreamProtocolUsageFromAE(
-						env,
-						from.toISOString(),
-						to.toISOString(),
-					).catch((error) => {
-						console.error("[Catalog Health] Compatibility usage unavailable", {
-							exception: safeExceptionTopology(error),
-						});
-						return null;
-					})
-				: null,
-		]);
-		const compatibilityUsage = usage
-			? {
-					status: "available" as const,
-					from: usage.from,
-					to: usage.to,
-					sampled: usage.sampled,
-					uses: {
-						external: {
-							modern2026: usage.uses.external.modern_2026,
-							legacyStreamable: usage.uses.external.legacy_streamable_2025,
-							legacySse: usage.uses.external.legacy_sse_2024,
-						},
-						firstParty: {
-							modern2026: usage.uses.first_party.modern_2026,
-							legacyStreamable: usage.uses.first_party.legacy_streamable_2025,
-							legacySse: usage.uses.first_party.legacy_sse_2024,
-						},
-					},
-					callerClasses: usage.callerClasses,
-					attributionCoverage: usage.attributionCoverage,
-					legacyApps: usage.legacyApps,
-					legacyAppsTruncated: usage.legacyAppsTruncated,
-				}
-			: {
-					status: hasAEConfig(env)
-						? ("unavailable" as const)
-						: ("unconfigured" as const),
-					from: from.toISOString(),
-					to: to.toISOString(),
-					sampled: true as const,
-					uses: null,
-					callerClasses: [],
-					attributionCoverage: null,
-					legacyApps: [],
-					legacyAppsTruncated: false,
-				};
-		return { ...health, compatibilityUsage };
+		return getCatalogHealthSummary(context.db);
 	});
 
 /**

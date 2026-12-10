@@ -283,42 +283,6 @@ export function buildMcpAggregateCacheDataPoint(
 	};
 }
 
-// External MCP compatibility usage. This intentionally has its own compact
-// layout: it is a removal metric, not an inbound request event, and must never
-// contain the upstream URL, credentials, or arguments.
-export interface McpUpstreamProtocolDataPointEvent {
-	protocolEra: "modern_2026" | "legacy_streamable_2025" | "legacy_sse_2024";
-	appSlug?: string;
-	toolName?: string;
-	boundary: "external" | "first_party";
-	callerClass:
-		| "os"
-		| "tedi_runtime"
-		| "human_client"
-		| "api_client"
-		| "external_agent"
-		| "internal_service"
-		| "unknown";
-}
-
-export function buildMcpUpstreamProtocolDataPoint(
-	event: McpUpstreamProtocolDataPointEvent,
-): { blobs: string[]; doubles: number[]; indexes: string[] } {
-	return {
-		blobs: [
-			"upstream_protocol",
-			event.protocolEra,
-			event.appSlug || "",
-			event.toolName || "",
-			event.boundary,
-			event.callerClass,
-			"caller_class_v1",
-		],
-		doubles: [1],
-		indexes: [event.appSlug || "unknown"],
-	};
-}
-
 // ── Facet fleet observability ─────────────────────────────────────────────
 //
 // Console `[conversation-facet]`/`[judge-facet]`/`[dangling-turn]` lines are
