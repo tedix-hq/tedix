@@ -547,6 +547,16 @@ machine, tool and the command or path it carried. `tedix machines call <call-id>
 [--json]` prints one call with its result and error. Listing needs an owner or
 admin login; reading a call is limited to the one who queued it or an admin.
 
+## Rules
+
+`tedix rules list [--limit <n>] [--offset <n>] [--json]` lists the team rules and
+your own personal rules with their state (active, pending, retired or rejected),
+origin (written or mined), scope, revision and the start of the text; a full page
+prints the `--offset` that continues it. `tedix rules get <rule-id> [--json]`
+prints one rule with its reason, source and earlier revisions. Both are read-only,
+need the `mcp:memory` scope, and personal rules are visible only to their owner.
+Approving a pending rule stays with people in Tedix OS.
+
 ## Native Work commands
 
 `tedix work` resolves typed operations through the authenticated gateway's native

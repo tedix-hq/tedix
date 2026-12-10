@@ -1,6 +1,7 @@
 import { attentionUsage } from "./attention";
 import { machinesUsage } from "./machines";
 import { membersUsage } from "./members";
+import { rulesUsage } from "./rules";
 import { providerEventsUsage } from "./provider-events";
 import { decideUsage } from "./decide";
 import { COMMANDS, interactiveSlashCommands } from "./commands";
@@ -129,6 +130,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: membersUsage,
+	},
+	{
+		name: "rules",
+		argHint: "<list|get>",
+		surface: "gateway-direct",
+		summary: "List and read team rules and your personal rules",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: rulesUsage,
 	},
 	{
 		name: "feed",
