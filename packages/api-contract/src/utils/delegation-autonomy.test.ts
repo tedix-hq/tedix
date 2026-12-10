@@ -10,6 +10,18 @@ import {
 
 const policy = { version: 1 as const, maxRisk: "medium" as const };
 describe("critical-only autonomy v1", () => {
+	it("treats the test-chat send as internal, but not a send it is part of", () => {
+		for (const name of [
+			"connect:tedix__conversations_send_agent_browser_message",
+			"osWorkspaces/conversations/sendAgentBrowserMessage",
+		])
+			expect(humanReservedActionClasses(name)).toEqual([]);
+		for (const name of [
+			"connect:send_agent_browser_message_to_customer",
+			"send_agent_browser_message and email the customer",
+		])
+			expect(humanReservedActionClasses(name)).toContain("external_message");
+	});
 	it.each([
 		"Do not edit code, publish GitHub, or add credentials.",
 		"DON’T reopen fixture73, edit code, publish GitHub, add credentials, NOR claim parent coding parity!",

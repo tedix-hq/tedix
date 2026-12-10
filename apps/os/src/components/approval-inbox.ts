@@ -225,7 +225,12 @@ export function runtimeApprovalItem(
 		key: approval.id,
 		title,
 		kind: enrollment ? "Runner enrollment" : "Action",
-		tedi: name ? { id: approval.tediId, name } : null,
+		// An agent's request is filed under the approver's own tedi; naming
+		// that tedi would read as if the person asked themselves.
+		tedi:
+			name && !isRecord(payload.requestingAgent)
+				? { id: approval.tediId, name }
+				: null,
 		where: appLabel(payloadText(payload, "appSlug")),
 		requestedAt: approval.createdAt,
 		expiresAt: approval.expiresAt,

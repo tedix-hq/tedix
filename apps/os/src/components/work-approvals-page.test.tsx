@@ -344,6 +344,25 @@ describe("expiryLabel", () => {
 	});
 });
 
+describe("runtimeApprovalItem", () => {
+	it("does not name the approver's own tedi as the asker of an agent's request", () => {
+		const request = runtimeRequest(3, 4);
+		const tediNames = { [request.tediId]: "Aaron" };
+		const asItem = (payload: Record<string, unknown>) =>
+			runtimeApprovalItem(
+				{ ...request, payload } as Parameters<typeof runtimeApprovalItem>[0],
+				tediNames,
+			);
+		expect(asItem({ kind: "mcp_tool_call" }).tedi?.name).toBe("Aaron");
+		expect(
+			asItem({
+				kind: "mcp_tool_call",
+				requestingAgent: { principalId: "fictional-runner" },
+			}).tedi,
+		).toBeNull();
+	});
+});
+
 describe("approvalOutcome", () => {
 	it("says what happened and what happens next", () => {
 		const item = runtimeApprovalItem(
