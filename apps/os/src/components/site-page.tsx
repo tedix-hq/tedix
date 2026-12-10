@@ -32,6 +32,10 @@ import { Text } from "@/components/kumo/text";
 import { toast } from "@/components/kumo/toast";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { TypedConfirmDialog } from "@/components/typed-confirm-dialog";
+import {
+	DocsChangeReview,
+	REVIEWABLE_DOCS_CHANGE_STATUSES,
+} from "@/components/docs-change-review";
 import { CmsDomainManager } from "@/components/site-domain";
 import { storeDeprovisionReceipt } from "@/components/site-delete-status";
 import { osApi, osSiteDeprovisionApi } from "@/lib/api";
@@ -93,7 +97,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 	const docs = useQuery({
 		...docsSiteWorkspaceQueryOptions(siteId),
 		enabled: site?.type === "docs",
-		refetchInterval: publishingBuildId ? 2_000 : false,
+		refetchInterval: (query) =>
+			publishingBuildId ||
+			query.state.data?.changes.some((change) => change.status === "validating")
+				? 2_000
+				: false,
 	});
 	const plan = useQuery({
 		...siteDeprovisionPlanQueryOptions(siteId),
@@ -209,6 +217,9 @@ export function SitePage({ siteId }: { siteId: string }) {
 				)}
 			</Page>
 		);
+	const proposals = (docs.data?.changes ?? []).filter((change) =>
+		REVIEWABLE_DOCS_CHANGE_STATUSES.includes(change.status),
+	);
 	const points = history.data?.recoveryPoints ?? [];
 	const changes = [...points].sort((a, b) =>
 		(b.createdAt ?? "").localeCompare(a.createdAt ?? ""),
@@ -290,6 +301,11 @@ export function SitePage({ siteId }: { siteId: string }) {
 			<Tabs defaultValue="overview">
 				<TabsList variant="line" aria-label="Site">
 					<TabsTrigger value="overview">Overview</TabsTrigger>
+					{site.type === "docs" ? (
+						<TabsTrigger value="proposals">
+							Proposed changes{proposals.length ? ` (${proposals.length})` : ""}
+						</TabsTrigger>
+					) : null}
 					<TabsTrigger value="versions">Versions</TabsTrigger>
 					<TabsTrigger value="domain">Domain</TabsTrigger>
 					{site.type === "cms" ? (
@@ -354,6 +370,30 @@ export function SitePage({ siteId }: { siteId: string }) {
 						) : null}
 					</PageSection>
 				</TabsContent>
+				{site.type === "docs" ? (
+					<TabsContent value="proposals">
+						<PageSection>
+							<SectionTitle>Proposed changes</SectionTitle>
+							{docs.isPending ? <ListSkeleton /> : null}
+							{docs.isError ? (
+								<LoadError
+									title="Proposed changes are unavailable"
+									error={docs.error}
+									retrying={docs.isFetching}
+									onRetry={() => void docs.refetch()}
+								/>
+							) : null}
+							{docs.data ? (
+								<DocsChangeReview
+									siteId={siteId}
+									changes={proposals}
+									canBuild={canManage}
+									canCommit={canManage}
+								/>
+							) : null}
+						</PageSection>
+					</TabsContent>
+				) : null}
 				<TabsContent value="versions">
 					<PageSection>
 						<SectionTitle>Versions</SectionTitle>

@@ -223,6 +223,7 @@ vi.mock("@/lib/os-query-options", () => ({
 		},
 	},
 	docsSiteWorkspaceQueryOptions: () => ({ testKind: "docs" }),
+	docsChangeDiffQueryOptions: () => ({ testKind: "docs-diff" }),
 	siteDeprovisionPlanQueryOptions: () => ({ testKind: "deprovision" }),
 	siteDeprovisionStatusQueryOptions: () => ({ testKind: "deprovision-status" }),
 	siteRecoveryManifestQueryOptions: () => ({ testKind: "recovery" }),
@@ -422,6 +423,43 @@ describe("Website actions", () => {
 		act(() => button(host, "Versions").click());
 		expect(host.textContent).toContain("Unpublished version");
 		expect(host.textContent).not.toContain(buildId);
+	});
+	it("lists proposed docs changes on a Proposed changes tab for docs sites only", () => {
+		readStates.siteType = "docs";
+		readStates.docs = {
+			isError: false,
+			isPending: false,
+			isSuccess: true,
+			isFetching: false,
+			refetch: vi.fn(),
+			data: {
+				site: { activeBuildId: null },
+				releases: [],
+				builds: [],
+				changes: [
+					{
+						id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+						status: "proposed",
+						message: "Clarify setup",
+						path: "docs/start.md",
+						createdAt: "2026-12-10T10:00:00Z",
+					},
+					{ id: "dddddddd", status: "committed", message: "Old edit" },
+				],
+			},
+		};
+		const host = siteTab("Proposed changes (1)");
+		expect(host.textContent).toContain("Clarify setup");
+		expect(host.textContent).not.toContain("Old edit");
+		readStates.siteType = "cms";
+		readStates.docs = undefined;
+		expect(
+			[
+				...renderPage(<SitePage siteId={siteId} />).querySelectorAll(
+					'[role="tab"]',
+				),
+			].map((tab) => tab.textContent),
+		).not.toContain("Proposed changes");
 	});
 	it("explains an in-flight domain provisioning attempt and offers retry", () => {
 		domainClaim.current = {

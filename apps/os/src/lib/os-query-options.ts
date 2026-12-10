@@ -2252,6 +2252,9 @@ export const siteDeprovisionStatusQueryOptions = (siteId: string) =>
 export const docsSiteWorkspaceQueryOptions = (siteId: string) =>
 	osQuery.docs.getWorkspace.queryOptions({ input: { siteId } });
 
+export const docsChangeDiffQueryOptions = (changeId: string) =>
+	osQuery.docs.getDiff.queryOptions({ input: { changeId } });
+
 export const sitesReconciliationQueryOptions = () =>
 	osQuery.sites.getReconciliation.queryOptions({ input: {} });
 
