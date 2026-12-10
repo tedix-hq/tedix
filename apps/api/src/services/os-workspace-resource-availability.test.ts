@@ -221,33 +221,36 @@ describe("resolveWorkspaceResourceAvailability", () => {
 		expect(checked).toBe(false);
 	});
 
-	it("treats Tedix's own objects as available without a connection check", async () => {
-		let checked = false;
-		const result = await resolveWorkspaceResourceAvailability(
-			context,
-			{ ...resource, providerId: "tedix", requiredScopes: [] },
-			{
-				...baseDependencies,
-				resolveToken: async () => {
-					checked = true;
-					return null;
+	it.each(["tedix", "web"])(
+		"treats tenant %s resources as available without a connection check",
+		async (providerId) => {
+			let checked = false;
+			const result = await resolveWorkspaceResourceAvailability(
+				context,
+				{ ...resource, providerId, requiredScopes: [] },
+				{
+					...baseDependencies,
+					resolveToken: async () => {
+						checked = true;
+						return null;
+					},
 				},
-			},
-		);
-		expect(result).toEqual({
-			status: "available",
-			reason: null,
-			checkedAt: NOW.toISOString(),
-		});
-		expect(checked).toBe(false);
+			);
+			expect(result).toEqual({
+				status: "available",
+				reason: null,
+				checkedAt: NOW.toISOString(),
+			});
+			expect(checked).toBe(false);
 
-		const removed = await resolveWorkspaceResourceAvailability(
-			context,
-			{ ...resource, providerId: "tedix", status: "removed" },
-			baseDependencies,
-		);
-		expect(removed.status).toBe("not_executable");
-	});
+			const removed = await resolveWorkspaceResourceAvailability(
+				context,
+				{ ...resource, providerId, status: "removed" },
+				baseDependencies,
+			);
+			expect(removed.status).toBe("not_executable");
+		},
+	);
 });
 
 describe("resolveWorkspaceResourceAvailabilities", () => {

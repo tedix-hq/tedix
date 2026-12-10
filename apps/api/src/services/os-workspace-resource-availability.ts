@@ -92,11 +92,10 @@ export async function resolveWorkspaceResourceAvailability(
 			checkedAt,
 		);
 	}
-	// Tedix's own objects (outputs, files, projects, links) live inside the
-	// organization and have no provider connection to check.
+	// Tedix resources and plain web links require no provider connection.
 	if (
-		resource.providerId === "tedix" &&
-		resource.connectionScope === "tenant"
+		resource.connectionScope === "tenant" &&
+		(resource.providerId === "tedix" || resource.providerId === "web")
 	) {
 		return { status: "available", reason: null, checkedAt };
 	}
