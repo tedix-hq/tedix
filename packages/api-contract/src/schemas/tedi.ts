@@ -331,6 +331,13 @@ export const TediSchema = z
 		quietHours: QuietHoursSchema.nullable().optional(),
 		channels: ChannelsConfigSchema.nullable().optional(),
 		repoConfig: RepoConfigSchema.nullable().optional(),
+		policyPackId: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				"Immutable policy pack revision this tedi is pinned to; null when no policy pack is bound.",
+			),
 		runtimeOverrides: z
 			.record(z.string(), JsonValueSchema)
 			.nullable()

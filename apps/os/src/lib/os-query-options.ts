@@ -1581,6 +1581,18 @@ export const earnedDelegationProfileQueryOptions = (tediId: string) =>
 export const tediPermissionsQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.listPermissions.queryOptions({ input: { tediId } });
 
+/** Every revision in the policy pack family of one pinned revision, newest first. */
+export const policyPackRevisionsQueryOptions = (policyPackId: string) =>
+	osQuery.controlPlane.listPolicyPackRevisions.queryOptions({
+		input: { id: policyPackId },
+	});
+
+/** Definition changes going from revision `id` to revision `otherId`. */
+export const policyPackDiffQueryOptions = (id: string, otherId: string) =>
+	osQuery.controlPlane.diffPolicyPackRevisions.queryOptions({
+		input: { id, otherId },
+	});
+
 export const runtimeEventsQueryOptions = (
 	input: ClientInput<typeof osApi.cognitiveRuntime.listEvents>,
 ) => osQuery.cognitiveRuntime.listEvents.queryOptions({ input });
@@ -1936,6 +1948,8 @@ export const osQueryKeys = {
 	connections: () => osQuery.connections.key({ type: "query" }),
 	/** A tedi's delegation profile and its permission list; an owner toggle changes both. */
 	earnedDelegation: () => osQuery.earnedDelegation.key({ type: "query" }),
+	/** Policy pack revisions and diffs; a restore publishes a new revision. */
+	controlPlane: () => osQuery.controlPlane.key({ type: "query" }),
 	/** Catalog list/detail/summary projections; installs can change installability. */
 	catalog: () => osQuery.catalog.key({ type: "query" }),
 	/**

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DelegationProfile } from "@tedix/api-contract/contracts/earned-delegation";
+import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { earnedDelegationProfileQueryOptions } from "@/lib/os-query-options";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -26,14 +27,28 @@ const delegationApi = vi.hoisted(() => ({
 	setPermission: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ get: vi.fn() }));
-const viewer = vi.hoisted(() => ({ role: "owner" }));
+const controlPlaneApi = vi.hoisted(() => ({
+	listPolicyPackRevisions: vi.fn(),
+	diffPolicyPackRevisions: vi.fn(),
+	rollbackPolicyPackRevision: vi.fn(),
+}));
+const viewer = vi.hoisted(() => ({
+	role: "owner",
+	permissions: [] as string[],
+}));
 vi.mock("@/lib/api", () => ({
-	osApi: { earnedDelegation: delegationApi, tedis: tedisApi },
+	osApi: {
+		earnedDelegation: delegationApi,
+		tedis: tedisApi,
+		controlPlane: controlPlaneApi,
+	},
 }));
 vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
 	useOsOperationalContext: () => ({
-		data: { authority: { role: viewer.role, permissions: [] } },
+		data: {
+			authority: { role: viewer.role, permissions: viewer.permissions },
+		},
 	}),
 }));
 
@@ -488,7 +503,9 @@ beforeEach(() => {
 		permissions: [],
 	});
 	tedisApi.get.mockResolvedValue({ id: TEDI_ID, displayName: "CTO Tedi" });
+	for (const mock of Object.values(controlPlaneApi)) mock.mockReset();
 	viewer.role = "owner";
+	viewer.permissions = [];
 });
 
 afterEach(() => {
@@ -736,5 +753,215 @@ describe("TediAuthority", () => {
 			{ tediId: nextId },
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Policy history
+// ---------------------------------------------------------------------------
+
+const PACK = (
+	version: number,
+	overrides: Partial<PolicyPack> = {},
+): PolicyPack => ({
+	id: `00000000-0000-4000-8000-00000000000${version}`,
+	organizationId: "aaaaaaaa-0000-4000-8000-0000000000ff",
+	name: "Support policy",
+	slug: "support-policy",
+	description: null,
+	scope: "organization",
+	target: "tedi",
+	status: "active",
+	version,
+	supersedesRevisionId: null,
+	rollbackOfRevisionId: null,
+	changeSummary: `Change ${version}`,
+	publishedAt: T,
+	publishedBy: "user-1",
+	definition: { refunds: version },
+	createdAt: T,
+	updatedAt: T,
+	...overrides,
+});
+
+const byLabel = (label: string) =>
+	document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const buttonNamed = (root: ParentNode, name: string) =>
+	Array.from(root.querySelectorAll("button")).find(
+		(button) => button.textContent === name,
+	);
+
+describe("TediAuthority policy history", () => {
+	const v1 = PACK(1);
+	const v2 = PACK(2);
+	const v3 = PACK(3);
+
+	beforeEach(() => {
+		tedisApi.get.mockResolvedValue({
+			id: TEDI_ID,
+			displayName: "CTO Tedi",
+			policyPackId: v3.id,
+		});
+		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
+			data: [v3, v2, v1],
+		});
+		controlPlaneApi.diffPolicyPackRevisions.mockImplementation(
+			async (input: { id: string; otherId: string }) => ({
+				fromRevisionId: input.id,
+				toRevisionId: input.otherId,
+				changes: [
+					{ path: "$.refunds", kind: "changed", before: 1, after: 3 },
+					{ path: "$.escalate", kind: "added", after: "manager" },
+				],
+			}),
+		);
+	});
+
+	it("shows an empty state for a tedi with no policy pack", async () => {
+		tedisApi.get.mockResolvedValue({
+			id: TEDI_ID,
+			displayName: "CTO Tedi",
+			policyPackId: null,
+		});
+		const { container } = renderSection();
+		await flush();
+		expect(container.textContent).toContain("No policy pack");
+		expect(controlPlaneApi.listPolicyPackRevisions).not.toHaveBeenCalled();
+	});
+
+	it("lists the revisions of the tedi's pinned policy pack", async () => {
+		const { container } = renderSection();
+		await flush();
+		expect(controlPlaneApi.listPolicyPackRevisions).toHaveBeenCalledWith(
+			{ id: v3.id },
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		const rows = container.querySelectorAll("[data-revision-id]");
+		expect(
+			Array.from(rows, (row) => row.getAttribute("data-revision-id")),
+		).toEqual([v3.id, v2.id, v1.id]);
+		expect(rows[0]?.textContent).toContain("Version 3");
+		expect(rows[0]?.textContent).toContain("In use by CTO Tedi");
+		expect(rows[2]?.textContent).toContain("Change 1");
+		// Without settings:manage the rollback route refuses, so no button.
+		expect(buttonNamed(container, "Restore")).toBeUndefined();
+		expect(container.textContent).toContain(
+			"Only an owner or admin can restore an older version.",
+		);
+	});
+
+	it("shows a refused history read as an access state", async () => {
+		controlPlaneApi.listPolicyPackRevisions.mockRejectedValue(
+			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+		);
+		const { container } = renderSection();
+		await flush();
+		expect(container.textContent).toContain(
+			"Only an owner or admin can see this tedi's policy history",
+		);
+	});
+
+	it("diffs two ticked revisions from older to newer", async () => {
+		const { container } = renderSection();
+		await flush();
+		await act(async () => byLabel("Compare version 3")?.click());
+		await act(async () => byLabel("Compare version 1")?.click());
+		await flush();
+		expect(controlPlaneApi.diffPolicyPackRevisions).toHaveBeenCalledWith(
+			{ id: v1.id, otherId: v3.id },
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		const diff = byLabel("Changes from version 1 to version 3");
+		expect(diff?.textContent).toContain("Changedrefunds1 → 3");
+		expect(diff?.textContent).toContain('AddedescalateNow "manager"');
+	});
+
+	it("restores an older revision for an admin after confirming the changes", async () => {
+		viewer.role = "admin";
+		viewer.permissions = ["settings:manage"];
+		const v4 = PACK(4, { rollbackOfRevisionId: v1.id });
+		controlPlaneApi.rollbackPolicyPackRevision
+			.mockRejectedValueOnce(
+				Object.assign(
+					new Error("The definition head or tedi pin changed concurrently"),
+					{
+						code: "CONFLICT",
+					},
+				),
+			)
+			.mockResolvedValueOnce(v4);
+		const { container } = renderSection();
+		await flush();
+		const row = container.querySelector(`[data-revision-id="${v1.id}"]`);
+		// Only older revisions than the pin can be restored.
+		expect(
+			buttonNamed(
+				container.querySelector(`[data-revision-id="${v3.id}"]`)!,
+				"Restore",
+			),
+		).toBeUndefined();
+		await act(async () => buttonNamed(row!, "Restore")?.click());
+		await flush();
+		const dialog = document.querySelector('[role="alertdialog"]');
+		expect(dialog?.textContent).toContain("Restore version 1 for CTO Tedi?");
+		expect(dialog?.textContent).toContain("new version 4");
+		expect(controlPlaneApi.diffPolicyPackRevisions).toHaveBeenCalledWith(
+			{ id: v3.id, otherId: v1.id },
+			expect.anything(),
+		);
+		expect(dialog?.textContent).toContain("Changedrefunds1 → 3");
+
+		await act(async () => buttonNamed(dialog!, "Restore")?.click());
+		await flush();
+		expect(controlPlaneApi.rollbackPolicyPackRevision).toHaveBeenCalledWith({
+			id: v3.id,
+			targetRevisionId: v1.id,
+			tediId: TEDI_ID,
+			expectedVersion: 3,
+			changeSummary: "Restored version 1 for CTO Tedi",
+		});
+		expect(
+			document.querySelector('[role="alertdialog"] [role="alert"]')
+				?.textContent,
+		).toContain("changed concurrently");
+
+		tedisApi.get.mockResolvedValue({
+			id: TEDI_ID,
+			displayName: "CTO Tedi",
+			policyPackId: v4.id,
+		});
+		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
+			data: [v4, v3, v2, v1],
+		});
+		await act(async () => buttonNamed(document.body, "Try again")?.click());
+		await flush();
+		expect(controlPlaneApi.rollbackPolicyPackRevision).toHaveBeenCalledTimes(2);
+		expect(container.textContent).toContain(
+			"Restored as version 4. CTO Tedi now uses it.",
+		);
+		const restoredRow = container.querySelector(
+			`[data-revision-id="${v4.id}"]`,
+		);
+		expect(restoredRow?.textContent).toContain("In use by CTO Tedi");
+		expect(restoredRow?.textContent).toContain("Restored from version 1");
+	});
+
+	it("keeps a shared Tedix policy pack read-only for an admin", async () => {
+		viewer.permissions = ["settings:manage"];
+		const shared = [
+			PACK(2, { scope: "system", organizationId: null }),
+			PACK(1, { scope: "system", organizationId: null }),
+		];
+		tedisApi.get.mockResolvedValue({
+			id: TEDI_ID,
+			displayName: "CTO Tedi",
+			policyPackId: shared[0]?.id,
+		});
+		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({ data: shared });
+		const { container } = renderSection();
+		await flush();
+		expect(container.textContent).toContain("Version 1");
+		expect(buttonNamed(container, "Restore")).toBeUndefined();
+		expect(container.textContent).toContain("only Tedix can change it");
 	});
 });
