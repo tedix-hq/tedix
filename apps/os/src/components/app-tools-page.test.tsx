@@ -290,6 +290,36 @@ describe("tool count honesty", () => {
 	});
 });
 
+describe("declared safety flags", () => {
+	it("shows declared, undeclared and flagged tools and counts undeclared ones", () => {
+		const container = renderTools(
+			pageResponse(
+				[
+					makeTool({ id: "a", title: "Read A", writeCapability: "read" }),
+					makeTool({
+						id: "b",
+						title: "Write B",
+						writeCapability: "write",
+						actionType: "comment_on_issue",
+						sensitiveData: true,
+						publicEgress: true,
+					}),
+					makeTool({ id: "c", title: "Unknown C", writeCapability: null }),
+				],
+				{ total: 3 },
+			),
+		);
+		const text = sectionText(container);
+		expect(text).toContain("Reads only");
+		expect(text).toContain("Can change data");
+		expect(text).toContain("comment_on_issue");
+		expect(text).toContain("Reads sensitive data");
+		expect(text).toContain("Sends data to the public internet");
+		expect(text).toContain("Not declared: treated as can change data");
+		expect(text).toContain("1 of 3 tools on this page has no declaration");
+	});
+});
+
 describe("server-owned pagination", () => {
 	it("advances through independently cached server pages", () => {
 		const first = pageResponse(makeTools(25), { total: 60 });

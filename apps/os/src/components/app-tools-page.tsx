@@ -183,6 +183,47 @@ export function toolReviewApprovalHref(approvalId: string): string {
 // Rows
 // ---------------------------------------------------------------------------
 
+const WRITE_CAPABILITY_LABELS = {
+	read: "Reads only",
+	write: "Can change data",
+	destructive: "Can delete data",
+} as const;
+
+function ToolSafetyBadges({ tool }: { tool: ToolRowData }) {
+	const declared = tool.writeCapability
+		? WRITE_CAPABILITY_LABELS[tool.writeCapability]
+		: null;
+	return (
+		<>
+			{declared ? (
+				<Badge
+					variant={tool.writeCapability === "read" ? "outline" : "secondary"}
+				>
+					{declared}
+				</Badge>
+			) : (
+				<Badge
+					variant="secondary"
+					title="Nobody has declared what this tool does, so approval gates treat it as able to change data."
+				>
+					Not declared: treated as can change data
+				</Badge>
+			)}
+			{tool.actionType && (
+				<Badge variant="outline" title="Declared action type">
+					{tool.actionType}
+				</Badge>
+			)}
+			{tool.sensitiveData && (
+				<Badge variant="outline">Reads sensitive data</Badge>
+			)}
+			{tool.publicEgress && (
+				<Badge variant="outline">Sends data to the public internet</Badge>
+			)}
+		</>
+	);
+}
+
 function ToolRow({
 	tool,
 	appId,
@@ -270,6 +311,7 @@ function ToolRow({
 							{tool.requiredScopes?.length === 0 && (
 								<Badge variant="outline">No scope required</Badge>
 							)}
+							<ToolSafetyBadges tool={tool} />
 						</div>
 						{tool.description && (
 							<Text
@@ -592,6 +634,7 @@ export function AppToolsPage() {
 
 	const toolRows = tools.data?.data ?? [];
 	const adapterRows = adapters.data?.data ?? [];
+	const undeclaredToolCount = toolRows.filter((t) => !t.writeCapability).length;
 
 	// `pagination.total` is the exact search result count. `inventoryTotal`
 	// remains the exact unfiltered count, so filtering never rewrites inventory.
@@ -673,6 +716,13 @@ export function AppToolsPage() {
 								: "No direct tools configured for this app. This does not mean its gateway has no tools."
 						}
 					/>
+				)}
+				{toolRows.length > 0 && (
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						{undeclaredToolCount === 0
+							? "All tools on this page declare what they do."
+							: `${undeclaredToolCount} of ${toolRows.length} tools on this page ${undeclaredToolCount === 1 ? "has" : "have"} no declaration and ${undeclaredToolCount === 1 ? "is" : "are"} treated as able to change data.`}
+					</Text>
 				)}
 				{toolRows.length > 0 && (
 					<AppTabTable
