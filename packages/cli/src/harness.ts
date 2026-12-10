@@ -9,6 +9,7 @@ export interface HarnessContext {
 	json: boolean;
 	positionals: string[];
 	limit?: number;
+	base?: string;
 }
 
 export function harnessUsage(): string {
@@ -19,6 +20,11 @@ export function harnessUsage(): string {
 		"        Trace bundles (one per run), newest first.",
 		"  tedix harness evals <tedi> [--limit <1-200>] [--json]",
 		"        Eval runs per harness version and lane, newest first.",
+		"",
+		"  tedix harness versions <tedi> [--limit <1-200>] [--json]",
+		"        Harness versions with promotion status, newest first.",
+		"  tedix harness compare <tedi> <version> [--base <version>] [--json]",
+		"        Component changes of <version> against --base (default: the active version).",
 		"",
 		"<tedi> is the tedi's slug, as in its mounted tool namespace.",
 	].join("\n");
@@ -42,6 +48,30 @@ interface EvalRun {
 	meanScore?: number;
 	eligible?: boolean;
 	createdAt?: string;
+}
+
+interface HarnessVersionRow {
+	id?: string;
+	version?: string;
+	promotionStatus?: string;
+	runtimeKind?: string;
+	reason?: string | null;
+	createdAt?: string;
+	components?: Record<string, string>;
+}
+
+interface ComponentDiff {
+	component?: string;
+	base?: string | null;
+	candidate?: string | null;
+	status?: string;
+}
+
+interface HarnessComparison {
+	base?: HarnessVersionRow | null;
+	candidate?: HarnessVersionRow;
+	componentDiffs?: ComponentDiff[];
+	changed?: boolean;
 }
 
 function table(header: string[], body: string[][]): string {
@@ -85,21 +115,101 @@ export function renderEvals(rows: EvalRun[]): string {
 	);
 }
 
+export function renderVersions(rows: HarnessVersionRow[]): string {
+	if (rows.length === 0) return "No harness versions.";
+	return table(
+		["created", "id", "version", "status", "runtime", "reason"],
+		rows.map((r) => [
+			r.createdAt ?? "-",
+			r.id ?? "-",
+			r.version ?? "-",
+			r.promotionStatus ?? "-",
+			r.runtimeKind ?? "-",
+			(r.reason ?? "-").replace(/\s+/g, " ").slice(0, 60),
+		]),
+	);
+}
+
+function versionLabel(row: HarnessVersionRow | null | undefined): string {
+	if (!row) return "(none)";
+	return `${row.id ?? "-"} (v${row.version ?? "?"}, ${row.promotionStatus ?? "-"})`;
+}
+
+export function renderComparison(value: HarnessComparison | null): string {
+	if (!value?.candidate) return "No comparison returned.";
+	const diffs = value.componentDiffs ?? [];
+	const head = [
+		`base:      ${versionLabel(value.base)}${value.base ? "" : " - the tedi has no active version"}`,
+		`candidate: ${versionLabel(value.candidate)}`,
+		"",
+	];
+	if (diffs.length === 0) {
+		return [...head, "No component changes."].join("\n");
+	}
+	return [
+		...head,
+		`${diffs.length} component ${diffs.length === 1 ? "change" : "changes"}:`,
+		table(
+			["component", "status", "base", "candidate"],
+			diffs.map((d) => [
+				d.component ?? "-",
+				d.status ?? "-",
+				d.base ?? "-",
+				d.candidate ?? "-",
+			]),
+		),
+	].join("\n");
+}
+
 const TOOLS = {
 	traces: { tool: "list_harness_trace_bundles", key: "bundles" },
 	evals: { tool: "list_harness_eval_runs", key: "runs" },
+	versions: { tool: "list_harness_versions", key: "versions" },
 } as const;
 
+const SLUG = /^[A-Za-z0-9_-]+$/;
+
 export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
-	const [verb, tedi] = ctx.positionals;
+	const [verb, tedi, candidate] = ctx.positionals;
 	try {
-		if (verb !== "traces" && verb !== "evals") {
+		if (
+			verb !== "traces" &&
+			verb !== "evals" &&
+			verb !== "versions" &&
+			verb !== "compare"
+		) {
 			throw new Error(
-				"Use tedix harness traces <tedi> or tedix harness evals <tedi>",
+				"Use tedix harness traces|evals|versions <tedi> or tedix harness compare <tedi> <version>",
 			);
 		}
-		if (!tedi || !/^[A-Za-z0-9_-]+$/.test(tedi)) {
+		if (!tedi || !SLUG.test(tedi)) {
 			throw new Error(`Pass the tedi slug, e.g. tedix harness ${verb} <tedi>`);
+		}
+		const namespace = tedi.replace(/[^a-zA-Z0-9_]/g, "_");
+		if (verb === "compare") {
+			if (!candidate || !SLUG.test(candidate)) {
+				throw new Error(
+					"Pass the version id to compare, e.g. tedix harness compare <tedi> <version>",
+				);
+			}
+			if (ctx.base !== undefined && !SLUG.test(ctx.base)) {
+				throw new Error("--base must be a harness version id");
+			}
+			const value = (await readGatewayProjection(
+				ctx.client,
+				`${namespace}.compare_harness_versions`,
+				{
+					candidateHarnessVersionId: candidate,
+					...(ctx.base ? { baseHarnessVersionId: ctx.base } : {}),
+				},
+			)) as HarnessComparison | null;
+			console.log(
+				ctx.json ? JSON.stringify(value, null, 2) : renderComparison(value),
+			);
+			return 0;
+		}
+		if (ctx.base !== undefined) {
+			throw new Error("--base only applies to tedix harness compare");
 		}
 		if (ctx.limit !== undefined && (ctx.limit < 1 || ctx.limit > 200)) {
 			throw new Error("--limit must be an integer from 1 to 200");
@@ -107,7 +217,7 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 		const { tool, key } = TOOLS[verb];
 		const value = (await readGatewayProjection(
 			ctx.client,
-			`${tedi.replace(/[^a-zA-Z0-9_]/g, "_")}.${tool}`,
+			`${namespace}.${tool}`,
 			ctx.limit === undefined ? {} : { limit: ctx.limit },
 		)) as Record<string, unknown> | null;
 		const rows = Array.isArray(value?.[key]) ? (value?.[key] as never[]) : [];
@@ -116,7 +226,9 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 				? JSON.stringify(value, null, 2)
 				: verb === "traces"
 					? renderTraces(rows)
-					: renderEvals(rows),
+					: verb === "evals"
+						? renderEvals(rows)
+						: renderVersions(rows),
 		);
 		return 0;
 	} catch (error) {

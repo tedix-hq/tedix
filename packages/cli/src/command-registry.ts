@@ -378,9 +378,9 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "harness",
-		argHint: "<traces|evals>",
+		argHint: "<traces|evals|versions|compare>",
 		surface: "gateway-recipe",
-		summary: "List a tedi's trace bundles and eval runs",
+		summary: "List a tedi's traces, evals and versions, or compare versions",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: harnessUsage,

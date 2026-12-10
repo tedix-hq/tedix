@@ -1479,6 +1479,14 @@ It does not copy old tokens into the new files. Run it again after any remaining
 expire to check both counts are zero. Migrated stores enforce their minimum
 reader version; older binaries must already be stopped before migration.
 
+## Harness history
+
+`tedix harness traces <tedi>`, `evals <tedi>` and `versions <tedi>` list a
+tedi's trace bundles, eval runs and harness versions, newest first (`--limit`,
+`--json`). `tedix harness compare <tedi> <version>` shows which components
+were added, removed or changed in that version against the tedi's active
+version, or against `--base <version>`.
+
 ## Audit change records
 
 `tedix audit changes` lists your organization's gateway change records (tool

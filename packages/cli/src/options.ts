@@ -85,6 +85,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
 	events: ["--yes"],
+	harness: ["--base"],
 	open: ["--print"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
 	factory: [
@@ -369,6 +370,15 @@ export function parseOptions(argv: string[]): {
 					]);
 				}
 				options.yes = true;
+				break;
+			case "--base":
+				if (command !== "harness") {
+					throw unknownOptionError(command ?? "chat", arg, [
+						...GLOBAL_OPTIONS,
+						...commandOptionNames(command ?? "chat"),
+					]);
+				}
+				options.harnessBase = requireValue(arg, args[++index]);
 				break;
 			case "--print":
 				if (command !== "open") {

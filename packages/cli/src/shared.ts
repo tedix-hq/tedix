@@ -118,6 +118,8 @@ export interface CliOptions {
 	/** Explicit call-local operator approval for a destructive Code Mode call. */
 	codeDestructiveApprovalReason?: string;
 	limit?: number;
+	/** `tedix harness compare --base`: the version to compare against. */
+	harnessBase?: string;
 	usagePeriod?: string;
 	usageTedi?: string;
 	usageSource?: string;

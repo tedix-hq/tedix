@@ -1690,6 +1690,7 @@ export async function main() {
 				json: options.json,
 				positionals: options.positionals ?? [],
 				limit: options.limit,
+				base: options.harnessBase,
 			});
 			return;
 		}
