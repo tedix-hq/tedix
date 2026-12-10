@@ -15,7 +15,7 @@ export function ArchiveDefinitionButton({
 	name,
 	archive,
 }: {
-	noun: "policy pack" | "runtime profile";
+	noun: "policy pack" | "runtime profile" | "workspace template set";
 	name: string;
 	archive: (acknowledgeDependents?: string[]) => Promise<unknown>;
 }) {

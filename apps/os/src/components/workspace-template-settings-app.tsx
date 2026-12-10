@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { WorkspaceTemplateSet } from "@tedix/api-contract/schemas/control-plane";
 import { type ReactNode, useId, useState } from "react";
+import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
 	Alert,
@@ -23,6 +24,7 @@ import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { PolicyDiffList } from "@/components/tedi-policy-history";
+import { osApi } from "@/lib/api";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import {
 	osQuery,
@@ -211,6 +213,18 @@ export function WorkspaceTemplateSettingsApp({
 										>
 											{expanded ? "Hide revisions" : "Revisions"}
 										</Button>
+										{editable && set.status === "active" && (
+											<ArchiveDefinitionButton
+												noun="workspace template set"
+												name={set.name}
+												archive={(acknowledgeDependents) =>
+													osApi.controlPlane.deleteWorkspaceTemplateSet({
+														id: set.id,
+														acknowledgeDependents,
+													})
+												}
+											/>
+										)}
 									</div>
 								</div>
 								{editable && publishing === family && (

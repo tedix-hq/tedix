@@ -11,6 +11,7 @@ const controlPlane = vi.hoisted(() => ({
 	rollbackWorkspaceTemplateSetRevision: vi.fn(),
 	createWorkspaceTemplateSet: vi.fn(),
 	publishWorkspaceTemplateSetRevision: vi.fn(),
+	deleteWorkspaceTemplateSet: vi.fn(),
 }));
 const tedis = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({ osApi: { controlPlane, tedis } }));
@@ -390,6 +391,59 @@ it("offers no publish editor for system sets", async () => {
 		await flush();
 		expect(container.textContent).toContain("Project defaults");
 		expect(container.textContent).not.toContain("Publish revision");
+	} finally {
+		cleanup();
+	}
+});
+
+it("archives a pinned set only after the admin confirms its dependents, and offers nothing for system sets", async () => {
+	vi.clearAllMocks();
+	const own = revision(1);
+	const system = {
+		...revision(1),
+		id: "system-1",
+		scope: "system" as const,
+		organizationId: null,
+	};
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({
+		data: [own, system],
+	});
+	controlPlane.deleteWorkspaceTemplateSet
+		.mockRejectedValueOnce(
+			Object.assign(new Error("in use"), {
+				data: {
+					code: "ROW_IN_USE",
+					dependents: [{ key: "tedi:cto", label: "CTO Tedi uses it" }],
+				},
+			}),
+		)
+		.mockResolvedValueOnce({ success: true });
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		const archives = Array.from(container.querySelectorAll("button")).filter(
+			(node) => node.textContent === "Archive",
+		);
+		expect(archives).toHaveLength(1);
+		await act(async () => archives[0]?.click());
+		await act(async () =>
+			Array.from(document.body.querySelectorAll("button"))
+				.filter((node) => node.textContent === "Archive")
+				.at(-1)
+				?.click(),
+		);
+		await flush();
+		expect(controlPlane.deleteWorkspaceTemplateSet).toHaveBeenLastCalledWith({
+			id: own.id,
+			acknowledgeDependents: undefined,
+		});
+		expect(document.body.textContent).toContain("CTO Tedi uses it");
+		await act(async () => button(document.body, "Archive anyway").click());
+		await flush();
+		expect(controlPlane.deleteWorkspaceTemplateSet).toHaveBeenLastCalledWith({
+			id: own.id,
+			acknowledgeDependents: ["tedi:cto"],
+		});
 	} finally {
 		cleanup();
 	}
