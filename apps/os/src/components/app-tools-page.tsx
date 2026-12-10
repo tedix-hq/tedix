@@ -65,6 +65,7 @@ import {
 } from "./app-detail-tab-shared";
 import { ToolSafetyDialog } from "./app-tool-safety-dialog";
 import { AdapterBoundSecrets } from "./app-adapter-secret-usage";
+import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
 import {
 	AdapterPriorityControl,
 	AdapterRemoveButton,
@@ -589,6 +590,15 @@ function AdapterRow({
 					</div>
 				</div>
 				<AdapterBoundSecrets adapterId={adapter.id} />
+				<div className="mt-2">
+					<AdapterSecretsDialog
+						appId={appId}
+						adapterId={adapter.id}
+						adapterType={adapter.adapterType}
+						adapterLabel={adapterLabel}
+						canManage={canManage}
+					/>
+				</div>
 			</TableCell>
 			<TableCell className="w-48 text-right">
 				<AdapterPriorityControl
