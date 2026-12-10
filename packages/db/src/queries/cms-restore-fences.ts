@@ -720,92 +720,19 @@ export async function renewCmsRestorePermitLease(
 export interface DeleteExpiredCmsRestorePermitLeasesParams {
 	siteId?: string;
 	limit: number;
-	/** Override the sweep clock for deterministic cutoff verification. */
+	/** Override the sweep clock for deterministic expiry checks. */
 	now?: string;
-}
-
-// One-time retirement boundary accepted for the pre-lease runtime rollout.
-const CMS_LEGACY_PERMIT_CUTOFF = "2026-11-21 06:00:00";
-
-function legacyPermitCandidate(db: DbQueryClient, now: string) {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	return and(
-		sql`${cmsDateTime(db, now)} >= ${cmsDateTime(db, CMS_LEGACY_PERMIT_CUTOFF, 86400)}`,
-		sql`${cmsRestorePermits.enteredAt} < ${CMS_LEGACY_PERMIT_CUTOFF}`,
-		sql`${cmsRestorePermits.id} NOT LIKE 'lease:v1:%'`,
-		sql`${cmsRestorePermits.id} NOT LIKE 'admin:%'`,
-		inArray(cmsRestorePermits.kind, ["outer", "nested", "scheduled"]),
-	);
-}
-
-/** Failed teardown remains unfinished until reconciliation succeeds. Recovery
- * writes are protected by their durable fence or capture pause. */
-function siteHasUnfinishedPermitOperation(db: DbQueryClient) {
-	const cmsDeprovisionOperations = coreTable(
-		db,
-		schemaCmsDeprovisionOperations,
-	);
-	const cmsCaptureCronPauses = coreTable(db, schemaCmsCaptureCronPauses);
-	const cmsRestoreFences = coreTable(db, schemaCmsRestoreFences);
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	return or(
-		exists(
-			db
-				.select({ one: sql`1` })
-				.from(cmsDeprovisionOperations)
-				.where(
-					and(
-						eq(cmsDeprovisionOperations.id, cmsRestorePermits.siteId),
-						sql`${cmsDeprovisionOperations.status} != 'succeeded'`,
-					),
-				),
-		),
-		exists(
-			db
-				.select({ one: sql`1` })
-				.from(cmsRestoreFences)
-				.where(eq(cmsRestoreFences.siteId, cmsRestorePermits.siteId)),
-		),
-		exists(
-			db
-				.select({ one: sql`1` })
-				.from(cmsCaptureCronPauses)
-				.where(eq(cmsCaptureCronPauses.siteId, cmsRestorePermits.siteId)),
-		),
-	)!;
-}
-
-export async function listCmsLegacyPermitSkippedSites(
-	db: DbQueryClient,
-	now = "now",
-) {
-	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	return db
-		.selectDistinct({ siteId: cmsRestorePermits.siteId })
-		.from(cmsRestorePermits)
-		.where(
-			and(legacyPermitCandidate(db, now), siteHasUnfinishedPermitOperation(db)),
-		)
-		.orderBy(cmsRestorePermits.siteId)
-		.limit(1_000);
 }
 
 function expiredPermit(db: DbQueryClient, now: string) {
 	const cmsRestorePermits = coreTable(db, schemaCmsRestorePermits);
-	return or(
-		and(
-			sql`${cmsRestorePermits.id} LIKE 'lease:v1:%'`,
-			sql`${cmsRestorePermits.enteredAt} <= ${cmsDateTime(db, now, -CMS_RESTORE_LEASE_SECONDS)}`,
-		),
-		and(
-			legacyPermitCandidate(db, now),
-			sql`NOT (${siteHasUnfinishedPermitOperation(db)})`,
-		),
+	return and(
+		sql`${cmsRestorePermits.id} LIKE 'lease:v1:%'`,
+		sql`${cmsRestorePermits.enteredAt} <= ${cmsDateTime(db, now, -CMS_RESTORE_LEASE_SECONDS)}`,
 	);
 }
 
-/** Leased holders abort before expiry. Legacy holders use the accepted
- * one-time retirement boundary; administrative claims never expire by age.
+/** Leased holders abort before expiry; administrative claims never expire by age.
  * Every Worker runs this sweep, so it takes no fleet lock: deleting a row that
  * already lost authority admits nothing. The outer predicate is rechecked on
  * the current row version, so a renewal that commits first keeps its row. */
