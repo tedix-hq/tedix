@@ -12,6 +12,11 @@ const listWorkspaces = vi.hoisted(() => vi.fn());
 const moveTargets = vi.hoisted(() => vi.fn());
 const move = vi.hoisted(() => vi.fn());
 const navigate = vi.hoisted(() => vi.fn());
+const toastMessage = vi.hoisted(() => vi.fn());
+
+vi.mock("@/components/kumo/toast", () => ({
+	toast: { message: toastMessage, error: vi.fn() },
+}));
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
@@ -250,5 +255,44 @@ describe("workspace conversation back-navigation", () => {
 			replace: true,
 		});
 		expect(selected).not.toHaveBeenCalled();
+	});
+
+	it("copies an absolute /chat link for the chat named by its row action", async () => {
+		const writeText = vi.fn().mockResolvedValue(undefined);
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText },
+			configurable: true,
+		});
+		const id = tediChatConversationId(WORKSPACE_ID, "source-chat");
+		listConversations.mockResolvedValue({ conversations: [] });
+		const { host } = mount(
+			<ChatSidebar
+				activeConversationId={null}
+				onSelect={vi.fn()}
+				extraConversations={[
+					{
+						...CONVERSATION,
+						id,
+						title: "Runner rollout",
+						tedi: { id: null, name: "Workspace agent", avatar: null },
+					},
+				]}
+			/>,
+		);
+		act(() =>
+			host
+				.querySelector<HTMLButtonElement>(
+					'[aria-label="Actions for Runner rollout"]',
+				)!
+				.click(),
+		);
+		const item = [
+			...document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+		].find((candidate) => candidate.textContent === "Copy link");
+		await act(async () => item!.click());
+		expect(writeText).toHaveBeenCalledWith(
+			`${window.location.origin}/chat?conversation=${encodeURIComponent(id)}`,
+		);
+		expect(toastMessage).toHaveBeenCalledWith("Link copied");
 	});
 });

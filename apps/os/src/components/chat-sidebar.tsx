@@ -13,6 +13,7 @@ import {
 	DotsThree,
 	DownloadSimple,
 	Info,
+	Link as LinkIcon,
 	PencilSimple,
 	Plus,
 	PushPin,
@@ -43,6 +44,8 @@ import {
 } from "@/components/conversation-list";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { toast } from "@/components/kumo/toast";
+import { copyText } from "@/hooks/use-copy-text";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -662,6 +665,19 @@ export function ChatSidebar({
 						},
 					]
 				: []),
+			{
+				label: "Copy link",
+				icon: <LinkIcon size={14} />,
+				onSelect: () => {
+					const url = new URL("/chat", window.location.origin);
+					url.searchParams.set("conversation", conversation.id);
+					void copyText(url.toString()).then((ok) =>
+						ok
+							? toast.message("Link copied")
+							: toast.error("Could not copy the link"),
+					);
+				},
+			},
 			...(address
 				? []
 				: [
