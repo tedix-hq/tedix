@@ -34,6 +34,7 @@ import {
 	osQueryKeys,
 } from "@/lib/os-query-options";
 
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
 import { LocalCapabilityNotice } from "@/components/local-capability-notice";
@@ -202,6 +203,12 @@ function AdminBillingBody({
 	}, [checkout, onClearCheckout, queryClient]);
 
 	if (overview.isPending) return <BillingPagePending />;
+	// The API answers NOT_FOUND only when the organization has no credit pool.
+	// Plans, packs, limits and invoices all need that account, so show the
+	// daily-use card, which explains the missing account on its own.
+	if (overview.isError && orpcErrorCode(overview.error) === "NOT_FOUND") {
+		return <BillingDailyUsage />;
+	}
 	if (overview.isError) {
 		return (
 			<LoadError

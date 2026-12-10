@@ -3,20 +3,32 @@ import type {
 	BillingUsageWindow,
 } from "@tedix/api-contract/schemas/billing";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const dailyUsage = vi.hoisted(() =>
 	vi.fn<(window: BillingUsageWindow) => Promise<unknown>>(),
 );
-vi.mock("@/lib/os-query-options", () => ({
+const overview = vi.hoisted(() => vi.fn<() => Promise<unknown>>());
+vi.mock("@/lib/os-query-options", async (original) => ({
+	...(await original<typeof import("@/lib/os-query-options")>()),
 	billingDailyUsageQueryOptions: (window: BillingUsageWindow) => ({
 		queryKey: ["billing", "getDailyUsage", window],
 		queryFn: () => dailyUsage(window),
 	}),
+	billingOverviewQueryOptions: () => ({
+		queryKey: ["billing", "getOverview"],
+		queryFn: () => overview(),
+	}),
+}));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({
+		data: { authority: { permissions: ["billing:manage"] } },
+	}),
 }));
 
+import { AdminBillingPage } from "./admin-billing-page";
 import { BillingDailyUsage } from "./billing-daily-usage";
 
 function days(count: number): DailyUsage {
@@ -34,9 +46,10 @@ afterEach(() => {
 	root = null;
 	document.body.replaceChildren();
 	dailyUsage.mockReset();
+	overview.mockReset();
 });
 
-async function mount() {
+async function mount(node: ReactNode = <BillingDailyUsage />) {
 	const container = document.createElement("div");
 	document.body.append(container);
 	const client = new QueryClient({
@@ -45,9 +58,7 @@ async function mount() {
 	root = createRoot(container);
 	await act(async () =>
 		root!.render(
-			<QueryClientProvider client={client}>
-				<BillingDailyUsage />
-			</QueryClientProvider>,
+			<QueryClientProvider client={client}>{node}</QueryClientProvider>,
 		),
 	);
 	await settle();
@@ -116,13 +127,25 @@ describe("daily credit use", () => {
 	});
 
 	it("tells a missing billing account apart from a failed read", async () => {
-		dailyUsage.mockRejectedValueOnce(
+		// Without a credit pool the overview and daily reads both answer
+		// NOT_FOUND; the Billing page must still reach the card's no-account state.
+		const noAccount = () =>
 			Object.assign(new Error("Billing account is not configured"), {
 				code: "NOT_FOUND",
-			}),
+			});
+		overview.mockRejectedValueOnce(noAccount());
+		dailyUsage.mockRejectedValueOnce(noAccount());
+		let container = await mount(
+			<AdminBillingPage
+				section="overview"
+				onSectionChange={() => {}}
+				onClearCheckout={() => {}}
+			/>,
 		);
-		let container = await mount();
+		await settle();
+		expect(dailyUsage).toHaveBeenCalledWith("month");
 		expect(container.textContent).toContain("No billing account yet.");
+		expect(container.textContent).not.toContain("could not be loaded");
 		act(() => root?.unmount());
 		document.body.replaceChildren();
 
