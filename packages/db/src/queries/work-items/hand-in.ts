@@ -1636,23 +1636,29 @@ export async function shareOwnerEvidenceWithParkedChecks(
 ): Promise<string[]> {
 	const items = coreTable(db, d1WorkItems);
 	const comments = coreTable(db, d1WorkItemComments);
-	const candidates = await db
-		.select({
-			id: items.id,
-			version: items.version,
-			description: items.description,
-			metadata: items.metadata,
-			reviewOfWorkItemId: items.reviewOfWorkItemId,
-		})
-		.from(items)
-		.where(
-			and(
-				eq(items.orgId, params.orgId),
-				eq(items.disposition, "accepted"),
-				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
-				sql`(${items.id} = ${params.workItemId} OR ${items.reviewOfWorkItemId} = ${params.workItemId})`,
-			),
-		);
+	const columns = {
+		id: items.id,
+		version: items.version,
+		description: items.description,
+		metadata: items.metadata,
+	};
+	const openCheck = and(
+		eq(items.orgId, params.orgId),
+		eq(items.disposition, "accepted"),
+		sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+	);
+	// Two index seeks: the commented item itself, and the Checks under it.
+	const [itself, children] = await Promise.all([
+		db
+			.select(columns)
+			.from(items)
+			.where(and(openCheck, eq(items.id, params.workItemId))),
+		db
+			.select(columns)
+			.from(items)
+			.where(and(openCheck, eq(items.parentWorkItemId, params.workItemId))),
+	]);
+	const candidates = [...itself, ...children];
 	const parked = candidates.filter((check) => {
 		const block = check.metadata?.runBlock;
 		return (
