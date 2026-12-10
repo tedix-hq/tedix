@@ -11,16 +11,6 @@ export type ConnectionSubscription =
 	typeof osConnectionSubscriptions.$inferSelect;
 export type ConnectionDelivery = typeof osConnectionDeliveries.$inferSelect;
 
-export function createConnectionSubscription(
-	db: DbQueryClient,
-	input: typeof osConnectionSubscriptions.$inferInsert,
-) {
-	return db
-		.insert(coreTable(db, osConnectionSubscriptions))
-		.values(input)
-		.returning();
-}
-
 export async function getConnectionSubscription(db: DbQueryClient, id: string) {
 	const table = coreTable(db, osConnectionSubscriptions);
 	const [row] = await db.select().from(table).where(eq(table.id, id)).limit(1);

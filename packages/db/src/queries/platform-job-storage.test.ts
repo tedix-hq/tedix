@@ -21,7 +21,6 @@ import {
 	commitUnsettledBillableGatewayScan,
 	getGatewayLogIngestionCursor,
 	listUnrecordedProviderUsageCalls,
-	listUnsettledBillableGatewayCalls,
 	scanUnreservedGatewayCalls,
 	scanUnsettledBillableGatewayCalls,
 } from "./platform-job-storage";
@@ -181,6 +180,7 @@ describe("durable unpriced gateway holds", () => {
 						billingUsageCharges,
 						billingUsageQuarantines,
 						billingUsageReservations,
+						billingSettlementCursors,
 					),
 				);
 				const db = createDbClient(createD1Facade(sqlite));
@@ -212,12 +212,16 @@ describe("durable unpriced gateway holds", () => {
 				const reservationsBefore = sqlite
 					.prepare("SELECT * FROM billing_usage_reservations")
 					.all();
-				const read = units
-					? listUnrecordedProviderUsageCalls
-					: listUnsettledBillableGatewayCalls;
-				expect((await read(db, 1)).map((row) => row.gatewayLogId)).toEqual([
-					"held",
-				]);
+				const read = async () =>
+					units
+						? await listUnrecordedProviderUsageCalls(db, 1)
+						: (
+								await scanUnsettledBillableGatewayCalls(db, {
+									limit: 1,
+									now: "2026-09-20",
+								})
+							).calls.map(({ call }) => call);
+				expect((await read()).map((row) => row.gatewayLogId)).toEqual(["held"]);
 				const hold = {
 					gatewayLogId: "held",
 					organizationId: units ? null : "org",
@@ -228,7 +232,7 @@ describe("durable unpriced gateway holds", () => {
 				};
 				expect(await recordBillingUsageQuarantines(db, [hold])).toBe(1);
 				expect(await recordBillingUsageQuarantines(db, [hold])).toBe(0);
-				expect((await read(db, 1)).map((row) => row.gatewayLogId)).toEqual([
+				expect((await read()).map((row) => row.gatewayLogId)).toEqual([
 					"valid",
 				]);
 				expect(
@@ -386,14 +390,6 @@ describe("unsettled gateway call watermark", () => {
 		return totals;
 	}
 
-	const fullReadTick =
-		(l: ReturnType<typeof ledger>): Tick =>
-		async (now) => {
-			const calls = await listUnsettledBillableGatewayCalls(l.db, LIMIT);
-			for (const call of calls) l.settle(call, now);
-			return calls.length;
-		};
-
 	type Window = { mode: string; after: number; through: number };
 	const watermarkTick =
 		(windows: Window[]) =>
@@ -421,17 +417,18 @@ describe("unsettled gateway call watermark", () => {
 			return scan.calls.length;
 		};
 
-	it("settles exactly the calls and totals the full-ledger read settles", async () => {
+	it("settles every billable call within the watermark window", async () => {
 		const windows: Window[] = [];
-		const full = await run(fullReadTick, 60);
 		const watermark = await run(watermarkTick(windows), 60);
-
-		expect(watermark).toEqual(full);
-		// 12 ticks x 4 billable calls + 3 late rows; nothing outside the queue.
-		expect(full).toMatchObject({ calls: 51 });
-		expect(String((full as { ids: string }).ids)).not.toMatch(
-			/noreserve|units|failed|unattributed/,
-		);
+		const expectedIds = Array.from({ length: 12 }, (_, tick) => [
+			...Array.from({ length: 4 }, (_, call) => `t${tick}-${call}`),
+			...(tick % 4 === 2 ? [`t${tick}-late`] : []),
+		]).flat();
+		expect(watermark).toMatchObject({
+			calls: 51,
+			cost: 2725.5,
+			ids: expectedIds.sort().join(","),
+		});
 		// The watermark carried the ticks while rows were still arriving, and
 		// no incremental read walked more than its window.
 		expect(

@@ -53,7 +53,6 @@ import {
 	listReapableExternalAgentMcpCredentials,
 	markExternalAgentMcpCredentialsReaped,
 } from "./external-agent-identity/mcp-credentials";
-import { recordExternalAgentAttribution } from "./external-agent-identity/attribution";
 import { recordExternalAgentReviewEvidence } from "./external-agent-identity/review-evidence";
 import { getExternalAgentContextualReputation } from "./external-agent-identity/contextual-reputation";
 import {
@@ -674,18 +673,25 @@ for (const store of ["d1", "postgres"] as const)
 				riskLevel: "low" as const,
 				environment: "local",
 			};
-			await recordExternalAgentAttribution(db, {
-				id: "attribution",
-				organizationId: "org",
-				principalId: "owner-host",
-				sessionId: "owner-session",
-				targetType: "commit",
-				targetId: "a".repeat(40),
-				role: "executor",
-				certificationSource: "work_item_attempt",
-				metadata: { reputationContext: context },
-				occurredAt: at,
-			});
+			await db
+				.insert(coreTable(db, external.externalAgentAttributions))
+				.values({
+					id: "attribution",
+					organizationId: "org",
+					principalId: "owner-host",
+					sessionId: "owner-session",
+					targetType: "commit",
+					targetId: "a".repeat(40),
+					role: "executor",
+					metadata: {
+						reputationContext: context,
+						provenanceCertification: {
+							source: "work_item_attempt",
+							verifier: "tedix",
+						},
+					},
+					occurredAt: at,
+				});
 			const review = {
 				id: "review",
 				organizationId: "org",

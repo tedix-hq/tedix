@@ -21,7 +21,6 @@ import { createPGliteFacade } from "../test/pglite-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	bindPrincipalIdentity,
-	listPrincipalIdentities,
 	PrincipalIdentityConflictError,
 	resolvePrincipalIdentity,
 	revokePrincipalIdentity,
@@ -162,9 +161,13 @@ for (const store of ["d1", "postgres"] as const) {
 				...principal,
 				verifiedAt: NOW,
 			});
-			await expect(listPrincipalIdentities(db, principal)).resolves.toEqual([
-				expect.objectContaining({ status: "active", subject: "client-1" }),
-			]);
+			await expect(
+				resolvePrincipalIdentity(db, identity),
+			).resolves.toMatchObject({
+				...principal,
+				status: "active",
+				subject: "client-1",
+			});
 		});
 
 		it("keeps identical subjects from different issuers distinct", async () => {

@@ -2,7 +2,7 @@ import { anyIds, jsonParameter, booleanValue } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, exists, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
@@ -18,10 +18,7 @@ import {
 	ExternalAgentIdentityError,
 	getExternalAgentPrincipal,
 } from "./principals";
-import {
-	diagnoseMutableSession,
-	getExternalAgentSession,
-} from "./session-state";
+import { getExternalAgentSession } from "./session-state";
 
 function sameImmutableSession(
 	existing: ExternalAgentSession,
@@ -186,46 +183,6 @@ export async function openExternalAgentSession(
 	}
 
 	return validateExistingSession(await findExistingSession());
-}
-
-export async function heartbeatExternalAgentSession(
-	db: DbClient,
-	params: {
-		organizationId: string;
-		principalId: string;
-		sessionId: string;
-		seenAt: string;
-	},
-): Promise<ExternalAgentSession> {
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
-	const externalAgentSessions = coreTable(db, d1ExternalAgentSessions);
-	const activePrincipal = alias(externalAgentPrincipals, "active_principal");
-	const updated = await db
-		.update(externalAgentSessions)
-		.set({ lastSeenAt: params.seenAt })
-		.where(
-			and(
-				eq(externalAgentSessions.organizationId, params.organizationId),
-				eq(externalAgentSessions.principalId, params.principalId),
-				eq(externalAgentSessions.id, params.sessionId),
-				eq(externalAgentSessions.status, "active"),
-				exists(
-					db
-						.select({ one: sql`1` })
-						.from(activePrincipal)
-						.where(
-							and(
-								eq(activePrincipal.organizationId, params.organizationId),
-								eq(activePrincipal.id, params.principalId),
-								eq(activePrincipal.status, "active"),
-							),
-						),
-				),
-			),
-		)
-		.returning({ id: externalAgentSessions.id });
-	if (!updated[0]) return diagnoseMutableSession(db, params);
-	return (await getExternalAgentSession(db, params))!;
 }
 
 export async function hasExternalAgentWorkAttempt(

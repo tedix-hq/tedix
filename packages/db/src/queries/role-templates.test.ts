@@ -18,13 +18,12 @@ import {
 	restoreRoleTemplate,
 	RoleTemplateError,
 	updateRoleTemplate,
-	upsertRoleTemplateSeed,
-	type RoleTemplateSeed,
+	type CreateRoleTemplateParams,
 } from "./role-templates";
 import { listObjectives } from "./tedi-objectives";
 
 /**
- * Role Templates (reusable role primitive) — CRUD, seed upsert, and
+ * Role Templates (reusable role primitive) — CRUD and
  * `applyRoleTemplate` provisioning against a REAL in-memory SQLite engine via
  * the production createDbClient path (mirrors projects.test.ts /
  * tedi-objectives.test.ts).
@@ -180,7 +179,7 @@ const ORG = "org-1";
 const OTHER_ORG = "org-2";
 const NOW = "2026-07-18T00:00:00.000Z";
 
-const EXAMPLE_ROLE_SEED: RoleTemplateSeed = {
+const EXAMPLE_ROLE_TEMPLATE: CreateRoleTemplateParams = {
 	key: "cmo",
 	name: "Example Marketing Lead",
 	description: "Coordinate the fictional Example Co marketing team.",
@@ -465,26 +464,6 @@ describe("copy platform role template", () => {
 	});
 });
 
-describe("seed upsert", () => {
-	it("inserts then updates a supplied seed idempotently (no duplicate row)", async () => {
-		const { db } = fixture();
-		const first = await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED);
-		expect(first.orgId).toBeNull();
-		expect(first.key).toBe("cmo");
-		expect(first.standingObjectives).toHaveLength(3);
-		expect(first.tags).toEqual(EXAMPLE_ROLE_SEED.tags);
-		expect(first.capabilityProfile).toBe("standard");
-		expect(first.cronTemplateNames).toEqual(["objective-review"]);
-		expect(first.persona).toBe(EXAMPLE_ROLE_SEED.persona);
-		expect(first.metadata).toEqual({ fixture: true });
-
-		const second = await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED);
-		expect(second.id).toBe(first.id);
-		const all = await listRoleTemplates(db, {});
-		expect(all.data).toHaveLength(1);
-	});
-});
-
 describe("applyRoleTemplate", () => {
 	it("sets persona + tags + profile and seeds the standing objectives", async () => {
 		const { db, sqlite } = fixture();
@@ -552,7 +531,7 @@ describe("applyRoleTemplate", () => {
 	it("is idempotent — re-apply does not duplicate objectives or tags", async () => {
 		const { db, sqlite } = fixture();
 		seedTedi(sqlite, "tedi-1", ORG);
-		await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED);
+		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
 
 		const first = await applyRoleTemplate(db, {
 			tediId: "tedi-1",
@@ -639,7 +618,7 @@ describe("applyRoleTemplate", () => {
 	it("reconciles stale objective content and autonomy policy on re-apply", async () => {
 		const { db, sqlite } = fixture();
 		seedTedi(sqlite, "tedi-1", ORG);
-		await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED);
+		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
 		await applyRoleTemplate(db, {
 			tediId: "tedi-1",
 			templateKey: "cmo",
@@ -695,7 +674,7 @@ describe("applyRoleTemplate", () => {
 	it("enforces the cross-org guard on the target tedi", async () => {
 		const { db, sqlite } = fixture();
 		seedTedi(sqlite, "tedi-other", OTHER_ORG);
-		await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED);
+		await createRoleTemplate(db, EXAMPLE_ROLE_TEMPLATE);
 		await expect(
 			applyRoleTemplate(db, {
 				tediId: "tedi-other",
@@ -762,9 +741,10 @@ for (const store of ["d1", "postgres"] as const) {
 			await close?.();
 		});
 
-		it("copies one platform snapshot, preserves tenant overrides and revives a seed", async () => {
-			const source = await upsertRoleTemplateSeed(db, EXAMPLE_ROLE_SEED, {
-				now: NOW,
+		it("copies one platform snapshot and preserves tenant overrides", async () => {
+			const source = await createRoleTemplate(db, {
+				...EXAMPLE_ROLE_TEMPLATE,
+				createdAt: NOW,
 			});
 			const copy = await copyPlatformRoleTemplate(db, {
 				sourceId: source.id,
@@ -802,16 +782,6 @@ for (const store of ["d1", "postgres"] as const) {
 					})
 				).total,
 			).toBe(2);
-			const revived = await upsertRoleTemplateSeed(
-				db,
-				{ ...EXAMPLE_ROLE_SEED, metadata: { revision: 2 } },
-				{ orgId: ORG, now: NOW },
-			);
-			expect(revived).toMatchObject({
-				id: copy!.id,
-				archivedAt: null,
-				metadata: { revision: 2 },
-			});
 			expect(
 				(await listRoleTemplates(db, { orgId: OTHER_ORG })).data.map(
 					(row) => row.id,

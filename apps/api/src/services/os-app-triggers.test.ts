@@ -12,11 +12,11 @@ import {
 	osGadgetExecutions,
 	osWorkspaceResources,
 	osConnectionDeliveries,
+	osConnectionSubscriptions,
 } from "@tedix/db/schema/os-workspaces";
 import { organizations } from "@tedix/db/schema/organizations";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
 import { workEvents, workItems } from "@tedix/db/schema/work-items";
-import { createConnectionSubscription } from "@tedix/db/queries/os-workspaces/connection-subscriptions";
 import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { skillRuns } from "@tedix/db/schema/cognitive";
@@ -989,7 +989,7 @@ describe("connection events", () => {
 			createdByKind: "user",
 			createdById: "user-1",
 		});
-		await createConnectionSubscription(f.db, {
+		await f.db.insert(osConnectionSubscriptions).values({
 			id: "subscription-1",
 			organizationId: "org-1",
 			gadgetId,

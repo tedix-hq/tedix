@@ -60,7 +60,7 @@ function pendingGatewayCall(unreserved = false) {
 async function selectUnsettledBillableGatewayCalls(
 	db: DbClient,
 	limit: number,
-	range: { afterRowid: number; throughRowid: number } | null,
+	range: { afterRowid: number; throughRowid: number },
 	unreserved = false,
 ): Promise<UnsettledGatewayCall[]> {
 	const rowid = callRowid(db);
@@ -77,27 +77,13 @@ async function selectUnsettledBillableGatewayCalls(
 		)
 		.where(
 			and(
-				...(range
-					? [gt(rowid, range.afterRowid), lte(rowid, range.throughRowid)]
-					: []),
+				gt(rowid, range.afterRowid),
+				lte(rowid, range.throughRowid),
 				pendingGatewayCall(unreserved),
 			),
 		)
-		.orderBy(
-			...(range
-				? [asc(rowid)]
-				: [asc(tediCallCosts.snapshotAt), asc(tediCallCosts.gatewayLogId)]),
-		)
+		.orderBy(asc(rowid))
 		.limit(limit);
-}
-
-/** Full-ledger read: every reserved token call with no charge or quarantine. */
-export async function listUnsettledBillableGatewayCalls(
-	db: DbClient,
-	limit: number,
-): Promise<TediCallCost[]> {
-	const rows = await selectUnsettledBillableGatewayCalls(db, limit, null);
-	return rows.map(({ call }) => call);
 }
 
 export const CALL_COST_RETENTION_SAMPLE_LIMIT = 64;

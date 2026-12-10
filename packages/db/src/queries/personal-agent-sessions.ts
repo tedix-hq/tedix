@@ -96,20 +96,6 @@ export async function continuePersonalAgentSession(
 	return created.length > 0 ? ("started" as const) : ("accepted" as const);
 }
 
-export async function endPersonalAgentSession(
-	db: DbQueryClient,
-	p: Pick<
-		PersonalAgentSessionParams,
-		"organizationId" | "clientId" | "sessionId" | "userId" | "now"
-	>,
-) {
-	const personalAgentSessions = coreTable(db, schemaPersonalAgentSessions);
-	await db
-		.update(personalAgentSessions)
-		.set({ endedAt: p.now })
-		.where(sessionWhere(db, p));
-}
-
 export async function claimPersonalAgentOAuthProof(
 	db: DbQueryClient,
 	input: {

@@ -17,7 +17,6 @@ import {
 	claimPersonalAgentOAuthProof,
 	consumePersonalAgentClientRate,
 	continuePersonalAgentSession,
-	endPersonalAgentSession,
 } from "./personal-agent-sessions";
 
 let close: (() => void | Promise<void>) | undefined;
@@ -113,8 +112,12 @@ for (const store of ["d1", "postgres"] as const)
 		});
 		it("retains ended tombstones and isolates organizations, clients and users", async () => {
 			const { db } = await fixture(store);
-			await continuePersonalAgentSession(db, session);
-			await endPersonalAgentSession(db, session);
+			const { now, ...identity } = session;
+			await db.insert(coreTable(db, personalAgentSessions)).values({
+				...identity,
+				createdAt: now,
+				endedAt: now,
+			});
 			expect(await continuePersonalAgentSession(db, session)).toBe(
 				"session_ended",
 			);

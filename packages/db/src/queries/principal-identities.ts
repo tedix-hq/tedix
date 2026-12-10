@@ -381,28 +381,6 @@ export async function bindPrincipalIdentity(
 	return bound;
 }
 
-export async function listPrincipalIdentities(
-	db: DbQueryClient,
-	principal: CanonicalPrincipal,
-): Promise<PrincipalIdentity[]> {
-	const principalIdentities = coreTable(db, schemaPrincipalIdentities);
-	const conditions = [
-		eq(principalIdentities.principalType, principal.principalType),
-		eq(principalIdentities.principalId, principal.principalId),
-	];
-	if (principal.organizationId !== undefined) {
-		conditions.push(
-			principal.organizationId === null
-				? isNull(principalIdentities.organizationId)
-				: eq(principalIdentities.organizationId, principal.organizationId),
-		);
-	}
-	return db
-		.select()
-		.from(principalIdentities)
-		.where(and(...conditions));
-}
-
 export async function revokePrincipalIdentity(
 	db: DbQueryClient,
 	identity: ExternalIdentity,
