@@ -105,18 +105,11 @@ export function createToolFreePiModels(host: ToolFreePiProviderHost) {
 				)
 					throw new Error("Tool-free usage receipt has stale run identity");
 				await host.assertOriginalReceipt?.(receipt.runId, receipt.operationId);
-				const usage = measurement.hasUsage
-					? {
-							inputTokens:
-								message.usage.input +
-								message.usage.cacheRead +
-								message.usage.cacheWrite,
-							outputTokens: message.usage.output,
-							totalTokens: message.usage.totalTokens,
-						}
-					: measurement.dispatched
+				const usage =
+					measurement.usage ??
+					(measurement.dispatched
 						? { inputTokens: null, outputTokens: null, totalTokens: null }
-						: { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+						: { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
 				await host.accounting.recordProviderUsage(
 					usage,
 					[],

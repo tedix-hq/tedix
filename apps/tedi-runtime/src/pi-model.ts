@@ -115,6 +115,12 @@ export type TedixPiDispatch<R> = {
 	callOptions?: Omit<LanguageModelV2CallOptions, "prompt" | "abortSignal">;
 	receipt?: R;
 };
+type MeasuredUsage = {
+	inputTokens: number;
+	outputTokens: number;
+	totalTokens: number;
+};
+
 export type TedixPiProviderOptions<R> = {
 	/** Absolute, durable work-order deadline, also bounds an active provider stream. */
 	deadlineAt?: () => number | undefined;
@@ -138,7 +144,7 @@ export type TedixPiProviderOptions<R> = {
 		receipt: R | undefined,
 		message: AssistantMessage,
 		measurement: {
-			hasUsage: boolean;
+			usage: MeasuredUsage | undefined;
 			dispatched: boolean;
 			/** The finish part's provider metadata (e.g. Auto Router routing receipts); never persisted on the message. */
 			providerMetadata?: SharedV3ProviderMetadata;
@@ -398,36 +404,32 @@ export function sdkV2ToV4Prompt(
 	});
 }
 
-export function sdkToPiUsage(
+function sdkToPiUsage(
 	usage: LanguageModelV2Usage | LanguageModelV3Usage | LanguageModelV4Usage,
 	model: Model<Api>,
-): Usage {
-	const v3 =
-		typeof usage.inputTokens === "object" && usage.inputTokens !== null;
-	const cacheRead = v3
-		? ((usage as LanguageModelV3Usage).inputTokens.cacheRead ?? 0)
-		: ((usage as LanguageModelV2Usage).cachedInputTokens ?? 0);
-	const cacheWrite = v3
-		? ((usage as LanguageModelV3Usage).inputTokens.cacheWrite ?? 0)
-		: 0;
-	const input = v3
-		? ((usage as LanguageModelV3Usage).inputTokens.noCache ??
-			Math.max(
-				0,
-				((usage as LanguageModelV3Usage).inputTokens.total ?? 0) -
-					cacheRead -
-					cacheWrite,
-			))
-		: Math.max(
-				0,
-				((usage as LanguageModelV2Usage).inputTokens ?? 0) - cacheRead,
-			);
-	const output = v3
-		? ((usage as LanguageModelV3Usage).outputTokens.total ?? 0)
-		: ((usage as LanguageModelV2Usage).outputTokens ?? 0);
-	const reasoning = v3
-		? (usage as LanguageModelV3Usage).outputTokens.reasoning
-		: (usage as LanguageModelV2Usage).reasoningTokens;
+): { piUsage: Usage; measuredUsage: MeasuredUsage | undefined } {
+	const detailed =
+		typeof usage.inputTokens === "object" && usage.inputTokens !== null
+			? (usage as LanguageModelV3Usage | LanguageModelV4Usage)
+			: undefined;
+	const legacy = detailed ? undefined : (usage as LanguageModelV2Usage);
+	const cacheRead =
+		detailed?.inputTokens.cacheRead ?? legacy?.cachedInputTokens ?? 0;
+	const cacheWrite = detailed?.inputTokens.cacheWrite ?? 0;
+	const noCache = detailed?.inputTokens.noCache;
+	// SDK totals can be complete even when the provider omits cache details.
+	const inputTokens =
+		detailed?.inputTokens.total ??
+		legacy?.inputTokens ??
+		(noCache === undefined ? undefined : noCache + cacheRead + cacheWrite);
+	const outputTokens = detailed?.outputTokens.total ?? legacy?.outputTokens;
+	const input =
+		noCache ?? Math.max(0, (inputTokens ?? 0) - cacheRead - cacheWrite);
+	const output = outputTokens ?? 0;
+	const reasoning = detailed?.outputTokens.reasoning ?? legacy?.reasoningTokens;
+	const totalTokens =
+		legacy?.totalTokens ??
+		(inputTokens ?? input + cacheRead + cacheWrite) + output;
 	const cost = {
 		input: (input * model.cost.input) / 1e6,
 		output: (output * model.cost.output) / 1e6,
@@ -437,16 +439,19 @@ export function sdkToPiUsage(
 	};
 	cost.total = cost.input + cost.output + cost.cacheRead + cost.cacheWrite;
 	return {
-		input,
-		output,
-		cacheRead,
-		cacheWrite,
-		...(reasoning === undefined ? {} : { reasoning }),
-		totalTokens: v3
-			? input + cacheRead + cacheWrite + output
-			: ((usage as LanguageModelV2Usage).totalTokens ??
-				input + cacheRead + output),
-		cost,
+		piUsage: {
+			input,
+			output,
+			cacheRead,
+			cacheWrite,
+			...(reasoning === undefined ? {} : { reasoning }),
+			totalTokens,
+			cost,
+		},
+		measuredUsage:
+			inputTokens === undefined || outputTokens === undefined
+				? undefined
+				: { inputTokens, outputTokens, totalTokens },
 	};
 }
 
@@ -540,7 +545,7 @@ export function createTedixPiProvider<R>(
 			const blocks = new Map<string, number>();
 			const inputs = new Map<string, string>();
 			let finish = false;
-			let hasUsage = false;
+			let measuredUsage: MeasuredUsage | undefined;
 			let providerMetadata: SharedV3ProviderMetadata | undefined;
 			let failure: unknown;
 			try {
@@ -839,16 +844,9 @@ export function createTedixPiProvider<R>(
 								break;
 							case "finish": {
 								providerMetadata = part.providerMetadata;
-								message.usage = sdkToPiUsage(part.usage, model);
-								hasUsage =
-									typeof part.usage.inputTokens === "object" &&
-									part.usage.inputTokens !== null
-										? (part.usage.inputTokens.total !== undefined ||
-												part.usage.inputTokens.noCache !== undefined) &&
-											typeof part.usage.outputTokens === "object" &&
-											part.usage.outputTokens.total !== undefined
-										: part.usage.inputTokens !== undefined &&
-											typeof part.usage.outputTokens === "number";
+								const usage = sdkToPiUsage(part.usage, model);
+								message.usage = usage.piUsage;
+								measuredUsage = usage.measuredUsage;
 								const reason =
 									typeof part.finishReason === "string"
 										? part.finishReason
@@ -911,7 +909,7 @@ export function createTedixPiProvider<R>(
 				if (dispatched || reserved) {
 					try {
 						await config.settled?.(receipt, message, {
-							hasUsage,
+							usage: measuredUsage,
 							dispatched,
 							...(providerMetadata ? { providerMetadata } : {}),
 						});
@@ -1012,20 +1010,13 @@ export function governedPiCompactionCompletion(
 						},
 					};
 				},
-				settled: async (receipt, message, measurement) => {
+				settled: async (receipt, _message, measurement) => {
 					if (!receipt) return;
-					const usage = measurement.hasUsage
-						? {
-								inputTokens:
-									message.usage.input +
-									message.usage.cacheRead +
-									message.usage.cacheWrite,
-								outputTokens: message.usage.output,
-								totalTokens: message.usage.totalTokens,
-							}
-						: measurement.dispatched
+					const usage =
+						measurement.usage ??
+						(measurement.dispatched
 							? { inputTokens: null, outputTokens: null, totalTokens: null }
-							: { inputTokens: 0, outputTokens: 0, totalTokens: 0 };
+							: { inputTokens: 0, outputTokens: 0, totalTokens: 0 });
 					await host.accounting.recordProviderUsage(
 						usage,
 						[],

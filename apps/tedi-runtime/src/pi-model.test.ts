@@ -283,7 +283,7 @@ test("system section replacement removes stale instructions", () => {
 });
 
 test("unknown usage remains explicit after an interrupted dispatch", async () => {
-	let measured: { hasUsage: boolean; dispatched: boolean } | undefined;
+	let measured: unknown;
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
 		resolveModel: () => v2([]),
@@ -296,13 +296,13 @@ test("unknown usage remains explicit after an interrupted dispatch", async () =>
 		.streamSimple(model, context)
 		.result();
 	assert.equal(result.stopReason, "error");
-	assert.deepEqual(measured, { hasUsage: false, dispatched: true });
+	assert.deepEqual(measured, { usage: undefined, dispatched: true });
 });
 
 test("cancellation after reservation releases undispatched reservation", async () => {
 	const abort = new AbortController();
 	let dispatches = 0;
-	let measured: { hasUsage: boolean; dispatched: boolean } | undefined;
+	let measured: unknown;
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
 		resolveModel: () => v2([], () => dispatches++),
@@ -318,7 +318,7 @@ test("cancellation after reservation releases undispatched reservation", async (
 		.result();
 	assert.equal(result.stopReason, "aborted");
 	assert.equal(dispatches, 0);
-	assert.deepEqual(measured, { hasUsage: false, dispatched: false });
+	assert.deepEqual(measured, { usage: undefined, dispatched: false });
 });
 
 test("opaque provider continuity survives durable serialization and replay", async () => {
@@ -397,6 +397,7 @@ test("usage settlement failure fences success before terminal delivery", async (
 
 test("actual SDK V4 dispatch tags files, retains signatures and preserves usage", async () => {
 	let request: LanguageModelV4CallOptions | undefined;
+	let measured: unknown;
 	const metadata = {
 		openai: {
 			itemId: "opaque-item",
@@ -454,7 +455,12 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 			type: "finish",
 			finishReason: { unified: "stop", raw: "stop" },
 			usage: {
-				inputTokens: { total: 16, noCache: 10, cacheRead: 4, cacheWrite: 2 },
+				inputTokens: {
+					total: 16,
+					noCache: 10,
+					cacheRead: 4,
+					cacheWrite: undefined,
+				},
 				outputTokens: { total: 6, text: 4, reasoning: 2 },
 			},
 		},
@@ -482,11 +488,19 @@ test("actual SDK V4 dispatch tags files, retains signatures and preserves usage"
 	const result = await createTedixPiProvider({
 		catalog: () => [model],
 		resolveModel: () => sdk,
+		settled: async (_receipt, _message, measurement) => {
+			measured = measurement.usage;
+		},
 	})
 		.streamSimple(model, input)
 		.result();
 	assert.equal(result.stopReason, "stop");
 	assert.equal(result.usage.totalTokens, 22);
+	assert.deepEqual(measured, {
+		inputTokens: 16,
+		outputTokens: 6,
+		totalTokens: 22,
+	});
 	assert.deepEqual(request?.prompt[1], {
 		role: "assistant",
 		content: [
@@ -699,7 +713,7 @@ test("idle provider timeout aborts SDK and settles unknown usage before terminal
 		prepare: async () => ({ receipt: "owned" }),
 		settled: async (receipt, message, measurement) => {
 			assert.equal(receipt, "owned");
-			assert.deepEqual(measurement, { hasUsage: false, dispatched: true });
+			assert.deepEqual(measurement, { usage: undefined, dispatched: true });
 			assert.equal(message.stopReason, "error");
 			await new Promise((resolve) => setTimeout(resolve, 5));
 			order.push("receipt");
@@ -732,7 +746,7 @@ test("idle provider header timeout settles actual dispatch without waiting for S
 		prepare: async () => ({ receipt: "header" }),
 		settled: async (receipt, _message, measurement) => {
 			assert.equal(receipt, "header");
-			assert.deepEqual(measurement, { hasUsage: false, dispatched: true });
+			assert.deepEqual(measurement, { usage: undefined, dispatched: true });
 			settled = true;
 		},
 	});

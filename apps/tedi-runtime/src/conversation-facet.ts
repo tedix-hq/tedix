@@ -866,16 +866,11 @@ export class ConversationFacet extends PiAgent<
 						throw new Error(
 							"Pi accounting receipt changed original run ownership",
 						);
-					const usage: FacetTurnUsage = measurement.hasUsage
-						? {
-								inputTokens:
-									message.usage.input +
-									message.usage.cacheRead +
-									message.usage.cacheWrite,
-								outputTokens: message.usage.output,
-								totalTokens: message.usage.totalTokens,
-							}
-						: { inputTokens: null, outputTokens: null, totalTokens: null };
+					const usage: FacetTurnUsage = measurement.usage ?? {
+						inputTokens: null,
+						outputTokens: null,
+						totalTokens: null,
+					};
 					await this.accounting.recordProviderUsage(
 						usage,
 						message.content
@@ -927,7 +922,7 @@ export class ConversationFacet extends PiAgent<
 										.filter((part) => part.type === "text")
 										.map((part) => part.text)
 										.join(""),
-									usage: measurement.hasUsage
+									usage: measurement.usage
 										? {
 												inputTokens: usage.inputTokens,
 												outputTokens: usage.outputTokens,
