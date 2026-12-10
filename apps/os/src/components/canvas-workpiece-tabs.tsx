@@ -94,6 +94,8 @@ export function canvasWorkpieceModeOptions(
 	fileEditorKind?: OsOutputKind | null,
 	/** The app saves records and the viewer is its owner or a builder. */
 	showData = false,
+	/** The app runs server.js, so it declares operations people can list. */
+	showOperations = false,
 ): CanvasWorkpieceModeOption[] {
 	const itemLabel =
 		doc.type === "gadget"
@@ -133,6 +135,15 @@ export function canvasWorkpieceModeOptions(
 							]),
 					...(showData
 						? [{ value: "data" as const, label: "Data", text: "Data" }]
+						: []),
+					...(showOperations
+						? [
+								{
+									value: "operations" as const,
+									label: "Operations",
+									text: "Operations",
+								},
+							]
 						: []),
 				]
 			: []),

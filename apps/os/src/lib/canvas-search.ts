@@ -32,6 +32,7 @@ export type CanvasWorkpieceMode =
 	| "edit"
 	| "history"
 	| "data"
+	| "operations"
 	| "connections"
 	| "activity";
 
@@ -75,6 +76,7 @@ const CANVAS_WORKPIECE_MODES = new Set<CanvasWorkpieceMode>([
 	"edit",
 	"history",
 	"data",
+	"operations",
 	"connections",
 	"activity",
 ]);
@@ -263,7 +265,10 @@ export function canvasModeIsValidForDoc(
 ): boolean {
 	if (doc.type === "repository") return mode === "workpiece";
 	return (
-		(mode !== "edit" && mode !== "history" && mode !== "data") ||
+		(mode !== "edit" &&
+			mode !== "history" &&
+			mode !== "data" &&
+			mode !== "operations") ||
 		doc.type === "gadget"
 	);
 }

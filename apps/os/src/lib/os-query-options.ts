@@ -472,6 +472,16 @@ export const appServerStorageQueryOptions = (
 		retry: false,
 	});
 
+/** The operations a runtime app declares: effect, Output slot and input. */
+export const appOperationsQueryOptions = (
+	workspaceId: string,
+	gadgetId: string,
+) =>
+	osQuery.osAppRuntime.listOperations.queryOptions({
+		input: { workspaceId, gadgetId },
+		retry: false,
+	});
+
 /**
  * Open a workspace as the signed-in person for one app: the collaborator
  * graph recomputes the role and returns the capability the runtime consumes.

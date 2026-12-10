@@ -55,6 +55,7 @@ import {
 import { CanvasStagePending } from "@/routes/-pending";
 import { EditorOpening } from "@/components/app-loading";
 import { AppDataBrowser } from "@/components/app-data-browser";
+import { AppOperationsList } from "@/components/app-operations-list";
 import { AppReviewRounds } from "@/components/app-review-rounds";
 import { CanvasProposals } from "@/components/canvas-proposals";
 import { CanvasPresence } from "@/components/canvas-presence";
@@ -2828,7 +2829,8 @@ export function CanvasPage({
 	   to Data shows the app to someone who cannot see its data. */
 	const shownWorkpieceMode =
 		(workpieceMode === "history" && selectedFileEditorKind) ||
-		(workpieceMode === "data" && !showSelectedAppData)
+		(workpieceMode === "data" && !showSelectedAppData) ||
+		(workpieceMode === "operations" && !selectedIsRuntimeApp)
 			? "workpiece"
 			: workpieceMode;
 	const fileEditorIds = new Set(outputEditors.values());
@@ -2842,6 +2844,7 @@ export function CanvasPage({
 		workpieceMode !== "connections" &&
 		workpieceMode !== "activity" &&
 		shownWorkpieceMode !== "data" &&
+		shownWorkpieceMode !== "operations" &&
 		(!narrow || mobilePane === "workpiece");
 
 	const workpieceViewOptions = selectedDoc
@@ -2852,6 +2855,7 @@ export function CanvasPage({
 				workpieceMode,
 				selectedFileEditorKind,
 				showSelectedAppData,
+				selectedIsRuntimeApp,
 			)
 		: [];
 	// A phone has room for one row above the open item, so the view tabs fold
@@ -3448,6 +3452,24 @@ export function CanvasPage({
 													title={
 														selectedGadgetDetail.data?.gadget.name ?? "This app"
 													}
+												/>
+											</div>
+										) : shownWorkpieceMode === "operations" &&
+										  selectedDoc.type === "gadget" ? (
+											<div className="canvas-secondary-view">
+												<SectionHeader className="border-b border-kumo-line pb-4">
+													<SectionHeading>
+														<SectionTitle>Operations</SectionTitle>
+														<SectionDescription className="max-w-3xl">
+															The actions this app declares. Effects are the
+															author's own labels, not a guarantee.
+														</SectionDescription>
+													</SectionHeading>
+												</SectionHeader>
+												<AppOperationsList
+													key={selectedDoc.id}
+													workspaceId={workspaceId}
+													gadgetId={selectedDoc.id}
 												/>
 											</div>
 										) : workpieceMode === "activity" ? (
