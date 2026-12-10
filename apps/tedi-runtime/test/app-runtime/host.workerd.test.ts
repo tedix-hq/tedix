@@ -421,6 +421,54 @@ describe("workspace app supervisor in workerd", () => {
 		).toEqual({ n: 1, version: "v1" });
 		expect(await call(stub, { method: "readHost" })).toBe(null);
 	});
+	it("lists and deletes an app's own storage for a builder only, keeping host keys out", async () => {
+		const stub = createHost();
+		await runInDurableObject(stub, (_instance, state) => {
+			state.storage.kv.put("hostSecret", "parent-only");
+		});
+		await call(stub, { method: "feedback", args: [{ text: "hello" }] });
+		expect(await call(stub)).toEqual({ n: 1, version: "v1" });
+		const code = files("v1");
+		const builder = (await mint(stub, code, { role: "build" })).token;
+		const first = await stub.storage({
+			session: builder,
+			operation: "list",
+			limit: 1,
+		});
+		expect(first).toMatchObject({
+			items: [{ key: "feedback", value: { text: "hello" } }],
+			nextAfter: "feedback",
+		});
+		expect(
+			await stub.storage({
+				session: builder,
+				operation: "list",
+				after: "feedback",
+				limit: 50,
+			}),
+		).toEqual({ items: [{ key: "n", value: 1, size: 1 }], nextAfter: null });
+		for (const token of [
+			(await mint(stub, code, { role: "use" })).token,
+			(
+				await mint(stub, code, {
+					role: "build",
+					previewId: "66666666-6666-4666-8666-666666666666",
+				})
+			).token,
+		])
+			await expect(
+				(async () =>
+					await stub.storage({
+						session: token,
+						operation: "delete",
+						key: "n",
+					}))(),
+			).rejects.toThrow("App storage requires build access");
+		expect(
+			await stub.storage({ session: builder, operation: "delete", key: "n" }),
+		).toEqual({ deleted: true });
+		expect(await call(stub)).toEqual({ n: 1, version: "v1" });
+	});
 	it("aborts old code on revision changes and preserves app SQLite", async () => {
 		const stub = createHost();
 		expect(await call(stub)).toEqual({ n: 1, version: "v1" });

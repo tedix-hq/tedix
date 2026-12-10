@@ -1073,8 +1073,16 @@ A deletion cannot be undone, and the app can save the key again later. The
 workspace audit trail records who deleted which key (`os.gadget_state.deleted`).
 Outside the OS, the same deletion is `delete_os_gadget_state_as_owner`.
 
-Data that `server.js` keeps with `ctx.storage.kv` is stored inside the app's
-own server and does not appear in **Data**.
+An app that runs `server.js` also has the **Data** tab, for the same people,
+with what its server code keeps with `ctx.storage.kv`. If the app also
+declares durable records, choose **App state** or **Server storage** at the
+top. Opening the list does not run the app: Tedix reads the storage directly.
+Each server record shows its size; a value larger than 65,536 characters of
+JSON, or one that cannot be written as JSON, is listed without its value.
+Server storage has no revisions, so **Delete** removes whatever the key holds
+when you confirm. The audit trail records who deleted which key
+(`os.app_storage.deleted`). Data the app keeps with `ctx.storage.sql` does not
+appear in **Data**.
 
 ### Offer file downloads
 

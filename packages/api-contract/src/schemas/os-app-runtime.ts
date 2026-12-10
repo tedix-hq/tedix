@@ -520,6 +520,39 @@ export const AppRuntimeScopeSchema = z.object({
 	gadgetId: z.uuid(),
 });
 
+/** A key an app's server.js saved with `ctx.storage.kv` (Cloudflare caps keys at 2 KiB). */
+export const AppServerStorageKeySchema = z.string().min(1).max(2048);
+
+/** Values larger than this, as JSON text, are listed without their value. */
+export const APP_SERVER_STORAGE_VALUE_LIMIT = 65536;
+
+/**
+ * One record from an app's server.js storage, read by the app host without
+ * running the app. `size` is the length of the value as JSON text. A value
+ * that is too large to list, or cannot be written as JSON (for example a
+ * Map or a BigInt), comes back as null with the reason in `omitted`.
+ */
+export const AppServerStorageRecordSchema = z.object({
+	key: AppServerStorageKeySchema,
+	value: JsonValueSchema.nullable(),
+	size: z.number().int().nonnegative(),
+	omitted: z.enum(["too_large", "not_json"]).optional(),
+});
+export type AppServerStorageRecord = z.infer<
+	typeof AppServerStorageRecordSchema
+>;
+
+export const AppServerStorageListInputSchema = AppRuntimeScopeSchema.extend({
+	prefix: z.string().min(1).max(512).optional(),
+	after: AppServerStorageKeySchema.optional(),
+	limit: z.number().int().min(1).max(100).default(50),
+});
+
+export const AppServerStorageListResultSchema = z.object({
+	items: z.array(AppServerStorageRecordSchema),
+	nextAfter: AppServerStorageKeySchema.nullable(),
+});
+
 export const AppDraftRoomScopeSchema = AppRuntimeScopeSchema.extend({
 	proposalId: z.uuid(),
 	expectedRevisionId: z.uuid(),

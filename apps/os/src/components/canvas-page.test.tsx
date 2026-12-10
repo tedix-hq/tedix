@@ -188,6 +188,8 @@ vi.mock("@/lib/api", () => ({
 				revision: null,
 				failingSinceRevision: null,
 			})),
+			// The Data tab of a runtime app lists its server storage.
+			listStorage: vi.fn(async () => ({ items: [], nextAfter: null })),
 		},
 		osWorkspaces: osWorkspacesApi,
 		osCompute: osComputeApi,

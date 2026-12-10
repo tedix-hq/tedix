@@ -7,7 +7,9 @@ import {
 	AppRuntimeArgumentsSchema,
 	AppRuntimeMethodSchema,
 	AppRuntimeFilesSchema,
+	APP_SERVER_STORAGE_VALUE_LIMIT,
 	type AppRuntimeOperation,
+	type AppServerStorageRecord,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
 	type AppRuntimeCallerContext,
@@ -294,6 +296,53 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			this.env.SECRETS_MASTER_KEY,
 			input.session,
 		);
+		return this.#queued(session, () => this.#call(input));
+	}
+	/**
+	 * What an app's server.js saved with `ctx.storage.kv`, for its owner or
+	 * builder. The host asks the app's own object for its records through
+	 * host-owned methods of the invocation wrapper: the app class is never
+	 * constructed and no capability is passed, so none of the app's code runs
+	 * for this. A builder can already read this storage by editing the app's
+	 * code, so the view grants nothing new.
+	 */
+	async storage(
+		input: AppServerStorageRequest,
+	): Promise<AppServerStorageReply> {
+		const session = await verifyWorkspaceAppSession(
+			this.env.SECRETS_MASTER_KEY,
+			input.session,
+		);
+		if (
+			(session.role !== "build" && session.role !== "owner") ||
+			session.previewId
+		)
+			throw new Error("FORBIDDEN: App storage requires build access");
+		return this.#queued(session, async () => {
+			if (this.#cutOff(session)) throw new Error("App access changed");
+			this.#claimScope(session);
+			const facet = (await this.#facet(session)) as unknown as {
+				storageList(
+					prefix: string | null,
+					after: string | null,
+					limit: number,
+				): Promise<unknown>;
+				storageDelete(key: string): Promise<unknown>;
+			};
+			if (input.operation === "delete")
+				return { deleted: (await facet.storageDelete(input.key)) === true };
+			return storagePage(
+				await facet.storageList(
+					input.prefix ?? null,
+					input.after ?? null,
+					input.limit,
+				),
+				input.limit,
+			);
+		});
+	}
+	/** Run one step against an app after the steps already queued for it. */
+	async #queued<T>(session: VerifiedSession, run: () => Promise<T>) {
 		const key = `${session.gadgetId}:${session.previewId ?? "main"}`;
 		const name = appFacetName(session);
 		// Retained RPC references must be revoked before another caller enters
@@ -304,7 +353,7 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			.then(async () => {
 				await this.#enter(name);
 				try {
-					return await this.#call(input);
+					return await run();
 				} finally {
 					this.#leave(name);
 				}
@@ -316,51 +365,23 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			if (this.#calls.get(key) === task) this.#calls.delete(key);
 		}
 	}
-	async #call(input: {
-		callId?: string;
-		session: string;
-		/** Required for drafts; a published revision's code is read on a cold start. */
-		files?: Record<string, string>;
-		/** The API's access check for this call, forwarded with each data read. */
-		callGrant?: string;
-		method: string;
-		args: unknown[];
-	}) {
-		const session = await verifyWorkspaceAppSession(
-			this.env.SECRETS_MASTER_KEY,
-			input.session,
-		);
-		if (!appRuntimePermission({ ...session, operation: "app.call" }).allowed)
-			throw new Error("App interaction requires use access");
-		if (this.#cutOff(session)) throw new Error("App access changed");
-		const method = AppRuntimeMethodSchema.parse(input.method);
-		const connectionEvent = session.principal.kind === "connection_event";
-		if (connectionEvent && method !== "onEvent")
-			throw new Error("Connection delivery requires onEvent");
-		const args = AppRuntimeArgumentsSchema.parse(input.args);
-		// A published revision's code is read here only when no isolate holds it,
-		// so a warm call carries no source; a draft always arrives with its files.
-		if (!input.files && (session.previewId || !session.codeDigest))
-			throw new Error("App code does not match the signed revision");
-		const files = input.files
-			? await signedFiles(input.files, session)
-			: () => this.#revisionFiles(session);
+	/** This host serves one workspace; the first session it sees fixes which. */
+	#claimScope(session: VerifiedSession) {
 		const scope = `${session.organizationId}:${session.workspaceId}`;
 		const currentScope = this.ctx.storage.kv.get<string>("scope");
 		if (currentScope && currentScope !== scope)
 			throw new Error("Workspace host scope mismatch");
 		this.ctx.storage.kv.put("scope", scope);
-		const connectedApp = `connection-events:${session.gadgetId}`;
-		if (
-			session.principal.kind === "share_session" &&
-			this.ctx.storage.kv.get(connectedApp)
-		)
-			throw new Error("FORBIDDEN: This app receives connection data");
-		const deliveryKey = connectionEvent
-			? `connection-event:${session.gadgetId}:${session.principal.id}`
-			: undefined;
-		if (deliveryKey && this.ctx.storage.kv.get(deliveryKey))
-			return { value: null, capabilityMs: 0 };
+	}
+	/** The app's running object for the signed revision, started if needed. */
+	async #facet(session: VerifiedSession, inputFiles?: Record<string, string>) {
+		// A published revision's code is read here only when no isolate holds it,
+		// so a warm call carries no source; a draft always arrives with its files.
+		if (!inputFiles && (session.previewId || !session.codeDigest))
+			throw new Error("App code does not match the signed revision");
+		const files = inputFiles
+			? await signedFiles(inputFiles, session)
+			: () => this.#revisionFiles(session);
 		if (
 			!session.previewId &&
 			this.ctx.storage.kv.get(
@@ -372,12 +393,12 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 		if (this.ctx.storage.kv.get(`closed:${name}`))
 			throw new Error("App draft closed");
 		// The invocation wrapper is cached alongside user code by Worker Loader.
-		const codeId = `${appRuntimeCodeId({ ...session, draftId: session.previewId })}${session.proposalId ? `:s${session.proposalSequence}` : ""}:host-v3`;
+		const codeId = `${appRuntimeCodeId({ ...session, draftId: session.previewId })}${session.proposalId ? `:s${session.proposalSequence}` : ""}:host-v4`;
 		const previous = this.ctx.storage.kv.get<string>(`code:${name}`);
 		if (previous && previous !== codeId)
 			this.ctx.facets.abort(name, new Error("App revision changed"));
 		this.ctx.storage.kv.put(`code:${name}`, codeId);
-		const facet = this.ctx.facets.get(name, () => {
+		return this.ctx.facets.get(name, () => {
 			const worker = loadAppRuntimeWorker(
 				withDynamicWorkerLoaderDiagnostics(this.env.LOADER, {
 					surface: "workspace_app_runtime",
@@ -404,6 +425,42 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			);
 			return { class: worker.getDurableObjectClass("AppInvocation") };
 		});
+	}
+	async #call(input: {
+		callId?: string;
+		session: string;
+		/** Required for drafts; a published revision's code is read on a cold start. */
+		files?: Record<string, string>;
+		/** The API's access check for this call, forwarded with each data read. */
+		callGrant?: string;
+		method: string;
+		args: unknown[];
+	}) {
+		const session = await verifyWorkspaceAppSession(
+			this.env.SECRETS_MASTER_KEY,
+			input.session,
+		);
+		if (!appRuntimePermission({ ...session, operation: "app.call" }).allowed)
+			throw new Error("App interaction requires use access");
+		if (this.#cutOff(session)) throw new Error("App access changed");
+		const method = AppRuntimeMethodSchema.parse(input.method);
+		const connectionEvent = session.principal.kind === "connection_event";
+		if (connectionEvent && method !== "onEvent")
+			throw new Error("Connection delivery requires onEvent");
+		const args = AppRuntimeArgumentsSchema.parse(input.args);
+		this.#claimScope(session);
+		const connectedApp = `connection-events:${session.gadgetId}`;
+		if (
+			session.principal.kind === "share_session" &&
+			this.ctx.storage.kv.get(connectedApp)
+		)
+			throw new Error("FORBIDDEN: This app receives connection data");
+		const deliveryKey = connectionEvent
+			? `connection-event:${session.gadgetId}:${session.principal.id}`
+			: undefined;
+		if (deliveryKey && this.ctx.storage.kv.get(deliveryKey))
+			return { value: null, capabilityMs: 0 };
+		const facet = await this.#facet(session, input.files);
 		const timing = { capabilityMs: 0 };
 		const endpoint = this.ctx.exports.WorkspaceAppCapability({
 			props: {
@@ -513,6 +570,56 @@ export class WorkspaceAppHostDO extends DurableObject<WorkspaceAppHostEnv> {
 			invocation.close();
 		}
 	}
+}
+
+export type AppServerStorageRequest = { session: string } & (
+	| { operation: "list"; prefix?: string; after?: string; limit: number }
+	| { operation: "delete"; key: string }
+);
+
+/** The API validates values again; `unknown` keeps RPC stub types shallow. */
+type AppServerStorageReply =
+	| { deleted: boolean }
+	| {
+			items: Array<Omit<AppServerStorageRecord, "value"> & { value: unknown }>;
+			nextAfter: string | null;
+	  };
+
+/**
+ * One page of an app's storage, checked like any reply from app code: the
+ * app's own isolate produced it, so its shape and sizes are not trusted.
+ */
+function storagePage(reply: unknown, limit: number) {
+	const malformed = () => new Error("App storage reply was malformed");
+	if (!Array.isArray(reply) || reply.length > limit + 1) throw malformed();
+	const items = reply.map((entry): AppServerStorageRecord => {
+		if (!Array.isArray(entry) || entry.length !== 3) throw malformed();
+		const [key, json, size] = entry as unknown[];
+		if (
+			typeof key !== "string" ||
+			key.length === 0 ||
+			key.length > 2048 ||
+			typeof size !== "number" ||
+			!Number.isSafeInteger(size) ||
+			size < 0
+		)
+			throw malformed();
+		if (json === null)
+			return size > APP_SERVER_STORAGE_VALUE_LIMIT
+				? { key, value: null, size, omitted: "too_large" }
+				: { key, value: null, size: 0, omitted: "not_json" };
+		if (
+			typeof json !== "string" ||
+			json.length > APP_SERVER_STORAGE_VALUE_LIMIT
+		)
+			throw malformed();
+		return { key, value: JSON.parse(json) as JsonValue, size: json.length };
+	});
+	const visible = items.slice(0, limit);
+	return {
+		items: visible,
+		nextAfter: items.length > limit ? visible.at(-1)!.key : null,
+	};
 }
 
 function appFacetName(session: VerifiedSession) {

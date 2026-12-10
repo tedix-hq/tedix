@@ -420,6 +420,28 @@ export const appStateRecordsQueryOptions = (
 	});
 
 /**
+ * What a runtime app's server.js saved with `ctx.storage.kv`, 100 records a
+ * page in key order. Only the app's builders may read it.
+ */
+export const appServerStorageQueryOptions = (
+	workspaceId: string,
+	gadgetId: string,
+	prefix?: string,
+) =>
+	osQuery.osAppRuntime.listStorage.infiniteOptions({
+		input: (after: string | undefined) => ({
+			workspaceId,
+			gadgetId,
+			limit: 100,
+			...(prefix ? { prefix } : {}),
+			...(after ? { after } : {}),
+		}),
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.nextAfter ?? undefined,
+		retry: false,
+	});
+
+/**
  * Open a workspace as the signed-in person for one app: the collaborator
  * graph recomputes the role and returns the capability the runtime consumes.
  */

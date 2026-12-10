@@ -2,6 +2,7 @@ import {
 	APP_SOURCE_VALIDATION_VERSION,
 	APP_SOURCE_VALIDATION_VERSION_HEADER,
 	AppRuntimeFilesSchema,
+	AppServerStorageKeySchema,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import { loadAppRuntimeWorker } from "@tedix/api-contract/utils/app-runtime";
 import {
@@ -17,6 +18,7 @@ import type { WorkspaceAppHostDO } from "./workspace-app-host-do";
 
 export const WORKSPACE_APP_CALL_PATH = "/__internal/workspace-app/call";
 export const WORKSPACE_APP_REVOKE_PATH = "/__internal/workspace-app/revoke";
+export const WORKSPACE_APP_STORAGE_PATH = "/__internal/workspace-app/storage";
 
 type WorkspaceAppRouteEnv = {
 	SECRETS_MASTER_KEY: string;
@@ -89,6 +91,68 @@ export async function handleWorkspaceAppCall(
 				"Server-Timing": `rt-host;dur=${Date.now() - started}, rt-capability;dur=${capabilityMs}`,
 			},
 		});
+	} catch (error) {
+		const classified = classifyAppCallError(error);
+		if (!classified) throw error;
+		return Response.json(
+			{ error: { code: classified.code, message: classified.message } },
+			{ status: classified.status },
+		);
+	}
+}
+
+const session = z.string().min(1).max(16000);
+const StorageRequestSchema = z.discriminatedUnion("operation", [
+	z
+		.object({
+			operation: z.literal("list"),
+			session,
+			prefix: z.string().min(1).max(512).optional(),
+			after: AppServerStorageKeySchema.optional(),
+			limit: z.number().int().min(1).max(100),
+		})
+		.strict(),
+	z
+		.object({
+			operation: z.literal("delete"),
+			session,
+			key: AppServerStorageKeySchema,
+		})
+		.strict(),
+]);
+
+/** List or delete an app's server.js storage for its owner or builder; the API checked the person. */
+export async function handleWorkspaceAppStorage(
+	request: Request,
+	env: WorkspaceAppRouteEnv,
+) {
+	if (!isServiceBinding(request.headers))
+		return new Response("Forbidden", { status: 403 });
+	if (request.method !== "POST")
+		return new Response("Method not allowed", { status: 405 });
+	if (!env.WORKSPACE_APP_HOST)
+		return new Response("App runtime unavailable", { status: 503 });
+	const parsed = StorageRequestSchema.safeParse(
+		await request.json().catch(() => null),
+	);
+	if (!parsed.success)
+		return new Response("Invalid storage request", { status: 400 });
+	let verified;
+	try {
+		verified = await verifyWorkspaceAppSession(
+			env.SECRETS_MASTER_KEY,
+			parsed.data.session,
+		);
+	} catch {
+		return new Response("Invalid app session", { status: 403 });
+	}
+	const host = durableObjectStubByName(
+		env.WORKSPACE_APP_HOST,
+		env,
+		`${verified.organizationId}:${verified.workspaceId}`,
+	);
+	try {
+		return Response.json(await host.storage(parsed.data));
 	} catch (error) {
 		const classified = classifyAppCallError(error);
 		if (!classified) throw error;

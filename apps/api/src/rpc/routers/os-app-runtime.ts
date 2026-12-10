@@ -85,7 +85,11 @@ import {
 	loadAppRuntimeRevision,
 	loadAppRuntimeDraft,
 	runAppRuntimeCall,
+	listAppServerStorage,
+	deleteAppServerStorage,
 } from "../../services/os-app-runtime-code";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	readGuestAppSlot,
 	resolveGuestAppCapabilityScope,
@@ -618,6 +622,87 @@ export function createOsAppRuntimeRouter() {
 		);
 		return { revision: OsGadgetRevisionSchema.parse(result.revision) };
 	});
+	/**
+	 * A session for the storage view of the published app. Only a signed-in
+	 * person who can build in this workspace (or owns it) gets one: never a
+	 * tedi, a machine, a share guest or a `use` member.
+	 */
+	async function storageSession(
+		context: BaseContext,
+		input: { workspaceId: string; gadgetId: string },
+	) {
+		if (context.authType !== "user" || !context.user?.sub || context.tediId)
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Only a signed-in person can see app storage here",
+			);
+		await requireWorkspaceCollaboratorAccess(
+			context,
+			input.workspaceId,
+			"app.edit",
+		);
+		const scope = await resolve(context, input);
+		const code = await load(context, scope);
+		const session = await mintWorkspaceAppSession(
+			context.env.SECRETS_MASTER_KEY,
+			{
+				...scope,
+				role: "build",
+				revision: code.revision,
+				grants: code.grants,
+				codeDigest: code.digest,
+				config: code.config,
+				compatibilityDate: code.compatibilityDate,
+			},
+		);
+		return { scope, session: session.token };
+	}
+	const listStorage = read.listStorage.handler(async ({ context, input }) => {
+		const { session } = await storageSession(context, input);
+		return listAppServerStorage(context.env, {
+			session,
+			limit: input.limit,
+			...(input.prefix ? { prefix: input.prefix } : {}),
+			...(input.after ? { after: input.after } : {}),
+		});
+	});
+	const deleteStorage = author.deleteStorage.handler(
+		async ({ context, input }) => {
+			const { scope, session } = await storageSession(context, input);
+			const result = await deleteAppServerStorage(context.env, {
+				session,
+				key: input.key,
+			});
+			if (result.deleted) {
+				const actor = auditActor(context);
+				try {
+					await emitAuditEvent(context.db, {
+						organizationId: scope.organizationId,
+						actorId: actor.actorId,
+						actorType: actor.actorType,
+						action: "os.app_storage.deleted",
+						resourceType: "os_gadget",
+						resourceId: scope.gadgetId,
+						metadata: {
+							workspaceId: scope.workspaceId,
+							revisionId: scope.revisionId,
+							key: input.key,
+							...actor.actorMetadata,
+						},
+						ipAddress: context.headers.get("CF-Connecting-IP"),
+						userAgent: context.headers.get("User-Agent"),
+					});
+				} catch (error) {
+					// The deletion already happened; never report it as failed.
+					console.error("os_app_storage_delete_audit_failed", {
+						gadgetId: scope.gadgetId,
+						exception: safeExceptionTopology(error),
+					});
+				}
+			}
+			return result;
+		},
+	);
 	const revisions = read.revisions.handler(async ({ context, input }) => {
 		const scope = await resolve(context, input);
 		const rows = await listOsGadgetRevisions(queryDb(context), scope, {
@@ -1599,6 +1684,8 @@ export function createOsAppRuntimeRouter() {
 		acceptEdit,
 		revisions,
 		restoreRevision,
+		listStorage,
+		deleteStorage,
 		saveDraft,
 		readDraftRoom,
 		submitDraftChange,

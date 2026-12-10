@@ -6,6 +6,7 @@
  * role first, then both come here.
  */
 import { serviceBindingFetch } from "@tedix/api-client/internal";
+import { z } from "zod";
 import {
 	JsonValueSchema,
 	type JsonValue,
@@ -13,6 +14,7 @@ import {
 import {
 	AppRuntimeConfigSchema,
 	AppRuntimeFilesSchema,
+	AppServerStorageListResultSchema,
 	type AppRuntimeRole,
 } from "@tedix/api-contract/schemas/os-app-runtime";
 import {
@@ -212,6 +214,55 @@ export async function runAppRuntimeCall(
 	if (input.waitUntil) input.waitUntil(settled);
 	else await settled;
 	return result;
+}
+
+/**
+ * List records an app's server.js keeps with `ctx.storage.kv`. The session
+ * must carry the build role; the app host reads the storage itself and runs
+ * none of the app's code.
+ */
+export async function listAppServerStorage(
+	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
+	request: { session: string; prefix?: string; after?: string; limit: number },
+) {
+	return AppServerStorageListResultSchema.parse(
+		await postAppServerStorage(env, { operation: "list", ...request }),
+	);
+}
+
+/** Delete one server.js storage key; false when the app had no such key. */
+export async function deleteAppServerStorage(
+	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
+	request: { session: string; key: string },
+) {
+	return z
+		.object({ deleted: z.boolean() })
+		.parse(
+			await postAppServerStorage(env, { operation: "delete", ...request }),
+		);
+}
+
+async function postAppServerStorage(
+	env: Pick<CloudflareEnv, "TEDI_SERVICE">,
+	body: Record<string, unknown>,
+): Promise<unknown> {
+	const response = await serviceBindingFetch(env.TEDI_SERVICE)(
+		"https://tedi-runtime/__internal/workspace-app/storage",
+		{
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				"X-Service-Binding": "true",
+			},
+			body: JSON.stringify(body),
+		},
+	);
+	if (!response.ok) {
+		const appError = await readAppCallError(response);
+		if (appError) throw createError(appError.code, appError.message);
+		throw createError(ErrorCodes.BAD_GATEWAY, "App storage is unavailable");
+	}
+	return response.json();
 }
 
 const FORWARDED_APP_ERROR_CODES = new Set<ErrorCode>([

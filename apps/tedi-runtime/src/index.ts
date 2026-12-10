@@ -145,8 +145,10 @@ import {
 	handleWorkspaceAppCloseDraft,
 	WORKSPACE_APP_CLOSE_DRAFT_PATH,
 	handleWorkspaceAppRevoke,
+	handleWorkspaceAppStorage,
 	WORKSPACE_APP_CALL_PATH,
 	WORKSPACE_APP_REVOKE_PATH,
+	WORKSPACE_APP_STORAGE_PATH,
 } from "./workspace-app-route";
 
 // @cloudflare/codemode resolves this exported class through the Agent DO's
@@ -1649,6 +1651,8 @@ const worker = {
 				return new Response("Forbidden", { status: 403 });
 			return handleWorkspaceAppCall(request, env);
 		}
+		if (url.pathname === WORKSPACE_APP_STORAGE_PATH)
+			return handleWorkspaceAppStorage(request, env);
 		if (url.pathname === WORKSPACE_APP_REVOKE_PATH) {
 			if (!isServiceBinding(request.headers))
 				return new Response("Forbidden", { status: 403 });

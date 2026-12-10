@@ -1,6 +1,7 @@
 import {
 	APP_RUNTIME_ENTRY,
 	APP_RUNTIME_SERVER_MODULE,
+	APP_SERVER_STORAGE_VALUE_LIMIT,
 	type AppRuntimeFiles,
 	type AppRuntimeOperation,
 	type AppRuntimeRole,
@@ -89,6 +90,26 @@ export class AppInvocation extends DurableObject {
       return await descriptor.value.apply(app, args);
     };
     return sink ? await consoleContext.run({ sink, ctx: this.ctx, sequence: 0 }, run) : await run();
+  }
+  // Host-owned storage view for the app's builders. These read and delete this
+  // object's own key-value records; they never construct App or hand out a
+  // capability, so no app code runs with the caller's authority.
+  storageList(prefix, after, limit) {
+    const options = { limit: limit + 1 };
+    if (prefix) options.prefix = prefix;
+    if (after) options.startAfter = after;
+    const items = [];
+    for (const [key, value] of this.ctx.storage.kv.list(options)) {
+      let json;
+      try { json = JSON.stringify(value); } catch {}
+      if (typeof json !== 'string') items.push([key, null, 0]);
+      else if (json.length > ${APP_SERVER_STORAGE_VALUE_LIMIT}) items.push([key, null, json.length]);
+      else items.push([key, json, json.length]);
+    }
+    return items;
+  }
+  storageDelete(key) {
+    return this.ctx.storage.kv.delete(key);
   }
 }`;
 

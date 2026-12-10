@@ -1,4 +1,5 @@
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
+import { auditDeliveryOutbox } from "@tedix/db/schema/audit-events";
 import { env as workerEnv } from "cloudflare:workers";
 import { workspaceOutputFixture } from "../../../test/workspace-output-fixture";
 import { createOsOutput } from "../../services/os-workspace-outputs";
@@ -445,6 +446,64 @@ describe("workspace app runtime API admission", () => {
 		expect(body).toMatchObject({ callId: receipts[0]!.id, method: "count" });
 		// A published revision's code is read by the host, never sent per call.
 		expect(body).not.toHaveProperty("files");
+	});
+	it("lists and deletes server.js storage only for a signed-in builder, and audits the delete", async () => {
+		const { router, env, client, fetch, db } = await fixture();
+		const sent: Array<Record<string, unknown>> = [];
+		fetch.mockImplementation(async (request: Request) => {
+			expect(new URL(request.url).pathname).toBe(
+				"/__internal/workspace-app/storage",
+			);
+			const body = (await request.json()) as Record<string, unknown>;
+			sent.push(body);
+			return Response.json(
+				body.operation === "list"
+					? { items: [{ key: "n", value: 1, size: 1 }], nextAfter: null }
+					: { deleted: true },
+			);
+		});
+		for (const context of [
+			userContext({ env, sub: "user-2" }),
+			apiKeyContext({ env, scopes: ["apps:read", "apps:write"] }),
+		]) {
+			const refused = createRouterClient(router, { context });
+			await expect(refused.listStorage(scope)).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			await expect(
+				refused.deleteStorage({ ...scope, key: "n" }),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+		}
+		expect(sent).toEqual([]);
+		expect(await client.listStorage({ ...scope, prefix: "n" })).toEqual({
+			items: [{ key: "n", value: 1, size: 1 }],
+			nextAfter: null,
+		});
+		expect(sent[0]).toMatchObject({
+			operation: "list",
+			prefix: "n",
+			limit: 50,
+		});
+		expect(sent[0]).not.toHaveProperty("files");
+		expect(
+			await verifyWorkspaceAppSession(key, sent[0]!.session as string),
+		).toMatchObject({
+			role: "build",
+			revisionId,
+			principal: { kind: "user", id: "user-1" },
+		});
+		expect(await client.deleteStorage({ ...scope, key: "n" })).toEqual({
+			deleted: true,
+		});
+		expect(
+			(await db.select().from(auditDeliveryOutbox))
+				.filter((row) => row.action === "os.app_storage.deleted")
+				.map((row) => ({
+					actor: row.actorId,
+					resource: row.resourceId,
+					key: (row.metadata as { key?: string } | null)?.key,
+				})),
+		).toEqual([{ actor: "user-1", resource: gadgetId, key: "n" }]);
 	});
 	it("records a failed use-role call without claiming a successful write", async () => {
 		const { router, env, db, fetch } = await fixture();

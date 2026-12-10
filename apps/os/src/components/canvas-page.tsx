@@ -1469,9 +1469,9 @@ export function CanvasPage({
 	const selectedDraftCount = selectedIsRuntimeApp
 		? selectedAppDrafts.length
 		: 0;
-	// The Data tab: records an app keeps through its declared state, shown to
-	// its owner and builders. Storage inside the app's own server is not part of
-	// it. This is the same open read the app view makes.
+	// The Data tab, shown to an app's owner and builders: records it keeps
+	// through its declared state and, for a runtime app, what its server.js
+	// keeps with ctx.storage.kv. This is the same open read the app view makes.
 	const selectedSavesAppState =
 		selectedDoc?.type === "gadget" &&
 		(selectedGadgetDetail.data?.currentRevision?.manifest.capabilities.some(
@@ -1481,10 +1481,11 @@ export function CanvasPage({
 			false);
 	const selectedAppOpen = useQuery({
 		...workspaceOpenQueryOptions(workspaceId ?? "", selectedAppId ?? ""),
-		enabled: workspaceId !== null && selectedSavesAppState,
+		enabled:
+			workspaceId !== null && (selectedSavesAppState || selectedIsRuntimeApp),
 	});
 	const selectedAppDataVisible =
-		selectedSavesAppState &&
+		(selectedSavesAppState || selectedIsRuntimeApp) &&
 		(selectedAppOpen.data?.isOwner === true ||
 			selectedAppOpen.data?.role === "build");
 	const selectedMediaKind =
@@ -3413,6 +3414,8 @@ export function CanvasPage({
 													key={selectedDoc.id}
 													workspaceId={workspaceId}
 													gadgetId={selectedDoc.id}
+													appState={selectedSavesAppState}
+													serverStorage={selectedIsRuntimeApp}
 													title={
 														selectedGadgetDetail.data?.gadget.name ?? "This app"
 													}

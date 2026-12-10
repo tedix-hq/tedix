@@ -24,6 +24,9 @@ import {
 	AppDraftRoomSubmissionSchema,
 	AppDraftRoomSnapshotSchema,
 	AppDraftRoomSubmitResultSchema,
+	AppServerStorageKeySchema,
+	AppServerStorageListInputSchema,
+	AppServerStorageListResultSchema,
 } from "../schemas/os-app-runtime";
 
 export const osAppRuntimeContract = oc
@@ -163,6 +166,30 @@ export const osAppRuntimeContract = oc
 				}).strict(),
 			)
 			.output(z.object({ result: JsonValueSchema })),
+		listStorage: oc
+			.route({
+				method: "POST",
+				path: "/storage/list",
+				summary: "List what an app's server.js saved, as its owner or builder",
+				description:
+					"A signed-in person with the build role (or the workspace owner) lists the key-value records the published app keeps with ctx.storage.kv, in key order. The app host reads the storage itself and never runs the app's code for it.",
+			})
+			.input(AppServerStorageListInputSchema.strict())
+			.output(AppServerStorageListResultSchema),
+		deleteStorage: oc
+			.route({
+				method: "POST",
+				path: "/storage/delete",
+				summary: "Delete one record from an app's server.js storage",
+				description:
+					"A signed-in person with the build role (or the workspace owner) deletes one key from the published app's ctx.storage.kv. The app host deletes it without running the app's code, and the audit trail names the person.",
+			})
+			.input(
+				AppRuntimeScopeSchema.extend({
+					key: AppServerStorageKeySchema,
+				}).strict(),
+			)
+			.output(z.object({ deleted: z.boolean() })),
 		draft: oc
 			.route({
 				method: "POST",

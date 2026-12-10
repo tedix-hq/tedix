@@ -612,6 +612,9 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osAppRuntime/readDraftRoom": "mcp:apps.write",
 	"osAppRuntime/submitDraftChange": "mcp:apps.write",
 	"osAppRuntime/mergeDraft": "mcp:apps.write",
+	// Signed-in builders only; the handler refuses tedis and machines.
+	"osAppRuntime/listStorage": "mcp:apps.read",
+	"osAppRuntime/deleteStorage": "mcp:apps.admin",
 	// Service-binding only: the tedi runtime calls these for a running app.
 	"osAppRuntime/capability": "platform:admin",
 	"osAppRuntime/recordTail": "platform:admin",

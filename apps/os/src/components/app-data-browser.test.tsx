@@ -6,10 +6,19 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/kumo/toast", () => ({ toast: toasts }));
 
-const api = vi.hoisted(() => ({ list: vi.fn(), ownerDelete: vi.fn() }));
+const api = vi.hoisted(() => ({
+	list: vi.fn(),
+	ownerDelete: vi.fn(),
+	listStorage: vi.fn(),
+	deleteStorage: vi.fn(),
+}));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osGadgetState: { list: api.list, ownerDelete: api.ownerDelete },
+		osAppRuntime: {
+			listStorage: api.listStorage,
+			deleteStorage: api.deleteStorage,
+		},
 		osWorkspaces: { gadgets: {}, workspaces: {}, outputs: {} },
 	},
 }));
@@ -62,7 +71,9 @@ function confirmDelete() {
 	].find((element) => element.textContent?.trim() === "Delete");
 }
 
-async function setup() {
+async function setup(
+	sources: { appState?: boolean; serverStorage?: boolean } = {},
+) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -75,6 +86,7 @@ async function setup() {
 					workspaceId={workspaceId}
 					gadgetId={gadgetId}
 					title="Coordinator"
+					{...sources}
 				/>
 			</QueryClientProvider>,
 		);
@@ -156,5 +168,38 @@ describe("AppDataBrowser", () => {
 		await until(() => toasts.success.mock.calls.length > 0);
 		await until(() => !document.querySelector('[data-app-data-key="a"]'));
 		expect(document.querySelector('[data-app-data-key="b"]')).not.toBeNull();
+	});
+	it("lists a runtime app's server storage and deletes a key after confirming", async () => {
+		api.listStorage.mockResolvedValueOnce({
+			items: [
+				{ key: "n", value: 3, size: 1 },
+				{ key: "big", value: null, size: 70000, omitted: "too_large" },
+			],
+			nextAfter: null,
+		});
+		api.deleteStorage.mockResolvedValue({ deleted: true });
+		await setup({ appState: false, serverStorage: true });
+		await until(() => !!button("Delete n"));
+		expect(api.list).not.toHaveBeenCalled();
+		expect(button("Open big")).toBeNull();
+		expect(
+			document.querySelector('[data-app-data-key="big"]')?.textContent,
+		).toContain("too large to show here");
+		api.listStorage.mockResolvedValue({
+			items: [{ key: "big", value: null, size: 70000, omitted: "too_large" }],
+			nextAfter: null,
+		});
+		await act(async () => button("Delete n")!.click());
+		await until(() => !!confirmDelete());
+		expect(api.deleteStorage).not.toHaveBeenCalled();
+		await act(async () => confirmDelete()!.click());
+		await until(() => api.deleteStorage.mock.calls.length > 0);
+		expect(api.deleteStorage.mock.calls[0]![0]).toEqual({
+			workspaceId,
+			gadgetId,
+			key: "n",
+		});
+		await until(() => !document.querySelector('[data-app-data-key="n"]'));
+		expect(toasts.success).toHaveBeenCalledWith("Deleted “n”");
 	});
 });
