@@ -160,10 +160,16 @@ const LEXICAL_RECALL_MAX_TERMS = 8;
  * Postgres recall bounds each candidate arm before the full-vector ranking.
  * A broad term can match tens of thousands of facts; ranking every one with
  * the entity-name subquery took seconds on PlanetScale (28 Nov 2026). Each
- * arm keeps only its best few hundred by a cheap single-vector score; the
- * combined ts_rank and the final limit below are unchanged.
+ * arm keeps only its best candidates by a cheap single-vector score; the
+ * combined ts_rank and the final limit of 40 are unchanged.
+ *
+ * Arms filter eligibility columns before this limit, so few candidates drop
+ * later and 100 is enough headroom. With 400, a tedi-scoped search over a
+ * cold cache spent most of its 450 ms budget on per-candidate metadata, edge
+ * and entity reads: past about 400 matches, latency no longer grew with the
+ * match count (10 Dec 2026).
  */
-const LEXICAL_RECALL_ARM_CANDIDATES = 400;
+const LEXICAL_RECALL_ARM_CANDIDATES = 100;
 
 /** Organization rows sampled to choose the content arm's plan. */
 const LEXICAL_RECALL_DENSITY_SAMPLE = 64;
