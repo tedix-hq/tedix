@@ -10,8 +10,19 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const queries = vi.hoisted(() => ({
 	compare: vi.fn(),
 	summary: vi.fn(),
+	promote: vi.fn(),
+	role: { current: "member" as string },
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: { harness: { promoteHarnessVersion: queries.promote } },
+}));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({
+		data: { authority: { role: queries.role.current } },
+	}),
 }));
 vi.mock("@/lib/os-query-options", () => ({
+	osQuery: { harness: { key: () => ["harness"] } },
 	harnessVersionsQueryOptions: vi.fn(),
 	harnessEvalRunsQueryOptions: vi.fn(),
 	harnessCompareQueryOptions: (tediId: string, id: string) => ({
@@ -26,6 +37,7 @@ vi.mock("@/lib/os-query-options", () => ({
 import {
 	filterRuns,
 	filterVersions,
+	describeAdvance,
 	HarnessVersionRow,
 } from "./harness-history";
 
@@ -153,5 +165,82 @@ describe("harness version comparison", () => {
 		expect(container.textContent).toContain("Lane validation failed");
 		await act(async () => root.unmount());
 		container.remove();
+	});
+});
+
+describe("advancing a harness version", () => {
+	const mount = async (status: HarnessVersion["promotionStatus"]) => {
+		const container = document.createElement("div");
+		document.body.append(container);
+		const root = createRoot(container);
+		const client = new QueryClient();
+		const invalidate = vi.spyOn(client, "invalidateQueries");
+		await act(async () => {
+			root.render(
+				<QueryClientProvider client={client}>
+					<HarnessVersionRow
+						tediId="tedi-1"
+						version={version("v2", "2026-12-01T00:00:00.000Z", status)}
+					/>
+				</QueryClientProvider>,
+			);
+		});
+		return { container, root, invalidate };
+	};
+	const click = async (container: HTMLElement, label: string) => {
+		const button = [...container.querySelectorAll("button")].find(
+			(b) => b.textContent?.trim() === label,
+		);
+		await act(async () => button?.click());
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+	};
+
+	it("offers no action to read-only members", async () => {
+		queries.role.current = "member";
+		const { container, root } = await mount("proposed");
+		expect(container.querySelector("[data-slot='harness-advance']")).toBeNull();
+		await act(async () => root.unmount());
+		container.remove();
+	});
+
+	it("confirms, advances, refetches, and shows a refusal reason", async () => {
+		queries.role.current = "admin";
+		queries.promote.mockResolvedValue({
+			decision: {
+				nextStatus: "proposed",
+				advanced: false,
+				applied: false,
+				harnessVersionId: "v2",
+				reasons: ["Lane validation failed"],
+			},
+		});
+		const { container, root, invalidate } = await mount("proposed");
+		await click(container, "Advance one step");
+		expect(queries.promote).not.toHaveBeenCalled();
+		await click(container, "Advance");
+		expect(queries.promote).toHaveBeenCalledWith({ harnessVersionId: "v2" });
+		expect(invalidate).toHaveBeenCalled();
+		expect(container.textContent).toContain(
+			"Not advanced: Lane validation failed",
+		);
+		await act(async () => root.unmount());
+		container.remove();
+	});
+
+	it("hides the action once a version is past the ladder", async () => {
+		queries.role.current = "owner";
+		const { container, root } = await mount("promoted");
+		expect(container.querySelector("[data-slot='harness-advance']")).toBeNull();
+		await act(async () => root.unmount());
+		container.remove();
+	});
+
+	it("describes applied and missing decisions", () => {
+		expect(
+			describeAdvance({ applied: true, nextStatus: "canary", reasons: [] }),
+		).toEqual({ ok: true, message: "Moved to Canary." });
+		expect(describeAdvance(null).ok).toBe(false);
 	});
 });

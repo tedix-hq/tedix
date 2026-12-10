@@ -1,5 +1,5 @@
 import { ClockCounterClockwise } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	HarnessEvalRun,
 	HarnessPromotionStatus,
@@ -8,6 +8,7 @@ import type {
 import { useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import {
 	Empty,
 	EmptyDescription,
@@ -30,21 +31,139 @@ import {
 	formatPercent,
 	useOsFormattingPreferences,
 } from "@/lib/format";
+import { osApi } from "@/lib/api";
 import { isAuthorizationError } from "@/lib/orpc-error";
 import {
 	harnessCompareQueryOptions,
 	harnessEvalRunsQueryOptions,
 	harnessEvalSummaryQueryOptions,
 	harnessVersionsQueryOptions,
+	osQuery,
 } from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /*
- * Read-only history of a tedi's harness (its instructions, model and tool
- * setup). Access: both reads need the `mcp:tedis.read` scope and a tedi owned
- * by the caller's organization, so any member can read them. Promoting a
- * version is a separate write (`mcp:tedis.write`) and is not offered here.
+ * History of a tedi's harness (its instructions, model and tool setup).
+ * Access: the reads need the `mcp:tedis.read` scope and a tedi owned by the
+ * caller's organization, so any member can read them. Advancing a version one
+ * step is a write (`tedis:update`, admin-tier), so only owners and admins see
+ * the Advance action. It never makes a version the live active one.
  */
+
+/** Roles the API lets advance a version (`tedis:update` is admin-tier). */
+export function canAdvanceHarnessVersions(role: string | null | undefined) {
+	return role === "owner" || role === "admin";
+}
+
+/** Statuses the promotion ladder can move forward from. */
+const ADVANCEABLE: ReadonlySet<HarnessPromotionStatus> = new Set([
+	"proposed",
+	"evaluated",
+	"canary",
+]);
+
+/** Plain-language result of one advance call. */
+export function describeAdvance(
+	decision: {
+		applied: boolean;
+		nextStatus: HarnessPromotionStatus;
+		reasons: string[];
+	} | null,
+): { ok: boolean; message: string } {
+	if (decision === null) {
+		return { ok: false, message: "This version no longer exists." };
+	}
+	if (decision.applied) {
+		return {
+			ok: true,
+			message: `Moved to ${PROMOTION_STATUS[decision.nextStatus].label}.`,
+		};
+	}
+	const reasons = decision.reasons.join(" ");
+	return {
+		ok: false,
+		message: reasons
+			? `Not advanced: ${reasons}`
+			: "Not advanced: the promotion gate did not allow it.",
+	};
+}
+
+function AdvanceVersion({ version }: { version: HarnessVersion }) {
+	const queryClient = useQueryClient();
+	const [confirming, setConfirming] = useState(false);
+	const advance = useMutation({
+		mutationFn: () =>
+			osApi.harness.promoteHarnessVersion({ harnessVersionId: version.id }),
+		onSettled: async () => {
+			setConfirming(false);
+			await queryClient.invalidateQueries({
+				queryKey: osQuery.harness.key({ type: "query" }),
+			});
+		},
+	});
+	const result = advance.data ? describeAdvance(advance.data.decision) : null;
+	return (
+		<div data-slot="harness-advance" className="grid min-w-0 gap-1">
+			{confirming ? (
+				<div
+					className="flex flex-wrap items-center gap-2"
+					role="group"
+					aria-label="Confirm advance"
+				>
+					<Text as="span" role="label" tone="secondary">
+						Advance version {version.version} one step? It will not become the
+						active version.
+					</Text>
+					<Button
+						size="sm"
+						loading={advance.isPending}
+						onClick={() => advance.mutate()}
+					>
+						Advance
+					</Button>
+					<Button
+						size="sm"
+						variant="ghost"
+						disabled={advance.isPending}
+						onClick={() => setConfirming(false)}
+					>
+						Cancel
+					</Button>
+				</div>
+			) : (
+				<Button
+					size="sm"
+					variant="link"
+					className="w-fit"
+					onClick={() => {
+						advance.reset();
+						setConfirming(true);
+					}}
+				>
+					Advance one step
+				</Button>
+			)}
+			{result && (
+				<Text
+					as="span"
+					role="label"
+					tone={result.ok ? "secondary" : "error"}
+					data-slot="harness-advance-result"
+				>
+					{result.message}
+				</Text>
+			)}
+			{advance.isError && (
+				<Text as="span" role="label" tone="error">
+					{isAuthorizationError(advance.error)
+						? "Your access does not allow advancing versions."
+						: "The version could not be advanced. Try again."}
+				</Text>
+			)}
+		</div>
+	);
+}
 
 export const PROMOTION_STATUS: Record<
 	HarnessPromotionStatus,
@@ -253,6 +372,7 @@ export function HarnessVersionRow({
 }) {
 	useOsFormattingPreferences();
 	const [open, setOpen] = useState(false);
+	const role = useOsOperationalContext().data?.authority?.role;
 	const status = PROMOTION_STATUS[version.promotionStatus];
 	return (
 		<li
@@ -271,6 +391,11 @@ export function HarnessVersionRow({
 				<Created at={version.createdAt} />
 				{version.reason ? ` · ${version.reason}` : ""}
 			</Text>
+			{tediId &&
+				canAdvanceHarnessVersions(role) &&
+				ADVANCEABLE.has(version.promotionStatus) && (
+					<AdvanceVersion version={version} />
+				)}
 			{tediId && (
 				<>
 					<button
@@ -335,7 +460,7 @@ function HistoryEmpty({
 	);
 }
 
-/** Harness versions and eval runs for one tedi, newest first. Read-only. */
+/** Harness versions and eval runs for one tedi, newest first. */
 export function HarnessHistory({ tediId }: { tediId: string }) {
 	useOsFormattingPreferences();
 	const [versionFilter, setVersionFilter] = useState<VersionFilter>("all");
@@ -360,7 +485,8 @@ export function HarnessHistory({ tediId }: { tediId: string }) {
 					<SectionTitle>Harness</SectionTitle>
 					<SectionDescription>
 						Each time this tedi's setup changes it gets a new version, and
-						evaluations score it. Newest first. Promotion happens elsewhere.
+						evaluations score it. Newest first. Owners and admins can advance a
+						version one step.
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
