@@ -1,4 +1,5 @@
 import { CardReviewBrowser } from "./card-review-browser";
+import { GadgetReviewFeedback } from "./card-review-gadget-feedback";
 import { useFactoryDelivery } from "@/lib/use-factory-delivery";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import type {
@@ -301,6 +302,7 @@ export function CardReviewApp({
 	classPolicies,
 	focusCardKey,
 	onFocusHandled,
+	reviewGadget,
 }: {
 	config: CardReviewConfig;
 	inDeck?: boolean;
@@ -308,6 +310,8 @@ export function CardReviewApp({
 	classPolicies?: DecisionDeckConfig["classPolicies"];
 	focusCardKey?: string;
 	onFocusHandled?: () => void;
+	/** The app this view runs as; shows the reviewer's feedback on its active review round. */
+	reviewGadget?: { workspaceId: string; gadgetId: string };
 }) {
 	useOsLocale();
 	const queryClient = useQueryClient();
@@ -1629,6 +1633,7 @@ export function CardReviewApp({
 					sheets={cardSheets}
 				/>
 			)}
+			{reviewGadget && <GadgetReviewFeedback {...reviewGadget} />}
 		</div>
 	);
 }

@@ -40,6 +40,9 @@ vi.mock("@/lib/api", () => ({
 		userProfile: { getMine: vi.fn() },
 		userSettings: { getPreferences: vi.fn() },
 		attention: { decideDeckCard: vi.fn() },
+		osShares: {
+			reviews: { getForGadget: vi.fn(), saveGadgetFeedback: vi.fn() },
+		},
 	},
 }));
 vi.mock("@/components/blueprints-page", () => ({
@@ -193,13 +196,22 @@ async function flush() {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 	});
 }
-async function mount(inDeck = true, overlay = false, appConfig = config) {
+async function mount(
+	inDeck = true,
+	overlay = false,
+	appConfig = config,
+	reviewGadget?: { workspaceId: string; gadgetId: string },
+) {
 	root ??= createRoot(host);
 	await act(async () =>
 		root!.render(
 			<QueryClientProvider client={client}>
 				<CardFaceContext value={{ presentation: null, confidence: null }}>
-					<CardReviewApp config={appConfig} inDeck={inDeck} />
+					<CardReviewApp
+						config={appConfig}
+						inDeck={inDeck}
+						reviewGadget={reviewGadget}
+					/>
 					{overlay && (
 						<Sheet open>
 							<SheetContent>
@@ -811,6 +823,94 @@ describe("CardReviewApp decision interactions", () => {
 		);
 		await click("Show all cards");
 		expect(host.textContent).toContain("Practice cards today · #2");
+	});
+});
+
+describe("CardReviewApp reviewer feedback on the app's review round", () => {
+	const gadget = {
+		workspaceId: "00000000-0000-4000-8000-000000000002",
+		gadgetId: "00000000-0000-4000-8000-000000000009",
+	};
+	const card = (id: string, title: string) => ({
+		id,
+		title,
+		url: "https://example.test/thread",
+		relevance: "",
+		draft: `Draft for ${title}`,
+		evidence: [],
+		effort: "low",
+		checks: [],
+	});
+	const batch = {
+		id: "00000000-0000-4000-8000-0000000000b1",
+		title: "Review these threads",
+		cards: [card("a", "Price question"), card("b", "Hostile thread")],
+	};
+	const reviews = () => vi.mocked(osApi.osShares.reviews);
+
+	it("lists the reviewer's saved feedback and saves new feedback, then refreshes the list", async () => {
+		const feedback = [
+			{
+				cardId: "a",
+				reviewerId: "me",
+				revision: 2,
+				decision: "ready",
+				editedReply: "Edited reply",
+				reason: "Clear price",
+				updatedAt: "2026-12-10T10:00:00Z",
+			},
+		];
+		reviews().getForGadget.mockImplementation(
+			async () => ({ batch, feedback: structuredClone(feedback) }) as never,
+		);
+		reviews().saveGadgetFeedback.mockImplementation(async (input) => {
+			const saved = {
+				cardId: input.cardId,
+				reviewerId: "me",
+				revision: input.expectedRevision + 1,
+				decision: input.decision,
+				editedReply: input.editedReply,
+				reason: input.reason,
+				updatedAt: "2026-12-10T11:00:00Z",
+			};
+			feedback.push(saved as (typeof feedback)[number]);
+			return { feedback: saved } as never;
+		});
+		await mount(false, false, config, gadget);
+		const section = host.querySelector("[data-card-review-gadget-feedback]")!;
+		const entry = (id: string) =>
+			section.querySelector<HTMLElement>(`[data-review-card="${id}"]`)!;
+		expect(reviews().getForGadget).toHaveBeenCalledTimes(1);
+		expect(entry("a").textContent).toContain("Saved · Looks good");
+		expect(entry("a").querySelector<HTMLInputElement>("input")!.value).toBe(
+			"Clear price",
+		);
+		expect(entry("b").textContent).toContain("Not reviewed yet");
+
+		const choose = (label: string) =>
+			[...entry("b").querySelectorAll("button")].find(
+				(node) => node.textContent === label,
+			)!;
+		await act(async () => choose("Skip").click());
+		await type(
+			'[data-review-card="b"] input',
+			"Hostile discussion, not worth a reply.",
+		);
+		await act(async () => choose("Save feedback").click());
+		await flush();
+
+		expect(reviews().saveGadgetFeedback.mock.calls[0]![0]).toEqual({
+			...gadget,
+			batchId: batch.id,
+			cardId: "b",
+			expectedRevision: 0,
+			decision: "skip",
+			editedReply: "Draft for Hostile thread",
+			reason: "Hostile discussion, not worth a reply.",
+		});
+		expect(reviews().getForGadget).toHaveBeenCalledTimes(2);
+		expect(entry("b").textContent).toContain("Saved · Skip");
+		expect(entry("b").textContent).not.toContain("Unsaved changes");
 	});
 });
 

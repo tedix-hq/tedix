@@ -310,6 +310,15 @@ export const osSharesQueryOptions = (
 	input: ClientInput<typeof osApi.osShares.shares.list>,
 ) => osQuery.osShares.shares.list.queryOptions({ input });
 
+/** The signed-in reviewer's own feedback on an app's active review batch. */
+export const gadgetReviewQueryOptions = (
+	workspaceId: string,
+	gadgetId: string,
+) =>
+	osQuery.osShares.reviews.getForGadget.queryOptions({
+		input: { workspaceId, gadgetId },
+	});
+
 /** The people invited to one permanent link. */
 export const shareInviteesQueryOptions = (shareId: string) =>
 	osQuery.osShares.shares.invitees.list.queryOptions({ input: { shareId } });

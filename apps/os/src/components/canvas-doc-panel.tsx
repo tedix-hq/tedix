@@ -914,6 +914,7 @@ export function CanvasDocPanel({
 						key={gadgetDetail.data?.currentRevision?.id}
 						manifest={builtinManifest!}
 						workspaceId={workspaceId}
+						gadgetId={doc.id}
 					/>
 				</div>
 			) : session || isRuntimeApp ? (

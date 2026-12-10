@@ -215,6 +215,7 @@ export function WorkspaceAppRenderer({
 	manifest,
 	browserView,
 	workspaceId,
+	gadgetId,
 	activityFeed,
 	computers,
 	sessionControls,
@@ -222,6 +223,8 @@ export function WorkspaceAppRenderer({
 	manifest: OsGadgetManifest;
 	browserView?: GuestBrowserView;
 	workspaceId?: string;
+	/** The installed app being shown, when it is one a person opened. */
+	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
 	sessionControls?: boolean;
@@ -233,6 +236,7 @@ export function WorkspaceAppRenderer({
 			<InstalledApp
 				manifest={manifest}
 				workspaceId={workspaceId}
+				gadgetId={gadgetId}
 				activityFeed={activityFeed}
 				computers={computers}
 				sessionControls={sessionControls}
@@ -244,12 +248,14 @@ export function WorkspaceAppRenderer({
 function InstalledApp({
 	manifest,
 	workspaceId,
+	gadgetId,
 	activityFeed,
 	computers,
 	sessionControls,
 }: {
 	manifest: OsGadgetManifest;
 	workspaceId?: string;
+	gadgetId?: string;
 	activityFeed?: ActivityFeedNavigation;
 	computers?: ComputersNavigation;
 	sessionControls?: boolean;
@@ -415,7 +421,15 @@ function InstalledApp({
 			);
 	}
 	const review = cardReviewConfigFromManifest(manifest);
-	if (review.kind === "ok") return <CardReviewApp config={review.config} />;
+	if (review.kind === "ok")
+		return (
+			<CardReviewApp
+				config={review.config}
+				reviewGadget={
+					workspaceId && gadgetId ? { workspaceId, gadgetId } : undefined
+				}
+			/>
+		);
 	return (
 		<Alert variant="warning">
 			<AlertTitle>This app's settings need a fix</AlertTitle>
