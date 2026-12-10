@@ -168,10 +168,8 @@ describe("CanvasPresence", () => {
 		);
 		// The person in a file gets a button that opens it; the one with a
 		// label but no id stays inert text.
-		expect(html).toContain('title="Open Launch deck"');
-		expect(html.match(/<button[^>]*class="canvas-presence-open/g)).toHaveLength(
-			1,
-		);
+		expect(html).toContain('aria-label="Open Launch deck"');
+		expect(html.match(/<button[^>]*canvas-presence-open/g)).toHaveLength(1);
 	});
 
 	it("maps a participant to the file their location names", () => {
