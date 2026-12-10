@@ -963,6 +963,7 @@ export const apps = pgTable(
 		visibility: text("visibility").default("private"),
 		logoUrl: text("logo_url"),
 		metadata: jsonb("metadata"),
+		upstreamHealth: jsonb("upstream_health"),
 		gatingMetadata: jsonb("gating_metadata"),
 		sourceAppId: text("source_app_id"),
 		catalogAppId: text("catalog_app_id"),

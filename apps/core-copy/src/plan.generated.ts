@@ -1495,6 +1495,7 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"visibility": "value",
 			"logo_url": "value",
 			"metadata": "json",
+			"upstream_health": "json",
 			"gating_metadata": "json",
 			"source_app_id": "value",
 			"catalog_app_id": "value",

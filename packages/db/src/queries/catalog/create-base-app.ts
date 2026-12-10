@@ -242,6 +242,7 @@ export async function createBaseAppFromCatalog(
 				},
 			},
 			gatingMetadata: null,
+			upstreamHealth: null,
 			sourceAppId: null,
 			catalogAppId,
 			activeConfigVersionId: null,

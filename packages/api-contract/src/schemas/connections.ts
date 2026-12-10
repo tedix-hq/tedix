@@ -5,6 +5,7 @@
 
 import * as z from "zod";
 import { JsonValueSchema } from "./common";
+import { UpstreamHealthSchema } from "./upstream-health";
 import { TOOL_OPERATIONAL_RISK_TIER_VALUES } from "./tools";
 import { OS_OUTPUT_CONTENT_MAX_BYTES } from "../utils/os-output-limits";
 
@@ -603,6 +604,8 @@ export const ConnectionReferenceSchema = z.object({
 	/** Human app name for display; the slug stays the stable identifier. */
 	appName: z.string().optional(),
 	source: z.enum(["app", "tool", "aggregate"]),
+	/** Recent calls to this app's upstream MCP server; absent when never called. */
+	upstreamHealth: UpstreamHealthSchema.optional(),
 });
 /** "Check each person's access" on one organization account. */
 export const ConnectionAccessCheckSchema = z.object({

@@ -1,0 +1,1 @@
+ALTER TABLE `apps` ADD `upstream_health` text;

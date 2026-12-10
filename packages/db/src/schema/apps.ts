@@ -26,6 +26,7 @@ import {
 	unique,
 } from "drizzle-orm/sqlite-core";
 import { appCatalog } from "./catalog";
+import type { UpstreamHealthRecord } from "@tedix/api-contract/schemas/upstream-health";
 import { organizations } from "./organizations";
 
 export const apps = sqliteTable(
@@ -123,6 +124,12 @@ export const apps = sqliteTable(
 		// Contains: branding profile, jobIds, webhook data, capabilities
 		// ==========================================================================
 		metadata: text("metadata", { mode: "json" }).$type<AppMetadata>(),
+
+		// Rolling health of this app's upstream MCP server, written by the MCP
+		// proxy after each call. Counters and plain-words status only.
+		upstreamHealth: text("upstream_health", {
+			mode: "json",
+		}).$type<UpstreamHealthRecord>(),
 
 		// ==========================================================================
 		// GATING METADATA (JSON)

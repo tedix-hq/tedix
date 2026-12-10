@@ -1,0 +1,37 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "32fe3b19-2980-4ce9-99f9-6ba3f8d1254c",
+	"prevIds": ["fa4da0e8-4d84-4e38-a28c-3b30e91bbf25"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": ["column", "public", "apps", "upstream_health"],
+			"writes": [
+				"s|col|public.apps.upstream_health",
+				"n|col|public.apps.upstream_health",
+				"e|col|public.apps.upstream_health"
+			],
+			"reads": ["n|tbl|public.apps", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "apps",
+				"name": "upstream_health",
+				"type": "jsonb",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

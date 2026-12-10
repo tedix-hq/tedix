@@ -2396,6 +2396,10 @@
 		{
 			"name": "20261209221610_workers-ai-key-execution/migration.sql",
 			"sha256": "a745f2afe7744685ab5c07629529a5b579c530363fb4786568782929effbc67b"
+		},
+		{
+			"name": "20261210034755_apps-upstream-health/migration.sql",
+			"sha256": "07c65205327ca23b9e35871896c05a044613d145c238c1f8c78b28a162048105"
 		}
 	]
 }

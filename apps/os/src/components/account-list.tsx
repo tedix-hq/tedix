@@ -271,6 +271,31 @@ function connectionServiceSummary(
 	return `${status} · ${inventory}${serviceHealth.checkedAt ? ` · Checked ${formatDateTime(new Date(serviceHealth.checkedAt))}` : ""}`;
 }
 
+/** Recent real calls, as the gateway saw them; "" when none were recorded. */
+export function upstreamCallSummary(
+	health: NonNullable<Reference["upstreamHealth"]> | undefined,
+): string {
+	if (!health || health.state === "unknown") return "No calls yet";
+	const when = (iso: string | null) => {
+		const date = iso ? new Date(iso) : null;
+		return date && !Number.isNaN(date.getTime()) ? formatDateTime(date) : null;
+	};
+	const parts = [
+		health.state === "failing" ? "Failing" : "Working",
+		health.lastSuccessAt
+			? `last success ${when(health.lastSuccessAt) ?? "unknown"}`
+			: "no success yet",
+		health.medianLatencyMs == null
+			? null
+			: `median ${formatCount(health.medianLatencyMs)} ms over ${formatCount(health.sampleCount)} ${health.sampleCount === 1 ? "call" : "calls"}`,
+	];
+	if (health.lastError)
+		parts.push(
+			`last error: ${health.lastError}${when(health.lastErrorAt) ? ` (${when(health.lastErrorAt)})` : ""}`,
+		);
+	return parts.filter(Boolean).join(" · ");
+}
+
 function formatChecked(iso: string | undefined): string | null {
 	if (!iso) return null;
 	const date = new Date(iso);
@@ -1273,6 +1298,12 @@ function MoreDetails({
 												</Text>
 												<Text role="label" tone="secondary">
 													{connectionServiceSummary(health)}
+												</Text>
+												<Text role="label" tone="secondary">
+													{upstreamCallSummary(
+														row.references.find((ref) => ref.appSlug === slug)
+															?.upstreamHealth,
+													)}
 												</Text>
 												{health?.detail && (
 													<Text role="label" tone="secondary">

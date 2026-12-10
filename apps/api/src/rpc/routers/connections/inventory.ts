@@ -32,6 +32,7 @@ import {
 	requireUserId,
 	fetchNamedConnection,
 } from "./policy-resolution";
+import { listUpstreamHealthByApp } from "@tedix/db/queries/mcp-upstream-health";
 import { collectReferencedProviders } from "./provider-registration";
 import { mapConnectionRecord } from "./url-and-scopes";
 import { readConnectionProviders } from "./discovery-user";
@@ -594,7 +595,33 @@ export async function readConnectionsOverview(
 							: row.referencesComplete && row.references.length === 0))),
 		)
 		.sort((a, b) => a.provider.name.localeCompare(b.provider.name));
-	const page = filtered.slice(input.offset, input.offset + input.limit);
+	const rawPage = filtered.slice(input.offset, input.offset + input.limit);
+	const upstreamHealth = await listUpstreamHealthByApp(
+		context.db,
+		organizationId,
+		[
+			...new Set(
+				rawPage.flatMap((row) =>
+					[...row.references, ...(row.bindingTargets ?? [])].map(
+						(reference) => reference.appId,
+					),
+				),
+			),
+		],
+	);
+	const withHealth = (
+		reference: ConnectionInventoryRow["references"][number],
+	) => {
+		const health = upstreamHealth.get(reference.appId);
+		return health ? { ...reference, upstreamHealth: health } : reference;
+	};
+	const page = rawPage.map((row) => ({
+		...row,
+		references: row.references.map(withHealth),
+		...(row.bindingTargets
+			? { bindingTargets: row.bindingTargets.map(withHealth) }
+			: {}),
+	}));
 	return {
 		organizationId,
 		scope: input.scope,

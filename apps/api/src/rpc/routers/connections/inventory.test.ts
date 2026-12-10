@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 	instances: vi.fn(),
 	apiKeyProvider: false,
 	personalPins: new Map<string, Set<string | null>>(),
+	upstreamHealth: [] as Array<[string, unknown]>,
 }));
 
 vi.mock("../../../lib/descope-management", () => ({
@@ -77,6 +78,9 @@ vi.mock(
 		listPersonalResourceDelegations: vi.fn(async () => []),
 	}),
 );
+vi.mock("@tedix/db/queries/mcp-upstream-health", () => ({
+	listUpstreamHealthByApp: vi.fn(async () => new Map(mocks.upstreamHealth)),
+}));
 vi.mock("./discovery-user", () => ({
 	readConnectionProviders: vi.fn(async () => ({
 		data: ["present", "missing", "expired", "restricted", "unknown"].map(
@@ -122,6 +126,7 @@ vi.mock("./provider-registration", () => ({
 beforeEach(() => {
 	vi.clearAllMocks();
 	mocks.apiKeyProvider = false;
+	mocks.upstreamHealth = [];
 	mocks.personalPins = new Map(
 		["present", "missing", "expired", "restricted", "unknown"].map((state) => [
 			state,
@@ -380,6 +385,32 @@ describe("readGoogleAccountEmail", () => {
 			readGoogleAccountEmail("token", ["email", "Mail.Read"], fetcher),
 		).resolves.toBeNull();
 		expect(fetcher).not.toHaveBeenCalled();
+	});
+});
+
+describe("upstream server health on references", () => {
+	it("returns the recorded state for an app's server and nothing for an unrecorded one", async () => {
+		const run = () =>
+			call(
+				getConnectionsOverview,
+				ConnectionInventoryInputSchema.parse({ providerId: "present" }),
+				{ context: apiKeyContext({ scopes: ["apps:read"] }) },
+			);
+		expect((await run()).rows[0]?.references[0]).not.toHaveProperty(
+			"upstreamHealth",
+		);
+		const failing = {
+			state: "failing",
+			lastSuccessAt: "2026-12-10T09:00:00.000Z",
+			lastErrorAt: "2026-12-10T10:00:00.000Z",
+			lastError: "The server had an internal error",
+			medianLatencyMs: 420,
+			sampleCount: 12,
+		};
+		mocks.upstreamHealth = [["app-1", failing]];
+		expect((await run()).rows[0]?.references[0]?.upstreamHealth).toEqual(
+			failing,
+		);
 	});
 });
 

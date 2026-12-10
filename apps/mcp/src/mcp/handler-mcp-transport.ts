@@ -7,6 +7,7 @@ import {
 	DOCS_TOOL_SCOPES,
 	type DocsToolName,
 } from "@tedix/api-contract/contracts/docs-tool-scopes";
+import { recordUpstreamOutcome } from "./upstream-health-recorder";
 import { applyMcpCustomHeaders } from "./handler-external-request";
 import {
 	readToolConfigExtension,
@@ -960,6 +961,7 @@ export async function executeMcpTransport(
 		const providerArgsDigest = ctx.expectedPolicyProbe
 			? await sha256Hex(JSON.stringify(params))
 			: null;
+		const upstreamStartedAt = Date.now();
 		const upstream = await callUpstreamMcpTool({
 			url: mcpServerUrl,
 			fetcher,
@@ -1062,6 +1064,16 @@ export async function executeMcpTransport(
 			signal,
 			timeoutMs: timeout,
 		});
+		// A caller who gave up says nothing about the server.
+		if (!ctx.signal?.aborted)
+			await recordUpstreamOutcome({
+				env: ctx.env,
+				organizationId:
+					ctx.callerIdentity?.organizationId ?? ctx.app.organizationId,
+				appId: ctx.appId,
+				startedAt: upstreamStartedAt,
+				outcome: upstream,
+			});
 		if (!upstream.ok) {
 			ctx.signal?.throwIfAborted();
 			return {

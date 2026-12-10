@@ -351,6 +351,7 @@
 		"./schemas/connection-provider-templates": "./src/schemas/connection-provider-templates.ts",
 		"./schemas/connections": "./src/schemas/connections.ts",
 		"./schemas/connection-account-access": "./src/schemas/connection-account-access.ts",
+		"./schemas/upstream-health": "./src/schemas/upstream-health.ts",
 		"./schemas/content": "./src/schemas/content.ts",
 		"./schemas/control-plane": "./src/schemas/control-plane.ts",
 		"./schemas/call-cost-analytics": "./src/schemas/call-cost-analytics.ts",
