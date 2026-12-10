@@ -134,6 +134,10 @@ owner or admin. That person can test an existing reviewed draft with
 then activate it before agents, queues, or schedules run it unattended.
 An agent or service cannot use the certification flag as owner authority.
 
+In Code Mode, `flow.status` adds a `promotion` suggestion once a draft has
+completed three runs. It only suggests asking an owner or admin to review and
+promote the draft; it changes nothing.
+
 Before you archive a skill, check what depends on it. `tedix skill show
 SKILL_UUID` and the skill's Settings page in Tedix OS list its users under
 "Used by": local runners that read it as their rules, schedules, factories and

@@ -98,6 +98,9 @@ const FLOW_PROVIDER_TYPES = [
  * execution, and a busy-wait here would burn the outer request's budget on
  * exactly the polling the pattern exists to avoid.
  */
+/** Completed runs of one flow-ephemeral draft before flow.status proposes promotion. */
+const PROMOTION_RUN_THRESHOLD = 3;
+
 export function buildFlowProvider(
 	namespaceGroups: Map<string, NamespaceGroup>,
 	assertAuthorized: (namespace: string, tool: string) => void = () => {},
@@ -305,6 +308,44 @@ export function buildFlowProvider(
 			skillId: foundId,
 			revision: typeof nested.revision === "number" ? nested.revision : null,
 		};
+	};
+
+	/**
+	 * After a flow-ephemeral draft completes PROMOTION_RUN_THRESHOLD times,
+	 * suggest asking org skill reviewers to promote it. Advice only: nothing is
+	 * changed, and a failed history read never breaks a status poll.
+	 */
+	const promotionProposal = async (
+		input: Record<string, unknown>,
+		row: Record<string, unknown> | null,
+	): Promise<Record<string, unknown> | null> => {
+		const skillId = typeof row?.skillId === "string" ? row.skillId : "";
+		if (!skillId || row?.status !== "completed") return null;
+		try {
+			const target = resolveRunTool(
+				input,
+				SKILL_WORKFLOW_SURFACES.history.tediTool,
+			);
+			const history = recordFrom(
+				await call(target.namespace, target.tool, {
+					skillId,
+					skillTag: "flow-ephemeral",
+					status: "completed",
+					limit: PROMOTION_RUN_THRESHOLD,
+					reconcile: false,
+				}),
+			);
+			const runs = Array.isArray(history?.runs) ? history.runs : [];
+			if (runs.length < PROMOTION_RUN_THRESHOLD) return null;
+			return {
+				propose: true,
+				skillId,
+				successfulRuns: runs.length,
+				message: `This flow-ephemeral draft has completed ${runs.length} times. If you keep reusing it, ask an organization skill owner or admin to review and promote it (certification run, then activation) so it can run unattended. Otherwise it auto-archives after 14 unused days. Nothing was changed.`,
+			};
+		} catch {
+			return null;
+		}
 	};
 
 	return {
@@ -519,6 +560,7 @@ export function buildFlowProvider(
 					const row = recordFrom(
 						await call(target.namespace, target.tool, { runId }),
 					);
+					const promotion = await promotionProposal(input, row);
 					// Same bounded projection the CLI uses: the run's own `result`
 					// field must never eat the envelope, and a poll must stay small
 					// by construction.
@@ -542,6 +584,8 @@ export function buildFlowProvider(
 								: typeof row?.elapsedMs === "number"
 									? row.elapsedMs
 									: null,
+
+						...(promotion ? { promotion } : {}),
 					};
 				},
 			},

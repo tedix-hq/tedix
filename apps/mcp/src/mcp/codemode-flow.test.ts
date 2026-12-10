@@ -449,6 +449,33 @@ describe("flow.run", () => {
 		);
 	});
 
+	it("flow.status proposes promotion after three completed runs of a draft", async () => {
+		const done = { status: "completed", skillId: "skill-1" };
+		const three = { runs: [{}, {}, {}] };
+		const { groups, calls } = makeGroups({
+			status: async () => done,
+			list: async () => three,
+		});
+		const result = (await tools(groups).status!.execute({
+			runId: "run-1",
+		})) as Record<string, unknown>;
+		expect(result.promotion).toMatchObject({
+			propose: true,
+			skillId: "skill-1",
+			successfulRuns: 3,
+		});
+		expect(
+			calls.find((c) => c.callable === "cto.list_skill_workflow_history")?.args,
+		).toMatchObject({ skillId: "skill-1", skillTag: "flow-ephemeral" });
+		const fewer = makeGroups({
+			status: async () => done,
+			list: async () => ({ runs: [{}] }),
+		});
+		expect(
+			(await tools(fewer.groups).status!.execute({ runId: "run-1" })) as object,
+		).not.toHaveProperty("promotion");
+	});
+
 	it("reruns an existing skill via skillId without recording", async () => {
 		const { groups, calls } = makeGroups();
 		const result = (await tools(groups).run!.execute({
