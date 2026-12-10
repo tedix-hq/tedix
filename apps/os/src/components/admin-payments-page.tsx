@@ -3,8 +3,9 @@ import { formatNumber } from "@/lib/format";
 /**
  * Admin › Payments
  *
- * Read-only view of paid MCP tool requirements, settlements, budgets, and
- * receipts on the `mcpPayments` contract. Every filter, the spend window, and the
+ * Paid MCP tool requirements, settlements, budgets, and receipts on the
+ * `mcpPayments` contract. Receipts and the ledger are read-only; admins set
+ * and disable budget policies from the budget panel. Every filter, the spend window, and the
  * open receipt live in the URL (`admin-payments-search.ts`), and every read
  * sits on the generated `mcpPayments*QueryOptions` keys the route loader
  * warms through the same input builders.
@@ -17,18 +18,25 @@ import { formatNumber } from "@/lib/format";
  */
 
 import { LoadingArea } from "@/components/loading-area";
+import { SetBudgetPolicyDialog } from "@/components/set-budget-policy-dialog";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { RestrictedNotice } from "@/components/restricted-notice";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
 	McpPaymentEvent,
 	McpPaymentPolicy,
 } from "@tedix/api-contract/schemas/mcp-payments";
-import { CheckCircle, Clock, Receipt, XCircle } from "@phosphor-icons/react";
+import {
+	CheckCircle,
+	Clock,
+	Plus,
+	Receipt,
+	XCircle,
+} from "@phosphor-icons/react";
 import { type ReactNode, useMemo, useState } from "react";
 import { isImeComposing } from "@/lib/keyboard";
-import { LoadError } from "@/components/kumo/alert";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -88,10 +96,12 @@ import {
 	type PaymentWindowHours,
 } from "@/lib/admin-payments-search";
 import {
+	mcpPaymentsDisablePolicyMutationOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
 	mcpPaymentsReceiptQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
+	osQueryKeys,
 } from "@/lib/os-query-options";
 
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -554,13 +564,27 @@ function DraftFilterField({
 	);
 }
 
-function BudgetPoliciesPanel({
+export function BudgetPoliciesPanel({
 	policies,
 	latestSettlement,
 }: {
 	policies: McpPaymentPolicy[];
 	latestSettlement: McpPaymentEvent | undefined;
 }) {
+	const queryClient = useQueryClient();
+	const [dialogOpen, setDialogOpen] = useState(false);
+	const disablePolicy = useMutation({
+		...mcpPaymentsDisablePolicyMutationOptions(),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: osQueryKeys.mcpPaymentsPolicies(),
+			});
+		},
+	});
+	const disablingId = disablePolicy.isPending
+		? disablePolicy.variables?.id
+		: undefined;
+
 	return (
 		<Card>
 			<CardHeader>
@@ -568,8 +592,25 @@ function BudgetPoliciesPanel({
 				<CardDescription>
 					Spending limits enforced before a paid tool runs.
 				</CardDescription>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					className="mt-2 w-fit"
+					onClick={() => setDialogOpen(true)}
+				>
+					<Plus className="mr-1.5 h-3.5 w-3.5" />
+					Set budget
+				</Button>
 			</CardHeader>
 			<CardContent>
+				{disablePolicy.isError ? (
+					<Alert variant="destructive" className="mb-3">
+						<AlertDescription>
+							Budget not disabled: {disablePolicy.error.message}
+						</AlertDescription>
+					</Alert>
+				) : null}
 				{policies.length === 0 ? (
 					<Empty appearance="inline">
 						<EmptyDescription>
@@ -609,6 +650,19 @@ function BudgetPoliciesPanel({
 									/>
 									<PolicyStat label="Network" value={policy.network} />
 								</div>
+								{policy.enabled ? (
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										loading={disablingId === policy.id}
+										disabled={disablePolicy.isPending}
+										aria-label={`Disable budget for ${policy.toolId ?? "all paid tools"}`}
+										onClick={() => disablePolicy.mutate({ id: policy.id })}
+									>
+										Disable
+									</Button>
+								) : null}
 							</div>
 						))}
 					</div>
@@ -621,6 +675,7 @@ function BudgetPoliciesPanel({
 					</Text>
 				) : null}
 			</CardContent>
+			<SetBudgetPolicyDialog open={dialogOpen} onOpenChange={setDialogOpen} />
 		</Card>
 	);
 }

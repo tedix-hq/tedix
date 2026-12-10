@@ -1588,6 +1588,13 @@ export const mcpPaymentsPoliciesQueryOptions = (
 export const mcpPaymentsReceiptQueryOptions = (id: string) =>
 	osQuery.mcpPayments.getReceipt.queryOptions({ input: { id } });
 
+/** Both writers settle in `osQueryKeys.mcpPaymentsPolicies()`. */
+export const mcpPaymentsSetBudgetPolicyMutationOptions = () =>
+	osQuery.mcpPayments.setBudgetPolicy.mutationOptions();
+
+export const mcpPaymentsDisablePolicyMutationOptions = () =>
+	osQuery.mcpPayments.disablePolicy.mutationOptions();
+
 /** The roster read shared by Team, a tedi's detail route, and gadget runs. */
 export const tediRosterQueryOptions = (
 	limit: number,
@@ -2022,6 +2029,9 @@ export const osQueryKeys = {
 		osQuery.organizations.listAllMine.key({ type: "query" }),
 	/** Every project read: detail, list, rollup and the Projects view. */
 	projects: () => osQuery.projects.key({ type: "query" }),
+	/** Every policy list read on /admin/payments, whatever its filters. */
+	mcpPaymentsPolicies: () =>
+		osQuery.mcpPayments.listPolicies.key({ type: "query" }),
 	/** Active charter, revision history, and deterministic Owner brief. */
 	organizationPurpose: () => osQuery.organizationPurpose.key({ type: "query" }),
 	/** Org name/slug also render from the credential-resolved context. */
