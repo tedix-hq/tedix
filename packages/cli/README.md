@@ -1484,3 +1484,9 @@ days unless `--since`/`--until` say otherwise. Filter with `--resource`,
 `--json` for the full records. `tedix audit change <id>` prints one record from
 the same range. Only an active owner or admin can read them; anyone else gets a
 plain denial message.
+
+## Model data residency
+
+`tedix residency show` prints the selected organization's model data residency
+setting. `tedix residency providers` lists the provider catalog and requires
+platform admin access. Add `--json` to either command for structured output.

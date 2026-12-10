@@ -37,6 +37,7 @@ import { laneUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
 import { auditUsage } from "./audit";
+import { residencyUsage } from "./residency";
 import { growthUsage } from "./growth";
 import { harnessUsage } from "./harness";
 import { orgUsageHelp } from "./org-usage";
@@ -365,6 +366,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: auditUsage,
+	},
+	{
+		name: "residency",
+		argHint: "<show|providers>",
+		surface: "gateway-recipe",
+		summary: "Read model data residency settings and list providers",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: residencyUsage,
 	},
 	{
 		name: "harness",
@@ -791,6 +801,7 @@ export function rootHelp(): string {
 		"  tedix workflow <verb>                Inspect the execution engine behind automations",
 		"  tedix factory <verb>                 Build a factory from a goal; check its health",
 		"  tedix usage                          Show organization usage and cost",
+		"  tedix residency <show|providers>    Read model data residency settings",
 		"",
 		"Follow up:",
 		"  tedix run <id>                       Read a run result",

@@ -140,6 +140,7 @@ import {
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
 import { runAuditCommand } from "./audit";
+import { runResidencyCommand } from "./residency";
 import { runGrowthCommand } from "./growth";
 import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
@@ -1672,6 +1673,14 @@ export async function main() {
 				limit: options.limit,
 				cursor: options.cursor,
 				audit: options.audit,
+			});
+			return;
+		}
+		if (command === "residency") {
+			process.exitCode = await runResidencyCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
 			});
 			return;
 		}
