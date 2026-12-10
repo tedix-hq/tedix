@@ -1,23 +1,3 @@
-/**
- * Detect duplicate output column names in a query, before D1 silently eats them.
- *
- * Drizzle emits a select list with no aliases — `.select({ domainName:
- * memoryDomains.name })` becomes `select "memory_domains"."name"`, not
- * `... as "domainName"`. The TS key is applied afterwards, positionally. D1
- * returns one object per row and Drizzle rebuilds the positional array with
- * `Object.keys(row).map((k) => row[k])` (`d1ToRawMapping`), so two selected
- * columns that share a *base column name* collapse into one, every later field
- * shifts left, and the rows decode into the wrong fields with no error raised
- * anywhere.
- *
- * A no-argument `.select()` across a join is the usual way to hit this, but it
- * is not the only way: an explicit projection that reaches for `id` on two
- * different tables fails identically. So the check is on the emitted SQL rather
- * than on the shape of the call, which means it catches forms nobody has thought
- * of yet.
- */
-
-/** Split a select list on commas that are not inside parentheses or quotes. */
 function splitTopLevel(selectList: string): string[] {
 	const parts: string[] = [];
 	let depth = 0;
@@ -50,7 +30,6 @@ export function outputColumnNames(sql: string): string[] {
 	const lower = sql.toLowerCase();
 	if (!lower.startsWith("select ")) return [];
 
-	// Find the `from` that closes the top-level select list.
 	let depth = 0;
 	let quoted = false;
 	let fromIndex = -1;
@@ -81,7 +60,7 @@ export function outputColumnNames(sql: string): string[] {
 	});
 }
 
-/** Duplicated output column names, or an empty array when the query is safe. */
+/** D1 collapses duplicate column names before Drizzle can decode fields by position. */
 export function duplicateOutputColumns(sql: string): string[] {
 	const seen = new Set<string>();
 	const duplicates = new Set<string>();

@@ -13,7 +13,7 @@ import type { TenantScope } from "../../src/tenant-scope";
 
 export { TenantStore };
 
-export const fixtureNotes = sqliteTable("fixture_notes", {
+const fixtureNotes = sqliteTable("fixture_notes", {
 	id: text("id").primaryKey(),
 	organizationId: text("organization_id").notNull(),
 	workspaceId: text("workspace_id").notNull(),
@@ -22,7 +22,7 @@ export const fixtureNotes = sqliteTable("fixture_notes", {
 	pinned: integer("pinned", { mode: "boolean" }).notNull(),
 });
 
-export const fixtureDefinition: TenantStoreDefinition = {
+const fixtureDefinition: TenantStoreDefinition = {
 	migrations: {
 		...tenantStoreMigrations,
 		"99991231000000_fixture_notes":

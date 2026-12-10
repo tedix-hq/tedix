@@ -1,42 +1,3 @@
-/**
- * Production-faithful D1 test double.
- *
- * Backed by `node:sqlite`, but deliberately *stricter* than raw SQLite so that
- * a query which real D1 rejects also fails here. The rules it enforces are the
- * ones that have actually cost us production incidents:
- *
- * 1. **Explicit transaction control is rejected.** D1 refuses `BEGIN`, `COMMIT`,
- *    `ROLLBACK`, `SAVEPOINT`, and `RELEASE` with Cloudflare error 7500 —
- *    "To execute a transaction, please use the state.storage.transaction() ...
- *    APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements."
- *    Drizzle's D1 driver implements `db.transaction()` by emitting a literal
- *    `begin`, so `db.transaction()` throws against a real database while
- *    passing happily under a permissive in-memory double. `db.batch()` is D1's
- *    only transaction primitive. A `db.transaction()` call that reaches this
- *    facade fails exactly like production.
- *
- * 2. **The bound-parameter ceiling is enforced** when `maxBoundParams` is set.
- *    D1 caps bound parameters per statement (~100); exceeding it fails at
- *    runtime only, typically under a bulk insert that was fine in testing with
- *    two rows and broke with fifty.
- *
- * 3. **Duplicate output column names are rejected.** D1 returns one object per
- *    row, so two selected columns sharing a base name collapse into one and
- *    every later column decodes into the wrong field — silently. Nine queries
- *    in this package shipped with that defect; all of them had tests, and none
- *    of those tests could see it.
- *
- * 4. **A LIKE or GLOB pattern longer than 50 bytes is rejected.** D1 caps the
- *    pattern (literal or bound) at 50 bytes; raw SQLite allows 50,000. A
- *    substring search that interpolates caller text into `%...%` passes every
- *    short-fixture test and fails in production on the first long title.
- *    Match a substring of unbounded length with `instr(column, ?) > 0`.
- *
- * Prefer this over a hand-rolled facade: a per-file double drifts toward
- * whatever makes the local test pass, which is how a `db.transaction()` call
- * reached production undetected.
- */
-
 import { duplicateOutputColumns } from "./output-columns";
 
 /**
@@ -113,30 +74,8 @@ export interface D1FacadeOptions {
 	 */
 	maxBoundParams?: number | null;
 
-	/**
-	 * Called with the SQL of every statement just before it is prepared.
-	 *
-	 * A seam for simulating concurrency: a test can write a competing row from
-	 * inside this hook to land it precisely in the read-modify-write window of
-	 * the query being prepared, which is the only way to exercise a CAS guard's
-	 * losing branch. It observes and cannot relax any rule above — the
-	 * transaction and bound-param checks still apply to every statement.
-	 */
+	/** Lets a test write a competing row immediately before statement preparation. */
 	onPrepare?: (query: string, db: SyncSqliteDatabase) => void;
-
-	/**
-	 * Reject any SELECT whose output column names are not unique. Defaults to
-	 * true.
-	 *
-	 * D1 returns one object per row, so two selected columns sharing a base name
-	 * collapse into one and every later column decodes into the wrong field.
-	 * Checking it here means any query a test exercises is covered automatically,
-	 * which is the point: the nine occurrences of this bug found in this package
-	 * were all in queries that had tests, none of which could see the problem.
-	 *
-	 * Set false only for a test that deliberately builds a colliding query.
-	 */
-	rejectDuplicateOutputColumns?: boolean;
 }
 
 /**
@@ -159,10 +98,7 @@ export function createD1Facade(
 					"Use db.batch() — D1 wraps a batch in an implicit transaction. [code: 7500]",
 			);
 		}
-		if (
-			options.rejectDuplicateOutputColumns !== false &&
-			!validatedProjections.has(query)
-		) {
+		if (!validatedProjections.has(query)) {
 			const duplicates = duplicateOutputColumns(query);
 			if (duplicates.length > 0) {
 				throw new Error(
@@ -235,11 +171,7 @@ export function createD1Facade(
 		return prepared;
 	};
 
-	// D1 executes a batch inside an implicit transaction: all statements land or
-	// none do. This drives the underlying SQLite transaction directly rather than
-	// through `wrap`, which is exactly the carve-out that makes `batch()` the
-	// supported path and `transaction()` the unsupported one. Shared with the
-	// session returned by `withSession` so both honour the same semantics.
+	// Issue transaction control directly to SQLite to model D1's implicit batch transaction.
 	const facadeBatch = (statements: Array<{ all: () => Promise<unknown> }>) => {
 		const run = batchQueue.then(async () => {
 			db.exec("BEGIN");
@@ -270,13 +202,7 @@ export function createD1Facade(
 			return { count: 0, duration: 0 };
 		},
 		dump: async () => new ArrayBuffer(0),
-		// Sessions, modelled to the extent a single SQLite file can: every query
-		// still hits the one instance, which is exactly how real D1 behaves when
-		// read replication is disabled. What this DOES model faithfully is the
-		// API shape — the constraint or bookmark argument, and a bookmark that is
-		// null until a query has run and monotonic afterwards — so session-scoped
-		// code is exercised rather than merely typechecked. It cannot reproduce
-		// replication lag; nothing running against one file can.
+		// A single SQLite instance exercises session bookmarks without simulating replica lag.
 		withSession: (constraintOrBookmark?: string) => {
 			let queries = 0;
 			const session = {

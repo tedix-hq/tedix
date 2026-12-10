@@ -97,13 +97,13 @@ const CAPABILITY_FACT_LIMIT = 1000;
 
 const DAY_MS = 86_400_000;
 /** Urgency ceiling, reached exactly when a live deadline lands on `now`. */
-export const URGENCY_PEAK = 50;
+const URGENCY_PEAK = 50;
 /** Residual urgency a long-lapsed deadline keeps forever. */
-export const URGENCY_LAPSED_FLOOR = 5;
+const URGENCY_LAPSED_FLOOR = 5;
 /** Days over which the lapsed-deadline surplus above the floor halves. */
 const URGENCY_LAPSED_HALF_LIFE_DAYS = 14;
 /** Aging-fairness ceiling; reached after 210 days of waiting. */
-export const AGING_CEILING = 30;
+const AGING_CEILING = 30;
 
 /**
  * Parse a stored scheduler instant. `due_date` and `deadline` are free text in
@@ -114,7 +114,7 @@ export const AGING_CEILING = 30;
  * `NaN` score that both scrambled the sort and failed the `z.number().int()`
  * contract parse on the way out.
  */
-export function parseSchedulerInstant(
+function parseSchedulerInstant(
 	value: string | null | undefined,
 ): number | null {
 	if (!value) return null;
@@ -123,7 +123,7 @@ export function parseSchedulerInstant(
 }
 
 /** First parseable of the hard deadline then the preferred due date. */
-export function resolveSchedulerDueAt(
+function resolveSchedulerDueAt(
 	item: Pick<WorkItem, "deadline" | "dueDate">,
 ): number | null {
 	return (
@@ -143,10 +143,7 @@ export function resolveSchedulerDueAt(
  * the 0 of work that asserted no deadline at all, so nothing is hidden — it
  * simply stops outranking live work.
  */
-export function computeUrgencyScore(
-	dueAtMs: number | null,
-	nowMs: number,
-): number {
+function computeUrgencyScore(dueAtMs: number | null, nowMs: number): number {
 	if (dueAtMs === null || !Number.isFinite(nowMs)) return 0;
 	const daysUntilDue = (dueAtMs - nowMs) / DAY_MS;
 	if (daysUntilDue >= 0) return Math.max(0, URGENCY_PEAK - daysUntilDue * 2);
@@ -158,10 +155,7 @@ export function computeUrgencyScore(
 }
 
 /** Bounded anti-starvation credit for how long work has waited. */
-export function computeAgingScore(
-	createdAtMs: number | null,
-	nowMs: number,
-): number {
+function computeAgingScore(createdAtMs: number | null, nowMs: number): number {
 	if (createdAtMs === null || !Number.isFinite(nowMs)) return 0;
 	return Math.min(
 		AGING_CEILING,

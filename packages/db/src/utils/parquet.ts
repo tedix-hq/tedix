@@ -471,47 +471,6 @@ function decodeDefinitionLevels(
 	return levels;
 }
 
-/**
- * Infer column specs from rows when no explicit schema is provided.
- * Stable column ordering preserves the first-seen key order.
- */
-export function inferParquetColumns(
-	rows: readonly Record<string, JsonValue>[],
-): ParquetColumnSpec[] {
-	const seen = new Map<string, ParquetColumnType | null>();
-	for (const row of rows) {
-		for (const [key, value] of Object.entries(row)) {
-			if (!seen.has(key)) seen.set(key, null);
-			if (value === null || value === undefined) continue;
-			const current = seen.get(key);
-			const inferred: ParquetColumnType =
-				typeof value === "boolean"
-					? "boolean"
-					: typeof value === "number"
-						? Number.isInteger(value)
-							? "int64"
-							: "double"
-						: "string";
-			if (current === null) {
-				seen.set(key, inferred);
-			} else if (current !== inferred) {
-				if (
-					(current === "int64" && inferred === "double") ||
-					(current === "double" && inferred === "int64")
-				) {
-					seen.set(key, "double");
-				} else {
-					seen.set(key, "string");
-				}
-			}
-		}
-	}
-	return [...seen.entries()].map(([name, type]) => ({
-		name,
-		type: type ?? "string",
-	}));
-}
-
 /** Encode a flat table into spec-compliant binary Apache Parquet bytes. */
 export function encodeParquet(
 	columns: readonly ParquetColumnSpec[],

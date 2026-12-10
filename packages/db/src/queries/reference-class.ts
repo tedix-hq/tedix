@@ -49,7 +49,7 @@ const REFERENCE_CLASS_DEFAULT_WINDOW_DAYS = 30;
 // ============================================================================
 
 /** One completed episode, ordered oldest → newest when passed in arrays. */
-export interface ReferenceClassEpisode {
+interface ReferenceClassEpisode {
 	outcomeStatus: string;
 	/** Wall-clock created→completed in ms; null when never completed-stamped. */
 	durationMs: number | null;
@@ -99,7 +99,7 @@ function round3(value: number): number {
 }
 
 /** Interpolated median (average of the two middle values for even n). */
-export function medianOf(values: number[]): number | null {
+function medianOf(values: number[]): number | null {
 	if (values.length === 0) return null;
 	const sorted = [...values].sort((a, b) => a - b);
 	const mid = Math.floor(sorted.length / 2);
@@ -191,7 +191,7 @@ function trendOf(episodes: ReferenceClassEpisode[]): ReferenceClassTrend {
  * Pure reference-class math over episodes ordered oldest → newest.
  * Exposed separately from the DB read so it is testable on synthetic data.
  */
-export function computeReferenceClassEstimate(input: {
+function computeReferenceClassEstimate(input: {
 	taskType: string;
 	windowDays: number;
 	since: string;

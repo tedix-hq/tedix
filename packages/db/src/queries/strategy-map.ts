@@ -47,10 +47,10 @@ import { evidenceReferencesFactsSql } from "./flywheel/evidence-references-facts
 // ============================================================================
 
 /** Minimum paired daily buckets before a correlation verdict is issued. */
-export const STRATEGY_MAP_MIN_PAIRED_BUCKETS = 14;
+const STRATEGY_MAP_MIN_PAIRED_BUCKETS = 14;
 
 /** Effect-size floor for a `supported` verdict (moderate positive Pearson r). */
-export const STRATEGY_MAP_SUPPORT_THRESHOLD = 0.3;
+const STRATEGY_MAP_SUPPORT_THRESHOLD = 0.3;
 
 const STRATEGY_MAP_DEFAULT_WINDOW_DAYS = 28;
 const STRATEGY_MAP_DEFAULT_MAX_LAG_DAYS = 7;
@@ -74,7 +74,7 @@ const STRATEGY_MAP_DEFAULT_MAX_LAG_DAYS = 7;
  * reported r and n — the floor itself ships in the payload (`supportFloor`)
  * so every verdict is recomputable by hand.
  */
-export function strategyMapNoiseFloor(n: number, lagsTested: number): number {
+function strategyMapNoiseFloor(n: number, lagsTested: number): number {
 	if (n <= 0) return Number.POSITIVE_INFINITY;
 	return Math.sqrt(4 + 2 * Math.log(Math.max(1, lagsTested))) / Math.sqrt(n);
 }
@@ -151,7 +151,7 @@ export interface StrategyMapValidation {
 }
 
 /** A daily rate observation: null = no signal that day (zero denominator). */
-export type DailyRateSeries = Array<number | null>;
+type DailyRateSeries = Array<number | null>;
 
 // ============================================================================
 // Pure analysis
@@ -191,7 +191,7 @@ function round3(value: number): number {
  * Lagged cross-correlation sweep: for each k in 0..maxLag, correlate
  * leading[t] with lagging[t + k] over every t where both are defined.
  */
-export function laggedCorrelations(
+function laggedCorrelations(
 	leading: DailyRateSeries,
 	lagging: DailyRateSeries,
 	maxLag: number,
@@ -241,7 +241,7 @@ function selectionBiasNote(lagsTested: number): string {
  *   floor scales with both n and the number of lags swept.
  * - `unsupported`: enough data, but the best correlation falls short.
  */
-export function evaluateStrategyMapHypothesis(input: {
+function evaluateStrategyMapHypothesis(input: {
 	key: StrategyMapHypothesisKey;
 	leading: string;
 	lagging: string;
@@ -373,7 +373,7 @@ function ratio(numerator: number, denominator: number): number | null {
  * Split from `getStrategyMapValidation` so the analysis is unit-testable
  * with synthetic rows.
  */
-export function buildStrategyMapValidation(input: {
+function buildStrategyMapValidation(input: {
 	access: FlywheelAccess;
 	windowDays: number;
 	maxLagDays: number;

@@ -66,7 +66,7 @@ const KNOWLEDGE_MARKET_DEFAULT_WINDOW_DAYS = 14;
 const LOCALNESS_SELF_SHARE_THRESHOLD = 0.8;
 
 /** Minimum executions before a localness flag is issued (noise floor). */
-export const LOCALNESS_MIN_EXECUTIONS = 5;
+const LOCALNESS_MIN_EXECUTIONS = 5;
 
 /** Minimum total pair volume before a one-way reciprocity flag is issued. */
 const RECIPROCITY_ONE_WAY_MIN_FLOW = 5;
@@ -78,7 +78,7 @@ const RECIPROCITY_ONE_WAY_BALANCE = 0.8;
 export const PAIR_ONE_WAY_MIN_FLOW = 3;
 
 /** Cap on (user, owner) flow groups read per report. */
-export const KNOWLEDGE_MARKET_FLOW_GROUP_CAP = 500;
+const KNOWLEDGE_MARKET_FLOW_GROUP_CAP = 500;
 
 /** Cap on fact-citing decisions scanned for fact-level repute. */
 const KNOWLEDGE_MARKET_FACT_DECISION_CAP = 500;
@@ -94,7 +94,7 @@ const KNOWLEDGE_MARKET_FACT_ID_CAP = 1000;
  * live call 500 on orgs with ≥100 distinct cited facts in-window; 50 matches
  * the live-proven fact-lifecycle sweep chunk (`SWEEP_UPDATE_CHUNK`).
  */
-export const KNOWLEDGE_MARKET_FACT_ID_CHUNK = 50;
+const KNOWLEDGE_MARKET_FACT_ID_CHUNK = 50;
 
 /** Cap on roster/repute group rows (org tedi fleet bound). */
 const KNOWLEDGE_MARKET_TEDI_GROUP_CAP = 200;
@@ -104,7 +104,7 @@ const KNOWLEDGE_MARKET_TEDI_GROUP_CAP = 200;
 // ============================================================================
 
 /** One (consumer, owner) execution-flow group from skill_usage_events. */
-export interface SkillFlowRow {
+interface SkillFlowRow {
 	/** Executing tedi; null = direct human/org-level usage report. */
 	userTediId: string | null;
 	/** Owning tedi of the executed skill; null = commons (org-scoped skill). */
@@ -241,7 +241,7 @@ function toIdOrNull(value: unknown): string | null {
  * shapes: one hostile `evidence` value (non-JSON text, double-encoded JSON,
  * unexpected object graphs) must never take the whole report down.
  */
-export function safeExtractFactIds(evidence: unknown): string[] {
+function safeExtractFactIds(evidence: unknown): string[] {
 	try {
 		const ids = extractFactIdsFromFlywheelEvidence(evidence);
 		return Array.isArray(ids)
@@ -259,7 +259,7 @@ export function safeExtractFactIds(evidence: unknown): string[] {
  * factId → producer map. Facts that do not resolve (deleted, other org,
  * heuristic false positives) are dropped, never guessed.
  */
-export function deriveFactCitationLinks(
+function deriveFactCitationLinks(
 	decisions: Array<{ tediId: string; evidence: unknown }>,
 	factProducers: Map<string, string | null>,
 ): FactCitationLink[] {
@@ -300,7 +300,7 @@ function reciprocityFlag(
  * Split from `getKnowledgeMarketReport` so every metric is unit-testable
  * with synthetic ledger fixtures.
  */
-export function buildKnowledgeMarketReport(input: {
+function buildKnowledgeMarketReport(input: {
 	orgId: string;
 	windowDays: number;
 	since: string;

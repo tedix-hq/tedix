@@ -53,7 +53,7 @@ const SKILL_SEARCH_STOP_WORDS = new Set([
 	"your",
 ]);
 
-export function normalizeSkillSearchTerms(query: string): string[] {
+function normalizeSkillSearchTerms(query: string): string[] {
 	const seen = new Set<string>();
 	const terms: string[] = [];
 	for (const rawTerm of query

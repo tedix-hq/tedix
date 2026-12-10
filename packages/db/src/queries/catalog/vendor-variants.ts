@@ -249,7 +249,7 @@ export interface RefreshCatalogShadowedVariantsResult {
  * to a write batch that changes vendor grouping, runnability, inventory or
  * visibility so the flag commits with the write.
  */
-export function buildRefreshCatalogShadowedVariantsStatements(
+function buildRefreshCatalogShadowedVariantsStatements(
 	db: Database,
 	catalogAppIds: string[],
 ) {

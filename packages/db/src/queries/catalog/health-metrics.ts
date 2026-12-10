@@ -123,7 +123,7 @@ export interface McpScanResult {
 }
 
 /** Enabled provider endpoints selected by the frequent scan cron. */
-export async function listActiveProviderCatalogApps(
+async function listActiveProviderCatalogApps(
 	db: Database,
 	slugs: readonly string[],
 ): Promise<Array<{ id: string; slug: string }>> {
@@ -801,7 +801,7 @@ export type CatalogQualityScorecard = {
  * deliberately advisory: it names the next safe workflow class but never
  * starts a broad source sync as a side effect of a read.
  */
-export function buildCatalogQualityScorecard(summary: {
+function buildCatalogQualityScorecard(summary: {
 	total: number;
 	unknown: number;
 	healthy: number;

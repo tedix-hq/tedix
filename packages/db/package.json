@@ -641,7 +641,6 @@
 		"type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
 		"test": "bun run test:run",
 		"test:run": "python3 scripts/admit-db-check.py vp test run",
-		"test:watch": "vp test",
 		"db:migrate:generate": "bun scripts/generate-migration.ts",
 		"db:pg:generate": "drizzle-kit generate --config drizzle-pg.config.ts",
 		"db:pg:relations": "bun scripts/generate-pg-relations.ts",

@@ -31,7 +31,7 @@ export function describeUpstreamFailure(status: number): string {
 	return "The server could not complete the call";
 }
 
-export function applyUpstreamCall(
+function applyUpstreamCall(
 	prev: UpstreamHealthRecord | null | undefined,
 	call: UpstreamCallOutcome,
 ): UpstreamHealthRecord {
@@ -50,7 +50,7 @@ export function applyUpstreamCall(
 			};
 }
 
-export function summarizeUpstreamHealth(
+function summarizeUpstreamHealth(
 	record: UpstreamHealthRecord | null | undefined,
 ): UpstreamHealth {
 	const sorted = [...(record?.latenciesMs ?? [])].sort((a, b) => a - b);

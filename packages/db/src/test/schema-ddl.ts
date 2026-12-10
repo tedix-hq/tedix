@@ -84,7 +84,7 @@ function columnDdl(column: SQLiteColumn, isLonePrimaryKey: boolean): string {
 	return parts.join(" ");
 }
 
-export interface TableDdlOptions {
+interface TableDdlOptions {
 	/**
 	 * Emit `FOREIGN KEY` clauses (default true). The logs database holds copies
 	 * of ledger tables without their parent tables, so its DDL omits them.

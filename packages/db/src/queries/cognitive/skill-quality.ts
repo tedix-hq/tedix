@@ -68,7 +68,7 @@ function isOlderThanDays(
 	return createdAt < cutoff;
 }
 
-export function classifyLowQualitySkill(
+function classifyLowQualitySkill(
 	entry: SkillEntry,
 	options: {
 		maxSuccessCount?: number;

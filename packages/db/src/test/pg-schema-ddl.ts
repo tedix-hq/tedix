@@ -9,7 +9,7 @@ import {
 const dialect = new PgDialect();
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
-export interface PgTableDdlOptions {
+interface PgTableDdlOptions {
 	/**
 	 * Declarative partitioning for tables whose Drizzle definition cannot
 	 * express `PARTITION BY` (for example monthly retention ledgers).

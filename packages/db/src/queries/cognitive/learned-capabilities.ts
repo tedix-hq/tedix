@@ -2,10 +2,10 @@ import { and, eq, inArray, lt } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { knowledgeEntries } from "../../schema/cognitive";
 
-export const TEDI_LEARNED_CAPABILITY_ID_PREFIX = "tcap:";
+const TEDI_LEARNED_CAPABILITY_ID_PREFIX = "tcap:";
 
 /** Deterministic knowledge-entry id for a tedi's learned-capability row. */
-export function tediLearnedCapabilityEntryId(tediId: string): string {
+function tediLearnedCapabilityEntryId(tediId: string): string {
 	return `${TEDI_LEARNED_CAPABILITY_ID_PREFIX}${tediId}`;
 }
 
@@ -22,7 +22,7 @@ export interface TediLearnedCapability {
  * usable description (empty content) or no tedi linkage, so a malformed row
  * degrades to "no learned capability" rather than junk in the router prompt.
  */
-export function knowledgeRowToLearnedCapability(row: {
+function knowledgeRowToLearnedCapability(row: {
 	tediId: string | null;
 	content: string | null;
 	sourceCount: number | null;

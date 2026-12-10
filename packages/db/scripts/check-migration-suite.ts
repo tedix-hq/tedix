@@ -18,11 +18,7 @@ function runCheck(command: string, args: string[]): Promise<number> {
 }
 
 export async function checkMigrationSuite(run = runCheck): Promise<number> {
-	// These checks only read the migration tree and use separate SQLite stores.
-	// history-check runs the same Drizzle collision check with JSON validation.
-	// The schema snapshot and the store snapshots are independent Drizzle Kit
-	// invocations, so they are separate entries here and run concurrently;
-	// `db:schema:check` still runs them sequentially for a direct caller.
+	// Each check reads the migration tree using its own scratch database.
 	const checks: [string, string, string[]][] = [
 		["schema", "bun", ["scripts/generate-migration.ts", "--check"]],
 		[
