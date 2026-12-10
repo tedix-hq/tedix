@@ -22,7 +22,6 @@ import type {
 	WorkRecordWake,
 } from "../durable-sqlite/organization-work-record-rpc";
 import { dependencyBlocks } from "./dependency-readiness";
-import { listActiveWorkItemBlockers } from "./relations";
 
 /** Rows read per query; history has no length limit. */
 const PAGE = 200;
@@ -333,7 +332,10 @@ async function readSources(db: DbQueryClient, p: Scope) {
 
 /**
  * One Work Item's identity, comments, wakes, relations and sources as the
- * shared store has them now, with its live blockers from the readiness query.
+ * shared store has them now. Its live blockers are the same-organization
+ * `blocks` relations into it that the readiness rule holds now, the answer
+ * `listActiveWorkItemBlockers` gives; that query searches the organization's
+ * whole relation index, this one only the Work Item's own edges.
  */
 export async function readWorkRecordSource(
 	db: DbQueryClient,
@@ -341,12 +343,11 @@ export async function readWorkRecordSource(
 ): Promise<WorkRecordSource | null> {
 	const identity = await readIdentity(db, p);
 	if (!identity) return null;
-	const [comments, wakes, related, attached, blockers] = await Promise.all([
+	const [comments, wakes, related, attached] = await Promise.all([
 		readComments(db, p),
 		readWakes(db, p),
 		readRelations(db, p),
 		readSources(db, p),
-		listActiveWorkItemBlockers(db, p.orgId, [p.workItemId]),
 	]);
 	return {
 		identity,
@@ -354,7 +355,15 @@ export async function readWorkRecordSource(
 		wakes,
 		relations: related.relations,
 		sources: attached.sources,
-		blockedBy: blockers.map((row) => row.id).sort(),
+		blockedBy: related.relations
+			.filter(
+				(row) =>
+					row.toWorkItemId === p.workItemId &&
+					row.relationType === "blocks" &&
+					row.blocking,
+			)
+			.map((row) => row.fromWorkItemId)
+			.sort(),
 		denied: [...related.denied, ...attached.denied].sort(byId),
 	};
 }

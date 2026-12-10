@@ -104,7 +104,7 @@ export type WorkRecordSource = {
 	/** Same-organization relations only; cross-organization ones are in `denied`. */
 	relations: WorkRecordRelation[];
 	sources: WorkRecordSourceRef[];
-	/** IDs of the Work Items that block this one now (`listActiveWorkItemBlockers`). */
+	/** IDs of the Work Items that block this one now, as `listActiveWorkItemBlockers` answers. */
 	blockedBy: string[];
 	denied: WorkRecordDenied[];
 };

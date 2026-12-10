@@ -26,7 +26,10 @@ import {
 } from "@tedix/db/schema/work-items";
 import { projects } from "@tedix/db/schema/projects";
 import { workItemSources } from "@tedix/db/schema/work-item-sources";
-import { addWorkItemRelation } from "@tedix/db/queries/work-items/relations";
+import {
+	addWorkItemRelation,
+	listActiveWorkItemBlockers,
+} from "@tedix/db/queries/work-items/relations";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -1695,6 +1698,11 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		addWorkItemRelation(db, relation("new-foreign", "foreign", "dependent")),
 	).rejects.toThrow("Both relation endpoints must exist in the organization");
 
+	// The shared store's own readiness query, which the copy must match.
+	const sharedBlockers = async () =>
+		(await listActiveWorkItemBlockers(db, orgId, ["dependent"])).map(
+			(row) => row.id,
+		);
 	const owner = store(orgId);
 	const denied = [
 		{ kind: "relation", id: "blocks-foreign" },
@@ -1714,6 +1722,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		denied,
 		mismatches: [],
 	});
+	expect(await sharedBlockers()).toEqual(["blocker"]);
 	const first = await owner.pilotWorkRecordExport({ orgId });
 
 	// The blocker finishes, the related Work now blocks instead of being
@@ -1771,6 +1780,7 @@ test("blocker readiness, source visibility and cross-organization denial agree b
 		denied,
 		mismatches: [],
 	});
+	expect(await sharedBlockers()).toEqual(["related"]);
 	const before = await owner.pilotWorkRecordExport({ orgId });
 
 	// Lose the copy, then restore it from the export.
