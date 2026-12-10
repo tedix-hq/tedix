@@ -38,7 +38,6 @@ import {
 	addGraphRetrievalBenchmarkCase,
 	lockGraphRetrievalBenchmarkSuite,
 	getGraphRetrievalBenchmarkSuite,
-	startGraphRetrievalBenchmarkRun,
 	recordGraphRetrievalBenchmarkResult,
 	completeGraphRetrievalBenchmarkRun,
 	startGraphRetrievalBenchmarkRunPair,
@@ -55,6 +54,7 @@ import { auditMemoryGraph } from "./memory-audit";
 import { createHistoryReader, HISTORY_TABLES } from "./history-export";
 import {
 	graphRetrievalBenchmarkCases,
+	graphRetrievalBenchmarkRuns,
 	graphRetrievalBenchmarkSuites,
 	graphRetrievalBenchmarkResults,
 } from "../schema/graph-retrieval-benchmarks";
@@ -469,16 +469,11 @@ for (const store of ["d1", "postgres"] as const) {
 					lifecycleMismatchCount: 0,
 				},
 			};
-			await expect(
-				startGraphRetrievalBenchmarkRun(db, {
-					...run,
-					id: "bad-run",
-					suiteChecksum: "wrong",
-				}),
-			).rejects.toMatchObject({ reason: "run_conflict" });
-			expect(await startGraphRetrievalBenchmarkRun(db, run)).toMatchObject({
-				id: "run",
-				projectionSnapshot: run.projectionSnapshot,
+			await db.insert(coreTable(db, graphRetrievalBenchmarkRuns)).values({
+				...run,
+				harnessVersionId: null,
+				traceArtifactUri: null,
+				status: "running",
 			});
 			await expect(
 				db

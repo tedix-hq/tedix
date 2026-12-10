@@ -24,8 +24,6 @@ import {
 	proposeLearningImprovement,
 	updateLearningImprovementProposal,
 	getLearningImprovementProposal,
-	readLearningInteractionOrgSummary,
-	rebuildLearningInteractionOrgSummary,
 } from "./learning-feedback";
 
 for (const store of ["d1", "postgres"] as const)
@@ -71,7 +69,7 @@ for (const store of ["d1", "postgres"] as const)
 			metadata: { decisionClass: "factory:example:queue" },
 		});
 
-		it("rebuilds one tenant's mixed history without losing exact events or double-counting later writes", async () => {
+		it("keeps exact events across mixed history and later writes", async () => {
 			const organizationId = "summary-org";
 			await db.insert(coreTable(db, organizations)).values({
 				id: organizationId,
@@ -90,20 +88,6 @@ for (const store of ["d1", "postgres"] as const)
 			await recordLearningInteraction(db, {
 				...privateSignal,
 				organizationId: "other",
-			});
-			expect(
-				await readLearningInteractionOrgSummary(db, organizationId),
-			).toBeNull();
-			await rebuildLearningInteractionOrgSummary(db, organizationId);
-			expect(
-				await readLearningInteractionOrgSummary(db, organizationId),
-			).toEqual({
-				organizationId,
-				eventCount: 2,
-				qualityCount: 1,
-				governanceCount: 1,
-				lifecycleCount: 0,
-				personalCount: 1,
 			});
 
 			const lateEvent = {
@@ -130,25 +114,6 @@ for (const store of ["d1", "postgres"] as const)
 				.set({ signalClass: "governance" })
 				.where(eq(events.id, first.event.id));
 			await db.delete(events).where(eq(events.id, shared.event.id));
-			const incremental = await readLearningInteractionOrgSummary(
-				db,
-				organizationId,
-			);
-			expect(incremental).toEqual({
-				organizationId,
-				eventCount: 2,
-				qualityCount: 0,
-				governanceCount: 1,
-				lifecycleCount: 1,
-				personalCount: 2,
-			});
-			for (let rebuild = 0; rebuild < 2; rebuild++) {
-				await rebuildLearningInteractionOrgSummary(db, organizationId);
-				expect(
-					await readLearningInteractionOrgSummary(db, organizationId),
-				).toEqual(incremental);
-			}
-
 			const exact = await getLearningInteractionsByIds(db, organizationId, [
 				first.event.id,
 			]);
@@ -171,18 +136,6 @@ for (const store of ["d1", "postgres"] as const)
 					personalScopeId: null,
 				}),
 			).toEqual([]);
-			expect(await readLearningInteractionOrgSummary(db, "other")).toBeNull();
-			await rebuildLearningInteractionOrgSummary(db, "other");
-			expect(
-				await readLearningInteractionOrgSummary(db, "other"),
-			).toMatchObject({
-				organizationId: "other",
-				eventCount: 1,
-				qualityCount: 1,
-			});
-			expect(
-				await readLearningInteractionOrgSummary(db, organizationId),
-			).toEqual(incremental);
 		});
 
 		it("preserves private history and correction fences, including native JSON metadata", async () => {

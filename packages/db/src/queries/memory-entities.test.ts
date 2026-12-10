@@ -11,9 +11,7 @@ import { createDbClient, type DbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import {
 	createMemoryEntity,
-	getCurrentMemoryEntityResolution,
 	getMemoryEntity,
-	getMemoryEntityResolutionDecision,
 	getMemoryEntityMentionState,
 	listMemoryEntities,
 	listMemoryEntityCandidates,
@@ -407,16 +405,6 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 			reviewedAt: T5,
 		});
 
-		const current = await getCurrentMemoryEntityResolution(db, {
-			organizationId: "org-1",
-			mentionId: "mention-1",
-		});
-		expect(current).toMatchObject({
-			id: "resolution-3",
-			entityId: "entity-a",
-			decisionId: "decision-3",
-			status: "active",
-		});
 		const state = await getMemoryEntityMentionState(db, {
 			organizationId: "org-1",
 			mentionId: "mention-1",
@@ -604,14 +592,6 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 		expect(
 			decisions.find((decision) => decision.id === "decision-right")?.status,
 		).toBe("proposed");
-		expect(
-			(
-				await getCurrentMemoryEntityResolution(db, {
-					organizationId: "org-1",
-					mentionId: "mention-1",
-				})
-			)?.entityId,
-		).toBe("entity-a");
 		const rejection = {
 			organizationId: "org-1",
 			decisionId: right.id,
@@ -631,18 +611,6 @@ describe.each(stores)("temporal resolution (%s)", (store) => {
 		expect(
 			await reviewMemoryEntityResolutionProposal(db, rejection),
 		).toMatchObject({ decision: { status: "rejected" }, idempotent: true });
-		expect(
-			await getMemoryEntityResolutionDecision(db, {
-				organizationId: "org-1",
-				decisionId: right.id,
-			}),
-		).toMatchObject({ status: "rejected" });
-		expect(
-			await getMemoryEntityResolutionDecision(db, {
-				organizationId: "other",
-				decisionId: right.id,
-			}),
-		).toBeNull();
 	});
 });
 

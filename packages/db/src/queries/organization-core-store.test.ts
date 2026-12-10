@@ -128,7 +128,6 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(
 				await members.updateMemberRole(db, "org-b", first.id, "admin"),
 			).toBeUndefined();
-			expect(await members.countActiveOwners(db, "org-a")).toBe(1);
 			await members.addMember(db, {
 				organizationId: "org-b",
 				descopeUserId: "subject",

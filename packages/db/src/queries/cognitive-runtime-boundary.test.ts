@@ -37,7 +37,6 @@ import {
 	markTediArtifactPublished,
 	patchOldestQueuedDispatchRunId,
 	upsertChatDispatchIdempotency,
-	upsertTediArtifact,
 } from "./cognitive-runtime";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {
@@ -371,13 +370,6 @@ describe("cognitive runtime query boundary", () => {
 		await expect(
 			claimTediArtifact(db, { ...claim, name: "changed.txt" }),
 		).rejects.toThrow("owned by another tedi");
-		await expect(
-			upsertTediArtifact(db, {
-				...claim,
-				accessClassification: undefined,
-				name: "downgraded.txt",
-			}),
-		).rejects.toThrow("owned by another tedi");
 		expect(
 			await getTediArtifact(db, {
 				organizationId: "org-1",
@@ -698,7 +690,7 @@ describe("cognitive runtime query boundary", () => {
 			}),
 		).resolves.toMatchObject([{ id: "approval-1" }]);
 
-		await upsertTediArtifact(db, {
+		await claimTediArtifact(db, {
 			id: "artifact-1",
 			organizationId: "org-1",
 			tediId: "tedi-1",
@@ -706,37 +698,6 @@ describe("cognitive runtime query boundary", () => {
 			name: "before.txt",
 			uri: "r2://before",
 			createdAt: "2026-08-01T00:00:00.000Z",
-		});
-		await expect(
-			upsertTediArtifact(db, {
-				id: "artifact-1",
-				organizationId: "org-2",
-				tediId: "tedi-2",
-				kind: "file",
-				name: "attacker.txt",
-				uri: "r2://attacker",
-				createdAt: "2026-08-01T02:00:00.000Z",
-			}),
-		).rejects.toThrow("owned by another tedi");
-		await expect(
-			upsertTediArtifact(db, {
-				id: "artifact-1",
-				organizationId: "org-1",
-				tediId: "peer-tedi",
-				kind: "file",
-				name: "peer.txt",
-				uri: "r2://peer",
-				createdAt: "2026-08-01T02:00:00.000Z",
-			}),
-		).rejects.toThrow("owned by another tedi");
-		await upsertTediArtifact(db, {
-			id: "artifact-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			kind: "file",
-			name: "after.txt",
-			uri: "r2://after",
-			createdAt: "2026-08-01T01:00:00.000Z",
 		});
 		await expect(
 			getTediArtifact(db, {
@@ -747,7 +708,7 @@ describe("cognitive runtime query boundary", () => {
 		).resolves.toMatchObject({
 			organizationId: "org-1",
 			tediId: "tedi-1",
-			name: "after.txt",
+			name: "before.txt",
 			createdAt: "2026-08-01T00:00:00.000Z",
 		});
 		await expect(
@@ -758,7 +719,7 @@ describe("cognitive runtime query boundary", () => {
 		).resolves.toMatchObject({
 			organizationId: "org-1",
 			tediId: "tedi-1",
-			name: "after.txt",
+			name: "before.txt",
 		});
 		await expect(
 			getTediArtifact(db, {
@@ -773,32 +734,6 @@ describe("cognitive runtime query boundary", () => {
 				limit: 10,
 			}),
 		).resolves.toEqual([]);
-		const race = await Promise.allSettled([
-			upsertTediArtifact(db, {
-				id: "artifact-race",
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				kind: "file",
-				name: "one.txt",
-				uri: "r2://one",
-				createdAt: "2026-08-01T03:00:00.000Z",
-			}),
-			upsertTediArtifact(db, {
-				id: "artifact-race",
-				organizationId: "org-2",
-				tediId: "tedi-2",
-				kind: "file",
-				name: "two.txt",
-				uri: "r2://two",
-				createdAt: "2026-08-01T03:00:00.000Z",
-			}),
-		]);
-		expect(race.filter((result) => result.status === "fulfilled")).toHaveLength(
-			1,
-		);
-		expect(race.filter((result) => result.status === "rejected")).toHaveLength(
-			1,
-		);
 	});
 
 	it("detects only bounded, unterminated orphan runs through the D1 facade", async () => {

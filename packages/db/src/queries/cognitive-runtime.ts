@@ -717,39 +717,6 @@ export async function listTediArtifacts(
 		.limit(input.limit);
 }
 
-export async function upsertTediArtifact(
-	db: DbClient,
-	input: TediArtifactInsert & TenantScope,
-): Promise<TediArtifactRow> {
-	const tediArtifacts = coreTable(db, schemaTediArtifacts);
-	input = { ...input, ...normalizeTenantScope(input) };
-	const [row] = await db
-		.insert(tediArtifacts)
-		.values(input)
-		.onConflictDoUpdate({
-			target: tediArtifacts.id,
-			set: {
-				conversationId: input.conversationId,
-				runId: input.runId,
-				messageId: input.messageId,
-				kind: input.kind,
-				name: input.name,
-				mimeType: input.mimeType,
-				uri: input.uri,
-				sizeBytes: input.sizeBytes,
-				metadata: input.metadata,
-			},
-			setWhere: and(
-				eq(tediArtifacts.organizationId, input.organizationId),
-				eq(tediArtifacts.tediId, input.tediId),
-				isNull(tediArtifacts.accessClassification),
-			),
-		})
-		.returning();
-	if (!row) throw new TediArtifactOwnershipConflictError(input.id);
-	return row;
-}
-
 /**
  * Create the immutable identity/content/provenance claim before publishing R2
  * bytes. Retries may read the identical claim, but can never rewrite or

@@ -16,7 +16,7 @@ import {
 	type OrganizationApprovalPolicy,
 } from "@tedix/api-contract/utils/organization-approval-policy";
 import { coreTable } from "../core-store/client";
-import { anyIds, changedRows, coreStore } from "../core-store/dialect";
+import { changedRows, coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
 import { aggregateScalarRows } from "../utils/select";
 import {
@@ -326,29 +326,4 @@ export async function deleteOsApprovalRule(
 		bumpPolicyRevision(db, params.organizationId),
 	]);
 	return changedRows(result) > 0;
-}
-
-/**
- * The enabled rules matching any of the given action kinds — the sweep's
- * match set. One bound set keeps both stores under their parameter limits.
- */
-export async function findEnabledOsApprovalRulesByKind(
-	db: DbQueryClient,
-	organizationId: string,
-	kinds: readonly string[],
-): Promise<OsApprovalRuleRow[]> {
-	const osApprovalRules = coreTable(db, d1OsApprovalRules);
-	const unique = [...new Set(kinds)];
-	if (unique.length === 0) return [];
-	return db
-		.select()
-		.from(osApprovalRules)
-		.where(
-			and(
-				eq(osApprovalRules.organizationId, organizationId),
-				eq(osApprovalRules.enabled, true),
-				anyIds(db, osApprovalRules.actionKind, unique),
-			),
-		)
-		.orderBy(desc(osApprovalRules.createdAt), desc(osApprovalRules.id));
 }

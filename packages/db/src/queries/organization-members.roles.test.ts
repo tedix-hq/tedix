@@ -8,7 +8,6 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	countActiveBuilderSeats,
-	countActiveOwners,
 	getMemberById,
 	updateMemberRole,
 } from "./organization-members";
@@ -65,14 +64,6 @@ it("counts active human builders in the selected organization", async () => {
 describe("updateMemberRole", () => {
 	it("refuses exactly one concurrent demotion of the last two owners", async () => {
 		const db = await setup();
-		// Both requests observe two owners before either writes.
-		expect(
-			await Promise.all([
-				countActiveOwners(db, ORG),
-				countActiveOwners(db, ORG),
-			]),
-		).toEqual([2, 2]);
-
 		const results = await Promise.all([
 			updateMemberRole(db, ORG, "second", "admin"),
 			updateMemberRole(db, ORG, "first", "admin"),
@@ -82,7 +73,6 @@ describe("updateMemberRole", () => {
 		expect(results.filter((result) => result?.role === "admin")).toHaveLength(
 			1,
 		);
-		expect(await countActiveOwners(db, ORG)).toBe(1);
 	});
 
 	it("does not count inactive or foreign owners and preserves ordinary role changes", async () => {
@@ -122,6 +112,5 @@ describe("updateMemberRole", () => {
 		expect((await updateMemberRole(db, ORG, "member", "owner"))?.role).toBe(
 			"owner",
 		);
-		expect(await countActiveOwners(db, ORG)).toBe(2);
 	});
 });

@@ -438,43 +438,6 @@ function runInsertValues(input: StartGraphRetrievalBenchmarkRunInput) {
 	};
 }
 
-export async function startGraphRetrievalBenchmarkRun(
-	db: DbClient,
-	input: StartGraphRetrievalBenchmarkRunInput,
-): Promise<GraphRetrievalBenchmarkRun> {
-	const graphRetrievalBenchmarkRuns = coreTable(
-		db,
-		schemaGraphRetrievalBenchmarkRuns,
-	);
-	try {
-		const [created] = await db
-			.insert(graphRetrievalBenchmarkRuns)
-			.values(runInsertValues(input))
-			.returning();
-		if (!created) throw new Error("Run insert returned no row");
-		return created;
-	} catch {
-		const [existing] = await db
-			.select()
-			.from(graphRetrievalBenchmarkRuns)
-			.where(
-				and(
-					eq(graphRetrievalBenchmarkRuns.organizationId, input.organizationId),
-					eq(graphRetrievalBenchmarkRuns.pairedRunKey, input.pairedRunKey),
-					eq(graphRetrievalBenchmarkRuns.variant, input.variant),
-				),
-			)
-			.limit(1);
-		if (existing && runMatchesStartInput(existing, input)) {
-			return existing;
-		}
-		throw new GraphRetrievalBenchmarkError(
-			"run_conflict",
-			"Run pair/variant already exists or suite is not exactly locked",
-		);
-	}
-}
-
 /**
  * Creates both variants in one D1 batch transaction. A retry returns the
  * already-created exact pair; a partial or definition-mismatched pair is never

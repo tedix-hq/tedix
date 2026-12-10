@@ -5,7 +5,6 @@ import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
-	findEnabledOsApprovalRulesByKind,
 	getOsApprovalRule,
 	listOsApprovalRules,
 	setOsApprovalRuleEnabled,
@@ -122,46 +121,6 @@ describe("os approval rules", () => {
 				ruleId: "rule-1",
 			}),
 		).toBeUndefined();
-	});
-
-	it("finds enabled rules by kind, ignoring disabled rules and other orgs", async () => {
-		const db = fixture();
-		await createOsApprovalRule(db, rule({ id: "deploy-rule" }));
-		await createOsApprovalRule(
-			db,
-			rule({ id: "cron-rule", actionKind: "cron_job" }),
-		);
-		await createOsApprovalRule(
-			db,
-			rule({ id: "disabled-rule", actionKind: "bash_exec", enabled: false }),
-		);
-		await createOsApprovalRule(
-			db,
-			rule({ id: "foreign-rule", organizationId: "org-2" }),
-		);
-
-		const matched = await findEnabledOsApprovalRulesByKind(db, "org-1", [
-			"deploy",
-			"bash_exec",
-			"cron_job",
-			"deploy", // duplicate kinds are deduplicated before querying
-		]);
-		expect(matched.map((row) => row.id).sort()).toEqual([
-			"cron-rule",
-			"deploy-rule",
-		]);
-		expect(await findEnabledOsApprovalRulesByKind(db, "org-1", [])).toEqual([]);
-	});
-
-	it("chunks a large kind set under the bound-parameter cap", async () => {
-		const db = fixture();
-		await createOsApprovalRule(
-			db,
-			rule({ id: "match", actionKind: "kind-120" }),
-		);
-		const kinds = Array.from({ length: 130 }, (_, i) => `kind-${i}`);
-		const matched = await findEnabledOsApprovalRulesByKind(db, "org-1", kinds);
-		expect(matched.map((row) => row.id)).toEqual(["match"]);
 	});
 });
 

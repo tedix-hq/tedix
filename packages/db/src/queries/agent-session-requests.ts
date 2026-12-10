@@ -1783,34 +1783,6 @@ export async function getAgentSessionActivitySnapshot(
 	return row?.snapshotId ?? 0;
 }
 
-/** File a private request without changing its status or completion evidence. */
-export async function fileAgentSessionRequest(
-	db: DbQueryClient,
-	params: AgentSessionRequestOwner & {
-		id: string;
-		projectId: string | null;
-		now: string;
-		onlyIfUnfiled?: boolean;
-	},
-): Promise<AgentSessionRequestRow | null> {
-	const agentSessionRequests = coreTable(db, d1AgentSessionRequests);
-	const [row] = await db
-		.update(agentSessionRequests)
-		.set({ projectId: params.projectId, updatedAt: params.now })
-		.where(
-			and(
-				eq(agentSessionRequests.organizationId, params.organizationId),
-				eq(agentSessionRequests.userId, params.userId),
-				eq(agentSessionRequests.id, params.id),
-				params.onlyIfUnfiled
-					? isNull(agentSessionRequests.projectId)
-					: undefined,
-			),
-		)
-		.returning();
-	return row ?? null;
-}
-
 /** Archive old reflections, then backfill recent inline bodies; active/failed events stay untouched. */
 export async function listAgentSessionBodiesForRetention(
 	db: DbQueryClient,

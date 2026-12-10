@@ -374,28 +374,6 @@ export async function suspendBrowserAgentSeat(
 	return seat;
 }
 
-/**
- * Count active owners in an organization.
- *
- * Used to enforce the last-owner invariant: an org must always retain at least
- * one active owner, so a demotion/removal that would drop the count to zero is
- * rejected.
- */
-export async function countActiveOwners(
-	db: DbClient,
-	organizationId: string,
-): Promise<number> {
-	const organizationMembers = coreTable(db, d1OrganizationMembers);
-	return db.$count(
-		organizationMembers,
-		and(
-			eq(organizationMembers.organizationId, organizationId),
-			eq(organizationMembers.role, "owner"),
-			eq(organizationMembers.status, "active"),
-		),
-	);
-}
-
 /** Count the active human members who can build in the organization. */
 export function countActiveBuilderSeats(
 	db: DbQueryClient,

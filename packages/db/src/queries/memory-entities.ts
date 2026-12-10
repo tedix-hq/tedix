@@ -881,31 +881,6 @@ export interface ReviewMemoryEntityResolutionResult {
 	idempotent: boolean;
 }
 
-export async function getMemoryEntityResolutionDecision(
-	db: DbClient,
-	input: { organizationId: string; decisionId: string } & TenantScope,
-): Promise<MemoryEntityResolutionDecision | null> {
-	const memoryEntityResolutionDecisions = coreTable(
-		db,
-		memoryEntityResolutionDecisionsTable,
-	);
-	input = { ...input, ...normalizeTenantScope(input) };
-	const [row] = await db
-		.select()
-		.from(memoryEntityResolutionDecisions)
-		.where(
-			and(
-				eq(
-					memoryEntityResolutionDecisions.organizationId,
-					input.organizationId,
-				),
-				eq(memoryEntityResolutionDecisions.id, input.decisionId),
-			),
-		)
-		.limit(1);
-	return row ?? null;
-}
-
 export async function reviewMemoryEntityResolutionProposal(
 	db: DbClient,
 	input: {
@@ -1300,26 +1275,6 @@ export async function listMemoryEntityResolutionProposals(
 		next:
 			rows.length > limit && last ? { at: last.proposedAt, id: last.id } : null,
 	};
-}
-
-export async function getCurrentMemoryEntityResolution(
-	db: DbClient,
-	input: { organizationId: string; mentionId: string } & TenantScope,
-): Promise<MemoryEntityResolution | null> {
-	const memoryEntityResolutions = coreTable(db, memoryEntityResolutionsTable);
-	input = { ...input, ...normalizeTenantScope(input) };
-	const [row] = await db
-		.select()
-		.from(memoryEntityResolutions)
-		.where(
-			and(
-				eq(memoryEntityResolutions.organizationId, input.organizationId),
-				eq(memoryEntityResolutions.mentionId, input.mentionId),
-				eq(memoryEntityResolutions.status, "active"),
-			),
-		)
-		.limit(1);
-	return row ?? null;
 }
 
 export async function listMemoryEntityResolutionDecisions(

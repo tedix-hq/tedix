@@ -118,7 +118,6 @@ import {
 	getMappedDispatchRunId,
 	claimTediArtifact,
 	markTediArtifactPublished,
-	upsertTediArtifact,
 	listTediApprovalRequests,
 	listRecentKernelRunsForOrganization,
 	listTediObservabilityRows,
@@ -829,9 +828,6 @@ for (const store of stores) {
 					tediId: "other-runtime-tedi",
 					organizationId: "other",
 				}),
-			).rejects.toThrow("owned by another tedi");
-			await expect(
-				upsertTediArtifact(db, { ...artifact, name: "overwrite" }),
 			).rejects.toThrow("owned by another tedi");
 			expect(
 				await markTediArtifactPublished(db, {

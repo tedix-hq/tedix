@@ -24,7 +24,6 @@ import {
 	lockGraphRetrievalBenchmarkSuite,
 	recordGraphRetrievalBenchmarkResult,
 	recordGraphRetrievalGraduationEvaluation,
-	startGraphRetrievalBenchmarkRun,
 	startGraphRetrievalBenchmarkRunPair,
 } from "./graph-retrieval-benchmarks";
 
@@ -494,11 +493,12 @@ describe("locked D1 graph benchmark ledger", () => {
 			seed: 1,
 			startedAt: T1,
 		};
-		await startGraphRetrievalBenchmarkRun(db, {
-			...common,
-			id: "existing-baseline",
-			variant: "baseline",
-		});
+		sqlite
+			.prepare(
+				`INSERT INTO graph_retrieval_benchmark_runs (id, organization_id, suite_id, suite_checksum, paired_run_key, variant, status, retrieval_policy_version, harness_version_id, model_provider, model_id, model_version, projection_snapshot, seed, started_at)
+				VALUES ('existing-baseline', 'org-1', 'suite-1', 'suite-checksum-1', 'pair-atomic-conflict', 'baseline', 'running', 'policy-1', 'harness-1', 'none', 'retrieval', '1', ?, 1, ?)`,
+			)
+			.run(JSON.stringify(projection), T1);
 		await expect(
 			startGraphRetrievalBenchmarkRunPair(db, {
 				baseline: {
@@ -541,15 +541,9 @@ describe("locked D1 graph benchmark ledger", () => {
 			seed: 42,
 			startedAt: T1,
 		};
-		await startGraphRetrievalBenchmarkRun(db, {
-			...common,
-			id: "run-baseline",
-			variant: "baseline",
-		});
-		await startGraphRetrievalBenchmarkRun(db, {
-			...common,
-			id: "run-graph",
-			variant: "graph",
+		await startGraphRetrievalBenchmarkRunPair(db, {
+			baseline: { ...common, id: "run-baseline", variant: "baseline" },
+			graph: { ...common, id: "run-graph", variant: "graph" },
 		});
 
 		const baselineScore = scoreGraphRetrievalCase({

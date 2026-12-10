@@ -1,5 +1,6 @@
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createOsOutput } from "../services/os-workspace-outputs";
+import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -11,7 +12,6 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import {
 	recordAgentSessionRequests,
-	fileAgentSessionRequest,
 	getAgentSessionRequest,
 } from "@tedix/db/queries/agent-session-requests";
 import { getKernelRequest } from "@tedix/db/queries/kernel-requests";
@@ -106,12 +106,13 @@ async function fixture() {
 		requests: [{ kind: "request", text: "Private original source text" }],
 		now,
 	});
-	const source = (await fileAgentSessionRequest(db, {
-		...owner,
-		id: recorded!.id,
-		projectId: "project-one",
-		now,
-	}))!;
+	const source = (
+		await db
+			.update(agentSessionRequests)
+			.set({ projectId: "project-one", updatedAt: now })
+			.where(eq(agentSessionRequests.id, recorded!.id))
+			.returning()
+	)[0]!;
 	await db.insert(workItems).values({
 		id: "work-one",
 		orgId: owner.organizationId,

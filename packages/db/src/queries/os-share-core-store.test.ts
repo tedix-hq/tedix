@@ -17,7 +17,6 @@ import {
 	createOsApprovalRule,
 	deleteOsApprovalRule,
 	findEnabledOsApprovalRuleByScope,
-	findEnabledOsApprovalRulesByKind,
 	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
 } from "./os-approval-rules";
@@ -117,7 +116,7 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 		}
 
-		it("keeps native boolean rules scoped and orders one large set globally", async () => {
+		it("keeps native boolean rules scoped to their organization", async () => {
 			for (const [id, organizationId, actionKind, createdAt] of [
 				["old-rule", "org", "kind-1", at],
 				["new-rule", "org", "kind-299", expiresAt],
@@ -133,13 +132,6 @@ for (const store of ["d1", "postgres"] as const) {
 					toolSlug: "notes.update",
 					verb: "update",
 				});
-			const rows = await findEnabledOsApprovalRulesByKind(
-				db,
-				"org",
-				Array.from({ length: 300 }, (_, i) => `kind-${i}`),
-			);
-			expect(rows.map((row) => row.id)).toEqual(["new-rule", "old-rule"]);
-			expect(rows[0]?.enabled).toBe(true);
 			const snapshot = await getOrganizationApprovalPolicy(db, "org");
 			expect(snapshot.revision).toBe(2);
 			expect(snapshot.rules.map((rule) => rule.id).sort()).toEqual([
