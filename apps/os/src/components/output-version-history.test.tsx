@@ -160,6 +160,34 @@ describe("OutputVersionHistoryDialog", () => {
 		expect(view.row(1)).not.toBeNull();
 	});
 
+	it("shows what restoring would change before the restore button is used", async () => {
+		const view = await setup();
+		const doc = (text: string) => ({
+			kind: "document",
+			text,
+			blocks: [{ type: "paragraph", text }],
+		});
+		api.get.mockResolvedValue({
+			currentRevision: { id: "revision-3", content: doc("today") },
+		});
+		api.history.mockImplementation(async (input: { revision?: number }) => ({
+			revisions: input.revision
+				? [{ ...version(input.revision), content: doc("before") }]
+				: versions,
+			nextBeforeRevision: null,
+			pending: [],
+		}));
+		await view.click("View version 2");
+		await until(
+			() => document.querySelector("[data-version-changes]") !== null,
+		);
+		const text = document.querySelector("[data-version-changes]")!.textContent!;
+		expect(text).toContain("Changes from the current version");
+		expect(text).toContain("Added by restoring: before");
+		expect(text).toContain("Removed by restoring: today");
+		expect(api.revise).not.toHaveBeenCalled();
+	});
+
 	it("restores a version as a new version after a confirmation", async () => {
 		api.revise.mockResolvedValue({});
 		const view = await setup();

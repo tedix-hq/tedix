@@ -24,6 +24,7 @@ import { SavedOutputContentView } from "@/components/output-content";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
 import { osQuery } from "@/lib/os-query-options";
+import { describeVersionChanges } from "@/lib/version-changes";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LoadingArea } from "@/components/loading-area";
@@ -68,13 +69,90 @@ async function restoreVersion(outputId: string, revision: number) {
 	});
 }
 
+/**
+ * What restoring would change: the current version against this one. Marked
+ * with words and symbols as well as colour.
+ */
+function VersionChanges({
+	outputId,
+	earlier,
+}: {
+	outputId: string;
+	earlier: Parameters<typeof describeVersionChanges>[1];
+}) {
+	const current = useQuery(
+		osQuery.osWorkspaces.outputs.get.queryOptions({ input: { outputId } }),
+	);
+	const body = current.data?.currentRevision.content;
+	if (!body) return null;
+	const changes = describeVersionChanges(body, earlier);
+	return (
+		<section data-version-changes aria-label="Changes from the current version">
+			<Text as="h3" role="body" className="font-medium">
+				Changes from the current version
+			</Text>
+			{changes.kind === "none" && (
+				<Text as="p" role="label" tone="secondary">
+					Nothing differs from the current version.
+				</Text>
+			)}
+			{changes.kind === "summary" && (
+				<ul className="list-disc pl-5">
+					{changes.sentences.map((sentence) => (
+						<li key={sentence}>
+							<Text as="span" role="label" tone="secondary">
+								{sentence}
+							</Text>
+						</li>
+					))}
+				</ul>
+			)}
+			{changes.kind === "lines" && (
+				<>
+					<Text as="p" role="label" tone="secondary">
+						Restoring adds {changes.added} and removes {changes.removed}{" "}
+						{changes.added + changes.removed === 1 ? "block" : "blocks"}{" "}
+						compared with today.
+					</Text>
+					<ul className="grid gap-1" aria-label="Changed blocks">
+						{changes.lines.map((line, index) => (
+							<li
+								key={index}
+								data-change={line.kind}
+								className={`whitespace-pre-wrap rounded px-2 py-1 [overflow-wrap:anywhere] ${
+									line.kind === "added"
+										? "bg-kumo-success-tint"
+										: line.kind === "removed"
+											? "bg-kumo-danger-tint line-through"
+											: "text-kumo-subtle"
+								}`}
+							>
+								<span className="font-medium">
+									{line.kind === "added"
+										? "+ Added by restoring: "
+										: line.kind === "removed"
+											? "− Removed by restoring: "
+											: ""}
+								</span>
+								{line.text}
+							</li>
+						))}
+					</ul>
+				</>
+			)}
+		</section>
+	);
+}
+
 /** One earlier version, read-only. */
 function VersionView({
 	outputId,
 	revision,
+	isCurrent,
 }: {
 	outputId: string;
 	revision: number;
+	isCurrent: boolean;
 }) {
 	const version = useQuery(
 		osQuery.osWorkspaces.outputs.history.queryOptions({
@@ -94,8 +172,11 @@ function VersionView({
 			</Alert>
 		);
 	return (
-		<div data-version-content className="min-w-0 overflow-x-auto">
-			<SavedOutputContentView outputId={outputId} content={content} />
+		<div className="grid gap-4">
+			{!isCurrent && <VersionChanges outputId={outputId} earlier={content} />}
+			<div data-version-content className="min-w-0 overflow-x-auto">
+				<SavedOutputContentView outputId={outputId} content={content} />
+			</div>
 		</div>
 	);
 }
@@ -183,7 +264,11 @@ export function OutputVersionHistoryDialog({
 								</Button>
 							)}
 						</div>
-						<VersionView outputId={outputId} revision={viewing} />
+						<VersionView
+							outputId={outputId}
+							revision={viewing}
+							isCurrent={viewing === currentRevision}
+						/>
 					</>
 				) : history.isPending ? (
 					<ListSkeleton rows={2} rowClassName="h-12" />
