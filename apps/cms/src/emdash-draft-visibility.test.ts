@@ -6,6 +6,7 @@ import { POST as mcpPost } from "../templates/tedix/node_modules/emdash/dist/ast
 import { GET as restListGet } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/content/_collection_/index.mjs";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("virtual:emdash/seed", () => ({
 	seed: {
@@ -25,7 +26,7 @@ vi.mock("virtual:emdash/seed", () => ({
 
 // Exercise the compiled runtime shipped in both tenant starters.
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as TedixEmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-CF6KAut9.mjs";
+import { n as TedixEmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
 describe("Emdash draft visibility", () => {
 	const EmDashRuntime = TedixEmDashRuntime;
 	type Runtime = InstanceType<typeof TedixEmDashRuntime>;
@@ -234,7 +235,7 @@ describe("Emdash draft visibility", () => {
 						id: string;
 						data: { title: string };
 						status: string;
-						draftRevisionId: string | null;
+						draftRevisionId?: string | null;
 						liveData?: { title: string };
 					}>;
 				};
@@ -257,7 +258,7 @@ describe("Emdash draft visibility", () => {
 		).toEqual(["First live", "Second live"]);
 		for (const item of restSubscriber.data.items) {
 			expect(item.status).toBe("published");
-			expect(item.draftRevisionId).toBeNull();
+			expect(item.draftRevisionId).toBeUndefined();
 			expect(item.liveData).toBeUndefined();
 		}
 		const restDrafts = await listRest(40, "draft");

@@ -12,9 +12,10 @@ import {
 } from "vite-plus/test";
 import { PUT as setMenuItems } from "../templates/tedix/node_modules/emdash/dist/astro/routes/api/menus/_name_/items.mjs";
 // @ts-expect-error The installed runtime chunk has no declarations.
-import { n as EmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-CF6KAut9.mjs";
+import { n as EmDashRuntime } from "../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
 // @ts-expect-error The installed menu chunk has no declarations.
-import { d as menus } from "../templates/tedix/node_modules/emdash/dist/menus-DoVbs2sn.mjs";
+import { d as menus } from "../templates/tedix/node_modules/emdash/dist/menus-Cdp7f4UT.mjs";
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 vi.mock("virtual:emdash/seed", () => ({
 	seed: {

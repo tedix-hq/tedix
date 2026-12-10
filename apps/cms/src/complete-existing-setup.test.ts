@@ -5,11 +5,11 @@ import { createRequire } from "node:module";
 // @ts-expect-error Pinned native repository chunks have no declarations.
 import { t as OptionsRepository } from "../templates/tedix/node_modules/emdash/dist/options-CMocxAku.mjs";
 // @ts-expect-error Pinned native completion chunk has no declarations.
-import { n as finalizeSetup } from "../templates/tedix/node_modules/emdash/dist/setup-complete-DQ1nNEjm.mjs";
+import { r as finalizeSetup } from "../templates/tedix/node_modules/emdash/dist/setup-complete-SPz-CP1I.mjs";
 // @ts-expect-error Pinned native repository chunks have no declarations.
-import { t as ContentRepository } from "../templates/tedix/node_modules/emdash/dist/content-2gjSbGP3.mjs";
+import { t as ContentRepository } from "../templates/tedix/node_modules/emdash/dist/content-BqMEkkI-.mjs";
 // @ts-expect-error Pinned native repository chunks have no declarations.
-import { n as SchemaRegistry } from "../templates/tedix/node_modules/emdash/dist/registry-CSLrHSx1.mjs";
+import { n as SchemaRegistry } from "../templates/tedix/node_modules/emdash/dist/registry-CLOO6KrT.mjs";
 import { createDialect } from "emdash/db/sqlite";
 import { runMigrations } from "emdash/db";
 import {

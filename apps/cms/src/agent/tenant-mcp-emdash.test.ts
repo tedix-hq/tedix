@@ -18,6 +18,7 @@ import { type CmsProxyContext, type ToolResult } from "./cms-proxy-runtime";
 import { callCmsRest } from "./cms-proxy-rest";
 import { callTenantMcpTool, clearTenantMcpEras } from "./cms-proxy-tenant-mcp";
 
+vi.mock("virtual:emdash/build", () => ({ devServer: false }));
 vi.mock("virtual:emdash/config", () => ({ default: {} }));
 // The released auth middleware's Astro/virtual imports. Bearer (PAT) auth, the
 // only mode exercised here, never reaches the external `authenticate` hook.
@@ -49,11 +50,11 @@ vi.mock("virtual:emdash/seed", () => ({
 // serves MCP through the official 2025-era SDK
 // WebStandardStreamableHTTPServerTransport, exactly as deployed.
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as TedixEmDashRuntime } from "../../templates/tedix/node_modules/emdash/dist/emdash-runtime-CF6KAut9.mjs";
+import { n as TedixEmDashRuntime } from "../../templates/tedix/node_modules/emdash/dist/emdash-runtime-D3BkY6sR.mjs";
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { r as handleEntryLockAcquire } from "../../templates/tedix/node_modules/emdash/dist/entry-lock-GKD0lJI5.mjs";
+import { r as handleEntryLockAcquire } from "../../templates/tedix/node_modules/emdash/dist/entry-lock-x3d7Qj_j.mjs";
 // @ts-expect-error Emdash does not publish declarations for its internal chunk.
-import { n as handleApiTokenCreate } from "../../templates/tedix/node_modules/emdash/dist/api-tokens-BIwfh_Ke.mjs";
+import { n as handleApiTokenCreate } from "../../templates/tedix/node_modules/emdash/dist/api-tokens-Db5wI645.mjs";
 import { onRequest as authMiddleware } from "../../templates/tedix/node_modules/emdash/dist/astro/middleware/auth.mjs";
 import * as bylinesRoute from "../../templates/tedix/node_modules/emdash/dist/astro/routes/api/admin/bylines/index.mjs";
 import * as bylineRoute from "../../templates/tedix/node_modules/emdash/dist/astro/routes/api/admin/bylines/_id_/index.mjs";

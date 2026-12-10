@@ -319,7 +319,10 @@ it("rate limits native submissions with atomic pseudonym buckets and suppresses 
 			},
 		},
 		storage: {
-			forms: { get: async () => form, put: async () => undefined },
+			forms: {
+				get: async () => form,
+				updateIf: async () => ({ applied: true }),
+			},
 			submissions: {
 				put: async (_id: string, value: unknown) => {
 					stored.push(value);
