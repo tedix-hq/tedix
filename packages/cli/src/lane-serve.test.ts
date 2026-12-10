@@ -6691,6 +6691,11 @@ describe("dispatcher admission", () => {
 			"tedix",
 		],
 		[new Error("Process timed out"), "timeout", "runner"],
+		[
+			new Error("compaction.failed: prompt of 11946 tokens exceeds n_ctx 8192"),
+			"model_context_too_small",
+			"runner",
+		],
 	])(
 		"persists the cause reported by the child wrapper: %s",
 		async (error, category, source) => {

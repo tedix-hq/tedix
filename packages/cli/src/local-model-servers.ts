@@ -28,6 +28,12 @@ const DEFAULT_SERVERS: LocalServer[] = [
 	},
 ];
 
+/**
+ * The smallest context, in tokens, that holds a lane's prompt. A lane prompt
+ * with its instructions and tools measured 11,946 to 14,689 tokens.
+ */
+export const LANE_PROMPT_CONTEXT_TOKENS = 16_384;
+
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export function configuredLocalServers(
@@ -74,6 +80,61 @@ function modelIds(api: LocalServer["api"], body: unknown): string[] {
 }
 
 /**
+ * The context each loaded model has, by model id, from the server's own
+ * listing: LM Studio's `/api/v1/models` (`loaded_instances[].config.context_length`)
+ * and Ollama's `/api/ps` (`context_length`). A model that is not loaded, or a
+ * server without the listing, has no entry.
+ */
+async function loadedContexts(
+	server: LocalServer,
+	fetchImpl: typeof fetch,
+): Promise<Map<string, number>> {
+	const contexts = new Map<string, number>();
+	const base = new URL(server.url).origin;
+	const path =
+		server.id === "lmstudio"
+			? "/api/v1/models"
+			: server.id === "ollama"
+				? "/api/ps"
+				: undefined;
+	if (!path) return contexts;
+	try {
+		const response = await fetchImpl(`${base}${path}`, {
+			signal: AbortSignal.timeout(1500),
+		});
+		if (!response.ok) return contexts;
+		const body = (await response.json()) as { models?: unknown };
+		for (const item of Array.isArray(body.models) ? body.models : []) {
+			const entry = item as {
+				key?: unknown;
+				model?: unknown;
+				name?: unknown;
+				context_length?: unknown;
+				loaded_instances?: {
+					id?: unknown;
+					config?: { context_length?: unknown };
+				}[];
+			};
+			if (server.id === "ollama") {
+				const id = entry.model ?? entry.name;
+				if (typeof id === "string" && typeof entry.context_length === "number")
+					contexts.set(id, entry.context_length);
+				continue;
+			}
+			for (const instance of entry.loaded_instances ?? []) {
+				const length = instance.config?.context_length;
+				const id = instance.id ?? entry.key;
+				if (typeof id === "string" && typeof length === "number" && length > 0)
+					contexts.set(id, Math.max(length, contexts.get(id) ?? 0));
+			}
+		}
+	} catch {
+		// Without a reading, the model is routed as before.
+	}
+	return contexts;
+}
+
+/**
  * The local model servers answering on this machine, as runner provider
  * readings. A server that is not running is left out, so a machine without
  * one shows nothing. Provider ids sit under `opencode/` so Clef routes to them
@@ -91,6 +152,7 @@ export async function discoverLocalModelServers(
 				});
 				if (!response.ok) return [];
 				const models = modelIds(server.api, await response.json());
+				const contexts = await loadedContexts(server, fetchImpl);
 				return [
 					{
 						id: `opencode/${server.id}`,
@@ -99,7 +161,10 @@ export async function discoverLocalModelServers(
 						name: server.name,
 						connected: true,
 						status: "Running on this machine",
-						models: models.map((id) => ({ id })),
+						models: models.map((id) => {
+							const contextLength = contexts.get(id);
+							return contextLength ? { id, contextLength } : { id };
+						}),
 					},
 				];
 			} catch {

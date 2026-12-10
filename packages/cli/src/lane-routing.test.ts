@@ -2069,4 +2069,19 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 		expect(route).toThrow(LocalExecutorCapacityError);
 		expect(route).toThrow(reason);
 	}
+	const small = () =>
+		routeLocalWork(work, policy, probes, {}, 0, {
+			localModels: new Map([
+				[
+					"opencode/lmstudio",
+					{
+						enabled: true,
+						models: ["smollm2"],
+						contexts: new Map([["smollm2", 8192]]),
+					},
+				],
+			]),
+		});
+	expect(small).toThrow(LocalExecutorCapacityError);
+	expect(small).toThrow("loaded context of 8,192 tokens is too small");
 });

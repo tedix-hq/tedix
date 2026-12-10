@@ -185,6 +185,8 @@ export const ReportedProviderModelSchema = z.object({
 	id: z.string().trim().min(1).max(200),
 	label: z.string().trim().min(1).max(200).optional(),
 	efforts: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+	/** Tokens of context a local model server has loaded for this model. */
+	contextLength: z.number().int().positive().optional(),
 });
 export type ReportedProviderModel = z.infer<typeof ReportedProviderModelSchema>;
 

@@ -1,5 +1,6 @@
 import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
+import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
 import { readFileSync } from "node:fs";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
@@ -1572,7 +1573,12 @@ export function threadHostRouteProvider(model: string | undefined) {
  */
 export type LocalModelServers = ReadonlyMap<
 	string,
-	{ enabled: boolean; models: readonly string[] }
+	{
+		enabled: boolean;
+		models: readonly string[];
+		/** Loaded context in tokens, by model id, where the server reported it. */
+		contexts?: ReadonlyMap<string, number>;
+	}
 >;
 
 /**
@@ -1604,9 +1610,12 @@ export function localModelGap(
 	if (!server.enabled)
 		return `${key}: this local model server is switched off for the organization`;
 	const id = rest.slice(slash + 1);
-	return server.models.includes(id)
-		? undefined
-		: `${key}: ${id} is not running on this machine`;
+	if (!server.models.includes(id))
+		return `${key}: ${id} is not running on this machine`;
+	const context = server.contexts?.get(id);
+	return context !== undefined && context < LANE_PROMPT_CONTEXT_TOKENS
+		? `${key}/${id}: its loaded context of ${context.toLocaleString("en-US")} tokens is too small for the lane prompt (needs ${LANE_PROMPT_CONTEXT_TOKENS.toLocaleString("en-US")}); load it with a larger context`
+		: undefined;
 }
 
 /**

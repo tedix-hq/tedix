@@ -1586,6 +1586,7 @@ interface RunnerFailure {
 		| "validation_unavailable"
 		| "verifier_protocol"
 		| "acceptance_failed"
+		| "model_context_too_small"
 		| "credential_exchange"
 		| "provider_auth"
 		| "provider_route"
@@ -1596,11 +1597,33 @@ interface RunnerFailure {
 		| "runner_error";
 	step: string;
 	source: "agent" | "tedix" | "runner";
+	/** A plain sentence naming the cause, when the category alone is not enough. */
+	detail?: string;
 }
 
 // Classify caught step errors, never the agent's free-form explanation.
-function runnerFailure(error: unknown, step: string): RunnerFailure {
+function runnerFailure(
+	error: unknown,
+	step: string,
+	model?: string,
+): RunnerFailure {
 	const message = String(error);
+	if (
+		/compaction\.failed|context (?:length|window|size)|n_ctx|exceeds? the (?:available )?context|context overflow/i.test(
+			message,
+		)
+	) {
+		const sizes = message
+			.match(/\b\d[\d,]{2,}\b/g)
+			?.slice(0, 2)
+			.join(" and ");
+		return {
+			category: "model_context_too_small",
+			step,
+			source: "runner",
+			detail: `${model ? `The model ${model}` : "The local model"} has a context window smaller than the lane prompt${sizes ? ` (token counts in the error: ${sizes})` : ""}. Load it with a larger context or route to another model.`,
+		};
+	}
 	if (
 		/(?:credential|session).*exchange|exchange.*(?:credential|session)|EXTERNAL_AGENT_IDENTITY_REQUIRED/i.test(
 			message,
@@ -8518,6 +8541,13 @@ export class LaneDispatcher {
 					models: (
 						this.localModelServers.find(({ id }) => id === key)?.models ?? []
 					).map(({ id }) => id),
+					contexts: new Map(
+						(
+							this.localModelServers.find(({ id }) => id === key)?.models ?? []
+						).flatMap(({ id, contextLength }) =>
+							contextLength ? [[id, contextLength] as const] : [],
+						),
+					),
 				},
 			]),
 		);
@@ -12111,7 +12141,13 @@ ${message.body}`,
 								this.log("work-write-client-bug", item.id, error.message);
 								return;
 							}
-							receipt.failure = runnerFailure(error, step);
+							receipt.failure = runnerFailure(
+								error,
+								step,
+								typeof receipt.routing?.configuredModel === "string"
+									? receipt.routing.configuredModel
+									: undefined,
+							);
 							this.save(path, receipt);
 						},
 						onTelemetry: (telemetry) => {
@@ -12691,7 +12727,15 @@ ${message.body}`,
 				}
 				return;
 			}
-			receipt.failure = runnerFailure(error, failureStep);
+			receipt.failure = runnerFailure(
+				error,
+				failureStep,
+				typeof receipt.routing?.configuredModel === "string"
+					? receipt.routing.configuredModel
+					: undefined,
+			);
+			if (receipt.failure.detail)
+				receipt.note = `${receipt.failure.detail} ${receipt.note ?? ""}`.trim();
 			receipt.outcome = receipt.interrupted
 				? "expired"
 				: error instanceof WorkRevisedDuringPreparationError ||
@@ -14453,6 +14497,9 @@ ${message.body}`,
 								failureCategory: receipt.failure.category,
 								failureStep: receipt.failure.step,
 								failureSource: receipt.failure.source,
+								...(receipt.failure.detail
+									? { failureDetail: receipt.failure.detail }
+									: {}),
 							}
 						: {}),
 					routing: receipt.routing ?? null,

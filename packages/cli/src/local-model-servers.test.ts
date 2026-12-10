@@ -25,6 +25,29 @@ describe("local model servers", () => {
 		]);
 	});
 
+	it("reports a loaded model's context", async () => {
+		const found = await discoverLocalModelServers({}, (async (url: string) => {
+			if (url.includes("1234/api/v1/models"))
+				return reply({
+					models: [
+						{
+							key: "qwen3",
+							loaded_instances: [
+								{ id: "qwen3", config: { context_length: 8192 } },
+							],
+						},
+					],
+				});
+			if (url.includes("1234"))
+				return reply({ data: [{ id: "qwen3" }, { id: "idle" }] });
+			throw new Error("refused");
+		}) as typeof fetch);
+		expect(found[0]!.models).toEqual([
+			{ id: "qwen3", contextLength: 8192 },
+			{ id: "idle" },
+		]);
+	});
+
 	it("probes configured servers only on this machine", () => {
 		const servers = configuredLocalServers({
 			TEDIX_LOCAL_MODEL_SERVERS:
