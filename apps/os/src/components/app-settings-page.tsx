@@ -24,6 +24,7 @@ import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
 import { AppGatewayMembership } from "@/components/app-gateway-membership";
+import { AppConfigVersions } from "@/components/app-config-versions";
 import { AppImageUpload } from "@/components/app-image-upload";
 import { SecretAdapterUsage } from "@/components/app-adapter-secret-usage";
 import { mcpEndpointUrl } from "@/components/app-detail";
@@ -112,6 +113,7 @@ function isGatewayApp(app: App): boolean {
 const APP_SETTINGS_SECTION_ITEMS = [
 	["Gateway", "app-settings-gateway"],
 	["Details", "app-settings-details"],
+	["Config versions", "app-settings-config-versions"],
 	["MCP & access", "app-settings-mcp"],
 	["Tedis", "app-settings-tedis"],
 	["Secrets", "app-settings-secrets"],
@@ -177,6 +179,7 @@ export function AppSettingsPage() {
 				<div id="app-settings-details" className="scroll-mt-24">
 					<AppDetailsForm app={app} canManage={canManage} />
 				</div>
+				<AppConfigVersions key={appId} app={app} canManage={canManage} />
 				<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
 					<McpConfigDisplay app={app} />
 					<Suspense fallback={<LoadingArea className="h-24" />}>

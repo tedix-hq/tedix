@@ -13,6 +13,8 @@ import {
 const api = vi.hoisted(() => ({
 	get: vi.fn(),
 	update: vi.fn(),
+	listConfigVersions: vi.fn(),
+	publishConfigVersion: vi.fn(),
 	secrets: vi.fn(),
 	secretDelete: vi.fn(),
 	delete: vi.fn(),
@@ -23,7 +25,13 @@ const route = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		apps: { getByIdWithTools: api.get, update: api.update, delete: api.delete },
+		apps: {
+			getByIdWithTools: api.get,
+			update: api.update,
+			delete: api.delete,
+			listConfigVersions: api.listConfigVersions,
+			publishConfigVersion: api.publishConfigVersion,
+		},
 		appSecrets: { list: api.secrets, delete: api.secretDelete },
 	},
 }));
@@ -173,6 +181,7 @@ beforeEach(() => {
 	permissions.manage = true;
 	route.appId = APP_ID;
 	api.get.mockResolvedValue(detail);
+	api.listConfigVersions.mockResolvedValue([]);
 	api.secrets.mockResolvedValue({ data: [] });
 	api.update.mockResolvedValue({ success: true });
 });
@@ -313,6 +322,47 @@ it("retries a failed settings read without writing app values", async () => {
 	await settles(() => expect(input(host, "Name").value).toBe("Sample app"));
 	expect(api.get).toHaveBeenCalledTimes(2);
 	expect(api.update).not.toHaveBeenCalled();
+});
+
+it("lists draft and published config versions and refreshes the list after publishing", async () => {
+	const draft = {
+		id: "33333333-3333-4333-8333-333333333333",
+		version: 2,
+		status: "draft",
+	};
+	const active = {
+		id: "44444444-4444-4444-8444-444444444444",
+		version: 1,
+		status: "published",
+	};
+	const published = { ...draft, status: "published" };
+	api.get.mockResolvedValue({
+		...detail,
+		app: { ...detail.app, activeConfigVersionId: active.id },
+	});
+	api.listConfigVersions.mockResolvedValue([draft, active]);
+	api.publishConfigVersion.mockImplementation(async () => {
+		api.listConfigVersions.mockResolvedValue([published, active]);
+		return published;
+	});
+
+	const { host } = await mount();
+	const table = () => host.querySelector('table[aria-label="Config versions"]');
+	await settles(() => {
+		expect(table()?.textContent).toContain("Version 2Draft");
+		expect(table()?.textContent).toContain("Version 1PublishedActive");
+	});
+	const publish = table()!.querySelector<HTMLButtonElement>(
+		'button[aria-label="Publish version 2"]',
+	)!;
+	await act(async () => publish.click());
+	expect(api.publishConfigVersion).toHaveBeenCalledWith({
+		appId: APP_ID,
+		versionId: draft.id,
+	});
+	await settles(() =>
+		expect(table()?.textContent).toContain("Version 2Published"),
+	);
 });
 
 it("renders secrets as a labeled table with the shared date display", async () => {
