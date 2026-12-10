@@ -1880,6 +1880,12 @@ export const tediDetailQueryOptions = (tediId: string) =>
 export const tediSetupQueryOptions = (tediId: string) =>
 	osQuery.tedis.getSetup.queryOptions({ input: { tediId }, staleTime: 60_000 });
 
+/** One tedi's operations summary. The array is empty for a paused, errored or provisioning tedi. */
+export const tediOperationsSummaryQueryOptions = (tediId: string) =>
+	osQuery.tedis.listOperationsSummaries.queryOptions({
+		input: { tediIds: [tediId] },
+	});
+
 /**
  * Inbox pages are keyed by status so the loader and the filtered surface read
  * the identical cache entry.
