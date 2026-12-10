@@ -682,6 +682,9 @@ export const skillCatalogQueryOptions = (
 export const skillDetailQueryOptions = (skillId: string) =>
 	osQuery.skills.get.queryOptions({ input: { id: skillId } });
 
+export const skillMoveMutationOptions = () =>
+	osQuery.skills.moveToTedi.mutationOptions();
+
 type SkillRunsInput = ClientInput<typeof osApi.skills.runWorkflowHistory>;
 
 /**

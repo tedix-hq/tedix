@@ -18,6 +18,7 @@ import { Collection, SettingsSection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillInputsList } from "@/components/skill-inputs-list";
+import { SkillMoveDialog } from "@/components/skill-move-dialog";
 import { SkillSchedulePage } from "@/components/skill-schedule-page";
 import {
 	installedAppEligibilityQueryOptions,
@@ -118,6 +119,11 @@ function SkillOwnerSection({ skill }: { skill: SkillEntry }) {
 					>
 						Open tedi
 					</Button>
+					<SkillMoveDialog
+						key={skill.id}
+						skillId={skill.id}
+						ownerId={skill.tediId}
+					/>
 				</div>
 			) : (
 				<Text role="body" tone="secondary" className="m-0">
