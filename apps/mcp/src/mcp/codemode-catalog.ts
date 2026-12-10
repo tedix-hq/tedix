@@ -50,6 +50,7 @@ import {
 } from "./codemode-result-store";
 import { resolveCodeModeResultBudget } from "./codemode-results";
 import { createNativeDescriptorLookup } from "./registration/bootstrap";
+import { retiredAliasOf } from "./retired-tool-aliases";
 import { hasNoFundsRestriction, isNoFundsToolDenied } from "./no-funds-policy";
 import { recordFrom, UI_NAMESPACE, UI_CATALOG_TOOLS } from "./codemode-ui";
 import { getToolPaymentPolicy } from "./payments-policy";
@@ -573,6 +574,7 @@ function* catalogToolRows(
 				platformMounts?.byNamespace.get(identity.namespace) ===
 					toolOrganizationId,
 			policyHidden: connectionRestricted && isNoFundsToolDenied(tool),
+			retiredAlias: retiredAliasOf(tool) !== undefined,
 		};
 	}
 }
@@ -590,7 +592,7 @@ export function catalogToolCallables(
 		collisionKeys,
 		connectPlatformMounts(serverCtx),
 	)) {
-		if (row.policyHidden) continue;
+		if (row.policyHidden || row.retiredAlias) continue;
 		callables.add(
 			row.platformAlias
 				? `${CONNECT_PLATFORM_NAMESPACE}.${row.safeName}`
@@ -599,12 +601,6 @@ export function catalogToolCallables(
 	}
 	return [...callables];
 }
-
-/** Retired tool name -> current name. Remove an entry once its calls stop. */
-const RETIRED_TOOL_ALIASES: Record<string, string> = {
-	submit_work_item_evidence: "submit_work_evidence",
-	list_work_item_evidence: "list_work_evidence",
-};
 
 export function buildCatalogProvider(
 	serverCtx: ServerContext,
@@ -617,6 +613,8 @@ export function buildCatalogProvider(
 	const catalog: Record<string, Record<string, CatalogToolEntry>> = {};
 	const platformMounts = connectPlatformMounts(serverCtx);
 	const platformAliases = new Map<string, Record<string, CatalogToolEntry>>();
+	// Old names still reachable by exact search, describe and call; never listed.
+	const retiredAliases = new Map<string, Record<string, CatalogToolEntry>>();
 	const platformCatalogs = new Map<string, Record<string, CatalogToolEntry>>();
 	const catalogBuiltAt = new Date().toISOString();
 	const describeNativeTool = createNativeDescriptorLookup(serverCtx);
@@ -649,6 +647,7 @@ export function buildCatalogProvider(
 		toolOrganizationId,
 		platformAlias,
 		policyHidden: hidden,
+		retiredAlias,
 	} of catalogToolRows(
 		serverCtx,
 		namespaceOverrides,
@@ -732,6 +731,12 @@ export function buildCatalogProvider(
 				(Object.create(null) as Record<string, CatalogToolEntry>);
 			aliases[safeName] = primaryEntry;
 			platformAliases.set(ns, aliases);
+		} else if (retiredAlias) {
+			const aliases =
+				retiredAliases.get(ns) ??
+				(Object.create(null) as Record<string, CatalogToolEntry>);
+			aliases[safeName] = primaryEntry;
+			retiredAliases.set(ns, aliases);
 		} else {
 			(catalog[ns] ??= {})[safeName] = primaryEntry;
 		}
@@ -794,20 +799,6 @@ export function buildCatalogProvider(
 			);
 		}
 	}
-	// Retired Work evidence names stay in the Code Mode catalog (search and
-	// describe), because released CLIs resolve them by exact callable. The raw
-	// MCP tools/list still carries only the current name.
-	for (const [oldName, currentName] of Object.entries(RETIRED_TOOL_ALIASES)) {
-		for (const [namespace, tools] of Object.entries(catalog)) {
-			const current = tools[currentName];
-			if (!current || tools[oldName]) continue;
-			tools[oldName] = Object.defineProperties({} as CatalogToolEntry, {
-				...Object.getOwnPropertyDescriptors(current),
-				callable: { value: `${namespace}.${oldName}`, enumerable: true },
-				tool: { value: oldName, enumerable: true },
-			});
-		}
-	}
 	const entryFor = (callable: string, organization?: unknown) => {
 		const { namespace, tool } = splitCallable(callable);
 		if (
@@ -820,7 +811,11 @@ export function buildCatalogProvider(
 			const alias = aliasesFor(organization)?.[tool];
 			return alias ? canonicalPlatformEntry(alias) : undefined;
 		}
-		return catalog[namespace]?.[tool] ?? platformAliases.get(namespace)?.[tool];
+		return (
+			catalog[namespace]?.[tool] ??
+			platformAliases.get(namespace)?.[tool] ??
+			retiredAliases.get(namespace)?.[tool]
+		);
 	};
 
 	catalog[UI_NAMESPACE] = Object.fromEntries(
@@ -1035,7 +1030,7 @@ export function buildCatalogProvider(
 					const organizationId =
 						selectedOrganization?.organizationId ?? organizationFilter;
 					const unfiltered = !namespaceFilter && !organizationFilter;
-					const searchCatalog = unfiltered
+					const filteredCatalog = unfiltered
 						? catalog
 						: Object.fromEntries(
 								Object.entries(catalog)
@@ -1055,6 +1050,27 @@ export function buildCatalogProvider(
 											: tools,
 									]),
 							);
+					// A retired name appears only for a query that names it exactly.
+					let searchCatalog = filteredCatalog;
+					for (const [ns, aliases] of q ? retiredAliases : []) {
+						if (namespaceFilter && ns !== namespaceFilter) continue;
+						const query = q!.trim();
+						const name = query.startsWith(`${ns}.`)
+							? query.slice(ns.length + 1)
+							: query;
+						const entry = Object.hasOwn(aliases, name)
+							? aliases[name]
+							: undefined;
+						if (
+							!entry ||
+							(organizationFilter && entry.organization !== organizationId)
+						)
+							continue;
+						searchCatalog = {
+							...searchCatalog,
+							[ns]: { ...searchCatalog[ns], [name]: entry },
+						};
+					}
 					if (!q)
 						return shapeDiscovery(
 							annotateDiscovery(

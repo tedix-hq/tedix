@@ -79,7 +79,7 @@ automatically a substitute for a repository's required machine identity.
    stay with the human. Do not add an independent-review gate when none is
    required for admission.
 7. Call `work start <id>` under the verified executor identity, or discover and
-   call `start_work_item_attempt`. Only a successful start grants execution
+   call `start_work_attempt`. Only a successful start grants execution
    authority. Record the exact returned Attempt ID, executor, lease and scope.
    Server admission rechecks the gates atomically. A denial, missing fact or
    truncated response is not permission to begin editing.
@@ -89,7 +89,7 @@ automatically a substitute for a repository's required machine identity.
 8. Heartbeat that exact owned Attempt every 30 seconds during long work. On
    the CLI, `work heartbeat <id> --watch 900` provides a bounded 900-second
    watcher; retain its receipt and renew the watcher when more work remains.
-   For native tools, discover `heartbeat_work_item_attempt` and supply the
+   For native tools, discover `heartbeat_work_attempt` and supply the
    exact admitted Attempt and required fence fields. Confirm the lease remains
    current before continuing writes; a watcher launch alone is not proof.
 9. Stop Attempt-owned writes if its lease expires or ownership changes. An
@@ -124,7 +124,7 @@ automatically a substitute for a repository's required machine identity.
     as `succeeded` with a bounded truthful summary and the resolved commits:
     `work settle <id> --outcome succeeded --note '<summary>' --commit <sha>`.
     Repeat `--commit` for each relevant commit. For MCP-managed Attempts, use the
-    discovered `settle_work_item_attempt` schema and its fence fields. Evidence
+    discovered `settle_work_attempt` schema and its fence fields. Evidence
     submission is optional telemetry; do not invent an evidence-count or
     independent-review prerequisite for completion.
 14. After succeeded settlement, completion belongs to the Work's owner, steward

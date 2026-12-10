@@ -305,7 +305,7 @@ it("refuses failed machine hydration before human grant checks or tool dispatch"
 				jsonrpc: "2.0",
 				id: 1,
 				method: "tools/call",
-				params: { name: "heartbeat_work_item_attempt", arguments: {} },
+				params: { name: "heartbeat_work_attempt", arguments: {} },
 			}),
 		}),
 		createEnv({

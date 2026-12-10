@@ -965,7 +965,7 @@ evidence on the admitted Attempt with the URI
 The server reads the current active sheet and its saved content at that exact
 revision. A missing, archived, superseded or invalid sheet cannot close Work.
 
-For a direct native sheet or runtime app Attempt, use `settle_work_item_attempt`
+For a direct native sheet or runtime app Attempt, use `settle_work_attempt`
 with `outcome: "succeeded"`, `complete.expectedWorkItemVersion` and a typed
 `settlement`: `mode`, `evidenceId`, `evidenceUri`, and the configured artifact
 fields above. This settles the caller's latest admitted Attempt and completes

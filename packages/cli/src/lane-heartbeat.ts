@@ -135,7 +135,7 @@ export function createLaneHeartbeat(
 		const { auth } = connection;
 		const costMicros = leaseCostMicros(receipt);
 		const touch = () =>
-			boardCall(ctx, "work.heartbeat_work_item_attempt", {
+			boardCall(ctx, "work.heartbeat_work_attempt", {
 				id,
 				attemptId,
 				...(costMicros === undefined ? {} : { costMicros }),

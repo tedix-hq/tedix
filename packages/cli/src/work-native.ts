@@ -221,7 +221,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	match_work_rules: "workItems/matchRules",
 	get_work_items_by_id: "workItems/getById",
 	grant_work_lane_attempt: "workItems/grantLaneAttempt",
-	heartbeat_work_item_attempt: "workItems/heartbeatAttempt",
+	heartbeat_work_attempt: "workItems/heartbeatAttempt",
 	issue_work_attempt_provider_credential:
 		"workItems/issueAttemptProviderCredential",
 	list_undelivered_work_interaction_responses:
@@ -255,8 +255,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 		"workItems/reportAttemptRepositoryInspection",
 	respond_work_interaction: "workInteractions/respond",
 	revoke_owned_channel: "workItems/revokeOwnedChannel",
-	settle_work_item_attempt: "workItems/settleAttempt",
-	start_work_item_attempt: "workItems/startAttempt",
+	settle_work_attempt: "workItems/settleAttempt",
+	start_work_attempt: "workItems/startAttempt",
 	submit_work_evidence: "workItems/submitEvidence",
 	update_work_case: "workItems/updateCase",
 	update_work_item_specification: "workItems/updateSpecification",

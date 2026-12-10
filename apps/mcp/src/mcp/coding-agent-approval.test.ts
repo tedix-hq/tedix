@@ -14,10 +14,10 @@ import {
 // These are the RPC/write bindings projected by tool-schema-sync into D1.
 const bindings = [
 	["work", "report_work_agent_session_status", "workAgentSessions/report"],
-	["work", "heartbeat_work_item_attempt", "workItems/heartbeatAttempt"],
+	["work", "heartbeat_work_attempt", "workItems/heartbeatAttempt"],
 	["work", "add_work_item_comment", "workItems/addComment"],
-	["work", "start_work_item_attempt", "workItems/startAttempt"],
-	["work", "settle_work_item_attempt", "workItems/settleAttempt"],
+	["work", "start_work_attempt", "workItems/startAttempt"],
+	["work", "settle_work_attempt", "workItems/settleAttempt"],
 	["os", "create_os_output", "osWorkspaces/outputs/create"],
 	["os", "revise_os_output", "osWorkspaces/outputs/revise"],
 ] as const;
@@ -100,10 +100,7 @@ it("returns a typed refusal when Attempt authorization cannot be checked", async
 	Object.assign(ctx.apiClient.mcpGovernance, {
 		resolveAgentLifecycleAuthorization: resolve,
 	});
-	const binding = tool(
-		"heartbeat_work_item_attempt",
-		"workItems/heartbeatAttempt",
-	);
+	const binding = tool("heartbeat_work_attempt", "workItems/heartbeatAttempt");
 	const result = await requireDestructiveToolApproval(
 		ctx,
 		binding,

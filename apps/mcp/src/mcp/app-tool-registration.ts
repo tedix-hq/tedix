@@ -4,6 +4,7 @@ import { resolveToolWidgetRoute } from "./utils/render-widget";
 import { registerGenUiAuthoringTools } from "./genui-tool-registration";
 import { registerDynamicTool } from "./widget-tool-registration";
 import { registerDetailResource } from "./detail-resource-registration";
+import { retiredAliasOf } from "./retired-tool-aliases";
 const log = createMcpLogger("mcp.tool_registration");
 
 /** Bootstrap tool IDs */
@@ -19,8 +20,11 @@ export async function registerAppTools(agent: ServerContext): Promise<void> {
 		return;
 	}
 
-	// Tools are pre-loaded into loadedTools by server-factory
-	const tools = Array.from(agent.loadedTools.values());
+	// Tools are pre-loaded into loadedTools by server-factory. A retired alias is
+	// registered only for a direct call that names it, never in tools/list.
+	const tools = Array.from(agent.loadedTools.values()).filter(
+		(tool) => retiredAliasOf(tool) === undefined,
+	);
 
 	if (tools.length === 0) {
 		console.log(`[MCP] No D1 tools found for app: ${agent.appSlug}`);

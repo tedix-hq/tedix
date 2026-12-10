@@ -1660,7 +1660,7 @@ export async function finishExternalAgentSession(options: {
 				const attemptId = attemptStore.get(attemptKey);
 				if (attemptId) {
 					try {
-						await callGatewayTool(client, "work", "settle_work_item_attempt", {
+						await callGatewayTool(client, "work", "settle_work_attempt", {
 							id: options.workItemId,
 							attemptId,
 							outcome: "cancelled",

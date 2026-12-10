@@ -62,7 +62,7 @@ export async function workRun(ctx: WorkContext, id: string): Promise<number> {
 			try {
 				const result = await boardCall(
 					ctx,
-					"work.heartbeat_work_item_attempt",
+					"work.heartbeat_work_attempt",
 					withSession(ctx, { id, attemptId }),
 				);
 				if (finished || interrupted || failure) return { kind: "stop" };

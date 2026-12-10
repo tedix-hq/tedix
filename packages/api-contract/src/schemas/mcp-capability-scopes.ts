@@ -815,17 +815,18 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	settle_work_attempt: "write",
 	start_work_attempt: "write",
 	submit_work_evidence: "write",
-	// Canonical Work Item board ids as synced by tool-schema-sync
-	// (WORK_HIERARCHY_TOOL_ID_OVERRIDES: `*_work_item_*`). The tedi-gateway
-	// twins above (`*_work_*`) were classified when the ids were renamed
-	// (83b43544a), but the renamed canonical ids were not — so verbs whose
-	// leading word matches neither the write nor the read regex (start,
-	// heartbeat, settle, submit, review) fell to the admin tier, and
-	// `tedix__review_work_item_evidence` demanded `mcp:messaging.admin` —
+	// Work Item board ids as synced by tool-schema-sync
+	// (WORK_HIERARCHY_TOOL_ID_OVERRIDES). Verbs whose leading word matches
+	// neither the write nor the read regex (start, heartbeat, settle, submit,
+	// review) would fall to the admin tier, and
+	// `tedix__review_work_item_evidence` would demand `mcp:messaging.admin` —
 	// a scope only a platform-admin OAuth grant carries. The board contract
-	// (WORK_HIERARCHY_KIND_OVERRIDES) declares all five as `write`; the API
+	// (WORK_HIERARCHY_KIND_OVERRIDES) declares them `write`; the API
 	// procedure remains the real authorization boundary (independent-reviewer
 	// enforcement for reviewEvidence lives there, not in the scope tier).
+	// The Attempt verbs use the `*_work_attempt` names above; their old
+	// `*_work_item_attempt` names stay classified while the MCP gateway keeps
+	// them as hidden aliases (apps/mcp/src/mcp/retired-tool-aliases.ts).
 	start_work_item_attempt: "write",
 	heartbeat_work_item_attempt: "write",
 	issue_work_attempt_provider_credential: "write",

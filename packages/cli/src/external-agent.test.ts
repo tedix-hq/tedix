@@ -178,7 +178,7 @@ describe("external-agent CLI session", () => {
 			sources.map((source) => source.match(/await ([a-z_.]+)\(/)?.[1]),
 		).toEqual([
 			"external.record_external_agent_knowledge_disposition",
-			"work.settle_work_item_attempt",
+			"work.settle_work_attempt",
 			"external.end_external_agent_session",
 		]);
 		expect(sources[1]).toContain(`"id":"${workItemId}"`);

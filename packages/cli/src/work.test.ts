@@ -156,7 +156,7 @@ function makeContext(
 		sources.push(source);
 		return respond
 			? await respond(source)
-			: source.includes("start_work_item_attempt")
+			: source.includes("start_work_attempt")
 				? { attempt: { id: ATTEMPT, externalSessionKey: session } }
 				: { id: ITEM };
 	};
@@ -269,7 +269,7 @@ describe("canonical work lifecycle", () => {
 	test("starts and persists a fenced attempt", async () => {
 		const { ctx, sources, attemptStore } = makeContext();
 		expect(await runWork(`start ${ITEM}`, ctx)).toBe(0);
-		expect(sources[0]).toContain("work.start_work_item_attempt");
+		expect(sources[0]).toContain("work.start_work_attempt");
 		expect(
 			attemptStore.get({
 				workspace: "test",
@@ -296,9 +296,9 @@ describe("canonical work lifecycle", () => {
 		expect(await runWork(`heartbeat ${ITEM}`, ctx)).toBe(0);
 		expect(await runWork(`submit-evidence ${ITEM}`, ctx)).toBe(0);
 		expect(await runWork(`settle ${ITEM}`, ctx)).toBe(0);
-		expect(sources[0]).toContain("work.heartbeat_work_item_attempt");
+		expect(sources[0]).toContain("work.heartbeat_work_attempt");
 		expect(sources[1]).toContain("work.submit_work_evidence");
-		expect(sources[2]).toContain("work.settle_work_item_attempt");
+		expect(sources[2]).toContain("work.settle_work_attempt");
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);
 	});
@@ -463,9 +463,7 @@ describe("claim discovery retry budget", () => {
 			WORK_EXIT_FAIL,
 		);
 		expect(
-			fixture.sources.filter((source) =>
-				source.includes("start_work_item_attempt"),
-			),
+			fixture.sources.filter((source) => source.includes("start_work_attempt")),
 		).toHaveLength(1);
 	});
 });
@@ -479,7 +477,7 @@ describe("work run command lifecycle", () => {
 			{ command: [process.execPath, "-e", script], note: "Command result" },
 			undefined,
 			(source) => {
-				if (source.includes("start_work_item_attempt"))
+				if (source.includes("start_work_attempt"))
 					return {
 						attempt: {
 							id: ATTEMPT,
@@ -487,7 +485,7 @@ describe("work run command lifecycle", () => {
 						},
 					};
 				if (response) return response(source);
-				if (source.includes("heartbeat_work_item_attempt"))
+				if (source.includes("heartbeat_work_attempt"))
 					return { expiresAt: new Date(Date.now() + 600).toISOString() };
 				return { id: ITEM };
 			},
@@ -512,7 +510,7 @@ describe("work run command lifecycle", () => {
 		};
 		expect((await capture(`run ${ITEM}`, fixture.ctx)).code).toBe(0);
 		const settlement = fixture.sources.find((source) =>
-			source.includes("settle_work_item_attempt"),
+			source.includes("settle_work_attempt"),
 		);
 		expect(settlement).toContain(`"attemptId":"${ATTEMPT}"`);
 		expect(
@@ -543,9 +541,7 @@ describe("work run command lifecycle", () => {
 			);
 			await Bun.sleep(950);
 			expect(() => readFileSync(marker)).toThrow();
-			expect(fixture.sources.join(" ")).not.toContain(
-				"settle_work_item_attempt",
-			);
+			expect(fixture.sources.join(" ")).not.toContain("settle_work_attempt");
 		} finally {
 			rmSync(directory, { recursive: true, force: true });
 		}

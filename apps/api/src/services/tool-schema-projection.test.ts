@@ -196,18 +196,16 @@ describe("liveness declaration", () => {
 		// per-tool call limit.
 		expect(
 			projected.get("append_work_attempt_steps")?.["com.tedix/policy"],
-		).toEqual(
-			projected.get("heartbeat_work_item_attempt")?.["com.tedix/policy"],
-		);
+		).toEqual(projected.get("heartbeat_work_attempt")?.["com.tedix/policy"]);
 		expect([...projected.keys()].sort()).toEqual([
 			"append_work_attempt_steps",
 			"claim_machine_tool_calls",
-			"heartbeat_work_item_attempt",
+			"heartbeat_work_attempt",
 			"report_attempt_repository_inspection",
 			"report_dispatcher_health",
 			"report_runner_throughput",
 			"report_work_agent_session_status",
-			"settle_work_item_attempt",
+			"settle_work_attempt",
 		]);
 
 		// A stored row keeps no stale declaration once its endpoint leaves the set.
@@ -218,8 +216,8 @@ describe("liveness declaration", () => {
 			"app",
 			settle!,
 			{
-				toolId: "settle_work_item_attempt",
-				meta: projected.get("heartbeat_work_item_attempt"),
+				toolId: "settle_work_attempt",
+				meta: projected.get("heartbeat_work_attempt"),
 			} as AppTool,
 			options,
 		);

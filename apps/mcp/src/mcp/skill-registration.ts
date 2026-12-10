@@ -46,6 +46,7 @@ import {
 } from "./skills-list-pagination";
 import { toMcpDateTime } from "./utils/datetime";
 import { trackResourceRead } from "./resource-read-telemetry";
+import { retiredAliasOf } from "./retired-tool-aliases";
 import {
 	loadCachedSkillSnapshot,
 	skillSnapshotFingerprint,
@@ -156,6 +157,8 @@ export async function registerAppSkills(agent: ServerContext): Promise<void> {
 	const uuidToToolId = new Map<string, string>();
 	const toolIdToUuid = new Map<string, string>();
 	for (const [toolId, tool] of agent.loadedTools) {
+		// A retired alias shares its current row's id; skills name the current tool.
+		if (retiredAliasOf(tool) !== undefined) continue;
 		uuidToToolId.set(tool.id, toolId);
 		toolIdToUuid.set(toolId, tool.id);
 	}

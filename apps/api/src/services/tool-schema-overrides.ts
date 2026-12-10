@@ -91,6 +91,12 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	// One name for Work evidence, matching the MCP aggregate tools.
 	"workItems/submitEvidence": "submit_work_item_evidence",
 	"workItems/listEvidence": "list_work_item_evidence",
+	// One Attempt name on every surface, matching the tedi aggregate. The MCP
+	// gateway keeps these old names, and the evidence ones above, as hidden
+	// aliases (apps/mcp/src/mcp/retired-tool-aliases.ts).
+	"workItems/startAttempt": "start_work_item_attempt",
+	"workItems/heartbeatAttempt": "heartbeat_work_item_attempt",
+	"workItems/settleAttempt": "settle_work_item_attempt",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -936,11 +942,11 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/revokeOwnedChannel": "revoke_owned_channel",
 	"workItems/getReadiness": "get_work_item_readiness",
 	"workItems/matchRules": "match_work_rules",
-	"workItems/startAttempt": "start_work_item_attempt",
-	"workItems/heartbeatAttempt": "heartbeat_work_item_attempt",
+	"workItems/startAttempt": "start_work_attempt",
+	"workItems/heartbeatAttempt": "heartbeat_work_attempt",
 	"workItems/issueAttemptProviderCredential":
 		"issue_work_attempt_provider_credential",
-	"workItems/settleAttempt": "settle_work_item_attempt",
+	"workItems/settleAttempt": "settle_work_attempt",
 	"workItems/appendAttemptSteps": "append_work_attempt_steps",
 	"workItems/reportAttemptRepositoryInspection":
 		"report_attempt_repository_inspection",

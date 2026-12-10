@@ -211,10 +211,10 @@ describe("request-derived capability plans", () => {
 			route,
 		});
 		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
-			"work.start_work_item_attempt",
+			"work.start_work_attempt",
 		);
 		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
-			"work.settle_work_item_attempt",
+			"work.settle_work_attempt",
 		);
 		expect(coding.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",

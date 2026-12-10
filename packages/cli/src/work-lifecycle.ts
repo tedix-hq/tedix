@@ -77,7 +77,7 @@ export async function workStart(
 	id = await resolveWorkItemId(ctx, id);
 	const call = await boardCall(
 		ctx,
-		mutationCallable(as, "work.start_work_item_attempt"),
+		mutationCallable(as, "work.start_work_attempt"),
 		withSession(ctx, {
 			id,
 			...(ctx.work.input || ctx.work.lane
@@ -229,10 +229,7 @@ export async function workHeartbeat(
 	}
 	const clock = ctx.heartbeatClock ?? { now: Date.now, wait: sleep };
 	const deadline = clock.now() + (ctx.work.watch ?? 0) * 1_000;
-	const callable = mutationCallable(
-		ctx.work.as,
-		"work.heartbeat_work_item_attempt",
-	);
+	const callable = mutationCallable(ctx.work.as, "work.heartbeat_work_attempt");
 	let rateRetries = 0;
 	let credentialRenewed = false;
 	let rateRetryError: Parameters<typeof fail>[1] | undefined;
@@ -528,7 +525,7 @@ export async function workSettle(
 			: WorkAttemptSettlementSchema.parse(input.settlement);
 	const call = await boardCall(
 		ctx,
-		mutationCallable(as, "work.settle_work_item_attempt"),
+		mutationCallable(as, "work.settle_work_attempt"),
 		withSession(ctx, {
 			id,
 			attemptId,

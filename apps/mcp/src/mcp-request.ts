@@ -124,6 +124,7 @@ import {
 	shouldExposeHomeSurface,
 } from "./mcp/home-surface";
 import { withNativeCatalogTools } from "./mcp/native-catalog-tools";
+import { withRetiredToolAliases } from "./mcp/retired-tool-aliases";
 import { ensurePlatformOperatorAggregateApps } from "./mcp/platform-operator-aggregation";
 import {
 	buildEdgeListCacheHints,
@@ -521,7 +522,7 @@ export async function handleMcpRequest(
 		cachedData = {
 			...cachedData,
 			tools: withNativeCatalogTools(
-				cachedData.tools,
+				withRetiredToolAliases(cachedData.tools),
 				resolvedApp.app.slug,
 				cachedData.metadata,
 			),
@@ -812,7 +813,10 @@ export async function handleMcpRequest(
 							),
 						}
 					: {}),
-				tools: [...cachedData.tools, ...aggregatedSurface.tools],
+				tools: [
+					...cachedData.tools,
+					...withRetiredToolAliases(aggregatedSurface.tools),
+				],
 				catalogResources: multiOrgResource
 					? []
 					: [

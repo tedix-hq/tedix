@@ -23,6 +23,7 @@ import { createNativeDescriptorLookup } from "./registration/bootstrap";
 import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 
 import { buildCatalogProvider, catalogToolCallables } from "./codemode-catalog";
+import { withRetiredToolAliases } from "./retired-tool-aliases";
 import { buildConnectPlatformGroup } from "./codemode-execution";
 import type { AppTool, ServerContext } from "./server-context";
 
@@ -270,6 +271,69 @@ describe("discover.search on a multi-organization surface", () => {
 			parameters: { required: ["args"] },
 		});
 	});
+});
+
+it("finds a retired Attempt name only by exact search, describe or call", async () => {
+	const rows = withRetiredToolAliases([
+		tool({
+			toolId: "tedix__start_work_attempt",
+			config: {
+				transport: "rpc",
+				endpoint: "workItems/startAttempt",
+				nativeDirect: true,
+				_aggregateNamespace: "tedix",
+			},
+		}),
+		tool({
+			toolId: "ceo__start_work_attempt",
+			config: {
+				transport: "rpc",
+				endpoint: "workItems/startAttempt",
+				_aggregateNamespace: "ceo",
+				_aggregateTediSlug: "ceo",
+			},
+		}),
+	]);
+	expect(rows.map((row) => row.toolId)).toEqual([
+		"tedix__start_work_attempt",
+		"ceo__start_work_attempt",
+		"tedix__start_work_item_attempt",
+	]);
+	const context = {
+		app: { organizationId: "org-1" },
+		appSlug: "tedix-unified",
+		loadedTools: new Map(rows.map((row) => [row.toolId, row])),
+		callerIdentity: { authType: "service", scopes: [] },
+	} as unknown as ServerContext;
+	const overrides = { tedix: "work" };
+	const provider = buildCatalogProvider(context, overrides);
+	const tools = provider.tools as Record<
+		string,
+		{ execute: (input: unknown) => Promise<unknown> }
+	>;
+	expect(catalogToolCallables(context, overrides, new Set()).sort()).toEqual([
+		"ceo.start_work_attempt",
+		"work.start_work_attempt",
+	]);
+	const broad = (await runSearch(provider, "start work attempt")).results.map(
+		(row) => row.callable,
+	);
+	expect(broad).toContain("work.start_work_attempt");
+	expect(broad).not.toContain("work.start_work_item_attempt");
+	const exact = await runSearch(provider, "start_work_item_attempt", 100, {
+		namespace: "work",
+		includeMetadata: true,
+	});
+	expect(exact.results[0]).toMatchObject({
+		callable: "work.start_work_item_attempt",
+		native: {
+			name: "tedix__start_work_item_attempt",
+			endpoint: "workItems/startAttempt",
+		},
+	});
+	expect(
+		await tools.describe!.execute({ callable: "work.start_work_item_attempt" }),
+	).toMatchObject({ callable: "work.start_work_item_attempt" });
 });
 
 it("keeps reviewed endpoint floors and denials identical in native discovery", async () => {

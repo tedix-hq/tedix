@@ -88,6 +88,7 @@ import { hashArguments } from "@tedix/agent-governance/hash";
 import { INPUT_REQUIRED_META_KEY } from "./mrtr";
 import { checkToolPayment, attachPaymentResponseMeta } from "./payments";
 import { settleToolPayment } from "./payments-settlement";
+import { retiredAliasOf } from "./retired-tool-aliases";
 import { executeTool, preflightSecretEgress } from "./tool-execution";
 import type { ToolGatewayRouteState } from "./tool-gateway";
 import { collectReturnedOpaqueValues } from "./utils/secret-egress-scan";
@@ -1064,8 +1065,9 @@ export function buildNamespaceGroups(
 		};
 
 		// Large catalogs omit inline types, so avoid projecting unused schemas.
+		// Retired aliases stay callable but never appear in generated types.
 		Object.defineProperty(group.schemas, safeName, {
-			enumerable: true,
+			enumerable: retiredAliasOf(tool) === undefined,
 			get: () => ({
 				description: tool.description ?? toolId,
 				inputSchema: {
