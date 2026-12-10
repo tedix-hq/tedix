@@ -3,6 +3,7 @@ import {
 	WorkItemDispositionSchema,
 	WorkItemKindSchema,
 	WorkItemReviewPolicySchema,
+	WorkItemRiskLevelSchema,
 	WorkItemClassSchema,
 	WorkExecutorSchema,
 	localWorkExecutorReference,
@@ -609,12 +610,40 @@ export async function workCreate(
 ): Promise<number> {
 	const t = title.trim();
 	if (!t) throw new Error('work create requires a "<title>"');
-	const { as, desc, kind, priority, objective, workClass, expires } = ctx.work;
+	const { as, desc, kind, priority, objective, workClass, expires, risk } =
+		ctx.work;
+	const create = mutationCallable(as, "work.create_work_items");
+	const riskLevel =
+		risk === undefined ? undefined : WorkItemRiskLevelSchema.parse(risk);
+	const caseId = ctx.work.epic?.trim();
+	if (caseId !== undefined && !isUuid(caseId))
+		throw new Error("--epic requires the canonical epic UUID");
 	const executor = workExecutorArg(ctx.work.executor);
 	const parentArgs = await workParentArgs(ctx);
+	if (caseId) {
+		const epic = await boardCall(ctx, "work.get_work_case", {
+			caseId,
+			itemLimit: 1,
+		});
+		if (epic.error)
+			return fail(
+				ctx,
+				epic.error,
+				`Could not read epic ${caseId}: ${epic.error.message}`,
+			);
+		const record = isRecord(epic.value) ? epic.value.workCase : undefined;
+		if (!isRecord(record) || record.id !== caseId)
+			throw new Error(`--epic returned an invalid epic record for ${caseId}`);
+		if (
+			!ctx.work.parent &&
+			!parentArgs.projectId &&
+			typeof record.projectId === "string"
+		)
+			parentArgs.projectId = record.projectId;
+	}
 
 	// The purpose gate, enforced client-side first.
-	if (!objective && !workClass && !ctx.work.project && !ctx.work.parent) {
+	if (!objective && !workClass && !parentArgs.projectId && !ctx.work.parent) {
 		throw new Error(
 			"work create requires a purpose: pass --objective <objectiveId> for objective work, " +
 				"or --class maintenance|incident|hygiene --expires <duration|iso> for a time-bounded " +
@@ -666,6 +695,7 @@ export async function workCreate(
 		...(desc?.trim() ? { description: desc.trim() } : {}),
 		...owner,
 		...(kind ? { workKind: kind } : {}),
+		...(riskLevel === undefined ? {} : { riskLevel }),
 		...(ctx.work.reviewPolicy === undefined
 			? {}
 			: {
@@ -679,11 +709,7 @@ export async function workCreate(
 		...(workClass ? { workClass, purposeExceptionExpiresAt } : {}),
 		...parentArgs,
 	};
-	const call = await boardCall(
-		ctx,
-		mutationCallable(as, "work.create_work_items"),
-		withSession(ctx, args),
-	);
+	const call = await boardCall(ctx, create, withSession(ctx, args));
 	if (call.error) {
 		return fail(
 			ctx,
@@ -698,10 +724,28 @@ export async function workCreate(
 			: call.value
 		: {};
 	const id = typeof item.id === "string" ? item.id : "";
+	if (caseId) {
+		if (!isUuid(id))
+			throw new Error(
+				`Create returned no Work Item UUID. Check Work before retrying attachment to epic ${caseId}.`,
+			);
+		const attachment = await boardCall(ctx, "work.attach_work_case_item", {
+			caseId,
+			workItemId: id,
+		});
+		if (attachment.error) {
+			const message = `Created Work Item ${id}. Could not confirm attachment to epic ${caseId}: ${attachment.error.message}. Check the epic, then use \`tedix work epic-attach ${caseId} --input '${JSON.stringify({ workItemId: id })}'\` if needed.`;
+			return fail(
+				{ ...ctx, errorWorkItemId: id },
+				{ ...attachment.error, message },
+				message,
+			);
+		}
+	}
 	return ok(ctx, call.value, () => {
 		if (!objective && workClass && item.objectiveId) {
 			console.log(
-				`Inherited objective ${item.objectiveId} from project ${ctx.work.project}; --class and --expires were ignored.`,
+				`Inherited objective ${item.objectiveId} from project ${parentArgs.projectId}; --class and --expires were ignored.`,
 			);
 		}
 		console.log(
@@ -710,6 +754,7 @@ export async function workCreate(
 				ctx.color,
 			)}  ${truncate(t, 60)}`,
 		);
+		if (caseId) console.log(`  Attached to epic ${caseId}.`);
 		if (id) {
 			console.log(
 				dim(

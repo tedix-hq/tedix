@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TedixHomeClient, type TedixHomeClientOptions } from "./home-client";
+import { parseOptions } from "./options";
 import type { WorkAttemptKey, WorkAttemptStore } from "./work-attempt-store";
 import { WORK_EXIT_FAIL } from "./work-identity";
 import { WORK_NATIVE_ENDPOINTS } from "./work-native";
@@ -264,6 +265,69 @@ test.each([
 		).toEqual(runnerMetrics);
 	},
 );
+
+describe("work create", () => {
+	const epic = "44444444-4444-4444-8444-444444444444";
+	const project = "55555555-5555-4555-8555-555555555555";
+
+	test("forwards the requested risk and attaches the item to the epic", async () => {
+		const { options } = parseOptions([
+			"work",
+			"create",
+			"Fix",
+			"--risk",
+			"low",
+			"--epic",
+			epic,
+		]);
+		const fixture = makeContext(
+			{ risk: options.workRisk, epic: options.workEpic },
+			undefined,
+			(source) => {
+				if (source.startsWith("work.get_work_case("))
+					return { workCase: { id: epic, projectId: project } };
+				return { id: ITEM, riskLevel: "low" };
+			},
+		);
+		expect((await capture("create Fix", fixture.ctx)).code).toBe(0);
+		expect(fixture.sources).toEqual([
+			`work.get_work_case({"caseId":"${epic}","itemLimit":1})`,
+			expect.stringContaining(
+				`work.create_work_items({"title":"Fix","riskLevel":"low","projectId":"${project}"`,
+			),
+			`work.attach_work_case_item({"caseId":"${epic}","workItemId":"${ITEM}"})`,
+		]);
+	});
+
+	test("does not create an item when the epic lookup fails", async () => {
+		const fixture = makeContext({ epic, project }, undefined, () => {
+			throw new Error("Epic not found");
+		});
+		expect((await capture("create Fix", fixture.ctx)).code).toBe(
+			WORK_EXIT_FAIL,
+		);
+		expect(fixture.sources).toEqual([
+			`work.get_work_case({"caseId":"${epic}","itemLimit":1})`,
+		]);
+	});
+
+	test("reports the existing item and recovery command when attachment fails", async () => {
+		const fixture = makeContext({ epic }, undefined, (source) => {
+			if (source.startsWith("work.get_work_case("))
+				return { workCase: { id: epic, projectId: project } };
+			if (source.startsWith("work.attach_work_case_item("))
+				throw new Error("Connection closed after execution");
+			return { id: ITEM };
+		});
+		const result = await capture("create Fix", fixture.ctx);
+		expect(result.code).toBe(WORK_EXIT_FAIL);
+		const { error } = JSON.parse(result.out[0]!);
+		expect(error.message).toContain(`Created Work Item ${ITEM}`);
+		expect(error.message).toContain(
+			`tedix work epic-attach ${epic} --input '{"workItemId":"${ITEM}"}'`,
+		);
+	});
+});
 
 describe("canonical work lifecycle", () => {
 	test("starts and persists a fenced attempt", async () => {

@@ -7,6 +7,7 @@ const valueOptions = {
 	"--changes-from": "workChangesFrom",
 	"--project": "workProject",
 	"--parent": "workParent",
+	"--epic": "workEpic",
 	"--disposition": "workDisposition",
 	"--reason": "workReason",
 	"--note": "workNote",

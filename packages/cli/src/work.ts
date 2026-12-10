@@ -99,6 +99,8 @@ export interface WorkOptions {
 	project?: string;
 	/** `create`/`delegate`: existing parent Work UUID. */
 	parent?: string;
+	/** `create`: epic UUID. */
+	epic?: string;
 	disposition?: string;
 	mine?: boolean;
 	all?: boolean;
@@ -111,8 +113,9 @@ export interface WorkOptions {
 	limit?: number;
 	/** `create`: --desc / --description body. */
 	desc?: string;
-	/** `edit`: --title, --risk and --description-file. */
+	/** `edit`: --title and --description-file. */
 	title?: string;
+	/** `create`/`edit`: --risk low|medium|high|critical. */
 	risk?: string;
 	descriptionFile?: string;
 	/** `edit`: owner renewal; --task-deadline <duration|iso>, --renew-purpose [--expires]. */
@@ -271,8 +274,9 @@ export function workUsage(): string {
 Usage: tedix work <verb> [args] [options]
 
 Lifecycle:
-  create "<title>" --kind <kind> (--parent <id> | --project <id> | --objective <id> | --class <class> --expires <duration>)
+  create "<title>" --kind <kind> (--parent <id> | --project <id> | --epic <id> | --objective <id> | --class <class> --expires <duration>)
               [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec|local:tedi>] [--model <provider/model>]
+              [--epic <id>] [--risk low|medium|high|critical]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
@@ -355,7 +359,9 @@ Use parent <id> <parent|none> to change or clear a parent later.
 --parent <work-id> links create/delegate to existing Work and inherits its project.
 An explicit --project must match the parent. Parent access is checked in the selected organization.
 Inherited objectives override --class and --expires defaults.
-A Work Item joins an epic afterwards with epic-attach, not at creation.
+--epic <epic-id> attaches the new Work Item to an epic. Its project is used when
+you omit --project and --parent. For an epic without a project, pass a purpose.
+--risk sets risk at creation for people and operator-issued API keys.
 Without --owner, the person who creates the Work answers for it; for an agent
 session that is the person it acts for or who registered it. An agent session
 with no verified accountable person must name one with --owner, or creation is
@@ -574,6 +580,8 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 	}
 	if (ctx.work.repoKey !== undefined && verb !== "claim-files")
 		throw new Error("--repo-key is only valid with work claim-files");
+	if (ctx.work.epic !== undefined && verb !== "create")
+		throw new Error("--epic is only valid with work create");
 	if (
 		ctx.work.paths !== undefined &&
 		verb !== "claim-files" &&

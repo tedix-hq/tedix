@@ -151,6 +151,7 @@ export interface CliOptions {
 	workTools?: string[];
 	workProject?: string;
 	workParent?: string;
+	workEpic?: string;
 	workDisposition?: string;
 	workMine?: boolean;
 	workReason?: string;

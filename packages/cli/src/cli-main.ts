@@ -1815,6 +1815,7 @@ export async function main() {
 					...(options.workParent !== undefined
 						? { parent: options.workParent }
 						: {}),
+					...(options.workEpic !== undefined ? { epic: options.workEpic } : {}),
 					...(options.workDisposition
 						? { disposition: options.workDisposition }
 						: {}),
