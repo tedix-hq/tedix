@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { recordLocalSession } from "./hooks/decision-capture";
 import { resolveAgentContext } from "./agent-context";
+import { isWorkHandoffHost, workHandoffHosts } from "./agent-traits";
 import {
 	delegationKey,
 	forgetDelegations,
@@ -768,14 +769,16 @@ export async function workHandoff(
 			"work handoff uses the credential-scoped item; --as is not supported",
 		);
 	const host = ctx.work.host;
-	if (host !== "codex" && host !== "claude")
+	if (!isWorkHandoffHost(host))
 		throw new Error("work handoff requires --host codex|claude");
+	const handoff = workHandoffHosts[host];
 	const target = ctx.work.to?.trim().toLowerCase();
-	const targetChat = target?.startsWith("codex:") ? target.slice(6) : undefined;
-	if (
-		ctx.work.to !== undefined &&
-		(host !== "codex" || !targetChat || !UUID_RE.test(targetChat))
-	)
+	const targetPrefix = `${handoff.executor}:`;
+	const targetChat =
+		handoff.exactChat && target?.startsWith(targetPrefix)
+			? target.slice(targetPrefix.length)
+			: undefined;
+	if (ctx.work.to !== undefined && (!targetChat || !UUID_RE.test(targetChat)))
 		throw new Error(
 			"handoff --to requires --host codex and an exact codex:<chat UUID>",
 		);
@@ -807,12 +810,12 @@ export async function workHandoff(
 				? ["--organization", process.env.TEDIX_ORGANIZATION]
 				: []),
 		],
-		host === "claude" ? "claude-code" : "codex",
+		handoff.executor,
 		ctx.organizationId,
 	);
 	if (recalled.recall) prompt = `${recalled.recall}\n\n${prompt}`;
 	if (targetChat) {
-		const target = `codex:${targetChat}`;
+		const target = `${targetPrefix}${targetChat}`;
 		const binding = ctx.resolveContext
 			? ctx.resolveContext(targetChat)
 			: resolveAgentContext({ sessionId: targetChat });
@@ -854,7 +857,12 @@ export async function workHandoff(
 				...(prior?.deliveredAt ? { deliveredAt: prior.deliveredAt } : {}),
 			});
 		if (ctx.work.launch)
-			recordLocalSession(process.env, targetChat, "codex", process.cwd());
+			recordLocalSession(
+				process.env,
+				targetChat,
+				handoff.executor,
+				process.cwd(),
+			);
 		return ok(
 			ctx,
 			{
@@ -872,10 +880,8 @@ export async function workHandoff(
 				),
 		);
 	}
-	// The shared Codex daemon can retain a session without dispatching the
-	// plugin SessionStart hook. A fresh host process delivers this opt-in brief.
-	const args =
-		host === "codex" ? ["--no-daemon", "-C", process.cwd(), prompt] : [prompt];
+	const cwd = process.cwd();
+	const args = [...handoff.launchFlags(cwd), prompt];
 	const command = [
 		"env",
 		...HANDOFF_ENV_TO_CLEAR.flatMap((name) => ["-u", name]),
@@ -883,9 +889,7 @@ export async function workHandoff(
 		`TEDIX_WORKSPACE=${ctx.workspace}`,
 		`TEDIX_WORK_ITEM_ID=${id}`,
 		host,
-		...(host === "codex"
-			? ["--no-daemon", "-C", shellQuote(process.cwd())]
-			: []),
+		...handoff.launchFlags(shellQuote(cwd)),
 		shellQuote(prompt),
 	].join(" ");
 	if (!ctx.work.launch) {
@@ -919,7 +923,7 @@ export async function workHandoff(
 	for (const name of HANDOFF_ENV_TO_CLEAR) delete env[name];
 	if (ctx.launchHost) return ctx.launchHost(host, args, env);
 	const result = spawnSync(host, args, {
-		cwd: process.cwd(),
+		cwd,
 		env,
 		stdio: "inherit",
 	});

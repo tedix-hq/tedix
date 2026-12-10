@@ -2,6 +2,11 @@ import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isHostSessionId } from "@tedix/api-contract/utils/host-session-id";
+import {
+	isLocalSessionHost,
+	type LocalSessionHost,
+	localSessionTraits,
+} from "./agent-traits";
 import { statusEnded } from "./hooks/agent-status";
 import {
 	autoDeliveryPath,
@@ -11,7 +16,7 @@ import {
 	sessionPath,
 } from "./hooks/decision-capture";
 import { type JsonObject, UUID } from "./hooks/hook-io";
-import { configDir, type LeadHost } from "./supervise-drivers";
+import { configDir } from "./supervise-drivers";
 
 /** Questions expire after a day; nothing older is worth a read. */
 const QUESTION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -21,7 +26,7 @@ export const OPEN_SESSION_GRACE_MS = 15 * 60 * 1000;
 
 export interface Candidate {
 	session: string;
-	host: string;
+	host: LocalSessionHost;
 	requestId: string;
 	token: string;
 	state: string;
@@ -73,8 +78,13 @@ export function waitingQuestions(
 			continue;
 		}
 		if (ageMs > QUESTION_MAX_AGE_MS) continue;
-		if (question.host === "devin") continue;
-		const host = question.host === "codex" ? "codex" : "claude-code";
+		const recordedHost = isLocalSessionHost(question.host)
+			? question.host
+			: "claude-code";
+		const { draftDelivery } = localSessionTraits(recordedHost);
+		if (draftDelivery === "skip") continue;
+		// Non-queue drafts use the legacy Claude Code status lookup.
+		const host = draftDelivery === "queue" ? recordedHost : "claude-code";
 		const status = peek(
 			join(configDir(env), "agent-status", `${host}-${session}.json`),
 		);
@@ -98,7 +108,7 @@ export function waitingQuestions(
 export interface LocalSession {
 	session: string;
 	nativeSession: string;
-	host: LeadHost;
+	host: LocalSessionHost;
 	cwd: string;
 	/** Its agent-status record, when status reporting is on. */
 	status: JsonObject | undefined;
@@ -129,13 +139,7 @@ export function localSessions(
 		}
 		const record = peek(path);
 		const host = record?.host;
-		if (
-			host !== "codex" &&
-			host !== "claude-code" &&
-			host !== "devin" &&
-			host !== "opencode"
-		)
-			continue;
+		if (!isLocalSessionHost(host)) continue;
 		const nativeSession = record?.nativeSession ?? session;
 		if (
 			!isHostSessionId(nativeSession) ||
@@ -143,7 +147,11 @@ export function localSessions(
 		)
 			continue;
 		// OpenCode ids are case sensitive. Old folded records cannot safely resume.
-		if (host === "opencode" && !record?.nativeSession) continue;
+		if (
+			localSessionTraits(host).requiresNativeSession &&
+			!record?.nativeSession
+		)
+			continue;
 		found.push({
 			session,
 			nativeSession,
@@ -158,18 +166,14 @@ export function localSessions(
 	return found;
 }
 
-export type AnswerAction =
-	| { kind: "claude-resume" }
-	| { kind: "resume" }
-	| { kind: "codex" }
-	| { kind: "wait"; reason: string };
+type AnswerAction = { kind: "deliver" } | { kind: "wait"; reason: string };
 
 /**
  * Deliver only to the originating chat: resume a closed Claude Code session,
  * queue or resume Codex, or wait for the session's own hooks.
  */
 export function answerAction(input: {
-	host: LeadHost;
+	host: LocalSessionHost;
 	ageMs: number;
 	/** Claude Code only: whether a process has the session open. */
 	open: boolean | undefined;
@@ -181,16 +185,15 @@ export function answerAction(input: {
 			kind: "wait",
 			reason: "the session is running a turn; its hooks deliver it",
 		};
-	if (input.host === "devin" || input.host === "opencode")
-		return { kind: "resume" };
-	if (input.host === "codex") return { kind: "codex" };
+	if (localSessionTraits(input.host).answerDelivery !== "resume-when-closed")
+		return { kind: "deliver" };
 	if (input.open === undefined)
 		return {
 			kind: "wait",
 			reason:
 				"cannot tell whether the Claude Code session is open, so it is never resumed; left undelivered",
 		};
-	if (!input.open) return { kind: "claude-resume" };
+	if (!input.open) return { kind: "deliver" };
 	return {
 		kind: "wait",
 		reason:

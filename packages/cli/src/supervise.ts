@@ -26,6 +26,7 @@ import {
 	readHandoffRoutes,
 	writeHandoffReceipt,
 } from "./commit-handoff";
+import { localSessionTraits } from "./agent-traits";
 import { beginFileLock } from "./local-file-lock";
 import { readDelegations, recordDelegation } from "./delegation-ledger";
 import {
@@ -247,7 +248,7 @@ export class Supervisor {
 		const drafts = Promise.all(
 			waitingQuestions(this.deps.env, now).map(async (candidate) => {
 				const due =
-					candidate.host === "codex"
+					localSessionTraits(candidate.host).draftDelivery === "queue"
 						? candidate.ageMs >= CODEX_IDLE_MS
 						: candidate.ageMs >= AWAIT_MAX_MS;
 				if (!due || this.logged.has(candidate.requestId)) return 0;
@@ -479,7 +480,7 @@ export class Supervisor {
 		for (const route of readHandoffRoutes(this.deps.env)) {
 			const local = localSessions(this.deps.env, this.now()).find(
 				(entry) =>
-					entry.host === "codex" &&
+					localSessionTraits(entry.host).answerDelivery === "queue-or-resume" &&
 					entry.session === route.session &&
 					entry.cwd === route.cwd,
 			);
@@ -681,7 +682,7 @@ export class Supervisor {
 			return false;
 		if (!autoDeliverable(detail, candidate.state)) return false;
 		this.logged.add(candidate.requestId);
-		if (candidate.host !== "codex") {
+		if (localSessionTraits(candidate.host).draftDelivery !== "queue") {
 			this.log(
 				`claude-code ${candidate.session}: auto draft ${detail.draft.id} for question ${candidate.requestId} arrived after await-input stopped waiting; not delivered (Claude Code delivery is not supported yet)`,
 			);

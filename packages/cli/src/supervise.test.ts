@@ -13,6 +13,7 @@ import type { JsonObject } from "./hooks/hook-io";
 import { Supervisor } from "./supervise";
 import { leadRunner } from "./supervise-lead";
 import { type CodexDriver } from "./supervise-drivers";
+import { answerAction } from "./supervise-questions";
 
 const SESSION = "01a11c83-81a9-7a32-9332-21edc1832f00";
 const REQUEST = "99999999-9999-4999-8999-999999999999";
@@ -141,6 +142,22 @@ function supervisor(details: unknown[], fake: Partial<Fake> = {}) {
 		},
 	};
 }
+
+test("answer delivery waits when a session needs a confirmed close", () => {
+	const idle = { ageMs: 0, working: false };
+	expect(
+		answerAction({ ...idle, host: "claude-code", open: undefined }).kind,
+	).toBe("wait");
+	expect(answerAction({ ...idle, host: "claude-code", open: true }).kind).toBe(
+		"wait",
+	);
+	expect(answerAction({ ...idle, host: "claude-code", open: false }).kind).toBe(
+		"deliver",
+	);
+	expect(answerAction({ ...idle, host: "codex", open: undefined }).kind).toBe(
+		"deliver",
+	);
+});
 
 describe("existing-chat handoff delivery", () => {
 	test("a confirmed handoff is not queued again after restart", async () => {

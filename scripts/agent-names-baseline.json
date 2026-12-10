@@ -13,31 +13,6 @@
 		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
 	],
-	"packages/cli/src/supervise-questions.ts": [
-		"answerAction > input.host === \"codex\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"answerAction > input.host === \"devin\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",
-		"answerAction > input.host === \"opencode\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(input.host === \"devin\" ||)",
-		"localSessions > host !== \"claude-code\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.right(host !== \"codex\" &&)",
-		"localSessions > host !== \"codex\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.left",
-		"localSessions > host !== \"devin\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.right(host !== \"codex\" && host !== \"claude-code\" &&)",
-		"localSessions > host !== \"opencode\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(host !== \"codex\" && host !== \"claude-code\" && host !== \"devin\" &&)",
-		"localSessions > host === \"opencode\" @ /Program.body[localSessions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",
-		"waitingQuestions > host > question.host === \"codex\" @ /Program.body[waitingQuestions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/VariableDeclaration.declarations[host]/VariableDeclarator.init/ConditionalExpression.test",
-		"waitingQuestions > question.host === \"devin\" @ /Program.body[waitingQuestions]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test"
-	],
-	"packages/cli/src/supervise.ts": [
-		"candidate.host !== \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[method consider]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body/IfStatement.test",
-		"drafts > due > candidate.host === \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[method tick]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body/VariableDeclaration.declarations[drafts]/VariableDeclarator.init/CallExpression.arguments[0]/CallExpression.arguments[0]/ArrowFunctionExpression.body/BlockStatement.body/VariableDeclaration.declarations[due]/VariableDeclarator.init/ConditionalExpression.test",
-		"local > entry.host === \"codex\" @ /Program.body[Supervisor]/ExportNamedDeclaration.declaration/ClassDeclaration.body/ClassBody.body[method pickupCommitHandoffs]/MethodDefinition.value/FunctionExpression.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/VariableDeclaration.declarations[local]/VariableDeclarator.init/CallExpression.arguments[0]/ArrowFunctionExpression.body/LogicalExpression.left/LogicalExpression.left"
-	],
-	"packages/cli/src/work-collaboration.ts": [
-		"workHandoff > args > host === \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[args]/VariableDeclarator.init/ConditionalExpression.test",
-		"workHandoff > command > host === \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[command]/VariableDeclarator.init/CallExpression.callee/MemberExpression.object/ArrayExpression.elements[6]/SpreadElement.argument/ParenthesizedExpression.expression/ConditionalExpression.test",
-		"workHandoff > host !== \"claude\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(host !== \"codex\" &&)",
-		"workHandoff > host !== \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",
-		"workHandoff > host !== \"codex\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(ctx.work.to !== undefined &&)/ParenthesizedExpression.expression/LogicalExpression.left/LogicalExpression.left",
-		"workHandoff > recalled > host === \"claude\" @ /Program.body[workHandoff]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[recalled]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[2]/ConditionalExpression.test"
-	],
 	"packages/cli/src/work-factory.ts": [
 		"workStructuredFactory > embedded > embeddedExecutor?.type === \"tedi\" @ /Program.body[workStructuredFactory]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.consequent(verb === \"clusters\")/BlockStatement.body/VariableDeclaration.declarations[embedded]/VariableDeclarator.init/ConditionalExpression.test/LogicalExpression.left"
 	]
