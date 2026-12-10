@@ -46,6 +46,7 @@ import {
 	WorkActorDirectoryContext,
 	WorkActorOwnerContext,
 } from "@/components/work-actor-avatar";
+import { ProjectRowMenu } from "@/components/project-row-menu";
 import { WorkEmpty } from "@/components/work-surface-primitives";
 import { sentenceCase, formatPercentPoints } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
@@ -668,7 +669,13 @@ function ProjectProgress({ open, done }: { open: number; done: number }) {
 	);
 }
 
-function ProjectRow({ entry }: { entry: ProjectListEntry }) {
+function ProjectRow({
+	entry,
+	canRestore,
+}: {
+	entry: ProjectListEntry;
+	canRestore: boolean;
+}) {
 	const { row, project, title, org, section, brief, needsYou, lastActivity } =
 		entry;
 	const target = projectTargetLabel(project.targetDate);
@@ -676,7 +683,7 @@ function ProjectRow({ entry }: { entry: ProjectListEntry }) {
 	return (
 		<li
 			data-project-row={project.id}
-			className="flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_11rem_10rem_6.5rem] sm:items-center sm:gap-4"
+			className="flex flex-col gap-2 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_11rem_10rem_6.5rem_2rem] sm:items-center sm:gap-4"
 		>
 			<div className="grid min-w-0 gap-1">
 				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
@@ -734,6 +741,11 @@ function ProjectRow({ entry }: { entry: ProjectListEntry }) {
 				>
 					{lastActivity ? <RelativeTime at={lastActivity} /> : null}
 				</Text>
+				<ProjectRowMenu
+					project={project}
+					title={title}
+					canRestore={canRestore}
+				/>
 			</div>
 		</li>
 	);
@@ -744,17 +756,23 @@ function ProjectStatusGroup({
 	collapsed,
 	entries,
 	forceOpen,
+	canRestore,
 }: {
 	label: string;
 	collapsed: boolean;
 	entries: readonly ProjectListEntry[];
 	forceOpen: boolean;
+	canRestore: boolean;
 }) {
 	const id = `projects-${label.toLowerCase()}`;
 	const list = (
 		<Collection aria-label={`${label} projects`}>
 			{entries.map((entry) => (
-				<ProjectRow key={entry.project.id} entry={entry} />
+				<ProjectRow
+					key={entry.project.id}
+					entry={entry}
+					canRestore={canRestore}
+				/>
 			))}
 		</Collection>
 	);
@@ -928,10 +946,13 @@ export function GoalsOverview({
 export function PortfolioApp({
 	buckets = OS_COPY.portfolio.defaults,
 	isOwner = false,
+	canRestore = false,
 	lead = "goals",
 }: {
 	buckets?: readonly PortfolioBucket[];
 	isOwner?: boolean;
+	/** Owners and admins may restore an archived project. */
+	canRestore?: boolean;
 	/** Which list the page is named after and shows first. */
 	lead?: "goals" | "projects";
 }) {
@@ -1136,6 +1157,7 @@ export function PortfolioApp({
 								collapsed={group.collapsed}
 								entries={group.entries}
 								forceOpen={Boolean(filtering)}
+								canRestore={canRestore}
 							/>
 						))
 					) : (

@@ -46,7 +46,14 @@ function OrganizationPortfolio({
 		) : (
 			<p>Only the organization owner can edit project sections.</p>
 		);
-	return <PortfolioApp buckets={buckets} isOwner={isOwner} lead={lead} />;
+	return (
+		<PortfolioApp
+			buckets={buckets}
+			isOwner={isOwner}
+			canRestore={isOwner || context.data.authority.role === "admin"}
+			lead={lead}
+		/>
+	);
 }
 
 export function OrganizationPortfolioApp({
