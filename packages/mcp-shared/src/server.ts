@@ -150,11 +150,8 @@ function applyInputValidationResultPatch(server: SdkMcpServer): void {
 		return;
 	}
 
-	// Transfers structured issues from the validation throw to the SDK's
-	// catch (`createToolError` only receives the message string). Keyed by the
-	// exact message so an interleaved unrelated handler error can never pick up
-	// the wrong payload; cleared on every new failure (per-request server
-	// instances hold at most one in-flight validation).
+	// The SDK passes only an error message to createToolError. Use a unique
+	// message for each validation so parallel calls keep their own issues.
 	const pendingByMessage = new Map<
 		string,
 		{ toolName: string; issues: ToolInputValidationIssue[] }
@@ -165,13 +162,15 @@ function applyInputValidationResultPatch(server: SdkMcpServer): void {
 		if (typeof schema?.["~standard"]?.validate !== "function") {
 			return originalValidate.call(server, tool, args, toolName);
 		}
+		// Let the SDK enforce its input element limit before running our validator.
+		await originalValidate.call(server, {}, args, toolName);
 		const result = await schema["~standard"].validate(args ?? {});
 		if (result.issues && result.issues.length > 0) {
-			const issues = normalizeIssues(result.issues);
-			const message = buildInputValidationErrorResult(toolName, issues)
-				.content[0]?.text as string;
-			pendingByMessage.clear();
-			pendingByMessage.set(message, { toolName, issues });
+			const message = crypto.randomUUID();
+			pendingByMessage.set(message, {
+				toolName,
+				issues: normalizeIssues(result.issues),
+			});
 			throw new Error(message);
 		}
 		return result.value;

@@ -19,6 +19,7 @@ describe("recovery", () => {
 	});
 	it("finds scope failures in cyclic structured results without treating all errors as auth", () => {
 		const result: Record<string, unknown> = {
+			isError: true,
 			content: [{ text: "Required scopes are missing: read" }],
 		};
 		result.self = result;
@@ -27,8 +28,20 @@ describe("recovery", () => {
 		);
 		expect(
 			authRecoveryMessageFromResult({
+				isError: true,
 				content: [{ text: "invalid arguments" }],
 			}),
 		).toBeNull();
+	});
+	it("uses an explicit scope failure without interpreting successful content", () => {
+		const content = [{ type: "text", text: "Report on missing scopes" }];
+		expect(authRecoveryMessageFromResult({ content })).toBeNull();
+		expect(
+			authRecoveryMessageFromResult({
+				isError: true,
+				content: [],
+				structuredContent: { error: "insufficient_scope" },
+			}),
+		).toBe("MCP tool reported insufficient scope");
 	});
 });

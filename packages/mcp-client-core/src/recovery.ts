@@ -4,6 +4,7 @@ import {
 	SdkHttpError,
 	UnauthorizedError,
 } from "@modelcontextprotocol/client";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 
 export function isAuthRecoveryError(error: unknown): boolean {
 	// beta.3 brands SDK errors across bundled copies. Prefer their structured
@@ -111,6 +112,15 @@ function collectResultText(
 }
 
 export function authRecoveryMessageFromResult(result: unknown): string | null {
+	if (!isRecord(result) || result.isError !== true) return null;
+	if (
+		(isRecord(result._meta) &&
+			result._meta["com.tedix/error"] === "insufficient_scope") ||
+		(isRecord(result.structuredContent) &&
+			result.structuredContent.error === "insufficient_scope")
+	) {
+		return "MCP tool reported insufficient scope";
+	}
 	for (const text of collectResultText(result)) {
 		const normalized = text.toLowerCase();
 		if (

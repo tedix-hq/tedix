@@ -1587,6 +1587,41 @@ describe("transport — MCP protocol", () => {
 		});
 	});
 
+	it("honors the SDK argument limit for schema-validated tools", async () => {
+		const server = createMcpServer(
+			{ name: "input-limit", version: "0.0.1" },
+			{ maxToolInputElements: 2 },
+		);
+		const handler = vi.fn(async () => ({ content: [] }));
+		server.registerTool(
+			"list",
+			{ inputSchema: { values: z.array(z.string()) } },
+			handler,
+		);
+
+		const response = await mountMcp(
+			server,
+			postRpc({
+				jsonrpc: "2.0",
+				id: 4,
+				method: "tools/call",
+				params: { name: "list", arguments: { values: ["one", "two"] } },
+			}),
+			{ requiredClientExtensions: [] },
+		);
+
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			result: {
+				isError: true,
+				content: [
+					{ type: "text", text: expect.stringContaining("2 elements") },
+				],
+			},
+		});
+		expect(handler).not.toHaveBeenCalled();
+	});
+
 	it("tools/call handler error surfaces in result, not as protocol error", async () => {
 		const res = await call(
 			postRpc({
