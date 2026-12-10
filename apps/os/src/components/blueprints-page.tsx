@@ -89,6 +89,7 @@ import {
 	sentenceCase,
 } from "@/lib/format";
 import { SURFACE_ICONS } from "@/lib/surface-icons";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 // ---------------------------------------------------------------------------
@@ -1739,6 +1740,44 @@ function GalleryInstallForm({ item }: { item: OsBlueprintGalleryItem }) {
 	);
 }
 
+function GalleryFeaturedToggle({ item }: { item: OsBlueprintGalleryItem }) {
+	const queryClient = useQueryClient();
+	const setFeatured = useMutation({
+		mutationFn: (featured: boolean) =>
+			osApi.osWorkspaces.blueprints.setFeatured({
+				blueprintId: item.id,
+				featured,
+			}),
+		onSuccess: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.blueprints() }),
+	});
+	return (
+		<div className="grid gap-2">
+			<Button
+				size="sm"
+				variant="outline"
+				loading={setFeatured.isPending}
+				disabled={setFeatured.isPending}
+				onClick={() => setFeatured.mutate(!item.featured)}
+			>
+				{setFeatured.isPending
+					? "Saving…"
+					: item.featured
+						? "Remove from Featured"
+						: "Add to Featured"}
+			</Button>
+			{setFeatured.isError && (
+				<Alert variant="destructive">
+					<AlertTitle>Updating Featured failed</AlertTitle>
+					<AlertDescription>
+						{(setFeatured.error as Error).message}
+					</AlertDescription>
+				</Alert>
+			)}
+		</div>
+	);
+}
+
 function GalleryExplore({
 	focusId,
 	onClearFocus,
@@ -1757,9 +1796,17 @@ function GalleryExplore({
 		query,
 		focusId,
 	);
+	const operationalContext = useOsOperationalContext();
+	// Featured is platform curation; the API enforces the same permission.
+	const canFeature =
+		operationalContext.data?.authority.permissions.includes("platform:admin") ??
+		false;
 	const renderCard = (item: OsBlueprintGalleryItem) => (
 		<GalleryCard key={item.id} item={item}>
-			<GalleryInstallForm item={item} />
+			<div className="grid gap-2">
+				{canFeature && <GalleryFeaturedToggle item={item} />}
+				<GalleryInstallForm item={item} />
+			</div>
 		</GalleryCard>
 	);
 

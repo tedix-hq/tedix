@@ -34,6 +34,7 @@ const blueprintsApi = vi.hoisted(() => ({
 	instantiate: vi.fn(),
 	preflight: vi.fn(),
 	setVisibility: vi.fn(),
+	setFeatured: vi.fn(),
 	gallery: vi.fn(),
 	galleryPage: vi.fn().mockRejectedValue(new Error("not loaded")),
 	instantiateFromGallery: vi.fn(),
@@ -44,8 +45,13 @@ const blueprintsApi = vi.hoisted(() => ({
 	delete: vi.fn(),
 }));
 
+const settingsApi = vi.hoisted(() => ({ getContext: vi.fn() }));
+
 vi.mock("@/lib/api", () => ({
-	osApi: { osWorkspaces: { blueprints: blueprintsApi } },
+	osApi: {
+		osWorkspaces: { blueprints: blueprintsApi },
+		userSettings: settingsApi,
+	},
 }));
 
 vi.mock("./calendar-resource-picker", async (original) => {
@@ -344,11 +350,17 @@ function setFieldValue(
 	});
 }
 
+function allowPermissions(permissions: string[]) {
+	settingsApi.getContext.mockResolvedValue({ authority: { permissions } });
+}
+
 beforeEach(() => {
 	for (const mock of Object.values(blueprintsApi)) {
 		mock.mockReset();
 	}
 	blueprintsApi.preflight.mockResolvedValue({ preflight: preflightFixture() });
+	settingsApi.getContext.mockReset();
+	allowPermissions(["os:admin"]);
 });
 
 afterEach(() => {
@@ -1625,6 +1637,56 @@ describe("explore tab", () => {
 		expect(container.textContent).toContain(
 			"The template was copied into your organization.",
 		);
+	});
+
+	it("offers the Featured toggle only to platform admins", async () => {
+		blueprintsApi.list.mockResolvedValue({ items: [], truncated: false });
+		blueprintsApi.gallery.mockResolvedValue({ items: [galleryItemFixture()] });
+		const container = renderPage({ initialView: "explore" });
+		await flush();
+		expect(container.textContent).toContain("Sales Pod");
+		expect(container.textContent).not.toContain("Add to Featured");
+		expect(blueprintsApi.setFeatured).not.toHaveBeenCalled();
+	});
+
+	it("refreshes the Featured strip after a platform admin toggles a template", async () => {
+		allowPermissions(["platform:admin"]);
+		blueprintsApi.list.mockResolvedValue({ items: [], truncated: false });
+		blueprintsApi.gallery.mockResolvedValue({ items: [galleryItemFixture()] });
+		const container = renderPage({ initialView: "explore" });
+		await flush();
+		expect(container.querySelector("#blueprint-featured-title")).toBeNull();
+
+		blueprintsApi.setFeatured.mockResolvedValue({
+			item: galleryItemFixture({ featured: true }),
+		});
+		blueprintsApi.gallery.mockResolvedValue({
+			items: [galleryItemFixture({ featured: true })],
+		});
+		click(findButton(container, "Add to Featured"));
+		await flush();
+
+		expect(blueprintsApi.setFeatured).toHaveBeenCalledWith({
+			blueprintId: OTHER_BLUEPRINT_ID,
+			featured: true,
+		});
+		expect(
+			container.querySelector("#blueprint-featured-title")?.textContent,
+		).toBe("Featured");
+		expect(container.textContent).toContain("Remove from Featured");
+
+		blueprintsApi.setFeatured.mockResolvedValue({
+			item: galleryItemFixture(),
+		});
+		blueprintsApi.gallery.mockResolvedValue({ items: [galleryItemFixture()] });
+		click(findButton(container, "Remove from Featured"));
+		await flush();
+
+		expect(blueprintsApi.setFeatured).toHaveBeenLastCalledWith({
+			blueprintId: OTHER_BLUEPRINT_ID,
+			featured: false,
+		});
+		expect(container.querySelector("#blueprint-featured-title")).toBeNull();
 	});
 
 	it("opens the catalog directly from a workspace template link", async () => {
