@@ -10,6 +10,7 @@ import {
 	agentRunEndedMessage,
 	agentRunQuestionMessage,
 	notifyAgentRunEnded,
+	notifyAgentRunQuestion,
 } from "./agent-run-ended-notice";
 
 const workItemId = "11111111-1111-4111-8111-111111111111";
@@ -123,6 +124,39 @@ describe("agent run ended notice", () => {
 				outcome: "failed",
 				commits: [sha],
 				unverified: "Not tried on a phone",
+			}),
+		);
+	});
+
+	it("tells the workspace conversation when its run asks a question", async () => {
+		const workspaceId = "22222222-2222-4222-8222-222222222222";
+		const conversationId = "33333333-3333-4333-8333-333333333333";
+		const { work, context, enqueue } = await fixture({
+			sourceSessionKey: `workspace:${workspaceId}:${conversationId}`,
+			steward: false,
+		});
+		const reportAgentRun = vi.fn(async () => null);
+		const workspaceContext = {
+			...context,
+			env: { WORKSPACE_RUNTIME: { reportAgentRun } },
+		} as unknown as BaseContext;
+		await expect(
+			notifyAgentRunQuestion(
+				workspaceContext,
+				{ ...work, executorId: "codex" },
+				{ attemptId: "attempt-1", seq: 4 },
+				enqueue,
+			),
+		).resolves.toBe("sent");
+		expect(enqueue).not.toHaveBeenCalled();
+		expect(reportAgentRun).toHaveBeenCalledExactlyOnceWith(
+			{ organizationId: "org", workspaceId },
+			expect.objectContaining({
+				kind: "question",
+				conversationId,
+				attemptId: "attempt-1",
+				seq: 4,
+				executor: "codex",
 			}),
 		);
 	});

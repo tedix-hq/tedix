@@ -179,12 +179,21 @@ export async function notifyAgentRunQuestion(
 	enqueue: Enqueue = enqueueTediMessage,
 ): Promise<"sent" | "skipped" | "failed"> {
 	const message = agentRunQuestionMessage(work, step.attemptId, step.seq);
-	if (!message) return "skipped";
+	const origin = message ? null : workspaceOrigin(work);
+	if (!message && !origin) return "skipped";
 	try {
-		const result = await enqueue(
-			buildInternalServiceBindingContext(context, work.orgId),
-			message,
-		);
+		const internal = buildInternalServiceBindingContext(context, work.orgId);
+		const result = message
+			? await enqueue(internal, message)
+			: await sendWorkspaceReport(internal, work, origin!.workspaceId, {
+					kind: "question",
+					conversationId: origin!.conversationId,
+					workItemId: work.id,
+					attemptId: step.attemptId,
+					seq: step.seq,
+					title: work.title,
+					executor: work.executorId ?? "agent",
+				});
 		return result.status === "failed" ? "failed" : "sent";
 	} catch (error) {
 		console.warn("[agent-run-question] could not message the chat", {
