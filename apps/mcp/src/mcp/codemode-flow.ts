@@ -12,7 +12,7 @@ import {
 
 export const FLOW_NAMESPACE = "flow";
 
-export const FLOW_TOOL_COUNT = 8;
+export const FLOW_TOOL_COUNT = 10;
 
 /**
  * One vocabulary for the skill-workflow lifecycle across canonical providers
@@ -62,10 +62,14 @@ const ADMIN_SURFACE_RUN_TOOLS: Record<string, string> = {
 const FLOW_PROVIDER_TYPES = [
 	"declare namespace flow {",
 	'  type WorkspaceContextRef = { kind: "file" | "resource" | "output" | "link" | "structured"; uri: string; revision?: string; label?: string };',
-	"  /** Run a multi-step job OFF your context window: records `source` as an EPHEMERAL draft skill automation, a scripts/workflow.ts file (never scheduled, auto-archives unused), and starts it in one call. `source` is a Cloudflare Workflow module: export default { async run(event, step, env) { ... } } using step.do/sleep and env.MCP.<namespace>.<tool>(args) for every capability DECLARED in `capabilities.mcp`. The automation runs durably server-side; only its RETURN VALUE ever reaches your context, so return counts/ids/verdicts and put bulk output in an artifact. Returns { skillId, runId } — poll flow.status later (the run outlives this execution; do NOT busy-wait here). */",
+	"  /** Run a multi-step job OFF your context window: records `source` as an EPHEMERAL draft skill automation, a scripts/workflow.ts file (never scheduled, auto-archives unused), and starts it in one call. `source` is a Cloudflare Workflow module: export default { async run(event, step, env) { ... } } using step.do/sleep and env.MCP.<namespace>.<tool>(args) for every capability DECLARED in `capabilities.mcp`. The automation runs durably server-side; only its RETURN VALUE ever reaches your context, so return counts/ids/verdicts and put bulk output in an artifact. To start a saved flow instead, pass only its `name` (no source or skillId); params are checked against its inputs. Returns { skillId, runId } — poll flow.status later (the run outlives this execution; do NOT busy-wait here). */",
 	"  function run(input: { source?: string; skillId?: string; name?: string; description?: string; skillDoc?: string; capabilities?: { mcp?: Record<string, string[]>; network?: boolean; reason?: { maxCalls?: number } }; params?: Record<string, unknown>; workspaceContext?: WorkspaceContextRef[]; workItemId?: string; tediSlug?: string; reason?: string }): Promise<{ skillId: string; runId: string; status: string; tediSlug: string; workItemId: string | null; workspaceContext: WorkspaceContextRef[] }>;",
-	"  /** Save a workflow module YOU wrote (same shape as flow.run source) as a draft skill tagged code-saved, WITHOUT running it. Returns { skillId, revision }; start it later with flow.run({ skillId }). */",
-	"  function save(input: { source: string; name: string; description?: string; skillDoc?: string; capabilities?: { mcp?: Record<string, string[]>; network?: boolean; reason?: { maxCalls?: number } } }): Promise<{ skillId: string; revision: number | null }>;",
+	"  /** Save a workflow module YOU wrote (same shape as flow.run source) as a draft skill tagged code-saved, WITHOUT running it. `inputs` is an optional JSON Schema (type: object) for the run params; flow.run({ name }) checks params against it. Returns { skillId, revision }; start it later with flow.run({ name, params }). */",
+	"  function save(input: { source: string; name: string; description?: string; inputs?: Record<string, unknown>; skillDoc?: string; capabilities?: { mcp?: Record<string, string[]>; network?: boolean; reason?: { maxCalls?: number } } }): Promise<{ skillId: string; revision: number | null }>;",
+	"  /** Saved flows (flow.save drafts) the caller can read, newest first, with each one's inputs schema. Archived flows are left out. */",
+	"  function saved(input?: { query?: string; limit?: number }): Promise<{ flows: Array<{ skillId: string; name: string; slug: string | null; description: string | null; revision: number | null; lifecycleState: string | null; inputs: Record<string, unknown> | null; updatedAt: string | null }>; truncated: boolean }>;",
+	"  /** Remove a saved flow by name or skillId: archives it (organization owner or admin only; restorable). Pass acknowledgeUsedBy when something still uses it. */",
+	"  function remove(input: { name?: string; skillId?: string; acknowledgeUsedBy?: string[] }): Promise<{ skillId: string; name: string; removed: true; lifecycleState: string }>;",
 	"  /** Compact lifecycle poll for a flow run: { status, output, error, durationMs }. Terminal statuses: completed | failed | canceled. */",
 	"  function status(input: { runId: string; tediSlug?: string }): Promise<{ status: string | null; output: unknown; error: unknown; durationMs: number | null }>;",
 	"  /** Full evidence view (steps, tool-call receipts, artifacts, warnings) — reach for it when a run FAILED, not per poll. */",
@@ -101,6 +105,84 @@ const FLOW_PROVIDER_TYPES = [
 /** Completed runs of one flow-ephemeral draft before flow.status proposes promotion. */
 const PROMOTION_RUN_THRESHOLD = 3;
 
+/** Tag flow.save stamps on its drafts; saved-flow lookups only match it. */
+const SAVED_FLOW_TAG = "code-saved";
+/** Upper bound on a saved flow's inputs schema, as serialized JSON. */
+const MAX_INPUTS_SCHEMA_BYTES = 16_000;
+/** Skill listing pages scanned when looking for saved flows. */
+const SAVED_FLOW_PAGE_SIZE = 200;
+const SAVED_FLOW_MAX_PAGES = 5;
+
+type SavedFlow = {
+	skillId: string;
+	name: string;
+	slug: string | null;
+	description: string | null;
+	revision: number | null;
+	lifecycleState: string | null;
+	inputs: Record<string, unknown> | null;
+	updatedAt: string | null;
+};
+
+/** An inner tool returned an error value; keeps its code for plain refusals. */
+class FlowCallError extends Error {
+	constructor(
+		message: string,
+		readonly reason: string,
+		readonly code: string | undefined,
+		readonly status: number | undefined,
+	) {
+		super(message);
+		this.name = "FlowCallError";
+	}
+}
+
+/** Turn an access denial from the API into one plain sentence for the caller. */
+function plainRefusal(verb: string, error: unknown): unknown {
+	if (
+		error instanceof FlowCallError &&
+		(error.status === 401 ||
+			error.status === 403 ||
+			error.code === "FORBIDDEN" ||
+			error.code === "UNAUTHORIZED")
+	)
+		return new Error(`${verb} refused: ${error.reason}`);
+	return error;
+}
+
+function savedFlowFrom(entry: Record<string, unknown>): SavedFlow | null {
+	const tags = Array.isArray(entry.tags) ? entry.tags : [];
+	if (typeof entry.id !== "string" || !tags.includes(SAVED_FLOW_TAG))
+		return null;
+	return {
+		skillId: entry.id,
+		name: typeof entry.title === "string" ? entry.title : entry.id,
+		slug: typeof entry.slug === "string" ? entry.slug : null,
+		description:
+			typeof entry.description === "string" ? entry.description : null,
+		revision: typeof entry.revision === "number" ? entry.revision : null,
+		lifecycleState:
+			typeof entry.lifecycleState === "string" ? entry.lifecycleState : null,
+		// Summary listings null inputSchema; a full skill read carries it.
+		inputs: isRecord(entry.inputSchema) ? entry.inputSchema : null,
+		updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : null,
+	};
+}
+
+/** Check a flow.save inputs schema: a JSON Schema object for the run params. */
+function inputsSchemaFrom(value: unknown): Record<string, unknown> | null {
+	if (value === undefined) return null;
+	if (!isRecord(value) || value.type !== "object")
+		throw new Error(
+			'flow.save requires `inputs` to be a JSON Schema object for the run params, e.g. { type: "object", properties: { day: { type: "string" } }, required: ["day"] }',
+		);
+	if (JSON.stringify(value).length > MAX_INPUTS_SCHEMA_BYTES)
+		throw new Error(
+			`flow.save inputs must be at most ${MAX_INPUTS_SCHEMA_BYTES} characters of JSON`,
+		);
+	return value;
+}
+
 export function buildFlowProvider(
 	namespaceGroups: Map<string, NamespaceGroup>,
 	assertAuthorized: (namespace: string, tool: string) => void = () => {},
@@ -132,8 +214,12 @@ export function buildFlowProvider(
 				(code !== undefined &&
 					(result.defined === true || (status !== undefined && status >= 400)))
 			) {
-				throw new Error(
-					`${ns}.${tool} failed: ${String(result.error ?? result.message ?? code)}`,
+				const reason = String(result.error ?? result.message ?? code);
+				throw new FlowCallError(
+					`${ns}.${tool} failed: ${reason}`,
+					reason,
+					code,
+					status,
 				);
 			}
 		}
@@ -240,6 +326,7 @@ export function buildFlowProvider(
 			source: string;
 			tag: "flow-ephemeral" | "code-saved";
 			note: string[];
+			inputSchema?: Record<string, unknown> | null;
 		},
 	): Promise<{ skillId: string; revision: number | null }> => {
 		const { name, description } = draft;
@@ -276,6 +363,7 @@ export function buildFlowProvider(
 				tags: [draft.tag],
 				lifecycleState: "draft",
 				validate: "error",
+				...(draft.inputSchema ? { inputSchema: draft.inputSchema } : {}),
 			});
 		} catch (error) {
 			// The library's near-duplicate gate is the wrong shape for ephemeral
@@ -351,6 +439,109 @@ export function buildFlowProvider(
 		}
 	};
 
+	/**
+	 * Saved flows the caller can read: skill listing pages (summary view, so
+	 * no procedure bodies) filtered to the code-saved tag. Listing access is
+	 * the skills read rule the library already applies.
+	 */
+	const findSavedFlows = async (
+		verb: string,
+		query: string | undefined,
+		wanted: number,
+	): Promise<{ flows: SavedFlow[]; truncated: boolean }> => {
+		if (!namespaceGroups.get("skills")?.fns.list_skills_by_org)
+			throw new Error(
+				`${verb} requires skills.list_skills_by_org on this gateway`,
+			);
+		assertAuthorized("skills", "list_skills_by_org");
+		const flows: SavedFlow[] = [];
+		for (let page = 0; page < SAVED_FLOW_MAX_PAGES; page++) {
+			let result: Record<string, unknown> | null;
+			try {
+				result = recordFrom(
+					await call("skills", "list_skills_by_org", {
+						...(query ? { query } : {}),
+						excludeArchived: true,
+						summary: true,
+						limit: SAVED_FLOW_PAGE_SIZE,
+						offset: page * SAVED_FLOW_PAGE_SIZE,
+					}),
+				);
+			} catch (error) {
+				throw plainRefusal(verb, error);
+			}
+			const entries = Array.isArray(result?.entries) ? result.entries : [];
+			for (const raw of entries) {
+				const row = recordFrom(raw);
+				const flow = row ? savedFlowFrom(row) : null;
+				if (flow) flows.push(flow);
+			}
+			const total = typeof result?.total === "number" ? result.total : 0;
+			const scanned = page * SAVED_FLOW_PAGE_SIZE + entries.length;
+			if (entries.length < SAVED_FLOW_PAGE_SIZE || scanned >= total)
+				return {
+					flows: flows.slice(0, wanted),
+					truncated: flows.length > wanted,
+				};
+			if (flows.length > wanted)
+				return { flows: flows.slice(0, wanted), truncated: true };
+		}
+		return { flows: flows.slice(0, wanted), truncated: true };
+	};
+
+	/** Full read of one saved flow, which carries its inputs schema. */
+	const readSavedFlow = async (
+		verb: string,
+		skillId: string,
+	): Promise<SavedFlow> => {
+		if (!namespaceGroups.get("skills")?.fns.get_skills)
+			throw new Error(`${verb} requires skills.get_skills on this gateway`);
+		assertAuthorized("skills", "get_skills");
+		let result: Record<string, unknown> | null;
+		try {
+			result = recordFrom(await call("skills", "get_skills", { id: skillId }));
+		} catch (error) {
+			throw plainRefusal(verb, error);
+		}
+		const entry = recordFrom(result?.entry) ?? null;
+		const flow = entry ? savedFlowFrom(entry) : null;
+		if (!flow)
+			throw new Error(
+				`${verb}: ${skillId} is not a saved flow (no skill tagged ${SAVED_FLOW_TAG}); list saved flows with flow.saved()`,
+			);
+		return flow;
+	};
+
+	/** Resolve a saved flow by its name (title, case-insensitive) or slug. */
+	const resolveSavedFlow = async (
+		verb: string,
+		input: Record<string, unknown>,
+	): Promise<SavedFlow> => {
+		const skillId =
+			typeof input.skillId === "string" ? input.skillId.trim() : "";
+		if (skillId) return readSavedFlow(verb, skillId);
+		const name = typeof input.name === "string" ? input.name.trim() : "";
+		if (!name) throw new Error(`${verb} requires \`name\` or \`skillId\``);
+		const wanted = name.toLowerCase();
+		const { flows } = await findSavedFlows(
+			verb,
+			name.slice(0, 120),
+			SAVED_FLOW_PAGE_SIZE,
+		);
+		const matches = flows.filter(
+			(flow) => flow.name.toLowerCase() === wanted || flow.slug === name,
+		);
+		if (matches.length === 0)
+			throw new Error(
+				`${verb}: no saved flow named ${JSON.stringify(name)} that you can read; list saved flows with flow.saved()`,
+			);
+		if (matches.length > 1)
+			throw new Error(
+				`${verb}: ${matches.length} saved flows are named ${JSON.stringify(name)} (${matches.map((flow) => flow.skillId).join(", ")}); pass skillId instead`,
+			);
+		return readSavedFlow(verb, matches[0]!.skillId);
+	};
+
 	return {
 		name: FLOW_NAMESPACE,
 		tools: {
@@ -376,18 +567,25 @@ export function buildFlowProvider(
 			},
 			run: {
 				description:
-					"Record an ephemeral draft skill automation (a scripts/workflow.ts file) from source and start it in ONE call — or rerun an existing one by passing skillId instead of source. The steps run in a durable Cloudflare Workflow off your context; only the bounded return value comes back. Returns { skillId, runId } immediately — poll flow.status later instead of waiting.",
+					"Record an ephemeral draft skill automation (a scripts/workflow.ts file) from source and start it in ONE call — or rerun an existing one by passing skillId instead of source, or start a saved flow by passing only its name (params are checked against its inputs schema). The steps run in a durable Cloudflare Workflow off your context; only the bounded return value comes back. Returns { skillId, runId } immediately — poll flow.status later instead of waiting.",
 				execute: async (rawInput: unknown) => {
 					const input = recordFrom(rawInput) ?? {};
 					const workspaceContext = workspaceContextFrom(input.workspaceContext);
 					const source = typeof input.source === "string" ? input.source : "";
-					const existingSkillId =
+					let existingSkillId =
 						typeof input.skillId === "string" && input.skillId.trim()
 							? input.skillId.trim()
 							: null;
-					if (!existingSkillId && !source.trim()) {
+					const savedName =
+						!existingSkillId &&
+						!source.trim() &&
+						typeof input.name === "string" &&
+						input.name.trim()
+							? input.name.trim()
+							: null;
+					if (!existingSkillId && !source.trim() && !savedName) {
 						throw new Error(
-							"flow.run requires `source` (an automation module string — export default { async run(event, step, env) { ... } }) or `skillId` to rerun an existing automation",
+							"flow.run requires `source` (an automation module string — export default { async run(event, step, env) { ... } }), `skillId` to rerun an existing automation, or `name` to start a saved flow",
 						);
 					}
 					const name =
@@ -404,18 +602,48 @@ export function buildFlowProvider(
 					);
 					if (input.params !== undefined && !isRecord(input.params))
 						throw new Error("flow.run params must be an object");
-					const params = recordFrom(input.params) ?? {};
+					let params = recordFrom(input.params) ?? {};
 					// The CLI's --params certification flag explicitly requests the owner-only API mode.
 					const certification = input.certification ?? params.certification;
 					if (certification !== undefined && typeof certification !== "boolean")
 						throw new Error("flow.run certification must be a boolean");
-					if (certification && !existingSkillId)
+					if (certification && !existingSkillId && !savedName)
 						throw new Error("Certification requires an existing skillId");
 					if ("__tedixWorkspaceContext" in params) {
 						throw new Error(
 							"flow.run params.__tedixWorkspaceContext is reserved",
 						);
 					}
+					if (savedName) {
+						// Run admission still decides: a draft needs an owner's
+						// certification run or activation before an ordinary run.
+						assertAuthorized(tediNs, SKILL_WORKFLOW_SURFACES.run.tediTool);
+						const saved = await resolveSavedFlow("flow.run", {
+							name: savedName,
+						});
+						existingSkillId = saved.skillId;
+						if (saved.inputs) {
+							const { certification: _certification, ...runParams } = params;
+							const checked = await jsonSchemaToInputSchema(
+								saved.inputs as ToolJsonSchema,
+								{ toolId: `flow ${saved.name}`, lenient: false },
+							)["~standard"].validate(runParams);
+							if (checked.issues)
+								throw new Error(
+									`flow.run params do not match the inputs of saved flow ${JSON.stringify(saved.name)}: ${checked.issues.map((issue) => issue.message).join("; ")}. Inputs: ${JSON.stringify(saved.inputs)}`,
+								);
+							params = {
+								...(checked.value as Record<string, unknown>),
+								...(certification === undefined ? {} : { certification }),
+							};
+						}
+					}
+					const runReason =
+						typeof input.reason === "string" && input.reason.trim()
+							? input.reason.trim()
+							: savedName
+								? `flow.run: saved flow "${name}"`
+								: `flow.run: ephemeral automation "${name}"`;
 					const pinnedParams =
 						workspaceContext.length > 0
 							? { ...params, __tedixWorkspaceContext: workspaceContext }
@@ -446,10 +674,7 @@ export function buildFlowProvider(
 							params: pinnedParams,
 							...(certification === true ? { certification: true } : {}),
 							confirmDestructive: true,
-							reason:
-								typeof input.reason === "string" && input.reason.trim()
-									? input.reason.trim()
-									: `flow.run: ephemeral automation "${name}"`,
+							reason: runReason,
 						});
 						if (checked.issues)
 							throw new Error(
@@ -487,12 +712,11 @@ export function buildFlowProvider(
 								: {}),
 							// Destructive-governed: stateless callers authorize explicitly.
 							confirmDestructive: true,
-							reason:
-								typeof input.reason === "string" && input.reason.trim()
-									? input.reason.trim()
-									: `flow.run: ephemeral automation "${name}"`,
+							reason: runReason,
 						},
-					);
+					).catch((error: unknown) => {
+						throw plainRefusal("flow.run", error);
+					});
 					const runId = isRecord(started)
 						? ((started.runId ?? started.id) as string | undefined)
 						: undefined;
@@ -514,7 +738,7 @@ export function buildFlowProvider(
 			},
 			save: {
 				description:
-					"Save a workflow module you wrote as a draft skill (tag code-saved) without running it. Returns { skillId, revision }; run it later with flow.run({ skillId }). Promotion stays an explicit request to org skill reviewers.",
+					"Save a workflow module you wrote as a draft skill (tag code-saved) without running it, with an optional inputs JSON Schema for its params. Returns { skillId, revision }; run it later with flow.run({ name, params }). Promotion stays an explicit request to org skill reviewers.",
 				execute: async (rawInput: unknown) => {
 					const input = recordFrom(rawInput) ?? {};
 					const name = typeof input.name === "string" ? input.name.trim() : "";
@@ -529,6 +753,7 @@ export function buildFlowProvider(
 						throw new Error(
 							"flow.save requires `source` as a workflow module: export default { async run(event, step, env) { ... } }",
 						);
+					const inputSchema = inputsSchemaFrom(input.inputs);
 					if (!namespaceGroups.get("skills")?.fns.record_skills)
 						throw new Error(
 							"flow.save requires skills.record_skills on this gateway",
@@ -541,12 +766,87 @@ export function buildFlowProvider(
 								? input.description.trim()
 								: "Workflow saved via flow.save.",
 						source,
-						tag: "code-saved",
+						tag: SAVED_FLOW_TAG,
 						note: [
 							"Saved with flow.save: a draft that runs only when started with",
-							"flow.run({ skillId }), under the normal draft rules.",
+							"flow.run({ name }), under the normal draft rules.",
 						],
+						inputSchema,
+					}).catch((error: unknown) => {
+						throw plainRefusal("flow.save", error);
 					});
+				},
+			},
+			saved: {
+				description:
+					"List saved flows (flow.save drafts tagged code-saved) the caller can read, newest first, each with its inputs schema. Archived flows are left out.",
+				execute: async (rawInput: unknown) => {
+					const input = recordFrom(rawInput) ?? {};
+					const query =
+						typeof input.query === "string" && input.query.trim()
+							? input.query.trim().slice(0, 120)
+							: undefined;
+					const limit =
+						typeof input.limit === "number" && input.limit > 0
+							? Math.min(Math.floor(input.limit), 50)
+							: 20;
+					const { flows, truncated } = await findSavedFlows(
+						"flow.saved",
+						query,
+						limit,
+					);
+					// The listing is a summary view; one read per flow adds inputs.
+					return {
+						flows: await Promise.all(
+							flows.map((flow) => readSavedFlow("flow.saved", flow.skillId)),
+						),
+						truncated,
+					};
+				},
+			},
+			remove: {
+				description:
+					"Remove a saved flow by name or skillId. It is archived, not deleted: an organization owner or admin can restore it. Only owners and admins can remove; anyone else gets a plain refusal.",
+				execute: async (rawInput: unknown) => {
+					const input = recordFrom(rawInput) ?? {};
+					const acknowledgeUsedBy = input.acknowledgeUsedBy;
+					if (
+						acknowledgeUsedBy !== undefined &&
+						!(
+							Array.isArray(acknowledgeUsedBy) &&
+							acknowledgeUsedBy.every((value) => typeof value === "string")
+						)
+					)
+						throw new Error(
+							"flow.remove acknowledgeUsedBy must be an array of strings",
+						);
+					if (!namespaceGroups.get("skills")?.fns.archive_skill)
+						throw new Error(
+							"flow.remove requires skills.archive_skill on this gateway",
+						);
+					assertAuthorized("skills", "archive_skill");
+					const saved = await resolveSavedFlow("flow.remove", input);
+					let archived: Record<string, unknown> | null;
+					try {
+						archived = recordFrom(
+							await call("skills", "archive_skill", {
+								id: saved.skillId,
+								...(acknowledgeUsedBy ? { acknowledgeUsedBy } : {}),
+							}),
+						);
+					} catch (error) {
+						throw plainRefusal("flow.remove", error);
+					}
+					const entry = recordFrom(archived?.entry);
+					return {
+						skillId: saved.skillId,
+						name: saved.name,
+						removed: true,
+						lifecycleState:
+							typeof entry?.lifecycleState === "string"
+								? entry.lifecycleState
+								: "archived",
+					};
 				},
 			},
 			status: {
@@ -707,7 +1007,11 @@ export const FLOW_CATALOG_TOOLS = {
 					description:
 						"Existing skill id to rerun without recording a new draft.",
 				},
-				name: { type: "string" },
+				name: {
+					type: "string",
+					description:
+						"With source: the new draft's name. Alone (no source or skillId): the saved flow to start; params are checked against its inputs schema.",
+				},
 				description: { type: "string" },
 				skillDoc: {
 					type: "string",
@@ -737,7 +1041,7 @@ export const FLOW_CATALOG_TOOLS = {
 	save: {
 		name: "Save Flow Workflow As Draft Skill",
 		description:
-			"Save an explicit workflow module (export default { async run(event, step, env) { ... } }) as a draft skill tagged code-saved without running it. Returns { skillId, revision }; run it later with flow.run({ skillId }).",
+			"Save an explicit workflow module (export default { async run(event, step, env) { ... } }) as a draft skill tagged code-saved without running it, with an optional inputs schema for its params. Returns { skillId, revision }; run it later with flow.run({ name, params }).",
 		parameters: {
 			type: "object",
 			properties: {
@@ -748,10 +1052,48 @@ export const FLOW_CATALOG_TOOLS = {
 				},
 				name: { type: "string" },
 				description: { type: "string" },
+				inputs: {
+					type: "object",
+					description:
+						'JSON Schema (type "object") for the run params, e.g. { type: "object", properties: { day: { type: "string" } }, required: ["day"] }. flow.run({ name }) checks params against it.',
+				},
 				skillDoc: { type: "string" },
 				capabilities: { type: "object" },
 			},
 			required: ["source", "name"],
+		},
+	},
+	saved: {
+		name: "List Saved Flows",
+		description:
+			"List saved flows (flow.save drafts) the caller can read, newest first, with each one's inputs schema. Start one with flow.run({ name, params }).",
+		parameters: {
+			type: "object",
+			properties: {
+				query: {
+					type: "string",
+					description: "Optional text to match in the name or description.",
+				},
+				limit: { type: "number", description: "1 to 50 (default 20)." },
+			},
+		},
+	},
+	remove: {
+		name: "Remove Saved Flow",
+		description:
+			"Archive a saved flow by name or skillId. Organization owners and admins only; it can be restored.",
+		parameters: {
+			type: "object",
+			properties: {
+				name: { type: "string" },
+				skillId: { type: "string" },
+				acknowledgeUsedBy: {
+					type: "array",
+					items: { type: "string" },
+					description:
+						"Names of users the archive affects, when the skill is still used.",
+				},
+			},
 		},
 	},
 	status: {

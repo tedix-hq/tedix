@@ -508,7 +508,7 @@ describe("flow.run", () => {
 	it("requires source", async () => {
 		const { groups } = makeGroups();
 		await expect(tools(groups).run!.execute({})).rejects.toThrow(
-			/requires `source`.*or `skillId`/,
+			/requires `source`.*`skillId`.*or `name`/,
 		);
 	});
 });
@@ -536,11 +536,22 @@ describe("flow.save", () => {
 		});
 	});
 
-	it("refuses a missing name or a non-workflow source before recording", async () => {
+	it("stores an inputs schema with the draft", async () => {
+		const { groups, calls } = makeGroups();
+		await tools(groups).save!.execute({
+			source: SOURCE,
+			name: "daily digest",
+			inputs: DAY_INPUTS,
+		});
+		expect(calls[0]!.args).toMatchObject({ inputSchema: DAY_INPUTS });
+	});
+
+	it("refuses a missing name, a non-workflow source or non-object inputs before recording", async () => {
 		for (const input of [
 			{ source: SOURCE },
 			{ source: SOURCE, name: "  " },
 			{ source: "async () => gmail.send({})", name: "mail" },
+			{ source: SOURCE, name: "mail", inputs: { type: "string" } },
 		]) {
 			const { groups, calls } = makeGroups();
 			await expect(tools(groups).save!.execute(input)).rejects.toThrow(
@@ -548,6 +559,186 @@ describe("flow.save", () => {
 			);
 			expect(calls).toEqual([]);
 		}
+	});
+});
+
+const DAY_INPUTS = {
+	type: "object",
+	properties: {
+		day: { type: "string" },
+		limit: { type: "number", default: 5 },
+	},
+	required: ["day"],
+};
+
+/** A skills library holding saved flows and one ordinary skill. */
+function savedFlowGroups(
+	options: {
+		archive?: (args: Record<string, unknown>) => Promise<unknown>;
+		run?: (args: Record<string, unknown>) => Promise<unknown>;
+	} = {},
+) {
+	const entries = [
+		{
+			id: "flow-1",
+			title: "Daily Digest",
+			slug: "daily-digest",
+			tags: ["code-saved"],
+			revision: 1,
+			lifecycleState: "draft",
+			inputSchema: DAY_INPUTS,
+		},
+		{ id: "skill-2", title: "daily digest", tags: [], inputSchema: null },
+		{ id: "flow-3", title: "Weekly sweep", tags: ["code-saved"] },
+	];
+	const { groups, calls } = makeGroups({ run: options.run });
+	const skills = groups.get("skills")!;
+	const track =
+		(callable: string, impl: (args: Record<string, unknown>) => unknown) =>
+		async (args: Record<string, unknown>) => {
+			calls.push({ callable, args });
+			return impl(args);
+		};
+	// The summary listing nulls inputSchema, like the live handler.
+	skills.fns.list_skills_by_org = track("skills.list_skills_by_org", () => ({
+		entries: entries.map((entry) => ({ ...entry, inputSchema: null })),
+		total: entries.length,
+	}));
+	skills.fns.get_skills = track("skills.get_skills", (args) => ({
+		entry: entries.find((entry) => entry.id === args.id) ?? null,
+		usedBy: [],
+	}));
+	skills.fns.archive_skill = track(
+		"skills.archive_skill",
+		options.archive ??
+			(() => ({ entry: { id: "flow-1", lifecycleState: "archived" } })),
+	);
+	return { groups, calls };
+}
+
+describe("saved flows", () => {
+	it("lists only saved flows, each with its inputs schema", async () => {
+		const { groups } = savedFlowGroups();
+		const result = (await tools(groups).saved!.execute({})) as {
+			flows: Array<{ skillId: string; inputs: unknown }>;
+			truncated: boolean;
+		};
+		expect(result.truncated).toBe(false);
+		expect(
+			result.flows.map((flow) => [flow.skillId, flow.inputs ?? null]),
+		).toEqual([
+			["flow-1", DAY_INPUTS],
+			["flow-3", null],
+		]);
+	});
+
+	it("runs a saved flow by name with params checked against its inputs", async () => {
+		const { groups, calls } = savedFlowGroups();
+		await expect(
+			tools(groups).run!.execute({
+				name: "daily digest",
+				params: { day: "mon" },
+			}),
+		).resolves.toMatchObject({ skillId: "flow-1", runId: "run-1" });
+		expect(
+			calls.find((call) => call.callable === "cto.run_skill_workflow")?.args,
+		).toMatchObject({
+			skillId: "flow-1",
+			params: { day: "mon", limit: 5 },
+			reason: 'flow.run: saved flow "daily digest"',
+		});
+		expect(calls.map((call) => call.callable)).not.toContain(
+			"skills.record_skills",
+		);
+	});
+
+	it("refuses params that miss the inputs, and unknown names, before starting anything", async () => {
+		for (const [input, message] of [
+			[{ name: "Daily Digest", params: {} }, /do not match the inputs.*day/],
+			[{ name: "nightly" }, /no saved flow named "nightly"/],
+		] as const) {
+			const { groups, calls } = savedFlowGroups();
+			await expect(tools(groups).run!.execute(input)).rejects.toThrow(message);
+			expect(calls.map((call) => call.callable)).not.toContain(
+				"cto.run_skill_workflow",
+			);
+		}
+	});
+
+	it("passes a refused run back as one plain sentence", async () => {
+		const { groups } = savedFlowGroups({
+			run: async () => ({
+				defined: true,
+				code: "FORBIDDEN",
+				status: 403,
+				message:
+					"Draft workflows require a certification run by an organization owner or admin",
+			}),
+		});
+		await expect(
+			tools(groups).run!.execute({ name: "Weekly sweep" }),
+		).rejects.toThrow(
+			"flow.run refused: Draft workflows require a certification run by an organization owner or admin",
+		);
+	});
+
+	it("removes a saved flow by archiving it", async () => {
+		const { groups, calls } = savedFlowGroups();
+		await expect(
+			tools(groups).remove!.execute({ name: "daily-digest" }),
+		).resolves.toEqual({
+			skillId: "flow-1",
+			name: "Daily Digest",
+			removed: true,
+			lifecycleState: "archived",
+		});
+		expect(calls.at(-1)).toEqual({
+			callable: "skills.archive_skill",
+			args: { id: "flow-1" },
+		});
+	});
+
+	it("refuses removal by a caller without access, and never archives an ordinary skill", async () => {
+		const forbidden = savedFlowGroups({
+			archive: async () => ({
+				defined: true,
+				code: "FORBIDDEN",
+				status: 403,
+				message:
+					"Archiving a skill requires a current active organization owner or admin membership",
+			}),
+		});
+		await expect(
+			tools(forbidden.groups).remove!.execute({ name: "Weekly sweep" }),
+		).rejects.toThrow(
+			"flow.remove refused: Archiving a skill requires a current active organization owner or admin membership",
+		);
+
+		const { groups, calls } = savedFlowGroups();
+		await expect(
+			tools(groups).remove!.execute({ skillId: "skill-2" }),
+		).rejects.toThrow(/skill-2 is not a saved flow/);
+		expect(calls.map((call) => call.callable)).not.toContain(
+			"skills.archive_skill",
+		);
+	});
+
+	it("checks the caller's skills access before reading the library", async () => {
+		const { groups, calls } = savedFlowGroups();
+		const flow = buildFlowProvider(groups, (namespace, tool) => {
+			if (namespace === "skills")
+				throw new Error(`Insufficient scope for skills.${tool}`);
+		}).tools as Record<
+			string,
+			{ execute: (input: unknown) => Promise<unknown> }
+		>;
+		await expect(flow.saved!.execute({})).rejects.toThrow(
+			/Insufficient scope for skills.list_skills_by_org/,
+		);
+		await expect(
+			flow.remove!.execute({ name: "Weekly sweep" }),
+		).rejects.toThrow(/Insufficient scope for skills.archive_skill/);
+		expect(calls).toEqual([]);
 	});
 });
 

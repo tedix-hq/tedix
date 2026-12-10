@@ -158,6 +158,57 @@ tedix -w acme flow list
 Status shows a short summary of where the run is. Inspect is the detailed evidence
 view for failures, steps, calls, retries, approvals, and artifacts.
 
+## Save a flow and run it by name
+
+In Code Mode, `flow.save` keeps a workflow module you wrote as a draft skill
+tagged `code-saved`, without running it. Give it a name and, if the flow takes
+input, an `inputs` JSON Schema for its params:
+
+```ts
+async () =>
+	await flow.save({
+		name: "daily digest",
+		description: "Summarize yesterday's Work for one team.",
+		source: DIGEST_WORKFLOW_SOURCE, // export default { async run(event, step, env) { ... } }
+		capabilities: { mcp: { work: ["list_work_items"] } },
+		inputs: {
+			type: "object",
+			properties: {
+				team: { type: "string" },
+				limit: { type: "number", default: 20 },
+			},
+			required: ["team"],
+		},
+	});
+```
+
+Then list, run and remove saved flows by name:
+
+```ts
+async () => await flow.saved({ query: "digest" });
+async () =>
+	await flow.run({ name: "daily digest", params: { team: "support" } });
+async () => await flow.remove({ name: "daily digest" });
+```
+
+- `flow.saved` lists the saved flows you can read, newest first, with each
+  one's `inputs`. Archived flows are left out.
+- `flow.run({ name })` finds the saved flow by its name or slug and checks
+  `params` against its `inputs` before anything starts. Missing or wrong params
+  are refused with the schema in the error, and defaults are filled in. If two
+  saved flows share a name, pass the `skillId` from `flow.saved` instead.
+- `flow.remove` archives the saved flow. Only an organization owner or admin
+  can remove one, and they can restore it later. Pass `acknowledgeUsedBy` when
+  something still uses it.
+
+The organization's normal rules still apply. Listing needs read access to the
+skills library, and running goes through the same run admission as any skill: a
+saved flow is a draft, so it needs a certification run by an owner or admin
+(`params: { certification: true }`), then activation, before others can run it
+unattended. A caller without access gets a one-sentence refusal, such as
+`flow.remove refused: Archiving a skill requires a current active organization
+owner or admin membership`.
+
 ## Reuse an executable skill
 
 An existing executable skill is persistent and revisioned. Running it does not
