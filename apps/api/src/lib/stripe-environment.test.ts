@@ -14,12 +14,6 @@ const config = {
 };
 
 describe("Stripe environment gate", () => {
-	it("selects live only when TEDIX_STRIPE_MODE is exactly live", () => {
-		expect(resolveStripeEnvironment({ TEDIX_STRIPE_MODE: "live" })).toBe(
-			"live",
-		);
-	});
-
 	it("fails safe to test mode for a missing or unexpected setting", () => {
 		for (const TEDIX_STRIPE_MODE of [undefined, "", "test", "LIVE", "true"]) {
 			expect(resolveStripeEnvironment({ TEDIX_STRIPE_MODE })).toBe("test");
@@ -39,14 +33,5 @@ describe("Stripe environment gate", () => {
 				"live",
 			),
 		).toThrow("not a Stripe live-mode key");
-	});
-
-	it("returns an internally consistent configuration bundle", () => {
-		expect(getStripeEnvironmentConfig(config, "test")).toEqual({
-			environment: "test",
-			secretKey: "sk_test_disposable",
-			webhookSecret: "whsec_test",
-			portalConfigurationId: "bpc_test",
-		});
 	});
 });

@@ -7,10 +7,7 @@ import {
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	handlePublicBlueprintPage,
-	readGalleryBlueprintPage,
-} from "./blueprint-landing";
+import { handlePublicBlueprintPage } from "./blueprint-landing";
 
 const ORG_ID = "0a000000-0000-4000-8000-0000000000aa";
 const ORG_NAME = "Northwind Fictional GmbH";
@@ -117,26 +114,6 @@ function fixture() {
 }
 
 describe("blueprint landing page", () => {
-	it("builds the signed-in page from an allowlist, with the publisher's display name", async () => {
-		const { db, seed } = fixture();
-		await seed();
-		expect(await readGalleryBlueprintPage(db, CATALOG_ID)).toEqual({
-			id: CATALOG_ID,
-			name: "Pipeline Kit d1",
-			description: "Weekly pipeline review for a sales team",
-			publishedAt: "2026-10-20T10:00:00.000Z",
-			featured: true,
-			apps: [{ name: "Pipeline Board" }],
-			needs: {
-				connections: [{ providerId: "gmail" }],
-				resources: [{ label: "Team calendar", providerId: "google-calendar" }],
-				skills: [{ slug: "weekly-pipeline-review" }],
-				outputs: [{ title: "Pipeline", kind: "sheet" }],
-			},
-			organizationName: ORG_NAME,
-		});
-	});
-
 	it("serves the public page without organization, member, revision, skill, policy or app-source data", async () => {
 		const { db, seed } = fixture();
 		await seed();

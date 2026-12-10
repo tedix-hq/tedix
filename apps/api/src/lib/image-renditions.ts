@@ -14,7 +14,7 @@ import {
  */
 
 /** The binding is being enabled separately; until then renditions fall back. */
-export function getImagesBinding(env: unknown): ImagesBinding | null {
+function getImagesBinding(env: unknown): ImagesBinding | null {
 	const binding = (env as { IMAGES?: ImagesBinding }).IMAGES;
 	return binding ?? null;
 }
@@ -27,7 +27,7 @@ const RENDITION_EXTENSIONS: Record<string, string> = {
 };
 
 /** `tenant/.../file` → `tenant/.../file.renditions/640w-<etag>.webp`. */
-export function renditionDerivativeKey(
+function renditionDerivativeKey(
 	sourceKey: string,
 	sourceEtag: string,
 	rendition: ImageRenditionRequest,
@@ -37,7 +37,7 @@ export function renditionDerivativeKey(
 	return `${sourceKey}.renditions/${rendition.width}w-${etag}.${RENDITION_EXTENSIONS[rendition.format] ?? "img"}`;
 }
 
-export async function transformRendition(
+async function transformRendition(
 	images: ImagesBinding,
 	source: ReadableStream,
 	rendition: ImageRenditionRequest,

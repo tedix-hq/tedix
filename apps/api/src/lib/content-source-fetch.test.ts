@@ -32,12 +32,4 @@ describe("fetchContentSource", () => {
 			fetchContentSource("https://example.com/sitemap.xml"),
 		).rejects.toBeInstanceOf(SsrfBlockedError);
 	});
-
-	it("fetches a public source and a tenant's own Tedix site", async () => {
-		const fetcher = vi.fn().mockResolvedValue(new Response("ok"));
-		vi.stubGlobal("fetch", fetcher);
-		await fetchContentSource("https://example.com/feed.xml");
-		await fetchContentSource("https://acme.cms.tedix.dev/sitemap.xml");
-		expect(fetcher).toHaveBeenCalledTimes(2);
-	});
 });

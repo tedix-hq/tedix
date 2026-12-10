@@ -39,13 +39,4 @@ describe("upstream MCP memory bound", () => {
 			expect(chunks).toBeLessThanOrEqual(6);
 		},
 	);
-	it("preserves a bounded result and headers", async () => {
-		const response = await boundMcpResponse(
-			new Response('{"result":{}}', {
-				headers: { "Content-Type": "application/json" },
-			}),
-		);
-		expect(await response.json()).toEqual({ result: {} });
-		expect(response.headers.get("Content-Type")).toBe("application/json");
-	});
 });

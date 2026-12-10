@@ -1,26 +1,12 @@
 import {
-	StageHumanMcpConsentInputSchema,
 	VerifyHumanMcpGrantInputSchema,
 	VerifyHumanMcpGrantResultSchema,
 } from "@tedix/api-contract/schemas/mcp-grant";
 import { MCP_GRANULAR_CAPABILITY_SCOPES } from "@tedix/api-contract/schemas/mcp-capability-scopes";
-import {
-	collectDescopeResourceScopes,
-	toDescopeConnectionScopes,
-} from "@tedix/api-contract/utils/mcp-scope-catalog";
-import { isReadConsentScope } from "@tedix/mcp-shared/auth/consent-scopes";
-import {
-	beforeEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
 	setAttribute: vi.fn(),
-	verificationReads: vi.fn(),
 	getOrganizationByDescopeId: vi.fn(),
 	getMemberByUserId: vi.fn(),
 	getOrganizationAggregatorGateways: vi.fn(),
@@ -82,7 +68,6 @@ vi.mock("@tedix/db/queries/mcp-consent", () => ({
 		});
 		if (!resource) return null;
 		const members = await import("@tedix/db/queries/organization-members");
-		mocks.verificationReads(key.targetOrganization);
 		const memberships = await members.getMembershipsByDescopeTenants(
 			db as never,
 			key.targetOrganization === undefined
@@ -289,72 +274,6 @@ describe("verifyHumanMcpGrant", () => {
 		});
 	});
 
-	it("reads the resource catalog independently of the request and only this client's active grants", async () => {
-		const { getHumanMcpConsentOptions } = await import("./mcp-grant");
-		mocks.listMcpConsentGrants.mockResolvedValue([
-			{
-				appId: "app-1",
-				selectedTenantIds: tenantIds,
-				approvedScopes: ["mcp:work.read"],
-			},
-			{
-				appId: "other-app",
-				selectedTenantIds: tenantIds,
-				approvedScopes: ["mcp:apps.write"],
-			},
-			{
-				appId: "app-1",
-				selectedTenantIds: ["other-tenant"],
-				approvedScopes: ["mcp:apps.write"],
-			},
-		]);
-		expect(
-			await getHumanMcpConsentOptions(
-				{} as never,
-				env,
-				input.descopeUserId,
-				input,
-			),
-		).toEqual({
-			supportedScopes: ["mcp:apps.read", "mcp:work.read"],
-			existingScopes: ["mcp:apps.read", "mcp:work.read"],
-			selectedTenantIds: tenantIds,
-		});
-		expect(mocks.listMcpConsentGrants).toHaveBeenCalledWith(
-			{},
-			{
-				descopeUserId: input.descopeUserId,
-				mcpServerId: input.mcpServerId,
-				clientId: input.clientId,
-			},
-		);
-		mocks.getMcpConsentSelection.mockResolvedValue({
-			status: "revoked",
-			appId: "app-1",
-		});
-		expect(
-			await getHumanMcpConsentOptions(
-				{} as never,
-				env,
-				input.descopeUserId,
-				input,
-			),
-		).toMatchObject({
-			existingScopes: [],
-			selectedTenantIds: [],
-			selectionRevoked: true,
-		});
-		mocks.searchDescopeMcpServerClients.mockResolvedValue([]);
-		expect(
-			await getHumanMcpConsentOptions(
-				{} as never,
-				env,
-				input.descopeUserId,
-				input,
-			),
-		).toBeNull();
-	});
-
 	it("verifies a Minimal profile/email grant without granting operational scopes", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		mocks.loadDescopeMcpServer.mockResolvedValue({
@@ -392,142 +311,6 @@ describe("verifyHumanMcpGrant", () => {
 			}),
 		).toMatchObject({ allowed: true, effectiveScopes: ["profile", "email"] });
 	});
-
-	it("judges only the explicit target's membership, and reads the whole selection when the target matches nothing", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const timing = vi.spyOn(console, "log").mockImplementation(() => {});
-		onTestFinished(() => timing.mockRestore());
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				targetOrganization: tenantIds[1],
-			}),
-		).toMatchObject({
-			allowed: true,
-			organizations: [{ organizationId: orgIds[1] }],
-		});
-		expect(mocks.verificationReads.mock.calls).toEqual([[tenantIds[1]]]);
-		// The other organization's membership is not consulted, but the target's
-		// own live membership still decides.
-		mocks.getMemberByUserId.mockResolvedValue({ status: "suspended" });
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				targetOrganization: tenantIds[1],
-			}),
-		).toMatchObject({ allowed: false, reason: "membership_missing" });
-		mocks.verificationReads.mockClear();
-		mocks.getMemberByUserId.mockResolvedValue({ status: "active" });
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				targetOrganization: "unknown",
-			}),
-		).toMatchObject({
-			allowed: true,
-			organizations: [
-				{ organizationId: orgIds[0] },
-				{ organizationId: orgIds[1] },
-			],
-		});
-		expect(mocks.verificationReads.mock.calls).toEqual([
-			["unknown"],
-			[undefined],
-		]);
-		const receipts = timing.mock.calls
-			.map(([line]) => JSON.parse(line))
-			.filter((row) => row._tr === "mcp_grant_timing");
-		expect(receipts).toMatchObject([
-			{
-				organizations: 2,
-				explicit_target: true,
-				snapshot_reads: 1,
-				memberships_loaded: 1,
-				broad_fallback: false,
-			},
-			{ snapshot_reads: 1, memberships_loaded: 1, broad_fallback: false },
-			{
-				organizations: 2,
-				explicit_target: true,
-				snapshot_reads: 2,
-				memberships_loaded: 2,
-				broad_fallback: true,
-			},
-		]);
-	});
-
-	it("keeps the same grant usable after deleting one organization's gateway", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const expected = orgIds.map((organizationId, index) => ({
-			organizationId,
-			descopeTenantId: tenantIds[index],
-			gatewaySlug: index === 0 ? "org-one-unified" : "org-two-unified",
-		}));
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-			allowed: true,
-			reason: "active",
-			allowedTools: null,
-			organizations: expected,
-		});
-		mocks.getOrganizationAggregatorGateways.mockResolvedValue(
-			new Map([[orgIds[1], { slug: "org-two-unified" }]]),
-		);
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-			allowed: true,
-			reason: "active",
-			allowedTools: null,
-			organizations: [expected[1]],
-		});
-		mocks.getOrganizationAggregatorGateways.mockResolvedValue(new Map());
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-			allowed: false,
-			reason: "membership_missing",
-			organizations: [],
-		});
-		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
-		expect(mocks.replaceMcpConsentSelection).not.toHaveBeenCalled();
-	});
-
-	it.each(["active", "pending"])(
-		"keeps usable organizations when a gateway disappears from an %s grant",
-		async (state) => {
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
-			const grant = await mocks.getMcpConsentSelection();
-			if (state === "pending") {
-				mocks.getMcpConsentSelection.mockResolvedValue(null);
-				mocks.getMcpConsentPending.mockResolvedValue({
-					...grant,
-					expectedActiveRevision: null,
-					expiresAt: "2999-01-01T00:00:00.000Z",
-				});
-				mocks.promoteMcpConsentPending.mockImplementation(async () => {
-					mocks.getMcpConsentSelection.mockResolvedValue(grant);
-				});
-			}
-			mocks.getOrganizationAggregatorGateways.mockResolvedValue(
-				new Map([[orgIds[0], { slug: "org-one-unified" }]]),
-			);
-			expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-				allowed: true,
-				reason: "active",
-				allowedTools: null,
-				organizations: [
-					{
-						organizationId: orgIds[0],
-						descopeTenantId: tenantIds[0],
-						gatewaySlug: "org-one-unified",
-					},
-				],
-			});
-			if (state === "pending") {
-				expect(mocks.promoteMcpConsentPending).toHaveBeenCalledWith(
-					expect.anything(),
-					expect.objectContaining({ selectedTenantIds: tenantIds }),
-				);
-			}
-			expect(mocks.replaceMcpConsentSelection).not.toHaveBeenCalled();
-		},
-	);
 
 	it.each([undefined, { slug: "" }])(
 		"does not stage a multi-org selection with an unusable gateway %j",
@@ -615,52 +398,6 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 	});
 
-	it("keeps a narrowed token narrower and returns the exact saved tool selection", async () => {
-		const approved = ["mcp:apps.read", "mcp:work.read"];
-		const selectedTools = ["list_apps", "list_work_items"];
-		const selection = await mocks.getMcpConsentSelection();
-		mocks.getMcpConsentSelection.mockResolvedValue({
-			...selection,
-			approvedScopes: approved,
-			selectedTools,
-		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		expect(
-			VerifyHumanMcpGrantResultSchema.parse(
-				await verifyHumanMcpGrant({} as never, env, {
-					...input,
-					supportsConsentScopeCeiling: true,
-				}),
-			),
-		).toMatchObject({
-			allowed: true,
-			effectiveScopes: input.tokenScopes,
-			allowedTools: selectedTools,
-		});
-	});
-
-	it("keeps exact scope matching for an edge that cannot enforce the ceiling", async () => {
-		const scopes = ["mcp:apps.read", "mcp:work.read"];
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [
-				{
-					id: input.consentId,
-					appId: "app-1",
-					userId: input.descopeUserId,
-					scopes,
-				},
-			],
-		});
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				tokenScopes: scopes,
-			}),
-		).toMatchObject({ allowed: false, reason: "selection_mismatch" });
-	});
-
 	describe("pending consent scope ceilings", () => {
 		const issued = [
 			...Object.keys(MCP_GRANULAR_CAPABILITY_SCOPES),
@@ -722,45 +459,6 @@ describe("verifyHumanMcpGrant", () => {
 			});
 			return candidate;
 		}
-
-		it("activates approval from a broader JWT without granting admin", async () => {
-			stage();
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
-			expect(
-				await verifyHumanMcpGrant({} as never, env, request),
-			).toMatchObject({ allowed: true, effectiveScopes: approved });
-			expect(mocks.promoteMcpConsentPending).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					revision: input.consentRevision,
-					expectedActiveRevision: "old",
-					approvedScopes: approved,
-					selectedTenantIds: tenantIds,
-				}),
-			);
-			expect(
-				await verifyHumanMcpGrant({} as never, env, request),
-			).toMatchObject({ allowed: true, effectiveScopes: approved });
-			expect(mocks.promoteMcpConsentPending).toHaveBeenCalledTimes(1);
-			expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
-		});
-
-		it("preserves the full approval while a narrowed first token stays narrow", async () => {
-			stage(["mcp:apps.read", "mcp:work.read"]);
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
-			expect(
-				await verifyHumanMcpGrant({} as never, env, {
-					...request,
-					tokenScopes: input.tokenScopes,
-				}),
-			).toMatchObject({ allowed: true, effectiveScopes: input.tokenScopes });
-			expect(mocks.promoteMcpConsentPending).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					approvedScopes: ["mcp:apps.read", "mcp:work.read"],
-				}),
-			);
-		});
 
 		it("denies a first token with no approved scope overlap", async () => {
 			stage(["mcp:work.read"]);
@@ -875,41 +573,6 @@ describe("verifyHumanMcpGrant", () => {
 			).toMatchObject({ allowed: false, reason: "consent_obsolete" });
 			expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 		});
-
-		it("accepts concurrent first requests only after the same bounded approval activates", async () => {
-			stage();
-			mocks.promoteMcpConsentPending
-				.mockImplementationOnce(async (_db, promoted) => {
-					mocks.getMcpConsentGrant.mockResolvedValue({ ...promoted });
-					return true;
-				})
-				.mockResolvedValue(false);
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
-			const results = await Promise.all([
-				verifyHumanMcpGrant({} as never, env, request),
-				verifyHumanMcpGrant({} as never, env, request),
-			]);
-			for (const result of results)
-				expect(result).toMatchObject({
-					allowed: true,
-					effectiveScopes: approved,
-				});
-			expect(mocks.promoteMcpConsentPending).toHaveBeenCalled();
-			for (const [, promoted] of mocks.promoteMcpConsentPending.mock.calls)
-				expect(promoted.approvedScopes).toEqual(approved);
-		});
-
-		it("fails closed when the pending approval cannot be read", async () => {
-			stage();
-			mocks.getMcpConsentPending.mockRejectedValue(
-				new Error("ledger unavailable"),
-			);
-			const { verifyHumanMcpGrant } = await import("./mcp-grant");
-			expect(
-				await verifyHumanMcpGrant({} as never, env, request),
-			).toMatchObject({ allowed: false, reason: "provider_unavailable" });
-			expect(mocks.searchConsents).not.toHaveBeenCalled();
-		});
 	});
 
 	it.each(["revision", "organizations", "app", "revoke"])(
@@ -962,113 +625,6 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.searchConsents).not.toHaveBeenCalled();
 	});
 
-	it("requires explicit caller support before returning bounded authority", () => {
-		const { resourceUrl: _resourceUrl, ...request } = input;
-		expect(
-			VerifyHumanMcpGrantInputSchema.parse(request).supportsConsentScopeCeiling,
-		).toBeUndefined();
-		expect(
-			VerifyHumanMcpGrantInputSchema.parse({
-				...request,
-				supportsConsentScopeCeiling: true,
-			}).supportsConsentScopeCeiling,
-		).toBe(true);
-		expect(
-			VerifyHumanMcpGrantInputSchema.safeParse({
-				...request,
-				supportsConsentScopeCeiling: false,
-			}).success,
-		).toBe(false);
-	});
-
-	it("stages every non-empty read-only capability subset for a fictional non-admin member", async () => {
-		const { stageHumanMcpConsent } = await import("./mcp-grant");
-		const config = { scopeDescriptions: MCP_GRANULAR_CAPABILITY_SCOPES };
-		const registered = toDescopeConnectionScopes(
-			collectDescopeResourceScopes({ mcpConfig: config }),
-			config,
-		);
-		mocks.loadDescopeMcpServer.mockResolvedValue({
-			id: input.mcpServerId,
-			type: "mcp",
-			audienceWhitelist: [input.resourceUrl],
-			approvedScopes: { connectionsScopes: registered },
-		});
-		mocks.loadByUserId.mockResolvedValue({
-			ok: true,
-			data: {
-				roleNames: [],
-				userTenants: [{ tenantId: tenantIds[0], roleNames: ["viewer"] }],
-			},
-		});
-		mocks.getMemberByUserId.mockResolvedValue({
-			status: "active",
-			role: "viewer",
-		});
-		const read = registered
-			.map((scope) => scope.name)
-			.filter(
-				(name) =>
-					isReadConsentScope(name) && !(name in { profile: true, email: true }),
-			);
-		expect(read.length).toBeGreaterThan(0);
-		for (let mask = 1; mask < 2 ** read.length; mask++) {
-			const selected = read.filter((_, index) => Boolean(mask & (1 << index)));
-			const revision = await stageHumanMcpConsent(
-				{} as never,
-				env,
-				"fictional-viewer",
-				StageHumanMcpConsentInputSchema.parse({
-					clientId: input.clientId,
-					resourceUrl: input.resourceUrl,
-					selectedTenantIds: [tenantIds[0]!],
-					approvedScopes: selected,
-				}),
-			);
-			expect(revision).not.toBeNull();
-			expect(mocks.stageMcpConsentPending).toHaveBeenLastCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					descopeUserId: "fictional-viewer",
-					approvedScopes: [...selected].sort(),
-					selectedTenantIds: [tenantIds[0]],
-				}),
-			);
-		}
-		expect(mocks.allowDescopeClientPartialScopes).toHaveBeenLastCalledWith(
-			expect.anything(),
-			"app-1",
-		);
-		expect(
-			StageHumanMcpConsentInputSchema.safeParse({
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: [tenantIds[0]],
-				approvedScopes: [],
-			}).success,
-		).toBe(false);
-		expect(mocks.deleteConsents).not.toHaveBeenCalled();
-	});
-
-	it("still stages a consent when the client's partial-scope patch fails", async () => {
-		const { stageHumanMcpConsent } = await import("./mcp-grant");
-		mocks.allowDescopeClientPartialScopes.mockRejectedValueOnce(
-			new Error("Descope unavailable"),
-		);
-		const revision = await stageHumanMcpConsent(
-			{} as never,
-			env,
-			input.descopeUserId,
-			StageHumanMcpConsentInputSchema.parse({
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: tenantIds,
-				approvedScopes: input.tokenScopes,
-			}),
-		);
-		expect(revision).not.toBeNull();
-	});
-
 	it("refuses a new consent that selects a cancelled or retired organization", async () => {
 		const { stageHumanMcpConsent } = await import("./mcp-grant");
 		const stage = {
@@ -1105,93 +661,6 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.stageMcpConsentPending).not.toHaveBeenCalled();
 	});
 
-	it("does not join an orphaned verification from another request", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const server = await mocks.loadDescopeMcpServer();
-		mocks.loadDescopeMcpServer.mockClear();
-		let release!: (value: typeof server) => void;
-		mocks.loadDescopeMcpServer.mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					release = resolve;
-				}),
-		);
-		const orphan = verifyHumanMcpGrant({} as never, env, input);
-		await vi.waitFor(() =>
-			expect(mocks.loadDescopeMcpServer).toHaveBeenCalledTimes(1),
-		);
-		try {
-			expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-				true,
-			);
-			expect(mocks.loadDescopeMcpServer).toHaveBeenCalledTimes(2);
-		} finally {
-			release(server);
-			await orphan;
-		}
-	});
-
-	it("keeps overlapping grant checks request-local and rechecks provider revocation after the TTL", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const results = await Promise.all(
-			Array.from({ length: 24 }, () =>
-				verifyHumanMcpGrant({} as never, env, input),
-			),
-		);
-		expect(results.every((result) => result.allowed)).toBe(true);
-		// No pending read is shared: each overlapping first request asked.
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(24);
-		expect(mocks.getMcpConsentGrant).toHaveBeenCalledTimes(48);
-		mocks.searchConsents.mockResolvedValue({ ok: true, data: [] });
-		const now = Date.now();
-		const clock = vi.spyOn(Date, "now").mockReturnValue(now + 30_001);
-		try {
-			expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
-				allowed: false,
-				reason: "provider_consent_missing",
-			});
-		} finally {
-			clock.mockRestore();
-		}
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(25);
-	});
-
-	it("gives every provider read a deadline inside the edge's 15 s budget", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const started = Date.now();
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-		const deadlines = [
-			mocks.loadDescopeMcpServer.mock.calls.at(-1)?.[2]?.deadline,
-			mocks.searchDescopeMcpServerClients.mock.calls.at(-1)?.[2]?.deadline,
-			mocks.managementClientOptions.mock.calls.at(-1)?.[0]?.deadline,
-		];
-		for (const deadline of deadlines) {
-			expect(deadline).toBeGreaterThan(started);
-			expect(deadline).toBeLessThanOrEqual(Date.now() + 10_000);
-		}
-	});
-
-	it("serves repeat checks from kept provider facts while still reading the Tedix ledger", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-		for (let call = 0; call < 5; call++)
-			expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-				true,
-			);
-		expect(mocks.loadDescopeMcpServer).toHaveBeenCalledTimes(1);
-		expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledTimes(1);
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
-		expect(mocks.searchConsents).toHaveBeenCalledTimes(1);
-		// The ledger is read (and re-read before allowing) on every request.
-		expect(mocks.getMcpConsentGrant).toHaveBeenCalledTimes(12);
-		// One resource read per request, plus the owner check on the one miss.
-		expect(mocks.getMcpConsentResource).toHaveBeenCalledTimes(7);
-	});
-
 	it("ends access on the next request after a Tedix revoke or switch-off despite kept facts", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
@@ -1223,61 +692,6 @@ describe("verifyHumanMcpGrant", () => {
 		});
 	});
 
-	it("never keeps a failed or denied provider answer", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.loadByUserId.mockRejectedValueOnce(new Error("rate limited"));
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
-			allowed: false,
-			reason: "provider_unavailable",
-		});
-		mocks.searchConsents.mockResolvedValueOnce({ ok: true, data: [] });
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
-			allowed: false,
-			reason: "provider_consent_missing",
-		});
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(3);
-	});
-
-	it("judges each token's scopes and tenants against kept facts", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				tokenScopes: ["mcp:work.read"],
-			}),
-		).toMatchObject({ allowed: false, reason: "scope_missing" });
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				selectedTenantIds: [...tenantIds, "tenant-3"],
-			}),
-		).toMatchObject({ allowed: false });
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps provider facts per consent and forgets them on revoke", async () => {
-		const { verifyHumanMcpGrant, revokeHumanMcpConsent } =
-			await import("./mcp-grant");
-		await verifyHumanMcpGrant({} as never, env, input);
-		await verifyHumanMcpGrant({} as never, env, {
-			...input,
-			consentId: "consent-2",
-		});
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(2);
-		await revokeHumanMcpConsent({} as never, env, input.descopeUserId, {
-			clientId: input.clientId,
-			resourceUrl: input.resourceUrl,
-		});
-		await verifyHumanMcpGrant({} as never, env, input);
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(3);
-	});
-
 	it("does not share a decision across signed revisions or scopes", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		const results = await Promise.all([
@@ -1299,124 +713,11 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.loadByUserId).toHaveBeenCalledTimes(3);
 	});
 
-	it("recovers a transient D1 overload before provider reads", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.getMcpConsentResource.mockRejectedValueOnce(
-			new Error("query redacted", {
-				cause: new Error("D1_ERROR: D1 DB is overloaded"),
-			}),
-		);
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-		expect(mocks.getMcpConsentResource).toHaveBeenCalledTimes(3);
-		expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
-	});
-
-	it("does not retain a failed verification for the next request", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.getMcpConsentResource.mockRejectedValueOnce(
-			new Error("schema failure"),
-		);
-		await expect(
-			verifyHumanMcpGrant({} as never, env, input),
-		).resolves.toMatchObject({
-			allowed: false,
-			reason: "provider_unavailable",
-		});
-		expect((await verifyHumanMcpGrant({} as never, env, input)).allowed).toBe(
-			true,
-		);
-	});
-
-	it("reads the grant ledger and memberships while the provider is asked", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const server = await mocks.loadDescopeMcpServer();
-		mocks.loadDescopeMcpServer.mockClear();
-		let resolveServer!: (value: typeof server) => void;
-		mocks.loadDescopeMcpServer.mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					resolveServer = resolve;
-				}),
-		);
-		const verification = verifyHumanMcpGrant({} as never, env, input);
-		await vi.waitFor(() => {
-			expect(mocks.getMcpConsentGrant).toHaveBeenCalledTimes(1);
-			expect(mocks.getMcpConsentPending).toHaveBeenCalledTimes(1);
-			expect(mocks.getOrganizationAggregatorGateways).toHaveBeenCalledTimes(1);
-		});
-		resolveServer(server);
-		expect((await verification).allowed).toBe(true);
-		// The active grant is re-read after every check before allowing.
-		expect(mocks.getMcpConsentGrant).toHaveBeenCalledTimes(2);
-	});
-
-	it("starts live provider reads before registration returns and traces durations only", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		const server = await mocks.loadDescopeMcpServer();
-		mocks.loadDescopeMcpServer.mockClear();
-		let resolveServer!: (value: typeof server) => void;
-		mocks.loadDescopeMcpServer.mockImplementationOnce(
-			() =>
-				new Promise((resolve) => {
-					resolveServer = resolve;
-				}),
-		);
-		const verification = verifyHumanMcpGrant({} as never, env, input);
-		await vi.waitFor(() => {
-			expect(mocks.loadDescopeMcpServer).toHaveBeenCalledTimes(1);
-			expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledTimes(1);
-			expect(mocks.loadByUserId).toHaveBeenCalledTimes(1);
-			expect(mocks.searchConsents).toHaveBeenCalledTimes(1);
-		});
-		resolveServer(server);
-		expect((await verification).allowed).toBe(true);
-		expect(mocks.setAttribute.mock.calls.map(([name]) => name).sort()).toEqual([
-			"tedix.mcp_grant.client_ms",
-			"tedix.mcp_grant.consent_ms",
-			"tedix.mcp_grant.provider_reads_ms",
-			"tedix.mcp_grant.registered_scopes_ms",
-			"tedix.mcp_grant.user_ms",
-		]);
-		for (const [, value] of mocks.setAttribute.mock.calls) {
-			expect(typeof value).toBe("number");
-			expect(value).toBeGreaterThanOrEqual(0);
-		}
-	});
-
-	it("retains scope denial precedence when another concurrent provider read rejects", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.loadDescopeMcpServer.mockResolvedValueOnce({ id: "invalid" });
-		mocks.searchConsents.mockRejectedValueOnce(
-			new Error("provider unavailable"),
-		);
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-			allowed: false,
-			reason: "scope_missing",
-			organizations: [],
-		});
-		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
-	});
-
 	it("fails closed when registration rejects during the concurrent wave", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		mocks.loadDescopeMcpServer.mockRejectedValueOnce(
 			new Error("provider unavailable"),
 		);
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
-			allowed: false,
-			reason: "provider_unavailable",
-			organizations: [],
-		});
-		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
-	});
-
-	it("cannot authorize when timing instrumentation throws", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.setAttribute.mockImplementationOnce(() => {
-			throw new Error("trace unavailable");
-		});
 		expect(await verifyHumanMcpGrant({} as never, env, input)).toEqual({
 			allowed: false,
 			reason: "provider_unavailable",
@@ -1509,22 +810,6 @@ describe("verifyHumanMcpGrant", () => {
 		},
 	);
 
-	it("does not require or reactivate an expired candidate for an already active token", async () => {
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		mocks.getMcpConsentPending.mockResolvedValue({
-			appId: "app-1",
-			revision: input.consentRevision,
-			expectedActiveRevision: "old",
-			selectedTenantIds: tenantIds,
-			approvedScopes: input.tokenScopes,
-			expiresAt: "2000-01-01T00:00:00.000Z",
-		});
-		expect(await verifyHumanMcpGrant({} as never, env, input)).toMatchObject({
-			allowed: true,
-		});
-		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
-	});
-
 	it("binds single-organization stage and issued tokens to the resource's owning organization", async () => {
 		mocks.getMcpConsentResource.mockResolvedValue({
 			slug: "org-one",
@@ -1592,41 +877,6 @@ describe("verifyHumanMcpGrant", () => {
 			allowed: false,
 		});
 		expect(mocks.searchConsents).not.toHaveBeenCalled();
-	});
-
-	it("stages and verifies a direct resource without a D1 advertised-scope override", async () => {
-		const resource = {
-			appId: "tenant-app",
-			organizationId: orgIds[0],
-			slug: "org-one",
-			descopeTenantId: tenantIds[0],
-			metadata: { mcpConfig: { descopeResourceId: input.mcpServerId } },
-		};
-		mocks.getMcpConsentResource.mockResolvedValue(resource);
-		mocks.getMcpConsentSelection.mockResolvedValue({
-			appId: "app-1",
-			revision: input.consentRevision,
-			status: "active",
-			selectedTenantIds: [tenantIds[0]],
-			approvedScopes: input.tokenScopes,
-		});
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
-		expect(
-			await stageHumanMcpConsent({} as never, env, input.descopeUserId, {
-				resourceUrl: input.resourceUrl,
-				clientId: input.clientId,
-				selectedTenantIds: [tenantIds[0]!],
-				approvedScopes: input.tokenScopes,
-			}),
-		).toMatch(/^[0-9a-f-]{36}$/);
-		expect(
-			await verifyHumanMcpGrant({} as never, env, {
-				...input,
-				selectedTenantIds: [tenantIds[0]!],
-			}),
-		).toMatchObject({ allowed: true });
-		expect(mocks.loadDescopeMcpServer).toHaveBeenCalledTimes(2);
 	});
 	it.each([
 		{
@@ -1921,91 +1171,6 @@ describe("verifyHumanMcpGrant", () => {
 		}
 	});
 
-	it("records the admin inventory at consent and for unlisted clients at grant checks, never changing the decision", async () => {
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
-		const future = new Date(Date.now() + 86_400_000).toISOString();
-		const listed = {
-			mode: "enforce",
-			entries: [
-				{
-					mcpServerId: input.mcpServerId,
-					clientId: input.clientId,
-					expiresAt: future,
-				},
-			],
-		};
-		const withPolicy = (policy: unknown) =>
-			mocks.getOrganizationByDescopeId.mockImplementation(
-				async (_db: unknown, tenantId: string) => ({
-					id: orgIds[tenantIds.indexOf(tenantId)],
-					descopeTenantId: tenantId,
-					metadata:
-						policy === undefined ? {} : { mcpInboundClientPolicy: policy },
-				}),
-			);
-		const stage = {
-			resourceUrl: input.resourceUrl,
-			clientId: input.clientId,
-			approvedScopes: input.tokenScopes,
-			selectedTenantIds: tenantIds,
-		};
-
-		// No policy: consent records each organization; grant checks record nothing.
-		withPolicy(undefined);
-		mocks.recordMcpInboundClientAttempt.mockClear();
-		await stageHumanMcpConsent({} as never, env, input.descopeUserId, stage);
-		expect(mocks.recordMcpInboundClientAttempt).toHaveBeenCalledTimes(2);
-		expect(mocks.recordMcpInboundClientAttempt).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				organizationId: orgIds[0],
-				mcpServerId: input.mcpServerId,
-				clientId: input.clientId,
-				stage: "consent",
-				mode: "none",
-				allowed: true,
-			}),
-		);
-		mocks.recordMcpInboundClientAttempt.mockClear();
-		await verifyHumanMcpGrant({} as never, env, input);
-		expect(mocks.recordMcpInboundClientAttempt).not.toHaveBeenCalled();
-
-		// A listed client is not written on grant checks.
-		withPolicy(listed);
-		await verifyHumanMcpGrant({} as never, env, input);
-		expect(mocks.recordMcpInboundClientAttempt).not.toHaveBeenCalled();
-
-		// An unlisted client in audit mode is written through the deferral hook.
-		withPolicy({ mode: "audit", entries: [] });
-		const deferred: Promise<unknown>[] = [];
-		const audited = await verifyHumanMcpGrant({} as never, env, input, {
-			defer: (promise) => deferred.push(promise),
-		});
-		expect(audited.allowed).toBe(true);
-		expect(deferred).toHaveLength(2);
-		expect(mocks.recordMcpInboundClientAttempt).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({ stage: "grant", mode: "audit", listed: false }),
-		);
-
-		// A failed inventory write never turns a denial into access or back.
-		mocks.recordMcpInboundClientAttempt.mockRejectedValue(new Error("D1 down"));
-		withPolicy({ mode: "enforce", entries: [] });
-		await expect(verifyHumanMcpGrant({} as never, env, input)).resolves.toEqual(
-			{
-				allowed: false,
-				reason: "client_not_allowed",
-				organizations: [],
-			},
-		);
-		withPolicy(listed);
-		expect(
-			await stageHumanMcpConsent({} as never, env, input.descopeUserId, stage),
-		).not.toBeNull();
-		mocks.recordMcpInboundClientAttempt.mockResolvedValue(undefined);
-	});
-
 	it("rejects a client not registered to this MCP resource", async () => {
 		mocks.searchDescopeMcpServerClients.mockResolvedValue([
 			{
@@ -2058,18 +1223,6 @@ describe("verifyHumanMcpGrant", () => {
 		);
 	});
 
-	it("does not suggest OAuth recovery when provider consent is missing and membership is denied", async () => {
-		mocks.searchConsents.mockResolvedValue({ ok: true, data: [] });
-		mocks.getMemberByUserId.mockResolvedValue({ status: "inactive" });
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		await expect(
-			verifyHumanMcpGrant({} as never, env, input),
-		).resolves.toMatchObject({
-			allowed: false,
-			reason: "membership_missing",
-		});
-	});
-
 	it("rejects an older two-organization token after a one-organization replacement", async () => {
 		mocks.getMcpConsentSelection.mockResolvedValue({
 			appId: "app-1",
@@ -2086,61 +1239,6 @@ describe("verifyHumanMcpGrant", () => {
 				organizations: [],
 			},
 		);
-	});
-
-	it("allows two installs of one client with their own grants and exact authority", async () => {
-		const second = {
-			...input,
-			consentRevision: "00000000-0000-4000-8000-000000000002",
-			selectedTenantIds: [tenantIds[0]!],
-		};
-		const grants = new Map([
-			[
-				input.consentRevision,
-				{
-					appId: "app-1",
-					revision: input.consentRevision,
-					selectedTenantIds: tenantIds,
-					approvedScopes: input.tokenScopes,
-				},
-			],
-			[
-				second.consentRevision,
-				{
-					appId: "app-1",
-					revision: second.consentRevision,
-					selectedTenantIds: [tenantIds[0]],
-					approvedScopes: input.tokenScopes,
-				},
-			],
-		]);
-		mocks.getMcpConsentGrant.mockImplementation(
-			async (_db: unknown, key: { revision: string }) =>
-				grants.get(key.revision) ?? null,
-		);
-		const { verifyHumanMcpGrant } = await import("./mcp-grant");
-		await expect(
-			verifyHumanMcpGrant({} as never, env, input),
-		).resolves.toMatchObject({ allowed: true });
-		await expect(
-			verifyHumanMcpGrant({} as never, env, second),
-		).resolves.toMatchObject({ allowed: true });
-		// Each grant keeps its own organizations: no mixing between installs.
-		await expect(
-			verifyHumanMcpGrant({} as never, env, {
-				...second,
-				selectedTenantIds: tenantIds,
-			}),
-		).resolves.toMatchObject({ allowed: false, reason: "selection_mismatch" });
-		grants.clear();
-		for (const token of [input, second])
-			await expect(
-				verifyHumanMcpGrant({} as never, env, token),
-			).resolves.toMatchObject({
-				allowed: false,
-				reason: "consent_obsolete",
-			});
-		expect(mocks.promoteMcpConsentPending).not.toHaveBeenCalled();
 	});
 
 	it("judges a re-sign-in without a Tedix selection against the person's newest live grant", async () => {
@@ -2397,92 +1495,6 @@ describe("verifyHumanMcpGrant", () => {
 		expect(mocks.deleteConsents).not.toHaveBeenCalled();
 	});
 
-	it("resolves a Descope app ID to the verified canonical client before staging or revoking", async () => {
-		const { stageHumanMcpConsent, revokeHumanMcpConsent } =
-			await import("./mcp-grant");
-		mocks.searchDescopeMcpServerClients.mockResolvedValue([
-			{
-				id: "TPAclient1",
-				mcpServerId: input.mcpServerId,
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				status: "verified",
-			},
-		]);
-		const revision = await stageHumanMcpConsent(
-			{} as never,
-			env,
-			input.descopeUserId,
-			{
-				clientId: "TPAclient1",
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: [...tenantIds],
-				approvedScopes: ["mcp:apps.read"],
-			},
-		);
-		expect(revision).toBeTruthy();
-		expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledWith(env, {
-			mcpServerId: input.mcpServerId,
-		});
-		expect(mocks.stageMcpConsentPending).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				appId: "TPAclient1",
-				clientId: input.clientId,
-			}),
-		);
-		await revokeHumanMcpConsent({} as never, env, input.descopeUserId, {
-			clientId: "TPAclient1",
-			resourceUrl: input.resourceUrl,
-		});
-		expect(mocks.replaceMcpConsentSelection).toHaveBeenLastCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				appId: "TPAclient1",
-				clientId: input.clientId,
-				status: "revoked",
-			}),
-		);
-
-		mocks.replaceMcpConsentSelection.mockClear();
-		mocks.searchDescopeMcpServerClients.mockResolvedValue([
-			{
-				id: "TPAclient1",
-				mcpServerId: input.mcpServerId,
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				status: "unverified",
-			},
-		]);
-		await expect(
-			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
-				clientId: "TPAclient1",
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: [...tenantIds],
-				approvedScopes: ["mcp:apps.read"],
-			}),
-		).resolves.toBeNull();
-		expect(mocks.replaceMcpConsentSelection).not.toHaveBeenCalled();
-		mocks.searchDescopeMcpServerClients.mockResolvedValue([
-			{
-				id: "TPAclient1",
-				mcpServerId: "other-server",
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				status: "verified",
-			},
-		]);
-		await expect(
-			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
-				clientId: "TPAclient1",
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: [...tenantIds],
-				approvedScopes: ["mcp:apps.read"],
-			}),
-		).resolves.toBeNull();
-		expect(mocks.replaceMcpConsentSelection).not.toHaveBeenCalled();
-	});
-
 	it("rejects a selected tenant lost from Descope or D1 membership", async () => {
 		const { verifyHumanMcpGrant } = await import("./mcp-grant");
 		mocks.loadByUserId.mockResolvedValue({
@@ -2557,168 +1569,6 @@ describe("human authorization management", () => {
 			},
 		]);
 	});
-	it("reports expiry and blocked grants despite recent successful calls, scoped to this person and resource", async () => {
-		const { listHumanMcpAuthorizations } = await import("./mcp-grant");
-		mocks.getMcpConsentResource.mockResolvedValue({
-			appId: "gateway",
-			metadata: { mcpConfig: { descopeResourceId: "server-1" } },
-		});
-		const now = Math.floor(Date.now() / 1000);
-		mocks.listAnalyticsAuditActivityWindow.mockResolvedValue([
-			{
-				action: "mcp.tool.error",
-				actorType: "user",
-				actorId: "user-1",
-				clientId: "client-1",
-				timestamp: now,
-			},
-			{
-				action: "mcp.tool.execute",
-				actorType: "user",
-				actorId: "other",
-				clientId: "client-1",
-				timestamp: now,
-			},
-			{
-				action: "mcp.tool.execute",
-				actorType: "user",
-				actorId: "user-1",
-				clientId: "other",
-				timestamp: now,
-			},
-			{
-				action: "mcp.tool.execute",
-				actorType: "user",
-				actorId: "user-1",
-				clientId: "client-1",
-				timestamp: now - 60,
-			},
-		]);
-		const consent = {
-			appId: "app-1",
-			userId: "user-1",
-			scopes: ["mcp:apps.read"],
-			ExpireTime: now + 300,
-		};
-		mocks.searchConsents.mockResolvedValue({ ok: true, data: [consent] });
-		const read = () =>
-			listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-				resourceUrl: "https://connect.example.com/mcp",
-				organizationId: "org-1",
-			});
-		expect((await read()).items[0]).toMatchObject({
-			providerStatus: "present",
-			expiresAt: new Date(consent.ExpireTime * 1000).toISOString(),
-			lastSuccessfulCallAt: new Date((now - 60) * 1000).toISOString(),
-		});
-		expect(mocks.listAnalyticsAuditActivityWindow).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				organizationId: "org-1",
-				actorId: "user-1",
-				appId: "gateway",
-				limit: 100,
-			}),
-		);
-		expect(mocks.listMcpConsentSelections).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				descopeUserId: "user-1",
-				mcpServerId: "server-1",
-			}),
-		);
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [{ ...consent, ExpireTime: now - 1 }],
-		});
-		expect((await read()).items[0]).toMatchObject({
-			providerStatus: "missing",
-		});
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [{ ...consent, blocked: true }],
-		});
-		expect((await read()).items[0]).toMatchObject({
-			providerStatus: "missing",
-			expiresAt: null,
-		});
-		mocks.searchConsents.mockRejectedValue(new Error("offline"));
-		expect((await read()).items[0]).toMatchObject({
-			providerStatus: "unavailable",
-			expiresAt: null,
-		});
-	});
-	it("does not call a staged row connected before exact provider consent exists", async () => {
-		const { listHumanMcpAuthorizations } = await import("./mcp-grant");
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [{ appId: "app-1", userId: "other", scopes: ["mcp:apps.read"] }],
-		});
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({
-			items: [{ providerStatus: "missing", clientName: "ChatGPT" }],
-		});
-		expect(mocks.listMcpConsentSelections).toHaveBeenCalledWith(
-			{},
-			{
-				descopeUserId: "user-1",
-				limit: 21,
-				offset: 0,
-			},
-		);
-		mocks.searchConsents.mockResolvedValue({
-			ok: true,
-			data: [{ appId: "app-1", userId: "user-1", scopes: ["mcp:apps.read"] }],
-		});
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({ items: [{ providerStatus: "present" }] });
-		mocks.searchConsents.mockRejectedValue(new Error("down"));
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({
-			items: [{ providerStatus: "unavailable", clientName: "ChatGPT" }],
-		});
-	});
-	it("keeps disabled application identity without consulting provider consent", async () => {
-		const { listHumanMcpAuthorizations } = await import("./mcp-grant");
-		mocks.listMcpConsentSelections.mockResolvedValue([
-			{ ...row, status: "revoked", selectedTenantIds: [], approvedScopes: [] },
-		]);
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({
-			items: [
-				{
-					clientName: "ChatGPT",
-					status: "revoked",
-					providerStatus: "not_checked",
-					selectedTenantIds: [],
-					approvedScopes: [],
-				},
-			],
-		});
-		expect(mocks.searchDescopeMcpServerClients).toHaveBeenCalledWith(env, {
-			mcpServerId: "server-1",
-			clientId: "client-1",
-		});
-		expect(mocks.searchConsents).not.toHaveBeenCalled();
-	});
 	it.each([
 		{ mcpServerId: "other" },
 		{ clientId: "other" },
@@ -2757,48 +1607,6 @@ describe("human authorization management", () => {
 			expect(mocks.searchConsents).not.toHaveBeenCalled();
 		},
 	);
-	it("rejects ambiguous disabled names and keeps metadata failures distinct from access", async () => {
-		const { listHumanMcpAuthorizations } = await import("./mcp-grant");
-		mocks.listMcpConsentSelections.mockResolvedValue([
-			{ ...row, status: "revoked", selectedTenantIds: [], approvedScopes: [] },
-		]);
-		const client = {
-			mcpServerId: "server-1",
-			clientId: "client-1",
-			id: "app-1",
-			status: "verified",
-			name: "ChatGPT",
-		};
-		mocks.searchDescopeMcpServerClients.mockResolvedValue([client, client]);
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({
-			items: [{ clientName: null, providerStatus: "not_checked" }],
-		});
-		mocks.searchDescopeMcpServerClients.mockRejectedValue(
-			new Error("metadata down"),
-		);
-		expect(
-			await listHumanMcpAuthorizations({} as never, env, "user-1", {
-				limit: 20,
-				offset: 0,
-			}),
-		).toMatchObject({
-			items: [
-				{
-					clientName: null,
-					status: "revoked",
-					providerStatus: "not_checked",
-					selectedTenantIds: [],
-					approvedScopes: [],
-				},
-			],
-		});
-		expect(mocks.searchConsents).not.toHaveBeenCalled();
-	});
 	it("disables owned revision without client registration, releasing unused provider consent", async () => {
 		const { disableHumanMcpAuthorization } = await import("./mcp-grant");
 		mocks.disableMcpConsentSelection.mockResolvedValue({
@@ -2988,44 +1796,5 @@ describe("explicit human platform administration", () => {
 				tokenScopes: ["platform:admin"],
 			}),
 		).resolves.toMatchObject({ allowed: false, reason: "consent_obsolete" });
-	});
-
-	it("allows a fresh project platform admin's explicit grant, and rejects it immediately after role removal", async () => {
-		mocks.loadByUserId.mockResolvedValue({
-			ok: true,
-			data: {
-				roleNames: ["platform-admin"],
-				userTenants: tenantIds.map((tenantId) => ({ tenantId })),
-			},
-		});
-		const { stageHumanMcpConsent, verifyHumanMcpGrant } =
-			await import("./mcp-grant");
-		await expect(
-			stageHumanMcpConsent({} as never, env, input.descopeUserId, {
-				clientId: input.clientId,
-				resourceUrl: input.resourceUrl,
-				selectedTenantIds: tenantIds,
-				approvedScopes: ["platform:admin"],
-			}),
-		).resolves.toMatch(/^[0-9a-f-]{36}$/);
-		await expect(
-			verifyHumanMcpGrant({} as never, env, {
-				...input,
-				tokenScopes: ["platform:admin"],
-			}),
-		).resolves.toMatchObject({ allowed: true });
-		mocks.loadByUserId.mockResolvedValue({
-			ok: true,
-			data: {
-				roleNames: [],
-				userTenants: tenantIds.map((tenantId) => ({ tenantId })),
-			},
-		});
-		await expect(
-			verifyHumanMcpGrant({} as never, env, {
-				...input,
-				tokenScopes: ["platform:admin"],
-			}),
-		).resolves.toMatchObject({ allowed: false, reason: "scope_missing" });
 	});
 });

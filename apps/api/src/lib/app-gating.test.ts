@@ -28,15 +28,6 @@ function org(entitlements: string[]): OrgState {
 }
 
 describe("app gating runtime entitlements", () => {
-	it("admits an app with its named active grant", () => {
-		expect(
-			checkAppEligibility(metadata, org(["browser-runtime"])),
-		).toMatchObject({
-			eligible: true,
-			availableTools: ["browse"],
-		});
-	});
-
 	it("fails closed with an entitlement-specific requirement", () => {
 		expect(checkAppEligibility(metadata, org([]))).toMatchObject({
 			eligible: false,

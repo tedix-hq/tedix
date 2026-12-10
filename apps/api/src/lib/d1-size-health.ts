@@ -22,10 +22,10 @@ import {
 import { type SendOpsAlertResult, sendOpsAlert } from "./ops-alert-egress";
 
 const GB = 1_000_000_000;
-export const MAIN_D1_ALERT_BYTES = 9 * GB;
-export const LOGS_D1_ALERT_BYTES = 6 * GB;
+const MAIN_D1_ALERT_BYTES = 9 * GB;
+const LOGS_D1_ALERT_BYTES = 6 * GB;
 
-export const D1_SIZE_CONDITION_KEYS = {
+const D1_SIZE_CONDITION_KEYS = {
 	main: "d1-size:main",
 	logs: "d1-size:logs",
 } as const;

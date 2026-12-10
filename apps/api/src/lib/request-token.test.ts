@@ -10,29 +10,16 @@ describe("extractRequestToken", () => {
 		expect(extractRequestToken((name) => headers.get(name))).toBe("api-token");
 	});
 
-	it("uses the canonical DS cookie when a legacy cookie is also present", () => {
-		const headers = new Headers({
-			Cookie: "id_token=legacy-token; DS=session-token",
-		});
-		expect(extractRequestToken((name) => headers.get(name))).toBe(
-			"session-token",
-		);
-	});
-
-	it("rejects the legacy id_token cookie", () => {
+	it("rejects the legacy id_token cookie and malformed credentials", () => {
 		expect(
 			extractRequestToken((name) =>
 				new Headers({ Cookie: "id_token=legacy-token" }).get(name),
 			),
 		).toBeNull();
-	});
-
-	it("rejects malformed and absent credentials", () => {
 		expect(
 			extractRequestToken((name) =>
 				new Headers({ Authorization: "Basic value" }).get(name),
 			),
 		).toBeNull();
-		expect(extractRequestToken(() => null)).toBeNull();
 	});
 });

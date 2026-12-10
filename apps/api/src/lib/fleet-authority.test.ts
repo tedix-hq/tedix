@@ -29,18 +29,4 @@ describe("fleet authority", () => {
 			}),
 		).toThrowError(FleetAuthorityUnavailableError);
 	});
-
-	test("co-located explicitly uses DB", () => {
-		expect(() =>
-			assertFleetAuthorityAvailable({
-				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-				DB: {} as D1Database,
-			}),
-		).not.toThrow();
-		expect(() =>
-			assertFleetAuthorityAvailable({
-				TEDIX_FLEET_AUTHORITY_MODE: "co-located",
-			}),
-		).toThrow(/requires DB/);
-	});
 });

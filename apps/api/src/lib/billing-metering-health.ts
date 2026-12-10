@@ -8,7 +8,7 @@ import {
 } from "@tedix/db/queries/ops-alert-state";
 import { sendOpsAlert } from "./ops-alert-egress";
 
-export const BILLING_METERING_MAX_LAG_MS = 30 * 60 * 1000;
+const BILLING_METERING_MAX_LAG_MS = 30 * 60 * 1000;
 
 export interface BillingMeteringFreshnessSnapshot {
 	/** Newest reservation of the last 30 days; null when there is none. */

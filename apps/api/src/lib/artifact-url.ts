@@ -27,9 +27,9 @@ import { deriveHkdfHmacKey, hmacSha256 } from "@tedix/worker-kit/crypto";
 const ARTIFACT_RELEASE_URL_KEY_INFO = "tedix-artifact-release-url:v2";
 
 /** Default share-link lifetime (1 hour). */
-export const ARTIFACT_SHARE_DEFAULT_TTL_SECONDS = 3600;
+const ARTIFACT_SHARE_DEFAULT_TTL_SECONDS = 3600;
 /** Hard ceiling on a share-link lifetime (7 days) — a governed link is never indefinite. */
-export const ARTIFACT_SHARE_MAX_TTL_SECONDS = 7 * 24 * 3600;
+const ARTIFACT_SHARE_MAX_TTL_SECONDS = 7 * 24 * 3600;
 
 async function releaseHmac(secret: string, msg: string): Promise<string> {
 	const key = await deriveHkdfHmacKey(secret, ARTIFACT_RELEASE_URL_KEY_INFO);
@@ -37,7 +37,7 @@ async function releaseHmac(secret: string, msg: string): Promise<string> {
 }
 
 /** Clamp a requested TTL into `[1s, ARTIFACT_SHARE_MAX_TTL_SECONDS]`. */
-export function clampArtifactTtlSeconds(ttlSeconds?: number): number {
+function clampArtifactTtlSeconds(ttlSeconds?: number): number {
 	if (!ttlSeconds || !Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
 		return ARTIFACT_SHARE_DEFAULT_TTL_SECONDS;
 	}

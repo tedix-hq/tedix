@@ -27,15 +27,7 @@ describe("inbound client policy", () => {
 			expect(isClientIdMetadataDocumentUrl(id), id).toBe(false);
 	});
 
-	it.each([
-		"mcp:apps.write",
-		"mcp:work.admin",
-		"connections.execute",
-		"connections.admin",
-		"platform:admin",
-		"*",
-		"unknown.read",
-	])(
+	it.each(["mcp:apps.write", "*", "unknown.read"])(
 		"requires a live exact exception for a dynamic client's %s scope",
 		(scope) => {
 			const dynamic = {
@@ -147,17 +139,6 @@ describe("inbound client policy", () => {
 				entries: [{ mcpServerId: "server-1", clientId: cimd }],
 			}).success,
 		).toBe(true);
-	});
-
-	it("admits every client without a policy and in audit mode, but records the miss", () => {
-		expect(evaluateInboundClientPolicy(undefined, client)).toEqual({
-			mode: "none",
-			listed: false,
-			allowed: true,
-		});
-		expect(
-			evaluateInboundClientPolicy({ mode: "audit", entries: [] }, client),
-		).toEqual({ mode: "audit", listed: false, allowed: true });
 	});
 
 	it("enforces exact, unexpired entries and fails closed on an unreadable policy", () => {

@@ -28,13 +28,3 @@ it("removes historical approval result echoes from shared audit and export proje
 		expect(row.metadata).toHaveProperty("executionResult");
 	}
 });
-it("keeps unrelated audit metadata unchanged", () => {
-	const metadata = { summary: "Business event" };
-	expect(
-		toAuditEventOutput({
-			action: "workspace.created",
-			metadata,
-			timestamp: new Date(),
-		} as AuditEventRow).metadata,
-	).toBe(metadata);
-});

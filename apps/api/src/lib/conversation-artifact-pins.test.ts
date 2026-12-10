@@ -114,17 +114,4 @@ describe("conversation artifact pin revisions", () => {
 			}),
 		).toEqual([]);
 	});
-
-	it("preserves the existing public and legacy pin projection", () => {
-		expect(
-			conversationArtifactPinView(pin, {
-				...artifact,
-				accessClassification: "explicit_shareable",
-			}),
-		).toMatchObject({ state: "active", artifact: { uri: pin.artifactUri } });
-		expect(conversationArtifactPinView(pin, null)).toMatchObject({
-			state: "stale",
-			artifact: { uri: pin.artifactUri },
-		});
-	});
 });

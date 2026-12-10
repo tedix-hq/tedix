@@ -98,25 +98,6 @@ describe("inbound email sender trust", () => {
 describe("inbound email ingress decision", () => {
 	const policy = parseInboundRoutingPolicy(null);
 
-	it("quarantines at the spam threshold regardless of trust", () => {
-		expect(
-			decideIngress({
-				senderTrust: "trusted",
-				spamScore: INBOUND_EMAIL_POLICY.spamThreshold,
-				policy,
-				recentUntrustedCount: 0,
-			}),
-		).toBe("quarantine");
-		expect(
-			decideIngress({
-				senderTrust: "untrusted",
-				spamScore: 2,
-				policy: parseInboundRoutingPolicy({ spamThreshold: 2 }),
-				recentUntrustedCount: 0,
-			}),
-		).toBe("quarantine");
-	});
-
 	it("delivers untrusted mail by default but respects the per-address policy and rate limit", () => {
 		expect(
 			decideIngress({

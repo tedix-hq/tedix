@@ -112,7 +112,7 @@ type McpSubscriptionPublishInput = {
 	params?: Record<string, unknown>;
 };
 
-export async function publishMcpSubscriptionEvent(
+async function publishMcpSubscriptionEvent(
 	env: CloudflareEnv,
 	input: McpSubscriptionPublishInput,
 ): Promise<void> {
@@ -148,15 +148,6 @@ export async function publishMcpSubscriptionEvent(
 			exception: safeExceptionTopology(error),
 		});
 	}
-}
-
-export function publishMcpSubscriptionEventSoon(
-	waitUntil: ((promise: Promise<unknown>) => void) | undefined,
-	env: CloudflareEnv,
-	input: McpSubscriptionPublishInput,
-): void {
-	const promise = publishMcpSubscriptionEvent(env, input);
-	if (waitUntil) waitUntil(promise);
 }
 
 export type McpListChangedMethod =
@@ -322,7 +313,7 @@ export async function publishMcpListChangedEvents(
 
 /**
  * Fire-and-forget variant of publishMcpListChangedEvents for request-path
- * mutation seams (mirrors publishMcpSubscriptionEventSoon).
+ * mutation seams.
  */
 export function publishMcpListChangedEventsSoon(
 	waitUntil: ((promise: Promise<unknown>) => void) | undefined,

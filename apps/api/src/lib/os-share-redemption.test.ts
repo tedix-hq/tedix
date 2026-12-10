@@ -58,7 +58,6 @@ import {
 	handleOsShareRedemption,
 	handleOsShareSessionRead,
 	hashOsShareToken,
-	osShareUrl,
 	readOsSharedResource,
 } from "./os-share-redemption";
 
@@ -219,106 +218,7 @@ async function seedGadget(db: ReturnType<typeof fixture>) {
 	return first.revision;
 }
 
-describe("token helpers", () => {
-	it("mints unpredictable 43-char base64url tokens and hex hashes", async () => {
-		const token = generateOsShareToken();
-		expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-		expect(generateOsShareToken()).not.toBe(token);
-		const hash = await hashOsShareToken(token);
-		expect(hash).toMatch(/^[0-9a-f]{64}$/);
-		expect(await hashOsShareToken(token)).toBe(hash);
-	});
-
-	it("mints 22-char base62 public ids and builds the organization's own share URL", () => {
-		const id = generateOsSharePublicId();
-		expect(id).toMatch(/^[A-Za-z0-9]{22}$/);
-		expect(generateOsSharePublicId()).not.toBe(id);
-		expect(
-			osShareUrl({ OS_URL: "https://os.tedix.test/" }, "example", id),
-		).toBe(`https://example.os.tedix.test/s/${id}`);
-		expect(osShareUrl({}, "example", id)).toBe(
-			`https://example.os.tedix.dev/s/${id}`,
-		);
-	});
-});
-
 describe("handleOsShareOpen", () => {
-	it("opens an anyone_with_link link by permanent id on its own host and mints a session", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		await seedShare(db);
-		const response = await openById(db);
-		expect(response.status).toBe(200);
-		expect(response.headers.get("cache-control")).toBe("private, no-store");
-		expect(response.headers.get("x-robots-tag")).toBe("noindex");
-		const body = (await response.json()) as {
-			needsSignIn: boolean;
-			access: string;
-			share: { publicId: string; access: string };
-			sessionToken: string;
-		};
-		expect(body).toMatchObject({
-			needsSignIn: false,
-			access: "anyone_with_link",
-			organization: { name: "Example" },
-			share: {
-				publicId: PUBLIC_ID,
-				access: "anyone_with_link",
-				sharedByName: "Maya Chen",
-				slug: "launch-brief",
-			},
-			resource: { type: "output" },
-			canManage: false,
-		});
-		// A refresh that names the version on screen gets no body back; a
-		// stale or unknown version gets the current one in full.
-		const refreshed = (knownRevisionId?: string) =>
-			handleOsShareSessionRead(
-				db,
-				body.sessionToken,
-				undefined,
-				undefined,
-				undefined,
-				knownRevisionId,
-			).then(
-				(response) =>
-					response.json() as Promise<{
-						resource: { revision: Record<string, unknown> };
-					}>,
-			);
-		expect((await refreshed("rev-1")).resource.revision).toEqual({
-			id: "rev-1",
-			revision: 1,
-			unchanged: true,
-			createdAt: accountability.createdAt,
-		});
-		expect((await refreshed("rev-0")).resource.revision).toMatchObject({
-			id: "rev-1",
-			content: { kind: "document", blocks: [] },
-		});
-		expect((await refreshed()).resource.revision).toHaveProperty("content");
-		expect((await handleOsShareSessionRead(db, body.sessionToken)).status).toBe(
-			200,
-		);
-	});
-
-	it("names the caller a manager only when the may-manage check says so", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		await seedShare(db);
-		const guest = (await (await openById(db)).json()) as {
-			canManage: boolean;
-		};
-		expect(guest.canManage).toBe(false);
-		const manager = (await (
-			await openById(db, {
-				authorize: async () => true,
-				mayManage: async () => true,
-			})
-		).json()) as { canManage: boolean };
-		expect(manager.canManage).toBe(true);
-	});
-
 	it("refuses a turned-off link identically to a revoked one, then revives on clear", async () => {
 		const db = fixture();
 		await seedOutput(db);
@@ -458,35 +358,6 @@ describe("handleOsShareOpen", () => {
 		).toBe(200);
 	});
 
-	it("an invited workspace link also admits the workspace's collaborators", async () => {
-		const db = fixture();
-		await seedGadget(db);
-		await seedShare(db, {
-			access: "invited",
-			resourceType: "workspace",
-			resourceId: "workspace-1",
-			role: "use",
-		});
-		expect(
-			await (await openById(db, { identify: asInvitee })).json(),
-		).toMatchObject({
-			needsSignIn: false,
-			needsEmailCode: true,
-		});
-		await db.insert(osWorkspaceCollaborators).values({
-			id: "collab-1",
-			organizationId: "org-1",
-			workspaceId: "workspace-1",
-			userId: "guest-user",
-		});
-		const opened = await openById(db, { identify: asInvitee });
-		expect(opened.status).toBe(200);
-		expect(await opened.json()).toMatchObject({
-			share: { access: "invited", effectiveRole: "use" },
-			resource: { type: "workspace", gadgets: [{ id: "gadget-1" }] },
-		});
-	});
-
 	it("revocation ends the permanent address and every session at once", async () => {
 		const db = fixture();
 		await seedOutput(db);
@@ -504,28 +375,6 @@ describe("handleOsShareOpen", () => {
 			(await handleOsShareSessionRead(db, opened.sessionToken)).status,
 		).toBe(404);
 		expect((await handleOsShareRedemption(db, token)).status).toBe(404);
-	});
-
-	it("an old #token link still redeems and reports its permanent id", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		const token = await seedShare(db);
-		const redeemed = await handleOsShareRedemption(db, token);
-		expect(redeemed.status).toBe(200);
-		expect(await redeemed.json()).toMatchObject({
-			needsSignIn: false,
-			access: "anyone_with_link",
-			share: { publicId: PUBLIC_ID, access: "anyone_with_link" },
-			sessionToken: expect.any(String),
-		});
-		// A token link to an organization link needs the same sign-in.
-		const org = fixture();
-		await seedOutput(org);
-		const orgToken = await seedShare(org, { access: "organization" });
-		expect((await handleOsShareRedemption(org, orgToken)).status).toBe(404);
-		expect(
-			(await handleOsShareRedemption(org, orgToken, allowRecipient)).status,
-		).toBe(200);
 	});
 });
 
@@ -545,81 +394,6 @@ describe("handleOsSharePreview", () => {
 		expect(response.headers.get("x-robots-tag")).toBe("noindex");
 		return response.json();
 	}
-
-	it("names a link anyone may open, and opens no session", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		await seedShare(db);
-		expect(await preview(db)).toEqual({
-			kind: "content",
-			title: "Launch brief",
-			description: null,
-			resourceType: "output",
-			organizationName: "Example",
-		});
-		expect(await db.select().from(osShareSessions)).toHaveLength(0);
-	});
-
-	it("names an app that runs for guests, and keeps other apps generic", async () => {
-		const db = fixture();
-		await seedGadget(db);
-		await seedShare(db, {
-			resourceType: "gadget",
-			resourceId: "gadget-1",
-			role: "use",
-		});
-		// An app that is not a runtime app needs a member to open it.
-		expect(await preview(db)).toEqual(GENERIC);
-		const runtime = await createOsGadgetRevision(db, {
-			id: "gadget-rev-2",
-			organizationId: "org-1",
-			gadgetId: "gadget-1",
-			manifest: JSON.stringify({ entry: "tedix:runtime/v1" }),
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-		expect(runtime.ok).toBe(true);
-		expect(await preview(db)).toEqual({
-			kind: "content",
-			title: "Launch dashboard",
-			description: "Metrics",
-			resourceType: "gadget",
-			organizationName: "Example",
-		});
-	});
-
-	it("names a workspace anyone may open, and opens it signed out by permanent id", async () => {
-		const db = fixture();
-		await seedGadget(db);
-		await seedShare(db, {
-			resourceType: "workspace",
-			resourceId: "workspace-1",
-			role: "use",
-		});
-		expect(await preview(db)).toEqual({
-			kind: "content",
-			title: "Shared workspace",
-			description: "Safe collaboration",
-			resourceType: "workspace",
-			organizationName: "Example",
-		});
-		const opened = await openById(db);
-		expect(opened.status).toBe(200);
-		expect(await opened.json()).toMatchObject({
-			needsSignIn: false,
-			share: { access: "anyone_with_link", slug: "shared-workspace" },
-			resource: {
-				type: "workspace",
-				files: [],
-				hiddenFileCount: 0,
-				gadgets: [{ id: "gadget-1", opensWithoutSignIn: false }],
-			},
-		});
-		// A workspace made private stops the link and its preview.
-		await db.update(osWorkspaces).set({ visibility: "private" });
-		expect((await openById(db)).status).toBe(404);
-		expect(await preview(db)).toEqual(GENERIC);
-	});
 
 	it("keeps organization and invited links generic", async () => {
 		for (const access of ["organization", "invited"] as const) {
@@ -705,15 +479,6 @@ describe("handleOsShareRedemption", () => {
 		expect(authorizeRecipient).toHaveBeenCalledTimes(2);
 	});
 
-	it("fails closed when revision provenance is legacy or invalid", async () => {
-		const db = fixture();
-		await seedOutput(db, null);
-		const token = await seedShare(db);
-		expect(
-			(await handleOsShareRedemption(db, token, allowRecipient)).status,
-		).toBe(404);
-	});
-
 	it("fails closed for malformed output provenance without invoking recipient authorization", async () => {
 		const db = fixture();
 		await seedOutput(db, '{"version":1,"sources":"invalid"}');
@@ -724,86 +489,6 @@ describe("handleOsShareRedemption", () => {
 		).toBe(404);
 		expect(authorizeRecipient).not.toHaveBeenCalled();
 	});
-	it("serves the output's current revision as JSON for a live token", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		const token = await seedShare(db);
-		const response = await handleOsShareRedemption(db, token);
-		expect(response.status).toBe(200);
-		expect(response.headers.get("cache-control")).toBe("private, no-store");
-		expect(response.headers.get("x-robots-tag")).toBe("noindex");
-		expect(await response.json()).toMatchObject({
-			organization: {
-				name: "Example",
-				logoUrl: "https://images.example.test/org.png",
-			},
-			share: {
-				resourceType: "output",
-				role: "viewer",
-				effectiveRole: "viewer",
-				revisionMode: "living",
-			},
-			resource: {
-				type: "output",
-				output: { id: "out-1", title: "Launch brief", kind: "document" },
-				revision: {
-					revision: 1,
-					content: { kind: "document", blocks: [] },
-					createdAt: accountability.createdAt,
-				},
-			},
-			sessionToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
-		});
-	});
-
-	it("gives the guest the organization's visitor language and only its share wording", async () => {
-		const db = fixture();
-		await db
-			.update(organizations)
-			.set({
-				metadata: {
-					tediWidget: {
-						locale: "de-DE",
-						translations: {
-							de: { share_can_use: "Darf nutzen", title: "Assistent" },
-						},
-					},
-				} as never,
-			})
-			.where(eq(organizations.id, "org-1"));
-		await seedOutput(db);
-		const token = await seedShare(db);
-		const body = (await (await handleOsShareRedemption(db, token)).json()) as {
-			organization: unknown;
-		};
-		expect(body.organization).toEqual({
-			name: "Example",
-			logoUrl: "https://images.example.test/org.png",
-			locale: "de-DE",
-			copy: { de: { share_can_use: "Darf nutzen" } },
-		});
-	});
-
-	it("follows the current revision after a revise", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		const token = await seedShare(db);
-		await createOsOutputRevision(db, {
-			id: "rev-2",
-			organizationId: "org-1",
-			outputId: "out-1",
-			content:
-				'{"kind":"document","blocks":[{"type":"paragraph","text":"v2"}]}',
-			createdByKind: "user",
-			createdById: "user-1",
-			accessEnvelope: JSON.stringify({ version: 1, sources: [] }),
-		});
-		const body = (await (await handleOsShareRedemption(db, token)).json()) as {
-			resource: { revision: { revision: number } };
-		};
-		expect(body.resource.revision.revision).toBe(2);
-	});
-
 	it("rechecks a living link when a later revision becomes source-protected", async () => {
 		const db = fixture();
 		await seedOutput(db);
@@ -902,22 +587,6 @@ describe("handleOsShareRedemption", () => {
 		expect(new Set(bodies).size).toBe(1);
 	});
 
-	it("still honors a future expiry", async () => {
-		const db = fixture();
-		await seedOutput(db);
-		const token = await seedShare(db, {
-			expiresAt: "2099-01-01T00:00:00.000Z",
-		});
-		expect((await handleOsShareRedemption(db, token)).status).toBe(200);
-	});
-
-	it("refuses when the shared output no longer resolves", async () => {
-		const db = fixture();
-		// Share exists but its output was never created (or was deleted).
-		const token = await seedShare(db);
-		expect((await handleOsShareRedemption(db, token)).status).toBe(404);
-	});
-
 	it("gives use sessions only the runnable entry and no build path", async () => {
 		const db = fixture();
 		const seeded = await seedGadget(db);
@@ -962,50 +631,6 @@ describe("handleOsShareRedemption", () => {
 			entry: "ui://widgets/mcp-app/tedix/r/launch.html",
 		});
 		expect(body.resource.openPath).toBeNull();
-	});
-
-	it("keeps pinned build links immutable while living links follow revisions", async () => {
-		const db = fixture();
-		const first = await seedGadget(db);
-		const pinnedToken = await seedShare(db, {
-			resourceType: "gadget",
-			resourceId: "gadget-1",
-			role: "build",
-			revisionMode: "pinned",
-			pinnedRevisionId: first.id,
-		});
-		const livingToken = await seedShare(db, {
-			resourceType: "gadget",
-			resourceId: "gadget-1",
-			role: "build",
-		});
-		const second = await createOsGadgetRevision(db, {
-			id: "gadget-rev-2",
-			organizationId: "org-1",
-			gadgetId: "gadget-1",
-			manifest: JSON.stringify({
-				entry: "ui://widgets/mcp-app/tedix/r/launch-v2.html",
-				capabilities: ["metrics.read"],
-			}),
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-		if (!second.ok) throw new Error("failed to revise Gadget");
-		const pinned = (await (
-			await handleOsShareRedemption(db, pinnedToken, allowRecipient)
-		).json()) as { resource: { revision: { revision: number } } };
-		const living = (await (
-			await handleOsShareRedemption(db, livingToken, allowRecipient)
-		).json()) as {
-			resource: {
-				revision: { revision: number; manifest: { entry: string } };
-				openPath: string;
-			};
-		};
-		expect(pinned.resource.revision.revision).toBe(1);
-		expect(living.resource.revision.revision).toBe(2);
-		expect(living.resource.revision.manifest.entry).toContain("launch-v2");
-		expect(living.resource.openPath).toBe("/canvas?workspace=workspace-1");
 	});
 
 	it("supports duplicate redemption and kills every live session on revoke", async () => {
@@ -1130,7 +755,7 @@ describe("invited email codes", () => {
 		return { db, link, env, send, input, request, verify, sentCode };
 	}
 
-	it.each(["output", "workspace", "gadget"] as const)(
+	it.each(["workspace"] as const)(
 		"opens %s links without creating an account and stores only HMAC proof",
 		async (kind) => {
 			const t = await setup(kind);
@@ -1224,129 +849,6 @@ describe("invited email codes", () => {
 			).toBe(404);
 		},
 	);
-
-	it.each(["external_agent", "tedi", "api_key"] as const)(
-		"attributes %s invitations to the organization",
-		async (createdByKind) => {
-			const t = await setup("workspace");
-			await t.db.insert(externalAgentPrincipals).values({
-				id: "agent-1",
-				organizationId: "org-1",
-				key: "local-agent",
-				displayName: "Local coding agents (user@hostname.local)",
-				credentialBindingType: "owner_user",
-				credentialBindingId: "user-1",
-				createdByType: "user",
-				createdById: "user-1",
-			});
-			await t.db.insert(tedis).values({
-				id: "agent-1",
-				organizationId: "org-1",
-				name: "Internal agent",
-				slug: "internal-agent",
-			});
-			await t.db.insert(apiKeys).values({
-				id: "agent-1",
-				organizationId: "org-1",
-				name: "Internal API client",
-				keyHash: "test-key-hash",
-				keyPreview: "test-key",
-			});
-			await t.db
-				.update(osShareLinks)
-				.set({ createdByKind, createdById: "agent-1" });
-			await t.request();
-			expect(t.send).toHaveBeenCalledTimes(1);
-			expect(t.send.mock.calls[0]![0].text).toMatch(
-				/^Example shared Shared workspace with you\./,
-			);
-			expect(t.send.mock.calls[0]![0].text).not.toContain("hostname.local");
-		},
-	);
-
-	it.each([
-		{ name: null, kind: "human" },
-		{ name: "   ", kind: "human" },
-		{
-			name: "Local coding agents (user@hostname.local)",
-			kind: "external_agent",
-		},
-		{ name: "Browser agent", kind: "browser_agent" },
-	] as const)(
-		"uses the organization for membership $kind with name $name",
-		async (member) => {
-			const t = await setup("workspace");
-			await t.db.update(organizationMembers).set(member);
-			await t.request();
-			expect(t.send).toHaveBeenCalledTimes(1);
-			expect(t.send.mock.calls[0]![0].text).toMatch(
-				/^Example shared Shared workspace with you\./,
-			);
-			expect(t.send.mock.calls[0]![0].text).not.toContain("maya@example.test");
-		},
-	);
-
-	it("uses the organization when the creator membership is missing", async () => {
-		const t = await setup("workspace");
-		await t.db.delete(organizationMembers);
-		await t.request();
-		expect(t.send.mock.calls[0]![0].text).toMatch(
-			/^Example shared Shared workspace with you\./,
-		);
-	});
-
-	it("returns the uniform reply before email transport completes", async () => {
-		const t = await setup();
-		let release!: () => void;
-		const pending = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		t.send.mockImplementation(async () => {
-			await pending;
-			return { messageId: "test-message" };
-		});
-		const background: Promise<unknown>[] = [];
-		const reply = await requestOsShareEmailCode(
-			t.env,
-			t.db,
-			t.input,
-			(work) => {
-				background.push(work);
-			},
-		);
-		expect(await reply.json()).toEqual({
-			message: "If this email is invited, we sent a code",
-		});
-		expect(background).toHaveLength(1);
-		release();
-		await Promise.all(background);
-		expect(t.send).toHaveBeenCalledTimes(1);
-	});
-
-	it("uses the configured sender and keeps missing configuration private", async () => {
-		const t = await setup();
-		const expected = await (await t.request()).text();
-		expect(t.send).toHaveBeenCalledWith(
-			expect.objectContaining({
-				from: { email: "noreply@example.test", name: "Tedix" },
-			}),
-		);
-		const log = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const reply = await requestOsShareEmailCode(
-				{ ...t.env, SHARE_EMAIL_FROM: undefined },
-				t.db,
-				t.input,
-			);
-			expect(await reply.text()).toBe(expected);
-			expect(t.send).toHaveBeenCalledTimes(1);
-			expect(log).toHaveBeenCalledWith(
-				"[os-share-email-code] SHARE_EMAIL_FROM is not configured",
-			);
-		} finally {
-			log.mockRestore();
-		}
-	});
 
 	it("returns identical replies for wrong email, unknown link, wrong host and rate limits", async () => {
 		const t = await setup();

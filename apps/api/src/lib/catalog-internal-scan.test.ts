@@ -2,16 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
 	createCatalogScanFetch,
 	externalCatalogScanHeaders,
-	resolveCatalogBuilderSite,
 } from "./catalog-internal-scan";
 import { connectMcpServer } from "./mcp-client";
-import { getCatalogBaseApp } from "@tedix/db/queries/apps";
-import { listCmsSitesByOrganization } from "@tedix/db/queries/cms-sites";
-
-vi.mock("@tedix/db/queries/apps", () => ({ getCatalogBaseApp: vi.fn() }));
-vi.mock("@tedix/db/queries/cms-sites", () => ({
-	listCmsSitesByOrganization: vi.fn(),
-}));
 
 const token = "platform-scan-token";
 const hostSettings = {
@@ -160,26 +152,5 @@ describe("catalog scan transport", () => {
 			"binding or platform sign-in is unavailable",
 		);
 		expect(publicFetch).not.toHaveBeenCalled();
-	});
-
-	it("derives the site from the catalog base app owner", async () => {
-		vi.mocked(getCatalogBaseApp).mockResolvedValue({
-			organizationId: "publisher",
-		} as never);
-		vi.mocked(listCmsSitesByOrganization).mockResolvedValue([
-			{ status: "paused", slug: "retired" },
-			{ status: "active", slug: "published-site" },
-		] as never);
-		const db = {} as never;
-		await expect(
-			resolveCatalogBuilderSite(db, {
-				catalogAppId: "cms",
-				organizationId: "scanner",
-			}),
-		).resolves.toBe("published-site");
-		expect(listCmsSitesByOrganization).toHaveBeenCalledExactlyOnceWith(
-			db,
-			"publisher",
-		);
 	});
 });

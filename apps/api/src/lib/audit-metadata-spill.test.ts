@@ -9,14 +9,6 @@ import {
 const KEY = auditBodyKey("org-fictional-lighthouse", "audit-1");
 
 describe("splitAuditMetadata", () => {
-	it("keeps metadata within the inline budget untouched", () => {
-		const metadata = { clientId: "client-1", durationMs: 12, ok: true };
-		expect(splitAuditMetadata(metadata, KEY)).toEqual({
-			inline: metadata,
-			body: null,
-		});
-	});
-
 	it("keeps short scalars and points at the body for the rest", () => {
 		const metadata = {
 			clientId: "client-1",

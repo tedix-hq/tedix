@@ -262,7 +262,7 @@ function redactClientIdForDisplay(value: string): string {
 }
 
 /** Map one audit_events row into the contract `ActivityItem` shape. */
-export function mapAuditActivityRow(row: AuditActivityRow): ActivityItem {
+function mapAuditActivityRow(row: AuditActivityRow): ActivityItem {
 	const actor = unresolvedPrincipal(row.actorId, row.actorType);
 	const subject = row.subjectUserId
 		? unresolvedPrincipal(row.subjectUserId, "user")

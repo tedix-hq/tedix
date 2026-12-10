@@ -23,7 +23,7 @@
 import { scopedCoreQueryDb } from "@tedix/db/core-store/scope";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
 
-export const CLEF_TIMEOUT_MS = 2_500;
+const CLEF_TIMEOUT_MS = 2_500;
 
 export type ClefModelId = "@cf/cloudflare/clef-flash" | "@cf/cloudflare/clef";
 

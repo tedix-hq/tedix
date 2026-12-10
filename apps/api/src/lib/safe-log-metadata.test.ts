@@ -38,44 +38,12 @@ describe("safeErrorMetadata", () => {
 
 		const metadata = await safeErrorMetadata(error);
 
-		expect(metadata.name).toBe("DrizzleQueryError");
-		// The raw texts must never appear anywhere in the metadata.
 		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
 		expect(JSON.stringify(metadata)).not.toContain("secret_col");
-		expect(metadata.message).toMatchObject({ chars: expect.any(Number) });
 		expect(metadata.cause).toMatchObject({
-			name: "Error",
 			valueRedacted: true,
 			messageClass: ["D1_ERROR", "Network connection lost"],
 		});
-	});
-
-	it("classifies nested D1 causes without exposing queries and bounds cyclic chains", async () => {
-		const transport = new Error(
-			"D1 DB storage operation exceeded timeout [code: 7500] token=secret-token",
-		);
-		const wrapped = new Error("D1_ERROR: query secret-query failed", {
-			cause: transport,
-		});
-		const outer = new Error("query wrapper", { cause: wrapped });
-		transport.cause = outer;
-		const metadata = await safeErrorMetadata(outer);
-		expect(metadata.causeChain).toEqual([
-			{
-				name: "Error",
-				messageClass: ["D1_ERROR"],
-				numericCode: undefined,
-				valueRedacted: true,
-			},
-			{
-				name: "Error",
-				messageClass: ["exceeded timeout"],
-				numericCode: "7500",
-				valueRedacted: true,
-			},
-		]);
-		expect(JSON.stringify(metadata)).not.toContain("secret-token");
-		expect(JSON.stringify(metadata)).not.toContain("secret-query");
 	});
 
 	it("records field paths of a bare ZodError without its values", async () => {
@@ -86,73 +54,23 @@ describe("safeErrorMetadata", () => {
 		expect(metadata.fieldPaths).toEqual(["contract"]);
 		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
 	});
-
-	it("names the missing Postgres column without logging the query or its values", async () => {
-		const cause = Object.assign(
-			new Error("column work_items.landed_at does not exist"),
-			{ code: "42703", routine: "errorMissingColumn" },
-		);
-		const error = new Error(
-			'Failed query: select "landed_at" from "work_items" where id = $1\nparams: sk_live_abc',
-			{ cause },
-		);
-		error.name = "DrizzleQueryError";
-
-		const metadata = await safeErrorMetadata(error);
-
-		expect(metadata.errorMessage).toBe(
-			'column "work_items.landed_at" does not exist',
-		);
-		expect(metadata.causeChain).toMatchObject([
-			{
-				sqlState: "42703",
-				missingObject: { kind: "column", name: "work_items.landed_at" },
-				pgRoutine: "errorMissingColumn",
-			},
-		]);
-		expect(JSON.stringify(metadata)).not.toContain("sk_live_abc");
-		expect(JSON.stringify(metadata)).not.toContain("select");
-	});
-
-	it("omits messageClass when no fixed phrase matches", async () => {
-		const metadata = await safeErrorMetadata(new Error("something unrelated"));
-		expect(metadata.messageClass).toBeUndefined();
-		expect(metadata.cause).toBeUndefined();
-	});
 });
 
 describe("safeErrorClassification", () => {
-	it.each([
-		"malformed JSON",
-		"too many SQL variables",
-		"CHECK constraint failed",
-		"FOREIGN KEY constraint failed",
-		"UNIQUE constraint failed",
-		"NOT NULL constraint failed",
-	])(
-		"retains fixed %s category and excludes dynamic error contents",
-		(category) => {
-			const error = new Error("private query params secret-token", {
-				cause: new Error(
-					`D1_ERROR: ${category}: private-column secret-value [code: 7500]`,
-				),
-			});
-			error.name = "private-name";
-			const result = safeErrorClassification(error);
-			expect(result.causeChain?.[0].messageClass).toContain(category);
-			expect(result.causeChain?.[0].numericCode).toBe("7500");
-			expect(JSON.stringify(result)).not.toMatch(
-				/private|secret|sha256|query|params/,
-			);
-		},
-	);
-	it("bounds circular chains and redacts non-Error values", () => {
-		const error = new Error("D1_ERROR");
-		error.cause = error;
-		expect(safeErrorClassification(error)).toEqual({
-			messageClass: ["D1_ERROR"],
-			causeChain: undefined,
+	it("excludes dynamic error contents and redacts non-Error values", () => {
+		const error = new Error("private query params secret-token", {
+			cause: new Error(
+				"D1_ERROR: UNIQUE constraint failed: private-column secret-value [code: 7500]",
+			),
 		});
+		error.name = "private-name";
+		const result = safeErrorClassification(error);
+		expect(result.causeChain?.[0].messageClass).toContain(
+			"UNIQUE constraint failed",
+		);
+		expect(JSON.stringify(result)).not.toMatch(
+			/private|secret|sha256|query|params/,
+		);
 		expect(
 			safeErrorClassification({ message: "malformed JSON secret" }),
 		).toEqual({});

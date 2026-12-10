@@ -41,7 +41,7 @@ import {
 	type CloudflareDailyCost,
 } from "@tedix/db/queries/billing/cloudflare-costs";
 
-export function cloudflareCostHealthConditions(
+function cloudflareCostHealthConditions(
 	rows: CloudflareDailyCost[],
 	day: string,
 ): HealthCondition[] {
@@ -82,7 +82,7 @@ export interface ReconcileResult {
  * merely because an independently-owned condition was absent from its detector
  * set. Cloudflare credential drift clears only after a complete provider probe.
  */
-export function filterHealthDigestOwnedAlertStates(
+function filterHealthDigestOwnedAlertStates(
 	states: OpsAlertStateRow[],
 ): OpsAlertStateRow[] {
 	return states.filter(
@@ -96,7 +96,7 @@ export function filterHealthDigestOwnedAlertStates(
  * open conditions are suppressed (state refreshed, no page); open conditions no
  * longer firing resolve.
  */
-export function reconcileHealthConditions(
+function reconcileHealthConditions(
 	conditions: HealthCondition[],
 	openStates: OpsAlertStateRow[],
 	nowIso: string,
@@ -177,7 +177,7 @@ export interface HealthDigest {
  * non-weekly run with no NEW/ESCALATED/RESOLVED transitions (fire-only). On a
  * weekly run it always returns a message (the dead-man's-switch heartbeat).
  */
-export function buildHealthDigest(
+function buildHealthDigest(
 	result: ReconcileResult,
 	opts: {
 		isWeeklyHeartbeat: boolean;
@@ -285,7 +285,7 @@ function stalenessBucketRank(hoursStale: number): number {
 	return rank;
 }
 
-export function billingSettlementHealthConditions(
+function billingSettlementHealthConditions(
 	health: {
 		unsettledReservedSuccessCount: number;
 		oldestUnsettledAt: string | null;
@@ -326,7 +326,7 @@ function usd(micros: number): string {
 }
 
 /** Provider-day totals of the latest reconciliation, one line each. */
-export function formatGatewayReconciliation(
+function formatGatewayReconciliation(
 	rows: BillingGatewayReconciliationRow[],
 ): string | null {
 	const totals = rows.filter((row) => row.model === "");
@@ -355,7 +355,7 @@ function driftBucketRank(differenceMicros: number): number {
  * A reconciliation older than two closed days is itself a condition, so
  * a stopped job cannot silently resolve an open drift.
  */
-export function gatewayReconciliationHealthConditions(
+function gatewayReconciliationHealthConditions(
 	rows: BillingGatewayReconciliationRow[],
 	nowMs: number,
 ): HealthCondition[] {
@@ -417,7 +417,7 @@ function finiteOutputNumber(
  * after two missed cadences; a seven-day stale inventory pages only after it
  * crosses a material fleet-relative floor, then deduplicates in ops_alert_state.
  */
-export function mcpScanOperationalConditions(
+function mcpScanOperationalConditions(
 	backlog: McpScanBacklog,
 	latest: McpScanRun | null,
 	nowMs: number,
@@ -485,7 +485,7 @@ export function mcpScanOperationalConditions(
  * evidence failures rather than NaN comparisons that silently resolve alerts.
  * Reuse the digest's six-hour darkness floor and coarse escalation ladder.
  */
-export function graphProjectionConsumerHealthConditions(
+function graphProjectionConsumerHealthConditions(
 	rows: Awaited<ReturnType<typeof listGraphProjectionConsumerHealth>>,
 	nowMs: number,
 ): HealthCondition[] {
@@ -528,7 +528,7 @@ export function graphProjectionConsumerHealthConditions(
 }
 
 /** Collect every currently-firing health condition. */
-export async function collectHealthConditions(
+async function collectHealthConditions(
 	db: DbClient,
 	nowMs: number,
 	options: {
@@ -786,7 +786,7 @@ export async function collectHealthConditions(
 const PRICING_CONDITION_KEY = "provider-pricing-incomplete";
 
 /** Bounded diagnostic text, never raw metadata or high-cardinality alert keys. */
-export function providerPricingHealthConditions(
+function providerPricingHealthConditions(
 	health: Awaited<ReturnType<typeof getRecentProviderPricingHealth>>,
 ): HealthCondition[] {
 	if (health.affectedRows === 0) return [];
@@ -833,7 +833,7 @@ const ATTRIBUTION_CONDITION_KEYS = [
 	"expired-reservation-observed-unsettled",
 ] as const;
 
-export function providerAttributionHealthConditions(
+function providerAttributionHealthConditions(
 	health: Awaited<ReturnType<typeof getRecentProviderAttributionHealth>>,
 ): HealthCondition[] {
 	const conditions: HealthCondition[] = [];

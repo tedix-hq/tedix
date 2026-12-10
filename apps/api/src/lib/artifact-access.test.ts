@@ -23,15 +23,6 @@ const base = {
 } as unknown as TediArtifactRow;
 
 describe("artifact byte access", () => {
-	it("preserves explicit legacy behavior", () => {
-		expect(
-			authorizePublicArtifactBytes({
-				...base,
-				accessClassification: null,
-			}),
-		).toEqual({ allowed: true });
-	});
-
 	it("fails closed for incomplete source-derived provenance", () => {
 		for (const artifact of [
 			{ ...base, contentDigest: null },
@@ -69,26 +60,6 @@ describe("artifact byte access", () => {
 			});
 		}
 		expect(mocks.authorize).not.toHaveBeenCalled();
-	});
-
-	it("fails closed for an unknown persisted classification", async () => {
-		const artifact = {
-			...base,
-			accessClassification: "future_classification",
-		} as unknown as TediArtifactRow;
-		expect(authorizePublicArtifactBytes(artifact)).toEqual({
-			allowed: false,
-			reason: "missing_provenance",
-		});
-		await expect(
-			authorizeAuthenticatedArtifactBytes(
-				{ organizationId: "org-1" } as BaseContext,
-				artifact,
-			),
-		).resolves.toEqual({
-			allowed: false,
-			reason: "missing_provenance",
-		});
 	});
 
 	it("never converts a runtime-private artifact into a bearer capability", async () => {

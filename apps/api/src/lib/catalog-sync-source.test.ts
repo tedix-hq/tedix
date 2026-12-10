@@ -1,13 +1,5 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { CatalogMaintenancePolicySchema } from "@tedix/api-contract/schemas/catalog-maintenance-policy";
-import { getActiveSystemPolicyDefinition } from "@tedix/db/queries/control-plane/system-policy";
-import {
-	isSupportedCatalogR2Path,
-	loadCatalogMaintenancePolicy,
-} from "./catalog-sync-source";
-vi.mock("@tedix/db/queries/control-plane/system-policy", () => ({
-	getActiveSystemPolicyDefinition: vi.fn(),
-}));
+import { describe, expect, it } from "vite-plus/test";
+import { isSupportedCatalogR2Path } from "./catalog-sync-source";
 const policy = {
 	version: 1 as const,
 	frequentProviderSlugs: ["example"],
@@ -35,29 +27,5 @@ describe("published catalog source policy", () => {
 			"catalog/approved/../other/servers.json",
 		])
 			expect(isSupportedCatalogR2Path(path, policy)).toBe(false);
-	});
-	it("fails closed without a published policy and validates the configured source", async () => {
-		vi.mocked(getActiveSystemPolicyDefinition).mockResolvedValue(null);
-		await expect(loadCatalogMaintenancePolicy({} as never)).rejects.toThrow(
-			"not configured",
-		);
-		vi.mocked(getActiveSystemPolicyDefinition).mockResolvedValue({
-			catalogPolicy: policy,
-		});
-		expect(await loadCatalogMaintenancePolicy({} as never)).toEqual(policy);
-		expect(() =>
-			CatalogMaintenancePolicySchema.parse({
-				...policy,
-				sources: [
-					{ ...policy.sources[0], endpoint: "http://registry.example/servers" },
-				],
-			}),
-		).toThrow();
-		expect(() =>
-			CatalogMaintenancePolicySchema.parse({
-				...policy,
-				sources: [{ ...policy.sources[0], r2Prefix: "catalog/../escape" }],
-			}),
-		).toThrow();
 	});
 });

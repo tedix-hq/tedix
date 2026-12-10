@@ -185,11 +185,6 @@ export type ServiceBindingFetcher = {
 	fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
 };
 
-export function serviceBindingFetchFn(fetcher: ServiceBindingFetcher) {
-	return (url: string, init?: RequestInit) =>
-		fetcher.fetch(new Request(url, init));
-}
-
 // =============================================================================
 // Shared MCP Utilities (used by health and eval workflows)
 // =============================================================================

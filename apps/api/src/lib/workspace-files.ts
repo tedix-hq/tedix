@@ -201,7 +201,7 @@ export function workspaceFileMimeMatches(mime: string, bytes: Uint8Array) {
 }
 
 /** The size PDF conversion is proven at elsewhere in this app. */
-export const WORKSPACE_FILE_PDF_MAX_BYTES = 2 * 1024 * 1024;
+const WORKSPACE_FILE_PDF_MAX_BYTES = 2 * 1024 * 1024;
 const PDF_CONVERSION_TIMEOUT_MS = 20_000;
 
 /** Turns PDF bytes into the converter's markdown; throws when it cannot. */
@@ -214,7 +214,7 @@ export type PdfToMarkdown = (
  * A converted PDF as lines of text with a "## Page N" line before each page.
  * Null when no page holds text, as with a scan: nothing here reads images.
  */
-export function pdfFileText(markdown: string, name: string): string | null {
+function pdfFileText(markdown: string, name: string): string | null {
 	const { body } = splitConvertedPdf(markdown, name);
 	const marks = [...body.matchAll(/^### Page (\d+)[ \t]*$/gm)];
 	const pages = marks.length

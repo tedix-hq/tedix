@@ -26,7 +26,7 @@ export interface StreamableArtifact {
 }
 
 /** Map an `r2://<bucket>/...` bucket name to its apps/api binding. */
-export function artifactBucketBinding(
+function artifactBucketBinding(
 	env: ArtifactR2Env,
 	bucketName: string,
 ): R2Bucket | undefined {

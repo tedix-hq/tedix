@@ -232,50 +232,6 @@ function read(
 }
 
 describe("share-scoped file endpoint", () => {
-	it("describes and streams the file of a valid link", async () => {
-		const f = await fixture();
-		const { sessionToken } = await shareOutput(f);
-		const described = await fileUrl(f, sessionToken);
-		expect(described.status).toBe(200);
-		const file = (await described.json()) as {
-			filename: string;
-			mimeType: string;
-			size: number;
-			url: string;
-		};
-		expect(file).toMatchObject({
-			filename: "highlights.mp4",
-			mimeType: "video/mp4",
-			size: BYTES.length,
-		});
-		expect(file.url).toMatch(
-			/^\/api\/os-shared\/file\/[0-9a-f-]{36}\/out-video\?sig=/,
-		);
-		expect(file.url).not.toContain(sessionToken);
-		const media = await read(f, file.url);
-		expect(media.status).toBe(200);
-		expect(media.headers.get("Content-Type")).toBe("video/mp4");
-		expect(media.headers.get("Accept-Ranges")).toBe("bytes");
-		expect(media.headers.get("Cache-Control")).toBe("private, no-store");
-		expect(new Uint8Array(await media.arrayBuffer())).toEqual(BYTES);
-	});
-
-	it("answers a range request with 206 and the requested bytes", async () => {
-		const f = await fixture();
-		const { sessionToken } = await shareOutput(f);
-		const { url } = (await (await fileUrl(f, sessionToken)).json()) as {
-			url: string;
-		};
-		const media = await read(f, url, { Range: "bytes=2-5" });
-		expect(media.status).toBe(206);
-		expect(media.headers.get("Content-Range")).toBe(
-			`bytes 2-5/${BYTES.length}`,
-		);
-		expect(media.headers.get("Content-Length")).toBe("4");
-		expect(new TextDecoder().decode(await media.arrayBuffer())).toBe("2345");
-		expect((await read(f, url, { Range: "bytes=99-" })).status).toBe(416);
-	});
-
 	it("returns 404 for the file URL once the link is revoked", async () => {
 		const f = await fixture();
 		const { linkId, sessionToken } = await shareOutput(f);

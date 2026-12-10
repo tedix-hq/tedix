@@ -309,6 +309,6 @@ function num(value: unknown): number {
  * previous MySQL-style \' escape was wrong). Defense-in-depth behind the
  * SQL_ID_RE / SQL_TOOL_NAME_RE allowlists, which reject quotes outright.
  */
-export function escapeSql(value: string): string {
+function escapeSql(value: string): string {
 	return value.replace(/'/g, "''");
 }

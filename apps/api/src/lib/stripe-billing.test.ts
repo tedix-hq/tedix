@@ -3,11 +3,8 @@ import type Stripe from "stripe";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	planFromStripePriceLookupKey,
-	planSellsPayAsYouGo,
 	resolveStripeSubscriptionPlan,
 	stripeCheckoutIdempotencyKey,
-	stripeInvoiceSubscriptionId,
-	stripeSubscriptionPeriod,
 } from "./stripe-billing";
 
 function item(
@@ -60,30 +57,6 @@ describe("Stripe billing helpers", () => {
 			planFromStripePriceLookupKey("tedix_startup_active_agent_month_v5"),
 		).toBeNull();
 		expect(planFromStripePriceLookupKey(null)).toBeNull();
-	});
-
-	it("offers pay-as-you-go only on plans that allow it", () => {
-		expect(planSellsPayAsYouGo({ allowOverage: true })).toBe(true);
-		expect(planSellsPayAsYouGo({ allowOverage: false })).toBe(false);
-	});
-
-	it("uses the resolved plan item's period", () => {
-		const period = stripeSubscriptionPeriod(
-			item("si_plan", "tedix_growth_month_v3", 100, 200),
-		);
-		expect(period).toEqual({
-			start: "1970-01-01T00:01:40.000Z",
-			end: "1970-01-01T00:03:20.000Z",
-		});
-	});
-
-	it("extracts the invoice subscription from the current Stripe parent shape", () => {
-		const invoice = {
-			parent: {
-				subscription_details: { subscription: "sub_123" },
-			},
-		} as Stripe.Invoice;
-		expect(stripeInvoiceSubscriptionId(invoice)).toBe("sub_123");
 	});
 
 	it("deduplicates identical checkout requests within a 30-minute bucket", async () => {

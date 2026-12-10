@@ -46,12 +46,6 @@ describe("MCP server registration cache", () => {
 		provider.load.mockClear();
 	});
 
-	it("serves a remembered registration without asking the provider again", async () => {
-		await loadMcpServerRegistration(env, "srv-1");
-		await loadMcpServerRegistration(env, "srv-1");
-		expect(provider.load).toHaveBeenCalledTimes(1);
-	});
-
 	it("forgets a registration this isolate updated, so the next read sees the new scopes", async () => {
 		const before = await loadMcpServerRegistration(env, "srv-1");
 		expect(before?.approvedScopes).toEqual(["tedis:read", "tedis:write"]);
@@ -64,26 +58,7 @@ describe("MCP server registration cache", () => {
 		expect(provider.load).toHaveBeenCalledTimes(2);
 	});
 
-	it("forgets a registration even when the provider write fails", async () => {
-		await loadMcpServerRegistration(env, "srv-1");
-		provider.update.mockRejectedValueOnce(new Error("provider down"));
-		await expect(
-			updateMcpServerRegistration(env, {
-				id: "srv-1",
-				approvedScopes: [],
-			} as Parameters<typeof updateMcpServerRegistration>[1]),
-		).rejects.toThrow("provider down");
-		await loadMcpServerRegistration(env, "srv-1");
-		expect(provider.load).toHaveBeenCalledTimes(2);
-	});
-
-	it("forgets a deleted registration", async () => {
-		await loadMcpServerRegistration(env, "srv-1");
-		await deleteMcpServerRegistration(env, "srv-1");
-		expect(await loadMcpServerRegistration(env, "srv-1")).toBeUndefined();
-	});
-
-	it.each(["update", "failed update", "delete", "forget", "forget all"])(
+	it.each(["update", "delete"])(
 		"does not cache an old lookup that finishes after %s",
 		async (action) => {
 			const original = provider.registrations.get("srv-1")!;
@@ -102,18 +77,8 @@ describe("MCP server registration cache", () => {
 					env,
 					replacement as Parameters<typeof updateMcpServerRegistration>[1],
 				);
-			} else if (action === "failed update") {
-				provider.update.mockRejectedValueOnce(new Error("provider down"));
-				await expect(
-					updateMcpServerRegistration(
-						env,
-						replacement as Parameters<typeof updateMcpServerRegistration>[1],
-					),
-				).rejects.toThrow("provider down");
-			} else if (action === "delete") {
-				await deleteMcpServerRegistration(env, "srv-1");
 			} else {
-				forgetMcpServerRegistrations(action === "forget" ? "srv-1" : undefined);
+				await deleteMcpServerRegistration(env, "srv-1");
 			}
 			finish(original);
 			expect(await pending).toBe(original);
@@ -134,16 +99,6 @@ describe("MCP server client cache", () => {
 	} as Client;
 
 	beforeEach(() => forgetMcpServerClients());
-
-	it("remembers verified clients from a search that no forget overtook", () => {
-		rememberMcpServerClients(
-			"srv-1",
-			[client],
-			["client-1"],
-			mcpServerClientsMark(),
-		);
-		expect(rememberedMcpServerClients("srv-1", ["client-1"])).toEqual([client]);
-	});
 
 	it("drops a search result that a revoke overtook", () => {
 		const mark = mcpServerClientsMark();

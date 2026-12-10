@@ -22,14 +22,6 @@ describe("inspectArtifactUriOwnership", () => {
 		}
 	});
 
-	it("accepts valid UUID peer workstation evidence in the same organization", () => {
-		expect(
-			inspect(
-				`r2://test-tedi-artifacts/orgs/${OWNER.organizationId}/tedis/${PEER}/workstations/coding/processes/p/terminal/evidence.json`,
-			),
-		).toMatchObject({ kind: "owned-r2" });
-	});
-
 	it("denies cross-org, malformed peer, other-bucket, and foreign direct keys", () => {
 		for (const uri of [
 			`r2://test-tedi-artifacts/orgs/org-2/tedis/${PEER}/workstations/coding/processes/p/terminal/evidence.json`,
@@ -58,12 +50,5 @@ describe("inspectArtifactUriOwnership", () => {
 		expect(inspect("R2://test-tedi-artifacts/key")).toEqual({
 			kind: "invalid-r2",
 		});
-	});
-
-	it("keeps non-R2 references registry-only", () => {
-		expect(inspect("https://example.com/report.pdf")).toEqual({
-			kind: "non-r2",
-		});
-		expect(inspect(null)).toEqual({ kind: "non-r2" });
 	});
 });

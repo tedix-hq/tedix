@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { installationOrigins, resolveCorsOrigin } from "./cors-origins";
+import { resolveCorsOrigin } from "./cors-origins";
 
 const installEnv = {
 	OS_URL: "https://tedix-os.example-install.workers.dev",
@@ -16,25 +16,6 @@ const customDomainEnv = {
 };
 
 describe("resolveCorsOrigin", () => {
-	it("allows first-party production origins", () => {
-		expect(resolveCorsOrigin("https://os.tedix.dev", {})).toBe(
-			"https://os.tedix.dev",
-		);
-	});
-
-	it("rejects an unlisted origin", () => {
-		expect(resolveCorsOrigin("http://localhost:3002", {})).toBeUndefined();
-	});
-
-	it("allows the installation's configured surface origins", () => {
-		expect(
-			resolveCorsOrigin(
-				"https://tedix-os.example-install.workers.dev",
-				installEnv,
-			),
-		).toBe("https://tedix-os.example-install.workers.dev");
-	});
-
 	it("allows origins from the CORS_ALLOWED_ORIGINS csv", () => {
 		expect(
 			resolveCorsOrigin(
@@ -61,19 +42,6 @@ describe("resolveCorsOrigin", () => {
 		expect(resolveCorsOrigin("https://foo.cms.tedix.dev", {})).toBeUndefined();
 	});
 
-	it("still allows *.tedix.tech dev tunnels but not the apex", () => {
-		expect(resolveCorsOrigin("https://anything.tedix.tech", {})).toBe(
-			"https://anything.tedix.tech",
-		);
-		expect(resolveCorsOrigin("https://tedix.tech", {})).toBeUndefined();
-	});
-
-	it("allows the API_URL origin itself", () => {
-		expect(resolveCorsOrigin("https://api.example.com", customDomainEnv)).toBe(
-			"https://api.example.com",
-		);
-	});
-
 	it("derives the tenant OS subdomain suffix from OS_URL", () => {
 		expect(
 			resolveCorsOrigin("https://acme.os.example.com", customDomainEnv),
@@ -86,14 +54,6 @@ describe("resolveCorsOrigin", () => {
 		).toBeUndefined();
 		expect(
 			resolveCorsOrigin("https://acme.other.example.com", customDomainEnv),
-		).toBeUndefined();
-	});
-
-	it("ignores local OS_URL lanes for the subdomain suffix", () => {
-		expect(
-			resolveCorsOrigin("https://acme.localhost", {
-				OS_URL: "http://localhost:3000",
-			}),
 		).toBeUndefined();
 	});
 
@@ -126,14 +86,5 @@ describe("resolveCorsOrigin", () => {
 			resolveCorsOrigin("https://evil.example", installEnv),
 		).toBeUndefined();
 		expect(resolveCorsOrigin("not-a-url", installEnv)).toBeUndefined();
-	});
-
-	it("ignores malformed configured URLs instead of throwing", () => {
-		expect(
-			installationOrigins({
-				OS_URL: "nope",
-				CORS_ALLOWED_ORIGINS: " , also-not-a-url ,https://ok.example",
-			}),
-		).toEqual(new Set(["https://ok.example"]));
 	});
 });

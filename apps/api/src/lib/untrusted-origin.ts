@@ -104,7 +104,7 @@ function parentCookieSite(hostname: string): string | null {
  * The exact hostname is included on purpose: cookies ignore PORT, so
  * `http://localhost:8788` shares a jar with an API on `http://localhost:8787`.
  */
-export function protectedCookieSuffixes(env: UntrustedOriginEnv): Set<string> {
+function protectedCookieSuffixes(env: UntrustedOriginEnv): Set<string> {
 	const suffixes = new Set<string>(PROTECTED_COOKIE_SITES);
 	const surfaceOrigins = installationOrigins(env);
 	if (env.API_URL) {
