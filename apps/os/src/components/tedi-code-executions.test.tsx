@@ -19,7 +19,9 @@ vi.mock("@/lib/api", () => ({
 }));
 import { TediCodeExecutions } from "./tedi-code-executions";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
 
 it("rejects the pending action of a paused execution", async () => {
 	mocks.list.mockResolvedValue({
@@ -43,31 +45,42 @@ it("rejects the pending action of a paused execution", async () => {
 			},
 		],
 	});
-	mocks.reject.mockResolvedValue({ ok: true, execution_id: "exec_1_a", seq: 3 });
+	mocks.reject.mockResolvedValue({
+		ok: true,
+		execution_id: "exec_1_a",
+		seq: 3,
+	});
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
-	await act(async () =>
-		root.render(
-			<QueryClientProvider client={client}>
-				<TediCodeExecutions tediId="00000000-0000-4000-8000-000000000001" />
-			</QueryClientProvider>,
-		),
-	);
-	for (let i = 0; i < 5; i++) await act(async () => {});
-	expect(mocks.list).toHaveBeenCalled();
-	expect(host.textContent).toContain("Waiting for approval");
-	const reject = [...host.querySelectorAll("button")].find(
-		(b) => b.textContent === "Reject",
-	)!;
-	await act(async () => reject.click());
-	expect(mocks.reject.mock.calls[0]?.[0]).toMatchObject({
-		executionId: "exec_1_a",
-		seq: 3,
-	});
-	act(() => root.unmount());
-	host.remove();
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<TediCodeExecutions tediId="00000000-0000-4000-8000-000000000001" />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(async () => {
+			await act(async () => {});
+			expect(host.textContent).toContain("Waiting for approval");
+		});
+		expect(mocks.list).toHaveBeenCalled();
+		const reject = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Reject",
+		)!;
+		await act(async () => reject.click());
+		expect(mocks.reject).toHaveBeenCalledExactlyOnceWith({
+			tediId: "00000000-0000-4000-8000-000000000001",
+			executionId: "exec_1_a",
+			seq: 3,
+		});
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		host.remove();
+	}
 });

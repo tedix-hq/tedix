@@ -803,11 +803,14 @@ try {
 	assert.equal(await page.locator("[data-timeline-event]").count(), 0);
 	unavailable = true;
 	await page.reload();
-	await page
-		.getByText("Timeline unavailable", { exact: true })
-		.waitFor({ timeout: 30000 });
+	const timelineError = page.getByRole("alert").filter({
+		has: page.getByText("Timeline unavailable", { exact: true }),
+	});
+	await timelineError.waitFor({ timeout: 30000 });
 	unavailable = false;
-	await page.getByRole("button", { name: "Retry", exact: true }).click();
+	await timelineError
+		.getByRole("button", { name: "Retry", exact: true })
+		.click();
 	await page.getByText(/Partial history/).waitFor({ timeout: 30000 });
 	await page.close();
 	console.log(`run timeline ${label}: ok`);
