@@ -419,6 +419,77 @@ function ActionGrantRow({
 const sectionHeading =
 	"m-0 px-4 pb-1 pt-3 text-kumo-subtle type-tedix-caption font-semibold";
 
+function ApplyRulesNow({
+	canChange,
+	rules,
+}: {
+	canChange: boolean;
+	rules: readonly OsApprovalRule[];
+}) {
+	const queryClient = useQueryClient();
+	const apply = useMutation({
+		mutationFn: () => osApi.osApprovalRules.apply(),
+		onSettled: () =>
+			Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.approvalRules(),
+				}),
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.approvals() }),
+			]),
+	});
+	if (!canChange) return null;
+	const result = apply.data;
+	const perRule = new Map<string, number>();
+	for (const match of result?.ruleMatches ?? []) {
+		perRule.set(match.ruleId, (perRule.get(match.ruleId) ?? 0) + 1);
+	}
+	return (
+		<div className="grid gap-1 px-4 pb-2">
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<Button
+					disabled={apply.isPending}
+					onClick={() => apply.mutate()}
+					size="sm"
+					variant="secondary"
+				>
+					{apply.isPending ? "Applying…" : "Apply rules now"}
+				</Button>
+				{result ? (
+					<Text as="span" role="label" tone="secondary">
+						{result.resolved} {result.resolved === 1 ? "approval" : "approvals"}{" "}
+						resolved
+					</Text>
+				) : null}
+			</div>
+			{perRule.size > 0 ? (
+				<ul
+					aria-label="Rules that approved requests"
+					className="m-0 grid list-none gap-0.5 p-0"
+				>
+					{[...perRule].map(([ruleId, count]) => {
+						const rule = rules.find((item) => item.id === ruleId);
+						const title = rule
+							? sanitizeUntrustedText(savedRuleTitle(rule))
+							: "A deleted rule";
+						return (
+							<li key={ruleId}>
+								<Text as="span" role="label" tone="secondary">
+									{title}: {count}
+								</Text>
+							</li>
+						);
+					})}
+				</ul>
+			) : null}
+			{apply.isError ? (
+				<Text className="m-0" role="label" tone="error">
+					Rules could not be applied. Try again.
+				</Text>
+			) : null}
+		</div>
+	);
+}
+
 export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 	const rules = useQuery(approvalRulesQueryOptions());
 	const grants = useQuery(
@@ -430,6 +501,7 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 	return (
 		<div className="grid min-w-0">
 			<h3 className={sectionHeading}>Saved approvals</h3>
+			<ApplyRulesNow canChange={canChange} rules={savedRules} />
 			{rules.isPending ? (
 				<LoadingArea className="h-20" label="Loading saved rules" />
 			) : rules.isError ? (
