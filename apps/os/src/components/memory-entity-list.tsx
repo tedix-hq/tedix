@@ -1,0 +1,177 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import {
+	Empty,
+	EmptyDescription,
+	EmptyHeader,
+	EmptyTitle,
+} from "@/components/kumo/empty";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
+import {
+	memoryEntityListQueryOptions,
+	type MemoryEntityFilters,
+} from "@/lib/os-query-options";
+
+const ALL = "all";
+
+const TYPE_CHOICES = [
+	{ value: ALL, label: "All types" },
+	...[
+		"person",
+		"organization",
+		"product",
+		"service",
+		"tool",
+		"api",
+		"repository",
+		"document",
+		"domain",
+		"location",
+		"event",
+		"concept",
+		"other",
+	].map((value) => ({ value, label: value })),
+] as const;
+
+const STATUS_CHOICES = [
+	{ value: ALL, label: "Any status" },
+	{ value: "active", label: "active" },
+	{ value: "merged", label: "merged" },
+	{ value: "deprecated", label: "deprecated" },
+] as const;
+
+function FilterSelect({
+	label,
+	value,
+	choices,
+	onChange,
+}: {
+	label: string;
+	value: string;
+	choices: readonly { value: string; label: string }[];
+	onChange: (value: string) => void;
+}) {
+	return (
+		<Select
+			value={value}
+			onValueChange={(next) => {
+				if (next !== null) onChange(next);
+			}}
+		>
+			<SelectTrigger aria-label={label} className="w-full min-w-0 sm:w-48">
+				<SelectValue>
+					{choices.find((choice) => choice.value === value)?.label}
+				</SelectValue>
+			</SelectTrigger>
+			<SelectContent>
+				{choices.map((choice) => (
+					<SelectItem key={choice.value} value={choice.value}>
+						{choice.label}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+/** The organization's governed memory entities, filtered by type and status. */
+export function MemoryEntityList() {
+	const [type, setType] = useState(ALL);
+	const [status, setStatus] = useState(ALL);
+	const filters = {
+		...(type === ALL ? {} : { entityType: type }),
+		...(status === ALL ? {} : { status }),
+	} as MemoryEntityFilters;
+	const hasFilters = type !== ALL || status !== ALL;
+	const entities = useInfiniteQuery(memoryEntityListQueryOptions(filters));
+	const rows = entities.data?.pages.flatMap((page) => page.entities) ?? [];
+	return (
+		<section aria-label="Governed entities" className="grid gap-3">
+			<Text weight="medium">Entities</Text>
+			<div className="grid gap-2 sm:flex">
+				<FilterSelect
+					label="Entity type"
+					value={type}
+					choices={TYPE_CHOICES}
+					onChange={setType}
+				/>
+				<FilterSelect
+					label="Entity status"
+					value={status}
+					choices={STATUS_CHOICES}
+					onChange={setStatus}
+				/>
+			</div>
+			{entities.isPending ? (
+				<div role="status" aria-label="Loading entities">
+					<ListSkeleton rows={3} />
+				</div>
+			) : entities.isError && rows.length === 0 ? (
+				<LoadError
+					title="Entities are unavailable"
+					error={entities.error}
+					onRetry={() => void entities.refetch()}
+					retrying={entities.isFetching}
+				/>
+			) : rows.length === 0 ? (
+				<Empty appearance="quiet">
+					<EmptyHeader>
+						<EmptyTitle>No entities to show</EmptyTitle>
+						<EmptyDescription>
+							{hasFilters
+								? "No entities match these filters. Try another type or status."
+								: "Entities are the people, products and other things your agents recognize. They appear here once agents or admins add them."}
+						</EmptyDescription>
+					</EmptyHeader>
+				</Empty>
+			) : (
+				<>
+					<ul className="m-0 grid list-none gap-2 p-0">
+						{rows.map((entity) => (
+							<li
+								key={entity.id}
+								className="flex flex-wrap items-center gap-2 border-b border-kumo-line pb-2"
+							>
+								<Text className="wrap-anywhere">{entity.displayName}</Text>
+								<Badge>{entity.entityType}</Badge>
+								{entity.status !== "active" && (
+									<Badge variant="secondary">{entity.status}</Badge>
+								)}
+							</li>
+						))}
+					</ul>
+					{entities.isError && (
+						<LoadError
+							title="More entities could not be loaded"
+							error={entities.error}
+							onRetry={() => void entities.fetchNextPage()}
+							retrying={entities.isFetchingNextPage}
+						/>
+					)}
+					{entities.hasNextPage && (
+						<div>
+							<Button
+								variant="secondary"
+								disabled={entities.isFetchingNextPage}
+								onClick={() => void entities.fetchNextPage()}
+							>
+								{entities.isFetchingNextPage ? "Loading…" : "Show more"}
+							</Button>
+						</div>
+					)}
+				</>
+			)}
+		</section>
+	);
+}

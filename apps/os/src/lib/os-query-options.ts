@@ -16,6 +16,7 @@ import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime"
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
 import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
+import type { MemoryEntityTypeSchema } from "@tedix/api-contract/contracts/memory-entities";
 
 /**
  * Canonical TanStack Query definitions for every contract-backed OS request.
@@ -1512,6 +1513,25 @@ export const workBudgetEnvelopesQueryOptions = (cursor?: string) =>
 			includeDisabled: true,
 			...(cursor ? { cursor } : {}),
 		},
+	});
+
+export const MEMORY_ENTITY_PAGE_SIZE = 25;
+
+export type MemoryEntityFilters = {
+	entityType?: z.infer<typeof MemoryEntityTypeSchema>;
+	status?: "active" | "merged" | "deprecated";
+};
+
+/** Governed memory entities, in stable id order, one cursor page at a time. */
+export const memoryEntityListQueryOptions = (filters: MemoryEntityFilters) =>
+	osQuery.memoryEntities.listEntities.infiniteOptions({
+		input: (cursor: string | undefined) => ({
+			limit: MEMORY_ENTITY_PAGE_SIZE,
+			...filters,
+			...(cursor ? { cursor } : {}),
+		}),
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.nextCursor ?? undefined,
 	});
 
 /** `memoryGraph.health` declares no `.input()`. */

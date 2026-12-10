@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId } from "react";
 import type { MemoryHealth } from "@tedix/api-contract/schemas/memory-graph";
 import { MemoryBrowser } from "./memory-browser";
+import { MemoryEntityList } from "./memory-entity-list";
 import { MemoryEntityProposals } from "./memory-entity-proposals";
 import { LoadError } from "@/components/kumo/alert";
 
@@ -161,6 +162,7 @@ export function BrainPage() {
 					})
 				}
 			/>
+			<MemoryEntityList />
 			<MemoryEntityProposals />
 		</Page>
 	);

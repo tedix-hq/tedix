@@ -34,6 +34,7 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-query")>()),
 	useQuery: () => ({ ...mocks.health, refetch: mocks.refetch }),
 }));
+vi.mock("./memory-entity-list", () => ({ MemoryEntityList: () => null }));
 vi.mock("./memory-entity-proposals", () => ({
 	MemoryEntityProposals: () => null,
 }));
