@@ -53,24 +53,6 @@
 	"packages/cli/src/lane.ts": [
 		"runLane > result > host === \"claude\" @ /Program.body[runLane]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.consequent(positional[0] === \"brief\")/BlockStatement.body/VariableDeclaration.declarations[result]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[2]/ConditionalExpression.test"
 	],
-	"packages/cli/src/supervise-drivers.ts": [
-		"resumeCommand > switch (host) > case \"antigravity\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"resumeCommand > switch (host) > case \"claude-code\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"resumeCommand > switch (host) > case \"codex\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"resumeCommand > switch (host) > case \"cursor\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"resumeCommand > switch (host) > case \"devin\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"resumeCommand > switch (host) > case \"opencode\" @ /Program.body[resumeCommand]/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases"
-	],
-	"packages/cli/src/supervise-lead.ts": [
-		"leadCommand > switch (executor.executor) > case \"antigravity\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"claude-code\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"codex\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"cursor\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"devin\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"opencode\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadCommand > switch (executor.executor) > case \"t3\" @ /Program.body[leadCommand]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
-		"leadRunner > executor.executor === \"devin\" @ /Program.body[leadRunner]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test"
-	],
 	"packages/cli/src/supervise-questions.ts": [
 		"answerAction > input.host === \"codex\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"answerAction > input.host === \"devin\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",

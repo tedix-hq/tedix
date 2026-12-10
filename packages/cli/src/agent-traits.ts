@@ -32,6 +32,20 @@ export interface AgentLaunchHooks {
 	turnCommand(threadId: string): string[];
 }
 
+interface SupervisorResume {
+	argv(
+		session: string,
+		prompt: string,
+		input: string,
+		output: string,
+	): [string, ...string[]];
+	/** Writes a receipt to the export file after the turn instead of streaming it. */
+	exportsReceipt?: true;
+	confirmTimeoutMs?: number;
+	/** This resume command must not receive the local Lead credential. */
+	acceptsLeadCredential?: false;
+}
+
 export interface AgentTraits {
 	/** Model provider recorded in telemetry when the route names none. */
 	provider?: string;
@@ -165,6 +179,8 @@ export interface AgentTraits {
 	ignoresTransportDisconnectText: boolean;
 	/** Non-adapter session and turn launch used by lane-serve.ts. */
 	launch?: AgentLaunchHooks;
+	/** Headless resume of an existing native session by the supervisor. */
+	supervisorResume?: SupervisorResume;
 	/** How it runs on an organization's own key, when it can. */
 	ownKeys?: OwnKeyHarness;
 }
@@ -302,6 +318,17 @@ const DEFAULTS: AgentTraits = {
 
 const TRAITS: Record<string, Partial<AgentTraits>> = {
 	codex: {
+		supervisorResume: {
+			argv: (session) => [
+				"codex",
+				"exec",
+				"--skip-git-repo-check",
+				"--json",
+				"resume",
+				session,
+				"-",
+			],
+		},
 		planLimits: {
 			driver: "codex",
 			probe: "app-server",
@@ -325,6 +352,17 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		usageLimits: true,
 	},
 	"claude-code": {
+		supervisorResume: {
+			argv: (session) => [
+				"claude",
+				"-p",
+				"--resume",
+				session,
+				"--output-format",
+				"stream-json",
+				"--verbose",
+			],
+		},
 		planLimits: { driver: "claudeAgent", transcript: "projects" },
 		provider: "anthropic",
 		interruptSignal: "SIGINT",
@@ -341,6 +379,23 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		subscriptionUsageLedger: "messages",
 	},
 	devin: {
+		supervisorResume: {
+			argv: (session, _prompt, input, output) => [
+				"devin",
+				"-p",
+				"-r",
+				session,
+				"--respect-workspace-trust",
+				"false",
+				"--prompt-file",
+				input,
+				"--export",
+				output,
+			],
+			exportsReceipt: true,
+			confirmTimeoutMs: 15 * 60_000,
+			acceptsLeadCredential: false,
+		},
 		provider: "devin",
 		executionFlags: ({ permission }) => [
 			"--permission-mode",
@@ -373,6 +428,17 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 	},
 	antigravity: {
+		supervisorResume: {
+			argv: (session, prompt) => [
+				antigravityCommand() ?? "agy",
+				"-p",
+				prompt,
+				"--output-format",
+				"stream-json",
+				"--resume",
+				session,
+			],
+		},
 		planLimits: { driver: "antigravity", probe: "agy" },
 		provider: "google",
 		executionFlags: ({ effort, permission }) => [
@@ -410,6 +476,17 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 	},
 	cursor: {
+		supervisorResume: {
+			argv: (session) => [
+				"agent",
+				"-p",
+				"--output-format",
+				"stream-json",
+				"--resume",
+				session,
+				"--trust",
+			],
+		},
 		provider: "cursor",
 		executionFlags: ({ permission }) =>
 			permission!.mode === "force" ? ["--force"] : [],
@@ -417,6 +494,16 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		streamsAdapterEvents: true,
 	},
 	opencode: {
+		supervisorResume: {
+			argv: (session) => [
+				"opencode",
+				"run",
+				"--session",
+				session,
+				"--format",
+				"json",
+			],
+		},
 		planLimits: { driver: "opencode", probe: "opencode-server" },
 		executionFlags: ({ permission }) =>
 			permission!.mode === "auto" ? ["--auto"] : [],

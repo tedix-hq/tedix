@@ -1,4 +1,3 @@
-import { antigravityCommand } from "./antigravity-config";
 import { spawn } from "node:child_process";
 import {
 	closeSync,
@@ -16,6 +15,7 @@ import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
 import { unwrapToolResult } from "./home-payload";
 import { hostedAgentAdapters } from "./t3";
 import { AgentRuntime } from "./agent-runtime";
+import { agentTraits } from "./agent-traits";
 import { AgentTurnUnconfirmedError, runSessionTurn } from "./lane-session";
 import { laneChildEnv } from "./lane-child-env";
 import { beginFileLock } from "./local-file-lock";
@@ -73,85 +73,6 @@ export type LeadRun = (
 	onExit?: (code: number | null) => void,
 ) => Promise<boolean>;
 
-export function leadCommand(
-	executor: Executor,
-	input: string,
-	output: string,
-): { command: string; args: string[] } {
-	const session = executor.session;
-	switch (executor.executor) {
-		case "devin":
-			return {
-				command: "devin",
-				args: [
-					"--cloud",
-					"-r",
-					session,
-					"-p",
-					"--prompt-file",
-					input,
-					"--export",
-					output,
-				],
-			};
-		case "codex":
-			return {
-				command: "codex",
-				args: [
-					"exec",
-					"--skip-git-repo-check",
-					"--json",
-					"resume",
-					session,
-					"-",
-				],
-			};
-		case "claude-code":
-			return {
-				command: "claude",
-				args: [
-					"-p",
-					"--resume",
-					session,
-					"--output-format",
-					"stream-json",
-					"--verbose",
-				],
-			};
-		case "opencode":
-			return {
-				command: "opencode",
-				args: ["run", "--session", session, "--format", "json"],
-			};
-		case "t3":
-			throw new Error("T3 Lead runs use the local server");
-		case "antigravity":
-			return {
-				command: antigravityCommand() ?? "agy",
-				args: [
-					"-p",
-					readFileSync(input, "utf8"),
-					"--output-format",
-					"stream-json",
-					"--resume",
-					session,
-				],
-			};
-		case "cursor":
-			return {
-				command: "agent",
-				args: [
-					"-p",
-					"--output-format",
-					"stream-json",
-					"--resume",
-					session,
-					"--trust",
-				],
-			};
-	}
-}
-
 /** Wait for process exit, not just a session-start receipt, before falling back. */
 export function leadRunner(
 	env: NodeJS.ProcessEnv,
@@ -159,7 +80,8 @@ export function leadRunner(
 ): LeadRun {
 	return async (config, executor, prompt, onSpawn, onExit) => {
 		if (protectedResumeReason(config.cwd, env)) return false;
-		if (executor.executor === "devin")
+		const launch = agentTraits(executor.executor).supervisorResume;
+		if (launch?.acceptsLeadCredential === false)
 			throw new Error(
 				"Cloud Lead sessions cannot receive the local agent credential",
 			);
@@ -206,13 +128,19 @@ export function leadRunner(
 			onExit?.(result.exit);
 			return result.exit === 0;
 		}
+		if (!launch) return false;
 		const directory = join(configDir(env), "supervisor", "lead");
 		mkdirSync(directory, { recursive: true, mode: 0o700 });
 		const input = join(directory, "prompt.txt");
 		const output = join(directory, `${executor.executor}.jsonl`);
 		writeFileSync(input, prompt, { mode: 0o600 });
 		writeFileSync(output, "", { mode: 0o600 });
-		const launch = leadCommand(executor, input, output);
+		const [command, ...args] = launch.argv(
+			executor.session,
+			prompt,
+			input,
+			output,
+		);
 		const fds = [
 			openSync(input, "r"),
 			openSync(output, "w", 0o600),
@@ -220,7 +148,7 @@ export function leadRunner(
 		];
 		let child;
 		try {
-			child = spawn(launch.command, launch.args, {
+			child = spawn(command, args, {
 				cwd: config.cwd,
 				env: childEnv,
 				detached: true,

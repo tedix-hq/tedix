@@ -1,4 +1,3 @@
-import { antigravityCommand } from "./antigravity-config";
 import { spawn, spawnSync } from "node:child_process";
 import {
 	appendFileSync,
@@ -16,6 +15,7 @@ import {
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { Database } from "bun:sqlite";
+import { agentTraits } from "./agent-traits";
 import { codexThreadPath } from "./codex-thread";
 import { peek, type DeliveryVia } from "./hooks/decision-capture";
 import { isoSeconds, type JsonObject } from "./hooks/hook-io";
@@ -327,98 +327,6 @@ export function claudeDriver(env: NodeJS.ProcessEnv): ClaudeDriver {
 	};
 }
 
-/** The only native launch differences: argv, prompt transport and receipt file. */
-function resumeCommand(
-	host: LeadHost,
-	session: string,
-	input: string,
-	output: string,
-) {
-	switch (host) {
-		case "codex":
-			return {
-				command: "codex",
-				args: [
-					"exec",
-					"--skip-git-repo-check",
-					"--json",
-					"resume",
-					session,
-					"-",
-				],
-				stdout: output,
-				timeoutMs: RESUME_CONFIRM_MS,
-			};
-		case "claude-code":
-			return {
-				command: "claude",
-				args: [
-					"-p",
-					"--resume",
-					session,
-					"--output-format",
-					"stream-json",
-					"--verbose",
-				],
-				stdout: output,
-				timeoutMs: RESUME_CONFIRM_MS,
-			};
-		case "devin":
-			// Devin exports ATIF after the turn; it has no streaming JSON flag.
-			return {
-				command: "devin",
-				args: [
-					"-p",
-					"-r",
-					session,
-					"--respect-workspace-trust",
-					"false",
-					"--prompt-file",
-					input,
-					"--export",
-					output,
-				],
-				stdout: `${output}.log`,
-				timeoutMs: 15 * 60_000,
-			};
-		case "opencode":
-			return {
-				command: "opencode",
-				args: ["run", "--session", session, "--format", "json"],
-				stdout: output,
-				timeoutMs: RESUME_CONFIRM_MS,
-			};
-		case "antigravity":
-			return {
-				command: antigravityCommand() ?? "agy",
-				args: [
-					"-p",
-					readFileSync(input, "utf8"),
-					"--output-format",
-					"stream-json",
-					"--resume",
-					session,
-				],
-				stdout: output,
-				timeoutMs: RESUME_CONFIRM_MS,
-			};
-		case "cursor":
-			return {
-				command: "agent",
-				args: [
-					"-p",
-					"--output-format",
-					"stream-json",
-					"--resume",
-					session,
-					"--trust",
-				],
-				stdout: output,
-				timeoutMs: RESUME_CONFIRM_MS,
-			};
-	}
-}
-
 /** Native JSON streams and Devin's ATIF export both carry a session identifier. */
 export function resumeReceipt(text: string): {
 	sessions: string[];
@@ -469,21 +377,23 @@ export function resumeDriver(
 				supervisorLog(env, `${host} ${session}: ${blocked}`);
 				return { started: false, done: Promise.resolve(false) };
 			}
+			const launch = agentTraits(host).supervisorResume;
+			if (!launch) return { started: false, done: Promise.resolve(false) };
 			const directory = join(configDir(env), "supervisor");
 			mkdirSync(directory, { recursive: true, mode: 0o700 });
 			const output = join(directory, `${host}-resume-${session}.jsonl`);
 			const input = join(directory, `${host}-resume-${session}.txt`);
 			writeFileSync(input, message, { mode: 0o600 });
 			writeFileSync(output, "", { mode: 0o600 });
-			const launch = resumeCommand(host, session, input, output);
+			const [command, ...args] = launch.argv(session, message, input, output);
 			const stdio = [
 				openSync(input, "r"),
-				openSync(launch.stdout, "w", 0o600),
+				openSync(launch.exportsReceipt ? `${output}.log` : output, "w", 0o600),
 				openSync(join(directory, "resume.err.log"), "a", 0o600),
 			];
 			let child;
 			try {
-				child = spawn(launch.command, launch.args, {
+				child = spawn(command, args, {
 					env: laneChildEnv(env),
 					cwd,
 					detached: true,
@@ -512,7 +422,8 @@ export function resumeDriver(
 					/* Already gone. */
 				}
 			};
-			const deadline = Date.now() + launch.timeoutMs;
+			const deadline =
+				Date.now() + (launch.confirmTimeoutMs ?? RESUME_CONFIRM_MS);
 			while (Date.now() < deadline) {
 				const result = receipt();
 				if (result.failed || result.sessions.some((id) => id !== session)) {
