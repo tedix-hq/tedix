@@ -670,6 +670,45 @@ function useTaskTitles(ids: readonly string[]) {
 	);
 }
 
+function RemoveCaseItem({
+	title,
+	onRemove,
+	isPending,
+	error,
+}: {
+	title: string;
+	onRemove: (onDone: () => void) => void;
+	isPending: boolean;
+	error: unknown;
+}) {
+	const [open, setOpen] = useState(false);
+	return (
+		<>
+			{" "}
+			<Button
+				size="sm"
+				variant="outline"
+				data-remove-case-task
+				onClick={() => setOpen(true)}
+			>
+				Remove
+			</Button>
+			<ConfirmDialog
+				open={open}
+				onOpenChange={setOpen}
+				title="Remove from group"
+				description={`Remove "${title}" from this group? The Work Item and its history stay; only the link to this group is removed.`}
+				confirmLabel="Remove"
+				pendingLabel="Removing…"
+				destructive
+				isPending={isPending}
+				error={error}
+				onConfirm={() => onRemove(() => setOpen(false))}
+			/>
+		</>
+	);
+}
+
 export function WorkCasePage({ caseId }: { caseId: string }) {
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
@@ -742,6 +781,14 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 	});
 	const authority = useOsOperationalContext().data?.authority;
 	const canMove = authority?.role === "owner" || authority?.role === "admin";
+	const detach = useMutation({
+		mutationFn: (workItemId: string) =>
+			osApi.workItems.detachCaseWorkItem({ caseId, workItemId }),
+		onSuccess: async () => {
+			itemPaging.reset();
+			await refresh();
+		},
+	});
 	const portfolio = useQuery(projectPortfolioQueryOptions());
 	const projectOptions = (portfolio.data?.data ?? [])
 		.filter((row) => !row.project.archivedAt)
@@ -969,6 +1016,20 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 									{taskTitles.get(item.workItemId) ?? "Work Item"}
 								</Link>
 								{item.rationale ? ` — ${item.rationale}` : ""}
+								{canMove ? (
+									<RemoveCaseItem
+										title={taskTitles.get(item.workItemId) ?? "this Work Item"}
+										onRemove={(onDone) =>
+											detach.mutate(item.workItemId, { onSuccess: onDone })
+										}
+										isPending={
+											detach.isPending && detach.variables === item.workItemId
+										}
+										error={
+											detach.variables === item.workItemId ? detach.error : null
+										}
+									/>
+								) : null}
 							</Text>
 						))
 					: undefined}

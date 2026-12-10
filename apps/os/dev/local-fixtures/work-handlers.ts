@@ -442,6 +442,18 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 		LOCAL_CASE_ITEMS.push(row);
 		return row;
 	},
+	"workItems/detachCaseWorkItem": (input: {
+		caseId: string;
+		workItemId: string;
+	}) => {
+		const index = LOCAL_CASE_ITEMS.findIndex(
+			(row) =>
+				row.caseId === input.caseId && row.workItemId === input.workItemId,
+		);
+		if (index < 0) throw new RpcError("NOT_FOUND", "Work Item is not attached");
+		const [removed] = LOCAL_CASE_ITEMS.splice(index, 1);
+		return removed;
+	},
 
 	"machines/list": () => ({
 		machines: [
