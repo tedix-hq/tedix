@@ -1,6 +1,15 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import type { WorkItem } from "@tedix/api-contract/schemas/work-items";
+import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
 import { Link } from "@/components/kumo/link";
+import { osApi } from "@/lib/api";
+import { useWorkItemOptions } from "@/components/work-form-pickers";
+import {
+	MutationError,
+	OperationPicker,
+} from "@/components/work-operations-shared";
 import {
 	Card,
 	CardContent,
@@ -12,6 +21,7 @@ import {
 	WorkReadFailure,
 } from "@/components/work-surface-primitives";
 import {
+	osQuery,
 	workItemBlockersQueryOptions,
 	workItemChildrenQueryOptions,
 	workItemDetailQueryOptions,
@@ -24,7 +34,19 @@ type Related = {
 	disposition?: WorkItem["disposition"];
 };
 
-function RelatedGroup({ label, rows }: { label: string; rows: Related[] }) {
+function RelatedGroup({
+	label,
+	rows,
+	onRemove,
+	removeLabel,
+	disabled,
+}: {
+	label: string;
+	rows: Related[];
+	onRemove?: (row: Related) => void;
+	removeLabel?: string;
+	disabled?: boolean;
+}) {
 	if (rows.length === 0) return null;
 	return (
 		<div>
@@ -40,6 +62,16 @@ function RelatedGroup({ label, rows }: { label: string; rows: Related[] }) {
 								{OS_COPY.work.dispositions[row.disposition]}
 							</span>
 						)}
+						{onRemove && (
+							<Button
+								size="sm"
+								variant="ghost"
+								disabled={disabled}
+								onClick={() => onRemove(row)}
+							>
+								{removeLabel}
+							</Button>
+						)}
 					</li>
 				))}
 			</ul>
@@ -47,7 +79,9 @@ function RelatedGroup({ label, rows }: { label: string; rows: Related[] }) {
 	);
 }
 
-/** Parent, sub-tasks and blockers of one Work Item; renders nothing when it has none. */
+type LinkKind = "waiting" | "related";
+
+/** Parent, sub-tasks and blockers of one Work Item, with controls to change them. */
 export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const copy = OS_COPY.work.relations;
 	const parentId = item.parentWorkItemId;
@@ -55,6 +89,63 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 		...workItemDetailQueryOptions(parentId ?? item.id),
 		enabled: Boolean(parentId),
 	});
+	const client = useQueryClient();
+	const picker = useWorkItemOptions();
+	const [parentTarget, setParentTarget] = useState("");
+	const [linkTarget, setLinkTarget] = useState("");
+	const [linkKind, setLinkKind] = useState<LinkKind>("waiting");
+	const [requiresVerification, setRequiresVerification] = useState(false);
+	// Detail, children and blockers queries all live under this key.
+	const refresh = () =>
+		client.invalidateQueries({
+			queryKey: osQuery.workItems.key({ type: "query" }),
+		});
+	const setParent = useMutation({
+		mutationFn: (parentWorkItemId: string | null) =>
+			osApi.workItems.setParent({
+				id: item.id,
+				parentWorkItemId,
+				expectedWorkItemVersion: item.version,
+			}),
+		onSuccess: () => {
+			setParentTarget("");
+			return refresh();
+		},
+	});
+	const addRelation = useMutation({
+		mutationFn: () =>
+			linkKind === "waiting"
+				? osApi.workItems.addRelation({
+						id: linkTarget,
+						toWorkItemId: item.id,
+						relationType: "blocks",
+						...(requiresVerification
+							? { metadata: { requiresVerification: true } }
+							: {}),
+					})
+				: osApi.workItems.addRelation({
+						id: item.id,
+						toWorkItemId: linkTarget,
+						relationType: "references",
+					}),
+		onSuccess: () => {
+			setLinkTarget("");
+			setRequiresVerification(false);
+			return refresh();
+		},
+	});
+	const removeRelation = useMutation({
+		mutationFn: (blockerId: string) =>
+			osApi.workItems.removeRelation({
+				workItemId: blockerId,
+				relatedWorkItemId: item.id,
+				kind: "blocks",
+			}),
+		onSuccess: refresh,
+	});
+	const busy =
+		setParent.isPending || addRelation.isPending || removeRelation.isPending;
+	const targets = picker.options.filter((option) => option.value !== item.id);
 	const children = useQuery(workItemChildrenQueryOptions(item.id));
 	const blockers = useQuery(workItemBlockersQueryOptions(item.id));
 	const queries = [children, blockers, ...(parentId ? [parent] : [])];
@@ -78,12 +169,6 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 	const blockerRows: Related[] = (
 		blockers.data?.data.find((row) => row.id === item.id)?.blockers ?? []
 	).map((row) => ({ id: row.id, title: row.title }));
-	if (
-		!failed &&
-		!pending &&
-		parentRow.length + childRows.length + blockerRows.length === 0
-	)
-		return null;
 	return (
 		<Card render={<section />} aria-label={copy.title}>
 			<CardHeader>
@@ -101,9 +186,75 @@ export function WorkItemRelations({ item }: { item: WorkItem }) {
 					<WorkListSkeleton rows={2} label={copy.title} />
 				) : (
 					<>
-						<RelatedGroup label={copy.blockers} rows={blockerRows} />
-						<RelatedGroup label={copy.parent} rows={parentRow} />
-						<RelatedGroup label={copy.subTasks} rows={childRows} />
+<RelatedGroup
+	label={copy.blockers}
+	rows={blockerRows}
+	onRemove={(row) => removeRelation.mutate(row.id)}
+	removeLabel={copy.removeLink}
+	disabled={busy}
+/>
+<RelatedGroup label={copy.parent} rows={parentRow} />
+<RelatedGroup label={copy.subTasks} rows={childRows} />
+<div className="flex flex-wrap items-end gap-2">
+	<OperationPicker
+		label={copy.parentPicker}
+		options={targets}
+		value={parentTarget}
+		onSelect={setParentTarget}
+		onSearch={picker.onSearch}
+	/>
+	<Button
+		size="sm"
+		disabled={busy || !parentTarget}
+		onClick={() => setParent.mutate(parentTarget)}
+	>
+		{copy.setParent}
+	</Button>
+	{parentId && (
+		<Button
+			size="sm"
+			variant="ghost"
+			disabled={busy}
+			onClick={() => setParent.mutate(null)}
+		>
+			{copy.clearParent}
+		</Button>
+	)}
+</div>
+<div className="flex flex-wrap items-end gap-2">
+	<select
+		aria-label={copy.linkKind}
+		value={linkKind}
+		onChange={(event) => setLinkKind(event.target.value as LinkKind)}
+	>
+		<option value="waiting">{copy.blockers}</option>
+		<option value="related">{copy.related}</option>
+	</select>
+	<OperationPicker
+		label={copy.linkPicker}
+		options={targets}
+		value={linkTarget}
+		onSelect={setLinkTarget}
+		onSearch={picker.onSearch}
+	/>
+	{linkKind === "waiting" && (
+		<Checkbox
+			label={copy.requiresVerification}
+			checked={requiresVerification}
+			onCheckedChange={setRequiresVerification}
+		/>
+	)}
+	<Button
+		size="sm"
+		disabled={busy || !linkTarget}
+		onClick={() => addRelation.mutate()}
+	>
+		{copy.addLink}
+	</Button>
+</div>
+<MutationError
+	error={setParent.error ?? addRelation.error ?? removeRelation.error}
+/>
 					</>
 				)}
 			</CardContent>
