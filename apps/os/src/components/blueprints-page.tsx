@@ -45,6 +45,7 @@ import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 import { blueprintShareUrl } from "@/components/blueprint-landing-page";
+import { BlueprintProvisioningApply } from "@/components/blueprint-provisioning-apply";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { FormField } from "@/components/kumo/forms/form-field";
@@ -1456,6 +1457,15 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 							}
 						/>
 					</div>
+					{currentRevision?.definition.provisioning && (
+						<div className="grid gap-2">
+							<EditorLabel>Apply setup</EditorLabel>
+							<BlueprintProvisioningApply
+								blueprintId={blueprintId}
+								provisioning={currentRevision.definition.provisioning}
+							/>
+						</div>
+					)}
 				</>
 			)}
 
