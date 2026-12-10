@@ -51,6 +51,7 @@ import {
 import { listWorkItemComments } from "@tedix/db/queries/work-items/comments";
 import {
 	createWorkItem,
+	getWorkItemBySourceIntentId,
 	getWorkItemsByIds,
 	listWorkItemsPage,
 } from "@tedix/db/queries/work-items/crud";
@@ -104,6 +105,9 @@ function rethrowWorkItemContextError(error: unknown): never {
 	}
 	rethrowWorkControlError(error);
 }
+
+/** Provenance a tedi's open_work_item chat tool stamps; its retries replay. */
+const OPEN_WORK_ITEM_SOURCE = "tedi.open_work_item";
 
 export const createProcedure = authOs.create.handler(
 	async ({ input, context }) => {
@@ -353,6 +357,21 @@ export const createProcedure = authOs.create.handler(
 			if (attemptedCreate) {
 				const winner = await replayFactoryCycle(context.db, orgId, input);
 				if (winner) return winner;
+				// A tedi's chat retry sends the same key for the same chat: hand back
+				// the Work Item the first send made instead of a second one.
+				const prior = input.sourceIntentId
+					? await getWorkItemBySourceIntentId(context.db, {
+							orgId,
+							sourceIntentId: input.sourceIntentId,
+						})
+					: null;
+				if (
+					prior &&
+					prior.provenance?.source === OPEN_WORK_ITEM_SOURCE &&
+					input.provenance?.source === OPEN_WORK_ITEM_SOURCE &&
+					prior.sourceSessionKey === input.sourceSessionKey
+				)
+					return prior;
 			}
 			// Any other caller that reuses a key gets a reason instead of a
 			// database failure.

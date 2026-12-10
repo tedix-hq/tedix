@@ -224,3 +224,31 @@ it.each([
 		create(person, { accountableOwnerType: type, accountableOwnerId: id }),
 	).rejects.toThrow("is not active in organization");
 });
+
+it("hands back the Work a tedi chat already opened when its message is retried", async () => {
+	const { person } = fixture();
+	const open = (source: string, key = "agent:main:c1:open_work_item:abc") =>
+		createProcedure["~orpc"].handler!({
+			context: person,
+			input: CreateWorkItemInputSchema.parse({
+				title: "Ship it",
+				projectId: project,
+				workClass: "hygiene",
+				purposeExceptionExpiresAt: new Date(
+					Date.now() + 86_400_000,
+				).toISOString(),
+				sourceSessionKey: "agent:main:c1",
+				sourceIntentId: key,
+				provenance: { source },
+			}),
+			path: [],
+			procedure: createProcedure,
+			signal: undefined,
+			lastEventId: undefined,
+		});
+	const first = await open("tedi.open_work_item");
+	const retry = await open("tedi.open_work_item");
+	expect(retry.id).toBe(first.id);
+	// Any other producer that reuses a key is still refused.
+	await expect(open("someone.else")).rejects.toThrow(/already exists/);
+});

@@ -54,9 +54,10 @@ const start = {
 	projectId: project,
 };
 
-// The five tools, and nothing else.
+// The six tools, and nothing else.
 assert.deepEqual(Object.keys(build({}).tools), [
 	"start_agent_run",
+	"open_work_item",
 	"list_agent_runs",
 	"read_agent_run",
 	"send_agent_run_message",
@@ -669,3 +670,50 @@ assert.deepEqual(Object.keys(build({}).tools), [
 }
 
 console.log("agent-run-tools.test.ts: agent run tools passed");
+
+// Opening Work proposes it with a done-when, keys it by the chat and the
+// words so a retried message names the same item, and plainly refuses a tedi
+// that may not open Work.
+{
+	const keys: (string | undefined)[] = [];
+	const { run } = build({
+		createWorkItem: async (params) => {
+			keys.push(params.sourceIntentId);
+			assert.equal(params.sourceSessionKey, "agent:main:chat-7");
+			assert.match(params.description ?? "", /Done when: Shipped\./);
+			return { id: item, title: params.title } as Awaited<
+				ReturnType<PlatformClient["createWorkItem"]>
+			>;
+		},
+	});
+	const open = {
+		title: "Ship it",
+		brief: "Ship the thing.",
+		doneWhen: "Shipped.",
+	};
+	const first = await run("open_work_item", open);
+	assert.deepEqual(first, {
+		kind: "work_item_opened",
+		workItemId: item,
+		title: "Ship it",
+		state: "proposed",
+		url: `/work/items/${item}`,
+	});
+	// Another send of the message: a new tool call id, the same key.
+	await (
+		build({
+			createWorkItem: async (p) => (
+				keys.push(p.sourceIntentId),
+				{ id: item, title: p.title } as never
+			),
+		}).tools.open_work_item!.execute as Execute
+	)({ ...open, doneWhen: "shipped. " }, { toolCallId: "call-2" });
+	assert.equal(keys[0], keys[1]);
+	const denied = (await build({
+		createWorkItem: async () => {
+			throw refusal(403, "Missing scope work:create");
+		},
+	}).run("open_work_item", open)) as { kind: string; message: string };
+	assert.equal(denied.kind, "agent_run_error");
+	assert.match(denied.message, /not allowed to open Work items/);
+}
