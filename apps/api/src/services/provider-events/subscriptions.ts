@@ -26,6 +26,7 @@ import { generateWebhookSecret, mcpEventsAdapter } from "./mcp-events";
 import {
 	callbackTokenHash,
 	type Subscription,
+	eventArgumentsReadback,
 	type ProviderAdapter,
 } from "./types";
 export const RECONCILE_INTERVAL_MS = 5 * 60_000;
@@ -38,8 +39,10 @@ function usesEventPayload(row: Subscription) {
 	);
 }
 export function statusProjection(row: Subscription) {
+	const { eventArguments: _stored, ...rest } = row;
 	return ProviderEventStatusSchema.parse({
-		...row,
+		...rest,
+		...eventArgumentsReadback(row),
 		...(row.adapter === "github_webhook" &&
 		row.eventArguments?.pullRequestOpenedOnly === true
 			? { pullRequestOpenedOnly: true }

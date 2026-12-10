@@ -287,6 +287,10 @@ export const ProviderEventStatusSchema = z.object({
 	resourceKey: z.string(),
 	pullRequestOpenedOnly: z.boolean().optional(),
 	mcpAppId: z.string().nullable(),
+	// mcp_events: the stored event filter, so a creator can confirm it. Left out
+	// (eventArgumentsTruncated true) when larger than the readback bound.
+	eventArguments: z.record(z.string(), JsonValueSchema).optional(),
+	eventArgumentsTruncated: z.boolean().optional(),
 	maxWakesPerHour: z.number().int().nullable(),
 	wakeWindowStartedAt: z.string().nullable(),
 	wakeWindowCount: z.number().int(),

@@ -44,3 +44,14 @@ export async function requireProviderResponse(response: Response) {
 		throw new Error(`Provider request failed (${response.status})`);
 	return response;
 }
+const EVENT_ARGUMENTS_READBACK_MAX_CHARS = 4000;
+/** Stored mcp_events filter for readbacks; omitted with a flag when oversized. */
+export function eventArgumentsReadback(
+	row: Pick<Subscription, "adapter" | "eventArguments">,
+) {
+	if (row.adapter !== "mcp_events" || !row.eventArguments) return {};
+	return JSON.stringify(row.eventArguments).length <=
+		EVENT_ARGUMENTS_READBACK_MAX_CHARS
+		? { eventArguments: row.eventArguments }
+		: { eventArgumentsTruncated: true };
+}

@@ -19,6 +19,7 @@ import type {
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
+import { eventArgumentsReadback } from "../../../services/provider-events/types";
 import { registerSubscription } from "../../../services/provider-events/subscriptions";
 import { createError, ErrorCodes, withAuthorization } from "../../orpc";
 import { agentAdminFetch } from "./runtime-admin";
@@ -164,6 +165,10 @@ export const listSchedulesProcedure = authedTedisOs.listSchedules
 				pullRequestOpenedOnly:
 					row.adapter === "github_webhook" &&
 					row.eventArguments?.pullRequestOpenedOnly === true,
+				mcpAppId: row.mcpAppId,
+				...eventArgumentsReadback(row),
+				wakeOnce: row.wakeOnce,
+				wakeConversationId: row.wakeConversationId,
 				status: row.status,
 				lastDispatchAt: row.lastDispatchAt,
 			})),
