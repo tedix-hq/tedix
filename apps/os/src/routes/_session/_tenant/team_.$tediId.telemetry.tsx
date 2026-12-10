@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { TediBehaviorChecks } from "@/components/tedi-behavior-checks";
 import { EfficiencyCard } from "@/components/tedi-efficiency";
 import { ToolTelemetry } from "@/components/tool-telemetry";
 import { prefetchTediTelemetryRoute } from "@/lib/os-route-loaders";
@@ -17,6 +18,7 @@ function TelemetryRoute() {
 		<>
 			<EfficiencyCard tediId={tediId} />
 			<ToolTelemetry tediId={tediId} />
+			<TediBehaviorChecks tediId={tediId} />
 		</>
 	);
 }

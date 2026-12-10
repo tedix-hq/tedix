@@ -57,6 +57,7 @@ import {
 	catalogCategoriesQueryOptions,
 	catalogListQueryOptions,
 	MEMBERS_PAGE_SIZE,
+	behaviorChecksQueryOptions,
 	membersListQueryOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
@@ -414,6 +415,13 @@ export async function prefetchTediTelemetryRoute(
 		queryClient.ensureQueryData(
 			runtimeEventsQueryOptions({ tediId, kind: "tool.failed", limit: 40 }),
 		),
+		queryClient
+			.ensureQueryData(operationalContextQueryOptions())
+			.then((context) =>
+				queryClient.ensureQueryData(
+					behaviorChecksQueryOptions(context.organization.id),
+				),
+			),
 	]);
 }
 

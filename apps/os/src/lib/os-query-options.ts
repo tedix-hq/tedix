@@ -1767,6 +1767,35 @@ export const tediPinHistoryQueryOptions = (tediId: string) =>
 		staleTime: 30_000,
 	});
 
+/**
+ * Behavior check definitions of the organization. Each carries its `tediId`;
+ * the tedi Telemetry tab filters them client-side.
+ */
+export const behaviorChecksQueryOptions = (organizationId: string) =>
+	osQuery.tenantBehavioralEvals.list.queryOptions({
+		input: { organizationId, limit: 100 },
+		staleTime: 30_000,
+	});
+
+/** Most recent runs of one behavior check definition. */
+export const behaviorCheckRunsQueryOptions = (
+	organizationId: string,
+	definitionId: string,
+) =>
+	osQuery.tenantBehavioralEvals.listRuns.queryOptions({
+		input: { organizationId, definitionId, limit: 5 },
+		staleTime: 30_000,
+	});
+
+/** One behavior check run with its cases and assertion results. */
+export const behaviorCheckRunQueryOptions = (
+	organizationId: string,
+	runId: string,
+) =>
+	osQuery.tenantBehavioralEvals.getRun.queryOptions({
+		input: { organizationId, runId },
+	});
+
 /** Definition changes going from revision `id` to revision `otherId`. */
 export const policyPackDiffQueryOptions = (id: string, otherId: string) =>
 	osQuery.controlPlane.diffPolicyPackRevisions.queryOptions({
