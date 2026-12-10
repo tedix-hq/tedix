@@ -118,13 +118,43 @@ test("usage ledger forwards the row limit and reports how many rows are shown", 
 	expect(output).toContain("Showing 1 of 2 billing rows.");
 });
 
+test("usage daily prints each day's shares and keeps them in JSON", async () => {
+	const days = [
+		{ day: "2026-12-09", aiPercent: 1.5, toolRunPercent: 0.5, toolPercent: 0 },
+	];
+	const run = (args: string[]) => {
+		const { options } = parseOptions(["usage", ...args]);
+		const programs: string[] = [];
+		return runOrgUsageCommand(
+			{
+				runCode: async (program) => {
+					programs.push(program);
+					return {
+						result: await new Function("billing", `return (${program})()`)({
+							get_daily_usage: () => days,
+						}),
+					};
+				},
+			},
+			options.positionals ?? [],
+			{ json: options.json, period: options.usagePeriod },
+		).then((output) => ({ output, programs }));
+	};
+	const json = await run(["daily", "--period", "7d", "--json"]);
+	expect(JSON.parse(json.output)).toEqual(days);
+	expect(json.programs[0]).toContain('window: "7d"');
+	expect((await run(["daily"])).output).toMatch(
+		/Day\s+AI %\s+Tool runs %\s+Tools %\n2026-12-09\s+1.5\s+0.5\s+0/,
+	);
+});
+
 test("usage is discoverable in help and shell completion", () => {
 	expect(rootHelp()).toContain("tedix usage");
 	expect(topLevelHelp("usage")).toContain("tedix usage ledger");
 	expect(
 		completionCommands().find((command) => command.names.includes("usage")),
 	).toMatchObject({
-		verbs: ["summary", "cost", "ledger"],
+		verbs: ["summary", "cost", "ledger", "daily"],
 		flags: ["--period", "--tedi", "--source", "--model"],
 	});
 });

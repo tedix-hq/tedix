@@ -20,6 +20,8 @@ export function orgUsageHelp(): string {
 		"        Show cost by tedi. The period defaults to 7d and the session limit to 50 (max 500).",
 		"  tedix usage ledger [--period <24h|7d|30d>] [--tedi <id>] [--source <source>] [--model <model>] [--limit <n>] [--json]",
 		"        Show the newest billing rows. The period defaults to 7d and the row limit to 200 (max 1000).",
+		"  tedix usage daily [--period <month|7d|30d>] [--json]",
+		"        Show each day's share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
 	].join("\n");
 }
 
@@ -86,6 +88,51 @@ function renderCost(value: CostDrilldownOutput): string {
 	return table(["Tedi", "Tokens", "Estimated USD", "Billable USD"], rows);
 }
 
+interface DailyShare {
+	day: string;
+	aiPercent: number;
+	toolRunPercent: number;
+	toolPercent: number;
+}
+
+function renderDaily(value: DailyShare[]): string {
+	if (!value.length) return "No credit usage in this period.";
+	return table(
+		["Day", "AI %", "Tool runs %", "Tools %"],
+		value.map((row) => [
+			row.day,
+			String(row.aiPercent),
+			String(row.toolRunPercent),
+			String(row.toolPercent),
+		]),
+	);
+}
+
+async function runDailyUsage(
+	client: GatewayProjectionClient,
+	options: UsageOptions,
+): Promise<string> {
+	const { period, tediId, source, model, limit } = options;
+	if (period !== undefined && !["month", "7d", "30d"].includes(period)) {
+		throw new Error("--period must be month, 7d or 30d for usage daily");
+	}
+	if ([tediId, source, model, limit].some((value) => value !== undefined)) {
+		throw new Error("usage daily only accepts --period and --json");
+	}
+	const program = `async () => await billing.get_daily_usage({ window: ${JSON.stringify(period ?? "month")} })`;
+	const result = await resolveCodeResult(
+		(page) => client.runCode(page),
+		await client.runCode(program),
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	if (!Array.isArray(result.value)) {
+		throw new Error("The gateway returned an unexpected usage daily result");
+	}
+	const value = result.value as DailyShare[];
+	return options.json ? JSON.stringify(value, null, 2) : renderDaily(value);
+}
+
 function renderLedger(value: BillingLedgerOutput): string {
 	const rows = value.rows.map((row) => [
 		row.snapshotAt,
@@ -108,12 +155,16 @@ export async function runOrgUsageCommand(
 	const [verb = "summary", extra] = positionals;
 	if (
 		extra !== undefined ||
-		(verb !== "summary" && verb !== "cost" && verb !== "ledger")
+		(verb !== "summary" &&
+			verb !== "cost" &&
+			verb !== "ledger" &&
+			verb !== "daily")
 	) {
 		throw new Error(
-			"Usage: tedix usage [summary|cost|ledger] (see tedix usage --help)",
+			"Usage: tedix usage [summary|cost|ledger|daily] (see tedix usage --help)",
 		);
 	}
+	if (verb === "daily") return runDailyUsage(client, options);
 	const { period, tediId, source, model, limit } = options;
 	if (
 		period !== undefined &&
