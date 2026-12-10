@@ -284,7 +284,7 @@ export function CodingModelsApp() {
 				name: input.name,
 				gateway,
 				enabled: test.call.ok,
-				models: test.call.ok && test.call.model ? [test.call.model] : [],
+				models: test.call.model ? [test.call.model] : [],
 			}),
 		});
 		return { id, test };
@@ -448,13 +448,27 @@ export function CodingModelsApp() {
 										commit(() => setProviderSpendLimit(policy, id, limit))
 									}
 									onTest={async () => {
+										const model = Object.keys(provider.models).find(
+											(id) => !provider.models[id]?.hidden,
+										);
 										const test = await osApi.dispatcherHealth.testRunnerGateway(
 											{
 												gateway: provider.gateway!,
+												model,
 											},
 										);
+										if (!provider.enabled && test.call.ok && test.call.model) {
+											await save.mutateAsync({
+												previous: policy,
+												policy: setProviderEnabled(
+													addCustomModel(policy, id, test.call.model),
+													id,
+													true,
+												),
+											});
+										}
 										return {
-											status: test.status,
+											status: test.call.ok ? "ok" : test.status,
 											models: test.models,
 										};
 									}}
@@ -945,7 +959,11 @@ function ProviderKeyPanel({
 								.finally(() => setTesting(false));
 						}}
 					>
-						{testing ? "Testing…" : "Test"}
+						{testing
+							? "Testing…"
+							: gateway && !provider.enabled
+								? "Test and turn on"
+								: "Test"}
 					</Button>
 					<Button
 						size="sm"
