@@ -33,7 +33,7 @@ function localTediFilter(input: Record<string, unknown>) {
 
 export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 	wait: {
-		tool: "wait_work_items",
+		tool: "wait_work_item",
 		write: false,
 		pathField: "id",
 		defaultInput: () => ({}),

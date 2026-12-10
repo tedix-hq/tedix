@@ -52,7 +52,7 @@ export async function waitForInput(
 		await workTool(
 			deps,
 			binding,
-			"wait_work_items",
+			"wait_work_item",
 			{
 				interactionId: requestId,
 				timeoutMs,

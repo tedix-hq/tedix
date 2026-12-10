@@ -108,7 +108,7 @@ function supervisor(details: unknown[], fake: Partial<Fake> = {}) {
 				);
 				return health.at(-1)!;
 			}
-			if (workToolCall(args)?.name === "wait_work_items") return waitChanged();
+			if (workToolCall(args)?.name === "wait_work_item") return waitChanged();
 			if (
 				workToolCall(args)?.name ===
 				"list_undelivered_work_interaction_responses"
