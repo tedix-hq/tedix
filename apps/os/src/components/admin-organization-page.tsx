@@ -50,6 +50,12 @@ const OrganizationInboundClientsSection = lazy(() =>
 	})),
 );
 
+const OrganizationPurposeSection = lazy(() =>
+	import("@/components/organization-purpose-section").then((mod) => ({
+		default: mod.OrganizationPurposeSection,
+	})),
+);
+
 const OrganizationSignInsSection = lazy(() =>
 	import("@/components/organization-sign-ins-section").then((mod) => ({
 		default: mod.OrganizationSignInsSection,
@@ -93,6 +99,7 @@ const SsoSection = lazy(() =>
 
 const ORGANIZATION_SECTION_ITEMS = [
 	["Profile", "organization-profile"],
+	["Purpose", "organization-purpose"],
 	["Appearance", "organization-appearance"],
 	["Plan", "organization-billing"],
 	["Sign-in", "organization-authentication"],
@@ -216,6 +223,12 @@ function AdminOrganizationBody({
 							dispatcherHealth: organization.metadata?.dispatcherHealth,
 						}}
 					/>
+				</Suspense>
+			</div>
+
+			<div id="organization-purpose" className="scroll-mt-24">
+				<Suspense fallback={<LoadingArea className="h-24" />}>
+					<OrganizationPurposeSection />
 				</Suspense>
 			</div>
 

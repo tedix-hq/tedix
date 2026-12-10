@@ -1643,6 +1643,14 @@ export const organizationInboundClientsQueryOptions = (
 		input: { organizationId },
 	});
 
+/** The organization's active Purpose Charter, or null when none is set. */
+export const organizationPurposeActiveQueryOptions = () =>
+	osQuery.organizationPurpose.getActive.queryOptions({ input: {} });
+
+/** Purpose Charter revision history, newest first. */
+export const organizationPurposeRevisionsQueryOptions = (limit = 20) =>
+	osQuery.organizationPurpose.listRevisions.queryOptions({ input: { limit } });
+
 /** Live Tedix sign-ins held by this organization's members. */
 export const organizationSignInsQueryOptions = (organizationId: string) =>
 	osQuery.organizations.listOrganizationMcpSignIns.queryOptions({
