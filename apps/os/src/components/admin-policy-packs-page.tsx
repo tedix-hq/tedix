@@ -11,6 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { useState } from "react";
+import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -307,6 +308,9 @@ export function AdminPolicyPacksPage() {
 											{pack.scope === "system" && (
 												<Badge variant="outline">Shared by Tedix</Badge>
 											)}
+											{pack.status !== "active" && (
+												<Badge variant="outline">Archived</Badge>
+											)}
 										</span>
 										<Text as="span" role="label" tone="secondary">
 											Version {formatCount(pack.version)}
@@ -323,6 +327,18 @@ export function AdminPolicyPacksPage() {
 									>
 										{openId === pack.id ? "Hide versions" : "Versions"}
 									</Button>
+									{pack.scope !== "system" && pack.status === "active" && (
+										<ArchiveDefinitionButton
+											noun="policy pack"
+											name={pack.name}
+											archive={(acknowledgeDependents) =>
+												osApi.controlPlane.deletePolicyPack({
+													id: pack.id,
+													acknowledgeDependents,
+												})
+											}
+										/>
+									)}
 								</span>
 								{openId === pack.id && <PolicyPackRevisions pack={pack} />}
 							</Surface>

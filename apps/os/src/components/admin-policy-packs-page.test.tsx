@@ -15,6 +15,7 @@ const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPacks: vi.fn(),
 	listPolicyPackRevisions: vi.fn(),
 	activatePolicyPackRevision: vi.fn(),
+	deletePolicyPack: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({
@@ -154,5 +155,57 @@ describe("AdminPolicyPacksPage", () => {
 			changeReason: "Activated Default policy version 2 for CTO Tedi",
 		});
 		expect(container.textContent).toContain("CTO Tedi now uses version 2.");
+	});
+
+	it("archives a pack in use only after the admin confirms its dependents", async () => {
+		controlPlaneApi.deletePolicyPack
+			.mockRejectedValueOnce(
+				Object.assign(new Error("in use"), {
+					data: {
+						code: "ROW_IN_USE",
+						dependents: [{ key: "tedi:cto", label: "CTO Tedi uses it" }],
+					},
+				}),
+			)
+			.mockResolvedValueOnce({ success: true });
+		const client = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		const root = createRoot(container);
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<AdminPolicyPacksPage />
+				</QueryClientProvider>,
+			),
+		);
+		cleanups.push(() => {
+			act(() => root.unmount());
+			container.remove();
+		});
+		await flush();
+		await act(async () => buttonNamed(container, "Archive")?.click());
+		await act(async () =>
+			Array.from(document.body.querySelectorAll("button"))
+				.filter((button) => button.textContent === "Archive")
+				.at(-1)
+				?.click(),
+		);
+		await flush();
+		expect(controlPlaneApi.deletePolicyPack).toHaveBeenLastCalledWith({
+			id: v2.id,
+			acknowledgeDependents: undefined,
+		});
+		expect(document.body.textContent).toContain("CTO Tedi uses it");
+		await act(async () =>
+			buttonNamed(document.body, "Archive anyway")?.click(),
+		);
+		await flush();
+		expect(controlPlaneApi.deletePolicyPack).toHaveBeenLastCalledWith({
+			id: v2.id,
+			acknowledgeDependents: ["tedi:cto"],
+		});
 	});
 });

@@ -11,6 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { RuntimeProfile } from "@tedix/api-contract/schemas/control-plane";
 import { useState } from "react";
+import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -311,9 +312,19 @@ export function AdminRuntimeProfilesPage() {
 							>
 								<span className="flex min-w-0 items-center gap-2">
 									<span className="grid min-w-0 flex-1 gap-0.5">
-										<Text as="strong" role="body" tone="strong" weight="medium">
-											{profile.name}
-										</Text>
+										<span className="flex min-w-0 flex-wrap items-center gap-1.5">
+											<Text
+												as="strong"
+												role="body"
+												tone="strong"
+												weight="medium"
+											>
+												{profile.name}
+											</Text>
+											{profile.status !== "active" && (
+												<Badge variant="outline">Archived</Badge>
+											)}
+										</span>
 										<Text as="span" role="label" tone="secondary">
 											Version {formatCount(profile.version)}
 											{profile.description ? ` · ${profile.description}` : ""}
@@ -329,6 +340,19 @@ export function AdminRuntimeProfilesPage() {
 									>
 										{openId === profile.id ? "Hide versions" : "Versions"}
 									</Button>
+									{profile.scope !== "system" &&
+										profile.status === "active" && (
+											<ArchiveDefinitionButton
+												noun="runtime profile"
+												name={profile.name}
+												archive={(acknowledgeDependents) =>
+													osApi.controlPlane.deleteRuntimeProfile({
+														id: profile.id,
+														acknowledgeDependents,
+													})
+												}
+											/>
+										)}
 								</span>
 								{openId === profile.id && (
 									<RuntimeProfileRevisions profile={profile} />
