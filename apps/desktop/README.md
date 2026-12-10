@@ -46,6 +46,7 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   The app menu is short too: About, **Check for Updates…**, **Settings…**
   (`Cmd+,`), Hide and Quit; **File → New Chat** is `Cmd+N`. Opened at login, Tedix
   starts in the menu bar without a window.
+- **Use the Dock menu.** Right-click the Dock icon for **New Chat…**, **Tedix Home**, **Settings…** and a link to waiting decisions when the Dock badge shows a count.
 - **Run this Mac's runners.** The app starts `tedix supervise`, which runs
   the runners in `~/.tedix/supervisor-runners.json`, as its own child
   process, and stops it when you quit (it waits up to 30 seconds before it

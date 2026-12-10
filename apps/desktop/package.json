@@ -14,6 +14,7 @@
 		"build:local": "bun scripts/package.ts local",
 		"package": "bun scripts/package.ts",
 		"build": "bun run compile && electron-builder --dir --publish never",
+		"test:run": "bun test --isolate src",
 		"type-check": "tsc --noEmit"
 	},
 	"devDependencies": {

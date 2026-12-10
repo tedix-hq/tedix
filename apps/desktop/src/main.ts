@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DOCK_WAITING_ID, dockMenuItems } from "./dock-menu";
 import { helpMenu } from "./help-menu";
 import {
 	COPY_PAGE_LINK_ID,
@@ -2237,9 +2238,16 @@ let waitingCount: unknown;
 let trayRead = 0;
 
 function updateTrayStatus(): void {
-	const { title, tooltip } = trayStatus(loginBadge, waitingCount);
+	const { title, tooltip, menuLabel } = trayStatus(loginBadge, waitingCount);
 	tray?.setTitle(title);
 	tray?.setToolTip(tooltip);
+	const dock = app.dock;
+	const waitingItem = dock?.getMenu()?.getMenuItemById(DOCK_WAITING_ID);
+	if (waitingItem) {
+		waitingItem.label = menuLabel;
+		waitingItem.visible = Boolean(menuLabel);
+	}
+	dock?.setBadge(menuLabel ? title : "");
 }
 
 function clearTrayCount(): void {
@@ -2701,6 +2709,16 @@ else if (process.argv.includes("--local-model")) {
 		// A wait for tasks does not outlive the app that chose it.
 		rmSync(updateWaitingFile(), { force: true });
 		setMenu();
+		app.dock?.setMenu(
+			Menu.buildFromTemplate(
+				dockMenuItems(
+					newChatItem(),
+					openOsPage,
+					() => openSettings(),
+					trayStatus(loginBadge, waitingCount).menuLabel,
+				),
+			),
+		);
 		// Opened at login, Tedix starts in the menu bar without a window.
 		const atLogin = await openedAtLogin();
 		const first = firstRun();
