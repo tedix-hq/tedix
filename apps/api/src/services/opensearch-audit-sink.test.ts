@@ -81,7 +81,7 @@ async function event(
 		},
 		receipt: {
 			id: `receipt-${sequence}`,
-			operation: "work.add_comment",
+			operation: "work.add_work_item_comment",
 			actor: "external_agent:agent-fictional",
 			verified: true,
 			url: "https://os.example.test/work/items/work-fictional",

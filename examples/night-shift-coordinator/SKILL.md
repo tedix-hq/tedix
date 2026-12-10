@@ -23,7 +23,7 @@ capabilities:
         list_dispatcher_health,
         update_work_item_specification,
         complete_work_item,
-        add_comment,
+        add_work_item_comment,
         list_os_outputs,
         get_os_output,
         create_os_output,

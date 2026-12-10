@@ -120,7 +120,7 @@ function fixture() {
 			writes.push({ type: "plan", id, ...update });
 			return value;
 		},
-		add_comment: async ({ id, ...comment }) => {
+		add_work_item_comment: async ({ id, ...comment }) => {
 			comments.get(id).push(comment);
 			writes.push({ type: "comment", id, ...comment });
 			return comment;

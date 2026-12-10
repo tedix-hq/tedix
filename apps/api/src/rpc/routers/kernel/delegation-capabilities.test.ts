@@ -72,7 +72,7 @@ describe("read-only Work sweeps", () => {
 			route,
 		});
 		const tools = result.capabilityPlan?.allowedToolIds ?? [];
-		expect(tools).not.toContain("work.add_comment");
+		expect(tools).not.toContain("work.add_work_item_comment");
 		expect(tools).not.toContain("work.complete_work_item");
 		expect(tools).toContain("work.list_work_items");
 		expect(tools).toContain("os.create_os_output");
@@ -127,7 +127,9 @@ describe("request-derived capability plans", () => {
 			requiredCapabilities: ["work.comment", "work.read"],
 			missingCapabilities: [],
 		});
-		expect(result.capabilityPlan?.allowedToolIds).toContain("work.add_comment");
+		expect(result.capabilityPlan?.allowedToolIds).toContain(
+			"work.add_work_item_comment",
+		);
 		expect(result.capabilityPlan?.allowedToolIds).toContain(
 			"work.list_work_item_attempts",
 		);
@@ -145,7 +147,7 @@ describe("request-derived capability plans", () => {
 			"close_completed_work_item",
 		);
 		expect(closeout.capabilityPlan?.allowedToolIds).not.toContain(
-			"work.add_comment",
+			"work.add_work_item_comment",
 		);
 		expect(closeout.capabilityPlan?.allowedToolIds).not.toContain(
 			"work.complete_work_item",
@@ -255,8 +257,10 @@ describe("request-derived capability plans", () => {
 				route,
 			).requiredCapabilities,
 		).toEqual([]);
-		const mapped = order(content, ["work.add_comment"]).capabilityPlan;
-		expect(mapped?.allowedToolIds).toContain("work.add_comment");
+		const mapped = order(content, [
+			"work.add_work_item_comment",
+		]).capabilityPlan;
+		expect(mapped?.allowedToolIds).toContain("work.add_work_item_comment");
 		expect(mapped?.missingCapabilities).toEqual([]);
 	});
 	it("does not grant access from appended CLI repository metadata", () => {

@@ -85,6 +85,9 @@ export const CATALOG_TOOL_ID_OVERRIDES: Record<string, string> = {
 export const TOOL_ID_RENAMES: Record<string, string> = {
 	// Collided with the Docs MCP connector's docs.list_docs_sites in Code Mode.
 	"docs/listSites": "list_docs_sites",
+	// One name for commenting on a Work Item: the MCP aggregate already
+	// exposes add_work_item_comment, so the work app row follows it.
+	"workItems/addComment": "add_comment",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -859,6 +862,7 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/moveCase": "move_epic",
 	"workItems/attachCaseWorkItem": "attach_work_case_item",
 	"workItems/addCaseComment": "add_work_case_comment",
+	"workItems/addComment": "add_work_item_comment",
 	"workItems/detachCaseWorkItem": "detach_work_case_item",
 	"workItems/restoreFiling": "restore_work_filing",
 	"workItems/decideEscalatedReview": "decide_escalated_work_review",

@@ -1099,7 +1099,7 @@ describe("owner gateway approvals", () => {
 			client().recordPolicyToolApproval({
 				organizationId: "org-2",
 				appSlug: "example-unified",
-				toolId: "add_comment",
+				toolId: "add_work_item_comment",
 				reason: "Work items run without approval (platform default)",
 				operationId: "work_items",
 			}),

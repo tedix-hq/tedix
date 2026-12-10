@@ -153,12 +153,15 @@ async function runHook(
 				}
 				if (
 					typeof stdinInput === "string" &&
-					stdinInput.startsWith("async () => await work.add_comment(")
+					stdinInput.startsWith("async () => await work.add_work_item_comment(")
 				) {
 					const input = JSON.parse(
-						stdinInput.slice("async () => await work.add_comment(".length, -1),
+						stdinInput.slice(
+							"async () => await work.add_work_item_comment(".length,
+							-1,
+						),
 					);
-					gatewayCalls.push(["work.add_comment", input, args]);
+					gatewayCalls.push(["work.add_work_item_comment", input, args]);
 					return { id: "comment" };
 				}
 				if (args.includes("code"))

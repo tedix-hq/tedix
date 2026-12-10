@@ -14,7 +14,7 @@ import {
 
 const plan: DelegationCapabilityPlan = {
 	version: "delegation-capabilities.v1",
-	allowedToolIds: ["work.add_comment"],
+	allowedToolIds: ["work.add_work_item_comment"],
 	requiredCapabilities: ["work.comment"],
 	missingCapabilities: [],
 	urls: [],
@@ -26,7 +26,7 @@ async function replay(authorized: boolean) {
 		assert.match(code, /discover.describe/);
 		return [
 			{
-				callable: "work.add_comment",
+				callable: "work.add_work_item_comment",
 				authorized,
 				missingScopes: authorized ? [] : ["mcp:work.write"],
 				parameters: { type: "object", required: ["id", "body"] },
@@ -40,7 +40,7 @@ await assert.rejects(replay(false), /mcp:work.write.*No scopes were added/);
 assert.equal(modelCalls, 0, "missing scope fails before inference");
 assert.match((await replay(true))[0]!, /"required":\["id","body"\]/);
 const row = {
-	callable: "work.add_comment",
+	callable: "work.add_work_item_comment",
 	authorized: true,
 	parameters: { type: "object" },
 };
@@ -51,7 +51,7 @@ for (const result of [
 ]) {
 	assert.match(
 		(await preflightDelegationTools(plan, async () => result))[0]!,
-		/work.add_comment/,
+		/work.add_work_item_comment/,
 	);
 }
 for (const result of [
@@ -85,7 +85,7 @@ const metadataHeavySchemas = await preflightDelegationTools(
 		return rows;
 	},
 );
-assert.match(metadataHeavySchemas[0]!, /work.add_comment/);
+assert.match(metadataHeavySchemas[0]!, /work.add_work_item_comment/);
 await assert.rejects(
 	preflightDelegationTools(
 		{ ...plan, missingCapabilities: ["work.comment"] },
@@ -162,7 +162,7 @@ assert.deepEqual(
 );
 // Replay: a busy gateway served a catalog without the Work namespace, and the
 // first describe failed the whole delegated turn before inference.
-const degraded = `Execution error: Callable "work.add_comment" is not exposed in the current gateway catalog. Nearest namespaces: home, organizations, flow.`;
+const degraded = `Execution error: Callable "work.add_work_item_comment" is not exposed in the current gateway catalog. Nearest namespaces: home, organizations, flow.`;
 let catalogReads = 0;
 const recovered = await preflightDelegationTools(plan, async () => {
 	catalogReads++;
@@ -176,7 +176,7 @@ const recovered = await preflightDelegationTools(plan, async () => {
 	return [row];
 }, [0, 0, 0]);
 assert.equal(catalogReads, 4);
-assert.match(recovered[0]!, /work\.add_comment/);
+assert.match(recovered[0]!, /work\.add_work_item_comment/);
 let persistentReads = 0;
 await assert.rejects(
 	preflightDelegationTools(plan, async () => {
@@ -201,7 +201,7 @@ assert.equal(otherReads, 1, "an explicit denial stays terminal");
 // back with discover.read_result and verify it, never read the preview.
 const draftPlan = {
 	...plan,
-	allowedToolIds: ["docs.create_document", "work.add_comment"],
+	allowedToolIds: ["docs.create_document", "work.add_work_item_comment"],
 };
 const largeRows = draftPlan.allowedToolIds.map((callable) => ({
 	callable,
@@ -358,9 +358,9 @@ const [osSchema] = await preflightDelegationTools(osPlan, async () => [
 assert.ok(osSchema!.length <= TOOL_SCHEMA_CHAR_CAP);
 // A schema under the cap is passed through byte for byte.
 assert.equal(
-	compactToolSchema("work.add_comment", { type: "object" }),
+	compactToolSchema("work.add_work_item_comment", { type: "object" }),
 	JSON.stringify({
-		callable: "work.add_comment",
+		callable: "work.add_work_item_comment",
 		parameters: { type: "object" },
 	}),
 );
@@ -407,7 +407,7 @@ await assert.rejects(
 	preflightDelegationTools(
 		{
 			...plan,
-			allowedToolIds: ["read_steward_work", "work.add_comment"],
+			allowedToolIds: ["read_steward_work", "work.add_work_item_comment"],
 		},
 		async () => [{ ...row, authorized: false }],
 	),

@@ -191,6 +191,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_unmapped_capability_entities: "capabilities/unmapped",
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	accept_work_item: "workItems/accept",
+	add_work_item_comment: "workItems/addComment",
+	// Retired spelling, kept for servers that have not renamed the tool yet.
 	add_comment: "workItems/addComment",
 	add_work_case_comment: "workItems/addCaseComment",
 	append_work_attempt_steps: "workItems/appendAttemptSteps",

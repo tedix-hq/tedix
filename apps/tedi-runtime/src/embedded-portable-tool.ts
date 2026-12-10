@@ -12,7 +12,7 @@ const EMBEDDED_WORK_COMMENT_ROLES = new Set([
 const EMBEDDED_WORK_CALLABLES = {
 	list: "work.list_work_items",
 	events: "work.list_work_item_events",
-	comment: "work.add_comment",
+	comment: "work.add_work_item_comment",
 } as const;
 
 interface RawEmbeddedWorkItem {
@@ -397,7 +397,7 @@ export function embeddedPortableArgs(
 		hostRole?: string;
 	},
 ): Record<string, unknown> {
-	if (callable !== "work.add_comment") return args;
+	if (callable !== "work.add_work_item_comment") return args;
 	if (
 		!EMBEDDED_WORK_COMMENT_ROLES.has(
 			String(authority.hostRole || "")

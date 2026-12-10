@@ -25,7 +25,7 @@ assert.throws(
 
 assert.deepEqual(
 	embeddedPortableArgs(
-		"work.add_comment",
+		"work.add_work_item_comment",
 		{ id: "work-1", body: "Verified", metadata: { embeddedActor: "forged" } },
 		{
 			hostOrganizationId: "acme-org",
@@ -50,7 +50,7 @@ assert.deepEqual(
 assert.throws(
 	() =>
 		embeddedPortableArgs(
-			"work.add_comment",
+			"work.add_work_item_comment",
 			{ id: "work-1", body: "forged" },
 			{
 				hostOrganizationId: "acme-org",
@@ -198,7 +198,7 @@ const embeddedAuthority = {
 	allowedCallables: [
 		"work.list_work_items",
 		"work.list_work_item_events",
-		"work.add_comment",
+		"work.add_work_item_comment",
 	],
 };
 
@@ -261,7 +261,7 @@ assert.deepEqual(
 );
 await assert.rejects(
 	executeEmbeddedPortableCall({
-		callable: "work.add_comment",
+		callable: "work.add_work_item_comment",
 		args: { id: "delegation", body: "Do not publish" },
 		authority: embeddedAuthority,
 		execute,
@@ -269,13 +269,13 @@ await assert.rejects(
 	/not customer-visible/,
 );
 await executeEmbeddedPortableCall({
-	callable: "work.add_comment",
+	callable: "work.add_work_item_comment",
 	args: { id: "customer-work", body: "Published" },
 	authority: embeddedAuthority,
 	execute,
 });
 assert.deepEqual(calls.at(-1), {
-	callable: "work.add_comment",
+	callable: "work.add_work_item_comment",
 	args: {
 		id: "customer-work",
 		body: "Published",

@@ -184,7 +184,7 @@ export function deriveDelegationCapabilityPlan(input: {
 			/\.get_os_output$/.test(id),
 		);
 		if (!mapped && card) {
-			// Canonical platform callable, as for work.add_comment below.
+			// Canonical platform callable, as for work.add_work_item_comment below.
 			capabilities.push("output.read");
 			tools.add("os.get_os_output");
 		} else providerTool("output.read", /\.get_os_output$/);
@@ -244,17 +244,17 @@ export function deriveDelegationCapabilityPlan(input: {
 		)
 	) {
 		const mapped = [...route.plannedToolIds, ...activityTools].some((id) =>
-			/\.(?:add_comment|add_work_item_comment|work_item_comment)$/.test(id),
+			/\.(?:add_work_item_comment|add_comment|work_item_comment)$/.test(id),
 		);
 		if (!mapped && card) {
 			// Canonical platform callable; the child still verifies its own grant
 			// with discover.describe before inference. No scopes are added here.
 			capabilities.push("work.comment");
-			tools.add("work.add_comment");
+			tools.add("work.add_work_item_comment");
 		} else {
 			providerTool(
 				"work.comment",
-				/\.(?:add_comment|add_work_item_comment|work_item_comment)$/,
+				/\.(?:add_work_item_comment|add_comment|work_item_comment)$/,
 			);
 		}
 	}

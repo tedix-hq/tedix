@@ -224,7 +224,7 @@ import { aigMetadataHeader } from "./llm";
 	} as never;
 	const controller = new AbortController();
 	await tedixMcpAITools(runtime).tedix_mcp_call_tool!.execute!(
-		{ callable: "work.add_comment", args: {} },
+		{ callable: "work.add_work_item_comment", args: {} },
 		{
 			toolCallId: "budget-test",
 			messages: [],

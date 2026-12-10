@@ -391,7 +391,7 @@ export default {
 						);
 					}
 					checked(
-						await api.add_comment({
+						await api.add_work_item_comment({
 							id: item.id,
 							body: `${marker}: ${review.decision}. ${review.reason}\nLearned: ${review.learned}`,
 							metadata: {

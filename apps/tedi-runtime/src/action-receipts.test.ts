@@ -7,7 +7,7 @@ import {
 import { AGENT_RUNTIME_PROMPT } from "./runtime-tool-guidance";
 
 const receipt = {
-	operation: "work.add_comment",
+	operation: "work.add_work_item_comment",
 	actor: "tedi:worker-1",
 	verified: true,
 	url: "https://os.example.test/work/items/work-1",

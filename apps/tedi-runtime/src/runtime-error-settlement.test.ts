@@ -25,7 +25,7 @@ for (const message of [
 	"Durable provider-call ceiling reached",
 	"Interrupted tool effects require reconciliation before recovery",
 	"Paid inference requires private native origin capture",
-	"Delegation preflight failed: work.add_comment is unauthorized; missing scopes: mcp:work.write",
+	"Delegation preflight failed: work.add_work_item_comment is unauthorized; missing scopes: mcp:work.write",
 	"capability tool unavailable: web_search; return to Home for rerouting",
 	"capability gap: web.search; return to Home for rerouting",
 	"Chat inference denied for stopped run: persisted-run",

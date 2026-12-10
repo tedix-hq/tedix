@@ -1456,7 +1456,7 @@ describe("approved owner tool call replay", () => {
 		},
 	};
 	const native = {
-		name: "work.add_comment",
+		name: "work.add_work_item_comment",
 		annotations: { readOnlyHint: false },
 		wire: { name: "tedix__add_comment", endpoint: "workItems/addComment" },
 	};

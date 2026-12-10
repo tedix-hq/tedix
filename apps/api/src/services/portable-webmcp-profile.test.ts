@@ -160,7 +160,7 @@ describe("admitPortableWebMcpProfile", () => {
 						},
 						{
 							authority: "tedix_tenant" as const,
-							callable: "work.add_comment",
+							callable: "work.add_work_item_comment",
 							name: "add_work_comment",
 							description: "Add a tenant Work Item comment",
 							inputSchema: {
@@ -199,7 +199,7 @@ describe("admitPortableWebMcpProfile", () => {
 		});
 		expect(
 			result.profile?.routes[0]?.tools.map((tool) => tool.callable),
-		).toEqual(["work.list_work_items", "work.add_comment"]);
+		).toEqual(["work.list_work_items", "work.add_work_item_comment"]);
 		expect(result.diagnostics.at(-1)).toEqual({
 			callable: "work.complete_work_item",
 			status: "rejected",

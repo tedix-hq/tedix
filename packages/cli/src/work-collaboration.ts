@@ -56,7 +56,7 @@ async function postComment(
 	if (as) {
 		return boardCall(
 			ctx,
-			mutationCallable(as, "work.add_comment"),
+			mutationCallable(as, "work.add_work_item_comment"),
 			withSession(ctx, {
 				id,
 				body,
@@ -66,7 +66,7 @@ async function postComment(
 	}
 	return boardCall(
 		ctx,
-		"work.add_comment",
+		"work.add_work_item_comment",
 		withSession(ctx, {
 			id,
 			body,
@@ -88,7 +88,7 @@ export async function workComment(
 		throw new Error("work comment --contradicts requires --evidence <ref>");
 	const call = await boardCall(
 		ctx,
-		mutationCallable(ctx.work.as, "work.add_comment"),
+		mutationCallable(ctx.work.as, "work.add_work_item_comment"),
 		withSession(ctx, {
 			id,
 			body: text.trim(),

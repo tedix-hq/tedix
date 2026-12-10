@@ -15,7 +15,7 @@ import {
 const bindings = [
 	["work", "report_work_agent_session_status", "workAgentSessions/report"],
 	["work", "heartbeat_work_item_attempt", "workItems/heartbeatAttempt"],
-	["work", "add_comment", "workItems/addComment"],
+	["work", "add_work_item_comment", "workItems/addComment"],
 	["work", "start_work_item_attempt", "workItems/startAttempt"],
 	["work", "settle_work_item_attempt", "workItems/settleAttempt"],
 	["os", "create_os_output", "osWorkspaces/outputs/create"],
@@ -144,7 +144,7 @@ it("never extends the platform default to an external agent", async () => {
 				approved: false,
 			})),
 		});
-		const binding = tool("add_comment", "workItems/addComment");
+		const binding = tool("add_work_item_comment", "workItems/addComment");
 		const result = await requireDestructiveToolApproval(
 			ctx,
 			binding,

@@ -54,7 +54,7 @@ describe("tedi autonomous actions", () => {
 
 it("preview and confirmation arguments cannot create authority under standing consent", async () => {
 	for (const [toolId, config] of [
-		["add_comment", { transport: "rpc", approvalPolicy: "always" }],
+		["add_work_item_comment", { transport: "rpc", approvalPolicy: "always" }],
 		["stripe:create_checkout_session", { transport: "rpc" }],
 		["linkedin:create_post", { transport: "rpc" }],
 	] as Array<[string, Record<string, JsonValue>]>) {

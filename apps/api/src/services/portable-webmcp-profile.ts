@@ -160,7 +160,7 @@ const EMBEDDED_TENANT_TOOLS = new Map<
 >([
 	["work.list_work_items", "read"],
 	["work.list_work_item_events", "read"],
-	["work.add_comment", "write"],
+	["work.add_work_item_comment", "write"],
 ]);
 
 /** Remove the installation-owned tenant binding before a schema reaches UI. */
