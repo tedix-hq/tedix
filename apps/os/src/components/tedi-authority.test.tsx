@@ -24,6 +24,9 @@ const delegationApi = vi.hoisted(() => ({
 	revokeEntrustment: vi.fn(),
 	recordPromotionDecision: vi.fn(),
 	listPermissions: vi.fn(),
+	listDecisions: vi.fn(),
+	listActivities: vi.fn(),
+	decideDecision: vi.fn(),
 	setPermission: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn() }));
@@ -504,6 +507,14 @@ beforeEach(() => {
 		tediId: TEDI_ID,
 		permissions: [],
 	});
+	delegationApi.listDecisions.mockResolvedValue({
+		decisions: [],
+		nextCursor: null,
+	});
+	delegationApi.listActivities.mockResolvedValue({
+		activities: [],
+		nextCursor: null,
+	});
 	tedisApi.get.mockResolvedValue({ id: TEDI_ID, displayName: "CTO Tedi" });
 	for (const mock of Object.values(controlPlaneApi)) mock.mockReset();
 	tedisApi.list.mockResolvedValue({ data: [] });
@@ -795,6 +806,61 @@ const buttonNamed = (root: ParentNode, name: string) =>
 	Array.from(root.querySelectorAll("button")).find(
 		(button) => button.textContent === name,
 	);
+
+describe("TediAuthority delegation decisions", () => {
+	const DECISION_ID = "bbbbbbbb-0000-4000-8000-000000000001";
+	const pendingDecision = {
+		id: DECISION_ID,
+		kind: "grant_entrustment",
+		status: "proposed",
+		tediId: TEDI_ID,
+		proposedById: "proposer-agent",
+		toEntrustmentLevel: "execute_reviewed",
+		proposalExpiresAt: "2026-09-12T08:30:00.000Z",
+		evidenceRefs: ["evidence://one"],
+	};
+	const approve = (container: HTMLElement) =>
+		[...container.querySelectorAll("button")].find(
+			(b) => b.textContent === "Approve",
+		);
+
+	it("lets an approver approve a pending decision", async () => {
+		delegationApi.listDecisions.mockResolvedValue({
+			decisions: [pendingDecision],
+			nextCursor: null,
+		});
+		delegationApi.listActivities.mockResolvedValue({
+			activities: [activity("Publish the weekly revenue summary")],
+			nextCursor: null,
+		});
+		delegationApi.decideDecision.mockResolvedValue({});
+		const { container } = renderSection();
+		await flush();
+		expect(container.textContent).toContain("Proposed by proposer-agent");
+		expect(container.textContent).toContain(
+			"Publish the weekly revenue summary",
+		);
+		await act(async () => {
+			approve(container)?.click();
+		});
+		await flush();
+		expect(delegationApi.decideDecision).toHaveBeenCalledWith(
+			{ decisionId: DECISION_ID, approved: true },
+		);
+	});
+
+	it("hides the decide buttons from a viewer without authority", async () => {
+		viewer.role = "member";
+		delegationApi.listDecisions.mockResolvedValue({
+			decisions: [pendingDecision],
+			nextCursor: null,
+		});
+		const { container } = renderSection();
+		await flush();
+		expect(container.textContent).toContain("Proposed by proposer-agent");
+		expect(approve(container)).toBeUndefined();
+	});
+});
 
 describe("TediAuthority recent changes", () => {
 	const auditEvent = (

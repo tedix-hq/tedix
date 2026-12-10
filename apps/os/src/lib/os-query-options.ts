@@ -1667,6 +1667,18 @@ export const tediNamesQueryOptions = () => tediRosterQueryOptions(100);
 export const earnedDelegationProfileQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.getProfile.queryOptions({ input: { tediId } });
 
+/** Pending promotion and entrustment proposals for one tedi. */
+export const earnedDelegationDecisionsQueryOptions = (tediId: string) =>
+	osQuery.earnedDelegation.listDecisions.queryOptions({
+		input: { tediId, status: "proposed", limit: 25 },
+	});
+
+/** Activities the organization can entrust (active ones). */
+export const earnedDelegationActivitiesQueryOptions = () =>
+	osQuery.earnedDelegation.listActivities.queryOptions({
+		input: { status: "active", limit: 100 },
+	});
+
 export const tediPermissionsQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.listPermissions.queryOptions({ input: { tediId } });
 
