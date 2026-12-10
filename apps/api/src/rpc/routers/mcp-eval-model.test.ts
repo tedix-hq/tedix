@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 	workflow: vi.fn(),
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: mocks.registry,
+	getPublishedModelCatalog: mocks.registry,
 }));
 vi.mock("@tedix/db/queries/apps", () => ({ getAppBySlug: mocks.app }));
 import { mcpEvalContractRouter } from "./mcp-eval";

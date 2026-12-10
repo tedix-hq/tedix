@@ -189,10 +189,13 @@ describe("scheduled dispatch under disabled fleet authority", () => {
 	it("keeps every staggered fleet job behind the authority gate", async () => {
 		const accessed: Array<string | symbol> = [];
 		for (const [id, cron] of Object.entries(MAINTENANCE_CRONS)) {
+			// Jobs that run in every mode; models.dev pricing also feeds the
+			// Providers page and BYOK cost on self-hosted installations.
 			if (
 				id === "content-sync" ||
 				id === "routing-retune" ||
-				id === "factory-weight-update"
+				id === "factory-weight-update" ||
+				id === "models-dev-sync"
 			)
 				continue;
 			await scheduled(

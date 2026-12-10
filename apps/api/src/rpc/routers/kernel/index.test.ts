@@ -253,7 +253,7 @@ vi.mock("@tedix/db/queries/model-catalog", async () => {
 	const { modelCatalogConfig, modelCatalogEntry } =
 		await import("@tedix/api-contract/test/model-catalog");
 	return {
-		getModelCatalogConfig: vi.fn(async () =>
+		getPublishedModelCatalog: vi.fn(async () =>
 			modelCatalogConfig([modelCatalogEntry("workers-ai/@cf/example/route")]),
 		),
 	};

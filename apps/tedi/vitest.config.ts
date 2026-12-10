@@ -20,6 +20,9 @@ export default defineConfig({
 		// Workstation tests launch real Git, shell, and Node processes. Parallel
 		// workers turn process startup contention into false 5-second timeouts.
 		maxWorkers: 1,
+		// Even serialized, a shared CI runner has stalled single real-Git tests
+		// that take under a second locally to 7-10 seconds. A hang still fails.
+		testTimeout: 20_000,
 		include: ["src/**/*.test.ts", "test/**/*.test.ts", "scripts/**/*.test.ts"],
 		exclude: ["e2e/**", "test/e2e/**", "src/**/*.workerd.test.ts"],
 		// `@cloudflare/containers` ships ESM with extensionless internal

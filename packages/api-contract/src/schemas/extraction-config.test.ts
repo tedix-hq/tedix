@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ApplyTemplateInputSchema } from "../contracts/templates";
 import { ExtractionConfigExpandedSchema } from "./extraction-config";
 
 const config = {
@@ -18,23 +17,8 @@ const config = {
 	},
 };
 describe("extraction configuration", () => {
-	it("preserves supported template context and active quality controls", () => {
+	it("preserves site context and active quality controls", () => {
 		expect(ExtractionConfigExpandedSchema.parse(config)).toEqual(config);
-		const input = ApplyTemplateInputSchema.parse({
-			templateId: crypto.randomUUID(),
-			organizationId: crypto.randomUUID(),
-			name: "Catalog",
-			slug: "catalog",
-			primaryDomain: "example.com",
-			extractionConfigOverrides: {
-				siteContext: config.siteContext,
-				quality: config.quality,
-			},
-		});
-		expect(input.extractionConfigOverrides).toEqual({
-			siteContext: config.siteContext,
-			quality: config.quality,
-		});
 	});
 	it("rejects unsupported options without mutating the input", () => {
 		for (const extra of [

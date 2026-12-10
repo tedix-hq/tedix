@@ -489,7 +489,7 @@ describe("platform cron path receipts", () => {
 				{
 					event: "platform.cron.receipt_start_failed",
 					scheduleId: "provider-sync",
-					exception: { type: "UnknownThrown", cause: { type: "Error" } },
+					exception: { type: "DrizzleQueryError", cause: { type: "Error" } },
 				},
 				expect.objectContaining({
 					event: "platform.cron.path_failed",
@@ -500,7 +500,7 @@ describe("platform cron path receipts", () => {
 				{
 					event: "platform.cron.receipt_finish_failed",
 					scheduleId: "provider-sync",
-					exception: { type: "UnknownThrown", cause: { type: "Error" } },
+					exception: { type: "DrizzleQueryError", cause: { type: "Error" } },
 				},
 			]);
 			expect(JSON.stringify(errorLog.mock.calls)).not.toContain(secret);

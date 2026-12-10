@@ -19,7 +19,7 @@ vi.mock("./kernel/billing-reservation", () => ({
 	kernelProviderRate: mocks.rate,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: mocks.catalog,
+	getPublishedModelCatalog: mocks.catalog,
 }));
 vi.mock("@tedix/db/queries/data-residency", () => ({
 	getOrganizationResidencyPolicy: mocks.policy,

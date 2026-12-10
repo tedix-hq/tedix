@@ -17,6 +17,7 @@ import {
 	OsBlueprintRequirementsSchema,
 	OsBlueprintSkillRequirementSchema,
 	OsWorkspaceSchema,
+	parseStoredOsBlueprintDefinition,
 } from "../schemas/os-workspaces";
 import {
 	procedureInputSchema,
@@ -260,14 +261,17 @@ describe("blueprint requirements", () => {
 			gadgets: [],
 			requirements: null,
 		});
-		// Free-form requirement strings are gone; the old keys are not revived.
-		const legacy = OsBlueprintDefinitionSchema.parse({
-			gadgets: [],
-			skills: ["lead-triage"],
-			connections: ["gmail"],
-			policyRequirements: ["budget"],
-			layout: { grid: [1, 2] },
-		});
+		// A stored revision with free-form requirement strings still loads; the
+		// old keys are not revived, and `skills` strings are not skill assets.
+		const legacy = parseStoredOsBlueprintDefinition(
+			JSON.stringify({
+				gadgets: [],
+				skills: ["lead-triage"],
+				connections: ["gmail"],
+				policyRequirements: ["budget"],
+				layout: { grid: [1, 2] },
+			}),
+		);
 		expect(legacy).toEqual({ gadgets: [], requirements: null });
 	});
 });

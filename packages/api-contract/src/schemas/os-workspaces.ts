@@ -3100,13 +3100,24 @@ export const OsBlueprintDefinitionSchema = z
  * Parses the stored `os_blueprint_revisions.definition` text. Factory revisions
  * written before 2026-09-10 carry the retired `claims[]` key on each template's
  * acceptance contract; the strict contract schema rejects it, so it is dropped
- * on read exactly as Work Item rows drop it. The stored row is never rewritten,
- * and new writes still validate against the strict schema.
+ * on read exactly as Work Item rows drop it. Revisions recorded before pinned
+ * requirements carry free-form `skills` strings, which are not carried skill
+ * assets; that array is dropped on read too. The stored row is never
+ * rewritten, and new writes still validate against the strict schema.
  */
 export function parseStoredOsBlueprintDefinition(
 	text: string,
 ): OsBlueprintDefinition {
-	const stored = JSON.parse(text) as { factory?: { templates?: unknown } };
+	const stored = JSON.parse(text) as {
+		factory?: { templates?: unknown };
+		skills?: unknown;
+	};
+	if (
+		Array.isArray(stored?.skills) &&
+		stored.skills.some((skill) => typeof skill === "string")
+	) {
+		delete stored.skills;
+	}
 	const templates = stored?.factory?.templates;
 	if (Array.isArray(templates)) {
 		for (const template of templates) {
