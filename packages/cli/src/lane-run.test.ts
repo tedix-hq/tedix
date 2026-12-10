@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { prepareLaneAgent, type LaneAgentTurnResult } from "./lane-agent";
 import { runLane } from "./lane";
-import { runLaneProcess, LANE_HEARTBEAT_MS } from "./lane-run";
+import { runLaneProcess, LANE_HEARTBEAT_MS, toolUsageLabel } from "./lane-run";
 import { codexTranscript } from "./lane-telemetry";
 
 const dirs: string[] = [];
@@ -1035,3 +1035,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 		}
 	},
 );
+
+describe("toolUsageLabel", () => {
+	it("reports shell commands as bash and caps long labels", () => {
+		const command = `export TEDIX_AGENT_SESSION=opencode:ses_x ${"a ".repeat(300)}`;
+		expect(toolUsageLabel(command, "execute")).toBe("bash");
+		expect(toolUsageLabel(command).length).toBeLessThanOrEqual(100);
+		expect(toolUsageLabel("read")).toBe("read");
+	});
+});

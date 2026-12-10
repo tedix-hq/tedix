@@ -88,6 +88,14 @@ function devinDeclaredExchange(message: string): boolean {
 	);
 }
 
+/** Usage-record key for a tool call; shell commands are reported as 'bash' and
+ * any label is capped so a usage label can never fail the run result schema. */
+export function toolUsageLabel(name: string, kind?: string): string {
+	if (kind === "execute") return "bash";
+	const label = name.trim().replace(/\s+/g, " ");
+	return (label || "tool").slice(0, 100);
+}
+
 export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
@@ -1220,7 +1228,8 @@ async function runLaneProcessWithReporter(
 				if (event.status === "open" && !nativeToolCalls.has(event.id)) {
 					nativeToolCalls.add(event.id);
 					nativeToolActions++;
-					telemetry.tools[event.name] = (telemetry.tools[event.name] ?? 0) + 1;
+					const toolLabel = toolUsageLabel(event.name, event.kind);
+					telemetry.tools[toolLabel] = (telemetry.tools[toolLabel] ?? 0) + 1;
 					const command = event.input?.command ?? event.input?.CommandLine;
 					const path =
 						event.input?.filePath ??
@@ -1711,11 +1720,14 @@ async function runLaneProcessWithReporter(
 			otlp.usageSamples = otlp.usageSamples.slice(
 				otlpBefore?.usageSamples?.length ?? 0,
 			);
-		otlp.tools = Object.fromEntries(
-			Object.entries(otlp.tools)
-				.map(([name, count]) => [name, count - (otlpBefore?.tools[name] ?? 0)])
-				.filter(([, count]) => Number(count) > 0),
-		);
+		const otlpTools: Record<string, number> = {};
+		for (const [name, total] of Object.entries(otlp.tools)) {
+			const count = total - (otlpBefore?.tools[name] ?? 0);
+			if (count <= 0) continue;
+			const label = toolUsageLabel(name);
+			otlpTools[label] = (otlpTools[label] ?? 0) + count;
+		}
+		otlp.tools = otlpTools;
 		if (!telemetry.model && otlp.model) telemetry.model = otlp.model;
 		if (otlp.provider && (!telemetry.provider || configured))
 			telemetry.provider = otlp.provider;
