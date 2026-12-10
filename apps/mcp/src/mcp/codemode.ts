@@ -65,6 +65,7 @@ import {
 	FLOW_NAMESPACE,
 	buildFlowProvider,
 } from "./codemode-flow";
+import { registerFlowWatchTask } from "./flow-watch-task";
 import { UI_NAMESPACE, buildUiProvider } from "./codemode-ui";
 import {
 	catalogToolCallables,
@@ -680,35 +681,48 @@ export async function registerCodeModeTools(
 			);
 
 			const resolvedFlowProvider = resolveProvider(
-				buildFlowProvider(groups, (namespace, toolName) => {
-					const owner = [...serverCtx.loadedTools].find(([toolId, tool]) => {
-						const identity = projectedToolIdentity(
-							toolId,
-							tool,
-							namespaceOverrides,
-						);
-						return (
-							identity.safeName === toolName && identity.namespace === namespace
-						);
-					});
-					if (!owner)
-						throw new Error(
-							`flow: ${namespace}.${toolName} has no mounted owner`,
-						);
-					const decision = evaluateMcpToolScopeAuthorization(
-						serverCtx,
-						owner[1],
-						namespace,
-					);
-					if (!decision.authorized) {
-						const denial = new CodeModeAuthorizationError({
-							...decision,
-							toolId: `${namespace}.${toolName}`,
+				buildFlowProvider(
+					groups,
+					(namespace, toolName) => {
+						const owner = [...serverCtx.loadedTools].find(([toolId, tool]) => {
+							const identity = projectedToolIdentity(
+								toolId,
+								tool,
+								namespaceOverrides,
+							);
+							return (
+								identity.safeName === toolName &&
+								identity.namespace === namespace
+							);
 						});
-						executionRefs.authorizationDenial ??= denial;
-						throw denial;
-					}
-				}),
+						if (!owner)
+							throw new Error(
+								`flow: ${namespace}.${toolName} has no mounted owner`,
+							);
+						const decision = evaluateMcpToolScopeAuthorization(
+							serverCtx,
+							owner[1],
+							namespace,
+						);
+						if (!decision.authorized) {
+							const denial = new CodeModeAuthorizationError({
+								...decision,
+								toolId: `${namespace}.${toolName}`,
+							});
+							executionRefs.authorizationDenial ??= denial;
+							throw denial;
+						}
+					},
+					async (runId) =>
+						serverCtx.appId && organizationId
+							? registerFlowWatchTask({
+									env: serverCtx.env,
+									orgId: organizationId,
+									appId: serverCtx.appId,
+									runId,
+								})
+							: null,
+				),
 			);
 
 			const builtins = [

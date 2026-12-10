@@ -9,13 +9,14 @@ import { ArtifactBridge } from "./artifacts";
 import { isAuthenticated } from "./auth";
 import { logRuntimeFailure } from "./control-log";
 import { skillRuntimeHealth } from "./health";
-import { skillRunEnvironment } from "./db";
+import { loadSkillRunSnapshot, skillRunEnvironment } from "./db";
 import { EvidenceBridge } from "./evidence";
 import { ReasonBridge } from "./reason";
 import { McpBridge } from "./mcp-bridge";
 import { OutboundProxy } from "./outbound-proxy";
 import { RationaleBridge } from "./rationale";
 import { reconcileSkillRuns } from "./reconciler";
+import { bindWatchFinishedNotifier } from "./watch-finished";
 import { SkillWorkflow } from "./skill-workflow";
 import {
 	BenchmarkDriveTurnRequestSchema,
@@ -155,6 +156,7 @@ registerHistoryPilot(app);
  */
 export class InternalEntrypoint extends WorkerEntrypoint<SkillRuntimeEnv> {
 	override async fetch(request: Request): Promise<Response> {
+		bindWatchFinishedNotifier(this.env, loadSkillRunSnapshot);
 		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		return withCoreStore(
@@ -169,6 +171,7 @@ export class InternalEntrypoint extends WorkerEntrypoint<SkillRuntimeEnv> {
 
 export default {
 	fetch: async (request, env, ctx) => {
+		bindWatchFinishedNotifier(env, loadSkillRunSnapshot);
 		const { withCoreStore, trackedExecutionContext, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		return withCoreStore(
@@ -185,6 +188,7 @@ export default {
 		);
 	},
 	async scheduled(_event, env, ctx) {
+		bindWatchFinishedNotifier(env, loadSkillRunSnapshot);
 		const { withCoreStore, TRACKED_CLOSE_DELAY_MS } =
 			await import("@tedix/db/core-store/scope");
 		await withCoreStore(

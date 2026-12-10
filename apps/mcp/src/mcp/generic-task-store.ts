@@ -371,6 +371,41 @@ export async function getGenericTaskState(
 }
 
 /**
+ * Settle a still-open task from outside its own executor (a flow.watch run
+ * ends in skill-runtime, not in GenericTasksWorkflow). Only a non-terminal row
+ * moves, so a repeated or late report is a no-op. Returns the row's app id when
+ * this call settled it, so the caller can publish the notification.
+ */
+export async function settleGenericTask(
+	env: CoreStoreEnv,
+	taskId: string,
+	orgId: string,
+	outcome:
+		| { status: "completed"; result: Record<string, unknown> }
+		| { status: "failed"; error: { code: number; message: string } }
+		| { status: "cancelled" },
+): Promise<{ appId: string } | null> {
+	const db = coreDb(env);
+	const mcpTasks = coreTable(db, taskTable);
+	const rows = await selectOrgTaskRows(db, taskId, orgId);
+	const row = rows.length === 1 ? rows[0] : undefined;
+	if (!row || (row.status !== "working" && row.status !== "input_required"))
+		return null;
+	await db
+		.update(mcpTasks)
+		.set({
+			status: outcome.status,
+			...(outcome.status === "completed"
+				? { result: toJsonRecord(outcome.result) }
+				: {}),
+			...(outcome.status === "failed" ? { error: outcome.error } : {}),
+			updatedAt: new Date().toISOString(),
+		})
+		.where(eq(mcpTasks.id, row.id));
+	return { appId: row.appId };
+}
+
+/**
  * Cooperative cancellation — set `cancel_requested_at` and, if still working,
  * mark the task cancelled. The Workflow re-reads the marker before writing a
  * terminal result so a late-landing execution still loses to the cancel.

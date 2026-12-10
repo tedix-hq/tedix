@@ -27,6 +27,7 @@ import {
 } from "@tedix/db/queries/cognitive/skill-mcp-bindings";
 import { recordSkillRunOutcome } from "@tedix/db/queries/skill-usage";
 import { logRuntimeFailure } from "./control-log";
+import { notifyWatchFinished } from "./watch-finished";
 import { isWorkflowRetirementError } from "./workflow-retirement";
 
 /** Preserve binding callers while selecting the request's core store.
@@ -369,6 +370,12 @@ export async function reconcileSkillRun(
 			);
 		}
 	}
+	if (reconciled && isTerminal)
+		await notifyWatchFinished(runId, {
+			status: patch.status,
+			output: patch.result,
+			error: patch.error,
+		});
 	return reconciled;
 }
 

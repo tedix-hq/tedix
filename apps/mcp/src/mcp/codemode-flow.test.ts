@@ -598,6 +598,39 @@ describe("flow.watch", () => {
 		]);
 	});
 
+	it("returns the task handle recorded for the started watch", async () => {
+		const { groups } = makeGroups();
+		const registered: string[] = [];
+		const provider = buildFlowProvider(
+			groups,
+			() => {},
+			async (runId) => {
+				registered.push(runId);
+				return `generic-flow-watch-${runId}`;
+			},
+		);
+		const watch = (
+			provider.tools as Record<
+				string,
+				{ execute: (input: unknown) => Promise<unknown> }
+			>
+		).watch!;
+		await expect(
+			watch.execute({
+				check: {
+					callable: "work.item_status",
+					args: { workItemId: WORK_ITEM_ID },
+				},
+				until: { path: "disposition", in: ["completed"] },
+				every: "15 s",
+			}),
+		).resolves.toMatchObject({
+			runId: "watch-run-1",
+			taskId: "generic-flow-watch-watch-run-1",
+		});
+		expect(registered).toEqual(["watch-run-1"]);
+	});
+
 	it("watches, polls and cancels through an organization admin surface", async () => {
 		const calls: Array<{ callable: string; args: Record<string, unknown> }> =
 			[];

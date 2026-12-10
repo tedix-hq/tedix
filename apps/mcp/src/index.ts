@@ -95,6 +95,7 @@ import {
 } from "./auth-helpers";
 import { shouldBindHumanToTedi } from "./connect-organization";
 import { deliverDueEventWebhooks } from "./event-webhooks";
+import { settleFlowWatchTask } from "./mcp/flow-watch-task";
 import { mcpPlatformHosts } from "./platform-hosts";
 // Import from split modules
 import { extractAppFromHostname, resolveRequestHostname } from "./hostname";
@@ -658,6 +659,20 @@ const worker = {
 			url.pathname === "/__internal/subscriptions/publish"
 		) {
 			return handleInternalSubscriptionPublish(request, env);
+		}
+
+		// skill-runtime reports a flow.watch run's terminal state here.
+		if (
+			request.method === "POST" &&
+			url.pathname === "/__internal/flow-watch/finished"
+		) {
+			if (!isServiceBinding(request.headers))
+				return Response.json({ error: "Forbidden" }, { status: 403 });
+			const body = await request.json().catch(() => null);
+			return Response.json({
+				ok: true,
+				settled: await settleFlowWatchTask(env, body),
+			});
 		}
 
 		// The API's two-minute cron drives SEP-3415 webhook delivery here.

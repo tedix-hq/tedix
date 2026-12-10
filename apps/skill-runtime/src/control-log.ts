@@ -28,7 +28,8 @@ type RuntimeFailureEvent =
 	| "workflow.dispatch_rationale_reconciliation.failed"
 	| "workflow.mcp_app_binding_lookup.failed"
 	| "workflow.mcp_app_binding_backfill.failed"
-	| "workflow.mcp_app_binding_repair.failed";
+	| "workflow.mcp_app_binding_repair.failed"
+	| "flow_watch.finished_notify.failed";
 
 type RuntimeWarningEvent =
 	| "workflow.reconciliation_status_unrecognized"

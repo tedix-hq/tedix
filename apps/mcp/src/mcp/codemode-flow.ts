@@ -74,8 +74,8 @@ const FLOW_PROVIDER_TYPES = [
 	"  function list(input?: { limit?: number; tediSlug?: string }): Promise<unknown>;",
 	"  /** List the exact env.MCP.tedi methods reachable by an automation on this gateway. Call this before authoring a manifest instead of guessing from the broader Code Mode catalog. */",
 	"  function tools(input?: { tediSlug?: string }): Promise<{ tediSlug: string; namespace: string; methods: string[]; manifest: { mcp: { tedi: string[] } } }>;",
-	'  /** Wait for a Work Item status OFF your context: a durable watch checks it every `every` (>= 15 s) until `until` matches, maxChecks (<= 100) is used or the deadline (<= 24 h) passes. Returns { runId } at once; end your turn and read the outcome later with flow.status (output.outcome: matched | max_checks | deadline | check_failed). At most 20 open watches per organization. On an organization admin surface pass tediSlug, e.g. "tedix_unified_tedix". until is a rule, not code: { path: "disposition", in: ["completed"] } | { path, eq } | { path, gte }. */',
-	'  function watch(input: { check: { callable: "work.item_status"; args: { workItemId: string } }; until: { path: string; in?: Array<string | number | boolean>; eq?: string | number | boolean; gte?: number }; every: number | string; maxChecks?: number; deadline?: number | string; tediSlug?: string; reason?: string }): Promise<{ runId: string; status: string; tediSlug: string; workItemId: string; everySeconds: number; maxChecks: number; deadlineAt: string }>;',
+	'  /** Wait for a Work Item status OFF your context: a durable watch checks it every `every` (>= 15 s) until `until` matches, maxChecks (<= 100) is used or the deadline (<= 24 h) passes. Returns { runId, taskId } at once; a client subscribed to tasks gets a `notifications/tasks` frame for taskId when the watch finishes, otherwise end your turn and read the outcome later with flow.status (output.outcome: matched | max_checks | deadline | check_failed). At most 20 open watches per organization. On an organization admin surface pass tediSlug, e.g. "tedix_unified_tedix". until is a rule, not code: { path: "disposition", in: ["completed"] } | { path, eq } | { path, gte }. */',
+	'  function watch(input: { check: { callable: "work.item_status"; args: { workItemId: string } }; until: { path: string; in?: Array<string | number | boolean>; eq?: string | number | boolean; gte?: number }; every: number | string; maxChecks?: number; deadline?: number | string; tediSlug?: string; reason?: string }): Promise<{ runId: string; taskId?: string; status: string; tediSlug: string; workItemId: string; everySeconds: number; maxChecks: number; deadlineAt: string }>;',
 	"  /** Stop a flow run (a watch or any flow.run job). */",
 	"  function cancel(input: { runId: string; tediSlug?: string; reason?: string }): Promise<unknown>;",
 	"}",
@@ -104,6 +104,9 @@ const PROMOTION_RUN_THRESHOLD = 3;
 export function buildFlowProvider(
 	namespaceGroups: Map<string, NamespaceGroup>,
 	assertAuthorized: (namespace: string, tool: string) => void = () => {},
+	/** Records the MCP task handle for a started watch; returns its task id. */
+	registerWatchTask: (runId: string) => Promise<string | null> = async () =>
+		null,
 ): ToolProvider {
 	const call = async (
 		ns: string,
@@ -634,7 +637,12 @@ export function buildFlowProvider(
 					);
 					if (typeof started?.runId !== "string")
 						throw new Error("flow.watch: the watch did not return a runId");
-					return { ...started, tediSlug: tediNs };
+					const taskId = await registerWatchTask(started.runId);
+					return {
+						...started,
+						tediSlug: tediNs,
+						...(taskId ? { taskId } : {}),
+					};
 				},
 			},
 			cancel: {
