@@ -4,9 +4,10 @@ import { osApi } from "@/lib/api";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 import { toast } from "@/components/kumo/toast";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import * as z from "zod";
-import { Key, Plus } from "@phosphor-icons/react";
+import { Copy, Key, Plus } from "@phosphor-icons/react";
+import { Text } from "@/components/kumo/text";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
 import { FormTextarea } from "@/components/forms/form-textarea";
@@ -14,7 +15,13 @@ import { Button } from "@/components/kumo/button";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { SettingsForm } from "@/components/kumo/forms/settings-form";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
-import { SelectItem } from "@/components/kumo/select";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { SensitiveInput } from "@/components/kumo/sensitive-input";
 import { SettingsRow } from "@/components/kumo/settings-row";
 import { modelsForSettings } from "@/lib/model-selection";
@@ -268,6 +275,91 @@ export function SecretSettingsForm({
 				icon={<Key className="size-4" />}
 			>
 				Save
+			</Button>
+		</SettingsForm>
+	);
+}
+
+export function CopySecretForm({
+	tedis,
+	sourceTediId,
+	sourceSecretNames,
+	disabled,
+	onSourceChange,
+	onCopy,
+}: {
+	tedis: Array<{ id: string; name: string }>;
+	sourceTediId: string;
+	sourceSecretNames: string[];
+	disabled: boolean;
+	onSourceChange: (tediId: string) => void;
+	onCopy: (value: { sourceTediId: string; name: string }) => Promise<boolean>;
+}) {
+	const [name, setName] = useState("");
+	const selectedName = sourceSecretNames.includes(name) ? name : "";
+	return (
+		<SettingsForm
+			className="sm:grid-cols-[1fr_1fr_auto]"
+			onSubmit={(event) => {
+				event.preventDefault();
+				if (sourceTediId && selectedName)
+					void onCopy({ sourceTediId, name: selectedName });
+			}}
+		>
+			<div className="grid gap-1.5">
+				<Text as="label" role="label" id="copy-secret-source-label">
+					Source tedi
+				</Text>
+				<Select
+					value={sourceTediId}
+					items={Object.fromEntries(tedis.map((t) => [t.id, t.name]))}
+					disabled={disabled}
+					onValueChange={(value) => {
+						setName("");
+						onSourceChange(value ?? "");
+					}}
+				>
+					<SelectTrigger aria-labelledby="copy-secret-source-label">
+						<SelectValue placeholder="Select a tedi" />
+					</SelectTrigger>
+					<SelectContent>
+						{tedis.map((tedi) => (
+							<SelectItem key={tedi.id} value={tedi.id}>
+								{tedi.name}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<div className="grid gap-1.5">
+				<Text as="label" role="label" id="copy-secret-name-label">
+					Secret name
+				</Text>
+				<Select
+					value={selectedName}
+					items={Object.fromEntries(sourceSecretNames.map((n) => [n, n]))}
+					disabled={disabled || !sourceTediId}
+					onValueChange={(value) => setName(value ?? "")}
+				>
+					<SelectTrigger aria-labelledby="copy-secret-name-label">
+						<SelectValue placeholder="Select a secret" />
+					</SelectTrigger>
+					<SelectContent>
+						{sourceSecretNames.map((n) => (
+							<SelectItem key={n} value={n}>
+								{n}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			</div>
+			<Button
+				type="submit"
+				disabled={disabled || !sourceTediId || !selectedName}
+				className="self-end"
+				icon={<Copy className="size-4" />}
+			>
+				Copy
 			</Button>
 		</SettingsForm>
 	);

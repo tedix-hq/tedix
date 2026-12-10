@@ -54,6 +54,7 @@ import {
 	tediRuntimeStatusQueryOptions,
 	tediAppAssignmentsQueryOptions,
 	tediSecretsQueryOptions,
+	tediRosterQueryOptions,
 } from "@/lib/os-query-options";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 import {
@@ -77,6 +78,7 @@ import {
 	SettingsRecordRow,
 	ModelSettingsForm,
 	SecretSettingsForm,
+	CopySecretForm,
 	AppAssignmentForm,
 	CustomDomainForm,
 	IdentitySettingsForm,
@@ -93,6 +95,8 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
 	const [retireOpen, setRetireOpen] = useState(false);
 	const [secretFormOpen, setSecretFormOpen] = useState(false);
+	const [copyFormOpen, setCopyFormOpen] = useState(false);
+	const [copySourceId, setCopySourceId] = useState("");
 	const [assignmentFormOpen, setAssignmentFormOpen] = useState(false);
 	const [domainFormOpen, setDomainFormOpen] = useState(false);
 	const navigate = useNavigate();
@@ -112,6 +116,14 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 	const secrets = useQuery({
 		...tediSecretsQueryOptions(tediId),
 		enabled: canReadSecrets,
+	});
+	const roster = useQuery({
+		...tediRosterQueryOptions(100),
+		enabled: canManageSecrets,
+	});
+	const sourceSecrets = useQuery({
+		...tediSecretsQueryOptions(copySourceId),
+		enabled: canManageSecrets && copySourceId !== "",
 	});
 	const domains = useQuery(tediDomainsQueryOptions(tediId));
 	const assignments = useQuery(tediAppAssignmentsQueryOptions(tediId));
@@ -181,6 +193,20 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 		},
 		onError: (error) =>
 			toast.error(errorMessage(error, "Failed to save secret")),
+	});
+
+	const copySecret = useMutation({
+		mutationFn: (value: { sourceTediId: string; name: string }) =>
+			osApi.tediSecrets.copy({ tediId, ...value }),
+		onSuccess: async () => {
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.tediSecrets() }),
+				queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+			]);
+			toast.success("Secret copied");
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Failed to copy secret")),
 	});
 
 	const deleteSecret = useMutation({
@@ -451,6 +477,25 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 						onSave={(value) => didSave(setSecret.mutateAsync(value))}
 					/>
 				</ResponsiveFormSurface>
+				{canManageSecrets ? (
+					<ResponsiveFormSurface
+						title="Copy from another tedi"
+						description="Copy an encrypted secret from another tedi. The value is never shown."
+						mobileOpen={copyFormOpen}
+						onMobileOpenChange={setCopyFormOpen}
+					>
+						<CopySecretForm
+							tedis={(roster.data?.data ?? []).filter((t) => t.id !== tediId)}
+							sourceTediId={copySourceId}
+							sourceSecretNames={(sourceSecrets.data?.data ?? []).map(
+								(row) => row.name,
+							)}
+							disabled={copySecret.isPending}
+							onSourceChange={setCopySourceId}
+							onCopy={(value) => didSave(copySecret.mutateAsync(value))}
+						/>
+					</ResponsiveFormSurface>
+				) : null}
 				<Collection aria-label="Encrypted credentials">
 					{(secrets.data?.data ?? []).map((secret) => (
 						<SettingsRecordRow

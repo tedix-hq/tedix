@@ -9,6 +9,7 @@ import {
 	RepositorySettingsForm,
 	GovernanceSettingsForm,
 	SecretSettingsForm,
+	CopySecretForm,
 	CustomDomainForm,
 	AppAssignmentForm,
 	ModelSettingsForm,
@@ -386,5 +387,39 @@ describe("Tedi settings forms", () => {
 		const row = container.querySelector('li [data-slot="setting-row"]');
 		expect(row?.textContent).toContain("Pending");
 		expect(row?.querySelector("button")?.textContent).toBe("Approve");
+	});
+});
+
+describe("CopySecretForm", () => {
+	it("copies the chosen secret from the chosen source tedi", async () => {
+		const onCopy = vi.fn().mockResolvedValue(true);
+		const container = await renderForm(
+			<CopySecretForm
+				tedis={[{ id: "7b0f4f0e-0000-4000-8000-000000000001", name: "Ops" }]}
+				sourceTediId="7b0f4f0e-0000-4000-8000-000000000001"
+				sourceSecretNames={["GITHUB_PAT"]}
+				disabled={false}
+				onSourceChange={vi.fn()}
+				onCopy={onCopy}
+			/>,
+		);
+		const trigger = container.querySelector<HTMLElement>(
+			'[aria-labelledby="copy-secret-name-label"]',
+		)!;
+		await act(async () => {
+			trigger.dispatchEvent(
+				new MouseEvent("mousedown", { bubbles: true, button: 0 }),
+			);
+			trigger.click();
+		});
+		const option = Array.from(
+			document.querySelectorAll<HTMLElement>('[role="option"]'),
+		).find((element) => element.textContent === "GITHUB_PAT")!;
+		await act(async () => option.click());
+		await submit(container);
+		expect(onCopy).toHaveBeenCalledWith({
+			sourceTediId: "7b0f4f0e-0000-4000-8000-000000000001",
+			name: "GITHUB_PAT",
+		});
 	});
 });
