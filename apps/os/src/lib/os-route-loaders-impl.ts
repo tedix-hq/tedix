@@ -63,6 +63,8 @@ import {
 	mcpPaymentsSpendSummaryQueryOptions,
 	modelCatalogQueryOptions,
 	latestGrowthSnapshotQueryOptions,
+	harnessEvalRunsQueryOptions,
+	harnessVersionsQueryOptions,
 	learningImprovementsQueryOptions,
 	recurringLearningIssuesQueryOptions,
 	operationalContextQueryOptions,
@@ -424,6 +426,8 @@ export async function prefetchTediLearningRoute(
 		queryClient.ensureQueryData(latestGrowthSnapshotQueryOptions(tediId)),
 		queryClient.ensureQueryData(recurringLearningIssuesQueryOptions(tediId)),
 		queryClient.ensureQueryData(learningImprovementsQueryOptions(tediId)),
+		queryClient.ensureQueryData(harnessVersionsQueryOptions(tediId)),
+		queryClient.ensureQueryData(harnessEvalRunsQueryOptions(tediId)),
 	]);
 }
 

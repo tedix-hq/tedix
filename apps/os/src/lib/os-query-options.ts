@@ -1480,6 +1480,18 @@ export const learningImprovementsQueryOptions = (tediId: string) =>
 		input: { tediId },
 	});
 
+/** Harness versions of one tedi. Read-only: promotion is a separate write. */
+export const harnessVersionsQueryOptions = (tediId: string) =>
+	osQuery.harness.listHarnessVersions.queryOptions({
+		input: { tediId, limit: 100 },
+	});
+
+/** Eval runs of one tedi across its harness versions. */
+export const harnessEvalRunsQueryOptions = (tediId: string) =>
+	osQuery.harness.listEvalRuns.queryOptions({
+		input: { tediId, limit: 100 },
+	});
+
 /** Baseline and follow-up recurrence rates for one proposed change. */
 export const learningFeedbackSummaryQueryOptions = (input: {
 	subjectKind: LearningSubjectKind;

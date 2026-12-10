@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { HarnessHistory } from "@/components/harness-history";
 import { LearningEvidence } from "@/components/learning-evidence";
 import { LearningImprovements } from "@/components/learning-improvements";
 import { prefetchTediLearningRoute } from "@/lib/os-route-loaders";
@@ -17,6 +18,7 @@ function LearningRoute() {
 		<>
 			<LearningEvidence tediId={tediId} />
 			<LearningImprovements tediId={tediId} />
+			<HarnessHistory tediId={tediId} />
 		</>
 	);
 }
