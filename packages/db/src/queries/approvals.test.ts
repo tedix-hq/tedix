@@ -43,6 +43,7 @@ import {
 	resolveApprovalRequest,
 	resolveToolCatalogApprovalRequest,
 	reconcileToolReviewApproval,
+	getPendingToolReviewApprovalId,
 	supersedeToolReviewApprovals,
 } from "./approvals";
 
@@ -291,6 +292,12 @@ it("re-batches all pending tools and supersedes older cards without losing histo
 			await listApprovalRequests(db, { orgId: "org", status: "pending" })
 		).data.map((row) => row.id),
 	).toEqual([current!.id]);
+	expect(
+		await getPendingToolReviewApprovalId(db, {
+			organizationId: "org",
+			appId: "app",
+		}),
+	).toBe(current!.id);
 	expect(await getApprovalRequestById(db, old!.id)).toMatchObject({
 		status: "cancelled",
 		resolution: expect.stringContaining("Superseded"),

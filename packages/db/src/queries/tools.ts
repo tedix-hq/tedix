@@ -150,12 +150,17 @@ export async function getToolsByAppId(
 		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt));
 }
 
+/**
+ * Held upstream changes for one app, ordered by tool name. `limit` bounds a
+ * display read; the approval writer omits it because its card covers them all.
+ */
 export async function listPendingToolReviewsForApp(
 	db: DbClient,
 	appId: string,
+	options: { limit?: number } = {},
 ) {
 	const appTools = coreTable(db, schemaAppTools);
-	return db
+	const query = db
 		.select({
 			rowId: appTools.id,
 			toolId: appTools.toolId,
@@ -177,6 +182,7 @@ export async function listPendingToolReviewsForApp(
 			),
 		)
 		.orderBy(asc(appTools.toolId));
+	return options.limit === undefined ? query : query.limit(options.limit);
 }
 
 export interface ListToolsPageOptions {

@@ -1180,6 +1180,28 @@ export async function supersedeToolReviewApprovals(
 		);
 }
 
+/** The open review card for an app's held upstream tool changes, if any. */
+export async function getPendingToolReviewApprovalId(
+	db: DbClient,
+	input: { organizationId: string; appId: string },
+): Promise<string | null> {
+	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
+	const [row] = await db
+		.select({ id: tediApprovalRequests.id })
+		.from(tediApprovalRequests)
+		.where(
+			and(
+				eq(tediApprovalRequests.orgId, input.organizationId),
+				eq(tediApprovalRequests.actionType, "mcp.tool_catalog_change"),
+				eq(tediApprovalRequests.status, "pending"),
+				sql`${jsonRead(db, tediApprovalRequests.payload, ["appId"])} = ${input.appId}`,
+			),
+		)
+		.orderBy(desc(tediApprovalRequests.createdAt))
+		.limit(1);
+	return row?.id ?? null;
+}
+
 /** Snapshot, re-batch and replace the app's queue in one D1 transaction. */
 export async function reconcileToolReviewApproval(
 	db: DbClient,

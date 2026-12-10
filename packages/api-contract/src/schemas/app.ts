@@ -1338,6 +1338,35 @@ export const AppToolSchema = z.object({
 });
 export type AppTool = z.infer<typeof AppToolSchema>;
 
+/** One side of a held upstream tool change, as the owner reviews it. */
+export const AppToolReviewSnapshotSchema = z.object({
+	description: z.string().nullable(),
+	inputSchema: z.record(z.string(), JsonValueSchema).nullable(),
+});
+
+/**
+ * A tool change from an upstream server that waits for an owner's approval.
+ * `before` is null for a new tool; a changed tool keeps `before` live until
+ * the change is approved.
+ */
+export const AppToolPendingReviewSchema = z.object({
+	rowId: z.string(),
+	toolId: z.string(),
+	source: z.enum(["upstream_mcp", "openapi"]),
+	before: AppToolReviewSnapshotSchema.nullable(),
+	after: AppToolReviewSnapshotSchema,
+});
+export type AppToolPendingReview = z.infer<typeof AppToolPendingReviewSchema>;
+
+export const AppToolPendingReviewsSchema = z.object({
+	/** The open approval card for these changes; null when none was created. */
+	approvalId: z.string().nullable(),
+	reviews: z.array(AppToolPendingReviewSchema),
+	/** More changes are held than `reviews` carries; the approval lists all. */
+	hasMore: z.boolean(),
+});
+export type AppToolPendingReviews = z.infer<typeof AppToolPendingReviewsSchema>;
+
 export const AppCatalogMcpMetadataSchema = z.object({
 	id: z.string(),
 	slug: z.string().nullable(),

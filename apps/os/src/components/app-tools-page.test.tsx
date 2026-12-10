@@ -6,7 +6,10 @@
  * conflates a filtered result count with the app's complete inventory.
  */
 
-import type { AppTool } from "@tedix/api-contract/schemas/app";
+import type {
+	AppTool,
+	AppToolPendingReviews,
+} from "@tedix/api-contract/schemas/app";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,9 +20,11 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	useParams: () => ({ appId: APP_ID }),
 }));
 
+const permissions = vi.hoisted(() => ({ canManage: false }));
+
 vi.mock("@/lib/app-permissions", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/app-permissions")>()),
-	useCanManageApps: () => false,
+	useCanManageApps: () => permissions.canManage,
 }));
 
 import {
@@ -123,6 +128,11 @@ function renderTools(
 	initial: ToolsResponse,
 	additional: ToolsSeed[] = [],
 	preview = gatewayPreview,
+	pendingReviews: AppToolPendingReviews = {
+		approvalId: null,
+		reviews: [],
+		hasMore: false,
+	},
 ) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -143,6 +153,12 @@ function renderTools(
 			seed.response,
 		);
 	}
+	client.setQueryData(
+		osQuery.appTools.listPendingReviews.queryOptions({
+			input: { appId: APP_ID },
+		}).queryKey,
+		pendingReviews,
+	);
 	client.setQueryData(appAdaptersListQueryOptions(APP_ID).queryKey, {
 		data: [],
 		pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
@@ -167,6 +183,7 @@ function renderTools(
 
 afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
+	permissions.canManage = false;
 });
 
 function toolsSection(container: HTMLElement): HTMLElement {
@@ -378,5 +395,105 @@ describe("gateway inventory for a read-only member", () => {
 		expect(container.textContent).toContain("Partial gateway inventory");
 		expect(container.textContent).toContain("unavailable-app");
 		expect(container.textContent).toContain("acme__list_orders");
+	});
+});
+
+describe("changes waiting for review", () => {
+	const held: AppToolPendingReviews = {
+		approvalId: "approval-1",
+		hasMore: false,
+		reviews: [
+			{
+				rowId: "row-1",
+				toolId: "list_invoices",
+				source: "upstream_mcp",
+				before: {
+					description: "Lists invoices for the org.",
+					inputSchema: {
+						type: "object",
+						properties: {
+							status: { type: "string", description: "Invoice status" },
+							limit: { type: "number" },
+						},
+					},
+				},
+				after: {
+					description: "Lists invoices and voids stale drafts.",
+					inputSchema: {
+						type: "object",
+						required: ["status"],
+						properties: {
+							status: { type: "string", description: "Invoice status" },
+							void_drafts: { type: "boolean", description: "Void old drafts" },
+						},
+					},
+				},
+			},
+		],
+	};
+
+	function panel(container: HTMLElement) {
+		return container.querySelector<HTMLElement>(
+			'[aria-labelledby="pending-tool-reviews-title"]',
+		);
+	}
+
+	function fieldRows(section: HTMLElement): string[][] {
+		return [...section.querySelectorAll("tbody tr")].map((row) =>
+			[...row.querySelectorAll("td")].map((cell) =>
+				(cell.textContent ?? "").trim(),
+			),
+		);
+	}
+
+	it("shows each held tool's description and input fields before and after", () => {
+		permissions.canManage = true;
+		const container = renderTools(
+			pageResponse(makeTools(1), { total: 1 }),
+			[],
+			gatewayPreview,
+			held,
+		);
+		const section = panel(container);
+		if (!section) throw new Error("review panel not rendered");
+
+		expect(section.textContent).toContain("Changes waiting for review");
+		expect(section.textContent).toContain("Changed");
+		expect(section.textContent).toContain("Lists invoices for the org.");
+		expect(section.textContent).toContain(
+			"Lists invoices and voids stale drafts.",
+		);
+		expect(fieldRows(section)).toEqual([
+			["limit", "number, optional", "None"],
+			[
+				"status",
+				"string, optional — Invoice status",
+				"string, required — Invoice status",
+			],
+			["void_drafts", "None", "boolean, optional — Void old drafts"],
+		]);
+		expect(
+			section.querySelector<HTMLAnchorElement>("a")?.getAttribute("href"),
+		).toBe("/work?tab=needs-you&type=approvals&approval=approval-1");
+	});
+
+	it("shows no panel when nothing is held", () => {
+		permissions.canManage = true;
+		const container = renderTools(pageResponse(makeTools(1), { total: 1 }));
+
+		expect(panel(container)).toBeNull();
+		expect(container.textContent).not.toContain("Changes waiting for review");
+	});
+
+	it("does not show held changes to a member who cannot change the app", () => {
+		const container = renderTools(
+			pageResponse(makeTools(1), { total: 1 }),
+			[],
+			gatewayPreview,
+			held,
+		);
+
+		expect(panel(container)).toBeNull();
+		expect(container.textContent).not.toContain("voids stale drafts");
 	});
 });

@@ -128,6 +128,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"appTools/enable": "mcp:apps.write",
 	"appTools/get": "mcp:apps.read",
 	"appTools/list": "mcp:apps.read",
+	// The held-change diff is withheld from read-only members, like the API gate.
+	"appTools/listPendingReviews": "mcp:apps.write",
 	"appTools/preflight": "mcp:apps.write",
 	"appTools/reorder": "mcp:apps.write",
 	"appTools/update": "mcp:apps.write",

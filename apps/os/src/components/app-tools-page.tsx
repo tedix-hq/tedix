@@ -9,6 +9,9 @@
  * Write affordances render disabled without `apps:update` — mirroring the
  * server's `AUTHZ.toolsWrite`/`appsWrite` gates, never replacing them.
  *
+ * Held upstream tool changes render above the inventory for members who can
+ * change the app; the server refuses the diff to everyone else.
+ *
  * Search and pagination are server-owned. The browser receives one narrow page
  * plus exact matched and unfiltered counts, so a large tool schema cannot turn
  * an inventory screen into an oversized response or an incomplete local search.
@@ -27,6 +30,7 @@ import { Plugs, Wrench } from "@phosphor-icons/react";
 import { toast } from "@/components/kumo/toast";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Link } from "@/components/kumo/link";
 import { PageSection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
 import { SearchInput } from "@/components/kumo/search-input";
@@ -83,6 +87,97 @@ type ToolRowData = AppToolsListResponse["data"][number];
 type AdapterRowData = Awaited<
 	ReturnType<typeof osApi.appAdapters.list>
 >["data"][number];
+type PendingReview = Awaited<
+	ReturnType<typeof osApi.appTools.listPendingReviews>
+>["reviews"][number];
+type ReviewInputSchema = PendingReview["after"]["inputSchema"];
+
+/** One input field whose definition differs between the live and held tool. */
+export interface InputFieldChange {
+	name: string;
+	/** Null when the field is new. */
+	before: string | null;
+	/** Null when the field is removed. */
+	after: string | null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+	return value && typeof value === "object" && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: null;
+}
+
+function inputFields(schema: ReviewInputSchema) {
+	const properties = asRecord(schema?.properties) ?? {};
+	const required = new Set(
+		Array.isArray(schema?.required)
+			? schema.required.filter((name) => typeof name === "string")
+			: [],
+	);
+	return new Map(
+		Object.entries(properties).map(([name, field]) => [
+			name,
+			{ field: asRecord(field) ?? {}, required: required.has(name) },
+		]),
+	);
+}
+
+/** "string, required — Customer email", from one JSON Schema property. */
+export function describeInputField(
+	field: Record<string, unknown>,
+	required: boolean,
+): string {
+	const type = Array.isArray(field.type)
+		? field.type.join(" or ")
+		: typeof field.type === "string"
+			? field.type
+			: "any type";
+	const parts = [type, required ? "required" : "optional"];
+	if (Array.isArray(field.enum)) {
+		parts.push(`one of ${field.enum.map((value) => String(value)).join(", ")}`);
+	}
+	const summary = parts.join(", ");
+	return typeof field.description === "string" && field.description
+		? `${summary} — ${field.description}`
+		: summary;
+}
+
+/**
+ * The input fields an owner must look at: added, removed, or changed. A field
+ * whose JSON differs in a way the summary does not show still appears, so a
+ * nested change is never reported as no change.
+ */
+export function inputFieldChanges(
+	before: ReviewInputSchema,
+	after: ReviewInputSchema,
+): InputFieldChange[] {
+	const old = inputFields(before);
+	const next = inputFields(after);
+	const names = [...new Set([...old.keys(), ...next.keys()])].sort();
+	return names.flatMap((name) => {
+		const was = old.get(name);
+		const now = next.get(name);
+		if (
+			was &&
+			now &&
+			was.required === now.required &&
+			JSON.stringify(was.field) === JSON.stringify(now.field)
+		) {
+			return [];
+		}
+		const beforeText = was ? describeInputField(was.field, was.required) : null;
+		let afterText = now ? describeInputField(now.field, now.required) : null;
+		if (beforeText !== null && afterText === beforeText) {
+			afterText = `${afterText} (other settings changed)`;
+		}
+		return [{ name, before: beforeText, after: afterText }];
+	});
+}
+
+/** Work → Needs you → Approvals, focused on one approval card. */
+export function toolReviewApprovalHref(approvalId: string): string {
+	return `/work?tab=needs-you&type=approvals&approval=${encodeURIComponent(approvalId)}`;
+}
 
 // ---------------------------------------------------------------------------
 // Rows
@@ -290,6 +385,170 @@ function AdapterRow({
 }
 
 // ---------------------------------------------------------------------------
+// Held upstream changes
+// ---------------------------------------------------------------------------
+
+function ReviewText({ value }: { value: string | null }) {
+	return value ? (
+		<Text as="p" role="label" className="m-0 whitespace-pre-wrap break-words">
+			{value}
+		</Text>
+	) : (
+		<Text as="p" role="label" tone="secondary" className="m-0">
+			None
+		</Text>
+	);
+}
+
+function PendingReviewItem({ review }: { review: PendingReview }) {
+	const isNew = review.before === null;
+	const descriptionChanged =
+		isNew || review.before?.description !== review.after.description;
+	const fields = inputFieldChanges(
+		review.before?.inputSchema ?? null,
+		review.after.inputSchema,
+	);
+	return (
+		<li
+			className="grid gap-3 rounded-lg border border-kumo-line p-4"
+			data-testid="pending-tool-review"
+		>
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<Text as="span" role="body" weight="medium" className="break-all">
+					{review.toolId}
+				</Text>
+				<Badge variant={isNew ? "secondary" : "outline"}>
+					{isNew ? "New tool" : "Changed"}
+				</Badge>
+				<Badge variant="outline">
+					{review.source === "openapi" ? "OpenAPI" : "Upstream MCP server"}
+				</Badge>
+			</div>
+			{descriptionChanged ? (
+				<div className="grid gap-2 sm:grid-cols-2">
+					{!isNew && (
+						<div className="min-w-0">
+							<Text as="p" role="label" tone="secondary" className="m-0">
+								Description before
+							</Text>
+							<ReviewText value={review.before?.description ?? null} />
+						</div>
+					)}
+					<div className="min-w-0">
+						<Text as="p" role="label" tone="secondary" className="m-0">
+							{isNew ? "Description" : "Description after"}
+						</Text>
+						<ReviewText value={review.after.description} />
+					</div>
+				</div>
+			) : (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					Description unchanged.
+				</Text>
+			)}
+			{fields.length > 0 ? (
+				<AppTabTable
+					label={`Input fields for ${review.toolId}`}
+					headings={
+						<>
+							<TableHead>Input field</TableHead>
+							{!isNew && <TableHead>Before</TableHead>}
+							<TableHead>{isNew ? "Definition" : "After"}</TableHead>
+						</>
+					}
+				>
+					{fields.map((field) => (
+						<TableRow key={field.name}>
+							<TableCell className="whitespace-normal break-all">
+								<Text as="span" role="label" weight="medium">
+									{field.name}
+								</Text>
+							</TableCell>
+							{!isNew && (
+								<TableCell className="whitespace-normal">
+									<ReviewText value={field.before} />
+								</TableCell>
+							)}
+							<TableCell className="whitespace-normal">
+								<ReviewText value={field.after} />
+							</TableCell>
+						</TableRow>
+					))}
+				</AppTabTable>
+			) : (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					{isNew ? "Takes no input fields." : "Input fields unchanged."}
+				</Text>
+			)}
+		</li>
+	);
+}
+
+/**
+ * Upstream tool changes held until an owner approves them. Changed tools keep
+ * their approved definition live meanwhile; new tools stay hidden.
+ */
+function PendingToolReviews({ appId }: { appId: string }) {
+	const reviews = useQuery({
+		...osQuery.appTools.listPendingReviews.queryOptions({ input: { appId } }),
+		enabled: appId.length > 0,
+		staleTime: 30_000,
+	});
+	if (reviews.isError) {
+		return (
+			<AppTabError title="Held tool changes are unavailable" query={reviews}>
+				{reviews.error.message}
+			</AppTabError>
+		);
+	}
+	const data = reviews.data;
+	if (!data || data.reviews.length === 0) return null;
+	return (
+		<PageSection aria-labelledby="pending-tool-reviews-title">
+			<AppTabHeader
+				id="pending-tool-reviews-title"
+				title="Changes waiting for review"
+				description={
+					<>
+						The upstream server changed or added these tools. Agents keep using
+						the approved version of a changed tool, and new tools stay hidden,
+						until an owner approves the change.
+					</>
+				}
+				actions={
+					<Badge variant="secondary">
+						{data.hasMore ? `${data.reviews.length}+` : data.reviews.length}
+					</Badge>
+				}
+			/>
+			{data.approvalId ? (
+				<Text as="p" role="body" className="m-0">
+					<Link href={toolReviewApprovalHref(data.approvalId)}>
+						Open the approval to accept or reject these changes
+					</Link>
+				</Text>
+			) : (
+				<Text as="p" role="body" tone="secondary" className="m-0">
+					No approval request exists for these changes yet. One is created the
+					next time this app's tools are checked.
+				</Text>
+			)}
+			<ul className="m-0 grid list-none gap-3 p-0">
+				{data.reviews.map((review) => (
+					<PendingReviewItem key={review.rowId} review={review} />
+				))}
+			</ul>
+			{data.hasMore && (
+				<Text as="p" role="label" tone="secondary" className="m-0">
+					Showing the first {data.reviews.length} changes. The approval lists
+					all of them.
+				</Text>
+			)}
+		</PageSection>
+	);
+}
+
+// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
@@ -345,6 +604,7 @@ export function AppToolsPage() {
 
 	return (
 		<div className="grid gap-6">
+			{canManage && <PendingToolReviews appId={appId} />}
 			<PageSection aria-labelledby="app-tools-title">
 				<AppTabHeader
 					id="app-tools-title"

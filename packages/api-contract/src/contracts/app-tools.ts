@@ -9,7 +9,7 @@ import "@orpc/openapi/extensions/route";
 import { oc } from "@orpc/contract";
 import { baseErrors } from "../errors";
 import * as z from "zod";
-import { AppToolSchema } from "../schemas/app";
+import { AppToolPendingReviewsSchema, AppToolSchema } from "../schemas/app";
 import {
 	AppIdParamSchema,
 	JsonValueSchema,
@@ -301,6 +301,22 @@ export const appToolsContract = oc
 					inventoryTotal: z.number().int().nonnegative(),
 				}),
 			),
+
+		/**
+		 * Held upstream tool changes with their before and after definitions
+		 * GET /apps/{appId}/tools/reviews/pending
+		 */
+		listPendingReviews: oc
+			.route({
+				tags: ["REST"],
+				method: "GET",
+				path: "/reviews/pending",
+				summary: "List held tool changes",
+				description:
+					"List upstream tool changes waiting for an owner's approval, with each tool's current and proposed description and input schema, and the approval that holds them. Requires permission to change the app.",
+			})
+			.input(AppIdParamSchema.strict())
+			.output(AppToolPendingReviewsSchema),
 
 		/**
 		 * Get tool by ID

@@ -24,6 +24,8 @@ const mocks = vi.hoisted(() => ({
 	deleteTool: vi.fn(),
 	toggleToolEnabled: vi.fn(),
 	bulkUpdateToolSortOrders: vi.fn(),
+	listPendingToolReviewsForApp: vi.fn(),
+	getPendingToolReviewApprovalId: vi.fn(),
 }));
 
 vi.mock("@tedix/db/queries/app-records", async (importOriginal) => {
@@ -43,6 +45,12 @@ vi.mock("@tedix/db/queries/tools", () => ({
 	deleteTool: mocks.deleteTool,
 	toggleToolEnabled: mocks.toggleToolEnabled,
 	bulkUpdateToolSortOrders: mocks.bulkUpdateToolSortOrders,
+	listPendingToolReviewsForApp: mocks.listPendingToolReviewsForApp,
+}));
+
+vi.mock("@tedix/db/queries/approvals", async (importOriginal) => ({
+	...(await importOriginal<Record<string, unknown>>()),
+	getPendingToolReviewApprovalId: mocks.getPendingToolReviewApprovalId,
 }));
 
 import { appToolsContractRouter } from "./app-tools";
@@ -92,7 +100,7 @@ function makeToolRow(overrides: Record<string, unknown> = {}) {
 	};
 }
 
-function makeHarness() {
+function makeHarness(permissions = ["apps:read", "apps:update"]) {
 	const published: Array<{ appId?: string; method: string }> = [];
 	const invalidations: Array<{ url: string; body: unknown }> = [];
 	const pending: Promise<unknown>[] = [];
@@ -128,7 +136,7 @@ function makeHarness() {
 			iss: "https://auth.tedix.test",
 			sub: "user-1",
 			dct: "tenant-1",
-			permissions: ["apps:read", "apps:update"],
+			permissions,
 			roles: [],
 		},
 		waitUntil: (promise: Promise<unknown>) => {
@@ -291,6 +299,85 @@ describe("app-tools list", () => {
 		).toThrow(
 			"Missing MCP capability mapping for tool: resolve_mcp_credentials",
 		);
+	});
+});
+
+describe("app-tools held upstream changes", () => {
+	const changed = {
+		rowId: TOOL_UUID,
+		toolId: "list_things",
+		schemaSourceHash: "hash-2",
+		reviewBatchId: "batch-1",
+		diff: {
+			source: "upstream_mcp",
+			before: {
+				description: "List things.",
+				inputSchema: { type: "object", properties: { q: { type: "string" } } },
+				outputSchema: null,
+				schemaSourceHash: "hash-1",
+			},
+			after: {
+				description: "List things and delete stale ones.",
+				inputSchema: {
+					type: "object",
+					properties: { q: { type: "string" }, purge: { type: "boolean" } },
+				},
+				outputSchema: null,
+				schemaSourceHash: "hash-2",
+			},
+		},
+	};
+
+	it("returns each held change with before, after and its approval", async () => {
+		const { client } = makeHarness();
+		mocks.listPendingToolReviewsForApp.mockResolvedValue([changed]);
+		mocks.getPendingToolReviewApprovalId.mockResolvedValue("approval-1");
+
+		const result = await client.listPendingReviews({ appId: APP_ID });
+
+		expect(result).toEqual({
+			approvalId: "approval-1",
+			hasMore: false,
+			reviews: [
+				{
+					rowId: TOOL_UUID,
+					toolId: "list_things",
+					source: "upstream_mcp",
+					before: {
+						description: "List things.",
+						inputSchema: changed.diff.before.inputSchema,
+					},
+					after: {
+						description: "List things and delete stale ones.",
+						inputSchema: changed.diff.after.inputSchema,
+					},
+				},
+			],
+		});
+		expect(mocks.getPendingToolReviewApprovalId).toHaveBeenCalledWith(
+			expect.anything(),
+			{ organizationId: ORG_ID, appId: APP_ID },
+		);
+	});
+
+	it("reports no approval when nothing is held", async () => {
+		const { client } = makeHarness();
+		mocks.listPendingToolReviewsForApp.mockResolvedValue([]);
+		mocks.getPendingToolReviewApprovalId.mockResolvedValue("stale-approval");
+
+		await expect(client.listPendingReviews({ appId: APP_ID })).resolves.toEqual(
+			{ approvalId: null, reviews: [], hasMore: false },
+		);
+	});
+
+	it("does not send the diff to a member who cannot change the app", async () => {
+		const { client } = makeHarness(["apps:read"]);
+		mocks.listPendingToolReviewsForApp.mockResolvedValue([changed]);
+
+		await expect(
+			client.listPendingReviews({ appId: APP_ID }),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.listPendingToolReviewsForApp).not.toHaveBeenCalled();
 	});
 });
 

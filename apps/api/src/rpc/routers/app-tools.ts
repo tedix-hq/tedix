@@ -13,9 +13,12 @@ import {
 	deriveToolWriteCapability,
 	parseAdapterScopeStrict,
 } from "@tedix/api-contract/schemas/tools";
+import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type { DbClient } from "@tedix/db/client";
+import type { ToolReviewSnapshot } from "@tedix/db/schema/tools";
 import { getAdaptersByAppId } from "@tedix/db/queries/adapters";
 import { getAppMetadataJson } from "@tedix/db/queries/app-records";
+import { getPendingToolReviewApprovalId } from "@tedix/db/queries/approvals";
 import {
 	resolveMcpToolRequiredScopes,
 	resolveMcpToolNamespace,
@@ -26,6 +29,7 @@ import {
 	deleteTool,
 	getToolByAppAndToolId,
 	getToolById,
+	listPendingToolReviewsForApp,
 	listToolsPage,
 	toggleToolEnabled,
 	upsertTool,
@@ -179,6 +183,60 @@ export const getAppTool = authedAppToolsOs.get
 			...resolveScopeMetadata(tool, readMcpConfig(app)),
 		};
 	});
+
+/** Held changes shown on the Tools tab; the approval card carries the rest. */
+const PENDING_REVIEW_DISPLAY_LIMIT = 50;
+
+/**
+ * Held upstream tool changes with their before and after definitions.
+ * GET /apps/{appId}/tools/reviews/pending
+ *
+ * Gated like a tool write: the diff shows what an upstream server proposes
+ * before an owner accepts it, so read-only members do not receive it.
+ */
+export const listPendingAppToolReviews = authedAppToolsOs.listPendingReviews
+	.use(AUTHZ.toolsWrite)
+	.handler(async ({ input, context }) => {
+		const { db } = context;
+		const { orgId } = await requireAppContext(db, context, input.appId);
+		const [rows, approvalId] = await Promise.all([
+			listPendingToolReviewsForApp(db, input.appId, {
+				limit: PENDING_REVIEW_DISPLAY_LIMIT + 1,
+			}),
+			getPendingToolReviewApprovalId(db, {
+				organizationId: orgId,
+				appId: input.appId,
+			}),
+		]);
+		const reviews = rows.flatMap((row) =>
+			row.diff
+				? [
+						{
+							rowId: row.rowId,
+							toolId: row.toolId,
+							source: row.diff.source,
+							before: row.diff.before ? reviewSnapshot(row.diff.before) : null,
+							after: reviewSnapshot(row.diff.after),
+						},
+					]
+				: [],
+		);
+		return {
+			approvalId: reviews.length ? approvalId : null,
+			reviews: reviews.slice(0, PENDING_REVIEW_DISPLAY_LIMIT),
+			hasMore: reviews.length > PENDING_REVIEW_DISPLAY_LIMIT,
+		};
+	});
+
+function reviewSnapshot(snapshot: ToolReviewSnapshot) {
+	return {
+		description: snapshot.description,
+		inputSchema: (snapshot.inputSchema ?? null) as Record<
+			string,
+			JsonValue
+		> | null,
+	};
+}
 
 /**
  * Create a new tool
@@ -746,6 +804,7 @@ export const appToolsContractRouter = appToolsOs.router({
 	disable: disableAppTool,
 	reorder: reorderAppTools,
 	preflight: preflightAppToolConfig,
+	listPendingReviews: listPendingAppToolReviews,
 });
 
 // =============================================================================
