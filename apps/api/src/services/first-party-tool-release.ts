@@ -42,7 +42,7 @@ export async function verifyFirstPartyToolRelease(
 					Accept: "application/vnd.github+json",
 					"User-Agent": "Tedix-catalog",
 				},
-				redirect: "error",
+				redirect: "manual",
 				signal: AbortSignal.timeout(10_000),
 			},
 		);

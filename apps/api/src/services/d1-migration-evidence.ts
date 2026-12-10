@@ -46,7 +46,7 @@ export function archiveObjectPath(uri: string) {
 }
 
 async function providerBytes(url: string, init: RequestInit) {
-	const response = await fetch(url, { ...init, redirect: "error" });
+	const response = await fetch(url, { ...init, redirect: "manual" });
 	if (response.status !== 200 || !response.body) {
 		await response.body?.cancel();
 		throw new Error("Cloudflare read failed");

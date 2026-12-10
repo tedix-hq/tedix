@@ -32,7 +32,7 @@ async function send(
 	applyGatewayKey(headers, url, apiKey);
 	return fetchImpl(url, {
 		method: body === undefined ? "GET" : "POST",
-		redirect: "error",
+		redirect: "manual",
 		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
 		headers,
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),

@@ -15,7 +15,7 @@ export async function verifyMcpRevocationProof(
 	});
 	const read = async (url: string) => {
 		const response = await fetcher(url, {
-			redirect: "error",
+			redirect: "manual",
 			signal: AbortSignal.timeout(10_000),
 		});
 		if (!response.ok) throw new Error("OAuth metadata unavailable");

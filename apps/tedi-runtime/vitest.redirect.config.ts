@@ -12,6 +12,12 @@ export default defineConfig({
 				),
 				compatibilityFlags: ["nodejs_compat"],
 				outboundService: (request) => {
+					if (request.url === "https://gateway.example.test/v1/models")
+						return Response.json({ data: [{ id: "fixture-model" }] });
+					if (
+						request.url === "https://gateway.example.test/v1/chat/completions"
+					)
+						return Response.json({ choices: [{ message: { content: "ok" } }] });
 					if (request.url !== "https://redirect.example.test/start")
 						throw new Error(`Unexpected outbound request: ${request.url}`);
 					return new Response(null, {

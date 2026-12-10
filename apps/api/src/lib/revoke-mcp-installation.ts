@@ -57,7 +57,7 @@ export async function revokeMcpInstallation(
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body,
-		redirect: "error",
+		redirect: "manual",
 		signal: AbortSignal.timeout(10_000),
 	});
 	if (response.status !== 200)
