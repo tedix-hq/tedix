@@ -49,8 +49,13 @@ export async function runSessionTurn(
 		tokens: 0,
 	};
 	const { turns: baseTurns, tokens: baseTokens } = state;
-	const { timeoutSec, maxCostUsd, usdPerMillionTokens } = limits;
-	const finalLimits = { timeoutSec, maxCostUsd, usdPerMillionTokens };
+	const { timeoutSec, maxTokens, maxCostUsd, usdPerMillionTokens } = limits;
+	const finalLimits = {
+		timeoutSec,
+		maxTokens,
+		maxCostUsd,
+		usdPerMillionTokens,
+	};
 	let pending = delivery.pending;
 	let telemetry: AgentTurnTelemetry | undefined;
 	let stopped = false;

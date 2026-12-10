@@ -439,6 +439,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			"--permission-mode",
 			permission!.mode!,
 		],
+		usageLimits: true,
 		modelCatalog: "devin-models",
 		defaultRoutingModel: "swe-2-1-high",
 		ownsWorkspace: true,

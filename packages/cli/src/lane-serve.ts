@@ -277,7 +277,11 @@ import { inDarkWake } from "./oauth-provider";
 import { lastLaneOutputTurn } from "./lane-output";
 import { runLaneProcess, reportLaneObservation } from "./lane-run";
 import { closeAcpLaneState, type AcpLaneState } from "./acp-lane-session";
-import { type LaneLimitState } from "./lane-limits";
+import {
+	hasUsageLimits,
+	type LaneLimitState,
+	withTaskBudget,
+} from "./lane-limits";
 import {
 	createLaneHeartbeat,
 	createLaneInspectionReporter,
@@ -10283,7 +10287,7 @@ export class LaneDispatcher {
 				const limits = laneLimitsSchema.parse(
 					item.metadata?.runnerLimits ?? selection.limits ?? {},
 				);
-				if (limits.maxTurns || limits.maxCostUsd)
+				if (hasUsageLimits(limits))
 					throw new Error(`${executor} supports wall-clock limits only`);
 			}
 			// Exact Work+executor model pin; every thread allocation below —
@@ -11993,6 +11997,9 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 					).routes.find((route) => route.executor === executor)?.limits ??
 					{},
 			);
+			const taskBudget = item.acceptanceContract?.taskContract?.budget;
+			if (executorTraits.usageLimits && taskBudget)
+				receipt.limits = withTaskBudget(receipt.limits, taskBudget);
 			receipt.limitState ??= { startedAt: Date.now(), turns: 0, tokens: 0 };
 			if (!adopted && (hosted || executorTraits.planLimits)) {
 				const startedAt = receipt.limitState.startedAt;

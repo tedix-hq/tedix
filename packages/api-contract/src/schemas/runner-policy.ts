@@ -200,8 +200,9 @@ export type RunnerRoutingPick = z.infer<typeof runnerRoutingPickSchema>;
 export const laneLimitsSchema = z
 	.strictObject({
 		maxTurns: z.number().int().positive().optional(),
+		maxTokens: z.number().int().nonnegative().optional(),
 		timeoutSec: z.number().positive().optional(),
-		maxCostUsd: z.number().positive().optional(),
+		maxCostUsd: z.number().nonnegative().optional(),
 		/** Owner-supplied blended estimate, including cached input and output. */
 		usdPerMillionTokens: z.number().positive().optional(),
 	})
@@ -536,7 +537,11 @@ function validateRoutingPolicy(
 					message:
 						"Set the configured executor's permission flags in its command",
 				});
-			if (route.limits?.maxTurns || route.limits?.maxCostUsd)
+			if (
+				route.limits?.maxTurns ||
+				route.limits?.maxTokens !== undefined ||
+				route.limits?.maxCostUsd !== undefined
+			)
 				context.addIssue({
 					code: "custom",
 					path: [...path, "limits"],

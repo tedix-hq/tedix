@@ -1,4 +1,19 @@
 import type { LaneLimits } from "@tedix/api-contract/schemas/runner-policy";
+import type { TaskContractTerms } from "@tedix/api-contract/schemas/task-contract-terms";
+
+export function withTaskBudget(
+	limits: LaneLimits,
+	budget: TaskContractTerms["budget"],
+): LaneLimits {
+	return {
+		...limits,
+		maxTokens: Math.min(limits.maxTokens ?? Infinity, budget.maxTokens),
+		maxCostUsd:
+			limits.usdPerMillionTokens || budget.maxCostUsd === 0
+				? Math.min(limits.maxCostUsd ?? Infinity, budget.maxCostUsd)
+				: undefined,
+	};
+}
 
 export interface LaneLimitState {
 	startedAt: number;
@@ -18,10 +33,22 @@ export function laneLimitReason(
 		return `Attempt wall time limit reached (${limits.timeoutSec} seconds)`;
 	if (limits.maxTurns && state.turns >= limits.maxTurns)
 		return `Attempt turn limit reached (${limits.maxTurns} model responses)`;
+	if (limits.maxTokens !== undefined && state.tokens >= limits.maxTokens)
+		return `Attempt token limit reached (${limits.maxTokens} tokens)`;
 	if (
-		limits.maxCostUsd &&
-		(state.tokens * limits.usdPerMillionTokens!) / 1_000_000 >=
-			limits.maxCostUsd
+		limits.maxCostUsd === 0 ||
+		(limits.maxCostUsd !== undefined &&
+			limits.usdPerMillionTokens !== undefined &&
+			(state.tokens * limits.usdPerMillionTokens) / 1_000_000 >=
+				limits.maxCostUsd)
 	)
 		return `Attempt estimated cost limit reached ($${limits.maxCostUsd})`;
+}
+
+export function hasUsageLimits(limits: LaneLimits) {
+	return (
+		limits.maxTurns !== undefined ||
+		limits.maxTokens !== undefined ||
+		limits.maxCostUsd !== undefined
+	);
 }

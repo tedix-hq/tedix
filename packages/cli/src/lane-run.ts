@@ -53,7 +53,11 @@ import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { laneChildEnv } from "./lane-child-env";
 import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
-import { laneLimitReason, type LaneLimitState } from "./lane-limits";
+import {
+	hasUsageLimits,
+	laneLimitReason,
+	type LaneLimitState,
+} from "./lane-limits";
 import { laneTranscriptReader, type LaneObservation } from "./lane-telemetry";
 import { hostedAgentAdapters } from "./t3";
 import {
@@ -460,9 +464,10 @@ async function runLaneProcessWithReporter(
 	const projectId = options.get("--project");
 	if (!projectId) throw new Error("--project is required");
 	const limits = laneLimitsSchema.parse(deps.limits ?? {});
-	if ((limits.maxTurns || limits.maxCostUsd) && !traits.usageLimits)
+	const usageLimits = hasUsageLimits(limits);
+	if (usageLimits && !traits.usageLimits)
 		throw new Error(
-			`Turn and cost limits require an agent with native usage; ${executor} supports timeoutSec`,
+			`Turn, token and cost limits require an agent with native usage; ${executor} supports timeoutSec`,
 		);
 	const limitState = deps.limitState ?? {
 		startedAt: Date.now(),
@@ -818,7 +823,6 @@ async function runLaneProcessWithReporter(
 		}
 	};
 	let heartbeat: Promise<unknown> | undefined;
-	const usageLimits = !!(limits.maxTurns || limits.maxCostUsd);
 	const findTranscript = (key?: string) =>
 		options.get("--transcript") ??
 		(key && transcriptReader?.locate(key, env, deps.cwd));
@@ -909,6 +913,7 @@ async function runLaneProcessWithReporter(
 		let limitRead: Promise<void> | undefined;
 		const initialTurns = limitState.turns;
 		const initialTokens = limitState.tokens;
+		let turnTokens = 0;
 		function receiveStderr(chunk: Buffer) {
 			process.stderr.write(chunk);
 			devinStderr = (devinStderr + chunk.toString()).slice(-24000);
@@ -1263,8 +1268,8 @@ async function runLaneProcessWithReporter(
 					cached: (telemetry.usage?.cached ?? 0) + usage.cached,
 					reasoning: (telemetry.usage?.reasoning ?? 0) + usage.reasoning,
 				};
-				limitState.tokens =
-					initialTokens + telemetry.usage.input + telemetry.usage.output;
+				turnTokens += usage.input + usage.output;
+				limitState.tokens = initialTokens + turnTokens;
 				limitState.turns = initialTurns + 1;
 				checkLimit();
 				const model = event.model ?? telemetry.model;

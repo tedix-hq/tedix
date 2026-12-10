@@ -11,6 +11,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { devinCliCommand, devinPermissionProfile } from "./devin-config";
+import { withTaskBudget, type LaneLimitState } from "./lane-limits";
 import { runLaneProcess } from "./lane-run";
 import { devinPermissionBlock } from "./hooks/devin-permission";
 
@@ -225,3 +226,60 @@ test("an ACP response from a different native session fails settlement", async (
 	expect(result).toBe(1);
 	expect(reports.at(-1)?.state).toBe("error");
 });
+
+test.each([
+	{
+		budget: { maxTokens: 200, maxCostUsd: 1 },
+		reason: "Attempt token limit reached (200 tokens)",
+	},
+	{
+		budget: { maxTokens: 1000, maxCostUsd: 0.02 },
+		reason: "Attempt estimated cost limit reached ($0.02)",
+	},
+])(
+	"Devin ends the Attempt at the reported budget ($reason)",
+	async ({ budget, reason }) => {
+		const dir = temporary();
+		const binary = fakeDevin(dir);
+		const brief = join(dir, "brief.txt");
+		writeFileSync(brief, "Read-only smoke");
+		const limitState: LaneLimitState = {
+			startedAt: Date.now(),
+			turns: 1,
+			tokens: 50,
+		};
+		const reports: Record<string, unknown>[] = [];
+		const result = await runLaneProcess(
+			[
+				"run",
+				"--executor",
+				"devin",
+				"--project",
+				"11111111-1111-4111-8111-111111111111",
+				"--brief",
+				brief,
+				"--",
+				binary,
+			],
+			{
+				cwd: dir,
+				sessionKey: "quiet-river",
+				limits: withTaskBudget({ usdPerMillionTokens: 100 }, budget),
+				limitState,
+				report: async (value) => {
+					reports.push(value);
+					return {};
+				},
+			},
+		);
+		expect(result).toBe(1);
+		expect(limitState).toMatchObject({ turns: 2, tokens: 200, reason });
+		expect(reports.at(-1)).toMatchObject({
+			state: "error",
+			telemetry: {
+				finalMessage: reason,
+				usage: { input: 120, output: 30, cached: 20 },
+			},
+		});
+	},
+);
