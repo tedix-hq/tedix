@@ -14,6 +14,7 @@ import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approva
 import { type ReactNode, useState } from "react";
 import { isAutomaticApproval } from "@/components/activity-history";
 import { TenantToolPolicies } from "@/components/tenant-tool-policies";
+import { GovernanceOverview } from "@/components/governance-overview";
 import { OrganizationAutoApproval } from "@/components/organization-auto-approval";
 import { ProviderIdentityProfiles } from "@/components/provider-identity-profiles";
 import {
@@ -462,6 +463,7 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 
 			<OrganizationAutoApproval canChange={canChange} />
 			<TenantToolPolicies canChange={canChange} />
+			<GovernanceOverview />
 			<ProviderIdentityProfiles canChange={canChange} />
 			<Collapsible className="border-t border-kumo-hairline px-2 py-2">
 				<CollapsibleDefaultTrigger>

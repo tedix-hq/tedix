@@ -255,6 +255,58 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	"mcpGovernance/listTenantToolPolicies": () => ({ items: localPolicyRows }),
 	"mcpGovernance/listDeletedTenantPolicyFences": () => ({ items: [] }),
 	"mcpGovernance/getOrganizationAutoApproval": () => localAutoApproval(),
+	"governance/overview": () => ({
+		organizationId: ORG_ID,
+		generatedAt: T0,
+		doctrine:
+			"Each enforced cell names the code that checks it; gaps are named plainly.",
+		decisionRights: [
+			{
+				domain: "architecture",
+				title: "Architecture",
+				question: "Who changes how tedis work?",
+				controls: [
+					{
+						surface: "Skill revisions",
+						decide: ["owner", "admin"],
+						propose: ["tedi"],
+						enforcedBy: "skill write permission check",
+						status: "enforced",
+						notes: null,
+					},
+				],
+			},
+			{
+				domain: "investment",
+				title: "Investment",
+				question: "Who decides where AI spend goes?",
+				controls: [
+					{
+						surface: "Model spend",
+						decide: ["owner"],
+						propose: [],
+						enforcedBy: null,
+						status: "ungoverned",
+						notes: "No spend gate yet.",
+					},
+				],
+			},
+		],
+		tedis: [],
+		tediTotal: 0,
+		tedisTruncated: false,
+		orgSkillPortfolio: {
+			totalSkills: 0,
+			layers: {},
+			healthyEnvelope: {},
+			stagnation: false,
+			stagnationKind: null,
+		},
+		orgScopedReviewFlaggedSkills: 0,
+		pendingApprovalsTotal: 0,
+		recentEvents: [],
+		eventCoverage: { auditedActions: [], derived: [], notRecorded: [] },
+	}),
 	"mcpGovernance/setOrganizationAutoApproval": () => localAutoApproval(),
 	"mcpGovernance/listMachinePolicyInventory": () => ({ items: [] }),
 	"mcpGovernance/listMachineProviderProbes": () => ({ items: [] }),
