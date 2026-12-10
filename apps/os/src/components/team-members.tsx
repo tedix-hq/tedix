@@ -99,6 +99,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "@/components/kumo/tooltip";
+import { MembershipReconciliationSummary } from "@/components/membership-reconciliation-summary";
 import { MemberAccessDialog } from "@/components/member-access-dialog";
 import {
 	MemberIdentityDialog,
@@ -555,6 +556,9 @@ function TeamMembersPanelBody({
 
 	return (
 		<>
+			{canManage ? (
+				<MembershipReconciliationSummary organizationId={organizationId} />
+			) : null}
 			<Card>
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">

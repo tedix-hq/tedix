@@ -1,0 +1,103 @@
+import { useQuery } from "@tanstack/react-query";
+import type { MembershipDivergence } from "@tedix/api-contract/schemas/organization";
+import {
+	Card,
+	CardContent,
+	CardDescription,
+	CardHeader,
+	CardTitle,
+} from "@/components/kumo/card";
+import { Text } from "@/components/kumo/text";
+import { errorMessage } from "@/lib/orpc-error";
+import { membershipReconciliationQueryOptions } from "@/lib/os-query-options";
+
+/** Members in D1 that Descope lacks, and Descope users D1 lacks. */
+export function summarizeDivergences(divergences: MembershipDivergence[]) {
+	return {
+		missing: divergences.filter((item) => item.kind === "missing_descope")
+			.length,
+		extra: divergences.filter((item) => item.kind === "missing_d1").length,
+		other: divergences.filter(
+			(item) => item.kind !== "missing_descope" && item.kind !== "missing_d1",
+		).length,
+	};
+}
+
+/** Read-only comparison of D1 and Descope membership. Repair is not offered. */
+export function MembershipReconciliationSummary({
+	organizationId,
+}: {
+	organizationId: string;
+}) {
+	const query = useQuery({
+		...membershipReconciliationQueryOptions({ organizationId }),
+		staleTime: 60_000,
+	});
+
+	return (
+		<Card aria-label="Membership reconciliation">
+			<CardHeader>
+				<CardTitle>Membership check</CardTitle>
+				<CardDescription>
+					Compares this team's members with its Descope sign-in accounts. Read
+					only.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				{query.isPending ? (
+					<Text tone="secondary">Checking membership…</Text>
+				) : query.isError ? (
+					<Text tone="error">
+						Membership check unavailable: {errorMessage(query.error)}
+					</Text>
+				) : (
+					<Body report={query.data} />
+				)}
+			</CardContent>
+		</Card>
+	);
+}
+
+function Body({
+	report,
+}: {
+	report: {
+		matchedCount?: number | undefined;
+		divergences: MembershipDivergence[];
+	};
+}) {
+	const { missing, extra, other } = summarizeDivergences(report.divergences);
+	if (report.divergences.length === 0) {
+		return (
+			<Text tone="secondary">
+				No differences found
+				{report.matchedCount !== undefined
+					? `: ${report.matchedCount} matched`
+					: ""}
+				.
+			</Text>
+		);
+	}
+	const stats: Array<[string, number | undefined]> = [
+		["Matched", report.matchedCount],
+		["Missing in Descope", missing],
+		["Extra in Descope", extra],
+	];
+	return (
+		<div className="space-y-2">
+			<dl className="grid grid-cols-3 gap-4">
+				{stats.map(([label, value]) => (
+					<div key={label}>
+						<dt className="text-sm text-kumo-subtle">{label}</dt>
+						<dd className="text-lg font-semibold">{value ?? "—"}</dd>
+					</div>
+				))}
+			</dl>
+			{other > 0 ? (
+				<Text tone="secondary">
+					{other} more with a role or status difference.
+				</Text>
+			) : null}
+		</div>
+	);
+}

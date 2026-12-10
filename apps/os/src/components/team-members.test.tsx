@@ -14,6 +14,7 @@ const membersApi = vi.hoisted(() => ({
 	setMemberIdentity: vi.fn(),
 	suspendAgentSeat: vi.fn(),
 	listMembers: vi.fn(),
+	getMembershipReconciliation: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {

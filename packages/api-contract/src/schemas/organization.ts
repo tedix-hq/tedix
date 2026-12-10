@@ -1147,6 +1147,8 @@ export type MembershipDivergence = z.infer<typeof MembershipDivergenceSchema>;
 export const MembershipReconciliationSchema = z.object({
 	tenantId: z.string(),
 	checkedAt: z.iso.datetime(),
+	/** D1 members whose Descope association agrees; absent from older servers. */
+	matchedCount: z.number().int().nonnegative().optional(),
 	divergences: z.array(MembershipDivergenceSchema),
 });
 

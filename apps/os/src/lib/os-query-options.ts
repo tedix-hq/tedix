@@ -1584,6 +1584,11 @@ export const membersListQueryOptions = (
 	input: ClientInput<typeof osApi.members.listMembers>,
 ) => osQuery.members.listMembers.queryOptions({ input });
 
+/** Read-only D1 vs Descope membership comparison for admins. */
+export const membershipReconciliationQueryOptions = (
+	input: ClientInput<typeof osApi.members.getMembershipReconciliation>,
+) => osQuery.members.getMembershipReconciliation.queryOptions({ input });
+
 /**
  * The organization's API keys, shared by the /admin/api-keys route loader and
  * the page. `organizationId` comes from `operationalContextQueryOptions`, never

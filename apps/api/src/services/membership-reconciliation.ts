@@ -155,8 +155,16 @@ export async function readMembershipReconciliation(
 			});
 		}
 	}
+	const divergedMembers = new Set(
+		divergences.flatMap((item) => (item.memberId ? [item.memberId] : [])),
+	);
 	return {
 		members,
-		report: { tenantId, checkedAt: new Date().toISOString(), divergences },
+		report: {
+			tenantId,
+			checkedAt: new Date().toISOString(),
+			matchedCount: members.length - divergedMembers.size,
+			divergences,
+		},
 	};
 }
