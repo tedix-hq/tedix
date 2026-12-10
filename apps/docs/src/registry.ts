@@ -82,7 +82,7 @@ function mapActor(
 	return { type: mapActorType(type), id, sessionId };
 }
 
-export function mapSite(row: DocsSiteRow): DocsSite {
+function mapSite(row: DocsSiteRow): DocsSite {
 	return {
 		id: row.id,
 		orgSlug: row.orgSlug,
@@ -107,7 +107,7 @@ export function mapSite(row: DocsSiteRow): DocsSite {
 	};
 }
 
-export function mapBuild(row: DocsBuildRow): DocsBuild {
+function mapBuild(row: DocsBuildRow): DocsBuild {
 	return {
 		id: row.id,
 		siteId: row.siteId,
@@ -132,7 +132,7 @@ export function mapBuild(row: DocsBuildRow): DocsBuild {
 	};
 }
 
-export function mapChange(row: DocsChangeRow): DocsChange {
+function mapChange(row: DocsChangeRow): DocsChange {
 	return {
 		id: row.id,
 		siteId: row.siteId,

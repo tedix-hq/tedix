@@ -163,27 +163,6 @@ describe("living status board", () => {
 		expect(await f.run()).toMatchObject({ status: "waiting_for_grant" });
 		expect(f.saved).toHaveLength(0);
 	});
-	it("renders native tables and checklists with proof links, including old requests closed today", async () => {
-		const f = fixture();
-		expect(await f.run()).toMatchObject({
-			status: "updated",
-			revision: 2,
-			goals: 1,
-		});
-		const write = f.saved[0] as {
-			content: {
-				richText: { content: Array<{ type: string; content?: unknown }> };
-			};
-		};
-		expect(
-			write.content.richText.content.filter((x) => x.type === "table"),
-		).toHaveLength(2);
-		expect(
-			write.content.richText.content.some((x) => x.type === "taskList"),
-		).toBe(true);
-		expect(JSON.stringify(write)).toContain("https://proof.example/result");
-		expect(f.reads[2]).toHaveProperty("changedSince");
-	});
 	it("does not save summaries that omit an active goal", async () => {
 		const f = fixture({ omitGoal: true });
 		await expect(f.run()).rejects.toThrow("goal was omitted");

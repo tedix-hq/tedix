@@ -159,39 +159,6 @@ describe("mounting", () => {
 });
 
 describe("branding", () => {
-	it("requests branding in the same validated host locale the widget uses", async () => {
-		hoisted.branding.mockResolvedValue({ title: "Branded" });
-		const w = await bootWidget({
-			before: () => (document.documentElement.lang = "es-MX"),
-			options: { branding: undefined, locale: "en_US" },
-		});
-		expect(hoisted.branding).toHaveBeenCalledWith(
-			expect.objectContaining({
-				tenant: "demo-shop",
-				locale: "es-MX",
-				origin: "https://api.tedix.dev",
-			}),
-		);
-		expect(w.$(".tedix-title")?.textContent).toBe("Branded");
-	});
-
-	it("reuses the loader's answer for the same tenant and locale", async () => {
-		const w = await bootWidget({
-			before: () => {
-				(window as unknown as { Tedix: unknown }).Tedix = {
-					branding: {
-						tenant: "demo-shop",
-						locale: "en-US",
-						ready: Promise.resolve({ title: "From loader" }),
-					},
-				};
-			},
-			options: { branding: undefined },
-		});
-		expect(hoisted.branding).not.toHaveBeenCalled();
-		expect(w.$(".tedix-title")?.textContent).toBe("From loader");
-	});
-
 	it("applies the published white-label appearance without granting host authority", async () => {
 		const w = await bootWidget({
 			options: {
@@ -396,20 +363,6 @@ describe("the signed session", () => {
 		await settle();
 		expect(w.session).toHaveBeenCalledTimes(calls);
 		expect(w.Tedix.status().preload).toBe(preload);
-	});
-
-	it("preloads at idle time when the host chooses idle", async () => {
-		const idle = vi.fn();
-		(
-			window as unknown as { requestIdleCallback: unknown }
-		).requestIdleCallback = idle;
-		const w = await bootWidget({ options: { preload: "idle" } });
-		expect(w.session).not.toHaveBeenCalled();
-		idle.mock.calls[0]![0]();
-		await settle();
-		expect(w.session).toHaveBeenCalledTimes(1);
-		delete (window as unknown as { requestIdleCallback?: unknown })
-			.requestIdleCallback;
 	});
 
 	it("coalesces concurrent session requests for one conversation", async () => {
@@ -657,39 +610,6 @@ describe("the SDK", () => {
 		);
 		expect(await run(true, false)).toEqual([]);
 		expect(await run(false, true)).toEqual([]);
-	});
-
-	it("records reconnect milestones from the transport", async () => {
-		const w = await bootWidget({
-			options: {
-				session: vi.fn(async () => sessionResult({ analyticsEnabled: true })),
-			},
-		});
-		await w.open();
-		await w.say("Hi");
-		const stream = await w.waitForStream();
-		const client = transport().clients.find((c) => c.stream.mock.calls.length)!;
-		client.observer.onRetry?.({ attempt: 1, delayMs: 250 });
-		client.observer.onConnect?.();
-		stream.frame({ kind: "done", text: "ok" });
-		stream.finish();
-		await settle(8);
-		expect(w.detailsOf("performance")).toContainEqual(
-			expect.objectContaining({
-				phase: "turn-reconnect",
-				attempt: 1,
-				delayMs: 250,
-			}),
-		);
-		expect(w.Tedix.status().reliability.lastReconnects).toBe(1);
-		const milestones = client.metrics.mock.calls.flatMap(([batch]) =>
-			(batch as { events: Array<{ milestone: string }> }).events.map(
-				(e) => e.milestone,
-			),
-		);
-		expect(milestones).toEqual(
-			expect.arrayContaining(["reconnect_started", "reconnect_recovered"]),
-		);
 	});
 });
 

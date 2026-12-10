@@ -1,5 +1,5 @@
 /** The system-wide shortcut that opens New Chat. Pure, so it can be tested without Electron. */
-export const DEFAULT_HOTKEY = "Alt+Space";
+const DEFAULT_HOTKEY = "Alt+Space";
 
 export type HotkeyPrefs = { enabled: boolean; accelerator: string };
 
@@ -19,7 +19,7 @@ const MODIFIERS = new Set([
 ]);
 
 /** True for an Electron accelerator like `Alt+Space`: at least one modifier, then one key. */
-export function isValidAccelerator(value: unknown): value is string {
+function isValidAccelerator(value: unknown): value is string {
 	if (typeof value !== "string") return false;
 	const parts = value.split("+").map((part) => part.trim());
 	if (parts.length < 2 || parts.some((part) => part === "")) return false;

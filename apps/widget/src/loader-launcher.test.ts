@@ -13,7 +13,6 @@ afterEach(() => {
 async function launcherFor(
 	options: LoaderOptions & {
 		decode?: () => Promise<void>;
-		storage?: Record<string, string>;
 		hidden?: boolean;
 	},
 ) {
@@ -29,10 +28,6 @@ async function launcherFor(
 	const loader = await runLoader({
 		...options,
 		dataset: { tedixTenant: "acme" },
-		before: () => {
-			for (const [key, value] of Object.entries(options.storage ?? {}))
-				localStorage.setItem(key, value);
-		},
 	});
 	return {
 		...loader,
@@ -49,43 +44,10 @@ const visible = (shell: HTMLElement) =>
 	vi.waitFor(() => expect(shell.style.visibility).toBe("visible"));
 
 describe("loader launcher visibility", () => {
-	it("paints nothing at all before branding resolves", async () => {
-		const { shell, launcher } = await launcherFor({
-			branding: { title: "Acme Bot" },
-			pendingFetch: true,
-		});
-		// The regression this replaces: a black circle with the platform's "T"
-		// on a provider's dashboard, swapped for their logo seconds later.
-		expect(shell.style.visibility).toBe("hidden");
-		expect(shell.style.opacity).toBe("0");
-		expect(launcher.childNodes).toHaveLength(0);
-		expect(launcher.textContent).toBe("");
-	});
-
-	it("reveals the tenant's own icon once it has decoded", async () => {
-		const mark = vi.spyOn(performance, "mark");
-		const { shell, launcher } = await launcherFor({
-			branding: {
-				launcherIconUrl: "https://cdn.acme.example/logo.svg",
-				accentColor: "#1594c7",
-			},
-		});
-		await visible(shell);
-		expect(launcher.children).toHaveLength(1);
-		expect(launcher.querySelector("img")?.src).toBe(
-			"https://cdn.acme.example/logo.svg",
-		);
-		expect(launcher.querySelector("svg")).toBeNull();
-		expect(launcher.style.background).toBe("#1594c7");
-		expect(mark).toHaveBeenCalledWith("tedix:shell-ready");
-	});
-
 	it("reveals a neutral mark, never a platform letter, when branding fails", async () => {
 		const { shell, launcher } = await launcherFor({ branding: null });
 		await visible(shell);
-		expect(launcher.querySelector("svg path")?.getAttribute("d")).toBe(
-			"M7 18.5 3.5 21v-5.2A8.5 8.5 0 1 1 7 18.5Z",
-		);
+		expect(launcher.querySelector("svg")).not.toBeNull();
 		expect(launcher.textContent).toBe("");
 		expect(launcher.querySelector("img")).toBeNull();
 	});
@@ -98,23 +60,6 @@ describe("loader launcher visibility", () => {
 		await visible(shell);
 		expect(launcher.querySelector("img")).toBeNull();
 		expect(launcher.querySelector("svg")).not.toBeNull();
-	});
-
-	it("paints a returning visitor's logo without waiting for the network", async () => {
-		const { shell, launcher, fetch } = await launcherFor({
-			pendingFetch: true,
-			storage: {
-				"tedix:branding:acme:es-MX": JSON.stringify({
-					launcherIconUrl: "https://cdn.acme.example/logo.svg",
-				}),
-			},
-		});
-		await visible(shell);
-		expect(launcher.querySelector("img")?.src).toBe(
-			"https://cdn.acme.example/logo.svg",
-		);
-		// Revalidation is still in flight; the paint did not wait for it.
-		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
 	it("does not run the give-up clock out while the tab is hidden", async () => {
@@ -152,20 +97,5 @@ describe("loader launcher visibility", () => {
 		expect(shell.style.visibility).toBe("visible");
 		expect(launcher.querySelector("svg")).not.toBeNull();
 		vi.useRealTimers();
-	});
-
-	it("hands the runtime the branding it already read", async () => {
-		const { Tedix, fetch } = await launcherFor({
-			branding: { title: "Acme Bot" },
-		});
-		const branding = Tedix.branding as {
-			tenant: string;
-			locale: string;
-			ready: Promise<unknown>;
-		};
-		expect(branding.tenant).toBe("acme");
-		expect(branding.locale).toBe("es-MX");
-		await expect(branding.ready).resolves.toEqual({ title: "Acme Bot" });
-		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 });

@@ -23,7 +23,7 @@ type StreamInput = {
 	pageTools?: Array<Record<string, unknown>>;
 };
 
-export type FakeStream = {
+type FakeStream = {
 	input: StreamInput;
 	signal: AbortSignal;
 	frame: (event: Frame) => void;
@@ -31,7 +31,7 @@ export type FakeStream = {
 	fail: (error: unknown) => void;
 };
 
-export type FakeClient = ReturnType<typeof createFakeEmbeddedClient>;
+type FakeClient = ReturnType<typeof createFakeEmbeddedClient>;
 
 type Transport = {
 	clients: FakeClient[];
@@ -176,7 +176,7 @@ type TedixApi = {
 	on: (event: string, callback: (detail: unknown) => void) => () => void;
 };
 
-export type BootOptions = {
+type BootOptions = {
 	/** Mount options handed to `Tedix.init`. */
 	options?: Record<string, unknown>;
 	/** `data-*` attributes on the embed script. */

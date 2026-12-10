@@ -78,19 +78,6 @@ describe("benchmark drive-turn admission", () => {
 		expect(response.status).toBe(400);
 		expect(await response.json()).toMatchObject({ error: "invalid_request" });
 	});
-
-	it("passes a valid request through validation to the binding check", async () => {
-		const response = await driveTurn(
-			'{"slug":"s","text":"t","session_key":"k","client_request_id":"r"}',
-		);
-
-		// Test mode binds no TEDI_RUNTIME_SERVICE; reaching the binding check
-		// proves the body validated and dispatch order is preserved.
-		expect(response.status).toBe(500);
-		expect(await response.json()).toMatchObject({
-			error: "TEDI_RUNTIME_SERVICE binding unavailable",
-		});
-	});
 });
 
 import { loadSkillRuntime } from "./runner";

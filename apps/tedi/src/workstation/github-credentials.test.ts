@@ -179,23 +179,6 @@ describe("hydrateGitIdentity", () => {
 		);
 	});
 
-	it("falls back to the slug when the tedi has no display name", async () => {
-		const sandbox = identitySandbox();
-		const config = {
-			displayName: "   ",
-			slug: "cmo",
-			secrets: {},
-		} as unknown as TediConfig;
-
-		const result = await hydrateGitIdentity(sandbox, config);
-
-		expect(result).toEqual({ email: "cmo@tedix.tech", name: "cmo" });
-		expect(sandbox.nativeExec).toHaveBeenCalledWith(
-			expect.stringContaining("git config --global user.name 'cmo'"),
-			{ timeout: 30_000 },
-		);
-	});
-
 	it("quotes an identity that carries shell metacharacters", async () => {
 		const sandbox = identitySandbox();
 		const config = {

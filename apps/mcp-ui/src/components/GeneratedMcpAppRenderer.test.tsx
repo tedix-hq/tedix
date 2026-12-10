@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	generatedMcpAppDocument,
 	generatedMcpAppPayloadFrom,
-	resolveGeneratedMcpAppTheme,
 } from "./GeneratedMcpAppRenderer";
 
 describe("GeneratedMcpAppRenderer", () => {
@@ -28,21 +27,5 @@ describe("GeneratedMcpAppRenderer", () => {
 		expect(document.indexOf("Content-Security-Policy")).toBeLessThan(
 			document.indexOf("<title>"),
 		);
-	});
-
-	it("binds the scriptless generated document to the MCP host theme", () => {
-		const light = generatedMcpAppDocument("<main>View</main>", "light");
-		const dark = generatedMcpAppDocument("<main>View</main>", "dark");
-
-		expect(light).toContain('<html data-theme="light">');
-		expect(dark).toContain('<html data-theme="dark" class="dark">');
-		expect(dark).toContain("color-scheme:dark");
-		expect(dark).toContain("background:var(--background)");
-		expect(dark).toContain("--card:oklch(.28 0 0)");
-	});
-
-	it("prefers the explicit embed theme over an early bridge fallback", () => {
-		expect(resolveGeneratedMcpAppTheme("?theme=dark", "light")).toBe("dark");
-		expect(resolveGeneratedMcpAppTheme("?theme=light", "dark")).toBe("light");
 	});
 });

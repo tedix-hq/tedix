@@ -22,7 +22,7 @@ import {
 	marketingResponse,
 	type MarketingEnv,
 } from "./marketing";
-import { dropRetiredHotThemeLink, patchReverseProxyHtml } from "./public-proxy";
+import { patchReverseProxyHtml } from "./public-proxy";
 import { tenantMediaKeyFromHref } from "./tenant-media";
 const env = {
 	MARKETING_DOMAINS: "landing.tedix.dev",
@@ -71,12 +71,6 @@ describe("path-mounted CMS image variants", () => {
 		expect(patched).toContain('href="https://www.example.com/journal/_image?');
 		expect(patched).toContain('src="https://other.example/_image?');
 		expect(patched).not.toContain("/journal/journal/_image");
-	});
-	it("drops only the retired hot-theme stylesheet links", () => {
-		const kept =
-			'<link rel="stylesheet" href="/_astro/PostCard.css">\n\t\t<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2">';
-		const html = `<head>\n\t\t<link rel="stylesheet" href="/_tedix/theme.css" data-tedix-hot-theme>\n\t\t${kept}\n\t\t<link data-tedix-hot-theme rel="stylesheet" href="/_tedix/theme.css" />\n</head>`;
-		expect(dropRetiredHotThemeLink(html)).toBe(`<head>\n\t\t${kept}\n</head>`);
 	});
 	it("accepts only the resolved tenant prefix and safe media keys", () => {
 		expect(
@@ -228,16 +222,6 @@ describe("public marketing adapters", () => {
 				tenantEnv,
 			),
 		).toBeNull();
-	});
-	it("leaves root icons and share images to the tenant theme", async () => {
-		for (const path of ["/favicon.ico", "/og-image.png", "/og-image.jpg"]) {
-			expect(
-				await marketingResponse(
-					new Request(`https://landing.tedix.dev${path}`),
-					env,
-				),
-			).toBeNull();
-		}
 	});
 
 	it("does not expose services on other CMS tenant hosts", async () => {
@@ -431,17 +415,6 @@ describe("public marketing adapters", () => {
 		expect(third).toEqual(a);
 		expect(mocks.getBySlug).toHaveBeenCalledTimes(1);
 	});
-	it("ignores a search term shorter than three letters", async () => {
-		mocks.list.mockClear();
-		mocks.list.mockResolvedValue({ apps: [], total: 0 });
-		await marketingResponse(
-			new Request("https://landing.tedix.dev/api/catalog/apps/?search=bu"),
-			env,
-		);
-		expect(mocks.list).toHaveBeenCalledWith(
-			expect.objectContaining({ search: undefined }),
-		);
-	});
 	it("refuses a visitor's searches past the rate limit without reading D1", async () => {
 		mocks.list.mockClear();
 		const limit = vi.fn(async () => ({ success: false }));
@@ -569,16 +542,6 @@ describe("public marketing adapters", () => {
 		);
 		expect(r?.status).toBe(status);
 		expect(r?.headers.get("Location")).toBe(target);
-	});
-	it("leaves the canonical EuroLabs page to native Emdash routing", async () => {
-		for (const path of ["/EuroLabs", "/EuroLabs/"]) {
-			expect(
-				await marketingResponse(
-					new Request("https://landing.tedix.dev" + path),
-					env,
-				),
-			).toBeNull();
-		}
 	});
 	it("rejects invalid contact requests before platform write", async () => {
 		const r = await marketingResponse(

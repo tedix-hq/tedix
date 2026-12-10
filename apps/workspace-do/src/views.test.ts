@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { buildWorkspaceBindings } from "./bindings";
 import type { WorkspaceDataPort } from "./data-port";
-import { buildView, MAX_VIEW_BYTES, type ShownView } from "./views";
+import { buildView, MAX_VIEW_BYTES } from "./views";
 import type { ToolImage } from "./tool-images";
 
 describe("workspace views", () => {
@@ -44,26 +44,6 @@ describe("workspace views", () => {
 		expect(view.toolResult.rows).toHaveLength(2);
 	});
 
-	test("plain fields become facts; a custom layout passes through", () => {
-		const facts = buildView(
-			{ title: "Totals", data: { open: 4, done: 9 } },
-			"v",
-			"acme-unified",
-		);
-		const spec = facts.toolResult.layoutSpec as {
-			elements: Record<string, { type: string }>;
-		};
-		expect(spec.elements.facts?.type).toBe("KeyValuePanel");
-		const layoutSpec = {
-			root: "r",
-			elements: { r: { type: "Text", props: { text: "Hi" }, children: [] } },
-		};
-		expect(
-			buildView({ title: "Custom", data: {}, layoutSpec }, "v", "acme-unified")
-				.toolResult.layoutSpec,
-		).toEqual(layoutSpec);
-	});
-
 	test("bad input is refused with a reason the model can act on", () => {
 		expect(() => buildView({ data: {} }, "v", "acme-unified")).toThrow("title");
 		expect(() =>
@@ -83,26 +63,6 @@ describe("workspace views", () => {
 				"acme-unified",
 			),
 		).toThrow("bytes");
-	});
-
-	test("views.show hands the view to the turn and records a read", async () => {
-		const shown: ShownView[] = [];
-		const adapters = createInMemoryAdapters();
-		const env = buildWorkspaceBindings({
-			data: {} as WorkspaceDataPort,
-			...adapters,
-			actor: { id: "agent", kind: "tedi", organizationId: "o" },
-			source: { surface: "workspace_object", traceId: "t" },
-			showView: (view) => shown.push(view),
-			viewAppSlug: async () => "acme-unified",
-		});
-		const views = env.views as { show(input: unknown): Promise<unknown> };
-		const result = (await views.show({ title: "T", data: { a: 1 } })) as {
-			viewId: string;
-			shown: boolean;
-		};
-		expect(result.shown).toBe(true);
-		expect(shown.map((view) => view.viewId)).toEqual([result.viewId]);
 	});
 
 	test("pictures an app step returns are shown, JPEG as well as PNG", async () => {

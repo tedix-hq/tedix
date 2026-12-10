@@ -5,7 +5,7 @@ export interface DeferredLoaderCall {
 	reject: (reason: unknown) => void;
 }
 
-export type LoaderCall = unknown[] | DeferredLoaderCall;
+type LoaderCall = unknown[] | DeferredLoaderCall;
 
 export function rejectDeferredLoaderCalls(
 	queues: LoaderCall[][],

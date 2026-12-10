@@ -65,7 +65,7 @@ function fixedLength() {
 	);
 }
 describe("Docs native binary staging", () => {
-	it("pipes raw binary bytes directly into R2", async () => {
+	it("stages the exact stream with the published RSS media type", async () => {
 		fixedLength();
 		const f = file(4);
 		let received: ArrayBuffer | undefined;
@@ -78,38 +78,24 @@ describe("Docs native binary staging", () => {
 			await stageDocsBuildFile(
 				f.sandbox,
 				{ put } as unknown as R2Bucket,
-				"/dist/file.bin",
-				"build/file.bin",
+				"/dist/updates/rss.xml",
+				"build/updates/rss.xml",
 				10,
 			),
 		).toBe(4);
 		expect(new Uint8Array(received!)).toEqual(
 			new Uint8Array([0, 255, 128, 10]),
 		);
-		expect(f.readFile).toHaveBeenCalledWith("/dist/file.bin", {
-			encoding: "none",
-		});
-	});
-	it("stages RSS with a feed media type", async () => {
-		fixedLength();
-		const f = file(4);
-		const put = vi.fn(
-			async (_key: string, stream: ReadableStream<Uint8Array>) => {
-				await new Response(stream).arrayBuffer();
-			},
-		);
-		await stageDocsBuildFile(
-			f.sandbox,
-			{ put } as unknown as R2Bucket,
-			"/dist/updates/rss.xml",
-			"build/updates/rss.xml",
-			10,
-		);
 		expect(put).toHaveBeenCalledWith(
 			"build/updates/rss.xml",
 			expect.anything(),
-			{ httpMetadata: { contentType: "application/rss+xml; charset=utf-8" } },
+			{
+				httpMetadata: { contentType: "application/rss+xml; charset=utf-8" },
+			},
 		);
+		expect(f.readFile).toHaveBeenCalledWith("/dist/updates/rss.xml", {
+			encoding: "none",
+		});
 	});
 	it.each([
 		[-1, 100],

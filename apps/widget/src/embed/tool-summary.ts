@@ -19,7 +19,7 @@ const MAX_KEYS = 24;
  * The size of the largest collection in a tool result, or `null` when the
  * result carries no collection (a single record, a scalar, an error).
  */
-export function countToolResultRows(value: unknown, depth = 0): number | null {
+function countToolResultRows(value: unknown, depth = 0): number | null {
 	if (depth > MAX_DEPTH || !value || typeof value !== "object") return null;
 	if (Array.isArray(value)) {
 		let best = value.length;
@@ -41,7 +41,7 @@ export function countToolResultRows(value: unknown, depth = 0): number | null {
 }
 
 /** One reducer activity, reduced to the only fields a row may read. */
-export interface ActivityRowInput {
+interface ActivityRowInput {
 	id: string;
 	status: "running" | "completed" | "error";
 	/** Tenant-authored past tense. Absent unless the tenant authored it. */

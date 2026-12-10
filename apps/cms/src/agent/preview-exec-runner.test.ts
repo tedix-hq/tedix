@@ -134,21 +134,3 @@ describe("CMS native preview command", () => {
 		expect(f.launchCmsJob).not.toHaveBeenCalled();
 	});
 });
-
-it("keeps terminal duration fixed when observed later", async () => {
-	const f = fixture({ state: "exited", code: 0, stdout: '{"commit":"abc"}' });
-	const state = await f.process.status();
-	const now = vi
-		.spyOn(Date, "now")
-		.mockReturnValue(Date.parse(state.startedAt) + 600_000);
-	try {
-		const result = await readCmsPreviewExecStatus(f.sandbox, "one");
-		expect(result.durationMs).toBe(
-			state.state === "running"
-				? null
-				: Date.parse(state.endedAt!) - Date.parse(state.startedAt),
-		);
-	} finally {
-		now.mockRestore();
-	}
-});

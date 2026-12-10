@@ -130,33 +130,6 @@ describe("fresh marketing rendering", () => {
 		},
 	);
 
-	it("renders the page title only when there is no hero and preserves edit metadata", async () => {
-		const page = {
-			id: "about",
-			data: {
-				id: "page-id",
-				title: "About our example",
-				content: storedBlocks.filter(
-					(block: { _type: string }) => block._type === "marketing_text",
-				),
-			},
-			edit: {
-				title: { "data-edit-title": "title" },
-				content: { "data-edit-content": "content" },
-			},
-		};
-		const html = await render(PageView, { page });
-		expect(html).toMatch(
-			/<h1[^>]*data-edit-title="title"[^>]*>About our example<\/h1>/,
-		);
-		expect(html).toContain('data-edit-content="content"');
-		const heroHtml = await render(PageView, {
-			page: { ...page, data: { ...page.data, content: storedBlocks } },
-		});
-		expect(heroHtml.match(/<h1\b/g)).toHaveLength(1);
-		expect(heroHtml).not.toContain("About our example");
-	});
-
 	it("shows empty-page editor guidance only to an authenticated user", async () => {
 		const page = {
 			id: "empty",

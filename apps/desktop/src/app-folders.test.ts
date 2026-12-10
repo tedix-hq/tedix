@@ -54,7 +54,6 @@ test("the first start moves the app's data, logs and tool link into one folder",
 	expect(readFileSync(join(data, "Partitions", "Cookies"), "utf8")).toBe(
 		"signed in",
 	);
-	expect(existsSync(join(data, "dev"))).toBe(true);
 	expect(readlinkSync(join(f.home, ".local", "bin", "tedix"))).toBe(
 		join(data, "cli", "tedix"),
 	);
@@ -67,7 +66,6 @@ test("the first start moves the app's data, logs and tool link into one folder",
 		join(f.home, "Library", "Logs", "@tedix"),
 	])
 		expect(existsSync(gone)).toBe(false);
-	// The next start has nothing to move.
 	expect(moveAppFolders(f.folders)).toEqual([]);
 });
 

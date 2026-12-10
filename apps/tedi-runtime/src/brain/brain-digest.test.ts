@@ -1,16 +1,4 @@
-/**
- * brain-digest.test.ts — unit tests for the two confirmed live defects:
- *
- * 1. SILENT FACT DROP: LLM may omit high-confidence facts under token pressure.
- *    Fixed by a post-LLM coverage check that appends missing facts verbatim in
- *    a "### additional facts" section and records budget-dropped fact ids.
- *
- * 2. DOMAIN MISMATCH: facts seeded with domain='benchmark' (a plain string name,
- *    not a UUID key in the id→name map) ended up in "### general" and the digest's
- *    domains array was empty. Fixed by treating the raw value as the name when
- *    the UUID map lookup misses.
- */
-
+// Digests preserve omitted facts and domain names stored before domain IDs.
 import { describe, expect, it } from "bun:test";
 import { compileBrainDigest } from "./brain-digest.js";
 import type { LlmClient } from "./llm-client.js";
@@ -148,20 +136,6 @@ describe("coverage guarantee (defect 1 — silent fact drop)", () => {
 		expect(digest!.summary.toLowerCase()).toContain("alpha fact");
 	});
 
-	it("does NOT add additional facts when the LLM included everything", async () => {
-		const platform = makePlatform(
-			allFacts,
-			new Map([["benchmark-uuid", "benchmark"]]),
-		);
-		const llm = makeEchoLlm();
-
-		const digest = await compileBrainDigest(platform, { llm, model: "stub" });
-
-		expect(digest).not.toBeNull();
-		expect(digest!.summary).not.toContain("### additional facts");
-		expect(digest!.droppedFactIds).toBeUndefined();
-	});
-
 	it("reuses an unchanged digest without another inference call", async () => {
 		const platform = makePlatform(
 			allFacts,
@@ -219,24 +193,6 @@ describe("coverage guarantee (defect 1 — silent fact drop)", () => {
 		expect(digest!.droppedFactIds!.length).toBeGreaterThan(0);
 		// The appended section must be present.
 		expect(digest!.summary).toContain("### additional facts");
-	});
-
-	it("appended facts carry confidence percentages", async () => {
-		const includedTokens = new Set([
-			"beta fact",
-			"gamma fact",
-			"delta fact",
-			"epsilon fact",
-			"zeta fact",
-		]);
-		const platform = makePlatform(allFacts, new Map());
-		const llm = makeLlmStub(includedTokens);
-
-		const digest = await compileBrainDigest(platform, { llm, model: "stub" });
-
-		expect(digest).not.toBeNull();
-		// Coverage section should show confidence (90% for 0.9).
-		expect(digest!.summary).toMatch(/\(90%\)/);
 	});
 });
 

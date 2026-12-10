@@ -39,7 +39,7 @@ function metaAttributes(html: string): Map<string, string>[] {
 	});
 }
 
-export function hasNoindexRobotsMeta(html: string): boolean {
+function hasNoindexRobotsMeta(html: string): boolean {
 	return metaAttributes(html).some((attributes) => {
 		if (attributes.get("name")?.toLowerCase() !== "robots") return false;
 		return (attributes.get("content") ?? "")
@@ -49,7 +49,7 @@ export function hasNoindexRobotsMeta(html: string): boolean {
 	});
 }
 
-export function articleModifiedTime(html: string): string | undefined {
+function articleModifiedTime(html: string): string | undefined {
 	for (const attributes of metaAttributes(html)) {
 		if (attributes.get("property") !== "article:modified_time") continue;
 		const value = attributes.get("content");
@@ -115,7 +115,7 @@ async function provenanceModifiedTime(
 }
 
 /** Copy the page's declared modification time into its sitemap entry. */
-export function createLastUpdatedSitemapSerializer(options?: {
+function createLastUpdatedSitemapSerializer(options?: {
 	outputDir?: string;
 	read?: (path: string) => Promise<string>;
 	lookup?: (url: string) => Promise<string | undefined>;

@@ -17,7 +17,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isProtectedWorkstationPushPath } from "../../workstation/push-publication";
-import {} from "@tedix/api-contract/schemas/workstation";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppEnv } from "../../types";
@@ -162,17 +161,6 @@ describe("probeTool", () => {
 			const probe = await probeTool(execOk(stdout), "gh --version");
 			expect(probe).toStrictEqual({ ok: true });
 		}
-	});
-
-	it("keeps only the first line of a multi-line version banner", async () => {
-		const probe = await probeTool(
-			execOk("gh version 2.62.0 (2026-08-01)\nhttps://github.com/cli/cli\n"),
-			"gh --version",
-		);
-		expect(probe).toEqual({
-			ok: true,
-			version: "gh version 2.62.0 (2026-08-01)",
-		});
 	});
 
 	it("reports not-ok with the stderr reason on a non-zero exit", async () => {

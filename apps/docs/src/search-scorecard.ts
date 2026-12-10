@@ -1,4 +1,4 @@
-export interface PagefindResultData {
+interface PagefindResultData {
 	url: string;
 	meta: { title?: string };
 }

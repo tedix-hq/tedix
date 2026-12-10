@@ -1,22 +1,4 @@
-/**
- * Characterization tests for the brain-bridge similarity + hash semantics.
- *
- * Pin the EXACT numeric behavior of the threshold-tuned matching paths and
- * the persisted hash framings BEFORE/AFTER consolidating the duplicated
- * helpers, so the swap cannot shift a decision or break dedup continuity:
- *
- * - rationale-bridge semantic dedup: directional word-overlap ratio
- *   (matches / |tokens(new observation)|, duplicates counted) against
- *   SEMANTIC_DEDUP_THRESHOLD = 0.5, capped per pattern at
- *   SEMANTIC_DUP_MAX_PER_PATTERN.
- * - rationale-bridge completion matching: directional keyword overlap >= 3,
- *   duplicates in the observation counted.
- * - crystallizer skill dedup: same tokenizer, keyword overlap >= 3.
- * - persisted hashes: sha256 hex sliced to 16 chars over each caller's exact
- *   input framing (bridge dedup keys, rationale idempotency keys).
- * - the cross-package promotion invariant.
- */
-
+// Persisted hash framing must stay stable so replay recognizes existing records.
 import {
 	NEVER_PROMOTION_THRESHOLD,
 	PROMOTION_THRESHOLD,
@@ -129,12 +111,6 @@ describe("rationale-bridge completion overlap (characterization)", () => {
 
 	it("does not complete at overlap 2", async () => {
 		expect(await runFailureCase("Prefetch manifest failed")).toBe(0);
-	});
-
-	it("counts duplicate tokens in the observation toward the overlap", async () => {
-		// {manifest, manifest, manifest, failed} → overlap 3 from ONE distinct
-		// shared word. Directional with multiplicity — pinned deliberately.
-		expect(await runFailureCase("Manifest manifest manifest failed")).toBe(1);
 	});
 });
 

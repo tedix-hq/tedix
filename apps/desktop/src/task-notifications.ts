@@ -31,7 +31,7 @@ const REMEMBERED = 500;
  * `wait`: the runner has not recorded the end yet. `skip`: nothing to say,
  * such as a cancelled run or a start that was put off for later.
  */
-export function taskEnd(receipt: TaskReceipt): TaskEnd | "wait" | "skip" {
+function taskEnd(receipt: TaskReceipt): TaskEnd | "wait" | "skip" {
 	if (receipt.outcome === "waiting_on_user") return "needs-you";
 	if (typeof receipt.phase === "string" && LIVE.has(receipt.phase))
 		return "wait";
@@ -156,7 +156,7 @@ export class TaskNotifier {
 }
 
 /** Reads the receipt a runner keeps for a task under ~/.tedix/dispatchers. */
-export function readTaskReceipt(task: RunningTask): TaskReceipt | undefined {
+function readTaskReceipt(task: RunningTask): TaskReceipt | undefined {
 	if (!task.runnerKey || !task.receipt) return undefined;
 	try {
 		return JSON.parse(

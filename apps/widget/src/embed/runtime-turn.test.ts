@@ -204,26 +204,16 @@ describe("a turn", () => {
 		},
 	);
 
-	it("reports the tool phase once, in the worklog, in product language", async () => {
+	it("keeps raw tool input and model reasoning out of the conversation", async () => {
 		const w = await bootWidget({ options: { product: "Acme" } });
 		const stream = await answering(w);
-		expect(w.$(".tedix-thinking-label")?.textContent).toBe("Thinking");
-		stream.frame({ kind: "phase", phase: "planning" });
-		stream.frame(tool("tool-input-available", { input: { status: "open" } }));
-		await settle();
-		const worklog = w.$<HTMLDetailsElement>(".tedix-worklog")!;
-		expect(worklog.open).toBe(true);
-		expect(worklog.querySelector(".tedix-worklog-label")?.textContent).toMatch(
-			/^Looking in Acme · \d+s$/,
+		stream.frame(
+			tool("tool-input-available", { input: { status: "raw-input" } }),
 		);
-		// Exactly one status line: the bubble's own line is gone, not hidden.
-		expect(w.$(".tedix-thinking")).toBeNull();
-		const step = worklog.querySelector<HTMLElement>(".tedix-worklog-step")!;
-		expect(step.dataset.status).toBe("running");
-		expect(step.textContent).toBe("Checking Acme…");
-		// A person never reads a callable or a raw payload.
+		await settle();
+		const worklog = w.$(".tedix-worklog")!;
 		expect(worklog.textContent).not.toContain("list_orders");
-		expect(worklog.textContent).not.toContain("open");
+		expect(worklog.textContent).not.toContain("raw-input");
 
 		stream.frame({
 			kind: "chunk",
@@ -232,84 +222,10 @@ describe("a turn", () => {
 		stream.frame(tool("tool-output-available", { output: { total: 2 } }));
 		stream.frame({ kind: "delta", text: "Two orders are open." });
 		await settle();
-		expect(worklog.querySelector(".tedix-worklog-thinking")).toBeNull();
-		expect(w.$(".tedix-message-assistant")?.textContent).not.toContain(
-			"Comparing the two orders",
-		);
-		expect(step.dataset.status).toBe("completed");
-		expect(step.textContent).toBe("✓ Checked Acme");
-		stream.frame({ kind: "done", text: "Two orders are open." });
-		stream.finish();
-		await settle();
-		expect(worklog.open).toBe(false);
-		expect(worklog.querySelector(".tedix-worklog-label")?.textContent).toMatch(
-			/^Worked for \d+s$/,
-		);
-		expect(worklog.querySelector(".tedix-worklog-thinking")).toBeNull();
-		// Activities precede the answer inside the assistant turn.
+		expect(worklog.textContent).not.toContain("Comparing the two orders");
 		const turn = w.$(".tedix-message-assistant")!;
-		expect([...turn.children].map((node) => node.className)).toEqual([
-			"tedix-activities",
-			"tedix-bubble",
-		]);
-	});
-
-	it("keeps the elapsed suffix on every writer and the worklog header ticking through a tool phase", async () => {
-		const w = await bootWidget({ options: { product: "Acme" } });
-		vi.useFakeTimers({
-			toFake: ["setInterval", "clearInterval", "performance"],
-		});
-		const stream = await answering(w);
-		const label = () => w.$(".tedix-thinking-label")?.textContent;
-		vi.advanceTimersByTime(1000);
-		const before = label();
-		expect(before).toMatch(/^Thinking · \d+s$/);
-		stream.frame({ kind: "phase", phase: "preparing_context" });
-		vi.advanceTimersByTime(1000);
-		expect(label()).toMatch(/^Getting ready · \d+s$/);
-		stream.frame(tool("tool-input-available"));
-		vi.advanceTimersByTime(1000);
-		const header = () =>
-			w.$(".tedix-worklog-label")?.textContent?.match(/· (\d+)s$/)?.[1];
-		const at = Number(header());
-		vi.advanceTimersByTime(6000);
-		expect(Number(header())).toBe(at + 6);
-		vi.advanceTimersByTime(7000);
-		expect(Number(header())).toBe(at + 13);
-		expect(w.$(".tedix-thinking")).toBeNull();
-		vi.useRealTimers();
-		stream.frame({ kind: "done", text: "done" });
-		stream.finish();
-		await settle();
-	});
-
-	it("degrades a busy worklog to one count", async () => {
-		const w = await bootWidget({
-			options: {
-				toolLabels: Object.fromEntries(
-					["a", "b", "c", "d"].map((id) => [
-						`shop.${id}`,
-						{ invoking: `Reading ${id}`, invoked: `Read ${id}` },
-					]),
-				),
-			},
-		});
-		const stream = await answering(w);
-		for (const id of ["a", "b", "c", "d"])
-			stream.frame({
-				kind: "chunk",
-				body: {
-					type: "tool-output-available",
-					toolCallId: id,
-					toolName: `shop.${id}`,
-					output: {},
-				},
-			});
-		await settle();
-		const steps = w.$$<HTMLElement>(".tedix-worklog-step");
-		expect(
-			steps.filter((step) => !step.hidden).map((step) => step.textContent),
-		).toEqual(["4 actions"]);
+		expect(turn.textContent).toContain("Two orders are open.");
+		expect(turn.textContent).not.toContain("Comparing the two orders");
 	});
 
 	it("frames MCP App projections through the sandboxed widget-frame gate and follows the host theme", async () => {

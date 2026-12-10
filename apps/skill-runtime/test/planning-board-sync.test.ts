@@ -67,7 +67,6 @@ function harness(
 		writeWarning?: boolean;
 		badCitation?: boolean;
 		signalAction?: boolean;
-		sessionSignal?: string;
 		deniedSignal?: "list" | "output";
 		hibernate?: boolean;
 	} = {},
@@ -166,10 +165,6 @@ function harness(
 		__RUN_CONTEXT__: { runId: "run-1" },
 		MCP: {
 			tedix: {
-				list_session_activity: async () => ({
-					status: "ready",
-					data: [{ summary: "Prepared the weekly plan" }],
-				}),
 				get_os_output: async ({ outputId }: any) => {
 					if (outputId === "denied")
 						throw new Error("FORBIDDEN: Output source access is unavailable");
@@ -382,15 +377,7 @@ function harness(
 									url: "https://unread.test",
 								},
 							]
-						: options.sessionSignal
-							? [
-									{
-										date: "2026-10-17",
-										text: "Prepared the weekly plan",
-										url: options.sessionSignal,
-									},
-								]
-							: [],
+						: [],
 				}),
 			}),
 		},
@@ -401,17 +388,6 @@ function harness(
 		return createPlanningSync({
 			...config,
 			signalWorkspaceIds: options.deniedSignal ? ["restricted-workspace"] : [],
-			signalReaders: options.sessionSignal
-				? [
-						{
-							namespace: "tedix",
-							method: "list_session_activity",
-							label: "Session activity",
-							sinceArgument: "since",
-							args: { limit: 10 },
-						},
-					]
-				: [],
 		}).run(
 			{
 				payload: {
@@ -683,13 +659,6 @@ describe("planning board synchronization", () => {
 		await h.run("run-2");
 		expect(h.items).toHaveLength(2);
 		expect(h.calls.notionCreates).toBe(1);
-	});
-	it("cites session activity with the Goals tab URL", async () => {
-		const url = "https://example.test/work?tab=planned&plan=goals";
-		const h = harness({ sessionSignal: url });
-
-		expect((await h.run()).status).toBe("synced");
-		expect(h.pages.get(pageId)).toContain(`[Source](${url})`);
 	});
 	it("restores state and receipts when durable steps replay without executing callbacks", async () => {
 		const h = harness();

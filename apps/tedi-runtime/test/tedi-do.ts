@@ -754,57 +754,6 @@ export function facetRunnerProbe(
 	};
 }
 
-/**
- * A DO test fixture with identity and model
- * policy, drains and MCP are inert; native tool families are markers; the
- * harness context and cognitive addenda are scripted.
- */
-export function wsTurnProbe(fields: Record<string, unknown> = {}) {
-	const agent = tediDo({
-		env: {},
-		state: { tediId: "tedi-1", slug: "acme", systemPrompt: "SYSTEM" },
-		messages: [],
-		activeTurnMetadata: null,
-		currentTurn: null,
-		activeTurnBinding: null,
-		async ensureIdentity() {},
-		async ensureModelPolicy() {},
-		modelOverrideForTurn: () => null,
-		async drainPendingRepoCommits() {},
-		async drainPendingCodemodeExecutions() {},
-		messengerSessionKey: () => null,
-		getMessengerContext: () => null,
-		async assertChatTurnActive() {},
-		sessionHarness: {
-			appendTurn: async () => true,
-			buildContext: async () => [],
-		},
-		async getMcpRuntime() {
-			return null;
-		},
-		async getPlatformClient() {
-			return null;
-		},
-		clearActiveTurn() {},
-		async cognitiveAddenda() {
-			return "";
-		},
-		...nativeToolMarkers(),
-		effectiveStepCeiling: () => 8,
-		...fields,
-	});
-	return {
-		agent,
-		/** Run beforeTurn for one user message. */
-		beforeTurn(text = "hello", body: Record<string, unknown> = {}) {
-			return agent.beforeTurn({
-				messages: [{ role: "user", content: text }],
-				body,
-			});
-		},
-	};
-}
-
 /** Private image store with immutable conditional manifest writes. */
 export function workflowImageBucketProbe() {
 	const objects = new Map<string, string>();

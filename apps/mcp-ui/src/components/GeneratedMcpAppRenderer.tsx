@@ -22,7 +22,7 @@ type GeneratedMcpAppPayload = {
 
 type GeneratedMcpAppTheme = "light" | "dark";
 
-export function resolveGeneratedMcpAppTheme(
+function resolveGeneratedMcpAppTheme(
 	search: string,
 	hostTheme: "light" | "dark" | undefined,
 ): GeneratedMcpAppTheme {

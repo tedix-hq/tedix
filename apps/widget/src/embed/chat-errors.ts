@@ -18,7 +18,7 @@ import type { Translate } from "@tedix/widget-i18n";
  */
 
 /** Codes the embed reports for a failed turn. Ordered most specific first. */
-export type ChatErrorCode =
+type ChatErrorCode =
 	| "aborted"
 	| "inference_capacity_exhausted"
 	| "runtime_interrupted"

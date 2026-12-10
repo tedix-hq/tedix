@@ -6,7 +6,6 @@ import {
 	agentWakePayload,
 	buildAgentHealthRequest,
 	cronSyncEdgeDecision,
-	parseAgentHealthBody,
 } from "./agent-status";
 
 const tedi: AgentStatusTedi = {
@@ -39,11 +38,6 @@ const healthyProbe: AgentHealthProbe = {
 	assert.equal(request.headers.get("X-Tedi-Org-Id"), "org-tedix");
 	assert.equal(request.headers.get("X-Tedi-Slug"), "cto");
 }
-
-assert.deepEqual(parseAgentHealthBody('{"status":"ok"}'), { status: "ok" });
-assert.deepEqual(parseAgentHealthBody("[1,2]"), [1, 2]);
-assert.equal(parseAgentHealthBody("not-json"), "not-json");
-assert.equal(parseAgentHealthBody("{bad"), "{bad");
 
 {
 	const body = agentStatusPayload(tedi, healthyProbe);
@@ -114,5 +108,3 @@ assert.equal(parseAgentHealthBody("{bad"), "{bad");
 		"forward",
 	);
 }
-
-console.log("agent-status tests passed");

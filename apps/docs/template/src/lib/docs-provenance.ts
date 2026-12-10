@@ -68,7 +68,7 @@ function isIsoDateTime(value: string): boolean {
  * Validate a provenance snapshot as one atomic claim. Partial or malformed
  * snapshots are ignored so a stale export cannot label only some current pages.
  */
-export function validateDocsProvenance(
+function validateDocsProvenance(
 	value: unknown,
 	stagedPagePaths: readonly string[],
 ): DocsProvenance | undefined {
