@@ -975,6 +975,7 @@ describe("Work case detail", () => {
 			projectId: null,
 			accountableOwnerId: OWNER,
 		},
+		notes: [] as unknown[],
 		items: {
 			data: [
 				{
@@ -1149,6 +1150,82 @@ describe("Work case detail", () => {
 		await settle();
 		expect(mutations("workItems.moveCase")).toHaveLength(2);
 		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+	});
+
+	it("posts a comment and shows it in the epic thread", async () => {
+		viewport(false);
+		api.reads["workItems.getCase"] = workStream("planning");
+		const page = await mount(<WorkCasePage caseId="case-1" />);
+		expect(page.host.querySelector("[data-epic-comment]")).toBeNull();
+		const post = () =>
+			[...page.host.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Post comment",
+			)!;
+		expect(post().disabled).toBe(true);
+
+		const note = {
+			id: "33333333-3333-4333-8333-333333333333",
+			caseId: "case-1",
+			authorType: "user",
+			authorId: OWNER,
+			body: "Refunds wait on finance sign-off",
+			createdAt: "2031-12-30T09:30:00.000Z",
+		};
+		api.reads["workItems.addCaseComment"] = note;
+		api.reads["workItems.getCase"] = {
+			...workStream("planning"),
+			notes: [note],
+		};
+		await page.type("Add a comment", "  Refunds wait on finance sign-off ");
+		await page.submit("Post comment");
+		expect(mutations("workItems.addCaseComment")).toEqual([
+			{ caseId: "case-1", body: "Refunds wait on finance sign-off" },
+		]);
+		expect(
+			page.host.querySelector("[data-epic-comment]")?.textContent,
+		).toContain("Refunds wait on finance sign-off");
+		expect(
+			page.host.querySelector<HTMLTextAreaElement>(
+				'textarea[aria-label="Add a comment"]',
+			)?.value,
+		).toBe("");
+	});
+
+	it("lets an admin reopen a closed epic and hides it from members", async () => {
+		viewport(false);
+		const buttonLabels = (host: HTMLElement) =>
+			[...host.querySelectorAll("button")].map((button) =>
+				button.textContent?.trim(),
+			);
+		api.reads["workItems.getCase"] = workStream("closed");
+		api.reads["userSettings.getContext"] = {
+			authority: { role: "member", permissions: [] },
+		};
+		const member = await mount(<WorkCasePage caseId="case-1" />);
+		expect(buttonLabels(member.host)).not.toContain("Reopen");
+		document.body.replaceChildren();
+
+		api.reads["userSettings.getContext"] = {
+			authority: { role: "admin", permissions: [] },
+		};
+		const page = await mount(<WorkCasePage caseId="case-1" />);
+		expect(buttonLabels(page.host)).toContain("Reopen");
+		expect(buttonLabels(page.host)).not.toContain("Planning");
+
+		api.reads["workItems.reopenCase"] = {
+			...workStream("investigating").workCase,
+			version: 3,
+		};
+		api.reads["workItems.getCase"] = {
+			...workStream("investigating"),
+			workCase: { ...workStream("investigating").workCase, version: 3 },
+		};
+		await page.submit("Reopen");
+		expect(mutations("workItems.reopenCase")).toEqual([
+			{ caseId: "case-1", expectedVersion: 2, stage: "investigating" },
+		]);
+		expect(buttonLabels(page.host)).not.toContain("Reopen");
+		expect(buttonLabels(page.host)).toContain("Planning");
 	});
 
 	it("labels a stage change while it is pending", async () => {

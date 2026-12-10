@@ -42,6 +42,7 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
+import { Textarea } from "@/components/kumo/textarea";
 import {
 	Table,
 	TableBody,
@@ -760,6 +761,29 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 			if (orpcErrorCode(error) === "CONFLICT") void refresh();
 		},
 	});
+	const reopen = useMutation({
+		mutationFn: () => {
+			if (!query.data) throw new Error("Work group is not loaded");
+			return osApi.workItems.reopenCase({
+				caseId,
+				expectedVersion: query.data.workCase.version,
+				stage: "investigating",
+			});
+		},
+		onSuccess: refresh,
+		onError: (error) => {
+			if (orpcErrorCode(error) === "CONFLICT") void refresh();
+		},
+	});
+	const [comment, setComment] = useState("");
+	const addComment = useMutation({
+		mutationFn: (body: string) =>
+			osApi.workItems.addCaseComment({ caseId, body }),
+		onSuccess: async () => {
+			setComment("");
+			await refresh();
+		},
+	});
 	if (query.isPending)
 		return (
 			<Page width="lg">
@@ -831,29 +855,50 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 						</SectionDescription>
 					</SectionHeading>
 				</SectionHeader>
-				<div className="flex flex-wrap gap-2">
-					{CASE_STAGES.map((stage) => (
-						<Button
-							key={stage}
-							size="sm"
-							variant={
-								stage === record.stage
-									? "secondary"
-									: stage === "closed"
-										? "destructive"
-										: "outline"
-							}
-							disabled={update.isPending || stage === record.stage}
-							onClick={() => update.mutate(stage)}
-						>
-							{update.isPending && update.variables === stage
-								? `Moving to ${WORK_STREAM_STAGE_LABELS[stage]}…`
-								: WORK_STREAM_STAGE_LABELS[stage]}
-						</Button>
-					))}
-				</div>
+				{record.stage === "closed" ? (
+					<div className="flex flex-wrap items-center gap-3">
+						<Text tone="secondary">
+							{canMove
+								? "This group is closed."
+								: "This group is closed. Only an owner or admin can reopen it."}
+						</Text>
+						{canMove ? (
+							<Button
+								size="sm"
+								variant="outline"
+								disabled={reopen.isPending}
+								onClick={() => reopen.mutate()}
+							>
+								{reopen.isPending ? "Reopening…" : "Reopen"}
+							</Button>
+						) : null}
+					</div>
+				) : (
+					<div className="flex flex-wrap gap-2">
+						{CASE_STAGES.map((stage) => (
+							<Button
+								key={stage}
+								size="sm"
+								variant={
+									stage === record.stage
+										? "secondary"
+										: stage === "closed"
+											? "destructive"
+											: "outline"
+								}
+								disabled={update.isPending || stage === record.stage}
+								onClick={() => update.mutate(stage)}
+							>
+								{update.isPending && update.variables === stage
+									? `Moving to ${WORK_STREAM_STAGE_LABELS[stage]}…`
+									: WORK_STREAM_STAGE_LABELS[stage]}
+							</Button>
+						))}
+					</div>
+				)}
 			</PageSection>
 			<MutationError error={update.error} />
+			<MutationError error={reopen.error} />
 			<div className="grid gap-3 lg:grid-cols-2">
 				<Card>
 					<CardHeader>
@@ -928,6 +973,74 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 						))
 					: undefined}
 			</SectionCollection>
+			<PageSection aria-label="Comments" data-epic-comments>
+				<SectionHeader>
+					<SectionHeading>
+						<SectionTitle>Comments</SectionTitle>
+						<SectionDescription>
+							Decisions and notes about this group as a whole.
+						</SectionDescription>
+					</SectionHeading>
+				</SectionHeader>
+				<form
+					className="grid gap-3"
+					data-epic-comment-form
+					onSubmit={(event) => {
+						event.preventDefault();
+						const body = comment.trim();
+						if (body && !addComment.isPending) addComment.mutate(body);
+					}}
+				>
+					<Textarea
+						aria-label="Add a comment"
+						placeholder="Share an update or note a decision"
+						value={comment}
+						maxLength={10_000}
+						disabled={addComment.isPending}
+						onChange={(event) => setComment(event.target.value)}
+					/>
+					<div>
+						<Button
+							type="submit"
+							disabled={!comment.trim() || addComment.isPending}
+						>
+							{addComment.isPending ? "Posting…" : "Post comment"}
+						</Button>
+					</div>
+					<MutationError error={addComment.error} />
+				</form>
+				{query.data.notes.length ? (
+					<Collection aria-label="Comments" className="[&>li]:px-4 [&>li]:py-3">
+						{query.data.notes.map((note) => (
+							<li className="min-w-0 space-y-1" key={note.id} data-epic-comment>
+								<div className="flex min-w-0 flex-wrap items-center gap-x-2">
+									<OperationActor
+										type={note.authorType}
+										id={note.authorId ?? "system"}
+									/>
+									<Text as="span" role="label" tone="secondary">
+										<time
+											dateTime={note.createdAt}
+											title={absoluteTime(note.createdAt)}
+										>
+											{absoluteDate(note.createdAt)}
+										</time>
+									</Text>
+								</div>
+								<Text
+									as="p"
+									role="body"
+									className="whitespace-pre-wrap break-words"
+								>
+									{note.body}
+								</Text>
+							</li>
+						))}
+					</Collection>
+				) : (
+					<Text tone="secondary">No comments yet.</Text>
+				)}
+			</PageSection>
 		</Page>
 	);
 }
