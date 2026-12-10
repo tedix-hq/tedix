@@ -59,6 +59,8 @@ import {
 	mcpPaymentsSpendSummaryQueryOptions,
 	modelCatalogQueryOptions,
 	latestGrowthSnapshotQueryOptions,
+	learningImprovementsQueryOptions,
+	recurringLearningIssuesQueryOptions,
 	operationalContextQueryOptions,
 	organizationDetailQueryOptions,
 	organizationFeaturesQueryOptions,
@@ -408,6 +410,8 @@ export async function prefetchTediLearningRoute(
 	await Promise.allSettled([
 		queryClient.ensureQueryData(tediExpertiseQueryOptions(tediId)),
 		queryClient.ensureQueryData(latestGrowthSnapshotQueryOptions(tediId)),
+		queryClient.ensureQueryData(recurringLearningIssuesQueryOptions(tediId)),
+		queryClient.ensureQueryData(learningImprovementsQueryOptions(tediId)),
 	]);
 }
 

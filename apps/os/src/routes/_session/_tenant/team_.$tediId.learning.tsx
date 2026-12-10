@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LearningEvidence } from "@/components/learning-evidence";
+import { LearningImprovements } from "@/components/learning-improvements";
 import { prefetchTediLearningRoute } from "@/lib/os-route-loaders";
 
 export const Route = createFileRoute(
@@ -11,5 +12,11 @@ export const Route = createFileRoute(
 });
 
 function LearningRoute() {
-	return <LearningEvidence tediId={Route.useParams().tediId} />;
+	const { tediId } = Route.useParams();
+	return (
+		<>
+			<LearningEvidence tediId={tediId} />
+			<LearningImprovements tediId={tediId} />
+		</>
+	);
 }

@@ -15,6 +15,7 @@ import {
 import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
+import type { LearningSubjectKind } from "@tedix/api-contract/schemas/learning-feedback";
 
 /**
  * Canonical TanStack Query definitions for every contract-backed OS request.
@@ -1317,6 +1318,25 @@ export const tediExpertiseQueryOptions = (tediId: string) =>
 
 export const latestGrowthSnapshotQueryOptions = (tediId: string) =>
 	osQuery.growthSnapshots.latest.queryOptions({ input: { tediId } });
+
+/** Recurring negative interactions with one tedi, grouped by issue. */
+export const recurringLearningIssuesQueryOptions = (tediId: string) =>
+	osQuery.learningFeedback.analyzeRecurringIssues.queryOptions({
+		input: { tediId },
+	});
+
+/** Improvement proposals made from one tedi's recurring issues. */
+export const learningImprovementsQueryOptions = (tediId: string) =>
+	osQuery.learningFeedback.listImprovements.queryOptions({
+		input: { tediId },
+	});
+
+/** Baseline and follow-up recurrence rates for one proposed change. */
+export const learningFeedbackSummaryQueryOptions = (input: {
+	subjectKind: LearningSubjectKind;
+	subjectId: string;
+	issueKey: string;
+}) => osQuery.learningFeedback.getSummary.queryOptions({ input });
 
 /**
  * The organization's human membership, shared by the Team route loader and the
