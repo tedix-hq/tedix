@@ -150,7 +150,7 @@ it("seeks stale delegation candidates by disposition and age, with indexed Attem
 	);
 	await sweepStaleFailedDelegationWorkItems(db, { now: now.toISOString() });
 	expect(plan).toMatch(
-		/SEARCH work_items USING INDEX idx_work_items_stale_delegation \(disposition=\? AND <expr><\?\)/,
+		/^SEARCH work_items USING (?:COVERING )?INDEX idx_work_items_stale_delegation \(disposition=\? AND <expr><\?\)$/m,
 	);
 	expect(plan).not.toMatch(
 		/SCAN (?:work_items|active_attempt|latest_attempt|any_attempt)\b/,

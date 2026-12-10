@@ -306,7 +306,9 @@ describe.each<{ statistics: Statistics }>([
 			/order by "work_events"."sequence" desc limit \?$/,
 		);
 		expect(explain(sqlite, statements[1]!)).toEqual([
-			"SCAN work_events USING INDEX idx_work_events_stopped_lane_sequence",
+			expect.stringMatching(
+				/^SCAN work_events USING (?:COVERING )?INDEX idx_work_events_stopped_lane_sequence$/,
+			),
 		]);
 		// Each notice finds its event by the event's unique id.
 		const notice = explain(sqlite, statements.find(isNotice)!);
