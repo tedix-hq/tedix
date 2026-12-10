@@ -1,11 +1,12 @@
 import {
 	type QueryClient,
 	useMutation,
+	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import { Folder, FolderPlus } from "@phosphor-icons/react";
 import type { OsOutput } from "@tedix/api-contract/schemas/os-workspaces";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
 import {
@@ -21,7 +22,11 @@ import { Radio } from "@/components/kumo/radio";
 import { toast } from "@/components/kumo/toast";
 import { osApi } from "@/lib/api";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
-import { canvasOutputsQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+import {
+	canvasOutputsQueryOptions,
+	osQueryKeys,
+	workspaceOutputFoldersQueryOptions,
+} from "@/lib/os-query-options";
 
 /**
  * Apply a pin or folder change to the workspace's Files list before the
@@ -76,7 +81,7 @@ export function normalizeFolderInput(value: string): string | null {
 export function MoveToFolderDialog({
 	workspaceId,
 	files,
-	folders,
+	folders: knownFolders,
 	initialTarget = "",
 	onClose,
 	onMoved,
@@ -95,6 +100,15 @@ export function MoveToFolderDialog({
 }) {
 	const queryClient = useQueryClient();
 	const formId = useId();
+	// The server's list covers folders the loaded files do not show.
+	const serverFolders = useQuery(workspaceOutputFoldersQueryOptions(workspaceId));
+	const folders = useMemo(
+		() =>
+			[...new Set([...knownFolders, ...(serverFolders.data?.items ?? [])])].sort(
+				(a, b) => a.localeCompare(b),
+			),
+		[knownFolders, serverFolders.data],
+	);
 	const [target, setTarget] = useState<string>(initialTarget);
 	const [newFolder, setNewFolder] = useState("");
 	const creatingNew = target === "__new__";
