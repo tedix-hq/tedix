@@ -10,7 +10,7 @@ import type { DbClient } from "@tedix/db/client";
 import { inspectArtifactUriOwnership } from "../lib/artifact-uri-ownership";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
-export const MAX_REDACTED_ARTIFACT_BYTES = 50 * 1024;
+const MAX_REDACTED_ARTIFACT_BYTES = 50 * 1024;
 const BUCKET_NAME = env.TEDI_R2_BUCKET_NAME;
 
 async function readBoundedBody(

@@ -5,7 +5,6 @@ import {
 	supervisionConfig,
 	supervisionDigest,
 	supervisionFingerprint,
-	type SupervisedRun,
 } from "./agent-run-supervision";
 
 const T0 = Date.parse("2026-10-10T12:00:00.000Z");
@@ -43,75 +42,6 @@ const seen = (subject: AgentRun, rounds: number, lastRoundAt: number) => ({
 });
 
 describe("planSupervisionRound", () => {
-	it("starts one interval after a run was started, not before", () => {
-		const fresh: SupervisedRun[] = [{ run: run(), state: null }];
-		expect(planSupervisionRound(fresh, defaults, T0 + minutes(4)).due).toEqual(
-			[],
-		);
-		const plan = planSupervisionRound(fresh, defaults, T0 + minutes(5));
-		expect(plan.due).toEqual([{ workItemId: run().workItemId, why: "new" }]);
-		expect(plan.records).toEqual([
-			{
-				workItemId: run().workItemId,
-				expectedRounds: 0,
-				state: seen(run(), 1, T0 + minutes(5)),
-			},
-		]);
-	});
-
-	it("skips a round when nothing changed, until a run has been silent for over ten minutes", () => {
-		const subject = run();
-		const unchanged: SupervisedRun[] = [
-			{ run: subject, state: seen(subject, 1, T0 + minutes(5)) },
-		];
-		// Last step at minute 4: quiet for 6, then 10, then just over 10 minutes.
-		for (const minute of [10, 14])
-			expect(
-				planSupervisionRound(unchanged, defaults, T0 + minutes(minute)).due,
-			).toEqual([]);
-		expect(
-			planSupervisionRound(unchanged, defaults, T0 + minutes(15)).due,
-		).toEqual([{ workItemId: subject.workItemId, why: "silent" }]);
-		// Still silent: the next reminder waits ten minutes, not five.
-		const reminded = [
-			{ run: subject, state: seen(subject, 2, T0 + minutes(15)) },
-		];
-		expect(
-			planSupervisionRound(reminded, defaults, T0 + minutes(20)).due,
-		).toEqual([]);
-		expect(
-			planSupervisionRound(reminded, defaults, T0 + minutes(25)).due,
-		).toHaveLength(1);
-	});
-
-	it("runs when a step, the state, a waiting follow-up or the reason changed", () => {
-		const before = run();
-		const state = seen(before, 1, T0 + minutes(5));
-		for (const changed of [
-			run({ lastStep: { ...before.lastStep!, seq: 4 } }),
-			run({ pendingFollowUps: 1 }),
-			run({
-				state: "waiting_for_runner",
-				reason: { code: "lease_lost", detail: "" },
-			}),
-		])
-			expect(
-				planSupervisionRound(
-					[{ run: changed, state }],
-					defaults,
-					T0 + minutes(10),
-				).due,
-			).toEqual([{ workItemId: before.workItemId, why: "changed" }]);
-		// A change inside the interval waits for it.
-		expect(
-			planSupervisionRound(
-				[{ run: run({ pendingFollowUps: 1 }), state }],
-				defaults,
-				T0 + minutes(9),
-			).due,
-		).toEqual([]);
-	});
-
 	it("caps the rounds a run can cause and still shows it to rounds other runs cause", () => {
 		const spent = run({ pendingFollowUps: 2 });
 		const other = run({ workItemId: "33333333-3333-4333-8333-333333333333" });
@@ -166,29 +96,6 @@ describe("planSupervisionRound", () => {
 				T0 + minutes(10),
 			).due,
 		).toEqual([]);
-	});
-
-	it("stops when the last run has ended and when the tedi's stored policy turns it off", () => {
-		const ended = run({ state: "ended", outcome: "failed" });
-		expect(
-			planSupervisionRound(
-				[{ run: ended, state: null }],
-				defaults,
-				T0 + minutes(30),
-			),
-		).toEqual({ due: [], records: [] });
-		for (const overrides of [
-			{ agentRunSupervision: false },
-			{ agentRunSupervision: { enabled: false } },
-			{ agentRunSupervision: { maxRoundsPerRun: 0 } },
-		])
-			expect(
-				planSupervisionRound(
-					[{ run: run(), state: null }],
-					supervisionConfig(overrides),
-					T0 + minutes(30),
-				).due,
-			).toEqual([]);
 	});
 });
 

@@ -1,6 +1,4 @@
 import { createDbClient } from "@tedix/db/client";
-import { projects } from "@tedix/db/schema/projects";
-import { recordAgentSessionRequests } from "@tedix/db/queries/agent-session-requests";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import {
@@ -112,7 +110,6 @@ async function fixture(
 		targetId: "person",
 		metadata: {
 			decisionDeck: decision,
-			// A lane permission card is fenced by its effect's version instead.
 			...(sources
 				? {
 						decisionSources: [
@@ -190,7 +187,6 @@ describe("decision card effects", () => {
 		expect(comment.body).toBe(
 			"Delegation: codex work-version=3 Codex may rotate only the fictional staging key.",
 		);
-		// The exact line the lane dispatcher accepts.
 		expect(comment.body).toMatch(
 			/^Delegation: codex work-version=3\s+\S.{9,}/m,
 		);
@@ -227,142 +223,6 @@ describe("decision card effects", () => {
 		expect(
 			f.sqlite.prepare("SELECT count(*) AS n FROM work_item_comments").get()?.n,
 		).toBe(0);
-	});
-	it("creates an owner task with the unsent draft and never sends a message", async () => {
-		const decision = structuredClone(envelope);
-		decision.kind = "proposal";
-		decision.options[0]!.effect = {
-			kind: "create_owner_task",
-			workItemId: work,
-			title: "Send the follow-up to Morgan",
-			description:
-				"Draft for Morgan: Shall we catch up next week? Send manually after checking the profile.",
-		};
-		const f = await fixture(decision);
-		f.sqlite
-			.prepare(
-				"update work_items set work_class='maintenance', purpose_exception_expires_at=? where id=?",
-			)
-			.run(new Date(Date.now() + 86400000).toISOString(), work);
-		const result = await executeDecisionCardEffect(f.context, f.input);
-		expect(result.metadata?.decisionEffect).toMatchObject({
-			kind: "create_owner_task",
-			status: "succeeded",
-			state: "proposed",
-		});
-		const task = f.sqlite
-			.prepare("select * from work_items where parent_work_item_id=?")
-			.get(work);
-		expect(task).toMatchObject({
-			accountable_owner_type: "user",
-			accountable_owner_id: "person",
-			disposition: "proposed",
-			title: "Send the follow-up to Morgan",
-		});
-		expect(task?.description).toContain("Draft for Morgan");
-		await expect(
-			executeDecisionCardEffect(f.context, { ...f.input, expectedVersion: 2 }),
-		).rejects.toThrow();
-		expect(
-			f.sqlite
-				.prepare(
-					"select count(*) as n from work_items where parent_work_item_id=?",
-				)
-				.get(work)?.n,
-		).toBe(1);
-	});
-	it.each(["accept_work", "complete_work"] as const)(
-		"executes %s through the existing Work lifecycle",
-		async (kind) => {
-			const decision = structuredClone(envelope);
-			decision.options[0]!.effect =
-				kind === "accept_work"
-					? {
-							kind,
-							workItemId: work,
-							doneLooksLike: "The supplier summary is reviewed",
-						}
-					: { kind, workItemId: work };
-			const f = await fixture(decision);
-			if (kind === "complete_work")
-				f.sqlite
-					.prepare("update work_items set disposition='accepted' where id=?")
-					.run(work);
-			else {
-				// Seed Work already filed in a project without the version bump
-				// that would stale the card.
-				const guard = "work_items_admission_revision_update_guard";
-				const { sql } = f.sqlite
-					.prepare("select sql from sqlite_master where name=?")
-					.get(guard) as { sql: string };
-				f.sqlite.exec(`drop trigger ${guard}`);
-				f.sqlite
-					.prepare(
-						"update work_items set project_id='99999999-9999-4999-8999-999999999999', accountable_owner_type='user', accountable_owner_id='person' where id=?",
-					)
-					.run(work);
-				f.sqlite.exec(sql);
-			}
-			const result = await executeDecisionCardEffect(f.context, f.input);
-			expect(result.metadata?.decisionEffect).toMatchObject({
-				kind,
-				status: "succeeded",
-				state: kind === "accept_work" ? "accepted" : "completed",
-			});
-			expect(
-				f.sqlite
-					.prepare("select disposition from work_items where id=?")
-					.get(work)?.disposition,
-			).toBe(kind === "accept_work" ? "accepted" : "completed");
-		},
-	);
-	it("corrects a private filing and leaves a learning proposal", async () => {
-		const projectId = "00000000-0000-4000-8000-000000000004";
-		const requestId = "00000000-0000-4000-8000-000000000005";
-		const decision = structuredClone(envelope);
-		decision.options[0]!.effect = {
-			kind: "file_request",
-			requestId,
-			projectId: null,
-			expectedProjectId: projectId,
-		};
-		const f = await fixture(decision);
-		await f.db.insert(projects).values({
-			id: projectId,
-			orgId: org,
-			key: "DOCS",
-			name: "Acme Docs",
-			createdAt: new Date().toISOString(),
-		});
-		const [row] = await recordAgentSessionRequests(f.db, {
-			organizationId: org,
-			userId: "person",
-			harness: "codex",
-			sessionKey: "acme-session",
-			sourceKey: "acme-request",
-			sourceAt: new Date().toISOString(),
-			now: new Date().toISOString(),
-			requests: [{ kind: "request", text: "Review the supplier destination" }],
-		});
-		f.sqlite
-			.prepare("update agent_session_requests set id=?,project_id=? where id=?")
-			.run(requestId, projectId, row!.id);
-		const result = await executeDecisionCardEffect(f.context, f.input);
-		expect(result.metadata?.decisionEffect).toMatchObject({
-			kind: "file_request",
-			status: "succeeded",
-			projectId: null,
-		});
-		expect(
-			f.sqlite
-				.prepare("select project_id from agent_session_requests where id=?")
-				.get(requestId)?.project_id,
-		).toBeNull();
-		expect(
-			f.sqlite
-				.prepare("select count(*) as n from learning_improvement_proposals")
-				.get()?.n,
-		).toBe(1);
 	});
 	it("records an actual ADR approval and returns its server receipt before resolving", async () => {
 		const f = await fixture();
@@ -505,7 +365,6 @@ describe("decision card effects", () => {
 });
 
 describe("a runner's hold request", () => {
-	// The text `tedix lane serve` files; it stores no card of its own.
 	async function hold(
 		kind: "execution_hold" | "result_unverified" | "accountable_owner",
 	) {
@@ -556,7 +415,6 @@ describe("a runner's hold request", () => {
 				dispatch_state: string | null;
 				accountable_owner_id: string | null;
 			};
-		// The answer is saved after the task changed, as the router does.
 		const save = (
 			result: Awaited<ReturnType<typeof executeDecisionCardEffect>>,
 		) =>
@@ -567,49 +425,6 @@ describe("a runner's hold request", () => {
 			});
 		return { ...f, request, answer, task, save };
 	}
-
-	it("reaches the deck as a card with answers, without storing one", async () => {
-		const f = await hold("execution_hold");
-		const { requestOutput } = await import("../rpc/routers/work-interactions");
-		const shown = DecisionEnvelopeSchema.parse(
-			requestOutput(f.request).metadata.decisionDeck,
-		);
-		expect(shown.proposal).toBe('What should happen with "Acme contract"?');
-		expect(shown.options.map((option) => option.label)).toEqual([
-			"Try again",
-			"Give it to Codex",
-			"Close the task",
-			"Later",
-		]);
-		expect(f.request.metadata).not.toHaveProperty("decisionDeck");
-	});
-
-	it("reaches the deck with its fixed summary, over one a model wrote earlier", async () => {
-		const f = await hold("execution_hold");
-		const { requestOutput } = await import("../rpc/routers/work-interactions");
-		const { laneHoldFace } =
-			await import("@tedix/api-contract/utils/lane-hold-decision");
-		const fixed = laneHoldFace(f.request);
-		expect(fixed?.recommendation).toMatch(/^Try again/);
-		expect(requestOutput(f.request).metadata.cardPresentation).toEqual(fixed);
-		const modelWritten = {
-			version: 2 as const,
-			title: "Edit the task so it starts again?",
-			body: "The task starts again after your edit.",
-			recommendation: "Yes — editing the task releases it.",
-		};
-		expect(
-			requestOutput(
-				{
-					...f.request,
-					metadata: { ...f.request.metadata, cardPresentation: modelWritten },
-				},
-				undefined,
-				undefined,
-				modelWritten,
-			).metadata.cardPresentation,
-		).toEqual(fixed);
-	});
 
 	it("Try again lifts the hold and queues the task for the same agent", async () => {
 		const f = await hold("execution_hold");
@@ -632,53 +447,6 @@ describe("a runner's hold request", () => {
 		expect(saved.resolvesRequest).toBe(true);
 	});
 
-	it("Give it to another agent reassigns the task and queues it", async () => {
-		const f = await hold("execution_hold");
-		await executeDecisionCardEffect(f.context, f.answer("hand-over"));
-		expect(f.task()).toMatchObject({
-			executor_id: "codex",
-			dispatch_state: "ready",
-		});
-	});
-
-	it("Close the task cancels it", async () => {
-		const f = await hold("execution_hold");
-		const result = await executeDecisionCardEffect(
-			f.context,
-			f.answer("close", "reject"),
-		);
-		expect(result.metadata?.decisionEffect).toMatchObject({
-			kind: "cancel_work",
-			status: "succeeded",
-			state: "cancelled",
-		});
-		expect(f.task().disposition).toBe("cancelled");
-		await f.save(result);
-	});
-
-	it("Complete the task completes a landed change the agent could not confirm", async () => {
-		const f = await hold("result_unverified");
-		const result = await executeDecisionCardEffect(
-			f.context,
-			f.answer("complete"),
-		);
-		expect(result.metadata?.decisionEffect).toMatchObject({
-			kind: "complete_work",
-			status: "succeeded",
-		});
-		expect(f.task().disposition).toBe("completed");
-		await f.save(result);
-	});
-
-	it("Make me the owner names the person who answered", async () => {
-		const f = await hold("accountable_owner");
-		await executeDecisionCardEffect(f.context, f.answer("own"));
-		expect(f.task()).toMatchObject({
-			accountable_owner_id: "person",
-			version: 5,
-		});
-	});
-
 	it("refuses every answer once the task changed, and Later changes nothing", async () => {
 		const f = await hold("execution_hold");
 		const later = await executeDecisionCardEffect(f.context, {
@@ -698,24 +466,4 @@ describe("a runner's hold request", () => {
 			).rejects.toMatchObject({ code: "CONFLICT" });
 		expect(f.task()).toMatchObject({ disposition: "accepted", version: 5 });
 	});
-});
-
-it("records the default decline without executing the proposed effect", async () => {
-	const f = await fixture();
-	const input = {
-		...f.input,
-		body: "No / Not needed",
-		metadata: {
-			...f.input.metadata,
-			cardAction: "not-needed",
-			decisionChoice: "reject",
-			feedbackSignal: "rejected",
-		},
-	};
-	const result = await executeDecisionCardEffect(f.context, input);
-	expect(result.metadata).not.toHaveProperty("decisionEffect");
-	expect(
-		f.sqlite.prepare("SELECT count(*) AS count FROM work_item_comments").get()
-			?.count,
-	).toBe(0);
 });

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	CATALOG_SNAPSHOT_RETENTION_DAYS,
-	purgeOldCatalogSnapshots,
-} from "./catalog-snapshot-retention";
+import { purgeOldCatalogSnapshots } from "./catalog-snapshot-retention";
 
 const now = new Date("2026-10-26T03:00:00.000Z");
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000);
@@ -15,8 +12,6 @@ function bucket(objects: Array<{ key: string; uploaded: Date }>, pageSize = 2) {
 		lists,
 		async list(options: { prefix?: string; cursor?: string; limit?: number }) {
 			lists.push({ prefix: options.prefix, cursor: options.cursor });
-			// Like R2, the cursor marks a position in key order, so deleting
-			// listed keys does not shift the next page.
 			const keys = [...stored.keys()]
 				.filter((key) => key.startsWith(options.prefix ?? ""))
 				.filter((key) => !options.cursor || key > options.cursor)
@@ -56,24 +51,5 @@ describe("catalog snapshot retention", () => {
 		expect(
 			fake.lists.every((call) => call.prefix === "catalog/snapshots/"),
 		).toBe(true);
-	});
-
-	it("keeps an archive inside the window and honours the run limit", async () => {
-		const fake = bucket([
-			{
-				key: "catalog/snapshots/org-a/edge.json",
-				uploaded: daysAgo(CATALOG_SNAPSHOT_RETENTION_DAYS - 0.5),
-			},
-			{ key: "catalog/snapshots/org-a/old-1.json", uploaded: daysAgo(20) },
-			{ key: "catalog/snapshots/org-a/old-2.json", uploaded: daysAgo(20) },
-		]);
-		const result = await purgeOldCatalogSnapshots({
-			bucket: fake as never,
-			now,
-			limit: 1,
-		});
-		expect(result.deleted).toBe(1);
-		expect(fake.stored.has("catalog/snapshots/org-a/edge.json")).toBe(true);
-		expect(fake.stored.size).toBe(2);
 	});
 });

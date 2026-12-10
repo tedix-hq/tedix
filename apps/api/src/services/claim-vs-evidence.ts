@@ -102,7 +102,7 @@ const EXCERPT_CHARS = 160;
  * Detect a completed/imminent side-effect claim in the final message.
  * Returns the matched excerpt or null.
  */
-export function detectSideEffectClaim(message: string): string | null {
+function detectSideEffectClaim(message: string): string | null {
 	for (const pattern of CLAIM_PATTERNS) {
 		const match = pattern.exec(message);
 		if (!match || match.index === undefined) continue;
@@ -242,7 +242,7 @@ function shortToolName(name: string): string {
  * True when the tool call could have performed a side effect. Conservative:
  * only provably-read calls return false.
  */
-export function isPotentiallyMutatingCall(call: ChildToolCall): boolean {
+function isPotentiallyMutatingCall(call: ChildToolCall): boolean {
 	const short = shortToolName(call.name);
 	if (CODE_EXECUTION_TOOL_RE.test(short)) {
 		const code = call.codeArgument;

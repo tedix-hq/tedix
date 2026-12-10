@@ -12,7 +12,7 @@ import {
 } from "./types";
 const root = "https://www.googleapis.com/calendar/v3";
 type Wire = Record<string, any>;
-export function googleEvent(raw: Wire, timeZone: string): CalendarEvent {
+function googleEvent(raw: Wire, timeZone: string): CalendarEvent {
 	const boundary = (value: Wire) =>
 		value?.dateTime
 			? new Date(value.dateTime).toISOString()
@@ -51,7 +51,7 @@ export function googleEvent(raw: Wire, timeZone: string): CalendarEvent {
 		ownership: raw.extendedProperties?.private?.tedixCoordinator ?? null,
 	};
 }
-export function googleBlocker(action: Action): Wire {
+function googleBlocker(action: Action): Wire {
 	if (!action.after) throw new Error("Missing blocker interval");
 	return {
 		id: action.destinationEventId,

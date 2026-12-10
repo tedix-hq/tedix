@@ -102,7 +102,7 @@ function openReach(
 	return endpoints.size;
 }
 
-export function createDecisionGraphReaderFrom(
+function createDecisionGraphReaderFrom(
 	run: RunCypher,
 	timeoutMs = DECISION_GRAPH_READ_TIMEOUT_MS,
 	terminalWork?: TerminalWorkLookup,

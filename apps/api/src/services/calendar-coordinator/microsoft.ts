@@ -54,7 +54,7 @@ export function microsoftEvent(raw: Wire): CalendarEvent {
 				?.value ?? null,
 	};
 }
-export function microsoftBlocker(a: Action): Wire {
+function microsoftBlocker(a: Action): Wire {
 	if (!a.after) throw new Error("Missing blocker interval");
 	return {
 		subject: "Busy",

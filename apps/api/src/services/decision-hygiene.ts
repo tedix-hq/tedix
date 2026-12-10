@@ -62,7 +62,7 @@ function normalizedText(value: unknown): string | null {
  * already record-layer content being mutated. The target default mirrors
  * `computeSkillPromotion` (active, preserving proven/crystallized).
  */
-export function premortemRequiredForSkillPromotion(
+function premortemRequiredForSkillPromotion(
 	existing: Pick<SkillEntry, "paceLayer" | "lifecycleState">,
 	targetLifecycleState: SkillLifecycleState | undefined,
 ): boolean {

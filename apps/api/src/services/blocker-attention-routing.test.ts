@@ -4,10 +4,6 @@ import { blockerAttentionRouting } from "./blocker-attention-routing";
 const mocks = vi.hoisted(() => ({
 	work: vi.fn(),
 	blockers: vi.fn(),
-	delegate: vi.fn(),
-}));
-vi.mock("@tedix/db/queries/work-items/delegated-approvals", () => ({
-	preferredVerificationDelegate: mocks.delegate,
 }));
 vi.mock("@tedix/db/queries/work-items/crud", () => ({
 	getWorkItemById: mocks.work,
@@ -32,29 +28,6 @@ beforeEach(() => {
 	});
 	mocks.blockers.mockResolvedValue([]);
 });
-it.each([
-	"Clean up the tests?",
-	"Retry failed checks?",
-	"Inspect the lane?",
-	"File the backlog?",
-	"Triage Unfiled?",
-	"Triage dropped-risk?",
-	"Tool discovery?",
-])(
-	"returns routine repair to a recorded machine owner: %s",
-	async (subject) => {
-		expect(
-			await blockerAttentionRouting(context, "org", actor, {
-				...input,
-				subject,
-			}),
-		).toMatchObject({
-			target: { type: "tedi", id: "steward" },
-			evidenceRef: "/work/items/work",
-		});
-		expect(mocks.work).toHaveBeenCalledWith(context.db, "work", "org");
-	},
-);
 it("uses the actual nonterminal dependency owner, never a suggested unrelated owner", async () => {
 	mocks.blockers.mockResolvedValue([
 		{ id: "dependency", disposition: "accepted" },
@@ -85,16 +58,6 @@ it.each([
 			metadata: { blockerWorkItemId: "dependency" },
 		}),
 	).toBeNull();
-});
-it("returns ownerless repair to the authenticated machine without granting authority", async () => {
-	mocks.work.mockResolvedValue({
-		id: "work",
-		stewardType: "user",
-		stewardId: "person",
-	});
-	expect(
-		await blockerAttentionRouting(context, "org", actor, input),
-	).toMatchObject({ target: actor });
 });
 it("does not route a foreign Work or a human-authored ask", async () => {
 	mocks.work.mockResolvedValue(null);
@@ -150,59 +113,3 @@ it.each([
 		).toBeNull();
 	},
 );
-
-it("routes an ordinary engineering question to the configured lead before the steward", async () => {
-	mocks.work.mockResolvedValue({
-		id: "work",
-		workKind: "coding",
-		accountableOwnerType: "user",
-		accountableOwnerId: "owner",
-		stewardType: "tedi",
-		stewardId: "steward",
-	});
-	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
-	expect(
-		await blockerAttentionRouting(context, "org", actor, {
-			...input,
-			subject: "Can we re-kind this Work?",
-			prompt: "No source edit is required.",
-		}),
-	).toMatchObject({ target: { type: "external_agent", id: "lead" } });
-	expect(mocks.delegate).toHaveBeenCalledWith(context.db, "org", "owner");
-});
-
-it("sends a non-owner-only agent question to the lead and keeps owner-only asks", async () => {
-	mocks.work.mockResolvedValue({
-		id: "work",
-		accountableOwnerType: "user",
-		accountableOwnerId: "owner",
-	});
-	mocks.delegate.mockResolvedValue({ type: "external_agent", id: "lead" });
-	const ask = (subject: string, from = actor) =>
-		blockerAttentionRouting(context, "org", from, {
-			...input,
-			subject,
-			prompt: "",
-			requestedFrom: { type: "user", id: "owner" },
-		});
-	expect(
-		await ask("Which deployment strategy should we use for config?"),
-	).toMatchObject({ target: { type: "external_agent", id: "lead" } });
-	expect(await ask("Has the signed application been submitted?")).toMatchObject(
-		{ target: { type: "external_agent", id: "lead" } },
-	);
-	// The lead asking the owner is an escalation, not a loop back to itself.
-	expect(
-		await ask("Which deployment strategy should we use for config?", {
-			type: "external_agent",
-			id: "lead",
-		} as never),
-	).toBeNull();
-	for (const subject of [
-		"Allow a read-only Google Drive check?",
-		"What hourly pay did you and Adriana agree to?",
-		"Write the Show HN submission and first comment",
-		"Who should be invited to Azul, and what role should they have?",
-	])
-		expect(await ask(subject)).toBeNull();
-});

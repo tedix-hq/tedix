@@ -51,7 +51,7 @@ type ReaderPreferences = Awaited<ReturnType<typeof cardReaderPreferences>>;
 
 const RETRY_DELAYS = [60000, 300000, 1800000] as const;
 
-export function displayDeckCard(
+function displayDeckCard(
 	card: DeckCard,
 	presentation: DeckCard["presentation"],
 	unavailable = false,
@@ -210,7 +210,7 @@ function workApprovalSource(row: NonNullable<DeckCard["workApproval"]>) {
 }
 
 /** Display-only source. Never send saved tool arguments or executable effects to the writer. */
-export function deckCardWritingSource(card: DeckCard) {
+function deckCardWritingSource(card: DeckCard) {
 	const request = card.interaction?.request;
 	return {
 		subject: request?.subject ?? card.label,

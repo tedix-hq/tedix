@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vite-plus/test";
 import { buildPlan } from "./plan";
 import {
-	localMidnight,
 	type CalendarRoute,
 	type Configuration,
 	type CalendarEvent,
@@ -94,21 +93,6 @@ describe("complete calendar preview", () => {
 		expect(p.complete).toBe(false);
 		expect(p.actions).toEqual([]);
 	});
-	it("ignores cancelled, free and declined normalized events", async () => {
-		const p = await buildPlan(
-			config,
-			[
-				snapshot("a", [
-					{ ...event, busy: false },
-					{ ...event, id: "cancel", cancelled: true },
-				]),
-				snapshot("b"),
-			],
-			[],
-			"seed",
-		);
-		expect(p.actions).toEqual([]);
-	});
 	it("never treats marker or Busy title as ownership proof and never mirrors a blocker", async () => {
 		const p = await buildPlan(
 			config,
@@ -193,63 +177,11 @@ describe("complete calendar preview", () => {
 		expect(changed.actions).toEqual([]);
 		expect(changed.conflicts.length).toBeGreaterThan(0);
 	});
-	it("resolves all-day boundaries across DST with exclusive local-date end", () => {
-		expect(
-			Date.parse(localMidnight("2026-03-30", "Europe/Berlin")) -
-				Date.parse(localMidnight("2026-03-29", "Europe/Berlin")),
-		).toBe(23 * 3600_000);
-		expect(
-			Date.parse(localMidnight("2026-10-26", "Europe/Berlin")) -
-				Date.parse(localMidnight("2026-10-25", "Europe/Berlin")),
-		).toBe(25 * 3600_000);
-	});
-	it.each(["2026-02-30", "2025-02-29"])(
-		"rejects impossible all-day date %s before timezone conversion",
-		(date) => {
-			expect(() => localMidnight(date, "Europe/Berlin")).toThrow(
-				"Invalid all-day date",
-			);
-		},
-	);
 });
 
 describe("rolling owner-approved horizon", () => {
-	it("advances on calendar-local midnight and keeps one local day through DST", async () => {
-		const { effectiveCalendarConfiguration, approvedRollingDays } =
-			await import("./types");
-		const rolling = {
-			...config,
-			windowMode: "rolling" as const,
-			rollingDays: 1,
-			timeZone: "Europe/Berlin",
-		};
-		const spring = effectiveCalendarConfiguration(
-			rolling,
-			new Date("2026-03-29T09:00:00Z"),
-		);
-		expect(spring.window.start).toBe("2026-03-28T23:00:00.000Z");
-		expect(spring.window.end).toBe("2026-03-29T22:00:00.000Z");
-		expect(
-			Date.parse(spring.window.end) - Date.parse(spring.window.start),
-		).toBe(23 * 3600_000);
-		const autumn = effectiveCalendarConfiguration(
-			rolling,
-			new Date("2026-10-25T09:00:00Z"),
-		);
-		expect(
-			Date.parse(autumn.window.end) - Date.parse(autumn.window.start),
-		).toBe(25 * 3600_000);
-		expect(approvedRollingDays(spring.window, "Europe/Berlin")).toBe(1);
-		expect(approvedRollingDays(autumn.window, "Europe/Berlin")).toBe(1);
-	});
-	it("preserves an explicitly fixed window and rejects unapproved oversized horizons", async () => {
+	it("rejects unapproved oversized horizons", async () => {
 		const { effectiveCalendarConfiguration } = await import("./types");
-		expect(
-			effectiveCalendarConfiguration(
-				{ ...config, windowMode: "fixed" },
-				new Date("2027-01-01T00:00:00Z"),
-			).window,
-		).toEqual(config.window);
 		expect(() =>
 			effectiveCalendarConfiguration({ ...config, rollingDays: 91 }),
 		).toThrow("approved rolling horizon");

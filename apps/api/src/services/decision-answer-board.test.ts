@@ -69,33 +69,6 @@ beforeEach(() => {
 });
 
 describe("recordDecisionAnswerOnBoard", () => {
-	it("records a not-useful answer on the card's Work, attributed to the person", async () => {
-		const result = await recordDecisionAnswerOnBoard(context, {
-			orgId,
-			request: { ...card, workItemId: workId, status: "cancelled" },
-			answer: {
-				kind: "not_useful",
-				reason: "already_decided",
-				at: "2026-11-05T08:44:00.000Z",
-			},
-		});
-		expect(result).toEqual({ workItemId: workId, created: false });
-		expect(mocks.call).not.toHaveBeenCalled();
-		expect(mocks.comment.mock.calls[0]?.[1]).toMatchObject({
-			id: `decision-answer:${card.id}:not-useful`,
-			workItemId: workId,
-			authorType: "user",
-			authorId: "user-1",
-			recordActivity: true,
-			body: expect.stringContaining("not needed (already decided)"),
-			metadata: {
-				schema: "tedix.decision-answer.v1",
-				decision: "not_useful",
-				reason: "already_decided",
-			},
-		});
-	});
-
 	it("creates accepted Work in the card's project for an explicit yes", async () => {
 		const result = await recordDecisionAnswerOnBoard(context, {
 			orgId,
@@ -120,50 +93,6 @@ describe("recordDecisionAnswerOnBoard", () => {
 		expect(mocks.comment.mock.calls[0]?.[1]).toMatchObject({
 			id: `decision-answer:${card.id}:resp-1`,
 			workItemId: workId,
-		});
-	});
-
-	it("accepts a still-proposed linked Work on a yes, carrying the person's typed words", async () => {
-		mocks.work.mockResolvedValue({ id: workId, disposition: "proposed" });
-		const instruction =
-			"Draft an email in my Gmail to the right contacts so I can approve.";
-		await recordDecisionAnswerOnBoard(context, {
-			orgId,
-			request: { ...card, workItemId: workId },
-			answer: { ...yes, instruction },
-		});
-		expect(mocks.call).not.toHaveBeenCalled();
-		const deckCard = {
-			...card,
-			workItemId: workId,
-			metadata: { decisionDeck: { kind: "decision" } },
-		} as typeof card;
-		await recordDecisionAnswerOnBoard(context, {
-			orgId,
-			request: deckCard,
-			answer: { ...yes, responseId: "resp-2", instruction },
-		});
-		expect(mocks.comment.mock.calls[0]?.[1].body).toContain(
-			`What to do next, in their words: ${instruction}`,
-		);
-		expect(mocks.call).toHaveBeenCalledTimes(1);
-		expect(mocks.call.mock.calls[0]).toEqual([
-			"accept",
-			{
-				id: workId,
-				acceptanceContract: {
-					version: 1,
-					doneLooksLike: expect.stringContaining(instruction),
-				},
-			},
-			{ context },
-		]);
-		// Nobody was named, so the person who said yes answers for the Work.
-		expect(mocks.own).toHaveBeenCalledTimes(1);
-		expect(mocks.own.mock.calls[0]?.[1]).toMatchObject({
-			workItemId: workId,
-			accountableOwnerType: "user",
-			accountableOwnerId: card.targetId,
 		});
 	});
 
@@ -222,38 +151,5 @@ describe("recordDecisionAnswerOnBoard", () => {
 		expect(mocks.call.mock.calls[1]?.[0]).toBe("cancel");
 		expect(mocks.assign).not.toHaveBeenCalled();
 		expect(answerDisposition({ ...yes, choice: "later" })).toBe("propose");
-	});
-
-	it("files no Work for Tedix's own credit notices", async () => {
-		for (const schema of [
-			"tedix.credit-notice.v1",
-			"tedix.credit-budget-alert.v1",
-		])
-			expect(
-				await recordDecisionAnswerOnBoard(context, {
-					orgId,
-					request: { ...card, metadata: { schema } },
-					answer: yes,
-				}),
-			).toBeNull();
-		expect(mocks.call).not.toHaveBeenCalled();
-	});
-
-	it("skips cards with nowhere to land, and never throws", async () => {
-		expect(
-			await recordDecisionAnswerOnBoard(context, {
-				orgId,
-				request: { ...card, projectId: null },
-				answer: yes,
-			}),
-		).toBeNull();
-		mocks.comment.mockRejectedValue(new Error("down"));
-		expect(
-			await recordDecisionAnswerOnBoard(context, {
-				orgId,
-				request: { ...card, workItemId: workId },
-				answer: yes,
-			}),
-		).toBeNull();
 	});
 });

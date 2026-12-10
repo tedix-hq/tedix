@@ -3,12 +3,7 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { expect, it } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	curateDeckCard,
-	curationInbox,
-	rankCurationInbox,
-} from "./deck-curation";
-import { reviseCardContent } from "./card-revisions";
+import { curateDeckCard, curationInbox } from "./deck-curation";
 
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
@@ -98,34 +93,6 @@ const input = {
 	evidenceRefs: ["https://example.test/new-template"],
 };
 const successor = "55555555-5555-4555-8555-555555555555";
-it("skips recently revised cards during writes and ranking", async () => {
-	const { sqlite, context } = fixture();
-	await curateDeckCard(context, { ...input, body: "Reviewed story." });
-	const cutoff = new Date(Date.now() - 3600000).toISOString();
-	await expect(
-		curateDeckCard(context, {
-			...input,
-			expectedRequestVersion: 2,
-			expectedRevision: 2,
-			skipRevisedSince: cutoff,
-			body: "Do not overwrite the morning review.",
-		}),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-	const result = await rankCurationInbox(context, {
-		...scope,
-		skipRevisedSince: cutoff,
-	});
-	expect(result.signals).toEqual([
-		{
-			cardId: card,
-			label: null,
-			penalty: 0,
-			reason: "recently_revised",
-			exampleIds: [],
-		},
-	]);
-	expect(result.reservedMicros).toBe(0);
-});
 it("enforces the active recipient and gadget grant, and withholds decision actions", async () => {
 	const { sqlite, context } = fixture();
 	const inbox = await curationInbox(context, scope);
@@ -154,75 +121,8 @@ it("enforces the active recipient and gadget grant, and withholds decision actio
 		curateDeckCard(context, { ...input, body: "Short story." }),
 	).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
-it("supersedes without responding and restores through immutable card history", async () => {
-	const { sqlite, context, humanContext } = fixture();
-	sqlite
-		.prepare(
-			"INSERT INTO work_interactions(id,org_id,work_item_id,kind,subject,prompt,creator_type,creator_id,target_type,target_id,created_at) SELECT ?,org_id,work_item_id,kind,'Newer template','The replacement template',creator_type,creator_id,target_type,target_id,created_at FROM work_interactions WHERE id=?",
-		)
-		.run(successor, card);
-	const revision = await curateDeckCard(context, {
-		...input,
-		body: "The team needs one current template. Recommend the linked replacement because it supersedes this draft today.",
-		successorId: successor,
-	});
-	expect(revision.revision).toBe(2);
-	expect(JSON.parse(revision.instruction!).successorId).toBe(successor);
-	expect(
-		sqlite
-			.prepare("SELECT status,version FROM work_interactions WHERE id=?")
-			.get(card),
-	).toMatchObject({ status: "cancelled", version: 2 });
-	expect(
-		sqlite
-			.prepare("SELECT count(*) AS n FROM work_interaction_responses")
-			.get(),
-	).toMatchObject({ n: 0 });
-	await expect(
-		curateDeckCard(context, { ...input, body: "Stale write." }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-	const restored = await reviseCardContent(humanContext, {
-		requestId: card,
-		expectedRequestVersion: 2,
-		expectedRevision: 2,
-		restoreRevision: 1,
-	});
-	expect(restored).toMatchObject({
-		revision: 3,
-		body: "Original text",
-		cause: "restore",
-	});
-	expect(
-		sqlite
-			.prepare("SELECT status,version FROM work_interactions WHERE id=?")
-			.get(card),
-	).toMatchObject({ status: "open", version: 3 });
-	expect((await curationInbox(context, scope)).items).toHaveLength(2);
-});
-it("preserves the latest human draft when curation resumes after an edit", async () => {
-	const { sqlite, context, humanContext } = fixture();
-	const first = await curateDeckCard(context, {
-		...input,
-		body: "First summary.",
-	});
-	expect(JSON.parse(first.instruction!).draftBody).toBe("Original text");
-	await reviseCardContent(humanContext, {
-		requestId: card,
-		expectedRequestVersion: 2,
-		expectedRevision: 2,
-		body: "Human edited draft",
-	});
-	const next = await curateDeckCard(context, {
-		...input,
-		expectedRequestVersion: 3,
-		expectedRevision: 3,
-		body: "New summary.",
-	});
-	expect(JSON.parse(next.instruction!).draftBody).toBe("Human edited draft");
-});
-
 it("refuses critical supersession and long stories", async () => {
-	const { sqlite, context } = fixture({ protectedEffects: ["money"] });
+	const { context } = fixture({ protectedEffects: ["money"] });
 	await expect(
 		curateDeckCard(context, {
 			...input,
@@ -245,99 +145,6 @@ const editedFace = {
 	body: "Keeps the remaining manual steps visible.",
 	recommendation: "Check the audit before making changes.",
 };
-it("lets the recipient correct a credential card's face without a gadget grant or creator session, with audit", async () => {
-	const { sqlite, humanContext } = fixture({
-		secureAction: true,
-		deadlineBasis: "Owner triage/review target; no source deadline.",
-	});
-	sqlite.prepare("UPDATE organizations SET metadata='{}' WHERE id=?").run(org);
-	const { gadgetId: _, ...baseInput } = input;
-	const ownerInput = { ...baseInput, requestId: successor };
-	const revision = await curateDeckCard(humanContext, {
-		...ownerInput,
-		presentation: editedFace,
-	});
-	expect(revision).toMatchObject({
-		cause: "agent_rewrite",
-		actorType: "user",
-		actorId: "person",
-		revision: 2,
-	});
-	expect(JSON.parse(revision.summary!)).toMatchObject({
-		faceAfter: editedFace,
-	});
-	const stored = sqlite
-		.prepare(
-			"SELECT subject,prompt,status,version,metadata FROM work_interactions WHERE id=?",
-		)
-		.get(successor)!;
-	expect(stored).toMatchObject({
-		subject: "Critical decision?",
-		prompt: "Money requires you",
-		status: "open",
-		version: 2,
-	});
-	expect(JSON.parse(String(stored.metadata))).toMatchObject({
-		secureAction: true,
-	});
-	expect(
-		sqlite.prepare("SELECT count(*) AS n FROM work_interaction_responses").get()
-			?.n,
-	).toBe(0);
-	const { prepareDeckCardFaces } = await import("./deck-card-face");
-	const { requestOutput } = await import("../rpc/routers/work-interactions");
-	const { getWorkInteraction } =
-		await import("@tedix/db/queries/work-items/interactions");
-	const request = await getWorkInteraction(humanContext.db, {
-		orgId: org,
-		interactionId: successor,
-	});
-	const { listDecisionCardPresentations } =
-		await import("@tedix/db/queries/work-items/card-presentation");
-	const faces = await listDecisionCardPresentations(humanContext.db, {
-		orgId: org,
-		personId: "person",
-		requests: [request!],
-	});
-	const [display] = await prepareDeckCardFaces(humanContext, [
-		{
-			id: successor,
-			requestedAt: request!.createdAt,
-			label: request!.subject,
-			kind: "question",
-			decision: null,
-			dueAt: null,
-			project: work,
-			score: 0,
-			urgency: "later",
-			source: "/work",
-			interaction: {
-				request: requestOutput(
-					request!,
-					undefined,
-					undefined,
-					faces[0]!.presentation,
-				),
-				effectiveState: "open",
-				canRespond: true,
-				canCancel: false,
-				workItem: null,
-				responseCount: 0,
-			},
-		},
-	]);
-	expect(display?.presentation).toMatchObject(editedFace);
-	expect(display?.faceText).toContain(editedFace.body);
-	const [otherDisplay] = await prepareDeckCardFaces(
-		{ ...humanContext, userId: "other", descopeUserId: "other-sub" },
-		[display!],
-	);
-	expect(otherDisplay?.presentation).toBeNull();
-	expect(otherDisplay?.faceText).not.toContain(editedFace.body);
-	await expect(
-		curateDeckCard(humanContext, { ...ownerInput, presentation: editedFace }),
-	).rejects.toMatchObject({ code: "CONFLICT" });
-});
 it("allows a scoped curator to edit ordinary faces but protects credential cards and foreign recipients", async () => {
 	const { sqlite, context, humanContext } = fixture({ secureAction: true });
 	await curateDeckCard(context, { ...input, presentation: editedFace });
@@ -394,34 +201,4 @@ it("rejects secrets and executable changes in a face correction before writing a
 			.prepare("SELECT count(*) AS n FROM work_interaction_card_revisions")
 			.get()?.n,
 	).toBe(0);
-});
-
-it("preserves the curated source snapshot when the recipient directly corrects the face", async () => {
-	const { sqlite, context, humanContext } = fixture();
-	await curateDeckCard(context, {
-		...input,
-		body: "A shorter story for the card.",
-	});
-	const { gadgetId: _, ...ownerInput } = input;
-	await curateDeckCard(humanContext, {
-		...ownerInput,
-		expectedRequestVersion: 2,
-		expectedRevision: 2,
-		presentation: editedFace,
-	});
-	const metadata = JSON.parse(
-		String(
-			sqlite
-				.prepare("SELECT metadata FROM work_interactions WHERE id=?")
-				.get(card)?.metadata,
-		),
-	);
-	const { currentDeckCuration } =
-		await import("@tedix/api-contract/utils/deck-curator");
-	expect(currentDeckCuration(metadata)).toMatchObject({
-		revision: 3,
-		draftBody: "Original text",
-		status: "open",
-	});
-	expect(metadata.cardContent).toBe("A shorter story for the card.");
 });

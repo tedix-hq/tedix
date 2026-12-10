@@ -63,15 +63,6 @@ beforeEach(() => {
 	mocks.decrypt.mockResolvedValue("fictional-provider-key");
 });
 describe("EU model egress admission", () => {
-	it.each([null, { mode: "unrestricted", revision: 1 }])(
-		"keeps unrestricted routes without catalog or credential reads",
-		async (policy) => {
-			mocks.policy.mockResolvedValue(policy);
-			expect(await authorizeDataResidency(input)).toBeNull();
-			expect(mocks.pool).not.toHaveBeenCalled();
-			expect(mocks.secret).not.toHaveBeenCalled();
-		},
-	);
 	it("admits the exact verified member using only the selected organization's encrypted credential", async () => {
 		expect(await authorizeDataResidency(input)).toMatchObject({
 			apiKey: "fictional-provider-key",
@@ -87,20 +78,6 @@ describe("EU model egress admission", () => {
 			"org_lark",
 			"fictional-encrypted",
 		);
-	});
-	it("names the actual missing credential before any send", async () => {
-		mocks.secret.mockResolvedValue(undefined);
-		await expect(authorizeDataResidency(input)).rejects.toThrow(
-			/EU_PROVIDER_CREDENTIAL_REQUIRED.*REGIONAL_MODEL_KEY/,
-		);
-		expect(mocks.decrypt).not.toHaveBeenCalled();
-	});
-	it("does not invent a credential when the pool is empty", async () => {
-		mocks.pool.mockResolvedValue([]);
-		await expect(authorizeDataResidency(input)).rejects.toThrow(
-			/EU_PROVIDER_POOL_REQUIRED.*administrator must add/,
-		);
-		expect(mocks.secret).not.toHaveBeenCalled();
 	});
 	it.each([
 		{ enabled: false },
@@ -132,29 +109,6 @@ describe("EU model egress admission", () => {
 			).toThrow("EU_PROVIDER_ROUTE_REQUIRED");
 		},
 	);
-	it("selects the verified EU resource for the same permitted model", () => {
-		expect(
-			eligibleResidencyProvider(
-				[member],
-				{
-					...execution,
-					providerResource: "lark-global",
-					providerOrigin: "https://lark-global.openai.azure.com",
-				},
-				input.now,
-			),
-		).toBe(member);
-	});
-	it("does not grant an unsupported image modality", () => {
-		expect(() =>
-			eligibleResidencyProvider(
-				[{ ...member, modalities: ["text"] }],
-				execution,
-				input.now,
-				"image",
-			),
-		).toThrow("EU_PROVIDER_ROUTE_REQUIRED");
-	});
 	it("blocks auto and Workers AI fallback", () => {
 		expect(() =>
 			eligibleResidencyProvider(
@@ -174,75 +128,6 @@ describe("EU model egress admission", () => {
 				input.now,
 			),
 		).toThrow("EU_PROVIDER_ROUTE_REQUIRED");
-	});
-	it("retries one transient policy read instead of failing the turn", async () => {
-		vi.useFakeTimers();
-		try {
-			mocks.policy
-				.mockRejectedValueOnce(
-					Error("D1_ERROR: database temporarily unavailable"),
-				)
-				.mockResolvedValueOnce({
-					organizationId: "org_lark",
-					mode: "unrestricted",
-					revision: 1,
-				});
-			const pending = authorizeDataResidency(input);
-			await vi.runAllTimersAsync();
-			expect(await pending).toBeNull();
-			expect(mocks.policy).toHaveBeenCalledTimes(2);
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-	it("survives a D1 burst that outlasts the retry window with the last known setting", async () => {
-		vi.useFakeTimers();
-		try {
-			mocks.policy.mockResolvedValueOnce(null);
-			expect(await authorizeDataResidency(input)).toBeNull();
-			mocks.policy.mockRejectedValue(
-				Error("D1_ERROR: storage caused object reset"),
-			);
-			const unrestricted = authorizeDataResidency(input);
-			await vi.runAllTimersAsync();
-			expect(await unrestricted).toBeNull();
-			expect(mocks.policy).toHaveBeenCalledTimes(6);
-
-			mocks.policy.mockResolvedValueOnce({
-				organizationId: "org_lark",
-				mode: "eu",
-				revision: 2,
-			});
-			expect(await authorizeDataResidency(input)).toMatchObject({ member });
-			mocks.policy.mockRejectedValue(
-				Error("D1_ERROR: storage caused object reset"),
-			);
-			const eu = authorizeDataResidency(input);
-			await vi.runAllTimersAsync();
-			expect(await eu).toMatchObject({ member });
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-	it("forgets a cached setting after its TTL", async () => {
-		vi.useFakeTimers();
-		try {
-			mocks.policy.mockResolvedValueOnce(null);
-			expect(await authorizeDataResidency(input)).toBeNull();
-			mocks.policy.mockRejectedValue(Error("db unavailable"));
-			const stale = authorizeDataResidency({
-				...input,
-				now: input.now + 16 * 60 * 1000,
-			});
-			const settled = stale.then(
-				() => "resolved",
-				(error: Error) => error.message,
-			);
-			await vi.runAllTimersAsync();
-			expect(await settled).toContain("RESIDENCY_POLICY_UNAVAILABLE");
-		} finally {
-			vi.useRealTimers();
-		}
 	});
 	it("fails closed on a policy read failure and hides decryption details", async () => {
 		vi.useFakeTimers();

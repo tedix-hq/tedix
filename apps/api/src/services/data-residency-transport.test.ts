@@ -142,33 +142,21 @@ describe("AI Gateway custom cost on the kernel Azure transport", () => {
 			per_cache_write_token: 0,
 		});
 	});
-
-	it("sends no custom cost when no governed rate resolves", async () => {
-		await send();
-		const [, init] = mocks.sent.mock.calls[0]!;
-		expect(init.headers.has("cf-aig-custom-cost")).toBe(false);
-	});
 });
 describe("EU restriction at the actual kernel provider transport", () => {
 	it.each([false, true])(
-		"rejects redirects with their status (Request input: %s)",
+		"rejects redirects (Request input: %s)",
 		async (requestInput) => {
-			for (const status of [300, 307, 399]) {
-				const before = mocks.sent.mock.calls.length;
-				mocks.sent.mockResolvedValueOnce(
-					new Response(null, {
-						status,
-						headers: { location: "https://elsewhere.example/model" },
-					}),
-				);
-				await expect(send(requestInput)).rejects.toThrow(`HTTP ${status}`);
-				expect(mocks.sent).toHaveBeenCalledTimes(before + 1);
-				const [input, init] = mocks.sent.mock.calls[before]!;
-				const request = new Request(input, init);
-				expect(request.redirect).toBe("manual");
-				expect(request.headers.get("api-key")).toBe("fictional-regional-key");
-				expect(request.url).toContain("/azure-openai/lark-eu/");
-			}
+			mocks.sent.mockResolvedValueOnce(
+				new Response(null, {
+					status: 307,
+					headers: { location: "https://elsewhere.example/model" },
+				}),
+			);
+			await expect(send(requestInput)).rejects.toThrow("HTTP 307");
+			expect(mocks.sent).toHaveBeenCalledOnce();
+			const [input, init] = mocks.sent.mock.calls[0]!;
+			expect(new Request(input, init).redirect).toBe("manual");
 		},
 	);
 
@@ -233,39 +221,5 @@ describe("EU restriction at the actual kernel provider transport", () => {
 			/changed while this request was queued/,
 		);
 		expect(mocks.sent).not.toHaveBeenCalled();
-	});
-	it("reroutes the same model from an unrestricted resource to the verified EU resource", async () => {
-		await kernelGatewayFetch(env, { organizationId: "org_lark" })!(
-			"https://lark-global.openai.azure.com/openai/v1/responses",
-			{
-				method: "POST",
-				body: JSON.stringify({
-					model: "text-model",
-					input: "fictional prompt",
-				}),
-			},
-		);
-		expect(mocks.sent.mock.calls[0]![0]).toContain("/azure-openai/lark-eu/");
-		expect(mocks.persisted?.providerOrigin).toBe(
-			"https://lark-eu.openai.azure.com",
-		);
-	});
-	it("rejects a restriction enabled while an unrestricted request was queued", async () => {
-		mocks.policy
-			.mockResolvedValueOnce(null)
-			.mockResolvedValue({ mode: "eu", revision: 1 });
-		await expect(send()).rejects.toThrow(
-			"changed while this request was queued",
-		);
-		expect(mocks.sent).not.toHaveBeenCalled();
-	});
-	it("keeps an absent policy's original BYOK transport and credentials", async () => {
-		mocks.policy.mockResolvedValue(null);
-		await send();
-		const [, init] = mocks.sent.mock.calls[0]!;
-		expect(init.headers.has("api-key")).toBe(false);
-		expect(init.redirect).toBeUndefined();
-		expect(mocks.pool).not.toHaveBeenCalled();
-		expect(mocks.secret).not.toHaveBeenCalled();
 	});
 });

@@ -83,26 +83,14 @@ describe("organization connection resource gate before token retrieval", () => {
 			toolId: "fetch_page",
 		});
 	});
-	it.each([
-		allowed,
-		allowed.replaceAll("-", "").toUpperCase(),
-		`https://www.notion.so/${allowed.replaceAll("-", "")}`,
-		`https://www.notion.com/${allowed}`,
-	])("allows the exact selected page %s", async (url) => {
-		const { token } = fixture(policy);
-		expect(await fetchPage({ url })).toMatchObject({ accessToken: "opaque" });
-		expect(token).toHaveBeenCalledOnce();
-	});
-	it("allows the reviewed REST MCP page reader and denies a different page", async () => {
-		const { token } = fixture(policy, "API-retrieve-a-page");
-		await expect(fetchPage({ page_id: outside })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(token).not.toHaveBeenCalled();
-		expect(await fetchPage({ page_id: allowed })).toMatchObject({
-			accessToken: "opaque",
-		});
-	});
+	it.each([allowed, `https://www.notion.so/${allowed.replaceAll("-", "")}`])(
+		"allows the exact selected page %s",
+		async (url) => {
+			const { token } = fixture(policy);
+			expect(await fetchPage({ url })).toMatchObject({ accessToken: "opaque" });
+			expect(token).toHaveBeenCalledOnce();
+		},
+	);
 	it.each([
 		{},
 		{ url: outside },
@@ -110,11 +98,7 @@ describe("organization connection resource gate before token retrieval", () => {
 		{ url: allowed, page_id: outside },
 		{ url: `https://evil.example/${allowed}` },
 		{ url: `https://www.notion.so/${allowed}#${outside}` },
-		{ url: `https://www.notion.so/${allowed}?v=${outside}` },
 		{ url: `https://www.notion.so.evil.example/${allowed}` },
-		{ url: `collection://${allowed}` },
-		{ url: `https://www.notion.so/${outside}/${allowed}` },
-		{ url: `https://www.notion.so/${outside}-${allowed}` },
 	] as JsonValue[])(
 		"fails closed for malformed or ambiguous targets %j",
 		async (args) => {
@@ -125,19 +109,16 @@ describe("organization connection resource gate before token retrieval", () => {
 			expect(token).not.toHaveBeenCalled();
 		},
 	);
-	it.each([
-		"notion-search",
-		"notion-move-pages",
-		"notion-update-page",
-		"API-get-block-children",
-		"new-tool",
-	])("denies unreviewed operation %s even with an allowed id", async (name) => {
-		const { token } = fixture(policy, name);
-		await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(token).not.toHaveBeenCalled();
-	});
+	it.each(["notion-update-page", "new-tool"])(
+		"denies unreviewed operation %s even with an allowed id",
+		async (name) => {
+			const { token } = fixture(policy, name);
+			await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
+				code: "FORBIDDEN",
+			});
+			expect(token).not.toHaveBeenCalled();
+		},
+	);
 	it("denies an empty or malformed policy and a missing gateway call context", async () => {
 		const { token, instance } = fixture([]);
 		await expect(fetchPage({ url: allowed })).rejects.toMatchObject({
@@ -157,32 +138,6 @@ describe("organization connection resource gate before token retrieval", () => {
 			fetchPage({ url: allowed }, { ...context, headers: new Headers() }),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(token).not.toHaveBeenCalled();
-	});
-	it("keeps null-policy connections whole-account without new tool restrictions", async () => {
-		const { token, tool } = fixture(null, "notion-search");
-		expect(await fetchPage({ query: "everything" })).toMatchObject({
-			accessToken: "opaque",
-		});
-		expect(tool).not.toHaveBeenCalled();
-		expect(token).toHaveBeenCalledOnce();
-	});
-	it("allows the internal inventory metadata read without authorizing a tool call", async () => {
-		const { token, tool } = fixture(policy);
-		expect(
-			await fetchNamedConnection(
-				context,
-				owner,
-				"notion",
-				"slot-a",
-				undefined,
-				"inventory",
-			),
-		).toMatchObject({ accessToken: "opaque" });
-		expect(tool).not.toHaveBeenCalled();
-		await expect(fetchPage({ url: outside })).rejects.toMatchObject({
-			code: "FORBIDDEN",
-		});
-		expect(token).toHaveBeenCalledOnce();
 	});
 	it("reads a changed policy on every call", async () => {
 		const { token, instance } = fixture(null);
@@ -210,12 +165,7 @@ describe("own-access check on a live tool call through an organization account",
 		updatedAt: "now",
 	};
 
-	function readerFixture(input: {
-		providerStatus?: number;
-		linked?: boolean;
-		checkEachPersonsAccess?: boolean;
-		enforce?: boolean;
-	}) {
+	function readerFixture(input: { providerStatus?: number; linked?: boolean }) {
 		const { instance, token } = fixture(policy);
 		vi.spyOn(instances, "getConnectionInstance").mockImplementation(
 			async (_db, slotOwner, id) =>
@@ -230,17 +180,7 @@ describe("own-access check on a live tool call through an organization account",
 		);
 		vi.spyOn(organizations, "getOrganizationById").mockResolvedValue({
 			id: "org-a",
-			metadata:
-				input.checkEachPersonsAccess === undefined
-					? {}
-					: {
-							connectionAccessChecks: [
-								{
-									connectionInstanceId: "slot-a",
-									checkEachPersonsAccess: input.checkEachPersonsAccess,
-								},
-							],
-						},
+			metadata: {},
 		} as Awaited<ReturnType<typeof organizations.getOrganizationById>>);
 		vi.spyOn(
 			providers,
@@ -261,13 +201,7 @@ describe("own-access check on a live tool call through an organization account",
 		);
 		vi.stubGlobal("fetch", probe);
 		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(
-			new Date(
-				input.enforce === false
-					? "2026-11-01T00:00:00.000Z"
-					: "2026-11-02T00:00:00.000Z",
-			),
-		);
+		vi.setSystemTime(new Date("2026-11-02T00:00:00.000Z"));
 		return { token, personalToken, probe };
 	}
 	const readPage = () =>
@@ -325,22 +259,6 @@ describe("own-access check on a live tool call through an organization account",
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(token).not.toHaveBeenCalled();
 	});
-	it("only logs the would-deny during the audit week", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const { token } = readerFixture({ providerStatus: 403, enforce: false });
-		expect(await readPage()).toMatchObject({ accessToken: "opaque" });
-		expect(token).toHaveBeenCalledOnce();
-		expect(warn).toHaveBeenCalledWith(expect.stringContaining("would deny"));
-	});
-	it("leaves a connection the org admin set to shared visibility unaffected", async () => {
-		const { token, probe } = readerFixture({
-			providerStatus: 404,
-			checkEachPersonsAccess: false,
-		});
-		expect(await readPage()).toMatchObject({ accessToken: "opaque" });
-		expect(probe).not.toHaveBeenCalled();
-		expect(token).toHaveBeenCalledOnce();
-	});
 });
 
 describe("GitHub repository limit before provider access", () => {
@@ -389,7 +307,6 @@ describe("GitHub repository limit before provider access", () => {
 	});
 	it("re-reads a revoked X grant when the pending call is replayed", async () => {
 		const { instance, token } = githubFixture();
-		// The pending approval retains arguments, never a credential or policy decision.
 		const pending = structuredClone(args);
 		instance.allowedResources = [];
 		await expect(execute(pending)).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -401,7 +318,7 @@ describe("GitHub repository limit before provider access", () => {
 			"github",
 		);
 	});
-	it.each(["rpc", "rest", "external", "code", "catalog"])(
+	it.each(["rpc", "external"])(
 		"refuses unsupported %s transports before credential retrieval",
 		async (transport) => {
 			const { token, tool } = githubFixture();

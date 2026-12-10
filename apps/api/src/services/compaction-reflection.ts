@@ -69,7 +69,7 @@ function digest(value: string): string {
  * second reflection would be silently skipped as a duplicate. Truncation
  * therefore preserves a readable head AND appends a digest of the whole id.
  */
-export function buildCompactionReflectionInstanceId(eventId: string): string {
+function buildCompactionReflectionInstanceId(eventId: string): string {
 	const sanitized = eventId.replace(UNSAFE_INSTANCE_CHARS, "-");
 	const full = `${INSTANCE_PREFIX}${sanitized}`;
 	if (full.length <= MAX_INSTANCE_ID_LENGTH) return full;
@@ -78,7 +78,7 @@ export function buildCompactionReflectionInstanceId(eventId: string): string {
 }
 
 /** A duplicate instance id is the SUCCESS case: another cut already reflected. */
-export function isDuplicateInstanceError(error: unknown): boolean {
+function isDuplicateInstanceError(error: unknown): boolean {
 	const message = error instanceof Error ? error.message : String(error);
 	return /already exists|duplicate|instance.*exists/i.test(message);
 }

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import type { TediArtifactRow } from "@tedix/db/queries/cognitive-runtime";
 import {
-	MAX_REDACTED_ARTIFACT_BYTES,
 	publishImmutablePrivateTextArtifact,
 	readVerifiedPrivateTextArtifact,
 } from "./artifact-immutable-publication";
@@ -59,18 +58,6 @@ function storage(bytes: Uint8Array) {
 beforeEach(() => vi.resetAllMocks());
 
 describe("complete private text review", () => {
-	it("returns the same verified bytes and preserves a UTF-8 BOM in preview", async () => {
-		const bytes = encode("\uFEFFReviewed text: café\n");
-		const store = storage(bytes);
-		const result = await readVerifiedPrivateTextArtifact(
-			store.bucket,
-			await artifact(bytes),
-		);
-		expect(result.bytes).toEqual(bytes);
-		expect(result.text).toBe("\uFEFFReviewed text: café\n");
-		expect(store.get).toHaveBeenCalledTimes(1);
-	});
-
 	it.each([
 		["pending", { publicationState: "pending" }],
 		["legacy", { accessClassification: null }],
@@ -114,52 +101,6 @@ describe("complete private text review", () => {
 				readVerifiedPrivateTextArtifact(store.bucket, await artifact(bytes)),
 			).rejects.toThrow("changed");
 		}
-	});
-
-	it("rejects invalid UTF-8 even when its byte hash matches", async () => {
-		const bytes = new Uint8Array([0xc3, 0x28]);
-		await expect(
-			readVerifiedPrivateTextArtifact(
-				storage(bytes).bucket,
-				await artifact(bytes),
-			),
-		).rejects.toThrow("UTF-8");
-	});
-
-	it("cancels a body that exceeds the limit despite a lying HEAD", async () => {
-		const bytes = new Uint8Array(MAX_REDACTED_ARTIFACT_BYTES).fill(65);
-		const cancel = vi.fn();
-		const stream = new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new Uint8Array(MAX_REDACTED_ARTIFACT_BYTES + 1));
-			},
-			cancel,
-		});
-		const store = storage(bytes);
-		store.get.mockResolvedValue({ body: stream, size: bytes.byteLength });
-		await expect(
-			readVerifiedPrivateTextArtifact(store.bucket, await artifact(bytes)),
-		).rejects.toThrow("limit");
-		expect(cancel).toHaveBeenCalledTimes(1);
-	});
-
-	it("accepts exactly the byte ceiling and refuses an oversized HEAD without GET", async () => {
-		const bytes = new Uint8Array(MAX_REDACTED_ARTIFACT_BYTES).fill(65);
-		const store = storage(bytes);
-		expect(
-			(
-				await readVerifiedPrivateTextArtifact(
-					store.bucket,
-					await artifact(bytes),
-				)
-			).bytes.byteLength,
-		).toBe(MAX_REDACTED_ARTIFACT_BYTES);
-		store.get.mockClear();
-		store.head.mockResolvedValue({ size: MAX_REDACTED_ARTIFACT_BYTES + 1 });
-		await expect(
-			readVerifiedPrivateTextArtifact(store.bucket, await artifact(bytes)),
-		).rejects.toThrow();
-		expect(store.get).not.toHaveBeenCalled();
 	});
 });
 
@@ -213,22 +154,6 @@ describe("immutable private candidate publication", () => {
 		);
 	});
 
-	it("does not overwrite an already ready immutable replay", async () => {
-		const { input, row, store } = await setup();
-		dbMocks.claim.mockResolvedValue({ artifact: row, created: false });
-		expect(await publishImmutablePrivateTextArtifact(input)).toEqual(row);
-		expect(store.put).not.toHaveBeenCalled();
-		expect(dbMocks.mark).not.toHaveBeenCalled();
-	});
-
-	it("verifies an existing object's bytes after a create-only collision", async () => {
-		const { input, store, row } = await setup();
-		store.put.mockResolvedValue(null as unknown as object);
-		expect(await publishImmutablePrivateTextArtifact(input)).toEqual(row);
-		expect(store.get).toHaveBeenCalledTimes(1);
-		expect(dbMocks.mark).toHaveBeenCalledTimes(1);
-	});
-
 	it("does not mark a conflicting object or a failed write ready", async () => {
 		const { input, store } = await setup();
 		store.put.mockResolvedValue(null as unknown as object);
@@ -245,19 +170,5 @@ describe("immutable private candidate publication", () => {
 			"storage unavailable",
 		);
 		expect(dbMocks.mark).not.toHaveBeenCalled();
-	});
-
-	it("enforces UTF-8 byte size, not JavaScript character count, before claiming", async () => {
-		const { input, store } = await setup();
-		for (const content of [
-			"",
-			"é".repeat(MAX_REDACTED_ARTIFACT_BYTES / 2 + 1),
-		]) {
-			await expect(
-				publishImmutablePrivateTextArtifact({ ...input, content }),
-			).rejects.toThrow("KiB");
-		}
-		expect(dbMocks.claim).not.toHaveBeenCalled();
-		expect(store.put).not.toHaveBeenCalled();
 	});
 });

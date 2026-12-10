@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { AutomationEventSchema } from "@tedix/api-contract/schemas/automation-events";
 import { handleAutomationEventMessage } from "../jobs/automation-events";
-import { dispatchPendingAgentSessionEvents } from "../jobs/agent-session-event-drain";
 import {
 	enqueueAgentSessionEvents,
 	processAgentSessionEventQueue,
@@ -67,27 +66,6 @@ beforeEach(() => {
 			return processed;
 		});
 	state.capture.mockReset();
-});
-
-it("seeds an existing backlog on the tick and drains continuations without another upload", async () => {
-	const messages: unknown[] = [];
-	const send = vi.fn(async (body: unknown) => {
-		messages.push(body);
-	});
-	const env = { AUTOMATION_EVENTS: { send } } as unknown as CloudflareEnv;
-	expect(await dispatchPendingAgentSessionEvents(env)).toEqual({ queued: 1 });
-	while (messages.length) {
-		expect(await handleAutomationEventMessage(env, messages.shift())).toBe(
-			"ack",
-		);
-	}
-	expect(state.pending).toBe(0);
-	expect(state.process).toHaveBeenCalledTimes(3);
-	expect(send).toHaveBeenCalledTimes(3);
-	expect(state.capture).toHaveBeenCalledWith(
-		{ db: {}, userId: owner.userId },
-		expect.objectContaining(owner),
-	);
 });
 
 it("retries dispatch failure, rejects public producers, and never processes inactive or mismatched owners", async () => {

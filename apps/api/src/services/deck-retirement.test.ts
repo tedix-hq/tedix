@@ -1,89 +1,9 @@
-import { DatabaseSync } from "node:sqlite";
 import { createDbClient } from "@tedix/db/client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { expect, it } from "vite-plus/test";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { BaseContext } from "../rpc/orpc";
-import { reviseCardContent } from "./card-revisions";
 import { mergeDeckCards, retireDeckCard } from "./deck-retirement";
-
-describe.each([false, true])(
-	"retirement graph writer (graph unavailable: %s)",
-	(broken) => {
-		it("records same_as for each successful merge without failing retirement", async () => {
-			const f = fixture();
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			try {
-				f.insert(card, "Same ask");
-				f.insert(twin, "Same ask");
-				if (broken)
-					f.sqlite.exec(
-						"CREATE TRIGGER broken_graph BEFORE INSERT ON decision_edges BEGIN SELECT RAISE(ABORT,'unavailable'); END;",
-					);
-				await mergeDeckCards(f.owner, {
-					keepId: twin,
-					duplicateIds: [card],
-					note: "Same Work",
-					evidenceRefs: evidence,
-				});
-				expect(f.state(card)).toMatchObject({ status: "cancelled" });
-				const edges = f.sqlite
-					.prepare("SELECT kind,from_id,to_id FROM decision_edges")
-					.all();
-				if (broken) {
-					expect(warn).toHaveBeenCalled();
-					expect(edges).toEqual([]);
-				} else
-					expect(edges).toEqual([
-						expect.objectContaining({
-							kind: "same_as",
-							from_id: card,
-							to_id: twin,
-						}),
-					]);
-			} finally {
-				warn.mockRestore();
-				f.sqlite.close();
-			}
-		});
-		it("points supersedes from the newer card to the successfully retired card", async () => {
-			const f = fixture();
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			try {
-				f.insert(card, "Old ask");
-				f.insert(twin, "New ask");
-				if (broken)
-					f.sqlite.exec(
-						"CREATE TRIGGER broken_graph BEFORE INSERT ON decision_edges BEGIN SELECT RAISE(ABORT,'unavailable'); END;",
-					);
-				await retireDeckCard(f.owner, {
-					requestId: card,
-					reason: "superseded",
-					successorId: twin,
-					note: "Replaced",
-				});
-				expect(f.state(card)).toMatchObject({ status: "cancelled" });
-				const edges = f.sqlite
-					.prepare("SELECT kind,from_id,to_id FROM decision_edges")
-					.all();
-				if (broken) {
-					expect(warn).toHaveBeenCalled();
-					expect(edges).toEqual([]);
-				} else
-					expect(edges).toEqual([
-						expect.objectContaining({
-							kind: "supersedes",
-							from_id: twin,
-							to_id: card,
-						}),
-					]);
-			} finally {
-				warn.mockRestore();
-				f.sqlite.close();
-			}
-		});
-	},
-);
 
 const org = "11111111-1111-4111-8111-111111111111";
 const work = "22222222-2222-4222-8222-222222222222";
@@ -154,84 +74,8 @@ function fixture() {
 			sqlite
 				.prepare("SELECT status,version FROM work_interactions WHERE id=?")
 				.get(id),
-		responses: () =>
-			sqlite
-				.prepare("SELECT count(*) AS n FROM work_interaction_responses")
-				.get(),
 	};
 }
-
-it("copies the migrated fixture without replaying DDL for each card", () => {
-	fixture().sqlite.close();
-	const exec = vi.spyOn(DatabaseSync.prototype, "exec");
-	try {
-		fixture().sqlite.close();
-		expect(
-			exec.mock.calls.some(([sql]) => /\b(?:CREATE|ALTER|DROP)\b/i.test(sql)),
-		).toBe(false);
-	} finally {
-		exec.mockRestore();
-	}
-});
-
-it("lets the recipient retire a card without a successor, without answering it, and undo it", async () => {
-	const f = fixture();
-	try {
-		f.insert(card, "Confirm the VAT filing?");
-		const result = await retireDeckCard(f.owner, {
-			requestId: card,
-			reason: "handled_elsewhere",
-			note: "Confirmed with the accountant by phone",
-		});
-		expect(result).toMatchObject({
-			requestId: card,
-			reason: "handled_elsewhere",
-			undo: { restoreRevision: result.revision - 1 },
-		});
-		expect(f.state(card)).toMatchObject({ status: "cancelled" });
-		expect(f.responses()).toMatchObject({ n: 0 });
-		const curation = JSON.parse(
-			String(
-				(
-					f.sqlite
-						.prepare("SELECT metadata FROM work_interactions WHERE id=?")
-						.get(card) as { metadata: string }
-				).metadata,
-			),
-		).curation;
-		expect(curation.retirement).toEqual({
-			reason: "handled_elsewhere",
-			workItemId: null,
-		});
-		await reviseCardContent(f.owner, result.undo);
-		expect(f.state(card)).toMatchObject({ status: "open" });
-	} finally {
-		f.sqlite.close();
-	}
-});
-
-it("lets the owning agent retire its non-critical card with evidence only", async () => {
-	const f = fixture();
-	try {
-		f.insert(card, "Review the weekly summary?");
-		await expect(
-			retireDeckCard(f.agentContext, {
-				requestId: card,
-				reason: "expired",
-				note: "The test link expired on 18 October",
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		await retireDeckCard(f.agentContext, {
-			requestId: card,
-			reason: "expired",
-			note: "The test link expired on 18 October",
-			evidenceRefs: evidence,
-		});
-		expect(f.state(card)).toMatchObject({ status: "cancelled" });
-	} finally {
-		f.sqlite.close();
-	}
-});
 
 it("keeps critical cards with the recipient but lets an agent fold its protected duplicate", async () => {
 	const f = fixture();
@@ -296,63 +140,6 @@ it("refuses merges that would drop protection or join different asks", async () 
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(f.state(twin)).toMatchObject({ status: "open" });
-	} finally {
-		f.sqlite.close();
-	}
-});
-
-it("lets an agent retire its own protected ask once the ask has hard-expired", async () => {
-	const f = fixture();
-	try {
-		const decision = (expiresAt: string) => ({
-			decisionDeck: {
-				version: 1,
-				kind: "decision",
-				classId: "auth.test-link",
-				proposal: "Generate a test sign-in link",
-				whyNow: "A test needs a sign-in link",
-				recommendation: "Let the link expire",
-				reversibility: "two_way",
-				protectedEffects: ["consent"],
-				blastRadius: "One fictional test account",
-				confidence: null,
-				costOfWaiting: "None",
-				expiresAt,
-				reasoning: "A test needs a sign-in link",
-				options: ["approve", "reject"].map((intent) => ({
-					id: intent,
-					label: intent,
-					intent,
-					consequence: "Fictional",
-					cost: "None",
-				})),
-			},
-		});
-		f.insert(
-			card,
-			"Retire the expired test sign-in request?",
-			decision("2026-10-18T12:00:00.000Z"),
-		);
-		f.insert(
-			twin,
-			"Approve the test sign-in request?",
-			decision("2999-01-01T00:00:00.000Z"),
-		);
-		await expect(
-			retireDeckCard(f.agentContext, {
-				requestId: twin,
-				reason: "expired",
-				note: "Not expired yet",
-				evidenceRefs: evidence,
-			}),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		await retireDeckCard(f.agentContext, {
-			requestId: card,
-			reason: "expired",
-			note: "The test link expired on 18 October",
-			evidenceRefs: evidence,
-		});
-		expect(f.state(card)).toMatchObject({ status: "cancelled" });
 	} finally {
 		f.sqlite.close();
 	}

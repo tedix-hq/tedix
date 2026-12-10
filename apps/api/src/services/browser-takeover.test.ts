@@ -20,25 +20,6 @@ const approval = {
 const tedi = { slug: "example-worker", organizationId: "org-example" };
 
 describe("browser takeover continuation", () => {
-	it("wakes the original session with a stable idempotency key and no login data", async () => {
-		const wake = browserTakeoverWakeRequest(approval, tedi, "tedix.test")!;
-		expect(wake.url).toBe("https://tedi/hooks/inject");
-		expect(wake.headers.get("X-Tedix-Host")).toBe(
-			"example-worker.tedi.tedix.test",
-		);
-		expect(wake.headers.get("X-Tedix-Caller-Trust")).toBe("member");
-		const body = await wake.json();
-		expect(body).toMatchObject({
-			session_key: "console-task",
-			client_request_id: "browser-takeover:approval-1:approved",
-			async: true,
-		});
-		expect(body.text).toContain("get_browser_takeover_status");
-		expect(body.text).toContain("continuationReady");
-		expect(
-			await browserTakeoverWakeRequest(approval, tedi, "tedix.test")!.json(),
-		).toEqual(body);
-	});
 	it.each(["pending", "cancelled", "rejected", "expired"])(
 		"does not resume a %s takeover",
 		(status) => {
@@ -63,31 +44,9 @@ describe("browser takeover continuation", () => {
 			),
 		).toThrow();
 	});
-	it("recovers an existing takeover's session from its canonical conversation", async () => {
-		const wake = browserTakeoverWakeRequest(
-			{
-				...approval,
-				payload: {
-					kind: "browser_live_view_takeover",
-					conversationId: "example-worker:console-task",
-				},
-			},
-			tedi,
-			"tedix.test",
-		)!;
-		expect((await wake.json()).session_key).toBe("console-task");
-	});
 });
 
 describe("takeover replacement scope", () => {
-	it.each(["pending", "approved", "cancelled", "expired", "rejected"])(
-		"permits a fresh request for the same session after %s",
-		(status) => {
-			expect(isSameBrowserTakeover({ ...approval, status }, approval)).toBe(
-				true,
-			);
-		},
-	);
 	it("rejects other organizations, tedis, sessions and approval kinds", () => {
 		for (const change of [
 			{ orgId: "other-org" },

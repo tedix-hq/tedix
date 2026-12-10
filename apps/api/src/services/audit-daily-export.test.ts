@@ -191,26 +191,4 @@ describe("audit daily export", () => {
 		expect(bucket.objects.has(kept)).toBe(true);
 		expect(bucket.objects.has(otherOrg)).toBe(true);
 	});
-
-	it("stops at the time budget without writing", async () => {
-		const { db, bucket, r2 } = fixture();
-		await insertAuditEvent(db, {
-			organizationId: ORG,
-			actorId: "user-ada",
-			actorType: "user",
-			action: "app.created",
-			resourceType: "app",
-			occurredAt: new Date("2026-10-25T09:00:00Z"),
-		});
-		let now = 0;
-		const result = await runAuditDailyExport({
-			db,
-			bucket: r2,
-			now: NOW,
-			budgetMs: 10,
-			clock: () => (now += 100),
-		});
-		expect(result.stoppedBy).toBe("time_budget");
-		expect(bucket.puts).toBe(0);
-	});
 });

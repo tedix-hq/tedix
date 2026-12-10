@@ -41,7 +41,7 @@ export const NO_REPOSITORY_SLUG = "general";
  */
 const LIVE_CAPTURE_MATCH_MS = 120_000;
 
-export async function agentSessionDecisionRows(input: {
+async function agentSessionDecisionRows(input: {
 	organizationId: string;
 	userId: string;
 	decisions: AgentSessionDecision[];

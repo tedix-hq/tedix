@@ -27,7 +27,7 @@ export interface BrandMentionResult {
 }
 
 /** Find the first exact-text (case-insensitive) mention of `brand` in `responseText`. */
-export function detectBrandMention(
+function detectBrandMention(
 	responseText: string,
 	brand: string,
 ): BrandMentionResult {

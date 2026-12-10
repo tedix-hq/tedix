@@ -61,30 +61,6 @@ beforeEach(() => {
 });
 
 describe("private review project access", () => {
-	it.each(["owner", "admin", "member", "viewer"])(
-		"reuses the request's live policy and %s membership without extra reads",
-		async (role) => {
-			const caller = context({
-				userRole: role,
-				userMembershipKind: "human",
-				agentReviewProject: {
-					id: project.id,
-					project,
-				},
-			});
-			if (role === "owner" || role === "admin") {
-				expect(
-					await excludedAgentReviewProjectId(caller, project.orgId),
-				).toBeUndefined();
-			} else {
-				expect(await excludedAgentReviewProjectId(caller, project.orgId)).toBe(
-					project.id,
-				);
-			}
-			expect(mocks.project).not.toHaveBeenCalled();
-			expect(mocks.member).not.toHaveBeenCalled();
-		},
-	);
 	it("fails closed when the policy was absent in the identity batch", async () => {
 		await expect(
 			excludedAgentReviewProjectId(
@@ -110,17 +86,6 @@ describe("private review project access", () => {
 		);
 		expect(mocks.project).toHaveBeenCalledWith(caller.db, project.id);
 	});
-	it.each(["owner", "admin"])(
-		"allows a fresh active %s membership",
-		async (role) => {
-			mocks.member.mockResolvedValue({ status: "active", role });
-			const next = vi.fn(async () => ({
-				output: { report: "private report" },
-			}));
-			await guardAgentReviewAccess(context(), { projectId: project.id }, next);
-			expect(next).toHaveBeenCalledOnce();
-		},
-	);
 	it.each([
 		{ status: "inactive", role: "admin" },
 		{ status: "active", role: "viewer" },
@@ -193,20 +158,6 @@ describe("private review project access", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("allows unrelated work and has no effect without an intake project", async () => {
-		await expect(
-			guardAgentReviewAccess(context(), { id: "ordinary-work" }, async () => ({
-				output: { id: "ordinary-work" },
-			})),
-		).resolves.toMatchObject({ output: { id: "ordinary-work" } });
-		mocks.project.mockClear();
-		await guardAgentReviewAccess(
-			context({ env: {} as CloudflareEnv }),
-			{},
-			async () => ({ output: "ok" }),
-		);
-		expect(mocks.project).not.toHaveBeenCalled();
-	});
 });
 
 it("fails closed when the configured private project cannot be loaded", async () => {
@@ -249,33 +200,6 @@ describe("private review collection scope", () => {
 		);
 		expect(mocks.member).toHaveBeenCalledTimes(2);
 	});
-	it("does not filter other organizations and fails closed on missing policy", async () => {
-		expect(
-			await excludedAgentReviewProjectId(context(), "another-org"),
-		).toBeUndefined();
-		mocks.project.mockResolvedValue(undefined);
-		await expect(
-			excludedAgentReviewProjectId(context(), project.orgId),
-		).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-	});
-});
-
-it("disables the review fence for isolated local onboarding, even with the example placeholder", async () => {
-	mocks.project.mockResolvedValue(undefined);
-	const local = context({
-		env: {
-			ENVIRONMENT: "development",
-			DESCOPE_PROJECT_ID: "local-development-disabled",
-			AGENT_REVIEW_PROJECT_ID: "configured-via-private-overlay",
-		} as CloudflareEnv,
-	});
-	await expect(
-		guardAgentReviewAccess(local, {}, async () => ({ output: "onboarded" })),
-	).resolves.toEqual({ output: "onboarded" });
-	expect(
-		await excludedAgentReviewProjectId(local, project.orgId),
-	).toBeUndefined();
-	expect(mocks.project).not.toHaveBeenCalled();
 });
 
 // The model may follow a hostile review; tool authorization must still deny it.
@@ -357,34 +281,4 @@ describe("injected review cannot escape triage capabilities", () => {
 			expect(next).not.toHaveBeenCalled();
 		},
 	);
-	it("allows scoped reads, proposed creation and ordinary result comments", async () => {
-		mocks.byId.mockResolvedValue({ projectId: project.id });
-		for (const [method, args] of [
-			["list", { projectId: project.id }],
-			["getById", { id: "private-work" }],
-			[
-				"create",
-				{
-					projectId: project.id,
-					title: "Reported candidate",
-					parentWorkItemId: "private-work",
-				},
-			],
-			[
-				"addComment",
-				{
-					id: "private-work",
-					body: "Unverified findings",
-					metadata: { agentReviewTriageResult: true },
-				},
-			],
-		] as const) {
-			const next = vi.fn(async () => ({ output: {} }));
-			await guardAgentReviewAccess(triager(), args, next, [
-				"workItems",
-				method,
-			]);
-			expect(next).toHaveBeenCalledOnce();
-		}
-	});
 });

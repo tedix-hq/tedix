@@ -97,7 +97,7 @@ const TERRA_SURFACES = new Set([
 	"agent-session-request-intake",
 	"agent-session-request-reply-reflector",
 ]);
-export const LEDGER_SILENCE_TURNS = 5;
+const LEDGER_SILENCE_TURNS = 5;
 const LEDGER_DROPPED_ROWS_IN_PROMPT = 40;
 const writeInferenceDiagnostic = createTelemetryWriter(
 	"agent-session-request-ledger",
@@ -667,7 +667,7 @@ async function reflectSessionBookkeeping(
 	return raw;
 }
 
-export async function reflectAgentSessionRequests(
+async function reflectAgentSessionRequests(
 	db: DbQueryClient,
 	model: LedgerProcessingModel,
 	input: SessionScope & {

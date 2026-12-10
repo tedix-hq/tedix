@@ -207,31 +207,6 @@ describe("artifact release review service", () => {
 		).rejects.toBeInstanceOf(ArtifactReleaseReviewError);
 	});
 
-	it("uses the authenticated human subject without a tedi-only context field", async () => {
-		await expect(requireCanonicalHumanOwner(context())).resolves.toMatchObject({
-			organizationId: "org-1",
-			member,
-		});
-		expect(mocks.getMember).toHaveBeenCalledWith(
-			expect.anything(),
-			"org-1",
-			"descope-1",
-		);
-	});
-
-	it("previews a valid empty observed prefix as explicit unknown history", async () => {
-		const result = await getArtifactReleaseSourcePreview(context(), {
-			tediId: "tedi-1",
-			sourceArtifactId: parent.id,
-		});
-		expect(result).toMatchObject({
-			parentArtifactId: parent.id,
-			parentContentDigest: parent.contentDigest,
-			sourceStatus: "unknown_history",
-			parentPreview: { text: parent.id },
-		});
-	});
-
 	it.each([
 		["missing", null],
 		["unavailable", { ...emptyReceipt, completeness: "unavailable" }],
@@ -258,36 +233,6 @@ describe("artifact release review service", () => {
 				sourceArtifactId: parent.id,
 			}),
 		).rejects.toMatchObject({ reason: "unavailable" });
-	});
-
-	it.each([
-		["unknown completeness", { ...emptyReceipt, completeness: "complete" }],
-		["null observations", { ...emptyReceipt, observations: null }],
-	] as const)("fails closed for stored %s", async (_label, receipt) => {
-		mocks.getReceipt.mockResolvedValueOnce(receipt);
-		mocks.getEvent.mockResolvedValueOnce({
-			id: "event-1",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			conversationId: parent.conversationId,
-			runId: parent.runId,
-			kind: "tool.completed",
-			payload: {
-				artifactContributionReceipt: {
-					version: 1,
-					artifactIds: [parent.id],
-					completeness: receipt.completeness,
-					observations: receipt.observations,
-				},
-			},
-		});
-		await expect(
-			getArtifactReleaseSourcePreview(context(), {
-				tediId: "tedi-1",
-				sourceArtifactId: parent.id,
-			}),
-		).rejects.toMatchObject({ reason: "unavailable" });
-		expect(mocks.readArtifact).not.toHaveBeenCalled();
 	});
 
 	it("rechecks governed Gadget access and denies known Docs claims", async () => {

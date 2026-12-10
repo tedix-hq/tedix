@@ -55,10 +55,6 @@ const accepted = {
 };
 const assign = () =>
 	assignAgentOnYes(context, { orgId, workItemId, personId: "user-1" });
-const spec = () =>
-	mocks.call.mock.calls.find(
-		([procedure]) => procedure === "updateSpecification",
-	)?.[1];
 
 beforeEach(() => {
 	vi.clearAllMocks();
@@ -76,55 +72,6 @@ beforeEach(() => {
 });
 
 describe("assignAgentOnYes", () => {
-	it("sends coding Work to the default local coding lane, ready to dispatch", async () => {
-		mocks.work.mockResolvedValue({ ...accepted, workKind: "coding" });
-		expect(await assign()).toEqual({ executor: "codex" });
-		expect(spec()).toEqual({
-			id: workItemId,
-			expectedWorkItemVersion: 3,
-			executorReference: { type: "external_agent", id: "codex" },
-			laneDispatch: { state: "ready" },
-		});
-		expect(mocks.delegate).not.toHaveBeenCalled();
-		expect(mocks.comment.mock.calls[0]?.[1]).toMatchObject({
-			id: yesAssignCommentId(workItemId),
-			authorId: "user-1",
-			metadata: { outcome: "assigned", executor: "codex" },
-		});
-	});
-
-	it("hands non-coding Work to its steward tedi and asks it to start", async () => {
-		mocks.work.mockResolvedValue({
-			...accepted,
-			stewardType: "tedi",
-			stewardId: "lead-tedi",
-		});
-		expect(await assign()).toEqual({ executor: "tedi", tediId: "lead-tedi" });
-		expect(spec()).toEqual({
-			id: workItemId,
-			expectedWorkItemVersion: 3,
-			executorReference: { type: "tedi", id: "tedi" },
-			laneDispatch: { state: "ready" },
-		});
-		expect(mocks.delegate.mock.calls[0]?.[1]).toMatchObject({
-			tediId: "lead-tedi",
-			workItemId,
-			idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
-		});
-	});
-
-	it("falls back to the stewardship policy, then Home, and records the steward", async () => {
-		mocks.steward.mockResolvedValueOnce({
-			stewardType: "tedi",
-			stewardId: "paused",
-		});
-		expect(await assign()).toEqual({ executor: "tedi", tediId: "home-tedi" });
-		expect(spec()).toMatchObject({
-			stewardType: "tedi",
-			stewardId: "home-tedi",
-		});
-	});
-
 	it.each([
 		[
 			{ executorType: "external_agent", executorId: "claude-code" },

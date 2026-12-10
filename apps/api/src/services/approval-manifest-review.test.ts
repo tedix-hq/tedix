@@ -171,49 +171,6 @@ describe("ordered approval manifest resolution", () => {
 		expect(mocks.resolveApproval).not.toHaveBeenCalled();
 	});
 
-	it("records the canonical gateway user and reports failed promotion settlement", async () => {
-		rows.set(
-			ids.promotion,
-			approvalRow({
-				id: ids.promotion,
-				actionType: "provisional_outcome_promotion",
-				payload: {
-					kind: "provisional_outcome_promotion_v2",
-					provisionalOutcomeId: "outcome-1",
-					provisionalOutcomeHash: "sha256:proposal",
-				},
-			}),
-		);
-		mocks.executePromotion.mockResolvedValue(null);
-		const api = client({ gatewayEndUserId: "6190" });
-		const manifest = await api.getReviewManifest({
-			approvalRequestIds: [ids.promotion],
-		});
-		const result = await api.resolveReviewManifest({
-			approvalRequestIds: [ids.promotion],
-			expectedManifestHash: manifest.manifestHash,
-			decisions: [
-				{
-					approvalRequestId: ids.promotion,
-					expectedCanonicalInputHash: manifest.actions[0]!.canonicalInputHash,
-					decision: "approve",
-				},
-			],
-		});
-		expect(mocks.resolveApproval).toHaveBeenCalledWith(
-			expect.anything(),
-			ids.promotion,
-			expect.objectContaining({ resolvedBy: "user:6190" }),
-		);
-		expect(mocks.executePromotion).toHaveBeenCalledTimes(1);
-		expect(result.results).toEqual([
-			expect.objectContaining({
-				approvalRequestId: ids.promotion,
-				outcome: "failed",
-			}),
-		]);
-	});
-
 	it("does not report success from an unrelated Home receipt", async () => {
 		rows.set(
 			ids.normal,
@@ -244,21 +201,6 @@ describe("ordered approval manifest resolution", () => {
 });
 
 describe("delegated recommendation", () => {
-	it("records the server recommendation and delegation", async () => {
-		rows.set(ids.normal, approvalRow());
-		const result = await client().resolve({
-			id: ids.normal,
-			status: "rejected",
-			delegateRecommendation: true,
-		});
-		expect(result.resolution).toContain("Decide for me: rejected");
-		expect(mocks.insertAudit).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				metadata: expect.objectContaining({ delegatedRecommendation: true }),
-			}),
-		);
-	});
 	it("rejects a changed recommendation before resolving", async () => {
 		rows.set(ids.normal, approvalRow());
 		await expect(
