@@ -1,5 +1,5 @@
 import { cyan, dim, green, red, yellow } from "./format";
-import type { ColorMode } from "./terminal";
+import { type ColorMode, stripControlChars } from "./terminal";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import type { WorkContext } from "./work";
 import { workErrorDetails } from "./work-error";
@@ -233,7 +233,9 @@ export function renderContextBrief(
 			`\n${dim("Last attempt:", color)} ${last.outcome}${last.summary ? ` — ${last.summary}` : ""}`,
 		);
 		if (last.runnerMetrics)
-			console.log(`  Runner metrics: ${JSON.stringify(last.runnerMetrics)}`);
+			console.log(
+				`  Runner metrics: ${formatRunnerMetrics(last.runnerMetrics)}`,
+			);
 	}
 
 	const readiness = readinessBrief(value.readiness);
@@ -256,6 +258,56 @@ export function renderContextBrief(
 			);
 		}
 	}
+}
+
+const compactTokenCount = new Intl.NumberFormat("en-US", {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
+
+function metricNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0
+		? value
+		: undefined;
+}
+
+function metricLabel(value: unknown): string {
+	return typeof value === "string"
+		? stripControlChars(value).trim().replace(/\s+/g, " ")
+		: "";
+}
+
+function formatWallTime(ms: number | undefined): string {
+	if (ms === undefined) return "time unknown";
+	const seconds = Math.floor(ms / 1_000);
+	const minutes = Math.floor(seconds / 60);
+	const hours = Math.floor(minutes / 60);
+	if (hours > 0) return `${hours} h ${minutes % 60} m`;
+	if (minutes > 0) return `${minutes} m ${seconds % 60} s`;
+	return seconds === 0 && ms > 0 ? "<1 s" : `${seconds} s`;
+}
+
+function formatRunnerMetrics(metrics: Record<string, unknown>): string {
+	const harness = metricLabel(metrics.harness) || metricLabel(metrics.tool);
+	const model = metricLabel(metrics.modelId);
+	const runner = [harness.charAt(0).toUpperCase() + harness.slice(1), model]
+		.filter(Boolean)
+		.join(" ");
+	const tokens = (value: unknown) => {
+		const count = metricNumber(value);
+		return count === undefined
+			? "unknown"
+			: compactTokenCount.format(count).toLowerCase();
+	};
+	const cost = metricNumber(metrics.estimatedCostUsd);
+	return [
+		runner,
+		`${tokens(metrics.tokensIn)} in / ${tokens(metrics.tokensOut)} out`,
+		cost === undefined ? "cost unknown" : `$${cost.toFixed(2)}`,
+		formatWallTime(metricNumber(metrics.wallTimeMs)),
+	]
+		.filter(Boolean)
+		.join(" · ");
 }
 
 /**
