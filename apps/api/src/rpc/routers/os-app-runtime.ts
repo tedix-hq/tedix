@@ -67,6 +67,10 @@ import {
 import {
 	createOsGadgetExecution,
 	getOsGadgetExecution,
+	listOsAppClientErrorRevisions,
+	OS_APP_CLIENT_ERROR_RECEIPT_ACTOR,
+	OS_APP_CLIENT_ERROR_RECEIPTS_PER_REVISION,
+	recordOsAppClientErrorReceipt,
 } from "@tedix/db/queries/os-workspaces/executions";
 import { getRequestOrganizationMembership } from "../org-membership";
 import {
@@ -1379,6 +1383,141 @@ export function createOsAppRuntimeRouter() {
 			await import("../../services/os-app-connection");
 		return callWorkspaceAppConnection(acting, session, resource, input.args);
 	});
+	/** A stable uuid-shaped id, so one error on one revision is one receipt. */
+	async function clientErrorReceiptId(parts: (string | number)[]) {
+		const digest = await crypto.subtle.digest(
+			"SHA-256",
+			new TextEncoder().encode(parts.join("|")),
+		);
+		const hex = [...new Uint8Array(digest)]
+			.slice(0, 16)
+			.map((byte) => byte.toString(16).padStart(2, "0"))
+			.join("");
+		return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+	}
+	const reportClientErrors = read.reportClientErrors.handler(
+		async ({ context, input }) => {
+			const { scope, session } = await verifiedSession(context, input);
+			// The use role at least; a preview or draft page is not the live app.
+			if ((scope.role as string) === "viewer")
+				throw createError(ErrorCodes.FORBIDDEN, "App capability denied");
+			if (session.previewId || session.proposalId) return { saved: 0 };
+			const limited = await context.rateLimiter.limit({
+				key: `app-client-errors:${scope.principal.kind}:${scope.principal.id}:${scope.gadgetId}`,
+			});
+			if (!limited.success)
+				throw createError(
+					ErrorCodes.TOO_MANY_REQUESTS,
+					"Too many app error reports",
+				);
+			const db = queryDb(context);
+			const revision = await getOsGadgetRevision(db, {
+				organizationId: scope.organizationId,
+				revisionId: scope.revisionId,
+			});
+			if (!revision || revision.gadgetId !== scope.gadgetId)
+				throw createError(ErrorCodes.NOT_FOUND, "App revision unavailable");
+			// One count per distinct kind and line; the message is never stored.
+			const distinct = new Map<
+				string,
+				{ kind: string; line: number | null; count: number }
+			>();
+			for (const error of input.errors) {
+				const key = `${error.kind}:${error.line ?? 0}`;
+				const seen = distinct.get(key);
+				if (seen) seen.count++;
+				else
+					distinct.set(key, {
+						kind: error.kind,
+						line: error.line ?? null,
+						count: 1,
+					});
+			}
+			const known = await listOsAppClientErrorRevisions(db, {
+				organizationId: scope.organizationId,
+				gadgetId: scope.gadgetId,
+				revisionId: scope.revisionId,
+			});
+			let receipts = known.reduce((total, row) => total + row.receipts, 0);
+			let saved = 0;
+			for (const error of distinct.values()) {
+				const id = await clientErrorReceiptId([
+					scope.gadgetId,
+					scope.revisionId,
+					error.kind,
+					error.line ?? 0,
+				]);
+				const exists = await getOsGadgetExecution(db, {
+					organizationId: scope.organizationId,
+					executionId: id,
+				});
+				if (!exists && receipts >= OS_APP_CLIENT_ERROR_RECEIPTS_PER_REVISION)
+					continue;
+				const now = new Date().toISOString();
+				const result = await recordOsAppClientErrorReceipt(
+					db,
+					{
+						id,
+						organizationId: scope.organizationId,
+						workspaceId: scope.workspaceId,
+						gadgetId: scope.gadgetId,
+						revisionId: scope.revisionId,
+						revision: revision.revision,
+						status: "failed",
+						error: `Browser ${error.kind} in revision ${revision.revision}${error.line ? ` at line ${error.line}` : ""}`,
+						grantedCapabilities: "[]",
+						policyDecision: JSON.stringify({
+							allowed: true,
+							reasons: ["client_error_report"],
+						}),
+						output: JSON.stringify({
+							source: "browser",
+							kind: error.kind,
+							line: error.line,
+							revision: revision.revision,
+							count: error.count,
+							firstSeenAt: now,
+							lastSeenAt: now,
+						}),
+						createdByKind: "service",
+						createdById: OS_APP_CLIENT_ERROR_RECEIPT_ACTOR,
+						runtimeEnvironment: context.env.ENVIRONMENT,
+						completedAt: now,
+					},
+					error.count,
+				);
+				if (result === "created") receipts++;
+				saved++;
+			}
+			return { saved };
+		},
+	);
+	const clientErrorStatus = read.clientErrorStatus.handler(
+		async ({ context, input }) => {
+			const scope = await resolve(context, input);
+			const db = queryDb(context);
+			const revision = await getOsGadgetRevision(db, {
+				organizationId: scope.organizationId,
+				revisionId: scope.revisionId,
+			});
+			if (!revision) return { revision: null, failingSinceRevision: null };
+			const failing = new Set(
+				(
+					await listOsAppClientErrorRevisions(db, {
+						organizationId: scope.organizationId,
+						gadgetId: scope.gadgetId,
+					})
+				).map((row) => row.revision),
+			);
+			// Failing only while the current revision has errors; it began at the
+			// oldest revision of the unbroken run of failing revisions before it.
+			if (!failing.has(revision.revision))
+				return { revision: revision.revision, failingSinceRevision: null };
+			let since = revision.revision;
+			while (failing.has(since - 1)) since--;
+			return { revision: revision.revision, failingSinceRevision: since };
+		},
+	);
 	const recordTail = internal.recordTail.handler(async ({ context, input }) => {
 		const existing = await getOsGadgetExecution(queryDb(context), {
 			organizationId: input.organizationId,
@@ -1448,6 +1587,8 @@ export function createOsAppRuntimeRouter() {
 		open,
 		client,
 		readOutput,
+		reportClientErrors,
+		clientErrorStatus,
 		call,
 		listOperations,
 		invokeOperation,

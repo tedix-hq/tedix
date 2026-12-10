@@ -1235,6 +1235,18 @@ Each read checks that the person using the app is still an active member of
 the organization and records a read on the app's Runs tab. Read when the app
 opens and when someone clicks Reload; the rows are not pushed to the browser.
 
+### Browser errors on the Runs tab
+
+When an app throws in the browser (an uncaught error, an unhandled promise
+rejection or `console.error`), the live revision saves one receipt per
+distinct error kind and line on the app's Runs tab. The receipt names the
+revision, the kind, the line and how many times it happened. It keeps no
+message text and no information about the person using the app. A revision
+keeps at most 20 receipts. Drafts, previews and older revisions do not report.
+The app card shows "Failing since revision N" until a newer revision runs
+without errors. Reports need the `use` role at least and are rate limited. The
+endpoint is `osAppRuntime.reportClientErrors`.
+
 ### Roles, errors and limits
 
 | Role             | Allowed runtime operations                                                                                                 |

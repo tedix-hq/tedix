@@ -35,6 +35,7 @@ import {
 	type ReactNode,
 } from "react";
 import { osApi, osAppRuntimeCall } from "@/lib/api";
+import { APP_CLIENT_ERRORS_PER_REPORT } from "@tedix/api-contract/schemas/os-app-runtime";
 import { createAppRuntimeServerCall } from "@/lib/app-runtime-session";
 import { exportAppRuntimeOutput } from "@/lib/app-runtime-export";
 import { replaceAppRuntimeOutput } from "@/lib/app-runtime-output";
@@ -94,6 +95,7 @@ import {
 	outputDetailQueryOptions,
 	outputImageQueryOptions,
 	osQueryKeys,
+	appClientErrorStatusQueryOptions,
 	workspaceOpenQueryOptions,
 	workspaceResourcesQueryOptions,
 } from "@/lib/os-query-options";
@@ -762,10 +764,59 @@ export function AppRuntimeSandbox({
 	}, [html, role, workspaceId]);
 	const [errors, setErrors] = useState(EMPTY_APP_RUNTIME_ERROR_LOG);
 	useEffect(() => setErrors(EMPTY_APP_RUNTIME_ERROR_LOG), [html]);
+	// Only the live revision reports: drafts and older revisions are not what
+	// people run. Reports go out in small batches; a failure is dropped.
+	const reportsErrors =
+		role !== "viewer" && (!liveRevisionId || revisionId === liveRevisionId);
+	const unreported = useRef<AppRuntimeError[]>([]);
+	const reportTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	useEffect(
+		() => () => {
+			clearTimeout(reportTimer.current);
+			reportTimer.current = undefined;
+			unreported.current = [];
+		},
+		[html],
+	);
 	const onAppError = useCallback(
-		(error: AppRuntimeError) =>
-			setErrors((log) => addAppRuntimeError(log, error)),
-		[],
+		(error: AppRuntimeError) => {
+			setErrors((log) => addAppRuntimeError(log, error));
+			if (!reportsErrors) return;
+			unreported.current = [...unreported.current, error].slice(
+				-APP_CLIENT_ERRORS_PER_REPORT,
+			);
+			if (reportTimer.current) return;
+			reportTimer.current = setTimeout(() => {
+				reportTimer.current = undefined;
+				const batch = unreported.current;
+				unreported.current = [];
+				if (batch.length === 0) return;
+				void osApi.osAppRuntime
+					.open({ workspaceId, gadgetId: gadget.id })
+					.then((opened) =>
+						osApi.osAppRuntime.reportClientErrors({
+							workspaceId,
+							gadgetId: gadget.id,
+							session: opened.session,
+							errors: batch.map(({ kind, message, line }) => ({
+								kind,
+								message,
+								...(line ? { line } : {}),
+							})),
+						}),
+					)
+					.then(() =>
+						queryClient.invalidateQueries({
+							queryKey: appClientErrorStatusQueryOptions(workspaceId, gadget.id)
+								.queryKey,
+						}),
+					)
+					.catch(() => undefined);
+			}, 2000);
+		},
+		[reportsErrors, workspaceId, gadget.id, queryClient],
 	);
 	const chatTakesDrafts = useWorkspaceChatDraftHost(workspaceId);
 	const docResourceAvailable = boundOutputs.some(

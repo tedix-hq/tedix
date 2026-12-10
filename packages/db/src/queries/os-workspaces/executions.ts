@@ -563,3 +563,78 @@ export async function offloadOsGadgetExecutionBody(
 		.returning({ id: osGadgetExecutions.id });
 	return updated.length === 1;
 }
+
+/** `created_by_id` of the Runs receipts that record browser-side app errors. */
+export const OS_APP_CLIENT_ERROR_RECEIPT_ACTOR = "workspace-app-client";
+
+/** One revision keeps at most this many distinct browser-error receipts. */
+export const OS_APP_CLIENT_ERROR_RECEIPTS_PER_REVISION = 20;
+
+/** The revisions of an app that have browser-error receipts, with their counts. */
+export async function listOsAppClientErrorRevisions(
+	db: DbQueryClient,
+	params: { organizationId: string; gadgetId: string; revisionId?: string },
+): Promise<{ revision: number; receipts: number }[]> {
+	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
+	const rows = await db
+		.select({
+			receiptRevision: osGadgetExecutions.revision,
+			receiptId: osGadgetExecutions.id,
+		})
+		.from(osGadgetExecutions)
+		.where(
+			and(
+				eq(osGadgetExecutions.organizationId, params.organizationId),
+				eq(osGadgetExecutions.gadgetId, params.gadgetId),
+				eq(osGadgetExecutions.createdById, OS_APP_CLIENT_ERROR_RECEIPT_ACTOR),
+				...(params.revisionId
+					? [eq(osGadgetExecutions.revisionId, params.revisionId)]
+					: []),
+			),
+		)
+		.limit(1000);
+	const counts = new Map<number, number>();
+	for (const row of rows) {
+		if (row.receiptRevision === null) continue;
+		counts.set(row.receiptRevision, (counts.get(row.receiptRevision) ?? 0) + 1);
+	}
+	return [...counts].map(([revision, receipts]) => ({ revision, receipts }));
+}
+
+/**
+ * Adds `occurrences` to the receipt with this id, or creates it. Concurrent
+ * reports may undercount by a few; the receipt stays one row per error.
+ */
+export async function recordOsAppClientErrorReceipt(
+	db: DbQueryClient,
+	receipt: NewOsGadgetExecutionRow,
+	occurrences: number,
+): Promise<"created" | "counted"> {
+	const existing = await getOsGadgetExecution(db, {
+		organizationId: receipt.organizationId,
+		executionId: receipt.id as string,
+	});
+	if (!existing) {
+		await createOsGadgetExecution(db, receipt);
+		return "created";
+	}
+	const osGadgetExecutions = coreTable(db, d1OsGadgetExecutions);
+	const previous = JSON.parse(existing.output ?? "{}") as { count?: number };
+	const next = {
+		...previous,
+		count:
+			(typeof previous.count === "number" ? previous.count : 1) + occurrences,
+		lastSeenAt: new Date().toISOString(),
+	};
+	await db
+		.update(osGadgetExecutions)
+		.set({ output: JSON.stringify(next) })
+		.where(
+			and(
+				eq(osGadgetExecutions.organizationId, receipt.organizationId),
+				eq(osGadgetExecutions.id, existing.id),
+			),
+		);
+	await announceOsWorkspaceChange(db, existing.workspaceId, "runs");
+	return "counted";
+}

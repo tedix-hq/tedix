@@ -379,6 +379,15 @@ export const canvasGadgetDetailQueryOptions = (
 		input: { workspaceId, gadgetId },
 	});
 
+/** Whether the app's current revision has saved browser errors, and since when. */
+export const appClientErrorStatusQueryOptions = (
+	workspaceId: string,
+	gadgetId: string,
+) =>
+	osQuery.osAppRuntime.clientErrorStatus.queryOptions({
+		input: { workspaceId, gadgetId },
+	});
+
 /** Earlier versions of a runtime app, newest first. */
 export const appRuntimeRevisionsQueryOptions = (
 	workspaceId: string,

@@ -825,6 +825,88 @@ describe("workspace app runtime API admission", () => {
 			{ gadgetId, revisionId, status: "failed", createdByKind: "service" },
 		]);
 	});
+	it("saves one capped receipt per browser error and flags the revision failing", async () => {
+		const { db, router, env } = await fixture();
+		const reader = createRouterClient(router, {
+			context: {
+				...userContext({ env, sub: "user-2" }),
+				rateLimiter: { limit: async () => ({ success: true }) },
+			} as ReturnType<typeof userContext>,
+		});
+		const { session } = await reader.open(scope);
+		const report = (
+			errors: { kind: "error" | "console"; message: string; line?: number }[],
+		) => reader.reportClientErrors({ ...scope, session, errors });
+		expect(await reader.clientErrorStatus(scope)).toMatchObject({
+			failingSinceRevision: null,
+		});
+		await report([
+			{ kind: "error", message: "boom for viewer@example.com", line: 7 },
+			{ kind: "error", message: "boom again", line: 7 },
+		]);
+		await report([{ kind: "error", message: "boom", line: 7 }]);
+		const receipts = () =>
+			db
+				.select()
+				.from(osGadgetExecutions)
+				.then((rows) =>
+					rows.filter((row) => row.createdById === "workspace-app-client"),
+				);
+		const [receipt, ...rest] = await receipts();
+		expect(rest).toEqual([]);
+		expect(receipt).toMatchObject({ status: "failed", gadgetId, revisionId });
+		expect(JSON.parse(receipt!.output!)).toMatchObject({
+			kind: "error",
+			line: 7,
+			count: 3,
+		});
+		expect(JSON.stringify(receipt)).not.toContain("viewer@example.com");
+		expect(JSON.stringify(receipt)).not.toContain("user-2");
+		const status = await reader.clientErrorStatus(scope);
+		expect(status.failingSinceRevision).toBe(status.revision);
+		// 20 distinct lines is the cap per revision; later ones are dropped.
+		for (let line = 100; line < 130; line += 10)
+			await report(
+				Array.from({ length: 10 }, (_, i) => ({
+					kind: "console" as const,
+					message: "x",
+					line: line + i,
+				})),
+			);
+		expect(await receipts()).toHaveLength(20);
+		await db
+			.update(osGadgetExecutions)
+			.set({ revision: 0 })
+			.where(eq(osGadgetExecutions.createdById, "workspace-app-client"));
+		expect(await reader.clientErrorStatus(scope)).toMatchObject({
+			failingSinceRevision: null,
+		});
+	});
+	it("rate limits browser error reports and refuses a bad session", async () => {
+		const { router, env } = await fixture();
+		const base = userContext({ env, sub: "user-2" });
+		const limited = createRouterClient(router, {
+			context: {
+				...base,
+				rateLimiter: { limit: async () => ({ success: false }) },
+			} as typeof base,
+		});
+		const { session } = await limited.open(scope);
+		await expect(
+			limited.reportClientErrors({
+				...scope,
+				session,
+				errors: [{ kind: "error", message: "x" }],
+			}),
+		).rejects.toMatchObject({ code: "TOO_MANY_REQUESTS" });
+		await expect(
+			limited.reportClientErrors({
+				...scope,
+				session: "not-a-session",
+				errors: [{ kind: "error", message: "x" }],
+			}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+	});
 });
 
 describe("workspace app runtime API under attack", () => {

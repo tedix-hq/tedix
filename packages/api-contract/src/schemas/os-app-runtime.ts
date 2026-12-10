@@ -567,3 +567,13 @@ export const AppRuntimeSessionResultSchema = z.object({
 	role: AppRuntimeRoleSchema,
 	revisionId: z.uuid(),
 });
+
+/** One browser-side error an app's page reported. */
+export const AppClientErrorSchema = z.strictObject({
+	kind: z.enum(["error", "rejection", "console"]),
+	message: z.string().max(2048),
+	line: z.number().int().positive().max(999_999).optional(),
+});
+
+/** At most this many errors travel in one report. */
+export const APP_CLIENT_ERRORS_PER_REPORT = 20;

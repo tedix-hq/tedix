@@ -18,6 +18,8 @@ import {
 	AppRuntimeArgumentsSchema,
 	AppRuntimeSessionResultSchema,
 	AppRuntimeOperationSchema,
+	AppClientErrorSchema,
+	APP_CLIENT_ERRORS_PER_REPORT,
 	AppDraftRoomScopeSchema,
 	AppDraftRoomSubmissionSchema,
 	AppDraftRoomSnapshotSchema,
@@ -77,6 +79,37 @@ export const osAppRuntimeContract = oc
 				}).strict(),
 			)
 			.output(OsOutputContentSchema),
+		reportClientErrors: oc
+			.route({
+				method: "POST",
+				path: "/report-client-errors",
+				summary: "Save errors the app's page threw in the browser",
+				description:
+					"Needs the use role at least and an opened app session. Each distinct error (kind and line) becomes one capped Runs receipt per revision with a count; no viewer data is stored. Rate limited.",
+			})
+			.input(
+				AppRuntimeScopeSchema.extend({
+					session: z.string().min(1).max(16000),
+					errors: z
+						.array(AppClientErrorSchema)
+						.min(1)
+						.max(APP_CLIENT_ERRORS_PER_REPORT),
+				}).strict(),
+			)
+			.output(z.object({ saved: z.number().int().nonnegative() })),
+		clientErrorStatus: oc
+			.route({
+				method: "POST",
+				path: "/client-error-status",
+				summary: "Whether the app's current revision has browser errors",
+			})
+			.input(AppRuntimeScopeSchema.strict())
+			.output(
+				z.object({
+					revision: z.number().int().nullable(),
+					failingSinceRevision: z.number().int().nullable(),
+				}),
+			),
 		open: oc
 			.route({
 				method: "POST",

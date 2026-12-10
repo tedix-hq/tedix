@@ -13,6 +13,7 @@ import {
 	sourceParts,
 } from "@tedix/api-contract/utils/card-review";
 import {
+	appClientErrorStatusQueryOptions,
 	canvasGadgetDetailQueryOptions,
 	canvasOutputsQueryOptions,
 	outputDetailQueryOptions,
@@ -78,6 +79,10 @@ export function WorkspaceAppCard({
 	const review = cardReviewConfigFromManifest(manifest);
 	const config = review.kind === "ok" ? review.config : null;
 	const summary = useCardReviewSummary(config);
+	const errorStatus = useQuery(
+		appClientErrorStatusQueryOptions(workspaceId, gadget.id),
+	);
+	const failingSince = errorStatus.data?.failingSinceRevision ?? null;
 	const purpose = appPurpose(gadget, manifest, config);
 	const status = config
 		? summary
@@ -157,6 +162,17 @@ export function WorkspaceAppCard({
 			{purpose && (
 				<Text as="p" role="body" tone="secondary" className="m-0">
 					{purpose}
+				</Text>
+			)}
+			{failingSince !== null && (
+				<Text
+					as="p"
+					role="label"
+					tone="error"
+					className="m-0"
+					data-workspace-app-failing
+				>
+					Failing since revision {failingSince}
 				</Text>
 			)}
 			{status && (
