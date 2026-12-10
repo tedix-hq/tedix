@@ -21,6 +21,15 @@ import { TediSessions } from "./tedi-sessions";
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+async function waitFor(predicate: () => boolean) {
+	for (let i = 0; i < 200 && !predicate(); i++) {
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		});
+	}
+	expect(predicate()).toBe(true);
+}
+
 const TEDI_ID = "00000000-0000-4000-8000-000000000001";
 
 function state(
@@ -67,22 +76,22 @@ it("lists live sessions and deletes one only after confirming", async () => {
 			</QueryClientProvider>,
 		),
 	);
-	for (let i = 0; i < 5; i++) await act(async () => {});
-	expect(host.textContent).toContain("Main chat");
+	await waitFor(() => host.textContent?.includes("Main chat") === true);
 	expect(host.textContent).not.toContain("Old chat");
 
 	const open = host.querySelector<HTMLButtonElement>(
 		'button[aria-label="Delete session Main chat"]',
 	)!;
+	const findConfirm = () =>
+		[...document.body.querySelectorAll("button")].find(
+			(b) => b.textContent === "Delete session",
+		);
 	await act(async () => open.click());
-	for (let i = 0; i < 3; i++) await act(async () => {});
+	await waitFor(() => findConfirm() !== undefined);
 	expect(mocks.remove).not.toHaveBeenCalled();
 
-	const confirm = [...document.body.querySelectorAll("button")].find(
-		(b) => b.textContent === "Delete session",
-	)!;
-	await act(async () => confirm.click());
-	for (let i = 0; i < 3; i++) await act(async () => {});
+	await act(async () => findConfirm()!.click());
+	await waitFor(() => mocks.remove.mock.calls.length > 0);
 	expect(mocks.remove.mock.calls[0]?.[0]).toEqual({
 		tediId: TEDI_ID,
 		sessionKey: "agent:main:main",
