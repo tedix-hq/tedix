@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 import { delegationRecoveryFor } from "./child-tree-recovery";
 import { MAX_DELEGATION_RETRIES } from "./policy-normalization";
 
