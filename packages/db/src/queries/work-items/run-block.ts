@@ -86,7 +86,8 @@ export function workRunBlockWait(db: DbQueryClient, now: string) {
 					AND posted.submitted_at >= ${field("settledAt")}
 			) THEN ${field("detail")} END
 			WHEN 'deploy' THEN CASE WHEN ${field("liveAt")} IS NULL THEN ${field("detail")} END
-			WHEN 'capability' THEN CASE WHEN ${jsonRead(db, item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(db, false)} THEN ${field("detail")} END
+			WHEN 'capability' THEN CASE WHEN ${jsonRead(db, item.metadata, ["runBlock", "reroute"], "boolean")} = ${booleanValue(db, false)}
+				OR ${field("handoff")} IS NOT NULL THEN ${field("detail")} END
 			WHEN 'done' THEN ${field("detail")}
 		END
 	END`}`;

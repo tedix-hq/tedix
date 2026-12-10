@@ -1235,6 +1235,54 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await listed()).toEqual([workItemId]);
 			expect(await readiness()).toMatchObject({ state: "ready", ready: true });
 		});
+		it("keeps legacy capability handoffs out of dispatch and names the blocker in readiness", async () => {
+			const orgId = "orchard";
+			const workItemId = "legacy-capability-handoff";
+			const detail = "Waiting for an executor with orchard inventory access";
+			const items = coreTable(db, workItems);
+			await db.insert(items).values({
+				id: workItemId,
+				orgId,
+				title: workItemId,
+				disposition: "accepted",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: expires,
+				executorType: "external_agent",
+				executorId: "any-local",
+				dispatchState: "ready",
+				version: 3,
+				admissionSpecRevision: workItemId,
+				metadata: {
+					runBlock: {
+						kind: "capability",
+						version: 3,
+						reroute: true,
+						handoff: detail,
+						detail,
+					},
+				},
+				createdAt: at,
+			});
+			const readiness = () =>
+				deriveWorkItemReadiness(db, { orgId, workItemId, derivedAt: at });
+			const dispatch = () =>
+				listWorkItemsPage(db, {
+					orgId,
+					idPrefix: workItemId,
+					dispatchReadyOnly: true,
+				});
+			expect(await readiness()).toMatchObject({
+				ready: false,
+				reasons: [{ detail }],
+			});
+			expect((await dispatch()).data).toHaveLength(0);
+			await db
+				.update(items)
+				.set({ version: 4 })
+				.where(eq(items.id, workItemId));
+			expect((await readiness()).ready).toBe(true);
+			expect((await dispatch()).data).toHaveLength(1);
+		});
 		it("settles a capability blocker on a title-only contract and stores the same safe note on the Work and Attempt", async () => {
 			const items = coreTable(db, workItems);
 			const attempts = coreTable(db, workAttempts);
