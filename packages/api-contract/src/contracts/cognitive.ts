@@ -29,6 +29,8 @@ import {
 	SkillPortfolioBalanceSchema,
 	SkillPreconditionsSchema,
 	SkillPromotionCandidateSchema,
+	RequestSkillDraftPromotionInputSchema,
+	SkillDraftPromotionRequestSchema,
 	SkillRunSchema,
 	SkillRunPastEpochSchema,
 	SkillRunStatusSchema,
@@ -1121,6 +1123,18 @@ export const skillsContract = base.route({ tags: ["skills"] }).router({
 				summariesByApp: z.record(z.string(), z.array(SkillSummarySchema)),
 			}),
 		),
+
+	requestDraftPromotion: oc
+		.route({
+			method: "POST",
+			path: "/skills/request-draft-promotion",
+			tags: ["cognitive"],
+			summary: "Ask organization owners to keep a flow draft as a skill",
+			description:
+				"Opens one approval request for a flow-ephemeral draft after it has completed enough runs, with those completed runs as evidence. A repeat call returns the same request. Approving it makes the draft active so it no longer auto-archives.",
+		})
+		.input(RequestSkillDraftPromotionInputSchema)
+		.output(SkillDraftPromotionRequestSchema),
 
 	listPromotionCandidates: oc
 		.route({

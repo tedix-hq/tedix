@@ -322,6 +322,27 @@ export const SkillPromotionCandidateSchema = SkillSummarySchema.extend({
 	createdAt: z.string().nullable().optional(),
 	updatedAt: z.string().nullable().optional(),
 });
+/** Approval action type for "keep this flow draft as a skill". */
+export const SKILL_DRAFT_PROMOTION_ACTION = "skill_draft_promotion";
+/** Completed runs a flow draft needs before its owners can be asked. */
+export const SKILL_DRAFT_PROMOTION_MIN_RUNS = 3;
+
+export const RequestSkillDraftPromotionInputSchema = z.object({
+	skillId: z.string().min(1),
+	tediId: z.string().optional(),
+	reason: z.string().trim().max(2000).optional(),
+});
+
+export const SkillDraftPromotionRequestSchema = z.object({
+	approvalRequestId: z.string(),
+	skillId: z.string(),
+	status: z.string(),
+	/** False when an earlier call already opened this request. */
+	created: z.boolean(),
+	completedRuns: z.number().int().min(0),
+	runIds: z.array(z.string()),
+	expiresAt: z.string(),
+});
 const SkillPortfolioLayerStatSchema = z.object({
 	count: z.number().int().min(0),
 	/** Share of the non-archived portfolio (0 when empty). */

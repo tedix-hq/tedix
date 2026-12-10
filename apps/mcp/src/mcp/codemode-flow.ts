@@ -12,7 +12,7 @@ import {
 
 export const FLOW_NAMESPACE = "flow";
 
-export const FLOW_TOOL_COUNT = 10;
+export const FLOW_TOOL_COUNT = 11;
 
 /**
  * One vocabulary for the skill-workflow lifecycle across canonical providers
@@ -53,6 +53,7 @@ export const SKILL_WORKFLOW_SURFACE_BY_TEDI_TOOL = new Map<
 
 const WATCH_START_TOOL = "start_work_item_watch";
 const WATCH_CANCEL_TOOL = "cancel_skill_workflow";
+const PROMOTE_TOOL = "request_skill_draft_promotion";
 /** Contract-named run tools on an organization's admin surface. */
 const ADMIN_SURFACE_RUN_TOOLS: Record<string, string> = {
 	get_skill_workflow_status: "run_workflow_status",
@@ -72,6 +73,8 @@ const FLOW_PROVIDER_TYPES = [
 	"  function remove(input: { name?: string; skillId?: string; acknowledgeUsedBy?: string[] }): Promise<{ skillId: string; name: string; removed: true; lifecycleState: string }>;",
 	"  /** Compact lifecycle poll for a flow run: { status, output, error, durationMs }. Terminal statuses: completed | failed | canceled. */",
 	"  function status(input: { runId: string; tediSlug?: string }): Promise<{ status: string | null; output: unknown; error: unknown; durationMs: number | null }>;",
+	"  /** Ask organization owners to keep a flow draft (flow.run skillId) as a skill once it has completed at least 3 runs. Opens one approval request with the completed runs as evidence; a repeat call returns the same request (created: false). Approving makes the draft active so it stops auto-archiving. */",
+	"  function promote(input: { skillId: string; reason?: string; tediSlug?: string }): Promise<{ approvalRequestId: string; skillId: string; status: string; created: boolean; completedRuns: number; runIds: string[]; expiresAt: string }>;",
 	"  /** Full evidence view (steps, tool-call receipts, artifacts, warnings) — reach for it when a run FAILED, not per poll. */",
 	"  function inspect(input: { runId: string; tediSlug?: string }): Promise<unknown>;",
 	"  /** Recent flow-authored automation runs for the selected tedi. Persistent and scheduled skill runs stay in list_skill_workflow_history. */",
@@ -432,7 +435,7 @@ export function buildFlowProvider(
 				propose: true,
 				skillId,
 				successfulRuns: runs.length,
-				message: `This flow-ephemeral draft has completed ${runs.length} times. If you keep reusing it, ask an organization skill owner or admin to review and promote it (certification run, then activation) so it can run unattended. Otherwise it auto-archives after 14 unused days. Nothing was changed.`,
+				message: `This flow-ephemeral draft has completed ${runs.length} times. If you keep reusing it, call flow.promote({ skillId: "${skillId}" }) to ask the organization's owners to keep it as a skill. Otherwise it auto-archives after 14 unused days. Nothing was changed.`,
 			};
 		} catch {
 			return null;
@@ -965,6 +968,28 @@ export function buildFlowProvider(
 					});
 				},
 			},
+			promote: {
+				description:
+					"Ask organization owners to keep a flow draft as a skill. Needs at least 3 completed runs; a repeat call returns the same request.",
+				execute: async (rawInput: unknown) => {
+					const input = recordFrom(rawInput) ?? {};
+					const skillId =
+						typeof input.skillId === "string" ? input.skillId.trim() : "";
+					if (!skillId) throw new Error("flow.promote requires `skillId`");
+					const tediNs = resolveTediNamespace(input, PROMOTE_TOOL);
+					assertAuthorized(tediNs, PROMOTE_TOOL);
+					try {
+						return await call(tediNs, PROMOTE_TOOL, {
+							skillId,
+							...(typeof input.reason === "string" && input.reason.trim()
+								? { reason: input.reason.trim().slice(0, 2000) }
+								: {}),
+						});
+					} catch (error) {
+						throw plainRefusal("flow.promote", error);
+					}
+				},
+			},
 			list: {
 				description:
 					"Recent flow-authored automation runs for the selected tedi. Persistent and scheduled skill runs are intentionally excluded.",
@@ -1152,6 +1177,26 @@ export const FLOW_CATALOG_TOOLS = {
 				reason: { type: "string" },
 			},
 			required: ["check", "until", "every"],
+		},
+	},
+	promote: {
+		name: "Ask Owners To Keep Flow",
+		description:
+			"Ask organization owners to keep a flow draft as a skill. Needs at least 3 completed runs; opens one approval request with those runs as evidence, and a repeat call returns the same request. Approving makes the draft active so it stops auto-archiving.",
+		parameters: {
+			type: "object",
+			properties: {
+				skillId: {
+					type: "string",
+					description: "The flow draft's skillId, as returned by flow.run.",
+				},
+				reason: {
+					type: "string",
+					description: "Optional note for the owners: why it is worth keeping.",
+				},
+				tediSlug: { type: "string" },
+			},
+			required: ["skillId"],
 		},
 	},
 	cancel: {

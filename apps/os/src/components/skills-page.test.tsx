@@ -30,10 +30,16 @@ const workflowsApi = vi.hoisted(() => ({
 	listDefinitionHealth: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ list: vi.fn() }));
+const approvalsApi = vi.hoisted(() => ({ list: vi.fn() }));
 const permissions = vi.hoisted(() => ({ canManage: true }));
 
 vi.mock("@/lib/api", () => ({
-	osApi: { skills: skillsApi, workflows: workflowsApi, tedis: tedisApi },
+	osApi: {
+		skills: skillsApi,
+		workflows: workflowsApi,
+		tedis: tedisApi,
+		tediApprovals: approvalsApi,
+	},
 }));
 vi.mock("@/lib/tedi-permissions", () => ({
 	useCanManageTedis: () => permissions.canManage,
@@ -599,6 +605,7 @@ beforeEach(() => {
 		...Object.values(skillsApi),
 		...Object.values(workflowsApi),
 		...Object.values(tedisApi),
+		...Object.values(approvalsApi),
 	]) {
 		mock.mockReset();
 	}
@@ -617,6 +624,7 @@ beforeEach(() => {
 	});
 	workflowsApi.listDefinitionHealth.mockResolvedValue({ health: [] });
 	tedisApi.list.mockResolvedValue({ data: [] });
+	approvalsApi.list.mockResolvedValue({ data: [] });
 });
 
 afterEach(() => {
@@ -626,6 +634,38 @@ afterEach(() => {
 });
 
 describe("SkillsPage", () => {
+	it("shows owners a pending request to keep a flow draft and links to its approval", async () => {
+		approvalsApi.list.mockResolvedValue({
+			data: [
+				{
+					id: "approval-keep-1",
+					actionType: "skill_draft_promotion",
+					description:
+						'Keep the flow draft "Inbox sweep" as a skill: it completed 3 runs.',
+					payload: { skillId: SKILL_ID, completedRuns: 3 },
+					status: "pending",
+					createdAt: "2026-12-10T08:00:00.000Z",
+				},
+			],
+		});
+		const container = renderSkillsPage();
+		await flush();
+		expect(approvalsApi.list).toHaveBeenCalledWith(
+			expect.objectContaining({
+				status: "pending",
+				actionType: "skill_draft_promotion",
+			}),
+			expect.anything(),
+		);
+		expect(container.textContent).toContain("Waiting for your review");
+		expect(container.textContent).toContain("Inbox sweep");
+		expect(
+			container.querySelector(
+				'a[href="/work?tab=needs-you&type=approvals&approval=approval-keep-1"]',
+			),
+		).not.toBeNull();
+	});
+
 	it("requests non-archived skills by default and resets pagination on the URL toggle", async () => {
 		skillsApi.listByOrg.mockImplementation(async (input) =>
 			input.lifecycleState === "archived"

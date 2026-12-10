@@ -44,6 +44,7 @@ import {
 } from "./cognitive-skill-catalog";
 import {
 	skillsActivateWorkflowImprovement,
+	skillsRequestDraftPromotion,
 	skillsApplyWorkshop,
 	skillsAuditToolCoverage,
 	skillsInspectWorkflowImprovement,
@@ -160,6 +161,7 @@ export const skillsContractRouter = skillsOs.router({
 	listByApp: skipOutputValidation(skillsListByApp),
 	listSummariesByApps: skipOutputValidation(skillsListSummariesByApps),
 	listPromotionCandidates: skipOutputValidation(skillsListPromotionCandidates),
+	requestDraftPromotion: skillsRequestDraftPromotion,
 	auditLowQuality: skipOutputValidation(skillsAuditLowQuality),
 	inspectDraftReadMark: skillsInspectDraftReadMark,
 	sweepDraftTtl: skipOutputValidation(skillsSweepDraftTtl),

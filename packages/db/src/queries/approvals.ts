@@ -162,6 +162,20 @@ export interface EnsureProvisionalPromotionApprovalParams {
 	workflowId: string;
 }
 
+export interface EnsureSkillDraftPromotionApprovalParams {
+	id: string;
+	tediId: string;
+	orgId: string;
+	skillId: string;
+	skillRevision: number;
+	completedRunIds: string[];
+	reason: string | null;
+	description: string;
+	createdAt: string;
+	expiresAt: string;
+	workflowId: string;
+}
+
 // ============================================================================
 // Read Operations
 // ============================================================================
@@ -582,6 +596,63 @@ export async function ensureProvisionalPromotionApprovalRequest(
 		existing.payload.kind !== payload.kind ||
 		existing.payload.provisionalOutcomeId !== payload.provisionalOutcomeId ||
 		existing.payload.provisionalOutcomeHash !== payload.provisionalOutcomeHash
+	) {
+		throw new Error(
+			`Approval request ${data.id} already exists with different content`,
+		);
+	}
+	return { request: existing, created: false };
+}
+
+/**
+ * Opens the one approval request asking owners to keep a flow draft as a
+ * skill. The id is derived from the skill, so a repeat call returns the
+ * existing request, whatever its status, instead of adding a second one.
+ */
+export async function ensureSkillDraftPromotionApprovalRequest(
+	db: DbClient,
+	data: EnsureSkillDraftPromotionApprovalParams,
+): Promise<{ request: TediApprovalRequest; created: boolean }> {
+	const tediApprovalRequests = coreTable(db, d1TediApprovalRequests);
+	const rows = await db
+		.insert(tediApprovalRequests)
+		.values({
+			id: data.id,
+			tediId: data.tediId,
+			orgId: data.orgId,
+			actionType: "skill_draft_promotion",
+			description: data.description,
+			payload: {
+				kind: "skill_draft_promotion_v1",
+				skillId: data.skillId,
+				skillRevision: data.skillRevision,
+				completedRuns: data.completedRunIds.length,
+				completedRunIds: data.completedRunIds,
+				reason: data.reason,
+			},
+			status: "pending",
+			createdAt: data.createdAt,
+			expiresAt: data.expiresAt,
+			workflowId: data.workflowId,
+		})
+		.onConflictDoNothing({ target: tediApprovalRequests.id })
+		.returning(
+			selectedStoredColumns(
+				db,
+				d1TediApprovalRequests,
+				approvalRequestStoredColumns,
+			),
+		);
+	if (rows[0]) {
+		await recordApprovalCardCreation(db, rows[0]);
+		return { request: rows[0], created: true };
+	}
+	const existing = await getApprovalRequestById(db, data.id);
+	if (
+		!existing ||
+		existing.orgId !== data.orgId ||
+		existing.actionType !== "skill_draft_promotion" ||
+		existing.payload.skillId !== data.skillId
 	) {
 		throw new Error(
 			`Approval request ${data.id} already exists with different content`,

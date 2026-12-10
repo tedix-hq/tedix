@@ -23,8 +23,8 @@
 		{
 			"id": "skills_and_schedules",
 			"label": "Skill and schedule operations",
-			"pattern": "^(?:(?:record|test|propose|activate|pause|resume|restart)_skill(?:_workflow)?(?:_improvement|_schedule)?|improve_skills?|(?:create|update|pause|resume|activate)_(?:skill_)?(?:workflow_)?schedules?|move_skill_to_tedi)$",
-			"endpointPattern": "^skills/(?:pauseWorkflow|resumeWorkflow|restartWorkflow|pauseSchedule|resumeSchedule|updateSchedule|proposeWorkflowImprovement|activateWorkflowImprovement|moveToTedi)$",
+			"pattern": "^(?:(?:record|test|propose|activate|pause|resume|restart)_skill(?:_workflow)?(?:_improvement|_schedule)?|improve_skills?|(?:create|update|pause|resume|activate)_(?:skill_)?(?:workflow_)?schedules?|move_skill_to_tedi|request_skill_draft_promotion)$",
+			"endpointPattern": "^skills/(?:pauseWorkflow|resumeWorkflow|restartWorkflow|pauseSchedule|resumeSchedule|updateSchedule|proposeWorkflowImprovement|activateWorkflowImprovement|moveToTedi|requestDraftPromotion)$",
 			"callablePattern": "^skills\\.(?:pause|resume|restart)_workflow$|^skills\\.(?:propose|activate)_workflow_improvement$"
 		},
 		{

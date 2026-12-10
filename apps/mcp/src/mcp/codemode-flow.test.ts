@@ -476,6 +476,42 @@ describe("flow.run", () => {
 		).not.toHaveProperty("promotion");
 	});
 
+	it("flow.promote asks owners through the tedi tool and keeps refusals plain", async () => {
+		const withPromote = (result: unknown) => {
+			const made = makeGroups();
+			made.groups.get("cto")!.fns.request_skill_draft_promotion = async (
+				args: Record<string, unknown>,
+			) => {
+				made.calls.push({
+					callable: "cto.request_skill_draft_promotion",
+					args,
+				});
+				return result;
+			};
+			return made;
+		};
+		const { groups, calls } = withPromote({
+			approvalRequestId: "approval-1",
+			created: true,
+		});
+		await expect(
+			tools(groups).promote!.execute({ skillId: " skill-1 " }),
+		).resolves.toMatchObject({ approvalRequestId: "approval-1" });
+		expect(
+			calls.find((c) => c.callable === "cto.request_skill_draft_promotion")
+				?.args,
+		).toEqual({ skillId: "skill-1" });
+		const refused = withPromote({
+			defined: true,
+			code: "BAD_REQUEST",
+			status: 400,
+			message: "This flow has completed 1 of the 3 runs needed",
+		});
+		await expect(
+			tools(refused.groups).promote!.execute({ skillId: "skill-1" }),
+		).rejects.toThrow(/completed 1 of the 3 runs/);
+	});
+
 	it("reruns an existing skill via skillId without recording", async () => {
 		const { groups, calls } = makeGroups();
 		const result = (await tools(groups).run!.execute({

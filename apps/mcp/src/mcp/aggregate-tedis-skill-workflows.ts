@@ -298,6 +298,12 @@ const ACTIVATE_SKILL_WORKFLOW_IMPROVEMENT_SCHEMA: ToolInputJsonSchema =
 		procedureInputSchema(skillsContract.activateWorkflowImprovement),
 	);
 
+const REQUEST_SKILL_DRAFT_PROMOTION_SCHEMA: ToolInputJsonSchema = withoutTediId(
+	zodToToolInputJsonSchema(
+		procedureInputSchema(skillsContract.requestDraftPromotion),
+	),
+);
+
 const INSPECT_SKILL_PROPOSAL_SCHEMA: ToolInputJsonSchema =
 	zodToToolInputJsonSchema(
 		procedureInputSchema(skillsContract.inspectWorkshop),
@@ -633,6 +639,15 @@ export const SKILL_WORKFLOW_TOOLS: TediToolSpec[] = [
 		inputSchema: ACTIVATE_SKILL_WORKFLOW_IMPROVEMENT_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "skills/activateWorkflowImprovement",
+	},
+	{
+		name: "request_skill_draft_promotion",
+		remoteName: "request_skill_draft_promotion",
+		description:
+			"Ask organization owners to keep a flow draft as a skill. Needs at least three completed runs; opens one approval request with those runs as evidence, and a repeat call returns the same request.",
+		inputSchema: REQUEST_SKILL_DRAFT_PROMOTION_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "skills/requestDraftPromotion",
 	},
 	{
 		name: "propose_skill",

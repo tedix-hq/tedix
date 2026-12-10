@@ -68,6 +68,8 @@ import { getRequestOrganizationMembership } from "../org-membership";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { insertAuditEvent } from "@tedix/db/queries/audit";
+import { SKILL_DRAFT_PROMOTION_ACTION } from "@tedix/api-contract/schemas/cognitive";
+import { settleApprovedSkillDraftPromotion } from "./cognitive-skill-governance";
 import { getTediByIdForOrganization } from "@tedix/db/queries/tedis";
 import type {
 	TediApprovalRequest as DbApprovalRequest,
@@ -997,6 +999,20 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				status: "approved",
 			});
 			let promotionFailed = false;
+			if (approved.actionType === SKILL_DRAFT_PROMOTION_ACTION) {
+				try {
+					await settleApprovedSkillDraftPromotion(
+						context,
+						approved,
+						resolvedBy,
+					);
+				} catch (error) {
+					console.error("Failed to keep approved flow draft", {
+						exception: safeExceptionTopology(error),
+					});
+					promotionFailed = true;
+				}
+			}
 			if (approved.actionType === "provisional_outcome_promotion") {
 				try {
 					const promotion = await executeApprovedProvisionalPromotion(
@@ -1046,7 +1062,7 @@ const resolveReviewManifestProcedure = authedOs.resolveReviewManifest
 				approvalRequestId: approved.id,
 				outcome: promotionFailed ? "failed" : "approved",
 				reason: promotionFailed
-					? "Approval was recorded but provisional promotion failed"
+					? "Approval was recorded but the promotion failed"
 					: "Approval was recorded and settlement was invoked",
 			});
 		}
@@ -1390,6 +1406,18 @@ const resolveProcedure = authedOs.resolve
 			approval: resolved,
 			status: input.status,
 		});
+		if (
+			input.status === "approved" &&
+			resolved.actionType === SKILL_DRAFT_PROMOTION_ACTION
+		) {
+			try {
+				await settleApprovedSkillDraftPromotion(context, resolved, resolvedBy);
+			} catch (error) {
+				console.error("Failed to keep approved flow draft", {
+					exception: safeExceptionTopology(error),
+				});
+			}
+		}
 		if (
 			input.status === "approved" &&
 			resolved.actionType === "provisional_outcome_promotion"

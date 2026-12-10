@@ -780,6 +780,17 @@ export const pendingApprovalsQueryOptions = (workspaceId?: string) =>
 		},
 	});
 
+/** Pending requests to keep a flow draft as a skill (flow.promote). */
+export const skillPromotionRequestsQueryOptions = () =>
+	osQuery.tediApprovals.list.queryOptions({
+		input: {
+			status: "pending",
+			actionType: "skill_draft_promotion",
+			decidableOnly: true,
+			limit: 20,
+		},
+	});
+
 export const clearableExpiredApprovalsQueryOptions = () =>
 	osQuery.tediApprovals.list.queryOptions({
 		input: { clearableExpiredOnly: true, decidableOnly: true, limit: 100 },

@@ -583,6 +583,8 @@ const EXACT_TOOL_RULES: Record<string, McpCapabilityScopeName> = {
 	record_skills: "mcp:skills",
 	reject_skill_proposal: "mcp:skills",
 	reject_skill_workflow: "mcp:skills",
+	request_draft_promotion: "mcp:skills",
+	request_skill_draft_promotion: "mcp:skills",
 	repair_skill: "mcp:skills",
 	revoke_skill_run: "mcp:skills",
 	revise_skill_proposal: "mcp:skills",

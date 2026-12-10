@@ -27,6 +27,7 @@ import {
 	createProvisionalOutcome,
 	ensurePaymentBudgetOverrideRequest,
 	ensureProvisionalPromotionApprovalRequest,
+	ensureSkillDraftPromotionApprovalRequest,
 	expireStaleApprovals,
 	findPendingOwnerToolApproval,
 	getApprovalRequestById,
@@ -576,6 +577,44 @@ describe("approval with approver edits", () => {
 			}),
 		).toBeUndefined();
 	});
+});
+
+it("keeps one flow-draft promotion request per skill when the evidence grows", async () => {
+	const { db } = setup();
+	const input = {
+		id: "approval-draft-1",
+		tediId: "tedi-1",
+		orgId: "org-1",
+		skillId: "skill-1",
+		skillRevision: 1,
+		completedRunIds: ["run-1", "run-2", "run-3"],
+		reason: null,
+		description: "Keep the flow draft",
+		createdAt: "2026-09-03T00:00:00.000Z",
+		expiresAt: "2099-09-10T00:00:00.000Z",
+		workflowId: "workflow-draft-1",
+	};
+	expect(
+		(await ensureSkillDraftPromotionApprovalRequest(db, input)).created,
+	).toBe(true);
+	const repeat = await ensureSkillDraftPromotionApprovalRequest(db, {
+		...input,
+		completedRunIds: ["run-4", ...input.completedRunIds],
+	});
+	expect(repeat.created).toBe(false);
+	expect(repeat.request.payload.completedRunIds).toEqual(input.completedRunIds);
+	const pending = await listApprovalRequests(db, {
+		orgId: "org-1",
+		actionType: "skill_draft_promotion",
+		status: "pending",
+	});
+	expect(pending.total).toBe(1);
+	await expect(
+		ensureSkillDraftPromotionApprovalRequest(db, {
+			...input,
+			skillId: "skill-2",
+		}),
+	).rejects.toThrow("different content");
 });
 
 describe("provisional outcome isolation", () => {

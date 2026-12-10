@@ -19,7 +19,7 @@ async function recordDigest(value: unknown): Promise<string> {
 	return `sha256:${await sha256Hex(stableStringify(value))}`;
 }
 
-async function deterministicUuid(value: string): Promise<string> {
+export async function deterministicUuid(value: string): Promise<string> {
 	const digest = new Uint8Array(
 		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
 	).slice(0, 16);
