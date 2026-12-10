@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { helpMenu } from "./help-menu";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { openLocalTedix, reloadLocalTedix } from "./local-mode";
@@ -2014,6 +2015,10 @@ function setMenu(): void {
 				],
 			},
 			{ role: "windowMenu" },
+			helpMenu(
+				() => void getHelp(),
+				(url) => void shell.openExternal(url),
+			),
 		]),
 	);
 }
