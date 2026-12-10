@@ -312,7 +312,7 @@ export const ReportDispatcherHealthInputSchema = z.object({
 	cliVersion: CliVersionSchema,
 	/** The readable name of the machine this runner is on. */
 	machineName: MachineNameSchema.nullable().optional(),
-	/** The read-only machine tools this machine accepts; empty switches them off. */
+	/** The machine tools this machine accepts; empty switches them off. */
 	machineTools: ReportedMachineToolsSchema.nullable().optional(),
 	/** The skill this runner reads as its standing rules on every pass. */
 	rulesSkillId: z.uuid().nullable().optional(),
@@ -330,6 +330,7 @@ export const DispatcherHealthReportSchema = z.object({
 	duty: SupervisorDutyHealthSchema.nullable().optional(),
 	machineName: MachineNameSchema.nullable().optional(),
 	cliVersion: CliVersionSchema,
+	machineWriteEnabled: z.boolean().nullable().optional(),
 	ageSeconds: z.number().int().nonnegative(),
 	staleAfterSeconds: z.number().int().positive(),
 	stale: z.boolean(),

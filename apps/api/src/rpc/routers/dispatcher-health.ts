@@ -19,6 +19,7 @@ import { getRunnerRules } from "@tedix/db/queries/runner-rules";
 import { implement } from "@orpc/server";
 import { dispatcherHealthContract } from "@tedix/api-contract/contracts/dispatcher-health";
 import { SupervisorActivitySchema } from "@tedix/api-contract/schemas/dispatcher-health";
+import { isMachineWriteTool } from "@tedix/api-contract/schemas/machines";
 import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
 import {
 	RUNNER_AWAKE_SLOT_MS,
@@ -76,6 +77,7 @@ function toReport(
 		duty: row.duty ?? null,
 		machineName: row.machineName ?? null,
 		cliVersion: row.cliVersion,
+		machineWriteEnabled: row.machineTools?.some(isMachineWriteTool) ?? null,
 		topReason:
 			row.topReason === null || row.topReasonCount === null
 				? null

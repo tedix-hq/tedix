@@ -365,6 +365,25 @@ describe("dispatcher health router", () => {
 		});
 	});
 
+	it("distinguishes enabled, disabled and unreported machine write tools", async () => {
+		mocks.listDispatcherHealthReports.mockResolvedValue([
+			{ ...row, machineTools: ["write_file"] },
+			{ ...row, machineTools: ["read_file"] },
+			{ ...row, machineTools: [] },
+			{ ...row, machineTools: null },
+		]);
+		const client = createRouterClient(dispatcherHealthContractRouter, {
+			context: context("org-1"),
+		});
+		const { data } = await client.list();
+		expect(data.map((report) => report.machineWriteEnabled)).toEqual([
+			true,
+			false,
+			false,
+			null,
+		]);
+	});
+
 	it("rejects an authenticated caller without an organization", async () => {
 		const client = createRouterClient(dispatcherHealthContractRouter, {
 			context: context(),

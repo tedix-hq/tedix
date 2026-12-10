@@ -316,6 +316,11 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		);
 		const name =
 			sorted.find(({ machineName }) => machineName)?.machineName ?? id;
+		const cliVersion = sorted.find(({ cliVersion }) => cliVersion)?.cliVersion;
+		const lastReport = sorted[0]!.reportedAt;
+		const writeEnabled = sorted.find(
+			({ machineWriteEnabled }) => typeof machineWriteEnabled === "boolean",
+		)?.machineWriteEnabled;
 		const machine = sorted.find(
 			(report) => report.running && report.duty?.admission,
 		)?.duty?.admission;
@@ -354,6 +359,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				lanes.length
 					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
 					: "No runner status",
+				cliVersion ?? "Not reported",
+				<time dateTime={lastReport}>{absoluteTime(lastReport)}</time>,
+				writeEnabled == null ? "Not reported" : writeEnabled ? "On" : "Off",
 				memory(machine?.availableMemoryBytes),
 				memory(machine?.minAvailableMemoryBytes),
 				machine?.holdReason || laneHolds.length ? (
@@ -551,6 +559,9 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 				columns={[
 					"Machine",
 					"Runners",
+					"CLI version",
+					"Last report",
+					"Write tools",
 					"Available RAM",
 					"Admission floor",
 					"Admission",
