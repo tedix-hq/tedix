@@ -1135,6 +1135,14 @@ export const workItemRelationsQueryOptions = (
 ) =>
 	osQuery.workItems.listRelations.queryOptions({ input: { ...scope, limit } });
 
+/** Coherence report: duplicates, idle accepted work, naming and expired runs. */
+export const workGraphHealthQueryOptions = () =>
+	osQuery.workItems.getWorkGraphHealth.queryOptions({ input: {} });
+
+/** Blocked-work ranking: the blockers holding up the most downstream work. */
+export const orgGraphHealthQueryOptions = (limit = 5) =>
+	osQuery.workItems.getOrgGraphHealth.queryOptions({ input: { limit } });
+
 export const WORK_CASES_LIMIT = 50;
 export const WORK_APPROVALS_LIMIT = 50;
 export const WORK_INTERACTIONS_LIMIT = 50;
@@ -2106,6 +2114,11 @@ export const osQueryKeys = {
 	workBudgetEnvelopes: () =>
 		osQuery.workItems.listBudgetEnvelopes.key({ type: "query" }),
 	workCases: () => osQuery.workItems.listCases.key({ type: "query" }),
+	/** Both graph-health reads; the steward run changes what each reports. */
+	workGraphHealth: () =>
+		osQuery.workItems.getWorkGraphHealth.key({ type: "query" }),
+	orgGraphHealth: () =>
+		osQuery.workItems.getOrgGraphHealth.key({ type: "query" }),
 	workInteractions: () =>
 		osQuery.workInteractions.listInbox.key({ type: "query" }),
 	agentSessionRequests: () =>

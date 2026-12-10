@@ -1,5 +1,6 @@
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { WorkLayoutRegion } from "./work-layout";
+import { WorkGraphHealth } from "./work-graph-health";
 import { ActivityOwnerOverview } from "./activity-owner-overview";
 import { PencilSimple, Pulse, SlidersHorizontal } from "@phosphor-icons/react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -234,6 +235,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 			aria-label="Work overview"
 			className="mx-auto grid w-full max-w-[44rem] gap-3 pb-6"
 		>
+			<WorkGraphHealth />
 			<WorkLayoutRegion
 				region="overview"
 				slots={{

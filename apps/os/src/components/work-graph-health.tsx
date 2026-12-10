@@ -1,0 +1,245 @@
+import { Warning } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+	OrgGraphHealthReportOutput,
+	WorkGraphHealthReportOutput,
+	WorkGraphNamingIssue,
+} from "@tedix/api-contract/schemas/work-items";
+import { canAccessAdminSection } from "@/components/admin-layout";
+import { Banner, BannerAction } from "@/components/kumo/banner";
+import { Link } from "@/components/kumo/link";
+import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import {
+	orgGraphHealthQueryOptions,
+	osQueryKeys,
+	workGraphHealthQueryOptions,
+} from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+import { workRefreshOptions } from "@/lib/work-refresh";
+
+const LINKS_PER_ISSUE = 3;
+
+const NAMING_LABELS: Record<WorkGraphNamingIssue, string> = {
+	empty_title: "Tasks without a title",
+	overlong_title: "Tasks with a very long title",
+	tier_violation: "Tasks at the wrong level",
+	orphan_project: "Orphaned tasks: their project is gone",
+	unlinked_project: "Tasks not linked to a project",
+	unfiled_project_match: "Tasks that could belong to a project",
+	orphan_parent: "Orphaned tasks: their parent is gone",
+};
+
+type IssueLink = { id: string; label: string };
+export type WorkGraphIssue = {
+	key: string;
+	label: string;
+	count: number;
+	links: IssueLink[];
+};
+
+const workItemHref = (id: string) => `/work/items/${encodeURIComponent(id)}`;
+
+/** Groups the report's findings by what is wrong; a healthy report gives none. */
+export function workGraphIssues(report: WorkGraphHealthReportOutput) {
+	const issues: WorkGraphIssue[] = [];
+	if (report.idleAccepted.length) {
+		issues.push({
+			key: "stale",
+			label: "Stale tasks: accepted but quiet",
+			count: report.counts.idleAccepted,
+			links: report.idleAccepted.map((finding) => ({
+				id: finding.workItemId,
+				label: `${finding.title} (${Math.round(finding.idleDays)} days quiet)`,
+			})),
+		});
+	}
+	const naming = new Map<WorkGraphNamingIssue, IssueLink[]>();
+	for (const finding of report.naming) {
+		const links = naming.get(finding.issue) ?? [];
+		links.push({ id: finding.workItemId, label: finding.detail });
+		naming.set(finding.issue, links);
+	}
+	for (const [issue, links] of naming) {
+		issues.push({
+			key: `naming:${issue}`,
+			label: NAMING_LABELS[issue],
+			count: links.length,
+			links,
+		});
+	}
+	if (report.duplicates.length) {
+		issues.push({
+			key: "duplicates",
+			label: "Likely duplicate tasks",
+			count: report.counts.duplicateClusters,
+			links: report.duplicates.map((cluster) => ({
+				id: cluster.canonicalWorkItemId,
+				label: `${cluster.normalizedTitle} (${cluster.duplicateWorkItemIds.length + 1} copies)`,
+			})),
+		});
+	}
+	if (report.expiredAttempts.length) {
+		issues.push({
+			key: "expired",
+			label: "Runs that stopped reporting",
+			count: report.counts.expiredAttempts,
+			links: report.expiredAttempts.map((finding) => ({
+				id: finding.workItemId,
+				label: `Task ${finding.workItemId.slice(0, 8)}`,
+			})),
+		});
+	}
+	return issues;
+}
+
+function IssueList({ issues }: { issues: WorkGraphIssue[] }) {
+	return (
+		<ul aria-label="Work graph issues" className="grid gap-2">
+			{issues.map((issue) => (
+				<li key={issue.key} className="grid min-w-0 gap-1">
+					<Text as="span" role="label">
+						{issue.label}: {issue.count}
+					</Text>
+					<ul className="grid min-w-0 gap-0.5">
+						{issue.links.slice(0, LINKS_PER_ISSUE).map((link) => (
+							<li key={link.id} className="min-w-0">
+								<Link
+									variant="record"
+									href={workItemHref(link.id)}
+									className="block max-w-full min-w-0 truncate"
+								>
+									{link.label}
+								</Link>
+							</li>
+						))}
+						{issue.count > LINKS_PER_ISSUE && (
+							<li>
+								<Text as="span" role="caption" tone="secondary">
+									and {issue.count - LINKS_PER_ISSUE} more
+								</Text>
+							</li>
+						)}
+					</ul>
+				</li>
+			))}
+		</ul>
+	);
+}
+
+function BlockerRanking({
+	blockers,
+}: {
+	blockers: OrgGraphHealthReportOutput["rootBlockers"];
+}) {
+	return (
+		<section aria-label="Top blockers" className="grid min-w-0 gap-1">
+			<Text as="h3" role="label">
+				Holding up the most work
+			</Text>
+			<ol className="grid min-w-0 gap-0.5">
+				{blockers.map((blocker) => (
+					<li
+						key={blocker.id}
+						className="flex min-w-0 items-baseline justify-between gap-3"
+					>
+						<Link
+							variant="record"
+							href={workItemHref(blocker.id)}
+							className="block min-w-0 truncate"
+						>
+							{blocker.title}
+						</Link>
+						<Text
+							as="span"
+							role="caption"
+							tone="secondary"
+							className="shrink-0"
+						>
+							{blocker.downstreamBlockedCount} blocked
+						</Text>
+					</li>
+				))}
+			</ol>
+		</section>
+	);
+}
+
+/**
+ * Work graph health for the Work home: a banner naming each kind of problem
+ * with links to the tasks involved, and a ranking of the tasks that block the
+ * most other work. Renders nothing while the graph is healthy.
+ */
+export function WorkGraphHealth() {
+	const client = useQueryClient();
+	const context = useOsOperationalContext();
+	const isAdmin = context.data?.authority
+		? canAccessAdminSection(context.data.authority)
+		: false;
+	const health = useQuery({
+		...workGraphHealthQueryOptions(),
+		...workRefreshOptions,
+	});
+	const blockers = useQuery({
+		...orgGraphHealthQueryOptions(),
+		...workRefreshOptions,
+	});
+	const steward = useMutation({
+		mutationFn: () =>
+			osApi.workItems.runWorkGraphSteward({
+				apply: true,
+				reason: "Run from the Work graph health banner",
+			}),
+		onSuccess: () =>
+			Promise.all([
+				client.invalidateQueries({ queryKey: osQueryKeys.workGraphHealth() }),
+				client.invalidateQueries({ queryKey: osQueryKeys.orgGraphHealth() }),
+			]),
+	});
+
+	const issues = health.data ? workGraphIssues(health.data) : [];
+	const topBlockers = blockers.data?.rootBlockers ?? [];
+	if (!issues.length && !topBlockers.length && !steward.data) return null;
+	const total = issues.reduce((sum, issue) => sum + issue.count, 0);
+
+	return (
+		<section aria-label="Work graph health" className="grid min-w-0 gap-3">
+			{issues.length > 0 && (
+				<>
+					<Banner
+						variant="alert"
+						icon={<Warning aria-hidden size={18} weight="fill" />}
+						title={`${total} ${total === 1 ? "problem" : "problems"} in your work`}
+						description={issues.map((issue) => issue.label).join(" · ")}
+						action={
+							isAdmin ? (
+								<BannerAction
+									loading={steward.isPending}
+									onClick={() => steward.mutate()}
+								>
+									Run steward
+								</BannerAction>
+							) : undefined
+						}
+					/>
+					<IssueList issues={issues} />
+				</>
+			)}
+			{steward.isError && (
+				<Text role="body" tone="error">
+					The steward could not run. Try again.
+				</Text>
+			)}
+			{steward.data && (
+				<Text role="caption" tone="secondary" aria-live="polite">
+					Steward finished: linked{" "}
+					{steward.data.actions.linkedDuplicateRelations} duplicates and flagged{" "}
+					{steward.data.actions.flaggedNaming +
+						steward.data.actions.flaggedExpiredAttempts}{" "}
+					tasks.
+				</Text>
+			)}
+			{topBlockers.length > 0 && <BlockerRanking blockers={topBlockers} />}
+		</section>
+	);
+}
