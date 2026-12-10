@@ -81,7 +81,9 @@ export function parseOptions(args: string[]) {
 	};
 }
 
-async function run(command: string[]): Promise<string> {
+async function run(
+	command: string[],
+): Promise<{ stdout: string; stderr: string }> {
 	const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe" });
 	const [stdout, stderr, code] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -92,43 +94,57 @@ async function run(command: string[]): Promise<string> {
 		throw new Error(
 			`${command[0]} exited ${code}: ${stderr.trim().slice(0, 500)}`,
 		);
-	return stdout;
+	return { stdout, stderr };
 }
 
-/**
- * One inventory page from `cf`. Accepts the raw API envelope (with a cursor)
- * or a bare result array; a bare array proves exhaustion only when it is short.
- */
+/** The Cloudflare CLI prints result_info on stderr when stdout is a bare array. */
 export function parseInventoryPage(
 	raw: string,
-	limit: number,
-): { objects: InventoryObject[]; cursor: string | null; exhausted: boolean } {
+	stderr: string,
+): { objects: InventoryObject[]; cursor: string | null } {
 	const parsed = JSON.parse(raw) as unknown;
 	const envelope =
 		parsed && typeof parsed === "object" && !Array.isArray(parsed)
 			? (parsed as {
 					result?: unknown;
-					result_info?: { cursor?: string | null };
+					result_info?: unknown;
 				})
 			: null;
 	const items = Array.isArray(parsed) ? parsed : envelope?.result;
 	if (!Array.isArray(items))
 		throw new Error("Unexpected Cloudflare object list output.");
+	const metadata = stderr.match(/^result_info: (.+)$/m)?.[1];
+	const resultInfo = (envelope?.result_info ??
+		(metadata ? JSON.parse(metadata) : null)) as {
+		count?: unknown;
+		cursor?: unknown;
+	} | null;
+	if (
+		!resultInfo ||
+		resultInfo.count !== items.length ||
+		(resultInfo.cursor != null && typeof resultInfo.cursor !== "string")
+	)
+		throw new Error(
+			"The object list did not confirm page count and pagination.",
+		);
 	const objects = items.map((item) => {
-		const row = item as { id?: unknown; hasStoredData?: unknown };
-		if (typeof row.id !== "string" || !OBJECT_ID.test(row.id))
-			throw new Error("Object list returned an unexpected id.");
-		return { id: row.id, hasStoredData: row.hasStoredData === true };
+		const row = item as { id?: unknown; hasStoredData?: unknown } | null;
+		if (
+			typeof row?.id !== "string" ||
+			!OBJECT_ID.test(row.id) ||
+			typeof row.hasStoredData !== "boolean"
+		)
+			throw new Error(
+				"Object list returned an invalid object or storage flag.",
+			);
+		return { id: row.id, hasStoredData: row.hasStoredData };
 	});
-	const cursor = envelope?.result_info?.cursor || null;
-	if (cursor) return { objects, cursor, exhausted: false };
-	if (envelope?.result_info || objects.length < limit)
-		return { objects, cursor: null, exhausted: true };
-	return { objects, cursor: null, exhausted: false };
+	return { objects, cursor: resultInfo.cursor || null };
 }
 
 async function listInventory(namespace: string) {
 	const objects: InventoryObject[] = [];
+	const seenCursors = new Set<string>();
 	let cursor: string | null = null;
 	let pages = 0;
 	for (;;) {
@@ -144,18 +160,15 @@ async function listInventory(namespace: string) {
 			String(INVENTORY_LIMIT),
 		];
 		if (cursor) command.push("--cursor", cursor);
-		const page = parseInventoryPage(await run(command), INVENTORY_LIMIT);
+		const { stdout, stderr } = await run(command);
+		const page = parseInventoryPage(stdout, stderr);
 		pages += 1;
 		objects.push(...page.objects);
-		if (page.cursor) {
-			cursor = page.cursor;
-			continue;
-		}
-		if (!page.exhausted)
-			throw new Error(
-				"The object list returned a full page without a cursor, so exhaustion cannot be shown.",
-			);
-		break;
+		if (!page.cursor) break;
+		if (seenCursors.has(page.cursor))
+			throw new Error("The object list repeated a pagination cursor.");
+		seenCursors.add(page.cursor);
+		cursor = page.cursor;
 	}
 	if (new Set(objects.map((o) => o.id)).size !== objects.length)
 		throw new Error("The object list repeated an id across pages.");
@@ -173,18 +186,17 @@ async function tedixCode(
 	options: { organization: string; workspace: string },
 	code: string,
 ): Promise<unknown> {
-	return unwrap(
-		await run([
-			"tedix",
-			"--organization",
-			options.organization,
-			"--workspace",
-			options.workspace,
-			"code",
-			code,
-			"--json",
-		]),
-	);
+	const { stdout } = await run([
+		"tedix",
+		"--organization",
+		options.organization,
+		"--workspace",
+		options.workspace,
+		"code",
+		code,
+		"--json",
+	]);
+	return unwrap(stdout);
 }
 
 async function findCallable(options: {
