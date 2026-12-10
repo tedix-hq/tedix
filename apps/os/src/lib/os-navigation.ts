@@ -301,6 +301,14 @@ export const OS_PAGES: readonly OsPage[] = [
 		settings: true,
 	},
 	{
+		id: "admin-policy-packs",
+		path: "/admin/policy-packs",
+		label: "Policy packs",
+		parentId: "admin",
+		palette: true,
+		settings: true,
+	},
+	{
 		id: "admin-api-keys",
 		path: "/admin/api-keys",
 		label: "API keys",

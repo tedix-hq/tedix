@@ -101,6 +101,8 @@ describe("Settings sidebar", () => {
 					"Organization status",
 					"Organization profile",
 					"Inspect workspaces",
+					"Runtime profiles",
+					"Policy packs",
 					"Website chat",
 					"Templates",
 				],

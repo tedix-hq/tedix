@@ -1748,6 +1748,12 @@ export const earnedDelegationActivitiesQueryOptions = () =>
 export const tediPermissionsQueryOptions = (tediId: string) =>
 	osQuery.earnedDelegation.listPermissions.queryOptions({ input: { tediId } });
 
+/** Policy packs visible to the organization, one row per pack's newest revision. */
+export const policyPacksQueryOptions = () =>
+	osQuery.controlPlane.listPolicyPacks.queryOptions({
+		input: { includeSystem: true },
+	});
+
 /** Every revision in the policy pack family of one pinned revision, newest first. */
 export const policyPackRevisionsQueryOptions = (policyPackId: string) =>
 	osQuery.controlPlane.listPolicyPackRevisions.queryOptions({

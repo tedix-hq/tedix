@@ -20,6 +20,7 @@ import {
 	PlugsConnected,
 	UserCircle,
 	Path,
+	ShieldCheck,
 } from "@phosphor-icons/react";
 import { canAccessAdminSection } from "@/components/admin-layout";
 import { Button } from "@/components/kumo/button";
@@ -123,6 +124,7 @@ export function settingsGroups({
 					pageItem("/admin/organization", Buildings),
 					pageItem("/admin/workspaces", Eye),
 					pageItem("/admin/runtime-profiles", Path),
+					pageItem("/admin/policy-packs", ShieldCheck),
 				),
 				surfaceItem("widget"),
 				surfaceItem("blueprints"),
