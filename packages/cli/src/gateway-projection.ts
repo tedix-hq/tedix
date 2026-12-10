@@ -18,13 +18,33 @@ export async function readGatewayProjection(
 ): Promise<unknown> {
 	const call = `await ${callable}(${JSON.stringify(input)})`;
 	const key = JSON.stringify(rowKey);
+	return runGatewayCode(
+		client,
+		rowFields
+			? `async () => { const r = ${call}; const keys = ${JSON.stringify(rowFields)}; return Array.isArray(r?.[${key}]) ? { ...r, [${key}]: r[${key}].map((row) => Object.fromEntries(keys.map((k) => [k, row?.[k]]))) } : r; }`
+			: `async () => ${call}`,
+	);
+}
+
+/** Call a fixed gateway tool without retrying a possible write. */
+export function callGatewayTool(
+	client: GatewayProjectionClient,
+	callable: string,
+	input: Record<string, unknown>,
+): Promise<unknown> {
+	return runGatewayCode(
+		client,
+		`async () => await ${callable}(${JSON.stringify(input)})`,
+	);
+}
+
+async function runGatewayCode(
+	client: GatewayProjectionClient,
+	source: string,
+): Promise<unknown> {
 	let raw: unknown;
 	try {
-		raw = await client.runCode(
-			rowFields
-				? `async () => { const r = ${call}; const keys = ${JSON.stringify(rowFields)}; return Array.isArray(r?.[${key}]) ? { ...r, [${key}]: r[${key}].map((row) => Object.fromEntries(keys.map((k) => [k, row?.[k]]))) } : r; }`
-				: `async () => ${call}`,
-		);
+		raw = await client.runCode(source);
 	} catch (error) {
 		const message = errorText(error);
 		const inner = innerToolError(message);

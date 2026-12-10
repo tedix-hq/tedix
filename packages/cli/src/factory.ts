@@ -1,6 +1,7 @@
 import { FLOW_EXIT_FAIL } from "./flow";
 import { cyan, dim, errorText, green, red, yellow } from "./format";
 import {
+	callGatewayTool,
 	readGatewayProjection,
 	rowsFrom,
 	type GatewayProjectionClient,
@@ -132,7 +133,7 @@ export function createFactoryInput(
 }
 
 async function createFactory(ctx: FactoryContext): Promise<number> {
-	const value = await readGatewayProjection(
+	const value = await callGatewayTool(
 		ctx.client,
 		"projects.create_factory",
 		createFactoryInput(ctx.factory),
@@ -376,7 +377,7 @@ async function reviseFactory(
 			revisionReasoning: `${verb === "pause" ? "Pause" : "Resume"} factory ${slug}.`,
 		};
 	}
-	const result = await readGatewayProjection(
+	const result = await callGatewayTool(
 		ctx.client,
 		verb === "archive" ? "projects.archive_factory" : "skills.improve_skills",
 		input,

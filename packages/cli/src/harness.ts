@@ -1,5 +1,8 @@
+import { PromoteHarnessVersionOutputSchema } from "@tedix/api-contract/contracts/harness";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { errorText } from "./format";
 import {
+	callGatewayTool,
 	readGatewayProjection,
 	type GatewayProjectionClient,
 } from "./gateway-projection";
@@ -14,7 +17,7 @@ export interface HarnessContext {
 
 export function harnessUsage(): string {
 	return [
-		"tedix harness — read a tedi's harness history",
+		"tedix harness — inspect and promote a tedi's harness versions",
 		"",
 		"  tedix harness traces <tedi> [--limit <1-200>] [--json]",
 		"        Trace bundles (one per run), newest first.",
@@ -25,6 +28,8 @@ export function harnessUsage(): string {
 		"        Harness versions with promotion status, newest first.",
 		"  tedix harness compare <tedi> <version> [--base <version>] [--json]",
 		"        Component changes of <version> against --base (default: the active version).",
+		"  tedix harness promote <tedi> <version> [--json]",
+		"        Request one eval-gated step for the harness version ID.",
 		"",
 		"<tedi> is the tedi's slug, as in its mounted tool namespace.",
 	].join("\n");
@@ -176,10 +181,11 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 			verb !== "traces" &&
 			verb !== "evals" &&
 			verb !== "versions" &&
-			verb !== "compare"
+			verb !== "compare" &&
+			verb !== "promote"
 		) {
 			throw new Error(
-				"Use tedix harness traces|evals|versions <tedi> or tedix harness compare <tedi> <version>",
+				"Use tedix harness traces|evals|versions <tedi> or tedix harness compare|promote <tedi> <version>",
 			);
 		}
 		if (!tedi || !SLUG.test(tedi)) {
@@ -210,6 +216,58 @@ export async function runHarnessCommand(ctx: HarnessContext): Promise<number> {
 		}
 		if (ctx.base !== undefined) {
 			throw new Error("--base only applies to tedix harness compare");
+		}
+		if (verb === "promote") {
+			if (!candidate || !SLUG.test(candidate) || ctx.positionals.length !== 3) {
+				throw new Error(
+					"Pass a version ID with tedix harness promote <tedi> <version>",
+				);
+			}
+			if (ctx.limit !== undefined) {
+				throw new Error("--limit does not apply to tedix harness promote");
+			}
+			// Compare binds the ID to this tedi. The promotion tool takes only the ID.
+			const comparison = (await readGatewayProjection(
+				ctx.client,
+				`${namespace}.compare_harness_versions`,
+				{
+					candidateHarnessVersionId: candidate,
+					_fields: ["candidate.promotionStatus"],
+				},
+			)) as HarnessComparison | null;
+			const from = comparison?.candidate?.promotionStatus;
+			if (!from)
+				throw new Error(`Harness version ${candidate} not found for ${tedi}`);
+			const value = await callGatewayTool(
+				ctx.client,
+				`${namespace}.promote_harness_version`,
+				{ harnessVersionId: candidate },
+			);
+			const parsed = PromoteHarnessVersionOutputSchema.safeParse(
+				isRecord(value) ? value.decision : undefined,
+			);
+			if (!parsed.success)
+				throw new Error("The gateway returned no promotion decision");
+			const decision = parsed.data;
+			if (!decision)
+				throw new Error(`Harness version ${candidate} not found for ${tedi}`);
+			const result = {
+				from: decision.applied ? from : decision.nextStatus,
+				to: decision.nextStatus,
+				applied: decision.applied,
+				reasons: decision.reasons,
+			};
+			console.log(
+				ctx.json
+					? JSON.stringify(result, null, 2)
+					: [
+							`From: ${result.from}`,
+							`To: ${result.to}`,
+							`Applied: ${result.applied ? "yes" : "no"}`,
+							...result.reasons.map((reason) => `Reason: ${reason}`),
+						].join("\n"),
+			);
+			return 0;
 		}
 		if (ctx.limit !== undefined && (ctx.limit < 1 || ctx.limit > 200)) {
 			throw new Error("--limit must be an integer from 1 to 200");

@@ -14,12 +14,12 @@ async function run(
 		const code = await runHarnessCommand({
 			json,
 			positionals,
-			limit: 5,
+			limit: positionals[0] === "promote" ? undefined : 5,
 			base,
 			client: {
 				runCode: async (source: string) => {
 					calls.push(source);
-					return reply;
+					return Array.isArray(reply) ? reply[calls.length - 1] : reply;
 				},
 			},
 		});
@@ -149,5 +149,93 @@ describe("tedix harness", () => {
 		const r = await run(bundles, ["traces"]);
 		expect(r.code).toBe(1);
 		expect(r.calls).toHaveLength(0);
+	});
+
+	const candidate = { candidate: { promotionStatus: "proposed" } };
+	const promoteArgs = ["promote", "test-tedi", "hv-2"];
+
+	it("checks the tedi and requests one promotion, then prints the decision", async () => {
+		const r = await run(
+			[
+				candidate,
+				{
+					decision: {
+						harnessVersionId: "hv-2",
+						nextStatus: "evaluated",
+						advanced: true,
+						applied: true,
+						reasons: ["Validation passed"],
+					},
+				},
+			],
+			promoteArgs,
+		);
+		expect(r.code).toBe(0);
+		expect(r.calls).toEqual([
+			'async () => await test_tedi.compare_harness_versions({"candidateHarnessVersionId":"hv-2","_fields":["candidate.promotionStatus"]})',
+			'async () => await test_tedi.promote_harness_version({"harnessVersionId":"hv-2"})',
+		]);
+		expect(r.out).toBe(
+			"From: proposed\nTo: evaluated\nApplied: yes\nReason: Validation passed",
+		);
+	});
+
+	it("reports an unmet eval gate as an unapplied decision in JSON", async () => {
+		const r = await run(
+			[
+				candidate,
+				{
+					decision: {
+						harnessVersionId: "hv-2",
+						nextStatus: "proposed",
+						advanced: false,
+						applied: false,
+						reasons: ["No eval results"],
+					},
+				},
+			],
+			promoteArgs,
+			true,
+		);
+		expect(r.code).toBe(0);
+		expect(JSON.parse(r.out)).toEqual({
+			from: "proposed",
+			to: "proposed",
+			applied: false,
+			reasons: ["No eval results"],
+		});
+	});
+
+	it("does not promote a version missing from the named tedi", async () => {
+		const r = await run(
+			{ code: "NOT_FOUND", status: 404, message: "Harness version not found" },
+			promoteArgs,
+		);
+		expect(r.code).toBe(1);
+		expect(r.calls).toHaveLength(1);
+		expect(r.err).toBe("Harness version not found");
+	});
+
+	it("reports a version that disappears before promotion", async () => {
+		const r = await run([candidate, { decision: null }], promoteArgs);
+		expect(r.code).toBe(1);
+		expect(r.err).toBe("Harness version hv-2 not found for test-tedi");
+	});
+
+	it("reports a denied write without claiming a promotion or retrying", async () => {
+		const r = await run(
+			[
+				candidate,
+				{
+					executionId: "exec-1",
+					result: { ok: false, error: "Missing scope mcp:tedis.write" },
+				},
+			],
+			promoteArgs,
+		);
+		expect(r.code).toBe(1);
+		expect(r.calls).toHaveLength(2);
+		expect(r.err).toBe("Missing scope mcp:tedis.write");
+		expect(r.out).toBe("");
 	});
 });
