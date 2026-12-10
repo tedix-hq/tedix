@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
-import { useMemo } from "react";
+import { createContext, useContext, useMemo } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import {
 	AlertDialog,
@@ -127,6 +127,14 @@ function FilterSelect({
 	);
 }
 
+/**
+ * Opens the Run now dialog prefilled with a past run's tedi and parameters.
+ * The skill detail layout provides it; without it rows show no action.
+ */
+export const RunAgainContext = createContext<
+	((run: SkillRunSummary) => void) | null
+>(null);
+
 export function SkillRunsPage({
 	search,
 	updateSearch,
@@ -137,6 +145,7 @@ export function SkillRunsPage({
 	const { skillId } = useParams({ from: "/_session/_tenant/skills/$skillId" });
 	const page = search.page ?? 1;
 	const canCancel = useCanManageTedis();
+	const runAgain = useContext(RunAgainContext);
 	// The range start is fixed while the filters stand, so polling a running
 	// run re-reads one list instead of a new one every minute.
 	const filter = useMemo(
@@ -251,6 +260,7 @@ export function SkillRunsPage({
 					}
 					page={page}
 					canCancel={canCancel}
+					onRunAgain={canCancel ? (runAgain ?? undefined) : undefined}
 				/>
 				{page > 1 || rows.length >= SKILL_RUN_PAGE_SIZE ? (
 					<nav
@@ -338,6 +348,7 @@ export function SkillRunTable({
 	statusOnly = filtered,
 	page = 1,
 	canCancel = false,
+	onRunAgain,
 }: {
 	runs: readonly SkillRunSummary[];
 	filtered?: boolean;
@@ -346,6 +357,8 @@ export function SkillRunTable({
 	page?: number;
 	/** Offer "Stop run" on a stuck run. */
 	canCancel?: boolean;
+	/** Offer "Run again" on each run. */
+	onRunAgain?: (run: SkillRunSummary) => void;
 }) {
 	useOsFormattingPreferences();
 	if (runs.length === 0)
@@ -447,6 +460,17 @@ export function SkillRunTable({
 								{stuck && canCancel ? (
 									<div className="mt-1">
 										<CancelStuckRun runId={run.id} />
+									</div>
+								) : null}
+								{onRunAgain ? (
+									<div className="mt-1">
+										<Button
+											variant="secondary"
+											size="sm"
+											onClick={() => onRunAgain(run)}
+										>
+											Run again
+										</Button>
 									</div>
 								) : null}
 							</TableCell>

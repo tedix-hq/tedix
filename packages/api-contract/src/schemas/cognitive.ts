@@ -503,6 +503,13 @@ export const SkillRunSummarySchema = z.object({
 	status: SkillRunStatusSchema,
 	skillSlug: z.string().nullable().optional(),
 	skillRevision: z.number().nullable().optional(),
+	params: z
+		.record(z.string(), JsonValueSchema)
+		.nullable()
+		.optional()
+		.describe(
+			"The parameters the run started with; null when none were stored",
+		),
 	startedAt: z.string().nullable().optional(),
 	completedAt: z.string().nullable().optional(),
 	pausedAt: z.string().nullable().optional(),

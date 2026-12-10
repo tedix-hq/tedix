@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
+import { act, useContext, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -39,6 +39,7 @@ vi.mock("@/lib/api", () => {
 	return { osApi: client([]) };
 });
 const canManage = vi.hoisted(() => ({ value: true }));
+const outlet = vi.hoisted(() => ({ node: null as ReactNode }));
 vi.mock("@/lib/tedi-permissions", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/tedi-permissions")>()),
 	useCanManageTedis: () => canManage.value,
@@ -58,7 +59,7 @@ vi.mock("@tanstack/react-router", () => ({
 			{children}
 		</a>
 	),
-	Outlet: () => null,
+	Outlet: () => outlet.node,
 	useNavigate: () => () => {},
 	useParams: () => ({ skillId: "skill-1", runId: "run-1" }),
 	useRouterState: ({
@@ -69,7 +70,8 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const { SkillDetailLayout } = await import("./skill-detail-layout");
-const { SkillRunsPage } = await import("./skill-runs-page");
+const { SkillRunsPage, SkillRunTable, RunAgainContext } =
+	await import("./skill-runs-page");
 const { SkillSchedulePage } = await import("./skill-schedule-page");
 const { SkillVersionsPage } = await import("./skill-versions-page");
 const { RunDetailPage } = await import("./run-detail");
@@ -512,6 +514,62 @@ describe("native skill ownership", () => {
 			confirmDestructive: true,
 		});
 		expect(invalidated).toContainEqual(q.osQueryKeys.skills());
+	});
+
+	it("opens Run now prefilled with a past run's tedi and parameters", async () => {
+		function Rows() {
+			const again = useContext(RunAgainContext);
+			return (
+				<SkillRunTable
+					onRunAgain={again ?? undefined}
+					runs={[
+						{
+							id: "run-9",
+							organizationId: "org-1",
+							skillId: "skill-1",
+							tediId: "tedi-1",
+							workflowInstanceId: "wf-9",
+							runtimeEnvironment: "development",
+							lastReconciledAt: null,
+							executionEpoch: 0,
+							status: "completed",
+							hasResult: true,
+							hasError: false,
+							params: { account: "acme", limit: 5 },
+						},
+					]}
+				/>
+			);
+		}
+		outlet.node = <Rows />;
+		const { host } = await mount(<SkillDetailLayout />, (client) => {
+			client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, {
+				entry: { ...skill.entry, tediId: "tedi-1" },
+			});
+			client.setQueryData(q.tediRosterQueryOptions(100).queryKey, {
+				data: [{ id: "tedi-1", name: "CTO" }],
+			} as never);
+		});
+		const again = [...host.querySelectorAll<HTMLElement>("button")].find(
+			(button) => button.textContent?.trim() === "Run again",
+		)!;
+		await act(async () => again.click());
+		const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+		expect(dialog.querySelector("textarea")!.value).toContain(
+			'"account": "acme"',
+		);
+		await act(async () => {
+			dialog.querySelector("form")!.requestSubmit();
+			for (let tick = 0; tick < 5; tick += 1)
+				await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(
+			calls.find((call) => call.path === "skills.runWorkflow")?.input,
+		).toMatchObject({
+			tediId: "tedi-1",
+			params: { account: "acme", limit: 5 },
+		});
+		outlet.node = null;
 	});
 
 	it("moves a skill without editing its runtime identity", async () => {

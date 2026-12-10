@@ -309,17 +309,13 @@ export function validateConnectionRecoveryReceipt(
 }
 
 function compactSkillRun(run: SkillRunSummaryRow) {
-	// SkillRunSummaryRow carries params/capabilityManifest for internal
-	// consumers (reliability expected-outcome policy) — they are NOT part of
-	// the SkillRunSummary wire contract. This router skips oRPC output
+	// SkillRunSummaryRow carries capabilityManifest for internal consumers
+	// (reliability expected-outcome policy) — it is NOT part of the
+	// SkillRunSummary wire contract (params is, for "Run again"). This router skips oRPC output
 	// validation, and the MCP edge validates structuredContent strictly
 	// (additionalProperties: false), so leaking extra keys fails every
 	// aggregate run_workflow_history call outright. Destructure them out.
-	const {
-		params: _params,
-		capabilityManifest: _capabilityManifest,
-		...summary
-	} = run;
+	const { capabilityManifest: _capabilityManifest, ...summary } = run;
 	return {
 		...summary,
 		hasResult: Boolean(run.hasResult),

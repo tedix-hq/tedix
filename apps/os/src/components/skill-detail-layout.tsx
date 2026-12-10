@@ -65,6 +65,8 @@ import {
 } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
+import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
+import { RunAgainContext } from "@/components/skill-runs-page";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
@@ -196,6 +198,16 @@ export function SkillDetailLayout() {
 	// Turning on leads only once the newest run of this version completed.
 	const turnOnLeads =
 		!canTest || (draft != null && draft.kind !== "unknown" && !draft.testFirst);
+	const runAgain = (run: SkillRunSummary) => {
+		// Not reset(): the form re-applies its own defaults on every render.
+		runForm.setFieldValue("tediId", run.tediId);
+		runForm.setFieldValue(
+			"paramsText",
+			JSON.stringify(run.params ?? {}, null, 2),
+		);
+		setTestRun(false);
+		setDialogOpen(true);
+	};
 	const openTest = () => {
 		setTestRun(true);
 		setDialogOpen(true);
@@ -488,7 +500,9 @@ export function SkillDetailLayout() {
 					}))}
 				/>
 			</div>
-			<Outlet />
+			<RunAgainContext.Provider value={executable && canRun ? runAgain : null}>
+				<Outlet />
+			</RunAgainContext.Provider>
 
 			{duplicateOpen ? (
 				<SkillDuplicateDialog
