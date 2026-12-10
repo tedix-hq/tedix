@@ -17,6 +17,8 @@ import type {
  */
 
 import type { ApprovalMode } from "@tedix/api-contract/schemas/workspace-agent-access";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+import type { OutputDetail } from "./data-port";
 
 export type AuthorKind = "person" | "tedi";
 
@@ -496,6 +498,16 @@ export type BrowserViewFrame = {
 export type WireControlFrame =
 	| BrowserViewFrame
 	| {
+			type: "staged.output";
+			approvalId: string;
+			requestId?: string;
+			preview: {
+				output: OutputDetail;
+				baseRevision: number | null;
+				baseContent: OsOutputContent | null;
+			} | null;
+	  }
+	| {
 			type: "hello";
 			cursor: number;
 			serverTime: string;
@@ -655,6 +667,7 @@ export type ClientFrame =
 			limit?: number;
 	  }
 	| { type: "set_approval_mode"; mode: ApprovalMode }
+	| { type: "read_staged"; approvalId: string; requestId?: string }
 	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
 

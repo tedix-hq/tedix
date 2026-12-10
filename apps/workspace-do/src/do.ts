@@ -443,6 +443,7 @@ const FRAME_TYPES = new Set([
 	"archive_conversation",
 	"delete_conversation",
 	"read_ledger",
+	"read_staged",
 	"set_approval_mode",
 	"remove_command_rule",
 	"ping",
@@ -5825,6 +5826,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			const write =
 				frame?.type !== "subscribe" &&
 				frame?.type !== "read_ledger" &&
+				frame?.type !== "read_staged" &&
 				frame?.type !== "ping";
 			const accessStartedAt = Date.now();
 			const access = await workspaceSessionAccess(this.env, attachment, write);
@@ -6017,6 +6019,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						return;
 					case "delete_conversation":
 						this.deleteConversation(scope, frame.conversationId);
+						return;
+					case "read_staged":
+						await this.#readStagedOutput(ws, attachment, frame);
 						return;
 					case "read_ledger": {
 						this.bindScope(scope);
@@ -6977,6 +6982,88 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			this.#store.delete(`output-history-before:${outputId}`);
 			if (revision) this.#store.put(throughKey, revision.revision);
 			return true;
+		});
+	}
+
+	async #readStagedOutput(
+		ws: WebSocket,
+		session: WorkspaceSession & { conversationId: string | null },
+		frame: Extract<ClientFrame, { type: "read_staged" }>,
+	) {
+		if (typeof frame.approvalId !== "string") return;
+		const { scope, conversationId, actorId } = session;
+		this.bindScope(scope);
+		let preview: Extract<
+			WireControlFrame,
+			{ type: "staged.output" }
+		>["preview"] = null;
+		const pending = () => {
+			const row = this.#staged.get(frame.approvalId);
+			return row?.kind === "output" &&
+				row.conversation_id === conversationId &&
+				row.status === "pending" &&
+				row.expires_at > new Date().toISOString()
+				? row
+				: null;
+		};
+		const staged =
+			conversationId && this.#browserSocketSession(ws, actorId, conversationId)
+				? pending()
+				: null;
+		if (staged && conversationId) {
+			// The approval actor can be the guest tedi. The turn names its sender.
+			const [approval] = this.#store.exec<ApprovalRow>(
+				"SELECT * FROM approvals WHERE approval_id = ? AND conversation_id = ?",
+				frame.approvalId,
+				conversationId,
+			);
+			const turn = approval && this.#turn(approval.turn_id);
+			if (turn?.actor_kind === "user" && turn.actor_id === actorId) {
+				try {
+					const baseContent =
+						staged.base_revision === null
+							? null
+							: await this.#tenantDataPort(scope, "user").readStagedOutputBase(
+									staged.target_id,
+									staged.base_revision,
+								);
+					const role = await readWorkspaceRuntimeRole(
+						coreQueryDb(this.env),
+						scope,
+						session,
+					);
+					if (
+						(staged.creates
+							? staged.base_revision === null
+							: baseContent !== null) &&
+						operationAllowed(role, "outputs.read") &&
+						this.#browserSocketSession(ws, actorId, conversationId) &&
+						pending()?.edits === staged.edits
+					) {
+						const { output } = JSON.parse(staged.state) as StagedOutputState;
+						if (output.content && output.kind !== "video")
+							preview = {
+								output,
+								baseRevision: staged.base_revision,
+								baseContent,
+							};
+					}
+				} catch (error) {
+					workspaceLog.warn("Staged output preview unavailable", {
+						event: "workspace.staged_preview_failed",
+						error,
+						...this.#diagnostics(),
+					});
+				}
+			}
+		}
+		this.#control(ws, {
+			type: "staged.output",
+			approvalId: frame.approvalId,
+			...(typeof frame.requestId === "string"
+				? { requestId: frame.requestId }
+				: {}),
+			preview,
 		});
 	}
 

@@ -24,9 +24,11 @@ import { SlidePresenter } from "@/components/slide-presenter";
 export function DeckReadView({
 	content,
 	onEdit,
+	changedSlides,
 }: {
 	content: Extract<OsOutputContent, { kind: "presentation" }>;
 	onEdit?: () => void;
+	changedSlides?: ReadonlySet<string>;
 }) {
 	const deck = content.deck;
 	const [activeSlideId, setActiveSlideId] = useState(deck.activeSlideId);
@@ -95,8 +97,11 @@ export function DeckReadView({
 					<li key={candidate.id}>
 						<Button
 							aria-current={candidate.id === slide.id || undefined}
-							aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}`}
+							aria-label={`Slide ${candidateIndex + 1}: ${candidate.name}${changedSlides?.has(candidate.id) ? " (changed)" : ""}`}
 							className="deck-read-thumb w-full flex-col items-stretch gap-1 p-1 text-left"
+							data-staged-change={
+								changedSlides?.has(candidate.id) ? "" : undefined
+							}
 							multiline
 							onClick={() => setActiveSlideId(candidate.id)}
 							size="sm"
@@ -122,7 +127,12 @@ export function DeckReadView({
 				{/* The stage hugs the slide: its width is bounded by the column and
 				    by the viewport height, and its height follows from 16:9. No
 				    fixed-height stage, so there is no letterbox around the slide. */}
-				<div ref={stageRef} className="deck-read-stage" {...swipe}>
+				<div
+					ref={stageRef}
+					className="deck-read-stage"
+					data-staged-change={changedSlides?.has(slide.id) ? "" : undefined}
+					{...swipe}
+				>
 					<ReadOnlySlide
 						slide={slide}
 						className="deck-read-canvas relative overflow-hidden rounded-md"

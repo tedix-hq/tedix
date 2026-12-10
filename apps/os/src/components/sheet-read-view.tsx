@@ -34,6 +34,8 @@ const FILTER_FROM_ROWS = 8;
  */
 const READ_VIEW_ROWS = 2_000;
 const READ_VIEW_COLUMNS = 128;
+const PREVIEW_ROWS = 100;
+const PREVIEW_COLUMNS = 32;
 
 type WorkbookContext = Parameters<typeof formatWorkbookValue>[1];
 
@@ -103,41 +105,66 @@ function isEmptySheet(sheet: OsWorkbookSheet) {
  */
 export function WorkbookView({
 	content,
+	changedCells,
 }: {
 	content: Extract<OsOutputContent, { kind: "sheet" }>;
+	changedCells?: ReadonlyMap<string, ReadonlySet<string>>;
 }) {
 	// Evaluate formulas once per content, not on every tab click.
 	const workbook = useMemo(() => evaluateWorkbook(content.workbook), [content]);
 	const [activeSheetId, setActiveSheetId] = useState(workbook.activeSheetId);
 	const [sort, setSort] = useState<ViewSort | null>(null);
 	const [query, setQuery] = useState("");
-	const sheet =
+	const [rowPage, setRowPage] = useState(0);
+	const [columnPage, setColumnPage] = useState(0);
+	const activeSheet =
 		workbook.sheets.find((candidate) => candidate.id === activeSheetId) ??
 		activeWorkbookSheet(workbook);
+	const sheet =
+		changedCells && (rowPage || columnPage)
+			? {
+					...activeSheet,
+					frozenRows: rowPage ? 0 : activeSheet.frozenRows,
+					frozenColumns: columnPage ? 0 : activeSheet.frozenColumns,
+				}
+			: activeSheet;
+	const marks = changedCells?.get(sheet.id);
 	const context: WorkbookContext = workbook;
 	const display = (row: number, column: number) =>
 		formatWorkbookValue(sheet.rows[row]?.[column] ?? null, context);
-	const order = viewRowOrder(sheet, { sort, query, display });
-	const drawnOrder =
-		order.length > READ_VIEW_ROWS ? order.slice(0, READ_VIEW_ROWS) : order;
-	const drawnColumns =
-		sheet.columns.length > READ_VIEW_COLUMNS
-			? sheet.columns.slice(0, READ_VIEW_COLUMNS)
-			: sheet.columns;
+	const order = viewRowOrder(activeSheet, { sort, query, display });
+	const rowLimit = changedCells ? PREVIEW_ROWS : READ_VIEW_ROWS;
+	const columnLimit = changedCells ? PREVIEW_COLUMNS : READ_VIEW_COLUMNS;
+	const rowStart = Math.min(
+		rowPage * rowLimit,
+		Math.max(0, Math.ceil(order.length / rowLimit) - 1) * rowLimit,
+	);
+	const columnStart = Math.min(
+		columnPage * columnLimit,
+		Math.max(0, Math.ceil(sheet.columns.length / columnLimit) - 1) *
+			columnLimit,
+	);
+	const drawnOrder = order.slice(rowStart, rowStart + rowLimit);
+	const drawnColumns = sheet.columns.slice(
+		columnStart,
+		columnStart + columnLimit,
+	);
 	const clipped =
 		drawnOrder.length < order.length ||
 		drawnColumns.length < sheet.columns.length;
-	const empty = isEmptySheet(sheet);
+	const empty = !marks?.size && isEmptySheet(sheet);
 	const filterable = sheet.rows.length > FILTER_FROM_ROWS;
 	const filtered = query.trim() !== "";
 	const bodyRows =
-		sheet.rows.length - Math.min(sheet.frozenRows, sheet.rows.length);
+		sheet.rows.length - Math.min(activeSheet.frozenRows, sheet.rows.length);
 	const shownRows = order.length - (sheet.rows.length - bodyRows);
 
 	const openSheet = (id: string) => {
 		setActiveSheetId(id);
 		setSort(null);
 		setQuery("");
+		setRowPage(0);
+		setColumnPage(0);
 	};
 	const cycleSort = (column: number) =>
 		setSort((current) =>
@@ -158,7 +185,10 @@ export function WorkbookView({
 								aria-label="Filter rows"
 								placeholder="Filter rows"
 								value={query}
-								onChange={(event) => setQuery(event.target.value)}
+								onChange={(event) => {
+									setQuery(event.target.value);
+									setRowPage(0);
+								}}
 								containerClassName="sheet-read-filter"
 							/>
 						</div>
@@ -194,7 +224,8 @@ export function WorkbookView({
 										>
 											<span className="sr-only">Row</span>
 										</th>
-										{drawnColumns.map((column, columnIndex) => {
+										{drawnColumns.map((column, index) => {
+											const columnIndex = columnStart + index;
 											const sorted =
 												sort?.column === columnIndex
 													? sort.direction
@@ -265,12 +296,17 @@ export function WorkbookView({
 												>
 													{rowIndex + 1}
 												</th>
-												{drawnColumns.map((column, columnIndex) => {
+												{drawnColumns.map((column, index) => {
+													const columnIndex = columnStart + index;
 													const cell = row[columnIndex] ?? null;
+													const changed = marks?.has(
+														`${rowIndex}:${columnIndex}`,
+													);
 													return (
 														<td
 															key={column.id}
 															className="sheet-cell"
+															data-staged-change={changed ? "" : undefined}
 															data-kind={sheetCellKind(cell)}
 															data-wrap={cell?.format?.wrap ? "" : undefined}
 															data-frozen-row={
@@ -288,6 +324,9 @@ export function WorkbookView({
 																...sheetCellPaint(cell),
 															}}
 														>
+															{changed ? (
+																<span className="sr-only">Changed cell: </span>
+															) : null}
 															{formatWorkbookValue(cell, context)}
 														</td>
 													);
@@ -330,11 +369,55 @@ export function WorkbookView({
 								: filtered
 									? `${shownRows} of ${bodyRows} rows`
 									: `${sheet.rows.length} ${sheet.rows.length === 1 ? "row" : "rows"} · ${sheet.columns.length} ${sheet.columns.length === 1 ? "column" : "columns"}`}
-							{clipped
+							{clipped && !changedCells
 								? ` · showing the first ${drawnOrder.length} rows and ${drawnColumns.length} columns; filter to find the rest`
 								: ""}
 						</span>
 					</div>
+					{changedCells && !empty && clipped ? (
+						<div className="flex flex-wrap gap-2 p-2">
+							{order.length > rowLimit ? (
+								<>
+									<Button
+										size="xs"
+										variant="outline"
+										disabled={rowStart === 0}
+										onClick={() => setRowPage(rowStart / rowLimit - 1)}
+									>
+										Previous rows
+									</Button>
+									<Button
+										size="xs"
+										variant="outline"
+										disabled={rowStart + rowLimit >= order.length}
+										onClick={() => setRowPage(rowStart / rowLimit + 1)}
+									>
+										Next rows
+									</Button>
+								</>
+							) : null}
+							{sheet.columns.length > columnLimit ? (
+								<>
+									<Button
+										size="xs"
+										variant="outline"
+										disabled={columnStart === 0}
+										onClick={() => setColumnPage(columnStart / columnLimit - 1)}
+									>
+										Previous columns
+									</Button>
+									<Button
+										size="xs"
+										variant="outline"
+										disabled={columnStart + columnLimit >= sheet.columns.length}
+										onClick={() => setColumnPage(columnStart / columnLimit + 1)}
+									>
+										Next columns
+									</Button>
+								</>
+							) : null}
+						</div>
+					) : null}
 				</div>
 			</div>
 		</div>

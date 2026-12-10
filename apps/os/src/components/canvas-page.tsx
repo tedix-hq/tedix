@@ -1036,6 +1036,14 @@ export function CanvasPage({
 	const [activeConversationId, setActiveConversationId] = useState<
 		string | null
 	>(requestedConversation ?? null);
+	const [stagedPreviewTarget, setStagedPreviewTarget] =
+		useState<HTMLDivElement | null>(null);
+	const [closeStagedPreview, setCloseStagedPreview] = useState<
+		(() => void) | null
+	>(null);
+	const onStagedPreviewChange = useCallback((close: (() => void) | null) => {
+		setCloseStagedPreview(() => close);
+	}, []);
 	const widgetFollowUpRef = useRef<((content: string) => void) | null>(null);
 	const registerWidgetFollowUp = useCallback(
 		(send: (content: string) => void) => {
@@ -2049,6 +2057,7 @@ export function CanvasPage({
 	};
 
 	const selectGadget = async (gadgetId: string) => {
+		closeStagedPreview?.();
 		if (workspaceId === null) return;
 		const request = ++selectionRequestRef.current;
 		openCanvasDoc({ type: "gadget", id: gadgetId });
@@ -2081,6 +2090,7 @@ export function CanvasPage({
 	};
 
 	const selectOutput = (outputId: string) => {
+		closeStagedPreview?.();
 		const gadgetId = outputEditors.get(outputId);
 		if (gadgetId) {
 			void selectGadget(gadgetId);
@@ -2208,6 +2218,7 @@ export function CanvasPage({
 	};
 	/** A pane choice from the phone switcher or the Files rail. */
 	const showPane = (pane: CanvasMobilePane) => {
+		closeStagedPreview?.();
 		setTransitionEnabled(true);
 		if (pane !== "chat" && pane !== "files") openStagePane();
 		// A wide screen always shows the Files rail; asking for it unfolds it.
@@ -2303,13 +2314,14 @@ export function CanvasPage({
 	 * the panel has to deliver keeps it open.
 	 */
 	const stageOpen =
-		!simpleMode &&
-		canvasView !== null &&
-		(narrow ||
-			stagePaneOpen ||
-			focusMode ||
-			workspaceMissing ||
-			unresolvedWorkpiece !== null);
+		closeStagedPreview !== null ||
+		(!simpleMode &&
+			canvasView !== null &&
+			(narrow ||
+				stagePaneOpen ||
+				focusMode ||
+				workspaceMissing ||
+				unresolvedWorkpiece !== null));
 	// Unread chat and files for this workspace. It is re-read when this tab or
 	// another person's tab reports chat activity, and when a file is saved.
 	const peerChatAt = workspaceParticipants.reduce(
@@ -2317,8 +2329,11 @@ export function CanvasPage({
 			Math.max(latest, participant.location?.chatAt ?? 0),
 		0,
 	);
-	const chatCollapsedActive = chatCollapsed && stageOpen;
-	const chatHidden = narrow ? mobilePane !== "chat" : chatCollapsedActive;
+	const chatCollapsedActive = chatCollapsed && stageOpen && !closeStagedPreview;
+	const visibleMobilePane = closeStagedPreview ? "workpiece" : mobilePane;
+	const chatHidden = narrow
+		? visibleMobilePane !== "chat"
+		: chatCollapsedActive;
 	const viewportWidth = useSyncExternalStore(
 		subscribeCanvasWidth,
 		() => window.innerWidth,
@@ -2412,6 +2427,10 @@ export function CanvasPage({
 	 * opening the panel again shows that item. A phone goes back to its list.
 	 */
 	const closeStage = () => {
+		if (closeStagedPreview) {
+			closeStagedPreview();
+			return;
+		}
 		if (narrow) {
 			showPane("files");
 			return;
@@ -2569,6 +2588,7 @@ export function CanvasPage({
 		else removeCanvasDocs(new Set(keys));
 	};
 	const selectCanvasTab = (doc: CanvasWorkpieceSelection) => {
+		closeStagedPreview?.();
 		selectionRequestRef.current += 1;
 		openCanvasDoc(doc);
 	};
@@ -2898,10 +2918,10 @@ export function CanvasPage({
 				className="canvas-surface"
 				data-canvas-focus={focusMode || undefined}
 				data-chat-collapsed={chatCollapsedActive || undefined}
-				data-mobile-pane={mobilePane}
+				data-mobile-pane={visibleMobilePane}
 				data-resource-rail-open={resourceRailOpen}
 				data-resizing-panel={resizingPanel || undefined}
-				data-simple-mode={simpleMode}
+				data-simple-mode={simpleMode && !closeStagedPreview}
 				data-file-editor={opensInEditor || openingOutputId ? "" : undefined}
 				data-stage-open={stageOpen}
 				data-canvas-transition={transitionEnabled && !resizingPanel}
@@ -3129,6 +3149,8 @@ export function CanvasPage({
 								<WorkspaceChat
 									autoFocusComposer={simpleMode}
 									onBrowseResources={showCanvasResources}
+									stagedPreviewTarget={stagedPreviewTarget}
+									onStagedPreviewChange={onStagedPreviewChange}
 									conversationId={activeConversationId}
 									listOpen={conversationListOpen}
 									onConversationCreated={(conversationId) => {
@@ -3173,6 +3195,7 @@ export function CanvasPage({
 						aria-hidden={!stageOpen || undefined}
 						className="canvas-stage"
 						data-simple-mode={simpleMode}
+						data-staged-preview={closeStagedPreview ? "" : undefined}
 						inert={!stageOpen}
 						style={
 							{
@@ -3180,6 +3203,11 @@ export function CanvasPage({
 							} as CSSProperties
 						}
 					>
+						<div
+							className="canvas-staged-preview min-h-0 flex-1"
+							hidden={!closeStagedPreview}
+							ref={setStagedPreviewTarget}
+						/>
 						<ChatOutputLinkContext.Provider value={stageOutputLinks}>
 							{canvasView !== null ? (
 								<div
@@ -3573,7 +3601,7 @@ export function CanvasPage({
 							tab === "chat" ? "chat" : selectedDoc ? "workpiece" : "files",
 						)
 					}
-					tab={canvasPhoneTab(mobilePane)}
+					tab={canvasPhoneTab(visibleMobilePane)}
 					unreadChat={unread?.chat}
 					unreadFiles={unread?.files}
 				/>

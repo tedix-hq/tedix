@@ -10,6 +10,11 @@
 	flex-direction: column;
 }
 
+.workspace-chat:has(> .workspace-chat-preview-overlay)
+	> :not(.workspace-chat-preview-overlay) {
+	visibility: hidden;
+}
+
 .workspace-chat-header {
 	display: flex;
 	height: 48px;

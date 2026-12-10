@@ -11384,6 +11384,75 @@ describe("managing conversations", () => {
 		};
 	}
 
+	test("a staged output preview is private to the sender's subscribed conversation and requires output access", async () => {
+		const { ws, privateScope, say } = await fixture();
+		const differentConversation = await say("Another conversation");
+		await ws.scriptModel(privateScope, [
+			{
+				code: `export default async env => {
+					const doc = await env.documents.read({outputId: "out-doc"});
+					await env.documents.edit({outputId: doc.id, expectedRevision: doc.revision,
+						ops: [{op: "insert", index: 0, block: {type: "paragraph", text: "Staged preview text"}}]});
+				}`,
+			},
+			{ text: "The edit is ready for review." },
+		]);
+		const { turnId, conversationId } = await ws.sendTurn(privateScope, {
+			actorId: "u1",
+			actorKind: "user",
+			text: "Stage a document edit",
+		});
+		await ws.awaitTurn(privateScope, turnId, 20_000);
+		const request = (
+			await ws.readEvents(privateScope, { conversationId })
+		).find((event) => event.type === "approval.requested");
+		if (request?.type !== "approval.requested")
+			throw new Error("No staged approval");
+		const { approvalId } = request;
+		const own = await chat(ws, privateScope, conversationId, "u1");
+		const other = await chat(ws, privateScope, differentConversation, "u1");
+		const otherViewer = await chat(ws, privateScope, conversationId);
+		try {
+			const read = { type: "read_staged", approvalId };
+			const response = { type: "staged.output", approvalId };
+			own.send(read);
+			await own.got({
+				...response,
+				preview: expect.objectContaining({
+					baseRevision: 1,
+					baseContent: expect.objectContaining({ kind: "document" }),
+					output: expect.objectContaining({
+						id: "out-doc",
+						content: expect.objectContaining({
+							blocks: expect.arrayContaining([
+								{ type: "paragraph", text: "Staged preview text" },
+								{ type: "heading", level: 1, text: "Priorities" },
+							]),
+						}),
+					}),
+				}),
+			});
+			other.send(read);
+			otherViewer.send(read);
+			await other.got({ ...response, preview: null });
+			await otherViewer.got({ ...response, preview: null });
+			expect(
+				other.frames.filter((frame) => frame.type === response.type),
+			).toEqual([{ ...response, preview: null }]);
+			expect(
+				otherViewer.frames.filter((frame) => frame.type === response.type),
+			).toEqual([{ ...response, preview: null }]);
+
+			await ws.outputQuery(privateScope, { op: "delete", outputId: "out-doc" });
+			own.send({ ...read, requestId: "after-delete" });
+			await own.got({ ...response, preview: null, requestId: "after-delete" });
+		} finally {
+			own.close();
+			other.close();
+			otherViewer.close();
+		}
+	});
+
 	test("plain chat messages keep the selected tedi across a reconnect until the person switches", async () => {
 		const { ws, privateScope } = await fixture();
 		await testEnv.DB.prepare(

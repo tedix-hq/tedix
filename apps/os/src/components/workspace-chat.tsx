@@ -57,6 +57,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { parseSkillReferences } from "@tedix/api-contract/utils/skill-reference";
 import { observeScrollResize } from "@tedix/chat-transport/composer-semantics";
@@ -261,6 +262,10 @@ import { VIEW_ONLY_CHAT_REASON } from "@/lib/workspace-view-only";
 const WidgetFrame = lazy(async () => ({
 	default: (await import("@/components/widget-frame")).WidgetFrame,
 }));
+const StagedPreview = lazy(async () => ({
+	default: (await import("@/components/workspace-chat-staged-preview"))
+		.WorkspaceChatStagedPreview,
+}));
 
 export type WorkspaceChatProps = {
 	workspaceId: string;
@@ -275,6 +280,8 @@ export type WorkspaceChatProps = {
 	/** Lets an adjacent control enqueue a message through this chat. */
 	onSendMessageReady?: (send: (content: string) => void) => void;
 	onBrowseResources?: () => void;
+	stagedPreviewTarget?: HTMLElement | null;
+	onStagedPreviewChange?: (close: (() => void) | null) => void;
 	autoFocusComposer?: boolean;
 	/** Unread chat rows per conversation id, for the badges in the list. */
 	unreadByConversation?: ReadonlyMap<string, number>;
@@ -354,6 +361,8 @@ export function WorkspaceChat({
 	onConversationCreated,
 	onSendMessageReady,
 	onBrowseResources,
+	stagedPreviewTarget,
+	onStagedPreviewChange,
 	autoFocusComposer = false,
 	unreadByConversation,
 	chatNotifications,
@@ -387,6 +396,55 @@ export function WorkspaceChat({
 		onOutputChanged,
 	);
 	const { state, connection, catchingUp } = snapshot;
+	const [previewSelection, setPreviewSelection] = useState<{
+		workspaceId: string;
+		conversationId: string | null;
+		approvalId: string;
+	} | null>(null);
+	const previewTrigger = useRef<HTMLElement | null>(null);
+	const closePreview = useCallback(() => {
+		setPreviewSelection(null);
+		const trigger = previewTrigger.current;
+		previewTrigger.current = null;
+		if (trigger)
+			requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+	}, []);
+	const previewApproval =
+		!viewOnly &&
+		!listOpen &&
+		previewSelection?.workspaceId === workspaceId &&
+		previewSelection.conversationId === state.conversationId
+			? state.turns
+					.flatMap((turn) => turn.approvals)
+					.find(
+						(approval) =>
+							approval.approvalId === previewSelection.approvalId &&
+							approval.decision === null,
+					)
+			: undefined;
+	const previewOpen = Boolean(previewApproval && client);
+	useLayoutEffect(() => {
+		if (!previewOpen || !stagedPreviewTarget) return;
+		onStagedPreviewChange?.(closePreview);
+		return () => onStagedPreviewChange?.(null);
+	}, [closePreview, onStagedPreviewChange, previewOpen, stagedPreviewTarget]);
+	useEffect(() => {
+		if (!previewOpen) closePreview();
+	}, [closePreview, previewOpen]);
+	const stagedPreview =
+		previewApproval && client ? (
+			<Suspense
+				fallback={<LoadingArea label="Loading staged output preview" />}
+			>
+				<StagedPreview
+					key={previewApproval.approvalId}
+					approval={previewApproval}
+					client={client}
+					ready={connection.phase === "open" && !catchingUp}
+					onClose={closePreview}
+				/>
+			</Suspense>
+		) : null;
 	// Starter prompts replace the draft. Typing in the timeline appends to it.
 	const fillComposer = useRef<
 		((text: string, append?: boolean) => boolean) | null
@@ -745,9 +803,17 @@ export function WorkspaceChat({
 
 	return (
 		<WorkspaceChatDropZone
-			className="workspace-chat"
+			className="workspace-chat relative"
 			data-testid="workspace-chat"
 		>
+			{stagedPreview &&
+				(stagedPreviewTarget ? (
+					createPortal(stagedPreview, stagedPreviewTarget)
+				) : (
+					<div className="workspace-chat-preview-overlay absolute inset-0 z-10">
+						{stagedPreview}
+					</div>
+				))}
 			<div
 				className="workspace-chat-header"
 				data-embedded={embedded || undefined}
@@ -879,6 +945,21 @@ export function WorkspaceChat({
 				catchingUp={catchingUp && conversationId !== null}
 				hasEarlier={state.hasEarlier}
 				onLoadEarlier={() => client?.loadEarlier()}
+				onPreview={
+					!viewOnly && client?.readStaged && state.conversationId
+						? (approvalId) => {
+								previewTrigger.current =
+									document.activeElement instanceof HTMLElement
+										? document.activeElement
+										: null;
+								setPreviewSelection({
+									workspaceId,
+									conversationId: state.conversationId,
+									approvalId,
+								});
+							}
+						: undefined
+				}
 				onDecide={(approvalId, decision, options) => {
 					if (!viewOnly) client?.decideApproval(approvalId, decision, options);
 				}}
@@ -1139,6 +1220,7 @@ function Thread({
 	onLoadEarlier,
 	onDecide,
 	onApproveAll,
+	onPreview,
 	onContinue,
 	onRetry,
 	onEdit,
@@ -1169,6 +1251,7 @@ function Thread({
 	onLoadEarlier: () => void;
 	onDecide: DecideApproval;
 	onApproveAll: ApproveAll;
+	onPreview?: (approvalId: string) => void;
 	/** Resumes after the last turn; `null` while another turn is busy. */
 	onContinue: ((turn: ChatTurn) => void) | null;
 	/** Sends a failed or stopped turn's own message again; `null` while busy. */
@@ -1442,6 +1525,7 @@ function Thread({
 								}
 								onDecide={onDecide}
 								onApproveAll={onApproveAll}
+								onPreview={onPreview}
 								review={review?.turnId === turn.turnId ? review : null}
 								appDraftsInReview={
 									review !== null && review.appDrafts.length > 0
@@ -1819,6 +1903,7 @@ function TurnView({
 	modelLabel,
 	onDecide,
 	onApproveAll,
+	onPreview,
 	review,
 	appDraftsInReview,
 	onContinue,
@@ -1839,6 +1924,7 @@ function TurnView({
 	modelLabel: string | undefined;
 	onDecide: DecideApproval;
 	onApproveAll: ApproveAll;
+	onPreview?: (approvalId: string) => void;
 	/** The conversation's review card, when it belongs under this turn. */
 	review: StagedReview | null;
 	/** App drafts are listed on the review card, not under their turns. */
@@ -2004,6 +2090,8 @@ function TurnView({
 						workspaceId={workspaceId}
 						approvals={review.approvals}
 						appDrafts={review.appDrafts}
+						viewerId={viewerId}
+						onPreview={onPreview}
 						onDecide={(approvalId, decision) => onDecide(approvalId, decision)}
 						onDecideAll={(approvalIds, decision) =>
 							onApproveAll(approvalIds, decision)

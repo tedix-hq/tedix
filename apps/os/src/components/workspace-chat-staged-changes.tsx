@@ -54,14 +54,18 @@ export function StagedChangesCard({
 	workspaceId,
 	approvals,
 	appDrafts,
+	viewerId,
 	onDecide,
 	onDecideAll,
+	onPreview,
 }: {
 	workspaceId: string;
 	approvals: readonly ChatApproval[];
 	appDrafts: readonly StagedAppDraft[];
+	viewerId?: string | null;
 	onDecide: (approvalId: string, decision: Decision) => void;
 	onDecideAll: (approvalIds: string[], decision: Decision) => void;
+	onPreview?: (approvalId: string) => void;
 }) {
 	const [sent, setSent] = useState<Record<string, Decision>>({});
 	const open = approvals.filter(
@@ -172,6 +176,18 @@ export function StagedChangesCard({
 							) : null}
 							{waiting ? (
 								<div className="flex gap-2">
+									{approval.staged?.kind === "output" &&
+									approval.requester?.id === viewerId &&
+									onPreview ? (
+										<Button
+											size="sm"
+											variant="outline"
+											aria-label={`Preview ${approval.title}`}
+											onClick={() => onPreview(approval.approvalId)}
+										>
+											Preview
+										</Button>
+									) : null}
 									<Button
 										size="sm"
 										variant="outline"

@@ -20,6 +20,7 @@ import {
 	createOsOutputRevision,
 	getOsOutput,
 	getOsOutputRevision,
+	getOsOutputRevisionByNumber,
 	replaceOsOutputRevisionBody,
 	listOsOutputs,
 } from "@tedix/db/queries/durable-sqlite/os-outputs";
@@ -649,6 +650,31 @@ export class TenantDataPort implements WorkspaceDataPort, WorkspaceRunPort {
 				totalMs: Math.round(performance.now() - started),
 			});
 		return result;
+	}
+
+	/** Read the pinned base without migrating or rewriting it during preview. */
+	async readStagedOutputBase(
+		outputId: string,
+		baseRevision: number,
+	): Promise<OsOutputContent | null> {
+		const located = await this.locate(outputId);
+		if (!located?.revision || !this.canRead(located.revision)) return null;
+		const base =
+			located.revision.revision === baseRevision
+				? located.revision
+				: await getOsOutputRevisionByNumber(this.deps.tenant, {
+						organizationId: this.deps.organizationId,
+						outputId,
+						revision: baseRevision,
+					});
+		if (!base || !this.canRead(base)) return null;
+		const body = await readOutputBody(this.deps.bucket, base);
+		const content = OsOutputContentSchema.parse(
+			canonicalizeStoredOutputContent(JSON.parse(body)).content,
+		);
+		// A save or move during the body read may have changed access.
+		const current = await this.locate(outputId);
+		return this.canRead(current?.revision) ? content : null;
 	}
 
 	async createOutput(input: {

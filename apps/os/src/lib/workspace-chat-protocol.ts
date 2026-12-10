@@ -9,6 +9,22 @@ import {
 	type GuestBrowserView,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import type { StagedAppDraft } from "@tedix/api-contract/schemas/workspace-app-draft";
+import type { OsOutputContent } from "@tedix/api-contract/schemas/os-workspaces";
+
+export type StagedOutputPreview = {
+	output: {
+		id: string;
+		kind: OsOutputContent["kind"];
+		title: string;
+		status: "active" | "archived";
+		revision: number;
+		revisionId: string | null;
+		updatedAt: string;
+		content: OsOutputContent;
+	};
+	baseRevision: number | null;
+	baseContent: OsOutputContent | null;
+};
 
 /** What the review card shows for one staged change. */
 export interface WorkspaceChatStagedCard {
@@ -166,6 +182,7 @@ export type WorkspaceChatClientMessage =
 			limit: number;
 	  }
 	| { type: "set_approval_mode"; mode: ApprovalMode }
+	| { type: "read_staged"; approvalId: string; requestId?: string }
 	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
 
@@ -637,6 +654,12 @@ export type WorkspaceChatControlMessage =
 				error?: string;
 			};
 	  }
+	| {
+			type: "staged.output";
+			approvalId: string;
+			requestId?: string;
+			preview: StagedOutputPreview | null;
+	  }
 	| { type: "pong" }
 	| { type: "error"; code: string; message: string; clientTurnId?: string };
 
@@ -691,6 +714,7 @@ const CONTROL_TYPES = new Set<WorkspaceChatControlMessage["type"]>([
 	"approvals.decided",
 	"approval_mode",
 	"command_rules",
+	"staged.output",
 	"pong",
 	"error",
 ]);

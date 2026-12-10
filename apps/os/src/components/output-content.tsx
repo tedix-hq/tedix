@@ -32,6 +32,7 @@ import {
 } from "@/lib/output-models";
 import { WorkbookView } from "@/components/sheet-read-view";
 import { LoadingArea } from "@/components/loading-area";
+import type { StagedOutputMarks } from "@/lib/staged-output-diff";
 
 const FilePreview = lazy(() =>
 	import("./workspace-file-preview").then((module) => ({
@@ -58,6 +59,8 @@ export function OutputContentView({
 	content,
 	onEdit,
 	renderFile,
+	allowFileEmbeds = !renderFile,
+	stagedMarks,
 }: {
 	content: OsOutputContent;
 	/** Opens the editor; the deck view binds it to the E key. */
@@ -67,6 +70,8 @@ export function OutputContentView({
 	 * workspace; a share page reads it through its link instead.
 	 */
 	renderFile?: (file: DocumentFile) => ReactNode;
+	allowFileEmbeds?: boolean;
+	stagedMarks?: StagedOutputMarks;
 }) {
 	switch (content.kind) {
 		case "document":
@@ -75,21 +80,32 @@ export function OutputContentView({
 					{content.file ? (
 						renderFile ? (
 							renderFile(content.file)
-						) : (
+						) : allowFileEmbeds ? (
 							<FileOutputView {...content.file} />
+						) : (
+							<p>Workspace file</p>
 						)
 					) : null}
 					<RichDocumentView
 						content={content}
 						onEdit={onEdit}
-						allowFileEmbeds={!renderFile}
+						allowFileEmbeds={allowFileEmbeds}
+						changedBlocks={stagedMarks?.blocks}
 					/>
 				</>
 			);
 		case "sheet":
-			return <WorkbookView content={content} />;
+			return (
+				<WorkbookView content={content} changedCells={stagedMarks?.cells} />
+			);
 		case "presentation":
-			return <DeckReadView content={content} onEdit={onEdit} />;
+			return (
+				<DeckReadView
+					content={content}
+					onEdit={onEdit}
+					changedSlides={stagedMarks?.slides}
+				/>
+			);
 		case "video":
 			return <VideoOutputView content={content} />;
 	}
@@ -403,6 +419,9 @@ const READ_OUTLINE_MIN_HEADINGS = 3;
  * The heading the reader is in: the last one whose top has passed the upper
  * fifth of the viewport, measured as the page scrolls in any scroll container.
  */
+const READ_HEADINGS =
+	":scope > :is(h1, h2, h3, h4), :scope > [data-staged-change] > :is(h1, h2, h3, h4)";
+
 function useReadingHeading(
 	article: HTMLElement | null,
 	headingCount: number,
@@ -413,9 +432,7 @@ function useReadingHeading(
 		let frame = 0;
 		const measure = () => {
 			frame = 0;
-			const headings = article.querySelectorAll<HTMLElement>(
-				":scope > :is(h1, h2, h3, h4)",
-			);
+			const headings = article.querySelectorAll<HTMLElement>(READ_HEADINGS);
 			const line = window.innerHeight * 0.2;
 			let next = 0;
 			headings.forEach((heading, index) => {
@@ -445,10 +462,12 @@ function RichDocumentView({
 	content,
 	onEdit,
 	allowFileEmbeds,
+	changedBlocks,
 }: {
 	allowFileEmbeds: boolean;
 	content: Extract<OsOutputContent, { kind: "document" }>;
 	onEdit?: () => void;
+	changedBlocks?: ReadonlySet<number>;
 }) {
 	const document = content.richText;
 	const [article, setArticle] = useState<HTMLElement | null>(null);
@@ -503,9 +522,10 @@ function RichDocumentView({
 		(item) => domIndex.get(item.position) === readingDom,
 	);
 	const jump = (item: DocumentOutlineItem) => {
-		const heading = article?.querySelectorAll<HTMLElement>(
-			":scope > :is(h1, h2, h3, h4)",
-		)[domIndex.get(item.position) ?? -1];
+		const heading =
+			article?.querySelectorAll<HTMLElement>(READ_HEADINGS)[
+				domIndex.get(item.position) ?? -1
+			];
 		if (!heading) return;
 		const reduce = window.matchMedia?.(
 			"(prefers-reduced-motion: reduce)",
@@ -526,14 +546,25 @@ function RichDocumentView({
 					className="document-page document-prose document-read-page mx-auto w-full bg-(--tedix-document-paper) text-(--tedix-document-ink)"
 					data-kumo-part="document-paper"
 				>
-					{document.content.map((node, index) => (
-						<RichNode
-							key={`root-${index}`}
-							node={node}
-							nodeKey={`root-${index}`}
-							allowFileEmbeds={allowFileEmbeds}
-						/>
-					))}
+					{document.content.map((node, index) => {
+						const key = `root-${index}`;
+						const block = (
+							<RichNode
+								key={key}
+								node={node}
+								nodeKey={key}
+								allowFileEmbeds={allowFileEmbeds}
+							/>
+						);
+						return changedBlocks?.has(index) ? (
+							<div key={key} data-staged-change="">
+								<span className="sr-only">Changed block</span>
+								{block}
+							</div>
+						) : (
+							block
+						);
+					})}
 				</article>
 				{withOutline ? (
 					<aside className="document-read-outline">

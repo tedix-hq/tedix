@@ -25,6 +25,7 @@ import {
 	type QueuedMessageChange,
 	isLedgerEvent,
 	parseWorkspaceChatServerMessage,
+	type StagedOutputPreview,
 	type WorkspaceChatClientMessage,
 	type WorkspaceChatLedgerEvent,
 	type WorkspaceChatServerMessage,
@@ -131,6 +132,7 @@ export type WorkspaceChatClient = {
 	): void;
 	/** Remember this person's approval mode for the workspace's chat. */
 	setApprovalMode(mode: ApprovalMode): void;
+	readStaged?(approvalId: string): Promise<StagedOutputPreview | null>;
 	removeCommandRule?(ruleId: string): void;
 	/**
 	 * Decide several approvals one after another, in the order given. The
@@ -223,6 +225,11 @@ export function createWorkspaceChatClient(
 	let draftEvents: WorkspaceChatLedgerEvent[] = [];
 	/** Decisions sent and not answered yet, by run id. */
 	const runs = new Map<string, ApprovalRun>();
+	let stagedRead: {
+		approvalId: string;
+		requestId: string;
+		finish(preview: StagedOutputPreview | null): void;
+	} | null = null;
 	const completedSteps = new Map<
 		string,
 		Extract<WorkspaceChatLedgerEvent, { type: "step.finished" }>
@@ -269,6 +276,7 @@ export function createWorkspaceChatClient(
 	}
 
 	function setConnection(next: WorkspaceChatConnection): void {
+		if (next.phase !== "open") stagedRead?.finish(null);
 		connection = next;
 		publish();
 	}
@@ -627,6 +635,14 @@ export function createWorkspaceChatClient(
 				publish();
 				return;
 			}
+			case "staged.output":
+				if (
+					stagedRead &&
+					message.requestId === stagedRead.requestId &&
+					message.approvalId === stagedRead.approvalId
+				)
+					stagedRead.finish(message.preview);
+				return;
 			case "ledger.page": {
 				if (message.conversationId !== conversationId) return;
 				state = setHasEarlier(
@@ -856,6 +872,29 @@ export function createWorkspaceChatClient(
 		},
 		changeConversation(change) {
 			send(change);
+		},
+		async readStaged(approvalId) {
+			if (connection.phase !== "open" || catchingUp || !conversationId)
+				return null;
+			stagedRead?.finish(null);
+			const requestId = newId();
+			return new Promise((resolve) => {
+				const timeout = setTimeoutFn(
+					() => stagedRead?.finish(null),
+					WORKSPACE_CHAT_HELLO_TIMEOUT_MS,
+				);
+				stagedRead = {
+					approvalId,
+					requestId,
+					finish(preview) {
+						clearTimeoutFn(timeout);
+						stagedRead = null;
+						resolve(preview);
+					},
+				};
+				if (!send({ type: "read_staged", approvalId, requestId }))
+					stagedRead.finish(null);
+			});
 		},
 		loadEarlier() {
 			if (!conversationId) return;

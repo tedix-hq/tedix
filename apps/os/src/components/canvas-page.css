@@ -512,6 +512,10 @@
 	background: var(--background);
 }
 
+.canvas-stage[data-staged-preview] > :not(.canvas-staged-preview) {
+	display: none;
+}
+
 /* With no tabs, the bar keeps Close at its end. */
 .canvas-panel-spacer {
 	flex: 1 1 auto;
