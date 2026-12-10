@@ -88,4 +88,3 @@ assert.deepEqual(warnings, [
 ]);
 assert(!JSON.stringify(warnings).includes("provider-token-sensitive"));
 assert(!JSON.stringify(warnings).includes("private-query-sensitive"));
-console.log("jev skill ranking tests passed");

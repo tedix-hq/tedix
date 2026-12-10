@@ -358,7 +358,3 @@ for (const repositoryMode of [undefined, "checkout"] as const) {
 	);
 	assert.equal(typeof runtimeWorker.WorkspaceServiceProxy, "function");
 }
-
-console.log(
-	"workspace-bash-rung OK (Computer WorkerShellBackend is canonical)",
-);

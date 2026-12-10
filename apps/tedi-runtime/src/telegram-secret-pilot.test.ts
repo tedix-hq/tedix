@@ -229,4 +229,3 @@ assert.equal(
 	telegramChannelIsCurrent({ tokenAuthority: "owner_local" }, false),
 	false,
 );
-console.log("telegram-secret-pilot ok");

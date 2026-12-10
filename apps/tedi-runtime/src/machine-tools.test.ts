@@ -333,5 +333,3 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 			name,
 		);
 }
-
-console.log("machine-tools: ok");

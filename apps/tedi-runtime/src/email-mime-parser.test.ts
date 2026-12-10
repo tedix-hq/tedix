@@ -65,6 +65,3 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-console.log(
-	"Inbound MIME parser: stable codes, original error identity and privacy-safe diagnostics pass",
-);

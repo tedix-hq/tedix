@@ -411,9 +411,6 @@ assert.ok(
 			part.type === "function_call_output" && part.call_id === "call-test",
 	),
 );
-console.log(
-	"Real SDK: Responses streaming/effort/cap/admission/telemetry and encrypted replay pass",
-);
 
 const beforeInvalid = {
 	sends: observed.length,
@@ -562,9 +559,6 @@ assert.equal(
 	beforeDenied,
 	"denied admission never sends a provider request",
 );
-console.log(
-	"Responses transport abort/deadline/failure/admission and model attribution pass",
-);
 
 // Actual native approval tool, including the persisted descriptor reconstruction
 // used by the facet. This captures SDK wire bytes, not provider normalization.
@@ -694,9 +688,6 @@ for (const args of [
 			"invalid direct native args never execute the tool",
 		);
 }
-console.log(
-	"Native inbox and rebuilt descriptor omission policy; direct SDK validation before effects pass",
-);
 
 // The observed nested sentinel is a different case: the native cursor's `at`
 // only requires nonempty text. The canonical RPC schema supplies the ISO check.
@@ -760,9 +751,6 @@ assert.notEqual(
 assert.deepEqual(
 	retryAdmissions[0]!.json.execution,
 	retryAdmissions[1]!.json.execution,
-);
-console.log(
-	"Native SDK retries mint distinct execution receipts before each provider dispatch",
 );
 
 // Scripted fixture assertion; this is not evidence of a production Durable Object.

@@ -615,9 +615,6 @@ for (const outcome of ["void", "uncertain", "foreign"] as const) {
 	assert.equal(f.runs, 1);
 	assert.equal(f.gate.completes, 1);
 }
-console.log(
-	"PASS parent service immutable admission, revocation, ACK custody and native tick retry boundaries",
-);
 
 const { inspectMaintenanceRecords } = await import("./pi-parent-services");
 const stored = new Map<string, unknown>([

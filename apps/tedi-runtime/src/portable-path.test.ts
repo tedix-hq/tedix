@@ -18,4 +18,3 @@ for (const path of [
 ]) {
 	assert.equal(normalizePortablePath(path), null);
 }
-console.log("PASS: portable artifact paths");

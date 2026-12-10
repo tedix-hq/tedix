@@ -72,9 +72,6 @@ const host: any = {
 await onCompileDirectives.call(host, "fixture-compile");
 assert.equal((saved as unknown[]).length, 1);
 assert.ok(rows.get("memory:lastDirectiveCompileAt"));
-console.log(
-	"PASS one maintenance compile produces evidence-backed directives from fixture daily log",
-);
 
 rows.set("memory:daily:recent", []);
 await onCompileDirectives.call(host, "empty-cycle");

@@ -262,8 +262,6 @@ assert.equal(
 	);
 }
 
-console.log("Computer execution wake tests passed.");
-
 // A captured owner works with no live ambient turn after a segment reset.
 assert.deepEqual(
 	computerExecutionProvenance(

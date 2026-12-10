@@ -105,7 +105,6 @@ async function loadTree(opts: {
 		all.every((b) => b.sha && b.path),
 		"each entry has path/sha",
 	);
-	console.log("✓ test 1a: tree read returns only blobs");
 }
 
 {
@@ -132,7 +131,6 @@ async function loadTree(opts: {
 		filtered.every((b) => b.path.startsWith("src/")),
 		"all results start with src/",
 	);
-	console.log("✓ test 1b: tree read path-prefix filter");
 }
 
 // ── 2. readRepoBlob: sha/size fields preserved; base64 decode ────────────────
@@ -163,7 +161,6 @@ async function loadTree(opts: {
 		rawText,
 		"base64 decode with wrapped lines returns original text",
 	);
-	console.log("✓ test 2: readRepoBlob base64 decode");
 }
 
 // ── 2b. readRepoBlob: multi-byte UTF-8 survives the base64 decode ─────────────
@@ -191,7 +188,6 @@ async function loadTree(opts: {
 		rawText,
 		"multi-byte UTF-8 (em dash, accents, emoji) survives blob decode",
 	);
-	console.log("✓ test 2b: readRepoBlob multi-byte UTF-8 decode");
 }
 
 // ── 3. tree truncated WITH paths → Contents API fallback ──────────────
@@ -250,7 +246,6 @@ async function loadTree(opts: {
 		5,
 		"1 tree call + 2 per-path Contents calls + 2 blob reads",
 	);
-	console.log("✓ test 3: truncated tree WITH paths falls back to Contents API");
 }
 
 // ── 4. tree truncated WITHOUT paths → throws RepoTreeTruncatedError ───
@@ -273,9 +268,6 @@ async function loadTree(opts: {
 		},
 		"truncated tree without paths throws",
 	);
-	console.log(
-		"✓ test 4: truncated tree WITHOUT paths throws RepoTreeTruncatedError",
-	);
 }
 
 // ── 5a. 404 → RepoNotFoundError ───────────────────────────────────────────────
@@ -293,7 +285,6 @@ async function loadTree(opts: {
 			return true;
 		},
 	);
-	console.log("✓ test 5a: 404 → RepoNotFoundError");
 }
 
 // ── 5b. 401 → RepoAuthError ───────────────────────────────────────────────────
@@ -308,7 +299,6 @@ async function loadTree(opts: {
 			return true;
 		},
 	);
-	console.log("✓ test 5b: 401 → RepoAuthError");
 }
 
 // ── 5c. 403 + x-ratelimit-reset → RepoRateLimitError ─────────────────────────
@@ -337,9 +327,6 @@ async function loadTree(opts: {
 			return true;
 		},
 	);
-	console.log(
-		"✓ test 5c: 403 + x-ratelimit-reset → RepoRateLimitError with resetAt",
-	);
 }
 
 // ── 5d. 403 without rate-limit header → RepoAuthError ────────────────────────
@@ -357,7 +344,6 @@ async function loadTree(opts: {
 			return true;
 		},
 	);
-	console.log("✓ test 5d: 403 without rate-limit header → RepoAuthError");
 }
 
 // ── 6. loadRepoFilesResult: calls tree + blobs with concurrency, returns content ────
@@ -410,7 +396,6 @@ async function loadTree(opts: {
 		assert.ok(found, `result includes ${f.path}`);
 		assert.equal(found!.content, f.content, `content matches for ${f.path}`);
 	}
-	console.log("✓ test 6: loadRepoFilesResult concurrency + shape");
 }
 
 // ── 7. readRepoBlob: utf-8 encoding passthrough ───────────────────────────────
@@ -427,7 +412,6 @@ async function loadTree(opts: {
 		token: TOKEN,
 	});
 	assert.equal(content, "plain text content", "utf-8 encoding returned as-is");
-	console.log("✓ test 7: readRepoBlob utf-8 encoding passthrough");
 }
 
 // ── 8. tree read: paths filter with no-match returns empty ─────────────────
@@ -448,7 +432,6 @@ async function loadTree(opts: {
 		paths: ["lib/"],
 	});
 	assert.equal(none.length, 0, "non-matching prefix returns empty array");
-	console.log("✓ test 8: path filter with no-match returns empty");
 }
 
 // ── 9. tree truncated fallback skips missing paths (404 from contents)
@@ -483,7 +466,6 @@ async function loadTree(opts: {
 		"missing path in contents fallback is skipped (not thrown)",
 	);
 	assert.equal(blobs[0]!.path, "src/exists.ts");
-	console.log("✓ test 9: truncated fallback skips 404 paths gracefully");
 }
 
 // ── URL safety: traversal ref throws RepoUnsafeRefError, no fetch issued ──────
@@ -514,7 +496,6 @@ async function loadTree(opts: {
 		"traversal ref throws RepoUnsafeRefError",
 	);
 	assert.equal(fetchCalled, false, "no outbound fetch made for traversal ref");
-	console.log("✓ URL safety: traversal ref → RepoUnsafeRefError, no fetch");
 }
 
 // ── URL safety: encodeSegment rejects empty/'.'/'..'/slash in owner/repo/sha ──
@@ -532,9 +513,6 @@ async function loadTree(opts: {
 			},
 		);
 	}
-	console.log(
-		"✓ URL safety: empty/'.'/'..'/slash in owner → RepoUnsafeRefError",
-	);
 }
 
 // ── URL safety: branch with feature/ prefix is encoded correctly in URL ───────
@@ -580,9 +558,6 @@ async function loadTree(opts: {
 	// so feat/foo → feat/foo (each segment is valid). Confirm no raw '..' in URL.
 	assert.ok(!capturedUrl.includes(".."), "no raw '..' in constructed URLs");
 	assert.equal(result.commitSha, "e".repeat(40));
-	console.log(
-		"✓ URL safety: feature/ branch encoded correctly, no raw '..' in URLs",
-	);
 }
 
 // ── URL safety: Contents API fallback encodes path safely ─────────────────────
@@ -619,7 +594,6 @@ async function loadTree(opts: {
 		"Contents URL has /contents/src path",
 	);
 	assert.ok(!contentsUrl.includes(".."), "Contents URL has no '..'");
-	console.log("✓ URL safety: Contents API fallback URL has no traversal chars");
 }
 
 // ── Truncated tree + directory path → skippedDirectories, no throw ──────
@@ -674,9 +648,6 @@ async function loadTree(opts: {
 		["src"],
 		"skippedDirectories contains 'src' (trailing slash stripped)",
 	);
-	console.log(
-		"✓ P1c: truncated tree + directory path → skippedDirectories, no throw",
-	);
 }
 
 // ── UTF-8 base64: unicode and multi-chunk payloads ───────────────────────────
@@ -698,10 +669,7 @@ async function loadTree(opts: {
 		"4oKs8J+Zgg==",
 		"UTF-8 base64 encodes euro and emoji rather than UTF-16 code units",
 	);
-	console.log("✓ UTF-8 base64: euro, emoji, and >0x8000-byte payload");
 }
-
-console.log("\n✅ All repo-api Phase 1 tests passed");
 
 // ── Phase 2: commitRepoChanges + openPullRequest ───────────────────────────────
 
@@ -828,8 +796,6 @@ const BRANCH = "feat/test-branch";
 		"ref name is correct",
 	);
 	assert.equal(refCall!.body.sha, NEW_COMMIT_SHA, "ref points to new commit");
-
-	console.log("✓ test 10: commitRepoChanges happy path full flow");
 }
 
 // ── 11. Deletion: null content → sha: null, no blob creation ──────────────────
@@ -884,9 +850,6 @@ const BRANCH = "feat/test-branch";
 		blobCalls.length,
 		0,
 		"no blob created for null-content (deletion)",
-	);
-	console.log(
-		"✓ test 11: null content deletion → sha: null in tree, no blob creation",
 	);
 }
 
@@ -951,9 +914,6 @@ const BRANCH = "feat/test-branch";
 		"PATCH body has correct sha",
 	);
 	assert.equal(patchCalls[0]!.body.force, false, "PATCH uses force: false");
-	console.log(
-		"✓ test 12: POST /git/refs 422 → falls back to PATCH /git/refs/heads/{branch}",
-	);
 }
 
 // ── 13. Secondary rate-limit: 403 + Retry-After → RepoSecondaryRateLimitError ─
@@ -994,9 +954,6 @@ const BRANCH = "feat/test-branch";
 			);
 			return true;
 		},
-	);
-	console.log(
-		"✓ test 13: 403 + Retry-After → RepoSecondaryRateLimitError with retryAfter",
 	);
 }
 
@@ -1039,9 +996,6 @@ const BRANCH = "feat/test-branch";
 		body.body,
 		"This is a test pull request.",
 		"body.body is correct",
-	);
-	console.log(
-		"✓ test 14: openPullRequest happy path — request body + return shape",
 	);
 }
 
@@ -1092,7 +1046,6 @@ const BRANCH = "feat/test-branch";
 		false,
 		"does not call GET /git/ref/heads when baseRef is a SHA",
 	);
-	console.log("✓ test 15: 40-char hex baseRef skips ref resolution step");
 }
 
 // ── 16. commitRepoChanges: path traversal rejected before any fetch ────────────
@@ -1138,9 +1091,6 @@ const BRANCH = "feat/test-branch";
 			`no fetch issued for traversal path "${badPath}"`,
 		);
 	}
-	console.log(
-		"✓ test 16: commitRepoChanges rejects traversal paths → RepoUnsafeRefError, no fetch",
-	);
 }
 
 // ── 17. path selectors match whole segments, not string prefixes ───────────
@@ -1151,7 +1101,6 @@ const BRANCH = "feat/test-branch";
 	assert.equal(repoPathSelected("apps", "apps"), true);
 	assert.equal(repoPathSelected("apps-archive/x.ts", "apps"), false);
 	assert.equal(repoPathSelected("src/index.tsx", "src/index.ts"), false);
-	console.log("✓ test 17: repoPathSelected matches whole path segments");
 }
 
 // ── 18. a broad monorepo selection is refused before any blob download ────
@@ -1205,9 +1154,6 @@ const BRANCH = "feat/test-branch";
 			err instanceof RepoSelectionTooLargeError && err.reason === "bytes",
 	);
 	assert.equal(blobReads, 0, "a byte-budget refusal downloads nothing");
-	console.log(
-		"✓ test 18: broad monorepo selection → RepoSelectionTooLargeError, 0 blob reads",
-	);
 }
 
 // ── 19. streamed loads hand off each file and retain no contents ──────────
@@ -1288,9 +1234,4 @@ const BRANCH = "feat/test-branch";
 			err instanceof RepoSelectionTooLargeError && err.reason === "bytes",
 	);
 	assert.ok(handedOff <= 5, `stopped at the byte budget (${handedOff})`);
-	console.log(
-		"✓ test 19: onFile streaming retains no contents, ≤6 in flight, real bytes capped",
-	);
 }
-
-console.log("\n✅ All repo-api tests passed");

@@ -75,5 +75,3 @@ assert.equal(
 	canManageDurableCode({ scopes: ["tedi:admin"], authMethod: "gateway-token" }),
 	false,
 );
-
-console.log("PASS: canManageDurableCode");

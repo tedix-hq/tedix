@@ -73,6 +73,3 @@ assert.equal(
 	learningUserTextLength("Tedix embedded user message v1: bad JSON", true),
 	null,
 );
-console.log(
-	"PASS: learning telemetry attribution, stage outcomes, and authored lengths",
-);

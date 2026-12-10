@@ -314,5 +314,3 @@ function makeBucket(objects: Record<string, string>) {
 	await workspace.writeFile("scratch/ok.txt", "still writable");
 	assert.equal(await workspace.readFile("scratch/ok.txt"), "still writable");
 }
-
-console.log("r2-mount OK");

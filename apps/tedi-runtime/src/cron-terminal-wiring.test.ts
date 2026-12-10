@@ -1128,5 +1128,3 @@ for (const terminal of ["success", "failure", "cancelled"] as const) {
 		Date.now = clock;
 	}
 }
-
-console.log("cron-terminal-wiring.test.ts: all assertions passed");

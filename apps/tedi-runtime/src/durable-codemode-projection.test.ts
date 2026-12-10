@@ -139,5 +139,3 @@ const error = projectDurableCodemodeOutput({
 	error: "request failed with Bearer error-token",
 } satisfies ProxyToolOutput);
 assert.ok(error.status === "error" && error.error.includes(TEDIX_REDACTED));
-
-console.log("durable-codemode-projection.test.ts: all assertions passed");

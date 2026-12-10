@@ -56,4 +56,3 @@ for (const deployment of [" GPT-6.1-SOL-region ", "gpt-4o-2026", "gpt-5.6"]) {
 for (const deployment of [undefined, "", "text-only", "prefix-gpt-4o"]) {
 	assert.equal(isVisionCapableChatDeployment(deployment), false);
 }
-console.log("PASS: chat attachment normalization and vision fallback");

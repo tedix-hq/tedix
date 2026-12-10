@@ -133,5 +133,3 @@ function recordingSink(): FrameSink & {
 	hub.prune(1100); // past grace
 	assert.equal(hub.size, 0);
 }
-
-console.log("chat-stream-hub OK");

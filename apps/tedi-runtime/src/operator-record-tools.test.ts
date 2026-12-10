@@ -87,6 +87,3 @@ await assert.rejects(async () => {
 	);
 }, /at most 31 days/);
 assert.deepEqual(trace, []);
-console.log(
-	"operator-record-tools authorization and provider-read boundary passed",
-);

@@ -94,4 +94,3 @@ const plain = (await agent.readArtifactFileTool({ path: "AGENTS.md" })) as {
 };
 assert.notEqual(plain.source, "effective_evaluation_instructions");
 assert.equal(plain.content, "Plain repo file");
-console.log("evaluation instructions owned effective read OK");

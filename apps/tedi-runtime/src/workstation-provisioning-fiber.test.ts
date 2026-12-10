@@ -499,8 +499,6 @@ function fiberProbe(options: { base?: Fiber | null; scoped?: Fiber[] } = {}) {
 	assert.ok(order.includes("engine"));
 }
 
-console.log("workstation-provisioning-fiber OK");
-
 // Exercise the real reconcile adapter/checkpoint projection: preserve the exact
 // retained clone identity, without commands, credentials or native logs.
 {

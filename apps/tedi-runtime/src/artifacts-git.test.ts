@@ -77,8 +77,6 @@ assert.equal(
 	);
 }
 
-console.log("artifacts-git OK");
-
 // Exercise the real isomorphic-git protocol and HTTP adapter; only the
 // Artifacts RPC and external Git server are test boundaries.
 {
@@ -316,6 +314,3 @@ console.log("artifacts-git OK");
 		globalThis.fetch = originalFetch;
 	}
 }
-console.log(
-	"PASS real Git HTTP admission, delayed-body revocation, original push ACK and fail-closed clone",
-);

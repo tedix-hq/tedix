@@ -80,4 +80,3 @@ import { tediDo } from "../test/tedi-do";
 	await agent.repairCodemodeExecuteApproval({ executionId: "execution" });
 	assert.equal(reads, 0);
 }
-console.log("runtime turn wiring characterization passed");

@@ -292,4 +292,3 @@ assert.equal(
 		undefined,
 	);
 }
-console.log("All mcp-authorization tests passed.");

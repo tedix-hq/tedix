@@ -251,4 +251,3 @@ assert.equal(
 	).completeness,
 	"unavailable",
 );
-console.log("artifact-contribution-receipts: ok");

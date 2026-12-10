@@ -152,6 +152,3 @@ assert.deepEqual(
 	Object.keys(markers).sort(),
 );
 for (const testCase of cases) testCase.check();
-console.log(
-	"PASS: every latency marker projects declared fields and remains best-effort",
-);

@@ -113,5 +113,3 @@ assert.equal(browserBudgetDay(dayOne), "2026-07-16");
 	store.endPersistentWindow("overnight", new Date(start + 300_000));
 	assert.equal(store.persistentMinutes(new Date(start + 600_000)).ms, 90_000);
 }
-
-console.log("browser-budget-store-do tests passed");

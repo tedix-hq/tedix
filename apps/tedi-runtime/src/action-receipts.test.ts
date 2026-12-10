@@ -110,4 +110,3 @@ assert.equal(
 	await new ActionReceiptJournal(storage).finish("run-1", "Added the note."),
 	reply,
 );
-console.log("action receipt tests passed");

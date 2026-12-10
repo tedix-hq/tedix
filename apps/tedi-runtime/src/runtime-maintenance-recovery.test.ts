@@ -78,9 +78,6 @@ await assert.rejects(
 	}),
 	/original effect changed/,
 );
-console.log(
-	"PASS uncertain maintenance reconciles actual durable result and preserves original identity",
-);
 
 for (const canonical of [false, true]) {
 	let resumed = 0;

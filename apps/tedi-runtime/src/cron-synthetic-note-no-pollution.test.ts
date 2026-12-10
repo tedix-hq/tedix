@@ -102,5 +102,3 @@ assert.deepEqual(
 	["ledger", "memory"],
 	"the result is published before learning, and failed learning cannot undo it",
 );
-
-console.log("cron-synthetic-note-no-pollution.test.ts: all assertions passed");

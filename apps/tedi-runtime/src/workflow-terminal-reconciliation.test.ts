@@ -105,8 +105,6 @@ assert.ok(
 	);
 }
 
-console.log("PASS: workflow terminal reconciliation decisions");
-
 // A turn that dies after admission must never leave the conversation silent.
 {
 	const notice = turnFailureNoticeText("Error: MCP sync in failure\n  at boot");

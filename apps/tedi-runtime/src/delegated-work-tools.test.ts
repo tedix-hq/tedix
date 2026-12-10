@@ -84,7 +84,6 @@ await assert.rejects(
 		),
 	/platform identity/,
 );
-console.log("delegated-work-tools tests passed");
 
 const targetId = "22222222-2222-4222-8222-222222222222";
 const linkedId = "33333333-3333-4333-8333-333333333333";
@@ -286,9 +285,6 @@ assert.deepEqual(
 	independentWrites,
 	[targetId, project],
 	"one target does not lock a different allowed target",
-);
-console.log(
-	"native steward target binding and uncertain completion readback passed",
 );
 
 let rejectedWrites = 0;

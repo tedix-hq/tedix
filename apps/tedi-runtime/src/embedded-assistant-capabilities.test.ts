@@ -131,5 +131,3 @@ const allowed = ["shop.list_orders", "shop.get_order"];
 	assert.equal(ranked, 0);
 	assert.doesNotMatch(probe.facetInputs[0]!.system, /Likely matching/);
 }
-
-console.log("embedded assistant capabilities stay bound end-to-end");

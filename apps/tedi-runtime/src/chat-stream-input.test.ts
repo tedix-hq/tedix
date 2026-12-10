@@ -25,7 +25,6 @@ for (const modelRefOverride of [undefined, "workers-ai/test-model"]) {
 		assert.equal(embedded.maxOutputTokens, 1500);
 	}
 }
-console.log("chat context policy keeps model and authority independent OK");
 
 // Real rollout regression: an existing embedded capability can omit the newly
 // introduced ingress field. The runtime session boundary must remain enforced.
@@ -81,6 +80,3 @@ try {
 } finally {
 	console.log = previousLog;
 }
-console.log(
-	"embedded runtime context boundary survives missing and conflicting ingress policy OK",
-);

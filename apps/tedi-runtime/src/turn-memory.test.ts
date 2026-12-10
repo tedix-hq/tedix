@@ -153,7 +153,6 @@ assert.equal(
 	"reflector cannot lose transient marker",
 );
 assert.equal(reflected[0]!.content, observations[0]!.content);
-console.log("turn-memory tests passed");
 
 const { reflect } = await import("./brain/reflector");
 const preference = observations[0]!;

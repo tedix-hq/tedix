@@ -58,5 +58,3 @@ assert.deepEqual(spans, [
 
 await observer.span("tenant supplied / bad", {}, async () => "ok");
 assert.equal(spans[1]?.name, "workspace.operation");
-
-console.log("privacy-safe Computer observer tests passed");

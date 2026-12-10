@@ -103,7 +103,3 @@ for (let call = RESTART_AFTER; call < TOOL_CALLS; call += 1) {
 		`call ${call} sequenced back at the run's base after the restart`,
 	);
 }
-
-console.log(
-	`Native tool ledger completeness: ${TOOL_CALLS} calls across a mid-run restart, all enumerable`,
-);

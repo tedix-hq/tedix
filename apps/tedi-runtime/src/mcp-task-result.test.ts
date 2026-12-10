@@ -112,8 +112,6 @@ assert.equal(nativeTediTaskResult(null, META_TASKS, CUSTOM_ADAPTER), null);
 assert.equal(nativeTediTaskResult("pending", META_TASKS, CUSTOM_ADAPTER), null);
 assert.equal(nativeTediTaskResult([], META_TASKS, CUSTOM_ADAPTER), null);
 
-console.log("Direct tedi MCP native task result tests passed.");
-
 assert.equal(
 	nativeDirectTediTaskResult(
 		{ pending: true, run_id: "ephemeral", session_key: "__test:temporary" },

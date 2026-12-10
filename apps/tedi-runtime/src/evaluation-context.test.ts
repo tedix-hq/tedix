@@ -324,4 +324,3 @@ assert.equal(
 		.outputShape,
 	null,
 );
-console.log("evaluation-context OK");

@@ -137,5 +137,3 @@ assert.equal(
 		"the Computer R2 identity mount must not be described as legacy spillover",
 	);
 }
-
-console.log("Cloudflare Computer adoption guard passed");

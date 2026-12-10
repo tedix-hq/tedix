@@ -51,7 +51,6 @@ assert.deepEqual(
 		missing: ["inventory.search_items"],
 	},
 );
-console.log("embedded exact tool schemas passed");
 
 // Exercise the actual MCP runtime unwrapping path, not a resolver-only array mock.
 const { TedixMcpRuntime } = await import("@tedix/mcp-client-core/runtime");

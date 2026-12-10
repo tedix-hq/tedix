@@ -79,5 +79,3 @@ const input = {
 	assert.equal(calls, 1);
 	assert.equal(JSON.stringify(warnings).includes("internal secret"), false);
 }
-
-console.log("email-outcome-receipt OK");

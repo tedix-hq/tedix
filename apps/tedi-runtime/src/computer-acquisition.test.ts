@@ -483,9 +483,6 @@ await assert.rejects(
 		"failed holder releases only its own scope lock",
 	);
 }
-console.log(
-	"Computer acquisition: exact intent, durable confirmation, authority, ownership and concurrent claims pass",
-);
 
 // Revoking the old confirmation precedes any replacement effect. Recovery may
 // never use a pre-authority snapshot after that proof changes.

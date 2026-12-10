@@ -84,6 +84,3 @@ assert.equal(
 	}),
 	input.text,
 );
-console.log(
-	"first facet history retains existing rendering/cap and reports content-free omissions OK",
-);

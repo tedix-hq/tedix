@@ -86,4 +86,3 @@ const load = (h: never) =>
 		{ enabled: true, botToken: "plain" },
 	);
 }
-console.log("telegram-token-load ok");

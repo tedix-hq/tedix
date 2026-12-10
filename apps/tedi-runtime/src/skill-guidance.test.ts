@@ -413,5 +413,3 @@ assert.equal(
 	10 * 60 * 1000,
 	"SKILL_GUIDANCE_EMPTY_TTL_MS is 10 minutes",
 );
-
-console.log("skill-guidance.test.ts: all assertions passed");

@@ -203,7 +203,3 @@ for (const call of calls) {
 	assert.equal(session.userId, "tedi:amber-otter");
 	assert.equal(session.agentId, "tedi:tedi-1");
 }
-
-console.log(
-	"poppy-agent-tools: gating, discovery, signed calls and verifier acceptance passed",
-);

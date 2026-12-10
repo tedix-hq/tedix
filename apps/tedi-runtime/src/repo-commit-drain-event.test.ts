@@ -155,5 +155,3 @@ function row(overrides: Partial<RepoCommitRow> = {}): RepoCommitRow {
 		"tedi-1:repo:repo_commit_ledger-1:repo-commit-drained:abc123",
 	);
 }
-
-console.log("repo-commit-drain-event.test.ts OK");

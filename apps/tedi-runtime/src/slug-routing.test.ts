@@ -94,5 +94,3 @@ function resolve(rawUrl: string, allowQueryFallback: boolean): string | null {
 		"trusted service binding with no ?slug= and no hostname slug resolves to null",
 	);
 }
-
-console.log("slug-routing.test.ts: all assertions passed");

@@ -91,5 +91,3 @@ assert.equal(
 	}).reason,
 	"invalid_approval",
 );
-
-console.log("browser-takeover-gate tests passed");

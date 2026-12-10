@@ -78,4 +78,3 @@ await assert.rejects(
 			"Workstation provisioning reconciliation failed: clean-tree preflight failed: D1 DB is overloaded",
 	},
 );
-console.log("Durable native refresh receipt and recovery pass");

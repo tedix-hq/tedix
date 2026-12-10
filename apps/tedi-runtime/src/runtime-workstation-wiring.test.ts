@@ -69,4 +69,3 @@ import { tediDo } from "../test/tedi-do";
 		[true, false],
 	);
 }
-console.log("runtime workstation wiring characterization passed");

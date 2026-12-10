@@ -67,4 +67,3 @@ assert.equal(
 	"interactive",
 	"ordinary turns are unaffected",
 );
-console.log("inference-guardrails tests passed");

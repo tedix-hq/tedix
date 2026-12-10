@@ -203,9 +203,6 @@ for (const route of ["run", "binding", "https"] as const) {
 	);
 	assert.notEqual(sent.get("a"), sent.get("b"));
 }
-console.log(
-	"PASS signed Workers AI HTTPS/binding/run, missing capture, original expiry and reverse receipt isolation",
-);
 
 // Abort during actual HMAC signing, after the package passes the original signal.
 for (const route of ["run", "binding", "https", "auto"] as const) {
@@ -304,6 +301,3 @@ for (const route of ["run", "binding", "https", "auto"] as const) {
 		else Reflect.deleteProperty(crypto.subtle, "sign");
 	}
 }
-console.log(
-	"PASS Workers AI run/binding/HTTPS/Auto Router cancellation during real HMAC signing denies before admission and wire",
-);

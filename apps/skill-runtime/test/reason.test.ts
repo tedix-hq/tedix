@@ -461,5 +461,3 @@ test("terminal task failures preserve the bridge error without retrying", async 
 	);
 	assert.equal(calls, 1);
 });
-
-console.log("skill-runtime reason tests passed");

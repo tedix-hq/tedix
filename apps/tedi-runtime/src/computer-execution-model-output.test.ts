@@ -302,10 +302,3 @@ assert.ok(
 	"distinct raw streams stay distinct even when their bounded previews match",
 );
 assert.equal(samePreview.job.stdout, samePreview.stdout);
-
-console.log(
-	`computer execution model output OK: bounded previews, intact receipts; synthetic receipt ${retained.length} -> ${JSON.stringify(compact).length} chars`,
-);
-console.log(
-	`synthetic duplicated wait receipt ${waitBefore.length} -> ${JSON.stringify(waitPreview).length} chars`,
-);

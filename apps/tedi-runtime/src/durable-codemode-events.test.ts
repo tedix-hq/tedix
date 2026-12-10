@@ -183,4 +183,3 @@ for (const secret of [
 	"private-cause",
 ])
 	assert.equal(JSON.stringify(logs).includes(secret), false);
-console.log("durable-codemode-events.test.ts OK");

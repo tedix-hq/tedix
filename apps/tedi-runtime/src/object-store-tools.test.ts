@@ -98,7 +98,6 @@ const failures: unknown[] = [];
 async function check(name: string, run: () => Promise<void>) {
 	try {
 		await run();
-		console.log(`PASS: ${name}`);
 	} catch (error) {
 		console.error(`FAIL: ${name}`, error);
 		failures.push(error);

@@ -278,5 +278,3 @@ assert.equal(
 		"no files written → null uri, not an empty-folder pointer",
 	);
 }
-
-console.log("trace-bundle-writer.test.ts: all assertions passed");

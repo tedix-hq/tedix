@@ -52,4 +52,3 @@ assert.notEqual(
 	browserSessionSignature(session, [policy]),
 	browserSessionSignature(session, [{ ...policy, presets: [] }]),
 );
-console.log("browser console sign-in egress passed");

@@ -138,8 +138,6 @@ assert.equal(
 	"answer",
 );
 
-console.log("facet-turn-stop OK");
-
 // An early stop keeps its own reason; an empty loop answer also gets a report.
 assert.equal(
 	finalReportReason({ stopReason: "budget", assistantText: "partial" }),
@@ -154,7 +152,6 @@ assert.equal(
 	finalReportReason({ stopReason: null, assistantText: "done" }),
 	null,
 );
-console.log("PASS: final report covers early stops and empty answers");
 
 // A loop whose last step errored surfaces the provider text instead of asking
 // for a final report; prose or a clean finish keeps the normal path.

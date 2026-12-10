@@ -514,5 +514,3 @@ function makeKvStore(): {
 		"reissued execution resolves the original parked row",
 	);
 }
-
-console.log("cm-execution-approval.test.ts OK");

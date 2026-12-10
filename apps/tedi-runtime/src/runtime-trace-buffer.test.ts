@@ -72,5 +72,3 @@ function probe() {
 	});
 	assert.equal(agent.state.pendingToolSteps.length, 1);
 }
-
-console.log("runtime trace buffer characterization passed");

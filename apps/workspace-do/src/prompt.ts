@@ -73,8 +73,6 @@ const WORKSPACE_RULES = `How to act:
 
 ${OS_SCREENS_PROMPT}`;
 
-export const STATIC_RULES = `${WORKSPACE_AGENT_INTRO}\n\n${WORKSPACE_RULES}`;
-
 export function staticPromptPrefix(guestTedi = false): string {
 	return `${guestTedi ? `${GUEST_TEDI_INTRO}\n\n${GUEST_GMAIL_RULE}\n\n${GUEST_USAGE_RULE}\n\n${GUEST_REMINDER_RULE}` : WORKSPACE_AGENT_INTRO}\n\n${CHAT_SCHEDULE_RULE}\n\n${WORKSPACE_RULES}\n\nSandbox env declarations:\n\`\`\`ts\n${renderEnvDeclarations()}\n\`\`\``;
 }

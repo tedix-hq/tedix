@@ -545,5 +545,3 @@ for (const mode of ["dynamic", "persistent"] as const) {
 	assert.ok(dynamic.includes("cdp.startSession()"));
 	assert.ok(dynamic.includes("## Available connectors"));
 }
-
-console.log("browser-session tests passed");

@@ -117,5 +117,3 @@ const scope = (
 		},
 	);
 }
-
-console.log("embedded-turn-quota OK");

@@ -212,6 +212,3 @@ try {
 } finally {
 	console.warn = originalWarn;
 }
-console.log(
-	"Native Pi tracing: active parent, fixed metadata, exact errors and optional sink containment pass",
-);

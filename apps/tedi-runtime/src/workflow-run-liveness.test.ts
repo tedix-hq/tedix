@@ -267,4 +267,3 @@ try {
 	globalThis.setTimeout = realSetTimeout;
 	globalThis.clearTimeout = realClearTimeout;
 }
-console.log("PASS: terminal workflow fences and silent-round liveness");

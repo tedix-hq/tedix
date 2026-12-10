@@ -317,7 +317,6 @@ const key = `${WORKFLOW_IMAGE_CLEANUP_PREFIX}run`;
 	await f.storage.put("wfctx:workflow-run", { runId: "run" });
 	assert.equal(await journal.attempt("run"), "retained");
 }
-console.log("workflow-image-cleanup tests passed");
 // An ACK whose durable write is lost remains uncertain after eviction, never reissued.
 {
 	const f = fixture(),

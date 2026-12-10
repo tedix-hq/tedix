@@ -198,8 +198,6 @@ async function main() {
 		[`${RUN}:conv-created`, `${RUN}:0`, `${RUN}:1`, `${RUN}:2`, `${RUN}:3`],
 		"first-turn run includes conv-created",
 	);
-
-	console.log("harness-version.test.ts: all assertions passed");
 }
 
 void main();

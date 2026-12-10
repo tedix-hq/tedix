@@ -128,8 +128,6 @@ assert.throws(
 	"a typoed verifier pin must fail closed instead of selecting the chat default",
 );
 
-console.log("turn-model-selection judge selection OK");
-
 assert.notEqual(typeof selected.model, "string");
 assert.equal(
 	(selected.model as { provider: string }).provider,
@@ -320,7 +318,6 @@ for (const route of [
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS: selected adapter private wire authority");
 
 // A real SDK retry revisits the final guard after an actual transient provider response.
 {
@@ -505,9 +502,6 @@ for (const { primaryRef, fixed, backupRef = "azure-openai/gpt-6-luna" } of [
 		globalThis.fetch = saved;
 	}
 }
-console.log(
-	"turn-model-selection fallback billing, identity and fixed-model fencing OK",
-);
 
 // No request can invent a deployment through an override or an environment default.
 assert.throws(

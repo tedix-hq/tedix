@@ -143,5 +143,3 @@ const encoded = new TextEncoder().encode(
 	assert.deepEqual(client.acks, []);
 	assert.deepEqual(client.nacks, ["bad-batch"]);
 }
-
-console.log("k2-derived-events tests passed");

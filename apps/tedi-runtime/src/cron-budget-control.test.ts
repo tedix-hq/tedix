@@ -52,5 +52,3 @@ assert.equal(
 	null,
 	"a transient runtime fault never suppresses scheduled work",
 );
-
-console.log("cron-budget-control tests passed");

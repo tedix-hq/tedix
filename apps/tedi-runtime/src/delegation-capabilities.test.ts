@@ -200,4 +200,3 @@ assert.equal(
 	restrictDelegatedToolSet(provider, envelope, "enforce").tedix_mcp_code,
 	undefined,
 );
-console.log("delegation capability boundary tests passed");

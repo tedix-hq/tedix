@@ -300,4 +300,3 @@ for (const spoofed of [
 	assert.throws(() => judgeRefInEveryEnvironment(spoofed));
 }
 assert.throws(() => judgeRefInEveryEnvironment('{"vars":'));
-console.log("judge-session-facet OK");

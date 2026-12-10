@@ -119,7 +119,3 @@ for (const initial of ["failure", "missing", "malformed"] as const) {
 	assert.equal(await cache.getMaxConcurrentWorkItems(db, "tedi-test"), 1);
 	assert.equal(reads, 2, "only the fresh normalized limit is cached");
 }
-
-console.log(
-	"runtime config cache: integer limits, caching, recovery and invalidation passed",
-);

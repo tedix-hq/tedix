@@ -85,7 +85,6 @@ assert.equal(
 	0,
 	"cancellation does not become provider failover",
 );
-console.log("PASS: observer cancellation never starts provider fallback");
 
 const originalFetch = globalThis.fetch;
 let azureCalls = 0;
@@ -144,7 +143,6 @@ try {
 } finally {
 	globalThis.fetch = originalFetch;
 }
-console.log("PASS: provider errors propagate without fallback");
 
 const wireGuardAdmission = () =>
 	Response.json({
@@ -325,7 +323,6 @@ for (const route of [
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS: selected adapter private wire authority");
 
 // No model ref (the observer policy's "unset", including a resolved
 // `cloudflare/auto`) runs the env default Azure deployment, never the Auto Router.
@@ -377,7 +374,6 @@ console.log("PASS: selected adapter private wire authority");
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS: unset observer model uses the Azure env default deployment");
 
 // Regional credentials must never be forwarded to a redirect target.
 {
@@ -446,7 +442,6 @@ console.log("PASS: unset observer model uses the Azure env default deployment");
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS regional manual redirects reject every 3xx with status");
 
 // The Azure observer send carries the admitted governed rate, or no override.
 for (const providerRate of [
@@ -507,4 +502,3 @@ for (const providerRate of [
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS Azure observer sends carry the admitted governed rate");

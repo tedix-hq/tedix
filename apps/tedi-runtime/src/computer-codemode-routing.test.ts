@@ -173,8 +173,6 @@ const paused = (id: string): ExecutionState => ({
 	await assert.rejects(router.resolve("pending"), /storage unavailable/);
 }
 
-console.log("Computer Code Mode routing recovery tests passed.");
-
 {
 	const f = fixture();
 	const before = {

@@ -195,9 +195,6 @@ const samePhysical = structuredClone(leaf);
 samePhysical.selected.owner = owner;
 samePhysical.selected.accepted.owner = owner;
 assert.throws(() => privateInferenceOriginGuard(samePhysical, () => {}, input));
-console.log(
-	"PASS private snapshots, full-input hash, original root/leaf tuple and explicit zero epoch",
-);
 const admission = () =>
 	Response.json({
 		json: {
@@ -248,9 +245,6 @@ for (const callback of [
 	);
 	assert.equal(sends, 0);
 }
-console.log(
-	"PASS nested async/thenable guard denial at actual Workers AI binding",
-);
 let sendCount = 0;
 const pending = new Map<string, () => void>();
 const env = {
@@ -299,9 +293,6 @@ await assert.rejects(pa, { phase: "before_dispatch" });
 assert.equal(sendCount, 1);
 assert.equal(readPrivateInferenceOrigin(a)?.root.objectName, "original-root");
 assert.equal(readPrivateInferenceOrigin(b)?.root.objectName, "root-b");
-console.log(
-	"PASS out-of-order actual billing retains each original private capture",
-);
 
 // The cap starts at original capture, rather than the first request or retry.
 {
@@ -322,6 +313,3 @@ console.log(
 		Date.now = savedNow;
 	}
 }
-console.log(
-	"PASS private cap begins at original capture and cannot be renewed by clones",
-);

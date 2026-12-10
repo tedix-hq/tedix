@@ -47,5 +47,3 @@ assert.equal(
 	false,
 	"the local-development token path rejects mismatches",
 );
-
-console.log("skill-runtime auth tests passed");

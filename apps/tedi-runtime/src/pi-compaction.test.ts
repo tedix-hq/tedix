@@ -76,6 +76,3 @@ assert.deepEqual(
 	snapshot,
 	"Compaction must not mutate source history",
 );
-console.log(
-	"PASS empty compaction skips inference while mixed spans retain exact content and policy",
-);

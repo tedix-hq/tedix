@@ -165,10 +165,6 @@ try {
 	console.error = originalError;
 }
 
-console.log(
-	"PASS: context failures remain private and configured observer stays functional",
-);
-
 // Scripted fixture assertion; this is not evidence of a production Durable Object.
 function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
 	const owner = { orgId, tediId: "fixture-tedi", objectId: "a".repeat(64) };

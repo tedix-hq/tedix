@@ -472,8 +472,6 @@ await replaceRepoFallbackSnapshot(ws, []);
 assert.equal(await ws.exists("repo"), false);
 await replaceRepoFallbackSnapshot(ws, []);
 
-console.log("workspace-fs adapter over real VFS: all assertions passed");
-
 // ── run_git argv gate ───────────────────────────────────────────────
 
 assert.deepEqual(validateGitCliArgs(["status"]), {
@@ -937,8 +935,6 @@ const badRef = await runRepoClone(
 	{ tediId: "t-1", ref: "../evil" },
 );
 assert.equal(badRef.ok, false);
-
-console.log("workspace-fs.test.ts OK");
 
 // Register the native Git factory at Workspace construction. A client getter
 // alone must not pass this test while every repository operation fails at runtime.

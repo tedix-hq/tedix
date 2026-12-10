@@ -248,7 +248,3 @@ try {
 	console.warn = originalWarn;
 	console.error = originalError;
 }
-
-console.log(
-	"PASS: runtime failure events retain shape without private content",
-);

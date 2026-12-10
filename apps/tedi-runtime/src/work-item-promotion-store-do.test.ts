@@ -99,9 +99,6 @@ try {
 		logger: { log() {}, warn() {} },
 	});
 	assert.equal(creates, before);
-	console.log(
-		"Work promotion reservations: run/day bounds, restart, concurrency and uncertain writes passed",
-	);
 } finally {
 	Date.now = originalNow;
 }

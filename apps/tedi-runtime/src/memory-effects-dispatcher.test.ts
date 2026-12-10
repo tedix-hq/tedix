@@ -191,5 +191,3 @@ for (const [sessionKey, expected] of [
 	await Promise.all(background);
 	assert.equal(awaited, expected, `workflow commit ${sessionKey}`);
 }
-
-console.log("memory-effects-dispatcher OK");

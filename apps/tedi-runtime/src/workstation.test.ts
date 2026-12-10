@@ -1222,9 +1222,6 @@ for (const [name, payload] of Object.entries(malformedProvisionResponses)) {
 		);
 	}
 }
-console.log(
-	"Workstation transport: canonical persisted acquisitions, unchanged errors and no synthetic authority pass",
-);
 
 // Valid same-tenant leases still belong to one requested Work/run/generation.
 {

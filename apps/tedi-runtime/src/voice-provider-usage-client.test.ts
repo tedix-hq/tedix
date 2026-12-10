@@ -155,5 +155,3 @@ const input = {
 		[{ event: "voice.provider_usage_binding_missing" }],
 	]);
 }
-
-console.log("voice-provider-usage-client.test.ts: all assertions passed");

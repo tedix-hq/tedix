@@ -135,4 +135,3 @@ for (const failure of [
 	assert.equal("runId" in result.messages[0], false);
 	assert.equal("error" in result.messages[0], false);
 }
-console.log("runtime parent turn wiring characterization passed");

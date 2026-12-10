@@ -239,9 +239,6 @@ for (const asyncMode of [false, true]) {
 		);
 	}
 }
-console.log(
-	"PASS: strict restriction, real facet registry/model parity, injection and no-learning commit",
-);
 
 // Reading guidance must not train its recency or later influence state.
 async function directiveRead(disabled: boolean) {

@@ -290,4 +290,3 @@ for (const malformed of [
 		{ inputTokens: 0, outputTokens: 0, totalTokens: 0 },
 	]);
 }
-console.log("tool-free-pi-provider OK");

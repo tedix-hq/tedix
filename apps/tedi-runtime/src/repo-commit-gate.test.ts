@@ -60,7 +60,6 @@ import {
 	}
 }
 
-console.log("repo-commit-gate: command construction and verdicts pass");
 const manifest = await repoSnapshotManifest({
 	owner: "fictional",
 	repo: "repository",

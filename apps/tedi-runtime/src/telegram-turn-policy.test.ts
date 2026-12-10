@@ -168,5 +168,3 @@ assert.deepEqual(decideTelegramTurn(perGroup, group(alice, true, "-700")), {
 	accept: false,
 	reason: "group_disabled",
 });
-
-console.log("telegram-turn-policy OK");

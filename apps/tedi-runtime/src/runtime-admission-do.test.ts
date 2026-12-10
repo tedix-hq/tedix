@@ -74,7 +74,6 @@ assert.equal(
 	await adapter.assertOriginalClaim({ runId: "operation", inputHash }),
 	original,
 );
-console.log("runtime admission immutable operation boundary passed");
 
 const deliveredChild = {
 	run_id: "original-child",
@@ -143,7 +142,6 @@ for (const change of [
 			}),
 		/unknown external effect receipt/,
 	);
-console.log("native effect disposition boundary passed");
 
 const wireDb = new Database(":memory:");
 let wireTransactionDepth = 0;
@@ -250,4 +248,3 @@ assert.throws(
 	() => wireAdmission.assertAcceptedTurnSync({ runId: "observer" }),
 	/dispatch denied/,
 );
-console.log("synchronous genuine observer claim boundary passed");

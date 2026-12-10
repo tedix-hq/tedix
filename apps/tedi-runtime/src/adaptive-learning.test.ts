@@ -45,5 +45,3 @@ assert.equal(
 	false,
 	"Home's read-only brief wording does not disable learning for a memory-bearing request",
 );
-
-console.log("PASS: adaptive learning turn gates");

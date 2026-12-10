@@ -148,4 +148,3 @@ const internal = (path: string, method = "POST", body?: string) =>
 		assert.equal(((await response.json()) as { error: string }).error, error);
 	}
 }
-console.log("Runtime request boundary characterization tests passed");

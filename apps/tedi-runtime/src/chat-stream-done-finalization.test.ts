@@ -235,4 +235,3 @@ const answer = {
 	assert.equal(frames.at(-1)?.kind, "done");
 	assert.deepEqual(events, ["accepted:onLedgerMirror"]);
 }
-console.log("chat-stream-done-finalization OK");

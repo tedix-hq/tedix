@@ -47,5 +47,3 @@ assert.equal(
 	}),
 	"\n## 2026-05-29T12:00:00.000Z  assistant  `turn-1`\n\nDone.\n\n---\n",
 );
-
-console.log("artifacts-contract.test.ts: ok");

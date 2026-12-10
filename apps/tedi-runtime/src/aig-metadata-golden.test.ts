@@ -93,5 +93,3 @@ assert.equal(
 	} as unknown as AigMetadata),
 	null,
 );
-
-console.log("aig-metadata-golden.test.ts OK");

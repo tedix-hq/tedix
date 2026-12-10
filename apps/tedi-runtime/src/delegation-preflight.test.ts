@@ -304,9 +304,6 @@ await assert.rejects(
 	/orders_status_summary reaches its tenant connection only through the provider's embedded assistant.*no rounds were run/,
 );
 assert.equal(embeddedOnlyModelCalls, 0);
-console.log(
-	"PASS delegated tool authority and checkout preflight replay before inference",
-);
 // Replay (tenant runs 30ba6932, 22f5429b): the gateway's create_os_output
 // input schema is 16,704 characters, over the 16,000-character prompt cap, and
 // the preflight failed the whole turn after ten minutes with no tool run. An

@@ -424,7 +424,6 @@ for (const type of ["text", "thinking"] as const) {
 	);
 	assert.equal(piViewShowsSettlement(view({}), undefined), false);
 }
-console.log("conversation-facet native projection OK");
 
 // Payload verification only: native registry/admission and wake semantics live in Worker fixtures.
 {

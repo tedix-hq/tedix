@@ -44,17 +44,11 @@ assert.deepEqual(
 	{ workItemId: "direct-work-item" },
 	"an explicit Work Item never inherits stale ambient Kernel correlation",
 );
-console.log(
-	"PASS: explicit Work Item preserved; stale ambient Kernel correlation excluded",
-);
 
 assert.deepEqual(
 	withWorkstationTurnContext({ kernelRunId: "direct-kernel-run" }, ambient),
 	{ kernelRunId: "direct-kernel-run" },
 	"an explicit Kernel run never inherits an unrelated ambient Work Item",
-);
-console.log(
-	"PASS: explicit Kernel run preserved; stale ambient Work Item excluded",
 );
 
 assert.deepEqual(withWorkstationTurnContext({ leaseId: "lease-1" }, ambient), {
@@ -79,7 +73,6 @@ assert.equal(
 	null,
 	"a different explicit run cannot inherit the active conversation",
 );
-console.log("PASS: scope-free delegated call inherits its active turn binding");
 
 assert.deepEqual(
 	resolveWorkstationTurnIdentity(
@@ -100,10 +93,6 @@ assert.deepEqual(
 		runId: "cto:child-run",
 		workItemId: "child-work",
 	},
-);
-
-console.log(
-	"PASS: workstation turn context remains bound to the calling child",
 );
 
 // Dispatch correlation remains available without an MCP/platform binding.

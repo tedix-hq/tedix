@@ -111,5 +111,3 @@ assert.equal(
 	}),
 	"Fake Other Speaker",
 );
-
-console.log("telegram-config.test.ts OK");

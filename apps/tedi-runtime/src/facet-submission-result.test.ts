@@ -58,4 +58,3 @@ for (const status of [
 		new RegExp(status),
 	);
 assert.throws(() => submissionAssistantText(null, message), /not found/);
-console.log("facet-submission-result OK");

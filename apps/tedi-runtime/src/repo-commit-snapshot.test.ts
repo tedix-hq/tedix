@@ -405,10 +405,4 @@ if (!nativeSupported) {
 	});
 	assert.notEqual(r.status, 0);
 	assert.match(r.stderr, /snapshot_directory_anchor_unavailable/);
-	console.log(
-		"exact tree snapshot: unsupported host refuses; Linux causal cases require Linux or TEDIX_EXACT_TREE_LINUX_IMAGE",
-	);
-} else
-	console.log(
-		"exact tree snapshot: causal source, deletion, dependency, directory-swap and containment tests passed",
-	);
+}

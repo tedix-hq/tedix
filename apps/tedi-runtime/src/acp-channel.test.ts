@@ -309,6 +309,3 @@ function probe() {
 	await p.connect("owner", "conversationId=obsolete");
 	assert.equal(p.data.get("pi:acp:session:connection"), DEFAULT_SESSION_KEY);
 }
-console.log(
-	"ACP authority, immutable input, cancellation, regeneration, isolated clear and strict stream completion passed",
-);

@@ -77,9 +77,6 @@ for (const normal of [
 }
 assert.equal(isBlindVerificationSession(undefined), false);
 assert.equal(isBlindVerificationSession(null), false);
-console.log(
-	"PASS: isBlindVerificationSession matches only the judge key shape",
-);
 
 // ── Lean workflow-synthesis keys ──────────────────────────────────────────────
 assert.equal(WORKFLOW_SYNTH_SESSION_PREFIX, "workflow:synth:");
@@ -101,7 +98,6 @@ for (const plain of [
 		`plain session key must not be lean synthesis: ${JSON.stringify(plain)}`,
 	);
 }
-console.log("PASS: isWorkflowSynthesisSession matches only workflow:synth:*");
 
 // The work-order turn is decided by what the API set on the dispatch, never by
 // the wording of the message, and never for a tedi a person picked.
@@ -193,7 +189,6 @@ function trackingSources(): {
 		[],
 		"blind turn must not even CALL the sources — no memory read, not a read-and-discard",
 	);
-	console.log("PASS: blind session → no addenda, no cognitive reads");
 }
 
 // ── Composer: a lean workflow-synthesis session is gated the same way ─────────
@@ -209,7 +204,6 @@ function trackingSources(): {
 		[],
 		"lean synthesis turn must not even CALL the sources — the ~22k-token haul is the cost being cut",
 	);
-	console.log("PASS: workflow:synth session → no addenda, no cognitive reads");
 }
 
 // ── Composer: a normal session still gets everything, in order ────────────────
@@ -235,9 +229,6 @@ function trackingSources(): {
 		].join("\n\n"),
 		"normal turn: all four blocks, joined with a blank line",
 	);
-	console.log(
-		"PASS: normal session → directives + brain digest + skills + retrieved skills",
-	);
 }
 
 // An explicit Home work order keeps personal memory and operational skill
@@ -259,7 +250,6 @@ function trackingSources(): {
 			"## Retrieved Skills (act-time match: 1)\nprice-watch steps",
 		].join("\n\n"),
 	);
-	console.log("PASS: Home delegation → memory + skill guidance, no directives");
 }
 
 // A turn with no session key at all (a caller that cannot supply one) keeps the
@@ -274,7 +264,6 @@ function trackingSources(): {
 		addenda.includes("## Memory"),
 		"missing session key must not accidentally blind a normal turn",
 	);
-	console.log("PASS: absent session key → addenda still injected");
 }
 
 // ── Composer: empty blocks are dropped; a failing block never breaks the turn ─
@@ -302,10 +291,7 @@ function trackingSources(): {
 		["brainDigest"],
 		"the failure is reported, not swallowed",
 	);
-	console.log("PASS: fail-soft per block");
 }
-
-console.log("PASS: cognitive-addenda blind-verification guard");
 
 // Independent reads overlap; skill retrieval must await guidance's corpus warm.
 {

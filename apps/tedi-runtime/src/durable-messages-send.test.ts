@@ -54,7 +54,6 @@ assert.equal(
 	true,
 	"bare-string throw",
 );
-console.log("PASS: isDuplicateWorkflowInstanceError");
 
 // ── Dangling-turn detector (adoption-review backlog #4 telemetry) ─────────────
 {
@@ -95,7 +94,6 @@ console.log("PASS: isDuplicateWorkflowInstanceError");
 		500,
 		"custom lease is honored",
 	);
-	console.log("PASS: findDanglingUserTurnAgeMs detector");
 }
 
 const events = new Map<string, TediRuntimeEvent>();
@@ -231,9 +229,6 @@ assert.equal(
 		})
 	).assistant?.content,
 	"ephemeral",
-);
-console.log(
-	"PASS: durable ledger acknowledgement, publication failure, terminal replay, ephemeral sessions",
 );
 
 await assert.rejects(

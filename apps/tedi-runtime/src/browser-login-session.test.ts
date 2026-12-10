@@ -212,5 +212,3 @@ const kinds = (events: BrowserLoginEvent[]) =>
 	assert.equal(await h.sessions.forget("tedi_request"), null);
 	assert.deepEqual(kinds(h.events), ["recorded", "ended:tedi_request"]);
 }
-
-console.log("browser-login-session tests passed");

@@ -124,8 +124,6 @@ assert.doesNotMatch(
 	/multiple backends|npm test|retry.*backend/i,
 );
 
-console.log("computer-workspace-tools OK (native tools + isolate routing)");
-
 assert.equal(
 	disposedExecutions,
 	execCalls.length,

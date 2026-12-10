@@ -531,5 +531,3 @@ assert.equal(await configuredReasoning({}), null);
 	const os = await streamedTurn({ surface: "os" }, {});
 	assert.equal("model_ref" in os.body, false);
 }
-
-console.log("embedded Cap'n hard cutover OK");

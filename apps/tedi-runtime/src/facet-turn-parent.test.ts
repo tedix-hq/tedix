@@ -1477,8 +1477,6 @@ async function mirror(options: {
 // ── the Worker entry exports the facet classes for ctx.exports ───────────────
 assert.equal(typeof runtimeWorker.ConversationFacet, "function");
 
-console.log("facet-turn-parent OK");
-
 {
 	const refs = [
 		{

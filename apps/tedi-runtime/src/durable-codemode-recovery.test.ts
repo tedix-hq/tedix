@@ -127,4 +127,3 @@ for (const action of ["approve", "reject", "rollback"]) {
 		assert.equal(mutations, 1, action);
 	}
 }
-console.log("durable-codemode-recovery OK");

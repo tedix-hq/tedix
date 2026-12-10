@@ -169,5 +169,3 @@ assert.equal(
 	),
 	CHAT_REF,
 );
-
-console.log("model-policy.test.ts: all assertions passed");

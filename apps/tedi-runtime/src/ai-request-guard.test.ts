@@ -125,5 +125,3 @@ assert.doesNotThrow(() => assertAiRequestSize(form, "1"));
 const stream = new ReadableStream<Uint8Array>();
 assert.doesNotThrow(() => assertAiRequestSize(stream, "1"));
 assert.equal(stream.locked, false);
-
-console.log("PASS: AI request limit normalization and body byte boundaries");

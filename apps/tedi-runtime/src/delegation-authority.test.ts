@@ -384,8 +384,6 @@ assert.equal(
 	"a null delegationAuthorityMode must default to shadow",
 );
 
-console.log("All delegated authority envelope tests passed.");
-
 const composedApprovalTools = restrictDelegatedToolSet(
 	supervisedDelegationToolSet(supervisedTools, true, true),
 	envelope,
@@ -502,7 +500,6 @@ assert.deepEqual(
 	{},
 	"enforce mode exposes no descriptors at all if the envelope is lost",
 );
-console.log("All native Computer delegation capability tests passed.");
 
 // Operator records are a separate, read-only request ceiling; ordinary children
 // must not inherit the readers merely because their parent can read records.

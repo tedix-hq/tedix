@@ -285,5 +285,3 @@ const policyDb = (first: () => Promise<unknown>) => ({
 	]);
 	assert.deepEqual(cancelled, ["old-id"]);
 }
-
-console.log("cron-sync-route OK");

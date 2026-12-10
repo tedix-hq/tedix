@@ -267,5 +267,3 @@ for (const failure of ["getError", "putError"] as const) {
 	storage.values.set("cm_execution_replay_grants", "invalid json");
 	assert.equal(await gate.consumeReplayGrant("session", "hash-a"), null);
 }
-
-console.log("cm-execution-concurrency.test.ts OK");

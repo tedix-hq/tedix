@@ -11,7 +11,6 @@ import { REPOSITORY_STARTING_INSTRUCTION } from "./computer-acquisition";
 
 async function test(name: string, run: () => Promise<void>) {
 	await run();
-	console.log(`PASS ${name}`);
 }
 
 function fixture() {

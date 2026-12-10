@@ -796,6 +796,4 @@ test("daily log schedules pause when drained, preserve unresolved effects, and r
 for (const [name, fn] of tests) {
 	locks.clear();
 	await fn();
-	console.log(`PASS ${name}`);
 }
-console.log(`${tests.length} native Pi parent service tests passed`);

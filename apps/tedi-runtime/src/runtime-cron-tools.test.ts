@@ -137,7 +137,6 @@ const job = {
 		error: "no cron job with id old-job",
 	});
 }
-console.log("Runtime cron tool characterization tests passed");
 
 // A recurring fire is held back only by an open run of the same schedule.
 {
@@ -174,5 +173,4 @@ console.log("Runtime cron tool characterization tests passed");
 		await openCronRun(storage, "job-d", "cron_job-d_1900000000", now),
 		null,
 	);
-	console.log("PASS: recurring fire is skipped while the previous run is open");
 }

@@ -234,5 +234,3 @@ assert.equal(
 	buildR2SqlIntrospection({ action: "drop_everything" as never }, TABLE).ok,
 	false,
 );
-
-console.log("r2-sql-scope.test.ts OK");

@@ -282,5 +282,3 @@ const options = { toolCallId: "domain-test", messages: [] };
 	await tools.browser_session_close.execute({}, options);
 	assert.equal(calls.length, 1);
 }
-
-console.log("runtime domain tool characterization tests passed");

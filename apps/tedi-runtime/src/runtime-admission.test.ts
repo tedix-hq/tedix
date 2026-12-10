@@ -203,6 +203,3 @@ assert.throws(
 		}),
 	/retired/,
 );
-console.log(
-	"Durable admission CAS, exact turn identity, retained claims, late receipt reconciliation and no automatic reopen passed",
-);

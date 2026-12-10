@@ -83,4 +83,3 @@ await assert.rejects(
 	assert.deepEqual(asked, ["run-canceled"]);
 	assert.equal(reserved, 0);
 }
-console.log("pi-recovery OK");

@@ -104,4 +104,3 @@ assert.deepEqual(
 	limits,
 	names.map(() => 1),
 );
-console.log("durable Code Mode runtime name and SDK adapter tests passed");

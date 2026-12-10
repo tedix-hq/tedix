@@ -251,5 +251,3 @@ for (const warmResponse of [
 	await preparedTedixMcpAITools(runtime, null);
 	assert.equal(described, false, "an unbound binding must not describe");
 }
-
-console.log("embedded-internal-routes.test.ts: all assertions passed");

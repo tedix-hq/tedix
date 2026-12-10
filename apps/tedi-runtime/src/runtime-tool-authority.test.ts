@@ -689,5 +689,3 @@ for (const status of ["paused", "running"] as const) {
 		),
 	);
 }
-
-console.log("runtime tool authority durable code characterization passed");

@@ -111,5 +111,3 @@ const turn = (origin: string, visitor: string, n: number) => ({
 		false,
 	);
 }
-
-console.log("embedded-turn-quota-stream OK");

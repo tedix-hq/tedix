@@ -109,5 +109,3 @@ assert.match(
 		Buffer.from("---\nname: x\n---\n# X\n", "utf8").toString("base64"),
 	),
 );
-
-console.log("publish-shared.test.ts: all assertions passed");

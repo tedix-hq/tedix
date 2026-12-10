@@ -140,5 +140,3 @@ function recordingSink(): FrameSink & {
 	assert.equal(publicCaller.response.status, 403);
 	assert.equal(publicCaller.forwarded.length, 0);
 }
-
-console.log("chat-stream-resume-endpoint OK");

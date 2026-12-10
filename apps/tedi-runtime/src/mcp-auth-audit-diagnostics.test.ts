@@ -163,5 +163,3 @@ try {
 } finally {
 	console.error = originalError;
 }
-
-console.log("MCP auth and audit failures keep bounded, content-free topology");

@@ -116,7 +116,3 @@ const passthrough = await repairMalformedToolCall({
 });
 assert.ok(passthrough);
 assert.deepEqual(JSON.parse(passthrough.input as string), { limit: 10 });
-
-console.log(
-	"✓ repair-tool-call: fences, double encoding, envelopes, and bounds",
-);

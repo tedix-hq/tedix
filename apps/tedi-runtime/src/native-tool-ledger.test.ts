@@ -283,8 +283,6 @@ assert.deepEqual(nativeToolOutcome({ isError: true, error: "x" }), {
 	error: "x",
 });
 
-console.log("Native tool ledger: exec/read_execution/failure/skip cases pass");
-
 // --- Production receipts: domain association and independent serialized space ---
 
 function receiptPreview(value: unknown): Record<string, unknown> {
@@ -548,4 +546,3 @@ await ledger.observe(
 	async () => ({ ok: true, artifactId: "artifact-2" }),
 );
 assert.equal(published.at(-1)?.payload?.producedArtifactIds, undefined);
-console.log("Native execution receipt production regressions pass");

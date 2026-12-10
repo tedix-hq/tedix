@@ -40,5 +40,3 @@ assert.equal(
 	).status,
 	200,
 );
-
-console.log("agent-memory-tools.test.ts: all assertions passed");

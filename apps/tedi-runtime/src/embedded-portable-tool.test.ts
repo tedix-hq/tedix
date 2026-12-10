@@ -289,5 +289,3 @@ assert.deepEqual(calls.at(-1), {
 		},
 	},
 });
-
-console.log("embedded portable WebMCP callable admission passed");

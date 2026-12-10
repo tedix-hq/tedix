@@ -174,5 +174,3 @@ for (const file of ["../src/routes/status.ts", "../src/reconciler.ts"]) {
 		);
 	}
 }
-
-console.log("workflow engine error projection tests passed");

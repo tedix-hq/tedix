@@ -137,7 +137,6 @@ async function check(label: string, run: (f: Fixture) => Promise<void>) {
 	const f = fixture();
 	try {
 		await run(f);
-		console.log(`✓ ${label}`);
 	} finally {
 		(f.sqlite as Database & { close(): void }).close();
 	}

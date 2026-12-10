@@ -198,4 +198,3 @@ for (const [mutation, restore] of [
 	sqlite.exec(restore);
 }
 sqlite.close();
-console.log("evaluation-admission D1 integration OK");

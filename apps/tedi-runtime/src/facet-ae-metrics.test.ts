@@ -204,5 +204,3 @@ for (const [stream, errorClass] of [
 	}
 	assert.equal(written.length, 1);
 }
-
-console.log("facet-ae-metrics OK");

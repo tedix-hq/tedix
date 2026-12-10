@@ -95,7 +95,6 @@ assert.equal(
 	"trusted",
 	"a Home delegation runs on the delegation ceiling",
 );
-console.log("PASS: caller trust tier and surface trust");
 
 // --- prepareMcpFacetTurn: untrusted keeps read_skill only + the addendum ---
 {
@@ -123,7 +122,6 @@ console.log("PASS: caller trust tier and surface trust");
 	assert.match(untrusted.system, /This caller is NOT verified/);
 	assert.match(untrusted.system, /^SYSTEM/, "persona stays first");
 }
-console.log("PASS: prepareMcpFacetTurn trust");
 
 // --- the durable workflow turn maps the tier onto the facet turn ---
 async function workflowTurn(input: Record<string, unknown>) {
@@ -168,7 +166,6 @@ async function workflowTurn(input: Record<string, unknown>) {
 	assert.equal(delegated.prepared.trust, "trusted");
 	assert.equal(delegated.commit.learningMode, undefined);
 }
-console.log("PASS: workflow turn trust mapping");
 
 // --- /__internal/inject (sync): tier threads, member-only fields strip ---
 function injectProbe() {
@@ -252,7 +249,6 @@ async function inject(
 	assert.equal(foreign.durable?.callerTrust, "foreign");
 	assert.equal(foreign.durable?.learningMode, undefined);
 }
-console.log("PASS: sync inject caller trust");
 
 // --- /__internal/inject (async): a foreign caller cannot claim a delegation ---
 {
@@ -283,7 +279,6 @@ console.log("PASS: sync inject caller trust");
 	assert.equal(foreign.dispatched?.homeRunId, undefined);
 	assert.equal(foreign.dispatched?.callerTrust, "foreign");
 }
-console.log("PASS: async inject caller trust");
 
 // --- /mcp run_tedi_turn carries trust and explicit narrowing into the durable turn ---
 for (const executionRestriction of [
@@ -340,7 +335,6 @@ for (const executionRestriction of [
 	);
 	assert.equal(probe.durable[0]?.callerTrust, "foreign");
 }
-console.log("PASS: mcp run_tedi_turn caller trust");
 
 for (const async of [false, true]) {
 	const result = await inject(
@@ -360,6 +354,3 @@ const restrictedWorkflow = await workflowTurn({
 	noFunds: true,
 });
 assert.equal(restrictedWorkflow.prepared.noFunds, true);
-console.log(
-	"PASS: gateway noFunds persists through inject and workflow preparation",
-);

@@ -83,5 +83,3 @@ const replyTool = marker("reply_to_email");
 	});
 	assert.deepEqual(emailTurnMemoryEffects("trusted"), {});
 }
-
-console.log("email-turn-tools OK");

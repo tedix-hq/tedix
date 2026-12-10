@@ -20,5 +20,3 @@ assert.throws(
 		}),
 	/FACET_TOOL_REGISTRY_UNAVAILABLE/,
 );
-
-console.log("facet-turn-guard OK");

@@ -220,9 +220,6 @@ for (const stale of ["value", "missing", "failure"] as const) {
 		assert.equal(denied.forwarded.length, 0);
 	}
 }
-console.log(
-	"config refresh: auth, cache reload, in-flight invalidation, and non-interrupting DO wiring passed",
-);
 
 // --- config reads that straddle an invalidation are discarded and re-read ---
 {
@@ -336,7 +333,6 @@ for (const via of ["api", "storage", "storage-failure"] as const) {
 	assert.equal(reads, 2, `${via}: the straddling read is repeated`);
 	assert.equal(cache.modelPolicy?.chatModelRef, "fresh");
 }
-console.log("config reads straddling an invalidation are re-read");
 
 // An edited owner rule must replace existing files and the warm cached prompt.
 {

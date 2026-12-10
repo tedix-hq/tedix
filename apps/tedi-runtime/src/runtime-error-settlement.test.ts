@@ -169,9 +169,6 @@ for (const text of ["", "I could not finish: the provider refused."]) {
 		],
 	]);
 }
-console.log(
-	"runtime-error-settlement tests passed: deterministic failure, transient recovery and truthful completion",
-);
 
 // Exercise the actual Workflow callbacks, including its exception boundary.
 // Only the unavailable native SDK base/stub/NonRetryableError are replaced.
@@ -346,6 +343,3 @@ for (const boundary of [
 		assert.equal(sleeps, 0);
 	}
 }
-console.log(
-	"actual Workflow callbacks: confirmed loss is terminal, transient facet/observation failures retry",
-);

@@ -165,9 +165,6 @@ assert.equal(
 	});
 	assert.equal("reasoning" in resolved.turnConfig, false);
 }
-console.log(
-	"Generation policy: inheritance, overrides, restore and unsupported settings pass",
-);
 
 assert.deepEqual(
 	resolveFacetGeneration(

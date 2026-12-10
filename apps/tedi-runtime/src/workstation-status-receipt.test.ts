@@ -98,4 +98,3 @@ assert.deepEqual(model, {
 	leaseId: "lease-1",
 	workstationId: "ws-1",
 });
-console.log("workstation-status-receipt OK");

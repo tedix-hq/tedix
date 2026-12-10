@@ -869,5 +869,3 @@ const malformedError = ledgerMessageForRead({
 });
 assert.equal("error" in malformedError, false);
 assert.equal("runId" in malformedError, false);
-
-console.log("ledger-mirror.test.ts: all assertions passed");

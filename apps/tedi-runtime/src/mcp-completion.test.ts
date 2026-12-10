@@ -54,5 +54,3 @@ result = await failing({
 	argument: { name: "session_key", value: "" },
 });
 assert.deepEqual(result.values, []);
-
-console.log("Tedi MCP completion handler tests passed.");

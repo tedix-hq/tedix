@@ -83,5 +83,3 @@ function fleetRequest(serviceBinding: boolean) {
 	assert.deepEqual(entry.fingerprints, []);
 	assert.match(entry.error ?? "", /not valid base64/);
 }
-
-console.log("master-key-fingerprint: ok");

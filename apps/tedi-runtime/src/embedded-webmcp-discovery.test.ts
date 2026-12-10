@@ -145,7 +145,3 @@ assert.deepEqual(
 	}),
 	{ rankedIds: null, receipt: null },
 );
-
-console.log(
-	"embedded WebMCP discovery remains signed, advisory, and fail-soft",
-);

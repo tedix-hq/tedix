@@ -42,9 +42,6 @@ await requireUnrestrictedModelEgress(
 	"org_elm",
 	"Speech",
 );
-console.log(
-	"PASS auxiliary model policy RPC rejects restricted/unavailable routes and preserves unrestricted routes",
-);
 
 {
 	let allowed = false,
@@ -80,6 +77,3 @@ console.log(
 	await assert.rejects(scoped.run(), /EU_PROVIDER_ROUTE_REQUIRED/);
 	assert.equal(sent, 1);
 }
-console.log(
-	"PASS voice provider reconnects revalidate policy and preserve binding properties",
-);

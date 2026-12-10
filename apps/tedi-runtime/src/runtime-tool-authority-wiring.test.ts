@@ -90,5 +90,3 @@ import { tediDo } from "../test/tedi-do";
 		{ targetId: "tab", pageUrl: "https://example.com", title: null },
 	]);
 }
-
-console.log("runtime tool authority wiring characterization passed");

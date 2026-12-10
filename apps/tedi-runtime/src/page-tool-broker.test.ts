@@ -172,5 +172,3 @@ const nextId = () => `call-${String(++ids).padStart(8, "0")}`;
 	});
 	assert.deepEqual(Object.keys(tools), ["set_decision_card_answer"]);
 }
-
-console.log("page-tool-broker: ok");

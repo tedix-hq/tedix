@@ -315,5 +315,3 @@ assert.equal(
 	);
 	assert.equal(scoped.snapshotPrefix, "workspace/scope-id/");
 }
-
-console.log("workspace-snapshot OK");

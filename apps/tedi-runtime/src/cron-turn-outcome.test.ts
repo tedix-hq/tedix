@@ -129,8 +129,6 @@ assert.equal(
 assert.equal(facetToolResultIndicatesFailure({ ok: true }), false);
 assert.equal(facetToolResultIndicatesFailure({ result: null }), false);
 
-console.log("cron-turn-outcome.test.ts: all assertions passed");
-
 // Review/assignment wakes are real work, even with cron budget provenance.
 for (const isCronTurn of [false, true]) {
 	assert.equal(

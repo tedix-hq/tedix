@@ -528,7 +528,6 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 			`malformed fingerprint rejected: ${String(bad)}`,
 		);
 	}
-	console.log("✓ parseRepoCommitWritePayload enforces array + string caps");
 }
 
 // ── the fingerprint has ONE producer, so it cannot drift ─────────────────────
@@ -581,10 +580,7 @@ const SECRET_PAT = ["ghp", "SECRETPAT_MUST_NOT_LEAK_abcdefgh"].join("_");
 		}).changeFingerprint,
 		null,
 	);
-	console.log("✓ the approval anchor is the declaration's own fingerprint");
 }
-
-console.log("✅ All repo-commit tests passed");
 
 // The proposal stamps once; the declared message survives approval storage and drain.
 {
@@ -670,9 +666,6 @@ console.log("✅ All repo-commit tests passed");
 			})
 		).fingerprint,
 		declaration.fingerprint,
-	);
-	console.log(
-		"✓ proposal provenance survives approval and delayed publication unchanged",
 	);
 }
 

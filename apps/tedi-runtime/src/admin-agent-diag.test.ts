@@ -120,5 +120,3 @@ assert.equal(
 	false,
 	"non-boolean cancelSchedules is rejected",
 );
-
-console.log("admin-agent-diag: all assertions passed");

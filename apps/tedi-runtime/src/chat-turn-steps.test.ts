@@ -117,7 +117,6 @@ function makeHarness() {
 		{ stopReason: "end_turn", responseChars: 10, toolCalls: [] },
 		"the seal records the mechanical transitions summary",
 	);
-	console.log("PASS: settled turn seals the running cron execution");
 }
 
 // ── Facet tool outcomes are part of the durable completion report ------------
@@ -174,7 +173,6 @@ function makeHarness() {
 		"running",
 		"row untouched here — mirrorWorkflowFailure seals failure on the DO",
 	);
-	console.log("PASS: failed turn does not report completion");
 }
 
 // ── Cancel-before-admission: durable tombstone wins before facet execution ──
@@ -204,7 +202,6 @@ function makeHarness() {
 		[result],
 		"cancellation settles the native workflow without retries or a false failure",
 	);
-	console.log("PASS: cancellation tombstone fences workflow admission");
 }
 
 // ── Budget stop: terminal report, but typed for Agent-side failure settlement ─
@@ -228,7 +225,6 @@ function makeHarness() {
 		1,
 		"a deterministic budget stop completes the native Workflow without transient retries",
 	);
-	console.log("PASS: budget stop reports typed terminal result");
 }
 
 // ── Billing policy stop: preserve the denial code for Agent-side settlement ──
@@ -258,7 +254,6 @@ function makeHarness() {
 		[result],
 		"a deterministic billing denial reaches onWorkflowComplete once with its typed code intact",
 	);
-	console.log("PASS: billing policy stop reports typed terminal result");
 }
 
 // Native command pending: survive a workflow restart without rerunning the
@@ -521,5 +516,3 @@ for (const pending of [
 	);
 	assert.equal(tries, 120);
 }
-
-console.log("chat-turn-steps.test.ts: all assertions passed");

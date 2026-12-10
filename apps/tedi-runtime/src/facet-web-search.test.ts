@@ -135,5 +135,3 @@ for (const state of [
 		/capability tool unavailable: web_search/,
 	);
 }
-
-console.log("facet-web-search.test.ts: delegated web search wiring passed");

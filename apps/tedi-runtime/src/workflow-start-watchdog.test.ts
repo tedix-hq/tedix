@@ -44,5 +44,3 @@ assert.deepEqual(
 		reason: "workflow settled complete before confirming its first checkpoint",
 	},
 );
-
-console.log("PASS: workflow start watchdog decisions");

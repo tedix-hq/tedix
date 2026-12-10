@@ -25,5 +25,3 @@ assert.deepEqual(
 	{},
 	"a missing MCP runtime must fail closed to no cron tools",
 );
-
-console.log("cron-tool-surface OK");

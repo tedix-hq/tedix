@@ -303,8 +303,6 @@ function durableProbe(
 // Native ACP admission, immutable input and stream resume are exercised in the
 // actual Pi ConversationFacet workerd lane.
 
-console.log("turn-path-pins OK");
-
 // Legal data URIs larger than the Workflow payload limit never enter params.
 {
 	const images = [

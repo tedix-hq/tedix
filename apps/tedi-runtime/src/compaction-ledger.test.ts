@@ -151,5 +151,3 @@ assert.throws(
 	/missing durable overlay fields/,
 	"a compacted result cannot emit an incomplete durable overlay",
 );
-
-console.log("compaction-ledger OK");

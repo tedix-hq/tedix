@@ -92,5 +92,3 @@ for (const message of [
 		`a real turn failure does not re-drive: ${message}`,
 	);
 }
-
-console.log("PASS: Durable Object deployment reset recovery");

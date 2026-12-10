@@ -99,9 +99,6 @@ assert.equal(result.response.status, 200);
 assert.equal(result.terminated, 1);
 assert.equal(result.abort.signal.aborted, true);
 assert.deepEqual(result.stoppedTurns, [`chat_thread-1:${runId}`]);
-console.log(
-	"PASS: orphan cleanup preserves newer/unknown dispatches and fences exact old work before terminating",
-);
 
 await assert.rejects(
 	probe({ status: "unknown" }),

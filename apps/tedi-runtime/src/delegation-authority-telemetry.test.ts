@@ -111,5 +111,3 @@ assert.match(
 	String((warning?.[1] as { error?: unknown } | undefined)?.error),
 	/recorder unavailable/,
 );
-
-console.log("All delegation authority telemetry tests passed.");

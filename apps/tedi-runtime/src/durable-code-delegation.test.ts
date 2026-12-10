@@ -331,9 +331,6 @@ const toolFailure = await invokeNative("get_code_execution", {
 	},
 });
 assert.equal(toolFailure.isError, true);
-console.log(
-	"durable-code-delegation ingress and native transport tests passed",
-);
 
 const recoveryRequest = await request("recover_code_execution", {
 	execution_id: "exec_recovery",

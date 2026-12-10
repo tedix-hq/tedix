@@ -362,9 +362,6 @@ try {
 		);
 		refUpdate(state);
 	}
-	console.log(
-		"PASS pinned source/target checks, concurrent movement, new branch and non-force publication",
-	);
 } finally {
 	globalThis.fetch = originalFetch;
 }
@@ -461,7 +458,4 @@ assert.equal(
 	decrypted,
 	false,
 	"legacy ledger is rejected before credentials are read",
-);
-console.log(
-	"PASS checkout provenance, safe SDK argv and legacy ledger refusal",
 );

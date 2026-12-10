@@ -266,9 +266,6 @@ assert.equal(
 	"synthetic-process-run",
 	"an explicit process scope wins over mutable active-turn state",
 );
-console.log(
-	"PASS: explicit Kernel process scope precedes mutable active state",
-);
 assert.equal(
 	resolveWorkstationProcessArtifactRunId({
 		activeRunId: "stale-active-run",
@@ -278,9 +275,6 @@ assert.equal(
 	"work-item:direct-work-item",
 	"an explicit direct Work Item wins over stale active-turn state",
 );
-console.log(
-	"PASS: explicit Work Item process scope precedes stale active state",
-);
 assert.equal(
 	resolveWorkstationProcessArtifactRunId({
 		activeRunId: "stale-active-run",
@@ -289,7 +283,6 @@ assert.equal(
 	"work-item:persisted-work-item",
 	"persisted process evidence wins over a later unrelated active turn",
 );
-console.log("PASS: persisted process scope precedes a later unrelated turn");
 const persistedAliasInput = {
 	persistence: {
 		status: "skipped",
@@ -513,8 +506,6 @@ assert.equal(
 	assert.deepEqual(result.artifactIds, []);
 	assert.deepEqual(records, [], "detached reads cannot create unowned claims");
 }
-
-console.log("artifact-recorder.test.ts: ok");
 
 {
 	const controller = new AbortController();

@@ -269,5 +269,3 @@ const tools = {
 	assert.equal(registered.length, 1);
 	assert.equal(registered[0]!.name, "tedi-artifact-file");
 }
-
-console.log("Tedi MCP resources tests passed.");

@@ -189,7 +189,3 @@ assert.equal(
 	learningPassStatus({ aborted: false, observerStatus: "failed" }),
 	"failed",
 );
-
-console.log(
-	"PASS: learning stages budget optional work, time out alone, and keep the outer cap",
-);

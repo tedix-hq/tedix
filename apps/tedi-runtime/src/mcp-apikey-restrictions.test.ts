@@ -190,6 +190,3 @@ for (const options of [
 }
 
 assert.deepEqual(failures, [], "restriction cases unexpectedly authenticated");
-console.log(
-	"Runtime API-key restrictions fail closed and preserve valid scopes",
-);

@@ -89,9 +89,6 @@ try {
 	assert.equal(await runScriptTests([], root), 0);
 	assert.equal(await runScriptTests(["missing.ts"], root, 1, () => {}), 1);
 	await assert.rejects(runScriptTests([], root, 0), /positive integer/);
-	console.log(
-		"runtime runner: bounded concurrency, temp and port isolation, cleanup and fail-fast pass",
-	);
 } finally {
 	rmSync(root, { recursive: true, force: true });
 }

@@ -157,4 +157,3 @@ try {
 } finally {
 	await rm(root, { recursive: true, force: true });
 }
-console.log("qualification-receipt-migration.test.ts OK");

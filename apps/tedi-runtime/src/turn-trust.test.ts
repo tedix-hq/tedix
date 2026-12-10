@@ -110,5 +110,3 @@ const reply = marker("reply");
 	});
 	assert.deepEqual(trustedTurnMemoryEffects("trusted"), {});
 }
-
-console.log("turn-trust OK");

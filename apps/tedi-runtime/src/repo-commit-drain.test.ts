@@ -120,7 +120,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.equal(store.markedCommitted[0]?.id, "row-1");
 	assert.equal(store.markedCommitted[0]?.opts.commitSha, "deadbeef");
 	assert.equal(store.markedError.length, 0, "no errors");
-	console.log("✓ 1. approved row → executeRow called + markCommitted");
 }
 
 // ── 2. execute fails → markError called ──────────────────────────────────────
@@ -140,7 +139,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.equal(store.markedError[0]?.id, "row-1");
 	assert.equal(store.markedError[0]?.message, "repo_not_found");
 	assert.equal(store.markedCommitted.length, 0, "no committed");
-	console.log("✓ 2. execute fails → markError called");
 }
 
 // ── 3. rejected → markAbandoned called ───────────────────────────────────────
@@ -159,7 +157,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.equal(store.markedAbandoned[0], "row-1");
 	assert.equal(store.markedCommitted.length, 0);
 	assert.equal(store.markedError.length, 0);
-	console.log("✓ 3. rejected → markAbandoned called");
 }
 
 // ── 4. cancelled → markAbandoned called ──────────────────────────────────────
@@ -175,7 +172,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	await drainRepoCommits({ store, tediId: "tedi-1", getStatus, executeRow });
 
 	assert.equal(store.markedAbandoned[0], "row-1");
-	console.log("✓ 4. cancelled → markAbandoned called");
 }
 
 // ── 5. expired → markAbandoned called ────────────────────────────────────────
@@ -191,7 +187,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	await drainRepoCommits({ store, tediId: "tedi-1", getStatus, executeRow });
 
 	assert.equal(store.markedAbandoned[0], "row-1");
-	console.log("✓ 5. expired → markAbandoned called");
 }
 
 // ── 6. pending → untouched ────────────────────────────────────────────────────
@@ -212,7 +207,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.equal(store.markedCommitted.length, 0);
 	assert.equal(store.markedError.length, 0);
 	assert.equal(store.markedAbandoned.length, 0);
-	console.log("✓ 6. pending → untouched");
 }
 
 // ── 7. already-claimed (claimForExecution returns null) → executeRow NOT called
@@ -236,7 +230,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 		"executeRow NOT called when claim returns null",
 	);
 	assert.equal(store.markedCommitted.length, 0);
-	console.log("✓ 7. already-claimed → executeRow NOT called");
 }
 
 // ── 8. stuck recovery invoked (failStuckCommitting called with stuckMs) ───────
@@ -264,7 +257,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 		"failStuckCommitting called",
 	);
 	assert.equal(store.failStuckCalledWith[0], 30_000, "called with stuckMs");
-	console.log("✓ 8. stuck recovery invoked with correct stuckMs");
 }
 
 // ── 9. row without approvalRequestId → skipped ────────────────────────────────
@@ -291,7 +283,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 		"getStatus not called for row without approvalRequestId",
 	);
 	assert.equal(executeRowCalls.length, 0, "executeRow not called");
-	console.log("✓ 9. row without approvalRequestId → skipped");
 }
 
 // ── 10. maxRows bounds the number of rows processed ──────────────────────────
@@ -320,7 +311,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	// The store.listParked(3) is called with 3 — only those rows are considered.
 	// Since all pending, nothing committed/errored/abandoned.
 	assert.equal(store.markedCommitted.length, 0);
-	console.log("✓ 10. maxRows bounds row processing");
 }
 
 // ── 11. failStuckParked is called with stuckMs * 10 ──────────────────────────
@@ -352,7 +342,6 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 		300_000,
 		"failStuckParked called with stuckMs*10 (300_000)",
 	);
-	console.log("✓ 11. failStuckParked invoked with stuckMs * 10");
 }
 
 // ── 12. Parallel status poll: failed getStatus for one row does not block others
@@ -389,7 +378,4 @@ function makeStore(rows: RepoCommitRow[]): DrainRepoCommitStore & {
 	assert.ok(executeRowCalls.includes("row-c"), "row-c executed");
 	assert.ok(!executeRowCalls.includes("row-b"), "row-b skipped (poll failed)");
 	assert.equal(store.markedCommitted.length, 2, "2 rows committed");
-	console.log("✓ 12. failed getStatus for one row does not block other rows");
 }
-
-console.log("✅ All repo-commit-drain tests passed");

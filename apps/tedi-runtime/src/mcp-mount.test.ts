@@ -183,8 +183,6 @@ for (const name of ["execute_muscle_code", "save_muscle_code"]) {
 	}
 }
 
-console.log("All mcp-mount tests passed.");
-
 assert.equal(
 	await shouldHydrateCodeModeForMcpRequest(
 		mcpPost({

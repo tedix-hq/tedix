@@ -113,6 +113,3 @@ assert.deepEqual(
 		},
 	],
 );
-console.log(
-	"browser-results: RSS/Atom projection, durable overflow, pagination, scope isolation, Unicode, search, injection and storage failures passed",
-);

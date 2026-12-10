@@ -1219,5 +1219,4 @@ test("compaction settles its captured reservation after mutable host ownership c
 
 for (const entry of cases) {
 	await entry.run();
-	console.log(`PASS ${entry.name}`);
 }

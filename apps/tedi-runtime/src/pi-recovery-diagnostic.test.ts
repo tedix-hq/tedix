@@ -165,9 +165,6 @@ await assert.rejects(
 	probe.inspectRecovery("exact:session", "missing-operation"),
 	/operation_unavailable/,
 );
-console.log(
-	"Native Pi recovery projection: bounded metadata, no payloads, exact ownership and read-only lookup pass",
-);
 // An owned operation uses only native lookup and inspection, never a turn API.
 {
 	const calls: string[] = [];
@@ -254,4 +251,3 @@ assert.throws(
 		}),
 	/pi_recovery_projection_invalid/,
 );
-console.log("Native Pi recovery failures: fixed reason codes pass");

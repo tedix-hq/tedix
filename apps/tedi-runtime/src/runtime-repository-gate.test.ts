@@ -184,6 +184,3 @@ assert.equal(
 	false,
 	"failed process admission cannot authorize publication",
 );
-console.log(
-	"repository exact-tree gate: scope, admission, terminal evidence and immutable manifest fences passed",
-);

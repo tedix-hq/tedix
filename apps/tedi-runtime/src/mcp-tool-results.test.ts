@@ -128,5 +128,3 @@ await rejects(
 	assert.equal((spaced as { found: boolean }).found, false);
 	assert.equal((spaced as { query: string }).query, " 😀 ");
 }
-
-console.log("mcp-tool-results.test.ts: all assertions passed");

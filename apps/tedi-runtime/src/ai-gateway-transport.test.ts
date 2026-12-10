@@ -175,5 +175,3 @@ const noopFetch = async () => new Response("{}");
 	);
 	assert.deepEqual(bindingCalls, []);
 }
-
-console.log("ai-gateway-transport.test.ts: all assertions passed");

@@ -340,8 +340,6 @@ function harness(
 	);
 }
 
-console.log("runtime-event-outbox.test.ts OK");
-
 // A terminal cannot overtake selectively failing tool evidence. Cold redrive does
 // not rely on insertion/key order; unrelated runs continue independently.
 {

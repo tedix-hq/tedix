@@ -29,4 +29,3 @@ assert.deepEqual(
 	shapeStepTelemetry({ heapProxy: heap.snapshot() }).heapProxy,
 	heap.snapshot(),
 );
-console.log("turn-heap-proxy OK");

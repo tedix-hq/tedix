@@ -155,7 +155,3 @@ try {
 	console.error = originalError;
 	console.warn = originalWarn;
 }
-
-console.log(
-	"Tedi trace and artifact failures keep content out of logs and results",
-);

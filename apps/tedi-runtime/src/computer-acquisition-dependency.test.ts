@@ -316,7 +316,3 @@ assert.equal((await uncertain.selected())?.leaseId, "uncertain-lease");
 	assert.equal(resumed.cwd, "/home/tedi/workstation/repo");
 	assert.equal(failoverOpens, 1);
 }
-
-console.log(
-	"Computer acquisition: settled repository dependency and immutable Attempt continuation pass",
-);

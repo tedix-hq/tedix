@@ -187,4 +187,3 @@ assert.equal(
 	false,
 );
 assert.equal((await schema.validate!({ id })).success, true);
-console.log("skill-read.test.ts: all assertions passed");

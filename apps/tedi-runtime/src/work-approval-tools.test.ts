@@ -241,5 +241,3 @@ for (const discovery of ["throw", "pending"] as const) {
 
 // These prototype/collaborator assertions are unit evidence, not native
 // persistence or Cloud execution proof.
-
-console.log("work-approval-tools.test.ts: native AITL tool wiring passed");

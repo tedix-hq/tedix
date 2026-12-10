@@ -189,6 +189,3 @@ assert.deepEqual(
 		globalThis.fetch = originalFetch;
 	}
 }
-console.log(
-	"PASS workspace original Git ACK return, empty input and held identity write",
-);

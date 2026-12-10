@@ -27,8 +27,6 @@ assert.notEqual(
 	"long workflow ids with shared prefixes remain distinct",
 );
 
-console.log("PASS: workflowInstanceId derivation");
-
 // ---------------------------------------------------------------------------
 // Cancel-before-admission contract: a successful native `terminate()` is not
 // the durable fence because the matching inject can still be in flight. The
@@ -110,8 +108,6 @@ const post = (path: string, body: unknown) =>
 	assert.equal(abort.signal.aborted, false);
 }
 
-console.log("PASS: cancel persists its tombstone before abort and terminate");
-
 {
 	// The cancel lands while the inject persists its dispatch context: the
 	// re-check immediately before native Workflow creation must win.
@@ -178,10 +174,6 @@ console.log("PASS: cancel persists its tombstone before abort and terminate");
 	assert.deepEqual(appended, []);
 }
 
-console.log(
-	"PASS: durable cancellation fences workflow admission + settlement",
-);
-
 // ---------------------------------------------------------------------------
 // Terminal reconciliation arm: a workflow that reached its first checkpoint
 // can still finish without an Agent SDK completion/error callback. The started
@@ -214,10 +206,6 @@ console.log(
 		"number",
 	);
 }
-
-console.log("PASS: started workflow arms terminal reconciliation");
-
-console.log("\nAll async-inject-routing tests passed.");
 
 // Real async admission retains compact references rather than dropping images.
 {

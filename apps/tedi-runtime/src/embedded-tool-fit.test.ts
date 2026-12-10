@@ -88,4 +88,3 @@ assert.equal(
 	}),
 	"",
 );
-console.log("embedded tool fit stays read-only and page-context-free");

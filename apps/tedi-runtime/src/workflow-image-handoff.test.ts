@@ -295,9 +295,6 @@ assert.ok(
 );
 assert.ok(compact.every((ref) => !objects.has(ref.key)));
 await cleanupWorkflowImages(bucket, "tedi", "large");
-console.log(
-	"workflow-image-handoff: ownership, integrity, replay, limits, and paginated cleanup passed",
-);
 
 // A queued microtask can revoke authority after the async preparation returns.
 // The synchronous wire guard runs in the caller immediately before each effect.

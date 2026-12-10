@@ -33,5 +33,3 @@ const invalid = await handleAgentMemoryProjectionInspect(
 	async () => profile,
 );
 assert.equal(invalid.status, 400);
-
-console.log("agent-memory-projection.test.ts: all assertions passed");

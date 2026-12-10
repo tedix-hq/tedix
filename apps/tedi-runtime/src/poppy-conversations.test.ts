@@ -449,6 +449,3 @@ assert.equal(
 	1,
 );
 legacy.close();
-console.log(
-	"Poppy durable ownership, deduplication, events, handoff, Direct Conversations, close, pagination, recovery, public-turn and migration adoption tests passed",
-);

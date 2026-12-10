@@ -102,6 +102,3 @@ for (const [prefix, normalized] of [
 	);
 }
 assert.equal(repoReads, 6);
-console.log(
-	"PASS: artifact listing prefixes stay bounded before storage access",
-);

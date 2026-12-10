@@ -171,4 +171,3 @@ for (const failAt of [1, 2]) {
 		/Adapter unavailable/,
 	);
 }
-console.log("runtime adapter boundary passed");

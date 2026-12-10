@@ -141,7 +141,3 @@ assert.equal(readEvidenceKey("/w", "a.ts"), "/w/a.ts");
 assert.equal(readEvidenceKey("/w", "./sub/../a.ts"), "/w/a.ts");
 assert.equal(readEvidenceKey("/w", "/other/a.ts"), "/other/a.ts");
 assert.equal(readEvidenceKey(undefined, "a.ts"), "a.ts");
-
-console.log(
-	"read-evidence OK (compaction invalidates evidence; stale writes are refused)",
-);

@@ -206,4 +206,3 @@ assert.equal(typeof runtimeWorker.SynthesisSessionFacet, "function");
 	);
 	assert.match(parent.facetNames[0]!, /^eval_[a-f0-9]{64}$/);
 }
-console.log("synthesis-session-facet OK");

@@ -1183,5 +1183,3 @@ assert.equal(DISPATCH_SHIM_VERSION, "v53-workflow-tedi-origin");
 	);
 	assert.equal(orphan.spanVerified, null);
 }
-
-console.log("evidence tests passed");

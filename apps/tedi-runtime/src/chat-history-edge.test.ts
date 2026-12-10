@@ -91,5 +91,3 @@ for (const serviceBinding of [false, true]) {
 	assert.equal(forwarded.get("X-Tedi-Auth-TediId"), EDGE_TEDI.id);
 	assert.equal(forwarded.get("X-Tedix-Can-Approve-Tools"), "false");
 }
-
-console.log("chat-history-edge: ok");

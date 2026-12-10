@@ -165,8 +165,6 @@ assert.equal(
 	assert.ok(names.includes("recover_code_execution"));
 }
 
-console.log("durable-codemode OK");
-
 {
 	const calls: unknown[] = [];
 	const connector = Object.create(TediWorkspaceConnector.prototype);

@@ -63,4 +63,3 @@ assert.ok("workspaceAiTools" in restricted.tools);
 assert.match(restricted.system, /cannot move funds/);
 const normal = await probe.prepareMcpFacetTurn(MCP_FACET_TURN_INPUT);
 assert.ok("workspaceAiTools" in normal.tools);
-console.log("PASS: no-funds turn ceiling and durable propagation");

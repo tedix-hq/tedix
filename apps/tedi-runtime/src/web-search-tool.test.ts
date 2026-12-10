@@ -109,7 +109,3 @@ assert.deepEqual(
 	presentWebSearchResult({ status: "disabled", message: "off" }),
 	{ status: "disabled", message: "off" },
 );
-
-console.log(
-	"web-search-tool: gating, fenced results, citations and run attribution passed",
-);

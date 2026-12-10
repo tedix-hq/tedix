@@ -71,8 +71,6 @@ await assert.rejects(
 	(error: unknown) => error instanceof McpTaskError && error.code === -32_602,
 );
 
-console.log("Direct tedi MCP task handler tests passed.");
-
 await assert.rejects(
 	handlers.get({ taskId: "unknown-run" }),
 	(error) => error instanceof McpTaskError && error.code === -32602,

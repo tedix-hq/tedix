@@ -919,8 +919,6 @@ for (const receipt of [
 	assert.equal(f.reads(), 0);
 }
 
-console.log("computer-workflow-continuation tests passed");
-
 // A queued retry re-reads the checkpoint and still enforces original identity.
 {
 	const f = fixture();

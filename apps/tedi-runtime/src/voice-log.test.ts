@@ -87,5 +87,3 @@ try {
 	console.error = originalError;
 	console.log = originalLog;
 }
-
-console.log("tedi voice logs keep bounded topology without speech content");

@@ -200,5 +200,3 @@ assert.ok(allSelect, "all-scope fact select query was executed");
 assert.match(allSelect.sql, /organization_id = \?/);
 assert.doesNotMatch(allSelect.sql, /tedi_id = \?/);
 assert.deepEqual(allSelect.params, ["org-1", 25, 0]);
-
-console.log("All brain-audit tests passed.");

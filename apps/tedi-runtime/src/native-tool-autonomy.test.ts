@@ -131,4 +131,3 @@ const askAll = await nativeToolAutonomy({
 });
 assert.equal(askAll.autoApprove, false);
 assert.equal(askAll.critical, true);
-console.log("native-tool-autonomy tests passed");

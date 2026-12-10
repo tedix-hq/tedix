@@ -71,4 +71,3 @@ for (const action of ["approve", "reject", "rollback"]) {
 		assert.deepEqual(mutations, []);
 	}
 }
-console.log("durable-codemode-scope OK");

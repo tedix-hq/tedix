@@ -608,5 +608,3 @@ function rejectsInput(tool: { inputSchema: unknown }, input: unknown) {
 		assert.equal(name in pickedUntrusted.tools, false);
 	}
 }
-
-console.log("repository-read-tools.test.ts: repository read tools passed");

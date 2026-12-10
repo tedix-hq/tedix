@@ -669,8 +669,6 @@ assert.deepEqual(Object.keys(build({}).tools), [
 		assert.equal(personChatConversationForInject(metadata, trust), undefined);
 }
 
-console.log("agent-run-tools.test.ts: agent run tools passed");
-
 // Opening Work proposes it with a done-when, keys it by the chat and the
 // words so a retried message names the same item, and plainly refuses a tedi
 // that may not open Work.

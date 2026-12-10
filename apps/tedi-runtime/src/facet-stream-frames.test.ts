@@ -64,5 +64,3 @@ import { parseFacetStreamFrames } from "./facet-stream-frames";
 		'{"type":"tool-input-start","toolCallId":"t1","toolName":"grep"}',
 	);
 }
-
-console.log("facet-stream-frames OK");

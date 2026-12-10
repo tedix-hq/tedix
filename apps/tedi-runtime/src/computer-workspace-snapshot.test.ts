@@ -196,4 +196,3 @@ await assert.rejects(
 	/directory unavailable/,
 );
 assert.equal(commits.length, before);
-console.log("Computer scoped snapshot publication tests passed.");

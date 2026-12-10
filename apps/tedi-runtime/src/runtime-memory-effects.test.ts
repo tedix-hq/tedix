@@ -146,9 +146,6 @@ function fixture() {
 	assert.ok(readDailyLogQueue(f.host).length <= DAILY_LOG_QUEUE_CAP);
 	assert.deepEqual(f.host.state.pendingDailyEntries, []);
 }
-console.log(
-	"PASS bounded daily queue, migration, batch drain, concurrent enqueue and uncertain push recovery",
-);
 {
 	const f = fixture();
 	f.enqueue(20000);

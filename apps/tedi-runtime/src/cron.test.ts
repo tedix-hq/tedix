@@ -152,7 +152,6 @@ assert.equal(
 	"agent:main:project-red",
 	"an in-turn call cannot redirect a schedule outside its bound conversation",
 );
-console.log("PASS: resolveCronSessionKey");
 
 // scheduleToCronJob — cron kind ----------------------------------------------
 // SDK persists Schedule.time in unix SECONDS (floors getTime()/1000 on insert)
@@ -190,7 +189,6 @@ assert.ok(
 	String(cronJob.nextRunIso).startsWith("2030-"),
 	"next run is a real future date, not 1970",
 );
-console.log("PASS: scheduleToCronJob cron");
 
 // scheduleToCronJob — interval (every) ---------------------------------------
 const everyRow: ScheduleLike = {
@@ -206,7 +204,6 @@ assert.equal(everyJob.kind, "every", "interval type → kind=every");
 assert.equal(everyJob.everyMs, 900_000, "intervalSeconds → everyMs");
 assert.equal(everyJob.expr, undefined, "no cron expr on interval jobs");
 assert.equal(everyJob.name, null, "missing name → null");
-console.log("PASS: scheduleToCronJob every");
 
 // scheduleToCronJob — one-shot (at) ------------------------------------------
 const atRow: ScheduleLike = {
@@ -220,7 +217,6 @@ const atJob = scheduleToCronJob(atRow);
 assert.equal(atJob.kind, "at", "scheduled type → kind=at");
 assert.equal(atJob.everyMs, undefined, "no everyMs on at jobs");
 assert.equal(atJob.expr, undefined, "no expr on at jobs");
-console.log("PASS: scheduleToCronJob at");
 
 // scheduleToAdminSchedule — /__admin/schedules operator read ------------------
 // Every field is explicitly present (nulls, not omissions), the seconds→ms
@@ -264,7 +260,6 @@ console.log("PASS: scheduleToCronJob at");
 	assert.equal(framework.nextRunAtMs, null, "missing time → nextRun null");
 	assert.equal(framework.nextRunAt, null);
 }
-console.log("PASS: scheduleToAdminSchedule cron/every/at/framework");
 
 // Invalid persisted timestamps must not abort either schedule list.
 const invalidTimestampMs = [
@@ -307,7 +302,6 @@ for (const invalidMs of invalidTimestampMs) {
 		);
 	}
 }
-console.log("PASS: invalid timestamps preserve both schedule lists (14 cases)");
 
 for (const ms of [
 	0, -1000, 1234.5, -8_640_000_000_000_000, 8_640_000_000_000_000,
@@ -329,9 +323,6 @@ for (const ms of [
 	assert.equal(schedule.expiresAtMs, ms);
 	assert.equal(schedule.expiresAt, iso);
 }
-console.log(
-	"PASS: valid timestamps retain zero, fractions and Date boundaries (5 cases)",
-);
 
 const params = {
 	sessionKey: DEFAULT_SESSION_KEY,
@@ -775,9 +766,6 @@ assert.deepEqual(
 		"unnamed existing schedule does not match by name",
 	);
 }
-console.log(
-	"PASS: planCronReconcile add/update/leave/empty/invalid + cognitive crons",
-);
 
 // buildCronExecutionStart ------------------------------------------------------
 {
@@ -808,7 +796,6 @@ assert.equal(
 	null,
 	"blank name → no execution stamp",
 );
-console.log("PASS: buildCronExecutionStart");
 
 // buildCronStabilityTimeoutFailure -------------------------------------------
 {
@@ -834,7 +821,6 @@ console.log("PASS: buildCronExecutionStart");
 		},
 	);
 }
-console.log("PASS: buildCronStabilityTimeoutFailure");
 
 // buildCronPreDispatchFailure ------------------------------------------------
 {
@@ -906,7 +892,6 @@ console.log("PASS: buildCronStabilityTimeoutFailure");
 		"terminal error is bounded",
 	);
 }
-console.log("PASS: buildCronPreDispatchFailure");
 
 // summarizeCronTurnTransitions -------------------------------------------------
 assert.deepEqual(
@@ -939,7 +924,6 @@ assert.deepEqual(
 	{ stopReason: null, responseChars: null, toolCalls: [] },
 	"non-object result degrades to nulls",
 );
-console.log("PASS: summarizeCronTurnTransitions");
 
 // cronScheduleCeilingError --------------------------------------------------
 // Every cron fire runs a FULL agent turn and the tool is reachable from the
@@ -1015,9 +999,6 @@ assert.ok(
 		MAX_SCHEDULED_JOBS + 5,
 	),
 	"over the job cap, an otherwise-valid schedule is still rejected",
-);
-console.log(
-	"PASS: cronScheduleCeilingError interval floor + sub-minute cron + job cap",
 );
 
 // Named conversational schedule retries are create-before-retire. A provider
@@ -1158,8 +1139,6 @@ console.log(
 	assert.equal(cancelled, false);
 }
 
-console.log("cron.test.ts: all assertions passed");
-
 // isOrphanedIsolateDo -- the zombie-DO self-heal decision (fail-safe) ---------
 // FALSE unless a DEFINITE mismatch, or a successful canonical lookup proves
 // the tedi row was deleted. Lookup ambiguity remains fail-safe.
@@ -1208,7 +1187,6 @@ assert.equal(
 	false,
 	"whitespace-trimmed equality => NOT orphaned",
 );
-console.log("PASS: isOrphanedIsolateDo");
 
 // cronSchedulesSupersededByName -- idempotent-add dedup ------------------------
 const scheds: ScheduleLike[] = [
@@ -1263,7 +1241,6 @@ assert.deepEqual(
 	[],
 	"absent name supersedes nothing",
 );
-console.log("PASS: cronSchedulesSupersededByName");
 
 // ── GOVERNANCE: TTL stop-contract ────────────────────────────────────────────
 {
@@ -1327,7 +1304,6 @@ console.log("PASS: cronSchedulesSupersededByName");
 		false,
 		"absent expiry never expires (pre-governance jobs)",
 	);
-	console.log("PASS: cron TTL stop-contract");
 }
 
 // ── GOVERNANCE: protected names ──────────────────────────────────────────────
@@ -1360,7 +1336,6 @@ console.log("PASS: cronSchedulesSupersededByName");
 		null,
 		"empty policy list protects nothing",
 	);
-	console.log("PASS: cron protected names");
 }
 
 // shouldRunTrajectoryMining (consolidation operator gate) ---------------------
@@ -1385,7 +1360,6 @@ console.log("PASS: cronSchedulesSupersededByName");
 		false,
 		"nameless one-shot fires never mine",
 	);
-	console.log("PASS: trajectory mining gate");
 }
 
 // Per-tedi runtime overrides are the final authority over a shared pack. This
@@ -1422,5 +1396,4 @@ console.log("PASS: cronSchedulesSupersededByName");
 	assert.deepEqual(explicit, [
 		{ name: "weekly-check", schedule: "0 9 * * 1", message: "check" },
 	]);
-	console.log("PASS: per-tedi cron policy overrides");
 }

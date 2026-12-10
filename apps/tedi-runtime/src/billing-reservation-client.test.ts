@@ -274,8 +274,6 @@ assert.equal(
 	);
 }
 
-console.log("billing-reservation-client.test.ts: all assertions passed");
-
 // Scripted fixture assertion; this is not evidence of a production Durable Object.
 function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
 	const owner = { orgId, tediId: "fixture-tedi", objectId: "a".repeat(64) };
@@ -454,9 +452,6 @@ function fixtureOriginGuard(orgId = "org", recheck: () => void = () => {}) {
 		Date.now = now;
 	}
 }
-console.log(
-	"PASS signed original root projection, preserved correlation, immutable receipt and narrow API window at actual wire",
-);
 
 // An unselected turn bills against its own run, so its credits are
 // attributed to it. A `system:` fallback stays runless so unrelated calls
@@ -498,7 +493,6 @@ console.log(
 		assert.equal(sent, expected, correlation);
 	}
 }
-console.log("PASS unselected turns bill against their own run id");
 
 {
 	const regionalExecution = {
@@ -559,9 +553,6 @@ console.log("PASS unselected turns bill against their own run id");
 	assert(denied?.text.includes("administrator must add REGIONAL_MODEL_KEY"));
 	assert(!denied?.text.includes("billing policy"));
 }
-console.log(
-	"PASS EU credential isolation, approved regional route and actionable terminal denial",
-);
 
 // A lost admission reply must reuse the signed request, not reserve another inference.
 for (const status of [500, 503]) {
@@ -683,6 +674,3 @@ for (const code of [
 	);
 	assert.equal(calls, 1);
 }
-console.log(
-	"PASS: transient admission retry preserves its signed idempotency key, bounds failures and honors cancellation/denial",
-);

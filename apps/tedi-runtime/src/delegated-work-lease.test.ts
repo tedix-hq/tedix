@@ -530,8 +530,6 @@ for (const state of ["failed", "finished", "expired", "cancelled"]) {
 	assert.equal(f.rows.has(RENEWAL_KEY), false);
 }
 
-console.log("delegated-work-lease OK");
-
 // A long native wait can outlive the bounded terminal watchdog, then die
 // without its SDK callback. The recurring lease still observes its exact ID.
 {
@@ -1065,9 +1063,6 @@ await verifyConcurrentHeartbeatWinnerRetainsOriginalAuthority();
 	);
 	assert.equal(cursors.length, 2);
 }
-console.log(
-	"confirmed Work authority loss: typed evidence, exact terminal rows, final reply and concurrent heartbeat recovery passed",
-);
 
 // An unavailable entry client is not evidence that the retained Attempt ended.
 {

@@ -133,5 +133,3 @@ function probe() {
 	assert.ok(Object.keys(p.facetInputs[0]!.tools).includes("workspaceAiTools"));
 	assert.doesNotMatch(p.facetInputs[0]!.system, /Unverified Sender/);
 }
-
-console.log("surface-trust-stream OK");

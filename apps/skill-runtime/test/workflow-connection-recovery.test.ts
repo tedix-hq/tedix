@@ -613,4 +613,3 @@ for (const sensitiveOutput of [false, true]) {
 		});
 	}
 }
-console.log("durable connection recovery tests passed");

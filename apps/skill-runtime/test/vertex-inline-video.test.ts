@@ -249,4 +249,3 @@ for (const state of [true, false]) {
 }
 
 assert.equal(decoder.decode(encoder.encode("round-trip")), "round-trip");
-console.log("vertex inline video stream tests passed");

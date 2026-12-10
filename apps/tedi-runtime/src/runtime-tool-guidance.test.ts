@@ -304,4 +304,3 @@ assert.doesNotMatch(
 	workspaceToolGuidance({ supervised: true, repositoryMode: researchMode }),
 	/start with open_computer|use native read|For a full repository/,
 );
-console.log("runtime tool guidance tests passed");

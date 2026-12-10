@@ -59,9 +59,6 @@ now = 301000;
 assert.match((await restarted.claim("timed-replay", "late"))!, /deadline/);
 assert.match((await restarted.stopReason("timed-replay"))!, /deadline/);
 assert.equal(await gate.stopReason("ordinary-turn"), null);
-console.log(
-	"PASS bounded delegation replay: eight calls, immutable deadline, restart and parallel fences",
-);
 let upstream: AbortSignal | undefined;
 await assert.rejects(
 	runWithDelegationDeadline(Date.now() + 15, async (signal) => {
@@ -118,9 +115,6 @@ for (const maxUsd of [0, 0.01, 10]) {
 		/authoritative cost/,
 	);
 }
-console.log(
-	"PASS durable token reservations, concurrent/restart fences and fail-closed USD caps",
-);
 
 await gate.enroll("actual-usage", { maxTokens: 80 });
 await gate.reserveInference("actual-usage", "provider", 10);

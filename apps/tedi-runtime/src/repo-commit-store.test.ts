@@ -511,5 +511,3 @@ function makeParkInput(id: string) {
 		"second failStuckParked call returns empty",
 	);
 }
-
-console.log("✅ All repo-commit-store tests passed");

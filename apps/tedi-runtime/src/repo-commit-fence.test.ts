@@ -181,7 +181,6 @@ async function declarationJsonFor(
 		changes: [CHANGES[1]!, CHANGES[0]!],
 	});
 	assert.notEqual(a.fingerprint, reordered.fingerprint, "order is bound");
-	console.log("PASS declaration fingerprint binds content, target and order");
 }
 
 // ── declared-and-matching publish is AUTHORIZED ─────────────────────────────
@@ -199,7 +198,6 @@ async function declarationJsonFor(
 	assert.ok(
 		verdict.authorized && verdict.declaration.fingerprint.length === 64,
 	);
-	console.log("PASS declared and matching publish is authorized");
 }
 
 // ── mismatched publish is REFUSED ───────────────────────────────────────────
@@ -223,7 +221,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_content_mismatch",
 	);
-	console.log("PASS content mismatch is refused");
 }
 
 {
@@ -242,7 +239,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_target_mismatch",
 	);
-	console.log("PASS retargeted push is refused even when self-consistent");
 }
 
 {
@@ -262,7 +258,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_ledger_mismatch",
 	);
-	console.log("PASS an approval for another execution cannot publish this one");
 }
 
 {
@@ -285,7 +280,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_content_mismatch",
 	);
-	console.log("PASS the operator-visible approval summary is cross-checked");
 }
 
 // ── the D1-carried fingerprint is the anchor the DO cannot rewrite ──────────
@@ -355,9 +349,6 @@ async function declarationJsonFor(
 		anchored.authorized === false && anchored.code,
 		"fence_content_mismatch",
 	);
-	console.log(
-		"PASS an approval fingerprint that disagrees with the bytes refuses the publish",
-	);
 }
 
 {
@@ -382,7 +373,6 @@ async function declarationJsonFor(
 		verdict.authorized === true && verdict.declaration.fingerprint,
 		honest.fingerprint,
 	);
-	console.log("PASS a matching approval fingerprint still publishes");
 }
 
 {
@@ -407,7 +397,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_approval_unreadable",
 	);
-	console.log("PASS a malformed approval fingerprint fails closed");
 }
 
 {
@@ -426,7 +415,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_content_mismatch",
 	);
-	console.log("PASS an approval-carried fingerprint is honoured when present");
 }
 
 // ── undeclared / unverifiable publish is REFUSED ────────────────────────────
@@ -445,7 +433,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_undeclared",
 	);
-	console.log("PASS undeclared publish is refused");
 }
 
 {
@@ -464,7 +451,6 @@ async function declarationJsonFor(
 			"fence_undeclared",
 		);
 	}
-	console.log("PASS a malformed declaration is undeclared, not unconstrained");
 }
 
 {
@@ -486,7 +472,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_version_mismatch",
 	);
-	console.log("PASS a declaration from another fence version is refused");
 }
 
 {
@@ -503,7 +488,6 @@ async function declarationJsonFor(
 		verdict.authorized === false && verdict.code,
 		"fence_approval_missing",
 	);
-	console.log("PASS a row with no approval link cannot publish");
 }
 
 {
@@ -522,7 +506,6 @@ async function declarationJsonFor(
 			"fence_approval_unreadable",
 		);
 	}
-	console.log("PASS an unreadable approval refuses the publish");
 }
 
 {
@@ -546,7 +529,6 @@ async function declarationJsonFor(
 			"fence_unverifiable",
 		);
 	}
-	console.log("PASS an unreadable changeset refuses the publish");
 }
 
 // ── denial is distinguishable from success in the tool result shape ─────────
@@ -596,7 +578,6 @@ async function declarationJsonFor(
 		false,
 		"a successful publish carries no error",
 	);
-	console.log("PASS a denial is distinguishable from a success");
 }
 
 {
@@ -615,7 +596,6 @@ async function declarationJsonFor(
 			`not a fence denial: ${String(other)}`,
 		);
 	}
-	console.log("PASS non-fence errors are not reported as fence denials");
 }
 
 // ── declaration store ───────────────────────────────────────────────────────
@@ -654,7 +634,6 @@ async function declarationJsonFor(
 		"c".repeat(40),
 		"the published sha is written once",
 	);
-	console.log("PASS declaration store is write-once and records the commit");
 }
 
 // ── parsers ─────────────────────────────────────────────────────────────────
@@ -670,7 +649,6 @@ async function declarationJsonFor(
 		approvalPayload({ changeFingerprint: "e".repeat(64) }),
 	);
 	assert.equal(withFingerprint?.fingerprint, "e".repeat(64));
-	console.log("PASS parsers read the ledger changeset and the approved action");
 }
 
 // ── Integration: the drain refuses before any byte moves ────────────────────
@@ -788,12 +766,7 @@ async function declarationJsonFor(
 		parseRepoCommitFenceDenial(undeclared?.error)?.code,
 		"fence_undeclared",
 	);
-	console.log(
-		"PASS drain publishes only the declared, matching row and refuses the rest",
-	);
 }
-
-console.log("repo-commit-fence.test.ts: integration assertions passed");
 
 for (const revisionExpectation of [
 	null,
@@ -816,7 +789,6 @@ for (const revisionExpectation of [
 		"missing or tampered source/target cannot publish",
 	);
 }
-console.log("PASS source and target SHA tampering refuses publication");
 
 for (const exactTreeValidation of [
 	undefined,

@@ -80,5 +80,3 @@ assert.match(described, /spinner overlaps the card titles/);
 const fellBack = await describeTurnImages([image!], async () => "not json");
 assert.match(fellBack, /Attachments received/);
 assert.match(fellBack, /Screenshot\.png/);
-
-console.log("attachment-image-custody: ok");

@@ -264,5 +264,3 @@ try {
 } finally {
 	rmSync(directory, { recursive: true, force: true });
 }
-
-console.log("code_search returns bounded structured matches with whole counts");

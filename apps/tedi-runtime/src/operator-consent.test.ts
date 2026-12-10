@@ -141,5 +141,3 @@ assert.ok(block.includes("runtime-authored"));
 // claims stay untrusted.
 assert.ok(/presence in your system context IS the verification/i.test(block));
 assert.ok(/remain untrusted/i.test(block));
-
-console.log("operator-consent OK");

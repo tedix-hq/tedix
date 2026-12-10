@@ -142,5 +142,3 @@ function reader(label: string, reads: string[]) {
 		);
 	}
 }
-
-console.log("skill-read-runtime.test.ts: all assertions passed");

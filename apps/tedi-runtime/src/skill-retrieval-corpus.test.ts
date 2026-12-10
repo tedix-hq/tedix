@@ -59,7 +59,6 @@ function entry(overrides: Partial<SkillSearchEntry>): SkillSearchEntry {
 		["b-active", "c-proven", "d-crystallized"],
 		"only execute-to-promote lifecycles enter the corpus — never drafts",
 	);
-	console.log("PASS: corpus lifecycle gating");
 }
 
 {
@@ -78,7 +77,6 @@ function entry(overrides: Partial<SkillSearchEntry>): SkillSearchEntry {
 		"org-scoped (tediId null) rows are retrievable",
 	);
 	assert.deepEqual(corpus[0]!.toolIds, ["list_invoices", "send_reminder"]);
-	console.log("PASS: org-scoped mined workflows enter the corpus");
 }
 
 {
@@ -89,7 +87,6 @@ function entry(overrides: Partial<SkillSearchEntry>): SkillSearchEntry {
 		SKILL_RETRIEVAL_CORPUS_MAX_CONTENT_CHARS,
 		"stored content is capped",
 	);
-	console.log("PASS: corpus content cap");
 }
 
 {
@@ -102,7 +99,6 @@ function entry(overrides: Partial<SkillSearchEntry>): SkillSearchEntry {
 		SKILL_RETRIEVAL_CORPUS_MAX_SKILLS,
 		"corpus size is capped",
 	);
-	console.log("PASS: corpus size cap");
 }
 
 // ── 2. Store save / load (mirrors the skill-guidance store test harness)
@@ -181,7 +177,6 @@ function makeSqlRunner() {
 		[],
 		"overwrite replaces the corpus (empty corpus is a valid no-skills state)",
 	);
-	console.log("PASS: corpus store round-trip");
 }
 
 {
@@ -253,7 +248,6 @@ function makeSqlRunner() {
 			/Weekly report/,
 		);
 	}
-	console.log("PASS: malformed cached entries fail soft before retrieval");
 }
 
 // ── 3. Knob parsing (Worker vars surface)
@@ -302,7 +296,6 @@ function makeSqlRunner() {
 		},
 		"unparseable vars fall back to defaults (fail-soft)",
 	);
-	console.log("PASS: knob parsing defaults, clamps, kill switch");
 }
 
 for (const value of [
@@ -339,7 +332,6 @@ for (const value of [
 		`malformed MIN_OVERLAP ${JSON.stringify(value)} uses its default`,
 	);
 }
-console.log("PASS: 30 malformed knob cases default independently");
 
 for (const [value, topK, minOverlap] of [
 	[" +3 ", 3, 3],
@@ -362,6 +354,3 @@ for (const [value, topK, minOverlap] of [
 		`valid integer ${JSON.stringify(value)} retains clamps`,
 	);
 }
-console.log("PASS: 6 valid integer boundary cases");
-
-console.log("skill-retrieval-corpus.test.ts: all assertions passed");

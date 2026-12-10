@@ -52,5 +52,3 @@ assert.deepEqual(
 		},
 	},
 );
-
-console.log("messenger-turn.test.ts OK");

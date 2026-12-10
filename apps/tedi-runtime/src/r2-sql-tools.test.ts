@@ -141,5 +141,3 @@ try {
 } finally {
 	globalThis.fetch = originalFetch;
 }
-
-console.log("r2-sql-tools.test.ts OK");

@@ -287,5 +287,3 @@ for (const [alias, method, target] of [
 	assert.deepEqual(run.doNames, [EDGE_TEDI.isolateAgentId]);
 	assertMarked(forwardedTo(run, target), `${method} ${alias}`);
 }
-
-console.log("DO internal caller tests passed");

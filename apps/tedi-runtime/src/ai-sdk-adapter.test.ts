@@ -434,8 +434,6 @@ import { aigMetadataHeader } from "./llm";
 	assert.deepEqual(order, ["execute", "refresh", "execute"]);
 }
 
-console.log("ai-sdk-adapter.test.ts: all assertions passed");
-
 // Generated programs must not repeat the live namespace-reflection / TDZ failures.
 {
 	const { tedixMcpAITools } = await import("./ai-sdk-adapter");
@@ -540,7 +538,6 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 	// get charged to the second and third question in the same conversation.
 	assert.equal(refreshes, 1);
 	assert.deepEqual(order, ["refresh", "execute", "execute", "execute"]);
-	console.log("tenant-bound connectors warm once per runtime");
 }
 
 // --- Admitted tool schemas are described once, not before every question ---
@@ -627,7 +624,6 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 			toolAllowedCallables: ["acme_staging.orders_status"],
 		} as never),
 	);
-	console.log("embedded tool schemas are described once per window");
 }
 
 // --- A failed description is retried, never cached ---------------------------
@@ -652,7 +648,6 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 	await preparedTedixMcpAITools(stubRuntime, binding as never);
 	await preparedTedixMcpAITools(stubRuntime, binding as never);
 	assert.equal(describes, 2, "an empty description is never pinned");
-	console.log("a failed schema read is retried on the next turn");
 }
 
 // Successful schema discovery already warmed the connector. Failed exact calls
@@ -762,7 +757,6 @@ console.log("ai-sdk-adapter.test.ts: all assertions passed");
 	clock += 61 * 1000;
 	await preparedTedixMcpAITools(stubRuntime, binding as never, () => clock);
 	assert.equal(describes, 2, "a partial read expires on the short window");
-	console.log("an unmounted admitted callable is reported, not advertised");
 }
 
 // Connect-time warm and the first question share pending metadata, not business calls.
@@ -1066,9 +1060,6 @@ assert.throws(
 	await model.doGenerate(withoutTools);
 	assert.equal(requests.at(-1)!.tools, undefined);
 	assert.equal(requests.at(-1)!.text.format.strict, true);
-	console.log(
-		"Responses preserves explicit function strictness, provider tools, output format and input immutability",
-	);
 }
 
 const wireGuardAdmission = () =>
@@ -1264,7 +1255,6 @@ for (const route of ["azure-https", "azure-binding"] as const) {
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS: selected adapter private wire authority");
 
 {
 	const { azureModel } = await import("./ai-sdk-adapter");
@@ -1433,9 +1423,6 @@ for (const route of ["https", "binding"] as const) {
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log(
-	"PASS actual SDK HTTPS/binding logical retry nonrenewal and reversed concurrent receipt isolation",
-);
 
 // Regional credentials must never be forwarded to a redirect target.
 {
@@ -1503,7 +1490,6 @@ console.log(
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS regional manual redirects reject every 3xx with status");
 
 // AI Gateway logs Azure cost at the admitted governed rate, or not at all.
 for (const providerRate of [
@@ -1564,4 +1550,3 @@ for (const providerRate of [
 		globalThis.fetch = savedFetch;
 	}
 }
-console.log("PASS Azure sends carry the admitted governed rate as custom cost");

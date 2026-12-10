@@ -100,32 +100,27 @@ assert.deepEqual(parseRepoUrl("https://github.com/owner/repo"), {
 	owner: "owner",
 	repo: "repo",
 });
-console.log("✓ parseRepoUrl: valid https URL");
 
 // .git suffix stripped
 assert.deepEqual(parseRepoUrl("https://github.com/owner/repo.git"), {
 	owner: "owner",
 	repo: "repo",
 });
-console.log("✓ parseRepoUrl: .git suffix stripped");
 
 // protocol-relative
 assert.deepEqual(parseRepoUrl("github.com/owner/repo"), {
 	owner: "owner",
 	repo: "repo",
 });
-console.log("✓ parseRepoUrl: protocol-relative accepted");
 
 // trailing slash stripped
 assert.deepEqual(parseRepoUrl("https://github.com/owner/repo/"), {
 	owner: "owner",
 	repo: "repo",
 });
-console.log("✓ parseRepoUrl: trailing slash stripped");
 
 // Non-GitHub host rejected
 assert.equal(parseRepoUrl("https://gitlab.com/owner/repo"), null);
-console.log("✓ parseRepoUrl: non-GitHub host → null");
 
 // Path traversal via ../ in the URL is normalized by the URL parser before we
 // see it (https://github.com/../etc/passwd → /etc/passwd; still github.com host).
@@ -138,25 +133,18 @@ console.log("✓ parseRepoUrl: non-GitHub host → null");
 		"../ in URL normalized by parser to /etc/passwd — still github.com host",
 	);
 }
-console.log(
-	"✓ parseRepoUrl: ../ normalized by URL parser — char whitelist guards injection",
-);
 
 // Characters like spaces or semicolons in owner/repo → null
 assert.equal(parseRepoUrl("https://github.com/owner;injected/repo"), null);
-console.log("✓ parseRepoUrl: semicolon in owner → null");
 
 // Invalid characters in owner rejected
 assert.equal(parseRepoUrl("https://github.com/owner with space/repo"), null);
-console.log("✓ parseRepoUrl: spaces in owner → null");
 
 // Only one path part (no repo) rejected
 assert.equal(parseRepoUrl("https://github.com/owner"), null);
-console.log("✓ parseRepoUrl: only owner, no repo → null");
 
 // Empty string rejected
 assert.equal(parseRepoUrl(""), null);
-console.log("✓ parseRepoUrl: empty string → null");
 
 // ── mapRepoError ───────────────────────────────────────────────────────────────
 
@@ -164,27 +152,21 @@ console.log("✓ parseRepoUrl: empty string → null");
 	const r = mapRepoError(new RepoNotFoundError("acme", "platform"));
 	assert.equal(r.ok, false);
 	assert.equal(r.error, "repo_not_found");
-	console.log("✓ mapRepoError: RepoNotFoundError → repo_not_found");
 }
 {
 	const r = mapRepoError(new RepoAuthError());
 	assert.equal(r.error, "github_auth_failed");
-	console.log("✓ mapRepoError: RepoAuthError → github_auth_failed");
 }
 {
 	const resetAt = 1_700_000_000;
 	const r = mapRepoError(new RepoRateLimitError(resetAt));
 	assert.equal(r.error, "rate_limited");
 	assert.equal(r.resetAt, resetAt);
-	console.log("✓ mapRepoError: RepoRateLimitError → rate_limited + resetAt");
 }
 {
 	const r = mapRepoError(new RepoSecondaryRateLimitError(30));
 	assert.equal(r.error, "secondary_rate_limited");
 	assert.equal(r.retryAfter, 30);
-	console.log(
-		"✓ mapRepoError: RepoSecondaryRateLimitError → secondary_rate_limited + retryAfter",
-	);
 }
 {
 	const r = mapRepoError(
@@ -192,12 +174,10 @@ console.log("✓ parseRepoUrl: empty string → null");
 	);
 	assert.equal(r.error, "tree_truncated");
 	assert.ok(typeof r.hint === "string" && r.hint.length > 0);
-	console.log("✓ mapRepoError: RepoTreeTruncatedError → tree_truncated + hint");
 }
 {
 	const r = mapRepoError(new Error("some unexpected error"));
 	assert.equal(r.error, "repo_load_failed");
-	console.log("✓ mapRepoError: generic Error → repo_load_failed");
 }
 
 // ── runRepoLoad: no_repo_config ────────────────────────────────────────────────
@@ -213,7 +193,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: ["src/index.ts"],
 	});
 	assert.deepEqual(result, { ok: false, error: "no_repo_config" });
-	console.log("✓ runRepoLoad: no repo_config row → no_repo_config");
 }
 
 // ── runRepoLoad: invalid_repo_url (non-GitHub) ────────────────────────────────
@@ -236,7 +215,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: ["src/index.ts"],
 	});
 	assert.deepEqual(result, { ok: false, error: "invalid_repo_url" });
-	console.log("✓ runRepoLoad: gitlab URL → invalid_repo_url");
 }
 
 // ── runRepoLoad: invalid_repo_url (non-github host via sneaky URL) ───────────
@@ -260,7 +238,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: ["src/index.ts"],
 	});
 	assert.deepEqual(result, { ok: false, error: "invalid_repo_url" });
-	console.log("✓ runRepoLoad: semicolon in repoUrl owner → invalid_repo_url");
 }
 
 // ── runRepoLoad: no_github_pat (no masterKey) ─────────────────────────────────
@@ -276,7 +253,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: ["src/index.ts"],
 	});
 	assert.deepEqual(result, { ok: false, error: "no_github_pat" });
-	console.log("✓ runRepoLoad: no masterKey → no_github_pat");
 }
 
 // ── runRepoLoad: no_github_pat (no secret row) ────────────────────────────────
@@ -295,7 +271,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: ["src/index.ts"],
 	});
 	assert.deepEqual(result, { ok: false, error: "no_github_pat" });
-	console.log("✓ runRepoLoad: missing secret row → no_github_pat");
 }
 
 // ── runRepoLoad: paths_required ───────────────────────────────────────────────
@@ -320,7 +295,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		paths: [],
 	});
 	assert.deepEqual(result, { ok: false, error: "paths_required" });
-	console.log("✓ runRepoLoad: empty paths → paths_required");
 }
 
 // ── decrypt round-trip: encryptTediSecret + loadGithubPat path ───────────────
@@ -381,9 +355,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	assert.ok(
 		typeof authHeader === "string" && authHeader.indexOf(TEST_PAT) !== -1,
 		"decrypted PAT sent to GitHub API",
-	);
-	console.log(
-		"✓ decrypt round-trip: encryptTediSecret + PAT decrypted and used",
 	);
 }
 
@@ -446,10 +417,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		fileContent,
 		"content matches",
 	);
-
-	console.log(
-		"✓ runRepoLoad: happy path — writeFile called, ok:true shape correct",
-	);
 }
 
 // ── TOKEN NEVER SURFACES in result or logs ─────────────────────────────────────
@@ -505,8 +472,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 			"TOKEN absent from console.warn output",
 		);
 	}
-
-	console.log("✓ TOKEN never surfaces in result or console.warn logs");
 }
 
 // ── runRepoLoad: too_many_files (no partial write) ─────────────────────────────
@@ -559,9 +524,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	assert.equal(result.error, "too_many_files");
 	// No partial writes
 	assert.equal(written.size, 0, "no files written when too_many_files");
-	console.log(
-		"✓ runRepoLoad: too_many_files — no partial write, error returned",
-	);
 }
 
 // ── runRepoLoad: batch_too_large (no partial write) ───────────────────────────
@@ -633,7 +595,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		`totalBytes should be ≥ ${expectedTotal}`,
 	);
 	assert.equal(written.size, 0, "no files written when batch_too_large");
-	console.log("✓ runRepoLoad: batch_too_large — no partial write");
 }
 
 // ── runRepoLoad: mapRepoError mappings via GitHub error responses ──────────────
@@ -662,7 +623,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		})) as Record<string, unknown>;
 		assert.equal(r.error, "repo_not_found");
 	}
-	console.log("✓ runRepoLoad: 404 from GitHub → repo_not_found");
 
 	// 401 → github_auth_failed
 	globalThis.fetch = async () =>
@@ -682,7 +642,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		})) as Record<string, unknown>;
 		assert.equal(r.error, "github_auth_failed");
 	}
-	console.log("✓ runRepoLoad: 401 from GitHub → github_auth_failed");
 
 	// 403 + x-ratelimit-reset → rate_limited
 	const resetAt = 1_700_000_999;
@@ -707,7 +666,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		assert.equal(r.error, "rate_limited");
 		assert.equal(r.resetAt, resetAt);
 	}
-	console.log("✓ runRepoLoad: 403+reset → rate_limited + resetAt");
 
 	// tree_truncated without paths → tree_truncated
 	globalThis.fetch = async (input: RequestInfo | URL) => {
@@ -731,9 +689,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		// tree_truncated is therefore untriggerable through runRepoLoad since paths are required.
 		// Test mapRepoError directly instead (covered above).
 	}
-	console.log(
-		"✓ mapRepoError: tree_truncated tested directly (can't reach via runRepoLoad paths required)",
-	);
 }
 
 // ── runRepoLoad: custom ref overrides config branch ───────────────────────────
@@ -772,7 +727,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		capturedUrl.includes("feature/custom"),
 		`ref override used: ${capturedUrl}`,
 	);
-	console.log("✓ runRepoLoad: custom ref overrides config branch");
 }
 
 // ── runRepoLoad: invalid ref rejected (chars outside allowed set) ─────────────
@@ -798,9 +752,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		ref: "branch$injection",
 	})) as Record<string, unknown>;
 	assert.equal(r.error, "invalid_ref");
-	console.log(
-		"✓ runRepoLoad: $ in ref → invalid_ref (char outside allowed set)",
-	);
 }
 
 // ── runRepoLoad: dot-segment traversal in ref → invalid_ref ───────────────────
@@ -836,9 +787,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	);
 	// Verify no outbound URL was constructed with the malicious ref
 	// (runRepoLoad returns before calling any GitHub API)
-	console.log(
-		"✓ runRepoLoad: dot-segment traversal ref → invalid_ref (blocked before API call)",
-	);
 }
 
 // ── runRepoLoad: dot-segment traversal in path → invalid_path ─────────────────
@@ -867,9 +815,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		r.error,
 		"invalid_path",
 		"path with dot-segments → invalid_path",
-	);
-	console.log(
-		"✓ runRepoLoad: dot-segment traversal path → invalid_path (blocked before API call)",
 	);
 }
 
@@ -927,9 +872,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	assert.equal(result!.ok, false, "ok:false on write failure");
 	assert.equal(result!.error, "workspace_write_failed");
 	assert.equal(result!.written, 0, "written count is 0 (failed on first file)");
-	console.log(
-		"✓ runRepoLoad: writeFile rejection → workspace_write_failed (no throw)",
-	);
 }
 
 // ── TOKEN never in logs: decrypt error path (not vacuous happy path) ──────────
@@ -970,9 +912,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 			"ciphertext absent from console.warn output",
 		);
 	}
-	console.log(
-		"✓ TOKEN never in logs: decrypt error path warns without leaking ciphertext",
-	);
 }
 
 // ── runRepoLoad: repo_config JSON.parse failure → repo_config_read_failed ────
@@ -998,9 +937,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 		result.error,
 		"repo_config_read_failed",
 		"JSON.parse failure → repo_config_read_failed",
-	);
-	console.log(
-		"✓ runRepoLoad: invalid JSON in repo_config → repo_config_read_failed",
 	);
 }
 
@@ -1051,9 +987,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	assert.equal(r.ok, false);
 	assert.equal(r.error, "too_many_files");
 	assert.equal(r.limit, 1);
-	console.log(
-		"✓ runRepoLoad: maxFiles clamp — 3 files with maxFiles=1 → too_many_files",
-	);
 }
 
 // ── runRepoLoad: secondary_rate_limited end-to-end ────────────────────────────
@@ -1087,9 +1020,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 	assert.equal(r.ok, false);
 	assert.equal(r.error, "secondary_rate_limited");
 	assert.equal(r.retryAfter, 45);
-	console.log(
-		"✓ runRepoLoad: 403+Retry-After → secondary_rate_limited end-to-end",
-	);
 }
 
 // ── runRepoLoad: tree_truncated boundary ─────────────────────────────────────
@@ -1099,9 +1029,6 @@ console.log("✓ parseRepoUrl: empty string → null");
 // Test mapRepoError coverage already covers tree_truncated error mapping.
 // Document this boundary: tree_truncated cannot reach runRepoLoad result because
 // paths are always present (guard enforced at step 5).
-console.log(
-	"✓ runRepoLoad: tree_truncated boundary documented (paths guard prevents it reaching runRepoLoad)",
-);
 
 // ── repo-api.ts encodePathish: malicious ref does NOT produce cross-repo URL ───
 
@@ -1135,9 +1062,6 @@ console.log(
 	assert.ok(threw, "tree read throws RepoUnsafeRefError for traversal ref");
 	// No fetch should have been made at all
 	assert.equal(fetchedUrl, "", "no URL was fetched for the traversal ref");
-	console.log(
-		"✓ repo-api encodePathish: traversal ref throws RepoUnsafeRefError, no outbound fetch",
-	);
 }
 
 // ── repo-api.ts encodeSegment: empty/dot/slash segments rejected ──────────────
@@ -1165,9 +1089,6 @@ console.log(
 		}
 		assert.ok(threw, `should throw for owner="${badOwner}"`);
 	}
-	console.log(
-		"✓ repo-api encodeSegment: empty/'.'/'..'/slash in owner → RepoUnsafeRefError",
-	);
 }
 
 // ── mapRepoError: RepoUnsafeRefError → invalid_path ──────────────────────────
@@ -1184,7 +1105,6 @@ console.log(
 		typeof r.hint === "string" && r.hint.length > 0,
 		"hint provided for invalid_path",
 	);
-	console.log("✓ mapRepoError: RepoUnsafeRefError → invalid_path + hint");
 }
 
 // ── runRepoLoad: D1 read throws → repo_config_read_failed ────────────────────
@@ -1213,14 +1133,10 @@ console.log(
 		"repo_config_read_failed",
 		"D1 read throw → repo_config_read_failed",
 	);
-	console.log("✓ runRepoLoad: D1 read throws → repo_config_read_failed");
 }
 
 // ── runRepoLoad: genuinely absent row → no_repo_config ───────────────────────
 // (already covered by existing test: makeDb(null, null) → no_repo_config)
-console.log(
-	"✓ runRepoLoad: absent row → no_repo_config (already covered by existing test)",
-);
 
 // ── runRepoLoad: invalid_path via RepoUnsafeRefError path (encodePathish) ────
 // The path dot-segment guard in runRepoLoad step 5 catches "../" before any API
@@ -1254,9 +1170,6 @@ console.log(
 		r.error,
 		"invalid_path",
 		"dot-segment path → invalid_path (not repo_load_failed)",
-	);
-	console.log(
-		"✓ runRepoLoad: RepoUnsafeRefError path → invalid_path (never repo_load_failed)",
 	);
 }
 
@@ -1313,9 +1226,6 @@ console.log(
 		"hint provided when directories skipped",
 	);
 	assert.equal(written.size, 0, "no files written");
-	console.log(
-		"✓ runRepoLoad: truncated repo + directory path → ok:true + skippedDirectories (no throw)",
-	);
 }
 
 // ── runRepoLoad: truncated repo + exact file path still loads content ─────────
@@ -1385,9 +1295,6 @@ console.log(
 			(result.skippedDirectories as string[]).length === 0,
 		"no skippedDirectories for exact file path",
 	);
-	console.log(
-		"✓ runRepoLoad: truncated repo + exact file path → ok:true, file loaded correctly",
-	);
 }
 
 // ── runRepoLoad: trailing-slash normalization ("src/" treated as "src") ────────
@@ -1448,9 +1355,6 @@ console.log(
 	);
 	assert.equal(result.fileCount, 1, "file matched via normalized prefix");
 	assert.ok(written.has("repo/src/index.ts"), "file written correctly");
-	console.log(
-		"✓ runRepoLoad: trailing-slash 'src/' normalized — file matched, no invalid_path",
-	);
 }
 
 // ── NON-VACUOUS token-in-logs: PAT present but writeFile rejects ──────────────
@@ -1531,10 +1435,6 @@ console.log(
 			`TOKEN absent from captured log: ${logText.slice(0, 60)}`,
 		);
 	}
-
-	console.log(
-		"✓ NON-VACUOUS token-in-logs: PAT in scope at writeFile throw, absent from all logs + result",
-	);
 }
 
 // ── clone_repo of broad monorepo paths: refused before any download ───────────
@@ -1615,9 +1515,6 @@ console.log(
 		"the refusal itself stays small",
 	);
 	assert.ok(!JSON.stringify(result).includes(TEST_PAT));
-	console.log(
-		"✓ runRepoClone: broad monorepo paths → too_large_for_native + selection sizes, 0 blob reads, 0 writes",
-	);
 }
 
 // ── repo_load writes files as they arrive, not after buffering all ────────────
@@ -1668,7 +1565,6 @@ console.log(
 		firstWriteAfterReads !== null && firstWriteAfterReads < fileCount,
 		`first write happens before all blobs are read (${firstWriteAfterReads})`,
 	);
-	console.log("✓ runRepoLoad: streams writes as blobs arrive");
 }
 
 // Raw streaming loads a file above 5 MB without buffering or starting the
@@ -1749,7 +1645,6 @@ console.log(
 	assert.equal(result.totalBytes, 81 * chunk.byteLength);
 	assert.equal(result.fileCount, 2);
 	assert.equal(stored, 2);
-	console.log("✓ runRepoLoad: raw binary stream above 5 MB with backpressure");
 
 	let cancelled = false;
 	blobReads = 0;
@@ -1797,5 +1692,3 @@ console.log(
 	assert.equal(cancelled, true, "failed storage cancels the download");
 	assert.equal(blobReads, 1, "no subsequent blob fetched after failure");
 }
-
-console.log("\n✅ All repo-load tests passed");

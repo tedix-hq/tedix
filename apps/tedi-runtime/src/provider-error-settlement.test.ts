@@ -102,5 +102,3 @@ assert.ok(
 assert.equal(isProviderErrorWorkflowResult(auth), true);
 assert.equal(isProviderErrorWorkflowResult({ stopReason: "completed" }), false);
 assert.equal(isProviderErrorWorkflowResult(null), false);
-
-console.log("provider-error-settlement.test.ts: all assertions passed");

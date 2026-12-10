@@ -230,5 +230,3 @@ for (const failure of [
 		assert.deepEqual(writes, [text]);
 	}
 }
-
-console.log("runtime memory wiring characterization passed");

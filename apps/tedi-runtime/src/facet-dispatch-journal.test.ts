@@ -152,7 +152,6 @@ await assert.rejects(
 	unknownRestart.prepareStep(context, { maxSteps: 4 }),
 	/Interrupted tool effects/,
 );
-console.log("Facet dispatch journal and exact-effect recovery tests passed.");
 
 let freshEnrolled = false;
 await unknownRestart.enrollDispatch("fresh-after-fault", async () => {

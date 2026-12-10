@@ -44,5 +44,3 @@ assert.equal(
 	null,
 	"a zero entitlement is not a one-round turn; it is ungoverned",
 );
-
-console.log("tedi governance shared-capacity default OK");

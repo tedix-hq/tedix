@@ -125,4 +125,3 @@ assert.equal(turnRetryDelaySeconds("stable"), turnRetryDelaySeconds("stable"));
 	finish();
 	await holder;
 }
-console.log("facet-turn-admission OK");

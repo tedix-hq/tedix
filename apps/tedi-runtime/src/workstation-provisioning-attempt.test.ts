@@ -197,8 +197,6 @@ assert.equal(
 );
 assert.equal(latestWorkstationProvisioningFiber(null, undefined), null);
 
-console.log("workstation-provisioning-attempt OK");
-
 const refreshInput = { leaseId: "lease-1", refreshId: "generation:refresh-1" };
 let exact: FiberInspection | null = null;
 let starts = 0;
@@ -275,7 +273,6 @@ assert.equal(
 	1,
 	"existing provisioning must settle before native refresh starts",
 );
-console.log("Durable native refresh identity and observation pass");
 
 const owner = {};
 let admitted: FiberInspection | null = null;

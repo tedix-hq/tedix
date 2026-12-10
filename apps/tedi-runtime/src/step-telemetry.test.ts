@@ -392,8 +392,6 @@ assert.deepEqual(emptyFacetTurnUsage(), {
 	);
 }
 
-console.log("step-telemetry.test.ts: all assertions passed");
-
 // Native provider elapsed times are rounded and reject invalid measurements.
 assert.equal(shapeStepTelemetry({ stepNumber: 0 }, 12.6).durationMs, 13);
 assert.equal(shapeStepTelemetry({ stepNumber: 0 }, -5).durationMs, 0);

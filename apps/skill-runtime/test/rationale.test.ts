@@ -126,5 +126,3 @@ assert.notEqual(
 		attempt: 2,
 	}),
 );
-
-console.log("workflow rationale tests passed");

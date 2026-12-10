@@ -50,6 +50,3 @@ assert.deepEqual(await read(["rev-parse", "HEAD"]), {
 	exitCode: 0,
 });
 assert.equal(scratchReads, 1);
-console.log(
-	"PASS selected checkout git reads, fixed argv, pending refusal and scratch isolation",
-);

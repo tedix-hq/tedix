@@ -4289,8 +4289,6 @@ assert.ok(DISPATCH_SHIM.includes("MCP_TASK_(?:FAILED|CANCELLED):"));
 assert.match(DISPATCH_SHIM, /workflowName: event\.workflowName/);
 assert.doesNotMatch(DISPATCH_SHIM, /DEFAULT_STEP_DO_CONFIG/);
 
-console.log("workflow runtime tests passed");
-
 import { fullyRefusedWorkflowStep } from "../src/workflow-call-outcome";
 const callReceipt = (
 	step: string,

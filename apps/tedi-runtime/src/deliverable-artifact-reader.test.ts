@@ -412,5 +412,3 @@ assert.deepEqual(fallbackCalls, ["list", stdoutArtifact.id, "list"]);
 	assert.equal(listCalls[0]?.cursor, undefined);
 	assert.equal(listCalls[1]?.cursor, "page-2");
 }
-
-console.log("All deliverable artifact reader tests passed.");

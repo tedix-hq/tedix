@@ -82,9 +82,6 @@ await cleanupComputerWorkflow(
 	deps,
 );
 assert.equal(releases, 2);
-console.log(
-	"Computer workflow cleanup preserves paused work and retries failures",
-);
 
 // A release that can never succeed must not retry forever: every retry destroys
 // the container. Ten stuck contexts on a 60s timer between them destroy a
@@ -116,7 +113,6 @@ assert.equal(
 	"the attempt that spends the budget retires the context instead of re-arming",
 );
 assert.equal(values.has("wfctx:wf"), false);
-console.log("Computer workflow cleanup bounds a release that cannot succeed");
 
 const workflowInstanceId = "client-secret-workflow";
 const runId = "client-secret-run";
@@ -172,6 +168,3 @@ for (const secret of [
 ])
 	assert.equal(JSON.stringify(errorCalls).includes(secret), false);
 assert.equal(values.has(`wfctx:${workflowInstanceId}`), false);
-console.log(
-	"Computer workflow cleanup logs bounded events without provider data",
-);

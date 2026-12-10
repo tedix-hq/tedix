@@ -76,4 +76,3 @@ for (const payload of [null, {}, { messages: null }, { error: "failed" }]) {
 		/history unavailable/,
 	);
 }
-console.log("embedded transcript projection tests passed");

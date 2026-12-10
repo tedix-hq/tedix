@@ -753,9 +753,6 @@ assert.equal(
 	"exact tested bytes",
 	"file tools use the selected native disk",
 );
-console.log(
-	"Computer environment: selection, persistence, isolation, execution ownership and unknown outcomes pass",
-);
 
 const scratch = {
 	readFile: async () => "scratch",
@@ -2475,10 +2472,6 @@ for (const [name, receipt] of Object.entries({
 	assert.equal(refused.ok, false);
 	assert.equal((await controller.selected())?.preparation, "repository");
 }
-
-console.log(
-	"Computer acquisition: whole-action deadlines, late completion fencing and exact-call replay pass",
-);
 
 // Existing known selections are confirmed for the new exact call before status.
 {

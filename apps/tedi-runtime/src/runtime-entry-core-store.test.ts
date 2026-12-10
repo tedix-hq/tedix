@@ -86,5 +86,3 @@ try {
 } finally {
 	globalThis.setTimeout = originalSetTimeout;
 }
-
-console.log("Runtime entry core-store scopes passed on Postgres and D1");

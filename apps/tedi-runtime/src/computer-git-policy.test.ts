@@ -182,4 +182,3 @@ for (const argv of [
 	assert.equal((await client.cli({ argv })).exitCode, 126);
 	assert.equal(calls.length, before);
 }
-console.log("Computer host Git policy tests passed.");

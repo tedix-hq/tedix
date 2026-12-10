@@ -19,7 +19,6 @@ import { TimeoutError, withTimeout } from "./with-timeout";
 	);
 	const res = await withTimeout(fast, 100, "fast");
 	assert.equal(res, "ok", "a promise that settles first returns its value");
-	console.log("PASS: settles-first returns the value");
 }
 
 // ── a hung (never-resolving) promise rejects with TimeoutError after the bound ─
@@ -47,7 +46,6 @@ import { TimeoutError, withTimeout } from "./with-timeout";
 		elapsed >= 18 && elapsed < 500,
 		`rejects ~at the bound (elapsed=${elapsed}ms)`,
 	);
-	console.log("PASS: hung await rejects with TimeoutError at the bound");
 }
 
 // ── a rejecting promise propagates its OWN error (not a TimeoutError) ─────────
@@ -70,7 +68,6 @@ import { TimeoutError, withTimeout } from "./with-timeout";
 		String(threw).includes("upstream 503"),
 		"the original error is preserved",
 	);
-	console.log("PASS: early rejection propagates the original error");
 }
 
 // ── a late rejection (after the timeout already fired) does not crash ─────────
@@ -90,9 +87,4 @@ import { TimeoutError, withTimeout } from "./with-timeout";
 	// Give the late rejection time to fire; if it were unhandled the runner would
 	// flag it. Reaching the next line cleanly is the assertion.
 	await new Promise((r) => setTimeout(r, 40));
-	console.log(
-		"PASS: a late rejection after timeout does not surface as unhandled",
-	);
 }
-
-console.log("\nAll with-timeout tests passed.");

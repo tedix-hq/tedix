@@ -43,8 +43,6 @@ assert.equal(
 	"a failed task must release the gate",
 );
 
-console.log("facet-turn-gate OK");
-
 // A retry must wait through settlement, while unrelated runs stay independent.
 const keyed = new (await import("./facet-turn-gate")).KeyedFacetTurnGate();
 const keyedOrder: string[] = [];

@@ -160,8 +160,6 @@ assert.equal(credentialsHeaders.has("X-Tedix-Org-Id"), false);
 assert.equal(credentialsHeaders.has("X-Tedix-Organization-Id"), false);
 assert.equal(credentialsHeaders.has("Authorization"), false);
 
-console.log("PASS: MCP credential API transport uses the canonical oRPC link");
-
 // Adapter correlation preserves an explicit absent binding instead of borrowing a sibling.
 const invocationRuntime = new AgentMcpRuntime(
 	{} as Cloudflare.Env,

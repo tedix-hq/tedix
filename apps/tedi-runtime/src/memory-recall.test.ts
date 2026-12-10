@@ -215,5 +215,3 @@ const result: MemorySearchResult = {
 	assert.equal(slow.factCount, 1);
 	assert.match(slow.block, /§19 small business/);
 }
-
-console.log("memory-recall: all assertions passed");

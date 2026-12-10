@@ -104,8 +104,6 @@ assert.deepEqual(
 	[authoredEpisode],
 );
 
-console.log("observer execution evidence tests passed");
-
 const embeddedUser = {
 	content:
 		'Tedix embedded user message v1: "From now on, use Spanish."\n\nHost context: SECRET_SCOPE actor=owner tenant=8042',

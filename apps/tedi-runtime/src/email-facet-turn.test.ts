@@ -226,5 +226,3 @@ const runId = buildRunId("tedi-1", "<m1@example.com>", "chat");
 	);
 	assert.equal(probe.replies.length, 0);
 }
-
-console.log("email-facet-turn OK");

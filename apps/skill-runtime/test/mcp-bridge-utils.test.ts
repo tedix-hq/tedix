@@ -965,7 +965,3 @@ assert.equal(
 	recordedTediTask({ taskId: "run-1", run_id: "other-run" }, "tedi-1"),
 	null,
 );
-
-console.log(
-	"mcp-bridge-utils tests passed (incl. reserved tedi namespace and bounded responses)",
-);

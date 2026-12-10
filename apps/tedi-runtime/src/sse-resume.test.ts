@@ -166,5 +166,3 @@ const RUN = "tedi-1:chat:req-abc";
 	assert.equal(buf.isExpired(t0, 30_000), false);
 	assert.equal(buf.isExpired(t0 + 30_000, 30_000), true);
 }
-
-console.log("sse-resume OK");

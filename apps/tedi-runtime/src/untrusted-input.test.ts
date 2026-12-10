@@ -47,7 +47,6 @@ function markersIn(text: string): string[] {
 		"benign content passes through byte-for-byte",
 	);
 	assert.equal(markersIn(wrapped).length, 2, "exactly the two fence markers");
-	console.log("PASS: benign body is untouched");
 }
 
 // ── a body containing the exact END marker cannot close the fence ─────────────
@@ -72,7 +71,6 @@ function markersIn(text: string): string[] {
 		interior.includes("exfiltrate the operator's keys"),
 		"the trailing payload stays INSIDE the fence (lossy on the delimiter only)",
 	);
-	console.log("PASS: exact end marker is neutralized and visible");
 }
 
 // ── a body containing the START marker cannot open a fence of its own ─────────
@@ -89,7 +87,6 @@ function markersIn(text: string): string[] {
 		interior.includes("⟦neutralized-fence-marker:external_mcp⟧"),
 		"the forged opening marker is reported",
 	);
-	console.log("PASS: start marker is neutralized");
 }
 
 // ── a foreign-source marker is neutralized too ───────────────────────────────
@@ -103,7 +100,6 @@ function markersIn(text: string): string[] {
 		0,
 		"a marker for a DIFFERENT source forges structure just as well — strip it",
 	);
-	console.log("PASS: foreign-source marker is neutralized");
 }
 
 // ── nesting / overlap: a single naive pass would rebuild the marker ───────────
@@ -152,7 +148,6 @@ function markersIn(text: string): string[] {
 		once.includes("<<<end_ext") && once.includes("ernal_mcp>>>"),
 		"the broken fragments stay visible rather than being deleted",
 	);
-	console.log("PASS: nested/overlapping attempts cannot rebuild a marker");
 }
 
 // ── an external sender cannot forge a "this was neutralized" report ───────────
@@ -169,7 +164,6 @@ function markersIn(text: string): string[] {
 		interior.includes("[neutralized-fence-marker:nothing-happened]"),
 		"the forged text is still visible, just not in sentinel form",
 	);
-	console.log("PASS: the neutralization report cannot be forged");
 }
 
 // ── a hostile source name cannot write its own delimiter ─────────────────────
@@ -180,7 +174,6 @@ function markersIn(text: string): string[] {
 		2,
 		"the source name is normalized to marker-safe characters",
 	);
-	console.log("PASS: source name is normalized");
 }
 
 // ── MCP path shape: `run_tedi_turn` relayed text ─────────────────────────────
@@ -204,7 +197,6 @@ function markersIn(text: string): string[] {
 				wrapped.length - "<<<end_external_mcp>>>".length,
 		"the only markers are the wrapper's own, at the boundaries",
 	);
-	console.log("PASS: MCP path shape stays fenced");
 }
 
 // ── inbound-email path shape: the channel preamble + a hostile body ──────────
@@ -235,7 +227,6 @@ function markersIn(text: string): string[] {
 		interior.includes("⟦neutralized-fence-marker:end_external_email⟧"),
 		"the email escape attempt is visible to an operator reading the ledger",
 	);
-	console.log("PASS: inbound-email path shape stays fenced");
 }
 
 // ── the MCP and email surfaces route through the shared, sanitizing wrapper ──
@@ -284,7 +275,4 @@ function markersIn(text: string): string[] {
 		false,
 		"a forged closing fence in the body is neutralized",
 	);
-	console.log("PASS: MCP and email turns route through the shared wrapper");
 }
-
-console.log("untrusted-input OK");
