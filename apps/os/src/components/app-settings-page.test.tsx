@@ -339,7 +339,7 @@ it("retries a failed settings read without writing app values", async () => {
 	expect(api.update).not.toHaveBeenCalled();
 });
 
-it("lists draft and published config versions and refreshes the list after publishing", async () => {
+it("opens the Config versions tab, lists draft and published versions and refreshes after publishing", async () => {
 	const draft = {
 		id: "33333333-3333-4333-8333-333333333333",
 		version: 2,
@@ -363,6 +363,14 @@ it("lists draft and published config versions and refreshes the list after publi
 
 	const { host } = await mount();
 	const table = () => host.querySelector('table[aria-label="Config versions"]');
+	const tab = () =>
+		[...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+			(element) => element.textContent === "Config versions",
+		);
+	await settles(() => expect(tab()).toBeDefined());
+	expect(table()).toBeNull();
+	await act(async () => tab()!.click());
+	expect(host.textContent).not.toContain("App details");
 	await settles(() => {
 		expect(table()?.textContent).toContain("Version 2Draft");
 		expect(table()?.textContent).toContain("Version 1PublishedActive");
