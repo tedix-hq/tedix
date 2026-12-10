@@ -9,7 +9,7 @@
 
 import type { DbClient } from "@tedix/db/client";
 import { describe, expect, it } from "vite-plus/test";
-import { readPendingWorkflowHint } from "./workflow-confirm";
+import { readPendingWorkflowHint } from "@tedix/db/queries/kernel-runtime-runs";
 
 /**
  * Minimal db stub: resolves the chained select to a fixed set of rows. Only the

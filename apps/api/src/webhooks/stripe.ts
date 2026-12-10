@@ -43,8 +43,8 @@ import { getStripe } from "../lib/stripe";
 import {
 	getStripeEnvironmentConfig,
 	resolveStripeEnvironment,
-	type StripeEnvironment,
 } from "../lib/stripe-environment";
+import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 import { resolveBillingSettlementMode } from "../lib/billing-settlement-mode";
 import { safeErrorMetadata } from "../lib/safe-log-metadata";
 import {

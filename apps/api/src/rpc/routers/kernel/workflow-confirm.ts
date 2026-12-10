@@ -8,8 +8,6 @@
  * the person types is never read as a confirmation.
  */
 
-export { readPendingWorkflowHint } from "@tedix/db/queries/kernel-runtime-runs";
-
 export interface WorkflowDispatchInput {
 	organizationId: string;
 	conversationId: string;

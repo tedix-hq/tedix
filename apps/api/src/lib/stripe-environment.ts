@@ -1,7 +1,5 @@
 import type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
 
-export type { StripeEnvironment } from "@tedix/api-contract/schemas/billing";
-
 type StripeEnvironmentBindings = {
 	TEDIX_STRIPE_MODE?: string;
 	STRIPE_SECRET_KEY?: string;

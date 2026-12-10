@@ -49,7 +49,6 @@ import {
 	setScanConnectionCatalog,
 	triggerScanCatalog,
 } from "./catalog/tenant-install";
-export { calculateCatalogInstallability } from "./catalog/policy-quality";
 
 // =============================================================================
 // ROUTER EXPORT

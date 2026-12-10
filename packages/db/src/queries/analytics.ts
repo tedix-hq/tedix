@@ -23,13 +23,6 @@ import { apps as d1Apps } from "../schema/apps";
 import { providerInstallations as d1ProviderInstallations } from "../schema/provider-installations";
 import { chunkForBoundParams } from "../utils/batch";
 
-// Re-export types for consumers
-export type {
-	NewWidgetEvent,
-	WidgetEvent,
-	WidgetEventType,
-} from "../schema/analytics";
-
 // =============================================================================
 // Type Definitions
 // =============================================================================

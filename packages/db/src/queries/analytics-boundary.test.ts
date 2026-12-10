@@ -40,10 +40,10 @@ import {
 import {
 	listEmbeddedAttentionReviews,
 	listEmbeddedProviderActivity,
-	type NewWidgetEvent,
 	trackEmbeddedAttentionOutcomes,
 	trackWidgetEvents,
 } from "./analytics";
+import type { NewWidgetEvent } from "../schema/analytics";
 
 function fixture(): { db: DbClient; sqlite: DatabaseSync } {
 	const sqlite = new DatabaseSync(":memory:");

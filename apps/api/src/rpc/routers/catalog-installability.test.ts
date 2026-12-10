@@ -13,7 +13,7 @@ import { appCatalog } from "@tedix/db/schema/catalog";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
-import { calculateCatalogInstallability } from "./catalog";
+import { calculateCatalogInstallability } from "./catalog/policy-quality";
 
 const endpoint = "https://mcp.example.test/mcp";
 

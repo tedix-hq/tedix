@@ -6,12 +6,12 @@ import {
 } from "./turn-work-context";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import type { HomeRun } from "@tedix/api-contract/schemas/kernel-runtime";
-import { transitionKernelRuntimeRunStatus } from "@tedix/db/queries/kernel-runtime-runs";
-import { toJsonRecord } from "@tedix/db/utils/json";
 import {
 	readPendingWorkflowHint,
-	type WorkflowDispatchResult,
-} from "./workflow-confirm";
+	transitionKernelRuntimeRunStatus,
+} from "@tedix/db/queries/kernel-runtime-runs";
+import { toJsonRecord } from "@tedix/db/utils/json";
+import type { WorkflowDispatchResult } from "./workflow-confirm";
 
 export function recordOrNull(value: unknown): Record<string, unknown> | null {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
