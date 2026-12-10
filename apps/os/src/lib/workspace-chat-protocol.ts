@@ -499,6 +499,8 @@ export type WorkspaceChatLedgerEvent =
 			/** Whose account is missing: the person's own, or the organization's. */
 			connectionScope: "personal" | "organization";
 			reason?: string;
+			reconnect?: true;
+			connectionInstanceId?: string;
 	  })
 	| (Stamped & {
 			/**

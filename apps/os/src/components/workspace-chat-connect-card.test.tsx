@@ -75,6 +75,19 @@ describe("the Connect card in workspace chat", () => {
 		expect(link.textContent).toBe("Connect account");
 	});
 
+	it("offers to reconnect the exact expired account", () => {
+		const { card, link } = render({
+			...personal,
+			reconnect: true,
+			connectionInstanceId: "expired-account",
+		});
+		expect(card.textContent).toContain("Reconnect Example Calendar");
+		expect(link.textContent).toBe("Reconnect account");
+		expect(link.getAttribute("href")).toBe(
+			"/account/connections?connect=example-calendar&connectionInstanceId=expired-account",
+		);
+	});
+
 	it("sends an organization source to the organization's connections", () => {
 		expect(connectionRequestHref(shared)).toBe(
 			"/admin/connections?connect=example+crm%2Feu",

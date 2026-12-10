@@ -138,7 +138,7 @@ describe("applyWorkspaceChatEvent", () => {
 			seq: number,
 			resourceId: string,
 			reason?: string,
-		): WorkspaceChatLedgerEvent => ({
+		): Extract<WorkspaceChatLedgerEvent, { type: "connection.requested" }> => ({
 			seq,
 			at: at(3),
 			conversationId: "c1",
@@ -156,7 +156,8 @@ describe("applyWorkspaceChatEvent", () => {
 			...turn,
 			ask(8, "own", "To read the planning folder."),
 			ask(9, "shared"),
-			ask(10, "own"),
+			{ ...ask(10, "own"), reconnect: true, connectionInstanceId: "account-1" },
+			ask(11, "own"),
 		]);
 		expect(state.turns[0]?.connectionRequests).toEqual([
 			{
@@ -167,6 +168,8 @@ describe("applyWorkspaceChatEvent", () => {
 				service: "Example Drive",
 				connectionScope: "personal",
 				reason: "To read the planning folder.",
+				reconnect: true,
+				connectionInstanceId: "account-1",
 			},
 			{
 				requestId: "t1:shared",
@@ -177,7 +180,7 @@ describe("applyWorkspaceChatEvent", () => {
 				connectionScope: "organization",
 			},
 		]);
-		expect(state.cursor).toBe(10);
+		expect(state.cursor).toBe(11);
 	});
 
 	it("keeps the views a turn showed, once each, in order", () => {

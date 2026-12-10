@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { WithTooltip } from "@/components/kumo/tooltip";
-import { userProfileQueryOptions } from "@/lib/os-query-options";
+import {
+	connectionsOverviewQueryOptions,
+	userProfileQueryOptions,
+} from "@/lib/os-query-options";
+import { useConnectionCompleteListener } from "@/lib/connections-actions";
+import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { Kbd } from "@/components/kumo/kbd";
 import {
 	isOsSettingsPath,
@@ -218,20 +223,45 @@ function InboxUnreadCount() {
 function SidebarNavigationItem({
 	item,
 	pathname,
+	connectionsAttention,
 }: {
 	item: OsShellNavigationItem;
 	pathname: string;
+	connectionsAttention?: { href: string; count: number };
 }) {
 	const active = isOsShellNavigationItemActive(item, pathname);
+	const attention =
+		item.id === "connections" ? connectionsAttention : undefined;
+	const label = attention
+		? `${item.label}, ${attention.count} ${attention.count === 1 ? "account needs" : "accounts need"} attention`
+		: item.label;
 	return (
 		<SidebarMenuButton
 			active={active}
 			aria-current={active && pathname === item.path ? "page" : undefined}
-			href={item.path}
-			icon={navigationIcon(item)}
-			tooltip={item.label}
+			aria-label={label}
+			href={attention?.href ?? item.path}
+			icon={
+				attention ? (
+					<span className="relative flex shrink-0 text-kumo-subtle">
+						<Plug size={16} />
+						<span className="absolute -end-0.5 -top-0.5 size-2 rounded-full bg-kumo-warning ring-2 ring-kumo-base" />
+					</span>
+				) : (
+					navigationIcon(item)
+				)
+			}
+			tooltip={label}
 		>
 			{item.label}
+			{attention ? (
+				<span
+					aria-hidden="true"
+					className="type-tedix-caption ml-auto rounded-full bg-kumo-warning-tint px-1.5 text-kumo-strong group-data-[state=collapsed]/sidebar:hidden"
+				>
+					{attention.count}
+				</span>
+			) : null}
 			<NavigationCount item={item} />
 		</SidebarMenuButton>
 	);
@@ -259,12 +289,14 @@ function useNavigationSections() {
 
 function OsSidebar({
 	identity,
+	connectionsAttention,
 	onOpenGetStarted,
 	onOpenPalette,
 	pathname,
 	tenantLabel,
 }: {
 	identity: OsIdentity;
+	connectionsAttention?: { href: string; count: number };
 	onOpenGetStarted: () => void;
 	onOpenPalette: () => void;
 	pathname: string;
@@ -321,6 +353,7 @@ function OsSidebar({
 									item={item}
 									key={item.id}
 									pathname={pathname}
+									connectionsAttention={connectionsAttention}
 								/>
 							))}
 						</SidebarMenu>
@@ -442,6 +475,29 @@ export function OsShell({
 	workspaceContent?: ReactNode;
 }) {
 	const profile = useQuery(userProfileQueryOptions());
+	const personalAttention = useQuery({
+		...connectionsOverviewQueryOptions({
+			scope: "my_accounts",
+			status: "attention",
+			limit: 100,
+		}),
+		refetchOnWindowFocus: "always",
+	}).data;
+	useConnectionCompleteListener();
+	const attentionAccount =
+		personalAttention?.rows.find((row) => row.accountState === "expired") ??
+		personalAttention?.rows[0];
+	const connectionsAttention =
+		personalAttention && attentionAccount
+			? {
+					href: buildConnectionSetupUrl({
+						providerId: attentionAccount.provider.appId,
+						scope: "user",
+						connectionInstanceId: attentionAccount.connectionInstanceId,
+					}),
+					count: personalAttention.total,
+				}
+			: undefined;
 	useOsLocale();
 	const phone = useMediaQuery("(max-width: 819px)");
 	const wideWorkspace = useMediaQuery("(min-width: 1440px)");
@@ -550,6 +606,7 @@ export function OsShell({
 							{showNavigation ? (
 								<OsSidebar
 									identity={identity}
+									connectionsAttention={connectionsAttention}
 									onOpenGetStarted={() => setGetStarted("checklist")}
 									onOpenPalette={openPalette}
 									pathname={pathname}

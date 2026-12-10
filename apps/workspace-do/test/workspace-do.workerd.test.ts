@@ -3941,6 +3941,14 @@ describe("WorkspaceDO", () => {
 				scope: "user",
 				connectPath: "/account/connections",
 			},
+			{
+				status: "not_connected",
+				providerId: resource.providerId,
+				scope: "user",
+				connectPath: `/account/connections?connect=${resource.providerId}&connectionInstanceId=${accountId}`,
+				reason: "expired",
+				connectionInstanceId: accountId,
+			},
 			{ status: "refused", message: "Access to this folder was refused." },
 			{ status: "approval_required", approvalId },
 			{ status: "approval_required", approvalId },
@@ -3958,6 +3966,7 @@ describe("WorkspaceDO", () => {
 					list, description,
 					ok: await read(list[0].resourceId, args),
 					connect: await read("missing-account", args).catch(e => e.message),
+					reconnect: await read(list[0].resourceId, args).catch(e => e.message),
 					refused: await read(list[0].resourceId, args).catch(e => e.message),
 					held: await read(list[0].resourceId, args).catch(e => e.message),
 					repeated: await read(list[0].resourceId, args).catch(e => e.message),
@@ -4001,6 +4010,11 @@ describe("WorkspaceDO", () => {
 				resourceId: "missing-account",
 				service: "Fixture Storage",
 				connectionScope: "personal",
+			}),
+			expect.objectContaining({
+				resourceId: resource.id,
+				reconnect: true,
+				connectionInstanceId: accountId,
 			}),
 		]);
 		expect(

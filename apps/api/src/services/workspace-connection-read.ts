@@ -10,6 +10,7 @@ import {
 	resolveRuntimeApprovalTimeout,
 	runtimeApprovalAuditAction,
 } from "@tedix/api-contract/utils/approval-policy";
+import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import {
 	getApprovalRequestById,
 	resolveApprovalRequest,
@@ -186,8 +187,19 @@ export async function readLinkedWorkspaceAccount(
 					status: "not_connected",
 					providerId: resource.providerId,
 					scope: resource.connectionScope,
-					connectPath:
-						resource.connectionScope === "user"
+					...(error.expiredAccountId
+						? {
+								reason: "expired" as const,
+								connectionInstanceId: error.expiredAccountId,
+							}
+						: {}),
+					connectPath: error.expiredAccountId
+						? buildConnectionSetupUrl({
+								providerId: resource.providerId,
+								scope: resource.connectionScope,
+								connectionInstanceId: error.expiredAccountId,
+							})
+						: resource.connectionScope === "user"
 							? `/account/connections?connect=${encodeURIComponent(resource.providerId)}`
 							: "/admin/connections",
 				};

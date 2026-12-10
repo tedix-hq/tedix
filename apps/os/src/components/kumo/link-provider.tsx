@@ -39,6 +39,8 @@ const KumoRouterLink = forwardRef<HTMLAnchorElement, LinkComponentProps>(
 		) {
 			return <a ref={ref} href={destination} {...props} />;
 		}
+		if (destination.startsWith("/") && destination.includes("?"))
+			return <OsRouterLink ref={ref} href={destination} {...props} />;
 
 		return <OsRouterLink ref={ref} to={destination} {...props} />;
 	},

@@ -179,6 +179,8 @@ export interface ConnectionRequest {
 	service: string;
 	connectionScope: "personal" | "organization";
 	reason?: string;
+	reconnect?: true;
+	connectionInstanceId?: string;
 }
 
 /** The longest reason shown on a "Connect" card. */

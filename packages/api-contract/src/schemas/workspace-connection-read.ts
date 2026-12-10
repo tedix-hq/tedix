@@ -30,6 +30,8 @@ export const WorkspaceConnectionReadResultSchema = z.discriminatedUnion(
 			providerId: z.string().min(1),
 			scope: z.enum(["user", "tenant"]),
 			connectPath: z.string().min(1),
+			reason: z.literal("expired").optional(),
+			connectionInstanceId: z.string().min(1).optional(),
 		}),
 		z.strictObject({
 			status: z.literal("approval_required"),

@@ -22,6 +22,11 @@ import {
 
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
+import {
+	CREDENTIAL_MISSING_META_KEY,
+	readConnectionRecovery,
+} from "@tedix/mcp-shared/tool-result";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { requestFirstPartyMcp } from "../lib/first-party-mcp";
 import { canonicalDigest } from "../lib/blueprint-digest";
 import { createError, ErrorCodes, type BaseContext } from "../rpc/orpc";
@@ -53,7 +58,14 @@ type ConnectionCaller =
 	  };
 
 /** Keeps the app's refusal text while allowing the agent to offer the right connect link. */
-export class WorkspaceConnectionNotConnected extends Error {}
+export class WorkspaceConnectionNotConnected extends Error {
+	constructor(
+		message: string,
+		readonly expiredAccountId?: string,
+	) {
+		super(message);
+	}
+}
 
 /**
  * Anyone with build access to the workspace decides a call through a shared
@@ -520,6 +532,23 @@ export async function callWorkspaceResourceConnection(
 		status: failed ? "failed" : "completed",
 		...(failed ? { error: "Provider reported an error" } : {}),
 	});
+	if (failed && isRecord(result._meta)) {
+		// The gateway emits recovery for pre-dispatch 404 and 422 only. Its
+		// separate missing marker distinguishes absence from renewed consent.
+		const recovery = readConnectionRecovery(
+			result._meta["tedix/connectionRecovery"],
+		);
+		if (
+			recovery?.connectionInstanceId === account.id &&
+			recovery.providerId === resource.providerId &&
+			recovery.scope === resource.connectionScope &&
+			result._meta[CREDENTIAL_MISSING_META_KEY] !== true
+		)
+			throw new WorkspaceConnectionNotConnected(
+				"Reconnect the account before using this source.",
+				account.id,
+			);
+	}
 	if (writing && failed)
 		throw createError(
 			ErrorCodes.FORBIDDEN,

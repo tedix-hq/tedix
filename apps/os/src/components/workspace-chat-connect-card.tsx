@@ -1,4 +1,5 @@
 import { Plugs } from "@phosphor-icons/react";
+import { buildConnectionSetupUrl } from "@tedix/api-contract/utils/connection-capabilities";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
@@ -10,13 +11,16 @@ import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
  * organization's connections. `connect` opens that service's connect step.
  */
 export function connectionRequestHref(
-	request: Pick<ChatConnectionRequest, "providerId" | "connectionScope">,
+	request: Pick<
+		ChatConnectionRequest,
+		"providerId" | "connectionScope" | "connectionInstanceId"
+	>,
 ): string {
-	const page =
-		request.connectionScope === "personal"
-			? "/account/connections"
-			: "/admin/connections";
-	return `${page}?${new URLSearchParams({ connect: request.providerId })}`;
+	return buildConnectionSetupUrl({
+		providerId: request.providerId,
+		scope: request.connectionScope === "personal" ? "user" : "tenant",
+		connectionInstanceId: request.connectionInstanceId,
+	});
 }
 
 /**
@@ -30,12 +34,13 @@ export function ConnectionRequestCard({
 	request: ChatConnectionRequest;
 }) {
 	const personal = request.connectionScope === "personal";
+	const verb = request.reconnect ? "Reconnect" : "Connect";
 	return (
 		<ChatCard
 			data-testid="workspace-chat-connect"
 			data-scope={request.connectionScope}
 			icon={<Plugs />}
-			title={`Connect ${request.service}`}
+			title={`${verb} ${request.service}`}
 			status={<Badge variant="secondary">{request.resourceName}</Badge>}
 			actions={
 				<Button
@@ -43,15 +48,15 @@ export function ConnectionRequestCard({
 					render={<a href={connectionRequestHref(request)} />}
 					data-testid="workspace-chat-connect-link"
 				>
-					{personal ? "Connect account" : "Open connections"}
+					{personal ? `${verb} account` : "Open connections"}
 				</Button>
 			}
 		>
 			{request.reason ? <Text role="body">{request.reason}</Text> : null}
 			<Text role="caption" tone="secondary">
 				{personal
-					? `${request.resourceName} is read through each person's own ${request.service} account. Connect yours to use it here.`
-					: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin connects it.`}
+					? `${request.resourceName} is read through each person's own ${request.service} account. ${verb} yours to use it here.`
+					: `${request.resourceName} uses a ${request.service} account your organization shares. An organization admin ${request.reconnect ? "can reconnect" : "connects"} it.`}
 			</Text>
 		</ChatCard>
 	);

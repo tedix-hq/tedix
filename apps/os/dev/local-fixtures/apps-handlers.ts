@@ -75,13 +75,19 @@ export const appHandlers: Record<string, (input: never) => unknown> = {
 			...raw,
 		};
 		const rows = (
-			input.scope === "personal" ? PERSONAL_INVENTORY : ORGANIZATION_INVENTORY
+			input.scope === "organization"
+				? ORGANIZATION_INVENTORY
+				: PERSONAL_INVENTORY
 		).filter(
 			(row) =>
+				(input.scope !== "my_accounts" ||
+					Boolean(row.connectionInstanceId || row.connection)) &&
 				(!input.providerId || row.provider.appId === input.providerId) &&
 				row.provider.name.toLowerCase().includes(input.q.toLowerCase()) &&
 				(input.status === "all" ||
-					(input.status === "attention" && row.accountState !== "present") ||
+					(input.status === "attention" &&
+						(row.accountState === "missing" ||
+							row.accountState === "expired")) ||
 					(input.status === "in_use" && row.references.length > 0) ||
 					(input.status === "unused" && row.references.length === 0)),
 		);

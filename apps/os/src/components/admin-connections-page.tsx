@@ -84,7 +84,6 @@ import {
 	useCanManageConnections,
 	useCanBindPersonalAccounts,
 	useCanManagePersonalOauthConnections,
-	useConnectionCompleteListener,
 	useDisconnectConnection,
 } from "@/lib/connections-actions";
 import { connectionAccountMode } from "@tedix/api-contract/utils/connection-account-mode";
@@ -337,6 +336,7 @@ export function AdminConnectionsPage({
 		setReviewedProvider(target.provider);
 		setPendingConnect({
 			...target,
+			reconnect: target.accountState === "expired",
 			requestedScopes: requiredScopes.length
 				? [
 						...new Set([
@@ -353,9 +353,6 @@ export function AdminConnectionsPage({
 		search.capability,
 		search.scopes,
 	]);
-
-	// Listen for OAuth popup completion message
-	useConnectionCompleteListener();
 
 	// ---------------------------------------------------------------------------
 	// Mutations
@@ -871,13 +868,16 @@ export function AdminConnectionsPage({
 							{pendingConnect?.reconnect ? "?" : null}
 						</DialogTitle>
 						<DialogDescription>
+							{pendingConnect?.scope === "tenant"
+								? "Apps in this organization will use this account."
+								: "Only you will be able to use this account."}{" "}
 							{pendingConnect?.reconnect
 								? pendingConnect.provider.connectionType === "api_key"
 									? "You will enter a new key. It replaces the current key right away, and every app that uses it switches to the new key."
-									: "You will sign in again. The new sign-in replaces the current one right away. If you sign in as a different account, apps use that account from then on."
-								: pendingConnect?.scope === "tenant"
-									? "Apps in this organization will use this account."
-									: "Only you will be able to use this account."}{" "}
+									: pendingConnect.connectionInstanceId
+										? `Sign in with the original account for ${accountDisplayLabel(pendingConnect)}. This replaces the current sign-in.`
+										: "You will sign in again. The new sign-in replaces the current one right away. If you sign in as a different account, apps use that account from then on."
+								: null}{" "}
 							{pendingConnect?.provider.connectionType === "api_key"
 								? "Nothing changes until you save the key."
 								: "Nothing changes until you finish with the provider."}

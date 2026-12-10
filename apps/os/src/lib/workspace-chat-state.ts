@@ -109,6 +109,8 @@ export type ChatConnectionRequest = {
 	service: string;
 	connectionScope: "personal" | "organization";
 	reason?: string;
+	reconnect?: true;
+	connectionInstanceId?: string;
 };
 
 /** The agent's suggestion to move the chat; nothing has moved. */
@@ -893,27 +895,30 @@ export function applyWorkspaceChatEvent(
 			break;
 		}
 		case "connection.requested":
-			turns = place(event.turnId)((turn) =>
-				turn.connectionRequests?.some(
+			turns = place(event.turnId)((turn) => {
+				const requests = turn.connectionRequests ?? [];
+				const existing = requests.find(
 					(request) => request.requestId === event.requestId,
-				)
-					? turn
-					: {
-							...turn,
-							connectionRequests: [
-								...(turn.connectionRequests ?? []),
-								{
-									requestId: event.requestId,
-									resourceId: event.resourceId,
-									resourceName: event.resourceName,
-									providerId: event.providerId,
-									service: event.service,
-									connectionScope: event.connectionScope,
-									...(event.reason ? { reason: event.reason } : {}),
-								},
-							],
-						},
-			);
+				);
+				if (existing && (!event.reconnect || existing.reconnect)) return turn;
+				const request: ChatConnectionRequest = {
+					requestId: event.requestId,
+					resourceId: event.resourceId,
+					resourceName: event.resourceName,
+					providerId: event.providerId,
+					service: event.service,
+					connectionScope: event.connectionScope,
+					reason: event.reason ?? existing?.reason,
+					reconnect: event.reconnect,
+					connectionInstanceId: event.connectionInstanceId,
+				};
+				return {
+					...turn,
+					connectionRequests: existing
+						? requests.map((item) => (item === existing ? request : item))
+						: [...requests, request],
+				};
+			});
 			break;
 		case "tedi_approval.requested":
 			turns = place(event.turnId)((turn) =>

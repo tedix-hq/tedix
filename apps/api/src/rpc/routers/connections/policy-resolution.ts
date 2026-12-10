@@ -779,7 +779,13 @@ export async function resolveCredentialChain(
 						null,
 				},
 			);
-			if (selected?.reconnectNeeded)
+			if (
+				selected &&
+				(selected.reconnectNeeded ||
+					(selected.expiresAt !== undefined &&
+						selected.expiresAt > 0 &&
+						selected.expiresAt * 1000 <= Date.now()))
+			)
 				throw createError(
 					ErrorCodes.UNPROCESSABLE_CONTENT,
 					`Reconnect ${args.providerId} in Settings → Connections`,

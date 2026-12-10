@@ -75,7 +75,6 @@ import {
 	startOauthConnect,
 	useCanManageConnections,
 	useCanManagePersonalOauthConnections,
-	useConnectionCompleteListener,
 	useDisconnectConnection,
 } from "@/lib/connections-actions";
 import {
@@ -630,7 +629,6 @@ export function ConnectionsPanel({
 	const canManageOrganizationConnections = useCanManageConnections();
 	const canManagePersonalOauthConnections =
 		useCanManagePersonalOauthConnections();
-	useConnectionCompleteListener();
 	const [disconnectTarget, setDisconnectTarget] =
 		useState<DisconnectConnectionTarget | null>(null);
 	const disconnectMutation = useDisconnectConnection({

@@ -123,8 +123,18 @@ export function workspaceAccounts(deps: {
 						providerId: result.providerId,
 						connectionScope:
 							result.scope === "user" ? "personal" : "organization",
+						...(result.reason === "expired"
+							? {
+									reconnect: true,
+									connectionInstanceId: result.connectionInstanceId,
+								}
+							: {}),
 					});
-				throw new Error("Connect the account before using this source.");
+				throw new Error(
+					result.reason === "expired"
+						? "Reconnect the account before using this source."
+						: "Connect the account before using this source.",
+				);
 			}
 		}
 	}

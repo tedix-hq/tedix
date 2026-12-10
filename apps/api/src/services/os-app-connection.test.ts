@@ -1163,6 +1163,35 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.account).not.toHaveBeenCalled();
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
+	it("returns not_connected with an expired reason for the acting person's stale grant", async () => {
+		const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
+		mocks.ownAccounts.mockResolvedValue([
+			{ ...ownAccount, id: connectionInstanceId },
+		]);
+		mocks.gateway.mockResolvedValue({
+			isError: true,
+			_meta: {
+				"tedix/connectionRecovery": {
+					providerId: resource.providerId,
+					connectionInstanceId,
+					scope: "user",
+					scopes: [],
+				},
+			},
+		});
+		expect(await read()).toEqual({
+			status: "not_connected",
+			reason: "expired",
+			providerId: resource.providerId,
+			scope: "user",
+			connectionInstanceId,
+			connectPath: `/account/connections?connect=${resource.providerId}&connectionInstanceId=${connectionInstanceId}`,
+		});
+		expect(mocks.settle).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ status: "failed" }),
+		);
+	});
 	it("returns the organization connect path for a missing grant", async () => {
 		tenant();
 		mocks.account.mockResolvedValue({

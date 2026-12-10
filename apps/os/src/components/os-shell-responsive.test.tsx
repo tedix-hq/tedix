@@ -1,4 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+	focusManager,
+	QueryClient,
+	QueryClientProvider,
+} from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { DecisionContextRail } from "./decision-context-rail";
@@ -17,6 +21,7 @@ const api = vi.hoisted(() => ({
 	workspaces: { list: vi.fn() },
 	workspacePreferences: { list: vi.fn(), setFavorite: vi.fn() },
 }));
+const connectionOverview = vi.hoisted(() => vi.fn());
 const unreadSummary = vi.hoisted(() => ({
 	read: vi.fn(async () => ({
 		total: 0,
@@ -32,6 +37,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		directory: { listMyWorkspaces: vi.fn() },
 		osWorkspaces: api,
+		connections: { getConnectionsOverview: connectionOverview },
 		// Sidebar workspace rows read what is new and whether a workspace is muted.
 		workspaceUnread: {
 			summary: () => unreadSummary.read(),
@@ -121,6 +127,7 @@ vi.mock("@/lib/os-query-options", async (importOriginal) => ({
 }));
 
 import { OsShell } from "./os-shell";
+import { CONNECTION_COMPLETE_MESSAGE } from "@/lib/connections-actions";
 import { userProfileQueryOptions } from "@/lib/os-query-options";
 
 (
@@ -173,10 +180,12 @@ beforeEach(() => {
 	api.workspaces.list.mockResolvedValue({ items: [], truncated: false });
 	api.workspacePreferences.list.mockResolvedValue({ items: [] });
 	unreadSummary.read.mockResolvedValue({ total: 0, workspaces: [] });
+	connectionOverview.mockResolvedValue({ total: 0, rows: [] });
 });
 
 afterEach(() => {
 	for (const root of roots.splice(0)) act(() => root.unmount());
+	focusManager.setFocused(undefined);
 	document.body.replaceChildren();
 });
 
@@ -233,6 +242,51 @@ describe("OS shell chrome", () => {
 		)!;
 		expect(item.textContent).toBe("Inbox");
 		expect(item.hasAttribute("data-active")).toBe(true);
+	});
+
+	it("links Connections to the expired slot on focus and clears the count on OAuth completion", async () => {
+		focusManager.setFocused(false);
+		const container = renderShell();
+		const link = () =>
+			rail(container).querySelector<HTMLAnchorElement>(
+				'[aria-label="Connect"] a[aria-label^="Connections"]',
+			);
+		const waitForLabel = async (label: string) => {
+			await vi.waitFor(() =>
+				expect(link()?.getAttribute("aria-label")).toBe(label),
+			);
+		};
+		await waitForLabel("Connections");
+		connectionOverview.mockResolvedValue({
+			total: 1,
+			rows: [
+				{
+					accountState: "expired",
+					provider: { appId: "calendar" },
+					connectionInstanceId: "work-calendar",
+				},
+			],
+		});
+		await act(async () => focusManager.setFocused(true));
+		await waitForLabel("Connections, 1 account needs attention");
+		expect(connectionOverview).toHaveBeenLastCalledWith(
+			{ scope: "my_accounts", status: "attention", limit: 100 },
+			expect.anything(),
+		);
+		expect(link()?.getAttribute("href")).toBe(
+			"/account/connections?connect=calendar&connectionInstanceId=work-calendar",
+		);
+		connectionOverview.mockResolvedValue({ total: 0, rows: [] });
+		await act(async () => {
+			window.dispatchEvent(
+				new MessageEvent("message", {
+					origin: window.location.origin,
+					data: { type: CONNECTION_COMPLETE_MESSAGE },
+				}),
+			);
+		});
+		await waitForLabel("Connections");
+		expect(link()?.getAttribute("href")).toBe("/account/connections");
 	});
 
 	it("lets keyboard users bypass the shell navigation", () => {
