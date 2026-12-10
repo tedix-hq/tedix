@@ -122,6 +122,7 @@ export function settingsGroups({
 					pageItem("/admin", Gauge),
 					pageItem("/admin/organization", Buildings),
 					pageItem("/admin/workspaces", Eye),
+					pageItem("/admin/runtime-profiles", Path),
 				),
 				surfaceItem("widget"),
 				surfaceItem("blueprints"),

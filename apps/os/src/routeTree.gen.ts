@@ -57,6 +57,7 @@ import { Route as SessionTenantAdminBillingRouteImport } from './routes/_session
 import { Route as SessionTenantAdminConnectionsRouteImport } from './routes/_session/_tenant/admin.connections'
 import { Route as SessionTenantAdminOrganizationRouteImport } from './routes/_session/_tenant/admin.organization'
 import { Route as SessionTenantAdminPaymentsRouteImport } from './routes/_session/_tenant/admin.payments'
+import { Route as SessionTenantAdminRuntimeProfilesRouteImport } from './routes/_session/_tenant/admin.runtime-profiles'
 import { Route as SessionTenantAdminWorkspacesRouteImport } from './routes/_session/_tenant/admin.workspaces'
 import { Route as SessionTenantAppsAppIdRouteImport } from './routes/_session/_tenant/apps_.$appId'
 import { Route as SessionTenantExploreAppsRouteImport } from './routes/_session/_tenant/explore.apps'
@@ -345,6 +346,12 @@ const SessionTenantAdminPaymentsRoute =
     path: '/payments',
     getParentRoute: () => SessionTenantAdminRoute,
   } as any)
+const SessionTenantAdminRuntimeProfilesRoute =
+  SessionTenantAdminRuntimeProfilesRouteImport.update({
+    id: '/runtime-profiles',
+    path: '/runtime-profiles',
+    getParentRoute: () => SessionTenantAdminRoute,
+  } as any)
 const SessionTenantAdminWorkspacesRoute =
   SessionTenantAdminWorkspacesRouteImport.update({
     id: '/workspaces',
@@ -612,6 +619,7 @@ export interface FileRoutesByFullPath {
   '/admin/connections': typeof SessionTenantAdminConnectionsRoute
   '/admin/organization': typeof SessionTenantAdminOrganizationRoute
   '/admin/payments': typeof SessionTenantAdminPaymentsRoute
+  '/admin/runtime-profiles': typeof SessionTenantAdminRuntimeProfilesRoute
   '/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/apps/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
   '/explore/apps': typeof SessionTenantExploreAppsRoute
@@ -692,6 +700,7 @@ export interface FileRoutesByTo {
   '/admin/connections': typeof SessionTenantAdminConnectionsRoute
   '/admin/organization': typeof SessionTenantAdminOrganizationRoute
   '/admin/payments': typeof SessionTenantAdminPaymentsRoute
+  '/admin/runtime-profiles': typeof SessionTenantAdminRuntimeProfilesRoute
   '/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/explore/apps': typeof SessionTenantExploreAppsRoute
   '/outputs/$outputId': typeof SessionTenantOutputsOutputIdRoute
@@ -778,6 +787,7 @@ export interface FileRoutesById {
   '/_session/_tenant/admin/connections': typeof SessionTenantAdminConnectionsRoute
   '/_session/_tenant/admin/organization': typeof SessionTenantAdminOrganizationRoute
   '/_session/_tenant/admin/payments': typeof SessionTenantAdminPaymentsRoute
+  '/_session/_tenant/admin/runtime-profiles': typeof SessionTenantAdminRuntimeProfilesRoute
   '/_session/_tenant/admin/workspaces': typeof SessionTenantAdminWorkspacesRoute
   '/_session/_tenant/apps_/$appId': typeof SessionTenantAppsAppIdRouteWithChildren
   '/_session/_tenant/explore/apps': typeof SessionTenantExploreAppsRoute
@@ -863,6 +873,7 @@ export interface FileRouteTypes {
     | '/admin/connections'
     | '/admin/organization'
     | '/admin/payments'
+    | '/admin/runtime-profiles'
     | '/admin/workspaces'
     | '/apps/$appId'
     | '/explore/apps'
@@ -943,6 +954,7 @@ export interface FileRouteTypes {
     | '/admin/connections'
     | '/admin/organization'
     | '/admin/payments'
+    | '/admin/runtime-profiles'
     | '/admin/workspaces'
     | '/explore/apps'
     | '/outputs/$outputId'
@@ -1028,6 +1040,7 @@ export interface FileRouteTypes {
     | '/_session/_tenant/admin/connections'
     | '/_session/_tenant/admin/organization'
     | '/_session/_tenant/admin/payments'
+    | '/_session/_tenant/admin/runtime-profiles'
     | '/_session/_tenant/admin/workspaces'
     | '/_session/_tenant/apps_/$appId'
     | '/_session/_tenant/explore/apps'
@@ -1417,6 +1430,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SessionTenantAdminPaymentsRouteImport
       parentRoute: typeof SessionTenantAdminRoute
     }
+    '/_session/_tenant/admin/runtime-profiles': {
+      id: '/_session/_tenant/admin/runtime-profiles'
+      path: '/runtime-profiles'
+      fullPath: '/admin/runtime-profiles'
+      preLoaderRoute: typeof SessionTenantAdminRuntimeProfilesRouteImport
+      parentRoute: typeof SessionTenantAdminRoute
+    }
     '/_session/_tenant/admin/workspaces': {
       id: '/_session/_tenant/admin/workspaces'
       path: '/workspaces'
@@ -1739,6 +1759,7 @@ interface SessionTenantAdminRouteChildren {
   SessionTenantAdminConnectionsRoute: typeof SessionTenantAdminConnectionsRoute
   SessionTenantAdminOrganizationRoute: typeof SessionTenantAdminOrganizationRoute
   SessionTenantAdminPaymentsRoute: typeof SessionTenantAdminPaymentsRoute
+  SessionTenantAdminRuntimeProfilesRoute: typeof SessionTenantAdminRuntimeProfilesRoute
   SessionTenantAdminWorkspacesRoute: typeof SessionTenantAdminWorkspacesRoute
   SessionTenantAdminIndexRoute: typeof SessionTenantAdminIndexRoute
   SessionTenantAdminWorkspacesWorkspaceIdRoute: typeof SessionTenantAdminWorkspacesWorkspaceIdRoute
@@ -1750,6 +1771,8 @@ const SessionTenantAdminRouteChildren: SessionTenantAdminRouteChildren = {
   SessionTenantAdminConnectionsRoute: SessionTenantAdminConnectionsRoute,
   SessionTenantAdminOrganizationRoute: SessionTenantAdminOrganizationRoute,
   SessionTenantAdminPaymentsRoute: SessionTenantAdminPaymentsRoute,
+  SessionTenantAdminRuntimeProfilesRoute:
+    SessionTenantAdminRuntimeProfilesRoute,
   SessionTenantAdminWorkspacesRoute: SessionTenantAdminWorkspacesRoute,
   SessionTenantAdminIndexRoute: SessionTenantAdminIndexRoute,
   SessionTenantAdminWorkspacesWorkspaceIdRoute:

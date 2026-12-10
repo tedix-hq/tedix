@@ -293,6 +293,14 @@ export const OS_PAGES: readonly OsPage[] = [
 		settings: true,
 	},
 	{
+		id: "admin-runtime-profiles",
+		path: "/admin/runtime-profiles",
+		label: "Runtime profiles",
+		parentId: "admin",
+		palette: true,
+		settings: true,
+	},
+	{
 		id: "admin-api-keys",
 		path: "/admin/api-keys",
 		label: "API keys",

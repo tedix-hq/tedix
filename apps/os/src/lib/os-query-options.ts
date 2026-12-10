@@ -1744,6 +1744,22 @@ export const policyPackDiffQueryOptions = (id: string, otherId: string) =>
 		input: { id, otherId },
 	});
 
+/** Runtime profiles of the organization, one row per profile's pinned head. */
+export const runtimeProfilesQueryOptions = () =>
+	osQuery.controlPlane.listRuntimeProfiles.queryOptions({ input: {} });
+
+/** Every revision in the runtime profile family of one revision, newest first. */
+export const runtimeProfileRevisionsQueryOptions = (profileId: string) =>
+	osQuery.controlPlane.listRuntimeProfileRevisions.queryOptions({
+		input: { id: profileId },
+	});
+
+/** Config changes going from runtime profile revision `id` to `otherId`. */
+export const runtimeProfileDiffQueryOptions = (id: string, otherId: string) =>
+	osQuery.controlPlane.diffRuntimeProfileRevisions.queryOptions({
+		input: { id, otherId },
+	});
+
 export const runtimeEventsQueryOptions = (
 	input: ClientInput<typeof osApi.cognitiveRuntime.listEvents>,
 ) => osQuery.cognitiveRuntime.listEvents.queryOptions({ input });

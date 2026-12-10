@@ -338,6 +338,13 @@ export const TediSchema = z
 			.describe(
 				"Immutable policy pack revision this tedi is pinned to; null when no policy pack is bound.",
 			),
+		runtimeProfileId: z
+			.string()
+			.nullable()
+			.optional()
+			.describe(
+				"Immutable runtime profile revision this tedi is pinned to; null when none is bound.",
+			),
 		runtimeOverrides: z
 			.record(z.string(), JsonValueSchema)
 			.nullable()
