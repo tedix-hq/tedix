@@ -265,6 +265,7 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"osWorkspaces/blueprints/list": "list_os_blueprints",
 	"osWorkspaces/blueprints/create": "create_os_blueprint",
 	"osWorkspaces/blueprints/get": "get_os_blueprint",
+	"osWorkspaces/blueprints/revisions": "list_os_blueprint_revisions",
 	"osWorkspaces/blueprints/revise": "revise_os_blueprint",
 	"osWorkspaces/blueprints/publish": "publish_os_blueprint",
 	"osWorkspaces/blueprints/preflight": "preflight_os_blueprint",
@@ -417,6 +418,7 @@ export const OS_KIND_OVERRIDES: Record<
 	"osWorkspaces/blueprints/list": "read",
 	"osWorkspaces/blueprints/create": "write",
 	"osWorkspaces/blueprints/get": "read",
+	"osWorkspaces/blueprints/revisions": "read",
 	"osWorkspaces/blueprints/revise": "write",
 	"osWorkspaces/blueprints/publish": "write",
 	// Read-only dependency resolution: it never mints authority or provisions.

@@ -77,6 +77,7 @@ import {
 	BLUEPRINTS_LIST_LIMIT,
 	BLUEPRINT_GALLERY_LIMIT,
 	blueprintDetailQueryOptions,
+	blueprintRevisionsQueryOptions,
 	blueprintGalleryQueryOptions,
 	blueprintListQueryOptions,
 	osQuery,
@@ -1123,10 +1124,14 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 	useOsFormattingPreferences();
 	const queryClient = useQueryClient();
 	const detail = useQuery(blueprintDetailQueryOptions(blueprintId));
+	const revisions = useQuery(blueprintRevisionsQueryOptions(blueprintId));
 
 	const publish = useMutation({
 		mutationFn: () => osApi.osWorkspaces.blueprints.publish({ blueprintId }),
 		onSuccess: () => {
+			queryClient.invalidateQueries({
+				queryKey: blueprintRevisionsQueryOptions(blueprintId).queryKey,
+			});
 			queryClient.invalidateQueries({
 				queryKey: blueprintDetailQueryOptions(blueprintId).queryKey,
 			});
@@ -1283,6 +1288,58 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 					</Alert>
 				)}
 			</div>
+
+			{revisions.data && revisions.data.revisions.length > 0 && (
+				<div className="grid gap-2" data-slot="blueprint-versions">
+					<EditorLabel>Versions</EditorLabel>
+					<ul className="grid gap-1">
+						{revisions.data.revisions.map((row) => (
+							<li
+								key={row.id}
+								className="flex flex-wrap items-center gap-x-2 gap-y-1 text-kumo-subtle type-tedix-label"
+							>
+								<span className="text-kumo-default">
+									Version {row.revision}
+								</span>
+								<span>
+									· saved{" "}
+									<time
+										dateTime={row.createdAt}
+										title={absoluteTime(row.createdAt)}
+									>
+										{relativeTime(row.createdAt)}
+									</time>{" "}
+									by {row.createdByKind}
+								</span>
+								{row.id === revisions.data.currentRevisionId && (
+									<span>· current</span>
+								)}
+								{row.publishedAt && (
+									<span>
+										· published{" "}
+										<time
+											dateTime={row.publishedAt}
+											title={absoluteTime(row.publishedAt)}
+										>
+											{relativeTime(row.publishedAt)}
+										</time>
+									</span>
+								)}
+								<Button
+									size="sm"
+									variant="outline"
+									aria-label={`Export version ${row.revision}`}
+									disabled={exportPackage.isPending}
+									onClick={() => exportPackage.mutate(row.id)}
+								>
+									<DownloadSimple size={14} />
+									Export
+								</Button>
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
 
 			{blueprint.status === "draft" ? (
 				<DefinitionEditor

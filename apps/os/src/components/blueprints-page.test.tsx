@@ -25,6 +25,10 @@ const blueprintsApi = vi.hoisted(() => ({
 	list: vi.fn(),
 	create: vi.fn(),
 	get: vi.fn(),
+	revisions: vi.fn().mockResolvedValue({
+		currentRevisionId: null,
+		revisions: [],
+	}),
 	revise: vi.fn(),
 	publish: vi.fn(),
 	instantiate: vi.fn(),
@@ -911,6 +915,59 @@ describe("portable package flow", () => {
 		anchorClick.mockRestore();
 		revokeObjectUrl.mockRestore();
 		createObjectUrl.mockRestore();
+	});
+
+	it("lists saved versions and exports an older one by revisionId", async () => {
+		const OLD_ID = "99999999-9999-4999-8999-999999999999";
+		blueprintsApi.list.mockResolvedValue({
+			items: [blueprintFixture()],
+			truncated: false,
+		});
+		blueprintsApi.get.mockResolvedValue({
+			blueprint: blueprintFixture(),
+			currentRevision: revisionFixture(),
+		});
+		const { definition: _d, ...newest } = revisionFixture();
+		const { definition: _o, ...older } = revisionFixture({
+			id: OLD_ID,
+			revision: 1,
+			publishedAt: "2026-08-09T10:00:00.000Z",
+		});
+		blueprintsApi.revisions.mockResolvedValue({
+			currentRevisionId: REVISION_ID,
+			revisions: [newest, older],
+		});
+		blueprintsApi.export.mockResolvedValue({ export: portableExportFixture() });
+		vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+		vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+		vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+			() => undefined,
+		);
+		const container = renderPage();
+		await flush();
+		click(findButton(container, "Reporting workspace"));
+		await flush();
+
+		const rows = [
+			...container.querySelectorAll('[data-slot="blueprint-versions"] li'),
+		];
+		expect(rows.map((row) => row.textContent)).toEqual([
+			expect.stringMatching(/Version 2.*by user.*current/),
+			expect.stringMatching(/Version 1.*by user.*published/),
+		]);
+		expect(blueprintsApi.revisions.mock.calls[0]?.[0]).toEqual({
+			blueprintId: BLUEPRINT_ID,
+		});
+		click(
+			container.querySelector(
+				'button[aria-label="Export version 1"]',
+			) as HTMLButtonElement,
+		);
+		await flush();
+		expect(blueprintsApi.export).toHaveBeenCalledWith({
+			blueprintId: BLUEPRINT_ID,
+			revisionId: OLD_ID,
+		});
 	});
 
 	it("parses a package, imports it under an override, and closes the form", async () => {

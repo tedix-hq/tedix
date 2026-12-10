@@ -501,6 +501,11 @@ export const collaborationProposalsQueryOptions = (
 export const blueprintDetailQueryOptions = (blueprintId: string) =>
 	osQuery.osWorkspaces.blueprints.get.queryOptions({ input: { blueprintId } });
 
+export const blueprintRevisionsQueryOptions = (blueprintId: string) =>
+	osQuery.osWorkspaces.blueprints.revisions.queryOptions({
+		input: { blueprintId },
+	});
+
 export const blueprintGalleryQueryOptions = (limit: number) =>
 	osQuery.osWorkspaces.blueprints.gallery.queryOptions({ input: { limit } });
 

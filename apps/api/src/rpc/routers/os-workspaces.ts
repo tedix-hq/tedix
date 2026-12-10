@@ -2037,6 +2037,24 @@ const blueprintsGet = readOs.blueprints.get.handler(
 	},
 );
 
+const blueprintsRevisions = readOs.blueprints.revisions.handler(
+	async ({ input, context }) => {
+		const blueprint = await requireBlueprint(context, input.blueprintId);
+		const rows = await listOsBlueprintRevisions(queryDb(context), {
+			organizationId: blueprint.organizationId,
+			blueprintId: blueprint.id,
+		});
+		return {
+			currentRevisionId: blueprint.currentRevisionId ?? null,
+			revisions: rows.map((row) => {
+				const { definition: _definition, ...summary } =
+					mapBlueprintRevision(row);
+				return summary;
+			}),
+		};
+	},
+);
+
 const blueprintsRevise = authorOs.blueprints.revise.handler(
 	async ({ input, context }) => {
 		const blueprint = await requireBlueprint(context, input.blueprintId);
@@ -3345,6 +3363,7 @@ export const osWorkspacesContractRouter = osWorkspacesOs.router({
 		list: blueprintsList,
 		create: blueprintsCreate,
 		get: blueprintsGet,
+		revisions: blueprintsRevisions,
 		revise: blueprintsRevise,
 		publish: blueprintsPublish,
 		...resourceLifecycle.osBlueprintLifecycleProcedures,

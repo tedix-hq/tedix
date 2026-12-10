@@ -2720,6 +2720,23 @@ export const osWorkspacesContract = oc
 						),
 					}),
 				),
+			revisions: oc
+				.route({
+					method: "GET",
+					path: "/blueprints/{blueprintId}/revisions",
+					summary: "List a Tedix OS blueprint's saved revisions",
+					description:
+						"Newest revision first. Each row carries the revision number, saved time, saved-by and published marker, without the definition; pass a row's id as revisionId to blueprints.export to get that version.",
+				})
+				.input(blueprintIdInput)
+				.output(
+					z.object({
+						currentRevisionId: z.string().uuid().nullable(),
+						revisions: z.array(
+							OsBlueprintRevisionSchema.omit({ definition: true }),
+						),
+					}),
+				),
 			revise: oc
 				.errors(revisionConflictErrors)
 				.route({

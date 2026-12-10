@@ -286,6 +286,20 @@ describe("blueprints", () => {
 			data: { expectedRevision: 0, currentRevision: 1 },
 		});
 
+		const second = await c.org1.blueprints.revise({
+			blueprintId: blueprint.id,
+			definition: { gadgets: [] },
+		});
+		const history = await c.org1.blueprints.revisions({
+			blueprintId: blueprint.id,
+		});
+		expect(history.revisions.map((row) => row.revision)).toEqual([2, 1]);
+		expect(history.currentRevisionId).toBe(second.revision.id);
+		expect(history.revisions[0]).not.toHaveProperty("definition");
+		await expect(
+			c.org2.blueprints.revisions({ blueprintId: blueprint.id }),
+		).rejects.toMatchObject({ code: "NOT_FOUND" });
+
 		const published = await c.org1.blueprints.publish({
 			blueprintId: blueprint.id,
 		});
@@ -338,7 +352,7 @@ describe("blueprints", () => {
 		).toMatchObject({
 			status: "published",
 			visibility: "catalog",
-			currentRevisionId: revised.revision.id,
+			currentRevisionId: second.revision.id,
 		});
 		await c.org1.blueprints.archive({ blueprintId: blueprint.id });
 		await expect(
