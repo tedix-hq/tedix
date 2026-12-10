@@ -1,5 +1,5 @@
 import { getTableName, is, sql, type SQLWrapper } from "drizzle-orm";
-import { PgTable, type PgDialect } from "drizzle-orm/pg-core";
+import { pgRawTextOids, PgTable, type PgDialect } from "drizzle-orm/pg-core";
 import { QueryPromise } from "drizzle-orm/query-promise";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
@@ -150,7 +150,8 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 	// transaction), opened only when a request runs such a batch.
 	let batchSql: ReturnType<typeof postgres> | undefined;
 	const batchClient = () => {
-		batchSql ??= postgres(connectionString, {
+		if (batchSql) return batchSql;
+		batchSql = postgres(connectionString, {
 			prepare: false,
 			fetch_types: false,
 			max: 1,
@@ -232,7 +233,8 @@ export function createPostgresStore(connectionString: string, poolSize: 1 | 3) {
 // this isolate's pg parsers, which Drizzle's node-postgres session falls back to.
 pg.types.setTypeParser(20, Number);
 
-/** Raw statements keep date and time values as stored text, as Drizzle does. */
+// Keep time and timetz text for Tedix raw statements as well as RC6 codec inputs.
+const RAW_TEXT_TYPES = new Set([...pgRawTextOids, 1083, 1266]);
 const RAW_TYPES = {
 	getTypeParser: ((typeId: number, format?: "text" | "binary") =>
 		RAW_TEXT_TYPES.has(typeId)
@@ -242,6 +244,3 @@ const RAW_TYPES = {
 					format,
 				)) as typeof pg.types.getTypeParser,
 };
-const RAW_TEXT_TYPES = new Set([
-	1082, 1083, 1114, 1184, 1186, 1266, 1115, 1182, 1185, 1187, 1231,
-]);

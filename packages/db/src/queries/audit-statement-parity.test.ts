@@ -67,12 +67,14 @@ for (const store of ["d1", "postgres"] as const)
 				{ name: "Renamed Again" },
 				{ ...event, occurredAt: new Date("2026-11-02T00:00:00.000Z") },
 			);
-			const rows = await db
+			const read = db
 				.select()
 				.from(coreTable(db, auditEvents))
 				.where(eq(coreTable(db, auditEvents).id, "audit-1"));
+			const rows = await read;
 			expect(rows).toHaveLength(1);
-			expect(rows[0]?.timestamp.toISOString()).toBe("2026-11-01T00:00:00.000Z");
+			expect(rows[0]?.timestamp).toEqual(occurredAt);
 			expect(rows[0]?.metadata).toEqual(metadata);
+			expect(await db.batch([read])).toEqual([rows]);
 		});
 	});

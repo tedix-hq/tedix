@@ -5,8 +5,12 @@ import postgres from "postgres";
 import { eq, sql } from "drizzle-orm";
 import { expect, it, vi } from "vite-plus/test";
 import { createCoreStore, coreTable } from "./client";
+import { auditEvents } from "../schema/audit-events";
 import { workDue } from "../schema/work-due";
-import { workDue as pgWorkDue } from "../schema-pg/core";
+import {
+	auditEvents as pgAuditEvents,
+	workDue as pgWorkDue,
+} from "../schema-pg/core";
 import { pgTableDdl } from "../test/pg-schema-ddl";
 
 // Opt-in, local PostgreSQL only. PGlite cannot prove protocol exchanges.
@@ -135,7 +139,7 @@ it.skipIf(!connectionString)(
 			const url = new URL(target);
 			url.hostname = "127.0.0.1";
 			url.port = String(address.port);
-			url.searchParams.set("ssl", "false");
+			url.searchParams.set("sslmode", "disable");
 			url.searchParams.set("options", `-c search_path=${schema}`);
 			core = await createCoreStore({
 				CORE_STORE: "postgres",
@@ -144,6 +148,7 @@ it.skipIf(!connectionString)(
 			});
 			const db = core.db;
 			for (const ddl of pgTableDdl(pgWorkDue)) await db.run(sql.raw(ddl));
+			for (const ddl of pgTableDdl(pgAuditEvents)) await db.run(sql.raw(ddl));
 			const table = coreTable(db, workDue);
 			const row = (id: string) => ({
 				orgId: "org",
@@ -151,8 +156,36 @@ it.skipIf(!connectionString)(
 				objectId: id,
 				dueAt: "2026-11-25",
 			});
+			const audit = coreTable(db, auditEvents);
+			const timestamp = new Date("2026-11-25T10:20:30.456Z");
+			const metadata = { values: ["true", null, 2] };
+			const readAudit = db
+				.select({
+					timestamp: sql`${audit.timestamp}`
+						.mapWith(audit.timestamp)
+						.as("event_time"),
+					metadata: audit.metadata,
+				})
+				.from(audit)
+				.where(eq(audit.organizationId, "org"));
 			// The separate batch connection sends its own startup ReadyForQuery.
-			await db.batch([db.run(sql`SELECT 1`), db.run(sql`SELECT 1`)]);
+			const [, batchedAudit] = await db.batch([
+				db.insert(audit).values({
+					id: "audit",
+					organizationId: "org",
+					actorId: "actor",
+					actorType: "user",
+					action: "organization.updated",
+					resourceType: "organization",
+					timestamp,
+					metadata,
+				}),
+				readAudit,
+			]);
+			const expectedAudit = [{ timestamp, metadata }];
+			expect(batchedAudit).toEqual(expectedAudit);
+			expect(await db.batch([readAudit])).toEqual([expectedAudit]);
+			expect(await readAudit).toEqual(expectedAudit);
 			frontend.length = backend.length = 0;
 			const results = await db.batch([
 				db.all<{ id: string }>(sql`INSERT INTO ${table}

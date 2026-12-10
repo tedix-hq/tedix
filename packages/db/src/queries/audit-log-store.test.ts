@@ -1073,9 +1073,12 @@ it("builds the Postgres drain page from organization shares exactly as ranking t
 					[org, start, rows],
 				);
 			const expected = (await ranked()).map((row) => row.id);
-			const page = (await readAuditDrainPage(pg.db)).map((row) => row.id);
-			expect(page).toEqual(expected);
-			return page;
+			const page = await readAuditDrainPage(pg.db);
+			expect(page[0]?.orderKey).toBeInstanceOf(Date);
+			expect(page[0]?.orderKey).toEqual(page[0]?.timestamp);
+			const ids = page.map((row) => row.id);
+			expect(ids).toEqual(expected);
+			return ids;
 		};
 		// More organizations than one skip-scan round, behind a capped head page,
 		// with enough small tenants to fill the page past their share.
@@ -1106,6 +1109,8 @@ it("builds the Postgres drain page from organization shares exactly as ranking t
 		).toHaveLength(240);
 		// One organization only.
 		expect(await queue([["org-only", 700, 0]])).toHaveLength(100);
+		// Below the page limit, the direct read must decode the same projection.
+		expect(await queue([["org-only", 1, 0]])).toHaveLength(1);
 	} finally {
 		await pg.close();
 	}

@@ -192,7 +192,7 @@ export async function readAuditDrainPage(db: DbClient) {
 		store === "postgres" ? sql`${outbox.timestamp}, ${outbox.id}` : sql`rowid`;
 	const orderKey =
 		store === "postgres"
-			? sql<Date>`${outbox.timestamp}`.as("drain_order")
+			? sql`${outbox.timestamp}`.mapWith(outbox.timestamp).as("drain_order")
 			: sql<number>`rowid`.as("drain_order");
 	const orderedPage = (limit: number, after?: SQL) =>
 		db
