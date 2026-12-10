@@ -20,10 +20,11 @@ import {
 	authUsage,
 	chatUsage,
 	codeUsage,
+	completionUsage,
 	loginUsage,
 	updateUsage,
 } from "./usage";
-import { workUsage } from "./work";
+import { workUsage, workVerbNames } from "./work";
 import { laneUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
@@ -55,6 +56,8 @@ export interface TopLevelCommandSpec {
 	output: readonly CliOutput[];
 	summary: string;
 	surface: CliCommandSurface;
+	/** Subcommands the usage text does not spell as `tedix <name> <verb>` lines. */
+	verbs?: () => readonly string[];
 }
 
 const HUMAN_JSON = ["human", "json"] as const;
@@ -245,6 +248,7 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: ["human", "json", "ndjson"],
 		help: workUsage,
+		verbs: workVerbNames,
 	},
 	{
 		name: "lane",
@@ -376,6 +380,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: poppyUsage,
+	},
+	{
+		name: "completion",
+		argHint: "<bash|zsh|fish>",
+		surface: "local",
+		summary: "Print a bash, zsh or fish tab-completion script",
+		mutability: "read",
+		output: ["human"],
+		help: completionUsage,
 	},
 	{
 		name: "help",
@@ -671,6 +684,7 @@ export function rootHelp(): string {
 		"  tedix help --all                     All commands, including setup and dev",
 		"  tedix help --json [command]          Machine-readable command inventory",
 		"  tedix help exit-codes                Exit status for scripts",
+		"  tedix completion <bash|zsh|fish>     Print a tab-completion script for your shell",
 		"",
 		"Use --no-poll with ask to return after dispatch; the run continues on the server.",
 		"Set TEDIX_ORGANIZATION for this terminal; --organization overrides it.",

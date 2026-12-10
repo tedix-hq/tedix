@@ -21,7 +21,8 @@ import { parsePoppyOption } from "./poppy-options";
 // the app-resolution header for loopback targets; a tunnel is an explicit opt-in.
 export const LOCAL_TEDIX_MCP_URL = "http://localhost:3000/mcp";
 
-const globalOptions = [
+/** Options every command accepts; shell completion offers them everywhere. */
+export const GLOBAL_OPTIONS: readonly string[] = [
 	"-h",
 	"--help",
 	"--map",
@@ -125,6 +126,13 @@ const commandOptions: Record<string, string[]> = {
 		"--allow-internal",
 	],
 };
+
+/** Options only one command accepts, on top of {@link GLOBAL_OPTIONS}. */
+export function commandOptionNames(command: string): string[] {
+	return command === "work"
+		? workOptionNames()
+		: [...(commandOptions[command] ?? [])];
+}
 
 export function parseOptions(argv: string[]): {
 	command: string;
@@ -400,12 +408,7 @@ export function parseOptions(argv: string[]): {
 			default:
 				if (arg?.startsWith("-")) {
 					const name = command ?? "chat";
-					const candidates = [
-						...globalOptions,
-						...(name === "work"
-							? workOptionNames()
-							: (commandOptions[name] ?? [])),
-					];
+					const candidates = [...GLOBAL_OPTIONS, ...commandOptionNames(name)];
 					throw unknownOptionError(name, arg, candidates);
 				}
 				if (arg && !command) command = arg;

@@ -9,6 +9,8 @@ import {
 	TOP_LEVEL_COMMANDS,
 } from "./command-registry";
 import { COMMANDS } from "./commands";
+import { completionScript } from "./completion";
+import { workVerbNames } from "./work";
 
 describe("top-level command registry", () => {
 	test("resolves the start alias", () => {
@@ -110,4 +112,22 @@ test("machine help explains targets and consent while reusing authored syntax", 
 		"--organization <selected ID>",
 	);
 	expect(rootHelp()).toContain("TEDIX_ORGANIZATION");
+});
+
+test("shell completion lists every registered command, alias, summary and verb", () => {
+	const shell = commandInventory().filter((row) => !row.interactiveOnly);
+	for (const kind of ["bash", "zsh", "fish"]) {
+		const script = completionScript(kind);
+		for (const row of shell) {
+			for (const name of [row.name, ...row.aliases]) {
+				expect(script).toMatch(new RegExp(`[\\s'(|]${name}[\\s:|)]`));
+			}
+			expect(script).toContain(row.summary.split("'")[0] ?? "");
+		}
+		for (const verb of [...workVerbNames(), "install", "runners", "find"]) {
+			expect(script).toContain(` ${verb}`);
+		}
+		expect(script).toMatch(/--workspace|-l workspace/);
+	}
+	expect(() => completionScript("powershell")).toThrow("tedix completion");
 });

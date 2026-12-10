@@ -221,6 +221,12 @@ export async function main() {
 		console.log(commandMap());
 		return;
 	}
+	if (command === "completion") {
+		// Local and static: runs before any login or gateway work.
+		const { completionScript } = await import("./completion");
+		process.stdout.write(completionScript(options.prompt?.trim() ?? ""));
+		return;
+	}
 	if (LOCAL_COMMANDS.includes(command))
 		throw new Error(
 			`Put local options after the command: tedix ${command} --help`,

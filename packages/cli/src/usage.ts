@@ -183,3 +183,25 @@ Options:
 Source checkouts may check releases but cannot mutate a standalone installation.
 `;
 }
+
+export function completionUsage(): string {
+	return `Tedix CLI shell completion
+
+Print a tab-completion script for every tedix command, its subcommands and
+options. No sign-in is needed.
+
+Usage:
+  tedix completion bash
+  tedix completion zsh
+  tedix completion fish
+
+Install:
+  bash  Add to ~/.bashrc:  source <(tedix completion bash)
+  zsh   Add to ~/.zshrc after compinit:  source <(tedix completion zsh)
+        or save it on your fpath:  tedix completion zsh > "\${fpath[1]}/_tedix"
+  fish  tedix completion fish > ~/.config/fish/completions/tedix.fish
+
+Open a new shell afterwards. Run the command again after \`tedix update\` to
+pick up new commands.
+`;
+}

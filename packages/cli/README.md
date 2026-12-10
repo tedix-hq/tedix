@@ -442,6 +442,24 @@ output for scripting. Global options may appear before or after the command;
 run `tedix code --help` for the direct gateway execution contract and
 gateway-native discovery examples.
 
+### Tab completion
+
+`tedix completion <bash|zsh|fish>` prints a tab-completion script for every
+command, its subcommands and options. It needs no sign-in. Install it once:
+
+```sh
+# bash: add to ~/.bashrc
+source <(tedix completion bash)
+# zsh: add to ~/.zshrc after compinit
+source <(tedix completion zsh)
+# fish
+tedix completion fish > ~/.config/fish/completions/tedix.fish
+```
+
+Open a new shell afterwards. The script is built from the CLI's own command
+list, so run the install step again after `tedix update` to pick up new
+commands.
+
 To call an MCP protocol method that has no dedicated command, such as
 `events/list` or `events/poll`, send one raw JSON-RPC request with the stored
 login:
