@@ -536,6 +536,22 @@ Evidence the owner adds to the Work Item or its Check after the Check stopped
 lets the Check run again. Other people and agents still need an active
 Attempt to add evidence.
 
+An owner or admin can also report a step only they can do, such as Save and
+test in Settings > Providers or a chat turn in their own Tedix OS session, as
+a comment on the Work Item or its Check. When a Check is waiting for a missing
+prerequisite, that comment is added to the Check's brief and the Check runs
+again. The Check confirms each claim with records it can read: ledger rows by
+id through `org.get_billing_ledger`, gateway or Worker logs, runner-policy
+revisions, and a chat turn by id through `home.read_workspace_chat_turn`. A
+pass on that basis starts its evidence with "Verified from owner evidence:"
+and never claims the Check did the owner's step itself.
+
+`read_workspace_chat_turn` takes `workspaceId` and `turnId` and returns the
+turn's status, model, reply and error. A workspace chat turn's id is the
+`runId` on its ledger rows. Agent sessions can read turns only in the
+organization's shared workspaces; a private chat stays readable only to
+people who may chat in that workspace.
+
 ### Check Chat and Work in headless Playwright
 
 An organization owner or admin first designates a dedicated, active

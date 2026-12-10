@@ -6,6 +6,10 @@ import {
 	AgentBrowserChatDeleteInputSchema,
 } from "@tedix/api-contract/schemas/agent-browser-chat";
 import {
+	WORKSPACE_CHAT_TURN_TOOL,
+	WorkspaceChatTurnReadInputSchema,
+} from "@tedix/api-contract/schemas/workspace-chat-turn";
+import {
 	HookTurnContextInputSchema,
 	HookWorkBoundaryInputSchema,
 } from "@tedix/api-contract/schemas/hook-context";
@@ -533,6 +537,14 @@ const HOME_SURFACE_TOOL_SPECS: HomeSurfaceToolSpec[] = [
 		annotations: MUTATING,
 		rpcEndpoint: "kernelRuntime/enqueueMessage",
 		emitTaskLinkage: true,
+	},
+	{
+		name: WORKSPACE_CHAT_TURN_TOOL.name,
+		description:
+			"Read one workspace chat turn's status, model and reply by its id, read-only. A chat turn's id is the runId on its billing ledger rows. Agents read turns in the organization's shared workspaces only.",
+		inputSchema: zodToToolInputJsonSchema(WorkspaceChatTurnReadInputSchema),
+		annotations: READ_ONLY,
+		rpcEndpoint: WORKSPACE_CHAT_TURN_TOOL.endpoint,
 	},
 	{
 		name: AGENT_BROWSER_CHAT_TOOLS.read.name,

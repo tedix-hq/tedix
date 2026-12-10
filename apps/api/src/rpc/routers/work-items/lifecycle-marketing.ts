@@ -30,7 +30,11 @@ import {
 	deliverTediContextWake,
 } from "../../../jobs/tedi-context-wake";
 import { toJsonRecord } from "@tedix/db/utils/json";
-import { verifiedWorkItemCommentAuthor } from "../work-items-principal";
+import {
+	verifiedActiveUserMembership,
+	verifiedWorkItemCommentAuthor,
+} from "../work-items-principal";
+import { shareOwnerEvidenceWithParkedChecks } from "@tedix/db/queries/work-items/hand-in";
 import {
 	assertWorkItemAccess,
 	authOs,
@@ -212,6 +216,53 @@ async function keyedCommentId(orgId: string, workItemId: string, key: string) {
 	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
+/**
+ * What the organization's owner, an admin or the accountable owner reports
+ * on Work with a parked Check becomes evidence that Check judges.
+ */
+async function shareOwnerReport(
+	context: BaseContext,
+	workItem: Awaited<ReturnType<typeof assertWorkItemAccess>>,
+	comment: {
+		id: string;
+		body: string;
+		authorId: string | null;
+		metadata: Record<string, unknown> | null;
+	},
+) {
+	// The dispatcher's routing notes can carry the owner's user id; they report nothing.
+	if (comment.metadata?.source === "tedix-dispatcher") return;
+	try {
+		const accountable =
+			workItem.accountableOwnerType === "user" &&
+			workItem.accountableOwnerId === comment.authorId;
+		if (!accountable) {
+			const member = await verifiedActiveUserMembership(
+				context,
+				workItem.orgId,
+			);
+			if (
+				member.userId !== comment.authorId ||
+				(member.role !== "owner" && member.role !== "admin")
+			)
+				return;
+		}
+		await shareOwnerEvidenceWithParkedChecks(context.db, {
+			orgId: workItem.orgId,
+			workItemId: workItem.id,
+			commentId: comment.id,
+			body: comment.body,
+			at: new Date().toISOString(),
+		});
+	} catch (error) {
+		// The comment is saved either way; the Check still reads it on its next run.
+		console.warn("work_owner_evidence_share_failed", {
+			workItemId: workItem.id,
+			error: error instanceof Error ? error.message : String(error),
+		});
+	}
+}
+
 export const addCommentProcedure = authOs.addComment.handler(
 	async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
@@ -324,6 +375,8 @@ export const addCommentProcedure = authOs.addComment.handler(
 			if (inserted)
 				for (const tedi of mentionedTedis)
 					wakeMentionedTedi(context, workItem, comment, tedi);
+			if (inserted && author.authorType === "user" && author.authorId)
+				await shareOwnerReport(context, workItem, comment);
 
 			return comment;
 		} catch (error) {

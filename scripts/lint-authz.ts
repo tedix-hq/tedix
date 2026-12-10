@@ -556,6 +556,8 @@ function walkRouterFiles(dir: string): string[] {
  * supplying only an id is still safe. Each entry must say why.
  */
 export const SCOPED_BY_CONSTRUCTION: Record<string, string> = {
+	readableWorkspace:
+		"Resolves the workspace only within the caller's organization: an agent's read goes through getOsWorkspace with the caller's organizationId, and a person's or tedi's through requireWorkspaceCollaboratorAccess followed by an explicit organizationId comparison. Verified in apps/api/src/rpc/routers/os-workspace-chat-turn.ts.",
 	getWorkspaceReadMarker:
 		"Reads only the caller's own read marker: the predicate binds user_id and a namespace built from the caller's organization (os.unread:<organizationId>); the workspace id is just the key inside that namespace, so another tenant's or person's marker cannot resolve. Verified in queries/workspace-unread.ts.",
 	loadDeckProjection:

@@ -3599,6 +3599,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		this.bindScope(scope);
 		const row = this.#turn(turnId);
 		if (!row) return null;
+		const model = this.#events.ofTurn(turnId, "turn.model").at(-1);
 		return {
 			turnId,
 			conversationId: row.conversation_id,
@@ -3608,6 +3609,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			startedAt: row.started_at,
 			finishedAt: row.finished_at,
 			firstSeq: row.first_seq,
+			actorKind: row.actor_kind,
+			model: model?.type === "turn.model" ? model.model : null,
 		};
 	}
 

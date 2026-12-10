@@ -36,6 +36,7 @@
 		"./schemas/workspace-chat-actions": "./src/schemas/workspace-chat-actions.ts",
 		"./schemas/workspace-chat-focus": "./src/schemas/workspace-chat-focus.ts",
 		"./schemas/agent-browser-chat": "./src/schemas/agent-browser-chat.ts",
+		"./schemas/workspace-chat-turn": "./src/schemas/workspace-chat-turn.ts",
 		"./schemas/workspace-work-inbox": "./src/schemas/workspace-work-inbox.ts",
 		"./schemas/workspace-connection-read": "./src/schemas/workspace-connection-read.ts",
 		"./schemas/workspace-machine": "./src/schemas/workspace-machine.ts",

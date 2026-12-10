@@ -8,6 +8,10 @@ import {
 	AgentBrowserChatTurnSchema,
 } from "../schemas/agent-browser-chat";
 import {
+	WorkspaceChatTurnReadInputSchema,
+	WorkspaceChatTurnSchema,
+} from "../schemas/workspace-chat-turn";
+import {
 	AvailableWorkspaceConnectionSchema,
 	LinkWorkspaceConnectionsInputSchema,
 	LinkWorkspaceConnectionsResultSchema,
@@ -1686,6 +1690,15 @@ export const osWorkspacesContract = oc
 				.output(z.object({ deleted: z.literal(true) })),
 		}),
 		conversations: oc.router({
+			readChatTurn: oc
+				.route({
+					method: "GET",
+					path: "/conversations/turn",
+					summary:
+						"Read one chat turn's status, model and reply by its id, read-only",
+				})
+				.input(WorkspaceChatTurnReadInputSchema)
+				.output(WorkspaceChatTurnSchema),
 			readAgentBrowserChat: oc
 				.route({
 					method: "GET",

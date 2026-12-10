@@ -54,6 +54,7 @@ import {
 	openHistoricalWorkCheck,
 	recordOverdueWorkReviews,
 	sendBackWorkHandIn,
+	shareOwnerEvidenceWithParkedChecks,
 	workReviewWaitDetail,
 } from "./hand-in";
 import {
@@ -1156,6 +1157,37 @@ describe("Work review on hand-in", () => {
 		);
 		await post("owner", later);
 		expect(await getWorkRunBlockWait(db, "org", check!.id, later)).toBeNull();
+	});
+
+	it("puts the owner's posted report in a parked Check's brief and runs it again, once", async () => {
+		// Checks c4aa59a1, 273b1aa7 and 038a7462 parked again beside the owner's posted evidence.
+		const { settleCheck, db, children } = await handedInCheck();
+		await settleCheck(
+			"succeeded",
+			verdictMetadata({
+				verdict: "cannot_judge",
+				missing: "an owner-only Save and test",
+			}),
+		);
+		const [parked] = await children();
+		const later = "2026-10-01T00:04:00.000Z";
+		const share = (commentId: string) =>
+			shareOwnerEvidenceWithParkedChecks(db, {
+				orgId: "org",
+				workItemId: "work",
+				commentId,
+				body: "Save and test passed at 12:39; ledger row 33577b2b.",
+				at: later,
+			});
+		expect(await share("c1")).toEqual([parked!.id]);
+		const [shared] = await children();
+		expect(shared!.version).toBe(parked!.version + 1);
+		expect(shared!.description).toContain("ledger row 33577b2b");
+		expect(shared!.description).toContain("Verified from owner evidence:");
+		expect(await getWorkRunBlockWait(db, "org", shared!.id, later)).toBeNull();
+		// A released or running Check keeps the brief it runs with.
+		expect(await share("c2")).toEqual([]);
+		expect((await children())[0]!.version).toBe(shared!.version);
 	});
 
 	it.each([true, false])(

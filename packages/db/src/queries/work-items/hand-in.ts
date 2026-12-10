@@ -333,13 +333,21 @@ const futureTime = (value: unknown) => {
 	return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
 };
 
+/**
+ * Owner-only steps (Save and test, a person's chat turn, a workspace grant)
+ * are evidence a check can judge but never repeat: the owner reports them,
+ * and the check confirms each claim through records it can read.
+ */
+const OWNER_EVIDENCE_RULE = `Owner evidence: the organization's owner or an admin, or the Work's accountable owner, may run steps that only they can do (for example Settings > Providers Save and test, a chat turn in their signed-in Tedix OS session, or a workspace grant) and post what happened as a comment or evidence on the original Work or this Check. Read comment text with \`tedix code 'async () => await work.list_work_item_events({ id: "<work id>", limit: 100, detail: "full" })' --json\` (events[].payload.summary); \`tedix work events\` leaves it out. Confirm each claim with records you can read yourself: ledger rows by id through org.get_billing_ledger, gateway or Worker log entries, runner-policy revisions through dispatcher.list_runner_policy_revisions, and a chat turn's status, model and reply by id through home.read_workspace_chat_turn. When the owner's report and what you confirmed together meet the outcome, return pass and begin "evidence" with "Verified from owner evidence:", saying what the owner did and what you confirmed. Never say you did the owner's step yourself. Do not return cannot_judge only because you cannot repeat an owner-only step; name the claim you could not confirm instead.`;
+
 /** How a check verifies live, with the same tools as the session that did the Work. */
 const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
 - Logs: from the repository root run \`bun run logs -- --service <worker> --needle <text> --since 20m\` (\`--gateway\` for grants, sessions, approvals and audit; \`--trace <id>\` for a Cloudflare trace).
 - Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
 - Tedix OS pages: from the repository root, \`bun apps/os/scripts/check-workspace-view.ts --computers <dir>\` opens Computers, Limits and Usage read-only under your own agent session, with no sign-in, and saves screenshots; \`--work <id>\` opens All work and one Work Item (docs/public/agent-guide.md lists every page it can open). Compare them with the before screenshots the original run recorded as \`ui_baseline\` evidence: \`--baselines <original Work id> <dir>\` saves those.
 - Other UI: drive a browser against the Tedix OS web app of the organization (headless Playwright for proof; close what you open).
-- Evidence: read the original Work's evidence, including anything its accountable owner posted after this Check opened.
+- Evidence: read the original Work's evidence and comments, including anything its accountable owner posted after this Check opened.
+- ${OWNER_EVIDENCE_RULE}
 - Code: \`bun install\` if packages are missing, then the focused type-check and test for the change.
 Never end with "someone else should check". If something other than a deploy is missing (access, an ability, or time for data to build up), return cannot_judge and say in missing exactly what is missing and from when it can be judged; the owner decides and can run this check again. If an ability is truly missing, file it as a Work Item and name it in missingCapability.`;
 
@@ -1605,6 +1613,141 @@ function ownerEvidenceHint(parent: WorkItem) {
 	return parent.accountableOwnerType === "user"
 		? `The accountable owner can also add the evidence to Work ${parent.id} without an Attempt (work.submit_work_item_evidence with no attemptId); the Check then runs again.`
 		: "";
+}
+
+const CHECK_DESCRIPTION_LIMIT = 10_000;
+
+/**
+ * A Check parked on a missing prerequisite takes the owner's posted report as
+ * evidence: the comment joins its brief and the version change lets it run
+ * again. Only a parked Check changes; a running one keeps the brief it was
+ * admitted with.
+ */
+export async function shareOwnerEvidenceWithParkedChecks(
+	db: DbQueryClient,
+	params: {
+		orgId: string;
+		/** The original Work or its Check, where the comment was posted. */
+		workItemId: string;
+		commentId: string;
+		body: string;
+		at: string;
+	},
+): Promise<string[]> {
+	const items = coreTable(db, d1WorkItems);
+	const comments = coreTable(db, d1WorkItemComments);
+	const candidates = await db
+		.select({
+			id: items.id,
+			version: items.version,
+			description: items.description,
+			metadata: items.metadata,
+			reviewOfWorkItemId: items.reviewOfWorkItemId,
+		})
+		.from(items)
+		.where(
+			and(
+				eq(items.orgId, params.orgId),
+				eq(items.disposition, "accepted"),
+				sql`${jsonRead(db, items.metadata, ["reviewStep"])} = 'check'`,
+				sql`(${items.id} = ${params.workItemId} OR ${items.reviewOfWorkItemId} = ${params.workItemId})`,
+			),
+		);
+	const parked = candidates.filter((check) => {
+		const block = check.metadata?.runBlock;
+		return (
+			isRecord(block) &&
+			block.kind === "person" &&
+			block.checkPrerequisite === true &&
+			block.version === check.version
+		);
+	});
+	const statements: BatchItem<"sqlite">[] = [];
+	const updated: { id: string; version: number }[] = [];
+	for (const check of parked) {
+		const description = check.description ?? "";
+		const heading = `\n\nOwner evidence posted on Work ${params.workItemId} at ${params.at} (comment ${params.commentId}). ${OWNER_EVIDENCE_RULE}\n`;
+		const room = CHECK_DESCRIPTION_LIMIT - description.length - heading.length;
+		// A brief already at the limit keeps its text; the comment stays on the Work.
+		if (room < 200) continue;
+		const body =
+			params.body.length > room
+				? `${params.body.slice(0, room - 1)}…`
+				: params.body;
+		updated.push({ id: check.id, version: check.version + 1 });
+		statements.push(
+			db
+				.update(items)
+				.set({
+					description: `${description}${heading}${body}`,
+					updatedAt: params.at,
+					version: sql`${items.version} + 1`,
+				})
+				.where(
+					and(
+						eq(items.orgId, params.orgId),
+						eq(items.id, check.id),
+						eq(items.version, check.version),
+						eq(items.disposition, "accepted"),
+					),
+				),
+			// Written only when the brief changed above.
+			db
+				.insert(
+					comments,
+					"id",
+					"orgId",
+					"workItemId",
+					"authorType",
+					"body",
+					"createdAt",
+				)
+				.select(
+					db
+						.select({
+							id: sql<string>`${`${params.commentId}:owner-evidence:${check.id}`}`.as(
+								"id",
+							),
+							orgId: items.orgId,
+							workItemId: items.id,
+							authorType: sql<"system">`'system'`.as("author_type"),
+							body: sql<string>`${`The owner's comment ${params.commentId} on Work ${params.workItemId} was added to this Check's brief as owner evidence. The Check runs again and judges it.`}`.as(
+								"body",
+							),
+							createdAt: sql<string>`${params.at}`.as("created_at"),
+						})
+						.from(items)
+						.where(
+							and(
+								eq(items.orgId, params.orgId),
+								eq(items.id, check.id),
+								eq(items.version, check.version + 1),
+								sql`${items.description} LIKE ${`%(comment ${params.commentId})%`}`,
+							),
+						),
+				)
+				.onConflictDoNothing(),
+		);
+	}
+	if (!statements.length) return [];
+	await db.batch(statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+	const shared: string[] = [];
+	for (const check of updated) {
+		const [row] = await db
+			.select({ id: items.id })
+			.from(items)
+			.where(
+				and(
+					eq(items.orgId, params.orgId),
+					eq(items.id, check.id),
+					eq(items.version, check.version),
+				),
+			);
+		if (!row) continue;
+		shared.push(row.id);
+		announceCommittedWorkItemChange(params.orgId, row.id);
+	}
+	return shared;
 }
 
 /** The Check waits for Ship or asks a verification delegate for the missing fact. */
