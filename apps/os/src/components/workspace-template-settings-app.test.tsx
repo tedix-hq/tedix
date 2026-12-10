@@ -8,6 +8,8 @@ const controlPlane = vi.hoisted(() => ({
 	listWorkspaceTemplateSets: vi.fn(),
 	listWorkspaceTemplateSetRevisions: vi.fn(),
 	rollbackWorkspaceTemplateSetRevision: vi.fn(),
+	createWorkspaceTemplateSet: vi.fn(),
+	publishWorkspaceTemplateSetRevision: vi.fn(),
 }));
 const tedis = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({ osApi: { controlPlane, tedis } }));
@@ -45,6 +47,52 @@ async function flush() {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
 	});
+}
+
+function typeInto(
+	element: HTMLInputElement | HTMLTextAreaElement,
+	value: string,
+) {
+	const prototype = Object.getPrototypeOf(element);
+	Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(
+		element,
+		value,
+	);
+	element.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function field(root: ParentNode, label: string) {
+	const labelNode = Array.from(root.querySelectorAll("label")).find(
+		(node) => node.textContent === label,
+	);
+	const control = labelNode?.htmlFor
+		? document.getElementById(labelNode.htmlFor)
+		: null;
+	if (!control) throw new Error(`Field "${label}" is missing`);
+	return control as HTMLInputElement | HTMLTextAreaElement;
+}
+
+function render() {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	act(() =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<WorkspaceTemplateSettingsApp organizationId="org" />
+			</QueryClientProvider>,
+		),
+	);
+	return {
+		container,
+		cleanup() {
+			act(() => root.unmount());
+			client.clear();
+			container.remove();
+		},
+	};
 }
 
 function button(root: ParentNode, label: string) {
@@ -140,5 +188,121 @@ it("lists template sets and restores an older revision only after confirmation",
 		act(() => root.unmount());
 		client.clear();
 		container.remove();
+	}
+});
+
+it("creates a set and refuses templates that are not a JSON object", async () => {
+	vi.clearAllMocks();
+	const created = { ...revision(1), name: "Support", slug: "support" };
+	controlPlane.listWorkspaceTemplateSets
+		.mockResolvedValueOnce({ data: [] })
+		.mockResolvedValue({ data: [created] });
+	controlPlane.createWorkspaceTemplateSet.mockResolvedValue(created);
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		await act(async () => button(container, "New set").click());
+		await act(async () => typeInto(field(container, "Name"), "Support"));
+		expect(field(container, "Slug").value).toBe("support");
+		await act(async () => typeInto(field(container, "Templates JSON"), "[]"));
+		await act(async () => button(container, "Create set").click());
+		expect(container.textContent).toContain("Templates must be a JSON object");
+		await act(async () =>
+			typeInto(field(container, "Templates JSON"), '{"files": {'),
+		);
+		expect(container.textContent).toContain("Templates are not valid JSON");
+		expect(controlPlane.createWorkspaceTemplateSet).not.toHaveBeenCalled();
+
+		await act(async () =>
+			typeInto(
+				field(container, "Templates JSON"),
+				'{"files": {"soul": "# Support"}}',
+			),
+		);
+		await act(async () => button(container, "Create set").click());
+		await flush();
+		expect(
+			controlPlane.createWorkspaceTemplateSet,
+		).toHaveBeenCalledExactlyOnceWith(
+			{
+				name: "Support",
+				slug: "support",
+				scope: "organization",
+				templates: { files: { soul: "# Support" } },
+			},
+			expect.anything(),
+		);
+		expect(container.querySelector("form")).toBeNull();
+		expect(container.textContent).toContain("Support");
+	} finally {
+		cleanup();
+	}
+});
+
+it("publishes a revision with a summary and shows a version conflict", async () => {
+	vi.clearAllMocks();
+	const [v1, v2] = [revision(1), revision(2)];
+	controlPlane.listWorkspaceTemplateSets
+		.mockResolvedValueOnce({ data: [v1] })
+		.mockResolvedValue({ data: [v2] });
+	controlPlane.publishWorkspaceTemplateSetRevision.mockRejectedValue(
+		Object.assign(new Error("The definition head changed"), {
+			code: "CONFLICT",
+		}),
+	);
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		await act(async () =>
+			button(container, "Publish revision of Project defaults").click(),
+		);
+		await act(async () =>
+			typeInto(field(container, "Templates JSON"), '{"files": {}}'),
+		);
+		await act(async () => button(container, "Publish version 2").click());
+		expect(container.textContent).toContain("Describe what changed.");
+		expect(
+			controlPlane.publishWorkspaceTemplateSetRevision,
+		).not.toHaveBeenCalled();
+
+		await act(async () =>
+			typeInto(field(container, "Change summary"), "Clear the soul file"),
+		);
+		await act(async () => button(container, "Publish version 2").click());
+		await flush();
+		expect(
+			controlPlane.publishWorkspaceTemplateSetRevision,
+		).toHaveBeenCalledExactlyOnceWith(
+			{
+				id: v1.id,
+				expectedVersion: 1,
+				changeSummary: "Clear the soul file",
+				templates: { files: {} },
+			},
+			expect.anything(),
+		);
+		expect(container.textContent).toContain(
+			"Someone published a newer version",
+		);
+		expect(container.textContent).toContain("version 2 is now the latest");
+		expect(controlPlane.listWorkspaceTemplateSets).toHaveBeenCalledTimes(2);
+		expect(button(container, "Publish version 2").disabled).toBe(true);
+	} finally {
+		cleanup();
+	}
+});
+
+it("offers no publish editor for system sets", async () => {
+	vi.clearAllMocks();
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({
+		data: [{ ...revision(1), scope: "system", organizationId: null }],
+	});
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		expect(container.textContent).toContain("Project defaults");
+		expect(container.textContent).not.toContain("Publish revision");
+	} finally {
+		cleanup();
 	}
 });
