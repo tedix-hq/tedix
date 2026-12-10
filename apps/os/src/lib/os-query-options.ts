@@ -829,6 +829,18 @@ export const workNeedsProjectQueryOptions = () =>
 export const workItemDetailQueryOptions = (id: string) =>
 	osQuery.workItems.getById.queryOptions({ input: { id } });
 
+/** Direct sub-tasks of one Work Item. */
+export const workItemChildrenQueryOptions = (parentWorkItemId: string) =>
+	workItemListQueryOptions({ parentWorkItemId, limit: 50 });
+
+/** The one row for this Work Item, with the tasks it is waiting for. */
+export const workItemBlockersQueryOptions = (id: string) =>
+	workItemListQueryOptions({
+		idPrefix: id,
+		includeRelationships: true,
+		limit: 1,
+	});
+
 export const workItemReadinessQueryOptions = (id: string) =>
 	osQuery.workItems.getReadiness.queryOptions({ input: { id } });
 

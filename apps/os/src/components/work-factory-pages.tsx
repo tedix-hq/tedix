@@ -1,4 +1,5 @@
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { WorkItemRelations } from "@/components/work-item-relations";
 import { LoadingArea } from "@/components/loading-area";
 import {
 	WorkPageHeader,
@@ -1670,6 +1671,7 @@ export function WorkItemPage({
 					retrying={latestAttempts.isFetching}
 				/>
 			) : null}
+			<WorkItemRelations item={item} />
 			<Card render={<section />} aria-label={OS_COPY.work.atAGlance}>
 				<CardHeader>
 					<CardTitle>{OS_COPY.work.atAGlance}</CardTitle>

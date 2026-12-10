@@ -490,6 +490,13 @@ const ENGLISH_COPY = {
 		needsApproval: "Accepted · waiting for approval before it can run",
 		openApprovals: "Open approvals",
 		atAGlance: "At a glance",
+		relations: {
+			title: "Related tasks",
+			parent: "Part of",
+			subTasks: "Sub-tasks",
+			blockers: "Waiting for",
+			loadFailed: "Related tasks could not be loaded",
+		},
 		due: "Due",
 		noDue: "No due date",
 		nextStep: "Next step",

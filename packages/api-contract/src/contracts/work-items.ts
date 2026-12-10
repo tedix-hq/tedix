@@ -374,6 +374,12 @@ export const workItemsContract = oc
 							.describe(
 								"Server-side filter on the exact accountable owner identity (e.g. a tedi id), applied before paging so one owner's items are never hidden behind another owner's.",
 							),
+						parentWorkItemId: z
+							.uuid()
+							.optional()
+							.describe(
+								"Server-side filter: keep only the direct sub-tasks of this Work Item.",
+							),
 						objectiveLinked: z
 							.boolean()
 							.optional()
