@@ -268,6 +268,11 @@ export interface CliOptions {
 	agentZeroWorkReason?: string;
 	agentStaleBefore?: string;
 	agentArtifactRef?: string;
+	// `tedix audit` flags (parsed in audit-options.ts).
+	audit?: import("./audit").AuditFilterOptions & {
+		format?: string;
+		out?: string;
+	};
 	// `tedix poppy` flags (parsed in poppy-options.ts).
 	poppy?: {
 		clientId?: string;

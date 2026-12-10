@@ -16,6 +16,7 @@ import { parseFlowOption } from "./flow-options";
 import { hasFactoryOptions, parseFactoryOption } from "./factory-options";
 import { parseAgentOption } from "./agent-options";
 import { parsePoppyOption } from "./poppy-options";
+import { parseAuditOption } from "./audit-options";
 
 // The local apps/mcp Worker (see docs/engineering/development.md). TedixHomeClient adds
 // the app-resolution header for loopback targets; a tunnel is an explicit opt-in.
@@ -114,6 +115,17 @@ const commandOptions: Record<string, string[]> = {
 		"--artifact-ref",
 		"--agent-scopes",
 	],
+	audit: [
+		"--actor",
+		"--action",
+		"--resource-type",
+		"--resource-id",
+		"--since",
+		"--until",
+		"--format",
+		"-o",
+		"--out",
+	],
 	poppy: [
 		"--client-id",
 		"--key-file",
@@ -186,7 +198,9 @@ export function parseOptions(argv: string[]): {
 			parseAgentOption(args, index, options) ??
 			(command === "poppy"
 				? parsePoppyOption(args, index, options)
-				: undefined);
+				: command === "audit"
+					? parseAuditOption(args, index, options)
+					: undefined);
 		if (consumed !== undefined) {
 			if (equals >= 0 && consumed === optionIndex) {
 				throw new Error(

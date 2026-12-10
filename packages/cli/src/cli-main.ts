@@ -136,6 +136,7 @@ import {
 } from "./organization-target";
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
+import { runAuditCommand } from "./audit";
 import { runGrowthCommand } from "./growth";
 import { runOrgUsageCommand } from "./org-usage";
 import { runObserverCommand } from "./repository-observer";
@@ -1604,6 +1605,17 @@ export async function main() {
 					...(options.flowParams ? { params: options.flowParams } : {}),
 					...(options.workReason ? { reason: options.workReason } : {}),
 				},
+			});
+			return;
+		}
+		if (command === "audit") {
+			process.exitCode = await runAuditCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				limit: options.limit,
+				cursor: options.cursor,
+				audit: options.audit,
 			});
 			return;
 		}

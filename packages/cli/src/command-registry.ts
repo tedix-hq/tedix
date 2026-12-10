@@ -33,6 +33,7 @@ import { workUsage, workVerbNames } from "./work";
 import { laneUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
+import { auditUsage } from "./audit";
 import { growthUsage } from "./growth";
 import { orgUsageHelp } from "./org-usage";
 import { poppyUsage } from "./poppy";
@@ -313,6 +314,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: factoryUsage,
+	},
+	{
+		name: "audit",
+		argHint: "<search|export>",
+		surface: "gateway-recipe",
+		summary: "Search and export your organization's audit events",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: auditUsage,
 	},
 	{
 		name: "growth",
