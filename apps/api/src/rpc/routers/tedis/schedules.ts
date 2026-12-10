@@ -19,6 +19,8 @@ import type {
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
+import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
+import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
 import { excludedAgentReviewProjectId } from "../../../services/agent-review-access";
 import { eventArgumentsReadback } from "../../../services/provider-events/types";
@@ -267,7 +269,8 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 /** Fill in the app and account a tedi left out when only one of each fits. */
 async function resolveMcpEventSource(
 	db: Parameters<typeof listConnectionInstances>[0] &
-		Parameters<typeof listAppsReferencingConnectionProvider>[0],
+		Parameters<typeof listAppsReferencingConnectionProvider>[0] &
+		Parameters<typeof getAppByIdForOrganization>[0],
 	organizationId: string,
 	input: {
 		providerId: string;
@@ -289,9 +292,23 @@ async function resolveMcpEventSource(
 			? []
 			: listAppsReferencingConnectionProvider(db, input.providerId, {
 					organizationId,
-				}).then((rows) =>
-					rows.filter((row) => row.connectionProviderId === input.providerId),
-				),
+				}).then(async (rows) => {
+					const apps = await Promise.all(
+						rows
+							.filter((row) => row.connectionProviderId === input.providerId)
+							.map((row) =>
+								getAppByIdForOrganization(db, row.id, organizationId),
+							),
+					);
+					// An app still waiting for its tenant endpoint cannot list events.
+					return apps.flatMap((app) => {
+						if (!app) return [];
+						const config = readAppMcpConfig(app);
+						return config.tenantMcpEndpointRequired && !config.tenantMcpBinding
+							? []
+							: [app];
+					});
+				}),
 		input.connectionInstanceId
 			? []
 			: listConnectionInstances(db, { organizationId }).then((rows) =>
