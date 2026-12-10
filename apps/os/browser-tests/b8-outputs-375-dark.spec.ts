@@ -402,7 +402,7 @@ try {
 	await scenario("retry", async () => {
 		mode = "error";
 		await page.goto(`${origin}/outputs`);
-		await visible(page.getByText("Files are unavailable", { exact: true }));
+		await visible(page.getByText("Files could not be loaded", { exact: true }));
 		assert.equal(
 			await page.getByText("No files yet", { exact: true }).count(),
 			0,
@@ -445,7 +445,9 @@ try {
 		await ready();
 		assert(reads > previousReads);
 		assert.equal(
-			await page.getByText("Files are unavailable", { exact: true }).count(),
+			await page
+				.getByText("Files could not be loaded", { exact: true })
+				.count(),
 			0,
 		);
 	});

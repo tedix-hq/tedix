@@ -26,7 +26,9 @@ vi.mock("@/lib/api", () => {
 				return Promise.resolve(
 					key === "skills.listWorkflowRetryCandidates"
 						? { candidates: [] }
-						: { runId: "run-new" },
+						: key === "workItems.list"
+							? { data: [] }
+							: { runId: "run-new" },
 				);
 			},
 			{

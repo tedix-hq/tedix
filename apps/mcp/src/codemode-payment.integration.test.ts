@@ -973,6 +973,12 @@ async function listCodeToolDescription(cachedData: CachedAppData) {
 	return codeTool.description;
 }
 
+function toolAndNamespaceCounts(description: string) {
+	const match = /(\d+) tools across (\d+) namespaces/.exec(description);
+	if (!match) throw new Error("code tool description has no tool counts");
+	return { tools: Number(match[1]), namespaces: Number(match[2]) };
+}
+
 describe("Code Mode payment-gated tools", () => {
 	it("keeps chat clients collapsed to Code Mode", async () => {
 		const toolNames = await listToolNames(createCachedData());
@@ -2644,7 +2650,10 @@ describe("Code Mode payment-gated tools", () => {
 
 	it("rebuilds the code tool description from the per-request tool catalog", async () => {
 		const firstDescription = await listCodeToolDescription(createCachedData());
-		expect(firstDescription).toContain("16 tools across 5 namespaces");
+		// Built-in namespaces (ui, flow) grow over time; compare the per-request
+		// catalog change instead of pinning their totals.
+		const firstCounts = toolAndNamespaceCounts(firstDescription);
+		expect(firstCounts.namespaces).toBe(5);
 		expect(firstDescription).toContain("payments (1)");
 		expect(firstDescription).toContain("nosana (1)");
 		expect(firstDescription).toContain("codemode (1)");
@@ -2671,7 +2680,10 @@ describe("Code Mode payment-gated tools", () => {
 		];
 
 		const secondDescription = await listCodeToolDescription(cachedData);
-		expect(secondDescription).toContain("17 tools across 6 namespaces");
+		expect(toolAndNamespaceCounts(secondDescription)).toEqual({
+			tools: firstCounts.tools + 1,
+			namespaces: firstCounts.namespaces + 1,
+		});
 		expect(secondDescription).toContain("catalog (1)");
 		expect(secondDescription).toContain("declare namespace catalog");
 		expect(secondDescription).toContain("function reconcile_app");

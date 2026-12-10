@@ -233,7 +233,10 @@ try {
 				.evaluate((el) =>
 					(el as HTMLElement).style.removeProperty("visibility"),
 				);
-			const title = page.locator("#team-empty [data-slot=empty-title]");
+			const title = page.getByRole("heading", {
+				name: "No tedis yet",
+				exact: true,
+			});
 			await title.evaluate((el) => {
 				(el as HTMLElement).style.color = "rgb(128,128,128)";
 				(el as HTMLElement).style.backgroundColor = "rgb(128,128,128)";

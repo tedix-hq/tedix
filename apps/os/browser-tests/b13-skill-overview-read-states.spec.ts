@@ -3,7 +3,7 @@ import { chromium, type Browser } from "playwright";
 import { startFixtureServer } from "./fixture-server";
 
 // Journey: an owner opens a skill's Overview while the runs read fails; it
-// says "Runs unavailable" (never "No runs yet"), and after Retry the metrics
+// says "Runs could not be loaded" (never "No runs yet"), and after Retry the metrics
 // strip, the 24h/7d/30d range switch, recent runs with their inputs and the
 // "uses and produces" summary appear without overflowing a 375px phone. A
 // skill that no longer exists says so. Overview copy and the not-found state
@@ -139,7 +139,7 @@ try {
 		await page.goto(`${server.origin}${fixturePath}`);
 		await page.getByText("How it is doing", { exact: true }).waitFor();
 		// A failed read says so; it never claims there were no runs.
-		await page.getByText("Runs unavailable", { exact: true }).waitFor();
+		await page.getByText("Runs could not be loaded", { exact: true }).waitFor();
 		assert.equal(await page.getByText("No runs yet").count(), 0);
 		failRuns = false;
 		await page.evaluate(() =>

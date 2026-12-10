@@ -371,7 +371,7 @@ async function run(
 	await scenario("error-retry", async () => {
 		mode = "error";
 		await page.goto(`${origin}/blueprints`);
-		await visible(text("Templates are unavailable"));
+		await visible(text("Templates could not be loaded"));
 		assert.equal(
 			await page.getByText("No templates yet").count(),
 			0,
@@ -384,7 +384,10 @@ async function run(
 		await retry.click();
 		await visible(rows().first());
 		assert(listReads > before, "Try again must re-read the list");
-		assert.equal(await page.getByText("Templates are unavailable").count(), 0);
+		assert.equal(
+			await page.getByText("Templates could not be loaded").count(),
+			0,
+		);
 	});
 
 	assert.deepEqual(
