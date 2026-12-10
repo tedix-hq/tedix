@@ -1,6 +1,7 @@
 import { exchangeToken } from "@tedix/auth/token-exchange";
 import { MCP_MODERN_PROTOCOL_VERSION } from "@tedix/mcp-shared/protocol";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { billingHandlers } from "../../dev/local-fixtures/billing-handlers";
 import { handleOsRequest } from "../worker";
 import { handleTediConsole } from "./tedi-console";
 const snapshot = {
@@ -126,22 +127,26 @@ describe("agent Workspace checks", () => {
 		return { gzipBase64: btoa(String.fromCharCode(...new Uint8Array(gzip))) };
 	}
 
-	async function agentToken(organizationId = "acme-org", target = audience) {
+	async function agentToken(
+		organizationId = "acme-org",
+		target = audience,
+		scopes = scope,
+	) {
 		return (
 			await exchangeToken({
 				secret: "fictional signing key for the agent check tests",
 				subject: {
 					sub: "external-agent-session:agent-session",
 					organizationId,
-					scopes: scope,
+					scopes,
 					expiresAt: Math.floor(Date.now() / 1000) + 300,
 				},
 				actor: "external-agent:agent",
 				audience: target,
 				allowedAudiences: [target],
-				requestedScopes: scope,
-				consentedScopes: scope,
-				actorEntitlement: scope,
+				requestedScopes: scopes,
+				consentedScopes: scopes,
+				actorEntitlement: scopes,
 			})
 		).token;
 	}
@@ -269,6 +274,105 @@ describe("agent Workspace checks", () => {
 			(await call("/api/rpc/appSecrets/get", { appId, secretId })).status,
 		).toBe(403);
 		expect((await call("/api/rpc/adapterBindings/set", {})).status).toBe(403);
+		expect(gateway).not.toHaveBeenCalled();
+		expect(api).not.toHaveBeenCalled();
+	});
+
+	it("admits Billing Overview and valid daily windows only through the agent gateway", async () => {
+		const organizationId = "55555555-5555-4555-8555-555555555555";
+		const host = "https://billing-check.os.tedix.dev";
+		const audience = "https://billing-check-unified.mcp.tedix.dev/mcp";
+		const token = await agentToken(organizationId, audience, [
+			"mcp:billing.read",
+		]);
+		const rows = [
+			{ day: "2026-09-10", aiPercent: 1, toolRunPercent: 2, toolPercent: 3 },
+		];
+		const toolCalls: string[] = [];
+		const gateway = vi.fn(async (request: Request) => {
+			expect(request.headers.get("Authorization")).toBe(`Bearer ${token}`);
+			expect(request.headers.get("Cookie")).toBeNull();
+			const body = (await request.json()) as {
+				id: number;
+				method: string;
+				params: { arguments: { code: string } };
+			};
+			if (body.method === "server/discover")
+				return Response.json({
+					id: body.id,
+					result: { supportedVersions: [MCP_MODERN_PROTOCOL_VERSION] },
+				});
+			const code = body.params.arguments.code;
+			toolCalls.push(code);
+			const value = code.includes("billing.get_billing_overview({})")
+				? billingHandlers["billing/getOverview"]!(undefined as never)
+				: rows;
+			return Response.json({
+				id: body.id,
+				result: {
+					structuredContent: { executionId, result: await packed(value) },
+				},
+			});
+		});
+		const api = vi.fn(async () => Response.json({}));
+		const env = {
+			ASSETS: { fetch: async () => new Response("OS shell") },
+			API_SERVICE: { fetch: api },
+			MCP_SERVICE: { fetch: gateway },
+		};
+		const resolve = async () => ({
+			provisioned: true,
+			organizationId,
+			descopeTenantId: "tenant-acme",
+		});
+		const call = (path: string, input?: object, bearer = token) =>
+			handleOsRequest(
+				new Request(`${host}${path}`, {
+					headers: {
+						Authorization: `Bearer ${bearer}`,
+						Cookie: "__Host-tedix-os-session=human",
+						Accept: input ? "application/json" : "text/html",
+					},
+					...(input
+						? { method: "POST", body: JSON.stringify({ json: input }) }
+						: {}),
+				}),
+				env,
+				resolve,
+			);
+		const document = await call("/admin/billing");
+		expect(document.status).toBe(200);
+		expect(document.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+			executionId,
+		);
+		expect(document.headers.get("Set-Cookie")).toBeNull();
+		expect((await call("/api/rpc/billing/getOverview", {})).status).toBe(200);
+		const daily = "/api/rpc/billing/getDailyUsage";
+		for (const window of ["month", "30d", "7d"]) {
+			const response = await call(daily, { window });
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ json: rows });
+			expect(response.headers.get("X-Tedix-Gateway-Execution-Id")).toBe(
+				executionId,
+			);
+			expect(toolCalls.at(-1)).toContain(
+				`billing.get_daily_usage(${JSON.stringify({ window })})`,
+			);
+		}
+		gateway.mockClear();
+		expect((await call(daily, { window: "90d" })).status).toBe(400);
+		expect((await call("/admin/billing?tab=limits")).status).toBe(403);
+		expect((await call("/admin/billing?checkout=success")).status).toBe(403);
+		expect((await call("/api/rpc/billing/setCreditCaps", {})).status).toBe(403);
+		expect(
+			(
+				await call(
+					daily,
+					{ window: "month" },
+					await agentToken("other-org", audience),
+				)
+			).status,
+		).toBe(401);
 		expect(gateway).not.toHaveBeenCalled();
 		expect(api).not.toHaveBeenCalled();
 	});

@@ -130,6 +130,8 @@ const RPC_ENDPOINT_CAPABILITY_SCOPES: Record<string, string> = {
 	"billing/getAgentUsage":
 		REVIEWED_RPC_ENDPOINT_SCOPES["billing/getAgentUsage"]!,
 	"billing/getOverview": REVIEWED_RPC_ENDPOINT_SCOPES["billing/getOverview"]!,
+	"billing/getDailyUsage":
+		REVIEWED_RPC_ENDPOINT_SCOPES["billing/getDailyUsage"]!,
 	"osWorkspaces/workspaces/conversationCharges": "mcp:settings.read",
 	"osWorkspaces/outputs/list": "mcp:apps.read",
 	"osWorkspaces/outputs/get": "mcp:apps.read",

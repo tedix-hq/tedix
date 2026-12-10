@@ -180,7 +180,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"billing/getPlatformCostMargin": "platform:admin",
 	"billing/getAgentUsage": "mcp:billing.read",
 	"billing/getOverview": "mcp:billing.read",
-	"billing/getDailyUsage": "platform:admin",
+	"billing/getDailyUsage": "mcp:billing.read",
 	"billing/getPaymentDetails": "platform:admin",
 	"billing/listInvoices": "platform:admin",
 	"billing/listTopUpPurchases": "platform:admin",

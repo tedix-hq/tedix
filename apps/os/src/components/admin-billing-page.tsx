@@ -11,7 +11,7 @@ import { RestrictedNotice } from "@/components/restricted-notice";
 import { OS_COPY } from "@/shared/os-copy";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle, Info } from "@phosphor-icons/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import {
 	LoadError,
 	Alert,
@@ -35,6 +35,7 @@ import {
 } from "@/lib/os-query-options";
 
 import { orpcErrorCode } from "@/lib/orpc-error";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { isLocalSession } from "@/lib/local-inference";
 import { LocalCapabilityNotice } from "@/components/local-capability-notice";
@@ -102,14 +103,26 @@ export function AdminBillingPage({
 	onClearCheckout: () => void;
 }) {
 	const context = useOsOperationalContext();
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
 
 	return (
 		<PageShell
 			title={OS_COPY.navigation.billing}
-			description="See your plan and credits, buy more credits, set spending limits and download invoices."
+			description={
+				agent
+					? "Review the organization’s credit balance and usage."
+					: "See your plan and credits, buy more credits, set spending limits and download invoices."
+			}
 		>
 			{isLocalSession() ? (
 				<LocalCapabilityNotice capability="billing" />
+			) : agent ? (
+				<AdminBillingBody
+					readOnly
+					section="overview"
+					onSectionChange={onSectionChange}
+					onClearCheckout={onClearCheckout}
+				/>
 			) : context.isPending ? (
 				<BillingPagePending />
 			) : context.isError || !context.data ? (
@@ -173,11 +186,13 @@ function CheckoutNotice({ state }: { state: BillingCheckoutState }) {
 }
 
 function AdminBillingBody({
+	readOnly = false,
 	checkout,
 	section,
 	onSectionChange,
 	onClearCheckout,
 }: {
+	readOnly?: boolean;
 	checkout?: BillingCheckoutState;
 	section: AdminBillingSection;
 	onSectionChange: (section: AdminBillingSection) => void;
@@ -219,10 +234,27 @@ function AdminBillingBody({
 		);
 	}
 
+	const creditUsage = <BillingCreditUsage overview={overview.data} />;
+	const creditOverview = (
+		<>
+			<BillingCreditBalance credits={overview.data.credits} />
+			<BillingDailyUsage />
+			<BillingMetersCard meters={overview.data.credits.meters} />
+		</>
+	);
+	if (readOnly) {
+		return (
+			<>
+				{creditUsage}
+				{creditOverview}
+			</>
+		);
+	}
+
 	return (
 		<>
 			{checkoutNotice && <CheckoutNotice state={checkoutNotice} />}
-			<BillingCreditUsage overview={overview.data} />
+			{creditUsage}
 			<Tabs
 				value={section}
 				onValueChange={(value) => onSectionChange(value as AdminBillingSection)}
@@ -235,9 +267,7 @@ function AdminBillingBody({
 					<TabsTrigger value="invoices">Invoices</TabsTrigger>
 				</TabsList>
 				<TabsContent value="overview" className="space-y-4 pt-4">
-					<BillingCreditBalance credits={overview.data.credits} />
-					<BillingDailyUsage />
-					<BillingMetersCard meters={overview.data.credits.meters} />
+					{creditOverview}
 					<CostDrilldownPanel />
 					<CloudflarePlatformCosts />
 				</TabsContent>

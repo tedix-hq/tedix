@@ -45,6 +45,13 @@ export function agentPaymentsDocument(url: URL): boolean {
 	return true;
 }
 
+export function agentBillingDocument(url: URL): boolean {
+	return (
+		url.pathname === "/admin/billing" &&
+		(!url.search || url.search === "?tab=overview")
+	);
+}
+
 const uuid = z.uuid();
 const appFixture = z.strictObject({
 	organizationId: uuid,
@@ -94,10 +101,11 @@ export function agentWorkspaceDocument(url: URL): string | null {
 	return id.toLowerCase();
 }
 
-/** A page an agent may open: a sidebar page, a Workspace's Work panel, Payments or a test app. */
+/** A page an agent may open through the read-only gateway. */
 export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
 	| { workspaceId: string }
+	| { billing: true }
 	| { payments: true }
 	| { appId: string };
 
@@ -257,6 +265,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 	const attempts = workItemsContract.listAttemptProjection["~orpc"];
 	const pools = workItemsContract.listResourcePools["~orpc"];
 	const usage = billingContract.getAgentUsage["~orpc"];
+	const overview = billingContract.getOverview["~orpc"];
 	const read = (
 		tool: string,
 		procedure: {
@@ -277,6 +286,17 @@ async function pageReads(): Promise<Map<string, Read>> {
 		limit: z.number().optional(),
 	});
 	return new Map<string, Read>([
+		[
+			billingOverviewPath,
+			{
+				tool: "billing.get_billing_overview",
+				output: overview.outputSchemas![0]!["~standard"].validate,
+			},
+		],
+		[
+			"/api/rpc/billing/getDailyUsage",
+			read("billing.get_daily_usage", billingContract.getDailyUsage["~orpc"]),
+		],
 		// Payments: the ledger, spend, budgets, receipts, accounts and
 		// reservations. The gateway checks the agent's own settings read grant.
 		[
@@ -421,6 +441,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 	]);
 }
 
+const billingOverviewPath = "/api/rpc/billing/getOverview";
 const readPaths = new Set([
 	"/api/rpc/osWorkspaces/workspaces/list",
 	"/api/rpc/osWorkspaces/workspaces/get",
@@ -434,6 +455,8 @@ const readPaths = new Set([
 	"/api/rpc/workItems/listAttemptProjection",
 	"/api/rpc/workItems/listResourcePools",
 	"/api/rpc/billing/getAgentUsage",
+	billingOverviewPath,
+	"/api/rpc/billing/getDailyUsage",
 	"/api/rpc/mcpPayments/listEvents",
 	"/api/rpc/mcpPayments/spendSummary",
 	"/api/rpc/mcpPayments/listPolicies",
@@ -484,11 +507,9 @@ export function isAgentPageRead(
 }
 
 /**
- * Opens Computers, Limits, Usage, Payments or a Workspace's Work panel for a
- * verified agent session, and runs the page's own reads as gateway tool calls
- * under that session's credential. A sidebar page load first checks which app
- * the organization placed on the page; a Workspace load first reads the
- * Workspace; a Payments load first reads one budget policy.
+ * Opens an allowed page for a verified agent session and runs the page reads
+ * under that session's credential. Each document first runs a gateway read
+ * for that page to verify access.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -520,9 +541,11 @@ export async function handleAgentBrowserPage(
 			? appDetailPath
 			: "payments" in document
 				? "/api/rpc/mcpPayments/listPolicies"
-				: "sidebar" in document
-					? "/api/rpc/osWorkspaces/gadgets/workApps"
-					: "/api/rpc/osWorkspaces/workspaces/get";
+				: "billing" in document
+					? billingOverviewPath
+					: "sidebar" in document
+						? "/api/rpc/osWorkspaces/gadgets/workApps"
+						: "/api/rpc/osWorkspaces/workspaces/get";
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
@@ -540,7 +563,9 @@ export async function handleAgentBrowserPage(
 								? { limit: 1 }
 								: "sidebar" in document
 									? { limit: 1, sidebar: document.sidebar }
-									: { workspaceId: document.workspaceId },
+									: "workspaceId" in document
+										? { workspaceId: document.workspaceId }
+										: {},
 				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		const keep =

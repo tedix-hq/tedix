@@ -481,6 +481,21 @@ keep a page load within the session's request budget, the gateway leaves out
 provider model lists and attempt details Computers does not show and sends
 each read compressed. Names of tedis and members appear as IDs.
 
+### Check Billing in headless Playwright
+
+Use the same verified external-agent session with gateway access to
+`billing.get_billing_overview` and `billing.get_daily_usage`. The organization
+needs a billing account with credit use in the three windows to verify the chart.
+
+```bash
+bun apps/os/scripts/check-workspace-view.ts --billing [screenshot-dir]
+```
+
+The check opens Billing Overview in a fresh browser, verifies the chart for
+**This month**, **30 days** and **7 days**, and checks that the gateway refuses
+a billing write. Attach the three screenshots and gateway execution IDs to
+the Work Item.
+
 ### Check an app's secret bindings in headless Playwright
 
 The OS Worker must have a test app configured in

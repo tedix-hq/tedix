@@ -25,6 +25,23 @@ function resolve(
 }
 
 describe("own-organization billing scope resolution", () => {
+	it("routes daily usage under the existing billing read grant", () => {
+		for (const namespace of ["billing", "tedix"]) {
+			expect(
+				resolveMcpToolRequiredScopes(
+					{
+						toolId: "tedix__get_daily_usage",
+						toolTypeId: "rpc",
+						config: { endpoint: "billing/getDailyUsage", transport: "rpc" },
+						annotations: { readOnlyHint: true },
+					},
+					namespace,
+					tenantAggregateConfig,
+				),
+			).toEqual(["mcp:billing.read"]);
+		}
+	});
+
 	it("keeps credit grants and overrides on the platform-admin fallback", () => {
 		for (const tool of ["grant_top_up_credits", "set_account_credits"])
 			expect(resolve(tool, { readOnlyHint: false })).toEqual([

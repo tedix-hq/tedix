@@ -68,9 +68,12 @@ export function AdminSectionLayout() {
 	});
 
 	if (localEvaluation) return <Outlet />;
-	// The OS Worker admits this agent route through the Payments read grant.
-	// Agent sessions have no member authority for the general admin gate.
-	if (agent && routeId === "/_session/_tenant/admin/payments")
+	// The OS Worker verifies each read-only agent page through the gateway.
+	if (
+		agent &&
+		(routeId === "/_session/_tenant/admin/payments" ||
+			routeId === "/_session/_tenant/admin/billing")
+	)
 		return <Outlet />;
 	if (context.isPending) return <OsRoutePending />;
 

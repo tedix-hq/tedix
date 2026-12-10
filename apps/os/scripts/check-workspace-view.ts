@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
+import { BillingDailyUsageSchema } from "@tedix/api-contract/schemas/billing";
 import {
 	AGENT_BROWSER_CHAT_PATH,
 	AgentBrowserChatReadResultSchema,
@@ -531,6 +532,129 @@ async function checkSidebarPages(
 	return { agentSessionId, pages, readOnly: true, writeRefused: true };
 }
 
+async function checkBilling(
+	page: Page,
+	osUrl: string,
+	authorization: string,
+	agentSessionId: string,
+	screenshotDir: string,
+) {
+	const url = new URL("/admin/billing", osUrl);
+	const statusPath = "/auth/session-broker/status";
+	const readPaths = [
+		"/api/rpc/billing/getOverview",
+		"/api/rpc/billing/getDailyUsage",
+	];
+	const timeout = 50_000;
+	const receipt = (response: Response) =>
+		z.uuid().parse(response.headers()["x-tedix-gateway-execution-id"]);
+	await page.route(
+		(address) =>
+			address.origin === url.origin &&
+			!address.search &&
+			[url.pathname, statusPath, ...readPaths].includes(address.pathname),
+		(route) => {
+			const request = route.request();
+			const path = new URL(request.url()).pathname;
+			const allowed =
+				path === url.pathname
+					? request.isNavigationRequest() &&
+						request.frame() === page.mainFrame() &&
+						request.method() === "GET"
+					: !request.isNavigationRequest() &&
+						request.method() === (path === statusPath ? "GET" : "POST");
+			return allowed ? fetchWithAgent(route, authorization) : route.abort();
+		},
+	);
+	await mkdir(screenshotDir, { recursive: true });
+	const overview = page
+		.waitForResponse(
+			(response) => response.url() === new URL(readPaths[0]!, url).href,
+			{ timeout },
+		)
+		.catch(() => null);
+	const chart = page.getByRole("figure", {
+		name: "Daily share of the monthly credit allowance by AI, tool runs and tools (UTC)",
+	});
+	const controls = page.getByRole("group", { name: "Usage window" });
+	const windows = [];
+	let documentExecutionId: string | undefined;
+	for (const [window, label] of [
+		["month", "This month"],
+		["30d", "Last 30 days"],
+		["7d", "Last 7 days"],
+	] as const) {
+		const pending = page
+			.waitForResponse(
+				(response) =>
+					response.url() === new URL(readPaths[1]!, url).href &&
+					response.request().method() === "POST" &&
+					response.request().postDataJSON()?.json?.window === window,
+				{ timeout },
+			)
+			.catch(() => null);
+		const button = controls.getByRole("button", { name: label, exact: true });
+		if (window === "month") {
+			const document = await page.goto(url.href, { timeout });
+			if (!document?.ok())
+				throw new Error(
+					`Billing document refused (HTTP ${document?.status()}).`,
+				);
+			documentExecutionId = receipt(document);
+		} else {
+			await button.click({ timeout });
+		}
+		const response = await pending;
+		if (!response?.ok())
+			throw new Error(
+				`Billing window ${window} refused (HTTP ${response?.status()}).`,
+			);
+		const days = BillingDailyUsageSchema.parse((await response.json()).json);
+		await chart.waitFor({ timeout });
+		if (
+			(await button.getAttribute("aria-pressed")) !== "true" ||
+			(await chart.getByRole("listitem").count()) !== days.length ||
+			!(await chart.locator("[data-series]").first().isVisible())
+		)
+			throw new Error(`Billing did not render the chart for ${window}.`);
+		const screenshot = join(screenshotDir, `billing-${window}.png`);
+		await page.screenshot({ path: screenshot, fullPage: true });
+		windows.push({
+			window,
+			screenshot,
+			days: days.length,
+			executionId: receipt(response),
+		});
+	}
+	const overviewResponse = await overview;
+	if (!overviewResponse?.ok())
+		throw new Error("Billing Overview did not load.");
+	await page
+		.getByRole("heading", { name: "Credit balance", exact: true })
+		.waitFor({ timeout });
+	const refused = await page.request.post(
+		new URL("/api/rpc/billing/setCreditCaps", url).href,
+		{
+			headers: { Authorization: authorization },
+			data: { json: { tediCaps: "invalid" } },
+			maxRedirects: 0,
+			timeout,
+		},
+	);
+	if (refused.status() !== 403)
+		throw new Error(
+			`Billing write was not refused (HTTP ${refused.status()}).`,
+		);
+	return {
+		url: url.href,
+		agentSessionId,
+		documentExecutionId,
+		overviewExecutionId: receipt(overviewResponse),
+		windows,
+		writeRefused: true,
+	};
+}
+
 const workspaceReads = [
 	"/api/rpc/osWorkspaces/workspaces/list",
 	"/api/rpc/osWorkspaces/workspaces/get",
@@ -932,22 +1056,26 @@ async function checkAppBindings(
 
 async function checkOsView() {
 	const pagesCheck = process.argv[2] === "--computers";
+	const billing = process.argv[2] === "--billing";
 	const appBindings = process.argv[2] === "--app-bindings";
 	const timeline = process.argv[2] === "--workspace-timeline";
 	const baselines = process.argv[2] === "--baselines";
 	const chat = process.argv[2] === "--chat-and-work";
 	const work = chat || process.argv[2] === "--work";
 	const interaction = process.argv[2] === "--interaction";
-	const id = pagesCheck
-		? ""
-		: z
-				.uuid()
-				.parse(
-					process.argv[
-						work || baselines || interaction || timeline || appBindings ? 3 : 2
-					],
-				)
-				.toLowerCase();
+	const id =
+		pagesCheck || billing
+			? ""
+			: z
+					.uuid()
+					.parse(
+						process.argv[
+							work || baselines || interaction || timeline || appBindings
+								? 3
+								: 2
+						],
+					)
+					.toLowerCase();
 	const {
 		TEDIX_EXTERNAL_AGENT: selector,
 		TEDIX_AGENT_SESSION: sessionKey,
@@ -1028,12 +1156,13 @@ async function checkOsView() {
 			);
 			return;
 		}
-		if (pagesCheck) {
+		if (pagesCheck || billing) {
 			const screenshotDir =
 				process.argv[3] ?? join(tmpdir(), `tedix-os-check-${Date.now()}`);
+			const check = billing ? checkBilling : checkSidebarPages;
 			console.log(
 				JSON.stringify(
-					await checkSidebarPages(
+					await check(
 						page,
 						osUrl,
 						authorization,
