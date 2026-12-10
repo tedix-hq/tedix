@@ -2005,6 +2005,69 @@ it("uses the exact tier and effort chosen for unlabeled multi-provider Work", ()
 	);
 });
 
+it("routes a menu's Bedrock choice for a model the rule lists through another provider", () => {
+	const now = Date.parse("2026-01-01T12:00:00Z");
+	const bedrockOpus = "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5";
+	const bedrockHaiku = "opencode/amazon-bedrock/us.anthropic.claude-haiku-5-5";
+	const policy = routingPolicySchema.parse({
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		budgetFiles: {},
+		rules: [
+			{
+				name: "hard",
+				tags: ["security"],
+				sizes: [],
+				risks: [],
+				routes: [
+					{
+						executor: "thread-host",
+						tier: "hard",
+						model: "claudeAgent/claude-opus-5-5",
+						options: { effort: "high" },
+					},
+				],
+			},
+		],
+		tools: {
+			"thread-host": {
+				strengths: "Picks a model per task",
+				examples: [],
+				menu: [
+					{ difficulty: "mechanical", model: bedrockHaiku },
+					{ difficulty: "hard", model: bedrockOpus },
+				],
+			},
+		},
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "build-mac",
+				capabilities: [],
+				providers: [{ id: "opencode", available: true, headroom: () => 80 }],
+			},
+		},
+	};
+	const work = { executor: "thread-host", id: "work-1", tags: ["security"] };
+	const pick = (difficulty: "mechanical" | "hard", model: string) =>
+		routeLocalWork(work, policy, probes, {}, now, {
+			modelChoice: { difficulty, model },
+		});
+	// The rule lists Claude Opus at hard; Bedrock serves the same model.
+	expect(pick("hard", bedrockOpus)).toMatchObject({
+		model: bedrockOpus,
+		tier: "hard",
+		options: undefined,
+	});
+	// The rule lists no Haiku, so its Bedrock copy stays off this Work.
+	expect(() => pick("mechanical", bedrockHaiku)).toThrow(
+		"No eligible local executor",
+	);
+});
+
 it("runs Work pinned to a local model only on a machine serving it", () => {
 	const policy = routingPolicySchema.parse({
 		version: 1,

@@ -9,6 +9,7 @@ import {
 } from "@tedix/api-contract/utils/capability-match";
 import {
 	routeModelName,
+	vendorModelName,
 	threadHostProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
 import type { ThreadHostStatus } from "./thread-host";
@@ -2273,7 +2274,7 @@ export function routeLocalWork(
 		const choiceTier = modelChoice?.difficulty ?? routingTiers[startAt]!;
 		const paceFallbackMenu = modelChoice && options?.paceFallbackMenu;
 		const exact = work.required || modelChoice || pins.length;
-		const startingRoutes = modelChoice
+		let startingRoutes = modelChoice
 			? eligible.filter(
 					(route) =>
 						route.executor === executorKind &&
@@ -2283,6 +2284,41 @@ export function routeLocalWork(
 							runnerChoiceEffort(modelChoice),
 				)
 			: eligible;
+		// The owner's menu may offer a model the rule lists at this tier through
+		// another provider: Bedrock "us.anthropic.claude-opus-5-5" for Claude
+		// plan "claude-opus-5-5". It runs with that route's limits and the
+		// menu choice's own effort.
+		if (modelChoice && !startingRoutes.length) {
+			const template = eligible.find(
+				(route) =>
+					route.executor === executorKind &&
+					agentTraits(route.executor).hostedMultiProvider &&
+					route.tier === modelChoice.difficulty &&
+					route.model !== undefined &&
+					vendorModelName(route.model) === vendorModelName(modelChoice.model),
+			);
+			const onMenu =
+				template &&
+				policy.tools?.[template.executor]?.menu?.some(
+					(choice) =>
+						choice.model === modelChoice.model &&
+						choice.difficulty === modelChoice.difficulty &&
+						runnerChoiceEffort(choice) === runnerChoiceEffort(modelChoice),
+				);
+			if (template && onMenu) {
+				const { reasoningEffort, effort, ...otherOptions } =
+					template.options ?? {};
+				const options = { ...otherOptions, ...modelChoice.options };
+				startingRoutes = [
+					{
+						...template,
+						model: modelChoice.model,
+						effort: modelChoice.effort,
+						options: Object.keys(options).length ? options : undefined,
+					},
+				];
+			}
+		}
 		const groups = exact
 			? [startingRoutes]
 			: [
