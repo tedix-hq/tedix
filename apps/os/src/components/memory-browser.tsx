@@ -1,4 +1,5 @@
 import type { AgentLessonEntry } from "@tedix/api-contract/schemas/agent-session-lessons";
+import type { Rule } from "@tedix/api-contract/schemas/rules";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -59,6 +60,7 @@ import {
 } from "./memory-health-findings";
 import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { ObservationEvidence } from "./memory-observations";
+import { MemoryRuleActions, MemoryRuleWriter } from "./memory-rule-editor";
 
 type Row = MemoryTableRow & { details: ReactNode };
 
@@ -158,10 +160,27 @@ function FactDetails({ fact }: { fact: Fact }) {
 	);
 }
 
-export function MemoryRuleDetails({ lesson }: { lesson: AgentLessonEntry }) {
+export function MemoryRuleDetails({
+	lesson,
+	rule,
+}: {
+	lesson: AgentLessonEntry;
+	rule?: Rule;
+}) {
 	return (
 		<div className="grid gap-4">
 			<Text className="whitespace-pre-wrap wrap-anywhere">{lesson.text}</Text>
+			{rule && (
+				<>
+					<Text tone="secondary">
+						{rule.scope === "personal" ? "Personal" : "Team"} rule ·{" "}
+						{rule.state} · {rule.origin === "written" ? "written" : "mined"} ·
+						Revision {rule.revision}
+					</Text>
+					{rule.reason && <Text tone="secondary">Why: {rule.reason}</Text>}
+					<MemoryRuleActions key={rule.revision} rule={rule} />
+				</>
+			)}
 			<Collapsible>
 				<CollapsibleDefaultTrigger className="min-h-11">
 					Evidence
@@ -237,6 +256,12 @@ export function MemoryBrowser({
 		enabled: factView,
 	});
 	const rules = useQuery({
+		...osQuery.rules.list.queryOptions({
+			input: { limit: MEMORY_RECENT_LIMIT, offset: 0 },
+		}),
+		enabled: search.tab === "rules",
+	});
+	const lessons = useQuery({
 		...osQuery.agentTurnTriage.listLessons.queryOptions({
 			input: { limit: MEMORY_RECENT_LIMIT },
 		}),
@@ -276,15 +301,32 @@ export function MemoryBrowser({
 			domain: fact.domainId,
 			details: <FactDetails fact={fact} />,
 		}));
-	if (search.tab === "rules")
-		rows = (rules.data?.lessons ?? []).map((lesson) => ({
-			id: lesson.id,
-			body: lesson.text,
-			source: lesson.fromCallerFeedback ? "Your feedback" : "Organization",
-			updated: lesson.addedAt,
+	if (search.tab === "rules") {
+		const evidence = new Map(
+			(lessons.data?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
+		);
+		rows = (rules.data?.rules ?? []).map((rule) => ({
+			id: rule.id,
+			body: rule.text,
+			source: `${rule.state} · ${rule.origin}`,
+			updated: rule.updatedAt ?? rule.createdAt,
 			confidence: null,
-			details: <MemoryRuleDetails lesson={lesson} />,
+			details: (
+				<MemoryRuleDetails
+					lesson={
+						evidence.get(rule.id) ?? {
+							id: rule.id,
+							text: rule.text,
+							addedAt: rule.createdAt,
+							learnedFrom: null,
+							evidence: null,
+						}
+					}
+					rule={rule}
+				/>
+			),
 		}));
+	}
 	if (search.tab === "knowledge")
 		rows = (knowledge.data?.entries ?? []).map((entry) => ({
 			id: entry.id,
@@ -386,7 +428,7 @@ export function MemoryBrowser({
 			? "Outcome"
 			: search.tab === "knowledge"
 				? "Type"
-				: search.tab === "curiosity"
+				: search.tab === "curiosity" || search.tab === "rules"
 					? "Status"
 					: "Source";
 	const pageRows = factView ? rows : memoryPage(filtered, search.page);
@@ -409,7 +451,9 @@ export function MemoryBrowser({
 					? "Questions Tedix could not answer yet because supporting records are missing. Only memories you can access are listed."
 					: factView
 						? "Facts you can access. The counts above include every fact in the organization."
-						: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
+						: search.tab === "rules"
+							? `Team and personal rules, including pending and retired ones. Search the latest ${MEMORY_RECENT_LIMIT} and open a rule to edit, approve or retire it.`
+							: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
 	return (
 		<section className="grid min-w-0 gap-4" aria-label="Memory browser">
 			<KumoTabs
@@ -442,6 +486,7 @@ export function MemoryBrowser({
 						<Text tone="secondary" className="m-0">
 							{description}
 						</Text>
+						{search.tab === "rules" && <MemoryRuleWriter />}
 						<div className="grid min-w-0 grid-cols-2 gap-2 lg:grid-cols-5">
 							<div className="col-span-2">
 								<Input
