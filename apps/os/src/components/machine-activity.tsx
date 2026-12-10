@@ -19,6 +19,7 @@ import type * as z from "zod";
 import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machines";
 import { LoadError } from "@/components/kumo/alert";
 import { osQuery } from "@/lib/os-query-options";
+import { absoluteTime } from "@/lib/time";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -531,7 +532,7 @@ export function MachineToolCallHistory({
 								tone="secondary"
 								className="shrink-0"
 							>
-								{new Date(call.createdAt).toLocaleString()}
+								{absoluteTime(call.createdAt)}
 							</Text>
 						</button>
 						{open ? (
