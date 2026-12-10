@@ -57,6 +57,7 @@ export const PUBLIC_REST_OPERATION_LIST = [
 	"DELETE /apps/{appId}/tools/{toolId}",
 	"PUT /apps/{appId}/tools/order",
 	"POST /apps/{appId}/tools/preflight",
+	"GET /apps/{appId}/tools/reviews/pending",
 	/** Supported external catalog discovery and tenant installation workflow. */
 	"GET /catalog/apps",
 	"GET /catalog/apps/{slug}",
