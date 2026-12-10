@@ -177,9 +177,20 @@ try {
 					0,
 				);
 				if (width === 1280) {
+					await preview.evaluate((pane) => {
+						const stage = pane.closest(".canvas-stage");
+						return Promise.allSettled(
+							(stage?.getAnimations() ?? []).map(
+								(animation) => animation.finished,
+							),
+						);
+					});
 					const chat = await page.getByTestId("workspace-chat").boundingBox();
 					const pane = await preview.boundingBox();
-					assert(chat && pane && chat.x + chat.width <= pane.x + 1);
+					assert(
+						chat && pane && chat.x + chat.width <= pane.x + 1,
+						`${title}: chat ${JSON.stringify(chat)} should sit alongside preview ${JSON.stringify(pane)}`,
+					);
 				}
 				if (title === "Planning notes") {
 					await preview.getByText("Workspace file", { exact: true }).waitFor();
