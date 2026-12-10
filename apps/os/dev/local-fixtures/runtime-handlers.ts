@@ -337,6 +337,7 @@ export const runtimeHandlers: Record<string, (input: never) => unknown> = {
 			runCount: runs.length,
 		};
 	},
+	"kernelRuntime/listConversationWaits": () => ({ waits: [] }),
 	"kernelRuntime/listPendingHomeDelegations": () => ({
 		runSet: {
 			organizationId: ORG_ID,

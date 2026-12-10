@@ -62,6 +62,8 @@ const kernelRuntimeApi = vi.hoisted(() => ({
 		chargeCount: 0,
 		runCount: 0,
 	})),
+	listConversationWaits: vi.fn(async () => ({ waits: [] })),
+	stopConversationWait: vi.fn(async () => ({ stopped: true })),
 	// The live delegation card's activity read; an empty branch so far.
 	readChildRunEvidence: vi.fn(async () => ({
 		evidence: {

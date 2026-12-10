@@ -18,6 +18,7 @@ import {
 	providerEventChannels as channels,
 	providerEventDeliveries as deliveries,
 } from "../schema/provider-events";
+import { apps } from "../schema/apps";
 /** Revoke every subscription for the exact disconnected account, across personal workspaces. */
 export async function disableProviderEventSubscriptionsByConnection(
 	db: DbQueryClient,
@@ -97,6 +98,39 @@ export async function listProviderEventSubscriptions(
 		)
 		.orderBy(desc(subscriptions.createdAt), desc(subscriptions.id))
 		.limit(100);
+}
+/** Active triggers that will wake a tedi in this conversation, oldest first. */
+export async function listConversationWakeSubscriptions(
+	db: DbQueryClient,
+	organizationId: string,
+	conversationId: string,
+) {
+	return db
+		.select({
+			id: subscriptions.id,
+			tediId: subscriptions.tediId,
+			providerId: subscriptions.providerId,
+			eventName: subscriptions.resourceKey,
+			appName: apps.name,
+			createdAt: subscriptions.createdAt,
+		})
+		.from(subscriptions)
+		.leftJoin(
+			apps,
+			and(
+				eq(apps.id, subscriptions.mcpAppId),
+				eq(apps.organizationId, subscriptions.organizationId),
+			),
+		)
+		.where(
+			and(
+				eq(subscriptions.organizationId, organizationId),
+				eq(subscriptions.wakeConversationId, conversationId),
+				eq(subscriptions.status, "active"),
+			),
+		)
+		.orderBy(asc(subscriptions.createdAt), asc(subscriptions.id))
+		.limit(20);
 }
 export async function updateProviderEventSubscription(
 	db: DbQueryClient,

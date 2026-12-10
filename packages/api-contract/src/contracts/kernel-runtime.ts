@@ -40,6 +40,9 @@ import {
 	ReadHomeRunSetInputSchema,
 	ReadHomeConversationChargesInputSchema,
 	HomeConversationChargesSchema,
+	HomeConversationWaitSchema,
+	ListHomeConversationWaitsInputSchema,
+	StopHomeConversationWaitInputSchema,
 	ListPendingHomeDelegationsInputSchema,
 	ReadKernelToolResultInputSchema,
 	ReadKernelToolResultOutputSchema,
@@ -359,6 +362,28 @@ export const kernelRuntimeContract = oc
 			})
 			.input(ReadHomeConversationChargesInputSchema)
 			.output(HomeConversationChargesSchema),
+
+		listConversationWaits: oc
+			.route({
+				method: "GET",
+				path: "/conversations/{conversationId}/waits",
+				summary: "List what tedis are waiting for in a Home conversation",
+				description:
+					"Returns the active event triggers that will wake a tedi in this conversation, such as a coding run that has not reported back yet.",
+			})
+			.input(ListHomeConversationWaitsInputSchema)
+			.output(z.object({ waits: z.array(HomeConversationWaitSchema) })),
+
+		stopConversationWait: oc
+			.route({
+				method: "POST",
+				path: "/conversations/{conversationId}/waits/{subscriptionId}/stop",
+				summary: "Stop a tedi waiting in a Home conversation",
+				description:
+					"Turns off one event trigger that would wake a tedi in this conversation. The tedi is no longer woken when the event arrives.",
+			})
+			.input(StopHomeConversationWaitInputSchema)
+			.output(z.object({ stopped: z.boolean() })),
 
 		readConversationEvents: oc
 			.route({

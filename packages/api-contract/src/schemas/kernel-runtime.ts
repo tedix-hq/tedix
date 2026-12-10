@@ -597,6 +597,32 @@ export type HomeConversationCharges = z.infer<
 	typeof HomeConversationChargesSchema
 >;
 
+export const ListHomeConversationWaitsInputSchema = z
+	.object({
+		organizationId: z.string().optional(),
+		conversationId: z.string().min(1),
+	})
+	.strict();
+
+/** A one-time event trigger that will wake a tedi in this conversation. */
+export const HomeConversationWaitSchema = z.object({
+	id: z.string(),
+	tediId: z.string(),
+	providerId: z.string(),
+	appName: z.string().nullable(),
+	eventName: z.string(),
+	createdAt: z.string(),
+});
+export type HomeConversationWait = z.infer<typeof HomeConversationWaitSchema>;
+
+export const StopHomeConversationWaitInputSchema = z
+	.object({
+		organizationId: z.string().optional(),
+		conversationId: z.string().min(1),
+		subscriptionId: z.string().min(1),
+	})
+	.strict();
+
 export const ListPendingHomeDelegationsInputSchema = z
 	.object({
 		organizationId: z.string().optional(),

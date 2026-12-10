@@ -51,6 +51,10 @@ import { kernelRuntimeOs } from "./kernel-runtime/policy-normalization";
 import { uploadAttachmentRoute } from "./kernel-runtime/attachments";
 import { readToolResultRoute } from "./kernel-runtime/tool-results";
 import { sweepDelegationAutonomyRoute } from "./kernel-runtime/delegation-autonomy-sweep";
+import {
+	listConversationWaitsRoute,
+	stopConversationWaitRoute,
+} from "./kernel-runtime/conversation-waits";
 
 export const kernelRuntimeContractRouter = kernelRuntimeOs.router({
 	readOperatorRecords: readOperatorRecordsRoute,
@@ -70,6 +74,8 @@ export const kernelRuntimeContractRouter = kernelRuntimeOs.router({
 	readMessages: readMessagesRoute,
 	readRunSet: readRunSetRoute,
 	readConversationCharges: readConversationChargesRoute,
+	listConversationWaits: listConversationWaitsRoute,
+	stopConversationWait: stopConversationWaitRoute,
 	readConversationEvents: readConversationEventsRoute,
 	listPendingHomeDelegations: listPendingHomeDelegationsRoute,
 	readChildRunEvidence: readChildRunEvidenceRoute,

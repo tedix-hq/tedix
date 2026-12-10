@@ -20,11 +20,12 @@ import {
 	claimProviderEventWake,
 	listProviderEventSubscriptions,
 	listProviderEventChannels,
+	listConversationWakeSubscriptions,
 } from "./provider-events";
-function fixture() {
+function fixture(extraSql = "") {
 	const sql = new DatabaseSync(":memory:");
 	sql.exec(
-		`CREATE TABLE provider_event_subscriptions(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,adapter TEXT NOT NULL,provider_id TEXT NOT NULL,connection_instance_id TEXT,resource_key TEXT NOT NULL,mcp_app_id TEXT,event_arguments TEXT,event_cursor TEXT,max_wakes_per_hour INTEGER,wake_window_started_at TEXT,wake_window_count INTEGER NOT NULL DEFAULT 0,connection_scope TEXT NOT NULL DEFAULT 'tenant',personal_owner_user_id TEXT,workspace_id TEXT,workspace_resource_id TEXT,delegation_id TEXT,execution_tool_id TEXT,resource_delegation_ids TEXT NOT NULL DEFAULT '[]',tedi_id TEXT NOT NULL,skill_id TEXT NOT NULL,skill_revision INTEGER NOT NULL,wake_conversation_id TEXT,wake_once INTEGER NOT NULL DEFAULT false,delivery_mode TEXT NOT NULL,status TEXT NOT NULL,expires_at TEXT,next_reconcile_at TEXT NOT NULL,last_notification_at TEXT,last_dispatch_at TEXT,last_error TEXT,lease_until TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);CREATE TABLE provider_event_channels(id TEXT PRIMARY KEY,subscription_id TEXT NOT NULL,organization_id TEXT NOT NULL,token_hash TEXT NOT NULL,signing_secret_ciphertext TEXT,provider_channel_id TEXT,resource_id TEXT,status TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);CREATE TABLE provider_event_deliveries(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,subscription_id TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,payload TEXT,lease_until TEXT,created_at TEXT NOT NULL,sent_at TEXT);`,
+		`CREATE TABLE provider_event_subscriptions(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,adapter TEXT NOT NULL,provider_id TEXT NOT NULL,connection_instance_id TEXT,resource_key TEXT NOT NULL,mcp_app_id TEXT,event_arguments TEXT,event_cursor TEXT,max_wakes_per_hour INTEGER,wake_window_started_at TEXT,wake_window_count INTEGER NOT NULL DEFAULT 0,connection_scope TEXT NOT NULL DEFAULT 'tenant',personal_owner_user_id TEXT,workspace_id TEXT,workspace_resource_id TEXT,delegation_id TEXT,execution_tool_id TEXT,resource_delegation_ids TEXT NOT NULL DEFAULT '[]',tedi_id TEXT NOT NULL,skill_id TEXT NOT NULL,skill_revision INTEGER NOT NULL,wake_conversation_id TEXT,wake_once INTEGER NOT NULL DEFAULT false,delivery_mode TEXT NOT NULL,status TEXT NOT NULL,expires_at TEXT,next_reconcile_at TEXT NOT NULL,last_notification_at TEXT,last_dispatch_at TEXT,last_error TEXT,lease_until TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);CREATE TABLE provider_event_channels(id TEXT PRIMARY KEY,subscription_id TEXT NOT NULL,organization_id TEXT NOT NULL,token_hash TEXT NOT NULL,signing_secret_ciphertext TEXT,provider_channel_id TEXT,resource_id TEXT,status TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);CREATE TABLE provider_event_deliveries(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,subscription_id TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,payload TEXT,lease_until TEXT,created_at TEXT NOT NULL,sent_at TEXT);${extraSql}`,
 	);
 	return createDbQueryClient(createD1Facade(sql));
 }
@@ -725,5 +726,51 @@ describe("connection disconnect revocation", () => {
 		expect(
 			(await getProviderEventSubscription(db, "org-a", "tenant"))?.status,
 		).toBe("active");
+	});
+	it("lists only the conversation's active wake triggers, naming the org's own app", async () => {
+		const db = fixture(
+			"CREATE TABLE apps(id TEXT PRIMARY KEY,organization_id TEXT NOT NULL,name TEXT NOT NULL);INSERT INTO apps VALUES('app-a','org-a','Fictional Coder'),('app-b','org-b','Other');",
+		);
+		const wake = {
+			...row,
+			adapter: "mcp_events" as const,
+			providerId: "t3-code",
+			resourceKey: "thread.run_settled",
+			wakeConversationId: "home:c",
+		};
+		for (const [id, organizationId, mcpAppId, overrides] of [
+			["mine", "org-a", "app-a", {}],
+			["foreign-app", "org-a", "app-b", {}],
+			["off", "org-a", "app-a", { status: "disabled" as const }],
+			["elsewhere", "org-a", "app-a", { wakeConversationId: "home:d" }],
+			["other-org", "org-b", "app-b", {}],
+		] as const)
+			await createProviderEventSubscription(db, {
+				...wake,
+				id,
+				organizationId,
+				mcpAppId,
+				...overrides,
+			});
+		expect(
+			await listConversationWakeSubscriptions(db, "org-a", "home:c"),
+		).toEqual([
+			{
+				id: "foreign-app",
+				tediId: "tedi",
+				providerId: "t3-code",
+				eventName: "thread.run_settled",
+				appName: null,
+				createdAt: "2026-01-01",
+			},
+			{
+				id: "mine",
+				tediId: "tedi",
+				providerId: "t3-code",
+				eventName: "thread.run_settled",
+				appName: "Fictional Coder",
+				createdAt: "2026-01-01",
+			},
+		]);
 	});
 });

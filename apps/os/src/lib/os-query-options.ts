@@ -629,6 +629,12 @@ export const homeConversationChargesQueryOptions = (conversationId: string) =>
 		input: { conversationId },
 	});
 
+/** Active event triggers that will wake a tedi in this Home conversation. */
+export const homeConversationWaitsQueryOptions = (conversationId: string) =>
+	osQuery.kernelRuntime.listConversationWaits.queryOptions({
+		input: { conversationId },
+	});
+
 export const workspaceConversationChargesQueryOptions = (
 	workspaceId: string,
 	conversationId: string,

@@ -176,6 +176,7 @@ import { ContextUsedInspector } from "@/components/chat-context-used";
 import { ChatModelPicker } from "@/components/chat-model-picker";
 import { DirectReadPanel } from "@/components/chat-direct-read-composer";
 import { ConversationUsageRing } from "@/components/chat-usage-line";
+import { ConversationWaitLines } from "@/components/chat-wait-line";
 import {
 	type DirectReadCommand,
 	type DirectReadRequest,
@@ -1761,7 +1762,10 @@ export function ChatThread({
 	/** Re-send the user message before the latest answer (text and attachments,
 	 * already context-encoded) as a new turn through the normal send path. */
 	const regenerate = useCallback(
-		(userMessage: { content: string; attachments?: HomeMessage["attachments"] }) => {
+		(userMessage: {
+			content: string;
+			attachments?: HomeMessage["attachments"];
+		}) => {
 			if (
 				conversationId === null ||
 				isActive ||
@@ -2602,6 +2606,12 @@ export function ChatThread({
 				<ApprovalInputGate
 					count={blockingApprovalCards.length}
 					onShow={showApprovalCard}
+				/>
+			) : null}
+			{conversationId && !composerOnly ? (
+				<ConversationWaitLines
+					conversationId={conversationId}
+					runActivity={`${runSet?.runs.length ?? 0}:${runSet?.activeRunIds.join(",") ?? ""}`}
 				/>
 			) : null}
 			<form
