@@ -1541,6 +1541,11 @@ class RestartResumeFallback extends Error {
  */
 class ModelPinMismatchError extends Error {}
 
+/** A pin names the model bare or with its provider ("codex/gpt-6.2-sol"). */
+function runsPinnedModel(model: string, pin: string) {
+	return model === pin || model.slice(model.indexOf("/") + 1) === pin;
+}
+
 function permanentSkillProofFailure(error: unknown): boolean {
 	if (!(error instanceof CliReadError)) return false;
 	return (
@@ -10205,9 +10210,40 @@ export class LaneDispatcher {
 						},
 					]
 				: (policy.workModels ?? []).filter((pin) => pin.workItemId === item.id);
+			const policyPin = modelPins.find(
+				(pin) => pin.executor === executor,
+			)?.model;
+			// Tiered routing treats a policy workModels pin as a preference: a
+			// retry escalates past it, and no route runs a model the rule does
+			// not list. Enforcing a pin the route did not take refuses every
+			// session this Work can get, so it runs on the routed model instead.
+			const pinPassedOver =
+				!adopted &&
+				!declaredPin &&
+				policyPin !== undefined &&
+				selection.tiered &&
+				!keepsItsTool(item) &&
+				selection.model !== undefined &&
+				!runsPinnedModel(selection.model, policyPin);
+			if (pinPassedOver)
+				this.log(
+					"model-pin-passed-over",
+					item.id,
+					`Routing passed over the Work model preference ${policyPin}; running on ${executor}/${selection.model}`,
+				);
 			const pinnedModel =
-				modelPins.find((pin) => pin.executor === executor)?.model ??
-				chosen.pick?.model;
+				(pinPassedOver ? undefined : policyPin) ?? chosen.pick?.model;
+			// A route that already names another model would only open a session
+			// to refuse it. Refuse before opening one.
+			if (
+				!adopted &&
+				pinnedModel &&
+				selection.model &&
+				!runsPinnedModel(selection.model, pinnedModel)
+			)
+				throw new ModelPinMismatchError(
+					`${executor} route ${selection.model} is not the pinned ${pinnedModel} for Work ${item.id}; no session opened`,
+				);
 			if (adopted && modelPins.length && !pinnedModel)
 				throw new RestartResumeFallback(
 					`its model pin names ${[...new Set(modelPins.map((pin) => pin.executor))].join(", ")}`,
@@ -10895,10 +10931,17 @@ export class LaneDispatcher {
 								: fresh()
 					).catch((error) => {
 						if (!adopted && selection.tiered && selectedProvider) {
+							// A session that came up on another model than its route
+							// asked for will do so again: the next pass takes another
+							// route instead of opening one more session to refuse.
 							const refused = this.recordLimit(
 								executor,
 								String(error),
-								isProviderAuthFailure(String(error)) ? "auth" : undefined,
+								isProviderAuthFailure(String(error))
+									? "auth"
+									: error instanceof ModelPinMismatchError
+										? "preparation"
+										: undefined,
 								selectedProvider,
 							);
 							if (refused) throw new LocalExecutorCapacityError(String(error));

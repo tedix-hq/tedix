@@ -1663,6 +1663,33 @@ it("starts a fresh pinned session when a retained session reports another model"
 	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
 });
 
+it("runs tiered thread-host Work on its routed model when routing passes over its model pin", async () => {
+	// Work 23f392ac: a pin to a model no route lists refused every session.
+	const { control, create, dir, item, options } = fixture();
+	item.metadata = { executor: "thread-host" };
+	const policy = structuredClone(testRoutingPolicy);
+	policy.rules[2]!.routes = (["mechanical", "general", "hard"] as const).map(
+		(tier) => ({ executor: "thread-host", model: "example/test-model", tier }),
+	);
+	policy.workModels = [
+		{
+			workItemId: item.id,
+			executor: "thread-host",
+			model: "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5",
+		},
+	];
+	writeFileSync(options.routingConfig!, JSON.stringify(policy));
+	const dispatcher = create({ executor: "thread-host" });
+	await pass(dispatcher);
+	expect(control.events.filter((e) => e === "native-thread-host")).toHaveLength(
+		1,
+	);
+	expect(control.launches).toHaveLength(1);
+	const log = readFileSync(join(dir, "thread-host", "dispatcher.log"), "utf8");
+	expect(log).toContain("model-pin-passed-over");
+	expect(log).not.toContain("not the pinned");
+});
+
 it("allocates an idle thread-host thread before admission and launches only the admitted native identity", async () => {
 	const { control, create, item, options } = fixture();
 	item.metadata = { executor: "thread-host" };
