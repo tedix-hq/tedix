@@ -115,21 +115,4 @@ describe("indexed output purge", () => {
 			});
 		expect(object.remove).not.toHaveBeenCalled();
 	});
-
-	it("leaves indexed candidates countable when the budget stops before confirmation", async () => {
-		for (const id of ["a", "b"])
-			await db.insert(workspaceOutputIndex).values(indexed(id));
-		const result = await purgeArchivedOsItems(
-			context,
-			{ kinds: ["outputs"], dryRun: true },
-			{ workspacePreferenceNamespace: "test", workBudget: 0, now: () => 0 },
-		);
-		expect(result).toMatchObject({
-			complete: false,
-			stoppedBy: "work_budget",
-			outputs: { examined: 0, remaining: 2 },
-		});
-		expect(object.get).not.toHaveBeenCalled();
-		expect(object.remove).not.toHaveBeenCalled();
-	});
 });

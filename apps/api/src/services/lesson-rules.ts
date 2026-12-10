@@ -93,7 +93,7 @@ export function sharedWords(a: string, b: string): number {
 }
 
 /** A key for a rule: its subject's first facet, plus a leaf when taken. */
-export function deriveRuleKey(
+function deriveRuleKey(
 	rule: string,
 	subject: Subject,
 	taken: ReadonlySet<string>,

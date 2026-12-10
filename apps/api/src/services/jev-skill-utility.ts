@@ -5,7 +5,7 @@ import type { KernelGatewayContext } from "../rpc/routers/kernel/gateway-attribu
 import type { KernelWorkersAiEnv } from "../rpc/routers/kernel/workers-ai-client";
 import { executeJevJudgment } from "./jev-judgment";
 
-export const SKILL_UTILITY_RECIPE = "skill-effect-alignment-v1";
+const SKILL_UTILITY_RECIPE = "skill-effect-alignment-v1";
 const QUESTIONS = {
 	supports: {
 		type: "noul",
@@ -27,7 +27,7 @@ export interface SkillEffectForAssessment {
 }
 
 /** No clipping: truncating negation can reverse the judgment. */
-export function buildSkillUtilityRequest(input: {
+function buildSkillUtilityRequest(input: {
 	doneLooksLike: string;
 	observations: readonly SkillEffectForAssessment[];
 }) {
@@ -63,7 +63,7 @@ export function buildSkillUtilityRequest(input: {
 }
 
 /** Ambiguous, malformed or contradictory model judgments abstain. */
-export function interpretSkillUtility(
+function interpretSkillUtility(
 	answers: Record<string, JevAnswer>,
 ): "supports" | "contradicts" | "unknown" {
 	const support = answers.supports;

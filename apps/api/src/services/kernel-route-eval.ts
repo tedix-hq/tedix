@@ -60,13 +60,13 @@ import { ensureActiveKernelHarnessVersion } from "./harness-persistence";
 const DEFAULT_LOOKBACK_HOURS = 9;
 
 /** Lane label for production live-turn kernel evals. */
-export const KERNEL_EVAL_LANE = "production";
+const KERNEL_EVAL_LANE = "production";
 
 /** Task set id for live kernel route evals. */
-export const KERNEL_EVAL_TASK_SET_ID = "kernel-route-v1";
+const KERNEL_EVAL_TASK_SET_ID = "kernel-route-v1";
 
 /** Task set id for the per-tedi delegation-selection eval lane. */
-export const TEDI_SELECTION_TASK_SET_ID = "tedi-selection-v1";
+const TEDI_SELECTION_TASK_SET_ID = "tedi-selection-v1";
 
 /** Cap on runs graded per cycle to bound D1 reads. */
 const MAX_RUNS_PER_CYCLE = 200;
@@ -196,7 +196,7 @@ function childTurnHasExecutionEvidence(evidence: ChildTurnEvidence): boolean {
  * - null routeKind or run.failed (runtime_dropped) → fail.
  * - any genuinely unknown future routeKind → fail (unscored).
  */
-export function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
+function gradeKernelRoute(input: KernelRunGradeInput): KernelRouteGrade {
 	const metadata = input.metadata ?? {};
 	const route = recordOrNull(metadata.kernelRoute);
 	const routeKind =

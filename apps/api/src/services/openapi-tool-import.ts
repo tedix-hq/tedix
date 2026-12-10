@@ -1001,10 +1001,6 @@ function responseInfo(
 	return entry ?? { contentType: null, schema: null };
 }
 
-function responseSchema(spec: JsonObject, operation: JsonObject): unknown {
-	return responseInfo(spec, operation)?.schema ?? null;
-}
-
 function binaryFileInputSchema(description: unknown): JsonObject {
 	const baseDescription =
 		typeof description === "string" && description.trim()
@@ -1430,38 +1426,14 @@ export function buildOpenApiSyncMetadata(
 
 /** @internal */
 export const openApiToolImportTestInternals = {
-	TEDIX_INJECTED_ARGUMENTS_EXTENSION,
 	mergeStoredOpenApiImportInput,
-	mergeOpenApiSpecs,
-	generatedOpenApiPath,
 	annotationsForMethod,
 	writeCapabilityForMethod,
-	allowNullForOptionalOutputProperties,
-	derefSchema,
-	endpointKey,
-	applyStripPathPrefixes,
-	removedPathParameterNames,
 	parseOpenApiSpecResponse,
 	MAX_OPENAPI_SPEC_BYTES,
 	inputSchemaForOperation,
-	loosenExternalInputSchema,
-	matchesPathPrefix,
 	operationRequiresAuth,
-	parameterNamesByLocation,
-	queryArrayFormats,
-	runtimeOnlyParameterNames,
 	providerManagedCredentialHeaderNames,
-	toolRequestContentType,
-	defaultOpenApiWidgetForOutput,
-	mergeOpenApiConfigOverlay,
-	widgetDefaultsForTool,
-	collectTopLevelFileParams,
-	requestBodyParamForSchema,
-	requestBodyInfo,
-	binaryResponseOutputSchema,
-	responseSchema,
-	responseInfo,
-	structuredOutputSchema,
 };
 
 export async function executeOpenApiToolImport(

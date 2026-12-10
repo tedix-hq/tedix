@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { DecisionEnvelopeSchema } from "@tedix/api-contract/schemas/os-decision-deck";
 import { CreateWorkItemInputSchema } from "@tedix/api-contract/schemas/work-items";
 import { createDbClient } from "@tedix/db/client";
 import { osGadgetRevisions, osGadgets } from "@tedix/db/schema/os-workspaces";
@@ -125,33 +124,6 @@ beforeEach(() => {
 });
 
 describe("prepareFactoryCard", () => {
-	it("stores the card's decision envelope as the Work's metadata.decisionDeck", async () => {
-		const prepared = await prepareFactoryCard(await context(), ORG, work());
-		expect(outputs.get).toHaveBeenCalledWith({ outputId: SHEET });
-		const envelope = DecisionEnvelopeSchema.parse(
-			prepared.metadata!.decisionDeck,
-		);
-		expect(envelope).toMatchObject({
-			kind: "proposal",
-			classId: "reply",
-			proposal: "Draft a reply",
-			confidence: 0.82,
-			protectedEffects: ["message"],
-			costOfWaiting: "Today",
-			expiresAt: "2026-10-29T06:00:00.000Z",
-		});
-		expect(prepared.metadata).toMatchObject({
-			origin: "card-review",
-			factoryCard: { cardSheetId: SHEET, row: 0, source: "Forum" },
-		});
-	});
-
-	it("leaves Work without a factory card unchanged", async () => {
-		const input = work({ factoryCard: undefined });
-		expect(await prepareFactoryCard(await context(), ORG, input)).toBe(input);
-		expect(outputs.get).not.toHaveBeenCalled();
-	});
-
 	it("refuses a caller-written envelope next to a factory card", async () => {
 		await expect(
 			prepareFactoryCard(

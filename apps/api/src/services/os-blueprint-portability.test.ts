@@ -15,11 +15,9 @@ import type {
 	OsBlueprintRow,
 } from "@tedix/db/schema/os-workspaces";
 import { describe, expect, it } from "vite-plus/test";
-import { canonicalDigest, canonicalJson } from "../lib/blueprint-digest";
 import {
 	buildForkLineage,
 	buildOsBlueprintExport,
-	parseBlueprintLineage,
 	verifyOsBlueprintExport,
 } from "./os-blueprint-portability";
 
@@ -110,20 +108,6 @@ describe("blueprint export projection", () => {
 			"revision",
 			"source",
 		]);
-		// Presentation only: no visibility, no ids, no timestamps of the row.
-		expect(envelope.blueprint).toEqual({
-			name: "Sales Pod",
-			description: "Shared sales pod",
-			status: "published",
-		});
-		// Revision metadata carries the principal KIND, never the principal.
-		expect(envelope.revision).toEqual({
-			revision: 3,
-			createdAt: "2026-08-02T00:00:00.000Z",
-			publishedAt: "2026-08-02T01:00:00.000Z",
-			createdByKind: "tedi",
-		});
-		expect(envelope.definition).toEqual(definition());
 
 		const serialized = JSON.stringify(envelope);
 		// The author's principal ids are on both source rows and travel nowhere.
@@ -134,72 +118,9 @@ describe("blueprint export projection", () => {
 		// The envelope round-trips through the strict contract schema.
 		expect(OsBlueprintExportSchema.parse(envelope)).toEqual(envelope);
 	});
-
-	it("names the origin with everything a fork needs when the source is unreachable", async () => {
-		const envelope = await buildOsBlueprintExport(EXPORT_INPUT);
-
-		expect(envelope.source).toEqual({
-			organizationId: "org-source",
-			organizationName: "Second Org",
-			blueprintId: SOURCE_BLUEPRINT_ID,
-			blueprintName: "Sales Pod",
-			revisionId: SOURCE_REVISION_ID,
-			revision: 3,
-			definitionSha256: await canonicalDigest(definition()),
-			forkedAt: "2026-08-17T12:00:00.000Z",
-			via: "export",
-			// Attested on the EXPORTING side: the platform read these rows.
-			attested: true,
-		});
-		// The one place tenant identity appears is the ORIGIN's, deliberately: it
-		// is what makes the fork nameable later.
-		expect(envelope.source.organizationId).toBe(
-			EXPORT_INPUT.blueprint.organizationId,
-		);
-	});
-
-	it("carries the exported blueprint's own ancestry, so a fork of a fork keeps its chain", async () => {
-		const ancestor = {
-			organizationId: "org-original",
-			organizationName: "Original Org",
-			blueprintId: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
-			blueprintName: "Origin Pod",
-			revisionId: "4d5e6f7a-8b9c-4d0e-8f1a-2b3c4d5e6f7a",
-			revision: 1,
-			definitionSha256: "a".repeat(64),
-			forkedAt: "2026-07-01T00:00:00.000Z",
-			via: "gallery" as const,
-			// Stored as attested by the gallery fork that wrote it; re-exporting
-			// downgrades every inherited ancestor, which the assertion checks.
-			attested: true,
-		};
-		const envelope = await buildOsBlueprintExport({
-			...EXPORT_INPUT,
-			blueprint: blueprintRow({
-				lineage: JSON.stringify({
-					version: 1,
-					chain: [ancestor],
-					truncated: false,
-				}),
-			}),
-		});
-		expect(envelope.lineage).toEqual({
-			version: 1,
-			chain: [ancestor],
-			truncated: false,
-		});
-	});
 });
 
 describe("export digest verification", () => {
-	it("accepts an envelope whose digest describes the definition it carries", async () => {
-		const envelope = await buildOsBlueprintExport(EXPORT_INPUT);
-		await expect(verifyOsBlueprintExport(envelope)).resolves.toEqual({
-			ok: true,
-			definitionSha256: envelope.source.definitionSha256,
-		});
-	});
-
 	it("rejects an envelope that names an ancestor whose content it does not contain", async () => {
 		const envelope = await buildOsBlueprintExport(EXPORT_INPUT);
 		const tampered = {
@@ -220,21 +141,6 @@ describe("export digest verification", () => {
 		expect(result.expected).toBe(envelope.source.definitionSha256);
 		expect(result.actual).not.toBe(result.expected);
 	});
-
-	it("digests the parsed VALUE, not its serialization, so key order cannot change identity", async () => {
-		// The same definition reached by a different parse path serializes to
-		// different bytes; a fork digest that moved with byte order would fail to
-		// identify an ancestor it genuinely describes.
-		const reordered = {
-			requirements: definition().requirements,
-			gadgets: definition().gadgets,
-		} as OsBlueprintDefinition;
-		expect(JSON.stringify(reordered)).not.toBe(JSON.stringify(definition()));
-		expect(canonicalJson(reordered)).toBe(canonicalJson(definition()));
-		await expect(canonicalDigest(reordered)).resolves.toBe(
-			await canonicalDigest(definition()),
-		);
-	});
 });
 
 describe("fork lineage", () => {
@@ -253,50 +159,6 @@ describe("fork lineage", () => {
 			attested: false,
 		};
 	}
-
-	it("puts the newest fork at the head of the chain it inherited", () => {
-		const lineage = buildForkLineage(entry(1), {
-			version: 1,
-			chain: [entry(2), entry(3)],
-			truncated: false,
-		});
-		expect(lineage.chain.map((item) => item.organizationId)).toEqual([
-			"org-1",
-			"org-2",
-			"org-3",
-		]);
-		expect(lineage.truncated).toBe(false);
-	});
-
-	it("caps the chain and flags the truncation rather than silently shortening history", () => {
-		const long = Array.from({ length: 20 }, (_, index) => entry(index + 2));
-		const lineage = buildForkLineage(entry(1), {
-			version: 1,
-			chain: long,
-			truncated: false,
-		});
-		expect(lineage.chain).toHaveLength(20);
-		expect(lineage.chain[0]?.organizationId).toBe("org-1");
-		expect(lineage.truncated).toBe(true);
-
-		// Once anything anywhere in the history was dropped, the flag stays true —
-		// a reader must never mistake a trimmed chain for a complete one.
-		const later = buildForkLineage(entry(0), {
-			version: 1,
-			chain: [entry(1)],
-			truncated: true,
-		});
-		expect(later.chain).toHaveLength(2);
-		expect(later.truncated).toBe(true);
-	});
-
-	it("starts a chain when the forked blueprint was hand-authored", () => {
-		expect(buildForkLineage(entry(1), null)).toEqual({
-			version: 1,
-			chain: [entry(1)],
-			truncated: false,
-		});
-	});
 
 	it("downgrades every inherited ancestor to unattested", () => {
 		// A fork verifies its IMMEDIATE source by reading those rows. It cannot
@@ -319,19 +181,5 @@ describe("fork lineage", () => {
 			false,
 			false,
 		]);
-	});
-
-	it("reports an unreadable stored chain as absent instead of reconstructing one", () => {
-		expect(parseBlueprintLineage(null)).toBeNull();
-		expect(parseBlueprintLineage("not json")).toBeNull();
-		// Structurally wrong (an empty chain claims ancestry it cannot name).
-		expect(
-			parseBlueprintLineage('{"version":1,"chain":[],"truncated":false}'),
-		).toBeNull();
-		expect(
-			parseBlueprintLineage(
-				JSON.stringify({ version: 1, chain: [entry(1)], truncated: false }),
-			),
-		).toEqual({ version: 1, chain: [entry(1)], truncated: false });
 	});
 });

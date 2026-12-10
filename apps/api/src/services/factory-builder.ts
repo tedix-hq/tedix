@@ -159,7 +159,7 @@ export function defaultFactoryOwner(
  * "home" or "default" is the org's default tedi; anything else matches an id,
  * slug or name. A miss names the valid choices so the caller can retry.
  */
-export function resolveFactoryOwner(
+function resolveFactoryOwner(
 	ref: string | undefined,
 	candidates: readonly FactoryOwnerCandidate[],
 	callerTediId: string | null,
@@ -218,7 +218,7 @@ export function resolveFactoryOwner(
 const MAX_SLUG = 36;
 
 /** Kebab-case slug, at most 36 characters. */
-export function factorySlugFrom(text: string): string {
+function factorySlugFrom(text: string): string {
 	return text
 		.toLowerCase()
 		.normalize("NFKD")
@@ -229,7 +229,7 @@ export function factorySlugFrom(text: string): string {
 }
 
 /** "Keep the docs accurate against the code." → "Keep the docs accurate". */
-export function factoryNameFromGoal(goal: string): string {
+function factoryNameFromGoal(goal: string): string {
 	const words = goal
 		.replace(/[^\p{L}\p{N}\s-]/gu, " ")
 		.split(/\s+/)
@@ -247,7 +247,7 @@ const UUID_RE =
  * Flag goal wording the chosen options do not cover, naming the option that
  * does. The build never changes because of the goal's wording.
  */
-export function factoryGoalLimits(
+function factoryGoalLimits(
 	goal: string,
 	options: { cadence: FactoryCadence; output: string | null } = {
 		cadence: "daily",
@@ -285,7 +285,7 @@ export function factoryGoalLimits(
 	return notes;
 }
 
-export function localFactoryCron(runsAt: WorkspaceSkillRunsAt): string {
+function localFactoryCron(runsAt: WorkspaceSkillRunsAt): string {
 	let formatter: Intl.DateTimeFormat;
 	try {
 		formatter = new Intl.DateTimeFormat("en-GB", {
@@ -339,7 +339,7 @@ function fnv1a(text: string): number {
  * instead of all firing at :00. Minutes :00 and :30 are avoided because every
  * hand-written schedule lands there.
  */
-export function staggeredFactoryCron(
+function staggeredFactoryCron(
 	slug: string,
 	cadence: FactoryCadence,
 	everyHours = 1,

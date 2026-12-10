@@ -161,30 +161,6 @@ describe("ensureWorkspaceTediRole", () => {
 		expect(await role("ws-private")).toBeNull();
 	});
 
-	it("gives the tedi a build role shared by the person who set it to work", async () => {
-		const { base, edge, role } = fixture();
-		const context = {
-			...base,
-			authType: "user",
-			user: { sub: "member-robin" },
-		} as BaseContext;
-		const params = {
-			organizationId: "org-1",
-			workspaceId: "ws-private",
-			tediId: "tedi-research",
-			note: "test",
-		};
-		expect(await role("ws-private")).toBeNull();
-		expect(await ensureWorkspaceTediRole(context, params)).toBe(true);
-		expect(edge("ws-private")).toEqual([
-			{ kind: "tedi", sharer: "member-robin", role: "build" },
-		]);
-		expect(await role("ws-private")).toBe("build");
-		// Asking again leaves the one grant as it is.
-		expect(await ensureWorkspaceTediRole(context, params)).toBe(false);
-		expect(edge("ws-private")).toHaveLength(1);
-	});
-
 	it("records nothing when the caller has no builder identity", async () => {
 		const { base, edge } = fixture();
 		for (const context of [

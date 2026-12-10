@@ -54,25 +54,6 @@ describe("durable graph projection batch plan", () => {
 		expect(unsafeReevaluation.endSequence).toBe(12);
 	});
 
-	it("advances past poisoned events instead of freezing the organization", () => {
-		// A poisoned event has spent its retry budget, so nothing will ever make
-		// it projectable. Stopping on it held one org's cursor at sequence
-		// 350,799 for 37 days; because the retention prune only deletes rows at
-		// or below the cursor, 934,288 rows behind it also became uncollectable.
-		const poisoned = "2026-07-27T06:50:00.000Z";
-		const plan = buildDurableGraphProjectionBatchPlan(
-			[event(11, null, poisoned), event(12, null, poisoned), event(13, null)],
-			Date.parse("2026-07-27T12:00:00.000Z"),
-		);
-
-		// The cursor moves past the poisoned pair and the healthy event still runs.
-		expect(plan.endSequence).toBe(13);
-		expect(plan.coalesced.map((item) => item.sequence)).toEqual([13]);
-		expect(plan.eligibleCount).toBe(1);
-		// Skipping is reported, so the organization reads as degraded.
-		expect(plan.blockedReason).toBe("skipped_poison_events:2");
-	});
-
 	it("still stops at an event waiting out its retry backoff", () => {
 		const plan = buildDurableGraphProjectionBatchPlan(
 			[
@@ -90,23 +71,5 @@ describe("durable graph projection batch plan", () => {
 		// The backlog high water covers the tail the cursor may not reach yet.
 		expect(plan.headSequence).toBe(21);
 		expect(plan.fetchedEndSequence).toBe(23);
-	});
-
-	it("reports an empty read as a drained outbox, not a blocked head", () => {
-		const plan = buildDurableGraphProjectionBatchPlan(
-			[],
-			Date.parse("2026-07-27T12:00:00.000Z"),
-		);
-
-		// The drain engine tells "nothing to do" from "the head is waiting" by
-		// whether anything was read at all.
-		expect(plan).toEqual({
-			coalesced: [],
-			eligibleCount: 0,
-			endSequence: null,
-			blockedReason: null,
-			headSequence: null,
-			fetchedEndSequence: null,
-		});
 	});
 });

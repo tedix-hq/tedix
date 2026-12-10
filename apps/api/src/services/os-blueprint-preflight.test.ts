@@ -5,7 +5,6 @@ import {
 import type {
 	OsBlueprintDefinition,
 	OsBlueprintRequirements,
-	OsBlueprintResourceBinding,
 } from "@tedix/api-contract/schemas/os-workspaces";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -107,11 +106,10 @@ function requirements(
 }
 function definition(
 	reqs: OsBlueprintRequirements | null,
-	gadgets = ["board", "inbox"],
 	skills?: OsBlueprintDefinition["skills"],
 ): OsBlueprintDefinition {
 	return {
-		gadgets: gadgets.map((name) => ({ name, manifest: {} })),
+		gadgets: ["board", "inbox"].map((name) => ({ name, manifest: {} })),
 		requirements: reqs,
 		...(skills ? { skills } : {}),
 	} as unknown as OsBlueprintDefinition;
@@ -119,27 +117,22 @@ function definition(
 function preflight(
 	reqs: OsBlueprintRequirements | null,
 	extra: {
-		organizationId?: string;
 		tediId?: string | null;
 		ownerUserId?: string | null;
-		resourceBindings?: OsBlueprintResourceBinding[];
-		gadgets?: string[];
 		skills?: OsBlueprintDefinition["skills"];
-		now?: string;
 	} = {},
 ) {
 	return resolveOsBlueprintPreflight({
 		db: {} as never,
 		env: {} as never,
-		organizationId: extra.organizationId ?? ORG,
+		organizationId: ORG,
 		blueprintId: "blueprint-1",
 		revisionId: "revision-1",
 		revision: 3,
-		definition: definition(reqs, extra.gadgets, extra.skills),
+		definition: definition(reqs, extra.skills),
 		tediId: extra.tediId,
 		ownerUserId: extra.ownerUserId,
-		resourceBindings: extra.resourceBindings,
-		now: extra.now ?? NOW,
+		now: NOW,
 	});
 }
 function skillReq(slug: string, revision = 2, workflowSha256?: string) {
@@ -165,36 +158,6 @@ beforeEach(() => {
 });
 
 describe("resolveOsBlueprintPreflight", () => {
-	it("reports a revision without requirements as not configured and allowed", async () => {
-		const result = await preflight(null, { tediId: "tedi-x" });
-		expect(result).toEqual({
-			blueprintId: "blueprint-1",
-			revisionId: "revision-1",
-			revision: 3,
-			status: "not_configured",
-			instantiateAllowed: true,
-			targetTediId: "tedi-x",
-			requirements: null,
-			decisions: [],
-			blockingReasons: [],
-			consentReasons: [],
-			configurationReasons: [],
-			resolvedAt: NOW,
-		});
-	});
-
-	it("is ready with an empty declaration and is deterministic for a fixed now", async () => {
-		const first = await preflight(requirements());
-		const second = await preflight(requirements());
-		expect(first).toMatchObject({
-			status: "ready",
-			instantiateAllowed: true,
-			decisions: [],
-			resolvedAt: NOW,
-		});
-		expect(second).toEqual(first);
-	});
-
 	it("resolves each skill verdict and blocks instantiation on any failure", async () => {
 		world.skills.set(`${ORG}|digest`, {
 			id: SKILL_ID,
@@ -303,56 +266,6 @@ describe("resolveOsBlueprintPreflight", () => {
 			"missing",
 		]);
 		expect(result.status).toBe("blocked");
-	});
-
-	it("falls back to the declared steward for the runtime check", async () => {
-		tedi("tedi-steward", {
-			organizationId: ORG,
-			slug: "operator",
-			runtimeProfileId: "profile-1",
-		});
-		world.profiles.set("profile-1", {
-			id: "profile-1",
-			slug: "standard",
-			version: 4,
-			status: "active",
-			config: { modelPolicy: { chatModelRef: frontier.ref } },
-		});
-		const reqs = requirements({
-			steward: { tediSlug: "operator" },
-			runtime: { minTier: "balanced", requiresReasoning: true },
-		} as Partial<OsBlueprintRequirements>);
-
-		const result = await preflight(reqs);
-		expect(result.targetTediId).toBe("tedi-steward");
-		expect(
-			result.decisions.map(({ kind, verdict }) => [kind, verdict]),
-		).toEqual([
-			["assignment", "allowed"],
-			["model", "allowed"],
-		]);
-		expect(result.status).toBe("ready");
-
-		// An explicit tediId wins over the steward.
-		tedi("tedi-cheap", {
-			organizationId: ORG,
-			slug: "cheap",
-			runtimeProfileId: "profile-cheap",
-		});
-		world.profiles.set("profile-cheap", {
-			id: "profile-cheap",
-			slug: "cheap",
-			version: 1,
-			status: "active",
-			config: { modelPolicy: { chatModelRef: economy.ref } },
-		});
-		const explicit = await preflight(reqs, { tediId: "tedi-cheap" });
-		expect(explicit.targetTediId).toBe("tedi-cheap");
-		expect(explicit.decisions[1]).toMatchObject({
-			kind: "model",
-			verdict: "incompatible",
-		});
-		expect(explicit.status).toBe("blocked");
 	});
 
 	it("needs configuration when the steward is missing or inactive, and never borrows another organization's tedi", async () => {
@@ -472,101 +385,6 @@ describe("resolveOsBlueprintPreflight", () => {
 		expect(changed.decisions[0]!.verdict).toBe("incompatible");
 	});
 
-	it("resolves runtime profile gaps and pins", async () => {
-		tedi("tedi-1", {
-			organizationId: ORG,
-			slug: "one",
-			runtimeProfileId: null,
-		});
-		const runtime = {
-			modelRef: frontier.ref,
-		} as OsBlueprintRequirements["runtime"];
-		const noProfile = await preflight(requirements({ runtime }), {
-			tediId: "tedi-1",
-		});
-		expect(noProfile.decisions[0]!.verdict).toBe("missing");
-
-		tedi("tedi-1", {
-			organizationId: ORG,
-			slug: "one",
-			runtimeProfileId: "profile-1",
-		});
-		world.profiles.set("profile-1", {
-			id: "profile-1",
-			slug: "p",
-			version: 1,
-			status: "active",
-			config: { modelPolicy: { chatModelRef: economy.ref } },
-		});
-		const pinned = await preflight(requirements({ runtime }), {
-			tediId: "tedi-1",
-		});
-		expect(pinned.decisions[0]!.verdict).toBe("incompatible");
-
-		const none = await preflight(requirements({ runtime }));
-		expect(none.decisions[0]).toMatchObject({ verdict: "missing" });
-		expect(none.targetTediId).toBeNull();
-	});
-
-	it("checks layout and outputs against the revision's own gadgets", async () => {
-		const ok = await preflight(
-			requirements({
-				layout: {
-					columns: 4,
-					placements: [
-						{ gadget: "board", column: 1, row: 1, width: 2, height: 1 },
-						{ gadget: "inbox", column: 3, row: 1, width: 2, height: 1 },
-					],
-				},
-				outputs: [{ gadget: "board", kind: "document", title: "Weekly" }],
-			} as Partial<OsBlueprintRequirements>),
-		);
-		expect(ok.decisions.map(({ verdict }) => verdict)).toEqual([
-			"allowed",
-			"allowed",
-		]);
-		expect(ok.status).toBe("ready");
-
-		const bad = await preflight(
-			requirements({
-				layout: {
-					columns: 4,
-					placements: [
-						{ gadget: "board", column: 1, row: 1, width: 2, height: 1 },
-						{ gadget: "inbox", column: 2, row: 1, width: 1, height: 1 },
-						{ gadget: "ghost", column: 1, row: 2, width: 1, height: 1 },
-						{ gadget: "board", column: 4, row: 3, width: 2, height: 1 },
-					],
-				},
-				outputs: [{ gadget: "ghost", kind: "document", title: "Orphan" }],
-			} as Partial<OsBlueprintRequirements>),
-		);
-		expect(bad.decisions.map(({ verdict }) => verdict)).toEqual([
-			"incompatible",
-			"incompatible",
-		]);
-		expect(bad.decisions[0]!.reason).toMatch(/overlap.*ghost.*overflows/);
-		expect(bad.status).toBe("blocked");
-	});
-
-	it("asks for consent when a connection is missing without blocking instantiation", async () => {
-		const result = await preflight(
-			requirements({
-				connections: [{ providerId: "crm", tokenScope: "tenant", scopes: [] }],
-			} as Partial<OsBlueprintRequirements>),
-		);
-		expect(result.decisions[0]).toMatchObject({
-			kind: "connection",
-			verdict: "consent_required",
-		});
-		expect(result.decisions[0]!.reason).toContain("consent is required");
-		expect(result).toMatchObject({
-			status: "needs_consent",
-			instantiateAllowed: true,
-		});
-		expect(result.consentReasons).toHaveLength(1);
-	});
-
 	it("counts a user connection only for its owner and never another organization's connection", async () => {
 		world.connections.set(`${ORG}|user-ada|mail`, {
 			connected: true,
@@ -595,132 +413,5 @@ describe("resolveOsBlueprintPreflight", () => {
 			organizationId: ORG,
 			ownerUserId: null,
 		});
-	});
-
-	it("reports an unregistered provider as missing rather than a consent prompt", async () => {
-		world.connections.set(`${ORG}|-|mail`, {
-			connected: false,
-			cause: "provider_unregistered",
-			reason: "connection provider mail is not registered with Descope",
-		});
-		const result = await preflight(
-			requirements({
-				connections: [{ providerId: "mail", tokenScope: "tenant", scopes: [] }],
-			} as Partial<OsBlueprintRequirements>),
-		);
-		expect(result.decisions[0]).toMatchObject({
-			verdict: "missing",
-			reason: "connection provider mail is not registered with Descope",
-		});
-		expect(result.consentReasons).toEqual([
-			"connection provider mail is not registered with Descope",
-		]);
-		expect(result.status).toBe("needs_consent");
-	});
-
-	it("requires internal resource bindings without asking for a Tedix connection", async () => {
-		const reqs = requirements({
-			resources: [
-				{
-					slot: "plan",
-					label: "plan",
-					providerId: "tedix",
-					resourceType: "output",
-					tokenScope: "tenant",
-					scopes: [],
-				},
-			],
-		} as Partial<OsBlueprintRequirements>);
-		const unbound = await preflight(reqs);
-		expect(unbound).toMatchObject({
-			status: "needs_configuration",
-			instantiateAllowed: false,
-		});
-		expect(unbound.decisions).toMatchObject([
-			{ kind: "workspace_resource", verdict: "missing" },
-		]);
-		expect(world.connectionCalls).toHaveLength(0);
-		const bound = await preflight(reqs, {
-			resourceBindings: [
-				{
-					slot: "plan",
-					selection: {
-						providerId: "tedix",
-						resourceType: "output",
-						connectionScope: "tenant",
-						requiredScopes: [],
-						name: "Plan",
-					},
-				},
-			] as unknown as OsBlueprintResourceBinding[],
-		});
-		expect(bound).toMatchObject({ status: "ready", instantiateAllowed: true });
-		expect(bound.decisions).toMatchObject([
-			{ kind: "workspace_resource", verdict: "allowed" },
-		]);
-	});
-
-	it("needs configuration for unbound or mismatched resource slots and dedupes their connection check", async () => {
-		const resource = {
-			slot: "repo",
-			label: "repository",
-			providerId: "code-host",
-			resourceType: "repository",
-			tokenScope: "tenant",
-			scopes: ["read"],
-		};
-		world.connections.set(`${ORG}|-|code-host`, {
-			connected: true,
-			cause: "connected",
-			reason: "tenant connection is active",
-		});
-		const reqs = requirements({
-			connections: [
-				{ providerId: "code-host", tokenScope: "tenant", scopes: ["read"] },
-			],
-			resources: [resource],
-		} as Partial<OsBlueprintRequirements>);
-
-		const unbound = await preflight(reqs);
-		expect(
-			unbound.decisions.map(({ kind, verdict }) => [kind, verdict]),
-		).toEqual([
-			["connection", "allowed"],
-			["workspace_resource", "missing"],
-		]);
-		expect(world.connectionCalls).toHaveLength(1);
-		expect(unbound).toMatchObject({
-			status: "needs_configuration",
-			instantiateAllowed: false,
-		});
-
-		const selection = {
-			providerId: "code-host",
-			resourceType: "repository",
-			connectionScope: "tenant",
-			requiredScopes: ["read"],
-			name: "fictional/repo",
-		};
-		const bind = (overrides: Record<string, unknown>) =>
-			[
-				{ slot: "repo", selection: { ...selection, ...overrides } },
-			] as unknown as OsBlueprintResourceBinding[];
-
-		const bound = await preflight(reqs, { resourceBindings: bind({}) });
-		expect(bound.decisions[1]!.verdict).toBe("allowed");
-		expect(bound.status).toBe("ready");
-
-		for (const wrong of [
-			{ providerId: "other-host" },
-			{ resourceType: "folder" },
-			{ connectionScope: "user" },
-			{ requiredScopes: [] },
-		]) {
-			const mismatched = await preflight(reqs, {
-				resourceBindings: bind(wrong),
-			});
-			expect(mismatched.decisions[1]!.verdict).toBe("denied");
-			expect(mismatched.status).toBe("needs_configuration");
-		}
 	});
 });

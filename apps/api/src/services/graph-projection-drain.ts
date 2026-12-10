@@ -93,7 +93,7 @@ export const GRAPH_PROJECTION_REPAIR_D1_QUERY_CEILING =
 	GRAPH_PROJECTION_REPAIR_MAX_PAGES *
 		GRAPH_PROJECTION_REPAIR_D1_QUERIES_PER_PAGE_HEADROOM +
 	GRAPH_PROJECTION_REPAIR_D1_FIXED_HEADROOM;
-export const GRAPH_PROJECTION_DECISION_PREDECESSOR_PAGE_SIZE = 50;
+const GRAPH_PROJECTION_DECISION_PREDECESSOR_PAGE_SIZE = 50;
 export const GRAPH_PROJECTION_POST_REPAIR_DRAIN_EVENT_BUDGET = 31;
 // Two equally expensive worst cases at nine statements each. A clean batch:
 // two lease-acquire statements, readiness/cursor/batch reads, the pre-write
@@ -121,9 +121,9 @@ export class GraphProjectionRepairQueryBudgetError extends Error {
  * set-based Drizzle SELECT. Keeping the bound explicit makes future page-reader
  * changes fail review/tests instead of silently eroding the invocation budget.
  */
-export const GRAPH_PROJECTION_REPAIR_PAGE_D1_QUERY_UPPER_BOUND = 1;
+const GRAPH_PROJECTION_REPAIR_PAGE_D1_QUERY_UPPER_BOUND = 1;
 
-export const GRAPH_PROJECTION_REPAIR_PHASE_ORDER = [
+const GRAPH_PROJECTION_REPAIR_PHASE_ORDER = [
 	"domains",
 	"facts",
 	"edges",

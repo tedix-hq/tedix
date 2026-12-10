@@ -51,7 +51,7 @@ import {
 	type RetrievalOnlyObservation,
 } from "./graph-retrieval-benchmark-harness";
 
-export const GRAPH_RETRIEVAL_GRADUATION_EVALUATOR_VERSION =
+const GRAPH_RETRIEVAL_GRADUATION_EVALUATOR_VERSION =
 	"graph-retrieval-graduation-v2";
 
 export class GraphRetrievalBenchmarkServiceError extends Error {
@@ -68,7 +68,7 @@ export class GraphRetrievalBenchmarkServiceError extends Error {
 	}
 }
 
-export function requireEligiblePathGraphRetrievalBenchmarkCases(
+function requireEligiblePathGraphRetrievalBenchmarkCases(
 	cases: Array<
 		Pick<GraphRetrievalBenchmarkCase, "anchorFactIds" | "expectedPaths">
 	>,
@@ -150,7 +150,7 @@ export async function readGraphBenchmarkProjectionSnapshot(
 	};
 }
 
-export async function requireCertifiedGraphBenchmarkProjection(
+async function requireCertifiedGraphBenchmarkProjection(
 	db: DbClient,
 	env: CloudflareEnv,
 	organizationId: string,
@@ -169,7 +169,7 @@ export async function requireCertifiedGraphBenchmarkProjection(
 	return snapshot;
 }
 
-export async function serverCaseChecksum(input: {
+async function serverCaseChecksum(input: {
 	organizationId: string;
 	suiteId: string;
 	caseId: string;
@@ -194,7 +194,7 @@ export async function serverCaseChecksum(input: {
 	});
 }
 
-export async function serverSuiteChecksum(input: {
+async function serverSuiteChecksum(input: {
 	suite: {
 		id: string;
 		organizationId: string;

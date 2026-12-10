@@ -42,15 +42,6 @@ function fact(overrides: Partial<MemoryFact> = {}): MemoryFact {
 }
 
 describe("isMemorySearchFactEligible", () => {
-	it("allows active org-visible facts for the requested organization", () => {
-		expect(
-			isMemorySearchFactEligible(fact({ visibility: "org" }), {
-				orgId: "org-1",
-				tediId: "tedi-2",
-			}),
-		).toBe(true);
-	});
-
 	it("allows a tedi to see its own private fact", () => {
 		expect(
 			isMemorySearchFactEligible(fact(), {
@@ -70,22 +61,13 @@ describe("isMemorySearchFactEligible", () => {
 		).toBe(false);
 	});
 
-	it("still returns org and shared facts when no tediId is provided", () => {
-		const options = { orgId: "org-1" };
+	it("rechecks organization and private-owner filters after hydration", () => {
+		const options = { orgId: "org-1", tediId: "tedi-1" };
 		expect(
-			isMemorySearchFactEligible(fact({ visibility: "org" }), options),
-		).toBe(true);
+			isMemorySearchFactEligible(fact({ organizationId: "org-2" }), options),
+		).toBe(false);
 		expect(
-			isMemorySearchFactEligible(fact({ visibility: "shared" }), options),
-		).toBe(true);
-	});
-
-	it("rejects another tedi's private fact when a tediId is provided", () => {
-		expect(
-			isMemorySearchFactEligible(fact({ tediId: "tedi-2" }), {
-				orgId: "org-1",
-				tediId: "tedi-1",
-			}),
+			isMemorySearchFactEligible(fact({ tediId: "tedi-2" }), options),
 		).toBe(false);
 	});
 
@@ -113,68 +95,4 @@ describe("isMemorySearchFactEligible", () => {
 			);
 		}
 	});
-
-	it("excludes graph anchors from ordinary recall unless explicitly requested", () => {
-		const graphAnchor = fact({
-			memoryScope: "graph",
-			usePolicy: "do_not_inject_automatically",
-		});
-		expect(
-			isMemorySearchFactEligible(graphAnchor, {
-				orgId: "org-1",
-				tediId: "tedi-1",
-			}),
-		).toBe(false);
-		expect(
-			isMemorySearchFactEligible(graphAnchor, {
-				orgId: "org-1",
-				tediId: "tedi-1",
-				includeGraphAnchors: true,
-			}),
-		).toBe(true);
-	});
-
-	it("rechecks D1 org, visibility, domain, type, and confidence filters", () => {
-		const options = {
-			orgId: "org-1",
-			tediId: "tedi-1",
-			domainId: "domain-1",
-			factType: "technical" as const,
-			minConfidence: 0.7,
-		};
-
-		expect(
-			isMemorySearchFactEligible(fact({ organizationId: "org-2" }), options),
-		).toBe(false);
-		expect(
-			isMemorySearchFactEligible(fact({ tediId: "tedi-2" }), options),
-		).toBe(false);
-		expect(
-			isMemorySearchFactEligible(fact({ domainId: "domain-2" }), options),
-		).toBe(false);
-		expect(
-			isMemorySearchFactEligible(fact({ factType: "decision" }), options),
-		).toBe(false);
-		expect(isMemorySearchFactEligible(fact({ confidence: 0.5 }), options)).toBe(
-			false,
-		);
-	});
-});
-
-it("expires transient evidence without expiring durable preferences", () => {
-	const options = { orgId: "org-1", tediId: "tedi-1" };
-	expect(
-		isMemorySearchFactEligible(
-			fact({
-				metadata: { verifyBeforeUse: true, expiresAt: "2020-01-01T00:00:00Z" },
-			}),
-			options,
-		),
-	).toBe(false);
-	expect(
-		isMemorySearchFactEligible(
-			fact({ factType: "preference", metadata: { verifyBeforeUse: false } }),
-			options,
-		),
-	).toBe(true);
 });

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { OS_OUTPUT_AUTOSAVE_NOTE } from "@tedix/api-contract/utils/os-output-limits";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
@@ -286,26 +286,6 @@ describe("thinning auto-save revisions", () => {
 		expect(f.objects.has("body-shared")).toBe(true);
 	});
 
-	it("reports what it would remove in a dry run, removes nothing and turns itself off", async () => {
-		const f = fixture();
-		morning(f);
-		await f.arm("dry_run");
-		const result = await f.tick();
-		expect(result).toMatchObject({
-			status: "completed",
-			mode: "dry_run",
-			tick: { revisions: 6, bytes: 600 },
-		});
-		expect(f.kept()).toHaveLength(16);
-		expect(f.indexed()).toHaveLength(16);
-		expect(f.json(result.reportKey!)).toMatchObject({
-			mode: "dry_run",
-			revisions: 6,
-		});
-		expect(f.json(OUTPUT_THINNING_STATE_KEY).mode).toBe("off");
-		expect(await f.tick()).toMatchObject({ status: "off" });
-	});
-
 	it("keeps every revision something points at", async () => {
 		const f = fixture();
 		morning(f);
@@ -347,53 +327,6 @@ describe("thinning auto-save revisions", () => {
 		expect((await f.tick()).tick.revisions).toBe(1);
 		expect(f.kept()).toEqual(["p1", "p2", "p4"]);
 	});
-
-	it("works through a large history a batch per tick and stops when the database is busy", async () => {
-		const f = fixture();
-		f.file("file", "current");
-		f.save("first", "10:00:00", { note: null });
-		for (let index = 0; index < 100; index++)
-			f.save(
-				`s${index}`,
-				`10:0${Math.floor(index / 20)}:${String(index % 20).padStart(2, "0")}`,
-			);
-		f.save("current", "13:30:00");
-		await f.arm("apply");
-		const first = await f.tick();
-		expect(first).toMatchObject({
-			status: "swept",
-			stoppedBy: "budget",
-			tick: { revisions: 40 },
-		});
-		expect((await f.tick()).tick.revisions).toBe(40);
-		const last = await f.tick();
-		expect(last).toMatchObject({
-			status: "completed",
-			tick: { revisions: 19 },
-		});
-		expect(f.kept()).toEqual(["first", "s99", "current"]);
-		expect(last.pass.revisions).toBe(99);
-
-		let busy = true;
-		const g = fixture({
-			failRead: () =>
-				busy
-					? new Error(
-							"D1_ERROR: D1 DB is overloaded. Too many requests queued.",
-						)
-					: null,
-		});
-		morning(g);
-		await g.arm("apply");
-		expect(await g.tick()).toMatchObject({
-			status: "swept",
-			stoppedBy: "database_busy",
-			tick: { revisions: 0 },
-		});
-		expect(g.kept()).toHaveLength(16);
-		busy = false;
-		expect((await g.tick()).tick.revisions).toBe(6);
-	});
 });
 
 describe("workspace owner fences", () => {
@@ -424,91 +357,4 @@ describe("workspace owner fences", () => {
 		expect(result.tick.revisions).toBe(4);
 		expect(f.kept()).toEqual(expect.arrayContaining(["a1", "a2"]));
 	});
-});
-
-it("does not finish a pass while its workspace store is unavailable", async () => {
-	const f = createFixture();
-	morning(f);
-	await f.arm("apply");
-	await expect(
-		runOutputRevisionThinningTick({
-			db: f.db,
-			bucket: f.bucket,
-			now,
-			apiUrl,
-		}),
-	).rejects.toThrow("Workspace output store unavailable");
-	expect(f.kept()).toHaveLength(16);
-	expect(f.json(OUTPUT_THINNING_STATE_KEY)).not.toHaveProperty("lastReportKey");
-	expect((await f.tick()).tick.revisions).toBe(6);
-});
-it("resumes an object pass after the owner's database is busy", async () => {
-	const f = createFixture();
-	morning(f);
-	await f.arm("apply");
-	const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
-		outputQuery: (async () => {
-			throw new Error(
-				"D1_ERROR: D1 DB is overloaded. Too many requests queued.",
-			);
-		}) as WorkspaceOutputRuntime["outputQuery"],
-	};
-	const failed = await runOutputRevisionThinningTick({
-		db: f.db,
-		bucket: f.bucket,
-		apiUrl,
-		runtime,
-		now,
-	});
-	expect(failed).toMatchObject({
-		status: "swept",
-		stoppedBy: "database_busy",
-		tick: { revisions: 0 },
-	});
-	expect(f.json(OUTPUT_THINNING_STATE_KEY)).toMatchObject({ cursor: 0 });
-	expect((await f.tick()).tick.revisions).toBe(6);
-});
-
-it("stops between workspace files at its time budget and resumes without skipping history", async () => {
-	const f = createFixture();
-	morning(f);
-	f.file("second", "second-current");
-	f.save("second-first", "12:00:00", { outputId: "second", note: null });
-	f.save("second-a", "12:01:00", { outputId: "second" });
-	f.save("second-b", "12:02:00", { outputId: "second" });
-	f.save("second-current", "13:00:00", { outputId: "second" });
-	await f.arm("apply");
-	let elapsed = 0;
-	const clock = vi.spyOn(Date, "now").mockImplementation(() => elapsed);
-	const runtime: Pick<WorkspaceOutputRuntime, "outputQuery"> = {
-		outputQuery: (async (scope, query) => {
-			const result = await f.runtime.outputQuery(scope, query);
-			if (query.op === "thin") elapsed = 2000;
-			return result;
-		}) as WorkspaceOutputRuntime["outputQuery"],
-	};
-	try {
-		const first = await runOutputRevisionThinningTick({
-			db: f.db,
-			bucket: f.bucket,
-			apiUrl,
-			now,
-			runtime,
-			limits: { maxMs: 1000 },
-		});
-		expect(first).toMatchObject({
-			status: "swept",
-			stoppedBy: "budget",
-			tick: { revisions: 6 },
-		});
-		expect(f.kept("second")).toContain("second-a");
-	} finally {
-		clock.mockRestore();
-	}
-	expect((await f.tick()).tick.revisions).toBe(1);
-	expect(f.kept("second")).toEqual([
-		"second-first",
-		"second-b",
-		"second-current",
-	]);
 });

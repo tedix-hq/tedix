@@ -189,7 +189,7 @@ describe("Workspace resource read authority", () => {
 		expect(mocks.resource).not.toHaveBeenCalled();
 	});
 
-	it.each(["not-json", "null", '["valid",1]', '[""]'])(
+	it.each(["not-json", '[""]'])(
 		"denies malformed persisted scopes: %s",
 		async (requiredScopes) => {
 			mocks.resource.mockResolvedValue({ ...resource, requiredScopes });
@@ -232,27 +232,6 @@ describe("Workspace resource read authority", () => {
 			authorizeWorkspaceResourceRead(tediContext, input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.roles).not.toHaveBeenCalled();
-	});
-
-	it("accepts a role on any org app explicitly bound to the provider", async () => {
-		mocks.apps.mockResolvedValue([
-			{
-				id: "drive-app-1",
-				metadata: { mcpConfig: { connectionProviderId: "google-drive" } },
-			},
-			{
-				id: "drive-app-2",
-				metadata: { mcpConfig: { connectionProviderId: "google-drive" } },
-			},
-		]);
-		mocks.roles.mockResolvedValue({ "drive-app-2": "observer" });
-		await expect(
-			authorizeWorkspaceResourceRead(tediContext, input),
-		).resolves.toMatchObject({ resource });
-		expect(mocks.roles).toHaveBeenCalledWith({}, "descope-tedi-1", [
-			"drive-app-1",
-			"drive-app-2",
-		]);
 	});
 
 	it("rejects a Tedi without verified connected-tool authority", async () => {

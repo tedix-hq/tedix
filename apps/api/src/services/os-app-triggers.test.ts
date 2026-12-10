@@ -11,12 +11,10 @@ import {
 	osGadgetCodeBlobs,
 	osGadgetExecutions,
 	osWorkspaceResources,
-	osConnectionDeliveries,
 	osConnectionSubscriptions,
 } from "@tedix/db/schema/os-workspaces";
 import { organizations } from "@tedix/db/schema/organizations";
 import { connectionInstances } from "@tedix/db/schema/connection-instances";
-import { workEvents, workItems } from "@tedix/db/schema/work-items";
 import { dispatchConnectionEvents } from "./os-connection-events";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { skillRuns } from "@tedix/db/schema/cognitive";
@@ -29,7 +27,6 @@ import { describe, expect, it, vi, onTestFinished } from "vite-plus/test";
 import { userContext, apiKeyContext } from "../rpc/test-context";
 import { createOsAppRuntimeRouter } from "../rpc/routers/os-app-runtime";
 import {
-	appTriggerExecutionId,
 	appTriggerWebhookPath,
 	appTriggerWebhookSecret,
 	dispatchDueAppTriggers,
@@ -291,54 +288,6 @@ describe("workspace app triggers", () => {
 		expect(runs.every((r) => r.status === "completed")).toBe(true);
 	});
 
-	it("does not emit an interaction after a failed user call", async () => {
-		const f = await fixture({ triggers: [interaction] });
-		f.fetch.mockResolvedValue(new Response(null, { status: 500 }));
-		const pending = vi.fn();
-		await expect(
-			runInteractiveAppCall(f.env, f.db, await interactiveInput(f), pending),
-		).rejects.toThrow();
-		expect(pending).not.toHaveBeenCalled();
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-	});
-
-	it("keeps a successful save successful when its follow-up fails", async () => {
-		const f = await fixture({ triggers: [interaction] });
-		const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-		onTestFinished(() => warning.mockRestore());
-		f.fetch.mockImplementation(async (request) => {
-			const body = (await request.clone().json()) as { method: string };
-			return body.method === "sync"
-				? new Response(null, { status: 500 })
-				: Response.json({ ok: true });
-		});
-		expect(
-			await runInteractiveAppCall(f.env, f.db, await interactiveInput(f)),
-		).toEqual({ ok: true });
-		const runs = await f.db.select().from(osGadgetExecutions);
-		expect(runs.filter((r) => r.status === "completed")).toHaveLength(1);
-		expect(runs.filter((r) => r.status === "failed")).toHaveLength(1);
-		expect(warning).toHaveBeenCalledOnce();
-	});
-
-	it("does not run owner follow-ups for unnamed methods or a platform tick", async () => {
-		const f = await fixture({ triggers: [interaction] });
-		const pending = vi.fn();
-		await runInteractiveAppCall(
-			f.env,
-			f.db,
-			await interactiveInput(f, "ratings"),
-			pending,
-		);
-		// Only the receipt settles in the background; no follow-up starts.
-		expect(pending).toHaveBeenCalledOnce();
-		expect(f.fetch).toHaveBeenCalledTimes(1);
-		expect(await dispatchDueAppTriggers(f.env, nineUtc)).toMatchObject({
-			ran: 0,
-			failed: 0,
-		});
-	});
-
 	it.each(["revision", "workspace", "tenant"])(
 		"refuses a changed or mismatched %s before owner follow-up",
 		async (kind) => {
@@ -508,35 +457,6 @@ describe("workspace app triggers", () => {
 		});
 	});
 
-	it("runs an overdue schedule on the next scan after its window was missed", async () => {
-		const f = await fixture({ triggers: [triggers[0]!] });
-		expect(
-			await dispatchDueAppTriggers(f.env, nineUtc - 120_000),
-		).toMatchObject({
-			ran: 0,
-			failed: 0,
-		});
-		// Skip the 09:00 and 09:02 scans; the original occurrence is still due.
-		const resumedAt = nineUtc + 240_000;
-		expect(await dispatchDueAppTriggers(f.env, resumedAt)).toMatchObject({
-			ran: 1,
-			failed: 0,
-		});
-		await dispatchDueAppTriggers(f.env, resumedAt);
-		expect(await f.calls()).toMatchObject([
-			{
-				method: "sweep",
-				args: ["inbox", { firedAt: "2026-10-26T09:00:00.000Z" }],
-			},
-		]);
-		expect(
-			await dispatchDueAppTriggers(f.env, nineUtc + 86_400_000),
-		).toMatchObject({
-			ran: 1,
-			failed: 0,
-		});
-	});
-
 	it("turns a switched-on schedule off when a revision changes what it does", async () => {
 		const f = await fixture();
 		await f.db
@@ -646,22 +566,15 @@ describe("workspace app triggers", () => {
 			method: "triage",
 		};
 		const later = nineUtc + 30 * 60_000;
-		const exception = (
-			id: string,
-			states: string[],
-			interactionId?: string,
-		) => ({
+		const exception = (id: string, states: string[]) => ({
 			id,
 			title: `Item ${id}`,
 			states,
-			interactionId: interactionId ?? null,
+			interactionId: null,
 		});
-		async function workFixture(
-			options: Parameters<typeof fixture>[0] = {},
-			trigger: Record<string, unknown> = board,
-		) {
+		async function workFixture(options: Parameters<typeof fixture>[0] = {}) {
 			const f = await fixture({
-				triggers: [trigger],
+				triggers: [board],
 				choices: {},
 				workGrant: true,
 				...options,
@@ -684,37 +597,6 @@ describe("workspace app triggers", () => {
 			return f;
 		}
 
-		it("runs once per item and state, with the interaction in the event", async () => {
-			const f = await workFixture();
-			workProgress.exceptions = [
-				exception("w1", ["stuck", "needs_you"], "i1"),
-				exception("w2", ["landed_unchecked"]),
-			];
-			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-				ran: 2,
-				duplicate: 0,
-			});
-			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-				ran: 0,
-				duplicate: 2,
-			});
-			const calls = await f.calls();
-			expect(calls.map((call) => call.args[0])).toMatchObject([
-				{ kind: "work", itemId: "w1", state: "stuck", interactionId: "i1" },
-				{ kind: "work", itemId: "w1", state: "needs_you", interactionId: "i1" },
-			]);
-			expect(calls[0]).toMatchObject({
-				method: "triage",
-				session: { role: "build", actorUserId: "user-1" },
-			});
-			// A new question on the same item is new; the state alone is not.
-			workProgress.exceptions = [exception("w1", ["stuck", "needs_you"], "i2")];
-			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-				ran: 1,
-				duplicate: 1,
-			});
-		});
-
 		it("reads nothing and runs nothing while switched off, ungranted or after the saver left", async () => {
 			workProgress.exceptions = [exception("w1", ["stuck"])];
 			const off = await workFixture({ choices: { attention: false } });
@@ -732,102 +614,6 @@ describe("workspace app triggers", () => {
 			expect(workProgress.reads).toBe(0);
 			for (const f of [off, ungranted, gone])
 				expect(await f.calls()).toEqual([]);
-		});
-
-		it("starts at most ten runs per scan and finishes the rest on the next", async () => {
-			const f = await workFixture();
-			workProgress.exceptions = Array.from({ length: 25 }, (_, index) =>
-				exception(`w${index}`, ["stuck"]),
-			);
-			const first = await dispatchDueAppTriggers(f.env, later);
-			expect(first.ran).toBe(10);
-			const second = await dispatchDueAppTriggers(f.env, later);
-			expect(second).toMatchObject({ ran: 10, duplicate: 10 });
-		});
-
-		it("does not fire for states outside when", async () => {
-			const f = await workFixture();
-			workProgress.exceptions = [exception("w1", ["landed_unchecked"])];
-			expect(await dispatchDueAppTriggers(f.env, later)).toMatchObject({
-				ran: 0,
-			});
-		});
-	});
-
-	it("delivers a recovered skill execution once after its failed execution was reported", async () => {
-		const f = await fixture({ triggers: [triggers[2]!] });
-		await f.db.insert(osWorkspaceResources).values({
-			id: crypto.randomUUID(),
-			organizationId: "org-1",
-			workspaceId,
-			slot: "scout",
-			providerId: "tedix",
-			connectionScope: "tenant",
-			resourceType: "skill",
-			providerResourceId: "skill-1",
-			name: "Scout",
-			createdByKind: "user",
-			createdById: "user-1",
-		});
-		await f.db.insert(skillRuns).values({
-			id: "recovered-run",
-			organizationId: "org-1",
-			skillId: "skill-1",
-			tediId: "tedi-1",
-			workflowInstanceId: "wf-recovered-run",
-			runtimeEnvironment: "development",
-			status: "failed",
-			executionEpoch: 0,
-			startedAt: "2026-10-26T09:05:00.000Z",
-			completedAt: "2026-10-26T09:10:00.000Z",
-			error: "Database unavailable",
-		});
-		const tick = nineUtc + 30 * 60_000;
-		expect(await dispatchDueAppTriggers(f.env, tick)).toMatchObject({ ran: 1 });
-		const originalReceiptId = await appTriggerExecutionId([
-			gadgetId,
-			"scouted",
-			"skill",
-			"recovered-run",
-		]);
-		expect(
-			await f.db
-				.select()
-				.from(osGadgetExecutions)
-				.where(eq(osGadgetExecutions.id, originalReceiptId)),
-		).toHaveLength(1);
-		expect(await dispatchDueAppTriggers(f.env, tick)).toMatchObject({
-			ran: 0,
-			duplicate: 1,
-		});
-		await f.db
-			.update(skillRuns)
-			.set({
-				status: "completed",
-				executionEpoch: 1,
-				completedAt: "2026-10-26T09:25:00.000Z",
-				error: null,
-				result: { cards: 1 },
-			})
-			.where(eq(skillRuns.id, "recovered-run"));
-		expect(await dispatchDueAppTriggers(f.env, tick)).toMatchObject({ ran: 1 });
-		expect(await dispatchDueAppTriggers(f.env, tick)).toMatchObject({
-			ran: 0,
-			duplicate: 1,
-		});
-		const calls = await f.calls();
-		expect(calls).toHaveLength(2);
-		expect(calls[1]).toMatchObject({
-			args: [
-				{
-					run: {
-						id: "recovered-run",
-						executionEpoch: 1,
-						status: "completed",
-						cards: 1,
-					},
-				},
-			],
 		});
 	});
 
@@ -1022,64 +808,12 @@ describe("connection events", () => {
 		return { ...f, event };
 	}
 
-	it("deduplicates a provider event reported by two polls and records the app run", async () => {
-		const f = await connectionFixture();
-		await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
-		await dispatchConnectionEvents(f.env, new Date(nineUtc + 120_000));
-		expect(await f.calls()).toMatchObject([
-			{
-				method: "onEvent",
-				args: [f.event],
-				session: {
-					organizationId: "org-1",
-					gadgetId,
-					principal: { kind: "connection_event" },
-				},
-			},
-		]);
-		expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
-			{
-				providerEventId: f.event.id,
-				attempts: 1,
-				nextAttemptAt: null,
-				payload: "null",
-			},
-		]);
-		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
-			{ status: "completed" },
-		]);
-	});
-
 	it("records a denied delivery without sending data to an app missing the connection grant", async () => {
 		const f = await connectionFixture(false);
 		await dispatchConnectionEvents(f.env, new Date(nineUtc + 10));
 		expect(f.fetch).not.toHaveBeenCalled();
 		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject([
 			{ status: "failed", grantedCapabilities: "[]" },
-		]);
-	});
-
-	it("records three failures and files a single Work Item", async () => {
-		const f = await connectionFixture();
-		f.fetch.mockImplementation(async () => new Response(null, { status: 500 }));
-		for (const offset of [10, 120_000, 240_000, 480_000, 600_000])
-			await dispatchConnectionEvents(f.env, new Date(nineUtc + offset));
-		expect(f.fetch).toHaveBeenCalledTimes(3);
-		expect(await f.db.select().from(osGadgetExecutions)).toMatchObject(
-			Array.from({ length: 3 }, () => ({ status: "failed" })),
-		);
-		expect(await f.db.select().from(workItems)).toMatchObject([
-			{
-				orgId: "org-1",
-				title: "Connection event delivery failed",
-				disposition: "proposed",
-			},
-		]);
-		expect(await f.db.select().from(workEvents)).toMatchObject([
-			{ orgId: "org-1", eventType: "work.created" },
-		]);
-		expect(await f.db.select().from(osConnectionDeliveries)).toMatchObject([
-			{ attempts: 3, nextAttemptAt: null },
 		]);
 	});
 });

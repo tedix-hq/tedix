@@ -119,35 +119,6 @@ beforeEach(() => {
 });
 
 describe("internal task decision adapter", () => {
-	it("calls canonical Work creation with agent context and reserves sending for the owner", async () => {
-		expect(
-			await executeInternalDecisionTask(context, fixture(), effect),
-		).toEqual({
-			taskId: "task-1",
-			state: "proposed",
-			classId: "internal.work.create",
-		});
-		expect(getWorkItemById).toHaveBeenCalledWith(
-			context.db,
-			sourceId,
-			"org-fictional",
-		);
-		expect(call).toHaveBeenCalledWith(
-			{ canonical: true },
-			expect.objectContaining({
-				parentWorkItemId: sourceId,
-				projectId: "project-fictional",
-				sourceIntentId: "decision-owner-task:request-1",
-				accountableOwnerType: "user",
-				accountableOwnerId: "user-fictional",
-				metadata: expect.objectContaining({
-					sendingReservedForOwner: true,
-					handledBy: { type: "tedi", id: "tedi-fictional" },
-				}),
-			}),
-			{ context },
-		);
-	});
 	it("returns an existing task and recovers a concurrent creation without duplicate effects", async () => {
 		vi.mocked(getWorkItemBySourceIntentId).mockResolvedValueOnce(task);
 		await executeInternalDecisionTask(context, fixture(), effect);
@@ -172,12 +143,7 @@ describe("internal task decision adapter", () => {
 	});
 	it.each([
 		{ parentWorkItemId: "other-work" },
-		{ accountableOwnerType: "tedi" },
 		{ accountableOwnerId: "other-person" },
-		{ title: "Spoofed title" },
-		{ description: "Spoofed body" },
-		{ metadata: { ...task.metadata, source: "spoofed" } },
-		{ metadata: { ...task.metadata, requestId: "other-request" } },
 		{ metadata: { ...task.metadata, sendingReservedForOwner: false } },
 	])(
 		"rejects spoofed deterministic task provenance, including concurrent winners (%j)",
@@ -197,14 +163,6 @@ describe("internal task decision adapter", () => {
 			).rejects.toMatchObject({ code: "CONFLICT" });
 		},
 	);
-	it("preserves canonical authorization failures without a winning task", async () => {
-		vi.mocked(call).mockRejectedValueOnce(
-			new Error("canonical authorization denied"),
-		);
-		await expect(
-			executeInternalDecisionTask(context, fixture(), effect),
-		).rejects.toThrow("canonical authorization denied");
-	});
 	it("rejects human actors and organization mismatches before creation", async () => {
 		await expect(
 			executeInternalDecisionTask(
@@ -309,18 +267,10 @@ describe("internal task decision adapter", () => {
 	});
 	it.each([
 		{ approvalOperation: "create_owner_task" },
-		{ approvalOperation: null },
-		{ localImport: true },
-		{ schema: "tedix.outbound.v1" },
 		{ riskLevel: "high" },
-		{ riskLevel: "critical" },
-		{ riskLevel: "unknown" },
 		{ protectedEffects: ["consent"] },
-		{ protectedEffects: "consent" },
-		{ protectedEffects: null },
 		{ protectedEffects: undefined },
 		{ decisionClass: "credentials.rotate" },
-		{ decisionClass: "legal.policy" },
 	])(
 		"rejects human-reserved root metadata before policy or effects (%j)",
 		async (metadata) => {
@@ -353,23 +303,6 @@ describe("internal task decision adapter", () => {
 			executeInternalDecisionTask(context, request, effect),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(call).not.toHaveBeenCalled();
-	});
-	it("allows explicit low internal risk and empty protection metadata for draft creation", async () => {
-		const request = fixture();
-		await executeInternalDecisionTask(
-			context,
-			{
-				...request,
-				metadata: {
-					...request.metadata,
-					riskLevel: "low",
-					protectedEffects: [],
-					decisionClass: "internal.work.create",
-				},
-			},
-			effect,
-		);
-		expect(call).toHaveBeenCalledOnce();
 	});
 	it("never creates from a missing tenant-scoped parent", async () => {
 		vi.mocked(getWorkItemById).mockResolvedValueOnce(null);

@@ -49,9 +49,7 @@ function jsonObject(
 	return parsed;
 }
 
-export function harnessVersionRowToContract(
-	row: HarnessVersionRow,
-): HarnessVersion {
+function harnessVersionRowToContract(row: HarnessVersionRow): HarnessVersion {
 	return {
 		...row,
 		orgId: row.orgId ?? undefined,
@@ -61,7 +59,7 @@ export function harnessVersionRowToContract(
 	};
 }
 
-export function harnessSubjectVersionRowToContract(
+function harnessSubjectVersionRowToContract(
 	row: HarnessSubjectVersionRow,
 ): HarnessSubjectVersion {
 	return {
@@ -73,7 +71,7 @@ export function harnessSubjectVersionRowToContract(
 	};
 }
 
-export function harnessEvalResultRowToContract(
+function harnessEvalResultRowToContract(
 	row: HarnessEvalResultRow,
 ): HarnessEvalResult {
 	const {
@@ -89,9 +87,7 @@ export function harnessEvalResultRowToContract(
 	};
 }
 
-export function harnessEvalRunRowToContract(
-	row: HarnessEvalRunRow,
-): HarnessEvalRun {
+function harnessEvalRunRowToContract(row: HarnessEvalRunRow): HarnessEvalRun {
 	return {
 		...row,
 		orgId: row.orgId ?? undefined,
@@ -108,7 +104,7 @@ function traceWorkstation(metadata: Record<string, unknown> | undefined) {
 	return parsed.success ? parsed.data : null;
 }
 
-export function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
+function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
 	const {
 		archiveBodySha256: _digest,
 		archiveBodyBytes: _bytes,
@@ -128,7 +124,7 @@ export function traceBundleRowToContract(row: TraceBundleRow): TraceBundle {
 	};
 }
 
-export function harnessSubjectTraceBundleRowToContract(
+function harnessSubjectTraceBundleRowToContract(
 	row: HarnessSubjectTraceBundleRow,
 ): HarnessSubjectTraceBundle {
 	const metadata = jsonObject(

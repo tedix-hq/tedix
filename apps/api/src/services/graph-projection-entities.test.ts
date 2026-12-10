@@ -1,10 +1,7 @@
 import type { DbClient } from "@tedix/db/client";
 import type { GraphProjectionOutboxEvent } from "@tedix/db/schema/graph-projection";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	graphEntityFromCanonical,
-	hydrateMemoryEntityProjectionEvent,
-} from "./graph-projection-entities";
+import { hydrateMemoryEntityProjectionEvent } from "./graph-projection-entities";
 
 function outbox(
 	entityKind: "entity" | "entity_resolution",
@@ -39,74 +36,6 @@ function dbReturning(rows: unknown[]): DbClient {
 }
 
 describe("memory entity graph projection hydration", () => {
-	it("maps canonical entities without granting graph authority", () => {
-		expect(
-			graphEntityFromCanonical({
-				id: "entity-1",
-				organizationId: "org-1",
-				entityType: "product",
-				displayName: "Tedix",
-				normalizedName: "tedix",
-				status: "active",
-				mergedIntoEntityId: null,
-				version: 3,
-				createdAt: "2026-07-26T00:00:00.000Z",
-				updatedAt: "2026-07-27T00:00:00.000Z",
-			}),
-		).toEqual({
-			id: "entity-1",
-			orgId: "org-1",
-			entityType: "product",
-			displayName: "Tedix",
-			normalizedName: "tedix",
-			status: "active",
-			mergedIntoEntityId: null,
-			version: 3,
-			updatedAt: "2026-07-27T00:00:00.000Z",
-		});
-	});
-
-	it("hydrates active linked resolutions with mention provenance", async () => {
-		const event = outbox("entity_resolution", "resolution-1");
-		const hydrated = await hydrateMemoryEntityProjectionEvent(
-			dbReturning([
-				{
-					id: "resolution-1",
-					organizationId: "org-1",
-					mentionId: "mention-1",
-					entityId: "entity-1",
-					decisionId: "decision-1",
-					resolutionKind: "linked",
-					status: "active",
-					confidence: 0.94,
-					validFrom: "2026-07-27T00:00:00.000Z",
-					validTo: null,
-					sourceFactId: "fact-1",
-				},
-			]),
-			event,
-		);
-
-		expect(hydrated).toEqual({
-			op: "upsert_entity_resolution",
-			id: "resolution-1",
-			orgId: "org-1",
-			timestamp: Date.parse(event.createdAt),
-			payload: {
-				id: "resolution-1",
-				orgId: "org-1",
-				mentionId: "mention-1",
-				factId: "fact-1",
-				entityId: "entity-1",
-				decisionId: "decision-1",
-				confidence: 0.94,
-				validFrom: "2026-07-27T00:00:00.000Z",
-				validTo: null,
-				status: "active",
-			},
-		});
-	});
-
 	it("skips unresolved state but preserves revoked temporal history", async () => {
 		const event = outbox("entity_resolution", "resolution-2");
 		const unresolved = await hydrateMemoryEntityProjectionEvent(

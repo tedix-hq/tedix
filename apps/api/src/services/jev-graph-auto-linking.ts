@@ -14,10 +14,10 @@ import {
 	type GraphRelationProposal,
 } from "./jev-graph-relations";
 
-export const GRAPH_AUTO_LINK_MAX_JUDGMENTS = 12;
-export const GRAPH_AUTO_LINK_MIN_SUPPORT = 0.5;
+const GRAPH_AUTO_LINK_MAX_JUDGMENTS = 12;
+const GRAPH_AUTO_LINK_MIN_SUPPORT = 0.5;
 /** Candidate ranking only; keyword overlap never establishes a relation. */
-export function graphCandidatePairs(facts: AutoLinkFact[]) {
+function graphCandidatePairs(facts: AutoLinkFact[]) {
 	const pairs: Array<{ a: AutoLinkFact; b: AutoLinkFact; overlap: number }> =
 		[];
 	for (let i = 0; i < facts.length; i++)

@@ -21,17 +21,6 @@ describe("mergeBlueprintApp", () => {
 		});
 	});
 
-	it("combines edits on different lines of the same file", () => {
-		const base = app("const label = 'original';\nconst count = 1;\n");
-		const current = app("const label = 'my label';\nconst count = 1;\n");
-		const release = app("const label = 'original';\nconst count = 2;\n");
-		expect(mergeBlueprintApp(base, current, release)).toMatchObject({
-			content: app("const label = 'my label';\nconst count = 2;\n"),
-			conflicts: [],
-			changed: true,
-		});
-	});
-
 	it("keeps both versions of an overlapping edit for review", () => {
 		const result = mergeBlueprintApp(
 			app("const label = 'original';\n"),

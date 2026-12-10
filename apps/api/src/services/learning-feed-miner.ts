@@ -103,8 +103,8 @@ import { type ClefModelId, type ClefQuestion, runClef } from "../lib/clef";
 import { DISTILL_VERSION, type LessonDistiller } from "./lesson-distiller";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
-export const LEARNING_FEED_PRODUCER = "learning-feed";
-export const WORK_FIX_LEARNING_SURFACE = "work_fix";
+const LEARNING_FEED_PRODUCER = "learning-feed";
+const WORK_FIX_LEARNING_SURFACE = "work_fix";
 const DOMAIN_NAME = "operations";
 const LOOKBACK_DAYS = 30;
 const EVENT_SCAN_LIMIT = 300;
@@ -117,7 +117,7 @@ const MIN_DECISION_CHARS = 24;
 const MIN_DECISIONS_PER_FACT = 2;
 const MISTAKE_MIN_OCCURRENCES = 3;
 /** A learned lesson with no supporting decision for this long is archived. */
-export const STALE_DAYS = 90;
+const STALE_DAYS = 90;
 const STRONG_KINDS = new Set(["edited", "manually_replaced"]);
 /** Clef probability a tedi must reach before a lesson enters its brain. */
 export const ROUTE_THRESHOLD = 0.75;
@@ -208,7 +208,7 @@ function clip(value: string, max: number): string {
 	return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 }
 
-export function learningFeedTopicKey(
+function learningFeedTopicKey(
 	scope: LearningFeedScope,
 	ownerUserId: string | null = null,
 ): string {
@@ -261,7 +261,7 @@ function askedQuestion(tail: unknown): string | null {
 }
 
 /** One line of a lesson, or null when the event teaches nothing alone. */
-export function decisionLessonLine(
+function decisionLessonLine(
 	event: LearningInteractionEventRow,
 ): { line: string; strong: boolean } | null {
 	const meta = rec(event.metadata);
@@ -462,7 +462,7 @@ export function routeCandidates(
  * Pure decision step: the chosen tedi when Clef's choice is a candidate at or
  * above ROUTE_THRESHOLD, else personal.
  */
-export function routingFromChoice(
+function routingFromChoice(
 	choice: { choice: string; probabilities: Record<string, number> } | null,
 	optionToTedi: ReadonlyMap<string, string>,
 ): LessonRouting {
@@ -912,7 +912,7 @@ const FIX_TITLE =
 	/^\s*(?:fix|hotfix|revert|repair)(?:\(([^)]{1,64})\))?!?(?::|\b)/i;
 
 /** Topic of a fix-titled Work Item, or null when the title is not a fix. */
-export function fixTopic(title: string): string | null {
+function fixTopic(title: string): string | null {
 	const match = FIX_TITLE.exec(title);
 	if (!match) return null;
 	return learningScopeSlug(match[1] ?? null);

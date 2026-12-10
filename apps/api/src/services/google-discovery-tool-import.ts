@@ -644,10 +644,5 @@ export async function runGoogleDiscoveryToolImport(
 
 /** @internal */
 export const googleDiscoveryToolImportTestInternals = {
-	collectOperations,
-	discoverySchemaToJsonSchema,
-	endpointFromDiscoveryPath,
-	inputSchemaForOperation,
-	normalizeToolId,
 	requireGoogleConnectionProviderId,
 };

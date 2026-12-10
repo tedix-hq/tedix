@@ -2,7 +2,7 @@ import { validateToolOutput } from "../lib/test-input-generator";
 import type { JevQuestion, JevResult } from "@tedix/workers-ai/jev";
 
 /** Versioned rubric: semantic utility is advisory, never proof of tool success. */
-export const OUTPUT_QUALITY_RECIPE = "tool-output-quality-v1";
+const OUTPUT_QUALITY_RECIPE = "tool-output-quality-v1";
 export const OUTPUT_QUALITY_QUESTIONS = {
 	quality: {
 		type: "score",

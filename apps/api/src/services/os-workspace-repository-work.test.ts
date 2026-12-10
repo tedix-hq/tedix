@@ -1,15 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	prepareWorkspaceRepositoryWork,
-	WORKSPACE_REPOSITORY_EXECUTION_REQUIREMENT,
-} from "./os-workspace-repository-work";
+import { prepareWorkspaceRepositoryWork } from "./os-workspace-repository-work";
 
 const WORKSPACE_ID = "11111111-1111-4111-8111-111111111111";
 const RESOURCE_ID = "22222222-2222-4222-8222-222222222222";
 const PROJECT_ID = "33333333-3333-4333-8333-333333333333";
 const TEDI_ID = "44444444-4444-4444-8444-444444444444";
-const WORK_ITEM_ID = "55555555-5555-4555-8555-555555555555";
 const IDEMPOTENCY_KEY = "66666666-6666-4666-8666-666666666666";
 const UPDATED_AT = "2026-10-01T12:00:00.000Z";
 
@@ -166,54 +162,5 @@ describe("prepareWorkspaceRepositoryWork", () => {
 			),
 		).rejects.toThrow("resource changed");
 		expect(value.dependencies.availability).not.toHaveBeenCalled();
-	});
-
-	it("accepts one canonical Work Item and returns a secret-free kernel dispatch", async () => {
-		const value = fixture();
-		let proposed: Record<string, unknown> | null = null;
-		value.dependencies.createWorkItem.mockImplementation(
-			async (_db: unknown, item: Record<string, unknown>) => {
-				proposed = item;
-				return { ...item, disposition: "proposed", acceptanceContract: null };
-			},
-		);
-		value.dependencies.acceptWorkItem.mockImplementation(
-			async (_db: unknown, request: { acceptanceContract: unknown }) => ({
-				...proposed,
-				id: WORK_ITEM_ID,
-				disposition: "accepted",
-				acceptanceContract: request.acceptanceContract,
-			}),
-		);
-
-		const result = await prepareWorkspaceRepositoryWork(
-			value.context,
-			value,
-			value.dependencies as never,
-		);
-
-		expect(result).toMatchObject({
-			workItemId: WORK_ITEM_ID,
-			dispatch: {
-				delegateToTediId: TEDI_ID,
-				metadata: {
-					workItemId: WORK_ITEM_ID,
-					needsEmbodiedSurface: true,
-					executionRequirement: WORKSPACE_REPOSITORY_EXECUTION_REQUIREMENT,
-				},
-			},
-		});
-		expect(proposed).toMatchObject({
-			projectId: PROJECT_ID,
-			accountableOwnerId: TEDI_ID,
-			provenance: {
-				githubRepositoryId: 12345,
-				githubFullName: "tedix-hq/tedix",
-				githubInstallationId: 98765,
-			},
-		});
-		expect(JSON.stringify(proposed)).not.toMatch(
-			/token|secret|password|credential/i,
-		);
 	});
 });

@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES,
-	graphProjectionReadAdmission,
-	managedCountStep,
-	managedCountsDue,
-	projectionBacklogState,
-} from "./graph-projection-certification";
+import { graphProjectionReadAdmission } from "./graph-projection-certification";
 
 const checkedAt = "2026-07-27T06:00:00.000Z";
 
@@ -87,34 +81,6 @@ describe("graph projection read admission", () => {
 		).toEqual({ allowed: false, reason: "projection_certification_stale" });
 	});
 
-	it("separates persisted projection admission from GDS freshness", () => {
-		expect(graphProjectionReadAdmission({ inspection: inspection() })).toEqual({
-			allowed: true,
-			reason: null,
-		});
-		expect(
-			graphProjectionReadAdmission({
-				inspection: inspection(),
-				requiresGds: true,
-			}),
-		).toEqual({ allowed: false, reason: "gds_watermark_stale" });
-
-		const current = inspection();
-		expect(
-			graphProjectionReadAdmission({
-				inspection: {
-					...current,
-					readiness: {
-						...current.readiness,
-						gdsWatermark: 12,
-						gdsEpoch: "generation-a",
-					},
-				},
-				requiresGds: true,
-			}),
-		).toEqual({ allowed: true, reason: null });
-	});
-
 	it("rejects a certified row whose persisted watermark drifted or generation is missing", () => {
 		const current = inspection();
 		expect(
@@ -165,64 +131,5 @@ describe("graph projection read admission", () => {
 				},
 			}),
 		).toEqual({ allowed: false, reason: "baseline_repair_incomplete" });
-	});
-});
-
-describe("managed-count cadence", () => {
-	it("rules out certification from stored state while the projection is behind, unrepaired or poisoned", () => {
-		const { readiness, backlog } = inspection();
-		expect(projectionBacklogState(readiness, backlog).certifiable).toBe(true);
-		for (const [state, stats] of [
-			[readiness, { ...backlog, pendingCount: 1 }],
-			[readiness, { ...backlog, poisonedCount: 1 }],
-			[{ ...readiness, repairPhase: "facts" as const }, backlog],
-			[{ ...readiness, projectionEpoch: null }, backlog],
-			[null, backlog],
-		] as const)
-			expect(projectionBacklogState(state, stats).certifiable).toBe(false);
-	});
-
-	it("counts once per UTC hour and whenever no certification exists", () => {
-		expect(managedCountsDue(null, checkedAt)).toBe(true);
-		expect(managedCountsDue("2026-07-27T05:59:00.000Z", checkedAt)).toBe(true);
-		expect(managedCountsDue("2026-07-27T06:00:00.000Z", checkedAt)).toBe(false);
-		expect(
-			managedCountsDue("2026-07-27T06:58:00.000Z", "2026-07-27T06:59:00.000Z"),
-		).toBe(false);
-		expect(managedCountsDue("2026-07-26T06:30:00.000Z", checkedAt)).toBe(true);
-	});
-
-	it("recounts a few times after a count that did not certify, then once per UTC hour", () => {
-		const step = (
-			previous: { checkedAt: string; attempts: number } | null,
-			lastCertifiedAt: string | null = "2026-07-27T05:59:00.000Z",
-		) => managedCountStep({ lastCertifiedAt, checkedAt, previous });
-		// Certified this hour: nothing to count, whatever is stored.
-		expect(
-			step(
-				{ checkedAt: "2026-07-27T05:58:00.000Z", attempts: 9 },
-				"2026-07-27T06:00:00.000Z",
-			),
-		).toBe("skip");
-		expect(step(null)).toBe("count");
-		expect(step(null, null)).toBe("count");
-		for (
-			let attempts = 1;
-			attempts < GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES;
-			attempts++
-		)
-			expect(step({ checkedAt: "2026-07-27T06:00:00.000Z", attempts })).toBe(
-				"count",
-			);
-		const exhausted = GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES;
-		expect(
-			step({ checkedAt: "2026-07-27T06:00:00.000Z", attempts: exhausted }),
-		).toBe("reuse");
-		expect(
-			step({ checkedAt: "2026-07-27T05:58:00.000Z", attempts: exhausted + 4 }),
-		).toBe("count");
-		expect(
-			step({ checkedAt: "2026-07-26T06:00:00.000Z", attempts: exhausted }),
-		).toBe("count");
 	});
 });

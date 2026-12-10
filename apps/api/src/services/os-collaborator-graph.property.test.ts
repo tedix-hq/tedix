@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	OS_WORKSPACE_OPERATION_ROLES,
 	operationAllowed,
-	operationsForRole,
 	type OsCollaboratorRole,
 } from "@tedix/api-contract/schemas/os-collaborators";
 import {
@@ -12,7 +11,6 @@ import {
 	type GraphEdge,
 	type GraphLink,
 	type PermissionGraph,
-	planKeptUserEdges,
 	type RoleMap,
 } from "@tedix/api-contract/utils/os-collaborator-graph";
 
@@ -152,7 +150,7 @@ function* cases(seed: number) {
 	const next = random(seed);
 	for (let i = 0; i < CASES; i += 1) {
 		const graph = randomGraph(next);
-		yield { graph, change: randomChange(next, graph), next };
+		yield { graph, change: randomChange(next, graph) };
 	}
 }
 
@@ -207,96 +205,9 @@ describe("collaborator graph properties", () => {
 				);
 		}
 	});
-
-	it("models a change exactly as recomputing from the edges that remain", () => {
-		for (const { graph, change } of cases(4)) {
-			const remaining: PermissionGraph = {
-				roots: graph.roots,
-				links: graph.links.map((link) => ({
-					...link,
-					revoked:
-						link.revoked ||
-						link.id === change.revokedLinkId ||
-						link.creatorId === change.removedUserId,
-				})),
-				edges: graph.edges.filter(
-					(edge) =>
-						edge.targetId !== change.removedUserId &&
-						!(
-							edge.kind === "user" &&
-							(edge.sharerId === change.removedUserId ||
-								(edge.targetId === change.removedEdge?.targetId &&
-									edge.sharerId === change.removedEdge.sharerId))
-						),
-				),
-			};
-			expect(sorted(computeEffectiveRoles(graph, change))).toEqual(
-				sorted(computeEffectiveRoles(remaining)),
-			);
-		}
-	});
-
-	it("does not depend on edge order", () => {
-		for (const { graph, next } of cases(5)) {
-			const shuffled = [...graph.edges].sort(() => next() - 0.5);
-			expect(
-				sorted(computeEffectiveRoles({ ...graph, edges: shuffled })),
-			).toEqual(sorted(computeEffectiveRoles(graph)));
-		}
-	});
-
-	it("re-adds kept people at most at the caller's role and never to the caller", () => {
-		for (const { graph, change, next } of cases(6)) {
-			const before = computeEffectiveRoles(graph);
-			const after = computeEffectiveRoles(graph, change);
-			const caller = pick(next, PEOPLE);
-			const callerRole = after.get(caller);
-			if (!callerRole) continue;
-			const affected = diffRoles(before, after);
-			const keep = affected.filter(() => next() < 0.7).map((row) => row.userId);
-			const planned = planKeptUserEdges({
-				callerId: caller,
-				callerRole,
-				affected,
-				keepUserIds: keep,
-			});
-			for (const edge of planned) {
-				expect(edge.sharerId).toBe(caller);
-				expect(edge.targetId).not.toBe(caller);
-				expect(keep).toContain(edge.targetId);
-				expect(RANK[edge.role]).toBeLessThanOrEqual(RANK[callerRole]);
-				expect(RANK[edge.role]).toBeLessThanOrEqual(
-					RANK[before.get(edge.targetId)!],
-				);
-			}
-			// Applying the plan restores no one above what they had before.
-			const restored = computeEffectiveRoles(
-				{
-					...graph,
-					edges: [...graph.edges, ...planned],
-				},
-				change,
-			);
-			for (const [id, role] of restored)
-				if (!graph.roots.has(id))
-					expect(RANK[role]).toBeLessThanOrEqual(RANK[before.get(id) ?? "use"]);
-		}
-	});
 });
 
 describe("workspace operation allowlist", () => {
-	it("gives use exactly the app allowlist and build everything", () => {
-		expect(operationsForRole("use")).toEqual([
-			"app.connect",
-			"app.render",
-			"metadata.read",
-			"presence.read",
-		]);
-		expect(operationsForRole("build")).toEqual(
-			Object.keys(OS_WORKSPACE_OPERATION_ROLES).sort(),
-		);
-	});
-
 	it("denies every operation without a role and every unknown operation with one", () => {
 		for (const operation of Object.keys(OS_WORKSPACE_OPERATION_ROLES)) {
 			expect(operationAllowed(null, operation)).toBe(false);

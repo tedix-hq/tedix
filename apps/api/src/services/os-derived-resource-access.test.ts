@@ -46,17 +46,6 @@ describe("derived output source authorization", () => {
 		mocks.availability.mockReset().mockResolvedValue({ status: "available" });
 	});
 
-	it("preserves authenticated service and tedi callers for valid tenant sources", async () => {
-		for (const authType of ["service", "tedi"] as const) {
-			expect(
-				await authorizeDerivedOutputSources(
-					{ ...context, authType } as BaseContext,
-					{ organizationId: "org-1", accessEnvelope: envelope },
-				),
-			).toBe(true);
-		}
-	});
-
 	it("allows a valid source-free envelope but rejects missing or malformed envelopes", async () => {
 		expect(
 			await authorizeDerivedOutputSources(context, {

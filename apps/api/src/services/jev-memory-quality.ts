@@ -14,9 +14,7 @@ export interface MemoryQualityEvidence {
  * tool receipts, so support is judged against that same material. Labeled
  * sections keep a user instruction distinguishable from the worker's report.
  */
-export function formatMemorySourceEvidence(
-	bundle: MemorySourceEvidence,
-): string {
+function formatMemorySourceEvidence(bundle: MemorySourceEvidence): string {
 	const sections: string[] = [];
 	const userTurn = bundle.userTurn.trim();
 	if (userTurn) sections.push(`## User turn\n${userTurn}`);

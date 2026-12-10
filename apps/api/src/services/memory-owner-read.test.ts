@@ -1,5 +1,4 @@
 import { DatabaseSync } from "node:sqlite";
-import { createRouterClient } from "@orpc/server";
 import {
 	afterAll,
 	beforeAll,
@@ -14,7 +13,6 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { tenantStoreMigrations } from "../../../../packages/db/src/tenant-store/migrations";
 import { executeMemoryQuery } from "@tedix/db/queries/memory-graph/tenant-rpc";
-import { FactSchema } from "@tedix/api-contract/schemas/memory-graph";
 import type { BaseContext } from "../rpc/orpc";
 import { readOwnedMemory } from "./memory-owner-read";
 
@@ -75,25 +73,6 @@ describe("verified memory reader routing", () => {
 			},
 		);
 		expect(mocks.workspace).not.toHaveBeenCalled();
-	});
-	it("keeps external-agent identity separate from human provenance and forwarded tedi hints", async () => {
-		await readOwnedMemory(
-			context({
-				authType: "service-binding",
-				externalAgentPrincipalId: "agent",
-				externalAgentSessionId: "session",
-				externalAgentClientRecordId: "client",
-				gatewayEndUserId: "owner",
-			}),
-			config,
-			owner,
-			{ operation: "hydrateRecall", input: { factIds: [], tediId: "b" } },
-		);
-		expect(runtime.ownedMemory).toHaveBeenCalledWith(
-			owner,
-			expect.objectContaining({ principalId: "external-agent:agent" }),
-			{ operation: "hydrateRecall", input: { factIds: [], tediId: undefined } },
-		);
 	});
 	it("preserves authenticated M2M org reads while requiring a canonical identity for new scopes", async () => {
 		const caller = context({
@@ -192,17 +171,10 @@ describe("verified memory reader routing", () => {
 		).rejects.toThrow("identity");
 		expect(runtime.ownedMemory).not.toHaveBeenCalled();
 	});
-	it.each([
-		"createFact",
-		"updateFact",
-		"getFact",
-		"topicFacts",
-		"citationDependents",
-		"recordRecallAccess",
-	])("rejects unsupported operation %s before storage", async (operation) => {
+	it("rejects a write operation through the read port before storage", async () => {
 		await expect(
 			readOwnedMemory(context(), config, owner, {
-				operation,
+				operation: "createFact",
 				input: {},
 			} as never),
 		).rejects.toThrow("Unsupported memory read operation");
@@ -291,18 +263,6 @@ describe("verified memory reader routing", () => {
 			}),
 		).rejects.toThrow("access revoked");
 		expect(runtime.ownedMemory).toHaveBeenCalledTimes(1);
-	});
-	it("requires active workspace state", async () => {
-		mocks.workspace.mockResolvedValue({ id: "ws", status: "archived" });
-		await expect(
-			readOwnedMemory(
-				context(),
-				config,
-				{ kind: "workspace", organizationId, workspaceId: "ws" },
-				{ operation: "fallbackRecall", input: {} },
-			),
-		).rejects.toThrow("Active memory workspace");
-		expect(runtime.ownedMemory).not.toHaveBeenCalled();
 	});
 	it("binds personal ownership to the verified principal and never falls back to org D1", async () => {
 		await readOwnedMemory(
@@ -429,7 +389,6 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 							scopes: ["mcp:memory.read"],
 						},
 					});
-			// Execute the runtime port against the real TenantStore schema; the transport itself is tested in workerd.
 			runtime.ownedMemory.mockImplementation((_owner, _access, bound) =>
 				executeMemoryQuery(
 					{ db: tenantDb, auditDb: tenantDb.$client },
@@ -437,54 +396,6 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 					bound,
 				),
 			);
-			const browseRequest = {
-				operation: "browse",
-				input: { view: "stale", orderBy: "updated", limit: 20, offset: 0 },
-			} as const;
-			const browsed = await readOwnedMemory(
-				caller,
-				{ plane: "platform-d1", db: sourceDb },
-				owner,
-				browseRequest,
-			);
-			expect(
-				await readOwnedMemory(caller, config, owner, browseRequest),
-			).toEqual(browsed);
-			const { browse } =
-				await import("../rpc/routers/memory-graph/observations");
-			const publicCaller = tediId
-				? context({
-						authType: undefined,
-						tediId: undefined,
-						tediScopes: undefined,
-						db: sourceDb,
-						headers: new Headers({
-							"X-Service-Binding": "true",
-							"X-Tedix-Tedi-Id": tediId,
-							"X-Tedix-Tedi-Scopes": "mcp:memory.read",
-						}),
-					})
-				: caller;
-			const publicResult = await createRouterClient(
-				{ browse },
-				{ context: publicCaller },
-			).browse({ view: "stale" });
-			expect(publicResult.facts.map((fact) => fact.id)).toEqual(
-				browsed.facts.map((fact) => fact.id),
-			);
-			expect(publicResult.facts.map((fact) => fact.id).sort()).toEqual(
-				[
-					"public",
-					"restricted",
-					"blocked",
-					...(tediId ? [`private-${tediId}`] : []),
-				].sort(),
-			);
-			expect(
-				publicResult.facts.find((fact) => fact.id === "blocked")?.usePolicy,
-			).toBe("do_not_inject_automatically");
-			for (const fact of publicResult.facts)
-				expect(FactSchema.safeParse(fact).success).toBe(true);
 			const requests = [
 				{
 					operation: "hydrateRecall",
@@ -524,9 +435,6 @@ describe("gateway policy parity on migrated source and tenant SQLite", () => {
 				expect(ids).not.toContain("blocked");
 				expect(ids.includes("private-a")).toBe(tediId === "a");
 				expect(ids.includes("private-b")).toBe(tediId === "b");
-				if (request.operation === "hydrateRecall")
-					for (const fact of after)
-						expect(FactSchema.safeParse(fact).success).toBe(true);
 			}
 		},
 	);

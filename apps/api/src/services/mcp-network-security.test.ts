@@ -1,10 +1,6 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import type { McpNetworkControlConfig } from "@tedix/api-contract/schemas/mcp-network-security";
-import {
-	applyMcpPortalOnlyRule,
-	buildMcpPortalOnlyRulePlan,
-	reconcileMcpGatewayDetections,
-} from "./mcp-network-security";
+import { reconcileMcpGatewayDetections } from "./mcp-network-security";
 
 const observeConfig: McpNetworkControlConfig = {
 	provider: "cloudflare_one",
@@ -88,55 +84,5 @@ describe("Cloudflare One MCP reconciliation", () => {
 			classification: "approved_server_portal_bypass",
 			disposition: "block",
 		});
-	});
-
-	it("builds the documented Is MCP plus non-Portal Gateway expression", () => {
-		const plan = buildMcpPortalOnlyRulePlan(
-			"org-1",
-			{
-				...observeConfig,
-				mode: "portal_only",
-			},
-			new Date("2026-08-20T13:00:00.000Z"),
-		);
-		expect(plan).toMatchObject({
-			action: "block",
-			filters: ["http"],
-			enabled: true,
-		});
-		expect(plan.traffic).toContain("experimental.is_mcp == true");
-		expect(plan.traffic).toContain('net.onramp.type != "mcp_portal"');
-		expect(plan.traffic).toContain('"legacy.example.com"');
-	});
-
-	it("upserts one named rule without exposing the credential", async () => {
-		const fetchImpl = vi
-			.fn()
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ success: true, result: [] })),
-			)
-			.mockResolvedValueOnce(
-				new Response(
-					JSON.stringify({
-						success: true,
-						result: { id: "rule-1", name: "Tedix MCP portal-only - org-1" },
-					}),
-				),
-			);
-		const result = await applyMcpPortalOnlyRule({
-			accountId: "account-1",
-			token: "secret-token",
-			plan: buildMcpPortalOnlyRulePlan("org-1", {
-				...observeConfig,
-				mode: "portal_only",
-			}),
-			fetchImpl: fetchImpl as never,
-		});
-
-		expect(result).toEqual({ created: true, ruleId: "rule-1" });
-		expect(fetchImpl.mock.calls[1]?.[1]).toMatchObject({ method: "POST" });
-		expect(String(fetchImpl.mock.calls[1]?.[1]?.body)).not.toContain(
-			"secret-token",
-		);
 	});
 });

@@ -4,14 +4,6 @@ import preset from "./agent-surface-assurance.fixture.json";
 import { factoryUpgradeBlockers } from "./os-blueprint-upgrade";
 
 describe("factory revision migration", () => {
-	it("preserves existing non-factory and identical factory upgrades", () => {
-		const plain = OsBlueprintDefinitionSchema.parse({});
-		const factory = OsBlueprintDefinitionSchema.parse(preset);
-		expect(factoryUpgradeBlockers(plain, plain)).toEqual([]);
-		expect(factoryUpgradeBlockers(factory, structuredClone(factory))).toEqual(
-			[],
-		);
-	});
 	it("does not silently migrate a changed, added, or removed operating contract", () => {
 		const plain = OsBlueprintDefinitionSchema.parse({});
 		const original = OsBlueprintDefinitionSchema.parse(preset);

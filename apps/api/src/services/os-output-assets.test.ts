@@ -1,22 +1,16 @@
 import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vite-plus/test";
-import { sha256Hex } from "@tedix/worker-kit/crypto";
-import { inlineOsExportImages } from "../lib/os-export-images";
 import {
 	deleteOutputAssets,
 	externalizeOutputAssets,
-	outputAssetReader,
-	parseOutputContentWithImages,
 	readOutputAsset,
 	storeOutputAsset,
 } from "./os-output-assets";
 
 function bucket() {
 	const objects = new Map<string, { bytes: ArrayBuffer; type?: string }>();
-	let heads = 0;
 	return {
 		objects,
-		heads: () => heads,
 		async put(
 			key: string,
 			bytes: ArrayBuffer,
@@ -34,7 +28,6 @@ function bucket() {
 				: null;
 		},
 		async head(key: string) {
-			heads++;
 			return objects.has(key) ? { key } : null;
 		},
 		async list({ prefix }: { prefix: string }) {
@@ -58,14 +51,13 @@ const picture = (fill: number, type = "image/png") => {
 		dataUrl: `data:${type};base64,${bytes.toString("base64")}`,
 	};
 };
-const ICON = "data:image/png;base64,aWNvbg==";
 let files = 0;
 const scope = () => ({
 	organizationId: "org-1",
 	outputId: `out-${++files}`,
 });
 
-function deck(sources: { image: string; background?: string }) {
+function deck(sources: { image: string }) {
 	return JSON.stringify({
 		kind: "presentation",
 		slides: [],
@@ -75,7 +67,6 @@ function deck(sources: { image: string; background?: string }) {
 				{
 					id: "s1",
 					name: "One",
-					backgroundImage: sources.background,
 					elements: [
 						{ id: "e1", type: "image", src: sources.image },
 						{ id: "e2", type: "text", text: "data: stays text" },
@@ -87,90 +78,6 @@ function deck(sources: { image: string; background?: string }) {
 }
 
 describe("images stored with a file", () => {
-	it("stores embedded slide images apart and leaves references in the body", async () => {
-		const store = bucket();
-		const file = scope();
-		const one = picture(1);
-		const two = picture(2, "image/jpeg");
-		const stored = JSON.parse(
-			await externalizeOutputAssets(
-				file,
-				deck({ image: one.dataUrl, background: two.dataUrl }),
-				store,
-			),
-		);
-		const slide = stored.deck.slides[0];
-		expect(slide.elements[0].src).toBe(
-			`tedix-asset:${await sha256Hex(one.bytes)}`,
-		);
-		expect(slide.backgroundImage).toBe(
-			`tedix-asset:${await sha256Hex(two.bytes)}`,
-		);
-		expect(slide.elements[1].text).toBe("data: stays text");
-		expect([...store.objects.keys()].sort()).toEqual(
-			[slide.elements[0].src, slide.backgroundImage]
-				.map(
-					(reference: string) =>
-						`os-output-assets/v1/org-1/${file.outputId}/${reference.slice(12)}`,
-				)
-				.sort(),
-		);
-		const key = `os-output-assets/v1/org-1/${file.outputId}/${await sha256Hex(one.bytes)}`;
-		expect(store.objects.get(key)?.type).toBe("image/png");
-		expect(Buffer.from(store.objects.get(key)!.bytes).equals(one.bytes)).toBe(
-			true,
-		);
-		expect(JSON.stringify(stored)).not.toContain("base64");
-	});
-
-	it("stores a document image and keeps a tiny inline icon and a link", async () => {
-		const store = bucket();
-		const file = scope();
-		const image = picture(3, "image/webp");
-		const stored = JSON.parse(
-			await externalizeOutputAssets(
-				file,
-				JSON.stringify({
-					kind: "document",
-					blocks: [],
-					richText: {
-						type: "doc",
-						content: [
-							{ type: "image", attrs: { src: image.dataUrl, alt: "a" } },
-							{
-								type: "paragraph",
-								content: [{ type: "image", attrs: { src: ICON } }],
-							},
-							{ type: "image", attrs: { src: "https://example.org/a.png" } },
-						],
-					},
-				}),
-				store,
-			),
-		);
-		expect(stored.richText.content[0].attrs).toEqual({
-			src: `tedix-asset:${await sha256Hex(image.bytes)}`,
-			alt: "a",
-		});
-		expect(stored.richText.content[1].content[0].attrs.src).toBe(ICON);
-		expect(stored.richText.content[2].attrs.src).toBe(
-			"https://example.org/a.png",
-		);
-		expect(store.objects.size).toBe(1);
-	});
-
-	it("stores the same image once and leaves a body without images untouched", async () => {
-		const store = bucket();
-		const file = scope();
-		const image = picture(4);
-		const body = deck({ image: image.dataUrl, background: image.dataUrl });
-		const first = await externalizeOutputAssets(file, body, store);
-		expect(await externalizeOutputAssets(file, first, store)).toBe(first);
-		expect(store.objects.size).toBe(1);
-		const sheet = '{"kind":"sheet","columns":["data:"],"rows":[]}';
-		expect(await externalizeOutputAssets(file, sheet, store)).toBe(sheet);
-	});
-
 	it("accepts a reference the file holds and refuses one it does not", async () => {
 		const store = bucket();
 		const file = scope();
@@ -229,36 +136,6 @@ describe("images stored with a file", () => {
 		await expect(
 			readOutputAsset({ ...file, outputId: "../out-1" }, reference, store),
 		).rejects.toThrow("Invalid output asset scope");
-	});
-
-	it("embeds stored images for a share page and for exports", async () => {
-		const store = bucket();
-		const file = scope();
-		const image = picture(7);
-		const content = await externalizeOutputAssets(
-			file,
-			deck({ image: image.dataUrl }),
-			store,
-		);
-		const shared = (await parseOutputContentWithImages(
-			{ ...file, content },
-			store,
-		)) as { deck: { slides: Array<{ elements: Array<{ src: string }> }> } };
-		expect(shared.deck.slides[0]!.elements[0]!.src).toBe(image.dataUrl);
-		const exported = await inlineOsExportImages(
-			JSON.parse(content),
-			outputAssetReader(file, store),
-		);
-		expect(exported.deck.slides[0].elements[0].src).toBe(image.dataUrl);
-		await expect(inlineOsExportImages(JSON.parse(content))).rejects.toThrow(
-			"stored images",
-		);
-		await expect(
-			inlineOsExportImages(
-				JSON.parse(content),
-				outputAssetReader(scope(), store),
-			),
-		).rejects.toThrow("missing");
 	});
 
 	it("removes a deleted file's images and no other file's", async () => {

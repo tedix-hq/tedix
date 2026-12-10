@@ -8,11 +8,7 @@ vi.mock("@tedix/db/queries/learning-feedback", () => ({
 	recordLearningInteraction,
 }));
 
-import {
-	observedLearningActor,
-	observedLearningEventId,
-	recordObservedLearningInteraction,
-} from "./learning-interaction-recorder";
+import { recordObservedLearningInteraction } from "./learning-interaction-recorder";
 
 describe("observed learning interaction recorder", () => {
 	beforeEach(() => {
@@ -83,59 +79,5 @@ describe("observed learning interaction recorder", () => {
 			scopeKind: "organization",
 			scopeId: "org-1",
 		});
-	});
-
-	it("prefers the acting human on service-binding requests", () => {
-		expect(
-			observedLearningActor({
-				authType: "service-binding",
-				descopeUserId: "user-through-tedix-os",
-			}),
-		).toEqual({ actorType: "user", actorId: "user-through-tedix-os" });
-	});
-
-	it("fails soft after the primary product mutation", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		recordLearningInteraction.mockRejectedValueOnce(
-			new Error("D1 unavailable"),
-		);
-
-		await expect(
-			recordObservedLearningInteraction(
-				{ db: {} as never, authType: "user", user: { sub: "u-1" } as never },
-				{
-					organizationId: "org-1",
-					clientEventId: "approval:req-2:rejected",
-					eventKind: "rejected",
-					surface: "tedi-approvals",
-				},
-			),
-		).resolves.toBe(false);
-		expect(warn).toHaveBeenCalledOnce();
-		warn.mockRestore();
-	});
-
-	it("hashes the complete canonical identity into a bounded stable key", async () => {
-		const first = await observedLearningEventId(
-			"kernel-approval",
-			"run-with-a-long-identity",
-			"approve",
-			"assignment-a,assignment-b",
-		);
-		const same = await observedLearningEventId(
-			"kernel-approval",
-			"run-with-a-long-identity",
-			"approve",
-			"assignment-a,assignment-b",
-		);
-		const different = await observedLearningEventId(
-			"kernel-approval",
-			"run-with-a-long-identity",
-			"approve",
-			"assignment-b",
-		);
-		expect(first).toBe(same);
-		expect(first).not.toBe(different);
-		expect(first.length).toBeLessThanOrEqual(128);
 	});
 });

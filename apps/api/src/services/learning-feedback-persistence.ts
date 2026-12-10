@@ -25,25 +25,25 @@ import type {
 	LearningInteractionEventRow,
 } from "@tedix/db/schema/learning-feedback";
 
-export function learningInteractionRowToContract(
+function learningInteractionRowToContract(
 	row: LearningInteractionEventRow,
 ): LearningInteractionEvent {
 	return { ...row, metadata: row.metadata ?? null };
 }
 
-export function learningAttributionRowToContract(
+function learningAttributionRowToContract(
 	row: LearningFeedbackAttributionRow,
 ): LearningFeedbackAttribution {
 	return { ...row, metadata: row.metadata ?? null };
 }
 
-export function learningMeasurementRowToContract(
+function learningMeasurementRowToContract(
 	row: LearningFeedbackMeasurementRow,
 ): LearningFeedbackMeasurement {
 	return { ...row, metadata: row.metadata ?? null };
 }
 
-export function learningProposalRowToContract(
+function learningProposalRowToContract(
 	row: LearningImprovementProposalRow,
 ): LearningImprovementProposal {
 	const { certificationEvidenceRefs: _persistenceOnly, ...proposal } = row;

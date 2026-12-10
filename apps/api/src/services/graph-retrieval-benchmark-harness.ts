@@ -50,7 +50,7 @@ function normalizedJson(value: unknown): JsonValue {
 }
 
 /** Stable, key-sorted JSON used only for server-owned checksums. */
-export function stableBenchmarkJson(value: unknown): string {
+function stableBenchmarkJson(value: unknown): string {
 	return JSON.stringify(normalizedJson(value));
 }
 

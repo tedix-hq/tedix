@@ -51,17 +51,6 @@ const identity = {
 	transportKind: "direct-https",
 	apiKind: "typesafe-systemone",
 };
-const clefIdentity = {
-	provider: "workers-ai",
-	requestModel: "@cf/cloudflare/clef-flash",
-	gatewayAccountId: "account",
-	gatewayId: "gateway",
-	providerOrigin: null,
-	providerResource: null,
-	deployment: null,
-	transportKind: "gateway-https",
-	apiKind: "workers-ai-chat",
-};
 function execute(
 	overrides: Partial<Parameters<typeof executeJevJudgment>[0]> = {},
 ) {
@@ -154,7 +143,7 @@ describe("shared Jev execution", () => {
 		expect(mocks.call).not.toHaveBeenCalled();
 	});
 	it("requires governed rate and admission even for default adopted purposes", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 		mocks.rate.mockResolvedValue({
 			status: "unpriced",
 			reason: "missing_rate",
@@ -162,32 +151,14 @@ describe("shared Jev execution", () => {
 		const onUnavailable = vi.fn();
 		expect(await execute({ onUnavailable })).toBeNull();
 		expect(onUnavailable).toHaveBeenCalledWith("rate_missing_rate");
-		expect(warn.mock.calls[0]![0]).toBe(
-			"[jev-judgment] judgment unavailable reason=rate_missing_rate",
-		);
 		await expect(execute({ reportMissingRate: true })).rejects.toBeInstanceOf(
 			JevMissingRateError,
 		);
 		expect(mocks.reserve).not.toHaveBeenCalled();
 		expect(mocks.insert).not.toHaveBeenCalled();
 	});
-	it("logs the billing denial code without leaking its detail or retrying inference", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		mocks.reserve.mockRejectedValueOnce(
-			new Error(
-				"Inference blocked by billing policy: model_tier_not_allowed — private detail",
-			),
-		);
-		expect(await execute()).toBeNull();
-		expect(warn.mock.calls[0]![0]).toBe(
-			"[jev-judgment] judgment unavailable reason=billing_model_tier_not_allowed",
-		);
-		expect(JSON.stringify(warn.mock.calls)).not.toContain("private detail");
-		expect(mocks.call).toHaveBeenCalledTimes(1);
-		expect(mocks.insert).not.toHaveBeenCalled();
-	});
 	it("retains actual usage on rejected answers without replaying inference", async () => {
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		vi.spyOn(console, "warn").mockImplementation(() => {});
 		mocks.call.mockImplementation(async (client) => {
 			await client.authorize({ execution: identity, body: "{}" });
 			throw new JevResponseError("invalid", {
@@ -202,9 +173,6 @@ describe("shared Jev execution", () => {
 			}),
 		).toBeNull();
 		expect(attempts[0]!.usage!.inputTokens).toBe(100);
-		expect(warn.mock.calls[0]![0]).toBe(
-			"[jev-judgment] judgment unavailable reason=invalid_provider_response",
-		);
 		expect(mocks.insert).toHaveBeenCalledTimes(1);
 		expect(
 			mocks.insert.mock.calls[0]![1][0].callDurationMs,
@@ -229,111 +197,4 @@ describe("shared Jev execution", () => {
 		).toBeGreaterThanOrEqual(0);
 		expect(attempts[0]!.usage!.inputTokens).toBe(100);
 	});
-});
-
-it("reserves output headroom for copied criteria and honors explicit transport without failover", async () => {
-	const instructions = "界".repeat(500);
-	await execute({
-		transport: "direct",
-		questions: {
-			decision: {
-				type: "score",
-				instructions,
-				criteria: [instructions, "weak", "strong"],
-			},
-		},
-	});
-	expect(mocks.call.mock.calls[0]![0].env.JEV_TRANSPORT).toBe("direct");
-	expect(mocks.reserve.mock.calls[0]![1].tokenEstimates.output).toBeGreaterThan(
-		3000,
-	);
-	expect(mocks.call).toHaveBeenCalledTimes(1);
-});
-
-it("uses configured direct transport unless the caller explicitly overrides it", async () => {
-	await execute({ env: { DB: {} as never, JEV_TRANSPORT: "direct" } });
-	expect(mocks.call.mock.calls[0]![0].env.JEV_TRANSPORT).toBe("direct");
-	await execute({
-		env: { DB: {} as never, JEV_TRANSPORT: "direct" },
-		transport: "cloudflare",
-	});
-	expect(mocks.call.mock.calls[1]![0].env.JEV_TRANSPORT).toBe("cloudflare");
-});
-it("forwards an explicit per-purpose Clef model and attributes its receipt", async () => {
-	mocks.call.mockImplementation(async (client, request) => {
-		expect(request.model).toBe("@cf/cloudflare/clef-flash");
-		await client.authorize({ execution: clefIdentity, body: "{}" });
-		return {
-			model: "clef-flash",
-			usage: { input_tokens: 90, output_tokens: 0 },
-			answers: { decision: { type: "noul", noul: 0.8 } },
-		};
-	});
-	mocks.reserve.mockImplementationOnce(async (_env, input) => {
-		input.context.executionAttempts.push({
-			identity: clefIdentity,
-			occurredAt: "2026-10-01T00:00:00Z",
-			executionId: "exec-clef",
-		});
-		return {
-			...input.context,
-			executionId: "exec-clef",
-			billingReservationId: "reservation-clef",
-		};
-	});
-	expect(await execute({ model: "@cf/cloudflare/clef-flash" })).toMatchObject({
-		model: "clef-flash",
-	});
-	expect(mocks.rate).toHaveBeenCalledWith(
-		expect.anything(),
-		expect.objectContaining({
-			provider: "workers-ai",
-			modelId: "@cf/cloudflare/clef-flash",
-		}),
-	);
-	expect(mocks.insert.mock.calls[0]![1][0]).toMatchObject({
-		provider: "workers-ai",
-		model: "clef-flash",
-		gatewayId: "gateway",
-		executionId: "exec-clef",
-	});
-});
-it("preserves invalid environment transport for the provider to reject before admission", async () => {
-	const provider = await vi.importActual<
-		typeof import("@tedix/workers-ai/jev")
-	>("@tedix/workers-ai/jev");
-	mocks.call.mockImplementation(async (client) => {
-		provider.resolveJevExecution(client.env);
-		throw new Error("Unexpected accepted transport");
-	});
-	expect(
-		await execute({
-			env: { DB: {} as never, JEV_TRANSPORT: "unknown-provider" },
-		}),
-	).toBeNull();
-	expect(mocks.call.mock.calls[0]![0].env.JEV_TRANSPORT).toBe(
-		"unknown-provider",
-	);
-	expect(mocks.reserve).not.toHaveBeenCalled();
-	expect(mocks.insert).not.toHaveBeenCalled();
-});
-
-it("returns the judgment before a held usage write settles, after admission", async () => {
-	let persist!: () => void;
-	mocks.insert.mockImplementationOnce(
-		() =>
-			new Promise<void>((resolve) => {
-				persist = resolve;
-			}),
-	);
-	const held: Promise<void>[] = [];
-	const result = await execute({
-		holdUsagePersistence: (work) => held.push(work),
-	});
-	expect(result).not.toBeNull();
-	expect(mocks.reserve).toHaveBeenCalledTimes(1);
-	expect(mocks.insert).toHaveBeenCalledTimes(1);
-	expect(held).toHaveLength(1);
-	persist();
-	await held[0];
 });

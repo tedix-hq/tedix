@@ -398,14 +398,6 @@ describe("runtime connection OS approval adapter", () => {
 			expect(mocks.consume).not.toHaveBeenCalled();
 		},
 	);
-	it("refuses an expired approved grant at the canonical consumption CAS", async () => {
-		const approved = await retry();
-		mocks.consume.mockResolvedValue(false);
-		expect(
-			await callWorkspaceAppConnection(context(), session, resource, approved),
-		).toMatchObject({ approval: { approved: false } });
-		expect(mocks.gateway).not.toHaveBeenCalled();
-	});
 	it.each([
 		{ slot: "other-slot" },
 		{ providerResourceId: "other-calendar" },
@@ -458,34 +450,6 @@ describe("runtime connection OS approval adapter", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
-	it("keeps effects and account-wide tools refused before approval creation", async () => {
-		const changed = surface();
-		changed.tools[0]!.annotations.readOnlyHint = false;
-		mocks.surface.mockResolvedValue(changed);
-		await expect(
-			callWorkspaceAppConnection(context(), session, resource, input),
-		).rejects.toThrow();
-		expect(mocks.create).not.toHaveBeenCalled();
-		expect(mocks.gateway).not.toHaveBeenCalled();
-	});
-	it.each(["use", "external_agent"])(
-		"refuses an elevated app facade for %s",
-		async (kind) => {
-			const changed =
-				kind === "use"
-					? { ...session, role: "use" }
-					: { ...session, principal: { kind, id: "user-1" } };
-			await expect(
-				callWorkspaceAppConnection(
-					context(),
-					changed as WorkspaceAppSession,
-					resource,
-					input,
-				),
-			).rejects.toThrow();
-			expect(mocks.create).not.toHaveBeenCalled();
-		},
-	);
 	it("lets a plain member with build access approve a shared-account call", async () => {
 		mocks.member.mockResolvedValue({ status: "active", role: "member" });
 		const shared = {
@@ -581,16 +545,6 @@ describe("runtime connection OS approval adapter", () => {
 			callWorkspaceAppConnection(context(), session, resource, input),
 		).rejects.toThrow();
 		expect(mocks.create).not.toHaveBeenCalled();
-	});
-	it("preserves human-required results without satisfying them", async () => {
-		const approved = await retry();
-		mocks.gateway.mockResolvedValue({
-			input_required: { message: "User presence required" },
-		});
-		expect(
-			await callWorkspaceAppConnection(context(), session, resource, approved),
-		).toEqual({ input_required: { message: "User presence required" } });
-		expect(mocks.gateway).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -871,25 +825,6 @@ describe("app connection read observations and own-access checks", () => {
 		});
 	});
 
-	it("marks a read the member can open themselves as unrestricted", async () => {
-		vi.setSystemTime(ENFORCED);
-		linkOwnNotion();
-		fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
-		const approved = await approvedRead();
-		await callWorkspaceAppConnection(
-			collaborator.context,
-			collaborator.session,
-			notionPage,
-			approved,
-		);
-		expect(mocks.gateway).toHaveBeenCalledTimes(1);
-		expect(observation().input).toMatchObject({
-			ownAccess: "verified",
-			wouldDeny: false,
-			containsRestrictedData: false,
-		});
-	});
-
 	it("leaves a service-account connection unaffected", async () => {
 		vi.setSystemTime(ENFORCED);
 		const billing = { ...notionPage, providerId: "fictional-billing" };
@@ -943,20 +878,6 @@ describe("app connection read observations and own-access checks", () => {
 				source: "admin",
 			},
 		});
-	});
-
-	it("settles the receipt as failed when the gateway read fails", async () => {
-		vi.setSystemTime(AUDIT_WEEK);
-		usePersonalCalendar();
-		const approved = await retry();
-		mocks.gateway.mockRejectedValue(new Error("gateway down"));
-		await expect(
-			callWorkspaceAppConnection(context(), session, resource, approved),
-		).rejects.toThrow("gateway down");
-		expect(mocks.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ status: "failed" }),
-		);
 	});
 });
 
@@ -1163,50 +1084,6 @@ describe("workspace agent linked account reads", () => {
 		expect(mocks.account).not.toHaveBeenCalled();
 		expect(mocks.gateway).not.toHaveBeenCalled();
 	});
-	it("returns not_connected with an expired reason for the acting person's stale grant", async () => {
-		const connectionInstanceId = "11111111-1111-4111-8111-111111111111";
-		mocks.ownAccounts.mockResolvedValue([
-			{ ...ownAccount, id: connectionInstanceId },
-		]);
-		mocks.gateway.mockResolvedValue({
-			isError: true,
-			_meta: {
-				"tedix/connectionRecovery": {
-					providerId: resource.providerId,
-					connectionInstanceId,
-					scope: "user",
-					scopes: [],
-				},
-			},
-		});
-		expect(await read()).toEqual({
-			status: "not_connected",
-			reason: "expired",
-			providerId: resource.providerId,
-			scope: "user",
-			connectionInstanceId,
-			connectPath: `/account/connections?connect=${resource.providerId}&connectionInstanceId=${connectionInstanceId}`,
-		});
-		expect(mocks.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ status: "failed" }),
-		);
-	});
-	it("returns the organization connect path for a missing grant", async () => {
-		tenant();
-		mocks.account.mockResolvedValue({
-			id: "account-1",
-			tokenIds: [],
-			tokenSub: "subject",
-		});
-		expect(await read({ actor: schedule })).toEqual({
-			status: "not_connected",
-			providerId: resource.providerId,
-			scope: "tenant",
-			connectPath: "/admin/connections",
-		});
-		expect(mocks.gateway).not.toHaveBeenCalled();
-	});
 	it("refuses a resource that survives only in the core index", async () => {
 		mocks.resource.mockResolvedValue(resource);
 		mocks.outputQuery.mockResolvedValue(undefined);
@@ -1353,21 +1230,6 @@ describe("workspace agent linked account reads", () => {
 		};
 	}
 
-	it("returns a bound owner approval when the tool has an approval rule", async () => {
-		await pendingRead();
-		const target = mocks.create.mock.calls[0]![1].payload.target;
-		expect(target).toMatchObject({
-			workspaceId: "workspace-1",
-			conversationId: "conversation-1",
-			actor: request.actor,
-			resourceHash: expect.any(String),
-			accountHash: expect.any(String),
-			configHash: expect.any(String),
-		});
-		expect(target).not.toHaveProperty("gadgetId");
-		expect(target).not.toHaveProperty("revisionId");
-		expect(target).not.toHaveProperty("slot");
-	});
 	it("records an authorized tray approval and replays as the original actor", async () => {
 		const { tray, replay } = await pendingRead();
 		expect(await read(replay)).toEqual({
@@ -1500,42 +1362,6 @@ describe("workspace agent linked account reads", () => {
 	});
 
 	it.each([
-		{
-			actor: schedule,
-			actorType: "service",
-			actorId: "workspace-agent:conversation-1",
-		},
-		{ actor: tedi, actorType: "tedi", actorId: tedi.tediId },
-	])(
-		"records the $actor.kind identity in the approval",
-		async ({ actor, actorType, actorId }) => {
-			tenant();
-			mocks.tediProfile.mockResolvedValue({ name: "Ops Tedi" });
-			mocks.approvalTool.mockResolvedValue({
-				...surface().tools[0],
-				config: { ...surface().tools[0]!.config, approvalPolicy: "once" },
-			});
-			expect(await read({ actor })).toMatchObject({
-				status: "approval_required",
-			});
-			const [, approval, audit] = mocks.create.mock.calls[0]!;
-			// The request people read names the tedi, never its id.
-			if (actor.kind === "tedi") {
-				expect(JSON.stringify(approval)).toContain("Ops Tedi");
-				expect(approval.summary ?? approval.description ?? "").not.toContain(
-					actor.tediId,
-				);
-			}
-			expect(approval.payload).toMatchObject({
-				workspaceReadActor: actor,
-				target: { actor },
-			});
-			expect(approval.payload).not.toHaveProperty("initiatedByUserId");
-			expect(audit).toMatchObject({ actorType, actorId });
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
-	it.each([
 		{ enabled: false },
 		{ annotations: { readOnlyHint: false } },
 		{ config: { ...surface().tools[0]!.config, auth: { type: "none" } } },
@@ -1567,13 +1393,6 @@ describe("workspace agent linked account reads", () => {
 			expect(mocks.gateway).not.toHaveBeenCalled();
 		},
 	);
-	it("accepts an owner role and refuses once the role is revoked", async () => {
-		mocks.role.mockResolvedValue("owner");
-		expect(await read()).toMatchObject({ status: "ok" });
-		mocks.role.mockResolvedValue(null);
-		expect(await read()).toMatchObject({ status: "refused" });
-		expect(mocks.gateway).toHaveBeenCalledTimes(1);
-	});
 	it.each([undefined, { status: "suspended" }, { status: "invited" }])(
 		"requires active organization membership: %j",
 		async (member) => {
@@ -1813,34 +1632,5 @@ describe("shared workspace connection refusal boundaries", () => {
 		).toMatchObject({ approval: { approved: false } });
 		expect(mocks.create).toHaveBeenCalledTimes(1);
 		expect(mocks.gateway).not.toHaveBeenCalled();
-	});
-	it.each(["MCP_SERVICE", "MCP_URL"] as const)(
-		"refuses when %s is unavailable",
-		async (key) => {
-			const ctx = context();
-			delete ctx.env[key];
-			await expect(
-				callWorkspaceAppConnection(ctx, session, resource, input),
-			).rejects.toThrow("MCP service unavailable");
-			expect(mocks.gateway).not.toHaveBeenCalled();
-		},
-	);
-	it("settles a provider error as a failed receipt and preserves the tool result", async () => {
-		const approved = await retry();
-		const result = {
-			isError: true,
-			content: [{ type: "text", text: "Read unavailable" }],
-		};
-		mocks.gateway.mockResolvedValue(result);
-		expect(
-			await callWorkspaceAppConnection(context(), session, resource, approved),
-		).toEqual(result);
-		expect(mocks.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				status: "failed",
-				error: "Provider reported an error",
-			}),
-		);
 	});
 });

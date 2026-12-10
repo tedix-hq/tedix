@@ -129,7 +129,7 @@ type GmailPart = {
 	body?: { data?: string };
 	parts?: GmailPart[];
 };
-export function sentStyleText(part: GmailPart): string {
+function sentStyleText(part: GmailPart): string {
 	if (part.mimeType === "text/plain" && part.body?.data) {
 		const binary = atob(part.body.data.replace(/-/g, "+").replace(/_/g, "/"));
 		return new TextDecoder()

@@ -77,7 +77,7 @@ const TELLING_KINDS = new Set([
 ]);
 
 /** Replies worth distilling, newest first, without meta prompts. */
-export function distillReplies(
+function distillReplies(
 	replies: DistillReply[],
 	limit = MAX_REPLIES,
 ): DistillReply[] {
@@ -101,7 +101,7 @@ export function distillReplies(
 		}));
 }
 
-export function distillPrompt(
+function distillPrompt(
 	input: DistillInput,
 	replies: DistillReply[] = distillReplies(input.replies ?? []),
 ): string {
@@ -193,7 +193,7 @@ export function parseCitedRules(text: string): CitedRule[] | null {
 }
 
 /** Keep a rule only when its cited replies support it as lasting. */
-export function acceptedRules(
+function acceptedRules(
 	cited: CitedRule[],
 	replies: DistillReply[],
 ): DistilledRule[] {
@@ -374,7 +374,7 @@ function sameRule(a: string, b: string): boolean {
 }
 
 /** Rules from several slices, most often found first, without repeats. */
-export function mergeRules(slices: string[][]): string[] {
+function mergeRules(slices: string[][]): string[] {
 	const merged: Array<{ rule: string; count: number; order: number }> = [];
 	slices.forEach((rules, slice) =>
 		rules.forEach((rule, index) => {

@@ -91,7 +91,7 @@ const EMPTY_MANAGED_COUNTS: GraphProjectionManagedCounts = {
  * hour. A count that does not certify leaves `lastCertifiedAt` in the earlier
  * hour; `managedCountStep` decides whether the next tick counts again.
  */
-export function managedCountsDue(
+function managedCountsDue(
 	lastCertifiedAt: string | null | undefined,
 	checkedAt: string,
 ): boolean {
@@ -99,7 +99,7 @@ export function managedCountsDue(
 }
 
 /** Inventories in a row that may fail to certify before ticks stop recounting for the hour. */
-export const GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES = 3;
+const GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES = 3;
 
 /**
  * What a drain tick does about the exact inventory once certification is
@@ -110,7 +110,7 @@ export const GRAPH_PROJECTION_MANAGED_COUNT_QUICK_RETRIES = 3;
  * stayed out of parity was otherwise counted on every two-minute tick (749
  * inventories of about 200k rows each on 16 Nov 2026).
  */
-export function managedCountStep(input: {
+function managedCountStep(input: {
 	lastCertifiedAt: string | null | undefined;
 	checkedAt: string;
 	previous: Pick<
@@ -131,10 +131,7 @@ type ReadState = Awaited<ReturnType<typeof getGraphProjectionReadState>>;
 type BacklogStats = Awaited<ReturnType<typeof getGraphProjectionBacklogStats>>;
 
 /** The stored-state conditions a projection must meet before parity can certify it. */
-export function projectionBacklogState(
-	readiness: ReadState,
-	backlog: BacklogStats,
-) {
+function projectionBacklogState(readiness: ReadState, backlog: BacklogStats) {
 	const caughtUp =
 		backlog.pendingCount === 0 && backlog.cursor >= backlog.highWaterSequence;
 	const baselineComplete =

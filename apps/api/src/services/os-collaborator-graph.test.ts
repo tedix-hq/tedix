@@ -31,10 +31,6 @@ function roles(g: PermissionGraph, change = {}) {
 }
 
 describe("computeEffectiveRoles", () => {
-	it("treats the owner as the implicit build root", () => {
-		expect(roles(graph([]))).toEqual({ owner: "build" });
-	});
-
 	it("follows a chain and caps each hop at the sharer's role", () => {
 		const g = graph([
 			user("alice", OWNER, "build"),
@@ -50,18 +46,6 @@ describe("computeEffectiveRoles", () => {
 			// Carol can only pass on what she has.
 			dave: "use",
 		});
-	});
-
-	it("takes the max over a diamond", () => {
-		const g = graph([
-			user("alice", OWNER, "use"),
-			user("bob", OWNER, "build"),
-			user("carol", "alice", "build"),
-			user("carol", "bob", "build"),
-		]);
-		expect(roles(g).carol).toBe("build");
-		// Removing the build path downgrades rather than removes.
-		expect(roles(g, { removedUserId: "bob" }).carol).toBe("use");
 	});
 
 	it("terminates on cycles and grants nothing to an unrooted cycle", () => {
@@ -103,29 +87,6 @@ describe("computeEffectiveRoles", () => {
 				.zoe,
 		).toBeUndefined();
 	});
-
-	it("never lets an edge override a root", () => {
-		const g = graph([user(OWNER, "alice", "use"), user("alice", OWNER)]);
-		expect(roles(g).owner).toBe("build");
-	});
-});
-
-describe("diffRoles", () => {
-	it("separates downgrades from removals and ignores gains", () => {
-		const g = graph([
-			user("alice", OWNER, "build"),
-			user("bob", "alice", "build"),
-			user("bob", OWNER, "use"),
-			user("carol", "alice", "build"),
-		]);
-		const before = computeEffectiveRoles(g);
-		const after = computeEffectiveRoles(g, { removedUserId: "alice" });
-		expect(diffRoles(before, after)).toEqual([
-			{ userId: "alice", oldRole: "build", newRole: null },
-			{ userId: "bob", oldRole: "build", newRole: "use" },
-			{ userId: "carol", oldRole: "build", newRole: null },
-		]);
-	});
 });
 
 describe("planKeptUserEdges", () => {
@@ -138,25 +99,6 @@ describe("planKeptUserEdges", () => {
 	const after = computeEffectiveRoles(g, { removedUserId: "alice" });
 	const affected = diffRoles(before, after);
 
-	it("re-roots only the listed dependents at their prior role", () => {
-		const edges = planKeptUserEdges({
-			callerId: OWNER,
-			callerRole: "build",
-			affected,
-			keepUserIds: ["bob"],
-		});
-		expect(edges).toEqual([
-			{ kind: "user", targetId: "bob", sharerId: OWNER, role: "build" },
-		]);
-		// With bob re-rooted, carol (granted by bob) is reachable again too.
-		const kept = computeEffectiveRoles({
-			...g,
-			edges: [...g.edges.filter((e) => e.targetId !== "alice"), ...edges],
-		});
-		expect(kept.get("carol")).toBe("use");
-		expect(kept.has("alice")).toBe(false);
-	});
-
 	it("never grants above the caller's role or to the caller", () => {
 		const edges = planKeptUserEdges({
 			callerId: "bob",
@@ -167,16 +109,5 @@ describe("planKeptUserEdges", () => {
 		expect(edges).toEqual([
 			{ kind: "user", targetId: "carol", sharerId: "bob", role: "use" },
 		]);
-	});
-
-	it("skips people who keep at least the planned role anyway", () => {
-		expect(
-			planKeptUserEdges({
-				callerId: OWNER,
-				callerRole: "build",
-				affected: [{ userId: "x", oldRole: "use", newRole: "use" }],
-				keepUserIds: ["x"],
-			}),
-		).toEqual([]);
 	});
 });

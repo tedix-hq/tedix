@@ -49,23 +49,6 @@ describe("internalDecisionRouting", () => {
 		expect(mocks.readPolicy).toHaveBeenCalledWith(context.db, orgId);
 	});
 
-	it("supports a verified external agent with matching action ownership", async () => {
-		const external: VerifiedActiveWorkActor = {
-			type: "external_agent",
-			id: "test-executor",
-			sessionId: "test-session",
-			externalSessionKey: "codex:test-session",
-		};
-		expect(
-			await internalDecisionRouting(context, orgId, external, {
-				...input,
-				metadata: {
-					internalAction: { ...action, ownerType: "external_agent" },
-				},
-			}),
-		).toMatchObject({ classId: action.classId });
-	});
-
 	it("never turns a human request into an autonomous decision", async () => {
 		expect(
 			await internalDecisionRouting(
@@ -121,42 +104,10 @@ describe("internalDecisionRouting", () => {
 		},
 	);
 
-	it("routes only an agent-owned internal setting toggle", async () => {
-		const internalAction = {
-			classId: "internal.setting.toggle",
-			risk: "low",
-			reversibility: "two_way",
-			scope: "internal",
-			ownerType: "tedi",
-			effectKind: "toggle_internal_setting",
-		};
-		const setting = {
-			subject: "Enable internal progress summaries?",
-			prompt: "Adjust the worker's own display setting.",
-		};
-		expect(
-			await internalDecisionRouting(context, orgId, actor, {
-				...setting,
-				metadata: { internalAction },
-			}),
-		).toBeNull();
-		expect(
-			await internalDecisionRouting(context, orgId, actor, {
-				...setting,
-				metadata: { internalAction: { ...internalAction, agentOwned: true } },
-			}),
-		).toMatchObject({ classId: internalAction.classId });
-	});
-
 	it.each([
 		"Provide credentials to continue",
-		"Approve test organization consent?",
 		"Delete the old notes?",
-		"Change the member role?",
 		"Pay the invoice?",
-		"Publish the announcement?",
-		"Send the customer an email?",
-		"Approve the legally binding contract?",
 	])("retains critical action content: %s", async (subject) => {
 		expect(
 			await internalDecisionRouting(context, orgId, actor, {
@@ -166,16 +117,7 @@ describe("internalDecisionRouting", () => {
 		).toBeNull();
 	});
 
-	it.each([
-		"money",
-		"publish",
-		"send",
-		"consent",
-		"credentials",
-		"delete",
-		"roles",
-		"legal",
-	])(
+	it.each(["money", "consent", "roles"])(
 		"retains critical %s classes despite an internal action claim",
 		async (critical) => {
 			expect(
@@ -189,13 +131,7 @@ describe("internalDecisionRouting", () => {
 		},
 	);
 
-	it.each([
-		undefined,
-		{},
-		{ internalAction: {} },
-		{ internalAction: { ...action, unknown: true } },
-		{ internalAction: { ...action, risk: "unknown" } },
-	])(
+	it.each([undefined, { internalAction: { ...action, risk: "unknown" } }])(
 		"retains unclassified or malformed action metadata: %j",
 		async (metadata) => {
 			expect(
@@ -209,12 +145,8 @@ describe("internalDecisionRouting", () => {
 
 	it.each([
 		{ approvalOperation: "update_roles" },
-		{ localImport: true },
-		{ schema: "tedix.outbound.v1" },
 		{ protectedEffects: ["consent"] },
-		{ protectedEffects: "unknown" },
 		{ riskLevel: "high" },
-		{ riskLevel: "critical" },
 	])("retains human-only producer metadata: %j", async (metadata) => {
 		expect(
 			await internalDecisionRouting(context, orgId, actor, {

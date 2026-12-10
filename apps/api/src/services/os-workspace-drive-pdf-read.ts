@@ -211,7 +211,7 @@ async function readBoundedPdf(
 	return bytes;
 }
 
-export function splitPdfPages(
+function splitPdfPages(
 	markdown: string,
 ): Array<{ page: number; text: string }> {
 	const matches = [...markdown.matchAll(/^### Page (\d+)\s*$/gm)];

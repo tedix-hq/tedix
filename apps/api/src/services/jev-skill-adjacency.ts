@@ -9,7 +9,7 @@ import { executeJevJudgment } from "./jev-judgment";
 const MAX_CANDIDATES = 3;
 const MAX_FIELD_CHARS = 1000;
 /** Advisory only; the lexical create-blocking gate remains authoritative. */
-export const SKILL_SEMANTIC_ADJACENCY_WARNING_FLOOR = 0.8;
+const SKILL_SEMANTIC_ADJACENCY_WARNING_FLOOR = 0.8;
 
 export interface ProposedSkillSummary {
 	title: string;
@@ -17,7 +17,7 @@ export interface ProposedSkillSummary {
 }
 
 /** One bounded fan-out request over already readable lexical near misses. */
-export function buildSkillAdjacencyRequest(
+function buildSkillAdjacencyRequest(
 	proposed: ProposedSkillSummary,
 	candidates: readonly AdjacencyCandidate[],
 ) {
@@ -52,7 +52,7 @@ export function buildSkillAdjacencyRequest(
 	return { state, questions, candidates: selected };
 }
 
-export function selectSkillAdjacencyWarning(
+function selectSkillAdjacencyWarning(
 	answers: Record<string, JevAnswer>,
 	candidates: readonly AdjacencyCandidate[],
 ): AdjacencyCandidate | null {

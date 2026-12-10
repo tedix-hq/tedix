@@ -21,7 +21,7 @@ import { JsonValueSchema } from "@tedix/api-contract/schemas/common";
  * events keep a message far under the queue's size limit while still
  * amortizing the consumer's per-message overhead.
  */
-export const MCP_TELEMETRY_QUEUE_BATCH = 20;
+const MCP_TELEMETRY_QUEUE_BATCH = 20;
 
 const McpTelemetryQueueEventSchema = z.strictObject({
 	id: z.uuid(),

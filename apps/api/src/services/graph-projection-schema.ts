@@ -18,7 +18,7 @@ export type GraphProjectionSchemaState = {
 	complete: boolean;
 };
 
-export const MANAGED_NODE_LABELS = [
+const MANAGED_NODE_LABELS = [
 	"Fact",
 	"Domain",
 	"Tedi",
@@ -36,7 +36,7 @@ export const MANAGED_NODE_LABELS = [
 	"App",
 ] as const;
 
-export const MANAGED_RELATIONSHIP_TYPES = [
+const MANAGED_RELATIONSHIP_TYPES = [
 	"CAUSED_BY",
 	"CONTRADICTS",
 	"SUPERSEDES",
@@ -90,7 +90,7 @@ export const GRAPH_PROJECTION_INDEX_STATEMENTS = [
 ] as const;
 
 let schemaProvisioning: Promise<void> | null = null;
-export const GRAPH_PROJECTION_CLEANUP_BATCH_SIZE = 500;
+const GRAPH_PROJECTION_CLEANUP_BATCH_SIZE = 500;
 const MAX_CLEANUP_BATCHES = 10_000;
 
 /**
@@ -100,7 +100,7 @@ const MAX_CLEANUP_BATCHES = 10_000;
  * to one cleanup batch. The element id is compared only inside this
  * transaction; it is never persisted or used as a cross-request cursor.
  */
-export const DUPLICATE_MANAGED_RELATIONSHIP_CLEANUP_QUERY = `
+const DUPLICATE_MANAGED_RELATIONSHIP_CLEANUP_QUERY = `
 	MATCH (source {orgId: $orgId})-[duplicate]->(target {orgId: $orgId})
 	WHERE type(duplicate) IN $managedRelationshipTypes
 	  AND EXISTS {

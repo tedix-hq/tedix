@@ -13,10 +13,10 @@ import {
 import type { DbQueryClient } from "@tedix/db/query-client";
 import { sha256Hex } from "@tedix/worker-kit/crypto";
 
-export const KERNEL_TOOL_RESULT_PREFIX = "home-tool-results/";
-export const KERNEL_TOOL_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
-export const KERNEL_TOOL_RESULT_PAGE_BYTES = 50 * 1024;
-export const KERNEL_TOOL_RESULT_AUXILIARY_DEADLINE_MS = 1_500;
+const KERNEL_TOOL_RESULT_PREFIX = "home-tool-results/";
+const KERNEL_TOOL_RESULT_TTL_MS = 24 * 60 * 60 * 1000;
+const KERNEL_TOOL_RESULT_PAGE_BYTES = 50 * 1024;
+const KERNEL_TOOL_RESULT_AUXILIARY_DEADLINE_MS = 1_500;
 const textEncoder = new TextEncoder();
 
 export interface KernelToolResultReference {

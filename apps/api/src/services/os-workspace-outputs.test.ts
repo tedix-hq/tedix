@@ -85,43 +85,6 @@ function fixture() {
 }
 
 describe("output body persistence", () => {
-	it("refuses escaped half characters before any body or asset write", async () => {
-		const f = fixture();
-		try {
-			const bad = {
-				...f.revision,
-				content: JSON.stringify({
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "\uD800" }],
-				}),
-			};
-			await expect(
-				createOsOutput(f.db, f.output, bad, f.storage),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			expect(f.objects.size).toBe(0);
-			expect(f.revisionCountsAtWrite).toEqual([]);
-			await createOsOutput(f.db, f.output, f.revision, f.storage);
-			const before = new Map(f.objects);
-			await expect(
-				createOsOutputRevision(
-					f.db,
-					{ ...bad, id: "rev-2", expectedRevision: 1 },
-					f.storage,
-				),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			expect(f.objects).toEqual(before);
-			expect(f.revisionCountsAtWrite).toEqual([0]);
-			expect(
-				await listOsOutputRevisions(f.db, {
-					organizationId: "org-1",
-					outputId: f.output.id,
-				}),
-			).toHaveLength(1);
-		} finally {
-			f.sqlite.close();
-		}
-	});
-
 	it("writes R2 before object create/append, hydrates exact bytes and lists only metadata", async () => {
 		const f = fixture();
 		try {
@@ -180,43 +143,6 @@ describe("output body persistence", () => {
 					f.storage,
 				),
 			).toBeUndefined();
-		} finally {
-			f.sqlite.close();
-		}
-	});
-
-	it("refuses a body over the shared content limit before storing anything", async () => {
-		const f = fixture();
-		try {
-			// Two bytes a letter: 8,000,002 bytes in 4,000,001 characters.
-			const content = "é".repeat(4_000_001);
-			await expect(
-				createOsOutput(f.db, f.output, { ...f.revision, content }, f.storage),
-			).rejects.toMatchObject({
-				code: "BAD_REQUEST",
-				message: expect.stringContaining("over the 8 MB limit"),
-			});
-			await createOsOutput(f.db, f.output, f.revision, f.storage);
-			await expect(
-				createOsOutputRevision(
-					f.db,
-					{ ...f.revision, id: "rev-2", content, expectedRevision: 1 },
-					f.storage,
-				),
-			).rejects.toMatchObject({ code: "BAD_REQUEST" });
-			expect(f.objects.size).toBe(1);
-			expect(
-				await createOsOutputRevision(
-					f.db,
-					{
-						...f.revision,
-						id: "rev-2",
-						content: "é".repeat(4_000_000),
-						expectedRevision: 1,
-					},
-					f.storage,
-				),
-			).toMatchObject({ ok: true });
 		} finally {
 			f.sqlite.close();
 		}

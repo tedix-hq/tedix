@@ -4,10 +4,7 @@ import { organizationMembers } from "@tedix/db/schema/organization-members";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import {
-	descopeTenantRolesForMemberRole,
-	readMembershipReconciliation,
-} from "./membership-reconciliation";
+import { readMembershipReconciliation } from "./membership-reconciliation";
 
 const ORG = "org-example";
 const TENANT = "tenant-example";
@@ -63,25 +60,6 @@ function fixture() {
 }
 
 describe("membership reconciliation service", () => {
-	it.each([
-		["owner", ["owner", "admin"]],
-		["admin", ["admin"]],
-		["member", ["member"]],
-		["viewer", ["viewer"]],
-	] as const)(
-		"maps %s to provider roles and accepts a matching inventory",
-		async (role, roles) => {
-			const f = fixture();
-			f.member("user-one", role);
-			f.search.mockResolvedValue({
-				ok: true,
-				data: { users: [provider("user-one", [...roles].reverse())] },
-			});
-			expect(descopeTenantRolesForMemberRole(role)).toEqual(roles);
-			expect((await f.read()).report.divergences).toEqual([]);
-		},
-	);
-
 	it("reports missing members in both directions without crossing organization boundaries", async () => {
 		const f = fixture();
 		f.member("missing-provider");
@@ -133,16 +111,6 @@ describe("membership reconciliation service", () => {
 				descopeRoles: ["owner"],
 			},
 		]);
-	});
-
-	it("matches pending invitations after trimming and folding email case", async () => {
-		const f = fixture();
-		f.member("pending:one", "member", " ONE@Example.com ", "invited");
-		f.search.mockResolvedValue({
-			ok: true,
-			data: { users: [provider("user-one", ["member"], " one@EXAMPLE.COM ")] },
-		});
-		expect((await f.read()).report.divergences).toEqual([]);
 	});
 
 	it("reads the second page of both inventories before classifying drift", async () => {

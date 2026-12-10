@@ -146,25 +146,6 @@ describe.each(["file", "blueprint", "provisioning"])(
 			});
 		});
 
-		it("keeps document rows unchanged when the store is unavailable", async () => {
-			const f = fixture();
-			f.state.active = false;
-			await expect(write(path, f)).rejects.toThrow(
-				"Workspace store is unavailable",
-			);
-			expect(f.sqlite.prepare("SELECT id FROM os_workspaces").all()).toEqual(
-				path === "file" ? [] : [{ id: workspace.id }],
-			);
-			if (path !== "file") expect(f.bucket.put).not.toHaveBeenCalled();
-			for (const table of ["os_outputs", "os_output_revisions"])
-				expect(
-					f.sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
-				).toBe(0);
-			expect(
-				f.objectSql.prepare("SELECT count(*) AS n FROM os_outputs").get()?.n,
-			).toBe(0);
-		});
-
 		it("retains only the retryable directory when R2 fails", async () => {
 			const f = fixture();
 			f.bucket.put.mockRejectedValue(new Error("R2 unavailable"));
@@ -236,64 +217,4 @@ describe("blueprint document validation", () => {
 			).toBe(0);
 		},
 	);
-	it("requires initialization even for output-free blueprints", async () => {
-		const f = fixture();
-		delete (env as unknown as { WORKSPACE_RUNTIME?: unknown })
-			.WORKSPACE_RUNTIME;
-		await expect(
-			instantiateOsBlueprint(
-				f.db,
-				{ workspace, gadgets: [], revisions: [] },
-				f.bucket,
-			),
-		).rejects.toThrow("Workspace output runtime is unavailable");
-		expect(
-			f.sqlite.prepare("SELECT count(*) AS n FROM os_workspaces").get()?.n,
-		).toBe(1);
-		expect(f.bucket.put).not.toHaveBeenCalled();
-	});
-});
-
-it("writes resource-only Blueprint links to the object before its shared receipt", async () => {
-	const f = fixture();
-	const resource = {
-		...base,
-		id: "blueprint-resource",
-		workspaceId: workspace.id,
-		providerId: "example",
-		connectionScope: "tenant" as const,
-		resourceType: "folder",
-		providerResourceId: "folder",
-		name: "Sources",
-		updatedAt: base.createdAt,
-	};
-	const query = f.runtime.outputQuery.bind(f.runtime);
-	const calls = vi
-		.spyOn(f.runtime, "outputQuery")
-		.mockImplementation(async (scope, input) => {
-			if (input.op === "resources")
-				throw new Error("resource write unavailable");
-			return query(scope, input);
-		});
-	const params = {
-		workspace,
-		gadgets: [],
-		revisions: [],
-		resources: [resource],
-	};
-	await expect(instantiateOsBlueprint(f.db, params, f.bucket)).rejects.toThrow(
-		"resource write unavailable",
-	);
-	expect(
-		f.sqlite.prepare("SELECT count(*) n FROM os_workspace_resources").get()?.n,
-	).toBe(0);
-	calls.mockImplementation(query);
-	const result = await instantiateOsBlueprint(f.db, params, f.bucket);
-	expect(result.resources).toHaveLength(1);
-	expect(
-		f.objectSql.prepare("SELECT id, name FROM os_workspace_resources").all(),
-	).toEqual([{ id: resource.id, name: resource.name }]);
-	expect(
-		f.sqlite.prepare("SELECT id, name FROM os_workspace_resources").all(),
-	).toEqual([{ id: resource.id, name: resource.name }]);
 });

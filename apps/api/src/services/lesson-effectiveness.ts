@@ -57,16 +57,16 @@ import {
 	measuredLessonsOf,
 } from "./lesson-delivery";
 
-export const LESSON_RETIREMENT_SURFACE = "lesson_retirement";
+const LESSON_RETIREMENT_SURFACE = "lesson_retirement";
 /** Exposure a lesson needs before it gets a verdict. */
-export const MIN_DELIVERED_SESSIONS = 20;
-export const MIN_HOLDOUT_SESSIONS = 4;
+const MIN_DELIVERED_SESSIONS = 20;
+const MIN_HOLDOUT_SESSIONS = 4;
 /** A lesson is only judged unhelpful while its subject is still corrected. */
-export const MIN_DELIVERED_CORRECTIONS = 3;
+const MIN_DELIVERED_CORRECTIONS = 3;
 const DECAY_FACTOR = 0.8;
 const MIN_CONFIDENCE = 0.1;
 /** Weeks judged unhelpful (within STRIKE_DAYS) before a lesson is archived. */
-export const ARCHIVE_STRIKES = 3;
+const ARCHIVE_STRIKES = 3;
 const STRIKE_DAYS = 56;
 const RETIREMENT_WINDOW_DAYS = 28;
 const READ_LIMIT = 3000;
@@ -109,7 +109,7 @@ interface Exposure {
 	lessons: Map<string, { id: string; firstAt: string; subjects: string[] }>;
 }
 
-export function verdictOf(
+function verdictOf(
 	delivered: LessonEffectivenessArm,
 	holdout: LessonEffectivenessArm,
 ): LessonEffectivenessVerdict {
@@ -124,7 +124,7 @@ export function verdictOf(
 }
 
 /** Pure: delivery rows and decision rows → the effectiveness report. */
-export function summarizeLessonEffectiveness(input: {
+function summarizeLessonEffectiveness(input: {
 	deliveries: LearningInteractionEventRow[];
 	decisions: LearningInteractionEventRow[];
 	/** Current lesson id per topic key, when known. */

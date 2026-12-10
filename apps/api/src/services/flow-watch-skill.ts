@@ -17,7 +17,7 @@ export const WATCH_OPEN_WINDOW_HOURS = 25;
  * verbatim in the workflow source, so it must stay self-contained: no
  * imports, outer references or nested functions a bundler could rename.
  */
-export function evaluateWatchRule(rule: unknown, value: unknown): boolean {
+function evaluateWatchRule(rule: unknown, value: unknown): boolean {
 	if (!rule || typeof rule !== "object") return false;
 	const r = rule as Record<string, unknown>;
 	if (typeof r.path !== "string") return false;

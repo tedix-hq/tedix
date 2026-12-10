@@ -91,8 +91,8 @@ import {
 } from "./lesson-distiller";
 
 /** Bumped when chunking, prompts or planning change: lessons are rebuilt once. */
-export const MAP_REDUCE_VERSION = 7;
-export const CHUNK_REPLIES = 150;
+const MAP_REDUCE_VERSION = 7;
+const CHUNK_REPLIES = 150;
 /** At most this many chunks per person per run (4,500 replies). */
 export const MAX_CHUNKS = 30;
 const MAX_OWNERS_PER_RUN = 10;
@@ -247,9 +247,7 @@ function subjectOf(value: string): Subject | null {
 }
 
 /** The person's own words in an event, or null when it teaches nothing. */
-export function usableReply(
-	event: LearningInteractionEventRow,
-): ChunkReply | null {
+function usableReply(event: LearningInteractionEventRow): ChunkReply | null {
 	if (!DECISION_SURFACES.includes(event.surface)) return null;
 	if (!DECISION_KINDS.has(event.eventKind)) return null;
 	const meta = rec(event.metadata);
@@ -275,7 +273,7 @@ export function usableReply(
 }
 
 /** One chunk of a person's replies, newest first, after `before`. */
-export async function readOwnerChunk(
+async function readOwnerChunk(
 	db: DbClient,
 	input: {
 		orgId: string;
@@ -317,7 +315,7 @@ export async function readOwnerChunk(
 	return { replies, next: cursor };
 }
 
-export function mapPrompt(replies: ChunkReply[]): string {
+function mapPrompt(replies: ChunkReply[]): string {
 	// No example rules: a model copies examples into answers they do not fit.
 	return [
 		"Below are replies a person gave to their AI coding and work agents, numbered newest first.",
@@ -352,7 +350,7 @@ function privateOrMoney(rule: string): boolean {
 }
 
 /** Candidates the cited replies of one chunk actually state. */
-export function chunkCandidates(
+function chunkCandidates(
 	response: string,
 	replies: ChunkReply[],
 ): RuleCandidate[] | null {
@@ -391,7 +389,7 @@ const MAP_FAILURE_REASON =
 	/^lesson map: (model_binding_unavailable|model_timeout|model_response_empty|model_residency_blocked|model_authorization_failed|model_unavailable|model_schema_rejected|model_provider_failed(?::\d{4})?|model_response_unparseable|model_no_answer)$/;
 
 /** Safe, bounded attribution for a failed map-chunk Workflow step. */
-export function mapChunkFailureAttribution(
+function mapChunkFailureAttribution(
 	error: unknown,
 	context: { chunk: number; replies: number },
 ) {
@@ -419,7 +417,7 @@ export function mapChunkFailureAttribution(
 }
 
 /** MAP: candidate rules of one chunk; throws on a model failure (retried). */
-export async function mapChunk(
+async function mapChunk(
 	env: DistillEnv,
 	replies: ChunkReply[],
 ): Promise<RuleCandidate[]> {
@@ -482,7 +480,7 @@ function mostCommon<T>(values: T[]): T {
 }
 
 /** One rule from several candidates: their evidence united. */
-export function unite(
+function unite(
 	rule: string,
 	subject: Subject | null,
 	sources: RuleCandidate[],
@@ -514,7 +512,7 @@ export function unite(
 }
 
 /** Word-overlap merge: the fallback when the model cannot merge. */
-export function mergeByWords(candidates: RuleCandidate[]): RuleCandidate[] {
+function mergeByWords(candidates: RuleCandidate[]): RuleCandidate[] {
 	const groups: RuleCandidate[][] = [];
 	for (const candidate of [...candidates].sort(bySupport)) {
 		const group = groups.find((g) => sameRule(g[0]!.rule, candidate.rule));
@@ -524,10 +522,7 @@ export function mergeByWords(candidates: RuleCandidate[]): RuleCandidate[] {
 	return groups.map((group) => unite(newestOf(group).rule, null, group));
 }
 
-export function reducePrompt(
-	candidates: RuleCandidate[],
-	final = false,
-): string {
+function reducePrompt(candidates: RuleCandidate[], final = false): string {
 	return [
 		"Below are candidate rules learned from different slices of one person's replies to their AI agents. Each shows its subject, how many sessions state it and the date it was last stated.",
 		"Merge candidates that state the same rule into one rule; never join different rules into one sentence, and never fold a specific rule into a broader one. When candidates contradict each other, or an older one describes a tool, process or setup that a newer one replaced, keep only the newer one.",
@@ -550,7 +545,7 @@ export function reducePrompt(
 }
 
 /** Read the model's merge; null when it is unusable. */
-export function mergedFromResponse(
+function mergedFromResponse(
 	response: string,
 	candidates: RuleCandidate[],
 	ranked = false,
@@ -634,7 +629,7 @@ export function lastingRules(
 }
 
 /** REDUCE: merge every chunk's candidates into lasting rules. */
-export async function reduceCandidates(
+async function reduceCandidates(
 	env: DistillEnv,
 	candidates: RuleCandidate[],
 	blocked: string[],
@@ -696,7 +691,7 @@ export function settle(rules: RuleCandidate[]): RuleCandidate[] {
 		.sort(bySupport);
 }
 
-export function personalLessonTopicKey(
+function personalLessonTopicKey(
 	ownerUserId: string,
 	repo: string,
 	topic: string,
@@ -744,7 +739,7 @@ function render(header: string, rules: RuleCandidate[]): string {
  * rule of each other subject, then the rest by support), then one lesson per
  * scope and subject.
  */
-export function planLessons(
+function planLessons(
 	ownerUserId: string,
 	rules: RuleCandidate[],
 ): PlannedLesson[] {
@@ -881,7 +876,7 @@ async function ownerLessons(
 }
 
 /** People to distil this run, and for each what is already settled. */
-export async function prepareOwners(
+async function prepareOwners(
 	db: DbClient,
 	orgId: string,
 	ownerUserId?: string,
@@ -963,7 +958,7 @@ export interface WriteResult {
  * other lesson the miner wrote for this person. Re-running with the same
  * plan writes nothing new.
  */
-export async function writeOwnerLessons(
+async function writeOwnerLessons(
 	db: DbClient,
 	input: {
 		orgId: string;
@@ -1298,9 +1293,7 @@ export async function distillPersonalLessons(
 }
 
 /** A lesson's rules as stored, or null when one lacks what a merge needs. */
-export function storedRules(row: {
-	metadata: unknown;
-}): RuleCandidate[] | null {
+function storedRules(row: { metadata: unknown }): RuleCandidate[] | null {
 	const feed = rec(rec(row.metadata).learningFeed);
 	if (!Array.isArray(feed.rules)) return null;
 	const evidence = evidenceOf(row);
@@ -1343,7 +1336,7 @@ export function storedRules(row: {
  * rest stay as they are), so a correction replaces the rule it contradicts,
  * however many sessions stated that rule.
  */
-export async function mergeIncrementally(
+async function mergeIncrementally(
 	env: DistillEnv,
 	existing: RuleCandidate[],
 	fresh: RuleCandidate[],

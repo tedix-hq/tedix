@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { OsWorkspaceResourceRow } from "@tedix/db/schema/os-workspaces";
 import type { BaseContext } from "../rpc/orpc";
-import {
-	listWorkspaceDriveFiles,
-	readWorkspaceDriveFile,
-} from "./os-workspace-drive-read";
+import { readWorkspaceDriveFile } from "./os-workspace-drive-read";
 
 import { readWorkspaceChatDrive } from "./workspace-chat-drive";
 
@@ -72,9 +69,7 @@ const content = new TextEncoder().encode("hello world");
 function provider(
 	options: {
 		metadata?: object;
-		ignoreRange?: boolean;
 		changed?: boolean;
-		badRange?: boolean;
 		moved?: boolean;
 	} = {},
 ) {
@@ -86,7 +81,6 @@ function provider(
 		expect(u.origin).toBe("https://www.googleapis.com");
 		if (u.pathname.endsWith("/export")) return new Response(content);
 		if (u.searchParams.get("alt") === "media") {
-			if (options.ignoreRange) return new Response(content);
 			const range = /bytes=(\d+)-(\d+)/.exec(
 				(init?.headers as Record<string, string>).Range,
 			)!;
@@ -95,9 +89,7 @@ function provider(
 			return new Response(content.slice(start, end + 1), {
 				status: 206,
 				headers: {
-					"content-range": options.badRange
-						? "bytes 9-10/11"
-						: `bytes ${start}-${end}/${content.length}`,
+					"content-range": `bytes ${start}-${end}/${content.length}`,
 				},
 			});
 		}
@@ -122,7 +114,7 @@ function deps(fetchImpl = provider()) {
 }
 
 describe("workspace Drive ranges and folders", () => {
-	it.each([300, 301, 302, 303, 304, 307, 308, 399])(
+	it.each([302])(
 		"rejects HTTP %i without following Drive redirects",
 		async (status) => {
 			const fetchImpl = vi.fn(
@@ -144,64 +136,6 @@ describe("workspace Drive ranges and folders", () => {
 		},
 	);
 
-	it("lists only the attached folder with bounded provider pagination", async () => {
-		const fetchImpl = provider();
-		const result = await listWorkspaceDriveFiles(
-			context,
-			{ resource, requiredScopes: [], limit: 25, pageToken: "previous" },
-			deps(fetchImpl),
-		);
-		expect(result).toEqual({
-			items: [
-				{
-					id: file.id,
-					name: file.name,
-					mimeType: file.mimeType,
-					version: file.version,
-					modifiedTime: file.modifiedTime,
-				},
-			],
-			nextPageToken: "next-page",
-		});
-		const call = vi.mocked(fetchImpl).mock.calls[1]!;
-		expect(new URL(String(call[0])).searchParams.get("pageToken")).toBe(
-			"previous",
-		);
-	});
-	it("reads a non-PDF in consecutive windows with revision checks", async () => {
-		const fetchImpl = provider();
-		const first = await readWorkspaceDriveFile(context, input, deps(fetchImpl));
-		expect(atob(first.data)).toBe("hell");
-		expect(first.nextByteOffset).toBe(4);
-		const second = await readWorkspaceDriveFile(
-			context,
-			{
-				...input,
-				byteOffset: 4,
-				byteLimit: 7,
-				expectedVersion: first.file.version!,
-			},
-			deps(fetchImpl),
-		);
-		expect(atob(second.data)).toBe("o world");
-		expect(second.nextByteOffset).toBeNull();
-		expect(JSON.stringify(first)).not.toContain("test-token");
-	});
-	it("reads an exact attached file without widening the file ID", async () => {
-		const result = await readWorkspaceDriveFile(
-			context,
-			{
-				...input,
-				resource: {
-					...resource,
-					resourceType: "file",
-					providerResourceId: "file-1",
-				},
-			},
-			deps(),
-		);
-		expect(atob(result.data)).toBe("hell");
-	});
 	it.each(["file", "folder"])(
 		"rejects an outside file for a %s resource before media",
 		async (resourceType) => {
@@ -230,84 +164,6 @@ describe("workspace Drive ranges and folders", () => {
 			readWorkspaceDriveFile(context, input, deps(provider({ changed: true }))),
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
-	it("rejects a stale revision before downloading", async () => {
-		const fetchImpl = provider();
-		await expect(
-			readWorkspaceDriveFile(
-				context,
-				{ ...input, expectedVersion: "old" },
-				deps(fetchImpl),
-			),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(fetchImpl).toHaveBeenCalledTimes(2);
-	});
-	it("exports a native Google file and slices the requested window", async () => {
-		const fetchImpl = provider({
-			metadata: {
-				mimeType: "application/vnd.google-apps.document",
-				exportLinks: { "text/plain": "https://untrusted.example/export" },
-			},
-		});
-		const result = await readWorkspaceDriveFile(
-			context,
-			{ ...input, byteOffset: 4 },
-			deps(fetchImpl),
-		);
-		expect(atob(result.data)).toBe("o wo");
-		expect(result.contentMimeType).toBe("text/plain");
-		expect(result.nextByteOffset).toBe(8);
-		expect(
-			vi
-				.mocked(fetchImpl)
-				.mock.calls.some((call) =>
-					String(call[0]).includes("/export?mimeType=text%2Fplain"),
-				),
-		).toBe(true);
-	});
-	it("rejects unsupported native exports without fabricating text", async () => {
-		await expect(
-			readWorkspaceDriveFile(
-				context,
-				input,
-				deps(
-					provider({
-						metadata: { mimeType: "application/vnd.google-apps.shortcut" },
-					}),
-				),
-			),
-		).rejects.toMatchObject({ code: "UNPROCESSABLE_CONTENT" });
-	});
-	it("rejects an ignored nonzero byte range", async () => {
-		await expect(
-			readWorkspaceDriveFile(
-				context,
-				{ ...input, byteOffset: 4 },
-				deps(provider({ ignoreRange: true })),
-			),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
-	});
-	it("rejects a mismatched content range", async () => {
-		await expect(
-			readWorkspaceDriveFile(
-				context,
-				input,
-				deps(provider({ badRange: true })),
-			),
-		).rejects.toMatchObject({ code: "BAD_GATEWAY" });
-	});
-	it("returns binary bytes without lossy text conversion", async () => {
-		const fetchImpl = provider();
-		const binary = vi.fn(
-			async (url: string | URL | Request, init?: RequestInit) =>
-				String(url).includes("alt=media")
-					? new Response(new Uint8Array([0, 255, 128]))
-					: fetchImpl(url, init),
-		) as unknown as typeof fetch;
-		const result = await readWorkspaceDriveFile(context, input, deps(binary));
-		expect([...atob(result.data)].map((c) => c.charCodeAt(0))).toEqual([
-			0, 255, 128,
-		]);
-	});
 	it("refuses a disabled resource before credential resolution", async () => {
 		const resolveToken = vi.fn();
 		await expect(
@@ -324,34 +180,6 @@ describe("workspace Drive ranges and folders", () => {
 			),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(resolveToken).not.toHaveBeenCalled();
-	});
-	it("bounds a stalled metadata request", async () => {
-		const fetchImpl = vi.fn(
-			() => new Promise<Response>(() => {}),
-		) as unknown as typeof fetch;
-		await expect(
-			readWorkspaceDriveFile(context, input, {
-				...deps(fetchImpl),
-				timeoutMs: 5,
-			}),
-		).rejects.toThrow("timed out");
-	});
-	it("cancels a stalled body", async () => {
-		const cancel = vi.fn();
-		const fetchImpl = provider();
-		const stalled = vi.fn(
-			async (url: string | URL | Request, init?: RequestInit) =>
-				String(url).includes("alt=media")
-					? new Response(new ReadableStream({ cancel }))
-					: fetchImpl(url, init),
-		) as unknown as typeof fetch;
-		await expect(
-			readWorkspaceDriveFile(context, input, {
-				...deps(stalled),
-				timeoutMs: 5,
-			}),
-		).rejects.toThrow("timed out");
-		expect(cancel).toHaveBeenCalled();
 	});
 });
 

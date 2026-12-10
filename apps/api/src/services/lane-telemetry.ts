@@ -216,7 +216,7 @@ const KNOWN_HARNESS_MODEL_PREFIXES = [
 	"amazon-bedrock/",
 ] as const;
 
-export function stripRunnerModelPrefix(model: string): string {
+function stripRunnerModelPrefix(model: string): string {
 	let current = model.trim();
 	for (let pass = 0; pass < 2; pass++) {
 		const matched = KNOWN_HARNESS_MODEL_PREFIXES.find((prefix) =>

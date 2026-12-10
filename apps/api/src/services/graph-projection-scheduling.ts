@@ -8,7 +8,7 @@
  */
 export const BACKLOG_DISPATCH_SLOTS = 5;
 export const RECERTIFICATION_DISPATCH_SLOTS = 2;
-export const GRAPH_PROJECTION_DRAIN_BATCHES_PER_RUN = 5;
+const GRAPH_PROJECTION_DRAIN_BATCHES_PER_RUN = 5;
 /**
  * An organization whose last drain failed waits this long before the tick
  * dispatches it again. Each failing event also backs off on its own
