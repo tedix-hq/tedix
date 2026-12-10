@@ -18,7 +18,8 @@ import { errorMessage } from "@/lib/orpc-error";
 import { osQueryKeys } from "@/lib/os-query-options";
 
 type ManagedChannel = "telegram";
-type DmPolicy = "allowlist" | "disabled" | "open" | "pairing";
+const dmPolicySchema = z.enum(["allowlist", "disabled", "open"]);
+type DmPolicy = z.output<typeof dmPolicySchema>;
 type GroupPolicy = "allowlist" | "disabled" | "open";
 type CommonChannelPolicy = {
 	dmPolicy: DmPolicy;
@@ -34,20 +35,13 @@ const DEFAULT_CHANNEL_POLICY: CommonChannelPolicy = {
 
 /**
  * Plain-language labels for what the runtime actually does with each policy
- * (`apps/tedi-runtime/src/telegram-turn-policy.ts`). The stored enum values
- * are unchanged; `pairing` is kept because it may already be stored, but the
- * runtime has no pairing-approval flow and treats it exactly as `allowlist`.
+ * (`apps/tedi-runtime/src/telegram-turn-policy.ts`).
  */
 const DM_POLICY_OPTIONS: ReadonlyArray<{
 	value: DmPolicy;
 	label: string;
 	help: string;
 }> = [
-	{
-		value: "pairing",
-		label: "Allowlist (pairing not yet available)",
-		help: "Behaves exactly like Allowlist until a pairing approval flow exists.",
-	},
 	{
 		value: "allowlist",
 		label: "Allowlist",
@@ -119,7 +113,7 @@ export function recordValue(value: unknown): Record<string, unknown> {
 const channelPolicySchema = z.object({
 	enabled: z.boolean(),
 	botToken: z.string(),
-	dmPolicy: z.enum(["allowlist", "disabled", "open", "pairing"]),
+	dmPolicy: dmPolicySchema,
 	allowFrom: z.string(),
 	groupPolicy: z.enum(["allowlist", "disabled", "open"]),
 	groupAllowFrom: z.string(),
@@ -137,11 +131,10 @@ function liveChannelValues(channelsValue: unknown): LiveChannelsValues {
 	return Object.fromEntries(
 		(["telegram"] as const).map((channel) => {
 			const existing = recordValue(channels[channel]);
-			const dmPolicy = ["allowlist", "disabled", "open", "pairing"].includes(
-				String(existing.dmPolicy),
-			)
-				? (existing.dmPolicy as DmPolicy)
-				: DEFAULT_CHANNEL_POLICY.dmPolicy;
+			// The runtime treats saved pairing policies as allowlist.
+			const dmPolicy =
+				dmPolicySchema.safeParse(existing.dmPolicy).data ??
+				DEFAULT_CHANNEL_POLICY.dmPolicy;
 			const groupPolicy = ["allowlist", "disabled", "open"].includes(
 				String(existing.groupPolicy),
 			)
@@ -182,10 +175,6 @@ export function LiveChannelsForm({
 	onSave: (value: LiveChannelsValues) => Promise<boolean>;
 	onTest: (channel: ManagedChannel, token: string) => void;
 }) {
-	const dmPolicyOptions = DM_POLICY_OPTIONS.filter(
-		(option) =>
-			option.value !== "pairing" || values.telegram.dmPolicy === "pairing",
-	);
 	const form = useZodForm({
 		schema: liveChannelsSchema,
 		defaultValues: values,
@@ -281,9 +270,9 @@ export function LiveChannelsForm({
 											field={field}
 											{...meta}
 											disabled={!canManage}
-											items={dmPolicyOptions}
+											items={DM_POLICY_OPTIONS}
 										>
-											{dmPolicyOptions.map((option) => (
+											{DM_POLICY_OPTIONS.map((option) => (
 												<SelectItem key={option.value} value={option.value}>
 													{option.label}
 												</SelectItem>
