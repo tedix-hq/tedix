@@ -178,7 +178,7 @@ export const MACHINE_COMMAND_TOOLS_NOTE =
  * target; the API still checks who may install the trigger.
  */
 export function eventTriggerReplyNote(conversationId: string): string {
-	return `To report back when something finishes later, such as a run on a machine, do not sleep or poll. Create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event, end your turn, and answer when it wakes you.`;
+	return `To report back when something finishes later, such as a run on a machine, do not sleep or poll. Create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event. A run that finished before the trigger existed never wakes you, so then read the run once: if it already finished, answer now; otherwise end your turn and answer when it wakes you.`;
 }
 
 /** Tool selection guidance only; the credential gateway supplies all authority. */

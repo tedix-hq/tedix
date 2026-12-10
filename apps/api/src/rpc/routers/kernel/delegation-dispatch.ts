@@ -803,7 +803,7 @@ export function buildDelegationWorkOrder(input: {
 	if (ownMachine)
 		guidanceSeeds.push(
 			"This is the person's own computer connected to Tedix: find it with list_machines and use run_machine_command there. open_computer is a cloud computer and cannot reach it.",
-			"For work over a minute, start it in the background and create a one-time event trigger (create_tedi_event_trigger) to be woken when it ends, rather than waiting in this turn.",
+			"For work over a minute, run it in the background with a one-time trigger (create_tedi_event_trigger) for its end. An earlier end never wakes it, so then read it once and report now if done.",
 		);
 	const codingTask =
 		input.requiredProofKind === "code" ||
