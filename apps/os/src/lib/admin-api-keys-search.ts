@@ -12,6 +12,13 @@ import * as z from "zod/mini";
 export const adminApiKeysSearchSchema = z.object({
 	/** 1-based key-list page. */
 	page: z.catch(z.int().check(z.minimum(1)), 1),
+	/** Status filter; absent means every key. */
+	status: z.catch(
+		z.optional(z.enum(["active", "revoked", "expired"])),
+		undefined,
+	),
+	/** Environment filter; absent means every key. */
+	environment: z.catch(z.optional(z.enum(["test", "live"])), undefined),
 });
 
 export type AdminApiKeysSearch = z.infer<typeof adminApiKeysSearchSchema>;
@@ -22,7 +29,7 @@ export type AdminApiKeysSearch = z.infer<typeof adminApiKeysSearchSchema>;
  * fully-defaulted output type.
  */
 export function validateAdminApiKeysSearch(
-	search: { page?: number } & SearchSchemaInput,
+	search: Partial<AdminApiKeysSearch> & SearchSchemaInput,
 ): AdminApiKeysSearch {
 	return adminApiKeysSearchSchema.parse(search);
 }

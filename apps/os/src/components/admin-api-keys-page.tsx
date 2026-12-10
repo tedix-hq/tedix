@@ -91,7 +91,13 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "@/components/kumo/popover";
-import { Select, SelectItem } from "@/components/kumo/select";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { Separator } from "@/components/kumo/separator";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { errorMessage } from "@/lib/orpc-error";
@@ -434,13 +440,38 @@ function ApiKeysPanelPending() {
 // Page
 // ---------------------------------------------------------------------------
 
+const STATUS_FILTER_ITEMS = [
+	{ value: "", label: "All statuses" },
+	{ value: "active", label: "Active" },
+	{ value: "revoked", label: "Revoked" },
+	{ value: "expired", label: "Expired" },
+];
+const ENVIRONMENT_FILTER_ITEMS = [
+	{ value: "", label: "All environments" },
+	{ value: "test", label: "Test" },
+	{ value: "live", label: "Live" },
+];
+
+export type ApiKeyFilter = {
+	status?: "active" | "revoked" | "expired";
+	environment?: "test" | "live";
+};
+
 export function AdminApiKeysPage({
 	page,
+	status,
+	environment,
 	onPageChange,
+	onFilterChange,
 }: {
 	/** 1-based page from the route's validated search — never component state. */
 	page: number;
+	/** Filters from the route's validated search; absent means every key. */
+	status?: ApiKeyFilter["status"];
+	environment?: ApiKeyFilter["environment"];
 	onPageChange: (page: number) => void;
+	/** Sets the changed filter and resets to page 1 (the route owns both). */
+	onFilterChange: (filter: ApiKeyFilter) => void;
 }) {
 	const context = useOsOperationalContext();
 
@@ -468,6 +499,9 @@ export function AdminApiKeysPage({
 					}
 					organizationId={context.data.organization.id}
 					page={page}
+					status={status}
+					environment={environment}
+					onFilterChange={onFilterChange}
 				/>
 			)}
 		</PageShell>
@@ -478,15 +512,22 @@ function AdminApiKeysBody({
 	descopeTenantId,
 	organizationId,
 	page,
+	status,
+	environment,
 	onPageChange,
+	onFilterChange,
 }: {
 	descopeTenantId?: string;
 	organizationId: string;
 	page: number;
+	status?: ApiKeyFilter["status"];
+	environment?: ApiKeyFilter["environment"];
 	onPageChange: (page: number) => void;
+	onFilterChange: (filter: ApiKeyFilter) => void;
 }) {
 	const queryClient = useQueryClient();
 	const offset = (page - 1) * API_KEYS_PAGE_SIZE;
+	const filtered = status !== undefined || environment !== undefined;
 	const createResume = useStepUpResume<CreateKeyDraft>({
 		key: CREATE_API_KEY_STEP_UP_INTENT,
 		parse: parseCreateKeyDraft,
@@ -511,6 +552,8 @@ function AdminApiKeysBody({
 			organizationId,
 			limit: API_KEYS_PAGE_SIZE,
 			offset,
+			status,
+			environment,
 		}),
 		staleTime: 30_000,
 	});
@@ -759,6 +802,52 @@ function AdminApiKeysBody({
 							</Button>
 						</SectionActions>
 					</SectionHeader>
+					<div className="flex flex-wrap gap-3">
+						<Select
+							items={STATUS_FILTER_ITEMS}
+							value={status ?? ""}
+							onValueChange={(value) =>
+								onFilterChange({
+									status: (value || undefined) as ApiKeyFilter["status"],
+								})
+							}
+						>
+							<SelectTrigger aria-label="Filter by status" className="min-w-36">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{STATUS_FILTER_ITEMS.map((item) => (
+									<SelectItem key={item.value} value={item.value}>
+										{item.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Select
+							items={ENVIRONMENT_FILTER_ITEMS}
+							value={environment ?? ""}
+							onValueChange={(value) =>
+								onFilterChange({
+									environment: (value ||
+										undefined) as ApiKeyFilter["environment"],
+								})
+							}
+						>
+							<SelectTrigger
+								aria-label="Filter by environment"
+								className="min-w-36"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{ENVIRONMENT_FILTER_ITEMS.map((item) => (
+									<SelectItem key={item.value} value={item.value}>
+										{item.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</div>
 					<Surface tier="panel" className="overflow-hidden">
 						{keys.length > 0 ? (
 							<Collection
@@ -790,8 +879,12 @@ function AdminApiKeysBody({
 							rowKey="id"
 							scrollLabel="API keys"
 							tableClassName="w-full [&_[data-slot=table-head]]:px-2 [&_[data-slot=table-cell]]:px-2 [&_[data-slot=table-head]:first-child]:pl-4 [&_[data-slot=table-cell]:first-child]:pl-4 [&_[data-slot=table-head]:last-child]:pr-3 [&_[data-slot=table-cell]:last-child]:pr-3"
-							emptyTitle="No API keys"
-							emptyMessage="Create your first API key to get started."
+							emptyTitle={filtered ? "No matching API keys" : "No API keys"}
+							emptyMessage={
+								filtered
+									? "No keys match these filters. Change or clear a filter to see more."
+									: "Create your first API key to get started."
+							}
 							emptyIcon={<Key className="size-8 text-kumo-subtle" />}
 						/>
 						{total > 0 ? (

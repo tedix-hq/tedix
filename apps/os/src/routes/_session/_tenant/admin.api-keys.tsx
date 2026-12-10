@@ -6,7 +6,11 @@ import { ListPending } from "@/routes/-pending";
 
 export const Route = createFileRoute("/_session/_tenant/admin/api-keys")({
 	validateSearch: validateAdminApiKeysSearch,
-	loaderDeps: ({ search }) => ({ page: search.page }),
+	loaderDeps: ({ search }) => ({
+		page: search.page,
+		status: search.status,
+		environment: search.environment,
+	}),
 	loader: ({ context, deps }) =>
 		prefetchAdminApiKeysRoute(context.queryClient, deps),
 	component: AdminApiKeysRoute,
@@ -14,12 +18,21 @@ export const Route = createFileRoute("/_session/_tenant/admin/api-keys")({
 });
 
 function AdminApiKeysRoute() {
-	const { page } = Route.useSearch();
+	const { page, status, environment } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	return (
 		<AdminApiKeysPage
 			page={page}
-			onPageChange={(nextPage) => void navigate({ search: { page: nextPage } })}
+			status={status}
+			environment={environment}
+			onPageChange={(nextPage) =>
+				void navigate({
+					search: (prev) => ({ ...prev, page: nextPage }),
+				})
+			}
+			onFilterChange={(filter) =>
+				void navigate({ search: (prev) => ({ ...prev, ...filter, page: 1 }) })
+			}
 		/>
 	);
 }

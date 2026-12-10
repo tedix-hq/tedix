@@ -120,7 +120,15 @@ afterEach(() => {
 	document.body.replaceChildren();
 });
 
-async function mount({ pendingContext = false } = {}) {
+async function mount({
+	pendingContext = false,
+	filter = {},
+	onFilterChange = () => {},
+}: {
+	pendingContext?: boolean;
+	filter?: { status?: "revoked"; environment?: "test" };
+	onFilterChange?: (filter: object) => void;
+} = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: {
@@ -141,11 +149,12 @@ async function mount({ pendingContext = false } = {}) {
 			organizationId: ORG,
 			limit: q.API_KEYS_PAGE_SIZE,
 			offset: 0,
+			...filter,
 		}).queryKey,
 		{
-			data: [KEY],
+			data: filter.status || filter.environment ? [] : [KEY],
 			pagination: {
-				total: 1,
+				total: filter.status || filter.environment ? 0 : 1,
 				limit: q.API_KEYS_PAGE_SIZE,
 				offset: 0,
 			},
@@ -158,7 +167,12 @@ async function mount({ pendingContext = false } = {}) {
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<AdminApiKeysPage page={1} onPageChange={() => {}} />
+				<AdminApiKeysPage
+					page={1}
+					{...filter}
+					onPageChange={() => {}}
+					onFilterChange={onFilterChange}
+				/>
 			</QueryClientProvider>,
 		),
 	);
@@ -196,6 +210,21 @@ async function openMenu(page: Awaited<ReturnType<typeof mount>>, item: string) {
 }
 
 describe("API key operational ledger", () => {
+	it("reads the filtered list and shows a filtered empty state", async () => {
+		const onFilterChange = vi.fn();
+		const page = await mount({
+			filter: { status: "revoked", environment: "test" },
+			onFilterChange,
+		});
+		// Only the cache entry keyed with the same filter input is populated, so
+		// reaching the empty state proves page and loader share one query key.
+		expect(document.body.textContent).toContain("No matching API keys");
+		expect(
+			document.body.querySelector('[aria-label="Filter by status"]'),
+		).not.toBeNull();
+		expect(page.host.textContent).toContain("Revoked");
+	});
+
 	it("uses the wide operational-table lane and a pending surface inside the section", async () => {
 		const pending = await mount({ pendingContext: true });
 		expect(pending.host.querySelector('[data-slot="page"]')?.className).toBe(

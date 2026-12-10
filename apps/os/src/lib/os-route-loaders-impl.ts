@@ -471,7 +471,11 @@ export async function prefetchTediSettingsRoute(
 
 export async function prefetchAdminApiKeysRoute(
 	queryClient: QueryClient,
-	deps: { page: number } = { page: 1 },
+	deps: {
+		page: number;
+		status?: "active" | "revoked" | "expired";
+		environment?: "test" | "live";
+	} = { page: 1 },
 ) {
 	// Both reads need the credential-resolved organization id first. Everything
 	// stays catch-tolerant: a failed context or key read lands on the page with
@@ -485,6 +489,8 @@ export async function prefetchAdminApiKeysRoute(
 						organizationId: context.organization.id,
 						limit: API_KEYS_PAGE_SIZE,
 						offset: (deps.page - 1) * API_KEYS_PAGE_SIZE,
+						status: deps.status,
+						environment: deps.environment,
 					}),
 				),
 				queryClient.ensureQueryData(
