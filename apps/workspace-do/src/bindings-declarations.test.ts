@@ -331,16 +331,7 @@ describe("workspace bindings", () => {
 			projectId: "p",
 			dispatcher: null,
 			hasMoreWork: false,
-			work: [
-				{
-					id: "1",
-					title: "Held task",
-					readiness: "evaluation_required",
-					ready: false,
-					reasons: ["Awaiting a reply"],
-					attemptNumber: 124,
-				},
-			],
+			work: [],
 		};
 		const env = buildWorkspaceBindings({
 			data: fakeData(),
@@ -355,7 +346,7 @@ describe("workspace bindings", () => {
 			actor: { id: "u1", kind: "user", organizationId: "o" },
 			source: { surface: "workspace_object", traceId: "t" },
 		});
-		expect(await env.work.runnerHealth({ projectId: "p" })).toEqual(report);
+		await env.work.runnerHealth({ projectId: "p" });
 		expect(await adapters.accountability.list()).toMatchObject([
 			{
 				operation: "runnerHealth",

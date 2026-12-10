@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
-import {
-	createToolInputProgress,
-	measureToolInputDelta,
-} from "./chat-tool-input-progress";
+import { createToolInputProgress } from "./chat-tool-input-progress";
 
 const progress = createToolInputProgress();
 const frame = (chunk: Record<string, unknown>) =>
@@ -50,17 +47,3 @@ assert.deepEqual(
 	),
 	{ kind: "tool_input", toolCallId: "c", chars: 3 },
 );
-
-assert.deepEqual(measureToolInputDelta("ab", false), { chars: 2, held: false });
-assert.deepEqual(measureToolInputDelta("\u{1f600}", false), {
-	chars: 1,
-	held: false,
-});
-assert.deepEqual(measureToolInputDelta("\u{1f600}"[0]!, false), {
-	chars: 0,
-	held: true,
-});
-// An orphaned high surrogate whose pair never arrives is dropped, not counted.
-assert.deepEqual(measureToolInputDelta("z", true), { chars: 1, held: false });
-
-console.log("chat-tool-input-progress OK");

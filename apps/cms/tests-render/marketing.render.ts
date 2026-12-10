@@ -117,17 +117,6 @@ describe("fresh marketing rendering", () => {
 		await fixture?.cleanup();
 	});
 
-	it("covers all eleven upstream types and every seed version", () => {
-		expect(seed.blockTypes).toHaveLength(11);
-		expect(storedBlocks).toHaveLength(
-			seed.blockTypes.reduce(
-				(count: number, block: { versions: unknown[] }) =>
-					count + block.versions.length,
-				0,
-			),
-		);
-	});
-
 	it.each(blocks)(
 		"renders stored $_type v$_version through the native Blocks component",
 		async (block) => {

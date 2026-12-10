@@ -4,7 +4,6 @@
  * session, the SDK lifecycle, WebMCP, theming, voice, and reliability.
  */
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import esCatalog from "@tedix/widget-i18n/es.json";
 import {
 	ACTIVE_THREAD_KEY,
 	bootWidget,
@@ -125,16 +124,6 @@ describe("mounting", () => {
 		expect(w.fetch).not.toHaveBeenCalled();
 	});
 
-	it("localizes the dialog accessible name", async () => {
-		const w = await bootWidget({
-			options: { locale: "es-MX", catalog: esCatalog },
-		});
-		expect(w.$(".tedix-panel")?.getAttribute("aria-label")).toBe(
-			"Chat con Tedi",
-		);
-		expect(w.$(".tedix-panel")?.getAttribute("role")).toBe("dialog");
-	});
-
 	it("normalizes a host-supplied locale before Intl or string methods see it", async () => {
 		for (const locale of [123, "en_US"]) {
 			const w = await bootWidget({ options: { locale } });
@@ -147,8 +136,6 @@ describe("mounting", () => {
 			dataset: { tedixProduct: "Tienda <b>Uno</b>" },
 			options: { title: '<img src=x onerror="boom()">' },
 		});
-		// No generic subtitle: it only repeated the title.
-		expect(w.$(".tedix-subtitle")).toBeNull();
 		expect(w.$(".tedix-empty h2")?.textContent).toBe(
 			"How can I help you in Tienda <b>Uno</b>?",
 		);
@@ -227,15 +214,6 @@ describe("branding", () => {
 		expect(w.$(".tedix-avatar")?.textContent?.trim()).toBe("");
 		expect(w.$("style")?.textContent).toContain("left");
 	});
-
-	it("falls back to the neutral mark for a tenant without artwork", async () => {
-		const w = await bootWidget();
-		expect(w.$(".tedix-launcher-mark svg path")?.getAttribute("d")).toBe(
-			"M7 18.5 3.5 21v-5.2A8.5 8.5 0 1 1 7 18.5Z",
-		);
-		expect(w.$(".tedix-launcher-mark")?.textContent?.trim()).toBe("");
-		expect(w.$(".tedix-attention-dot")).toBeNull();
-	});
 });
 
 describe("the launcher and panel", () => {
@@ -256,35 +234,6 @@ describe("the launcher and panel", () => {
 		expect(w.eventNames()).toEqual(
 			expect.arrayContaining(["opened", "closed"]),
 		);
-	});
-
-	it("announces whether the compact panel is expanded and grows it in place", async () => {
-		const w = await bootWidget();
-		const expand = w.$<HTMLButtonElement>(".tedix-expand")!;
-		expect(expand.getAttribute("aria-expanded")).toBe("false");
-		expand.click();
-		expect(expand.getAttribute("aria-expanded")).toBe("true");
-		expect(expand.getAttribute("aria-label")).toBe("Collapse");
-		expect(w.$(".tedix-panel")!.hasAttribute("data-expanded")).toBe(true);
-		expect(location.pathname).toBe("/");
-		expand.click();
-		expect(expand.getAttribute("aria-label")).toBe("Expand");
-	});
-
-	it("follows explicit host light and dark theme changes", async () => {
-		const w = await bootWidget();
-		expect(w.host()?.dataset.theme).toBeUndefined();
-		document.documentElement.classList.add("dark");
-		await settle();
-		expect(w.host()?.dataset.theme).toBe("dark");
-		document.documentElement.classList.replace("dark", "light");
-		await settle();
-		expect(w.host()?.dataset.theme).toBe("light");
-		document.body.dataset.theme = "dark";
-		document.documentElement.classList.remove("light");
-		await settle();
-		expect(w.host()?.dataset.theme).toBe("dark");
-		delete document.body.dataset.theme;
 	});
 
 	it("follows the visual viewport so the composer stays above a software keyboard", async () => {

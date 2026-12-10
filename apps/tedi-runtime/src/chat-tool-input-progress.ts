@@ -35,7 +35,7 @@ function isLowSurrogate(unit: number): boolean {
 }
 
 /** Whole code points in `text`, continuing a surrogate held across the boundary. */
-export function measureToolInputDelta(
+function measureToolInputDelta(
 	text: string,
 	held: boolean,
 ): { chars: number; held: boolean } {
