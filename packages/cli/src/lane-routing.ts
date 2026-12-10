@@ -1878,8 +1878,9 @@ export function routeLocalWork(
 		// A pin to a model this route does not name runs on the pinned model.
 		if (
 			pinned &&
-			route.model &&
-			agentTraits(route.executor).hostedMultiProvider &&
+			(agentTraits(route.executor).hostedMultiProvider
+				? Boolean(route.model)
+				: agentTraits(route.executor).providerPrefixedModel) &&
 			!routeMatchesModel(route, pinned)
 		)
 			route = { ...route, model: pinned };

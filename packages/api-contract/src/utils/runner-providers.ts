@@ -93,6 +93,11 @@ export function routeProvider(
 	route: { tool: string; model: string | null },
 ): { id: string; provider: RunnerProvider; slug: string | null } | null {
 	if (!isT3Executor(route.tool)) {
+		// A coding route on an own key names the key: key/aws-bedrock/<model>.
+		const key = /^(key\/[a-z0-9-]+)\/(.+)$/.exec(route.model ?? "");
+		const keyProvider = key && providers[key[1]!];
+		if (key && keyProvider)
+			return { id: key[1]!, provider: keyProvider, slug: key[2]! };
 		const found = providerFor(providers, route.tool);
 		return found && { ...found, slug: route.model };
 	}
@@ -434,6 +439,58 @@ export function providerKeyFor(
 			provider.apiKey?.vendor === vendor,
 	);
 	return entry ? { id: entry[0], provider: entry[1] } : null;
+}
+
+/** Vendors whose own key a coding agent on a runner can use. */
+const CODING_KEY_VENDORS: ReadonlySet<ApiKeyVendor> = new Set(["aws-bedrock"]);
+
+/**
+ * The own-key provider a coding route runs on, from a route model written as
+ * `<provider id>/<model>`: `key/aws-bedrock/us.amazon.nova-micro-v1:0`. The
+ * provider must be an enabled key that lists the model and is not hidden.
+ * Null for any other route model; `problem` when it names a key that cannot run it.
+ */
+export function ownKeyCodingRoute(
+	providers: RunnerProviders,
+	model: string | null | undefined,
+):
+	| {
+			providerId: string;
+			provider: RunnerProvider;
+			vendor: ApiKeyVendor;
+			model: string;
+			region: string;
+			accountId: string;
+	  }
+	| { problem: string }
+	| null {
+	const match = /^(key\/[a-z0-9-]+)\/(.+)$/.exec(model ?? "");
+	if (!match) return null;
+	const providerId = match[1]!;
+	const slug = match[2]!;
+	const provider = providers[providerId];
+	const key = provider?.kind === "api_key" ? provider.apiKey : undefined;
+	if (!provider || !key)
+		return { problem: `${providerId} is not one of the organization's keys` };
+	if (!provider.enabled) return { problem: `${provider.name} is turned off` };
+	if (!CODING_KEY_VENDORS.has(key.vendor))
+		return {
+			problem: `Coding agents cannot run on a ${provider.name} key yet; only Amazon Bedrock keys`,
+		};
+	if (!Object.hasOwn(provider.models, slug) || provider.models[slug]?.hidden)
+		return { problem: `${provider.name} does not list ${slug}` };
+	if (!key.region || !key.accountId)
+		return {
+			problem: `Test the ${provider.name} key on Settings > Providers first`,
+		};
+	return {
+		providerId,
+		provider,
+		vendor: key.vendor,
+		model: slug,
+		region: key.region,
+		accountId: key.accountId,
+	};
 }
 
 /** The lowercased resource name of an Azure OpenAI key's endpoint. */

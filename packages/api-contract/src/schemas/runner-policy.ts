@@ -1336,5 +1336,31 @@ export const setRunnerPolicyInputSchema = z.strictObject({
 	reason: z.string().trim().min(1).max(300).optional(),
 });
 
+/** A runner asks for the credential of the own key its admitted Attempt was routed to. */
+export const issueAttemptProviderCredentialInputSchema = z.strictObject({
+	id: z.uuid(),
+	attemptId: z.uuid(),
+	provider: z
+		.string()
+		.regex(/^key\/[a-z0-9-]+$/)
+		.describe(
+			"The own-key provider the Attempt's route names, e.g. key/aws-bedrock",
+		),
+});
+/**
+ * Temporary AWS session credentials made from the organization's Bedrock key
+ * for one Attempt. They expire on their own; the key itself never leaves Tedix.
+ */
+export const issueAttemptProviderCredentialResultSchema = z.strictObject({
+	provider: z.string(),
+	vendor: z.literal("aws-bedrock"),
+	region: z.string(),
+	accountId: z.string(),
+	accessKeyId: z.string(),
+	secretAccessKey: z.string(),
+	sessionToken: z.string(),
+	expiresAt: z.iso.datetime(),
+});
+
 /** The Settings page where an organization manages its coding providers and models. */
 export const CODING_MODELS_ENTRY = "tedix:app/coding-models";

@@ -157,6 +157,25 @@ export interface AgentTraits {
 	ignoresTransportDisconnectText: boolean;
 	/** Non-adapter session and turn launch used by lane-serve.ts. */
 	launch?: AgentLaunchHooks;
+	/** How it runs on an organization's own key, when it can. */
+	ownKeys?: OwnKeyHarness;
+}
+
+/** Temporary credentials of an organization's own key, issued for one Attempt. */
+export interface OwnKeyCredential {
+	vendor: "aws-bedrock";
+	region: string;
+	accessKeyId: string;
+	secretAccessKey: string;
+	sessionToken: string;
+}
+
+/** An agent that can run a route on an organization's own key. */
+export interface OwnKeyHarness {
+	/** The agent's own provider id for each key vendor it can use. */
+	providers: Partial<Record<string, string>>;
+	/** Environment that makes the turn use only this credential; held in memory. */
+	env(credential: OwnKeyCredential): NodeJS.ProcessEnv;
 }
 
 const DEFAULTS: AgentTraits = {
@@ -316,6 +335,27 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		freshSessionAfterProviderStall: true,
 		requiresConfiguredModelMenu: true,
 		retriesImmutableSessionConflict: true,
+		ownKeys: {
+			providers: { "aws-bedrock": "amazon-bedrock" },
+			// Static credentials outrank any AWS profile in the user's OpenCode config.
+			env: (credential) => ({
+				OPENCODE_CONFIG_CONTENT: JSON.stringify({
+					providers: {
+						"amazon-bedrock": {
+							settings: {
+								region: credential.region,
+								credentials: {
+									accessKeyId: credential.accessKeyId,
+									secretAccessKey: credential.secretAccessKey,
+									sessionToken: credential.sessionToken,
+									region: credential.region,
+								},
+							},
+						},
+					},
+				}),
+			}),
+		},
 	},
 	tedi: {
 		provider: "tedix",

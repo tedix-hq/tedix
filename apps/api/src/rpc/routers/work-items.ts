@@ -58,6 +58,7 @@ import {
 	sendAttemptMessageProcedure,
 	stopAttemptProcedure,
 } from "./work-items/attempt-steps";
+import { issueAttemptProviderCredentialProcedure } from "./work-items/attempt-provider-credential";
 import {
 	acceptProcedure,
 	cancelFactoryWorkItemProcedure,
@@ -202,6 +203,7 @@ export const workItemsContractRouter = workItemsOs.router({
 	addRelation: addRelationProcedure,
 	startAttempt: startAttemptProcedure,
 	heartbeatAttempt: heartbeatAttemptProcedure,
+	issueAttemptProviderCredential: issueAttemptProviderCredentialProcedure,
 	appendAttemptSteps: appendAttemptStepsProcedure,
 	listAttemptSteps: listAttemptStepsProcedure,
 	copySettledAttemptSteps: copySettledAttemptStepsProcedure,

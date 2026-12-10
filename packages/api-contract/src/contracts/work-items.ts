@@ -24,7 +24,11 @@ import {
 	MatchWorkRulesInputSchema,
 	MatchWorkRulesResultSchema,
 } from "../schemas/work-rules";
-import { runnerRoutingPickSchema } from "../schemas/runner-policy";
+import {
+	issueAttemptProviderCredentialInputSchema,
+	issueAttemptProviderCredentialResultSchema,
+	runnerRoutingPickSchema,
+} from "../schemas/runner-policy";
 import { WorkProposalVerdictStateSchema } from "../schemas/work-proposal-triage";
 import {
 	LaneAttemptGrantInputSchema,
@@ -1803,6 +1807,17 @@ export const workItemsContract = oc
 				}),
 			)
 			.output(WorkAttemptSchema),
+
+		issueAttemptProviderCredential: oc
+			.route({
+				method: "POST",
+				path: "/{id}/attempts/{attemptId}/provider-credential",
+				summary: "Issue an Attempt's own-key provider credential",
+				description:
+					"Called by the runner holding the Attempt when its route runs on one of the organization's own keys. Returns temporary credentials made from that key for this Attempt; the key itself is never returned. Refused for an Attempt routed elsewhere, a key that is off, or one over its monthly spend limit.",
+			})
+			.input(issueAttemptProviderCredentialInputSchema)
+			.output(issueAttemptProviderCredentialResultSchema),
 
 		appendAttemptSteps: oc
 			.route({

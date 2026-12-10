@@ -2,7 +2,7 @@ import {
 	currentExecutorName,
 	storedExecutorName,
 } from "@tedix/api-contract/utils/legacy-executor-name";
-import { agentTraits } from "./agent-traits";
+import { agentTraits, type OwnKeyCredential } from "./agent-traits";
 import {
 	configuredExecutor,
 	configuredModelAllowed,
@@ -52,7 +52,10 @@ import {
 	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
-import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
+import {
+	effectiveProviders,
+	ownKeyCodingRoute,
+} from "@tedix/api-contract/utils/runner-providers";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
 import {
 	RuntimeAppArtifactSchema,
@@ -1549,6 +1552,25 @@ class RestartResumeFallback extends Error {
  * executor's health, so it never feeds its usage-limit backoff.
  */
 class ModelPinMismatchError extends Error {}
+
+/** The own-key credential the API issued for an Attempt, checked before use. */
+function ownKeyCredential(value: unknown): OwnKeyCredential {
+	const field = (name: string) => {
+		const text = isRecord(value) ? value[name] : undefined;
+		if (typeof text !== "string" || !text)
+			throw new Error(`The own-key credential has no ${name}`);
+		return text;
+	};
+	if (field("vendor") !== "aws-bedrock")
+		throw new Error("The own-key credential is not for Amazon Bedrock");
+	return {
+		vendor: "aws-bedrock",
+		region: field("region"),
+		accessKeyId: field("accessKeyId"),
+		secretAccessKey: field("secretAccessKey"),
+		sessionToken: field("sessionToken"),
+	};
+}
 
 /** A pin names the model bare or with its provider ("codex/gpt-6.2-sol"). */
 function runsPinnedModel(model: string, pin: string) {
@@ -10212,6 +10234,27 @@ export class LaneDispatcher {
 			const executor = selection.executor;
 			const executorTraits = agentTraits(executor);
 			const definition = configuredExecutor(policy, executor);
+			// A route on the organization's own key ("key/aws-bedrock/<model>")
+			// runs the agent on its own provider for that vendor, with temporary
+			// credentials issued for the admitted Attempt.
+			const keyRoute = ownKeyCodingRoute(
+				effectiveProviders(this.organizationPolicy?.policy),
+				selection.model,
+			);
+			if (keyRoute && "problem" in keyRoute)
+				throw new Error(`${selection.model}: ${keyRoute.problem}`);
+			const keyHarnessProvider =
+				keyRoute && executorTraits.ownKeys?.providers[keyRoute.vendor];
+			if (keyRoute && !keyHarnessProvider)
+				throw new Error(
+					`${executor} cannot run on ${keyRoute.provider.name}; use OpenCode`,
+				);
+			const ownKey = keyRoute
+				? {
+						...keyRoute,
+						harnessModel: `${keyHarnessProvider}/${keyRoute.model}`,
+					}
+				: undefined;
 			if (
 				ConfiguredLocalExecutorSchema.safeParse(executor).success &&
 				!definition
@@ -10838,7 +10881,7 @@ export class LaneDispatcher {
 					};
 				}
 				const hostedSettings = selection.options ?? {};
-				const thread: Awaited<ReturnType<DispatcherDeps["thread"]>> = hosted
+				let thread: Awaited<ReturnType<DispatcherDeps["thread"]>> = hosted
 					? await this.deps.prepareHostedSession(
 							executor,
 							{
@@ -10861,7 +10904,7 @@ export class LaneDispatcher {
 					: await this.deps.thread(
 							repo,
 							executor,
-							selection.model,
+							ownKey?.harnessModel ?? selection.model,
 							resume,
 							{
 								TEDIX_WORKSPACE: childScope.workspace,
@@ -10877,6 +10920,9 @@ export class LaneDispatcher {
 							this.deps.prepareRetryWait,
 							this.deps.agentSetup,
 						);
+				// The session reports the key as its provider, so admission,
+				// the Attempt and its pin name the key rather than the vendor.
+				if (ownKey) thread = { ...thread, modelProvider: ownKey.providerId };
 				if (
 					pinnedModel &&
 					thread.model !== pinnedModel &&
@@ -11967,6 +12013,27 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 				!receipt.approvalWait &&
 				!receipt.interrupted &&
 				!this.stopping;
+			// Kept in memory for this Attempt's turns only; never written to disk.
+			const ownKeyEnv = ownKey
+				? executorTraits.ownKeys!.env(
+						ownKeyCredential(
+							await this.call<unknown>(
+								[
+									"work",
+									"provider-credential",
+									item.id,
+									"--input",
+									JSON.stringify({
+										attemptId: receipt.attemptId,
+										provider: ownKey.providerId,
+									}),
+								],
+								receipt.session,
+								receipt.executorKey,
+							),
+						),
+					)
+				: undefined;
 			const launchTurn = (turnBrief: string, command: string[]) =>
 				this.deps.launch(
 					[
@@ -11982,9 +12049,11 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						turnBrief,
 						...[
 							"--model",
-							executorTraits.providerPrefixedModel || hosted
-								? `${thread.modelProvider}/${thread.model}`
-								: thread.model,
+							ownKey
+								? ownKey.harnessModel
+								: executorTraits.providerPrefixedModel || hosted
+									? `${thread.modelProvider}/${thread.model}`
+									: thread.model,
 						],
 						...(executorTraits.supportsModelOptions && selection.options
 							? ["--model-options", JSON.stringify(selection.options)]
@@ -12013,6 +12082,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 						forwardSignals: false,
 						admitted: true,
 						agentIdentity,
+						...(ownKeyEnv ? { providerEnv: ownKeyEnv } : {}),
 						...(definition
 							? {
 									configured: {

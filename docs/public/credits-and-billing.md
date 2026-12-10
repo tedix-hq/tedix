@@ -161,6 +161,21 @@ Anthropic, OpenAI or Azure OpenAI key, a model Tedix has no published price
 for is estimated in the billing ledger from the public
 [models.dev](https://models.dev) price list.
 
+## Run coding Work on your own Bedrock key
+
+OpenCode on a runner machine can do coding Work on your organization's own
+Amazon Bedrock key. Use a route or a Work model pin that names the key and one
+of its models, for example executor `opencode` with model
+`key/aws-bedrock/us.amazon.nova-micro-v1:0`. When the run is admitted, Tedix
+gives the runner temporary AWS credentials made from the key for that run
+only. They last up to four hours and are never written to the machine; the key
+itself stays in Tedix. The run shows `key/aws-bedrock` as its provider. When
+it ends, its tokens are recorded in the billing ledger against the key's AWS
+account at the published Bedrock price (else the models.dev price), with no
+Tedix credits, and they count toward the key's monthly spend limit. A key
+that is off, does not list the model, or has reached its limit does not get
+credentials. Other own keys and own gateways cannot run coding Work yet.
+
 ## Pay-as-you-go with a monthly cap
 
 Pay-as-you-go is off by default. When it is on, your tedis keep working after

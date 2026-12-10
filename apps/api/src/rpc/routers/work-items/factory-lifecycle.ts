@@ -1980,6 +1980,28 @@ export const settleAttemptProcedure = factoryOs.settleAttempt.handler(
 			const settled =
 				pilotSettled ??
 				(await settleWorkItemAttempt(context.db, attemptSettlement));
+			if (
+				isRecord(mergedMetadata.routing) &&
+				typeof mergedMetadata.routing.modelProvider === "string" &&
+				mergedMetadata.routing.modelProvider.startsWith("key/")
+			) {
+				const { recordOwnKeyAttemptUsage } =
+					await import("../../../services/own-key-attempt-usage");
+				// The settle is recorded; a ledger write failure must not undo it.
+				await recordOwnKeyAttemptUsage(context, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: input.attemptId,
+					metadata: mergedMetadata,
+					runnerMetrics,
+					settledAt,
+				}).catch((error: unknown) =>
+					console.warn("own-key Attempt ledger row failed", {
+						workItemId: workItem.id,
+						exception: safeExceptionTopology(error),
+					}),
+				);
+			}
 			const block = settled.workItem.metadata?.runBlock;
 			if (
 				context.waitUntil &&

@@ -88,6 +88,11 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		tool: "report_work_agent_session_status",
 		write: true,
 	},
+	"provider-credential": {
+		tool: "issue_work_attempt_provider_credential",
+		write: true,
+		pathField: "id",
+	},
 	"dispatcher-health-list": {
 		tool: "list_dispatcher_health",
 		namespace: "dispatcher",

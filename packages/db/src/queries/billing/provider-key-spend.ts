@@ -4,6 +4,9 @@ import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 
+/** Ledger rows of runner Attempts that ran on an organization's own key. */
+export const OWN_KEY_ATTEMPT_GATEWAY_ID = "provider-key-attempt";
+
 type ProviderKeySpendParams = {
 	organizationId: string;
 	/** Provider identity of the executions the key paid for. */
@@ -75,9 +78,30 @@ export async function sumProviderKeySpend(
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since));
+	// Runner Attempts on the key called the vendor directly: their rows carry
+	// no execution, only the key's account.
+	const [attempts] =
+		params.providerResource !== null && !params.gatewayProviderId
+			? await db
+					.select({
+						costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
+						calls: sql<number | string>`COUNT(${cost.id})`,
+					})
+					.from(cost)
+					.where(
+						and(
+							eq(cost.orgId, params.organizationId),
+							gte(cost.snapshotAt, params.since),
+							eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID),
+							eq(cost.provider, params.provider),
+							eq(cost.providerResource, params.providerResource),
+						),
+					)
+			: [];
 	return {
-		costUsd: Number(row?.costUsd ?? 0) || 0,
-		calls: Number(row?.calls ?? 0) || 0,
+		costUsd:
+			(Number(row?.costUsd ?? 0) || 0) + (Number(attempts?.costUsd ?? 0) || 0),
+		calls: (Number(row?.calls ?? 0) || 0) + (Number(attempts?.calls ?? 0) || 0),
 	};
 }
 

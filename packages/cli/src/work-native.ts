@@ -220,6 +220,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_work_items_by_id: "workItems/getById",
 	grant_work_lane_attempt: "workItems/grantLaneAttempt",
 	heartbeat_work_item_attempt: "workItems/heartbeatAttempt",
+	issue_work_attempt_provider_credential:
+		"workItems/issueAttemptProviderCredential",
 	list_undelivered_work_interaction_responses:
 		"workInteractions/listUndelivered",
 	list_ready_work: "workScheduler/listReady",

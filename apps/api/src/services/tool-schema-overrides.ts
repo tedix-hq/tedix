@@ -931,6 +931,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/matchRules": "match_work_rules",
 	"workItems/startAttempt": "start_work_item_attempt",
 	"workItems/heartbeatAttempt": "heartbeat_work_item_attempt",
+	"workItems/issueAttemptProviderCredential":
+		"issue_work_attempt_provider_credential",
 	"workItems/settleAttempt": "settle_work_item_attempt",
 	"workItems/appendAttemptSteps": "append_work_attempt_steps",
 	"workItems/reportAttemptRepositoryInspection":
@@ -1103,6 +1105,7 @@ export const WORK_HIERARCHY_KIND_OVERRIDES: Record<
 	"workItems/matchRules": "read",
 	"workItems/startAttempt": "write",
 	"workItems/heartbeatAttempt": "write",
+	"workItems/issueAttemptProviderCredential": "write",
 	"workItems/settleAttempt": "write",
 	"workItems/appendAttemptSteps": "write",
 	"workItems/reportAttemptRepositoryInspection": "write",

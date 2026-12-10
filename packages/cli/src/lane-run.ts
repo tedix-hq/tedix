@@ -145,6 +145,8 @@ async function runLaneProcessWithReporter(
 		forwardSignals?: boolean;
 		/** The caller already holds an admitted Attempt for this Work. */
 		admitted?: boolean;
+		/** Temporary own-key credentials for this Attempt's agent; kept in memory. */
+		providerEnv?: NodeJS.ProcessEnv;
 		agentIdentity?: { session: string; principal: string };
 		configured?: {
 			storeDir: string;
@@ -770,6 +772,7 @@ async function runLaneProcessWithReporter(
 		...(stepLogPath ? { TEDIX_LANE_STEP_LOG: stepLogPath } : {}),
 		TEDIX_LANE_TELEMETRY_PATH: receipt,
 		TEDIX_LANE_RATE_SCOPE: telemetry.rateScope ?? "",
+		...(deps.admitted ? deps.providerEnv : undefined),
 	};
 	let nativeId: string | undefined,
 		identityMismatch = false,
