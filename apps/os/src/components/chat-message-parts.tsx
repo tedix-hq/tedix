@@ -117,8 +117,13 @@ export function ChatMessageBubble({
 	context,
 	workspaceId,
 	runActive = false,
+	onRegenerate,
+	regenerateDisabled = false,
 }: {
 	message: HomeMessage;
+	/** Set only on the latest assistant message; re-sends the prior user message. */
+	onRegenerate?: () => void;
+	regenerateDisabled?: boolean;
 	showExecutionLink?: boolean;
 	latest?: boolean;
 	context?: ChatContext;
@@ -253,6 +258,8 @@ export function ChatMessageBubble({
 							content={decoded.content}
 							runId={showExecutionLink ? message.runId : undefined}
 							latest={latest}
+							onRegenerate={onRegenerate}
+							regenerateDisabled={regenerateDisabled}
 						/>
 					) : null}
 				</Text>

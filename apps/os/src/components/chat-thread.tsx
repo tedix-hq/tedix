@@ -1758,6 +1758,64 @@ export function ChatThread({
 		],
 	);
 
+	/** Re-send the user message before the latest answer (text and attachments,
+	 * already context-encoded) as a new turn through the normal send path. */
+	const regenerate = useCallback(
+		(userMessage: { content: string; attachments?: HomeMessage["attachments"] }) => {
+			if (
+				conversationId === null ||
+				isActive ||
+				send.isPending ||
+				steer.isPending ||
+				cancelRun.isPending ||
+				directRead.isPending ||
+				!tediTargetKnown
+			)
+				return;
+			const key = nextIdempotencyKey(null);
+			idempotencyKeyRef.current = key;
+			directReadRetryRef.current = null;
+			setSendError(null);
+			setSendErrorUnknown(false);
+			dispatchProvisional({
+				type: "send",
+				idempotencyKey: key,
+				content: userMessage.content,
+				conversationId,
+				at: new Date().toISOString(),
+			});
+			onSendStarted?.();
+			stickToBottomRef.current = true;
+			send.mutate({
+				enqueueMessage: transportActions.enqueueMessage,
+				draftContent: userMessage.content,
+				content: userMessage.content,
+				conversationId,
+				idempotencyKey: key,
+				attachments: userMessage.attachments,
+				delegateToTediId:
+					selectedTediId && selectedTediName ? selectedTediId : undefined,
+				modelRef: localWorkersAi ? undefined : (selectedModelRef ?? undefined),
+			});
+		},
+		[
+			cancelRun.isPending,
+			conversationId,
+			directRead.isPending,
+			dispatchProvisional,
+			isActive,
+			localWorkersAi,
+			onSendStarted,
+			selectedModelRef,
+			selectedTediId,
+			selectedTediName,
+			send,
+			steer.isPending,
+			tediTargetKnown,
+			transportActions.enqueueMessage,
+		],
+	);
+
 	useEffect(() => {
 		if (!onSendMessageReady) return;
 		onSendMessageReady((content) => {
@@ -2047,6 +2105,15 @@ export function ChatThread({
 	const latestAssistantMessageId = displayMessages.findLast(
 		(message) => message.role === "assistant",
 	)?.id;
+	const latestAssistantIndex = displayMessages.findLastIndex(
+		(message) => message.role === "assistant",
+	);
+	const regenerateSource =
+		latestAssistantIndex > 0
+			? displayMessages
+					.slice(0, latestAssistantIndex)
+					.findLast((message) => message.role === "user")
+			: undefined;
 
 	return (
 		<div
@@ -2171,6 +2238,17 @@ export function ChatThread({
 												showExecutionLink={executionLinks.has(message.id)}
 												context={context}
 												workspaceId={workspaceId}
+												onRegenerate={
+													regenerateSource &&
+													message.id === latestAssistantMessageId
+														? () =>
+																regenerate({
+																	content: regenerateSource.content,
+																	attachments: regenerateSource.attachments,
+																})
+														: undefined
+												}
+												regenerateDisabled={isActive || send.isPending}
 												runActive={
 													!!message.runId &&
 													activeRunIds.includes(message.runId)

@@ -1,4 +1,4 @@
-import { Check, Copy } from "@phosphor-icons/react";
+import { ArrowClockwise, Check, Copy } from "@phosphor-icons/react";
 import { ChatExecutionDetailsButton } from "@/components/chat-execution-sheet";
 import { Button } from "@/components/kumo/button";
 import { toast } from "@/components/kumo/toast";
@@ -14,7 +14,11 @@ export function ChatMessageActions({
 	content,
 	runId,
 	latest = false,
+	onRegenerate,
+	regenerateDisabled = false,
 }: {
+	onRegenerate?: () => void;
+	regenerateDisabled?: boolean;
 	content: string;
 	runId?: string | null;
 	latest?: boolean;
@@ -46,6 +50,24 @@ export function ChatMessageActions({
 						}
 					/>
 					<TooltipContent>{copied ? "Copied" : "Copy"}</TooltipContent>
+				</Tooltip>
+			) : null}
+			{onRegenerate ? (
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								type="button"
+								variant="ghost"
+								size="icon-sm"
+								aria-label="Regenerate"
+								disabled={regenerateDisabled}
+								onClick={onRegenerate}
+								icon={<ArrowClockwise size={16} />}
+							/>
+						}
+					/>
+					<TooltipContent>Regenerate</TooltipContent>
 				</Tooltip>
 			) : null}
 			{runId ? <ChatExecutionDetailsButton runId={runId} /> : null}
