@@ -76,7 +76,7 @@ const pumps = new Map<string, Pump>();
  * event — the storm that produced hundreds of refetches and 429s live. The
  * transcript and the run set own history through their reads.
  */
-export function createRealtimeFrameHandler(options: {
+function createRealtimeFrameHandler(options: {
 	queryClient: QueryClient;
 	conversationId: string;
 	since: number;

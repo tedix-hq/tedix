@@ -55,7 +55,7 @@ export function homeApprovalRequiredMessage(conversationId: string): string {
 }
 
 /** The person's text, then the page identity marked as untrusted context. */
-export function homeTurnContent(text: string, pageContext: unknown): string {
+function homeTurnContent(text: string, pageContext: unknown): string {
 	const page = compactPageContext(pageContext);
 	return page
 		? `${text}\n\n${PAGE_CONTEXT_MARKER}\n${JSON.stringify(page)}`
@@ -63,7 +63,7 @@ export function homeTurnContent(text: string, pageContext: unknown): string {
 }
 
 /** The person's own words, without the page context the widget appended. */
-export function homeTurnText(content: string): string {
+function homeTurnText(content: string): string {
 	const index = content.indexOf(`\n\n${PAGE_CONTEXT_MARKER}`);
 	return index < 0 ? content : content.slice(0, index);
 }

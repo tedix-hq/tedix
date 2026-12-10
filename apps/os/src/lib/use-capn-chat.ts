@@ -125,7 +125,7 @@ export type UseCapnChatOptions = UseStreamedOverlaysOptions & {
 	clearTimeoutFn?: (handle: unknown) => void;
 };
 
-export type UseCapnChatResult = UseStreamedOverlaysResult & {
+type UseCapnChatResult = UseStreamedOverlaysResult & {
 	/** Canonical-verb passthroughs; null until the session is open-capable. */
 	actions: CapnChatActions | null;
 };
@@ -318,7 +318,7 @@ export type ChatTransportActions = {
 	respondApproval(input: CapnRespondApprovalParams): Promise<unknown>;
 };
 
-export type ChatTransportResult = UseStreamedOverlaysResult & {
+type ChatTransportResult = UseStreamedOverlaysResult & {
 	actions: ChatTransportActions;
 	/** Idempotency keys of sends held until the capability reconnects. */
 	heldSendKeys: ReadonlySet<string>;
@@ -348,7 +348,7 @@ export type UseChatTransportOptions = UseStreamedOverlaysOptions & {
  * capability from the previously selected thread while React is retiring that
  * lease in a passive effect.
  */
-export function canUseBoundConversationCapability(
+function canUseBoundConversationCapability(
 	conversationId: string | null,
 	actions: CapnChatActions | null,
 ): actions is CapnChatActions {

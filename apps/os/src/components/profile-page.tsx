@@ -33,7 +33,7 @@ import { toast } from "@/components/kumo/toast";
 const ACCEPTED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
-export function profileInitials(name: string, email: string): string {
+function profileInitials(name: string, email: string): string {
 	const source = name.trim() || email.split("@")[0] || "T";
 	return source
 		.split(/\s+/)
@@ -48,7 +48,7 @@ function errorMessage(error: unknown, fallback: string): string {
 	return fallback;
 }
 
-export async function uploadUserAvatar(file: File) {
+async function uploadUserAvatar(file: File) {
 	const { imageId, uploadURL, uploadNonce } =
 		await osApi.userProfile.requestAvatarUpload({});
 	const form = new FormData();

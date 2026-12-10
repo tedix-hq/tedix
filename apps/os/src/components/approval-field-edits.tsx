@@ -46,7 +46,7 @@ function enumOptions(field: ApprovalEditableField): string[] {
 }
 
 /** Convert form text back to the JSON type the tool schema expects. */
-export function approvalEditValue(
+function approvalEditValue(
 	field: ApprovalEditableField,
 	value: FormValue,
 ): JsonValue {

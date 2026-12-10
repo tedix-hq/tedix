@@ -34,7 +34,7 @@ function rememberDeclined(requestId: string) {
  * nothing: only the two buttons act, and the visibility notice is shown before
  * the move button can be pressed.
  */
-export function MoveProposalCard({
+function MoveProposalCard({
 	targetName,
 	reason,
 	visibilityNotice,

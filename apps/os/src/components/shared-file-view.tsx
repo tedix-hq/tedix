@@ -18,7 +18,7 @@ const IMAGE_MIME_TYPES = [
 const VIDEO_MIME_TYPES = ["video/mp4", "video/webm", "video/quicktime"];
 
 /** A shared file by type: a player, an image, a PDF viewer, or a download. */
-export function SharedFileBody({ file }: { file: OsSharedFile }) {
+function SharedFileBody({ file }: { file: OsSharedFile }) {
 	const download = (
 		<Link
 			variant="plain"

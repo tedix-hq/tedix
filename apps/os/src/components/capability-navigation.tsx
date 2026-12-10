@@ -11,7 +11,7 @@ import { Link } from "@/components/kumo/link";
  * organization's and your own. The gateway is how all apps are reached, so it
  * is a line on Apps, not a tab.
  */
-export const CAPABILITY_NAV_ITEMS = [
+const CAPABILITY_NAV_ITEMS = [
 	{ id: "apps", label: "Apps", to: "/apps" },
 	{ id: "accounts", label: "Accounts", to: "/admin/connections" },
 	{
@@ -24,7 +24,7 @@ export const CAPABILITY_NAV_ITEMS = [
 ] as const;
 
 /** Views inside a tab: each keeps its existing route. */
-export const CAPABILITY_SUB_NAV_ITEMS = {
+const CAPABILITY_SUB_NAV_ITEMS = {
 	apps: [
 		{ id: "installed", label: "Installed", to: "/apps" },
 		{ id: "browse", label: "Browse apps", to: "/explore/apps" },
@@ -50,15 +50,15 @@ export function capabilityTab(
 	return "skills";
 }
 
-export const CAPABILITY_NAV_CLASSNAME =
+const CAPABILITY_NAV_CLASSNAME =
 	"flex min-w-0 max-w-full items-start gap-1 border-kumo-line border-b";
-export const CAPABILITY_NAV_VIEWPORT_CLASSNAME =
+const CAPABILITY_NAV_VIEWPORT_CLASSNAME =
 	"min-w-0 flex-1 scroll-px-3 scroll-smooth overflow-x-auto overscroll-x-contain motion-reduce:scroll-auto";
-export const CAPABILITY_NAV_TRACK_CLASSNAME =
+const CAPABILITY_NAV_TRACK_CLASSNAME =
 	"flex w-max min-w-full items-center gap-2";
-export const CAPABILITY_NAV_EDGE_TOLERANCE = 12;
+const CAPABILITY_NAV_EDGE_TOLERANCE = 12;
 
-export function getCapabilityNavOverflowState({
+function getCapabilityNavOverflowState({
 	clientWidth,
 	scrollLeft,
 	scrollWidth,

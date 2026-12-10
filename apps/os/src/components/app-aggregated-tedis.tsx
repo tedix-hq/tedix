@@ -68,7 +68,7 @@ export function readAggregatedTedis(app: Pick<App, "metadata">) {
 		: [];
 }
 
-export function withAggregatedTedi(
+function withAggregatedTedi(
 	list: readonly AggregatedTedi[],
 	slug: string,
 	surface: AggregatedTediSurface,
@@ -78,7 +78,7 @@ export function withAggregatedTedi(
 		: [...list, { slug, surface }];
 }
 
-export function withoutAggregatedTedi(
+function withoutAggregatedTedi(
 	list: readonly AggregatedTedi[],
 	slug: string,
 ): AggregatedTedi[] {
@@ -86,7 +86,7 @@ export function withoutAggregatedTedi(
 }
 
 /** Changing the surface drops a cached surface revision built for the old one. */
-export function withAggregatedTediSurface(
+function withAggregatedTediSurface(
 	list: readonly AggregatedTedi[],
 	slug: string,
 	surface: AggregatedTediSurface,

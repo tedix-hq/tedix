@@ -23,7 +23,7 @@ import {
 import { useCanReadBilling, useCreditShare } from "@/lib/use-credit-share";
 
 /** The usage words, exported for tests. */
-export function conversationUsageText(usage: AllowanceUsage): string {
+function conversationUsageText(usage: AllowanceUsage): string {
 	return `${usage.label} of this month's credits used in this conversation`;
 }
 

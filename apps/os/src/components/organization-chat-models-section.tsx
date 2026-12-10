@@ -56,7 +56,7 @@ function managedModels(models: readonly ModelCatalogModel[]) {
 }
 
 /** Swap a model with its neighbour of the same provider, keeping other providers where they are. */
-export function moveWithinProvider(
+function moveWithinProvider(
 	models: readonly { ref: string; provider: string }[],
 	ref: string,
 	direction: -1 | 1,

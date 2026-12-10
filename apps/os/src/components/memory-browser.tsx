@@ -65,7 +65,7 @@ import { MemoryRuleActions, MemoryRuleWriter } from "./memory-rule-editor";
 
 type Row = MemoryTableRow & { details: ReactNode };
 
-export function MemoryRunEvidence({
+function MemoryRunEvidence({
 	runId,
 	LinkComponent,
 }: {
@@ -161,7 +161,7 @@ function FactDetails({ fact }: { fact: Fact }) {
 	);
 }
 
-export function MemoryRuleDetails({
+function MemoryRuleDetails({
 	lesson,
 	rule,
 }: {

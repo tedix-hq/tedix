@@ -49,8 +49,8 @@ import {
 	type WorkspaceChatState,
 } from "./workspace-chat-state";
 
-export const WORKSPACE_CHAT_LIVENESS_IDLE_MS = 30_000;
-export const WORKSPACE_CHAT_PONG_TIMEOUT_MS = 10_000;
+const WORKSPACE_CHAT_LIVENESS_IDLE_MS = 30_000;
+const WORKSPACE_CHAT_PONG_TIMEOUT_MS = 10_000;
 export const WORKSPACE_CHAT_HELLO_TIMEOUT_MS = 15_000;
 export const WORKSPACE_CHAT_HISTORY_PAGE = 40;
 

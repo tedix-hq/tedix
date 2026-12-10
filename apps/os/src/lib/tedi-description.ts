@@ -9,7 +9,7 @@ export function tediRoleLabel({
 }
 
 /** Persona is a fallback only; file headings are never a useful roster role. */
-export function tediDescription(personality: string | null): string | null {
+function tediDescription(personality: string | null): string | null {
 	const lines = personality?.split("\n").map((value) => value.trim()) ?? [];
 	const explicitRole = lines
 		.map(

@@ -60,9 +60,7 @@ export interface LauncherWorkspace {
  * directory-backed origin check ({@link isReturnTargetAuthorized}) is the trust
  * root that binds a target to a member org's provisioned surface.
  */
-export function parseSafeHttpsUrl(
-	value: string | null | undefined,
-): URL | null {
+function parseSafeHttpsUrl(value: string | null | undefined): URL | null {
 	if (!value) return null;
 	try {
 		const url = new URL(value);

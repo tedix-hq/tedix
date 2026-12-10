@@ -22,8 +22,8 @@ import type { CapnStreamCursor } from "@/capnweb/contract";
  * consecutive failures since the last received event — any delivered event
  * resets it.
  */
-export const STREAM_BACKOFF_MIN_MS = 1_000;
-export const STREAM_BACKOFF_MAX_MS = 30_000;
+const STREAM_BACKOFF_MIN_MS = 1_000;
+const STREAM_BACKOFF_MAX_MS = 30_000;
 
 /**
  * Jitter band applied to every backoff step: `base * [0.85, 1.15)`.

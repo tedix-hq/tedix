@@ -200,7 +200,7 @@ function Disclosure({
 	);
 }
 
-export function DelegatedResultView({
+function DelegatedResultView({
 	evidence,
 	tediName,
 }: {

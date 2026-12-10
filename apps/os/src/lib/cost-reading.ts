@@ -351,36 +351,6 @@ export function kernelUsageReading(
 }
 
 /**
- * Reading for a Gadget execution receipt.
- *
- * The `costs` column has one active producer plus immutable historical data
- * (`apps/api/src/rpc/routers/os-workspaces.ts`):
- *
- *   - a run-linked receipt is settled from `run.costSummary`, which is a
- *     step/attempt/tool-call/duration rollup carrying NO money and NO tokens
- *     (`SkillRunCostSummarySchema`). Rendering a dollar sign from it would be
- *     an invention, so it reports `not_priced_here`.
- *   - receipts created before governed-only dispatch may contain caller-reported
- *     JSON without runtime lineage. They remain readable audit history and
- *     report `unattested`; no current contract can create another one.
- *
- * Which one applies is decided by `runId`, a real column, not by sniffing the
- * JSON for something that looks like a price.
- */
-export function gadgetCostReading(execution: {
-	runId: string | null;
-	costs: unknown;
-}): CostReading {
-	if (execution.costs === null || execution.costs === undefined) {
-		return { kind: "absent", reason: "no_rows" };
-	}
-	return {
-		kind: "absent",
-		reason: execution.runId === null ? "unattested" : "not_priced_here",
-	};
-}
-
-/**
  * Reading for one run, from the per-call ledger rows the runs surfaces already
  * fetch (`tediUsage.getCallCosts`).
  *

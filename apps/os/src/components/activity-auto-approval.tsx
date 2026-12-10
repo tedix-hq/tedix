@@ -10,9 +10,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import criticalActions from "@tedix/api-contract/assets/critical-actions.v1.json";
 import type { OsApprovalRule } from "@tedix/api-contract/contracts/os-approval-rules";
-import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 import { type ReactNode, useState } from "react";
-import { isAutomaticApproval } from "@/components/activity-history";
 import { TenantToolPolicies } from "@/components/tenant-tool-policies";
 import { GovernanceOverview } from "@/components/governance-overview";
 import { OrganizationAutoApproval } from "@/components/organization-auto-approval";
@@ -33,11 +31,7 @@ import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import {
-	appLabel,
-	plainApprovalTitle,
-	plainToolTitle,
-} from "@/lib/approval-titles";
+import { appLabel, plainToolTitle } from "@/lib/approval-titles";
 import { osApi } from "@/lib/api";
 import {
 	approvalRulesQueryOptions,
@@ -48,7 +42,7 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
 /** Every action class that always waits for a person, in plain words. */
-export const PERSON_ONLY_LABELS: Record<string, string> = {
+const PERSON_ONLY_LABELS: Record<string, string> = {
 	legal: "Legal commitments",
 	money: "Paying or moving money",
 	external_message: "Sending messages",
@@ -65,29 +59,8 @@ export function personOnlyClasses(): string[] {
 	);
 }
 
-/** What the org's policy approved on its own lately, most frequent first. */
-export function automaticCoverage(
-	approvals: readonly ApprovalRequest[],
-	limit = 6,
-): { label: string; count: number }[] {
-	const counts = new Map<string, number>();
-	for (const approval of approvals) {
-		if (!isAutomaticApproval(approval)) continue;
-		const payload = approval.payload as Record<string, unknown>;
-		const tool = typeof payload.toolName === "string" ? payload.toolName : null;
-		const label = tool
-			? plainApprovalTitle(tool, payload)
-			: plainApprovalTitle(approval.review.summary || approval.description);
-		counts.set(label, (counts.get(label) ?? 0) + 1);
-	}
-	return [...counts.entries()]
-		.map(([label, count]) => ({ label, count }))
-		.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
-		.slice(0, limit);
-}
-
 /** A saved rule as one sentence: what it lets run without asking. */
-export function savedRuleTitle(
+function savedRuleTitle(
 	rule: Pick<OsApprovalRule, "toolSlug" | "verb" | "actionKind">,
 ): string {
 	if (rule.toolSlug) {

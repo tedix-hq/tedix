@@ -22,9 +22,8 @@ export const DESCOPE_OTP_SCREEN_NAME = "Verify OTP";
 
 // Exported reviewer flow draft: this is a screen contract, not an authorization
 // check. Descope owns the immutable identity and tenant-membership guard.
-export const DESCOPE_REVIEWER_PASSWORD_SCREEN_NAME =
-	"Marketplace Reviewer Password";
-export const DESCOPE_REVIEWER_SET_PASSWORD_SCREEN_NAME =
+const DESCOPE_REVIEWER_PASSWORD_SCREEN_NAME = "Marketplace Reviewer Password";
+const DESCOPE_REVIEWER_SET_PASSWORD_SCREEN_NAME =
 	"Marketplace Reviewer Set Password";
 const REVIEWER_PASSWORD_SIGN_IN: ByosPasswordScreenContract = {
 	mode: "sign-in",

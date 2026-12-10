@@ -22,7 +22,7 @@ import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
  * Where a missing account is connected: a person's own accounts, or the
  * organization's connections. `connect` opens that service's connect step.
  */
-export function connectionRequestHref(
+function connectionRequestHref(
 	request: Pick<
 		ChatConnectionRequest,
 		"providerId" | "connectionScope" | "connectionInstanceId"

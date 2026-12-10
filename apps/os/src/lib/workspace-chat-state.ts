@@ -1419,7 +1419,7 @@ export function setWorkspaceUsage(
 }
 
 /** Adds one finished reply to a running total; old zero receipts add nothing. */
-export function addUsage(
+function addUsage(
 	totals: UsageTotals | undefined | null,
 	usage: TurnUsage,
 ): UsageTotals | null {
@@ -1457,17 +1457,6 @@ function addReplyToUsage(
 			return next ? { ...row, usage: next } : row;
 		}),
 	};
-}
-
-/** Usage of the conversation in view, if any reply in it reported some. */
-export function conversationUsage(
-	state: Pick<WorkspaceChatState, "conversations" | "conversationId">,
-): UsageTotals | null {
-	if (state.conversationId === null) return null;
-	return (
-		state.conversations.find((row) => row.id === state.conversationId)?.usage ??
-		null
-	);
 }
 
 export function setHasEarlier(

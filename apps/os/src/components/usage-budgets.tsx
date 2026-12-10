@@ -103,7 +103,7 @@ const budgetSchema = z
 			value.currency === "credits" ? 0 : toMicros(value.reservationUsd),
 	}));
 
-export function BudgetScopeLink({
+function BudgetScopeLink({
 	scopeType,
 	scopeId,
 	scopeName,

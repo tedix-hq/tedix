@@ -138,7 +138,7 @@ export type ParsedExecutionInput =
 	| { ok: false; error: string };
 
 /** Empty input is omitted; any supplied body must be valid JSON. */
-export function parseExecutionInput(value: string): ParsedExecutionInput {
+function parseExecutionInput(value: string): ParsedExecutionInput {
 	if (value.trim() === "") return { ok: true };
 	try {
 		return { ok: true, value: JSON.parse(value) as JsonValue };
@@ -159,7 +159,7 @@ const gadgetExecutionSchema = z.object({
 	}),
 });
 
-export function executionStatusVariant(
+function executionStatusVariant(
 	status: OsGadgetExecution["status"],
 ): BadgeVariant {
 	return EXECUTION_VARIANTS[status];
@@ -239,7 +239,7 @@ function firstName(name: string): string {
 }
 
 /** Who or what started a run, in the words a teammate would use. */
-export function runStarter(
+function runStarter(
 	execution: OsGadgetExecution,
 	directory: ActorDirectory,
 ): string {

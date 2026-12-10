@@ -35,7 +35,7 @@ import { errorMessage } from "@/lib/orpc-error";
 type PreflightResult = Awaited<ReturnType<typeof osApi.appAdapters.preflight>>;
 
 /** The config a text field holds: absent when empty, otherwise parsed JSON. */
-export function parseAdapterConfig(
+function parseAdapterConfig(
 	text: string,
 ): { ok: true; config: unknown } | { ok: false; message: string } {
 	if (text.trim() === "") return { ok: true, config: undefined };

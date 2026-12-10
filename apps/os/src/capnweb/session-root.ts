@@ -93,28 +93,28 @@ import {
 /** Max serialized `enqueue` payload size in bytes (64 KiB). */
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 /** Token-bucket capacity: calls allowed per window. */
-export const RATE_LIMIT_CALLS = 30;
+const RATE_LIMIT_CALLS = 30;
 /** Token-bucket window in milliseconds. */
-export const RATE_LIMIT_WINDOW_MS = 10_000;
+const RATE_LIMIT_WINDOW_MS = 10_000;
 /** Mutation timeout above the API's 25s inline-turn budget (KERNEL_TURN_SOFT_DEADLINE_MS), including cold starts. */
 export const CAPN_CHAT_MUTATION_TIMEOUT_MS = 45_000;
 /** Long-poll `waitMs` passed to `readRunEvents` inside a subscription pump. */
 export const SUBSCRIBE_POLL_WAIT_MS = 10_000;
 /** Pause between pump turns when there is no active run or no new events. */
-export const SUBSCRIBE_IDLE_DELAY_MS = 1_000;
+const SUBSCRIBE_IDLE_DELAY_MS = 1_000;
 /** Pause after a failed pump turn before the same turn is retried. */
 export const SUBSCRIBE_ERROR_DELAY_MS = 2_000;
 /**
  * Consecutive non-transient poll failures tolerated before disposal. Transient
  * HTTP failures keep their cursors and retry with capped exponential backoff.
  */
-export const SUBSCRIBE_MAX_POLL_FAILURES = 5;
+const SUBSCRIBE_MAX_POLL_FAILURES = 5;
 /**
  * Consecutive per-frame callback rejections tolerated before the SUBSCRIBER is
  * presumed gone. One rejection is not proof of a dead peer:
  * only a stub that keeps refusing delivery is.
  */
-export const SUBSCRIBE_MAX_CALLBACK_FAILURES = 3;
+const SUBSCRIBE_MAX_CALLBACK_FAILURES = 3;
 
 function isAccessDenied(error: unknown): boolean {
 	return (
@@ -565,7 +565,7 @@ class SubscriberGoneError extends Error {
  * disposes the returned stub (capnweb invokes `[Symbol.dispose]` on the
  * target) or when the session root disposes.
  */
-export class SubscriptionCap extends RpcTarget implements CapnSubscriptionApi {
+class SubscriptionCap extends RpcTarget implements CapnSubscriptionApi {
 	#core: SessionCore;
 	#conversationId: string;
 	#callback: CapnSubscriber | null;

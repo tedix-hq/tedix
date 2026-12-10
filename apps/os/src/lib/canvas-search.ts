@@ -132,11 +132,9 @@ function enumSearchParam<T extends string>(
  * A URL can carry at most this many open tabs. Enough for any real comparison
  * set; small enough that a shared link stays a link rather than a payload.
  */
-export const CANVAS_MAX_URL_WORKPIECES = 6;
+const CANVAS_MAX_URL_WORKPIECES = 6;
 
-export function canvasConversationFromSearch(
-	value: unknown,
-): string | undefined {
+function canvasConversationFromSearch(value: unknown): string | undefined {
 	if (typeof value !== "string" || value.length > 96) return undefined;
 	if (value === "home:main") return value;
 	// Embedded conversations use UUIDs; retain their identity during host handoff.

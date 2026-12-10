@@ -38,7 +38,7 @@ export function presenceWhereLabel(
 }
 
 /** The file a participant is in, when their location names one a peer can open. */
-export function presenceArtifactDoc(
+function presenceArtifactDoc(
 	participant: CollabParticipant,
 ): CanvasDocSelection | null {
 	const location = participant.location;

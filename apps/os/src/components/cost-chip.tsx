@@ -29,7 +29,7 @@ export const COST_TONE_VARIANTS: Record<CostTone, BadgeVariant> = {
  * A chip with no number has no provenance to report, and printing one would
  * attach a basis to a value that does not exist.
  */
-export function chipProvenance(reading: CostReading): CostProvenance | null {
+function chipProvenance(reading: CostReading): CostProvenance | null {
 	return reading.kind === "priced" || reading.kind === "zero"
 		? reading.provenance
 		: null;

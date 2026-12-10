@@ -125,19 +125,19 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
  * Sourced from the canonical `ASSIGNABLE_ROLES` so a new tenant role appears
  * here without an edit, and a platform role structurally cannot.
  */
-export const MANAGEABLE_ROLES = ASSIGNABLE_ROLES.filter(
+const MANAGEABLE_ROLES = ASSIGNABLE_ROLES.filter(
 	(role): role is Exclude<MemberRole, "owner"> => role !== "owner",
 );
 
 export const roleLabel = (role: MemberRole): string =>
 	ROLE_METADATA[role].label;
 
-export const MAX_INVITE_RECIPIENTS = 20;
+const MAX_INVITE_RECIPIENTS = 20;
 
 const inviteEmailSchema = z.email("Enter a valid email address.");
 
 /** Split pasted or typed recipient text without silently dropping invalid entries. */
-export function parseInviteRecipients(
+function parseInviteRecipients(
 	value: string,
 	existing: readonly string[] = [],
 ): {
@@ -176,7 +176,7 @@ export function parseInviteRecipients(
  * brand mark sits on a light tile so a bare glyph stays visible, and anyone
  * without an image falls back to initials.
  */
-export function MemberAvatar({
+function MemberAvatar({
 	member,
 	className,
 }: {
@@ -200,7 +200,7 @@ export function MemberAvatar({
 	);
 }
 
-export function memberActivityLabel(
+function memberActivityLabel(
 	member: Pick<Member, "status" | "invitedAt" | "lastActiveAt">,
 ): string {
 	if (member.status === "invited") {
@@ -213,7 +213,7 @@ export function memberActivityLabel(
 		: "No recent activity";
 }
 
-export function MemberStatusBadge({ status }: { status: Member["status"] }) {
+function MemberStatusBadge({ status }: { status: Member["status"] }) {
 	if (status === "active") return <Badge variant="success">Active</Badge>;
 	if (status === "invited") return <Badge variant="secondary">Invited</Badge>;
 	if (status === "deactivated") {
@@ -222,7 +222,7 @@ export function MemberStatusBadge({ status }: { status: Member["status"] }) {
 	return <Badge variant="outline">Unknown</Badge>;
 }
 
-export async function inviteRecipientsSequentially(
+async function inviteRecipientsSequentially(
 	emails: readonly string[],
 	invite: (email: string) => Promise<Member>,
 ): Promise<{ invited: Member[]; errors: Record<string, string> }> {
@@ -330,7 +330,7 @@ function MemberRoleControl({
 	);
 }
 
-export function MemberIdentityCell({
+function MemberIdentityCell({
 	member,
 	self,
 	compact,
@@ -365,7 +365,7 @@ export function MemberIdentityCell({
 	);
 }
 
-export function MemberActivityCell({
+function MemberActivityCell({
 	member,
 	compact = false,
 }: {
@@ -891,7 +891,7 @@ function TeamMembersPanelBody({
 	);
 }
 
-export function InviteMemberDialog({
+function InviteMemberDialog({
 	organizationId,
 	onSettled,
 	onCancel,

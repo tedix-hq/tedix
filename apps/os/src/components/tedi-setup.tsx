@@ -143,7 +143,7 @@ function SetupGroups({ groups }: { groups: TediSetup["items"][] }) {
 	);
 }
 
-export function SetupChecklist({ setup }: { setup: TediSetup }) {
+function SetupChecklist({ setup }: { setup: TediSetup }) {
 	const outstanding = setup.items.filter(needsSetupAction);
 	const diagnostics = setup.items.filter((item) => !needsSetupAction(item));
 	// Keep exact destinations (including credential scope and instance) separate.

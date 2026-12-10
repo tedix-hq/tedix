@@ -56,7 +56,7 @@ export interface ExpertiseRow {
 }
 
 /** The shape the expertise read returns, narrowed to what this surface uses. */
-export interface ExpertiseInput {
+interface ExpertiseInput {
 	id: string;
 	domainId: string;
 	domainName?: string | null;
@@ -115,7 +115,7 @@ export interface GrowthMetricRow {
  * read as "64 things". Each row therefore formats in its own dialect, and
  * every tile states the week it photographs and the cron that wrote it.
  */
-export function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
+function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
 	const metrics = snapshot.metrics;
 	const provenance = {
 		state: "measured" as const,
@@ -163,7 +163,7 @@ export function growthMetricRows(snapshot: GrowthSnapshot): GrowthMetricRow[] {
  * surface that stacks the two without saying which is which invites the
  * operator to read a stale count as current, so the drift is stated instead.
  */
-export function snapshotDrift(
+function snapshotDrift(
 	snapshot: GrowthSnapshot | null | undefined,
 	liveDomainCount: number,
 ): { drifted: boolean; snapshotDomains: number } | null {
@@ -178,7 +178,7 @@ export function snapshotDrift(
 // Presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-export function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
+function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 	useOsFormattingPreferences();
 	const filled = Math.max(
 		0,
@@ -239,7 +239,7 @@ export function ExpertiseDomainRow({ row }: { row: ExpertiseRow }) {
 	);
 }
 
-export function ExpertiseEmpty() {
+function ExpertiseEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>
@@ -257,11 +257,7 @@ export function ExpertiseEmpty() {
 	);
 }
 
-export function GrowthSnapshotPanel({
-	snapshot,
-}: {
-	snapshot: GrowthSnapshot;
-}) {
+function GrowthSnapshotPanel({ snapshot }: { snapshot: GrowthSnapshot }) {
 	useOsFormattingPreferences();
 	return (
 		<MetricGrid

@@ -30,15 +30,11 @@ import opportunityCardsManifest from "./demo-pack/opportunity-cards-manifest.jso
 type Row = Record<string, unknown>;
 
 const DAY_MS = 86_400_000;
-export const DEMO_PACK_MAX_AGE_MS = 7 * DAY_MS;
+const DEMO_PACK_MAX_AGE_MS = 7 * DAY_MS;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
 /** Move every ISO instant in `value` by the distance between `anchor` and `nowMs`. */
-export function shiftDemoDates<T>(
-	value: T,
-	anchorIso: string,
-	nowMs: number,
-): T {
+function shiftDemoDates<T>(value: T, anchorIso: string, nowMs: number): T {
 	const delta = nowMs - Date.parse(anchorIso);
 	const walk = (node: unknown): unknown => {
 		if (typeof node === "string")

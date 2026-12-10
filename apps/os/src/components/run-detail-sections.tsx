@@ -51,7 +51,7 @@ import { formatCount, formatPercent, formatBytes } from "@/lib/format";
 import { workItemDetailQueryOptions } from "@/lib/os-query-options";
 import { formatDurationMs } from "@/lib/time";
 
-export function RunArtifactRow({
+function RunArtifactRow({
 	artifact,
 }: {
 	artifact: SkillWorkflowArtifactSummary;
@@ -92,7 +92,7 @@ export function RunWorkItemLink({ workItemId }: { workItemId: string }) {
 	);
 }
 
-export function RunRationaleRow({ record }: { record: RationaleRecord }) {
+function RunRationaleRow({ record }: { record: RationaleRecord }) {
 	const detail = [
 		record.category,
 		`confidence ${formatPercent(record.confidence)}`,

@@ -39,7 +39,7 @@ type InspectionProvenance = {
 	observedAt: string;
 };
 
-export function sameInspectionProvenance(
+function sameInspectionProvenance(
 	inventory: InspectionProvenance,
 	file: InspectionProvenance,
 ): boolean {
@@ -69,7 +69,7 @@ export function decodeWorkstationInspectionText(value: string): string | null {
 	}
 }
 
-export function decodeWorkstationInventory(result: {
+function decodeWorkstationInventory(result: {
 	files?: Entry[];
 }): Entry[] | null {
 	return result.files ?? null;

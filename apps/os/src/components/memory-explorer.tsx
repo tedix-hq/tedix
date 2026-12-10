@@ -47,8 +47,8 @@ import { absoluteTime, relativeTime } from "@/lib/time";
 // ---------------------------------------------------------------------------
 
 /** `graph.visualization` caps `maxNodes` at 500 and `depth` at 5. */
-export const GRAPH_MAX_NODES = 60;
-export const GRAPH_DEPTH = 2;
+const GRAPH_MAX_NODES = 60;
+const GRAPH_DEPTH = 2;
 
 /**
  * `rationaleRecords.list` inherits the SHARED `PaginationSchema` cap of 100 —
@@ -77,13 +77,13 @@ type KnowledgeNodeType =
 	| "skill"
 	| "knowledge_entry";
 
-export interface KnowledgeNodeInput {
+interface KnowledgeNodeInput {
 	id: string;
 	label: string;
 	type: KnowledgeNodeType;
 }
 
-export interface KnowledgeEdgeInput {
+interface KnowledgeEdgeInput {
 	source: string;
 	target: string;
 	type: string;
@@ -124,7 +124,7 @@ interface KnowledgeLayoutEdge {
 	path: string;
 }
 
-export interface KnowledgeLayout {
+interface KnowledgeLayout {
 	nodes: KnowledgeLayoutNode[];
 	edges: KnowledgeLayoutEdge[];
 	size: number;
@@ -133,7 +133,7 @@ export interface KnowledgeLayout {
 }
 
 /** SVG has no text overflow; a label is clipped in data, not in CSS. */
-export function truncateLabel(text: string, maxChars: number): string {
+function truncateLabel(text: string, maxChars: number): string {
 	if (text.length <= maxChars) return text;
 	return `${text.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
@@ -146,7 +146,7 @@ export function truncateLabel(text: string, maxChars: number): string {
  * order within a ring is (degree desc, id) so the same graph always draws the
  * same way regardless of the order the read returned.
  */
-export function layoutKnowledgeGraph(
+function layoutKnowledgeGraph(
 	nodes: readonly KnowledgeNodeInput[],
 	edges: readonly KnowledgeEdgeInput[],
 ): KnowledgeLayout {
@@ -278,7 +278,7 @@ const NODE_TYPE_CLASSES: Record<KnowledgeNodeType, string> = {
  * drawn — a separate health read could describe a different moment. Null means
  * the map is current and needs no caveat.
  */
-export function graphFreshnessNote(
+function graphFreshnessNote(
 	meta:
 		| {
 				graphConfigured: boolean;
@@ -320,7 +320,7 @@ export function graphFreshnessNote(
 // Section component
 // ---------------------------------------------------------------------------
 
-export function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
+function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
 	if (layout.nodes.length === 0) return null;
 	const byId = new Map(layout.nodes.map((node) => [node.id, node]));
 	const endpoint = (id: string) => {
@@ -457,7 +457,7 @@ export function KnowledgeMap({ layout }: { layout: KnowledgeLayout }) {
 	);
 }
 
-export function KnowledgeMapEmpty() {
+function KnowledgeMapEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>

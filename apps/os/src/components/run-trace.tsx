@@ -59,7 +59,7 @@ const EVENT_ENVELOPE_KEYS = new Set(["approvalId", "eventType", "type"]);
  * gate resolved with, or the envelope fields when no payload was recorded.
  * Truncated hard — this renders inside a row, and evidence is not a viewer.
  */
-export function summarizeEventEvidence(
+function summarizeEventEvidence(
 	step: SkillWorkflowStep,
 	maxLength = 160,
 ): string | null {
@@ -181,7 +181,7 @@ const RECONCILIATION_VARIANTS: Record<ReconciliationTone, BadgeVariant> = {
  * A retired instance is a permanent fence (never restartable), an unreconciled
  * terminal row is unverified, and a stale in-flight row is drifting.
  */
-export function reconciliationTone(
+function reconciliationTone(
 	run: Pick<SkillRun, "status" | "workflowRetiredAt" | "lastReconciledAt">,
 ): ReconciliationTone {
 	if (run.workflowRetiredAt) return "blocked";
@@ -193,7 +193,7 @@ export function reconciliationTone(
 		: "done";
 }
 
-export function reconciliationLabel(
+function reconciliationLabel(
 	run: Pick<SkillRun, "status" | "workflowRetiredAt" | "lastReconciledAt">,
 ): string {
 	if (run.workflowRetiredAt) return "Instance retired";
@@ -206,7 +206,7 @@ export function reconciliationLabel(
  * shape moves with the engine version. Only the lifecycle status is stable
  * enough to render; everything else stays in the step evidence.
  */
-export function engineStatusLabel(
+function engineStatusLabel(
 	engine: Record<string, unknown> | null | undefined,
 ): string | null {
 	if (!engine) return null;

@@ -55,7 +55,7 @@ function commonRoot(paths: string[]): string | null {
 		: null;
 }
 
-export async function readSkillBundle(
+async function readSkillBundle(
 	files: readonly File[],
 ): Promise<SkillBundleDraft> {
 	if (files.length === 0) throw new Error("Choose a skill folder to import.");

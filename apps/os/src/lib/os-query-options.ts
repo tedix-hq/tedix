@@ -1540,9 +1540,6 @@ export const workSchedulerQueryOptions = () =>
 		input: { limit: 50, candidateLimit: 200 },
 	});
 
-export const workAdmissionSpecificationQueryOptions = (id: string) =>
-	osQuery.workItems.getAdmissionSpecification.queryOptions({ input: { id } });
-
 export const workResourcePoolsQueryOptions = (
 	cursor?: string,
 	resourceKey?: string,

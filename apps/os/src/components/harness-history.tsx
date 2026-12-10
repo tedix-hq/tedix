@@ -64,7 +64,7 @@ const ADVANCEABLE: ReadonlySet<HarnessPromotionStatus> = new Set([
 ]);
 
 /** Plain-language result of one advance call. */
-export function describeAdvance(
+function describeAdvance(
 	decision: {
 		applied: boolean;
 		nextStatus: HarnessPromotionStatus;
@@ -188,7 +188,7 @@ function newestFirst<T extends { createdAt: string }>(rows: readonly T[]): T[] {
 	);
 }
 
-export function filterVersions(
+function filterVersions(
 	versions: readonly HarnessVersion[],
 	filter: VersionFilter,
 ): HarnessVersion[] {
@@ -197,7 +197,7 @@ export function filterVersions(
 	);
 }
 
-export function filterRuns(
+function filterRuns(
 	runs: readonly HarnessEvalRun[],
 	filter: RunFilter,
 ): HarnessEvalRun[] {

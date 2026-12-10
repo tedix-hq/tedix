@@ -105,7 +105,7 @@ const failedStep = (step: SkillWorkflowStep) =>
  * `skill-run-failed:<skillId>`, so a closed item for the same skill or an
  * item for another skill is never the one to link.
  */
-export function openSkillRunFailedItem(
+function openSkillRunFailedItem(
 	rows: readonly WorkItemRow[],
 	skillId: string,
 ): SkillRunFailedItem | null {

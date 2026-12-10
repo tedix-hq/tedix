@@ -409,7 +409,7 @@ function DeleteRunData({ run }: { run: SkillRunSummary }) {
 	);
 }
 
-export function SkillRunTable({
+function SkillRunTable({
 	runs,
 	filtered = false,
 	statusOnly = filtered,

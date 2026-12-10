@@ -139,7 +139,7 @@ function PermissionBadges({
 	);
 }
 
-export function RolePermissionsMatrix() {
+function RolePermissionsMatrix() {
 	return (
 		<>
 			<div className="max-lg:hidden">
@@ -226,7 +226,7 @@ export function RolePermissionsMatrix() {
 	);
 }
 
-export function CapabilityScopeReference() {
+function CapabilityScopeReference() {
 	return (
 		<>
 			<div className="max-lg:hidden">

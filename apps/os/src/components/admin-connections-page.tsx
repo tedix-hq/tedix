@@ -102,7 +102,7 @@ import { ConnectionToolSummary } from "@/components/connection-tool-summary";
 import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
 import { CustomProvidersDialog } from "@/components/connections-custom-providers-dialog";
 
-export function connectionInventoryCountLabel(
+function connectionInventoryCountLabel(
 	shown: number,
 	loaded: number,
 	hasMore: boolean,
@@ -111,7 +111,7 @@ export function connectionInventoryCountLabel(
 }
 
 /** Search and status tabs over exact account rows, in either owner scope. */
-export function filterAccountRows(
+function filterAccountRows(
 	rows: ConnectionInventoryRow[],
 	q: string,
 	status: ConnectionStatusFilter,

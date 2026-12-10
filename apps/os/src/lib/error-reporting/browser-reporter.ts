@@ -20,9 +20,9 @@ import type {
 import { normalizePageLocation } from "./report";
 
 /** Reports accepted per rolling window, per tab. */
-export const MAX_REPORTS_PER_WINDOW = 10;
+const MAX_REPORTS_PER_WINDOW = 10;
 /** Rolling window in milliseconds. */
-export const REPORT_WINDOW_MS = 60_000;
+const REPORT_WINDOW_MS = 60_000;
 
 /** Allowlisted context available at a capture site. */
 export type OsReportOptions = Readonly<{

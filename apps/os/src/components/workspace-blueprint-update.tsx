@@ -41,7 +41,7 @@ type Candidate = { id: string; revision: number };
  * or null when it is up to date, hand-made, or the owner already chose to
  * stay on this version after looking at that same update.
  */
-export function blueprintUpdateCandidate(
+function blueprintUpdateCandidate(
 	workspace: Pick<
 		OsWorkspace,
 		"sourceBlueprintRevisionNumber" | "blueprintDecision"
@@ -77,7 +77,7 @@ const REQUIREMENT_CHANGE: Record<string, string> = {
 };
 
 /** Plain-language lines for what an update changes. */
-export function blueprintUpdateChanges(
+function blueprintUpdateChanges(
 	report: Pick<
 		OsBlueprintUpgradeReport,
 		"gadgetChanges" | "requirementChanges"

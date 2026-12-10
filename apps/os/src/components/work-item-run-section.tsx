@@ -209,7 +209,7 @@ function RunHeader({
  * follow-ups people sent. While the run is in progress it also takes a
  * follow-up and a request to stop.
  */
-export function WorkItemRunView({
+function WorkItemRunView({
 	workItemId,
 	run,
 	attempt,

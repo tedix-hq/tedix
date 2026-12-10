@@ -114,7 +114,7 @@ export const PROJECT_STATUS_GROUPS = [
 
 export type ProjectWhoFilter = "all" | "needs_you" | "mine";
 
-export type ProjectListFilter = {
+type ProjectListFilter = {
 	query: string;
 	who: ProjectWhoFilter;
 	/** A section key, or null for every section. */
@@ -122,7 +122,7 @@ export type ProjectListFilter = {
 };
 
 /** Every portfolio row as a list entry; nothing is dropped or folded away. */
-export function projectListEntries(
+function projectListEntries(
 	rows: readonly ProjectPortfolioEntry[],
 	buckets: readonly PortfolioBucket[],
 	openInteractions: readonly InboxRow[] = [],
@@ -155,7 +155,7 @@ export function projectListEntries(
 	});
 }
 
-export function filterProjects(
+function filterProjects(
 	entries: readonly ProjectListEntry[],
 	filter: ProjectListFilter,
 	currentUserId?: string,
@@ -189,7 +189,7 @@ const byRecentActivity = (a: ProjectListEntry, b: ProjectListEntry) =>
 	a.title.localeCompare(b.title);
 
 /** Status groups in a fixed order, newest activity first; empty groups are left out. */
-export function groupProjectsByStatus(entries: readonly ProjectListEntry[]) {
+function groupProjectsByStatus(entries: readonly ProjectListEntry[]) {
 	return PROJECT_STATUS_GROUPS.map((group) => ({
 		...group,
 		entries: entries
@@ -199,7 +199,7 @@ export function groupProjectsByStatus(entries: readonly ProjectListEntry[]) {
 }
 
 /** Sections that hold at least one project, in the owner's configured order. */
-export function usedSections(
+function usedSections(
 	entries: readonly ProjectListEntry[],
 	buckets: readonly PortfolioBucket[],
 ) {
@@ -213,7 +213,7 @@ export function usedSections(
 }
 
 /** The first line of a description that carries words, without list/heading marks. */
-export function projectBriefLine(description: string | null): string | null {
+function projectBriefLine(description: string | null): string | null {
 	for (const line of description?.split(/\r?\n/) ?? []) {
 		const text = line.replace(/^\s*(?:#+|[-*>]|\d+[.)])\s*/, "").trim();
 		if (text) return text;
@@ -222,7 +222,7 @@ export function projectBriefLine(description: string | null): string | null {
 }
 
 /** Placeholder briefs (containing "No records yet; owner to define") read as empty. */
-export function isPlaceholderBrief(brief: string): boolean {
+function isPlaceholderBrief(brief: string): boolean {
 	return /\bno records yet\b/i.test(brief);
 }
 
@@ -253,7 +253,7 @@ const HEALTH_VARIANT = {
  * on the platform domain this OS runs under. Null when the slug is not a valid
  * tenant hostname label.
  */
-export function crossOrgPortfolioUrl(slug: string): string | null {
+function crossOrgPortfolioUrl(slug: string): string | null {
 	const hostname =
 		typeof window === "undefined" ? "" : window.location.hostname;
 	const platformDomain =
@@ -295,7 +295,7 @@ export type FactoryGroup = {
 };
 
 /** Factories grouped by tedi, in the server's order; unassigned ones last. */
-export function groupFactories(
+function groupFactories(
 	rows: readonly FactoryScoreboardEntry[],
 ): FactoryGroup[] {
 	const groups = new Map<string, FactoryScoreboardEntry[]>();
@@ -850,7 +850,7 @@ type GoalDialog =
 	| { kind: "edit"; goal: Objective }
 	| { kind: "delete"; goal: Objective };
 
-export function GoalsOverview({
+function GoalsOverview({
 	onRetry,
 	retrying,
 	goals,

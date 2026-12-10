@@ -277,7 +277,7 @@ export function shouldReconcileApprovalsOnStreamOpen(
 }
 
 /** A card the operator is still being asked to decide — expiry is terminal. */
-export function isUnresolvedApprovalCard(card: ApprovalCardData): boolean {
+function isUnresolvedApprovalCard(card: ApprovalCardData): boolean {
 	return card.expired !== true;
 }
 
@@ -319,7 +319,7 @@ const ROLE_ORDER_RANK: Record<HomeMessage["role"], number> = {
 	assistant: 4,
 };
 
-export function compareHomeMessages(a: HomeMessage, b: HomeMessage): number {
+function compareHomeMessages(a: HomeMessage, b: HomeMessage): number {
 	const at = Date.parse(a.createdAt);
 	const bt = Date.parse(b.createdAt);
 	if (at !== bt) return at - bt;

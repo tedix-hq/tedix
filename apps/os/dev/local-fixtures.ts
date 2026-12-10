@@ -17,48 +17,12 @@ import { osShareTitleSlug } from "@tedix/api-contract/utils/share-slug";
 import { applyDemoPack, demoPackIsStale } from "./demo-pack";
 import { demoSendingBlock } from "@tedix/api-contract/utils/demo-sending-gate";
 import {
-	documentContent,
-	sheetContent,
-	deckContent,
-} from "./local-output-content";
-import {
 	API_KEYS,
 	localSuspendedAgentSeats,
 	ORG_MEMBERSHIP,
 	setLocalApiKeys,
 } from "./local-fixtures/apps";
-import { MCP_PAYMENT_RECEIPT } from "./local-fixtures/billing";
-import {
-	APP_STOREFRONT,
-	BLUEPRINT_DRAFT,
-	BLUEPRINT_PUBLISHED,
-	BLUEPRINT_SUPPORT,
-	CHILD_RUN_DELEGATING,
-	COLLAB_PROPOSAL_ACCEPTED,
-	COLLAB_PROPOSAL_OPEN,
-	CONVERSATION_DELEGATION,
-	CONVERSATION_HOME,
-	fid,
-	GADGET_DASHBOARD,
-	HOME_RUN_DELEGATING,
-	HOME_RUN_DONE,
-	ORG_ID,
-	OUTPUT_DECK,
-	OUTPUT_DOCUMENT,
-	OUTPUT_SHEET,
-	RPC_ERROR_STATUS,
-	RpcError,
-	RUN_CHURN_FAILED,
-	RUN_REVENUE_OK,
-	setSeq,
-	SKILL_CHURN,
-	SKILL_REVENUE,
-	T0,
-	TEDI_MILES,
-	TEDI_NOVA,
-	WORKSPACE_REVENUE,
-	WORKSPACE_SUPPORT,
-} from "./local-fixtures/core";
+import { RPC_ERROR_STATUS, RpcError, setSeq, T0 } from "./local-fixtures/core";
 import { latestRevision, localGalleryPage } from "./local-fixtures/lookups";
 import { MEMORY_HEALTH } from "./local-fixtures/memory";
 import { localSnoozes } from "./local-fixtures/office";
@@ -184,8 +148,6 @@ export function enableDemoPack(): void {
 	demoPackBuiltAt = installDemoPack();
 }
 
-export const isDemoPackEnabled = (): boolean => demoPackBuiltAt !== null;
-
 export const LOCAL_RPC_PROCEDURES: readonly string[] = Object.keys(handlers);
 
 function installDemoPack(): number {
@@ -211,42 +173,6 @@ function installDemoPack(): number {
 	installWorkViewFixtures();
 	return builtAt;
 }
-
-/** Fixture ids the unit tests (and curl probes) address directly. */
-export const LOCAL_FIXTURE_IDS = {
-	orgId: ORG_ID,
-	tediMiles: TEDI_MILES,
-	tediNova: TEDI_NOVA,
-	workspaceRevenue: WORKSPACE_REVENUE,
-	workspaceSupport: WORKSPACE_SUPPORT,
-	gadgetDashboard: GADGET_DASHBOARD,
-	outputDocument: OUTPUT_DOCUMENT,
-	outputSheet: OUTPUT_SHEET,
-	outputDeck: OUTPUT_DECK,
-	collaborationProposalOpen: COLLAB_PROPOSAL_OPEN,
-	collaborationProposalAccepted: COLLAB_PROPOSAL_ACCEPTED,
-	blueprintPublished: BLUEPRINT_PUBLISHED,
-	blueprintDraft: BLUEPRINT_DRAFT,
-	blueprintSupport: BLUEPRINT_SUPPORT,
-	conversationHome: CONVERSATION_HOME,
-	conversationDelegation: CONVERSATION_DELEGATION,
-	homeRunDone: HOME_RUN_DONE,
-	homeRunDelegating: HOME_RUN_DELEGATING,
-	childRunDelegating: CHILD_RUN_DELEGATING,
-	skillRunCompleted: RUN_REVENUE_OK,
-	skillRevenue: SKILL_REVENUE,
-	skillChurn: SKILL_CHURN,
-	skillRunFailed: RUN_CHURN_FAILED,
-	appStorefront: APP_STOREFRONT,
-	approvalPending: fid("71", 1),
-	/** The "CI/CD Pipeline" API key, addressable on /admin/api-keys. */
-	apiKeyCicd: fid("96", 1),
-	/** The one settled MCP payment event, addressable as a receipt. */
-	paymentReceipt: MCP_PAYMENT_RECEIPT,
-	documentContent,
-	sheetContent,
-	deckContent,
-} as const;
 
 // ---------------------------------------------------------------------------
 // Wire envelope

@@ -149,7 +149,7 @@ import {
 const PROJECTION_FAILURE_FALLBACK =
 	"This list could not be loaded. Try again; if it keeps failing, ask an administrator to check the service status.";
 
-export function WorkItemInspectorPage({
+function WorkItemInspectorPage({
 	children,
 	ref,
 }: {
@@ -164,7 +164,7 @@ export function WorkItemInspectorPage({
 	);
 }
 
-export function WorkItemReadOnlyLedgers({
+function WorkItemReadOnlyLedgers({
 	acceptanceContract,
 	attempts,
 	attemptsError,
@@ -400,7 +400,7 @@ export function WorkItemReadOnlyLedgers({
 	);
 }
 
-export function evidenceTrustLabel(reference: {
+function evidenceTrustLabel(reference: {
 	kind: string;
 	status: string;
 	bundleDigestKind?: string | null;
@@ -458,7 +458,7 @@ function EvidencePreview({
 	);
 }
 
-export function EvidencePreviewResult({
+function EvidencePreviewResult({
 	error,
 	onRetry,
 	retrying,
@@ -574,7 +574,7 @@ export function workOwnerName(
 	return named ?? OS_COPY.work.ownerUnavailable;
 }
 
-export function workOwnerTitle(
+function workOwnerTitle(
 	type: string | null | undefined,
 	id: string | null,
 	names?: PrincipalNames,
@@ -603,7 +603,7 @@ function ReadinessStatus({ state }: { state?: WorkItemReadiness }) {
 	return <span className="text-kumo-subtle">Not evaluated</span>;
 }
 
-export function WorkItemStatusSummary({
+function WorkItemStatusSummary({
 	disposition,
 	accountableOwnerType,
 	accountableOwnerId,
@@ -1162,7 +1162,7 @@ type ProjectProgress = {
 };
 
 /** "10 of 11 Work items done", counting neither cancelled items nor drafts twice. */
-export function projectProgressCopy(progress: ProjectProgress | undefined): {
+function projectProgressCopy(progress: ProjectProgress | undefined): {
 	value: string;
 	description?: string;
 } {
@@ -1285,7 +1285,7 @@ export function EvidenceReference({
 	);
 }
 
-export function compactEvidenceUri(uri: string): string {
+function compactEvidenceUri(uri: string): string {
 	if (uri.length <= 52) return uri;
 	return `${uri.slice(0, 35)}…${uri.slice(-14)}`;
 }
@@ -1301,7 +1301,7 @@ type WorkAttemptActivityFields = {
 	runnerMetrics?: Record<string, unknown>;
 };
 
-export function workAttemptSessionLabel(session: string): string {
+function workAttemptSessionLabel(session: string): string {
 	if (!session.startsWith("codex:")) return "Agent session";
 	const slug =
 		/^codex:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}[-:]([a-z][a-z0-9-]*)$/i.exec(
@@ -1310,7 +1310,7 @@ export function workAttemptSessionLabel(session: string): string {
 	return slug ? `Codex chat · ${slug}` : "Codex chat";
 }
 
-export function WorkAttemptActivity({
+function WorkAttemptActivity({
 	attempt,
 }: {
 	attempt: WorkAttemptActivityFields;
@@ -1387,7 +1387,7 @@ function attemptOutcomeLabel(attempt: {
 		: "No recorded outcome";
 }
 
-export function recordedSettlementCommits(
+function recordedSettlementCommits(
 	metadata?: Record<string, unknown>,
 ): string[] {
 	const settlement = metadata?.settlement;
@@ -1412,7 +1412,7 @@ export function recordedSettlementCommits(
 	];
 }
 
-export function WorkRecordedOutcome({
+function WorkRecordedOutcome({
 	onRetry,
 	retrying,
 	attempt,

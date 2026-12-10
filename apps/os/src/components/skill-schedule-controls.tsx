@@ -58,9 +58,7 @@ export function useUpdateSkillSchedule(
 }
 
 /** The single fixed time-of-day a cron pins, when it pins one. */
-export function cronFixedTime(
-	cron: string,
-): { hour: number; minute: number } | null {
+function cronFixedTime(cron: string): { hour: number; minute: number } | null {
 	const fields = cron.trim().split(/\s+/);
 	if (fields.length !== 5) return null;
 	const [minute, hour] = fields;
@@ -71,11 +69,7 @@ export function cronFixedTime(
 }
 
 /** Swap only the minute and hour fields; the day pattern is preserved. */
-export function retimedCron(
-	cron: string,
-	hour: number,
-	minute: number,
-): string {
+function retimedCron(cron: string, hour: number, minute: number): string {
 	const fields = cron.trim().split(/\s+/);
 	fields[0] = String(minute);
 	fields[1] = String(hour);

@@ -71,7 +71,7 @@ async function shareRequest(path: string, body: unknown): Promise<OpenedShare> {
  * A refresh that says the file is `unchanged` carries no body: the page keeps
  * the one it already shows. Anything else is taken as sent.
  */
-export function keepShownContent(
+function keepShownContent(
 	payload: OpenedShare,
 	shown: SharePayload["resource"] | undefined,
 ): OpenedShare {

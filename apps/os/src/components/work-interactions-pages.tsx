@@ -147,7 +147,7 @@ function requestSender(
 	);
 }
 
-export function NeedsYouNowSection({
+function NeedsYouNowSection({
 	rows,
 	names,
 }: {
@@ -315,7 +315,7 @@ export function NeedsYouNowSection({
 	);
 }
 
-export type WorkQuestionsView = {
+type WorkQuestionsView = {
 	view: "inbox" | "outbox" | "audit";
 	state: "open" | "all";
 };

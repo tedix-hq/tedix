@@ -911,7 +911,7 @@ function PaymentReservationsPanel() {
 	);
 }
 
-export function BudgetPoliciesPanel({
+function BudgetPoliciesPanel({
 	policies,
 	latestSettlement,
 	canManage = true,

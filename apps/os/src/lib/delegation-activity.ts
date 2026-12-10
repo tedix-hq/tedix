@@ -10,7 +10,7 @@ import { sanitizeUntrustedText } from "@/lib/untrusted-text";
  */
 
 /** No recorded activity for this long reads as "may be stuck". */
-export const DELEGATION_STALL_AFTER_MS = 3 * 60_000;
+const DELEGATION_STALL_AFTER_MS = 3 * 60_000;
 
 /** The minimal event shape both the stream and the evidence read carry. */
 export type DelegationEvent = {
@@ -194,7 +194,7 @@ export function describeTool(name: string): ToolVerb {
 }
 
 /** The finished form of {@link describeTool}, for step rows and tests. */
-export function plainToolName(name: string): string {
+function plainToolName(name: string): string {
 	return describeTool(name).past;
 }
 
@@ -223,9 +223,7 @@ const FAILED_KINDS = new Set([
  * end merged, duration when both are known), plus the few non-tool events a
  * person can act on. Out-of-order and re-delivered events are safe.
  */
-export function delegationSteps(
-	events: readonly DelegationEvent[],
-): DelegationStep[] {
+function delegationSteps(events: readonly DelegationEvent[]): DelegationStep[] {
 	const sorted = [...events].sort(
 		(a, b) => (parse(a.createdAt) ?? 0) - (parse(b.createdAt) ?? 0),
 	);

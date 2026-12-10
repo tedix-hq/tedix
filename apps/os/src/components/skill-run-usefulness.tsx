@@ -14,9 +14,7 @@ import type { osApi } from "@/lib/api";
 import { runUsefulnessQueryOptions } from "@/lib/os-query-options";
 import { TONE_BADGE_VARIANTS } from "@/lib/status-tone";
 
-export type RunUsefulness = Awaited<
-	ReturnType<typeof osApi.skills.getRunUsefulness>
->;
+type RunUsefulness = Awaited<ReturnType<typeof osApi.skills.getRunUsefulness>>;
 
 const NOT_ASSESSED_REASON: Record<RunUsefulness["reason"], string> = {
 	assessment:
@@ -59,11 +57,7 @@ const VERDICT: Record<
  * effect fit the linked Work Item's accepted outcome. Nothing here proves the
  * run succeeded, and an unknown verdict is shown as "Not assessed".
  */
-export function SkillRunUsefulnessView({
-	usefulness,
-}: {
-	usefulness: RunUsefulness;
-}) {
+function SkillRunUsefulnessView({ usefulness }: { usefulness: RunUsefulness }) {
 	const verdict =
 		usefulness.reason === "assessment" && usefulness.alignment !== "unknown"
 			? VERDICT[usefulness.alignment]

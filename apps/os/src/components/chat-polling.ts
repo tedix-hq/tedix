@@ -17,7 +17,7 @@ export const RUN_POLL_INTERVAL_MS = 4000;
 
 export const MESSAGES_PAGE_LIMIT = 50;
 
-export function runSetPollInterval(input: {
+function runSetPollInterval(input: {
 	active: boolean;
 	forceActive: boolean;
 	realtimeDegraded: boolean;
@@ -42,7 +42,7 @@ export type FirstSendInFlight = {
 };
 
 /** Fast enough to read as immediate, bounded to a few reads per new thread. */
-export const FIRST_SEND_CONFIRM_POLL_MS = 1000;
+const FIRST_SEND_CONFIRM_POLL_MS = 1000;
 
 /**
  * A new thread has no stream until its enqueue answers, and that answer waits
@@ -63,7 +63,7 @@ export function firstSendConfirmPollMs(
 }
 
 /** Bounded re-reads after a transient transcript failure (about 2.5 min). */
-export const TRANSCRIPT_TRANSIENT_RETRIES = 6;
+const TRANSCRIPT_TRANSIENT_RETRIES = 6;
 
 /**
  * Delay before re-reading a transcript whose read failed transiently (503,

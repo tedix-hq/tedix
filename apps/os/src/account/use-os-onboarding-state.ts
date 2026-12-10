@@ -13,7 +13,7 @@ export interface OsOnboardingMembership {
 	organizationType: string;
 }
 
-export function selectOsOnboardingOwner(
+function selectOsOnboardingOwner(
 	memberships: readonly OsOnboardingMembership[],
 ): OsOnboardingMembership | undefined {
 	return (

@@ -16,7 +16,7 @@ export type InstallPromptEvent = Event & {
 
 export type InstallHintKind = "ios" | "prompt";
 
-export const INSTALL_HINT_SEEN_KEY = "tedix-os:install-hint-seen";
+const INSTALL_HINT_SEEN_KEY = "tedix-os:install-hint-seen";
 
 let capturedPrompt: InstallPromptEvent | null = null;
 const listeners = new Set<() => void>();

@@ -402,7 +402,7 @@ export function WorkHomeOverview({ children }: { children?: ReactNode }) {
 	);
 }
 
-export function OverviewSections() {
+function OverviewSections() {
 	const [now] = useState(() => new Date());
 	const mattersThrough = workHomeMattersThrough(now);
 	const readiness = useQuery({

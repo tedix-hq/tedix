@@ -43,7 +43,7 @@ export interface TediToolEvent {
  * asserted — the compact `summary: true` projection DROPS payload entirely,
  * which is exactly why the telemetry reads must never request it.
  */
-export function mapRuntimeToolEvent(event: TediRuntimeEvent): TediToolEvent {
+function mapRuntimeToolEvent(event: TediRuntimeEvent): TediToolEvent {
 	const payload = (event.payload ?? {}) as Record<string, unknown>;
 	return {
 		id: event.id,
@@ -111,7 +111,7 @@ export interface ToolEventFilter {
 }
 
 /** The tool-name bucket an unnamed event falls into, shown as-is in the UI. */
-export const UNNAMED_TOOL = "(unnamed tool)";
+const UNNAMED_TOOL = "(unnamed tool)";
 
 export function toolLabel(toolName: string | null): string {
 	return toolName ?? UNNAMED_TOOL;

@@ -106,9 +106,7 @@ function eventField(event: RuntimeStreamEvent, name: string): unknown {
 	return top !== undefined ? top : payloadRecord(event)[name];
 }
 
-export function readStreamedPhase(
-	event: RuntimeStreamEvent,
-): StreamedPhase | null {
+function readStreamedPhase(event: RuntimeStreamEvent): StreamedPhase | null {
 	if (event.kind !== "message.phase") return null;
 	const phase = eventField(event, "phase");
 	if (!isChatRuntimePhase(phase)) return null;

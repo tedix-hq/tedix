@@ -37,7 +37,7 @@ const UUID_PREFIX = /^[0-9a-f]{8}-[0-9a-f]{4}/i;
  * The session name, only when it tells a person something the row does not
  * already say: never a raw session key, never a repeat of the Work item title.
  */
-export function contributorSessionName(
+function contributorSessionName(
 	contributor: Pick<
 		Contributor,
 		"name" | "sessionKey" | "harness" | "workItemTitle"

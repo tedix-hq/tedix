@@ -4,7 +4,7 @@ import { Button } from "./kumo/button";
 import { DateTimePicker } from "./kumo/date-picker";
 import { PopoverRoot, PopoverTrigger, PopoverContent } from "./kumo/popover";
 
-export function tomorrowMorning(now = new Date()) {
+function tomorrowMorning(now = new Date()) {
 	const tomorrow = new Date(now);
 	tomorrow.setDate(tomorrow.getDate() + 1);
 	tomorrow.setHours(9, 0, 0, 0);

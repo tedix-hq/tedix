@@ -22,10 +22,10 @@ import { clipped, MAX_STRING_CHARS } from "./serialize-exception";
  * (`MAX_STACK_CHARS`, 16 KiB) plus small scalars; 32 KiB leaves headroom for
  * JSON escaping without letting the endpoint accept an arbitrary upload.
  */
-export const MAX_CLIENT_ERROR_BODY_BYTES = 32 * 1024;
+const MAX_CLIENT_ERROR_BODY_BYTES = 32 * 1024;
 
 /** Reports logged per isolate per window before the sink starts shedding. */
-export const MAX_LOGGED_REPORTS_PER_WINDOW = 60;
+const MAX_LOGGED_REPORTS_PER_WINDOW = 60;
 /** Log-shedding window in milliseconds. */
 export const LOG_WINDOW_MS = 10_000;
 
@@ -46,7 +46,7 @@ export type OsClientErrorContext = Readonly<{
 	reportedUserId?: string;
 }>;
 
-export type OsClientErrorEventV1 = Readonly<{
+type OsClientErrorEventV1 = Readonly<{
 	event: typeof CLIENT_ERROR_LOG_EVENT;
 	receivedAt: string;
 	tenant: string;

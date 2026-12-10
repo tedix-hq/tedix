@@ -19,7 +19,7 @@ import { errorMessage } from "@/lib/orpc-error";
 import { isWorkspaceAccessDenied } from "@/lib/workspace-verification";
 
 /** Why leaving is not possible, in the words shown to the person. */
-export const LEAVE_BLOCKED_TEXT: Record<
+const LEAVE_BLOCKED_TEXT: Record<
 	Exclude<OsWorkspaceLeaveStatus, "allowed">,
 	string
 > = {
@@ -30,7 +30,7 @@ export const LEAVE_BLOCKED_TEXT: Record<
 	link: "You have access through a share link that is still on, so leaving wouldn't remove it. Ask the owner to turn the link off.",
 };
 
-export const LEAVE_CONFIRM_TEXT =
+const LEAVE_CONFIRM_TEXT =
 	"You will no longer be able to open this workspace or anything in it. People you invited lose the access you gave them. To come back, someone has to invite you again.";
 
 function workspaceAccessOptions(workspaceId: string) {

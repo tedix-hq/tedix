@@ -30,7 +30,7 @@ const STATUS_VARIANT: Record<HomeChildRunTreeNode["status"], BadgeVariant> = {
 };
 
 /** The delegated runs to list: every branch handed to a tedi, in tree order. */
-export function delegatedChildRuns(
+function delegatedChildRuns(
 	tree: HomeChildRunTree | undefined,
 ): HomeChildRunTreeNode[] {
 	const walk = (nodes: HomeChildRunTreeNode[]): HomeChildRunTreeNode[] =>

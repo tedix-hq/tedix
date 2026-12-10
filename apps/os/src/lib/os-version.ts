@@ -1,4 +1,4 @@
-export const OS_VERSION_POLL_MS = 10 * 60 * 1000;
+const OS_VERSION_POLL_MS = 10 * 60 * 1000;
 
 export function installOsVersionChecks({
 	buildSha,

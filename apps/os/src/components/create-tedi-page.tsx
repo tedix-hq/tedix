@@ -180,7 +180,7 @@ async function setSecret(tediId: string, name: string, value: string) {
 	await osApi.tediSecrets.set({ tediId, name, value });
 }
 
-export function buildRuntimeModelOverrides(model: string) {
+function buildRuntimeModelOverrides(model: string) {
 	return {
 		agents: {
 			defaults: {
@@ -192,7 +192,7 @@ export function buildRuntimeModelOverrides(model: string) {
 	};
 }
 
-export function parseIdentifierList(value: string): string[] {
+function parseIdentifierList(value: string): string[] {
 	return value
 		.split(/[\n,]/)
 		.map((item) => item.trim())
@@ -282,9 +282,8 @@ export function CreateTediPage({
 		...tediDetailQueryOptions(duplicateFrom ?? ""),
 		enabled: Boolean(duplicateFrom),
 	});
-	const [copiedToolPolicy, setCopiedToolPolicy] = useState<
-		TediType["toolPolicy"]
-	>(undefined);
+	const [copiedToolPolicy, setCopiedToolPolicy] =
+		useState<TediType["toolPolicy"]>(undefined);
 	const [prefilled, setPrefilled] = useState(false);
 	useEffect(() => {
 		if (!source.data || prefilled) return;

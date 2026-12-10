@@ -100,7 +100,7 @@ export type ActorTone = "neutral" | "active" | "done" | "warn";
  * agents as noteworthy; kernel/service/machine callers stay neutral — being a
  * machine actor on the audit trail is normal, not a warning.
  */
-export function actorTone(actorType: AuditActorType): ActorTone {
+function actorTone(actorType: AuditActorType): ActorTone {
 	switch (actorType) {
 		case "user":
 			return "active";
@@ -129,7 +129,7 @@ const ACTOR_TYPE_LABELS: Partial<Record<AuditActorType, string>> = {
 	m2m: "M2M",
 };
 
-export function auditActionLabel(action: string): string {
+function auditActionLabel(action: string): string {
 	if (action === "home.tool_write" || action === "home_tool_write")
 		return "Chat action";
 	if (action === OS_WORKSPACE_INSPECTION_ACTION)
@@ -139,7 +139,7 @@ export function auditActionLabel(action: string): string {
 	return sentenceCase(action.replaceAll(".", " "));
 }
 
-export function actorTypeLabel(actorType: AuditActorType): string {
+function actorTypeLabel(actorType: AuditActorType): string {
 	return ACTOR_TYPE_LABELS[actorType] ?? sentenceCase(actorType);
 }
 
@@ -202,14 +202,14 @@ function AuditIdentity({
 }
 
 /** How many resource-type facet tabs render beside "All". */
-export const FACET_LIMIT = 4;
+const FACET_LIMIT = 4;
 
 /**
  * Resource-type facets derived from returned data — `resourceType` is an open
  * string in the contract, so the filter values must come from the events
  * themselves, never a hardcoded enum. Most frequent first, name-tiebroken.
  */
-export function resourceTypeFacets(
+function resourceTypeFacets(
 	events: readonly AuditEvent[],
 	cap: number = FACET_LIMIT,
 ): string[] {
@@ -227,7 +227,7 @@ export function resourceTypeFacets(
 // Pure presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-export function AuditActorChip({ actorType }: { actorType: AuditActorType }) {
+function AuditActorChip({ actorType }: { actorType: AuditActorType }) {
 	const tone = actorTone(actorType);
 	return (
 		<Badge variant={ACTOR_TONE_BADGE_VARIANTS[tone]} data-tone={tone}>
@@ -295,7 +295,7 @@ export function AuditEventRow({
  * stable columns, while the existing row recipe remains the narrow-screen
  * representation where that density would force horizontal scanning.
  */
-export function AuditEventTable({
+function AuditEventTable({
 	events,
 	tediNames = {},
 	onInspect,
@@ -392,7 +392,7 @@ export function AuditEventTable({
 }
 
 /** Audit metadata comes from an open JSON field. Render it as escaped text. */
-export function formatAuditMetadata(metadata: AuditEvent["metadata"]): string {
+function formatAuditMetadata(metadata: AuditEvent["metadata"]): string {
 	if (metadata == null) return "No metadata recorded";
 	try {
 		return JSON.stringify(metadata, null, 2) ?? "No metadata recorded";
@@ -401,7 +401,7 @@ export function formatAuditMetadata(metadata: AuditEvent["metadata"]): string {
 	}
 }
 
-export function AuditEventDetails({
+function AuditEventDetails({
 	event,
 	tediNames = {},
 }: {
@@ -477,7 +477,7 @@ export type AuditActorOption = { id: string; label: string };
  * events already loaded, named the way their rows are. Typing any other actor
  * id still works; the server filters on the exact id.
  */
-export function auditActorOptions(
+function auditActorOptions(
 	events: readonly AuditEvent[],
 	tediNames: Record<string, string> = {},
 	directory: ActorDirectory = new Map(),
@@ -527,7 +527,7 @@ function auditFilterSummary(applied: AuditFilterValues): string {
  * parent re-keys this form on the applied values to keep drafts
  * back/forward-correct.
  */
-export function AuditFilters({
+function AuditFilters({
 	applied,
 	actorOptions = [],
 	onApply,

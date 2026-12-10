@@ -65,7 +65,7 @@ interface LimitHolder {
 }
 
 /** Who is using one shared limit right now, and until when. */
-export function LimitHolders({
+function LimitHolders({
 	details,
 	names,
 	activeReserved,

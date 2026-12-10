@@ -88,7 +88,7 @@ export type DraftSeed = {
  * The newest finished run of the live revision. The server grounds a draft
  * in exactly this run; without one it refuses with "Baseline advanced".
  */
-export function findBaselineRun(
+function findBaselineRun(
 	runs: readonly SkillRunSummary[],
 	revision: number,
 ): SkillRunSummary | null {
@@ -102,7 +102,7 @@ export function findBaselineRun(
 	return finished[0] ?? null;
 }
 
-export function isBaselineConflict(error: unknown): boolean {
+function isBaselineConflict(error: unknown): boolean {
 	return (
 		orpcErrorCode(error) === "CONFLICT" ||
 		/baseline advanced|execute the current revision/i.test(
@@ -142,7 +142,7 @@ function callError(call: SkillWorkflowToolCall): string {
  * applies at activation: the run must complete, report certification passed,
  * and have no failed call at all.
  */
-export function describeCertification(
+function describeCertification(
 	run: SkillRun | null | undefined,
 	artifacts: readonly { path: string; outcome: string }[] = [],
 	toolCalls: readonly SkillWorkflowToolCall[] = [],

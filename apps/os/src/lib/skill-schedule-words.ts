@@ -31,7 +31,7 @@ const DAY_ALIASES: Record<string, number> = {
 };
 
 /** Minutes a time zone is ahead of UTC at one instant. */
-export function zoneOffsetMinutes(instant: Date, timeZone: string): number {
+function zoneOffsetMinutes(instant: Date, timeZone: string): number {
 	try {
 		const parts = dateTimeParts(instant, {
 			timeZone,

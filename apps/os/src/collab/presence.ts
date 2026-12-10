@@ -256,7 +256,7 @@ export function mapSelectionThroughChange(
  * rather than pushed past it, which keeps a caret where the user was typing
  * instead of jumping it to the end of a peer's paste.
  */
-export function mapOffsetThroughTextChange(
+function mapOffsetThroughTextChange(
 	change: TextChange,
 	position: number,
 ): number {

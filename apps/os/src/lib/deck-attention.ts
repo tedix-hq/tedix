@@ -1,26 +1,5 @@
 import type { LearningInteractionEvent } from "@tedix/api-contract/schemas/learning-feedback";
 
-/** UTC schedule is explicit so every device agrees about a batch boundary. */
-export function deckBatchWindow(times: readonly string[], now = new Date()) {
-	const day = now.toISOString().slice(0, 10);
-	const candidates = [-1, 0, 1]
-		.flatMap((offset) => {
-			const date = new Date(`${day}T00:00:00Z`);
-			date.setUTCDate(date.getUTCDate() + offset);
-			return times.map(
-				(time) => new Date(`${date.toISOString().slice(0, 10)}T${time}:00Z`),
-			);
-		})
-		.sort((a, b) => a.getTime() - b.getTime());
-	return {
-		key: candidates
-			.filter((date) => date <= now)
-			.at(-1)!
-			.toISOString(),
-		next: candidates.find((date) => date > now)!,
-	};
-}
-
 export function attentionMetrics(
 	events: readonly LearningInteractionEvent[],
 	now = new Date(),

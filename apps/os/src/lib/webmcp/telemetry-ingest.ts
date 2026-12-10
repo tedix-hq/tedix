@@ -23,9 +23,9 @@ import {
 } from "./telemetry";
 
 /** Batches logged per isolate per window before the sink starts shedding. */
-export const MAX_LOGGED_TELEMETRY_BATCHES_PER_WINDOW = 30;
+const MAX_LOGGED_TELEMETRY_BATCHES_PER_WINDOW = 30;
 /** Log-shedding window in milliseconds. */
-export const TELEMETRY_LOG_WINDOW_MS = 10_000;
+const TELEMETRY_LOG_WINDOW_MS = 10_000;
 
 /** Names stamped by the Worker are bounded like everything else in the line. */
 const MAX_CONTEXT_CHARS = 256;

@@ -35,7 +35,7 @@ type MemoryVital = {
 	tone?: TextTone;
 };
 
-export function MemoryVitals({ health }: { health: MemoryHealth }) {
+function MemoryVitals({ health }: { health: MemoryHealth }) {
 	useOsFormattingPreferences();
 	const provenanceId = useId();
 	const reviewSize = Math.min(health.staleFacts, MEMORY_PAGE_SIZE);

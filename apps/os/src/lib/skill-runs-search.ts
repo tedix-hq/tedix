@@ -39,7 +39,7 @@ const RANGE_HOURS: Record<SkillRunRange, number> = {
  * The earliest start time a range admits, cut to the minute so the route
  * loader and the page ask for the same list.
  */
-export function skillRunRangeStart(
+function skillRunRangeStart(
 	range: SkillRunRange | undefined,
 	now: Date = new Date(),
 ): string | undefined {

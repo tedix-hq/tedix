@@ -29,7 +29,7 @@ const FAILURE_LIMIT = 5;
 const workItemHref = (id: string) => `/work/items/${encodeURIComponent(id)}`;
 
 /** Passed = completed and not reopened; failed = reopened; blocked = checks that would have held the Work. */
-export function verificationTotals(rows: readonly VerificationRow[]) {
+function verificationTotals(rows: readonly VerificationRow[]) {
 	const sum = (pick: (row: VerificationRow) => number) =>
 		rows.reduce((total, row) => total + pick(row), 0);
 	const completed = sum((row) => row.completed);
@@ -42,7 +42,7 @@ export function verificationTotals(rows: readonly VerificationRow[]) {
 }
 
 /** Succeeded, failed (failed + rejected) and abandoned (cancelled + expired) Attempts. */
-export function attemptStrip(rows: readonly AttemptRow[]) {
+function attemptStrip(rows: readonly AttemptRow[]) {
 	const sum = (pick: (row: AttemptRow) => number) =>
 		rows.reduce((total, row) => total + pick(row), 0);
 	return {
@@ -104,7 +104,7 @@ function WindowSelector({
 	);
 }
 
-export function VerificationOutcomesPanel({
+function VerificationOutcomesPanel({
 	window,
 }: {
 	window: { since: string; until: string };
@@ -177,7 +177,7 @@ export function VerificationOutcomesPanel({
 	);
 }
 
-export function AttemptOutcomesPanel({
+function AttemptOutcomesPanel({
 	window,
 }: {
 	window: { since: string; until: string };

@@ -1,7 +1,7 @@
 import { navigationDescription, OS_COPY } from "@/shared/os-copy";
 import { isSettingsPageId, SETTINGS_PAGES } from "@/lib/os-settings-pages";
 
-export const OS_SURFACE_IDS = [
+const OS_SURFACE_IDS = [
 	"work",
 	"chat",
 	"workspaces",
@@ -665,7 +665,7 @@ export const OS_PAGES: readonly OsPage[] = [
 	},
 ];
 
-export const OS_NAVIGATION: readonly OsNavigationItem[] = OS_PAGES.filter(
+const OS_NAVIGATION: readonly OsNavigationItem[] = OS_PAGES.filter(
 	(page): page is OsPage & OsNavigationItem => page.surfaceId !== undefined,
 );
 

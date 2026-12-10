@@ -98,7 +98,7 @@ export function shareStatus(
 	return "active";
 }
 
-export function shareStatusVariant(
+function shareStatusVariant(
 	status: ShareLinkStatus,
 ): "success" | "warning" | "secondary" {
 	if (status === "active") return "success";
@@ -106,7 +106,7 @@ export function shareStatusVariant(
 	return "secondary";
 }
 
-export function shareExpiryLabel(
+function shareExpiryLabel(
 	share: Pick<OsShareLink, "expiresAt" | "revokedAt" | "disabledAt">,
 ): string {
 	if (share.expiresAt === null) return "never expires";
@@ -172,7 +172,7 @@ function audienceText(
 }
 
 /** True when the change takes access away from someone. */
-export function impactNarrows(impact: ShareImpact): boolean {
+function impactNarrows(impact: ShareImpact): boolean {
 	return (
 		impact.loses.people > 0 ||
 		impact.loses.organization ||
@@ -185,7 +185,7 @@ export function impactNarrows(impact: ShareImpact): boolean {
  * gains it, who is left, and who keeps it another way. The numbers are the
  * server's; `done` switches to the past tense for the notice after a change.
  */
-export function shareImpactSentences(
+function shareImpactSentences(
 	impact: ShareImpact,
 	options: { noun: string; organization: string; done?: boolean },
 ): string[] {
@@ -338,7 +338,7 @@ export function limitRoleOptions(
  * Why a ceiling request must not be sent, or null when it may be. The server
  * refuses the same requests; this stops them before the call.
  */
-export function limitAccessProblem(
+function limitAccessProblem(
 	share: Pick<OsShareLink, "role" | "policyMaxRole">,
 	maxRole: OsShareRole,
 	reason: string,
@@ -351,7 +351,7 @@ export function limitAccessProblem(
 	return null;
 }
 
-export function limitAccessNotice(
+function limitAccessNotice(
 	maxRole: OsShareRole,
 	revokedSessionCount: number,
 ): { title: string; description: string } {
@@ -546,7 +546,7 @@ export type ShareRevokeConfirmation = { activeSessionCount: number };
  * One link: what it allows, in one line, and a quiet menu for the rest
  * (Edit settings, Get a new link, Turn off), each offered only when passed.
  */
-export function ShareRow(props: {
+function ShareRow(props: {
 	share: OsShareLink;
 	onRevoke?: (shareId: string) => void;
 	/** Change note, expiry or role in place; owners and admins only. */

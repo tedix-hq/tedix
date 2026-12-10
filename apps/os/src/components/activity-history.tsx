@@ -104,7 +104,7 @@ function payloadString(
 }
 
 /** Decided, expired and cancelled requests as History rows (pending stays in Needs review). */
-export function approvalHistoryEntries(
+function approvalHistoryEntries(
 	approvals: readonly ApprovalRequest[],
 	tediNames: Record<string, string>,
 ): HistoryEntry[] {
@@ -230,9 +230,7 @@ function isAnonymousAuthChallenge(item: ActivityItem): boolean {
 }
 
 /** Tool calls an agent or person made, from the audit log. */
-export function actionHistoryEntries(
-	items: readonly ActivityItem[],
-): HistoryEntry[] {
+function actionHistoryEntries(items: readonly ActivityItem[]): HistoryEntry[] {
 	return items
 		.filter((item) => !isAnonymousAuthChallenge(item))
 		.map((item, index) => {
@@ -264,7 +262,7 @@ export function actionHistoryEntries(
 		});
 }
 
-export function filterHistory(
+function filterHistory(
 	entries: readonly HistoryEntry[],
 	filter: HistoryFilter,
 ): HistoryEntry[] {

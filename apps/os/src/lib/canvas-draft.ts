@@ -2,8 +2,6 @@ import type {
 	OsOutputContent,
 	OsOutputKind,
 } from "@tedix/api-contract/schemas/os-workspaces";
-import { OsOutputContentSchema } from "@tedix/api-contract/schemas/os-workspaces";
-
 /**
  * Pure draft parsing for the Canvas document panel: validate the room's shared
  * text before it may open a structured editor or commit a canonical revision.
@@ -52,18 +50,3 @@ export type OutputDraftIssue =
 export type ParsedOutputDraft =
 	| { ok: true; content: OsOutputContent }
 	| { ok: false; issue: OutputDraftIssue };
-
-/** Parse shared output bytes without discarding the reason a semantic editor cannot open. */
-export function parseOutputDraft(
-	text: string,
-	expectedKind: OsOutputKind,
-): ParsedOutputDraft {
-	const parsed = parseDraft(text);
-	if (!parsed.ok) return { ok: false, issue: "invalid_json" };
-	const content = OsOutputContentSchema.safeParse(parsed.value);
-	if (!content.success) return { ok: false, issue: "invalid_content" };
-	if (content.data.kind !== expectedKind) {
-		return { ok: false, issue: "wrong_kind" };
-	}
-	return { ok: true, content: content.data };
-}

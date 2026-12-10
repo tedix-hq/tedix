@@ -6,7 +6,7 @@
 
 export type CanvasPhonePane = "chat" | "workpiece" | "files";
 
-export const CANVAS_PHONE_PANE_KEY_PREFIX = "tedix-os:canvas-phone-pane:";
+const CANVAS_PHONE_PANE_KEY_PREFIX = "tedix-os:canvas-phone-pane:";
 
 export function restoreCanvasPhonePane(
 	storage: Pick<Storage, "getItem"> | null,

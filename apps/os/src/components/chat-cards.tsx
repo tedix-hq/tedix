@@ -85,7 +85,7 @@ import {
 // ---------------------------------------------------------------------------
 
 /** Compact previews (args/result/error) are clamped to this many characters. */
-export const PREVIEW_MAX_LENGTH = 160;
+const PREVIEW_MAX_LENGTH = 160;
 
 /**
  * One-line preview of an arbitrary payload value. Strings render verbatim
@@ -162,7 +162,7 @@ export function RunLinkChip({
 }
 
 /** Home/kernel execution linkage; never feed these ids to the skill-run route. */
-export function ExecutionLinkChip({
+function ExecutionLinkChip({
 	runId,
 	branch,
 	label = "View execution",
@@ -513,7 +513,7 @@ export function ToolCallCard({ tool }: { tool: ToolCallState }) {
 }
 
 /** "Used 3 tools · 1 didn't finish" — never a protocol name or an error. */
-export function workTraceLabel(tools: readonly ToolCallState[]): string {
+function workTraceLabel(tools: readonly ToolCallState[]): string {
 	const count = tools.length;
 	const noun = `tool${count === 1 ? "" : "s"}`;
 	const running = tools.some((tool) => tool.status === "running");
@@ -617,7 +617,7 @@ export type DelegationWork = {
 type DelegationProof = { verdict: string; note: string | null };
 
 /** Reads `metadata.delegationProof = { verdict, note }` off a run. */
-export function delegationProofFromRun(run: HomeRun): DelegationProof | null {
+function delegationProofFromRun(run: HomeRun): DelegationProof | null {
 	const proof = asRecord(asRecord(run.metadata)?.delegationProof);
 	if (!proof || typeof proof.verdict !== "string" || !proof.verdict.trim()) {
 		return null;
@@ -643,7 +643,7 @@ const PROOF_VERDICT_VARIANTS: Record<string, BadgeVariant> = {
 	rejected: "error",
 };
 
-export function DelegationProofChip({ proof }: { proof: DelegationProof }) {
+function DelegationProofChip({ proof }: { proof: DelegationProof }) {
 	const verdict = sanitizeUntrustedText(proof.verdict);
 	const note = proof.note ? sanitizeUntrustedText(proof.note) : null;
 	return (
@@ -664,7 +664,7 @@ export function DelegationProofChip({ proof }: { proof: DelegationProof }) {
  * parent-stream `message.completed`/terminal payloads — the run set is the
  * durable join.
  */
-export function delegationFromRun(run: HomeRun): DelegationWork | null {
+function delegationFromRun(run: HomeRun): DelegationWork | null {
 	const childRunId = run.childRunId ?? null;
 	const delegatedTediId = run.delegatedTediId ?? null;
 	if (!childRunId && !delegatedTediId) return null;
@@ -938,7 +938,7 @@ const STEP_ICONS: Record<DelegationStep["status"], ReactNode> = {
 };
 
 /** The child run's steps, newest last, behind one quiet disclosure. */
-export function DelegationActivityList({
+function DelegationActivityList({
 	steps,
 	defaultOpen = false,
 }: {
@@ -1209,7 +1209,7 @@ export function approvalsForAuthority(
  * Plain-English "why a person decides" for a held delegation. The policy code
  * stays on the card's tooltip; unknown codes fall back to the generic reason.
  */
-export function delegationHoldReason(code: string, tediName: string): string {
+function delegationHoldReason(code: string, tediName: string): string {
 	const copy = OS_COPY.approvalCard;
 	const reserved = /^human-reserved:\s*(.+)$/.exec(code);
 	if (reserved) {

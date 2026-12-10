@@ -9,9 +9,7 @@ import {
 export type CapnSessionLeaseHandle = SessionLeaseHandle<CapnSessionStub>;
 export type CapnSessionHub = SessionHub<CapnSessionStub>;
 export type CapnSessionHubOptions = SessionHubOptions<CapnSessionStub>;
-export function createCapnSessionHub(
-	options: CapnSessionHubOptions,
-): CapnSessionHub {
+function createCapnSessionHub(options: CapnSessionHubOptions): CapnSessionHub {
 	return createSessionHub(options);
 }
 // ---------------------------------------------------------------------------

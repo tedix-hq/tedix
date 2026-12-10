@@ -8,7 +8,7 @@ import { ListSkeleton } from "@/components/list-skeleton";
  * `useInfiniteQuery` result fits as it is; a list built from several reads
  * passes one combined object.
  */
-export type ListQuery = {
+type ListQuery = {
 	isPending: boolean;
 	isError: boolean;
 	isFetching?: boolean;

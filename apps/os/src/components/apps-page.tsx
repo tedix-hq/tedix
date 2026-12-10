@@ -105,7 +105,7 @@ export type AppServiceCheck = {
 	detail: string;
 };
 
-export function completedServiceCheck(result: {
+function completedServiceCheck(result: {
 	allPassed: boolean;
 	passCount: number;
 	failCount: number;
@@ -121,23 +121,7 @@ export function completedServiceCheck(result: {
 	};
 }
 
-/** Apps have no enabled boolean — visibility "disabled" is the off state. */
-export function visibilityTone(
-	visibility: AppListItem["visibility"],
-): ChipTone {
-	switch (visibility) {
-		case "public":
-			return "done";
-		case "private":
-			return "active";
-		case "disabled":
-			return "blocked";
-		default:
-			return "neutral";
-	}
-}
-
-export function visibilityLabel(visibility: AppListItem["visibility"]): string {
+function visibilityLabel(visibility: AppListItem["visibility"]): string {
 	return visibility ?? "unknown";
 }
 
@@ -147,7 +131,7 @@ export const BADGE_LABELS: Record<EligibilityBadge, string> = {
 	plan_upgrade: "plan upgrade",
 };
 
-export function badgeTone(badge: EligibilityBadge): ChipTone {
+function badgeTone(badge: EligibilityBadge): ChipTone {
 	return badge === "ready" ? "done" : "warn";
 }
 
@@ -155,11 +139,11 @@ export function badgeTone(badge: EligibilityBadge): ChipTone {
  * No contract field carries the MCP URL on list rows; the platform convention
  * is `{slug}.mcp.tedix.dev`, with customMcpDomain overriding when set.
  */
-export function appMcpHost(app: AppListItem): string {
+function appMcpHost(app: AppListItem): string {
 	return app.customMcpDomain ?? `${app.slug}.mcp.tedix.dev`;
 }
 
-export function filterInstalledApps(
+function filterInstalledApps(
 	apps: readonly AppListItem[],
 	query: string,
 ): AppListItem[] {
@@ -185,7 +169,7 @@ export function filterInstalledApps(
  * app) — availableTools plus gated unavailableTools is the honest total. An
  * empty inventory is unknown, never a verified zero.
  */
-export function toolCountLabel(result: EligibilityResult): string {
+function toolCountLabel(result: EligibilityResult): string {
 	const available = result.availableTools.length;
 	const gated = result.unavailableTools.length;
 	const total = available + gated;
@@ -194,7 +178,7 @@ export function toolCountLabel(result: EligibilityResult): string {
 	return gated > 0 ? `${listed} · ${gated} gated` : listed;
 }
 
-export function connectionTone(status: UserConnection["status"]): ChipTone {
+function connectionTone(status: UserConnection["status"]): ChipTone {
 	switch (status) {
 		case "connected":
 			return "done";
@@ -206,7 +190,7 @@ export function connectionTone(status: UserConnection["status"]): ChipTone {
 	}
 }
 
-export function grantedScopesLabel(connection: UserConnection): string {
+function grantedScopesLabel(connection: UserConnection): string {
 	const count = connection.scopes.length;
 	return `${count} granted ${count === 1 ? "scope" : "scopes"}`;
 }
@@ -228,7 +212,7 @@ function needsAccountSetup(row: ConnectionInventoryRow): boolean {
 	);
 }
 
-export function appConnectionStatus(
+function appConnectionStatus(
 	rows: readonly ConnectionInventoryRow[],
 	complete: boolean,
 	loading = false,
@@ -255,7 +239,7 @@ export function appConnectionStatus(
 	};
 }
 
-export function appGatewayStatus(
+function appGatewayStatus(
 	state?: "gateway" | "enabled" | "disabled" | "unavailable",
 ): AppStatus {
 	switch (state) {
@@ -272,7 +256,7 @@ export function appGatewayStatus(
 	}
 }
 
-export function appServiceStatus(check?: AppServiceCheck): AppStatus {
+function appServiceStatus(check?: AppServiceCheck): AppStatus {
 	switch (check?.status) {
 		case "checking":
 			return { label: "Checking", tone: "active" };
@@ -333,7 +317,7 @@ function InstalledAppLogo({
 	);
 }
 
-export function AppRowMain({
+function AppRowMain({
 	app,
 	eligibility,
 }: {

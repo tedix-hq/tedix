@@ -76,7 +76,7 @@ export function hasUnsavedOsInput(doc: Document): boolean {
  * soon as a document navigation starts, so those promises reject within
  * moments while the old page is still running.
  */
-export const OS_DEPARTURE_WINDOW_MS = 5_000;
+const OS_DEPARTURE_WINDOW_MS = 5_000;
 
 const departures = new WeakMap<Document, number>();
 

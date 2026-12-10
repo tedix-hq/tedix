@@ -5,7 +5,7 @@ import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import type { AgentLessonEntry } from "@tedix/api-contract/schemas/agent-session-lessons";
 
-export function feedbackToday(
+function feedbackToday(
 	lessons: AgentLessonEntry[],
 	now: Date,
 	timeZone?: string,

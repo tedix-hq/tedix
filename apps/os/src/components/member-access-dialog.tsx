@@ -52,7 +52,7 @@ const GROUP_LABELS: Record<PermissionGroup, string> = {
 	platform: "Platform",
 };
 
-export interface MemberAccessSubject {
+interface MemberAccessSubject {
 	id: string;
 	email: string;
 	name: string | null;

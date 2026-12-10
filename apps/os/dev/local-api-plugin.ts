@@ -48,7 +48,7 @@ const LOCAL_WIDGET_HTML = `<!doctype html>
 	</body>
 </html>`;
 
-export function localWidgetResource(
+function localWidgetResource(
 	appSlug: string | null,
 	resourceUri: string | null,
 ): unknown | null {

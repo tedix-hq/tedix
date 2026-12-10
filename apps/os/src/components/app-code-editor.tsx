@@ -47,7 +47,7 @@ import { canvasEditorTheme } from "@/components/canvas-editor-theme";
 import { resolveThemeMode, useOsTheme } from "@/lib/theme";
 
 /** The syntax for a file, chosen by its extension; plain text when unknown. */
-export async function appCodeLanguage(path: string): Promise<Extension> {
+async function appCodeLanguage(path: string): Promise<Extension> {
 	const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
 	switch (extension) {
 		case "js":

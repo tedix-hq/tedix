@@ -51,7 +51,7 @@ export function homeChatModelRef(input: {
  * runs, so the pick outlives the composer and a reload. A message Home handed
  * to a tedi by itself does not count as a pick.
  */
-export function homeChatPickedTediId(
+function homeChatPickedTediId(
 	conversationId: string | null,
 	runs: readonly HomeRun[],
 ): string | null {

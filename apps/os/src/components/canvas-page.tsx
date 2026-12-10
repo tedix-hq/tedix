@@ -272,16 +272,16 @@ const WorkspaceAgentsPanel = lazy(async () => ({
 // Pure helpers (exported for tests)
 // ---------------------------------------------------------------------------
 
-export const CANVAS_PANEL_WIDTH_KEY = "tedix-os:canvas-panel-width";
-export const CANVAS_PANEL_WIDTH_MIN = 360;
-export const CANVAS_PANEL_WIDTH_MAX = 1200;
-export const CANVAS_PANEL_WIDTH_DEFAULT = 560;
+const CANVAS_PANEL_WIDTH_KEY = "tedix-os:canvas-panel-width";
+const CANVAS_PANEL_WIDTH_MIN = 360;
+const CANVAS_PANEL_WIDTH_MAX = 1200;
+const CANVAS_PANEL_WIDTH_DEFAULT = 560;
 /**
  * The chat can never be squeezed out: whatever the persisted or dragged panel
  * width, at least this much of the viewport stays with the chat and the Files
  * rail.
  */
-export const CANVAS_CHAT_MIN_WIDTH = 400;
+const CANVAS_CHAT_MIN_WIDTH = 400;
 const CANVAS_FILES_WIDTH_KEY = "tedix-os:canvas-files-width";
 const CANVAS_FILES_WIDTH_MIN = 180;
 const CANVAS_FILES_WIDTH_MAX = 480;
@@ -294,7 +294,7 @@ function subscribeCanvasWidth(onChange: () => void) {
 	return () => window.removeEventListener("resize", onChange);
 }
 
-export function clampCanvasPanelWidth(
+function clampCanvasPanelWidth(
 	width: number,
 	viewportWidth: number = typeof window === "undefined"
 		? Number.POSITIVE_INFINITY
@@ -318,7 +318,7 @@ export function clampCanvasPanelWidth(
  * (`workpiece` or `pane`) and an unresolved `?workpiece=` both opt out, since
  * each names something the stage must say.
  */
-export function isCanvasSimpleMode(input: {
+function isCanvasSimpleMode(input: {
 	documentsLoaded: boolean;
 	documentCount: number;
 	requestedDoc: CanvasWorkpieceSelection | null;
@@ -334,12 +334,12 @@ export function isCanvasSimpleMode(input: {
 	);
 }
 
-export const WORKSPACE_CHAT_PANE_ID = "workspace-chat-pane";
+const WORKSPACE_CHAT_PANE_ID = "workspace-chat-pane";
 
 /** Whether the person last hid the chat beside an open item; remembered per browser. */
-export const CANVAS_CHAT_COLLAPSED_KEY = "tedix-os:canvas-chat-collapsed";
+const CANVAS_CHAT_COLLAPSED_KEY = "tedix-os:canvas-chat-collapsed";
 
-export function restoreCanvasChatCollapsed(
+function restoreCanvasChatCollapsed(
 	storage: Pick<Storage, "getItem"> | null,
 ): boolean {
 	try {
@@ -349,7 +349,7 @@ export function restoreCanvasChatCollapsed(
 	}
 }
 
-export function persistCanvasChatCollapsed(
+function persistCanvasChatCollapsed(
 	storage: Pick<Storage, "setItem"> | null,
 	collapsed: boolean,
 ) {
@@ -369,7 +369,7 @@ export function persistCanvasChatCollapsed(
 export const CANVAS_STAGE_CLOSED_KEY_PREFIX = "tedix-os:canvas-stage-closed:";
 
 /** The item the pane was closed on, or null while the pane is open. */
-export function restoreCanvasStageClosed(
+function restoreCanvasStageClosed(
 	storage: Pick<Storage, "getItem"> | null,
 	workspaceId: string,
 ): string | null {
@@ -383,7 +383,7 @@ export function restoreCanvasStageClosed(
 	}
 }
 
-export function persistCanvasStageClosed(
+function persistCanvasStageClosed(
 	storage: Pick<Storage, "setItem" | "removeItem"> | null,
 	workspaceId: string,
 	closedOn: string | null,
@@ -404,7 +404,7 @@ const CANVAS_STAGE_MOTION_MS = 200;
  * When a closed pane drops its last tab: a little after the motion, so the
  * work of unmounting the item cannot stall the final frames.
  */
-export const CANVAS_STAGE_CLOSE_SETTLE_MS = CANVAS_STAGE_MOTION_MS + 100;
+const CANVAS_STAGE_CLOSE_SETTLE_MS = CANVAS_STAGE_MOTION_MS + 100;
 
 const CANVAS_NARROW_QUERY = "(max-width: 959px)";
 /** The phone line canvas-page.css draws its single-row item bar at. */
@@ -536,7 +536,7 @@ function focusWorkspaceFocusModeControl(
 	return false;
 }
 
-export function restoreCanvasPanelWidth(
+function restoreCanvasPanelWidth(
 	storage: Pick<Storage, "getItem">,
 	key = CANVAS_PANEL_WIDTH_KEY,
 	defaultWidth = CANVAS_PANEL_WIDTH_DEFAULT,
@@ -656,7 +656,7 @@ function useCanvasPanelResize({
 	return { width, dragging: dragging && visible, separator };
 }
 
-export function nextCanvasDocAfterClose(
+function nextCanvasDocAfterClose(
 	opened: readonly CanvasWorkpieceSelection[],
 	closing: string | ReadonlySet<string>,
 	selectedKey: string | null,
@@ -684,7 +684,7 @@ export function nextCanvasDocAfterClose(
  * Without one the Workspace opens on its Overview, which shows every app,
  * skill and file; a recently edited file or an editor app is not a front door.
  */
-export function primaryCanvasDoc(
+function primaryCanvasDoc(
 	gadgets: readonly Pick<OsGadget, "id">[],
 	preferredAppId?: string,
 ): CanvasDocSelection | null {
@@ -716,7 +716,7 @@ async function fetchGadgetDetail(
 }
 
 /** First-party output entries open their semantic editor instead of raw manifest JSON. */
-export function linkedOutputIdFromManifest(
+function linkedOutputIdFromManifest(
 	manifest: OsGadgetManifest | null | undefined,
 ): string | null {
 	return outputIdFromHref(manifest?.entry);
@@ -728,7 +728,7 @@ export function linkedOutputIdFromManifest(
  * owns a credential: the MCP gateway resolves the active user/tedi grant,
  * policy, and explicit resource arguments for each tool call.
  */
-export function workspaceConnectionContext(
+function workspaceConnectionContext(
 	documentType: CanvasDocSelection["type"] | null,
 ): string {
 	if (documentType === null) {

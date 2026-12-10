@@ -40,7 +40,7 @@ export function SkillRunPauseResume({
 	return null;
 }
 
-export function SkillRunStepRecordsList({
+function SkillRunStepRecordsList({
 	steps,
 }: {
 	steps: readonly SkillWorkflowStep[];

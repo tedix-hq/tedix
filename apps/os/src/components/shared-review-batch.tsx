@@ -70,7 +70,7 @@ type Filter = "all" | "open" | "done";
  * Showing it as its own badge keeps the recommendation visibly separate from
  * effort; the stored rationale is left untouched.
  */
-export function splitRecommendation(relevance: string): {
+function splitRecommendation(relevance: string): {
 	recommendation: string | null;
 	rationale: string;
 } {

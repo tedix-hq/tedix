@@ -12,9 +12,7 @@ export type SkillBundleNode = {
 	children: SkillBundleNode[];
 };
 
-export function buildSkillBundleTree(
-	paths: readonly string[],
-): SkillBundleNode[] {
+function buildSkillBundleTree(paths: readonly string[]): SkillBundleNode[] {
 	const roots: SkillBundleNode[] = [];
 	for (const path of [...paths].sort()) {
 		let level = roots;

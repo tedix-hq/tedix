@@ -56,12 +56,7 @@ import { WORK_COUNT_DEFINITIONS } from "@/lib/work-counts";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
-export type ActivityTab =
-	| "review"
-	| "unread"
-	| "auto"
-	| "history"
-	| "workspace";
+type ActivityTab = "review" | "unread" | "auto" | "history" | "workspace";
 
 /** Inside a workspace: what belongs to it, or the whole organization. */
 export type ActivityScope = "workspace" | "everywhere";
@@ -152,7 +147,7 @@ export function ApprovalNotifications({
  * The panel's tabs and lists. Opened inside a workspace, Needs you and
  * History start on that workspace and can be switched to everywhere.
  */
-export function ActivityPanel({
+function ActivityPanel({
 	conversationId = null,
 	workspaceId = null,
 	tab,

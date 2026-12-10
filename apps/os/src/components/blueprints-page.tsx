@@ -104,11 +104,9 @@ const STATUS_VARIANTS: Record<OsBlueprintStatus, BadgeVariant> = {
 };
 
 /** Initial owned-library window; expands in the same calm rhythm as Apps. */
-export const BLUEPRINTS_VISIBLE_PAGE_SIZE = 15;
+const BLUEPRINTS_VISIBLE_PAGE_SIZE = 15;
 
-export function blueprintStatusVariant(
-	status: OsBlueprintStatus,
-): BadgeVariant {
+function blueprintStatusVariant(status: OsBlueprintStatus): BadgeVariant {
 	return STATUS_VARIANTS[status];
 }
 
@@ -125,7 +123,7 @@ export function templateActionRefusal(
 	);
 }
 
-export function revisionIndicator(currentRevisionId: string | null): string {
+function revisionIndicator(currentRevisionId: string | null): string {
 	return currentRevisionId ? "Version saved" : "No version yet";
 }
 
@@ -179,7 +177,7 @@ function RequirementsSummary({
 }
 
 /** Comma- or newline-separated operator input → trimmed, non-empty entries. */
-export function parseListInput(value: string): string[] {
+function parseListInput(value: string): string[] {
 	return value
 		.split(/[\n,]/)
 		.map((entry) => entry.trim())
@@ -214,7 +212,7 @@ export interface DefinitionDraft {
 
 let gadgetDraftSeq = 0;
 
-export function newGadgetDraft(): GadgetDraft {
+function newGadgetDraft(): GadgetDraft {
 	gadgetDraftSeq += 1;
 	return {
 		id: `gadget-draft-${gadgetDraftSeq}`,
@@ -272,7 +270,7 @@ export function draftToDefinition(
 }
 
 /** The contract requires a non-empty name and entry on every declared gadget. */
-export function draftValidationError(draft: DefinitionDraft): string | null {
+function draftValidationError(draft: DefinitionDraft): string | null {
 	for (const [index, gadget] of draft.gadgets.entries()) {
 		if (!gadget.name.trim()) return `App ${index + 1} needs a name`;
 		if (!gadget.entry.trim()) return `App ${index + 1} needs an entry point`;
@@ -290,10 +288,7 @@ export function isConflictError(error: unknown): boolean {
 	);
 }
 
-export function blueprintPackageFilename(
-	name: string,
-	revision: number,
-): string {
+function blueprintPackageFilename(name: string, revision: number): string {
 	const safeName = name
 		.trim()
 		.toLowerCase()
@@ -302,7 +297,7 @@ export function blueprintPackageFilename(
 	return `${safeName || "blueprint"}-r${revision}.tedix-blueprint.json`;
 }
 
-export function serializeBlueprintPackage(value: OsBlueprintExport): string {
+function serializeBlueprintPackage(value: OsBlueprintExport): string {
 	return `${JSON.stringify(value, null, 2)}\n`;
 }
 
@@ -351,7 +346,7 @@ export function BlueprintsEmpty() {
 	);
 }
 
-export function BlueprintRow({
+function BlueprintRow({
 	blueprint,
 	onToggle,
 }: {
@@ -776,7 +771,7 @@ export interface BlueprintAdditions {
 	steward?: string;
 }
 
-export function blueprintAdditionsFromDefinition(
+function blueprintAdditionsFromDefinition(
 	definition: OsBlueprintDefinition,
 ): BlueprintAdditions {
 	const requirements = definition.requirements;
@@ -1557,7 +1552,7 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 // Explore gallery
 // ---------------------------------------------------------------------------
 
-export function GalleryEmpty() {
+function GalleryEmpty() {
 	return (
 		<ListEmpty
 			icon={<BlueprintIcon size={20} />}
@@ -1613,7 +1608,7 @@ export function GalleryPreview({ item }: { item: OsBlueprintGalleryItem }) {
 	);
 }
 
-export function GalleryCard({
+function GalleryCard({
 	item,
 	children,
 }: {
@@ -1686,7 +1681,7 @@ export function GalleryCard({
 
 // The gallery caps at 200 server-side; one honest page.
 
-export function galleryView(
+function galleryView(
 	items: readonly OsBlueprintGalleryItem[],
 	query: string,
 	focusId: string | null,

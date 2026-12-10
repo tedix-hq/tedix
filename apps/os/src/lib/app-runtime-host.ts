@@ -1015,7 +1015,7 @@ export function appRuntimeGlossary(
  * `translate="no"` and texts without letters stay as they are; the app's code
  * and data are never changed, so copies and server calls keep the original.
  */
-export const APP_RUNTIME_TRANSLATION_SCRIPT = `(function(){
+const APP_RUNTIME_TRANSLATION_SCRIPT = `(function(){
 	var post=function(method,params){window.parent.postMessage({jsonrpc:"2.0",method:method,params:params},"*");};
 	var status=function(params){post(${JSON.stringify(APP_RUNTIME_TRANSLATION_METHOD)},params);};
 	var letters=/\\p{L}/u;

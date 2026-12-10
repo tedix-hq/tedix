@@ -84,7 +84,7 @@ function overflowState(viewport: HTMLDivElement) {
  * nearest Page scroll root, while keeping the horizontal overflow rail on
  * narrow viewports.
  */
-export function SettingsSectionNavigation({
+function SettingsSectionNavigation({
 	ariaLabel,
 	items,
 }: {

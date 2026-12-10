@@ -165,7 +165,7 @@ const MISSING_FAILURE_REASON =
 	"The run failed without giving a reason. Check its history.";
 
 /** Stored lane notes may end in a truncated declaration or validation error. */
-export function workRunResultText(raw: string): string {
+function workRunResultText(raw: string): string {
 	const boundary = raw.search(
 		/\bTEDIX_(?:LANE_RESULT|WORK_RESULT|WORK_VERIFIED)\b|\{\s*"(?:workItemId|workVersion|contractVersion|outcomeText|outcome|commitSha)"|\[\s*\{\s*"(?:expected|code)"/,
 	);

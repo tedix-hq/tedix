@@ -51,7 +51,7 @@ export function BillingPayAsYouGoSection({
 	);
 }
 
-export function PayAsYouGoForm({
+function PayAsYouGoForm({
 	settings,
 	onSaved,
 }: {

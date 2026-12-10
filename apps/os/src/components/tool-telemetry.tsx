@@ -57,13 +57,13 @@ export const OUTCOME_FILTERS = [
 ] as const satisfies readonly { id: ToolOutcomeFilter; label: string }[];
 
 /** Tools listed in the breakdown before the remainder becomes a count. */
-export const BREAKDOWN_TOP_N = 10;
+const BREAKDOWN_TOP_N = 10;
 
 /** Event rows rendered in the table before the remainder becomes a count. */
 export const EVENT_ROWS_LIMIT = 40;
 
 /** 0.9333 → "93%". Null renders as an em dash by the caller. */
-export function ratePercent(rate: number): string {
+function ratePercent(rate: number): string {
 	return formatPercent(rate, 0);
 }
 
@@ -71,7 +71,7 @@ export function ratePercent(rate: number): string {
  * Bar width for a breakdown row, as a percentage of the busiest tool. Guards
  * the degenerate single-call case so one call still draws a visible bar.
  */
-export function barPercent(calls: number, maxCalls: number): number {
+function barPercent(calls: number, maxCalls: number): number {
 	if (maxCalls <= 0) return 0;
 	return Math.max(4, Math.round((calls / maxCalls) * 100));
 }
@@ -106,7 +106,7 @@ export function TelemetryStat({
  * One tool's rollup. The meter compares call volume against the busiest
  * tool in the window; failures tint it warning.
  */
-export function ToolBreakdownRowView({
+function ToolBreakdownRowView({
 	row,
 	maxCalls,
 	selected = false,
@@ -164,7 +164,7 @@ export function ToolBreakdownRowView({
 	);
 }
 
-export function ToolEventRow({ event }: { event: TediToolEvent }) {
+function ToolEventRow({ event }: { event: TediToolEvent }) {
 	useOsFormattingPreferences();
 	const latency = formatDurationMs(event.latencyMs);
 	return (
@@ -227,7 +227,7 @@ export function ToolEventRow({ event }: { event: TediToolEvent }) {
 	);
 }
 
-export function ToolTelemetryEmpty({ filtered }: { filtered: boolean }) {
+function ToolTelemetryEmpty({ filtered }: { filtered: boolean }) {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>

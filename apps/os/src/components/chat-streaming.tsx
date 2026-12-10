@@ -160,7 +160,7 @@ export const CHAT_PHASE_LABELS: Record<ChatRuntimePhase, string> = {
  * runtime text and is sanitized; the elapsed readout is whole seconds since the
  * phase began so the label reads as progress rather than a stopwatch.
  */
-export function phaseRowLabel(phase: StreamedPhase, now: number): string {
+function phaseRowLabel(phase: StreamedPhase, now: number): string {
 	const base = CHAT_PHASE_LABELS[phase.phase];
 	const raw = phase.detail ? sanitizeUntrustedText(phase.detail).trim() : "";
 	// A tool detail is a protocol name (`gmail_send`); say it in words.

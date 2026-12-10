@@ -82,7 +82,7 @@ function settingsItem(
 	};
 }
 
-export function settingsGroups({
+function settingsGroups({
 	isAdmin,
 	canManageBilling,
 	canReadBilling,

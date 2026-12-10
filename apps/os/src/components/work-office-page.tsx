@@ -72,7 +72,7 @@ import { cn } from "@/lib/utils";
 /** Knocks whose answer is looked up (one detail read each). */
 const KNOCKS_SHOWN = 12;
 
-export function officeHasMoreKnocks(
+function officeHasMoreKnocks(
 	data: { hasMore?: boolean } | null | undefined,
 ): boolean {
 	return Boolean(data?.hasMore);
@@ -87,7 +87,7 @@ function isToday(iso: string | null | undefined, since: string) {
 type Lane = "answered" | "you";
 
 /** Where a knock went, in plain words. */
-export function knockOutcome(input: {
+function knockOutcome(input: {
 	urgent: boolean;
 	/** An update: triage found it asks nothing of you (metadata.attention fyi). */
 	fyi?: boolean;
@@ -142,14 +142,14 @@ const SUBJECT_PATTERNS: Array<[NotebookSubject, RegExp]> = [
 ];
 
 /** Which notebook subject a lesson reads as; "Answers" when none matches. */
-export function lessonSubject(text: string): NotebookSubject {
+function lessonSubject(text: string): NotebookSubject {
 	return (
 		SUBJECT_PATTERNS.find(([, pattern]) => pattern.test(text))?.[0] ?? "Answers"
 	);
 }
 
 /** "Learned from 3 replies" for a lesson that cites decisions. */
-export function learnedFromLine(
+function learnedFromLine(
 	learnedFrom: { replies: number } | null,
 ): string | null {
 	if (!learnedFrom || learnedFrom.replies < 1) return null;
@@ -249,7 +249,7 @@ function OfficeHeader({ since }: { since: string }) {
 }
 
 /** The silent-failure line: zero turns on a working day means capture broke. */
-export function captureHealthLine(counts: {
+function captureHealthLine(counts: {
 	turns: number;
 	drafts: number;
 	lessons: number;
@@ -596,7 +596,7 @@ function isActive(iso: string | null | undefined, now: number) {
 }
 
 /** Knocks per hour over the last 24 hours, oldest first. */
-export function knocksPerHour(requestedAt: string[], now: number): number[] {
+function knocksPerHour(requestedAt: string[], now: number): number[] {
 	const hours = Array.from({ length: 24 }, () => 0);
 	for (const iso of requestedAt) {
 		const age = now - Date.parse(normalizeD1Timestamp(iso));
@@ -613,7 +613,7 @@ type SeenSession = { harness: string; key: string; at: string };
  * when the hooks report under an agent identity, but every finished turn
  * still lands as a decision-capture interaction carrying host and session.
  */
-export function sessionsFromKnocks(
+function sessionsFromKnocks(
 	rows: Array<{ request: { requestedAt: string; metadata?: unknown } }>,
 ): SeenSession[] {
 	return rows.flatMap((row) => {

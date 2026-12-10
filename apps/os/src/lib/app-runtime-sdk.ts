@@ -45,7 +45,7 @@ export const chart = (options) => ui.chart(options);
 export const lineChart = (options) => ui.chart({ ...options, type: "line" });
 export const areaChart = (options) => ui.chart({ ...options, type: "area" });
 export const barChart = (options) => ui.chart({ ...options, type: "bar" });
-export const comboChart = (options) => ui.chart({ ...options, type: "combo" });
+const comboChart = (options) => ui.chart({ ...options, type: "combo" });
 export const horizontalBars = (options) => ui.bars(options);
 export default { chart, lineChart, areaChart, barChart, comboChart, horizontalBars };
 `;

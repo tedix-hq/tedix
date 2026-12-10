@@ -132,7 +132,7 @@ type OsPortableRouteAdapter = ReturnType<
 	typeof createPortableRouteAdapter<Record<string, Record<string, unknown>>>
 >;
 
-export function createOsPortableRouteAdapter(
+function createOsPortableRouteAdapter(
 	getTarget: () => Pick<TedixWidgetApi, "context"> | undefined,
 ): OsPortableRouteAdapter {
 	return createPortableRouteAdapter({
@@ -157,7 +157,7 @@ function publishOsPortableRouteContext(
  * The item on screen, such as the Decision Deck card, replaces the route's
  * entity so the chat can resolve "this card". Identity only, never content.
  */
-export function withPageFocus(
+function withPageFocus(
 	context: PortableRouteContext,
 	focus = getPageFocus(),
 ): PortableRouteContext {
@@ -249,7 +249,7 @@ const routeDescriptions: Record<
 };
 
 /** Stable host routing contract shared by the widget profile and browser tests. */
-export function osPortableRouteContext(pathname: string): PortableRouteContext {
+function osPortableRouteContext(pathname: string): PortableRouteContext {
 	const path = pathname.split("?", 1)[0] || "/";
 	const patterns: Array<readonly [RegExp, string, string, string]> = [
 		[
@@ -326,7 +326,7 @@ export class QuickChatTediUnavailableError extends Error {
  * organization that never published a selection allows every active tedi,
  * so the chat still opens on the first tedi the person may use.
  */
-export function quickChatTediCandidates(
+function quickChatTediCandidates(
 	selection:
 		| { defaultTediId?: string; allowedTediIds?: readonly string[] }
 		| null
@@ -366,7 +366,7 @@ function isTediRefusal(error: unknown): boolean {
  * a particular tedi move on to the next; a network or server failure stays a
  * failure so the widget can say it is offline.
  */
-export async function createSessionWithFallback<T>(
+async function createSessionWithFallback<T>(
 	candidates: readonly string[],
 	create: (tediId: string) => Promise<T>,
 ): Promise<T> {
@@ -380,7 +380,7 @@ export async function createSessionWithFallback<T>(
 	throw new QuickChatTediUnavailableError();
 }
 
-export function canUseQuickChatHome(
+function canUseQuickChatHome(
 	authority: { permissions?: readonly string[] } | undefined,
 ): boolean {
 	return authority?.permissions?.includes("os:run") === true;
@@ -429,7 +429,7 @@ declare global {
  * `/chat` is the durable conversation workbench; `/workspace/:id` mounts the
  * canvas chat pane.
  */
-export function shouldSuppressQuickChatLauncher(pathname: string): boolean {
+function shouldSuppressQuickChatLauncher(pathname: string): boolean {
 	return (
 		pathname === "/chat" ||
 		pathname.startsWith("/chat/") ||

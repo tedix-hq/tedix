@@ -63,7 +63,7 @@ import {
 	workspaceWorkProjectsQueryOptions,
 } from "@/lib/os-query-options";
 
-export const resourceReferenceSchema = z
+const resourceReferenceSchema = z
 	.object({
 		providerKey: z.string().min(1, "Choose a connected app."),
 		resourceType: z.string().trim().min(1, "Enter a resource type."),

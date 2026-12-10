@@ -88,7 +88,7 @@ function isHeldPollTimeout(error: unknown): boolean {
 	);
 }
 
-export async function followWorkspaceEvents(params: {
+async function followWorkspaceEvents(params: {
 	queryClient: QueryClient;
 	workspaceId: string;
 	signal: AbortSignal;

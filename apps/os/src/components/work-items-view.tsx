@@ -134,7 +134,7 @@ const ALL = "all";
 const due = (item: WorkItemRow) => item.deadline || item.dueDate;
 
 /** Urgent first; within one priority the nearest due date, undated last. */
-export function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
+function sortWorkItems<T extends WorkItemRow>(items: readonly T[]): T[] {
 	return [...items].sort(
 		(a, b) =>
 			PRIORITY_ORDER.indexOf(a.priority) - PRIORITY_ORDER.indexOf(b.priority) ||
@@ -360,7 +360,7 @@ function epicOf(item: WorkItemRow, items: readonly WorkItemRow[]) {
 	};
 }
 
-export function AllWorkTable({
+function AllWorkTable({
 	items,
 	projectNames,
 	principalNames,
@@ -593,7 +593,7 @@ export function AllWorkTable({
  * What the list asks the server for. Without a status filter it leaves out
  * proposed Work Items: they wait in Triage until someone accepts them.
  */
-export function allWorkQuery(filters: WorkItemsFilters) {
+function allWorkQuery(filters: WorkItemsFilters) {
 	return {
 		...(filters.status
 			? { disposition: filters.status }
@@ -655,7 +655,7 @@ export function readinessSummary(counts: {
 }
 
 /** Proposals waiting in triage: in one project's queue, or in every queue. */
-export function triageCount(
+function triageCount(
 	triage:
 		| { pagination: { total: number }; queues: readonly { count: number }[] }
 		| undefined,
@@ -668,13 +668,7 @@ export function triageCount(
 }
 
 /** How many proposals the default list leaves out, with the way to them. */
-export function TriageLink({
-	count,
-	project,
-}: {
-	count: number;
-	project?: string;
-}) {
+function TriageLink({ count, project }: { count: number; project?: string }) {
 	if (!count) return null;
 	const search = new URLSearchParams({ tab: "needs-you", type: "proposed" });
 	if (project) search.set("project", project);

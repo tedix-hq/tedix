@@ -21,8 +21,8 @@ export type OsThemePreference = "system" | "light" | "dark";
 export type OsThemeMode = "light" | "dark";
 
 export const OS_THEME_STORAGE_KEY = "tedix-os-theme";
-export const OS_GUEST_THEME_STORAGE_KEY = "tedix.os.guest.theme.v1";
-export const OS_GADGET_THEME_STORAGE_PREFIX = "tedix.os.gadget.theme.v1:";
+const OS_GUEST_THEME_STORAGE_KEY = "tedix.os.guest.theme.v1";
+const OS_GADGET_THEME_STORAGE_PREFIX = "tedix.os.gadget.theme.v1:";
 
 const CYCLE: Record<OsThemePreference, OsThemePreference> = {
 	system: "light",
@@ -172,7 +172,7 @@ function subscribeGuest(listener: () => void) {
 	};
 }
 
-export function setGuestThemeOverride(mode: OsThemeMode | null): void {
+function setGuestThemeOverride(mode: OsThemeMode | null): void {
 	guestOverride = mode;
 	if (typeof window !== "undefined") {
 		try {
@@ -257,9 +257,7 @@ export function getWorkspaceGadgetThemeOverride(
 	return gadgetOverrides.get(workspaceId) ?? null;
 }
 
-export function resolveWorkspaceGadgetThemeMode(
-	workspaceId: string,
-): OsThemeMode {
+function resolveWorkspaceGadgetThemeMode(workspaceId: string): OsThemeMode {
 	return (
 		getWorkspaceGadgetThemeOverride(workspaceId) ??
 		resolveThemeMode(currentPreference)
@@ -275,7 +273,7 @@ function subscribeGadget(listener: () => void) {
 	};
 }
 
-export function setWorkspaceGadgetThemeOverride(
+function setWorkspaceGadgetThemeOverride(
 	workspaceId: string,
 	mode: OsThemeMode | null,
 ): void {

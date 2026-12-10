@@ -148,7 +148,7 @@ let sharedHub: CapnSessionHub | null = null;
  * macrotask makes release→acquire within one commit free while keeping the rule
  * itself exact: when the timer fires with no subscribers, the socket goes.
  */
-export const REALTIME_TEARDOWN_DELAY_MS = 0;
+const REALTIME_TEARDOWN_DELAY_MS = 0;
 
 /**
  * Consecutive failed establishes before the stream is declared DEGRADED. Two,
@@ -158,7 +158,7 @@ export const REALTIME_TEARDOWN_DELAY_MS = 0;
  * ceiling), so degradation is a signal, never a surrender — the next
  * successful open clears it.
  */
-export const REALTIME_DEGRADED_AFTER_FAILURES = 2;
+const REALTIME_DEGRADED_AFTER_FAILURES = 2;
 
 /**
  * Proven pump stalls before the stream is declared DEGRADED. ONE, unlike the
@@ -594,19 +594,6 @@ export function acquireConversationStream(
 // ---------------------------------------------------------------------------
 
 /**
- * Replaces the deferred-teardown timer. Tests drive teardown deterministically
- * instead of racing a real macrotask.
- * @internal
- */
-export function configureRealtimeTeardown(timers: {
-	schedule: (callback: () => void, ms: number) => unknown;
-	cancel: (handle: unknown) => void;
-}): void {
-	scheduleTeardown = timers.schedule;
-	cancelTeardown = timers.cancel;
-}
-
-/**
  * Hard reset: closes every stream and drops the shared socket. Module state is
  * process-wide by design, so every suite that touches the manager must call
  * this between tests or it inherits the previous one's connections.
@@ -639,12 +626,4 @@ export function resetRealtimeConnections(): void {
 /** @internal */
 export function realtimeSubscriptionCount(): number {
 	return entries.size;
-}
-
-/** Logical subscribers multiplexed onto those subscriptions. */
-/** @internal */
-export function realtimeSubscriberCount(): number {
-	let total = 0;
-	for (const entry of entries.values()) total += entry.subscribers.size;
-	return total;
 }

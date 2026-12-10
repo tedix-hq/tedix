@@ -91,7 +91,7 @@ const DAY_MS = 86_400_000;
  * Rows under Pinned, then by the calendar day they were last used, in the
  * reader's own time zone, newest first. An empty group is left out.
  */
-export function groupConversationRows<
+function groupConversationRows<
 	T extends Pick<ConversationListRow, "at" | "pinned">,
 >(
 	rows: readonly T[],

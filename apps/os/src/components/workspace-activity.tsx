@@ -418,7 +418,7 @@ export function workspaceActivityEntries(
 }
 
 /** Entries under the day they happened on, keeping their order. */
-export function groupActivityByDay(
+function groupActivityByDay(
 	entries: readonly WorkspaceActivityEntry[],
 	now: Date = new Date(),
 ): { day: string; label: string; entries: WorkspaceActivityEntry[] }[] {

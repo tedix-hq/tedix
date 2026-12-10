@@ -145,7 +145,7 @@ function queuedReason(item: WorkMapItem, blocked: WorkMapSignal | undefined) {
  * work is left to Needs you. A stuck reason wins over a running Attempt: an
  * agent that stopped reporting is not working.
  */
-export function inProgressRows(
+function inProgressRows(
 	map: Pick<WorkMap, "items">,
 	viewerId: string | undefined,
 	readiness?: QueuedReadiness,

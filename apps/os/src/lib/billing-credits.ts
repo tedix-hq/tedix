@@ -36,15 +36,6 @@ export function microsToCredits(micros: number): number {
 
 export type CreditLevel = "ok" | "warn" | "full";
 
-/** Warn at 80% of a limit; at 100% the limit is reached. */
-export function creditLevel(used: number, limit: number): CreditLevel {
-	if (limit <= 0) return used > 0 ? "full" : "ok";
-	const share = used / limit;
-	if (share >= 1) return "full";
-	if (share >= 0.8) return "warn";
-	return "ok";
-}
-
 /**
  * Whole percent of a limit used, rounded down and capped at 100, so 100%
  * only shows once the limit is actually reached. Usage under 1% is 0 here;

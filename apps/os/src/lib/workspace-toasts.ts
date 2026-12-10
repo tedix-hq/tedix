@@ -205,14 +205,3 @@ export function waitingForReplyElsewhere(now = Date.now()): boolean {
 		([key, at]) => key !== viewed && now - at < ASK_FRESH_MS,
 	);
 }
-
-/** Forget everything; for tests. */
-export function resetWorkspaceToasts() {
-	onScreen = null;
-	memory = { asked: {}, shown: [] };
-	try {
-		localStorage.removeItem(STORAGE_KEY);
-	} catch {
-		// Nothing was stored.
-	}
-}

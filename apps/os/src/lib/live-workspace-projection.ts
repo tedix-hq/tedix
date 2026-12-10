@@ -43,7 +43,7 @@ function text(value: unknown): string | undefined {
  * events carry their domain identifiers in `artifact.metadata`; direct domain
  * events may carry them at the payload root or inside their resource row.
  */
-export function workspaceReferenceFromEvent(
+function workspaceReferenceFromEvent(
 	event: RuntimeStreamEvent,
 ): LiveWorkspaceReference | null {
 	const payload = record(event.payload);
@@ -180,14 +180,4 @@ export function createWorkspaceReconnectReconciler(
 /** Clears workspace listeners when browser capabilities are torn down. */
 export function resetLiveWorkspaceSubscribers(): void {
 	listeners.clear();
-}
-
-/** Observable ownership invariant used by lifecycle tests and diagnostics. */
-/** @internal */
-export function liveWorkspaceSubscriberCount(): number {
-	let count = 0;
-	for (const workspaceListeners of listeners.values()) {
-		count += workspaceListeners.size;
-	}
-	return count;
 }

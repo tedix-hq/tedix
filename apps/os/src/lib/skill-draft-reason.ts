@@ -34,7 +34,7 @@ export type SkillDraftReasonKind =
 	/** The runs are not loaded, so no cause is claimed. */
 	| "unknown";
 
-export type SkillDraftRun = Pick<
+type SkillDraftRun = Pick<
 	SkillRunSummary,
 	"id" | "status" | "skillRevision" | "startedAt" | "completedAt"
 >;
@@ -54,8 +54,6 @@ export type SkillDraftReason = {
 	next: string[];
 };
 
-const FINISHED = new Set(["completed", "failed", "canceled"]);
-
 function runTime(run: SkillDraftRun): string | null {
 	const at = run.completedAt ?? run.startedAt;
 	return at ? shortDeadline(normalizeD1Timestamp(at)) : null;
@@ -64,7 +62,7 @@ function runTime(run: SkillDraftRun): string | null {
 const on = (time: string | null) => (time ? ` on ${time}` : "");
 
 /** One readable line from a run error: no stack, no line breaks. */
-export function plainRunError(error: string | null | undefined): string | null {
+function plainRunError(error: string | null | undefined): string | null {
 	const line = (error ?? "")
 		.split("\n")
 		.map((part) => part.trim())
@@ -75,21 +73,6 @@ export function plainRunError(error: string | null | undefined): string | null {
 		.trim();
 	if (!plain) return null;
 	return plain.length > 300 ? `${plain.slice(0, 299)}…` : plain;
-}
-
-/** The newest finished runs, for the trend beside the sampled rate. */
-export function recentRunTrend(
-	runs: Array<Pick<SkillRunSummary, "status">> | undefined,
-	size = 5,
-): { finished: number; completed: number; failed: number } | null {
-	if (!runs) return null;
-	const recent = runs.filter((run) => FINISHED.has(run.status)).slice(0, size);
-	if (recent.length === 0) return null;
-	return {
-		finished: recent.length,
-		completed: recent.filter((run) => run.status === "completed").length,
-		failed: recent.filter((run) => run.status === "failed").length,
-	};
 }
 
 export function skillDraftReason(input: {

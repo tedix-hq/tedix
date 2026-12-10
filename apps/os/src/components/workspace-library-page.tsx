@@ -70,7 +70,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 /** Initial workspace window; larger loaded libraries expand in 15-row steps. */
-export const WORKSPACES_VISIBLE_PAGE_SIZE = 15;
+const WORKSPACES_VISIBLE_PAGE_SIZE = 15;
 
 type LibraryView = "active" | "archived";
 

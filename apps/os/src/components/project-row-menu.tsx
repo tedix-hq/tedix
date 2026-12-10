@@ -25,7 +25,7 @@ import { sentenceCase } from "@/lib/format";
  * point at the project, the server refuses and names them; the dialog lists
  * them and confirming sends their keys back as `acknowledgeDependents`.
  */
-export function ArchiveProjectDialog({
+function ArchiveProjectDialog({
 	project,
 	title,
 	open,

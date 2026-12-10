@@ -85,7 +85,7 @@ export const CHAT_CONVERSATIONS_QUERY_KEY = homeConversationsQueryKey();
 /** The org's durable operator thread — implicit, undeletable (contract §6). */
 export const MAIN_HOME_CONVERSATION_ID = "home:main";
 
-export const CONVERSATION_TITLE_FALLBACK = "New conversation";
+const CONVERSATION_TITLE_FALLBACK = "New conversation";
 
 async function changeWorkspaceChat(
 	address: { workspaceId: string; conversationId: string },
@@ -118,12 +118,12 @@ export function conversationTitle(conversation: HomeConversation): string {
 	return title;
 }
 
-export function isPinned(conversation: HomeConversation): boolean {
+function isPinned(conversation: HomeConversation): boolean {
 	return typeof conversation.pinnedAt === "string";
 }
 
 /** Most recent activity instant, used for ordering and the row timestamp. */
-export function conversationActivityAt(conversation: HomeConversation): string {
+function conversationActivityAt(conversation: HomeConversation): string {
 	return (
 		conversation.updatedAt ??
 		conversation.lastMessageAt ??
@@ -135,7 +135,7 @@ export function conversationActivityAt(conversation: HomeConversation): string {
  * Which overflow actions a conversation offers. `home:main` cannot be deleted
  * (the API refuses with BAD_REQUEST), so its menu hides Delete entirely.
  */
-export function conversationMenuActions(conversation: HomeConversation): {
+function conversationMenuActions(conversation: HomeConversation): {
 	rename: true;
 	pin: "pin" | "unpin";
 	archive: "archive" | "restore" | null;
@@ -186,7 +186,7 @@ export async function downloadConversationMarkdown(
  * narrowly: the patch only ever rewrites conversation rows, so it must not
  * depend on (or accidentally rebuild) the cursor plumbing around them.
  */
-export type ConversationPages = {
+type ConversationPages = {
 	pages: Array<{
 		conversations: HomeConversation[];
 		nextCursor?: string | null;
@@ -203,7 +203,7 @@ export type ConversationPages = {
  * origin and metadata this call site does not have), so the mutation falls back
  * to the invalidate it already did.
  */
-export function patchConversationPages(
+function patchConversationPages(
 	data: ConversationPages | undefined,
 	conversationId: string,
 	patch: (conversation: HomeConversation) => HomeConversation,
@@ -230,7 +230,7 @@ export function patchConversationPages(
  * an absent field and an explicit null must read identically here and in the
  * server's echo.
  */
-export function pinnedConversationPatch(
+function pinnedConversationPatch(
 	pinned: boolean,
 	at: string,
 ): (conversation: HomeConversation) => HomeConversation {
@@ -251,7 +251,7 @@ type OptimisticConversationContext = {
  * the local write and overwrite it with the pre-mutation server state, so the
  * optimistic value would flicker away while the mutation was still succeeding.
  */
-export async function beginOptimisticConversationPatch(
+async function beginOptimisticConversationPatch(
 	queryClient: QueryClient,
 	conversationId: string,
 	patch: (conversation: HomeConversation) => HomeConversation,
@@ -278,7 +278,7 @@ export async function beginOptimisticConversationPatch(
  * Undo by SNAPSHOT restore, not by inverse patch: an inverse would silently
  * drop any concurrent write that landed between `onMutate` and `onError`.
  */
-export function rollbackOptimisticConversationPatch(
+function rollbackOptimisticConversationPatch(
 	queryClient: QueryClient,
 	context: OptimisticConversationContext,
 ): void {
@@ -290,7 +290,7 @@ export function rollbackOptimisticConversationPatch(
 // Sidebar
 // ---------------------------------------------------------------------------
 const CONVERSATIONS_PAGE_LIMIT = 50;
-export function conversationListInput({
+function conversationListInput({
 	workspaceId,
 	includeArchived = false,
 	search,

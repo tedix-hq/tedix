@@ -28,9 +28,7 @@ export function usableLogoUrl(
 }
 
 /** The same favicon service the catalog sync uses for apps without a logo. */
-export function domainFaviconUrl(
-	domain: string | null | undefined,
-): string | null {
+function domainFaviconUrl(domain: string | null | undefined): string | null {
 	const value = domain?.trim();
 	if (!value) return null;
 	try {

@@ -120,7 +120,7 @@ export function snoozeUntil(days: number, now = new Date()): string {
  * project that has proposals waiting, busiest first. The open queue stays
  * listed when it is empty.
  */
-export function triageQueueOptions(
+function triageQueueOptions(
 	queues: readonly TriageQueue[],
 	projectNames: ReadonlyMap<string, string>,
 	selected: string | undefined,
@@ -156,7 +156,7 @@ const SECONDARY_EXITS: readonly Exclude<TriageExit, "accept">[] = [
 	"snooze",
 ];
 
-export function TriageTable({
+function TriageTable({
 	items,
 	projectNames,
 	principalNames,
@@ -619,7 +619,7 @@ type NeedsProjectItem = Pick<
 >;
 
 /** Accepted work without a project, with optional filing controls. */
-export function NeedsProjectTable({
+function NeedsProjectTable({
 	items,
 	projectOptions,
 	principalNames,

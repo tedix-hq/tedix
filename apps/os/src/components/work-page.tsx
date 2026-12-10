@@ -46,7 +46,7 @@ const PLANNED_LABELS: Record<PlannedView | "work", string> = {
 };
 
 /** Which tab a bare /work opens: Needs you when anything waits for you. */
-export function defaultWorkTab(needsYou: {
+function defaultWorkTab(needsYou: {
 	ready: boolean;
 	total: number;
 }): WorkTab | undefined {

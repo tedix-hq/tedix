@@ -474,7 +474,7 @@ function listedCallAction(call: ListedCall): MachineAction {
  * Recent tool calls made on machines, newest first, each with its status and
  * time. Opening one shows the same detail as in the chat.
  */
-export function MachineToolCallHistory({
+function MachineToolCallHistory({
 	calls,
 	loadFull = readMachineToolCallResult,
 }: {

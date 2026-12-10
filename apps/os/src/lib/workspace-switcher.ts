@@ -21,7 +21,7 @@ export interface WorkspaceIdentityHint {
 	tenantId?: string | null;
 }
 
-export function selectActiveWorkspace(
+function selectActiveWorkspace(
 	workspaces: readonly DirectoryWorkspaceRecord[],
 	hint: WorkspaceIdentityHint,
 ): DirectoryWorkspaceRecord | null {

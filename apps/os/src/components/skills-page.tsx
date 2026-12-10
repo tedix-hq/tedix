@@ -115,7 +115,7 @@ function isReadySkill(skill: SkillEntry) {
 // Pure helpers (exported for tests)
 // ---------------------------------------------------------------------------
 
-export function lifecycleTone(
+function lifecycleTone(
 	state: SkillLifecycleState | null | undefined,
 ): ChipTone {
 	switch (state) {
@@ -140,7 +140,7 @@ export function lifecycleTone(
  * cannot be read there — the honest source is the workflow-definition
  * catalog, which projects exactly those skills as `dynamic_skill`.
  */
-export function executableSkillIds(
+function executableSkillIds(
 	definitions: readonly WorkflowDefinition[],
 ): Set<string> {
 	const ids = new Set<string>();
@@ -150,7 +150,7 @@ export function executableSkillIds(
 	return ids;
 }
 
-export function skillOwnerLabel(
+function skillOwnerLabel(
 	skill: Pick<SkillEntry, "tediId">,
 	tediNames: Record<string, string> = {},
 ): string {
@@ -190,7 +190,7 @@ export type SkillCatalogNode = {
  * Project the current server page into a stable catalog hierarchy. Folder
  * paths are presentation metadata only; the skill slug remains untouched.
  */
-export function buildSkillCatalogTree(
+function buildSkillCatalogTree(
 	entries: readonly SkillEntry[],
 ): SkillCatalogNode {
 	const root: SkillCatalogNode = {
@@ -229,7 +229,7 @@ export function buildSkillCatalogTree(
 	return root;
 }
 
-export function healthTone(status: WorkflowDefinitionHealthStatus): ChipTone {
+function healthTone(status: WorkflowDefinitionHealthStatus): ChipTone {
 	switch (status) {
 		case "healthy":
 			return "done";
@@ -246,7 +246,7 @@ export function healthTone(status: WorkflowDefinitionHealthStatus): ChipTone {
 }
 
 /** Missing history is explicitly not failure — `unobserved` stays neutral. */
-export function driftTone(status: WorkflowDefinitionDriftStatus): ChipTone {
+function driftTone(status: WorkflowDefinitionDriftStatus): ChipTone {
 	switch (status) {
 		case "in_sync":
 			return "done";
@@ -261,7 +261,7 @@ export function driftTone(status: WorkflowDefinitionDriftStatus): ChipTone {
 	}
 }
 
-export function workflowMetaLabel(
+function workflowMetaLabel(
 	definition: WorkflowDefinition,
 	tediNames: Record<string, string> = {},
 ): string {
@@ -290,7 +290,7 @@ export function workflowSummaryLabel(
 }
 
 /** Internal identity of a skill row (slug, revision, pace layer), kept for its tooltip. */
-export function skillDetailLabel(skill: SkillEntry): string {
+function skillDetailLabel(skill: SkillEntry): string {
 	const parts = [
 		`${skill.slug ?? skill.id.slice(0, 8)} · rev ${skill.revision}`,
 	];
@@ -302,7 +302,7 @@ export function skillDetailLabel(skill: SkillEntry): string {
  * One chip summarizing a workflow's manifest-owned schedules: enabled beats
  * disabled, and a lastError/budget block on an enabled schedule warns.
  */
-export function scheduleSummary(
+function scheduleSummary(
 	schedules: readonly SkillSchedule[],
 	options: { timeZone?: string; locale?: string } = {},
 ): { tone: ChipTone; label: string } | null {
@@ -339,7 +339,7 @@ export function scheduleSummary(
 // Pure presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-export function SkillRow({
+function SkillRow({
 	skill,
 	executable,
 	tediNames = {},
@@ -546,7 +546,7 @@ export function SkillPromotionRequests() {
 	);
 }
 
-export function SkillsEmpty() {
+function SkillsEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>
@@ -563,7 +563,7 @@ export function SkillsEmpty() {
 	);
 }
 
-export function SkillCatalogTree({
+function SkillCatalogTree({
 	entries,
 	executableIds,
 	executableResolved,
@@ -651,7 +651,7 @@ export function SkillCatalogTree({
 	return renderNode(root);
 }
 
-export function WorkflowRow({
+function WorkflowRow({
 	definition,
 	health,
 	schedules = [],
@@ -758,7 +758,7 @@ export function WorkflowRow({
 	);
 }
 
-export function WorkflowsEmpty() {
+function WorkflowsEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>

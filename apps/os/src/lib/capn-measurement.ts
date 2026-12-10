@@ -236,7 +236,7 @@ export type TransportMetricsOptions = {
 	ringCapacity?: number;
 };
 
-export function createTransportMetrics(
+function createTransportMetrics(
 	options: TransportMetricsOptions = {},
 ): TransportMetrics {
 	const now = options.now ?? (() => Date.now());
@@ -422,7 +422,7 @@ export function createTransportMetrics(
 // Dev-only shared instance on window.__tedixTransportMetrics
 // ---------------------------------------------------------------------------
 
-export type TransportMetricsGlobal = {
+type TransportMetricsGlobal = {
 	__tedixTransportMetrics?: TransportMetrics;
 };
 

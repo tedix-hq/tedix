@@ -295,7 +295,7 @@ function useTabsOverflow(ref: RefObject<HTMLElement | null>) {
 	return state;
 }
 
-export function nextTabsOverflowState(
+function nextTabsOverflowState(
 	element: HTMLElement,
 	current: {
 		isOverflowing: boolean;

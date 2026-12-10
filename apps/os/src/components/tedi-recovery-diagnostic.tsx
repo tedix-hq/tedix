@@ -14,7 +14,7 @@ import { Loader } from "@/components/kumo/loader";
 import { osQuery } from "@/lib/os-query-options";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
-export function RecoveryDiagnosticResult({
+function RecoveryDiagnosticResult({
 	data,
 	error,
 	pending,

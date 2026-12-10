@@ -52,7 +52,7 @@ import type { CodeChangeSubmitResult } from "./authority";
 // Delegate
 
 /** A base snapshot: the content the row stream is replayed on top of, and where it sits. */
-export interface OtBaseSnapshot {
+interface OtBaseSnapshot {
 	position: StreamPosition;
 	content: CodeContent;
 }

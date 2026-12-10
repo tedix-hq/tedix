@@ -292,7 +292,7 @@ export const RETIRED_ROW_TTL_MS = 5 * 60_000;
  * says, so the floor is `MATERIALIZE_THRESHOLD_ROWS` and this can never refuse an edit — it trades
  * transform horizon for storage, never availability.
  */
-export const MAX_RETAINED_ROWS = 2048;
+const MAX_RETAINED_ROWS = 2048;
 
 /** How many times the loop re-resolves after its prefetch went stale before giving up. */
 const MAX_RESOLVE_ATTEMPTS = 4;
@@ -514,7 +514,7 @@ export interface OtRoomSnapshot {
 }
 
 /** What `submit` has established before entering the span. Exported for direct span tests. */
-export interface PreparedSubmission {
+interface PreparedSubmission {
 	submission: CodeChangeSubmission;
 	author: CollabVerifiedIdentity;
 	digest: string;
@@ -548,7 +548,7 @@ export interface PreparedSubmission {
  *
  * Exported for that test and for direct property tests; production callers go through `submit`.
  */
-export function applySubmissionSynchronously(
+function applySubmissionSynchronously(
 	state: OtStreamState,
 	deps: OtAuthorityDeps,
 	prepared: PreparedSubmission,
@@ -754,7 +754,7 @@ function reclaimWindowSynchronously(
  *
  * Exported for the structural no-await test and for direct span tests.
  */
-export function materializeSynchronously(
+function materializeSynchronously(
 	state: OtStreamState,
 	deps: OtAuthorityDeps,
 	contentAtHead: CodeContent,
@@ -785,10 +785,7 @@ export function materializeSynchronously(
  * deleting it would delete content. That is why the loop breaks on the watermark before it
  * considers age at all.
  */
-export function pruneRetiredRows(
-	state: OtStreamState,
-	deps: OtAuthorityDeps,
-): void {
+function pruneRetiredRows(state: OtStreamState, deps: OtAuthorityDeps): void {
 	const cutoff = deps.now() - RETIRED_ROW_TTL_MS;
 	let dropped = 0;
 	while (dropped < state.rows.length) {
@@ -849,7 +846,7 @@ function reject(
  * Exported for the structural no-await test and for direct span tests, exactly like the submission
  * span; production callers go through `seed`.
  */
-export function seedSynchronously(
+function seedSynchronously(
 	state: OtStreamState,
 	deps: OtAuthorityDeps,
 	base: CodeContent,
@@ -1067,7 +1064,7 @@ export function adoptCanonicalSynchronously(
  * Exported for the structural no-await test and for direct span tests; production callers go
  * through `groundCanonical`.
  */
-export function groundCanonicalSynchronously(
+function groundCanonicalSynchronously(
 	state: OtStreamState,
 	deps: OtAuthorityDeps,
 	prepared: PreparedGrounding,

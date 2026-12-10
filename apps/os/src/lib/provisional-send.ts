@@ -116,23 +116,6 @@ export type ProvisionalSend = {
 export type ProvisionalSendMap = ReadonlyMap<string, ProvisionalSend>;
 
 const carriedFirstTurns = new Map<string, ProvisionalSendMap>();
-const CARRIED_FIRST_TURN_CAPACITY = 20;
-
-/** Carry one optimistic first turn across the `/chat` -> Workspace remount. */
-export function carryProvisionalFirstTurn(
-	conversationId: string,
-	action: Extract<ProvisionalSendAction, { type: "send" }>,
-): void {
-	carriedFirstTurns.delete(conversationId);
-	carriedFirstTurns.set(
-		conversationId,
-		reduceProvisionalSends(emptyProvisionalSends(), action),
-	);
-	while (carriedFirstTurns.size > CARRIED_FIRST_TURN_CAPACITY) {
-		carriedFirstTurns.delete(carriedFirstTurns.keys().next().value!);
-	}
-}
-
 /** A route remount consumes the overlay; durable reconciliation owns it next. */
 export function takeCarriedProvisionalFirstTurn(
 	conversationId: string | null,

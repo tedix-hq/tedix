@@ -20,7 +20,7 @@ import type { OsDevLane } from "./dev-lane";
  *
  * Documented in apps/os/README.md § Build configuration.
  */
-export const OS_BUILD_VARIABLES = [
+const OS_BUILD_VARIABLES = [
 	"API_URL",
 	"DESCOPE_PROJECT_ID",
 	"DESCOPE_BASE_URL",
@@ -52,7 +52,7 @@ export const PUBLIC_OVERLAY_PLACEHOLDER = "configured-via-private-overlay";
 
 export const OS_BUILD_ENV_PREFIX = "TEDIX_BUILD_";
 
-export class MissingOsBuildConfigError extends Error {
+class MissingOsBuildConfigError extends Error {
 	constructor(readonly missing: readonly OsBuildVariable[]) {
 		super(
 			[

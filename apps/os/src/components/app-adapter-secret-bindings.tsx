@@ -88,7 +88,7 @@ export function AdapterSecretsDialog(props: AdapterSecretProps) {
 	);
 }
 
-export function AdapterSecretsPanel({
+function AdapterSecretsPanel({
 	appId,
 	adapterId,
 	adapterType,

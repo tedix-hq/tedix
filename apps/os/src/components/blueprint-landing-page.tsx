@@ -24,7 +24,7 @@ export function blueprintShareUrl(origin: string, blueprintId: string): string {
 	return `${origin}/blueprint/${encodeURIComponent(blueprintId)}`;
 }
 
-export function blueprintInstallPath(blueprintId: string): string {
+function blueprintInstallPath(blueprintId: string): string {
 	return `/blueprints?install=${encodeURIComponent(blueprintId)}`;
 }
 
@@ -52,7 +52,7 @@ function NeedsList({
 	);
 }
 
-export function BlueprintLanding({
+function BlueprintLanding({
 	blueprint,
 	shareUrl,
 }: {

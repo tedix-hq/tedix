@@ -409,7 +409,7 @@ export function CatalogAboutSection({ content }: { content: string }) {
 	);
 }
 
-export function InstallButton({
+function InstallButton({
 	appId,
 	name,
 	disabled,

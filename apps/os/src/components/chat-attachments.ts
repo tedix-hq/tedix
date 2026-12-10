@@ -23,7 +23,7 @@ export function attachmentType(file: File): TediMessageAttachment["type"] {
  * listed in that projection, or no selection yet, is `unknown`. Never infer
  * image support from a model's name or collapse `unknown` into a verdict.
  */
-export function selectedModelImageInput(
+function selectedModelImageInput(
 	models: readonly ModelCatalogModel[],
 	selectedRef: string | null,
 ): ModelImageInputSupport {
@@ -41,7 +41,7 @@ export function selectedModelImageInput(
  * no client-side recovery from that, while a refused attachment costs one
  * sentence and a model switch.
  */
-export function imageAttachmentRefusal(
+function imageAttachmentRefusal(
 	support: ModelImageInputSupport,
 	modelLabel: string,
 ): string | null {

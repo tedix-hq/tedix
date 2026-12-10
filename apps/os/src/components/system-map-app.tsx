@@ -74,7 +74,7 @@ function describeRef(ref: string, noun: string) {
 }
 
 /** Plain-language sentence for one validation finding; never shows raw ids. */
-export function describeFinding(finding: SystemMapFinding): string {
+function describeFinding(finding: SystemMapFinding): string {
 	if (finding.kind === "orphan_node") {
 		const { node } = finding;
 		return node.kind === "tedi"
@@ -184,7 +184,7 @@ function TediRow({ tedi, map }: { tedi: SystemMapNode; map: SystemMap }) {
 }
 
 /** The rendered map: pure over its sources, so it is testable without a network. */
-export function SystemMapView({
+function SystemMapView({
 	sources,
 	config,
 }: {

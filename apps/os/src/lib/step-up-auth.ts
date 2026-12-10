@@ -160,12 +160,6 @@ export interface StepUpAuthResult {
  */
 let orphanReturnReported = false;
 
-/** Test seam: forget that this document already reported an orphaned return. */
-/** @internal */
-export function resetStepUpOrphanReportForTest(): void {
-	orphanReturnReported = false;
-}
-
 /** Shape of the Descope flow success event we depend on. */
 interface StepUpSuccessDetail {
 	sessionJwt?: string;

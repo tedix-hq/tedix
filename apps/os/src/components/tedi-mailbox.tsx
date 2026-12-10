@@ -96,7 +96,7 @@ const KIND_RANK: Record<EmailAddress["kind"], number> = {
 	custom_domain: 3,
 };
 
-export function sortAddresses(addresses: readonly EmailAddress[]) {
+function sortAddresses(addresses: readonly EmailAddress[]) {
 	return [...addresses].sort(
 		(a, b) =>
 			KIND_RANK[a.kind] - KIND_RANK[b.kind] ||
@@ -109,7 +109,7 @@ export function sortAddresses(addresses: readonly EmailAddress[]) {
  * trimmed and lowercased so the server's strict schema never rejects a
  * capitalised paste, and de-duplicated in first-seen order.
  */
-export function parseSenderEntries(text: string): string[] {
+function parseSenderEntries(text: string): string[] {
 	const seen = new Set<string>();
 	for (const raw of text.split(/[\n,]/)) {
 		const entry = raw.trim().toLowerCase();
@@ -121,7 +121,7 @@ export function parseSenderEntries(text: string): string[] {
 const SENDER_EMAIL = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const SENDER_DOMAIN = /^@[a-z0-9.-]+\.[a-z]{2,}$/;
 
-export function invalidSenderEntries(entries: readonly string[]): string[] {
+function invalidSenderEntries(entries: readonly string[]): string[] {
 	return entries.filter(
 		(entry) => !SENDER_EMAIL.test(entry) && !SENDER_DOMAIN.test(entry),
 	);
@@ -154,7 +154,7 @@ export function readRoutingPolicy(
 }
 
 /** A plus tag is the `tag` in `{slug}+{tag}@tedix.tech`: lowercase, no spaces or `@`. */
-export function normalizePlusTag(tag: string): string | null {
+function normalizePlusTag(tag: string): string | null {
 	const value = tag.trim().toLowerCase();
 	return /^[a-z0-9._-]{1,64}$/.test(value) ? value : null;
 }

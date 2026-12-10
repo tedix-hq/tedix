@@ -226,7 +226,7 @@ const RECONNECT_MAX_MS = 15_000;
  */
 const PRESENCE_REBROADCAST_MS = 15_000;
 
-export function collabSocketUrl(
+function collabSocketUrl(
 	location: { protocol: string; host: string },
 	scopeId: string,
 	docKey: string,

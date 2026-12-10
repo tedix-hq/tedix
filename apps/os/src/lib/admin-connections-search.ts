@@ -14,7 +14,7 @@ import * as z from "zod/mini";
  * `zod/mini`, deliberately: route config lives in the shared entry chunk
  * (see `admin-api-keys-search.ts`).
  */
-export const CONNECTION_STATUS_FILTERS = [
+const CONNECTION_STATUS_FILTERS = [
 	"used",
 	"all",
 	"connected",
@@ -25,7 +25,7 @@ export const CONNECTION_STATUS_FILTERS = [
 
 export type ConnectionStatusFilter = (typeof CONNECTION_STATUS_FILTERS)[number];
 
-export const adminConnectionsSearchSchema = z.object({
+const adminConnectionsSearchSchema = z.object({
 	q: z.catch(z.string(), ""),
 	view: z.catch(z.optional(z.enum(["accounts", "access"])), undefined),
 	status: z.catch(z.enum(CONNECTION_STATUS_FILTERS), "all"),

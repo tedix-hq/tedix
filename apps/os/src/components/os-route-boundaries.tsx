@@ -141,7 +141,7 @@ const STALE_CHUNK_PATTERNS = [
 	/unable to preload css/i,
 ];
 
-export function isStaleChunkError(error: unknown): boolean {
+function isStaleChunkError(error: unknown): boolean {
 	const message = error instanceof Error ? error.message : String(error ?? "");
 	return STALE_CHUNK_PATTERNS.some((pattern) => pattern.test(message));
 }
@@ -188,11 +188,11 @@ export function reloadOnceForStaleChunk(
  * waits, and it lapses after an hour so a later failure gets its own tries.
  */
 export const OS_CHUNK_RETRY_KEY = "tedix-os-chunk-retry";
-export const OS_CHUNK_RETRY_DELAYS_MS = [30_000, 120_000, 300_000];
+const OS_CHUNK_RETRY_DELAYS_MS = [30_000, 120_000, 300_000];
 const OS_CHUNK_RETRY_WINDOW_MS = 60 * 60_000;
 
 /** How long to wait before the next automatic reload, or null when none is left. */
-export function nextStaleChunkRetryDelay(
+function nextStaleChunkRetryDelay(
 	win: Pick<ReloadWindow, "sessionStorage">,
 	error: unknown,
 	now = Date.now(),
@@ -220,7 +220,7 @@ function readChunkRetry(
 }
 
 /** Reload for a waited retry, unless that would lose input or no count can be kept. */
-export function reloadForStaleChunkRetry(
+function reloadForStaleChunkRetry(
 	win: ReloadWindow,
 	now = Date.now(),
 ): boolean {

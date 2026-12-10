@@ -38,7 +38,7 @@ const DEFAULT_CHANNEL_POLICY: CommonChannelPolicy = {
  * are unchanged; `pairing` is kept because it may already be stored, but the
  * runtime has no pairing-approval flow and treats it exactly as `allowlist`.
  */
-export const DM_POLICY_OPTIONS: ReadonlyArray<{
+const DM_POLICY_OPTIONS: ReadonlyArray<{
 	value: DmPolicy;
 	label: string;
 	help: string;
@@ -65,7 +65,7 @@ export const DM_POLICY_OPTIONS: ReadonlyArray<{
 	},
 ];
 
-export const GROUP_POLICY_OPTIONS: ReadonlyArray<{
+const GROUP_POLICY_OPTIONS: ReadonlyArray<{
 	value: GroupPolicy;
 	label: string;
 	help: string;
@@ -87,9 +87,9 @@ export const GROUP_POLICY_OPTIONS: ReadonlyArray<{
 	},
 ];
 
-export const ALLOW_FROM_HELP = "Telegram user id or @username, one per line.";
+const ALLOW_FROM_HELP = "Telegram user id or @username, one per line.";
 
-export function policyHelp<T extends string>(
+function policyHelp<T extends string>(
 	options: ReadonlyArray<{ value: T; help: string }>,
 	value: T,
 ): string {
@@ -97,7 +97,7 @@ export function policyHelp<T extends string>(
 }
 
 /** One allowlist entry per line; blank lines are ignored. */
-export function parseAllowFrom(text: string): string[] {
+function parseAllowFrom(text: string): string[] {
 	return text
 		.split(/\r?\n/)
 		.map((line) => line.trim())
@@ -132,7 +132,7 @@ const liveChannelsSchema = z.object({
 
 type LiveChannelsValues = z.output<typeof liveChannelsSchema>;
 
-export function liveChannelValues(channelsValue: unknown): LiveChannelsValues {
+function liveChannelValues(channelsValue: unknown): LiveChannelsValues {
 	const channels = recordValue(channelsValue);
 	return Object.fromEntries(
 		(["telegram"] as const).map((channel) => {

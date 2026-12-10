@@ -61,7 +61,7 @@ const MCP_APP_PERMISSION_KEYS = new Set([
  * Keep the outer static sandbox proxy opaque to widget content. The proxy owns
  * the trusted OS origin; the inner guest receives this exact, smaller grant.
  */
-export const WIDGET_SANDBOX_PERMISSIONS = "allow-scripts allow-forms";
+const WIDGET_SANDBOX_PERMISSIONS = "allow-scripts allow-forms";
 
 export interface WidgetFrameProps {
 	appSlug: string;
@@ -149,10 +149,7 @@ export function extractWidgetResource(payload: unknown): {
 }
 
 /** Governed resource proxy URL for a widget `ui://` resource. */
-export function widgetResourceUrl(
-	appSlug: string,
-	resourceUri: string,
-): string {
+function widgetResourceUrl(appSlug: string, resourceUri: string): string {
 	const params = new URLSearchParams({ app: appSlug, uri: resourceUri });
 	return `/widgets/resource?${params.toString()}`;
 }

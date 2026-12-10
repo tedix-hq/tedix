@@ -29,7 +29,7 @@ export const WEBMCP_ENDPOINT_PATH = "/mcp";
  * changes only on deploy — an hour of private caching is safe and saves a
  * round-trip per navigation.
  */
-export const WEBMCP_BRIDGE_CACHE_CONTROL = "private, max-age=3600";
+const WEBMCP_BRIDGE_CACHE_CONTROL = "private, max-age=3600";
 
 type OsTenantKind = "tenant" | "launcher" | "local" | "invalid";
 
@@ -50,7 +50,7 @@ export function servesWebMcpBridge(kind: OsTenantKind): boolean {
 }
 
 /** Inject only where the same-origin `/mcp` relay actually exists. */
-export function shouldInjectWebMcpBridge(
+function shouldInjectWebMcpBridge(
 	kind: OsTenantKind,
 	response: Response,
 ): boolean {

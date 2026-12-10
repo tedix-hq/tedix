@@ -54,7 +54,7 @@ import {
 } from "@/lib/os-query-options";
 import { tediRoleLabel } from "@/lib/tedi-description";
 
-export function TediDetailHeader({ tedi }: { tedi: TediType }) {
+function TediDetailHeader({ tedi }: { tedi: TediType }) {
 	useOsFormattingPreferences();
 	const local = isLocalSession();
 	const model =
@@ -166,7 +166,7 @@ export function TediDetailPage() {
 }
 
 /** Readable "what is this tedi wired to" document, generated from its config. */
-export function TediWiringView({
+function TediWiringView({
 	tedi,
 	setup,
 }: {

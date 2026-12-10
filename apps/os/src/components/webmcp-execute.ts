@@ -36,7 +36,7 @@ const CONTEXT_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** True when the failure means the tenant session/org context is not executable. */
-export function isContextUnavailableError(error: unknown): boolean {
+function isContextUnavailableError(error: unknown): boolean {
 	const code = (error as { code?: unknown } | null)?.code;
 	return typeof code === "string" && CONTEXT_UNAVAILABLE_CODES.has(code);
 }

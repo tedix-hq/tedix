@@ -103,7 +103,7 @@ export const GATEWAY_CLIENTS: readonly {
 	{ value: "codex", label: "Codex" },
 ];
 
-export function cursorConfigSnippet(name: string, url: string): string {
+function cursorConfigSnippet(name: string, url: string): string {
 	return JSON.stringify({ mcpServers: { [name]: { url } } }, null, 2);
 }
 
@@ -518,7 +518,7 @@ type HealthState =
 	| { status: "issue"; failed: number; total: number }
 	| { status: "error"; message: string };
 
-export function gatewayHealthSentence(state: HealthState | null): string {
+function gatewayHealthSentence(state: HealthState | null): string {
 	if (!state) return "Not checked yet.";
 	switch (state.status) {
 		case "checking":
@@ -532,7 +532,7 @@ export function gatewayHealthSentence(state: HealthState | null): string {
 	}
 }
 
-export function gatewayUsageSentence(
+function gatewayUsageSentence(
 	sessions: number | null,
 	successRate: number | null,
 ): string | null {

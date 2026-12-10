@@ -200,7 +200,7 @@ function RegionalSelect({
  */
 type SaveState = "clean" | "dirty" | "saving" | "conflict" | "error";
 
-export function saveState(input: {
+function saveState(input: {
 	dirty: boolean;
 	isPending: boolean;
 	error: unknown;
@@ -216,7 +216,7 @@ export function saveState(input: {
  * saved must not read as a set of deliberate choices, so the two are worded
  * differently and the timestamp only appears when there is a real write.
  */
-export function preferenceOrigin(
+function preferenceOrigin(
 	state: OsUserPreferencesState,
 	localEvaluation = false,
 ): string {
@@ -233,7 +233,7 @@ export function preferenceOrigin(
 	}.`;
 }
 
-export function inferenceAdmissionLabel(input: {
+function inferenceAdmissionLabel(input: {
 	active: boolean;
 	localEvaluation: boolean;
 	localInferenceEnabled: boolean;
@@ -246,9 +246,7 @@ export function inferenceAdmissionLabel(input: {
 }
 
 /** Summarize the organization policy shown in Organization details. */
-export function modelPolicySummary(
-	policy: AiGatewayAdmissionPolicy | null,
-): string {
+function modelPolicySummary(policy: AiGatewayAdmissionPolicy | null): string {
 	return policy?.allowedModelTiers?.length
 		? `Models: ${policy.allowedModelTiers.join(" · ")}`
 		: "Any model allowed";
@@ -314,7 +312,7 @@ function capabilityPhrases(permissions: readonly string[]): string[] {
  * the known roles, a capability summary for a custom role, and an honest
  * statement for machine or permissionless sign-ins.
  */
-export function authoritySummary(authority: OsCallerAuthority): string {
+function authoritySummary(authority: OsCallerAuthority): string {
 	const role = authority.role?.toLowerCase();
 	if (role && ROLE_SUMMARIES[role]) return ROLE_SUMMARIES[role];
 	if (authority.permissions.length > 0) {

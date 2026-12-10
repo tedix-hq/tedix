@@ -29,7 +29,7 @@ type Account = z.infer<typeof CalendarAccountSelectionSchema> & {
 	instanceLabel: string;
 	accountSubject: string | null;
 };
-export type CalendarChoice = {
+type CalendarChoice = {
 	account: Account;
 	calendar: z.infer<typeof CalendarInfoSchema>;
 };

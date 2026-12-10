@@ -5,7 +5,7 @@ import {
 } from "@tedix/api-contract/schemas/decision-learning";
 import { osApi } from "@/lib/api";
 
-export type DeckInstrumentationCandidate = {
+type DeckInstrumentationCandidate = {
 	id: string;
 	score: number | null;
 	reason: DecisionExposureInput["candidates"][number]["reason"];

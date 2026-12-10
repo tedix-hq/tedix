@@ -91,7 +91,7 @@ import { useTediNames } from "@/lib/use-tedi-names";
  * post-action invalidation address the same cache entry. */
 const RUN_COST_PERIOD = "30d";
 
-export function extractGateField(
+function extractGateField(
 	step: SkillWorkflowStep,
 	field: "approvalId" | "eventType",
 ): string | null {
@@ -521,7 +521,7 @@ export function RunDetailPage() {
 	);
 }
 
-export function ConnectionRecoveryNotice({
+function ConnectionRecoveryNotice({
 	gate,
 	checking,
 	onContinue,

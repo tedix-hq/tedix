@@ -143,7 +143,7 @@ export const MAX_FILE_PATH_LENGTH = 1024;
  * socket frames, and transform work even for changes made of many payload-free parts (mass
  * removes). Enforced by `validateCodeChangeSchema`.
  */
-export const MAX_CODE_CHANGE_SIZE = 8 * 1024 * 1024;
+const MAX_CODE_CHANGE_SIZE = 8 * 1024 * 1024;
 
 // The two module-private weights behind MAX_CODE_CHANGE_SIZE (callers only need the cap itself):
 // the fixed per-file-entry share, and each edit section's share -- a section serializes to a few

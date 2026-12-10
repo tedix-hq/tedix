@@ -69,7 +69,7 @@ export function isTimelineWait(event: SkillWorkflowTimelineEvent) {
 	return event.kind === "sleep" || event.kind === "wait";
 }
 
-export const RUN_OUTPUT_SAMPLE_LIMIT = 4_000;
+const RUN_OUTPUT_SAMPLE_LIMIT = 4_000;
 
 export function outputSample(value: unknown): string | null {
 	if (value === undefined || value === null) return null;

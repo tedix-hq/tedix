@@ -141,7 +141,7 @@ function starterWithSlots(
 	};
 }
 
-export function appStarterFrom(
+function appStarterFrom(
 	blueprint: OsBlueprintWithVisibility,
 	definition: OsBlueprintDefinition | undefined,
 ): AppStarter | null {
@@ -227,7 +227,7 @@ export function remapManifestSlots(
  * workspace sheet that has the most of the columns the starter reads, each
  * sheet for one slot only. A slot no sheet fits stays unconnected.
  */
-export function suggestedSheets(
+function suggestedSheets(
 	slots: readonly Pick<OsAppStarterSlot, "slot" | "label">[],
 	columns: ReadonlyMap<string, readonly StarterColumn[]>,
 	sheetHeaders: ReadonlyMap<string, ReadonlySet<string>>,

@@ -131,13 +131,13 @@ export type KeyAction = {
 	name: string;
 };
 
-export function keyActionTitle(action: KeyAction | null): string {
+function keyActionTitle(action: KeyAction | null): string {
 	if (action?.type === "rotate") return `Rotate ${action.name}?`;
 	if (action?.type === "revoke") return `Revoke ${action.name}?`;
 	return `Delete ${action?.name ?? "API key"}?`;
 }
 
-export function keyActionDescription(action: KeyAction | null): string {
+function keyActionDescription(action: KeyAction | null): string {
 	if (action?.type === "rotate") {
 		return "The current key will stop working immediately. You must update every service that uses it.";
 	}
@@ -147,14 +147,14 @@ export function keyActionDescription(action: KeyAction | null): string {
 	return "This permanently removes the key record. This action cannot be undone.";
 }
 
-export function keyActionLabel(action: KeyAction | null): string {
+function keyActionLabel(action: KeyAction | null): string {
 	if (action?.type === "rotate") return "Rotate key";
 	if (action?.type === "revoke") return "Revoke key";
 	return "Delete key";
 }
 
 /** Row timestamp: relative, D1-normalized; null input reads as absence. */
-export function keyTimestampLabel(iso: string | null): string {
+function keyTimestampLabel(iso: string | null): string {
 	return iso ? relativeTime(normalizeD1Timestamp(iso)) : "Never";
 }
 
@@ -163,7 +163,7 @@ export function keyTimestampLabel(iso: string | null): string {
  * flow. The credential remains valid through the selected UTC day rather than
  * expiring at an implicit browser-local instant.
  */
-export function apiKeyExpirationDateToIso(
+function apiKeyExpirationDateToIso(
 	value: Date | undefined,
 ): string | undefined {
 	if (!value || Number.isNaN(value.getTime())) return undefined;
@@ -180,7 +180,7 @@ export function apiKeyExpirationDateToIso(
 	).toISOString();
 }
 
-export function apiKeyExpirationDateLabel(
+function apiKeyExpirationDateLabel(
 	value: Date,
 	locale?: Intl.LocalesArgument,
 ): string {
@@ -229,20 +229,20 @@ interface RotateKeyIntent {
 	name: string;
 }
 
-export function parseRotateKeyIntent(payload: unknown): RotateKeyIntent | null {
+function parseRotateKeyIntent(payload: unknown): RotateKeyIntent | null {
 	if (!payload || typeof payload !== "object") return null;
 	const intent = payload as Partial<RotateKeyIntent>;
 	if (typeof intent.keyId !== "string" || intent.keyId === "") return null;
 	return { keyId: intent.keyId, name: intent.name ?? "API key" };
 }
 
-export function scopesSummary(scopes: readonly string[] | null): string {
+function scopesSummary(scopes: readonly string[] | null): string {
 	if (!scopes || scopes.length === 0) return "--";
 	if (scopes.includes("*")) return "Full access";
 	return `${scopes.length} scope${scopes.length > 1 ? "s" : ""}`;
 }
 
-export function apiKeyStatusVariant(status: ApiKey["status"]): BadgeVariant {
+function apiKeyStatusVariant(status: ApiKey["status"]): BadgeVariant {
 	if (status === "active" || status === null) return "success";
 	if (status === "revoked") return "error";
 	return "secondary";
@@ -405,7 +405,7 @@ function ApiKeyMobileRow({
 type ExpiringKey = ApiKey & { warningType: "expiring" | "rotation_overdue" };
 
 /** One sentence for the expiring-keys banner; null when nothing needs action. */
-export function expiringKeysSummary(
+function expiringKeysSummary(
 	keys: readonly Pick<ExpiringKey, "name" | "warningType">[],
 	withinDays: number,
 ): string | null {

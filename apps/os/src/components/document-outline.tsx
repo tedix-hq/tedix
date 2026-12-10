@@ -58,19 +58,6 @@ export function richTextOutline(
 	return items;
 }
 
-/** Index of the last heading at or before `position`, or -1. */
-export function activeOutlineIndex(
-	items: readonly DocumentOutlineItem[],
-	position: number,
-): number {
-	let active = -1;
-	for (const [index, item] of items.entries()) {
-		if (item.position <= position) active = index;
-		else break;
-	}
-	return active;
-}
-
 /**
  * The document's headings as a jump list. Indentation follows the heading
  * level so the shape of the document reads at a glance; the current section is

@@ -161,7 +161,7 @@ export function cronToHuman(cron: string): string {
 }
 
 /** Dynamic-skill definitions keyed by their owning skill id. */
-export function dynamicDefinitionsBySkillId(
+function dynamicDefinitionsBySkillId(
 	definitions: readonly WorkflowDefinition[],
 ): Record<string, WorkflowDefinition> {
 	const map: Record<string, WorkflowDefinition> = {};
@@ -172,7 +172,7 @@ export function dynamicDefinitionsBySkillId(
 	return map;
 }
 
-export function triggerTitle(definition?: WorkflowDefinition): string {
+function triggerTitle(definition?: WorkflowDefinition): string {
 	return (
 		definition?.title ||
 		(definition?.kind === "dynamic_skill" && definition.skillSlug) ||
@@ -181,9 +181,7 @@ export function triggerTitle(definition?: WorkflowDefinition): string {
 }
 
 /** Enabled triggers first, each group by soonest next fire. */
-export function sortTriggers(
-	schedules: readonly SkillSchedule[],
-): SkillSchedule[] {
+function sortTriggers(schedules: readonly SkillSchedule[]): SkillSchedule[] {
 	return [...schedules].sort((a, b) => {
 		if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
 		return a.nextFireAt.localeCompare(b.nextFireAt);
@@ -194,7 +192,7 @@ export function sortTriggers(
 // Pure presentational subcomponents (exported for tests)
 // ---------------------------------------------------------------------------
 
-export function TriggerRow({
+function TriggerRow({
 	schedule,
 	definition,
 	health,
@@ -338,7 +336,7 @@ export function TriggerRow({
 	);
 }
 
-export function TriggersEmpty() {
+function TriggersEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>

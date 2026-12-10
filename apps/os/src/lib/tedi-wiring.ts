@@ -19,7 +19,7 @@ export interface TediWiring {
 	markdown: string;
 }
 
-export type TediWiringInput = Pick<
+type TediWiringInput = Pick<
 	TediType,
 	| "name"
 	| "displayName"

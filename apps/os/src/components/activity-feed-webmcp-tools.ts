@@ -5,7 +5,7 @@ import {
 } from "@tedix/webmcp-core/model-context";
 import type { ActivityFeedItem } from "@tedix/api-contract/schemas/os-activity-feed";
 
-export interface FeedController {
+interface FeedController {
 	items: ActivityFeedItem[];
 	busy: boolean;
 	react(

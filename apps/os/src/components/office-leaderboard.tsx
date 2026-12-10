@@ -50,7 +50,7 @@ function startOfDay(now: Date): string {
 }
 
 /** Local midnight on the Monday of this week, as an ISO instant. */
-export function startOfWeek(now = new Date()): string {
+function startOfWeek(now = new Date()): string {
 	const day = new Date(now);
 	day.setHours(0, 0, 0, 0);
 	day.setDate(day.getDate() - ((day.getDay() + 6) % 7));
@@ -58,7 +58,7 @@ export function startOfWeek(now = new Date()): string {
 }
 
 /** "45 s", "3 min", "1.5 h"; an em dash with nothing to average. */
-export function formatReplyTime(seconds: number | null): string {
+function formatReplyTime(seconds: number | null): string {
 	if (seconds === null) return "—";
 	if (seconds < 60) return `${seconds} s`;
 	if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
@@ -73,12 +73,12 @@ function sentenceCase(value: string): string {
 type Level = NonNullable<ReplyDraftLeaderboard["tedis"][number]["level"]>;
 
 /** "Level 2 · Apprentice": the career stage, counted from Shadow as 1. */
-export function levelLabel(stage: Level["stage"]): string {
+function levelLabel(stage: Level["stage"]): string {
 	return `Level ${TEDI_CAREER_STAGES.indexOf(stage) + 1} · ${sentenceCase(stage)}`;
 }
 
 /** "12 of 25 replies to Operator"; null at the top of the ladder. */
-export function levelProgressText(level: Level): string | null {
+function levelProgressText(level: Level): string | null {
 	if (!level.nextStage || level.target === null) return null;
 	const stood = Math.min(level.stood, level.target);
 	return `${stood} of ${level.target} replies to ${sentenceCase(level.nextStage)}`;

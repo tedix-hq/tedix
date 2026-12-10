@@ -92,7 +92,7 @@ export type CanvasCodeEditorProps = {
  * `[deleted, ...lines]` replaces `deleted` units with the lines joined by "\n". Exported for the
  * test that pins this against `code-change.ts`'s own application.
  */
-export function specsFromTextChange(change: TextChange): ChangeSpec[] {
+function specsFromTextChange(change: TextChange): ChangeSpec[] {
 	const specs: ChangeSpec[] = [];
 	let pos = 0;
 	for (const section of change) {

@@ -49,7 +49,7 @@ import { type ReactNode, useId } from "react";
  * and class names. Revisit if Kumo ever gives `Field` id or class overrides.
  */
 
-export type FormFieldRenderMeta = {
+type FormFieldRenderMeta = {
 	id: string;
 	descriptionId?: string;
 	errorId?: string;

@@ -5,9 +5,9 @@ import type { CollabLocation, CollabParticipant } from "@/collab/presence";
 import { useCollabDoc } from "@/lib/use-collab-doc";
 
 /** How often a tab outside the workspace's live room asks about its files. */
-export const WORKSPACE_ROOM_FALLBACK_RECHECK_MS = 30_000;
+const WORKSPACE_ROOM_FALLBACK_RECHECK_MS = 30_000;
 
-export function workspacePresenceDocKey(workspaceId: string): string {
+function workspacePresenceDocKey(workspaceId: string): string {
 	return workspaceRoomDocKey(workspaceId);
 }
 

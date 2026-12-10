@@ -72,15 +72,15 @@ import {
 	normalizeConsentPermissions,
 } from "@/shared/consent-permissions";
 
-export const INBOUND_CONSENT_FLOW_ID = "inbound-apps-multi-org-consent";
-export const INBOUND_CONSENT_SCREEN_NAMES = new Set([
+const INBOUND_CONSENT_FLOW_ID = "inbound-apps-multi-org-consent";
+const INBOUND_CONSENT_SCREEN_NAMES = new Set([
 	"Consent Screen - Verified App",
 	"Consent Screen - Unverified App",
 	"Consent Screen - Verified",
 	"Consent Screen - Unverified",
 ]);
 export const INBOUND_CONSENT_AUTHORIZE_INTERACTION = "_Z6xPaS9jy";
-export const INBOUND_CONSENT_CANCEL_INTERACTION = "6N3cb_5t3T";
+const INBOUND_CONSENT_CANCEL_INTERACTION = "6N3cb_5t3T";
 export const INBOUND_CONSENT_RECOVERY_STORAGE_PREFIX =
 	"tedix-inbound-consent-authorization:";
 
@@ -132,36 +132,34 @@ function errorText(error: unknown): string {
 	}
 }
 
-export function isInvalidDescopeJwtFamily(error: unknown): boolean {
+function isInvalidDescopeJwtFamily(error: unknown): boolean {
 	return /E064006|JWT family ID invalidated/i.test(errorText(error));
 }
 
-export function isExpiredDescopeOauthCallback(error: unknown): boolean {
+function isExpiredDescopeOauthCallback(error: unknown): boolean {
 	return /E061301|Failed to exchange OAuth code/i.test(errorText(error));
 }
 
-export function inboundConsentFlowFailure(
-	error: unknown,
-): InboundConsentFlowFailure {
+function inboundConsentFlowFailure(error: unknown): InboundConsentFlowFailure {
 	if (isInvalidDescopeJwtFamily(error)) return "invalid-session";
 	if (isExpiredDescopeOauthCallback(error)) return "expired-callback";
 	return "unknown";
 }
 
-export function inboundConsentFlowError(result: unknown): unknown | null {
+function inboundConsentFlowError(result: unknown): unknown | null {
 	const record = scopeRecord(result);
 	if (!record) return null;
 	if (record.ok === false) return record.error ?? record;
 	return record.error ?? null;
 }
 
-export function inboundConsentContextError(
+function inboundConsentContextError(
 	context: Record<string, unknown>,
 ): unknown | null {
 	return context.error ?? null;
 }
 
-export function inboundConsentDecisionError(error: unknown): string {
+function inboundConsentDecisionError(error: unknown): string {
 	const details =
 		typeof error === "object" && error !== null
 			? (error as { code?: unknown; status?: unknown })
@@ -173,7 +171,7 @@ export function inboundConsentDecisionError(error: unknown): string {
 	return "Could not save this consent decision. Please try again.";
 }
 
-export async function advanceInboundConsentFlow(
+async function advanceInboundConsentFlow(
 	next: DescopeFlowNext,
 	interactionId: string,
 	form: Record<string, unknown>,
@@ -185,7 +183,7 @@ export async function advanceInboundConsentFlow(
 	}
 }
 
-export function inboundConsentTenant(url: string): string | undefined {
+function inboundConsentTenant(url: string): string | undefined {
 	try {
 		return new URL(url).searchParams.get("tenant")?.trim() || undefined;
 	} catch {
@@ -350,7 +348,7 @@ function requestedScopes(context: Record<string, unknown>): unknown {
 }
 
 /** Missing flow data needs recovery; an explicit empty request is valid. */
-export function inboundConsentRequestedPermissions(
+function inboundConsentRequestedPermissions(
 	context: Record<string, unknown>,
 ): ReturnType<typeof normalizeConsentPermissions> | null {
 	const requested = requestedScopes(context);
@@ -386,7 +384,7 @@ export function offeredConsentScopeNames(
 }
 
 /** Bulk consent selection follows the displayed order and the organization cap. */
-export function firstConsentOrganizationIds(
+function firstConsentOrganizationIds(
 	organizations: readonly { id: string }[],
 ): string[] {
 	return organizations.slice(0, 10).map((organization) => organization.id);
@@ -456,7 +454,7 @@ export function inboundConsentClientId(
 }
 
 /** The provider app ID survives the callback when referrer policy hides client_id. */
-export function inboundConsentClientReference(
+function inboundConsentClientReference(
 	authorizationUrl: string | null,
 	locationUrl: string,
 ): string | null {
@@ -473,7 +471,7 @@ export function inboundConsentClientReference(
 }
 
 /** A session JWT that will not expire during the request it authorizes. */
-export function inboundConsentSessionJwtUsable(
+function inboundConsentSessionJwtUsable(
 	jwt: string | null | undefined,
 	nowMs = Date.now(),
 ): jwt is string {

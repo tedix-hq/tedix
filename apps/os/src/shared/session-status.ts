@@ -55,7 +55,7 @@ export type BrokerPrefix = "/auth/session-broker" | "/cli/session-broker";
  * verification failure rather than treating an unknown session as signed out.
  * 15s matches `OS_API_REQUEST_TIMEOUT_MS` for ordinary UI reads.
  */
-export const OS_BROKER_STATUS_TIMEOUT_MS = 15_000;
+const OS_BROKER_STATUS_TIMEOUT_MS = 15_000;
 
 export interface BrokerStatus {
 	authenticated: boolean;

@@ -21,10 +21,7 @@ function dayInput(date: Date): string {
 }
 
 /** Both days are inclusive: `until` is the start of the day after `to`. */
-export function changeRecordRange(
-	fromDay: string,
-	toDay: string,
-): Range | null {
+function changeRecordRange(fromDay: string, toDay: string): Range | null {
 	const from = new Date(`${fromDay}T00:00:00`);
 	const until = new Date(`${toDay}T00:00:00`);
 	if (Number.isNaN(from.getTime()) || Number.isNaN(until.getTime()))

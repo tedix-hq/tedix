@@ -66,7 +66,7 @@ import {
 } from "@/lib/conversation-stream";
 
 /** `https://x.os.tedix.dev` → `wss://x.os.tedix.dev/capn` (same-origin, cookies flow). */
-export function capnSocketUrl(origin: string): string {
+function capnSocketUrl(origin: string): string {
 	return `${origin.replace(/\/+$/, "").replace(/^http/, "ws")}${CAPN_ROUTE_PATH}`;
 }
 
@@ -144,8 +144,8 @@ export class CapnNotConnectedError extends Error {
  * `onRpcBroken`/`lease.onBroken` (socket death) never fire and the UI sits at
  * status "open" rendering a transcript that stopped hours ago.
  */
-export const CAPN_LIVENESS_IDLE_MS = 45_000;
-export const CAPN_HANDSHAKE_TIMEOUT_MS = 15_000;
+const CAPN_LIVENESS_IDLE_MS = 45_000;
+const CAPN_HANDSHAKE_TIMEOUT_MS = 15_000;
 
 /**
  * Does the server hold durable events this client never received?
@@ -175,7 +175,7 @@ export const CAPN_HANDSHAKE_TIMEOUT_MS = 15_000;
  * client cursor, and reaches for `snapshot(null)` only to answer the run-
  * rollover question that an anchored probe structurally cannot see.
  */
-export function isStreamStale(
+function isStreamStale(
 	cursor: CapnStreamCursor | null,
 	probe: CapnConversationSnapshot,
 ): boolean {

@@ -133,7 +133,7 @@ export function RunTimeline({ runId }: { runId: string }) {
 	);
 }
 
-export function RunTimelineChart({
+function RunTimelineChart({
 	timeline,
 }: {
 	timeline: SkillWorkflowRunTimeline;

@@ -183,9 +183,7 @@ export function clearStepUpIntent(storage: IntentStorage): void {
  * Remove and return the persisted intent. Removal happens BEFORE parsing, so a
  * malformed or hostile record cannot wedge the slot or be read twice.
  */
-export function takeStepUpIntent(
-	storage: IntentStorage,
-): StepUpIntentRecord | null {
+function takeStepUpIntent(storage: IntentStorage): StepUpIntentRecord | null {
 	let raw: string | null = null;
 	try {
 		raw = storage.getItem(STEP_UP_INTENT_STORAGE_KEY);

@@ -74,7 +74,7 @@ const actionLabels = {
 export function declaredCalendarTools(source: string): string[] {
 	return Object.values(parseCapabilityManifest(source).mcp).flat();
 }
-export function calendarSkillReady(
+function calendarSkillReady(
 	skill:
 		| {
 				tediId?: string | null;
@@ -96,7 +96,7 @@ export function calendarSkillReady(
 		),
 	);
 }
-export function compensationCandidates(
+function compensationCandidates(
 	mutations: readonly {
 		actionId: string;
 		state: string;
@@ -112,7 +112,7 @@ export function compensationCandidates(
 		.slice(0, 20)
 		.map((mutation) => mutation.actionId);
 }
-export function grantCoversCalendar(
+function grantCoversCalendar(
 	grant: Grant,
 	resource: BoundCalendarResource,
 	worker: string,
@@ -211,7 +211,7 @@ export function CalendarPreview({
 		</Card>
 	);
 }
-export function CalendarRemovalReceipt({
+function CalendarRemovalReceipt({
 	mutations,
 }: {
 	mutations: readonly {
@@ -232,7 +232,7 @@ export function CalendarRemovalReceipt({
 		</Text>
 	);
 }
-export function coordinatorStatusText(
+function coordinatorStatusText(
 	mode: Configuration["mode"],
 	monitoring: string | undefined,
 ) {

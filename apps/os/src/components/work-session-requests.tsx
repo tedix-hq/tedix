@@ -29,7 +29,7 @@ import { Empty } from "@/components/kumo/empty";
  * evidence. Rows waiting on you are also Needs you rows.
  */
 
-export type SessionRequest = z.infer<typeof AgentSessionRequestSchema>;
+type SessionRequest = z.infer<typeof AgentSessionRequestSchema>;
 
 type Filter = "active" | "waiting" | "closed" | "all";
 

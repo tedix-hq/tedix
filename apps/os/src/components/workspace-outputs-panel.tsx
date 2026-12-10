@@ -82,14 +82,14 @@ import {
  * canvas-page.tsx, which owns the workbench.
  */
 
-export const WORKSPACE_OUTPUTS_PANEL_KEY = "tedix-os:workspace-outputs-panel";
+const WORKSPACE_OUTPUTS_PANEL_KEY = "tedix-os:workspace-outputs-panel";
 /**
  * Below this viewport width an expanded panel would leave the stage too
  * narrow, so a person who never chose starts with the rail.
  */
 export const WORKSPACE_OUTPUTS_PANEL_ROOMY_MIN = 1200;
 
-export const WORKSPACE_OUTPUTS_EMPTY_COPY =
+const WORKSPACE_OUTPUTS_EMPTY_COPY =
 	"Apps and files made in this workspace will show up here.";
 
 export function restoreWorkspaceOutputsPanelExpanded(
@@ -148,9 +148,10 @@ export type WorkspaceOutputsFolder = {
  * `Checks`, even when no file sits directly in it. Files keep the order they
  * arrive in (pinned first, then newest); folders sort by name.
  */
-export function workspaceOutputsTree(
-	items: readonly WorkspaceOutputsPanelItem[],
-): { items: WorkspaceOutputsPanelItem[]; folders: WorkspaceOutputsFolder[] } {
+function workspaceOutputsTree(items: readonly WorkspaceOutputsPanelItem[]): {
+	items: WorkspaceOutputsPanelItem[];
+	folders: WorkspaceOutputsFolder[];
+} {
 	const root = {
 		items: [] as WorkspaceOutputsPanelItem[],
 		folders: [] as WorkspaceOutputsFolder[],
@@ -194,7 +195,7 @@ export function workspaceOutputsTree(
 }
 
 /** Files a person can see and range-select: none inside a closed folder. */
-export function visibleWorkspaceOutputs(
+function visibleWorkspaceOutputs(
 	tree: ReturnType<typeof workspaceOutputsTree>,
 	collapsed: ReadonlySet<string>,
 ): WorkspaceOutputsPanelItem[] {
@@ -208,7 +209,7 @@ export function visibleWorkspaceOutputs(
 const collapsedFoldersKey = (workspaceId: string) =>
 	`tedix-os:workspace-folders-collapsed:${workspaceId}`;
 
-export function restoreCollapsedFolders(
+function restoreCollapsedFolders(
 	storage: Pick<Storage, "getItem"> | null,
 	workspaceId: string,
 ): Set<string> {
@@ -224,7 +225,7 @@ export function restoreCollapsedFolders(
 	return new Set();
 }
 
-export function persistCollapsedFolders(
+function persistCollapsedFolders(
 	storage: Pick<Storage, "setItem"> | null,
 	workspaceId: string,
 	collapsed: ReadonlySet<string>,
@@ -313,7 +314,7 @@ export function workspaceOutputsPanelItems(
 	return [...apps, ...files];
 }
 
-export function isWorkspaceOutputsItemSelected(
+function isWorkspaceOutputsItemSelected(
 	item: WorkspaceOutputsPanelItem,
 	selectedDoc: CanvasDocSelection | null,
 ): boolean {

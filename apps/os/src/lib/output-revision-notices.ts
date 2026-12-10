@@ -10,7 +10,7 @@ import type { WorkspaceOutputRevisionNotice } from "@tedix/api-contract/utils/wo
  * and fetches only what changed. A connection that comes back after a gap
  * publishes a `resync`, because notices sent meanwhile are gone.
  */
-export type OutputRevisionEvent =
+type OutputRevisionEvent =
 	| ({ type: "revision"; workspaceId: string } & WorkspaceOutputRevisionNotice)
 	| { type: "resync"; workspaceId: string };
 
@@ -33,11 +33,4 @@ export function subscribeOutputRevisionNotices(
 export function publishOutputRevisionNotice(event: OutputRevisionEvent): void {
 	for (const listener of [...(listeners.get(event.workspaceId) ?? [])])
 		listener(event);
-}
-
-/** Listeners across all workspaces; tests assert nothing is left behind. */
-export function outputRevisionListenerCount(): number {
-	let count = 0;
-	for (const set of listeners.values()) count += set.size;
-	return count;
 }

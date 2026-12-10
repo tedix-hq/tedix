@@ -41,7 +41,7 @@ const STATUS_LABELS: Record<ConversationStreamStatus, string> = {
  * Tooltip copy. Exported pure so a test asserts the RENDERED claim rather than
  * a proxy for it.
  */
-export function transportStatusTitle(snapshot: RealtimeStatusSnapshot): string {
+function transportStatusTitle(snapshot: RealtimeStatusSnapshot): string {
 	if (snapshot.degraded) {
 		return "Live updates are paused — the event stream cannot establish, so this view refreshes by polling while the connection keeps retrying.";
 	}

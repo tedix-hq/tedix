@@ -152,7 +152,7 @@ export function requireRunRouteParam(value: string): string {
  * entry the component's own `useQuery` is subscribed to, so the data streams in
  * with no second request. First paint stops being hostage to the slowest read.
  */
-export const OS_LOADER_FIRST_PAINT_DEADLINE_MS = 4_000;
+const OS_LOADER_FIRST_PAINT_DEADLINE_MS = 4_000;
 
 /**
  * Resolve with the read's value, or with `undefined` once the deadline passes
@@ -160,7 +160,7 @@ export const OS_LOADER_FIRST_PAINT_DEADLINE_MS = 4_000;
  * navigation and shows the route error boundary, when the honest outcome is to
  * land on the page and let the surface render its own state.
  */
-export function withFirstPaintDeadline<T>(
+function withFirstPaintDeadline<T>(
 	read: Promise<T>,
 	deadlineMs: number = OS_LOADER_FIRST_PAINT_DEADLINE_MS,
 ): Promise<T | undefined> {

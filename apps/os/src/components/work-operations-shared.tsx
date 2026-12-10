@@ -13,12 +13,10 @@ import {
 import { resolveWorkActor } from "@/lib/work-actor";
 import { Combobox } from "@/components/kumo/combobox";
 import { WorkInteractionDeliveryOverlaySchema } from "@tedix/api-contract/schemas/work-interactions";
-import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Pagination } from "@/components/kumo/pagination";
 import { Text } from "@/components/kumo/text";
-import { sentenceCase } from "@/lib/format";
 import { normalizeD1Timestamp, formatDateTime } from "@/lib/time";
 import {
 	membersListQueryOptions,
@@ -363,47 +361,4 @@ export function groupSessionQuestions<
 		const [newest, ...earlier] = sessions.get(session) ?? [row];
 		return newest === row ? [{ row, earlier }] : [];
 	});
-}
-
-export function SchedulerTruncationWarnings({
-	factsTruncated,
-	truncatedFacts,
-	graphTruncated,
-}: {
-	factsTruncated: boolean;
-	truncatedFacts: (
-		| "dependencies"
-		| "capabilities"
-		| "approvals"
-		| "resources"
-		| "budgets"
-		| "cases"
-	)[];
-	graphTruncated: boolean;
-}) {
-	return (
-		<>
-			{factsTruncated ? (
-				<Alert variant="destructive">
-					<AlertTitle>Admission facts incomplete</AlertTitle>
-					<AlertDescription>
-						Bounded {truncatedFacts.map(sentenceCase).join(", ")} reads
-						overflowed. Affected candidates are withheld as evaluation required;
-						the ready queue is partial and absence is not an eligibility
-						decision.
-					</AlertDescription>
-				</Alert>
-			) : null}
-			{graphTruncated ? (
-				<Alert>
-					<AlertTitle>Dependency ranking is approximate</AlertTitle>
-					<AlertDescription>
-						Bounded graph traversal was truncated. Emitted candidates passed
-						hard admission gates, but downstream and critical-path scores may be
-						partial.
-					</AlertDescription>
-				</Alert>
-			) : null}
-		</>
-	);
 }

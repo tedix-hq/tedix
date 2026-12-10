@@ -34,7 +34,7 @@ export function outputDelivery(
  * An output that never went through the quality gate is a reference artifact,
  * not a failed candidate. A gated output reports whatever the gate decided.
  */
-export function deliveryState(item: OsOutputLibraryItem): DeliveryState {
+function deliveryState(item: OsOutputLibraryItem): DeliveryState {
 	return outputDelivery(item)?.status ?? "reference";
 }
 
@@ -42,7 +42,7 @@ export function deliveryState(item: OsOutputLibraryItem): DeliveryState {
  * Newest first by the output's own timestamp. The previous rail took
  * `candidates[0]`, which made "latest" an accident of server list order.
  */
-export function byUpdatedAtDesc(
+function byUpdatedAtDesc(
 	left: OsOutputLibraryItem,
 	right: OsOutputLibraryItem,
 ): number {

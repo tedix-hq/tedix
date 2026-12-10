@@ -133,7 +133,7 @@ export function McpSignInCard({
 		</div>
 	);
 }
-export function authorizationStatus(item: McpAuthorization): string {
+function authorizationStatus(item: McpAuthorization): string {
 	if (item.status === "revoked") return "Access disabled";
 	switch (item.providerStatus) {
 		case "present":
@@ -150,7 +150,7 @@ function authorizationBadgeVariant(item: McpAuthorization) {
 	if (item.providerStatus === "missing") return "warning" as const;
 	return "outline" as const;
 }
-export function McpAuthorizationCard({
+function McpAuthorizationCard({
 	item,
 	onDisable,
 	pending,

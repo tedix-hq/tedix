@@ -138,9 +138,9 @@ export interface OnboardingOrganization {
  * case, because the server reuses whatever it already provisioned.
  */
 /** Long enough to read "Your organization is ready", short enough to feel instant. */
-export const ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS = 1200;
+const ONBOARDING_SUCCESS_NAVIGATE_DELAY_MS = 1200;
 
-export function isSlugConflictError(error: unknown): boolean {
+function isSlugConflictError(error: unknown): boolean {
 	return (
 		typeof error === "object" &&
 		error !== null &&
@@ -149,7 +149,7 @@ export function isSlugConflictError(error: unknown): boolean {
 	);
 }
 
-export function OrganizationOnboardingFormView({
+function OrganizationOnboardingFormView({
 	email,
 	initialName,
 	initialSlug,

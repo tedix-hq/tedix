@@ -80,13 +80,13 @@ import { resolveSurfaceTenant } from "@tedix/tenant-directory";
  * (apps/mcp/src/mcp/server-factory.ts); production MCP_UI_URL is
  * https://mcp-ui.tedix.dev (apps/mcp/wrangler.jsonc).
  */
-export const DEFAULT_WIDGET_ORIGIN = "https://mcp-ui.tedix.dev";
+const DEFAULT_WIDGET_ORIGIN = "https://mcp-ui.tedix.dev";
 
 /**
  * The preview URL embeds the layout spec in the query string; apps/mcp caps
  * the embeddable JSON at 8000 chars (preview-widget.ts).
  */
-export const MAX_EMBEDDABLE_SPEC_CHARS = 8000;
+const MAX_EMBEDDABLE_SPEC_CHARS = 8000;
 
 export const DEFAULT_WIDGET_FRAME_HEIGHT = 420;
 
@@ -147,7 +147,7 @@ export function getToolLayoutSpec(
  * The renderable-widget predicate — mirrors isRenderWidgetTool
  * (apps/mcp/src/mcp/utils/render-widget.ts).
  */
-export function isWidgetTool(tool: AppTool): boolean {
+function isWidgetTool(tool: AppTool): boolean {
 	return tool.widgetKey === "render" || getToolLayoutSpec(tool) !== null;
 }
 
@@ -164,14 +164,14 @@ export function getToolLayoutId(tool: AppTool): string {
  * The MCP Apps resource identifier the host bridge reads via resources/read
  * (apps/mcp/src/mcp/utils/register-widget.ts buildResourceUris).
  */
-export function widgetResourceUri(appSlug: string, tool: AppTool): string {
+function widgetResourceUri(appSlug: string, tool: AppTool): string {
 	return `ui://widgets/mcp-app/${appSlug}/r/${getToolLayoutId(tool)}.html`;
 }
 
 /** Anonymous preview URL with JSON encoded as UTF-8 bytes before base64.
  * Returns null when no client-readable spec exists or it exceeds the URL limit.
  */
-export function buildWidgetPreviewUrl(
+function buildWidgetPreviewUrl(
 	origin: string,
 	appSlug: string,
 	tool: AppTool,
@@ -188,7 +188,7 @@ export function buildWidgetPreviewUrl(
 }
 
 /** Preferred frame height clamp per the MCP Apps host contract (160-900). */
-export function clampWidgetFrameHeight(px: number): number {
+function clampWidgetFrameHeight(px: number): number {
 	return Math.min(900, Math.max(160, Math.round(px)));
 }
 
@@ -201,7 +201,7 @@ export interface ToolChipSpec {
  * read/write/destructive chips derived from MCP tool annotations. Chips are
  * evidence-based: absent hints render nothing rather than guessed defaults.
  */
-export function toolAnnotationChips(
+function toolAnnotationChips(
 	annotations: ToolAnnotations | null,
 ): ToolChipSpec[] {
 	if (!annotations) return [];
@@ -226,7 +226,7 @@ export function toolAnnotationChips(
 	return chips;
 }
 
-export function toolChips(tool: AppTool): ToolChipSpec[] {
+function toolChips(tool: AppTool): ToolChipSpec[] {
 	const chips = toolAnnotationChips(tool.annotations);
 	if (tool.authRequired) chips.push({ label: "auth", tone: "neutral" });
 	if (isWidgetTool(tool)) chips.push({ label: "widget", tone: "neutral" });
@@ -236,7 +236,7 @@ export function toolChips(tool: AppTool): ToolChipSpec[] {
 	return chips;
 }
 
-export function sortTools(tools: AppTool[]): AppTool[] {
+function sortTools(tools: AppTool[]): AppTool[] {
 	return [...tools].sort((a, b) => {
 		const orderA = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
 		const orderB = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
@@ -245,10 +245,10 @@ export function sortTools(tools: AppTool[]): AppTool[] {
 	});
 }
 
-export const APP_OVERVIEW_TOOL_PREVIEW_LIMIT = 5;
+const APP_OVERVIEW_TOOL_PREVIEW_LIMIT = 5;
 
 /** Take a bounded preview after canonical sorting; Tools owns the full inventory. */
-export function appOverviewToolPreview(tools: AppTool[]): AppTool[] {
+function appOverviewToolPreview(tools: AppTool[]): AppTool[] {
 	return tools.slice(0, APP_OVERVIEW_TOOL_PREVIEW_LIMIT);
 }
 
@@ -314,7 +314,7 @@ export function WidgetPreviewFrame({
  * the structured evidence — here, the exact resource identifier — instead of
  * a blank loader shell (docs/engineering/mcp/apps.md, Ship Checklist 9-10).
  */
-export function WidgetHostOnlyPanel({ resourceUri }: { resourceUri: string }) {
+function WidgetHostOnlyPanel({ resourceUri }: { resourceUri: string }) {
 	return (
 		<Card className="border-dashed">
 			<CardContent className="flex items-start gap-4">
@@ -368,7 +368,7 @@ interface WidgetFrameBoundaryState {
  * Checklist 10). One broken widget degrades to its fallback while every other
  * row on the page stays healthy.
  */
-export class WidgetFrameBoundary extends Component<
+class WidgetFrameBoundary extends Component<
 	WidgetFrameBoundaryProps,
 	WidgetFrameBoundaryState
 > {
@@ -552,7 +552,7 @@ function OverviewStat({
 	);
 }
 
-export function AppOverviewSummary({
+function AppOverviewSummary({
 	appId,
 	tools,
 	adapters,
@@ -679,7 +679,7 @@ function LifecycleExplanation({
 	);
 }
 
-export function AppLifecyclePanel({ app }: { app: App }) {
+function AppLifecyclePanel({ app }: { app: App }) {
 	const canManage = useCanManageApps();
 	const organizationConnections = useQuery(
 		connectionsOverviewQueryOptions({

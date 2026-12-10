@@ -44,7 +44,7 @@ const HEALTH_SENTENCES: Record<string, (who: string) => string> = {
  * null when the code adds nothing a person can act on. Branch ids are resolved
  * to the delegated tedi's name and never printed.
  */
-export function traceGapSentence(gap: string, tediName: TediName): string {
+function traceGapSentence(gap: string, tediName: TediName): string {
 	const [code = "", ...rest] = gap.split(":");
 	const branchId = rest.join(":");
 	const who = branchId ? tediName(branchId) : "The delegated tedi";

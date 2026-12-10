@@ -67,9 +67,7 @@ export function agentConversations(
  * did, or an agent or app, or the starter was never recorded. A run someone
  * started by hand, or a test, is theirs.
  */
-export function isAgentSkillRun(
-	run: Pick<SkillRunSummary, "trigger">,
-): boolean {
+function isAgentSkillRun(run: Pick<SkillRunSummary, "trigger">): boolean {
 	return run.trigger !== "manual" && run.trigger !== "test";
 }
 

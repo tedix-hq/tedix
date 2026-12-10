@@ -12,7 +12,7 @@ import * as z from "zod/mini";
  * minified there. The functional mini API tree-shakes to a few KiB with
  * identical parse semantics.
  */
-export const TEAM_TAB_IDS = ["tedis", "members", "roles"] as const;
+const TEAM_TAB_IDS = ["tedis", "members", "roles"] as const;
 
 export type TeamTab = (typeof TEAM_TAB_IDS)[number];
 
@@ -34,7 +34,7 @@ export const MEMBER_STATUS_FILTERS = [
 	"deactivated",
 ] as const;
 
-export const teamSearchSchema = z.object({
+const teamSearchSchema = z.object({
 	tab: z.catch(z.enum(TEAM_TAB_IDS), "tedis"),
 	/** 1-based page for the Tedis and Members tabs. */
 	page: z.catch(z.int().check(z.minimum(1)), 1),

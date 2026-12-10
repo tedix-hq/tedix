@@ -39,7 +39,7 @@ type Resolution = Awaited<
 	ReturnType<typeof osApi.tediApprovals.resolveReviewManifest>
 >;
 
-export function ApprovalManifestActions({
+function ApprovalManifestActions({
 	manifest,
 	decisions,
 	disabled,

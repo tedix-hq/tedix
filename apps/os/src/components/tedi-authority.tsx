@@ -76,9 +76,7 @@ type DelegationYield = DelegationProfile["delegationYield"];
  * still owns activity, version, risk scope, evidence policy, and independent
  * verification.
  */
-export function deriveObservedPromotionGaps(
-	profile: DelegationProfile,
-): string[] {
+function deriveObservedPromotionGaps(profile: DelegationProfile): string[] {
 	const blockers: string[] = [];
 	if (!profile.activeRole) {
 		blockers.push(
@@ -125,9 +123,7 @@ export const ENTRUSTMENT_STATUS_RANK: Record<
 	number
 > = { active: 0, restricted: 1, expired: 2, revoked: 3 };
 
-export function sortEntrustments(
-	entrustments: readonly Entrustment[],
-): Entrustment[] {
+function sortEntrustments(entrustments: readonly Entrustment[]): Entrustment[] {
 	return [...entrustments].sort(
 		(a, b) =>
 			ENTRUSTMENT_STATUS_RANK[a.effectiveStatus] -
@@ -155,7 +151,7 @@ export const ENTRUSTMENT_STATUS_VARIANTS: Record<
 	revoked: "error",
 };
 
-export function standingVariant(
+function standingVariant(
 	standing: ValidatedExperience["standing"],
 ): BadgeVariant {
 	if (standing === "blocked") return "error";
@@ -185,7 +181,7 @@ export function formatMinorUnits(amount: number, currency: string): string {
  * evidence breadth and authorize nothing, so the caption says exactly that
  * rather than letting a filled bar imply a granted power.
  */
-export function ValidatedExperienceMeter({
+function ValidatedExperienceMeter({
 	experience,
 }: {
 	experience: ValidatedExperience;
@@ -235,7 +231,7 @@ export function ValidatedExperienceMeter({
  * negative delta, which rendered a review a month out as "just now" and told an
  * operator that a live grant was already due.
  */
-export function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
+function EntrustmentRow({ entrustment }: { entrustment: Entrustment }) {
 	useOsFormattingPreferences();
 	const scope = entrustment.scope;
 	const activity = entrustment.activity;
@@ -416,7 +412,7 @@ export function DelegationYieldPanel({
 	);
 }
 
-export function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
+function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
 	useOsFormattingPreferences();
 	if (gaps.length === 0) {
 		return (
@@ -446,7 +442,7 @@ export function PromotionGaps({ gaps }: { gaps: readonly string[] }) {
 	);
 }
 
-export function EntrustmentsEmpty() {
+function EntrustmentsEmpty() {
 	return (
 		<Empty appearance="quiet">
 			<EmptyHeader>
@@ -621,11 +617,7 @@ export function DelegationDecisions({ tediId }: { tediId: string }) {
 }
 
 /** The whole earned-authority body, given an already-loaded profile. */
-export function EarnedAuthorityPanel({
-	profile,
-}: {
-	profile: DelegationProfile;
-}) {
+function EarnedAuthorityPanel({ profile }: { profile: DelegationProfile }) {
 	useOsFormattingPreferences();
 	const experience = profile.validatedExperience;
 	const entrustments = sortEntrustments(profile.entrustments);

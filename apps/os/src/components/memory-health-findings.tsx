@@ -54,12 +54,12 @@ type FindingContext = Pick<
 >;
 
 /** "500+" when the server stopped counting at its cap. */
-export function findingCount(finding: MemoryHealthFinding): string {
+function findingCount(finding: MemoryHealthFinding): string {
 	return `${formatCount(finding.count)}${finding.capped ? "+" : ""}`;
 }
 
 /** One plain-English sentence per finding; the number is always in it. */
-export function findingHeadline(
+function findingHeadline(
 	finding: MemoryHealthFinding,
 	context: FindingContext,
 ): string {
@@ -98,7 +98,7 @@ const FINDING_ACTIONS: Record<MemoryHealthFinding["kind"], string> = {
 };
 
 /** Names the graph layer for what it is: a projection of D1, never the record. */
-export function graphLayerStatus(layer: MemoryHealthFindings["graphLayer"]): {
+function graphLayerStatus(layer: MemoryHealthFindings["graphLayer"]): {
 	label: string;
 	detail: string;
 	variant: "warning" | "success";
@@ -118,7 +118,7 @@ export function graphLayerStatus(layer: MemoryHealthFindings["graphLayer"]): {
 			};
 }
 
-export function provenanceLines(sample: MemoryHealthFindingSample): string[] {
+function provenanceLines(sample: MemoryHealthFindingSample): string[] {
 	const lines: string[] = [];
 	if (sample.source) lines.push(`Source: ${sample.source}`);
 	if (sample.sourceUrl) lines.push(`Link: ${sample.sourceUrl}`);
@@ -132,7 +132,7 @@ export function provenanceLines(sample: MemoryHealthFindingSample): string[] {
 // ---------------------------------------------------------------------------
 
 /** The evidence a fact carries, or the plain statement that it has none. */
-export function ProvenanceDetails({
+function ProvenanceDetails({
 	sample,
 	showText = true,
 }: {
@@ -283,7 +283,7 @@ function SampleGroup({ samples }: { samples: MemoryHealthFindingSample[] }) {
 	);
 }
 
-export function MemoryHealthFindingItem({
+function MemoryHealthFindingItem({
 	finding,
 	context,
 }: {

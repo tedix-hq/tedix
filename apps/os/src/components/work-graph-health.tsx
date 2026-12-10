@@ -41,7 +41,7 @@ export type WorkGraphIssue = {
 const workItemHref = (id: string) => `/work/items/${encodeURIComponent(id)}`;
 
 /** Groups the report's findings by what is wrong; a healthy report gives none. */
-export function workGraphIssues(report: WorkGraphHealthReportOutput) {
+function workGraphIssues(report: WorkGraphHealthReportOutput) {
 	const issues: WorkGraphIssue[] = [];
 	if (report.idleAccepted.length) {
 		issues.push({

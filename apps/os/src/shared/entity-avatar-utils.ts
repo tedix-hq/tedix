@@ -17,7 +17,7 @@ import {
 } from "@phosphor-icons/react";
 
 // Categorical blue/violet tints, independent of status and organization accents.
-export const ENTITY_AVATAR_PALETTE = [
+const ENTITY_AVATAR_PALETTE = [
 	{ violet: 0, tint: 18 },
 	{ violet: 25, tint: 24 },
 	{ violet: 50, tint: 18 },

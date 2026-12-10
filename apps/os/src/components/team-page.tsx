@@ -60,7 +60,7 @@ const STATUS_FILTERS: readonly { value: TediStatusFilter; label: string }[] = [
 ];
 
 /** The plain status a person reads, with the Kumo badge variant for it. */
-export function tediStatusBadge(status: TediType["status"]): {
+function tediStatusBadge(status: TediType["status"]): {
 	label: string;
 	variant: "success" | "info" | "warning" | "error" | "secondary";
 } {

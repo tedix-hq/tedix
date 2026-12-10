@@ -88,10 +88,7 @@ function statusLabel(row: AppConnectionRow): string {
  * The name to save for a renamed connection: trimmed, or null when there is
  * nothing to save (empty, unchanged, or longer than a name may be).
  */
-export function connectionRenameName(
-	current: string,
-	draft: string,
-): string | null {
+function connectionRenameName(current: string, draft: string): string | null {
 	const name = draft.trim();
 	return name && name !== current && name.length <= 120 ? name : null;
 }

@@ -22,7 +22,7 @@ import { WorkReadFailure } from "./work-surface-primitives";
 import { Button } from "./kumo/button";
 import { Link } from "./kumo/link";
 
-export function ownerQuestion(card: DeckCard) {
+function ownerQuestion(card: DeckCard) {
 	return (
 		!card.handled &&
 		!card.expired &&

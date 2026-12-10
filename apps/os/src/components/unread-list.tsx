@@ -46,7 +46,7 @@ export function unreadItemHref(
 	return `/workspace/${workspaceId}?${search}`;
 }
 
-export function unreadItemLabel(item: WorkspaceUnreadItem): string {
+function unreadItemLabel(item: WorkspaceUnreadItem): string {
 	if (item.kind !== "file") return CHAT_LABELS[item.kind];
 	const title = sanitizeUntrustedText(item.title ?? "A file");
 	return `${title} was changed`;
@@ -63,7 +63,7 @@ export type UnreadRow = {
  * One row per conversation and per file, newest first. Chat items that name
  * no conversation stay separate rows.
  */
-export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
+function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 	const rows: UnreadRow[] = [];
 	const byConversation = new Map<string, UnreadRow>();
 	for (const item of items) {
@@ -82,14 +82,14 @@ export function unreadRows(items: readonly WorkspaceUnreadItem[]): UnreadRow[] {
 }
 
 /** The second line of a row: what kind of thing is new. */
-export function unreadRowPreview({ item, count }: UnreadRow): string {
+function unreadRowPreview({ item, count }: UnreadRow): string {
 	if (item.kind === "file")
 		return `File · changed by ${item.byAgent ? "an agent" : "a teammate"}`;
 	return `Conversation · ${count} new`;
 }
 
 /** Rows that ask something of the person, then the rest, then files agents changed. */
-export function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
+function orderUnreadItems(items: readonly WorkspaceUnreadItem[]): {
 	rows: UnreadRow[];
 	agentFiles: WorkspaceUnreadItem[];
 } {

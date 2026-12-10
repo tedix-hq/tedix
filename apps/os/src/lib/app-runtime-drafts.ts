@@ -55,7 +55,7 @@ export type AppDraftFileChange = {
 	after: string;
 };
 
-export const APP_MANIFEST_PATH = "manifest.json";
+const APP_MANIFEST_PATH = "manifest.json";
 
 /**
  * What a draft changes against the live revision, file by file: the manifest

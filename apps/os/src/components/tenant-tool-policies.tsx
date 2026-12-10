@@ -199,7 +199,7 @@ export function ExampleRuleFields({
 	);
 }
 
-export function MachineInventoryPicker({
+function MachineInventoryPicker({
 	items,
 	loading,
 	error,

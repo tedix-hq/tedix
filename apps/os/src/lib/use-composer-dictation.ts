@@ -20,7 +20,7 @@ interface KernelWsTokenResponse {
 	token: string;
 }
 
-export async function fetchVoiceInputToken(
+async function fetchVoiceInputToken(
 	apiUrl = `${window.location.origin}/api`,
 ): Promise<string> {
 	const response = await fetch(`${apiUrl.replace(/\/$/, "")}/kernel/ws-token`, {
@@ -32,7 +32,7 @@ export async function fetchVoiceInputToken(
 	return payload.token;
 }
 
-export async function transcribeVoiceRecording(
+async function transcribeVoiceRecording(
 	recording: VoiceRecording,
 	apiUrl = `${window.location.origin}/api`,
 ): Promise<string> {
@@ -74,7 +74,7 @@ export function dictationSupported(): boolean {
 	);
 }
 
-export function dispatchVoiceComposerEvent(event: VoiceComposerEvent): void {
+function dispatchVoiceComposerEvent(event: VoiceComposerEvent): void {
 	if (typeof window === "undefined") return;
 	window.dispatchEvent(new CustomEvent("tedix:voice", { detail: event }));
 }

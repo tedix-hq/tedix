@@ -10,7 +10,7 @@ export type ChatWidgetTarget = GadgetWidgetTarget & {
 };
 
 /** A transcript turn may surface a small, intentional stack of MCP Apps. */
-export const MAX_CHAT_WIDGETS_PER_MESSAGE = 3;
+const MAX_CHAT_WIDGETS_PER_MESSAGE = 3;
 
 const MAX_METADATA_DEPTH = 6;
 

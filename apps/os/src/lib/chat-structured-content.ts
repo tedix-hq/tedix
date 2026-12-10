@@ -64,7 +64,7 @@ function codeRanges(text: string): Array<[number, number]> {
  * when `value` is not one. Non-text items are not rendered here, so an array
  * holding anything but text items is left alone.
  */
-export function unwrapMcpContent(value: unknown): string | null {
+function unwrapMcpContent(value: unknown): string | null {
 	if (!Array.isArray(value) || value.length === 0) return null;
 	const texts: string[] = [];
 	for (const item of value) {
@@ -87,7 +87,7 @@ export function unwrapMcpContent(value: unknown): string | null {
  * (`[{\"type\":\"text\"}]`), which is how a payload looks once it has been
  * embedded in another JSON string.
  */
-export function parseJsonLoose(raw: string): { value: unknown } | null {
+function parseJsonLoose(raw: string): { value: unknown } | null {
 	const trimmed = raw.trim();
 	if (!/^[[{]/.test(trimmed)) return null;
 	try {
@@ -318,7 +318,7 @@ export type JsonPayload =
 	| { complete: false; raw: string };
 
 /** Read a JSON payload that may have been cut short with a trailing `…`. */
-export function readJsonPayload(raw: string): JsonPayload | null {
+function readJsonPayload(raw: string): JsonPayload | null {
 	const trimmed = raw.trim();
 	if (!/^[[{]/.test(trimmed)) return null;
 	const parsed = parseJsonLoose(trimmed);
@@ -420,7 +420,7 @@ export function parseWriteFailure(text: string): WriteFailure | null {
 }
 
 /** Error text with any MCP content array or `{error|message}` object unwrapped. */
-export function plainError(raw: string): string {
+function plainError(raw: string): string {
 	const trimmed = raw.trim();
 	const parsed = parseJsonLoose(trimmed);
 	if (parsed) {

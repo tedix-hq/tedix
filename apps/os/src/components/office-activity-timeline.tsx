@@ -41,7 +41,7 @@ const REASONS = {
 	resume_running: "A resume is still running",
 } as const;
 
-export function canonicalOfficeLine(row: OfficeCanonicalRow): {
+function canonicalOfficeLine(row: OfficeCanonicalRow): {
 	title: string;
 	outcome: string;
 } {
@@ -138,7 +138,7 @@ function hookEvidence(row: OfficeActivityRow) {
 	return `Reported by CLI ${row.reporterVersion}${combined}`;
 }
 
-export function officeTimelineRows(
+function officeTimelineRows(
 	operations: OfficeActivityRow[],
 	canonical: OfficeCanonicalRow[],
 ) {

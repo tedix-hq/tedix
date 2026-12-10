@@ -94,7 +94,7 @@ export function buildPortableCatalogTool(
 	};
 }
 
-export async function publishPortableWebMcpRollout(input: {
+async function publishPortableWebMcpRollout(input: {
 	profile: PortableWebMcpProfile;
 	changeSummary: string;
 	targets: Pick<Configuration, "installationId" | "revision">[];

@@ -1,4 +1,3 @@
-import { cardIsDue } from "@tedix/api-contract/utils/card-schedule";
 import {
 	DecisionEnvelopeSchema,
 	type DecisionEnvelope,
@@ -65,7 +64,7 @@ export function classReadiness(
 	};
 }
 
-export function decisionFeedbackMetadata(
+function decisionFeedbackMetadata(
 	feedback: DecisionCardFeedback,
 	classId: string,
 	choice: string,
@@ -160,19 +159,6 @@ export function decisionLearningKey(result: unknown): string | undefined {
 		typeof result.response.id === "string"
 	)
 		return `decision-capture:${result.response.id}`;
-}
-
-/** Scheduled cards enter the decision queue on the viewer's calendar date. */
-export function decisionIsDue(
-	request: {
-		kind: string;
-		dueAt?: string | null;
-		metadata?: Record<string, unknown> | null;
-	},
-	now: Date,
-	timeZone?: string,
-) {
-	return cardIsDue(request, now, timeZone);
 }
 
 export function decisionDeadlinePassed(

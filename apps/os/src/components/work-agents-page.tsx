@@ -632,7 +632,7 @@ function SessionsTable({
 	);
 }
 
-export function WorkAgentsBoard({
+function WorkAgentsBoard({
 	includeEnded = false,
 	expandIdle = false,
 	data,
@@ -945,7 +945,7 @@ export function AgentsApp({
 }
 
 /** Filters affect rows, state counts and telemetry totals together. */
-export function filterAgentSessions(
+function filterAgentSessions(
 	data: AgentSessionList,
 	config: AgentsConfig,
 	selected = { project: "all", state: "all", harness: "all" },

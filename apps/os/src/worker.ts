@@ -904,7 +904,7 @@ async function resolveBrowserMcpAuthorization(input: {
 }
 
 /** Re-resolve the signed user's tenant capabilities for one WebMCP request. */
-export async function authorizeBrowserMcpBridge(
+async function authorizeBrowserMcpBridge(
 	request: Request,
 	env: OsRouterEnv,
 	hostTenantId: string,

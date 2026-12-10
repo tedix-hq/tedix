@@ -57,7 +57,7 @@ const inboxRefreshOptions = {
 		pollingBackoff(query, 120_000, 300_000),
 };
 
-export function isActionableHomeApproval(approval: {
+function isActionableHomeApproval(approval: {
 	decisionMode?: "approve_or_reject" | "no_action";
 	expired?: boolean;
 }): boolean {
@@ -130,7 +130,7 @@ const RESERVED_CLASS_LABELS: Record<string, string> = {
 };
 
 /** The hold reason as a short chip: what kind of risk made Home stop. */
-export function delegationHoldChip(reason: string | null | undefined): {
+function delegationHoldChip(reason: string | null | undefined): {
 	label: string;
 	tone: ChipTone;
 } {
@@ -197,7 +197,7 @@ function payloadText(payload: Record<string, unknown>, key: string) {
 	return typeof value === "string" && value.trim() ? value : null;
 }
 
-export function runtimeApprovalItem(
+function runtimeApprovalItem(
 	approval: RuntimeApproval,
 	tediNames: Record<string, string>,
 ): ApprovalListItem {
@@ -279,7 +279,7 @@ export function runtimeApprovalItem(
 	};
 }
 
-export function isActionableRuntimeApproval(approval: {
+function isActionableRuntimeApproval(approval: {
 	review: { decisionMode: string; timeout: { expired: boolean } };
 }): boolean {
 	return (
@@ -393,7 +393,7 @@ export type ApprovalOutcome = {
  * decision, so its recorded result ("Done" / "Failed") replaces the promise;
  * a failed platform-side run points at Activity, where it can be tried again.
  */
-export function approvalOutcome(
+function approvalOutcome(
 	row: readonly ApprovalListItem[],
 	status: "approved" | "rejected",
 	executions: readonly (OwnerToolExecutionRecord | null)[] = [],

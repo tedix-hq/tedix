@@ -1060,7 +1060,7 @@ function parseQuotaWindowRecord(
 	};
 }
 
-export function runnerQuotaSummary(
+function runnerQuotaSummary(
 	lane: DispatcherHealthReport,
 	attempts: readonly WorkAttemptProjection[] = [],
 	now = Date.now(),

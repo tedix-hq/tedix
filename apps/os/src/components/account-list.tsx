@@ -100,7 +100,7 @@ export function friendlyProviderName(
 }
 
 /** A readable fallback when the API sent no app name: never the raw slug. */
-export function humanizeAppSlug(slug: string): string {
+function humanizeAppSlug(slug: string): string {
 	const words = slug
 		.replace(/-[0-9a-f]{8,}$/i, "")
 		.replace(/-tedix$/i, "")
@@ -311,7 +311,7 @@ function listNames(names: readonly string[], max = 3): string {
 	return `${names.slice(0, max).join(", ")} and ${names.length - max} more`;
 }
 
-export interface AccountListProps {
+interface AccountListProps {
 	owner: AccountOwner;
 	groups: AccountGroup[];
 	/** Search and status filters affect the list while details use the full groups. */

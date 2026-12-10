@@ -130,7 +130,7 @@ export function workspaceAddress(origin: string, workspaceId: string): string {
 }
 
 /** The addresses typed or pasted into the invite field, each one once. */
-export function parseInviteEmails(text: string): string[] {
+function parseInviteEmails(text: string): string[] {
 	const seen = new Set<string>();
 	const emails: string[] = [];
 	for (const part of text.split(/[\s,;]+/)) {
@@ -145,7 +145,7 @@ export function parseInviteEmails(text: string): string[] {
 const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Why one address could not be added, naming that address. */
-export function inviteFailureText(email: string, error: unknown): string {
+function inviteFailureText(email: string, error: unknown): string {
 	const message = error instanceof Error ? error.message.trim() : "";
 	if (!message) return `Couldn't add ${email}.`;
 	return message.includes("that email")
@@ -247,7 +247,7 @@ type AccessChoice = "restricted" | "link:use" | "link:build" | "public";
  * already builds in an organization workspace, so "only people invited"
  * would contradict the list of people above it.
  */
-export function restrictedAccessLabel(
+function restrictedAccessLabel(
 	visibility: "org" | "private" | undefined,
 	organization: string,
 ): string {
@@ -266,7 +266,7 @@ type ConnectedSource = {
 };
 
 /** The muted line under a connected source: whose account, and what uses it. */
-export function connectedSourceDetail(source: ConnectedSource): string {
+function connectedSourceDetail(source: ConnectedSource): string {
 	const uses = [
 		source.files > 0
 			? `${source.files} ${source.files === 1 ? "file" : "files"}`
@@ -513,7 +513,7 @@ export type ItemAccessRow = {
  * through the workspace it is in, through its own link, or both. A link that
  * is off, stopped or expired reaches nobody.
  */
-export function itemAccessRows(input: {
+function itemAccessRows(input: {
 	itemType: WorkspaceShareItem["type"];
 	visibility?: "org" | "private";
 	organization: string;
