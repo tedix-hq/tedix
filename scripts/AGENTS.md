@@ -26,6 +26,7 @@ relaxing the gate.
 | `lint-worker-route-authz.ts`                         | Every Worker HTTP route is guarded or annotated public                                                                                                  |
 | `lint-wrangler.ts`                                   | Both Worker config forms: secrets, DO migrations, crons, SSRF flag, env parity                                                                          |
 | `lint-contracts.ts`                                  | Contract naming/JSON conventions; collection-read inputs reject unknown keys                                                                            |
+| `report-unused-endpoints.ts`                         | Report only, never a gate: public (non-`internal`) contract keys with no caller in OS, CLI or desktop                                                   |
 | `lint-kumo.ts`, `lint-os.ts`                         | Tedix OS design tokens, Kumo adapters, query-key namespace, WebMCP tool modules                                                                         |
 | `lint-loader-sandbox.ts`                             | Every Worker Loader site sets its sandbox policy explicitly                                                                                             |
 | `lint-public-quality.ts`                             | Public prose free of AI filler; no developer paths or private links; no tenant, host or model literals in source (rules in `public-quality-rules.json`) |
