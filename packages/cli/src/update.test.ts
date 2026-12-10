@@ -1059,6 +1059,34 @@ describe("CLI update lifecycle", () => {
 		}
 	});
 
+	test("takes over a lock whose process is gone or that is overdue, then installs", async () => {
+		for (const held of [
+			{ pid: 2 ** 22 - 1, startedAt: new Date().toISOString() },
+			{ pid: process.pid, startedAt: "2020-01-01T00:00:00.000Z" },
+		]) {
+			const test = fixture();
+			const output = spyOn(console, "error").mockImplementation(() => {});
+			try {
+				const lock = `${test.installPath}.update.lock`;
+				writeFileSync(lock, `${JSON.stringify(held)}\n`, { mode: 0o600 });
+				await runUpdateCommand(
+					{ check: false, force: false, json: true, version: test.version },
+					test.runtime,
+				);
+				expect(output).toHaveBeenCalledWith(
+					expect.stringContaining("taking over stale update lock"),
+				);
+				expect(existsSync(lock)).toBe(false);
+				expect(readFileSync(test.installPath, "utf8")).not.toBe(
+					script("0.1.0"),
+				);
+			} finally {
+				output.mockRestore();
+				test.close();
+			}
+		}
+	});
+
 	test("rejects source-checkout mutation before touching an install path", async () => {
 		const test = fixture();
 		try {

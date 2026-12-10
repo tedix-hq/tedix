@@ -591,18 +591,68 @@ async function loadManifest(
 	);
 }
 
-function acquireInstallLock(target: string): () => void {
-	const lockPath = `${target}.update.lock`;
-	let descriptor: number;
+/** An update downloads and smoke-tests one binary; nothing legitimate holds the lock longer. */
+const UPDATE_LOCK_MAX_AGE_MS = 15 * 60 * 1000;
+
+function processAlive(pid: number): boolean {
 	try {
-		descriptor = openSync(lockPath, "wx", 0o600);
+		process.kill(pid, 0);
+		return true;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") {
-			throw new Error(
-				`Another Tedix CLI update is already active (${lockPath})`,
-			);
+		return (error as NodeJS.ErrnoException).code === "EPERM";
+	}
+}
+
+/** Why the lock can be taken over, or undefined while a live updater may hold it. */
+function staleLockReason(lockPath: string, now: number): string | undefined {
+	let startedAt: number | undefined;
+	try {
+		const held = JSON.parse(readFileSync(lockPath, "utf8")) as {
+			pid?: unknown;
+			startedAt?: unknown;
+		};
+		if (
+			typeof held.pid === "number" &&
+			Number.isInteger(held.pid) &&
+			held.pid > 0 &&
+			!processAlive(held.pid)
+		)
+			return `process ${held.pid} no longer exists`;
+		if (typeof held.startedAt === "string") {
+			const parsed = Date.parse(held.startedAt);
+			if (Number.isFinite(parsed)) startedAt = parsed;
 		}
-		throw error;
+	} catch {
+		// Unreadable content: judge by the file's age instead.
+	}
+	if (startedAt === undefined) {
+		try {
+			startedAt = statSync(lockPath).mtimeMs;
+		} catch {
+			return undefined;
+		}
+	}
+	return now - startedAt > UPDATE_LOCK_MAX_AGE_MS
+		? `held longer than ${UPDATE_LOCK_MAX_AGE_MS / 60000} minutes`
+		: undefined;
+}
+
+function acquireInstallLock(target: string, now = Date.now()): () => void {
+	const lockPath = `${target}.update.lock`;
+	let descriptor: number | undefined;
+	for (let attempt = 0; descriptor === undefined; attempt++) {
+		try {
+			descriptor = openSync(lockPath, "wx", 0o600);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			const reason = attempt === 0 ? staleLockReason(lockPath, now) : undefined;
+			if (!reason)
+				throw new Error(
+					`Another Tedix CLI update is already active (${lockPath})`,
+				);
+			console.error(`update: taking over stale update lock (${reason})`);
+			rmSync(lockPath, { force: true });
+		}
 	}
 	try {
 		writeSync(
@@ -875,7 +925,7 @@ async function installVersion(
 ): Promise<Record<string, unknown>> {
 	requireMutableStandalone(runtime);
 	const target = targetPath(runtime);
-	const release = acquireInstallLock(target);
+	const release = acquireInstallLock(target, runtime.now?.());
 	const temporary = `${target}.download-${process.pid}-${Date.now()}`;
 	try {
 		const asset = releaseAsset(manifest);
@@ -954,7 +1004,7 @@ export async function runRollbackCommand(
 	requireMutableStandalone(runtime);
 	const target = targetPath(runtime);
 	const previous = `${target}.previous`;
-	const release = acquireInstallLock(target);
+	const release = acquireInstallLock(target, runtime.now?.());
 	const candidate = `${target}.rollback-${process.pid}-${Date.now()}`;
 	try {
 		if (!existsSync(previous)) {
