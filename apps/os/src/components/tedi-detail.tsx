@@ -4,6 +4,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { TediSetupChecklist } from "@/components/tedi-setup";
+import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
@@ -223,6 +224,7 @@ export function TediOverview({ tediId }: { tediId: string }) {
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}
 			<TediCodeExecutions tediId={tediId} />
+			<MachineToolCallHistoryPanel />
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>

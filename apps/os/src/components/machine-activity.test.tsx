@@ -2,7 +2,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
 import type { MachineAction } from "@/lib/machine-activity";
-import { MachineActivity } from "./machine-activity";
+import type * as z from "zod";
+import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machines";
+import { MachineActivity, MachineToolCallHistory } from "./machine-activity";
+
+type ListedCall = z.infer<typeof ListedMachineToolCallSchema>;
 
 const action = (overrides: Partial<MachineAction>): MachineAction => ({
 	key: "a",
@@ -75,6 +79,45 @@ describe("MachineActivity", () => {
 		expect(host.querySelector("pre")?.textContent).toBe("the whole file");
 
 		act(() => root.unmount());
+		host.remove();
+	});
+});
+
+describe("MachineToolCallHistory", () => {
+	const call = (overrides: Partial<ListedCall>): ListedCall => ({
+		callId: "c1",
+		machine: "studio-mac",
+		tool: "run_command",
+		input: { command: "bun test" },
+		status: "done",
+		requestedBy: { type: "user", id: "u1" },
+		createdAt: "2026-12-10T10:00:00.000Z",
+		...overrides,
+	});
+
+	it("lists calls with status, opens one on click and shows an empty state", async () => {
+		const host = document.body.appendChild(document.createElement("div"));
+		const root = createRoot(host);
+		await act(async () =>
+			root.render(
+				<MachineToolCallHistory
+					calls={[
+						call({}),
+						call({ callId: "c2", status: "failed", error: "boom" }),
+					]}
+				/>,
+			),
+		);
+		expect(host.textContent).toContain("Done");
+		expect(host.textContent).toContain("Failed");
+		expect(host.textContent).not.toContain("boom");
+		await act(async () =>
+			host.querySelectorAll<HTMLButtonElement>("li button")[1]?.click(),
+		);
+		expect(host.textContent).toContain("boom");
+		await act(async () => root.render(<MachineToolCallHistory calls={[]} />));
+		expect(host.textContent).toContain("No machine tool calls");
+		await act(async () => root.unmount());
 		host.remove();
 	});
 });

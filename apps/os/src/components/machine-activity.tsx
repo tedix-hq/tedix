@@ -14,6 +14,11 @@ import {
 	Wrench,
 } from "@phosphor-icons/react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type * as z from "zod";
+import type { ListedMachineToolCallSchema } from "@tedix/api-contract/schemas/machines";
+import { LoadError } from "@/components/kumo/alert";
+import { osQuery } from "@/lib/os-query-options";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -432,4 +437,124 @@ export function MachineActivity({
 			</div>
 		</li>
 	);
+}
+
+type ListedCall = z.infer<typeof ListedMachineToolCallSchema>;
+
+const CALL_STATUS: Record<
+	ListedCall["status"],
+	{ label: string; action: MachineAction["status"] }
+> = {
+	pending: { label: "Waiting", action: "waiting" },
+	claimed: { label: "Running", action: "running" },
+	done: { label: "Done", action: "done" },
+	failed: { label: "Failed", action: "failed" },
+	expired: { label: "Expired", action: "failed" },
+};
+
+function listedCallAction(call: ListedCall): MachineAction {
+	const first = Object.values(call.input)[0];
+	return {
+		key: call.callId,
+		kind: "other",
+		target: typeof first === "string" ? first : call.tool,
+		machine: call.machine,
+		status: CALL_STATUS[call.status].action,
+		text: "",
+		cut: (call.resultChars ?? 0) > 0,
+		error: call.error ?? null,
+		exitCode: null,
+		change: null,
+		callId: call.callId,
+	};
+}
+
+/**
+ * Recent tool calls made on machines, newest first, each with its status and
+ * time. Opening one shows the same detail as in the chat.
+ */
+export function MachineToolCallHistory({
+	calls,
+	loadFull = readMachineToolCallResult,
+}: {
+	calls: readonly ListedCall[];
+	loadFull?: (callId: string) => Promise<MachineToolCallResult>;
+}) {
+	const [openId, setOpenId] = useState<string | null>(null);
+	if (calls.length === 0)
+		return (
+			<Text role="label" tone="secondary">
+				No machine tool calls in the last 24 hours.
+			</Text>
+		);
+	return (
+		<ul
+			aria-label="Recent machine tool calls"
+			className="m-0 flex min-w-0 list-none flex-col p-0"
+		>
+			{calls.map((call) => {
+				const action = listedCallAction(call);
+				const open = openId === call.callId;
+				return (
+					<li key={call.callId} data-slot="machine-call" className="min-w-0">
+						<button
+							type="button"
+							aria-expanded={open}
+							onClick={() => setOpenId(open ? null : call.callId)}
+							className="flex w-full min-w-0 items-center gap-2 px-1.5 py-1 text-left"
+						>
+							<Text as="span" weight="medium" className="shrink-0">
+								{call.tool}
+							</Text>
+							<Text
+								as="span"
+								tone="mono-secondary"
+								truncate
+								className="min-w-0 flex-1"
+							>
+								{action.target}
+							</Text>
+							<Badge
+								variant={
+									action.status === "failed"
+										? "error"
+										: action.status === "done"
+											? "secondary"
+											: "outline"
+								}
+							>
+								{CALL_STATUS[call.status].label}
+							</Badge>
+							<Text
+								as="span"
+								role="label"
+								tone="secondary"
+								className="shrink-0"
+							>
+								{new Date(call.createdAt).toLocaleString()}
+							</Text>
+						</button>
+						{open ? (
+							<MachineActionDetail action={action} loadFull={loadFull} />
+						) : null}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
+
+/** Loads the last day of machine tool calls; owners and admins only. */
+export function MachineToolCallHistoryPanel() {
+	const query = useQuery(
+		osQuery.machines.listToolCalls.queryOptions({
+			input: { order: "newest", writesOnly: false, limit: 50 },
+		}),
+	);
+	if (query.isPending) return <Text role="label">Loading machine calls…</Text>;
+	if (query.isError)
+		return (
+			<LoadError title="Machine calls are unavailable" error={query.error} />
+		);
+	return <MachineToolCallHistory calls={query.data.calls} />;
 }
