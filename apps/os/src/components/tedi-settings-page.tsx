@@ -20,12 +20,12 @@ import { useNavigate } from "@tanstack/react-router";
 import type { TediAppAssignmentRole } from "@tedix/api-contract/schemas/tedi-app-assignments";
 import { canManageBrowserEgress } from "@tedix/api-contract/schemas/tedi";
 import { BrowserConsoleSignIn } from "@/components/browser-console-sign-in";
+import { ToolPolicySettingsForm } from "@/components/tedi-tool-policy-form";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import type {
 	QuietHours,
 	SelfImprovementPolicy,
 	TediBudgets,
-	ToolPolicy,
 } from "@tedix/api-contract/schemas/tedi";
 import { ArrowsClockwise, Trash } from "@phosphor-icons/react";
 import { useState } from "react";
@@ -563,9 +563,14 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					disabled={!canManage || !canManageEgress || update.isPending}
 					onChange={(toolPolicy) => update.mutate({ tediId, toolPolicy })}
 				/>
+				<ToolPolicySettingsForm
+					policy={tedi.data.toolPolicy}
+					disabled={!canManage || update.isPending}
+					canManageEgress={canManageEgress}
+					onSave={(toolPolicy) => update.mutate({ tediId, toolPolicy })}
+				/>
 				<GovernanceSettingsForm
 					values={{
-						toolPolicyJson: prettyJson(tedi.data.toolPolicy),
 						learningPolicyJson: prettyJson(tedi.data.selfImprovementPolicy),
 						budgetsJson: prettyJson(tedi.data.budgets),
 						quietHoursJson: prettyJson(tedi.data.quietHours),
@@ -574,7 +579,6 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					onSave={(value) =>
 						update.mutate({
 							tediId,
-							toolPolicy: JSON.parse(value.toolPolicyJson) as ToolPolicy,
 							selfImprovementPolicy: JSON.parse(
 								value.learningPolicyJson,
 							) as SelfImprovementPolicy,

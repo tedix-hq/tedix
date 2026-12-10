@@ -50,7 +50,7 @@ function modelConfig(overrides: TediWiringInput["runtimeOverrides"]) {
 	return { primary, fallbacks };
 }
 
-const APPROVAL_LABEL: Record<string, string> = {
+export const APPROVAL_LABEL: Record<string, string> = {
 	"always-allow": "runs without asking",
 	"approve-first-then-allow": "asks once, then runs",
 	"always-approve": "always asks a person first",

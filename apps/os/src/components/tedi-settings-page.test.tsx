@@ -14,6 +14,8 @@ import {
 	ModelSettingsForm,
 	SettingsRecordRow,
 } from "./tedi-settings-forms";
+import { ToolPolicySettingsForm } from "./tedi-tool-policy-form";
+import { ToolPolicySchema } from "@tedix/api-contract/schemas/tedi";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -197,7 +199,6 @@ describe("Tedi settings forms", () => {
 		const container = await renderForm(
 			<GovernanceSettingsForm
 				values={{
-					toolPolicyJson: "{}",
 					learningPolicyJson: "{}",
 					budgetsJson: "{}",
 					quietHoursJson: "{}",
@@ -206,10 +207,95 @@ describe("Tedi settings forms", () => {
 				onSave={onSave}
 			/>,
 		);
-		await fill(inputFor(container, "Tool policy"), "{");
+		await fill(inputFor(container, "Learning policy"), "{");
 		await submit(container);
 		expect(onSave).not.toHaveBeenCalled();
-		expect(container.textContent).toContain("Tool policy must be valid JSON.");
+		expect(container.textContent).toContain(
+			"Learning policy must be valid JSON.",
+		);
+	});
+	it("saves a changed tool mode and keeps untouched settings as stored", async () => {
+		const policy = ToolPolicySchema.parse({
+			runtimeTools: ["web_search"],
+			browserEgress: {
+				allowedHostnames: ["example.com"],
+				presets: ["tedix-console-sign-in"],
+			},
+			browserSession: { mode: "persistent", keepAliveMs: 120_000 },
+		});
+		const onSave = vi.fn();
+		const container = await renderForm(
+			<ToolPolicySettingsForm
+				policy={policy}
+				disabled={false}
+				canManageEgress={false}
+				onSave={onSave}
+			/>,
+		);
+		const trigger = inputFor(container, "Shell commands");
+		await act(async () => {
+			trigger.dispatchEvent(
+				new MouseEvent("mousedown", { bubbles: true, button: 0 }),
+			);
+			trigger.click();
+		});
+		const option = Array.from(
+			document.querySelectorAll<HTMLElement>('[role="option"]'),
+		).find((element) => element.textContent === "Always asks a person first")!;
+		await act(async () => option.click());
+		await submit(container);
+		const saved = onSave.mock.calls[0]![0];
+		expect(saved).toEqual({ ...policy, bash: "always-approve" });
+		expect(ToolPolicySchema.parse(saved)).toEqual(saved);
+	});
+	it("shows an invalid site beside its field and does not save", async () => {
+		const onSave = vi.fn();
+		const container = await renderForm(
+			<ToolPolicySettingsForm
+				policy={null}
+				disabled={false}
+				canManageEgress
+				onSave={onSave}
+			/>,
+		);
+		await fill(
+			inputFor(container, "Allowed browser sites"),
+			"example.com\nnot a host",
+		);
+		await submit(container);
+		expect(onSave).not.toHaveBeenCalled();
+		const field = inputFor(container, "Allowed browser sites");
+		expect(field.getAttribute("aria-invalid")).toBe("true");
+		expect(
+			document.getElementById(field.getAttribute("aria-errormessage")!)
+				?.textContent,
+		).toContain("“not a host”");
+	});
+	it("checks raw tool policy JSON against the schema", async () => {
+		const onSave = vi.fn();
+		const container = await renderForm(
+			<ToolPolicySettingsForm
+				policy={null}
+				disabled={false}
+				canManageEgress
+				onSave={onSave}
+			/>,
+		);
+		await act(async () =>
+			container.querySelector<HTMLElement>("[role=switch]")!.click(),
+		);
+		await fill(inputFor(container, "Tool policy JSON"), '{"bash":"sometimes"}');
+		await submit(container);
+		expect(onSave).not.toHaveBeenCalled();
+		expect(container.textContent).toContain("Tool policy is not valid: bash:");
+		await fill(
+			inputFor(container, "Tool policy JSON"),
+			'{"deploy":"always-allow"}',
+		);
+		await submit(container);
+		expect(onSave).toHaveBeenCalledWith(
+			ToolPolicySchema.parse({ deploy: "always-allow" }),
+		);
 	});
 	it.each([true, false])(
 		"clears a secret only after a successful save (%s)",

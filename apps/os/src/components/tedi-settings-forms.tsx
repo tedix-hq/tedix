@@ -95,7 +95,6 @@ function jsonDocument(label: string) {
 }
 
 const governanceSettingsSchema = z.object({
-	toolPolicyJson: jsonDocument("Tool policy"),
 	learningPolicyJson: jsonDocument("Learning policy"),
 	budgetsJson: jsonDocument("Budgets"),
 	quietHoursJson: jsonDocument("Quiet hours"),
@@ -514,7 +513,6 @@ export function GovernanceSettingsForm({
 		() => form.reset(values),
 		[
 			form,
-			values.toolPolicyJson,
 			values.learningPolicyJson,
 			values.budgetsJson,
 			values.quietHoursJson,
@@ -529,7 +527,6 @@ export function GovernanceSettingsForm({
 		>
 			{(
 				[
-					["toolPolicyJson", "Tool policy"],
 					["learningPolicyJson", "Learning policy"],
 					["budgetsJson", "Budgets"],
 					["quietHoursJson", "Quiet hours"],
