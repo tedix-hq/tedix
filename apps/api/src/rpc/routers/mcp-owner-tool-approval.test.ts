@@ -90,7 +90,7 @@ const input = {
 	userId: "owner-1",
 	appSlug: "mail",
 	toolId: "send",
-	target: { transport: "mcp", mcpToolName: "send" },
+	target: { transport: "mcp", mcpToolName: "send", configHash: "original" },
 	args: { body: "Approved content" },
 };
 let fixture: ReturnType<typeof createApiSqliteFixture>;
@@ -944,7 +944,11 @@ describe("owner gateway approvals", () => {
 		const call = {
 			...input,
 			toolId: "cto__update_project",
-			target: { transport: "rpc", endpoint: "projects/update" },
+			target: {
+				transport: "rpc",
+				endpoint: "projects/update",
+				configHash: "original",
+			},
 		};
 		const created = await client().requestOwnerToolApproval(call);
 		decide(created.approvalRequestId, "approved", "owner-1");
@@ -975,7 +979,6 @@ describe("owner gateway approvals", () => {
 	it.each([
 		{ appSlug: "example-unified", toolId: "send" },
 		{ appSlug: "example-unified", toolId: "mail__send" },
-		{ target: { ...input.target, configHash: "other" } },
 	])(
 		"consumes the same call reached through another mount %j",
 		async (patch) => {
@@ -986,6 +989,52 @@ describe("owner gateway approvals", () => {
 			expect(await consumedAt()).toEqual(expect.any(String));
 		},
 	);
+	it("binds dispatch across mounts before consuming approval", async () => {
+		const call = {
+			...input,
+			target: { ...input.target, dispatchHash: "reviewed" },
+		};
+		const created = await client().requestOwnerToolApproval(call);
+		decide(created.approvalRequestId, "approved", "owner-1");
+		const retry = {
+			...call,
+			appSlug: "example-unified",
+			toolId: "mail__send",
+			approvalRequestId: created.approvalRequestId,
+		};
+		await expect(
+			client().requestOwnerToolApproval({
+				...retry,
+				target: { ...call.target, dispatchHash: "changed" },
+			}),
+		).rejects.toThrow(/target differ/);
+		await expect(
+			client().requestOwnerToolApproval({ ...retry, target: input.target }),
+		).rejects.toThrow(/different call/);
+		expect(await consumedAt()).toBeUndefined();
+		await expect(
+			client().requestOwnerToolApproval({
+				...retry,
+				target: { ...call.target, configHash: "other mount" },
+			}),
+		).resolves.toMatchObject({ approved: true, status: "consumed" });
+	});
+	it("requires legacy receipts to retain their original config hash", async () => {
+		const retry = await seed();
+		await expect(
+			client().requestOwnerToolApproval({
+				...retry,
+				target: { ...retry.target, configHash: "changed", dispatchHash: "new" },
+			}),
+		).rejects.toThrow(/target differ/);
+		expect(await consumedAt()).toBeUndefined();
+		await expect(
+			client().requestOwnerToolApproval({
+				...retry,
+				target: { ...retry.target, dispatchHash: "new" },
+			}),
+		).resolves.toMatchObject({ approved: true, status: "consumed" });
+	});
 	it("refuses a mount-prefixed name of a different tool", async () => {
 		const retry = await seed();
 		await expect(

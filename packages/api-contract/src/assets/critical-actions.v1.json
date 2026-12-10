@@ -189,8 +189,7 @@
 		"\\bpayment[_ -]+terms?\\b",
 		"\\bterms[_ -]+of[_ -]+payment\\b",
 		"\\b[a-z]{2,}-\\d{2,}\\b",
-		"\\bsend[_ -]+agent[_ -]+run[_ -]+message\\b",
-		"(?<![a-z0-9])send[_ -]+agent[_ -]+browser[_ -]+message(?![a-z0-9_])"
+		"\\bsend[_ -]+agent[_ -]+run[_ -]+message\\b"
 	],
 	"negatedVerbs": [
 		"send",

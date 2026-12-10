@@ -1008,17 +1008,20 @@ function isSkillStart(target: Record<string, unknown>): boolean {
  * organization, the requester, the tool's endpoint (or provider name), its
  * target and exact arguments. A `connect` session names `tedix_unified_tedix__x`;
  * on the organization gateway it is `tedix__x`, and a platform-side replay runs
- * there. Only the gateway config hash is left out: it carries mount-time
- * fields that differ between two otherwise identical calls. RPC tool renames
- * keep the endpoint identity; every other target binding and argument must match.
+ * there. The gateway dispatch hash covers the configuration that can affect
+ * the call. An older receipt can prove continuity with its original config hash.
  */
-function ownerToolCallIdentity(input: {
-	organizationId: string;
-	userId: string;
-	toolId: string;
-	target: Record<string, unknown>;
-	args: Record<string, unknown>;
-}) {
+function ownerToolCallIdentity(
+	input: {
+		organizationId: string;
+		userId: string;
+		toolId: string;
+		target: Record<string, unknown>;
+		args: Record<string, unknown>;
+	},
+	useDispatchHash: boolean,
+) {
+	const { configHash, dispatchHash, ...bindings } = input.target;
 	return {
 		organizationId: input.organizationId,
 		userId: input.userId,
@@ -1027,12 +1030,10 @@ function ownerToolCallIdentity(input: {
 			typeof input.target.endpoint === "string"
 				? input.target.endpoint
 				: (input.toolId.split("__").at(-1) ?? input.toolId),
-		// Every target binding the gateway or a workspace app recorded (endpoint,
-		// provider, resource and account hashes, revision) except the gateway
-		// config hash.
-		target: Object.fromEntries(
-			Object.entries(input.target).filter(([key]) => key !== "configHash"),
-		),
+		target: {
+			...bindings,
+			configuration: useDispatchHash ? dispatchHash : configHash,
+		},
 		args: input.args,
 	};
 }
@@ -1060,12 +1061,6 @@ function workApprovalScopeDigest(work: WorkItem): Promise<string> {
 		parentWorkItemId: work.parentWorkItemId,
 		rootGoal: work.rootGoal,
 	});
-}
-
-function ownerToolCallFingerprint(
-	input: Parameters<typeof ownerToolCallIdentity>[0],
-): Promise<string> {
-	return canonicalDigest(ownerToolCallIdentity(input));
 }
 
 /** Which bindings a retry changed, for a refusal people can act on. */
@@ -2047,11 +2042,6 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 						: {}),
 				});
 			const fingerprint = await fingerprintFor(input);
-			const callIdentity = ownerToolCallIdentity({
-				...input,
-				userId: requestingUserId,
-			});
-			const callFingerprint = await canonicalDigest(callIdentity);
 			const now = new Date().toISOString();
 			if (input.approvalRequestId) {
 				const approval = await getApprovalRequestById(
@@ -2076,25 +2066,32 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 						"Approval request not found in this organization",
 					);
 				}
-				// Rows parked before the mount-independent fingerprint existed carry
-				// the fields it is computed from, so they match the same way.
 				const stored = approval.payload as Record<string, unknown>;
-				const storedIdentity = ownerToolCallIdentity({
-					organizationId: approval.orgId,
-					userId:
-						typeof stored.initiatedByUserId === "string"
-							? stored.initiatedByUserId
-							: "",
-					toolId: typeof stored.toolId === "string" ? stored.toolId : "",
-					target:
-						stored.target && typeof stored.target === "object"
-							? (stored.target as Record<string, unknown>)
-							: {},
-					args:
-						stored.args && typeof stored.args === "object"
-							? (stored.args as Record<string, unknown>)
-							: {},
-				});
+				const storedTarget =
+					stored.target && typeof stored.target === "object"
+						? (stored.target as Record<string, unknown>)
+						: {};
+				const useDispatchHash = typeof storedTarget.dispatchHash === "string";
+				const callIdentity = ownerToolCallIdentity(
+					{ ...input, userId: requestingUserId },
+					useDispatchHash,
+				);
+				const storedIdentity = ownerToolCallIdentity(
+					{
+						organizationId: approval.orgId,
+						userId:
+							typeof stored.initiatedByUserId === "string"
+								? stored.initiatedByUserId
+								: "",
+						toolId: typeof stored.toolId === "string" ? stored.toolId : "",
+						target: storedTarget,
+						args:
+							stored.args && typeof stored.args === "object"
+								? (stored.args as Record<string, unknown>)
+								: {},
+					},
+					useDispatchHash,
+				);
 				if (
 					(input.requestingAgent &&
 						(stored.toolId !== input.toolId ||
@@ -2103,7 +2100,9 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 								(await canonicalDigest(input.target)))) ||
 					(approval.payload.fingerprint !== fingerprint &&
 						(workspaceConnection ||
-							(await canonicalDigest(storedIdentity)) !== callFingerprint))
+							(!useDispatchHash &&
+								typeof storedTarget.configHash !== "string") ||
+							canonicalJson(storedIdentity) !== canonicalJson(callIdentity)))
 				) {
 					const differences = ownerToolCallDifferences(
 						storedIdentity,
@@ -2186,8 +2185,8 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				// A policy-bound approval can be consumed only while the exact
 				// owner-reviewed rule still matches. The gateway must independently
 				// verify the current mount and credential before dispatch.
-				if (Object.hasOwn(storedIdentity.target, "tenantPolicyBinding")) {
-					const binding = storedIdentity.target.tenantPolicyBinding;
+				if (Object.hasOwn(storedTarget, "tenantPolicyBinding")) {
+					const binding = storedTarget.tenantPolicyBinding;
 					if (!binding || typeof binding !== "object" || Array.isArray(binding))
 						throw createError(
 							ErrorCodes.FORBIDDEN,

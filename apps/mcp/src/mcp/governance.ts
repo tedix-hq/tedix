@@ -109,6 +109,8 @@ type ApprovalTool = Pick<AppTool, "toolId" | "title"> &
 		Pick<
 			AppTool,
 			| "config"
+			| "authRequired"
+			| "visibility"
 			| "meta"
 			| "actionType"
 			| "writeCapability"
@@ -925,6 +927,28 @@ function onlyASignedInPersonCanRun(
 }
 
 /**
+ * Hash the configuration used to dispatch the call, excluding catalog names.
+ * Resolve mount metadata to the same source and organization on either gateway.
+ */
+function ownerToolDispatchHash(agent: ApprovalContext, tool: ApprovalTool) {
+	const { _aggregateNamespace, _sourceAppSlug, _sourceAppLogoUrl, ...config } =
+		tool.config ?? {};
+	return hashValue({
+		...config,
+		_sourceAppId: config._sourceAppId ?? agent.appId,
+		_sourceAuthRequired:
+			config._sourceAuthRequired ?? tool.authRequired ?? false,
+		_sourceVisibility: config._sourceVisibility ?? tool.visibility ?? "public",
+		_multiOrgOrganizationId:
+			config._multiOrgOrganizationId ?? agent.app?.organizationId,
+		// If multiple input fields map to one parameter, the last one wins.
+		paramMap: isRecord(config.paramMap)
+			? Object.entries(config.paramMap)
+			: config.paramMap,
+	});
+}
+
+/**
  * Park a user call in the canonical OS queue. Approval runs the stored call
  * once (the API replays it as the kernel), or the requester may retry the
  * identical call with the request id before that replay happens; either way
@@ -1035,6 +1059,7 @@ async function ownerToolApproval(
 						: {}),
 					providerId: connectedProviderId(tool),
 					configHash,
+					dispatchHash: await ownerToolDispatchHash(agent, tool),
 					...(options?.tenantPolicyCandidate
 						? {
 								tenantPolicyBinding: {

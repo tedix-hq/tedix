@@ -30,6 +30,35 @@ function context(authType = "external_agent") {
 }
 
 describe("authorized bounded writes", () => {
+	it("waives approval only for the generated test-chat send", async () => {
+		const base = context();
+		const agent = {
+			...base,
+			callerIdentity: {
+				authType: "external_agent" as const,
+				organizationId: "example-org",
+				externalAgentPrincipalId: "runner",
+				externalAgentSessionId: "runner-session",
+				externalAgentClientRecordId: "runner-client",
+			},
+		};
+		const chat = buildHomeSurfaceTools().find(
+			(tool) => tool.toolId === "home__send_agent_browser_message",
+		)!;
+		const stored = {
+			...chat,
+			id: "stored-tool",
+			config: { transport: "rpc", endpoint: "messages/send" },
+		};
+		const annotations = { destructiveHint: false };
+		const options = { args: {} };
+		expect(
+			await requireDestructiveToolApproval(agent, chat, annotations, options),
+		).toBeNull();
+		expect(
+			await requireDestructiveToolApproval(agent, stored, annotations, options),
+		).not.toBeNull();
+	});
 	it("does not let legacy autonomy waive a high-impact human boundary", async () => {
 		const base = context();
 		const agent = {

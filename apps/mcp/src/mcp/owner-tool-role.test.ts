@@ -17,6 +17,67 @@ const tool = {
 	"toolId" | "title" | "inputSchema" | "config" | "meta"
 >;
 
+it("binds dispatch changes while keeping equivalent gateway mounts compatible", async () => {
+	const requestOwnerToolApproval = vi.fn(
+		async (_input: { target: Record<string, unknown> }) => ({
+			approved: false,
+			status: "pending",
+			approvalRequestId: "approval",
+			url: "https://example.test",
+		}),
+	);
+	const agent = {
+		appId: "example-app",
+		appSlug: "example",
+		app: { organizationId: "example-org" },
+		callerIdentity: {
+			authType: "service",
+			kernel: true,
+			userId: "requester",
+			organizationId: "example-org",
+		},
+		apiClient: { mcpGovernance: { requestOwnerToolApproval } },
+	} as unknown as ServerContext;
+	const config = {
+		...tool.config,
+		staticParams: { mode: "reviewed" },
+		paramMap: { input: "name" },
+	};
+	const mounted = {
+		...config,
+		_sourceAppId: agent.appId,
+		_sourceAuthRequired: false,
+		_sourceVisibility: "public",
+		_multiOrgOrganizationId: "example-org",
+		_aggregateNamespace: "settings",
+	};
+	const args = { input: "Example" };
+	for (const current of [
+		config,
+		mounted,
+		{ ...mounted, staticParams: { mode: "other" } },
+		{ ...mounted, paramMap: { input: "description" } },
+	]) {
+		await admitGatewayCall({
+			agent,
+			tool: { ...tool, config: current },
+			args,
+			annotations: { destructiveHint: true },
+			approval: {
+				args,
+				extra: { _meta: { "com.tedix/approvalRequestId": "approval" } },
+			},
+		});
+	}
+	const [direct, aggregate, changedStatic, changedMap] =
+		requestOwnerToolApproval.mock.calls.map(([request]) => request.target);
+	expect(direct?.dispatchHash).toMatch(/^[0-9a-f]{64}$/);
+	expect(aggregate?.configHash).not.toBe(direct?.configHash);
+	expect(aggregate?.dispatchHash).toBe(direct?.dispatchHash);
+	expect(changedStatic?.dispatchHash).not.toBe(direct?.dispatchHash);
+	expect(changedMap?.dispatchHash).not.toBe(direct?.dispatchHash);
+});
+
 it("isolates verified approvers across concurrent exact-call admissions", async () => {
 	const agent = {
 		server: { server: { elicitInput: vi.fn() } },
