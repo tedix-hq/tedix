@@ -13,6 +13,7 @@
 
 import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { DbClient } from "../client";
+import { noteWorkItemChange } from "../core-store/work-change";
 import { chunkForBoundParams } from "../utils/batch";
 import { projects } from "../schema/projects";
 import {
@@ -170,6 +171,7 @@ export async function attachWorkItemSource(
 			updatedAt: input.now,
 		};
 		const [row] = await db.insert(workItemSources).values(values).returning();
+		noteWorkItemChange(input.orgId, workItemId);
 		return row!;
 	}
 
@@ -197,6 +199,7 @@ export async function attachWorkItemSource(
 		})
 		.where(eq(workItemSources.id, existing.id))
 		.returning();
+	noteWorkItemChange(input.orgId, workItemId);
 	return row!;
 }
 
@@ -340,8 +343,12 @@ export async function markMissingSources(
 				updatedAt: params.now,
 			})
 			.where(inArray(workItemSources.id, idChunk))
-			.returning({ id: workItemSources.id });
+			.returning({
+				id: workItemSources.id,
+				workItemId: workItemSources.workItemId,
+			});
 		marked += rows.length;
+		for (const row of rows) noteWorkItemChange(params.orgId, row.workItemId);
 	}
 
 	return { marked };
@@ -385,7 +392,11 @@ export async function tombstoneMissingSources(
 			updatedAt: params.now,
 		})
 		.where(and(...conditions))
-		.returning({ id: workItemSources.id });
+		.returning({
+			id: workItemSources.id,
+			workItemId: workItemSources.workItemId,
+		});
+	for (const row of rows) noteWorkItemChange(params.orgId, row.workItemId);
 
 	return { tombstoned: rows.map((r) => r.id) };
 }

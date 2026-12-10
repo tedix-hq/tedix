@@ -83,6 +83,7 @@ import {
 	compareWorkRecord,
 	exportWorkRecords,
 	restoreWorkRecords,
+	snapshotLinks,
 } from "./organization-work-records";
 import type {
 	OrganizationAgentSessionIdentity,
@@ -701,9 +702,16 @@ export class OrganizationInteractionStore extends DurableObject<StoreEnv> {
 				refused: "The snapshot belongs to another organization",
 			});
 		return this.#serialized(async () => {
+			const { readWorkRecordLinkOwners } =
+				await import("@tedix/db/queries/work-items/organization-records");
+			// A link is placed in this organization by the shared store, never
+			// by the snapshot that names it.
+			const owners = await this.#withShared((db) =>
+				readWorkRecordLinkOwners(db, snapshotLinks(input.snapshot)),
+			);
 			try {
 				return this.ctx.storage.transactionSync(() =>
-					restoreWorkRecords(sql, input),
+					restoreWorkRecords(sql, input, owners),
 				);
 			} catch (error) {
 				if (error instanceof WorkRecordConflict)

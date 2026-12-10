@@ -24,6 +24,9 @@ import {
 	workItems,
 	workItemRelations,
 } from "@tedix/db/schema/work-items";
+import { projects } from "@tedix/db/schema/projects";
+import { workItemSources } from "@tedix/db/schema/work-item-sources";
+import { addWorkItemRelation } from "@tedix/db/queries/work-items/relations";
 import {
 	externalAgentPrincipals,
 	externalAgentSessions,
@@ -1319,9 +1322,27 @@ test("session revocation outlives the store instance and ended sessions never re
 	).toEqual({ ok: { state: "ended" } });
 });
 
+async function createWorkRecordTables() {
+	for (const table of [
+		commitmentWakeOutbox,
+		workItemRelations,
+		workItemSources,
+		projects,
+	])
+		for (const ddl of tableDdl(table, { foreignKeys: false }))
+			await env.DB.prepare(ddl).run();
+}
+
+const noLinks = {
+	relations: 0,
+	sources: 0,
+	blockedBy: [],
+	visibleSources: [],
+	denied: [],
+};
+
 test("Work identity, comments and wakes agree with the shared store across restore and replay", async () => {
-	for (const ddl of tableDdl(commitmentWakeOutbox, { foreignKeys: false }))
-		await env.DB.prepare(ddl).run();
+	await createWorkRecordTables();
 	const db = createDbQueryClient(env.DB);
 	const later = "2026-12-01T12:05:00.000Z";
 	await db.insert(workItems).values([
@@ -1420,6 +1441,7 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		found: true,
 		comments: 2,
 		wakes: 3,
+		...noLinks,
 		mismatches: [],
 	});
 	const before = await owner.pilotWorkRecordExport({ orgId });
@@ -1519,12 +1541,16 @@ test("Work identity, comments and wakes agree with the shared store across resto
 		records: 1,
 		comments: 3,
 		wakes: 3,
+		relations: 0,
+		sources: 0,
 		replayed: false,
 	});
 	expect(await owner.pilotWorkRecordRestore(restore)).toEqual({
 		records: 1,
 		comments: 3,
 		wakes: 3,
+		relations: 0,
+		sources: 0,
 		replayed: true,
 	});
 	expect(
@@ -1540,7 +1566,14 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			restoreId: "restore-older",
 			snapshot: before,
 		}),
-	).toEqual({ records: 0, comments: 0, wakes: 0, replayed: false });
+	).toEqual({
+		records: 0,
+		comments: 0,
+		wakes: 0,
+		relations: 0,
+		sources: 0,
+		replayed: false,
+	});
 	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(after);
 
 	// A snapshot that moves an original ID is refused whole.
@@ -1584,4 +1617,257 @@ test("Work identity, comments and wakes agree with the shared store across resto
 			snapshot: { ...after, orgId: otherOrg },
 		}),
 	).toEqual({ refused: "The snapshot belongs to another organization" });
+});
+
+test("blocker readiness, source visibility and cross-organization denial agree before and after restore", async () => {
+	await createWorkRecordTables();
+	const db = createDbQueryClient(env.DB);
+	const later = "2026-12-01T12:05:00.000Z";
+	const item = (id: string, owner = orgId) => ({
+		id,
+		orgId: owner,
+		title: id,
+		disposition: "accepted" as const,
+		createdAt: now,
+	});
+	await db
+		.insert(workItems)
+		.values([
+			item("dependent"),
+			item("blocker"),
+			{ ...item("finished"), disposition: "completed" as const },
+			item("related"),
+			item("foreign", otherOrg),
+		]);
+	await db.insert(projects).values([
+		{ id: "project", orgId, key: "P", name: "Pilot", createdAt: now },
+		{
+			id: "project-foreign",
+			orgId: otherOrg,
+			key: "F",
+			name: "Other",
+			createdAt: now,
+		},
+	]);
+	const relation = (
+		id: string,
+		fromWorkItemId: string,
+		toWorkItemId: string,
+		relationType: "blocks" | "references" = "blocks",
+	) => ({
+		id,
+		orgId,
+		fromWorkItemId,
+		toWorkItemId,
+		relationType,
+		createdAt: now,
+	});
+	await db.insert(workItemRelations).values([
+		relation("blocks-open", "blocker", "dependent"),
+		relation("blocks-finished", "finished", "dependent"),
+		relation("references", "dependent", "related", "references"),
+		// A legacy row whose blocker lives in another organization.
+		relation("blocks-foreign", "foreign", "dependent"),
+	]);
+	const source = (
+		id: string,
+		extra: Partial<typeof workItemSources.$inferInsert> = {},
+	) => ({
+		id,
+		orgId,
+		workItemId: "dependent",
+		provider: "notion",
+		externalId: id,
+		kind: "page" as const,
+		createdAt: now,
+		...extra,
+	});
+	await db
+		.insert(workItemSources)
+		.values([
+			source("source-live", { projectId: "project", title: "Brief" }),
+			source("source-gone", { state: "tombstoned", tombstonedAt: now }),
+			source("source-foreign-project", { projectId: "project-foreign" }),
+			{ ...source("source-other-org"), orgId: otherOrg },
+		]);
+	// The shared store refuses a new cross-organization link outright.
+	await expect(
+		addWorkItemRelation(db, relation("new-foreign", "foreign", "dependent")),
+	).rejects.toThrow("Both relation endpoints must exist in the organization");
+
+	const owner = store(orgId);
+	const denied = [
+		{ kind: "relation", id: "blocks-foreign" },
+		{ kind: "source", id: "source-foreign-project" },
+	];
+	expect(
+		await owner.pilotWorkRecordSync({ orgId, workItemId: "dependent" }),
+	).toEqual({
+		workItemId: "dependent",
+		found: true,
+		comments: 0,
+		wakes: 0,
+		relations: 3,
+		sources: 2,
+		blockedBy: ["blocker"],
+		visibleSources: ["source-live"],
+		denied,
+		mismatches: [],
+	});
+	const first = await owner.pilotWorkRecordExport({ orgId });
+
+	// The blocker finishes, the related Work now blocks instead of being
+	// referenced, and one source is tombstoned while another is attached.
+	// Parity sees each change before the copy follows.
+	await db
+		.update(workItems)
+		.set({ disposition: "completed" })
+		.where(eq(workItems.id, "blocker"));
+	await db
+		.delete(workItemRelations)
+		.where(eq(workItemRelations.id, "references"));
+	await db
+		.insert(workItemRelations)
+		.values(relation("blocks-new", "related", "dependent"));
+	await db
+		.update(workItemSources)
+		.set({ state: "tombstoned", tombstonedAt: later, updatedAt: later })
+		.where(eq(workItemSources.id, "source-live"));
+	await db.insert(workItemSources).values(source("source-new"));
+	const drift = await owner.pilotWorkRecordParity({
+		orgId,
+		workItemId: "dependent",
+	});
+	expect(drift).toMatchObject({
+		blockedBy: ["blocker"],
+		visibleSources: ["source-live"],
+	});
+	expect(
+		drift.mismatches.map(({ kind, id, reason }) => `${kind}:${id}:${reason}`),
+	).toEqual([
+		"relation:blocks-new:missing",
+		"relation:blocks-open:changed",
+		"relation:references:extra",
+		"source:source-live:changed",
+		"source:source-new:missing",
+		"readiness:dependent:changed",
+		"visibility:dependent:changed",
+	]);
+	// The blocker's own change brings the shared edge level for its dependent.
+	await owner.pilotWorkRecordSync({ orgId, workItemId: "blocker" });
+	expect(
+		(await owner.pilotWorkRecordParity({ orgId, workItemId: "dependent" }))
+			.blockedBy,
+	).toEqual([]);
+	const synced = await owner.pilotWorkRecordSync({
+		orgId,
+		workItemId: "dependent",
+	});
+	expect(synced).toMatchObject({
+		relations: 3,
+		sources: 3,
+		blockedBy: ["related"],
+		visibleSources: ["source-new"],
+		denied,
+		mismatches: [],
+	});
+	const before = await owner.pilotWorkRecordExport({ orgId });
+
+	// Lose the copy, then restore it from the export.
+	await runInDurableObject(owner, (_instance, state) => {
+		state.storage.sql.exec(
+			"DELETE FROM work_records; DELETE FROM work_record_relations; DELETE FROM work_record_sources;",
+		);
+	});
+	const lost = (
+		await owner.pilotWorkRecordParity({ orgId, workItemId: "dependent" })
+	).mismatches;
+	expect(lost).toContainEqual({
+		kind: "readiness",
+		id: "dependent",
+		reason: "changed",
+	});
+	expect(lost).toContainEqual({
+		kind: "visibility",
+		id: "dependent",
+		reason: "changed",
+	});
+	const restore = {
+		orgId,
+		restoreId: "restore-links",
+		authorizedBy: "admin",
+		snapshot: before,
+	};
+	expect(await owner.pilotWorkRecordRestore(restore)).toEqual({
+		records: 2,
+		comments: 0,
+		wakes: 0,
+		relations: 4,
+		sources: 3,
+		replayed: false,
+	});
+	expect(await owner.pilotWorkRecordRestore(restore)).toMatchObject({
+		replayed: true,
+	});
+	expect(
+		await owner.pilotWorkRecordParity({ orgId, workItemId: "dependent" }),
+	).toEqual(synced);
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
+
+	// The first snapshot brings back no removed reference, restores no
+	// tombstoned source and re-blocks nothing.
+	expect(
+		await owner.pilotWorkRecordRestore({
+			...restore,
+			restoreId: "restore-first",
+			snapshot: first,
+		}),
+	).toEqual({
+		records: 0,
+		comments: 0,
+		wakes: 0,
+		relations: 0,
+		sources: 0,
+		replayed: false,
+	});
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
+
+	// A snapshot that links another organization is refused whole, whatever
+	// organization it claims, and the copy keeps what it had.
+	const blockers = before.relations.find((row) => row.id === "blocks-open")!;
+	const refusals: [typeof before, string][] = [
+		[
+			{
+				...before,
+				relations: [
+					...before.relations,
+					{ ...blockers, id: "blocks-foreign", fromWorkItemId: "foreign" },
+				],
+			},
+			"Relation blocks-foreign links a Work Item outside this organization",
+		],
+		[
+			{
+				...before,
+				sources: before.sources.map((row) =>
+					row.id === "source-live"
+						? { ...row, projectId: "project-foreign" }
+						: row,
+				),
+			},
+			"Source source-live links a project outside this organization",
+		],
+	];
+	for (const [snapshot, refused] of refusals)
+		expect(
+			await owner.pilotWorkRecordRestore({
+				...restore,
+				restoreId: `refused-${refused}`,
+				snapshot,
+			}),
+		).toEqual({ refused });
+	expect(await owner.pilotWorkRecordExport({ orgId })).toEqual(before);
+	expect(
+		await owner.pilotWorkRecordSync({ orgId, workItemId: "dependent" }),
+	).toEqual(synced);
 });

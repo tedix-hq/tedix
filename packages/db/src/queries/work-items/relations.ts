@@ -2,6 +2,7 @@ import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import { recordWorkRelationEdges } from "../decision-graph-writers";
 import { coreTable } from "../../core-store/client";
 import { anyIds, jsonParameter } from "../../core-store/dialect";
+import { noteWorkItemChange } from "../../core-store/work-change";
 import { decisionEdges } from "../../schema/decision-graph";
 import { getWorkItemById, lifecycleEventInsert } from "./crud";
 import { dependencyBlocks } from "./dependency-readiness";
@@ -77,6 +78,8 @@ export async function addWorkItemRelation(
 		throw new Error("Work relation insert conflicted but no row was found");
 	}
 	await recordWorkRelationEdges(db, params.orgId, [inserted]);
+	noteWorkItemChange(params.orgId, params.fromWorkItemId);
+	noteWorkItemChange(params.orgId, params.toWorkItemId);
 	return inserted;
 }
 
@@ -359,5 +362,9 @@ export async function removeWorkItemRelation(
 				),
 			),
 	]);
+	if (removed.length) {
+		noteWorkItemChange(params.orgId, params.workItemId);
+		noteWorkItemChange(params.orgId, params.relatedWorkItemId);
+	}
 	return { removed: removed.length > 0 };
 }

@@ -51,15 +51,73 @@ export type WorkRecordWake = {
 	completedAt: string | null;
 };
 
+/**
+ * One relation that starts or ends at a pilot Work Item. `blocking` is the
+ * shared store's readiness rule (`dependencyBlocks`) for a `blocks` edge at
+ * the time of the copy; every other relation type never blocks.
+ */
+export type WorkRecordRelation = {
+	id: string;
+	fromWorkItemId: string;
+	toWorkItemId: string;
+	relationType: string;
+	metadata: Record<string, JsonValue>;
+	createdAt: string;
+	blocking: boolean;
+};
+
+/** One external source attached to a pilot Work Item. */
+export type WorkRecordSourceRef = {
+	id: string;
+	workItemId: string;
+	projectId: string | null;
+	provider: string;
+	externalId: string;
+	kind: string;
+	externalUrl: string | null;
+	title: string | null;
+	contentHash: string | null;
+	state: string;
+	lastCheckedAt: string | null;
+	lastChangedAt: string | null;
+	missingSinceAt: string | null;
+	tombstonedAt: string | null;
+	attributedTo: string | null;
+	metadata: Record<string, JsonValue>;
+	createdAt: string;
+	updatedAt: string | null;
+};
+
+/** Live reads leave tombstoned sources out, as `listWorkItemSources` does. */
+export function visibleSource(source: Pick<WorkRecordSourceRef, "state">) {
+	return source.state !== "tombstoned";
+}
+
+/** A relation or source that links this Work Item to another organization. */
+export type WorkRecordDenied = { kind: "relation" | "source"; id: string };
+
 /** The shared store's current rows for one Work Item. */
 export type WorkRecordSource = {
 	identity: WorkRecordIdentity;
 	comments: WorkRecordComment[];
 	wakes: WorkRecordWake[];
+	/** Same-organization relations only; cross-organization ones are in `denied`. */
+	relations: WorkRecordRelation[];
+	sources: WorkRecordSourceRef[];
+	/** IDs of the Work Items that block this one now (`listActiveWorkItemBlockers`). */
+	blockedBy: string[];
+	denied: WorkRecordDenied[];
 };
 
 export type WorkRecordMismatch = {
-	kind: "identity" | "comment" | "wake";
+	kind:
+		| "identity"
+		| "comment"
+		| "wake"
+		| "relation"
+		| "source"
+		| "readiness"
+		| "visibility";
 	id: string;
 	reason: "missing" | "extra" | "changed";
 };
@@ -69,31 +127,51 @@ export type WorkRecordParity = {
 	found: boolean;
 	comments: number;
 	wakes: number;
+	relations: number;
+	sources: number;
+	/** Blockers and visible source IDs as the copy answers them. */
+	blockedBy: string[];
+	visibleSources: string[];
+	/** Shared rows linking to another organization; they are never copied. */
+	denied: WorkRecordDenied[];
 	mismatches: WorkRecordMismatch[];
 };
 
-/** Every copied Work Item; removed comments keep their removal time. */
+type Copied = { removedAt: string | null; copiedAt: string };
+
+/** Every copied Work Item; removed rows keep their removal time. */
 export type OrganizationWorkRecordSnapshot = {
 	orgId: string;
 	records: WorkRecordIdentity[];
 	comments: (WorkRecordComment & { removedAt: string | null })[];
 	wakes: WorkRecordWake[];
+	relations: (WorkRecordRelation & Copied)[];
+	sources: (WorkRecordSourceRef & Copied)[];
+};
+
+/** Which organization owns each Work Item and project a snapshot links to. */
+export type WorkRecordLinkOwners = {
+	workItems: Record<string, string>;
+	projects: Record<string, string>;
 };
 
 export type OrganizationWorkRecordRestoreResult = {
 	records: number;
 	comments: number;
 	wakes: number;
+	relations: number;
+	sources: number;
 	replayed: boolean;
 };
 
 /**
  * The pilot organization's copy of Work identity, routing, latest admission,
- * comment history and wake outbox rows. The shared store stays the record:
- * sync brings one Work Item's copy level with it and reports parity. Export
- * and restore move the copy between stores; a restore keeps original IDs,
- * never reopens a finished wake or brings back a removed comment, and a
- * repeated restore id changes nothing.
+ * comment history, wake outbox rows, relations and source references. The
+ * shared store stays the record: sync brings one Work Item's copy level with
+ * it and reports parity, including blocker readiness and source visibility.
+ * Export and restore move the copy between stores; a restore keeps original
+ * IDs, never reopens a finished wake or brings back a removed row, refuses a
+ * link to another organization, and a repeated restore id changes nothing.
  */
 export interface OrganizationWorkRecordRuntime {
 	organizationWorkRecordSync(input: {

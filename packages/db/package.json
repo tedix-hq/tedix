@@ -272,6 +272,7 @@
 		"./schema/work-agent-sessions": "./src/schema/work-agent-sessions.ts",
 		"./schema/agent-session-requests": "./src/schema/agent-session-requests.ts",
 		"./schema/work-items": "./src/schema/work-items.ts",
+		"./schema/work-item-sources": "./src/schema/work-item-sources.ts",
 		"./schema/work-factory": "./src/schema/work-factory.ts",
 		"./schema/workstations": "./src/schema/workstations.ts",
 		"./schema/workflow-runs": "./src/schema/workflow-runs.ts",

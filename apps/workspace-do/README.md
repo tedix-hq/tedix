@@ -458,13 +458,35 @@ original IDs, fills gaps, takes a newer identity version, and never reopens a
 wake or brings back a removed comment. A snapshot that would give an existing
 ID another identity is refused whole. A repeated restore id changes nothing.
 
+### Work relations and source references
+
+The copy also holds every relation that starts or ends at a copied Work Item
+and every source the organization attached to it. Each `blocks` relation
+records whether it holds its dependent, decided by the shared store's
+readiness rule when the copy was made. From the copy, parity answers which
+Work Items block this one and which sources a live read shows (all but
+tombstoned ones), and reports a mismatch when either answer differs from the
+shared store's. The blocker's own change brings the edge level, so a finished
+blocker releases its dependent in the copy too. Adding or removing a relation
+and attaching, missing or tombstoning a source count as committed Work
+changes for the Work Items they touch.
+
+A relation whose row or other end belongs to another organization, or a
+source whose project does, is never copied; parity lists it under `denied`.
+A restore asks the shared store who owns each Work Item and project its live
+relations and sources link to, and refuses the whole snapshot if any is
+outside the organization, whatever the snapshot claims. A removed relation
+or source stays removed, and an older copy never replaces a newer one.
+
 Retiring the shared rows is out of scope for the pilot. A retirement would
-cover only this organization's `work_item_comments` rows and Work identity
-columns. It needs three things first: clean parity for every copied Work
-Item, a restore drill from an export that ends in clean parity, and
-authorization from the Database owner. Relations, sources, epics, projects
-and configuration move in later slices. Admission, budgets, routing writes
-and the wake outbox stay in the shared store until their own slices move them.
+cover only this organization's `work_item_comments`, `work_item_relations`
+and Work-level `work_item_sources` rows and Work identity columns. It needs
+three things first: clean parity for every copied Work Item, a restore drill
+from an export that ends in clean parity, and authorization from the
+Database owner. Global Work routing and the project index stay shared.
+Cases, epics, projects and configuration follow the classification review.
+Admission, budgets, routing writes and the wake outbox stay in the shared
+store until their own slices move them.
 
 ## Work dispatch shadow
 

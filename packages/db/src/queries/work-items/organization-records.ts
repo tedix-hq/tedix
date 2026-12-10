@@ -1,19 +1,28 @@
 import { and, asc, desc, eq, gt, or, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
-import { byteOrderedText, coreStore } from "../../core-store/dialect";
+import { anyIds, byteOrderedText, coreStore } from "../../core-store/dialect";
 import type { DbQueryClient } from "../../query-client";
+import { projects } from "../../schema/projects";
 import { workAdmissions, workInteractions } from "../../schema/work-factory";
+import { workItemSources } from "../../schema/work-item-sources";
 import {
 	commitmentWakeOutbox,
 	workEvents,
 	workItemComments,
+	workItemRelations,
 	workItems,
 } from "../../schema/work-items";
 import type {
 	WorkRecordComment,
+	WorkRecordDenied,
+	WorkRecordLinkOwners,
+	WorkRecordRelation,
 	WorkRecordSource,
+	WorkRecordSourceRef,
 	WorkRecordWake,
 } from "../durable-sqlite/organization-work-record-rpc";
+import { dependencyBlocks } from "./dependency-readiness";
+import { listActiveWorkItemBlockers } from "./relations";
 
 /** Rows read per query; history has no length limit. */
 const PAGE = 200;
@@ -198,16 +207,181 @@ async function readWakes(db: DbQueryClient, p: Scope) {
 	return rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-/** One Work Item's identity, comments and wakes as the shared store has them now. */
+const byId = <T extends { id: string }>(a: T, b: T) =>
+	a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/**
+ * Relations that start or end at this Work Item, whatever organization the
+ * row names, so a link to another organization is reported, not hidden. A
+ * relation is copied only when the row and both endpoints belong to this
+ * organization, the same join every readiness query uses.
+ */
+async function readRelations(db: DbQueryClient, p: Scope) {
+	const relations = coreTable(db, workItemRelations);
+	const blocker = coreTable(db, workItems);
+	const columns = {
+		id: relations.id,
+		orgId: relations.orgId,
+		fromWorkItemId: relations.fromWorkItemId,
+		toWorkItemId: relations.toWorkItemId,
+		relationType: relations.relationType,
+		metadata: relations.metadata,
+		createdAt: relations.createdAt,
+		fromOrgId: blocker.orgId,
+		toOrgId: sql<
+			string | null
+		>`(SELECT dependent.org_id FROM ${blocker} dependent WHERE dependent.id = ${relations.toWorkItemId})`,
+		blocking:
+			sql<number>`CASE WHEN ${relations.relationType} = 'blocks' AND ${dependencyBlocks(
+				db,
+				{
+					orgId: relations.orgId,
+					fromId: relations.fromWorkItemId,
+					toId: relations.toWorkItemId,
+					metadata: relations.metadata,
+				},
+				blocker,
+			)} THEN 1 ELSE 0 END`.mapWith(Number),
+	};
+	const copied: WorkRecordRelation[] = [];
+	const denied: WorkRecordDenied[] = [];
+	for (const end of [relations.fromWorkItemId, relations.toWorkItemId]) {
+		let after = "";
+		for (;;) {
+			const page = await db
+				.select(columns)
+				.from(relations)
+				.leftJoin(blocker, eq(blocker.id, relations.fromWorkItemId))
+				.where(and(eq(end, p.workItemId), gt(relations.id, after)))
+				.orderBy(asc(relations.id))
+				.limit(PAGE);
+			for (const { orgId, fromOrgId, toOrgId, blocking, ...row } of page) {
+				if (orgId !== p.orgId || fromOrgId !== p.orgId || toOrgId !== p.orgId)
+					denied.push({ kind: "relation", id: row.id });
+				else
+					copied.push({
+						...row,
+						metadata: row.metadata ?? {},
+						blocking: blocking === 1,
+					});
+			}
+			if (page.length < PAGE) break;
+			after = page.at(-1)!.id;
+		}
+	}
+	return { relations: copied.sort(byId), denied };
+}
+
+/**
+ * Sources this organization attached to the Work Item. One whose project
+ * belongs to another organization is reported, not copied.
+ */
+async function readSources(db: DbQueryClient, p: Scope) {
+	const sources = coreTable(db, workItemSources);
+	const owners = coreTable(db, projects);
+	const copied: WorkRecordSourceRef[] = [];
+	const denied: WorkRecordDenied[] = [];
+	let after = "";
+	for (;;) {
+		const page = await db
+			.select({
+				id: sources.id,
+				projectId: sources.projectId,
+				provider: sources.provider,
+				externalId: sources.externalId,
+				kind: sources.kind,
+				externalUrl: sources.externalUrl,
+				title: sources.title,
+				contentHash: sources.contentHash,
+				state: sources.state,
+				lastCheckedAt: sources.lastCheckedAt,
+				lastChangedAt: sources.lastChangedAt,
+				missingSinceAt: sources.missingSinceAt,
+				tombstonedAt: sources.tombstonedAt,
+				attributedTo: sources.attributedTo,
+				metadata: sources.metadata,
+				createdAt: sources.createdAt,
+				updatedAt: sources.updatedAt,
+				projectOrgId: sql<
+					string | null
+				>`(SELECT owner.org_id FROM ${owners} owner WHERE owner.id = ${sources.projectId})`,
+			})
+			.from(sources)
+			.where(
+				and(
+					eq(sources.orgId, p.orgId),
+					eq(sources.workItemId, p.workItemId),
+					gt(sources.id, after),
+				),
+			)
+			.orderBy(asc(sources.id))
+			.limit(PAGE);
+		for (const { projectOrgId, ...row } of page) {
+			if (row.projectId !== null && projectOrgId !== p.orgId)
+				denied.push({ kind: "source", id: row.id });
+			else
+				copied.push({
+					...row,
+					workItemId: p.workItemId,
+					metadata: row.metadata ?? {},
+				});
+		}
+		if (page.length < PAGE) return { sources: copied, denied };
+		after = page.at(-1)!.id;
+	}
+}
+
+/**
+ * One Work Item's identity, comments, wakes, relations and sources as the
+ * shared store has them now, with its live blockers from the readiness query.
+ */
 export async function readWorkRecordSource(
 	db: DbQueryClient,
 	p: Scope,
 ): Promise<WorkRecordSource | null> {
 	const identity = await readIdentity(db, p);
 	if (!identity) return null;
-	const [comments, wakes] = await Promise.all([
+	const [comments, wakes, related, attached, blockers] = await Promise.all([
 		readComments(db, p),
 		readWakes(db, p),
+		readRelations(db, p),
+		readSources(db, p),
+		listActiveWorkItemBlockers(db, p.orgId, [p.workItemId]),
 	]);
-	return { identity, comments, wakes };
+	return {
+		identity,
+		comments,
+		wakes,
+		relations: related.relations,
+		sources: attached.sources,
+		blockedBy: blockers.map((row) => row.id).sort(),
+		denied: [...related.denied, ...attached.denied].sort(byId),
+	};
+}
+
+/** The owning organization of each Work Item and project a restore links to. */
+export async function readWorkRecordLinkOwners(
+	db: DbQueryClient,
+	ids: { workItemIds: string[]; projectIds: string[] },
+): Promise<WorkRecordLinkOwners> {
+	const items = coreTable(db, workItems);
+	const owners = coreTable(db, projects);
+	const [workRows, projectRows] = await Promise.all([
+		ids.workItemIds.length
+			? db
+					.select({ id: items.id, orgId: items.orgId })
+					.from(items)
+					.where(anyIds(db, items.id, ids.workItemIds))
+			: [],
+		ids.projectIds.length
+			? db
+					.select({ id: owners.id, orgId: owners.orgId })
+					.from(owners)
+					.where(anyIds(db, owners.id, ids.projectIds))
+			: [],
+	]);
+	return {
+		workItems: Object.fromEntries(workRows.map((row) => [row.id, row.orgId])),
+		projects: Object.fromEntries(projectRows.map((row) => [row.id, row.orgId])),
+	};
 }
