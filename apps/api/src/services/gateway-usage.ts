@@ -9,6 +9,23 @@ import { estimateModelsDevCost } from "./models-dev-catalog";
 import { buildTenantPaidCallRow } from "./tenant-paid-usage";
 
 /**
+ * Where models.dev prices a call to an organization's gateway: a Cloudflare
+ * AI Gateway's `anthropic/…` and `openai/…` models at those vendors' prices,
+ * any other model by the gateway's own origin (OpenRouter by its own ids).
+ */
+export function gatewayCallPricing(providerOrigin: string, model: string) {
+	const vendor = /^(anthropic|openai)\/(.+)$/.exec(model);
+	return vendor &&
+		new URL(providerOrigin).hostname === "gateway.ai.cloudflare.com"
+		? {
+				providerOrigin:
+					VENDOR_KEY_ORIGINS[vendor[1] as keyof typeof VENDOR_KEY_ORIGINS],
+				modelId: vendor[2]!,
+			}
+		: { providerOrigin, modelId: model };
+}
+
+/**
  * Record one call to an organization's own gateway (Settings > Providers >
  * Your gateway). Only an admitted gateway execution of that organization
  * records, and only once. The cost is the models.dev estimate of the model
@@ -32,19 +49,10 @@ export async function recordGatewayUsage(
 		!execution.deployment
 	)
 		return { recorded: false };
-	const vendor = /^(anthropic|openai)\/(.+)$/.exec(execution.deployment);
-	const priced =
-		vendor &&
-		new URL(execution.providerOrigin).hostname === "gateway.ai.cloudflare.com"
-			? {
-					providerOrigin:
-						VENDOR_KEY_ORIGINS[vendor[1] as keyof typeof VENDOR_KEY_ORIGINS],
-					modelId: vendor[2]!,
-				}
-			: {
-					providerOrigin: execution.providerOrigin,
-					modelId: execution.deployment,
-				};
+	const priced = gatewayCallPricing(
+		execution.providerOrigin,
+		execution.deployment,
+	);
 	const estimate = input.usage
 		? await estimateModelsDevCost(coreQueryDb(env), priced, input.usage).catch(
 				() => null,

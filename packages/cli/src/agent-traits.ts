@@ -161,18 +161,23 @@ export interface AgentTraits {
 	ownKeys?: OwnKeyHarness;
 }
 
-/** Temporary credentials of an organization's own key, issued for one Attempt. */
-export interface OwnKeyCredential {
-	vendor: "aws-bedrock";
-	region: string;
-	accessKeyId: string;
-	secretAccessKey: string;
-	sessionToken: string;
-}
+/**
+ * Temporary credentials of an organization's own key or gateway, issued for
+ * one Attempt. A gateway credential is a key for Tedix's relay to it.
+ */
+export type OwnKeyCredential =
+	| {
+			vendor: "aws-bedrock";
+			region: string;
+			accessKeyId: string;
+			secretAccessKey: string;
+			sessionToken: string;
+	  }
+	| { vendor: "gateway"; model: string; baseUrl: string; apiKey: string };
 
-/** An agent that can run a route on an organization's own key. */
+/** An agent that can run a route on an organization's own key or gateway. */
 export interface OwnKeyHarness {
-	/** The agent's own provider id for each key vendor it can use. */
+	/** The agent's own provider id for each key vendor it can use, and for "gateway". */
 	providers: Partial<Record<string, string>>;
 	/** Environment that makes the turn use only this credential; held in memory. */
 	env(credential: OwnKeyCredential): NodeJS.ProcessEnv;
@@ -181,11 +186,17 @@ export interface OwnKeyHarness {
 	 * before admission and so before the Attempt's credential exists. It holds
 	 * no usable credential; setup sends no model request.
 	 */
-	setupEnv(region: string): NodeJS.ProcessEnv;
+	setupEnv(
+		route:
+			| { vendor: "aws-bedrock"; region: string }
+			| { vendor: "gateway"; model: string },
+	): NodeJS.ProcessEnv;
 }
 
 /** Static credentials outrank any AWS profile in the user's OpenCode config. */
-function openCodeBedrockEnv(credential: OwnKeyCredential): NodeJS.ProcessEnv {
+function openCodeBedrockEnv(
+	credential: Extract<OwnKeyCredential, { vendor: "aws-bedrock" }>,
+): NodeJS.ProcessEnv {
 	return {
 		OPENCODE_CONFIG_CONTENT: JSON.stringify({
 			providers: {
@@ -199,6 +210,27 @@ function openCodeBedrockEnv(credential: OwnKeyCredential): NodeJS.ProcessEnv {
 							region: credential.region,
 						},
 					},
+				},
+			},
+		}),
+	};
+}
+
+/** OpenCode's provider id for the Attempt's gateway, behind Tedix's relay. */
+const OPENCODE_GATEWAY_PROVIDER = "tedix-gateway";
+
+/** An OpenCode provider that reaches one gateway model through Tedix's relay. */
+function openCodeGatewayEnv(
+	credential: Extract<OwnKeyCredential, { vendor: "gateway" }>,
+): NodeJS.ProcessEnv {
+	return {
+		OPENCODE_CONFIG_CONTENT: JSON.stringify({
+			providers: {
+				[OPENCODE_GATEWAY_PROVIDER]: {
+					name: "Tedix gateway",
+					package: "@opencode/ai/providers/openai-compatible",
+					settings: { baseURL: credential.baseUrl, apiKey: credential.apiKey },
+					models: { [credential.model]: { modelID: credential.model } },
 				},
 			},
 		}),
@@ -363,18 +395,32 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		requiresConfiguredModelMenu: true,
 		retriesImmutableSessionConflict: true,
 		ownKeys: {
-			providers: { "aws-bedrock": "amazon-bedrock" },
-			env: openCodeBedrockEnv,
+			providers: {
+				"aws-bedrock": "amazon-bedrock",
+				gateway: OPENCODE_GATEWAY_PROVIDER,
+			},
+			env: (credential) =>
+				credential.vendor === "gateway"
+					? openCodeGatewayEnv(credential)
+					: openCodeBedrockEnv(credential),
 			// OpenCode lists Bedrock models only when it sees an AWS credential, so
-			// on a Mac with no AWS profile setup could not select the key's model.
-			setupEnv: (region) =>
-				openCodeBedrockEnv({
-					vendor: "aws-bedrock",
-					region,
-					accessKeyId: "tedix-session-setup",
-					secretAccessKey: "tedix-session-setup",
-					sessionToken: "tedix-session-setup",
-				}),
+			// on a Mac with no AWS profile setup could not select the key's model;
+			// a gateway model exists only in config the turn carries.
+			setupEnv: (route) =>
+				route.vendor === "gateway"
+					? openCodeGatewayEnv({
+							vendor: "gateway",
+							model: route.model,
+							baseUrl: "https://gateway-relay.invalid/v1",
+							apiKey: "tedix-session-setup",
+						})
+					: openCodeBedrockEnv({
+							vendor: "aws-bedrock",
+							region: route.region,
+							accessKeyId: "tedix-session-setup",
+							secretAccessKey: "tedix-session-setup",
+							sessionToken: "tedix-session-setup",
+						}),
 		},
 	},
 	tedi: {

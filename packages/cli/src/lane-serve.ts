@@ -54,6 +54,7 @@ import {
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import {
 	effectiveProviders,
+	gatewayCodingRoute,
 	ownKeyCodingRoute,
 } from "@tedix/api-contract/utils/runner-providers";
 import { withoutNegatedClauses } from "@tedix/api-contract/utils/work-instructions";
@@ -1554,15 +1555,22 @@ class RestartResumeFallback extends Error {
 class ModelPinMismatchError extends Error {}
 
 /** The own-key credential the API issued for an Attempt, checked before use. */
-function ownKeyCredential(value: unknown): OwnKeyCredential {
+function ownKeyCredential(value: unknown, vendor: string): OwnKeyCredential {
 	const field = (name: string) => {
 		const text = isRecord(value) ? value[name] : undefined;
 		if (typeof text !== "string" || !text)
 			throw new Error(`The own-key credential has no ${name}`);
 		return text;
 	};
-	if (field("vendor") !== "aws-bedrock")
-		throw new Error("The own-key credential is not for Amazon Bedrock");
+	if (field("vendor") !== vendor)
+		throw new Error(`The own-key credential is not for ${vendor}`);
+	if (vendor === "gateway")
+		return {
+			vendor: "gateway",
+			model: field("model"),
+			baseUrl: field("baseUrl"),
+			apiKey: field("apiKey"),
+		};
 	return {
 		vendor: "aws-bedrock",
 		region: field("region"),
@@ -10235,12 +10243,16 @@ export class LaneDispatcher {
 			const executorTraits = agentTraits(executor);
 			const definition = configuredExecutor(policy, executor);
 			// A route on the organization's own key ("key/aws-bedrock/<model>")
-			// runs the agent on its own provider for that vendor, with temporary
-			// credentials issued for the admitted Attempt.
-			const keyRoute = ownKeyCodingRoute(
-				effectiveProviders(this.organizationPolicy?.policy),
-				selection.model,
-			);
+			// or gateway ("gateway/<name>/<model>") runs the agent on its own
+			// provider for that vendor, or on one that reaches Tedix's relay to the
+			// gateway, with temporary credentials issued for the admitted Attempt.
+			const ownProviders = effectiveProviders(this.organizationPolicy?.policy);
+			const gatewayRoute = gatewayCodingRoute(ownProviders, selection.model);
+			const keyRoute =
+				ownKeyCodingRoute(ownProviders, selection.model) ??
+				(gatewayRoute && !("problem" in gatewayRoute)
+					? { ...gatewayRoute, vendor: "gateway" as const }
+					: gatewayRoute);
 			if (keyRoute && "problem" in keyRoute)
 				throw new Error(`${selection.model}: ${keyRoute.problem}`);
 			const keyHarnessProvider =
@@ -10915,7 +10927,12 @@ export class LaneDispatcher {
 									: {}),
 								TEDIX_LANE_LABEL: item.title,
 								TEDIX_LANE_LOG: "1",
-								...(ownKey && executorTraits.ownKeys!.setupEnv(ownKey.region)),
+								...(ownKey &&
+									executorTraits.ownKeys!.setupEnv(
+										ownKey.vendor === "gateway"
+											? { vendor: "gateway", model: ownKey.model }
+											: { vendor: "aws-bedrock", region: ownKey.region },
+									)),
 							},
 							selection,
 							this.deps.prepareRetryWait,
@@ -12032,6 +12049,7 @@ If waiting on an existing canonical user request, use "waiting_on_user" and incl
 								receipt.session,
 								receipt.executorKey,
 							),
+							ownKey.vendor,
 						),
 					)
 				: undefined;

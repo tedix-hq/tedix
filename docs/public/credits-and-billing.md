@@ -174,7 +174,22 @@ it ends, its tokens are recorded in the billing ledger against the key's AWS
 account at the published Bedrock price (else the models.dev price), with no
 Tedix credits, and they count toward the key's monthly spend limit. A key
 that is off, does not list the model, or has reached its limit does not get
-credentials. Other own keys and own gateways cannot run coding Work yet.
+credentials. Other own keys cannot run coding Work yet.
+
+## Run coding Work on your own gateway
+
+OpenCode on a runner machine can also do coding Work on one of your
+organization's own gateways (Settings > Providers > Your gateway). Use a route
+or a Work model pin that names the gateway and one of the models it lists, for
+example executor `opencode` with model `gateway/acme/openai/gpt-6-mini`. When
+the run is admitted, Tedix gives the runner a key for that run only. OpenCode
+sends its model calls to Tedix, which passes them to your gateway with your
+gateway's key; that key never leaves Tedix. The run's key lasts up to four
+hours and works only for that model while the run is live, the gateway is on
+and lists the model, and the gateway is under its monthly spend limit. The run
+shows the gateway, for example `gateway/acme`, as its provider. Each answered
+call is recorded in the billing ledger at the models.dev price of the model,
+with no Tedix credits, and counts toward the gateway's monthly spend limit.
 
 ## Pay-as-you-go with a monthly cap
 

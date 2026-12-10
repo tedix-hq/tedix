@@ -1,4 +1,5 @@
 import {
+	gatewayCodingRoute,
 	ownKeyCodingRoute,
 	parseAwsKeySecret,
 } from "@tedix/api-contract/utils/runner-providers";
@@ -32,9 +33,9 @@ const runnerOs = authOs.use(
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
 /**
- * Temporary credentials for the own key an admitted Attempt was routed to.
- * The Attempt must still be live and held by the caller, and its recorded
- * route must name that key. The key's monthly spend limit applies.
+ * Temporary credentials for the own key or gateway an admitted Attempt was
+ * routed to. The Attempt must still be live and held by the caller, and its
+ * recorded route must name that key or gateway. Its monthly spend limit applies.
  */
 export const issueAttemptProviderCredentialProcedure =
 	runnerOs.issueAttemptProviderCredential.handler(
@@ -68,6 +69,43 @@ export const issueAttemptProviderCredentialProcedure =
 				context.db,
 				workItem.orgId,
 			);
+			if (input.provider.startsWith("gateway/")) {
+				const gateway = gatewayCodingRoute(
+					providers,
+					`${input.provider}/${routing.model}`,
+				);
+				if (!gateway || "problem" in gateway)
+					throw createError(
+						ErrorCodes.CONFLICT,
+						gateway?.problem ?? `${input.provider} cannot run this Attempt`,
+					);
+				const { gatewaySpendLimitProblem, mintAttemptGatewayKey } =
+					await import("../../../services/attempt-gateway-relay");
+				const limited = await gatewaySpendLimitProblem(
+					context.db,
+					workItem.orgId,
+					gateway,
+				);
+				if (limited) throw createError(ErrorCodes.CONFLICT, limited);
+				const minted = await mintAttemptGatewayKey(context.env, {
+					orgId: workItem.orgId,
+					workItemId: workItem.id,
+					attemptId: attempt.id,
+					provider: gateway.providerId,
+					model: gateway.model,
+				}).catch((error: unknown) => {
+					throw createError(
+						ErrorCodes.SERVICE_UNAVAILABLE,
+						String(error instanceof Error ? error.message : error),
+					);
+				});
+				return {
+					provider: gateway.providerId,
+					vendor: "gateway" as const,
+					model: gateway.model,
+					...minted,
+				};
+			}
 			const route = ownKeyCodingRoute(
 				providers,
 				`${input.provider}/${routing.model}`,

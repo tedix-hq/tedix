@@ -176,4 +176,14 @@ export function registerCorsAndLimits(app: Hono<{ Bindings: CloudflareEnv }>) {
 			limit: 100,
 		}),
 	);
+
+	// The gateway relay checks a signed key and reads D1 on every call.
+	app.use(
+		"/work-attempts/gateway/*",
+		rateLimit((env) => env.API_RATE_LIMITER, byIp, {
+			errorMessage:
+				"Gateway relay rate limit exceeded. Please try again later.",
+			limit: 1000,
+		}),
+	);
 }

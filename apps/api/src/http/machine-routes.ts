@@ -11,4 +11,17 @@ export function registerMachineRoutes(app: Hono<{ Bindings: CloudflareEnv }>) {
 			await import("../services/machine-connection-route");
 		return handleMachineConnect(c.req.raw, c.env);
 	});
+
+	/**
+	 * A runner Attempt routed to one of the organization's gateways calls its
+	 * model here, as OpenAI Chat Completions.
+	 */
+	// authz: public the handler accepts only a signed Attempt gateway key and checks the live Attempt on every call
+	app.all("/work-attempts/gateway/v1/*", async (c) => {
+		const { handleAttemptGatewayRequest } =
+			await import("../services/attempt-gateway-relay");
+		return handleAttemptGatewayRequest(c.req.raw, c.env, (work) =>
+			c.executionCtx.waitUntil(work),
+		);
+	});
 }

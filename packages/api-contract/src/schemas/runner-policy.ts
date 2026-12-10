@@ -1336,31 +1336,48 @@ export const setRunnerPolicyInputSchema = z.strictObject({
 	reason: z.string().trim().min(1).max(300).optional(),
 });
 
-/** A runner asks for the credential of the own key its admitted Attempt was routed to. */
+/** A runner asks for the credential of the own key or gateway its admitted Attempt was routed to. */
 export const issueAttemptProviderCredentialInputSchema = z.strictObject({
 	id: z.uuid(),
 	attemptId: z.uuid(),
 	provider: z
 		.string()
-		.regex(/^key\/[a-z0-9-]+$/)
+		.regex(/^(?:key|gateway)\/[a-z0-9-]+$/)
 		.describe(
-			"The own-key provider the Attempt's route names, e.g. key/aws-bedrock",
+			"The own-key or gateway provider the Attempt's route names, e.g. key/aws-bedrock or gateway/acme",
 		),
 });
 /**
- * Temporary AWS session credentials made from the organization's Bedrock key
- * for one Attempt. They expire on their own; the key itself never leaves Tedix.
+ * A credential for one Attempt that expires on its own; the organization's key
+ * itself never leaves Tedix. A Bedrock key gives temporary AWS session
+ * credentials made from it. A gateway gives an Attempt-scoped key for Tedix's
+ * relay to that gateway (OpenAI Chat Completions at `baseUrl`), which works
+ * only for the Attempt's model while the Attempt is live and the gateway is
+ * under its monthly spend limit.
  */
-export const issueAttemptProviderCredentialResultSchema = z.strictObject({
-	provider: z.string(),
-	vendor: z.literal("aws-bedrock"),
-	region: z.string(),
-	accountId: z.string(),
-	accessKeyId: z.string(),
-	secretAccessKey: z.string(),
-	sessionToken: z.string(),
-	expiresAt: z.iso.datetime(),
-});
+export const issueAttemptProviderCredentialResultSchema = z.discriminatedUnion(
+	"vendor",
+	[
+		z.strictObject({
+			provider: z.string(),
+			vendor: z.literal("aws-bedrock"),
+			region: z.string(),
+			accountId: z.string(),
+			accessKeyId: z.string(),
+			secretAccessKey: z.string(),
+			sessionToken: z.string(),
+			expiresAt: z.iso.datetime(),
+		}),
+		z.strictObject({
+			provider: z.string(),
+			vendor: z.literal("gateway"),
+			model: z.string(),
+			baseUrl: z.url(),
+			apiKey: z.string(),
+			expiresAt: z.iso.datetime(),
+		}),
+	],
+);
 
 /** The Settings page where an organization manages its coding providers and models. */
 export const CODING_MODELS_ENTRY = "tedix:app/coding-models";

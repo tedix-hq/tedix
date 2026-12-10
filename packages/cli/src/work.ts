@@ -390,8 +390,8 @@ Factory controls (--input accepts inline JSON or @path):
     epic-create kind: delivery (a feature or other result due by a date) · investigation · incident
     · customer · opportunity · legal · operations · other
   dispatcher-health-list · dispatcher-health-record · runner-rules · runner-rules-skill
-  provider-credential <id> --input '{"attemptId":…,"provider":"key/aws-bedrock"}'
-    (the runner holding the Attempt: temporary credentials of the own key its route names)
+  provider-credential <id> --input '{"attemptId":…,"provider":"key/aws-bedrock"|"gateway/<name>"}'
+    (the runner holding the Attempt: temporary credentials of the own key or gateway its route names)
   runner-policy-get · runner-policy-history · runner-policy-set
   approval-list · approval-audit-list · approval-propose · approval-decide (admission authority)
   interaction-list · interaction-outbox-list · interaction-audit-list · interaction-get

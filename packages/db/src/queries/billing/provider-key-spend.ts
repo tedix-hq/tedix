@@ -4,7 +4,7 @@ import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
 import { tediCallCosts as schemaTediCallCosts } from "../../schema/tedis";
 
-/** Ledger rows of runner Attempts that ran on an organization's own key. */
+/** Ledger rows of runner Attempts that ran on an organization's own key or gateway. */
 export const OWN_KEY_ATTEMPT_GATEWAY_ID = "provider-key-attempt";
 
 type ProviderKeySpendParams = {
@@ -78,10 +78,11 @@ export async function sumProviderKeySpend(
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
 		.where(keyCallsWhere(cost, execution, params, params.since));
-	// Runner Attempts on the key called the vendor directly: their rows carry
-	// no execution, only the key's account.
+	// Runner Attempts on the key called the vendor directly, and those on a
+	// gateway called it through Tedix's relay: their rows carry no execution,
+	// only the key's account or the gateway's model.
 	const [attempts] =
-		params.providerResource !== null && !params.gatewayProviderId
+		params.providerResource !== null || params.gatewayProviderId
 			? await db
 					.select({
 						costUsd: sql<number | string | null>`SUM(${cost.estimatedCostUsd})`,
@@ -94,7 +95,9 @@ export async function sumProviderKeySpend(
 							gte(cost.snapshotAt, params.since),
 							eq(cost.gatewayId, OWN_KEY_ATTEMPT_GATEWAY_ID),
 							eq(cost.provider, params.provider),
-							eq(cost.providerResource, params.providerResource),
+							params.gatewayProviderId
+								? like(cost.model, `${params.gatewayProviderId}/%`)
+								: eq(cost.providerResource, params.providerResource!),
 						),
 					)
 			: [];

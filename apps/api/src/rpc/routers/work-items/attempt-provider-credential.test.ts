@@ -5,6 +5,7 @@ import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import type { BaseContext } from "../../orpc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { issueAttemptProviderCredentialProcedure } from "./attempt-provider-credential";
+import { handleAttemptGatewayRequest } from "../../../services/attempt-gateway-relay";
 
 const mocks = vi.hoisted(() => ({
 	providers: vi.fn(),
@@ -123,5 +124,104 @@ describe("own-key credentials for an Attempt", () => {
 		);
 		expect(mocks.secret).not.toHaveBeenCalled();
 		expect(mocks.session).not.toHaveBeenCalled();
+	});
+
+	it("relays a gateway Attempt's calls with the organization's key only while the Attempt is live", async () => {
+		const as = fixture({
+			modelProvider: "gateway/acme",
+			model: "openai/gpt-6-mini",
+		});
+		mocks.providers.mockResolvedValue({
+			"gateway/acme": {
+				name: "Acme gateway",
+				kind: "gateway",
+				enabled: true,
+				billing: "Your own gateway",
+				monthlySpendLimitUsd: 50,
+				gateway: {
+					type: "openai-compatible",
+					baseUrl: "https://llm.example.com/v1",
+					keySecretRef: "ACME_GATEWAY_KEY",
+				},
+				efforts: [],
+				models: { "openai/gpt-6-mini": {} },
+			},
+		});
+		const context = as("runner");
+		const env = {
+			SECRETS_MASTER_KEY: "master",
+			PLATFORM_SERVICE_TOKEN: "platform-token",
+			API_URL: "https://api.example.com",
+		};
+		Object.assign(context, { env });
+		const credential = await Promise.resolve().then(() =>
+			issueAttemptProviderCredentialProcedure["~orpc"].handler!({
+				context,
+				input: { id: work, attemptId: attempt, provider: "gateway/acme" },
+				path: [],
+				procedure: issueAttemptProviderCredentialProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			} as never),
+		);
+		expect(credential).toMatchObject({
+			vendor: "gateway",
+			model: "openai/gpt-6-mini",
+			baseUrl: "https://api.example.com/work-attempts/gateway/v1",
+		});
+		const upstream = vi.fn(async (_url: string, _init: RequestInit) =>
+			Response.json({
+				choices: [{ message: { role: "assistant", content: "done" } }],
+				usage: { prompt_tokens: 1200, completion_tokens: 300 },
+			}),
+		);
+		vi.stubGlobal("fetch", upstream);
+		const relay = (model = "openai/gpt-6-mini", now = Date.now()) =>
+			handleAttemptGatewayRequest(
+				new Request(`${credential.baseUrl}/chat/completions`, {
+					method: "POST",
+					headers: { authorization: `Bearer ${credential.apiKey}` },
+					body: JSON.stringify({ model, messages: [] }),
+				}),
+				env,
+				(work) => pending.push(work),
+				now,
+				context.db,
+			);
+		const pending: Promise<unknown>[] = [];
+		const answered = await relay();
+		expect(answered.status).toBe(200);
+		await answered.text();
+		await Promise.all(pending);
+		expect(upstream.mock.calls[0]![0]).toBe(
+			"https://llm.example.com/v1/chat/completions",
+		);
+		expect(
+			new Headers(upstream.mock.calls[0]![1].headers).get("authorization"),
+		).toBe("Bearer FICTIONALKEYID0001:example-secret-access-key-value");
+		const sqlite = databases.at(-1)!;
+		expect(
+			sqlite
+				.prepare(
+					"SELECT org_id, work_item_id, model, provider, gateway_id, input_tokens, output_tokens, provider_execution_id FROM tedi_call_costs",
+				)
+				.all(),
+		).toEqual([
+			{
+				org_id: org,
+				work_item_id: work,
+				model: "gateway/acme/openai/gpt-6-mini",
+				provider: "tenant",
+				gateway_id: "provider-key-attempt",
+				input_tokens: 1200,
+				output_tokens: 300,
+				provider_execution_id: null,
+			},
+		]);
+		expect((await relay("openai/gpt-6")).status).toBe(400);
+		// The key outlives the Attempt's lease; the relay still refuses it.
+		expect((await relay(undefined, Date.now() + 600_000)).status).toBe(403);
+		expect(upstream).toHaveBeenCalledTimes(1);
+		vi.unstubAllGlobals();
 	});
 });

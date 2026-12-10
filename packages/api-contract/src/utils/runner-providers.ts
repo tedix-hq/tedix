@@ -93,8 +93,9 @@ export function routeProvider(
 	route: { tool: string; model: string | null },
 ): { id: string; provider: RunnerProvider; slug: string | null } | null {
 	if (!isT3Executor(route.tool)) {
-		// A coding route on an own key names the key: key/aws-bedrock/<model>.
-		const key = /^(key\/[a-z0-9-]+)\/(.+)$/.exec(route.model ?? "");
+		// A coding route on an own key or gateway names it:
+		// key/aws-bedrock/<model>, gateway/<name>/<model>.
+		const key = /^((?:key|gateway)\/[a-z0-9-]+)\/(.+)$/.exec(route.model ?? "");
 		const keyProvider = key && providers[key[1]!];
 		if (key && keyProvider)
 			return { id: key[1]!, provider: keyProvider, slug: key[2]! };
@@ -490,6 +491,50 @@ export function ownKeyCodingRoute(
 		model: slug,
 		region: key.region,
 		accountId: key.accountId,
+	};
+}
+
+/**
+ * The organization's own gateway a coding route runs on, from a route model
+ * written as `<provider id>/<model>`: `gateway/acme/openai/gpt-6-mini`. The
+ * gateway must be enabled and list the model, not hidden. Null for any other
+ * route model; `problem` when it names a gateway that cannot run it.
+ */
+export function gatewayCodingRoute(
+	providers: RunnerProviders,
+	model: string | null | undefined,
+):
+	| {
+			providerId: string;
+			provider: RunnerProvider;
+			model: string;
+			baseUrl: string;
+			secretRef: string;
+	  }
+	| { problem: string }
+	| null {
+	const match = /^(gateway\/[^/]+)\/(.+)$/.exec(model ?? "");
+	if (!match) return null;
+	const providerId = match[1]!;
+	const slug = match[2]!;
+	const provider = providers[providerId];
+	if (
+		!provider ||
+		provider.kind !== "gateway" ||
+		!provider.gateway ||
+		!GATEWAY_PROVIDER_ID.test(providerId)
+	)
+		return {
+			problem: `${providerId} is not one of the organization's gateways`,
+		};
+	if (!provider.enabled) return { problem: `${provider.name} is turned off` };
+	if (!Object.hasOwn(provider.models, slug) || provider.models[slug]?.hidden)
+		return { problem: `${provider.name} does not list ${slug}` };
+	return {
+		providerId,
+		provider,
+		model: slug,
+		...gatewayEndpoint(provider.gateway),
 	};
 }
 
