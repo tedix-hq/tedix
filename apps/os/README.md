@@ -279,11 +279,6 @@ and unresolved comments. The addressed person owns feedback and personal
 rules; only the producing agent can submit its rewrite with the matching
 response id. No tool approval implies an external send.
 
-The fixture browser check is `bun browser-tests/card-revisions.spec.ts` with
-`CARD_REVISIONS_TEST_ORIGIN` pointing to the fixture server. It exercises the
-selection batch, partial keep, comparison, restore, personal rule controls,
-secret-card boundary and pending approval hold at 1280/390 in light/dark.
-
 ## Web Push
 
 When the API installation supplies all three optional `VAPID_PUBLIC_KEY`,

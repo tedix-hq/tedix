@@ -14,7 +14,7 @@ import { shardSpecs } from "./spec-shards";
  * A leading `--warm=/path,/other` limits warmup to the suite's fixture pages.
  * Repeat `--warm=i/n:/path,/other` to configure lists for individual shards.
  *
- *   bun browser-tests/run-specs.ts browser-tests/deck.spec.ts ...
+ *   bun browser-tests/run-specs.ts browser-tests/app-runtime-escape.spec.ts ...
  */
 const args = process.argv.slice(2);
 const shardFlag = args.indexOf("--shard");
@@ -46,21 +46,12 @@ console.log(
 // Discover them before any spec pages connect.
 const warmed = performance.now();
 const fixtureEntries = warmEntries ?? [
-	// These split SPA routes have no HTML entry. Warm them before the
-	// best-effort budget is spent on standalone fixtures.
-	"/account/settings",
-	"/team/00000010-0000-4000-8000-000000000001",
-	"/admin/organization",
+	// The Sheet editor is a split SPA route with no HTML entry.
+	"/workspace/00000030-0000-4000-8000-000000000001?workpiece=output%3A00000040-0000-4000-8000-000000000001",
 	...readdirSync(new URL(".", import.meta.url))
 		.filter((name) => name.endsWith(".html"))
 		.sort()
 		.map((name) => `/browser-tests/${name}`),
-];
-// Measure click-to-paint without other specs competing for browser CPU.
-const timingSpec = "browser-tests/workspace-editor-tabs.spec.ts";
-const batches = [
-	specs.filter((spec) => spec !== timingSpec),
-	specs.filter((spec) => spec === timingSpec),
 ];
 const results: Awaited<ReturnType<typeof runSharedFixtureSpecs>> = [];
 try {
@@ -70,10 +61,9 @@ try {
 	console.log(
 		`[run-specs] warmed ${fixtureEntries.length} fixture entries in ${seconds(warmed)}`,
 	);
-	for (const batch of batches) {
-		if (!batch.length) continue;
-		const batchResults = await runSharedFixtureSpecs(
-			batch,
+	results.push(
+		...(await runSharedFixtureSpecs(
+			specs,
 			server,
 			(spec) =>
 				Bun.spawn([process.execPath, spec], {
@@ -83,9 +73,8 @@ try {
 				}),
 			console.log,
 			console.error,
-		);
-		results.push(...batchResults);
-	}
+		)),
+	);
 } finally {
 	await server.stop();
 }
