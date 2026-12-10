@@ -2,6 +2,20 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
+
+const api = vi.hoisted(() => ({
+	cardHistory: vi.fn(),
+	regenerateCard: vi.fn(),
+}));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		workInteractions: api,
+		attention: {},
+		workItems: {},
+		learningFeedback: {},
+		workAgentSessions: { attention: vi.fn() },
+	},
+}));
 import { CardRevisionPanel } from "./card-revision-panel";
 
 (
@@ -85,5 +99,75 @@ it("focuses committed feedback and preserves its return target across selection 
 		client.clear();
 		host.remove();
 		vi.unstubAllGlobals();
+	}
+});
+
+it("lists a card's versions and regenerates its text, showing the new copy", async () => {
+	const requestId = "10000000-0000-4000-8000-000000000001";
+	const revision = (n: number, body: string) => ({
+		id: `20000000-0000-4000-8000-00000000000${n}`,
+		requestId,
+		revision: n,
+		body,
+		proposal: null,
+		cause: n === 1 ? "initial" : "agent_rewrite",
+		instruction: null,
+		anchors: null,
+		keptHunks: null,
+		summary: null,
+	});
+	api.cardHistory.mockResolvedValue({
+		revisions: [revision(1, "First draft"), revision(2, "Second draft")],
+		styleRules: [],
+		nextBeforeRevision: null,
+		pending: null,
+		stalled: null,
+	});
+	api.regenerateCard.mockResolvedValue({
+		id: requestId,
+		version: 4,
+		metadata: {
+			cardPresentation: {
+				version: 2,
+				title: "Should we ship the fix today?",
+				body: "The fix passed review.",
+				recommendation: "Ship it because the review passed.",
+			},
+		},
+	});
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const flush = () => act(async () => new Promise((r) => setTimeout(r, 20)));
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<CardRevisionPanel target={{ requestId, version: 3 }} />
+				</QueryClientProvider>,
+			),
+		);
+		await flush();
+		expect(host.textContent).toContain("Version 2");
+		expect(host.textContent).toContain("Restore version 1");
+		const regenerate = [...host.querySelectorAll("button")].find(
+			(button) => button.textContent === "Regenerate",
+		)!;
+		await act(async () => regenerate.click());
+		await flush();
+		expect(api.regenerateCard).toHaveBeenCalledExactlyOnceWith({
+			requestId,
+			expectedRequestVersion: 3,
+		});
+		expect(host.querySelector('[role="status"]')?.textContent).toContain(
+			"Should we ship the fix today?",
+		);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+		host.remove();
 	}
 });

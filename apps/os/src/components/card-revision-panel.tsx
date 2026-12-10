@@ -31,6 +31,7 @@ import {
 	PopoverTitle,
 } from "@/components/kumo/popover";
 import type { CardFeedbackAnchor } from "@tedix/api-contract/schemas/card-revisions";
+import { DecisionCardPresentationSchema } from "@tedix/api-contract/schemas/decision-card-presentation";
 import { osApi } from "@/lib/api";
 import { osQuery, workAttentionQueryOptions } from "@/lib/os-query-options";
 import { workRefreshOptions } from "@/lib/work-refresh";
@@ -312,6 +313,19 @@ export function CardRevisionPanel({
 			}),
 		onSuccess: refresh,
 	});
+	const regenerate = useMutation({
+		mutationFn: () =>
+			osApi.workInteractions.regenerateCard({
+				requestId: target.requestId,
+				expectedRequestVersion: target.version,
+			}),
+		onSuccess: refresh,
+	});
+	const regenerated = regenerate.data
+		? DecisionCardPresentationSchema.safeParse(
+				regenerate.data.metadata?.cardPresentation,
+			).data
+		: undefined;
 	const restore = useMutation({
 		mutationFn: (revision: number) =>
 			osApi.workInteractions.reviseCard({
@@ -449,6 +463,15 @@ export function CardRevisionPanel({
 				>
 					Ask for changes
 				</Button>
+				<Button
+					variant="outline"
+					disabled={
+						disabled || changes.isPending || revising || regenerate.isPending
+					}
+					onClick={() => regenerate.mutate()}
+				>
+					{regenerate.isPending ? "Regenerating…" : "Regenerate"}
+				</Button>
 				{current && (
 					<span className="text-kumo-subtle">Version {current.revision}</span>
 				)}
@@ -464,6 +487,12 @@ export function CardRevisionPanel({
 					</p>
 				)}
 			</div>
+			{regenerated && (
+				<p role="status">
+					Card text regenerated. {regenerated.title}{" "}
+					{regenerated.recommendation}
+				</p>
+			)}
 			{open && (
 				<div className="grid gap-2">
 					<ol className="grid gap-2" aria-label="Comments to send">
@@ -887,6 +916,7 @@ export function CardRevisionPanel({
 				</DecisionContextSection>
 			)}
 			{(changes.error ||
+				regenerate.error ||
 				restore.error ||
 				keep.error ||
 				remember.error ||
@@ -896,6 +926,7 @@ export function CardRevisionPanel({
 					{
 						(
 							changes.error ||
+							regenerate.error ||
 							restore.error ||
 							keep.error ||
 							remember.error ||
