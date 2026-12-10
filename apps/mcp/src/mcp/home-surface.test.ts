@@ -340,12 +340,14 @@ describe("home surface tools", () => {
 
 	it("lets a tedi start a fresh local session through update_work_item", () => {
 		const properties = byId.get("home__update_work_item")?.inputSchema
-			.properties as Record<string, { enum?: string[] }> | undefined;
+			.properties as Record<string, { anyOf?: unknown[] }> | undefined;
 		expect(properties?.executor).toBeUndefined();
-		expect(properties?.executorReference).toMatchObject({
-			type: "object",
-			required: ["type", "id"],
-		});
+		// A typed reference starts a session; null (owner/admin only, enforced
+		// by the API) clears the pin. Free-form executor strings stay rejected.
+		expect(properties?.executorReference?.anyOf).toEqual([
+			expect.objectContaining({ type: "object", required: ["type", "id"] }),
+			{ type: "null" },
+		]);
 		expect(properties?.laneDispatch).toBeDefined();
 		expect(properties?.description).toBeDefined();
 	});
