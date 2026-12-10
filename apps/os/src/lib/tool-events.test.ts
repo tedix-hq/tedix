@@ -112,10 +112,10 @@ describe("mergeToolEvents", () => {
 });
 
 describe("toolWindowTruncated", () => {
-	it("is true when EITHER kind came back full", () => {
-		expect(toolWindowTruncated(TOOL_EVENTS_LIMIT, 0)).toBe(true);
-		expect(toolWindowTruncated(0, TOOL_EVENTS_LIMIT)).toBe(true);
-		expect(toolWindowTruncated(5, 3)).toBe(false);
+	it("is true while EITHER kind still has an older page", () => {
+		expect(toolWindowTruncated("cursor", null)).toBe(true);
+		expect(toolWindowTruncated(null, "cursor")).toBe(true);
+		expect(toolWindowTruncated(null, undefined)).toBe(false);
 	});
 });
 

@@ -66,6 +66,7 @@ export function mapRuntimeToolEvent(event: TediRuntimeEvent): TediToolEvent {
 
 /**
  * Merge the two per-kind reads into the most-recent `limit` tool events.
+ * `limit` is optional: with paged reads every loaded event is kept.
  *
  * `listEvents` filters by a SINGLE kind, so the completed and failed windows
  * are fetched separately and unioned. That is exact for "the most recent N
@@ -78,28 +79,27 @@ export function mapRuntimeToolEvent(event: TediRuntimeEvent): TediToolEvent {
 export function mergeToolEvents(
 	completed: readonly TediRuntimeEvent[],
 	failed: readonly TediRuntimeEvent[],
-	limit: number = TOOL_EVENTS_LIMIT,
+	limit?: number,
 ): TediToolEvent[] {
-	return [...completed, ...failed]
+	const merged = [...completed, ...failed]
 		.map(mapRuntimeToolEvent)
 		.sort(
 			(a, b) =>
 				b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id),
-		)
-		.slice(0, limit);
+		);
+	return limit === undefined ? merged : merged.slice(0, limit);
 }
 
 /**
- * True when either per-kind read came back full, meaning older tool events
- * exist outside the merged window. Every count derived from that window is
- * then a floor, and the surface must say so.
+ * True while either kind still has an older page (`nextBefore` not null).
+ * Every count derived from the loaded window is then a floor, and the
+ * surface must say so.
  */
 export function toolWindowTruncated(
-	completedCount: number,
-	failedCount: number,
-	limit: number = TOOL_EVENTS_LIMIT,
+	completedNextBefore: string | null | undefined,
+	failedNextBefore: string | null | undefined,
 ): boolean {
-	return completedCount >= limit || failedCount >= limit;
+	return Boolean(completedNextBefore) || Boolean(failedNextBefore);
 }
 
 export type ToolOutcomeFilter = "all" | "success" | "failure";

@@ -301,21 +301,59 @@ describe("ToolTelemetry", () => {
 		expect(container.textContent).toContain("list_accounts");
 	});
 
-	it("says the counts are a floor when a per-kind read came back full", async () => {
-		runtimeApi.listEvents.mockImplementation(async () => ({
-			events: Array.from({ length: TOOL_EVENTS_LIMIT }, (_unused, index) =>
-				event(
-					`e${index}`,
-					"tool.completed",
-					"list_orders",
-					`2026-08-12T00:00:${String(index % 60).padStart(2, "0")}.000Z`,
-				),
-			),
-			nextBefore: null,
-		}));
+	it("offers older calls while nextBefore is set, merges the page, then drops the floor text", async () => {
+		const cursor = Buffer.from(
+			JSON.stringify({ createdAt: "2026-08-12T00:00:00.000Z", id: "c0" }),
+		).toString("base64url");
+		runtimeApi.listEvents.mockImplementation(
+			async (input: { kind?: string; before?: string }) => {
+				if (input.kind === "tool.failed") {
+					return { events: [], nextBefore: null };
+				}
+				return input.before
+					? {
+							events: [
+								event(
+									"c0",
+									"tool.completed",
+									"older_tool",
+									"2026-08-11T00:00:00.000Z",
+								),
+							],
+							nextBefore: null,
+						}
+					: {
+							events: [
+								event(
+									"c1",
+									"tool.completed",
+									"list_orders",
+									"2026-08-12T02:00:00.000Z",
+								),
+							],
+							nextBefore: cursor,
+						};
+			},
+		);
 		const container = renderSection();
 		await flush();
 		expect(container.textContent).toContain("these counts are a floor");
+		const button = [...container.querySelectorAll("button")].find((node) =>
+			node.textContent?.includes("Load older calls"),
+		);
+		expect(button).toBeDefined();
+		await act(async () => {
+			button?.click();
+		});
+		await flush();
+		expect(runtimeApi.listEvents).toHaveBeenCalledWith(
+			expect.objectContaining({ kind: "tool.completed", before: cursor }),
+			expect.anything(),
+		);
+		expect(container.textContent).toContain("older_tool");
+		expect(container.textContent).toContain("list_orders");
+		expect(container.textContent).not.toContain("these counts are a floor");
+		expect(container.textContent).not.toContain("Load older calls");
 	});
 
 	it("distinguishes a refused read from a broken one", async () => {

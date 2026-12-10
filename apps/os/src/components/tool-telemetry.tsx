@@ -1,5 +1,5 @@
 import { Wrench } from "@phosphor-icons/react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -30,7 +30,7 @@ import {
 	useOsFormattingPreferences,
 } from "@/lib/format";
 import { isAuthorizationError } from "@/lib/orpc-error";
-import { runtimeEventsQueryOptions } from "@/lib/os-query-options";
+import { runtimeEventsInfiniteOptions } from "@/lib/os-query-options";
 import { absoluteTime, formatDurationMs, relativeTime } from "@/lib/time";
 import {
 	deriveToolBreakdown,
@@ -265,16 +265,16 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 	const [outcome, setOutcome] = useState<ToolOutcomeFilter>("all");
 	const [tool, setTool] = useState<string | null>(null);
 
-	const completed = useQuery({
-		...runtimeEventsQueryOptions({
+	const completed = useInfiniteQuery({
+		...runtimeEventsInfiniteOptions({
 			tediId,
 			kind: "tool.completed",
 			limit: TOOL_EVENTS_LIMIT,
 		}),
 		staleTime: 60_000,
 	});
-	const failed = useQuery({
-		...runtimeEventsQueryOptions({
+	const failed = useInfiniteQuery({
+		...runtimeEventsInfiniteOptions({
 			tediId,
 			kind: "tool.failed",
 			limit: TOOL_EVENTS_LIMIT,
@@ -282,8 +282,16 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 		staleTime: 60_000,
 	});
 
-	const completedEvents = completed.data?.events;
-	const failedEvents = failed.data?.events;
+	const completedPages = completed.data?.pages;
+	const failedPages = failed.data?.pages;
+	const completedEvents = useMemo(
+		() => completedPages?.flatMap((page) => page.events),
+		[completedPages],
+	);
+	const failedEvents = useMemo(
+		() => failedPages?.flatMap((page) => page.events),
+		[failedPages],
+	);
 
 	const events = useMemo(
 		() => mergeToolEvents(completedEvents ?? [], failedEvents ?? []),
@@ -304,9 +312,15 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 	const summary = summarizeToolEvents(events);
 
 	const truncated = toolWindowTruncated(
-		completedEvents?.length ?? 0,
-		failedEvents?.length ?? 0,
+		completedPages?.at(-1)?.nextBefore,
+		failedPages?.at(-1)?.nextBefore,
 	);
+	const loadingOlder =
+		completed.isFetchingNextPage || failed.isFetchingNextPage;
+	const loadOlder = () => {
+		if (completed.hasNextPage) void completed.fetchNextPage();
+		if (failed.hasNextPage) void failed.fetchNextPage();
+	};
 	const pending = completed.isPending || failed.isPending;
 	// A partial read is still a lie about totals — surface whichever failed
 	// rather than quietly rendering half the ledger as the whole.
@@ -411,9 +425,21 @@ export function ToolTelemetry({ tediId }: { tediId: string }) {
 										: ""
 								}.`}
 						{truncated
-							? ` Older calls exist outside this ${formatCount(TOOL_EVENTS_LIMIT)}-per-kind window, so these counts are a floor.`
+							? " Older calls have not been loaded, so these counts are a floor."
 							: ""}
 					</Text>
+					{truncated && (
+						<div>
+							<Button
+								variant="secondary"
+								size="sm"
+								loading={loadingOlder}
+								onClick={loadOlder}
+							>
+								Load older calls
+							</Button>
+						</div>
+					)}
 
 					{breakdown.length > 0 && (
 						<div className="grid min-w-0 gap-1.5">

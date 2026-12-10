@@ -1602,6 +1602,16 @@ export const runtimeEventsQueryOptions = (
 	input: ClientInput<typeof osApi.cognitiveRuntime.listEvents>,
 ) => osQuery.cognitiveRuntime.listEvents.queryOptions({ input });
 
+/** Older-page reads of one event kind: `before` carries the last `nextBefore`. */
+export const runtimeEventsInfiniteOptions = (
+	input: Omit<ClientInput<typeof osApi.cognitiveRuntime.listEvents>, "before">,
+) =>
+	osQuery.cognitiveRuntime.listEvents.infiniteOptions({
+		input: (before: string | undefined) => ({ ...input, before }),
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.nextBefore ?? undefined,
+	});
+
 /**
  * The admission gate itself, read identically by Settings, the entitlement
  * card, and schedule health — one generated key, one fetch.
