@@ -75,6 +75,7 @@ export const RepositoryEventSchema = z.strictObject({
 		"ci_red",
 		"ci_green",
 		"ci_result",
+		"release_check",
 	]),
 	// Same incident across retries: a new run ID is evidence, not a new repair budget.
 	surface: z.string().max(100).default("all"),

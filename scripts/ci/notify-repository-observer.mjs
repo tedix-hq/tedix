@@ -184,7 +184,17 @@ async function main(env, url) {
 	const projectId = new URL(url).pathname.split("/").at(-1);
 	const event = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"));
 	let payload;
-	if (env.GITHUB_EVENT_NAME === "workflow_run") {
+	if (env.GITHUB_EVENT_NAME === "schedule") {
+		payload = {
+			projectId,
+			repository: env.GITHUB_REPOSITORY,
+			branch: env.GITHUB_REF_NAME,
+			sha: env.GITHUB_SHA,
+			kind: "release_check",
+			summary: "Check published app releases",
+			evidenceUrl: `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`,
+		};
+	} else if (env.GITHUB_EVENT_NAME === "workflow_run") {
 		const run = event.workflow_run;
 		const jobsOf = async () => {
 			const jobs = [];

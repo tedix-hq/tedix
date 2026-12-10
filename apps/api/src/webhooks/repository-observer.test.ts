@@ -120,6 +120,19 @@ describe("observer subject formats", () => {
 	});
 });
 describe("observer workload binding after signature verification", () => {
+	it("accepts release checks only from the scheduled product workflow on its signed revision", () => {
+		const tick = { ...event, kind: "release_check" as const };
+		const scheduled = { ...claims, event_name: "schedule" };
+		expect(acceptsObserverClaims(config, tick, scheduled)).toBe(true);
+		for (const changed of [
+			{ event_name: "push" },
+			{ sha: "c".repeat(40) },
+			{ repository: "example/ops" },
+		])
+			expect(
+				acceptsObserverClaims(config, tick, { ...scheduled, ...changed }),
+			).toBe(false);
+	});
 	it.each(["ci_red", "ci_green", "ci_result"] as const)(
 		"binds %s reports to the configured product observer workflow",
 		(kind) => {

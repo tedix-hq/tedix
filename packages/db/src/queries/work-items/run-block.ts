@@ -278,6 +278,15 @@ async function routeRunQuestion(
 	};
 }
 
+export function deployWaitDetail(commitSha: string, surface?: string | null) {
+	if (
+		surface &&
+		(RELEASE_DEPLOY_SURFACES as readonly string[]).includes(surface)
+	)
+		return `Waiting for a ${surface} release containing ${commitSha}`;
+	return `Waiting for Ship to report ${commitSha} live${surface ? ` on ${surface}` : ""}`;
+}
+
 export async function buildWorkRunBlockStatements(
 	db: DbQueryClient,
 	input: {
@@ -358,7 +367,7 @@ export async function buildWorkRunBlockStatements(
 			break;
 		}
 		case "deploy":
-			detail = `Waiting for Ship to report ${block.commitSha} live${block.surface ? ` on ${block.surface}` : ""}`;
+			detail = deployWaitDetail(block.commitSha, block.surface);
 			break;
 		case "person":
 			break;
@@ -972,6 +981,9 @@ const releaseSurfaceList = sql.join(
  * Ship surface. A released app (desktop, cli) ends only a wait naming it.
  */
 function deployWaitMatches(blockSurface: SQL, surface: string): SQL {
+	// An opt-in to nightly also accepts the stable build, never the reverse.
+	if (surface === "desktop")
+		return sql`${blockSurface} IN ('desktop', 'desktop-nightly')`;
 	return (RELEASE_DEPLOY_SURFACES as readonly string[]).includes(surface)
 		? sql`${blockSurface} = ${surface}`
 		: sql`(${blockSurface} IS NULL OR ${blockSurface} = ${surface}

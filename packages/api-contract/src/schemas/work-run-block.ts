@@ -70,12 +70,14 @@ const capabilityBlock = z
 	);
 
 /**
- * Apps released by publishing a manifest rather than deployed by Ship: a Tedix
- * for Mac release ("desktop") and a Tedix CLI release ("cli"). A deploy wait
- * on one of these ends only when that app's published release carries the
- * commit; Ship deploys, including "all", never end it.
+ * Ship, including "all", cannot end app release waits. Stable Desktop can
+ * also satisfy a Check that explicitly accepts nightly builds.
  */
-export const RELEASE_DEPLOY_SURFACES = ["desktop", "cli"] as const;
+export const RELEASE_DEPLOY_SURFACES = [
+	"desktop",
+	"desktop-nightly",
+	"cli",
+] as const;
 
 export const WorkRunBlockSchema = z.union([
 	z.strictObject({ kind: z.literal("person"), question: reason }),

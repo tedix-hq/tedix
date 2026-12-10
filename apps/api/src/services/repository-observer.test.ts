@@ -266,6 +266,74 @@ it("ends a Mac release wait from the published release, never from the Ship depl
 	recoveryDeps.deployBlocks.mockResolvedValue([]);
 });
 
+it("checks CLI tags on a scheduled wake even if the Desktop feed is down", async () => {
+	const published = "d".repeat(40);
+	const waiting = "b".repeat(40);
+	recoveryDeps.deployBlocks.mockImplementation(async (...args: unknown[]) =>
+		args[2] === "desktop-nightly" ? [] : [waiting],
+	);
+	recoveryDeps.releaseBlocks.mockClear();
+	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+		expect(init.redirect).toBe("manual");
+		if (url.endsWith("desktop/latest.json"))
+			return new Response(null, { status: 503 });
+		if (url.endsWith("/git/matching-refs/tags/cli-v"))
+			return Response.json([
+				{
+					ref: "refs/tags/cli-v1.0.9",
+					object: { type: "commit", sha: "9".repeat(40) },
+				},
+				{
+					ref: "refs/tags/cli-v1.0.10",
+					object: { type: "tag", sha: "e".repeat(40) },
+				},
+				{
+					ref: "refs/tags/cli-v2.0.0-beta",
+					object: { type: "commit", sha: "2".repeat(40) },
+				},
+			]);
+		if (url.endsWith("/commits/cli-v1.0.10"))
+			return Response.json({ sha: published });
+		if (url.includes(`/compare/${waiting}...${published}`))
+			return Response.json({
+				status: "ahead",
+				merge_base_commit: { sha: waiting },
+			});
+		throw new Error(`Unexpected fetch: ${url}`);
+	});
+	try {
+		await expect(
+			observeRepositoryEvent(
+				{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
+				"org-example",
+				{
+					projectId: "project-example",
+					repository: "example/repo",
+					branch: "main",
+					sha: waiting,
+					kind: "release_check",
+					surface: "all",
+					paths: [],
+					commands: "",
+					summary: "Check releases",
+					evidenceUrl: "https://example.com/run",
+				},
+			),
+		).rejects.toThrow("Release lookup failed: desktop");
+		expect(recoveryDeps.releaseBlocks.mock.calls).toEqual([
+			[
+				{},
+				expect.objectContaining({
+					surface: "cli",
+					liveCommits: [waiting],
+				}),
+			],
+		]);
+	} finally {
+		vi.unstubAllGlobals();
+		recoveryDeps.deployBlocks.mockReset().mockResolvedValue([]);
+	}
+});
 type PushFixture = {
 	sha: string;
 	beforeSha: string | null;

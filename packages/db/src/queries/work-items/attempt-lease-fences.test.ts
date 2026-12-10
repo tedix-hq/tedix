@@ -1227,45 +1227,56 @@ describe("Work review on hand-in", () => {
 		},
 	);
 
-	it("keeps a Check waiting for a Mac release through unrelated Ship deploys", async () => {
-		// Check a29f534c re-ran on every API/MCP/OS deploy while it waited for Tedix for Mac.
-		const { settleCheck, children, db } = await handedInCheck();
-		const commitSha = "d".repeat(40);
-		await settleCheck(
-			"succeeded",
-			verdictMetadata({
-				verdict: "cannot_judge",
-				missing: "Tedix for Mac is not released with the fix",
-				blocked: { kind: "deploy", commitSha, surface: "Desktop" },
-			}),
-		);
-		const [check] = await children();
-		expect(check!.metadata?.runBlock).toMatchObject({ surface: "desktop" });
-		for (const surface of ["all", "api", "cli"]) {
-			expect(await listOpenWorkDeployBlockCommits(db, "org", surface)).toEqual(
-				[],
+	it.each([
+		["Desktop", "desktop"],
+		["desktop-nightly", "desktop-nightly"],
+		["desktop-nightly", "desktop"],
+	])(
+		"keeps a Check waiting for a Mac release (%s) until %s is published",
+		async (requested, published) => {
+			// Check a29f534c re-ran on every API/MCP/OS deploy while it waited for Tedix for Mac.
+			const { settleCheck, children, db } = await handedInCheck();
+			const commitSha = "d".repeat(40);
+			await settleCheck(
+				"succeeded",
+				verdictMetadata({
+					verdict: "cannot_judge",
+					missing: "Tedix for Mac is not released with the fix",
+					blocked: { kind: "deploy", commitSha, surface: requested },
+				}),
 			);
+			const [check] = await children();
+			expect(check!.metadata?.runBlock).toMatchObject({
+				surface: requested.toLowerCase(),
+			});
+			const unrelated = ["all", "api", "cli"];
+			if (requested === "Desktop") unrelated.push("desktop-nightly");
+			for (const surface of unrelated) {
+				expect(
+					await listOpenWorkDeployBlockCommits(db, "org", surface),
+				).toEqual([]);
+				await releaseWorkDeployBlocks(db, {
+					orgId: "org",
+					liveCommits: [commitSha],
+					surface,
+					now: at,
+				});
+				expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toContain(
+					commitSha,
+				);
+			}
+			expect(
+				await listOpenWorkDeployBlockCommits(db, "org", published),
+			).toEqual([commitSha]);
 			await releaseWorkDeployBlocks(db, {
 				orgId: "org",
 				liveCommits: [commitSha],
-				surface,
+				surface: published,
 				now: at,
 			});
-			expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toContain(
-				commitSha,
-			);
-		}
-		expect(await listOpenWorkDeployBlockCommits(db, "org", "desktop")).toEqual([
-			commitSha,
-		]);
-		await releaseWorkDeployBlocks(db, {
-			orgId: "org",
-			liveCommits: [commitSha],
-			surface: "desktop",
-			now: at,
-		});
-		expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
-	});
+			expect(await getWorkRunBlockWait(db, "org", check!.id, at)).toBeNull();
+		},
+	);
 
 	it("leaves a linked Fix runnable after the original review deadline", async () => {
 		const { db, settleCheck, original, children } = await handedInCheck();

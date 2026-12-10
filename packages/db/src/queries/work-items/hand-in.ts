@@ -40,6 +40,7 @@ import {
 import {
 	buildBlockInteraction,
 	checkPrerequisiteSubject,
+	deployWaitDetail,
 	getWorkRunBlockWait,
 	workVerificationTarget,
 } from "./run-block";
@@ -560,7 +561,7 @@ function noOpenCheck(db: DbQueryClient, parent: { orgId: string; id: string }) {
 }
 
 /** Which surface a Check names when it waits for a deploy or release. */
-const CHECK_DEPLOY_SURFACES = `Name the surface that must carry the commit: "desktop" when the result needs a Tedix for Mac release, "cli" when it needs a Tedix CLI release, one Ship surface such as "api", "mcp", "os", "tedi-runtime" or "cms-runtime" when only that deploy proves it, or null when any Ship deploy containing the commit proves it. Ship deploys never end a "desktop" or "cli" wait; only that app's published release does.`;
+const CHECK_DEPLOY_SURFACES = `Name the surface that must carry the commit: "desktop" when the result needs a stable Tedix for Mac release, "desktop-nightly" when either nightly or stable is acceptable, "cli" when it needs a Tedix CLI release, one Ship surface such as "api", "mcp", "os", "tedi-runtime" or "cms-runtime" when only that deploy proves it, or null when any Ship deploy containing the commit proves it. Ship deploys never end an app release wait; only that app's published release does.`;
 
 /** How every check reports, for any kind of Work (code, documents, operations, sales). */
 const CHECK_FINDING_RULES = `How to report:
@@ -1546,7 +1547,7 @@ function waitCheckStatements(
 	const question = wait.kind === "person" ? wait.question.slice(0, 900) : "";
 	const detail =
 		wait.kind === "deploy"
-			? `Waiting for Ship to report ${wait.commitSha} live${wait.surface ? ` on ${wait.surface}` : ""}`
+			? deployWaitDetail(wait.commitSha, wait.surface)
 			: `Waiting for the verification delegate to confirm the prerequisite: ${question}`;
 	const update = db
 		.update(items)

@@ -221,44 +221,69 @@ async function deployedBlockerCommits(
 	);
 }
 
-/**
- * Where each released app publishes its current release. Every manifest names
- * the exact source commit the release was built from.
- */
-const RELEASE_MANIFESTS: Record<
-	(typeof RELEASE_DEPLOY_SURFACES)[number],
-	string
-> = {
-	desktop: "https://downloads.tedix.dev/desktop/latest.json",
-	cli: "https://downloads.tedix.dev/latest.json",
-};
-
-async function publishedSourceCommit(url: string) {
+async function releaseJson(
+	url: string,
+	headers?: Record<string, string>,
+): Promise<unknown> {
 	const response = await fetch(url, {
-		cache: "no-store",
-		redirect: "error",
+		headers,
+		redirect: "manual",
 		signal: AbortSignal.timeout(5_000),
 	});
-	const body: unknown = response.ok ? await response.json() : null;
-	const sha = isRecord(body) ? body.sourceSha : undefined;
-	return typeof sha === "string" && /^[a-f0-9]{40}$/.test(sha)
-		? sha
-		: undefined;
+	if (!response.ok)
+		throw new Error(`Release source returned HTTP ${response.status}`);
+	return response.json();
 }
 
-/**
- * Ship never deploys a released app, so a wait for one (a Tedix for Mac or
- * CLI release) is checked against that app's published manifest instead.
- * Each green Ship event reads the manifest of every released app that has an
- * open wait and releases the waits whose commit the published source commit
- * contains. The Ship deploy itself never releases those waits.
- */
+async function publishedSourceCommit(
+	context: BaseContext,
+	orgId: string,
+	surface: (typeof RELEASE_DEPLOY_SURFACES)[number],
+) {
+	let sha: unknown;
+	if (surface === "cli") {
+		const repository = "tedix-hq/tedix";
+		const headers = await githubCompareHeaders(context, orgId, repository);
+		const api = `https://api.github.com/repos/${repository}`;
+		const refs = await releaseJson(
+			`${api}/git/matching-refs/tags/cli-v`,
+			headers,
+		);
+		if (!Array.isArray(refs)) throw new Error("Missing CLI tag list");
+		const [latest] = refs
+			.filter(
+				(tag) =>
+					typeof tag?.ref === "string" &&
+					/^refs\/tags\/cli-v\d+\.\d+\.\d+$/.test(tag.ref),
+			)
+			.sort((a, b) => b.ref.localeCompare(a.ref, "en", { numeric: true }));
+		if (latest?.object?.type === "tag") {
+			// The commits endpoint peels annotated tags to their source commit.
+			const commit = await releaseJson(
+				`${api}/commits/${latest.ref.slice("refs/tags/".length)}`,
+				headers,
+			);
+			sha = isRecord(commit) ? commit.sha : undefined;
+		} else if (latest?.object?.type === "commit") sha = latest.object.sha;
+	} else {
+		const path = surface === "desktop" ? "desktop" : "desktop/nightly";
+		const manifest = await releaseJson(
+			`https://downloads.tedix.dev/${path}/latest.json`,
+		);
+		sha = isRecord(manifest) ? manifest.sourceSha : undefined;
+	}
+	if (typeof sha !== "string" || !/^[a-f0-9]{40}$/.test(sha))
+		throw new Error(`Missing published ${surface} commit`);
+	return sha;
+}
+
 async function releasePublishedAppWaits(
 	context: BaseContext,
 	orgId: string,
 	event: { repository: string; projectId: string },
 	now: string,
 ) {
+	const failed: string[] = [];
 	for (const surface of RELEASE_DEPLOY_SURFACES) {
 		const waiting = await listOpenWorkDeployBlockCommits(
 			context.db,
@@ -267,8 +292,11 @@ async function releasePublishedAppWaits(
 		);
 		if (!waiting.length) continue;
 		const published = await publishedSourceCommit(
-			RELEASE_MANIFESTS[surface],
+			context,
+			orgId,
+			surface,
 		).catch((error: unknown) => {
+			failed.push(surface);
 			console.warn("deploy_blocker.release_manifest.failed", {
 				orgId,
 				surface,
@@ -292,6 +320,8 @@ async function releasePublishedAppWaits(
 				liveCommits,
 			});
 	}
+	if (failed.length)
+		throw new Error(`Release lookup failed: ${failed.join(", ")}`);
 }
 
 async function containedBlockerCommits(
@@ -418,7 +448,26 @@ export async function observeRepositoryEvent(
 		throw new ORPCError("BAD_REQUEST", {
 			message: "Event does not match the configured repository and branch",
 		});
+	if (
+		event.kind === "ship_green" &&
+		(RELEASE_DEPLOY_SURFACES as readonly string[]).includes(event.surface)
+	)
+		throw new ORPCError("BAD_REQUEST", {
+			message: "Ship cannot report an app release",
+		});
 	const scope = { project, config };
+	if (event.kind === "release_check") {
+		// The scheduler supplies a wake-up only. Its current main SHA is not proof
+		// of publication, even if it equals a waiting commit.
+		await releasePublishedAppWaits(
+			context,
+			orgId,
+			event,
+			new Date().toISOString(),
+		);
+		const id = await observerId(`${orgId}:${project.id}:release_check`);
+		return { observationId: id, workItemId: id, status: "checked" };
+	}
 	if (event.kind === "ci_result") {
 		const id = await observerId(
 			JSON.stringify([

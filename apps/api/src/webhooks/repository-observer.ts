@@ -57,8 +57,10 @@ export function acceptsObserverClaims(
 		event.kind === "ci_red" ||
 		event.kind === "ci_green" ||
 		event.kind === "ci_result";
-	const repo = push || ci ? config.repository : config.shipRepository;
-	const workflow = push || ci ? config.pushWorkflow : config.shipWorkflow;
+	const releaseCheck = event.kind === "release_check";
+	const ship = event.kind === "ship_green" || event.kind === "ship_red";
+	const repo = ship ? config.shipRepository : config.repository;
+	const workflow = ship ? config.shipWorkflow : config.pushWorkflow;
 	// On chained triggers (workflow_run, workflow_call) GitHub splits the entry
 	// and the executed workflow across workflow_ref and job_workflow_ref; the
 	// executing file may land in either claim, so the configured workflow must
@@ -70,11 +72,13 @@ export function acceptsObserverClaims(
 		claims.ref === `refs/heads/${config.branch}` &&
 		(claims.workflow_ref === expected ||
 			claims.job_workflow_ref === expected) &&
-		(push
-			? claims.event_name === "push" && claims.sha === event.sha
-			: ci
-				? claims.event_name === "workflow_run"
-				: ["workflow_run", "schedule"].includes(String(claims.event_name)))
+		(releaseCheck
+			? claims.event_name === "schedule" && claims.sha === event.sha
+			: push
+				? claims.event_name === "push" && claims.sha === event.sha
+				: ci
+					? claims.event_name === "workflow_run"
+					: ["workflow_run", "schedule"].includes(String(claims.event_name)))
 	);
 }
 export async function handleRepositoryObserverWebhook(
@@ -104,12 +108,9 @@ export async function handleRepositoryObserverWebhook(
 			return c.text("Invalid event", 400);
 		const event = parsed.data;
 		const repo =
-			event.kind === "push" ||
-			event.kind === "ci_red" ||
-			event.kind === "ci_green" ||
-			event.kind === "ci_result"
-				? config.repository
-				: config.shipRepository;
+			event.kind === "ship_green" || event.kind === "ship_red"
+				? config.shipRepository
+				: config.repository;
 		if (!repo) return c.text("Event source unavailable", 403);
 		const token = c.req.header("Authorization")?.replace(/^Bearer /, "") ?? "";
 		try {
