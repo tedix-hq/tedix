@@ -1,6 +1,9 @@
 import { ApprovalDecisionCopy } from "@/components/approval-decision-copy";
 import { JsonDetails } from "@/components/chat-structured-content";
-import { describeToolCall } from "@/lib/chat-structured-content";
+import {
+	describeToolCall,
+	explainToolRefusal,
+} from "@/lib/chat-structured-content";
 import {
 	ArrowCounterClockwise,
 	CaretRight,
@@ -436,6 +439,8 @@ export function ToolCallCard({ tool }: { tool: ToolCallState }) {
 			? { label: "Error", value: tool.errorPreview }
 			: null,
 	].filter((entry): entry is { label: string; value: string } => !!entry);
+	const refusal =
+		tool.status === "failed" ? explainToolRefusal(tool.errorPreview) : null;
 	return (
 		<li
 			data-slot="tool-call-card"
@@ -480,6 +485,17 @@ export function ToolCallCard({ tool }: { tool: ToolCallState }) {
 						</Text>
 					</CollapsibleTrigger>
 				</span>
+				{refusal ? (
+					<Text
+						as="span"
+						role="caption"
+						tone="secondary"
+						className="py-0.5 pl-7"
+						data-slot="tool-call-refusal"
+					>
+						{refusal.reason} {refusal.nextStep}
+					</Text>
+				) : null}
 				<CollapsibleContent>
 					<div className="grid min-w-0 gap-1.5 py-1 pl-7">
 						{raw.map((entry) => (

@@ -240,6 +240,78 @@ export function describeToolFailure(
 		: `Couldn't ${verb!.toLowerCase()}`;
 }
 
+export type ToolRefusal = {
+	/** Why the call was refused, in a sentence. */
+	reason: string;
+	/** What the person can do about it. */
+	nextStep: string;
+};
+
+const TOOL_REFUSALS: ReadonlyArray<readonly [RegExp, ToolRefusal]> = [
+	[
+		/tool policy could not be verified|tenant_policy_unavailable/i,
+		{
+			reason:
+				"Tedix could not check your organization's tool rules, so it did nothing.",
+			nextStep: "Try again in a minute. If it keeps happening, tell an admin.",
+		},
+	],
+	[
+		/tool policy denies|tenant_policy_denied|dispatch denied by org policy/i,
+		{
+			reason: "Your organization's tool rules do not allow this action.",
+			nextStep:
+				"Ask an organization admin to change the rule, or ask for a different way to get this done.",
+		},
+	],
+	[
+		/dispatch denied by (session|tedi) policy|human-reserved/i,
+		{
+			reason:
+				"This action is set aside for a person, so the agent cannot run it.",
+			nextStep: "Do this step yourself, or approve it when asked.",
+		},
+	],
+	[
+		/insufficient_scope|scope_mapping_missing|missing (the )?(scope|permission)|permission denied|\bforbidden\b|not authorized|unauthorized/i,
+		{
+			reason: "The agent does not have permission to use this tool.",
+			nextStep:
+				"Ask an organization admin to grant access to this tool, then ask again.",
+		},
+	],
+	[
+		/approval (was )?(denied|declined|rejected)|was denied|not approved|approval expired|expired.*denied/i,
+		{
+			reason: "The approval for this action was declined or ran out.",
+			nextStep:
+				"Ask again if you still want it, and approve it when it shows up.",
+		},
+	],
+	[
+		/requires? approval|approval_required/i,
+		{
+			reason: "This action needs someone to approve it first.",
+			nextStep: "Approve it when the request shows up, then ask again.",
+		},
+	],
+];
+
+/**
+ * Turn a tool call's raw error into why it was refused and what to do next.
+ * Returns null when the error is not a refusal, so ordinary failures keep the
+ * generic "Didn't finish" wording.
+ */
+export function explainToolRefusal(
+	error: string | null | undefined,
+): ToolRefusal | null {
+	if (!error) return null;
+	for (const [pattern, refusal] of TOOL_REFUSALS) {
+		if (pattern.test(error)) return refusal;
+	}
+	return null;
+}
+
 export type JsonPayload =
 	| { complete: true; value: unknown; raw: string }
 	/** The server shortened the payload (`…`), so it no longer parses. */

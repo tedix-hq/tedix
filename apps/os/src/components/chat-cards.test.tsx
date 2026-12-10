@@ -305,6 +305,31 @@ describe("ToolCallCard", () => {
 		expect(html).not.toContain("count");
 		expect(html).not.toContain("skills");
 	});
+
+	it("says why a refused tool call was refused and what to do next", () => {
+		const html = renderToStaticMarkup(
+			<ToolCallCard
+				tool={toolState({
+					status: "failed",
+					errorPreview: "The organization's tool policy denies this action.",
+				})}
+			/>,
+		);
+		expect(html).toContain("Your organization&#x27;s tool rules do not allow");
+		expect(html).toContain("Ask an organization admin");
+	});
+
+	it("adds no explanation when a failure is not a refusal", () => {
+		const html = renderToStaticMarkup(
+			<ToolCallCard
+				tool={toolState({
+					status: "failed",
+					errorPreview: "D1_ERROR: no such table: tool_calls",
+				})}
+			/>,
+		);
+		expect(html).not.toContain("tool-call-refusal");
+	});
 });
 
 describe("WorkTraceCard", () => {
