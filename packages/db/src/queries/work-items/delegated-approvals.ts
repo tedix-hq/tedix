@@ -10,7 +10,10 @@ import {
 } from "@tedix/api-contract/schemas/delegated-approvals";
 import { delegatedCardAllowed } from "@tedix/api-contract/utils/delegated-approvals";
 import type { DbQueryClient } from "../../query-client";
+import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
+import { getMemberByCanonicalUserId } from "../organization-members";
+import { getOrganizationById } from "../organizations";
 import { prefixedColumns } from "../../utils/select";
 import { coreStore, jsonParameter, jsonRead } from "../../core-store/dialect";
 import { organizations as d1Organizations } from "../../schema/organizations";
@@ -227,6 +230,28 @@ export async function preferredApprovalDelegate(
 				requester,
 			})
 		: null;
+}
+
+/**
+ * Retry authority comes from an active organization owner's explicit delegation.
+ * The caller has already verified the agent's active session in this org.
+ */
+export async function isOrganizationOwnerLeadAgent(
+	db: DbClient,
+	orgId: string,
+	agentId: string,
+): Promise<boolean> {
+	const org = await getOrganizationById(db, orgId);
+	const policy = DelegatedApprovalsPolicySchema.safeParse(
+		org?.metadata?.delegatedApprovals,
+	).data;
+	if (!policy?.enabled) return false;
+	for (const [ownerId, leadId] of Object.entries(policy.leadAgents)) {
+		if (leadId !== agentId) continue;
+		const member = await getMemberByCanonicalUserId(db, orgId, ownerId);
+		if (member?.status === "active" && member.role === "owner") return true;
+	}
+	return false;
 }
 
 /**

@@ -43,6 +43,30 @@ async function fixture() {
 }
 
 describe("member specification policy", () => {
+	it("lets an owner clear an executor pin and return accepted Work to Clef", async () => {
+		const { context, sqlite } = await fixture();
+		sqlite.exec(`UPDATE work_items SET disposition='accepted', work_kind='coding',
+			dispatch_state='ready', executor_type='external_agent', executor_id='thread-host',
+			metadata='{"onlyExecutor":true,"laneDispatch":{"executor":"thread-host","model":"example"}}';`);
+		const clear = () =>
+			updateSpecificationProcedure["~orpc"].handler!({
+				context,
+				input: { id, executorReference: null },
+				path: [],
+				procedure: updateSpecificationProcedure,
+				signal: undefined,
+				lastEventId: undefined,
+			});
+		await expect(clear()).rejects.toMatchObject({ code: "FORBIDDEN" });
+		sqlite.exec("UPDATE organization_members SET role='owner'");
+		await expect(clear()).resolves.toMatchObject({
+			executorType: "external_agent",
+			executorId: "any-local",
+			dispatchState: "ready",
+			metadata: { onlyExecutor: false, laneDispatch: null },
+		});
+	});
+
 	it.each(["owner", "admin"])(
 		"lets an %s assign and accept the same ownerless item",
 		async (role) => {

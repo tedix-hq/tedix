@@ -2401,6 +2401,14 @@ describe("Work executor assignment", () => {
 		]);
 	});
 
+	test("clears the executor pin with work edit --executor unassigned", async () => {
+		const fixture = makeContext({ executor: "unassigned" });
+		expect((await capture(`edit ${ITEM}`, fixture.ctx)).code).toBe(0);
+		expect(fixture.sources).toEqual([
+			`work.update_work_item_specification(${JSON.stringify({ id: ITEM, executorReference: null })})`,
+		]);
+	});
+
 	test.each(["bogus", "", "   "])(
 		"rejects executor %j before requests",
 		async (executor) => {

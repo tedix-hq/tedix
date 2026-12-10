@@ -285,11 +285,11 @@ describe("server lane lifecycle", () => {
 			expect(await read()).toMatchObject(blocked);
 
 			await grantLaneAttempt(db, {
-				id: "current-grant",
 				orgId: "org-example",
 				workItemId: "item",
 				attemptId: "attempt",
-				userId: "user-example",
+				expectedWorkItemVersion: 3,
+				actor: { type: "user", id: "user-example" },
 				reason: "Test a grant on the current revision",
 				now,
 			});

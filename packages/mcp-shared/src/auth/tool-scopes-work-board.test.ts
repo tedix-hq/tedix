@@ -234,6 +234,7 @@ describe("work board scope resolution", () => {
 				for (const [name, requiredScope] of [
 					["get_work_admission_specification", "mcp:work.read"],
 					["replace_work_admission_specification", "mcp:work.admin"],
+					["grant_work_lane_attempt", "mcp:work.write"],
 				] as const) {
 					const shape = {
 						toolId: `${prefix}${name}`,

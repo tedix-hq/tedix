@@ -12,6 +12,9 @@ import { ScoredRoutingChoiceSchema } from "@tedix/api-contract/schemas/routing-m
 import { walletRpc } from "../../../lib/wallet-rpc";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
 import { grantLaneAttempt } from "@tedix/db/queries/work-items/lane-attempt-grants";
+import { isOrganizationOwnerLeadAgent } from "@tedix/db/queries/work-items/delegated-approvals";
+import { getRunnerChecks } from "@tedix/db/queries/runner-policy";
+import { ownerOnlyCompletionProblem } from "@tedix/db/queries/work-items/hand-in";
 import { hasRecoveredCommitCustody } from "./recovered-commit-custody";
 import { verifiedImplementationCloseout } from "./implementation-closeout";
 import {
@@ -579,6 +582,11 @@ export const updateSpecificationProcedure =
 		const { workItemSpecificationActor } =
 			await import("./specification-policy");
 		const actor = await workItemSpecificationActor(context, workItem, input);
+		if (input.executorReference === null && actor.type !== "user")
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"Clearing an executor pin requires an organization owner or admin",
+			);
 		await assertOwnerSetLaneExecution(
 			context,
 			workItem.orgId,
@@ -798,9 +806,11 @@ export const updateSpecificationProcedure =
 					workItem,
 					input.projectId,
 				);
-			const executorReference = storedWorkExecutorReference(
-				input.executorReference,
-			);
+			// Clef routes work on the any-local queue.
+			const executorReference =
+				input.executorReference === null
+					? { type: "external_agent" as const, id: "any-local" }
+					: storedWorkExecutorReference(input.executorReference);
 			const laneProject =
 				actor.type === "user" &&
 				executorReference?.type === "external_agent" &&
@@ -1413,41 +1423,59 @@ export const replaceAdmissionSpecificationProcedure =
 		},
 	);
 
-export const grantLaneAttemptProcedure = factoryOs.grantLaneAttempt.handler(
-	async ({ input, context }) => {
+export const grantLaneAttemptProcedure = authOs
+	.use(
+		withAuthorization(
+			{
+				handlerOwnedUserAuthorization:
+					"Only an owner, admin or verified designated LEAD can grant a retry",
+			},
+			"mcp:work.write",
+		),
+	)
+	.grantLaneAttempt.handler(async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
-		// Restoring budget is a person's decision: an agent session, including
-		// an owner-host session, never grants its own Attempts.
+		const external = await verifiedExternalAgent(context, workItem.orgId);
 		if (
-			context.externalAgentPrincipalId ||
-			context.externalAgentSessionId ||
-			context.externalAgentClientRecordId ||
-			context.ownerHostSessionId
+			external &&
+			(workItem.disposition !== "accepted" ||
+				workItem.workKind !== "coding" ||
+				!(await isOrganizationOwnerLeadAgent(
+					context.db,
+					workItem.orgId,
+					external.executor.id,
+				)) ||
+				ownerOnlyCompletionProblem(
+					workItem,
+					await getRunnerChecks(context.db, workItem.orgId),
+				))
 		)
 			throw createError(
 				ErrorCodes.FORBIDDEN,
-				"Granting a lane Attempt requires the owner, not an agent session",
+				"Only the organization's designated LEAD can grant an agent retry on accepted coding Work within the owner's delegation",
 			);
-		const userId = await requireOwnerAdminWorkItemAuthor(
-			context,
-			workItem.orgId,
-			"Granting a lane Attempt",
-		);
+		const actor = external?.executor ?? {
+			type: "user" as const,
+			id: await requireOwnerAdminWorkItemAuthor(
+				context,
+				workItem.orgId,
+				"Granting a lane Attempt",
+			),
+		};
 		try {
 			return await grantLaneAttempt(context.db, {
-				id: crypto.randomUUID(),
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId: input.attemptId,
-				userId,
+				actor,
+				expectedWorkItemVersion: workItem.version,
 				reason: input.reason,
 				now: new Date().toISOString(),
 			});
 		} catch (error) {
 			rethrowAttemptWriteError(error);
 		}
-	},
-);
+	});
 
 export const getAdmissionSpecificationProcedure =
 	factoryOs.getAdmissionSpecification.handler(async ({ input, context }) => {

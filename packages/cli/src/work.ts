@@ -326,11 +326,11 @@ Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
       Preserve the cursor for the next wait. Maximum timeout: 25000 ms.
 Checkpoint: checkpoint (read selected chat Work and bounded open requests addressed to you; no writes)
 Edit:         edit <id> [--title <t>] [--description <text>|--description-file <path>]
-                [--done-when <text>] [--executor <exec|local:tedi>] [--risk low|medium|high|critical] [--priority <p>]
+                [--done-when <text>] [--executor <exec|local:tedi|unassigned>] [--risk low|medium|high|critical] [--priority <p>]
                 [--task-deadline <duration|iso>] [--renew-purpose [--expires <duration|iso>]]
               Changes accepted or proposed Work; --done-when is owner/admin only and a
               running Attempt reads the new text. accept cannot change a done-when.
-              Assign an executor to accepted Work with edit <id> --executor <exec>.
+              Use --executor unassigned to clear the pin and let Clef choose.
               Owner/admin renewal of accepted Work that readiness reports as
               task_contract_blocked or purpose_blocked: --task-deadline 7d moves an
               elapsed task deadline (at most 30 days ahead; delegated child Work whose

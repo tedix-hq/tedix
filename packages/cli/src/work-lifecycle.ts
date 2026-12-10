@@ -920,7 +920,10 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	const { taskDeadline, renewPurpose, expires } = ctx.work;
 	if (expires !== undefined && !renewPurpose)
 		throw new Error("work edit takes --expires only with --renew-purpose");
-	const executor = workExecutorArg(ctx.work.executor);
+	const clearExecutor = ctx.work.executor?.trim() === "unassigned";
+	const executor = clearExecutor
+		? undefined
+		: workExecutorArg(ctx.work.executor);
 	if (desc !== undefined && descriptionFile !== undefined)
 		throw new Error(
 			"work edit takes --description or --description-file, not both",
@@ -933,9 +936,11 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 		...(title?.trim() ? { title: title.trim() } : {}),
 		...(description === undefined ? {} : { description: description.trim() }),
 		...(doneWhen?.trim() ? { doneLooksLike: doneWhen.trim() } : {}),
-		...(executor
-			? { executorReference: workExecutorReferenceArg(executor) }
-			: {}),
+		...(clearExecutor
+			? { executorReference: null }
+			: executor
+				? { executorReference: workExecutorReferenceArg(executor) }
+				: {}),
 		...(risk === undefined
 			? {}
 			: { riskLevel: WorkItemRiskLevelSchema.parse(risk) }),

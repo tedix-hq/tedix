@@ -500,7 +500,7 @@ describe("shared lane admission on migrated D1", () => {
 		},
 	);
 
-	it("restores exactly one Attempt per owner grant and ignores cancelled runs", async () => {
+	it("restores one Attempt per LEAD grant and records the granting session", async () => {
 		const f = fixture();
 		f.seed("one", "maker", { maxAttempts: 1 });
 		const settle = async (attemptId: string, outcome: "failed" | "cancelled") =>
@@ -516,20 +516,24 @@ describe("shared lane admission on migrated D1", () => {
 						: undefined,
 				settledAt: "2026-08-20T01:00:10.000Z",
 			});
-		const grant = (attemptId: string, id: string) =>
+		const grant = (attemptId: string) =>
 			grantLaneAttempt(f.db, {
-				id,
 				orgId: "org",
 				workItemId: "one",
 				attemptId,
-				userId: "owner",
+				expectedWorkItemVersion: 1,
+				actor: {
+					type: "external_agent",
+					id: "lead",
+					sessionId: "lead-session",
+				},
 				reason: "The dispatcher wasted this Attempt",
 				now,
 			});
 		// A cancelled run (deferred or waiting) did not execute the brief.
 		const deferred = await f.start("one");
 		await settle(deferred.attempt.id, "cancelled");
-		await expect(grant(deferred.attempt.id, "grant-cancelled")).rejects.toThrow(
+		await expect(grant(deferred.attempt.id)).rejects.toThrow(
 			/failed or expired/,
 		);
 		const failed = (await f.start("one", "-second")).attempt.id;
@@ -537,21 +541,22 @@ describe("shared lane admission on migrated D1", () => {
 		expect((await f.admit("one", "-exhausted")).rejectionReason).toBe(
 			"Attempt retry limit (1) exhausted; the owner must grant one extra Attempt with work attempt-grant one.",
 		);
-		const recorded = await grant(failed, "grant-1");
+		const recorded = await grant(failed);
 		expect(recorded).toMatchObject({ attemptId: failed, workItemId: "one" });
 		expect(
 			f.sqlite
 				.prepare(
-					"SELECT actor_type, actor_id, json_extract(payload,'$.reason') AS reason FROM work_events WHERE id='grant-1'",
+					"SELECT actor_type, actor_id, actor_session_id, json_extract(payload,'$.reason') AS reason FROM work_events WHERE id=?",
 				)
-				.get(),
+				.get(recorded.id),
 		).toEqual({
-			actor_type: "user",
-			actor_id: "owner",
+			actor_type: "external_agent",
+			actor_id: "lead",
+			actor_session_id: "lead-session",
 			reason: "The dispatcher wasted this Attempt",
 		});
 		// The same Attempt cannot be replaced twice.
-		await expect(grant(failed, "grant-2")).rejects.toThrow(/only once/);
+		await expect(grant(failed)).rejects.toThrow(/only once/);
 		expect((await f.admit("one", "-granted")).decision).toBe("admitted");
 	});
 

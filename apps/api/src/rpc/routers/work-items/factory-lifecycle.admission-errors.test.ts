@@ -16,6 +16,9 @@ import {
 	WorkAdmissionSpecificationError,
 } from "@tedix/db/queries/work-items/admissions";
 import type { BaseContext } from "../../orpc";
+import { createDbClient } from "@tedix/db/client";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 
 /** Neither error leaf is an exported subpath; both mappers key on name + code. */
 function namedError(name: string, code: string, message: string) {
@@ -455,18 +458,53 @@ describe("grantLaneAttempt", () => {
 		});
 	}
 
-	it.each([
-		{ externalAgentSessionId: "agent-session" },
-		{ ownerHostSessionId: "owner-host-session" },
-	])(
-		"refuses an agent session before recording anything (%o)",
-		async (context) => {
-			const error = await caught(() => grant(context));
-			expect(error).toBeInstanceOf(ORPCError);
-			expect((error as ORPCError<string, unknown>).code).toBe("FORBIDDEN");
-			expect(mocks.grant).not.toHaveBeenCalled();
-		},
-	);
+	it("grants only the active organization's designated LEAD and uses its verified session", async () => {
+		const sqlite = createMigratedSqlite();
+		const lead = "33333333-3333-4333-8333-333333333333";
+		sqlite
+			.prepare(
+				"INSERT INTO organizations (id, name, slug, metadata) VALUES ('org-1', 'Example', 'example', ?)",
+			)
+			.run(
+				JSON.stringify({
+					delegatedApprovals: { enabled: true, leadAgents: { owner: lead } },
+				}),
+			);
+		sqlite.exec(
+			"INSERT INTO organization_members (id, organization_id, user_id, descope_user_id, email, role, status) VALUES ('membership', 'org-1', 'owner', 'owner-subject', 'owner@example.test', 'owner', 'active')",
+		);
+		const db = createDbClient(createD1Facade(sqlite));
+		mocks.access.mockResolvedValue({
+			...workItem,
+			disposition: "accepted",
+			workKind: "coding",
+			requiredAuthorities: [],
+		});
+		const executor = {
+			type: "external_agent",
+			id: lead,
+			sessionId: "lead-session",
+		};
+		mocks.external.mockResolvedValueOnce({
+			executor: { ...executor, id: "other-agent" },
+		});
+		await expect(grant({ db })).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.grant).not.toHaveBeenCalled();
+		mocks.external.mockResolvedValue({ executor });
+		await grant({ db });
+		expect(mocks.ownerAdmin).not.toHaveBeenCalled();
+		expect(mocks.grant).toHaveBeenCalledWith(
+			db,
+			expect.objectContaining({
+				actor: executor,
+				attemptId,
+				expectedWorkItemVersion: workItem.version,
+			}),
+		);
+		sqlite.exec("UPDATE organization_members SET role='member'");
+		await expect(grant({ db })).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(mocks.grant).toHaveBeenCalledTimes(1);
+	});
 
 	it("records the owner as the grantor of the named Attempt", async () => {
 		mocks.grant.mockResolvedValue({ id: "grant-1" });
@@ -482,7 +520,7 @@ describe("grantLaneAttempt", () => {
 				orgId: workItem.orgId,
 				workItemId: workItem.id,
 				attemptId,
-				userId: "user-1",
+				actor: { type: "user", id: "user-1" },
 				reason: "Wasted rerun",
 			}),
 		);

@@ -778,7 +778,7 @@ const ACCESS_LEVEL_OVERRIDES: Record<string, ToolAccessLevel> = {
 	record_agent_session_events: "write",
 	get_work_admission_specification: "read",
 	replace_work_admission_specification: "admin",
-	grant_work_lane_attempt: "admin",
+	grant_work_lane_attempt: "write",
 	run_tedi_turn: "write",
 	put_work_resource_pool: "admin",
 	put_work_budget_envelope: "admin",

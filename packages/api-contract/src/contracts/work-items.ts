@@ -1012,9 +1012,11 @@ export const workItemsContract = oc
 						.describe(
 							"Owner/admin dispatcher reassignment when the assigned tool is unreachable or unavailable (out of credits, at its limit, signed out). Preserves the Work revision and failure hold; cannot accompany specification edits. Work with metadata.onlyExecutor stays on its tool.",
 						),
-					executorReference: WorkExecutorReferenceSchema.optional().describe(
-						"The executor's type and ID. Owners, admins and the Work's tedi steward may set it. External agents codex and claude-code queue a fresh session on accepted Work.",
-					),
+					executorReference: WorkExecutorReferenceSchema.nullable()
+						.optional()
+						.describe(
+							"The executor's type and ID. Owners and admins can pass null to clear the pin and return Work to automatic routing. External agents codex and claude-code queue a fresh session on accepted Work.",
+						),
 					laneDispatch: LaneDispatchPlanSchema.optional(),
 					planning: WorkPlanningLabelsSchema.optional().describe(
 						"Planning labels: complexity (mechanical, general or hard), size and an estimate in working hours. Like priority, they leave the admitted specification and any running Attempt unchanged.",
@@ -1162,7 +1164,7 @@ export const workItemsContract = oc
 				path: "/{id}/lane-attempt-grants",
 				summary: "Grant one extra lane Attempt",
 				description:
-					"An organization owner or admin restores one lane Attempt on open Work by naming a failed or expired Attempt it replaces. The grant is recorded with who approved it and why; each Attempt can be replaced once. Agents cannot grant Attempts.",
+					"An organization owner or admin can replace a failed or expired Attempt on open Work once. The owner's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
 			})
 			.input(LaneAttemptGrantInputSchema)
 			.output(LaneAttemptGrantSchema),

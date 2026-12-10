@@ -3327,11 +3327,11 @@ describe("atomic admission and Attempt start", () => {
 				rejectionCode: "evaluation_required",
 			});
 			await grantLaneAttempt(f.db, {
-				id: "owner-grant",
 				orgId: "org",
 				workItemId: "work",
 				attemptId: attempt.id,
-				userId: "user",
+				expectedWorkItemVersion: 1,
+				actor: { type: "user", id: "user" },
 				reason: "Retry after fixing the failure",
 				now,
 			});
