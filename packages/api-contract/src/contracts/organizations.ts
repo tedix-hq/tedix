@@ -52,10 +52,6 @@ import {
 	VerifyHumanMcpGrantInputSchema,
 	VerifyHumanMcpGrantResultSchema,
 } from "../schemas/mcp-grant";
-export type {
-	StageHumanMcpConsentInput,
-	VerifyHumanMcpGrantInput,
-} from "../schemas/mcp-grant";
 import {
 	createPaginatedResponseSchema,
 	PaginationSchema,

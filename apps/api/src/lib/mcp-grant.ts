@@ -2,8 +2,8 @@ import { tracing } from "@tedix/worker-kit/tracing";
 import type {
 	StageHumanMcpConsentInput,
 	VerifyHumanMcpGrantInput,
-} from "@tedix/api-contract/contracts/organizations";
-import type { VerifySignedHumanMcpGrantInput } from "@tedix/api-contract/schemas/mcp-grant";
+	VerifySignedHumanMcpGrantInput,
+} from "@tedix/api-contract/schemas/mcp-grant";
 import {
 	allowDescopeClientPartialScopes,
 	loadDescopeMcpServer,

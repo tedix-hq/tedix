@@ -1,6 +1,6 @@
 import { formatDurationMs } from "@/lib/time";
 import { useQuery } from "@tanstack/react-query";
-import type { RecentExecutionsSchema } from "@tedix/api-contract/contracts/analytics";
+import type { RecentExecutionsSchema } from "@tedix/api-contract/schemas/analytics";
 import { CaretRight, Code } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import type { z } from "zod";

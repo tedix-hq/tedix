@@ -1,6 +1,6 @@
 import { formatDurationMs } from "@/lib/time";
 import { formatCount, formatPercentPoints, formatBytes } from "@/lib/format";
-import type { AppToolBreakdownSchema } from "@tedix/api-contract/contracts/analytics";
+import type { AppToolBreakdownSchema } from "@tedix/api-contract/schemas/analytics";
 import type { z } from "zod";
 import { Meter } from "@/components/kumo/meter";
 import { Collection } from "@/components/kumo/page";

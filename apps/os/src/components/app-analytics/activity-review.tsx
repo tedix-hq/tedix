@@ -1,6 +1,6 @@
 import { formatDurationMs } from "@/lib/time";
 import { formatPercent } from "@/lib/format";
-import type { HumanActivityReviewSchema } from "@tedix/api-contract/contracts/analytics";
+import type { HumanActivityReviewSchema } from "@tedix/api-contract/schemas/analytics";
 import type {
 	ActivityReviewGroup,
 	PrincipalDescriptor,

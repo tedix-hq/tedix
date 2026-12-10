@@ -4,7 +4,7 @@ import { formatDateTime, relativeTime } from "@/lib/time";
  * Pure formatting helpers shared by the app analytics sections.
  */
 
-import type { AppActivityFreshnessSchema } from "@tedix/api-contract/contracts/analytics";
+import type { AppActivityFreshnessSchema } from "@tedix/api-contract/schemas/analytics";
 import type { IdentityCoverage } from "@tedix/api-contract/schemas/analytics";
 import type { z } from "zod";
 

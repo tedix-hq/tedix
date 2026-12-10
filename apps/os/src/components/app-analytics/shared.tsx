@@ -9,7 +9,7 @@ import { formatCount, formatPercentPoints } from "@/lib/format";
 import type {
 	AppActivityFreshnessSchema,
 	AppTimeSeriesSchema,
-} from "@tedix/api-contract/contracts/analytics";
+} from "@tedix/api-contract/schemas/analytics";
 import { ArrowDown, ArrowUp, Pulse, Users } from "@phosphor-icons/react";
 import { useMemo } from "react";
 import type { z } from "zod";

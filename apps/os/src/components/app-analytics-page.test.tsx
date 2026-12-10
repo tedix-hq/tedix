@@ -13,7 +13,7 @@ import type {
 	AppToolBreakdownSchema,
 	HumanActivityReviewSchema,
 	RecentExecutionsSchema,
-} from "@tedix/api-contract/contracts/analytics";
+} from "@tedix/api-contract/schemas/analytics";
 import type {
 	ActivityItem,
 	ActivityReviewGroup,

@@ -16,10 +16,8 @@
 
 import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import { implement } from "@orpc/server";
-import {
-	analyticsContract,
-	type WidgetEvent,
-} from "@tedix/api-contract/contracts/analytics";
+import { analyticsContract } from "@tedix/api-contract/contracts/analytics";
+import type { WidgetEvent } from "@tedix/api-contract/schemas/analytics";
 import { isPlatformPrincipal } from "@tedix/auth/types";
 import {
 	getOrganizationIdForApp,
