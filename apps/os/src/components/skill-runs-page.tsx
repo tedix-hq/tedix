@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
-import { createContext, useContext, useMemo } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
 import {
 	AlertDialog,
@@ -43,6 +43,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
 import { ListState } from "@/components/list-state";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
 import { osApi } from "@/lib/api";
@@ -51,14 +52,17 @@ import {
 	SKILL_RUN_TRIGGER_LABELS,
 	type SkillRunRange,
 	type SkillRunsSearch,
+	canDeleteSkillRunData,
 	hasActiveSkillRun,
 	hasSkillRunFilter,
+	isRevokedSkillRun,
 	isStuckSkillRun,
 	skillRunLogFilter,
 	skillRunResultLine,
 } from "@/lib/skill-runs-search";
 import { osQueryKeys, skillRunsQueryOptions } from "@/lib/os-query-options";
 import { useOsFormattingPreferences } from "@/lib/format";
+import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 
 import {
@@ -342,6 +346,69 @@ function CancelStuckRun({ runId }: { runId: string }) {
 	);
 }
 
+function DeleteRunData({ run }: { run: SkillRunSummary }) {
+	const queryClient = useQueryClient();
+	const [reason, setReason] = useState("");
+	const remove = useMutation({
+		mutationFn: (text: string) =>
+			osApi.skills.revokeSkillRun({
+				runId: run.id,
+				skillId: run.skillId,
+				reason: text,
+			}),
+		onSuccess: () => setReason(""),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skillRuns() }),
+	});
+	const trimmed = reason.trim();
+	return (
+		<AlertDialog>
+			<AlertDialogTrigger
+				render={
+					<Button variant="secondary" size="sm" disabled={remove.isPending} />
+				}
+			>
+				Delete run data
+			</AlertDialogTrigger>
+			<AlertDialogContent>
+				<AlertDialogHeader>
+					<AlertDialogTitle>Delete this run's data?</AlertDialogTitle>
+					<AlertDialogDescription>
+						This deletes the run's files and the memory facts it learned. The
+						run stays in the history and shows as revoked. This cannot be
+						undone.
+					</AlertDialogDescription>
+				</AlertDialogHeader>
+				<Textarea
+					aria-label="Reason for deleting the run data"
+					placeholder="Why is this data being deleted?"
+					value={reason}
+					onChange={(event) => setReason(event.target.value)}
+				/>
+				<AlertDialogFooter>
+					<AlertDialogCancel>Cancel</AlertDialogCancel>
+					<AlertDialogAction
+						variant="destructive"
+						disabled={!trimmed}
+						onClick={() => remove.mutate(trimmed)}
+					>
+						Delete run data
+					</AlertDialogAction>
+				</AlertDialogFooter>
+			</AlertDialogContent>
+			{remove.isError ? (
+				<div role="alert">
+					<Text role="label" tone="error">
+						{orpcErrorCode(remove.error) === "CONFLICT"
+							? "The run data was not deleted because the run is still active or changing. Wait for it to finish, then try again."
+							: errorMessage(remove.error, "Could not delete the run data.")}
+					</Text>
+				</div>
+			) : null}
+		</AlertDialog>
+	);
+}
+
 export function SkillRunTable({
 	runs,
 	filtered = false,
@@ -355,7 +422,7 @@ export function SkillRunTable({
 	/** The status is the only filter set. */
 	statusOnly?: boolean;
 	page?: number;
-	/** Offer "Stop run" on a stuck run. */
+	/** Offer "Stop run" on a stuck run and "Delete run data" on an ended one. */
 	canCancel?: boolean;
 	/** Offer "Run again" on each run. */
 	onRunAgain?: (run: SkillRunSummary) => void;
@@ -408,6 +475,9 @@ export function SkillRunTable({
 										<RunStatusChip status={run.status} />
 									</Link>
 									{stuck ? <Badge variant="warning">Stuck</Badge> : null}
+									{isRevokedSkillRun(run) ? (
+										<Badge variant="secondary">Revoked</Badge>
+									) : null}
 								</span>
 								{run.skillRevision != null ? (
 									<Text role="label" tone="secondary">
@@ -452,7 +522,9 @@ export function SkillRunTable({
 								) : (
 									"—"
 								)}
-								{run.status === "failed" && run.errorPreview ? (
+								{run.status === "failed" &&
+								run.errorPreview &&
+								!isRevokedSkillRun(run) ? (
 									<div className="mt-1">
 										<SkillRunDiagnostics error={run.errorPreview} />
 									</div>
@@ -460,6 +532,11 @@ export function SkillRunTable({
 								{stuck && canCancel ? (
 									<div className="mt-1">
 										<CancelStuckRun runId={run.id} />
+									</div>
+								) : null}
+								{canCancel && canDeleteSkillRunData(run) ? (
+									<div className="mt-1">
+										<DeleteRunData run={run} />
 									</div>
 								) : null}
 								{onRunAgain ? (

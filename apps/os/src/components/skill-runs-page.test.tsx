@@ -18,9 +18,16 @@ vi.mock("@/components/activity-runs", () => ({
 }));
 const read = vi.hoisted(() => vi.fn());
 const cancel = vi.hoisted(() => vi.fn());
+const revoke = vi.hoisted(() => vi.fn());
 const canManage = vi.hoisted(() => ({ value: true }));
 vi.mock("@/lib/api", () => ({
-	osApi: { skills: { runWorkflowHistory: read, runWorkflowCancel: cancel } },
+	osApi: {
+		skills: {
+			runWorkflowHistory: read,
+			runWorkflowCancel: cancel,
+			revokeSkillRun: revoke,
+		},
+	},
 }));
 vi.mock("@/lib/tedi-permissions", () => ({
 	useCanManageTedis: () => canManage.value,
@@ -205,6 +212,7 @@ describe("skill run log", () => {
 	afterEach(() => {
 		canManage.value = true;
 		cancel.mockReset();
+		revoke.mockReset();
 	});
 
 	it("says on each row what started the run and what came of it", async () => {
@@ -387,5 +395,118 @@ describe("skill run log", () => {
 		]);
 		expect(row("old")?.textContent).toContain("Stuck");
 		expect(row("old")?.querySelector("button")).toBeNull();
+	});
+
+	it("offers Delete run data only on ended runs and shows the run as revoked afterwards", async () => {
+		const ended = ["completed", "failed", "canceled"] as const;
+		const rows: SkillRunSummary[] = [
+			...ended.map((status) => ({ ...run, id: status, status })),
+			{ ...run, id: "live", status: "running", completedAt: null },
+			{ ...run, id: "paused", status: "paused", completedAt: null },
+			{
+				...run,
+				id: "gone",
+				status: "failed",
+				hasError: true,
+				errorPreview: "REVOKED: Customer asked",
+			},
+		];
+		const { row, button, node } = await mountLog({}, rows);
+		const offered = (id: string) =>
+			[...(row(id)?.querySelectorAll("button") ?? [])].some(
+				(item) => item.textContent?.trim() === "Delete run data",
+			);
+		expect(ended.map(offered)).toEqual([true, true, true]);
+		expect(offered("live")).toBe(false);
+		expect(offered("paused")).toBe(false);
+		expect(offered("gone")).toBe(false);
+		expect(row("gone")?.textContent).toContain("Revoked");
+		expect(row("gone")?.textContent).toContain(
+			"Run data deleted: Customer asked",
+		);
+
+		revoke.mockResolvedValue({ runId: "completed", revoked: true });
+		read.mockResolvedValue({
+			runs: rows.map((item) =>
+				item.id === "completed"
+					? { ...item, hasError: true, errorPreview: "REVOKED: Customer asked" }
+					: item,
+			),
+		});
+		await act(async () =>
+			[...row("completed")!.querySelectorAll("button")]
+				.find((item) => item.textContent?.trim() === "Delete run data")!
+				.click(),
+		);
+		const confirm = () =>
+			[...document.querySelectorAll('[role="alertdialog"] button')].find(
+				(item) => item.textContent?.trim() === "Delete run data",
+			) as HTMLButtonElement;
+		expect(confirm().disabled).toBe(true);
+		const reason = document.querySelector<HTMLTextAreaElement>(
+			'[role="alertdialog"] textarea',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(reason, "Customer asked");
+			reason.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () => confirm().click());
+		await act(async () => {
+			await new Promise((done) => setTimeout(done, 20));
+		});
+		expect(revoke).toHaveBeenCalledWith({
+			runId: "completed",
+			skillId: "example-skill",
+			reason: "Customer asked",
+		});
+		expect(row("completed")?.textContent).toContain("Revoked");
+		expect(offered("completed")).toBe(false);
+		expect(node.querySelector('[role="alert"]')).toBeNull();
+		expect(button("Delete run data")).toBeDefined();
+	});
+
+	it("shows an inline error when the run is still active on the server", async () => {
+		revoke.mockRejectedValue(
+			Object.assign(new Error("WORKFLOW_ENGINE_NOT_TERMINAL"), {
+				code: "CONFLICT",
+			}),
+		);
+		const { row } = await mountLog({}, [{ ...run, id: "stale" }]);
+		await act(async () =>
+			[...row("stale")!.querySelectorAll("button")]
+				.find((item) => item.textContent?.trim() === "Delete run data")!
+				.click(),
+		);
+		const reason = document.querySelector<HTMLTextAreaElement>(
+			'[role="alertdialog"] textarea',
+		)!;
+		await act(async () => {
+			Object.getOwnPropertyDescriptor(
+				HTMLTextAreaElement.prototype,
+				"value",
+			)!.set!.call(reason, "Cleanup");
+			reason.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		await act(async () =>
+			[...document.querySelectorAll('[role="alertdialog"] button')]
+				.find((item) => item.textContent?.trim() === "Delete run data")!
+				.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+		);
+		await act(async () => {
+			await new Promise((done) => setTimeout(done, 20));
+		});
+		expect(row("stale")?.textContent).not.toContain("Revoked");
+		expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+			"still active or changing",
+		);
+	});
+
+	it("offers no Delete run data to someone who cannot manage runs", async () => {
+		canManage.value = false;
+		const { row } = await mountLog({}, [run]);
+		expect(row("example-run")?.textContent).not.toContain("Delete run data");
 	});
 });

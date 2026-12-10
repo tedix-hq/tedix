@@ -94,6 +94,39 @@ export const SKILL_RUN_TRIGGER_LABELS: Record<SkillRunTrigger, string> = {
 	test: "Test",
 };
 
+/** Statuses a run can be deleted from: it has ended, so nothing still writes to it. */
+export const DELETABLE_SKILL_RUN_STATUSES: readonly SkillRunStatus[] = [
+	"completed",
+	"failed",
+	"canceled",
+];
+
+/** The stored error of a run whose data was deleted: `REVOKED` or `REVOKED: <reason>`. */
+export function skillRunRevokedReason(
+	run: Pick<SkillRunSummary, "errorPreview">,
+): string | null {
+	const error = run.errorPreview;
+	if (error === "REVOKED") return "";
+	if (error?.startsWith("REVOKED:"))
+		return error.slice("REVOKED:".length).trim();
+	return null;
+}
+
+export function isRevokedSkillRun(
+	run: Pick<SkillRunSummary, "errorPreview">,
+): boolean {
+	return skillRunRevokedReason(run) !== null;
+}
+
+/** Ended and not yet deleted, so "Delete run data" may be offered. */
+export function canDeleteSkillRunData(
+	run: Pick<SkillRunSummary, "status" | "errorPreview">,
+): boolean {
+	return (
+		DELETABLE_SKILL_RUN_STATUSES.includes(run.status) && !isRevokedSkillRun(run)
+	);
+}
+
 /** A run still queued or running this long after it started is flagged. */
 export const STUCK_AFTER_HOURS = 6;
 
@@ -146,6 +179,12 @@ export function skillRunResultLine(
 	now: Date = new Date(),
 ): SkillRunResultLine | null {
 	const test = run.trigger === "test";
+	const revoked = skillRunRevokedReason(run);
+	if (revoked !== null)
+		return {
+			text: revoked ? `Run data deleted: ${revoked}` : "Run data deleted",
+			tone: "secondary",
+		};
 	if (run.status === "failed") {
 		const reason =
 			plainRunErrorReason(run.errorPreview) ?? "No error reason was recorded.";
