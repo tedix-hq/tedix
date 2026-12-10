@@ -10,7 +10,10 @@ import { ApprovalManifestReview } from "@/components/approval-manifest";
 import { ApprovalProvenanceHistory } from "@/components/approval-provenance";
 import {
 	type ApprovalListItem,
+	type ApprovalFilter,
 	collapseIdenticalItems,
+	describeApprovalFilter,
+	filterApprovalItems,
 	isOpenDecision,
 	useApprovalInbox,
 } from "@/components/approval-inbox";
@@ -42,8 +45,14 @@ import {
 	SectionHeading,
 	SectionTitle,
 } from "@/components/kumo/page";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
-import { SelectItem } from "@/components/kumo/select";
 import { Surface } from "@/components/kumo/surface";
 import {
 	Tabs,
@@ -129,10 +138,18 @@ export function expiryLabel(expiresAt: string, now = new Date()): string {
 export function WorkApprovalsPage({
 	focusProposalId,
 	focusApprovalId,
+	filter,
+	onFilterChange,
 }: {
 	focusProposalId?: string;
 	focusApprovalId?: string;
+	/** The tedi and tool the list is narrowed to (carried in the URL). */
+	filter?: ApprovalFilter;
+	onFilterChange?: (filter: ApprovalFilter) => void;
 } = {}) {
+	const [localFilter, setLocalFilter] = useState<ApprovalFilter>({});
+	const activeFilter = filter ?? localFilter;
+	const changeFilter = onFilterChange ?? setLocalFilter;
 	useOsFormattingPreferences();
 	const visibilityKey = focusProposalId
 		? `work-approval:${focusProposalId}`
@@ -172,6 +189,8 @@ export function WorkApprovalsPage({
 						workStartPending={workStartPending}
 						focusProposalId={focusProposalId}
 						focusApprovalId={focusApprovalId}
+						filter={activeFilter}
+						onFilterChange={changeFilter}
 					/>
 				</TabsContent>
 				<TabsContent className="pt-2 pb-28 md:pb-16" value="auto">
@@ -206,14 +225,20 @@ function NeedsYou({
 	workStartPending,
 	focusProposalId,
 	focusApprovalId,
+	filter,
+	onFilterChange,
 }: {
 	inbox: Inbox;
 	workStartPending: readonly WorkStartRow[];
 	focusProposalId?: string;
 	focusApprovalId?: string;
+	filter: ApprovalFilter;
+	onFilterChange: (filter: ApprovalFilter) => void;
 }) {
-	const rows = collapseIdenticalItems(inbox.items);
-	const recommended = inbox.items.filter(
+	const filtered = filterApprovalItems(inbox.items, filter);
+	const filterLabel = describeApprovalFilter(inbox.items, filter);
+	const rows = collapseIdenticalItems(filtered);
+	const recommended = filtered.filter(
 		(item) => item.recommendation === "approved" && isOpenDecision(item),
 	);
 	const [confirmBulk, setConfirmBulk] = useState(false);
@@ -364,13 +389,29 @@ function NeedsYou({
 									variant="secondary"
 								>
 									Approve {recommended.length} recommended
+									{filterLabel ? ` for ${filterLabel}` : ""}
 								</Button>
 							)
 						) : null}
 					</div>
+					{inbox.items.length > 0 ? (
+						<ApprovalFilters
+							items={inbox.items}
+							filter={filter}
+							onChange={onFilterChange}
+						/>
+					) : null}
+					{inbox.items.length > 0 && filtered.length === 0 ? (
+						<Text as="p" className="m-0" role="body" tone="secondary">
+							No waiting requests match {filterLabel ?? "this filter"}. Clear
+							the filter to see all {inbox.items.length}.
+						</Text>
+					) : null}
 					{confirmBulk ? (
 						<Text as="p" className="m-0" role="label" tone="secondary">
-							Recommended for approval. Check each request before approving:{" "}
+							Recommended for approval
+							{filterLabel ? ` (filtered to ${filterLabel})` : ""}. Check each
+							request before approving:{" "}
 							{recommended
 								.map((item) => sanitizeUntrustedText(item.title))
 								.join("; ")}
@@ -413,6 +454,68 @@ function NeedsYou({
 			)}
 			{handedInRows.length > 0 ? <HandedInCards rows={handedInRows} /> : null}
 			{inbox.expired.length > 0 ? <ExpiredRequests inbox={inbox} /> : null}
+		</div>
+	);
+}
+
+const ANY = "any";
+
+function ApprovalFilters({
+	items,
+	filter,
+	onChange,
+}: {
+	items: readonly ApprovalListItem[];
+	filter: ApprovalFilter;
+	onChange: (filter: ApprovalFilter) => void;
+}) {
+	const tedis: Record<string, string> = {
+		[ANY]: "Any tedi",
+	};
+	const tools: Record<string, string> = { [ANY]: "Any tool" };
+	for (const item of items) {
+		if (item.tedi) tedis[item.tedi.id] = item.tedi.name;
+		if (item.actionType) tools[item.actionType] = item.actionType;
+	}
+	// A filter from the URL stays visible even when nothing matches it now.
+	if (filter.tedi && !tedis[filter.tedi]) tedis[filter.tedi] = filter.tedi;
+	if (filter.tool && !tools[filter.tool]) tools[filter.tool] = filter.tool;
+	const pick =
+		(key: keyof ApprovalFilter) => (next: string | null | undefined) =>
+			onChange({
+				...filter,
+				[key]: !next || next === ANY ? undefined : next,
+			});
+	return (
+		<div className="grid gap-2 sm:grid-cols-2">
+			{(
+				[
+					["tedi", "Tedi", tedis],
+					["tool", "Tool", tools],
+				] as const
+			).map(([key, label, options]) => (
+				<div className="grid min-w-0 gap-1" key={key}>
+					<Text as="span" role="label" tone="secondary">
+						{label}
+					</Text>
+					<Select
+						value={filter[key] ?? ANY}
+						items={options}
+						onValueChange={pick(key)}
+					>
+						<SelectTrigger aria-label={label} className="w-full">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{Object.entries(options).map(([value, text]) => (
+								<SelectItem key={value} value={value}>
+									{text}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			))}
 		</div>
 	);
 }

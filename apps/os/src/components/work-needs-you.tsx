@@ -327,6 +327,15 @@ export function WorkNeedsYou({
 					<WorkApprovalsPage
 						focusProposalId={search.proposal}
 						focusApprovalId={search.approval}
+						filter={{ tedi: search.tedi, tool: search.tool }}
+						onFilterChange={(next) =>
+							navigate({
+								tab: "needs-you",
+								type: "approvals",
+								...(next.tedi ? { tedi: next.tedi } : {}),
+								...(next.tool ? { tool: next.tool } : {}),
+							})
+						}
 					/>
 				</Suspense>
 			) : type === "questions" ? (

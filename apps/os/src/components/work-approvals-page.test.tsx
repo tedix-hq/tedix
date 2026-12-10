@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import {
 	approvalOutcome,
+	filterApprovalItems,
 	runtimeApprovalItem,
 } from "@/components/approval-inbox";
 import {
@@ -114,11 +115,12 @@ function renderPage(
 	requests: unknown[],
 	executions: unknown[] = [],
 	homeRuns: unknown[] = [],
+	filter?: { tedi?: string; tool?: string },
 ) {
 	const client = pageClient(requests, executions, homeRuns);
 	const html = renderToStaticMarkup(
 		<QueryClientProvider client={client}>
-			<WorkApprovalsPage />
+			<WorkApprovalsPage filter={filter} />
 		</QueryClientProvider>,
 	);
 	client.clear();
@@ -201,6 +203,63 @@ describe("Approvals page", () => {
 		expect(html.indexOf("Example task 24")).toBeLessThan(
 			html.indexOf("Example task 0<"),
 		);
+	});
+
+	describe("filtering by tedi and tool", () => {
+		const low = (index: number, hours: number) => {
+			const request = runtimeRequest(index, hours);
+			return {
+				...request,
+				payload: { ...request.payload, riskTier: "low" },
+			};
+		};
+		const other = (index: number) => ({
+			...low(index, 10),
+			tediId: "other-tedi",
+			actionType: "other.action",
+		});
+		const requests = [low(1, 10), low(2, 11), low(3, 12), other(4), other(5)];
+		const items = requests.map((request) =>
+			runtimeApprovalItem(request, {
+				"example-tedi": "Example tedi",
+				"other-tedi": "Other tedi",
+			}),
+		);
+
+		it("keeps only rows that match every chosen filter", () => {
+			const ids = (filter: { tedi?: string; tool?: string }) =>
+				filterApprovalItems(items, filter).map((item) => item.key);
+			expect(ids({})).toHaveLength(5);
+			expect(ids({ tedi: "other-tedi" })).toEqual([
+				items[3]!.key,
+				items[4]!.key,
+			]);
+			expect(ids({ tool: "home.tool_write" })).toHaveLength(3);
+			expect(ids({ tedi: "other-tedi", tool: "home.tool_write" })).toEqual([]);
+		});
+
+		it("scopes Approve all recommended to the filtered rows and names the filter", () => {
+			const text = (html: string) => html.replace(/<!-- -->/g, "");
+			const all = text(renderPage(requests));
+			expect(all).toContain("Approve 5 recommended");
+			const html = text(
+				renderPage(requests, [], [], { tool: "home.tool_write" }),
+			);
+			expect(html).toContain("Approve 3 recommended");
+			expect(html).toContain("for home.tool_write");
+			expect(html.match(/data-approval-card=""/g)).toHaveLength(3);
+			expect(html).not.toContain("Approve 5 recommended");
+		});
+
+		it("says so when the filter matches nothing", () => {
+			const html = renderPage(requests, [], [], {
+				tedi: "other-tedi",
+				tool: "home.tool_write",
+			});
+			expect(html).toContain("No waiting requests match");
+			expect(html).not.toContain('data-approval-card=""');
+			expect(html).not.toContain("recommended");
+		});
 	});
 
 	it("speaks plain English with one-tap decisions", () => {

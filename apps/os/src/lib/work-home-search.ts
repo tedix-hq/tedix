@@ -34,6 +34,9 @@ export type WorkHomeSearch = {
 	/** Approvals: the proposal or runtime approval a link opens. */
 	proposal?: string;
 	approval?: string;
+	/** Approvals: keep one tedi's requests, or one tool or action's. */
+	tedi?: string;
+	tool?: string;
 	/** Questions: whose requests, and whether answered ones show. */
 	requests?: "outbox" | "audit";
 	state?: "all";
@@ -63,6 +66,12 @@ function id(value: unknown): string | undefined {
 	return typeof value === "string" && uuid.test(value) ? value : undefined;
 }
 
+function shortText(value: unknown): string | undefined {
+	return typeof value === "string" && value.length > 0 && value.length <= 200
+		? value
+		: undefined;
+}
+
 /** Every Work URL parameter, validated; anything else is dropped. */
 export function workHomeSearch(
 	search: Record<string, unknown>,
@@ -73,6 +82,8 @@ export function workHomeSearch(
 		plan: oneOf(PLANNED_VIEWS, search.plan),
 		proposal: id(search.proposal),
 		approval: id(search.approval),
+		tedi: shortText(search.tedi),
+		tool: shortText(search.tool),
 		requests: oneOf(["outbox", "audit"] as const, search.requests),
 		state: oneOf(["all"] as const, search.state),
 		project: id(search.project),

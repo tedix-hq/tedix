@@ -283,6 +283,35 @@ export function isActionableRuntimeApproval(approval: {
 	);
 }
 
+/** Narrow the Needs you list to one tedi and/or one tool or action. */
+export type ApprovalFilter = { tedi?: string; tool?: string };
+
+export function filterApprovalItems(
+	items: readonly ApprovalListItem[],
+	filter: ApprovalFilter,
+): ApprovalListItem[] {
+	return items.filter(
+		(item) =>
+			(!filter.tedi || item.tedi?.id === filter.tedi) &&
+			(!filter.tool || item.actionType === filter.tool),
+	);
+}
+
+/** Words for the confirm text, e.g. "for Scout · mcp.tool_call". */
+export function describeApprovalFilter(
+	items: readonly ApprovalListItem[],
+	filter: ApprovalFilter,
+): string | null {
+	const parts: string[] = [];
+	if (filter.tedi)
+		parts.push(
+			items.find((item) => item.tedi?.id === filter.tedi)?.tedi?.name ??
+				filter.tedi,
+		);
+	if (filter.tool) parts.push(filter.tool);
+	return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 /** Rows grouped by the tedi they act for, largest group first. */
 export function groupApprovalItems(
 	items: readonly ApprovalListItem[],
