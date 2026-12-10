@@ -1,3 +1,5 @@
+import type { AgentUsage } from "@tedix/api-contract/schemas/billing";
+import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import type {
 	BillingLedgerOutput,
 	CostDrilldownOutput,
@@ -22,6 +24,8 @@ export function orgUsageHelp(): string {
 		"        Show the newest billing rows. The period defaults to 7d and the row limit to 200 (max 1000).",
 		"  tedix usage daily [--period <month|7d|30d>] [--json]",
 		"        Show each day's share of the monthly credit allowance used by AI, tool runs and tools. The period defaults to month. Needs platform:admin.",
+		"  tedix usage agents [--period <24h|7d|30d|90d>] [--json]",
+		"        Show coding agent runs, tokens, estimated cost, unpriced runs and cost per success by agent and by model, as on the Compute page. The period defaults to 7d.",
 	].join("\n");
 }
 
@@ -133,6 +137,156 @@ async function runDailyUsage(
 	return options.json ? JSON.stringify(value, null, 2) : renderDaily(value);
 }
 
+interface AgentUsageRow {
+	runs: number;
+	unpricedRuns: number;
+	/** Input plus output tokens; null when no run in the row measured tokens. */
+	tokens: number | null;
+	/** Summed estimate of the priced runs; null when no run is priced. */
+	costUsd: number | null;
+}
+
+function agentUsageTotals(groups: AgentUsage["groups"]): AgentUsageRow {
+	let runs = 0;
+	let priced = 0;
+	let cost = 0;
+	let tokens = 0;
+	let measured = false;
+	for (const row of groups) {
+		runs += row.runs;
+		if (row.costUsd !== null) {
+			priced += row.runs;
+			cost += row.costUsd;
+		}
+		measured ||= row.input !== null || row.output !== null;
+		tokens += (row.input ?? 0) + (row.output ?? 0);
+	}
+	return {
+		runs,
+		unpricedRuns: runs - priced,
+		tokens: measured ? tokens : null,
+		costUsd: priced ? cost : null,
+	};
+}
+
+function groupRows<Key>(
+	rows: AgentUsage["groups"],
+	keyOf: (row: AgentUsage["groups"][number]) => Key,
+) {
+	const groups = new Map<Key, AgentUsage["groups"]>();
+	for (const row of rows) {
+		const key = keyOf(row);
+		groups.set(key, [...(groups.get(key) ?? []), row]);
+	}
+	return Array.from(groups, ([key, group]) => ({
+		key,
+		...agentUsageTotals(group),
+	}));
+}
+
+const byCost = (a: AgentUsageRow, b: AgentUsageRow) =>
+	(b.costUsd ?? -1) - (a.costUsd ?? -1);
+
+/** Groups `billing.get_agent_usage` the way the OS Compute page does. */
+export function summarizeAgentUsage(period: string, usage: AgentUsage) {
+	const outcomes = new Map(usage.modelOutcomes.map((row) => [row.model, row]));
+	return {
+		period,
+		from: usage.from,
+		to: usage.to,
+		agents: groupRows(usage.groups, (row) => agentHarnessName(row.harness))
+			.sort((a, b) => byCost(a, b) || a.key.localeCompare(b.key))
+			.map(({ key, ...row }) => ({ agent: key, ...row })),
+		models: groupRows(usage.groups, (row) => row.model)
+			.sort((a, b) => byCost(a, b) || (a.key ?? "").localeCompare(b.key ?? ""))
+			.map(({ key, ...row }) => {
+				const outcome = outcomes.get(key);
+				return {
+					model: key,
+					...row,
+					settledAttempts: outcome?.attempts ?? 0,
+					successRate: outcome?.successRate ?? null,
+					costPerSuccessUsd: outcome?.costPerSuccessUsd ?? null,
+				};
+			}),
+		total: agentUsageTotals(usage.groups),
+	};
+}
+
+function usd(value: number | null): string {
+	return value === null ? "—" : `$${value.toFixed(2)}`;
+}
+
+function usageCells(row: AgentUsageRow): string[] {
+	return [
+		String(row.runs),
+		row.tokens === null ? "—" : String(row.tokens),
+		usd(row.costUsd),
+		String(row.unpricedRuns),
+	];
+}
+
+function renderAgentUsage(value: ReturnType<typeof summarizeAgentUsage>) {
+	const heading = `Coding agent usage, ${value.from} to ${value.to} (${value.period})`;
+	if (!value.total.runs) return `${heading}\nNo agent runs in this period.`;
+	const columns = ["Runs", "Tokens", "Estimated USD", "Unpriced runs"];
+	const total = ["Total", ...usageCells(value.total)];
+	return [
+		heading,
+		"",
+		table(
+			["Agent", ...columns],
+			[...value.agents.map((row) => [row.agent, ...usageCells(row)]), total],
+		),
+		"",
+		table(
+			["Model", ...columns, "Success rate", "Cost per success"],
+			[
+				...value.models.map((row) => [
+					row.model ?? "Unknown model",
+					...usageCells(row),
+					row.successRate === null
+						? "—"
+						: `${Math.round(row.successRate * 100)}% of ${row.settledAttempts}`,
+					usd(row.costPerSuccessUsd),
+				]),
+				total,
+			],
+		),
+		"",
+		"Estimated USD sums priced runs only. Success rate and cost per success cover settled Work Attempts.",
+	].join("\n");
+}
+
+async function runAgentUsage(
+	client: GatewayProjectionClient,
+	options: UsageOptions,
+): Promise<string> {
+	const { tediId, source, model, limit } = options;
+	const period = options.period ?? "7d";
+	if (!["24h", "7d", "30d", "90d"].includes(period)) {
+		throw new Error("--period must be 24h, 7d, 30d or 90d for usage agents");
+	}
+	if ([tediId, source, model, limit].some((value) => value !== undefined)) {
+		throw new Error("usage agents only accepts --period and --json");
+	}
+	const program = `async () => await billing.get_agent_usage({ period: ${JSON.stringify(period)} })`;
+	const result = await resolveCodeResult(
+		(page) => client.runCode(page),
+		await client.runCode(program),
+	);
+	if (result.failures) throw new Error(innerFailureMessage(result.failures));
+	if (result.truncated) throw new Error(truncationErrorMessage(result));
+	const value = result.value as AgentUsage | null;
+	if (!Array.isArray(value?.groups) || !Array.isArray(value.modelOutcomes)) {
+		throw new Error("The gateway returned an unexpected usage agents result");
+	}
+	const summary = summarizeAgentUsage(period, value);
+	return options.json
+		? JSON.stringify(summary, null, 2)
+		: renderAgentUsage(summary);
+}
+
 function renderLedger(value: BillingLedgerOutput): string {
 	const rows = value.rows.map((row) => [
 		row.snapshotAt,
@@ -158,13 +312,15 @@ export async function runOrgUsageCommand(
 		(verb !== "summary" &&
 			verb !== "cost" &&
 			verb !== "ledger" &&
-			verb !== "daily")
+			verb !== "daily" &&
+			verb !== "agents")
 	) {
 		throw new Error(
-			"Usage: tedix usage [summary|cost|ledger|daily] (see tedix usage --help)",
+			"Usage: tedix usage [summary|cost|ledger|daily|agents] (see tedix usage --help)",
 		);
 	}
 	if (verb === "daily") return runDailyUsage(client, options);
+	if (verb === "agents") return runAgentUsage(client, options);
 	const { period, tediId, source, model, limit } = options;
 	if (
 		period !== undefined &&

@@ -399,9 +399,9 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "usage",
-		argHint: "[summary|cost|ledger|daily]",
+		argHint: "[summary|cost|ledger|daily|agents]",
 		surface: "gateway-recipe",
-		summary: "Show organization usage, cost and billing ledger",
+		summary: "Show organization usage, cost, billing ledger and agent usage",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: orgUsageHelp,

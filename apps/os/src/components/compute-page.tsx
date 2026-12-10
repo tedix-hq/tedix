@@ -4,6 +4,7 @@ import {
 	type AgentUsage,
 	type AgentUsagePeriod,
 } from "@tedix/api-contract/schemas/billing";
+import { agentHarnessName } from "@tedix/api-contract/utils/agent-harness-name";
 import { CREDIT_VALUE_EUR_MICROS } from "@tedix/api-contract/utils/credit-pricing";
 import { useQuery } from "@tanstack/react-query";
 import { useContext, useState } from "react";
@@ -50,16 +51,7 @@ const PERIOD_NAMES: Record<AgentUsagePeriod, string> = {
 	"30d": "Last 30 days",
 	"90d": "Last 90 days",
 };
-const providerNames: Record<string, string> = {
-	codex: "Codex",
-	"claude-code": "Claude",
-	claude: "Claude",
-	t3: "T3",
-	opencode: "OpenCode",
-	antigravity: "Antigravity",
-	tedi: "Tedis",
-};
-const providerName = (harness: string) => providerNames[harness] ?? harness;
+const providerName = agentHarnessName;
 const creditsName = "Tedix credits";
 const cloudflareName = "Cloudflare";
 const plans = [
