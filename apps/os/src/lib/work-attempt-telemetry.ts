@@ -171,3 +171,38 @@ export function readWorkAttemptTelemetry(
 		summaryLine: summaryParts.length > 0 ? summaryParts.join(" · ") : null,
 	};
 }
+
+export type WorkRunCostTotal = {
+	totalUsd: number;
+	label: string;
+	/** Runs that reported no cost. The total is a floor when this is above 0. */
+	unreported: number;
+	runs: number;
+};
+
+/**
+ * What the Work page says every run on the item cost together, or null when no
+ * run reported a cost. A run with no reported cost is counted, never added as
+ * $0, so a partial total says it is partial.
+ */
+export function sumWorkRunCost(
+	attempts: ReadonlyArray<WorkAttemptTelemetrySource>,
+): WorkRunCostTotal | null {
+	let totalUsd = 0;
+	let reported = 0;
+	for (const attempt of attempts) {
+		const cost = readWorkAttemptTelemetry(attempt).estimatedCostUsd;
+		if (cost === null) continue;
+		totalUsd += cost;
+		reported += 1;
+	}
+	if (reported === 0) return null;
+	const label = formatAttemptCostUsd(totalUsd);
+	if (!label) return null;
+	return {
+		totalUsd,
+		label,
+		unreported: attempts.length - reported,
+		runs: attempts.length,
+	};
+}

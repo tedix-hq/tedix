@@ -33,7 +33,10 @@ import { WorkstationInspectionPanel } from "@/components/workstation-inspection-
 import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { absoluteTime, relativeTime } from "@/lib/time";
-import { readWorkAttemptTelemetry } from "@/lib/work-attempt-telemetry";
+import {
+	readWorkAttemptTelemetry,
+	sumWorkRunCost,
+} from "@/lib/work-attempt-telemetry";
 import { runnerExecutorName } from "@/lib/work-runners";
 import {
 	readWorkRunDrafts,
@@ -759,8 +762,18 @@ export function WorkItemRunSection({
 	if (exactAttempt && run.attemptId !== exactAttempt.id)
 		return <p role="alert">This session’s Work run is unavailable.</p>;
 	const attemptId = run.attemptId;
+	const costTotal = exactAttempt ? null : sumWorkRunCost(attempts);
 	return (
 		<>
+			{costTotal ? (
+				<p className="m-0 text-sm text-kumo-subtle tabular-nums">
+					Run cost: {costTotal.label} estimated across {costTotal.runs}{" "}
+					{costTotal.runs === 1 ? "run" : "runs"}
+					{costTotal.unreported > 0
+						? `, at least this much: ${costTotal.unreported} ${costTotal.unreported === 1 ? "run" : "runs"} reported no cost`
+						: ""}
+				</p>
+			) : null}
 			<WorkItemRunView
 				key={attemptId}
 				workItemId={itemId}
