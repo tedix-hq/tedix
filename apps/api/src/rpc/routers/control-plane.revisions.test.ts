@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { createRouterClient } from "@orpc/server";
 import { createDbClient } from "@tedix/db/client";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import { tediControlPlaneBindingHistory } from "@tedix/db/schema/control-plane-history";
 import {
 	policyPacks,
@@ -38,6 +39,7 @@ function setup() {
 			workspaceTemplateSets,
 			tedis,
 			tediControlPlaneBindingHistory,
+			auditEvents,
 		),
 	);
 	sqlite.exec(`
@@ -201,6 +203,21 @@ describe("policy revision activation", () => {
 				)
 				.all(),
 		).toEqual([{ previous_revision_id: oldId, revision_id: newId }]);
+		// The tedi's change trail reads the pin from the audit log.
+		expect(
+			sqlite
+				.prepare(
+					"SELECT action,actor_id,resource_type,resource_id FROM audit_events",
+				)
+				.all(),
+		).toEqual([
+			{
+				action: "tedi.policy_pack.pinned",
+				actor_id: "user-1",
+				resource_type: "tedi",
+				resource_id: tediId,
+			},
+		]);
 		expect(runtime.triggerCronSync).toHaveBeenLastCalledWith(
 			expect.anything(),
 			{ forceUpdate: false },

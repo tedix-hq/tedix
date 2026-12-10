@@ -201,12 +201,19 @@ export const auditContract = oc
 				method: "GET",
 				path: "/resource/{resourceType}/{resourceId}",
 				summary: "Get audit events by resource",
-				description: "Get all audit events for a specific resource type and ID",
+				description:
+					"Get the newest audit events (up to 100) for a specific resource type and ID, optionally only the listed actions.",
 			})
 			.input(
 				z.object({
 					resourceType: z.string().min(1),
 					resourceId: z.string().min(1),
+					actions: z
+						.array(z.string().min(1).max(200))
+						.min(1)
+						.max(20)
+						.optional()
+						.describe("Return only events with one of these actions."),
 				}),
 			)
 			.output(

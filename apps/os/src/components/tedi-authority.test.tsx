@@ -26,7 +26,8 @@ const delegationApi = vi.hoisted(() => ({
 	listPermissions: vi.fn(),
 	setPermission: vi.fn(),
 }));
-const tedisApi = vi.hoisted(() => ({ get: vi.fn() }));
+const tedisApi = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn() }));
+const auditApi = vi.hoisted(() => ({ getByResource: vi.fn() }));
 const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
 	diffPolicyPackRevisions: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock("@/lib/api", () => ({
 		earnedDelegation: delegationApi,
 		tedis: tedisApi,
 		controlPlane: controlPlaneApi,
+		audit: auditApi,
 	},
 }));
 vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
@@ -504,6 +506,9 @@ beforeEach(() => {
 	});
 	tedisApi.get.mockResolvedValue({ id: TEDI_ID, displayName: "CTO Tedi" });
 	for (const mock of Object.values(controlPlaneApi)) mock.mockReset();
+	tedisApi.list.mockResolvedValue({ data: [] });
+	auditApi.getByResource.mockReset();
+	auditApi.getByResource.mockResolvedValue({ data: [] });
 	viewer.role = "owner";
 	viewer.permissions = [];
 });
@@ -790,6 +795,90 @@ const buttonNamed = (root: ParentNode, name: string) =>
 	Array.from(root.querySelectorAll("button")).find(
 		(button) => button.textContent === name,
 	);
+
+describe("TediAuthority recent changes", () => {
+	const auditEvent = (
+		id: string,
+		action: string,
+		actor: { actorType: string; actorId: string },
+		metadata: Record<string, unknown>,
+	) => ({
+		id,
+		organizationId: "org_1",
+		...actor,
+		action,
+		resourceType: "tedi",
+		resourceId: TEDI_ID,
+		metadata,
+		ipAddress: null,
+		userAgent: null,
+		timestamp: T,
+	});
+
+	it("lists permission toggles and policy pins with who and when", async () => {
+		const opsTedi = "33333333-3333-4333-8333-333333333333";
+		tedisApi.list.mockResolvedValue({
+			data: [{ id: opsTedi, name: "ops", displayName: "Ops Tedi" }],
+		});
+		auditApi.getByResource.mockResolvedValue({
+			data: [
+				auditEvent(
+					"e1",
+					"tedi.permission.turned_off",
+					{ actorType: "user", actorId: "22222222-aaaa" },
+					{ activityName: "Issue refunds" },
+				),
+				auditEvent(
+					"e2",
+					"tedi.policy_pack.pinned",
+					{ actorType: "tedi", actorId: opsTedi },
+					{ version: 4, changeReason: "Tighter refunds" },
+				),
+			],
+		});
+		const { container } = renderSection();
+		await flush();
+		// Only change actions are read, so frequent reads cannot crowd them out.
+		expect(auditApi.getByResource).toHaveBeenCalledWith(
+			expect.objectContaining({
+				resourceType: "tedi",
+				resourceId: TEDI_ID,
+				actions: expect.arrayContaining([
+					"tedi.permission.turned_on",
+					"tedi.permission.turned_off",
+					"tedi.policy_pack.pinned",
+				]),
+			}),
+			expect.anything(),
+		);
+		const rows = container.querySelectorAll("[data-change-action]");
+		expect(rows).toHaveLength(2);
+		expect(rows[0]?.textContent).toContain(
+			"Turned off the permission “Issue refunds”",
+		);
+		expect(rows[0]?.textContent).toContain("Member 22222222");
+		expect(rows[0]?.querySelector("time")?.getAttribute("dateTime")).toBe(T);
+		expect(rows[1]?.textContent).toContain(
+			"Pinned policy pack version 4 — Tighter refunds",
+		);
+		expect(rows[1]?.textContent).toContain("Ops Tedi");
+	});
+
+	it("tells a member without audit access why, instead of failing", async () => {
+		auditApi.getByResource.mockRejectedValue(
+			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+		);
+		const { container } = renderSection();
+		await flush();
+		expect(container.querySelector("[data-access-note]")).not.toBeNull();
+		expect(container.textContent).toContain(
+			"You need permission to read the audit log",
+		);
+		expect(container.textContent).not.toContain(
+			"Recent changes could not be loaded",
+		);
+	});
+});
 
 describe("TediAuthority policy history", () => {
 	const v1 = PACK(1);

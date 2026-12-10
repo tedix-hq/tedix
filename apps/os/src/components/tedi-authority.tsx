@@ -47,6 +47,7 @@ import {
 } from "@/lib/os-query-options";
 import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediPolicyHistory } from "@/components/tedi-policy-history";
+import { TediChangeTrail } from "@/components/tedi-change-trail";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Entrustment = DelegationProfile["entrustments"][number];
@@ -587,7 +588,8 @@ export function EarnedAuthorityPanel({
 /**
  * A tedi's Permissions tab: the owner's on/off switches, the track record
  * behind earned permissions from the canonical earned-delegation profile, and
- * the history of the policy pack the tedi is pinned to.
+ * the history of the policy pack the tedi is pinned to, and who changed any of
+ * these and when.
  * The evidence-backed verbs on `earnedDelegation.*` (grant, restrict, revoke,
  * promote) sit on the `settings:manage` / `earned-delegation:govern` plane and
  * are not reachable here.
@@ -647,6 +649,7 @@ export function TediAuthority({ tediId }: { tediId: string }) {
 				tediId={tediId}
 				tediName={tedi.data?.displayName ?? tedi.data?.name ?? "this tedi"}
 			/>
+			<TediChangeTrail tediId={tediId} />
 		</>
 	);
 }

@@ -83,6 +83,7 @@ import type {
 import { requireOrganizationAccess, requireOrgId } from "../org-scope";
 import { assertRowDependentsClear } from "../row-dependents";
 import { auditActor, emitAuditEvent } from "../audit-helpers";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 import {
 	AUTHZ,
 	type BaseContext,
@@ -248,6 +249,51 @@ const traceRetentionRowProcedure = authedOs.traceRetentionRow
 // =============================================================================
 // HELPERS
 // =============================================================================
+
+/** Action written on the tedi when its policy pack pin moves to a new revision. */
+const TEDI_POLICY_PACK_PINNED_ACTION = "tedi.policy_pack.pinned";
+
+/**
+ * Records a policy pin on the tedi itself so its change trail can show who
+ * moved it and when. The pin has already been applied, so a failed audit
+ * write is logged rather than reported as a failed pin.
+ */
+async function emitPolicyPinAudit(
+	context: BaseContext,
+	pin: {
+		organizationId: string;
+		tediId: string;
+		previousRevisionId: string | null;
+		revisionId: string;
+		version?: number;
+		changeReason?: string | null;
+		restoredFromRevisionId?: string;
+	},
+): Promise<void> {
+	const actor = auditActor(context);
+	await emitAuditEvent(context.db, {
+		organizationId: pin.organizationId,
+		actorId: actor.actorId,
+		actorType: actor.actorType,
+		action: TEDI_POLICY_PACK_PINNED_ACTION,
+		resourceType: "tedi",
+		resourceId: pin.tediId,
+		metadata: {
+			previousRevisionId: pin.previousRevisionId,
+			revisionId: pin.revisionId,
+			version: pin.version ?? null,
+			changeReason: pin.changeReason ?? null,
+			restoredFromRevisionId: pin.restoredFromRevisionId ?? null,
+		},
+		ipAddress: context.headers.get("CF-Connecting-IP"),
+		userAgent: context.headers.get("User-Agent"),
+	}).catch((err) => {
+		console.error(
+			`[ControlPlane] Failed to emit audit event for ${TEDI_POLICY_PACK_PINNED_ACTION}`,
+			{ exception: safeExceptionTopology(err) },
+		);
+	});
+}
 
 /**
  * Authorize a mutation (update/delete) on a control-plane record. A tenant admin
@@ -702,6 +748,14 @@ const activatePolicyPackRevisionProcedure = authedOs.activatePolicyPackRevision
 					ErrorCodes.CONFLICT,
 					"The tedi policy pin changed concurrently",
 				);
+			await emitPolicyPinAudit(context, {
+				organizationId: input.organizationId,
+				tediId: input.tediId,
+				previousRevisionId: input.expectedRevisionId,
+				revisionId: input.id,
+				version: revision.version,
+				changeReason: input.changeReason,
+			});
 		}
 		const config = getProvisioningConfig(tedi, context.env);
 		let configInvalidated = false;
@@ -999,6 +1053,15 @@ const rollbackPolicyPackRevisionProcedure = authedOs.rollbackPolicyPackRevision
 			}),
 			"Policy pack not found",
 		);
+		await emitPolicyPinAudit(context, {
+			organizationId,
+			tediId: input.tediId,
+			previousRevisionId: input.id,
+			revisionId: rolledBack.id,
+			version: rolledBack.version,
+			changeReason: rolledBack.changeSummary,
+			restoredFromRevisionId: input.targetRevisionId,
+		});
 		invalidateKernelContextCache(
 			context,
 			organizationId,

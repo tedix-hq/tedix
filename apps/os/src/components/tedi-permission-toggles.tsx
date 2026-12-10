@@ -155,6 +155,9 @@ export function TediPermissionToggles({
 					queryKey: osQueryKeys.earnedDelegation(),
 				}),
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.auditByResource(),
+				}),
 			]),
 	});
 	return (

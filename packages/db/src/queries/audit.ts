@@ -525,7 +525,8 @@ export async function searchAuditEvents(
 }
 
 /**
- * Get audit events for a specific resource.
+ * Get audit events for a specific resource, optionally only the given actions
+ * so frequent reads on the resource cannot push its changes past the limit.
  */
 export async function getAuditEventsByResource(
 	db: DbClient,
@@ -533,7 +534,9 @@ export async function getAuditEventsByResource(
 	resourceType: string,
 	resourceId: string,
 	limit = 100,
+	actions?: readonly string[],
 ): Promise<(typeof auditEvents.$inferSelect)[]> {
+	if (actions?.length === 0) return [];
 	const pages = await readAuditStores(db, (store) =>
 		getAuditEventsByResource(
 			store,
@@ -541,6 +544,7 @@ export async function getAuditEventsByResource(
 			resourceType,
 			resourceId,
 			limit,
+			actions,
 		),
 	);
 	const archives = getLogStores(db)?.archives ?? [];
@@ -555,7 +559,9 @@ export async function getAuditEventsByResource(
 				});
 				return page.rows.filter(
 					(row) =>
-						row.resourceType === resourceType && row.resourceId === resourceId,
+						row.resourceType === resourceType &&
+						row.resourceId === resourceId &&
+						(!actions || actions.includes(row.action)),
 				);
 			}),
 		);
@@ -573,6 +579,8 @@ export async function getAuditEventsByResource(
 				eq(auditEvents.organizationId, organizationId),
 				eq(auditEvents.resourceType, resourceType),
 				eq(auditEvents.resourceId, resourceId),
+				// bound-params: the audit contract caps actions at 20
+				actions ? inArray(auditEvents.action, [...actions]) : undefined,
 			),
 		)
 		.orderBy(desc(auditEvents.timestamp), desc(auditEvents.id))

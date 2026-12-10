@@ -281,6 +281,8 @@ export const getAuditEventsByResource = authedOs.getByResource
 			orgId,
 			input.resourceType,
 			input.resourceId,
+			100,
+			input.actions,
 		);
 
 		return {

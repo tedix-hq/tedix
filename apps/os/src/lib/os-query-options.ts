@@ -1746,6 +1746,27 @@ export const auditSearchQueryOptions = (
 	input: ClientInput<typeof osApi.audit.search>,
 ) => osQuery.audit.search.queryOptions({ input });
 
+/**
+ * Who changed a tedi's permissions or governance, and when. Only change
+ * actions are asked for, so frequent reads on the tedi cannot crowd them out.
+ */
+export const TEDI_CHANGE_TRAIL_ACTIONS = [
+	"tedi.permission.turned_on",
+	"tedi.permission.turned_off",
+	"tedi.policy_pack.pinned",
+	"tedi.governance.updated",
+] as const;
+
+export const tediChangeTrailQueryOptions = (tediId: string) =>
+	osQuery.audit.getByResource.queryOptions({
+		input: {
+			resourceType: "tedi",
+			resourceId: tediId,
+			actions: [...TEDI_CHANGE_TRAIL_ACTIONS],
+		},
+		staleTime: 30_000,
+	});
+
 export const appListQueryOptions = (limit: number) =>
 	osQuery.apps.list.queryOptions({ input: { limit } });
 
@@ -2007,6 +2028,8 @@ export const osQueryKeys = {
 	connections: () => osQuery.connections.key({ type: "query" }),
 	/** A tedi's delegation profile and its permission list; an owner toggle changes both. */
 	earnedDelegation: () => osQuery.earnedDelegation.key({ type: "query" }),
+	/** Per-resource audit trails, such as a tedi's recent changes. */
+	auditByResource: () => osQuery.audit.getByResource.key({ type: "query" }),
 	/** Policy pack revisions and diffs; a restore publishes a new revision. */
 	controlPlane: () => osQuery.controlPlane.key({ type: "query" }),
 	/** Catalog list/detail/summary projections; installs can change installability. */

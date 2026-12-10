@@ -253,6 +253,9 @@ export function TediPolicyHistory({
 			Promise.all([
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.controlPlane() }),
 				queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.auditByResource(),
+				}),
 			]),
 	});
 
