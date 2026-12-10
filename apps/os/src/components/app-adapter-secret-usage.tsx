@@ -5,10 +5,10 @@
  * endpoints never return secret values.
  */
 
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Text } from "@/components/kumo/text";
-import { appAdaptersListQueryOptions, osQuery } from "@/lib/os-query-options";
+import { osQuery } from "@/lib/os-query-options";
 
 const STALE_MS = 30_000;
 
@@ -26,30 +26,29 @@ export function SecretAdapterUsage({
 		}),
 		staleTime: STALE_MS,
 	});
-	const adapters = useQuery({
-		...appAdaptersListQueryOptions(appId),
-		staleTime: STALE_MS,
+	const adapterIds = [...new Set(usage.data?.adapterIds)];
+	const adapters = useQueries({
+		queries: adapterIds.map((adapterId) =>
+			osQuery.appAdapters.get.queryOptions({
+				input: { appId, adapterId },
+				select: (adapter) => adapter.displayName || adapter.name,
+				staleTime: STALE_MS,
+			}),
+		),
 	});
 
-	if (usage.isPending) {
-		return <UsageLine>Checking which adapters use it…</UsageLine>;
-	}
-	if (usage.isError) {
+	if (usage.isError || adapters.some((adapter) => adapter.isError)) {
 		return <UsageLine>Adapter use could not be read.</UsageLine>;
 	}
-	if (usage.data.adapterIds.length === 0) {
+	if (usage.isPending || adapters.some((adapter) => adapter.isPending)) {
+		return <UsageLine>Checking which adapters use it…</UsageLine>;
+	}
+	if (adapterIds.length === 0) {
 		return <UsageLine>Not used by any adapter.</UsageLine>;
 	}
-	const names = new Map(
-		(adapters.data?.data ?? []).map((adapter) => [
-			adapter.id,
-			adapter.displayName || adapter.name,
-		]),
-	);
 	return (
 		<UsageLine>
-			Used by{" "}
-			{usage.data.adapterIds.map((id) => names.get(id) ?? id).join(", ")}
+			Used by {adapters.map((adapter) => adapter.data).join(", ")}
 		</UsageLine>
 	);
 }

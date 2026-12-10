@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
 	usingSecret: vi.fn(),
 	byAdapter: vi.fn(),
 	adapters: vi.fn(),
+	adapter: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -19,7 +20,7 @@ vi.mock("@/lib/api", () => ({
 			listAdaptersUsingSecret: api.usingSecret,
 			listByAdapter: api.byAdapter,
 		},
-		appAdapters: { list: api.adapters },
+		appAdapters: { list: api.adapters, get: api.adapter },
 	},
 }));
 
@@ -63,11 +64,24 @@ async function render(node: ReactNode) {
 }
 
 describe("secret and adapter usage", () => {
-	it("names the adapters that bind an app secret", async () => {
-		api.usingSecret.mockResolvedValue({ adapterIds: ["adp-1", "adp-gone"] });
-		api.adapters.mockResolvedValue({
-			data: [{ id: "adp-1", name: "stripe", displayName: "Stripe API" }],
+	it("names each bound adapter once, including adapters beyond the first page", async () => {
+		const first = {
+			id: "44444444-4444-4444-8444-444444444444",
+			name: "stripe",
+			displayName: "Stripe API",
+		};
+		const later = {
+			id: "55555555-5555-4555-8555-555555555555",
+			name: "webhooks",
+			displayName: "",
+		};
+		api.usingSecret.mockResolvedValue({
+			adapterIds: [first.id, later.id, first.id],
 		});
+		api.adapters.mockResolvedValue({ data: [first] });
+		api.adapter.mockImplementation(async ({ adapterId }) =>
+			adapterId === first.id ? first : later,
+		);
 		const view = await render(
 			<SecretAdapterUsage appId={APP_ID} secretId={SECRET_ID} />,
 		);
@@ -75,7 +89,13 @@ describe("secret and adapter usage", () => {
 			secretId: SECRET_ID,
 			secretScope: "app",
 		});
-		expect(view.textContent).toBe("Used by Stripe API, adp-gone");
+		await vi.waitFor(() => {
+			expect(view.textContent).toBe("Used by Stripe API, webhooks");
+		});
+		expect(api.adapter.mock.calls.map(([input]) => input)).toEqual([
+			{ appId: APP_ID, adapterId: first.id },
+			{ appId: APP_ID, adapterId: later.id },
+		]);
 	});
 
 	it("says when no adapter uses a secret", async () => {
