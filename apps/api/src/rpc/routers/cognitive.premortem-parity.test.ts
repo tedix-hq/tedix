@@ -294,6 +294,20 @@ describe("skills.applyWorkshop tedi force ceiling (A4)", () => {
 		);
 	});
 
+	it("a tedi cannot apply a proposal that carries automation", async () => {
+		mocks.getSkillEntry.mockResolvedValue(
+			skillFixture({
+				lifecycleState: "draft",
+				files: { "scripts/workflow.ts": "export default {}" },
+			}),
+		);
+		const client = createClient(createAgentContext("tedi-reviewer"));
+		await expect(
+			client.applyWorkshop({ id: "skill-1", lifecycleState: "active" }),
+		).rejects.toThrow(/signed-in owner or admin/);
+		expect(mocks.updateSkillEntry).not.toHaveBeenCalled();
+	});
+
 	it("a tedi apply requesting proven is clamped too", async () => {
 		const client = createClient(createAgentContext("tedi-reviewer"));
 		const result = await client.applyWorkshop({

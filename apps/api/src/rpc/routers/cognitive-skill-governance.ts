@@ -1179,6 +1179,17 @@ export const skillsApplyWorkshop = authedSkills.applyWorkshop
 		// Disposer separation: human/apikey pass; a tedi may apply only a
 		// DIFFERENT identity's proposal; anonymous machine credentials fail.
 		const applyAuthority = skillProposalApplyAuthority(context, existing);
+		// Automation runs unattended once active, so a person decides that.
+		// A tedi may still apply a proposal that changes only instructions.
+		if (
+			applyAuthority.kind === "tedi" &&
+			existing.files?.["scripts/workflow.ts"] !== undefined
+		) {
+			throw createError(
+				ErrorCodes.FORBIDDEN,
+				"This proposal includes automation (scripts/workflow.ts). A signed-in owner or admin must test and apply it; a tedi cannot activate code another agent wrote.",
+			);
+		}
 		if (existing.tags?.includes(WORKFLOW_IMPROVEMENT_TAG)) {
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
