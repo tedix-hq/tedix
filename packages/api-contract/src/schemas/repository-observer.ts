@@ -68,7 +68,14 @@ export const RepositoryEventSchema = z.strictObject({
 		.max(100)
 		.optional(),
 	occurredAt: z.iso.datetime().optional(),
-	kind: z.enum(["push", "ship_red", "ship_green", "ci_red", "ci_green"]),
+	kind: z.enum([
+		"push",
+		"ship_red",
+		"ship_green",
+		"ci_red",
+		"ci_green",
+		"ci_result",
+	]),
 	// Same incident across retries: a new run ID is evidence, not a new repair budget.
 	surface: z.string().max(100).default("all"),
 	paths: z.array(z.string().min(1).max(500)).max(500).default([]),

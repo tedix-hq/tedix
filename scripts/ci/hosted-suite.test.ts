@@ -4,6 +4,7 @@ import {
 	deployedRunSha,
 	greenBase,
 	hostedObservation,
+	postDeployResult,
 	liveSha,
 	releaseEvidence,
 	testedPostDeploySha,
@@ -207,6 +208,40 @@ describe("hosted observation", () => {
 				repository: "example/product",
 				run: { ...watch, conclusion: "success" },
 				jobs: [{ name: "Hosted suite @ ", conclusion: "skipped" }],
+			}),
+		).toBeNull();
+	});
+	test("records the tested SHA and individual conclusions even when the attempt failed", () => {
+		const input = {
+			projectId: "p",
+			repository: "example/product",
+			run: {
+				...base,
+				display_title: WATCH_TITLE,
+				conclusion: "failure",
+				run_attempt: 2,
+			},
+			jobs: [
+				failedJob,
+				{ name: "Workspace UI", conclusion: "success" },
+				{ name: "Smoke", conclusion: "skipped" },
+				{ name: `Hosted suite @ ${b}`, conclusion: "failure" },
+			],
+		};
+		const result = postDeployResult(input);
+		expect(result).toMatchObject({
+			sha: b,
+			kind: "ci_result",
+			evidenceUrl: `${base.html_url}/attempts/2`,
+		});
+		expect(result?.summary).toContain(
+			"Workspace apps/api: failure\nWorkspace UI: success\nSmoke: skipped",
+		);
+		expect(postDeployResult({ ...input, jobs: [failedJob] })).toBeNull();
+		expect(
+			postDeployResult({
+				...input,
+				run: { ...input.run, display_title: `Nightly full suite @ ${b}` },
 			}),
 		).toBeNull();
 	});

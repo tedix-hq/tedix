@@ -142,7 +142,10 @@ export function deployedRunSha(run) {
 /** The commit a run tested: from its title, or from a watch run's aggregate job. */
 export function testedSha(run, jobs = []) {
 	const titled = (run.display_title ?? "").match(/ @ ([0-9a-f]{40})$/)?.[1];
-	if (titled) return titled;
+	return titled ?? aggregateSha(jobs);
+}
+
+function aggregateSha(jobs) {
 	for (const job of jobs) {
 		const named = /^Hosted suite @ ([0-9a-f]{40})$/.exec(job.name ?? "")?.[1];
 		if (named) return named;
@@ -346,6 +349,35 @@ export async function plan(env = process.env) {
 		env.GITHUB_STEP_SUMMARY,
 		`${sha}: ${note}; ${selected.matrix.include.length} workspace shards; checks=${checks.join(",") || "none"}; scope=${selected.scope}\n`,
 	);
+}
+
+/** Job conclusions from this attempt, separate from whether a run can clear an incident. */
+export function postDeployResult({ projectId, repository, run, jobs }) {
+	if (
+		!deployedRunSha(run) &&
+		![WATCH_TITLE, LEGACY_WATCH_TITLE].includes(run.display_title)
+	)
+		return null;
+	// Only the aggregate names the commit selected by plan. A requested SHA
+	// in the title is not proof planning succeeded.
+	const sha = aggregateSha(jobs);
+	if (!sha) return null;
+	const evidenceUrl = `${run.html_url}/attempts/${run.run_attempt}`;
+	return {
+		projectId,
+		repository,
+		branch: "main",
+		sha,
+		kind: "ci_result",
+		surface: "post-deploy",
+		occurredAt: run.updated_at,
+		evidenceUrl,
+		summary: [
+			`${repository} post-deploy at ${sha}: ${run.conclusion}`,
+			evidenceUrl,
+			...jobs.map((job) => `${job.name}: ${job.conclusion ?? "unknown"}`),
+		].join("\n"),
+	};
 }
 
 /** A completed hosted run as a repository observer CI event. */

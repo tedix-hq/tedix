@@ -106,6 +106,27 @@ it("anchors the deadline to the actual incident and reuses the same dispatch ide
 		deps.enqueue.mock.calls[1]?.[0]?.idempotencyKey,
 	);
 });
+it("records each CI attempt separately without waking or settling incidents", async () => {
+	const result = {
+		...event,
+		kind: "ci_result" as const,
+		surface: "post-deploy",
+	};
+	const record = (attempt: number) =>
+		observeRepositoryEvent(context, "org-example", {
+			...result,
+			evidenceUrl: `${result.evidenceUrl}/attempts/${attempt}`,
+		});
+	const first = await record(1);
+	expect(await record(1)).toEqual(first);
+	expect((await record(2)).workItemId).not.toBe(first.workItemId);
+	expect(deps.create.mock.calls[0]?.[1]).toMatchObject({
+		title: `CI result post-deploy ${event.sha}`,
+		summary: result.summary,
+	});
+	expect(deps.enqueue).not.toHaveBeenCalled();
+	expect(deps.settleCi).not.toHaveBeenCalled();
+});
 it("rejects an event from another repository before reading lessons", async () => {
 	await expect(
 		observeRepositoryEvent(context, "org-example", {

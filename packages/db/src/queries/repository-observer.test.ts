@@ -1,7 +1,11 @@
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { fileURLToPath } from "node:url";
 import { coreTable } from "../core-store/client";
-import { createWorkItem } from "./work-items/crud";
+import {
+	createWorkItem,
+	getWorkItemById,
+	listWorkItemsPage,
+} from "./work-items/crud";
 import { createPGliteFacade } from "../test/pglite-facade";
 import { gitCommitAliases } from "../schema/git-commit-aliases";
 import {
@@ -61,6 +65,30 @@ const event = {
 	},
 };
 describe("repository observation D1 effects", () => {
+	it("exposes archived job results through ordinary Work search and read", async () => {
+		const { db } = fixture();
+		const receipt = {
+			...event,
+			title: `CI result post-deploy ${"a".repeat(40)}`,
+			summary: "Workspace API: success\nSmoke: skipped",
+			deadline: null,
+			metadata: { repositoryObserver: 1, event: { kind: "ci_result" } },
+		};
+		await createRepositoryObservation(db, receipt);
+		const matches = await listWorkItemsPage(db, {
+			orgId: event.orgId,
+			projectId: event.projectId,
+			titleContains: receipt.title,
+		});
+		expect(matches.data.map((row) => row.id)).toEqual([receipt.id]);
+		expect(await getWorkItemById(db, receipt.id, event.orgId)).toMatchObject({
+			disposition: "cancelled",
+			description: receipt.summary,
+		});
+		expect(
+			await pendingRepositoryObservations(db, event.orgId, event.projectId),
+		).toEqual([]);
+	});
 	it("keeps one owned incident per CI signature and records each repeat once", async () => {
 		const { db, sqlite } = fixture();
 		const red = (id: string, run: number, key = "job-signature") => ({

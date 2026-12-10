@@ -6,6 +6,7 @@ import { ciObservation, githubRequest } from "./full-suite-hourly.mjs";
 import {
 	HOSTED_WORKFLOW,
 	hostedObservation,
+	postDeployResult,
 	testedSha,
 } from "./hosted-suite.mjs";
 
@@ -209,12 +210,17 @@ async function main(env, url) {
 				jobs,
 				message: tested ? git("show", "-s", "--format=%B", tested) : "",
 			});
-			if (!payload) {
-				console.log("Watch run found no newly live commit; nothing to report");
-				return;
-			}
-			const receipt = await notifyObserver(url, payload);
-			console.log(JSON.stringify(receipt));
+			if (payload)
+				console.log(JSON.stringify(await notifyObserver(url, payload)));
+			const result = postDeployResult({
+				projectId,
+				repository: env.GITHUB_REPOSITORY,
+				run,
+				jobs,
+			});
+			if (result)
+				console.log(JSON.stringify(await notifyObserver(url, result)));
+			if (!result && !payload) console.log("Watch found no tested commit");
 			return;
 		}
 		const tip = await githubRequest(

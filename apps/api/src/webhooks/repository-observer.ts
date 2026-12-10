@@ -53,7 +53,10 @@ export function acceptsObserverClaims(
 	claims: Record<string, unknown>,
 ) {
 	const push = event.kind === "push";
-	const ci = event.kind === "ci_red" || event.kind === "ci_green";
+	const ci =
+		event.kind === "ci_red" ||
+		event.kind === "ci_green" ||
+		event.kind === "ci_result";
 	const repo = push || ci ? config.repository : config.shipRepository;
 	const workflow = push || ci ? config.pushWorkflow : config.shipWorkflow;
 	// On chained triggers (workflow_run, workflow_call) GitHub splits the entry
@@ -103,7 +106,8 @@ export async function handleRepositoryObserverWebhook(
 		const repo =
 			event.kind === "push" ||
 			event.kind === "ci_red" ||
-			event.kind === "ci_green"
+			event.kind === "ci_green" ||
+			event.kind === "ci_result"
 				? config.repository
 				: config.shipRepository;
 		if (!repo) return c.text("Event source unavailable", 403);

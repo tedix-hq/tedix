@@ -576,6 +576,9 @@ A push is recorded as delivery evidence for Work closeout and does not wake
 the owner. Red CI, red Ship and green Ship events wake the owner through the
 existing tedi dispatcher; each wake is a turn on the owner tedi, and repeated
 delivery reuses the observation and comment.
+
+To check a post-deploy job, run `tedix work find "CI result post-deploy <tested-sha>"` in the observer project, then `tedix work get <id>`. Each recorded attempt lists its run URL and the conclusion for each named job. Check the exact job and attempt: a skipped or missing job does not establish a pass. When the tested commit differs from the fix, verify locally that the tested commit contains it with `git merge-base --is-ancestor <fix-sha> <tested-sha>`.
+
 By default, pausing the linked factory schedule rejects new observer events;
 a missing schedule also rejects them. A human administrator can explicitly set
 `pauseWithFactorySchedule: false` through `configure_repository_observer` when

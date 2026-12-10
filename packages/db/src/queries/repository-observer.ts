@@ -117,9 +117,16 @@ function insertObservation(
 	sourceIntentId: string,
 ) {
 	const workItems = coreTable(db, d1WorkItems);
-	const push =
-		input.metadata.repositoryObserver === 1 &&
-		(input.metadata.event as { kind?: string } | undefined)?.kind === "push";
+	const kind =
+		input.metadata.repositoryObserver === 1
+			? (input.metadata.event as { kind?: string } | undefined)?.kind
+			: undefined;
+	const settleReason =
+		kind === "push"
+			? "advisory push observation"
+			: kind === "ci_result"
+				? "CI result recorded"
+				: undefined;
 	return db
 		.insert(workItems)
 		.values({
@@ -134,18 +141,18 @@ function insertObservation(
 			workClass: "objective",
 			riskLevel: "medium",
 			admissionSpecRevision: crypto.randomUUID(),
-			disposition: push ? "cancelled" : "proposed",
-			cancelledAt: push ? input.now : null,
+			disposition: settleReason ? "cancelled" : "proposed",
+			cancelledAt: settleReason ? input.now : null,
 			priority: input.deadline ? "high" : "low",
 			accountableOwnerType: "tedi",
 			accountableOwnerId: input.ownerTediId,
 			stewardType: "tedi",
 			stewardId: input.ownerTediId,
 			deadline: input.deadline,
-			metadata: push
+			metadata: settleReason
 				? {
 						...input.metadata,
-						settleReason: "advisory push observation",
+						settleReason,
 						settledAt: input.now,
 					}
 				: input.metadata,

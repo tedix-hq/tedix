@@ -419,6 +419,32 @@ export async function observeRepositoryEvent(
 			message: "Event does not match the configured repository and branch",
 		});
 	const scope = { project, config };
+	if (event.kind === "ci_result") {
+		const id = await observerId(
+			JSON.stringify([
+				orgId,
+				project.id,
+				event.repository,
+				event.sha,
+				event.kind,
+				event.surface,
+				event.evidenceUrl,
+			]),
+		);
+		await observations.createRepositoryObservation(context.db, {
+			id,
+			orgId,
+			projectId: project.id,
+			objectiveId: project.objectiveId,
+			ownerTediId: config.ownerTediId,
+			title: `CI result ${event.surface} ${event.sha}`,
+			summary: event.summary,
+			now: new Date().toISOString(),
+			deadline: null,
+			metadata: { repositoryObserver: 1, event },
+		});
+		return { observationId: id, workItemId: id, status: "recorded" };
+	}
 	const failures = event.kind === "ci_red" ? ciJobFailures(event) : [];
 	if (!failures.length)
 		return recordRepositoryEvent(context, orgId, event, scope);

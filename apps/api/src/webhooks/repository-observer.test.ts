@@ -120,7 +120,7 @@ describe("observer subject formats", () => {
 	});
 });
 describe("observer workload binding after signature verification", () => {
-	it.each(["ci_red", "ci_green"] as const)(
+	it.each(["ci_red", "ci_green", "ci_result"] as const)(
 		"binds %s reports to the configured product observer workflow",
 		(kind) => {
 			const red = { ...event, kind };
