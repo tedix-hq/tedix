@@ -534,7 +534,7 @@ describe("shared lane admission on migrated D1", () => {
 		const deferred = await f.start("one");
 		await settle(deferred.attempt.id, "cancelled");
 		await expect(grant(deferred.attempt.id)).rejects.toThrow(
-			/failed or expired/,
+			/failed, rejected or expired/,
 		);
 		const failed = (await f.start("one", "-second")).attempt.id;
 		await settle(failed, "failed");
@@ -558,6 +558,32 @@ describe("shared lane admission on migrated D1", () => {
 		// The same Attempt cannot be replaced twice.
 		await expect(grant(failed)).rejects.toThrow(/only once/);
 		expect((await f.admit("one", "-granted")).decision).toBe("admitted");
+	});
+
+	it("lets a LEAD replace an exhausted lane's incomplete (rejected) Attempt", async () => {
+		const f = fixture();
+		f.seed("one", "maker", { maxAttempts: 1 });
+		const incomplete = (await f.start("one")).attempt.id;
+		await settleWorkItemAttempt(f.db, {
+			orgId: "org",
+			workItemId: "one",
+			attemptId: incomplete,
+			executor: { type: "tedi", id: "tedi" },
+			outcome: "rejected",
+			metadata: { dispatchVersion: 1, failureSource: "agent" },
+			settledAt: "2026-08-20T01:00:10.000Z",
+		});
+		await expect(
+			grantLaneAttempt(f.db, {
+				orgId: "org",
+				workItemId: "one",
+				attemptId: incomplete,
+				expectedWorkItemVersion: 1,
+				actor: { type: "external_agent", id: "lead", sessionId: "s" },
+				reason: "Restore the run after an incomplete result",
+				now,
+			}),
+		).resolves.toMatchObject({ attemptId: incomplete });
 	});
 
 	it.each([

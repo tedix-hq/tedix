@@ -93,7 +93,7 @@ export async function readLaneFailureRetry(
 }
 
 /**
- * Record a grant of one extra lane Attempt, replacing one failed or
+ * Record a grant of one extra lane Attempt, replacing one failed, rejected or
  * expired Attempt of the same open Work. The event row is the audit record:
  * who granted it, why, and which Attempt it replaces. Each Attempt can be
  * replaced once, so a grant never raises the budget by more than one.
@@ -166,7 +166,12 @@ export async function grantLaneAttempt(
 									ne(workAttempts.executorId, p.actor.id),
 								)
 							: undefined,
-						inArray(workAttempts.outcome, ["failed", "expired"]).inlineParams(),
+						// Lane limits count rejected runs, such as an incomplete result.
+						inArray(workAttempts.outcome, [
+							"failed",
+							"rejected",
+							"expired",
+						]).inlineParams(),
 						notInArray(workItems.disposition, [
 							"completed",
 							"cancelled",
@@ -241,7 +246,7 @@ export async function grantLaneAttempt(
 			"CONFLICT",
 			p.requireFailureLimit
 				? "The failure-limit hold changed. Refresh this Work Item before allowing another run."
-				: "Only a failed or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
+				: "Only a failed, rejected or expired Attempt of unchanged open Work can be replaced, and only once. A LEAD cannot replace its own Attempt",
 		);
 	return { ...grant, workItemId: p.workItemId, reason: p.reason };
 }

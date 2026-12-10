@@ -1198,7 +1198,7 @@ export const workItemsContract = oc
 				path: "/{id}/lane-attempt-grants",
 				summary: "Grant one extra lane Attempt",
 				description:
-					"An organization owner or admin can replace a failed or expired Attempt on open Work once. The owner's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
+					"An organization owner or admin can replace a failed, rejected or expired Attempt on open Work once. The owner's designated LEAD can grant a retry on accepted coding Work for another executor's Attempt. The grant records the actor, agent session when present, and reason.",
 			})
 			.input(LaneAttemptGrantInputSchema)
 			.output(LaneAttemptGrantSchema),
