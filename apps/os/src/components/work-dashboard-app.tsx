@@ -13,7 +13,14 @@ import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import { workActorReference } from "@/lib/work-actor";
 import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
-import { osQuery, workMapQueryOptions } from "@/lib/os-query-options";
+import {
+	osQuery,
+	projectListQueryOptions,
+	workMapQueryOptions,
+} from "@/lib/os-query-options";
+import { useCardSchedule } from "@/lib/use-card-schedule";
+import { useDeckInbox } from "@/lib/shared-deck-inbox";
+import { projectDecisionDeck } from "./decision-deck-projection";
 import { workRefreshOptions } from "@/lib/work-refresh";
 import { DecisionDeckApp } from "./decision-deck-app";
 import { useWorkPrincipalNames } from "./work-operations-shared";
@@ -65,6 +72,69 @@ type Stuck = {
 	since: string | null;
 	tries: number | null;
 };
+
+const DECK_CONFIG = DecisionDeckConfigSchema.parse({
+	version: 1,
+	cardLayout: "compact",
+	gamification: false,
+	limit: 100,
+});
+
+/** How many open decisions wait in each area, most first. */
+function AreaDecisions({ refreshMs }: { refreshMs: number }) {
+	const decisions = useDeckInbox(DECK_CONFIG, "deck", refreshMs);
+	const projects = useQuery(projectListQueryOptions(100));
+	const { now, timeZone } = useCardSchedule();
+	const { requests, work, factoryCards, factoryWaiting, approvals } = decisions;
+	const runtime = approvals.data;
+	const counts = useMemo(() => {
+		const { rows } = projectDecisionDeck({
+			config: DECK_CONFIG,
+			mode: "decide",
+			decisions: {
+				requests,
+				work,
+				approvals: { data: runtime },
+				factoryCards,
+				factoryWaiting,
+			},
+			history: [],
+			learningModel: undefined,
+			now,
+			timeZone,
+		});
+		const names = new Map(
+			(projects.data?.data ?? []).map((row) => [row.id, row.name]),
+		);
+		const byArea = new Map<string, number>();
+		for (const row of rows) {
+			const area = names.get(row.project) ?? row.project;
+			byArea.set(area, (byArea.get(area) ?? 0) + 1);
+		}
+		return [...byArea].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+	}, [
+		requests,
+		work,
+		runtime,
+		factoryCards,
+		factoryWaiting,
+		projects.data,
+		now,
+		timeZone,
+	]);
+	if (counts.length === 0)
+		return <Text tone="secondary">No open decisions in any area.</Text>;
+	return (
+		<ul className="grid gap-1" data-area-decisions>
+			{counts.map(([area, count]) => (
+				<li key={area} className="flex items-center justify-between gap-2">
+					<Text>{area}</Text>
+					<Badge variant="warning">{count}</Badge>
+				</li>
+			))}
+		</ul>
+	);
+}
 
 /**
  * One dashboard for any slice of Work. Each installed copy sets `scope` in
@@ -331,6 +401,9 @@ export function WorkDashboardApp({
 				<Text tone="secondary" role="caption">
 					Decisions only a person can make. Answer them here.
 				</Text>
+				{scope.kind === "organization" && (
+					<AreaDecisions refreshMs={REFRESH_MS} />
+				)}
 				<DecisionDeckApp
 					workspaceId={workspaceId}
 					refreshMs={REFRESH_MS}
