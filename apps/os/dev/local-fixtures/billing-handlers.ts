@@ -14,7 +14,16 @@ import {
 	MCP_PAYMENT_EVENTS,
 	MCP_PAYMENT_POLICIES,
 } from "./billing";
-import { ORG_ID, RpcError, T1, T4, T5, TEDI_JUNO, TEDI_MILES } from "./core";
+import {
+	fid,
+	ORG_ID,
+	RpcError,
+	T1,
+	T4,
+	T5,
+	TEDI_JUNO,
+	TEDI_MILES,
+} from "./core";
 import { state } from "./state";
 
 export const billingHandlers: Record<string, (input: never) => unknown> = {
@@ -228,7 +237,7 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 			? rows
 			: rows.slice(input.window === "7d" ? -7 : -30);
 	},
-	/** Usage: two harnesses over the window, one unpriced run, no plan readings. */
+	/** Usage: two harnesses and three project buckets over the window, one unpriced run, no plan readings. */
 	"billing/getAgentUsage": (input: {
 		period: "24h" | "7d" | "30d" | "90d";
 	}) => {
@@ -280,6 +289,30 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 					attemptId: "sample-unpriced-attempt",
 					workItemId: "00000070-0000-4000-8000-000000000001",
 					startedAt: T4,
+				},
+			],
+			// Sums to the groups above: 11 runs, $6.52.
+			projects: [
+				{
+					projectId: fid("76", 1),
+					name: "Platform operations",
+					runs: 7,
+					unpricedRuns: 0,
+					costUsd: 4.68,
+				},
+				{
+					projectId: fid("76", 2),
+					name: "Growth experiments",
+					runs: 2,
+					unpricedRuns: 0,
+					costUsd: 0.92,
+				},
+				{
+					projectId: null,
+					name: null,
+					runs: 2,
+					unpricedRuns: 0,
+					costUsd: 0.92,
 				},
 			],
 			credits: recent.map((at) => ({ bucket: at, credits: 120 })),

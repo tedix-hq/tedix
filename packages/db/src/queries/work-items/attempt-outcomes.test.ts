@@ -26,7 +26,7 @@ const CONTRACT = JSON.stringify({
 function fixture() {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	sqlite.exec(
-		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','approver','approver','approver@example.test','admin')",
+		"INSERT INTO organizations(id,name,slug) VALUES ('org','Fixture','fixture'),('other','Other','other'); INSERT INTO tedis(id,organization_id,name,slug) VALUES ('worker','org','Worker','worker'),('other-worker','other','Other worker','other-worker'); INSERT INTO organization_members(id,organization_id,user_id,descope_user_id,email,role) VALUES ('approver','org','approver','approver','approver@example.test','admin'); INSERT INTO projects(id,org_id,key,name,created_at) VALUES ('alpha','org','ALPHA','Alpha','2026-10-01T00:00:00.000Z')",
 	);
 	return { sqlite, db: createDbQueryClient(createD1Facade(sqlite)) };
 }
@@ -118,7 +118,11 @@ describe("attempt outcome records", () => {
 			["foreign", "other", "metered_rate", 12],
 		] as const) {
 			const executorId = orgId === "org" ? "worker" : "other-worker";
-			seed(sqlite, id, { orgId, executorId });
+			seed(sqlite, id, {
+				orgId,
+				executorId,
+				...(id === "unpriced" ? {} : { projectId: "alpha" }),
+			});
 			const started = await startWorkItemAttempt(db, {
 				orgId,
 				workItemId: id,
@@ -171,6 +175,22 @@ describe("attempt outcome records", () => {
 			]),
 		);
 		expect(read.unpriced.map((row) => row.workItemId)).toEqual(["unpriced"]);
+		expect(read.projects).toEqual([
+			{
+				projectId: "alpha",
+				name: "Alpha",
+				runs: 1,
+				unpricedRuns: 0,
+				costUsd: 0,
+			},
+			{
+				projectId: null,
+				name: null,
+				runs: 1,
+				unpricedRuns: 1,
+				costUsd: null,
+			},
+		]);
 	});
 
 	it("shares each weekly increase once across native and hosted runs by token count", async () => {
@@ -213,7 +233,7 @@ describe("attempt outcome records", () => {
 			],
 			["claude", "claude-code", "anthropic", 2, 500, observation(3, 18)],
 		] as const) {
-			seed(sqlite, id);
+			seed(sqlite, id, id === "claude" ? {} : { projectId: "alpha" });
 			const startMinute = Math.max(-2, end - 5);
 			const { attempt } = await start(db, id, "a1", iso(startMinute));
 			await settleWorkItemAttempt(db, {
@@ -249,12 +269,13 @@ describe("attempt outcome records", () => {
 			});
 		}
 		for (const hourly of [true, false]) {
-			const { groups, unpriced, planMovement } = await readRunnerUsage(db, {
-				orgId: "org",
-				from: iso(-3),
-				to: iso(120),
-				hourly,
-			});
+			const { groups, unpriced, planMovement, projects } =
+				await readRunnerUsage(db, {
+					orgId: "org",
+					from: iso(-3),
+					to: iso(120),
+					hourly,
+				});
 			const priced = groups.filter(
 				(group) => group.basis === "subscription_share",
 			);
@@ -285,6 +306,19 @@ describe("attempt outcome records", () => {
 				"hosted-flat-tail",
 			]);
 			expect(groups.reduce((sum, group) => sum + group.runs, 0)).toBe(6);
+			// Allocated subscription cost lands in the same project rollup.
+			expect(
+				projects.map(({ projectId, runs, unpricedRuns }) => [
+					projectId,
+					runs,
+					unpricedRuns,
+				]),
+			).toEqual([
+				["alpha", 5, 1],
+				[null, 1, 0],
+			]);
+			expect(projects[0]!.costUsd).toBeCloseTo(7);
+			expect(projects[1]!.costUsd).toBeCloseTo(3.266667);
 		}
 	});
 

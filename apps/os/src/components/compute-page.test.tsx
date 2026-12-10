@@ -47,6 +47,22 @@ const usage: AgentUsage = {
 		},
 	],
 	unpriced: [],
+	projects: [
+		{
+			projectId: "project-1",
+			name: "Platform",
+			runs: 1,
+			unpricedRuns: 0,
+			costUsd: 2,
+		},
+		{
+			projectId: null,
+			name: null,
+			runs: 1,
+			unpricedRuns: 1,
+			costUsd: null,
+		},
+	],
 	credits: [{ bucket: "2026-10-01", credits: 100 }],
 	creditFx: {
 		microUsdPerEur: 1_200_000,
@@ -133,6 +149,23 @@ describe("Usage and Billing access", () => {
 		).toEqual(["2", "60", "50%", "$2.00", "$2.00", "$80,000.00", "50%"]);
 		expect(body.querySelectorAll("figure")).toHaveLength(1);
 		expect(body.querySelector('a[href="/admin/billing"]')).toBeNull();
+	});
+
+	it("shows cost by project with a No project bucket and links to each project", () => {
+		const section = render(["billing:read"]).querySelector(
+			'[aria-label="Cost by project"]',
+		);
+		const rows = Array.from(
+			section?.querySelectorAll("tbody tr") ?? [],
+			(row) => Array.from(row.children, (cell) => cell.textContent),
+		);
+		expect(rows).toEqual([
+			["Platform", "1", "$2.00", "0"],
+			["No project", "1", "—", "1"],
+		]);
+		expect(
+			section?.querySelector('a[href="/work/projects/project-1"]'),
+		).not.toBeNull();
 	});
 
 	it("shows runs, success rate and cost per success for each model", () => {

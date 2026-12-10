@@ -349,6 +349,20 @@ export const AgentUsageSchema = z.object({
 			startedAt: z.string(),
 		}),
 	),
+	/**
+	 * The same runs as `groups`, by the project of their Work Item; `projectId`
+	 * null is Work filed under no project. Costs sum to the `groups` cost.
+	 */
+	projects: z.array(
+		z.object({
+			projectId: z.string().nullable(),
+			/** Null when the project row is gone. */
+			name: z.string().nullable(),
+			runs: z.number().int().positive(),
+			unpricedRuns: z.number().int().nonnegative(),
+			costUsd: z.number().nonnegative().nullable(),
+		}),
+	),
 	credits: z.array(
 		z.object({ bucket: z.string(), credits: z.number().nonnegative() }),
 	),

@@ -582,6 +582,9 @@ function UsageMetrics({
 					</table>
 				</div>
 			)}
+			{showCost && usage.projects.length > 0 && (
+				<ProjectCosts rows={usage.projects} />
+			)}
 			{usage.modelOutcomes.length > 0 && (
 				<section className="grid min-w-0 gap-2" aria-label="Success by model">
 					<h2 className="font-semibold">Success by model</h2>
@@ -715,6 +718,56 @@ function WorkLink({ id }: { id: string }) {
 		<Link href={`/work/items/${encodeURIComponent(id)}`}>
 			Work {id.slice(0, 8)}
 		</Link>
+	);
+}
+
+function ProjectCosts({ rows }: { rows: AgentUsage["projects"] }) {
+	return (
+		<section className="grid min-w-0 gap-2" aria-label="Cost by project">
+			<h2 className="font-semibold">Cost by project</h2>
+			<div className="min-w-0 overflow-x-auto" tabIndex={0}>
+				<table className="w-full border-collapse type-tedix-body tabular-nums">
+					<thead className="text-kumo-subtle">
+						<tr>
+							{["Project", "Runs", "Cost", "Unpriced runs"].map((heading) => (
+								<th
+									key={heading}
+									scope="col"
+									className="whitespace-nowrap px-2 py-2 text-right font-medium first:pl-0 first:text-left"
+								>
+									{heading}
+								</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{rows.map((row) => (
+							<tr
+								key={row.projectId ?? ""}
+								className="border-t border-kumo-hairline"
+							>
+								<th scope="row" className="py-2 text-left font-medium">
+									{row.projectId === null ? (
+										"No project"
+									) : (
+										<Link
+											href={`/work/projects/${encodeURIComponent(row.projectId)}`}
+										>
+											{row.name ?? `Project ${row.projectId.slice(0, 8)}`}
+										</Link>
+									)}
+								</th>
+								<td className="px-2 text-right">{formatCount(row.runs)}</td>
+								<td className="px-2 text-right">{formatUsd(row.costUsd)}</td>
+								<td className="px-2 text-right">
+									{formatCount(row.unpricedRuns)}
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</section>
 	);
 }
 

@@ -61,6 +61,7 @@ import {
 	workBudgetReservations as d1WorkBudgetReservations,
 	workInteractions as d1WorkInteractions,
 } from "../../schema/work-factory";
+import { projects as d1Projects } from "../../schema/projects";
 import { personalWorkFeedPredicate } from "./personal-feed";
 import { allocateSubscriptionCosts } from "./subscription-costs";
 
@@ -294,6 +295,8 @@ export async function readRunnerUsage(
 	},
 ) {
 	const attempts = coreTable(db, d1WorkAttempts);
+	const items = coreTable(db, d1WorkItems);
+	const projects = coreTable(db, d1Projects);
 	const metric = (key: string) =>
 		jsonRead(db, attempts.metadata, ["runnerMetrics", key]);
 	const numeric = (...path: string[]) =>
@@ -336,7 +339,15 @@ export async function readRunnerUsage(
 	const quotaHistoryStart = new Date(
 		reportStart - MAX_SUBSCRIPTION_WINDOW_MINUTES * 60_000,
 	).toISOString();
-	const [groups, unpriced, subscriptionRuns] = await db.batch([
+	const workOf = and(
+		eq(items.orgId, attempts.orgId),
+		eq(items.id, attempts.workItemId),
+	);
+	const projectOf = and(
+		eq(projects.orgId, items.orgId),
+		eq(projects.id, items.projectId),
+	);
+	const [groups, unpriced, subscriptionRuns, projectGroups] = await db.batch([
 		db
 			.select({
 				bucket: bucket.as("usage_bucket"),
@@ -424,8 +435,16 @@ export async function readRunnerUsage(
 					AND ${numeric("estimatedCostUsd")} >= 0 THEN ${numeric("estimatedCostUsd")} END`
 					.mapWith(Number)
 					.as("subscription_settled_cost"),
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"subscription_project_id",
+				),
+				projectName: sql<string | null>`${projects.name}`.as(
+					"subscription_project_name",
+				),
 			})
 			.from(attempts)
+			.leftJoin(items, workOf)
+			.leftJoin(projects, projectOf)
 			.where(
 				and(
 					settledScope,
@@ -433,6 +452,27 @@ export async function readRunnerUsage(
 					gte(attempts.finishedAt, quotaHistoryStart),
 				),
 			),
+		// One row per project, so the read stays bounded by the org's projects.
+		db
+			.select({
+				projectId: sql<string | null>`${items.projectId}`.as(
+					"project_usage_id",
+				),
+				name: sql<string | null>`${projects.name}`.as("project_usage_name"),
+				runs: sql<number>`count(*)`.mapWith(Number).as("project_usage_runs"),
+				unpricedRuns:
+					sql<number>`sum(CASE WHEN ${cost} IS NULL THEN 1 ELSE 0 END)`
+						.mapWith(Number)
+						.as("project_usage_unpriced"),
+				costUsd: sql<number | null>`sum(${cost})`
+					.mapWith(Number)
+					.as("project_usage_cost_usd"),
+			})
+			.from(attempts)
+			.leftJoin(items, workOf)
+			.leftJoin(projects, projectOf)
+			.where(and(startedInReport, other))
+			.groupBy(sql.raw("project_usage_id"), sql.raw("project_usage_name")),
 	]);
 	const { costs, planMovement } = allocateSubscriptionCosts(
 		subscriptionRuns,
@@ -447,6 +487,7 @@ export async function readRunnerUsage(
 		>,
 	) => JSON.stringify([row.bucket, row.harness, row.model, row.basis]);
 	const byGroup = new Map(groups.map((group) => [key(group), group]));
+	const byProject = new Map(projectGroups.map((row) => [row.projectId, row]));
 	const add = (a: number | null, b: number | null) =>
 		a === null && b === null ? null : (a ?? 0) + (b ?? 0);
 	for (const {
@@ -458,6 +499,8 @@ export async function readRunnerUsage(
 		input: tokensIn,
 		output,
 		cached,
+		projectId,
+		projectName,
 	} of subscriptionRuns) {
 		const allocation = costs.get(attemptId);
 		if (
@@ -496,6 +539,20 @@ export async function readRunnerUsage(
 				cacheEligibleInput,
 			});
 		}
+		const project = byProject.get(projectId);
+		if (project) {
+			project.runs++;
+			project.costUsd = add(project.costUsd, costUsd);
+			if (costUsd === null) project.unpricedRuns++;
+		} else {
+			byProject.set(projectId, {
+				projectId,
+				name: projectName,
+				runs: 1,
+				unpricedRuns: costUsd === null ? 1 : 0,
+				costUsd,
+			});
+		}
 		if (costUsd === null)
 			unpriced.push({ attemptId, workItemId, startedAt, harness, model });
 	}
@@ -507,6 +564,12 @@ export async function readRunnerUsage(
 	return {
 		groups: [...byGroup.values()],
 		unpriced: unpriced.slice(0, 50),
+		projects: [...byProject.values()].sort(
+			(a, b) =>
+				(b.costUsd ?? -1) - (a.costUsd ?? -1) ||
+				b.runs - a.runs ||
+				(a.name ?? "").localeCompare(b.name ?? ""),
+		),
 		planMovement,
 	};
 }

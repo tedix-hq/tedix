@@ -732,7 +732,7 @@ describe("Cloudflare account costs require platform authority", () => {
 	it("starts the account-wide Usage read only for a platform principal", async () => {
 		using runs = vi
 			.spyOn(runnerUsage, "readRunnerUsage")
-			.mockResolvedValue({ groups: [], unpriced: [] });
+			.mockResolvedValue({ groups: [], unpriced: [], projects: [] });
 		using estimates = vi
 			.spyOn(runnerUsage, "listWorkOverEstimate")
 			.mockResolvedValue([]);
