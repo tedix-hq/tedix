@@ -17,7 +17,6 @@ import {
 	RunErrorAlert,
 	RunEvidenceSections,
 	RunRationaleRow,
-	RunStepRow,
 	RunWorkItemLink,
 } from "./run-detail-sections";
 import { ConnectionRecoveryNotice, extractGateField } from "./run-detail";
@@ -67,7 +66,6 @@ describe("run sections", () => {
 		);
 		expect(html).toContain('aria-label="Loading artifacts"');
 		expect(html).toContain('aria-label="Loading rationale"');
-		expect(html).toContain("No steps recorded yet");
 		expect(html).not.toContain("This run produced no artifacts");
 		expect(html).not.toContain("No rationale records reference this run");
 		const settled = renderToStaticMarkup(
@@ -253,44 +251,6 @@ describe("RunStatusChip (shared with Activity)", () => {
 		expect(html).toContain('data-status="failed"');
 		expect(html).toContain("Failed");
 		expect(html).toContain('data-slot="badge"');
-	});
-});
-
-describe("RunStepRow", () => {
-	it("renders name, kind, status, and duration", () => {
-		const html = renderToStaticMarkup(
-			<RunStepRow step={makeStep({ status: "succeeded", durationMs: 1500 })} />,
-		);
-		expect(html).toContain(">fetch</strong>");
-		expect(html).toContain("attempt");
-		expect(html).toContain("succeeded");
-		expect(html).toContain("1.5s");
-		expect(html).toContain('data-outcome="success"');
-	});
-
-	it("labels tool calls with namespace.method and later attempts", () => {
-		const html = renderToStaticMarkup(
-			<RunStepRow
-				step={makeStep({
-					kind: "tool_call",
-					namespace: "gmail",
-					method: "send",
-					attempt: 2,
-					outcome: "failure",
-					status: "failed",
-				})}
-			/>,
-		);
-		expect(html).toContain("gmail.send");
-		expect(html).toContain("try 2");
-		expect(html).toContain('data-outcome="failure"');
-	});
-
-	it("falls back to the outcome when no lifecycle status exists", () => {
-		const html = renderToStaticMarkup(
-			<RunStepRow step={makeStep({ outcome: "pending", status: null })} />,
-		);
-		expect(html).toContain("pending");
 	});
 });
 

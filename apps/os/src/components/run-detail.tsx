@@ -54,7 +54,12 @@ import {
 	RunEvidenceSections,
 	RunTechnicalSection,
 	RunWorkItemLink,
+	runCostReading,
 } from "@/components/run-detail-sections";
+import {
+	SkillRunStepsSection,
+	useSkillRunFailedItem,
+} from "@/components/skill-run-steps";
 import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
 import { RunRecordingNotes } from "@/components/run-recording-notes";
@@ -135,6 +140,12 @@ export function RunDetailPage() {
 	const costs = useQuery({
 		...tediCallCostsQueryOptions(tediId ?? "", RUN_COST_PERIOD),
 		enabled: Boolean(tediId),
+	});
+
+	const failureItem = useSkillRunFailedItem({
+		status: run?.status ?? "queued",
+		skillId: run?.skillId ?? "",
+		tediId: run?.tediId ?? "",
 	});
 
 	// Retry eligibility must come from the engine-verified candidate inbox,
@@ -457,10 +468,17 @@ export function RunDetailPage() {
 
 					<RunRecordingNotes warnings={inspect.data.warnings} />
 
+					<SkillRunStepsSection
+						steps={inspect.data.steps}
+						toolCalls={inspect.data.toolCalls}
+						wallMs={run.costSummary?.wallMs}
+						cost={runCostReading(run.id, costs).reading}
+						failureItem={failureItem}
+					/>
 					<RunTimeline runId={runId} />
 					<Collapsible>
 						<CollapsibleDefaultTrigger>
-							Steps and supporting records
+							Tool receipts and supporting records
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent>
 							<div className="grid gap-6">

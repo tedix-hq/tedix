@@ -389,8 +389,15 @@ try {
 	assert.equal(await chart.locator("[data-wait=true]").count(), 1);
 	assert.equal(
 		await page.getByRole("heading", { name: "Steps", exact: true }).count(),
+		1,
+		"step list shown",
+	);
+	assert.equal(
+		await page
+			.getByRole("heading", { name: "Tool calls", exact: true })
+			.count(),
 		0,
-		"legacy list collapsed",
+		"tool receipts collapsed",
 	);
 	const first = chart.locator("[data-timeline-event]").first();
 	const geometry = await first.evaluate((element) => ({
@@ -779,9 +786,14 @@ try {
 		});
 	await page.keyboard.press("Escape");
 	await page
-		.getByRole("button", { name: "Steps and supporting records", exact: true })
+		.getByRole("button", {
+			name: "Tool receipts and supporting records",
+			exact: true,
+		})
 		.click();
-	await page.getByRole("heading", { name: "Steps", exact: true }).waitFor();
+	await page
+		.getByRole("heading", { name: "Tool calls", exact: true })
+		.waitFor();
 	partial = true;
 	await page.reload();
 	await page.getByText(/Partial history/).waitFor({ timeout: 30000 });

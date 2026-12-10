@@ -3,7 +3,6 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type {
 	SkillRun,
 	SkillWorkflowArtifactSummary,
-	SkillWorkflowStep,
 } from "@tedix/api-contract/contracts/cognitive";
 import type { RationaleRecord } from "@tedix/api-contract/schemas/rationale-records";
 import {
@@ -51,41 +50,6 @@ import { callCostRunReading, queryReading } from "@/lib/cost-reading";
 import { formatCount, formatPercent, formatBytes } from "@/lib/format";
 import { workItemDetailQueryOptions } from "@/lib/os-query-options";
 import { formatDurationMs } from "@/lib/time";
-import { cn } from "@/lib/utils";
-
-export function RunStepRow({ step }: { step: SkillWorkflowStep }) {
-	const detail: string[] = [step.kind.replace(/_/g, " ")];
-	if (step.kind === "tool_call" && step.namespace && step.method) {
-		detail.push(`${step.namespace}.${step.method}`);
-	}
-	if (step.attempt != null && step.attempt > 1) {
-		detail.push(`try ${step.attempt}`);
-	}
-	const duration = formatDurationMs(step.durationMs);
-	if (duration) detail.push(duration);
-	detail.push(step.status ?? step.outcome);
-	return (
-		<li className="flex min-w-0 items-center gap-3 px-3 py-2">
-			<span
-				data-outcome={step.outcome}
-				aria-hidden
-				className={cn(
-					"size-2 shrink-0 rounded-full bg-kumo-interact",
-					step.outcome === "success" && "bg-kumo-success",
-					step.outcome === "failure" && "bg-kumo-danger",
-				)}
-			/>
-			<span className="flex min-w-0 flex-1 flex-col gap-0.5 wrap-anywhere">
-				<Text as="strong" role="body" tone="strong" weight="medium">
-					{step.name}
-				</Text>
-				<Text as="span" role="label" tone="secondary" className="tabular-nums">
-					{detail.join(" · ")}
-				</Text>
-			</span>
-		</li>
-	);
-}
 
 export function RunArtifactRow({
 	artifact,
@@ -289,18 +253,6 @@ export function RunEvidenceSections({
 	return (
 		<>
 			<RunEvidenceSection
-				title="Steps"
-				description="Step receipts in execution order."
-				items={steps}
-				empty="No steps recorded yet"
-				renderItem={(step) => (
-					<RunStepRow
-						key={`${step.path}:${step.executionEpoch}:${step.count}`}
-						step={step}
-					/>
-				)}
-			/>
-			<RunEvidenceSection
 				title="Tool calls"
 				description="Tool calls and their provider receipts."
 				items={toolCalls}
@@ -362,19 +314,29 @@ export function RunEvidenceSections({
 	);
 }
 
-export function RunCostsSection({
-	run,
-	costs,
-}: {
-	run: Pick<SkillRun, "id" | "costSummary">;
-	costs: QueryState<Awaited<ReturnType<typeof osApi.tediUsage.getCallCosts>>>;
-}) {
-	const rows = (costs.data?.costs ?? []).filter((row) => row.runId === run.id);
+type CallCostsQuery = QueryState<
+	Awaited<ReturnType<typeof osApi.tediUsage.getCallCosts>>
+>;
+
+/** The ledger rows for one run and their cost reading. */
+export function runCostReading(runId: string, costs: CallCostsQuery) {
+	const rows = (costs.data?.costs ?? []).filter((row) => row.runId === runId);
 	// Preserve the list's provenance classifier: unpriced and quarantined rows
 	// must never turn into an apparent spend total. Empty attribution is not zero.
 	const reading =
 		queryReading(costs) ??
 		callCostRunReading(rows, { emptyReason: "no_attribution_path" });
+	return { rows, reading };
+}
+
+export function RunCostsSection({
+	run,
+	costs,
+}: {
+	run: Pick<SkillRun, "id" | "costSummary">;
+	costs: CallCostsQuery;
+}) {
+	const { rows, reading } = runCostReading(run.id, costs);
 	const tokens = rows.reduce((total, row) => total + row.totalTokens, 0);
 	const summary = run.costSummary;
 	return (
