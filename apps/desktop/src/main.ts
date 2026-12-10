@@ -1,5 +1,11 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { helpMenu } from "./help-menu";
+import {
+	COPY_PAGE_LINK_ID,
+	OPEN_IN_BROWSER_ID,
+	pageLinkItems,
+	shareablePageUrl,
+} from "./view-menu";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { openLocalTedix, reloadLocalTedix } from "./local-mode";
@@ -1953,74 +1959,94 @@ function setMenu(): void {
 		click: () => openSettings(),
 	};
 	const mac = process.platform === "darwin";
-	Menu.setApplicationMenu(
-		Menu.buildFromTemplate([
-			{
-				label: mac ? app.name : "Tedix",
-				// Short, like other Mac apps: everything else is in Settings.
-				submenu: [
-					...(mac ? [{ role: "about" as const }] : []),
-					...updateItems(true),
-					{ type: "separator" },
-					settingsItem,
-					{ label: "Set up this Mac…", click: () => openSetup() },
-					{ label: "Check this Mac…", click: checkThisMac },
-					{ type: "separator" },
-					...(mac
-						? [
-								{ role: "services" as const },
-								{ type: "separator" as const },
-								{ role: "hide" as const },
-								{ role: "hideOthers" as const },
-								{ role: "unhide" as const },
-								{ type: "separator" as const },
-							]
-						: []),
-					{
-						label: mac ? `Quit ${app.name}` : "Quit",
-						accelerator: "CmdOrCtrl+Q",
-						click: () => quitFrom("the app menu or Cmd+Q"),
+	const menu = Menu.buildFromTemplate([
+		{
+			label: mac ? app.name : "Tedix",
+			// Short, like other Mac apps: everything else is in Settings.
+			submenu: [
+				...(mac ? [{ role: "about" as const }] : []),
+				...updateItems(true),
+				{ type: "separator" },
+				settingsItem,
+				{ label: "Set up this Mac…", click: () => openSetup() },
+				{ label: "Check this Mac…", click: checkThisMac },
+				{ type: "separator" },
+				...(mac
+					? [
+							{ role: "services" as const },
+							{ type: "separator" as const },
+							{ role: "hide" as const },
+							{ role: "hideOthers" as const },
+							{ role: "unhide" as const },
+							{ type: "separator" as const },
+						]
+					: []),
+				{
+					label: mac ? `Quit ${app.name}` : "Quit",
+					accelerator: "CmdOrCtrl+Q",
+					click: () => quitFrom("the app menu or Cmd+Q"),
+				},
+			],
+		},
+		{ label: "File", submenu: [newChatItem()] },
+		{ role: "editMenu" },
+		{
+			label: "View",
+			submenu: [
+				{
+					label: "Tedix Home",
+					accelerator: "CmdOrCtrl+Shift+H",
+					click: () => void openOsPage("/"),
+				},
+				{
+					label: "Back",
+					accelerator: "CmdOrCtrl+[",
+					click: () => navigate("back"),
+				},
+				{
+					label: "Forward",
+					accelerator: "CmdOrCtrl+]",
+					click: () => navigate("forward"),
+				},
+				{
+					label: "Reload",
+					accelerator: "CmdOrCtrl+R",
+					click: (_item, focused) => {
+						if (!reloadLocalTedix(focused)) navigate("reload");
 					},
-				],
-			},
-			{ label: "File", submenu: [newChatItem()] },
-			{ role: "editMenu" },
-			{
-				label: "View",
-				submenu: [
-					{
-						label: "Tedix Home",
-						accelerator: "CmdOrCtrl+Shift+H",
-						click: () => void openOsPage("/"),
-					},
-					{
-						label: "Back",
-						accelerator: "CmdOrCtrl+[",
-						click: () => navigate("back"),
-					},
-					{
-						label: "Forward",
-						accelerator: "CmdOrCtrl+]",
-						click: () => navigate("forward"),
-					},
-					{
-						label: "Reload",
-						accelerator: "CmdOrCtrl+R",
-						click: (_item, focused) => {
-							if (!reloadLocalTedix(focused)) navigate("reload");
-						},
-					},
-					{ type: "separator" },
-					...zoomItems(),
-				],
-			},
-			{ role: "windowMenu" },
-			helpMenu(
-				() => void getHelp(),
-				(url) => void shell.openExternal(url),
-			),
-		]),
-	);
+				},
+				{ type: "separator" },
+				...pageLinkItems(
+					currentPageUrl,
+					(url) => void shell.openExternal(url),
+					(text) => clipboard.writeText(text),
+				),
+				{ type: "separator" },
+				...zoomItems(),
+			],
+		},
+		{ role: "windowMenu" },
+		helpMenu(
+			() => void getHelp(),
+			(url) => void shell.openExternal(url),
+		),
+	]);
+	Menu.setApplicationMenu(menu);
+	// The page changes while the menu stays, so check it each time View opens.
+	menu.items
+		.find((entry) => entry.label === "View")
+		?.submenu?.on("menu-will-show", () => {
+			const shareable = shareablePageUrl(currentPageUrl()) !== undefined;
+			for (const id of [OPEN_IN_BROWSER_ID, COPY_PAGE_LINK_ID]) {
+				const entry = menu.getMenuItemById(id);
+				if (entry) entry.enabled = shareable;
+			}
+		});
+}
+
+function currentPageUrl(): string | undefined {
+	const contents = os?.webContents;
+	return contents && !contents.isDestroyed() ? contents.getURL() : undefined;
 }
 
 /**
