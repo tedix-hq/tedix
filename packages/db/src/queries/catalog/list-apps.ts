@@ -96,6 +96,40 @@ function lowerLike(db: Database, expr: SQLWrapper, pattern: string): SQL {
 		: sql`LOWER(${expr}) LIKE ${pattern}`;
 }
 
+/**
+ * Postgres search text, one folded string per row, each served by a trigram
+ * GIN index in drizzle-pg/20261210190302_catalog-search-trgm. Matching every column
+ * separately cannot use an index, so a search read every app and every tool
+ * description twice and hit the statement timeout once the catalog passed
+ * 30,000 apps (Work 01139de6). The unit separator keeps a term from matching
+ * across two fields. These expressions must stay identical to the indexes.
+ */
+const FOLD = `'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'`;
+const joinFolded = (columns: string[]) =>
+	sql.raw(
+		`translate(${columns.map((column) => `coalesce(${column}, '')`).join(` || E'\\x1f' || `)}, ${FOLD})`,
+	);
+const APP_SEARCH_TEXT = joinFolded([
+	"name",
+	"description",
+	"developer",
+	"slug",
+	"model_description",
+	"seo_description",
+	"keywords_for_discovery::text",
+	"keywords_for_triggering::text",
+	"categories::text",
+	"sub_categories::text",
+]);
+const TOOL_NAME_TEXT = joinFolded(["tool_name", "title"]);
+const TOOL_DESCRIPTION_TEXT = joinFolded(["description"]);
+
+/** Catalog ids whose active tools match `pattern` in `text`. */
+function postgresToolMatches(text: SQL, pattern: string): SQL {
+	return sql`SELECT "catalog_app_id" FROM catalog.app_catalog_mcp_tools
+		WHERE "removed_at" IS NULL AND ${text} LIKE ${pattern}`;
+}
+
 function lowerEq(db: Database, expr: SQLWrapper, value: string): SQL {
 	return coreStore(db) === "postgres"
 		? sql`translate(${expr}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = ${value}`
@@ -176,24 +210,38 @@ export async function listCatalogApps(
 		normalizedSemanticMatches.length > 0
 			? JSON.stringify(normalizedSemanticMatches)
 			: null;
+	// A trigram index needs three characters to narrow anything; a shorter
+	// term matches per column, stopping at the first column that matches.
+	const trigramSearch = postgres && normalizedSearch.length >= 3;
 	if (normalizedSearch) {
 		const searchPattern = `%${normalizedSearch}%`;
-		const lexicalCondition = or(
-			lowerLike(db, appCatalog.name, searchPattern),
-			lowerLike(db, appCatalog.description, searchPattern),
-			lowerLike(db, appCatalog.developer, searchPattern),
-			lowerLike(db, appCatalog.slug, searchPattern),
-			lowerLike(db, appCatalog.modelDescription, searchPattern),
-			lowerLike(db, appCatalog.seoDescription, searchPattern),
-			lowerLike(db, asText(db, appCatalog.keywordsForDiscovery), searchPattern),
-			lowerLike(
-				db,
-				asText(db, appCatalog.keywordsForTriggering),
-				searchPattern,
-			),
-			lowerLike(db, asText(db, appCatalog.categories), searchPattern),
-			lowerLike(db, asText(db, appCatalog.subCategories), searchPattern),
-			sql`EXISTS (
+		const lexicalCondition = trigramSearch
+			? sql`${appCatalog.id} IN (
+					SELECT "id" FROM catalog.app_catalog AS search_app
+					WHERE ${APP_SEARCH_TEXT} LIKE ${searchPattern}
+					UNION ${postgresToolMatches(TOOL_NAME_TEXT, searchPattern)}
+					UNION ${postgresToolMatches(TOOL_DESCRIPTION_TEXT, searchPattern)}
+				)`
+			: or(
+					lowerLike(db, appCatalog.name, searchPattern),
+					lowerLike(db, appCatalog.description, searchPattern),
+					lowerLike(db, appCatalog.developer, searchPattern),
+					lowerLike(db, appCatalog.slug, searchPattern),
+					lowerLike(db, appCatalog.modelDescription, searchPattern),
+					lowerLike(db, appCatalog.seoDescription, searchPattern),
+					lowerLike(
+						db,
+						asText(db, appCatalog.keywordsForDiscovery),
+						searchPattern,
+					),
+					lowerLike(
+						db,
+						asText(db, appCatalog.keywordsForTriggering),
+						searchPattern,
+					),
+					lowerLike(db, asText(db, appCatalog.categories), searchPattern),
+					lowerLike(db, asText(db, appCatalog.subCategories), searchPattern),
+					sql`EXISTS (
 					SELECT 1 FROM ${mcpToolsTable}
 					WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
 						AND ${appCatalogMcpTools.removedAt} IS NULL
@@ -203,7 +251,7 @@ export async function listCatalogApps(
 							OR ${lowerLike(db, appCatalogMcpTools.description, searchPattern)}
 						)
 				)`,
-		);
+				);
 		const semanticIds = normalizedSemanticMatches.map((match) => match.id);
 		const semanticIdChunks = chunkForBoundParams(semanticIds, 50);
 		conditions.push(
@@ -296,6 +344,25 @@ export async function listCatalogApps(
 			const exact = normalizedSearch;
 			const prefix = `${normalizedSearch}%`;
 			const contains = `%${normalizedSearch}%`;
+			const toolNameMatch = trigramSearch
+				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_NAME_TEXT, contains)})`
+				: sql`EXISTS (
+						SELECT 1 FROM ${mcpToolsTable}
+						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
+							AND ${appCatalogMcpTools.removedAt} IS NULL
+							AND (
+								${lowerLike(db, appCatalogMcpTools.toolName, contains)}
+								OR ${lowerLike(db, appCatalogMcpTools.title, contains)}
+							)
+					)`;
+			const toolDescriptionMatch = trigramSearch
+				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_DESCRIPTION_TEXT, contains)})`
+				: sql`EXISTS (
+						SELECT 1 FROM ${mcpToolsTable}
+						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
+							AND ${appCatalogMcpTools.removedAt} IS NULL
+							AND ${lowerLike(db, appCatalogMcpTools.description, contains)}
+					)`;
 			const lexicalRank = sql`(
 				CASE
 					WHEN ${lowerEq(db, appCatalog.name, exact)} THEN 1000
@@ -307,26 +374,13 @@ export async function listCatalogApps(
 					WHEN ${lowerLike(db, appCatalog.name, contains)} THEN 620
 					WHEN ${lowerLike(db, appCatalog.category, contains)} THEN 560
 					WHEN ${lowerLike(db, appCatalog.developer, contains)} THEN 520
-					WHEN EXISTS (
-						SELECT 1 FROM ${mcpToolsTable}
-						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
-							AND ${appCatalogMcpTools.removedAt} IS NULL
-							AND (
-								${lowerLike(db, appCatalogMcpTools.toolName, contains)}
-								OR ${lowerLike(db, appCatalogMcpTools.title, contains)}
-							)
-					) THEN 460
+					WHEN ${toolNameMatch} THEN 460
 					WHEN ${lowerLike(db, asText(db, appCatalog.keywordsForTriggering), contains)} THEN 420
 					WHEN ${lowerLike(db, asText(db, appCatalog.keywordsForDiscovery), contains)} THEN 380
 					WHEN ${lowerLike(db, appCatalog.seoDescription, contains)} THEN 300
 					WHEN ${lowerLike(db, appCatalog.description, contains)} THEN 260
 					WHEN ${lowerLike(db, appCatalog.modelDescription, contains)} THEN 220
-					WHEN EXISTS (
-						SELECT 1 FROM ${mcpToolsTable}
-						WHERE ${appCatalogMcpTools.catalogAppId} = ${appCatalog.id}
-							AND ${appCatalogMcpTools.removedAt} IS NULL
-							AND ${lowerLike(db, appCatalogMcpTools.description, contains)}
-					) THEN 180
+					WHEN ${toolDescriptionMatch} THEN 180
 					ELSE 0
 				END
 				+ CASE WHEN ${appCatalog.healthStatus} IN ('healthy', 'degraded', 'requires_auth') THEN 30 ELSE 0 END
@@ -466,6 +520,34 @@ export async function listCatalogApps(
 			.limit(limit)
 			.offset(offset);
 		return { apps, total };
+	}
+
+	// A Postgres search matches each row once: the page carries the total
+	// instead of a second statement repeating the text match.
+	if (postgres && normalizedSearch) {
+		const rows = await db
+			.select({
+				...prefixedColumns(appCatalog, "catalog"),
+				searchTotal: sql<number>`count(*) OVER ()`
+					.mapWith(Number)
+					.as("search_total"),
+			})
+			.from(appCatalog)
+			.where(whereClause)
+			.orderBy(...orderBy)
+			.limit(limit)
+			.offset(offset);
+		if (rows.length > 0 || offset === 0)
+			return {
+				apps: rows.map(({ searchTotal: _total, ...app }) => app),
+				total: rows[0]?.searchTotal ?? 0,
+			};
+		// Past the last match: only the total is left to read.
+		const [counted] = await db
+			.select({ total: count() })
+			.from(appCatalog)
+			.where(whereClause);
+		return { apps: [], total: Number(counted?.total ?? 0) };
 	}
 
 	// Contains search cannot seek text; narrow by status before matching it.

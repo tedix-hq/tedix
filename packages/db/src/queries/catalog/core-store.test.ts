@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { PGlite } from "@electric-sql/pglite";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -8,6 +9,7 @@ import {
 	appCatalog as schemaAppCatalog,
 	appCatalogBrowseTotals as schemaAppCatalogBrowseTotals,
 	appCatalogCategoryTotals as schemaAppCatalogCategoryTotals,
+	appCatalogMcpTools as schemaAppCatalogMcpTools,
 } from "../../schema/catalog";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
@@ -37,6 +39,7 @@ for (const store of stores) {
 	describe(`catalog core store: ${store}`, () => {
 		let db: DbClient;
 		let close: () => void | Promise<void>;
+		let engine: PGlite | undefined;
 		const appCatalog = () => coreTable(db, schemaAppCatalog);
 		const browseTotals = () => coreTable(db, schemaAppCatalogBrowseTotals);
 		const categoryTotals = () => coreTable(db, schemaAppCatalogCategoryTotals);
@@ -65,6 +68,7 @@ for (const store of stores) {
 				const fixture = await createPGliteFacade();
 				db = fixture.db;
 				close = fixture.close;
+				engine = fixture.engine;
 				await applyPostgresMigrations(fixture.engine);
 			}
 		});
@@ -162,6 +166,87 @@ for (const store of stores) {
 			expect(ids).not.toContain("vendor-card");
 
 			expect((await checkCatalogBrowseTotals(db)).matches).toBe(true);
+		});
+
+		it("searches app text and active tools alike on both stores", async () => {
+			await insertApp("find-name", { name: "Quokka Mail" });
+			await insertApp("find-desc", { description: "Sends QUOKKA reports" });
+			await insertApp("find-keywords", {
+				keywordsForDiscovery: ["quokka"],
+			});
+			await insertApp("find-tool");
+			await insertApp("find-tool-desc");
+			await insertApp("find-removed");
+			// A term split across two fields matches neither field.
+			await insertApp("find-split", { name: "Quok", description: "ka" });
+			const tools = coreTable(db, schemaAppCatalogMcpTools);
+			const tool = (
+				id: string,
+				catalogAppId: string,
+				fields: Record<string, unknown>,
+			) =>
+				db.insert(tools).values({
+					id,
+					catalogAppId,
+					toolName: `tool_${id}`,
+					detectedAt: "2026-01-01",
+					lastSeenAt: "2026-01-01",
+					...fields,
+				} as never);
+			await tool("t1", "find-tool", { toolName: "find_quokka" });
+			await tool("t2", "find-tool-desc", { description: "Lists Quokkas" });
+			await tool("t3", "find-removed", {
+				description: "quokka",
+				removedAt: "2026-01-02",
+			});
+
+			// Name, tool name, keyword, description, tool description.
+			const expected = [
+				"find-name",
+				"find-tool",
+				"find-keywords",
+				"find-desc",
+				"find-tool-desc",
+			];
+			const seen: Array<{ sql: string; params: unknown[] }> = [];
+			const query = engine?.query.bind(engine);
+			if (engine && query)
+				engine.query = ((sql: string, params?: unknown[], options?: never) => {
+					seen.push({ sql, params: params ?? [] });
+					return query(sql, params, options);
+				}) as PGlite["query"];
+			try {
+				const found = await listCatalogApps(db, { search: " QUOKKA " });
+				expect(found.apps.map((app) => app.id)).toEqual(expected);
+				expect(found.total).toBe(5);
+			} finally {
+				if (engine && query) engine.query = query;
+			}
+			expect(
+				await listCatalogApps(db, { search: "quokka", offset: 5 }),
+			).toEqual({ apps: [], total: 5 });
+
+			if (!engine) return;
+			// The three trigram indexes must serve the generated expressions;
+			// drift between the query and the migration brings back full scans.
+			const page = seen.find((entry) => entry.sql.includes("search_total"));
+			expect(page, "generated search statement").toBeDefined();
+			await engine.exec("SET enable_seqscan = off");
+			try {
+				const plan = await engine.query<{ "QUERY PLAN": string }>(
+					`EXPLAIN ${page!.sql}`,
+					page!.params,
+				);
+				const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+				for (const index of [
+					"app_catalog_search_trgm_idx",
+					"mcp_tools_name_title_trgm_idx",
+					"mcp_tools_description_trgm_idx",
+				])
+					expect(text).toContain(index);
+			} finally {
+				await engine.exec("RESET enable_seqscan");
+			}
 		});
 	});
 }
