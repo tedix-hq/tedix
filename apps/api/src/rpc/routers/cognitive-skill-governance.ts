@@ -880,19 +880,17 @@ export const skillsRequestDraftPromotion = authedSkills.requestDraftPromotion
 				ErrorCodes.BAD_REQUEST,
 				`This flow is already ${skill.lifecycleState ?? "unknown"}; only a draft can ask to be kept`,
 			);
-		const runs = await listSkillRunsForSkill(
+		const completed = await listSkillRunsForSkill(
 			context.db,
 			orgId,
 			skill.id,
 			context.env.ENVIRONMENT,
 			{
 				status: "completed",
-				matchPreviousEpochs: true,
 				metadataOnly: true,
 				limit: SKILL_DRAFT_PROMOTION_EVIDENCE_RUNS,
 			},
 		);
-		const completed = runs.filter((run) => run.status === "completed");
 		if (completed.length < SKILL_DRAFT_PROMOTION_MIN_RUNS)
 			throw createError(
 				ErrorCodes.BAD_REQUEST,
