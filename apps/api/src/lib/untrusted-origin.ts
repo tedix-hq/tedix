@@ -47,7 +47,7 @@ import { installationOrigins } from "./cors-origins";
 import { catalogAssetKey } from "./catalog-asset-key";
 
 /** The `wrangler.jsonc` var that names the origin. Empty/absent = unset. */
-export const UNTRUSTED_CONTENT_ORIGIN_VAR = "UNTRUSTED_CONTENT_ORIGIN";
+const UNTRUSTED_CONTENT_ORIGIN_VAR = "UNTRUSTED_CONTENT_ORIGIN";
 
 /**
  * Registrable domains carrying first-party authenticated Tedix surfaces.
@@ -57,7 +57,7 @@ export const UNTRUSTED_CONTENT_ORIGIN_VAR = "UNTRUSTED_CONTENT_ORIGIN";
  * any of these sites is sent to every host under it, so a hostname under one
  * is not an isolation boundary.
  */
-export const PROTECTED_COOKIE_SITES = ["tedix.dev", "tedix.tech"] as const;
+const PROTECTED_COOKIE_SITES = ["tedix.dev", "tedix.tech"] as const;
 
 export type UntrustedContentOrigin =
 	| { state: "unset" }

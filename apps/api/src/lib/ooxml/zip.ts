@@ -22,7 +22,7 @@ const CRC_TABLE = (() => {
 	return table;
 })();
 
-export function crc32(bytes: Uint8Array): number {
+function crc32(bytes: Uint8Array): number {
 	let crc = 0xffffffff;
 	for (const byte of bytes) {
 		crc = CRC_TABLE[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
@@ -181,7 +181,7 @@ export function xmlEscape(value: string): string {
 		.replace(FORBIDDEN_CONTROLS, "");
 }
 
-export const XML_DECLARATION =
+const XML_DECLARATION =
 	'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 
 /** Encode one XML part, declaration included. */

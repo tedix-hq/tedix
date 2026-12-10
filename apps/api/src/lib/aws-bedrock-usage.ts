@@ -19,9 +19,9 @@ export interface BedrockBucketUsage {
 }
 
 /** Usage by model, then by bucket start (ISO-8601). */
-export type BedrockUsageByModel = Map<string, Map<string, BedrockBucketUsage>>;
+type BedrockUsageByModel = Map<string, Map<string, BedrockBucketUsage>>;
 
-export interface AwsDailyServiceCost {
+interface AwsDailyServiceCost {
 	/** UTC day, `YYYY-MM-DD`. */
 	day: string;
 	/** Billed usage cost per AWS service name, in USD micros, before credits. */

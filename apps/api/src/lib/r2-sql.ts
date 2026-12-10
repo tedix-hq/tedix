@@ -68,7 +68,7 @@ interface R2SqlResponse<T = Record<string, unknown>> {
  *   Content-Type: application/json
  *   body: { "query": "SELECT ..." }
  */
-export async function queryR2Sql<T = Record<string, unknown>>(
+async function queryR2Sql<T = Record<string, unknown>>(
 	env: CloudflareEnv,
 	sql: string,
 ): Promise<T[]> {

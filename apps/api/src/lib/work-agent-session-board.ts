@@ -13,7 +13,7 @@ export type WorkAgentSessionEffectiveState = z.infer<
 >;
 
 /** Board order, most urgent first. */
-export const WORK_AGENT_SESSION_BOARD_ORDER = [
+const WORK_AGENT_SESSION_BOARD_ORDER = [
 	"needs_you",
 	"error",
 	"done",

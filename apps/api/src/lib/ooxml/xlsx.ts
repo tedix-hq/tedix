@@ -32,7 +32,7 @@ const DRAWING_MAIN_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const CHART_NS = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
 /** A1-style column name for a zero-based column index. */
-export function columnName(index: number): string {
+function columnName(index: number): string {
 	let name = "";
 	let cursor = index;
 	while (cursor >= 0) {

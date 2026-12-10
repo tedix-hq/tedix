@@ -14,7 +14,7 @@ import {
  * only at the provider takes effect within that time, and Tedix revoke paths
  * forget the affected entries at once.
  */
-export const PROVIDER_FACTS_TTL_MS = 30_000;
+const PROVIDER_FACTS_TTL_MS = 30_000;
 const PROVIDER_FACTS_MAX_ENTRIES = 500;
 
 export class ProviderFactsCache<T> {

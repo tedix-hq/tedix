@@ -53,7 +53,7 @@ export function cloudflareCostHealthConditions(
 	}));
 }
 
-export type HealthSeverity = "P1" | "P2";
+type HealthSeverity = "P1" | "P2";
 
 export interface HealthCondition {
 	/** Deterministic condition identity (the ops_alert_state key). */
@@ -341,7 +341,7 @@ export function formatGatewayReconciliation(
 		.join("\n")}`;
 }
 
-export const GATEWAY_RECONCILIATION_CONDITION_PREFIX = "billing-gateway-";
+const GATEWAY_RECONCILIATION_CONDITION_PREFIX = "billing-gateway-";
 
 /** Drift buckets by absolute difference: over $5, $50, $500. */
 function driftBucketRank(differenceMicros: number): number {

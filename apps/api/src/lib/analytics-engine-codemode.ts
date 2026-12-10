@@ -48,7 +48,7 @@ export function hasCodemodeAEConfig(env: CloudflareEnv): boolean {
 	);
 }
 
-export interface CodemodeRpcToolStat {
+interface CodemodeRpcToolStat {
 	/** "ns.tool" string written by the MCP Code Mode telemetry producer. */
 	toolName: string;
 	namespace: string;
@@ -60,7 +60,7 @@ export interface CodemodeRpcToolStat {
 	p50DurationMs: number;
 }
 
-export interface CodemodeExecStat {
+interface CodemodeExecStat {
 	totalExecs: number;
 	successExecs: number;
 	failedExecs: number;

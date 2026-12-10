@@ -45,14 +45,10 @@ export interface ApprovalEscalationEnv {
 }
 
 /** Where the recipient list came from, or why there is none. */
-export type ApprovalRecipientSource =
-	| "initiator"
-	| "owners"
-	| "admins"
-	| "none";
+type ApprovalRecipientSource = "initiator" | "owners" | "admins" | "none";
 
 /** Why nothing reached a human. Absent when at least one channel fired. */
-export type ApprovalEscalationFailure =
+type ApprovalEscalationFailure =
 	/** Neither an email recipient nor a webhook URL exists — nothing to send to. */
 	| "no_route_configured"
 	/** A route existed and every channel reported failure. */

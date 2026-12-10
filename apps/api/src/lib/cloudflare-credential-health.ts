@@ -22,7 +22,7 @@ export const CLOUDFLARE_CREDENTIAL_REMEDIATION_URL =
 
 type CredentialBinding = "CF_ACCOUNT_ID" | "CF_AI_GATEWAY_TOKEN";
 
-export interface CloudflareCredentialFinding {
+interface CloudflareCredentialFinding {
 	conditionKey: typeof CLOUDFLARE_CREDENTIAL_CONDITION_KEY;
 	workerName: "tedix-api";
 	bindingNames: CredentialBinding[];

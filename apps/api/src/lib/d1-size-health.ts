@@ -39,11 +39,11 @@ export interface D1SizeProbe {
 	bytes: number | null;
 }
 
-export function d1SizeThreshold(store: D1SizeProbe["store"]): number {
+function d1SizeThreshold(store: D1SizeProbe["store"]): number {
 	return store === "main" ? MAIN_D1_ALERT_BYTES : LOGS_D1_ALERT_BYTES;
 }
 
-export function describeD1Size(probe: D1SizeProbe): string {
+function describeD1Size(probe: D1SizeProbe): string {
 	const gb = probe.bytes === null ? "unknown" : (probe.bytes / GB).toFixed(2);
 	const limit = (d1SizeThreshold(probe.store) / GB).toFixed(0);
 	return probe.store === "main"
@@ -51,7 +51,7 @@ export function describeD1Size(probe: D1SizeProbe): string {
 		: `Logs D1 is ${gb} GB (rotation trigger ${limit} GB, hard cap 10 GB). Create the next logs database and rebind LOGS_DB.`;
 }
 
-export type D1SizeAlertLifecycle =
+type D1SizeAlertLifecycle =
 	| "new"
 	| "escalated"
 	| "ongoing"

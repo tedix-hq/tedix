@@ -70,7 +70,7 @@ export async function readGalleryBlueprintPage(
 }
 
 /** The signed-out projection: the gallery page minus the publisher's name. */
-export function toPublicBlueprintPage(
+function toPublicBlueprintPage(
 	page: OsBlueprintGalleryPage,
 ): OsBlueprintPublicPage {
 	const { organizationName: _publisher, ...rest } = page;

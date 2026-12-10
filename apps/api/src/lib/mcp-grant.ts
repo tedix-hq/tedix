@@ -49,7 +49,7 @@ import {
 import { ProviderFactsCache } from "./provider-facts-cache";
 import { listAnalyticsAuditActivityWindow } from "@tedix/db/queries/analytics-audit";
 
-export interface SelectedMcpOrganization {
+interface SelectedMcpOrganization {
 	organizationId: string;
 	descopeTenantId: string;
 	gatewaySlug: string;

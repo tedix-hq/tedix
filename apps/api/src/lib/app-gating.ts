@@ -170,7 +170,7 @@ async function resolveDescopeConnectors(
  * Build OrgState from database queries.
  * Fetches org plan, active Descope connections, features, and installed tools.
  */
-export async function buildOrgState(
+async function buildOrgState(
 	db: DbClient,
 	orgId: string,
 	env?: GatingDescopeEnv,

@@ -78,11 +78,7 @@ export interface TediDescopeSubjectAttestation {
 	checkedAt: string;
 }
 
-export type TediAihClientSyncStatus =
-	| "created"
-	| "updated"
-	| "deleted"
-	| "skipped";
+type TediAihClientSyncStatus = "created" | "updated" | "deleted" | "skipped";
 
 export interface TediAihClientSyncResult {
 	status: TediAihClientSyncStatus;

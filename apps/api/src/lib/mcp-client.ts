@@ -51,14 +51,14 @@ import {
  * Icon object per MCP 2025-11-25 spec.
  * Applies to tools, resources, and prompts.
  */
-export interface McpIcon {
+interface McpIcon {
 	src: string;
 	mimeType?: string;
 	sizes?: string[];
 	theme?: "light" | "dark";
 }
 
-export interface McpToolSchema {
+interface McpToolSchema {
 	name: string;
 	title?: string;
 	description?: string;
@@ -81,7 +81,7 @@ export interface McpToolSchema {
 	_meta?: Record<string, unknown>;
 }
 
-export interface McpResourceSchema {
+interface McpResourceSchema {
 	name?: string;
 	title?: string;
 	uri: string;
@@ -95,7 +95,7 @@ export interface McpResourceSchema {
 	_meta?: Record<string, unknown>;
 }
 
-export interface McpResourceTemplateSchema {
+interface McpResourceTemplateSchema {
 	name: string;
 	title?: string;
 	uriTemplate: string;
@@ -109,7 +109,7 @@ export interface McpResourceTemplateSchema {
 	_meta?: Record<string, unknown>;
 }
 
-export interface McpPromptSchema {
+interface McpPromptSchema {
 	name: string;
 	description?: string;
 	arguments?: Array<{
@@ -126,7 +126,7 @@ export interface McpSkillManifest {
 	resources: Array<{ uri: string; digest: string; size: number }> | "dynamic";
 }
 
-export interface McpServerCapabilities {
+interface McpServerCapabilities {
 	extensions?: Record<string, unknown>;
 	experimental?: Record<string, unknown>;
 	logging?: Record<string, unknown>;
@@ -135,7 +135,7 @@ export interface McpServerCapabilities {
 	tools?: { listChanged?: boolean };
 }
 
-export interface McpServerInfo {
+interface McpServerInfo {
 	name: string;
 	version?: string;
 	protocolVersion?: string;
@@ -221,7 +221,7 @@ export function buildMcpHost(appSlug: string, mcpBaseUrl: string): string {
  * did NOT execute the tool. Thrown instead of returning a success-shaped
  * result; `inputRequests`/`requestState` carry the retry envelope.
  */
-export class InputRequiredError extends Error {
+class InputRequiredError extends Error {
 	constructor(
 		public toolName: string,
 		public inputRequests?: Record<string, unknown>,
@@ -238,7 +238,7 @@ export class InputRequiredError extends Error {
  * The server (or a WAF in front of it) refused the request: an HTTP 401/403, or
  * a JSON-RPC error that says the caller is unauthenticated.
  */
-export class AuthRequiredError extends Error {
+class AuthRequiredError extends Error {
 	constructor(
 		message: string,
 		/** The RFC 9728 `resource_metadata` URL from the `WWW-Authenticate` challenge. */

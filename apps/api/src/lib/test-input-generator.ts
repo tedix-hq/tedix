@@ -39,7 +39,7 @@ export interface JSONSchema {
 /**
  * Example prompt extracted from a ChatGPT app page
  */
-export interface ExamplePrompt {
+interface ExamplePrompt {
 	raw: string;
 	cleanPrompt: string;
 	appMention: string;

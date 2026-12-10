@@ -14,7 +14,7 @@ import { fencedOrganizationBucket } from "../services/organization-storage-write
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 
 export const AUDIT_METADATA_INLINE_BYTES = 4 * 1024;
-export const AUDIT_BODY_PREFIX = "audit-bodies/v1/";
+const AUDIT_BODY_PREFIX = "audit-bodies/v1/";
 
 const utf8 = new TextEncoder();
 

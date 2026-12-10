@@ -10,7 +10,7 @@ import { safeExceptionTopology } from "./safe-log-metadata";
  *                                                tediEmail.sendEmail.
  */
 
-export interface EmailRecipient {
+interface EmailRecipient {
 	email: string;
 	name?: string;
 }

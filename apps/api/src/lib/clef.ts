@@ -44,7 +44,7 @@ export type ClefAnswer =
 			confidence: number;
 	  };
 
-export interface ClefTokenUsage {
+interface ClefTokenUsage {
 	inputTokens: number;
 	outputTokens: number;
 	totalTokens: number;
