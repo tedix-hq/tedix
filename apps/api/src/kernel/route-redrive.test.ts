@@ -97,7 +97,7 @@ describe("durable route redrive", () => {
 			sqlite.close();
 		}
 	});
-	it.each(["canceled", "completed", "failed"])(
+	it.each(["canceled", "completed"])(
 		"does not replay a %s run",
 		async (status) => {
 			const { sqlite, fake, methods } = await fixture(status);

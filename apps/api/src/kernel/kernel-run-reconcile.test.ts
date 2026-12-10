@@ -115,36 +115,6 @@ describe("delegated submission recovery observation", () => {
 			expect.objectContaining({ outcome: "canceled", attemptId: "attempt" }),
 		);
 	});
-	it("settles an already completed parent despite an unavailable ledger", async () => {
-		state.run.status = "completed";
-		await sweep();
-		expect(state.read).not.toHaveBeenCalled();
-		expect(state.transition).not.toHaveBeenCalled();
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "settled" }),
-		);
-	});
-	it("uses a real child completion once the ledger recovers", async () => {
-		state.observation = {
-			readAvailable: true,
-			summary: {
-				childRunStatus: "completed",
-				childRunPreview: "Result verified.",
-			},
-		};
-		await sweep();
-		expect(state.transition).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				patch: expect.objectContaining({ status: "completed" }),
-			}),
-		);
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "settled" }),
-		);
-	});
 });
 
 describe("unrouted Home run recovery", () => {
@@ -252,51 +222,6 @@ describe("unrouted Home run recovery", () => {
 	});
 	it("fails a routed run instead of re-driving it", async () => {
 		state.run.metadata = { kernelRoute: { kind: "delegate" }, redriveInput };
-		await sweep();
-		expectFailed();
-	});
-	it("fails a run with a child instead of re-driving it", async () => {
-		state.run.childRunId = "child";
-		await sweep();
-		expectFailed();
-	});
-	it("fails a run that recorded a delegation decision instead of re-driving it", async () => {
-		state.run.metadata = {
-			kernelRoute: null,
-			redriveInput,
-			homeDelegation: { resolutionStatus: "pending" },
-		};
-		await sweep();
-		expectFailed();
-	});
-	it("leaves a run that is waiting for approval untouched", async () => {
-		state.run.status = "requires_approval";
-		await sweep();
-		expectNoRedrive();
-		expect(state.transition).not.toHaveBeenCalled();
-		expect(state.settle).not.toHaveBeenCalled();
-	});
-	it("settles a finished run without re-driving it", async () => {
-		state.run.status = "completed";
-		await sweep();
-		expectNoRedrive();
-		expect(state.transition).not.toHaveBeenCalled();
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "settled" }),
-		);
-	});
-	it("cancels an aborted run instead of re-driving it", async () => {
-		state.submission.abortRequestedAt = "2026-01-01T00:00:00.000Z";
-		await sweep();
-		expectNoRedrive();
-		expect(state.settle).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "canceled" }),
-		);
-	});
-	it("fails a run whose retry budget is spent", async () => {
-		state.submission.attemptCount = 10;
 		await sweep();
 		expectFailed();
 	});

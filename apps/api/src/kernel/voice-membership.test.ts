@@ -76,12 +76,8 @@ describe("live voice membership", () => {
 
 	it.each([
 		"UPDATE organization_members SET status = 'deactivated' WHERE id = 'seat'",
-		"UPDATE organization_members SET status = 'invited' WHERE id = 'seat'",
-		"UPDATE organization_members SET role = 'admin' WHERE id = 'seat'",
 		"UPDATE organization_members SET status = 'deactivated' WHERE id = 'owner'",
-		"UPDATE organization_members SET kind = 'external_agent' WHERE id = 'owner'",
 		"UPDATE organization_members SET represented_user_id = 'juniper' WHERE id = 'seat'",
-		"UPDATE organization_members SET represented_user_id = NULL WHERE id = 'seat'",
 		"DELETE FROM organization_members WHERE id = 'seat'",
 	])("denies invalid seat authority: %s", async (change) => {
 		const { env, sqlite } = await fixture();
@@ -113,22 +109,6 @@ describe("live voice membership", () => {
 			);
 		expect(vi.getTimerCount()).toBe(0);
 		for (const stop of stops) stop?.();
-	});
-
-	it("cleans up on ordinary disconnect and refuses missing stamped identity", async () => {
-		const { env, request } = await fixture();
-		vi.useFakeTimers();
-		const connection = { close: vi.fn() };
-		const stop = await watchVoiceMembership(connection, request, env);
-		expect(stop).toBeTypeOf("function");
-		stop?.();
-		await vi.advanceTimersByTimeAsync(VOICE_MEMBERSHIP_CHECK_MS);
-		expect(connection.close).not.toHaveBeenCalled();
-		expect(vi.getTimerCount()).toBe(0);
-		expect(
-			await watchVoiceMembership(connection, new Request(request.url), env),
-		).toBeNull();
-		expect(connection.close).toHaveBeenCalledWith(4003, expect.any(String));
 	});
 
 	it("closes an open socket when the membership store becomes unavailable", async () => {

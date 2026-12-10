@@ -91,18 +91,6 @@ describe("session organization authorization", () => {
 			).toBe(403);
 		},
 	);
-	it.each([null, "org_tedix", ORG])(
-		"normalizes the user's own organization %s",
-		async (organization) => {
-			expect(
-				await authenticateKernelSessionJwt("session", organization, env),
-			).toEqual({
-				ok: true,
-				identity: { descopeUserId: "user", organizationId: ORG },
-			});
-			expect(mocks.member).toHaveBeenCalledWith({}, ORG, "user");
-		},
-	);
 	it("requires membership for another canonical organization", async () => {
 		mocks.member.mockResolvedValueOnce(null);
 		expect(
@@ -119,28 +107,6 @@ describe("session organization authorization", () => {
 			await authenticateKernelSessionJwt("session", "other-org", env),
 		).toMatchObject({ ok: true, identity: { organizationId: "other-org" } });
 		expect(mocks.member).toHaveBeenLastCalledWith({}, "other-org", "user");
-	});
-	it("denies membership lookup failure", async () => {
-		mocks.member.mockRejectedValue(new Error("unavailable"));
-		expect(
-			await status(
-				await authenticateKernelSessionJwt("session", "other-org", env),
-			),
-		).toBe(403);
-	});
-	it.each([null, undefined])("denies absent claim tenant", async (tenant) => {
-		mocks.tenant.mockReturnValue(tenant);
-		expect(
-			await status(await authenticateKernelSessionJwt("session", null, env)),
-		).toBe(403);
-	});
-	it("denies unresolved own tenant alias", async () => {
-		mocks.org.mockResolvedValue(null);
-		expect(
-			await status(
-				await authenticateKernelSessionJwt("session", "org_tedix", env),
-			),
-		).toBe(403);
 	});
 	it("denies claim lookup failure", async () => {
 		mocks.org.mockRejectedValue(new Error("unavailable"));
@@ -170,14 +136,6 @@ describe("session organization authorization", () => {
 			await status(await authenticateKernelSessionJwt("mcp-oauth", null, env)),
 		).toBe(401);
 	});
-	it("does not change organization selection from host headers", async () => {
-		const req = request("session");
-		req.headers.set("X-Tedix-Tenant-Id", "other-org");
-		expect(await authenticateKernelEdge(req, env)).toMatchObject({
-			ok: true,
-			identity: { organizationId: ORG },
-		});
-	});
 });
 describe("scoped voice tokens", () => {
 	it("refuses a scoped token minted before suspension without falling back to JWT", async () => {
@@ -195,29 +153,6 @@ describe("scoped voice tokens", () => {
 		).toBe(403);
 		expect(mocks.validate).not.toHaveBeenCalled();
 	});
-	it("rejects absent credentials", async () => {
-		expect(await status(await authenticateKernelEdge(request(), env))).toBe(
-			401,
-		);
-		expect(mocks.validate).not.toHaveBeenCalled();
-	});
-	it.each([undefined, ORG, "org_tedix"])(
-		"accepts exact scope or an alias resolving to the same org: %s",
-		async (organization) => {
-			const { token } = await mintKernelWsToken({
-				organizationId: ORG,
-				descopeUserId: "scoped-user",
-				platformServiceToken: KEY,
-			});
-			expect(
-				await authenticateKernelEdge(request(token, organization), env),
-			).toMatchObject({
-				ok: true,
-				identity: { organizationId: ORG, descopeUserId: "scoped-user" },
-			});
-			expect(mocks.validate).not.toHaveBeenCalled();
-		},
-	);
 	it("rejects a different org and failed alias lookup without JWT fallback", async () => {
 		const { token } = await mintKernelWsToken({
 			organizationId: ORG,

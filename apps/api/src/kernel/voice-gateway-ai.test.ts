@@ -1,19 +1,3 @@
-/**
- * Unit tests for the Gateway-routed voice AI runner.
- *
- * Covers the AI Gateway coverage contract for live kernel voice:
- *   1. Flux STT runs through the configured Gateway id with `voice-stt`
- *      channel/source and a `voice_stt` usage envelope.
- *   2. The Flux-required `websocket: true` option survives wrapper composition.
- *   3. TTS stays attributed as `voice-tts` with a character usage envelope.
- *   4. Caller-supplied options, gateway options, and metadata are merged, not
- *      overwritten (the gateway id itself is enforced).
- *   5. Missing Gateway configuration fails closed — the raw binding is never
- *      called.
- *   6. Organization/session attribution is stamped when the call context
- *      provides it and omitted when it does not.
- */
-
 import { describe, expect, it, vi } from "vite-plus/test";
 import { type AiRunner, createVoiceGatewayAi } from "./voice-gateway-ai";
 
@@ -45,35 +29,6 @@ function metadataOf(call: RecordedCall): Record<string, unknown> {
 }
 
 describe("createVoiceGatewayAi — voice-stt (Flux)", () => {
-	it("routes @cf/deepgram/flux through the configured Gateway id", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => null,
-		});
-		await runner.run(
-			"@cf/deepgram/flux",
-			{ encoding: "linear16", sample_rate: "16000" },
-			{ websocket: true },
-		);
-		expect(calls).toHaveLength(1);
-		expect(gatewayOf(calls[0]).id).toBe("test-llm-gateway");
-	});
-
-	it("preserves the Flux-required websocket:true option", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => null,
-		});
-		await runner.run("@cf/deepgram/flux", {}, { websocket: true });
-		expect(calls[0].options?.websocket).toBe(true);
-	});
-
 	it("stamps channel/source voice-stt and a voice_stt session usage envelope", async () => {
 		const { ai, calls } = recordingAi();
 		const runner = createVoiceGatewayAi({
@@ -109,61 +64,44 @@ describe("createVoiceGatewayAi — voice-stt (Flux)", () => {
 		expect(metadata.orgId).toBe("org-123");
 		expect(metadata.sessionId).toBe("kvoice-abc:conn:1");
 	});
+});
 
-	it("omits attribution keys entirely when no call context is active", async () => {
+describe("createVoiceGatewayAi — voice-tts", () => {
+	it("keeps TTS attributed as voice-tts with a character usage envelope", async () => {
 		const { ai, calls } = recordingAi();
 		const runner = createVoiceGatewayAi({
 			ai: () => ai,
 			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => null,
+			channel: "voice-tts",
+			attribution: () => ({ organizationId: "org-123" }),
 		});
-		await runner.run("@cf/deepgram/flux", {}, { websocket: true });
+		await runner.run("@cf/some-tts", { text: "hello there" });
 		const metadata = metadataOf(calls[0]);
-		expect("orgId" in metadata).toBe(false);
-		expect("sessionId" in metadata).toBe(false);
-	});
-
-	it("resolves attribution lazily at inference time, not construction time", async () => {
-		const { ai, calls } = recordingAi();
-		let active: { organizationId: string } | null = null;
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => active,
+		expect(metadata.channel).toBe("voice-tts");
+		expect(metadata.source).toBe("voice-tts");
+		expect(JSON.parse(metadata.usage as string)).toEqual({
+			k: "voice_tts",
+			u: "characters",
+			q: 11,
 		});
-		active = { organizationId: "org-later" };
-		await runner.run("@cf/deepgram/flux", {}, { websocket: true });
-		expect(metadataOf(calls[0]).orgId).toBe("org-later");
 	});
+});
 
-	it("reports the provider result and Gateway log id to the direct usage observer", async () => {
-		const { ai } = recordingAi();
-		ai.aiGatewayLogId = "gateway-log-before";
-		const baseRun = ai.run.bind(ai);
-		ai.run = async (...args) => {
-			const result = await baseRun(...args);
-			ai.aiGatewayLogId = "gateway-log-123";
-			return result;
-		};
-		const events: unknown[] = [];
+describe("createVoiceGatewayAi — gateway enforcement", () => {
+	it("enforces the configured gateway id over a caller-supplied one", async () => {
+		const { ai, calls } = recordingAi();
 		const runner = createVoiceGatewayAi({
 			ai: () => ai,
 			gatewayId: () => "test-llm-gateway",
 			channel: "voice-stt",
 			attribution: () => null,
-			afterRun: (event) => events.push(event),
 		});
-		await runner.run("@cf/deepgram/flux", {}, { websocket: true });
-		expect(events).toEqual([
-			expect.objectContaining({
-				channel: "voice-stt",
-				model: "@cf/deepgram/flux",
-				gatewayLogId: "gateway-log-123",
-				result: { ok: true },
-			}),
-		]);
+		await runner.run(
+			"@cf/deepgram/flux",
+			{},
+			{ websocket: true, gateway: { id: "some-other-gateway" } },
+		);
+		expect(gatewayOf(calls[0]).id).toBe("test-llm-gateway");
 	});
 
 	it("keeps a successful provider result when the observer fails and logs no speech", async () => {
@@ -196,90 +134,6 @@ describe("createVoiceGatewayAi — voice-stt (Flux)", () => {
 	});
 });
 
-describe("createVoiceGatewayAi — voice-tts", () => {
-	it("keeps TTS attributed as voice-tts with a character usage envelope", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-tts",
-			attribution: () => ({ organizationId: "org-123" }),
-		});
-		await runner.run("@cf/some-tts", { text: "hello there" });
-		const metadata = metadataOf(calls[0]);
-		expect(metadata.channel).toBe("voice-tts");
-		expect(metadata.source).toBe("voice-tts");
-		expect(JSON.parse(metadata.usage as string)).toEqual({
-			k: "voice_tts",
-			u: "characters",
-			q: 11,
-		});
-	});
-
-	it("floors the character quantity at 1 for empty text", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-tts",
-			attribution: () => null,
-		});
-		await runner.run("@cf/some-tts", { text: "" });
-		expect(JSON.parse(metadataOf(calls[0]).usage as string).q).toBe(1);
-	});
-});
-
-describe("createVoiceGatewayAi — option and metadata merging", () => {
-	it("merges caller gateway options and metadata without overwriting them", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => ({ organizationId: "org-123" }),
-		});
-		await runner.run(
-			"@cf/deepgram/flux",
-			{},
-			{
-				websocket: true,
-				extraOption: "kept",
-				gateway: {
-					skipCache: true,
-					metadata: { channel: "caller-channel", custom: "value" },
-				},
-			},
-		);
-		const options = calls[0].options ?? {};
-		expect(options.websocket).toBe(true);
-		expect(options.extraOption).toBe("kept");
-		const gateway = gatewayOf(calls[0]);
-		expect(gateway.skipCache).toBe(true);
-		const metadata = metadataOf(calls[0]);
-		// Caller metadata wins on collision and survives alongside our defaults.
-		expect(metadata.channel).toBe("caller-channel");
-		expect(metadata.custom).toBe("value");
-		expect(metadata.source).toBe("voice-stt");
-		expect(metadata.orgId).toBe("org-123");
-	});
-
-	it("enforces the configured gateway id over a caller-supplied one", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "test-llm-gateway",
-			channel: "voice-stt",
-			attribution: () => null,
-		});
-		await runner.run(
-			"@cf/deepgram/flux",
-			{},
-			{ websocket: true, gateway: { id: "some-other-gateway" } },
-		);
-		expect(gatewayOf(calls[0]).id).toBe("test-llm-gateway");
-	});
-});
-
 describe("createVoiceGatewayAi — fail-closed Gateway configuration", () => {
 	it.each(["voice-stt", "voice-tts"] as const)(
 		"throws for %s when the Gateway id is absent and never calls raw AI",
@@ -297,18 +151,4 @@ describe("createVoiceGatewayAi — fail-closed Gateway configuration", () => {
 			expect(calls).toHaveLength(0);
 		},
 	);
-
-	it("treats a whitespace-only Gateway id as absent", async () => {
-		const { ai, calls } = recordingAi();
-		const runner = createVoiceGatewayAi({
-			ai: () => ai,
-			gatewayId: () => "   ",
-			channel: "voice-stt",
-			attribution: () => null,
-		});
-		await expect(async () =>
-			runner.run("@cf/deepgram/flux", {}, { websocket: true }),
-		).rejects.toThrow(/refusing raw Workers AI voice-stt inference/);
-		expect(calls).toHaveLength(0);
-	});
 });

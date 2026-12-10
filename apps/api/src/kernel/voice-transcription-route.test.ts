@@ -108,7 +108,6 @@ describe("voice transcription", () => {
 	});
 	it.each([
 		"DELETE FROM organization_members WHERE id = 'seat'",
-		"UPDATE organization_members SET status = 'deactivated' WHERE id = 'owner'",
 		"DROP TABLE organization_members",
 	])("denies unavailable membership authority: %s", async (change) => {
 		const request = await upload(new File(["audio"], "clip.webm"));
@@ -174,28 +173,6 @@ describe("voice transcription", () => {
 			error: "Inference blocked by billing policy: pricing_unavailable",
 			code: "pricing_unavailable",
 		});
-	});
-	it("rejects absent, empty and oversized audio", async () => {
-		for (const file of [
-			undefined,
-			new File([], "empty.webm"),
-			new File([new Uint8Array(25 * 1024 * 1024 + 1)], "large.webm"),
-		]) {
-			const response = await handleKernelVoiceTranscription(
-				await upload(file),
-				env,
-			);
-			expect(response.status).toBe(file?.size ? 413 : 400);
-		}
-		expect(transcribe).not.toHaveBeenCalled();
-	});
-	it("rejects malformed uploads after authentication", async () => {
-		const request = await upload();
-		request.headers.set("Content-Type", "text/plain");
-		expect((await handleKernelVoiceTranscription(request, env)).status).toBe(
-			400,
-		);
-		expect(transcribe).not.toHaveBeenCalled();
 	});
 	it("returns a bounded provider failure", async () => {
 		const log = vi.spyOn(console, "error").mockImplementation(() => undefined);

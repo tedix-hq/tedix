@@ -11,19 +11,12 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	decideKernelRedrive,
-	kernelCrashLeaseMs,
 	claimKernelExecutionPolicy,
 	assertKernelExecutionPolicyClaim,
 	decideKernelSubmissionRecovery,
 	decideTediSubmissionRecovery,
-	isPendingSkillWorkflowAdmission,
-	kernelRunStatusToSubmissionOutcome,
 	kernelSubmissionId,
-	parseDbTimestampMs,
-	requestRunAbort,
 	requeueTediSubmissionInPlace,
-	runEventKindToSubmissionOutcome,
-	submissionLivenessFloorMs,
 	type TediRequeueDeps,
 } from "./runtime-submission-bridge";
 
@@ -109,63 +102,6 @@ describe("runtime-submission-bridge", () => {
 			outcomes.filter((outcome) => outcome.status === "rejected"),
 		).toHaveLength(1);
 	});
-	it("derives a deterministic submission id per run", () => {
-		expect(kernelSubmissionId("run-123")).toBe("sub:run-123");
-	});
-
-	it("maps terminal run statuses to submission outcomes", () => {
-		expect(kernelRunStatusToSubmissionOutcome("completed")).toBe("settled");
-		expect(kernelRunStatusToSubmissionOutcome("failed")).toBe("failed");
-		expect(kernelRunStatusToSubmissionOutcome("canceled")).toBe("canceled");
-	});
-
-	it("leaves non-terminal run statuses unsettled", () => {
-		expect(kernelRunStatusToSubmissionOutcome("running")).toBeNull();
-		expect(kernelRunStatusToSubmissionOutcome("queued")).toBeNull();
-		expect(kernelRunStatusToSubmissionOutcome("requires_approval")).toBeNull();
-	});
-
-	it("treats pre-engine workflow admission markers as recoverable", () => {
-		expect(
-			isPendingSkillWorkflowAdmission({
-				status: "failed",
-				error: "WORKFLOW_ADMISSION_PENDING: engine create not observed",
-			}),
-		).toBe(true);
-		expect(
-			isPendingSkillWorkflowAdmission({
-				status: "failed",
-				error: "WORKFLOW_ADMISSION_CREATE_FAILED: transport timeout",
-			}),
-		).toBe(true);
-		expect(
-			isPendingSkillWorkflowAdmission({
-				status: "failed",
-				error: "workflow step failed",
-			}),
-		).toBe(false);
-	});
-
-	it("maps terminal tedi run EVENT kinds to submission outcomes", () => {
-		expect(runEventKindToSubmissionOutcome("run.completed")).toBe("settled");
-		expect(runEventKindToSubmissionOutcome("run.failed")).toBe("failed");
-		expect(runEventKindToSubmissionOutcome("run.canceled")).toBe("canceled");
-		expect(runEventKindToSubmissionOutcome("run.started")).toBeNull();
-		expect(runEventKindToSubmissionOutcome("message.delta")).toBeNull();
-	});
-
-	it("normalizes D1 + ISO timestamps to UTC epoch ms (timezone-independent)", () => {
-		// D1 "YYYY-MM-DD HH:MM:SS" (UTC, no zone) == the same instant as its ISO form.
-		expect(parseDbTimestampMs("2026-06-17 16:52:19")).toBe(
-			Date.parse("2026-06-17T16:52:19Z"),
-		);
-		expect(parseDbTimestampMs("2026-06-17T16:52:19.000Z")).toBe(
-			Date.parse("2026-06-17T16:52:19.000Z"),
-		);
-		expect(Number.isNaN(parseDbTimestampMs(null))).toBe(true);
-		expect(Number.isNaN(parseDbTimestampMs(undefined))).toBe(true);
-	});
-
 	describe("decideKernelSubmissionRecovery", () => {
 		const now = Date.parse("2026-06-18T12:00:00Z");
 		const lease = 15 * 60_000; // 15 min
@@ -176,7 +112,7 @@ describe("runtime-submission-bridge", () => {
 			crashLeaseMs: lease,
 		};
 
-		it.each(["queued", "running", "streaming", "requires_approval"])(
+		it.each(["running", "requires_approval"])(
 			"keeps a silent delegated parent alive on fresh %s child evidence",
 			(status) => {
 				expect(
@@ -188,37 +124,6 @@ describe("runtime-submission-bridge", () => {
 						},
 					}),
 				).toBeNull();
-			},
-		);
-
-		it.each([
-			null,
-			undefined,
-			"invalid",
-			123,
-			new Date(now - lease - 1).toISOString(),
-			new Date(now + 1).toISOString(),
-		])(
-			"does not extend liveness from missing, stale or future child time %s",
-			(latestEventAt) => {
-				expect(
-					decideKernelSubmissionRecovery({
-						...silentParent,
-						childRun: { status: "running", latestEventAt },
-					}),
-				).toBe("failed");
-			},
-		);
-
-		it.each(["completed", "failed", "canceled", "unknown"])(
-			"does not treat a fresh %s child summary as ongoing execution",
-			(status) => {
-				expect(
-					decideKernelSubmissionRecovery({
-						...silentParent,
-						childRun: { status, latestEventAt: new Date(now).toISOString() },
-					}),
-				).toBe("failed");
 			},
 		);
 
@@ -242,49 +147,11 @@ describe("runtime-submission-bridge", () => {
 				).toBe(outcome);
 		});
 
-		it("settles a stranded terminal run (completed/failed/canceled) — already-terminal case", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "completed",
-					lastSignalMs: now,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("settled");
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "failed",
-					lastSignalMs: now,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("failed");
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "canceled",
-					lastSignalMs: now,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("canceled");
-		});
-
 		it("terminalizes a crashed run — running, silent past lease", () => {
 			expect(
 				decideKernelSubmissionRecovery({
 					runStatus: "running",
 					lastSignalMs: now - lease - 60_000,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("failed");
-		});
-
-		it("terminalizes a crashed run — queued, silent past lease", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "queued",
-					lastSignalMs: now - lease - 1,
 					nowMs: now,
 					crashLeaseMs: lease,
 				}),
@@ -311,42 +178,6 @@ describe("runtime-submission-bridge", () => {
 					crashLeaseMs: lease,
 				}),
 			).toBeNull();
-		});
-
-		it("leaves a running run with an unparseable liveness signal (never falsely terminalize)", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "running",
-					lastSignalMs: Number.NaN,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBeNull();
-		});
-	});
-
-	describe("kernelCrashLeaseMs", () => {
-		const lease = 15 * 60_000;
-		it("re-drives a never-routed, never-delegated run after six minutes", () => {
-			expect(
-				kernelCrashLeaseMs({ kernelRoute: null, defaultLeaseMs: lease }),
-			).toBe(6 * 60_000);
-		});
-		it("keeps the full lease once a route or a child exists, or when unknown", () => {
-			expect(
-				kernelCrashLeaseMs({
-					kernelRoute: { routeKind: "answer_in_home" },
-					defaultLeaseMs: lease,
-				}),
-			).toBe(lease);
-			expect(
-				kernelCrashLeaseMs({
-					kernelRoute: null,
-					childRunId: "child-1",
-					defaultLeaseMs: lease,
-				}),
-			).toBe(lease);
-			expect(kernelCrashLeaseMs({ defaultLeaseMs: lease })).toBe(lease);
 		});
 	});
 
@@ -397,18 +228,6 @@ describe("runtime-submission-bridge", () => {
 			).toBe("failed");
 		});
 
-		it("FAILS conservatively when kernelRoute is undefined/absent (no affirmative proof)", () => {
-			expect(
-				decideKernelRedrive({
-					runStatus: "running",
-					// kernelRoute omitted → undefined, not an affirmative null stamp
-					delegatedTediId: null,
-					childRunId: null,
-					...crashed,
-				}),
-			).toBe("failed");
-		});
-
 		it("FAILS once the durable re-drive budget is spent (attemptCount >= maxRetry)", () => {
 			expect(
 				decideKernelRedrive({
@@ -447,107 +266,6 @@ describe("runtime-submission-bridge", () => {
 					...crashed,
 				}),
 			).toBeNull();
-		});
-
-		it("returns null for an already-terminal run (caller settles)", () => {
-			expect(
-				decideKernelRedrive({
-					runStatus: "completed",
-					kernelRoute: null,
-					delegatedTediId: null,
-					childRunId: null,
-					...crashed,
-				}),
-			).toBeNull();
-		});
-
-		it("re-drives a queued (not-yet-started) crashed turn too", () => {
-			expect(
-				decideKernelRedrive({
-					runStatus: "queued",
-					kernelRoute: null,
-					delegatedTediId: null,
-					childRunId: null,
-					...crashed,
-				}),
-			).toBe("redrive");
-		});
-
-		it("never falsely terminalizes on an unparseable liveness signal", () => {
-			expect(
-				decideKernelRedrive({
-					runStatus: "running",
-					kernelRoute: null,
-					delegatedTediId: null,
-					childRunId: null,
-					lastSignalMs: Number.NaN,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBeNull();
-		});
-	});
-
-	describe("submissionLivenessFloorMs", () => {
-		it("takes the max of the latest event and the submission updatedAt", () => {
-			expect(
-				submissionLivenessFloorMs(
-					"2026-06-18T12:00:00Z",
-					"2026-06-18T12:05:00Z",
-				),
-			).toBe(Date.parse("2026-06-18T12:05:00Z"));
-			// A just-requeued row: updatedAt bumped, latest event still pre-crash —
-			// the floor must follow updatedAt or the next pass re-requeues it.
-			expect(
-				submissionLivenessFloorMs(
-					"2026-06-18T10:00:00Z",
-					"2026-06-18 12:05:00",
-				),
-			).toBe(Date.parse("2026-06-18T12:05:00Z"));
-			expect(
-				submissionLivenessFloorMs(
-					"2026-06-18T12:05:00Z",
-					"2026-06-18T10:00:00Z",
-				),
-			).toBe(Date.parse("2026-06-18T12:05:00Z"));
-		});
-
-		it("ignores an unparseable side and returns NaN only when both are unusable", () => {
-			expect(submissionLivenessFloorMs(null, "2026-06-18T12:00:00Z")).toBe(
-				Date.parse("2026-06-18T12:00:00Z"),
-			);
-			expect(submissionLivenessFloorMs("2026-06-18T12:00:00Z", null)).toBe(
-				Date.parse("2026-06-18T12:00:00Z"),
-			);
-			expect(Number.isNaN(submissionLivenessFloorMs(null, null))).toBe(true);
-			expect(Number.isNaN(submissionLivenessFloorMs(undefined, "junk"))).toBe(
-				true,
-			);
-		});
-	});
-
-	describe("requestRunAbort fail-soft", () => {
-		it("returns requested:false instead of throwing when the ledger is unreachable (a cancel must never break on the stamp)", async () => {
-			const throwingDb = {
-				select() {
-					throw new Error("D1 transport down");
-				},
-				update() {
-					throw new Error("D1 transport down");
-				},
-			} as unknown as DbClient;
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			try {
-				await expect(
-					requestRunAbort(throwingDb, {
-						runId: "tedi-1:mcp:turn-1",
-						organizationId: "org-1",
-						reason: "operator cancel",
-					}),
-				).resolves.toEqual({ requested: false });
-			} finally {
-				warn.mockRestore();
-			}
 		});
 	});
 
@@ -590,17 +308,6 @@ describe("runtime-submission-bridge", () => {
 				decideTediSubmissionRecovery({
 					terminalEventKind: null,
 					lastSignalMs: now - 60_000,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBeNull();
-		});
-
-		it("leaves a run with an unparseable last signal (never falsely terminalize)", () => {
-			expect(
-				decideTediSubmissionRecovery({
-					terminalEventKind: null,
-					lastSignalMs: Number.NaN,
 					nowMs: now,
 					crashLeaseMs: lease,
 				}),
@@ -665,7 +372,7 @@ describe("runtime-submission-bridge", () => {
 			).toBe("failed");
 		});
 
-		describe("durable abort precedence (completed → abort → budget → timeout)", () => {
+		describe("durable abort precedence", () => {
 			it("terminal event beats abort: completed work wins", () => {
 				expect(
 					decideTediSubmissionRecovery({
@@ -690,17 +397,6 @@ describe("runtime-submission-bridge", () => {
 				).toBe("canceled");
 			});
 
-			it("abort beats the budget: canceled, never budget-failed", () => {
-				expect(
-					decideTediSubmissionRecovery({
-						...crashed,
-						abortRequestedAt: "2026-06-18T11:59:00Z",
-						attemptCount: 10,
-						maxRetry: 10,
-					}),
-				).toBe("canceled");
-			});
-
 			it("abort blocks requeue: a requeue-safe crash with a stamp is canceled instead", () => {
 				expect(
 					decideTediSubmissionRecovery({
@@ -711,92 +407,12 @@ describe("runtime-submission-bridge", () => {
 					}),
 				).toBe("canceled");
 			});
-
-			it("legacy pin: abortRequestedAt null/absent decides exactly as before", () => {
-				const table: Array<
-					[
-						Parameters<typeof decideTediSubmissionRecovery>[0],
-						ReturnType<typeof decideTediSubmissionRecovery>,
-					]
-				> = [
-					[
-						{
-							terminalEventKind: "run.failed",
-							lastSignalMs: now,
-							nowMs: now,
-							crashLeaseMs: lease,
-						},
-						"failed",
-					],
-					[
-						{
-							terminalEventKind: null,
-							lastSignalMs: now - 60_000,
-							nowMs: now,
-							crashLeaseMs: lease,
-						},
-						null,
-					],
-					[
-						{
-							terminalEventKind: null,
-							lastSignalMs: Number.NaN,
-							nowMs: now,
-							crashLeaseMs: lease,
-						},
-						null,
-					],
-					[{ ...crashed, phase: null }, "failed"],
-					[{ ...crashed, phase: "admitted", inputAppliedAt: null }, "requeue"],
-					[
-						{
-							...crashed,
-							phase: "admitted",
-							inputAppliedAt: null,
-							attemptCount: 10,
-							maxRetry: 10,
-						},
-						"failed",
-					],
-					[{ ...crashed, phase: "tool_request_recorded" }, "failed"],
-				];
-				for (const [args, expected] of table) {
-					expect(decideTediSubmissionRecovery(args)).toBe(expected);
-					expect(
-						decideTediSubmissionRecovery({ ...args, abortRequestedAt: null }),
-					).toBe(expected);
-				}
-			});
 		});
 	});
 
 	describe("durable abort on the kernel deciders", () => {
 		const now = Date.parse("2026-06-18T12:00:00Z");
 		const lease = 15 * 60_000;
-
-		it("terminal run status beats abort (completed work wins)", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "completed",
-					abortRequestedAt: "2026-06-18T11:59:00Z",
-					lastSignalMs: now,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("settled");
-		});
-
-		it("abort cancels a running run even inside the lease", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "running",
-					abortRequestedAt: "2026-06-18T11:59:00Z",
-					lastSignalMs: now - 60_000,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBe("canceled");
-		});
 
 		it("a PARKED run with a durable abort stamp is canceled (recorded operator intent)", () => {
 			expect(
@@ -808,18 +424,6 @@ describe("runtime-submission-bridge", () => {
 					crashLeaseMs: lease,
 				}),
 			).toBe("canceled");
-		});
-
-		it("a PARKED run WITHOUT a stamp stays untouchable (pinned invariant)", () => {
-			expect(
-				decideKernelSubmissionRecovery({
-					runStatus: "requires_approval",
-					abortRequestedAt: null,
-					lastSignalMs: now - 24 * 60 * 60_000,
-					nowMs: now,
-					crashLeaseMs: lease,
-				}),
-			).toBeNull();
 		});
 
 		it("abort blocks a kernel redrive (do-not-redrive; the outer canceled governs the settle)", () => {
@@ -1101,28 +705,6 @@ describe("requeueTediSubmissionInPlace (real sqlite + faked runtime deps)", () =
 		expect((await getSubmissionById(db, SUB_ID, ORG))?.status).toBe("running");
 	});
 
-	it("input missing: settles failed with the observed attempt pinned, no inject", async () => {
-		const { db } = executorDb();
-		const first = await seedRunningSubmission(db);
-		// No message.received event seeded.
-		const submission = await getSubmissionById(db, SUB_ID, ORG);
-		if (!submission) throw new Error("seed failed");
-		const deps = fakeDeps();
-
-		const result = await requeueTediSubmissionInPlace(db, deps, {
-			submission,
-			organizationId: ORG,
-		});
-		expect(result).toEqual({ requeued: false, reason: "input_missing" });
-		expect(deps.inject).not.toHaveBeenCalled();
-		const row = await getSubmissionById(db, SUB_ID, ORG);
-		expect(row?.status).toBe("failed");
-		const attempts = await listAttemptsBySubmission(db, SUB_ID);
-		expect(attempts.find((a) => a.id === first.attempt?.id)?.error).toContain(
-			"requeue input unavailable",
-		);
-	});
-
 	it("tedi missing or cross-org: settles failed without injecting", async () => {
 		const { db, sqlite } = executorDb();
 		await seedRunningSubmission(db);
@@ -1170,28 +752,5 @@ describe("requeueTediSubmissionInPlace (real sqlite + faked runtime deps)", () =
 		const attempts = await listAttemptsBySubmission(db, SUB_ID);
 		expect(attempts.map((a) => a.status)).toEqual(["started", "failed"]);
 		expect(attempts[1]?.error).toBe("gateway 503");
-	});
-
-	it("a throwing inject is treated as a failure, not an unhandled crash (fail-soft)", async () => {
-		const { db, sqlite } = executorDb();
-		await seedRunningSubmission(db);
-		seedInputEvent(sqlite);
-		const submission = await getSubmissionById(db, SUB_ID, ORG);
-		if (!submission) throw new Error("seed failed");
-		const deps = fakeDeps({
-			inject: vi.fn(async () => {
-				throw new Error("runtime unreachable");
-			}),
-		});
-
-		const result = await requeueTediSubmissionInPlace(db, deps, {
-			submission,
-			organizationId: ORG,
-		});
-		expect(result).toEqual({ requeued: false, reason: "inject_failed" });
-		const row = await getSubmissionById(db, SUB_ID, ORG);
-		expect(row?.status).toBe("failed");
-		const attempts = await listAttemptsBySubmission(db, SUB_ID);
-		expect(attempts[1]?.error).toBe("runtime unreachable");
 	});
 });

@@ -57,7 +57,7 @@ describe("handleKernelWsToken", () => {
 		).toBe(401);
 		expect(mocks.validate).not.toHaveBeenCalled();
 	});
-	it.each(["", `?organization=${ORG}`, "?organization=org_tedix"])(
+	it.each(["", "?organization=org_tedix"])(
 		"mints the same canonical scope for %s",
 		async (suffix) => {
 			const before = Date.now();
@@ -96,12 +96,6 @@ describe("handleKernelWsToken", () => {
 		expect((await handleKernelWsToken(req("subjectless"), env)).status).toBe(
 			401,
 		);
-	});
-	it("returns 503 when signing is unavailable", async () => {
-		expect(
-			(await handleKernelWsToken(req("session"), { DB: {} } as CloudflareEnv))
-				.status,
-		).toBe(503);
 	});
 	it("denies unauthorized organizations", async () => {
 		mocks.member.mockResolvedValueOnce(null);

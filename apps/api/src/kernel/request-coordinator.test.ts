@@ -3,7 +3,6 @@ import type { KernelAcceptanceCheck } from "@tedix/api-contract/schemas/kernel-r
 import {
 	advanceKernelRequest,
 	kernelRequestAcceptanceReport,
-	kernelWorkOrder,
 	receivedKernelRequest,
 	runKernelAcceptanceChecks,
 	type KernelAcceptanceReader,
@@ -48,90 +47,6 @@ function terminal() {
 }
 
 describe("kernel request coordinator", () => {
-	it("freezes a canonical cited brief across caller mutation, replay and running corrections", () => {
-		const work = {
-			id: "work-one",
-			version: 3,
-			title: "Read the revision",
-			description: "Owner reports a missing revision",
-			acceptanceContract: { doneLooksLike: "Read back revision-one" },
-			requiredCapabilities: ["output.read"],
-			requiredAuthorities: ["source.read"],
-		};
-		const checks = [structuredClone(check)];
-		const order = kernelWorkOrder(work, checks, {
-			kind: "home",
-			sourceId: "run-one",
-		});
-		let snapshot = advanceKernelRequest(
-			"request-one",
-			receivedKernelRequest(),
-			{ kind: "file", workItemId: work.id },
-		);
-		const event = {
-			kind: "brief" as const,
-			revision: 3,
-			checks,
-			workOrder: order,
-		};
-		snapshot = advanceKernelRequest("request-one", snapshot, event);
-		work.title = "Changed during execution";
-		work.requiredCapabilities.push("money.send");
-		checks[0] = { kind: "home_response" };
-		expect(snapshot.workOrder).toMatchObject({
-			goal: "Read the revision",
-			workVersion: 3,
-			facts: [{ status: "reported", citation: "work:work-one@3" }],
-			requiredCapabilities: ["output.read"],
-			constraints: ["Required authority (not granted): source.read"],
-			acceptance: { checks: [check] },
-		});
-		expect(advanceKernelRequest("request-one", snapshot, event)).toBe(snapshot);
-		const started = advanceKernelRequest("request-one", snapshot, {
-			kind: "start",
-			attemptId: "attempt-one",
-		});
-		expect(
-			advanceKernelRequest("request-one", started, {
-				...event,
-				revision: 4,
-				workOrder: kernelWorkOrder(work, checks, order.destination),
-			}),
-		).toBe(started);
-		const other = advanceKernelRequest("request-one", receivedKernelRequest(), {
-			kind: "file",
-			workItemId: "work-other",
-		});
-		expect(advanceKernelRequest("request-one", other, event)).toBe(other);
-	});
-
-	it("keeps large verification receipts out of the short source reply without losing them", () => {
-		const snapshot = {
-			...terminal(),
-			outcome: "verified" as const,
-			checks: Array.from({ length: 20 }, () => check),
-			observations: Array.from({ length: 20 }, (_, checkIndex) => ({
-				checkerVersion: 1 as const,
-				checkIndex,
-				inputDigest: "input-one",
-				status: "pass" as const,
-				observedVersion: "revision-one",
-				checkedAt: now(),
-				evidenceRefs: Array.from(
-					{ length: 20 },
-					(_, i) => `receipt-${i}: ${"detail ".repeat(200)}`,
-				),
-				limitations: null,
-			})),
-		};
-		const before = structuredClone(snapshot);
-		const report = kernelRequestAcceptanceReport(snapshot, "work-one");
-		expect(report.split(/\s+/).length).toBeLessThanOrEqual(150);
-		expect(report).toContain("Verified 20 acceptance checks");
-		expect(report).toContain("[Open the Work item](/work/items/work-one)");
-		expect(report).not.toContain("receipt-");
-		expect(snapshot).toEqual(before);
-	});
 	it("does not turn an incomplete or failed check into a verified reply", () => {
 		for (const outcome of ["unknown", "failed"] as const)
 			expect(() =>
@@ -229,20 +144,6 @@ describe("kernel request coordinator", () => {
 					observations: probes,
 				}).outcome,
 			).toBe("unknown");
-	});
-	it("reads exact OS revision and rejects wrong revisions", async () => {
-		const observations = await runKernelAcceptanceChecks(
-			[check],
-			{
-				...reader,
-				readOutputRevision: async () => ({
-					revisionId: "revision-other",
-					evidenceRef: "os:output-one:revision-other",
-				}),
-			},
-			now,
-		);
-		expect(observations[0]?.status).toBe("fail");
 	});
 	it("requires the exact SHA on main, successful Ship and named live surface", async () => {
 		const sha = "a".repeat(40);

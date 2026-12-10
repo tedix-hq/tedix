@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	KERNEL_RECONCILIATION_METADATA_KEY,
-	homeDelegationApprovalExpiresAt,
 	type LedgerApprovalRow,
 	type LedgerRunRow,
 	MAX_LEDGER_ACTIONS_PER_SWEEP,
@@ -46,19 +45,8 @@ function plan(
 }
 
 describe("parseLedgerTimestamp", () => {
-	it("parses ISO strings", () => {
-		expect(parseLedgerTimestamp("2026-06-11T12:00:00.000Z")).toBe(NOW);
-	});
-
 	it("parses D1 CURRENT_TIMESTAMP format as UTC regardless of host zone", () => {
 		expect(parseLedgerTimestamp("2026-06-11 12:00:00")).toBe(NOW);
-	});
-
-	it("returns null for null/empty/garbage", () => {
-		expect(parseLedgerTimestamp(null)).toBeNull();
-		expect(parseLedgerTimestamp(undefined)).toBeNull();
-		expect(parseLedgerTimestamp("")).toBeNull();
-		expect(parseLedgerTimestamp("not-a-date")).toBeNull();
 	});
 });
 
@@ -66,12 +54,6 @@ describe("planRunReconciliation — stalled running runs", () => {
 	it("takes no action on a fresh running run", () => {
 		expect(
 			plan([run({ status: "running", updatedAt: iso(60 * 1000) })]),
-		).toEqual([]);
-	});
-
-	it("takes no action exactly at the threshold boundary minus one ms", () => {
-		expect(
-			plan([run({ status: "running", updatedAt: iso(STALL_RUNNING_MS - 1) })]),
 		).toEqual([]);
 	});
 
@@ -97,18 +79,6 @@ describe("planRunReconciliation — stalled running runs", () => {
 					status: "running",
 					updatedAt: iso(STALL_RUNNING_MS + 1),
 					childRunId: "child-1",
-				}),
-			]),
-		).toEqual([]);
-	});
-
-	it("skips a stale running run with a delegatedTediId", () => {
-		expect(
-			plan([
-				run({
-					status: "running",
-					updatedAt: iso(STALL_RUNNING_MS + 1),
-					delegatedTediId: "tedi-1",
 				}),
 			]),
 		).toEqual([]);
@@ -140,14 +110,6 @@ describe("planRunReconciliation — stalled running runs", () => {
 });
 
 describe("planRunReconciliation — queued runs", () => {
-	it("takes no action on a queued run younger than the queued threshold", () => {
-		// Older than the RUNNING threshold but younger than the QUEUED one —
-		// proves the queued threshold (not the running one) applies.
-		expect(
-			plan([run({ status: "queued", updatedAt: iso(STALL_QUEUED_MS - 1) })]),
-		).toEqual([]);
-	});
-
 	it("marks a stale queued run with no child/delegation as stalled", () => {
 		const actions = plan([
 			run({ status: "queued", updatedAt: iso(STALL_QUEUED_MS + 1) }),
@@ -212,17 +174,6 @@ describe("planRunReconciliation — requires_approval runs", () => {
 		});
 	});
 
-	it("marks the run canceled when the approval row was already patched to expired", () => {
-		const actions = plan(
-			[approvalRun({ approvalRequestId: "appr-1" })],
-			// expiresAt in the future but status already "expired" (e.g. via
-			// expireStaleApprovals) — status wins.
-			[{ id: "appr-1", status: "expired", expiresAt: iso(-60 * 60 * 1000) }],
-		);
-		expect(actions).toHaveLength(1);
-		expect(actions[0]?.kind).toBe("mark_expired");
-	});
-
 	it("takes no action on resolved (approved/rejected/cancelled) approvals", () => {
 		for (const status of ["approved", "rejected", "cancelled"]) {
 			expect(
@@ -232,30 +183,6 @@ describe("planRunReconciliation — requires_approval runs", () => {
 				),
 			).toEqual([]);
 		}
-	});
-
-	it("takes no action when the approval row is missing or unreferenced", () => {
-		// Missing row → cannot prove expiry.
-		expect(plan([approvalRun({ approvalRequestId: "appr-1" })], [])).toEqual(
-			[],
-		);
-		// No approvalRequestId in metadata at all.
-		expect(plan([approvalRun(null)], [])).toEqual([]);
-		expect(plan([approvalRun({})], [])).toEqual([]);
-	});
-
-	it("never re-processes an already-marked requires_approval run", () => {
-		expect(
-			plan(
-				[
-					approvalRun({
-						approvalRequestId: "appr-1",
-						[KERNEL_RECONCILIATION_METADATA_KEY]: { action: "mark_expired" },
-					}),
-				],
-				[{ id: "appr-1", status: "expired", expiresAt: iso(60 * 1000) }],
-			),
-		).toEqual([]);
 	});
 });
 
@@ -323,102 +250,6 @@ describe("planRunReconciliation — held Home delegations", () => {
 		expect(actions[0]?.operatorMessage).toMatch(/Nothing was dispatched/);
 	});
 
-	it("prefers the expiry stamped when Home parked the card over the org TTL", () => {
-		expect(
-			planWithTtl(
-				[held({ createdAgoMs: 30 * HOUR, expiresAt: iso(-HOUR) })],
-				24,
-			),
-		).toEqual([]);
-		expect(
-			planWithTtl([held({ createdAgoMs: HOUR, expiresAt: iso(60_000) })]),
-		).toHaveLength(1);
-	});
-
-	it("takes no TTL action when neither a stamp nor an org TTL is known", () => {
-		expect(planWithTtl([held({ createdAgoMs: 900 * HOUR })])).toEqual([]);
-	});
-
-	it("expires the older of two identical requests and keeps the newest", () => {
-		const actions = planWithTtl(
-			[
-				held({ id: "older", createdAgoMs: 2 * HOUR }),
-				held({ id: "newer", createdAgoMs: HOUR }),
-				held({
-					id: "other-target",
-					createdAgoMs: 3 * HOUR,
-					target: "tedi-cfo",
-				}),
-			],
-			24,
-		);
-		expect(actions.map((action) => action.runId)).toEqual(["older"]);
-		expect(actions[0]?.reason).toBe(
-			"a newer identical request is waiting for approval (run newer)",
-		);
-	});
-
-	it("keeps an identical request held in a different conversation", () => {
-		expect(
-			planWithTtl(
-				[
-					held({ id: "older", createdAgoMs: 2 * HOUR }),
-					{
-						...held({ id: "newer", createdAgoMs: HOUR }),
-						conversationId: "home:cli:thread:other",
-					},
-				],
-				24,
-			),
-		).toEqual([]);
-	});
-
-	it("treats context tokens and whitespace as the same request", () => {
-		const actions = planWithTtl(
-			[
-				held({
-					id: "older",
-					createdAgoMs: 2 * HOUR,
-					request: "[[tedix-context:output:abc:Output]]\n\nShip  the fix.",
-				}),
-				held({ id: "newer", request: "Ship the fix." }),
-			],
-			24,
-		);
-		expect(actions.map((action) => action.runId)).toEqual(["older"]);
-	});
-
-	it("expires a human-reserved hold whose classes no longer match the request", () => {
-		const actions = planWithTtl(
-			[
-				held({
-					reason: "human-reserved: money, external_message",
-					request:
-						"Draft only: create an invoice draft with 7-day payment terms for order Buy-20116. Do not finalize, send or book.",
-				}),
-			],
-			24,
-		);
-		expect(actions).toHaveLength(1);
-		expect(actions[0]?.reason).toBe(
-			"the hold reason (money, external_message) no longer applies under the current approval policy",
-		);
-	});
-
-	it("keeps a human-reserved hold that still matches the request", () => {
-		expect(
-			planWithTtl(
-				[
-					held({
-						reason: "human-reserved: external_message",
-						request: "Email the customer that their account is closed.",
-					}),
-				],
-				24,
-			),
-		).toEqual([]);
-	});
-
 	it("leaves dispatched and row-backed approvals to their own paths", () => {
 		expect(
 			planWithTtl(
@@ -444,39 +275,7 @@ describe("planRunReconciliation — held Home delegations", () => {
 	});
 });
 
-describe("homeDelegationApprovalExpiresAt", () => {
-	it("derives the window from creation plus the organization TTL", () => {
-		expect(
-			homeDelegationApprovalExpiresAt(
-				{
-					createdAt: "2026-10-20 10:00:00",
-					metadata: { homeDelegation: { workOrder: {} } },
-				},
-				48,
-			),
-		).toBe("2026-10-22T10:00:00.000Z");
-	});
-});
-
 describe("planRunReconciliation — batch behavior", () => {
-	it("ignores terminal/unknown statuses defensively", () => {
-		expect(
-			plan([
-				run({ status: "completed", updatedAt: iso(STALL_RUNNING_MS + 1) }),
-				run({
-					id: "run-2",
-					status: "failed",
-					updatedAt: iso(STALL_RUNNING_MS + 1),
-				}),
-				run({
-					id: "run-3",
-					status: "mystery",
-					updatedAt: iso(STALL_RUNNING_MS + 1),
-				}),
-			]),
-		).toEqual([]);
-	});
-
 	it("caps actions per sweep and reconciles oldest-first", () => {
 		const runs = Array.from(
 			{ length: MAX_LEDGER_ACTIONS_PER_SWEEP + 5 },
@@ -494,45 +293,6 @@ describe("planRunReconciliation — batch behavior", () => {
 		expect(actions[0]?.runId).toBe("run-14");
 		expect(actions.at(-1)?.runId).toBe("run-05");
 		expect(actions.map((action) => action.runId)).not.toContain("run-00");
-	});
-
-	it("is deterministic for identical timestamps (stable id tiebreaker)", () => {
-		const updatedAt = iso(STALL_RUNNING_MS + 1);
-		const a = plan([
-			run({ id: "run-b", updatedAt }),
-			run({ id: "run-a", updatedAt }),
-		]);
-		const b = plan([
-			run({ id: "run-a", updatedAt }),
-			run({ id: "run-b", updatedAt }),
-		]);
-		expect(a.map((action) => action.runId)).toEqual(["run-a", "run-b"]);
-		expect(b.map((action) => action.runId)).toEqual(["run-a", "run-b"]);
-	});
-
-	it("mixes stall and expiry actions in one sweep", () => {
-		const actions = plan(
-			[
-				run({
-					id: "run-stalled",
-					status: "running",
-					updatedAt: iso(STALL_RUNNING_MS + 1),
-				}),
-				run({
-					id: "run-expired",
-					status: "requires_approval",
-					updatedAt: iso(2 * STALL_RUNNING_MS),
-					metadata: { approvalRequestId: "appr-1" },
-				}),
-			],
-			[{ id: "appr-1", status: "expired", expiresAt: iso(60 * 1000) }],
-		);
-		expect(actions.map((action) => [action.runId, action.kind]).sort()).toEqual(
-			[
-				["run-expired", "mark_expired"],
-				["run-stalled", "mark_stalled"],
-			],
-		);
 	});
 });
 

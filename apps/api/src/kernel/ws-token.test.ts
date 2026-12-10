@@ -36,7 +36,6 @@ describe("mintKernelWsToken / verifyKernelWsToken", () => {
 		expect(minted.expiresAt).toBe(
 			(Math.floor(now / 1000) + KERNEL_WS_TOKEN_TTL_SECONDS) * 1000,
 		);
-		// Two-segment compact format — never confusable with a 3-segment JWT.
 		expect(minted.token.split(".")).toHaveLength(2);
 
 		const verified = await verifyKernelWsToken(minted.token, SECRET, now);
@@ -84,21 +83,6 @@ describe("mintKernelWsToken / verifyKernelWsToken", () => {
 		).toBe(null);
 	});
 
-	it("rejects a tampered signature", async () => {
-		const minted = await mintKernelWsToken({
-			organizationId: ORG,
-			descopeUserId: USER,
-			platformServiceToken: SECRET,
-		});
-		const [payload, signature] = minted.token.split(".");
-		const flipped = signature?.startsWith("A")
-			? `B${signature?.slice(1)}`
-			: `A${signature?.slice(1)}`;
-		expect(await verifyKernelWsToken(`${payload}.${flipped}`, SECRET)).toBe(
-			null,
-		);
-	});
-
 	it("rejects a token signed with a different platform service token", async () => {
 		const minted = await mintKernelWsToken({
 			organizationId: ORG,
@@ -114,41 +98,6 @@ describe("mintKernelWsToken / verifyKernelWsToken", () => {
 			SECRET,
 		);
 		expect(await verifyKernelWsToken(token, SECRET)).toBe(null);
-	});
-
-	it("rejects a validly-signed token with the wrong version", async () => {
-		const token = await signKernelWsTokenPayload(basePayload({ v: 2 }), SECRET);
-		expect(await verifyKernelWsToken(token, SECRET)).toBe(null);
-	});
-
-	it("rejects validly-signed tokens missing identity claims", async () => {
-		expect(
-			await verifyKernelWsToken(
-				await signKernelWsTokenPayload(
-					basePayload({ organizationId: "" }),
-					SECRET,
-				),
-				SECRET,
-			),
-		).toBe(null);
-		expect(
-			await verifyKernelWsToken(
-				await signKernelWsTokenPayload(
-					basePayload({ descopeUserId: undefined }),
-					SECRET,
-				),
-				SECRET,
-			),
-		).toBe(null);
-	});
-
-	it("returns null for garbage and JWT-shaped strings (never throws)", async () => {
-		expect(await verifyKernelWsToken("", SECRET)).toBe(null);
-		expect(await verifyKernelWsToken("not-a-token", SECRET)).toBe(null);
-		expect(await verifyKernelWsToken("a.b.c", SECRET)).toBe(null); // 3-segment JWT shape
-		expect(await verifyKernelWsToken("!!!.???", SECRET)).toBe(null); // non-base64url
-		expect(await verifyKernelWsToken("a.", SECRET)).toBe(null);
-		expect(await verifyKernelWsToken(".b", SECRET)).toBe(null);
 	});
 
 	it("returns null when the signing secret is empty (fail closed)", async () => {

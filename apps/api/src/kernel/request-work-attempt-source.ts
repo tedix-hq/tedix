@@ -47,7 +47,7 @@ const SHA = /^[a-f0-9]{40}$/;
 /** A pushed observation older than this cannot prove or disprove a new delivery. */
 const PUSH_LOOKBACK_MS = 14 * 86_400_000;
 
-export function settledCommitShas(metadata: Record<string, JsonValue>) {
+function settledCommitShas(metadata: Record<string, JsonValue>) {
 	const settlement = WorkAttemptSettlementSchema.safeParse(
 		metadata.settlement,
 	).data;

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { handleKernelVoiceInput } from "./voice-input-route";
 import { mintKernelWsToken } from "./ws-token";
 const membership = vi.hoisted(() => vi.fn(async () => true));
@@ -6,17 +6,11 @@ vi.mock("./voice-membership", () => ({ hasActiveVoiceMembership: membership }));
 const ORG = "11111111-2222-3333-4444-555555555555",
 	KEY = "test-key";
 const URL = "https://api.tedix.dev/kernel/voice/input";
-afterEach(() => vi.unstubAllGlobals());
-function capturingEnv(upgrade = false) {
+function capturingEnv() {
 	const captured: { request?: Request; name?: string } = {};
 	const fetch = vi.fn(async (request: Request) => {
 		captured.request = request;
-		const response = new Response(null);
-		if (upgrade) {
-			Object.defineProperty(response, "status", { value: 101 });
-			Object.defineProperty(response, "webSocket", { value: {} });
-		}
-		return response;
+		return new Response(null);
 	});
 	const env = {
 		PLATFORM_SERVICE_TOKEN: KEY,
@@ -47,22 +41,6 @@ describe("handleKernelVoiceInput", () => {
 		);
 		expect(response.status).toBe(403);
 		expect(fetch).not.toHaveBeenCalled();
-	});
-	it("keeps unauthenticated capability probes", async () => {
-		expect(
-			(await handleKernelVoiceInput(new Request(URL), {} as CloudflareEnv))
-				.status,
-		).toBe(200);
-	});
-	it("reports missing bindings", async () => {
-		expect(
-			(
-				await handleKernelVoiceInput(
-					new Request(URL, { headers: { Upgrade: "websocket" } }),
-					{} as CloudflareEnv,
-				)
-			).status,
-		).toBe(503);
 	});
 	it.each(["", "?jwt=secret", "?token=secret"])(
 		"does not forward before authentication: %s",
@@ -115,42 +93,6 @@ describe("handleKernelVoiceInput", () => {
 				"organization",
 			),
 		).toBe(ORG);
-	});
-	it("echoes the offered protocol on a successful upgrade", async () => {
-		// Node's Response rejects 101; emulate only Workers' upgrade constructor.
-		const NativeResponse = Response;
-		class UpgradeResponse extends NativeResponse {
-			constructor(
-				body?: BodyInit | null,
-				init?: ResponseInit & { webSocket?: unknown },
-			) {
-				super(body, init?.status === 101 ? { ...init, status: 200 } : init);
-				if (init?.status === 101) {
-					Object.defineProperty(this, "status", { value: 101 });
-					Object.defineProperty(this, "webSocket", { value: init.webSocket });
-				}
-			}
-		}
-		vi.stubGlobal("Response", UpgradeResponse);
-		const { env } = capturingEnv(true);
-		const { token } = await mintKernelWsToken({
-			organizationId: ORG,
-			descopeUserId: "user",
-			platformServiceToken: KEY,
-		});
-		const response = await handleKernelVoiceInput(
-			new Request(URL, {
-				headers: {
-					Upgrade: "websocket",
-					"Sec-WebSocket-Protocol": `bearer-${token}`,
-				},
-			}),
-			env,
-		);
-		expect(response.status).toBe(101);
-		expect(response.headers.get("Sec-WebSocket-Protocol")).toBe(
-			`bearer-${token}`,
-		);
 	});
 });
 

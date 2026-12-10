@@ -13,9 +13,9 @@ export interface KernelActiveTurn {
 	at: string;
 }
 
-export const MAX_ACTIVE_TURN_STAGE_LENGTH = 80;
-export const MAX_ACTIVE_TURN_DETAIL_LENGTH = 200;
-export const MAX_ACTIVE_TURN_ANSWER_LENGTH = 4000;
+const MAX_ACTIVE_TURN_STAGE_LENGTH = 80;
+const MAX_ACTIVE_TURN_DETAIL_LENGTH = 200;
+const MAX_ACTIVE_TURN_ANSWER_LENGTH = 4000;
 
 export function boundKernelActiveTurn(
 	turn: KernelActiveTurn,

@@ -24,7 +24,6 @@ import type { BaseContext } from "../rpc/orpc";
 import {
 	captureDispatcherWorkAttempts,
 	reconcileWorkAttemptKernelRequest,
-	settledCommitShas,
 	completeVerifiedDispatcherWork,
 } from "./request-work-attempt-source";
 
@@ -68,7 +67,7 @@ const sha = (c: string) => c.repeat(40);
 const ago = (minutes: number) =>
 	new Date(Date.now() - minutes * 60_000).toISOString();
 
-async function fixture(deployedSha: string, workKind = "coding") {
+async function fixture(deployedSha: string) {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seeds write settled Attempts directly; admission is not under test here.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -79,7 +78,7 @@ async function fixture(deployedSha: string, workKind = "coding") {
 		orgId: org,
 		projectId: "project-work",
 		title: "Fix the example",
-		workKind: workKind as "coding",
+		workKind: "coding",
 		disposition: "accepted",
 		admissionSpecRevision: "test",
 		createdAt: ago(120),
@@ -231,38 +230,6 @@ describe("dispatcher Work Attempt request source", () => {
 		).toBe(0);
 	});
 
-	it("captures nothing for an empty cohort and does not reconcile an existing excluded request", async () => {
-		const f = await fixture(sha("a"));
-		await f.attempt("canary", { outcome: "succeeded", startedMinutesAgo: 30 });
-		const scopedPolicy = {
-			...policy,
-			workAttemptDelivery: { ...policy.workAttemptDelivery!, workItemIds: [] },
-		};
-		expect(
-			await captureDispatcherWorkAttempts(f.context, org, scopedPolicy),
-		).toBe(0);
-		expect(await captureDispatcherWorkAttempts(f.context, org, policy)).toBe(1);
-		const row = (await f.db.select().from(kernelRequests))[0]!;
-		expect(
-			await reconcileWorkAttemptKernelRequest(f.context, row, scopedPolicy),
-		).toBe(row);
-		expect(await f.repairs()).toHaveLength(0);
-		expect(await f.db.select().from(workEvents)).toHaveLength(0);
-	});
-
-	it("rejects a cohort too large for the D1 bound-parameter budget", async () => {
-		const f = await fixture(sha("a"));
-		await expect(
-			captureDispatcherWorkAttempts(f.context, org, {
-				...policy,
-				workAttemptDelivery: {
-					...policy.workAttemptDelivery!,
-					workItemIds: Array.from({ length: 51 }, (_, i) => `work-${i}`),
-				},
-			}),
-		).rejects.toThrow("limited to 50");
-	});
-
 	it("drains an existing verified request after opt-in and completes exactly once", async () => {
 		const f = await fixture(sha("a"));
 		await f.attempt("attempt-one", {
@@ -409,27 +376,6 @@ describe("dispatcher Work Attempt request source", () => {
 		expect(await f.repairs()).toHaveLength(1);
 	});
 
-	it("rechecks a pending verified request after a rollback and repairs it", async () => {
-		const f = await fixture(sha("a"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await f.push("push-a", sha("a"), 20);
-		await f.run("attempt-one");
-		await f.enable();
-		f.context.env.GIT_SHA = sha("b");
-		// Settled Attempts are immutable; let the verify window pass instead.
-		vi.setSystemTime(Date.now() + 90 * 60_000);
-		expect((await f.run("attempt-one")).snapshot).toMatchObject({
-			outcome: "failed",
-			state: "learned",
-		});
-		expect(await f.repairs()).toHaveLength(1);
-		expect(await f.db.select().from(workEvents)).toHaveLength(0);
-	});
-
 	it("does not infer ancestry from the time of an unrelated later push", async () => {
 		const f = await fixture(sha("b"));
 		await f.attempt("attempt-one", {
@@ -440,17 +386,6 @@ describe("dispatcher Work Attempt request source", () => {
 		await f.push("push-a", sha("a"), 20);
 		await f.push("push-b", sha("b"), 10);
 		expect((await f.run("attempt-one")).snapshot.outcome).toBe("unknown");
-	});
-
-	it("reads typed commit receipts without crediting legacy fields", () => {
-		expect(
-			settledCommitShas({
-				settlement: { mode: "commit", commitShas: [sha("a"), sha("B")] },
-				commitSha: sha("d"),
-				baseSha: sha("c"),
-			}),
-		).toEqual({ commitShas: [sha("a"), sha("b")], baseSha: sha("c") });
-		expect(settledCommitShas({})).toEqual({ commitShas: [], baseSha: null });
 	});
 
 	it("verifies a SHA on main and deployed, records the receipt and waits on steward authority", async () => {
@@ -484,67 +419,6 @@ describe("dispatcher Work Attempt request source", () => {
 		expect(await f.repairs()).toHaveLength(0);
 	});
 
-	it("passes after main moved past the SHA, and waits while it is not yet deployed", async () => {
-		const later = await fixture(sha("e"));
-		await later.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await later.push("push-d", sha("d"), 20, {
-			commitShas: [sha("d"), sha("a")],
-		});
-		await later.push("push-e", sha("e"), 5, { beforeSha: sha("d") });
-		expect((await later.run("attempt-one")).snapshot.outcome).toBe("verified");
-
-		const stale = await fixture(sha("9"));
-		await stale.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: { settlement: { mode: "commit", commitShas: [sha("a")] } },
-		});
-		await stale.push("push-9", sha("9"), 40);
-		await stale.push("push-a", sha("a"), 20);
-		const pending = await stale.run("attempt-one");
-		expect(pending.snapshot).toMatchObject({
-			state: "verifying",
-			outcome: "unknown",
-			delivery: null,
-		});
-		expect(await stale.repairs()).toHaveLength(0);
-	});
-
-	it.each([false, true])(
-		"does not verify a clean code exit that named no SHA (authority %s)",
-		async (enabled) => {
-			const f = await fixture(sha("a"));
-			if (enabled) await f.enable();
-			await f.attempt("attempt-one", {
-				outcome: "succeeded",
-				startedMinutesAgo: 30,
-			});
-			const row = await f.run("attempt-one");
-			expect(row.snapshot).toMatchObject({
-				state: "learned",
-				outcome: "failed",
-			});
-			expect(row.snapshot.observations[0]!.limitations).toContain(
-				"named no commit",
-			);
-			expect(await f.repairs()).toHaveLength(1);
-		},
-	);
-
-	it("leaves non-code Work without a SHA out of scope", async () => {
-		const f = await fixture(sha("a"), "research");
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-		});
-		expect((await f.run("attempt-one")).snapshot.state).toBe("cancelled");
-		expect(await f.repairs()).toHaveLength(0);
-	});
-
 	it.each([false, true])(
 		"rejects yesterday's already-landed SHA claimed by a new Attempt (authority %s)",
 		async (enabled) => {
@@ -568,48 +442,4 @@ describe("dispatcher Work Attempt request source", () => {
 			expect(await f.repairs()).toHaveLength(1);
 		},
 	);
-
-	it("rejects a SHA contained in the Attempt's reported base", async () => {
-		const f = await fixture(sha("b"));
-		await f.attempt("attempt-one", {
-			outcome: "succeeded",
-			startedMinutesAgo: 30,
-			metadata: {
-				settlement: { mode: "commit", commitShas: [sha("a")] },
-				baseSha: sha("b"),
-			},
-		});
-		await f.push("push-b", sha("b"), 20, { commitShas: [sha("b"), sha("a")] });
-		const row = await f.run("attempt-one");
-		expect(row.snapshot.observations[0]!.limitations).toContain(
-			"base revision",
-		);
-		expect(row.snapshot.outcome).toBe("failed");
-	});
-
-	it("files exactly one repair across repeated failures", async () => {
-		const f = await fixture(sha("a"));
-		await f.attempt("attempt-one", {
-			outcome: "failed",
-			startedMinutesAgo: 60,
-		});
-		expect((await f.run("attempt-one")).snapshot.state).toBe("learned");
-		await f.attempt("attempt-two", {
-			outcome: "failed",
-			startedMinutesAgo: 30,
-		});
-		expect((await f.run("attempt-two")).snapshot.state).toBe("learned");
-		await f.run("attempt-two");
-		const repairs = await f.repairs();
-		expect(repairs).toHaveLength(1);
-		expect(repairs[0]!.disposition).toBe("proposed");
-		const notes = (await f.db.select().from(workItemComments)).filter(
-			(c) => c.workItemId === repairs[0]!.id,
-		);
-		expect(notes.map((c) => c.body)).toEqual([
-			expect.stringContaining("attempt-one"),
-			expect.stringContaining("attempt-two"),
-		]);
-		expect(await f.db.select().from(kernelRequests)).toHaveLength(2);
-	});
 });

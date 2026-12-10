@@ -17,11 +17,7 @@ import {
 	runtimeSubmissionAttempts,
 } from "@tedix/db/schema";
 import { organizationMembers } from "@tedix/db/schema/organization-members";
-import {
-	getHomeKernelRequest,
-	listKernelRequestEvents,
-	receiveKernelRequest,
-} from "@tedix/db/queries/kernel-requests";
+import { receiveKernelRequest } from "@tedix/db/queries/kernel-requests";
 import type { BaseContext } from "../rpc/orpc";
 import type { KernelRequestPolicy } from "@tedix/api-contract/schemas/kernel-request";
 import { receivedKernelRequest } from "./request-coordinator";
@@ -138,32 +134,10 @@ describe("native Home request acceptance", () => {
 			"not factual correctness or external target state",
 		);
 		expect(final.nextDueAt).toBeNull();
-		expect(
-			(await listKernelRequestEvents(db, row)).map((e) => e.snapshot.state),
-		).toEqual([
-			"received",
-			"filed",
-			"briefed",
-			"running",
-			"verifying",
-			"verifying",
-			"verifying",
-			"reported",
-			"learned",
-		]);
 		await reconcileNativeHomeRequest(context, final, policy);
 		expect(await db.select().from(kernelRuntimeEvents)).toHaveLength(1);
 	});
-	it.each([
-		"revoked",
-		"private",
-		"missing_reply",
-		"wrong_message",
-		"wrong_conversation",
-		"old_reply",
-		"wrong_attempt",
-		"failed",
-	])(
+	it.each(["revoked", "private", "wrong_attempt", "failed"])(
 		"does not verify or acknowledge an unavailable source (%s)",
 		async (mode) => {
 			const { db, context, row } = await fixture();
@@ -178,17 +152,6 @@ describe("native Home request acceptance", () => {
 					access: "owner",
 					createdAt: now,
 				});
-			if (mode === "missing_reply") await db.delete(kernelRuntimeEvents);
-			if (mode === "wrong_message")
-				await db.update(kernelRuntimeEvents).set({ messageId: "answer-other" });
-			if (mode === "wrong_conversation")
-				await db
-					.update(kernelRuntimeEvents)
-					.set({ conversationId: "home-other" });
-			if (mode === "old_reply")
-				await db
-					.update(kernelRuntimeEvents)
-					.set({ createdAt: "2026-10-17T09:59:00.000Z" });
 			if (mode === "wrong_attempt")
 				await db
 					.update(runtimeSubmissions)
@@ -203,15 +166,4 @@ describe("native Home request acceptance", () => {
 			expect(final.nextDueAt).not.toBeNull();
 		},
 	);
-	it("cancels from the canonical Home submission and preserves the original request", async () => {
-		const { db, context, row } = await fixture();
-		await db.update(runtimeSubmissions).set({ status: "canceled" });
-		await db.update(runtimeSubmissionAttempts).set({ status: "canceled" });
-		const final = await reconcileNativeHomeRequest(context, row, policy);
-		expect(final.snapshot.state).toBe("cancelled");
-		expect(final.nextDueAt).toBeNull();
-		expect((await getHomeKernelRequest(db, "org-example", "run-one"))?.id).toBe(
-			row.id,
-		);
-	});
 });

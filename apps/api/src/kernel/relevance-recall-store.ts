@@ -15,10 +15,10 @@
 import type { AgentMemoryCandidate } from "../integrations/cloudflare/agent-memory";
 
 /** Oldest stored recall a later turn may still blend. */
-export const RELEVANCE_RECALL_PREVIOUS_MAX_AGE_MS = 30 * 60_000;
+const RELEVANCE_RECALL_PREVIOUS_MAX_AGE_MS = 30 * 60_000;
 /** Size caps on the stored row (DO storage value, read on every turn). */
-export const RELEVANCE_RECALL_STORED_CANDIDATE_CAP = 24;
-export const RELEVANCE_RECALL_STORED_QUERY_CHARS = 400;
+const RELEVANCE_RECALL_STORED_CANDIDATE_CAP = 24;
+const RELEVANCE_RECALL_STORED_QUERY_CHARS = 400;
 
 export const RELEVANCE_RECALL_STORAGE_KEY_PREFIX = "relevance-recall:";
 

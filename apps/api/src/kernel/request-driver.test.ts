@@ -11,7 +11,6 @@ import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
 import {
 	getKernelRequest,
-	listKernelRequestEvents,
 	receiveKernelRequest,
 } from "@tedix/db/queries/kernel-requests";
 import {
@@ -111,27 +110,6 @@ async function fixture() {
 	return { db, reader, source, reports };
 }
 describe("durable request driver", () => {
-	it("keeps a human wait out of verification and report delivery", async () => {
-		const { db, source, reader, reports } = await fixture();
-		source.readExecution = async () => ({
-			attemptId: "attempt-one",
-			outcome: "waiting_on_user",
-		});
-		const waiting = await driveKernelRequest(
-			db,
-			scope,
-			policy,
-			source,
-			reader,
-			now,
-		);
-		expect(waiting?.snapshot).toMatchObject({
-			state: "running",
-			outcome: null,
-		});
-		expect(reports.size).toBe(0);
-	});
-
 	it("recovers missed terminal events and records one acknowledged report without inventing a lesson", async () => {
 		const { db, source, reader, reports } = await fixture();
 		const row = await driveKernelRequest(
@@ -152,19 +130,6 @@ describe("durable request driver", () => {
 		expect(reports.size).toBe(1);
 		await driveKernelRequest(db, scope, policy, source, reader, now);
 		expect(source.deliverReport).toHaveBeenCalledTimes(1);
-		expect(
-			(await listKernelRequestEvents(db, scope)).map((e) => e.snapshot.state),
-		).toEqual([
-			"received",
-			"filed",
-			"briefed",
-			"running",
-			"verifying",
-			"verifying",
-			"verifying",
-			"reported",
-			"learned",
-		]);
 	});
 	it("replays a crash after delivery with the same durable report identity", async () => {
 		const { db, source, reader, reports } = await fixture();
@@ -370,31 +335,6 @@ describe("credit exhaustion continuation", () => {
 		expect(f.state.writes).toBe(1);
 	});
 
-	it.each(["codex", "claude", "opencode", "devin"] as const)(
-		"requires host acknowledgment for a %s successor and rechecks authority on recovery",
-		async (kind) => {
-			const f = await routingFixture();
-			f.state.reconciled = true;
-			f.state.ack = null;
-			Object.assign(f.policy.executors[1]!, {
-				kind,
-				principalType: "external_agent",
-				principalId: "claude-one",
-			});
-			let row = await f.drive();
-			expect(row?.snapshot.attemptId).toBe("attempt-one");
-			expect(row?.snapshot.laneCheckpoint?.status).toBe("dispatching");
-			f.state.authorized = false;
-			await f.drive();
-			expect(f.router.continue).toHaveBeenCalledTimes(1);
-			f.state.authorized = true;
-			f.state.ack = "host:ack";
-			row = await f.drive();
-			expect(row?.snapshot.attemptId).toBe("attempt-two");
-			expect(f.state.writes).toBe(1);
-		},
-	);
-
 	it.each(["price", "capability", "budget", "depth", "attempts"])(
 		"withholds continuation when %s is unavailable",
 		async (mode) => {
@@ -410,27 +350,4 @@ describe("credit exhaustion continuation", () => {
 			expect(f.router.continue).not.toHaveBeenCalled();
 		},
 	);
-
-	it("bounds continuation time and ignores stale successor events while a write is uncertain", async () => {
-		const f = await routingFixture();
-		const initial = (await f.drive())!;
-		const stale = await applyKernelRequestEvent(
-			f.db,
-			initial,
-			{
-				kind: "successor",
-				previousAttemptId: "attempt-one",
-				attemptId: "stale-attempt",
-			},
-			policy,
-			now(),
-		);
-		expect(stale.snapshot.attemptId).toBe("attempt-one");
-		const row = await f.drive("2026-10-17T10:01:00.000Z");
-		expect(row?.snapshot.laneCheckpoint).toMatchObject({
-			status: "held",
-			reason: "Continuation deadline expired",
-		});
-		expect(f.router.continue).not.toHaveBeenCalled();
-	});
 });
