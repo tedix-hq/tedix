@@ -306,7 +306,10 @@ Ledger (historical rows on in-flight items stay readable; nothing reviews them):
 Discovery: list [--disposition <value>] [--kind <kind>] [--class <class>]
                 [--project <id>] [--objective <id>] [--executor <exec>] [--offset <n>]
                 [--changed-since <iso>] [--changed-until <iso>] [--readiness ready|not-ready]
-           · find <query> · get <id> · context <id>
+           · find <query> [--project <id>] [--disposition <value>] [--kind <kind>] [--limit <n>]
+           · get <id> · context <id>
+           In a terminal, list and find shorten titles to fit the width; piped output keeps
+           them whole.
            Each accepted row shows its readiness, the same check runners use: ready, or why it
            cannot start yet. --disposition accepted also counts ready and not-ready Work.
 Rules: rules <id> [--changes-from <git checkout>] [--path <file or document> ...] [--tool <name> ...]

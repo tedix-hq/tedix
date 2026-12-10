@@ -62,6 +62,17 @@ describe("renderWorkItemsTable", () => {
 		title: "Give work list the executor and live-attempt state it omits",
 	};
 
+	test("fits titles to a narrow terminal and shows them whole when piped or wide", () => {
+		const title = "A".repeat(30) + " " + "B".repeat(80);
+		const long = { ...row, title };
+		const rows = (width?: number) =>
+			renderWorkItemsTable([long], { enabled: false }, width).split("\n")[1]!;
+		expect(rows(100)).toContain("…");
+		expect(rows(100).length).toBeLessThanOrEqual(100);
+		expect(rows(250)).toContain(title);
+		expect(rows(undefined)).toContain(title);
+	});
+
 	test("shows HOLDER instead of PRI", () => {
 		const table = renderWorkItemsTable([row], { enabled: false });
 		expect(table).toContain("HOLDER");

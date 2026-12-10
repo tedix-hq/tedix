@@ -554,6 +554,13 @@ can change, so discover those live through Code Mode instead:
 tedix code 'async () => await discover.search({ query: "calendar", limit: 3 })'
 ```
 
+### Find Work
+
+`tedix work list` and `tedix work find <query>` shorten titles to fit your
+terminal. When the output is piped or redirected, titles print in full.
+`work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`
+and `--limit <n>` to narrow the search.
+
 ## Set an organization logo
 
 In Tedix OS, open **Account → Personal settings → Your organizations**.

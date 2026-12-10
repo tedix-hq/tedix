@@ -675,6 +675,11 @@ existing ordering within that level. Priority changes preserve dispatch holds
 and do not supply admission, budget or risk approval. `work list`, `status`
 and runner health show priority alongside the queued Work.
 
+`work list` and `work find` fit their title column to the terminal width and
+print full titles when output is piped or redirected (`--json` is unchanged).
+`work find <query>` accepts `--project <id>`, `--disposition <value>`,
+`--kind <kind>` and `--limit <n>` (1–100).
+
 ### Local Work dispatcher
 
 `tedix lane serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`

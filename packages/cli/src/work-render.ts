@@ -97,16 +97,57 @@ export function workItemHolderLabel(active: unknown): string {
 	return executor ? truncate(executor, 22) : "held";
 }
 
+/** Terminal width when stdout is a terminal; undefined when output is piped. */
+export function terminalWidth(): number | undefined {
+	if (process.stdout.isTTY !== true) return undefined;
+	return process.stdout.columns || 80;
+}
+
+const MIN_TITLE_WIDTH = 16;
+const READINESS_RESERVE = 24;
+
+/** Title column width: the longest title when piped, else what the terminal leaves. */
+function titleColumnWidth(
+	titles: string[],
+	width: number | undefined,
+	fixed: number,
+): number {
+	const longest = Math.max(5, ...titles.map((t) => t.length));
+	if (width === undefined) return longest;
+	return Math.min(longest, Math.max(MIN_TITLE_WIDTH, width - fixed));
+}
+
+/**
+ * Titles print in full when `width` is undefined (piped output) and shrink to
+ * fit when it is a terminal width.
+ */
 export function renderWorkItemsTable(
 	items: Record<string, unknown>[],
 	color: ColorMode,
+	width?: number,
 ): string {
 	if (items.length === 0) return dim("No work items.", color);
 	// Servers from before list readiness send rows without it.
 	const withReadiness = items.some((item) => "readiness" in item);
+	// id 8 + kind 13 + disposition 11 + risk 8 + priority 8 + holder 22, each
+	// followed by two spaces.
+	const fixed =
+		8 +
+		13 +
+		11 +
+		8 +
+		8 +
+		22 +
+		6 * 2 +
+		(withReadiness ? READINESS_RESERVE + 2 : 0);
+	const titleWidth = titleColumnWidth(
+		items.map((item) => String(item.title ?? "")),
+		width,
+		fixed,
+	);
 	const lines = [
 		dim(
-			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(44)}  READINESS` : "TITLE"}`,
+			`${"ID".padEnd(8)}  ${"KIND".padEnd(13)}  ${"DISPOSITION".padEnd(11)}  ${"RISK".padEnd(8)}  ${"PRIORITY".padEnd(8)}  ${"HOLDER".padEnd(22)}  ${withReadiness ? `${"TITLE".padEnd(titleWidth)}  READINESS` : "TITLE"}`,
 			color,
 		),
 	];
@@ -122,10 +163,10 @@ export function renderWorkItemsTable(
 		const risk = String(item.riskLevel ?? "—").padEnd(8);
 		const priority = String(item.priority ?? "—").padEnd(8);
 		const holder = padEnd(workItemHolderLabel(item.activeAttempt), 22);
-		const title = truncate(String(item.title ?? ""), 44);
+		const title = truncate(String(item.title ?? ""), titleWidth);
 		lines.push(
 			withReadiness
-				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, 44)}  ${readinessCell(item.readiness, color)}`
+				? `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${padEnd(title, titleWidth)}  ${readinessCell(item.readiness, color)}`
 				: `${id}  ${kind}  ${disposition}  ${risk}  ${priority}  ${holder}  ${title}`,
 		);
 	}

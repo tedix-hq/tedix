@@ -287,6 +287,15 @@ describe("query commands", () => {
 		expect(result.output).toEqual([{ data: [expect.objectContaining(row)] }]);
 	});
 
+	test("workFind passes --kind and rejects an unknown kind", async () => {
+		const row = { id: ITEM_A, title: "Example query result" };
+		const ok = makeContext([row], { kind: "research" });
+		await captureJson(() => workFind(ok.ctx, "query"));
+		expect(ok.calls[0]).toMatchObject({ workKind: "research" });
+		const bad = makeContext([row], { kind: "nonsense" });
+		await expect(workFind(bad.ctx, "query")).rejects.toThrow("--kind");
+	});
+
 	test("workList prints the native JSON page", async () => {
 		const row = { id: ITEM_A, title: "Example list result" };
 		const { ctx } = makeContext([row]);

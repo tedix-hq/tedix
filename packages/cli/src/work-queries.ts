@@ -31,6 +31,7 @@ import {
 	itemsFromList,
 	dispositionPaint,
 	renderWorkItemsTable,
+	terminalWidth,
 	renderReadinessCounts,
 	renderContextBrief,
 	contextBriefJson,
@@ -299,6 +300,12 @@ export async function workFind(
 		limit,
 		...projectArg(ctx.work.project),
 		...(disposition ? { disposition } : {}),
+		...listEnumArg(
+			"--kind",
+			WorkItemKindSchema.options,
+			ctx.work.kind,
+			"workKind",
+		),
 	};
 	let call: BoardResult | undefined;
 	if (isResolvablePrefix(q)) {
@@ -329,11 +336,15 @@ export async function workFind(
 			console.log(dim(`No work item matches "${q}".`, ctx.color));
 			return;
 		}
+		// id (36) + two spaces + disposition (up to 11) + two spaces.
+		const width = terminalWidth();
+		const titleWidth =
+			width === undefined ? Infinity : Math.max(16, width - 51);
 		for (const m of matches) {
 			const rawDisposition = String(m.disposition ?? "—");
 			const disposition = dispositionPaint(rawDisposition, ctx.color);
 			console.log(
-				`${String(m.id)}  ${disposition}  ${truncate(String(m.title ?? ""), 60)}`,
+				`${String(m.id)}  ${disposition}  ${truncate(String(m.title ?? ""), titleWidth)}`,
 			);
 		}
 	});
@@ -524,7 +535,7 @@ export async function workList(ctx: WorkContext, _id: string): Promise<number> {
 			? call.value.readinessCounts
 			: undefined;
 	return ok(ctx, call.value, () => {
-		console.log(renderWorkItemsTable(items, ctx.color));
+		console.log(renderWorkItemsTable(items, ctx.color, terminalWidth()));
 		if (counts) console.log(renderReadinessCounts(counts));
 		if (pagination?.hasMore === true && total !== undefined) {
 			console.log(
