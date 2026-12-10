@@ -15,7 +15,9 @@ import {
 	createRoleTemplate,
 	getRoleTemplateByKey,
 	listRoleTemplates,
+	restoreRoleTemplate,
 	RoleTemplateError,
+	updateRoleTemplate,
 	upsertRoleTemplateSeed,
 	type RoleTemplateSeed,
 } from "./role-templates";
@@ -294,6 +296,84 @@ describe("role templates CRUD", () => {
 		expect(
 			(await listRoleTemplates(db, { orgId: ORG, includeArchived: true })).data,
 		).toHaveLength(1);
+	});
+});
+
+describe("update, archive and restore org role templates", () => {
+	it("edits only the passed fields of the owning org's template and keeps the key", async () => {
+		const { db } = fixture();
+		const t = await createRoleTemplate(db, {
+			orgId: ORG,
+			key: "cmo",
+			name: "CMO",
+			persona: "SOUL",
+			tags: ["a"],
+			createdAt: NOW,
+		});
+		const updated = await updateRoleTemplate(db, {
+			id: t.id,
+			orgId: ORG,
+			name: "Head of Marketing",
+			tags: ["b", "c"],
+			capabilityProfile: "content_admin",
+			standingObjectives: [{ title: "Run the blog" }],
+			updatedAt: "2026-02-01T00:00:00.000Z",
+		});
+		expect(updated).toMatchObject({
+			key: "cmo",
+			name: "Head of Marketing",
+			persona: "SOUL",
+			tags: ["b", "c"],
+			capabilityProfile: "content_admin",
+			updatedAt: "2026-02-01T00:00:00.000Z",
+		});
+		expect(updated?.standingObjectives).toEqual([{ title: "Run the blog" }]);
+	});
+
+	it("never touches platform or other-org rows", async () => {
+		const { db } = fixture();
+		const platform = await createRoleTemplate(db, {
+			orgId: null,
+			key: "cmo",
+			name: "CMO",
+			persona: "SOUL",
+			createdAt: NOW,
+		});
+		expect(
+			await updateRoleTemplate(db, { id: platform.id, orgId: ORG, name: "x" }),
+		).toBeUndefined();
+		expect(
+			await restoreRoleTemplate(db, { id: platform.id, orgId: ORG }),
+		).toBeUndefined();
+		expect(
+			await archiveRoleTemplate(db, platform.id, NOW, ORG),
+		).toBeUndefined();
+		expect(
+			(await getRoleTemplateByKey(db, { key: "cmo", orgId: null }))?.name,
+		).toBe("CMO");
+	});
+
+	it("archived templates leave apply and return on restore", async () => {
+		const { db, sqlite } = fixture();
+		seedTedi(sqlite, "tedi-1", ORG);
+		const t = await createRoleTemplate(db, {
+			orgId: ORG,
+			key: "cmo",
+			name: "CMO",
+			persona: "SOUL",
+			createdAt: NOW,
+		});
+		await archiveRoleTemplate(db, t.id, NOW, ORG);
+		await expect(
+			applyRoleTemplate(db, {
+				tediId: "tedi-1",
+				templateKey: "cmo",
+				orgId: ORG,
+			}),
+		).rejects.toMatchObject({ reason: "template_not_found" });
+		const restored = await restoreRoleTemplate(db, { id: t.id, orgId: ORG });
+		expect(restored?.archivedAt).toBeNull();
+		expect((await listRoleTemplates(db, { orgId: ORG })).data).toHaveLength(1);
 	});
 });
 

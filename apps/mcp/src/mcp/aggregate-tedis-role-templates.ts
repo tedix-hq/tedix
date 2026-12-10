@@ -14,6 +14,12 @@ import {
 // provision), never injected — so includeTediIdParam: false everywhere.
 const CREATE_ROLE_TEMPLATE_SCHEMA: ToolInputJsonSchema =
 	zodToToolInputJsonSchema(procedureInputSchema(roleTemplatesContract.create));
+const UPDATE_ROLE_TEMPLATE_SCHEMA: ToolInputJsonSchema =
+	zodToToolInputJsonSchema(procedureInputSchema(roleTemplatesContract.update));
+const ARCHIVE_ROLE_TEMPLATE_SCHEMA: ToolInputJsonSchema =
+	zodToToolInputJsonSchema(procedureInputSchema(roleTemplatesContract.archive));
+const RESTORE_ROLE_TEMPLATE_SCHEMA: ToolInputJsonSchema =
+	zodToToolInputJsonSchema(procedureInputSchema(roleTemplatesContract.restore));
 const LIST_ROLE_TEMPLATES_SCHEMA: ToolInputJsonSchema =
 	zodToToolInputJsonSchema(procedureInputSchema(roleTemplatesContract.list));
 const APPLY_ROLE_TEMPLATE_SCHEMA: ToolInputJsonSchema =
@@ -28,6 +34,35 @@ export const ROLE_TEMPLATE_TOOLS: TediToolSpec[] = [
 		inputSchema: CREATE_ROLE_TEMPLATE_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "roleTemplates/create",
+		includeTediIdParam: false,
+	},
+	{
+		name: "update_role_template",
+		remoteName: "update_role_template",
+		description:
+			"Edit an org-scoped role template by id: name, description, persona, standing objectives, tags, capability profile. Only passed fields change; `key` is fixed. Platform-wide templates are read-only.",
+		inputSchema: UPDATE_ROLE_TEMPLATE_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "roleTemplates/update",
+		includeTediIdParam: false,
+	},
+	{
+		name: "archive_role_template",
+		remoteName: "archive_role_template",
+		description:
+			"Archive an org-scoped role template by id: list hides it unless includeArchived is set and apply refuses it. Platform-wide templates are read-only.",
+		inputSchema: ARCHIVE_ROLE_TEMPLATE_SCHEMA,
+		annotations: DESTRUCTIVE,
+		rpcEndpoint: "roleTemplates/archive",
+		includeTediIdParam: false,
+	},
+	{
+		name: "restore_role_template",
+		remoteName: "restore_role_template",
+		description: "Restore an archived org-scoped role template by id.",
+		inputSchema: RESTORE_ROLE_TEMPLATE_SCHEMA,
+		annotations: MUTATING,
+		rpcEndpoint: "roleTemplates/restore",
 		includeTediIdParam: false,
 	},
 	{

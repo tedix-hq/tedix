@@ -2,12 +2,22 @@ import { createRouterClient } from "@orpc/server";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
-const mocks = vi.hoisted(() => ({ copy: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	copy: vi.fn(),
+	byId: vi.fn(),
+	update: vi.fn(),
+	archive: vi.fn(),
+	restore: vi.fn(),
+}));
 vi.mock("@tedix/db/queries/role-templates", async (importOriginal) => ({
 	...(await importOriginal<
 		typeof import("@tedix/db/queries/role-templates")
 	>()),
 	copyPlatformRoleTemplate: mocks.copy,
+	getRoleTemplateById: mocks.byId,
+	updateRoleTemplate: mocks.update,
+	archiveRoleTemplate: mocks.archive,
+	restoreRoleTemplate: mocks.restore,
 }));
 import { roleTemplatesContractRouter } from "./role-templates";
 
@@ -87,5 +97,76 @@ describe("copy platform role template authorization", () => {
 			).rejects.toThrow();
 		}
 		expect(mocks.copy).not.toHaveBeenCalled();
+	});
+});
+
+describe("update, archive and restore role template authorization", () => {
+	const TEMPLATE = "00000000-0000-4000-8000-000000000004";
+	const ownedRow = {
+		id: TEMPLATE,
+		orgId: ORG,
+		key: "cmo",
+		name: "CMO",
+		description: null,
+		persona: "SOUL",
+		standingObjectives: [],
+		tags: [],
+		capabilityProfile: "standard",
+		cronTemplateNames: [],
+		metadata: null,
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: null,
+		archivedAt: null,
+	};
+
+	beforeEach(() => {
+		vi.resetAllMocks();
+		mocks.byId.mockResolvedValue(ownedRow);
+		mocks.update.mockResolvedValue(ownedRow);
+		mocks.archive.mockResolvedValue(ownedRow);
+		mocks.restore.mockResolvedValue(ownedRow);
+	});
+
+	function client(overrides: Partial<BaseContext> = {}) {
+		return createRouterClient(roleTemplatesContractRouter, {
+			context: () => context(overrides),
+		});
+	}
+
+	it("lets an owner edit, archive and restore their org's template", async () => {
+		const c = client();
+		await c.update({ id: TEMPLATE, name: "New", tags: ["x"] });
+		expect(mocks.update).toHaveBeenCalledWith(
+			expect.anything(),
+			expect.objectContaining({ id: TEMPLATE, orgId: ORG, name: "New" }),
+		);
+		await c.archive({ id: TEMPLATE });
+		expect(mocks.archive).toHaveBeenCalledWith(
+			expect.anything(),
+			TEMPLATE,
+			expect.any(String),
+			ORG,
+		);
+		await c.restore({ id: TEMPLATE });
+		expect(mocks.restore).toHaveBeenCalledWith(expect.anything(), {
+			id: TEMPLATE,
+			orgId: ORG,
+		});
+	});
+
+	it("refuses platform templates, other orgs' templates and callers without authority", async () => {
+		const c = client();
+		mocks.byId.mockResolvedValue({ ...ownedRow, orgId: null });
+		await expect(c.update({ id: TEMPLATE, name: "x" })).rejects.toThrow();
+		await expect(c.archive({ id: TEMPLATE })).rejects.toThrow();
+		mocks.byId.mockResolvedValue({ ...ownedRow, orgId: OTHER_ORG });
+		await expect(c.restore({ id: TEMPLATE })).rejects.toThrow();
+		mocks.byId.mockResolvedValue(ownedRow);
+		await expect(
+			client({ userRole: "member" }).archive({ id: TEMPLATE }),
+		).rejects.toThrow();
+		expect(mocks.update).not.toHaveBeenCalled();
+		expect(mocks.archive).not.toHaveBeenCalled();
+		expect(mocks.restore).not.toHaveBeenCalled();
 	});
 });

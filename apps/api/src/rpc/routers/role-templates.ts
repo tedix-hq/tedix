@@ -9,6 +9,8 @@
  * POST /role-templates        - Create an org-scoped role template
  * GET  /role-templates        - List org + platform-wide templates
  * POST /role-templates/apply  - Apply a template onto an existing tedi
+ * PATCH /role-templates/{id}  - Edit an org-scoped template
+ * POST /role-templates/{id}/archive | /restore - Retire or revive one
  *
  * `apply` reuses the canonical writers (updateTedi + createObjective) via the
  * `applyRoleTemplate` query. It does NOT run managed app-assignment reconcile —
@@ -21,11 +23,15 @@ import { implement } from "@orpc/server";
 import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
 import {
 	applyRoleTemplate,
+	archiveRoleTemplate,
 	copyPlatformRoleTemplate,
 	createRoleTemplate,
+	getRoleTemplateById,
 	getRoleTemplateByKey,
 	listRoleTemplates,
+	restoreRoleTemplate,
 	RoleTemplateError,
+	updateRoleTemplate,
 } from "@tedix/db/queries/role-templates";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId, requireOrgIdOrInput } from "../org-scope";
@@ -94,6 +100,106 @@ const createProcedure = authOs.create
 				input.metadata === undefined ? undefined : toJsonRecord(input.metadata),
 			createdAt: new Date().toISOString(),
 		});
+	});
+
+/**
+ * Shared guard for update/archive/restore: governance authority, caller org,
+ * and the target must be an org-owned template of that org. Platform-wide
+ * (org null) templates stay read-only; other orgs' templates look absent.
+ */
+async function requireEditableTemplate(
+	context: BaseContext,
+	id: string,
+	organizationId: string | undefined,
+	verb: string,
+): Promise<string> {
+	if (!hasEarnedDelegationGovernanceAuthority(context)) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			`${verb} a role template requires earned-delegation governance authority`,
+		);
+	}
+	const orgId = requireOrgIdOrInput(context, organizationId);
+	const template = await getRoleTemplateById(context.db, id);
+	if (template && template.orgId === null) {
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Platform role templates are read-only; copy one into your organization first",
+		);
+	}
+	if (!template || template.orgId !== orgId) {
+		throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
+	}
+	return orgId;
+}
+
+const updateProcedure = authOs.update
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		const orgId = await requireEditableTemplate(
+			context,
+			input.id,
+			input.organizationId,
+			"Updating",
+		);
+		const updated = await updateRoleTemplate(context.db, {
+			id: input.id,
+			orgId,
+			name: input.name,
+			description: input.description,
+			persona: input.persona,
+			standingObjectives: input.standingObjectives,
+			tags: input.tags,
+			capabilityProfile: input.capabilityProfile,
+			cronTemplateNames: input.cronTemplateNames,
+			metadata:
+				input.metadata === undefined ? undefined : toJsonRecord(input.metadata),
+			updatedAt: new Date().toISOString(),
+		});
+		if (!updated) {
+			throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
+		}
+		return updated;
+	});
+
+const archiveProcedure = authOs.archive
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		const orgId = await requireEditableTemplate(
+			context,
+			input.id,
+			input.organizationId,
+			"Archiving",
+		);
+		const archived = await archiveRoleTemplate(
+			context.db,
+			input.id,
+			new Date().toISOString(),
+			orgId,
+		);
+		if (!archived) {
+			throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
+		}
+		return archived;
+	});
+
+const restoreProcedure = authOs.restore
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		const orgId = await requireEditableTemplate(
+			context,
+			input.id,
+			input.organizationId,
+			"Restoring",
+		);
+		const restored = await restoreRoleTemplate(context.db, {
+			id: input.id,
+			orgId,
+		});
+		if (!restored) {
+			throw createError(ErrorCodes.NOT_FOUND, "Role template not found");
+		}
+		return restored;
 	});
 
 const listProcedure = authOs.list
@@ -169,6 +275,9 @@ const applyProcedure = authOs.apply
 
 export const roleTemplatesContractRouter = roleTemplatesOs.router({
 	create: createProcedure,
+	update: updateProcedure,
+	archive: archiveProcedure,
+	restore: restoreProcedure,
 	list: skipOutputValidation(listProcedure),
 	copyPlatform: skipOutputValidation(copyPlatformProcedure),
 	apply: applyProcedure,

@@ -55,6 +55,9 @@ export const ORGANIZATION_SECRETS_AUDIT: OsAuditRegistry = {
 export const ROLE_TEMPLATES_AUDIT: OsAuditRegistry = {
 	create: entry(actions.roleCreated, "role_template", outputId),
 	copyPlatform: entry(actions.roleCopied, "role_template", outputId),
+	update: entry(actions.roleUpdated, "role_template", outputId),
+	archive: entry(actions.roleArchived, "role_template", outputId),
+	restore: entry(actions.roleRestored, "role_template", outputId),
 	apply: entry(actions.roleApplied, "tedi", inputId("tediId")),
 };
 export const ORGANIZATION_SETTINGS_AUDIT: OsAuditRegistry = {

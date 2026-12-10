@@ -163,6 +163,68 @@ export const roleTemplatesContract = oc
 				}),
 			),
 
+		update: oc
+			.route({
+				method: "PATCH",
+				path: "/{id}",
+				summary: "Update role template",
+				description:
+					"Change an org-scoped role template's name, description, persona, standing objectives, tags, capability profile, cron template names or metadata. Only fields you pass change. Platform-wide templates and other organizations' templates are refused; `key` cannot change.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					organizationId: OrganizationIdInputSchema,
+					name: z.string().min(1).max(200).optional(),
+					description: z.string().max(5000).nullable().optional(),
+					persona: z.string().min(1).max(5000).optional(),
+					standingObjectives: z
+						.array(RoleTemplateStandingObjectiveSchema)
+						.max(50)
+						.optional(),
+					tags: z.array(z.string().min(1).max(80)).max(50).optional(),
+					capabilityProfile: RoleCapabilityProfileSchema.optional(),
+					cronTemplateNames: z
+						.array(z.string().min(1).max(120))
+						.max(50)
+						.optional(),
+					metadata: z.record(z.string(), z.unknown()).optional(),
+				}),
+			)
+			.output(RoleTemplateSchema),
+
+		archive: oc
+			.route({
+				method: "POST",
+				path: "/{id}/archive",
+				summary: "Archive role template",
+				description:
+					"Archive an org-scoped role template. Archived templates are hidden from list unless includeArchived is set and cannot be applied. Platform-wide templates and other organizations' templates are refused.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					organizationId: OrganizationIdInputSchema,
+				}),
+			)
+			.output(RoleTemplateSchema),
+
+		restore: oc
+			.route({
+				method: "POST",
+				path: "/{id}/restore",
+				summary: "Restore archived role template",
+				description:
+					"Restore an archived org-scoped role template so it lists and applies again. Platform-wide templates and other organizations' templates are refused.",
+			})
+			.input(
+				z.object({
+					id: z.uuid(),
+					organizationId: OrganizationIdInputSchema,
+				}),
+			)
+			.output(RoleTemplateSchema),
+
 		copyPlatform: oc
 			.route({
 				method: "POST",

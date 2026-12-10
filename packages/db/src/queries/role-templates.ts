@@ -221,17 +221,90 @@ export async function listRoleTemplates(
 	return { data, total };
 }
 
+export async function getRoleTemplateById(
+	db: DbClient,
+	id: string,
+): Promise<RoleTemplate | undefined> {
+	const roleTemplates = coreTable(db, schemaRoleTemplates);
+	const rows = await db
+		.select()
+		.from(roleTemplates)
+		.where(eq(roleTemplates.id, id));
+	return rows[0];
+}
+
+export interface UpdateRoleTemplateParams {
+	name?: string;
+	description?: string | null;
+	persona?: string;
+	standingObjectives?: RoleTemplateStandingObjective[];
+	tags?: string[];
+	capabilityProfile?: McpCapabilityProfile;
+	cronTemplateNames?: string[];
+	metadata?: Record<string, JsonValue>;
+	updatedAt?: string;
+}
+
+/**
+ * Update the editable fields of an ORG-OWNED template. Scoped by `orgId`, so a
+ * platform-wide (org null) or another org's row never matches. `key` is
+ * immutable. Returns undefined when no such org template exists.
+ */
+export async function updateRoleTemplate(
+	db: DbClient,
+	params: { id: string; orgId: string } & UpdateRoleTemplateParams,
+): Promise<RoleTemplate | undefined> {
+	const roleTemplates = coreTable(db, schemaRoleTemplates);
+	const { id, orgId, updatedAt, ...fields } = params;
+	const changes = Object.fromEntries(
+		Object.entries(fields).filter(([, value]) => value !== undefined),
+	);
+	const rows = await db
+		.update(roleTemplates)
+		.set({ ...changes, updatedAt: updatedAt ?? new Date().toISOString() })
+		.where(and(eq(roleTemplates.id, id), eq(roleTemplates.orgId, orgId)))
+		.returning();
+	return rows[0];
+}
+
 /** Soft-archive: stamp archivedAt (+ updatedAt). Audit-preserving. */
 export async function archiveRoleTemplate(
 	db: DbClient,
 	id: string,
 	archivedAt: string,
+	orgId?: string,
 ): Promise<RoleTemplate | undefined> {
 	const roleTemplates = coreTable(db, schemaRoleTemplates);
 	const rows = await db
 		.update(roleTemplates)
 		.set({ archivedAt, updatedAt: archivedAt })
-		.where(eq(roleTemplates.id, id))
+		.where(
+			orgId === undefined
+				? eq(roleTemplates.id, id)
+				: and(eq(roleTemplates.id, id), eq(roleTemplates.orgId, orgId)),
+		)
+		.returning();
+	return rows[0];
+}
+
+/** Undo `archiveRoleTemplate` for an org-owned template. */
+export async function restoreRoleTemplate(
+	db: DbClient,
+	params: { id: string; orgId: string; now?: string },
+): Promise<RoleTemplate | undefined> {
+	const roleTemplates = coreTable(db, schemaRoleTemplates);
+	const rows = await db
+		.update(roleTemplates)
+		.set({
+			archivedAt: null,
+			updatedAt: params.now ?? new Date().toISOString(),
+		})
+		.where(
+			and(
+				eq(roleTemplates.id, params.id),
+				eq(roleTemplates.orgId, params.orgId),
+			),
+		)
 		.returning();
 	return rows[0];
 }
