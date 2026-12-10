@@ -1,7 +1,6 @@
 import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
 import type { RunnerPlanUsage } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	capabilityKeys,
@@ -79,30 +78,10 @@ export const defaultRoutingPolicy: RoutingPolicy = {
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
 	return routingPolicySchema.parse(JSON.parse(raw));
 }
-export function readRoutingPolicy(
-	path?: string,
-	env = process.env,
-): RoutingPolicy {
-	const policy = path
+export function readRoutingPolicy(path?: string): RoutingPolicy {
+	return path
 		? parseRoutingPolicy(readFileSync(path, "utf8"))
 		: structuredClone(defaultRoutingPolicy);
-	const modelPath =
-		env.OPENCODE_ROUTING_CONFIG ??
-		(env.TEDIX_LANE_LOG
-			? join(dirname(env.TEDIX_LANE_LOG), "opencode-routing.json")
-			: undefined);
-	if (!path && modelPath && existsSync(modelPath)) {
-		const config = JSON.parse(readFileSync(modelPath, "utf8"));
-		policy.opencodeModel = z
-			.string()
-			.regex(/^[^/\s]+\/[^\s]+$/)
-			.parse(
-				typeof config === "string"
-					? config
-					: (config.defaultModel ?? config.model ?? config.default),
-			);
-	}
-	return policy;
 }
 /** A kind of task in plain words, from what a routing rule matches. */
 function taskKind(rule: RoutingPolicy["rules"][number]): string {
@@ -1438,7 +1417,7 @@ export function withDiscoveredDirectRoutes(
 	catalog: NativeModelCatalog,
 ): RoutingPolicy {
 	const traits = agentTraits(executor);
-	// A legacy single-model pin (opencode-routing.json) keeps the harness on it.
+	// A policy `opencodeModel` pin keeps the harness on that one model.
 	if (traits.providerPrefixedModel && policy.opencodeModel) return policy;
 	const served = new Map<string, string[]>();
 	for (const { provider, models } of catalog)

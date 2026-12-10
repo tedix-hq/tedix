@@ -1112,7 +1112,7 @@ export function parseServeOptions(
 	if (
 		ConfiguredLocalExecutorSchema.safeParse(result.executor).success &&
 		!configuredExecutor(
-			readRoutingPolicy(result.routingConfig, env),
+			readRoutingPolicy(result.routingConfig),
 			result.executor,
 		)
 	)

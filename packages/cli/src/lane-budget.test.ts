@@ -592,24 +592,8 @@ it("keeps the freshest run signal and says plainly what a tool does not expose",
 	}
 });
 
-it("uses an optional launcher-adjacent OpenCode default, with explicit policy taking precedence", () => {
-	const dir = mkdtempSync(join(tmpdir(), "lane-config-test-"));
-	dirs.push(dir);
-	writeFileSync(
-		join(dir, "opencode-routing.json"),
-		JSON.stringify({ defaultModel: "fictional/model" }),
-	);
-	const env = { TEDIX_LANE_LOG: join(dir, "lane.log") };
-	expect(readRoutingPolicy(undefined, env).opencodeModel).toBe(
-		"fictional/model",
-	);
-	const path = join(dir, "routing.json");
-	writeFileSync(path, JSON.stringify(defaultRoutingPolicy));
-	expect(readRoutingPolicy(path, env).opencodeModel).toBeUndefined();
-});
-
 it("does not select an automatic executor without an operator policy, while retaining named assignments", () => {
-	const policy = readRoutingPolicy(undefined, {});
+	const policy = readRoutingPolicy(undefined);
 	const available = {
 		codex: { available: true },
 		"claude-code": { available: true },
@@ -656,7 +640,7 @@ it("uses explicit choices without merging managed preferences and fails closed o
 		},
 	];
 	writeFileSync(path, JSON.stringify(configured));
-	const policy = readRoutingPolicy(path, {});
+	const policy = readRoutingPolicy(path);
 	expect(policy).toEqual(configured);
 	expect(
 		routeLocalWork(
@@ -675,8 +659,8 @@ it("uses explicit choices without merging managed preferences and fails closed o
 		).executor,
 	).toBe("devin");
 	writeFileSync(path, JSON.stringify({ ...configured, version: 2 }));
-	expect(() => readRoutingPolicy(path, {})).toThrow();
-	expect(() => readRoutingPolicy(join(dir, "missing.json"), {})).toThrow();
+	expect(() => readRoutingPolicy(path)).toThrow();
+	expect(() => readRoutingPolicy(join(dir, "missing.json"))).toThrow();
 });
 
 it("shares budget probes until the cache expires and retries rejected reads", async () => {

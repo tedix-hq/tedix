@@ -951,9 +951,8 @@ or an Attempt is started. Named assignments keep their native model defaults;
 OpenCode always needs a configured `provider/model`.
 
 Model names are your configuration, not benchmark or availability claims.
-`opencodeModel` overrides the OpenCode model. Without an explicit policy,
-`OPENCODE_ROUTING_CONFIG`, or `opencode-routing.json` beside `TEDIX_LANE_LOG`, can
-supply a string or `{ "defaultModel": "provider/model" }` default when present.
+`opencodeModel` pins the OpenCode model. The runner no longer reads a model
+from `OPENCODE_ROUTING_CONFIG` or an `opencode-routing.json` file.
 No installation-specific path or provider credential is stored in the policy.
 
 `workModels` pins one exact Work item on one executor to an exact native
