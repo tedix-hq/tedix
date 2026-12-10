@@ -101,6 +101,7 @@ import {
 	isOsHost,
 	isOsPage,
 	mainPageAllowed,
+	workLinkPage,
 } from "./navigation";
 import {
 	downloadPercent,
@@ -1147,12 +1148,14 @@ async function finishBrowserSignIn(code: string): Promise<void> {
  * `tedix://sign-in?code=<code>` finishes a sign-in started with the browser.
  * `tedix://setup` opens Settings at Agents, or the first-run setup
  * while this Mac is not set up yet.
+ * `tedix://work?item=<uuid>` or `?run=<id>`, from `tedix open`, shows that
+ * Work Item or run; see `workLinkPage`.
  */
 function openAppLink(value: string | undefined): void {
 	const target = URL.parse(value ?? "");
 	if (
 		target?.protocol !== `${desktopProtocol}:` ||
-		!["sign-in", "setup", "reconnect"].includes(target.host)
+		!["sign-in", "setup", "reconnect", "work"].includes(target.host)
 	)
 		return;
 	if (!os) {
@@ -1160,6 +1163,19 @@ function openAppLink(value: string | undefined): void {
 		return;
 	}
 	showMain();
+	if (target.host === "work") {
+		const current = URL.parse(os.webContents.getURL());
+		const page = workLinkPage(
+			target.href,
+			desktopProtocol,
+			current && isOsHost(current.host) ? current.origin : osOrigin(),
+		);
+		if (!page) return log("link: ignored, not a Work Item or run link");
+		log("link: Work page asked for");
+		closeSettings();
+		void os.webContents.loadURL(page).catch(() => {});
+		return;
+	}
 	if (target.host === "reconnect") {
 		const machine = target.searchParams.get("machine");
 		const workspace = target.searchParams.get("workspace");

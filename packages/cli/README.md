@@ -442,6 +442,14 @@ output for scripting. Global options may appear before or after the command;
 run `tedix code --help` for the direct gateway execution contract and
 gateway-native discovery examples.
 
+### Open a Work Item or run
+
+`tedix open <work-item-id>` opens that Work Item in Tedix OS, and
+`tedix open run <run-id>` opens a run. The Tedix app shows the page when it
+is installed; otherwise your browser does. Add `--print` to print the address
+instead, for example in a script. The page opens in the organization from
+`--organization` or `TEDIX_ORGANIZATION`.
+
 ### Tab completion
 
 `tedix completion <bash|zsh|fish>` prints a tab-completion script for every

@@ -24,3 +24,35 @@ export function mainPageAllowed(url: string): boolean {
 		(target?.protocol === "https:" && target.host === "auth.tedix.dev")
 	);
 }
+
+const WORK_ITEM_ID =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const ORGANIZATION_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * The Tedix OS page a `tedix://work` link names, or nothing. `tedix open`
+ * sends `tedix://work?item=<uuid>` or `tedix://work?run=<id>`, with
+ * `&org=<slug>` for the organization; without it the page opens at `origin`.
+ */
+export function workLinkPage(
+	link: string,
+	protocol: string,
+	origin: string,
+): string | undefined {
+	const target = URL.parse(link);
+	if (target?.protocol !== `${protocol}:` || target.host !== "work") return;
+	if (target.pathname && target.pathname !== "/") return;
+	const item = target.searchParams.get("item");
+	const run = target.searchParams.get("run");
+	const org = target.searchParams.get("org");
+	const path =
+		item && !run && WORK_ITEM_ID.test(item)
+			? `/work/items/${item}`
+			: run && !item && RUN_ID.test(run)
+				? `/work/runs/${run}`
+				: undefined;
+	if (!path || (org !== null && !ORGANIZATION_SLUG.test(org))) return;
+	const page = new URL(path, org ? `https://${org}.os.tedix.dev` : origin);
+	return isOsPage(page.href) ? page.href : undefined;
+}

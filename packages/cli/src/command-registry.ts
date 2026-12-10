@@ -17,6 +17,7 @@ import { channelUsage } from "./event-channel";
 import { captureCheckUsage } from "./capture-check";
 import { CLI_VERSION } from "./shared";
 import { tediUsage } from "./tedi";
+import { openUsage } from "./open";
 import {
 	agentUsage,
 	authUsage,
@@ -345,6 +346,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		summary: "Show active runs, approvals, and delegations",
 		mutability: "read",
 		output: HUMAN_JSON,
+	},
+	{
+		name: "open",
+		argHint: "[work|run] <id> [--print]",
+		surface: "local",
+		summary: "Open a Work Item or run in the Tedix app or your browser",
+		mutability: "read",
+		output: ["human"],
+		help: openUsage,
 	},
 	{
 		name: "orgs",

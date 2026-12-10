@@ -104,6 +104,8 @@ export interface CliOptions {
 	updateForce?: boolean;
 	/** Skip the confirmation question of commands that ask one. */
 	yes?: boolean;
+	/** `tedix open --print`: print the page address instead of opening it. */
+	print?: boolean;
 	inspectView?: InspectViewOptions;
 	help?: boolean;
 	/** True when argv named a command instead of defaulting to interactive chat. */

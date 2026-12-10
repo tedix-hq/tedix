@@ -255,6 +255,12 @@ export async function main() {
 		process.exitCode = await runDoctor(options);
 		return;
 	}
+	if (command === "open") {
+		// Local: builds the page address and opens it; no login or gateway call.
+		const { runOpen } = await import("./open");
+		process.exitCode = runOpen(options.positionals ?? [], options);
+		return;
+	}
 	if (command === "update") {
 		process.exitCode = await runUpdateCommand(
 			{
