@@ -510,15 +510,28 @@ for (const store of ["d1", "postgres"] as const)
 				visibility: "org",
 				validFrom: null,
 			});
-			const rows = await lexicalRecall(db, scope, "meridian cobaltlaunch");
-			expect(rows[0]?.factId).toBe("meridian-target");
-			expect(rows.length).toBeLessThanOrEqual(40);
-			// D1 drops the corpus-wide "meridian" term entirely; Postgres keeps
-			// it in the tsquery and relies on the capped candidate arms instead.
-			if (store === "postgres")
+			await createFact(db, {
+				id: "meridian-archived",
+				organizationId: "org",
+				content: "meridian retiredzzz",
+				factType: "technical",
+				confidence: 0.9,
+				visibility: "org",
+				validFrom: null,
+				archivedAt: "2026-01-01T00:00:00.000Z",
+			});
+			// Both stores drop the corpus-wide "meridian" term.
+			expect(
+				(await lexicalRecall(db, scope, "meridian cobaltlaunch", 450)).map(
+					(row) => row.factId,
+				),
+			).toEqual(["meridian-target"]);
+			// A word no eligible fact holds must not become the only term searched
+			// and empty the search.
+			for (const query of ["meridian quasarzzz", "meridian retiredzzz"])
 				expect(
-					rows.some((row) => row.factId.startsWith("meridian-noise-")),
-				).toBe(true);
+					(await lexicalRecall(db, scope, query, 450)).length,
+				).toBeGreaterThan(0);
 		});
 		it("recalls an eligible fact that archived facts outrank for its term", async () => {
 			const scope = { organizationId: "org" };

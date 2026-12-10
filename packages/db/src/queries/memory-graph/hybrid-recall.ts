@@ -209,6 +209,83 @@ async function selectLexicalTerms(
 		.map(({ term }) => term);
 }
 
+function tsTerms(terms: string[]): SQL {
+	return sql`to_tsquery('simple', ${terms.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
+}
+
+/**
+ * Postgres twin of selectLexicalTerms. One word most facts hold ("the",
+ * "tedix") makes the OR search dense, and the dense arm ranks every eligible
+ * fact: for a tedi with 25,419 private facts that ran past the 450 ms arm
+ * budget on most searches (10 Dec 2026), so they returned nothing. Count
+ * each term in the eligible density sample; a term the sample lacks is
+ * kept only if an eligible fact holds it (an index probe, run only for those
+ * terms). Keep the rarest terms, dropping any far more common than the
+ * rarest. If no term is in eligible content, or the counts fail, the search
+ * keeps every term as before.
+ */
+async function selectPostgresLexicalTerms(
+	db: DbQueryClient,
+	scope: RecallScope,
+	terms: string[],
+	vectors: { stored: SQL; fallback: SQL; content: SQL },
+	budgetMs: number | undefined,
+): Promise<string[]> {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const sample = db
+		.select({ contentVector: vectors.content.as("content_vector") })
+		.from(memoryFacts)
+		.where(eligibleColumns(db, scope))
+		.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
+		.as("lexical_term_sample");
+	const fields: Record<string, SQL.Aliased<number>> = {};
+	terms.forEach((term, order) => {
+		const match = tsTerms([term]);
+		const hits = sql`count(*) FILTER (WHERE ${sample.contentVector} @@ ${match})`;
+		// The uncorrelated EXISTS is an InitPlan; Postgres runs it only when the
+		// CASE reaches it, so sampled terms skip the probe.
+		fields[`term_${order}`] =
+			sql<number>`CASE WHEN ${hits} > 0 THEN ${hits} WHEN EXISTS (SELECT 1 FROM ${memoryFacts} WHERE ${and(
+				eligibleColumns(db, scope),
+				sql`(${vectors.stored} @@ ${match} OR (${vectors.stored} IS NULL AND ${vectors.fallback} @@ ${match}))`,
+			)}) THEN 0 ELSE -1 END`.as(`term_${order}`);
+	});
+	const counts = db.select(fields).from(sample);
+	let row: Record<string, unknown> | undefined;
+	try {
+		if (budgetMs === undefined) [row] = await counts;
+		else {
+			const [, rows] = await db.batch([
+				db
+					.select({ timeout: sql<string>`timeout` })
+					.from(
+						sql`set_config('statement_timeout', ${String(Math.max(1, Math.ceil(budgetMs)))}, true) AS timeout`,
+					),
+				counts,
+			]);
+			row = rows[0];
+		}
+	} catch {
+		return terms;
+	}
+	const present = terms
+		.map((term, order) => ({
+			term,
+			order,
+			hits: Number(row?.[`term_${order}`] ?? -1),
+		}))
+		.filter(({ hits }) => hits >= 0);
+	if (!present.length) return terms;
+	// Counts come from at most 64 rows; +0.5 keeps an unsampled term's
+	// neighbours (one or two hits) instead of dropping them for a zero.
+	const rarest = Math.min(...present.map(({ hits }) => hits)) + 0.5;
+	return present
+		.filter(({ hits }) => hits + 0.5 <= rarest * 4)
+		.sort((a, b) => a.hits - b.hits || a.order - b.order)
+		.slice(0, LEXICAL_RECALL_MAX_TERMS)
+		.map(({ term }) => term);
+}
+
 export async function lexicalRecall(
 	db: DbQueryClient,
 	scope: RecallScope,
@@ -222,13 +299,30 @@ export async function lexicalRecall(
 	const fullIndex = Boolean(scope.includeGraphAnchors || scope.now);
 	const parsed = recallTerms(query);
 	if (coreStore(db) === "postgres") {
-		if (!parsed.length) return [];
-		const match = sql`to_tsquery('simple', ${parsed.map((term) => "'" + term.replaceAll("'", "''") + "'").join(" | ")})`;
+		if (!parsed.length || (budgetMs !== undefined && budgetMs <= 0)) return [];
 		// Keep the migration-owned vector out of ordinary fact projections. The
 		// fallback expression still matches idx_memory_facts_recall_content_gin.
 		const storedVector = sql`"memory_facts"."recall_vector"`;
 		const fallbackVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
 		const contentVector = sql`coalesce(${storedVector}, ${fallbackVector})`;
+		const started = Date.now();
+		const terms =
+			fullIndex || parsed.length < 2
+				? parsed
+				: await selectPostgresLexicalTerms(
+						db,
+						scope,
+						parsed,
+						{
+							stored: storedVector,
+							fallback: fallbackVector,
+							content: contentVector,
+						},
+						budgetMs === undefined ? undefined : Math.min(150, budgetMs / 3),
+					);
+		const remainingMs =
+			budgetMs === undefined ? undefined : budgetMs - (Date.now() - started);
+		const match = tsTerms(terms);
 		// The full vector @@ match decomposes into a content match or an
 		// entity-name match, so candidates come from two bounded arms instead of
 		// ranking every organization fact: the GIN content index, and entity
@@ -367,15 +461,15 @@ export async function lexicalRecall(
 			)
 			.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
 			.limit(40);
-		if (budgetMs === undefined) return ranked;
-		if (budgetMs <= 0) return [];
+		if (remainingMs === undefined) return ranked;
+		if (remainingMs <= 0) return [];
 		// The caller discards late results. End the statement on Postgres too.
 		// The setting lasts only for this atomic batch on the pooled connection.
 		const [, rows] = await db.batch([
 			db
 				.select({ timeout: sql<string>`timeout` })
 				.from(
-					sql`set_config('statement_timeout', ${String(Math.ceil(budgetMs))}, true) AS timeout`,
+					sql`set_config('statement_timeout', ${String(Math.ceil(remainingMs))}, true) AS timeout`,
 				),
 			ranked,
 		]);
