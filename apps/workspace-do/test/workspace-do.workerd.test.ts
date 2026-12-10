@@ -78,7 +78,10 @@ import type {
 	WorkspaceMachineInput,
 	WorkspaceMachineResult,
 } from "@tedix/api-contract/schemas/workspace-machine";
-import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
+import {
+	type ApprovalMode,
+	COMPUTER_ACCESS_OFF,
+} from "@tedix/api-contract/schemas/workspace-agent-access";
 import { tedis } from "@tedix/db/schema/tedis";
 import { organizations } from "@tedix/db/schema/organizations";
 import { externalAgentSessions } from "@tedix/db/schema/external-agent-identity";
@@ -237,6 +240,12 @@ function workspace(workspaceScope = scope): Stub {
 		testEnv,
 		workspaceScope,
 	) as unknown as Stub;
+}
+
+function seedWorkspaceApprovalPreference(ws: Stub, mode: ApprovalMode) {
+	return runInDurableObject(ws, (_instance, state) => {
+		state.storage.kv.put("approval-mode:u1", mode);
+	});
 }
 
 function percentile(values: number[], quantile: number): number {
@@ -777,10 +786,7 @@ describe("WorkspaceDO", () => {
 					.run();
 			await privateTo(scope, "u1");
 			const ws = workspace();
-			await ws.setApprovalMode(scope, {
-				userId: "u1",
-				mode: "ask_for_changes",
-			});
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 			await ws.scriptModel(scope, [
 				{
 					code: `export default async (env) => {
@@ -885,7 +891,7 @@ describe("WorkspaceDO", () => {
 		await seedCore();
 		await privateTo(scope, "u1");
 		const ws = workspace();
-		await ws.setApprovalMode(scope, { userId: "u1", mode: "auto" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		await ws.scriptModel(scope, [
 			{
 				code: `export default (env) => env.chat.scheduleTask({
@@ -1735,7 +1741,7 @@ describe("WorkspaceDO", () => {
 					.bind(own.workspaceId)
 					.run();
 			const ws = workspace(own);
-			await ws.setApprovalMode(own, { userId: "u1", mode: scenario.mode });
+			await seedWorkspaceApprovalPreference(ws, scenario.mode);
 			await ws.scriptModel(own, [
 				{
 					code: `export default async env => {
@@ -1786,7 +1792,7 @@ describe("WorkspaceDO", () => {
 		await seedEditableApp(own, appId);
 		await privateTo(own, "u1");
 		const ws = workspace(own);
-		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		await ws.scriptModel(own, [
 			{
 				code: `export default async env => {
@@ -1819,7 +1825,7 @@ describe("WorkspaceDO", () => {
 		await seedEditableApp(own, appId);
 		await privateTo(own, "u1");
 		const ws = workspace(own);
-		await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+		await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 		await ws.scriptModel(own, [
 			{
 				code: `export default async env => {
@@ -2664,7 +2670,7 @@ describe("WorkspaceDO", () => {
 			await seedWorkspaceRows([own]);
 			await privateTo(own, "u1");
 			const ws = workspace(own);
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const send = async (text: string, code: string) => {
 				await ws.scriptModel(own, [{ code }, { text: "Done." }]);
 				const turn = await ws.sendTurn(own, {
@@ -2700,7 +2706,7 @@ describe("WorkspaceDO", () => {
 			];
 			expect(await state()).toEqual(original);
 
-			await ws.setApprovalMode(own, { userId: "u1", mode });
+			await seedWorkspaceApprovalPreference(ws, mode);
 			const turn = await send(
 				"Rename both letters to LOI and archive A",
 				`export default async env => {
@@ -4467,7 +4473,7 @@ describe("WorkspaceDO", () => {
 				tool: "browser_execute", args: ${JSON.stringify(args)},
 				browserApprovalId: "11111111-2222-4333-8444-555555555555"
 			})`;
-			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 			const allowed = await ask(
 				ws,
 				own,
@@ -4484,7 +4490,7 @@ describe("WorkspaceDO", () => {
 			);
 
 			await guestStub().askForBrowserApproval(own.workspaceId);
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const held = await ask(
 				ws,
 				own,
@@ -4543,7 +4549,7 @@ describe("WorkspaceDO", () => {
 					selectors: ['h1, [role=heading][aria-level="1"]', "title"],
 				},
 			};
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const browser = await ask(
 				ws,
 				own,
@@ -4567,7 +4573,7 @@ describe("WorkspaceDO", () => {
 		test("approving a chat reminder cancellation updates the original step", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const { conversationId } = await ask(
 				ws,
 				own,
@@ -4576,7 +4582,11 @@ describe("WorkspaceDO", () => {
 				"Remind me to take a break in an hour.",
 				"tedi1",
 			);
-			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_every_time" });
+			await ws.setApprovalMode(own, {
+				conversationId,
+				userId: "u1",
+				mode: "ask_every_time",
+			});
 			await ws.scriptModel(own, [
 				{
 					code: `export default async ({chat}) => {
@@ -4632,7 +4642,7 @@ describe("WorkspaceDO", () => {
 			});
 			const call = (id: string) =>
 				`export default async ({tedi}) => tedi.call(${JSON.stringify(cancel(id))})`;
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const direct = await ask(
 				ws,
 				own,
@@ -4657,7 +4667,7 @@ describe("WorkspaceDO", () => {
 				),
 			).toHaveLength(1);
 
-			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 			for (const [id, expected] of [
 				["reminder", "applied"],
 				["missing", "failed"],
@@ -4720,7 +4730,7 @@ describe("WorkspaceDO", () => {
 			async (requiresApproval) => {
 				const { own, ws } = await setup();
 				await privateTo(own, "u1");
-				await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+				await seedWorkspaceApprovalPreference(ws, "auto");
 				if (requiresApproval)
 					await guestStub().askForBrowserApproval(own.workspaceId);
 				const { conversationId } = await ask(
@@ -4846,7 +4856,7 @@ describe("WorkspaceDO", () => {
 		test("the tedi's branch push waits for the person's approval in Auto", async () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const input = {
 				machine: "Studio",
 				tool: "push_branch" as const,
@@ -4919,7 +4929,7 @@ describe("WorkspaceDO", () => {
 			const { own, ws } = await setup();
 			await privateTo(own, "u1");
 			await seedOutputs(ws, own);
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			const studio = {
 				status: "machines" as const,
 				machines: [
@@ -6099,7 +6109,7 @@ describe("WorkspaceDO", () => {
 		})`;
 		const ask = async (workspaceScope: WorkspaceScope) => {
 			const ws = workspace(workspaceScope);
-			await ws.setApprovalMode(workspaceScope, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			await ws.scriptModel(workspaceScope, [{ code }, { text: "Done." }]);
 			const sent = await ws.sendTurn(workspaceScope, {
 				actorId: "u1",
@@ -6183,7 +6193,7 @@ describe("WorkspaceDO", () => {
 			),
 		]);
 		const ws = workspace(own);
-		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		await ws.scriptModel(own, [
 			{
 				code: `export default async (env) => ({
@@ -6980,7 +6990,7 @@ describe("WorkspaceDO", () => {
 		test("Auto applies the creator's removal but asks after a handoff", async () => {
 			const { own, ws } = await setupHandOff();
 			await privateTo(own, "u1");
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+			await seedWorkspaceApprovalPreference(ws, "auto");
 			// The handed turn replays the script and finds the file the writer made.
 			await ws.scriptModel(own, [
 				{
@@ -12929,9 +12939,7 @@ describe("approval modes and computer access", () => {
 	test('"Ask for changes" runs a read without asking and holds a change', async () => {
 		const { own, ws } = await setup("org");
 		// Auto is looser than this shared workspace allows, so it is capped.
-		expect(
-			await ws.setApprovalMode(own, { userId: "u1", mode: "auto" }),
-		).toEqual({ mode: "ask_for_changes", highest: "ask_for_changes" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		const { held } = await run(
 			ws,
 			own,
@@ -12941,6 +12949,115 @@ describe("approval modes and computer access", () => {
 		expect(held).toEqual([
 			expect.objectContaining({ title: "Saving to the workspace memory" }),
 		]);
+	});
+
+	test("chat approval modes survive reconnect and a change governs the next running step", async () => {
+		const { own, ws } = await setup("org");
+		await seedWorkspaceApprovalPreference(ws, "ask_every_time");
+		const createChat = async () => {
+			await ws.scriptModel(own, [{ text: "Ready." }]);
+			const chat = await ws.sendTurn(own, {
+				actorKind: "user",
+				actorId: "u1",
+				text: "Hello.",
+			});
+			await ws.awaitTurn(own, chat.turnId, 20_000);
+			return chat.conversationId;
+		};
+		const first = await createChat();
+		const second = await createChat();
+		const highest = "ask_for_changes";
+		const connect = async (conversationId: string, mode: ApprovalMode) => {
+			const socket = (
+				await ws.fetch(
+					new Request(
+						`https://workspace.test/subscribe?after=0&conversation=${conversationId}`,
+						{
+							headers: {
+								Upgrade: "websocket",
+								"X-Workspace-Org": own.organizationId,
+								"X-Workspace-Id": own.workspaceId,
+								"X-Workspace-Actor-Id": "u1",
+							},
+						},
+					),
+				)
+			).webSocket!;
+			onTestFinished(() => socket.close(1000, "test complete"));
+			const frames = await socketFramesUntil(socket, (f) => f.type === "hello");
+			expect(frames.at(-1)?.approvalMode).toEqual({
+				conversationId,
+				mode,
+				highest,
+			});
+			return socket;
+		};
+		const change = async (
+			socket: WebSocket,
+			conversationId: string,
+			mode: ApprovalMode,
+			effective: ApprovalMode,
+		) => {
+			const reply = socketFramesUntil(
+				socket,
+				(f) => f.type === "approval_mode",
+			);
+			socket.send(
+				JSON.stringify({ type: "set_approval_mode", conversationId, mode }),
+			);
+			expect((await reply).at(-1)).toEqual({
+				type: "approval_mode",
+				conversationId,
+				mode: effective,
+				highest,
+			});
+		};
+
+		const firstSocket = await connect(first, "ask_every_time");
+		await change(firstSocket, first, "auto", "ask_for_changes");
+		const secondSocket = await connect(second, "ask_every_time");
+		await change(secondSocket, second, "auto", "ask_for_changes");
+		secondSocket.close(1000, "reload");
+
+		await ws.scriptModel(own, [
+			{
+				code: `export default async (env) => {
+					await env.web.fetch("https://example.com/prices");
+					await new Promise((resolve) => setTimeout(resolve, 4000));
+					return ${WRITE}.catch(e => e.message);
+				}`,
+			},
+			{ text: "Done." },
+		]);
+		const turn = await ws.sendTurn(own, {
+			conversationId: first,
+			actorKind: "user",
+			actorId: "u1",
+			text: "Read the prices, then save the plan.",
+		});
+		await vi.waitFor(async () => {
+			expect(
+				await ws.readEvents(own, { conversationId: first }),
+			).toContainEqual(
+				expect.objectContaining({
+					type: "step.finished",
+					turnId: turn.turnId,
+					status: "ok",
+				}),
+			);
+		});
+		await change(firstSocket, first, "read_only", "read_only");
+		firstSocket.close(1000, "reload");
+		await ws.awaitTurn(own, turn.turnId, 20_000);
+		const events = await ws.readEvents(own, { conversationId: first });
+		expect(JSON.stringify(events)).toContain("Read only is on");
+		expect(events.some((event) => event.type === "approval.requested")).toBe(
+			false,
+		);
+
+		await evictDurableObject(ws);
+		await connect(first, "read_only");
+		await connect(second, "ask_for_changes");
 	});
 
 	test("a staged edit is not force-applied once its file moved, and a later Auto write cannot overwrite it", async () => {
@@ -12979,12 +13096,17 @@ describe("approval modes and computer access", () => {
 			throw new Error("The edit was not staged");
 		expect(requested.staged?.kind).toBe("output");
 		expect(await revision()).toBe(before);
-		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+		await ws.setApprovalMode(own, {
+			conversationId: staged.conversationId,
+			userId: "u1",
+			mode: "auto",
+		});
 		// In Auto the same chat may not write over its own staged change.
 		const blocked = await send(edit("Auto line"), staged.conversationId);
 		expect(blocked.results).toContain("has a staged change in this chat");
 		expect(await revision()).toBe(before);
 		// Another chat in Auto changes the real file at once.
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		await send(edit("Someone else's line"));
 		const moved = await revision();
 		expect(moved).not.toBe(before);
@@ -13168,12 +13290,12 @@ describe("approval modes and computer access", () => {
 				(await run(ws, own, code({ command, timeoutSeconds: 1 }))).held,
 			).toHaveLength(1);
 
-			await ws.setApprovalMode(own, { userId: "u1", mode: "read_only" });
+			await seedWorkspaceApprovalPreference(ws, "read_only");
 			await ws.scriptMachine(own, [studio]);
 			expect((await run(ws, own, code({ command }))).text).toContain(
 				"Read only is on",
 			);
-			await ws.setApprovalMode(own, { userId: "u1", mode: "ask_for_changes" });
+			await seedWorkspaceApprovalPreference(ws, "ask_for_changes");
 
 			await ws.scriptMachine(own, [studio, studio, ...response("failed")]);
 			const refused = await run(ws, own, code({ command }));
@@ -13259,7 +13381,7 @@ describe("approval modes and computer access", () => {
 
 	test('"Auto" still holds what Tedix always asks for', async () => {
 		const { own, ws } = await setup("private");
-		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		const { held } = await run(
 			ws,
 			own,
@@ -13300,7 +13422,7 @@ describe("approval modes and computer access", () => {
 
 	test("app-started and scheduled turns ask whatever mode the person picked", async () => {
 		const { own, ws } = await setup("private");
-		await ws.setApprovalMode(own, { userId: "u1", mode: "auto" });
+		await seedWorkspaceApprovalPreference(ws, "auto");
 		const code = `export default async (env) => ${WRITE}.catch(e => e.message)`;
 		expect((await run(ws, own, code)).held).toHaveLength(0);
 		expect(

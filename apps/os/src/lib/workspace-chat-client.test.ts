@@ -231,6 +231,52 @@ describe("createWorkspaceChatClient", () => {
 		});
 	});
 
+	it("keeps the selected chat's approval mode when a previous chat replies late", () => {
+		const { client, sockets } = harness();
+		const socket = sockets[0]!;
+		const hello = {
+			type: "hello" as const,
+			cursor: 0,
+			serverTime: "2026-11-07T12:00:00.000Z",
+			waiting: [],
+			conversations: [],
+		};
+		const highest = "ask_for_changes";
+		socket.open();
+		socket.receive({
+			...hello,
+			approvalMode: { conversationId: "c1", mode: "ask_every_time", highest },
+		});
+		socket.receive({ type: "caught_up", conversationId: "c1" });
+		client.setApprovalMode("c1", "read_only");
+		expect(socket.sent.at(-1)).toEqual({
+			type: "set_approval_mode",
+			conversationId: "c1",
+			mode: "read_only",
+		});
+
+		expect(client.selectConversation?.("c2")).toBe(true);
+		socket.receive({
+			...hello,
+			approvalMode: { conversationId: "c1", mode: "read_only", highest },
+		});
+		expect(client.getSnapshot().state.approvalMode).toBeNull();
+		socket.receive({
+			...hello,
+			approvalMode: { conversationId: "c2", mode: "ask_for_changes", highest },
+		});
+		socket.receive({
+			type: "approval_mode",
+			conversationId: "c1",
+			mode: "read_only",
+			highest,
+		});
+		expect(client.getSnapshot().state.approvalMode).toEqual({
+			mode: "ask_for_changes",
+			highest,
+		});
+	});
+
 	it("resubscribes from its cursor after a drop and folds nothing twice", () => {
 		const { client, sockets, hello, advance } = harness();
 		const first = sockets[0]!;

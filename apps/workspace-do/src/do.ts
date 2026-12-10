@@ -235,7 +235,6 @@ import {
 } from "./adapters";
 import {
 	type ApprovalMode,
-	APPROVAL_MODES,
 	ApprovalModeSchema,
 	capApprovalMode,
 	DEFAULT_APPROVAL_MODE,
@@ -4664,6 +4663,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			this.#store.delete(`decision-notes:${conversationId}`);
 			this.#store.delete(`compaction:${conversationId}`);
 			for (const prefix of [
+				"approval-mode",
 				"work-link",
 				"work-offer",
 				"work-report",
@@ -6072,9 +6072,13 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						this.#sendCommandRules(ws, attachment.actorId);
 						return;
 					case "set_approval_mode":
+						if (attachment.actorKind !== "user")
+							throw new Error("Choose an approval mode in the app.");
 						this.#control(ws, {
 							type: "approval_mode",
+							conversationId: frame.conversationId,
 							...(await this.setApprovalMode(scope, {
+								conversationId: frame.conversationId,
 								userId: attachment.actorId,
 								mode: frame.mode,
 							})),
@@ -7111,8 +7115,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		ws.serializeAttachment({ ...session, conversationId });
 		const viewerId = session.actorKind === "user" ? session.actorId : null;
 		// Read before the cursor below, so nothing lands in between.
-		const [approvalMode] = await Promise.all([
-			viewerId ? this.#approvalMode(scope, viewerId).catch(() => null) : null,
+		const [approvalDefaults] = await Promise.all([
+			viewerId && conversationId
+				? this.#approvalDefaults(scope, viewerId).catch(() => null)
+				: null,
 			this.refreshModelCatalog(scope.organizationId),
 		]);
 		const latest = this.#events.latestSeq();
@@ -7127,7 +7133,19 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			waiting: this.#waitingApprovals(),
 			models: this.configuredModels(),
 			...(workspaceUsage ? { usage: workspaceUsage } : {}),
-			...(approvalMode ? { approvalMode } : {}),
+			...(approvalDefaults && viewerId && conversationId
+				? {
+						approvalMode: {
+							conversationId,
+							mode: capApprovalMode(
+								this.#pickedApprovalMode(conversationId, viewerId) ??
+									approvalDefaults.mode,
+								approvalDefaults.highest,
+							),
+							highest: approvalDefaults.highest,
+						},
+					}
+				: {}),
 			...(viewerId && session.scopes === null
 				? { commandRules: new CommandRules(this.#store).list(viewerId) }
 				: {}),
@@ -8668,10 +8686,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return SANDBOX_TIMEOUT_MS;
 	}
 
-	/** Reread the workspace's chat settings at most once a minute. */
-	async #settings(scope: WorkspaceScope): Promise<WorkspaceChatSettings> {
+	/** Reuse recent chat settings unless a mode pick needs the current ceiling. */
+	async #settings(
+		scope: WorkspaceScope,
+		refresh = false,
+	): Promise<WorkspaceChatSettings> {
 		const held = this.#chatSettings;
-		if (held && Date.now() - held.readAt < SETTINGS_TTL_MS) return held;
+		if (!refresh && held && Date.now() - held.readAt < SETTINGS_TTL_MS)
+			return held;
 		const db = coreQueryDb(this.env);
 		const [workspace, organization] = await Promise.all([
 			getOsWorkspace(db, scope),
@@ -8697,6 +8719,10 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				: null,
 			readAt: Date.now(),
 		};
+		if (
+			this.#chatSettings?.highestApprovalMode !== settings.highestApprovalMode
+		)
+			this.#turnPolicies.clear();
 		this.#chatSettings = settings;
 		return settings;
 	}
@@ -8705,17 +8731,22 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return (await this.#settings(scope)).defaultTediId;
 	}
 
-	/** The approval mode a person picked here, capped by the workspace's highest. */
-	async #approvalMode(scope: WorkspaceScope, userId: string) {
+	#pickedApprovalMode(conversationId: string, userId: string) {
+		// Keep the person's old workspace-wide pick as the default for unconfigured chats.
+		return (
+			this.#store.get<ApprovalMode>(
+				`approval-mode:${conversationId}:${userId}`,
+			) ?? this.#store.get<ApprovalMode>(`approval-mode:${userId}`)
+		);
+	}
+
+	async #approvalDefaults(scope: WorkspaceScope, userId: string) {
 		const { highestApprovalMode: highest, defaultApprovalMode: orgDefault } =
 			await this.#settings(scope);
-		const picked =
-			this.#store.get<ApprovalMode>(`approval-mode:${userId}`) ??
-			defaultApprovalMode(
-				await this.#onlyOpenableBy(scope, userId).catch(() => false),
-				orgDefault,
-			);
-		return { mode: capApprovalMode(picked, highest), highest };
+		const privateChat = await this.#onlyOpenableBy(scope, userId).catch(
+			() => false,
+		);
+		return { mode: defaultApprovalMode(privateChat, orgDefault), highest };
 	}
 
 	#sendCommandRules(ws: WebSocket, userId: string) {
@@ -8725,32 +8756,33 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		});
 	}
 
-	/** Remembers a person's approval mode for this workspace's chat. */
+	/** Remembers a person's approval mode for one conversation. */
 	async setApprovalMode(
 		scope: WorkspaceScope,
-		input: { userId: string; mode: ApprovalMode },
+		input: { conversationId: string; userId: string; mode: ApprovalMode },
 	) {
 		return withWorkspaceCoreStore(this.env, this.ctx, async () => {
 			this.bindScope(scope);
+			const { conversationId, userId } = input;
+			if (typeof conversationId !== "string" || !conversationId)
+				throw new Error("Choose a conversation first.");
 			const mode = ApprovalModeSchema.parse(input.mode);
-			// A pick above the limit this object remembers follows a change of the
-			// workspace's limit made a moment ago: read it again instead of capping
-			// the pick for up to a minute.
-			const held = this.#chatSettings;
-			if (
-				held &&
-				APPROVAL_MODES.indexOf(mode) >
-					APPROVAL_MODES.indexOf(held.highestApprovalMode)
-			)
-				this.#chatSettings = null;
-			this.#store.put(`approval-mode:${input.userId}`, mode);
-			return this.#approvalMode(scope, input.userId);
+			const { highestApprovalMode: highest } = await this.#settings(
+				scope,
+				true,
+			);
+			this.#conversationRow(conversationId);
+			this.#store.put(`approval-mode:${conversationId}:${userId}`, mode);
+			const running = this.#runningTurnIn(conversationId);
+			if (running?.actor_id === userId)
+				this.#turnPolicies.delete(running.turn_id);
+			return { mode: capApprovalMode(mode, highest), highest };
 		});
 	}
 
 	/**
-	 * What one turn may do, read once per turn. Only a signed-in person's own
-	 * message uses their mode and their computer; a turn an app, a tedi, a
+	 * What one turn may do, refreshed when its approval mode changes. Only a
+	 * signed-in person's own message uses their mode and their computer; a turn an app, a tedi, a
 	 * schedule or anyone else started asks every time and reaches no computer.
 	 */
 	async #turnPolicy(scope: WorkspaceScope, turnId: string) {
@@ -8761,17 +8793,18 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const personSent =
 			turn?.actor_kind === "user" &&
 			!(started?.type === "turn.started" && started.fromAppId);
-		// Unreadable settings leave the chat asking as it always has.
-		const settings = await this.#settings(scope).catch(() => null);
-		const picked =
-			personSent && turn
-				? this.#store.get<ApprovalMode>(`approval-mode:${turn.actor_id}`)
-				: undefined;
 		// Unreadable, the workspace counts as open to others.
 		const shared =
 			!personSent ||
 			!turn ||
 			!(await this.#onlyOpenableBy(scope, turn.actor_id).catch(() => false));
+		// Read the pick after the async checks so a concurrent change can't
+		// put an old pick back into the turn cache.
+		const settings = await this.#settings(scope).catch(() => null);
+		const picked =
+			personSent && turn
+				? this.#pickedApprovalMode(turn.conversation_id, turn.actor_id)
+				: undefined;
 		const policy: TurnPolicy = {
 			personSent,
 			machineAccess: settings?.machineAccess ?? false,
@@ -10337,7 +10370,7 @@ export interface WorkspaceRpc
 	): Promise<ApprovalResult>;
 	setApprovalMode(
 		scope: WorkspaceScope,
-		input: { userId: string; mode: ApprovalMode },
+		input: { conversationId: string; userId: string; mode: ApprovalMode },
 	): Promise<{ mode: ApprovalMode; highest: ApprovalMode }>;
 	decideApprovals(
 		scope: WorkspaceScope,

@@ -130,8 +130,8 @@ export type WorkspaceChatClient = {
 		decision: ApprovalDecision,
 		options?: { likeThis?: boolean; alwaysAllow?: boolean },
 	): void;
-	/** Remember this person's approval mode for the workspace's chat. */
-	setApprovalMode(mode: ApprovalMode): void;
+	/** Remember this person's approval mode for one conversation. */
+	setApprovalMode(conversationId: string, mode: ApprovalMode): void;
 	readStaged?(approvalId: string): Promise<StagedOutputPreview | null>;
 	removeCommandRule?(ruleId: string): void;
 	/**
@@ -574,7 +574,13 @@ export function createWorkspaceChatClient(
 						message.waiting,
 					),
 					models: message.models ?? [],
-					approvalMode: message.approvalMode ?? null,
+					approvalMode:
+						message.approvalMode?.conversationId === conversationId
+							? {
+									mode: message.approvalMode.mode,
+									highest: message.approvalMode.highest,
+								}
+							: state.approvalMode,
 					commandRules: message.commandRules ?? [],
 					viewerId: message.viewerId ?? null,
 				};
@@ -589,6 +595,7 @@ export function createWorkspaceChatClient(
 				publish();
 				return;
 			case "approval_mode":
+				if (message.conversationId !== conversationId) return;
 				state = {
 					...state,
 					approvalMode: { mode: message.mode, highest: message.highest },
@@ -825,8 +832,8 @@ export function createWorkspaceChatClient(
 		removeCommandRule(ruleId) {
 			send({ type: "remove_command_rule", ruleId });
 		},
-		setApprovalMode(mode) {
-			send({ type: "set_approval_mode", mode });
+		setApprovalMode(conversationId, mode) {
+			send({ type: "set_approval_mode", conversationId, mode });
 		},
 		decideApprovals(approvalIds, decision) {
 			if (approvalIds.length === 0) return;

@@ -181,12 +181,12 @@ export type WorkspaceChatClientMessage =
 			before: number;
 			limit: number;
 	  }
-	| { type: "set_approval_mode"; mode: ApprovalMode }
+	| { type: "set_approval_mode"; conversationId: string; mode: ApprovalMode }
 	| { type: "read_staged"; approvalId: string; requestId?: string }
 	| { type: "remove_command_rule"; ruleId: string }
 	| { type: "ping" };
 
-/** The person's approval mode in this workspace and the loosest they may pick. */
+/** The person's approval mode in this chat and the loosest the workspace allows. */
 export type ApprovalModeState = { mode: ApprovalMode; highest: ApprovalMode };
 
 type WorkspaceChatAuthorIdentity = {
@@ -590,8 +590,8 @@ export type WorkspaceChatControlMessage =
 			models?: Array<{ id: string; label: string }>;
 			/** The whole workspace, archived conversations included, up to `cursor`. */
 			usage?: UsageTotals;
-			/** The person's approval mode here. */
-			approvalMode?: ApprovalModeState;
+			/** The person's approval mode in the subscribed conversation. */
+			approvalMode?: ApprovalModeState & { conversationId: string };
 			commandRules?: WorkspaceCommandRule[];
 			/**
 			 * The id this connection's turns are written under; a turn whose
@@ -602,6 +602,7 @@ export type WorkspaceChatControlMessage =
 	| ({
 			/** The answer to `set_approval_mode`. */
 			type: "approval_mode";
+			conversationId: string;
 	  } & ApprovalModeState)
 	| { type: "command_rules"; rules: WorkspaceCommandRule[] }
 	| {

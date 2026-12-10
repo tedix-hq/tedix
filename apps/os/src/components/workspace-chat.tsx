@@ -3264,15 +3264,16 @@ function Composer({
 	const [pickedTediId, setPickedTediId] = useState<string | null>(null);
 	const composerQueryClient = useQueryClient();
 	const [raisingMode, setRaisingMode] = useState(false);
+	const conversationId = state.conversationId;
 	// Picking a mode above the workspace's limit raises the limit first; the
 	// server refuses it for someone who may not change the workspace.
 	const raiseApprovalMode = (mode: ApprovalMode) => {
-		if (!client) return;
+		if (!client || !conversationId) return;
 		setRaisingMode(true);
 		void osApi.osWorkspaces.workspaces
 			.setAgentAccess({ workspaceId, highestApprovalMode: mode })
 			.then(() => {
-				client.setApprovalMode(mode);
+				client.setApprovalMode(conversationId, mode);
 				void composerQueryClient.invalidateQueries({
 					queryKey: osQueryKeys.workspaces(),
 				});
@@ -4028,14 +4029,18 @@ function Composer({
 											</Select>
 										</>
 									) : null}
-									{state.approvalMode && disabledReason === null ? (
+									{conversationId &&
+									state.approvalMode &&
+									disabledReason === null ? (
 										<>
 											<span className="text-xs text-kumo-subtle">
 												Approval mode
 											</span>
 											<ApprovalModePicker
 												state={state.approvalMode}
-												onChange={(mode) => client?.setApprovalMode(mode)}
+												onChange={(mode) =>
+													client?.setApprovalMode(conversationId, mode)
+												}
 												onRaise={raiseApprovalMode}
 												disabled={client === null || raisingMode}
 											/>

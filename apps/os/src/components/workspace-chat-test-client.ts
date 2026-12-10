@@ -36,8 +36,8 @@ export function fakeWorkspaceChatClient(conversationId: string | null) {
 					: ["decideApproval", approvalId, decision],
 			);
 		},
-		setApprovalMode(mode) {
-			calls.push(["setApprovalMode", mode]);
+		setApprovalMode(conversationId, mode) {
+			calls.push(["setApprovalMode", conversationId, mode]);
 		},
 		decideApprovals(approvalIds, decision) {
 			calls.push(["decideApprovals", approvalIds, decision]);
