@@ -16,6 +16,8 @@ const controlPlaneApi = vi.hoisted(() => ({
 	listRuntimeProfileRevisions: vi.fn(),
 	diffRuntimeProfileRevisions: vi.fn(),
 	rollbackRuntimeProfileRevision: vi.fn(),
+	createRuntimeProfile: vi.fn(),
+	publishRuntimeProfileRevision: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({
@@ -57,6 +59,45 @@ const buttonNamed = (root: ParentNode, name: string) =>
 	Array.from(root.querySelectorAll("button")).find(
 		(button) => button.textContent === name,
 	);
+function fieldLabelled(text: string): HTMLInputElement | HTMLTextAreaElement {
+	const label = Array.from(document.body.querySelectorAll("label")).find(
+		(candidate) => candidate.textContent === text,
+	);
+	const el = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
+	if (!el) throw new Error(`${text} field not rendered`);
+	return el as HTMLInputElement | HTMLTextAreaElement;
+}
+async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+	const proto =
+		el instanceof HTMLTextAreaElement
+			? HTMLTextAreaElement.prototype
+			: HTMLInputElement.prototype;
+	const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+	await act(async () => {
+		setter?.call(el, value);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+}
+function render() {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.createElement("div");
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	act(() =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<AdminRuntimeProfilesPage />
+			</QueryClientProvider>,
+		),
+	);
+	cleanups.push(() => {
+		act(() => root.unmount());
+		container.remove();
+	});
+	return container;
+}
 async function flush() {
 	await act(async () => {
 		for (let tick = 0; tick < 5; tick += 1) {
@@ -149,5 +190,58 @@ describe("AdminRuntimeProfilesPage", () => {
 			},
 		);
 		expect(container.textContent).toContain("Restored as version 3.");
+	});
+
+	it("creates a profile and publishes an edited version that appears in its open version list", async () => {
+		const v3 = REVISION(3);
+		controlPlaneApi.createRuntimeProfile.mockResolvedValue(v1);
+		controlPlaneApi.publishRuntimeProfileRevision.mockImplementation(
+			async () => {
+				controlPlaneApi.listRuntimeProfiles.mockResolvedValue({ data: [v3] });
+				controlPlaneApi.listRuntimeProfileRevisions.mockResolvedValue({
+					data: [v3, v2, v1],
+				});
+				return v3;
+			},
+		);
+		const container = render();
+		await flush();
+
+		await act(async () =>
+			buttonNamed(container, "New runtime profile")?.click(),
+		);
+		await type(fieldLabelled("Name"), "Fast runtime");
+		await type(fieldLabelled("Slug"), "fast");
+		await type(fieldLabelled("Config (JSON)"), '{ "model": "small" }');
+		await act(async () => buttonNamed(document.body, "Create")?.click());
+		await flush();
+		expect(controlPlaneApi.createRuntimeProfile).toHaveBeenCalledWith({
+			name: "Fast runtime",
+			slug: "fast",
+			description: undefined,
+			config: { model: "small" },
+		});
+
+		await act(async () => buttonNamed(container, "Versions")?.click());
+		await flush();
+		await act(async () => buttonNamed(container, "Publish version")?.click());
+		await type(fieldLabelled("Config (JSON)"), '{ "model": "large" }');
+		await type(fieldLabelled("What changed (optional)"), "Bigger model");
+		await act(async () => buttonNamed(document.body, "Publish")?.click());
+		await flush();
+		expect(controlPlaneApi.publishRuntimeProfileRevision).toHaveBeenCalledWith({
+			id: v2.id,
+			expectedVersion: 2,
+			changeSummary: "Bigger model",
+			name: "Default runtime",
+			description: null,
+			config: { model: "large" },
+			status: undefined,
+			acknowledgeDependents: undefined,
+		});
+		expect(
+			container.querySelector('[aria-label="Default runtime versions"]')
+				?.textContent,
+		).toContain("Version 3");
 	});
 });

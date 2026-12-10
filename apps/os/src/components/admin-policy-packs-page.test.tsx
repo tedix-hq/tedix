@@ -16,6 +16,8 @@ const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
 	activatePolicyPackRevision: vi.fn(),
 	deletePolicyPack: vi.fn(),
+	createPolicyPack: vi.fn(),
+	publishPolicyPackRevision: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({
@@ -61,6 +63,45 @@ const buttonNamed = (root: ParentNode, name: string) =>
 	Array.from(root.querySelectorAll("button")).find(
 		(button) => button.textContent === name,
 	);
+function fieldLabelled(text: string): HTMLInputElement | HTMLTextAreaElement {
+	const label = Array.from(document.body.querySelectorAll("label")).find(
+		(candidate) => candidate.textContent === text,
+	);
+	const el = label?.htmlFor ? document.getElementById(label.htmlFor) : null;
+	if (!el) throw new Error(`${text} field not rendered`);
+	return el as HTMLInputElement | HTMLTextAreaElement;
+}
+async function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+	const proto =
+		el instanceof HTMLTextAreaElement
+			? HTMLTextAreaElement.prototype
+			: HTMLInputElement.prototype;
+	const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+	await act(async () => {
+		setter?.call(el, value);
+		el.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+}
+function render() {
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.createElement("div");
+	document.body.appendChild(container);
+	const root = createRoot(container);
+	act(() =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<AdminPolicyPacksPage />
+			</QueryClientProvider>,
+		),
+	);
+	cleanups.push(() => {
+		act(() => root.unmount());
+		container.remove();
+	});
+	return container;
+}
 async function flush() {
 	await act(async () => {
 		for (let tick = 0; tick < 5; tick += 1) {
@@ -205,6 +246,79 @@ describe("AdminPolicyPacksPage", () => {
 		await flush();
 		expect(controlPlaneApi.deletePolicyPack).toHaveBeenLastCalledWith({
 			id: v2.id,
+			acknowledgeDependents: ["tedi:cto"],
+		});
+	});
+
+	it("creates a pack, shows the server's refusal, and publishes an archiving version only after the admin confirms its dependents", async () => {
+		controlPlaneApi.createPolicyPack
+			.mockRejectedValueOnce(
+				Object.assign(new Error("Model route policy is invalid"), {
+					data: {
+						errors: [{ code: "bad_route", message: "Unknown model" }],
+					},
+				}),
+			)
+			.mockResolvedValueOnce({ ...v1, id: "new-pack" });
+		controlPlaneApi.publishPolicyPackRevision
+			.mockRejectedValueOnce(
+				Object.assign(new Error("in use"), {
+					data: {
+						code: "ROW_IN_USE",
+						dependents: [{ key: "tedi:cto", label: "CTO Tedi uses it" }],
+					},
+				}),
+			)
+			.mockResolvedValueOnce(REVISION(3));
+		const container = render();
+		await flush();
+
+		await act(async () => buttonNamed(container, "New policy pack")?.click());
+		await type(fieldLabelled("Name"), "Review rules");
+		await type(fieldLabelled("Definition (JSON)"), "[]");
+		expect(document.body.textContent).toContain("Must be a JSON object");
+		expect(buttonNamed(document.body, "Create")?.disabled).toBe(true);
+		await type(fieldLabelled("Definition (JSON)"), '{ "rules": [] }');
+		await act(async () => buttonNamed(document.body, "Create")?.click());
+		await flush();
+		expect(controlPlaneApi.createPolicyPack).toHaveBeenLastCalledWith({
+			name: "Review rules",
+			slug: "review-rules",
+			description: undefined,
+			definition: { rules: [] },
+		});
+		expect(document.body.textContent).toContain(
+			"Model route policy is invalid",
+		);
+		expect(document.body.textContent).toContain("bad_route: Unknown model");
+		await act(async () => buttonNamed(document.body, "Create")?.click());
+		await flush();
+		expect(controlPlaneApi.createPolicyPack).toHaveBeenCalledTimes(2);
+		expect(document.body.textContent).not.toContain(
+			"The policy pack was not created",
+		);
+
+		await act(async () => buttonNamed(container, "Publish version")?.click());
+		expect(document.body.textContent).toContain("Publish version 3");
+		await type(fieldLabelled("Definition (JSON)"), '{ "rules": ["a"] }');
+		await act(async () =>
+			document.body.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(),
+		);
+		await act(async () => buttonNamed(document.body, "Publish")?.click());
+		await flush();
+		expect(document.body.textContent).toContain("CTO Tedi uses it");
+		await act(async () =>
+			buttonNamed(document.body, "Publish anyway")?.click(),
+		);
+		await flush();
+		expect(controlPlaneApi.publishPolicyPackRevision).toHaveBeenLastCalledWith({
+			id: v2.id,
+			expectedVersion: 2,
+			changeSummary: undefined,
+			name: "Default policy",
+			description: null,
+			definition: { rules: ["a"] },
+			status: "archived",
 			acknowledgeDependents: ["tedi:cto"],
 		});
 	});

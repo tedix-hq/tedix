@@ -2,8 +2,8 @@
  * Admin › Runtime profiles
  *
  * Lists the organization's runtime profiles and their saved revisions, shows
- * what changed between two revisions, and lets an owner or admin restore an
- * older revision. A restore publishes the older config as a new revision and
+ * what changed between two revisions, and lets an owner or admin create a
+ * profile, publish an edited revision, or restore an older revision. A restore publishes the older config as a new revision and
  * moves one tedi to it; the API refuses stale or foreign pins. It reuses the
  * policy history diff list and revision-picking helper.
  */
@@ -13,12 +13,14 @@ import type { RuntimeProfile } from "@tedix/api-contract/schemas/control-plane";
 import { useState } from "react";
 import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DefinitionRevisionDialog } from "@/components/definition-revision-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	Page,
+	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
@@ -270,6 +272,8 @@ export function RuntimeProfileRevisions({
 export function AdminRuntimeProfilesPage() {
 	const profiles = useQuery(runtimeProfilesQueryOptions());
 	const [openId, setOpenId] = useState<string | null>(null);
+	const [creating, setCreating] = useState(false);
+	const [publishing, setPublishing] = useState<RuntimeProfile | null>(null);
 	const list = profiles.data?.data ?? [];
 
 	return (
@@ -278,11 +282,63 @@ export function AdminRuntimeProfilesPage() {
 				<PageHeading>
 					<PageTitle>Runtime profiles</PageTitle>
 					<PageDescription>
-						The saved settings that decide how a tedi runs. Compare two
-						versions, or restore an older one.
+						The saved settings that decide how a tedi runs. Create a profile,
+						publish a new version, compare two versions, or restore an older
+						one.
 					</PageDescription>
 				</PageHeading>
+				<PageActions>
+					<Button size="sm" onClick={() => setCreating(true)}>
+						New runtime profile
+					</Button>
+				</PageActions>
 			</PageHeader>
+			<DefinitionRevisionDialog
+				open={creating}
+				noun="runtime profile"
+				bodyLabel="Config"
+				onClose={() => setCreating(false)}
+				submit={(draft) =>
+					osApi.controlPlane.createRuntimeProfile({
+						name: draft.name,
+						slug: draft.slug,
+						description: draft.description || undefined,
+						config: draft.body,
+					})
+				}
+			/>
+			{publishing && (
+				<DefinitionRevisionDialog
+					open
+					noun="runtime profile"
+					bodyLabel="Config"
+					current={{
+						name: publishing.name,
+						description: publishing.description,
+						version: publishing.version,
+						body: publishing.config,
+					}}
+					onClose={() => setPublishing(null)}
+					submit={(draft) =>
+						osApi.controlPlane
+							.publishRuntimeProfileRevision({
+								id: publishing.id,
+								expectedVersion: publishing.version,
+								changeSummary: draft.changeSummary || undefined,
+								name: draft.name,
+								description: draft.description || null,
+								config: draft.body,
+								status: draft.archive ? "archived" : undefined,
+								acknowledgeDependents: draft.acknowledgeDependents,
+							})
+							.then((revision) => {
+								// The new version has a new id; keep its versions open.
+								if (openId === publishing.id) setOpenId(revision.id);
+								return revision;
+							})
+					}
+				/>
+			)}
 			<PageSection>
 				{profiles.isPending ? (
 					<div role="status" aria-label="Loading runtime profiles">
@@ -340,6 +396,16 @@ export function AdminRuntimeProfilesPage() {
 									>
 										{openId === profile.id ? "Hide versions" : "Versions"}
 									</Button>
+									{profile.scope !== "system" &&
+										profile.status === "active" && (
+											<Button
+												size="sm"
+												variant="outline"
+												onClick={() => setPublishing(profile)}
+											>
+												Publish version
+											</Button>
+										)}
 									{profile.scope !== "system" &&
 										profile.status === "active" && (
 											<ArchiveDefinitionButton

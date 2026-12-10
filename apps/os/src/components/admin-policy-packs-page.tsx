@@ -2,7 +2,8 @@
  * Admin › Policy packs
  *
  * Lists the policy packs the organization can use and each pack's saved
- * versions. An admin can activate a version for one tedi: that tedi then
+ * versions. An admin can create a pack, publish an edited version of one,
+ * and activate a version for one tedi: that tedi then
  * follows the version's rules. The API checks that the viewer may do this,
  * that the version is published and active, and that the tedi's current pin
  * has not changed since this page loaded.
@@ -13,11 +14,13 @@ import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
 import { useState } from "react";
 import { ArchiveDefinitionButton } from "@/components/archive-definition-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DefinitionRevisionDialog } from "@/components/definition-revision-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
 	Page,
+	PageActions,
 	PageDescription,
 	PageHeader,
 	PageHeading,
@@ -254,6 +257,8 @@ export function PolicyPackRevisions({ pack }: { pack: PolicyPack }) {
 export function AdminPolicyPacksPage() {
 	const packs = useQuery(policyPacksQueryOptions());
 	const [openId, setOpenId] = useState<string | null>(null);
+	const [creating, setCreating] = useState(false);
+	const [publishing, setPublishing] = useState<PolicyPack | null>(null);
 	const list = packs.data?.data ?? [];
 
 	return (
@@ -262,11 +267,62 @@ export function AdminPolicyPacksPage() {
 				<PageHeading>
 					<PageTitle>Policy packs</PageTitle>
 					<PageDescription>
-						The saved rules that decide what a tedi may do. See each pack's
-						versions, and activate one for a tedi.
+						The saved rules that decide what a tedi may do. Create a pack,
+						publish a new version, and activate a version for a tedi.
 					</PageDescription>
 				</PageHeading>
+				<PageActions>
+					<Button size="sm" onClick={() => setCreating(true)}>
+						New policy pack
+					</Button>
+				</PageActions>
 			</PageHeader>
+			<DefinitionRevisionDialog
+				open={creating}
+				noun="policy pack"
+				bodyLabel="Definition"
+				onClose={() => setCreating(false)}
+				submit={(draft) =>
+					osApi.controlPlane.createPolicyPack({
+						name: draft.name,
+						slug: draft.slug,
+						description: draft.description || undefined,
+						definition: draft.body,
+					})
+				}
+			/>
+			{publishing && (
+				<DefinitionRevisionDialog
+					open
+					noun="policy pack"
+					bodyLabel="Definition"
+					current={{
+						name: publishing.name,
+						description: publishing.description,
+						version: publishing.version,
+						body: publishing.definition,
+					}}
+					onClose={() => setPublishing(null)}
+					submit={(draft) =>
+						osApi.controlPlane
+							.publishPolicyPackRevision({
+								id: publishing.id,
+								expectedVersion: publishing.version,
+								changeSummary: draft.changeSummary || undefined,
+								name: draft.name,
+								description: draft.description || null,
+								definition: draft.body,
+								status: draft.archive ? "archived" : undefined,
+								acknowledgeDependents: draft.acknowledgeDependents,
+							})
+							.then((revision) => {
+								// The new version has a new id; keep its versions open.
+								if (openId === publishing.id) setOpenId(revision.id);
+								return revision;
+							})
+					}
+				/>
+			)}
 			<PageSection>
 				{packs.isPending ? (
 					<div role="status" aria-label="Loading policy packs">
@@ -327,6 +383,15 @@ export function AdminPolicyPacksPage() {
 									>
 										{openId === pack.id ? "Hide versions" : "Versions"}
 									</Button>
+									{pack.scope !== "system" && pack.status === "active" && (
+										<Button
+											size="sm"
+											variant="outline"
+											onClick={() => setPublishing(pack)}
+										>
+											Publish version
+										</Button>
+									)}
 									{pack.scope !== "system" && pack.status === "active" && (
 										<ArchiveDefinitionButton
 											noun="policy pack"
