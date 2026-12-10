@@ -21,6 +21,7 @@ import {
 	BrowserWindow,
 	clipboard,
 	dialog,
+	globalShortcut,
 	ipcMain,
 	type IpcMainInvokeEvent,
 	Menu,
@@ -56,6 +57,7 @@ import {
 	updateCli,
 } from "./cli";
 import { log } from "./log";
+import { readHotkeyPrefs, registerHotkey } from "./hotkey";
 import {
 	onRunnersChange,
 	pauseRunners,
@@ -2252,8 +2254,23 @@ function trayMenu(): Menu {
 	]);
 }
 
+/** The system-wide shortcut for New Chat; its choice is saved in `hotkey.json` beside `window.json`. */
+function registerNewChatHotkey(): void {
+	let raw: string | undefined;
+	try {
+		raw = readFileSync(join(app.getPath("userData"), "hotkey.json"), "utf8");
+	} catch {}
+	const used = registerHotkey(
+		readHotkeyPrefs(raw),
+		(accelerator, handler) => globalShortcut.register(accelerator, handler),
+		() => openInputBar(),
+	);
+	log(used ? `hotkey: ${used}` : "hotkey: not registered");
+}
+
 function createTray(): void {
 	tray = new Tray(trayImage());
+	registerNewChatHotkey();
 	updateTrayStatus();
 	bindTrayMenu(tray, openInputBar, trayMenu);
 	openInputBar(true);
@@ -3098,6 +3115,7 @@ else if (process.argv.includes("--local-model")) {
 			if (quitting) log("quit: windows closed");
 		});
 		app.on("will-quit", () => {
+			globalShortcut.unregisterAll();
 			if (quitting) log("quit: about to exit");
 		});
 		app.on("quit", () => log("quit: exited"));
