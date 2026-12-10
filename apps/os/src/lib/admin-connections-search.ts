@@ -27,6 +27,7 @@ export type ConnectionStatusFilter = (typeof CONNECTION_STATUS_FILTERS)[number];
 
 export const adminConnectionsSearchSchema = z.object({
 	q: z.catch(z.string(), ""),
+	view: z.catch(z.optional(z.enum(["accounts", "access"])), undefined),
 	status: z.catch(z.enum(CONNECTION_STATUS_FILTERS), "all"),
 	connect: z.catch(z.optional(z.string()), undefined),
 	capability: z.catch(z.optional(z.string()), undefined),
@@ -46,6 +47,7 @@ export type AdminConnectionsSearch = z.infer<
 export function validateAdminConnectionsSearch(
 	search: {
 		q?: string;
+		view?: "accounts" | "access";
 		status?: ConnectionStatusFilter;
 		connect?: string;
 		capability?: string;
@@ -64,6 +66,7 @@ export function updateConnectionsSearch(
 	return {
 		...next,
 		q: next.q || undefined,
+		view: next.view === "accounts" ? undefined : next.view,
 		status: next.status === "all" ? undefined : next.status,
 	};
 }

@@ -66,6 +66,7 @@ import {
 	type ServiceHealth,
 } from "@/components/account-list";
 import { ConnectionResourceLimitsEditor } from "@/components/connection-resource-limits";
+import { ConnectionAccountAccess } from "@/components/connection-account-access";
 import { ConnectionConsumerGrantsEditor } from "@/components/connection-consumer-grants";
 import {
 	DisconnectConnectionDialog,
@@ -645,6 +646,26 @@ export function AdminConnectionsPage({
 					</AlertDescription>
 				</Alert>
 			)}
+			{scope === "organization" && canManageConnections ? (
+				<KumoTabs
+					className="min-w-0"
+					value={search.view ?? "accounts"}
+					onValueChange={(value) =>
+						onSearchChange({ view: value as AdminConnectionsSearch["view"] })
+					}
+					aria-label="Connections view"
+					size="sm"
+					tabs={[
+						{ value: "accounts", label: "Accounts", className: "text-xs" },
+						{ value: "access", label: "Account access", className: "text-xs" },
+					]}
+				/>
+			) : null}
+			{search.view === "access" &&
+			scope === "organization" &&
+			canManageConnections ? (
+				<ConnectionAccountAccess />
+			) : (
 			<ListState
 				query={providersQuery}
 				label="accounts"
@@ -832,6 +853,7 @@ export function AdminConnectionsPage({
 					/>
 				</ListLayout>
 			</ListState>
+			)}
 
 			<Dialog
 				open={pendingConnect !== null}
