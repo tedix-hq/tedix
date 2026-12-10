@@ -23,6 +23,7 @@
 		"dispatcherHealth/listRunnerPolicyRevisions",
 		"dispatcherHealth/setRunnerPolicy",
 		"machines/claimToolCalls",
+		"machines/list",
 		"machines/listToolCalls",
 		"machines/readToolCall",
 		"members/getMember",
