@@ -94,7 +94,11 @@ import {
 } from "./plugin-account";
 import { lastLine, run } from "./shell";
 import { loadStatus, type Status, summary } from "./status";
-import { TaskNotifier, taskNoticeText } from "./task-notifications";
+import {
+	taskNoticeLink,
+	TaskNotifier,
+	taskNoticeText,
+} from "./task-notifications";
 import { bindTrayMenu, trayStatus } from "./tray-menu";
 import {
 	isDesktopOauthHandoff,
@@ -339,9 +343,15 @@ function noticeTaskEnds(current: Status): void {
 		log(`task notice: ${notice.itemId} ${notice.end}`);
 		const notification = new Notification(taskNoticeText(notice));
 		taskNotices.add(notification);
-		notification.on("click", () => {
+		notification.on("click", async () => {
 			taskNotices.delete(notification);
-			void openOsPage(`/work/items/${notice.itemId}`);
+			const link = await taskNoticeLink(notice, desktopProtocol);
+			if (link) openAppLink(link);
+			else
+				void tell(
+					"Could not open the task",
+					"Tedix could not find the task’s organization. Check your sign-in in Settings and open the task from Work.",
+				);
 		});
 		notification.on("close", () => taskNotices.delete(notification));
 		notification.show();

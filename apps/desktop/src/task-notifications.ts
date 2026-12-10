@@ -1,14 +1,18 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { configDir } from "./shell";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { storedLoginEnv } from "./cli-profiles";
+import { configDir, findTedix, run } from "./shell";
 import type { RunningTask } from "./status";
 
 /** How a task that ran on this Mac ended, as a notification says it. */
 export type TaskEnd = "finished" | "landed" | "needs-you" | "failed";
 
-export interface TaskNotice {
-	itemId: string;
-	title?: string;
+export interface TaskNotice extends Pick<
+	RunningTask,
+	"itemId" | "title" | "organization" | "workspace"
+> {
 	end: TaskEnd;
 }
 
@@ -62,6 +66,44 @@ export function taskNoticeText(notice: TaskNotice): {
 	};
 }
 
+async function readTaskOrganizations(workspace: string) {
+	const tedix = findTedix();
+	if (!tedix) return [];
+	const result = await run(
+		tedix,
+		["--workspace", workspace, "orgs", "--json"],
+		{ cwd: homedir(), env: storedLoginEnv, timeoutMs: 20_000 },
+	);
+	if (!result.ok) return [];
+	try {
+		const rows: unknown = JSON.parse(result.output);
+		return Array.isArray(rows) ? rows.filter(isRecord) : [];
+	} catch {
+		return [];
+	}
+}
+
+/** A runner's tenant ID can differ from the slug in its Tedix OS address. */
+export async function taskNoticeLink(
+	notice: TaskNotice,
+	protocol: string,
+	readOrganizations = readTaskOrganizations,
+): Promise<string | undefined> {
+	const { itemId, organization, workspace } = notice;
+	if (!organization || !workspace) return;
+	const rows = await readOrganizations(workspace);
+	const match =
+		rows.find(
+			(row) => row.org === organization || row.descopeTenantId === organization,
+		) ?? rows.find((row) => row.slug === organization);
+	const slug = match?.slug;
+	if (typeof slug !== "string" || !slug) return;
+	const link = new URL(`${protocol}://work`);
+	link.searchParams.set("item", itemId);
+	link.searchParams.set("org", slug);
+	return link.href;
+}
+
 /** One run's receipt: the same item can run again under another receipt. */
 function runKey(task: RunningTask): string {
 	return `${task.runnerKey ?? ""}/${task.receipt ?? task.itemId}`;
@@ -100,7 +142,8 @@ export class TaskNotifier {
 			this.ending.delete(key);
 			if (end === "wait" || end === "skip" || this.told.has(key)) continue;
 			this.remember(key);
-			notices.push({ itemId: task.itemId, title: task.title, end });
+			const { itemId, title, organization, workspace } = task;
+			notices.push({ itemId, title, organization, workspace, end });
 		}
 		return notices;
 	}

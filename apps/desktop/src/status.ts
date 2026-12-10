@@ -56,6 +56,8 @@ export interface RunningTask {
 	itemId: string;
 	title?: string;
 	executor?: string;
+	organization?: string;
+	workspace?: string;
 	/** The runner key (`RunnerRow.key`) that owns this task receipt. */
 	runnerKey?: string;
 	/** The receipt's file name in that runner's folder. */
@@ -494,6 +496,8 @@ export async function loadStatus(): Promise<Status> {
 			status.activeTasks.push({
 				...task,
 				executor: task.executor ?? row.executor,
+				organization: row.organization,
+				workspace: row.workspace,
 				runnerKey: row.key,
 			});
 		status.activeRuns = status.activeTasks.length;

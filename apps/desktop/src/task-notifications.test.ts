@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { workLinkPage } from "./navigation";
 import type { RunningTask } from "./status";
-import { type TaskReceipt, TaskNotifier } from "./task-notifications";
+import {
+	taskNoticeLink,
+	type TaskReceipt,
+	TaskNotifier,
+} from "./task-notifications";
 
 const task = (n: number, title = `Task ${n}`): RunningTask => ({
 	itemId: `${n}`.repeat(8),
@@ -27,13 +32,45 @@ test("a run seen running notifies once when its receipt records the end", () => 
 	assert.deepEqual(tasks.observe([], 1), []);
 	receipts.set("1-1.json", { phase: "settled", outcome: "succeeded" });
 	assert.deepEqual(tasks.observe([], 2), [
-		{ itemId: one.itemId, title: "Task 1", end: "finished" },
+		{
+			itemId: one.itemId,
+			title: "Task 1",
+			organization: undefined,
+			workspace: undefined,
+			end: "finished",
+		},
 	]);
 	assert.deepEqual(tasks.observe([], 3), []);
 
 	// A status read that briefly shows the finished run again stays quiet.
 	assert.deepEqual(tasks.observe([one], 4), []);
 	assert.deepEqual(tasks.observe([], 5), []);
+});
+
+test("a notice opens the runner’s Work Item while another organization is open", async () => {
+	const { receipts, tasks } = notifier();
+	const itemId = "31ace919-ea92-486c-92a7-72f703fe4c9c";
+	const organization = "org_efd156ae-005b-466f-aa63-90ba70174249";
+	tasks.observe([{ ...task(1), itemId, organization, workspace: "connect" }]);
+	receipts.set("1-1.json", { phase: "settled", outcome: "succeeded" });
+	const [notice] = tasks.observe([]);
+	assert.ok(notice);
+	const link = await taskNoticeLink(notice, "tedix", async (workspace) => {
+		assert.equal(workspace, "connect");
+		return [
+			{ org: "org-other", slug: "other" },
+			{ org: "org-acme", descopeTenantId: organization, slug: "acme" },
+		];
+	});
+	assert.ok(link);
+	assert.equal(
+		workLinkPage(link, "tedix", "https://other.os.tedix.dev"),
+		`https://acme.os.tedix.dev/work/items/${itemId}`,
+	);
+	assert.equal(
+		await taskNoticeLink(notice, "tedix", async () => [{ slug: "other" }]),
+		undefined,
+	);
 });
 
 test("runs that ended before the app saw them, cancelled runs and missing receipts stay quiet", () => {
