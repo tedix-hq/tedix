@@ -38,14 +38,28 @@ const FocusContext = createContext<{
 const noFocus = () => null;
 const noSubscription = () => () => {};
 
+/**
+ * A new `scope` (the workspace) starts with no focus. The store is replaced
+ * in place rather than by a `key`, which would remount the whole page.
+ */
 export function WorkspaceChatFocusProvider({
 	activeAppId,
 	children,
+	scope,
 }: {
 	activeAppId?: string;
 	children: ReactNode;
+	scope: string | null;
 }) {
-	const [store] = useState(createFocusStore);
+	const [scoped, setScoped] = useState(() => ({
+		scope,
+		store: createFocusStore(),
+	}));
+	let store = scoped.store;
+	if (scoped.scope !== scope) {
+		store = createFocusStore();
+		setScoped({ scope, store });
+	}
 	return (
 		<FocusContext.Provider value={{ activeAppId, store }}>
 			{children}

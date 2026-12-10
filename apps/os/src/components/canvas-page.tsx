@@ -3622,7 +3622,7 @@ export function CanvasPage({
 	return (
 		<AppRuntimeDraftProvider scope={workspaceId ?? "none"}>
 			<WorkspaceChatFocusProvider
-				key={workspaceId}
+				scope={workspaceId}
 				activeAppId={
 					showSelectedGadget && stageOpen ? selectedDoc.id : undefined
 				}
