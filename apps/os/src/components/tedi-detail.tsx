@@ -6,6 +6,7 @@ import {
 import { TediSetupChecklist } from "@/components/tedi-setup";
 import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
+import { TediSessions } from "@/components/tedi-sessions";
 import { TediRecoveryDiagnostic } from "@/components/tedi-recovery-diagnostic";
 import { useQuery } from "@tanstack/react-query";
 import type { TediSetup } from "@tedix/api-contract/contracts/tedis";
@@ -223,6 +224,7 @@ export function TediOverview({ tediId }: { tediId: string }) {
 			{tediQuery.data && (
 				<TediWiringView tedi={tediQuery.data} setup={setupQuery.data} />
 			)}
+			<TediSessions tediId={tediId} />
 			<TediCodeExecutions tediId={tediId} />
 			<MachineToolCallHistoryPanel />
 			<Collapsible>
