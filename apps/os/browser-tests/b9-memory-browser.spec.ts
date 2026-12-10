@@ -478,7 +478,7 @@ try {
 						assert.match(await organizationRule.innerText(), /Organization/);
 						await shown(
 							memory(page).getByText(
-								"Search and sort the latest 100 records. Open a memory for full text and evidence.",
+								"Search and sort the latest 100 records. Open a memory for full text and supporting records.",
 								{ exact: true },
 							),
 						);

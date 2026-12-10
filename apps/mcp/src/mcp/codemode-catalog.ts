@@ -418,7 +418,14 @@ export function resolveLazyCatalogProvider(
 	return {
 		name: "discover",
 		fns: Object.fromEntries(
-			["search", "describe", "list_namespaces", "read_result"].map((name) => [
+			[
+				"search",
+				"describe",
+				"list_namespaces",
+				"read_result",
+				"ls",
+				"read",
+			].map((name) => [
 				name,
 				async (...args: unknown[]) => {
 					resolved ??= resolveProvider(
