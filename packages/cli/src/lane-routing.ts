@@ -1760,6 +1760,24 @@ export function routeLocalWork(
 		if (model && !assigned.some((route) => routeMatchesModel(route, pin.model)))
 			assigned.push({ executor: executorSchema.parse(executorKind), model });
 	}
+	// A thread-host pin names the exact model its session must report, whatever
+	// harness serves it (for example opencode/lmstudio/...). No configured route
+	// for it still routes to it; admission refuses any other model.
+	if (
+		work.required &&
+		executorKind === "thread-host" &&
+		work.required.executor === "thread-host" &&
+		!assigned.some((route) => routeMatchesModel(route, work.required!.model))
+	)
+		try {
+			parseThreadHostModel(work.required.model);
+			assigned.push({
+				executor: executorSchema.parse(executorKind),
+				model: work.required.model,
+			});
+		} catch {
+			// Not a provider/model name: no route can serve it.
+		}
 	const fallback = policy.rules
 		.flatMap((row) => row.routes)
 		.find((route) => route.executor === executorKind);
@@ -1772,6 +1790,12 @@ export function routeLocalWork(
 						assigned[0] ??
 							fallback ?? { executor: executorSchema.parse(executorKind) },
 					];
+	if (work.required && executorKind === "thread-host") {
+		const exactRoutes = primary.filter((route) =>
+			routeMatchesModel(route, work.required!.model),
+		);
+		if (exactRoutes.length) primary = exactRoutes;
+	}
 	if (primary.length === 0)
 		throw new Error(
 			`No routes configured for ${rule.name}; set an organization runner policy or pass --routing-config for a machine override`,
@@ -1882,7 +1906,9 @@ export function routeLocalWork(
 			modelChoice?.model ??
 			tier?.model ??
 			(route.executor === "thread-host" && route.model
-				? route.model
+				? pinned && !routeMatchesModel(route, pinned)
+					? pinned
+					: route.model
 				: pinned) ??
 			(route.executor === "tedi"
 				? policy.tedi

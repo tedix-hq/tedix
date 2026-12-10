@@ -2085,3 +2085,54 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 	expect(small).toThrow(LocalExecutorCapacityError);
 	expect(small).toThrow("loaded context of 8,192 tokens is too small");
 });
+
+it("routes a thread-host pin to another harness's model instead of the rule's own route", () => {
+	const policy = routingPolicySchema.parse({
+		version: 1,
+		nearLimitPercent: 10,
+		signalMaxAgeMs: 300_000,
+		budgetFiles: {},
+		rules: [
+			{
+				name: "plain",
+				tags: [],
+				sizes: [],
+				risks: [],
+				routes: [
+					{ executor: "thread-host", model: "claudeAgent/claude-sonnet-5-5" },
+				],
+			},
+		],
+	});
+	const probes = {
+		"thread-host": {
+			available: true,
+			threadHost: {
+				environmentId: "mac",
+				capabilities: [],
+				providers: [
+					{ id: "opencode", available: true, headroom: () => undefined },
+				],
+			},
+		},
+	};
+	expect(
+		routeLocalWork(
+			{
+				executor: "thread-host",
+				id: "work-1",
+				required: {
+					executor: "thread-host",
+					model: "opencode/lmstudio/qwen/qwen3-4b-2507",
+				},
+			},
+			policy,
+			probes,
+			{},
+			0,
+		),
+	).toMatchObject({
+		executor: "thread-host",
+		model: "opencode/lmstudio/qwen/qwen3-4b-2507",
+	});
+});
