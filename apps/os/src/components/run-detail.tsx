@@ -60,6 +60,10 @@ import {
 	SkillRunStepsSection,
 	useSkillRunFailedItem,
 } from "@/components/skill-run-steps";
+import {
+	SkillRunPauseResume,
+	SkillRunStepRecordsSection,
+} from "@/components/skill-run-lifecycle";
 import { SkillRunUsefulnessSection } from "@/components/skill-run-usefulness";
 import { useRunWebMcpTools } from "@/components/run-webmcp-tools";
 import { RunTimeline } from "@/components/run-timeline";
@@ -232,6 +236,14 @@ export function RunDetailPage() {
 			}),
 		onSettled: invalidateRun,
 	});
+	const pauseRun = useMutation({
+		mutationFn: () => osApi.skills.pauseWorkflow({ runId }),
+		onSettled: invalidateRun,
+	});
+	const resumeRun = useMutation({
+		mutationFn: () => osApi.skills.resumeWorkflow({ runId }),
+		onSettled: invalidateRun,
+	});
 	const approveRun = useMutation({
 		mutationFn: (approvalId: string) =>
 			osApi.skills.approveWorkflow({
@@ -272,6 +284,8 @@ export function RunDetailPage() {
 	const cancelable =
 		run != null && ["queued", "running", "paused"].includes(run.status);
 	const mutationError = [
+		pauseRun,
+		resumeRun,
 		cancelRun,
 		retryRun,
 		approveRun,
@@ -357,6 +371,12 @@ export function RunDetailPage() {
 							</PageMeta>
 						</PageHeading>
 						<PageActions>
+							<SkillRunPauseResume
+								status={run.status}
+								pending={pauseRun.isPending || resumeRun.isPending}
+								onPause={() => pauseRun.mutate()}
+								onResume={() => resumeRun.mutate()}
+							/>
 							{run.status === "failed" && (
 								<AlertDialog>
 									<AlertDialogTrigger
@@ -476,6 +496,7 @@ export function RunDetailPage() {
 						cost={runCostReading(run.id, costs).reading}
 						failureItem={failureItem}
 					/>
+					<SkillRunStepRecordsSection runId={runId} />
 					<SkillRunUsefulnessSection runId={runId} />
 					<RunTimeline runId={runId} />
 					<Collapsible>

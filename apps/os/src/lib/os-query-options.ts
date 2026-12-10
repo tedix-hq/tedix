@@ -213,6 +213,9 @@ export const workflowRunInspectQueryOptions = (runId: string) =>
 export const runUsefulnessQueryOptions = (runId: string) =>
 	osQuery.skills.getRunUsefulness.queryOptions({ input: { runId } });
 
+export const workflowStepRecordsQueryOptions = (runId: string) =>
+	osQuery.skills.listWorkflowSteps.queryOptions({ input: { runId } });
+
 export const workflowRunTimelineQueryOptions = (runId: string) =>
 	osQuery.skills.getWorkflowRunTimeline.queryOptions({ input: { runId } });
 
