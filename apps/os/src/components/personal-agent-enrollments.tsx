@@ -1,0 +1,205 @@
+import { Robot } from "@phosphor-icons/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { PersonalAgentEnrollment } from "@tedix/api-contract/schemas/personal-agent-inbound";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
+import { Empty } from "@/components/kumo/empty";
+import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
+import {
+	PageSection,
+	SectionHeader,
+	SectionHeading,
+	SectionTitle,
+} from "@/components/kumo/page";
+import { SettingsRow, SettingsRows } from "@/components/kumo/settings-row";
+import { ListSkeleton } from "@/components/list-skeleton";
+import { osApi } from "@/lib/api";
+import {
+	osQuery,
+	osQueryKeys,
+	projectListQueryOptions,
+} from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
+
+/** Enroll, list and revoke findings-only personal agents. */
+export function PersonalAgentEnrollments() {
+	const queryClient = useQueryClient();
+	const list = useQuery(
+		osQuery.personalAgentInbound.list.queryOptions({ input: {} }),
+	);
+	const projects = useQuery(projectListQueryOptions(100, {}));
+	const activeProjects = (projects.data?.data ?? []).filter(
+		(project) => project.status === "active" && project.objectiveId,
+	);
+	const [name, setName] = useState("");
+	const [imageUrl, setImageUrl] = useState("");
+	const [projectId, setProjectId] = useState("");
+	const [issuedToken, setIssuedToken] = useState<string | null>(null);
+	const [toRevoke, setToRevoke] = useState<PersonalAgentEnrollment | null>(
+		null,
+	);
+	const refresh = () =>
+		queryClient.invalidateQueries({
+			queryKey: osQueryKeys.personalAgentEnrollments(),
+		});
+
+	const enroll = useMutation({
+		mutationFn: () =>
+			osApi.personalAgentInbound.enroll({
+				sourceAgentName: name.trim(),
+				...(imageUrl.trim() ? { imageUrl: imageUrl.trim() } : {}),
+				projectId,
+			}),
+		onSuccess: async (result) => {
+			setIssuedToken(result.token);
+			setName("");
+			setImageUrl("");
+			await refresh();
+		},
+	});
+	const revoke = useMutation({
+		mutationFn: (id: string) => osApi.personalAgentInbound.revoke({ id }),
+		onSuccess: async () => {
+			setToRevoke(null);
+			await refresh();
+		},
+	});
+
+	return (
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Personal agents</SectionTitle>
+				</SectionHeading>
+			</SectionHeader>
+			<form
+				className="grid gap-3"
+				onSubmit={(event) => {
+					event.preventDefault();
+					if (name.trim() && projectId) enroll.mutate();
+				}}
+			>
+				<div className="grid gap-1">
+					<Label htmlFor="personal-agent-name">Agent name</Label>
+					<Input
+						id="personal-agent-name"
+						value={name}
+						maxLength={100}
+						onChange={(event) => setName(event.target.value)}
+					/>
+				</div>
+				<div className="grid gap-1">
+					<Label htmlFor="personal-agent-logo">Logo URL (optional)</Label>
+					<Input
+						id="personal-agent-logo"
+						type="url"
+						placeholder="https://"
+						value={imageUrl}
+						onChange={(event) => setImageUrl(event.target.value)}
+					/>
+				</div>
+				<div className="grid gap-1">
+					<Label htmlFor="personal-agent-project">Project</Label>
+					<select
+						id="personal-agent-project"
+						className="h-9 rounded-md border border-kumo-line bg-kumo-base px-2"
+						value={projectId}
+						onChange={(event) => setProjectId(event.target.value)}
+					>
+						<option value="">Choose an active project</option>
+						{activeProjects.map((project) => (
+							<option key={project.id} value={project.id}>
+								{project.name}
+							</option>
+						))}
+					</select>
+				</div>
+				{enroll.isError && (
+					<Alert variant="destructive">
+						<AlertDescription>{errorMessage(enroll.error)}</AlertDescription>
+					</Alert>
+				)}
+				<div>
+					<Button
+						type="submit"
+						loading={enroll.isPending}
+						disabled={enroll.isPending || !name.trim() || !projectId}
+					>
+						Enroll agent
+					</Button>
+				</div>
+			</form>
+			{issuedToken && (
+				<Alert>
+					<AlertDescription>
+						Copy this token now. It is shown only once.
+						<ClipboardText text={issuedToken} />
+						<Button variant="secondary" onClick={() => setIssuedToken(null)}>
+							Done
+						</Button>
+					</AlertDescription>
+				</Alert>
+			)}
+			{list.isPending && <ListSkeleton rows={2} rowClassName="h-16" />}
+			{list.isError && (
+				<LoadError
+					title="Personal agents could not be loaded"
+					error={list.error}
+					onRetry={() => {
+						void list.refetch();
+					}}
+					retrying={list.isFetching}
+					help="Refresh the page to try again."
+				/>
+			)}
+			{list.data && list.data.length === 0 && (
+				<Empty
+					appearance="quiet"
+					title="No personal agents enrolled"
+					description="Enroll an agent to let it send findings to a project."
+				/>
+			)}
+			{list.data && list.data.length > 0 && (
+				<SettingsRows>
+					{list.data.map((row) => (
+						<SettingsRow
+							key={row.id}
+							icon={Robot}
+							title={row.sourceAgentName}
+							description={row.active ? "Active" : "Revoked"}
+						>
+							{row.active ? (
+								<Button variant="secondary" onClick={() => setToRevoke(row)}>
+									Revoke
+								</Button>
+							) : null}
+						</SettingsRow>
+					))}
+				</SettingsRows>
+			)}
+			<ConfirmDialog
+				open={Boolean(toRevoke)}
+				onOpenChange={(open) => {
+					if (open) return;
+					revoke.reset();
+					setToRevoke(null);
+				}}
+				title="Revoke personal agent?"
+				description={`${toRevoke?.sourceAgentName ?? ""} will no longer be able to send findings. Its token stops working.`}
+				confirmLabel="Revoke agent"
+				pendingLabel="Revoking…"
+				destructive
+				isPending={revoke.isPending}
+				confirmDisabled={!toRevoke}
+				error={revoke.isError ? revoke.error : undefined}
+				onConfirm={() => {
+					if (toRevoke) revoke.mutate(toRevoke.id);
+				}}
+			/>
+		</PageSection>
+	);
+}

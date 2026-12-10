@@ -51,6 +51,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { PageShell } from "@/components/kumo/page-shell";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { PersonalAgentEnrollments } from "@/components/personal-agent-enrollments";
 import { PersonalAgentValue } from "@/components/personal-agent-value";
 import {
 	runtimeEntitlementsQueryOptions,
@@ -610,6 +611,7 @@ export function SettingsPage({
 								}}
 							/>
 						</SettingsSection>
+						<PersonalAgentEnrollments />
 						<PersonalAgentValue />
 					</>
 				))}

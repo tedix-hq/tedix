@@ -2288,6 +2288,8 @@ export const osQueryKeys = {
 		osQuery.organizations.listOsMine.key({ type: "query" }),
 	organizationsAllMine: () =>
 		osQuery.organizations.listAllMine.key({ type: "query" }),
+	personalAgentEnrollments: () =>
+		osQuery.personalAgentInbound.list.key({ type: "query" }),
 	/** Every project read: detail, list, rollup and the Projects view. */
 	projects: () => osQuery.projects.key({ type: "query" }),
 	/** Every policy list read on /admin/payments, whatever its filters. */
