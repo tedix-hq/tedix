@@ -117,3 +117,71 @@ it("lists the three schedule types together and refreshes after pausing an app a
 		node.remove();
 	}
 });
+
+it("narrows loaded rows by type and status and offers Load more", async () => {
+	const base = { canManage: false, nextRunAt: null, source: "x" };
+	api.list.mockImplementation(async () => ({
+		items: [
+			{
+				...base,
+				kind: "skill",
+				id: "a",
+				name: "Alpha",
+				enabled: true,
+				cron: "0 9 * * 1-5",
+			},
+			{
+				...base,
+				kind: "skill",
+				id: "b",
+				name: "Beta",
+				enabled: false,
+				cron: null,
+			},
+			{
+				...base,
+				kind: "tedi",
+				id: "c",
+				tediId: "t",
+				name: "Gamma",
+				enabled: true,
+				cron: null,
+			},
+		] satisfies OsScheduleRow[],
+		nextPage: 1,
+		warnings: [],
+	}));
+	const node = document.createElement("div");
+	document.body.appendChild(node);
+	const root = createRoot(node);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<SchedulesApp />
+				</QueryClientProvider>,
+			),
+		);
+		await vi.waitFor(() => expect(node.textContent).toContain("Alpha"));
+		expect(node.textContent).toContain("Every weekday at 9:00 AM UTC");
+		const press = async (label: string) =>
+			act(async () =>
+				[...node.querySelectorAll<HTMLElement>("button")]
+					.find((b) => b.textContent === label)!
+					.click(),
+			);
+		await press("Skill");
+		await press("Paused");
+		expect(node.textContent).toContain("Beta");
+		expect(node.textContent).not.toContain("Alpha");
+		expect(node.textContent).not.toContain("Gamma");
+		expect(node.textContent).toContain("Load more");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		node.remove();
+	}
+});

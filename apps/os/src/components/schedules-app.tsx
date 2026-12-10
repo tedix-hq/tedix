@@ -23,9 +23,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { scheduleCadence } from "@/lib/schedule-cadence";
 import { formatDateTime } from "@/lib/time";
 
 const kinds = {
@@ -34,6 +37,9 @@ const kinds = {
 	app: "App",
 	chat: "Workspace chat",
 };
+
+type KindFilter = "all" | keyof typeof kinds;
+type StatusFilter = "all" | "scheduled" | "paused";
 
 function rowKey(row: OsScheduleRow) {
 	if (row.kind === "app") return `${row.kind}:${row.gadgetId}:${row.id}`;
@@ -44,6 +50,8 @@ function rowKey(row: OsScheduleRow) {
 
 export function SchedulesApp() {
 	const queryClient = useQueryClient();
+	const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
 	const list = useInfiniteQuery(
 		osQuery.osWorkspaces.schedules.listAll.infiniteOptions({
@@ -108,7 +116,14 @@ export function SchedulesApp() {
 				}),
 			]),
 	});
-	const items = list.data?.pages.flatMap((page) => page.items) ?? [];
+	const loaded = list.data?.pages.flatMap((page) => page.items) ?? [];
+	const items = loaded.filter(
+		(row) =>
+			(kindFilter === "all" || row.kind === kindFilter) &&
+			(statusFilter === "all" ||
+				row.enabled === (statusFilter === "scheduled")),
+	);
+	const filtered = kindFilter !== "all" || statusFilter !== "all";
 	const warnings = new Set(list.data?.pages.flatMap((page) => page.warnings));
 
 	return (
@@ -130,7 +145,33 @@ export function SchedulesApp() {
 					Reload
 				</Button>
 			</div>
-			{list.isPending ? <Text as="p">Loading schedules…</Text> : null}
+			{loaded.length || list.isPending ? (
+				<div className="flex flex-wrap gap-3">
+					<SegmentedControl
+						ariaLabel="Schedule type"
+						value={kindFilter}
+						onValueChange={setKindFilter}
+						options={[
+							{ value: "all", label: "All types" },
+							...(Object.keys(kinds) as (keyof typeof kinds)[]).map((kind) => ({
+								value: kind,
+								label: kinds[kind],
+							})),
+						]}
+					/>
+					<SegmentedControl
+						ariaLabel="Schedule status"
+						value={statusFilter}
+						onValueChange={setStatusFilter}
+						options={[
+							{ value: "all", label: "Any status" },
+							{ value: "scheduled", label: "Scheduled" },
+							{ value: "paused", label: "Paused" },
+						]}
+					/>
+				</div>
+			) : null}
+			{list.isPending ? <ListSkeleton /> : null}
 			{list.isError ? (
 				<Alert variant="warning">
 					<AlertDescription>
@@ -155,6 +196,7 @@ export function SchedulesApp() {
 							<TableRow>
 								<TableHead>Schedule</TableHead>
 								<TableHead>Type</TableHead>
+								<TableHead>Cadence</TableHead>
 								<TableHead>Next run</TableHead>
 								<TableHead>Status</TableHead>
 								<TableHead>Actions</TableHead>
@@ -178,6 +220,7 @@ export function SchedulesApp() {
 										) : null}
 									</TableCell>
 									<TableCell>{kinds[row.kind]}</TableCell>
+									<TableCell>{scheduleCadence(row.cron)}</TableCell>
 									<TableCell>
 										{row.nextRunAt
 											? formatDateTime(new Date(row.nextRunAt), {
