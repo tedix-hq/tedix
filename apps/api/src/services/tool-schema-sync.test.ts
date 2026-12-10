@@ -2404,7 +2404,7 @@ describe("oRPC tool projection sync", () => {
 		expect(entryProperties).not.toHaveProperty("inputSchema");
 	});
 
-	it("projects workflow-history reconciliation fields", () => {
+	it("projects workflow-history reconciliation fields and run parameters", () => {
 		const schema = zodToStructuredOutputJsonSchema(
 			procedureOutputSchema(skillsContract.runWorkflowHistory),
 		) as {
@@ -2418,7 +2418,7 @@ describe("oRPC tool projection sync", () => {
 
 		expect(runProperties).toHaveProperty("runtimeEnvironment");
 		expect(runProperties).toHaveProperty("lastReconciledAt");
-		expect(runProperties).not.toHaveProperty("params");
+		expect(runProperties).toHaveProperty("params");
 		expect(runProperties).not.toHaveProperty("capabilityManifest");
 	});
 

@@ -21472,6 +21472,23 @@
 									"null"
 								]
 							},
+							"params": {
+								"description": "The parameters the run started with; null when none were stored",
+								"anyOf": [
+									{
+										"type": "object",
+										"propertyNames": {
+											"type": "string"
+										},
+										"additionalProperties": {
+											"$ref": "#/$defs/__schema0"
+										}
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
 							"startedAt": {
 								"type": [
 									"string",
@@ -21578,7 +21595,40 @@
 			"required": [
 				"runs"
 			],
-			"additionalProperties": false
+			"additionalProperties": false,
+			"$defs": {
+				"__schema0": {
+					"anyOf": [
+						{
+							"type": "string"
+						},
+						{
+							"type": "number"
+						},
+						{
+							"type": "boolean"
+						},
+						{
+							"type": "null"
+						},
+						{
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/__schema0"
+							}
+						},
+						{
+							"type": "object",
+							"propertyNames": {
+								"type": "string"
+							},
+							"additionalProperties": {
+								"$ref": "#/$defs/__schema0"
+							}
+						}
+					]
+				}
+			}
 		},
 		"skills/listWorkflowRetryCandidates": {
 			"type": "object",
