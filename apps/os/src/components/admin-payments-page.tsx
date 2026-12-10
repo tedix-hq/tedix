@@ -3,18 +3,12 @@ import { formatNumber } from "@/lib/format";
 /**
  * Admin › Payments
  *
- * Paid MCP tool requirements, settlements, budgets, and receipts on the
- * `mcpPayments` contract. Receipts and the ledger are read-only; admins set
- * and disable budget policies from the budget panel. Every filter, the spend window, and the
- * open receipt live in the URL (`admin-payments-search.ts`), and every read
- * sits on the generated `mcpPayments*QueryOptions` keys the route loader
- * warms through the same input builders.
+ * The route loader warms the ledger queries through the same URL input
+ * builders as the page. The organization-wide accounts and reservations
+ * are fetched when their tabs open.
  *
- * Authority: the /admin layout gate admits `settings:manage`/`os:admin` and
- * the owner/admin roles, but `billing:manage` is OWNER-only in
- * `packages/auth/src/rbac.ts` — an admin passes the layout and must still not
- * see the org's spend ledger. So this page carries its own narrower in-page
- * check, mirroring (not replacing) the API's guards.
+ * The spend ledger, budget controls and registration require billing:manage.
+ * The accounts and reservations lists use the API's billing:read permission.
  */
 
 import { LoadingArea } from "@/components/loading-area";
@@ -22,7 +16,12 @@ import { SetBudgetPolicyDialog } from "@/components/set-budget-policy-dialog";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { ResponsiveFormSurface } from "@/components/kumo/responsive-form-surface";
 import { RestrictedNotice } from "@/components/restricted-notice";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	type UseQueryResult,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	McpPaymentEvent,
 	McpPaymentPolicy,
@@ -46,6 +45,14 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/kumo/card";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
@@ -84,6 +91,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
+import {
+	Tabs,
+	TabsContent,
+	TabsList,
+	TabsTrigger,
+} from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import {
 	type AdminPaymentsSearch,
@@ -96,10 +109,13 @@ import {
 	type PaymentWindowHours,
 } from "@/lib/admin-payments-search";
 import {
+	mcpPaymentsAccountsQueryOptions,
 	mcpPaymentsDisablePolicyMutationOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
 	mcpPaymentsReceiptQueryOptions,
+	mcpPaymentsRegisterAccountMutationOptions,
+	mcpPaymentsReservationsQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
 	osQueryKeys,
 } from "@/lib/os-query-options";
@@ -112,8 +128,8 @@ const PAYMENT_EVENTS_PAGE_SIZE = 15;
 function PaymentsRestricted() {
 	return (
 		<RestrictedNotice
-			title="Only organization owners can review payments"
-			description="Ask an owner to review paid tool spending or receipts."
+			title="You need billing access to review payments"
+			description="Ask an organization owner for access."
 		/>
 	);
 }
@@ -148,11 +164,17 @@ export function AdminPaymentsPage({
 	onSearchChange: (next: Partial<AdminPaymentsSearch>) => void;
 }) {
 	const context = useOsOperationalContext();
+	const permissions = context.data?.authority.permissions;
+	const canManageBilling = permissions?.includes("billing:manage");
 
 	return (
 		<PageShell
 			title="Agent payments"
-			description="Review paid tool spending, budgets, and receipts."
+			description={
+				canManageBilling
+					? "Review paid tool spending, budgets, and receipts."
+					: "Review TedixPay accounts and reservations."
+			}
 			actions={
 				<Badge variant="outline" className="w-fit">
 					Test data
@@ -170,10 +192,12 @@ export function AdminPaymentsPage({
 					}}
 					retrying={context.isFetching}
 				/>
-			) : !context.data.authority.permissions.includes("billing:manage") ? (
-				<PaymentsRestricted />
-			) : (
+			) : canManageBilling ? (
 				<AdminPaymentsBody search={search} onSearchChange={onSearchChange} />
+			) : permissions?.includes("billing:read") ? (
+				<PaymentManagementTabs />
+			) : (
+				<PaymentsRestricted />
 			)}
 		</PageShell>
 	);
@@ -304,9 +328,13 @@ function AdminPaymentsBody({
 				/>
 				<div className="space-y-4">
 					<ToolSpendBreakdown rows={spendData.summary} topTool={topTool} />
-					<BudgetPoliciesPanel
-						policies={policies}
-						latestSettlement={latestSettlement}
+					<PaymentManagementTabs
+						budgetPanel={
+							<BudgetPoliciesPanel
+								policies={policies}
+								latestSettlement={latestSettlement}
+							/>
+						}
 					/>
 				</div>
 			</div>
@@ -561,6 +589,287 @@ function DraftFilterField({
 				</Text>
 			)}
 		</div>
+	);
+}
+
+function PaymentManagementTabs({ budgetPanel }: { budgetPanel?: ReactNode }) {
+	return (
+		<Tabs defaultValue={budgetPanel ? "budgets" : "accounts"}>
+			<TabsList aria-label="Payment management" variant="line">
+				{budgetPanel && <TabsTrigger value="budgets">Budgets</TabsTrigger>}
+				<TabsTrigger value="accounts">Accounts</TabsTrigger>
+				<TabsTrigger value="reservations">Reservations</TabsTrigger>
+			</TabsList>
+			{budgetPanel && <TabsContent value="budgets">{budgetPanel}</TabsContent>}
+			<TabsContent value="accounts">
+				<PaymentAccountsPanel canRegister={Boolean(budgetPanel)} />
+			</TabsContent>
+			<TabsContent value="reservations">
+				<PaymentReservationsPanel />
+			</TabsContent>
+		</Tabs>
+	);
+}
+
+function PaymentList<Row extends { id: string }>({
+	query,
+	name,
+	emptyMessage,
+	renderRow,
+}: {
+	query: UseQueryResult<Row[], Error>;
+	name: string;
+	emptyMessage: string;
+	renderRow: (row: Row) => ReactNode;
+}) {
+	if (query.isPending) {
+		return <LoadingArea className="h-24" label={`Loading ${name}`} size="sm" />;
+	}
+	if (query.isError) {
+		return (
+			<LoadError
+				title={`Could not load ${name}`}
+				error={query.error}
+				onRetry={() => void query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
+	}
+	if (query.data.length === 0) {
+		return (
+			<Empty appearance="inline">
+				<EmptyDescription>{emptyMessage}</EmptyDescription>
+			</Empty>
+		);
+	}
+	return (
+		<Collection appearance="inline" aria-label={name}>
+			{query.data.map((row) => (
+				<li key={row.id} className="space-y-1 py-3">
+					{renderRow(row)}
+				</li>
+			))}
+		</Collection>
+	);
+}
+
+function PaymentAccountsPanel({ canRegister }: { canRegister: boolean }) {
+	const accounts = useQuery({
+		...mcpPaymentsAccountsQueryOptions(),
+		select: (data) => data.accounts,
+	});
+	const [dialogOpen, setDialogOpen] = useState(false);
+
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>TedixPay accounts</CardTitle>
+				<CardDescription>
+					Payment accounts across this organization.
+				</CardDescription>
+				{canRegister && (
+					<Button
+						type="button"
+						size="sm"
+						variant="outline"
+						className="w-fit"
+						onClick={() => setDialogOpen(true)}
+					>
+						<Plus className="mr-1.5 h-3.5 w-3.5" />
+						Register account
+					</Button>
+				)}
+			</CardHeader>
+			<CardContent>
+				<PaymentList
+					query={accounts}
+					name="payment accounts"
+					emptyMessage="No TedixPay accounts have been registered."
+					renderRow={(account) => (
+						<>
+							<div className="flex items-start justify-between gap-2">
+								<Text weight="medium" className="wrap-anywhere">
+									{account.label}
+								</Text>
+								<Badge variant="outline" className="capitalize">
+									{account.status}
+								</Badge>
+							</div>
+							<Text role="label" tone="secondary" className="wrap-anywhere">
+								{[
+									account.appSlug,
+									account.tediId && `Agent ${shortId(account.tediId)}`,
+								]
+									.filter(Boolean)
+									.join(" · ") || "Organization"}
+							</Text>
+							<Text role="label" tone="secondary" className="wrap-anywhere">
+								{account.asset} · {account.network}
+							</Text>
+							<Text role="label" className="wrap-anywhere">
+								{account.publicAddress}
+							</Text>
+						</>
+					)}
+				/>
+			</CardContent>
+			{canRegister && (
+				<RegisterPaymentAccountDialog
+					open={dialogOpen}
+					onOpenChange={setDialogOpen}
+				/>
+			)}
+		</Card>
+	);
+}
+
+const ACCOUNT_FIELDS = [
+	{ name: "label", label: "Account name", maxLength: 120 },
+	{ name: "publicAddress", label: "Public address", maxLength: 200 },
+	{ name: "network", label: "Network", maxLength: 100 },
+	{ name: "asset", label: "Asset", maxLength: 32 },
+] as const;
+
+const EMPTY_ACCOUNT_FORM = {
+	label: "",
+	publicAddress: "",
+	network: "solana-devnet",
+	asset: "USDC",
+};
+
+function RegisterPaymentAccountDialog({
+	open,
+	onOpenChange,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+}) {
+	const queryClient = useQueryClient();
+	const [form, setForm] = useState(EMPTY_ACCOUNT_FORM);
+	const registerAccount = useMutation({
+		...mcpPaymentsRegisterAccountMutationOptions(),
+		onSuccess: () => {
+			void queryClient.invalidateQueries({
+				queryKey: mcpPaymentsAccountsQueryOptions().queryKey,
+			});
+			setForm(EMPTY_ACCOUNT_FORM);
+			onOpenChange(false);
+		},
+	});
+	const input = {
+		label: form.label.trim(),
+		publicAddress: form.publicAddress.trim(),
+		network: form.network.trim(),
+		asset: form.asset.trim(),
+	};
+	const valid = Object.values(input).every(Boolean);
+
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (registerAccount.isPending) return;
+				if (!next) registerAccount.reset();
+				onOpenChange(next);
+			}}
+		>
+			<DialogContent showCloseButton={!registerAccount.isPending}>
+				<DialogHeader>
+					<DialogTitle>Register account</DialogTitle>
+					<DialogDescription>
+						Register a test account for this organization using a public
+						address. A matching address, network, and asset updates the existing
+						organization account to the test configuration.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-4"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (valid && !registerAccount.isPending)
+							registerAccount.mutate(input);
+					}}
+				>
+					{ACCOUNT_FIELDS.map(({ name, label, maxLength }) => (
+						<div key={name} className="grid gap-2">
+							<Label htmlFor={`register-payment-${name}`}>{label}</Label>
+							<Input
+								id={`register-payment-${name}`}
+								value={form[name]}
+								maxLength={maxLength}
+								required
+								disabled={registerAccount.isPending}
+								onChange={(event) =>
+									setForm({ ...form, [name]: event.target.value })
+								}
+							/>
+						</div>
+					))}
+					{registerAccount.isError && (
+						<Alert variant="destructive">
+							<AlertDescription>
+								{registerAccount.error.message}
+							</AlertDescription>
+						</Alert>
+					)}
+					<DialogFooter>
+						<Button
+							type="submit"
+							loading={registerAccount.isPending}
+							disabled={!valid}
+						>
+							Register account
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function PaymentReservationsPanel() {
+	const reservations = useQuery({
+		...mcpPaymentsReservationsQueryOptions(),
+		select: (data) => data.reservations,
+	});
+
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>TedixPay reservations</CardTitle>
+				<CardDescription>
+					Recent reservations across this organization.
+				</CardDescription>
+			</CardHeader>
+			<CardContent>
+				<PaymentList
+					query={reservations}
+					name="payment reservations"
+					emptyMessage="No TedixPay reservations have been recorded."
+					renderRow={(reservation) => (
+						<>
+							<div className="flex items-start justify-between gap-2">
+								<Text weight="medium" className="wrap-anywhere">
+									{reservation.toolId}
+								</Text>
+								<Badge variant="outline" className="capitalize">
+									{reservation.status}
+								</Badge>
+							</div>
+							<Text role="label" tone="secondary" className="wrap-anywhere">
+								{reservation.appSlug} · {reservation.network}
+							</Text>
+							<Text role="label" className="wrap-anywhere">
+								{reservation.amount} {reservation.currency ?? reservation.asset}
+							</Text>
+							<Text role="label" tone="secondary">
+								Expiry {formatDateTime(reservation.expiresAt)}
+							</Text>
+						</>
+					)}
+				/>
+			</CardContent>
+		</Card>
 	);
 }
 

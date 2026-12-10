@@ -570,6 +570,11 @@ export async function prefetchAdminPaymentsRoute(
 	queryClient: QueryClient,
 	deps: AdminPaymentsSearch,
 ) {
+	const context = await queryClient
+		.ensureQueryData(operationalContextQueryOptions())
+		.catch(() => undefined);
+	if (!context?.authority.permissions.includes("billing:manage")) return;
+
 	// Three independent org-scoped reads built through the SAME input builders
 	// the surface uses, so the loader warms the exact generated keys the page
 	// reads. The open receipt is deliberately not prefetched: only a settled

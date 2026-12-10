@@ -84,10 +84,12 @@ function settingsItem(
 export function settingsGroups({
 	isAdmin,
 	canManageBilling,
+	canReadBilling,
 	isDesktop,
 }: {
 	isAdmin: boolean;
 	canManageBilling: boolean;
+	canReadBilling: boolean;
 	isDesktop: boolean;
 }): SettingsGroup[] {
 	const admin = (...items: SettingsItem[]) => (isAdmin ? items : []);
@@ -139,11 +141,9 @@ export function settingsGroups({
 			label: "Billing",
 			items: [
 				pageItem("/usage", SURFACE_ICONS.compute),
-				...(canManageBilling
-					? [
-							pageItem("/admin/billing", CreditCard),
-							pageItem("/admin/payments", CreditCard),
-						]
+				...(canManageBilling ? [pageItem("/admin/billing", CreditCard)] : []),
+				...(isAdmin && (canReadBilling || canManageBilling)
+					? [pageItem("/admin/payments", CreditCard)]
 					: []),
 			],
 		},
@@ -177,10 +177,13 @@ export function OsSettingsFrame({
 		: false;
 	const canManageBilling =
 		context.data?.authority.permissions.includes("billing:manage") ?? false;
+	const canReadBilling =
+		context.data?.authority.permissions.includes("billing:read") ?? false;
 	if (!isOsSettingsPath(pathname)) return children;
 	const groups = settingsGroups({
 		isAdmin,
 		canManageBilling,
+		canReadBilling,
 		isDesktop: Boolean(desktopShell()),
 	});
 	const active = groups

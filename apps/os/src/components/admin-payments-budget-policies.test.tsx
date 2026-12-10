@@ -1,14 +1,10 @@
-/**
- * Budget policies on /admin/payments: setting and disabling a budget call the
- * contract and the policy list refetches, so the panel shows the change.
- */
 import {
 	QueryClient,
 	QueryClientProvider,
 	useQuery,
 } from "@tanstack/react-query";
 import type { McpPaymentPolicy } from "@tedix/api-contract/schemas/mcp-payments";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -18,6 +14,9 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const h = vi.hoisted(() => ({
 	policies: [] as unknown[],
+	accounts: [] as unknown[],
+	reservations: [] as unknown[],
+	permissions: ["billing:read", "billing:manage"],
 	calls: [] as Array<{ path: string; input: unknown }>,
 }));
 vi.mock("@/lib/api", () => {
@@ -26,6 +25,34 @@ vi.mock("@/lib/api", () => {
 			(input: unknown) => {
 				const key = path.join(".");
 				h.calls.push({ path: key, input });
+				if (key === "userSettings.getContext") {
+					return Promise.resolve({
+						authority: { permissions: h.permissions },
+					});
+				}
+				if (key === "mcpPayments.listEvents") {
+					return Promise.resolve({ events: [] });
+				}
+				if (key === "mcpPayments.spendSummary") {
+					return Promise.resolve({ summary: [], totals: [] });
+				}
+				if (key === "mcpPayments.listAccounts") {
+					return Promise.resolve({ accounts: h.accounts });
+				}
+				if (key === "mcpPayments.listReservations") {
+					return Promise.resolve({ reservations: h.reservations });
+				}
+				if (key === "mcpPayments.registerAccount") {
+					const account = {
+						...(input as object),
+						id: "account-1",
+						status: "active",
+						appSlug: null,
+						tediId: null,
+					};
+					h.accounts = [account];
+					return Promise.resolve({ account });
+				}
 				if (key === "mcpPayments.setBudgetPolicy") {
 					const policy = policyRow("new-policy", {
 						toolId: (input as { toolId?: string }).toolId ?? null,
@@ -80,8 +107,9 @@ function policyRow(
 	};
 }
 
-const { BudgetPoliciesPanel } = await import("./admin-payments-page");
-const { mcpPaymentsPoliciesQueryOptions } =
+const { AdminPaymentsPage, BudgetPoliciesPanel } =
+	await import("./admin-payments-page");
+const { mcpPaymentsPoliciesQueryOptions, operationalContextQueryOptions } =
 	await import("@/lib/os-query-options");
 
 const unmounts: Array<() => void> = [];
@@ -108,7 +136,7 @@ async function settle() {
 	});
 }
 
-async function mount() {
+async function mount(content: ReactNode = <Harness />) {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false },
@@ -121,12 +149,11 @@ async function mount() {
 	unmounts.push(() => root.unmount());
 	await act(async () =>
 		root.render(
-			<QueryClientProvider client={client}>
-				<Harness />
-			</QueryClientProvider>,
+			<QueryClientProvider client={client}>{content}</QueryClientProvider>,
 		),
 	);
 	await settle();
+	return client;
 }
 
 const button = (text: string) =>
@@ -194,4 +221,92 @@ describe("budget policies panel", () => {
 		expect(document.body.textContent).toContain("Disabled");
 		expect(button("Disable")).toBeUndefined();
 	});
+});
+
+it("loads both Payments tabs and refreshes accounts after public-address registration", async () => {
+	h.policies = [];
+	h.accounts = [];
+	h.reservations = [];
+	const client = await mount(
+		<AdminPaymentsPage
+			search={{ hours: 24, status: "all" }}
+			onSearchChange={() => {}}
+		/>,
+	);
+	expect(
+		document.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+	).toBe("Budgets");
+
+	await click(button("Accounts"));
+	expect(h.calls).toContainEqual({
+		path: "mcpPayments.listAccounts",
+		input: {},
+	});
+	expect(document.body.textContent).toContain(
+		"No TedixPay accounts have been registered.",
+	);
+
+	await click(button("Register account"));
+	const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+	await type(
+		dialog.querySelector<HTMLInputElement>("#register-payment-label")!,
+		"Test wallet",
+	);
+	await type(
+		dialog.querySelector<HTMLInputElement>("#register-payment-publicAddress")!,
+		"public-address-1",
+	);
+	await click(
+		dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!,
+	);
+
+	expect(h.calls).toContainEqual({
+		path: "mcpPayments.registerAccount",
+		input: {
+			label: "Test wallet",
+			publicAddress: "public-address-1",
+			network: "solana-devnet",
+			asset: "USDC",
+		},
+	});
+	expect(document.body.textContent).toContain("Test wallet");
+	expect(document.body.textContent).toContain("public-address-1");
+
+	h.permissions = ["billing:read"];
+	await act(async () => {
+		await client.invalidateQueries({
+			queryKey: operationalContextQueryOptions().queryKey,
+		});
+	});
+	await settle();
+	expect(button("Register account")).toBeUndefined();
+	expect(button("Budgets")).toBeUndefined();
+	expect(document.body.textContent).toContain("Test wallet");
+
+	await click(button("Reservations"));
+	expect(h.calls).toContainEqual({
+		path: "mcpPayments.listReservations",
+		input: {},
+	});
+	expect(document.body.textContent).toContain(
+		"No TedixPay reservations have been recorded.",
+	);
+
+	h.reservations = [
+		{
+			id: "reservation-1",
+			toolId: "paid-search",
+			appSlug: "search",
+			network: "solana-devnet",
+			status: "reserved",
+			amount: "0.001",
+			currency: "USDC",
+			expiresAt: "2026-12-10T18:00:00Z",
+		},
+	];
+	await click(button("Accounts"));
+	await click(button("Reservations"));
+	expect(document.body.textContent).toContain("paid-search");
+	expect(document.body.textContent).toContain("0.001 USDC");
+	expect(document.body.textContent).toContain("reserved");
 });

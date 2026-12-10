@@ -44,6 +44,7 @@ describe("Settings sidebar", () => {
 		const items = settingsGroups({
 			isAdmin: true,
 			canManageBilling: true,
+			canReadBilling: true,
 			isDesktop: true,
 		}).flatMap((group) => group.items);
 		for (const item of items) {

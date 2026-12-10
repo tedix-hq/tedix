@@ -1665,6 +1665,15 @@ export const mcpPaymentsPoliciesQueryOptions = (
 	input: ClientInput<typeof osApi.mcpPayments.listPolicies>,
 ) => osQuery.mcpPayments.listPolicies.queryOptions({ input });
 
+export const mcpPaymentsAccountsQueryOptions = () =>
+	osQuery.mcpPayments.listAccounts.queryOptions({ input: {} });
+
+export const mcpPaymentsReservationsQueryOptions = () =>
+	osQuery.mcpPayments.listReservations.queryOptions({ input: {} });
+
+export const mcpPaymentsRegisterAccountMutationOptions = () =>
+	osQuery.mcpPayments.registerAccount.mutationOptions();
+
 export const mcpPaymentsReceiptQueryOptions = (id: string) =>
 	osQuery.mcpPayments.getReceipt.queryOptions({ input: { id } });
 
