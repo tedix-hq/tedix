@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
 	secrets: vi.fn(),
 	secretDelete: vi.fn(),
 	delete: vi.fn(),
+	mcpStatus: vi.fn(),
+	mcpSync: vi.fn(),
 }));
 const permissions = vi.hoisted(() => ({ manage: true }));
 const route = vi.hoisted(() => ({
@@ -33,6 +35,7 @@ vi.mock("@/lib/api", () => ({
 			publishConfigVersion: api.publishConfigVersion,
 		},
 		appSecrets: { list: api.secrets, delete: api.secretDelete },
+		mcpServer: { getStatus: api.mcpStatus, syncScopes: api.mcpSync },
 	},
 }));
 vi.mock("@tanstack/react-router", async (original) => {
@@ -170,6 +173,17 @@ function secretRow(name: string) {
 		createdAt: "2026-10-21T10:00:00.000Z",
 	};
 }
+function mcpStatus(over: Record<string, unknown> = {}) {
+	return {
+		registered: true,
+		descopeResourceId: "res-1",
+		scopesSynced: true,
+		lastSyncedAt: "2026-10-21T10:00:00.000Z",
+		scopeSyncStrategy: "descope-api",
+		lastSyncError: null,
+		...over,
+	};
+}
 function expectNoWrites() {
 	expect(api.update).not.toHaveBeenCalled();
 	expect(api.delete).not.toHaveBeenCalled();
@@ -184,6 +198,7 @@ beforeEach(() => {
 	api.listConfigVersions.mockResolvedValue([]);
 	api.secrets.mockResolvedValue({ data: [] });
 	api.update.mockResolvedValue({ success: true });
+	api.mcpStatus.mockResolvedValue(mcpStatus());
 });
 afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
@@ -526,5 +541,46 @@ describe("read recovery", () => {
 		expect(api.get.mock.calls[0]?.[0]).toEqual({ appId: OTHER_APP_ID });
 		expect(api.secrets.mock.calls[0]?.[0]).toEqual({ appId: OTHER_APP_ID });
 		expectNoWrites();
+	});
+});
+
+describe("MCP scope sync status", () => {
+	const syncButton = (host: HTMLElement) =>
+		[...host.querySelectorAll("button")].find(
+			(b) => b.textContent === "Sync scopes",
+		) as HTMLButtonElement | undefined;
+
+	it("syncs scopes and refetches status, surfacing the last error", async () => {
+		api.mcpStatus
+			.mockResolvedValueOnce(mcpStatus({ lastSyncError: "Descope timed out" }))
+			.mockResolvedValue(mcpStatus());
+		api.mcpSync.mockResolvedValue({
+			synced: true,
+			scopeCount: 3,
+			strategy: "descope-api",
+			message: "Synced 3 scopes",
+		});
+		const { host } = await mount();
+		await settles(() =>
+			expect(host.textContent).toContain("Last sync failed: Descope timed out"),
+		);
+		await act(async () => syncButton(host)?.click());
+		await settles(() =>
+			expect(api.mcpSync).toHaveBeenCalledWith({ appId: APP_ID }),
+		);
+		await settles(() => expect(api.mcpStatus).toHaveBeenCalledTimes(2));
+		await settles(() =>
+			expect(host.textContent).not.toContain("Last sync failed"),
+		);
+	});
+
+	it("disables sync for an unregistered descope-api app", async () => {
+		api.mcpStatus.mockResolvedValue(
+			mcpStatus({ registered: false, lastSyncedAt: null }),
+		);
+		const { host } = await mount();
+		await settles(() => expect(host.textContent).toContain("Not registered"));
+		expect(syncButton(host)?.disabled).toBe(true);
+		expect(host.textContent).toContain("Never");
 	});
 });

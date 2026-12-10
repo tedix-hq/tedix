@@ -2197,6 +2197,9 @@ export const contentSourcesQueryOptions = (appId: string) =>
 export const appSecretsListQueryOptions = (appId: string) =>
 	osQuery.appSecrets.list.queryOptions({ input: { appId } });
 
+export const mcpServerStatusQueryOptions = (appId: string) =>
+	osQuery.mcpServer.getStatus.queryOptions({ input: { appId } });
+
 export const tediAppAssignmentsByAppQueryOptions = (appId: string) =>
 	osQuery.tediAppAssignments.listByApp.queryOptions({ input: { appId } });
 

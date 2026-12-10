@@ -78,6 +78,7 @@ import {
 import {
 	appDetailQueryOptions,
 	appSecretsListQueryOptions,
+	mcpServerStatusQueryOptions,
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
@@ -196,6 +197,7 @@ function AppSettings({ appId }: { appId: string }) {
 				<AppConfigVersions key={appId} app={app} canManage={canManage} />
 				<div id="app-settings-mcp" className="scroll-mt-24 space-y-6">
 					<McpConfigDisplay app={app} />
+					<McpScopeSyncStatus appId={appId} canManage={canManage} />
 					<Suspense fallback={<LoadingArea className="h-24" />}>
 						<McpOAuthSettings
 							appId={appId}
@@ -465,6 +467,104 @@ function McpConfigDisplay({ app }: { app: App }) {
 					</span>
 				</McpConfigRow>
 			</div>
+		</SettingsSection>
+	);
+}
+
+// =============================================================================
+// MCP REGISTRATION AND SCOPE SYNC
+// =============================================================================
+
+function McpScopeSyncStatus({
+	appId,
+	canManage,
+}: {
+	appId: string;
+	canManage: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const status = useQuery({
+		...mcpServerStatusQueryOptions(appId),
+		enabled: appId.length > 0,
+	});
+	const syncMutation = useMutation({
+		mutationFn: () => osApi.mcpServer.syncScopes({ appId }),
+		onSuccess: (result) => {
+			if (result.synced) toast.success(result.message);
+			else toast.error(result.message);
+		},
+		onError: (error) =>
+			toast.error(errorMessage(error, "Scopes could not be synced.")),
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: mcpServerStatusQueryOptions(appId).queryKey,
+			}),
+	});
+
+	const data = status.data;
+	// The Descope API strategy needs a registered server; protected resource
+	// metadata does not, so the server would answer 400 for the former only.
+	const needsRegistration =
+		data !== undefined &&
+		data.scopeSyncStrategy === "descope-api" &&
+		!data.registered;
+	const syncDisabledReason = !canManage
+		? APPS_MANAGE_DENIED_REASON
+		: needsRegistration
+			? "Register this app's MCP server before syncing scopes."
+			: null;
+
+	return (
+		<SettingsSection heading="Registration and scopes">
+			{status.isPending ? (
+				<AppTabLoading label="Loading MCP registration status" />
+			) : data === undefined ? (
+				<AppTabError title="MCP status is unavailable" query={status}>
+					{errorMessage(status.error, "The MCP status could not be read.")}
+				</AppTabError>
+			) : (
+				<div className="grid gap-3 text-sm">
+					<McpConfigRow label="Registered">
+						<Badge
+							variant={data.registered ? "outline" : "secondary"}
+							className="shrink-0"
+						>
+							{data.registered ? "Registered" : "Not registered"}
+						</Badge>
+					</McpConfigRow>
+					<McpConfigRow label="Sync strategy">
+						<span className="min-w-0 wrap-anywhere text-right">
+							{data.scopeSyncStrategy}
+						</span>
+					</McpConfigRow>
+					<McpConfigRow label="Last synced">
+						{data.lastSyncedAt ? (
+							<AppTabDate value={data.lastSyncedAt} />
+						) : (
+							<span>Never</span>
+						)}
+					</McpConfigRow>
+					{data.lastSyncError ? (
+						<div role="alert" className="text-kumo-danger wrap-anywhere">
+							Last sync failed: {data.lastSyncError}
+						</div>
+					) : null}
+					<div className="flex flex-wrap items-center gap-3">
+						<Button
+							variant="secondary"
+							disabled={syncDisabledReason !== null || syncMutation.isPending}
+							onClick={() => syncMutation.mutate()}
+						>
+							{syncMutation.isPending ? "Syncing scopes…" : "Sync scopes"}
+						</Button>
+						{syncDisabledReason ? (
+							<Text as="span" role="body" tone="secondary">
+								{syncDisabledReason}
+							</Text>
+						) : null}
+					</div>
+				</div>
+			)}
 		</SettingsSection>
 	);
 }
