@@ -8,6 +8,10 @@ import {
 	calendarResourceSelection,
 } from "./calendar-resource-picker";
 import { WorkspaceCalendarCoordinator } from "./workspace-calendar-coordinator";
+import {
+	WorkspaceDriveBrowser,
+	isBrowsableDriveResource,
+} from "./workspace-drive-browser";
 import { WorkspacePersonalAccess } from "./workspace-personal-access";
 import { WorkspaceSkillDraftPanel } from "./workspace-skill-drafts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -184,6 +188,9 @@ export function WorkspaceResourcesPanel({
 	const [customType, setCustomType] = useState(false);
 	const [repositoryAction, setRepositoryAction] =
 		useState<OsWorkspaceResource | null>(null);
+	const [driveResource, setDriveResource] =
+		useState<OsWorkspaceResource | null>(null);
+	const [driveOpen, setDriveOpen] = useState(false);
 	const [actionId, setActionId] = useState("");
 	const [projectId, setProjectId] = useState("");
 	const [tediId, setTediId] = useState("");
@@ -515,6 +522,21 @@ export function WorkspaceResourcesPanel({
 										Start repository work
 									</Button>
 								) : null}
+								{isBrowsableDriveResource(resource) ? (
+									<Button
+										size="sm"
+										variant="secondary"
+										disabled={resource.availability?.status !== "available"}
+										onClick={() => {
+											setDriveResource(resource);
+											setDriveOpen(true);
+										}}
+									>
+										{resource.resourceType === "folder"
+											? "Browse files"
+											: "Preview file"}
+									</Button>
+								) : null}
 								{connections
 									.filter(
 										(connection) =>
@@ -570,6 +592,15 @@ export function WorkspaceResourcesPanel({
 				<Alert
 					variant="destructive"
 					description="The resource connection could not be changed. Refresh and check the connected account."
+				/>
+			) : null}
+			{driveResource ? (
+				<WorkspaceDriveBrowser
+					key={driveResource.id}
+					workspaceId={workspaceId}
+					resource={driveResource}
+					open={driveOpen}
+					onOpenChange={setDriveOpen}
 				/>
 			) : null}
 			<Dialog
