@@ -309,8 +309,7 @@ hold an OS file lock at `~/.tedix/locks/db-check.lock` so separate checkouts
 using the same home directory queue before starting expensive DB checks.
 Do not delete the lock file to release it: the kernel releases the lock when
 its holders exit. Admission logs include queue time, load, wall time and child
-CPU time. Run `python3 packages/db/scripts/admit-db-check.test.py` from the
-repository root to check admission across independent working directories.
+CPU time.
 Locally the chain check restores the newest digest-verified workerd snapshot
 of applied migrations and replays only the pending remainder, publishing the
 extended snapshot after the ledger and foreign-key inspection pass. CI
