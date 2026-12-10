@@ -59,20 +59,12 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/kumo/table";
-import {
-	Empty,
-	EmptyContent,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
 import { SearchInput } from "@/components/kumo/search-input";
 import {
 	DisconnectConnectionDialog,
 	type DisconnectConnectionTarget,
 } from "@/components/connections-disconnect-dialog";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
@@ -522,17 +514,20 @@ function AppRowActions({
 
 export function AppsEmpty() {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<AppWindow size={20} />
-				</EmptyMedia>
-				<EmptyTitle>No apps yet</EmptyTitle>
-				<EmptyDescription>
-					Browse the catalog to add an app for your organization.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<AppWindow size={20} />}
+			title="No apps yet"
+			description="Browse the catalog to add an app for your organization."
+			action={
+				<Button
+					render={<KumoLink variant="plain" href="/explore/apps" />}
+					size="sm"
+					variant="outline"
+				>
+					Browse apps
+				</Button>
+			}
+		/>
 	);
 }
 
@@ -579,18 +574,11 @@ export function ConnectionRow({
 
 export function ConnectionsEmpty() {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<Plugs size={20} />
-				</EmptyMedia>
-				<EmptyTitle>No connections granted yet</EmptyTitle>
-				<EmptyDescription>
-					Apps that need an OAuth provider will show as setup needed until one
-					is connected.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<Plugs size={20} />}
+			title="No connections granted yet"
+			description="Connect an app's account from Connections. Apps that need one show as setup needed until then."
+		/>
 	);
 }
 
@@ -754,12 +742,6 @@ export function ConnectionsPanel({
 					<AlertDescription>{contextNote}</AlertDescription>
 				</Alert>
 			) : null}
-			<ListQueryBoundary
-				query={connections}
-				errorTitle="Connections are unavailable"
-				rows={2}
-				errorDescription={connectionFailureMessage(Boolean(contextNote))}
-			/>
 			{manage && disconnectMutation.isError && (
 				<Alert variant="destructive">
 					<AlertDescription>
@@ -769,26 +751,28 @@ export function ConnectionsPanel({
 					</AlertDescription>
 				</Alert>
 			)}
-			{connections.data && shownConnections.length === 0 && (
-				<ConnectionsEmpty />
-			)}
-			{connections.data && shownConnections.length > 0 && (
-				<>
-					{manage ? (
-						<Collection aria-label="Gateway connections">
-							{connectionRows}
-						</Collection>
-					) : (
-						<ul className="m-0 grid list-none gap-1 p-0">{connectionRows}</ul>
-					)}
-					{connections.data.data.length > CONNECTIONS_LIMIT && (
-						<Text role="body" tone="secondary" className="m-0">
-							Showing the first {CONNECTIONS_LIMIT} of{" "}
-							{formatCount(connections.data.data.length)} connections.
-						</Text>
-					)}
-				</>
-			)}
+			<ListState
+				query={connections}
+				label="connections"
+				rows={2}
+				errorHelp={connectionFailureMessage(Boolean(contextNote))}
+				isEmpty={shownConnections.length === 0}
+				empty={<ConnectionsEmpty />}
+			>
+				{manage ? (
+					<Collection aria-label="Gateway connections">
+						{connectionRows}
+					</Collection>
+				) : (
+					<ul className="m-0 grid list-none gap-1 p-0">{connectionRows}</ul>
+				)}
+				{(connections.data?.data.length ?? 0) > CONNECTIONS_LIMIT && (
+					<Text role="body" tone="secondary" className="m-0">
+						Showing the first {CONNECTIONS_LIMIT} of{" "}
+						{formatCount(connections.data?.data.length ?? 0)} connections.
+					</Text>
+				)}
+			</ListState>
 			{manage && (
 				<Text as="p" role="body" tone="secondary" className="m-0">
 					<KumoLink href="/account/connections">
@@ -1113,177 +1097,185 @@ export function AppsPage({
 						)
 					}
 				>
-					<ListQueryBoundary
+					<ListState
 						query={
 							apps.isFetchNextPageError
 								? { ...apps, refetch: apps.fetchNextPage }
 								: apps
 						}
-						errorTitle={
-							apps.isFetchNextPageError
-								? "Some apps could not be loaded"
-								: "Apps are unavailable"
+						label={apps.isFetchNextPageError ? "some apps" : "apps"}
+						isEmpty={!apps.hasNextPage && filteredRows.length === 0}
+						empty={
+							installedApps.length === 0 ? (
+								<AppsEmpty />
+							) : (
+								<ListEmpty
+									icon={<MagnifyingGlass size={20} />}
+									title={
+										filter === "all"
+											? "No installed apps match this search"
+											: "No apps match this filter"
+									}
+									description={
+										filter === "all"
+											? "Try another name, or clear the search."
+											: "Choose another filter, or show all apps."
+									}
+									action={
+										<span className="flex flex-wrap justify-center gap-2">
+											{search.q && (
+												<Button
+													variant="secondary"
+													onClick={() => changeSearch("")}
+												>
+													Clear search
+												</Button>
+											)}
+											{filter !== "all" && (
+												<Button
+													variant="secondary"
+													onClick={() => changeFilter("all")}
+												>
+													Show all apps
+												</Button>
+											)}
+										</span>
+									}
+								/>
+							)
 						}
-					/>
-					{apps.hasNextPage && !apps.isFetchNextPageError && (
-						<Text as="p" role="label" tone="secondary" className="m-0">
-							Loading more apps…
-						</Text>
-					)}
-					{apps.data && !apps.hasNextPage && installedApps.length === 0 && (
-						<AppsEmpty />
-					)}
-					{apps.data &&
-					!apps.hasNextPage &&
-					installedApps.length > 0 &&
-					filteredRows.length === 0 ? (
-						<Empty appearance="quiet">
-							<EmptyHeader>
-								<EmptyMedia variant="icon">
-									<MagnifyingGlass size={20} />
-								</EmptyMedia>
-								<EmptyTitle>
-									{filter === "all"
-										? "No installed apps match this search"
-										: "No apps match this filter"}
-								</EmptyTitle>
-							</EmptyHeader>
-							<EmptyContent>
-								{search.q && (
-									<Button variant="secondary" onClick={() => changeSearch("")}>
-										Clear search
-									</Button>
-								)}
-								{filter !== "all" && (
-									<Button
-										variant="secondary"
-										onClick={() => changeFilter("all")}
-									>
-										Show all apps
-									</Button>
-								)}
-							</EmptyContent>
-						</Empty>
-					) : null}
-					{apps.data && filteredRows.length > 0 && (
-						<>
-							<Surface tier="panel" className="overflow-hidden">
-								<Table scrollLabel="Installed apps" className="table-fixed">
-									<TableHeader className="max-sm:sr-only">
-										<TableRow>
-											<TableHead>App</TableHead>
-											<TableHead className="hidden w-36 sm:table-cell">
-												Account
-											</TableHead>
-											<TableHead className="hidden w-36 sm:table-cell">
-												Tools
-											</TableHead>
-											<TableHead className="w-34">
-												<span className="sr-only">Actions</span>
-											</TableHead>
-										</TableRow>
-									</TableHeader>
-									<TableBody>
-										{displayedRows.map(
-											({ app, connection, connectQuery, providerLogoUrl }) => {
-												const eligibility = eligibilityByAppId[app.id];
-												return (
-													<TableRow
-														key={app.id}
-														data-app-row=""
-														className="relative isolate has-[a:focus-visible]:bg-kumo-tint"
-													>
-														<TableCell className="min-w-0 max-sm:px-2">
-															<KumoLink
-																href={`/apps/${app.id}`}
-																variant="record"
-																aria-label={`${app.name}, ${connection.label}`}
-																className="static flex min-w-0 items-center gap-2 after:absolute after:inset-0 after:content-[''] focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-kumo-focus sm:gap-3"
-															>
-																<span className="relative shrink-0">
-																	<InstalledAppLogo
+					>
+						{apps.hasNextPage && !apps.isFetchNextPageError && (
+							<Text as="p" role="label" tone="secondary" className="m-0">
+								Loading more apps…
+							</Text>
+						)}
+						{filteredRows.length > 0 && (
+							<>
+								<Surface tier="panel" className="overflow-hidden">
+									<Table scrollLabel="Installed apps" className="table-fixed">
+										<TableHeader className="max-sm:sr-only">
+											<TableRow>
+												<TableHead>App</TableHead>
+												<TableHead className="hidden w-36 sm:table-cell">
+													Account
+												</TableHead>
+												<TableHead className="hidden w-36 sm:table-cell">
+													Tools
+												</TableHead>
+												<TableHead className="w-34">
+													<span className="sr-only">Actions</span>
+												</TableHead>
+											</TableRow>
+										</TableHeader>
+										<TableBody>
+											{displayedRows.map(
+												({
+													app,
+													connection,
+													connectQuery,
+													providerLogoUrl,
+												}) => {
+													const eligibility = eligibilityByAppId[app.id];
+													return (
+														<TableRow
+															key={app.id}
+															data-app-row=""
+															className="relative isolate has-[a:focus-visible]:bg-kumo-tint"
+														>
+															<TableCell className="min-w-0 max-sm:px-2">
+																<KumoLink
+																	href={`/apps/${app.id}`}
+																	variant="record"
+																	aria-label={`${app.name}, ${connection.label}`}
+																	className="static flex min-w-0 items-center gap-2 after:absolute after:inset-0 after:content-[''] focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-kumo-focus sm:gap-3"
+																>
+																	<span className="relative shrink-0">
+																		<InstalledAppLogo
+																			app={app}
+																			providerLogoUrl={providerLogoUrl}
+																		/>
+																		<span
+																			aria-hidden
+																			data-tone={connection.tone}
+																			className="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-kumo-line ring-2 ring-kumo-base data-[tone=done]:bg-kumo-success data-[tone=warn]:bg-kumo-warning sm:hidden"
+																		/>
+																	</span>
+																	<AppRowMain
 																		app={app}
-																		providerLogoUrl={providerLogoUrl}
+																		eligibility={eligibility}
 																	/>
-																	<span
-																		aria-hidden
-																		data-tone={connection.tone}
-																		className="absolute -end-0.5 -bottom-0.5 size-2.5 rounded-full bg-kumo-line ring-2 ring-kumo-base data-[tone=done]:bg-kumo-success data-[tone=warn]:bg-kumo-warning sm:hidden"
-																	/>
-																</span>
-																<AppRowMain
+																</KumoLink>
+															</TableCell>
+															<TableCell className="hidden sm:table-cell">
+																<AppChip tone={connection.tone}>
+																	{connection.label}
+																</AppChip>
+															</TableCell>
+															<TableCell className="hidden whitespace-normal sm:table-cell">
+																<Text as="span" role="label" tone="secondary">
+																	{eligibility
+																		? toolCountLabel(eligibility.result)
+																		: "Unavailable"}
+																</Text>
+															</TableCell>
+															<TableCell className="text-right max-sm:w-[7.75rem] max-sm:px-2">
+																<AppRowActions
 																	app={app}
-																	eligibility={eligibility}
+																	connectQuery={connectQuery}
+																	onDetails={(check, trigger) => {
+																		setDetails({
+																			appId: app.id,
+																			open: true,
+																			trigger,
+																		});
+																		if (
+																			check &&
+																			serviceChecks[app.id]?.status !==
+																				"checking"
+																		) {
+																			void checkService(app);
+																		}
+																	}}
 																/>
-															</KumoLink>
-														</TableCell>
-														<TableCell className="hidden sm:table-cell">
-															<AppChip tone={connection.tone}>
-																{connection.label}
-															</AppChip>
-														</TableCell>
-														<TableCell className="hidden whitespace-normal sm:table-cell">
-															<Text as="span" role="label" tone="secondary">
-																{eligibility
-																	? toolCountLabel(eligibility.result)
-																	: "Unavailable"}
-															</Text>
-														</TableCell>
-														<TableCell className="text-right max-sm:w-[7.75rem] max-sm:px-2">
-															<AppRowActions
-																app={app}
-																connectQuery={connectQuery}
-																onDetails={(check, trigger) => {
-																	setDetails({
-																		appId: app.id,
-																		open: true,
-																		trigger,
-																	});
-																	if (
-																		check &&
-																		serviceChecks[app.id]?.status !== "checking"
-																	) {
-																		void checkService(app);
-																	}
-																}}
-															/>
-														</TableCell>
-													</TableRow>
-												);
-											},
-										)}
-									</TableBody>
-								</Table>
-							</Surface>
-							{filteredRows.length > APPS_VISIBLE_PAGE_SIZE ? (
-								<div
-									aria-live="polite"
-									className="flex flex-col items-center justify-between gap-2 sm:flex-row"
-								>
-									<Text as="p" role="label" tone="secondary">
-										Showing {displayedRows.length} of {filteredRows.length}{" "}
-										installed apps
-									</Text>
-									{displayedRows.length < filteredRows.length ? (
-										<Button
-											className="w-full sm:w-auto"
-											onClick={() =>
-												setVisibleLimit((limit) =>
-													Math.min(
-														limit + APPS_VISIBLE_PAGE_SIZE,
-														filteredRows.length,
-													),
-												)
-											}
-											variant="outline"
-										>
-											Show more
-										</Button>
-									) : null}
-								</div>
-							) : null}
-						</>
-					)}
+															</TableCell>
+														</TableRow>
+													);
+												},
+											)}
+										</TableBody>
+									</Table>
+								</Surface>
+								{filteredRows.length > APPS_VISIBLE_PAGE_SIZE ? (
+									<div
+										aria-live="polite"
+										className="flex flex-col items-center justify-between gap-2 sm:flex-row"
+									>
+										<Text as="p" role="label" tone="secondary">
+											Showing {displayedRows.length} of {filteredRows.length}{" "}
+											installed apps
+										</Text>
+										{displayedRows.length < filteredRows.length ? (
+											<Button
+												className="w-full sm:w-auto"
+												onClick={() =>
+													setVisibleLimit((limit) =>
+														Math.min(
+															limit + APPS_VISIBLE_PAGE_SIZE,
+															filteredRows.length,
+														),
+													)
+												}
+												variant="outline"
+											>
+												Show more
+											</Button>
+										) : null}
+									</div>
+								) : null}
+							</>
+						)}
+					</ListState>
 					{eligibility.isError && installedApps.length > 0 && (
 						<Text role="body" tone="secondary" className="m-0">
 							App permissions could not be checked. The apps are shown without

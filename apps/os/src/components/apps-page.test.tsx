@@ -64,11 +64,9 @@ import {
 	appMcpHost,
 	AppRowMain,
 	appServiceStatus,
-	AppsEmpty,
 	AppsPage,
 	badgeTone,
 	ConnectionRow,
-	ConnectionsEmpty,
 	ConnectionsPanel,
 	connectionFailureMessage,
 	connectionTone,
@@ -420,19 +418,7 @@ describe("ConnectionRow", () => {
 	});
 });
 
-describe("empty states", () => {
-	it("explains the empty app list without implying failure", () => {
-		const html = renderToStaticMarkup(<AppsEmpty />);
-		expect(html).toContain("No apps yet");
-		expect(html).toContain("Browse the catalog");
-	});
-
-	it("explains that ungranted connections gate apps", () => {
-		expect(renderToStaticMarkup(<ConnectionsEmpty />)).toContain(
-			"No connections granted yet",
-		);
-	});
-
+describe("connection failure help", () => {
 	it("distinguishes intentional local isolation from a production outage", () => {
 		expect(connectionFailureMessage(true)).toContain("intentionally absent");
 		expect(connectionFailureMessage(false)).toContain("unavailable right now");

@@ -46,6 +46,7 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Link } from "@/components/kumo/link";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { SharedWorkspacesList } from "@/components/shared-workspaces-list";
 import { WorkspaceDeleteDialog } from "@/components/workspace-delete-dialog";
 import { WorkspaceRowMenu } from "@/components/workspace-row-menu";
@@ -200,26 +201,6 @@ export function WorkspaceLibraryPage({
 					<ArchivedApps />
 				</>
 			) : null}
-			{view === "active" && workspaces.isPending ? (
-				<ListSkeleton rows={4} />
-			) : null}
-			{view === "active" && workspaces.isError ? (
-				<LoadError
-					title={
-						workspaces.data
-							? "Workspaces could not refresh"
-							: "Workspaces are unavailable"
-					}
-					error={workspaces.error}
-					onRetry={() => void workspaces.refetch()}
-					retrying={workspaces.isFetching}
-					help={
-						workspaces.data
-							? "Showing previously loaded workspaces."
-							: undefined
-					}
-				/>
-			) : null}
 			{view === "active" &&
 			(preferences.isError || favoriteRefreshFailed || favorite.isError) ? (
 				<div className="grid gap-4" aria-live="polite">
@@ -248,206 +229,215 @@ export function WorkspaceLibraryPage({
 					) : null}
 				</div>
 			) : null}
-			{view === "active" &&
-			workspaces.data &&
-			(workspaces.data.items.length > 0 || normalizedSearch) ? (
-				<div className="grid gap-4">
-					{groups.all.length > 0 ? (
+			{view === "active" ? (
+				<ListState
+					query={workspaces}
+					label="workspaces"
+					rows={4}
+					isEmpty={workspaces.data?.items.length === 0 && !normalizedSearch}
+					empty={
 						<>
-							<Collection
-								aria-label="Workspaces"
-								appearance="inline"
-								className="-mx-2 gap-0.5 divide-y-0"
-							>
-								{displayedWorkspaces.map(({ workspace, preference }) => {
-									const lastUsedAt = workspaceLastUsedAt({
-										workspace,
-										preference,
-									});
-									const lastOpened = lastUsedAt
-										? formatWorkspaceLastUsed(lastUsedAt)
-										: null;
-									const lastOpenedTitle = lastUsedAt
-										? `${preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`
-										: undefined;
-									const togglePin = () => {
-										if (!favoritesKnown || favoriteInFlight.current) return;
-										favoriteInFlight.current = true;
-										favorite.mutate({
-											workspaceId: workspace.id,
-											favorite: !(preference?.favorite ?? false),
-										});
-									};
-									return (
-										<WorkspaceRowMenu
-											key={workspace.id}
-											workspace={workspace}
-											pin={{
-												pinned: preference?.favorite ?? false,
-												disabled: !favoritesKnown || favorite.isPending,
-												onToggle: togglePin,
-											}}
-											buttonClassName="relative z-10 text-kumo-subtle"
-											render={
-												<WorkspaceListRow className="relative gap-1 rounded-lg p-0 pe-2 hover:bg-kumo-tint has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-kumo-focus has-[a:focus-visible]:ring-inset" />
-											}
-										>
-											{/* The link's overlay covers the whole row, date included;
-											    the favorite button sits above it as its own control. */}
-											<Link
-												className="static grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 text-left after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-transparent focus-visible:ring-0"
-												href={`/workspace/${workspace.id}`}
-												variant="collection"
-											>
-												<WorkspaceIdentity
-													workspace={workspace}
-													description={workspaceDescriptionForDisplay(
-														workspace.description,
-													)}
-													meta={
-														lastOpened ? (
-															<LastOpened
-																className="sm:hidden"
-																title={lastOpenedTitle}
-																value={lastOpened}
-															/>
-														) : null
-													}
-												/>
-												{lastOpened ? (
-													<LastOpened
-														className="max-sm:hidden"
-														title={lastOpenedTitle}
-														value={lastOpened}
-													/>
-												) : null}
-											</Link>
-											<WithTooltip
-												label={
-													favoritesKnown
-														? `${preference?.favorite ? "Remove from" : "Add to"} favorites`
-														: "Favorite state is unverified"
-												}
-											>
-												<Button
-													aria-label={
-														favoritesKnown
-															? `${preference?.favorite ? "Remove" : "Add"} ${workspace.name} ${preference?.favorite ? "from" : "to"} favorites`
-															: `Favorites unavailable for ${workspace.name}`
-													}
-													aria-pressed={
-														favoritesKnown
-															? (preference?.favorite ?? false)
-															: undefined
-													}
-													disabled={!favoritesKnown || favorite.isPending}
-													className={cn(
-														"relative z-10 shrink-0",
-														favoritesKnown && preference?.favorite
-															? "text-kumo-link"
-															: "text-kumo-subtle",
-													)}
-													onClick={togglePin}
-													size="icon-sm"
-													variant="ghost"
-												>
-													{favoritesKnown ? (
-														<Star
-															size={16}
-															weight={preference?.favorite ? "fill" : "regular"}
-														/>
-													) : (
-														<Question size={16} />
-													)}
-												</Button>
-											</WithTooltip>
-										</WorkspaceRowMenu>
-									);
-								})}
-							</Collection>
-							{groups.all.length > WORKSPACES_VISIBLE_PAGE_SIZE ? (
-								<div
-									aria-live="polite"
-									className="flex flex-col items-center justify-between gap-2 sm:flex-row"
-								>
-									<Text as="p" role="label" tone="secondary">
-										Showing {displayedWorkspaces.length} of {groups.all.length}{" "}
-										workspaces
-									</Text>
-									{displayedWorkspaces.length < groups.all.length ? (
-										<Button
-											className="w-full sm:w-auto"
-											onClick={() =>
-												setVisibleLimit((limit) =>
-													Math.min(
-														limit + WORKSPACES_VISIBLE_PAGE_SIZE,
-														groups.all.length,
-													),
-												)
-											}
-											variant="outline"
-										>
-											Show more
-										</Button>
-									) : null}
-								</div>
-							) : null}
+							<ListEmpty
+								icon={<SquaresFour size={20} />}
+								title={
+									workspaces.data?.truncated
+										? "No workspaces in this loaded page"
+										: "No workspaces yet"
+								}
+								description={
+									workspaces.data?.truncated
+										? "More workspaces may exist beyond this page."
+										: "Create a workspace, or start from one of the templates below."
+								}
+								action={
+									<Button
+										onClick={() => void navigate({ to: "/blueprints" })}
+										size="sm"
+										variant="outline"
+									>
+										Browse templates
+									</Button>
+								}
+							/>
+							{workspaces.data?.truncated ? null : (
+								<WorkspaceTemplateStarters
+									onCreated={(workspaceId) =>
+										void navigate({
+											to: "/workspace/$workspaceId",
+											params: { workspaceId },
+										})
+									}
+								/>
+							)}
 						</>
-					) : workspaces.isSuccess && searchSettled ? (
-						<Empty
-							appearance="quiet"
-							title="No matching workspaces"
-							description={`No workspaces match “${normalizedSearch ?? search.trim()}”.`}
-						/>
-					) : null}
-					{workspaces.data.truncated ? (
-						<Text role="body" tone="secondary" className="m-0">
-							Showing the first {workspaces.data.items.length}{" "}
-							{workspaces.data.items.length === 1 ? "workspace" : "workspaces"}
-							{" — more exist beyond this page."}
-						</Text>
-					) : null}
-				</div>
-			) : null}
-			{view === "active" &&
-			workspaces.data &&
-			workspaces.isSuccess &&
-			workspaces.data.items.length === 0 &&
-			!normalizedSearch ? (
-				<>
-					<Empty
-						appearance="quiet"
-						icon={<SquaresFour size={20} />}
-						title={
-							workspaces.data.truncated
-								? "No workspaces in this loaded page"
-								: "No workspaces yet"
-						}
-						description={
-							workspaces.data.truncated
-								? "More workspaces may exist beyond this page."
-								: "Create a workspace or start from a template."
-						}
-					>
-						<Button
-							onClick={() => void navigate({ to: "/blueprints" })}
-							size="sm"
-							variant="outline"
-						>
-							Browse templates
-						</Button>
-					</Empty>
-					{workspaces.data.truncated ? null : (
-						<WorkspaceTemplateStarters
-							onCreated={(workspaceId) =>
-								void navigate({
-									to: "/workspace/$workspaceId",
-									params: { workspaceId },
-								})
-							}
-						/>
-					)}
-				</>
+					}
+				>
+					{() =>
+						workspaces.data ? (
+							<div className="grid gap-4">
+								{groups.all.length > 0 ? (
+									<>
+										<Collection
+											aria-label="Workspaces"
+											appearance="inline"
+											className="-mx-2 gap-0.5 divide-y-0"
+										>
+											{displayedWorkspaces.map(({ workspace, preference }) => {
+												const lastUsedAt = workspaceLastUsedAt({
+													workspace,
+													preference,
+												});
+												const lastOpened = lastUsedAt
+													? formatWorkspaceLastUsed(lastUsedAt)
+													: null;
+												const lastOpenedTitle = lastUsedAt
+													? `${preference?.lastOpenedAt ? "Last opened" : "Last changed"} ${absoluteTime(lastUsedAt)}`
+													: undefined;
+												const togglePin = () => {
+													if (!favoritesKnown || favoriteInFlight.current)
+														return;
+													favoriteInFlight.current = true;
+													favorite.mutate({
+														workspaceId: workspace.id,
+														favorite: !(preference?.favorite ?? false),
+													});
+												};
+												return (
+													<WorkspaceRowMenu
+														key={workspace.id}
+														workspace={workspace}
+														pin={{
+															pinned: preference?.favorite ?? false,
+															disabled: !favoritesKnown || favorite.isPending,
+															onToggle: togglePin,
+														}}
+														buttonClassName="relative z-10 text-kumo-subtle"
+														render={
+															<WorkspaceListRow className="relative gap-1 rounded-lg p-0 pe-2 hover:bg-kumo-tint has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-kumo-focus has-[a:focus-visible]:ring-inset" />
+														}
+													>
+														{/* The link's overlay covers the whole row, date included;
+													    the favorite button sits above it as its own control. */}
+														<Link
+															className="static grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2.5 text-left after:absolute after:inset-0 after:rounded-lg after:content-[''] hover:bg-transparent focus-visible:ring-0"
+															href={`/workspace/${workspace.id}`}
+															variant="collection"
+														>
+															<WorkspaceIdentity
+																workspace={workspace}
+																description={workspaceDescriptionForDisplay(
+																	workspace.description,
+																)}
+																meta={
+																	lastOpened ? (
+																		<LastOpened
+																			className="sm:hidden"
+																			title={lastOpenedTitle}
+																			value={lastOpened}
+																		/>
+																	) : null
+																}
+															/>
+															{lastOpened ? (
+																<LastOpened
+																	className="max-sm:hidden"
+																	title={lastOpenedTitle}
+																	value={lastOpened}
+																/>
+															) : null}
+														</Link>
+														<WithTooltip
+															label={
+																favoritesKnown
+																	? `${preference?.favorite ? "Remove from" : "Add to"} favorites`
+																	: "Favorite state is unverified"
+															}
+														>
+															<Button
+																aria-label={
+																	favoritesKnown
+																		? `${preference?.favorite ? "Remove" : "Add"} ${workspace.name} ${preference?.favorite ? "from" : "to"} favorites`
+																		: `Favorites unavailable for ${workspace.name}`
+																}
+																aria-pressed={
+																	favoritesKnown
+																		? (preference?.favorite ?? false)
+																		: undefined
+																}
+																disabled={!favoritesKnown || favorite.isPending}
+																className={cn(
+																	"relative z-10 shrink-0",
+																	favoritesKnown && preference?.favorite
+																		? "text-kumo-link"
+																		: "text-kumo-subtle",
+																)}
+																onClick={togglePin}
+																size="icon-sm"
+																variant="ghost"
+															>
+																{favoritesKnown ? (
+																	<Star
+																		size={16}
+																		weight={
+																			preference?.favorite ? "fill" : "regular"
+																		}
+																	/>
+																) : (
+																	<Question size={16} />
+																)}
+															</Button>
+														</WithTooltip>
+													</WorkspaceRowMenu>
+												);
+											})}
+										</Collection>
+										{groups.all.length > WORKSPACES_VISIBLE_PAGE_SIZE ? (
+											<div
+												aria-live="polite"
+												className="flex flex-col items-center justify-between gap-2 sm:flex-row"
+											>
+												<Text as="p" role="label" tone="secondary">
+													Showing {displayedWorkspaces.length} of{" "}
+													{groups.all.length} workspaces
+												</Text>
+												{displayedWorkspaces.length < groups.all.length ? (
+													<Button
+														className="w-full sm:w-auto"
+														onClick={() =>
+															setVisibleLimit((limit) =>
+																Math.min(
+																	limit + WORKSPACES_VISIBLE_PAGE_SIZE,
+																	groups.all.length,
+																),
+															)
+														}
+														variant="outline"
+													>
+														Show more
+													</Button>
+												) : null}
+											</div>
+										) : null}
+									</>
+								) : workspaces.isSuccess && searchSettled ? (
+									<ListEmpty
+										title="No matching workspaces"
+										description={`No workspaces match “${normalizedSearch ?? search.trim()}”. Try another name, or clear the search.`}
+									/>
+								) : null}
+								{workspaces.data.truncated ? (
+									<Text role="body" tone="secondary" className="m-0">
+										Showing the first {workspaces.data.items.length}{" "}
+										{workspaces.data.items.length === 1
+											? "workspace"
+											: "workspaces"}
+										{" — more exist beyond this page."}
+									</Text>
+								) : null}
+							</div>
+						) : null
+					}
+				</ListState>
 			) : null}
 		</Page>
 	);

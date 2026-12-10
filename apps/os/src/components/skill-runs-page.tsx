@@ -3,7 +3,6 @@ import { useParams } from "@tanstack/react-router";
 import type { SkillRunSummary } from "@tedix/api-contract/contracts/cognitive";
 import { useMemo } from "react";
 import { RunStatusChip } from "@/components/activity-runs";
-import { LoadError } from "@/components/kumo/alert";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -44,7 +43,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListState } from "@/components/list-state";
 import { SkillRunDiagnostics } from "@/components/skill-run-diagnostics";
 import { osApi } from "@/lib/api";
 import {
@@ -234,20 +233,13 @@ export function SkillRunsPage({
 					</Button>
 				) : null}
 			</div>
-			{runs.isError && runs.data ? (
-				<LoadError
-					title={<>Runs could not refresh</>}
-					error={runs.error}
-					onRetry={() => {
-						void runs.refetch();
-					}}
-					retrying={runs.isFetching}
-					help={`Showing runs loaded ${relativeTime(new Date(runs.dataUpdatedAt).toISOString())}; they may be out of date.`}
-				/>
-			) : (
-				<ListQueryBoundary query={runs} errorTitle="Runs unavailable" />
-			)}
-			{runs.data ? (
+			<ListState
+				query={runs}
+				label="runs"
+				// SkillRunTable says why it is empty: no runs, or none that match.
+				isEmpty={false}
+				empty={null}
+			>
 				<SkillRunTable
 					runs={rows}
 					filtered={filtered}
@@ -260,33 +252,33 @@ export function SkillRunsPage({
 					page={page}
 					canCancel={canCancel}
 				/>
-			) : null}
-			{runs.data && (page > 1 || rows.length >= SKILL_RUN_PAGE_SIZE) ? (
-				<nav
-					aria-label="Run history pages"
-					className="flex items-center justify-between gap-3"
-				>
-					<Button
-						variant="secondary"
-						disabled={page <= 1}
-						onClick={() =>
-							updateSearch({ page: page > 2 ? page - 1 : undefined })
-						}
+				{page > 1 || rows.length >= SKILL_RUN_PAGE_SIZE ? (
+					<nav
+						aria-label="Run history pages"
+						className="flex items-center justify-between gap-3"
 					>
-						Newer runs
-					</Button>
-					<Text role="label" tone="secondary">
-						Page {page}
-					</Text>
-					<Button
-						variant="secondary"
-						disabled={rows.length < SKILL_RUN_PAGE_SIZE}
-						onClick={() => updateSearch({ page: page + 1 })}
-					>
-						Older runs
-					</Button>
-				</nav>
-			) : null}
+						<Button
+							variant="secondary"
+							disabled={page <= 1}
+							onClick={() =>
+								updateSearch({ page: page > 2 ? page - 1 : undefined })
+							}
+						>
+							Newer runs
+						</Button>
+						<Text role="label" tone="secondary">
+							Page {page}
+						</Text>
+						<Button
+							variant="secondary"
+							disabled={rows.length < SKILL_RUN_PAGE_SIZE}
+							onClick={() => updateSearch({ page: page + 1 })}
+						>
+							Older runs
+						</Button>
+					</nav>
+				) : null}
+			</ListState>
 		</PageSection>
 	);
 }

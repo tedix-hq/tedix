@@ -27,20 +27,13 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
-import {
 	Tabs,
 	TabsContent,
 	TabsList,
 	TabsTrigger,
 } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { TeamMembersPanel } from "@/components/team-members";
 import { TeamRolesPanel } from "@/components/team-roles";
 import { useOsFormattingPreferences, formatCount } from "@/lib/format";
@@ -175,18 +168,11 @@ export function TediRow({ tedi }: { tedi: TediType }) {
 
 export function TeamEmpty() {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<UsersThree size={20} />
-				</EmptyMedia>
-				<EmptyTitle>No tedis yet</EmptyTitle>
-				<EmptyDescription>
-					A tedi is an agent that works with your team. Add one to help with
-					recurring tasks.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<UsersThree size={20} />}
+			title="No tedis yet"
+			description="A tedi is an agent that works with your team. Choose Add a tedi to set one up for recurring tasks."
+		/>
 	);
 }
 
@@ -349,66 +335,65 @@ function TediRosterPanel({
 					</>
 				}
 			>
-				<ListQueryBoundary
+				<ListState
 					query={tedis}
+					label="tedis"
 					rows={4}
-					errorTitle="Tedis could not be loaded"
-				/>
-				{tedis.data && total === 0 && !hasFilters && <TeamEmpty />}
-				{tedis.data && total === 0 && hasFilters ? (
-					<Empty
-						appearance="quiet"
-						icon={<MagnifyingGlass size={20} />}
-						title="No tedis match"
-						description="Try another name, role, or status."
-						contents={
-							<Button
-								variant="outline"
-								onClick={() => {
-									setSearch("");
-									setStatus("all");
-									onPageChange?.(1);
-								}}
+					isEmpty={total === 0}
+					empty={
+						hasFilters ? (
+							<ListEmpty
+								icon={<MagnifyingGlass size={20} />}
+								title="No tedis match"
+								description="Try another name, role, or status."
+								action={
+									<Button
+										variant="outline"
+										onClick={() => {
+											setSearch("");
+											setStatus("all");
+											onPageChange?.(1);
+										}}
+									>
+										Clear filters
+									</Button>
+								}
+							/>
+						) : (
+							<TeamEmpty />
+						)
+					}
+				>
+					<Collection aria-label="Tedis">
+						{roster.map((tedi) => (
+							<TediRow key={tedi.id} tedi={tedi} />
+						))}
+					</Collection>
+					{total > TEDI_ROSTER_LIMIT ? (
+						<div aria-live="polite">
+							<Pagination
+								className="flex-col items-stretch gap-3 border-kumo-hairline border-t pt-3 sm:flex-row sm:items-center"
+								page={page}
+								perPage={TEDI_ROSTER_LIMIT}
+								totalCount={total}
+								setPage={(nextPage) => onPageChange?.(nextPage)}
 							>
-								Clear filters
-							</Button>
-						}
-					/>
-				) : null}
-				{tedis.data && roster.length > 0 && (
-					<>
-						<Collection aria-label="Tedis">
-							{roster.map((tedi) => (
-								<TediRow key={tedi.id} tedi={tedi} />
-							))}
-						</Collection>
-						{total > TEDI_ROSTER_LIMIT ? (
-							<div aria-live="polite">
-								<Pagination
-									className="flex-col items-stretch gap-3 border-kumo-hairline border-t pt-3 sm:flex-row sm:items-center"
-									page={page}
-									perPage={TEDI_ROSTER_LIMIT}
-									totalCount={total}
-									setPage={(nextPage) => onPageChange?.(nextPage)}
-								>
-									<Pagination.Info>
-										{() => (
-											<>
-												Showing{" "}
-												{formatCount((page - 1) * TEDI_ROSTER_LIMIT + 1)}–
-												{formatCount(
-													(page - 1) * TEDI_ROSTER_LIMIT + roster.length,
-												)}{" "}
-												of {formatCount(total)} tedis
-											</>
-										)}
-									</Pagination.Info>
-									<Pagination.Controls controls="simple" />
-								</Pagination>
-							</div>
-						) : null}
-					</>
-				)}
+								<Pagination.Info>
+									{() => (
+										<>
+											Showing {formatCount((page - 1) * TEDI_ROSTER_LIMIT + 1)}–
+											{formatCount(
+												(page - 1) * TEDI_ROSTER_LIMIT + roster.length,
+											)}{" "}
+											of {formatCount(total)} tedis
+										</>
+									)}
+								</Pagination.Info>
+								<Pagination.Controls controls="simple" />
+							</Pagination>
+						</div>
+					) : null}
+				</ListState>
 			</ListLayout>
 		</div>
 	);

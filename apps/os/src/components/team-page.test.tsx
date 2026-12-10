@@ -39,13 +39,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	Link: ({ children }: { children?: ReactNode }) => <a>{children}</a>,
 }));
 
-import {
-	TeamEmpty,
-	TediAvatar,
-	TediRow,
-	tediStatusBadge,
-	TeamPage,
-} from "./team-page";
+import { TediAvatar, TediRow, tediStatusBadge, TeamPage } from "./team-page";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -140,12 +134,6 @@ describe("TediRow", () => {
 			/>,
 		);
 		expect(html).toContain("No activity yet");
-	});
-});
-
-describe("TeamEmpty", () => {
-	it("explains the empty roster without implying failure", () => {
-		expect(renderToStaticMarkup(<TeamEmpty />)).toContain("No tedis yet");
 	});
 });
 

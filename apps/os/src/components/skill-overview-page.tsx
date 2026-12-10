@@ -14,7 +14,6 @@ import {
 	CollapsibleDefaultContent,
 	CollapsibleDefaultTrigger,
 } from "@/components/kumo/collapsible";
-import { Empty } from "@/components/kumo/empty";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
 	PageSection,
@@ -25,7 +24,7 @@ import {
 } from "@/components/kumo/page";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SkillRunChart } from "@/components/skill-run-chart";
 import { SkillConnectionsList } from "@/components/skill-settings-page";
@@ -127,16 +126,13 @@ function SkillMetricsSection({ skillId }: { skillId: string }) {
 					}))}
 				/>
 			</SectionHeader>
-			<ListQueryBoundary
+			<ListState
 				query={runs}
-				errorTitle={
-					runs.data ? "Could not refresh runs" : "Run counts unavailable"
-				}
-				errorDescription={
-					runs.data
-						? "Showing counts read earlier; they may be out of date."
-						: undefined
-				}
+				label="run counts"
+				rows={1}
+				rowClassName="h-24"
+				isEmpty={false}
+				empty={null}
 			/>
 			{metrics ? (
 				<>
@@ -333,33 +329,26 @@ function SkillRecentRuns({ skillId }: { skillId: string }) {
 					View all runs
 				</Button>
 			</SectionHeader>
-			<ListQueryBoundary
+			<ListState
 				query={runs}
-				errorTitle={runs.data ? "Could not refresh runs" : "Runs unavailable"}
-				errorDescription={
-					runs.data
-						? "Showing previously loaded runs; their status may be out of date."
-						: undefined
-				}
-			/>
-			{runs.data ? (
-				rows.length === 0 ? (
-					<Empty
-						appearance="inline"
+				label="runs"
+				isEmpty={rows.length === 0}
+				empty={
+					<ListEmpty
 						title="No runs yet"
-						description="This skill has not run."
+						description="This skill has not run. Start it, or give it a schedule, and its runs appear here."
 					/>
-				) : (
-					<ul
-						aria-label="Recent runs"
-						className="m-0 grid list-none divide-y divide-kumo-line border-kumo-line border-y p-0"
-					>
-						{rows.map((run) => (
-							<RecentRunRow key={run.id} run={run} />
-						))}
-					</ul>
-				)
-			) : null}
+				}
+			>
+				<ul
+					aria-label="Recent runs"
+					className="m-0 grid list-none divide-y divide-kumo-line border-kumo-line border-y p-0"
+				>
+					{rows.map((run) => (
+						<RecentRunRow key={run.id} run={run} />
+					))}
+				</ul>
+			</ListState>
 		</PageSection>
 	);
 }

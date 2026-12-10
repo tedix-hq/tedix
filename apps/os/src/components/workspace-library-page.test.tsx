@@ -557,7 +557,7 @@ describe("WorkspaceLibraryPage", () => {
 		expect(container.textContent).toContain("No workspaces yet");
 		expect(container.textContent).toContain("Browse templates");
 		expect(container.textContent).toContain(
-			"Create a workspace or start from a template.",
+			"Create a workspace, or start from one of the templates below.",
 		);
 		expect(container.textContent).not.toContain("governed");
 		expect(container.textContent).not.toContain("Revenue Ops Starter");
@@ -1245,9 +1245,7 @@ describe("Workspace library recovery", () => {
 		});
 		await flush();
 		expect(container.textContent).toContain("Workspaces could not refresh");
-		expect(container.textContent).toContain(
-			"Showing previously loaded workspaces",
-		);
+		expect(container.textContent).toContain("Showing what loaded before");
 		expect(
 			container.querySelector(`a[href="/workspace/${WORKSPACE_ID}"]`),
 		).not.toBeNull();
@@ -1432,7 +1430,7 @@ describe("Workspace library recovery", () => {
 it("retries initial active discovery without fetching preferences or mutating", async () => {
 	api.workspaces.list.mockRejectedValue(new Error("active offline"));
 	const { container, root } = await renderPage();
-	expect(container.textContent).toContain("Workspaces are unavailable");
+	expect(container.textContent).toContain("Workspaces could not be loaded");
 	expect(container.textContent).not.toContain("No workspaces yet");
 	const preferenceCalls = api.workspacePreferences.list.mock.calls.length;
 	api.workspaces.list.mockResolvedValue({

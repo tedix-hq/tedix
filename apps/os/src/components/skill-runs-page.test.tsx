@@ -113,7 +113,7 @@ describe("skill run history", () => {
 	it("shows an error instead of empty history and retries the read", async () => {
 		read.mockRejectedValueOnce(new Error("History read failed"));
 		const { node } = await mount();
-		expect(node.textContent).toContain("Runs unavailable");
+		expect(node.textContent).toContain("Runs could not be loaded");
 		expect(node.textContent).toContain("History read failed");
 		expect(node.textContent).not.toContain("No runs to show");
 		read.mockResolvedValueOnce({ runs: [run] });
@@ -137,7 +137,7 @@ describe("skill run history", () => {
 			await new Promise((done) => setTimeout(done, 20));
 		});
 		expect(node.textContent).toContain("Runs could not refresh");
-		expect(node.textContent).toContain("they may be out of date");
+		expect(node.textContent).toContain("Showing what loaded before");
 		expect(node.textContent).toContain("Refresh failed");
 		expect(
 			node.querySelector('a[href="/work/runs/example-run"]'),

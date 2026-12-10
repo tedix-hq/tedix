@@ -60,19 +60,12 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/kumo/dropdown-menu";
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { SearchInput } from "@/components/kumo/search-input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { ResourceCard } from "@/components/resource-card";
-import { ListSkeleton } from "@/components/list-skeleton";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { useOutputsWebMcpTools } from "@/components/outputs-webmcp-tools";
 import { ShareDialog } from "@/components/share-controls";
 import { Tabs, TabsList, TabsTrigger } from "@/components/kumo/tabs";
@@ -886,93 +879,87 @@ export function OutputsPage() {
 						full library.
 					</Text>
 				)}
-				{outputs.isPending ? <ListSkeleton /> : null}
-				{outputs.isError ? (
-					<LoadError
-						title="Files are unavailable"
-						error={outputs.error}
-						onRetry={() => void outputs.refetch()}
-						retrying={outputs.isFetching}
-					/>
-				) : null}
-				{outputs.data &&
-				visibleOutputs.length === 0 &&
-				visibleApps.length === 0 &&
-				!apps.pending ? (
-					<Empty appearance="quiet">
-						<EmptyHeader>
-							<EmptyMedia variant="icon">
-								<EmptyIcon size={20} />
-							</EmptyMedia>
-							<EmptyTitle>
-								{allItems.length > 0
+				<ListState
+					query={outputs}
+					label="files"
+					isEmpty={
+						visibleOutputs.length === 0 &&
+						visibleApps.length === 0 &&
+						!apps.pending
+					}
+					empty={
+						<ListEmpty
+							icon={<EmptyIcon size={20} />}
+							title={
+								allItems.length > 0
 									? "No matching files"
 									: kind === "archived"
 										? "No archived files"
-										: "No files yet"}
-							</EmptyTitle>
-							<EmptyDescription>
-								{allItems.length > 0
+										: "No files yet"
+							}
+							description={
+								allItems.length > 0
 									? "Try another search, format, or sharing scope."
 									: kind === "archived"
 										? "Files you archive appear here, and you can restore them from the ⋯ menu."
-										: "Create a document from a blank page or a template. Documents, sheets, and presentations created with your tedi also appear here."}
-							</EmptyDescription>
-						</EmptyHeader>
-					</Empty>
-				) : null}
-				{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
-					<ul
-						className={
-							layout === "grid"
-								? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
-								: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
-						}
-					>
-						{displayedApps.map(({ gadget, workspace }) => (
-							<li key={`app:${gadget.id}`} className="min-w-0">
-								<WorkspaceAppCard
-									workspaceId={workspace.id}
-									gadget={gadget}
-									selected={false}
+										: "Create a document from a blank page or a template. Documents, sheets, and presentations created with your tedi also appear here."
+							}
+						/>
+					}
+				>
+					{visibleOutputs.length > 0 || visibleApps.length > 0 ? (
+						<ul
+							className={
+								layout === "grid"
+									? "output-library-items m-0 grid grid-cols-1 list-none gap-4 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+									: "output-library-items m-0 grid grid-cols-1 list-none gap-1 p-0"
+							}
+						>
+							{displayedApps.map(({ gadget, workspace }) => (
+								<li key={`app:${gadget.id}`} className="min-w-0">
+									<WorkspaceAppCard
+										workspaceId={workspace.id}
+										gadget={gadget}
+										selected={false}
+										layout={layout}
+										onOpen={() =>
+											void navigate({
+												to: "/workspace/$workspaceId",
+												params: { workspaceId: workspace.id },
+												search: {
+													pane: "workpiece",
+													workpiece: `gadget:${gadget.id}`,
+												},
+											})
+										}
+									/>
+								</li>
+							))}
+							{displayedOutputs.map((item) => (
+								<OutputCard
+									key={item.output.id}
+									item={item}
 									layout={layout}
-									onOpen={() =>
-										void navigate({
-											to: "/workspace/$workspaceId",
-											params: { workspaceId: workspace.id },
-											search: {
-												pane: "workpiece",
-												workpiece: `gadget:${gadget.id}`,
-											},
-										})
-									}
+									affordance={affordanceOf(item)}
+									onOpen={() => openOutput(item)}
+									onOpenStandalone={() => openStandaloneOutput(item)}
+									onOpenReadOnly={() => openReadOnlyOutput(item)}
+									onOpenWorkspace={() => openWorkspace(item)}
+									onRename={() => {
+										rename.reset();
+										setRenameTarget(item);
+									}}
+									onShare={() => setShareTarget(item)}
+									onArchive={() => {
+										if (!archive.isPending)
+											archive.mutate({ outputId: item.output.id });
+									}}
+									onRestore={() => restore.mutate({ outputId: item.output.id })}
 								/>
-							</li>
-						))}
-						{displayedOutputs.map((item) => (
-							<OutputCard
-								key={item.output.id}
-								item={item}
-								layout={layout}
-								affordance={affordanceOf(item)}
-								onOpen={() => openOutput(item)}
-								onOpenStandalone={() => openStandaloneOutput(item)}
-								onOpenReadOnly={() => openReadOnlyOutput(item)}
-								onOpenWorkspace={() => openWorkspace(item)}
-								onRename={() => {
-									rename.reset();
-									setRenameTarget(item);
-								}}
-								onShare={() => setShareTarget(item)}
-								onArchive={() => {
-									if (!archive.isPending)
-										archive.mutate({ outputId: item.output.id });
-								}}
-								onRestore={() => restore.mutate({ outputId: item.output.id })}
-							/>
-						))}
-					</ul>
-				) : null}
+							))}
+						</ul>
+					) : null}
+				</ListState>
 				{visibleCount > OUTPUT_LIBRARY_PAGE_SIZE ? (
 					<div
 						className="flex min-h-11 items-center justify-between gap-3 border-kumo-hairline border-t pt-3"

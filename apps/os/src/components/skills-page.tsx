@@ -48,7 +48,7 @@ import {
 	EmptyMedia,
 	EmptyTitle,
 } from "@/components/kumo/empty";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { SkillChip, type ChipTone } from "@/components/skill-chip";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { Text } from "@/components/kumo/text";
@@ -845,47 +845,43 @@ export function SkillsPage({
 			>
 				{search.section === "skills" ? (
 					<PageSection>
-						<ListQueryBoundary
+						<ListState
 							query={skills}
-							errorTitle="Skills are unavailable"
-						/>
-						{skills.data &&
-							skillEntries.length === 0 &&
-							(search.q || search.catalogView !== "reusable" ? (
-								<Empty appearance="inline">
-									<EmptyDescription>No matching skills.</EmptyDescription>
-								</Empty>
-							) : (
-								<SkillsEmpty />
-							))}
-						{skills.data && skillEntries.length > 0 && (
-							<>
-								{readySkills.length > 0 && (
+							label="skills"
+							isEmpty={skillEntries.length === 0}
+							empty={
+								search.q || search.catalogView !== "reusable" ? (
+									<ListEmpty
+										title="No matching skills"
+										description="Try another search, or show every skill."
+									/>
+								) : (
+									<SkillsEmpty />
+								)
+							}
+						>
+							{readySkills.length > 0 && (
+								<SkillCatalogTree entries={readySkills} {...catalogTreeProps} />
+							)}
+							{otherSkills.length > 0 && (
+								<>
+									{readySkills.length > 0 && (
+										<Text as="h2" role="section">
+											Other skills
+										</Text>
+									)}
 									<SkillCatalogTree
-										entries={readySkills}
+										entries={otherSkills}
 										{...catalogTreeProps}
 									/>
-								)}
-								{otherSkills.length > 0 && (
-									<>
-										{readySkills.length > 0 && (
-											<Text as="h2" role="section">
-												Other skills
-											</Text>
-										)}
-										<SkillCatalogTree
-											entries={otherSkills}
-											{...catalogTreeProps}
-										/>
-									</>
-								)}
-								<SkillsPagination
-									total={skills.data.total}
-									search={search}
-									onSearchChange={onSearchChange}
-								/>
-							</>
-						)}
+								</>
+							)}
+							<SkillsPagination
+								total={skills.data?.total ?? 0}
+								search={search}
+								onSearchChange={onSearchChange}
+							/>
+						</ListState>
 						{linkageDefinitions.isError &&
 							skills.data &&
 							skillEntries.length > 0 && (
@@ -906,43 +902,42 @@ export function SkillsPage({
 
 				{search.section === "workflows" ? (
 					<PageSection>
-						<ListQueryBoundary
+						<ListState
 							query={definitions}
-							errorTitle="Automations are unavailable"
-						/>
-						{definitions.data &&
-							workflowDefinitions.length === 0 &&
-							(search.q ? (
-								<Empty appearance="inline">
-									<EmptyDescription>No matching automations.</EmptyDescription>
-								</Empty>
-							) : (
-								<WorkflowsEmpty />
-							))}
-						{definitions.data && workflowDefinitions.length > 0 && (
-							<>
-								<Collection>
-									{workflowDefinitions.map((definition) => (
-										<WorkflowRow
-											key={definition.id}
-											definition={definition}
-											health={healthById[definition.id]}
-											schedules={
-												definition.kind === "dynamic_skill"
-													? (schedulesBySkillId[definition.skillId] ?? [])
-													: []
-											}
-											tediNames={tediNames}
-										/>
-									))}
-								</Collection>
-								<SkillsPagination
-									total={definitions.data.counts.total}
-									search={search}
-									onSearchChange={onSearchChange}
-								/>
-							</>
-						)}
+							label="automations"
+							isEmpty={workflowDefinitions.length === 0}
+							empty={
+								search.q ? (
+									<ListEmpty
+										title="No matching automations"
+										description="Try another search, or clear it to see every automation."
+									/>
+								) : (
+									<WorkflowsEmpty />
+								)
+							}
+						>
+							<Collection>
+								{workflowDefinitions.map((definition) => (
+									<WorkflowRow
+										key={definition.id}
+										definition={definition}
+										health={healthById[definition.id]}
+										schedules={
+											definition.kind === "dynamic_skill"
+												? (schedulesBySkillId[definition.skillId] ?? [])
+												: []
+										}
+										tediNames={tediNames}
+									/>
+								))}
+							</Collection>
+							<SkillsPagination
+								total={definitions.data?.counts.total ?? 0}
+								search={search}
+								onSearchChange={onSearchChange}
+							/>
+						</ListState>
 						{health.isError &&
 							definitions.data &&
 							workflowDefinitions.length > 0 && (

@@ -19,8 +19,7 @@ import {
 	SectionTitle,
 	SectionDescription,
 } from "@/components/kumo/page";
-import { Empty, EmptyDescription } from "@/components/kumo/empty";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import {
 	SkillScheduleDialog,
 	scheduleUpdateConfirmation,
@@ -105,169 +104,157 @@ export function SkillSchedulePage() {
 					</SectionDescription>
 				</SectionHeading>
 			</SectionHeader>
-			<ListQueryBoundary
+			<ListState
 				query={schedules}
-				errorTitle={
-					schedules.data
-						? "Could not refresh schedules"
-						: "Schedules unavailable"
+				label="schedules"
+				isEmpty={schedules.data?.schedules.length === 0}
+				empty={
+					<ListEmpty
+						title="No schedule"
+						description="This skill runs only when someone starts it. Add a schedule to run it on its own."
+					/>
 				}
-				errorDescription={
-					schedules.data
-						? "Showing previously loaded schedules; their status may be out of date."
-						: undefined
-				}
-			/>
-			{schedules.data &&
-				(schedules.data.schedules.length === 0 ? (
-					<Empty appearance="inline">
-						<EmptyDescription>
-							This skill has no schedule. It runs only when someone starts it.
-						</EmptyDescription>
-					</Empty>
-				) : (
-					<Collection>
-						{schedules.data.schedules.map((schedule) => {
-							const words = inWords(schedule.cron, schedule.nextFireAt);
-							const starts = startValues(schedule.params);
-							const hasNext =
-								Number.isFinite(Date.parse(schedule.nextFireAt)) &&
-								Date.parse(schedule.nextFireAt) > now;
-							return (
-								<li
-									key={schedule.id}
-									data-schedule-row
-									className="grid min-w-0 gap-1.5 px-4 py-3"
-								>
-									<span className="flex flex-wrap items-center gap-2">
-										<Text as="strong" role="body" data-schedule-cadence>
-											{words.text ?? "Custom schedule"}
-										</Text>
-										<Badge variant={schedule.enabled ? "success" : "outline"}>
-											{schedule.enabled ? "On" : "Off"}
-										</Badge>
-									</span>
-									<Text as="span" role="label" tone="secondary">
-										{!schedule.enabled
-											? "Off · no runs planned"
-											: hasNext
-												? `Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
-												: "Next run unavailable"}
-										{schedule.lastFireAt
-											? ` · last ran ${relativeTime(schedule.lastFireAt)}`
+			>
+				<Collection>
+					{(schedules.data?.schedules ?? []).map((schedule) => {
+						const words = inWords(schedule.cron, schedule.nextFireAt);
+						const starts = startValues(schedule.params);
+						const hasNext =
+							Number.isFinite(Date.parse(schedule.nextFireAt)) &&
+							Date.parse(schedule.nextFireAt) > now;
+						return (
+							<li
+								key={schedule.id}
+								data-schedule-row
+								className="grid min-w-0 gap-1.5 px-4 py-3"
+							>
+								<span className="flex flex-wrap items-center gap-2">
+									<Text as="strong" role="body" data-schedule-cadence>
+										{words.text ?? "Custom schedule"}
+									</Text>
+									<Badge variant={schedule.enabled ? "success" : "outline"}>
+										{schedule.enabled ? "On" : "Off"}
+									</Badge>
+								</span>
+								<Text as="span" role="label" tone="secondary">
+									{!schedule.enabled
+										? "Off · no runs planned"
+										: hasNext
+											? `Next run ${relativeTime(schedule.nextFireAt, new Date(now))} · ${absoluteTime(schedule.nextFireAt)}`
+											: "Next run unavailable"}
+									{schedule.lastFireAt
+										? ` · last ran ${relativeTime(schedule.lastFireAt)}`
+										: ""}
+								</Text>
+								<Text as="span" role="label" tone="secondary">
+									Runs as {tediNames[schedule.tediId] ?? "a tedi"}
+									{starts.length > 0
+										? ` · starts with ${starts.join(", ")}`
+										: ""}
+								</Text>
+								{schedule.lastError ? (
+									<Text as="span" role="label" tone="warning">
+										Last error:{" "}
+										{plainRunErrorReason(schedule.lastError) ??
+											"The run did not say why it failed."}
+									</Text>
+								) : null}
+								{schedule.lastBudgetBlockedAt ? (
+									<Text as="span" role="label" tone="warning">
+										Held back by the spending limit{" "}
+										{relativeTime(schedule.lastBudgetBlockedAt)}
+										{schedule.lastBudgetBlockedReason
+											? ` · ${schedule.lastBudgetBlockedReason}`
 											: ""}
 									</Text>
-									<Text as="span" role="label" tone="secondary">
-										Runs as {tediNames[schedule.tediId] ?? "a tedi"}
-										{starts.length > 0
-											? ` · starts with ${starts.join(", ")}`
-											: ""}
-									</Text>
-									{schedule.lastError ? (
-										<Text as="span" role="label" tone="warning">
-											Last error:{" "}
-											{plainRunErrorReason(schedule.lastError) ??
-												"The run did not say why it failed."}
-										</Text>
-									) : null}
-									{schedule.lastBudgetBlockedAt ? (
-										<Text as="span" role="label" tone="warning">
-											Held back by the spending limit{" "}
-											{relativeTime(schedule.lastBudgetBlockedAt)}
-											{schedule.lastBudgetBlockedReason
-												? ` · ${schedule.lastBudgetBlockedReason}`
-												: ""}
-										</Text>
-									) : null}
-									<span className="flex flex-wrap items-center gap-2">
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={update.isPending}
-											onClick={() =>
-												update.mutate({
-													id: schedule.skillId,
-													enabled: !schedule.enabled,
-												})
+								) : null}
+								<span className="flex flex-wrap items-center gap-2">
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={update.isPending}
+										onClick={() =>
+											update.mutate({
+												id: schedule.skillId,
+												enabled: !schedule.enabled,
+											})
+										}
+									>
+										{schedule.enabled ? "Turn off" : "Turn on"}
+									</Button>
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={update.isPending}
+										onClick={() => setEditing(schedule)}
+									>
+										Change time
+									</Button>
+									{schedule.lastRunId ? (
+										<Link
+											href={`/work/runs/${schedule.lastRunId}`}
+											variant="inline"
+											className="flex min-h-11 min-w-11 w-fit items-center"
+											title={
+												schedule.lastFireAt
+													? absoluteTime(schedule.lastFireAt)
+													: undefined
 											}
 										>
-											{schedule.enabled ? "Turn off" : "Turn on"}
-										</Button>
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={update.isPending}
-											onClick={() => setEditing(schedule)}
-										>
-											Change time
-										</Button>
-										{schedule.lastRunId ? (
-											<Link
-												href={`/work/runs/${schedule.lastRunId}`}
-												variant="inline"
-												className="flex min-h-11 min-w-11 w-fit items-center"
-												title={
-													schedule.lastFireAt
-														? absoluteTime(schedule.lastFireAt)
-														: undefined
-												}
-											>
-												Open latest run
-											</Link>
-										) : null}
-									</span>
-									{notices[schedule.skillId] ? (
-										<Text
-											as="span"
-											role="label"
-											tone="secondary"
-											className="m-0"
-											aria-live="polite"
-										>
-											{notices[schedule.skillId]}
-										</Text>
+											Open latest run
+										</Link>
 									) : null}
-									<Collapsible>
-										<CollapsibleDefaultTrigger>
-											Technical details
-										</CollapsibleDefaultTrigger>
-										<CollapsibleDefaultContent keepMounted>
-											<ul className="m-0 grid min-w-0 list-none gap-0.5 px-2 pt-1 pb-2">
-												{[
-													`Stored schedule (UTC): ${schedule.cron}`,
-													...(schedule.lastError
-														? [`Recorded error: ${schedule.lastError}`]
-														: []),
-													...(schedule.lastBudgetAdmissionClass
-														? [
-																`Spending class: ${schedule.lastBudgetAdmissionClass.replace(/_/g, " ")}`,
-															]
-														: []),
-													...(starts.length > 0
-														? [
-																`Start values: ${JSON.stringify(schedule.params)}`,
-															]
-														: []),
-													`Schedule id: ${schedule.id}`,
-												].map((line) => (
-													<li key={line}>
-														<Text
-															role="label"
-															tone="mono-secondary"
-															className="m-0 wrap-anywhere"
-														>
-															{line}
-														</Text>
-													</li>
-												))}
-											</ul>
-										</CollapsibleDefaultContent>
-									</Collapsible>
-								</li>
-							);
-						})}
-					</Collection>
-				))}
+								</span>
+								{notices[schedule.skillId] ? (
+									<Text
+										as="span"
+										role="label"
+										tone="secondary"
+										className="m-0"
+										aria-live="polite"
+									>
+										{notices[schedule.skillId]}
+									</Text>
+								) : null}
+								<Collapsible>
+									<CollapsibleDefaultTrigger>
+										Technical details
+									</CollapsibleDefaultTrigger>
+									<CollapsibleDefaultContent keepMounted>
+										<ul className="m-0 grid min-w-0 list-none gap-0.5 px-2 pt-1 pb-2">
+											{[
+												`Stored schedule (UTC): ${schedule.cron}`,
+												...(schedule.lastError
+													? [`Recorded error: ${schedule.lastError}`]
+													: []),
+												...(schedule.lastBudgetAdmissionClass
+													? [
+															`Spending class: ${schedule.lastBudgetAdmissionClass.replace(/_/g, " ")}`,
+														]
+													: []),
+												...(starts.length > 0
+													? [`Start values: ${JSON.stringify(schedule.params)}`]
+													: []),
+												`Schedule id: ${schedule.id}`,
+											].map((line) => (
+												<li key={line}>
+													<Text
+														role="label"
+														tone="mono-secondary"
+														className="m-0 wrap-anywhere"
+													>
+														{line}
+													</Text>
+												</li>
+											))}
+										</ul>
+									</CollapsibleDefaultContent>
+								</Collapsible>
+							</li>
+						);
+					})}
+				</Collection>
+			</ListState>
 			{update.isError ? (
 				<p className="m-0 px-4 text-kumo-danger text-sm" role="alert">
 					{(update.error as Error).message}

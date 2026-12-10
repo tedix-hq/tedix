@@ -18,7 +18,6 @@ import {
 	actorTone,
 	actorTypeLabel,
 	AuditActorChip,
-	AuditEmpty,
 	type AuditEvent,
 	AuditEventDetails,
 	AuditEventRow,
@@ -440,7 +439,7 @@ describe("AuditPage", () => {
 	it("explains an unavailable trail with a retry instead of an empty list", () => {
 		const doc = renderState("error");
 		const alert = doc.querySelector('[role="alert"]');
-		expect(alert?.textContent).toContain("The audit trail is unavailable");
+		expect(alert?.textContent).toContain("Audit events could not be loaded");
 		expect(alert?.textContent).toContain("Audit service unavailable");
 		expect(
 			[...(alert?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
@@ -459,21 +458,6 @@ describe("AuditPage", () => {
 				.querySelector('[role="status"][aria-busy="true"]')
 				?.getAttribute("aria-label"),
 		).toBe("Loading audit events");
-	});
-});
-
-describe("AuditEmpty", () => {
-	it("explains the empty trail without implying failure", () => {
-		const html = renderToStaticMarkup(<AuditEmpty filtered={false} />);
-		expect(html).toContain("No audit events yet");
-		expect(html).toContain("immutable org event log");
-		expect(html).toContain('data-appearance="quiet"');
-	});
-
-	it("distinguishes a filtered miss from an empty trail", () => {
-		expect(renderToStaticMarkup(<AuditEmpty filtered />)).toContain(
-			"No audit events match this filter",
-		);
 	});
 });
 

@@ -205,7 +205,7 @@ describe("manifest skill schedule clocks", () => {
 	it("recovers a failed discovery with a read and returns to loading while fetching", async () => {
 		mocks.read.mockRejectedValueOnce(new Error("Discovery failed"));
 		const { node } = await mount();
-		expect(node.textContent).toContain("Schedules unavailable");
+		expect(node.textContent).toContain("Schedules could not be loaded");
 		expect(node.textContent).not.toContain("has no schedule");
 		const retry = [...node.querySelectorAll("button")].find(
 			(button) => button.textContent?.trim() === "Retry",
@@ -233,8 +233,8 @@ describe("manifest skill schedule clocks", () => {
 			await client.refetchQueries(skillSpecificSchedulesQueryOptions("alpha"));
 		});
 		await flush();
-		expect(node.textContent).toContain("Could not refresh schedules");
-		expect(node.textContent).toContain("Showing previously loaded schedules");
+		expect(node.textContent).toContain("Schedules could not refresh");
+		expect(node.textContent).toContain("Showing what loaded before");
 		expect(node.textContent).toContain("Next run in 1h");
 	});
 	it("heads each row with the cadence in words and keeps the stored expression under Technical details", async () => {

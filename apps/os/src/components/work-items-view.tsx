@@ -12,7 +12,6 @@ import { useId, useMemo } from "react";
 import type { z } from "zod";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
-import { Empty } from "@/components/kumo/empty";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { PageToolbar } from "@/components/kumo/page";
@@ -44,10 +43,9 @@ import {
 import { useWorkPrincipalNames } from "@/components/work-operations-shared";
 import {
 	TruncatedWorkLink,
-	WorkListSkeleton,
 	WorkSectionIntro,
-	WorkReadFailure,
 } from "@/components/work-surface-primitives";
+import { ListEmpty, ListState } from "@/components/list-state";
 import {
 	projectListQueryOptions,
 	workItemPagesQueryOptions,
@@ -769,52 +767,58 @@ export function WorkItemsView({
 						check runners make before they start a task.
 					</Text>
 				) : null}
-				{pages.isPending ? (
-					<WorkListSkeleton rows={8} label="Loading Work Items" />
-				) : pages.isError && !items.length ? (
-					<WorkReadFailure
-						title="Work Items unavailable"
-						error={pages.error}
-						onRetry={() => pages.refetch()}
-						retrying={pages.isRefetching}
+				<ListState
+					query={pages}
+					label="Work Items"
+					rows={8}
+					rowClassName="h-11"
+					isEmpty={!items.length}
+					empty={
+						filters.status ||
+						filters.project ||
+						filters.executor ||
+						filters.readiness ? (
+							<ListEmpty
+								title="No Work Items match these filters"
+								description="Clear a filter to see more Work Items."
+							/>
+						) : (
+							<ListEmpty
+								title={
+									done ? "No finished Work Items yet" : "No Work Items yet"
+								}
+								description={
+									done
+										? "Work Items appear here once they are completed or cancelled."
+										: "Ask an agent in a workspace chat to plan work. Accepted Work Items appear here."
+								}
+							/>
+						)
+					}
+				>
+					<AllWorkTable
+						items={items}
+						projectNames={projectNames}
+						principalNames={principalNames}
 					/>
-				) : items.length ? (
-					<>
-						<AllWorkTable
-							items={items}
-							projectNames={projectNames}
-							principalNames={principalNames}
-						/>
-						<PageToolbar appearance="inline">
-							<Text tone="secondary" aria-live="polite">
-								{pages.hasNextPage
-									? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
-									: `${total} ${total === 1 ? "Work Item" : "Work Items"}`}
-							</Text>
-							{pages.hasNextPage ? (
-								<Button
-									variant="outline"
-									onClick={() => void pages.fetchNextPage()}
-									disabled={pages.isFetchingNextPage}
-									loading={pages.isFetchingNextPage}
-								>
-									Show more
-								</Button>
-							) : null}
-						</PageToolbar>
-					</>
-				) : (
-					<Empty
-						title={
-							filters.status ||
-							filters.project ||
-							filters.executor ||
-							filters.readiness
-								? "No Work Items match these filters"
-								: "No Work Items yet"
-						}
-					/>
-				)}
+					<PageToolbar appearance="inline">
+						<Text tone="secondary" aria-live="polite">
+							{pages.hasNextPage
+								? `Showing the ${items.length} newest of ${total}. Priority order covers what is shown.`
+								: `${total} ${total === 1 ? "Work Item" : "Work Items"}`}
+						</Text>
+						{pages.hasNextPage ? (
+							<Button
+								variant="outline"
+								onClick={() => void pages.fetchNextPage()}
+								disabled={pages.isFetchingNextPage}
+								loading={pages.isFetchingNextPage}
+							>
+								Show more
+							</Button>
+						) : null}
+					</PageToolbar>
+				</ListState>
 			</ListLayout>
 		</>
 	);

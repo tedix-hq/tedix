@@ -13,7 +13,6 @@ import * as z from "zod";
 import { AUDIT_EXPORT_TRUNCATED_FILENAME } from "@tedix/api-contract/schemas/audit";
 import { FormInput } from "@/components/forms/form-input";
 import { Text } from "@/components/kumo/text";
-import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
@@ -37,13 +36,6 @@ import {
 } from "@/components/kumo/collapsible";
 import { Collection, PageToolbar } from "@/components/kumo/page";
 import { ListLayout, PageShell } from "@/components/kumo/page-shell";
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
 import { FormField } from "@/components/kumo/forms/form-field";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import {
@@ -55,7 +47,7 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { KumoTabs } from "@/components/kumo/tabs";
-import { ListSkeleton } from "@/components/list-skeleton";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { SectionEyebrow } from "@/components/section-eyebrow";
 import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
@@ -460,22 +452,17 @@ export function AuditEventDetails({
 
 export function AuditEmpty({ filtered }: { filtered: boolean }) {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<ClockCounterClockwise size={20} />
-				</EmptyMedia>
-				<EmptyTitle>
-					{filtered
-						? "No audit events match this filter"
-						: "No audit events yet"}
-				</EmptyTitle>
-				<EmptyDescription>
-					The audit trail is the immutable org event log — every action by a
-					user, tedi, or service is recorded here automatically as it happens.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<ClockCounterClockwise size={20} />}
+			title={
+				filtered ? "No audit events match this filter" : "No audit events yet"
+			}
+			description={
+				filtered
+					? "Clear the filter to see every recorded event."
+					: "Every action by a person, tedi, or service is recorded here as it happens. Events appear once someone in your organization starts working."
+			}
+		/>
 	);
 }
 
@@ -843,86 +830,81 @@ export function AuditPage({
 						})
 					}
 				/>
-				{activeQuery.isPending && (
-					<div role="status" aria-busy="true" aria-label="Loading audit events">
-						<ListSkeleton />
-					</div>
-				)}
-				{activeQuery.isError && (
-					<LoadError
-						title="The audit trail is unavailable"
-						error={activeQuery.error}
-						onRetry={() => void activeQuery.refetch()}
-						retrying={activeQuery.isFetching}
-					/>
-				)}
-				{activeQuery.data && activeQuery.data.data.length === 0 && (
-					<AuditEmpty filtered={filtered} />
-				)}
-				{activeQuery.data &&
-					(activeQuery.data.data.length > 0 || search.page > 1) && (
-						<>
-							<div aria-busy={activeQuery.isFetching || undefined}>
-								<AuditEventTable
-									events={activeQuery.data.data}
-									tediNames={tediNames}
-									onInspect={setInspectedEvent}
-								/>
-								<Collection aria-label="Audit events" className="lg:hidden">
-									{activeQuery.data.data.map((event) => (
-										<AuditEventRow
-											key={event.id}
-											event={event}
-											tediNames={tediNames}
-											onInspect={setInspectedEvent}
-										/>
-									))}
-								</Collection>
-							</div>
-							{(search.page > 1 || activeQuery.data.pagination.hasMore) && (
-								<nav
-									aria-label="Audit pages"
-									className="flex items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
-								>
-									<Text role="caption">
-										{formatCount(activeQuery.data.pagination.total)} events ·
-										Page {formatCount(search.page)}
-									</Text>
-									<div className="flex gap-2">
-										<Button
-											variant="outline"
-											disabled={search.page <= 1 || activeQuery.isFetching}
-											onClick={() =>
-												onSearchChange({
-													page: search.page - 1,
-													cursors: search.cursors?.slice(0, -1) ?? [],
-												})
-											}
-										>
-											Previous
-										</Button>
-										<Button
-											variant="outline"
-											disabled={
-												!activeQuery.data.pagination.nextCursor ||
-												activeQuery.isFetching
-											}
-											onClick={() => {
-												const cursor = activeQuery.data?.pagination.nextCursor;
-												if (cursor)
+				<ListState
+					query={activeQuery}
+					label="audit events"
+					isEmpty={activeQuery.data?.data.length === 0 && search.page <= 1}
+					empty={<AuditEmpty filtered={filtered} />}
+				>
+					{() => {
+						const data = activeQuery.data;
+						return data ? (
+							<>
+								{data.data.length === 0 ? (
+									<AuditEmpty filtered={filtered} />
+								) : null}
+								<div aria-busy={activeQuery.isFetching || undefined}>
+									<AuditEventTable
+										events={data.data}
+										tediNames={tediNames}
+										onInspect={setInspectedEvent}
+									/>
+									<Collection aria-label="Audit events" className="lg:hidden">
+										{data.data.map((event) => (
+											<AuditEventRow
+												key={event.id}
+												event={event}
+												tediNames={tediNames}
+												onInspect={setInspectedEvent}
+											/>
+										))}
+									</Collection>
+								</div>
+								{(search.page > 1 || data.pagination.hasMore) && (
+									<nav
+										aria-label="Audit pages"
+										className="flex items-center justify-between gap-3 border-kumo-hairline border-t pt-3"
+									>
+										<Text role="caption">
+											{formatCount(data.pagination.total)} events · Page{" "}
+											{formatCount(search.page)}
+										</Text>
+										<div className="flex gap-2">
+											<Button
+												variant="outline"
+												disabled={search.page <= 1 || activeQuery.isFetching}
+												onClick={() =>
 													onSearchChange({
-														page: search.page + 1,
-														cursors: [...(search.cursors ?? []), cursor],
-													});
-											}}
-										>
-											Next
-										</Button>
-									</div>
-								</nav>
-							)}
-						</>
-					)}
+														page: search.page - 1,
+														cursors: search.cursors?.slice(0, -1) ?? [],
+													})
+												}
+											>
+												Previous
+											</Button>
+											<Button
+												variant="outline"
+												disabled={
+													!data.pagination.nextCursor || activeQuery.isFetching
+												}
+												onClick={() => {
+													const cursor = data.pagination.nextCursor;
+													if (cursor)
+														onSearchChange({
+															page: search.page + 1,
+															cursors: [...(search.cursors ?? []), cursor],
+														});
+												}}
+											>
+												Next
+											</Button>
+										</div>
+									</nav>
+								)}
+							</>
+						) : null;
+					}}
+				</ListState>
 			</ListLayout>
 			<Dialog
 				open={inspectedEvent !== null}

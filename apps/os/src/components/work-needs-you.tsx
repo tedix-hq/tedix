@@ -16,11 +16,7 @@ import {
 import { KumoTabs } from "@/components/kumo/tabs";
 import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
-import {
-	WorkEmpty,
-	WorkListSkeleton,
-	WorkReadFailure,
-} from "@/components/work-surface-primitives";
+import { ListEmpty, ListState } from "@/components/list-state";
 import {
 	projectListQueryOptions,
 	workTriageQueryOptions,
@@ -226,62 +222,66 @@ export function useNeedsYouList() {
 
 function NeedsYouTable({ list }: { list: ReturnType<typeof useNeedsYouList> }) {
 	const { rows } = list;
-	if (!list.ready && !rows.length)
-		return <WorkListSkeleton rows={6} label="Loading what needs you" />;
-	if (list.failed && !rows.length)
-		return (
-			<WorkReadFailure
-				title="What needs you could not be loaded"
-				onRetry={list.retry}
-			/>
-		);
-	if (!rows.length)
-		return (
-			<WorkEmpty
-				appearance="default"
-				title="Nothing needs you"
-				description="Decisions, approvals, questions and proposed work appear here when someone asks you."
-			/>
-		);
 	return (
-		<Table scrollLabel="Needs you" mobileLayout="stacked">
-			<TableHeader>
-				<TableRow>
-					<TableHead>What</TableHead>
-					<TableHead>Type</TableHead>
-					<TableHead>Waiting since</TableHead>
-				</TableRow>
-			</TableHeader>
-			<TableBody>
-				{rows.map((row) => (
-					<TableRow key={row.key}>
-						<TableCell className="whitespace-normal">
-							{/* One block child: a stacked cell is a flex row. */}
-							<div className="min-w-0">
-								<Link variant="record" href={row.href}>
-									{row.title}
-								</Link>
-								{row.detail ? (
-									<Text as="p" role="caption" tone="secondary">
-										{row.detail}
-									</Text>
-								) : null}
-							</div>
-						</TableCell>
-						<TableCell label="Type">
-							<Badge variant={TYPE_BADGE[row.type]}>
-								{TYPE_LABELS[row.type]}
-							</Badge>
-						</TableCell>
-						<TableCell className="tabular-nums" label="Waiting since">
-							{row.at ? (
-								<time dateTime={row.at}>{relativeTime(row.at)}</time>
-							) : null}
-						</TableCell>
+		<ListState
+			query={{
+				isPending: !list.ready && !rows.length,
+				isError: list.failed,
+				error: undefined,
+				// A failed first read has nothing to show; a failed refresh keeps its rows.
+				data: rows.length || !list.failed ? rows : undefined,
+				refetch: list.retry,
+			}}
+			label="what needs you"
+			rows={6}
+			rowClassName="h-11"
+			isEmpty={!rows.length}
+			empty={
+				<ListEmpty
+					title="Nothing needs you"
+					description="Decisions, approvals, questions and proposed work appear here when someone asks you. Check In progress to see what is moving."
+				/>
+			}
+		>
+			<Table scrollLabel="Needs you" mobileLayout="stacked">
+				<TableHeader>
+					<TableRow>
+						<TableHead>What</TableHead>
+						<TableHead>Type</TableHead>
+						<TableHead>Waiting since</TableHead>
 					</TableRow>
-				))}
-			</TableBody>
-		</Table>
+				</TableHeader>
+				<TableBody>
+					{rows.map((row) => (
+						<TableRow key={row.key}>
+							<TableCell className="whitespace-normal">
+								{/* One block child: a stacked cell is a flex row. */}
+								<div className="min-w-0">
+									<Link variant="record" href={row.href}>
+										{row.title}
+									</Link>
+									{row.detail ? (
+										<Text as="p" role="caption" tone="secondary">
+											{row.detail}
+										</Text>
+									) : null}
+								</div>
+							</TableCell>
+							<TableCell label="Type">
+								<Badge variant={TYPE_BADGE[row.type]}>
+									{TYPE_LABELS[row.type]}
+								</Badge>
+							</TableCell>
+							<TableCell className="tabular-nums" label="Waiting since">
+								{row.at ? (
+									<time dateTime={row.at}>{relativeTime(row.at)}</time>
+								) : null}
+							</TableCell>
+						</TableRow>
+					))}
+				</TableBody>
+			</Table>
+		</ListState>
 	);
 }
 

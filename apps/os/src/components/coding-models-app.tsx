@@ -49,7 +49,7 @@ import {
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { LoadingArea } from "@/components/loading-area";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { osApi } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
 import { absoluteTime } from "@/lib/time";
@@ -179,17 +179,20 @@ export function CodingModelsApp() {
 		},
 	});
 
-	if (policyQuery.isPending)
-		return <LoadingArea className="h-40" label="Loading coding models" />;
-	if (policyQuery.isError || !policy)
+	if (!policy)
 		return (
-			<Alert variant="destructive">
-				<AlertTitle>Coding models could not be loaded</AlertTitle>
-				<AlertDescription>
-					{policyQuery.error?.message ??
-						"This organization has no runner policy to show."}
-				</AlertDescription>
-			</Alert>
+			<ListState
+				query={policyQuery}
+				label="providers"
+				rowClassName="h-24"
+				isEmpty
+				empty={
+					<ListEmpty
+						title="No provider settings yet"
+						description="This organization has no provider settings to show. Ask an organization owner or admin to add a provider."
+					/>
+				}
+			/>
 		);
 
 	const listed = effectiveProviders(policy);
@@ -204,6 +207,7 @@ export function CodingModelsApp() {
 	for (const [id, summary] of summaries)
 		if (!providers[id] && summary.reportedKind === "local")
 			providers[id] = reportedLocalProvider(summary);
+	const ordered = orderedProviders(providers, policy.sourceOrder);
 	const commit = (edit: () => OrganizationRunnerPolicy) => {
 		try {
 			save.mutate({ previous: policy, policy: edit() });
@@ -349,8 +353,23 @@ export function CodingModelsApp() {
 			<Text role="caption" tone="secondary">
 				Sources, in the order they are tried.
 			</Text>
-			{orderedProviders(providers, policy.sourceOrder).map(
-				([id, provider], index, all) => (
+			<ListState
+				query={policyQuery}
+				label="providers"
+				rowClassName="h-24"
+				isEmpty={ordered.length === 0}
+				empty={
+					<ListEmpty
+						title="No providers yet"
+						description={
+							canEdit
+								? "Choose Add provider, Your key or Your gateway to add one."
+								: "Ask an organization owner or admin to add a provider."
+						}
+					/>
+				}
+			>
+				{ordered.map(([id, provider], index, all) => (
 					<ProviderCard
 						key={id}
 						id={id}
@@ -495,8 +514,8 @@ export function CodingModelsApp() {
 							) : null
 						}
 					/>
-				),
-			)}
+				))}
+			</ListState>
 			{keyDialog && (
 				<ProviderKeyDialog
 					open

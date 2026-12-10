@@ -514,7 +514,7 @@ describe("OutputsPage", () => {
 		await flush();
 		expect(container.querySelector('[data-slot="page"]')).not.toBeNull();
 
-		expect(container.textContent).toContain("Files are unavailable");
+		expect(container.textContent).toContain("Files could not be loaded");
 		expect(container.textContent).toContain(
 			"API request timed out after 15000ms",
 		);

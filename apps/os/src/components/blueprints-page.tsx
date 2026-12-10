@@ -63,19 +63,12 @@ import {
 	SectionTitle,
 } from "@/components/kumo/page";
 import { SearchInput } from "@/components/kumo/search-input";
-import {
-	Empty,
-	EmptyDescription,
-	EmptyHeader,
-	EmptyMedia,
-	EmptyTitle,
-} from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Switch } from "@/components/kumo/switch";
 import { Text } from "@/components/kumo/text";
-import { ListQueryBoundary } from "@/components/list-query-boundary";
+import { ListEmpty, ListState } from "@/components/list-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
 import {
@@ -332,18 +325,11 @@ const BlueprintIcon = SURFACE_ICONS.blueprints;
 
 export function BlueprintsEmpty() {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<BlueprintIcon size={20} />
-				</EmptyMedia>
-				<EmptyTitle>No templates yet</EmptyTitle>
-				<EmptyDescription>
-					Save a workspace setup once, then reuse its apps, skills and
-					connections for new workspaces.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<BlueprintIcon size={20} />}
+			title="No templates yet"
+			description="Save a workspace setup once, then reuse its apps, skills and connections for new workspaces. Choose New template to start, or browse Explore."
+		/>
 	);
 }
 
@@ -1375,18 +1361,11 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 
 export function GalleryEmpty() {
 	return (
-		<Empty appearance="quiet">
-			<EmptyHeader>
-				<EmptyMedia variant="icon">
-					<BlueprintIcon size={20} />
-				</EmptyMedia>
-				<EmptyTitle>The gallery is empty</EmptyTitle>
-				<EmptyDescription>
-					No organization has published a blueprint to the gallery yet. Publish
-					one of your own blueprints to share it with every tenant.
-				</EmptyDescription>
-			</EmptyHeader>
-		</Empty>
+		<ListEmpty
+			icon={<BlueprintIcon size={20} />}
+			title="The gallery is empty"
+			description="No organization has published a template to the gallery yet. Publish one of your own templates to share it with every organization."
+		/>
 	);
 }
 
@@ -1656,26 +1635,30 @@ function GalleryExplore({
 					)}
 				</PageToolbar>
 			)}
-			<ListQueryBoundary
+			<ListState
 				query={gallery}
-				errorTitle="The gallery is unavailable"
-			/>
-			{gallery.data && gallery.data.items.length === 0 && <GalleryEmpty />}
-			{gallery.data &&
-				!focusId &&
-				gallery.data.items.length > 0 &&
-				visibleItems.length === 0 && (
-					<Empty appearance="quiet">
-						<EmptyDescription>
-							No templates match “{query.trim()}”.
-						</EmptyDescription>
-					</Empty>
+				label="the gallery"
+				isEmpty={
+					gallery.data?.items.length === 0 ||
+					(!focusId && visibleItems.length === 0)
+				}
+				empty={
+					gallery.data?.items.length === 0 ? (
+						<GalleryEmpty />
+					) : (
+						<ListEmpty
+							title="No matching templates"
+							description={`No templates match “${query.trim()}”. Try another name, or clear the search.`}
+						/>
+					)
+				}
+			>
+				{visibleItems.length > 0 && (
+					<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+						{visibleItems.map(renderCard)}
+					</ul>
 				)}
-			{gallery.data && visibleItems.length > 0 && (
-				<ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-					{visibleItems.map(renderCard)}
-				</ul>
-			)}
+			</ListState>
 		</PageSection>
 	);
 }
@@ -1952,67 +1935,66 @@ function MyBlueprints({
 					</Text>
 				)}
 			</PageToolbar>
-			<ListQueryBoundary
+			<ListState
 				query={blueprints}
-				errorTitle="Templates are unavailable"
-			/>
-			{blueprints.data && blueprints.data.items.length === 0 && (
-				<BlueprintsEmpty />
-			)}
-			{blueprints.data &&
-				blueprints.data.items.length > 0 &&
-				visibleItems.length === 0 && (
-					<Empty appearance="quiet">
-						<EmptyDescription>
-							{listedItems.length === 0
-								? "Every template here is archived. Turn on Show archived to see them."
-								: `No templates match “${query.trim()}”.`}
-						</EmptyDescription>
-					</Empty>
+				label="templates"
+				isEmpty={visibleItems.length === 0}
+				empty={
+					blueprints.data?.items.length === 0 ? (
+						<BlueprintsEmpty />
+					) : listedItems.length === 0 ? (
+						<ListEmpty
+							title="Every template here is archived"
+							description="Turn on Show archived to see them."
+						/>
+					) : (
+						<ListEmpty
+							title="No matching templates"
+							description={`No templates match “${query.trim()}”. Try another name, or clear the search.`}
+						/>
+					)
+				}
+			>
+				<Collection
+					aria-label="Owned templates"
+					data-slot="blueprint-owned-list"
+					className="min-w-0"
+				>
+					{displayedItems.map((blueprint) => (
+						<BlueprintRow
+							key={blueprint.id}
+							blueprint={blueprint}
+							onToggle={() => onSelect(blueprint.id)}
+						/>
+					))}
+				</Collection>
+				{visibleItems.length > BLUEPRINTS_VISIBLE_PAGE_SIZE ? (
+					<div className="flex justify-end">
+						{displayedItems.length < visibleItems.length ? (
+							<Button
+								className="w-full sm:w-auto"
+								onClick={() =>
+									setVisibleLimit((limit) =>
+										Math.min(
+											limit + BLUEPRINTS_VISIBLE_PAGE_SIZE,
+											visibleItems.length,
+										),
+									)
+								}
+								variant="outline"
+							>
+								Show more
+							</Button>
+						) : null}
+					</div>
+				) : null}
+				{blueprints.data?.truncated && (
+					<Text role="body" tone="secondary" className="m-0">
+						Showing the first {formatCount(blueprints.data?.items.length ?? 0)}{" "}
+						templates — more exist beyond this page.
+					</Text>
 				)}
-			{blueprints.data && visibleItems.length > 0 && (
-				<>
-					<Collection
-						aria-label="Owned templates"
-						data-slot="blueprint-owned-list"
-						className="min-w-0"
-					>
-						{displayedItems.map((blueprint) => (
-							<BlueprintRow
-								key={blueprint.id}
-								blueprint={blueprint}
-								onToggle={() => onSelect(blueprint.id)}
-							/>
-						))}
-					</Collection>
-					{visibleItems.length > BLUEPRINTS_VISIBLE_PAGE_SIZE ? (
-						<div className="flex justify-end">
-							{displayedItems.length < visibleItems.length ? (
-								<Button
-									className="w-full sm:w-auto"
-									onClick={() =>
-										setVisibleLimit((limit) =>
-											Math.min(
-												limit + BLUEPRINTS_VISIBLE_PAGE_SIZE,
-												visibleItems.length,
-											),
-										)
-									}
-									variant="outline"
-								>
-									Show more
-								</Button>
-							) : null}
-						</div>
-					) : null}
-					{blueprints.data.truncated && (
-						<Text role="body" tone="secondary" className="m-0">
-							Showing the first {formatCount(blueprints.data.items.length)}{" "}
-							templates — more exist beyond this page.
-						</Text>
-					)}
-				</>
-			)}
+			</ListState>
 		</PageSection>
 	);
 }

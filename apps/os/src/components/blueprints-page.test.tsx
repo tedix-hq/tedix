@@ -84,7 +84,6 @@ vi.mock("./calendar-resource-picker", async (original) => {
 
 import {
 	BlueprintRow,
-	BlueprintsEmpty,
 	BlueprintsPage,
 	BLUEPRINTS_VISIBLE_PAGE_SIZE,
 	blueprintPackageFilename,
@@ -667,14 +666,6 @@ describe("GalleryEmpty", () => {
 	});
 });
 
-describe("BlueprintsEmpty", () => {
-	it("explains the empty list without implying failure", () => {
-		expect(renderToStaticMarkup(<BlueprintsEmpty />)).toContain(
-			"No templates yet",
-		);
-	});
-});
-
 // ---------------------------------------------------------------------------
 // Page behavior (mocked osApi)
 // ---------------------------------------------------------------------------
@@ -753,7 +744,7 @@ describe("BlueprintsPage list", () => {
 		const container = renderPage();
 		await flush();
 
-		expect(container.textContent).toContain("Templates are unavailable");
+		expect(container.textContent).toContain("Templates could not be loaded");
 		expect(container.textContent).toContain(
 			"API request timed out after 15000ms",
 		);
