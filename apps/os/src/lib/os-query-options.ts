@@ -833,6 +833,9 @@ export const workItemPagesQueryOptions = (
 		| "executor"
 		| "readiness"
 		| "includeReadiness"
+		| "titleContains"
+		| "priority"
+		| "accountableOwnerId"
 	>,
 ) =>
 	workListReadQuery().workItems.list.infiniteOptions({

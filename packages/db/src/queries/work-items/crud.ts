@@ -566,6 +566,8 @@ export interface ListWorkItemsPageOptions {
 	idPrefix?: string;
 	/** Case-insensitive title substring; LIKE wildcards stay literal. */
 	titleContains?: string;
+	/** Exactly this priority. */
+	priority?: WorkItemPriority;
 	/**
 	 * Exclude records with metadata.agentSession or a metadata.purposeContext
 	 * in `INTERNAL_WORK_PURPOSE_CONTEXTS` before pagination. This coarse prefilter
@@ -810,6 +812,9 @@ export async function listWorkItemsPage(
 					)
 			: undefined,
 		titleSubstringFilter(db, titleContains),
+		options.priority
+			? eq(storeWorkItems.priority, options.priority)
+			: undefined,
 		options.customerVisiblePreFilter
 			? and(
 					sql`${jsonRead(db, storeWorkItems.metadata, ["agentSession"])} IS NULL`,

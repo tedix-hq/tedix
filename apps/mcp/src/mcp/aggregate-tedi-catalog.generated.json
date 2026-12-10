@@ -9454,6 +9454,11 @@
 						"minLength": 1,
 						"maxLength": 200
 					},
+					"priority": {
+						"description": "Server-side filter: keep Work Items with exactly this priority.",
+						"type": "string",
+						"enum": ["urgent", "high", "normal", "low"]
+					},
 					"customerVisibleOnly": {
 						"description": "Server-side PRE-FILTER that drops the dominant internal execution shapes (agent-session rows and transitional purpose contexts) before paging, so an embedded customer board is not paging through factory records to reach its own work. It is NOT the customer-visibility authority: the full rule has seven clauses and lives with the renderer, which must still apply it to what comes back.",
 						"type": "boolean"

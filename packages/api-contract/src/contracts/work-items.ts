@@ -397,6 +397,9 @@ export const workItemsContract = oc
 							.optional(),
 						// Case-insensitive title substring (LIKE wildcards are literal).
 						titleContains: z.string().min(1).max(200).optional(),
+						priority: WorkItemPrioritySchema.optional().describe(
+							"Server-side filter: keep Work Items with exactly this priority.",
+						),
 						customerVisibleOnly: z
 							.boolean()
 							.optional()

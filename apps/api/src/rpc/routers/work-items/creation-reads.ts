@@ -438,6 +438,7 @@ export const listProcedure = workList.handler(async ({ input, context }) => {
 			parentWorkItemId: input?.parentWorkItemId,
 			idPrefix: input?.idPrefix,
 			titleContains: input?.titleContains,
+			priority: input?.priority,
 			customerVisiblePreFilter: input?.customerVisibleOnly,
 			mattersThrough: input?.mattersThrough,
 			needsProject: input?.needsProject,

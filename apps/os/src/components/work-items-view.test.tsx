@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { TooltipProvider } from "@/components/kumo/tooltip";
+import { workHomeSearch } from "@/lib/work-home-search";
 import {
 	AllWorkTable,
 	allWorkQuery,
@@ -164,6 +165,24 @@ describe("All work list", () => {
 		});
 		for (const status of ["proposed", "accepted", "cancelled"] as const)
 			expect(allWorkQuery({ status })).toEqual({ disposition: status });
+	});
+
+	it("searches titles from two characters and filters by priority and owner on the server", () => {
+		expect(allWorkQuery({ q: "a" })).toEqual({
+			excludeDisposition: "proposed",
+		});
+		expect(
+			allWorkQuery({ q: " ship ", priority: "urgent", owner: "tedi-1" }),
+		).toEqual({
+			excludeDisposition: "proposed",
+			titleContains: "ship",
+			priority: "urgent",
+			accountableOwnerId: "tedi-1",
+		});
+		expect(workHomeSearch({ q: "ship", priority: "high", owner: "x" })).toEqual(
+			{ q: "ship", priority: "high", owner: "x" },
+		);
+		expect(workHomeSearch({ q: "  ", priority: "bogus" })).toEqual({});
 	});
 
 	it("links to proposed work with how many proposals wait there", () => {

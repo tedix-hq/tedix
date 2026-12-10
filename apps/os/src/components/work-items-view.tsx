@@ -8,10 +8,11 @@ import {
 	type WorkExecutor,
 	type WorkItem,
 } from "@tedix/api-contract/schemas/work-items";
-import { useId, useMemo } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { z } from "zod";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
 import { Link } from "@/components/kumo/link";
 import { PageToolbar } from "@/components/kumo/page";
@@ -60,7 +61,7 @@ import { OS_COPY } from "@/shared/os-copy";
 
 type WorkItemsFilters = Pick<
 	WorkHomeSearch,
-	"status" | "project" | "executor" | "readiness"
+	"status" | "project" | "executor" | "readiness" | "q" | "priority" | "owner"
 >;
 type WorkItemRow = Pick<
 	WorkItem,
@@ -589,7 +590,48 @@ export function allWorkQuery(filters: WorkItemsFilters) {
 		projectId: filters.project,
 		executor: filters.executor,
 		...(filters.readiness ? { readiness: filters.readiness } : {}),
+		...(titleText(filters) ? { titleContains: titleText(filters) } : {}),
+		...(filters.priority ? { priority: filters.priority } : {}),
+		...(filters.owner ? { accountableOwnerId: filters.owner } : {}),
 	};
+}
+
+/** Title text filters server-side from 2 characters; one character is too broad. */
+function titleText(filters: Pick<WorkItemsFilters, "q">): string | undefined {
+	const text = filters.q?.trim();
+	return text && text.length >= 2 ? text : undefined;
+}
+
+/** The title box keeps what was typed and writes the URL once typing pauses. */
+function TitleSearch({
+	value,
+	onChange,
+}: {
+	value: string | undefined;
+	onChange: (q: string | undefined) => void;
+}) {
+	const id = useId();
+	const [text, setText] = useState(value ?? "");
+	useEffect(() => setText(value ?? ""), [value]);
+	useEffect(() => {
+		const next = text.trim() || undefined;
+		if (next === (value?.trim() || undefined)) return;
+		const timer = setTimeout(() => onChange(next), 300);
+		return () => clearTimeout(timer);
+	}, [text, value, onChange]);
+	return (
+		<div className="grid min-w-0 gap-1">
+			<Label htmlFor={id}>{OS_COPY.work.searchTitle}</Label>
+			<Input
+				id={id}
+				type="search"
+				value={text}
+				placeholder={OS_COPY.work.searchTitlePlaceholder}
+				maxLength={200}
+				onChange={(event) => setText(event.target.value)}
+			/>
+		</div>
+	);
 }
 
 /** "2 ready to start · 119 cannot start yet", from the check runners use. */
@@ -699,8 +741,34 @@ export function WorkItemsView({
 			project: filters.project,
 			executor: filters.executor,
 			readiness: filters.readiness,
+			q: filters.q,
+			priority: filters.priority,
+			owner: filters.owner,
 			...next,
 		});
+	const owners = useMemo(() => {
+		const ids = new Set(loaded.map((item) => item.accountableOwnerId));
+		if (filters.owner) ids.add(filters.owner);
+		const byId = new Map<string, string>();
+		for (const item of loaded)
+			if (item.accountableOwnerId)
+				byId.set(
+					item.accountableOwnerId,
+					workOwnerName(
+						item.accountableOwnerType,
+						item.accountableOwnerId,
+						principalNames,
+					),
+				);
+		return Object.fromEntries(
+			[...ids]
+				.filter((owner): owner is string => Boolean(owner))
+				.map((owner) => [
+					owner,
+					byId.get(owner) ?? workOwnerName(null, owner, principalNames),
+				]),
+		);
+	}, [loaded, filters.owner, principalNames]);
 	const statuses = done ? DONE_STATUSES : WorkItemDispositionSchema.options;
 	return (
 		<>
@@ -717,11 +785,12 @@ export function WorkItemsView({
 					"aria-label": "Work filters",
 					appearance: "bounded",
 					className: done
-						? "grid sm:grid-cols-3 lg:max-w-3xl"
-						: "grid sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4",
+						? "grid sm:grid-cols-3 lg:max-w-5xl lg:grid-cols-5"
+						: "grid sm:grid-cols-2 lg:max-w-6xl lg:grid-cols-4 xl:grid-cols-7",
 				}}
 				toolbar={
 					<>
+						<TitleSearch value={filters.q} onChange={(q) => change({ q })} />
 						<Filter
 							label={OS_COPY.work.status}
 							value={filters.status}
@@ -740,6 +809,18 @@ export function WorkItemsView({
 							value={filters.project}
 							options={Object.fromEntries(projectNames)}
 							onChange={(project) => change({ project })}
+						/>
+						<Filter
+							label="Priority"
+							value={filters.priority}
+							options={PRIORITY_LABELS}
+							onChange={(priority) => change({ priority })}
+						/>
+						<Filter
+							label={OS_COPY.work.owner}
+							value={filters.owner}
+							options={owners}
+							onChange={(owner) => change({ owner })}
 						/>
 						<Filter<WorkExecutor>
 							label="Done by"
@@ -775,12 +856,15 @@ export function WorkItemsView({
 					isEmpty={!items.length}
 					empty={
 						filters.status ||
+						titleText(filters) ||
+						filters.priority ||
+						filters.owner ||
 						filters.project ||
 						filters.executor ||
 						filters.readiness ? (
 							<ListEmpty
-								title="No Work Items match these filters"
-								description="Clear a filter to see more Work Items."
+								title={OS_COPY.work.noMatch}
+								description="Clear a filter or the title text to see more Work Items."
 							/>
 						) : (
 							<ListEmpty

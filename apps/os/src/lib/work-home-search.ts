@@ -43,6 +43,10 @@ export type WorkHomeSearch = {
 	executor?: WorkExecutor;
 	/** All work: keep accepted Work that can start now, or Work that cannot yet. */
 	readiness?: "ready" | "not_ready";
+	/** All work and Done: title text (2+ characters filter), one priority, one owner. */
+	q?: string;
+	priority?: WorkItem["priority"];
+	owner?: string;
 };
 
 const uuid =
@@ -79,6 +83,20 @@ export function workHomeSearch(
 			? (search.executor as WorkExecutor)
 			: undefined,
 		readiness: oneOf(["ready", "not_ready"] as const, search.readiness),
+		q:
+			typeof search.q === "string" && search.q.trim()
+				? search.q.slice(0, 200)
+				: undefined,
+		priority: oneOf(
+			["urgent", "high", "normal", "low"] as const,
+			search.priority,
+		),
+		owner:
+			typeof search.owner === "string" &&
+			search.owner.length > 0 &&
+			search.owner.length <= 300
+				? search.owner
+				: undefined,
 	};
 	return Object.fromEntries(
 		Object.entries(values).filter(([, value]) => value !== undefined),
