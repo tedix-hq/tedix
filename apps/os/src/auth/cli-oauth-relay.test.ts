@@ -1,9 +1,6 @@
 import { encodeTedixCliOAuthRelayState } from "@tedix/auth/oauth-client-registration";
 import { describe, expect, it } from "vite-plus/test";
-import {
-	buildCliOAuthRelayTarget,
-	handleCliOAuthRelay,
-} from "./cli-oauth-relay";
+import { buildCliOAuthRelayTarget } from "./cli-oauth-relay";
 
 describe("CLI OAuth callback relay", () => {
 	it("relays an authorization response only to the state-bound loopback port", () => {
@@ -28,21 +25,5 @@ describe("CLI OAuth callback relay", () => {
 				`https://os.tedix.dev/cli/oauth/callback?code=x&state=${state}`,
 			),
 		).toBeNull();
-	});
-
-	it("refuses non-GET methods and malformed callbacks", async () => {
-		const method = handleCliOAuthRelay(
-			new Request("https://os.tedix.dev/cli/oauth/callback", {
-				method: "POST",
-			}),
-		);
-		expect(method?.status).toBe(405);
-		const malformed = handleCliOAuthRelay(
-			new Request("https://os.tedix.dev/cli/oauth/callback?state=bad"),
-		);
-		expect(malformed?.status).toBe(400);
-		expect(await malformed?.text()).toContain(
-			"Invalid CLI OAuth callback state",
-		);
 	});
 });

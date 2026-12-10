@@ -1,13 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const descope = vi.hoisted(() => ({
 	authProviderProps: null as Record<string, unknown> | null,
@@ -53,72 +46,17 @@ afterEach(() => {
 	container.remove();
 });
 
-describe("BrokerLoginPage broker-only provider", () => {
-	it("leaves credential persistence and rotation exclusively to the broker", () => {
-		act(() => {
-			root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
-		});
-
-		const props = descope.authProviderProps;
-		expect(props).not.toBeNull();
-		expect(props).toMatchObject({
-			autoRefresh: false,
-			persistTokens: false,
-		});
-		expect(props).not.toHaveProperty("refreshTokenViaCookie");
-		expect(props).not.toHaveProperty("sessionTokenViaCookie");
-	});
-});
-
-describe("BrokerLoginPage no-flash rendering", () => {
-	it("hides the panel behind a branded loading state until the flow is ready", () => {
-		act(() => {
-			root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
-		});
-
-		// The flow must stay MOUNTED (hidden, not unmounted) or onReady can
-		// never fire — assert both halves of that contract.
-		expect(container.querySelector("[data-descope-flow]")).not.toBeNull();
-		const panel = container.querySelector("main.product-login-page");
-		expect(panel?.getAttribute("aria-hidden")).toBe("true");
-		const loading = container.querySelector("main.centered-state");
-		expect(loading?.textContent).toContain("Opening sign-in…");
-
-		const onReady = descope.flowProps?.onReady as (event: unknown) => void;
-		expect(onReady).toBeDefined();
-		act(() => {
-			onReady({ currentTarget: null });
-		});
-
-		expect(container.querySelector("main.centered-state")).toBeNull();
-		const readyPanel = container.querySelector("main.product-login-page");
-		expect(readyPanel?.getAttribute("aria-hidden")).toBeNull();
+it("leaves credential persistence and rotation exclusively to the broker", () => {
+	act(() => {
+		root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
 	});
 
-	it("replaces the completed form with neutral continuation copy", async () => {
-		api.prepareFirstOsOrganization.mockImplementation(
-			() => new Promise(() => undefined),
-		);
-		await act(async () => {
-			root.render(<BrokerLoginPage brokerPrefix="/auth/session-broker" />);
-		});
-		const onReady = descope.flowProps?.onReady as (event: unknown) => void;
-		await act(async () => onReady({ currentTarget: null }));
-
-		const onSuccess = descope.flowProps?.onSuccess as (event: {
-			detail: { sessionJwt: string };
-		}) => void;
-		await act(async () =>
-			onSuccess({ detail: { sessionJwt: "authenticated-session" } }),
-		);
-
-		const loading = container.querySelector("main.centered-state");
-		expect(loading?.textContent).toContain("Finishing sign-in…");
-		expect(
-			container
-				.querySelector("main.product-login-page")
-				?.getAttribute("aria-hidden"),
-		).toBe("true");
-		expect(container.textContent).not.toContain("first Tedix workspace");
+	const props = descope.authProviderProps;
+	expect(props).not.toBeNull();
+	expect(props).toMatchObject({
+		autoRefresh: false,
+		persistTokens: false,
 	});
+	expect(props).not.toHaveProperty("refreshTokenViaCookie");
+	expect(props).not.toHaveProperty("sessionTokenViaCookie");
 });

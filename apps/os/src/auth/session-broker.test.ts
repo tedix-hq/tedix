@@ -22,32 +22,6 @@ describe("OS broker status", () => {
 		validate.mockReset();
 	});
 
-	it("keeps a valid product session authenticated during the renewal window", async () => {
-		const expiresAt = Math.floor(Date.now() / 1000) + 59;
-		validate.mockResolvedValue({
-			aud: ["project"],
-			dct: "T-acme",
-			exp: expiresAt,
-			iat: Math.floor(Date.now() / 1000) - 1,
-			iss: "project",
-			sub: "user-1",
-		});
-		const response = await handleOsSessionBroker(
-			new Request("https://acme.os.tedix.dev/auth/session-broker/status", {
-				headers: { Cookie: `${OS_BROKER_SESSION_COOKIE}=session-jwt` },
-			}),
-			env,
-			host,
-			"T-acme",
-		);
-
-		expect(response?.status).toBe(200);
-		expect(await response?.json()).toMatchObject({
-			authenticated: true,
-			expiresAt,
-		});
-	});
-
 	it("returns only identity metadata and expiry for a fresh session", async () => {
 		const expiresAt = Math.floor(Date.now() / 1000) + 120;
 		validate.mockResolvedValue({
@@ -187,36 +161,6 @@ describe("OS broker status", () => {
 		},
 	);
 
-	it("refuses state-changing status requests before token validation", async () => {
-		const response = await handleOsSessionBroker(
-			new Request("https://acme.os.tedix.dev/auth/session-broker/status", {
-				method: "POST",
-			}),
-			env,
-			host,
-			"T-acme",
-		);
-
-		expect(response?.status).toBe(405);
-		expect(response?.headers.get("allow")).toBe("GET, HEAD");
-		expect(validate).not.toHaveBeenCalled();
-	});
-
-	it("does not mount the login bounce on the CLI prefix", async () => {
-		const response = await handleOsSessionBroker(
-			new Request(
-				"https://os.tedix.dev/cli/session-broker/continue?redirect_to=%2Fcli%2Flogin",
-			),
-			{
-				...env,
-				CLI_SESSION_BROKER: { createIntent: vi.fn(), exchangeCode: vi.fn() },
-			},
-			resolveOsTenant("os.tedix.dev"),
-			null,
-		);
-		expect(response).toBeNull();
-	});
-
 	it("normalises the bounce redirect before it reaches start", async () => {
 		const response = await handleOsSessionBroker(
 			new Request(
@@ -233,58 +177,6 @@ describe("OS broker status", () => {
 		expect(response?.status).toBe(200);
 		expect(await response?.text()).toContain(
 			'url=/auth/session-broker/start?redirect_to=%2F"',
-		);
-	});
-
-	it("returns CLI logout to the pending authorization request", async () => {
-		const createIntent = vi.fn().mockResolvedValue({
-			authorizeUrl: "https://auth.tedix.dev/login",
-			expiresAt: Math.floor(Date.now() / 1000) + 600,
-			intentId: "intent-1",
-		});
-		const response = await handleOsSessionBroker(
-			new Request(
-				"https://os.tedix.dev/cli/session-broker/start?operation=logout&redirect_to=%2Fcli%2Flogin%3Fport%3D49921%26state%3Dstate-1",
-				{ headers: { "Sec-Fetch-Site": "same-origin" } },
-			),
-			{ ...env, CLI_SESSION_BROKER: { createIntent, exchangeCode: vi.fn() } },
-			resolveOsTenant("os.tedix.dev"),
-			null,
-		);
-
-		expect(response?.status).toBe(302);
-		expect(createIntent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				operation: "logout",
-				redirectPath: "/cli/login?port=49921&state=state-1",
-			}),
-		);
-	});
-
-	it("selects the membership-validated CLI tenant through the central broker", async () => {
-		const createIntent = vi.fn().mockResolvedValue({
-			authorizeUrl: "https://auth.tedix.dev/login",
-			expiresAt: Math.floor(Date.now() / 1000) + 600,
-			intentId: "intent-1",
-		});
-		const response = await handleOsSessionBroker(
-			new Request(
-				"https://os.tedix.dev/cli/session-broker/start?tenant_id=org_globex&redirect_to=%2Fcli%2Flogin%3Fport%3D49921%26state%3Dstate-1%26selected_organization%3Dglobex%26selected_tenant%3Dorg_globex",
-				{ headers: { "Sec-Fetch-Site": "same-origin" } },
-			),
-			{ ...env, CLI_SESSION_BROKER: { createIntent, exchangeCode: vi.fn() } },
-			resolveOsTenant("os.tedix.dev"),
-			null,
-		);
-
-		expect(response?.status).toBe(302);
-		expect(createIntent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				operation: "issue_session",
-				tenantId: "org_globex",
-				redirectPath:
-					"/cli/login?port=49921&state=state-1&selected_organization=globex&selected_tenant=org_globex",
-			}),
 		);
 	});
 

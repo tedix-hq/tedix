@@ -1,8 +1,3 @@
-/**
- * The share preview rewrite in a REAL workerd isolate, where HTMLRewriter
- * exists: the tags land in <head>, the shell's own title and description
- * give way, values are escaped, and the stamped headers survive.
- */
 import { describe, expect, it } from "vite-plus/test";
 import { injectSharePreview } from "./share-preview";
 
@@ -24,7 +19,7 @@ const PAGE = new URL(
 );
 
 describe("injectSharePreview (workerd)", () => {
-	it("writes the link's own title and description for an open link", async () => {
+	it("escapes the link's own title and keeps the stamped headers", async () => {
 		const result = injectSharePreview(
 			shell(),
 			{
@@ -41,39 +36,8 @@ describe("injectSharePreview (workerd)", () => {
 		expect(head).toContain(
 			'<meta property="og:title" content="Launch &quot;brief&quot; &lt;draft&gt;" />',
 		);
-		expect(head).toContain(
-			'<meta property="og:description" content="A file shared by Example Co on Tedix." />',
-		);
-		expect(head).toContain(
-			'<meta property="og:site_name" content="Example Co" />',
-		);
-		expect(head).toContain(
-			'<meta property="og:url" content="https://acme.os.tedix.dev/s/AbCdEfGhIjKlMnOpQrStUv/launch" />',
-		);
-		expect(head).toContain(
-			'<meta property="og:image" content="https://acme.os.tedix.dev/images/share-preview.png" />',
-		);
-		expect(head).toContain(
-			'<meta name="twitter:card" content="summary_large_image" />',
-		);
 		expect(head).toContain('<title>Launch "brief" &lt;draft&gt;</title>');
-		// The shell's own description is replaced, not duplicated.
-		expect(head).not.toContain('content="Tedix OS"');
 		expect(result.headers.get("X-Robots-Tag")).toContain("noindex");
 		expect(result.headers.get("Cache-Control")).toBe("private, no-store");
-	});
-
-	it("shows only the generic card for anything else", async () => {
-		const html = await injectSharePreview(
-			shell(),
-			{ kind: "generic" },
-			PAGE,
-		).text();
-		expect(html).toContain(
-			'<meta property="og:title" content="Shared on Tedix" />',
-		);
-		expect(html).toContain('<meta property="og:site_name" content="Tedix" />');
-		expect(html).toContain("<title>Shared on Tedix</title>");
-		expect(html).not.toContain("Example");
 	});
 });

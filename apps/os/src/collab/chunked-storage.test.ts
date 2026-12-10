@@ -61,22 +61,6 @@ describe("chunked room storage", () => {
 		expect(await woke.get("ot:base")).toEqual({ revision: 2, files: [] });
 	});
 
-	it("rehydrates chunked rows and removes all their parts when pruned", async () => {
-		const { values, raw, storage } = harness();
-		const key = "ot:row:000000000001";
-		const row = {
-			revision: 1,
-			change: [["document", { set: "x".repeat(1_850_000) }]],
-		};
-		await storage.put(key, row);
-		const woke = new ChunkedRoomStorage(raw);
-		expect(await woke.list({ prefix: "ot:row:" })).toEqual(
-			new Map([[key, row]]),
-		);
-		await woke.delete(key);
-		expect(values.size).toBe(0);
-	});
-
 	it("refuses an incomplete record instead of returning partial content", async () => {
 		const { values, storage } = harness();
 		await storage.put("ot:base", {

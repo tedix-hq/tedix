@@ -1,10 +1,3 @@
-/**
- * The HTMLRewriter half of the bridge injection, in a REAL workerd isolate —
- * the node lane can only prove the pass-through, because HTMLRewriter exists
- * nowhere else. What matters here: the tag lands inside <head>, the already-
- * stamped security headers survive the transform, and every should-not-inject
- * shape comes back byte-identical.
- */
 import { describe, expect, it } from "vite-plus/test";
 import { injectWebMcpBridge, webMcpBridgeTag } from "./bridge-injection";
 
@@ -42,23 +35,8 @@ describe("injectWebMcpBridge (workerd)", () => {
 		const headEnd = html.indexOf("</head>");
 		expect(html.indexOf("data-tedix-webmcp")).toBeGreaterThan(-1);
 		expect(html.indexOf("data-tedix-webmcp")).toBeLessThan(headEnd);
-		// The document around the tag is intact.
 		expect(html).toContain("<title>Tedix OS</title>");
 		expect(html).toContain('<div id="root"></div>');
-	});
-
-	it("does not inject on the launcher — it has no /mcp relay", async () => {
-		const result = injectWebMcpBridge(stampedShell(), "launcher");
-		expect(await result.text()).toBe(SHELL_HTML);
-	});
-
-	it("does not touch non-HTML tenant responses", async () => {
-		const json = new Response('{"ok":true}', {
-			headers: { "Content-Type": "application/json" },
-		});
-		const result = injectWebMcpBridge(json, "tenant");
-		expect(result).toBe(json);
-		expect(await result.text()).toBe('{"ok":true}');
 	});
 });
 

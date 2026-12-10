@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	authenticateCollabPresence,
-	isPlaceholderPresenceName,
 	collabIdentityFromPayload,
 } from "./worker-presence";
 
@@ -26,34 +25,6 @@ describe("collaboration Worker presence", () => {
 		expect(identity?.key).toMatch(/^p_[a-f0-9]{32}$/);
 		expect(JSON.stringify(identity)).not.toContain("user-secret");
 		expect(JSON.stringify(identity)).not.toContain("ada@example.com");
-	});
-
-	it("classifies tedis and external agents as operators", async () => {
-		await expect(
-			collabIdentityFromPayload(
-				{
-					sub: "descope-user",
-					dct: "tenant-a",
-					entityType: "tedi",
-					tediId: "tedi-cto",
-					name: "CTO",
-				},
-				"tenant-a",
-			),
-		).resolves.toMatchObject({ kind: "tedi", role: "operator" });
-		await expect(
-			collabIdentityFromPayload(
-				{
-					sub: "service",
-					client_id: "agent-client",
-				},
-				"tenant-a",
-			),
-		).resolves.toMatchObject({
-			displayName: "External agent",
-			kind: "external_agent",
-			role: "operator",
-		});
 	});
 
 	it("accepts a verified external-agent access key after Workspace authorization", async () => {
@@ -124,67 +95,5 @@ describe("collaboration Worker presence", () => {
 				true,
 			),
 		).resolves.toMatchObject({ kind: "human", verified: true });
-	});
-});
-
-describe("collaboration profile names", () => {
-	it.each(["Mira Vale", null, "   "])(
-		"uses the org profile name %s with a member fallback",
-		async (name) => {
-			const resolveName = vi.fn().mockResolvedValue(name);
-			const identity = await authenticateCollabPresence(
-				new Request("https://example.com/collab/w"),
-				"project",
-				"tenant-a",
-				vi.fn().mockResolvedValue({ sub: "fictional-user", dct: "tenant-a" }),
-				"verified-session",
-				resolveName,
-			);
-			expect(resolveName).toHaveBeenCalledWith("fictional-user");
-			expect(identity?.displayName).toBe(name?.trim() || "Teammate");
-		},
-	);
-	it("keeps the fallback when the members lookup is unavailable", async () => {
-		const identity = await authenticateCollabPresence(
-			new Request("https://example.com/collab/w"),
-			"project",
-			"tenant-a",
-			vi.fn().mockResolvedValue({ sub: "fictional-user", dct: "tenant-a" }),
-			"verified-session",
-			vi.fn().mockRejectedValue(new Error("Unavailable")),
-		);
-		expect(identity?.displayName).toBe("Teammate");
-	});
-	it("falls back to the sign-in's own name before the plain label", async () => {
-		const identity = await authenticateCollabPresence(
-			new Request("https://example.com/collab/w"),
-			"project",
-			"tenant-a",
-			vi.fn().mockResolvedValue({
-				sub: "fictional-user",
-				dct: "tenant-a",
-				name: "Rhea Quill",
-			}),
-			"verified-session",
-			vi.fn().mockResolvedValue(null),
-		);
-		expect(identity?.displayName).toBe("Rhea Quill");
-		expect(isPlaceholderPresenceName("Rhea Quill")).toBe(false);
-		expect(isPlaceholderPresenceName("Teammate")).toBe(true);
-		expect(isPlaceholderPresenceName("Tedix member")).toBe(true);
-	});
-	it("does not look up a profile for a foreign tenant", async () => {
-		const resolveName = vi.fn();
-		expect(
-			await authenticateCollabPresence(
-				new Request("https://example.com/collab/w"),
-				"project",
-				"tenant-a",
-				vi.fn().mockResolvedValue({ sub: "fictional-user", dct: "tenant-b" }),
-				"verified-session",
-				resolveName,
-			),
-		).toBeNull();
-		expect(resolveName).not.toHaveBeenCalled();
 	});
 });

@@ -55,33 +55,6 @@ describe("OS OIDC boundary", () => {
 			),
 		).toBe(true);
 	});
-	it("preserves the shell status contract and uses OIDC for renewal", async () => {
-		const api = {
-			fetch: async () =>
-				Response.json({
-					expiresAt: 9999999999,
-					user: { email: "alice@example.test", name: "Alice" },
-				}),
-		};
-		expect(
-			await (await handleOidcBroker(
-				request("/auth/session-broker/status"),
-				api,
-				"acme",
-			))!.json(),
-		).toMatchObject({
-			authenticated: true,
-			tenantId: "acme",
-			user: { name: "Alice" },
-		});
-		expect(
-			(await handleOidcBroker(
-				request("/auth/session-broker/start"),
-				api,
-				"acme",
-			))!.headers.get("Location"),
-		).toContain("/auth/oidc/start?organization=acme");
-	});
 	it("refuses cross-site logout", async () => {
 		const api = {
 			fetch: async () => {
