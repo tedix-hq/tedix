@@ -11,6 +11,7 @@ import {
 	ChatCircle,
 	Check,
 	DotsThree,
+	DownloadSimple,
 	Info,
 	PencilSimple,
 	Plus,
@@ -22,6 +23,7 @@ import {
 import { homeConversationOrigin } from "@tedix/api-contract/schemas/kernel-runtime";
 import type {
 	HomeConversation,
+	HomeMessage,
 	ListHomeConversationsInput,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import type { WorkspaceChatAction } from "@tedix/api-contract/schemas/workspace-chat-actions";
@@ -51,6 +53,11 @@ import { Text } from "@/components/kumo/text";
 import { Input } from "@/components/kumo/input";
 import { SidebarLoading } from "@/components/kumo/sidebar";
 import { osApi } from "@/lib/api";
+import {
+	conversationMarkdownFilename,
+	conversationToMarkdown,
+	downloadMarkdownFile,
+} from "@/lib/conversation-markdown";
 import { pollingBackoff } from "@/lib/polling-backoff";
 import {
 	parseTediChatConversationId,
@@ -142,6 +149,29 @@ export function conversationMenuActions(conversation: HomeConversation): {
 					: "archive",
 		delete: conversation.id !== MAIN_HOME_CONVERSATION_ID,
 	};
+}
+
+/** Reads every loaded-or-stored message page, then downloads a Markdown file. */
+export async function downloadConversationMarkdown(
+	conversationId: string,
+	title: string,
+) {
+	const messages: HomeMessage[] = [];
+	let cursor: string | undefined;
+	for (let page = 0; page < 40; page++) {
+		const result = await osApi.kernelRuntime.readMessages({
+			conversationId,
+			limit: 500,
+			cursor,
+		});
+		messages.push(...result.messages);
+		if (!result.nextCursor) break;
+		cursor = result.nextCursor;
+	}
+	downloadMarkdownFile(
+		conversationMarkdownFilename(title),
+		conversationToMarkdown(title, messages),
+	);
 }
 
 // ---------------------------------------------------------------------------
@@ -632,6 +662,19 @@ export function ChatSidebar({
 						},
 					]
 				: []),
+			...(address
+				? []
+				: [
+						{
+							label: "Download as Markdown",
+							icon: <DownloadSimple size={14} />,
+							onSelect: () =>
+								void downloadConversationMarkdown(
+									conversation.id,
+									conversationTitle(conversation),
+								).catch(() => undefined),
+						},
+					]),
 			{
 				label: actions.pin === "pin" ? "Pin" : "Unpin",
 				icon:
@@ -1085,6 +1128,22 @@ export function ChatConversationHeader({
 						variant="ghost"
 					>
 						<Info size={14} />
+					</Button>
+				</WithTooltip>
+			)}
+			{conversationId === null ? null : (
+				<WithTooltip label="Download as Markdown">
+					<Button
+						aria-label="Download as Markdown"
+						onClick={() =>
+							void downloadConversationMarkdown(conversationId, title).catch(
+								() => undefined,
+							)
+						}
+						size="icon-sm"
+						variant="ghost"
+					>
+						<DownloadSimple size={14} />
 					</Button>
 				</WithTooltip>
 			)}
