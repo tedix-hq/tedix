@@ -417,9 +417,12 @@ export function parseOptions(argv: string[]): {
 	}
 
 	if (commentText !== undefined) {
-		if (command !== "work" || positional[0] !== "comment") {
+		if (
+			command !== "work" ||
+			(positional[0] !== "comment" && positional[0] !== "message")
+		) {
 			throw new Error(
-				"--body, --message and --text are only valid with work comment",
+				"--body, --message and --text are only valid with work comment and work message",
 			);
 		}
 		// Normalize aliases to the positional form consumed by the Work dispatcher.

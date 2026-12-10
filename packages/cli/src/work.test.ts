@@ -111,6 +111,8 @@ const TEST_ENDPOINTS: Record<string, string> = {
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	accept_work_item: "workItems/accept",
 	add_comment: "workItems/addComment",
+	send_work_attempt_message: "workItems/sendAttemptMessage",
+	stop_work_attempt: "workItems/stopAttempt",
 	attach_work_case_item: "workItems/attachCaseWorkItem",
 	authorize_owned_channel: "workItems/authorizeOwnedChannel",
 	cancel_work_interaction: "workInteractions/cancel",
@@ -1433,6 +1435,88 @@ describe("canonical work lifecycle", () => {
 		expect(sources[0]).toContain("work.cancel_work_items");
 		expect(sources[0]).toContain('"reason":"Purpose expired"');
 	});
+
+	test("sends a follow-up to the run in progress, interrupting only when asked", async () => {
+		const queued = makeContext();
+		expect(
+			await runWork(`message ${ITEM} Use the staging database`, queued.ctx),
+		).toBe(0);
+		expect(queued.sources).toEqual([
+			`work.send_work_attempt_message({"id":"${ITEM}","body":"Use the staging database"})`,
+		]);
+		const now = makeContext({ interrupt: true });
+		expect(await runWork(`message ${ITEM} Stop editing docs`, now.ctx)).toBe(0);
+		expect(now.sources[0]).toContain('"interrupt":true');
+		await expect(runWork(`message ${ITEM}`, makeContext().ctx)).rejects.toThrow(
+			"work message requires",
+		);
+		await expect(
+			runWork(`stop ${ITEM}`, makeContext({ interrupt: true }).ctx),
+		).rejects.toThrow("--interrupt is only valid with work message");
+	});
+
+	test("stops the run and keeps --reason as a Work comment", async () => {
+		const stopped = { id: ATTEMPT, kind: "stop", body: "" };
+		const { ctx, sources } = makeContext(
+			{ reason: "Wrong repository" },
+			undefined,
+			(source) =>
+				source.includes("stop_work_attempt") ? stopped : { id: "c1" },
+		);
+		const result = await capture(`stop ${ITEM}`, ctx);
+		expect(result.code).toBe(0);
+		expect(sources[0]).toBe(`work.stop_work_attempt({"id":"${ITEM}"})`);
+		expect(sources[1]).toContain("work.add_comment");
+		expect(sources[1]).toContain('"body":"Stopped the run: Wrong repository"');
+		expect(JSON.parse(result.out[0]!)).toEqual({
+			...stopped,
+			reasonComment: { id: "c1" },
+		});
+	});
+
+	test.each([
+		["message", `message ${ITEM} Hi`, "send_work_attempt_message"],
+		["stop", `stop ${ITEM}`, "stop_work_attempt"],
+	])(
+		"%s refuses a non-owner and an ended run in plain words",
+		async (_verb, args, tool) => {
+			const notOwner = makeContext(
+				{},
+				undefined,
+				() => ({
+					defined: true,
+					code: "FORBIDDEN",
+					status: 403,
+					message:
+						"Work Item completion requires an owner/admin or a delegated project member operator",
+				}),
+				{ json: false },
+			);
+			const refused = await capture(args, notOwner.ctx);
+			expect(refused.code).toBe(WORK_EXIT_FAIL);
+			expect(notOwner.sources[0]).toContain(tool);
+			expect(refused.err[0]).toContain(
+				"only the Work Item's owner or steward can do that",
+			);
+			const ended = makeContext(
+				{},
+				undefined,
+				() => ({
+					defined: true,
+					code: "CONFLICT",
+					status: 409,
+					message: "No run is in progress",
+				}),
+				{ json: false },
+			);
+			const late = await capture(args, ended.ctx);
+			expect(late.code).toBe(WORK_EXIT_FAIL);
+			expect(late.err[0]).toContain(
+				"No run is in progress. The run may have ended",
+			);
+			expect(late.err[0]).toContain(`tedix work attempts ${ITEM}`);
+		},
+	);
 
 	test("moves Work to another project through the specification update", async () => {
 		const project = "70000000-0000-4000-8000-000000000002";

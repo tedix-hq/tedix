@@ -1622,6 +1622,7 @@ export async function main() {
 						: {}),
 					...(options.workWorktree ? { worktree: true } : {}),
 					...(options.workLane ? { lane: true } : {}),
+					...(options.workInterrupt ? { interrupt: true } : {}),
 					...(options.workWorktreeRoot
 						? { worktreeRoot: options.workWorktreeRoot }
 						: {}),

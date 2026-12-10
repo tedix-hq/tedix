@@ -571,6 +571,24 @@ terminal. When the output is piped or redirected, titles print in full.
 `work find` accepts `--project <id>`, `--disposition <value>`, `--kind <kind>`
 and `--limit <n>` to narrow the search.
 
+### Message or stop a running agent
+
+When an agent is working on a Work Item, its owner or steward can send it a
+follow-up or stop it from the terminal, as on the Work page in Tedix OS:
+
+```bash
+tedix work message <id> "Use the staging database, not production"
+tedix work message <id> "Stop editing the docs" --interrupt
+tedix work stop <id> --reason "Wrong repository"
+```
+
+The agent reads a message when its current turn ends. `--interrupt` stops
+that turn and gives it the message right away. `work stop` ends the agent and
+records the run as cancelled; `--reason` is saved as a comment on the Work
+Item. Anyone else gets a plain refusal, and so does a run that has already
+ended, apart from an answer to the question it left open. Add `--json` to
+print the stored message.
+
 ## Set an organization logo
 
 In Tedix OS, open **Account → Personal settings → Your organizations**.

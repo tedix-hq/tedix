@@ -556,6 +556,15 @@ Cleanup failures leave the checkout available and are reported separately
 from the successful Work operation. When invoked inside a removed worktree,
 return your shell to the primary repository afterwards.
 
+`work message <id> "<text>" [--interrupt]` sends a follow-up to the run in
+progress on a Work Item (`send_work_attempt_message`); the agent applies it
+after its current turn, or right away with `--interrupt`. `work stop <id>
+[--reason <why>]` asks the runner to end the agent and settle the Attempt as
+cancelled (`stop_work_attempt`); the reason is saved as a Work comment because
+the stop request carries none. Only the Work Item's owner or steward may do
+either, and an ended run is refused unless the message answers its open
+question. `--json` prints the stored message.
+
 ### Local lanes
 
 Inside each independent Codex or Claude session, bootstrap its own identity

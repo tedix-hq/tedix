@@ -65,6 +65,8 @@ import {
 } from "./work-lifecycle";
 import {
 	workComment,
+	workMessage,
+	workStop,
 	workAuthorizeBlog,
 	workRevokeBlog,
 	workHandoff,
@@ -88,6 +90,8 @@ export interface WorkOptions {
 	/** `heartbeat`: renew the original Attempt for a bounded number of seconds. */
 	watch?: number;
 	lane?: boolean;
+	/** `message`: stop the agent's current turn and apply the message now. */
+	interrupt?: boolean;
 	/** Structured factory procedure input: inline JSON or @path. */
 	input?: string;
 	taskContract?: string;
@@ -336,6 +340,12 @@ Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
                comment <id> <text> --idempotency-key <key>  (one comment per key on the item)
                comment <epic-id> <text>  (an epic id posts to the epic's own comment list)
+Run in progress (owner or steward only; --json prints the stored message):
+  message <id> "<text>" [--interrupt]   follow-up the agent reads when its current turn
+              ends; --interrupt stops that turn and applies it right away. An ended run
+              takes only an answer to its open question.
+  stop <id> [--reason <why>]   ends the agent and settles the Attempt as cancelled;
+              --reason is saved as a comment on the Work Item.
 
 Use parent <id> <parent|none> to change or clear a parent later.
 --project files the item under a portfolio project and inherits its goal (--objective). For example:
@@ -444,6 +454,8 @@ const VERBS: Record<string, VerbHandler> = {
 	run: (ctx, id) => workRun(ctx, id),
 	handoff: (ctx, id, text) => workHandoff(ctx, id, text),
 	comment: (ctx, id, text) => workComment(ctx, id, text),
+	message: (ctx, id, text) => workMessage(ctx, id, text),
+	stop: (ctx, id) => workStop(ctx, id),
 	"authorize-blog": (ctx, id) => workAuthorizeBlog(ctx, id),
 	"revoke-blog": (ctx, id) => workRevokeBlog(ctx, id),
 	heartbeat: (ctx, id) => workHeartbeat(ctx, id),
@@ -570,6 +582,8 @@ export async function runWork(args: string, ctx: WorkContext): Promise<number> {
 		throw new Error("--changes-from and --tool are only valid with work rules");
 	if (ctx.work.lane && verb !== "start")
 		throw new Error("--lane is only valid with work start");
+	if (ctx.work.interrupt && verb !== "message")
+		throw new Error("--interrupt is only valid with work message");
 	if (ctx.work.watch !== undefined) {
 		if (verb !== "heartbeat")
 			throw new Error("--watch is only valid with work heartbeat");

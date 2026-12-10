@@ -67,6 +67,7 @@ export function workOptionNames(): string[] {
 		"--commit",
 		"--worktree",
 		"--lane",
+		"--interrupt",
 		"--operator-override",
 		"--launch",
 		"--contradicts",
@@ -113,6 +114,10 @@ export function parseWorkOption(
 			break;
 		case "--lane":
 			options.workLane = true;
+			break;
+		// `work message`: apply the follow-up now instead of after the turn.
+		case "--interrupt":
+			options.workInterrupt = true;
 			break;
 		case "--operator-override":
 			options.workOperatorOverride = true;

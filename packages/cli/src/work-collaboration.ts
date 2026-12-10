@@ -11,6 +11,8 @@ import { green, yellow } from "./format";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	UUID_RE,
+	WORK_EXIT_FAIL,
+	type BoardError,
 	type BoardResult,
 	isUuid,
 	mutationCallable,
@@ -133,6 +135,103 @@ export async function workComment(
 	return ok(ctx, call.value, () =>
 		console.log(`${green("Commented", ctx.color)} on ${id}.`),
 	);
+}
+
+/**
+ * A refusal to steer a run in plain words. The API allows only the Work
+ * Item's owner or steward, and refuses a run that has ended.
+ */
+function steerRefusal(
+	ctx: WorkContext,
+	id: string,
+	error: BoardError,
+	action: string,
+): string {
+	const text = `${error.code ?? ""} ${error.message}`;
+	if (error.status === 403 || /\bFORBIDDEN\b/.test(text))
+		return `Could not ${action} on ${id}: only the Work Item's owner or steward can do that (${error.message}).${
+			ctx.authSource?.startsWith("external-agent:")
+				? " This call ran as the external agent; the owner can rerun it with their login by prefixing it with `env -u TEDIX_EXTERNAL_AGENT`."
+				: ""
+		}`;
+	if (error.status === 409 || /\bCONFLICT\b/.test(text))
+		return `Could not ${action} on ${id}: ${error.message}. The run may have ended; see \`tedix work attempts ${id}\`.`;
+	return `Could not ${action} on ${id}: ${error.message}`;
+}
+
+/** Send a follow-up to the run in progress, optionally interrupting its turn. */
+export async function workMessage(
+	ctx: WorkContext,
+	id: string,
+	text: string,
+): Promise<number> {
+	if (!id || !text.trim())
+		throw new Error(
+			'work message requires a work item id and the message text: tedix work message <id> "<text>" [--interrupt]',
+		);
+	mutationCallable(ctx.work.as?.trim(), "work.send_work_attempt_message");
+	id = await resolveWorkItemId(ctx, id);
+	const interrupt = ctx.work.interrupt === true;
+	const call = await boardCall(ctx, "work.send_work_attempt_message", {
+		id,
+		body: text.trim(),
+		...(interrupt ? { interrupt: true } : {}),
+	});
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			steerRefusal(ctx, id, call.error, "send a message to the run"),
+		);
+	return ok(ctx, call.value, () =>
+		console.log(
+			interrupt
+				? `${green("Sent", ctx.color)} a message to the run on ${id}. The runner stops the current turn and applies it right away.`
+				: `${green("Sent", ctx.color)} a message to the run on ${id}. The agent reads it when its current turn ends.`,
+		),
+	);
+}
+
+/** Stop the run in progress; --reason is kept as a comment on the Work Item. */
+export async function workStop(ctx: WorkContext, id: string): Promise<number> {
+	if (!id) throw new Error("work stop requires a work item id");
+	mutationCallable(ctx.work.as?.trim(), "work.stop_work_attempt");
+	id = await resolveWorkItemId(ctx, id);
+	const call = await boardCall(ctx, "work.stop_work_attempt", { id });
+	if (call.error)
+		return fail(
+			ctx,
+			call.error,
+			steerRefusal(ctx, id, call.error, "stop the run"),
+		);
+	const reason = ctx.work.reason?.trim();
+	// The stop request carries no reason, so it is saved where people read it.
+	const comment = reason
+		? await postComment(ctx, id, `Stopped the run: ${reason}`)
+		: undefined;
+	if (ctx.json)
+		console.log(
+			JSON.stringify(
+				comment
+					? {
+							...(isRecord(call.value) ? call.value : { value: call.value }),
+							...(comment.error
+								? { reasonCommentError: comment.error }
+								: { reasonComment: comment.value }),
+						}
+					: call.value,
+			),
+		);
+	else
+		console.log(
+			`${green("Asked", ctx.color)} the run on ${id} to stop. The runner ends the agent and settles the Attempt as cancelled.`,
+		);
+	if (!comment?.error) return 0;
+	if (!ctx.json)
+		console.error(
+			`The run was asked to stop, but the reason was not saved as a comment: ${comment.error.message}`,
+		);
+	return WORK_EXIT_FAIL;
 }
 
 export async function workAuthorizeBlog(
