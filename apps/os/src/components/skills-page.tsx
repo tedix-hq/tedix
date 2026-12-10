@@ -2,6 +2,7 @@ import { CapabilityNavigation } from "@/components/capability-navigation";
 import {
 	BookOpenText,
 	CaretRight,
+	Copy,
 	FlowArrow,
 	FolderOpen,
 	UploadSimple,
@@ -31,6 +32,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
+import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Pagination } from "@/components/kumo/pagination";
@@ -337,12 +339,15 @@ export function SkillRow({
 	executable,
 	tediNames = {},
 	catalogView = "reusable",
+	onDuplicate,
 }: {
 	skill: SkillEntry;
 	/** undefined = the workflow catalog has not resolved; render no execution chip. */
 	executable?: boolean;
 	tediNames?: Record<string, string>;
 	catalogView?: SkillsSearch["catalogView"];
+	/** Offered to people who may create skills. */
+	onDuplicate?: (skill: SkillEntry) => void;
 }) {
 	useOsFormattingPreferences();
 	const blurb = skill.summary ?? skill.description;
@@ -357,12 +362,12 @@ export function SkillRow({
 		</>
 	) : null;
 	return (
-		<li className="min-w-0">
+		<li className="flex min-w-0 items-center">
 			<Link
 				variant="collection"
 				href={`/skills/${skill.id}`}
 				title={skillDetailLabel(skill)}
-				className="flex min-h-16 w-full min-w-0 items-start gap-3! px-4 py-3"
+				className="flex min-h-16 w-full min-w-0 flex-1 items-start gap-3! px-4 py-3"
 			>
 				<IconFrame aria-hidden>
 					<BookOpenText size={18} />
@@ -414,6 +419,18 @@ export function SkillRow({
 					className="shrink-0 self-center text-kumo-subtle"
 				/>
 			</Link>
+			{onDuplicate ? (
+				<Button
+					variant="ghost"
+					size="icon"
+					className="me-2 shrink-0"
+					aria-label={`Duplicate ${skill.title}`}
+					title="Duplicate skill"
+					onClick={() => onDuplicate(skill)}
+				>
+					<Copy size={16} />
+				</Button>
+			) : null}
 		</li>
 	);
 }
@@ -529,12 +546,14 @@ export function SkillCatalogTree({
 	executableResolved,
 	tediNames,
 	catalogView = "reusable",
+	onDuplicate,
 }: {
 	entries: readonly SkillEntry[];
 	executableIds: ReadonlySet<string>;
 	executableResolved: boolean;
 	tediNames: Record<string, string>;
 	catalogView?: SkillsSearch["catalogView"];
+	onDuplicate?: (skill: SkillEntry) => void;
 }) {
 	const root = useMemo(() => buildSkillCatalogTree(entries), [entries]);
 	const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(
@@ -557,6 +576,7 @@ export function SkillCatalogTree({
 								}
 								tediNames={tediNames}
 								catalogView={catalogView}
+								onDuplicate={onDuplicate}
 							/>
 						))}
 					</Collection>
@@ -741,6 +761,7 @@ export function SkillsPage({
 	const surface = getOsSurface("skills");
 	const canManage = useCanManageTedis();
 	const [showImport, setShowImport] = useState(false);
+	const [duplicating, setDuplicating] = useState<SkillEntry | null>(null);
 	useSkillsWebMcpTools();
 	const input = {
 		limit: SKILLS_PAGE_SIZE,
@@ -828,6 +849,7 @@ export function SkillsPage({
 		executableResolved: Boolean(linkageDefinitions.data),
 		tediNames,
 		catalogView: search.catalogView,
+		onDuplicate: canManage ? setDuplicating : undefined,
 	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
 	const searchLabel = `Search ${search.section}`;
@@ -1042,6 +1064,13 @@ export function SkillsPage({
 			</ListLayout>
 			{showImport ? (
 				<SkillBundleImportDialog onClose={() => setShowImport(false)} />
+			) : null}
+			{duplicating ? (
+				<SkillDuplicateDialog
+					skillId={duplicating.id}
+					sourceTitle={duplicating.title}
+					onClose={() => setDuplicating(null)}
+				/>
 			) : null}
 		</PageShell>
 	);

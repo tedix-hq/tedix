@@ -2,7 +2,13 @@ import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { DetailUnavailable } from "@/components/detail-unavailable";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
-import { DotsThree, FolderOpen, Play, Power } from "@phosphor-icons/react";
+import {
+	Copy,
+	DotsThree,
+	FolderOpen,
+	Play,
+	Power,
+} from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	Link,
@@ -59,6 +65,7 @@ import {
 } from "@/components/kumo/page";
 import { SelectItem } from "@/components/kumo/select";
 import { KumoTabs } from "@/components/kumo/tabs";
+import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { useSkillsWebMcpTools } from "@/components/skills-webmcp-tools";
 import { osApi } from "@/lib/api";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
@@ -119,6 +126,7 @@ export function SkillDetailLayout() {
 	const [testRun, setTestRun] = useState(false);
 	const [folderDialogOpen, setFolderDialogOpen] = useState(false);
 	const [folderDraft, setFolderDraft] = useState("");
+	const [duplicateOpen, setDuplicateOpen] = useState(false);
 	// The folders other skills already use, offered when moving this one.
 	const folderCatalog = useQuery({
 		...skillCatalogQueryOptions({
@@ -390,6 +398,11 @@ export function SkillDetailLayout() {
 												<FolderOpen size={14} /> Move to folder
 											</DropdownMenuItem>
 										) : null}
+										{canRun ? (
+											<DropdownMenuItem onClick={() => setDuplicateOpen(true)}>
+												<Copy size={14} /> Duplicate skill
+											</DropdownMenuItem>
+										) : null}
 										{canTurnOff ? (
 											<DropdownMenuItem
 												variant="danger"
@@ -476,6 +489,14 @@ export function SkillDetailLayout() {
 				/>
 			</div>
 			<Outlet />
+
+			{duplicateOpen ? (
+				<SkillDuplicateDialog
+					skillId={skillId}
+					sourceTitle={skill.title}
+					onClose={() => setDuplicateOpen(false)}
+				/>
+			) : null}
 
 			<AlertDialog open={turnOffOpen} onOpenChange={setTurnOffOpen}>
 				<AlertDialogContent>

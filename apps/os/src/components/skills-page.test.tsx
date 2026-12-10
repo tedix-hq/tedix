@@ -24,7 +24,11 @@ const skillsApi = vi.hoisted(() => ({
 	listByOrg: vi.fn(),
 	listWorkflowSchedules: vi.fn(),
 	runWorkflow: vi.fn(),
+	get: vi.fn(),
+	validate: vi.fn(),
+	record: vi.fn(),
 }));
+const navigate = vi.hoisted(() => vi.fn());
 const workflowsApi = vi.hoisted(() => ({
 	listDefinitions: vi.fn(),
 	listDefinitionHealth: vi.fn(),
@@ -54,6 +58,7 @@ vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 // contract while isolating these tests from router context.
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@tanstack/react-router")>()),
+	useNavigate: () => navigate,
 	Link: ({
 		to,
 		params,
@@ -873,5 +878,109 @@ describe("SkillsPage", () => {
 		);
 		expect(container.textContent).toContain("Scheduled · Every Monday at");
 		expect(container.textContent).not.toContain(baseSchedule.cron);
+	});
+});
+
+describe("Duplicate skill", () => {
+	const source: SkillEntry = {
+		...baseSkill,
+		tediId: TEDI_ID,
+		content:
+			"---\nname: weekly-digest\ndescription: Compile the digest\n---\n# Weekly digest\n\n1. Gather\n2. Send",
+		files: {
+			"scripts/workflow.ts": "export default {}",
+			"references/tone.md": "# Tone",
+		},
+		inputSchema: {
+			type: "object",
+			properties: { week: { type: "string" } },
+		},
+		folderPath: "operations",
+	};
+
+	async function openDuplicate() {
+		skillsApi.listByOrg.mockResolvedValue({ entries: [baseSkill], total: 1 });
+		skillsApi.get.mockResolvedValue({ entry: source, usedBy: [] });
+		const container = renderSkillsPage();
+		await flush();
+		const action = container.querySelector(
+			'button[aria-label="Duplicate Weekly digest"]',
+		) as HTMLButtonElement;
+		await act(async () => action.click());
+		await flush();
+		return document.querySelector("#skill-duplicate-name") as HTMLInputElement;
+	}
+
+	async function typeName(input: HTMLInputElement, value: string) {
+		const setValue = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!;
+		await act(async () => {
+			setValue.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+
+	const duplicateButton = () =>
+		[...document.querySelectorAll("button")].find(
+			(button) => button.textContent === "Duplicate",
+		) as HTMLButtonElement;
+
+	it("records a draft copy with the source's full instructions, files and inputs, then opens it", async () => {
+		skillsApi.validate.mockResolvedValue({
+			valid: true,
+			errors: [],
+			warnings: [],
+		});
+		skillsApi.record.mockResolvedValue({ entry: { id: "copy-1" } });
+		const input = await openDuplicate();
+		expect(input.value).toBe("Weekly digest copy");
+		await act(async () => duplicateButton().click());
+		await flush();
+		const copied = {
+			title: "Weekly digest copy",
+			content: source.content,
+			files: source.files,
+			inputSchema: source.inputSchema,
+			tediId: TEDI_ID,
+		};
+		expect(skillsApi.validate).toHaveBeenCalledWith(
+			expect.objectContaining(copied),
+		);
+		expect(skillsApi.record).toHaveBeenCalledWith(
+			expect.objectContaining({
+				...copied,
+				folderPath: "operations",
+				sourceSkillId: SKILL_ID,
+				sourceRevision: 3,
+				lifecycleState: "draft",
+				validate: "error",
+			}),
+		);
+		expect(navigate).toHaveBeenCalledWith({
+			to: "/skills/$skillId",
+			params: { skillId: "copy-1" },
+		});
+	});
+
+	it("refuses a taken name and shows validation errors without recording", async () => {
+		const input = await openDuplicate();
+		await typeName(input, " weekly DIGEST ");
+		expect(document.body.textContent).toContain(
+			"Another skill is already called Weekly digest",
+		);
+		expect(duplicateButton().disabled).toBe(true);
+
+		skillsApi.validate.mockResolvedValue({
+			valid: false,
+			errors: [{ code: "EMPTY_BODY", message: "Instructions are empty" }],
+			warnings: [],
+		});
+		await typeName(input, "Weekly digest v2");
+		await act(async () => duplicateButton().click());
+		await flush();
+		expect(document.body.textContent).toContain("Instructions are empty");
+		expect(skillsApi.record).not.toHaveBeenCalled();
 	});
 });
