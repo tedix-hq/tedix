@@ -873,6 +873,18 @@ export const costDrilldownQueryOptions = (
 		input: { organizationId, period },
 	});
 
+/** Newest itemised calls under "Where the money went"; kept small because large orgs' ledger reads have timed out. */
+const COST_LEDGER_LIMIT = 50;
+export const costLedgerQueryOptions = (
+	organizationId: string,
+	period: NonNullable<
+		ClientInput<typeof osApi.orgUsage.getBillingLedger>["period"]
+	>,
+) =>
+	osQuery.orgUsage.getBillingLedger.queryOptions({
+		input: { organizationId, period, limit: COST_LEDGER_LIMIT },
+	});
+
 /** Canvas' compute chip and the Compute surface share one posture fetch. */
 export const computePostureQueryOptions = (
 	window: NonNullable<ClientInput<typeof osApi.osCompute.posture>["window"]>,

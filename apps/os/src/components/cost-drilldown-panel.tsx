@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BillingCard } from "@/components/billing-card";
+import { CostLedgerTable } from "@/components/cost-ledger-table";
 import { LoadError } from "@/components/kumo/alert";
 import {
 	Select,
@@ -92,7 +93,7 @@ export function CostDrilldownPanel() {
 	return (
 		<BillingCard
 			title="Where the money went"
-			description="Model cost by tedi, source and model."
+			description="Model cost by tedi, source and model, and the newest calls."
 			bodyClassName="space-y-4"
 			actions={
 				<Select
@@ -172,6 +173,7 @@ export function CostDrilldownPanel() {
 					/>
 				</>
 			)}
+			<CostLedgerTable organizationId={organizationId} period={period} />
 		</BillingCard>
 	);
 }
