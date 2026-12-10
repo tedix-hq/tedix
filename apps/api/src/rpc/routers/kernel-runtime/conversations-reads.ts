@@ -1,4 +1,5 @@
 import { AUTHZ, type BaseContext, ErrorCodes, createError } from "../../orpc";
+import { attachDelegationRecovery } from "./child-tree-recovery";
 import { excludeWithdrawnSteering } from "../kernel/steering-history";
 import {
 	type ChildRunEvidenceRows,
@@ -1374,7 +1375,24 @@ export const readChildRunTreeRoute = authed.readChildRunTree
 			conversationId: input.conversationId,
 			runs,
 		});
-		const tree = await augmentTreeWithFanoutChildren(context, baseTree, rows);
+		const fanoutTree = await augmentTreeWithFanoutChildren(
+			context,
+			baseTree,
+			rows,
+		);
+		const canEdit = await ensureHomeConversationAccess(context, {
+			conversationId: input.conversationId,
+			organizationId,
+			required: "edit",
+		}).then(
+			() => true,
+			() => false,
+		);
+		const tree = await attachDelegationRecovery(context, {
+			organizationId,
+			tree: fanoutTree,
+			canEdit,
+		});
 		return {
 			tree,
 		};

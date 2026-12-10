@@ -112,6 +112,10 @@ import { WorkspaceFileUpload } from "./workspace-file-upload";
 import { AgentRunCard } from "@/components/agent-run-card";
 import { MachineActivity } from "@/components/machine-activity";
 import { LiveDelegationCard } from "@/components/delegation-live-card";
+import {
+	HomeChildRunsPanel,
+	childRunsActive,
+} from "@/components/home-child-runs-panel";
 import { useChatAgentRuns } from "@/lib/use-chat-agent-runs";
 import { plainRuntimeLabel } from "@/lib/delegation-activity";
 import {
@@ -125,6 +129,8 @@ import { useRealtimeStatus, useRealtimeSurface } from "@/lib/use-realtime";
 import {
 	homeMessagesQueryKey,
 	homeMessagesQueryOptions,
+	homeChildRunTreeQueryKey,
+	homeChildRunTreeQueryOptions,
 	homeRunSetQueryKey,
 	homeRunSteeringQueryOptions,
 	modelCatalogQueryOptions,
@@ -1089,6 +1095,31 @@ export function ChatThread({
 			});
 			queryClient.invalidateQueries({
 				queryKey: homeMessagesQueryKey(conversationId),
+			});
+		},
+	});
+
+	const childRunTree = useQuery({
+		...homeChildRunTreeQueryOptions(conversationId ?? ""),
+		enabled: conversationId !== null,
+		retry: false,
+		refetchInterval: (query) =>
+			pollingBackoff(
+				query,
+				childRunsActive(query.state.data?.tree) ? 5_000 : false,
+				30_000,
+			),
+		refetchIntervalInBackground: false,
+	});
+	const retryDelegation = useMutation({
+		mutationFn: (input: { workItemId: string }) =>
+			osApi.kernelRuntime.retryDelegation(input),
+		onSettled: () => {
+			queryClient.invalidateQueries({
+				queryKey: homeChildRunTreeQueryKey(conversationId),
+			});
+			queryClient.invalidateQueries({
+				queryKey: homeRunSetQueryKey(conversationId),
 			});
 		},
 	});
@@ -2275,6 +2306,31 @@ export function ChatThread({
 											))}
 										</Fragment>
 									))}
+									{childRunTree.data?.tree ? (
+										<li>
+											<HomeChildRunsPanel
+												tree={childRunTree.data.tree}
+												tediNames={tediNames}
+												retryingWorkItemId={
+													retryDelegation.isPending
+														? retryDelegation.variables?.workItemId
+														: null
+												}
+												onRetry={(workItemId) =>
+													retryDelegation.mutate({ workItemId })
+												}
+											/>
+										</li>
+									) : null}
+									{retryDelegation.error ? (
+										<li>
+											<ChatErrorLine
+												message="Couldn't retry the delegation."
+												category={chatErrorCategory(retryDelegation.error)}
+												referenceId={chatErrorReference(retryDelegation.error)}
+											/>
+										</li>
+									) : null}
 									{restartDelegation.error ? (
 										<li>
 											<ChatErrorLine

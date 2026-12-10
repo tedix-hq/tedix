@@ -1,0 +1,127 @@
+import type {
+	HomeChildRunTree,
+	HomeChildRunTreeNode,
+} from "@tedix/api-contract/schemas/kernel-runtime";
+import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { Surface } from "@/components/kumo/surface";
+import { Text } from "@/components/kumo/text";
+
+const STATUS_LABEL: Record<HomeChildRunTreeNode["status"], string> = {
+	queued: "Queued",
+	running: "Running",
+	streaming: "Running",
+	requires_approval: "Needs approval",
+	partial: "Partly done",
+	completed: "Done",
+	failed: "Failed",
+	canceled: "Stopped",
+};
+
+const STATUS_VARIANT: Record<HomeChildRunTreeNode["status"], BadgeVariant> = {
+	queued: "info",
+	running: "info",
+	streaming: "info",
+	requires_approval: "warning",
+	partial: "warning",
+	completed: "success",
+	failed: "error",
+	canceled: "secondary",
+};
+
+/** The delegated runs to list: every branch handed to a tedi, in tree order. */
+export function delegatedChildRuns(
+	tree: HomeChildRunTree | undefined,
+): HomeChildRunTreeNode[] {
+	const walk = (nodes: HomeChildRunTreeNode[]): HomeChildRunTreeNode[] =>
+		nodes.flatMap((node) => [
+			...(node.delegatedTediId || node.childRunId ? [node] : []),
+			...walk(node.children),
+		]);
+	return walk(tree?.nodes ?? []);
+}
+
+/** True while any listed run can still change, so the panel keeps polling. */
+export function childRunsActive(tree: HomeChildRunTree | undefined): boolean {
+	return delegatedChildRuns(tree).some((node) => node.active);
+}
+
+/**
+ * The delegated runs of a Home chat: which tedi has each, its state, and a
+ * Retry for a failed delegation that may be tried again. At the retry limit
+ * the button is replaced by the reason.
+ */
+export function HomeChildRunsPanel({
+	tree,
+	tediNames,
+	retryingWorkItemId,
+	onRetry,
+}: {
+	tree: HomeChildRunTree | undefined;
+	tediNames: Record<string, string>;
+	retryingWorkItemId?: string | null;
+	onRetry: (workItemId: string) => void;
+}) {
+	const nodes = delegatedChildRuns(tree);
+	if (nodes.length === 0) return null;
+	return (
+		<Surface
+			role="region"
+			aria-label="Delegated runs"
+			data-testid="home-child-runs-panel"
+			className="flex flex-col gap-2 p-3"
+		>
+			<Text as="span" role="caption" tone="secondary">
+				Delegated runs
+			</Text>
+			<ul className="flex flex-col gap-2">
+				{nodes.map((node) => {
+					const recovery = node.recovery;
+					const tedi =
+						(node.delegatedTediId
+							? tediNames[node.delegatedTediId]
+							: undefined) ?? node.label;
+					const objective =
+						typeof node.metadata?.objective === "string"
+							? node.metadata.objective
+							: null;
+					return (
+						<li
+							key={node.id}
+							className="flex flex-wrap items-center gap-2"
+							data-status={node.status}
+						>
+							<Text as="span" weight="semibold">
+								{tedi}
+							</Text>
+							<Badge variant={STATUS_VARIANT[node.status]}>
+								{STATUS_LABEL[node.status]}
+							</Badge>
+							{objective ? (
+								<Text as="span" role="caption" tone="secondary">
+									{objective}
+								</Text>
+							) : null}
+							{recovery?.canRetry ? (
+								<Button
+									size="sm"
+									variant="secondary"
+									disabled={retryingWorkItemId === recovery.workItemId}
+									onClick={() => onRetry(recovery.workItemId)}
+								>
+									{retryingWorkItemId === recovery.workItemId
+										? "Retrying…"
+										: `Retry (${recovery.retryCount} of ${recovery.retryCeiling} used)`}
+								</Button>
+							) : recovery?.blockedReason ? (
+								<Text as="span" role="caption" tone="secondary">
+									{recovery.blockedReason}
+								</Text>
+							) : null}
+						</li>
+					);
+				})}
+			</ul>
+		</Surface>
+	);
+}

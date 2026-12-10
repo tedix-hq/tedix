@@ -45,6 +45,10 @@ const kernelRuntimeApi = vi.hoisted(() => ({
 	listConversationCapabilities: vi.fn(),
 	readMessages: vi.fn(),
 	readRunSet: vi.fn(),
+	readChildRunTree: vi.fn(async () => ({
+		tree: { organizationId: "o", conversationId: "c", nodes: [] },
+	})),
+	retryDelegation: vi.fn(),
 	controlRunSteering:
 		vi.fn<
 			(input: {

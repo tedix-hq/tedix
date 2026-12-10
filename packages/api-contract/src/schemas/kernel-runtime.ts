@@ -668,6 +668,21 @@ export type ReadHomeChildRunTreeInput = z.infer<
 	typeof ReadHomeChildRunTreeInputSchema
 >;
 
+/**
+ * Whether a failed delegation can be started again, read from the Work Item's
+ * attempt history. `canRetry` is false for people without edit access and at
+ * the retry ceiling; `blockedReason` then says why in plain words.
+ */
+export const HomeChildRunRecoverySchema = z.object({
+	workItemId: z.string(),
+	retryCount: z.number().int().nonnegative(),
+	retryCeiling: z.number().int().positive(),
+	canRetry: z.boolean(),
+	blockedReason: z.string().nullable(),
+	failureReason: z.string().nullable(),
+});
+export type HomeChildRunRecovery = z.infer<typeof HomeChildRunRecoverySchema>;
+
 export type HomeChildRunTreeNode = {
 	id: string;
 	homeRunId: string;
@@ -682,6 +697,7 @@ export type HomeChildRunTreeNode = {
 	updatedAt: string | null;
 	children: HomeChildRunTreeNode[];
 	metadata?: Record<string, unknown>;
+	recovery?: HomeChildRunRecovery;
 };
 
 export const HomeChildRunTreeNodeSchema: z.ZodType<HomeChildRunTreeNode> =
@@ -700,6 +716,7 @@ export const HomeChildRunTreeNodeSchema: z.ZodType<HomeChildRunTreeNode> =
 			updatedAt: z.string().nullable(),
 			children: z.array(HomeChildRunTreeNodeSchema),
 			metadata: RuntimeMetadataSchema.optional(),
+			recovery: HomeChildRunRecoverySchema.optional(),
 		}),
 	);
 

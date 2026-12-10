@@ -505,6 +505,15 @@ export const HOME_MESSAGES_PAGE_LIMIT = 50;
 export const homeRunSetQueryOptions = (conversationId: string) =>
 	osQuery.kernelRuntime.readRunSet.queryOptions({ input: { conversationId } });
 
+/** Delegated child runs of one Home conversation, with retry eligibility. */
+export const homeChildRunTreeQueryOptions = (conversationId: string) =>
+	osQuery.kernelRuntime.readChildRunTree.queryOptions({
+		input: { conversationId },
+	});
+
+export const homeChildRunTreeQueryKey = (conversationId: string | null) =>
+	homeChildRunTreeQueryOptions(conversationId ?? "").queryKey;
+
 export const homeRunSteeringQueryOptions = (
 	runId: string,
 	organizationId?: string,

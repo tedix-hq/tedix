@@ -645,6 +645,9 @@ export function buildHomeChildRunTree(input: {
 					metadata: {
 						progress: run.progress,
 						preview: nonNullRecord(run.metadata)?.childRunPreview ?? null,
+						workItemId:
+							stringFromPayload(nonNullRecord(run.metadata)?.workItemId) ??
+							null,
 					},
 				},
 			];
