@@ -1051,6 +1051,30 @@ including the JSON-RPC envelope and tool arguments, is limited to 4 MiB
 (4,194,304 bytes). Use `os.patch_os_output` to send smaller changes to large
 Outputs and keep each request within that limit.
 
+### See, download and delete saved app data
+
+An app that declares `os.gadget.state.read` or `os.gadget.state.write` in its
+manifest `capabilities` keeps durable records, one value per key. The app's
+owner and people with the build role see an **App data** button in the app's
+toolbar. People with the use role and viewers do not.
+
+**App data** lists the saved records in key order. Type the start of a key,
+such as `sync:`, to show only matching keys. Each record shows its revision
+and when it last changed; **Open** shows its value. **Download JSON** saves
+every listed record, with its key, value, revision and last change, to one
+file. A single download holds up to 10,000 records; for more, narrow the list
+with a key prefix.
+
+**Delete** removes one record after you confirm. The deletion names the
+revision you saw. If the app changed the record after you opened the list,
+nothing is deleted: the list shows the newer version, and you can delete again.
+A deletion cannot be undone, and the app can save the key again later. The
+workspace audit trail records who deleted which key (`os.gadget_state.deleted`).
+Outside the OS, the same deletion is `delete_os_gadget_state_as_owner`.
+
+Data that `server.js` keeps with `ctx.storage.kv` is stored inside the app's
+own server and does not appear in **App data**.
+
 ### Offer file downloads
 
 To add an **Export** menu to a workspace app, list its formats in

@@ -6,9 +6,11 @@ import { WithTooltip } from "@/components/kumo/tooltip";
 import {
 	ArrowsIn,
 	ClockCounterClockwise,
+	Database,
 	FloppyDisk,
 	X,
 } from "@phosphor-icons/react";
+import { AppDataDialog } from "@/components/app-data-browser";
 import { AppVersionHistoryDialog } from "@/components/app-version-history";
 import { ShareButton } from "@/components/share-controls";
 import type {
@@ -68,6 +70,10 @@ import {
 } from "@/components/app-runtime-drafts";
 import { isAppDraftProposal } from "@/lib/app-runtime-drafts";
 import { isAppRuntimeManifest } from "@tedix/api-contract/utils/app-runtime";
+import {
+	GADGET_STATE_READ,
+	GADGET_STATE_WRITE,
+} from "@tedix/api-contract/schemas/os-gadget-state";
 import { COLLAB_DOC_PATH } from "@/collab/protocol";
 import { AppCodeEditor } from "@/components/app-code-editor-lazy";
 import { AppCodeDraftEditor } from "@/components/app-draft-editor";
@@ -84,6 +90,7 @@ import {
 	canvasGadgetDetailQueryOptions,
 	osQueryKeys,
 	canvasGadgetsQueryOptions,
+	workspaceOpenQueryOptions,
 } from "@/lib/os-query-options";
 import {
 	type CollabCommitBasis,
@@ -437,6 +444,23 @@ export function CanvasDocPanel({
 	const [previewExecution, setPreviewExecution] =
 		useState<OsGadgetExecution | null>(null);
 	const [versionsOpen, setVersionsOpen] = useState(false);
+	const [dataOpen, setDataOpen] = useState(false);
+	// App data is the durable state an app declares in its manifest. Storage
+	// kept inside the app's own server is not part of it.
+	const savesAppState =
+		builtinManifestEarly?.capabilities?.some(
+			(capability) =>
+				capability === GADGET_STATE_READ || capability === GADGET_STATE_WRITE,
+		) ?? false;
+	// Only the people who build the app see its data. It is the same open read
+	// the app view makes, so it adds no request.
+	const opened = useQuery({
+		...workspaceOpenQueryOptions(workspaceId, doc.id),
+		enabled: savesAppState,
+	});
+	const canSeeAppData =
+		savesAppState &&
+		(opened.data?.isOwner === true || opened.data?.role === "build");
 
 	// The newer saved version the user chose to save their changes on top of.
 	// Only that exact version: a later one reopens the choice.
@@ -728,6 +752,26 @@ export function CanvasDocPanel({
 							<ClockCounterClockwise size={16} />
 						</Button>
 					</WithTooltip>
+				)}
+				{canSeeAppData && gadgetDetail.data?.currentRevision && (
+					<WithTooltip label="App data">
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							aria-label="App data"
+							onClick={() => setDataOpen(true)}
+						>
+							<Database size={16} />
+						</Button>
+					</WithTooltip>
+				)}
+				{dataOpen && canSeeAppData && (
+					<AppDataDialog
+						workspaceId={workspaceId}
+						gadgetId={doc.id}
+						title={title ?? "This app"}
+						onClose={() => setDataOpen(false)}
+					/>
 				)}
 				{versionsOpen && (
 					<AppVersionHistoryDialog

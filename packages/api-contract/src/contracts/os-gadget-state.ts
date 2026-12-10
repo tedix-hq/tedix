@@ -72,4 +72,22 @@ export const osGadgetStateContract = oc
 			})
 			.input(mutation.strict())
 			.output(OsGadgetStateMutationResultSchema),
+		ownerDelete: oc
+			.route({
+				method: "POST",
+				path: "/owner-delete",
+				summary: "Delete one saved app record as the app's owner or builder",
+				description:
+					"A signed-in person with the build role (or the workspace owner) deletes a record from the app's Data view. It writes a tombstone at expectedRevision + 1 and replays the settled result for a repeated idempotencyKey. No running app is needed.",
+			})
+			.input(
+				scope
+					.extend({
+						key: OsGadgetStateKeySchema,
+						expectedRevision: z.number().int().positive(),
+						idempotencyKey: z.string().min(1).max(160),
+					})
+					.strict(),
+			)
+			.output(OsGadgetStateMutationResultSchema),
 	});

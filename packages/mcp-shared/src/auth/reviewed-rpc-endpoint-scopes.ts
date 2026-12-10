@@ -638,6 +638,7 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osGadgetState/delete": "mcp:apps.admin",
 	"osGadgetState/get": "mcp:apps.read",
 	"osGadgetState/list": "mcp:apps.read",
+	"osGadgetState/ownerDelete": "mcp:apps.admin",
 	"osGadgetState/put": "mcp:apps.write",
 	"osShares/reviews/getForGadget": "mcp:apps.read",
 	"osShares/reviews/saveGadgetFeedback": "mcp:apps.write",

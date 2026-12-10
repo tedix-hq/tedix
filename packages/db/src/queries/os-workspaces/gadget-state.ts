@@ -131,25 +131,9 @@ export async function mutateGadgetState(
 	p: MutateGadgetStateParams,
 ): Promise<OsGadgetStateMutationRow> {
 	const osGadgetState = coreTable(db, d1OsGadgetState);
-	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
 	const osGadgets = coreTable(db, d1OsGadgets);
-	const receiptWhere = and(
-		eq(osGadgetStateMutations.organizationId, p.organizationId),
-		eq(osGadgetStateMutations.gadgetId, p.gadgetId),
-		eq(osGadgetStateMutations.idempotencyKey, p.idempotencyKey),
-	);
-	const pending = sql`EXISTS (SELECT 1 FROM ${osGadgetStateMutations} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND idempotency_key=${p.idempotencyKey} AND digest=${p.digest} AND status='pending')`;
-	const reserve = db
-		.insert(osGadgetStateMutations)
-		.values({
-			organizationId: p.organizationId,
-			gadgetId: p.gadgetId,
-			idempotencyKey: p.idempotencyKey,
-			digest: p.digest,
-			status: "pending",
-			createdAt: p.now,
-		})
-		.onConflictDoNothing();
+	const pending = pendingReceipt(db, p);
+	const reserve = reserveStatement(db, p);
 	const value = db
 		.insert(osGadgetState)
 		.select(
@@ -205,6 +189,46 @@ export async function mutateGadgetState(
 				liveFence(db, p),
 			),
 		});
+	const [settle, result] = settleStatements(db, p);
+	const [, , , rows] = await db.batch([reserve, value, settle, result]);
+	const receipt = rows[0];
+	if (!receipt) throw new Error("Gadget state mutation returned no receipt");
+	return receipt;
+}
+interface ReceiptParams {
+	organizationId: string;
+	gadgetId: string;
+	key: string;
+	idempotencyKey: string;
+	digest: string;
+	now: string;
+}
+function reserveStatement(db: DbQueryClient, p: ReceiptParams) {
+	return db
+		.insert(coreTable(db, d1OsGadgetStateMutations))
+		.values({
+			organizationId: p.organizationId,
+			gadgetId: p.gadgetId,
+			idempotencyKey: p.idempotencyKey,
+			digest: p.digest,
+			status: "pending",
+			createdAt: p.now,
+		})
+		.onConflictDoNothing();
+}
+function pendingReceipt(db: DbQueryClient, p: ReceiptParams) {
+	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
+	return sql`EXISTS (SELECT 1 FROM ${osGadgetStateMutations} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND idempotency_key=${p.idempotencyKey} AND digest=${p.digest} AND status='pending')`;
+}
+/** Settle the pending receipt from what the CAS statement did, then read it back. */
+function settleStatements(db: DbQueryClient, p: ReceiptParams) {
+	const osGadgetState = coreTable(db, d1OsGadgetState);
+	const osGadgetStateMutations = coreTable(db, d1OsGadgetStateMutations);
+	const receiptWhere = and(
+		eq(osGadgetStateMutations.organizationId, p.organizationId),
+		eq(osGadgetStateMutations.gadgetId, p.gadgetId),
+		eq(osGadgetStateMutations.idempotencyKey, p.idempotencyKey),
+	);
 	const applied = sql`EXISTS (SELECT 1 FROM ${osGadgetState} WHERE organization_id=${p.organizationId} AND gadget_id=${p.gadgetId} AND key=${p.key} AND last_mutation_id=${p.idempotencyKey})`;
 	const stateResult =
 		coreStore(db) === "postgres"
@@ -228,8 +252,56 @@ export async function mutateGadgetState(
 		.from(osGadgetStateMutations)
 		.where(receiptWhere)
 		.limit(1);
-	const [, , , rows] = await db.batch([reserve, value, settle, result]);
+	return [settle, result] as const;
+}
+/** A person's deletion from the app's Data view: no app run, so no execution fence. */
+export interface DeleteGadgetStateAsPersonParams
+	extends GadgetStateScope, ReceiptParams {
+	expectedRevision: number;
+}
+/**
+ * Tombstone one live record at exactly `expectedRevision`, as one batch with
+ * its idempotency receipt. The caller has already checked that the person may
+ * build this workspace. The record keeps its access envelope and the app run
+ * that last wrote it; the person is recorded in the audit trail.
+ */
+export async function deleteGadgetStateAsPerson(
+	db: DbQueryClient,
+	p: DeleteGadgetStateAsPersonParams,
+): Promise<OsGadgetStateMutationRow> {
+	const osGadgetState = coreTable(db, d1OsGadgetState);
+	const osGadgets = coreTable(db, d1OsGadgets);
+	const osWorkspaces = coreTable(db, d1OsWorkspaces);
+	const active = sql`EXISTS (SELECT 1 FROM ${osGadgets} JOIN ${osWorkspaces} ON ${osWorkspaces.id} = ${osGadgets.workspaceId} AND ${osWorkspaces.organizationId} = ${osGadgets.organizationId}
+ WHERE ${osGadgets.id} = ${p.gadgetId} AND ${osGadgets.organizationId} = ${p.organizationId} AND ${osGadgets.workspaceId} = ${p.workspaceId}
+ AND ${osGadgets.status} = 'active' AND ${osWorkspaces.status} = 'active')`;
+	const tombstone = db
+		.update(osGadgetState)
+		.set({
+			revision: p.expectedRevision + 1,
+			value: null,
+			deleted: true,
+			lastMutationId: p.idempotencyKey,
+			updatedAt: p.now,
+		})
+		.where(
+			and(
+				scopeWhere(db, p),
+				eq(osGadgetState.key, p.key),
+				eq(osGadgetState.revision, p.expectedRevision),
+				eq(osGadgetState.deleted, false),
+				pendingReceipt(db, p),
+				active,
+			),
+		);
+	const [settle, result] = settleStatements(db, p);
+	const [, , , rows] = await db.batch([
+		reserveStatement(db, p),
+		tombstone,
+		settle,
+		result,
+	]);
 	const receipt = rows[0];
-	if (!receipt) throw new Error("Gadget state mutation returned no receipt");
+	if (!receipt) throw new Error("Gadget state deletion returned no receipt");
 	return receipt;
 }

@@ -6,6 +6,7 @@ import {
 } from "@tedix/api-contract/schemas/os-gadget-state";
 import { coreQueryDb } from "@tedix/db/core-store/scope";
 import {
+	deleteGadgetStateAsPerson,
 	getGadgetState,
 	listGadgetState,
 	mutateGadgetState,
@@ -19,12 +20,15 @@ import {
 	createError,
 	ErrorCodes,
 } from "../orpc";
+import { auditActor, emitAuditEvent } from "../audit-helpers";
 import {
 	authorizeGadgetState,
 	authorizeGadgetStateSources,
 	mergeGadgetStateSources,
 } from "../../services/os-gadget-state-authority";
+import { requireWorkspaceCollaboratorAccess } from "../../services/os-workspace-collaborators";
 import { canonicalDigest } from "../../lib/blueprint-digest";
+import { safeExceptionTopology } from "../../lib/safe-log-metadata";
 const os = implement(osGadgetStateContract).$context<BaseContext>();
 const authed = os.use(withAuth);
 const read = authed.use(AUTHZ.osRead);
@@ -138,10 +142,90 @@ const put = write.put.handler(({ context, input }) =>
 const remove = write.delete.handler(({ context, input }) =>
 	mutate(context, input, true),
 );
+/**
+ * A signed-in owner or builder deletes a record from the app's Data view. No
+ * app run is involved, so the runtime fence does not apply: the workspace
+ * role does. Runtime put and delete keep their own authority unchanged.
+ */
+const ownerDelete = write.ownerDelete.handler(async ({ context, input }) => {
+	if (context.authType !== "user" || !context.user?.sub || context.tediId)
+		throw createError(
+			ErrorCodes.FORBIDDEN,
+			"Only a signed-in person can delete app data here",
+		);
+	await requireWorkspaceCollaboratorAccess(
+		context,
+		input.workspaceId,
+		"app.edit",
+	);
+	const { scope } = await authorizeGadgetState(context, input, false);
+	const db = coreQueryDb(context.env);
+	const old = await getGadgetState(db, scope, input.key);
+	if (old)
+		await authorizeGadgetStateSources(
+			context,
+			scope.organizationId,
+			old.accessEnvelope,
+		);
+	const digest = await canonicalDigest({
+		...input,
+		deleted: true,
+		by: "person",
+	});
+	const now = new Date().toISOString();
+	const receipt = await deleteGadgetStateAsPerson(db, {
+		...scope,
+		key: input.key,
+		expectedRevision: input.expectedRevision,
+		idempotencyKey: input.idempotencyKey,
+		digest,
+		now,
+	});
+	if (receipt.digest !== digest)
+		throw createError(
+			ErrorCodes.CONFLICT,
+			"Idempotency key already belongs to a different app state mutation",
+		);
+	const result = OsGadgetStateMutationResultSchema.parse({
+		outcome: receipt.status,
+		record: receipt.result ? JSON.parse(receipt.result) : null,
+	});
+	// The record keeps the app run that last wrote it; this row names the
+	// person. Only the call that applied the tombstone writes it, not a replay.
+	if (result.outcome === "applied" && result.record?.updatedAt === now) {
+		const actor = auditActor(context);
+		try {
+			await emitAuditEvent(context.db, {
+				organizationId: scope.organizationId,
+				actorId: actor.actorId,
+				actorType: actor.actorType,
+				action: "os.gadget_state.deleted",
+				resourceType: "os_gadget",
+				resourceId: scope.gadgetId,
+				metadata: {
+					workspaceId: scope.workspaceId,
+					key: input.key,
+					revision: result.record.revision,
+					...actor.actorMetadata,
+				},
+				ipAddress: context.headers.get("CF-Connecting-IP"),
+				userAgent: context.headers.get("User-Agent"),
+			});
+		} catch (error) {
+			// The deletion already committed; never report it as failed.
+			console.error("os_gadget_state_delete_audit_failed", {
+				gadgetId: scope.gadgetId,
+				exception: safeExceptionTopology(error),
+			});
+		}
+	}
+	return result;
+});
 /** Canonical state router; registry and MCP projection are owned by the product host. */
 export const osGadgetStateContractRouter = os.router({
 	get,
 	list,
 	put,
 	delete: remove,
+	ownerDelete,
 });

@@ -21,6 +21,7 @@ import {
 	osWorkspaceShareLinks,
 } from "@tedix/db/schema/os-collaborators";
 import { tedis } from "@tedix/db/schema/tedis";
+import { auditEvents } from "@tedix/db/schema/audit-events";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 const sources = vi.hoisted(() => vi.fn(async () => true));
@@ -56,6 +57,7 @@ function fixture() {
 			osWorkspaceCollaborators,
 			osWorkspaceAccessEdges,
 			osWorkspaceShareLinks,
+			auditEvents,
 		),
 	);
 	sqlite.exec(`INSERT INTO os_workspaces(id,organization_id,name,status,created_by_kind,created_by_id,created_at,updated_at) VALUES('${ws}','org','Operations','active','user','operator','2030-01-01','2030-01-01');
@@ -243,6 +245,72 @@ describe("Gadget state canonical router", () => {
 		await expect(client.get({ ...scope, key: put.key })).rejects.toMatchObject({
 			code: "FORBIDDEN",
 		});
+	});
+	it("lets an owner or builder delete a record from the Data view, never a use role", async () => {
+		const { client, context, sqlite } = fixture();
+		await client.put(put);
+		const person = (sub: string) =>
+			createRouterClient(osGadgetStateContractRouter, {
+				context: {
+					...context,
+					authType: "user",
+					headers: new Headers(),
+					tediId: undefined,
+					user: { sub, permissions: ["settings:manage"] },
+				} as BaseContext,
+			});
+		const owner = person("operator");
+		const removal = {
+			workspaceId: ws,
+			gadgetId: gadget,
+			key: put.key,
+			expectedRevision: 1,
+			idempotencyKey: "data-view-delete",
+		};
+		sqlite.exec(
+			"INSERT INTO organization_members(id,organization_id,descope_user_id,email,role,status) VALUES('viewer','org','reader','reader@example.test','viewer','active')",
+		);
+		await expect(person("reader").ownerDelete(removal)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		await expect(client.ownerDelete(removal)).rejects.toMatchObject({
+			code: "FORBIDDEN",
+		});
+		const deleted = await owner.ownerDelete(removal);
+		expect(deleted).toMatchObject({
+			outcome: "applied",
+			record: {
+				revision: 2,
+				deleted: true,
+				value: null,
+				executionId: execution,
+			},
+		});
+		expect(await owner.ownerDelete(removal)).toEqual(deleted);
+		expect(
+			sqlite
+				.prepare(
+					"SELECT actor_id AS actor, resource_id AS resource FROM audit_events WHERE action='os.gadget_state.deleted'",
+				)
+				.all(),
+		).toEqual([{ actor: "operator", resource: gadget }]);
+		// A stale revision is a conflict, not an overwrite.
+		expect(
+			await owner.ownerDelete({ ...removal, idempotencyKey: "stale" }),
+		).toEqual({ outcome: "conflict", record: null });
+		await expect(
+			owner.ownerDelete({ ...removal, expectedRevision: 2 }),
+		).rejects.toMatchObject({ code: "CONFLICT" });
+		// The running app keeps writing after the tombstone.
+		expect(
+			(
+				await client.put({
+					...put,
+					idempotencyKey: "after-delete",
+					expectedRevision: 2,
+				})
+			).record?.revision,
+		).toBe(3);
 	});
 	it("rejects oversized values before storage writes", async () => {
 		const { client, sqlite } = fixture();

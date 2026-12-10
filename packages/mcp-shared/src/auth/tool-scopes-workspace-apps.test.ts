@@ -190,6 +190,12 @@ const cases = [
 		"destructive",
 		"mcp:apps.admin",
 	],
+	[
+		"osGadgetState/ownerDelete",
+		"delete_os_gadget_state_as_owner",
+		"destructive",
+		"mcp:apps.admin",
+	],
 ] as const;
 function tool(endpoint: string, name = "unclassified_workspace_operation") {
 	return {

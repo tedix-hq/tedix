@@ -398,6 +398,28 @@ export const appRuntimeRevisionsQueryOptions = (
 	});
 
 /**
+ * What an app saved, a page of 100 records at a time in key order. A prefix
+ * narrows the list to keys that start with it, literally.
+ */
+export const appStateRecordsQueryOptions = (
+	workspaceId: string,
+	gadgetId: string,
+	prefix?: string,
+) =>
+	osQuery.osGadgetState.list.infiniteOptions({
+		input: (after: string | undefined) => ({
+			workspaceId,
+			gadgetId,
+			limit: 100,
+			...(prefix ? { prefix } : {}),
+			...(after ? { after } : {}),
+		}),
+		initialPageParam: undefined as string | undefined,
+		getNextPageParam: (page) => page.nextAfter ?? undefined,
+		retry: false,
+	});
+
+/**
  * Open a workspace as the signed-in person for one app: the collaborator
  * graph recomputes the role and returns the capability the runtime consumes.
  */
