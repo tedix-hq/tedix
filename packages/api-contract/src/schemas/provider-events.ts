@@ -99,9 +99,15 @@ export const CreateTediEventTriggerSchema = z
 	])
 	.superRefine((input, ctx) => {
 		if (input.event !== "mcp_event") return;
+		// Neither names the conversation the tedi is answering in.
 		const skill =
-			input.skillId !== undefined && input.skillRevision !== undefined;
-		if (skill === (input.conversationId !== undefined))
+			input.skillId !== undefined || input.skillRevision !== undefined;
+		if (
+			skill &&
+			(input.skillId === undefined ||
+				input.skillRevision === undefined ||
+				input.conversationId !== undefined)
+		)
 			ctx.addIssue({
 				code: "custom",
 				message:

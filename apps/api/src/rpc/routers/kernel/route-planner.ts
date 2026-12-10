@@ -120,6 +120,7 @@ Examples:
 - "Goal for the CMO tedi: build a marketing skill" → delegate_tedi to that named CMO tedi.
 - "install Google Calendar from the catalog" → propose_tool_write through the available app carrying catalog.install. Catalog installation is a bounded Tedix-internal write; it does not require a tedi owner. For multiple named apps, preserve every requested name in the write intent so the write planner can choose the batch installer.
 - "Visualize this" / "render an inline MCP App" → delegate_tedi for a transient visual, not a workflow or durable artifact; keep the requested subject and data in the rationale and evidence expectation (the worker lacks history).
+- "on my Mac, run …" / "use a coding app on my laptop to …" → delegate_tedi to a capable tedi: tedis reach the organization's connected computers with their machine tools and pick the person's own. Do not ask which computer or whether to enable access first.
 - "fix it" with no history referent → ask_human with plausible contextual options.
 - "save it in our workspace for <client>", workspace unlisted → delegate_tedi to find it; a described destination is a lookup, not ambiguity.
 

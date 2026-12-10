@@ -19,6 +19,7 @@ import type {
 import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listAppsReferencingConnectionProvider } from "@tedix/db/queries/app-reference-maintenance";
 import { listConnectionInstances } from "@tedix/db/queries/connection-instances";
+import { getKernelRuntimeRun } from "@tedix/db/queries/kernel-runtime-runs";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
 import { readAppMcpConfig } from "@tedix/db/queries/catalog/tool-source-policy";
 import { listSkillSchedules } from "@tedix/db/queries/skill-schedules";
@@ -233,15 +234,20 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 					tedi.organizationId,
 					input,
 				);
+				const wakeConversationId =
+					input.skillId === undefined
+						? (input.conversationId ??
+							(await delegatingConversation(context, tedi)))
+						: undefined;
 				try {
 					return await registerSubscription(context, tedi.organizationId, {
 						...target,
 						connectionInstanceId: source.connectionInstanceId,
-						...(input.conversationId
+						...(wakeConversationId
 							? {
 									skillId: undefined,
 									skillRevision: undefined,
-									wakeConversationId: input.conversationId,
+									wakeConversationId,
 								}
 							: {}),
 						wakeOnce: input.once,
@@ -265,6 +271,32 @@ export const createEventTriggerProcedure = authedTedisOs.createEventTrigger
 			}
 		}
 	});
+
+/**
+ * The Home conversation a delegated tedi is answering in. The MCP edge sets
+ * the Home run from the tedi's own token, and only on a service-binding call.
+ */
+async function delegatingConversation(
+	context: Parameters<typeof requireTediAccess>[0],
+	tedi: { id: string; organizationId: string },
+) {
+	const homeRunId = context.headers.get("X-Tedix-Home-Run-Id");
+	const run =
+		homeRunId &&
+		context.authType === "service-binding" &&
+		context.tediId === tedi.id
+			? await getKernelRuntimeRun(context.db, {
+					id: homeRunId,
+					organizationId: tedi.organizationId,
+				})
+			: undefined;
+	if (!run?.conversationId.startsWith("home:"))
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"Name the conversationId to wake: this call does not come from a delegated Home conversation",
+		);
+	return run.conversationId;
+}
 
 /** Fill in the app and account a tedi left out when only one of each fits. */
 async function resolveMcpEventSource(

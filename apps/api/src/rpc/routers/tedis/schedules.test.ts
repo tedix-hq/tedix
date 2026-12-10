@@ -14,6 +14,10 @@ const connectionInstanceId = "33333333-3333-4333-8333-333333333333";
 const mocks = vi.hoisted(() => ({
 	listSubscriptions: vi.fn(),
 	registerSubscription: vi.fn(),
+	getRun: vi.fn(),
+}));
+vi.mock("@tedix/db/queries/kernel-runtime-runs", () => ({
+	getKernelRuntimeRun: mocks.getRun,
 }));
 
 vi.mock("@tedix/db/queries/provider-events", async (original) => ({
@@ -194,6 +198,48 @@ describe("event triggers", () => {
 });
 
 describe("conversation event triggers", () => {
+	test("defaults to the Home conversation of the run the edge names, never a caller's header", async () => {
+		const trigger = {
+			event: "mcp_event" as const,
+			tediId,
+			connectionInstanceId,
+			providerId: "fictional-mcp",
+			appId: "77777777-7777-4777-8777-777777777777",
+			eventName: "thread.run_settled",
+			arguments: { threadIds: ["thread-1"] },
+		};
+		mocks.getRun.mockResolvedValue({ conversationId: "home:chat-1" });
+		const headers = new Headers({ "X-Tedix-Home-Run-Id": "home-run-1" });
+		await expect(
+			client({
+				authType: "tedi",
+				tediId,
+				tediScopes: ["tedis:write"],
+				headers,
+			}).create(trigger),
+		).rejects.toMatchObject({ code: "BAD_REQUEST" });
+		expect(mocks.registerSubscription).not.toHaveBeenCalled();
+		mocks.registerSubscription.mockResolvedValueOnce({});
+		await client({
+			authType: "service-binding",
+			tediId,
+			tediScopes: ["tedis:write"],
+			headers,
+		})
+			.create(trigger)
+			.catch(() => undefined);
+		expect(mocks.getRun).toHaveBeenCalledWith(expect.anything(), {
+			id: "home-run-1",
+			organizationId: "org-test",
+		});
+		expect(mocks.registerSubscription).toHaveBeenCalledWith(
+			expect.anything(),
+			"org-test",
+			expect.objectContaining({ wakeConversationId: "home:chat-1" }),
+		);
+		mocks.registerSubscription.mockReset();
+	});
+
 	test("wakes a conversation instead of a skill, but never both or neither", async () => {
 		const tedi = client({
 			authType: "tedi",

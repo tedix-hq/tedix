@@ -1129,6 +1129,11 @@ export class ToolHandler {
 		if (ctx.callerIdentity?.skillId) {
 			headers["X-Tedix-Skill-Id"] = ctx.callerIdentity.skillId;
 		}
+		// The Home run a delegated tedi works for, from its token: a tool can
+		// default to answering in that run's conversation.
+		if (ctx.callerIdentity?.tediId && ctx.callerIdentity.requestRootRunId) {
+			headers["X-Tedix-Home-Run-Id"] = ctx.callerIdentity.requestRootRunId;
+		}
 		// Tedix-private x-mcp-header: config-declared custom headers (rpc/rest).
 		applyMcpCustomHeaders(headers, config, params);
 		applyWorkflowExecutionHeaders(headers, ctx.callerIdentity, {

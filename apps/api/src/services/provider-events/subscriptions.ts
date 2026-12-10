@@ -508,8 +508,12 @@ export function conversationWakeEvent(
 		idempotencyKey: `provider-event:${deliveryId}`,
 		source: `provider:${row.adapter}`,
 		content: [
-			`An event you asked to follow arrived: ${row.resourceKey} from ${row.providerId}.`,
-			"Re-read what it refers to with your own tools, then tell the person in this conversation what happened and anything they need to do.",
+			...(wrapped.checkIn === true
+				? []
+				: [
+						`An event you asked to follow arrived: ${row.resourceKey} from ${row.providerId}.`,
+						"Re-read what it refers to with your own tools, then tell the person in this conversation what happened and anything they need to do.",
+					]),
 			typeof wrapped.notice === "string" ? wrapped.notice : "",
 			typeof wrapped.content === "string" ? wrapped.content : "",
 		]

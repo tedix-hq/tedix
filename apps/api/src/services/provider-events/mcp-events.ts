@@ -411,6 +411,42 @@ export async function ingestProviderEvent(
 	return "queued";
 }
 
+/** A one-time conversation trigger that heard nothing for this long checks in. */
+export const WAKE_ONCE_CHECK_IN_MS = 60 * 60_000;
+
+/**
+ * Wake the tedi once to look at the followed resource itself, because an
+ * event can be missed. Delivery then switches the one-time trigger off.
+ */
+export async function queueWakeOnceCheckIn(
+	context: BaseContext,
+	row: Subscription,
+) {
+	if (
+		!row.wakeOnce ||
+		!row.wakeConversationId ||
+		row.lastDispatchAt ||
+		Date.parse(row.createdAt) > Date.now() - WAKE_ONCE_CHECK_IN_MS
+	)
+		return false;
+	const now = new Date().toISOString();
+	const inserted = await addProviderEventDelivery(context.db, {
+		id: await callbackTokenHash(
+			`${row.organizationId}:${row.id}:wake-once-check-in`,
+		),
+		organizationId: row.organizationId,
+		subscriptionId: row.id,
+		status: "pending",
+		leaseUntil: null,
+		createdAt: now,
+		payload: {
+			checkIn: true,
+			notice: `No ${row.resourceKey} event arrived within an hour of creating this trigger, so it is now off. Read the resource it followed (${JSON.stringify(row.eventArguments ?? {})}) with your own tools. If it finished, report the result; if it is still running, create a new trigger for it.`,
+		},
+	});
+	return inserted.length > 0;
+}
+
 async function ingestBatch(
 	context: BaseContext,
 	row: Subscription,

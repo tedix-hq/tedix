@@ -75,6 +75,7 @@ export async function maintainProviderEvents(
 			if (row.adapter === "mcp_events") {
 				const {
 					pollMcpEvents,
+					queueWakeOnceCheckIn,
 					MCP_EVENTS_POLL_INTERVAL_MS,
 					MCP_EVENTS_RENEW_BEFORE_MS,
 				} = await import("../services/provider-events/mcp-events");
@@ -83,6 +84,7 @@ export async function maintainProviderEvents(
 				if (row.deliveryMode === "poll") {
 					const result = await pollMcpEvents(internal, row, token, leaseUntil);
 					polled += result.queued;
+					if (!result.queued) await queueWakeOnceCheckIn(internal, row);
 					nextPollMs = result.nextPollMs;
 					// Keep a wake-budget or skipped-events notice visible for this tick.
 					clearError = result.rate_limited === 0 && !result.truncated;

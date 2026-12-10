@@ -22,6 +22,7 @@ import {
 import {
 	findKernelRuntimeRunByChild,
 	insertKernelRuntimeRunIfAbsent,
+	listKernelRuntimeRuns,
 	type NewKernelRuntimeRun,
 	openKernelRuntimeTurn,
 	settleKernelRuntimeTurn,
@@ -564,6 +565,39 @@ export interface KernelTurnStartInput {
  * {@link insertKernelRuntimeEvent} ×2 + {@link insertKernelRuntimeRun} calls,
  * with one primary round trip instead of four.
  */
+/**
+ * A tedi woken by the platform (an event it followed, a finished command)
+ * answers the person who last wrote in this conversation, so that answer
+ * notifies them like a reply to their own message.
+ */
+async function platformWakeRecipient(
+	context: BaseContext,
+	input: KernelTurnStartInput,
+) {
+	const metadata = input.events[0].payload?.metadata as
+		| Record<string, unknown>
+		| undefined;
+	if (context.authType !== "service-binding" || metadata?.source !== "platform")
+		return null;
+	const earlier = await listKernelRuntimeRuns(context.db, {
+		organizationId: input.run.organizationId,
+		conversationId: input.run.conversationId,
+		orderBy: "created",
+		limit: 20,
+	});
+	for (const run of earlier) {
+		const stamp = run.metadata?.pushRecipient;
+		if (
+			stamp &&
+			typeof stamp === "object" &&
+			!Array.isArray(stamp) &&
+			stamp.personStarted === true
+		)
+			return stamp;
+	}
+	return null;
+}
+
 export async function persistKernelTurnStart(
 	context: BaseContext,
 	input: KernelTurnStartInput,
@@ -594,7 +628,7 @@ export async function persistKernelTurnStart(
 						descopeUserId: context.descopeUserId ?? context.user?.sub ?? null,
 						personStarted: true,
 					}
-				: null,
+				: await platformWakeRecipient(context, input),
 		},
 	});
 	// The projection reads only the fields the insert value shares with the
