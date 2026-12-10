@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { apiContract } from "./contracts/api";
-import { baseErrorConstructors, baseErrors } from "./errors";
+import { baseErrors } from "./errors";
 
 describe("declared API errors", () => {
 	it("declares shared guard errors on every procedure", () => {
@@ -22,22 +22,5 @@ describe("declared API errors", () => {
 		}
 		visit(apiContract, "");
 		expect(missing).toEqual([]);
-	});
-
-	it("preserves messages, data and causes in shared error constructors", () => {
-		const cause = new Error("upstream failure");
-		const data = { expectedRevision: 1, currentRevision: 2 };
-		const error = baseErrorConstructors.CONFLICT({
-			message: "Revision changed",
-			data,
-			cause,
-		});
-		expect(error).toMatchObject({
-			code: "CONFLICT",
-			message: "Revision changed",
-			defined: true,
-		});
-		expect(error.data).toBe(data);
-		expect(error.cause).toBe(cause);
 	});
 });

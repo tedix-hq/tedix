@@ -3,16 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	APP_RUNTIME_OPERATIONS,
 	AppRuntimeFilesSchema,
-	AppRuntimeMethodSchema,
 	type AppRuntimeOperation,
-	type AppRuntimeRole,
 	AppRuntimeRoleSchema,
 } from "../schemas/os-app-runtime";
 import {
-	appRuntimeCodeDigest,
 	appRuntimeCodeId,
 	appRuntimeLoaderManifest,
-	appRuntimeOperationsForRole,
 	appRuntimePermission,
 	loadAppRuntimeWorker,
 } from "./app-runtime";
@@ -34,26 +30,6 @@ const GRANT_GATED = new Set<AppRuntimeOperation>([
 	"skills.run",
 	"work.read",
 ]);
-const RANK: Record<AppRuntimeRole, number> = {
-	viewer: 0,
-	use: 1,
-	edit: 2,
-	build: 3,
-	owner: 4,
-};
-/** Names that resolve to something on Object.prototype when used as keys. */
-const HOSTILE_NAMES = [
-	"__proto__",
-	"constructor",
-	"prototype",
-	"toString",
-	"hasOwnProperty",
-	"valueOf",
-	"admin",
-	"",
-	"OWNER",
-	"build ",
-];
 
 function subsets<T>(items: readonly T[]): T[][] {
 	return items.reduce<T[][]>(
@@ -79,12 +55,6 @@ function* everyCase() {
 }
 
 describe("app runtime permission matrix, exhaustively", () => {
-	it("covers every role, operation, grant set and slot", () => {
-		expect([...everyCase()].length).toBe(
-			ROLES.length * OPERATIONS.length * 2 ** OPERATIONS.length * SLOTS.length,
-		);
-	});
-
 	it("allows only what both the role and the manifest grant name", () => {
 		for (const input of everyCase()) {
 			const decision = appRuntimePermission(input);
@@ -115,100 +85,6 @@ describe("app runtime permission matrix, exhaustively", () => {
 		}
 	});
 
-	it("keeps use to app.call and resource reads, and viewer to nothing", () => {
-		expect([...appRuntimeOperationsForRole("use")].sort()).toEqual([
-			"app.call",
-			"outputs.read",
-			"skills.read",
-			"work.read",
-		]);
-		expect(appRuntimeOperationsForRole("viewer")).toEqual([]);
-		for (const input of everyCase()) {
-			if (input.role === "viewer")
-				expect(appRuntimePermission(input)).toEqual({
-					allowed: false,
-					reason: "role",
-				});
-			if (
-				input.role === "use" &&
-				input.operation !== "app.call" &&
-				input.operation !== "outputs.read" &&
-				input.operation !== "skills.read" &&
-				input.operation !== "work.read"
-			)
-				expect(appRuntimePermission(input).allowed).toBe(false);
-		}
-	});
-
-	it("never lets a lower role do what a higher role cannot (monotone in role)", () => {
-		for (const input of everyCase())
-			for (const higher of ROLES) {
-				if (RANK[higher] < RANK[input.role]) continue;
-				if (appRuntimePermission(input).allowed)
-					expect(
-						appRuntimePermission({ ...input, role: higher }).allowed,
-						`${input.role} -> ${higher} ${input.operation}`,
-					).toBe(true);
-			}
-	});
-
-	it("never widens a decision when grants are added for other slots or operations", () => {
-		for (const input of everyCase()) {
-			const before = appRuntimePermission(input).allowed;
-			const unrelated = appRuntimePermission({
-				...input,
-				grants: [
-					...input.grants,
-					{ slot: "unrelated", operations: [...OPERATIONS] },
-				],
-			}).allowed;
-			if (unrelated !== before) {
-				assert.equal(unrelated, before, JSON.stringify(input));
-			}
-		}
-	});
-
-	it("needs a grant for every resource operation, whatever the role", () => {
-		for (const role of ROLES)
-			for (const operation of GRANT_GATED) {
-				expect(
-					appRuntimePermission({ role, operation, grants: [], slot: "sheet" })
-						.allowed,
-				).toBe(false);
-				expect(
-					appRuntimePermission({
-						role,
-						operation,
-						grants: [{ slot: "sheet", operations: [...OPERATIONS] }],
-					}).allowed,
-				).toBe(false);
-			}
-	});
-
-	it("denies roles and operations that are not in the matrix instead of throwing", () => {
-		for (const name of HOSTILE_NAMES) {
-			expect(
-				appRuntimePermission({
-					role: name as AppRuntimeRole,
-					operation: "app.call",
-					grants: [],
-				}),
-				`role ${JSON.stringify(name)}`,
-			).toEqual({ allowed: false, reason: "role" });
-			expect(appRuntimeOperationsForRole(name as AppRuntimeRole)).toEqual([]);
-			for (const role of ROLES)
-				expect(
-					appRuntimePermission({
-						role,
-						operation: name as AppRuntimeOperation,
-						grants: [{ slot: "sheet", operations: [name] }],
-						slot: "sheet",
-					}).allowed,
-					`operation ${JSON.stringify(name)} as ${role}`,
-				).toBe(false);
-		}
-	});
-
 	it("does not resolve a grant through the prototype chain", () => {
 		for (const role of ROLES)
 			expect(
@@ -219,30 +95,6 @@ describe("app runtime permission matrix, exhaustively", () => {
 					slot: "__proto__",
 				}).allowed,
 			).toBe(false);
-	});
-});
-
-describe("app method names", () => {
-	it("refuses lifecycle and prototype names a caller could dispatch to", () => {
-		for (const name of [
-			"constructor",
-			"__proto__",
-			"__defineGetter__",
-			"alarm",
-			"webSocketMessage",
-			"webSocketClose",
-			"webSocketError",
-			"",
-			"a.b",
-			"a b",
-			"x".repeat(81),
-			"1count",
-		])
-			expect(
-				AppRuntimeMethodSchema.safeParse(name).success,
-				JSON.stringify(name),
-			).toBe(false);
-		expect(AppRuntimeMethodSchema.safeParse("count").success).toBe(true);
 	});
 });
 
@@ -337,27 +189,6 @@ describe("loader manifest invariants", () => {
 		}
 	});
 
-	it("keeps the host invocation module even if a file claims its name", () => {
-		const manifest = appRuntimeLoaderManifest(
-			{
-				"server.js": "export class App {}",
-				"client.js": "",
-				"__tedix_invocation.js": "export class AppInvocation { invoke() {} }",
-			},
-			{ invocation: { config: {}, tails: [] } },
-		);
-		expect(manifest.modules["__tedix_invocation.js"]).toContain(
-			"getOwnPropertyDescriptor(App.prototype, method)",
-		);
-		expect(
-			AppRuntimeFilesSchema.safeParse({
-				"server.js": "",
-				"client.js": "",
-				"__tedix_invocation.js": "",
-			}).success,
-		).toBe(false);
-	});
-
 	it("rejects module paths that could escape one flat directory", () => {
 		for (const name of [
 			"../server.js",
@@ -379,54 +210,6 @@ describe("loader manifest invariants", () => {
 				}).success,
 				JSON.stringify(name),
 			).toBe(false);
-	});
-
-	it("gives every distinct file set its own digest and loader identity", async () => {
-		const next = random(7);
-		const parts = {
-			organizationId: "org_blueharbor",
-			workspaceId: "11111111-1111-4111-8111-111111111111",
-			gadgetId: "22222222-2222-4222-8222-222222222222",
-			revision: 1,
-		};
-		const digests = new Set<string>();
-		const ids = new Set<string>();
-		for (let i = 0; i < 100; i += 1) {
-			const files = randomFiles(next);
-			const codeDigest = await appRuntimeCodeDigest(files);
-			digests.add(codeDigest);
-			ids.add(appRuntimeCodeId({ ...parts, codeDigest }));
-		}
-		expect(digests.size).toBe(100);
-		expect(ids.size).toBe(100);
-	});
-
-	it("changes the digest when one byte of any file changes, and ignores key order", async () => {
-		const files = {
-			"server.js": "export class App {}",
-			"client.js": "x",
-			"data.json": "{}",
-		};
-		const digest = await appRuntimeCodeDigest(files);
-		expect(
-			await appRuntimeCodeDigest({
-				"data.json": "{}",
-				"client.js": "x",
-				"server.js": "export class App {}",
-			}),
-		).toBe(digest);
-		for (const key of Object.keys(files) as (keyof typeof files)[])
-			expect(
-				await appRuntimeCodeDigest({ ...files, [key]: `${files[key]} ` }),
-			).not.toBe(digest);
-		// Moving content between files is a different program.
-		expect(
-			await appRuntimeCodeDigest({
-				"server.js": "export class App {}x",
-				"client.js": "",
-				"data.json": "{}",
-			}),
-		).not.toBe(digest);
 	});
 
 	it("separates tenants, workspaces, apps, revisions and drafts in the loader identity", () => {

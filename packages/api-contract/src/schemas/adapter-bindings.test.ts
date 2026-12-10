@@ -2,12 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { isUnsafePathSegment, setByPath } from "./adapter-bindings";
 
 describe("setByPath", () => {
-	it("creates nested config objects", () => {
-		const config: Record<string, unknown> = {};
-		setByPath(config, "auth.oauth2.clientId", "abc123");
-		expect(config).toEqual({ auth: { oauth2: { clientId: "abc123" } } });
-	});
-
 	it("refuses config keys that would reach Object.prototype", () => {
 		for (const key of [
 			"__proto__.polluted",

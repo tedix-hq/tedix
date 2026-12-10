@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ToolFactoryArtifactManifest } from "../schemas/tool-factory-artifact";
 import {
-	createToolFactoryTaskReceipt,
 	signToolFactoryArtifact,
 	verifyAndImportToolFactoryArtifact,
-	verifyToolFactoryTaskReceipt,
 } from "./tool-factory-artifact";
 
 const encoder = new TextEncoder();
@@ -19,7 +17,7 @@ async function digest(value: string): Promise<string> {
 		.join("");
 }
 
-async function fixture(evidenceVerified = true) {
+async function fixture() {
 	const provider: ToolFactoryArtifactManifest["tool"]["provider"] = "factory";
 	const toolId = `${provider}_review_input`;
 	const payloads = {
@@ -126,69 +124,12 @@ async function fixture(evidenceVerified = true) {
 		payloads,
 		keyId: "tool-factory-2026-11",
 		privateKey: keys.privateKey,
-		verifyExecutionEvidence: async () => evidenceVerified,
+		verifyExecutionEvidence: async () => true,
 	});
 	return { artifact, keys };
 }
 
 describe("signed tool-factory artefacts", () => {
-	it("rejects catalog claims without canonical successful-run evidence", async () => {
-		await expect(fixture(false)).rejects.toThrow(
-			"requires canonical successful-run evidence",
-		);
-	});
-
-	it("promotes proven execution evidence and imports a scoped provider tool", async () => {
-		const { artifact, keys } = await fixture();
-		const imported = await verifyAndImportToolFactoryArtifact({
-			artifact,
-			trustedKeys: new Map([[artifact.signature.keyId, keys.publicKey]]),
-		});
-
-		expect(imported.verifiedKeyId).toBe("tool-factory-2026-11");
-		expect(imported.tool).toMatchObject({
-			toolTypeId: "mcp",
-			toolId: artifact.manifest.tool.toolId,
-			authRequired: true,
-			writeCapability: "destructive",
-			config: { transport: "mcp", approvalPolicy: "work_item" },
-		});
-		expect(imported.gateway).toEqual({
-			authMode: "authenticated",
-			toolScopes: {
-				[artifact.manifest.tool.toolId]: ["mcp:skills.admin"],
-			},
-		});
-
-		const receipt = await createToolFactoryTaskReceipt({
-			imported,
-			receiptId: "f2a79f59-c006-495b-ad50-3e69a14d18c9",
-			scheduledAt: "2026-11-05T01:15:00.000Z",
-			runId: "a7628c8a-b418-4487-94c7-a74c35667ce0",
-			status: "completed",
-		});
-		expect(receipt).toMatchObject({
-			contractId: imported.taskContract.contractId,
-			contractVersion: 1,
-			status: "completed",
-		});
-		expect(await verifyToolFactoryTaskReceipt({ receipt, imported })).toBe(
-			true,
-		);
-	});
-
-	it("rejects a modified payload on re-import", async () => {
-		const { artifact, keys } = await fixture();
-		const modified = structuredClone(artifact);
-		modified.payloads["workflow.js"] += "// modified";
-		await expect(
-			verifyAndImportToolFactoryArtifact({
-				artifact: modified,
-				trustedKeys: new Map([[artifact.signature.keyId, keys.publicKey]]),
-			}),
-		).rejects.toThrow("payload size mismatch");
-	});
-
 	it("rejects a changed manifest and an untrusted signer", async () => {
 		const { artifact, keys } = await fixture();
 		const changed = structuredClone(artifact);

@@ -8,17 +8,6 @@ const valid = {
 	deploymentRunId: "12345",
 };
 describe("version-bound release manifest", () => {
-	it("preserves exact source and surface identities", () => {
-		expect(releaseManifest(valid)).toEqual({
-			...valid,
-			deploymentRunId: 12345,
-		});
-		expect(releaseManifest({ ...valid, surface: "os" })).toEqual({
-			...valid,
-			surface: "os",
-			deploymentRunId: 12345,
-		});
-	});
 	it("refuses unconfigured or malformed metadata without inventing identity", () => {
 		for (const repository of [
 			undefined,

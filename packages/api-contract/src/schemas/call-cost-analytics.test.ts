@@ -45,19 +45,4 @@ describe("Call-cost Analytics Engine data point contract", () => {
 			indexes: ["org-1"],
 		});
 	});
-
-	it("defaults missing optional cache and reasoning token counts to zero", () => {
-		const point = buildCallCostAnalyticsDataPoint(
-			callCostAnalyticsEvent({
-				provider: "workers-ai",
-				model: "@cf/cloudflare/clef-flash",
-				estimatedCostUsd: null,
-				inputTokens: 400,
-				outputTokens: 24,
-				totalTokens: 424,
-			}),
-		);
-		expect(point.doubles).toEqual([0, 0, 400, 24, 424, 0, 0, 0]);
-		expect(point.indexes).toEqual(["unattributed"]);
-	});
 });

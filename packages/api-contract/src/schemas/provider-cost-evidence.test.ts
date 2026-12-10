@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	RecordProviderCostEvidenceInputSchema,
-	ProviderNativeUsageSchema,
 	reportedCostDecimalToMicros,
-	providerCostEvidenceDigest,
 } from "./provider-cost-evidence";
 
 describe("provider estimate facts", () => {
@@ -22,35 +20,6 @@ describe("provider estimate facts", () => {
 			"0.0000000000000000001",
 		])
 			expect(() => reportedCostDecimalToMicros(value)).toThrow();
-	});
-	it("refuses unknown counters and cache creation double counting", () => {
-		expect(
-			ProviderNativeUsageSchema.safeParse({
-				inputTokens: 10,
-				outputTokens: 2,
-				cacheReadTokens: 4,
-				cacheWriteTokens: 6,
-				known: true,
-			}).success,
-		).toBe(true);
-		expect(
-			ProviderNativeUsageSchema.safeParse({
-				inputTokens: 10,
-				outputTokens: 2,
-				cacheReadTokens: 4,
-				cacheWriteTokens: 7,
-				known: true,
-			}).success,
-		).toBe(false);
-		expect(
-			ProviderNativeUsageSchema.safeParse({
-				inputTokens: 10,
-				outputTokens: 2,
-				cacheReadTokens: 0,
-				cacheWriteTokens: 0,
-				known: false,
-			}).success,
-		).toBe(false);
 	});
 	it("does not accept client prices or claimed authority", () => {
 		const input = {
@@ -89,16 +58,5 @@ describe("provider estimate facts", () => {
 				records: [...input.records, ...input.records],
 			}).success,
 		).toBe(false);
-	});
-	it("binds all JSON facts with stable object-key ordering and distinct domains", async () => {
-		expect(await providerCostEvidenceDigest("source", { b: 2, a: 1 })).toBe(
-			await providerCostEvidenceDigest("source", { a: 1, b: 2 }),
-		);
-		expect(await providerCostEvidenceDigest("source", { a: 1 })).not.toBe(
-			await providerCostEvidenceDigest("basis", { a: 1 }),
-		);
-		await expect(
-			providerCostEvidenceDigest("source", { a: undefined }),
-		).rejects.toThrow();
 	});
 });

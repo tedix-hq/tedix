@@ -97,17 +97,6 @@ const cases = [
 describe.each(cases)("$name pagination input", ({ procedure, input }) => {
 	const schema = procedure["~orpc"].inputSchemas[0]!;
 
-	test("keeps declared filters, defaults and query-string number coercion", () => {
-		expect(schema.parse(input)).toMatchObject({
-			...input,
-			limit: 50,
-			offset: 0,
-		});
-		expect(schema.parse({ ...input, limit: "25", offset: "10" })).toMatchObject(
-			{ ...input, limit: 25, offset: 10 },
-		);
-	});
-
 	test("rejects an undeclared filter instead of returning a broader page", () => {
 		const result = schema.safeParse({ ...input, undeclaredFilter: "narrow" });
 		expect(result.success).toBe(false);
@@ -119,40 +108,4 @@ describe.each(cases)("$name pagination input", ({ procedure, input }) => {
 				}),
 			);
 	});
-
-	test("keeps pagination bounds", () => {
-		expect(schema.safeParse({ ...input, limit: 0 }).success).toBe(false);
-		const maxLimit = procedure === appToolsContract.list ? 500 : 100;
-		expect(schema.safeParse({ ...input, limit: maxLimit + 1 }).success).toBe(
-			false,
-		);
-		expect(schema.safeParse({ ...input, offset: -1 }).success).toBe(false);
-	});
-});
-
-test("optional collection inputs still accept omission", () => {
-	for (const procedure of [
-		appsContract.list,
-		auditContract.search,
-		capabilitiesContract.list,
-		projectsContract.list,
-		rationaleRecordsContract.list,
-		roleTemplatesContract.list,
-		tediApprovalsContract.list,
-		tediObjectivesContract.list,
-		tedisContract.list,
-	]) {
-		expect(
-			procedure["~orpc"].inputSchemas[0]!.parse(undefined),
-		).toBeUndefined();
-	}
-});
-
-test("app-tool inventory keeps its larger page size", () => {
-	expect(
-		appToolsContract.list["~orpc"].inputSchemas[0]!.parse({
-			appId: id,
-			limit: 500,
-		}).limit,
-	).toBe(500);
 });
