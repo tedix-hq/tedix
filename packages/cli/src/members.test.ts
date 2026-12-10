@@ -9,6 +9,7 @@ const ENDPOINTS: Record<string, string> = {
 	get_member: "members/getMember",
 	list_roles: "members/listRoles",
 	list_capability_scopes: "members/listCapabilityScopes",
+	list_permissions: "members/listPermissions",
 };
 const member = {
 	id: MEMBER,
@@ -209,6 +210,52 @@ describe("tedix members", () => {
 		expect(text).toContain("tedix login --workspace fixture");
 		expect(
 			calls.some((call) => call.name === "tedix__members/listMembers"),
+		).toBe(false);
+	});
+	test("permissions prints the grantable list as a table and as JSON", async () => {
+		const permissions = {
+			data: [
+				{
+					permission: "billing:read",
+					label: "View billing",
+					description: "See invoices",
+					group: "Billing",
+				},
+			],
+		};
+		const json = fixture(["permissions"], () => permissions);
+		const asJson = await capture(() => runMembersCommand(json.ctx));
+		expect(asJson.code).toBe(0);
+		expect(JSON.parse(asJson.out[0]!)).toEqual(permissions);
+		expect(json.calls.at(-1)).toMatchObject({
+			name: "tedix__members/listPermissions",
+			input: { organizationId: ORG },
+		});
+		const table = fixture(["permissions"], () => permissions);
+		const asTable = await capture(() =>
+			runMembersCommand({ ...table.ctx, json: false }),
+		);
+		expect(asTable.out).toEqual([
+			"billing:read  View billing  (Billing)",
+			"  See invoices",
+		]);
+	});
+	test("permissions without mcp:settings.read is refused with the needed scope", async () => {
+		const { ctx, calls } = fixture(["permissions"], () => ({ data: [] }), {
+			denied: {
+				authorized: false,
+				requiredScopes: ["mcp:settings.read"],
+				missingScopes: ["mcp:settings.read"],
+			},
+		});
+		const result = await capture(() => runMembersCommand(ctx));
+		expect(result.code).toBe(2);
+		expect(result.out).toEqual([]);
+		expect(result.err.join("\n")).toContain(
+			"Permission denied: tedix members permissions needs",
+		);
+		expect(
+			calls.some((call) => call.name === "tedix__members/listPermissions"),
 		).toBe(false);
 	});
 	test("a server-side 403 is reported as permission denied", async () => {

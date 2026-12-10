@@ -29,6 +29,7 @@
 		"members/getMember",
 		"members/listCapabilityScopes",
 		"members/listMembers",
+		"members/listPermissions",
 		"members/listRoles",
 		"providerEvents/disable",
 		"providerEvents/get",

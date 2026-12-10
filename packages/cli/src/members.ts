@@ -20,12 +20,14 @@ export function membersUsage(): string {
 tedix members get <member-id> [--json]
 tedix members roles [--json]
 tedix members scopes [--json]
+tedix members permissions [--json]
 
 Read-only view of who belongs to the organization and what each role and MCP scope allows.
 list shows each member's role, status and email; get shows one member in full.
 roles lists the assignable roles with the permissions each grants.
 scopes lists the MCP capability scopes and which are reserved for administration.
-All four need organization admin access (${MEMBERS_SCOPE}); a login without it is refused.`;
+permissions lists the permissions an admin can add to a member, with label, group and description.
+All five need organization admin access (${MEMBERS_SCOPE}); a login without it is refused.`;
 }
 
 export interface MembersCommandContext extends NativeToolContext {
@@ -48,6 +50,16 @@ const RoleListSchema = z.object({
 			description: z.string(),
 			responsibility: z.string(),
 			permissions: z.array(OrganizationPermissionSchema),
+		}),
+	),
+});
+const PermissionListSchema = z.object({
+	data: z.array(
+		z.object({
+			permission: OrganizationPermissionSchema,
+			label: z.string(),
+			description: z.string(),
+			group: z.string(),
 		}),
 	),
 });
@@ -116,7 +128,7 @@ export async function runMembersCommand(
 	const action = `tedix members ${verb}`;
 	try {
 		if (
-			!["list", "get", "roles", "scopes"].includes(verb) ||
+			!["list", "get", "roles", "scopes", "permissions"].includes(verb) ||
 			args.length ||
 			(verb === "get" && !id)
 		)
@@ -177,6 +189,23 @@ export async function runMembersCommand(
 					console.log(`${role.role}  ${clean(role.label)}`);
 					console.log(`  ${clean(role.description)}`);
 					console.log(`  permissions: ${role.permissions.join(", ")}`);
+				}
+			return 0;
+		}
+		if (verb === "permissions") {
+			const result = await call(
+				ctx,
+				"list_permissions",
+				{},
+				PermissionListSchema,
+			);
+			if (ctx.json) console.log(JSON.stringify(result, null, 2));
+			else
+				for (const entry of result.data) {
+					console.log(
+						`${entry.permission}  ${clean(entry.label)}  (${clean(entry.group)})`,
+					);
+					console.log(`  ${clean(entry.description)}`);
 				}
 			return 0;
 		}

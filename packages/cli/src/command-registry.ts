@@ -135,9 +135,10 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "members",
-		argHint: "<list|get|roles|scopes>",
+		argHint: "<list|get|roles|scopes|permissions>",
 		surface: "gateway-direct",
-		summary: "List organization members, roles and MCP scopes",
+		summary:
+			"List organization members, roles, grantable permissions and MCP scopes",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: membersUsage,
