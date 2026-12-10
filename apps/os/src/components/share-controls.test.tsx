@@ -21,10 +21,16 @@ const sharesApi = vi.hoisted(() => ({
 	setDisabled: vi.fn(),
 	delete: vi.fn(),
 	update: vi.fn(),
+	restrict: vi.fn(),
 	invitees: { list: vi.fn(), add: vi.fn(), remove: vi.fn() },
 }));
 
 const getContext = vi.hoisted(() => vi.fn());
+const toastSuccess = vi.hoisted(() => vi.fn());
+
+vi.mock("@/components/kumo/toast", () => ({
+	toast: { success: toastSuccess },
+}));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -35,6 +41,9 @@ vi.mock("@/lib/api", () => ({
 
 import {
 	impactNarrows,
+	limitAccessNotice,
+	limitAccessProblem,
+	limitRoleOptions,
 	type ShareImpact,
 	shareImpactSentences,
 	ShareControls,
@@ -272,6 +281,8 @@ beforeEach(() => {
 		sharesApi.setDisabled,
 		sharesApi.delete,
 		sharesApi.update,
+		sharesApi.restrict,
+		toastSuccess,
 		...Object.values(sharesApi.invitees),
 	])
 		mock.mockReset();
@@ -399,7 +410,68 @@ describe("shareExpiryLabel", () => {
 // Presentational
 // ---------------------------------------------------------------------------
 
+describe("link ceiling helpers", () => {
+	it("offers only roles at or below the role and the current ceiling", () => {
+		expect(limitRoleOptions({ role: "build", policyMaxRole: null })).toEqual([
+			"viewer",
+			"use",
+			"edit",
+			"build",
+		]);
+		expect(limitRoleOptions({ role: "build", policyMaxRole: "use" })).toEqual([
+			"viewer",
+			"use",
+		]);
+		expect(limitRoleOptions({ role: "use", policyMaxRole: "edit" })).toEqual([
+			"viewer",
+			"use",
+		]);
+	});
+
+	it("refuses a role above the ceiling and a blank reason before any call", () => {
+		const share = { role: "build", policyMaxRole: "use" } as const;
+		expect(limitAccessProblem(share, "build", "Review is over")).toContain(
+			"never raise",
+		);
+		expect(limitAccessProblem(share, "viewer", "   ")).toContain("why");
+		expect(limitAccessProblem(share, "viewer", "x".repeat(1001))).toContain(
+			"1000",
+		);
+		expect(limitAccessProblem(share, "viewer", "Review is over")).toBeNull();
+	});
+
+	it("says how many sessions the limit ended", () => {
+		expect(limitAccessNotice("viewer", 0).description).toBe(
+			"Nobody had it open.",
+		);
+		expect(limitAccessNotice("viewer", 1).description).toContain(
+			"1 open session was ended",
+		);
+		expect(limitAccessNotice("viewer", 3).title).toBe(
+			"Link limited to can view",
+		);
+	});
+});
+
 describe("ShareRow", () => {
+	it("shows the lowered role, the ceiling and its reason", () => {
+		const html = renderToStaticMarkup(
+			<ShareRow
+				share={shareFixture({
+					resourceType: "gadget",
+					role: "build",
+					policyMaxRole: "use",
+					policyReason: "Review is over",
+				})}
+				canLimitAccess
+				onRevoke={() => {}}
+			/>,
+		);
+		expect(html).toContain("Limited to can use: Review is over");
+		expect(html).toContain("Can use");
+		expect(html).not.toContain("Can build");
+	});
+
 	it("summarizes access, version, expiry and age with plain actions", () => {
 		const html = renderToStaticMarkup(
 			<ShareRow
@@ -1178,5 +1250,138 @@ describe("ShareControls review entry", () => {
 		click(findButton(container, "Share"));
 		await flush();
 		expect(container.textContent).not.toContain("Ask people to review");
+	});
+});
+
+describe("ShareControls limit access", () => {
+	function setTextarea(field: HTMLTextAreaElement, value: string) {
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)?.set;
+		if (!setter) throw new Error("value setter missing");
+		act(() => {
+			setter.call(field, value);
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+
+	const gadgetProps = {
+		resourceType: "gadget",
+		resourceId: GADGET_ID,
+		currentRevisionId: REVISION_ID,
+	} as const;
+
+	beforeEach(() => {
+		getContext.mockResolvedValue({
+			organization: { name: "Acme Fictional" },
+			authority: { role: "member", permissions: ["os:author"] },
+		});
+	});
+
+	it("lowers the ceiling with a reason, then refreshes the row", async () => {
+		const before = shareFixture({
+			resourceType: "gadget",
+			resourceId: GADGET_ID,
+			role: "build",
+			policyMaxRole: "edit",
+			policyReason: "Pilot",
+		});
+		const after = {
+			...before,
+			policyMaxRole: "use",
+			policyReason: "Review is over",
+		} as OsShareLink;
+		sharesApi.list.mockResolvedValueOnce({ items: [before] });
+		sharesApi.list.mockResolvedValue({ items: [after] });
+		sharesApi.restrict.mockResolvedValue({
+			share: after,
+			revokedSessionCount: 2,
+		});
+		const container = await openDialog(gadgetProps);
+		expect(
+			container.querySelector("[data-share-ceiling]")?.textContent,
+		).toContain("Limited to can edit: Pilot");
+
+		await pickMenuItem(container, "Link options", "Limit access");
+		const form = container.querySelector("[data-share-limit-form]")!;
+		// Build is above the ceiling, so it is not on offer.
+		const offered = [...form.querySelectorAll("button[aria-pressed]")].map(
+			(button) => button.textContent,
+		);
+		expect(offered).toEqual(["view", "use", "edit"]);
+		const submit = form.querySelector<HTMLButtonElement>(
+			"[data-share-limit-submit]",
+		)!;
+		expect(submit.disabled).toBe(true);
+
+		click(findButton(form, "use"));
+		setTextarea(form.querySelector("textarea")!, "  Review is over  ");
+		click(submit);
+		await flush();
+
+		expect(sharesApi.restrict).toHaveBeenCalledWith({
+			shareId: SHARE_ID,
+			maxRole: "use",
+			reason: "Review is over",
+		});
+		expect(toastSuccess).toHaveBeenCalledWith("Link limited to can use", {
+			description: expect.stringContaining("2 open sessions were ended"),
+		});
+		expect(sharesApi.list).toHaveBeenCalledTimes(2);
+		expect(container.querySelector("[data-share-limit-form]")).toBeNull();
+		expect(
+			container.querySelector("[data-share-ceiling]")?.textContent,
+		).toContain("Limited to can use: Review is over");
+	});
+
+	it("keeps the form open and shows the server's refusal", async () => {
+		sharesApi.list.mockResolvedValue({
+			items: [
+				shareFixture({
+					resourceType: "gadget",
+					resourceId: GADGET_ID,
+					role: "use",
+				}),
+			],
+		});
+		sharesApi.restrict.mockRejectedValue(
+			new Error("Policy restriction cannot clear or widen the current ceiling"),
+		);
+		const container = await openDialog(gadgetProps);
+		await pickMenuItem(container, "Link options", "Limit access");
+		const form = container.querySelector("[data-share-limit-form]")!;
+		setTextarea(form.querySelector("textarea")!, "Too open");
+		click(form.querySelector("[data-share-limit-submit]")!);
+		await flush();
+		expect(form.textContent).toContain("cannot clear or widen");
+		expect(toastSuccess).not.toHaveBeenCalled();
+	});
+
+	it("offers nothing to lower on a view-only link or to non-authors", async () => {
+		sharesApi.list.mockResolvedValue({ items: [shareFixture()] });
+		let container = await openDialog();
+		await expect(
+			pickMenuItem(container, "Link options", "Limit access"),
+		).rejects.toThrow("menu item not found");
+		for (const cleanup of cleanups.splice(0)) cleanup();
+
+		getContext.mockResolvedValue({
+			organization: { name: "Acme Fictional" },
+			authority: { role: "member", permissions: ["os:read"] },
+		});
+		sharesApi.list.mockResolvedValue({
+			items: [
+				shareFixture({
+					resourceType: "gadget",
+					resourceId: GADGET_ID,
+					role: "build",
+				}),
+			],
+		});
+		container = await openDialog(gadgetProps);
+		await expect(
+			pickMenuItem(container, "Link options", "Limit access"),
+		).rejects.toThrow("menu item not found");
 	});
 });

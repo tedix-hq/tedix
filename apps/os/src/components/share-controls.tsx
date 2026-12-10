@@ -11,6 +11,7 @@ import {
 	PencilSimple,
 	Prohibit,
 	ShareNetwork,
+	ShieldCheck,
 } from "@phosphor-icons/react";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +55,8 @@ import { Radio } from "@/components/kumo/radio";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { Textarea } from "@/components/kumo/textarea";
+import { toast } from "@/components/kumo/toast";
 import { Toolbar } from "@/components/kumo/toolbar";
 import { osApi } from "@/lib/api";
 import {
@@ -310,6 +313,198 @@ const ROLE_VERB: Record<OsShareRole, string> = {
 	build: "build",
 };
 
+const ROLE_ORDER: readonly OsShareRole[] = ["viewer", "use", "edit", "build"];
+
+const LIMIT_REASON_MAX = 1000;
+
+/** What a link grants today: its role, or its ceiling when that is lower. */
+export function effectiveShareRole(
+	share: Pick<OsShareLink, "role" | "policyMaxRole">,
+): OsShareRole {
+	const ceiling = share.policyMaxRole;
+	return ceiling && ROLE_ORDER.indexOf(ceiling) < ROLE_ORDER.indexOf(share.role)
+		? ceiling
+		: share.role;
+}
+
+/** The ceilings a link can take: its current role and everything below it. */
+export function limitRoleOptions(
+	share: Pick<OsShareLink, "role" | "policyMaxRole">,
+): OsShareRole[] {
+	return ROLE_ORDER.slice(0, ROLE_ORDER.indexOf(effectiveShareRole(share)) + 1);
+}
+
+/**
+ * Why a ceiling request must not be sent, or null when it may be. The server
+ * refuses the same requests; this stops them before the call.
+ */
+export function limitAccessProblem(
+	share: Pick<OsShareLink, "role" | "policyMaxRole">,
+	maxRole: OsShareRole,
+	reason: string,
+): string | null {
+	if (!limitRoleOptions(share).includes(maxRole))
+		return `This link already allows no more than ${ROLE_LABEL[effectiveShareRole(share)].toLowerCase()}. A limit can lower access but never raise it.`;
+	if (reason.trim().length === 0) return "Say why you are limiting this link.";
+	if (reason.trim().length > LIMIT_REASON_MAX)
+		return `Keep the reason under ${LIMIT_REASON_MAX} characters.`;
+	return null;
+}
+
+export function limitAccessNotice(
+	maxRole: OsShareRole,
+	revokedSessionCount: number,
+): { title: string; description: string } {
+	return {
+		title: `Link limited to ${ROLE_LABEL[maxRole].toLowerCase()}`,
+		description:
+			revokedSessionCount === 0
+				? "Nobody had it open."
+				: `${revokedSessionCount} open ${
+						revokedSessionCount === 1 ? "session was" : "sessions were"
+					} ended. People open the link again at the lower level.`,
+	};
+}
+
+/** Limiting a link is for authors; the server checks the same permissions. */
+export function useCanLimitLinks(): boolean {
+	const permissions: readonly string[] =
+		useOsOperationalContext().data?.authority.permissions ?? [];
+	return (
+		permissions.includes("os:author") || permissions.includes("settings:manage")
+	);
+}
+
+/** The ceiling and the reason it was set, on the link it applies to. */
+export function LinkCeiling(props: {
+	share: Pick<OsShareLink, "policyMaxRole" | "policyReason">;
+	className?: string;
+}) {
+	if (!props.share.policyMaxRole) return null;
+	return (
+		<Text
+			as="span"
+			role="label"
+			tone="warning"
+			className={props.className ?? "m-0"}
+			data-share-ceiling={props.share.policyMaxRole}
+		>
+			Limited to {ROLE_LABEL[props.share.policyMaxRole].toLowerCase()}:{" "}
+			{props.share.policyReason}
+		</Text>
+	);
+}
+
+/**
+ * Lowers one link's ceiling. Only roles at or below what the link allows now
+ * are offered, and a reason is required. Existing sessions end, so the
+ * notice says how many people were signed out of the link.
+ */
+export function LimitAccessForm(props: {
+	share: OsShareLink;
+	onDone: () => void;
+}) {
+	const { share } = props;
+	const options = limitRoleOptions(share);
+	const [maxRole, setMaxRole] = useState<OsShareRole>(
+		options[Math.max(options.length - 2, 0)] ?? share.role,
+	);
+	const [reason, setReason] = useState("");
+	const [problem, setProblem] = useState<string | null>(null);
+	const queryClient = useQueryClient();
+	const restrict = useMutation({
+		mutationFn: () =>
+			osApi.osShares.shares.restrict({
+				shareId: share.id,
+				maxRole,
+				reason: reason.trim(),
+			}),
+		onSuccess: (result) => {
+			const notice = limitAccessNotice(
+				result.share.policyMaxRole ?? maxRole,
+				result.revokedSessionCount,
+			);
+			toast.success(notice.title, { description: notice.description });
+			props.onDone();
+		},
+		onSettled: () =>
+			void queryClient.invalidateQueries({
+				queryKey: osSharesQueryOptions({
+					resourceType: share.resourceType,
+					resourceId: share.resourceId,
+				}).queryKey,
+			}),
+	});
+	const submit = () => {
+		const refused = limitAccessProblem(share, maxRole, reason);
+		setProblem(refused);
+		if (!refused) restrict.mutate();
+	};
+	return (
+		<Surface className="grid gap-3 p-3" data-share-limit-form>
+			<Text as="h3" role="label" tone="strong" className="m-0">
+				Limit access
+			</Text>
+			<ShareField as="div" label="People with the link can">
+				<SegmentedControl
+					ariaLabel="Highest access this link allows"
+					fill
+					value={maxRole}
+					onValueChange={(role) => {
+						setMaxRole(role);
+						setProblem(null);
+					}}
+					options={options.map((role) => ({
+						value: role,
+						label: ROLE_LABEL[role].replace("Can ", ""),
+					}))}
+				/>
+			</ShareField>
+			<ShareField
+				label="Reason"
+				hint="Saved with the link. A limit can be lowered again but never raised, and it ends sessions open on this link now."
+			>
+				<Textarea
+					value={reason}
+					onChange={(event) => {
+						setReason(event.target.value);
+						setProblem(null);
+					}}
+					aria-label="Reason for limiting access"
+					maxLength={LIMIT_REASON_MAX}
+					rows={2}
+					placeholder="For example: the review is over, view only from now on"
+				/>
+			</ShareField>
+			{problem || restrict.isError ? (
+				<Text role="label" tone="error" className="m-0" aria-live="polite">
+					{problem ??
+						shareErrorText(restrict.error, "Couldn't limit this link.")}
+				</Text>
+			) : null}
+			<div className="flex flex-wrap gap-2">
+				<Button
+					size="sm"
+					loading={restrict.isPending}
+					disabled={restrict.isPending || reason.trim().length === 0}
+					onClick={submit}
+					data-share-limit-submit
+				>
+					Limit access
+				</Button>
+				<Button
+					size="sm"
+					variant="ghost"
+					disabled={restrict.isPending}
+					onClick={props.onDone}
+				>
+					Cancel
+				</Button>
+			</div>
+		</Surface>
+	);
+}
+
 const STATUS_LABEL: Record<ShareLinkStatus, string> = {
 	active: "Active",
 	off: "Off",
@@ -363,13 +558,21 @@ export function ShareRow(props: {
 	onCancelRevoke?: () => void;
 	/** This link is open in the edit form below the list. */
 	editing?: boolean;
+	/** Offer "Limit access": lowering the link's ceiling with a reason. */
+	canLimitAccess?: boolean;
 }) {
 	useOsFormattingPreferences();
+	const [limiting, setLimiting] = useState(false);
 	const status = shareStatus(props.share);
 	const active = status === "active";
 	const confirm = props.confirmRevoke;
+	const canLimit =
+		props.canLimitAccess === true &&
+		active &&
+		limitRoleOptions(props.share).length > 1;
 	const hasMenu =
-		active && (props.onEditSettings || props.onEdit || props.onRevoke);
+		active &&
+		(props.onEditSettings || props.onEdit || props.onRevoke || canLimit);
 	return (
 		<li className="grid gap-2 py-2" data-share-row>
 			<div className="flex min-h-9 items-center gap-2">
@@ -391,7 +594,7 @@ export function ShareRow(props: {
 						className="m-0 truncate"
 						title={`Created ${absoluteTime(props.share.createdAt)}`}
 					>
-						{ROLE_LABEL[props.share.role]} ·{" "}
+						{ROLE_LABEL[effectiveShareRole(props.share)]} ·{" "}
 						{revisionModeLabel(props.share.revisionMode).toLowerCase()} ·{" "}
 						{shareExpiryLabel(props.share)} · created{" "}
 						{relativeTime(props.share.createdAt)}
@@ -424,6 +627,11 @@ export function ShareRow(props: {
 									<PencilSimple size={14} /> Edit settings
 								</DropdownMenuItem>
 							) : null}
+							{canLimit ? (
+								<DropdownMenuItem onClick={() => setLimiting(true)}>
+									<ShieldCheck size={14} /> Limit access
+								</DropdownMenuItem>
+							) : null}
 							{props.onEdit ? (
 								<DropdownMenuItem onClick={() => props.onEdit?.(props.share)}>
 									<ArrowsClockwise size={14} /> Get a new link
@@ -441,13 +649,13 @@ export function ShareRow(props: {
 					</DropdownMenu>
 				) : null}
 			</div>
-			{props.share.policyMaxRole && (
-				<Text as="span" role="label" tone="warning" className="m-0 pl-6">
-					Your organization limits this link to{" "}
-					{ROLE_LABEL[props.share.policyMaxRole].toLowerCase()}:{" "}
-					{props.share.policyReason}
-				</Text>
-			)}
+			<LinkCeiling share={props.share} className="m-0 pl-6" />
+			{limiting && canLimit ? (
+				<LimitAccessForm
+					share={props.share}
+					onDone={() => setLimiting(false)}
+				/>
+			) : null}
 			{active && confirm && (
 				<Alert variant="warning">
 					<Prohibit aria-hidden />
@@ -1099,6 +1307,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	/** A change to the main link, waiting for the person to confirm it. */
 	const [pending, setPending] = useState<PendingLinkChange | null>(null);
 	const [previewing, setPreviewing] = useState(false);
+	const [limiting, setLimiting] = useState(false);
 	const queryClient = useQueryClient();
 	const sharesQuery = osSharesQueryOptions({ resourceType, resourceId });
 	const shares = useQuery(sharesQuery);
@@ -1108,6 +1317,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 	const organization =
 		useOsOperationalContext().data?.organization?.name ?? "your organization";
 	const canEditSettings = useCanEditLinkSettings();
+	const canLimitAccess = useCanLimitLinks();
 	// A turned-off link keeps its address, so it stays the resource's link.
 	const listedLinks = (shares.data?.items ?? []).filter((share) =>
 		["active", "off"].includes(shareStatus(share)),
@@ -1353,6 +1563,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 		onConfirmRevoke: (shareId: string) =>
 			setDisabled.mutate({ shareId, disabled: true }),
 		onCancelRevoke: () => setConfirmOff(null),
+		canLimitAccess,
 	});
 
 	return (
@@ -1492,6 +1703,13 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 										<PencilSimple size={14} /> Edit settings
 									</DropdownMenuItem>
 								) : null}
+								{canLimitAccess &&
+								!linkOff &&
+								limitRoleOptions(link).length > 1 ? (
+									<DropdownMenuItem onClick={() => setLimiting(true)}>
+										<ShieldCheck size={14} /> Limit access
+									</DropdownMenuItem>
+								) : null}
 								{linkOff ? (
 									<DropdownMenuItem
 										onClick={() =>
@@ -1525,6 +1743,10 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							</DropdownMenuContent>
 						</DropdownMenu>
 					</div>
+					<LinkCeiling share={link} />
+					{limiting && canLimitAccess && !linkOff ? (
+						<LimitAccessForm share={link} onDone={() => setLimiting(false)} />
+					) : null}
 					{linkOff ? null : (
 						<div>
 							<Button
@@ -1546,8 +1768,8 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 							<DialogHeader>
 								<DialogTitle>What people with this link see</DialogTitle>
 								<Text as="p" role="label" tone="secondary" className="m-0">
-									Opened with the link's access ({ROLE_LABEL[link.role]}), not
-									your own.
+									Opened with the link's access (
+									{ROLE_LABEL[effectiveShareRole(link)]}), not your own.
 								</Text>
 							</DialogHeader>
 							{previewing ? (
@@ -1743,7 +1965,7 @@ export function ShareLinksPanel(props: ShareLinksPanelProps) {
 			<Text role="label" tone="secondary" className="m-0" data-share-explainer>
 				{accessHint(access, organization)}
 				{link
-					? ` ${ROLE_LABEL[link.role]} · ${revisionModeLabel(link.revisionMode).toLowerCase()} · ${shareExpiryLabel(link)}${link.note ? ` · ${link.note}` : ""}.`
+					? ` ${ROLE_LABEL[effectiveShareRole(link)]} · ${revisionModeLabel(link.revisionMode).toLowerCase()} · ${shareExpiryLabel(link)}${link.note ? ` · ${link.note}` : ""}.`
 					: ""}
 			</Text>
 			{resourceType === "gadget" && props.onOpenReview && (

@@ -75,11 +75,15 @@ import {
 } from "@/components/kumo/tooltip";
 import {
 	FreshLink,
+	LimitAccessForm,
+	limitRoleOptions,
 	LinkCopyStatus,
+	LinkCeiling,
 	PermanentUrl,
 	SHARE_DIALOG_CLASS,
 	ShareLinksPanel,
 	shareStatus,
+	useCanLimitLinks,
 	workspaceGuestLimitsText,
 } from "@/components/share-controls";
 import {
@@ -714,6 +718,8 @@ function WorkspaceAccess(props: {
 	const you = presence.data;
 	const [pending, setPending] = useState<PendingRemoval | null>(null);
 	const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+	const [limitingPublic, setLimitingPublic] = useState(false);
+	const canLimitLinks = useCanLimitLinks();
 	const [accessNotice, setAccessNotice] = useState<{
 		text: string;
 		error?: boolean;
@@ -1460,6 +1466,30 @@ function WorkspaceAccess(props: {
 					<div data-public-url>
 						<PermanentUrl url={publicUrl} />
 					</div>
+				) : null}
+				{access === "public" && activePublic[0] ? (
+					<>
+						<LinkCeiling share={activePublic[0]} />
+						{canLimitLinks && limitRoleOptions(activePublic[0]).length > 1 ? (
+							limitingPublic ? (
+								<LimitAccessForm
+									share={activePublic[0]}
+									onDone={() => setLimitingPublic(false)}
+								/>
+							) : (
+								<div>
+									<Button
+										size="sm"
+										variant="secondary"
+										onClick={() => setLimitingPublic(true)}
+										data-public-limit
+									>
+										Limit access
+									</Button>
+								</div>
+							)
+						) : null}
+					</>
 				) : null}
 				{access === "public" && publicLimits ? (
 					<Text
