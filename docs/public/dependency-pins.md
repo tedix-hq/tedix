@@ -36,7 +36,7 @@ read those fields for the complete package list and current versions.
 | `emdash`, `@emdash-cms/cloudflare` | exact, matching release line                                | Keep each installation's package pair, local patches, and lockfile aligned. Regenerate the embedded snapshot when starter dependencies change.                                                                                                                                               | [emdash-cms/emdash](https://github.com/emdash-cms/emdash)                                                                      |
 
 Upgrade `agents`, `@cloudflare/ai-chat` and the Pi packages together. AI Chat
-0.12.4 requires Agents 0.35.0 or later; Agents 0.35.0 expects the Pi 1.8 line.
+0.12.5 requires Agents 0.35.0 or later. Tedix uses Agents 0.35.1 and Pi 1.9.
 
 The current `@earendil-works/pi-ai` release pins its provider clients exactly:
 `@anthropic-ai/sdk` 0.129.0, `@google/genai` 3.6.1, `openai` 7.59.0, and
@@ -47,9 +47,9 @@ updated independently.
 
 ## Overrides
 
-Security overrides pin `dompurify` to 3.4.18, `body-parser` to 2.4.0 and
-`fast-uri` to 4.2.3. Undici uses version-scoped overrides: 7.x consumers stay
-on 7.30.2 and 8.x consumers stay on 8.12.4. This includes Miniflare's exact
+Security overrides pin `dompurify` to 3.5.1, `body-parser` to 2.4.0 and
+`fast-uri` to 4.2.4. Undici uses version-scoped overrides: 7.x consumers stay
+on 7.30.5 and 8.x consumers stay on 8.14.1. This includes Miniflare's exact
 7.x dependency without moving it to a different major. Bun 1.4.5 writes these
 scoped rules in lockfile format 3; keep the manifest and lockfile together.
 The independently installed CMS starters carry the same security overrides
@@ -59,7 +59,7 @@ Review these pins against upstream security releases when upgrading callers.
 | Override         | Why                                                                                                                                                                                                                                           | Upstream                                            |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `zod`            | Forces one zod copy. The AI SDK and `@orpc/zod` check schemas by identity, and several transitive packages still request zod 3; without the override the lockfile resolves several zod versions and schemas fail at runtime.                  | [colinhacks/zod](https://github.com/colinhacks/zod) |
-| `chat`           | Uses the catalog version for transitive requests as well as direct dependencies. The lockfile resolves `chat` and its Telegram/shared adapters to 4.45.0, satisfying the `agents` peer range. Review upgrades with `agents` and the adapters. | [vercel/chat](https://github.com/vercel/chat)       |
+| `chat`           | Uses the catalog version for transitive requests as well as direct dependencies. The lockfile resolves `chat` and its Telegram/shared adapters to 4.47.0, satisfying the `agents` peer range. Review upgrades with `agents` and the adapters. | [vercel/chat](https://github.com/vercel/chat)       |
 | `vite`, `vitest` | Apply the catalog versions above to transitive requests too, including `vite-plus`'s own.                                                                                                                                                     | —                                                   |
 
 ## Patches
@@ -73,15 +73,15 @@ The root `patchedDependencies` names the following packages.
   taxonomy archives, and atomic menu replacement.
 - `patches/@emdash-cms/cloudflare@1.7.1.patch` implements the collection-deletion
   registry guard using D1 batches or Durable Object `transactionSync`.
-- `patches/agents@0.35.0.patch` preserves the admission check before a native
+- `patches/agents@0.35.1.patch` preserves the admission check before a native
   facet wake is armed or dispatched, and migrates wakes stored by the previous
   Tedix alarm transport. It also exposes `Symbol.dispose` on renewing Workflow
   stubs so the SDK releases the current stub at the end of the run.
 - `patches/@modelcontextprotocol/server-memory@2.2.3.patch` records the
   packaged upstream license as an SPDX expression in the npm manifest.
 
-The shared runtime uses EmDash 1.7.1. The Marketing starter uses 1.7.0. The other starters
-pin 1.6.0. Each starter carries its patches under `apps/cms/templates/*/patches/`.
+The shared runtime and all six CMS starters use EmDash 1.7.1. Each starter
+carries its patches under `apps/cms/templates/*/patches/`.
 The forms patches exclude raw visitor IPs from stored submissions and default
 new forms to 30-day retention. Each patched dependency has an entry in `THIRD_PARTY_NOTICES.md`,
 and `bun run oss:check` fails on a patch without one.
