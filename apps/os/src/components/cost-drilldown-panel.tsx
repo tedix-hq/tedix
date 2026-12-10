@@ -1,0 +1,177 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { BillingCard } from "@/components/billing-card";
+import { LoadError } from "@/components/kumo/alert";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import {
+	Table,
+	TableBody,
+	TableCell,
+	TableHead,
+	TableHeader,
+	TableRow,
+} from "@/components/kumo/table";
+import { formatCount, formatUsdMicros } from "@/lib/format";
+import { costDrilldownQueryOptions } from "@/lib/os-query-options";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
+
+type Period = "24h" | "7d" | "30d";
+const PERIODS: { value: Period; label: string }[] = [
+	{ value: "24h", label: "Last 24 hours" },
+	{ value: "7d", label: "Last 7 days" },
+	{ value: "30d", label: "Last 30 days" },
+];
+
+interface CostRow {
+	key: string;
+	label: string;
+	totalCostUsd: number | null;
+	knownSubtotalUsd: number;
+	totalTokens: number;
+}
+
+const rowCost = (row: CostRow) => row.totalCostUsd ?? row.knownSubtotalUsd;
+const usd = (value: number) => formatUsdMicros(Math.round(value * 1_000_000));
+
+/** Highest cost first; rows with the same cost keep a stable label order. */
+export function sortByCost<T extends CostRow>(rows: readonly T[]): T[] {
+	return [...rows].sort(
+		(a, b) => rowCost(b) - rowCost(a) || a.label.localeCompare(b.label),
+	);
+}
+
+function RankedTable({
+	title,
+	nameHeader,
+	rows,
+}: {
+	title: string;
+	nameHeader: string;
+	rows: CostRow[];
+}) {
+	return (
+		<Table scrollLabel={title}>
+			<TableHeader>
+				<TableRow>
+					<TableHead>{nameHeader}</TableHead>
+					<TableHead>Cost (USD)</TableHead>
+					<TableHead>Tokens</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody>
+				{sortByCost(rows).map((row) => (
+					<TableRow key={row.key}>
+						<TableCell>{row.label}</TableCell>
+						<TableCell>
+							{usd(rowCost(row))}
+							{row.totalCostUsd === null ? " (partial)" : ""}
+						</TableCell>
+						<TableCell>{formatCount(row.totalTokens)}</TableCell>
+					</TableRow>
+				))}
+			</TableBody>
+		</Table>
+	);
+}
+
+export function CostDrilldownPanel() {
+	const context = useOsOperationalContext();
+	const organizationId = context.data?.organization.id;
+	const [period, setPeriod] = useState<Period>("7d");
+	const query = useQuery({
+		...costDrilldownQueryOptions(organizationId ?? "", period),
+		enabled: organizationId !== undefined,
+	});
+	const data = query.data;
+	return (
+		<BillingCard
+			title="Where the money went"
+			description="Model cost by tedi, source and model."
+			bodyClassName="space-y-4"
+			actions={
+				<Select
+					value={period}
+					onValueChange={(value) => {
+						if (value !== null) setPeriod(value as Period);
+					}}
+				>
+					<SelectTrigger aria-label="Cost period">
+						<SelectValue>
+							{PERIODS.find((p) => p.value === period)?.label}
+						</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						{PERIODS.map((p) => (
+							<SelectItem key={p.value} value={p.value}>
+								{p.label}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+			}
+		>
+			{query.isError ? (
+				<LoadError
+					title="Cost breakdown unavailable"
+					error={query.error}
+					onRetry={() => void query.refetch()}
+				/>
+			) : !data ? (
+				<p>Loading cost breakdown…</p>
+			) : (
+				<>
+					<p>
+						Total:{" "}
+						<strong>
+							{usd(
+								data.totals.estimatedCostUsd ?? data.totals.knownSubtotalUsd,
+							)}
+						</strong>
+						{data.totals.estimatedCostUsd === null
+							? " (known part only; some calls have no price yet)"
+							: ""}
+					</p>
+					<p>
+						Data quality: {data.dataQuality.level}.{" "}
+						{data.dataQuality.issueRowCount > 0
+							? `${formatCount(data.dataQuality.issueRowCount)} of ${formatCount(data.dataQuality.rowCount)} rows have cost problems.`
+							: "No cost problems found."}
+					</p>
+					<RankedTable
+						title="Cost by tedi"
+						nameHeader="Tedi"
+						rows={data.byTedi.map((r) => ({
+							...r,
+							key: r.tediId,
+							label: r.tediName,
+						}))}
+					/>
+					<RankedTable
+						title="Cost by source"
+						nameHeader="Source"
+						rows={data.bySource.map((r) => ({
+							...r,
+							key: `${r.source}:${r.sessionType}`,
+							label: r.source,
+						}))}
+					/>
+					<RankedTable
+						title="Cost by model"
+						nameHeader="Model"
+						rows={data.byModel.map((r) => ({
+							...r,
+							key: `${r.model}:${r.provider}:${r.providerResource}:${r.deployment}`,
+							label: r.model,
+						}))}
+					/>
+				</>
+			)}
+		</BillingCard>
+	);
+}

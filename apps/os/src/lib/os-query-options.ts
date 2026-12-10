@@ -792,6 +792,17 @@ export const tediCallCostsQueryOptions = (
 	>,
 ) => osQuery.tediUsage.getCallCosts.queryOptions({ input: { tediId, period } });
 
+/** Billing-grade cost attribution for the billing page's "Where the money went". */
+export const costDrilldownQueryOptions = (
+	organizationId: string,
+	period: NonNullable<
+		ClientInput<typeof osApi.orgUsage.getCostDrilldown>["period"]
+	>,
+) =>
+	osQuery.orgUsage.getCostDrilldown.queryOptions({
+		input: { organizationId, period },
+	});
+
 /** Canvas' compute chip and the Compute surface share one posture fetch. */
 export const computePostureQueryOptions = (
 	window: NonNullable<ClientInput<typeof osApi.osCompute.posture>["window"]>,

@@ -798,4 +798,122 @@ export const billingHandlers: Record<string, (input: never) => unknown> = {
 				(input?.tediId === undefined || policy.tediId === input.tediId),
 		).slice(0, input?.limit ?? 100),
 	}),
+	"orgUsage/getCostDrilldown": (input: {
+		organizationId: string;
+		period?: "24h" | "7d" | "30d";
+	}) => {
+		if (input.organizationId !== ORG_ID)
+			throw new RpcError("NOT_FOUND", "Organization not found");
+		const period = input.period ?? ("7d" as const);
+		const scale = period === "24h" ? 0.2 : period === "7d" ? 1 : 4;
+		const aggregate = (key: string, label: string, usd: number) => ({
+			key,
+			label,
+			knownSubtotalUsd: usd * scale,
+			pricedRowCount: 40,
+			unpricedRowCount: 0,
+			unpricedTokens: 0,
+			costCompleteness: "complete" as const,
+			reviewedEstimateRowCount: 0,
+			reviewedEstimateTokens: 0,
+			reviewedEstimateMicros: 0,
+			sourceRetiredRowCount: 0,
+			totalInputTokens: 400_000,
+			totalOutputTokens: 60_000,
+			totalCacheReadTokens: 0,
+			totalCacheWriteTokens: 0,
+			totalTokens: 460_000,
+			totalCostUsd: usd * scale,
+			billableTokens: 460_000,
+			billableCostUsd: usd * scale,
+			invoiceReadyTokens: 460_000,
+			invoiceReadyCostUsd: usd * scale,
+			quarantinedTokens: 0,
+			quarantinedCostUsd: 0,
+			rowCount: 40,
+		});
+		const total = 12.4 * scale;
+		return {
+			organization: {
+				id: ORG_ID,
+				name: state.organization.name,
+				tier: "growth",
+				status: "active",
+			},
+			period,
+			window: { from: "2026-08-03T00:00:00.000Z", to: T1 },
+			totals: {
+				...aggregate("total", "Total", 12.4),
+				inputTokens: 1_200_000,
+				outputTokens: 180_000,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				estimatedCostUsd: total,
+			},
+			billing: {},
+			dataQuality: {
+				level: "warning",
+				score: 92,
+				rowCount: 120,
+				issueRowCount: 3,
+				totalTokens: 1_380_000,
+				issueTokens: 22_000,
+				totalCostUsd: total,
+				issueCostUsd: 0.3,
+				issueTokenShare: 0.016,
+				issueCostShare: 0.02,
+				pricedTokenShare: 0.98,
+				unknownModelTokenShare: 0,
+				zeroCostTokenShare: 0,
+				issues: [],
+				byTedi: [],
+				recentProblemRows: [],
+			},
+			byTedi: [
+				{
+					...aggregate("juno", "Juno", 2.1),
+					tediId: TEDI_JUNO,
+					tediName: "Juno",
+					tediSlug: "juno",
+				},
+				{
+					...aggregate("miles", "Miles", 7.9),
+					tediId: TEDI_MILES,
+					tediName: "Miles",
+					tediSlug: "miles",
+				},
+			],
+			bySource: [
+				{
+					...aggregate("chat", "chat", 3.2),
+					source: "chat",
+					sessionType: "tedi",
+				},
+				{
+					...aggregate("work", "work", 9.2),
+					source: "work",
+					sessionType: "tedi",
+				},
+			],
+			byCategory: [],
+			byModel: [
+				{
+					...aggregate("haiku", "haiku", 1.5),
+					model: "claude-haiku-4-5",
+					provider: "anthropic",
+					providerResource: null,
+					deployment: null,
+				},
+				{
+					...aggregate("sonnet", "sonnet", 10.9),
+					model: "claude-sonnet-4-5",
+					provider: "anthropic",
+					providerResource: null,
+					deployment: null,
+				},
+			],
+			byResource: [],
+			daily: [],
+		};
+	},
 };

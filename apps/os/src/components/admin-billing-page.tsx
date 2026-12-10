@@ -1,3 +1,4 @@
+import { CostDrilldownPanel } from "@/components/cost-drilldown-panel";
 import { CloudflarePlatformCosts } from "@/components/cloudflare-platform-costs";
 import {
 	BillingCreditBalance,
@@ -228,6 +229,7 @@ function AdminBillingBody({
 				<TabsContent value="overview" className="space-y-4 pt-4">
 					<BillingCreditBalance credits={overview.data.credits} />
 					<BillingMetersCard meters={overview.data.credits.meters} />
+					<CostDrilldownPanel />
 					<CloudflarePlatformCosts />
 				</TabsContent>
 				<TabsContent value="plan" className="pt-4">
