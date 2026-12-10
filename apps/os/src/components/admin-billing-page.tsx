@@ -103,7 +103,8 @@ export function AdminBillingPage({
 	onClearCheckout: () => void;
 }) {
 	const context = useOsOperationalContext();
-	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const identity = useContext(OsIdentityContext);
+	const agent = identity?.agentSession === true;
 
 	return (
 		<PageShell
@@ -119,6 +120,7 @@ export function AdminBillingPage({
 			) : agent ? (
 				<AdminBillingBody
 					readOnly
+					ledgerOrganizationId={identity?.agentOrganizationId}
 					section="overview"
 					onSectionChange={onSectionChange}
 					onClearCheckout={onClearCheckout}
@@ -187,12 +189,14 @@ function CheckoutNotice({ state }: { state: BillingCheckoutState }) {
 
 function AdminBillingBody({
 	readOnly = false,
+	ledgerOrganizationId,
 	checkout,
 	section,
 	onSectionChange,
 	onClearCheckout,
 }: {
 	readOnly?: boolean;
+	ledgerOrganizationId?: string;
 	checkout?: BillingCheckoutState;
 	section: AdminBillingSection;
 	onSectionChange: (section: AdminBillingSection) => void;
@@ -247,6 +251,9 @@ function AdminBillingBody({
 			<>
 				{creditUsage}
 				{creditOverview}
+				{ledgerOrganizationId && (
+					<CostDrilldownPanel ledgerOrganizationId={ledgerOrganizationId} />
+				)}
 			</>
 		);
 	}

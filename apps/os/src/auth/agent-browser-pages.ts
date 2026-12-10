@@ -110,6 +110,13 @@ export type AgentPageDocument =
 	| { payments: true }
 	| { appId: string };
 
+export const agentBillingLedgerPath = "/api/rpc/orgUsage/getBillingLedger";
+const billingLedgerInput = z.strictObject({
+	organizationId: z.string(),
+	period: z.enum(["24h", "7d", "30d"]),
+	limit: z.number().int().min(1).max(50),
+});
+
 // These run inside the gateway sandbox. A gateway result arrives in pages of
 // about 12,000 characters, each a separate call against the agent's
 // per-minute budget, so a read drops fields its page never shows and is sent
@@ -251,6 +258,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		{ dispatcherHealthContract },
 		{ workItemsContract },
 		{ billingContract },
+		{ orgUsageContract },
 		{ projectsContract },
 		{ mcpPaymentsContract: payments },
 	] = await Promise.all([
@@ -258,6 +266,7 @@ async function pageReads(): Promise<Map<string, Read>> {
 		import("@tedix/api-contract/contracts/dispatcher-health"),
 		import("@tedix/api-contract/contracts/work-items"),
 		import("@tedix/api-contract/contracts/billing"),
+		import("@tedix/api-contract/contracts/org-usage"),
 		import("@tedix/api-contract/contracts/projects"),
 		import("@tedix/api-contract/contracts/mcp-payments"),
 	]);
@@ -304,6 +313,17 @@ async function pageReads(): Promise<Map<string, Read>> {
 				output: z
 					.object({ data: BillingDailyUsageSchema })
 					.transform(({ data }) => data)["~standard"].validate,
+			},
+		],
+		[
+			agentBillingLedgerPath,
+			{
+				tool: "org.get_billing_ledger",
+				input: async (raw) => billingLedgerInput.parse(raw),
+				output:
+					orgUsageContract.getBillingLedger["~orpc"].outputSchemas![0]![
+						"~standard"
+					].validate,
 			},
 		],
 		// Payments: the ledger, spend, budgets, receipts, accounts and
@@ -466,6 +486,7 @@ const readPaths = new Set([
 	"/api/rpc/billing/getAgentUsage",
 	billingOverviewPath,
 	"/api/rpc/billing/getDailyUsage",
+	agentBillingLedgerPath,
 	"/api/rpc/mcpPayments/listEvents",
 	"/api/rpc/mcpPayments/spendSummary",
 	"/api/rpc/mcpPayments/listPolicies",
@@ -576,6 +597,16 @@ export async function handleAgentBrowserPage(
 										? { workspaceId: document.workspaceId }
 										: {},
 				);
+		if (
+			path === agentBillingLedgerPath &&
+			(!("organizationId" in input) ||
+				input.organizationId !== gateway.organizationId)
+		)
+			return failure(
+				403,
+				"FORBIDDEN",
+				"The billing ledger must match this host.",
+			);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		const keep =
 			typeof read.keep === "function"

@@ -278,7 +278,7 @@ describe("agent Workspace checks", () => {
 		expect(api).not.toHaveBeenCalled();
 	});
 
-	it("admits Billing Overview and valid daily windows only through the agent gateway", async () => {
+	it("admits Billing Overview, daily windows and own-organization Recent calls only through the agent gateway", async () => {
 		const organizationId = "55555555-5555-4555-8555-555555555555";
 		const host = "https://billing-check.os.tedix.dev";
 		const audience = "https://billing-check-unified.mcp.tedix.dev/mcp";
@@ -359,7 +359,20 @@ describe("agent Workspace checks", () => {
 				`billing.get_daily_usage(${JSON.stringify({ window })})`,
 			);
 		}
+		const ledger = "/api/rpc/orgUsage/getBillingLedger";
+		const ledgerInput = { organizationId, period: "30d", limit: 50 };
+		await call(ledger, ledgerInput);
+		expect(toolCalls.at(-1)).toContain(
+			`org.get_billing_ledger(${JSON.stringify(ledgerInput)})`,
+		);
 		gateway.mockClear();
+		expect(
+			(await call(ledger, { ...ledgerInput, organizationId: "other-org" }))
+				.status,
+		).toBe(403);
+		expect((await call(ledger, { ...ledgerInput, limit: 51 })).status).toBe(
+			400,
+		);
 		expect((await call(daily, { window: "90d" })).status).toBe(400);
 		expect((await call("/admin/billing?tab=limits")).status).toBe(403);
 		expect((await call("/admin/billing?checkout=success")).status).toBe(403);

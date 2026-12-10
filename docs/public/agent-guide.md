@@ -484,17 +484,20 @@ each read compressed. Names of tedis and members appear as IDs.
 ### Check Billing in headless Playwright
 
 Use the same verified external-agent session with gateway access to
-`billing.get_billing_overview` and `billing.get_daily_usage`. The organization
-needs a billing account with credit use in the three windows to verify the chart.
+`billing.get_billing_overview`, `billing.get_daily_usage` and
+`org.get_billing_ledger`. The organization needs a billing account with
+credit use in the three windows to verify the chart, and model calls in at
+least one period to verify **Recent calls**.
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --billing [screenshot-dir]
 ```
 
-The check opens Billing Overview in a fresh browser, verifies the chart for
-**This month**, **30 days** and **7 days**, and checks that the gateway refuses
-a billing write. Attach the three screenshots and gateway execution IDs to
-the Work Item.
+The check opens Billing Overview in a fresh browser and verifies the chart for
+**This month**, **30 days** and **7 days**. It then compares the **Recent
+calls** rows with the ledger for **Last 7 days**, **Last 24 hours** and **Last
+30 days**, and checks that the gateway refuses a billing write. Attach the
+screenshots and gateway execution IDs to the Work Item.
 
 ### Check an app's secret bindings in headless Playwright
 

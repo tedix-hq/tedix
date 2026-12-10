@@ -81,19 +81,27 @@ function RankedTable({
 	);
 }
 
-export function CostDrilldownPanel() {
+export function CostDrilldownPanel({
+	ledgerOrganizationId,
+}: {
+	ledgerOrganizationId?: string;
+} = {}) {
 	const context = useOsOperationalContext();
-	const organizationId = context.data?.organization.id;
+	const organizationId = ledgerOrganizationId ?? context.data?.organization.id;
 	const [period, setPeriod] = useState<Period>("7d");
 	const query = useQuery({
 		...costDrilldownQueryOptions(organizationId ?? "", period),
-		enabled: organizationId !== undefined,
+		enabled: ledgerOrganizationId === undefined && organizationId !== undefined,
 	});
 	const data = query.data;
 	return (
 		<BillingCard
 			title="Where the money went"
-			description="Model cost by tedi, source and model, and the newest calls."
+			description={
+				ledgerOrganizationId === undefined
+					? "Model cost by tedi, source and model, and the newest calls."
+					: undefined
+			}
 			bodyClassName="space-y-4"
 			actions={
 				<Select
@@ -117,7 +125,7 @@ export function CostDrilldownPanel() {
 				</Select>
 			}
 		>
-			{query.isError ? (
+			{ledgerOrganizationId !== undefined ? null : query.isError ? (
 				<LoadError
 					title="Cost breakdown unavailable"
 					error={query.error}
