@@ -90,17 +90,17 @@ function factLookup(db: object): SQL {
 		: sql`${facts} INDEXED BY sqlite_autoindex_memory_facts_1`;
 }
 
-/** Applied before each arm's LIMIT, and again when hydrating external IDs. */
-function eligible(db: DbQueryClient, scope: RecallScope): SQL {
-	const memoryFacts = coreTable(db, d1MemoryFacts);
-	const now = scope.now ?? new Date().toISOString();
-	const f = memoryFacts;
+/**
+ * The per-row column checks of eligible(), without time parsing, metadata or
+ * edge lookups. Postgres candidate arms apply them before their LIMIT: most
+ * organization facts are archived or stale, and ranking those first filled
+ * the capped arms with facts the final filter then dropped.
+ */
+function eligibleColumns(db: DbQueryClient, scope: RecallScope): SQL {
+	const f = coreTable(db, d1MemoryFacts);
 	return and(
 		eq(f.organizationId, scope.organizationId),
 		sql`${f.archivedAt} IS NULL`,
-		sql`coalesce(${jsonRead(db, f.metadata, ["learningFeed", "evidence", "state"])}, '') != 'held'`,
-		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
-		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
 		sql`coalesce(${f.reviewStatus}, '') NOT IN ('restricted','rejected','superseded','stale','disputed')`,
 		sql`(${f.visibility} IN ('org','shared') OR (${f.visibility} = 'private' AND ${f.tediId} = ${scope.tediId ?? ""}))`,
 		sql`${f.confidence} >= ${scope.minConfidence ?? 0.3}`,
@@ -113,6 +113,19 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 		scope.factTypes?.length
 			? anyIds(db, f.factType, scope.factTypes)
 			: undefined,
+	)!;
+}
+
+/** Applied before each arm's LIMIT, and again when hydrating external IDs. */
+function eligible(db: DbQueryClient, scope: RecallScope): SQL {
+	const memoryFacts = coreTable(db, d1MemoryFacts);
+	const now = scope.now ?? new Date().toISOString();
+	const f = memoryFacts;
+	return and(
+		eligibleColumns(db, scope),
+		sql`coalesce(${jsonRead(db, f.metadata, ["learningFeed", "evidence", "state"])}, '') != 'held'`,
+		sql`(${f.validTo} IS NULL OR ${recallTime(db, sql`${f.validTo}`)} > ${recallInstant(db, now)})`,
+		sql`(${f.validFrom} IS NULL OR ${recallTime(db, sql`${f.validFrom}`)} <= ${recallInstant(db, now)})`,
 		sql`(${jsonRead(db, f.metadata, ["expiresAt"])} IS NULL OR ${recallTime(db, jsonRead(db, f.metadata, ["expiresAt"]))} > ${recallInstant(db, now)})`,
 		// Edge direction is newer/source -> older/target for supersedes. For a
 		// contradiction either direction is allowed; actual validity time wins.
@@ -227,7 +240,7 @@ export async function lexicalRecall(
 		const entity = coreTable(db, d1MemoryEntities);
 		const organizationId = scope.organizationId;
 		const contentMatch = and(
-			eq(memoryFacts.organizationId, organizationId),
+			eligibleColumns(db, scope),
 			// Keep both match branches indexable during backfill.
 			sql`(${storedVector} @@ ${match} OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
 		);
@@ -278,7 +291,7 @@ export async function lexicalRecall(
 			const sample = db
 				.select({ contentVector: contentVector.as("content_vector") })
 				.from(memoryFacts)
-				.where(eq(memoryFacts.organizationId, organizationId))
+				.where(eligibleColumns(db, scope))
 				.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
 				.as("lexical_sample");
 			density = db.$with("lexical_density").as(
@@ -306,7 +319,7 @@ export async function lexicalRecall(
 					contentVector: sql`${contentVector}`.as("content_vector"),
 				})
 				.from(memoryFacts)
-				.where(eq(memoryFacts.organizationId, organizationId))
+				.where(eligibleColumns(db, scope))
 				// Drizzle drops a numeric OFFSET 0.
 				.offset(sql`0` as unknown as number)
 				.as("lexical_parsed");

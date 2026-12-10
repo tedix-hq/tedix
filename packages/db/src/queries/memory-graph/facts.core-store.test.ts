@@ -520,6 +520,32 @@ for (const store of ["d1", "postgres"] as const)
 					rows.some((row) => row.factId.startsWith("meridian-noise-")),
 				).toBe(true);
 		});
+		it("recalls an eligible fact that archived facts outrank for its term", async () => {
+			const scope = { organizationId: "org" };
+			const archived = Array.from({ length: 450 }, (_, i) => ({
+				id: `lantern-archived-${i}`,
+				organizationId: "org",
+				content: `lantern lantern lantern retired note ${i}`,
+				factType: "technical" as const,
+				confidence: 0.9,
+				visibility: "org" as const,
+				validFrom: null,
+				archivedAt: "2026-01-01T00:00:00.000Z",
+			}));
+			for (let i = 0; i < archived.length; i += 20)
+				await createFacts(db, scope, archived.slice(i, i + 20));
+			await createFact(db, {
+				id: "lantern-live",
+				organizationId: "org",
+				content: "lantern checklist",
+				factType: "technical",
+				confidence: 0.9,
+				visibility: "org",
+				validFrom: null,
+			});
+			const rows = await lexicalRecall(db, scope, "lantern");
+			expect(rows.map((row) => row.factId)).toEqual(["lantern-live"]);
+		});
 		it.runIf(store === "postgres")(
 			"keeps exact lexical ranking during and after vector backfill",
 			async () => {
