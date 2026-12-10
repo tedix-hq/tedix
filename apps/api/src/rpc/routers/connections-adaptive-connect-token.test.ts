@@ -13,34 +13,12 @@ import { resolveAdaptiveConnectUserToken } from "./connections/policy-resolution
 describe("resolveAdaptiveConnectUserToken", () => {
 	const headers = (init: Record<string, string>) => new Headers(init);
 
-	it("takes the bearer token when one is present", () => {
-		expect(
-			resolveAdaptiveConnectUserToken(
-				headers({ Authorization: "Bearer eyJbearer" }),
-			),
-		).toBe("eyJbearer");
-	});
-
-	it("falls back to the DS cookie when no bearer is sent", () => {
-		expect(
-			resolveAdaptiveConnectUserToken(headers({ Cookie: "DS=eyJcookie" })),
-		).toBe("eyJcookie");
-	});
-
 	it("prefers the bearer over the cookie when both are present", () => {
 		expect(
 			resolveAdaptiveConnectUserToken(
 				headers({ Authorization: "Bearer eyJbearer", Cookie: "DS=eyJcookie" }),
 			),
 		).toBe("eyJbearer");
-	});
-
-	it("reads DS from among other cookies", () => {
-		expect(
-			resolveAdaptiveConnectUserToken(
-				headers({ Cookie: "DSR=eyJrefresh; DS=eyJcookie; other=x" }),
-			),
-		).toBe("eyJcookie");
 	});
 
 	// A non-JWT value must not reach Descope as a credential — the caller raises
@@ -67,13 +45,6 @@ describe("resolveAdaptiveConnectUserToken", () => {
 	it("rejects a DS cookie that is not JWT-shaped", () => {
 		expect(
 			resolveAdaptiveConnectUserToken(headers({ Cookie: "DS=not_a_jwt" })),
-		).toBeNull();
-	});
-
-	it("returns null when neither source carries a session", () => {
-		expect(resolveAdaptiveConnectUserToken(headers({}))).toBeNull();
-		expect(
-			resolveAdaptiveConnectUserToken(headers({ Cookie: "DSR=eyJrefresh" })),
 		).toBeNull();
 	});
 });

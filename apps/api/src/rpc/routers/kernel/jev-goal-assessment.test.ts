@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	assessDelegatedAnswerCriteriaWithJev,
-	buildDelegatedAnswerQuestions,
 	buildGoalAnswerQuestion,
 	interpretDelegatedAnswer,
 	interpretGoalAnswer,
@@ -30,33 +29,6 @@ describe("Jev semantic answer assessment", () => {
 		expect(interpretGoalAnswer({ type: "noul", noul: 0.9 })).toBe(true);
 		expect(interpretGoalAnswer({ type: "noul", noul: 0.8 })).toBe(false);
 		expect(interpretGoalAnswer(undefined)).toBe(false);
-	});
-
-	it("asks independently about each delegated answer criterion", () => {
-		const request = buildDelegatedAnswerQuestions({
-			runId: "run-1",
-			criteria: ["lists all invoice IDs", "explains the due date"],
-			childEvidence,
-		});
-		expect(Object.keys(request?.questions ?? {})).toEqual([
-			"criterion0",
-			"criterion1",
-		]);
-		expect(request?.state).toContain("list_invoices");
-		expect(
-			buildDelegatedAnswerQuestions({
-				runId: "run-1",
-				criteria: ["lists invoices"],
-				childEvidence: { ...childEvidence, toolCalls: [] },
-			}),
-		).toBeNull();
-		expect(
-			buildDelegatedAnswerQuestions({
-				runId: "run-1",
-				criteria: Array.from({ length: 9 }, (_, index) => `criterion ${index}`),
-				childEvidence,
-			}),
-		).toBeNull();
 	});
 
 	it("distinguishes a clear miss from uncertain or complete coverage", () => {

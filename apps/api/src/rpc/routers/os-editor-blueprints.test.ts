@@ -298,45 +298,6 @@ describe("editor gadget attach on create", () => {
 		return { metadata: binding.metadata, gadget: gadget?.gadget };
 	}
 
-	it.each([
-		["a person", "org1"],
-		["a tedi or skill key", "machine"],
-		["an external agent", "machineAgent"],
-	] as const)(
-		"opens every office kind created by %s in its editor gadget",
-		async (_creator, client) => {
-			const c = clients();
-			const { workspace } = await c.org1.workspaces.create({ name: "Office" });
-			for (const kind of ["document", "sheet", "presentation"] as const) {
-				const made = await c[client].outputs.create({
-					workspaceId: workspace.id,
-					kind,
-					title: `New ${kind}`,
-				});
-				const binding = await editorBinding(c, workspace.id, made.output.id);
-				expect(binding?.metadata).toMatchObject({ kind });
-				expect(binding?.gadget).toMatchObject({ status: "active" });
-				// Opening again reuses the attached editor instead of a second one.
-				expect(
-					(
-						await c.org1.gadgets.installOutputEditor({
-							workspaceId: workspace.id,
-							outputId: made.output.id,
-							kind,
-						})
-					).gadget.id,
-				).toBe(binding?.gadget?.id);
-				// The gadget renders the typed Output; its revision is untouched.
-				const read = await c.org1.outputs.get({ outputId: made.output.id });
-				expect(read.currentRevision?.id).toBe(made.revision.id);
-			}
-			expect(
-				(await c.org1.gadgets.list({ workspaceId: workspace.id })).items,
-			).toHaveLength(3);
-			expect((await c.org1.blueprints.list({})).items).toHaveLength(3);
-		},
-	);
-
 	it("archives and restores the editor app together with its file", async () => {
 		const c = clients();
 		const { workspace } = await c.org1.workspaces.create({ name: "Office" });

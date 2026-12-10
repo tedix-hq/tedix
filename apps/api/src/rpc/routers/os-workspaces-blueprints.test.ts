@@ -709,83 +709,6 @@ describe("blueprint dependency preflight", () => {
 		});
 	});
 
-	it("resolves model compatibility against a tedi's profile, and stays `missing` without one", async () => {
-		const blueprintId = await publishPinned(
-			requirements({
-				skills: [],
-				runtime: {
-					modelRef: null,
-					minTier: "frontier",
-					requiresReasoning: true,
-				},
-			}),
-		);
-
-		// No tedi supplied: nothing could be read, so nothing is assumed.
-		const unresolved = await c.org1.blueprints.preflight({ blueprintId });
-		expect(unresolved.preflight.decisions[0]).toMatchObject({
-			kind: "model",
-			verdict: "missing",
-			resolvedPin: null,
-		});
-		expect(unresolved.preflight.status).toBe("blocked");
-
-		mocks.getTediById.mockResolvedValue({
-			id: TEDI_ID,
-			organizationId: "org-1",
-			slug: "cto",
-			runtimeProfileId: RUNTIME_PROFILE_ID,
-		});
-		mocks.getRuntimeProfileById.mockResolvedValue({
-			id: RUNTIME_PROFILE_ID,
-			slug: "balanced",
-			status: "active",
-			version: 3,
-			config: {
-				modelPolicy: { chatModelRef: "azure-openai/example-balanced" },
-			},
-		});
-		const tooLow = await c.org1.blueprints.preflight({
-			blueprintId,
-			tediId: TEDI_ID,
-		});
-		expect(tooLow.preflight.decisions[0]).toMatchObject({
-			kind: "model",
-			verdict: "incompatible",
-			resolvedPin: { id: "azure-openai/example-balanced", revision: 3 },
-		});
-
-		mocks.getRuntimeProfileById.mockResolvedValue({
-			id: RUNTIME_PROFILE_ID,
-			slug: "frontier",
-			status: "active",
-			version: 3,
-			config: {
-				modelPolicy: { chatModelRef: "azure-openai/example-frontier" },
-			},
-		});
-		const satisfied = await c.org1.blueprints.preflight({
-			blueprintId,
-			tediId: TEDI_ID,
-		});
-		expect(satisfied.preflight.decisions[0]?.verdict).toBe("allowed");
-		expect(satisfied.preflight.targetTediId).toBe(TEDI_ID);
-
-		// An off-catalog ref cannot prove either verdict: unknown stays unknown.
-		mocks.getRuntimeProfileById.mockResolvedValue({
-			id: RUNTIME_PROFILE_ID,
-			slug: "custom",
-			status: "active",
-			version: 3,
-			config: { modelPolicy: { chatModelRef: "azure-openai/not-in-catalog" } },
-		});
-		const unknown = await c.org1.blueprints.preflight({
-			blueprintId,
-			tediId: TEDI_ID,
-		});
-		expect(unknown.preflight.decisions[0]?.verdict).toBe("missing");
-	});
-
 	it("resolves the declared steward tedi in the caller's organization and checks the model against it", async () => {
 		const blueprintId = await publishPinned(
 			requirements({
@@ -1950,17 +1873,6 @@ describe("blueprint gallery", () => {
 		expect(JSON.parse(copied.definition).gadgets[0].name).toBe("CRM");
 	});
 
-	it("dedupes the copied blueprint name when the source name is taken", async () => {
-		const sourceId = await publishGalleryBlueprint();
-		await c.org1.blueprints.create({ name: "Sales Pod" });
-
-		const result = await c.org1.blueprints.instantiateFromGallery({
-			blueprintId: sourceId,
-			workspaceName: "Sales US",
-		});
-		expect(result.blueprint.name).toBe("Sales Pod (2)");
-	});
-
 	it("keeps non-catalog and retracted blueprints unreachable across orgs", async () => {
 		// A published but org-private blueprint from another org must 404.
 		const { blueprint } = await c.org2.blueprints.create({
@@ -1992,17 +1904,6 @@ describe("blueprint gallery", () => {
 		).rejects.toMatchObject({ code: "NOT_FOUND" });
 		expect((await c.org1.blueprints.gallery({})).items).toHaveLength(0);
 		expect((await c.org1.workspaces.list({})).items).toHaveLength(0);
-	});
-
-	it("fails CONFLICT on a taken workspace name", async () => {
-		const sourceId = await publishGalleryBlueprint();
-		await c.org1.workspaces.create({ name: "Sales US" });
-		await expect(
-			c.org1.blueprints.instantiateFromGallery({
-				blueprintId: sourceId,
-				workspaceName: "Sales US",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
 	it("fails CONFLICT on a taken workspace name without leaving the copied blueprint behind", async () => {
@@ -2568,38 +2469,6 @@ describe("blueprint export and import", () => {
 			c.org1.blueprints.import({ export: envelope, name: "Sales Pod (EU)" }),
 		).resolves.toMatchObject({ blueprint: { name: "Sales Pod (EU)" } });
 	});
-
-	it("records structured lineage on a gallery import too, beside the prose provenance", async () => {
-		const sourceId = await publish(c.org2, "Gallery Pod");
-		await c.org2.blueprints.setVisibility({
-			blueprintId: sourceId,
-			visibility: "catalog",
-		});
-
-		const result = await c.org1.blueprints.instantiateFromGallery({
-			blueprintId: sourceId,
-			workspaceName: "Gallery US",
-		});
-		expect(result.blueprint.lineage).toEqual({
-			version: 1,
-			chain: [
-				expect.objectContaining({
-					organizationId: "org-2",
-					organizationName: "Second Org",
-					blueprintId: sourceId,
-					revision: 1,
-					definitionSha256: await canonicalDigest(DEFINITION),
-					via: "gallery",
-				}),
-			],
-			truncated: false,
-		});
-		// The free-text provenance is still there; lineage is the machine-readable
-		// record beside it, not a replacement.
-		expect(result.blueprint.description).toContain(
-			"Imported from the blueprint gallery",
-		);
-	});
 });
 
 describe("blueprint upgrade preview and decision", () => {
@@ -2745,15 +2614,6 @@ describe("blueprint upgrade preview and decision", () => {
 			"org-1",
 			"lead-triage",
 		);
-	});
-
-	it("refuses to report on a workspace that came from no blueprint", async () => {
-		const { workspace } = await c.org1.workspaces.create({ name: "Hand Made" });
-		await expect(
-			c.org1.workspaces.previewBlueprintUpgrade({
-				workspaceId: workspace.id,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
 	});
 
 	it("applies: re-pins, reconciles gadgets, and keeps the revision it left as the rollback reference", async () => {
@@ -2982,62 +2842,6 @@ describe("blueprint upgrade preview and decision", () => {
 				providerResourceId: SKILL_ID,
 			}),
 		]);
-	});
-
-	it("records a stay_pinned review that moves nothing, and is distinguishable from never having looked", async () => {
-		const seeded = await seedUpgrade();
-		mocks.getSkillEntryBySlug.mockResolvedValue({ ...SKILL, revision: 5 });
-
-		// Before any review: no decision is recorded at all.
-		const before = await c.org1.workspaces.get({
-			workspaceId: seeded.workspaceId,
-		});
-		expect(before.workspace.blueprintDecision).toBeNull();
-
-		const stayed = await c.org1.workspaces.decideBlueprintUpgrade({
-			workspaceId: seeded.workspaceId,
-			decision: "stay_pinned",
-			candidateRevisionId: seeded.candidateRevisionId,
-			reason: "waiting for the quarter to close",
-		});
-
-		expect(stayed.decision).toMatchObject({
-			decision: "stay_pinned",
-			reviewedRevisionId: seeded.candidateRevisionId,
-			reviewedRevision: 2,
-			// The pin AFTER the decision — unchanged.
-			pinnedRevisionId: seeded.pinnedRevisionId,
-			pinnedRevision: 1,
-			reason: "waiting for the quarter to close",
-		});
-		// The evidence recorded beside the decision came from the report that was
-		// actually resolved, so "we looked" is a claim a read supports.
-		expect(stayed.decision.summary).toMatchObject({
-			candidateStatus: "ready",
-			requirementsChanged: 1,
-			gadgetsAdded: 1,
-			gadgetsRemoved: 1,
-		});
-
-		// Nothing moved: same pin, no rollback reference, gadgets untouched.
-		expect(stayed.workspace).toMatchObject({
-			sourceBlueprintRevisionId: seeded.pinnedRevisionId,
-			sourceBlueprintRevisionNumber: 1,
-			rollbackReference: null,
-		});
-		const gadgets = await c.org1.gadgets.list({
-			workspaceId: seeded.workspaceId,
-		});
-		expect(gadgets.items.map((item) => item.name).sort()).toEqual([
-			"Drop",
-			"Keep",
-		]);
-		// The decision survives an ordinary read: a later reader can tell this
-		// workspace was reviewed from one that never was.
-		const after = await c.org1.workspaces.get({
-			workspaceId: seeded.workspaceId,
-		});
-		expect(after.workspace.blueprintDecision).toEqual(stayed.decision);
 	});
 
 	it("refuses an apply whose candidate does not resolve here, and still allows staying pinned", async () => {

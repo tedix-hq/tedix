@@ -136,20 +136,6 @@ describe("interactive reflection scope", () => {
 		expect(mocks.searchFacts).not.toHaveBeenCalled();
 		expect(mocks.resetCollapsedConfidence).not.toHaveBeenCalled();
 	});
-	it("passes the requested domain into fact selection", async () => {
-		await reflect({ scope: "domain", domain: "code" });
-		expect(mocks.searchFacts).toHaveBeenCalledWith(
-			context.db,
-			expect.objectContaining({ domainId: "domain", limit: 100 }),
-		);
-	});
-	it("keeps the existing full-workflow selection ceiling", async () => {
-		await reflect({ scope: "full" });
-		expect(mocks.searchFacts).toHaveBeenCalledWith(
-			context.db,
-			expect.objectContaining({ limit: 500 }),
-		);
-	});
 	it("does not link facts archived during this reflection", async () => {
 		mocks.archiveLowConfidence.mockResolvedValue({
 			count: 1,

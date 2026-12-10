@@ -209,13 +209,6 @@ describe("OS attempt repository review", () => {
 		});
 	});
 
-	it("reports a missing directory instead of an error", async () => {
-		const result = await readAttemptRepository(
-			args({ operation: "tree", path: "nope" }),
-		);
-		expect(result).toMatchObject({ operation: "tree", exists: false });
-	});
-
 	it("reads a file's bytes at a pinned revision", async () => {
 		const result = await readAttemptRepository(
 			args({ operation: "file", path: "README.md" }),

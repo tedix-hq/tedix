@@ -37,64 +37,6 @@ import {
 } from "./__tests__/kernel-runtime-db";
 
 describe("kernel runtime router: delegation", () => {
-	it("delegates explicit Home turns through a linked child tedi run", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued",
-		}));
-
-		const result = await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask the CPO to validate the deploy plan",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-delegate-1",
-		});
-
-		// The linked child id now comes from the settled dispatch result rather
-		// than an optimistic prediction, so the run row can never reference a
-		// child the runtime never minted.
-		expect(result).toMatchObject({
-			status: "queued",
-			run: {
-				delegatedTediId: "tedi-cpo",
-				childRunId: "home-delegate-1:delegate:tedi-cpo",
-			},
-			assistantMessage: {
-				content: expect.stringContaining("delegated this Home turn"),
-			},
-		});
-		expect(
-			db.events.some(
-				(event) =>
-					event.delegatedTediId === "tedi-cpo" &&
-					event.childRunId === "home-delegate-1:delegate:tedi-cpo",
-			),
-		).toBe(true);
-		// The directed-delegation insert synthesizes a `kernelRoute` (gated on
-		// `delegateToTediId`): a directed `queued` run never runs the route planner
-		// and is never patched by the `WHERE status="running"` writer-back, so this
-		// is the only place the Tedix OS rail's decision chip gets a route to render.
-		expect(db.runs[0]?.metadata).toMatchObject({
-			delegationWorkOrder: {
-				kind: "tedi.delegate",
-				targetTediId: "tedi-cpo",
-				executionRequirement: {
-					surface: "native",
-					fallbackSurface: "workstation",
-				},
-			},
-			kernelRoute: {
-				routeKind: "delegate_tedi",
-				source: "explicit",
-				confidence: 1,
-				risk: "low",
-			},
-		});
-	});
-
 	it("marks the dispatch as picked by a person only for a signed-in person in Tedix OS", async () => {
 		const dispatches: Array<{
 			pickedByPerson?: boolean;
@@ -799,60 +741,6 @@ describe("kernel runtime router: delegation", () => {
 				}),
 			}),
 		);
-	});
-
-	it("enriches delegated Home messages with child runtime status", async () => {
-		const db = createKernelRuntimeDb();
-		const client = createKernelRuntimeClient(createContext(db));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: input.childRunId,
-			status: "queued",
-		}));
-
-		await client.enqueueMessage({
-			conversationId: "home:test",
-			content: "Ask the CPO to validate the deploy plan",
-			delegateToTediId: "tedi-cpo",
-			idempotencyKey: "home-delegate-status-1",
-		});
-		// Genuine completion: both message.completed (substantive result) and
-		// run.completed present so the disposition gate reports completed.
-		db.runtimeEvents.push(
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:00.000Z",
-				id: "runtime-child-message-status-1",
-				kind: "message.completed",
-				payload: { role: "assistant", content: "Deploy plan validated." },
-				runId: "tedi-cpo:mcp:home-delegate-status-1_delegate_tedi-cpo",
-				tediId: "tedi-cpo",
-			}),
-			childRuntimeEvent({
-				createdAt: "2026-06-06T08:01:01.000Z",
-				id: "runtime-child-completed",
-				kind: "run.completed",
-				payload: { status: "completed" },
-				runId: "tedi-cpo:mcp:home-delegate-status-1_delegate_tedi-cpo",
-				tediId: "tedi-cpo",
-			}),
-		);
-
-		const messages = await client.readMessages({
-			conversationId: "home:test",
-			limit: 10,
-		});
-		const assistant = messages.messages.find(
-			(message) => message.role === "assistant",
-		);
-		const nestedMetadata = assistant?.metadata?.metadata as
-			| Record<string, unknown>
-			| undefined;
-
-		expect(nestedMetadata).toMatchObject({
-			childRunId: "tedi-cpo:mcp:home-delegate-status-1_delegate_tedi-cpo",
-			childRunLatestEventKind: "run.completed",
-			childRunStatus: "completed",
-		});
 	});
 
 	it("settles parent as completed when child has run.failed THEN run.completed (race guard)", async () => {

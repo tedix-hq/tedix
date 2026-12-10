@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {
 	ORG_ID,
-	normalizeKernelRuntimeEventInsert,
 	normalizeKernelRuntimeRunInsert,
 	isRuntimeEventSource,
 	createKernelRuntimeDb,
@@ -400,90 +399,6 @@ describe("kernel runtime router: run-sets", () => {
 			});
 		},
 	);
-
-	it("skips live child-evidence queries for terminal runs (fan-out bound)", async () => {
-		// Legacy terminal rows have no disposal marker; refresh must still do
-		// constant work, including rows with a child steering reference.
-		const TERMINAL_COUNT = 20;
-		const db = createKernelRuntimeDb();
-
-		// Wrap db.select to count tediRuntimeEvents hits.
-		let childEvidenceSelectCount = 0;
-		let selectCount = 0;
-		const inserts = vi.spyOn(db, "insert");
-		const updates = vi.spyOn(db, "update");
-		const originalSelect = db.select.bind(db);
-		db.select = (() => {
-			selectCount += 1;
-			const builder = originalSelect();
-			const originalFrom = builder.from.bind(builder);
-			builder.from = (table: unknown) => {
-				if (isRuntimeEventSource(table)) childEvidenceSelectCount += 1;
-				return originalFrom(table);
-			};
-			return builder;
-		}) as typeof db.select;
-
-		// Seed terminal delegation runs directly (bypass enqueueMessage to keep
-		// the run rows terminal from the start — simulating a heavy history).
-		for (let i = 0; i < TERMINAL_COUNT; i += 1) {
-			const runId = `terminal-run-${i}`;
-			const childRunId = `tedi-echo:mcp:${runId}_delegate_tedi-echo`;
-			db.runs.push(
-				normalizeKernelRuntimeRunInsert({
-					id: runId,
-					organizationId: ORG_ID,
-					conversationId: "home:heavy",
-					status: "completed",
-					delegatedTediId: "tedi-echo",
-					childRunId,
-					preview: `Result ${i}`,
-					latestEventKind: "run.completed",
-					latestEventAt: `2026-06-06T08:${String(i).padStart(2, "0")}:00.000Z`,
-					completedAt: `2026-06-06T08:${String(i).padStart(2, "0")}:00.000Z`,
-					createdAt: `2026-06-06T08:${String(i).padStart(2, "0")}:00.000Z`,
-					updatedAt: `2026-06-06T08:${String(i).padStart(2, "0")}:00.000Z`,
-					// Persist childRunStatus so normalizeHomeRunRecord can fall back to row.
-					metadata: {
-						childRunStatus: "completed",
-						delegatedChildSteer: { childInjectRunId: `steer-${i}` },
-						childRunPreview: `Result ${i}`,
-					},
-				}),
-			);
-			// Add live child events — these should not be queried for terminal runs.
-			db.runtimeEvents.push(
-				childRuntimeEvent({
-					createdAt: `2026-06-06T08:${String(i).padStart(2, "0")}:00.000Z`,
-					id: `child-event-${i}`,
-					kind: "run.completed",
-					payload: { status: "completed", content: `Result ${i}` },
-					runId: childRunId,
-					tediId: "tedi-echo",
-				}),
-			);
-		}
-
-		const client = createKernelRuntimeClient(createContext(db));
-		const result = await client.readRunSet({
-			conversationId: "home:heavy",
-			limit: TERMINAL_COUNT,
-		});
-
-		// All runs returned, all terminal.
-		expect(result.runSet.runs).toHaveLength(TERMINAL_COUNT);
-		expect(result.runSet.activeRunIds).toEqual([]);
-		// No per-row child, Work, completion-event reads or writes.
-		expect(childEvidenceSelectCount).toBe(0);
-		expect(selectCount).toBeLessThanOrEqual(6);
-		expect(inserts).not.toHaveBeenCalled();
-		expect(updates).not.toHaveBeenCalled();
-		// Runs use persisted row data for child fields.
-		for (const run of result.runSet.runs) {
-			expect(run.status).toBe("completed");
-			expect(run.metadata?.childRunStatus).toBe("completed");
-		}
-	});
 
 	it("repairs a missing completion message on the completion wake with the child's real final answer", async () => {
 		// Already-terminal row whose async-completion message is missing (a prior

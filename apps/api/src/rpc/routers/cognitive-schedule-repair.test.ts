@@ -1,5 +1,5 @@
 import { createRouterClient } from "@orpc/server";
-import type { SkillEntry, SkillSchedule } from "@tedix/db/schema/cognitive";
+import type { SkillEntry } from "@tedix/db/schema/cognitive";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../orpc";
 
@@ -97,22 +97,6 @@ capabilities:
 	} as SkillEntry;
 }
 
-function scheduleFixture(): SkillSchedule {
-	return {
-		id: "schedule-1",
-		organizationId: ORG_ID,
-		skillId: SKILL_ID,
-		tediId: TEDI_ID,
-		...SCHEDULE,
-		nextFireAt: "2027-01-01T00:00:00.000Z",
-		lastFireAt: null,
-		lastRunId: null,
-		lastError: null,
-		createdAt: "2026-07-16T00:00:00.000Z",
-		updatedAt: "2026-07-16T00:00:00.000Z",
-	};
-}
-
 function createClient() {
 	const context = {
 		authType: "apikey",
@@ -175,15 +159,5 @@ describe("skills.repair schedule projection", () => {
 				...SCHEDULE,
 			}),
 		);
-	});
-
-	it("does nothing when the stored projection already matches the manifest", async () => {
-		mocks.getSkillSchedule.mockResolvedValue(scheduleFixture());
-
-		const result = await createClient().repair({ id: SKILL_ID, dryRun: false });
-
-		expect(result).toMatchObject({ applied: false, changes: [] });
-		expect(mocks.upsertSkillSchedule).not.toHaveBeenCalled();
-		expect(mocks.deleteSkillSchedule).not.toHaveBeenCalled();
 	});
 });

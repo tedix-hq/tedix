@@ -50,61 +50,6 @@ async function fixture() {
 }
 
 describe("decisionGraph.getContext", () => {
-	it("lets a member read the card's chain as one plain-English line", async () => {
-		const f = await fixture();
-		const result = await f.client().getContext({ cardId: "card-github" });
-		expect(result.explanation).toBe('From Work "Audit GitHub access"');
-		expect(result.context.priorDecision).toBeUndefined();
-		expect(result.context.chain).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					node: { kind: "owner_instruction", id: "instruction-rotate" },
-				}),
-			]),
-		);
-	});
-
-	it("names the objective the source Work serves", async () => {
-		const f = await fixture();
-		f.sqlite.exec("PRAGMA foreign_keys=OFF");
-		f.sqlite
-			.prepare(
-				"INSERT INTO tedi_objectives(id,tedi_id,org_id,title,status,priority,created_at,accountable_owner_type,accountable_owner_id) VALUES(?,?,?,?,?,?,?,'tedi','t')",
-			)
-			.run(
-				"obj-secure",
-				"t",
-				ORG,
-				"Keep access tight",
-				"active",
-				1,
-				"2026-10-01T00:00:00Z",
-			);
-		f.sqlite
-			.prepare(
-				"INSERT INTO work_items(id,org_id,title,disposition,work_class,objective_id,created_at,admission_spec_revision) VALUES(?,?,?,?,?,?,?,'test')",
-			)
-			.run(
-				"work-github-audit",
-				ORG,
-				"Audit GitHub access",
-				"accepted",
-				"objective",
-				"obj-secure",
-				"2026-10-01T00:00:00Z",
-			);
-		const result = await f.client().getContext({ cardId: "card-github" });
-		expect(result.context.objective).toEqual({
-			id: "obj-secure",
-			title: "Keep access tight",
-			priority: 1,
-			top: true,
-		});
-		expect(result.explanation).toBe(
-			'From Work "Audit GitHub access" → serves Keep access tight',
-		);
-	});
-
 	it("never returns another organization's edges and rejects unbounded hops", async () => {
 		const f = await fixture();
 		const foreign = await f

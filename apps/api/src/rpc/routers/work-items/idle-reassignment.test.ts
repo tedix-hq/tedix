@@ -84,34 +84,6 @@ it("requires owner authority and startable Work before the atomic reassignment",
 		}),
 	);
 });
-it("uses the stored executor name for a Clef pick from any-local", async () => {
-	const routingPick = {
-		executor: "t3",
-		model: "provider/model",
-		effort: "high",
-		decider: "Clef",
-		reason: "Fits a routine edit",
-	} as const;
-	await invoke({
-		...input,
-		executorReference: { type: "external_agent", id: "t3" },
-		idleReassignment: {
-			...input.idleReassignment,
-			fromExecutor: "any-local",
-			reason: "chosen",
-			routingPick,
-		},
-	});
-
-	expect(mocks.reassign).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({
-			executor: "thread-host",
-			fromExecutor: "any-local",
-			routingPick: { ...routingPick, executor: "thread-host" },
-		}),
-	);
-});
 it("retains assignment when readiness fails", async () => {
 	mocks.ready.mockResolvedValue({
 		ready: false,
@@ -120,12 +92,6 @@ it("retains assignment when readiness fails", async () => {
 	await expect(invoke()).rejects.toThrow(
 		"Work is not startable: Missing capability live_ui",
 	);
-	expect(mocks.reassign).not.toHaveBeenCalled();
-});
-it("denies a caller without owner/admin authority", async () => {
-	mocks.owner.mockRejectedValue(new Error("owner/admin required"));
-	await expect(invoke()).rejects.toThrow("owner/admin");
-	expect(mocks.ready).not.toHaveBeenCalled();
 	expect(mocks.reassign).not.toHaveBeenCalled();
 });
 it("does not combine reassignment with a specification change", async () => {

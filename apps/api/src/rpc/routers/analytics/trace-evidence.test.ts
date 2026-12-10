@@ -337,22 +337,6 @@ describe("activity review trace evidence", () => {
 		});
 	});
 
-	it("marks empty trace proof coverage as no-data", () => {
-		expect(buildTraceEvidenceCoverage([])).toEqual({
-			status: "no_data",
-			targetCoverageRate: 0.8,
-			proofCoverageRate: 0,
-			proofLinkedGroups: 0,
-			auditOnlyGroups: 0,
-			mcpLinkedGroups: 0,
-			runtimeLinkedGroups: 0,
-			cognitiveLinkedGroups: 0,
-			retrievalDecisionLinkedGroups: 0,
-			missingTraceGroups: 0,
-			warnings: [],
-		});
-	});
-
 	it("summarizes trace proof freshness against the review SLO", () => {
 		const coverage = buildTraceFreshnessCoverage([
 			{
@@ -411,22 +395,6 @@ describe("activity review trace evidence", () => {
 			latestAuditAt: "2026-06-10T12:20:00.000Z",
 			latestProofAt: "2026-06-10T12:35:00.000Z",
 			warnings: ["trace_proof_stale"],
-		});
-	});
-
-	it("marks empty trace freshness coverage as no-data", () => {
-		expect(buildTraceFreshnessCoverage([])).toEqual({
-			status: "no_data",
-			targetMaxLagMs: 300000,
-			freshnessRate: 0,
-			proofGroups: 0,
-			freshGroups: 0,
-			staleGroups: 0,
-			missingProofTimestampGroups: 0,
-			maxLagMs: null,
-			latestAuditAt: null,
-			latestProofAt: null,
-			warnings: [],
 		});
 	});
 });

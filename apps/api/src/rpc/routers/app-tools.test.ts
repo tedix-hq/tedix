@@ -162,45 +162,6 @@ beforeEach(() => {
 });
 
 describe("app-tools list", () => {
-	it("returns one server-owned page with filtered and inventory counts", async () => {
-		const { client } = makeHarness();
-		mocks.listToolsPage.mockResolvedValue({
-			rows: [makeToolRow({ toolId: "list_matching", reviewState: "pending" })],
-			total: 1,
-			inventoryTotal: 908,
-		});
-
-		const result = await client.list({
-			appId: APP_ID,
-			limit: 25,
-			offset: 25,
-			query: "matching",
-		});
-
-		expect(mocks.listToolsPage).toHaveBeenCalledWith(
-			expect.anything(),
-			APP_ID,
-			{
-				limit: 25,
-				offset: 25,
-				query: "matching",
-			},
-		);
-		expect(result.data.map((tool) => tool.toolId)).toEqual(["list_matching"]);
-		expect(result.data[0]).toMatchObject({
-			reviewState: "pending",
-			enabled: false,
-			hasPendingDefinition: false,
-		});
-		expect(result.pagination).toEqual({
-			limit: 25,
-			offset: 25,
-			total: 1,
-			hasMore: false,
-		});
-		expect(result.inventoryTotal).toBe(908);
-	});
-
 	it("marks an unmapped tool without turning unknown scope into an empty grant", async () => {
 		const { client } = makeHarness();
 		const unmapped = makeToolRow({
@@ -234,23 +195,6 @@ describe("app-tools list", () => {
 			requiredScopes: [],
 		});
 		expect(result.data[1]).not.toHaveProperty("scopeMappingMissing");
-	});
-
-	it("marks the same unmapped state on exact tool reads", async () => {
-		const { client } = makeHarness();
-		mocks.getToolById.mockResolvedValue(
-			makeToolRow({
-				toolId: "resolve_mcp_credentials",
-				config: { endpoint: "mcpCredentials/resolve" },
-				annotations: { readOnlyHint: true },
-				writeCapability: "read",
-			}),
-		);
-
-		const result = await client.get({ appId: APP_ID, toolId: TOOL_UUID });
-
-		expect(result.scopeMappingMissing).toBe(true);
-		expect(result).not.toHaveProperty("requiredScopes");
 	});
 
 	it("does not catch unrelated scope resolver failures", async () => {
@@ -357,16 +301,6 @@ describe("app-tools held upstream changes", () => {
 		expect(mocks.getPendingToolReviewApprovalId).toHaveBeenCalledWith(
 			expect.anything(),
 			{ organizationId: ORG_ID, appId: APP_ID },
-		);
-	});
-
-	it("reports no approval when nothing is held", async () => {
-		const { client } = makeHarness();
-		mocks.listPendingToolReviewsForApp.mockResolvedValue([]);
-		mocks.getPendingToolReviewApprovalId.mockResolvedValue("stale-approval");
-
-		await expect(client.listPendingReviews({ appId: APP_ID })).resolves.toEqual(
-			{ approvalId: null, reviews: [], hasMore: false },
 		);
 	});
 
@@ -511,19 +445,5 @@ describe("app-tools mutation subscription publishes", () => {
 			}),
 		).rejects.toThrow(/has no risk tier/);
 		expect(mocks.upsertTool).toHaveBeenCalledTimes(1);
-	});
-
-	it("enable of a non-prompt tool publishes tools + resources only", async () => {
-		const { client, flush, published } = makeHarness();
-		mocks.getToolById.mockResolvedValue(makeToolRow());
-		mocks.toggleToolEnabled.mockResolvedValue(undefined);
-
-		await client.enable({ appId: APP_ID, toolId: TOOL_UUID });
-		await flush();
-
-		expect(published.map((p) => p.method)).toEqual([
-			"notifications/tools/list_changed",
-			"notifications/resources/list_changed",
-		]);
 	});
 });

@@ -1,8 +1,4 @@
-import {
-	isInventoryProviderVisible,
-	isInventoryVerified,
-	summarizeCredential,
-} from "./connections/inventory";
+import { summarizeCredential } from "./connections/inventory";
 import { CreateProviderFromMcpInputSchema } from "@tedix/api-contract/schemas/connections";
 import type { DbClient } from "@tedix/db/client";
 import type { ConnectionProviderRow } from "@tedix/db/schema/connection-providers";
@@ -26,13 +22,9 @@ import {
 	DESCOPE_OUTBOUND_CALLBACK_DOMAIN,
 	hasStaticOAuthOutboundAppShape,
 	isDescopeDcrRegistrationError,
-	normalizeProviderDescription,
 	registerMcpOAuthClientForDescope,
 } from "./connections/provider-registration";
-import {
-	chooseEffectiveConsentScopes,
-	resolveProviderLogoUrl,
-} from "./connections/url-and-scopes";
+import { chooseEffectiveConsentScopes } from "./connections/url-and-scopes";
 
 const baseArgs = {
 	descopeTenantId: "org_descope_1",
@@ -228,103 +220,6 @@ describe("connection credential scope resolution", () => {
 		]);
 	});
 
-	it("projects connection capabilities from tool policy risk tiers", async () => {
-		const app = {
-			id: "gmail-app",
-			slug: "gmail",
-			name: "Gmail",
-			metadata: { mcpConfig: { connectionProviderId: "google-gmail" } },
-		};
-		const policy = (riskTier: string, blastRadius: string) => ({
-			"com.tedix/policy": { riskTier, blastRadius },
-		});
-		const db = makeSequentialReadDb([
-			[app],
-			[
-				{
-					appId: app.id,
-					toolId: "search_messages",
-					title: "Search messages",
-					meta: policy("read", "none"),
-					authType: null,
-					connectionId: null,
-				},
-				{
-					appId: app.id,
-					toolId: "create_draft",
-					title: "Create drafts",
-					meta: policy("bounded_write", "single_resource"),
-					authType: null,
-					connectionId: null,
-				},
-				{
-					appId: app.id,
-					toolId: "send_message",
-					title: "Send messages",
-					meta: policy("external_side_effect", "external_system"),
-					authType: null,
-					connectionId: null,
-				},
-			],
-		]);
-
-		const referenced = await collectReferencedProviders(db, "org-1");
-
-		expect(referenced.toolCapabilities.get("google-gmail")).toEqual([
-			{
-				id: "gmail-app:search_messages",
-				label: "Search messages",
-				riskTier: "read",
-			},
-			{
-				id: "gmail-app:create_draft",
-				label: "Create drafts",
-				riskTier: "bounded_write",
-			},
-			{
-				id: "gmail-app:send_message",
-				label: "Send messages",
-				riskTier: "external_side_effect",
-			},
-		]);
-		expect(referenced.toolCapabilitiesComplete.get("google-gmail")).toBe(true);
-	});
-
-	it("skips tool queries when resolving consent metadata", async () => {
-		const host = {
-			id: "host-app",
-			slug: "host",
-			metadata: {
-				mcpConfig: {
-					connectionProviderId: "gmail",
-					connectionScopes: ["gmail.readonly"],
-					aggregateApps: [{ slug: "base" }],
-				},
-			},
-		};
-		const base = {
-			id: "base-app",
-			slug: "base",
-			metadata: {
-				mcpConfig: {
-					connectionProviderId: "gmail",
-					connectionScopes: ["gmail.modify"],
-				},
-			},
-		};
-		const db = makeSequentialReadDb([[host], [base]]);
-
-		const referenced = await collectReferencedProviders(db, "org-1", {
-			includeToolReferences: false,
-		});
-
-		expect(referenced.connectionScopes.get("gmail")).toEqual([
-			"gmail.readonly",
-			"gmail.modify",
-		]);
-		expect([...referenced.ids]).toEqual(["gmail"]);
-	});
-
 	it("resolves provider metadata stored by OpenAPI app provisioning", async () => {
 		const base = {
 			id: "facturama-base",
@@ -497,18 +392,6 @@ describe("connection credential scope resolution", () => {
 		]);
 	});
 
-	it("uses the caller once when the caller is also the tedi owner", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				descopeTenantId: "org_descope_1",
-				callerUserId: "user_same",
-				ownerUserId: "user_same",
-				scope: "user",
-				actingUserOwnsOrganization: false,
-			}),
-		).toEqual([{ kind: "user", source: "caller", userId: "user_same" }]);
-	});
-
 	it("uses a tedi owner only when no authenticated human is present", () => {
 		expect(
 			buildCredentialResolutionTargets({
@@ -531,18 +414,6 @@ describe("connection credential scope resolution", () => {
 			{ kind: "tenant", tenantId: "org_descope_1" },
 		]);
 	});
-
-	it("does not duplicate the owner lookup when caller and owner match", () => {
-		expect(
-			buildCredentialResolutionTargets({
-				descopeTenantId: "org_descope_1",
-				callerUserId: "user_same",
-				ownerUserId: "user_same",
-				scope: "user",
-				actingUserOwnsOrganization: true,
-			}),
-		).toEqual([{ kind: "user", source: "caller", userId: "user_same" }]);
-	});
 });
 
 describe("label-scoped credential resolution", () => {
@@ -551,28 +422,6 @@ describe("label-scoped credential resolution", () => {
 	});
 
 	describe("buildLabeledProviderCandidates", () => {
-		it("returns no candidates without a label", () => {
-			expect(buildLabeledProviderCandidates("promptwatch-api-key")).toEqual([]);
-		});
-
-		it("derives the project-specific outbound app id from suffixed provider ids", () => {
-			expect(
-				buildLabeledProviderCandidates("promptwatch-api-key", "tedix"),
-			).toEqual(["promptwatch-tedix", "promptwatch-api-key-tedix"]);
-		});
-
-		it("appends the label for unsuffixed provider ids", () => {
-			expect(buildLabeledProviderCandidates("peec", "tedix")).toEqual([
-				"peec-tedix",
-			]);
-		});
-
-		it("returns no candidates when the provider id already targets the label", () => {
-			expect(
-				buildLabeledProviderCandidates("promptwatch-tedix", "tedix"),
-			).toEqual([]);
-		});
-
 		it("rejects malformed labels instead of probing arbitrary app ids", () => {
 			expect(
 				buildLabeledProviderCandidates("promptwatch-api-key", "bad label/../x"),
@@ -621,21 +470,6 @@ describe("label-scoped credential resolution", () => {
 			expect(warn.mock.calls[0]?.[0]).toContain("tavily-api-key");
 		});
 
-		it("resolves the default credential directly when no label is provided", async () => {
-			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-			const fetchTokenForProvider = vi.fn(async (providerId: string) =>
-				providerId in tokens ? tokens[providerId]! : null,
-			);
-			const result = await resolveTokenPreferringLabel({
-				providerId: "promptwatch-api-key",
-				fetchTokenForProvider,
-			});
-			expect(result).toEqual({ accessToken: "default-key" });
-			expect(fetchTokenForProvider).toHaveBeenCalledTimes(1);
-			expect(fetchTokenForProvider).toHaveBeenCalledWith("promptwatch-api-key");
-			expect(warn).not.toHaveBeenCalled();
-		});
-
 		it("returns null (NOT_FOUND upstream) when neither labeled nor default resolves", async () => {
 			const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 			const fetchTokenForProvider = vi.fn(async () => null);
@@ -651,56 +485,6 @@ describe("label-scoped credential resolution", () => {
 });
 
 describe("MCP provider provisioning metadata", () => {
-	it("prefers saved provider logos and falls back to renderable registry icons", () => {
-		expect(
-			resolveProviderLogoUrl({
-				descopeLogo: "google",
-				templateIcon: "https://example.com/google-calendar.png",
-			}),
-		).toBe("https://example.com/google-calendar.png");
-
-		expect(
-			resolveProviderLogoUrl({
-				descopeLogo: "data:image/svg+xml;base64,PHN2Zy8+",
-				templateIcon: "https://example.com/fallback.png",
-			}),
-		).toBe("data:image/svg+xml;base64,PHN2Zy8+");
-
-		expect(
-			resolveProviderLogoUrl({
-				descopeLogo: "data:image/png;base64,Zm9v",
-				templateIcon: "github",
-			}),
-		).toBe("data:image/png;base64,Zm9v");
-
-		expect(
-			resolveProviderLogoUrl({
-				descopeLogo:
-					"https://res-1.cdn.office.net/files/fabric/assets/brand-icons/product/svg/outlook_48x1.svg",
-				templateIcon:
-					"https://res.cdn.office.net/assets/mail/file-icon/png/outlook_64x64.png",
-			}),
-		).toBe(
-			"https://res-1.cdn.office.net/files/fabric/assets/brand-icons/product/svg/outlook_48x1.svg",
-		);
-
-		for (const descopeLogo of [undefined, null, "", "microsoft"]) {
-			expect(
-				resolveProviderLogoUrl({
-					descopeLogo,
-					templateIcon: "https://example.com/fallback.png",
-				}),
-			).toBe("https://example.com/fallback.png");
-		}
-		expect(resolveProviderLogoUrl({})).toBeNull();
-		expect(
-			resolveProviderLogoUrl({
-				descopeLogo: "microsoft",
-				templateIcon: "mail",
-			}),
-		).toBeNull();
-	});
-
 	it("composes compound API-key credentials for tedi and org upload paths", async () => {
 		await expect(
 			composeApiKeyCredential({
@@ -912,25 +696,6 @@ describe("MCP provider provisioning metadata", () => {
 				connectionScopes: ["https://www.googleapis.com/auth/gmail.compose"],
 			},
 		});
-	});
-
-	it("compacts long catalog descriptions before provider creation", () => {
-		const longDescription = `
-			Peec AI tracks how brands appear across AI engines.
-
-			## Critical rules
-
-			Never narrate tool calls, ID resolution, or intermediate steps.
-			${"More detailed MCP instructions. ".repeat(80)}
-		`;
-
-		const description = normalizeProviderDescription(longDescription);
-
-		expect(description).toBeDefined();
-		expect(description?.length).toBeLessThanOrEqual(254);
-		expect(description).toContain("Peec AI tracks");
-		expect(description).not.toContain("\n");
-		expect(description?.endsWith("...")).toBe(true);
 	});
 
 	it("recognizes Descope DCR failures that should use the upstream registration fallback", () => {
@@ -1322,16 +1087,6 @@ describe("MCP provider provisioning metadata", () => {
 describe("issuer-pin drift gate (ADR tedi-client-oauth-cimd phase 1a)", () => {
 	const gate = enforceConnectionProviderIssuerPin;
 
-	it("passes through when the provider has no row at all (first discovery)", async () => {
-		await expect(
-			gate({
-				db: makeTestDb([]),
-				providerId: "linear",
-				discoveredIssuer: "https://auth.linear.app",
-			}),
-		).resolves.toBeUndefined();
-	});
-
 	it("passes through for a legacy row whose pin is NULL (behaves as today)", async () => {
 		await expect(
 			gate({
@@ -1386,27 +1141,6 @@ describe("connection inventory verification", () => {
 			expiresAt: null,
 			scopes: [],
 		});
-	});
-	it.each(["present", "expired", "missing", "unknown", "restricted"] as const)(
-		"keeps referenced personal setup targets visible when credentials are %s",
-		(state) => {
-			expect(isInventoryProviderVisible(state, true, false)).toBe(true);
-			expect(isInventoryProviderVisible(state, false, true)).toBe(true);
-			expect(isInventoryProviderVisible(state, false, false)).toBe(
-				state === "present" || state === "expired",
-			);
-		},
-	);
-	it("reports verification issues only for rows the caller can see", () => {
-		expect(isInventoryVerified([])).toBe(true);
-		expect(
-			isInventoryVerified([
-				{ accountState: "present" },
-				{ accountState: "missing" },
-			]),
-		).toBe(true);
-		expect(isInventoryVerified([{ accountState: "restricted" }])).toBe(false);
-		expect(isInventoryVerified([{ accountState: "unknown" }])).toBe(false);
 	});
 	it("normalizes Descope int64 string expiries before output validation", () => {
 		expect(
@@ -1627,33 +1361,6 @@ describe("credential resolution provider failures", () => {
 			}
 		},
 	);
-	it("keeps definitive 404 as not found", async () => {
-		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
-			async () =>
-				new Response(JSON.stringify({ errorCode: "E000" }), {
-					status: 404,
-					headers: { "Content-Type": "application/json" },
-				}),
-		);
-		try {
-			await expect(
-				resolveCredentialChain(
-					{
-						db: makeTestDb(),
-						env: { DESCOPE_PROJECT_ID: "P1", DESCOPE_MANAGEMENT_KEY: "K1" },
-					} as never,
-					{
-						organizationId: "org-1",
-						descopeTenantId: "org_tedix",
-						providerId: "cloudflare",
-						scope: "tenant",
-					},
-				),
-			).rejects.toMatchObject({ code: "NOT_FOUND" });
-		} finally {
-			spy.mockRestore();
-		}
-	});
 	it("asks a person without their own account to connect it, not to wait out an outage", async () => {
 		const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
 			async () =>

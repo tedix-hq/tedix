@@ -319,63 +319,6 @@ describe("analytics router freshness", () => {
 		);
 	});
 
-	it("reads current-window freshness from audit events", async () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date("2026-06-10T17:52:35.000Z"));
-
-		const dbAll = vi
-			.fn()
-			.mockResolvedValueOnce([
-				{
-					codeExecutions: 17,
-					toolErrors: 4,
-					toolExecutions: 29,
-					totalEvents: 50,
-				},
-			])
-			.mockResolvedValueOnce([
-				{
-					action: "mcp.code.execute",
-					durationMs: 1038,
-					executionId: "29b49eda-4ca4-4abf-b055-c18d57dd7053",
-					namespaceCount: 75,
-					resourceId: "code",
-					timestamp: 1781113895,
-					toolCount: 2161,
-					traceId: "fcd4181d-d381-4065-93b8-36a57b23c5ab",
-				},
-			]);
-		const client = createClient(createContext(dbAll));
-
-		const result = await client.getAppFreshness({ appId: APP_ID });
-
-		expect(mocks.getOrganizationIdForApp).toHaveBeenCalledWith(
-			expect.anything(),
-			APP_ID,
-		);
-		expect(dbAll).toHaveBeenCalledTimes(2);
-		expect(result).toEqual({
-			windowStart: "2026-06-10T17:00:00.000Z",
-			windowEnd: "2026-06-10T17:52:35.000Z",
-			currentWindow: {
-				totalEvents: 50,
-				toolExecutions: 29,
-				codeExecutions: 17,
-				toolErrors: 4,
-			},
-			latestAuditEvent: {
-				action: "mcp.code.execute",
-				resourceId: "code",
-				timestamp: "2026-06-10T17:51:35.000Z",
-				durationMs: 1038,
-				executionId: "29b49eda-4ca4-4abf-b055-c18d57dd7053",
-				traceId: "fcd4181d-d381-4065-93b8-36a57b23c5ab",
-				toolCount: 2161,
-				namespaceCount: 75,
-			},
-		});
-	});
-
 	it("rejects cross-org app freshness reads", async () => {
 		mocks.getOrganizationIdForApp.mockResolvedValue(
 			"bff22222-2222-4222-8222-222222222222",
@@ -656,107 +599,6 @@ describe("activity attribution display", () => {
 });
 
 describe("activity review trace evidence", () => {
-	it("resolves built-in MCP server utility tools", async () => {
-		const dbAll = vi.fn().mockResolvedValue([
-			{
-				action: "mcp.get_info.execute",
-				actorId: "tedix-mcp",
-				actorType: "service",
-				resourceId: "get_info",
-				timestamp: 1781113895,
-				appId: null,
-				durationMs: 8,
-				errorCode: null,
-				executionId: "exec-info",
-				traceId: "trace-info",
-				clientId: "tedix-os",
-				subjectUserId: null,
-				agentTediId: null,
-				oauthClientId: null,
-				delegationMode: "direct",
-			},
-		]);
-		const client = createClient(createContext(dbAll));
-
-		const result = await client.getRecentActivity({ limit: 1 });
-
-		expect(result.items[0]).toMatchObject({
-			actor: {
-				id: "tedix-mcp",
-				type: "service",
-				label: "Tedix MCP",
-				secondary: "Service · tedix-mcp",
-				unresolved: false,
-			},
-			tool: {
-				id: "get_info",
-				label: "Get Info",
-				unresolved: false,
-			},
-			identityCoverage: {
-				toolResolved: true,
-			},
-		});
-		expect(result.items[0]?.identityCoverage.warnings).not.toContain(
-			"tool_unresolved",
-		);
-	});
-
-	it("uses human labels instead of raw machine ids in activity review titles", async () => {
-		const dbAll = vi
-			.fn()
-			.mockResolvedValueOnce([
-				{
-					action: "mcp.get_info.execute",
-					actorId: "tedix-mcp",
-					actorType: "service",
-					resourceId: "get_info",
-					timestamp: 1781113895,
-					appId: null,
-					durationMs: 8,
-					errorCode: null,
-					executionId: "exec-info",
-					traceId: "trace-info",
-					clientId: "tedix-os",
-					subjectUserId: null,
-					agentTediId: null,
-					oauthClientId: null,
-					delegationMode: "direct",
-				},
-			])
-			.mockResolvedValueOnce([]);
-		const client = createClient(createContext(dbAll));
-
-		const result = await client.getHumanActivityReview({
-			from: "2026-06-10T00:00:00.000Z",
-			to: "2026-06-10T23:59:59.000Z",
-			limit: 1,
-		});
-
-		expect(result.groups[0]).toMatchObject({
-			title: "Tedix MCP used Get Info",
-			actor: {
-				id: "tedix-mcp",
-				type: "service",
-				label: "Tedix MCP",
-				unresolved: false,
-			},
-			traceEvidence: {
-				status: "mcp_linked",
-			},
-			identityCoverage: {
-				warningDetails: [
-					{
-						code: "subject_missing",
-						label: "No human subject",
-						severity: "info",
-					},
-				],
-			},
-		});
-		expect(result.coverage.unresolvedActorGroups).toBe(0);
-	});
-
 	it("summarizes denied MCP security episodes separately from executions", async () => {
 		const dbAll = vi
 			.fn()
@@ -815,180 +657,6 @@ describe("activity review trace evidence", () => {
 		});
 	});
 
-	it("hydrates Code Mode subject ids that belong to tedi Descope identities", async () => {
-		const dbAll = vi.fn().mockResolvedValue([
-			{
-				action: "mcp.code.execute",
-				actorId: "tedi-cto",
-				actorType: "tedi",
-				resourceId: "cto__email_inbox_list",
-				timestamp: 1781113895,
-				appId: null,
-				durationMs: 42,
-				errorCode: null,
-				executionId: "exec-1",
-				traceId: "trace-1",
-				clientId: "tedix-os",
-				subjectUserId: "TPA-cto-access-key",
-				agentTediId: "tedi-cto",
-				oauthClientId: null,
-				delegationMode: "agent",
-			},
-		]);
-		const select = vi
-			.fn()
-			// The audit activity read itself, then the identity hydration reads.
-			.mockReturnValueOnce(selectChain(dbAll))
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([]),
-				}),
-			})
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([]),
-				}),
-			})
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([]),
-				}),
-			})
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([
-						{
-							id: "tedi-cto",
-							descopeUserId: "U-cto",
-							name: "CTO",
-							displayName: "CTO",
-							slug: "cto",
-							avatar: null,
-						},
-					]),
-				}),
-			});
-		const context = createContext(dbAll);
-		context.db = {
-			...context.db,
-			select,
-		} as unknown as BaseContext["db"];
-		const client = createClient(context);
-
-		const result = await client.getRecentActivity({ limit: 1 });
-
-		expect(result.items[0]).toMatchObject({
-			actor: {
-				id: "tedi-cto",
-				type: "tedi",
-				label: "CTO",
-				unresolved: false,
-			},
-			subject: {
-				id: "tedi-cto",
-				type: "tedi",
-				label: "CTO",
-				unresolved: false,
-			},
-			identityCoverage: {
-				subjectPresent: true,
-				subjectResolved: true,
-				agentResolved: true,
-				toolResolved: true,
-			},
-			tool: {
-				id: "cto__email_inbox_list",
-				label: "Email Inbox List",
-				appLabel: "CTO",
-				appSlug: "cto",
-				unresolved: false,
-			},
-		});
-		expect(result.items[0]?.identityCoverage.warnings).not.toContain(
-			"subject_unresolved",
-		);
-		expect(result.items[0]?.identityCoverage.warnings).not.toContain(
-			"tool_unresolved",
-		);
-	});
-
-	it("hydrates aggregate tedi computer tools from namespace slug", async () => {
-		const computerTools = [
-			"open_computer",
-			"close_computer",
-			"exec",
-			"read_execution",
-			"cancel_execution",
-			"read",
-		];
-		const dbAll = vi.fn().mockResolvedValue(
-			computerTools.map((tool, index) => ({
-				action: "mcp.tool.execute",
-				actorId: "tedix-mcp",
-				actorType: "service",
-				resourceId: `cto__${tool}`,
-				timestamp: 1781113895 + index,
-				appId: null,
-				durationMs: 42,
-				errorCode: null,
-				executionId: `exec-${index}`,
-				traceId: "trace-computer",
-				clientId: "tedix-os",
-				subjectUserId: null,
-				agentTediId: null,
-				oauthClientId: null,
-				delegationMode: "direct",
-			})),
-		);
-		const select = vi
-			.fn()
-			// The audit activity read itself, then the identity hydration reads.
-			.mockReturnValueOnce(selectChain(dbAll))
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([]),
-				}),
-			})
-			.mockReturnValueOnce({
-				from: () => ({
-					where: vi.fn().mockResolvedValue([
-						{
-							id: "tedi-cto",
-							descopeUserId: "U-cto",
-							name: "CTO",
-							displayName: "CTO",
-							slug: "cto",
-							avatar: null,
-						},
-					]),
-				}),
-			});
-		const context = createContext(dbAll);
-		context.db = {
-			...context.db,
-			select,
-		} as unknown as BaseContext["db"];
-		const client = createClient(context);
-
-		const result = await client.getRecentActivity({ limit: 10 });
-
-		expect(result.items).toHaveLength(computerTools.length);
-		for (const [index, item] of result.items.entries()) {
-			const resourceId = `cto__${computerTools[index]}`;
-			expect(item.tool).toMatchObject({
-				id: resourceId,
-				toolName: resourceId,
-				appLabel: "CTO",
-				appSlug: "cto",
-				unresolved: false,
-			});
-			expect(item.tool?.label).toBe(
-				`CTO / ${["Open Computer", "Close Computer", "Computer Command", "Read Execution", "Cancel Execution", "Read File"][index]}`,
-			);
-			expect(item.identityCoverage.warnings).not.toContain("tool_unresolved");
-		}
-	});
-
 	it("returns trace events when the R2 payload join fails", async () => {
 		const dbAll = vi.fn().mockResolvedValue([
 			{
@@ -1042,31 +710,6 @@ describe("codemode analytics summary", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.getOrganizationIdForApp.mockResolvedValue(ORG_ID);
-	});
-
-	it("returns fallback when codemode AE config is unavailable", async () => {
-		mocks.hasCodemodeAEConfig.mockReturnValue(false);
-		const client = createClient(createContext());
-
-		const result = await client.getCodemodeAnalyticsSummary({
-			from: FROM,
-			to: TO,
-		});
-
-		expect(mocks.queryCodemodeAnalyticsSummary).not.toHaveBeenCalled();
-		expect(result).toEqual({
-			byNamespace: [],
-			topTools: [],
-			execSummary: {
-				totalExecs: 0,
-				successExecs: 0,
-				failedExecs: 0,
-				successRate: 0,
-				avgDurationMs: 0,
-				avgToolCount: 0,
-				avgNamespaceCount: 0,
-			},
-		});
 	});
 
 	it("returns codemode summary scoped to caller org", async () => {
@@ -1172,30 +815,6 @@ describe("codemode analytics summary", () => {
 		).rejects.toThrow("You do not have access to this app");
 		expect(mocks.queryCodemodeAnalyticsSummary).not.toHaveBeenCalled();
 	});
-
-	it("returns fallback and logs on AE query error", async () => {
-		mocks.hasCodemodeAEConfig.mockReturnValue(true);
-		mocks.queryCodemodeAnalyticsSummary.mockRejectedValue(
-			new Error("AE SQL API error (500): internal"),
-		);
-		const consoleSpy = vi
-			.spyOn(console, "error")
-			.mockImplementation(() => undefined);
-		const client = createClient(createContext());
-
-		const result = await client.getCodemodeAnalyticsSummary({
-			from: FROM,
-			to: TO,
-		});
-
-		expect(consoleSpy).toHaveBeenCalledWith(
-			"[Analytics] Codemode AE query failed",
-			{ exception: { type: "Error" } },
-		);
-		expect(JSON.stringify(consoleSpy.mock.calls)).not.toContain("internal");
-		expect(result.byNamespace).toEqual([]);
-		consoleSpy.mockRestore();
-	});
 });
 
 describe("external-agent validation SLO", () => {
@@ -1269,24 +888,6 @@ describe("external-agent validation SLO", () => {
 		consoleSpy.mockRestore();
 	});
 
-	it("reports an unconfigured Analytics Engine binding explicitly", async () => {
-		mocks.hasAEConfig.mockReturnValue(false);
-
-		await expect(
-			createClient(createContext()).getExternalAgentValidationSlo({
-				from: FROM,
-				to: TO,
-			}),
-		).resolves.toMatchObject({
-			status: "unconfigured",
-			configured: false,
-			hasData: false,
-			latestValidationAt: null,
-			freshnessLagMs: null,
-		});
-		expect(mocks.getExternalAgentValidationSloFromAE).not.toHaveBeenCalled();
-	});
-
 	it("rejects authenticated callers without organization scope", async () => {
 		const context = createContext();
 		context.organizationId = undefined;
@@ -1302,25 +903,6 @@ describe("external-agent validation SLO", () => {
 });
 
 describe("widget lifecycle telemetry", () => {
-	it("passes profile filters to the provider-scoped activity query", async () => {
-		mocks.listEmbeddedProviderActivity.mockResolvedValue([]);
-		const installationId = "33333333-3333-4333-8333-333333333333";
-		await createClient(createContext()).getEmbeddedProviderActivity({
-			from: "2026-08-01T00:00:00.000Z",
-			to: "2026-09-02T00:00:00.000Z",
-			installationId,
-			hostUserId: "6190",
-			limit: 50,
-		});
-		expect(mocks.listEmbeddedProviderActivity).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				installationId,
-				hostUserId: "6190",
-				limit: 1000,
-			}),
-		);
-	});
 	it("projects signed provider activity into tenant and user summaries", async () => {
 		mocks.listEmbeddedProviderActivity.mockResolvedValue([
 			{

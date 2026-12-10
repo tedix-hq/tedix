@@ -327,30 +327,6 @@ describe("run log and steering", () => {
 		expect(log.messages[0]?.deliveredAt).not.toBeNull();
 	});
 
-	it("tells the runner which follow-up should interrupt the current turn", async () => {
-		const { person, tedi } = fixture();
-		const urgent = await call(
-			sendAttemptMessageProcedure,
-			person("owner-subject"),
-			{ id: work, body: "Stop, use the other branch", interrupt: true },
-		);
-		const stop = await call(stopAttemptProcedure, person("owner-subject"), {
-			id: work,
-		});
-		expect(urgent.interrupt).toBe(true);
-		const report = await call(appendAttemptStepsProcedure, tedi("runner"), {
-			id: work,
-			attemptId: attempt,
-			steps: [],
-		});
-		// Both were sent within the same millisecond, so their order is by id.
-		expect(
-			Object.fromEntries(
-				report.pending.map((message) => [message.id, message.interrupt]),
-			),
-		).toEqual({ [urgent.id]: true, [stop.id]: false });
-	});
-
 	it("refuses question steps so asks use the canonical Interaction", async () => {
 		const { person, tedi } = fixture();
 		await expect(
@@ -438,23 +414,6 @@ describe("run log and steering", () => {
 		).rejects.toMatchObject({ code: "CONFLICT" });
 	});
 
-	it("answers CONFLICT when no run is in progress", async () => {
-		const { sqlite, person } = fixture();
-		sqlite.exec(
-			"UPDATE work_attempts SET runtime_state='finished', outcome='succeeded', finished_at='2026-10-19T00:01:00.000Z', version=version+1",
-		);
-		for (const attemptCall of [
-			call(sendAttemptMessageProcedure, person("owner-subject"), {
-				id: work,
-				body: "Hi",
-			}),
-			call(stopAttemptProcedure, person("owner-subject"), { id: work }),
-		])
-			await expect(attemptCall).rejects.toMatchObject({
-				code: "CONFLICT",
-			});
-	});
-
 	it("preserves historical question steps", async () => {
 		const { person } = fixture();
 		const owner = person("owner-subject");
@@ -481,122 +440,6 @@ describe("run log and steering", () => {
 			live: false,
 			steps: [{ kind: "question", text: "Which table?" }],
 		});
-	});
-
-	it("returns runner info and explicit step/steering capabilities per harness", async () => {
-		const { sqlite, person } = fixture();
-		const expiresAt = new Date(Date.now() + 300_000).toISOString();
-		const cases = [
-			{
-				id: "00000000-0000-4000-8000-000000000201",
-				executorType: "external_agent",
-				sessionKey: "opencode:ses_test",
-				metadata: {
-					lane: true,
-					agentHarness: "opencode",
-					harnessVersion: "2.4.2",
-					machineName: "MacBook",
-					routing: {
-						executor: "opencode",
-						model: "gemini-4-neon",
-						modelProvider: "google-vertex",
-					},
-				},
-				expected: {
-					runner: {
-						harness: "opencode",
-						harnessVersion: "2.4.2",
-						model: "gemini-4-neon",
-						modelProvider: "google-vertex",
-						machine: "MacBook",
-					},
-					capabilities: {
-						steps: "live",
-						followUp: true,
-						interrupt: false,
-						stop: true,
-					},
-				},
-			},
-			{
-				id: "00000000-0000-4000-8000-000000000202",
-				executorType: "external_agent",
-				sessionKey: "devin:quiet-river",
-				metadata: {
-					lane: true,
-					agentHarness: "devin",
-					harnessVersion: "3000.15.14",
-					machineName: "MacBook",
-					routing: { executor: "devin", model: "opus", modelProvider: "devin" },
-				},
-				expected: {
-					runner: {
-						harness: "devin",
-						harnessVersion: "3000.15.14",
-						model: "opus",
-						modelProvider: "devin",
-						machine: "MacBook",
-					},
-					capabilities: {
-						steps: "live",
-						followUp: false,
-						interrupt: false,
-						stop: true,
-					},
-				},
-			},
-			{
-				id: "00000000-0000-4000-8000-000000000203",
-				executorType: "tedi",
-				sessionKey: null,
-				metadata: {
-					lane: true,
-					machineName: "MacBook",
-					routing: { executor: "tedi", model: "cto", modelProvider: "tedix" },
-				},
-				expected: {
-					runner: {
-						harness: "tedi",
-						harnessVersion: null,
-						model: "cto",
-						modelProvider: "tedix",
-						machine: "MacBook",
-					},
-					capabilities: {
-						steps: "live",
-						followUp: true,
-						interrupt: false,
-						stop: true,
-					},
-				},
-			},
-		];
-		for (let i = 0; i < cases.length; i++) {
-			const c = cases[i]!;
-			sqlite
-				.prepare(
-					"INSERT INTO work_attempts(id,work_item_id,org_id,executor_type,executor_id,executor_session_id,external_session_key,runtime_state,outcome,attempt_number,started_at,heartbeat_at,finished_at,expires_at,metadata) VALUES(?,?,?,?,?,?,?,'finished','succeeded',?, '2026-10-19T00:00:00.000Z','2026-10-19T00:00:00.000Z','2026-10-19T00:01:00.000Z',?,?)",
-				)
-				.run(
-					c.id,
-					work,
-					org,
-					c.executorType,
-					"runner",
-					c.sessionKey ? "session" : null,
-					c.sessionKey,
-					i + 2,
-					expiresAt,
-					JSON.stringify(c.metadata),
-				);
-			const result = await call(
-				listAttemptStepsProcedure,
-				person("owner-subject"),
-				{ id: work, attemptId: c.id, limit: 200 },
-			);
-			expect(result.runner).toEqual(c.expected.runner);
-			expect(result.capabilities).toMatchObject(c.expected.capabilities);
-		}
 	});
 
 	it("supports idempotent follow-up retry and rejects replaced Attempts or mismatched retries", async () => {

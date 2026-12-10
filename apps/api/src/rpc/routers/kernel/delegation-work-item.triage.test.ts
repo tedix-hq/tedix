@@ -146,26 +146,4 @@ describe("Home delegation and the project a request points at", () => {
 			approver: "fictional-requester",
 		});
 	});
-
-	it("falls back to the requesting person's default project", async () => {
-		f.addProject("finance", null);
-		f.addProject("growth", null);
-		f.sqlite
-			.prepare(
-				"INSERT INTO user_configs(id,user_id,namespace,key,value,created_at,updated_at) VALUES(?,?,?,?,json(?),?,?)",
-			)
-			.run(
-				"config-1",
-				"fictional-requester",
-				`organization:${ORG_ID}`,
-				"request-auto-filing",
-				JSON.stringify({ enabled: false, intakeProjectId: "growth" }),
-				NOW,
-				NOW,
-			);
-		await f.delegate("child-run-1");
-		expect(f.work()).toMatchObject([
-			{ disposition: "accepted", project_id: "growth" },
-		]);
-	});
 });

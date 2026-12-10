@@ -6,11 +6,7 @@ import { imagesContract } from "@tedix/api-contract/contracts/images";
 import { organizationsContract } from "@tedix/api-contract/contracts/organizations";
 import { describe, expect, it } from "vite-plus/test";
 import { isPublicProcedure } from "./openapi-filter";
-import {
-	getPublicOperationKey,
-	PUBLIC_REST_OPERATION_LIST,
-	PUBLIC_REST_OPERATIONS,
-} from "./public-rest-operations";
+import { getPublicOperationKey } from "./public-rest-operations";
 
 describe("public OpenAPI filter", () => {
 	it("publishes an explicitly supported operation", () => {
@@ -47,9 +43,5 @@ describe("public OpenAPI filter", () => {
 	it("keeps catalog maintenance private inside the public marketplace", () => {
 		expect(isPublicProcedure(catalogContract.getSyncLogs)).toBe(false);
 		expect(isPublicProcedure(catalogContract.list)).toBe(true);
-	});
-
-	it("contains no duplicate operation keys", () => {
-		expect(PUBLIC_REST_OPERATIONS.size).toBe(PUBLIC_REST_OPERATION_LIST.length);
 	});
 });

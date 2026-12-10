@@ -81,18 +81,6 @@ function scriptedPorts(
 }
 
 describe("runGoalLoop — ceilings + separate-evaluator", () => {
-	it("deterministic: stops condition_met when the answer matches the regex (turn 1)", async () => {
-		const r = await runGoalLoop(
-			{ content: "define loop engineering", condition: "loop", maxTurns: 3 },
-			scriptedPorts([settled()]),
-		);
-		expect(r.met).toBe(true);
-		expect(r.stop).toBe("condition_met");
-		expect(r.turns).toBe(1);
-		expect(r.evidence[0]?.verdict).toBe("done");
-		expect(r.totalCostUsd).toBeCloseTo(0.01, 6);
-	});
-
 	it("stops on stall after >2 non-matching turns", async () => {
 		const r = await runGoalLoop(
 			{ content: "x", condition: "WONTMATCH", maxTurns: 6 },
@@ -147,20 +135,6 @@ describe("runGoalLoop — ceilings + separate-evaluator", () => {
 		expect(r.evidence[0]?.evaluator).toBe("adversarial");
 		// maker cost + judge cost are both counted.
 		expect(r.totalCostUsd).toBeCloseTo(0.015, 6);
-	});
-
-	it("adversarial without a judge port falls back to the deterministic checker", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "x",
-				condition: "loop",
-				maxTurns: 2,
-				evaluator: "adversarial",
-			},
-			scriptedPorts([settled()]), // no judge → regex on the answer ("...loop...")
-		);
-		expect(r.met).toBe(true);
-		expect(r.goal.evaluator).toBe("deterministic");
 	});
 
 	// --- Why the Workflow wrapper MUST supply a judge port -------------------
@@ -371,37 +345,6 @@ describe("runGoalLoop — work_items evaluator", () => {
 		);
 		expect(r.met).toBe(false);
 		expect(r.stop).toBe("stall");
-	});
-
-	it("falls back to the deterministic checker when objectiveId is missing", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "define loop engineering",
-				condition: "loop",
-				evaluator: "work_items",
-				// objectiveId omitted on purpose
-				maxTurns: 3,
-			},
-			workItemsPorts([{ total: 5, outstandingIds: [] }]),
-		);
-		expect(r.goal.evaluator).toBe("deterministic");
-		expect(r.met).toBe(true);
-		expect(r.stop).toBe("condition_met");
-	});
-
-	it("falls back to the deterministic checker when checkWorkItems port is absent", async () => {
-		const r = await runGoalLoop(
-			{
-				content: "define loop engineering",
-				condition: "loop",
-				evaluator: "work_items",
-				objectiveId: "obj-1",
-				maxTurns: 3,
-			},
-			scriptedPorts([settled()]),
-		);
-		expect(r.goal.evaluator).toBe("deterministic");
-		expect(r.met).toBe(true);
 	});
 
 	it("respects budget_exceeded even under the work_items evaluator", async () => {

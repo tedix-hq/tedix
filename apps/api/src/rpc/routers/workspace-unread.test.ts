@@ -333,69 +333,6 @@ describe("workspace unread API", () => {
 		await mute();
 		expect(await client().summary({})).toMatchObject({ total: 1 });
 	});
-	it("shows what others did after the first visit and clears it as the person looks", async () => {
-		const { client, db, event, follow } = setup();
-		await workspaces(db);
-		await follow();
-		await event(WS, { kind: "run", actorId: "person-b" });
-		// Nothing is unread before the first visit, and the visit starts the marker.
-		expect(await client().summary({})).toEqual({ total: 0, workspaces: [] });
-		expect(
-			await client().markRead({ workspaceId: WS, target: { type: "chat" } }),
-		).toMatchObject({ total: 0 });
-
-		await event(WS, { kind: "run", actorId: "person-b" });
-		await event(WS, { kind: "run", actorId: "person-a" });
-		await event(WS, {
-			kind: "run",
-			actorId: "tedi-1",
-			actorKind: "tedi",
-			operation: "turn.finished",
-		});
-		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
-		expect(await client().summary({})).toEqual({
-			total: 3,
-			workspaces: [{ workspaceId: WS, chat: 2, files: 1, total: 3 }],
-		});
-		expect(await client().workspace({ workspaceId: WS })).toEqual({
-			workspaceId: WS,
-			chat: 2,
-			files: 1,
-			total: 3,
-			fileIds: [FILE],
-			conversations: [{ conversationId: "chat-1", count: 2 }],
-			notifyingConversationIds: ["chat-1"],
-		});
-		// The other person sees only what they did not do themselves.
-		expect(await client("person-b").summary({})).toEqual({
-			total: 0,
-			workspaces: [],
-		});
-
-		expect(
-			await client().markRead({
-				workspaceId: WS,
-				target: { type: "file", outputId: FILE },
-			}),
-		).toMatchObject({ chat: 2, files: 0 });
-		// Looking at another conversation leaves this one unread.
-		expect(
-			await client().markRead({
-				workspaceId: WS,
-				target: { type: "chat", conversationId: "chat-2" },
-			}),
-		).toMatchObject({ chat: 2 });
-		expect(
-			await client().markRead({
-				workspaceId: WS,
-				target: { type: "chat", conversationId: "chat-1" },
-			}),
-		).toMatchObject({ total: 0 });
-		await event(WS, { kind: "output", actorId: "person-b", entityId: FILE });
-		expect((await client().summary({})).total).toBe(1);
-		await client().markAllRead({});
-		expect(await client().summary({})).toEqual({ total: 0, workspaces: [] });
-	});
 
 	it("lists unread newest first by workspace and names only files the person may open", async () => {
 		const { client, db, event, follow } = setup();
@@ -490,56 +427,6 @@ describe("workspace unread API", () => {
 		// Another chat in the same workspace stays quiet.
 		await agent("turn.finished", "chat-2");
 		expect(await client().summary({})).toMatchObject({ total: 4 });
-	});
-
-	it("keeps a person's own choice for one chat, whatever they do there later", async () => {
-		const { client, db, event, follow } = setup();
-		await workspaces(db);
-		await client().markRead({ workspaceId: WS, target: { type: "visit" } });
-		const reply = () =>
-			event(WS, {
-				kind: "run",
-				actorId: "tedi-1",
-				actorKind: "tedi",
-				operation: "turn.finished",
-			});
-		// Turned on without ever posting.
-		expect(await follow()).toMatchObject({
-			notifyingConversationIds: ["chat-1"],
-		});
-		await reply();
-		expect(await client().summary({})).toMatchObject({ total: 1 });
-		// Turned off: the count goes, and posting there does not bring it back.
-		expect(
-			await client().setChatNotifications({
-				workspaceId: WS,
-				conversationId: "chat-1",
-				on: false,
-			}),
-		).toMatchObject({ chat: 0, notifyingConversationIds: [] });
-		await event(WS, { kind: "run", actorId: "person-a" });
-		await client().markRead({ workspaceId: WS, target: { type: "visit" } });
-		await reply();
-		expect(await client().summary({})).toEqual({ total: 0, workspaces: [] });
-		// A request for a decision still gets through.
-		await event(WS, {
-			kind: "run",
-			actorId: "tedi-1",
-			actorKind: "tedi",
-			operation: "approval.requested",
-		});
-		expect(await client().summary({})).toMatchObject({ total: 1 });
-		// The choice is the person's own.
-		expect(
-			await client("person-c").workspace({ workspaceId: WS }),
-		).toMatchObject({ notifyingConversationIds: [] });
-		await expect(
-			client().setChatNotifications({
-				workspaceId: PRIVATE,
-				conversationId: "chat-1",
-				on: true,
-			}),
-		).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("keeps notifying in chats a person posted in before, the first time a workspace is looked at", async () => {

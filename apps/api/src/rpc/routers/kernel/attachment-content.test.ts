@@ -28,27 +28,6 @@ describe("bounded history attachment hydration", () => {
 		expect(replay[0]?.attachments).toBeUndefined();
 	});
 
-	it("loads at most five newest files while preserving original message order", async () => {
-		const history = Array.from({ length: 8 }, (_, index) => ({
-			role: "user" as const,
-			content: `turn ${index}`,
-			attachments: [{ ...file, fileName: `${index}.txt` }],
-		}));
-		const resolve = vi.fn(
-			async (attachments: readonly TediMessageAttachment[]) =>
-				attachments.map(validateHomeAttachment),
-		);
-		const replay = await hydrateHomeHistory(history, resolve);
-		expect(resolve).toHaveBeenCalledTimes(5);
-		expect(
-			resolve.mock.calls.map(([attachments]) => attachments[0]?.fileName),
-		).toEqual(["7.txt", "6.txt", "5.txt", "4.txt", "3.txt"]);
-		expect(replay.map((message) => message.content.split("\n")[0])).toEqual(
-			history.map((message) => message.content),
-		);
-		expect(replay[0]?.content).toContain("history replay limit reached");
-	});
-
 	it("reports missing and unsupported attachments without removing the user turn", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {

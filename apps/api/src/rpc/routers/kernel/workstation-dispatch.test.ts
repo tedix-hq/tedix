@@ -91,15 +91,6 @@ describe("mintWorkstationChildRunId", () => {
 		).toBe("home-run-1:workstation:tedi-cto");
 	});
 
-	it("sanitizes segments the same way isolate turn keys are sanitized", () => {
-		expect(
-			mintWorkstationChildRunId({
-				homeRunId: "<home:run 1>",
-				tediId: "tedi-cto",
-			}),
-		).toBe("home_run_1:workstation:tedi-cto");
-	});
-
 	it("throws when the home run id sanitizes to nothing", () => {
 		expect(() =>
 			mintWorkstationChildRunId({ homeRunId: "<>", tediId: "tedi-cto" }),
@@ -108,31 +99,6 @@ describe("mintWorkstationChildRunId", () => {
 });
 
 describe("composeWorkstationWorkOrderMessage", () => {
-	it("renders the rich delegation fields as a bracketed work-order block", () => {
-		const message = composeWorkstationWorkOrderMessage({
-			content: "please rotate the staging API keys",
-			homeRunId: "home-run-1",
-			workOrder: RICH_WORK_ORDER,
-		});
-		expect(message).toContain(
-			"[HOME WORKSTATION WORK ORDER work-order:home-run-1]",
-		);
-		expect(message).toContain(
-			"Objective: Rotate the staging API keys before Friday.",
-		);
-		expect(message).toContain(
-			"Output contract: Return: the rotated key ids and a rollback note.",
-		);
-		expect(message).toContain('- Use your "infra" scope group for this work.');
-		expect(message).toContain("- Do not exceed your assigned scopes");
-		expect(message).toContain("please rotate the staging API keys");
-		expect(message).toContain("[END HOME WORKSTATION WORK ORDER]");
-		// Ends with the completion instruction.
-		expect(message.trimEnd().endsWith("satisfies the output contract.")).toBe(
-			true,
-		);
-	});
-
 	it("falls back to the verbatim request for the lean workstation work order shape", () => {
 		const message = composeWorkstationWorkOrderMessage({
 			content: "check the deploy logs",

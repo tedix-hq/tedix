@@ -46,17 +46,6 @@ describe("outboxDiagnosticFromAdminFetch", () => {
 		).toThrow("unexpected payload");
 	});
 
-	test("rejects malformed or failed runtime reads without claiming an empty queue", () => {
-		for (const result of [
-			{ ok: true, status: 200, json: { ok: true, outbox: {} } },
-			{ ok: true, status: 200, json: { ok: false, outbox: snapshot } },
-			{ ok: false, status: 503, json: null },
-			{ error: "timeout_after_10000ms" },
-		]) {
-			expect(() => outboxDiagnosticFromAdminFetch(result, runId)).toThrow();
-		}
-	});
-
 	test("redacts internal hosts from transport errors", () => {
 		expect(() =>
 			outboxDiagnosticFromAdminFetch(

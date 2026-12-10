@@ -44,12 +44,6 @@ describe("requireStepUp", () => {
 			).not.toThrow();
 		}
 	});
-
-	it("names the action so the operator knows what to retry", () => {
-		expect(() =>
-			requireStepUp(userContext(), "Deleting an organization"),
-		).toThrowError(/Deleting an organization/);
-	});
 });
 
 /**

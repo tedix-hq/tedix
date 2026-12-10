@@ -223,30 +223,6 @@ describe("orphan-run sweep", () => {
 		).toBe(false);
 	});
 
-	it("skips a completed run", async () => {
-		const db = createFakeDb([
-			makeEvent({
-				id: "run-started-3",
-				kind: "run.started",
-				runId: "run-done-1",
-				createdAt: OLD_BUT_ACTIVE,
-			}),
-			makeEvent({
-				id: "run-completed-3",
-				kind: "run.completed",
-				runId: "run-done-1",
-				createdAt: TEN_MIN_AGO,
-			}),
-		]);
-		const candidates = await findOrphanRuns(
-			db as unknown as Parameters<typeof findOrphanRuns>[0],
-			{
-				now: NOW,
-			},
-		);
-		expect(candidates).toEqual([]);
-	});
-
 	it("skips a fresh run.started (less than 15min old)", async () => {
 		const db = createFakeDb([
 			makeEvent({

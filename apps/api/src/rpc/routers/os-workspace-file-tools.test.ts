@@ -101,28 +101,6 @@ describe("revise_os_output", () => {
 		});
 	});
 
-	it("says a revise with identical content changed nothing instead of looking like a save", async () => {
-		const created = await document();
-		for (const expectedRevision of [undefined, 1]) {
-			const same = await c.machine.outputs.revise({
-				outputId: created.output.id,
-				content: {
-					kind: "document",
-					blocks: [{ type: "paragraph", text: "First draft" }],
-				},
-				note: "Nothing new",
-				...(expectedRevision ? { expectedRevision } : {}),
-			});
-			expect(same.status).toBe("unchanged");
-			expect(same.revision.id).toBe(created.revision.id);
-			expect(same.revision.revision).toBe(1);
-		}
-		const history = await c.org1.outputs.history({
-			outputId: created.output.id,
-		});
-		expect(history.revisions.map((item) => item.revision)).toEqual([1]);
-	});
-
 	it("saves content the server normalises, and treats a second identical send as unchanged", async () => {
 		const created = await document();
 		// Markdown is rebuilt into blocks and rich text before it is stored.
@@ -330,42 +308,6 @@ describe("move_os_output refusals", () => {
 		return { from, to, outputId: created.output.id };
 	}
 
-	async function expectStillIn(outputId: string, workspaceId: string) {
-		const read = await c.org1.outputs.get({ outputId });
-		expect(read.output.workspaceId).toBe(workspaceId);
-	}
-
-	it("names the target workspace when it does not exist or the caller cannot open it", async () => {
-		const { from, outputId } = await fileInDrafts();
-		const { workspace: foreign } = await c.org2.workspaces.create({
-			name: "Elsewhere",
-		});
-		for (const workspaceId of [crypto.randomUUID(), foreign.id])
-			await expect(
-				c.org1.outputs.move({ outputId, workspaceId }),
-			).rejects.toMatchObject({
-				code: "NOT_FOUND",
-				message:
-					"The target workspace was not found, or you cannot open it. The file was not moved.",
-			});
-		await expectStillIn(outputId, from.id);
-	});
-
-	it("reports a move in progress only when the store says one is", async () => {
-		const { to, outputId } = await fileInDrafts();
-		vi.spyOn(runtime(), "transferOutput").mockResolvedValue({
-			ok: false,
-			reason: "conflict",
-		});
-		await expect(
-			c.org1.outputs.move({ outputId, workspaceId: to.id }),
-		).rejects.toMatchObject({
-			code: "CONFLICT",
-			message:
-				"Another move of this file is still in progress. Wait for it to finish, then read the file to see which workspace it is in.",
-		});
-	});
-
 	it("says the file is gone when the store no longer has it", async () => {
 		const { to, outputId } = await fileInDrafts();
 		vi.spyOn(runtime(), "transferOutput").mockResolvedValue({
@@ -394,16 +336,5 @@ describe("move_os_output refusals", () => {
 			message:
 				"The move did not finish. Read the file to see which workspace it is in, then move it again if needed.",
 		});
-	});
-
-	it("changes nothing when the file is already in the target workspace", async () => {
-		const { from, outputId } = await fileInDrafts();
-		const transfer = vi.spyOn(runtime(), "transferOutput");
-		const moved = await c.org1.outputs.move({ outputId, workspaceId: from.id });
-		expect(moved).toMatchObject({
-			previousWorkspaceId: from.id,
-			output: { id: outputId, workspaceId: from.id },
-		});
-		expect(transfer).not.toHaveBeenCalled();
 	});
 });

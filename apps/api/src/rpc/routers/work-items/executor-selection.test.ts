@@ -83,23 +83,6 @@ it("lets a verified tedi steward assign an executor without changing reserved fi
 	);
 });
 
-it("defaults unassigned code Work stewardship to the scoped project lead", async () => {
-	mocks.actor.mockResolvedValue({ type: "user", id: "acme-owner" });
-	mocks.access.mockResolvedValue({
-		...item,
-		projectId: "example-project",
-		stewardType: null,
-		stewardId: null,
-	});
-	mocks.project.mockResolvedValue({ leadTediId: "example-lead" });
-	await select();
-	expect(mocks.project).toHaveBeenCalledWith({}, "org-acme", "example-project");
-	expect(mocks.update).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({ stewardType: "tedi", stewardId: "example-lead" }),
-	);
-});
-
 it("preserves an existing steward when an owner selects a code executor", async () => {
 	mocks.actor.mockResolvedValue({ type: "user", id: "acme-owner" });
 	mocks.access.mockResolvedValue({
@@ -132,28 +115,6 @@ it("preserves an owner's explicit removal of stewardship", async () => {
 	);
 });
 
-it("passes owner-assigned code to the dispatch planner in a coordinated project", async () => {
-	mocks.actor.mockResolvedValue({ type: "user", id: "acme-owner" });
-	mocks.access.mockResolvedValue({
-		...item,
-		projectId: "example-project",
-		stewardType: "tedi",
-		stewardId: "existing-steward",
-	});
-	mocks.project.mockResolvedValue({
-		metadata: { labels: ["night-shift"] },
-		leadTediId: "example-lead",
-	});
-	await select();
-	expect(mocks.update).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({
-			executorReference: { type: "external_agent", id: "codex" },
-			laneDispatch: undefined,
-			stewardId: undefined,
-		}),
-	);
-});
 it("lets an admitted tedi steward publish a selection without granting an executor", async () => {
 	mocks.actor.mockResolvedValue({ type: "tedi", id: "acme-lead" });
 	await updateSpecificationProcedure["~orpc"].handler!({

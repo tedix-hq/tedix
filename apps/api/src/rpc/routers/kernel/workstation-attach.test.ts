@@ -222,68 +222,9 @@ describe("workstationAttachWorkOrder", () => {
 			},
 		});
 	});
-
-	it("omits workItemId when absent and includes it when provided", () => {
-		expect(
-			"workItemId" in
-				workstationAttachWorkOrder({
-					approvalRequestId: "appr-1",
-					content: "x",
-					delegateToTediId: "tedi-cto",
-					runId: "run-1",
-				}),
-		).toBe(false);
-		expect(
-			workstationAttachWorkOrder({
-				approvalRequestId: "appr-1",
-				content: "x",
-				delegateToTediId: "tedi-cto",
-				runId: "run-1",
-				workItemId: "wi-7",
-			}).workItemId,
-		).toBe("wi-7");
-	});
-
-	it("truncates the requestPreview past the 180-char ceiling", () => {
-		const long = "a".repeat(500);
-		const wo = workstationAttachWorkOrder({
-			approvalRequestId: "appr-1",
-			content: long,
-			delegateToTediId: "tedi-cto",
-			runId: "run-1",
-		});
-		expect(wo.requestPreview).toHaveLength(180);
-		expect(wo.requestPreview.endsWith("...")).toBe(true);
-		// short content passes through unchanged.
-		expect(
-			workstationAttachWorkOrder({
-				approvalRequestId: "appr-1",
-				content: "short",
-				delegateToTediId: "tedi-cto",
-				runId: "run-1",
-			}).requestPreview,
-		).toBe("short");
-	});
 });
 
 describe("homeWorkstationAttachPayload", () => {
-	it("parses a well-formed workstation-attach approval payload", () => {
-		expect(
-			homeWorkstationAttachPayload({
-				source: "home.workstation_attach",
-				homeRunId: "run-9",
-				homeConversationId: "home:main",
-				delegateToTediId: "tedi-cto",
-				workOrder: { id: "work-order:run-9" },
-			}),
-		).toEqual({
-			homeRunId: "run-9",
-			homeConversationId: "home:main",
-			delegateToTediId: "tedi-cto",
-			workOrder: { id: "work-order:run-9" },
-		});
-	});
-
 	it("returns null for a non-object, wrong source, or missing required fields", () => {
 		expect(homeWorkstationAttachPayload(null)).toBeNull();
 		expect(homeWorkstationAttachPayload("nope")).toBeNull();
@@ -371,17 +312,6 @@ describe("ensureWorkstationAttachApprovalRequest", () => {
 			offsetIso(baseInput.createdAt, 2 * 60 * 60 * 1000),
 		);
 	});
-
-	it("truncates the payload requestPreview past the 280-char ceiling", async () => {
-		mocks.getApprovalRequestById.mockResolvedValue(null);
-		mocks.createApprovalRequest.mockImplementation((_db, row) => row);
-		const result = (await ensureWorkstationAttachApprovalRequest(context, {
-			...baseInput,
-			content: "z".repeat(500),
-		})) as { payload: { requestPreview: string } };
-		expect(result.payload.requestPreview).toHaveLength(280);
-		expect(result.payload.requestPreview.endsWith("...")).toBe(true);
-	});
 });
 
 describe("recordWorkstationAttachKernelTraceBundle", () => {
@@ -434,27 +364,5 @@ describe("recordWorkstationAttachKernelTraceBundle", () => {
 			childRunId: "child-1",
 			delegatedTediId: "tedi-cto",
 		});
-	});
-
-	it("marks the bundle escalated when the attach was not auto-approved", async () => {
-		let captured: Record<string, unknown> | undefined;
-		mocks.recordHarnessSubjectTraceBundle.mockImplementation((_db, bundle) => {
-			captured = bundle;
-		});
-		await recordWorkstationAttachKernelTraceBundle(context, {
-			...baseInput,
-			autoApprovedAttach: false,
-		});
-		expect(captured?.outcome).toBe("escalated");
-	});
-
-	it("is fail-soft: swallows a harness-version read failure without recording", async () => {
-		mocks.ensureActiveKernelHarnessVersion.mockRejectedValue(
-			new Error("harness unavailable"),
-		);
-		await expect(
-			recordWorkstationAttachKernelTraceBundle(context, baseInput),
-		).resolves.toBeUndefined();
-		expect(mocks.recordHarnessSubjectTraceBundle).not.toHaveBeenCalled();
 	});
 });

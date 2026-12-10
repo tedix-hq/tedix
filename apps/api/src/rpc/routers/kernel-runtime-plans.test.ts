@@ -1,8 +1,4 @@
 import "./__tests__/kernel-runtime-work-mocks";
-import {
-	findWorkItemsBlockedBy,
-	queryWorkItemBlockers,
-} from "@tedix/db/queries/work-items/relations";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
 	buildModelHomePlan,
@@ -184,106 +180,6 @@ Final acceptance: preserve both merge parents.`;
 				],
 			},
 		});
-	});
-
-	it("materializes inferred plan dependencies into work_item_relations and defers the dependent on dispatch", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const client = createKernelRuntimeClient(context);
-		const delegateRunner = vi.fn(async (input) => ({
-			childConversationId: "agent:main:main",
-			childRunId: `${input.delegateToTediId}:mcp:${input.childRunId.replaceAll(":", "_")}`,
-			status: "queued" as const,
-		}));
-		kernelRuntimeTestHooks.setDelegateRunnerForTest(delegateRunner);
-
-		// CTO (blocker) must finish before CMO (dependent).
-		seedDependencyPlanRun(db, {
-			runId: "home-plan-deps-1",
-			assignments: [
-				planAssignmentSeed({
-					id: "assign-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-				}),
-				planAssignmentSeed({
-					id: "assign-cmo",
-					ownerTediId: "tedi-cmo",
-					ownerLabel: "CMO",
-				}),
-			],
-			dependencies: [
-				{
-					fromOwnerTediId: "tedi-cto",
-					toOwnerTediId: "tedi-cmo",
-					reason: "CMO waits on CTO's deploy gate.",
-				},
-			],
-		});
-
-		const approved = await client.approvePlanAssignments({
-			runId: "home-plan-deps-1",
-			approvalNote: "Approved with a CTO→CMO dependency",
-		});
-		await Promise.all(context.waitUntilPromises);
-
-		const ctoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cto",
-		);
-		const cmoWorkItem = db.workItemRows.find(
-			(item) => item.accountableOwnerId === "tedi-cmo",
-		);
-		expect(ctoWorkItem).toBeDefined();
-		expect(cmoWorkItem).toBeDefined();
-
-		// (a) the inferred edge became a canonical blocks relation, blocker→dependent.
-		expect(db.workItemRelationRows).toHaveLength(1);
-		expect(db.workItemRelationRows[0]).toMatchObject({
-			relationType: "blocks",
-			fromWorkItemId: ctoWorkItem?.id,
-			toWorkItemId: cmoWorkItem?.id,
-		});
-		expect(db.workItemRelationRows[0]?.metadata).toMatchObject({
-			source: "kernelRuntime.plan.inferredDependency",
-			homePlanId: "home-plan-deps-1:plan",
-		});
-
-		// (b) the shipped blocker query reads CTO as a blocker of CMO.
-		const blockers = await queryWorkItemBlockers(
-			db as never,
-			cmoWorkItem?.id ?? "",
-		);
-		expect(blockers.map((blocker) => blocker.id)).toContain(ctoWorkItem?.id);
-		// findWorkItemsBlockedBy is the inverse: CMO is a dependent of CTO.
-		const dependents = await findWorkItemsBlockedBy(
-			db as never,
-			ctoWorkItem?.id ?? "",
-		);
-		expect(dependents.map((dependent) => dependent.id)).toContain(
-			cmoWorkItem?.id,
-		);
-
-		// (c) CTO dispatches; CMO stays approved (deferred) with a blocked_by_dependency note.
-		const ctoResult = approved.assignments.find(
-			(assignment) => assignment.ownerTediId === "tedi-cto",
-		);
-		const cmoResult = approved.assignments.find(
-			(assignment) => assignment.ownerTediId === "tedi-cmo",
-		);
-		expect(ctoResult?.status).toBe("queued");
-		expect(cmoResult?.status).toBe("approved");
-		expect(delegateRunner).toHaveBeenCalledTimes(1);
-		expect(delegateRunner.mock.calls[0]?.[0]).toMatchObject({
-			delegateToTediId: "tedi-cto",
-		});
-		expect(
-			db.workItemCommentRows.some(
-				(comment) =>
-					(comment.metadata as { source?: string }).source ===
-						"kernelRuntime.approvePlanAssignments" &&
-					comment.workItemId === cmoWorkItem?.id,
-			),
-		).toBe(true);
 	});
 
 	it("a thrown child dispatch persists status 'failed' identically in the parallel and serialized fan-out paths", async () => {

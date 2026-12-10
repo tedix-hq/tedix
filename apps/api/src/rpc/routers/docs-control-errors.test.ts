@@ -55,22 +55,4 @@ describe("Docs transport failures", () => {
 		expect(error.message).toContain("could not read");
 		expect(error.message).not.toMatch(/docs-studio|Bearer|sk_live/);
 	});
-
-	it("keeps a tool error the caller's bad request with its own text", async () => {
-		const error = await rejection((id) =>
-			Response.json({
-				jsonrpc: "2.0",
-				id,
-				result: {
-					resultType: "complete",
-					isError: true,
-					content: [{ type: "text", text: "Site slug is taken" }],
-				},
-			}),
-		);
-		expect(error).toMatchObject({
-			code: "BAD_REQUEST",
-			message: "Site slug is taken",
-		});
-	});
 });

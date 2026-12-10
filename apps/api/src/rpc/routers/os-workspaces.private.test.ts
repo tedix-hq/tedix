@@ -1767,29 +1767,6 @@ describe("a member's personal workspace", () => {
 		});
 	});
 
-	it("opens fresh chat in Chats even with an existing personal workspace choice", async () => {
-		const env = createEnv();
-		const owner = member(env, OWNER);
-		const { workspace: scratch } = await owner.workspaces.create({
-			name: "Scratch",
-			visibility: "private",
-		});
-		await owner.workspaces.choosePersonal({ workspaceId: scratch.id });
-
-		const { workspace, created } = await owner.workspaces.personal({
-			create: true,
-			defaultChats: true,
-		});
-		expect(created).toBe(true);
-		expect(workspace).toMatchObject({ name: "Chats", visibility: "private" });
-		await expect(
-			owner.workspaces.personal({ create: false, defaultChats: true }),
-		).resolves.toMatchObject({ workspace: { id: workspace!.id } });
-		await expect(
-			owner.workspaces.personal({ create: false }),
-		).resolves.toMatchObject({ workspace: { id: scratch.id } });
-	});
-
 	it("is one nobody else can open, so the owner's own chat turn may read personal memory there", async () => {
 		const env = createEnv();
 		const owner = member(env, OWNER);

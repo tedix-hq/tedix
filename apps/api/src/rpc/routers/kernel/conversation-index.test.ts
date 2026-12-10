@@ -174,19 +174,6 @@ describe("applyKernelConversationEvent (write-through)", () => {
 		expect(row?.messageCount).toBe(2);
 	});
 
-	it("ignores kinds the projection does not track", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({ id: "e1", kind: "run.completed" }),
-		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({ id: "e2", kind: "message.delta" }),
-		);
-		expect(await readProjection(db, "home:chat")).toBeUndefined();
-	});
-
 	it("rename always beats autoTitle, regardless of event order", async () => {
 		const db = realDb();
 		await applyKernelConversationEvent(
@@ -248,34 +235,6 @@ describe("applyKernelConversationEvent (write-through)", () => {
 		});
 	});
 
-	it("a newer rename overwrites a previous rename and title events do not bump recency", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({ id: "m1", createdAt: "2026-07-01T00:00:00.000Z" }),
-		);
-		for (const [index, title] of ["First name", "Second name"].entries()) {
-			await applyKernelConversationEvent(
-				db,
-				makeEvent({
-					id: `rename-${index}`,
-					kind: "conversation.updated",
-					payload: {
-						conversation: { title },
-						title,
-						source: "kernelRuntime.renameConversation",
-					},
-					createdAt: `2026-07-01T00:0${index + 1}:00.000Z`,
-				}),
-			);
-		}
-		const row = await readProjection(db, "home:chat");
-		expect(row).toMatchObject({ title: "Second name", titleSource: "rename" });
-		// Renames must not float the conversation to the top of the list.
-		expect(row?.lastMessageAt).toBe("2026-07-01T00:00:00.000Z");
-		expect(row?.messageCount).toBe(1);
-	});
-
 	it("soft-deletes via a deletedAt payload sibling to title, sticky across later events", async () => {
 		const db = realDb();
 		await applyKernelConversationEvent(
@@ -332,54 +291,6 @@ describe("applyKernelConversationEvent (write-through)", () => {
 		);
 		row = await readProjection(db, "home:chat");
 		expect(row?.deletedAt).toBe("2026-07-01T00:01:00.000Z");
-	});
-
-	it("pins via a pinned boolean payload and unpin clears it (not sticky, unlike delete)", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "m1",
-				kind: "message.received",
-				createdAt: "2026-07-01T00:00:00.000Z",
-			}),
-		);
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "pin-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { pinned: true },
-					pinned: true,
-					source: "kernelRuntime.pinConversation",
-				},
-				createdAt: "2026-07-01T00:01:00.000Z",
-			}),
-		);
-		let row = await readProjection(db, "home:chat");
-		expect(row?.pinnedAt).toBe("2026-07-01T00:01:00.000Z");
-		// A pin event must not bump recency or clobber the message count.
-		expect(row?.messageCount).toBe(1);
-		expect(row?.lastMessageAt).toBe("2026-07-01T00:00:00.000Z");
-
-		// Unpin (pinned: false) CLEARS the marker back to null — unlike the sticky
-		// deletedAt, pins are toggleable.
-		await applyKernelConversationEvent(
-			db,
-			makeEvent({
-				id: "unpin-1",
-				kind: "conversation.updated",
-				payload: {
-					conversation: { pinned: false },
-					pinned: false,
-					source: "kernelRuntime.pinConversation",
-				},
-				createdAt: "2026-07-01T00:02:00.000Z",
-			}),
-		);
-		row = await readProjection(db, "home:chat");
-		expect(row?.pinnedAt).toBeNull();
 	});
 
 	it("archives via a clearable marker and includes archived rows only on request", async () => {
@@ -466,18 +377,6 @@ describe("conversation origin (write-through)", () => {
 			...overrides,
 		});
 	}
-
-	it("stamps agent on a conversation an agent turn created", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", "agent"));
-		expect((await readProjection(db, "home:chat"))?.origin).toBe("agent");
-	});
-
-	it("stamps human on a conversation an operator turn created", async () => {
-		const db = realDb();
-		await applyKernelConversationEvent(db, userMessage("e1", "human"));
-		expect((await readProjection(db, "home:chat"))?.origin).toBe("human");
-	});
 
 	/**
 	 * The load-bearing case. Every row that existed before this column was

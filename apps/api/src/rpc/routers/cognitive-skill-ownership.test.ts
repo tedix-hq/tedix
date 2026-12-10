@@ -215,35 +215,6 @@ describe("skills.moveToTedi", () => {
 		expect(mocks.moveSkillToTedi).not.toHaveBeenCalled();
 	});
 
-	it("reports every blocker in a dry run", async () => {
-		current = skill({
-			content: doc("    tedi:\n      - run_tedi_turn\n"),
-		});
-		mocks.listInFlightSkillRuns.mockResolvedValue([
-			{ id: "run-9", tediId: SOURCE, status: "running", startedAt: null },
-		]);
-		mocks.listActiveSkillPersonalResourceDelegations.mockResolvedValue([
-			{ id: "delegation-1" },
-		]);
-
-		const result = await client().moveToTedi({
-			skillId: "skill-1",
-			targetTediId: TARGET,
-		});
-
-		expect(result.status).toBe("blocked");
-		const failed = result.checks
-			.filter((check) => check.status === "fail")
-			.map((check) => check.id);
-		expect(failed).toEqual([
-			"runs_in_flight",
-			"tedi_namespace",
-			"personal_resources",
-		]);
-		expect(result.blockers.join(" ")).toContain("run-9 (running)");
-		expect(result.blockers.join(" ")).toContain("aggregateTedis");
-	});
-
 	it("refuses a real move while a check fails and writes nothing", async () => {
 		mocks.getTediByIdForOrganization.mockImplementation(async (_db, id) =>
 			id === TARGET

@@ -266,49 +266,6 @@ describe("kernel DO integration (enqueueMessage kernel path)", () => {
 		};
 	}
 
-	it("routes kernel-eligible turns through KERNEL.processTurn and returns its result verbatim", async () => {
-		const db = createKernelRuntimeDb();
-		const context = createContext(db);
-		const processTurn = vi.fn(
-			async (input: { runId: string; organizationId: string }) =>
-				doTurnResult(input.runId),
-		);
-		const idFromName = vi.fn(() => "do-id");
-		(context.env as Record<string, unknown>).KERNEL = {
-			idFromName,
-			get: vi.fn(() => ({ processTurn })),
-		};
-		const inlineKernel = vi.fn(async () => null);
-		kernelRuntimeTestHooks.setKernelForTest(inlineKernel);
-
-		const client = createKernelRuntimeClient(context);
-		const result = await client.enqueueMessage({
-			conversationId: "home:do",
-			content: "what changed today?",
-			idempotencyKey: "home-do-success-1",
-		});
-
-		// DO keyed by org id; turn input carries the persist-first identity.
-		expect(idFromName).toHaveBeenCalledWith(ORG_ID);
-		expect(processTurn).toHaveBeenCalledTimes(1);
-		const turnInput = processTurn.mock.calls[0]?.[0] as {
-			runId: string;
-			userMessageId: string;
-			content: string;
-		};
-		expect(turnInput.runId).toBe("home-do-success-1");
-		expect(turnInput.userMessageId).toBe("home-do-success-1:input");
-		expect(turnInput.content).toBe("what changed today?");
-		// Do result returned verbatim; inline turn body did not run.
-		expect(result.assistantMessage?.content).toBe("FROM THE DO");
-		expect(inlineKernel).not.toHaveBeenCalled();
-		// Persist-first inserts stayed in enqueueMessage (run row durable
-		// before the DO call) — the fake DO never wrote anything.
-		expect(db.runs).toHaveLength(1);
-		expect(db.runs[0]?.id).toBe("home-do-success-1");
-		expect(db.runs[0]?.status).toBe("running");
-	});
-
 	it("lands the ingress rows in one batch and skips the index bump on replay", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db);

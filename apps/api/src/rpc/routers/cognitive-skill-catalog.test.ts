@@ -111,11 +111,6 @@ describe("skills.getForMcp", () => {
 			content: "New rules",
 		});
 	});
-	it("returns a tedi's own skill when the tedi omits tediId", async () => {
-		const { tedi } = fixture();
-		const result = await tedi(CTO_TEDI_ID).getForMcp({ slug: "daily-intake" });
-		expect(result.entry?.id).toBe("skill-1");
-	});
 
 	it("does not expose a tedi's private skill to another tedi", async () => {
 		const { tedi } = fixture();

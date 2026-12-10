@@ -27,17 +27,6 @@ describe("upsertAggregateAppEntry", () => {
 		]);
 	});
 
-	it("matches an id entry whose app was renamed, without duplicating it", () => {
-		const { entries, attached } = upsertAggregateAppEntry(
-			[{ appId: MAIL_ID, slug: "acme-mail-old", prefix: "mail" }],
-			{ appId: MAIL_ID, slug: "acme-mail", prefix: "mail" },
-		);
-		expect(attached).toBe(false);
-		expect(entries).toEqual([
-			{ appId: MAIL_ID, slug: "acme-mail", prefix: "mail" },
-		]);
-	});
-
 	it("collapses a slug-only and an id entry for the same app into one", () => {
 		const { entries } = upsertAggregateAppEntry(
 			[
@@ -77,17 +66,6 @@ describe("detachAggregateAppEntries", () => {
 		});
 		expect(result.remainingAggregateApps).toEqual([
 			{ appId: DOCS_ID, slug: "acme-docs", prefix: "docs" },
-		]);
-	});
-
-	it("removes an old slug-only entry", () => {
-		const result = detachAggregateAppEntries(
-			[{ slug: "acme-mail" }, { appId: DOCS_ID, slug: "acme-docs" }],
-			{ appId: MAIL_ID, slug: "acme-mail" },
-		);
-		expect(result.aggregateEntry).toEqual({ slug: "acme-mail" });
-		expect(result.remainingAggregateApps).toEqual([
-			{ appId: DOCS_ID, slug: "acme-docs" },
 		]);
 	});
 

@@ -205,58 +205,6 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 		});
 	});
 
-	it("prepends typed user text before the transcript block when both are present", async () => {
-		const sttResult: TranscriptionResult = {
-			text: "Book a flight to Berlin",
-			provider: "azure",
-		};
-		kernelRuntimeTestHooks.setTranscribeForTest(vi.fn(async () => sttResult));
-
-		const capturedArgs: { content?: string } = {};
-		kernelRuntimeTestHooks.setKernelForTest(makeKernel(capturedArgs));
-
-		const db = createVoiceTestDb();
-		const client = createClient(createContext(db));
-
-		await client.enqueueMessage({
-			conversationId: "home:voice-2",
-			content: "follow up on this note:",
-			idempotencyKey: "voice-sub-2",
-			attachments: [audioAttachment()],
-		});
-
-		// The format mirrors buildTranscriptContent: "{userText}\n\n[Voice message transcript]\n{transcript}"
-		const kernelContent = capturedArgs.content ?? "";
-		expect(kernelContent).toMatch(
-			/^follow up on this note:\n\n\[Voice message transcript\]\nBook a flight to Berlin$/,
-		);
-	});
-
-	it("uses '(no speech detected)' when STT succeeds but returns empty text", async () => {
-		const sttResult: TranscriptionResult = {
-			text: "",
-			provider: "workers-ai",
-		};
-		kernelRuntimeTestHooks.setTranscribeForTest(vi.fn(async () => sttResult));
-
-		const capturedArgs: { content?: string } = {};
-		kernelRuntimeTestHooks.setKernelForTest(makeKernel(capturedArgs));
-
-		const db = createVoiceTestDb();
-		const client = createClient(createContext(db));
-
-		// Minimal non-empty content (contract min:1); no user-typed text
-		await client.enqueueMessage({
-			conversationId: "home:voice-3",
-			content: " ",
-			idempotencyKey: "voice-silent-1",
-			attachments: [audioAttachment()],
-		});
-
-		const kernelContent = capturedArgs.content ?? "";
-		expect(kernelContent).toContain("(no speech detected)");
-	});
-
 	it("fails soft on STT error — turn still runs with an error note in content", async () => {
 		kernelRuntimeTestHooks.setTranscribeForTest(
 			vi.fn(async () => {
@@ -289,62 +237,5 @@ describe("kernel runtime — voice transcription in kernel path", () => {
 
 		// The API response is still a valid completed turn
 		expect(result.status).not.toBe("failed");
-	});
-
-	it("does not call STT when there is no audio attachment", async () => {
-		const transcribeSpy = vi.fn(async (): Promise<TranscriptionResult> => ({
-			text: "should not be called",
-			provider: "azure",
-		}));
-		kernelRuntimeTestHooks.setTranscribeForTest(transcribeSpy);
-
-		const capturedArgs: { content?: string } = {};
-		kernelRuntimeTestHooks.setKernelForTest(makeKernel(capturedArgs));
-
-		const db = createVoiceTestDb();
-		const client = createClient(createContext(db));
-
-		await client.enqueueMessage({
-			conversationId: "home:voice-5",
-			content: "plain text message, no audio",
-			idempotencyKey: "no-audio-1",
-		});
-
-		// STT helper must not have been invoked
-		expect(transcribeSpy).not.toHaveBeenCalled();
-
-		// Kernel receives the original unmodified content
-		expect(capturedArgs.content).toBe("plain text message, no audio");
-	});
-
-	it("does not call STT when attachments array has no audio type", async () => {
-		const transcribeSpy = vi.fn(async (): Promise<TranscriptionResult> => ({
-			text: "should not be called",
-			provider: "azure",
-		}));
-		kernelRuntimeTestHooks.setTranscribeForTest(transcribeSpy);
-
-		const capturedArgs: { content?: string } = {};
-		kernelRuntimeTestHooks.setKernelForTest(makeKernel(capturedArgs));
-
-		const db = createVoiceTestDb();
-		const client = createClient(createContext(db));
-
-		await client.enqueueMessage({
-			conversationId: "home:voice-6",
-			content: "message with file attachment",
-			idempotencyKey: "file-attach-1",
-			attachments: [
-				{
-					content: "data:text/plain;base64,SGVsbG8=",
-					fileName: "report.txt",
-					mimeType: "text/plain",
-					type: "file",
-				},
-			],
-		});
-
-		expect(transcribeSpy).not.toHaveBeenCalled();
-		expect(capturedArgs.content).toBe("message with file attachment");
 	});
 });

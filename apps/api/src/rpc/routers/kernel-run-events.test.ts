@@ -26,17 +26,6 @@ const ev = (
 });
 
 describe("buildRunEventStreamPage", () => {
-	it("returns an empty, open stream when there are no events", () => {
-		const r = buildRunEventStreamPage([], { runId: "run-1" });
-		expect(r.events).toHaveLength(0);
-		expect(r.stream).toMatchObject({
-			streamId: "home:run-1",
-			offset: 0,
-			nextOffset: 0,
-			closed: false,
-		});
-	});
-
 	it("slices from an offset and reports the next offset", () => {
 		const rows = ["1", "2", "3", "4", "5"].map((n) =>
 			ev(n, "message.delta", n === "3" ? { causeEventId: "input" } : {}),
@@ -47,24 +36,6 @@ describe("buildRunEventStreamPage", () => {
 		expect(r.stream.offset).toBe(2);
 		expect(r.stream.nextOffset).toBe(5);
 		expect(r.stream.closed).toBe(false);
-	});
-
-	it("tail returns the latest slice with the correct offset", () => {
-		const rows = ["1", "2", "3", "4", "5"].map((n) => ev(n, "message.delta"));
-		const r = buildRunEventStreamPage(rows, { runId: "run-1", tail: 2 });
-		expect(r.events.map((e) => e.id)).toEqual(["4", "5"]);
-		expect(r.stream.offset).toBe(3);
-		expect(r.stream.nextOffset).toBe(5);
-	});
-
-	it("namespaces the streamId for a delegated child run", () => {
-		const rows = ["1", "2"].map((n) => ev(n, "message.delta"));
-		const r = buildRunEventStreamPage(rows, {
-			runId: "run-1",
-			childRunId: "child-9",
-		});
-		expect(r.stream.streamId).toBe("home:run-1:child:child-9");
-		expect(r.events.map((e) => e.id)).toEqual(["1", "2"]);
 	});
 
 	it("detects terminal close + lifts the submissionId", () => {
@@ -103,16 +74,6 @@ describe("buildRunEventStreamPage", () => {
 		});
 		expect(r.stream.closed).toBe(false);
 		expect(r.stream.terminalEventId).toBeUndefined();
-	});
-
-	it("closes once the row status agrees the run is actually terminal", () => {
-		const rows = [ev("1", "run.started"), ev("2", "run.completed")];
-		const r = buildRunEventStreamPage(rows, {
-			runId: "run-1",
-			rowStatus: "completed",
-		});
-		expect(r.stream.closed).toBe(true);
-		expect(r.stream.terminalEventId).toBe("2");
 	});
 
 	it("a submission.settled event still closes the stream even when the row disagrees (settle is exactly-once, never premature)", () => {

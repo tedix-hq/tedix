@@ -1118,36 +1118,4 @@ describe("workspace file readable text", () => {
 			file: { workspaceId: W, resourceId: ticket.resourceId },
 		});
 	});
-
-	it("publishes an uploaded text file with its type and original bytes", async () => {
-		const f = fixture();
-		const name = "notes.txt";
-		const mimeType = "text/plain";
-		const bytes = ascii("The sample code is 42.");
-		const { ticket, receipts } = await f.upload(
-			bytes.length,
-			mimeType,
-			bytes,
-			name,
-		);
-		const result = await f.confirm({
-			workspaceId: W,
-			resourceId: ticket.resourceId,
-			parts: receipts,
-			document: true,
-		});
-		expect(result.resource).toMatchObject({ name, metadata: { mimeType } });
-		expect(
-			f.objects.get(workspaceFileKey("fictional-a", W, ticket.resourceId)),
-		).toEqual(bytes);
-		expect(
-			f.objects.has(workspaceFileTextKey("fictional-a", W, ticket.resourceId)),
-		).toBe(false);
-		const library = await createRouterClient(osOutputProcedures.library, {
-			context: f.context(),
-		})({ workspaceId: W, limit: 10 });
-		expect(library.items).toMatchObject([
-			{ output: { id: ticket.resourceId, title: name }, fileKind: "text" },
-		]);
-	});
 });

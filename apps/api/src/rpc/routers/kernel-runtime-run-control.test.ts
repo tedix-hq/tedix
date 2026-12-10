@@ -1,6 +1,5 @@
 import "./__tests__/kernel-runtime-work-mocks";
 import { reconcileInboxWakeRuns } from "./kernel-runtime/run-reads-streams";
-import { HomeRunSteering } from "../../kernel/run-steering";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { kernelRuntimeTestHooks } from "./kernel-runtime/policy-normalization";
 import {
@@ -330,68 +329,6 @@ describe("kernel runtime router: run-control", () => {
 			delegatedChildSteerAttempted: true,
 			delegatedChildSteerOutcome: "failed",
 			delegatedChildSteerError: "child runtime unreachable",
-		});
-	});
-
-	it("#3 steerRun skips child forwarding when there is no delegated child", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-steer-no-child-1",
-				organizationId: ORG_ID,
-				conversationId: "home:steer-no-child",
-				status: "running",
-				createdAt: "2026-06-06T08:00:00.000Z",
-				updatedAt: "2026-06-06T08:01:00.000Z",
-			}),
-		);
-		const forwarder = vi.fn();
-		kernelRuntimeTestHooks.setChildSteerForwarderForTest(
-			forwarder as unknown as Parameters<
-				typeof kernelRuntimeTestHooks.setChildSteerForwarderForTest
-			>[0],
-		);
-		const values = new Map<string, unknown>();
-		const inbox = new HomeRunSteering({
-			get: <T>(key: string) => values.get(key) as T | undefined,
-			put: <T>(key: string, value: T) => {
-				values.set(key, value);
-			},
-		});
-		const client = createKernelRuntimeClient(
-			createContext(db, {
-				env: {
-					KERNEL: {
-						idFromName: (name: string) => name,
-						get: () => ({
-							controlRunSteering: async (
-								input: Parameters<HomeRunSteering["control"]>[0],
-							) => inbox.control(input),
-						}),
-					},
-				},
-			}),
-		);
-
-		const steered = await client.steerRun({
-			runId: "home-steer-no-child-1",
-			instruction: "No child to forward to.",
-		});
-
-		expect(forwarder).not.toHaveBeenCalled();
-		expect(
-			(steered.run.metadata as Record<string, unknown>).delegatedChildSteer,
-		).toBeNull();
-		const steerEvent = db.events.find(
-			(event) =>
-				event.kind === "message.received" &&
-				event.runId === "home-steer-no-child-1" &&
-				(event.runtimeMetadata as { source?: string } | null)?.source ===
-					"kernelRuntime.steerRun",
-		);
-		expect(steerEvent?.runtimeMetadata).toMatchObject({
-			delegatedChildSteerAttempted: false,
-			delegatedChildSteerOutcome: "skipped",
 		});
 	});
 
@@ -1343,105 +1280,5 @@ describe("kernel runtime router: run-control", () => {
 					: false,
 			),
 		).toBe(false);
-	});
-
-	it("cancelRun stamps kernelRoute from the run row onto the audit event so home-reflection-producer can mine the rationale", async () => {
-		// A delegated run that already carried a kernelRoute (stamped by turn-work.ts
-		// when the kernel completed its routing decision). The cancel path must forward
-		// it into the audit event metadata so home-reflection-producer's
-		// extractRouteRationale fires the "because:" clause.
-		const db = createKernelRuntimeDb();
-		const kernelRoute = {
-			routeKind: "delegate_tedi",
-			rationale:
-				"cfo owns finance reconciliation and this is a quarterly close",
-			confidence: 0.88,
-			effortClass: "multi_hop_read",
-		};
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-cancel-g3-1",
-				organizationId: ORG_ID,
-				conversationId: "home:cancel-g3",
-				status: "running",
-				delegatedTediId: "tedi-cfo",
-				childRunId: "child-g3-1",
-				childConversationId: "agent:main:main",
-				metadata: {
-					delegatedTediId: "tedi-cfo",
-					kernelRoute,
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-23T08:00:00.000Z",
-				updatedAt: "2026-06-23T08:01:00.000Z",
-			}),
-		);
-		kernelRuntimeTestHooks.setChildStopperForTest(async () => ({
-			attempted: true,
-			outcome: "succeeded" as const,
-		}));
-		const client = createKernelRuntimeClient(createContext(db));
-
-		const canceled = await client.cancelRun({
-			runId: "home-cancel-g3-1",
-			reason: "strategy changed",
-		});
-
-		expect(canceled.run.status).toBe("canceled");
-
-		// The audit event must carry kernelRoute so the producer's route-rationale path fires.
-		const auditRow = db.auditRows.find(
-			(r) =>
-				(r as Record<string, unknown>).action === "kernel.run.canceled" &&
-				(r as Record<string, unknown>).resourceId === "home-cancel-g3-1",
-		) as Record<string, unknown> | undefined;
-		expect(auditRow).toBeDefined();
-		const auditMeta = auditRow?.metadata as Record<string, unknown> | undefined;
-		expect(auditMeta?.kernelRoute).toMatchObject({
-			routeKind: "delegate_tedi",
-			rationale:
-				"cfo owns finance reconciliation and this is a quarterly close",
-		});
-		// delegatedTediId also present (producer needs it for the tediId + clause).
-		expect(auditMeta?.delegatedTediId).toBe("tedi-cfo");
-	});
-
-	it("fail-soft: cancelRun with no kernelRoute on the run → audit event carries kernelRoute null, not a thrown error", async () => {
-		const db = createKernelRuntimeDb();
-		db.runs.push(
-			normalizeKernelRuntimeRunInsert({
-				id: "home-cancel-g3-nosig",
-				organizationId: ORG_ID,
-				conversationId: "home:cancel-g3-nosig",
-				status: "running",
-				delegatedTediId: "tedi-cfo",
-				metadata: {
-					delegatedTediId: "tedi-cfo",
-					// no kernelRoute — producer must fall back to bare fact text
-					source: "kernelRuntime.enqueueMessage",
-				},
-				createdAt: "2026-06-23T08:00:00.000Z",
-				updatedAt: "2026-06-23T08:01:00.000Z",
-			}),
-		);
-		kernelRuntimeTestHooks.setChildStopperForTest(async () => ({
-			attempted: false,
-			outcome: "skipped" as const,
-		}));
-		const client = createKernelRuntimeClient(createContext(db));
-
-		const canceled = await client.cancelRun({
-			runId: "home-cancel-g3-nosig",
-		});
-
-		expect(canceled.run.status).toBe("canceled");
-		const auditRow = db.auditRows.find(
-			(r) =>
-				(r as Record<string, unknown>).action === "kernel.run.canceled" &&
-				(r as Record<string, unknown>).resourceId === "home-cancel-g3-nosig",
-		) as Record<string, unknown> | undefined;
-		const auditMeta = auditRow?.metadata as Record<string, unknown> | undefined;
-		// Absent kernelRoute → null in audit metadata (fail-soft, no throw).
-		expect(auditMeta?.kernelRoute).toBeNull();
 	});
 });

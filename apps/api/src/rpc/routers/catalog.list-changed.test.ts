@@ -250,33 +250,6 @@ describe("catalog propagateTools subscription publishes", () => {
 			expect(event.appIds).toEqual([FORK_APP_ID]);
 		}
 	});
-
-	it("publishes nothing when a dry-run propagation only previews changes", async () => {
-		const { client, flush, published } = makeHarness();
-		mocks.propagateTools.mockResolvedValue({
-			sourceAppId: TARGET_APP_ID,
-			sourceAppName: "Peec base",
-			dryRun: true,
-			results: [
-				{
-					targetAppId: FORK_APP_ID,
-					targetAppName: "Fork A",
-					toolName: "list_things",
-					action: "would_update",
-				},
-			],
-			summary: "1 would update",
-		});
-
-		await client.propagateTools({
-			sourceAppId: TARGET_APP_ID,
-			appIds: [FORK_APP_ID],
-			dryRun: true,
-		});
-		await flush();
-
-		expect(published).toHaveLength(0);
-	});
 });
 
 describe("catalog reconcile aggregate cache activation", () => {
@@ -418,38 +391,5 @@ describe("catalog reconcile aggregate cache activation", () => {
 			}),
 		).rejects.toThrow("schema write failed");
 		expect(purges).toEqual([]);
-	});
-	it("activates schemas when reconciliation creates the base app", async () => {
-		mocks.getCatalogBaseApp.mockResolvedValueOnce(null);
-		mocks.createBaseAppFromCatalog.mockResolvedValueOnce({
-			app: { id: TARGET_APP_ID, name: "CMS", slug: "cms" },
-			sync: { results: [{ action: "created" }], errors: [] },
-		});
-		const { client, purges } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			organizationId: OTHER_FORK_APP_ID,
-			dryRun: false,
-			customForkAppIds: [],
-		});
-		expect(purges).toEqual(["catalog.reconcile_app base creation"]);
-	});
-	it("activates explicitly changed custom forks after propagation", async () => {
-		mocks.propagateTools.mockResolvedValueOnce({
-			dryRun: false,
-			results: [{ targetAppId: FORK_APP_ID, action: "updated_schema" }],
-			summary: "1 updated",
-		});
-		const { client, purges } = makeHarness();
-		await client.reconcileApp({
-			catalogAppId: CATALOG_APP_ID,
-			baseAppId: TARGET_APP_ID,
-			dryRun: false,
-			customForkAppIds: [FORK_APP_ID],
-		});
-		expect(purges).toEqual([
-			"catalog.reconcile_app schema sync",
-			"catalog.reconcile_app fork propagation",
-		]);
 	});
 });

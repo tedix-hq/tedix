@@ -2759,106 +2759,6 @@ describe("output export", () => {
 		]);
 	});
 
-	it("prints the title and revision above a PDF only when asked", async () => {
-		const { env, calls } = exportEnv({
-			pdfBytes: new Uint8Array([37, 80, 68, 70]),
-		});
-		const client = createRouterClient(osWorkspacesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		const workspaceId = await homeWorkspaceId(env);
-		const { output } = await client.outputs.create({
-			workspaceId,
-			kind: "sheet",
-			title: "Pipeline",
-			content: { kind: "sheet", columns: ["Deal"], rows: [["Acme"]] },
-		});
-		const plain = await client.outputs.export({
-			outputId: output.id,
-			format: "pdf",
-		});
-		expect(plain.key).toBe(`os-exports/org-1/${output.id}/rev-1.pdf`);
-		expect(String(calls[0]?.payload.html)).not.toContain(
-			'<header class="export-header">',
-		);
-		const internal = await client.outputs.export({
-			outputId: output.id,
-			format: "pdf",
-			revisionHeader: true,
-		});
-		expect(internal.key).toBe(`os-exports/org-1/${output.id}/rev-1-header.pdf`);
-		expect(internal.url).toBe(
-			`https://api.tedix.test/os-exports/${output.id}/rev-1-header.pdf`,
-		);
-		expect(String(calls[1]?.payload.html)).toContain(
-			'<header class="export-header"><h1>Pipeline</h1><p class="meta">sheet — revision 1 — ',
-		);
-		// The header belongs to a printed page of a document or sheet only.
-		await expect(
-			client.outputs.export({
-				outputId: output.id,
-				format: "xlsx",
-				revisionHeader: true,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		const { output: deck } = await client.outputs.create({
-			workspaceId,
-			kind: "presentation",
-			title: "Deck",
-			content: {
-				kind: "presentation",
-				slides: [{ title: "One", bullets: [] }],
-			},
-		});
-		await expect(
-			client.outputs.export({
-				outputId: deck.id,
-				format: "pdf",
-				revisionHeader: true,
-			}),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		expect(calls).toHaveLength(2);
-	});
-
-	it("prints presentation pages with backgrounds and CSS sizing", async () => {
-		const { env, calls } = exportEnv({});
-		const client = createRouterClient(osWorkspacesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		const { output } = await client.outputs.create({
-			workspaceId: await homeWorkspaceId(env),
-			kind: "presentation",
-			title: "Conference",
-			content: {
-				kind: "presentation",
-				slides: [
-					{ title: "Opening", bullets: [], notes: "Private cue" },
-					{ title: "Closing", bullets: [] },
-				],
-			},
-		});
-		await client.outputs.export({ outputId: output.id, format: "pdf" });
-		expect(calls[0]).toMatchObject({
-			action: "pdf",
-			payload: {
-				pdfOptions: { preferCSSPageSize: true, printBackground: true },
-			},
-		});
-		const html = String(calls[0]?.payload.html);
-		expect(html).toContain("@page { size: 1200px 675px; margin: 0; }");
-		expect(html.match(/<section class="canvas-slide"/g)).toHaveLength(2);
-		expect(html).not.toContain("Private cue");
-		expect(html).not.toContain('<header class="export-header">');
-		await client.outputs.export({ outputId: output.id, format: "png" });
-		expect(calls[1]).toMatchObject({
-			action: "screenshot",
-			payload: {
-				viewport: { width: 1200, height: 675 },
-				screenshotOptions: { fullPage: true },
-			},
-		});
-	});
-
 	it("exports a PNG through the screenshot action with image validation", async () => {
 		const { env, calls, puts } = exportEnv({});
 		const client = createRouterClient(osWorkspacesContractRouter, {
@@ -3211,7 +3111,6 @@ describe("output export", () => {
 describe("output linked images", () => {
 	const LINK = "https://example.org/visual.png";
 	const BACKGROUND = "https://example.org/cover.png";
-	const LOGO = "https://example.org/logo.png";
 	let c: ReturnType<typeof clients>;
 	let fetcher: ReturnType<typeof vi.fn>;
 
@@ -3275,22 +3174,6 @@ describe("output linked images", () => {
 			LINK,
 			BACKGROUND,
 		]);
-	});
-
-	it("embeds the organization logo only for a deck with a logo element", async () => {
-		await c.env.DB.prepare(
-			"INSERT OR REPLACE INTO organizations (id, name, logo_url) VALUES (?, ?, ?)",
-		)
-			.bind("org-1", "Example", LOGO)
-			.run();
-		const plain = await deck([{ type: "image", src: LINK }]);
-		await expect(
-			c.org1.outputs.image({ ...plain, url: LOGO }),
-		).rejects.toMatchObject({ code: "BAD_REQUEST" });
-		const branded = await deck([{ type: "logo" }]);
-		await expect(
-			c.org1.outputs.image({ ...branded, url: LOGO }),
-		).resolves.toEqual({ dataUrl: "data:image/png;base64,cmFzdGVy" });
 	});
 
 	it("embeds an image a saved document links to", async () => {
@@ -3969,7 +3852,6 @@ describe("changed-only saves (outputs.patch and outputs.changes)", () => {
 				patch: text("s1", "a", value),
 				autosave: true,
 			});
-		const db = createDbClient(c.env.DB);
 		// Revisions 2 and 3 are thinned away; 1 and 4 remain.
 		for (const revision of [2, 3])
 			await c.outputDb

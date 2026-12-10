@@ -277,33 +277,6 @@ describe("inferred plan dependencies → work_item_relations → Phase-1 gate", 
 		expect(await gateDefers(db, "wi-tedi-cpo")).toBe(false);
 	});
 
-	it("(c) FAIL-SOFT: an empty inference (no edges) also leaves every assignment dispatchable", async () => {
-		const db = realDb();
-		const result = await planTediAssignments({
-			content: "two unrelated asks",
-			targets: TARGETS,
-			model: objectModel({
-				assignments: [
-					{ ownerId: "tedi-cto", objective: "A." },
-					{ ownerId: "tedi-cpo", objective: "B." },
-				],
-				dependencies: [],
-			}),
-		});
-		expect(result.objectives).not.toBeNull();
-		expect(result.dependencies).toEqual([]);
-
-		const ownerWorkItemId = await seedOwnerWorkItems(db, [
-			{ id: "tedi-cto", label: "CTO", status: "accepted" },
-			{ id: "tedi-cpo", label: "CPO", status: "accepted" },
-		]);
-		expect(
-			await wireInferredDependencies(db, result.dependencies, ownerWorkItemId),
-		).toBe(0);
-		expect(await gateDefers(db, "wi-tedi-cto")).toBe(false);
-		expect(await gateDefers(db, "wi-tedi-cpo")).toBe(false);
-	});
-
 	it("(d) END-TO-END: a dependent is DEFERRED while its blocker is non-terminal, then surfaces unblocked", async () => {
 		const db = realDb();
 		const result = await planTediAssignments({

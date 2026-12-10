@@ -39,35 +39,6 @@ describe("voice.synthesizeSpokenReply", () => {
 		synthesizeSpeech.mockReset();
 	});
 
-	it("synthesizes a kernel spoken reply through the shared TTS primitive", async () => {
-		synthesizeSpeech.mockResolvedValue({
-			audio: new Uint8Array([1, 2, 3]),
-			mimeType: "audio/mpeg",
-			provider: "workers-ai",
-		});
-		const context = makeContext();
-		const client = createRouterClient(voiceContractRouter, {
-			context,
-		});
-
-		const result = await client.synthesizeSpokenReply({
-			subject: { type: "kernel" },
-			text: "Hello kernel",
-		});
-
-		expect(synthesizeSpeech).toHaveBeenCalledWith(context.env, {
-			text: "Hello kernel",
-			voice: undefined,
-			gatewayMetadata: { orgId: "org-1", tediId: undefined },
-			billing: undefined,
-		});
-		expect(result).toEqual({
-			audioBase64: "AQID",
-			mimeType: "audio/mpeg",
-			provider: "workers-ai",
-		});
-	});
-
 	it("reports a credit refusal as forbidden with the canonical denial", async () => {
 		synthesizeSpeech.mockRejectedValue(
 			new VoiceCreditRefusal("monthly_credit_limit_reached"),

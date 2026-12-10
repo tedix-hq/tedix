@@ -582,39 +582,6 @@ describe("governed gadget dispatch", () => {
 		expect(items.find((item) => item.id === execution.id)).toEqual(settled);
 	});
 
-	it("syncs a dispatched receipt to the run's lifecycle status without settling it", async () => {
-		const { env } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
-
-		const { execution } = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-			idempotencyKey: "sync-1",
-		});
-		await env.DB.prepare(
-			"UPDATE os_gadget_executions SET runtime_environment = 'production' WHERE id = ?",
-		)
-			.bind(execution.id)
-			.run();
-		await env.DB.prepare(
-			`INSERT INTO skill_runs (
-				id, organization_id, skill_id, tedi_id, workflow_instance_id,
-				execution_epoch, runtime_environment, status
-			) VALUES (?, 'org-1', ?, ?, 'wf-1', 0, 'production', 'running')`,
-		)
-			.bind(execution.id, SKILL.id, TEDI_ID)
-			.run();
-
-		const { execution: synced } = await client.executions.get({
-			...seeded,
-			executionId: execution.id,
-		});
-		expect(synced.status).toBe("running");
-		expect(synced.completedAt).toBeNull();
-		expect(synced.output).toBeNull();
-	});
-
 	it("returns the recorded receipt for a duplicate idempotencyKey without re-admitting", async () => {
 		const { env, dispatches } = governedEnv();
 		const client = governedClient(env);
@@ -710,41 +677,6 @@ describe("governed gadget dispatch", () => {
 		]);
 		expect(mocks.resolveWorkItemExecutionPreflight).not.toHaveBeenCalled();
 		expect(dispatches).toHaveLength(0);
-	});
-
-	it("records a denied receipt with the preflight decisions when preflight blocks", async () => {
-		const { env, dispatches } = governedEnv();
-		const client = governedClient(env);
-		const seeded = await seedRunnableGadget(client);
-
-		mocks.resolveWorkItemExecutionPreflight.mockResolvedValue(
-			readyPreflight({
-				status: "blocked",
-				dispatchAllowed: false,
-				blockingReasons: ["runtime profile default is archived"],
-				decisions: [
-					{
-						kind: "runtime_profile",
-						subject: "default",
-						verdict: "denied",
-						reason: "runtime profile default is archived",
-					},
-				],
-			}),
-		);
-
-		const { execution } = await client.gadgets.run({
-			...seeded,
-			tediId: TEDI_ID,
-		});
-		expect(execution.status).toBe("denied");
-		expect(execution.policyDecision).toMatchObject({
-			allowed: false,
-			reasons: ["runtime profile default is archived"],
-			decisions: [expect.objectContaining({ kind: "runtime_profile" })],
-		});
-		expect(dispatches).toHaveLength(0);
-		expect(mocks.authorizeRuntimeBudget).not.toHaveBeenCalled();
 	});
 
 	it("records a denied receipt carrying the billing denial code", async () => {

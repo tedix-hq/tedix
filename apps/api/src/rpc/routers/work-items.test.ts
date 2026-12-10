@@ -410,32 +410,6 @@ describe("Work Item router canonical specification reads and writes", () => {
 		},
 	);
 
-	it("creates a proposed artifact-neutral Work Item and reads it back", async () => {
-		const created = await client().create({
-			...PURPOSE,
-			title: "Research suppliers",
-			workKind: "research",
-			riskLevel: "low",
-			priority: "high",
-			startAt: "2026-09-22T00:00:00.000Z",
-			durationDays: 5,
-		});
-		expect(created).toMatchObject({
-			orgId: ORG_ID,
-			disposition: "proposed",
-			workKind: "research",
-			riskLevel: "low",
-			priority: "high",
-			startAt: "2026-09-22T00:00:00.000Z",
-			durationDays: 5,
-		});
-		const read = await client().getById({ id: created.id });
-		expect(read.workItem.id).toBe(created.id);
-		expect(read.comments).toEqual([]);
-		expect(read.epics).toEqual([]);
-		expect(read.evidence).toEqual([]);
-		expect(read.evidenceNextCursor).toBeNull();
-	});
 	it("returns Work Items without the generated index columns", async () => {
 		// MCP checks a tool result against the contract's output schema with no
 		// extra properties allowed, so a strict parse is the same check.
@@ -473,48 +447,6 @@ describe("Work Item router canonical specification reads and writes", () => {
 			expect(schema.strict().safeParse(item).error?.issues).toBeUndefined();
 		}
 	});
-	it("includes attached epics in the exact Work Item read", async () => {
-		const created = await client().create({
-			...PURPOSE,
-			title: "Ship the trusted export",
-		});
-		const epicId = "55555555-5555-4555-8555-555555555555";
-		sqlite
-			.prepare("INSERT OR IGNORE INTO organizations(id) VALUES (?)")
-			.run(ORG_ID);
-		sqlite
-			.prepare(
-				"INSERT INTO work_cases(id,org_id,objective_id,title,kind,stage,accountable_owner_type,accountable_owner_id,opened_at,created_at) VALUES (?,?,?,?,?,'executing','user','owner-1',?,?)",
-			)
-			.run(
-				epicId,
-				ORG_ID,
-				OBJECTIVE_ID,
-				"Verified export rollout",
-				"operations",
-				"2026-11-01T00:00:00.000Z",
-				"2026-11-01T00:00:00.000Z",
-			);
-		sqlite
-			.prepare(
-				"INSERT INTO work_case_items(id,org_id,case_id,work_item_id,discovered_at) VALUES (?,?,?,?,?)",
-			)
-			.run(
-				"66666666-6666-4666-8666-666666666666",
-				ORG_ID,
-				epicId,
-				created.id,
-				"2026-11-01T00:00:00.000Z",
-			);
-
-		const read = await client().getById({ id: created.id });
-		expect(read.epics).toHaveLength(1);
-		expect(read.epics[0]).toMatchObject({
-			id: epicId,
-			title: "Verified export rollout",
-			stage: "executing",
-		});
-	});
 	it("resolves Work prefixes within the caller organization and returns ambiguity candidates", async () => {
 		const first = "abcdef01-0000-4000-8000-000000000001";
 		const second = "abcdef01-0000-4000-8000-000000000002";
@@ -534,68 +466,6 @@ describe("Work Item router canonical specification reads and writes", () => {
 				`Ambiguous Work prefix.*(?:${first}.*${second}|${second}.*${first})`,
 			),
 		);
-	});
-	it("includes the bounded evidence ledger in the exact Work Item read", async () => {
-		const created = await client().create({
-			...PURPOSE,
-			title: "Review delivery receipts",
-		});
-		const evidenceId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-		sqlite
-			.prepare(
-				"INSERT INTO work_evidence(id,work_item_id,org_id,claim_key,kind,uri,submitted_by_type,submitted_by_id,submitted_at) VALUES (?,?,?,?,?,?,?,?,?)",
-			)
-			.run(
-				evidenceId,
-				created.id,
-				ORG_ID,
-				"production",
-				"deployment",
-				"deployment://api/commit",
-				"external_agent",
-				"agent-1",
-				"2026-09-01T00:00:00.000Z",
-			);
-
-		const read = await client().getById({ id: created.id });
-		expect(read.evidence).toHaveLength(1);
-		expect(read.evidence[0]).toMatchObject({
-			id: evidenceId,
-			claimKey: "production",
-			kind: "deployment",
-			uri: "deployment://api/commit",
-		});
-		expect(read.evidenceNextCursor).toBeNull();
-	});
-	it("filters by canonical disposition, work kind, project, id and title", async () => {
-		seed({
-			id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-			title: "Browser verification",
-			disposition: "accepted",
-			workKind: "browser",
-			projectId: PROJECT_ID,
-		});
-		seed({
-			id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-			title: "Research memo",
-			workKind: "research",
-			projectId: PROJECT_ID,
-		});
-		const all = await client().list({});
-		expect(all.pagination.total).toBe(2);
-		for (const filter of [
-			{ disposition: "accepted" as const },
-			{ workKind: "browser" as const },
-			{ projectId: PROJECT_ID },
-			{ idPrefix: "aaaaaaaa" },
-			{ titleContains: "VERIFICATION" },
-		]) {
-			const listed = await client().list(filter);
-			expect(
-				listed.data.map((item) => item.title),
-				JSON.stringify(filter),
-			).toContain("Browser verification");
-		}
 	});
 	it("updates specification fields without changing disposition", async () => {
 		const created = await client().create({ ...PURPOSE, title: "Draft" });

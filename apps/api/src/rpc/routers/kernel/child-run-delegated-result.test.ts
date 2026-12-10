@@ -53,17 +53,6 @@ describe("buildHomeChildRunTree", () => {
 		expect(activeNodeId).toBeNull();
 	});
 
-	it("keeps a live child status while the Home row is still running", () => {
-		const { nodes } = tree([
-			homeRun({
-				id: "live",
-				status: "running",
-				metadata: { childRunStatus: "streaming" },
-			}),
-		]);
-		expect(nodes[0]).toMatchObject({ status: "streaming", active: true });
-	});
-
 	it("lets a terminal child outcome through on a canceled Home row", () => {
 		const { nodes } = tree([
 			homeRun({

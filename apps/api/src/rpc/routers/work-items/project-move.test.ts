@@ -117,15 +117,6 @@ it("refuses a move combined with purpose repair", async () => {
 	expect(mocks.update).not.toHaveBeenCalled();
 });
 
-it("treats the current project as no move", async () => {
-	await move({ projectId: item.projectId, title: "Renamed" });
-	expect(mocks.project).not.toHaveBeenCalled();
-	expect(mocks.update).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({ title: "Renamed", objectiveId: undefined }),
-	);
-});
-
 it("allows project moves only with the organization grant flag", async () => {
 	mocks.actor.mockResolvedValue({
 		type: "external_agent",

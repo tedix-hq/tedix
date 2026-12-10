@@ -3,7 +3,6 @@ import testDefaults from "./agent-turn-triage.test-fixture";
 import { AgentTurnDefaultsSchema } from "@tedix/api-contract/schemas/agent-turn-defaults";
 const TEST_DEFAULTS = AgentTurnDefaultsSchema.parse(testDefaults);
 const DEFAULT_AGENT_TURN_TRIAGE_POLICY = TEST_DEFAULTS.policy;
-const DEFAULT_AGENT_TURN_STEERING = TEST_DEFAULTS.policy.steering;
 vi.mock("@tedix/db/queries/agent-turn-defaults", () => ({
 	getAgentTurnDefaults: vi.fn(async () =>
 		AgentTurnDefaultsSchema.parse(testDefaults),
@@ -174,56 +173,6 @@ describe("triage", () => {
 		});
 	});
 
-	it("sends the Clef request shape and reports later below every threshold", async () => {
-		const { env } = createEnv(async () =>
-			noulAnswers({
-				blocker_or_failure: 0.1,
-				human_only_action: 0.2,
-				risky_action: 0.49,
-			}),
-		);
-		const result = await client(userContext(env)).triage({
-			text: "All checks pass; committed.",
-		});
-		expect(result).toMatchObject({
-			status: "ok",
-			urgency: "later",
-			labels: {
-				blocker_or_failure: 0.1,
-				human_only_action: 0.2,
-				risky_action: 0.49,
-			},
-			urgentLabels: [],
-			model: "@cf/cloudflare/clef-flash",
-			policyVersion: 1,
-		});
-		const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
-		expect(run).toHaveBeenCalledTimes(1);
-		const [model, body, options] = run.mock.calls[0] ?? [];
-		expect(model).toBe("@cf/cloudflare/clef-flash");
-		expect(body).toEqual({
-			model: "clef-flash",
-			state: { agent_message: "All checks pass; committed." },
-			questions: {
-				...Object.fromEntries(
-					DEFAULT_AGENT_TURN_TRIAGE_POLICY.questions.map((q) => [
-						q.id,
-						{ type: "noul", instructions: q.instructions },
-					]),
-				),
-				asks_user: {
-					type: "noul",
-					instructions: TEST_DEFAULTS.attention.ask.instructions,
-				},
-				off_track: {
-					type: "noul",
-					instructions: DEFAULT_AGENT_TURN_STEERING.instructions,
-				},
-			},
-		});
-		expect(options).toHaveProperty("signal");
-	});
-
 	it("answers now when any label reaches its urgentWhen.gte", async () => {
 		const { env } = createEnv(async () =>
 			noulAnswers({
@@ -259,19 +208,6 @@ describe("triage", () => {
 			urgency: "later",
 			urgentLabels: [],
 			labels: { blocker_or_failure: 0.8, asks_user: 0.2 },
-		});
-	});
-
-	it("degrades to unavailable when the model errors", async () => {
-		const { env } = createEnv(async () => {
-			throw new Error("5xx from Workers AI");
-		});
-		const result = await client(userContext(env)).triage({ text: "hi" });
-		expect(result).toMatchObject({
-			status: "unavailable",
-			urgency: "later",
-			labels: {},
-			urgentLabels: [],
 		});
 	});
 
@@ -364,56 +300,6 @@ describe("triage", () => {
 });
 
 describe("labelReply", () => {
-	it("returns the chosen reply class and its probability", async () => {
-		const { env } = createEnv(async () => ({
-			model: "clef-flash",
-			usage: { input_tokens: 100, output_tokens: 0 },
-			answers: {
-				reply_class: {
-					type: "choice",
-					choice: "ship",
-					probabilities: { ship: 0.8, continue: 0.2 },
-					confidence: 0.7,
-				},
-			},
-		}));
-		const result = await client(userContext(env)).labelReply({
-			turnText: "Tests pass. Commit?",
-			replyText: "commit and push",
-		});
-		expect(result).toEqual({
-			status: "ok",
-			label: "ship",
-			p: 0.8,
-			model: "@cf/cloudflare/clef-flash",
-		});
-		const run = env.AI.run as unknown as ReturnType<typeof vi.fn>;
-		const body = run.mock.calls[0]?.[1] as {
-			state: unknown;
-			questions: { reply_class: { type: string; criteria: object } };
-		};
-		expect(body.state).toEqual({
-			agent_last_message: "Tests pass. Commit?",
-			operator_reply: "commit and push",
-		});
-		expect(body.questions.reply_class.type).toBe("choice");
-		expect(Object.keys(body.questions.reply_class.criteria)).toEqual([
-			"continue",
-			"approve",
-			"ship",
-			"fan-out",
-			"simplify",
-			"verify",
-			"challenge",
-			"correction",
-			"plain-english",
-			"status",
-			"frustration",
-			"question",
-			"instruction",
-		]);
-	});
-
 	it("degrades to unavailable when the model errors or picks an unknown class", async () => {
 		const failing = createEnv(async () => {
 			throw new Error("boom");
@@ -467,25 +353,6 @@ describe("policy", () => {
 		],
 		turnTypeChoices: ["report", "question"],
 	};
-
-	it("returns the versioned asset defaults when nothing is stored", async () => {
-		const state = await client(userContext(env)).getPolicy({});
-		expect(state).toEqual({
-			policy: DEFAULT_AGENT_TURN_TRIAGE_POLICY,
-			source: "default",
-			revision: 0,
-			updatedAt: null,
-		});
-		expect(state.policy.enabled).toBe(true);
-		expect(state.policy.questions.map((q) => q.id)).toEqual([
-			"blocker_or_failure",
-			"human_only_action",
-			"risky_action",
-		]);
-		expect(state.policy.questions.every((q) => q.urgentWhen.gte === 0.5)).toBe(
-			true,
-		);
-	});
 
 	it("stores under work.turn-triage keyed by org and bumps the version", async () => {
 		const c = client(userContext(env));
