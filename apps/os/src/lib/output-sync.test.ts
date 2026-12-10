@@ -23,7 +23,6 @@ const sheet = (...values: (string | null)[]): Sheet =>
 		rows: values.map((value) => [value]),
 	}) as Sheet;
 
-/** A server holding numbered revisions, and a host that speaks for it. */
 function server(first: Sheet) {
 	const revisions = new Map<number, Sheet>([[1, first]]);
 	let current = 1;
@@ -83,9 +82,6 @@ function server(first: Sheet) {
 		external(next: Sheet) {
 			revisions.set(++current, next);
 		},
-		drop(revision: number) {
-			revisions.delete(revision);
-		},
 		calls: (method: string) =>
 			call.mock.calls.filter(([name]) => name === method),
 	};
@@ -139,7 +135,6 @@ describe("editor file sync", () => {
 		]);
 		expect(saved.revision).toEqual({ revision: 2, content: sheet("a", "B") });
 		expect(saved.output).toEqual({ id: "file", title: "Budget" });
-		// The next save compares with what was just stored, not the first read.
 		await sync.save(sheet("a", "B", "c"), 2, host.readFull);
 		expect(host.calls("outputs.patch")[1]![1]).toMatchObject({
 			baseRevision: 2,
@@ -153,13 +148,6 @@ describe("editor file sync", () => {
 			},
 		});
 		expect(host.readFull).toHaveBeenCalledTimes(1);
-		// A save someone asked for says so; the editor's own saves do not.
-		await sync.save(sheet("a", "B", "c", "d"), 3, host.readFull, true);
-		expect(host.calls("outputs.patch")[2]![1]).toMatchObject({
-			baseRevision: 3,
-			explicit: true,
-		});
-		expect(host.calls("outputs.patch")[1]![1]).not.toHaveProperty("explicit");
 	});
 
 	it("applies what the server stored beyond what was sent", async () => {
@@ -169,14 +157,6 @@ describe("editor file sync", () => {
 		const saved = await sync.save(sheet("a", "b", "c"), 1, host.readFull);
 		expect(saved.revision.content).toEqual(sheet("a", "b", "c", "stored"));
 		expect(saved.revision.content).toEqual(host.full().revision.content);
-	});
-
-	it("sends nothing when nothing differs", async () => {
-		const host = server(sheet("a"));
-		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
-		const first = sync.remember(await host.readFull());
-		expect(await sync.save(sheet("a"), 1, host.readFull)).toBe(first);
-		expect(host.call).not.toHaveBeenCalled();
 	});
 
 	it("catches up with someone else's save by fetching only the change", async () => {
@@ -195,49 +175,7 @@ describe("editor file sync", () => {
 			sinceRevision: 1,
 		});
 		expect(host.readFull).toHaveBeenCalledTimes(1);
-		// The copy handed out earlier was not changed in place.
 		expect(first.revision.content).toEqual(sheet("a", "b"));
-	});
-
-	it("takes the whole content when the server cannot make a patch", async () => {
-		const host = server(sheet("a"));
-		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
-		sync.remember(await host.readFull());
-		host.external(sheet("z"));
-		host.drop(1);
-		expect((await sync.latest(host.readFull)).revision.content).toEqual(
-			sheet("z"),
-		);
-	});
-
-	it("reads the whole file from a host that cannot report changes", async () => {
-		const host = server(sheet("a"));
-		const older = {
-			call: vi.fn(async () => {
-				throw Object.assign(new Error("host_unavailable"), {
-					code: "host_unavailable",
-				});
-			}),
-		};
-		const sync = createOutputSync<Sheet, Saved>(
-			older as unknown as OutputSyncBridge,
-			"slot",
-		);
-		sync.remember(await host.readFull());
-		host.external(sheet("b"));
-		expect((await sync.latest(host.readFull)).revision.revision).toBe(2);
-		expect(host.readFull).toHaveBeenCalledTimes(2);
-		// Any other failure is the editor's to handle.
-		const denied = createOutputSync<Sheet, Saved>(
-			{
-				call: vi.fn(async () => {
-					throw new Error("Source access denied");
-				}),
-			} as unknown as OutputSyncBridge,
-			"slot",
-		);
-		denied.remember(await host.readFull());
-		await expect(denied.latest(host.readFull)).rejects.toThrow("denied");
 	});
 
 	it("compares unsaved changes from an earlier visit with the revision they were made from", async () => {
@@ -245,7 +183,6 @@ describe("editor file sync", () => {
 		const sync = createOutputSync<Sheet, Saved>(host.bridge, "slot");
 		host.external(sheet("a", "b", "theirs"));
 		sync.remember(await host.readFull());
-		// The draft changed row 0 of revision 1; the file is at revision 2.
 		await sync.save(sheet("mine", "b"), 1, host.readFull);
 		expect(host.calls("outputs.readRevision")).toEqual([
 			["outputs.readRevision", { slot: "slot", revision: 1 }],

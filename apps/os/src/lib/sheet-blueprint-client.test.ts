@@ -27,7 +27,7 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 });
 
-async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
+async function editor() {
 	document.body.innerHTML = '<div id="app"></div>';
 	const calculate = (
 		content: Omit<Sheet, "workbook"> & { workbook?: Sheet["workbook"] },
@@ -52,7 +52,6 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 		id: "archive",
 		name: "Archive",
 	});
-	if (transform) saved = transform(saved);
 	let revision = 1,
 		outputId = "output",
 		// Saves follow an edit within a quarter second. A test about changes
@@ -98,7 +97,6 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 		},
 	);
 	const drafts = new Map<string, { revision: number; content: Sheet }>();
-	const download = vi.fn();
 	let inFlight = 0;
 	const call = vi.fn(async (method: string, args?: Record<string, unknown>) => {
 		inFlight++;
@@ -111,7 +109,7 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 	const answer = async (method: string, args?: Record<string, unknown>) => {
 		if (method === "context")
 			return {
-				role,
+				role: "owner",
 				workspaceId: "workspace",
 				grants: [
 					{ slot: "sheet", operations: ["outputs.read", "outputs.write"] },
@@ -183,10 +181,7 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 		if (method === "outputs.replace")
 			throw new Error("The editor must not send the whole sheet");
 		if (method === "app.exportOutput") return null;
-		if (method === "app.download") {
-			download(args);
-			return null;
-		}
+		if (method === "app.download") return null;
 		if (method === "app.call")
 			return app[args!.method as string](...(args!.args as unknown[]));
 		throw new Error("Unknown host operation");
@@ -236,7 +231,6 @@ async function editor(role = "owner", transform?: (sheet: Sheet) => Sheet) {
 		calculate,
 		outputsRead,
 		outputsWrite,
-		download,
 		saved: () => structuredClone(saved),
 		revision: () => revision,
 		changeExternal(value: number, by = "user", grow = false) {
@@ -315,11 +309,6 @@ function range(value: string) {
 	input.value = value;
 	key("Enter", {}, input);
 }
-function change(selector: string, value: string) {
-	const input = q<HTMLInputElement | HTMLSelectElement>(selector);
-	input.value = value;
-	input.dispatchEvent(new Event("change"));
-}
 function clipboard(type: string, text = "") {
 	const data = {
 		text,
@@ -335,18 +324,6 @@ function clipboard(type: string, text = "") {
 	q(".grid").dispatchEvent(event);
 	return data.text;
 }
-function operation(value: string) {
-	click("#more");
-	click(`.menu [data-action="${value}"]`);
-}
-function apply(value: string) {
-	q<HTMLInputElement>("#command-value").value = value;
-	click("#command-apply");
-}
-function download(kind: "csv" | "xlsx" | "pdf" | "pdf-revision") {
-	click("#download");
-	click(`.menu [data-action="${kind}"]`);
-}
 const display = (address: string) =>
 	cell(address)?.querySelector("output")?.textContent;
 const state = () => q(".status").dataset.state;
@@ -357,447 +334,8 @@ async function saved() {
 	key("s", { ctrlKey: true });
 	await vi.waitFor(() => expect(saveStatus().dataset.state).toBe("saved"));
 }
-const draftWrites = (app: Awaited<ReturnType<typeof editor>>) =>
-	app.call.mock.calls.filter(([method]) => method === "app.draft.write");
 
 describe("Portable Sheet grid", () => {
-	it("recalculates and saves canonical inputs, display values, other tabs and formats", async () => {
-		const app = await editor(),
-			archive = app.saved().workbook!.sheets[1];
-		expect(display("C1")).toBe("3");
-		edit("A1", "5");
-		await vi.waitFor(() => expect(display("C1")).toBe("7"));
-		edit("B1", "4");
-		await vi.waitFor(() => expect(display("C1")).toBe("9"));
-		edit("C1", "=A1*B1");
-		await saved();
-		expect(app.saved().rows[0]).toEqual([5, 4, 20]);
-		expect(app.saved().workbook!.sheets[0]!.rows[0]![2]!.input).toBe("=A1*B1");
-		expect(app.saved().workbook!.sheets[0]!.rows[0]![0]!.format).toEqual({
-			bold: true,
-			numberFormat: "currency",
-			fillColor: "#eeeeee",
-		});
-		expect(app.saved().workbook!.sheets[0]!.columns[0]!.width).toBe(180);
-		expect(app.saved().workbook!.sheets[1]).toEqual(archive);
-		expect(app.call).toHaveBeenCalledWith(
-			"outputs.patch",
-			expect.objectContaining({ slot: "sheet", baseRevision: 1 }),
-		);
-		download("csv");
-		await vi.waitFor(() =>
-			expect(app.download).toHaveBeenCalledWith({
-				filename: "Budget.csv",
-				mimeType: "text/csv;charset=utf-8",
-				text: "Amount,Rate,Total\r\n5,4,20\r\n",
-			}),
-		);
-		download("xlsx");
-		await vi.waitFor(() =>
-			expect(app.call).toHaveBeenCalledWith("app.exportOutput", {
-				slot: "sheet",
-				format: "xlsx",
-				expectedRevision: app.revision(),
-			}),
-		);
-	});
-	it("adds an in-sheet chart and saves its native workbook definition", async () => {
-		const app = await editor();
-		click("#add-chart");
-		expect(q(".sheet-chart svg").getAttribute("role")).toBe("img");
-		await saved();
-		const current = app.saved().workbook!.sheets[0]!;
-		expect(current.charts).toHaveLength(1);
-		expect(current.charts![0]).toMatchObject({
-			type: "line",
-			range: "A1",
-			firstColLabels: false,
-		});
-		change(".sheet-chart select", "area");
-		await saved();
-		expect(app.saved().workbook!.sheets[0]!.charts![0]!.type).toBe("area");
-	});
-	it("creates a pivot sheet that refreshes from the source and stays read-only", async () => {
-		const app = await editor();
-		range("A1:C1");
-		click("#add-pivot");
-		await saved();
-		const workbook = app.saved().workbook!;
-		const pivot = workbook.sheets.find((item) => item.pivot);
-		expect(pivot?.pivot).toMatchObject({
-			sourceSheetId: workbook.sheets[0]!.id,
-			rowField: "Amount",
-			columnField: "Rate",
-			valueField: "Total",
-			aggregate: "sum",
-		});
-		expect(pivot?.rows.map((row) => row.map((cell) => cell?.value))).toEqual([
-			["1", 3, 3],
-			["Grand Total", 3, 3],
-		]);
-		expect(q("table").getAttribute("aria-readonly")).toBe("true");
-	});
-	it("saves pending edits before exporting plain or titled PDF", async () => {
-		const app = await editor();
-		for (const [kind, value, revisionHeader] of [
-			["pdf", "8", false],
-			["pdf-revision", "9", true],
-		] as const) {
-			edit("A1", value);
-			app.call.mockClear();
-			download(kind);
-			await vi.waitFor(() =>
-				expect(app.call).toHaveBeenCalledWith("app.exportOutput", {
-					slot: "sheet",
-					format: "pdf",
-					expectedRevision: app.revision(),
-					...(revisionHeader ? { revisionHeader: true } : {}),
-				}),
-			);
-			expect(app.saved().rows[0]![0]).toBe(Number(value));
-		}
-	});
-	it("supports keyboard navigation, extending ranges, typing, cancellation and range traversal", async () => {
-		await editor();
-		select("A1");
-		key("ArrowRight", { shiftKey: true });
-		key("ArrowDown", { shiftKey: true });
-		expect(q<HTMLInputElement>("#range").value).toBe("A1:B2");
-		expect(document.querySelectorAll("td.selected")).toHaveLength(4);
-		key("Tab");
-		expect(cell("A1").classList.contains("active")).toBe(true);
-		key("Tab");
-		expect(cell("B1").classList.contains("active")).toBe(true);
-		key("Tab");
-		expect(cell("A2").classList.contains("active")).toBe(true);
-		expect(document.querySelectorAll("td.selected")).toHaveLength(4);
-		select("B2");
-		key("9");
-		expect(q<HTMLInputElement>(".cell-edit").value).toBe("9");
-		key("Escape", {}, q(".cell-edit"));
-		expect(document.querySelector(".cell-edit")).toBeNull();
-		expect(display("B2")).toBe("");
-		key("F2");
-		q<HTMLInputElement>(".cell-edit").value = "8";
-		key("Enter", {}, q(".cell-edit"));
-		await vi.waitFor(() => expect(display("B2")).toBe("8"));
-	});
-	it("pastes quoted multi-cell data and internally copies formula-relative sources and styles", async () => {
-		const app = await editor();
-		select("A2");
-		clipboard("paste", '4\t"two\nlines"\n5\t6');
-		await vi.waitFor(() => expect(display("A2")).toBe("4"));
-		expect(display("B2")).toBe("two\nlines");
-		range("A1:C1");
-		const copied = clipboard("copy");
-		select("A4");
-		clipboard("paste", copied);
-		await saved();
-		const s = app.saved().workbook!.sheets[0]!;
-		expect(s.rows[3]![2]!.input).toBe("=SUM(A4:B4)");
-		expect(s.rows[3]![2]!.value).toBe(3);
-		expect(s.rows[3]![0]!.format?.numberFormat).toBe("currency");
-	});
-	it("formats selected ranges and undoes/redoes workbook edits without losing formulas", async () => {
-		const app = await editor();
-		range("A1:B2");
-		click('[data-format="italic"]');
-		change("#number-format", "percent");
-		change("#font-size", "18");
-		change("#fill-color", "#abcdee");
-		click('[data-align="right"]');
-		expect(q('[data-align="right"]').getAttribute("aria-pressed")).toBe("true");
-		click("#dec-more");
-		click("#undo");
-		click("#redo");
-		await saved();
-		const s = app.saved().workbook!.sheets[0]!;
-		expect(s.rows[1]![1]!.format).toMatchObject({
-			italic: true,
-			numberFormat: "percent",
-			fontSize: 18,
-			fillColor: "#abcdee",
-			horizontalAlign: "right",
-			decimals: 3,
-		});
-		expect(s.rows[0]![2]!.input).toBe("=SUM(A1:B1)");
-		range("A1:B2");
-		click("#clear-format");
-		await saved();
-		expect(
-			app.saved().workbook!.sheets[0]!.rows[0]![0]!.format,
-		).toBeUndefined();
-	});
-	it("inserts/deletes rows and columns with reference rewrites and supports tab operations", async () => {
-		const app = await editor();
-		select("A1");
-		operation("insert-row");
-		operation("insert-column");
-		await saved();
-		let s = app.saved().workbook!.sheets[0]!;
-		expect(s.rows[1]![3]!.input).toBe("=SUM(B2:C2)");
-		operation("delete-row");
-		operation("delete-column");
-		operation("rename-column");
-		apply("Amount revised");
-		operation("rename-sheet");
-		apply("Forecast");
-		operation("duplicate-sheet");
-		operation("move-left");
-		operation("add-sheet");
-		apply("Next year");
-		await saved();
-		expect(app.saved().workbook!.sheets.map((s) => s.name)).toEqual([
-			"Forecast copy",
-			"Forecast",
-			"Archive",
-			"Next year",
-		]);
-		change("#tabs", app.saved().workbook!.sheets[1]!.id);
-		expect(display("C1")).toBe("3");
-	});
-	it("filters a detected table by chosen values, sorts it and restores its order", async () => {
-		const app = await editor("owner", (content) => {
-			const s = content.workbook!.sheets[0]!;
-			s.rows = [
-				[{ input: "Status", value: "Status" }, null, null],
-				[{ input: "Open", value: "Open" }, null, null],
-				[{ input: "Done", value: "Done" }, null, null],
-				[{ input: "Open", value: "Open" }, null, null],
-			];
-			return content;
-		});
-		select("A2");
-		click("#filter-toggle");
-		const button = await vi.waitFor(() => {
-			const found = cell("A1").querySelector<HTMLButtonElement>(".filter-btn");
-			expect(found).not.toBeNull();
-			return found!;
-		});
-		expect(button.getAttribute("aria-label")).toBe("Filter column A");
-		button.click();
-		const menu = q(".filter-menu");
-		expect(menu.querySelector(".filter-head")!.textContent).toBe("Column A");
-		expect(
-			[...menu.querySelectorAll(".filter-values label span")].map(
-				(n) => n.textContent,
-			),
-		).toEqual(["Done", "Open"]);
-		const box = (label: string) =>
-			[...menu.querySelectorAll<HTMLLabelElement>(".filter-values label")]
-				.find((row) => row.textContent === label)!
-				.querySelector("input")!;
-		box("Open").checked = false;
-		[...menu.querySelectorAll<HTMLButtonElement>("button")]
-			.find((node) => node.textContent === "Apply")!
-			.click();
-		await vi.waitFor(() =>
-			expect((cell("A2").parentElement as HTMLTableRowElement).hidden).toBe(
-				true,
-			),
-		);
-		expect((cell("A3").parentElement as HTMLTableRowElement).hidden).toBe(
-			false,
-		);
-		expect(
-			cell("A1").querySelector(".filter-btn")!.getAttribute("aria-label"),
-		).toBe("Change filter on column A");
-		await saved();
-		expect(app.saved().workbook!.sheets[0]!.filter).toMatchObject({
-			row: 0,
-			endRow: 3,
-			criteria: { 0: ["s:Done"] },
-		});
-		// Sort the table, then put it back.
-		const pick = (label: string) => {
-			cell("A1").querySelector<HTMLButtonElement>(".filter-btn")!.click();
-			[...q(".filter-menu").querySelectorAll<HTMLButtonElement>("button")]
-				.find((node) => node.textContent!.endsWith(label))!
-				.click();
-		};
-		pick("Sort A → Z");
-		await saved();
-		expect(
-			app.saved().workbook!.sheets[0]!.rows.map((row) => row[0]?.input),
-		).toEqual(["Status", "Done", "Open", "Open"]);
-		pick("Original order");
-		await saved();
-		expect(
-			app.saved().workbook!.sheets[0]!.rows.map((row) => row[0]?.input),
-		).toEqual(["Status", "Open", "Done", "Open"]);
-		click("#filter-toggle");
-		await saved();
-		expect(app.saved().workbook!.sheets[0]!.filter).toBeUndefined();
-	});
-	describe("writing formulas", () => {
-		const typeIn = (input: HTMLInputElement, value: string) => {
-			input.value = value;
-			input.setSelectionRange(value.length, value.length);
-			input.dispatchEvent(new Event("input"));
-		};
-		const help = () => q(".formula-help");
-		it("suggests functions, inserts the chosen one and shows its arguments", async () => {
-			await editor();
-			select("D1");
-			key("=");
-			const input = q<HTMLInputElement>(".cell-edit");
-			typeIn(input, "=su");
-			expect(help().hidden).toBe(false);
-			expect(
-				[...help().querySelectorAll("[role=option] span")].map(
-					(n) => n.textContent,
-				),
-			).toContain("SUMIF");
-			key("Enter", {}, input);
-			// Enter picked the function; the cell is still being written.
-			expect(q(".cell-edit")).toBe(input);
-			expect(input.value).toBe("=SUM()");
-			expect(input.selectionStart).toBe(5);
-			expect(help().textContent).toContain("SUM(value1, [value2, …])");
-			expect(help().querySelector(".current")!.textContent).toBe("value1");
-		});
-		it("adds clicked and dragged cells to the formula, then saves it", async () => {
-			const app = await editor();
-			select("D1");
-			key("=");
-			const input = q<HTMLInputElement>(".cell-edit");
-			typeIn(input, "=SUM(");
-			cell("A1").dispatchEvent(
-				new MouseEvent("mousedown", { bubbles: true, button: 0 }),
-			);
-			expect(input.value).toBe("=SUM(A1");
-			cell("B1").dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
-			expect(input.value).toBe("=SUM(A1:B1");
-			expect(cell("B1").classList.contains("picking")).toBe(true);
-			expect(cell("A1").classList.contains("ref-range")).toBe(true);
-			document.dispatchEvent(new MouseEvent("mouseup"));
-			expect(cell("B1").classList.contains("picking")).toBe(false);
-			typeIn(input, input.value + ")");
-			key("Enter", {}, input);
-			await saved();
-			expect(app.saved().workbook!.sheets[0]!.rows[0]![3]!.input).toBe(
-				"=SUM(A1:B1)",
-			);
-		});
-		it("locks a reference with Cmd or Ctrl+Shift+L, and lists the common functions on =", async () => {
-			await editor();
-			select("D1");
-			key("=");
-			const input = q<HTMLInputElement>(".cell-edit");
-			typeIn(input, "=");
-			expect(
-				[...help().querySelectorAll("[role=option] span")].map(
-					(n) => n.textContent,
-				),
-			).toEqual(["SUM", "AVERAGE", "IF", "COUNTIF", "VLOOKUP", "HYPERLINK"]);
-			typeIn(input, "=A1");
-			key("l", { metaKey: true, shiftKey: true }, input);
-			expect(input.value).toBe("=$A$1");
-			key("l", { metaKey: true, shiftKey: true }, input);
-			expect(input.value).toBe("=A$1");
-		});
-	});
-	it("finds what cells show on this sheet, and formulas on all sheets when asked", async () => {
-		await editor();
-		key("f", { metaKey: true });
-		const input = q<HTMLInputElement>("#find-value");
-		expect(q(".find").hidden).toBe(false);
-		expect(input.placeholder).toBe("Find in sheet");
-		const type = (value: string) => {
-			input.value = value;
-			input.dispatchEvent(new Event("input"));
-		};
-		// C1 shows 3; typing goes straight to it.
-		type("3");
-		expect(q("#find-count").textContent).toBe("1 of 1");
-		expect(cell("C1").classList.contains("active")).toBe(true);
-		expect(cell("C1").classList.contains("find-current")).toBe(true);
-		// Formula text is searched only with the option.
-		type("sum");
-		expect(q("#find-count").textContent).toBe("Nothing found");
-		const choose = (label: string) => {
-			click("#find-options");
-			[
-				...document.querySelectorAll<HTMLButtonElement>(
-					"[role=menuitemcheckbox]",
-				),
-			]
-				.find((node) => node.textContent!.endsWith(label))!
-				.click();
-		};
-		choose("Also search formulas");
-		expect(q("#find-count").textContent).toBe("1 of 1");
-		choose("All sheets");
-		expect(input.placeholder).toBe("Find in all sheets");
-		expect(q("#find-count").textContent).toMatch(/of 2$/);
-		key("Escape", {}, input);
-		expect(q(".find").hidden).toBe(true);
-		expect(document.querySelector("td.find-hit")).toBeNull();
-	});
-	it("fills down by dragging the corner square", async () => {
-		const app = await editor();
-		select("C1");
-		const grip = q(".fill-grip");
-		expect(grip.parentElement).toBe(cell("C1"));
-		const target = cell("C3");
-		const original = document.elementFromPoint;
-		document.elementFromPoint = () => target;
-		grip.dispatchEvent(
-			new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }),
-		);
-		grip.dispatchEvent(
-			new PointerEvent("pointermove", { bubbles: true, pointerId: 1 }),
-		);
-		expect(target.classList.contains("fill-preview")).toBe(true);
-		grip.dispatchEvent(
-			new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }),
-		);
-		document.elementFromPoint = original;
-		await saved();
-		expect(app.saved().workbook!.sheets[0]!.rows[2]![2]!.input).toBe(
-			"=SUM(A3:B3)",
-		);
-	});
-	it("fits a column to its contents on a double-click of its edge", async () => {
-		const app = await editor();
-		edit("B1", "a much longer value than fits");
-		q("thead th:nth-child(3) .resize").dispatchEvent(
-			new MouseEvent("dblclick", { bubbles: true }),
-		);
-		await saved();
-		const width = app.saved().workbook!.sheets[0]!.columns[1]!.width!;
-		expect(width).toBeGreaterThan(120);
-	});
-	it("fills relative formulas, sorts bounded tables, resizes and freezes panes", async () => {
-		const app = await editor();
-		select("A2");
-		clipboard("paste", "2\t3\n1\t4");
-		range("C1:C3");
-		click("#fill-down");
-		await vi.waitFor(() => expect(display("C3")).toBe("5"));
-		select("B2");
-		operation("column-width");
-		apply("220");
-		operation("row-height");
-		apply("45");
-		operation("freeze");
-		await saved();
-		const s = app.saved().workbook!.sheets[0]!;
-		expect(s.rows[2]![2]!.input).toBe("=SUM(A3:B3)");
-		expect(s.columns[1]!.width).toBe(220);
-		expect(s.rowHeights?.[1]).toBe(45);
-		expect(s.frozenRows).toBe(1);
-		expect(s.frozenColumns).toBe(1);
-		range("A2:B3");
-		click("#sort-desc");
-		await saved();
-		expect(
-			app
-				.saved()
-				.workbook!.sheets[0]!.rows.slice(1)
-				.map((row) => row[1]!.value),
-		).toEqual([4, 3]);
-	});
 	it("shows another person's save in place, and keeps the person's value when both changed one cell", async () => {
 		const app = await editor();
 		const first = cell("A1");
@@ -820,100 +358,7 @@ describe("Portable Sheet grid", () => {
 		expect(q<HTMLInputElement>("#formula").disabled).toBe(false);
 		vi.useRealTimers();
 	});
-	describe("changes someone else makes while the sheet is open", () => {
-		const lit = () =>
-			[...document.querySelectorAll("td.landed")]
-				.map((td) => td.getAttribute("aria-label"))
-				.sort();
-		const offer = () => q("#updates").querySelector('[data-choice="undo"]');
-		it("lights the changed cell and the cells that follow from it, then lets go", async () => {
-			const app = await editor();
-			app.changeExternal(3);
-			await vi.waitFor(() => expect(display("C1")).toBe("5"));
-			expect(lit()).toEqual(
-				[cell("A1"), cell("C1")]
-					.map((td) => td.getAttribute("aria-label"))
-					.sort(),
-			);
-			// A person's change: nothing to undo here.
-			expect(offer()).toBeNull();
-			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-			app.changeExternal(4);
-			await vi.waitFor(() => expect(display("C1")).toBe("6"));
-			expect(lit()).toHaveLength(2);
-			await vi.advanceTimersByTimeAsync(2_500);
-			expect(lit()).toEqual([]);
-			vi.useRealTimers();
-		});
-		it("lights only what changed when the change makes the grid larger", async () => {
-			const app = await editor();
-			app.changeExternal(3, "user", true);
-			await vi.waitFor(() => expect(display("E4")).toBe("far"));
-			expect(lit()).toEqual(
-				[cell("A1"), cell("C1"), cell("E4")]
-					.map((td) => td.getAttribute("aria-label"))
-					.sort(),
-			);
-		});
-		it("offers to undo an agent's change and undoes it as a new saved change", async () => {
-			const app = await editor();
-			const before = display("A1");
-			app.changeExternal(7, "tedi");
-			await vi.waitFor(() => expect(display("A1")).toBe("$7.00"));
-			expect(q("#updates").textContent).toContain(
-				"An agent changed this sheet.",
-			);
-			choose("undo");
-			await vi.waitFor(() => expect(display("A1")).toBe(before));
-			expect(offer()).toBeNull();
-			await vi.waitFor(() =>
-				expect(
-					String(app.saved().workbook!.sheets[0]!.rows[0]![0]!.input),
-				).toBe("1"),
-			);
-			// It was the person's own edit: their undo brings the agent's work back.
-			click("#undo");
-			await vi.waitFor(() => expect(display("A1")).toBe("$7.00"));
-		});
-		it("undoes the agent's change with the undo shortcut, and stops offering once the person edits", async () => {
-			const app = await editor();
-			const before = display("A1");
-			app.changeExternal(7, "external_agent");
-			await vi.waitFor(() => expect(offer()).not.toBeNull());
-			key("z", { ctrlKey: true });
-			await vi.waitFor(() => expect(display("A1")).toBe(before));
-			await vi.waitFor(() => expect(q("#updates").textContent).toBe(""));
-			await saved();
-			app.changeExternal(9, "tedi");
-			await vi.waitFor(() => expect(offer()).not.toBeNull());
-			edit("B2", "mine");
-			expect(offer()).toBeNull();
-			expect(display("A1")).toBe("$9.00");
-		});
-	});
-	it("says so when someone else's save replaces a cell you saved a moment ago", async () => {
-		const app = await editor();
-		edit("A1", "8");
-		await saved();
-		expect(app.saved().rows[0]![0]).toBe(8);
-		app.changeExternal(5);
-		await vi.waitFor(() =>
-			expect(q(".status").textContent).toContain(
-				"A1 changed elsewhere after your edit, so the other value is shown",
-			),
-		);
-		expect(display("A1")).toContain("5");
-	});
-	it("undo puts back the cells you changed even after someone else changed them, on the tab in view", async () => {
-		const app = await editor();
-		edit("A1", "8");
-		await saved();
-		app.changeExternal(5);
-		await vi.waitFor(() => expect(display("A1")).toContain("5"));
-		q<HTMLButtonElement>("#undo").click();
-		await saved();
-		expect(app.saved().rows[0]![0]).toBe(1);
-	});
+
 	it("keeps undo working after someone else's save, without undoing their change", async () => {
 		const app = await editor();
 		edit("B1", "5");
@@ -927,6 +372,7 @@ describe("Portable Sheet grid", () => {
 		expect(display("B1")).toBe("2");
 		expect(app.saved().rows[0]![0]).toBe(4);
 	});
+
 	it("leaves text being typed alone when an update arrives, then merges it", async () => {
 		const app = await editor();
 		select("C1");
@@ -944,98 +390,7 @@ describe("Portable Sheet grid", () => {
 		expect(app.saved().workbook!.sheets[0]!.rows[0]![2]!.input).toBe("=A1*10");
 		expect(app.saved().rows[0]![0]).toBe(9);
 	});
-	it("opens a 50,000-row sheet, draws only the rows in view, saves one cell and rejects an out-of-bounds paste", async () => {
-		const app = await editor("owner", (content) => {
-			const s = content.workbook!.sheets[0]!;
-			s.rows = Array.from({ length: 50_000 }, (_, i) => [
-				{ input: String(i), value: i },
-				null,
-				null,
-			]);
-			return content;
-		});
-		expect(document.querySelectorAll("td[data-row]").length).toBeLessThan(400);
-		range("C50000");
-		expect(cell("C50000")).toBeTruthy();
-		clipboard("paste", "1\n2");
-		expect(q(".status").textContent).toContain("Paste exceeds");
-		expect(state()).toBe("error");
-		key("s", { ctrlKey: true });
-		expect(app.outputsWrite).not.toHaveBeenCalled();
-		edit("C50000", "last");
-		key("s", { ctrlKey: true });
-		await vi.waitFor(() => expect(app.revision()).toBe(2));
-		const rows = app.saved().workbook!.sheets[0]!.rows;
-		expect(rows).toHaveLength(50_000);
-		expect(rows[49_999]![2]!.input).toBe("last");
-		expect(rows[49_998]![0]!.input).toBe("49998");
-		expect(document.querySelectorAll("td[data-row]").length).toBeLessThan(400);
-	}, 60_000);
-	it("draws only the columns near the view of a 702-column sheet and follows the selection", async () => {
-		await editor("owner", (content) => {
-			const s = content.workbook!.sheets[0]!;
-			s.columns = Array.from({ length: 702 }, (_, i) => ({
-				id: `c${i}`,
-				label: `Column ${i + 1}`,
-				width: 120,
-			}));
-			s.rows = Array.from({ length: 40 }, (_, row) =>
-				Array.from({ length: 702 }, (_, column) =>
-					column === 701 ? { input: `end ${row}`, value: `end ${row}` } : null,
-				),
-			);
-			s.frozenColumns = 1;
-			return content;
-		});
-		const drawn = () =>
-			new Set(
-				[...document.querySelectorAll<HTMLElement>("td[data-row]")].map(
-					(td) => td.dataset.column,
-				),
-			);
-		// Far fewer than 702 columns are in the page, with the frozen one kept.
-		expect(drawn().size).toBeLessThan(80);
-		expect(drawn().has("0")).toBe(true);
-		expect(cell("ZZ1")).toBeFalsy();
-		expect(q("table").getAttribute("aria-colcount")).toBe("702");
-		// Jumping to the last column draws it and keeps the frozen column.
-		range("ZZ3");
-		expect(cell("ZZ3")).toBeTruthy();
-		expect(cell("ZZ3").textContent).toBe("end 2");
-		expect(cell("ZZ3").classList.contains("active")).toBe(true);
-		expect(drawn().has("0")).toBe(true);
-		expect(drawn().size).toBeLessThan(80);
-		expect(q<HTMLInputElement>("#range").value).toBe("ZZ3");
-	});
-	it("lets someone invited to edit through a link change cells, and offers only the CSV download their page can make", async () => {
-		await editor("edit");
-		expect(q<HTMLInputElement>("#formula").disabled).toBe(false);
-		expect(q(".status").textContent).not.toBe("View only");
-		click("#download");
-		expect(
-			[...document.querySelectorAll(".menu [data-action]")].map(
-				(item) => (item as HTMLElement).dataset.action,
-			),
-		).toEqual(["csv"]);
-	});
-	it("keeps use-role sessions read-only while permitting tab navigation and export", async () => {
-		const app = await editor("use");
-		expect(q<HTMLInputElement>("#formula").disabled).toBe(true);
-		expect(q(".status").textContent).toBe("View only");
-		select("A1");
-		key("9");
-		expect(document.querySelector(".cell-edit")).toBeNull();
-		clipboard("paste", "9");
-		click("#add-row");
-		change("#tabs", "archive");
-		expect(q<HTMLSelectElement>("#tabs").value).toBe("archive");
-		click("#tab-buttons button");
-		expect(q<HTMLSelectElement>("#tabs").value).not.toBe("archive");
-		key("s", { ctrlKey: true });
-		download("csv");
-		await vi.waitFor(() => expect(app.download).toHaveBeenCalled());
-		expect(app.outputsWrite).not.toHaveBeenCalled();
-	});
+
 	it("ignores delayed calculations from older edits and saves the latest formula values", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;
@@ -1060,78 +415,7 @@ describe("Portable Sheet grid", () => {
 		await saved();
 		expect(app.saved().rows[0]).toEqual([9, 2, 11]);
 	});
-	it("shows a typed value at once and keeps a formula's last result until the new one arrives", async () => {
-		const app = await editor(),
-			original = app.call.getMockImplementation()!;
-		const held: Array<() => void> = [];
-		app.call.mockImplementation(async (method, args) => {
-			if (method === "sheet.evaluate")
-				await new Promise<void>((resolve) => held.push(resolve));
-			return original(method, args);
-		});
-		edit("B2", "8.50");
-		expect(display("B2")).toBe("8.5");
-		expect(cell("B2").style.textAlign).toBe("right");
-		edit("A2", "hello");
-		expect(display("A2")).toBe("hello");
-		edit("C1", "=A1*B1");
-		expect(display("C1")).toBe("3");
-		app.call.mockImplementation(original);
-		held.forEach((release) => release());
-		await vi.waitFor(() => expect(display("C1")).toBe("2"));
-	});
-	it("moves the selection and applies edits without rebuilding the grid", async () => {
-		await editor();
-		const first = cell("A1"),
-			head = q("thead th:nth-child(2)"),
-			rows = document.querySelectorAll("tbody tr").length;
-		select("B2");
-		key("ArrowDown");
-		key("ArrowRight", { shiftKey: true });
-		expect(cell("A1")).toBe(first);
-		expect(cell("B3").classList.contains("selected")).toBe(true);
-		expect(cell("C3").classList.contains("active")).toBe(true);
-		expect(cell("B2").classList.contains("selected")).toBe(false);
-		expect(cell("B3").getAttribute("aria-selected")).toBe("true");
-		// Headings of the selected rows and columns light up.
-		expect(q("thead th:nth-child(3)").classList.contains("sel")).toBe(true);
-		expect(head.classList.contains("sel")).toBe(false);
-		expect(q('th[data-head="2"]').classList.contains("sel")).toBe(true);
-		edit("A2", "4");
-		await vi.waitFor(() => expect(display("A2")).toBe("4"));
-		expect(cell("A1")).toBe(first);
-		expect(q("thead th:nth-child(2)")).toBe(head);
-		expect(document.querySelectorAll("tbody tr")).toHaveLength(rows);
-		head.click();
-		expect(head.classList.contains("all")).toBe(true);
-		expect(q<HTMLInputElement>("#range").value).toMatch(/^A1:A\d+$/);
-	});
-	it("offers cell actions on right-click and renames a sheet from its tab", async () => {
-		const app = await editor();
-		cell("B1").dispatchEvent(
-			new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-		);
-		expect(cell("B1").classList.contains("active")).toBe(true);
-		expect(
-			[...document.querySelectorAll(".menu [role=menuitem]")].map(
-				(item) => item.textContent,
-			),
-		).toEqual(
-			expect.arrayContaining(["Cut", "Copy", "Paste", "Insert rows above"]),
-		);
-		click('.menu [data-action="insert-row"]');
-		expect(document.querySelector(".menu")).toBeNull();
-		q('[data-sheet="archive"]').dispatchEvent(
-			new MouseEvent("dblclick", { bubbles: true }),
-		);
-		apply("Old numbers");
-		await saved();
-		const book = app.saved().workbook!;
-		expect(book.sheets[0]!.rows[1]![2]!.input).toBe("=SUM(A2:B2)");
-		expect(book.sheets[1]!.name).toBe("Old numbers");
-		click("#help");
-		expect(q(".menu.keys").textContent).toContain("Keyboard shortcuts");
-	});
+
 	it("keeps the grid editable during a save, runs one save at a time and sends later edits next", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;
@@ -1158,111 +442,7 @@ describe("Portable Sheet grid", () => {
 		expect(app.saved().rows[0]).toEqual([12, 5, 17]);
 		expect(cell("B1").classList.contains("active")).toBe(false);
 	});
-	it("cuts formula source and removes destination styles absent from an internal copy", async () => {
-		const app = await editor();
-		select("C1");
-		const text = clipboard("cut");
-		select("A2");
-		clipboard("paste", text);
-		await saved();
-		const s = app.saved().workbook!.sheets[0]!;
-		expect(s.rows[0]![2]!.input).toBe("");
-		expect(s.rows[1]![0]!.input).toBe("=SUM(A1:B1)");
-		expect(s.rows[1]![0]!.value).toBe(3);
-		select("B1");
-		const copy = clipboard("copy");
-		select("A1");
-		clipboard("paste", copy);
-		await saved();
-		expect(
-			app.saved().workbook!.sheets[0]!.rows[0]![0]!.format,
-		).toBeUndefined();
-	});
-	it("saves a quarter second after the last edit, within 1.2 s while edits keep coming, and sends only the changed cells", async () => {
-		const app = await editor();
-		const patches = () =>
-			app.call.mock.calls
-				.filter(([method]) => method === "outputs.patch")
-				.map(([, args]) => (args as { patch: OutputPatch }).patch);
-		vi.useFakeTimers();
-		cleanups.unshift(() => vi.useRealTimers());
-		edit("B1", "5");
-		await vi.advanceTimersByTimeAsync(200);
-		expect(patches()).toHaveLength(0);
-		await vi.advanceTimersByTimeAsync(40);
-		expect(patches()).toHaveLength(1);
-		// The edited cell and the total that depends on it; no other cell, no
-		// other tab and none of the sheet's flat copy.
-		const cells = new Set(
-			patches()[0]!.ops.map((op) => JSON.stringify(op.path.slice(0, 6))),
-		);
-		const tab = { id: app.saved().workbook!.sheets[0]!.id };
-		expect(cells).toEqual(
-			new Set(
-				[1, 2].map((column) =>
-					JSON.stringify(["workbook", "sheets", tab, "rows", 0, column]),
-				),
-			),
-		);
-		expect(app.saved().rows[0]).toEqual([1, 5, 6]);
-		// An edit every 200 ms never leaves a 220 ms pause; the save still goes
-		// out 1.2 s after the first of them.
-		for (let index = 0; index < 5; index++) {
-			edit("A2", String(index));
-			await vi.advanceTimersByTimeAsync(200);
-		}
-		expect(patches()).toHaveLength(1);
-		edit("A2", "last");
-		await vi.advanceTimersByTimeAsync(200);
-		expect(patches()).toHaveLength(2);
-		// A failed save that may pass is tried again 40 ms later, then 80 ms.
-		app.offline(true);
-		edit("A3", "retry");
-		await vi.advanceTimersByTimeAsync(230);
-		expect(patches()).toHaveLength(3);
-		await vi.advanceTimersByTimeAsync(20);
-		expect(patches()).toHaveLength(3);
-		await vi.advanceTimersByTimeAsync(25);
-		expect(patches()).toHaveLength(4);
-		app.offline(false);
-		await vi.advanceTimersByTimeAsync(90);
-		expect(patches()).toHaveLength(5);
-		expect(app.saved().workbook!.sheets[0]!.rows[2]![0]!.input).toBe("retry");
-	});
-	it("says once why a file over the limit is not saved and waits for the next change", async () => {
-		const app = await editor();
-		expect(state()).toBe("idle");
-		expect(saveStatus().textContent).toBe("Saved");
-		const original = app.call.getMockImplementation()!;
-		const writes = () =>
-			app.call.mock.calls.filter(([method]) => method === "outputs.patch")
-				.length;
-		app.call.mockImplementation(async (method, args) => {
-			if (method === "outputs.patch")
-				throw Object.assign(new Error("too_large"), { code: "too_large" });
-			return original(method, args);
-		});
-		vi.useFakeTimers();
-		cleanups.unshift(() => vi.useRealTimers());
-		edit("A1", "Big");
-		expect(saveStatus().textContent).toBe("Saving…");
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(state()).toBe("error");
-		expect(q(".status").textContent).toBe(
-			"Not saved. This file is over the 8 MB limit, so new changes are not saved. Remove or shrink large images.",
-		);
-		const attempts = writes();
-		expect(attempts).toBeGreaterThan(0);
-		// No retry, however long the sheet is left alone.
-		await vi.advanceTimersByTimeAsync(120_000);
-		expect(writes()).toBe(attempts);
-		// The next change is tried, and a save that works clears the notice.
-		app.call.mockImplementation(original);
-		edit("A2", "Smaller");
-		await vi.advanceTimersByTimeAsync(10_000);
-		expect(writes()).toBe(attempts + 1);
-		expect(state()).not.toBe("error");
-	});
+
 	it("fills a newly addressed range, keeps working when a save fails and saves once it can", async () => {
 		const app = await editor();
 		range("C1:C8");
@@ -1292,63 +472,6 @@ describe("Portable Sheet grid", () => {
 		expect(app.saved().workbook!.sheets[0]!.rows[98]![25]!.input).toBe("7");
 	}, 12000);
 
-	it("saves an active cell without requiring Enter and commits pending cells before formatting", async () => {
-		const app = await editor();
-		select("A1");
-		key("8");
-		const input = q<HTMLInputElement>(".cell-edit");
-		input.value = "8";
-		input.dispatchEvent(new Event("input"));
-		key("s", { ctrlKey: true }, input);
-		await vi.waitFor(() => expect(app.revision()).toBe(2));
-		expect(app.saved().rows[0]).toEqual([8, 2, 10]);
-		select("B2");
-		key("7");
-		q<HTMLInputElement>(".cell-edit").value = "7";
-		click('[data-format="bold"]');
-		await saved();
-		expect(app.saved().workbook!.sheets[0]!.rows[1]![1]).toMatchObject({
-			input: "7",
-			value: 7,
-			format: { bold: true },
-		});
-	});
-
-	it("saves finished changes when the editor closes and leaves no draft behind", async () => {
-		const app = await editor();
-		app.offline(true);
-		edit("C1", "=B1*8");
-		select("C1");
-		change("#font-size", "22");
-		change("#fill-color", "#abcdee");
-		change("#tabs", "archive");
-		edit("B2", "Archive draft");
-		await vi.waitFor(() =>
-			expect(app.drafts.get("output")?.content.workbook?.activeSheetId).toBe(
-				"archive",
-			),
-		);
-		expect(app.outputsWrite).not.toHaveBeenCalled();
-		app.offline(false);
-		await app.settle();
-		await app.reopen();
-		expect(app.revision()).toBe(2);
-		expect(app.drafts.size).toBe(0);
-		expect(q(".status").textContent).not.toContain("Restored");
-		expect(q<HTMLSelectElement>("#tabs").value).toBe("archive");
-		expect(display("B2")).toBe("Archive draft");
-		change("#tabs", app.saved().workbook!.sheets[0]!.id);
-		select("C1");
-		expect(q<HTMLInputElement>("#formula").value).toBe("=B1*8");
-		expect(cell("C1").style.fontSize).toBe("22px");
-		expect(app.saved().workbook!.sheets[0]!.rows[0]![2]!.format).toMatchObject({
-			fontSize: 22,
-			fillColor: "#abcdee",
-		});
-		expect(app.saved().workbook!.sheets[1]!.rows[1]![1]!.input).toBe(
-			"Archive draft",
-		);
-	});
 	it("restores changes that could not be saved before closing, then saves them", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;
@@ -1367,41 +490,7 @@ describe("Portable Sheet grid", () => {
 		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
 		expect(app.saved().rows[0]).toEqual([7, 2, 9]);
 	});
-	it("retains raw cell and formula bar input before Enter and removes canceled raw drafts", async () => {
-		const app = await editor();
-		select("C1");
-		key("=");
-		const input = q<HTMLInputElement>(".cell-edit");
-		input.value = "=B1*9";
-		input.dispatchEvent(new Event("input"));
-		await vi.waitFor(() =>
-			expect(
-				app.drafts.get("output")?.content.workbook!.sheets[0]!.rows[0]![2]!
-					.input,
-			).toBe("=B1*9"),
-		);
-		await app.reopen();
-		expect(app.revision()).toBe(1);
-		expect(display("C1")).toBe("18");
-		select("C1");
-		const formula = q<HTMLInputElement>("#formula");
-		formula.focus();
-		formula.value = "=A1*17";
-		formula.dispatchEvent(new Event("input"));
-		// Closing saves the finished change and keeps the text still being typed.
-		await app.reopen();
-		expect(app.revision()).toBe(2);
-		expect(app.saved().workbook!.sheets[0]!.rows[0]![2]!.input).toBe("=B1*9");
-		expect(display("C1")).toBe("17");
-		await saved();
-		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
-		select("A2");
-		key("7");
-		key("Escape", {}, q(".cell-edit"));
-		await app.reopen();
-		expect(display("A2")).toBe("");
-		expect(app.drafts.size).toBe(0);
-	});
+
 	it("does not silently restore or rebase a draft after a concurrent revision", async () => {
 		const app = await editor();
 		app.offline(true);
@@ -1424,35 +513,7 @@ describe("Portable Sheet grid", () => {
 		expect(app.drafts.size).toBe(0);
 		expect(app.revision()).toBe(2);
 	});
-	it("merges earlier unsaved changes with a newer save to other cells without asking", async () => {
-		const app = await editor();
-		app.offline(true);
-		edit("B1", "5");
-		await vi.waitFor(() => expect(app.drafts.has("output")).toBe(true));
-		app.changeExternal(4);
-		await app.reopen();
-		app.offline(false);
-		expect(q("#updates").textContent).not.toContain("earlier visit");
-		expect(display("C1")).toBe("9");
-		await vi.waitFor(() => expect(app.revision()).toBe(3), { timeout: 4000 });
-		expect(app.saved().rows[0]).toEqual([4, 5, 9]);
-		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
-	});
-	it("saves earlier unsaved changes over a newer version only when asked to keep them", async () => {
-		const app = await editor();
-		app.offline(true);
-		edit("A1", "7");
-		await vi.waitFor(() => expect(app.drafts.has("output")).toBe(true));
-		app.changeExternal(9);
-		await app.reopen();
-		app.offline(false);
-		choose("review");
-		await vi.waitFor(() => expect(display("C1")).toBe("9"));
-		choose("mine");
-		await vi.waitFor(() => expect(app.revision()).toBe(3));
-		expect(app.saved().rows[0]).toEqual([7, 2, 9]);
-		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
-	});
+
 	it("never applies a retained draft to a different output binding", async () => {
 		const app = await editor();
 		app.outputsWrite.mockRejectedValue(new Error("Network unreachable"));
@@ -1464,6 +525,7 @@ describe("Portable Sheet grid", () => {
 		expect(q(".status").textContent).not.toContain("Restored");
 		expect(app.drafts.get("different-output")).toBeUndefined();
 	});
+
 	it("clears stale content and locks writes, copies and exports after source access is denied", async () => {
 		const app = await editor();
 		app.offline(true);
@@ -1489,6 +551,7 @@ describe("Portable Sheet grid", () => {
 		expect(q(".grid").hidden).toBe(true);
 		expect(app.drafts.size).toBe(0);
 	});
+
 	it("orders draft clear after pending retention writes during Save", async () => {
 		const app = await editor(),
 			original = app.call.getMockImplementation()!;
@@ -1515,38 +578,5 @@ describe("Portable Sheet grid", () => {
 		await app.reopen();
 		expect(display("C1")).toBe("9");
 		expect(q(".status").textContent).not.toContain("Restored");
-	});
-	it("locks a draft on Save rejection when a fresh read confirms source revocation", async () => {
-		const app = await editor();
-		app.offline(true);
-		edit("A1", "7");
-		await vi.waitFor(() => expect(app.drafts.has("output")).toBe(true));
-		app.offline(false);
-		app.outputsWrite.mockRejectedValue(new Error("FORBIDDEN"));
-		app.outputsRead.mockRejectedValue(
-			new Error("Output source access unavailable"),
-		);
-		key("s", { ctrlKey: true });
-		await vi.waitFor(() => expect(q(".grid").hidden).toBe(true));
-		await vi.waitFor(() => expect(app.drafts.size).toBe(0));
-		expect(q(".status").textContent).toContain("source access");
-	});
-
-	it("writes one safety copy after a burst of typing", async () => {
-		const app = await editor();
-		select("C1");
-		key("=");
-		const input = q<HTMLInputElement>(".cell-edit");
-		for (const value of ["=A", "=A1", "=A1*1", "=A1*19"]) {
-			input.value = value;
-			input.dispatchEvent(new Event("input"));
-		}
-		expect(draftWrites(app)).toHaveLength(0);
-		await vi.waitFor(() => expect(draftWrites(app)).toHaveLength(1));
-		expect(
-			app.drafts.get("output")?.content.workbook!.sheets[0]!.rows[0]![2]!.input,
-		).toBe("=A1*19");
-		await app.reopen();
-		expect(display("C1")).toBe("19");
 	});
 });

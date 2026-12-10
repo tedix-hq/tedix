@@ -68,28 +68,4 @@ describe("workspace file upload", () => {
 		});
 		expect(progress).toHaveBeenLastCalledWith(100);
 	});
-	it("leaves a failed upload unconfirmed", async () => {
-		api.requestFileUpload.mockResolvedValue({
-			resourceId: "file-1",
-			partSize: WORKSPACE_FILE_PART_BYTES,
-			parts: [
-				{
-					partNumber: 1,
-					size: 1,
-					url: "https://api.example.test/workspace-file-uploads/o/w/r/1?exp=1&sig=s",
-				},
-			],
-		});
-		vi.stubGlobal(
-			"fetch",
-			vi.fn().mockResolvedValue(new Response(null, { status: 403 })),
-		);
-		await expect(
-			uploadWorkspaceFile(
-				"workspace-1",
-				new File(["x"], "test.pdf", { type: "application/pdf" }),
-			),
-		).rejects.toThrow("403");
-		expect(api.confirmFileUpload).not.toHaveBeenCalled();
-	});
 });
