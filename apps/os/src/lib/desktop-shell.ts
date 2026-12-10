@@ -205,6 +205,8 @@ export interface PanelState {
 	helpNote: string;
 	busy: boolean;
 	openAtLogin?: boolean;
+	/** Missing from apps that cannot notify about tasks yet. */
+	taskNotifications?: boolean;
 	app: {
 		version: string;
 		paused: boolean;
@@ -300,6 +302,8 @@ export interface DesktopShellApi {
 	/** Opens a Tedix OS page in the main window and closes this overlay. */
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
+	/** Missing from apps that cannot notify about tasks yet. */
+	taskNotifications?(on: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	restartRunner(index: number): Promise<void>;
 	appearance(mode: Appearance): Promise<void>;

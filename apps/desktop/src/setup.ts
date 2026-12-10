@@ -522,6 +522,8 @@ interface Settings {
 	/** Each chosen folder's workspace in the local Tedix. */
 	localFolders?: Record<string, FolderWorkspace>;
 	appearance?: "system" | "light" | "dark";
+	/** False when the person turned off notices about tasks on this Mac. */
+	taskNotifications?: boolean;
 }
 const settingsFile = () => join(app.getPath("userData"), "settings.json");
 export function settings(): Settings {

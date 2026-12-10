@@ -999,6 +999,20 @@ function ThisMacBody({
 					title={tasksRow.title}
 					tone={"tone" in tasksRow ? tasksRow.tone : undefined}
 				/>
+				{state.taskNotifications !== undefined && api.taskNotifications ? (
+					<SettingsRow
+						description="When a task on this Mac finishes, fails or needs your answer, unless Tedix is the window in front."
+						title="Notify about tasks"
+					>
+						<PanelToggle
+							checked={state.taskNotifications}
+							label="Notify about tasks"
+							onChange={(on) =>
+								void api.taskNotifications?.(on).catch(() => {})
+							}
+						/>
+					</SettingsRow>
+				) : null}
 				{status.activeTasks.map((task) => (
 					<PanelItem
 						api={api}

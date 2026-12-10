@@ -58,6 +58,8 @@ export interface RunningTask {
 	executor?: string;
 	/** The runner key (`RunnerRow.key`) that owns this task receipt. */
 	runnerKey?: string;
+	/** The receipt's file name in that runner's folder. */
+	receipt?: string;
 	phase?: RunningTaskPhase;
 	/** When the run started, in epoch ms. */
 	startedAt?: number;
@@ -220,6 +222,7 @@ export async function readActiveRuns(
 					itemId: String(record.itemId ?? name.replace(/-\d+\.json$/, "")),
 					title: typeof record.title === "string" ? record.title : undefined,
 					phase: record.phase,
+					receipt: name,
 					...(observedThreadHost ? { executor: "thread-host" } : {}),
 					startedAt,
 				});

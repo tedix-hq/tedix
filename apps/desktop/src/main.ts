@@ -92,6 +92,7 @@ import {
 } from "./plugin-account";
 import { lastLine, run } from "./shell";
 import { loadStatus, type Status, summary } from "./status";
+import { TaskNotifier, taskNoticeText } from "./task-notifications";
 import { bindTrayMenu } from "./tray-menu";
 import {
 	isDesktopOauthHandoff,
@@ -216,6 +217,7 @@ async function state(): Promise<PanelState> {
 		openAtLogin: app.isPackaged
 			? app.getLoginItemSettings().openAtLogin
 			: undefined,
+		taskNotifications: settings().taskNotifications !== false,
 		app: {
 			version: app.getVersion(),
 			paused: runnersPaused(),
@@ -314,8 +316,39 @@ async function publish(): Promise<void> {
 	publishUpdate();
 }
 
+const taskNotifier = new TaskNotifier();
+/** Shown notices, kept so macOS can still deliver their click. */
+const taskNotices = new Set<Notification>();
+
+/**
+ * Tells the person when a task this app saw running on this Mac ends. Runs
+ * still end quietly while the switch is off or a Tedix window has focus.
+ */
+function noticeTaskEnds(current: Status): void {
+	const notices = taskNotifier.observe(current.activeTasks);
+	if (
+		!notices.length ||
+		settings().taskNotifications === false ||
+		!Notification.isSupported() ||
+		BrowserWindow.getFocusedWindow()
+	)
+		return;
+	for (const notice of notices) {
+		log(`task notice: ${notice.itemId} ${notice.end}`);
+		const notification = new Notification(taskNoticeText(notice));
+		taskNotices.add(notification);
+		notification.on("click", () => {
+			taskNotices.delete(notification);
+			void openOsPage(`/work/items/${notice.itemId}`);
+		});
+		notification.on("close", () => taskNotices.delete(notification));
+		notification.show();
+	}
+}
+
 async function refresh(): Promise<void> {
 	status = await loadStatus();
+	noticeTaskEnds(status);
 	await publish();
 }
 
@@ -2907,6 +2940,11 @@ else if (process.argv.includes("--local-model")) {
 		ipcMain.handle("open-at-login", (event, on: boolean) => {
 			fromLocalPage(event);
 			app.setLoginItemSettings({ openAtLogin: on === true });
+			return publish();
+		});
+		ipcMain.handle("task-notifications", (event, on: unknown) => {
+			fromLocalPage(event);
+			saveSettings({ taskNotifications: on === true });
 			return publish();
 		});
 

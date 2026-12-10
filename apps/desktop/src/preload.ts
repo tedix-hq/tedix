@@ -13,6 +13,7 @@ const api: PanelApi = {
 	openWork: (itemId) => ipcRenderer.invoke("open-work", itemId),
 	openOs: (path) => ipcRenderer.invoke("open-os", path),
 	openAtLogin: (on) => ipcRenderer.invoke("open-at-login", on),
+	taskNotifications: (on) => ipcRenderer.invoke("task-notifications", on),
 	onState: (listener) => {
 		ipcRenderer.on("state", (_event, state) => listener(state));
 	},

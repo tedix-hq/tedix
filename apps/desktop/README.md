@@ -162,6 +162,13 @@ commands. The shared shell CLI and background runners are managed by Tedix.
   and `tedix rollback` in a terminal work on the app's copy too; the runners
   use the new version after **Restart** in Settings → This Mac or the next
   start of the app.
+- **Hear when a task ends.** When a task this app saw running on this Mac
+  finishes, lands waiting for a check, fails or needs your answer, macOS
+  shows one notification with its title; clicking it opens the Work Item.
+  The app reads how the task ended from the runner's receipt, so tasks that
+  ended before the app started stay quiet. Nothing shows while a Tedix
+  window is in front. **Settings → This Mac → Notify about tasks** turns
+  this off.
 - **Change every setting in one place.** **Tedix → Settings…** (`Cmd+,`)
   shows the same Settings page as the web, inside the app window; Escape or
   a link to another page goes back to Tedix. Two sections exist only here,
@@ -263,23 +270,24 @@ are available, publish `{"version":"<version>"}` to
 
 ## Where things are
 
-| File                   | What it does                                          |
-| ---------------------- | ----------------------------------------------------- |
-| `src/main.ts`          | Windows, menu, sign-in, and the two windows' commands |
-| `src/setup.ts`         | The setup steps: agents, sign-in, running tasks       |
-| `src/cli.ts`           | Copies, links and updates the app's command-line tool |
-| `setup.html`           | The Set up this Mac window (`src/onboarding.ts`)      |
-| `ui.css`               | Colours, buttons, switches and cards of both windows  |
-| `src/icons.ts`         | The small drawings both windows use                   |
-| `scripts/fetch-cli.ts` | Fetches the command-line tool for a build             |
-| `src/update.ts`        | Finds, checks and installs a newer app                |
-| `update.html`          | The update entry (`src/update-button.ts`)             |
-| `download.html`        | The downloading window (`src/download-window.ts`)     |
-| `src/log.ts`           | Writes the log file                                   |
-| `src/status.ts`        | Reads the status from the CLI and the files it keeps  |
-| `src/runners-file.ts`  | Edits `supervisor-runners.json`                       |
-| `src/runners.ts`       | Starts and stops `tedix supervise` as a child process |
-| `input.html`           | The menu bar's input bar (`src/input-bar.ts`)         |
-| `src/shell.ts`         | Finds and runs `tedix`                                |
-| `src/ui-parts.ts`      | Rows and the Sessions list shared with setup          |
-| `src/preload.ts`       | The few functions the app's own pages may call        |
+| File                        | What it does                                          |
+| --------------------------- | ----------------------------------------------------- |
+| `src/main.ts`               | Windows, menu, sign-in, and the two windows' commands |
+| `src/setup.ts`              | The setup steps: agents, sign-in, running tasks       |
+| `src/cli.ts`                | Copies, links and updates the app's command-line tool |
+| `setup.html`                | The Set up this Mac window (`src/onboarding.ts`)      |
+| `ui.css`                    | Colours, buttons, switches and cards of both windows  |
+| `src/icons.ts`              | The small drawings both windows use                   |
+| `scripts/fetch-cli.ts`      | Fetches the command-line tool for a build             |
+| `src/update.ts`             | Finds, checks and installs a newer app                |
+| `update.html`               | The update entry (`src/update-button.ts`)             |
+| `download.html`             | The downloading window (`src/download-window.ts`)     |
+| `src/log.ts`                | Writes the log file                                   |
+| `src/status.ts`             | Reads the status from the CLI and the files it keeps  |
+| `src/task-notifications.ts` | Notices when a task on this Mac ends                  |
+| `src/runners-file.ts`       | Edits `supervisor-runners.json`                       |
+| `src/runners.ts`            | Starts and stops `tedix supervise` as a child process |
+| `input.html`                | The menu bar's input bar (`src/input-bar.ts`)         |
+| `src/shell.ts`              | Finds and runs `tedix`                                |
+| `src/ui-parts.ts`           | Rows and the Sessions list shared with setup          |
+| `src/preload.ts`            | The few functions the app's own pages may call        |

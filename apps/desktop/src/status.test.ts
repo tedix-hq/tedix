@@ -84,18 +84,21 @@ test("readActiveRuns reads live task phase and start time from receipts and igno
 				itemId: "11111111-1111-4111-8111-111111111111",
 				title: "Running with limitState",
 				phase: "running",
+				receipt: "11111111-1111-4111-8111-111111111111-1.json",
 				startedAt: liveLimitStart,
 			},
 			{
 				itemId: "22222222-2222-4222-8222-222222222222",
 				title: "Settling with telemetry",
 				phase: "settling",
+				receipt: "22222222-2222-4222-8222-222222222222-2.json",
 				startedAt: liveTelemetryStart,
 			},
 			{
 				itemId: "33333333-3333-4333-8333-333333333333",
 				title: "Preparing with routing time",
 				phase: "preparing",
+				receipt: "33333333-3333-4333-8333-333333333333-1.json",
 				startedAt: liveRoutingStart,
 			},
 		]);

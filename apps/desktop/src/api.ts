@@ -16,6 +16,8 @@ export interface PanelState {
 	busy: boolean;
 	/** Undefined when the app runs unpackaged, where the switch is hidden. */
 	openAtLogin?: boolean;
+	/** Notify when a task on this Mac finishes, fails or needs an answer. */
+	taskNotifications: boolean;
 	app: {
 		version: string;
 		/** The person paused the runners. */
@@ -115,6 +117,7 @@ export interface PanelApi {
 	/** Shows any Tedix OS page in the main window and closes Settings. */
 	openOs(path: string): Promise<void>;
 	openAtLogin(on: boolean): Promise<void>;
+	taskNotifications(on: boolean): Promise<void>;
 	onState(listener: (state: PanelState) => void): void;
 	/** Restarts one runner; the others and their tasks keep running. */
 	restartRunner(index: number): Promise<void>;
