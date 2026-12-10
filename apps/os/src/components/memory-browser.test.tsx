@@ -23,7 +23,10 @@ vi.mock("@/lib/api", () => ({
 			restore: vi.fn(),
 			approve: vi.fn(),
 		},
-		agentTurnTriage: { listLessons: vi.fn() },
+		agentTurnTriage: {
+			listLessons: vi.fn(),
+			getLessonEffectiveness: vi.fn(),
+		},
 		memoryGraph: {
 			browse: vi.fn(),
 			listDomains: vi.fn(),
@@ -121,6 +124,16 @@ describe("Rules tab", () => {
 		}));
 		vi.mocked(osApi.agentTurnTriage.listLessons).mockResolvedValue({
 			lessons: [],
+		});
+		const emptyArm = { sessions: 0, corrections: 0, rate: null };
+		vi.mocked(osApi.agentTurnTriage.getLessonEffectiveness).mockResolvedValue({
+			organizationId: "test-org",
+			since: "2026-11-12",
+			holdoutPercent: 10,
+			overall: { delivered: emptyArm, holdout: emptyArm },
+			weeks: [],
+			lessons: [],
+			truncated: false,
 		});
 		vi.mocked(osApi.rules.create).mockImplementation(async (input) => {
 			rule = {

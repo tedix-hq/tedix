@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn() }));
 vi.mock("@/lib/api", () => ({
@@ -23,6 +23,11 @@ async function renderOverview() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
+	onTestFinished(async () => {
+		await act(async () => root.unmount());
+		host.remove();
+		client.clear();
+	});
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
@@ -30,8 +35,16 @@ async function renderOverview() {
 			</QueryClientProvider>,
 		),
 	);
-	for (let i = 0; i < 5; i++) await act(async () => {});
 	return host;
+}
+
+async function waitForSummary(host: HTMLElement, text: string) {
+	await vi.waitFor(async () => {
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(host.textContent).toContain(text);
+	});
 }
 
 it("shows the 24h decision count and the last tool call for this tedi", async () => {
@@ -65,11 +78,11 @@ it("shows the 24h decision count and the last tool call for this tedi", async ()
 		],
 	});
 	const host = await renderOverview();
+	await waitForSummary(host, "Decisions in the last 24 hours7");
 	expect(mocks.list).toHaveBeenCalledWith(
 		{ tediIds: [TEDI_ID] },
 		expect.anything(),
 	);
-	expect(host.textContent).toContain("Decisions in the last 24 hours7");
 	expect(host.textContent).toContain("gmail_send failed");
 	expect(host.textContent).toContain("1 open, 3 completed");
 	expect(host.textContent).not.toContain("No activity summary");
@@ -78,7 +91,5 @@ it("shows the 24h decision count and the last tool call for this tedi", async ()
 it("says there is no summary when the API returns an empty array", async () => {
 	mocks.list.mockResolvedValue({ data: [] });
 	const host = await renderOverview();
-	expect(host.textContent).toContain(
-		"No activity summary for this tedi right now.",
-	);
+	await waitForSummary(host, "No activity summary for this tedi right now.");
 });
