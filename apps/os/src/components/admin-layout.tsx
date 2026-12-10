@@ -1,7 +1,8 @@
 import { RestrictedNotice } from "@/components/restricted-notice";
 import type { Permission } from "@tedix/auth/rbac";
 import { resolveOsTenant } from "@/shared/os-tenant";
-import { Outlet } from "@tanstack/react-router";
+import { Outlet, useRouterState } from "@tanstack/react-router";
+import { useContext } from "react";
 import {
 	Page,
 	PageDescription,
@@ -10,6 +11,7 @@ import {
 	PageTitle,
 } from "@/components/kumo/page";
 import { OsRoutePending } from "@/components/os-route-boundaries";
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 
 /**
@@ -60,8 +62,16 @@ export function AdminSectionLayout() {
 	const localEvaluation =
 		resolveOsTenant(window.location.hostname).kind === "local";
 	const context = useOsOperationalContext();
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const routeId = useRouterState({
+		select: (state) => state.matches.at(-1)?.routeId,
+	});
 
 	if (localEvaluation) return <Outlet />;
+	// The OS Worker admits this agent route through the Payments read grant.
+	// Agent sessions have no member authority for the general admin gate.
+	if (agent && routeId === "/_session/_tenant/admin/payments")
+		return <Outlet />;
 	if (context.isPending) return <OsRoutePending />;
 
 	const authority = context.data?.authority;
