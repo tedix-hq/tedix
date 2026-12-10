@@ -29,7 +29,11 @@ import {
 	recordBillingUsageQuarantines,
 	sumDynamicWorkerAllocatedCost,
 } from "./provider-usage";
-import { listCostRollups, rebuildCostRollupDay } from "./cost-rollups";
+import {
+	foldCostRollupDays,
+	listCostRollups,
+	rebuildCostRollupDay,
+} from "./cost-rollups";
 import {
 	claimCreditNoticeDeliveries,
 	planCreditNoticeDeliveries,
@@ -274,6 +278,10 @@ for (const store of ["d1", "postgres"] as const)
 				callCount: 1,
 				totalTokens: 105,
 			});
+			// Reads fold days without a fresh rollup to the same rows, as numbers.
+			expect(
+				await foldCostRollupDays(query, "orchard", "2026-09-19", "2026-09-21"),
+			).toEqual(fresh);
 			await db.insert(calls).values({
 				id: "call-rollup-2",
 				orgId: "orchard",

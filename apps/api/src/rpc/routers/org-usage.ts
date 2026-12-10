@@ -9,6 +9,7 @@ import { implement } from "@orpc/server";
 import { orgUsageContract } from "@tedix/api-contract/contracts/org-usage";
 import {
 	type CostRollupResult,
+	foldCostRollupDays,
 	listCostRollups,
 	nextUtcDay,
 	previousUtcDay,
@@ -265,10 +266,11 @@ function rollupContribution(row: CostRollupResult): UsageContribution {
 }
 
 /**
- * Closed UTC days strictly inside the window come from fresh daily rollups;
- * the window's first and last day, today, and any day without a fresh rollup
- * come from raw ledger rows. Every raw row in the window lands in exactly one
- * of the two sources.
+ * Closed UTC days strictly inside the window come from fresh daily rollups,
+ * or, where a day has none, from the same fold computed at read time; the
+ * window's first and last day and today come from raw ledger rows. Every raw
+ * row in the window lands in exactly one of the two sources, and each raw
+ * range stays within a day, so no read sorts a whole busy window.
  */
 async function planUsageSources(
 	db: BaseContext["db"],
@@ -281,20 +283,47 @@ async function planUsageSources(
 		previousUtcDay(now.toISOString().slice(0, 10)),
 	].sort()[0] as string;
 	const firstClosedDay = nextUtcDay(window.from.slice(0, 10));
-	const rollups =
-		firstClosedDay <= lastClosedDay
-			? await listCostRollups(db, organizationId, firstClosedDay, lastClosedDay)
-			: [];
+	if (firstClosedDay > lastClosedDay)
+		return { rollups: [], rawRanges: [{ from: window.from, to: window.to }] };
+
+	const rollups: CostRollupResult[] = await listCostRollups(
+		db,
+		organizationId,
+		firstClosedDay,
+		lastClosedDay,
+	);
+	const fresh = new Set(rollups.map((row) => row.day));
+	let gapStart: string | undefined;
+	for (
+		let day = firstClosedDay;
+		day <= nextUtcDay(lastClosedDay);
+		day = nextUtcDay(day)
+	) {
+		if (day <= lastClosedDay && !fresh.has(day)) {
+			gapStart ??= day;
+			continue;
+		}
+		if (gapStart) {
+			rollups.push(
+				...(await foldCostRollupDays(
+					db,
+					organizationId,
+					gapStart,
+					previousUtcDay(day),
+				)),
+			);
+			gapStart = undefined;
+		}
+	}
 
 	// "~" sorts after every timestamp character, so `${day}~` closes a day.
 	const rawRanges: Array<{ from: string; to: string }> = [];
-	let lower = window.from;
-	for (const day of [...new Set(rollups.map((row) => row.day))].sort()) {
-		const upper = `${previousUtcDay(day)}~`;
-		if (lower <= upper) rawRanges.push({ from: lower, to: upper });
-		lower = nextUtcDay(day);
-	}
-	if (lower <= window.to) rawRanges.push({ from: lower, to: window.to });
+	const firstDayEnd = `${previousUtcDay(firstClosedDay)}~`;
+	if (window.from <= firstDayEnd)
+		rawRanges.push({ from: window.from, to: firstDayEnd });
+	const afterClosed = nextUtcDay(lastClosedDay);
+	if (afterClosed <= window.to)
+		rawRanges.push({ from: afterClosed, to: window.to });
 	return { rollups, rawRanges };
 }
 
@@ -773,6 +802,42 @@ const getCostDrilldownProcedure = authedOs.getCostDrilldown
 		};
 	});
 
+/**
+ * The newest `limit` ledger rows in the window. The window's last day is read
+ * first, so a busy organization's listing never sorts the whole window; older
+ * days are read only when that day has too few rows.
+ */
+async function listNewestLedgerRows(
+	db: BaseContext["db"],
+	params: {
+		organizationId: string;
+		window: { from: string; to: string };
+		filters: CostDrilldownFilters;
+		limit: number;
+	},
+) {
+	const { organizationId, window, filters, limit } = params;
+	const lastDay = window.to.slice(0, 10);
+	const read = (from: string, to: string, count: number) =>
+		listOrgCallCostLedger(db, {
+			organizationId,
+			from,
+			to,
+			...filters,
+			limit: count,
+		});
+	if (lastDay <= window.from) return read(window.from, window.to, limit);
+	const newest = await read(lastDay, window.to, limit);
+	if (newest.length >= limit) return newest;
+	// "~" sorts after every timestamp character, so `${day}~` closes a day.
+	const older = await read(
+		window.from,
+		`${previousUtcDay(lastDay)}~`,
+		limit - newest.length,
+	);
+	return [...newest, ...older];
+}
+
 const getBillingLedgerProcedure = authedOs.getBillingLedger
 	.use(AUTHZ.billingRead)
 	.handler(async ({ input, context }) => {
@@ -810,13 +875,7 @@ const getBillingLedgerProcedure = authedOs.getBillingLedger
 		// read for the listing, so a 7- or 30-day window stays a bounded read.
 		const [drilldownParts, ledgerRows] = await Promise.all([
 			loadCostDrilldownParts(db, { organizationId, window, period, filters }),
-			listOrgCallCostLedger(db, {
-				organizationId,
-				from: window.from,
-				to: window.to,
-				...filters,
-				limit,
-			}),
+			listNewestLedgerRows(db, { organizationId, window, filters, limit }),
 		]);
 		const rows = normalizeLedgerRows(ledgerRows);
 

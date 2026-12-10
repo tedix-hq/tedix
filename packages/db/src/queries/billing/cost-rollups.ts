@@ -70,6 +70,88 @@ function latestCallKey(db: DbQueryClient) {
 	return sql`max(${tediCallCosts.snapshotAt} || ${coreStore(db) === "postgres" ? sql`chr(31)` : sql`char(31)`} || ${tediCallCosts.id})`;
 }
 
+/** The rollup grain: one row per distinct combination of these call columns. */
+const ROLLUP_GRAIN = [
+	tediCallCosts.tediId,
+	tediCallCosts.sessionType,
+	tediCallCosts.source,
+	tediCallCosts.model,
+	tediCallCosts.provider,
+	tediCallCosts.providerResource,
+	tediCallCosts.providerBaseUrl,
+	tediCallCosts.deployment,
+	tediCallCosts.costBasis,
+	tediCallCosts.success,
+];
+
+/**
+ * Grain columns and counters folded from the effective call-cost relation,
+ * in `billing_cost_rollups` column order. Shared by the nightly rebuild and
+ * the read-time fold of days without a fresh rollup.
+ */
+function rollupGrainFields(db: DbQueryClient) {
+	return {
+		tediId: tediCallCosts.tediId,
+		sessionType: tediCallCosts.sessionType,
+		source: tediCallCosts.source,
+		model: tediCallCosts.model,
+		provider: tediCallCosts.provider,
+		providerResource: tediCallCosts.providerResource,
+		providerBaseUrl: tediCallCosts.providerBaseUrl,
+		deployment: tediCallCosts.deployment,
+		costBasis: tediCallCosts.costBasis,
+		success: tediCallCosts.success,
+		inputTokens: sql<number>`sum(${tediCallCosts.inputTokens})`.as(
+			"input_tokens",
+		),
+		outputTokens: sql<number>`sum(${tediCallCosts.outputTokens})`.as(
+			"output_tokens",
+		),
+		cacheReadTokens: sql<number>`sum(${tediCallCosts.cacheReadTokens})`.as(
+			"cache_read_tokens",
+		),
+		cacheWriteTokens: sql<number>`sum(${tediCallCosts.cacheWriteTokens})`.as(
+			"cache_write_tokens",
+		),
+		totalTokens: sql<number>`sum(${tediCallCosts.totalTokens})`.as(
+			"total_tokens",
+		),
+		estimatedCostUsd:
+			sql<number>`coalesce(sum(${effectiveKnownCostUsd}), 0.0)`.as(
+				"estimated_cost_usd",
+			),
+		callCount: sql<number>`count(*)`.as("call_count"),
+		pricedCallCount: sql<number>`count(${effectiveKnownCostUsd})`.as(
+			"priced_call_count",
+		),
+		unpricedTokens:
+			sql<number>`sum(${iff(db, sql`${effectiveKnownCostUsd} IS NULL`, tediCallCosts.totalTokens, sql`0`)})`.as(
+				"unpriced_tokens",
+			),
+		reviewedCallCount: sql<number>`count(${providerCostEvidenceProjection})`.as(
+			"reviewed_call_count",
+		),
+		reviewedTokens:
+			sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, tediCallCosts.totalTokens)})`.as(
+				"reviewed_tokens",
+			),
+		reviewedCostMicros:
+			sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, reviewedCostMicros)})`.as(
+				"reviewed_cost_micros",
+			),
+		retiredCallCount: sql<number>`sum(${sourceRetiredProjection})`.as(
+			"retired_call_count",
+		),
+		latestSnapshotAt: sql<string>`max(${tediCallCosts.snapshotAt})`.as(
+			"latest_snapshot_at",
+		),
+		latestCallId:
+			sql<string>`substr(${latestCallKey(db)}, length(max(${tediCallCosts.snapshotAt})) + 2)`.as(
+				"latest_call_id",
+			),
+	};
+}
+
 /**
  * Replace one closed UTC day's rollup rows for an organization in a single D1
  * batch (delete, then insert-select from the effective call-cost relation).
@@ -102,66 +184,7 @@ export async function rebuildCostRollupDay(
 					: {}),
 				organizationId: sql<string>`${organizationId}`.as("organization_id"),
 				day: sql<string>`${day}`.as("day"),
-				tediId: tediCallCosts.tediId,
-				sessionType: tediCallCosts.sessionType,
-				source: tediCallCosts.source,
-				model: tediCallCosts.model,
-				provider: tediCallCosts.provider,
-				providerResource: tediCallCosts.providerResource,
-				providerBaseUrl: tediCallCosts.providerBaseUrl,
-				deployment: tediCallCosts.deployment,
-				costBasis: tediCallCosts.costBasis,
-				success: tediCallCosts.success,
-				inputTokens: sql<number>`sum(${tediCallCosts.inputTokens})`.as(
-					"input_tokens",
-				),
-				outputTokens: sql<number>`sum(${tediCallCosts.outputTokens})`.as(
-					"output_tokens",
-				),
-				cacheReadTokens: sql<number>`sum(${tediCallCosts.cacheReadTokens})`.as(
-					"cache_read_tokens",
-				),
-				cacheWriteTokens:
-					sql<number>`sum(${tediCallCosts.cacheWriteTokens})`.as(
-						"cache_write_tokens",
-					),
-				totalTokens: sql<number>`sum(${tediCallCosts.totalTokens})`.as(
-					"total_tokens",
-				),
-				estimatedCostUsd:
-					sql<number>`coalesce(sum(${effectiveKnownCostUsd}), 0.0)`.as(
-						"estimated_cost_usd",
-					),
-				callCount: sql<number>`count(*)`.as("call_count"),
-				pricedCallCount: sql<number>`count(${effectiveKnownCostUsd})`.as(
-					"priced_call_count",
-				),
-				unpricedTokens:
-					sql<number>`sum(${iff(db, sql`${effectiveKnownCostUsd} IS NULL`, tediCallCosts.totalTokens, sql`0`)})`.as(
-						"unpriced_tokens",
-					),
-				reviewedCallCount:
-					sql<number>`count(${providerCostEvidenceProjection})`.as(
-						"reviewed_call_count",
-					),
-				reviewedTokens:
-					sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, tediCallCosts.totalTokens)})`.as(
-						"reviewed_tokens",
-					),
-				reviewedCostMicros:
-					sql<number>`sum(${iff(db, sql`${providerCostEvidenceProjection} IS NULL`, sql`0`, reviewedCostMicros)})`.as(
-						"reviewed_cost_micros",
-					),
-				retiredCallCount: sql<number>`sum(${sourceRetiredProjection})`.as(
-					"retired_call_count",
-				),
-				latestSnapshotAt: sql<string>`max(${tediCallCosts.snapshotAt})`.as(
-					"latest_snapshot_at",
-				),
-				latestCallId:
-					sql<string>`substr(${latestCallKey(db)}, length(max(${tediCallCosts.snapshotAt})) + 2)`.as(
-						"latest_call_id",
-					),
+				...rollupGrainFields(db),
 				stale: (postgres ? sql<boolean>`false` : sql<number>`0`).as("stale"),
 				computedAt: sql<string>`${computedAt}`.as("computed_at"),
 			})
@@ -173,18 +196,7 @@ export async function rebuildCostRollupDay(
 					lt(tediCallCosts.snapshotAt, nextDay),
 				),
 			)
-			.groupBy(
-				tediCallCosts.tediId,
-				tediCallCosts.sessionType,
-				tediCallCosts.source,
-				tediCallCosts.model,
-				tediCallCosts.provider,
-				tediCallCosts.providerResource,
-				tediCallCosts.providerBaseUrl,
-				tediCallCosts.deployment,
-				tediCallCosts.costBasis,
-				tediCallCosts.success,
-			),
+			.groupBy(...ROLLUP_GRAIN),
 	);
 	const remove = db
 		.delete(rollups)
@@ -196,12 +208,13 @@ export async function rebuildCostRollupDay(
 		return;
 	}
 	// The sequence is not owned by the column, so copying D1 rows with their ids
-	// left it behind them and every rebuild hit the primary key. Raise it past
-	// the table's highest id first.
+	// left it behind them and every rebuild hit the primary key. Raise it only
+	// while it is behind: an unconditional setval to a value read earlier could
+	// move it back under ids an overlapping rebuild had just taken.
 	await db.batch([
 		remove,
 		db.run(
-			sql`SELECT setval('billing_cost_rollups_id_seq', GREATEST((SELECT COALESCE(MAX(id), 0) FROM billing_cost_rollups), (SELECT last_value FROM billing_cost_rollups_id_seq)))`,
+			sql`SELECT setval('billing_cost_rollups_id_seq', top.id) FROM (SELECT COALESCE(MAX(id), 0) AS id FROM billing_cost_rollups) top WHERE top.id >= (SELECT last_value FROM billing_cost_rollups_id_seq)`,
 		),
 		replace,
 	]);
@@ -265,6 +278,59 @@ export async function listCostRollups(
 export type CostRollupResult = Awaited<
 	ReturnType<typeof listCostRollups>
 >[number];
+
+/**
+ * Rollup-shaped rows folded at read time from raw calls for an inclusive UTC
+ * day range, with the same grain and counters as a rebuilt day. Usage reads
+ * use it for closed days without a fresh rollup: one grouped query instead
+ * of paging every raw row of a busy window, which outran the request budget.
+ */
+export async function foldCostRollupDays(
+	db: DbQueryClient,
+	organizationId: string,
+	fromDay: string,
+	toDay: string,
+): Promise<CostRollupResult[]> {
+	requireDay(fromDay, "fromDay");
+	requireDay(toDay, "toDay");
+	const tedis = coreTable(db, schemaTedis);
+	// Snapshots are ISO timestamps, so the first ten characters are the UTC day.
+	const day = sql<string>`substr(${tediCallCosts.snapshotAt}, 1, 10)`;
+	const rows = await db
+		.select({
+			day: day.as("day"),
+			...rollupGrainFields(db),
+			tediName: tedis.name,
+			tediSlug: tedis.slug,
+		})
+		.from(effectiveCallCostsRelation(undefined, db))
+		.leftJoin(tedis, eq(tediCallCosts.tediId, tedis.id))
+		.where(
+			and(
+				eq(tediCallCosts.orgId, organizationId),
+				gte(tediCallCosts.snapshotAt, fromDay),
+				lt(tediCallCosts.snapshotAt, nextUtcDay(toDay)),
+			),
+		)
+		.groupBy(day, ...ROLLUP_GRAIN, tedis.name, tedis.slug);
+	// Postgres returns bigint sums as numeric strings; stored rollups are numbers.
+	return rows.map((row) => ({
+		...row,
+		inputTokens: Number(row.inputTokens),
+		outputTokens: Number(row.outputTokens),
+		cacheReadTokens: Number(row.cacheReadTokens),
+		cacheWriteTokens: Number(row.cacheWriteTokens),
+		totalTokens: Number(row.totalTokens),
+		estimatedCostUsd: Number(row.estimatedCostUsd),
+		callCount: Number(row.callCount),
+		pricedCallCount: Number(row.pricedCallCount),
+		unpricedTokens: Number(row.unpricedTokens),
+		reviewedCallCount: Number(row.reviewedCallCount),
+		reviewedTokens: Number(row.reviewedTokens),
+		reviewedCostMicros: Number(row.reviewedCostMicros),
+		retiredCallCount: Number(row.retiredCallCount),
+	}));
+}
 
 /**
  * Closed organization-days in the lookback that have raw calls but no fresh

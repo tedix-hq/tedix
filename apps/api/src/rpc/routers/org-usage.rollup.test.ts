@@ -234,10 +234,11 @@ function context(db: DbClient): BaseContext {
 	} as unknown as BaseContext;
 }
 
-/** The pre-rollup handler: every raw row in the window, folded per page. */
-async function rawLedgerUsage(
+/** The pre-rollup drilldown: every raw row in the window, folded per page. */
+async function rawLedgerDrilldown(
 	db: DbClient,
 	window: { from: string; to: string; days: number },
+	sessionLimit?: number,
 ) {
 	const parts = [];
 	let cursor: { snapshotAt: string; id: string } | undefined;
@@ -254,6 +255,7 @@ async function rawLedgerUsage(
 				rows: normalizeLedgerRows(rows),
 				period: "30d",
 				days: window.days,
+				sessionLimit,
 			}),
 		);
 		if (rows.length < 5_000) break;
@@ -261,9 +263,24 @@ async function rawLedgerUsage(
 		if (!last) break;
 		cursor = { snapshotAt: last.snapshotAt, id: last.id };
 	}
-	return projectOrgUsageBreakdowns(
-		mergeCostDrilldowns({ parts, period: "30d", days: window.days }),
-	);
+	return mergeCostDrilldowns({ parts, period: "30d", days: window.days });
+}
+
+async function rawLedgerUsage(
+	db: DbClient,
+	window: { from: string; to: string; days: number },
+) {
+	return projectOrgUsageBreakdowns(await rawLedgerDrilldown(db, window));
+}
+
+/** Raw ledger rows a read of every row in the window touches. */
+async function rawRowsInWindow(
+	db: DbClient,
+	window: { from: string; to: string; days: number },
+) {
+	reads.raw = 0;
+	await rawLedgerDrilldown(db, window);
+	return reads.raw;
 }
 
 async function usage(db: DbClient, window?: { from: string; to: string }) {
@@ -357,21 +374,23 @@ describe("organization usage from daily rollups", () => {
 			days: 30,
 		};
 
+		const rawRows = await rawRowsInWindow(db, window);
+
+		// Without stored rollups, closed days are folded at read time.
 		const before = await usage(db);
 		expect(before.result.window).toEqual({ from: window.from, to: window.to });
 		expect(sections(before.result)).toEqual(await rawLedgerUsage(db, window));
 		expect(before.reads.rollup).toBe(0);
+		expect(before.reads.raw).toBeLessThan(rawRows / 5);
 
 		const built = await rebuildClosedCostRollups(db, NOW);
 		// 32 closed days; today stays on raw rows.
 		expect(built).toEqual({ built: 32, failed: 0 });
 		const after = await usage(db);
 		expect(after.result).toEqual(before.result);
-		expect(after.reads.raw + after.reads.rollup).toBeLessThan(
-			before.reads.raw / 5,
-		);
+		expect(after.reads.raw + after.reads.rollup).toBeLessThan(rawRows / 5);
 		console.info(
-			`[org-usage rollup] 30-day window rows read: raw-only=${before.reads.raw} rollup path=${after.reads.raw} raw + ${after.reads.rollup} rollup`,
+			`[org-usage rollup] 30-day window rows read: raw-only=${rawRows} folded=${before.reads.raw} raw rollup path=${after.reads.raw} raw + ${after.reads.rollup} rollup`,
 		);
 
 		// Late rows and new evidence for closed days fall back to raw for that day.
@@ -448,14 +467,14 @@ describe("organization usage from daily rollups", () => {
 			.values(
 				evidenceRow("reviewed-call", "2026-09-20T09:00:00.000Z", 375_000, 1),
 			);
-		const drilldown = async () => {
-			reads.raw = 0;
-			const result = await createRouterClient(orgUsageContractRouter, {
-				context: context(db),
-			}).getCostDrilldown({ organizationId: ORG, period: "30d" });
-			// Problem-row samples name single calls; rollup days have none. A
-			// rollup does not keep why a call went unpriced, so it cannot split
-			// ingestion-flagged calls from other unpriced ones.
+		// Problem-row samples name single calls; rollup days have none. A
+		// rollup does not keep why a call went unpriced, so it cannot split
+		// ingestion-flagged calls from other unpriced ones.
+		const comparable = <
+			T extends Awaited<ReturnType<typeof rawLedgerDrilldown>>,
+		>(
+			result: T,
+		) => {
 			const { recentProblemRows: _, ...dataQuality } = result.dataQuality;
 			dataQuality.issues = dataQuality.issues.filter(
 				(issue) => issue.code !== "ingestion_quarantined",
@@ -463,9 +482,28 @@ describe("organization usage from daily rollups", () => {
 			dataQuality.byTedi = [...dataQuality.byTedi].sort((a, b) =>
 				a.tediId.localeCompare(b.tediId),
 			);
-			return { ...result, dataQuality, rawRows: reads.raw };
+			return { ...result, dataQuality };
 		};
-		const { rawRows: rawOnly, ...raw } = await drilldown();
+		const window = {
+			from: new Date(NOW.getTime() - 30 * 86_400_000).toISOString(),
+			to: NOW.toISOString(),
+			days: 30,
+		};
+		const rawOnly = await rawRowsInWindow(db, window);
+		const raw = comparable(await rawLedgerDrilldown(db, window, 50));
+		const drilldown = async () => {
+			reads.raw = 0;
+			const {
+				organization: _organization,
+				period: _period,
+				window: _window,
+				...result
+			} = await createRouterClient(orgUsageContractRouter, {
+				context: context(db),
+			}).getCostDrilldown({ organizationId: ORG, period: "30d" });
+			return { ...comparable(result), rawRows: reads.raw };
+		};
+		const { rawRows: foldedRows, ...folded } = await drilldown();
 		await rebuildClosedCostRollups(db, NOW);
 		const { rawRows, ...fromRollups } = await drilldown();
 		const lists = [
@@ -481,14 +519,17 @@ describe("organization usage from daily rollups", () => {
 					([key]) => !(lists as readonly string[]).includes(key),
 				),
 			);
-		expectSameMoney(withoutLists(fromRollups), withoutLists(raw));
-		// Breakdowns agree as sets; equal-cost ties may change order.
-		for (const key of lists)
-			expectSameMoney(
-				[...fromRollups[key]].sort((a, b) => a.key.localeCompare(b.key)),
-				[...raw[key]].sort((a, b) => a.key.localeCompare(b.key)),
-				key,
-			);
+		for (const result of [folded, fromRollups]) {
+			expectSameMoney(withoutLists(result), withoutLists(raw));
+			// Breakdowns agree as sets; equal-cost ties may change order.
+			for (const key of lists)
+				expectSameMoney(
+					[...result[key]].sort((a, b) => a.key.localeCompare(b.key)),
+					[...raw[key]].sort((a, b) => a.key.localeCompare(b.key)),
+					key,
+				);
+		}
+		expect(foldedRows).toBeLessThan(rawOnly / 5);
 		expect(rawRows).toBeLessThan(rawOnly / 5);
 	});
 
@@ -502,13 +543,30 @@ describe("organization usage from daily rollups", () => {
 			}).getBillingLedger({ organizationId: ORG, period: "30d", limit: 3 });
 			return { result, rawRows: reads.raw };
 		};
+		const window = {
+			from: new Date(NOW.getTime() - 30 * 86_400_000).toISOString(),
+			to: NOW.toISOString(),
+			days: 30,
+		};
+		const rawOnly = await rawRowsInWindow(db, window);
+		const newest = await listOrgCallCostLedger(db, {
+			organizationId: ORG,
+			from: window.from,
+			to: window.to,
+			limit: 3,
+		});
 		const raw = await ledger();
+		expect(raw.result.rows.map((row) => row.id)).toEqual(
+			newest.map((row) => row.id),
+		);
+		expect(raw.result.pagination.totalRows).toBe(rawOnly);
 		await rebuildClosedCostRollups(db, NOW);
 		const fromRollups = await ledger();
 		expect(fromRollups.result.rows).toEqual(raw.result.rows);
 		expect(fromRollups.result.pagination).toEqual(raw.result.pagination);
 		expectSameMoney(fromRollups.result.totals, raw.result.totals);
-		expect(fromRollups.rawRows).toBeLessThan(raw.rawRows / 5);
+		expect(raw.rawRows).toBeLessThan(rawOnly / 5);
+		expect(fromRollups.rawRows).toBeLessThan(rawOnly / 5);
 	});
 
 	it("filters by the provider deployment id as well as the model", async () => {
