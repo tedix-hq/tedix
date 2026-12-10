@@ -621,6 +621,96 @@ const getOrgUsageProcedure = authedOs.getOrgUsage
 		};
 	});
 
+interface CostDrilldownFilters {
+	tediId?: string;
+	source?: string;
+	model?: string;
+	includeUnattributed: boolean;
+}
+
+/**
+ * Drilldown parts for a window: closed days from daily rollups, the rest from
+ * raw ledger pages. Reading every raw row of 7 or 30 days (~50k-200k for a
+ * busy organization) outran the request budget.
+ */
+async function loadCostDrilldownParts(
+	db: BaseContext["db"],
+	params: {
+		organizationId: string;
+		window: { from: string; to: string; days: number };
+		period: CostPeriod;
+		filters: CostDrilldownFilters;
+		sessionLimit?: number;
+	},
+) {
+	const { organizationId, window, period, filters, sessionLimit } = params;
+	const { tediId, source, model, includeUnattributed } = filters;
+	const { rollups, rawRanges } = await planUsageSources(
+		db,
+		organizationId,
+		window,
+		new Date(),
+	);
+	const parts = [
+		buildCostDrilldown({
+			rows: rollups
+				.filter(
+					(row) =>
+						(!tediId || row.tediId === tediId) &&
+						(!source || row.source === source) &&
+						(!model || row.model === model) &&
+						(includeUnattributed || row.sessionType !== "unattributed"),
+				)
+				.flatMap((row) => {
+					const grain = rollupContribution(row);
+					return rollupLedgerRows({
+						...grain,
+						inputTokens: row.inputTokens,
+						outputTokens: row.outputTokens,
+						cacheReadTokens: row.cacheReadTokens,
+						cacheWriteTokens: row.cacheWriteTokens,
+						estimatedCostUsd: row.estimatedCostUsd,
+						callCount: row.callCount,
+						pricedCallCount: row.pricedCallCount,
+						reviewedCallCount: row.reviewedCallCount,
+						reviewedTokens: row.reviewedTokens,
+						reviewedCostMicros: row.reviewedCostMicros,
+						retiredCallCount: row.retiredCallCount,
+					});
+				}),
+			period,
+			days: window.days,
+			sessionLimit,
+		}),
+	];
+	for (const range of rawRanges) {
+		let cursor: { snapshotAt: string; id: string } | undefined;
+		for (;;) {
+			const ledgerRows = await listOrgCallCostLedger(db, {
+				organizationId,
+				from: range.from,
+				to: range.to,
+				...filters,
+				limit: BILLING_LEDGER_AGGREGATION_PAGE_SIZE,
+				cursor,
+			});
+			parts.push(
+				buildCostDrilldown({
+					rows: normalizeLedgerRows(ledgerRows),
+					period,
+					days: window.days,
+					sessionLimit,
+				}),
+			);
+			if (ledgerRows.length < BILLING_LEDGER_AGGREGATION_PAGE_SIZE) break;
+			const last = ledgerRows.at(-1);
+			if (!last) break;
+			cursor = { snapshotAt: last.snapshotAt, id: last.id };
+		}
+	}
+	return parts;
+}
+
 const getCostDrilldownProcedure = authedOs.getCostDrilldown
 	.use(AUTHZ.billingRead)
 	.handler(async ({ input, context }) => {
@@ -653,74 +743,13 @@ const getCostDrilldownProcedure = authedOs.getCostDrilldown
 		}
 
 		const window = usageWindow(period);
-		// Closed days come from daily rollups; reading every raw row of 30 days
-		// (~170k for a busy organization) outran the D1 read budget.
-		const { rollups, rawRanges } = await planUsageSources(
-			db,
+		const drilldownParts = await loadCostDrilldownParts(db, {
 			organizationId,
 			window,
-			new Date(),
-		);
-		const drilldownParts = [
-			buildCostDrilldown({
-				rows: rollups
-					.filter(
-						(row) =>
-							(!tediId || row.tediId === tediId) &&
-							(!source || row.source === source) &&
-							(!model || row.model === model) &&
-							(includeUnattributed || row.sessionType !== "unattributed"),
-					)
-					.flatMap((row) => {
-						const grain = rollupContribution(row);
-						return rollupLedgerRows({
-							...grain,
-							inputTokens: row.inputTokens,
-							outputTokens: row.outputTokens,
-							cacheReadTokens: row.cacheReadTokens,
-							cacheWriteTokens: row.cacheWriteTokens,
-							estimatedCostUsd: row.estimatedCostUsd,
-							callCount: row.callCount,
-							pricedCallCount: row.pricedCallCount,
-							reviewedCallCount: row.reviewedCallCount,
-							reviewedTokens: row.reviewedTokens,
-							reviewedCostMicros: row.reviewedCostMicros,
-							retiredCallCount: row.retiredCallCount,
-						});
-					}),
-				period,
-				days: window.days,
-				sessionLimit,
-			}),
-		];
-		for (const range of rawRanges) {
-			let cursor: { snapshotAt: string; id: string } | undefined;
-			for (;;) {
-				const ledgerRows = await listOrgCallCostLedger(db, {
-					organizationId,
-					from: range.from,
-					to: range.to,
-					tediId,
-					source,
-					model,
-					includeUnattributed,
-					limit: BILLING_LEDGER_AGGREGATION_PAGE_SIZE,
-					cursor,
-				});
-				drilldownParts.push(
-					buildCostDrilldown({
-						rows: normalizeLedgerRows(ledgerRows),
-						period,
-						days: window.days,
-						sessionLimit,
-					}),
-				);
-				if (ledgerRows.length < BILLING_LEDGER_AGGREGATION_PAGE_SIZE) break;
-				const last = ledgerRows.at(-1);
-				if (!last) break;
-				cursor = { snapshotAt: last.snapshotAt, id: last.id };
-			}
-		}
+			period,
+			filters: { tediId, source, model, includeUnattributed },
+			sessionLimit,
+		});
 
 		const drilldown = mergeCostDrilldowns({
 			parts: drilldownParts,
@@ -776,39 +805,20 @@ const getBillingLedgerProcedure = authedOs.getBillingLedger
 		}
 
 		const window = usageWindow(period);
-		const drilldownParts = [];
-		const rows = [];
-		let cursor: { snapshotAt: string; id: string } | undefined;
-
-		for (;;) {
-			const ledgerRows = await listOrgCallCostLedger(db, {
+		const filters = { tediId, source, model, includeUnattributed };
+		// Totals fold closed days from rollups; only the newest `limit` rows are
+		// read for the listing, so a 7- or 30-day window stays a bounded read.
+		const [drilldownParts, ledgerRows] = await Promise.all([
+			loadCostDrilldownParts(db, { organizationId, window, period, filters }),
+			listOrgCallCostLedger(db, {
 				organizationId,
 				from: window.from,
 				to: window.to,
-				tediId,
-				source,
-				model,
-				includeUnattributed,
-				limit: BILLING_LEDGER_AGGREGATION_PAGE_SIZE,
-				cursor,
-			});
-			const normalized = normalizeLedgerRows(ledgerRows);
-			drilldownParts.push(
-				buildCostDrilldown({
-					rows: normalized,
-					period,
-					days: window.days,
-				}),
-			);
-			if (rows.length < limit) {
-				rows.push(...normalized.slice(0, limit - rows.length));
-			}
-			if (ledgerRows.length < BILLING_LEDGER_AGGREGATION_PAGE_SIZE) break;
-
-			const last = ledgerRows.at(-1);
-			if (!last) break;
-			cursor = { snapshotAt: last.snapshotAt, id: last.id };
-		}
+				...filters,
+				limit,
+			}),
+		]);
+		const rows = normalizeLedgerRows(ledgerRows);
 
 		const drilldown = mergeCostDrilldowns({
 			parts: drilldownParts,

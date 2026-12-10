@@ -186,12 +186,23 @@ export async function rebuildCostRollupDay(
 				tediCallCosts.success,
 			),
 	);
+	const remove = db
+		.delete(rollups)
+		.where(
+			and(eq(rollups.organizationId, organizationId), eq(rollups.day, day)),
+		);
+	if (!postgres) {
+		await db.batch([remove, replace]);
+		return;
+	}
+	// The sequence is not owned by the column, so copying D1 rows with their ids
+	// left it behind them and every rebuild hit the primary key. Raise it past
+	// the table's highest id first.
 	await db.batch([
-		db
-			.delete(rollups)
-			.where(
-				and(eq(rollups.organizationId, organizationId), eq(rollups.day, day)),
-			),
+		remove,
+		db.run(
+			sql`SELECT setval('billing_cost_rollups_id_seq', GREATEST((SELECT COALESCE(MAX(id), 0) FROM billing_cost_rollups), (SELECT last_value FROM billing_cost_rollups_id_seq)))`,
+		),
 		replace,
 	]);
 }

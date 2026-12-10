@@ -491,6 +491,25 @@ describe("organization usage from daily rollups", () => {
 			);
 		expect(rawRows).toBeLessThan(rawOnly / 5);
 	});
+
+	it("lists the newest ledger rows and folds closed days from rollups", async () => {
+		const { db, call } = await fixture();
+		await seedLedger(call);
+		const ledger = async () => {
+			reads.raw = 0;
+			const result = await createRouterClient(orgUsageContractRouter, {
+				context: context(db),
+			}).getBillingLedger({ organizationId: ORG, period: "30d", limit: 3 });
+			return { result, rawRows: reads.raw };
+		};
+		const raw = await ledger();
+		await rebuildClosedCostRollups(db, NOW);
+		const fromRollups = await ledger();
+		expect(fromRollups.result.rows).toEqual(raw.result.rows);
+		expect(fromRollups.result.pagination).toEqual(raw.result.pagination);
+		expectSameMoney(fromRollups.result.totals, raw.result.totals);
+		expect(fromRollups.rawRows).toBeLessThan(raw.rawRows / 5);
+	});
 });
 
 function evidenceRow(

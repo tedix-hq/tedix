@@ -233,6 +233,32 @@ for (const store of ["d1", "postgres"] as const)
 				costBasis: "unknown",
 				dataQuality: "ok",
 			});
+			// A row copied from D1 keeps its id; the rebuild must not reuse it.
+			await db.insert(coreTable(db, billingCostRollups)).values({
+				id: 1,
+				organizationId: "orchard",
+				day: "2026-09-19",
+				sessionType: "kernel",
+				source: "copied",
+				model: "native",
+				costBasis: "unknown",
+				success: true,
+				inputTokens: 0,
+				outputTokens: 0,
+				cacheReadTokens: 0,
+				cacheWriteTokens: 0,
+				totalTokens: 0,
+				estimatedCostUsd: 0,
+				callCount: 1,
+				pricedCallCount: 0,
+				unpricedTokens: 0,
+				reviewedCallCount: 0,
+				reviewedTokens: 0,
+				reviewedCostMicros: 0,
+				retiredCallCount: 0,
+				latestSnapshotAt: "2026-09-19T10:00:00.000Z",
+				latestCallId: "copied-call",
+			});
 			await rebuildCostRollupDay(query, "orchard", "2026-09-20", {
 				now: new Date("2026-09-25T00:00:00.000Z"),
 			});
