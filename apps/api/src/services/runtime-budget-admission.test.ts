@@ -17,11 +17,13 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getTedixCreditsOff: mocks.tedixCreditsOff,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getPublishedModelCatalog: async () =>
-		modelCatalogConfig([
-			modelCatalogEntry("workers-ai/test"),
-			modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),
-		]),
+	getModelCatalogConfig: async (_db: unknown, organizationId: string) =>
+		organizationId === "org-no-providers"
+			? modelCatalogConfig([modelCatalogEntry("azure-openai/gpt-5.6-sol")])
+			: modelCatalogConfig([
+					modelCatalogEntry("workers-ai/test"),
+					modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),
+				]),
 }));
 vi.mock("@tedix/db/queries/runtime-entitlements", () => ({
 	runtimeEntitlementIsActive: (entitlement: any, nowMs: number) =>
@@ -454,6 +456,20 @@ it("refuses an unregistered model before reserving spend even without tier restr
 		db: {} as never,
 		env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
 		request: { ...request("managed"), model: "unregistered" },
+		nowMs,
+	});
+	expect(result).toMatchObject({
+		allowed: false,
+		code: "model_tier_not_allowed",
+	});
+	expect(mocks.wallet).not.toHaveBeenCalled();
+});
+
+it("refuses a registered model the organization has not enabled", async () => {
+	const result = await authorizeRuntimeBudget({
+		db: {} as never,
+		env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
+		request: { ...request("managed"), organizationId: "org-no-providers" },
 		nowMs,
 	});
 	expect(result).toMatchObject({
