@@ -6,12 +6,18 @@ import { expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	remove: vi.fn(),
+	removeMany: vi.fn(),
+	canManage: { value: true },
+}));
+vi.mock("@/lib/tedi-permissions", () => ({
+	useCanManageTedis: () => mocks.canManage.value,
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		tedis: {
 			listSessionStates: mocks.list,
 			deleteSession: mocks.remove,
+			deleteSessions: mocks.removeMany,
 		},
 	},
 }));
@@ -98,4 +104,96 @@ it("lists live sessions and deletes one only after confirming", async () => {
 	});
 	act(() => root.unmount());
 	host.remove();
+});
+
+async function mount() {
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	await act(async () =>
+		root.render(
+			<QueryClientProvider client={client}>
+				<TediSessions tediId={TEDI_ID} />
+			</QueryClientProvider>,
+		),
+	);
+	await waitFor(() => host.textContent?.includes("Main chat") === true);
+	return {
+		host,
+		unmount: () => {
+			act(() => root.unmount());
+			host.remove();
+		},
+	};
+}
+
+const findButton = (root: ParentNode, label: string) =>
+	[...root.querySelectorAll("button")].find((b) => b.textContent === label);
+
+it("previews the count, then deletes older sessions after confirming and refreshes the list", async () => {
+	mocks.canManage.value = true;
+	mocks.list.mockClear();
+	mocks.list.mockResolvedValue({
+		states: [state("agent:main:main", "Main chat", null)],
+	});
+	mocks.removeMany
+		.mockResolvedValueOnce({ matched: ["a", "b"], deleted: 0, dryRun: true })
+		.mockResolvedValueOnce({ matched: ["a", "b"], deleted: 2, dryRun: false });
+	const { host, unmount } = await mount();
+	const listCalls = mocks.list.mock.calls.length;
+
+	await act(async () => findButton(host, "90 days")!.click());
+	await act(async () => findButton(host, "Delete older sessions")!.click());
+	await waitFor(
+		() => findButton(document.body, "Delete sessions") !== undefined,
+	);
+	expect(mocks.removeMany).toHaveBeenCalledTimes(1);
+	expect(mocks.removeMany.mock.calls[0]?.[0]).toEqual({
+		tediId: TEDI_ID,
+		olderThanDays: 90,
+		dryRun: true,
+	});
+	expect(document.body.textContent).toContain(
+		"2 sessions with no activity in the last 90 days",
+	);
+
+	await act(async () => findButton(document.body, "Delete sessions")!.click());
+	await waitFor(() => mocks.removeMany.mock.calls.length === 2);
+	expect(mocks.removeMany.mock.calls[1]?.[0]).toEqual({
+		tediId: TEDI_ID,
+		olderThanDays: 90,
+		dryRun: false,
+	});
+	await waitFor(() => mocks.list.mock.calls.length > listCalls);
+	unmount();
+});
+
+it("deletes nothing when no session is old enough, and hides the action without permission", async () => {
+	mocks.canManage.value = true;
+	mocks.removeMany.mockReset();
+	mocks.removeMany.mockResolvedValue({ matched: [], deleted: 0, dryRun: true });
+	mocks.list.mockResolvedValue({
+		states: [state("agent:main:main", "Main chat", null)],
+	});
+	let view = await mount();
+	await act(async () =>
+		findButton(view.host, "Delete older sessions")!.click(),
+	);
+	await waitFor(
+		() =>
+			view.host.textContent?.includes(
+				"No sessions have been idle for more than 30 days.",
+			) === true,
+	);
+	expect(findButton(document.body, "Delete sessions")).toBeUndefined();
+	expect(mocks.removeMany).toHaveBeenCalledTimes(1);
+	view.unmount();
+
+	mocks.canManage.value = false;
+	view = await mount();
+	expect(findButton(view.host, "Delete older sessions")).toBeUndefined();
+	view.unmount();
 });

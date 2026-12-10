@@ -3,9 +3,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
+import { useCanManageTedis } from "@/lib/tedi-permissions";
+
+const AGE_OPTIONS = [
+	{ value: "7", label: "7 days" },
+	{ value: "30", label: "30 days" },
+	{ value: "90", label: "90 days" },
+] as const;
+
+function sessionCount(count: number) {
+	return `${count} ${count === 1 ? "session" : "sessions"}`;
+}
 
 export function TediSessions({ tediId }: { tediId: string }) {
 	const queryClient = useQueryClient();
@@ -20,6 +33,41 @@ export function TediSessions({ tediId }: { tediId: string }) {
 		mutationFn: (sessionKey: string) =>
 			osApi.tedis.deleteSession({ tediId, sessionKey }),
 		onSuccess: () => setTarget(null),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+	});
+	const canManage = useCanManageTedis();
+	const [age, setAge] = useState<(typeof AGE_OPTIONS)[number]["value"]>("30");
+	const [bulk, setBulk] = useState<{ days: number; count: number } | null>(
+		null,
+	);
+	const [bulkOpen, setBulkOpen] = useState(false);
+	const [emptyDays, setEmptyDays] = useState<number | null>(null);
+	const preview = useMutation({
+		mutationFn: (days: number) =>
+			osApi.tedis.deleteSessions({
+				tediId,
+				olderThanDays: days,
+				dryRun: true,
+			}),
+		onSuccess: (result, days) => {
+			if (result.matched.length === 0) {
+				setEmptyDays(days);
+				return;
+			}
+			setEmptyDays(null);
+			setBulk({ days, count: result.matched.length });
+			setBulkOpen(true);
+		},
+	});
+	const removeOlder = useMutation({
+		mutationFn: (days: number) =>
+			osApi.tedis.deleteSessions({
+				tediId,
+				olderThanDays: days,
+				dryRun: false,
+			}),
+		onSuccess: () => setBulkOpen(false),
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 	});
@@ -69,6 +117,48 @@ export function TediSessions({ tediId }: { tediId: string }) {
 					);
 				})}
 			</ul>
+			{canManage && (
+				<div
+					className="grid gap-2"
+					role="group"
+					aria-label="Delete older sessions"
+				>
+					<Text role="label" tone="secondary">
+						Delete sessions with no activity in the last
+					</Text>
+					<div className="flex flex-wrap items-center gap-2">
+						<SegmentedControl
+							ariaLabel="Session age"
+							value={age}
+							options={AGE_OPTIONS}
+							onValueChange={(value) => {
+								setAge(value);
+								setEmptyDays(null);
+								preview.reset();
+							}}
+						/>
+						<Button
+							variant="outline"
+							size="sm"
+							loading={preview.isPending}
+							onClick={() => {
+								removeOlder.reset();
+								preview.mutate(Number(age));
+							}}
+						>
+							Delete older sessions
+						</Button>
+					</div>
+					{emptyDays !== null && (
+						<Text role="label" tone="secondary">
+							No sessions have been idle for more than {emptyDays} days.
+						</Text>
+					)}
+					{preview.isError && (
+						<Text role="label">{errorMessage(preview.error)}</Text>
+					)}
+				</div>
+			)}
 			<ConfirmDialog
 				open={target !== null}
 				onOpenChange={(open) => {
@@ -83,6 +173,19 @@ export function TediSessions({ tediId }: { tediId: string }) {
 				isPending={remove.isPending}
 				error={remove.error}
 				onConfirm={() => target && remove.mutate(target.sessionKey)}
+			/>
+			<ConfirmDialog
+				open={bulkOpen}
+				onOpenChange={setBulkOpen}
+				title={`Delete ${sessionCount(bulk?.count ?? 0)}?`}
+				description={`${sessionCount(bulk?.count ?? 0)} with no activity in the last ${bulk?.days ?? 0} days will be removed from this tedi's session list. The main session is kept.`}
+				confirmLabel="Delete sessions"
+				pendingLabel="Deleting…"
+				retryLabel="Try again"
+				destructive
+				isPending={removeOlder.isPending}
+				error={removeOlder.error}
+				onConfirm={() => bulk && removeOlder.mutate(bulk.days)}
 			/>
 		</section>
 	);
