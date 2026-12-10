@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
 	list: vi.fn(),
 	remove: vi.fn(),
 	removeMany: vi.fn(),
+	update: vi.fn(),
 	canManage: { value: true },
 }));
 vi.mock("@/lib/tedi-permissions", () => ({
@@ -18,6 +19,7 @@ vi.mock("@/lib/api", () => ({
 			listSessionStates: mocks.list,
 			deleteSession: mocks.remove,
 			deleteSessions: mocks.removeMany,
+			updateSessionState: mocks.update,
 		},
 	},
 }));
@@ -196,4 +198,59 @@ it("deletes nothing when no session is old enough, and hides the action without 
 	view = await mount();
 	expect(findButton(view.host, "Delete older sessions")).toBeUndefined();
 	view.unmount();
+});
+
+it("lists pinned sessions first and renames and pins through updateSessionState", async () => {
+	mocks.canManage.value = true;
+	mocks.list.mockResolvedValue({
+		states: [
+			state("agent:main:main", "Main chat", null),
+			{
+				...state("agent:main:pinned", "Pinned chat", null),
+				pinnedAt: "2026-12-03T00:00:00.000Z",
+			},
+		],
+	});
+	mocks.update.mockResolvedValue({});
+	const { host, unmount } = await mount();
+	const text = host.textContent ?? "";
+	expect(text.indexOf("Pinned chat")).toBeLessThan(text.indexOf("Main chat"));
+
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>(
+				'button[aria-label="Pin session Main chat"]',
+			)!
+			.click(),
+	);
+	await waitFor(() => mocks.update.mock.calls.length === 1);
+	expect(mocks.update.mock.calls[0]?.[0]).toEqual({
+		tediId: TEDI_ID,
+		sessionKey: "agent:main:main",
+		pinned: true,
+	});
+
+	await act(async () =>
+		host
+			.querySelector<HTMLButtonElement>(
+				'button[aria-label="Rename session Main chat"]',
+			)!
+			.click(),
+	);
+	const input = host.querySelector<HTMLInputElement>("input")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!.call(input, "Renamed");
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => findButton(host, "Save")!.click());
+	await waitFor(() => mocks.update.mock.calls.length === 2);
+	expect(mocks.update.mock.calls[1]?.[0]).toEqual({
+		tediId: TEDI_ID,
+		sessionKey: "agent:main:main",
+		title: "Renamed",
+	});
+	unmount();
 });

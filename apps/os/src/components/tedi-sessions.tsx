@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Text } from "@/components/kumo/text";
 import { osApi } from "@/lib/api";
@@ -36,6 +37,20 @@ export function TediSessions({ tediId }: { tediId: string }) {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 	});
+	const update = useMutation({
+		mutationFn: (input: {
+			sessionKey: string;
+			title?: string;
+			pinned?: boolean;
+		}) => osApi.tedis.updateSessionState({ tediId, ...input }),
+		onSuccess: () => setEditing(null),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
+	});
+	const [editing, setEditing] = useState<{
+		sessionKey: string;
+		draft: string;
+	} | null>(null);
 	const canManage = useCanManageTedis();
 	const [age, setAge] = useState<(typeof AGE_OPTIONS)[number]["value"]>("30");
 	const [bulk, setBulk] = useState<{ days: number; count: number } | null>(
@@ -71,7 +86,9 @@ export function TediSessions({ tediId }: { tediId: string }) {
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: osQueryKeys.tedis() }),
 	});
-	const sessions = list.data?.states.filter((state) => !state.deletedAt) ?? [];
+	const sessions = (
+		list.data?.states.filter((state) => !state.deletedAt) ?? []
+	).sort((a, b) => Number(!!b.pinnedAt) - Number(!!a.pinnedAt));
 
 	return (
 		<section className="grid min-w-0 gap-3" aria-label="Sessions">
@@ -99,9 +116,88 @@ export function TediSessions({ tediId }: { tediId: string }) {
 							key={state.sessionKey}
 							className="flex flex-wrap items-center gap-2"
 						>
-							<Text role="label" className="break-all">
-								{label}
-							</Text>
+							{editing?.sessionKey === state.sessionKey ? (
+								<form
+									className="flex flex-wrap items-center gap-2"
+									onSubmit={(event) => {
+										event.preventDefault();
+										const title = editing.draft.trim();
+										if (title) {
+											update.mutate({
+												sessionKey: state.sessionKey,
+												title,
+											});
+										}
+									}}
+								>
+									<Input
+										size="sm"
+										aria-label={`Session title for ${label}`}
+										value={editing.draft}
+										maxLength={80}
+										autoFocus
+										onChange={(event) =>
+											setEditing({
+												sessionKey: state.sessionKey,
+												draft: event.target.value,
+											})
+										}
+									/>
+									<Button
+										type="submit"
+										variant="outline"
+										size="sm"
+										loading={update.isPending}
+									>
+										Save
+									</Button>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => setEditing(null)}
+									>
+										Cancel
+									</Button>
+									{update.isError && (
+										<Text role="label">{errorMessage(update.error)}</Text>
+									)}
+								</form>
+							) : (
+								<>
+									<Text role="label" className="break-all">
+										{state.pinnedAt ? "📌 " : ""}
+										{label}
+									</Text>
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label={`Rename session ${label}`}
+										onClick={() => {
+											update.reset();
+											setEditing({
+												sessionKey: state.sessionKey,
+												draft: label,
+											});
+										}}
+									>
+										Rename
+									</Button>
+									<Button
+										variant="outline"
+										size="sm"
+										aria-label={`${state.pinnedAt ? "Unpin" : "Pin"} session ${label}`}
+										onClick={() =>
+											update.mutate({
+												sessionKey: state.sessionKey,
+												pinned: !state.pinnedAt,
+											})
+										}
+									>
+										{state.pinnedAt ? "Unpin" : "Pin"}
+									</Button>
+								</>
+							)}
 							<Button
 								variant="outline"
 								size="sm"
