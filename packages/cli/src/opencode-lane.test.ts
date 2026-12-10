@@ -209,7 +209,7 @@ reply({ stopReason: 'end_turn', usage: { inputTokens: 150, outputTokens: 30, cac
 		provider: "fictional",
 		reasoningEffort: null,
 		finalMessage: "final result",
-		tools: { shell: 1 },
+		tools: { bash: 1 },
 		usage: { input: 150, output: 30, cached: 40, reasoning: 0 },
 	});
 	const calls = agent.calls();
