@@ -85,6 +85,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 const commandOptions: Record<string, string[]> = {
 	usage: ["--period", "--tedi", "--source", "--model"],
 	events: ["--yes"],
+	roles: ["--yes"],
 	harness: ["--base"],
 	open: ["--print"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
@@ -363,7 +364,7 @@ export function parseOptions(argv: string[]): {
 				options.updateCheck = true;
 				break;
 			case "--yes":
-				if (command !== "events") {
+				if (!commandOptions[command ?? ""]?.includes("--yes")) {
 					throw unknownOptionError(command ?? "chat", arg, [
 						...GLOBAL_OPTIONS,
 						...commandOptionNames(command ?? "chat"),

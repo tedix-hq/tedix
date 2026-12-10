@@ -14,6 +14,7 @@ import { workSchedulerContract } from "@tedix/api-contract/contracts/work-schedu
 import { membersContract } from "@tedix/api-contract/contracts/members";
 import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
 import { rulesContract } from "@tedix/api-contract/contracts/rules";
+import { roleTemplatesContract } from "@tedix/api-contract/contracts/role-templates";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
 
@@ -34,6 +35,7 @@ const contracts = {
 	providerEvents: providerEventsContract,
 	members: membersContract,
 	rules: rulesContract,
+	roleTemplates: roleTemplatesContract,
 };
 
 export class WorkWriteClientBug extends Error {

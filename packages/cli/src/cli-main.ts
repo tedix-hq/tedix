@@ -6,6 +6,7 @@ import { runMachinesCommand } from "./machines";
 import { runMembersCommand } from "./members";
 import { runRulesCommand } from "./rules";
 import { runProviderEventsCommand } from "./provider-events";
+import { runRolesCommand } from "./roles";
 import { runDecideCommand } from "./decide";
 import {
 	recordSessionScope,
@@ -1655,6 +1656,23 @@ export async function main() {
 		}
 		if (command === "events") {
 			process.exitCode = await runProviderEventsCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				yes: options.yes,
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			});
+			return;
+		}
+		if (command === "roles") {
+			process.exitCode = await runRolesCommand({
 				client,
 				json: options.json,
 				positionals: options.positionals ?? [],

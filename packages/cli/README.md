@@ -566,6 +566,21 @@ prints one rule with its reason, source and earlier revisions. Both are read-onl
 need the `mcp:memory` scope, and personal rules are visible only to their owner.
 Approving a pending rule stays with people in Tedix OS.
 
+## Role templates
+
+`tedix roles list` shows your organization's role templates and the platform
+templates, with each template's key, owner (`org` or `platform`), state
+(`active` or `archived`) and ID. `tedix roles copy <template>` copies an active
+platform template, named by key or ID, into your organization; it needs an
+organization owner or admin. `tedix roles apply <template> <tedi-id>` sets an
+existing tedi's persona, tags and standing objectives from an active template.
+Your organization's template wins over a platform template with the same key.
+Applying a role never grants the tedi any authority; the template's capability
+profile is shown for review only. copy and apply ask before they change
+anything (`--yes` skips the question), and apply may wait for a person to
+approve it in Tedix OS, in which case the CLI prints the approval link. Add
+`--json` for the full records.
+
 ## Capability map
 
 - `tedix capabilities coverage` shows linked skill, tedi, objective, and app

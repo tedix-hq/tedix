@@ -4,6 +4,7 @@ import { machinesUsage } from "./machines";
 import { membersUsage } from "./members";
 import { rulesUsage } from "./rules";
 import { providerEventsUsage } from "./provider-events";
+import { rolesUsage } from "./roles";
 import { decideUsage } from "./decide";
 import { COMMANDS, interactiveSlashCommands } from "./commands";
 import { agentContextUsage } from "./agent-context";
@@ -113,6 +114,16 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: providerEventsUsage,
+	},
+	{
+		name: "roles",
+		argHint: "<list|copy|apply>",
+		surface: "gateway-direct",
+		summary: "List, copy and apply organization role templates",
+		mutability: "mixed",
+		approval: "explicit",
+		output: HUMAN_JSON,
+		help: rolesUsage,
 	},
 	{
 		name: "capabilities",

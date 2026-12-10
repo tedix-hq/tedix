@@ -69,7 +69,7 @@ export const RoleTemplateSchema = z.object({
 });
 export type RoleTemplate = z.infer<typeof RoleTemplateSchema>;
 
-const ApplyRoleTemplateSummarySchema = z.object({
+export const ApplyRoleTemplateSummarySchema = z.object({
 	templateId: z.string(),
 	templateKey: z.string(),
 	tediId: z.string(),
