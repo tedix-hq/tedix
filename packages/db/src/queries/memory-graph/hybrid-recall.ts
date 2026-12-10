@@ -218,37 +218,31 @@ function tsTerms(terms: string[]): SQL {
  * "tedix") makes the OR search dense, and the dense arm ranks every eligible
  * fact: for a tedi with 25,419 private facts that ran past the 450 ms arm
  * budget on most searches (10 Dec 2026), so they returned nothing. Count
- * each term in the eligible density sample; a term the sample lacks is
- * kept only if an eligible fact holds it (an index probe, run only for those
- * terms). Keep the rarest terms, dropping any far more common than the
- * rarest. If no term is in eligible content, or the counts fail, the search
- * keeps every term as before.
+ * each term in the eligible density sample and keep the rarest, dropping
+ * any far more common than the rarest. A term the sample lacks may be held
+ * by no eligible fact; the caller then searches every term again. If the
+ * counts fail, the search keeps every term.
  */
 async function selectPostgresLexicalTerms(
 	db: DbQueryClient,
 	scope: RecallScope,
 	terms: string[],
-	vectors: { stored: SQL; fallback: SQL; content: SQL },
+	contentVector: SQL,
 	budgetMs: number | undefined,
 ): Promise<string[]> {
 	const memoryFacts = coreTable(db, d1MemoryFacts);
 	const sample = db
-		.select({ contentVector: vectors.content.as("content_vector") })
+		.select({ contentVector: contentVector.as("content_vector") })
 		.from(memoryFacts)
 		.where(eligibleColumns(db, scope))
 		.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
 		.as("lexical_term_sample");
 	const fields: Record<string, SQL.Aliased<number>> = {};
 	terms.forEach((term, order) => {
-		const match = tsTerms([term]);
-		const hits = sql`count(*) FILTER (WHERE ${sample.contentVector} @@ ${match})`;
-		// The uncorrelated EXISTS is an InitPlan; Postgres runs it only when the
-		// CASE reaches it, so sampled terms skip the probe.
 		fields[`term_${order}`] =
-			sql<number>`CASE WHEN ${hits} > 0 THEN ${hits} WHEN EXISTS (SELECT 1 FROM ${memoryFacts} WHERE ${and(
-				eligibleColumns(db, scope),
-				sql`(${vectors.stored} @@ ${match} OR (${vectors.stored} IS NULL AND ${vectors.fallback} @@ ${match}))`,
-			)}) THEN 0 ELSE -1 END`.as(`term_${order}`);
+			sql<number>`count(*) FILTER (WHERE ${sample.contentVector} @@ ${tsTerms([term])})`.as(
+				`term_${order}`,
+			);
 	});
 	const counts = db.select(fields).from(sample);
 	let row: Record<string, unknown> | undefined;
@@ -268,18 +262,16 @@ async function selectPostgresLexicalTerms(
 	} catch {
 		return terms;
 	}
-	const present = terms
-		.map((term, order) => ({
-			term,
-			order,
-			hits: Number(row?.[`term_${order}`] ?? -1),
-		}))
-		.filter(({ hits }) => hits >= 0);
-	if (!present.length) return terms;
-	// Counts come from at most 64 rows; +0.5 keeps an unsampled term's
-	// neighbours (one or two hits) instead of dropping them for a zero.
-	const rarest = Math.min(...present.map(({ hits }) => hits)) + 0.5;
-	return present
+	if (!row) return terms;
+	const counted = terms.map((term, order) => ({
+		term,
+		order,
+		hits: Number(row[`term_${order}`] ?? 0),
+	}));
+	// Counts come from at most 64 rows; +0.5 keeps a term with one or two
+	// sampled hits beside an unsampled one instead of dropping it for a zero.
+	const rarest = Math.min(...counted.map(({ hits }) => hits)) + 0.5;
+	return counted
 		.filter(({ hits }) => hits + 0.5 <= rarest * 4)
 		.sort((a, b) => a.hits - b.hits || a.order - b.order)
 		.slice(0, LEXICAL_RECALL_MAX_TERMS)
@@ -306,174 +298,181 @@ export async function lexicalRecall(
 		const fallbackVector = sql`to_tsvector('simple', coalesce(${memoryFacts.summary}, '') || E'\\n' || ${memoryFacts.content})`;
 		const contentVector = sql`coalesce(${storedVector}, ${fallbackVector})`;
 		const started = Date.now();
-		const terms =
-			fullIndex || parsed.length < 2
-				? parsed
-				: await selectPostgresLexicalTerms(
-						db,
-						scope,
-						parsed,
-						{
-							stored: storedVector,
-							fallback: fallbackVector,
-							content: contentVector,
-						},
-						budgetMs === undefined ? undefined : Math.min(150, budgetMs / 3),
-					);
-		const remainingMs =
+		const left = () =>
 			budgetMs === undefined ? undefined : budgetMs - (Date.now() - started);
-		const match = tsTerms(terms);
-		// The full vector @@ match decomposes into a content match or an
-		// entity-name match, so candidates come from two bounded arms instead of
-		// ranking every organization fact: the GIN content index, and entity
-		// names resolved entity-first through idx_memory_entities_recall_name_gin.
-		// ts_rank still uses the unchanged combined vector, so scores and order
-		// are identical; eligibility and the tenant fence apply once, outside.
-		const mention = coreTable(db, d1MemoryEntityMentions);
-		const resolution = coreTable(db, d1MemoryEntityResolutions);
-		const entity = coreTable(db, d1MemoryEntities);
-		const organizationId = scope.organizationId;
-		const contentMatch = and(
-			eligibleColumns(db, scope),
-			// Keep both match branches indexable during backfill.
-			sql`(${storedVector} @@ ${match} OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
-		);
-		// Drive from the entity name match so the GIN index bounds the arm;
-		// mentions and resolutions only fan out from the matching entities.
-		const entityArm = db
-			.select({ factId: sql<string>`${mention.sourceFactId}`.as("fact_id") })
-			.from(entity)
-			.innerJoin(
-				resolution,
-				and(
-					eq(resolution.entityId, entity.id),
-					eq(resolution.organizationId, organizationId),
-					sql`${resolution.status} = 'active'`,
-					isNull(resolution.validTo),
-				),
-			)
-			.innerJoin(
-				mention,
-				and(
-					eq(mention.id, resolution.mentionId),
-					eq(mention.organizationId, organizationId),
-				),
-			)
-			.where(
-				and(
-					eq(entity.organizationId, organizationId),
-					sql`${entity.status} = 'active'`,
-					sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
-				),
+		const search = async (
+			terms: string[],
+			remainingMs: number | undefined,
+		): Promise<RecallCandidate[]> => {
+			const match = tsTerms(terms);
+			// The full vector @@ match decomposes into a content match or an
+			// entity-name match, so candidates come from two bounded arms instead of
+			// ranking every organization fact: the GIN content index, and entity
+			// names resolved entity-first through idx_memory_entities_recall_name_gin.
+			// ts_rank still uses the unchanged combined vector, so scores and order
+			// are identical; eligibility and the tenant fence apply once, outside.
+			const mention = coreTable(db, d1MemoryEntityMentions);
+			const resolution = coreTable(db, d1MemoryEntityResolutions);
+			const entity = coreTable(db, d1MemoryEntities);
+			const organizationId = scope.organizationId;
+			const contentMatch = and(
+				eligibleColumns(db, scope),
+				// Keep both match branches indexable during backfill.
+				sql`(${storedVector} @@ ${match} OR (${storedVector} IS NULL AND ${fallbackVector} @@ ${match}))`,
 			);
-		const union = pgUnion as unknown as typeof sqliteUnion;
-		let candidates;
-		let density;
-		if (fullIndex) {
-			// Graph-anchor and explicit-clock searches keep the complete corpus.
-			candidates = union(
-				db
+			// Drive from the entity name match so the GIN index bounds the arm;
+			// mentions and resolutions only fan out from the matching entities.
+			const entityArm = db
+				.select({ factId: sql<string>`${mention.sourceFactId}`.as("fact_id") })
+				.from(entity)
+				.innerJoin(
+					resolution,
+					and(
+						eq(resolution.entityId, entity.id),
+						eq(resolution.organizationId, organizationId),
+						sql`${resolution.status} = 'active'`,
+						isNull(resolution.validTo),
+					),
+				)
+				.innerJoin(
+					mention,
+					and(
+						eq(mention.id, resolution.mentionId),
+						eq(mention.organizationId, organizationId),
+					),
+				)
+				.where(
+					and(
+						eq(entity.organizationId, organizationId),
+						sql`${entity.status} = 'active'`,
+						sql`to_tsvector('simple', ${entity.displayName}) @@ ${match}`,
+					),
+				);
+			const union = pgUnion as unknown as typeof sqliteUnion;
+			let candidates;
+			let density;
+			if (fullIndex) {
+				// Graph-anchor and explicit-clock searches keep the complete corpus.
+				candidates = union(
+					db
+						.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
+						.from(memoryFacts)
+						.where(contentMatch),
+					entityArm,
+				);
+			} else {
+				// A 64-row sample chooses between a tenant scan for common terms and
+				// an indexable filter for sparse terms. Both arms score the same
+				// vectors and apply their own ORDER BY/LIMIT.
+				const sample = db
+					.select({ contentVector: contentVector.as("content_vector") })
+					.from(memoryFacts)
+					.where(eligibleColumns(db, scope))
+					.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
+					.as("lexical_sample");
+				density = db.$with("lexical_density").as(
+					db
+						.select({
+							dense:
+								sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
+									"dense",
+								),
+						})
+						.from(sample),
+				);
+				const dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
+				const sparseArm = db
 					.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
 					.from(memoryFacts)
-					.where(contentMatch),
-				entityArm,
-			);
-		} else {
-			// A 64-row sample chooses between a tenant scan for common terms and
-			// an indexable filter for sparse terms. Both arms score the same
-			// vectors and apply their own ORDER BY/LIMIT.
-			const sample = db
-				.select({ contentVector: contentVector.as("content_vector") })
-				.from(memoryFacts)
-				.where(eligibleColumns(db, scope))
-				.limit(LEXICAL_RECALL_DENSITY_SAMPLE)
-				.as("lexical_sample");
-			density = db.$with("lexical_density").as(
-				db
+					.where(and(sql`NOT ${dense}`, contentMatch))
+					.orderBy(
+						desc(sql`ts_rank(${contentVector}, ${match})`),
+						memoryFacts.id,
+					)
+					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+				// OFFSET 0 keeps the subquery from being flattened, so its vector is
+				// computed once per row and reused by the filter and the rank.
+				const parsedFacts = db
 					.select({
-						dense:
-							sql<boolean>`count(*) > 0 AND count(*) FILTER (WHERE ${sample.contentVector} @@ ${match}) * 2 >= count(*)`.as(
-								"dense",
-							),
+						factId: sql<string>`${memoryFacts.id}`.as("parsed_fact_id"),
+						contentVector: sql`${contentVector}`.as("content_vector"),
 					})
-					.from(sample),
-			);
-			const dense = sql`(${db.select({ dense: density.dense }).from(density)})`;
-			const sparseArm = db
-				.select({ factId: sql<string>`${memoryFacts.id}`.as("fact_id") })
-				.from(memoryFacts)
-				.where(and(sql`NOT ${dense}`, contentMatch))
-				.orderBy(desc(sql`ts_rank(${contentVector}, ${match})`), memoryFacts.id)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			// OFFSET 0 keeps the subquery from being flattened, so its vector is
-			// computed once per row and reused by the filter and the rank.
-			const parsedFacts = db
-				.select({
-					factId: sql<string>`${memoryFacts.id}`.as("parsed_fact_id"),
-					contentVector: sql`${contentVector}`.as("content_vector"),
-				})
-				.from(memoryFacts)
-				.where(eligibleColumns(db, scope))
-				// Drizzle drops a numeric OFFSET 0.
-				.offset(sql`0` as unknown as number)
-				.as("lexical_parsed");
-			const denseArm = db
-				.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
-				.from(parsedFacts)
-				.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
-				.orderBy(
-					desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
-					parsedFacts.factId,
-				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			entityArm
-				.orderBy(
-					desc(
-						sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
-					),
-					mention.id,
-				)
-				.limit(LEXICAL_RECALL_ARM_CANDIDATES);
-			candidates = union(sparseArm, denseArm, entityArm);
-		}
-		// The entity-name subquery runs once per eligible candidate: it sits in
-		// the select list and the sort reuses the lexical_score alias. Outer
-		// columns are spelled out: with a CTE Drizzle leaves selected columns
-		// unqualified, which the joined tables would make ambiguous.
-		const score = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
+					.from(memoryFacts)
+					.where(eligibleColumns(db, scope))
+					// Drizzle drops a numeric OFFSET 0.
+					.offset(sql`0` as unknown as number)
+					.as("lexical_parsed");
+				const denseArm = db
+					.select({ factId: sql<string>`${parsedFacts.factId}`.as("fact_id") })
+					.from(parsedFacts)
+					.where(and(dense, sql`${parsedFacts.contentVector} @@ ${match}`))
+					.orderBy(
+						desc(sql`ts_rank(${parsedFacts.contentVector}, ${match})`),
+						parsedFacts.factId,
+					)
+					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+				entityArm
+					.orderBy(
+						desc(
+							sql`ts_rank(to_tsvector('simple', ${entity.displayName}), ${match})`,
+						),
+						mention.id,
+					)
+					.limit(LEXICAL_RECALL_ARM_CANDIDATES);
+				candidates = union(sparseArm, denseArm, entityArm);
+			}
+			// The entity-name subquery runs once per eligible candidate: it sits in
+			// the select list and the sort reuses the lexical_score alias. Outer
+			// columns are spelled out: with a CTE Drizzle leaves selected columns
+			// unqualified, which the joined tables would make ambiguous.
+			const score = sql<number>`ts_rank(${contentVector} || setweight(to_tsvector('simple', coalesce((
 			SELECT string_agg(ent.display_name, ' ') FROM memory_entity_mentions m
 			JOIN memory_entity_resolutions r ON r.mention_id = m.id AND r.organization_id = memory_facts.organization_id AND r.status = 'active' AND r.valid_to IS NULL
 			JOIN memory_entities ent ON ent.id = r.entity_id AND ent.organization_id = memory_facts.organization_id AND ent.status = 'active'
 			WHERE m.source_fact_id = memory_facts.id AND m.organization_id = memory_facts.organization_id
 		), '')), 'A'), ${match})`;
-		const ranked = (density ? db.with(density) : db)
-			.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
-			.from(memoryFacts)
-			.where(
-				and(
-					eligible(db, scope),
-					// ARRAY(...) runs the bounded union once, before the fact scan,
-					// so facts are read by primary key and eligibility only runs on
-					// candidates. With IN, the planner sometimes hashed the union
-					// and checked eligibility for every organization fact.
-					sql`${memoryFacts.id} = ANY(ARRAY(${candidates}))`,
-				),
-			)
-			.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
-			.limit(40);
-		if (remainingMs === undefined) return ranked;
-		if (remainingMs <= 0) return [];
-		// The caller discards late results. End the statement on Postgres too.
-		// The setting lasts only for this atomic batch on the pooled connection.
-		const [, rows] = await db.batch([
-			db
-				.select({ timeout: sql<string>`timeout` })
-				.from(
-					sql`set_config('statement_timeout', ${String(Math.ceil(remainingMs))}, true) AS timeout`,
-				),
-			ranked,
-		]);
-		return rows;
+			const ranked = (density ? db.with(density) : db)
+				.select({ factId: memoryFacts.id, score: score.as("lexical_score") })
+				.from(memoryFacts)
+				.where(
+					and(
+						eligible(db, scope),
+						// ARRAY(...) runs the bounded union once, before the fact scan,
+						// so facts are read by primary key and eligibility only runs on
+						// candidates. With IN, the planner sometimes hashed the union
+						// and checked eligibility for every organization fact.
+						sql`${memoryFacts.id} = ANY(ARRAY(${candidates}))`,
+					),
+				)
+				.orderBy(desc(sql.identifier("lexical_score")), memoryFacts.id)
+				.limit(40);
+			if (remainingMs === undefined) return await ranked;
+			if (remainingMs <= 0) return [];
+			// The caller discards late results. End the statement on Postgres too.
+			// The setting lasts only for this atomic batch on the pooled connection.
+			const [, rows] = await db.batch([
+				db
+					.select({ timeout: sql<string>`timeout` })
+					.from(
+						sql`set_config('statement_timeout', ${String(Math.ceil(remainingMs))}, true) AS timeout`,
+					),
+				ranked,
+			]);
+			return rows;
+		};
+		if (fullIndex || parsed.length < 2) return search(parsed, budgetMs);
+		const rare = await selectPostgresLexicalTerms(
+			db,
+			scope,
+			parsed,
+			contentVector,
+			budgetMs === undefined ? undefined : Math.min(100, budgetMs / 4),
+		);
+		if (rare.length === parsed.length) return search(parsed, left());
+		// The rare terms take the bounded index arm. If no eligible fact holds
+		// them (a typo, or a word only archived facts use), search every term.
+		const rows = await search(rare, left());
+		return rows.length ? rows : search(parsed, left());
 	}
 	const terms = fullIndex ? parsed : await selectLexicalTerms(db, parsed);
 	if (!terms.length) return [];
