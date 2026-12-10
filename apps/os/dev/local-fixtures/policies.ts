@@ -1,6 +1,7 @@
 /** Sample cases and offline tenant tool policy rows. */
 
 import organizationAutonomy from "@tedix/api-contract/assets/organization-autonomy.v1.json";
+import type { WorkCase } from "@tedix/api-contract/schemas/work-items";
 import { fid, ORG_ID, RpcError, T0 } from "./core";
 import { SCHEDULES, SKILLS } from "./tedis";
 
@@ -9,15 +10,17 @@ import { SCHEDULES, SKILLS } from "./tedis";
 // ---------------------------------------------------------------------------
 
 /** Fictional work streams (cases) on the first project. */
-export function localCases() {
-	return [
-		{
-			n: 1,
-			title: "Maple Books delivery investigation",
-			stage: "investigating",
-		},
-		{ n: 2, title: "Willow Studio workshop preparation", stage: "planning" },
-	].map(({ n, title, stage }) => ({
+export function localCases(): WorkCase[] {
+	return (
+		[
+			{
+				n: 1,
+				title: "Maple Books delivery investigation",
+				stage: "investigating",
+			},
+			{ n: 2, title: "Willow Studio workshop preparation", stage: "planning" },
+		] as const
+	).map(({ n, title, stage }) => ({
 		id: fid("b1", n),
 		orgId: ORG_ID,
 		projectId: fid("76", 1),

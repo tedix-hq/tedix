@@ -14,6 +14,7 @@ import type {
 	OrganizationRunnerPolicy,
 	RunnerPolicyRevision,
 } from "@tedix/api-contract/schemas/runner-policy";
+import type { WorkCaseDetailSchema } from "@tedix/api-contract/schemas/work-items";
 
 import {
 	attentionFixture,
@@ -418,11 +419,14 @@ export const workHandlers: Record<string, (input: never) => unknown> = {
 			})),
 		nextCursor: null,
 	}),
-	"workItems/getCase": (input: { caseId: string }) => {
+	"workItems/getCase": (input: {
+		caseId: string;
+	}): z.output<typeof WorkCaseDetailSchema> => {
 		const workCase = localCases().find((row) => row.id === input.caseId);
 		if (!workCase) throw new RpcError("NOT_FOUND", "Case not found");
 		return {
 			workCase,
+			notes: [],
 			items: {
 				data: LOCAL_CASE_ITEMS.filter((row) => row.caseId === input.caseId),
 				nextCursor: null,
