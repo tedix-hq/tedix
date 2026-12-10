@@ -20,6 +20,7 @@ describe("probeGateway", () => {
 					: json({ choices: [] });
 			},
 		});
+		expect(result.status).toBe("ok");
 		expect(result.models).toEqual(["gpt-x"]);
 		expect(result.call).toMatchObject({ ok: true, model: "gpt-x" });
 		expect(seen.map((s) => s.url)).toEqual([
@@ -45,6 +46,7 @@ describe("probeGateway", () => {
 					? json({}, 404)
 					: new Response("bad key sk-secret", { status: 401 }),
 		});
+		expect(failed.status).toBe("auth_failed");
 		expect(failed.call.ok).toBe(false);
 		expect(failed.call.error).toContain("401");
 		expect(failed.call.error).not.toContain("sk-secret");
@@ -61,6 +63,25 @@ describe("probeGateway", () => {
 			},
 		});
 		expect(called).toBe(false);
+		expect(result.status).toBe("unreachable");
 		expect(result.call.ok).toBe(false);
+	});
+
+	it("reports no models, and an unreachable gateway", async () => {
+		const empty = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "k",
+			fetchImpl: async () => json({ data: [] }),
+		});
+		expect(empty.status).toBe("no_models");
+		const down = await probeGateway({
+			baseUrl: "https://llm.example.com/v1",
+			apiKey: "k",
+			model: "m",
+			fetchImpl: async () => {
+				throw new Error("connect failed");
+			},
+		});
+		expect(down.status).toBe("unreachable");
 	});
 });

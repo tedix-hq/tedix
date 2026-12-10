@@ -35,12 +35,24 @@ function scrub(text: string, secrets: string[]) {
 	return clean.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
+/**
+ * 401/403: the vendor refused the key. 404: the key is accepted but the test
+ * model is not available to it. Anything else means no usable answer.
+ */
+function failedStatus(http: number): ProviderKeyTestResult["status"] {
+	if (http === 401 || http === 403) return "auth_failed";
+	return http === 404 ? "no_models" : "unreachable";
+}
+
 async function failure(response: Response, secrets: string[]) {
 	const detail = await response.text().catch(() => "");
-	return scrub(
-		`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
-		secrets,
-	);
+	return {
+		status: failedStatus(response.status),
+		error: scrub(
+			`${response.status} ${response.statusText}${detail ? ` — ${detail}` : ""}`,
+			secrets,
+		),
+	};
 }
 
 /** The AWS account that owns a key (STS GetCallerIdentity, signed with the key). */
@@ -98,10 +110,13 @@ export async function testProviderKey(input: {
 			: DEFAULT_MODELS[apiKey.vendor]);
 	const startedAt = Date.now();
 	const done = (
-		result: Omit<ProviderKeyTestResult, "latencyMs" | "model">,
-	) => ({
+		result: Partial<Pick<ProviderKeyTestResult, "status" | "models">> &
+			Omit<ProviderKeyTestResult, "latencyMs" | "model" | "status" | "models">,
+	): ProviderKeyTestResult => ({
 		model,
 		latencyMs: Date.now() - startedAt,
+		models: [],
+		status: result.ok ? "ok" : "unreachable",
 		...result,
 	});
 	const aws =
@@ -126,7 +141,7 @@ export async function testProviderKey(input: {
 			);
 			return response.ok
 				? done({ ok: true })
-				: done({ ok: false, error: await failure(response, secrets) });
+				: done({ ok: false, ...(await failure(response, secrets)) });
 		}
 		const segment: AiGatewayProvider = apiKey.vendor;
 		const transport = resolveAiGatewayTransport(
@@ -250,16 +265,61 @@ export async function testProviderKey(input: {
 			redirect: "manual",
 			signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 		});
-		return response.ok
-			? done({ ok: true, ...(accountId ? { accountId } : {}) })
-			: done({
-					ok: false,
-					error: await failure(response, secrets),
-					...(accountId ? { accountId } : {}),
+		const account = accountId ? { accountId } : {};
+		if (!response.ok)
+			return done({
+				ok: false,
+				...(await failure(response, secrets)),
+				...account,
+			});
+		// The same gateway path lists what the key can use, so the admin can
+		// enable those models. Bedrock, Azure and Workers AI have no such list here.
+		const listUrl =
+			apiKey.vendor === "anthropic"
+				? `${transport.providerRoot}/v1/models?limit=100`
+				: apiKey.vendor === "openai"
+					? `${transport.providerRoot}/models`
+					: null;
+		let models: string[] = [];
+		let listed = false;
+		if (listUrl) {
+			try {
+				const listing = await transport.fetch(listUrl, {
+					headers:
+						apiKey.vendor === "anthropic"
+							? {
+									...gatewayHeaders,
+									"x-api-key": secret,
+									"anthropic-version": "2023-06-01",
+								}
+							: { ...gatewayHeaders, authorization: `Bearer ${secret}` },
+					redirect: "manual",
+					signal: AbortSignal.timeout(TEST_TIMEOUT_MS),
 				});
+				if (listing.ok) {
+					const body = (await listing.json()) as {
+						data?: Array<{ id?: unknown }>;
+					};
+					models = (body.data ?? [])
+						.map((entry) => entry.id)
+						.filter((id): id is string => typeof id === "string" && !!id)
+						.slice(0, 500);
+					listed = true;
+				}
+			} catch {
+				// The call worked; a missing list only means the admin types model ids.
+			}
+		}
+		return done({
+			ok: true,
+			status: listed && models.length === 0 ? "no_models" : "ok",
+			models,
+			...account,
+		});
 	} catch (error) {
 		return done({
 			ok: false,
+			status: "unreachable",
 			error: scrub(
 				error instanceof Error ? error.message : String(error),
 				secrets,

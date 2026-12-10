@@ -1257,7 +1257,15 @@ export const testRunnerGatewayInputSchema = z.strictObject({
 	/** Model to call for the test; the first listed model when omitted. */
 	model: z.string().trim().min(1).max(200).optional(),
 });
+/** What a provider test found, in the words the Providers page shows. */
+export const providerTestStatusSchema = z.enum([
+	"ok",
+	"auth_failed",
+	"unreachable",
+	"no_models",
+]);
 export const testRunnerGatewayResultSchema = z.strictObject({
+	status: providerTestStatusSchema,
 	/** Model ids the gateway lists; empty when it has no model list. */
 	models: z.array(z.string()).max(500),
 	/** Why the list is missing (the admin then adds model ids by hand). */
@@ -1278,6 +1286,9 @@ export const testProviderKeyInputSchema = z.strictObject({
 });
 export const testProviderKeyResultSchema = z.strictObject({
 	ok: z.boolean(),
+	status: providerTestStatusSchema,
+	/** Model ids the key can use, where the vendor lists them; empty otherwise. */
+	models: z.array(z.string()).max(500),
 	model: z.string().nullable(),
 	latencyMs: z.number().int().nonnegative(),
 	/** The vendor's own words, never the key. */

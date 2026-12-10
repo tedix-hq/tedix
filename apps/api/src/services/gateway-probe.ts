@@ -7,6 +7,12 @@ export type GatewayProbeResult = z.infer<typeof testRunnerGatewayResultSchema>;
 
 const PROBE_TIMEOUT_MS = 20_000;
 
+type Status = GatewayProbeResult["status"];
+
+/** 401/403 mean the key is refused; anything else that fails means no usable answer. */
+const failedStatus = (http: number): Status =>
+	http === 401 || http === 403 ? "auth_failed" : "unreachable";
+
 const short = (text: string) => text.replace(/\s+/g, " ").slice(0, 300);
 
 /** Never echo the key, even when a gateway reflects its request. */
@@ -47,12 +53,15 @@ export async function probeGateway(input: {
 	const blocked = modelRouteTargetBlockReason(input.baseUrl);
 	if (blocked)
 		return {
+			status: "unreachable",
 			models: [],
 			modelsError: short(blocked),
 			call: { ok: false, model: null, latencyMs: 0, error: short(blocked) },
 		};
 	let models: string[] = [];
 	let modelsError: string | undefined;
+	let listed = false;
+	let listStatus: Status | undefined;
 	try {
 		const response = await send(
 			fetchImpl,
@@ -67,8 +76,12 @@ export async function probeGateway(input: {
 				.map((entry) => entry.id)
 				.filter((id): id is string => typeof id === "string" && id.length > 0)
 				.slice(0, 500);
-		} else
+			listed = true;
+		} else {
 			modelsError = `The gateway has no model list (HTTP ${response.status})`;
+			if (failedStatus(response.status) === "auth_failed")
+				listStatus = "auth_failed";
+		}
 	} catch (error) {
 		modelsError = scrub(
 			error instanceof Error ? error.message : "Model list failed",
@@ -78,6 +91,7 @@ export async function probeGateway(input: {
 	const model = input.model ?? models[0] ?? null;
 	if (!model)
 		return {
+			status: listStatus ?? (listed ? "no_models" : "unreachable"),
 			models,
 			...(modelsError ? { modelsError } : {}),
 			call: {
@@ -102,6 +116,7 @@ export async function probeGateway(input: {
 		const latencyMs = Date.now() - started;
 		if (!response.ok)
 			return {
+				status: failedStatus(response.status),
 				models,
 				...(modelsError ? { modelsError } : {}),
 				call: {
@@ -115,12 +130,14 @@ export async function probeGateway(input: {
 				},
 			};
 		return {
+			status: listed && models.length === 0 ? "no_models" : "ok",
 			models,
 			...(modelsError ? { modelsError } : {}),
 			call: { ok: true, model, latencyMs },
 		};
 	} catch (error) {
 		return {
+			status: "unreachable",
 			models,
 			...(modelsError ? { modelsError } : {}),
 			call: {

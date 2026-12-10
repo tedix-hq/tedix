@@ -29,6 +29,7 @@ import { type ReactNode, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { Checkbox } from "@/components/kumo/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -70,6 +71,7 @@ import {
 import {
 	addCustomModel,
 	addProvider,
+	describeProviderTest,
 	diffRunnerPolicies,
 	gatewaySecretName,
 	gatewaySecretRef,
@@ -89,6 +91,8 @@ import {
 	setTedixCredits,
 } from "@/lib/runner-policy";
 import { isRevisionConflict } from "@/lib/use-os-preferences";
+
+type ProviderTestStatus = Parameters<typeof describeProviderTest>[0];
 
 const CONFLICT_MESSAGE =
 	"Someone saved a newer version of these settings first. The page now shows their version; make your change again.";
@@ -424,6 +428,25 @@ export function CodingModelsApp() {
 									onLimit={(limit) =>
 										commit(() => setProviderSpendLimit(policy, id, limit))
 									}
+									onTest={async () => {
+										const test = await osApi.dispatcherHealth.testRunnerGateway(
+											{
+												gateway: provider.gateway!,
+											},
+										);
+										return {
+											status: test.status,
+											models: test.models,
+										};
+									}}
+									onEnableModels={(models) =>
+										commit(() =>
+											models.reduce(
+												(next, model) => addCustomModel(next, id, model),
+												policy,
+											),
+										)
+									}
 								/>
 							) : provider.kind === "api_key" && provider.apiKey ? (
 								<ProviderKeyPanel
@@ -450,6 +473,23 @@ export function CodingModelsApp() {
 									}
 									onLimit={(limit) =>
 										commit(() => setProviderSpendLimit(policy, id, limit))
+									}
+									onTest={async () => {
+										const test = await osApi.dispatcherHealth.testProviderKey({
+											apiKey: provider.apiKey!,
+										});
+										return {
+											status: test.status,
+											models: test.models,
+										};
+									}}
+									onEnableModels={(models) =>
+										commit(() =>
+											models.reduce(
+												(next, model) => addCustomModel(next, id, model),
+												policy,
+											),
+										)
 									}
 								/>
 							) : null
@@ -774,6 +814,8 @@ function ProviderKeyPanel({
 	onReplace,
 	onRemove,
 	onLimit,
+	onTest,
+	onEnableModels,
 }: {
 	provider: RunnerProvider;
 	hint: string | null;
@@ -791,7 +833,17 @@ function ProviderKeyPanel({
 	onReplace: () => void;
 	onRemove: () => void;
 	onLimit: (limitUsd: number | null) => void;
+	/** One short call through the provider; lists the models it can use. */
+	onTest: () => Promise<{ status: ProviderTestStatus; models: string[] }>;
+	onEnableModels: (models: string[]) => void;
 }) {
+	const [testing, setTesting] = useState(false);
+	const [tested, setTested] = useState<{
+		status: ProviderTestStatus;
+		models: string[];
+	} | null>(null);
+	const [testError, setTestError] = useState<string | null>(null);
+	const [picked, setPicked] = useState<Set<string>>(new Set());
 	const saved = provider.monthlySpendLimitUsd;
 	const [limit, setLimit] = useState(saved === undefined ? "" : String(saved));
 	const [confirmRemove, setConfirmRemove] = useState(false);
@@ -858,6 +910,27 @@ function ProviderKeyPanel({
 					<Button
 						size="sm"
 						variant="outline"
+						disabled={busy || testing}
+						onClick={() => {
+							setTesting(true);
+							setTestError(null);
+							setTested(null);
+							setPicked(new Set());
+							onTest()
+								.then(setTested)
+								.catch((error) =>
+									setTestError(
+										error instanceof Error ? error.message : String(error),
+									),
+								)
+								.finally(() => setTesting(false));
+						}}
+					>
+						{testing ? "Testing…" : "Test"}
+					</Button>
+					<Button
+						size="sm"
+						variant="outline"
 						disabled={busy}
 						onClick={onReplace}
 					>
@@ -875,6 +948,55 @@ function ProviderKeyPanel({
 					>
 						{confirmRemove ? "Remove provider and key" : "Remove"}
 					</Button>
+				</div>
+			)}
+			{testError && (
+				<Text role="caption" tone="secondary">
+					The test did not run: {testError}
+				</Text>
+			)}
+			{tested && (
+				<div className="grid gap-2" role="status">
+					<Text role="caption">
+						{describeProviderTest(tested.status, tested.models.length)}
+					</Text>
+					{canEdit && (
+						<div className="grid max-h-64 gap-1.5 overflow-y-auto">
+							{tested.models.map((model) => {
+								const on = model in provider.models;
+								return (
+									<Checkbox
+										key={model}
+										label={model}
+										checked={on || picked.has(model)}
+										disabled={on || busy}
+										onCheckedChange={(checked) =>
+											setPicked((current) => {
+												const next = new Set(current);
+												if (checked) next.add(model);
+												else next.delete(model);
+												return next;
+											})
+										}
+									/>
+								);
+							})}
+						</div>
+					)}
+					{canEdit && picked.size > 0 && (
+						<div>
+							<Button
+								size="sm"
+								disabled={busy}
+								onClick={() => {
+									onEnableModels([...picked]);
+									setPicked(new Set());
+								}}
+							>
+								Turn on {picked.size} {picked.size === 1 ? "model" : "models"}
+							</Button>
+						</div>
+					)}
 				</div>
 			)}
 		</div>

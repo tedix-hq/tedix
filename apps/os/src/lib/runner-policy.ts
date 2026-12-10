@@ -1344,6 +1344,25 @@ export function addCustomModel(
 	});
 }
 
+/** What a provider test found, in plain words for the Providers page. */
+export function describeProviderTest(
+	status: "ok" | "auth_failed" | "unreachable" | "no_models",
+	models: number,
+): string {
+	switch (status) {
+		case "ok":
+			return models
+				? `Works. The key can use ${models} ${models === 1 ? "model" : "models"}; pick the ones to turn on.`
+				: "Works. This provider lists no models, so add the model ids you want by hand.";
+		case "auth_failed":
+			return "The provider refused the key. Replace it with a key that is valid and allowed to make calls.";
+		case "unreachable":
+			return "Tedix could not get an answer from the provider. Check the address and that the service is up, then test again.";
+		case "no_models":
+			return "The key is accepted but no model is available to it. Check the plan or project the key belongs to.";
+	}
+}
+
 /** Plain lines for provider changes, for the revision note. */
 export function diffRunnerProviders(
 	previous: OrganizationRunnerPolicy,
