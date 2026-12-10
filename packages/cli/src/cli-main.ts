@@ -128,6 +128,7 @@ import {
 } from "./organization-target";
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
+import { runGrowthCommand } from "./growth";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
 import {
@@ -1503,6 +1504,15 @@ export async function main() {
 					...(options.flowParams ? { params: options.flowParams } : {}),
 					...(options.workReason ? { reason: options.workReason } : {}),
 				},
+			});
+			return;
+		}
+		if (command === "growth") {
+			process.exitCode = await runGrowthCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				limit: options.limit,
 			});
 			return;
 		}

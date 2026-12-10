@@ -28,6 +28,7 @@ import { workUsage, workVerbNames } from "./work";
 import { laneUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
+import { growthUsage } from "./growth";
 import { poppyUsage } from "./poppy";
 
 export type CliCommandSurface =
@@ -288,6 +289,16 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: factoryUsage,
+	},
+	{
+		name: "growth",
+		argHint: "<list|latest|record>",
+		surface: "gateway-recipe",
+		summary: "List, show and record a tedi's growth snapshots",
+		mutability: "mixed",
+		approval: "explicit",
+		output: HUMAN_JSON,
+		help: growthUsage,
 	},
 	{
 		name: "workflow",
