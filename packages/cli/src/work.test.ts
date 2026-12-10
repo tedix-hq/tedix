@@ -297,7 +297,7 @@ describe("canonical work lifecycle", () => {
 		expect(await runWork(`submit-evidence ${ITEM}`, ctx)).toBe(0);
 		expect(await runWork(`settle ${ITEM}`, ctx)).toBe(0);
 		expect(sources[0]).toContain("work.heartbeat_work_item_attempt");
-		expect(sources[1]).toContain("work.submit_work_item_evidence");
+		expect(sources[1]).toContain("work.submit_work_evidence");
 		expect(sources[2]).toContain("work.settle_work_item_attempt");
 		for (const source of sources)
 			expect(source).toContain(`"attemptId":"${ATTEMPT}"`);

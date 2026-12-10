@@ -270,7 +270,7 @@ export function deriveDelegationCapabilityPlan(input: {
 			"list_work_items",
 			"get_work_items_by_id",
 			"list_work_item_attempts",
-			"list_work_item_evidence",
+			"list_work_evidence",
 			"list_work_item_events",
 		])
 			tools.add(`work.${id}`);

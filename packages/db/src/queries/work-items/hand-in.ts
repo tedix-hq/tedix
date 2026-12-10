@@ -1611,7 +1611,7 @@ function waitCheckStatements(
 
 function ownerEvidenceHint(parent: WorkItem) {
 	return parent.accountableOwnerType === "user"
-		? `The accountable owner can also add the evidence to Work ${parent.id} without an Attempt (work.submit_work_item_evidence with no attemptId); the Check then runs again.`
+		? `The accountable owner can also add the evidence to Work ${parent.id} without an Attempt (work.submit_work_evidence with no attemptId); the Check then runs again.`
 		: "";
 }
 

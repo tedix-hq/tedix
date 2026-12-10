@@ -645,7 +645,7 @@ export async function workSubmitEvidence(
 		: undefined;
 	const call = await boardCall(
 		ctx,
-		mutationCallable(as, "work.submit_work_item_evidence"),
+		mutationCallable(as, "work.submit_work_evidence"),
 		withSession(ctx, {
 			id,
 			attemptId,

@@ -55,7 +55,7 @@ export const DIRECTORY_MCP_SURFACE = {
 				get_work_item: ["mcp:work.read"],
 				list_work_item_events: ["mcp:work.read"],
 				wait_work_item: ["mcp:work.read"],
-				list_work_item_evidence: ["mcp:work.read"],
+				list_work_evidence: ["mcp:work.read"],
 				list_workspaces: ["mcp:content.read"],
 				get_workspace_output: ["mcp:content.read"],
 				show_deck: ["mcp:work.read"],
@@ -181,7 +181,7 @@ export const DIRECTORY_MCP_SURFACE = {
 			scope: "mcp:work.read",
 		},
 		{
-			toolId: "list_work_item_evidence",
+			toolId: "list_work_evidence",
 			title: "List Work Item evidence",
 			description: "Read evidence recorded for one task.",
 			endpoint: "workItems/listEvidence",

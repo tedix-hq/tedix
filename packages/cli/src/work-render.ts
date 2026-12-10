@@ -432,7 +432,7 @@ function evidencePaint(disposition: string, color: ColorMode): string {
 /**
  * Client-side evidence filters.
  *
- * `work.list_work_item_evidence` takes only `{ id, cursor, limit }` — the board
+ * `work.list_work_evidence` takes only `{ id, cursor, limit }` — the board
  * exposes NO server-side claim-key or disposition filter — so these narrow the
  * page that was already fetched. Documented in `work --help` so nobody reads a
  * filtered page as an authoritative whole-ledger query.

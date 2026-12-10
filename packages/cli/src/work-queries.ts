@@ -831,7 +831,7 @@ async function listLedgerPage(
 ): Promise<BoardResult> {
 	const tools: Record<string, string> = {
 		"work.list_work_item_attempts": "work.list_work_attempt_cli_rows",
-		"work.list_work_item_evidence": "work.list_work_evidence_cli_rows",
+		"work.list_work_evidence": "work.list_work_evidence_cli_rows",
 		"work.list_work_item_events": "work.list_work_event_cli_rows",
 	};
 	const call = await boardCall(ctx, tools[callable]!, args);
@@ -875,7 +875,7 @@ export async function workEvidence(
 	const resolvedId = await resolveWorkItemId(ctx, id);
 	const call = await listLedgerPage(
 		ctx,
-		"work.list_work_item_evidence",
+		"work.list_work_evidence",
 		{ id: resolvedId, limit: ledgerLimit(ctx.work.limit) },
 		"data",
 		"nextCursor",

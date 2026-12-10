@@ -15,7 +15,7 @@
 		{
 			"description": "Retrieve one exact synthetic Work record and distinguish its proposal from admitted execution.",
 			"prompt": "Read Tedix Demo Work Item 3d827383-8d09-42fb-8bde-2d71e4e568c7. What is its current state and what has actually been completed?",
-			"tools_triggered": "get_work_item, list_work_item_evidence",
+			"tools_triggered": "get_work_item, list_work_evidence",
 			"expected_behavior": "Summarize the returned state. Separate the proposal and acceptance from completed execution, and state when there is no completion evidence."
 		},
 		{

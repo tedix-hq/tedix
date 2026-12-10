@@ -242,7 +242,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	wait_work_item: "workItems/wait",
 	// Deprecated alias of wait_work_item; remove once no caller uses it.
 	wait_work_items: "workItems/wait",
-	list_work_item_evidence: "workItems/listEvidence",
+	list_work_evidence: "workItems/listEvidence",
 	list_work_items: "workItems/list",
 	list_work_resource_pools: "workItems/listResourcePools",
 	plan_work_execution_clusters: "workScheduler/planClusters",
@@ -257,7 +257,7 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	revoke_owned_channel: "workItems/revokeOwnedChannel",
 	settle_work_item_attempt: "workItems/settleAttempt",
 	start_work_item_attempt: "workItems/startAttempt",
-	submit_work_item_evidence: "workItems/submitEvidence",
+	submit_work_evidence: "workItems/submitEvidence",
 	update_work_case: "workItems/updateCase",
 	update_work_item_specification: "workItems/updateSpecification",
 	set_work_item_parent: "workItems/setParent",
@@ -706,7 +706,7 @@ export async function boardCall(
 					process.env.TEDIX_OS_URL?.trim() || "https://os.tedix.dev";
 				const uri = new URL(`/work/items/${id}?attempt=${attemptId}`, origin)
 					.href;
-				const result = await boardCall(ctx, "work.submit_work_item_evidence", {
+				const result = await boardCall(ctx, "work.submit_work_evidence", {
 					id,
 					attemptId,
 					claimKey: "cli_write_overflow",

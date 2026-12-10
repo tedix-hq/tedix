@@ -1620,11 +1620,9 @@ describe("oRPC tool projection sync", () => {
 
 		expect(
 			new Map(result.items.map((item) => [item.endpoint, item.toolId])),
-		).toEqual(
-			new Map([["workItems/submitEvidence", "submit_work_item_evidence"]]),
-		);
+		).toEqual(new Map([["workItems/submitEvidence", "submit_work_evidence"]]));
 		const byToolId = new Map(inserts.map((tool) => [tool.toolId, tool]));
-		for (const toolId of ["submit_work_item_evidence"]) {
+		for (const toolId of ["submit_work_evidence"]) {
 			expect(byToolId.get(toolId)?.annotations).toMatchObject({
 				readOnlyHint: false,
 				destructiveHint: false,

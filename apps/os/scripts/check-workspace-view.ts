@@ -995,7 +995,7 @@ async function saveBaselines(
 	const listed = await readGateway(
 		gateway,
 		authorization,
-		`async () => await work.list_work_item_evidence(${JSON.stringify({ id: workItemId, limit: 100 })})`,
+		`async () => await work.list_work_evidence(${JSON.stringify({ id: workItemId, limit: 100 })})`,
 	);
 	const rows = baselineEvidence
 		.parse(listed.value)

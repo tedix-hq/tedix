@@ -88,6 +88,9 @@ export const TOOL_ID_RENAMES: Record<string, string> = {
 	// One name for commenting on a Work Item: the MCP aggregate already
 	// exposes add_work_item_comment, so the work app row follows it.
 	"workItems/addComment": "add_comment",
+	// One name for Work evidence, matching the MCP aggregate tools.
+	"workItems/submitEvidence": "submit_work_item_evidence",
+	"workItems/listEvidence": "list_work_item_evidence",
 };
 
 export const SITE_TOOL_ID_OVERRIDES: Record<string, string> = {
@@ -969,8 +972,8 @@ export const WORK_HIERARCHY_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"workItems/sealRepositoryCandidate": "seal_repository_candidate",
 	"workItems/applyRepositoryCandidate": "apply_repository_candidate",
 	"workItems/reconcileRepositoryCandidate": "reconcile_repository_candidate",
-	"workItems/submitEvidence": "submit_work_item_evidence",
-	"workItems/listEvidence": "list_work_item_evidence",
+	"workItems/submitEvidence": "submit_work_evidence",
+	"workItems/listEvidence": "list_work_evidence",
 	"workItems/listEvents": "list_work_item_events",
 	"workItems/complete": "complete_work_item",
 	"workItems/cancel": "cancel_work_item",

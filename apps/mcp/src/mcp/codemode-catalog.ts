@@ -600,6 +600,12 @@ export function catalogToolCallables(
 	return [...callables];
 }
 
+/** Retired tool name -> current name. Remove an entry once its calls stop. */
+const RETIRED_TOOL_ALIASES: Record<string, string> = {
+	submit_work_item_evidence: "submit_work_evidence",
+	list_work_item_evidence: "list_work_evidence",
+};
+
 export function buildCatalogProvider(
 	serverCtx: ServerContext,
 	namespaceOverrides: Record<string, string> | undefined,
@@ -786,6 +792,20 @@ export function buildCatalogProvider(
 				CONNECT_PLATFORM_NAMESPACE,
 				currentOrganizationId,
 			);
+		}
+	}
+	// Retired Work evidence names stay in the Code Mode catalog (search and
+	// describe), because released CLIs resolve them by exact callable. The raw
+	// MCP tools/list still carries only the current name.
+	for (const [oldName, currentName] of Object.entries(RETIRED_TOOL_ALIASES)) {
+		for (const [namespace, tools] of Object.entries(catalog)) {
+			const current = tools[currentName];
+			if (!current || tools[oldName]) continue;
+			tools[oldName] = Object.defineProperties({} as CatalogToolEntry, {
+				...Object.getOwnPropertyDescriptors(current),
+				callable: { value: `${namespace}.${oldName}`, enumerable: true },
+				tool: { value: oldName, enumerable: true },
+			});
 		}
 	}
 	const entryFor = (callable: string, organization?: unknown) => {

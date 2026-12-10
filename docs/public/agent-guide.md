@@ -562,7 +562,7 @@ bun apps/os/scripts/check-workspace-view.ts --baselines <work-item-id> [dir]
 The command saves each before screenshot of that Work Item under your own
 agent session, checks it against its recorded digest, and prints the file,
 evidence ID, Attempt and gateway execution ID of each. Its unified gateway
-must grant `work.list_work_item_evidence` and `work.preview_evidence`, and the
+must grant `work.list_work_evidence` and `work.preview_evidence`, and the
 agent must be able to open the workspace that holds the file. Open the same
 pages with the checks above and compare.
 
@@ -571,7 +571,7 @@ pages with the checks above and compare.
 When a Check cannot judge because something only a person can supply is
 missing, such as a page no agent session can open, it waits and names what
 is missing. The Work Item's accountable owner can add that evidence directly,
-without an Attempt, with `work.submit_work_item_evidence` and no `attemptId`.
+without an Attempt, with `work.submit_work_evidence` and no `attemptId`.
 Evidence the owner adds to the Work Item or its Check after the Check stopped
 lets the Check run again. Other people and agents still need an active
 Attempt to add evidence.
