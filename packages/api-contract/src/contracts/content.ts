@@ -100,7 +100,7 @@ export const contentContract = oc
 		 * POST /content/apps/{appId}/answer - Search content library
 		 *
 		 * Legacy answer interface: returns search sources without generating
-		 * an answer. Generation inputs remain accepted for compatibility.
+		 * an answer. Unknown (formerly accepted generation) inputs are stripped.
 		 */
 		answer: oc
 			.route({
@@ -108,7 +108,7 @@ export const contentContract = oc
 				path: "/apps/{appId}/answer",
 				summary: "Search content sources",
 				description:
-					"Searches the app content library and returns matching sources. This legacy POST interface does not generate an answer or modify content; generation inputs are accepted but ignored.",
+					"Searches the app content library and returns matching sources. This legacy POST interface does not generate an answer or modify content.",
 			})
 			.input(
 				z.object({
@@ -116,22 +116,14 @@ export const contentContract = oc
 					query: z.string().min(1, "Search query is required").max(500),
 					limit: z.coerce.number().min(1).max(50).default(8),
 					category: z.string().optional(),
-					// Legacy generation inputs remain accepted but are ignored.
-					aiModel: z.string().optional(),
-					temperature: z.number().min(0).max(2).optional(),
-					maxTokens: z.number().min(50).max(4000).optional(),
-					systemPrompt: z.string().max(2000).optional(),
-					generateAnswer: z.boolean().default(true),
 				}),
 			)
 			.output(
 				z.object({
 					success: z.boolean(),
 					query: z.string(),
-					answer: z.string().optional(),
 					sources: z.array(ContentSearchResultSchema),
 					total: z.number(),
-					model: z.string().optional(),
 					error: z.string().optional(),
 				}),
 			),

@@ -937,18 +937,7 @@ async function executeWithHandler(
 						  }
 						| undefined);
 
-		// When tedi enrichment is enabled, skip built-in AI generation —
-		// the tedi generates answers with domain expertise instead of generic Workers AI.
-		// Only affects tools that accept a `generateAnswer` param (e.g., content_answer).
 		let effectiveArgs = { ...args };
-		if (tediPolicy?.enabled && tediPolicy.tediId) {
-			if (
-				"generateAnswer" in effectiveArgs ||
-				toolConfig.endpoint === "content/answer"
-			) {
-				effectiveArgs.generateAnswer = false;
-			}
-		}
 		if (
 			toolConfig.transport === "external" &&
 			tool.schemaSource === "openapi"

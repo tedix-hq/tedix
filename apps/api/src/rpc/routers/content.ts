@@ -9,7 +9,7 @@ import { requireUnrestrictedModelEgress } from "../../services/unrouted-model-eg
  * Contract-first development pattern for content library management.
  * Endpoints for managing the R2 + Cloudflare AI Search content library:
  * - search - Search content library with hybrid semantic search
- * - answer - Search + AI answer generation
+ * - answer - Legacy search-only interface (returns sources, no generated answer)
  * - ingest - Ingest content from URL
  * - listSources / addSource / removeSource - Content source CRUD (D1 table)
  * - ingestSource / ingestAll - Trigger ingestion workflows
@@ -387,7 +387,7 @@ async function resolveContentDocuments(
 }
 
 // Workers AI answer generation removed — tedi is the domain expert, not a generic LLM.
-// content_answer returns FAQ cache matches or raw sources for tedi/caller enrichment.
+// content_answer returns raw sources for tedi/caller enrichment.
 
 // =============================================================================
 // PROCEDURE IMPLEMENTATIONS
@@ -397,13 +397,7 @@ export const answerContentProcedure = authedContentOs.answer
 	.use(AUTHZ.appsRead)
 	.handler(async ({ input, context }) => {
 		const { db, env } = context;
-		const {
-			appId,
-			query,
-			limit,
-			category: _category,
-			generateAnswer: _generateAnswer,
-		} = input;
+		const { appId, query, limit } = input;
 
 		try {
 			const app = await getAppForOrg(db, requireOrgId(context), appId);
