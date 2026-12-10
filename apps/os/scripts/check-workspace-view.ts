@@ -662,7 +662,7 @@ async function checkBilling(
 	await page
 		.getByRole("heading", { name: "Credit balance", exact: true })
 		.waitFor({ timeout });
-	const calls = page.getByRole("region", { name: "Recent calls", exact: true });
+	const calls = page.locator('section[aria-label="Recent calls"]');
 	const periodPicker = page.getByRole("combobox", { name: "Cost period" });
 	const periods = [];
 	for (const [period, label] of [
