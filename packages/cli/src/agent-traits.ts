@@ -5,6 +5,22 @@ import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
 import { createDevinLaneThread } from "./devin-lane-thread";
 import localExecutorModels from "./local-executor-models.json";
+import type { AgentStepParser } from "./lane-step-parsers";
+import {
+	antigravityStepParser,
+	claudeCodeStepParser,
+	codexStepParser,
+	cursorStepParser,
+	devinStepParser,
+	opencodeStepParser,
+	tediStepParser,
+} from "./lane-step-parsers";
+import {
+	antigravityTranscriptParser,
+	claudeTranscriptParser,
+	codexTranscriptParser,
+	type TranscriptParser,
+} from "./lane-transcript-parsers";
 import { CLI_VERSION } from "./shared";
 
 /**
@@ -83,6 +99,10 @@ export interface AgentTraits {
 	ownsWorkspace: boolean;
 	/** Its transcript files can be read for telemetry and usage. */
 	transcripts: boolean;
+	/** Reads its transcript files into telemetry; see lane-transcript-parsers. */
+	transcript?: TranscriptParser;
+	/** Turns one native event into the steps people watching see. */
+	stepParser?: AgentStepParser;
 	/** Local usage ledger used to price a share of the native quota. */
 	subscriptionUsageLedger?: "cumulative" | "messages";
 	/** Turn and cost limits are enforced from its native usage. */
@@ -337,6 +357,8 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				"-",
 			],
 		},
+		stepParser: codexStepParser,
+		transcript: codexTranscriptParser,
 		planLimits: {
 			driver: "codex",
 			probe: "app-server",
@@ -374,6 +396,8 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				"--verbose",
 			],
 		},
+		stepParser: claudeCodeStepParser,
+		transcript: claudeTranscriptParser,
 		planLimits: { driver: "claudeAgent", transcript: "projects" },
 		provider: "anthropic",
 		localPreflight: "claude-init",
@@ -409,6 +433,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			confirmTimeoutMs: 15 * 60_000,
 			acceptsLeadCredential: false,
 		},
+		stepParser: devinStepParser,
 		provider: "devin",
 		executionFlags: ({ permission }) => [
 			"--permission-mode",
@@ -452,6 +477,8 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				session,
 			],
 		},
+		stepParser: antigravityStepParser,
+		transcript: antigravityTranscriptParser,
 		planLimits: { driver: "antigravity", probe: "agy" },
 		provider: "google",
 		executionFlags: ({ effort, permission }) => [
@@ -500,6 +527,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				"--trust",
 			],
 		},
+		stepParser: cursorStepParser,
 		provider: "cursor",
 		executionFlags: ({ permission }) =>
 			permission!.mode === "force" ? ["--force"] : [],
@@ -517,6 +545,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 				"json",
 			],
 		},
+		stepParser: opencodeStepParser,
 		planLimits: { driver: "opencode", probe: "opencode-server" },
 		localPreflight: "opencode-config",
 		executionFlags: ({ permission }) =>
@@ -566,6 +595,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 	},
 	tedi: {
+		stepParser: tediStepParser,
 		provider: "tedix",
 		ownsWorkspace: true,
 		stepLog: true,

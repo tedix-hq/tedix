@@ -13,29 +13,6 @@
 		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
 	],
-	"packages/cli/src/lane-steps.ts": [
-		"laneAgentSteps > executor === \"antigravity\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"claude-code\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"codex\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"cursor\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"devin\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"opencode\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"laneAgentSteps > executor === \"tedi\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
-	],
-	"packages/cli/src/lane-telemetry.ts": [
-		"parseLaneTranscript > brainMatch > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[brainMatch]/VariableDeclarator.init/ConditionalExpression.test",
-		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test",
-		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/ParenthesizedExpression.expression/LogicalExpression.right(executor === \"claude-code\" ||)",
-		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(executor === \"claude-code\" ||)",
-		"parseLaneTranscript > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ObjectExpression.properties[4]/Property.value/ConditionalExpression.test/LogicalExpression.right(executor === \"claude-code\" ||)",
-		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test",
-		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",
-		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/ParenthesizedExpression.expression/LogicalExpression.left",
-		"parseLaneTranscript > executor === \"claude-code\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ObjectExpression.properties[4]/Property.value/ConditionalExpression.test/LogicalExpression.left",
-		"parseLaneTranscript > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.left",
-		"parseLaneTranscript > telemetry > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[telemetry]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
-		"parseLaneTranscript > telemetry > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[telemetry]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.test"
-	],
 	"packages/cli/src/supervise-questions.ts": [
 		"answerAction > input.host === \"codex\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"answerAction > input.host === \"devin\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test/LogicalExpression.left",

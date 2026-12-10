@@ -6,7 +6,7 @@ import {
 	type NativeProviderApprovalProvider,
 } from "@tedix/api-contract/schemas/work-attempt-steps";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
-import { stepText } from "./lane-steps";
+import { stepText } from "./lane-step-text";
 
 export type ProviderApprovalDecision = "approve" | "decline";
 

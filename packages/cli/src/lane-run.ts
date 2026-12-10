@@ -62,7 +62,8 @@ import {
 	type ManagedLaneSession,
 } from "./lane-session";
 import { laneTurnOutput } from "./lane-output";
-import { laneAgentSteps, stepText, type LaneStep } from "./lane-steps";
+import { laneAgentSteps } from "./lane-steps";
+import { stepText, type LaneStep } from "./lane-step-text";
 import { transientReadFailure } from "./read-retry";
 import { openCodeProviderFailureNote } from "./lane-routing";
 

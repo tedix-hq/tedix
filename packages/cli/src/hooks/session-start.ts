@@ -8,7 +8,7 @@ import {
 	statSync,
 } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
-import { claudeConfigDirectory } from "../claude-lane-thread";
+import { claudeConfigDirectory } from "../claude-transcript";
 import { unpinnedModelVersion } from "../external-agent";
 import { fileGatewayCooldown } from "../gateway-cooldown";
 import { harnessOf } from "./agent-status";

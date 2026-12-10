@@ -58,6 +58,8 @@ const HOST_BOUNDARIES = new Set([
 	"cursor-config.ts",
 	"devin-config.ts",
 	"devin-lane-security.ts",
+	"lane-step-parsers.ts",
+	"lane-transcript-parsers.ts",
 	"devin-lane-thread.ts",
 	"devin-work-bridge.ts",
 	"devin-work-result.ts",

@@ -19,11 +19,8 @@ import { agentFailure } from "./agent-failure";
 import { agentProcess } from "./agent-process";
 import { AgentEvents } from "./agent-runtime";
 import { AgentUnavailable } from "./agent-unavailable";
-import {
-	claudeConfigDirectory,
-	claudeTranscript,
-	createClaudeLaneThread,
-} from "./claude-lane-thread";
+import { createClaudeLaneThread } from "./claude-lane-thread";
+import { claudeConfigDirectory, claudeTranscript } from "./claude-transcript";
 import { UUID, isObject } from "./hooks/hook-io";
 import { laneChildEnv } from "./lane-child-env";
 import {

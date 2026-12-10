@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { runLaneProcess } from "./lane-run";
-import { codexTranscript } from "./lane-telemetry";
+import { codexTranscript } from "./lane-transcript-parsers";
 
 const dirs: string[] = [];
 afterEach(() => {
