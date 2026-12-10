@@ -529,6 +529,14 @@ again on <machine>” Decision also opens that check, with a terminal fallback
 under **Details for agents**. After you finish signing in in the browser, the
 runners pick up work on their next check.
 
+If a renewal reply is lost after the sign-in server already replaced the
+refresh token, the CLI can't recover the new one. The sign-in server
+(Descope) has no receipt or retry for this. Tedix doesn't retry with the old
+token, because reuse would end the whole sign-in. When the server then rejects
+the old token, the CLI clears the saved refresh token, prints that the stored
+session could not be renewed, and asks you to run `tedix login`. That one new
+sign-in is the supported recovery.
+
 ## Find a command
 
 Start with the short command overview:
