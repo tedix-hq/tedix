@@ -1258,6 +1258,15 @@ export const goalListQueryOptions = () =>
 			page.pagination.hasMore ? offset + page.data.length : undefined,
 	});
 
+export const goalCreateMutationOptions = () =>
+	osQuery.tediObjectives.create.mutationOptions();
+
+export const goalUpdateMutationOptions = () =>
+	osQuery.tediObjectives.update.mutationOptions();
+
+export const goalDeleteMutationOptions = () =>
+	osQuery.tediObjectives.delete.mutationOptions();
+
 export const goalEpicListQueryOptions = () =>
 	osQuery.workItems.listCases.infiniteOptions({
 		input: (cursor: { at: string; id: string } | undefined) => ({
@@ -2333,6 +2342,8 @@ export const osQueryKeys = {
 	connections: () => osQuery.connections.key({ type: "query" }),
 	/** A tedi's delegation profile and its permission list; an owner toggle changes both. */
 	earnedDelegation: () => osQuery.earnedDelegation.key({ type: "query" }),
+	/** The Goals list and each goal read; projects show their goal's title. */
+	goals: () => osQuery.tediObjectives.key(),
 	/** Per-resource audit trails, such as a tedi's recent changes. */
 	auditByResource: () => osQuery.audit.getByResource.key({ type: "query" }),
 	/** Policy pack revisions and diffs; a restore publishes a new revision. */

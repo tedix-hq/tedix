@@ -13,6 +13,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
 import {
 	Collapsible,
 	CollapsibleDefaultTrigger,
@@ -47,6 +48,10 @@ import {
 	WorkActorOwnerContext,
 } from "@/components/work-actor-avatar";
 import { ProjectRowMenu } from "@/components/project-row-menu";
+import {
+	DeleteGoalDialog,
+	GoalFormDialog,
+} from "@/components/work-goal-dialogs";
 import { WorkEmpty } from "@/components/work-surface-primitives";
 import { sentenceCase, formatPercentPoints } from "@/lib/format";
 import { OS_COPY } from "@/shared/os-copy";
@@ -840,6 +845,11 @@ function GoalLinks({
 	);
 }
 
+type GoalDialog =
+	| { kind: "create" }
+	| { kind: "edit"; goal: Objective }
+	| { kind: "delete"; goal: Objective };
+
 export function GoalsOverview({
 	onRetry,
 	retrying,
@@ -848,6 +858,7 @@ export function GoalsOverview({
 	epics,
 	pending = false,
 	error,
+	organizationId,
 }: {
 	onRetry?: () => unknown;
 	retrying?: boolean;
@@ -856,8 +867,84 @@ export function GoalsOverview({
 	epics: readonly WorkCase[];
 	pending?: boolean;
 	error?: unknown;
+	/** Set for a member who may write goals; it shows create, edit and delete. */
+	organizationId?: string;
 }) {
 	const directory = useContext(WorkActorDirectoryContext);
+	const [dialog, setDialog] = useState<GoalDialog | null>(null);
+	const canManage = Boolean(organizationId);
+	// Deleting a goal retires it as failed, so retired goals stay readable here.
+	const current = goals.filter((goal) => goal.status !== "failed");
+	const retired = goals.filter((goal) => goal.status === "failed");
+	const renderGoal = (goal: Objective) => {
+		const servingProjects = projects
+			.filter((row) => row.project.objectiveId === goal.id)
+			.map((row) => ({
+				id: row.project.id,
+				title: row.project.name,
+				href: `/work/projects/${row.project.id}`,
+			}));
+		const servingEpics = epics
+			.filter((epic) => epic.objectiveId === goal.id)
+			.map((epic) => ({
+				id: epic.id,
+				title: epic.title,
+				href: `/work/cases/${epic.id}`,
+			}));
+		const owner =
+			directory.get(`${goal.accountableOwnerType}:${goal.accountableOwnerId}`)
+				?.name ??
+			(goal.accountableOwnerType === "team"
+				? goal.accountableOwnerId
+				: "Owner name unavailable");
+		return (
+			<li key={goal.id} className="grid gap-3 py-3">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<Text as="h3" weight="semibold" className="m-0">
+						{goal.title}
+					</Text>
+					<div className="flex items-center gap-2">
+						<Badge variant={goal.status === "active" ? "success" : "outline"}>
+							{sentenceCase(goal.status)}
+						</Badge>
+						{canManage && goal.status !== "failed" ? (
+							<>
+								<Button
+									size="sm"
+									variant="outline"
+									aria-label={`Edit goal ${goal.title}`}
+									onClick={() => setDialog({ kind: "edit", goal })}
+								>
+									Edit
+								</Button>
+								<Button
+									size="sm"
+									variant="outline"
+									aria-label={`Delete goal ${goal.title}`}
+									onClick={() => setDialog({ kind: "delete", goal })}
+								>
+									Delete
+								</Button>
+							</>
+						) : null}
+					</div>
+				</div>
+				<Text as="p" className="m-0 whitespace-pre-line">
+					{goal.successCriteria?.trim() || "No success statement yet."}
+				</Text>
+				<dl className="m-0 grid gap-3 sm:grid-cols-3">
+					<div>
+						<Text as="dt" role="label" tone="secondary">
+							Owner
+						</Text>
+						<dd className="m-0">{owner}</dd>
+					</div>
+					<GoalLinks label="Projects" items={servingProjects} />
+					<GoalLinks label="Work groups" items={servingEpics} />
+				</dl>
+			</li>
+		);
+	};
 	return (
 		<PageSection aria-labelledby="goals-title">
 			<SectionHeader>
@@ -870,6 +957,13 @@ export function GoalsOverview({
 						goal.
 					</SectionDescription>
 				</SectionHeading>
+				{canManage ? (
+					<SectionActions>
+						<Button size="sm" onClick={() => setDialog({ kind: "create" })}>
+							New goal
+						</Button>
+					</SectionActions>
+				) : null}
 			</SectionHeader>
 			{error ? (
 				<LoadError
@@ -886,59 +980,50 @@ export function GoalsOverview({
 					description="Goals describe the success that projects and work groups serve."
 				/>
 			) : (
-				<Collection appearance="inline" aria-label={OS_COPY.work.objectives}>
-					{goals.map((goal) => {
-						const servingProjects = projects
-							.filter((row) => row.project.objectiveId === goal.id)
-							.map((row) => ({
-								id: row.project.id,
-								title: row.project.name,
-								href: `/work/projects/${row.project.id}`,
-							}));
-						const servingEpics = epics
-							.filter((epic) => epic.objectiveId === goal.id)
-							.map((epic) => ({
-								id: epic.id,
-								title: epic.title,
-								href: `/work/cases/${epic.id}`,
-							}));
-						const owner =
-							directory.get(
-								`${goal.accountableOwnerType}:${goal.accountableOwnerId}`,
-							)?.name ??
-							(goal.accountableOwnerType === "team"
-								? goal.accountableOwnerId
-								: "Owner name unavailable");
-						return (
-							<li key={goal.id} className="grid gap-3 py-3">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<Text as="h3" weight="semibold" className="m-0">
-										{goal.title}
-									</Text>
-									<Badge
-										variant={goal.status === "active" ? "success" : "outline"}
-									>
-										{sentenceCase(goal.status)}
-									</Badge>
-								</div>
-								<Text as="p" className="m-0 whitespace-pre-line">
-									{goal.successCriteria?.trim() || "No success statement yet."}
-								</Text>
-								<dl className="m-0 grid gap-3 sm:grid-cols-3">
-									<div>
-										<Text as="dt" role="label" tone="secondary">
-											Owner
-										</Text>
-										<dd className="m-0">{owner}</dd>
-									</div>
-									<GoalLinks label="Projects" items={servingProjects} />
-									<GoalLinks label="Work groups" items={servingEpics} />
-								</dl>
-							</li>
-						);
-					})}
-				</Collection>
+				<>
+					{current.length ? (
+						<Collection
+							appearance="inline"
+							aria-label={OS_COPY.work.objectives}
+						>
+							{current.map(renderGoal)}
+						</Collection>
+					) : (
+						<WorkEmpty
+							title="No current goals"
+							description="Goals describe the success that projects and work groups serve."
+						/>
+					)}
+					{retired.length ? (
+						<Collapsible data-goal-group="retired">
+							<CollapsibleDefaultTrigger>
+								Retired goals ({retired.length})
+							</CollapsibleDefaultTrigger>
+							<CollapsibleDefaultContent>
+								<Collection appearance="inline" aria-label="Retired goals">
+									{retired.map(renderGoal)}
+								</Collection>
+							</CollapsibleDefaultContent>
+						</Collapsible>
+					) : null}
+				</>
 			)}
+			{organizationId && dialog?.kind === "create" ? (
+				<GoalFormDialog
+					organizationId={organizationId}
+					onClose={() => setDialog(null)}
+				/>
+			) : null}
+			{organizationId && dialog?.kind === "edit" ? (
+				<GoalFormDialog
+					organizationId={organizationId}
+					goal={dialog.goal}
+					onClose={() => setDialog(null)}
+				/>
+			) : null}
+			{dialog?.kind === "delete" ? (
+				<DeleteGoalDialog goal={dialog.goal} onClose={() => setDialog(null)} />
+			) : null}
 		</PageSection>
 	);
 }
@@ -948,11 +1033,14 @@ export function PortfolioApp({
 	isOwner = false,
 	canRestore = false,
 	lead = "goals",
+	goalsOrganizationId,
 }: {
 	buckets?: readonly PortfolioBucket[];
 	isOwner?: boolean;
 	/** Owners and admins may restore an archived project. */
 	canRestore?: boolean;
+	/** The organization when this member may create, edit and delete goals. */
+	goalsOrganizationId?: string;
 	/** Which list the page is named after and shows first. */
 	lead?: "goals" | "projects";
 }) {
@@ -1020,6 +1108,7 @@ export function PortfolioApp({
 		: "Every project in this organization.";
 	const goalsOverview = (
 		<GoalsOverview
+			organizationId={goalsOrganizationId}
 			goals={goals.data?.pages.flatMap((page) => page.data) ?? []}
 			projects={portfolio.data?.data ?? []}
 			epics={goalEpics.data?.pages.flatMap((page) => page.data) ?? []}

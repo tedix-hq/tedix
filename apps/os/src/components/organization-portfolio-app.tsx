@@ -52,6 +52,11 @@ function OrganizationPortfolio({
 			isOwner={isOwner}
 			canRestore={isOwner || context.data.authority.role === "admin"}
 			lead={lead}
+			goalsOrganizationId={
+				context.data.authority.permissions.includes("tedis:update")
+					? id
+					: undefined
+			}
 		/>
 	);
 }
