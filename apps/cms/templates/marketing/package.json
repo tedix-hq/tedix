@@ -10,8 +10,8 @@
 		"preview": "astro preview"
 	},
 	"dependencies": {
-		"@astrojs/cloudflare": "^14.4.10",
-		"@astrojs/react": "^7.1.9",
+		"@astrojs/cloudflare": "^14.4.11",
+		"@astrojs/react": "^7.1.10",
 		"@cloudflare/kumo": "2.20.0",
 		"@cloudflare/vite-plugin": "1.72.1",
 		"@emdash-cms/auth": "1.7.1",
@@ -22,7 +22,7 @@
 		"@lingui/core": "6.12.0",
 		"@lingui/react": "6.12.0",
 		"@orpc/client": "2.0.0-beta.55",
-		"astro": "^7.4.14",
+		"astro": "^7.5.0",
 		"astro-iconset": "^0.0.6",
 		"emdash": "1.7.1",
 		"emprivacy": "^0.3.0",

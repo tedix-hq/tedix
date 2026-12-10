@@ -68,7 +68,7 @@
 		"@codemirror/search": "^6.7.3",
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.44.2",
-		"@descope/react-sdk": "^3.6.4",
+		"@descope/react-sdk": "^3.6.7",
 		"@fontsource-variable/comfortaa": "^5.3.1",
 		"@lezer/highlight": "^1.2.5",
 		"@modelcontextprotocol/client": "catalog:",
