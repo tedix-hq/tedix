@@ -1,4 +1,5 @@
 import { EntityAvatar } from "@/shared/entity-avatar";
+import { WorkspaceChangeRecordsPanel } from "@/components/workspace-change-records-panel";
 import { WithTooltip } from "@/components/kumo/tooltip";
 import { AppRuntimeDraftProvider } from "@/components/app-runtime-draft-store";
 import { KeepAliveProvider } from "@/components/keep-alive";
@@ -2843,6 +2844,7 @@ export function CanvasPage({
 		selectedDoc?.type === "gadget" &&
 		workpieceMode !== "connections" &&
 		workpieceMode !== "activity" &&
+		workpieceMode !== "change-records" &&
 		shownWorkpieceMode !== "data" &&
 		shownWorkpieceMode !== "operations" &&
 		(!narrow || mobilePane === "workpiece");
@@ -2895,6 +2897,9 @@ export function CanvasPage({
 			</DropdownMenuItem>
 			<DropdownMenuItem onClick={() => selectWorkpieceMode("activity")}>
 				<ListChecks size={14} /> Review changes
+			</DropdownMenuItem>
+			<DropdownMenuItem onClick={() => selectWorkpieceMode("change-records")}>
+				<ListChecks size={14} /> Change records
 			</DropdownMenuItem>
 			{archiveFile ? (
 				<DropdownMenuItem
@@ -3470,6 +3475,21 @@ export function CanvasPage({
 													key={selectedDoc.id}
 													workspaceId={workspaceId}
 													gadgetId={selectedDoc.id}
+												/>
+											</div>
+										) : workpieceMode === "change-records" ? (
+											<div className="canvas-secondary-view">
+												<SectionHeader className="border-b border-kumo-line pb-4">
+													<SectionHeading>
+														<SectionTitle>Change records</SectionTitle>
+														<SectionDescription className="max-w-3xl">
+															What agents and apps changed in this workspace,
+															for the days you choose.
+														</SectionDescription>
+													</SectionHeading>
+												</SectionHeader>
+												<WorkspaceChangeRecordsPanel
+													workspaceId={workspaceId}
 												/>
 											</div>
 										) : workpieceMode === "activity" ? (

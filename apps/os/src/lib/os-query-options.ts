@@ -636,6 +636,23 @@ export const workspaceConversationChargesQueryOptions = (
 		input: { workspaceId, conversationId },
 	});
 
+/** Change records for a time range, paged by `nextAfterSequence`. */
+export const workspaceChangeRecordsInfiniteOptions = (
+	workspaceId: string,
+	range: { from: string; until: string },
+	limit: number,
+) =>
+	osQuery.osWorkspaces.workspaces.changeRecords.infiniteOptions({
+		input: (afterSequence: number | undefined) => ({
+			workspaceId,
+			...range,
+			limit,
+			...(afterSequence === undefined ? {} : { afterSequence }),
+		}),
+		initialPageParam: undefined as number | undefined,
+		getNextPageParam: (page) => page.nextAfterSequence ?? undefined,
+	});
+
 export const pendingHomeDelegationsQueryOptions = (workspaceId?: string) =>
 	osQuery.kernelRuntime.listPendingHomeDelegations.queryOptions({
 		input: workspaceId ? { workspaceId } : {},

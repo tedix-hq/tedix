@@ -34,7 +34,8 @@ export type CanvasWorkpieceMode =
 	| "data"
 	| "operations"
 	| "connections"
-	| "activity";
+	| "activity"
+	| "change-records";
 
 export type CanvasSearch = {
 	/** Durable Home conversation selected in the Workspace chat pane. */
@@ -79,6 +80,7 @@ const CANVAS_WORKPIECE_MODES = new Set<CanvasWorkpieceMode>([
 	"operations",
 	"connections",
 	"activity",
+	"change-records",
 ]);
 
 export function canvasWorkpieceModeFromSearch(
