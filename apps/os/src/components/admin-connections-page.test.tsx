@@ -62,6 +62,9 @@ vi.mock("@/components/connection-consumer-grants", () => ({
 		</span>
 	),
 }));
+vi.mock("@/lib/use-os-preferences", () => ({
+	useOsOperationalContext: () => ({ data: undefined }),
+}));
 vi.mock("@/lib/webmcp/use-webmcp-tools", () => ({ useWebMcpTools: () => {} }));
 vi.mock("@/lib/os-query-options", () => ({
 	connectionsOverviewQueryOptions: () => ({}),

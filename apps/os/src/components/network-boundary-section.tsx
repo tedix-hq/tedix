@@ -1,0 +1,266 @@
+/**
+ * Admin › Connections › Network boundary
+ *
+ * Shows and sets the Cloudflare One MCP network boundary
+ * (`mcpNetworkSecurity.*`). Saving always stores observe-only mode; switching
+ * to portal-only is a separate, confirmed step. Neither changes Cloudflare.
+ */
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import {
+	McpGatewayDetectionSchema,
+	type McpNetworkControlConfig,
+} from "@tedix/api-contract/schemas/mcp-network-security";
+import * as z from "zod";
+import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
+import { Button } from "@/components/kumo/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@/components/kumo/dialog";
+import { Input } from "@/components/kumo/input";
+import { Text } from "@/components/kumo/text";
+import { osApi } from "@/lib/api";
+import { mcpNetworkConfigQueryOptions } from "@/lib/os-query-options";
+import { errorMessage } from "@/lib/orpc-error";
+
+function parseHostnames(text: string): string[] {
+	return text
+		.split(/[\s,]+/)
+		.map((host) => host.trim().toLowerCase())
+		.filter(Boolean);
+}
+
+export function NetworkBoundarySection({
+	organizationId,
+	canManage,
+}: {
+	organizationId: string;
+	canManage: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const query = useQuery(mcpNetworkConfigQueryOptions(organizationId));
+	const saved = query.data?.config ?? null;
+
+	const [accountId, setAccountId] = useState("");
+	const [connectionId, setConnectionId] = useState("cloudflare");
+	const [hostnames, setHostnames] = useState("");
+	const [detectionsText, setDetectionsText] = useState("");
+	const [confirming, setConfirming] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	useEffect(() => {
+		if (!saved) return;
+		setAccountId(saved.cloudflareAccountId);
+		setConnectionId(saved.cloudflareConnectionId);
+		setHostnames(saved.portalHostnames.join("\n"));
+	}, [saved]);
+
+	const configure = useMutation({
+		mutationFn: (config: McpNetworkControlConfig) =>
+			osApi.mcpNetworkSecurity.configure({ organizationId, config }),
+		onSuccess: () => {
+			setError(null);
+			setConfirming(false);
+			void queryClient.invalidateQueries({
+				queryKey: mcpNetworkConfigQueryOptions(organizationId).queryKey,
+			});
+		},
+		onError: (cause) => {
+			setConfirming(false);
+			setError(errorMessage(cause));
+		},
+	});
+
+	const reconcile = useMutation({
+		mutationFn: (detections: z.infer<typeof McpGatewayDetectionSchema>[]) =>
+			osApi.mcpNetworkSecurity.reconcile({ organizationId, detections }),
+		onSuccess: () => setError(null),
+		onError: (cause) => setError(errorMessage(cause)),
+	});
+
+	const draft = (
+		mode: McpNetworkControlConfig["mode"],
+	): McpNetworkControlConfig => ({
+		provider: "cloudflare_one",
+		mode,
+		cloudflareAccountId: accountId.trim(),
+		cloudflareConnectionId: connectionId.trim() || "cloudflare",
+		portalHostnames: parseHostnames(hostnames),
+		directAccessExceptions: saved?.directAccessExceptions ?? [],
+	});
+
+	const runReconcile = () => {
+		let detections: unknown = [];
+		if (detectionsText.trim()) {
+			try {
+				detections = JSON.parse(detectionsText);
+			} catch {
+				setError("Detections must be valid JSON.");
+				return;
+			}
+		}
+		const parsed = z.array(McpGatewayDetectionSchema).safeParse(detections);
+		if (!parsed.success) {
+			setError("Detections must be a list of Gateway detection records.");
+			return;
+		}
+		reconcile.mutate(parsed.data);
+	};
+
+	const canSave =
+		canManage &&
+		accountId.trim() !== "" &&
+		parseHostnames(hostnames).length > 0 &&
+		!configure.isPending;
+	const result = reconcile.data;
+
+	return (
+		<section aria-label="Network boundary" className="flex flex-col gap-3">
+			<div>
+				<Text role="section">Network boundary</Text>
+				<Text role="body" tone="secondary">
+					Tell Tedix which Cloudflare One MCP Portal hostnames are approved.
+					Observe-only mode reports servers reached outside the Portal; it does
+					not block anything.
+				</Text>
+			</div>
+			{query.isError ? (
+				<Alert variant="destructive">
+					<AlertTitle>Network boundary is unavailable</AlertTitle>
+					<AlertDescription>{errorMessage(query.error)}</AlertDescription>
+				</Alert>
+			) : (
+				<>
+					<Text role="body">
+						{query.isPending
+							? "Loading…"
+							: saved
+								? `Current mode: ${saved.mode === "portal_only" ? "Portal-only" : "Observe-only"}`
+								: "Not configured yet."}
+					</Text>
+					<Input
+						aria-label="Cloudflare account ID"
+						placeholder="Cloudflare account ID"
+						value={accountId}
+						disabled={!canManage}
+						onChange={(event) => setAccountId(event.target.value)}
+					/>
+					<Input
+						aria-label="Cloudflare connection ID"
+						placeholder="Cloudflare connection ID"
+						value={connectionId}
+						disabled={!canManage}
+						onChange={(event) => setConnectionId(event.target.value)}
+					/>
+					<textarea
+						aria-label="Portal hostnames"
+						placeholder="Portal hostnames, one per line"
+						className="min-h-20 w-full rounded border border-kumo-line bg-transparent p-2"
+						value={hostnames}
+						disabled={!canManage}
+						onChange={(event) => setHostnames(event.target.value)}
+					/>
+					{error && (
+						<Alert variant="destructive">
+							<AlertTitle>The last action failed</AlertTitle>
+							<AlertDescription>{error}</AlertDescription>
+						</Alert>
+					)}
+					<div className="flex flex-wrap gap-2">
+						<Button
+							disabled={!canSave}
+							loading={configure.isPending && !confirming}
+							onClick={() => configure.mutate(draft("observe_only"))}
+						>
+							Save (observe-only)
+						</Button>
+						{saved?.mode === "observe_only" && (
+							<Button
+								variant="secondary"
+								disabled={!canManage}
+								onClick={() => setConfirming(true)}
+							>
+								Switch to portal-only…
+							</Button>
+						)}
+					</div>
+					<textarea
+						aria-label="Gateway detections (JSON, optional)"
+						placeholder="Gateway detections as a JSON list (optional)"
+						className="min-h-16 w-full rounded border border-kumo-line bg-transparent p-2"
+						value={detectionsText}
+						onChange={(event) => setDetectionsText(event.target.value)}
+					/>
+					<div>
+						<Button
+							variant="secondary"
+							disabled={!saved || reconcile.isPending}
+							loading={reconcile.isPending}
+							onClick={runReconcile}
+						>
+							Reconcile
+						</Button>
+					</div>
+					{result && (
+						<div
+							aria-label="Reconcile findings"
+							className="flex flex-col gap-1"
+						>
+							<Text role="body">
+								{result.findings.length} finding
+								{result.findings.length === 1 ? "" : "s"} against{" "}
+								{result.approvedDestinationCount} approved destinations (
+								{result.counts.unknownServer} unknown).
+							</Text>
+							<ul className="flex flex-col gap-1">
+								{result.findings.map((finding) => (
+									<li key={finding.requestId}>
+										<Text role="body">
+											{finding.destinationOrigin} —{" "}
+											{finding.classification.replaceAll("_", " ")} (
+											{finding.disposition})
+										</Text>
+									</li>
+								))}
+							</ul>
+						</div>
+					)}
+				</>
+			)}
+			<Dialog
+				open={confirming}
+				onOpenChange={(open) => {
+					if (!configure.isPending) setConfirming(open);
+				}}
+			>
+				<DialogContent>
+					<DialogHeader>
+						<DialogTitle>Switch to portal-only?</DialogTitle>
+						<DialogDescription>
+							This records portal-only mode for the organization and is audited.
+							It does not change Cloudflare by itself; applying the block rule
+							is a separate step.
+						</DialogDescription>
+					</DialogHeader>
+					<DialogFooter>
+						<Button variant="secondary" onClick={() => setConfirming(false)}>
+							Cancel
+						</Button>
+						<Button
+							loading={configure.isPending}
+							onClick={() => configure.mutate(draft("portal_only"))}
+						>
+							Confirm portal-only
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+		</section>
+	);
+}

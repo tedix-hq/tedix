@@ -263,6 +263,12 @@ export const connectionsOverviewQueryOptions = (
 		retry: false,
 	});
 
+export const mcpNetworkConfigQueryOptions = (organizationId: string) =>
+	osQuery.mcpNetworkSecurity.getConfig.queryOptions({
+		input: { organizationId },
+		retry: false,
+	});
+
 export const installedAppConnectionsQueryOptions = (
 	scope: "organization" | "personal",
 ) =>

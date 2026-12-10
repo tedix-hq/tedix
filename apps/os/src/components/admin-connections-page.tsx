@@ -93,6 +93,8 @@ import {
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import { errorMessage } from "@/lib/orpc-error";
+import { NetworkBoundarySection } from "@/components/network-boundary-section";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
 import { buildConnectionsWebMcpTools } from "@/components/connections-webmcp-tools";
 import { ConnectionToolSummary } from "@/components/connection-tool-summary";
@@ -145,6 +147,7 @@ export function AdminConnectionsPage({
 	const canManagePersonalOauthConnections =
 		useCanManagePersonalOauthConnections();
 	const queryClient = useQueryClient();
+	const operationalContext = useOsOperationalContext();
 	const { q, status: statusFilter, connect: autoConnectAppId } = search;
 
 	const providersQuery = useQuery(
@@ -595,6 +598,13 @@ export function AdminConnectionsPage({
 					</AlertDescription>
 				</Alert>
 			)}
+
+			{scope === "organization" && operationalContext.data?.organization.id ? (
+				<NetworkBoundarySection
+					organizationId={operationalContext.data.organization.id}
+					canManage={canManageConnections}
+				/>
+			) : null}
 
 			{actionError && (
 				<Alert variant="destructive">
