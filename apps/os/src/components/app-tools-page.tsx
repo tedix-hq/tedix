@@ -16,6 +16,7 @@
  * sync, so those rows offer "Enabled" instead.
  *
  * Adapter rows also set fallback priority and remove the adapter (confirmed).
+ * "Add adapter" opens a dialog that dry-runs the config before it can save.
  *
  * Write affordances render disabled without `apps:update` — mirroring the
  * server's `AUTHZ.toolsWrite`/`appsWrite` gates, never replacing them.
@@ -41,6 +42,7 @@ import {
 	CaretDown,
 	CaretRight,
 	Plugs,
+	Plus,
 	TrashSimple,
 	Wrench,
 } from "@phosphor-icons/react";
@@ -64,6 +66,7 @@ import {
 	AppTabLoading,
 } from "./app-detail-tab-shared";
 import { ToolSafetyDialog } from "./app-tool-safety-dialog";
+import { AdapterCreateDialog } from "./app-adapter-create-dialog";
 import { AdapterBoundSecrets } from "./app-adapter-secret-usage";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
 import {
@@ -803,6 +806,7 @@ export function AppToolsPage() {
 	const params = useParams({ from: "/_session/_tenant/apps_/$appId" });
 	const appId = params.appId ?? "";
 	const canManage = useCanManageApps();
+	const [addingAdapter, setAddingAdapter] = useState(false);
 	const [gatewayQuery, setGatewayQuery] = useState("");
 	const [gatewayPage, setGatewayPage] = useState(1);
 	const [toolQuery, setToolQuery] = useState("");
@@ -1084,13 +1088,30 @@ export function AppToolsPage() {
 					title="Adapters"
 					description="Execution adapters available to route tool calls."
 					actions={
-						<Badge variant="secondary">
-							{adapters.data
-								? adapterRows.filter((adapter) => adapter.enabled !== false)
-										.length
-								: "—"}
-						</Badge>
+						<>
+							<Badge variant="secondary">
+								{adapters.data
+									? adapterRows.filter((adapter) => adapter.enabled !== false)
+											.length
+									: "—"}
+							</Badge>
+							<Button
+								size="sm"
+								variant="outline"
+								icon={<Plus size={14} />}
+								title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+								disabled={!canManage}
+								onClick={() => setAddingAdapter(true)}
+							>
+								Add adapter
+							</Button>
+						</>
 					}
+				/>
+				<AdapterCreateDialog
+					appId={appId}
+					open={addingAdapter}
+					onOpenChange={setAddingAdapter}
 				/>
 				{adapters.isPending && <AppTabLoading label="Loading adapters" />}
 				{adapters.isError && (

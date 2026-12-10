@@ -940,3 +940,27 @@ describe("adapter row actions", () => {
 		});
 	});
 });
+
+describe("add adapter", () => {
+	function addButton(container: HTMLElement): HTMLButtonElement {
+		const section = container.querySelector<HTMLElement>(
+			'[aria-labelledby="app-adapters-title"]',
+		);
+		const button = [...(section?.querySelectorAll("button") ?? [])].find(
+			(candidate) => candidate.textContent?.trim() === "Add adapter",
+		);
+		if (!button) throw new Error("Add adapter button not rendered");
+		return button;
+	}
+
+	it("opens the dialog for managers and is disabled otherwise", async () => {
+		const denied = renderTools(pageResponse(makeTools(1), { total: 1 }));
+		expect(addButton(denied).disabled).toBe(true);
+
+		permissions.canManage = true;
+		const container = renderTools(pageResponse(makeTools(1), { total: 1 }));
+		expect(addButton(container).disabled).toBe(false);
+		await act(async () => addButton(container).click());
+		expect(document.body.textContent).toContain("Check the config first.");
+	});
+});
