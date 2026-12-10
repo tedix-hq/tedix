@@ -1,3 +1,4 @@
+import type { LaneExecutionSettings } from "@tedix/api-contract/schemas/runner-policy";
 import { currentExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
@@ -49,6 +50,8 @@ export interface AgentTraits {
 	interruptSignal?: NodeJS.Signals;
 	/** Where per-run execution flags go in the command line. */
 	flagInsertIndex?: number;
+	/** Command-line flags for validated lane settings. */
+	executionFlags?(settings: LaneExecutionSettings): string[];
 	/** A follow-up can be sent to the running agent. */
 	followUps: boolean;
 	/** Final answer is the bare JSON of --output-schema, in a result file. */
@@ -302,6 +305,14 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		provider: "openai",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
+		executionFlags: ({ effort, permission }) => [
+			"-c",
+			`model_reasoning_effort=${JSON.stringify(effort)}`,
+			"-c",
+			`sandbox_mode=${JSON.stringify(permission!.sandbox)}`,
+			"-c",
+			`approval_policy=${JSON.stringify(permission!.approval)}`,
+		],
 		schemaResult: true,
 		transcripts: true,
 		subscriptionUsageLedger: "cumulative",
@@ -312,6 +323,12 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		provider: "anthropic",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
+		executionFlags: ({ effort, permission }) => [
+			"--effort",
+			effort!,
+			"--permission-mode",
+			permission!.mode!,
+		],
 		transcripts: true,
 		usageLimits: true,
 		claudeStream: true,
@@ -319,6 +336,10 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	devin: {
 		provider: "devin",
+		executionFlags: ({ permission }) => [
+			"--permission-mode",
+			permission!.mode!,
+		],
 		modelCatalog: "devin-models",
 		ownsWorkspace: true,
 		sandboxedWorkBridge: true,
@@ -347,6 +368,13 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	antigravity: {
 		planLimits: { driver: "antigravity", probe: "agy" },
 		provider: "google",
+		executionFlags: ({ effort, permission }) => [
+			"--effort",
+			effort!,
+			...(permission!.mode === "bypassPermissions"
+				? ["--dangerously-skip-permissions"]
+				: ["--mode", permission!.mode!]),
+		],
 		usageLimits: true,
 		precreatesAcpThread: true,
 		usesDefaultLocalModel: true,
@@ -375,11 +403,15 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 	},
 	cursor: {
 		provider: "cursor",
+		executionFlags: ({ permission }) =>
+			permission!.mode === "force" ? ["--force"] : [],
 		usageLimits: true,
 		streamsAdapterEvents: true,
 	},
 	opencode: {
 		planLimits: { driver: "opencode", probe: "opencode-server" },
+		executionFlags: ({ permission }) =>
+			permission!.mode === "auto" ? ["--auto"] : [],
 		modelCatalog: "opencode-models",
 		usageLimits: true,
 		stripModelVariant: true,

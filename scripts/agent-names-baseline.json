@@ -12,14 +12,6 @@
 		"prepareLaneAgent > adapter > executor === \"cursor\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.alternate(executor === \"opencode\")/ConditionalExpression.test",
 		"prepareLaneAgent > adapter > executor === \"opencode\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.test"
 	],
-	"packages/cli/src/lane-execution-settings.ts": [
-		"executionFlags > executor === \"antigravity\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executionFlags > executor === \"claude-code\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executionFlags > executor === \"codex\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executionFlags > executor === \"cursor\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executionFlags > executor === \"devin\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
-		"executionFlags > executor === \"opencode\" @ /Program.body[executionFlags]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
-	],
 	"packages/cli/src/lane-executor-preflight.ts": [
 		"cachedExecutorPreflight > executor !== \"claude-code\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.right(executor !== \"codex\" &&)",
 		"cachedExecutorPreflight > executor !== \"codex\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left",
