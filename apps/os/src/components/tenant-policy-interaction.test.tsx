@@ -16,7 +16,6 @@ const h = vi.hoisted(() => ({
 	prepareProfile: vi.fn(),
 	saveProfile: vi.fn(),
 	revokeProfile: vi.fn(),
-	disableLegacy: vi.fn(),
 	descriptor: {
 		kind: "profile",
 		actorUserId: "owner",
@@ -116,7 +115,6 @@ vi.mock("@/lib/api", () => ({
 			prepareProviderIdentityProfile: h.prepareProfile,
 			createProviderIdentityProfile: h.saveProfile,
 			revokeProviderIdentityProfile: h.revokeProfile,
-			setActionTypeOptIn: h.disableLegacy,
 		},
 	},
 }));
@@ -147,29 +145,6 @@ vi.mock("@/lib/os-query-options", () => {
 							subjectKey: null,
 						},
 					],
-				}),
-				listLegacyActionTypeInventory: query("legacy", {
-					grants: [
-						{
-							grantId: "grant",
-							actionType: "comment_on_issue",
-							createdAt: "2026-01-01",
-							reason: null,
-						},
-					],
-					tools: [
-						{
-							appId: "app",
-							appName: "Example",
-							appSlug: "example",
-							toolRowId: "row",
-							toolId: "comment",
-							title: "Comment",
-							actionType: "comment_on_issue",
-							enabled: true,
-						},
-					],
-					truncated: false,
 				}),
 				listTenantToolPolicies: query("rules", {
 					items: [
@@ -261,7 +236,6 @@ vi.mock("@/lib/os-query-options", () => {
 });
 import { TenantToolPolicies } from "./tenant-tool-policies";
 import { ProviderIdentityProfiles } from "./provider-identity-profiles";
-import { LegacyActionGrants } from "./legacy-action-grants";
 let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
@@ -464,22 +438,6 @@ describe("policy owner interaction", () => {
 			);
 		},
 	);
-	it("inventories the exact legacy grant and disables it only after explicit review", async () => {
-		h.disableLegacy.mockResolvedValue({});
-		const node = mount(<LegacyActionGrants canChange />);
-		await flush();
-		expect(node.textContent).toContain("grant");
-		expect(node.textContent).toContain("Example (example)");
-		expect(h.disableLegacy).not.toHaveBeenCalled();
-		click(node, "Review turning off");
-		expect(h.disableLegacy).not.toHaveBeenCalled();
-		click(node, "Turn off legacy grant");
-		await flush();
-		expect(h.disableLegacy).toHaveBeenCalledWith({
-			actionType: "comment_on_issue",
-			enabled: false,
-		});
-	});
 	it("re-reviews an edit and submits the exact previous revision", async () => {
 		h.prepareRule.mockResolvedValue({
 			preparationId: "receipt",

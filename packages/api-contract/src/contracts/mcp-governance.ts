@@ -84,7 +84,6 @@ import {
 	ResolveActionTypeOptInInputSchema,
 	ResolveActionTypeOptInResponseSchema,
 	ListActionTypeOptInsResponseSchema,
-	LegacyActionTypeInventorySchema,
 	SetActionTypeOptInInputSchema,
 	SetActionTypeOptInResponseSchema,
 	OrganizationAutoApprovalSchema,
@@ -226,13 +225,6 @@ export const mcpGovernanceContract = oc
 					"Lists the declared tool action types an organization admin let run without an approval card, for example comment_on_issue.",
 			})
 			.output(ListActionTypeOptInsResponseSchema),
-		listLegacyActionTypeInventory: oc
-			.route({
-				method: "GET",
-				path: "/action-type-opt-ins/inventory",
-				summary: "Review legacy grants and declared source tools",
-			})
-			.output(LegacyActionTypeInventorySchema),
 		setActionTypeOptIn: oc
 			.route({
 				method: "POST",

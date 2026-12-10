@@ -254,11 +254,6 @@ export const organizationHandlers: Record<string, (input: never) => unknown> = {
 	"userProfile/completeWelcome": () => ({ completed: true }),
 	"mcpGovernance/listTenantToolPolicies": () => ({ items: localPolicyRows }),
 	"mcpGovernance/listDeletedTenantPolicyFences": () => ({ items: [] }),
-	"mcpGovernance/listLegacyActionTypeInventory": () => ({
-		grants: [],
-		tools: [],
-		truncated: false,
-	}),
 	"mcpGovernance/getOrganizationAutoApproval": () => localAutoApproval(),
 	"mcpGovernance/setOrganizationAutoApproval": () => localAutoApproval(),
 	"mcpGovernance/listMachinePolicyInventory": () => ({ items: [] }),

@@ -16,7 +16,6 @@ import { isAutomaticApproval } from "@/components/activity-history";
 import { TenantToolPolicies } from "@/components/tenant-tool-policies";
 import { OrganizationAutoApproval } from "@/components/organization-auto-approval";
 import { ProviderIdentityProfiles } from "@/components/provider-identity-profiles";
-import { LegacyActionGrants } from "@/components/legacy-action-grants";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import {
@@ -35,7 +34,11 @@ import {
 	plainToolTitle,
 } from "@/lib/approval-titles";
 import { osApi } from "@/lib/api";
-import { approvalRulesQueryOptions, osQueryKeys } from "@/lib/os-query-options";
+import {
+	approvalRulesQueryOptions,
+	osQuery,
+	osQueryKeys,
+} from "@/lib/os-query-options";
 import { absoluteTime, relativeTime } from "@/lib/time";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 
@@ -258,13 +261,93 @@ function SavedRuleRow({
 	);
 }
 
+type ActionTypeGrant = {
+	grantId: string;
+	actionType: string;
+	createdAt: string;
+};
+
+/**
+ * An older organization-wide grant for one action class, shown beside saved
+ * rules with the same words. Turning it off ends the grant, so it leaves the list.
+ */
+function ActionGrantRow({
+	grant,
+	canChange,
+}: {
+	grant: ActionTypeGrant;
+	canChange: boolean;
+}) {
+	const queryClient = useQueryClient();
+	const turnOff = useMutation({
+		mutationFn: () =>
+			osApi.mcpGovernance.setActionTypeOptIn({
+				actionType: grant.actionType as Parameters<
+					typeof osApi.mcpGovernance.setActionTypeOptIn
+				>[0]["actionType"],
+				enabled: false,
+			}),
+		onSettled: () =>
+			queryClient.invalidateQueries({
+				queryKey: osQuery.mcpGovernance.listActionTypeOptIns.key({
+					type: "query",
+				}),
+			}),
+	});
+	const title = sanitizeUntrustedText(
+		savedRuleTitle({
+			toolSlug: null,
+			verb: null,
+			actionKind: grant.actionType,
+		}),
+	);
+	return (
+		<li className="grid min-w-0 gap-1 border-b border-kumo-hairline px-4 py-2.5 last:border-b-0">
+			<div className="flex min-w-0 items-start gap-2">
+				<span className="min-w-0 flex-1 break-words font-medium text-kumo-default type-tedix-control">
+					Always approve: {title}
+				</span>
+				{canChange ? (
+					<Switch
+						className="mt-0.5 shrink-0"
+						size="sm"
+						aria-label={`Always approve ${title}`}
+						checked
+						disabled={turnOff.isPending}
+						onCheckedChange={() => turnOff.mutate()}
+					/>
+				) : (
+					<Badge className="shrink-0" variant="success">
+						On
+					</Badge>
+				)}
+			</div>
+			<Text as="span" role="label" tone="secondary">
+				On: this rule can approve matching requests. Added{" "}
+				<time dateTime={grant.createdAt} title={absoluteTime(grant.createdAt)}>
+					{relativeTime(grant.createdAt)}
+				</time>
+			</Text>
+			{turnOff.error ? (
+				<Text as="p" className="m-0" role="label" tone="error">
+					Couldn't change this rule. {(turnOff.error as Error).message}
+				</Text>
+			) : null}
+		</li>
+	);
+}
+
 const sectionHeading =
 	"m-0 px-4 pb-1 pt-3 text-kumo-subtle type-tedix-caption font-semibold";
 
 export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 	const rules = useQuery(approvalRulesQueryOptions());
+	const grants = useQuery(
+		osQuery.mcpGovernance.listActionTypeOptIns.queryOptions(),
+	);
 	const savedRules =
 		rules.data?.items.filter((rule) => rule.decision === "approve") ?? [];
+	const actionGrants = grants.data?.data ?? [];
 	return (
 		<div className="grid min-w-0">
 			<h3 className={sectionHeading}>Saved approvals</h3>
@@ -274,7 +357,7 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 				<Text className="m-0 px-4 py-3" role="label" tone="error">
 					Saved rules could not be loaded.
 				</Text>
-			) : savedRules.length === 0 ? (
+			) : savedRules.length === 0 && actionGrants.length === 0 ? (
 				<Empty
 					appearance="inline"
 					className="px-4! py-4!"
@@ -288,6 +371,13 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 				<ul aria-label="Saved rules" className="m-0 grid list-none p-0">
 					{savedRules.map((rule) => (
 						<SavedRuleRow key={rule.id} rule={rule} canChange={canChange} />
+					))}
+					{actionGrants.map((grant) => (
+						<ActionGrantRow
+							key={grant.grantId}
+							grant={grant}
+							canChange={canChange}
+						/>
 					))}
 				</ul>
 			)}
@@ -349,14 +439,6 @@ export function ActivityAutoApproval({ canChange }: { canChange: boolean }) {
 							</Text>
 						</PolicyRow>
 					</ul>
-				</CollapsibleDefaultContent>
-			</Collapsible>
-			<Collapsible className="border-t border-kumo-hairline px-2 py-2">
-				<CollapsibleDefaultTrigger>
-					Older action approvals
-				</CollapsibleDefaultTrigger>
-				<CollapsibleDefaultContent>
-					<LegacyActionGrants canChange={canChange} />
 				</CollapsibleDefaultContent>
 			</Collapsible>
 			<div className="grid gap-1 border-t border-kumo-hairline px-4 py-3">

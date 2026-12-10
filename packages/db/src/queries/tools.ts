@@ -51,36 +51,6 @@ import { prefixedColumns } from "../utils/select";
 // Read Operations
 // ============================================================================
 
-/** Tenant-owned source tools that declare an action class; this is not an authorization decision. */
-export async function listDeclaredActionToolsForOrganization(
-	db: DbClient,
-	organizationId: string,
-) {
-	const apps = coreTable(db, schemaApps);
-	const appTools = coreTable(db, schemaAppTools);
-	return db
-		.select({
-			appId: sql<string>`${apps.id}`.as("inventory_app_id"),
-			appName: apps.name,
-			appSlug: apps.slug,
-			toolRowId: sql<string>`${appTools.id}`.as("inventory_tool_row_id"),
-			toolId: appTools.toolId,
-			title: appTools.title,
-			actionType: appTools.actionType,
-			enabled: appTools.enabled,
-		})
-		.from(appTools)
-		.innerJoin(apps, eq(apps.id, appTools.appId))
-		.where(
-			and(
-				eq(apps.organizationId, organizationId),
-				isNotNull(appTools.actionType),
-			),
-		)
-		.orderBy(asc(apps.slug), asc(appTools.toolId))
-		.limit(501);
-}
-
 /** Resolve an exact tool name within the resource's tenant and connection route.
  * Two matches are enough to refuse an ambiguous name without loading an inventory.
  */

@@ -120,10 +120,7 @@ import {
 	listMachinePolicyInventoryCandidates,
 } from "@tedix/db/queries/external-agent-identity/mcp-credentials";
 import { getAppByIdForOrganization } from "@tedix/db/queries/app-records";
-import {
-	getToolByIdForOrganization,
-	listDeclaredActionToolsForOrganization,
-} from "@tedix/db/queries/tools";
+import { getToolByIdForOrganization } from "@tedix/db/queries/tools";
 import {
 	autoApprovalToolName,
 	humanReservedActionClasses,
@@ -3008,26 +3005,6 @@ export const mcpGovernanceContractRouter = mcpGovernanceOs.router({
 				isOrganizationAgentDelegationEnabled(context.db, { organizationId }),
 			]);
 			return organizationAutoApprovalView(entries, agentDelegation);
-		}),
-	listLegacyActionTypeInventory: authOs.listLegacyActionTypeInventory
-		.use(AUTHZ.settingsRead)
-		.handler(async ({ context }) => {
-			const organizationId = requireOrgId(context);
-			const [grants, tools] = await Promise.all([
-				listActionTypeOptIns(context.db, { organizationId }),
-				listDeclaredActionToolsForOrganization(context.db, organizationId),
-			]);
-			const classes = new Set(grants.map((grant) => grant.actionType));
-			return {
-				grants,
-				tools: tools
-					.slice(0, 500)
-					.filter(
-						(tool): tool is typeof tool & { actionType: string } =>
-							!!tool.actionType && classes.has(tool.actionType),
-					),
-				truncated: tools.length > 500 || grants.length >= 200,
-			};
 		}),
 	setActionTypeOptIn: authOs.setActionTypeOptIn
 		.use(AUTHZ.settingsWrite)

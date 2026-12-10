@@ -19,8 +19,6 @@ const mocks = vi.hoisted(() => ({
 	machineResult: vi.fn(),
 	activeMachine: vi.fn(),
 	machineInventory: vi.fn(),
-	legacyTools: vi.fn(),
-	legacyGrants: vi.fn(),
 	approval: vi.fn(),
 	createApproval: vi.fn(),
 	consumeApproval: vi.fn(),
@@ -42,11 +40,6 @@ vi.mock("@tedix/db/queries/organizations", async (load) => ({
 vi.mock("@tedix/db/queries/tools", async (load) => ({
 	...(await load<object>()),
 	getToolByIdForOrganization: mocks.tool,
-	listDeclaredActionToolsForOrganization: mocks.legacyTools,
-}));
-vi.mock("@tedix/db/queries/mcp-governance", async (load) => ({
-	...(await load<object>()),
-	listActionTypeOptIns: mocks.legacyGrants,
 }));
 vi.mock("@tedix/db/queries/organization-members", async (load) => ({
 	...(await load<object>()),
@@ -239,44 +232,6 @@ beforeEach(() => {
 });
 
 describe("profile-bound tenant policy", () => {
-	it("inventories only tenant-scoped source tools matching active legacy grants", async () => {
-		mocks.legacyGrants.mockResolvedValue([
-			{
-				grantId: "grant",
-				actionType: "comment_on_issue",
-				reason: null,
-				createdAt: "now",
-			},
-		]);
-		mocks.legacyTools.mockResolvedValue([
-			{
-				appId: "app",
-				appName: "App",
-				appSlug: "app",
-				toolRowId: "one",
-				toolId: "comment",
-				title: "Comment",
-				actionType: "comment_on_issue",
-				enabled: true,
-			},
-			{
-				appId: "app",
-				appName: "App",
-				appSlug: "app",
-				toolRowId: "two",
-				toolId: "other",
-				title: "Other",
-				actionType: "different",
-				enabled: true,
-			},
-		]);
-		const result = await ownerClient().listLegacyActionTypeInventory();
-		expect(result.tools.map((tool) => tool.toolId)).toEqual(["comment"]);
-		expect(mocks.legacyTools).toHaveBeenCalledWith(expect.anything(), "org");
-		expect(mocks.legacyGrants).toHaveBeenCalledWith(expect.anything(), {
-			organizationId: "org",
-		});
-	});
 	it("lists only independently verified active machine registrations for owners", async () => {
 		mocks.machineInventory.mockResolvedValue([
 			{
