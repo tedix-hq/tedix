@@ -19,6 +19,7 @@ import {
 } from "@/components/approval-inbox";
 import { resolutionNote } from "@/components/chat-cards";
 import { BrowserTakeoverLiveView } from "@/components/browser-takeover-live-view";
+import { ProvisionalOutcomes } from "@/components/provisional-outcomes";
 import { EntityAvatar } from "@/shared/entity-avatar";
 import { FormInput } from "@/components/forms/form-input";
 import { FormSelect } from "@/components/forms/form-select";
@@ -454,6 +455,10 @@ function NeedsYou({
 			)}
 			{handedInRows.length > 0 ? <HandedInCards rows={handedInRows} /> : null}
 			{inbox.expired.length > 0 ? <ExpiredRequests inbox={inbox} /> : null}
+			<ProvisionalOutcomes
+				canChange={inbox.canDecide}
+				tediNames={inbox.tediNames}
+			/>
 		</div>
 	);
 }

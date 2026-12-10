@@ -850,6 +850,18 @@ export const skillPromotionRequestsQueryOptions = () =>
 		},
 	});
 
+/** Drafts and proposals a tedi recorded without changing anything yet. */
+export const provisionalOutcomesQueryOptions = () =>
+	osQuery.tediApprovals.listProvisionalOutcomes.queryOptions({
+		input: { limit: 50 },
+	});
+
+/** Promotion requests, matched to provisional outcomes by payload id. */
+export const provisionalPromotionRequestsQueryOptions = () =>
+	osQuery.tediApprovals.list.queryOptions({
+		input: { actionType: "provisional_outcome_promotion", limit: 100 },
+	});
+
 export const clearableExpiredApprovalsQueryOptions = () =>
 	osQuery.tediApprovals.list.queryOptions({
 		input: { clearableExpiredOnly: true, decidableOnly: true, limit: 100 },
