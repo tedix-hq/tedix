@@ -1765,8 +1765,8 @@ export function routeLocalWork(
 	// for it still routes to it; admission refuses any other model.
 	if (
 		work.required &&
-		executorKind === "thread-host" &&
-		work.required.executor === "thread-host" &&
+		work.required.executor === executorKind &&
+		agentTraits(executorKind).hostedMultiProvider &&
 		!assigned.some((route) => routeMatchesModel(route, work.required!.model))
 	)
 		try {
@@ -1790,7 +1790,7 @@ export function routeLocalWork(
 						assigned[0] ??
 							fallback ?? { executor: executorSchema.parse(executorKind) },
 					];
-	if (work.required && executorKind === "thread-host") {
+	if (work.required && agentTraits(executorKind).hostedMultiProvider) {
 		const exactRoutes = primary.filter((route) =>
 			routeMatchesModel(route, work.required!.model),
 		);
@@ -1868,6 +1868,14 @@ export function routeLocalWork(
 			return;
 		}
 		const pinned = pins.find((pin) => pin.executor === route.executor)?.model;
+		// A pin to a model this route does not name runs on the pinned model.
+		if (
+			pinned &&
+			route.model &&
+			agentTraits(route.executor).hostedMultiProvider &&
+			!routeMatchesModel(route, pinned)
+		)
+			route = { ...route, model: pinned };
 		if (pins.length && pinned === undefined) {
 			rejected.push(
 				`${route.executor}: Work ${work.id} pins its model to ${pinnedExecutors.join(", ")}`,
@@ -1906,9 +1914,7 @@ export function routeLocalWork(
 			modelChoice?.model ??
 			tier?.model ??
 			(route.executor === "thread-host" && route.model
-				? pinned && !routeMatchesModel(route, pinned)
-					? pinned
-					: route.model
+				? route.model
 				: pinned) ??
 			(route.executor === "tedi"
 				? policy.tedi
