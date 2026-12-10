@@ -93,6 +93,7 @@ describe("Work project page", () => {
 						createdAt: "2026-11-01T00:00:00.000Z",
 						updatedAt: null,
 						version: 1,
+						openItemCount: 0,
 					},
 				],
 				nextCursor: null,
