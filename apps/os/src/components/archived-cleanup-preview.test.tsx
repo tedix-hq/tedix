@@ -7,7 +7,10 @@ const preview = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
-		osWorkspaces: { workspaces: { previewArchivedCleanup: preview } },
+		osWorkspaces: {
+			workspaces: { previewArchivedCleanup: preview },
+			gadgets: { list: vi.fn(), restore: vi.fn(), delete: vi.fn() },
+		},
 	},
 }));
 

@@ -467,6 +467,7 @@ describe("agent Workspace checks", () => {
 			turnId,
 			status: "finished",
 			reply: "Test reply",
+			model: null,
 		};
 		let granted = true;
 		const gateway = vi.fn(async (request: Request) => {

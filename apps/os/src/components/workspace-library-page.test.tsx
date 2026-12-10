@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
 		personal: vi.fn(async () => ({ workspace: null })),
 	},
 	outputs: { list: vi.fn() },
-	gadgets: { list: vi.fn(), restore: vi.fn() },
+	gadgets: { list: vi.fn(), restore: vi.fn(), delete: vi.fn() },
 	collaboration: { list: vi.fn() },
 	workspacePreferences: {
 		list: vi.fn(),
