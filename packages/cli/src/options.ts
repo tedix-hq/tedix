@@ -120,6 +120,8 @@ const commandOptions: Record<string, string[]> = {
 		"--action",
 		"--resource-type",
 		"--resource-id",
+		"--resource",
+		"--subject",
 		"--since",
 		"--until",
 		"--format",

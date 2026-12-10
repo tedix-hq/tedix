@@ -171,3 +171,63 @@ describe("tedix audit options", () => {
 		).toThrow();
 	});
 });
+
+describe("tedix audit changes", () => {
+	const record = (n: number) => ({
+		id: `00000000-0000-4000-8000-00000000000${n}`,
+		sequence: n,
+		recordedAt: "2026-12-10T10:00:00.000Z",
+		resource: "tool:work.create_work_item",
+		operation: "call",
+		actor: { id: "user-1", kind: "user" },
+		decision: { verdict: "allow", gate: "tool_scope", reason: "ok" },
+	});
+	const page = {
+		count: 2,
+		records: [record(1), record(2)],
+		nextAfterSequence: 2,
+	};
+
+	it("lists records with filters and the cursor, and reads one by id", async () => {
+		const list = await run(page, ["changes"], {
+			limit: 2,
+			cursor: "0",
+			audit: {
+				resource: "tool:work.create_work_item",
+				since: "2026-12-01",
+				until: "2026-12-11",
+			},
+		});
+		expect(list.code).toBe(0);
+		expect(list.calls[0]).toContain("audit.list_gateway_change_records");
+		expect(list.calls[0]).toContain('"from":"2026-12-01T00:00:00.000Z"');
+		expect(list.calls[0]).toContain('"afterSequence":0');
+		expect(list.out).toContain("tool:work.create_work_item");
+		expect(list.out).toContain("More records: --cursor 2");
+
+		const one = await run(
+			[page, { records: [record(3)], nextAfterSequence: null }],
+			["change", record(3).id],
+			{ audit: { since: "2026-12-01", until: "2026-12-11" } },
+		);
+		expect(one.code).toBe(0);
+		expect(one.calls).toHaveLength(2);
+		expect(one.out).toContain(`id        ${record(3).id}`);
+	});
+
+	it("shows a plain denial for a caller who is not an owner or admin", async () => {
+		const denied = await run(page, ["changes"], {
+			client: {
+				runCode: async () => {
+					throw new Error(
+						"FORBIDDEN: Only an active owner or admin can read gateway change records",
+					);
+				},
+			},
+		});
+		expect(denied.code).toBe(1);
+		expect(denied.err).toContain(
+			"only readable by an organization owner or admin",
+		);
+	});
+});

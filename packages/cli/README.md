@@ -1444,3 +1444,13 @@ or session keys and reports the remaining companion credentials and family slots
 It does not copy old tokens into the new files. Run it again after any remaining tokens
 expire to check both counts are zero. Migrated stores enforce their minimum
 reader version; older binaries must already be stopped before migration.
+
+## Audit change records
+
+`tedix audit changes` lists your organization's gateway change records (tool
+calls through the gateway, allowed or refused), oldest first, for the last 30
+days unless `--since`/`--until` say otherwise. Filter with `--resource`,
+`--actor` and `--subject <work item id>`; page with `--cursor <n>` and add
+`--json` for the full records. `tedix audit change <id>` prints one record from
+the same range. Only an active owner or admin can read them; anyone else gets a
+plain denial message.

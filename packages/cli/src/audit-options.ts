@@ -6,6 +6,8 @@ const valueOptions = {
 	"--action": "action",
 	"--resource-type": "resourceType",
 	"--resource-id": "resourceId",
+	"--resource": "resource",
+	"--subject": "subject",
 	"--since": "since",
 	"--until": "until",
 	"--format": "format",

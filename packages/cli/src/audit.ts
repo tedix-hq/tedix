@@ -20,6 +20,8 @@ export interface AuditFilterOptions {
 	resourceId?: string;
 	since?: string;
 	until?: string;
+	resource?: string;
+	subject?: string;
 }
 
 export interface AuditContext {
@@ -45,7 +47,7 @@ const SEARCH_ROW_FIELDS = [
 
 export function auditUsage(): string {
 	return [
-		"tedix audit — search and export your organization's audit events",
+		"tedix audit — search, export and read your organization's audit events and change records",
 		"",
 		"  tedix audit search [filters] [--limit <1-100>] [--cursor <c>] [--json]",
 		"        One page of events, newest first. When more events match, the",
@@ -54,6 +56,13 @@ export function auditUsage(): string {
 		"        Collect matching events (default csv, 5000 rows, newest first) to",
 		"        stdout or a file. A capped export that left events out says so",
 		"        on stderr; narrow the filters for the rest.",
+		"",
+		"  tedix audit changes [--since <t>] [--until <t>] [--resource <r>] [--actor <id>]",
+		"        [--subject <work item id>] [--limit <1-200>] [--cursor <n>] [--json]",
+		"        Gateway change records (tool calls, allowed or refused), oldest first.",
+		"        Default range is the last 30 days. Owners and admins only.",
+		"  tedix audit change <id> [--since <t>] [--until <t>] [--json]",
+		"        One change record, found in the same range (default last 30 days).",
 		"",
 		"Filters: --actor <id>  --action <name>  --resource-type <type>",
 		"         --resource-id <id>  --since <YYYY-MM-DD|ISO time>  --until <same>",
@@ -196,8 +205,173 @@ async function collectEvents(
 	}
 }
 
+const CHANGE_DEFAULT_DAYS = 30;
+const CHANGE_PAGE_LIMIT = 200;
+
+interface ChangeRecordRow {
+	id?: string;
+	sequence?: number;
+	recordedAt?: string;
+	resource?: string;
+	operation?: string;
+	actor?: { id?: string; kind?: string };
+	decision?: { verdict?: string; gate?: string; reason?: string };
+}
+
+interface ChangePage {
+	count?: number;
+	records?: ChangeRecordRow[];
+	nextAfterSequence?: number | null;
+	archivedBefore?: string;
+}
+
+function changeRange(audit: AuditFilterOptions | undefined) {
+	const until = isoTime("--until", audit?.until) ?? new Date().toISOString();
+	const from =
+		isoTime("--since", audit?.since) ??
+		new Date(
+			new Date(until).getTime() - CHANGE_DEFAULT_DAYS * 86_400_000,
+		).toISOString();
+	return { from, until };
+}
+
+function renderChange(row: ChangeRecordRow): string {
+	return [
+		`id        ${row.id ?? "-"}`,
+		`sequence  ${row.sequence ?? "-"}`,
+		`recorded  ${row.recordedAt ?? "-"}`,
+		`resource  ${row.resource ?? "-"}`,
+		`operation ${row.operation ?? "-"}`,
+		`actor     ${row.actor ? `${row.actor.kind ?? "?"}:${row.actor.id ?? "?"}` : "-"}`,
+		`decision  ${row.decision ? `${row.decision.verdict ?? "?"} (${row.decision.gate ?? "?"}): ${row.decision.reason ?? ""}` : "-"}`,
+	].join("\n");
+}
+
+function renderChanges(rows: ChangeRecordRow[]): string {
+	if (rows.length === 0) return "No change records.";
+	const header = [
+		"seq",
+		"recorded",
+		"actor",
+		"resource",
+		"operation",
+		"decision",
+	];
+	const body = rows.map((row) => [
+		String(row.sequence ?? "-"),
+		row.recordedAt ?? "-",
+		row.actor ? `${row.actor.kind ?? "?"}:${row.actor.id ?? "?"}` : "-",
+		row.resource ?? "-",
+		row.operation ?? "-",
+		row.decision?.verdict ?? "-",
+	]);
+	const widths = header.map((h, i) =>
+		Math.max(h.length, ...body.map((r) => r[i]?.length ?? 0)),
+	);
+	const line = (cols: string[]) =>
+		cols
+			.map((c, i) => c.padEnd(widths[i] ?? 0))
+			.join("  ")
+			.trimEnd();
+	return [line(header), ...body.map(line)].join("\n");
+}
+
+/** Say plainly that change records are owner/admin only; keep other errors as they are. */
+function changeErrorText(error: unknown): string {
+	const text = errorText(error);
+	return /owner or admin|forbidden|not authori[sz]ed|permission/i.test(text)
+		? `Change records are only readable by an organization owner or admin. ${text}`
+		: text;
+}
+
+async function readChangePage(
+	client: GatewayProjectionClient,
+	input: Record<string, unknown>,
+): Promise<ChangePage> {
+	return (await readGatewayProjection(
+		client,
+		"audit.list_gateway_change_records",
+		input,
+	)) as ChangePage;
+}
+
+async function runChangeCommand(
+	ctx: AuditContext,
+	verb: "changes" | "change",
+	id: string | undefined,
+): Promise<number> {
+	try {
+		const range = changeRange(ctx.audit);
+		if (verb === "change") {
+			if (!id) throw new Error("Usage: tedix audit change <id>");
+			let afterSequence: number | undefined;
+			for (;;) {
+				const page = await readChangePage(ctx.client, {
+					...range,
+					limit: CHANGE_PAGE_LIMIT,
+					...(afterSequence !== undefined ? { afterSequence } : {}),
+				});
+				const hit = page.records?.find((row) => row.id === id);
+				if (hit) {
+					console.log(
+						ctx.json ? JSON.stringify(hit, null, 2) : renderChange(hit),
+					);
+					return 0;
+				}
+				if (page.nextAfterSequence == null) break;
+				afterSequence = page.nextAfterSequence;
+			}
+			throw new Error(
+				`No change record ${id} between ${range.from} and ${range.until}. Widen --since/--until; records older than 30 days are archived.`,
+			);
+		}
+		checkLimit(ctx.limit, CHANGE_PAGE_LIMIT);
+		let afterSequence: number | undefined;
+		if (ctx.cursor !== undefined) {
+			afterSequence = Number(ctx.cursor);
+			if (!Number.isInteger(afterSequence) || afterSequence < 0) {
+				throw new Error(
+					"--cursor must be the sequence number printed by a previous page",
+				);
+			}
+		}
+		const audit = ctx.audit ?? {};
+		const page = await readChangePage(ctx.client, {
+			...range,
+			limit: ctx.limit ?? 100,
+			...(afterSequence !== undefined ? { afterSequence } : {}),
+			...(audit.resource ? { resource: audit.resource } : {}),
+			...(audit.actorId ? { actorId: audit.actorId } : {}),
+			...(audit.subject ? { subjectId: audit.subject } : {}),
+		});
+		if (ctx.json) {
+			console.log(JSON.stringify(page, null, 2));
+			return 0;
+		}
+		console.log(renderChanges(page.records ?? []));
+		if (page.archivedBefore) {
+			console.log(
+				`\nRecords before ${page.archivedBefore} are archived and not listed here.`,
+			);
+		}
+		if (page.nextAfterSequence != null) {
+			console.log(`\nMore records: --cursor ${page.nextAfterSequence}`);
+		}
+		return 0;
+	} catch (error) {
+		console.error(changeErrorText(error));
+		return 1;
+	}
+}
+
 export async function runAuditCommand(ctx: AuditContext): Promise<number> {
 	const [verb, ...rest] = ctx.positionals;
+	if (verb === "changes" && rest.length === 0) {
+		return runChangeCommand(ctx, "changes", undefined);
+	}
+	if (verb === "change" && rest.length === 1) {
+		return runChangeCommand(ctx, "change", rest[0]);
+	}
 	try {
 		if (rest.length > 0) throw new Error(`Unexpected argument: ${rest[0]}`);
 		if (verb === "search") {
