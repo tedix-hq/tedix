@@ -702,7 +702,7 @@ describe("agent Workspace checks", () => {
 		expect(humanApi).not.toHaveBeenCalled();
 	});
 
-	it("opens Computers, Limits and Usage only through the agent's gateway reads", async () => {
+	it("opens Computers, Limits, Usage and Payments only through the agent's gateway reads", async () => {
 		const token = await agentToken();
 		const calls: string[] = [];
 		const gateway = vi.fn(async (request: Request) => {
@@ -732,6 +732,7 @@ describe("agent Workspace checks", () => {
 					nextCursor: null,
 					hasMore: false,
 				},
+				"mcp.list_policies": { policies: [] },
 			}[tool ?? ""];
 			if (!result)
 				return Response.json({ id: body.id, result: { isError: true } });
@@ -774,6 +775,10 @@ describe("agent Workspace checks", () => {
 			'os.list_work_apps({"limit":1,"sidebar":"usage"})',
 		);
 		expect((await call("/computers/limits?full=true", html)).status).toBe(200);
+		expect(
+			(await call("/admin/payments?hours=168&status=settled", html)).status,
+		).toBe(200);
+		expect(calls.pop()).toContain('mcp.list_policies({"limit":1})');
 		// oRPC marks an absent input in meta, so this procedure ignores the body.
 		const health = await call("/api/rpc/dispatcherHealth/list", {
 			method: "POST",
@@ -805,7 +810,12 @@ describe("agent Workspace checks", () => {
 		const before = gateway.mock.calls.length;
 		for (const [path, init] of [
 			["/api/rpc/workItems/putResourcePool", { method: "POST" }],
+			["/api/rpc/mcpPayments/setBudgetPolicy", { method: "POST" }],
+			["/api/rpc/mcpPayments/disablePolicy", { method: "POST" }],
+			["/api/rpc/mcpPayments/requestBudgetOverride", { method: "POST" }],
 			["/api/rpc/billing/getAgentUsage", { method: "GET" }],
+			["/admin/payments?status=settled&status=all", html],
+			["/admin/payments?tab=accounts", html],
 			["/computers?admin=1", html],
 			["/computers/other", html],
 		] as const)

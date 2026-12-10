@@ -26,6 +26,25 @@ export function agentSidebarDocument(url: URL): OsSidebarPage | null {
 	return document.page;
 }
 
+/** The filters and open receipt Payments keeps in its address. */
+const paymentsSearch = new Set([
+	"hours",
+	"status",
+	"app",
+	"tool",
+	"tedi",
+	"receipt",
+]);
+
+/** Whether an agent may open Payments at this address. */
+export function agentPaymentsDocument(url: URL): boolean {
+	if (url.pathname !== "/admin/payments") return false;
+	for (const key of url.searchParams.keys())
+		if (!paymentsSearch.has(key) || url.searchParams.getAll(key).length !== 1)
+			return false;
+	return true;
+}
+
 const uuid = z.uuid();
 const appFixture = z.strictObject({
 	organizationId: uuid,
@@ -75,10 +94,11 @@ export function agentWorkspaceDocument(url: URL): string | null {
 	return id.toLowerCase();
 }
 
-/** A page an agent may open: a sidebar page or a Workspace's Work panel. */
+/** A page an agent may open: a sidebar page, a Workspace's Work panel, Payments or a test app. */
 export type AgentPageDocument =
 	| { sidebar: OsSidebarPage }
 	| { workspaceId: string }
+	| { payments: true }
 	| { appId: string };
 
 // These run inside the gateway sandbox. A gateway result arrives in pages of
@@ -223,12 +243,14 @@ async function pageReads(): Promise<Map<string, Read>> {
 		{ workItemsContract },
 		{ billingContract },
 		{ projectsContract },
+		{ mcpPaymentsContract: payments },
 	] = await Promise.all([
 		import("@tedix/api-contract/contracts/os-workspaces"),
 		import("@tedix/api-contract/contracts/dispatcher-health"),
 		import("@tedix/api-contract/contracts/work-items"),
 		import("@tedix/api-contract/contracts/billing"),
 		import("@tedix/api-contract/contracts/projects"),
+		import("@tedix/api-contract/contracts/mcp-payments"),
 	]);
 	const workApps = osWorkspacesContract.gadgets.workApps["~orpc"];
 	const health = dispatcherHealthContract.list["~orpc"];
@@ -255,6 +277,36 @@ async function pageReads(): Promise<Map<string, Read>> {
 		limit: z.number().optional(),
 	});
 	return new Map<string, Read>([
+		// Payments: the ledger, spend, budgets, receipts, accounts and
+		// reservations. The gateway checks the agent's own settings read grant.
+		[
+			"/api/rpc/mcpPayments/listEvents",
+			read("mcp.list_mcp_payments_events", payments.listEvents["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/spendSummary",
+			read("mcp.spend_summary", payments.spendSummary["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/listPolicies",
+			read("mcp.list_policies", payments.listPolicies["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/getEffectivePolicy",
+			read("mcp.get_effective_policy", payments.getEffectivePolicy["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/getReceipt",
+			read("mcp.get_receipt", payments.getReceipt["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/listAccounts",
+			read("mcp.list_accounts", payments.listAccounts["~orpc"]),
+		],
+		[
+			"/api/rpc/mcpPayments/listReservations",
+			read("mcp.list_reservations", payments.listReservations["~orpc"]),
+		],
 		// The Workspace Work panel: the Workspace, its linked projects, and
 		// each project's Work, epics and running Attempts.
 		[
@@ -382,6 +434,13 @@ const readPaths = new Set([
 	"/api/rpc/workItems/listAttemptProjection",
 	"/api/rpc/workItems/listResourcePools",
 	"/api/rpc/billing/getAgentUsage",
+	"/api/rpc/mcpPayments/listEvents",
+	"/api/rpc/mcpPayments/spendSummary",
+	"/api/rpc/mcpPayments/listPolicies",
+	"/api/rpc/mcpPayments/getEffectivePolicy",
+	"/api/rpc/mcpPayments/getReceipt",
+	"/api/rpc/mcpPayments/listAccounts",
+	"/api/rpc/mcpPayments/listReservations",
 ]);
 
 const openedWorkspace = z.object({
@@ -425,10 +484,11 @@ export function isAgentPageRead(
 }
 
 /**
- * Opens Computers, Limits, Usage or a Workspace's Work panel for a verified
- * agent session, and runs the page's own reads as gateway tool calls under
- * that session's credential. A sidebar page load first checks which app the
- * organization placed on the page; a Workspace load first reads the Workspace.
+ * Opens Computers, Limits, Usage, Payments or a Workspace's Work panel for a
+ * verified agent session, and runs the page's own reads as gateway tool calls
+ * under that session's credential. A sidebar page load first checks which app
+ * the organization placed on the page; a Workspace load first reads the
+ * Workspace; a Payments load first reads one budget policy.
  */
 export async function handleAgentBrowserPage(
 	request: Request,
@@ -458,9 +518,11 @@ export async function handleAgentBrowserPage(
 		? url.pathname
 		: "appId" in document
 			? appDetailPath
-			: "sidebar" in document
-				? "/api/rpc/osWorkspaces/gadgets/workApps"
-				: "/api/rpc/osWorkspaces/workspaces/get";
+			: "payments" in document
+				? "/api/rpc/mcpPayments/listPolicies"
+				: "sidebar" in document
+					? "/api/rpc/osWorkspaces/gadgets/workApps"
+					: "/api/rpc/osWorkspaces/workspaces/get";
 	const read =
 		fixture && fixturePaths.has(path)
 			? await fixtureRead(path, fixture)
@@ -474,9 +536,11 @@ export async function handleAgentBrowserPage(
 						? await readAgentBrowserRpcInput(request, url)
 						: "appId" in document
 							? { appId: document.appId }
-							: "sidebar" in document
-								? { limit: 1, sidebar: document.sidebar }
-								: { workspaceId: document.workspaceId },
+							: "payments" in document
+								? { limit: 1 }
+								: "sidebar" in document
+									? { limit: 1, sidebar: document.sidebar }
+									: { workspaceId: document.workspaceId },
 				);
 		const call = `await ${read.tool}(${JSON.stringify(input)})`;
 		const keep =

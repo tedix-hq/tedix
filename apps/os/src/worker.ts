@@ -44,6 +44,7 @@ import {
 import { handleAgentBrowserChat } from "./auth/agent-browser-chat";
 import {
 	agentAppDocument,
+	agentPaymentsDocument,
 	agentSidebarDocument,
 	agentWorkspaceDocument,
 	handleAgentBrowserPage,
@@ -1242,9 +1243,11 @@ export async function handleOsRequest(
 		? { sidebar: sidebarPage }
 		: workspacePage
 			? { workspaceId: workspacePage }
-			: isDocumentNavigation(request)
-				? agentAppDocument(url, appFixture)
-				: null;
+			: !isDocumentNavigation(request)
+				? null
+				: agentPaymentsDocument(url)
+					? ({ payments: true } as const)
+					: agentAppDocument(url, appFixture);
 	const agentDocument = Boolean(
 		agentClaims &&
 		agentGateway &&

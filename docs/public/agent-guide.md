@@ -456,20 +456,25 @@ screenshot, checks that a request write is refused, and prints the agent
 session ID, the screenshot path and the gateway execution ID. Names of people
 and agents are not loaded in this mode.
 
-### Check Computers, Limits and Usage in headless Playwright
+### Check Computers, Limits, Usage and Payments in headless Playwright
 
-A runner can open **Computers**, **Limits** and **Usage** read-only under its
-own verified agent session, with the same environment. Its unified gateway
-must grant `os.list_work_apps`, `dispatcher.list_dispatcher_health`,
-`work.list_attempt_projection`, `work.list_work_resource_pools` and
-`billing.get_agent_usage`.
+A runner can open **Computers**, **Limits**, **Usage** and **Payments**
+read-only under its own verified agent session, with the same environment. Its
+unified gateway must grant `os.list_work_apps`,
+`dispatcher.list_dispatcher_health`, `work.list_attempt_projection`,
+`work.list_work_resource_pools`, `billing.get_agent_usage`,
+`mcp.list_mcp_payments_events`, `mcp.spend_summary` and `mcp.list_policies`.
+The Payments tabs and receipt also use `mcp.list_accounts`,
+`mcp.list_reservations`, `mcp.get_effective_policy` and `mcp.get_receipt`.
 
 ```bash
 bun apps/os/scripts/check-workspace-view.ts --computers [screenshot-dir]
 ```
 
-The command opens `/computers`, `/computers/limits` and `/usage`, saves a
-full-page screenshot of each, and checks that a Limits change is refused. It
+The command opens `/computers`, `/computers/limits`, `/usage` and
+`/admin/payments`, saves a full-page screenshot of each, and checks that a
+Limits change and the Payments **Set budget** and **Disable** writes are
+refused. Payments shows no write controls to an agent. It
 prints the agent session ID, each screenshot path, and the gateway execution
 ID for every page read. Attach the screenshots and IDs to the Work Item. To
 keep a page load within the session's request budget, the gateway leaves out

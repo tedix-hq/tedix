@@ -35,7 +35,7 @@ import {
 	Receipt,
 	XCircle,
 } from "@phosphor-icons/react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { isImeComposing } from "@/lib/keyboard";
 import { Alert, AlertDescription, LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
@@ -125,6 +125,7 @@ import {
 	osQueryKeys,
 } from "@/lib/os-query-options";
 
+import { OsIdentityContext } from "@/lib/os-identity-context";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { asRecord } from "@tedix/api-contract/utils/is-record";
 
@@ -170,9 +171,16 @@ export function AdminPaymentsPage({
 }) {
 	const context = useOsOperationalContext();
 	const permissions = context.data?.authority.permissions;
-	const canManageBilling = permissions?.includes("billing:manage") ?? false;
+	// A verified agent session has no member permissions here. It reads
+	// through its own gateway grant and gets no write controls, since the
+	// OS refuses an agent's payment writes.
+	const agent = useContext(OsIdentityContext)?.agentSession === true;
+	const canManageBilling =
+		!agent && (permissions?.includes("billing:manage") ?? false);
 	const canReadBilling =
-		canManageBilling || (permissions?.includes("billing:read") ?? false);
+		agent ||
+		canManageBilling ||
+		(permissions?.includes("billing:read") ?? false);
 
 	return (
 		<PageShell
@@ -184,9 +192,9 @@ export function AdminPaymentsPage({
 				</Badge>
 			}
 		>
-			{context.isPending ? (
+			{!agent && context.isPending ? (
 				<PaymentsPending />
-			) : context.isError || !context.data ? (
+			) : !agent && (context.isError || !context.data) ? (
 				<LoadError
 					title="Payments are unavailable"
 					error={context.error}

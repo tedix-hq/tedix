@@ -404,6 +404,16 @@ const sidebarPages = [
 			"/api/rpc/billing/getAgentUsage",
 		],
 	},
+	{
+		// The document load reads one budget policy instead of a sidebar app.
+		path: "/admin/payments",
+		heading: "Agent payments",
+		reads: [
+			"/api/rpc/mcpPayments/listEvents",
+			"/api/rpc/mcpPayments/spendSummary",
+			"/api/rpc/mcpPayments/listPolicies",
+		],
+	},
 ] as const;
 const pageFailures = [
 	"Computers unavailable",
@@ -412,6 +422,8 @@ const pageFailures = [
 	"Usage is unavailable",
 	"Usage could not be loaded",
 	"You don’t have access to usage",
+	"Payments are unavailable",
+	"The payment ledger could not be read",
 ];
 
 async function checkSidebarPages(
@@ -500,19 +512,22 @@ async function checkSidebarPages(
 			gatewayExecutionIds: executionIds,
 		});
 	}
-	const refusal = await page.request.post(
-		new URL("/api/rpc/workItems/putResourcePool", osUrl).href,
-		{
+	for (const write of [
+		"/api/rpc/workItems/putResourcePool",
+		"/api/rpc/mcpPayments/setBudgetPolicy",
+		"/api/rpc/mcpPayments/disablePolicy",
+	]) {
+		const refusal = await page.request.post(new URL(write, osUrl).href, {
 			headers: { Authorization: authorization },
 			data: { json: {} },
 			maxRedirects: 0,
 			timeout,
-		},
-	);
-	if (refusal.status() !== 403)
-		throw new Error(
-			`OS agent Limits write was not refused (HTTP ${refusal.status()}).`,
-		);
+		});
+		if (refusal.status() !== 403)
+			throw new Error(
+				`OS agent write ${write} was not refused (HTTP ${refusal.status()}).`,
+			);
+	}
 	return { agentSessionId, pages, readOnly: true, writeRefused: true };
 }
 
