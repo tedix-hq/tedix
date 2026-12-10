@@ -1,5 +1,6 @@
 import { CapabilityNavigation } from "@/components/capability-navigation";
 import {
+	ArrowCounterClockwise,
 	BookOpenText,
 	CaretRight,
 	Copy,
@@ -20,7 +21,7 @@ import type {
 	WorkflowDefinitionHealth,
 	WorkflowDefinitionHealthStatus,
 } from "@tedix/api-contract/contracts/workflows";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
 import { getOsSurface } from "@/lib/os-navigation";
 import type { ComponentType, ReactNode } from "react";
@@ -33,7 +34,9 @@ import {
 } from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
+import { osApi } from "@/lib/api";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
+import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { SearchInput } from "@/components/kumo/search-input";
 import { Pagination } from "@/components/kumo/pagination";
 import { KumoTabs } from "@/components/kumo/tabs";
@@ -65,6 +68,7 @@ import {
 } from "@/lib/format";
 import { scheduleInWords } from "@/lib/skill-schedule-words";
 import {
+	osQueryKeys,
 	SKILL_SCHEDULES_LIMIT,
 	skillCatalogQueryOptions,
 	skillPromotionRequestsQueryOptions,
@@ -340,6 +344,8 @@ export function SkillRow({
 	tediNames = {},
 	catalogView = "reusable",
 	onDuplicate,
+	onRestore,
+	restoring = false,
 }: {
 	skill: SkillEntry;
 	/** undefined = the workflow catalog has not resolved; render no execution chip. */
@@ -348,6 +354,9 @@ export function SkillRow({
 	catalogView?: SkillsSearch["catalogView"];
 	/** Offered to people who may create skills. */
 	onDuplicate?: (skill: SkillEntry) => void;
+	/** Offered on archived rows to owners and admins. */
+	onRestore?: (skill: SkillEntry) => void;
+	restoring?: boolean;
 }) {
 	useOsFormattingPreferences();
 	const blurb = skill.summary ?? skill.description;
@@ -419,6 +428,19 @@ export function SkillRow({
 					className="shrink-0 self-center text-kumo-subtle"
 				/>
 			</Link>
+			{onRestore && skill.lifecycleState === "archived" ? (
+				<Button
+					variant="outline"
+					size="sm"
+					className="me-2 shrink-0"
+					aria-label={`Restore ${skill.title}`}
+					disabled={restoring}
+					onClick={() => onRestore(skill)}
+				>
+					<ArrowCounterClockwise size={14} />{" "}
+					{restoring ? "Restoring…" : "Restore"}
+				</Button>
+			) : null}
 			{onDuplicate ? (
 				<Button
 					variant="ghost"
@@ -547,6 +569,8 @@ export function SkillCatalogTree({
 	tediNames,
 	catalogView = "reusable",
 	onDuplicate,
+	onRestore,
+	restoringId = null,
 }: {
 	entries: readonly SkillEntry[];
 	executableIds: ReadonlySet<string>;
@@ -554,6 +578,8 @@ export function SkillCatalogTree({
 	tediNames: Record<string, string>;
 	catalogView?: SkillsSearch["catalogView"];
 	onDuplicate?: (skill: SkillEntry) => void;
+	onRestore?: (skill: SkillEntry) => void;
+	restoringId?: string | null;
 }) {
 	const root = useMemo(() => buildSkillCatalogTree(entries), [entries]);
 	const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(
@@ -577,6 +603,8 @@ export function SkillCatalogTree({
 								tediNames={tediNames}
 								catalogView={catalogView}
 								onDuplicate={onDuplicate}
+								onRestore={onRestore}
+								restoring={restoringId === skill.id}
 							/>
 						))}
 					</Collection>
@@ -760,6 +788,14 @@ export function SkillsPage({
 	useOsFormattingPreferences();
 	const surface = getOsSurface("skills");
 	const canManage = useCanManageTedis();
+	const role = useOsOperationalContext().data?.authority.role;
+	const canRestore = role === "owner" || role === "admin";
+	const queryClient = useQueryClient();
+	const restore = useMutation({
+		mutationFn: (skill: SkillEntry) => osApi.skills.restore({ id: skill.id }),
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() }),
+	});
 	const [showImport, setShowImport] = useState(false);
 	const [duplicating, setDuplicating] = useState<SkillEntry | null>(null);
 	useSkillsWebMcpTools();
@@ -850,6 +886,10 @@ export function SkillsPage({
 		tediNames,
 		catalogView: search.catalogView,
 		onDuplicate: canManage ? setDuplicating : undefined,
+		onRestore: canRestore
+			? (skill: SkillEntry) => restore.mutate(skill)
+			: undefined,
+		restoringId: restore.isPending ? restore.variables.id : null,
 	};
 	const workflowDefinitions = definitions.data?.definitions ?? [];
 	const searchLabel = `Search ${search.section}`;
@@ -958,6 +998,12 @@ export function SkillsPage({
 				{search.section === "skills" ? (
 					<PageSection>
 						<SkillPromotionRequests />
+						{restore.isError ? (
+							<Text as="p" role="body" tone="error" aria-live="polite">
+								Couldn't restore {restore.variables.title}:{" "}
+								{(restore.error as Error).message}
+							</Text>
+						) : null}
 						<ListState
 							query={skills}
 							label="skills"

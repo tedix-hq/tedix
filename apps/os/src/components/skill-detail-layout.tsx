@@ -3,6 +3,8 @@ import { DetailUnavailable } from "@/components/detail-unavailable";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { Text } from "@/components/kumo/text";
 import {
+	Archive,
+	ArrowCounterClockwise,
 	Copy,
 	DotsThree,
 	FolderOpen,
@@ -158,6 +160,7 @@ export function SkillDetailLayout() {
 	const draftSchedules = useQuery(skillSpecificSchedulesQueryOptions(skillId));
 	const tediNames = useTediNames();
 	const [turnOffOpen, setTurnOffOpen] = useState(false);
+	const [archiveOpen, setArchiveOpen] = useState(false);
 	const draftBeforeError = skill
 		? skillDraftReason({
 				skill,
@@ -194,6 +197,13 @@ export function SkillDetailLayout() {
 		skill.lifecycleState !== "draft" &&
 		skill.lifecycleState !== "archived" &&
 		(role === "owner" || role === "admin");
+	const isOwnerOrAdmin = role === "owner" || role === "admin";
+	const canArchive =
+		skill != null && skill.lifecycleState !== "archived" && isOwnerOrAdmin;
+	const canRestore = skill?.lifecycleState === "archived" && isOwnerOrAdmin;
+	const blockingUsers = (detail.data?.usedBy ?? []).filter(
+		(user) => user.blocksArchive,
+	);
 	const canTest = executable && canRun && canTurnBackOn;
 	// Turning on leads only once the newest run of this version completed.
 	const turnOnLeads =
@@ -298,6 +308,39 @@ export function SkillDetailLayout() {
 		},
 	});
 
+	const archive = useMutation({
+		mutationFn: () =>
+			osApi.skills.archive({
+				id: skillId,
+				...(blockingUsers.length
+					? { acknowledgeUsedBy: blockingUsers.map((user) => user.key) }
+					: {}),
+			}),
+		onSuccess: () => {
+			setArchiveOpen(false);
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skillSchedules() });
+			queryClient.invalidateQueries({
+				queryKey: workflowDefinitionHealthQueryOptions(
+					WORKFLOW_DEFINITIONS_LIMIT,
+				).queryKey,
+			});
+		},
+	});
+
+	const restore = useMutation({
+		mutationFn: () => osApi.skills.restore({ id: skillId }),
+		onSuccess: () => {
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skills() });
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.skillSchedules() });
+			queryClient.invalidateQueries({
+				queryKey: workflowDefinitionHealthQueryOptions(
+					WORKFLOW_DEFINITIONS_LIMIT,
+				).queryKey,
+			});
+		},
+	});
+
 	const needsTest =
 		(turnBackOn.error as { data?: { rule?: string } } | null)?.data?.rule ===
 		"pace_layer_requires_eval";
@@ -355,7 +398,12 @@ export function SkillDetailLayout() {
 							<li>Version {skill.revision}</li>
 						</PageMeta>
 					</PageHeading>
-					{executable || canRun || canTurnBackOn || canTurnOff ? (
+					{executable ||
+					canRun ||
+					canTurnBackOn ||
+					canTurnOff ||
+					canArchive ||
+					canRestore ? (
 						<PageActions>
 							{canTest ? (
 								<Button
@@ -374,6 +422,15 @@ export function SkillDetailLayout() {
 									{turnBackOn.isPending ? "Turning back on…" : "Turn back on"}
 								</Button>
 							) : null}
+							{canRestore ? (
+								<Button
+									disabled={restore.isPending}
+									onClick={() => restore.mutate()}
+								>
+									<ArrowCounterClockwise size={15} />{" "}
+									{restore.isPending ? "Restoring…" : "Restore"}
+								</Button>
+							) : null}
 							{executable ? (
 								<Button
 									disabled={!canRun}
@@ -386,7 +443,7 @@ export function SkillDetailLayout() {
 									<Play size={15} /> Run now
 								</Button>
 							) : null}
-							{canRun || canTurnOff ? (
+							{canRun || canTurnOff || canArchive ? (
 								<DropdownMenu>
 									<DropdownMenuTrigger
 										render={
@@ -421,6 +478,17 @@ export function SkillDetailLayout() {
 												onClick={() => setTurnOffOpen(true)}
 											>
 												<Power size={14} /> Turn off
+											</DropdownMenuItem>
+										) : null}
+										{canArchive ? (
+											<DropdownMenuItem
+												variant="danger"
+												onClick={() => {
+													archive.reset();
+													setArchiveOpen(true);
+												}}
+											>
+												<Archive size={14} /> Archive
 											</DropdownMenuItem>
 										) : null}
 									</DropdownMenuContent>
@@ -461,6 +529,13 @@ export function SkillDetailLayout() {
 							</div>
 						</AlertDescription>
 					</Alert>
+				) : null}
+				{restore.error ? (
+					<div role="alert">
+						<Text role="label" tone="error">
+							Couldn't restore this skill: {(restore.error as Error).message}
+						</Text>
+					</div>
 				) : null}
 				{turnBackOn.error ? (
 					<div role="alert">
@@ -536,6 +611,55 @@ export function SkillDetailLayout() {
 							}}
 						>
 							{turnOff.isPending ? "Turning off…" : "Turn off"}
+						</AlertDialogAction>
+					</AlertDialogFooter>
+				</AlertDialogContent>
+			</AlertDialog>
+
+			<AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+				<AlertDialogContent>
+					<AlertDialogHeader>
+						<AlertDialogTitle>Archive {skill.title}?</AlertDialogTitle>
+						<AlertDialogDescription>
+							It leaves the skill list and its schedule stops. You can restore
+							it later from the archived list.
+						</AlertDialogDescription>
+					</AlertDialogHeader>
+					{blockingUsers.length > 0 ? (
+						<div className="grid gap-2">
+							<Text role="body">These stop working if you archive it:</Text>
+							<ul
+								aria-label="Stops working if archived"
+								className="m-0 grid list-disc gap-1 ps-5 type-tedix-body"
+							>
+								{blockingUsers.map((user) => (
+									<li key={user.key} className="wrap-anywhere">
+										{user.label}
+									</li>
+								))}
+							</ul>
+						</div>
+					) : null}
+					{archive.error ? (
+						<Text role="label" tone="error">
+							Couldn't archive it: {(archive.error as Error).message}
+						</Text>
+					) : null}
+					<AlertDialogFooter>
+						<AlertDialogCancel>Cancel</AlertDialogCancel>
+						<AlertDialogAction
+							variant="destructive"
+							disabled={archive.isPending}
+							onClick={(event) => {
+								event.preventDefault();
+								archive.mutate();
+							}}
+						>
+							{archive.isPending
+								? "Archiving…"
+								: blockingUsers.length > 0
+									? "Archive anyway"
+									: "Archive"}
 						</AlertDialogAction>
 					</AlertDialogFooter>
 				</AlertDialogContent>

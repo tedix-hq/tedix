@@ -261,6 +261,101 @@ describe("native skill ownership", () => {
 		]);
 	});
 
+	describe("archive and restore", () => {
+		const usedBy = [
+			{
+				key: "schedule:s-1",
+				kind: "schedule" as const,
+				label: "Runs every Monday",
+				lastSeenAt: null,
+				blocksArchive: true,
+			},
+			{
+				key: "owner:t-1",
+				kind: "owner_tedi" as const,
+				label: "Owned by Ada",
+				lastSeenAt: null,
+				blocksArchive: false,
+			},
+		];
+		const archiveCalls = () =>
+			calls.filter((call) => call.path === "skills.archive");
+
+		it("archives an active skill after the owner confirms who stops working", async () => {
+			authority.role = "admin";
+			const { invalidated, click, menuItem } = await mount(
+				<SkillDetailLayout />,
+				(client) =>
+					client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, {
+						...skill,
+						usedBy,
+					}),
+			);
+			await menuItem("Archive");
+			const dialog = document.body.querySelector('[role="alertdialog"]')!;
+			expect(dialog.textContent).toContain("Runs every Monday");
+			expect(dialog.textContent).not.toContain("Owned by Ada");
+			await click("Archive anyway");
+			expect(archiveCalls()).toEqual([
+				{
+					path: "skills.archive",
+					input: { id: "skill-1", acknowledgeUsedBy: ["schedule:s-1"] },
+				},
+			]);
+			expect(invalidated).toContainEqual(q.osQueryKeys.skills());
+		});
+
+		it("archives an unused skill without acknowledgements", async () => {
+			authority.role = "owner";
+			const { click, menuItem } = await mount(<SkillDetailLayout />, (client) =>
+				client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, {
+					...skill,
+					usedBy: [],
+				}),
+			);
+			await menuItem("Archive");
+			await click("Archive");
+			expect(archiveCalls()).toEqual([
+				{ path: "skills.archive", input: { id: "skill-1" } },
+			]);
+		});
+
+		it("restores an archived skill and offers no archive", async () => {
+			authority.role = "owner";
+			const { host, click } = await mount(<SkillDetailLayout />, (client) =>
+				client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, {
+					entry: { ...skill.entry, lifecycleState: "archived" },
+				}),
+			);
+			await act(async () =>
+				host
+					.querySelector<HTMLElement>(
+						'button[aria-label="More skill actions"]',
+					)!
+					.click(),
+			);
+			expect(
+				[...document.body.querySelectorAll('[role="menuitem"]')].map((item) =>
+					item.textContent?.trim(),
+				),
+			).not.toContain("Archive");
+			await click("Restore");
+			expect(calls.filter((call) => call.path === "skills.restore")).toEqual([
+				{ path: "skills.restore", input: { id: "skill-1" } },
+			]);
+		});
+
+		it.each(["member", "unknown"])("hides both from %s", async (role) => {
+			authority.role = role;
+			const { host } = await mount(<SkillDetailLayout />, (client) =>
+				client.setQueryData(q.skillDetailQueryOptions("skill-1").queryKey, {
+					entry: { ...skill.entry, lifecycleState: "archived" },
+				}),
+			);
+			expect(host.textContent).not.toContain("Restore");
+		});
+	});
+
 	it("hides reactivation for an active skill", async () => {
 		authority.role = "owner";
 		const { host } = await mount(<SkillDetailLayout />, (client) =>

@@ -27,6 +27,7 @@ const skillsApi = vi.hoisted(() => ({
 	get: vi.fn(),
 	validate: vi.fn(),
 	record: vi.fn(),
+	restore: vi.fn(),
 }));
 const navigate = vi.hoisted(() => vi.fn());
 const workflowsApi = vi.hoisted(() => ({
@@ -35,7 +36,7 @@ const workflowsApi = vi.hoisted(() => ({
 }));
 const tedisApi = vi.hoisted(() => ({ list: vi.fn() }));
 const approvalsApi = vi.hoisted(() => ({ list: vi.fn() }));
-const permissions = vi.hoisted(() => ({ canManage: true }));
+const permissions = vi.hoisted(() => ({ canManage: true, role: "owner" }));
 
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -50,7 +51,9 @@ vi.mock("@/lib/tedi-permissions", () => ({
 }));
 vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
-	useOsOperationalContext: () => ({ data: undefined }),
+	useOsOperationalContext: () => ({
+		data: { authority: { role: permissions.role } },
+	}),
 }));
 
 // Catalog rows are real router links in the product. This component suite
@@ -606,6 +609,7 @@ async function flush() {
 
 beforeEach(() => {
 	permissions.canManage = true;
+	permissions.role = "owner";
 	for (const mock of [
 		...Object.values(skillsApi),
 		...Object.values(workflowsApi),
@@ -746,6 +750,63 @@ describe("SkillsPage", () => {
 		expect(onSearchChange).toHaveBeenCalledWith({
 			showArchived: false,
 			page: 1,
+		});
+	});
+
+	describe("restoring an archived skill", () => {
+		const archived = { ...baseSkill, lifecycleState: "archived" as const };
+		const showArchived = {
+			section: "skills" as const,
+			q: "",
+			page: 1,
+			showArchived: true,
+			catalogView: "reusable" as const,
+		};
+		const restoreButton = (container: HTMLElement) =>
+			container.querySelector<HTMLButtonElement>(
+				'button[aria-label="Restore Weekly digest"]',
+			);
+
+		it("restores an archived row and reloads the list", async () => {
+			skillsApi.listByOrg.mockResolvedValue({
+				entries: [archived, { ...baseSkill, id: "active-1", title: "Live" }],
+				total: 2,
+			});
+			skillsApi.restore.mockResolvedValue({ entry: baseSkill });
+			const container = renderSkillsPage({ search: showArchived });
+			await flush();
+			expect(
+				container.querySelectorAll('button[aria-label^="Restore "]'),
+			).toHaveLength(1);
+			const listCalls = skillsApi.listByOrg.mock.calls.length;
+			await act(async () => restoreButton(container)!.click());
+			await flush();
+			expect(skillsApi.restore).toHaveBeenCalledWith({ id: SKILL_ID });
+			expect(skillsApi.listByOrg.mock.calls.length).toBeGreaterThan(listCalls);
+		});
+
+		it("shows the server message when the archive cannot be restored", async () => {
+			skillsApi.listByOrg.mockResolvedValue({ entries: [archived], total: 1 });
+			skillsApi.restore.mockRejectedValue(
+				new Error(
+					"Archive has no complete unchanged saved state; review this skill through improve_skills",
+				),
+			);
+			const container = renderSkillsPage({ search: showArchived });
+			await flush();
+			await act(async () => restoreButton(container)!.click());
+			await flush();
+			expect(container.textContent).toContain(
+				"Couldn't restore Weekly digest: Archive has no complete unchanged saved state",
+			);
+		});
+
+		it("offers no restore to members", async () => {
+			permissions.role = "member";
+			skillsApi.listByOrg.mockResolvedValue({ entries: [archived], total: 1 });
+			const container = renderSkillsPage({ search: showArchived });
+			await flush();
+			expect(restoreButton(container)).toBeNull();
 		});
 	});
 
