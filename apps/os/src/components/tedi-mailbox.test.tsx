@@ -27,10 +27,20 @@ const tediEmailApi = vi.hoisted(() => ({
 	readThread: vi.fn(),
 	mark: vi.fn(),
 	send: vi.fn(),
+	listTrustedRecipients: vi.fn(),
+	addTrustedRecipient: vi.fn(),
+	revokeTrustedRecipient: vi.fn(),
 }));
+const viewer = vi.hoisted(() => ({ permissions: [] as string[] }));
 const tedisApi = vi.hoisted(() => ({ get: vi.fn(), run: vi.fn() }));
 vi.mock("@/lib/api", () => ({
 	osApi: { tediEmail: tediEmailApi, tedis: tedisApi },
+}));
+vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/use-os-preferences")>()),
+	useOsOperationalContext: () => ({
+		data: { authority: { permissions: viewer.permissions } },
+	}),
 }));
 vi.mock("@/components/kumo/toast", () => ({
 	toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
@@ -196,6 +206,7 @@ beforeEach(() => {
 	vi.useFakeTimers();
 	vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 	vi.resetAllMocks();
+	viewer.permissions = [];
 	tedisApi.get.mockResolvedValue({ id: TEDI_ID, slug: "ledger" });
 	tediEmailApi.listInbox.mockResolvedValue({ threads: [], nextCursor: null });
 	tediEmailApi.mark.mockResolvedValue({
@@ -880,5 +891,87 @@ describe("mailbox read recovery", () => {
 		expect(inputs(tediEmailApi.mark)).toEqual([
 			{ tediId: TEDI_ID, threadId: THREAD_ID, read: true },
 		]);
+	});
+});
+
+describe("TediMailbox trusted recipients", () => {
+	const recipient = {
+		id: "55555555-5555-4555-8555-555555555555",
+		organizationId: ORG_ID,
+		tediId: TEDI_ID,
+		address: "partner@example.com",
+		createdBy: "aaron",
+		createdAt: T,
+		revokedAt: null,
+		revokedBy: null,
+	};
+
+	it("hides the card and never lists recipients for people without settings:manage", async () => {
+		tediEmailApi.listAddresses.mockResolvedValue({ addresses: [address()] });
+		const container = render();
+		await settle(() =>
+			expect(
+				container.querySelector("#mailbox-trusted-senders"),
+			).not.toBeNull(),
+		);
+		expect(
+			container.querySelector('[data-testid="trusted-recipients"]'),
+		).toBeNull();
+		expect(tediEmailApi.listTrustedRecipients).not.toHaveBeenCalled();
+	});
+
+	it("lets an admin add and revoke, and shows the server rejection", async () => {
+		viewer.permissions = ["settings:manage"];
+		tediEmailApi.listAddresses.mockResolvedValue({ addresses: [address()] });
+		tediEmailApi.listTrustedRecipients.mockResolvedValue({
+			recipients: [recipient],
+		});
+		tediEmailApi.revokeTrustedRecipient.mockResolvedValue({
+			recipient: { ...recipient, revokedAt: T },
+		});
+		const container = render();
+		await settle(() =>
+			expect(container.textContent).toContain("partner@example.com"),
+		);
+
+		// Revoke the listed address.
+		act(() =>
+			container
+				.querySelector<HTMLElement>('[aria-label="Revoke partner@example.com"]')
+				?.click(),
+		);
+		await settle(() =>
+			expect(inputs(tediEmailApi.revokeTrustedRecipient)).toEqual([
+				{ tediId: TEDI_ID, recipientId: recipient.id },
+			]),
+		);
+
+		// A wildcard is rejected by the server; its message is shown.
+		tediEmailApi.addTrustedRecipient.mockRejectedValueOnce(
+			new Error(
+				"Use one exact email address; wildcards and domains are not allowed",
+			),
+		);
+		const field = container.querySelector<HTMLInputElement>(
+			"#mailbox-trusted-recipient",
+		);
+		if (!field) throw new Error("field missing");
+		await setValue(field, "*@example.com");
+		await act(async () => buttonByText(container, "Trust address").click());
+		await settle(() =>
+			expect(container.textContent).toContain("wildcards and domains"),
+		);
+		expect(inputs(tediEmailApi.addTrustedRecipient)).toEqual([
+			{ tediId: TEDI_ID, address: "*@example.com" },
+		]);
+
+		// An exact address is accepted.
+		tediEmailApi.addTrustedRecipient.mockResolvedValueOnce({
+			recipient: { ...recipient, address: "new@example.com" },
+		});
+		await setValue(field, "new@example.com");
+		await act(async () => buttonByText(container, "Trust address").click());
+		await settle(() => expect(field.value).toBe(""));
+		expect(container.textContent).not.toContain("wildcards and domains");
 	});
 });

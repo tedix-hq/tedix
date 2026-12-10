@@ -1670,6 +1670,11 @@ export const tediEmailAddressesQueryOptions = (tediId: string) =>
 		input: { tediId, status: "all" },
 	});
 
+export const tediEmailTrustedRecipientsQueryOptions = (tediId: string) =>
+	osQuery.tediEmail.listTrustedRecipients.queryOptions({
+		input: { tediId },
+	});
+
 export const tediEmailInboxQueryOptions = (
 	tediId: string,
 	status: "open" | "archived" | "spam" | "all" = "open",
