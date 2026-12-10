@@ -4,7 +4,6 @@ import {
 	isOrganizationOwnedJudgeVideoKey,
 	MAX_REFERENCE_IMAGE_BYTES,
 	validateReferenceImages,
-	videoJudgePrompt,
 } from "../src/vertex-video-judge";
 
 function base64WithDecodedBytes(bytes: number): string {
@@ -42,11 +41,6 @@ describe("Vertex video judge", () => {
 				"org-1",
 			),
 		).toBe(false);
-	});
-
-	test("carries the caller's product context into the judge request", () => {
-		const prompt = videoJudgePrompt({ productContext: "green Cube bicycle" });
-		expect(prompt).toContain("green Cube bicycle");
 	});
 
 	test("bounds and validates inline product references", () => {

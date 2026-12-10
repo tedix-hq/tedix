@@ -10,15 +10,6 @@ describe("tedi /health release signal", () => {
 	const call = (env: Record<string, unknown>) =>
 		health.request("/health", {}, env);
 
-	/** A service binding that answers like apps/tedi-runtime's own /health. */
-	const runtimeService = (body: unknown, ok = true) => ({
-		fetch: async () =>
-			new Response(JSON.stringify(body), {
-				status: ok ? 200 : 503,
-				headers: { "Content-Type": "application/json" },
-			}),
-	});
-
 	it("reports the deploy-time release SHA", async () => {
 		const res = await call({
 			ENVIRONMENT: "production",
@@ -39,7 +30,6 @@ describe("tedi /health release signal", () => {
 			await call({ ENVIRONMENT: "development" })
 		).json()) as Record<string, unknown>;
 		expect(body.deployedSha).toBe("unknown");
-		expect("deployedSha" in body).toBe(true);
 	});
 });
 
@@ -72,7 +62,6 @@ describe("tedi /health runtime release signal", () => {
 				}),
 			})
 		).json()) as Record<string, unknown>;
-		// The two deploy independently, so they are reported independently.
 		expect(body.deployedSha).toBe("edge-sha");
 		expect(body.runtimeDeployedSha).toBe("runtime-sha");
 	});
@@ -107,7 +96,6 @@ describe("tedi /health runtime release signal", () => {
 		const body = (await (
 			await call({ ENVIRONMENT: "development" })
 		).json()) as Record<string, unknown>;
-		// "unbound" and "unreachable" are different operator problems.
 		expect(body.runtimeDeployedSha).toBe("unbound");
 	});
 

@@ -181,8 +181,6 @@ describe("authorizeDocsRequest service delegation", () => {
 	});
 
 	it("still rejects a delegated call whose actor headers are unusable", async () => {
-		// Actor type present but unrecognized, and no forwarded token: nothing
-		// attributable, so the call must not inherit the delegated scope.
 		await expect(
 			authorizeDocsRequest(
 				serviceRequest({

@@ -164,7 +164,6 @@ test("attributes fetch and scheduled callers separately without changing named i
 		"cms_tenant_scheduled",
 		"cms_tenant_scheduled",
 	]);
-	// Missing bundle storage stops this fixture after the owning lazy callback begins.
 	await expect(factories[0]!()).rejects.toBeDefined();
 	await expect(factories[1]!()).rejects.toBeDefined();
 	const callbacks = log.mock.calls

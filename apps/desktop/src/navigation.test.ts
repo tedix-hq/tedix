@@ -71,7 +71,6 @@ test("tedix://work links open only a Work Item or run page on Tedix OS", () => {
 		"tedix://work",
 	])
 		assert.equal(workLinkPage(link, "tedix", origin), undefined, link);
-	// A page outside Tedix OS never loads in the main window.
 	assert.equal(
 		workLinkPage(`tedix://work?item=${item}`, "tedix", "https://tedix.dev"),
 		undefined,

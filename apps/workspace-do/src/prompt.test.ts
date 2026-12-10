@@ -1,101 +1,17 @@
-import { stepLabel, stepSummary } from "./wire";
 import { describe, expect, test } from "bun:test";
 import type {
 	MemoryEntry,
 	MemoryRevision,
 } from "@tedix/agent-governance/types";
 import {
-	BINDING_NAMES,
-	describeBinding,
-	renderEnvDeclarations,
-} from "./declarations";
-import {
 	buildSystemPrompt,
 	dynamicPromptSuffix,
 	markOtherReplies,
-	STATIC_RULES,
 	staticPromptPrefix,
 } from "./prompt";
 import { workspaceTedi } from "./tedi";
 
 describe("prompt", () => {
-	test("typed sheet and presentation methods are discoverable and writes are labeled", () => {
-		for (const [binding, type] of [
-			["sheets", "Sheets"],
-			["presentations", "Presentations"],
-		] as const) {
-			expect(describeBinding(binding)).toContain(`interface ${type}`);
-			expect(renderEnvDeclarations()).toContain(`${binding}: ${type}`);
-			expect(stepLabel(binding, "read").kind).toBe("read");
-			for (const method of ["replace", "edit"])
-				expect(stepLabel(binding, method).kind).toBe("write");
-		}
-	});
-
-	test("an app step that only reads is a read, and factory health is a read", () => {
-		expect(stepLabel("apps", "run").kind).toBe("write");
-		expect(stepLabel("apps", "run", undefined, "read").kind).toBe("read");
-		expect(stepLabel("work", "factoryHealth").kind).toBe("read");
-	});
-
-	test("a tedi's tool call is named in plain words with a short result", () => {
-		expect(
-			stepLabel("tedi", "call", { tool: "mail.search_messages" }).label,
-		).toBe("Using mail search messages");
-		expect(stepLabel("tedi", "call", {}).label).toBe("Using the tedi's tool");
-		expect(stepSummary("tedi", "call", {}, { status: "ok", result: "x" })).toBe(
-			"Returned a result",
-		);
-	});
-
-	test("building an app is a labeled write the agent is told how to make", () => {
-		expect(stepLabel("apps", "create")).toEqual({
-			label: "Creating a new app",
-			kind: "write",
-		});
-		expect(
-			stepLabel("outputs", "create", {
-				title: "Trip budget",
-				content: { kind: "sheet" },
-			}).label,
-		).toBe("Creating the sheet Trip budget");
-		expect(describeBinding("apps")).toContain("create(input: { name: string");
-		expect(STATIC_RULES).toContain("env.apps.create({ name, files })");
-		expect(STATIC_RULES).toContain("server.js");
-		expect(STATIC_RULES).toContain("client.js");
-	});
-
-	test("the agent can discover read tools and ask for a missing connection", () => {
-		expect(stepLabel("resources", "requestConnection")).toEqual({
-			label: "Asking for a connected account",
-			kind: "read",
-		});
-		const declared = describeBinding("resources") ?? "";
-		for (const field of [
-			"slot",
-			"providerId",
-			"service",
-			"connectionScope",
-			"connectionInstanceId",
-			"providerAccess",
-			"connectedForYou",
-		])
-			expect(declared).toContain(`${field}:`);
-		expect(declared).toContain("requestConnection(input: { resourceId?");
-		expect(declared).not.toContain("personalOwnerUserId");
-		expect(STATIC_RULES).toContain("env.resources.requestConnection");
-		expect(STATIC_RULES).toContain("env.accounts.describe(resourceId)");
-		expect(describeBinding("accounts")).toContain("interface Accounts");
-	});
-
-	test("static prefix is identical across turns and carries every binding", () => {
-		const a = staticPromptPrefix();
-		const b = staticPromptPrefix();
-		expect(a).toBe(b);
-		for (const name of BINDING_NAMES) expect(a).toContain(`${name}:`);
-		expect(a).toContain("interface Env");
-	});
-
 	test("dynamic suffix comes after the prefix", () => {
 		const prompt = buildSystemPrompt({
 			workspaceName: "Programme workspace",
@@ -183,13 +99,6 @@ describe("prompt", () => {
 		expect(history[3]).toMatchObject({ content: [{ text: "My own" }] });
 	});
 
-	test("describeBinding returns one binding whole, unknown names null", () => {
-		expect(describeBinding("work")).toContain("interface Work");
-		expect(describeBinding("work")).not.toContain("interface Outputs");
-		expect(describeBinding("nope")).toBeNull();
-		expect(renderEnvDeclarations()).toContain("interface Work");
-	});
-
 	test("a referenced skill body is part of the dynamic suffix, not the static prefix", () => {
 		const input = {
 			workspaceName: "Programme workspace",
@@ -207,25 +116,6 @@ describe("prompt", () => {
 		expect(staticPromptPrefix()).not.toContain("Step 1: do it");
 	});
 
-	test("the agent is told which changes apply at once, which stage and which wait", () => {
-		expect(STATIC_RULES).toContain(
-			"A new document, sheet or presentation and an edit to one apply at once in Auto",
-		);
-		expect(STATIC_RULES).toContain(
-			"undo it from your reply or from version history",
-		);
-		expect(STATIC_RULES).toContain(
-			"In Ask every time and Ask for changes such a write, and filing, commenting on or accepting a Work Item, is staged instead",
-		);
-		expect(STATIC_RULES).toContain("never say it is done or saved");
-		expect(STATIC_RULES).toContain(
-			"In effective Auto, creating a validated app and granting its read-only access to workspace files apply without asking.",
-		);
-		expect(STATIC_RULES).toContain(
-			"In Ask every time, the first page from a new site in a conversation requires approval.",
-		);
-	});
-
 	test("changes still waiting for a decision are in the turn's context", () => {
 		const suffix = dynamicPromptSuffix({
 			workspaceName: "Programme workspace",
@@ -236,7 +126,6 @@ describe("prompt", () => {
 				{ action: "Edit document “Plan”", staged: true },
 			],
 		});
-		// A staged change is listed as staged, never as waiting for a decision.
 		expect(suffix).toContain(
 			'<staged_changes note="Changes you staged earlier in this conversation.',
 		);

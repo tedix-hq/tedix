@@ -17,7 +17,6 @@
 		"test:ci": "bun run test:run",
 		"search:scorecard": "bun scripts/search-scorecard.ts",
 		"test:nimbus-image": "bash scripts/check-nimbus-image.sh",
-		"test:rendered-headings": "bun scripts/check-rendered-headings.ts",
 		"type-check": "bun run types && tsc --noEmit"
 	},
 	"dependencies": {

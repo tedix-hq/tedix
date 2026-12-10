@@ -3,7 +3,7 @@ import type { ChatRuntimePhaseEvent } from "@tedix/chat-transport/runtime-frames
 type PhaseFrame = ChatRuntimePhaseEvent & Record<string, unknown>;
 
 /** Translate the one authoritative AI SDK tool-start chunk into chat progress. */
-export function runtimeToolPhase(body: string): PhaseFrame | null {
+function runtimeToolPhase(body: string): PhaseFrame | null {
 	try {
 		const chunk = JSON.parse(body) as { type?: unknown; toolName?: unknown };
 		if (chunk.type !== "tool-input-start") return null;

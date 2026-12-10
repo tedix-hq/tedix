@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -22,10 +22,10 @@ vi.mock("@tedix/widget-ui/layouts", async (original) => ({
 	},
 }));
 vi.mock("../components/WidgetWrapper", () => ({
-	WidgetWrapper: ({ children }: any) => children,
+	WidgetWrapper: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("../lib/widget-host-hooks", () => ({
-	WidgetModelContext: ({ children }: any) => children,
+	WidgetModelContext: ({ children }: { children: ReactNode }) => children,
 	callHostTool: host.call,
 	useWidgetCallTool: () => ({ callTool: vi.fn(), isPending: false }),
 	useWidgetDisplayMode: () => ["inline", host.displayMode],

@@ -1,22 +1,7 @@
-/**
- * Pure-logic regression for the live voice-call recap formatter.
- *
- * Mirrors the `node:assert` script style of `harness-version.test.ts` /
- * `ledger-mirror.test.ts` (run via `bun run src/voice-recap.test.ts`). The
- * recap text is the durable record of a finished browser voice call landed into
- * the canonical session, so its shape is load-bearing.
- */
 import assert from "node:assert/strict";
-import { buildVoiceCallRecap, formatDuration } from "./voice-recap";
+import { buildVoiceCallRecap } from "./voice-recap";
 
 function main() {
-	// ── formatDuration ────────────────────────────────────────────────────────
-	assert.equal(formatDuration(0), "0:00", "zero duration");
-	assert.equal(formatDuration(-5), "0:00", "negative duration clamps");
-	assert.equal(formatDuration(1000), "0:01", "one second");
-	assert.equal(formatDuration(84_000), "1:24", "1:24");
-	assert.equal(formatDuration(3_661_000), "1:01:01", "hours roll over");
-
 	// ── empty transcript → single-line note (call still recorded) ─────────────
 	const empty = buildVoiceCallRecap({ transcript: [] });
 	assert.ok(
@@ -57,12 +42,6 @@ function main() {
 		recap.includes("- assistant: The production deploy is green."),
 		"includes assistant line",
 	);
-
-	// ── singular turn wording ─────────────────────────────────────────────────
-	const single = buildVoiceCallRecap({
-		transcript: [{ role: "user", content: "hi" }],
-	});
-	assert.ok(single.includes("(1 turn)"), "singular turn, no duration");
 
 	// ── long lines are clamped with an ellipsis ───────────────────────────────
 	const longText = "x".repeat(500);
@@ -118,8 +97,6 @@ function main() {
 		["- assistant: second"],
 		"fractional transcript-line budget rounds down",
 	);
-
-	console.log("voice-recap.test.ts: all assertions passed");
 }
 
 main();

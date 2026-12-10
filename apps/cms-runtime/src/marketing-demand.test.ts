@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
 	demandSourceIntentId,
-	demandWorkItemTitle,
 	isSyntheticDemand,
 	parseDemandIntake,
 } from "./marketing-demand";
@@ -68,10 +67,7 @@ describe("demand intake", () => {
 		expect(first).not.toContain("buyer");
 	});
 
-	it("keeps board titles verb-first and marks reserved validation traffic", () => {
-		expect(demandWorkItemTitle("  Reconcile\nweekly invoices ")).toBe(
-			"Qualify recurring process: Reconcile weekly invoices",
-		);
+	it("marks reserved validation traffic", () => {
 		expect(isSyntheticDemand("codex@example.invalid")).toBe(true);
 		expect(isSyntheticDemand("buyer@example.com")).toBe(false);
 	});

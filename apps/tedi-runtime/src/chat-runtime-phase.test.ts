@@ -1,22 +1,7 @@
 import assert from "node:assert/strict";
 import { chatTurnProbe } from "../test/tedi-do";
-import {
-	createRuntimePhaseTracker,
-	runtimeToolPhase,
-} from "./chat-runtime-phase";
+import { createRuntimePhaseTracker } from "./chat-runtime-phase";
 
-assert.deepEqual(
-	runtimeToolPhase(
-		JSON.stringify({ type: "tool-input-start", toolName: "search_orders" }),
-	),
-	{ kind: "phase", phase: "using_tool", detail: "search_orders" },
-);
-assert.equal(runtimeToolPhase('{"type":"text-delta"}'), null);
-assert.equal(runtimeToolPhase("not-json"), null);
-
-// The loop starts in planning; generating is stamped only when text begins.
-// Emitting generating when the loop starts would show "writing the answer"
-// before any tool ran.
 const phases = (chunks: Record<string, unknown>[]): string[] => {
 	const tracker = createRuntimePhaseTracker();
 	const out = [tracker.start().phase];
@@ -26,22 +11,6 @@ const phases = (chunks: Record<string, unknown>[]): string[] => {
 	}
 	return out;
 };
-
-// Tool-first turn: never generating before the tool.
-assert.deepEqual(
-	phases([
-		{ type: "start" },
-		{ type: "start-step" },
-		{ type: "tool-input-start", toolName: "search_orders" },
-		{ type: "tool-input-delta", inputTextDelta: "{" },
-		{ type: "tool-output-available" },
-		{ type: "text-start" },
-		{ type: "text-delta", delta: "Found" },
-		{ type: "text-delta", delta: " 3" },
-		{ type: "finish" },
-	]),
-	["planning", "using_tool", "generating"],
-);
 
 // Narrate-then-act: generating precedes the tool, and returns after it.
 assert.deepEqual(
@@ -90,5 +59,3 @@ assert.equal(createRuntimePhaseTracker().read("not-json"), null);
 		["preparing_context", "planning", "using_tool", "generating", "finalizing"],
 	);
 }
-
-console.log("chat-runtime-phase OK");

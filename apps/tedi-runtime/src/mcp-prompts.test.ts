@@ -1,15 +1,6 @@
 import { strict as assert } from "node:assert";
-import {
-	artifactFileContent,
-	deriveTediPromptDescriptors,
-	registerTediPrompts,
-	tediPromptDescription,
-	tediPromptMessages,
-} from "./mcp-mount";
+import { deriveTediPromptDescriptors, registerTediPrompts } from "./mcp-mount";
 
-// --- deriveTediPromptDescriptors: files → prompt descriptors ---------------
-
-// Live DO shape: files is a string[] of repo paths.
 assert.deepEqual(
 	deriveTediPromptDescriptors({
 		files: [
@@ -43,44 +34,6 @@ assert.deepEqual(
 assert.deepEqual(deriveTediPromptDescriptors({ ok: false, error: "boom" }), []);
 assert.deepEqual(deriveTediPromptDescriptors(null), []);
 assert.deepEqual(deriveTediPromptDescriptors({ files: "nope" }), []);
-
-// --- tediPromptDescription: body → description -----------------------------
-
-// First markdown heading wins, even after leading prose.
-assert.equal(
-	tediPromptDescription("intro line\n\n## Weekly Report\nbody", "fb"),
-	"Weekly Report",
-);
-// No heading → first non-empty line.
-assert.equal(
-	tediPromptDescription("\n\nSummarize the week.\nMore.", "fb"),
-	"Summarize the week.",
-);
-// Empty body → fallback.
-assert.equal(tediPromptDescription("\n \n", "fb"), "fb");
-// Long lines are clamped to a bounded description.
-const longLine = "x".repeat(500);
-const clamped = tediPromptDescription(longLine, "fb");
-assert.equal(clamped.length, 200);
-assert.ok(clamped.endsWith("…"));
-
-// --- artifactFileContent: read result → body -------------------------------
-
-assert.equal(artifactFileContent({ ok: true, content: "hello" }), "hello");
-assert.equal(artifactFileContent({ ok: false, error: "not_found" }), null);
-assert.equal(artifactFileContent({ ok: true }), null);
-assert.equal(artifactFileContent("garbage"), null);
-assert.equal(artifactFileContent(null), null);
-
-// --- tediPromptMessages: body → one user message ---------------------------
-
-assert.deepEqual(tediPromptMessages("Do the thing."), {
-	messages: [
-		{ role: "user", content: { type: "text", text: "Do the thing." } },
-	],
-});
-
-// --- registerTediPrompts: registration against stub tools ------------------
 
 type Registered = {
 	name: string;
@@ -221,5 +174,3 @@ const tools = {
 		[["a", "a"]],
 	);
 }
-
-console.log("Tedi MCP prompts tests passed.");

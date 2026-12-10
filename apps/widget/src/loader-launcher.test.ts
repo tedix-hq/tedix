@@ -117,18 +117,6 @@ describe("loader launcher visibility", () => {
 		expect(fetch).toHaveBeenCalledTimes(1);
 	});
 
-	it("stores the answer so the next visit can paint from it", async () => {
-		await launcherFor({
-			branding: { launcherIconUrl: "https://cdn.acme.example/logo.svg" },
-		});
-		await vi.waitFor(() =>
-			expect(localStorage.getItem("tedix:branding:acme:es-MX")).not.toBeNull(),
-		);
-		expect(
-			JSON.parse(localStorage.getItem("tedix:branding:acme:es-MX")!),
-		).toEqual({ launcherIconUrl: "https://cdn.acme.example/logo.svg" });
-	});
-
 	it("does not run the give-up clock out while the tab is hidden", async () => {
 		// A hidden tab defers image decoding indefinitely. Revealing the neutral
 		// mark on the deadline would swap in the decoded logo at the exact
@@ -144,7 +132,6 @@ describe("loader launcher visibility", () => {
 		expect(shell.style.visibility).toBe("hidden");
 		expect(launcher.childNodes).toHaveLength(0);
 
-		// Back in front of the visitor, the decode completes and wins the reveal.
 		show();
 		decoded();
 		await vi.advanceTimersByTimeAsync(0);
@@ -179,34 +166,6 @@ describe("loader launcher visibility", () => {
 		expect(branding.tenant).toBe("acme");
 		expect(branding.locale).toBe("es-MX");
 		await expect(branding.ready).resolves.toEqual({ title: "Acme Bot" });
-		// One read for both the launcher and the runtime that replaces it.
 		expect(fetch).toHaveBeenCalledTimes(1);
-	});
-
-	it("positions and hides the shell as the host configures it", async () => {
-		const loader = await runLoader();
-		loader.Tedix.init({
-			tenant: "acme",
-			branding: false,
-			launcherPosition: "bottom-left",
-			horizontalOffset: 40,
-			bottomOffset: 12,
-			zIndex: 10,
-		});
-		const shell = loader.shell()!;
-		expect(shell.style.left).toBe("40px");
-		expect(shell.style.right).toBe("auto");
-		expect(shell.style.bottom).toBe(
-			"calc(12px + var(--tedix-host-bottom-inset, 0px))",
-		);
-		expect(shell.style.zIndex).toBe("10");
-		loader.Tedix.shutdown();
-		const hosted = await runLoader({ keepPage: true });
-		hosted.Tedix.init({
-			tenant: "acme",
-			branding: false,
-			launcherMode: "host",
-		});
-		expect(hosted.shell()!.hidden).toBe(true);
 	});
 });

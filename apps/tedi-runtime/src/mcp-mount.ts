@@ -689,9 +689,9 @@ export function deriveTediPromptDescriptors(
 /**
  * Prompt description from a prompt file body: the first markdown heading, or
  * the first non-empty line when the file has no heading; `fallback` when the
- * body is effectively empty. Pure — exported for tests.
+ * body is effectively empty.
  */
-export function tediPromptDescription(body: string, fallback: string): string {
+function tediPromptDescription(body: string, fallback: string): string {
 	const lines = body.split(/\r?\n/);
 	let firstLine: string | undefined;
 	for (const rawLine of lines) {
@@ -713,9 +713,9 @@ function clampPromptDescription(text: string, fallback: string): string {
 
 /**
  * Extract the UTF-8 body from an `artifact_read_file` result, or null when
- * the read failed / returned no content. Pure — exported for tests.
+ * the read failed or returned no content.
  */
-export function artifactFileContent(result: unknown): string | null {
+function artifactFileContent(result: unknown): string | null {
 	if (!result || typeof result !== "object") return null;
 	const record = result as { ok?: unknown; content?: unknown };
 	if (record.ok === false) return null;
@@ -724,9 +724,9 @@ export function artifactFileContent(result: unknown): string | null {
 
 /**
  * `prompts/get` payload for a prompt file body: exactly one user message whose
- * text is the file body. Pure — exported for tests.
+ * text is the file body.
  */
-export function tediPromptMessages(body: string): {
+function tediPromptMessages(body: string): {
 	messages: Array<{ role: "user"; content: { type: "text"; text: string } }>;
 } {
 	return {

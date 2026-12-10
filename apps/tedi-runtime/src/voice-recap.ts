@@ -36,7 +36,7 @@ const DEFAULT_MAX_LINES = 12;
 const DEFAULT_MAX_LINE_CHARS = 200;
 
 /** Human-friendly mm:ss (or h:mm:ss) from a millisecond duration. */
-export function formatDuration(durationMs: number): string {
+function formatDuration(durationMs: number): string {
 	if (!Number.isFinite(durationMs) || durationMs <= 0) return "0:00";
 	const totalSeconds = Math.round(durationMs / 1000);
 	const hours = Math.floor(totalSeconds / 3600);
