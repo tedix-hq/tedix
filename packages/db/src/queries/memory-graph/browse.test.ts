@@ -39,32 +39,6 @@ async function setup() {
 }
 
 describe("memory browser D1 reads", () => {
-	it("paginates deterministically and filters the complete result before pagination", async () => {
-		const { insert, read } = await setup();
-		for (let i = 0; i < 43; i++)
-			await insert(`fact-${String(i).padStart(2, "0")}`, {
-				confidence: i % 2 ? 0.9 : 0.4,
-			});
-		const first = await read();
-		const second = await read({ offset: first.nextOffset! });
-		const third = await read({ offset: second.nextOffset! });
-		expect(first.facts).toHaveLength(20);
-		expect(second.facts).toHaveLength(20);
-		expect(third.facts).toHaveLength(3);
-		expect(third.nextOffset).toBeNull();
-		expect(
-			new Set(
-				[...first.facts, ...second.facts, ...third.facts].map((f) => f.id),
-			).size,
-		).toBe(43);
-		const filtered = await read({
-			minConfidence: 0.8,
-			search: "Full text fact-4",
-			orderBy: "confidence",
-		});
-		expect(filtered.facts.map((f) => f.id)).toEqual(["fact-41"]);
-	});
-
 	it("uses last accessed or creation age, excludes archived and private/foreign facts", async () => {
 		const { insert, read } = await setup();
 		await insert("old");

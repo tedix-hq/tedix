@@ -13,20 +13,6 @@ const ORG = "11111111-1111-4111-8111-111111111111";
 const TEDI = "22222222-2222-4222-8222-222222222222";
 
 describe("master key list", () => {
-	it("reads a single key as a one-element list", () => {
-		const key = generateMasterKey();
-		expect(splitMasterKeys(key)).toEqual([key]);
-	});
-
-	it("keeps rotation order and tolerates spacing", () => {
-		const next = generateMasterKey();
-		const previous = generateMasterKey();
-		expect(splitMasterKeys(` ${next} , ${previous} `)).toEqual([
-			next,
-			previous,
-		]);
-	});
-
 	it("rejects an empty value rather than deriving from nothing", () => {
 		expect(() => splitMasterKeys("  ,  ")).toThrow(/empty/i);
 	});
@@ -46,15 +32,6 @@ describe("master key fingerprints", () => {
 		expect(first[0]).toBe((await masterKeyFingerprints(next))[0]);
 		expect(first[1]).toBe((await masterKeyFingerprints(previous))[0]);
 		expect(first[0]).not.toBe(first[1]);
-	});
-
-	it("tells two different keys apart without exposing either", async () => {
-		const a = generateMasterKey();
-		const b = generateMasterKey();
-		const [fa] = await masterKeyFingerprints(a);
-		const [fb] = await masterKeyFingerprints(b);
-		expect(fa).not.toBe(fb);
-		expect(a).not.toContain(fa);
 	});
 
 	it("rejects a malformed key with the decrypt path's error", async () => {

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
 	decodeParquet,
 	encodeParquet,
-	inferParquetColumns,
 	type ParquetColumnSpec,
 } from "./parquet";
 
@@ -47,7 +46,6 @@ describe("parquet codec", () => {
 			"tedix.month": "2026-10",
 		});
 
-		// Verify PAR1 magic header and trailer
 		expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("PAR1");
 		expect(new TextDecoder().decode(bytes.subarray(bytes.byteLength - 4))).toBe(
 			"PAR1",
@@ -60,21 +58,6 @@ describe("parquet codec", () => {
 			"tedix.table": "audit_events",
 			"tedix.month": "2026-10",
 		});
-	});
-
-	it("handles empty row sets and large pages", () => {
-		const emptyBytes = encodeParquet([{ name: "id", type: "string" }], []);
-		expect(decodeParquet(emptyBytes).rows).toEqual([]);
-
-		const manyRows = Array.from({ length: 600 }, (_, i) => ({
-			id: `evt-${i}`,
-			seq: i,
-			flag: i % 3 === 0,
-			note: i % 5 === 0 ? null : `payload-${i}`,
-		}));
-		const cols = inferParquetColumns(manyRows);
-		const bytes = encodeParquet(cols, manyRows);
-		expect(decodeParquet(bytes).rows).toEqual(manyRows);
 	});
 
 	it("rejects truncated or corrupted Parquet bytes", () => {

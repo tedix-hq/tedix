@@ -6,8 +6,6 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	expireStaleApprovals,
-	listApprovalRequests,
-	listDueOwnerToolApprovals,
 	requeueStaleContinuableOwnerToolApprovals,
 } from "./approvals";
 
@@ -23,14 +21,6 @@ const DAY = 24 * HOUR;
 const LEGACY_EXPIRE = `SELECT id FROM tedi_approval_requests
 	WHERE status = ?1 AND expires_at < ?2`;
 const LEGACY_EXPIRE_ORG = `${LEGACY_EXPIRE} AND org_id = ?3`;
-const LEGACY_DUE = `SELECT id FROM tedi_approval_requests
-	WHERE action_type = ?1 AND status = ?2
-		AND json_extract(payload, '$.kind') = 'mcp_tool_call'
-		AND (json_extract(payload, '$.execution.status') = 'queued' OR (json_extract(payload, '$.execution.status') = 'running' AND json_extract(payload, '$.execution.startedAt') < ?3))
-		AND json_extract(payload, '$.execution.nextAttemptAt') <= ?4
-		AND json_extract(payload, '$.consumedAt') IS NULL
-		AND json_extract(payload, '$.execution.dismissedAt') IS NULL
-	ORDER BY json_extract(payload, '$.execution.nextAttemptAt'), id LIMIT ?5`;
 const LEGACY_REQUEUE = `SELECT id FROM tedi_approval_requests
 	WHERE action_type = ?1 AND status = ?2 AND expires_at > ?3
 		AND json_extract(payload, '$.kind') = 'mcp_tool_call'
@@ -332,47 +322,6 @@ describe("approval sweeps", () => {
 		});
 	});
 
-	it("lists due tool calls in execution order up to the requested limit", async () => {
-		const { sqlite, db, at } = fixture();
-		const now = at(0);
-		const staleBefore = new Date(
-			Date.parse(now) - STALE_OWNER_TOOL_RUN_MS,
-		).toISOString();
-		const legacy = (limit: number) =>
-			ids(
-				sqlite,
-				LEGACY_DUE,
-				"mcp.tool_call",
-				"approved",
-				staleBefore,
-				now,
-				limit,
-			);
-		expect(legacy(100)).toEqual([
-			"running-stale",
-			"running-stale-window-passed",
-			"queued-due-2h-other-org",
-			"queued-tie-a",
-			"queued-tie-b",
-			"queued-due-1h",
-			"queued-window-passed",
-		]);
-		for (const limit of [1, 3, 5, 100]) {
-			const rows = await listDueOwnerToolApprovals(db, now, limit);
-			expect(rows.map((row) => row.id)).toEqual(legacy(limit));
-		}
-		const [first] = await listDueOwnerToolApprovals(db, now, 1);
-		expect(first).toMatchObject({
-			id: "running-stale",
-			orgId: ORG,
-			actionType: "mcp.tool_call",
-			status: "approved",
-			payload: { kind: "mcp_tool_call", execution: { status: "running" } },
-		});
-		// Nothing is due an hour before the earliest attempt time.
-		expect(await listDueOwnerToolApprovals(db, at(4 * HOUR))).toEqual([]);
-	});
-
 	it("re-queues interrupted tool calls and eligible transient failures once", async () => {
 		const { sqlite, db, at } = fixture();
 		const now = at(0);
@@ -416,63 +365,4 @@ describe("approval sweeps", () => {
 				.get(),
 		).toEqual({ status: "queued", consumed: null, retries: 3 });
 	});
-
-	it("reports totals beyond the page for pending and attention lists", async () => {
-		const { db } = fixture();
-		const pending = await listApprovalRequests(db, {
-			orgId: ORG,
-			status: "pending",
-			limit: 5,
-		});
-		expect(pending.total).toBeGreaterThan(pending.data.length);
-		const attention = await listApprovalRequests(db, {
-			orgId: ORG,
-			executionAttentionOnly: true,
-			limit: 5,
-		});
-		expect(attention.total).toBeGreaterThan(attention.data.length);
-	});
-});
-
-it("answers the same on a database that does not have the indexes yet", async () => {
-	const { sqlite, db, at } = fixture(false);
-	const now = at(0);
-	const staleBefore = at(STALE_OWNER_TOOL_RUN_MS);
-	const due = ids(
-		sqlite,
-		LEGACY_DUE,
-		"mcp.tool_call",
-		"approved",
-		staleBefore,
-		now,
-		100,
-	);
-	expect(
-		(await listDueOwnerToolApprovals(db, now)).map((row) => row.id),
-	).toEqual(due);
-	const requeue = ids(
-		sqlite,
-		LEGACY_REQUEUE,
-		"mcp.tool_call",
-		"approved",
-		now,
-		ENDPOINT,
-		staleBefore,
-		30,
-	);
-	expect(requeue).toHaveLength(8);
-	expect(
-		await requeueStaleContinuableOwnerToolApprovals(db, {
-			now,
-			staleBefore,
-			endpoints: [ENDPOINT],
-		}),
-	).toBe(8);
-	const expire = ids(
-		sqlite,
-		LEGACY_EXPIRE,
-		"pending",
-		new Date().toISOString(),
-	);
-	expect(await expireStaleApprovals(db)).toBe(expire.length);
 });

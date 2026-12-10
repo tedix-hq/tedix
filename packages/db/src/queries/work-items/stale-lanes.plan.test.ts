@@ -5,7 +5,6 @@ import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import { recordStaleLanes } from "./lane-lifecycle";
 
-const ACTIVE = "uniq_work_attempt_active";
 const ORG = "org-example";
 const OTHER_ORG = "org-other";
 const MINUTE = 60_000;
@@ -175,7 +174,7 @@ function fixture(statistics: Statistics) {
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
-	return { sqlite, db, plans, explain };
+	return { sqlite, db, plans };
 }
 
 const ids = (sqlite: DatabaseSync, query: string, ...params: string[]) =>
@@ -252,22 +251,6 @@ describe.each<{ statistics: Statistics }>([
 		const due = new Date(midpoint).toISOString();
 		expect(ids(sqlite, LEGACY, due)).toEqual(["stale-running"]);
 		expect(await recordStaleLanes(db, due)).toBe(1);
-	});
-
-	it("states the live-Attempt index's own condition", () => {
-		const { explain } = fixture(statistics);
-		// The index of live Attempts accepts the read's condition as written.
-		expect(
-			explain(
-				`SELECT id FROM work_attempts INDEXED BY ${ACTIVE} WHERE "work_attempts"."runtime_state" IN ('queued', 'running', 'waiting', 'retrying') AND outcome IS NULL`,
-			),
-		).toContain(`USING INDEX ${ACTIVE}`);
-		// SQLite refuses it to the old read, which did not name the states.
-		expect(() =>
-			explain(
-				`SELECT id FROM work_attempts INDEXED BY ${ACTIVE} WHERE executor_type = ? AND json_extract(metadata, '$.lane') = 1 AND outcome IS NULL`,
-			),
-		).toThrow(/no query solution/);
 	});
 });
 

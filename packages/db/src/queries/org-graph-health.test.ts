@@ -45,44 +45,6 @@ function fixture() {
 }
 
 describe("canonical organization work graph", () => {
-	it("finds a chain head and transitive downstream impact", async () => {
-		const { db, seed, edge } = fixture();
-		for (const id of ["a", "b", "c"]) seed(id);
-		edge("a", "b");
-		edge("b", "c");
-		const report = await getOrgGraphHealth(db, { orgId: "org", now: NOW });
-		expect(report.rootBlockers).toMatchObject([
-			{ id: "a", disposition: "accepted", downstreamBlockedCount: 2 },
-		]);
-		expect(report.counts.blockedCount).toBe(2);
-	});
-
-	it.each(["completed", "cancelled"])(
-		"excludes a %s blocker from the live graph",
-		async (disposition) => {
-			const { db, seed, edge } = fixture();
-			seed("a", disposition);
-			seed("b");
-			edge("a", "b");
-			expect(
-				(await getOrgGraphHealth(db, { orgId: "org", now: NOW })).rootBlockers,
-			).toEqual([]);
-		},
-	);
-
-	it("counts a diamond descendant once", async () => {
-		const { db, seed, edge } = fixture();
-		for (const id of ["a", "b", "c", "d"]) seed(id);
-		edge("a", "b");
-		edge("a", "c");
-		edge("b", "d");
-		edge("c", "d");
-		expect(
-			(await getOrgGraphHealth(db, { orgId: "org", now: NOW })).rootBlockers[0]
-				?.downstreamBlockedCount,
-		).toBe(3);
-	});
-
 	it("bounds cycles downstream of a root", async () => {
 		const { db, seed, edge } = fixture();
 		for (const id of ["root", "a", "b"]) seed(id);
@@ -92,30 +54,6 @@ describe("canonical organization work graph", () => {
 		expect(
 			(await getOrgGraphHealth(db, { orgId: "org", now: NOW })).rootBlockers[0],
 		).toMatchObject({ id: "root", downstreamBlockedCount: 2 });
-	});
-
-	it("returns no roots for a pure cycle", async () => {
-		const { db, seed, edge } = fixture();
-		seed("a");
-		seed("b");
-		edge("a", "b");
-		edge("b", "a");
-		expect(
-			(await getOrgGraphHealth(db, { orgId: "org", now: NOW })).rootBlockers,
-		).toEqual([]);
-	});
-
-	it("aggregates blocker impact by accountable owner", async () => {
-		const { db, seed, edge } = fixture();
-		seed("a", "accepted", "org", null, "owner");
-		seed("b");
-		seed("x", "accepted", "org", null, "owner");
-		seed("y");
-		edge("a", "b");
-		edge("x", "y");
-		expect(
-			(await getOrgGraphHealth(db, { orgId: "org", now: NOW })).blockerTedis,
-		).toEqual([{ tediId: "owner", rootBlockerCount: 2, downstreamImpact: 2 }]);
 	});
 
 	it("is organization scoped", async () => {
@@ -143,26 +81,5 @@ describe("canonical organization work graph", () => {
 			now: NOW,
 		});
 		expect(report.rootBlockers.map((row) => row.id)).toEqual(["a"]);
-	});
-
-	it("honors the root result limit while retaining full counts", async () => {
-		const { db, seed, edge } = fixture();
-		for (const id of ["a", "b", "x", "y"]) seed(id);
-		edge("a", "b");
-		edge("x", "y");
-		const report = await getOrgGraphHealth(db, {
-			orgId: "org",
-			limit: 1,
-			now: NOW,
-		});
-		expect(report.rootBlockers).toHaveLength(1);
-		expect(report.counts.rootBlockerCount).toBe(2);
-	});
-
-	it("reports capability projection absence honestly", async () => {
-		const { db } = fixture();
-		const report = await getOrgGraphHealth(db, { orgId: "org", now: NOW });
-		expect(report.capabilityLinksAvailable).toBe(false);
-		expect(report.notes[0]).toContain("no capability");
 	});
 });

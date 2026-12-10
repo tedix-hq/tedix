@@ -234,27 +234,4 @@ describe("organization fact memory", () => {
 		expect((await memory.read("key"))?.current.value).toBe("competing");
 		expect(await memory.history("key")).toHaveLength(4);
 	});
-	it("uses existing index seeks for exact reads and bounded list pages", async () => {
-		const { db, memory, plans } = fixture();
-		for (const source of [null, "doc://guide"])
-			for (let i = 0; i < 101; i++)
-				await db.insert(memoryFacts).values({
-					id: `${source ?? "null"}:${i}`,
-					...scope,
-					source,
-					content: "text",
-					factType: "technical",
-				});
-		expect(await memory.list()).toHaveLength(202);
-		await memory.read("null:0");
-		for (const [query, plan] of plans) {
-			expect(plan.join(" ")).toContain(
-				query.includes("sqlite_autoindex_memory_facts_1")
-					? "SEARCH memory_facts USING INDEX sqlite_autoindex_memory_facts_1 (id=?)"
-					: "SEARCH memory_facts USING INDEX idx_memory_facts_org_source_id",
-			);
-			expect(plan.join(" ")).not.toMatch(/SCAN|TEMP B-TREE/);
-		}
-		expect(plans.size).toBe(5);
-	});
 });

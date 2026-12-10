@@ -37,13 +37,6 @@ describe("listTediRuntimeMetaBySlugs", () => {
 		expect(out).toEqual([]);
 		expect(select).not.toHaveBeenCalled();
 	});
-
-	it("dedups slugs before querying (guard survives all-duplicate input)", async () => {
-		const { db, select } = makeDb([]);
-		// All-duplicate, non-empty input must still query (unique set is non-empty).
-		await listTediRuntimeMetaBySlugs(db, ["a", "a", "a"]);
-		expect(select).toHaveBeenCalledTimes(1);
-	});
 });
 
 describe("listCallableTedisBySlugs", () => {

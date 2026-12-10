@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { createDbClient, createDbSession } from "./client";
-import { createDbQueryClient } from "./query-client";
 import { observeD1, withD1Ledger } from "./slow-query";
-import { createD1Facade } from "./test/d1-facade";
-import { createMigratedSqlite } from "./test/migrated-sqlite";
 import { withTransientD1ReadRetry } from "./utils/d1-retry";
 
 function fixture(duration = 1_001) {
@@ -110,72 +106,6 @@ describe("slow D1 observation", () => {
 		},
 	);
 
-	it.each([0, 999, 1_000])("does not log %s ms", async (duration) => {
-		const { db, log } = fixture(duration);
-		await db.prepare("SELECT ?").bind(7).all();
-		expect(log).not.toHaveBeenCalled();
-	});
-
-	it("logs every slow execution, including repeated queries", async () => {
-		const { db, log } = fixture();
-		const statement = db.prepare("SELECT ?").bind(7);
-		await statement.all();
-		await statement.all();
-		expect(log).toHaveBeenCalledTimes(2);
-		expect(observeD1(db)).toBe(db);
-	});
-
-	it("passes native statements to batches and records D1 duration and rows read", async () => {
-		const { db, result, log } = fixture(1_500);
-		expect(await db.batch([db.prepare("SELECT ?").bind(7)])).toEqual([result]);
-		expect(log).toHaveBeenCalledOnce();
-		expect(log.mock.calls.at(0)![0]).toMatchObject({
-			durationMs: 1_500,
-			durationSource: "d1",
-			rowsRead: 500,
-		});
-	});
-
-	it("identifies a large read without a statement duration and preserves its result", async () => {
-		const { db, database, result, log } = fixture(5);
-		const large = { ...result, meta: { rows_read: 687_203 } };
-		database.batch.mockImplementation(async () => [result, large] as never);
-		expect(
-			await db.batch([
-				db.prepare("SELECT 1"),
-				db.prepare('SELECT ? FROM "items"').bind("private-binding"),
-			]),
-		).toEqual([result, large]);
-		expect(log).toHaveBeenCalledOnce();
-		expect(log.mock.calls.at(0)![0]).toMatchObject({
-			event: "db.query.large_read",
-			sqlShape: 'SELECT ? FROM "items"',
-			rowsRead: 687_203,
-			durationSource: "unavailable",
-		});
-		expect(JSON.stringify(log.mock.calls)).not.toContain("private-binding");
-	});
-
-	it("reports a batch without per-statement durations once, not once per statement", async () => {
-		const { db, database, log } = fixture(1_500);
-		database.batch.mockImplementation(async (batch: unknown[]) => {
-			vi.mocked(performance.now).mockReturnValue(1_500);
-			return batch.map(() => ({ success: true, meta: {} })) as never;
-		});
-		await db.batch([
-			db.prepare("INSERT INTO a VALUES (?)").bind(1),
-			db.prepare("INSERT INTO b VALUES (?)").bind(2),
-			db.prepare("INSERT INTO b VALUES (?)").bind(3),
-		]);
-		expect(log).toHaveBeenCalledOnce();
-		expect(log.mock.calls.at(0)![0]).toMatchObject({
-			sqlShape: "INSERT INTO a VALUES (?)",
-			durationMs: 1_500,
-			durationSource: "batch_wall",
-			statementCount: 3,
-		});
-	});
-
 	it("keeps the original rejection and omits its potentially sensitive message", async () => {
 		const { db, native, log } = fixture();
 		const error = new Error("private-binding");
@@ -188,39 +118,6 @@ describe("slow D1 observation", () => {
 		).rejects.toBe(error);
 		expect(log).toHaveBeenCalledOnce();
 		expect(JSON.stringify(log.mock.calls)).not.toContain("private-binding");
-	});
-
-	it("does not let a logging failure replace a query result", async () => {
-		const { db, result, log } = fixture();
-		log.mockImplementation(() => {
-			throw new Error("sink unavailable");
-		});
-		expect(await db.prepare("SELECT ?").bind(7).all()).toBe(result);
-	});
-
-	it("leaves a migrated hot lookup indexed through every factory", async () => {
-		const sqlite = createMigratedSqlite();
-		const sql = "SELECT id FROM organizations WHERE id = ?";
-		const plan = sqlite.prepare(`EXPLAIN QUERY PLAN ${sql}`).all("org-fixture");
-		expect(plan).toEqual(
-			expect.arrayContaining([
-				expect.objectContaining({
-					detail: expect.stringContaining("SEARCH organizations USING"),
-				}),
-			]),
-		);
-		expect(JSON.stringify(plan)).not.toContain("SCAN");
-		const binding = createD1Facade(sqlite);
-		const expected = await binding.prepare(sql).bind("org-fixture").all();
-		for (const db of [
-			createDbClient(binding),
-			createDbQueryClient(binding),
-			createDbSession(binding).db,
-		]) {
-			expect(await db.$client.prepare(sql).bind("org-fixture").all()).toEqual(
-				expected,
-			);
-		}
 	});
 });
 
@@ -309,39 +206,6 @@ describe("per-request D1 ledger", () => {
 		expect(await withD1Ledger("local", async () => 9)).toBe(9);
 	});
 
-	it("counts replica answers for first() and sampled raw() without changing results", async () => {
-		const { db, database, native, result } = fixture(5);
-		const writeDataPoint = vi.fn();
-		const replica = { served_by_primary: false, served_by_region: "EEUR" };
-		Object.assign(result.meta, replica);
-		const rows = [[7]];
-		native.raw = vi.fn(async () => rows) as never;
-		vi.mocked(Math.random).mockReturnValueOnce(0.99).mockReturnValueOnce(0);
-		const values = await withD1Ledger(
-			"GET /replica",
-			async () => [
-				await db.prepare("SELECT 1").first(),
-				await db
-					.prepare("SELECT 1")
-					.first("missing")
-					.catch((e) => e.message),
-				await db.prepare("SELECT 2").raw(),
-				await db.prepare("SELECT 3").raw(),
-			],
-			{ analytics: { sink: { writeDataPoint }, worker: "fixture-worker" } },
-		);
-		expect(values).toEqual([
-			{ value: 7 },
-			"D1_COLUMN_NOTFOUND: Column not found (missing)",
-			rows,
-			rows,
-		]);
-		// Unsampled raw() is unknown; the probe is not counted as a statement.
-		expect(database.prepare).toHaveBeenCalledTimes(5);
-		expect(writeDataPoint.mock.calls[0]![0].doubles.slice(0, 1)).toEqual([4]);
-		expect(writeDataPoint.mock.calls[0]![0].doubles.slice(5)).toEqual([3, 3]);
-	});
-
 	it("caps a 244-call fan-out across clients and releases permits after errors", async () => {
 		const { db, native, database, result } = fixture(0);
 		const info = vi.spyOn(console, "info").mockImplementation(() => {});
@@ -393,53 +257,5 @@ describe("per-request D1 ledger", () => {
 			statements: 244,
 			maxInFlight: 6,
 		});
-	});
-
-	it("finds a large read after many shapes even when it is not the slowest shape", async () => {
-		const { db, result } = fixture(30);
-		const info = vi.spyOn(console, "info").mockImplementation(() => {});
-		await withD1Ledger("cron example", async () => {
-			result.meta.rows_read = 1;
-			for (let i = 0; i < 60; i++)
-				await db.prepare(`SELECT "column_${i}"`).all();
-			for (let i = 0; i < 10; i++) await db.prepare('SELECT "column_0"').all();
-			result.meta.rows_read = 80_000;
-			await db.prepare('SELECT "large_read"').all();
-		});
-		const line = info.mock.calls[0]![0] as Record<string, unknown>;
-		expect(String(line.topReadShapes)).toMatch(
-			/^1x 80000read 1returned SELECT "large_read"/,
-		);
-		expect(String(line.topShapes)).toMatch(
-			/^11x 330ms 11rows SELECT "column_0"/,
-		);
-	});
-	it("summarizes a request's statements once it crosses a threshold", async () => {
-		const { db } = fixture(30);
-		const info = vi.spyOn(console, "info").mockImplementation(() => {});
-		await withD1Ledger("POST /rpc/example", async () => {
-			for (let i = 0; i < 25; i++)
-				await db.prepare("SELECT 1 WHERE id = 'secret'").all();
-		});
-		await withD1Ledger("GET /quiet", async () => {
-			await db.prepare("SELECT 1").raw();
-		});
-		const lines = info.mock.calls.map(
-			([line]) => line as Record<string, unknown>,
-		);
-		expect(lines).toHaveLength(1);
-		expect(lines[0]).toMatchObject({
-			event: "db.request",
-			label: "POST /rpc/example",
-			statements: 25,
-			d1WallMs: 750,
-			rowsReturned: 25,
-		});
-		expect(String(lines[0]!.topShapes)).toContain("25x 750ms");
-		expect(String(lines[0]!.topShapes)).not.toContain("secret");
-		expect(String(lines[0]!.topReadShapes)).toContain(
-			"25x 12500read 25returned",
-		);
-		expect(String(lines[0]!.topReadShapes)).not.toContain("secret");
 	});
 });

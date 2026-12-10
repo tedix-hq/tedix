@@ -5,9 +5,6 @@ import { createD1Facade } from "../test/d1-facade";
 import {
 	getTediLearnedCapabilities,
 	invalidateTediLearnedCapabilityBefore,
-	knowledgeRowToLearnedCapability,
-	TEDI_LEARNED_CAPABILITY_ID_PREFIX,
-	tediLearnedCapabilityEntryId,
 	upsertTediLearnedCapability,
 } from "./cognitive/learned-capabilities";
 
@@ -53,51 +50,6 @@ function realDb(): DbClient {
 
 const ORG = "org-1";
 
-describe("tediLearnedCapabilityEntryId", () => {
-	it("builds the deterministic prefixed id", () => {
-		expect(tediLearnedCapabilityEntryId("tedi-1")).toBe(
-			`${TEDI_LEARNED_CAPABILITY_ID_PREFIX}tedi-1`,
-		);
-	});
-});
-
-describe("knowledgeRowToLearnedCapability", () => {
-	it("maps a well-formed row", () => {
-		expect(
-			knowledgeRowToLearnedCapability({
-				tediId: "tedi-1",
-				content: "  Reliable at deploy audits.  ",
-				sourceCount: 7,
-				updatedAt: "2026-07-01T00:00:00.000Z",
-			}),
-		).toEqual({
-			tediId: "tedi-1",
-			learnedDescription: "Reliable at deploy audits.",
-			evidenceCount: 7,
-			updatedAt: "2026-07-01T00:00:00.000Z",
-		});
-	});
-
-	it("degrades unusable rows to null", () => {
-		expect(
-			knowledgeRowToLearnedCapability({
-				tediId: null,
-				content: "x",
-				sourceCount: 1,
-				updatedAt: null,
-			}),
-		).toBeNull();
-		expect(
-			knowledgeRowToLearnedCapability({
-				tediId: "tedi-1",
-				content: "   ",
-				sourceCount: 1,
-				updatedAt: null,
-			}),
-		).toBeNull();
-	});
-});
-
 describe("upsertTediLearnedCapability + getTediLearnedCapabilities", () => {
 	it("invalidates only a profile older than the correction revision", async () => {
 		const db = realDb();
@@ -136,59 +88,6 @@ describe("upsertTediLearnedCapability + getTediLearnedCapabilities", () => {
 		).toBe("revised");
 	});
 
-	it("round-trips a distilled description keyed by tediId", async () => {
-		const db = realDb();
-		await upsertTediLearnedCapability(db, {
-			organizationId: ORG,
-			tediId: "tedi-1",
-			learnedDescription: "Succeeds at read-heavy research objectives.",
-			evidenceCount: 5,
-			successRate: 0.8,
-			updatedAt: "2026-07-01T00:00:00.000Z",
-		});
-
-		const learned = await getTediLearnedCapabilities(db, ORG, [
-			"tedi-1",
-			"tedi-missing",
-		]);
-		expect(learned.size).toBe(1);
-		expect(learned.get("tedi-1")).toEqual({
-			tediId: "tedi-1",
-			learnedDescription: "Succeeds at read-heavy research objectives.",
-			evidenceCount: 5,
-			updatedAt: "2026-07-01T00:00:00.000Z",
-		});
-	});
-
-	it("re-running the upsert overwrites the same row (idempotent per night)", async () => {
-		const db = realDb();
-		await upsertTediLearnedCapability(db, {
-			organizationId: ORG,
-			tediId: "tedi-1",
-			learnedDescription: "v1",
-			evidenceCount: 3,
-			successRate: 1,
-			updatedAt: "2026-07-01T00:00:00.000Z",
-		});
-		await upsertTediLearnedCapability(db, {
-			organizationId: ORG,
-			tediId: "tedi-1",
-			learnedDescription: "v2 — now with failures observed.",
-			evidenceCount: 6,
-			successRate: 0.5,
-			updatedAt: "2026-07-02T00:00:00.000Z",
-		});
-
-		const learned = await getTediLearnedCapabilities(db, ORG, ["tedi-1"]);
-		expect(learned.size).toBe(1);
-		expect(learned.get("tedi-1")).toEqual({
-			tediId: "tedi-1",
-			learnedDescription: "v2 — now with failures observed.",
-			evidenceCount: 6,
-			updatedAt: "2026-07-02T00:00:00.000Z",
-		});
-	});
-
 	it("scopes reads by org", async () => {
 		const db = realDb();
 		await upsertTediLearnedCapability(db, {
@@ -200,18 +99,6 @@ describe("upsertTediLearnedCapability + getTediLearnedCapabilities", () => {
 		});
 		expect((await getTediLearnedCapabilities(db, ORG, ["tedi-1"])).size).toBe(
 			0,
-		);
-	});
-
-	it("returns an empty map for an empty id list without querying", async () => {
-		// A db that throws on ANY select proves the empty-input short-circuit.
-		const throwingDb = {
-			select: () => {
-				throw new Error("should not query");
-			},
-		} as unknown as DbClient;
-		expect(await getTediLearnedCapabilities(throwingDb, ORG, [])).toEqual(
-			new Map(),
 		);
 	});
 

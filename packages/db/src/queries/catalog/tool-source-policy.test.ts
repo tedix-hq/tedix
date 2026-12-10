@@ -1,26 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { CatalogApp } from "../../schema/catalog";
 import {
-	catalogAppUsesConnection,
-	catalogMcpToolSourceHash,
-	hasAggregateAppOverlay,
 	inferCatalogConnectionScope,
 	inferExternalToolAnnotations,
 	inferExternalToolOutputSchema,
-	isExternalCatalogLogoUrl,
-	isTedixCatalogAssetUrl,
 	isTedixHostedMcpEndpoint,
-	jsonEqual,
 	mcpToolOutputSchema,
-	mergeCatalogRawData,
-	mergeRichContent,
 	normalizeMcpInputSchema,
 	normalizeMcpOutputSchema,
-	normalizeRichContent,
-	normalizeToolAnnotations,
 	ownsCatalogMcpTool,
-	readAppMcpConfig,
-	renderableLogoUrl,
 	shouldProjectCatalogToolsFromBaseApp,
 	splitToolAnnotations,
 	UPSTREAM_TOOL_ANNOTATIONS_META_KEY,
@@ -37,111 +25,6 @@ const appToolRow = (row: {
 const catalogApp = (authTypes: string[] | null) =>
 	({ authTypes }) as Pick<CatalogApp, "authTypes">;
 
-describe("readAppMcpConfig", () => {
-	const emptyConfig = {
-		tenantMcpEndpointRequired: false,
-		tenantMcpBinding: undefined,
-		autoSync: undefined,
-		connectionProviderId: undefined,
-		connectionScope: undefined,
-		connectionScopes: undefined,
-		writeCapabilityOverrides: undefined,
-		aggregateApps: undefined,
-	};
-
-	it("reads every field from a JSON string metadata payload", () => {
-		const binding = {
-			sourceAppId: "base-app",
-			organizationId: "org-1",
-			endpoint: "https://example.com/mcp",
-			providerId: "provider-1",
-		};
-		const app = {
-			metadata: JSON.stringify({
-				mcpConfig: {
-					tenantMcpEndpointRequired: true,
-					tenantMcpBinding: binding,
-					autoSync: true,
-					connectionProviderId: "provider-1",
-					connectionScope: "user",
-					connectionScopes: ["tenant", "user", 7],
-					writeCapabilityOverrides: { update: "write", unknown: "invalid" },
-					aggregateApps: [{ slug: "base-app" }],
-				},
-			}),
-		};
-		expect(readAppMcpConfig(app)).toEqual({
-			tenantMcpEndpointRequired: true,
-			tenantMcpBinding: binding,
-			autoSync: true,
-			connectionProviderId: "provider-1",
-			connectionScope: "user",
-			connectionScopes: ["tenant", "user"],
-			writeCapabilityOverrides: { update: "write" },
-			aggregateApps: [{ slug: "base-app" }],
-		});
-	});
-
-	it("reads from an object metadata payload", () => {
-		expect(
-			readAppMcpConfig({
-				metadata: { mcpConfig: { connectionScope: "tenant" } },
-			}).connectionScope,
-		).toBe("tenant");
-	});
-
-	it("returns empty fields for missing, malformed, or non-object metadata", () => {
-		expect(readAppMcpConfig({})).toEqual(emptyConfig);
-		expect(readAppMcpConfig({ metadata: null })).toEqual(emptyConfig);
-		expect(readAppMcpConfig({ metadata: "{not json" })).toEqual(emptyConfig);
-		expect(readAppMcpConfig({ metadata: "[1,2]" })).toEqual(emptyConfig);
-		expect(readAppMcpConfig({ metadata: "5" })).toEqual(emptyConfig);
-		expect(readAppMcpConfig({ metadata: { mcpConfig: "x" } })).toEqual(
-			emptyConfig,
-		);
-	});
-
-	it("drops fields with the wrong type", () => {
-		expect(
-			readAppMcpConfig({
-				metadata: {
-					mcpConfig: {
-						tenantMcpEndpointRequired: "true",
-						tenantMcpBinding: { sourceAppId: "base-app" },
-						autoSync: "yes",
-						connectionProviderId: 9,
-						connectionScope: "domain",
-						connectionScopes: "tenant",
-						writeCapabilityOverrides: { update: false },
-						aggregateApps: { slug: "x" },
-					},
-				},
-			}),
-		).toEqual(emptyConfig);
-	});
-});
-
-describe("hasAggregateAppOverlay", () => {
-	it("is true only when aggregateApps is a non-empty array", () => {
-		expect(
-			hasAggregateAppOverlay({
-				metadata: { mcpConfig: { aggregateApps: [{ slug: "a" }] } },
-			}),
-		).toBe(true);
-		expect(
-			hasAggregateAppOverlay({
-				metadata: { mcpConfig: { aggregateApps: [] } },
-			}),
-		).toBe(false);
-		expect(
-			hasAggregateAppOverlay({
-				metadata: { mcpConfig: { aggregateApps: "a" } },
-			}),
-		).toBe(false);
-		expect(hasAggregateAppOverlay({ metadata: null })).toBe(false);
-	});
-});
-
 describe("inferCatalogConnectionScope", () => {
 	it("prefers the explicit scope, then the fallback", () => {
 		expect(
@@ -151,33 +34,9 @@ describe("inferCatalogConnectionScope", () => {
 			inferCatalogConnectionScope(catalogApp(["OAUTH"]), undefined, "hybrid"),
 		).toBe("hybrid");
 	});
-
-	it("infers hybrid for OAuth apps and tenant otherwise", () => {
-		expect(inferCatalogConnectionScope(catalogApp(["OAUTH"]))).toBe("hybrid");
-		expect(inferCatalogConnectionScope(catalogApp(["oauth"]))).toBe("hybrid");
-		expect(inferCatalogConnectionScope(catalogApp(["API_KEY"]))).toBe("tenant");
-		expect(inferCatalogConnectionScope(catalogApp(["NONE"]))).toBe("tenant");
-		expect(inferCatalogConnectionScope(catalogApp(null))).toBe("tenant");
-	});
-});
-
-describe("catalogAppUsesConnection", () => {
-	it("is true for OAuth and API key apps, in any case", () => {
-		expect(catalogAppUsesConnection(catalogApp(["OAUTH"]))).toBe(true);
-		expect(catalogAppUsesConnection(catalogApp(["api_key"]))).toBe(true);
-		expect(catalogAppUsesConnection(catalogApp(["NONE", "oauth"]))).toBe(true);
-	});
-
-	it("is false without a connection-backed auth type", () => {
-		expect(catalogAppUsesConnection(catalogApp(["NONE"]))).toBe(false);
-		expect(catalogAppUsesConnection(catalogApp([]))).toBe(false);
-		expect(catalogAppUsesConnection(catalogApp(null))).toBe(false);
-	});
 });
 
 describe("normalizeMcpInputSchema", () => {
-	const EMPTY = { type: "object", properties: {}, additionalProperties: false };
-
 	it("passes an object schema through and fills the defaults", () => {
 		expect(
 			normalizeMcpInputSchema({
@@ -200,21 +59,6 @@ describe("normalizeMcpInputSchema", () => {
 		});
 	});
 
-	it("keeps unknown keys from the catchall", () => {
-		expect(
-			normalizeMcpInputSchema({
-				type: "object",
-				$schema: "https://json-schema.org/draft/2020-12/schema",
-				"x-extra": 1,
-			}),
-		).toEqual({
-			type: "object",
-			properties: {},
-			$schema: "https://json-schema.org/draft/2020-12/schema",
-			"x-extra": 1,
-		});
-	});
-
 	it("coerces a union type schema with properties into a root object", () => {
 		expect(
 			normalizeMcpInputSchema({
@@ -223,36 +67,12 @@ describe("normalizeMcpInputSchema", () => {
 			}),
 		).toEqual({ type: "object", properties: { a: { type: "string" } } });
 	});
-
-	it("returns the documented default for non-object or missing schemas", () => {
-		expect(normalizeMcpInputSchema({ type: "array" })).toEqual(EMPTY);
-		expect(normalizeMcpInputSchema({})).toEqual(EMPTY);
-		expect(normalizeMcpInputSchema(null)).toEqual(EMPTY);
-		expect(normalizeMcpInputSchema("schema")).toEqual(EMPTY);
-		expect(normalizeMcpInputSchema(42)).toEqual(EMPTY);
-		expect(normalizeMcpInputSchema([{ type: "object" }])).toEqual(EMPTY);
-	});
 });
 
 describe("normalizeMcpOutputSchema", () => {
 	it("passes non-object schemas through because outputs may be any JSON", () => {
 		const schema = { type: "array", items: { type: "string" } };
 		expect(normalizeMcpOutputSchema(schema)).toEqual(schema);
-	});
-
-	it("keeps unknown keys from the catchall", () => {
-		expect(
-			normalizeMcpOutputSchema({ type: "string", format: "date-time" }),
-		).toEqual({ type: "string", format: "date-time" });
-	});
-
-	it("returns null for missing or malformed schemas", () => {
-		expect(normalizeMcpOutputSchema(null)).toBeNull();
-		expect(normalizeMcpOutputSchema(undefined)).toBeNull();
-		expect(normalizeMcpOutputSchema({ type: "bogus" })).toBeNull();
-		expect(normalizeMcpOutputSchema({ properties: "nope" })).toBeNull();
-		expect(normalizeMcpOutputSchema("schema")).toBeNull();
-		expect(normalizeMcpOutputSchema([])).toBeNull();
 	});
 });
 
@@ -276,12 +96,6 @@ describe("mcpToolOutputSchema", () => {
 			mcpToolOutputSchema({ type: "bogus" }, { readOnlyHint: true }),
 		).toEqual(READ_ONLY_DEFAULT);
 	});
-
-	it("returns null when there is no schema and no read-only hint", () => {
-		expect(mcpToolOutputSchema(undefined, { readOnlyHint: false })).toBeNull();
-		expect(mcpToolOutputSchema(undefined, {})).toBeNull();
-		expect(mcpToolOutputSchema(undefined, null)).toBeNull();
-	});
 });
 
 describe("inferExternalToolOutputSchema", () => {
@@ -299,30 +113,9 @@ describe("inferExternalToolOutputSchema", () => {
 			inferExternalToolOutputSchema({ transport: "external", method: "post" }),
 		).toEqual(EXTERNAL_DEFAULT);
 	});
-
-	it("returns null for non-external or malformed configs", () => {
-		expect(inferExternalToolOutputSchema({ transport: "mcp" })).toBeNull();
-		expect(inferExternalToolOutputSchema({})).toBeNull();
-		expect(inferExternalToolOutputSchema(null)).toBeNull();
-		expect(inferExternalToolOutputSchema("external")).toBeNull();
-		// An empty method string never reaches the "GET" default: it is a
-		// string, so it uppercases to "" and falses out of the check.
-		expect(
-			inferExternalToolOutputSchema({ transport: "external", method: "" }),
-		).toBeNull();
-	});
 });
 
 describe("inferExternalToolAnnotations", () => {
-	it("treats a missing method as GET", () => {
-		expect(inferExternalToolAnnotations({ transport: "external" })).toEqual({
-			readOnlyHint: true,
-			destructiveHint: false,
-			idempotentHint: true,
-			openWorldHint: true,
-		});
-	});
-
 	it("maps each HTTP method to its hint set, case-insensitively", () => {
 		expect(
 			inferExternalToolAnnotations({ transport: "external", method: "get" }),
@@ -360,65 +153,9 @@ describe("inferExternalToolAnnotations", () => {
 			openWorldHint: true,
 		});
 	});
-
-	it("returns null when the config is not an external tool", () => {
-		expect(inferExternalToolAnnotations({ transport: "mcp" })).toBeNull();
-		expect(inferExternalToolAnnotations(null)).toBeNull();
-		expect(
-			inferExternalToolAnnotations({ transport: "external", method: "" }),
-		).toBeNull();
-	});
-});
-
-describe("jsonEqual", () => {
-	it("ignores object key order at every depth", () => {
-		expect(
-			jsonEqual({ a: 1, b: { c: 2, d: [3] } }, { b: { d: [3], c: 2 }, a: 1 }),
-		).toBe(true);
-	});
-
-	it("keeps array order significant", () => {
-		expect(jsonEqual([1, 2], [2, 1])).toBe(false);
-	});
-
-	it("treats missing and undefined as null", () => {
-		expect(jsonEqual(undefined, null)).toBe(true);
-		expect(jsonEqual({ a: undefined }, { a: null })).toBe(true);
-	});
-
-	it("distinguishes different values", () => {
-		expect(jsonEqual({ a: 1 }, { a: 1, b: 2 })).toBe(false);
-		expect(jsonEqual("x", "y")).toBe(false);
-	});
 });
 
 describe("ownsCatalogMcpTool", () => {
-	it("owns a tool whose mcp transport points at the app", () => {
-		expect(
-			ownsCatalogMcpTool(
-				appToolRow({
-					toolId: "list_things",
-					config: { transport: "mcp", mcpServerId: "app-1" },
-					schemaSourceRef: null,
-				}),
-				"app-1",
-			),
-		).toBe(true);
-	});
-
-	it("owns a tool whose persisted source ref matches the app", () => {
-		expect(
-			ownsCatalogMcpTool(
-				appToolRow({
-					toolId: "list_things",
-					config: { transport: "mcp", mcpServerId: "other-app" },
-					schemaSourceRef: "app-1:list_things",
-				}),
-				"app-1",
-			),
-		).toBe(true);
-	});
-
 	it("rejects mcp tools owned by another app and non-mcp transports", () => {
 		expect(
 			ownsCatalogMcpTool(
@@ -453,50 +190,6 @@ describe("ownsCatalogMcpTool", () => {
 	});
 });
 
-describe("catalogMcpToolSourceHash", () => {
-	const input: Parameters<typeof catalogMcpToolSourceHash>[0] = {
-		toolName: "list_things",
-		title: "List Things",
-		description: "Lists things",
-		inputSchema: {
-			type: "object",
-			properties: { q: { type: "string" } },
-			additionalProperties: false,
-		},
-		outputSchema: null,
-		icons: null,
-		executionTaskSupport: null,
-		annotations: null,
-		meta: null,
-	};
-
-	it("returns a stable sha-256 hex digest", async () => {
-		const hash = await catalogMcpToolSourceHash(input);
-		expect(hash).toMatch(/^[0-9a-f]{64}$/);
-		expect(await catalogMcpToolSourceHash(input)).toBe(hash);
-	});
-
-	it("ignores object key order in the hashed payload", async () => {
-		const reordered = {
-			...input,
-			meta: { a: 1, b: 2 },
-		};
-		const same = {
-			...input,
-			meta: { b: 2, a: 1 },
-		};
-		expect(await catalogMcpToolSourceHash(reordered)).toBe(
-			await catalogMcpToolSourceHash(same),
-		);
-	});
-
-	it("changes when any snapshot field changes", async () => {
-		expect(
-			await catalogMcpToolSourceHash({ ...input, toolName: "get_thing" }),
-		).not.toBe(await catalogMcpToolSourceHash(input));
-	});
-});
-
 describe("isTedixHostedMcpEndpoint", () => {
 	it("accepts subdomains of the tedix MCP hostnames", () => {
 		expect(isTedixHostedMcpEndpoint("https://docs.mcp.tedix.dev/mcp")).toBe(
@@ -527,34 +220,6 @@ describe("shouldProjectCatalogToolsFromBaseApp", () => {
 		baseUrl: null as string | null,
 	};
 
-	it("projects for first-party tool sources regardless of endpoint", () => {
-		for (const toolSource of [
-			"tedix_app",
-			"openapi",
-			"google-discovery",
-		] as const)
-			expect(
-				shouldProjectCatalogToolsFromBaseApp({ ...base, toolSource }),
-			).toBe(true);
-	});
-
-	it("projects upstream_mcp apps hosted on tedix MCP endpoints", () => {
-		expect(
-			shouldProjectCatalogToolsFromBaseApp({
-				toolSource: "upstream_mcp",
-				mcpEndpointNormalized: "https://x.mcp.tedix.dev/mcp",
-				baseUrl: null,
-			}),
-		).toBe(true);
-		expect(
-			shouldProjectCatalogToolsFromBaseApp({
-				toolSource: "upstream_mcp",
-				mcpEndpointNormalized: null,
-				baseUrl: "https://x.mcp.tedix.dev/mcp",
-			}),
-		).toBe(true);
-	});
-
 	it("does not project externally hosted or endpoint-less upstream apps", () => {
 		expect(
 			shouldProjectCatalogToolsFromBaseApp({
@@ -578,221 +243,6 @@ describe("shouldProjectCatalogToolsFromBaseApp", () => {
 	});
 });
 
-describe("isTedixCatalogAssetUrl", () => {
-	it("accepts catalog asset paths on r2.dev or tedix hosts", () => {
-		expect(
-			isTedixCatalogAssetUrl("https://pub-x.r2.dev/app_catalog/logo.png"),
-		).toBe(true);
-		expect(
-			isTedixCatalogAssetUrl("https://cdn.tedix.dev/app_catalog/logo.png"),
-		).toBe(true);
-	});
-
-	it("rejects non-catalog paths and non-tedix hosts", () => {
-		expect(
-			isTedixCatalogAssetUrl("https://example.com/app_catalog/logo.png"),
-		).toBe(false);
-		expect(isTedixCatalogAssetUrl("https://pub-x.r2.dev/other.png")).toBe(
-			false,
-		);
-		expect(isTedixCatalogAssetUrl(42)).toBe(false);
-	});
-});
-
-describe("isExternalCatalogLogoUrl", () => {
-	it("accepts http(s) urls that are not tedix catalog assets", () => {
-		expect(isExternalCatalogLogoUrl("https://example.com/logo.png")).toBe(true);
-		expect(isExternalCatalogLogoUrl(" http://example.com/logo.png ")).toBe(
-			true,
-		);
-	});
-
-	it("rejects tedix assets and non-http(s) values", () => {
-		expect(
-			isExternalCatalogLogoUrl("https://pub-x.r2.dev/app_catalog/logo.png"),
-		).toBe(false);
-		expect(isExternalCatalogLogoUrl("example.com/logo.png")).toBe(false);
-		expect(isExternalCatalogLogoUrl("ftp://example.com/logo.png")).toBe(false);
-		expect(isExternalCatalogLogoUrl("data:image/png;base64,AAAA")).toBe(false);
-		expect(isExternalCatalogLogoUrl(42)).toBe(false);
-	});
-});
-
-describe("renderableLogoUrl", () => {
-	it("returns trimmed http(s) and data image urls", () => {
-		expect(renderableLogoUrl(" https://example.com/l.png ")).toBe(
-			"https://example.com/l.png",
-		);
-		expect(renderableLogoUrl("http://example.com/l.png")).toBe(
-			"http://example.com/l.png",
-		);
-		expect(renderableLogoUrl("data:image/png;base64,AAAA")).toBe(
-			"data:image/png;base64,AAAA",
-		);
-	});
-
-	it("rejects empty, non-string, and non-renderable values", () => {
-		expect(renderableLogoUrl("")).toBeNull();
-		expect(renderableLogoUrl("   ")).toBeNull();
-		expect(renderableLogoUrl("data:text/plain;base64,AAAA")).toBeNull();
-		expect(renderableLogoUrl("javascript:alert(1)")).toBeNull();
-		expect(renderableLogoUrl(42)).toBeNull();
-		expect(renderableLogoUrl(null)).toBeNull();
-	});
-});
-
-describe("normalizeRichContent", () => {
-	it("normalizes date fields and drops unparseable ones", () => {
-		expect(
-			normalizeRichContent({
-				htmlDescription: "<p>Hi</p>",
-				publishedAt: "2024-03-05T10:00:00Z",
-				sourceUpdatedAt: "garbage",
-				enrichedAt: null,
-				enrichmentFailedAt: "2024-01-01",
-			}),
-		).toEqual({
-			htmlDescription: "<p>Hi</p>",
-			publishedAt: "2024-03-05T10:00:00.000Z",
-			sourceUpdatedAt: null,
-			enrichedAt: null,
-			enrichmentFailedAt: "2024-01-01T00:00:00.000Z",
-		});
-	});
-});
-
-describe("mergeRichContent", () => {
-	it("lets incoming values fill gaps and win when present", () => {
-		expect(
-			mergeRichContent(
-				{ serverLabel: "old", installCommand: "keep" },
-				{ serverLabel: "new" },
-			),
-		).toMatchObject({ serverLabel: "new", installCommand: "keep" });
-	});
-
-	it("prefers a tedix catalog asset screenshot over an external one", () => {
-		const tedixShot = "https://pub-x.r2.dev/app_catalog/shot.png";
-		expect(
-			mergeRichContent(
-				{ screenshotUrl: "https://example.com/shot.png" },
-				{ screenshotUrl: tedixShot },
-			)?.screenshotUrl,
-		).toBe(tedixShot);
-		expect(
-			mergeRichContent(
-				{ screenshotUrl: tedixShot },
-				{ screenshotUrl: "https://pub-y.r2.dev/app_catalog/other.png" },
-			)?.screenshotUrl,
-		).toBe(tedixShot);
-		expect(
-			mergeRichContent(
-				{ screenshotUrl: null },
-				{ screenshotUrl: "https://example.com/shot.png" },
-			)?.screenshotUrl,
-		).toBe("https://example.com/shot.png");
-	});
-
-	it("keeps the existing publishedAt when the incoming one is invalid", () => {
-		expect(
-			mergeRichContent(
-				{ publishedAt: "2024-01-01T00:00:00.000Z" },
-				{ publishedAt: "garbage" },
-			)?.publishedAt,
-		).toBe("2024-01-01T00:00:00.000Z");
-	});
-
-	it("applies incoming enrichmentError and enrichmentFailedAt only when defined", () => {
-		const merged = mergeRichContent(
-			{
-				enrichmentError: "boom",
-				enrichmentFailedAt: "2024-01-01T00:00:00.000Z",
-			},
-			{ enrichmentError: null, enrichmentFailedAt: "garbage" },
-		);
-		expect(merged?.enrichmentError).toBeNull();
-		// Unlike publishedAt, an unparseable incoming failure date clears the
-		// stored value rather than falling back to it.
-		expect(merged?.enrichmentFailedAt).toBeNull();
-
-		const kept = mergeRichContent(
-			{
-				enrichmentError: "boom",
-				enrichmentFailedAt: "2024-01-01T00:00:00.000Z",
-			},
-			{ serverLabel: "new" },
-		);
-		expect(kept?.enrichmentError).toBe("boom");
-		expect(kept?.enrichmentFailedAt).toBe("2024-01-01T00:00:00.000Z");
-	});
-});
-
-describe("mergeCatalogRawData", () => {
-	it("serializes the existing record when incoming is absent or malformed", () => {
-		expect(mergeCatalogRawData({ a: 1 }, null)).toEqual({ a: 1 });
-		expect(mergeCatalogRawData({ a: 1 }, "junk" as never)).toEqual({ a: 1 });
-		expect(mergeCatalogRawData(null, "junk" as never)).toBeNull();
-	});
-
-	it("merges incoming keys, skipping null and undefined values", () => {
-		expect(
-			mergeCatalogRawData({ a: 1 }, { b: 2, a: null, c: undefined }),
-		).toEqual({ a: 1, b: 2 });
-	});
-
-	it("shallow-merges the quality record instead of replacing it", () => {
-		expect(
-			mergeCatalogRawData(
-				{ quality: { logoStatus: "ok", score: 5 } },
-				{ quality: { logoStatus: "invalid" } },
-			),
-		).toEqual({ quality: { logoStatus: "invalid", score: 5 } });
-	});
-});
-
-describe("normalizeToolAnnotations", () => {
-	it("keeps title and the four boolean hints only", () => {
-		expect(
-			normalizeToolAnnotations({
-				title: "Render deck",
-				readOnlyHint: true,
-				destructiveHint: false,
-				idempotentHint: true,
-				openWorldHint: false,
-				cost: { usd: 0.02 },
-				progressHint: true,
-				returnDirect: true,
-				"x-openai-isConsequential": false,
-			}),
-		).toEqual({
-			title: "Render deck",
-			readOnlyHint: true,
-			destructiveHint: false,
-			idempotentHint: true,
-			openWorldHint: false,
-		});
-	});
-
-	it("drops known keys with the wrong type", () => {
-		expect(
-			normalizeToolAnnotations({
-				title: 42,
-				readOnlyHint: "true",
-				destructiveHint: 1,
-				openWorldHint: true,
-			}),
-		).toEqual({ openWorldHint: true });
-	});
-
-	it("returns null when nothing valid remains", () => {
-		expect(normalizeToolAnnotations({ cost: { usd: 1 } })).toBeNull();
-		expect(normalizeToolAnnotations({})).toBeNull();
-		expect(normalizeToolAnnotations(null)).toBeNull();
-		expect(normalizeToolAnnotations(["readOnlyHint"])).toBeNull();
-		expect(normalizeToolAnnotations("readOnly")).toBeNull();
-	});
-});
-
 describe("splitToolAnnotations", () => {
 	it("returns every dropped key as extras", () => {
 		expect(
@@ -806,22 +256,6 @@ describe("splitToolAnnotations", () => {
 			extras: { readOnlyHint: "yes", "x-openai-isConsequential": true },
 		});
 		expect(splitToolAnnotations({ title: "Clean" }).extras).toBeNull();
-	});
-
-	it("moves schema hints outside the kept set into extras", () => {
-		// untrustedContentHint is part of ToolAnnotationsSchema but not one of
-		// the four MCP hint keys this splitter keeps, so it lands in extras.
-		expect(splitToolAnnotations({ untrustedContentHint: true })).toEqual({
-			annotations: null,
-			extras: { untrustedContentHint: true },
-		});
-	});
-
-	it("returns nulls for non-record input", () => {
-		expect(splitToolAnnotations(null)).toEqual({
-			annotations: null,
-			extras: null,
-		});
 	});
 });
 

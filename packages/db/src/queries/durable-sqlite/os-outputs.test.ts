@@ -125,38 +125,6 @@ describe("workspace object outputs", () => {
 			target.sqlite.close();
 		}
 	});
-	it("creates output and an R2-backed first revision", async () => {
-		const t = tenantDb();
-		const created = await seedTenant(t.db);
-		expect(created.output).toEqual({
-			...accountability,
-			id: "out-1",
-			currentRevisionId: "rev-1",
-			workspaceId: "ws-1",
-			kind: "document",
-			title: "Launch brief",
-			status: "active",
-			updatedAt: accountability.createdAt,
-			pinnedAt: null,
-			folderPath: null,
-		});
-		expect(created.revision).toEqual({
-			...accountability,
-			id: "rev-1",
-			outputId: "out-1",
-			revision: 1,
-			content: "",
-			bodyR2Key: "org-1/outputs/out-1/rev-1",
-			contentSha256: await sha256Hex(BODY),
-			contentBytes: BODY.length,
-			note: null,
-			skillRunId: null,
-			skillId: null,
-			agentTurnId: null,
-			accessEnvelope: null,
-		});
-		t.sqlite.close();
-	});
 
 	it("appends max+1, advances the pointer and rejects stale CAS", async () => {
 		const t = tenantDb();

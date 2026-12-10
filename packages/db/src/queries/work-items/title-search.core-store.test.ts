@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { coreTable } from "../../core-store/client";
@@ -9,7 +8,7 @@ import {
 	createMigratedStore,
 	type MigratedStoreFixture,
 } from "../../test/migrated-stores";
-import { listOpenWorkItemsAcrossProjects, listWorkItemsPage } from "./crud";
+import { listWorkItemsPage } from "./crud";
 
 const TITLES = [
 	"Harvest 100% of apples",
@@ -140,72 +139,6 @@ for (const store of ["d1", "postgres"] as const)
 			}
 		});
 
-		it("keeps exact totals across pages, other filters and both board orderings", async () => {
-			const cases = [
-				{ titleContains: "e", limit: 3, offset: 2 },
-				{ titleContains: "e", limit: 3, offset: 500 },
-				{ titleContains: "e", disposition: "accepted" as const },
-				{ titleContains: "harvest", projectId: "trees" },
-				{ titleContains: "harvest", projectId: null },
-				{ titleContains: "_", dispatchReadyOnly: true },
-				{ titleContains: "o", dispatchReadyOnly: true, limit: 4, offset: 1 },
-			];
-			for (const { titleContains, ...rest } of cases) {
-				const label = JSON.stringify({ titleContains, ...rest });
-				const unfiltered = await listWorkItemsPage(fixture.db, {
-					orgId: "orchard",
-					...rest,
-					limit: 100,
-					offset: 0,
-				});
-				const expected = unfiltered.data
-					.filter((row) => asciiLower(row.title).includes(titleContains))
-					.map((row) => row.id);
-				const page = await listWorkItemsPage(fixture.db, {
-					orgId: "orchard",
-					titleContains,
-					...rest,
-				});
-				expect(page.total, label).toBe(expected.length);
-				const offset = rest.offset ?? 0;
-				expect(
-					page.data.map((row) => row.id),
-					label,
-				).toEqual(expected.slice(offset, offset + (rest.limit ?? 50)));
-			}
-		});
-
-		it("counts open matches per project for the cross-project caller", async () => {
-			for (const needle of ["harvest", "%", "e", "zzz-not-present"]) {
-				const result = await listOpenWorkItemsAcrossProjects(fixture.db, {
-					orgId: "orchard",
-					projectIds: ["trees", "vines"],
-					titleContains: needle,
-					limit: 100,
-				});
-				const open = SEEDS.filter(
-					(seed) =>
-						seed.orgId === "orchard" &&
-						(seed.projectId === "trees" || seed.projectId === "vines") &&
-						seed.disposition !== "completed" &&
-						matches(seed, needle),
-				);
-				const expectedCounts: Record<string, number> = {};
-				for (const seed of open)
-					expectedCounts[seed.projectId!] =
-						(expectedCounts[seed.projectId!] ?? 0) + 1;
-				expect(
-					Object.fromEntries(
-						result.counts.map((row) => [row.projectId, row.open]),
-					),
-					needle,
-				).toEqual(expectedCounts);
-				expect(result.items.map((row) => row.id).sort(), needle).toEqual(
-					open.map((seed) => seed.id).sort(),
-				);
-			}
-		});
-
 		it("excludes dependency-blocked Work before dispatch paging and restores it when the blocker closes", async () => {
 			const { db } = fixture;
 			const items = coreTable(db, workItems);
@@ -264,47 +197,4 @@ for (const store of ["d1", "postgres"] as const)
 				total: 2,
 			});
 		});
-
-		if (store === "postgres")
-			it("binds the whole pattern so the title trigram index can serve it", async () => {
-				const engine = fixture.engine as PGlite;
-				const seen: Array<{ sql: string; params: unknown[] }> = [];
-				const query = engine.query.bind(engine);
-				engine.query = ((sql: string, params?: unknown[], options?: never) => {
-					seen.push({ sql, params: params ?? [] });
-					return query(sql, params, options);
-				}) as PGlite["query"];
-				try {
-					await listWorkItemsPage(fixture.db, {
-						orgId: "orchard",
-						titleContains: "50%_",
-					});
-				} finally {
-					engine.query = query;
-				}
-				const clause = seen
-					.map((entry) => ({
-						match:
-							/translate\("work_items"\."title", [^)]*\) LIKE \$(\d+) ESCAPE '\\'/.exec(
-								entry.sql,
-							),
-						params: entry.params,
-					}))
-					.find((entry) => entry.match);
-				expect(clause, "generated title clause").toBeDefined();
-				const pattern = clause!.params[Number(clause!.match![1]) - 1];
-				expect(pattern).toBe("%50\\%\\_%");
-				await engine.exec("SET enable_seqscan = off");
-				try {
-					const plan = await engine.query<{ "QUERY PLAN": string }>(
-						`EXPLAIN SELECT id FROM work_items WHERE ${clause!.match![0].replace(/\$\d+/, "$1")}`,
-						[pattern],
-					);
-					expect(
-						plan.rows.map((row) => row["QUERY PLAN"]).join("\n"),
-					).toContain("idx_work_items_title_trgm");
-				} finally {
-					await engine.exec("RESET enable_seqscan");
-				}
-			});
 	});

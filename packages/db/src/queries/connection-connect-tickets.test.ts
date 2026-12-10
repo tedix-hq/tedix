@@ -100,7 +100,6 @@ describe.each(["d1", "postgres"] as const)(
 				}),
 			).toBeUndefined();
 
-			// First valid redeem succeeds
 			const redeemed = await redeemConnectionConnectTicket(db, {
 				id: "ticket-1",
 				organizationId: "org-1",
@@ -113,7 +112,6 @@ describe.each(["d1", "postgres"] as const)(
 				redeemedAt: "2026-11-28T19:30:00.000Z",
 			});
 
-			// Second redeem fails
 			expect(
 				await redeemConnectionConnectTicket(db, {
 					id: "ticket-1",

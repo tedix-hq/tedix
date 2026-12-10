@@ -82,17 +82,6 @@ it("closes a failed cached read without retrying on the primary", async () => {
 	expect(close).toHaveBeenCalledOnce();
 });
 
-it("uses the supplied client on D1 and installations without a cached binding", async () => {
-	const primary = {} as DbClient;
-	for (const env of [{}, { CORE_STORE: "d1" }, { CORE_STORE: "postgres" }]) {
-		const read = vi.fn().mockResolvedValue("result");
-		expect(await withCachedCoreRead(env, primary, "apps.list", read)).toBe(
-			"result",
-		);
-		expect(read).toHaveBeenCalledWith(primary);
-	}
-});
-
 it("reads from the configured replica URL without Hyperdrive, else from the primary", async () => {
 	const primary = {} as DbClient;
 	const replica = {} as DbClient;

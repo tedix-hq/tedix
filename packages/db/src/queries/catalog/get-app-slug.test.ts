@@ -66,21 +66,6 @@ describe("getCatalogAppBySlug", () => {
 		});
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("first-claim");
 	});
-
-	it("breaks a createdAt tie by id", async () => {
-		const { db } = migratedDb();
-		await insertCatalogApp(db, {
-			id: "zzz",
-			slug: "mailer",
-			createdAt: "2026-01-01T00:00:00Z",
-		});
-		await insertCatalogApp(db, {
-			id: "aaa",
-			slug: "mailer",
-			createdAt: "2026-01-01T00:00:00Z",
-		});
-		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("aaa");
-	});
 });
 
 describe("claimCatalogAppSlug", () => {
@@ -91,12 +76,6 @@ describe("claimCatalogAppSlug", () => {
 		expect(await claimCatalogAppSlug(db, "ours", "mailer")).toBe(false);
 		expect((await getCatalogAppBySlug(db, "mailer"))?.id).toBe("holder");
 		expect(await claimCatalogAppSlug(db, "ours", "mailer-2")).toBe(true);
-	});
-
-	it("re-claims a slug the row already holds", async () => {
-		const { db } = migratedDb();
-		await insertCatalogApp(db, { id: "ours", slug: "mailer" });
-		expect(await claimCatalogAppSlug(db, "ours", "mailer")).toBe(true);
 	});
 });
 

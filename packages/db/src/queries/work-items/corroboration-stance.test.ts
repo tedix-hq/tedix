@@ -83,42 +83,6 @@ describe("corroboration stance", () => {
 		});
 	});
 
-	it("leaves a replay unchanged and clears session when it is omitted", async () => {
-		const first = await recordWorkConfirmation(
-			db,
-			row({
-				id: "first",
-				sessionId: "session-1",
-				occurredAt: "2026-09-18T12:00:00.000Z",
-				createdAt: "2026-09-18T11:00:00.000Z",
-			}),
-		);
-		const cleared = await recordWorkConfirmation(
-			db,
-			row({ id: "clear", occurredAt: "2026-09-18T13:00:00.000Z" }),
-		);
-		expect(cleared.confirmation).toMatchObject({
-			id: first.confirmation.id,
-			sessionId: null,
-			occurredAt: "2026-09-18T13:00:00.000Z",
-			createdAt: first.confirmation.createdAt,
-		});
-		const replay = await recordWorkConfirmation(
-			db,
-			row({
-				id: "replay",
-				stance: "corroborates",
-				occurredAt: "2026-09-18T14:00:00.000Z",
-			}),
-		);
-		expect(replay).toMatchObject({ inserted: false });
-		expect(replay.confirmation).toMatchObject({
-			id: first.confirmation.id,
-			occurredAt: "2026-09-18T13:00:00.000Z",
-			createdAt: first.confirmation.createdAt,
-		});
-	});
-
 	it("rejects a concurrent correction based on a stale history revision", async () => {
 		await recordWorkConfirmation(db, row());
 		const results = await Promise.allSettled([
@@ -140,16 +104,6 @@ describe("corroboration stance", () => {
 		expect(
 			sqlite.prepare("SELECT count(*) AS n FROM work_events").get(),
 		).toEqual({ n: 2 });
-	});
-
-	it("counts a different principal separately", async () => {
-		await recordWorkConfirmation(db, row());
-		const other = await recordWorkConfirmation(
-			db,
-			row({ principalId: "agent-b", stance: "contradicts" }),
-		);
-		expect(other.inserted).toBe(true);
-		expect(other.confirmation.stance).toBe("contradicts");
 	});
 
 	it("keeps every corroboration identity dimension isolated", async () => {

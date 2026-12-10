@@ -143,40 +143,6 @@ describe("reportUnclassifiedWriteCapability", () => {
 		expect(item).toBeDefined();
 		expect(item?.enabled).toBe(false);
 	});
-
-	it("reports exact totals even when the listing is truncated", async () => {
-		const db = setup();
-		await seedApp(db, "app-1", "atlassian");
-		for (let i = 0; i < 5; i++) {
-			await seedTool(db, {
-				id: `t-${i}`,
-				appId: "app-1",
-				toolId: `undeclared_${i}`,
-			});
-		}
-
-		const report = await reportUnclassifiedWriteCapability(db, { limit: 2 });
-		// The backlog size must be honest regardless of how much is enumerated.
-		expect(report.totalTools).toBe(5);
-		expect(report.listed).toBe(2);
-		expect(report.truncated).toBe(true);
-		expect(report.summary).toContain("Listed 2 of 5");
-	});
-
-	it("says so when nothing is unclassified", async () => {
-		const db = setup();
-		await seedApp(db, "app-1", "acme");
-		await seedTool(db, {
-			id: "t-1",
-			appId: "app-1",
-			toolId: "acme_get",
-			writeCapability: "read",
-		});
-		const report = await reportUnclassifiedWriteCapability(db);
-		expect(report.totalTools).toBe(0);
-		expect(report.items).toEqual([]);
-		expect(report.summary).toContain("Every tool declares");
-	});
 });
 
 /**

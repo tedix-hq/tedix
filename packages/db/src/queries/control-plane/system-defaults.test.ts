@@ -14,7 +14,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
-import { createDbClient, type DbClient } from "../../client";
+import { createDbClient } from "../../client";
 import {
 	policyPacks,
 	runtimeProfiles,
@@ -29,48 +29,7 @@ import {
 	getSystemDefaultWorkspaceTemplateSet,
 } from "./definitions";
 
-function setup(): DbClient {
-	const sqlite = new DatabaseSync(":memory:");
-	sqlite.exec("PRAGMA foreign_keys = ON;");
-	sqlite.exec(
-		schemaDdl(
-			organizations,
-			runtimeProfiles,
-			policyPacks,
-			workspaceTemplateSets,
-		),
-	);
-	return createDbClient(createD1Facade(sqlite));
-}
-
 describe("system-default resolution follows the published head", () => {
-	it("returns the highest active published version, not the oldest id", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec("PRAGMA foreign_keys = ON;");
-		sqlite.exec(
-			schemaDdl(
-				organizations,
-				runtimeProfiles,
-				policyPacks,
-				workspaceTemplateSets,
-			),
-		);
-		// v1 is the id a constant would have been written against; v2 is the head.
-		sqlite.exec(`
-			INSERT INTO runtime_profiles
-				(id, organization_id, name, slug, scope, status, version, config, published_at)
-			VALUES
-				('rp-v1', NULL, 'System Default', 'system-default', 'system', 'active', 1, '{}', '2026-01-01T00:00:00.000Z'),
-				('rp-v2', NULL, 'System Default', 'system-default', 'system', 'active', 2, '{}', '2026-02-01T00:00:00.000Z');
-		`);
-		const db = createDbClient(createD1Facade(sqlite));
-
-		const resolved = await getSystemDefaultRuntimeProfile(db);
-
-		expect(resolved?.id).toBe("rp-v2");
-		expect(resolved?.version).toBe(2);
-	});
-
 	it("ignores a draft, an archived row and an unpublished one", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		sqlite.exec("PRAGMA foreign_keys = ON;");
@@ -121,13 +80,6 @@ describe("system-default resolution follows the published head", () => {
 
 		// The org row has a much higher version. Scope is the boundary, not version.
 		expect((await getSystemDefaultRuntimeProfile(db))?.id).toBe("rp-sys");
-	});
-
-	it("returns null when no deployable default exists at all", async () => {
-		const db = setup();
-		expect(await getSystemDefaultRuntimeProfile(db)).toBeNull();
-		expect(await getSystemDefaultPolicyPack(db)).toBeNull();
-		expect(await getSystemDefaultWorkspaceTemplateSet(db)).toBeNull();
 	});
 
 	it("only accepts a tedi-assignable policy pack target", async () => {

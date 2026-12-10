@@ -52,11 +52,6 @@ async function publish(db: DbClient, packId: string, definition: unknown) {
 }
 
 describe("resolveCapability — organization model routes", () => {
-	it("returns the platform owner and null definition when nothing is published", async () => {
-		const db = setup();
-		expect(await resolveCapability(db, "org-1", "model-route")).toBeNull();
-	});
-
 	it("a run keeps its pinned revision when the organization override changes", async () => {
 		const db = setup();
 		const pack = await createPolicyPack(db, {

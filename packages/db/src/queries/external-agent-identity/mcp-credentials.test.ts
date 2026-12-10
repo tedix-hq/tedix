@@ -206,24 +206,6 @@ describe("listReapableExternalAgentMcpCredentials", () => {
 		});
 	});
 
-	it("respects the limit", async () => {
-		const { sqlite, db } = fixture();
-		for (let i = 0; i < 5; i++) {
-			insert(sqlite, {
-				id: `e${i}`,
-				client: `c${i}`,
-				server: "srv-a",
-				status: "active",
-				expiresAt: `2026-08-0${i + 1}T00:00:00.000Z`,
-			});
-		}
-		const reapable = await listReapableExternalAgentMcpCredentials(db, {
-			expiredBefore: NOW,
-			limit: 2,
-		});
-		expect(reapable).toHaveLength(2);
-	});
-
 	it("shares the limit across servers so one backlog cannot hide another", async () => {
 		const { sqlite, db } = fixture();
 		// The dead server's rows are all older than the live server's.

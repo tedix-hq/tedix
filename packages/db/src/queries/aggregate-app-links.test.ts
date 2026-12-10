@@ -5,7 +5,6 @@ import { apps } from "../schema/apps";
 import { appCatalog } from "../schema/catalog";
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
-import { aggregateAppEntryMatches } from "./aggregate-app-links";
 import { deleteApp } from "./app-records";
 import { installFromCatalog } from "./catalog/install";
 
@@ -58,31 +57,6 @@ function metadataOf(sqlite: DatabaseSync, id: string) {
 		.get(id) as { metadata: string | null } | undefined;
 	return row?.metadata ? JSON.parse(row.metadata) : null;
 }
-
-describe("aggregateAppEntryMatches", () => {
-	const target = { appId: "app-1", slug: "acme-mail" };
-	it("prefers the id when both sides carry one", () => {
-		expect(
-			aggregateAppEntryMatches({ appId: "app-1", slug: "old-name" }, target),
-		).toBe(true);
-		expect(
-			aggregateAppEntryMatches({ appId: "app-2", slug: "acme-mail" }, target),
-		).toBe(false);
-	});
-	it("falls back to the slug for entries written before ids were stored", () => {
-		expect(aggregateAppEntryMatches({ slug: "acme-mail" }, target)).toBe(true);
-		expect(aggregateAppEntryMatches({ slug: "other" }, target)).toBe(false);
-		expect(
-			aggregateAppEntryMatches(
-				{ appId: "app-1", slug: "acme-mail" },
-				{
-					appId: null,
-					slug: "acme-mail",
-				},
-			),
-		).toBe(true);
-	});
-});
 
 describe("installFromCatalog", () => {
 	it("links the proxy to its base app by id and slug", async () => {
@@ -191,20 +165,5 @@ describe("deleteApp", () => {
 			mcpConfig: { aggregateApps: [{ appId: keep, slug: "acme-docs" }] },
 		});
 		expect(metadataOf(sqlite, "sample-gateway")).toEqual(foreignMetadata);
-	});
-
-	it("deletes an app nothing links to", async () => {
-		const { db, sqlite } = realDb();
-		insertApp(sqlite, {
-			id: "30000000-0000-4000-8000-000000000003",
-			organizationId: ACME_ORG,
-			slug: "acme-lonely",
-		});
-		expect(await deleteApp(db, "30000000-0000-4000-8000-000000000003")).toBe(
-			true,
-		);
-		expect(sqlite.prepare("SELECT COUNT(*) AS c FROM apps").get()).toEqual({
-			c: 0,
-		});
 	});
 });

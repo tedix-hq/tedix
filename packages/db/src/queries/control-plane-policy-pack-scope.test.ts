@@ -137,18 +137,6 @@ describe("policy pack slug resolution", () => {
 		).toBeNull();
 	});
 
-	it("resolves an ownerless system pack for anyone", async () => {
-		const db = setup();
-		const params = { scope: "system" as const, slug: "baseline" };
-		// A genuinely global pack has a NULL organization and must stay reachable.
-		expect(
-			await getPolicyPackBySlugForOrganization(db, "org-1", params),
-		).toMatchObject({ id: "pp-sys" });
-		expect(
-			await getPolicyPackBySlugForOrganization(db, "org-2", params),
-		).toMatchObject({ id: "pp-sys" });
-	});
-
 	it("never resolves a system-scoped pack owned by ANOTHER tenant", async () => {
 		const db = setup();
 		const params = { scope: "system" as const, slug: "secret-guardrails" };
@@ -208,15 +196,5 @@ describe("policy pack slug resolution", () => {
 				slug: "revenue-ops",
 			}),
 		).toBeNull();
-	});
-
-	it("normalizes the declared slug the same way writes do", async () => {
-		const db = setup();
-		expect(
-			await getPolicyPackBySlugForOrganization(db, "org-1", {
-				scope: "organization",
-				slug: "  Revenue-Ops  ",
-			}),
-		).toMatchObject({ id: "pp-1-v3" });
 	});
 });

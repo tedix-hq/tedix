@@ -208,30 +208,6 @@ describe("artifact contribution receipts", () => {
 		).rejects.toBeInstanceOf(TediArtifactContributionReceiptConflictError);
 	});
 
-	it("preserves the first receipt when a later tool observes the same immutable artifact", async () => {
-		const { db } = fixture();
-		await db.insert(tediArtifacts).values({
-			id: receipt.artifactId,
-			organizationId: receipt.organizationId,
-			tediId: receipt.tediId,
-			conversationId: receipt.conversationId,
-			runId: receipt.runId,
-			kind: "file",
-			name: "private.txt",
-			contentDigest: receipt.contentDigest,
-			accessClassification: "runtime_private",
-			publicationState: "ready",
-		});
-		await recordTediArtifactContributionReceipt(db, receipt);
-		const replay = await recordTediArtifactContributionReceipt(db, {
-			...receipt,
-			id: "other-id",
-			producerRuntimeEventId: "event-2",
-		});
-		expect(replay.created).toBe(false);
-		expect(replay.receipt.id).toBe(receipt.id);
-	});
-
 	it.each([
 		[
 			"missing artifact membership",

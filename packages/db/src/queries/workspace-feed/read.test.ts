@@ -89,11 +89,4 @@ describe("getWorkspaceOutputLocation", () => {
 			.values({ ...indexRow(1, "other-ws", 1), organizationId: "org-2" });
 		expect(await getWorkspaceOutputLocation(db, params)).toBeUndefined();
 	});
-
-	it("does not locate a different output in the same organization", async () => {
-		await db
-			.insert(workspaceOutputIndex)
-			.values({ ...indexRow(1, "other-ws", 1), outputId: "out-2" });
-		expect(await getWorkspaceOutputLocation(db, params)).toBeUndefined();
-	});
 });

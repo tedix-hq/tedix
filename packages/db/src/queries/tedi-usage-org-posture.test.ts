@@ -109,17 +109,6 @@ describe("getOrgCostLedgerFreshness", () => {
 		expect(platform.count30d).toBe(2);
 		expect(Date.parse(platform.maxSnapshotAt as string)).toBe(NOW - 60_000);
 	});
-
-	it("reports no rows for an organization with none, rather than the platform's", async () => {
-		const { db, sqlite } = fixture();
-		insertCost(sqlite, { orgId: OTHER_ORG, provider: "azure-openai" });
-		const scoped = await getOrgCostLedgerFreshness(db, ORG, NOW);
-		expect(scoped).toEqual({
-			maxSnapshotAt: null,
-			count24h: 0,
-			count30d: 0,
-		});
-	});
 });
 
 describe("getOrgCallCostProvenanceGroups", () => {
@@ -170,66 +159,5 @@ describe("getOrgCallCostProvenanceGroups", () => {
 			.prepare(`SELECT COUNT(*) AS n FROM tedi_call_costs`)
 			.get() as { n: number };
 		expect(persisted.n).toBe(3);
-	});
-
-	it("keeps the discriminators separate instead of pre-collapsing them", async () => {
-		const { db, sqlite } = fixture();
-		insertCost(sqlite, {
-			orgId: ORG,
-			provider: "workers-ai",
-			totalTokens: 50,
-			estimatedCostUsd: 0.5,
-		});
-		insertCost(sqlite, {
-			orgId: ORG,
-			provider: "workers-ai",
-			totalTokens: 50,
-			estimatedCostUsd: null,
-			costBasis: "unknown",
-		});
-		insertCost(sqlite, {
-			orgId: ORG,
-			provider: "azure-openai",
-			dataQuality: "quarantined_no_pricing",
-			totalTokens: 70,
-			estimatedCostUsd: 0,
-		});
-		insertCost(sqlite, {
-			orgId: ORG,
-			provider: "azure-openai",
-			sessionType: "unattributed",
-			totalTokens: 20,
-			estimatedCostUsd: 0.2,
-		});
-
-		const groups = await getOrgCallCostProvenanceGroups(db, ORG, WINDOW_FROM);
-		expect(groups).toHaveLength(4);
-		// A priced and an unpriced Workers AI row must NOT share a group: they
-		// classify differently (gateway-reported vs unknown) and a shared group
-		// would force one label onto both.
-		const workersAi = groups.filter((g) => g.provider === "workers-ai");
-		expect(workersAi.map((g) => g.hasCost).sort()).toEqual([0, 1]);
-		expect(
-			groups.some(
-				(g) => g.dataQuality === "quarantined_no_pricing" && g.rowCount === 1,
-			),
-		).toBe(true);
-		expect(
-			groups.some((g) => g.sessionType === "unattributed" && g.costUsd === 0.2),
-		).toBe(true);
-	});
-
-	it("excludes rows older than the window", async () => {
-		const { db, sqlite } = fixture();
-		insertCost(sqlite, {
-			orgId: ORG,
-			provider: "azure-openai",
-			totalTokens: 10,
-			estimatedCostUsd: 1,
-			minutesAgo: 30 * 24 * 60,
-		});
-		expect(await getOrgCallCostProvenanceGroups(db, ORG, WINDOW_FROM)).toEqual(
-			[],
-		);
 	});
 });

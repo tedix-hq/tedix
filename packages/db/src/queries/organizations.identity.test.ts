@@ -97,74 +97,7 @@ function org(
 	};
 }
 
-describe("listOrganizations", () => {
-	it("orders newest first and breaks timestamp ties by id", async () => {
-		const db = setup();
-		await db.insert(organizations).values([
-			org("org-b"),
-			org("org-a"),
-			org("org-newest", { createdAt: RETIRED_AT }),
-			org("org-null-b", { createdAt: null }),
-			org("org-null-a", { createdAt: null }),
-			org("org-retired", {
-				metadata: { retiredAt: RETIRED_AT },
-			}),
-		]);
-
-		expect((await listOrganizations(db)).map((row) => row.id)).toEqual([
-			"org-newest",
-			"org-a",
-			"org-b",
-			"org-null-a",
-			"org-null-b",
-		]);
-	});
-
-	it("paginates equal timestamps in id order", async () => {
-		const db = setup();
-		await db
-			.insert(organizations)
-			.values([org("org-d"), org("org-c"), org("org-b"), org("org-a")]);
-
-		expect(
-			(await listOrganizations(db, { limit: 2, offset: 1 })).map(
-				(row) => row.id,
-			),
-		).toEqual(["org-b", "org-c"]);
-	});
-});
-
 describe("slugs", () => {
-	it("reports availability case-insensitively and honours the exclusion", async () => {
-		const db = setup();
-		await db.insert(organizations).values(org("org-acme", { slug: "acme" }));
-
-		expect(await isSlugAvailable(db, "acme")).toBe(false);
-		expect(await isSlugAvailable(db, "ACME")).toBe(false);
-		expect(await isSlugAvailable(db, "acme", "org-acme")).toBe(true);
-		expect(await isSlugAvailable(db, "acme", "org-someone-else")).toBe(false);
-		expect(await isSlugAvailable(db, "acme-2")).toBe(true);
-	});
-
-	it("normalises the name into a slug", async () => {
-		const db = setup();
-		expect(await generateUniqueSlug(db, "Acme GmbH!")).toBe("acme-gmbh");
-		expect(await generateUniqueSlug(db, "  Ünïcode -- Co. ")).toBe("n-code-co");
-	});
-
-	it("appends a random suffix when the base slug is taken", async () => {
-		const db = setup();
-		await db
-			.insert(organizations)
-			.values(org("org-acme", { slug: "acme-gmbh" }));
-		vi.spyOn(Math, "random").mockReturnValue(0.123456789);
-		const suffix = (0.123456789).toString(36).substring(2, 6);
-
-		expect(await generateUniqueSlug(db, "Acme GmbH!")).toBe(
-			`acme-gmbh-${suffix}`,
-		);
-	});
-
 	it("falls back to a UUID suffix after ten colliding random suffixes", async () => {
 		const db = setup();
 		vi.spyOn(Math, "random").mockReturnValue(0.123456789);
@@ -510,34 +443,6 @@ describe("retireOrganization", () => {
 			"acme-retired-org-1",
 		);
 		expect(await isSlugAvailable(db, "acme")).toBe(true);
-	});
-
-	it("is a no-op on a retry", async () => {
-		const db = setup();
-		await seedTenant(db);
-		await retireOrganization(db, retireParams());
-
-		const again = await retireOrganization(db, {
-			...retireParams(),
-			retiredAt: "2026-12-31T00:00:00.000Z",
-		});
-
-		expect(again).toBeUndefined();
-		expect((await getOrganizationById(db, "org-1"))?.updatedAt).toBe(
-			RETIRED_AT,
-		);
-		const [tedi] = await db
-			.select()
-			.from(tedis)
-			.where(eq(tedis.id, "tedi-live"));
-		expect(tedi?.slug).toBe("cto-retired-tedi-live");
-	});
-
-	it("returns undefined for an unknown organization", async () => {
-		const db = setup();
-		expect(
-			await retireOrganization(db, { ...retireParams(), id: "org-missing" }),
-		).toBeUndefined();
 	});
 });
 

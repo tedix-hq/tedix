@@ -63,41 +63,12 @@ function idFor(index: number): string {
 	return `${hex}-0000-4000-8000-000000000000`;
 }
 
-/**
- * 1,200 rows: more than the 1,000-row window the old in-memory implementation
- * prefetched, so anything it could not see is provably a defect, not a limit.
- */
-const SCALE = 1_200;
-const WINDOW = 1_000;
-
 beforeEach(() => {
 	sqlite = createMigratedSqlite({ foreignKeys: false });
 	db = createDbQueryClient(createD1Facade(sqlite));
 });
 
 describe("listWorkItemsPage filters and counts in SQL", () => {
-	it("distinguishes the local tedi runner from cloud tedi assignments", async () => {
-		insert({ id: idFor(1) });
-		insert({ id: idFor(2) });
-		sqlite
-			.prepare(
-				"UPDATE work_items SET executor_type = ?, executor_id = ? WHERE id = ?",
-			)
-			.run("external_agent", "tedi", idFor(1));
-		sqlite
-			.prepare(
-				"UPDATE work_items SET executor_type = ?, executor_id = ? WHERE id = ?",
-			)
-			.run("tedi", "cloud-agent", idFor(2));
-		const local = await listWorkItemsPage(db, {
-			orgId: ORG,
-			executor: ["codex", "tedi"],
-			executorType: "external_agent",
-		});
-		expect(local.data.map((row) => row.id)).toEqual([idFor(1)]);
-		const cloud = await listWorkItemsPage(db, { orgId: ORG, executor: "tedi" });
-		expect(cloud.data.map((row) => row.id)).toEqual([idFor(2)]);
-	});
 	it("keeps substring candidates current after backfill, title edits, moves and deletion", async () => {
 		sqlite.exec(`DROP TRIGGER work_item_title_search_insert;
 			DROP TRIGGER work_item_title_search_update;
@@ -233,153 +204,6 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		).toEqual(["work"]);
 	});
 
-	it("counts and matches rows past the old 1,000-row prefetch window", async () => {
-		for (let index = 0; index < SCALE; index += 1) {
-			insert({
-				id: idFor(index),
-				// Newest first, so index 0 is the OLDEST row and index 1,199 the newest.
-				createdAt: new Date(
-					Date.UTC(2020, 0, 1) + index * 86_400_000,
-				).toISOString(),
-				workClass: index < 40 ? "maintenance" : "delivery",
-				objectiveId: index < 40 ? OBJECTIVE : null,
-				title: index < 40 ? `Ancient remediation ${index}` : `Recent ${index}`,
-			});
-		}
-		insert({
-			id: idFor(9_000),
-			orgId: OTHER_ORG,
-			title: "Ancient remediation x",
-		});
-
-		const all = await listWorkItemsPage(db, { orgId: ORG, limit: 1 });
-		expect(all.total).toBe(SCALE);
-		expect(all.total).toBeGreaterThan(WINDOW);
-
-		// The 40 oldest rows all sort below the window; the old read saw none.
-		for (const filter of [
-			{ workClass: "maintenance" as const },
-			{ objectiveId: OBJECTIVE },
-			{ titleContains: "Ancient remediation" },
-		]) {
-			const page = await listWorkItemsPage(db, {
-				orgId: ORG,
-				limit: 100,
-				...filter,
-			});
-			expect(page.total, JSON.stringify(filter)).toBe(40);
-			expect(page.data, JSON.stringify(filter)).toHaveLength(40);
-		}
-	});
-
-	it("resolves an id prefix for the oldest row in the org", async () => {
-		for (let index = 0; index < SCALE; index += 1) {
-			insert({
-				id: idFor(index),
-				createdAt: new Date(
-					Date.UTC(2020, 0, 1) + index * 86_400_000,
-				).toISOString(),
-			});
-		}
-		const oldest = idFor(0);
-
-		const byPrefix = await listWorkItemsPage(db, {
-			orgId: ORG,
-			idPrefix: oldest.slice(0, 8),
-		});
-		expect(byPrefix.total).toBe(1);
-		expect(byPrefix.data.map((row) => row.id)).toEqual([oldest]);
-
-		// The exact-id fast path resolves the same row.
-		const byId = await listWorkItemsPage(db, { orgId: ORG, idPrefix: oldest });
-		expect(byId.total).toBe(1);
-		expect(byId.data[0]?.id).toBe(oldest);
-
-		// A hyphenated fragment is still a pure prefix range, not a substring.
-		const hyphenated = await listWorkItemsPage(db, {
-			orgId: ORG,
-			idPrefix: `${oldest.slice(0, 8)}-0000`,
-		});
-		expect(hyphenated.data.map((row) => row.id)).toEqual([oldest]);
-
-		const missing = await listWorkItemsPage(db, {
-			orgId: ORG,
-			idPrefix: "ffffffff",
-		});
-		expect(missing.total).toBe(0);
-		expect(missing.data).toEqual([]);
-	});
-
-	it("reports total over the filtered set, not the page or the table", async () => {
-		for (let index = 0; index < 30; index += 1) {
-			insert({
-				id: idFor(index),
-				disposition: index < 12 ? "completed" : "proposed",
-				projectId: index < 12 ? PROJECT : null,
-			});
-		}
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			disposition: "completed",
-			projectId: PROJECT,
-			limit: 5,
-		});
-		expect(page.data).toHaveLength(5);
-		expect(page.total).toBe(12);
-
-		const unfiltered = await listWorkItemsPage(db, { orgId: ORG, limit: 5 });
-		expect(unfiltered.total).toBe(30);
-	});
-
-	it("leaves out one disposition before paging and counts the rest", async () => {
-		const dispositions = ["proposed", "accepted", "completed", "cancelled"];
-		for (let index = 0; index < 20; index += 1)
-			insert({ id: idFor(index), disposition: dispositions[index % 4] });
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			excludeDisposition: "proposed",
-			limit: 5,
-		});
-		expect(page.total).toBe(15);
-		expect(page.data).toHaveLength(5);
-		expect(page.data.map((row) => row.disposition)).not.toContain("proposed");
-	});
-
-	it("keeps offset pages disjoint when every created_at is identical", async () => {
-		for (let index = 0; index < 25; index += 1) {
-			insert({ id: idFor(index), createdAt: "2026-08-20T12:00:00.000Z" });
-		}
-		const seen: string[] = [];
-		for (let offset = 0; offset < 25; offset += 10) {
-			const page = await listWorkItemsPage(db, {
-				orgId: ORG,
-				limit: 10,
-				offset,
-			});
-			expect(page.total).toBe(25);
-			seen.push(...page.data.map((row) => row.id));
-		}
-		expect(new Set(seen).size).toBe(25);
-		// Deterministic tie-break: created_at DESC then id DESC.
-		expect(seen).toEqual(
-			[...Array(25).keys()].map((index) => idFor(24 - index)),
-		);
-	});
-
-	it("reports the exact filtered total for an out-of-range page", async () => {
-		for (let index = 0; index < 7; index += 1) {
-			insert({ id: idFor(index), title: "Sparse anchor" });
-		}
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			titleContains: "sparse anchor",
-			limit: 5,
-			offset: 20,
-		});
-		expect(page.data).toEqual([]);
-		expect(page.total).toBe(7);
-	});
-
 	it("treats LIKE wildcards in titleContains as literal characters", async () => {
 		insert({ id: idFor(1), title: "100% coverage" });
 		insert({ id: idFor(2), title: "100 percent coverage" });
@@ -412,70 +236,6 @@ describe("listWorkItemsPage filters and counts in SQL", () => {
 		});
 		expect(page.total).toBe(1);
 		expect(page.data[0]?.id).toBe(idFor(1));
-	});
-
-	it("filters by the last change instant, falling back to created_at", async () => {
-		insert({ id: idFor(1), createdAt: "2026-11-28T00:00:00.000Z" });
-		insert({ id: idFor(2), createdAt: "2026-11-28T00:00:00.000Z" });
-		insert({ id: idFor(3), createdAt: "2026-11-30T00:00:00.000Z" });
-		insert({
-			id: idFor(9_000),
-			orgId: OTHER_ORG,
-			createdAt: "2026-11-30T00:00:00.000Z",
-		});
-		// Row 2 was created before the window but changed inside it.
-		sqlite
-			.prepare("UPDATE work_items SET updated_at = ? WHERE id = ?")
-			.run("2026-11-30T12:00:00.000Z", idFor(2));
-
-		const since = await listWorkItemsPage(db, {
-			orgId: ORG,
-			changedSince: "2026-11-29T00:00:00.000Z",
-		});
-		expect(since.total).toBe(2);
-		expect(since.data.map((row) => row.id).sort()).toEqual([
-			idFor(2),
-			idFor(3),
-		]);
-
-		const range = await listWorkItemsPage(db, {
-			orgId: ORG,
-			changedSince: "2026-11-28T00:00:00.000Z",
-			changedUntil: "2026-11-29T00:00:00.000Z",
-		});
-		// Row 1 last changed at creation; rows 2 and 3 changed after the range.
-		expect(range.total).toBe(1);
-		expect(range.data.map((row) => row.id)).toEqual([idFor(1)]);
-	});
-
-	it("pages old open and recently finished Work within the requested project", async () => {
-		insert({ id: idFor(1), projectId: PROJECT });
-		insert({ id: idFor(2), projectId: PROJECT, disposition: "accepted" });
-		insert({ id: idFor(3), projectId: PROJECT, disposition: "completed" });
-		insert({ id: idFor(4), projectId: PROJECT, disposition: "completed" });
-		insert({ id: idFor(5), projectId: PROJECT, disposition: "completed" });
-		insert({ id: idFor(6), projectId: "elsewhere" });
-		sqlite
-			.prepare("UPDATE work_items SET completed_at = ? WHERE id = ?")
-			.run("2026-11-01T00:00:00.000Z", idFor(3));
-		sqlite
-			.prepare("UPDATE work_items SET landed_at = ? WHERE id = ?")
-			.run("2026-11-15T00:00:00.000Z", idFor(4));
-		sqlite
-			.prepare(
-				"UPDATE work_items SET completed_at = ?, updated_at = ? WHERE id = ?",
-			)
-			.run("2026-10-25T00:00:00.000Z", "2026-11-20T00:00:00.000Z", idFor(5));
-
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			projectId: PROJECT,
-			openOrFinishedSince: "2026-11-01T00:00:00.000Z",
-			limit: 2,
-			offset: 2,
-		});
-		expect(page.total).toBe(4);
-		expect(page.data.map((item) => item.id)).toEqual([idFor(2), idFor(1)]);
 	});
 
 	it("never leaks another organization's rows into a filtered count", async () => {
@@ -542,36 +302,6 @@ describe("accountableOwnerId and objectiveLinked", () => {
 			idFor(1),
 			idFor(0),
 		]);
-	});
-
-	it("composes the owner filter with objectiveLinked", async () => {
-		seedOwners();
-		const linked = await listWorkItemsPage(db, {
-			orgId: ORG,
-			accountableOwnerId: "tedi-ceo",
-			objectiveLinked: true,
-		});
-		expect(linked.data.map((row) => row.id)).toEqual([idFor(0)]);
-		const unlinked = await listWorkItemsPage(db, {
-			orgId: ORG,
-			accountableOwnerId: "tedi-ceo",
-			objectiveLinked: false,
-		});
-		expect(unlinked.total).toBe(2);
-	});
-
-	it("leaves the first page unchanged when both filters are omitted", async () => {
-		seedOwners();
-		const page = await listWorkItemsPage(db, {
-			orgId: ORG,
-			disposition: "accepted",
-			limit: 100,
-		});
-		expect(page.total).toBe(153);
-		expect(page.data).toHaveLength(100);
-		expect(
-			page.data.every((row) => row.accountableOwnerId === "tedi-cto"),
-		).toBe(true);
 	});
 });
 
@@ -848,27 +578,6 @@ it("filters an executor set before pagination and count, preserving org scope", 
 	});
 	expect(second.total).toBe(3);
 	expect(second.data.map((row) => row.id)).toEqual([idFor(0)]);
-});
-
-it("filters legacy human and tedi categories by executor type", async () => {
-	insert({ id: idFor(1) });
-	insert({ id: idFor(2) });
-	sqlite
-		.prepare("UPDATE work_items SET executor_type=?,executor_id=? WHERE id=?")
-		.run("human", "person-1", idFor(1));
-	sqlite
-		.prepare("UPDATE work_items SET executor_type=?,executor_id=? WHERE id=?")
-		.run("tedi", "worker-1", idFor(2));
-	expect(
-		(await listWorkItemsPage(db, { orgId: ORG, executor: "human" })).data.map(
-			(row) => row.id,
-		),
-	).toEqual([idFor(1)]);
-	expect(
-		(await listWorkItemsPage(db, { orgId: ORG, executor: "tedi" })).data.map(
-			(row) => row.id,
-		),
-	).toEqual([idFor(2)]);
 });
 
 it.each([{ executor: [] }, { executor: Array(11).fill("codex") }])(

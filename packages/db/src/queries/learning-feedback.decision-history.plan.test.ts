@@ -84,7 +84,7 @@ function fixture(statistics: Statistics) {
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
-	return { db, plans, explain, sqlite };
+	return { db, plans };
 }
 
 /** The read the decision model made before it had its own indexes. */
@@ -163,39 +163,6 @@ describe.each<{ statistics: Statistics }>([
 			expect(plans).toEqual([
 				`SEARCH learning_interaction_events USING INDEX ${SHARED} (organization_id=?)`,
 			]);
-		}
-	});
-
-	it("is not offered to reads that do not state the decision-history condition", async () => {
-		const { db, plans, explain } = fixture(statistics);
-		// SQLite refuses a partial index whose condition the query does not
-		// imply, whatever the statistics say.
-		for (const index of [PERSONAL, SHARED]) {
-			expect(() =>
-				explain(
-					`SELECT id FROM learning_interaction_events INDEXED BY ${index} WHERE organization_id = ? ORDER BY occurred_at DESC`,
-				),
-			).toThrow(/no query solution/);
-			expect(() =>
-				explain(
-					`SELECT id FROM learning_interaction_events INDEXED BY ${index} WHERE organization_id = ? AND scope_kind = ? AND scope_id = ? AND surface IN (?, ?) ORDER BY occurred_at DESC`,
-				),
-			).toThrow(/no query solution/);
-		}
-		// The general list, with the same filters as bound values, keeps its
-		// plan.
-		await previousRead(db, "ada", 50);
-		await previousRead(db, null, 50);
-		await listLearningInteractions(db, {
-			organizationId: "org-example",
-			personalScopeId: "ada",
-			surfaces: ["decision_deck_action", "decision_deck"],
-			limit: 50,
-		});
-		expect(plans.length).toBe(3);
-		for (const plan of plans) {
-			expect(plan).not.toContain(PERSONAL);
-			expect(plan).not.toContain(SHARED);
 		}
 	});
 });

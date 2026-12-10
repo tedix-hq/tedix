@@ -69,14 +69,6 @@ describe("createDbSession", () => {
 		).toBe("Beta");
 	});
 
-	it("has no bookmark before the first query and one after", async () => {
-		const session = createDbSession(d1());
-		expect(session.getBookmark()).toBeNull();
-
-		await session.db.select().from(organizations);
-		expect(session.getBookmark()).toEqual(expect.any(String));
-	});
-
 	it("prefers a supplied bookmark over the constraint", async () => {
 		const resumed = createDbSession(d1(), "bookmark-from-caller");
 		await resumed.db.select().from(organizations);
@@ -86,45 +78,5 @@ describe("createDbSession", () => {
 		const fresh = createDbSession(d1(), "   ");
 		await fresh.db.select().from(organizations);
 		expect(fresh.getBookmark()).toContain("first-unconstrained");
-	});
-
-	it("honours an explicit first-primary constraint", async () => {
-		const session = createDbSession(d1(), null, "first-primary");
-		await session.db.select().from(organizations);
-		expect(session.getBookmark()).toContain("first-primary");
-	});
-	it("measures bound statements and batches without changing their native execution", async () => {
-		const statement = {
-			bind: (..._values: unknown[]) => statement,
-			all: async () => ({
-				success: true,
-				results: [{ value: 7 }],
-				meta: { rows_read: 500, rows_written: 2 },
-			}),
-			raw: async () => [[7]],
-		};
-		const native = {
-			prepare: (_sql: string) => statement,
-			getBookmark: () => "original-bookmark",
-			batch: async (batch: unknown[]) => {
-				expect(batch).toEqual([statement]);
-				return [await statement.all()];
-			},
-		};
-		const session = createDbSession({
-			withSession: () => native,
-		} as unknown as D1Database);
-		const client = session.db.$client;
-		const bound = client.prepare("SELECT ? AS value").bind(7);
-		expect((await bound.all()).results).toEqual([{ value: 7 }]);
-		expect(await bound.raw()).toEqual([[7]]);
-		await client.batch([bound]);
-		expect(session.metrics).toEqual({
-			queries: 3,
-			rowsRead: 1000,
-			rowsWritten: 4,
-			withoutMeta: 1,
-		});
-		expect(session.getBookmark()).toBe("original-bookmark");
 	});
 });

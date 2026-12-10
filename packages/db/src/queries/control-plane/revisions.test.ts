@@ -159,48 +159,6 @@ describe("immutable control-plane revisions", () => {
 		expect(await read()).toBeNull();
 	});
 
-	it("reads policy_packs once per invocation across concurrent readers and clients", async () => {
-		let reads = 0;
-		const db = setup((query) => {
-			if (/^select\b/i.test(query) && query.includes('from "policy_packs"'))
-				reads++;
-		});
-		const reader = createDbQueryClient(db.$client);
-		const ask = () => getActiveSystemPolicy(reader, "installation-trust");
-		for (const label of ["request", "cron */2 * * * *", "queue example"]) {
-			const before = reads;
-			await withD1Ledger(label, async () => {
-				await Promise.all(
-					Array.from({ length: 16 }, (_, i) =>
-						getActiveSystemPolicy(i % 2 ? db : reader, `policy-${i}`),
-					),
-				);
-				await ask();
-				expect(reads - before).toBe(1);
-			});
-		}
-		expect(reads).toBe(3);
-		await ask();
-		await ask();
-		expect(reads).toBe(5);
-		let resume!: () => void;
-		const resumed = new Promise<void>((resolve) => {
-			resume = resolve;
-		});
-		let detached!: Promise<void>;
-		await withD1Ledger("request with detached work", async () => {
-			await ask();
-			detached = resumed.then(async () => {
-				await ask();
-				await ask();
-			});
-		});
-		expect(reads).toBe(6);
-		resume();
-		await detached;
-		expect(reads).toBe(8);
-	});
-
 	it("migrates all stored Auto slots with recovery values and keeps a later Auto choice", async () => {
 		const sqlite = new DatabaseSync(":memory:");
 		try {

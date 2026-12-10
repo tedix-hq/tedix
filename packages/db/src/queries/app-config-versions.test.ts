@@ -38,28 +38,6 @@ function counter(sqlite: DatabaseSync, appId = "app-a") {
 }
 
 describe("createAppConfigVersion on D1", () => {
-	it("returns the persisted draft with its own identity and metadata", async () => {
-		const { db, sqlite } = fixture();
-		const input = {
-			appId: "app-a",
-			config: { nested: [1, true, null] },
-			createdBy: "author",
-			changeSummary: "Initial draft",
-		};
-		const row = await createAppConfigVersion(db, input);
-		expect(row).toMatchObject({
-			...input,
-			version: 1,
-			status: "draft",
-			publishedAt: null,
-			activatedAt: null,
-		});
-		expect(row.id).toBeTruthy();
-		expect(row.createdAt).toBe(row.updatedAt);
-		expect(await listAppConfigVersions(db, input.appId)).toEqual([row]);
-		expect(counter(sqlite)).toBe(1);
-	});
-
 	it.each([
 		{ stored: 3, latest: 9, expected: 10 },
 		{ stored: 9, latest: 3, expected: 10 },

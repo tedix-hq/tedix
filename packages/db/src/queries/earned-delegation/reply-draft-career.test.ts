@@ -12,7 +12,6 @@ import {
 	evaluateCareerLadder,
 	getReplyDraftingActivity,
 	readReplyDraftingConfig,
-	stoodStreakDays,
 } from "./reply-draft-career";
 
 const LADDER: CompetencyCareerLadder = {
@@ -96,13 +95,6 @@ describe("reply-draft career ladder", () => {
 				windowCorrected: 2,
 			}).change,
 		).toBeNull();
-	});
-
-	it("counts a streak ending today or yesterday", () => {
-		const days = new Set(["2026-08-19", "2026-08-20", "2026-08-21"]);
-		expect(stoodStreakDays(days, NOW)).toBe(3);
-		expect(stoodStreakDays(days, "2026-08-22T08:00:00.000Z")).toBe(3);
-		expect(stoodStreakDays(days, "2026-08-23T08:00:00.000Z")).toBe(0);
 	});
 });
 

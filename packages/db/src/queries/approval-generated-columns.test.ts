@@ -147,7 +147,6 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			for (const ddl of migration.sql) await fixture.engine.exec(ddl);
 		}
 
-		// Verify backfill populated all 5 fields and cleared non-string workItemId.
 		const afterBackfill = (
 			await fixture.engine.query(
 				"SELECT id, work_item_id, execution_status, execution_dismissed_at, consumed_at, delegated_owner_id FROM tedi_approval_requests ORDER BY id",
@@ -172,7 +171,6 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			},
 		]);
 
-		// Verify payload INSERT parity through Drizzle coreTable.
 		const table = coreTable(fixture.db, tediApprovalRequests);
 		await fixture.db.insert(table).values({
 			id: "inserted",
@@ -203,7 +201,6 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			delegated_owner_id: "owner-inserted",
 		});
 
-		// Verify payload UPDATE parity: update values, clear fields, and guard against direct derived-column drift.
 		await fixture.db
 			.update(table)
 			.set({
@@ -264,7 +261,6 @@ it("backfills and synchronizes all five approval derived fields and three partia
 			delegated_owner_id: null,
 		});
 
-		// Verify all three partial indexes exist with matching definitions and can serve their predicates.
 		const indexes = (
 			await fixture.engine.query<{ indexname: string; indexdef: string }>(
 				`SELECT indexname, indexdef FROM pg_indexes

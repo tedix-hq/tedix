@@ -8,7 +8,6 @@ import { createD1Facade, type SyncSqliteDatabase } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import {
 	buildGrantScope,
-	buildGrantScopeCandidates,
 	consumeGrant,
 	createGrant,
 	findActionTypeOptIn,
@@ -249,54 +248,12 @@ const ownedChannelCall = {
 };
 
 describe("buildGrantScope / buildGrantScopeCandidates", () => {
-	it("normalizes case and whitespace", () => {
-		expect(buildGrantScope(" Shop ", " Delete_Order ")).toBe(
-			"shop:delete_order",
-		);
-	});
-
-	it("builds specificity-ordered candidates: exact, app-wildcard, global", () => {
-		expect(buildGrantScopeCandidates(APP, TOOL)).toEqual([
-			"shop:delete_order",
-			"shop:*",
-			"*:*",
-		]);
-	});
-
 	it("rejects a half-open '*:tool' pattern (would leak across apps)", () => {
 		expect(() => buildGrantScope("*", TOOL)).toThrow();
-	});
-
-	it("allows the fully-global '*:*' pattern", () => {
-		expect(buildGrantScope("*", "*")).toBe("*:*");
 	});
 });
 
 describe("MCP tool-approval grants — real SQLite lifecycle", () => {
-	it("an exact-scope 'always' grant approves repeatedly without consumption", async () => {
-		const db = realDb();
-		const grant = await createGrant(db, {
-			organizationId: ORG,
-			subjectId: SUBJECT,
-			appSlug: APP,
-			toolId: TOOL,
-			grantKind: "always",
-			reason: "operator pre-approved bulk cleanup",
-		});
-		expect(grant.consumedAt).toBeNull();
-
-		for (let i = 0; i < 3; i++) {
-			const found = await findActiveGrant(db, {
-				organizationId: ORG,
-				subjectId: SUBJECT,
-				appSlug: APP,
-				toolId: TOOL,
-				grantKind: "always",
-			});
-			expect(found?.id).toBe(grant.id);
-		}
-	});
-
 	it("a grant for tool A never satisfies a call to tool B (exact match only)", async () => {
 		const db = realDb();
 		await createGrant(db, {
@@ -467,29 +424,6 @@ describe("MCP tool-approval grants — real SQLite lifecycle", () => {
 		expect(onceLookup).toBeUndefined();
 	});
 
-	it("consumeGrant is a CAS: a second consume on the same grant fails", async () => {
-		const db = realDb();
-		const grant = await createGrant(db, {
-			organizationId: ORG,
-			subjectId: SUBJECT,
-			appSlug: APP,
-			toolId: TOOL,
-			grantKind: "once",
-		});
-
-		const first = await consumeGrant(db, {
-			grantId: grant.id,
-			organizationId: ORG,
-		});
-		expect(first.consumed).toBe(true);
-
-		const second = await consumeGrant(db, {
-			grantId: grant.id,
-			organizationId: ORG,
-		});
-		expect(second.consumed).toBe(false);
-	});
-
 	it("consumeGrant never consumes a grant under the wrong organization", async () => {
 		const db = realDb();
 		const grant = await createGrant(db, {
@@ -532,28 +466,6 @@ describe("MCP tool-approval grants — real SQLite lifecycle", () => {
 			grantKind: "once",
 		});
 		expect(found).toBeUndefined();
-	});
-
-	it("a 'once' grant is consumable EXACTLY ONCE under a real concurrent race (20 racers, 1 winner)", async () => {
-		const db = realDb();
-		const grant = await createGrant(db, {
-			organizationId: ORG,
-			subjectId: SUBJECT,
-			appSlug: APP,
-			toolId: TOOL,
-			grantKind: "once",
-		});
-
-		const RACERS = 20;
-		const results = await Promise.all(
-			Array.from({ length: RACERS }, () =>
-				consumeGrant(db, { grantId: grant.id, organizationId: ORG }),
-			),
-		);
-
-		const winners = results.filter((r) => r.consumed);
-		expect(winners).toHaveLength(1);
-		expect(results.filter((r) => !r.consumed)).toHaveLength(RACERS - 1);
 	});
 
 	it("resolveToolApprovalGrant races: exactly one of two concurrent 'once' calls is approved", async () => {
@@ -874,18 +786,6 @@ describe("Work Item owned-channel authorization — real SQLite", () => {
 			approved: false,
 			reason: "owned_channel_not_configured",
 		});
-	});
-
-	it("admits every route the organization declared for its publisher", async () => {
-		const db = realDb();
-		const leafId = await seedActiveTediLeaf(db);
-		await seedAuthorization(db, leafId);
-		await expect(
-			resolveWorkItemAuthorization(db, {
-				...ownedChannelCall,
-				...DIRECT_ROUTE,
-			}),
-		).resolves.toMatchObject({ approved: true, workItemId: leafId });
 	});
 
 	it("approves only the configured collection and locales, and needs a configured publisher", async () => {

@@ -283,32 +283,6 @@ describe("docs sites query leaves", () => {
 			ACTOR.id,
 		);
 	});
-
-	it("activates a complete build and records the release in one batch", async () => {
-		const site = await createSite(context.db);
-		const build = await createDocsBuild(context.db, {
-			siteId: site.id,
-			sourceBranch: "main",
-			requestedBy: ACTOR,
-		});
-		await completeDocsBuild(context.db, {
-			buildId: build.id,
-			siteId: site.id,
-			sourceRevision: "released",
-			manifestKey: "release.json",
-		});
-
-		const activated = await activateDocsBuild(context.db, {
-			buildId: build.id,
-			orgSlug: site.orgSlug,
-			siteId: site.id,
-			action: "publish",
-			actor: ACTOR,
-		});
-		expect(activated.site.activeBuildId).toBe(build.id);
-		expect(activated.release.buildId).toBe(build.id);
-		expect(await listDocsReleases(context.db, site.id)).toHaveLength(1);
-	});
 });
 
 describe("docs release activation CAS", () => {

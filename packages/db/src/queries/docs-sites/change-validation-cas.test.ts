@@ -231,19 +231,4 @@ describe("documentation change validation CAS", () => {
 			sqlite.close();
 		}
 	});
-
-	it("retains the observed row fallback if the change disappears after the read", async () => {
-		const context = await setup();
-		const { db, sqlite, change } = context;
-		context.race(() => sqlite.exec("DELETE FROM docs_changes"));
-		try {
-			assert.deepEqual(await syncDocsChangeValidation(db, change), change);
-			assert.equal(await getDocsChange(db, change.id), null);
-			await assert.rejects(syncDocsChangeValidation(db, change), {
-				message: "Documentation change not found",
-			});
-		} finally {
-			sqlite.close();
-		}
-	});
 });

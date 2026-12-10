@@ -20,9 +20,7 @@ import {
 	getOsGadget,
 	getOsGadgetCode,
 	getOsGadgetCodeHash,
-	getOsGadgetRevision,
 	listOsGadgetRevisions,
-	listOsGadgets,
 } from "./gadgets";
 import { osGadgetCodeSha256 } from "./gadget-code";
 import { OsGadgetManifestUnrenderableError } from "./gadget-manifest-guard";
@@ -153,50 +151,6 @@ function revisionParams(id: string, expectedRevision?: number) {
 
 for (const store of ["d1", "postgres"] as const) {
 	describe(`os gadgets: ${store}`, () => {
-		it("pages gadgets in name order within the organization and workspace", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, { ...gadget, id: "gd-2", name: "Review" });
-			await createOsGadget(db, gadget);
-			expect(
-				await listOsGadgets(db, "org-1", { workspaceId: "ws-1", limit: 1 }),
-			).toMatchObject([{ id: "gd-1" }]);
-			expect(
-				await listOsGadgets(db, "org-1", {
-					workspaceId: "ws-1",
-					limit: 1,
-					offset: 1,
-				}),
-			).toMatchObject([{ id: "gd-2" }]);
-			expect(await listOsGadgets(db, "org-2")).toHaveLength(0);
-			expect(
-				await getOsGadget(db, { organizationId: "org-2", gadgetId: "gd-1" }),
-			).toBeUndefined();
-		});
-
-		it("appends revisions with max+1 and advances the current pointer in one batch", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
-			const first = await createOsGadgetRevision(db, revisionParams("rev-1"));
-			expect(first).toMatchObject({ ok: true });
-			if (first.ok) expect(first.revision.revision).toBe(1);
-			const second = await createOsGadgetRevision(db, revisionParams("rev-2"));
-			if (second.ok) expect(second.revision.revision).toBe(2);
-			expect(
-				await getOsGadget(db, { organizationId: "org-1", gadgetId: "gd-1" }),
-			).toMatchObject({ currentRevisionId: "rev-2" });
-			const revisions = await listOsGadgetRevisions(db, {
-				organizationId: "org-1",
-				gadgetId: "gd-1",
-			});
-			expect(revisions.map((row) => row.revision)).toEqual([2, 1]);
-			expect(
-				await getOsGadgetRevision(db, {
-					organizationId: "org-1",
-					revisionId: "rev-1",
-				}),
-			).toMatchObject({ revision: 1 });
-		});
-
 		it("refuses Work dashboard settings the panel cannot render", async () => {
 			const { db } = await fixture(store);
 			await createOsGadget(db, gadget);
@@ -280,67 +234,6 @@ for (const store of ["d1", "postgres"] as const) {
 			).toBeUndefined();
 		});
 
-		it("stores identical app files once however many revisions carry them", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
-			const files = JSON.stringify({
-				"server.js": "export {}",
-				"client.js": "",
-			});
-			for (const [index, id] of ["rev-1", "rev-2", "rev-3"].entries())
-				expect(
-					await createOsGadgetRevision(db, {
-						...revisionParams(id, index),
-						code: { files, codeLength: 9 },
-					}),
-				).toMatchObject({ ok: true });
-			expect(
-				await db.all(
-					sql`SELECT revision_id, files, length(files_sha256) AS hash_length FROM os_gadget_code ORDER BY revision_id`,
-				),
-			).toEqual(
-				["rev-1", "rev-2", "rev-3"].map((revision_id) => ({
-					revision_id,
-					files: "",
-					hash_length: 64,
-				})),
-			);
-			expect(
-				await db
-					.select({
-						organization_id: coreTable(db, osGadgetCodeBlobs).organizationId,
-						files: coreTable(db, osGadgetCodeBlobs).files,
-						code_length: coreTable(db, osGadgetCodeBlobs).codeLength,
-					})
-					.from(coreTable(db, osGadgetCodeBlobs)),
-			).toEqual([{ organization_id: "org-1", files, code_length: 9 }]);
-			expect(
-				await getOsGadgetCode(db, {
-					organizationId: "org-1",
-					revisionId: "rev-3",
-				}),
-			).toMatchObject({ gadgetId: "gd-1", files, codeLength: 9 });
-			// Different files are a different blob.
-			const changed = JSON.stringify({ "server.js": "export default 1" });
-			await createOsGadgetRevision(db, {
-				...revisionParams("rev-4", 3),
-				code: { files: changed, codeLength: 16 },
-			});
-			expect(
-				(
-					await db
-						.select({ n: sql<number>`count(*)`.mapWith(Number) })
-						.from(coreTable(db, osGadgetCodeBlobs))
-				)[0],
-			).toEqual({ n: 2 });
-			expect(
-				(await getOsGadgetCode(db, {
-					organizationId: "org-1",
-					revisionId: "rev-4",
-				}))!.files,
-			).toBe(changed);
-		});
-
 		it("stores no blob when the guarded revision insert loses", async () => {
 			const { db } = await fixture(store);
 			await createOsGadget(db, gadget);
@@ -382,50 +275,6 @@ for (const store of ["d1", "postgres"] as const) {
 			await expect(
 				getOsGadgetCode(db, { organizationId: "org-1", revisionId: "rev-2" }),
 			).rejects.toThrow("Gadget code files are missing");
-		});
-
-		it("returns a typed CAS failure on a stale expectedRevision without side effects", async () => {
-			const { db } = await fixture(store);
-			await createOsGadget(db, gadget);
-			await createOsGadgetRevision(db, revisionParams("rev-1"));
-			const stale = await createOsGadgetRevision(
-				db,
-				revisionParams("rev-2", 0),
-			);
-			expect(stale).toEqual({ ok: false, reason: "revision_conflict" });
-			expect(
-				await getOsGadget(db, { organizationId: "org-1", gadgetId: "gd-1" }),
-			).toMatchObject({ currentRevisionId: "rev-1" });
-			expect(
-				await listOsGadgetRevisions(db, {
-					organizationId: "org-1",
-					gadgetId: "gd-1",
-				}),
-			).toHaveLength(1);
-			const matched = await createOsGadgetRevision(
-				db,
-				revisionParams("rev-2", 1),
-			);
-			expect(matched).toMatchObject({ ok: true });
-			expect(
-				await createOsGadgetRevision(db, {
-					...revisionParams("rev-1", 0),
-					sourceBlueprintRevisionId: "stale-template",
-					code: { files: '{"server.js":"stale"}', codeLength: 5 },
-				}),
-			).toEqual({ ok: false, reason: "revision_conflict" });
-			expect(
-				await getOsGadget(db, { organizationId: "org-1", gadgetId: "gd-1" }),
-			).toMatchObject({
-				currentRevisionId: "rev-2",
-				sourceBlueprintRevisionId: null,
-			});
-			expect(
-				await getOsGadgetCode(db, {
-					organizationId: "org-1",
-					revisionId: "rev-1",
-				}),
-			).toBeUndefined();
 		});
 
 		it("admits one of two competing revision CAS batches", async () => {

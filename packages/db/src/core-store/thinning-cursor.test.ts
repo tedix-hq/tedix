@@ -125,7 +125,6 @@ describe("workspace_output_index thinning cursor contract", () => {
 			await fixture.engine.exec(
 				`INSERT INTO organizations(id,name,slug) VALUES ('org','Org','org')`,
 			);
-			// Seed two rows before the sequence migration runs.
 			for (const [id, rev] of [
 				["out-pre:1", 1],
 				["out-pre:2", 2],
@@ -243,7 +242,6 @@ describe("workspace_output_index thinning cursor contract", () => {
 			it("preserves bounded (after, through] scan progress across deletions and concurrent inserts", async () => {
 				expect(await getMaxCursor(db)).toBe(0);
 
-				// Seed 6 revisions: rev 1 (first, manual), rev 2..5 (autosaves), rev 6 (current).
 				await insertOutputRevision(db, {
 					outputId: "doc-a",
 					revision: 1,
@@ -331,7 +329,6 @@ describe("workspace_output_index thinning cursor contract", () => {
 				expect(nextPass.map((row) => row.revisionId)).toEqual(["rev-7"]);
 				expect(nextPass[0]!.cursor).toBeGreaterThan(passHighWatermark);
 
-				// Verify tight sub-window bounds (after, after + 1] respect both endpoints.
 				const rev7Cursor = nextPass[0]!.cursor;
 				expect(
 					await scanBoundedAutosaveCandidates(db, {
