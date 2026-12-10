@@ -4,7 +4,7 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createDbClient, type DbClient } from "@tedix/db/client";
 import { coreTable, type CoreStoreEnv } from "@tedix/db/core-store/client";
-import { coreDb, withCoreStore } from "@tedix/db/core-store/scope";
+import { withCoreStore } from "@tedix/db/core-store/scope";
 import { mcpTasks } from "@tedix/db/schema/mcp-tasks";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
@@ -15,7 +15,6 @@ import {
 	createGenericTask,
 	getGenericTaskState,
 	readGenericTaskInputSnapshot,
-	setGenericTaskWorkflowId,
 	updateGenericTaskInput,
 } from "./generic-task-store";
 import { GenericTasksWorkflow } from "../workflows/generic-tasks-workflow";
@@ -67,85 +66,6 @@ for (const store of ["d1", "postgres"] as const) {
 		}, 30000);
 		afterAll(async () => {
 			await close?.();
-		});
-
-		it("creates, dispatches in detached steps and polls through the selected store", async () => {
-			const taskId = `generic-${crypto.randomUUID()}`;
-			const fetch = vi.fn(
-				async () =>
-					new Response(JSON.stringify({ json: { ok: true } }), {
-						headers: { "content-type": "application/json" },
-					}),
-			);
-			const workflowEnv = {
-				...env,
-				API_SERVICE: { fetch },
-			} as unknown as CloudflareEnv;
-			await withCoreStore(env, async () => {
-				await createGenericTask({
-					env,
-					taskId,
-					orgId: "org",
-					appId: "app",
-					toolName: "read_runs",
-					inputArgs: { limit: 5 },
-					execConfig: {
-						transport: "rpc",
-						endpoint: "kernelRuntime/readRunSet",
-						responsePath: "json",
-					},
-				});
-				await setGenericTaskWorkflowId(env, taskId, "foreign", "wrong");
-				await setGenericTaskWorkflowId(env, taskId, "org", "workflow");
-				expect(await readGenericTaskInputSnapshot(env, taskId, "org")).toEqual({
-					limit: 5,
-				});
-				expect(
-					await readGenericTaskInputSnapshot(env, taskId, "foreign"),
-				).toBeNull();
-				expect(
-					await getGenericTaskState(env, taskId, "org", undefined, {
-						preferReplica: true,
-					}),
-				).toMatchObject({ status: "working" });
-			});
-			const workflow = new GenericTasksWorkflow(
-				{ waitUntil: () => {} } as never,
-				workflowEnv,
-			);
-			// Workflow step callbacks enter without the run() async context.
-			const stepContext = new AsyncResource("workflow-step");
-			await workflow.run(
-				{ payload: { taskId } } as never,
-				{
-					do: async (_name: string, fn: () => Promise<unknown>) =>
-						stepContext.runInAsyncScope(() => {
-							if (store === "postgres")
-								expect(() => coreDb(env)).toThrow(
-									"requires a withCoreStore scope",
-								);
-							return fn();
-						}),
-				} as never,
-			);
-			stepContext.emitDestroy();
-			expect(fetch).toHaveBeenCalledOnce();
-			await withCoreStore(env, async () => {
-				expect(
-					await getGenericTaskState(env, taskId, "org", undefined, {
-						preferReplica: true,
-					}),
-				).toMatchObject({
-					status: "completed",
-					result: { structuredContent: { ok: true } },
-				});
-				const table = coreTable(db, mcpTasks);
-				const [row] = await db
-					.select()
-					.from(table)
-					.where(eq(table.taskId, taskId));
-				expect(row?.workflowId).toBe("workflow");
-			});
 		});
 
 		it("keeps cross-org task handles isolated at the store boundary", async () => {

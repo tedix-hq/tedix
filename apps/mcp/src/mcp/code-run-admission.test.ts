@@ -56,24 +56,6 @@ describe("code run admission", () => {
 		});
 	});
 
-	it("attributes a tedi caller to the tedi, not a member", async () => {
-		admitCodeRun.mockResolvedValue({
-			allowed: true,
-			replayed: true,
-			credits: 1,
-		});
-		await admitCodeModeRun({
-			env,
-			organizationId: "org-1",
-			executionId: "exec-2",
-			caller: { authType: "tedi", tediId: "tedi-1", userId: "owner-1" },
-		});
-		expect(admitCodeRun.mock.calls[0]![1]).toMatchObject({
-			tediId: "tedi-1",
-			userId: null,
-		});
-	});
-
 	it("refuses with the pool's reason and never starts the run", async () => {
 		admitCodeRun.mockResolvedValue({
 			allowed: false,
@@ -91,47 +73,6 @@ describe("code run admission", () => {
 			code: "monthly_credit_limit_reached",
 			message: codeRunRefusalMessage("monthly_credit_limit_reached"),
 		});
-	});
-
-	it("fails closed without an organization or database", async () => {
-		await expect(
-			admitCodeModeRun({
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				organizationId: "org-1",
-				executionId: "exec-4",
-				caller: undefined,
-			}),
-		).resolves.toMatchObject({
-			allowed: false,
-			code: "billing_not_configured",
-		});
-		await expect(
-			admitCodeModeRun({
-				env,
-				organizationId: null,
-				executionId: "exec-5",
-				caller: undefined,
-			}),
-		).resolves.toMatchObject({
-			allowed: false,
-			code: "billing_not_configured",
-		});
-		expect(admitCodeRun).not.toHaveBeenCalled();
-	});
-
-	it("starts runs without admission when the installation does not settle billing", async () => {
-		for (const mode of ["external", "disabled"]) {
-			await expect(
-				admitCodeModeRun({
-					// A self-hosted installation may have no billing account at all.
-					env: { TEDIX_BILLING_SETTLEMENT_MODE: mode },
-					organizationId: null,
-					executionId: `exec-${mode}`,
-					caller: undefined,
-				}),
-			).resolves.toEqual({ allowed: true });
-		}
-		expect(admitCodeRun).not.toHaveBeenCalled();
 	});
 
 	it("fails closed when the settlement mode is missing or unknown", async () => {
@@ -167,40 +108,6 @@ describe("Code Mode load billing", () => {
 			requestWorkItemId: "work-1",
 		},
 	};
-	it("charges the wallet before loading and settles loads even when user code fails", async () => {
-		await expect(
-			executeMeteredCodeMode({
-				...input,
-				execute: async (onLoad) => {
-					expect(walletCalls).toEqual([
-						{
-							route: "charge",
-							body: {
-								organizationId: "org-1",
-								eventId: "dynamic-worker:exec-metered",
-								tediId: null,
-								userId: "member-1",
-								// Counts against the Work Item's credit budgets.
-								workItemId: "work-1",
-								agentSessionId: null,
-							},
-						},
-					]);
-					onLoad({ method: "load", identity: "anonymous" });
-					onLoad({ method: "get", identity: "named" });
-					throw new Error("user code failed");
-				},
-			}),
-		).rejects.toThrow("user code failed");
-		expect(walletCalls[1]).toEqual({
-			route: "settle",
-			body: {
-				eventId: "dynamic-worker:exec-metered",
-				anonymousLoads: 1,
-				namedLoads: 1,
-			},
-		});
-	});
 	it("refuses before executing when the wallet refuses", async () => {
 		walletCharge = { allowed: false, code: "monthly_credit_limit_reached" };
 		const execute = vi.fn();

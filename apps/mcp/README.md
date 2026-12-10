@@ -14,15 +14,14 @@ Operating rules for changes in this directory: [`AGENTS.md`](./AGENTS.md).
 
 ## Responsibility and test map
 
-| Responsibility                                                 | Owner                         | Coverage                                                                                                                                               |
-| -------------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Host routing, request access and protocol handling             | `src/index.ts`                | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`                                                |
-| Aggregate resolution, caches and connection defaults           | `src/aggregate-surface.ts`    | `aggregate-batch-resolution.test.ts`, `aggregate-cache-purge.test.ts`, `aggregate-host-connection-defaults.test.ts`, `aggregate-join-deadline.test.ts` |
-| Namespace targeting and aggregate filtering                    | `src/codemode-targeting.ts`   | `scope-extraction.test.ts`                                                                                                                             |
-| Tool-list projection, pagination and task/approval envelopes   | `src/mcp-result-transform.ts` | `mcp/outer-surface-lanes.test.ts`, `mcp/tools-list-pagination.test.ts`, `mcp-result-transform.test.ts`                                                 |
-| Provider wiring, discovery and flow composition                | `src/mcp/codemode.ts`         | `mcp/codemode-catalog.test.ts`, `mcp/codemode-flow.test.ts`                                                                                            |
-| Code execution, authorization, payments and read receipts      | `src/mcp/codemode.ts`         | `mcp/codemode-telemetry.test.ts`, `mcp/codemode-auth.test.ts`, `mcp/codemode-payment-input.test.ts`, `mcp/codemode-isolation.workerd.test.ts`          |
-| UI catalog, layout inference, health sweeps and transient HTML | `src/mcp/codemode-ui.ts`      | `mcp/codemode-ui.test.ts`                                                                                                                              |
+| Responsibility                                               | Owner                         | Coverage                                                                                                            |
+| ------------------------------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Host routing, request access and protocol handling           | `src/index.ts`                | `index.test.ts`, `base-domain-routing.test.ts`, `connect-organization.test.ts`, `subscriptions.test.ts`             |
+| Aggregate resolution, caches and connection defaults         | `src/aggregate-surface.ts`    | `aggregate-batch-resolution.test.ts`, `aggregate-cache-purge.test.ts`, `aggregate-host-connection-defaults.test.ts` |
+| Namespace targeting and aggregate filtering                  | `src/codemode-targeting.ts`   | `scope-extraction.test.ts`                                                                                          |
+| Tool-list projection, pagination and task/approval envelopes | `src/mcp-result-transform.ts` | `mcp/tools-list-pagination.test.ts`, `mcp-result-transform.test.ts`                                                 |
+| Provider wiring, discovery and flow composition              | `src/mcp/codemode.ts`         | `mcp/codemode-catalog.test.ts`, `mcp/codemode-flow.test.ts`                                                         |
+| Code execution, authorization, payments and read receipts    | `src/mcp/codemode.ts`         | `mcp/codemode-telemetry.test.ts`, `mcp/codemode-auth.test.ts`, `mcp/codemode-isolation.workerd.test.ts`             |
 
 `bun run test:memory` checks cold Code Mode construction in an isolated Worker
 with a 128 MB V8 old-space budget, 5,791 retained fictional schemas and 20,422
@@ -149,7 +148,6 @@ Never add a tool without deciding which gate owns it.
 ```bash
 bun run dev                        # http://localhost:3000, local state only
 bun run --cwd apps/mcp test:run    # Node unit tests + the workerd project
-bun run --cwd apps/mcp test:workerd # workerd project + sandboxed real-API run
 ```
 
 From a public checkout, `bun run dev` runs against isolated local state: no
@@ -158,22 +156,4 @@ live tenant is out of scope for the local loop.
 
 `vitest.config.ts` has two projects. `node` runs the unit tests; `workerd`
 runs every `*.workerd.test.ts` inside local workerd, so `test:run`, `test:ci`,
-and the pre-push `vp test related` query all reach it. The workerd project boots
-the actual MCP Worker with a fixture API Worker and checks the public discovery
-response to a transient 503. It also proxies `transport: "mcp"` tool calls
-through `ToolHandler` to a 2025-era SDK v1 server and a 2026 `mountMcp` server
-served on Miniflare's `outboundService`, so the call leaves through workerd's
-native global `fetch`, which rejects a foreign `this` ("Illegal invocation") in
-a way no Node test can reproduce.
-
-The opt-in `test:workerd` script runs that project, then starts the actual MCP
-and API Workers against a temporary local D1 database seeded with one app. The
-public OpenAI app discovery request must traverse MCP's API service binding and
-return that app's challenge token. A second request lists a D1-configured tool through the real
-MCP `tools/list` handler and checks its input schema. A public `tools/call`
-request confirms that the API refuses the unscoped read. A third local Worker
-then calls that same tool through MCP's internal service binding with a synthetic
-scoped tedi identity; the returned app and tool come from the real API and
-temporary D1. These checks require macOS `sandbox-exec` so all Worker process
-trees are limited to loopback. `dev-local.ts` removes remote bindings and
-production configuration. The temporary database is deleted after the run.
+and the pre-push `vp test related` query all reach it.

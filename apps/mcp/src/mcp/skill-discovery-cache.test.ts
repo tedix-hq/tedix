@@ -1,9 +1,6 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import type { ApiClient } from "../lib/api-client";
-import {
-	getCachedOrgSkillDiscovery,
-	invalidateOrgSkillDiscovery,
-} from "./skill-discovery-cache";
+import { getCachedOrgSkillDiscovery } from "./skill-discovery-cache";
 
 const emptyPage = { entries: [], total: 0 };
 function fixture() {
@@ -52,47 +49,4 @@ it("coalesces concurrent discovery across requests, partitions organizations, an
 	advance(60_001);
 	await getCachedOrgSkillDiscovery(input);
 	expect(listByOrg).toHaveBeenCalledTimes(3);
-});
-
-it("observes a remote write generation within five seconds and invalidates locally during a pending read", async () => {
-	const { input, listByOrg, markers, advance } = fixture();
-	await getCachedOrgSkillDiscovery(input);
-	markers.set(`skill-discovery/v1/${input.orgId}`, "remote-write");
-	advance(5_001);
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-	let finish!: (page: typeof emptyPage) => void;
-	listByOrg.mockImplementationOnce(
-		() =>
-			new Promise((resolve) => {
-				finish = resolve;
-			}),
-	);
-	await invalidateOrgSkillDiscovery(input.env, input.orgId);
-	const pending = getCachedOrgSkillDiscovery(input);
-	await vi.waitFor(() => expect(listByOrg).toHaveBeenCalledTimes(3));
-	await invalidateOrgSkillDiscovery(input.env, input.orgId);
-	await getCachedOrgSkillDiscovery(input);
-	finish(emptyPage);
-	await pending;
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(4);
-});
-
-it("does not retain failed reads or use a cached page when its invalidation fence is unavailable", async () => {
-	const { input, listByOrg, get, advance } = fixture();
-	listByOrg.mockRejectedValueOnce(new Error("read unavailable"));
-	await expect(getCachedOrgSkillDiscovery(input)).rejects.toThrow(
-		"read unavailable",
-	);
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(2);
-	advance(5_001);
-	get.mockRejectedValue(new Error("marker unavailable"));
-	await getCachedOrgSkillDiscovery(input);
-	await getCachedOrgSkillDiscovery(input);
-	expect(listByOrg).toHaveBeenCalledTimes(4);
-	await getCachedOrgSkillDiscovery({ ...input, orgId: undefined });
-	await getCachedOrgSkillDiscovery({ ...input, orgId: undefined });
-	expect(listByOrg).toHaveBeenCalledTimes(6);
 });

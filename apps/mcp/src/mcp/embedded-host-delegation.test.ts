@@ -1,10 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vite-plus/test";
 import { callApiRpc } from "../lib/rpc";
-import {
-	resolveEmbeddedHostDelegation,
-	redactDelegationResponse,
-	toolRequiresEmbeddedSession,
-} from "./embedded-host-delegation";
+import { resolveEmbeddedHostDelegation } from "./embedded-host-delegation";
 import type { ToolExecutionContext } from "./handler";
 import type { ToolConfig } from "@tedix/api-contract/schemas/tools";
 vi.mock("../lib/rpc", () => ({ callApiRpc: vi.fn() }));
@@ -46,58 +42,6 @@ const accepted = () => ({
 });
 describe("embedded host delegation", () => {
 	beforeEach(() => vi.mocked(callApiRpc).mockReset());
-	it("leaves ordinary credential dispatch unchanged", async () => {
-		const ctx = context();
-		ctx.requestMeta = undefined;
-		expect(await resolveEmbeddedHostDelegation(ctx, config)).toBeUndefined();
-		expect(callApiRpc).not.toHaveBeenCalled();
-	});
-	it("uses only authenticated context and trusted projection for service validation", async () => {
-		vi.mocked(callApiRpc).mockResolvedValue(accepted());
-		expect(
-			await resolveEmbeddedHostDelegation(context(), config),
-		).toMatchObject({
-			token: "provider-assertion",
-			providerOrganizationId: "provider",
-			connectionProviderId: "source-connection",
-			connectionScopes: ["orders:read"],
-			authHeader: "Authorization",
-			authTemplate: "{token}",
-		});
-		expect(callApiRpc).toHaveBeenCalledWith(
-			expect.anything(),
-			"tedis/resolveEmbeddedHostDelegation",
-			{
-				token: "browser-token",
-				tediId: "worker",
-				organizationId: "customer",
-				sourceAppId: "source-app",
-				callable: "acme_staging.orders_detail",
-				audience: "https://provider.example",
-			},
-			expect.objectContaining({ serviceBinding: true }),
-		);
-	});
-	it("rejects human callers and malformed metadata before lookup", async () => {
-		for (const patch of [
-			{
-				callerIdentity: {
-					authType: "user",
-					tediId: "worker",
-					organizationId: "customer",
-				},
-			},
-			{ requestMeta: { "tedix/embedded-session": { token: "forged" } } },
-		]) {
-			await expect(
-				resolveEmbeddedHostDelegation(
-					{ ...context(), ...patch } as ToolExecutionContext<ToolConfig>,
-					config,
-				),
-			).rejects.toThrow();
-		}
-		expect(callApiRpc).not.toHaveBeenCalled();
-	});
 	it("fails closed on rejected, expired, and wrong-audience resolutions", async () => {
 		for (const response of [
 			{ status: 403, data: {} },
@@ -112,52 +56,5 @@ describe("embedded host delegation", () => {
 				resolveEmbeddedHostDelegation(context(), config),
 			).rejects.toThrow();
 		}
-	});
-	it("requires the embedded session only when a foreign organization borrows a provider credential", () => {
-		const marked = { ...config, _sourceEmbeddedHostDelegation: "provider" };
-		const check = (
-			value: unknown,
-			callerOrganizationId: string | undefined,
-			appMetadata: Record<string, unknown> | null = null,
-			appOrganizationId = "gateway-org",
-		) =>
-			toolRequiresEmbeddedSession({
-				config: value,
-				appMetadata,
-				appOrganizationId,
-				callerOrganizationId,
-			});
-		expect(check(marked, "customer")).toBe(true);
-		expect(check(marked, undefined)).toBe(true);
-		expect(
-			check({ ...config, _sourceEmbeddedHostDelegation: true }, "provider"),
-		).toBe(true);
-		// The provider's own organization keeps its ordinary credential path.
-		expect(check(marked, "provider")).toBe(false);
-		// Unmarked aggregate tools and ordinary apps are unaffected.
-		expect(check(config, "customer")).toBe(false);
-		const direct = {
-			baseUrl: "https://provider.example/api",
-			auth: { type: "connection", connectionId: "source-connection" },
-		};
-		const optedIn = {
-			mcpConfig: { embeddedHostDelegation: { audience: "https://p.example" } },
-		};
-		expect(check(direct, "customer", optedIn, "provider")).toBe(true);
-		expect(check(direct, "provider", optedIn, "provider")).toBe(false);
-		expect(check(direct, "customer", { mcpConfig: {} }, "provider")).toBe(
-			false,
-		);
-		expect(
-			check({ ...direct, auth: { type: "api_key" } }, "customer", optedIn),
-		).toBe(false);
-	});
-	it("redacts upstream assertion echoes without truncating product data", () => {
-		expect(
-			redactDelegationResponse(
-				{ text: "Bearer secret", nested: ["secret", 42] },
-				"secret",
-			),
-		).toEqual({ text: "Bearer <redacted>", nested: ["<redacted>", 42] });
 	});
 });

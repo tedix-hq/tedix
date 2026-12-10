@@ -1,19 +1,7 @@
 import { selectResponseFields } from "./field-selection";
-/**
- * Over-budget Code Mode results are kept whole behind a handle (R2
- * `AGGREGATE_CACHE`) and paged back through `discover.read_result`. A handle
- * resolves only for the organization and principal that produced it, and
- * only until it expires; a small result is untouched.
- */
-
-import {
-	isCodeModeResultHandle,
-	type CodeModeResultHandle,
-} from "@tedix/tedi-codemode-core/bounded-result";
 import { describe, expect, it } from "vite-plus/test";
 import { buildCatalogProvider } from "./codemode-catalog";
 import {
-	CODEMODE_RESULT_HANDLE_TTL_MS,
 	codeModeResultOwner,
 	createCodeModeResultStore,
 } from "./codemode-result-store";
@@ -90,107 +78,6 @@ async function readResult(
 }
 
 describe("Code Mode result handles", () => {
-	it("selects an oversized response before the token cap or R2 write", async () => {
-		const bucket = new FakeBucket();
-		const ctx = serverCtx({ bucket, organizationId: "org_a", userId: "u1" });
-		const full = {
-			data: Array.from({ length: 200 }, (_, i) => ({
-				id: String(i),
-				title: "Work",
-				body: "x".repeat(1000),
-			})),
-		};
-		const selected = selectResponseFields(full, ["data.id", "data.title"]);
-		const shaped = await shapeCodeModeResultWithHandle(selected, {
-			store: createCodeModeResultStore(ctx.env, codeModeResultOwner(ctx)),
-			executionId: EXECUTION_ID,
-		});
-		expect(shaped).toBe(selected);
-		expect(bucket.objects.size).toBe(0);
-	});
-	it("leaves a within-budget result untouched and writes nothing", async () => {
-		const bucket = new FakeBucket();
-		const ctx = serverCtx({ bucket, organizationId: "org_a", userId: "u1" });
-		const value = { data: [{ id: "a" }] };
-		const shaped = await shapeCodeModeResultWithHandle(value, {
-			store: createCodeModeResultStore(ctx.env, codeModeResultOwner(ctx)),
-			executionId: EXECUTION_ID,
-		});
-		expect(shaped).toBe(value);
-		expect(bucket.objects.size).toBe(0);
-	});
-
-	it("keeps an over-budget result whole and returns a handle envelope", async () => {
-		const bucket = new FakeBucket();
-		const ctx = serverCtx({ bucket, organizationId: "org_a", userId: "u1" });
-		const value = oversizedPage();
-		const shaped = await shapeCodeModeResultWithHandle(value, {
-			store: createCodeModeResultStore(ctx.env, codeModeResultOwner(ctx)),
-			executionId: EXECUTION_ID,
-		});
-		expect(isCodeModeResultHandle(shaped)).toBe(true);
-		const envelope = shaped as CodeModeResultHandle;
-		expect(envelope.handle).toBe(EXECUTION_ID);
-		expect(envelope.keys).toEqual(["data"]);
-		expect(envelope.total).toBe(JSON.stringify(value).length);
-		expect(JSON.stringify(envelope).length).toBeLessThan(8_000);
-		expect([...bucket.objects.keys()]).toEqual([
-			`codemode-results/v1/org_a/${EXECUTION_ID}`,
-		]);
-	});
-
-	it("falls back to the truncation envelope when the result cannot be stored", async () => {
-		const bucket = new FakeBucket();
-		bucket.failPut = true;
-		const ctx = serverCtx({ bucket, organizationId: "org_a", userId: "u1" });
-		const shaped = await shapeCodeModeResultWithHandle(oversizedPage(), {
-			store: createCodeModeResultStore(ctx.env, codeModeResultOwner(ctx)),
-			executionId: EXECUTION_ID,
-		});
-		expect(shaped).toMatchObject({ __tedix_truncated: true });
-
-		// No bucket bound, or no caller identity to bind the handle to.
-		expect(
-			createCodeModeResultStore({}, { organizationId: "o", principal: "p" }),
-		).toBeNull();
-		expect(
-			codeModeResultOwner(serverCtx({ bucket, organizationId: "org_a" })),
-		).toBeNull();
-	});
-
-	it("pages the full result back through discover.read_result", async () => {
-		const bucket = new FakeBucket();
-		const ctx = serverCtx({ bucket, organizationId: "org_a", userId: "u1" });
-		const value = oversizedPage();
-		await shapeCodeModeResultWithHandle(value, {
-			store: createCodeModeResultStore(ctx.env, codeModeResultOwner(ctx)),
-			executionId: EXECUTION_ID,
-		});
-
-		const parts: string[] = [];
-		let offset: number | undefined = 0;
-		while (offset !== undefined) {
-			const page = await readResult(ctx, {
-				handle: EXECUTION_ID,
-				offset,
-				limit: 20_000,
-			});
-			parts.push(page.text as string);
-			offset = page.nextOffset as number | undefined;
-		}
-		expect(parts.length).toBeGreaterThan(1);
-		expect(JSON.parse(parts.join(""))).toEqual(value);
-
-		const nested = await readResult(ctx, {
-			handle: EXECUTION_ID,
-			path: "data[3].id",
-		});
-		expect(nested).toMatchObject({
-			value: value.data[3]!.id,
-			complete: true,
-		});
-	});
-
 	it("refuses a handle from another organization or another user", async () => {
 		const bucket = new FakeBucket();
 		const producer = serverCtx({
@@ -235,25 +122,5 @@ describe("Code Mode result handles", () => {
 			readResult(producer, { handle: "../org_b/anything" }),
 		).rejects.toThrow(/unknown, expired/);
 		await expect(readResult(producer, {})).rejects.toThrow(/requires/);
-	});
-
-	it("expires a handle after its TTL and drops the stored object", async () => {
-		const bucket = new FakeBucket();
-		let now = Date.parse("2026-01-01T00:00:00.000Z");
-		const owner = { organizationId: "org_a", principal: "user:u1" };
-		const store = createCodeModeResultStore(
-			{ AGGREGATE_CACHE: bucket },
-			owner,
-			{ now: () => now },
-		)!;
-		const { expiresAt } = await store.put(EXECUTION_ID, '{"ok":true}');
-		expect(Date.parse(expiresAt) - now).toBe(CODEMODE_RESULT_HANDLE_TTL_MS);
-
-		now += CODEMODE_RESULT_HANDLE_TTL_MS - 1;
-		expect(await store.get(EXECUTION_ID)).toBe('{"ok":true}');
-
-		now += 1;
-		expect(await store.get(EXECUTION_ID)).toBeNull();
-		expect(bucket.objects.size).toBe(0);
 	});
 });

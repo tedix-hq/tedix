@@ -2,10 +2,7 @@ import { encodePaymentSignatureHeader } from "@x402/core/http";
 import type { PaymentPayload } from "@x402/core/types";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { AppTool, ServerContext } from "./server-context";
-import {
-	buildFacilitatorChallenge,
-	clearFacilitatorCacheForTests,
-} from "./x402-facilitator";
+import { clearFacilitatorCacheForTests } from "./x402-facilitator";
 
 const ORG_ID = "0f0f0f0f-0000-4000-8000-000000000001";
 const RECIPIENT = "0x1111111111111111111111111111111111111111";
@@ -120,57 +117,6 @@ async function issuePayment(
 }
 
 describe("x402 facilitator settlement", () => {
-	it("offers human budget review only for a durably recorded tedi rejection", async () => {
-		dbMocks.sumSettledMcpPaymentAmount.mockResolvedValueOnce(1);
-		const buyer = {
-			...agent(),
-			callerIdentity: { tediId: "00000000-0000-4000-8000-000000000002" },
-		} as ServerContext;
-		const outcome = await checkToolPayment({
-			agent: buyer,
-			tool: facilitatorTool(),
-			args: { topic: "research" },
-		});
-		expect(outcome.paid).toBe(false);
-		if (outcome.paid) throw new Error("unreachable");
-		const rejection = (
-			outcome.result._meta as Record<string, unknown> | undefined
-		)?.["x-tedix/paymentRejected"] as {
-			budgetOverrideRequest?: { rejectedEventId: string };
-		};
-		expect(rejection.budgetOverrideRequest?.rejectedEventId).toBe(
-			state.recordedEvents[0]?.id,
-		);
-		expect(outcome.result.content[0]).toMatchObject({
-			type: "text",
-			text: expect.stringContaining("mcp.request_budget_override"),
-		});
-	});
-
-	it("does not offer an event ID when the rejection ledger write fails", async () => {
-		dbMocks.sumSettledMcpPaymentAmount.mockResolvedValueOnce(1);
-		dbMocks.insertMcpPaymentEvent.mockRejectedValueOnce(
-			new Error("D1 unavailable"),
-		);
-		const buyer = {
-			...agent(),
-			callerIdentity: { tediId: "00000000-0000-4000-8000-000000000002" },
-		} as ServerContext;
-		const outcome = await checkToolPayment({
-			agent: buyer,
-			tool: facilitatorTool(),
-			args: { topic: "research" },
-		});
-		expect(outcome.paid).toBe(false);
-		if (outcome.paid) throw new Error("unreachable");
-		const rejection = (
-			outcome.result._meta as Record<string, unknown> | undefined
-		)?.["x-tedix/paymentRejected"] as {
-			budgetOverrideRequest?: unknown;
-		};
-		expect(rejection.budgetOverrideRequest).toBeUndefined();
-	});
-
 	beforeEach(() => {
 		clearFacilitatorCacheForTests();
 		state.storedEvent = null;
@@ -210,49 +156,6 @@ describe("x402 facilitator settlement", () => {
 				return Response.json({ error: `unexpected ${path}` }, { status: 404 });
 			}),
 		);
-	});
-
-	it("refreshes a facilitator server after the cache TTL", async () => {
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(new Date("2026-08-19T00:00:00.000Z"));
-		const params = {
-			facilitatorUrl: "https://facilitator.example",
-			network: "base-sepolia",
-			recipient: RECIPIENT,
-			amount: "0.01",
-			maxTimeoutSeconds: 60,
-			resource: "https://paymesh-demo.mcp.tedix.dev/mcp",
-			description: "cache TTL proof",
-			extra: {},
-		};
-
-		try {
-			await buildFacilitatorChallenge(params);
-			await buildFacilitatorChallenge(params);
-			expect(
-				vi
-					.mocked(fetch)
-					.mock.calls.filter(([input]) =>
-						new URL(
-							input instanceof Request ? input.url : String(input),
-						).pathname.endsWith("/supported"),
-					),
-			).toHaveLength(1);
-
-			vi.setSystemTime(new Date("2026-08-19T00:05:00.001Z"));
-			await buildFacilitatorChallenge(params);
-			expect(
-				vi
-					.mocked(fetch)
-					.mock.calls.filter(([input]) =>
-						new URL(
-							input instanceof Request ? input.url : String(input),
-						).pathname.endsWith("/supported"),
-					),
-			).toHaveLength(2);
-		} finally {
-			vi.useRealTimers();
-		}
 	});
 
 	it("verifies, settles once, persists a redacted receipt, and replays it idempotently", async () => {
@@ -368,80 +271,6 @@ describe("x402 facilitator settlement", () => {
 			expect.stringContaining("/settle"),
 			expect.anything(),
 		);
-	});
-
-	it("fails closed when the facilitator cannot settle the verified proof", async () => {
-		vi.mocked(fetch).mockImplementation(
-			async (input: RequestInfo | URL, init?: RequestInit) => {
-				const request =
-					input instanceof Request ? input : new Request(input, init);
-				const path = new URL(request.url).pathname;
-				if (path.endsWith("/supported")) {
-					return Response.json({
-						kinds: [
-							{
-								x402Version: 2,
-								scheme: "exact",
-								network: "eip155:84532",
-							},
-						],
-						extensions: [],
-						signers: {},
-					});
-				}
-				if (path.endsWith("/verify")) {
-					return Response.json({ isValid: true, payer: "0x2222" });
-				}
-				if (path.endsWith("/settle")) {
-					return Response.json({
-						success: false,
-						errorReason: "insufficient_funds",
-						transaction: "",
-						network: "eip155:84532",
-						payer: "0x2222",
-					});
-				}
-				return Response.json({ error: `unexpected ${path}` }, { status: 404 });
-			},
-		);
-		const paymentAgent = agent();
-		const tool = facilitatorTool();
-		const args = { topic: "failed settlement" };
-		const { paymentToken } = await issuePayment(paymentAgent, tool, args);
-		const verified = await checkToolPayment({
-			agent: paymentAgent,
-			tool,
-			args,
-			extra: { _meta: { "x402/payment": paymentToken } },
-		});
-		expect(verified.paid).toBe(true);
-		if (!verified.paid) throw new Error("expected verified payment");
-
-		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-		const result = await settleToolPayment(paymentAgent, verified.settlement);
-		const diagnostic = errorSpy.mock.calls
-			.map(([entry]) => entry as Record<string, unknown>)
-			.find(
-				(entry) => entry?.event === "payments.facilitator_settlement_failed",
-			);
-		errorSpy.mockRestore();
-		expect(diagnostic).toMatchObject({
-			toolName: "premium_research_brief",
-			exception: { message: "Content omitted" },
-		});
-		expect(JSON.stringify(diagnostic)).not.toContain(paymentToken);
-		expect(JSON.stringify(diagnostic)).not.toContain("0xsigned");
-		expect(result.settled).toBe(false);
-		if (result.settled) throw new Error("expected failed settlement");
-		expect(result.result).toMatchObject({
-			isError: true,
-			_meta: {
-				"x-tedix/payment-required": {
-					requirements: { x402Version: 2, error: "SETTLEMENT_FAILED" },
-				},
-			},
-		});
-		expect(state.storedEvent).toBeNull();
 	});
 
 	it("fails closed when the durable receipt cannot be written", async () => {

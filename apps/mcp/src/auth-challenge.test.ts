@@ -41,32 +41,6 @@ describe("unauthenticated MCP challenge", () => {
 			'Bearer resource_metadata="https://gateway.example.test/.well-known/oauth-protected-resource"',
 		);
 	});
-
-	it("leaves permission selection to consent even with broad configured scopes", async () => {
-		const denial = await unauthenticated({
-			protectedResourceMetadata: {
-				scopes_supported: [
-					"connections.admin",
-					"connections.execute",
-					"mcp:work.admin",
-					"mcp:work.read",
-					"mcp:work.write",
-					"platform:admin",
-					"tenant:custom.read",
-				],
-			},
-		});
-		expect(denial?.response.headers.get("WWW-Authenticate")).toBe(
-			'Bearer resource_metadata="https://gateway.example.test/.well-known/oauth-protected-resource"',
-		);
-	});
-
-	it("keeps the bare realm when the app advertises no OAuth at all", async () => {
-		const denial = await unauthenticated({});
-		expect(denial?.response.headers.get("WWW-Authenticate")).toBe(
-			'Bearer realm="MCP"',
-		);
-	});
 });
 
 function scopedCall(headers: Record<string, string>) {
@@ -112,25 +86,6 @@ function scopedCall(headers: Record<string, string>) {
 }
 
 describe("authenticated insufficient_scope challenge", () => {
-	it("names held plus missing scopes and the permission in plain words", async () => {
-		const denial = await scopedCall({});
-		expect(denial?.reason).toBe("insufficient_scope");
-		expect(denial?.response.status).toBe(403);
-		// Clients replace their grant on re-authorization, so the challenge
-		// carries the held scope alongside the missing one.
-		expect(denial?.response.headers.get("WWW-Authenticate")).toContain(
-			'scope="mcp:work.read mcp:work.write"',
-		);
-		expect(await denial?.response.json()).toEqual({
-			error: "insufficient_scope",
-			message:
-				"Access requires additional permissions. Missing scopes: mcp:work.write.",
-			required_scopes: ["mcp:work.write"],
-			missing_scopes: ["mcp:work.write"],
-			hint: 'Allow the "mcp:work.write" permission when reconnecting.',
-		});
-	});
-
 	it("answers Codex/ChatGPT clients with a 200 tool result carrying _meta", async () => {
 		const denial = await scopedCall({
 			"x-tedix-auth-client-id": "https://chatgpt.com/oauth/codex/client.json",

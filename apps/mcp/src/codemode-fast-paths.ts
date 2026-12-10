@@ -262,10 +262,9 @@ export function modernDiscoverInstructions(
 	).instructions;
 }
 
-// Exported for the outer-surface lane conformance test: the stateless fast
-// path advertises `code` (plus configured catalog rows and explicit
-// `codeModeNativeTools` opt-ins) and never `ask` — see
-// outer-surface-lanes.test.ts and docs/engineering/mcp/codemode.md.
+// The stateless fast path advertises `code` (plus configured catalog rows and
+// explicit `codeModeNativeTools` opt-ins) and never `ask` — see
+// docs/engineering/mcp/codemode.md.
 export function compactCodeModeTools(
 	resolvedApp: ResolvedApp,
 	requestHeaders: Headers,

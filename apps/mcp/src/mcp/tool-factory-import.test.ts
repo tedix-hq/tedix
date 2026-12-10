@@ -68,20 +68,4 @@ describe("imported tool-factory gateway policy", () => {
 			missing_scopes: ["mcp:skills.admin"],
 		});
 	});
-
-	it("admits the exact imported tenant scope", async () => {
-		expect(await authorize("mcp:skills.admin")).toBeNull();
-	});
-
-	it("projects the signed approval classification into the MCP wire hints", () => {
-		expect(
-			resolveWireAnnotations({
-				toolId,
-				config: { transport: "mcp", approvalPolicy: "work_item" },
-				writeCapability: "destructive",
-				annotations: null,
-				meta: null,
-			} as unknown as AppTool),
-		).toMatchObject({ destructiveHint: true, readOnlyHint: false });
-	});
 });

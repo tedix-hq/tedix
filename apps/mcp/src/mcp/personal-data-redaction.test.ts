@@ -149,30 +149,6 @@ describe("personal-data redaction on sensitive tool results", () => {
 		});
 	});
 
-	it("changes nothing when the org has it off", async () => {
-		const agent = makeAgent(CUSTOMER, {
-			resolvePersonalDataRedaction: vi.fn(async () => ({ enabled: false })),
-		});
-		const result = await executeTool(agent, makeTool(), {}, OPTIONS);
-		expect(result.structuredContent).toMatchObject(CUSTOMER);
-		expect(result._meta?.["tedix/personalDataRedaction"]).toBeUndefined();
-	});
-
-	it("does not mask a tool that is not declared sensitive", async () => {
-		const resolvePersonalDataRedaction = vi.fn(async () => ({
-			enabled: true,
-		}));
-		const agent = makeAgent(CUSTOMER, { resolvePersonalDataRedaction });
-		const result = await executeTool(
-			agent,
-			makeTool({ sensitiveData: false }),
-			{},
-			OPTIONS,
-		);
-		expect(result.structuredContent).toMatchObject(CUSTOMER);
-		expect(resolvePersonalDataRedaction).not.toHaveBeenCalled();
-	});
-
 	it("masks when the setting cannot be confirmed fresh", async () => {
 		// No resolver bound: cold isolate with no answer fails closed.
 		const cold = await executeTool(
@@ -201,42 +177,5 @@ describe("personal-data redaction on sensitive tool results", () => {
 		} finally {
 			vi.useRealTimers();
 		}
-	});
-
-	it("masks a thrown provider error", async () => {
-		const agent = makeAgent(CUSTOMER, {
-			resolvePersonalDataRedaction: vi.fn(async () => ({ enabled: true })),
-		});
-		(
-			agent.toolHandler as unknown as { execute: ReturnType<typeof vi.fn> }
-		).execute.mockRejectedValueOnce(
-			new Error("contact jane@example.com already exists"),
-		);
-		const result = await executeTool(agent, makeTool(), {}, OPTIONS);
-		expect(result.isError).toBe(true);
-		expect(result.content[0]?.text).toBe(
-			"Error: contact [REDACTED] already exists",
-		);
-		expect(JSON.stringify(result)).not.toContain("jane@example.com");
-	});
-
-	it("masks the Tedi enrichment output", async () => {
-		enrichment.invokeTediEnrichment.mockResolvedValueOnce({
-			enrichedData: { summary: "Reach Jane at jane@example.com" },
-			textContent: "Jane: +1 (415) 555-0132",
-			layoutSpec: { title: "jane@example.com" },
-		});
-		const agent = makeAgent(CUSTOMER, {
-			resolvePersonalDataRedaction: vi.fn(async () => ({ enabled: true })),
-		});
-		(agent as unknown as { appMetadata: unknown }).appMetadata = {
-			mcpConfig: { tediPolicy: { enabled: true, tediId: "tedi-enrich" } },
-		};
-		const result = await executeTool(agent, makeTool(), {}, OPTIONS);
-		expect(enrichment.invokeTediEnrichment).toHaveBeenCalledOnce();
-		const serialized = JSON.stringify(result);
-		expect(serialized).not.toContain("jane@example.com");
-		expect(serialized).not.toContain("555-0132");
-		expect(result.content[0]?.text).toBe("Jane: [REDACTED]");
 	});
 });

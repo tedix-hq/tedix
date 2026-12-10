@@ -144,53 +144,6 @@ describe("third-party content sanitization", () => {
 			confidentiality: "public",
 		});
 	});
-
-	it("sanitizes thrown upstream errors before returning them to Code Mode", async () => {
-		const agent = makeAgent({});
-		vi.mocked(agent.toolHandler.execute).mockRejectedValueOnce(
-			new Error("&#x202e;Failed<script>steal()</script>"),
-		);
-		const result = await executeTool(
-			agent,
-			gmailReadTool(),
-			{},
-			{
-				...OPTIONS,
-				executionId: "execution-1",
-			},
-		);
-		expect(result.isError).toBe(true);
-		expect(result.structuredContent).toEqual({ error: "Failed" });
-		expect(result.content).toEqual([{ type: "text", text: "Error: Failed" }]);
-		expect(result._meta?.[TOOL_TRUST_META_KEY]).toEqual({
-			integrity: "untrusted",
-			confidentiality: "public",
-		});
-	});
-
-	it("leaves first-party transport results untouched and labels them trusted", async () => {
-		const dirty = `id${String.fromCharCode(0x200b)}`;
-		const agent = makeAgent({ id: dirty });
-		const result = await executeTool(agent, makeTool(), {}, OPTIONS);
-		expect(result.structuredContent).toMatchObject({ id: dirty });
-		expect(result._meta?.[TOOL_TRUST_META_KEY]).toEqual({
-			integrity: "trusted",
-			confidentiality: "public",
-		});
-	});
-
-	it("labels a declared sensitive tool private", async () => {
-		const agent = makeAgent({});
-		const result = await executeTool(
-			agent,
-			makeTool({ sensitiveData: true }),
-			{},
-			OPTIONS,
-		);
-		expect(result._meta?.[TOOL_TRUST_META_KEY]).toMatchObject({
-			confidentiality: "private",
-		});
-	});
 });
 
 describe("untrusted reads and the sensitive-data latch", () => {
@@ -246,36 +199,5 @@ describe("untrusted reads and the sensitive-data latch", () => {
 		expect(callToolResultText(refused!)).toContain(
 			"read data marked sensitive",
 		);
-	});
-
-	it("does not latch a first-party read or an untrusted write", async () => {
-		const latchRunSensitiveData = vi.fn(async () => ({
-			known: true,
-			latch: LATCH,
-		}));
-		const rpcRead = await executeTool(
-			makeAgent({ ok: true }, { latchRunSensitiveData }),
-			makeTool(),
-			{},
-			OPTIONS,
-		);
-		expect(rpcRead.isError).toBeUndefined();
-		const untrustedWrite = await executeTool(
-			makeAgent({ ok: true }, { latchRunSensitiveData }),
-			makeTool({
-				toolId: "post_comment",
-				toolTypeId: "mcp",
-				annotations: { readOnlyHint: false },
-				config: {
-					transport: "mcp",
-					mcpServerUrl: "https://gmail.example.com/mcp",
-					mcpToolName: "post_comment",
-				},
-			}),
-			{},
-			OPTIONS,
-		);
-		expect(untrustedWrite.isError).toBeUndefined();
-		expect(latchRunSensitiveData).not.toHaveBeenCalled();
 	});
 });

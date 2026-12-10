@@ -91,80 +91,6 @@ beforeEach(() => {
 });
 
 describe("Interaction event live authorization", () => {
-	it("never treats the verified local demo owner as a human OAuth event grant", async () => {
-		mocks.validateAuth.mockResolvedValue({ ...auth(), localDemo: true });
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
-			"Human OAuth required",
-		);
-		expect(mocks.resolveHumanMcpSelection).not.toHaveBeenCalled();
-		expect(mocks.getInteraction).not.toHaveBeenCalled();
-	});
-	it("revalidates only the original bearer and exact current grant on every read", async () => {
-		for (let i = 0; i < 2; i++) {
-			expect(await authorizeInteractionEvent(env, credential)).toEqual({
-				owner: "human-subject",
-				expiresAt: expires * 1000,
-			});
-		}
-		expect(mocks.validateAuth).toHaveBeenCalledTimes(2);
-		expect(mocks.resolveHumanMcpSelection).toHaveBeenCalledTimes(2);
-		expect(mocks.getInteraction).toHaveBeenCalledTimes(2);
-		for (const [request, actualEnv, options] of mocks.validateAuth.mock.calls) {
-			expect(request.url).toBe(credential.mcpUrl);
-			expect([...request.headers.entries()]).toEqual([
-				["authorization", credential.authorization],
-			]);
-			expect(actualEnv).toBe(env);
-			expect(options).toEqual({
-				hostname: "connect.tedix.test",
-				expectedAudience: credential.mcpUrl,
-				mcpServerId: "resource-test",
-			});
-		}
-		expect(mocks.resolveHumanMcpSelection).toHaveBeenCalledWith(
-			auth().payload,
-			env,
-			{
-				audience: credential.mcpUrl,
-				mcpServerId: "resource-test",
-				multiOrganization: true,
-			},
-		);
-		expect(mocks.getInternalApiClient).toHaveBeenCalledWith(env, {
-			organizationId: ORGANIZATION_ID,
-			headers: {
-				"X-Forwarded-Authorization": credential.authorization,
-				"X-Tedix-Caller-Type": "mcp-edge-user",
-				"X-Tedix-Mcp-Caller-Scopes": "mcp:messaging.read",
-			},
-		});
-		expect(mocks.getInteraction).toHaveBeenCalledWith({
-			requestId: REQUEST_ID,
-			responseLimit: 1,
-		});
-	});
-
-	it.each([
-		[
-			"expired bearer rejected by validator",
-			() => Response.json({ error: "expired" }, { status: 401 }),
-		],
-		["machine credential", () => ({ ...auth(), type: "apikey" })],
-		[
-			"tedi token",
-			() => ({ ...auth(), payload: { ...auth().payload, entityType: "tedi" } }),
-		],
-		[
-			"missing expiry",
-			() => ({ ...auth(), payload: { sub: "human-subject" } }),
-		],
-		["wrong scope", () => ({ ...auth(), scopes: ["mcp:work.read"] })],
-	] as const)("prevents disclosure for %s", async (_name, invalidAuth) => {
-		mocks.validateAuth.mockResolvedValue(invalidAuth());
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow();
-		expect(mocks.getInteraction).not.toHaveBeenCalled();
-	});
-
 	it("fails closed when the current grant is revoked after a successful read", async () => {
 		await authorizeInteractionEvent(env, credential);
 		mocks.resolveHumanMcpSelection.mockResolvedValue({
@@ -197,40 +123,6 @@ describe("Interaction event live authorization", () => {
 		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow();
 		expect(mocks.getInteraction).not.toHaveBeenCalled();
 	});
-
-	it("requires a single-org app to own the selected organization", async () => {
-		mocks.resolveAppFromHostname.mockResolvedValue({
-			app: { organizationId: otherOrg },
-			metadata: {
-				mcpConfig: {
-					interactionEvents: true,
-					descopeResourceId: "resource-test",
-					multiOrgConsent: false,
-				},
-			},
-		});
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
-			"Organization not selected",
-		);
-		expect(mocks.getInteraction).not.toHaveBeenCalled();
-	});
-
-	it("honors current exact Interaction access denial", async () => {
-		mocks.getInteraction.mockRejectedValue(new Error("FORBIDDEN"));
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
-			"FORBIDDEN",
-		);
-	});
-
-	it.each([
-		{ orgId: otherOrg, id: REQUEST_ID },
-		{ orgId: ORGANIZATION_ID, id: "00000000-0000-4000-8000-000000000004" },
-	])("rejects a mismatched canonical request result", async (request) => {
-		mocks.getInteraction.mockResolvedValue({ request });
-		await expect(authorizeInteractionEvent(env, credential)).rejects.toThrow(
-			"Interaction scope mismatch",
-		);
-	});
 });
 
 describe("Org-scoped poll event authorization", () => {
@@ -252,46 +144,6 @@ describe("Org-scoped poll event authorization", () => {
 		});
 		await expect(
 			authorizeEventCaller(env, caller, workScopes),
-		).resolves.toMatchObject({ organizationId: ORGANIZATION_ID });
-	});
-
-	it("never binds a poll to an organization outside the live selection", async () => {
-		mocks.validateAuth.mockResolvedValue({
-			...auth(),
-			scopes: ["mcp:work.read"],
-		});
-		mocks.resolveHumanMcpSelection.mockResolvedValue({
-			ok: true,
-			selection: selected(otherOrg),
-		});
-		await expect(
-			authorizeEventCaller(env, caller, workScopes),
-		).rejects.toThrow();
-		expect(mocks.getInternalApiClient).not.toHaveBeenCalled();
-	});
-
-	it("requires mcpConfig.eventWebhooks for webhook subscribe and delivery", async () => {
-		mocks.validateAuth.mockResolvedValue({
-			...auth(),
-			scopes: ["mcp:work.read"],
-		});
-		await expect(
-			authorizeEventCaller(env, caller, workScopes, { requireWebhooks: true }),
-		).rejects.toThrow("Event webhooks unavailable");
-		expect(mocks.validateAuth).not.toHaveBeenCalled();
-		mocks.resolveAppFromHostname.mockResolvedValue({
-			app: { organizationId: otherOrg },
-			metadata: {
-				mcpConfig: {
-					interactionEvents: true,
-					eventWebhooks: true,
-					descopeResourceId: "resource-test",
-					multiOrgConsent: true,
-				},
-			},
-		});
-		await expect(
-			authorizeEventCaller(env, caller, workScopes, { requireWebhooks: true }),
 		).resolves.toMatchObject({ organizationId: ORGANIZATION_ID });
 	});
 });

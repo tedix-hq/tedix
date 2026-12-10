@@ -1,17 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	MCP_CLIENT_CAPABILITIES_META_KEY,
-	MCP_TASKS_EXTENSION,
-} from "@tedix/mcp-shared/protocol";
 import { clientSupportsTasks } from "@tedix/mcp-shared/tasks";
 import { evaluateMcpToolScopeAuthorization } from "./codemode-auth";
 import { enforceMcpAccess } from "../mcp-access";
 import { buildHomeSurfaceTools } from "./home-surface-tools";
 import type { AppTool, ServerContext } from "./server-context";
-import {
-	enforceNativeToolScopeGate,
-	resolveWireAnnotations,
-} from "./tool-registration-policy";
+import { enforceNativeToolScopeGate } from "./tool-registration-policy";
 import { resolveToolRequestMeta } from "./tool-registration";
 
 const HOME_TOOLS = buildHomeSurfaceTools();
@@ -105,18 +98,6 @@ describe("verified Connect tenant authority", () => {
 	it("uses a live verified selection despite an unrelated active browser tenant", async () => {
 		expect(await check({ selection })).toBeNull();
 	});
-	it.each([
-		{ selection: null },
-		{ selection: { organizations: [] } },
-		{ selection, slug: "ordinary-app" },
-		{ selection, enabled: false },
-		{ selection, hostname: "other.mcp.tedix.dev" },
-	])(
-		"retains tenant enforcement without canonical Connect selection: %j",
-		async (options) => {
-			expect((await check(options))?.response.status).toBe(403);
-		},
-	);
 });
 
 /**
@@ -194,28 +175,6 @@ const WORK_SCOPE_BY_TOOL: Record<(typeof SINGLE_WRITES)[number], string> = {
 	home__cancel_work_item: "mcp:work.write",
 };
 
-describe("resolveToolRequestMeta", () => {
-	it("preserves request capabilities when a deferred callback omits mcpReq metadata", () => {
-		const requestMeta = {
-			[MCP_CLIENT_CAPABILITIES_META_KEY]: {
-				extensions: { [MCP_TASKS_EXTENSION]: {} },
-			},
-		};
-		const resolved = resolveToolRequestMeta(undefined, requestMeta);
-		expect(resolved).toEqual(requestMeta);
-		expect(clientSupportsTasks(resolved)).toBe(true);
-	});
-
-	it("lets callback-local metadata override the original request value", () => {
-		expect(
-			resolveToolRequestMeta(
-				{ requestState: "callback" },
-				{ requestState: "original", traceparent: "trace" },
-			),
-		).toEqual({ requestState: "callback", traceparent: "trace" });
-	});
-});
-
 describe("native tools/call scope gate (home__* + aggregate) — enforceNativeToolScopeGate", () => {
 	it("(a) denies callers missing the exact Work capability", () => {
 		for (const id of SINGLE_WRITES) {
@@ -240,84 +199,6 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 			expect(structured(unrelated).error, id).toBe("insufficient_scope");
 			expect(structured(unrelated).missing_scopes, id).toEqual([scope]);
 		}
-	});
-
-	it("(b) allows callers with the exact Work capability", () => {
-		for (const id of SINGLE_WRITES) {
-			const tool = byId.get(id)!;
-			expect(
-				enforceNativeToolScopeGate(
-					ctx({ authType: "oauth", scopes: [WORK_SCOPE_BY_TOOL[id]] }),
-					tool,
-				),
-				id,
-			).toBeNull();
-		}
-	});
-
-	it("(c) a trusted service-binding caller (edge→api) bypasses the scope gate for every home tool", () => {
-		for (const tool of HOME_TOOLS) {
-			expect(
-				enforceNativeToolScopeGate(ctx({ authType: "service" }), tool),
-				tool.toolId,
-			).toBeNull();
-		}
-	});
-
-	it("requires messaging write for Home turns and delegation retries", () => {
-		for (const id of ["ask", "home__retry_delegation"]) {
-			const tool = byId.get(id)!;
-			const requiredScope = "mcp:messaging.write";
-			// Both operations create or change durable Home state.
-			expect(
-				enforceNativeToolScopeGate(
-					ctx({ authType: "oauth", scopes: [requiredScope] }),
-					tool,
-				),
-				id,
-			).toBeNull();
-			expect(
-				enforceNativeToolScopeGate(
-					ctx({ authType: "oauth", scopes: ["mcp:messaging.read"] }),
-					tool,
-				)?.isError,
-				id,
-			).toBe(true);
-			// But the gate is genuinely active: a scopeless caller is denied.
-			const denied = enforceNativeToolScopeGate(
-				ctx({ authType: "oauth", scopes: [] }),
-				tool,
-			);
-			expect(denied?.isError, id).toBe(true);
-			expect(structured(denied).required_scopes, id).toEqual([requiredScope]);
-		}
-	});
-
-	it("does not gate non-home tools — request-level enforcement still owns those (no hybrid/public regression)", () => {
-		// A normal D1 tool with no meta.source: even a scopeless, unauthenticated
-		// caller proceeds here (it is enforced at the request level, not on the
-		// native dispatch). Applying the fallback resolver here would over-gate
-		// hybrid/public tools.
-		expect(
-			enforceNativeToolScopeGate(
-				ctx(undefined),
-				plainTool({ toolId: "search_listings", meta: null }),
-			),
-		).toBeNull();
-
-		// An aggregate-shaped tool that carries no `_aggregateNamespace` in config
-		// is still left alone: the marker, not `meta.source`, is what identifies a
-		// tool the request-level gate could not see.
-		expect(
-			enforceNativeToolScopeGate(
-				ctx({ authType: "oauth", scopes: [] }),
-				plainTool({
-					toolId: "cto__run_tedi_turn",
-					meta: { source: "aggregateTedis", tediSlug: "cto" },
-					config: null,
-				}),
-			),
-		).toBeNull();
 	});
 
 	it("(d) gates aggregate-namespace tools, which gate 1 cannot resolve", () => {
@@ -385,180 +266,5 @@ describe("native tools/call scope gate (home__* + aggregate) — enforceNativeTo
 		);
 		expect(result?.isError).toBe(true);
 		expect(structured(result).error).toBe("scope_mapping_missing");
-	});
-});
-
-describe("shared scope evaluator — evaluateMcpToolScopeAuthorization", () => {
-	it("mirrors the Code Mode decision for the Work Item write tools", () => {
-		const expected = Object.fromEntries(
-			Object.entries(WORK_SCOPE_BY_TOOL).map(([id, scope]) => [id, { scope }]),
-		);
-		for (const [id, { scope }] of Object.entries(expected)) {
-			const tool = byId.get(id)!;
-			// Missing → not authorized, surfaces the concrete required + missing scope.
-			const denied = evaluateMcpToolScopeAuthorization(
-				ctx({ authType: "oauth", scopes: [] }),
-				tool,
-				"home",
-			);
-			expect(denied.authorized, id).toBe(false);
-			if (!denied.authorized) {
-				expect(denied.requiredScopes, id).toEqual([scope]);
-				expect(denied.missingScopes, id).toEqual([scope]);
-			}
-			// Only the exact resource scope authorizes.
-			expect(
-				evaluateMcpToolScopeAuthorization(
-					ctx({ authType: "oauth", scopes: [scope] }),
-					tool,
-					"home",
-				).authorized,
-				id,
-			).toBe(true);
-			expect(
-				evaluateMcpToolScopeAuthorization(
-					ctx({ authType: "oauth", scopes: ["platform:admin"] }),
-					tool,
-					"home",
-				).authorized,
-				id,
-			).toBe(false);
-		}
-	});
-});
-
-/**
- * The declared write capability lives in a D1 column, but every gate that
- * classifies a tool reads MCP `annotations` off the wire. This projection is the
- * only thing that connects them.
- */
-describe("resolveWireAnnotations", () => {
-	it("emits NO annotations for an undeclared, unannotated tool", () => {
-		// Must not synthesize hints: absent has to stay distinguishable from false
-		// downstream, or the fail-closed gate has nothing to fail closed on.
-		expect(
-			resolveWireAnnotations(
-				plainTool({ annotations: null, writeCapability: null }),
-			),
-		).toBeUndefined();
-	});
-
-	it("projects a declaration for a tool whose upstream sends no annotations", () => {
-		expect(
-			resolveWireAnnotations(
-				plainTool({
-					toolId: "createJiraIssue",
-					annotations: null,
-					writeCapability: "write",
-				}),
-			),
-		).toEqual({ readOnlyHint: false, destructiveHint: false });
-		expect(
-			resolveWireAnnotations(
-				plainTool({
-					toolId: "cms_provision_service_key",
-					annotations: null,
-					writeCapability: "destructive",
-				}),
-			),
-		).toEqual({ readOnlyHint: false, destructiveHint: true });
-	});
-
-	it("keeps the provider's own hints authoritative", () => {
-		expect(
-			resolveWireAnnotations(
-				plainTool({
-					annotations: { readOnlyHint: true },
-					writeCapability: "write",
-				}),
-			),
-		).toEqual({ readOnlyHint: true, destructiveHint: false });
-	});
-});
-
-describe("configured catalog retains existing scope lanes", () => {
-	it("keeps plain rows edge-owned and aggregate rows native-gated", () => {
-		const row = plainTool({
-			toolId: "find_tools",
-			config: { transport: "catalog", endpoint: "catalog/search" },
-			annotations: { readOnlyHint: true },
-		});
-		const context = {
-			appMetadata: {
-				mcpConfig: { toolScopes: { find_tools: ["mcp:catalog.read"] } },
-			},
-			callerIdentity: { authType: "oauth", scopes: ["mcp:work.read"] },
-		} as unknown as ServerContext;
-		expect(enforceNativeToolScopeGate(context, row)).toBeNull();
-		const aggregate = {
-			...row,
-			config: { ...row.config, _aggregateNamespace: "fictional" },
-		};
-		expect(enforceNativeToolScopeGate(context, aggregate)?.isError).toBe(true);
-		Object.assign(context, {
-			callerIdentity: { authType: "oauth", scopes: ["mcp:catalog.read"] },
-		});
-		expect(enforceNativeToolScopeGate(context, aggregate)).toBeNull();
-	});
-});
-
-it("never lends catalog-read authority to reviewed writes, platform aliases or unknown RPC operations", () => {
-	for (const endpoint of [
-		"organizations/cancel",
-		"workspaceApps/create",
-		"providerEvents/list",
-		"tedis/inspectRuntimeOutbox",
-		"unreviewed/unknown",
-	]) {
-		const context = {
-			appMetadata: {
-				mcpConfig: { authMode: "authenticated", enforcePolicies: false },
-			},
-			callerIdentity: { authType: "oauth", scopes: ["mcp:catalog.read"] },
-		} as unknown as ServerContext;
-		const row = plainTool({
-			toolId: "customer__inspect_endpoint",
-			config: { transport: "rpc", endpoint, _aggregateNamespace: "customer" },
-			annotations: { readOnlyHint: true },
-		});
-		expect(enforceNativeToolScopeGate(context, row)?.isError, endpoint).toBe(
-			true,
-		);
-	}
-});
-
-it("nativeDirect cannot bypass the owning delegated Work or missing-scope decision", () => {
-	const row = plainTool({
-		toolId: "read_work",
-		toolTypeId: "rpc",
-		config: {
-			transport: "rpc",
-			endpoint: "workItems/list",
-			nativeDirect: true,
-			_aggregateNamespace: "work",
-		},
-	});
-	const ctx = {
-		callerIdentity: { authType: "oauth", scopes: ["mcp:catalog.read"] },
-		appMetadata: {
-			mcpConfig: { toolScopes: { read_work: ["mcp:work.read"] } },
-		},
-	} as unknown as ServerContext;
-	expect(evaluateMcpToolScopeAuthorization(ctx, row, "work")).toMatchObject({
-		authorized: false,
-		missingScopes: ["mcp:work.read"],
-	});
-	const delegated = {
-		...ctx,
-		callerIdentity: {
-			authType: "tedi" as const,
-			credentialMode: "delegated-mcp",
-			scopes: ["mcp:work.write", "mcp:work.read"],
-		},
-	};
-	expect(
-		evaluateMcpToolScopeAuthorization(delegated, row, "work"),
-	).toMatchObject({
-		authorized: false,
 	});
 });

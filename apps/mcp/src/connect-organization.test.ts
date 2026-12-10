@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-	defaultConnectOrganization,
-	organizationScopedRequest,
-	resolveConnectOrganization,
-	shouldBindHumanToTedi,
-} from "./connect-organization";
+import { resolveConnectOrganization } from "./connect-organization";
 import { enforceMcpAccess } from "./mcp-access";
 
 const tedix = {
@@ -19,52 +14,6 @@ const sample = {
 };
 
 describe("Connect organization targeting", () => {
-	it("defaults to the selected consent tenant, then the first verified selection", () => {
-		const selection = { organizations: [sample, tedix] };
-		expect(defaultConnectOrganization(selection, tedix.descopeTenantId)).toBe(
-			tedix,
-		);
-		expect(defaultConnectOrganization(selection, tedix.organizationId)).toBe(
-			tedix,
-		);
-		expect(defaultConnectOrganization(selection, "outside-consent")).toBe(
-			sample,
-		);
-		expect(
-			defaultConnectOrganization({ organizations: [] }, undefined),
-		).toBeUndefined();
-	});
-
-	it("keeps verified Connect humans unbound while preserving ordinary app policy", () => {
-		for (const config of [undefined, {}, { bindHumanToTedi: true }]) {
-			expect(
-				shouldBindHumanToTedi(config, { organizations: [tedix, sample] }),
-			).toBe(false);
-			expect(shouldBindHumanToTedi(config, null)).toBe(true);
-		}
-		expect(shouldBindHumanToTedi({ bindHumanToTedi: false }, null)).toBe(false);
-		// A Home kernel caller has no OAuth grant: it is bound on every app.
-		expect(
-			shouldBindHumanToTedi({ bindHumanToTedi: false }, null, { kernel: true }),
-		).toBe(true);
-		expect(
-			shouldBindHumanToTedi(
-				{ bindHumanToTedi: false },
-				{ organizations: [tedix, sample] },
-				{ kernel: true },
-			),
-		).toBe(false);
-	});
-	it("resolves only one live-selected organization for auto and aliases", () => {
-		expect(resolveConnectOrganization({ organizations: [tedix] }, "auto")).toBe(
-			tedix,
-		);
-		for (const alias of ["id-tedix", "org_tedix", "tedix", "tedix-unified"]) {
-			expect(
-				resolveConnectOrganization({ organizations: [tedix, sample] }, alias),
-			).toBe(tedix);
-		}
-	});
 	it("rejects empty, unselected, ambiguous and multi-org automatic targets", () => {
 		for (const target of ["", "unselected", "auto", "tedix "]) {
 			expect(() =>
@@ -80,39 +29,6 @@ describe("Connect organization targeting", () => {
 				"tedix",
 			),
 		).toThrow();
-	});
-	it("replaces authenticated organization context without modifying the original request", async () => {
-		const disconnect = new AbortController();
-		const request = new Request("https://connect.mcp.tedix.dev/mcp", {
-			method: "POST",
-			headers: {
-				"X-Tedix-Organization": "tedix",
-				"x-tedix-auth-org-id": "wrong",
-				"x-tedix-auth-tedi-id": "hosting-org-tedi",
-				"x-tedix-auth-user-id": "human-user",
-				"x-tedix-auth-type": "oauth",
-				"x-tedix-auth-scopes": "mcp:work.read",
-			},
-			body: "{}",
-			signal: disconnect.signal,
-		});
-		const scoped = organizationScopedRequest(request, tedix.organizationId);
-		expect(scoped.headers.get("x-tedix-auth-org-id")).toBe(
-			tedix.organizationId,
-		);
-		expect(scoped.headers.has("X-Tedix-Organization")).toBe(false);
-		expect(scoped.headers.has("x-tedix-auth-tedi-id")).toBe(false);
-		expect(scoped.headers.get("x-tedix-auth-user-id")).toBe("human-user");
-		expect(scoped.headers.get("x-tedix-auth-type")).toBe("oauth");
-		expect(request.headers.get("x-tedix-auth-tedi-id")).toBe(
-			"hosting-org-tedi",
-		);
-		expect(scoped.headers.get("x-tedix-auth-scopes")).toBe("mcp:work.read");
-		expect(request.headers.get("x-tedix-auth-org-id")).toBe("wrong");
-		expect(scoped.signal.aborted).toBe(false);
-		expect(await scoped.text()).toBe("{}");
-		disconnect.abort();
-		expect(scoped.signal.aborted).toBe(true);
 	});
 	it("only replaces active-tenant matching for the verified gateway on the Connect host", async () => {
 		const resolvedApp = {

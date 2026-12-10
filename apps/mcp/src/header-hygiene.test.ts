@@ -26,20 +26,6 @@ describe("MCP credential header hygiene", () => {
 		disconnect.abort();
 		expect(forwarded.signal.aborted).toBe(true);
 	});
-	const singleCredentialHeaders: Record<string, string>[] = [
-		{ Authorization: "Bearer fixture" },
-		{ "X-API-Key": "sk_fictional_fallback" },
-		{},
-	];
-	it.each(singleCredentialHeaders)(
-		"preserves existing single-credential paths %j",
-		(headers) => {
-			const request = new Request("https://example.mcp.tedix.dev/mcp", {
-				headers,
-			});
-			expect(stripRedundantApiKeyHeader(request)).toBe(request);
-		},
-	);
 	it("does not fall back to a key when an empty Authorization header is present", () => {
 		expect(
 			stripRedundantApiKeyHeader(

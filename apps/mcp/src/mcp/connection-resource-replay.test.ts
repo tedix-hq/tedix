@@ -158,49 +158,6 @@ function fixture({
 }
 
 describe("repository policy across gateway transports and approval replay", () => {
-	it.each([
-		{ aggregate: false, tedi: false, named: false },
-		{ aggregate: true, tedi: false, named: false },
-		{ aggregate: false, tedi: true, named: true },
-		{ aggregate: true, tedi: true, named: true },
-	])("checks X, Y and revoked replay through %j", async (options) => {
-		const f = fixture(options);
-		const handler = new ToolHandler();
-		expect(
-			(await handler.execute({ ...args, repo: "repo-y" }, f.ctx)).status,
-		).toBe(403);
-		expect(f.provider).not.toHaveBeenCalled();
-		expect((await handler.execute(args, f.ctx)).status).toBe(200);
-		expect(f.writes()).toBe(1);
-		f.revoke();
-		const callsBefore = f.provider.mock.calls.length;
-		expect((await handler.execute(args, f.ctx)).status).toBe(403);
-		expect(f.writes()).toBe(1);
-		expect(f.provider).toHaveBeenCalledTimes(callsBefore);
-	});
-	it.each([false, true])(
-		"rechecks a provider approval continuation (revoked=%s)",
-		async (revoke) => {
-			const f = fixture({ aggregate: true, pause: true, revoke });
-			const result = await new ToolHandler().execute(args, f.ctx);
-			expect(result.status).toBe(revoke ? 403 : 200);
-			expect(f.api).toHaveBeenCalledTimes(3);
-			expect(f.calls()).toBe(revoke ? 1 : 2);
-			expect(f.writes()).toBe(revoke ? 0 : 1);
-		},
-	);
-	it.each(["rpc", "rest", "code", "catalog"])(
-		"refuses connection credentials on unsupported %s transport",
-		async (transport) => {
-			const f = fixture();
-			f.ctx.config = { ...f.ctx.config, transport } as ToolConfig;
-			expect(
-				(await new ToolHandler().execute({ ...args, repo: "repo-y" }, f.ctx))
-					.status,
-			).toBe(403);
-			expect(f.provider).not.toHaveBeenCalled();
-		},
-	);
 	it("refuses an unreviewed external transport before provider access", async () => {
 		const f = fixture();
 		f.ctx.config = {

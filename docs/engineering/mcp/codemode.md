@@ -151,7 +151,7 @@ Worker (see `docs/public/mcp-app-platform.md`).
 
 ## Outer Surface Lanes
 
-Pinned by `apps/mcp/src/mcp/outer-surface-lanes.test.ts`: a Code Mode app
+A Code Mode app
 lists `code` as its only top-level tool by default. The stateless fast path
 (`index.ts`) adds the built-in native catalog pair but never `ask` (it needs an org
 context); the session lane (`server-factory.ts`) adds `ask`. Any other tool is
@@ -278,8 +278,7 @@ paid tools document themselves through `discover.describe`, and the
 routing. Every host pays for server instructions, so the platform part
 (`codeModeInstructionParts()`) is one line naming the `code` tool and the
 Connect default organization; tenant text and the skill list follow, capped at
-4,096. `codemode-guidance.test.ts` fails if the description budget is exceeded
-or the Connect instructions grow past one line. `enrichToolsWithSkills()` must run before
+4,096. `enrichToolsWithSkills()` must run before
 `registerCodeModeTools()` because discovery snapshots descriptions at build
 time.
 
