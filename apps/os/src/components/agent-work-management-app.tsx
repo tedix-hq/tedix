@@ -8,6 +8,8 @@ import { Badge } from "@/components/kumo/badge";
 import { Checkbox } from "@/components/kumo/checkbox";
 import { SettingsSection } from "@/components/kumo/page";
 import { Surface } from "@/components/kumo/surface";
+import { Textarea } from "@/components/kumo/textarea";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Text } from "@/components/kumo/text";
 import {
 	Select,
@@ -17,7 +19,10 @@ import {
 	SelectValue,
 } from "@/components/kumo/select";
 import { osApi } from "@/lib/api";
+import { absoluteTime } from "@/lib/time";
 import {
+	disableExternalAgentPrincipalMutationOptions,
+	externalAgentSessionsQueryOptions,
 	osQuery,
 	workExternalPrincipalsQueryOptions,
 	projectListQueryOptions,
@@ -110,6 +115,23 @@ function GrantControl({
 		grant?.actions ?? ["specification", "cancellation"],
 	);
 	const cache = useQueryClient();
+	const [showSessions, setShowSessions] = useState(false);
+	const [confirmingDisable, setConfirmingDisable] = useState(false);
+	const [reason, setReason] = useState("");
+	const sessions = useQuery({
+		...externalAgentSessionsQueryOptions(organizationId, principalId),
+		enabled: showSessions,
+	});
+	const disable = useMutation({
+		...disableExternalAgentPrincipalMutationOptions(),
+		onSuccess: async () => {
+			setConfirmingDisable(false);
+			setReason("");
+			await cache.invalidateQueries({
+				queryKey: osQuery.externalAgentIdentity.listPrincipals.key(),
+			});
+		},
+	});
 	const change = useMutation({
 		mutationFn: (next: Grant | null) =>
 			osApi.externalAgentIdentity.setWorkManagement({
@@ -238,6 +260,98 @@ function GrantControl({
 					Save grant
 				</Button>
 			</div>
+			<div className="grid gap-2 border-kumo-line border-t pt-3">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<Button
+						size="sm"
+						variant="outline"
+						aria-expanded={showSessions}
+						onClick={() => setShowSessions(!showSessions)}
+					>
+						{showSessions ? "Hide sessions" : "Show sessions"}
+					</Button>
+					{status === "active" && (
+						<Button
+							size="sm"
+							variant="destructive"
+							onClick={() => setConfirmingDisable(true)}
+						>
+							Disable agent
+						</Button>
+					)}
+				</div>
+				{showSessions && (
+					<div aria-label={`Sessions for ${name}`} className="grid gap-2">
+						{sessions.isPending && <LoadingArea label="Loading sessions" />}
+						{sessions.error && (
+							<Text as="p" aria-live="assertive" tone="error">
+								{sessions.error.message}
+							</Text>
+						)}
+						{sessions.data?.length === 0 && (
+							<Text as="p" tone="secondary">
+								No sessions recorded.
+							</Text>
+						)}
+						{sessions.data?.map((session) => (
+							<div
+								key={session.id}
+								className="grid gap-x-4 gap-y-1 rounded-lg border border-kumo-line bg-kumo-recessed px-3 py-2 sm:grid-cols-2"
+							>
+								<Text as="p" weight="medium">
+									{session.harness} {session.harnessVersion} · {session.modelId}
+								</Text>
+								<div>
+									<Badge
+										variant={
+											session.status === "active" ? "success" : "outline"
+										}
+									>
+										{session.status}
+									</Badge>
+								</div>
+								<Text as="p" role="label" tone="secondary">
+									Started {absoluteTime(session.startedAt)}
+								</Text>
+								<Text as="p" role="label" tone="secondary">
+									Last seen {absoluteTime(session.lastSeenAt)}
+								</Text>
+							</div>
+						))}
+					</div>
+				)}
+			</div>
+			<ConfirmDialog
+				open={confirmingDisable}
+				onOpenChange={(open) => {
+					setConfirmingDisable(open);
+					if (!open) disable.reset();
+				}}
+				title={`Disable ${name}?`}
+				description="The agent and its credentials stop working right away. Its history stays visible."
+				confirmLabel="Disable agent"
+				pendingLabel="Disabling…"
+				retryLabel="Try again"
+				destructive
+				isPending={disable.isPending}
+				confirmDisabled={reason.trim().length === 0}
+				error={disable.error}
+				onConfirm={() =>
+					disable.mutate({
+						organizationId,
+						principalId,
+						reason: reason.trim(),
+					})
+				}
+			>
+				<Textarea
+					aria-label="Reason for disabling"
+					placeholder="Why is this agent being disabled?"
+					maxLength={1000}
+					value={reason}
+					onChange={(event) => setReason(event.target.value)}
+				/>
+			</ConfirmDialog>
 			{change.isPending && (
 				<Text as="p" aria-live="polite" tone="secondary">
 					Saving…

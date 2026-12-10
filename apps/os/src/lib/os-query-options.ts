@@ -2467,3 +2467,15 @@ export const workExternalPrincipalsQueryOptions = (organizationId: string) =>
 	osQuery.externalAgentIdentity.listPrincipals.queryOptions({
 		input: { organizationId, limit: 100 },
 	});
+
+/** Sessions of one external agent; owner/admin only, newest first by the API. */
+export const externalAgentSessionsQueryOptions = (
+	organizationId: string,
+	principalId: string,
+) =>
+	osQuery.externalAgentIdentity.listSessions.queryOptions({
+		input: { organizationId, principalId, limit: 50 },
+	});
+
+export const disableExternalAgentPrincipalMutationOptions = () =>
+	osQuery.externalAgentIdentity.disablePrincipal.mutationOptions();

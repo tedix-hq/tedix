@@ -8,12 +8,16 @@ const mocks = vi.hoisted(() => ({
 	role: "owner",
 	list: vi.fn(),
 	set: vi.fn(),
+	sessions: vi.fn(),
+	disable: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		externalAgentIdentity: {
 			listPrincipals: mocks.list,
 			setWorkManagement: mocks.set,
+			listSessions: mocks.sessions,
+			disablePrincipal: mocks.disable,
 		},
 		projects: { list: vi.fn(async () => ({ data: [] })) },
 	},
@@ -46,6 +50,20 @@ beforeEach(() => {
 	]);
 	mocks.set.mockReset();
 	mocks.set.mockResolvedValue({});
+	mocks.sessions.mockReset();
+	mocks.sessions.mockResolvedValue([
+		{
+			id: "session-example",
+			harness: "codex",
+			harnessVersion: "1.0",
+			modelId: "model-example",
+			status: "active",
+			startedAt: "2026-12-01T10:00:00.000Z",
+			lastSeenAt: "2026-12-01T11:00:00.000Z",
+		},
+	]);
+	mocks.disable.mockReset();
+	mocks.disable.mockResolvedValue({});
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -116,4 +134,41 @@ it("keeps owner controls and principal reads unavailable to members", async () =
 	expect(host.textContent).toContain("Only an organization owner or admin");
 	expect(mocks.list).not.toHaveBeenCalled();
 	expect(host.querySelector("button")).toBeNull();
+});
+it("shows sessions only after expanding the agent", async () => {
+	await render();
+	expect(mocks.sessions).not.toHaveBeenCalled();
+	await click("Show sessions");
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	});
+	expect(mocks.sessions.mock.calls[0]?.[0]).toMatchObject({
+		organizationId: "org-example",
+		principalId: "agent-example",
+	});
+	expect(host.textContent).toContain("codex 1.0 · model-example");
+});
+it("disables an agent only after a confirmed reason", async () => {
+	await render();
+	await click("Disable agent");
+	expect(mocks.disable).not.toHaveBeenCalled();
+	const dialog = document.body.querySelector("[role=alertdialog]")!;
+	const confirm = [...dialog.querySelectorAll("button")].find(
+		(entry) => entry.textContent === "Disable agent",
+	)!;
+	expect(confirm.disabled).toBe(true);
+	const reason = dialog.querySelector("textarea")!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(reason, "Leaked credential");
+		reason.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await act(async () => confirm.click());
+	expect(mocks.disable.mock.calls[0]?.[0]).toEqual({
+		organizationId: "org-example",
+		principalId: "agent-example",
+		reason: "Leaked credential",
+	});
 });
