@@ -55,7 +55,10 @@ export function modelsDevProviderForOrigin(
 	if (host === "api.openai.com") return "openai";
 	if (host === "openrouter.ai" || host.endsWith(".openrouter.ai"))
 		return "openrouter";
-	if (/^bedrock-runtime[.-].*\.amazonaws\.com$/.test(host))
+	if (
+		/^bedrock-runtime[.-].*\.amazonaws\.com$/.test(host) ||
+		/^bedrock-mantle\.[a-z0-9-]+\.api\.aws$/.test(host)
+	)
 		return "aws-bedrock";
 	return null;
 }

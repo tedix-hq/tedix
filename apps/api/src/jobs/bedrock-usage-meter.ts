@@ -50,6 +50,7 @@ import {
 	type BedrockBucketUsage,
 	type BedrockUsageReader,
 } from "../lib/aws-bedrock-usage";
+import { estimateModelsDevCost } from "../services/models-dev-catalog";
 import { createProviderUsagePricer } from "../services/provider-model-pricing";
 
 export interface BedrockUsageMeterEnv extends FleetAuthorityEnv {
@@ -308,6 +309,27 @@ export async function runBedrockUsageMeter(
 							},
 							tokenUsage,
 						);
+					// No governed rate: the models.dev price of the model estimates it.
+					let modelsDevEstimate = false;
+					if (price.reason === "missing_rate") {
+						const estimate = await estimateModelsDevCost(
+							db,
+							{
+								providerOrigin: `https://bedrock-runtime.${region}.amazonaws.com`,
+								modelId: candidate.modelId,
+							},
+							tokenUsage,
+						).catch(() => null);
+						if (estimate) {
+							price = {
+								costUsd: estimate.costUsd,
+								costMicros: null,
+								rateVersionId: estimate.rateVersionId,
+								reason: null,
+							};
+							modelsDevEstimate = true;
+						}
+					}
 					if (price.costUsd === null) unpriced++;
 					rows.push({
 						id: crypto.randomUUID(),
@@ -330,7 +352,12 @@ export async function runBedrockUsageMeter(
 						estimatedCostUsd: price.costUsd,
 						rateVersionId: price.rateVersionId,
 						costBasis: price.costUsd === null ? "unknown" : "governed_estimate",
-						costReason: price.costUsd === null ? price.reason : null,
+						costReason:
+							price.costUsd === null
+								? price.reason
+								: modelsDevEstimate
+									? "models_dev_estimate"
+									: null,
 						sessionCount: Math.max(1, metered.invocations),
 						success: true,
 						cached: false,

@@ -241,6 +241,20 @@ describe("gateway cost and immutable token identity", () => {
 			billingReservationId: execution.billingReservationId,
 		});
 	});
+	it("labels a models.dev price as models_dev_estimate", () => {
+		expect(
+			mapRowToCallCost(row(), "example-gateway", {
+				execution,
+				costUsd: 0.02,
+				rateVersionId: "models-dev:v3",
+				reason: null,
+			}),
+		).toMatchObject({
+			estimatedCostUsd: 0.02,
+			costReason: "models_dev_estimate",
+			rateVersionId: "models-dev:v3",
+		});
+	});
 	it.each([
 		{
 			execution: null,

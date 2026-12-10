@@ -549,7 +549,9 @@ export function mapRowToCallCost(
 				? isWorkersAi && row.success
 					? "invalid_reported_cost"
 					: (priced.reason ?? "invalid_reported_cost")
-				: costNote,
+				: priced.rateVersionId?.startsWith("models-dev:")
+					? "models_dev_estimate"
+					: costNote,
 		sessionCount: 1,
 		success: row.success,
 		cached: row.cached,
@@ -953,16 +955,17 @@ async function ingestGateway(
 					},
 					pricing!.usage,
 				);
-			// An organization's own Anthropic, OpenAI or Azure key has no governed
-			// rate: price it from models.dev (Azure lists OpenAI's prices), else
-			// take the Gateway's own estimate of the call.
+			// An organization's own Anthropic, OpenAI, Azure or Bedrock key with no
+			// governed rate is priced from models.dev (Azure lists OpenAI's prices),
+			// else the Gateway's own estimate of the call.
 			if (
 				identity &&
 				usagePrice?.reason === "missing_rate" &&
 				execution?.settlementMode === "external" &&
 				(execution.provider === "anthropic" ||
 					execution.provider === "openai" ||
-					execution.provider === "azure-openai")
+					execution.provider === "azure-openai" ||
+					execution.provider === "aws-bedrock")
 			) {
 				const estimate = await estimateModelsDevCost(
 					db,
