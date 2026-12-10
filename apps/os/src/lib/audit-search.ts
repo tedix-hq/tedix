@@ -10,8 +10,8 @@ import * as z from "zod/mini";
  * error page.
  *
  * `zod/mini` for the int (already in the entry chunk via `team-tabs.ts`); the
- * two string filters are hand-guarded like `canvas-search.ts`, deliberately —
- * this module is reachable from the route config in the shared entry chunk,
+ * string filters and days are hand-guarded like `canvas-search.ts`,
+ * deliberately — this module is reachable from the route config in the shared entry chunk,
  * and `z.string()` would be the first string schema there (~8 KiB minified of
  * new machinery for what one typeof covers).
  */
@@ -38,18 +38,70 @@ function filterParam(value: unknown, fallback: string): string {
 	return typeof value === "string" && value.length <= 255 ? value : fallback;
 }
 
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A calendar day as a date input writes it (`2026-12-01`), else "". */
+function dayParam(value: unknown): string {
+	return typeof value === "string" &&
+		DAY_PATTERN.test(value) &&
+		new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
+		? value
+		: "";
+}
+
+/**
+ * The first or last moment of a calendar day in the viewer's time zone, as
+ * the contract's ISO timestamp. A range is inclusive of both days.
+ */
+function dayBoundary(day: string, edge: "start" | "end"): string | undefined {
+	if (!dayParam(day)) return undefined;
+	const time = edge === "start" ? "00:00:00.000" : "23:59:59.999";
+	return new Date(`${day}T${time}`).toISOString();
+}
+
 export type AuditSearch = {
 	resourceType: string;
 	action: string;
+	/** Exact actor id: a person, tedi, coding assistant or service. */
+	actorId: string;
+	/** First day of the range (`YYYY-MM-DD`, local time), or "". */
+	from: string;
+	/** Last day of the range (`YYYY-MM-DD`, local time), or "". */
+	to: string;
 	page: number;
 	cursors?: string[];
 };
 
-export const AUDIT_DEFAULT_SEARCH: AuditSearch = {
+/** The filter fields of the URL state, without paging. */
+export type AuditFilterValues = Pick<
+	AuditSearch,
+	"resourceType" | "action" | "actorId" | "from" | "to"
+>;
+
+export const AUDIT_DEFAULT_FILTERS: AuditFilterValues = {
 	resourceType: AUDIT_ALL_RESOURCES,
 	action: "",
+	actorId: "",
+	from: "",
+	to: "",
+};
+
+export const AUDIT_DEFAULT_SEARCH: AuditSearch = {
+	...AUDIT_DEFAULT_FILTERS,
 	page: 1,
 };
+
+/** True when any filter narrows the trail; paging is not a filter. */
+export function hasAuditFilters(filters: AuditFilterValues): boolean {
+	return (
+		(filters.resourceType !== AUDIT_ALL_RESOURCES &&
+			filters.resourceType.trim() !== "") ||
+		filters.action.trim() !== "" ||
+		filters.actorId.trim() !== "" ||
+		filters.from !== "" ||
+		filters.to !== ""
+	);
+}
 
 /**
  * Function form with the `SearchSchemaInput` marker so links may omit any
@@ -60,6 +112,9 @@ export function validateAuditSearch(
 	search: {
 		resourceType?: string;
 		action?: string;
+		actorId?: string;
+		from?: string;
+		to?: string;
 		page?: number;
 		cursors?: string[];
 	} & SearchSchemaInput,
@@ -68,6 +123,9 @@ export function validateAuditSearch(
 	return {
 		resourceType: filterParam(raw.resourceType, AUDIT_ALL_RESOURCES),
 		action: filterParam(raw.action, ""),
+		actorId: filterParam(raw.actorId, ""),
+		from: dayParam(raw.from),
+		to: dayParam(raw.to),
 		page: pageSchema.parse(raw.page),
 		...(Array.isArray(raw.cursors) &&
 		raw.cursors.every(
@@ -89,11 +147,7 @@ export function validateAuditSearch(
  */
 export function isDefaultAuditSearch(search: AuditSearch): boolean {
 	return (
-		(search.resourceType === AUDIT_ALL_RESOURCES ||
-			search.resourceType.trim() === "") &&
-		search.action.trim() === "" &&
-		search.page === 1 &&
-		!search.cursors?.length
+		!hasAuditFilters(search) && search.page === 1 && !search.cursors?.length
 	);
 }
 
@@ -108,12 +162,18 @@ export function auditSearchInput(search: AuditSearch): {
 	cursor?: string;
 	resourceType?: string;
 	action?: string;
+	actorId?: string;
+	startDate?: string;
+	endDate?: string;
 } {
 	const resourceType =
 		search.resourceType === AUDIT_ALL_RESOURCES
 			? ""
 			: search.resourceType.trim();
 	const action = search.action.trim();
+	const actorId = search.actorId.trim();
+	const startDate = dayBoundary(search.from, "start");
+	const endDate = dayBoundary(search.to, "end");
 	return {
 		limit: AUDIT_PAGE_SIZE,
 		...(search.cursors?.length
@@ -121,6 +181,9 @@ export function auditSearchInput(search: AuditSearch): {
 			: { offset: (search.page - 1) * AUDIT_PAGE_SIZE }),
 		...(resourceType ? { resourceType } : {}),
 		...(action ? { action } : {}),
+		...(actorId ? { actorId } : {}),
+		...(startDate ? { startDate } : {}),
+		...(endDate ? { endDate } : {}),
 	};
 }
 
@@ -131,6 +194,9 @@ export function auditSearchInput(search: AuditSearch): {
 export function auditExportFilters(search: AuditSearch): {
 	resourceType?: string;
 	action?: string;
+	actorId?: string;
+	startDate?: string;
+	endDate?: string;
 } {
 	const {
 		limit: _limit,

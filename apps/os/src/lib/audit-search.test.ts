@@ -26,7 +26,23 @@ describe("validateAuditSearch", () => {
 				action: "record_skill",
 				page: 3,
 			}),
-		).toEqual({ resourceType: "skill", action: "record_skill", page: 3 });
+		).toEqual({
+			...AUDIT_DEFAULT_SEARCH,
+			resourceType: "skill",
+			action: "record_skill",
+			page: 3,
+		});
+	});
+
+	it("keeps an actor id and calendar days", () => {
+		expect(
+			parseSearch({ actorId: "user-1", from: "2026-12-01", to: "2026-12-09" }),
+		).toEqual({
+			...AUDIT_DEFAULT_SEARCH,
+			actorId: "user-1",
+			from: "2026-12-01",
+			to: "2026-12-09",
+		});
 	});
 
 	it("lands hand-typed junk on the default instead of an error page", () => {
@@ -37,6 +53,9 @@ describe("validateAuditSearch", () => {
 		expect(parseSearch({ resourceType: "a".repeat(256) }).resourceType).toBe(
 			AUDIT_ALL_RESOURCES,
 		);
+		expect(
+			parseSearch({ actorId: 7, from: "2026-02-31", to: "yesterday" }),
+		).toEqual(AUDIT_DEFAULT_SEARCH);
 	});
 });
 
@@ -45,7 +64,12 @@ describe("isDefaultAuditSearch", () => {
 		expect(isDefaultAuditSearch(AUDIT_DEFAULT_SEARCH)).toBe(true);
 		// Whitespace-only values are the same read as no filter.
 		expect(
-			isDefaultAuditSearch({ resourceType: "  ", action: " ", page: 1 }),
+			isDefaultAuditSearch({
+				...AUDIT_DEFAULT_SEARCH,
+				resourceType: "  ",
+				action: " ",
+				actorId: " ",
+			}),
 		).toBe(true);
 	});
 
@@ -59,6 +83,14 @@ describe("isDefaultAuditSearch", () => {
 		expect(isDefaultAuditSearch({ ...AUDIT_DEFAULT_SEARCH, page: 2 })).toBe(
 			false,
 		);
+		for (const filter of [
+			{ actorId: "user-1" },
+			{ from: "2026-12-01" },
+			{ to: "2026-12-09" },
+		])
+			expect(isDefaultAuditSearch({ ...AUDIT_DEFAULT_SEARCH, ...filter })).toBe(
+				false,
+			);
 	});
 });
 
@@ -75,12 +107,15 @@ describe("auditSearchInput", () => {
 
 	it("drops empty filters so no meaningless key variant is generated", () => {
 		const input = auditSearchInput({
-			resourceType: AUDIT_ALL_RESOURCES,
+			...AUDIT_DEFAULT_SEARCH,
 			action: "  ",
+			actorId: " ",
 			page: 2,
 		});
-		expect("resourceType" in input).toBe(false);
-		expect("action" in input).toBe(false);
+		expect(input).toEqual({
+			limit: AUDIT_PAGE_SIZE,
+			offset: AUDIT_PAGE_SIZE,
+		});
 	});
 
 	it("trims and forwards real filters", () => {
@@ -88,6 +123,9 @@ describe("auditSearchInput", () => {
 			auditSearchInput({
 				resourceType: " skill ",
 				action: " record_skill ",
+				actorId: " user-1 ",
+				from: "2026-12-01",
+				to: "2026-12-09",
 				page: 1,
 			}),
 		).toEqual({
@@ -95,6 +133,10 @@ describe("auditSearchInput", () => {
 			offset: 0,
 			resourceType: "skill",
 			action: "record_skill",
+			actorId: "user-1",
+			// Both days are whole local days, so the range includes the last one.
+			startDate: new Date("2026-12-01T00:00:00.000").toISOString(),
+			endDate: new Date("2026-12-09T23:59:59.999").toISOString(),
 		});
 	});
 });
@@ -105,9 +147,17 @@ describe("auditExportFilters", () => {
 			auditExportFilters({
 				resourceType: " skill ",
 				action: "record_skill",
+				actorId: "user-1",
+				from: "2026-12-01",
+				to: "",
 				page: 3,
 			}),
-		).toEqual({ resourceType: "skill", action: "record_skill" });
+		).toEqual({
+			resourceType: "skill",
+			action: "record_skill",
+			actorId: "user-1",
+			startDate: new Date("2026-12-01T00:00:00.000").toISOString(),
+		});
 	});
 
 	it("sends no filters for the unfiltered trail", () => {

@@ -53,10 +53,13 @@ import { Surface } from "@/components/kumo/surface";
 import { osApi } from "@/lib/api";
 import {
 	AUDIT_ALL_RESOURCES,
+	AUDIT_DEFAULT_FILTERS,
 	AUDIT_PAGE_SIZE,
+	type AuditFilterValues,
 	type AuditSearch,
 	auditExportFilters,
 	auditSearchInput,
+	hasAuditFilters,
 	isDefaultAuditSearch,
 } from "@/lib/audit-search";
 import {
@@ -466,42 +469,77 @@ export function AuditEmpty({ filtered }: { filtered: boolean }) {
 	);
 }
 
+/** One actor the filter suggests: an id with the name the trail shows. */
+export type AuditActorOption = { id: string; label: string };
+
 /**
- * The free-text escape hatch beside the facet tabs: exact-match `action` and
- * `resourceType` filters (the server filters with `eq`, so values must match
- * the raw strings the trail records — the tabs and each row's title attribute
- * surface them). Drafts are component state; only APPLIED values live in the
- * URL, so the parent re-keys this form on the applied pair to keep drafts
+ * Actors suggested by the actor filter: the people, tedis and agents in the
+ * events already loaded, named the way their rows are. Typing any other actor
+ * id still works; the server filters on the exact id.
+ */
+export function auditActorOptions(
+	events: readonly AuditEvent[],
+	tediNames: Record<string, string> = {},
+	directory: ActorDirectory = new Map(),
+): AuditActorOption[] {
+	const options = new Map<string, AuditActorOption>();
+	for (const event of events) {
+		if (event.actorType === "anonymous" || options.has(event.actorId)) continue;
+		const name = actorLabel(event, tediNames, directory);
+		const type = actorTypeLabel(event.actorType);
+		options.set(event.actorId, {
+			id: event.actorId,
+			label: name && name !== event.actorId ? `${name} (${type})` : type,
+		});
+	}
+	return [...options.values()].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function auditFilterSummary(applied: AuditFilterValues): string {
+	if (!hasAuditFilters(applied)) return "All actions · all resource types";
+	const parts = [
+		applied.action || "Any action",
+		applied.resourceType === AUDIT_ALL_RESOURCES ||
+		applied.resourceType.trim() === ""
+			? "All resource types"
+			: sentenceCase(applied.resourceType),
+		...(applied.actorId ? [`Actor ${applied.actorId}`] : []),
+		...(applied.from || applied.to
+			? [`${applied.from || "…"} to ${applied.to || "…"}`]
+			: []),
+	];
+	const active = [
+		applied.action.trim() !== "",
+		applied.resourceType !== AUDIT_ALL_RESOURCES &&
+			applied.resourceType.trim() !== "",
+		applied.actorId.trim() !== "",
+		applied.from !== "" || applied.to !== "",
+	].filter(Boolean).length;
+	return `${active} active · ${parts.join(" · ")}`;
+}
+
+/**
+ * The filter form beside the facet tabs: exact-match `action`,
+ * `resourceType` and actor id (the server filters with `eq`, so values must
+ * match the raw strings the trail records — the tabs, the suggestions and
+ * each row's title attribute surface them), plus an inclusive date range.
+ * Drafts are component state; only APPLIED values live in the URL, so the
+ * parent re-keys this form on the applied values to keep drafts
  * back/forward-correct.
  */
 export function AuditFilters({
-	appliedAction,
-	appliedResourceType,
+	applied,
+	actorOptions = [],
 	onApply,
 	onClear,
 }: {
-	appliedAction: string;
-	appliedResourceType: string;
-	onApply: (filters: { action: string; resourceType: string }) => void;
+	applied: AuditFilterValues;
+	actorOptions?: readonly AuditActorOption[];
+	onApply: (filters: AuditFilterValues) => void;
 	onClear: () => void;
 }) {
-	const hasApplied =
-		appliedAction.trim() !== "" ||
-		(appliedResourceType !== AUDIT_ALL_RESOURCES &&
-			appliedResourceType.trim() !== "");
-	const activeFilterCount = [
-		appliedAction.trim() !== "",
-		appliedResourceType !== AUDIT_ALL_RESOURCES &&
-			appliedResourceType.trim() !== "",
-	].filter(Boolean).length;
+	const hasApplied = hasAuditFilters(applied);
 	const [mobileFiltersOpen, setMobileFiltersOpen] = useState(hasApplied);
-	const summary = hasApplied
-		? `${activeFilterCount} active · ${appliedAction || "Any action"} · ${
-				appliedResourceType === AUDIT_ALL_RESOURCES
-					? "All resource types"
-					: sentenceCase(appliedResourceType)
-			}`
-		: "All actions · all resource types";
 
 	return (
 		<>
@@ -518,7 +556,7 @@ export function AuditFilters({
 					<span className="min-w-0">
 						<span className="block font-medium text-kumo-default">Filters</span>
 						<span className="block truncate text-kumo-subtle type-tedix-label">
-							{summary}
+							{auditFilterSummary(applied)}
 						</span>
 					</span>
 					<CaretDown
@@ -530,8 +568,8 @@ export function AuditFilters({
 					<div className="border-kumo-line border-t p-3">
 						<AuditFilterForm
 							appearance="inline"
-							appliedAction={appliedAction}
-							appliedResourceType={appliedResourceType}
+							applied={applied}
+							actorOptions={actorOptions}
 							onApply={onApply}
 							onClear={onClear}
 						/>
@@ -541,8 +579,8 @@ export function AuditFilters({
 			<div className="hidden md:block">
 				<AuditFilterForm
 					appearance="inline"
-					appliedAction={appliedAction}
-					appliedResourceType={appliedResourceType}
+					applied={applied}
+					actorOptions={actorOptions}
 					onApply={onApply}
 					onClear={onClear}
 				/>
@@ -551,45 +589,57 @@ export function AuditFilters({
 	);
 }
 
+const auditFilterFormSchema = z
+	.object({
+		action: z.string().trim(),
+		resourceType: z.string().trim(),
+		actorId: z.string().trim(),
+		from: z.string(),
+		to: z.string(),
+	})
+	.refine((value) => !value.from || !value.to || value.from <= value.to, {
+		path: ["to"],
+		message: "Choose a day on or after the start day.",
+	});
+
 function AuditFilterForm({
 	appearance,
-	appliedAction,
-	appliedResourceType,
+	applied,
+	actorOptions,
 	onApply,
 	onClear,
 }: {
 	appearance?: "bounded" | "inline";
-	appliedAction: string;
-	appliedResourceType: string;
-	onApply: (filters: { action: string; resourceType: string }) => void;
+	applied: AuditFilterValues;
+	actorOptions: readonly AuditActorOption[];
+	onApply: (filters: AuditFilterValues) => void;
 	onClear: () => void;
 }) {
 	const actionListId = useId();
+	const actorListId = useId();
 	const form = useZodForm({
-		schema: z.object({
-			action: z.string().trim(),
-			resourceType: z.string().trim(),
-		}),
+		schema: auditFilterFormSchema,
 		defaultValues: {
-			action: appliedAction,
+			action: applied.action,
 			resourceType:
-				appliedResourceType === AUDIT_ALL_RESOURCES ? "" : appliedResourceType,
+				applied.resourceType === AUDIT_ALL_RESOURCES
+					? ""
+					: applied.resourceType,
+			actorId: applied.actorId,
+			from: applied.from,
+			to: applied.to,
 		},
 		onSubmit: ({ value }) =>
 			onApply({
-				action: value.action,
+				...value,
 				resourceType: value.resourceType || AUDIT_ALL_RESOURCES,
 			}),
 	});
-	const hasApplied =
-		appliedAction.trim() !== "" ||
-		(appliedResourceType !== AUDIT_ALL_RESOURCES &&
-			appliedResourceType.trim() !== "");
 
 	return (
 		<PageToolbar aria-label="Audit filters" appearance={appearance}>
 			<form
-				className="grid w-full gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+				className="grid w-full gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto] sm:items-end"
 				onSubmit={(event) => {
 					event.preventDefault();
 					void form.handleSubmit();
@@ -619,11 +669,33 @@ function AuditFilterForm({
 						/>
 					)}
 				</FormField>
+				<FormField form={form} name="actorId" label="Actor">
+					{(field, meta) => (
+						<FormInput
+							field={field}
+							{...meta}
+							placeholder="Choose someone or type an actor ID"
+							list={actorListId}
+							autoComplete="off"
+						/>
+					)}
+				</FormField>
+				<datalist id={actorListId}>
+					{actorOptions.map((actor) => (
+						<option key={actor.id} value={actor.id} label={actor.label} />
+					))}
+				</datalist>
+				<FormField form={form} name="from" label="From">
+					{(field, meta) => <FormInput field={field} {...meta} type="date" />}
+				</FormField>
+				<FormField form={form} name="to" label="To">
+					{(field, meta) => <FormInput field={field} {...meta} type="date" />}
+				</FormField>
 				<div className="flex gap-2">
 					<Button type="submit" size="sm" variant="secondary">
 						Apply
 					</Button>
-					{hasApplied ? (
+					{hasAuditFilters(applied) ? (
 						<Button type="button" size="sm" variant="ghost" onClick={onClear}>
 							Clear
 						</Button>
@@ -747,6 +819,16 @@ export function AuditPage({
 
 	const activeQuery = defaultView ? events : filteredEvents;
 	const tediNames = useTediNames();
+	const directory = useContext(WorkActorDirectoryContext);
+	const actorOptions = useMemo(
+		() =>
+			auditActorOptions(
+				[...(events.data?.data ?? []), ...(filteredEvents.data?.data ?? [])],
+				tediNames,
+				directory,
+			),
+		[events.data, filteredEvents.data, tediNames, directory],
+	);
 
 	const facets = useMemo(
 		() => resourceTypeFacets(events.data?.data ?? []),
@@ -759,7 +841,7 @@ export function AuditPage({
 		facet === AUDIT_ALL_RESOURCES || facets.includes(facet)
 			? facets
 			: [...facets, facet];
-	const filtered = facet !== AUDIT_ALL_RESOURCES || search.action.trim() !== "";
+	const filtered = hasAuditFilters(search);
 
 	return (
 		<PageShell
@@ -813,21 +895,22 @@ export function AuditPage({
 					}
 				/>
 				<AuditFilters
-					// Re-key on the applied pair so a back/forward navigation reseeds
-					// the drafts from the URL instead of showing stale text.
-					key={`${search.action}\u0000${search.resourceType}`}
-					appliedAction={search.action}
-					appliedResourceType={search.resourceType}
-					onApply={({ action, resourceType }) =>
-						onSearchChange({ action, resourceType, page: 1, cursors: [] })
+					// Re-key on the applied values so a back/forward navigation
+					// reseeds the drafts from the URL instead of showing stale text.
+					key={[
+						search.action,
+						search.resourceType,
+						search.actorId,
+						search.from,
+						search.to,
+					].join("\u0000")}
+					applied={search}
+					actorOptions={actorOptions}
+					onApply={(filters) =>
+						onSearchChange({ ...filters, page: 1, cursors: [] })
 					}
 					onClear={() =>
-						onSearchChange({
-							action: "",
-							resourceType: AUDIT_ALL_RESOURCES,
-							page: 1,
-							cursors: [],
-						})
+						onSearchChange({ ...AUDIT_DEFAULT_FILTERS, page: 1, cursors: [] })
 					}
 				/>
 				<ListState

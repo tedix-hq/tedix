@@ -2,6 +2,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { encodeAuditCursor } from "@tedix/api-contract/schemas/audit-cursor";
 import {
+	AUDIT_DEFAULT_FILTERS,
 	AUDIT_DEFAULT_SEARCH,
 	auditSearchInput,
 	type AuditSearch,
@@ -9,7 +10,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Collection } from "@/components/kumo/page";
-import { AUDIT_ALL_RESOURCES, AUDIT_PAGE_SIZE } from "@/lib/audit-search";
+import { AUDIT_PAGE_SIZE } from "@/lib/audit-search";
 import { auditSearchQueryOptions } from "@/lib/os-query-options";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -18,6 +19,7 @@ import {
 	actorTone,
 	actorTypeLabel,
 	AuditActorChip,
+	auditActorOptions,
 	type AuditEvent,
 	AuditEventDetails,
 	AuditEventRow,
@@ -49,10 +51,7 @@ function renderAuditPage() {
 	return new DOMParser().parseFromString(
 		renderToStaticMarkup(
 			<QueryClientProvider client={client}>
-				<AuditPage
-					search={{ resourceType: AUDIT_ALL_RESOURCES, action: "", page: 1 }}
-					onSearchChange={() => {}}
-				/>
+				<AuditPage search={AUDIT_DEFAULT_SEARCH} onSearchChange={() => {}} />
 			</QueryClientProvider>,
 		),
 		"text/html",
@@ -311,8 +310,11 @@ describe("AuditFilters", () => {
 	it("seeds the drafts from the applied URL values", () => {
 		const html = renderToStaticMarkup(
 			<AuditFilters
-				appliedAction="record_skill"
-				appliedResourceType="skill"
+				applied={{
+					...AUDIT_DEFAULT_FILTERS,
+					action: "record_skill",
+					resourceType: "skill",
+				}}
 				onApply={noop}
 				onClear={noop}
 			/>,
@@ -325,8 +327,7 @@ describe("AuditFilters", () => {
 	it("shows the 'all' sentinel as an empty resource-type draft with no Clear", () => {
 		const html = renderToStaticMarkup(
 			<AuditFilters
-				appliedAction=""
-				appliedResourceType="all"
+				applied={{ ...AUDIT_DEFAULT_FILTERS, action: "", resourceType: "all" }}
 				onApply={noop}
 				onClear={noop}
 			/>,
@@ -338,17 +339,18 @@ describe("AuditFilters", () => {
 	it("uses integrated Kumo fields inside one bounded operational toolbar", () => {
 		const html = renderToStaticMarkup(
 			<AuditFilters
-				appliedAction=""
-				appliedResourceType="all"
+				applied={{ ...AUDIT_DEFAULT_FILTERS, action: "", resourceType: "all" }}
 				onApply={noop}
 				onClear={noop}
 			/>,
 		);
 		// The closed phone disclosure does not mount hidden form controls; the
 		// desktop lane remains the only rendered form in the default view.
-		expect(html.match(/data-slot="input"/g)).toHaveLength(2);
+		expect(html.match(/data-slot="input"/g)).toHaveLength(5);
 		expect(html).toContain(">Action<");
 		expect(html).toContain(">Resource type<");
+		expect(html).toContain(">Actor<");
+		expect(html.match(/type="date"/g)).toHaveLength(2);
 		expect(html).toContain('data-slot="page-toolbar"');
 		expect(html).toContain('data-tier="well"');
 		expect(html).toContain('aria-label="Audit filters"');
@@ -360,8 +362,7 @@ describe("AuditFilters", () => {
 	it("collapses default phone filters behind a labelled Kumo disclosure", () => {
 		const html = renderToStaticMarkup(
 			<AuditFilters
-				appliedAction=""
-				appliedResourceType="all"
+				applied={{ ...AUDIT_DEFAULT_FILTERS, action: "", resourceType: "all" }}
 				onApply={noop}
 				onClear={noop}
 			/>,
@@ -375,8 +376,11 @@ describe("AuditFilters", () => {
 	it("summarizes applied phone filters and renders their clear action", () => {
 		const html = renderToStaticMarkup(
 			<AuditFilters
-				appliedAction="record_skill"
-				appliedResourceType="skill"
+				applied={{
+					...AUDIT_DEFAULT_FILTERS,
+					action: "record_skill",
+					resourceType: "skill",
+				}}
 				onApply={noop}
 				onClear={noop}
 			/>,
@@ -384,9 +388,118 @@ describe("AuditFilters", () => {
 		expect(html).toContain("2 active · record_skill · Skill");
 		expect(html).toContain("rotate-180");
 		expect(html).toContain('data-appearance="inline"');
-		expect(html.match(/data-slot="input"/g)).toHaveLength(4);
+		expect(html.match(/data-slot="input"/g)).toHaveLength(10);
 		expect(html).toContain(">Clear<");
 	});
+});
+
+it("suggests the actors already shown while accepting any actor id", () => {
+	const directory = new Map([["user:U123", { name: "Sample Owner" }]]);
+	const options = auditActorOptions(
+		[
+			event({ actorType: "user", actorId: "U123" }),
+			event({ actorType: "user", actorId: "U123" }),
+			event({ actorType: "tedi", actorId: "tedi-1" }),
+			event({ actorType: "anonymous", actorId: "anon" }),
+		],
+		{ "tedi-1": "Scout" },
+		directory,
+	);
+	expect(options).toEqual([
+		{ id: "U123", label: "Sample Owner (Person)" },
+		{ id: "tedi-1", label: "Scout (Tedi)" },
+	]);
+	const doc = new DOMParser().parseFromString(
+		renderToStaticMarkup(
+			<AuditFilters
+				applied={{
+					...AUDIT_DEFAULT_FILTERS,
+					actorId: "custom-actor",
+					from: "2026-12-01",
+					to: "2026-12-09",
+				}}
+				actorOptions={options}
+				onApply={() => {}}
+				onClear={() => {}}
+			/>,
+		),
+		"text/html",
+	);
+	const input = doc.querySelector('input[name="actorId"]');
+	expect(input?.getAttribute("value")).toBe("custom-actor");
+	const list = doc.getElementById(input?.getAttribute("list") ?? "");
+	expect(
+		list?.querySelector('option[value="U123"]')?.getAttribute("label"),
+	).toBe("Sample Owner (Person)");
+	expect(doc.querySelector('input[name="from"]')?.getAttribute("value")).toBe(
+		"2026-12-01",
+	);
+	expect(doc.querySelector('input[name="to"]')?.getAttribute("value")).toBe(
+		"2026-12-09",
+	);
+	expect(doc.body.textContent).toContain(
+		"2 active · Any action · All resource types · Actor custom-actor · 2026-12-01 to 2026-12-09",
+	);
+});
+
+it("applies actor and date filters from page 2 back to the first page", async () => {
+	const cursor = encodeAuditCursor({
+		timestamp: baseEvent.timestamp,
+		id: baseEvent.id,
+	});
+	const client = new QueryClient({
+		defaultOptions: { queries: { enabled: false, retry: false } },
+	});
+	const changes: Partial<AuditSearch>[] = [];
+	const host = document.createElement("div");
+	document.body.append(host);
+	const root = createRoot(host);
+	const type = (name: string, value: string) => {
+		const input = host.querySelector<HTMLInputElement>(
+			`input[name="${name}"]`,
+		)!;
+		Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)!.set!.call(input, value);
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+	};
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<AuditPage
+						search={{ ...AUDIT_DEFAULT_SEARCH, page: 2, cursors: [cursor] }}
+						onSearchChange={(update) => changes.push(update)}
+					/>
+				</QueryClientProvider>,
+			),
+		);
+		await act(async () => {
+			type("actorId", "user-1");
+			type("from", "2026-12-01");
+			type("to", "2026-12-09");
+		});
+		await act(async () =>
+			[...host.querySelectorAll("button")]
+				.find((button) => button.textContent === "Apply")!
+				.click(),
+		);
+		expect(changes).toEqual([
+			{
+				...AUDIT_DEFAULT_FILTERS,
+				actorId: "user-1",
+				from: "2026-12-01",
+				to: "2026-12-09",
+				page: 1,
+				cursors: [],
+			},
+		]);
+	} finally {
+		await act(async () => root.unmount());
+		host.remove();
+		client.clear();
+	}
 });
 
 describe("AuditPage", () => {
@@ -426,10 +539,7 @@ describe("AuditPage", () => {
 		return new DOMParser().parseFromString(
 			renderToStaticMarkup(
 				<QueryClientProvider client={client}>
-					<AuditPage
-						search={{ resourceType: AUDIT_ALL_RESOURCES, action: "", page: 1 }}
-						onSearchChange={() => {}}
-					/>
+					<AuditPage search={AUDIT_DEFAULT_SEARCH} onSearchChange={() => {}} />
 				</QueryClientProvider>,
 			),
 			"text/html",
@@ -500,8 +610,11 @@ it("suggests typed settings actions while retaining custom action input", () => 
 	const doc = new DOMParser().parseFromString(
 		renderToStaticMarkup(
 			<AuditFilters
-				appliedAction="custom.event"
-				appliedResourceType="all"
+				applied={{
+					...AUDIT_DEFAULT_FILTERS,
+					action: "custom.event",
+					resourceType: "all",
+				}}
 				onApply={() => {}}
 				onClear={() => {}}
 			/>,

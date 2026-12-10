@@ -15,6 +15,9 @@ export const Route = createFileRoute("/_session/_tenant/audit")({
 	loaderDeps: ({ search }) => ({
 		resourceType: search.resourceType,
 		action: search.action,
+		actorId: search.actorId,
+		from: search.from,
+		to: search.to,
 		page: search.page,
 		cursors: search.cursors,
 	}),
