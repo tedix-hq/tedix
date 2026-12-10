@@ -28,6 +28,7 @@ const dutySchema = z.object({
 	exits: z.array(z.number().finite()),
 	retryAt: timestamp.nullable(),
 	lastProblem: z.string().max(500).nullable(),
+	lastExitStderr: z.string().max(400).nullable().optional(),
 	problemSince: timestamp.nullable().optional(),
 });
 const fileSchema = z.object({
@@ -35,6 +36,10 @@ const fileSchema = z.object({
 	duties: z.array(dutySchema),
 });
 export type SupervisorDutyStatus = z.infer<typeof dutySchema>;
+
+export function dutyProblemText(duty: SupervisorDutyStatus): string {
+	return [duty.lastProblem, duty.lastExitStderr].filter(Boolean).join(" — ");
+}
 
 export function readDutyStatuses(
 	env: NodeJS.ProcessEnv,
@@ -158,6 +163,7 @@ export function recordDutyStatus(
 		lastProblem: null,
 		...previous,
 		...identity,
+		...(update.lastProblem !== undefined ? { lastExitStderr: null } : {}),
 		...update,
 		observedAt: new Date(now).toISOString(),
 		problemSince: problem

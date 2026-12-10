@@ -15723,8 +15723,13 @@ export async function runLaneServe(
 		stopWaiting.abort();
 		dispatcher?.stop();
 	};
-	process.on("SIGTERM", stop);
-	process.on("SIGINT", stop);
+	let stopSignal: NodeJS.Signals | undefined;
+	const stopBySignal = (signal: NodeJS.Signals) => {
+		stopSignal ??= signal;
+		stop();
+	};
+	process.on("SIGTERM", stopBySignal);
+	process.on("SIGINT", stopBySignal);
 	try {
 		// The supervisor reads this record: a runner that waits has not missed
 		// its pass, and an earlier runner that outlives its drain time is hung.
@@ -15834,11 +15839,13 @@ export async function runLaneServe(
 			);
 		return updating ? RUNNER_UPDATE_EXIT_CODE : 0;
 	} finally {
-		process.off("SIGTERM", stop);
-		process.off("SIGINT", stop);
+		process.off("SIGTERM", stopBySignal);
+		process.off("SIGINT", stopBySignal);
 		if (readRunnerLockWait(directory, process.pid))
 			writeRunnerLockWait(directory, undefined);
 		for (const lock of locks) lock.release();
+		// Let the parent observe the original signal after the runner has drained.
+		if (stopSignal) process.kill(process.pid, stopSignal);
 		// Lease and heartbeat timers of abandoned work would keep this process,
 		// and its stale heartbeats, alive after the lock is released.
 		if (abandoned) process.exit(updating ? RUNNER_UPDATE_EXIT_CODE : 0);

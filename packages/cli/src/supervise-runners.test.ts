@@ -1,13 +1,18 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { beginFileLock } from "./local-file-lock";
+import { buildStatusReport, renderStatusReport } from "./status";
+import { listRunners } from "./supervise";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	hasRetainedRunners,
@@ -16,6 +21,7 @@ import {
 	RunnerDuties,
 	type RunnerDuty,
 	runnerKey,
+	runnerLogPath,
 } from "./supervise-runners";
 const runner = (extra: Partial<RunnerDuty> = {}): RunnerDuty => ({
 	workspace: "fixture",
@@ -57,7 +63,7 @@ describe("running the dispatchers", () => {
 			log: (line) => lines.push(line),
 			program: () => ["/bin/tedix", []],
 			spawn: (_command, args) => {
-				let listener: ((code: number | null) => void) | undefined;
+				let listener: Parameters<RunnerChild["onExit"]>[0] | undefined;
 				const child: Fake = {
 					pid: nextPid++,
 					args,
@@ -68,7 +74,7 @@ describe("running the dispatchers", () => {
 						child.signal = signal;
 						child.exit(143);
 					},
-					exit: (code) => listener?.(code),
+					exit: (code) => listener?.(code, null),
 				};
 				spawned.push(child);
 				return child;
@@ -94,6 +100,69 @@ describe("running the dispatchers", () => {
 				join(config, "supervisor", "runners", `${runnerKey(l)}.json`),
 		};
 	}
+
+	test("reports SIGTERM and the last stderr line after a supervised runner drains", async () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		const duty = runner({ repo: config });
+		const lock = beginFileLock(
+			join(config, "dispatchers", runnerKey(duty), "lock"),
+		);
+		const cli = join(import.meta.dir, "index.ts");
+		const supervisor = new RunnerDuties({
+			env,
+			program: () => [process.execPath, [cli]],
+			log: () => {},
+		});
+		const errorLine = `Dispatcher waiting for ${process.pid} to finish draining`;
+		const reason = `Runner stopped by SIGTERM — ${errorLine}`;
+		const log = runnerLogPath(env, duty);
+		writeFileSync(
+			join(config, RUNNERS_FILE),
+			JSON.stringify({ version: 1, runners: [duty] }),
+		);
+		try {
+			supervisor.tick();
+			const pid = supervisor.status()[0]?.pid;
+			expect(pid).toBeGreaterThan(1);
+			// A lock holder keeps the runner local and tells us its signal handler is installed.
+			for (
+				let i = 0;
+				i < 200 && !readFileSync(log, "utf8").includes(errorLine);
+				i++
+			)
+				await sleep(10);
+			expect(readFileSync(log, "utf8")).toContain(errorLine);
+			process.kill(pid!, "SIGTERM");
+			for (let i = 0; i < 200 && supervisor.status().length; i++)
+				await sleep(10);
+
+			const duties = readDutyStatuses(env);
+			expect(duties[0]).toMatchObject({
+				state: "waiting",
+				lastExitCode: null,
+				lastProblem: "Runner stopped by SIGTERM",
+				lastExitStderr: errorLine,
+			});
+			const status = buildStatusReport({
+				conversationId: "fixture",
+				runSet: {},
+				duties,
+				workspace: duty.workspace,
+				organization: duty.organization,
+			});
+			expect(renderStatusReport(status, { json: false })).toContain(reason);
+			const output = spyOn(console, "log").mockImplementation(() => {});
+			try {
+				expect(listRunners(env, { tty: true })).toBe(0);
+				expect(output.mock.calls[0]?.[0]).toContain(reason);
+			} finally {
+				output.mockRestore();
+			}
+		} finally {
+			supervisor.stop();
+			lock.release();
+		}
+	});
 
 	test("adopts a child that outlived the previous supervisor instead of starting a second one", () => {
 		const f = setup();

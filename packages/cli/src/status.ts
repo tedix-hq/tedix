@@ -7,7 +7,10 @@ import {
 } from "./home-payload";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { normalizeCodeResult } from "./code-result";
-import type { SupervisorDutyStatus } from "./supervise-duty-status";
+import {
+	dutyProblemText,
+	type SupervisorDutyStatus,
+} from "./supervise-duty-status";
 
 /**
  * Compact operator dashboard built purely from already-fetched gateway reads.
@@ -157,7 +160,7 @@ export function buildStatusReport(input: {
 		.map((duty) => ({
 			id: duty.id,
 			executor: duty.executor,
-			reason: duty.lastProblem!,
+			reason: dutyProblemText(duty),
 		}));
 	try {
 		// Both reads run as Code Mode, so a payload may still be the gateway

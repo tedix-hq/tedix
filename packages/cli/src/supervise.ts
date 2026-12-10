@@ -112,6 +112,7 @@ import {
 	RunnerDuties,
 	hasRetainedRunners,
 	runnerKey,
+	runnerLogPath,
 	readRunnerDuties,
 	findRunnerDuty,
 	removeRunnerDuty,
@@ -121,7 +122,10 @@ import { machineToolsIdentity } from "./lane-machine-tools";
 import { MachineToolsDuty } from "./supervise-machine-tools";
 import { parseLogsArgs, runLogs } from "./supervise-logs";
 import { LeadDuty, type LeadRun } from "./supervise-lead";
-import { readDutyStatuses } from "./supervise-duty-status";
+import {
+	dutyProblemText,
+	readAvailableDutyStatuses,
+} from "./supervise-duty-status";
 import { laneProcessIdentity } from "./lane-process-recovery";
 import { installNewerRelease } from "./update";
 
@@ -1623,10 +1627,14 @@ export function listRunners(
 		);
 		return 1;
 	}
+	const duties = readAvailableDutyStatuses(env);
+	const dutiesById = new Map(duties.map((duty) => [duty.id, duty]));
 	const rows = runners.map((runner) => {
+		const key = runnerKey(runner);
+		const duty = dutiesById.get(key);
 		const pid = runnerChildPid(env, runner);
 		return {
-			runner: runnerKey(runner),
+			runner: key,
 			executor: runner.executor,
 			organization: runner.organization,
 			workspace: runner.workspace,
@@ -1637,10 +1645,8 @@ export function listRunners(
 				: {}),
 			running: pid !== null,
 			pid,
-			log: join(
-				configDir(env),
-				`dev.tedix.lane-serve.${runnerKey(runner)}.log`,
-			),
+			log: runnerLogPath(env, runner),
+			...(duty?.lastProblem ? { problem: dutyProblemText(duty) } : {}),
 		};
 	});
 	const tty = options.tty ?? process.stdout.isTTY === true;
@@ -1651,7 +1657,7 @@ export function listRunners(
 		}
 		console.log(
 			renderTable([
-				["RUNNER", "EXECUTOR", "PROJECT", "STATE", "PID", "LOG"],
+				["RUNNER", "EXECUTOR", "PROJECT", "STATE", "PID", "LOG", "PROBLEM"],
 				...rows.map((row) => [
 					row.runner,
 					row.executor,
@@ -1659,6 +1665,7 @@ export function listRunners(
 					row.running ? "running" : row.enabled ? "stopped" : "disabled",
 					row.pid === null ? "-" : String(row.pid),
 					row.log,
+					row.problem ?? "-",
 				]),
 			]),
 		);
@@ -1669,7 +1676,7 @@ export function listRunners(
 			{
 				file: join(configDir(env), RUNNERS_FILE),
 				runners: rows,
-				duties: readDutyStatuses(env),
+				duties,
 			},
 			null,
 			2,

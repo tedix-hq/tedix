@@ -13,6 +13,7 @@ import { createHash } from "node:crypto";
 import {
 	closeSync,
 	existsSync,
+	fstatSync,
 	ftruncateSync,
 	mkdirSync,
 	openSync,
@@ -27,6 +28,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
 import {
 	readRunnerPolicy,
@@ -303,6 +305,7 @@ export function runnerLogPath(
 export const RUNNER_LOG_CAP_BYTES = 8 * 1024 * 1024;
 /** How much of an over-cap runner log is kept; the newest lines diagnose best. */
 export const RUNNER_LOG_KEEP_BYTES = 2 * 1024 * 1024;
+const RUNNER_LOG_CAP_MARKER = "tedix supervisor capped this log past";
 
 /**
  * Caps a runner's log in place. The dispatcher's inherited descriptor stays
@@ -318,7 +321,7 @@ export function capRunnerLog(path: string): void {
 		try {
 			const kept = Math.min(RUNNER_LOG_KEEP_BYTES, size);
 			const marker = Buffer.from(
-				`${new Date().toISOString()} tedix supervisor capped this log past ${RUNNER_LOG_CAP_BYTES} bytes; older lines were dropped\n`,
+				`${new Date().toISOString()} ${RUNNER_LOG_CAP_MARKER} ${RUNNER_LOG_CAP_BYTES} bytes; older lines were dropped\n`,
 			);
 			const buffer = Buffer.alloc(kept - marker.length);
 			readSync(fd, buffer, 0, buffer.length, size - buffer.length);
@@ -332,6 +335,27 @@ export function capRunnerLog(path: string): void {
 		}
 	} catch {
 		// Log hygiene is best effort; the runner keeps serving.
+	}
+}
+
+function lastRunnerErrorLine(path: string): string | null {
+	try {
+		const fd = openSync(path, "r");
+		try {
+			const size = fstatSync(fd).size;
+			const buffer = Buffer.alloc(Math.min(size, 8192));
+			const read = readSync(fd, buffer, 0, buffer.length, size - buffer.length);
+			const tail = stripVTControlCharacters(buffer.toString("utf8", 0, read));
+			const line = tail
+				.split(/\r?\n/)
+				.reverse()
+				.find((line) => line.trim() && !line.includes(RUNNER_LOG_CAP_MARKER));
+			return line?.trim().slice(0, 400) ?? null;
+		} finally {
+			closeSync(fd);
+		}
+	} catch {
+		return null;
 	}
 }
 
@@ -537,35 +561,49 @@ export function setRunnerEnabled(
 
 export interface RunnerChild {
 	pid: number;
-	onExit(listener: (code: number | null) => void): void;
+	onExit(
+		listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+	): void;
 	stop(signal: NodeJS.Signals): void;
 }
 export type SpawnRunner = (
 	command: string,
 	args: string[],
-	options: { cwd: string; env: NodeJS.ProcessEnv; log: string },
+	options: {
+		cwd: string;
+		env: NodeJS.ProcessEnv;
+		log: string;
+		stdoutLog?: string;
+	},
 ) => RunnerChild;
 
-export const spawnRunner: SpawnRunner = (command, args, { cwd, env, log }) => {
+export const spawnRunner: SpawnRunner = (
+	command,
+	args,
+	{ cwd, env, log, stdoutLog },
+) => {
 	mkdirSync(join(log, ".."), { recursive: true, mode: 0o700 });
 	const fd = openSync(log, "a", 0o600);
+	let stdoutFd = fd;
 	let child;
 	try {
+		if (stdoutLog) stdoutFd = openSync(stdoutLog, "a", 0o600);
 		child = spawn(command, args, {
 			cwd,
 			env,
 			detached: true,
-			stdio: ["ignore", fd, fd],
+			stdio: ["ignore", stdoutFd, fd],
 		});
 	} finally {
+		if (stdoutFd !== fd) closeSync(stdoutFd);
 		closeSync(fd);
 	}
 	child.unref();
 	return {
 		pid: child.pid ?? 0,
 		onExit: (listener) => {
-			child.once("error", () => listener(null));
-			child.once("exit", (code) => listener(code));
+			child.once("error", () => listener(null, null));
+			child.once("exit", listener);
 		},
 		stop: (signal) => {
 			try {
@@ -737,8 +775,11 @@ export class RunnerDuties {
 				.filter((runner) => runner.enabled && onMenu(runner))
 				.map((runner) => [runnerKey(runner), runner]),
 		);
-		for (const runner of runners)
-			capRunnerLog(runnerLogPath(this.deps.env, runner));
+		for (const runner of runners) {
+			const log = runnerLogPath(this.deps.env, runner);
+			capRunnerLog(log);
+			capRunnerLog(`${log}.stdout`);
+		}
 		const enrolled = new Set(runners.map(runnerKey));
 		for (const [key, entry] of this.running) {
 			if (wanted.has(key)) continue;
@@ -896,6 +937,7 @@ export class RunnerDuties {
 					cwd: homedir(),
 					env: laneChildEnv(this.deps.env),
 					log,
+					stdoutLog: `${log}.stdout`,
 				},
 			);
 		} catch (error) {
@@ -946,7 +988,7 @@ export class RunnerDuties {
 			},
 			now,
 		);
-		child.onExit((code) => {
+		child.onExit((code, signal) => {
 			if (this.running.get(key) !== entry) return;
 			this.running.delete(key);
 			rmSync(this.childPath(runner), { force: true });
@@ -963,7 +1005,7 @@ export class RunnerDuties {
 				this.record(runner, { state: "waiting", retryAt: null }, at);
 				return;
 			}
-			this.noteExit(key, runner, code, at);
+			this.noteExit(key, runner, code, at, signal);
 		});
 	}
 
@@ -1046,6 +1088,7 @@ export class RunnerDuties {
 		runner: RunnerDuty,
 		code: number | null,
 		now: number,
+		signal: NodeJS.Signals | null = null,
 	) {
 		const recent = (this.exits.get(key) ?? []).filter(
 			(at) => now - at < EXIT_WINDOW_MS,
@@ -1065,15 +1108,19 @@ export class RunnerDuties {
 				lastExitCode: code,
 				exits: recent,
 				retryAt: new Date(now + delay).toISOString(),
-				lastProblem:
-					code === null
+				lastExitStderr: signal
+					? lastRunnerErrorLine(runnerLogPath(this.deps.env, runner))
+					: null,
+				lastProblem: signal
+					? `Runner stopped by ${signal}`
+					: code === null
 						? "Runner exited; exit code unavailable"
 						: `Runner exited with code ${code}`,
 			},
 			now,
 		);
 		this.log(
-			`${runner.executor} exited (${code === null ? "no exit code" : `code ${code}`}); restart in ${Math.round(delay / 1000)}s`,
+			`${runner.executor} exited (${signal ?? (code === null ? "no exit code" : `code ${code}`)}); restart in ${Math.round(delay / 1000)}s`,
 		);
 	}
 
