@@ -27,12 +27,39 @@ vi.mock("@/lib/app-permissions", async (importOriginal) => ({
 	useCanManageApps: () => permissions.canManage,
 }));
 
+const api = vi.hoisted(() => ({
+	preflight: vi.fn(),
+	update: vi.fn(),
+	list: vi.fn(),
+}));
+
+// The oRPC client is a proxy: replace the three app-tool procedures the
+// safety dialog reaches; every other call stays pending, never on the network.
+vi.mock("@/lib/api", async (original) => {
+	const actual = await original<typeof import("@/lib/api")>();
+	const pending = (): unknown =>
+		new Proxy(() => new Promise(() => {}), { get: () => pending() });
+	const appTools = new Proxy(actual.osApi.appTools, {
+		get: (_target, key) =>
+			key === "preflight" || key === "update" || key === "list"
+				? api[key]
+				: () => new Promise(() => {}),
+	});
+	return {
+		...actual,
+		osApi: new Proxy(actual.osApi, {
+			get: (_target, key) => (key === "appTools" ? appTools : pending()),
+		}),
+	};
+});
+
 import {
 	APP_TOOLS_PAGE_SIZE,
 	appAdaptersListQueryOptions,
 	appToolsListQueryOptions,
 	osQuery,
 } from "@/lib/os-query-options";
+import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
 import { AppToolsPage } from "./app-tools-page";
 
 const APP_ID = "11111111-1111-4111-8111-111111111111";
@@ -184,6 +211,7 @@ function renderTools(
 afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
 	permissions.canManage = false;
+	vi.clearAllMocks();
 });
 
 function toolsSection(container: HTMLElement): HTMLElement {
@@ -548,7 +576,7 @@ describe("tool details", () => {
 			),
 		);
 		const toggle = toolsSection(container).querySelector<HTMLButtonElement>(
-			"button[aria-expanded]",
+			'button[aria-label*="details for"]',
 		);
 		expect(toggle?.getAttribute("aria-expanded")).toBe("false");
 		act(() => toggle?.click());
@@ -558,11 +586,154 @@ describe("tool details", () => {
 		expect(text).toContain("string, required — Customer email");
 		expect(text).toContain("Never synced");
 		const buttons = toolsSection(container).querySelectorAll<HTMLButtonElement>(
-			"button[aria-expanded]",
+			'button[aria-label*="details for"]',
 		);
 		act(() => buttons[1]?.click());
 		expect(sectionText(container)).toContain(
 			"This tool takes no input fields.",
 		);
+	});
+});
+
+describe("edit safety", () => {
+	const PREFLIGHT_OK = {
+		valid: true,
+		errors: [],
+		warnings: [
+			{ path: "adapterScope", message: "Routes to the primary adapter" },
+		],
+		simulation: {
+			operation: "update",
+			wouldPersist: true,
+			requiresMcpRefresh: true,
+			adapterScope: {
+				mode: "primary",
+				requestedIds: [],
+				resolvedIds: [],
+				totalAvailable: 1,
+			},
+			authRequired: false,
+		},
+	};
+
+	function setValue(input: HTMLInputElement, value: string) {
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set;
+		act(() => {
+			setter?.call(input, value);
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+	}
+
+	function control(role: "radio" | "checkbox", label: string): HTMLElement {
+		const match = [
+			...document.querySelectorAll<HTMLElement>(`[role="${role}"]`),
+		].find((element) => element.closest("label")?.textContent?.includes(label));
+		if (!match) throw new Error(`${role} "${label}" not rendered`);
+		return match;
+	}
+
+	it("checks the tool, saves the declaration and shows it after refetch", async () => {
+		permissions.canManage = true;
+		const tool = makeTool({ meta: { other: "kept" } });
+		api.preflight.mockResolvedValue(PREFLIGHT_OK);
+		api.update.mockResolvedValue(tool);
+		api.list.mockResolvedValue(
+			pageResponse(
+				[
+					makeTool({
+						writeCapability: "write",
+						actionType: "comment_on_issue",
+						sensitiveData: true,
+						publicEgress: false,
+					}),
+				],
+				{ total: 1 },
+			),
+		);
+		const container = renderTools(pageResponse([tool], { total: 1 }));
+		expect(sectionText(container)).toContain(
+			"Not declared: treated as can change data",
+		);
+
+		click(
+			container.querySelector<HTMLElement>(
+				'[aria-label="Edit safety for List invoices"]',
+			)!,
+		);
+		await act(async () => {
+			await vi.waitFor(() =>
+				expect(
+					document.querySelector('[data-testid="tool-safety-preflight"]')
+						?.textContent,
+				).toContain("Ready to save"),
+			);
+		});
+		expect(api.preflight).toHaveBeenCalledWith(
+			expect.objectContaining({
+				appId: APP_ID,
+				operation: "update",
+				toolId: "list_invoices",
+			}),
+		);
+		expect(document.body.textContent).toContain(
+			"Routes to the primary adapter",
+		);
+
+		click(control("radio", "Changes things"));
+		click(control("radio", "A small change to one item"));
+		setValue(
+			document.querySelector<HTMLInputElement>(
+				'input[placeholder="comment_on_issue"]',
+			)!,
+			"comment_on_issue",
+		);
+		// The checkbox sits inside its label; clicking the label toggles it once.
+		click(
+			control("checkbox", "Returns sensitive information").closest("label")!,
+		);
+		const save = [...document.querySelectorAll("button")].find(
+			(button) => button.textContent === "Save",
+		);
+		expect(save?.disabled).toBe(false);
+		await act(async () => save!.click());
+
+		expect(api.update).toHaveBeenCalledWith({
+			appId: APP_ID,
+			toolId: "row-1",
+			writeCapability: "write",
+			actionType: "comment_on_issue",
+			sensitiveData: true,
+			publicEgress: false,
+			meta: {
+				other: "kept",
+				"com.tedix/policy": {
+					riskTier: "bounded_write",
+					blastRadius: "single_resource",
+				},
+			},
+		});
+		await act(async () => {
+			await vi.waitFor(() => {
+				const text = sectionText(container);
+				expect(text).toContain("Can change data");
+				expect(text).toContain("comment_on_issue");
+				expect(text).toContain("Reads sensitive data");
+				expect(text).not.toContain("Not declared");
+			});
+		});
+	});
+
+	it("disables the editor with the reason for a member who cannot change the app", () => {
+		const container = renderTools(pageResponse(makeTools(1), { total: 1 }));
+		const trigger = [...container.querySelectorAll("button")].find(
+			(button) => button.textContent === "Edit safety",
+		);
+
+		expect(trigger?.disabled).toBe(true);
+		expect(trigger?.getAttribute("aria-label")).toBe(APPS_MANAGE_DENIED_REASON);
+		expect(api.preflight).not.toHaveBeenCalled();
 	});
 });

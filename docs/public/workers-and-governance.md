@@ -148,6 +148,14 @@ without a write class and a compatible risk tier. Older unclassified rows
 receive a conservative high-impact classification without deleting data;
 only a reviewed declaration can make a tool eligible for automatic approval.
 
+To state what a tool does, open the app's **Tools** tab and choose **Edit
+safety** on the tool's row. You pick whether it only reads, changes things,
+or deletes; how far one call can reach; an optional action type; and whether
+it returns sensitive information or sends to the public internet. Tedix
+checks the tool's setup before you save. You need the Update apps permission.
+This is how you classify tools from an outside server that does not describe
+its own tools.
+
 Home dispatches eligible work immediately, waking a standby tedi when needed.
 The work goes to the tedi Home chose; Home does not move it to another tedi
 afterwards. Its Activity receipt identifies the task, tedi, and outcome. **This should

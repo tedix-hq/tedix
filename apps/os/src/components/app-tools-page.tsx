@@ -6,6 +6,10 @@
  * The settle invalidation also reaches the apps domain, because the Overview
  * tab renders the same tool rows through `apps.getByIdWithTools`.
  *
+ * "Edit safety" on each row declares what a tool does (see
+ * app-tool-safety-dialog.tsx); it is the only way to classify a tool whose
+ * upstream server sends no annotations without calling the API directly.
+ *
  * Write affordances render disabled without `apps:update` — mirroring the
  * server's `AUTHZ.toolsWrite`/`appsWrite` gates, never replacing them.
  *
@@ -44,6 +48,7 @@ import {
 	AppTabError,
 	AppTabLoading,
 } from "./app-detail-tab-shared";
+import { ToolSafetyDialog } from "./app-tool-safety-dialog";
 import { osApi } from "@/lib/api";
 import { relativeTime } from "@/lib/time";
 import {
@@ -241,7 +246,7 @@ function ToolDetail({ tool, id }: { tool: ToolRowData; id: string }) {
 	const hasOutput = tool.outputSchema != null;
 	return (
 		<TableRow>
-			<TableCell colSpan={2} className="whitespace-normal bg-kumo-recessed">
+			<TableCell colSpan={3} className="whitespace-normal bg-kumo-recessed">
 				<div id={id} role="region" aria-label={`${tool.title} details`}>
 					<Text as="p" role="label" weight="medium" className="mb-1 mt-0">
 						Input fields
@@ -398,6 +403,9 @@ function ToolRow({
 							<ToolSafetyBadges tool={tool} />
 						</div>
 					</div>
+				</TableCell>
+				<TableCell className="w-32 text-right">
+					<ToolSafetyDialog tool={tool} appId={appId} canManage={canManage} />
 				</TableCell>
 				<TableCell className="w-16 text-right">
 					<Switch
@@ -805,6 +813,7 @@ export function AppToolsPage() {
 						headings={
 							<>
 								<TableHead>Tool</TableHead>
+								<TableHead className="text-right">Safety</TableHead>
 								<TableHead className="text-right">Enabled</TableHead>
 							</>
 						}
