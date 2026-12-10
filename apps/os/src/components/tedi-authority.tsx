@@ -53,6 +53,7 @@ import {
 	earnedDelegationProfileQueryOptions,
 	osQueryKeys,
 	tediDetailQueryOptions,
+	tediRuntimeToolsQueryOptions,
 } from "@/lib/os-query-options";
 import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediPolicyHistory } from "@/components/tedi-policy-history";
@@ -749,9 +750,67 @@ export function EarnedAuthorityPanel({
 	);
 }
 
-// ---------------------------------------------------------------------------
-// Section component
-// ---------------------------------------------------------------------------
+function TediRuntimeTools({ tediId }: { tediId: string }) {
+	const tools = useQuery(tediRuntimeToolsQueryOptions(tediId));
+
+	return (
+		<PageSection>
+			<SectionHeader>
+				<SectionHeading>
+					<SectionTitle>Runtime app tools</SectionTitle>
+				</SectionHeading>
+			</SectionHeader>
+			{tools.isPending && (
+				<div role="status" aria-label="Loading runtime app tools">
+					<ListSkeleton rows={2} />
+				</div>
+			)}
+			{tools.isError && (
+				<LoadError
+					title="Runtime app tools could not be loaded"
+					error={tools.error}
+					onRetry={() => void tools.refetch()}
+					retrying={tools.isFetching}
+				/>
+			)}
+			{tools.isSuccess &&
+				(tools.data.length === 0 ? (
+					<Text tone="secondary">
+						No runtime app tools found for this tedi.
+					</Text>
+				) : (
+					<Surface>
+						<ul className="m-0 list-none divide-y divide-kumo-line p-0">
+							{tools.data.map((tool, index) => (
+								<li
+									key={`${tool.name}-${index}`}
+									className="space-y-1 px-4 py-3"
+								>
+									<div className="flex flex-wrap items-center gap-2">
+										<Text as="span" className="break-all font-medium">
+											{tool.name}
+										</Text>
+										<Badge variant={tool.available ? "success" : "warning"}>
+											{tool.available ? "Available" : "Unavailable"}
+										</Badge>
+									</div>
+									<Text role="label" tone="secondary">
+										{tool.description}
+									</Text>
+									{!tool.available && (
+										<Text role="label" className="break-words">
+											{tool.unavailableReason ||
+												"The app’s eligibility check did not include this tool."}
+										</Text>
+									)}
+								</li>
+							))}
+						</ul>
+					</Surface>
+				))}
+		</PageSection>
+	);
+}
 
 /**
  * A tedi's Permissions tab: the owner's on/off switches, the track record
@@ -813,6 +872,7 @@ export function TediAuthority({ tediId }: { tediId: string }) {
 				)}
 				{currentProfile && <EarnedAuthorityPanel profile={currentProfile} />}
 			</PageSection>
+			<TediRuntimeTools tediId={tediId} />
 			<DelegationDecisions tediId={tediId} />
 			<TediPolicyHistory
 				tediId={tediId}

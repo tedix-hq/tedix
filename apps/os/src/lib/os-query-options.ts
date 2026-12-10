@@ -2231,6 +2231,9 @@ export const toolCallPayloadsQueryOptions = (
 export const installedAppEligibilityQueryOptions = () =>
 	osQuery.appGating.installedEligibility.queryOptions({});
 
+export const tediRuntimeToolsQueryOptions = (tediId: string) =>
+	osQuery.appGating.runtimeTools.queryOptions({ input: { tediId } });
+
 export const sitesQueryOptions = () =>
 	osQuery.sites.list.queryOptions({ input: {} });
 

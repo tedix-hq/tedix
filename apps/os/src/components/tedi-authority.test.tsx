@@ -30,6 +30,7 @@ const delegationApi = vi.hoisted(() => ({
 	setPermission: vi.fn(),
 }));
 const tedisApi = vi.hoisted(() => ({ get: vi.fn(), list: vi.fn() }));
+const appGatingApi = vi.hoisted(() => ({ runtimeTools: vi.fn() }));
 const auditApi = vi.hoisted(() => ({ getByResource: vi.fn() }));
 const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
@@ -45,6 +46,7 @@ vi.mock("@/lib/api", () => ({
 	osApi: {
 		earnedDelegation: delegationApi,
 		tedis: tedisApi,
+		appGating: appGatingApi,
 		controlPlane: controlPlaneApi,
 		audit: auditApi,
 	},
@@ -503,6 +505,7 @@ async function flush() {
 
 beforeEach(() => {
 	for (const mock of Object.values(delegationApi)) mock.mockReset();
+	appGatingApi.runtimeTools.mockReset().mockResolvedValue([]);
 	delegationApi.getProfile.mockResolvedValue(profile());
 	delegationApi.listPermissions.mockResolvedValue({
 		tediId: TEDI_ID,
@@ -538,6 +541,70 @@ describe("TediAuthority", () => {
 			// The contract-derived option forwards TanStack Query's AbortSignal.
 			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
+	});
+
+	it("shows runtime app tool availability and reasons for this tedi", async () => {
+		appGatingApi.runtimeTools.mockResolvedValue([
+			{
+				name: "read_file",
+				description: "Read a file.",
+				inputSchema: {},
+				available: true,
+			},
+			{
+				name: "write_file",
+				description: "Write a file.",
+				inputSchema: {},
+				available: false,
+				unavailableReason: "The connector needs write access.",
+			},
+			{
+				name: "archive_file",
+				description: "Archive a file.",
+				inputSchema: {},
+				available: false,
+			},
+		]);
+		const { container } = renderSection();
+		await flush();
+
+		expect(appGatingApi.runtimeTools).toHaveBeenCalledWith(
+			{ tediId: TEDI_ID },
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
+		);
+		const rows = Array.from(container.querySelectorAll("li"));
+		const read = rows.find((row) => row.textContent?.includes("read_file"));
+		const write = rows.find((row) => row.textContent?.includes("write_file"));
+		const archive = rows.find((row) =>
+			row.textContent?.includes("archive_file"),
+		);
+		expect(read?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+			"Available",
+		);
+		expect(write?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+			"Unavailable",
+		);
+		expect(write?.textContent).toContain("The connector needs write access.");
+		expect(archive?.querySelector('[data-slot="badge"]')?.textContent).toBe(
+			"Unavailable",
+		);
+		expect(archive?.textContent).toContain(
+			"The app’s eligibility check did not include this tool.",
+		);
+	});
+
+	it("shows a runtime tools read failure without hiding the track record", async () => {
+		appGatingApi.runtimeTools.mockRejectedValue(
+			new Error("Service unavailable"),
+		);
+		const { container } = renderSection();
+		await flush();
+
+		expect(container.textContent).toContain(
+			"Runtime app tools could not be loaded",
+		);
+		expect(container.textContent).not.toContain("No runtime app tools found");
+		expect(container.textContent).toContain("Earned permissions, by task");
 	});
 
 	it("never reaches a governing verb from this read surface", async () => {
