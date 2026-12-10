@@ -4,6 +4,8 @@ import {
 	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
+import { useState } from "react";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { LoadError } from "@/components/kumo/alert";
 import { toast } from "@/components/kumo/toast";
 import { fileActionRefusal } from "@/lib/file-action-refusal";
@@ -13,8 +15,32 @@ import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 
+type ArchivedApp = {
+	id: string;
+	name: string;
+};
+type Workspace = { id: string; name: string; status?: string };
+type ExtraPage = { items: ArchivedApp[]; nextOffset: number; more: boolean };
+
+const PAGE_SIZE = 200;
+
+/** Dependents a delete refusal names, so the person can confirm them. */
+function refusedDependents(error: unknown): { key: string; label: string }[] {
+	const data = (error as { data?: { dependents?: unknown } } | null)?.data;
+	return Array.isArray(data?.dependents)
+		? (data.dependents as { key: string; label: string }[])
+		: [];
+}
+
 export function ArchivedApps() {
 	const queryClient = useQueryClient();
+	const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+	const [extra, setExtra] = useState<Record<string, ExtraPage>>({});
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [deleting, setDeleting] = useState<{
+		app: ArchivedApp;
+		workspace: Workspace;
+	} | null>(null);
 	const workspaces = useQuery(
 		osQuery.osWorkspaces.workspaces.list.queryOptions({
 			input: { limit: 200 },
@@ -56,14 +82,86 @@ export function ArchivedApps() {
 			await queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
 		},
 	});
+	const remove = useMutation({
+		...osQuery.osWorkspaces.gadgets.delete.mutationOptions(),
+		onError: (error) => {
+			// A refusal that names dependents is shown in the dialog to confirm.
+			if (refusedDependents(error).length > 0) return;
+			setDeleting(null);
+			toast.error("Could not delete app", {
+				description: fileActionRefusal(error, "delete this app"),
+			});
+		},
+		onSuccess: async (_result, input) => {
+			toast.success("Deleted app permanently");
+			setRemoved((previous) => new Set(previous).add(input.gadgetId));
+			setDeleting(null);
+			await queryClient.invalidateQueries({ queryKey: osQueryKeys.gadgets() });
+		},
+	});
 	const failed = workspaces.isError || lists.some((list) => list.isError);
 	const pending = workspaces.isPending || lists.some((list) => list.isPending);
-	const items = lists.flatMap((list, index) =>
-		(list.data?.items ?? []).map((app) => ({
-			app,
-			workspace: workspaces.data!.items[index]!,
-		})),
-	);
+	const items = lists.flatMap((list, index) => {
+		const workspace = workspaces.data!.items[index]!;
+		const seen = new Set<string>();
+		return [...(list.data?.items ?? []), ...(extra[workspace.id]?.items ?? [])]
+			.filter((app) => {
+				if (removed.has(app.id) || seen.has(app.id)) return false;
+				seen.add(app.id);
+				return true;
+			})
+			.map((app) => ({ app, workspace }));
+	});
+	const moreOffsets = lists.flatMap((list, index) => {
+		const workspace = workspaces.data?.items[index];
+		if (!workspace) return [];
+		const page = extra[workspace.id];
+		const more = page ? page.more : list.data?.truncated;
+		if (!more) return [];
+		const offset =
+			page?.nextOffset ?? list.data?.nextOffset ?? list.data?.items.length;
+		return offset == null ? [] : [{ workspace, offset }];
+	});
+	const loadMore = async () => {
+		setLoadingMore(true);
+		try {
+			const pages = await Promise.all(
+				moreOffsets.map(async ({ workspace, offset }) => ({
+					id: workspace.id,
+					offset,
+					page: await queryClient.fetchQuery({
+						...osQuery.osWorkspaces.gadgets.list.queryOptions({
+							input: {
+								workspaceId: workspace.id,
+								status: "archived",
+								limit: PAGE_SIZE,
+								offset,
+							},
+						}),
+						staleTime: 0,
+					}),
+				})),
+			);
+			setExtra((previous) => {
+				const next = { ...previous };
+				for (const { id, offset, page } of pages) {
+					next[id] = {
+						items: [...(previous[id]?.items ?? []), ...page.items],
+						nextOffset: page.nextOffset ?? offset + page.items.length,
+						more: page.truncated,
+					};
+				}
+				return next;
+			});
+		} catch (error) {
+			toast.error("Could not load more archived apps", {
+				description: fileActionRefusal(error, "load more archived apps"),
+			});
+		} finally {
+			setLoadingMore(false);
+		}
+	};
+	const dependents = refusedDependents(remove.error);
 	return (
 		<section aria-label="Archived apps" className="space-y-3">
 			<Text role="section" as="h2">
@@ -96,25 +194,81 @@ export function ArchivedApps() {
 								{workspace.status === "archived" ? " · Archived workspace" : ""}
 							</Text>
 						</div>
-						<Button
-							variant="secondary"
-							disabled={restore.isPending || failed}
-							aria-label={`Restore ${app.name}`}
-							onClick={() =>
-								restore.mutate({ workspaceId: workspace.id, gadgetId: app.id })
-							}
-						>
-							Restore
-						</Button>
+						<div className="flex gap-2">
+							<Button
+								variant="secondary"
+								disabled={restore.isPending || failed}
+								aria-label={`Restore ${app.name}`}
+								onClick={() =>
+									restore.mutate({
+										workspaceId: workspace.id,
+										gadgetId: app.id,
+									})
+								}
+							>
+								Restore
+							</Button>
+							<Button
+								variant="secondary"
+								disabled={remove.isPending || failed}
+								aria-label={`Delete ${app.name} permanently`}
+								onClick={() => {
+									remove.reset();
+									setDeleting({ app, workspace });
+								}}
+							>
+								Delete permanently
+							</Button>
+						</div>
 					</Surface>
 				))}
 			</ul>
-			{workspaces.data?.truncated ||
-			lists.some((list) => list.data?.truncated) ? (
+			{workspaces.data?.truncated ? (
 				<Text tone="secondary">
-					More archived apps may exist beyond this loaded page.
+					More workspaces may exist beyond this loaded page.
 				</Text>
 			) : null}
+			{moreOffsets.length > 0 ? (
+				<Button
+					variant="secondary"
+					loading={loadingMore}
+					disabled={loadingMore}
+					onClick={() => void loadMore()}
+				>
+					Load more
+				</Button>
+			) : null}
+			<ConfirmDialog
+				open={deleting !== null}
+				onOpenChange={(open) => {
+					if (!open) {
+						remove.reset();
+						setDeleting(null);
+					}
+				}}
+				title={`Delete ${deleting?.app.name ?? "app"} permanently?`}
+				description={
+					dependents.length > 0
+						? `This app is still in use: ${dependents.map((d) => d.label).join("; ")}. Deleting it will stop these uses. This cannot be undone.`
+						: "This permanently deletes the archived app and its revisions. This cannot be undone."
+				}
+				confirmLabel={
+					dependents.length > 0 ? "Delete anyway" : "Delete permanently"
+				}
+				pendingLabel="Deleting…"
+				destructive
+				isPending={remove.isPending}
+				onConfirm={() =>
+					deleting &&
+					remove.mutate({
+						workspaceId: deleting.workspace.id,
+						gadgetId: deleting.app.id,
+						...(dependents.length > 0
+							? { acknowledgeDependents: dependents.map((d) => d.key) }
+							: {}),
+					})
+				}
+			/>
 		</section>
 	);
 }
