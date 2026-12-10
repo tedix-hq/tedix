@@ -46,7 +46,6 @@ import {
 	listRuntimeMetaBySlugs,
 	syncConfig,
 } from "./tedis/config";
-import { initiateAppConnectionProcedure } from "./tedis/connections";
 // Import all procedures from split modules
 import { createTediProcedure } from "./tedis/create";
 import {
@@ -172,7 +171,6 @@ export const tedisContractRouter = tedisOs.router({
 	testChannelToken: testChannelTokenProcedure,
 	validateChannelToken: validateChannelTokenProcedure,
 	updateChannelConfig: updateChannelConfigProcedure,
-	initiateAppConnection: initiateAppConnectionProcedure,
 	sendMessage: sendMessageProcedure,
 	createEmbeddedSession: createEmbeddedSessionProcedure,
 	authorizeOsPortableCall: authorizeOsPortableCallProcedure,

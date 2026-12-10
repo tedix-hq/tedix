@@ -70,7 +70,6 @@ import {
 	TediCronSyncResponseSchema,
 	TediIdParamSchema,
 	TediIngestProjectionResponseSchema,
-	TediInitiateConnectionResponseSchema,
 	TediModelPolicyResponseSchema,
 	TediRepairResponseSchema,
 	TediRotateAccessKeyResponseSchema,
@@ -1894,22 +1893,6 @@ export const tedisContract = oc
 			})
 			.input(UpdateTediGovernanceInputSchema)
 			.output(UpdateTediGovernanceResponseSchema),
-
-		initiateAppConnection: oc
-			.route({
-				method: "POST",
-				path: "/{tediId}/connections/initiate",
-				summary: "Initiate OAuth connection for tedi",
-				description:
-					"Returns a clickable URL to connect a third-party service. Open the URL in a browser to complete the OAuth flow.",
-			})
-			.input(
-				z.object({
-					tediId: z.uuid(),
-					appSlug: z.string().min(1),
-				}),
-			)
-			.output(TediInitiateConnectionResponseSchema),
 
 		// =====================================================================
 		// AGENT RUNTIME RECOVERY

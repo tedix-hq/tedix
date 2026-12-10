@@ -1391,12 +1391,3 @@ export const UpdateTediGovernanceResponseSchema = z.object({
 export type UpdateTediGovernanceResponse = z.infer<
 	typeof UpdateTediGovernanceResponseSchema
 >;
-
-export const TediInitiateConnectionResponseSchema = z.object({
-	connectUrl: z.string(),
-	providerName: z.string(),
-	message: z.string(),
-});
-export type TediInitiateConnectionResponse = z.infer<
-	typeof TediInitiateConnectionResponseSchema
->;

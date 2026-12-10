@@ -640,8 +640,6 @@ export const REVIEWED_NON_TENANT_HANDLERS: Record<string, string> = {
 		"Service-binding-only runtime callback intentionally resolves the approval named by its trusted tedi caller, then requires the row tediId and repo-commit payload kind to match.",
 	"organizations-lifecycle.ts::syncFromDescopeContract":
 		"Service-binding-only Descope projection sync creates or updates the tenant named by the trusted auth callback.",
-	"tedis/connections.ts::initiateAppConnectionProcedure":
-		"Service-binding-only provisioning path resolves the tedi selected by the trusted control-plane caller.",
 	"tenant-membership.ts::removeTenantMembershipContract":
 		"Platform-admin-only cross-organization membership removal intentionally resolves any Descope tenant.",
 };
