@@ -115,14 +115,17 @@ beforeEach(() => {
 	mocks.decrypt.mockImplementation(async (_masterKey, _org, value) => value);
 	mocks.submit.mockResolvedValue({ id: ids.receipt });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
 
 it("reads only the pinned targets and posts an attributed receipt with a byte checksum", async () => {
 	const queries: string[] = [];
 	const fetch = vi
 		.spyOn(globalThis, "fetch")
 		.mockImplementation(async (url, init) => {
-			expect(init?.redirect).toBe("error");
+			expect(init?.redirect).toBe("manual");
 			const headers = new Headers(init?.headers);
 			const base = `https://api.cloudflare.com/client/v4/accounts/${account}`;
 			if (init?.method === "GET") {
@@ -155,7 +158,10 @@ it("reads only the pinned targets and posts an attributed receipt with a byte ch
 			});
 		});
 
-	const result = await client()(input);
+	vi.useFakeTimers({ toFake: ["setTimeout"] });
+	const pending = client()(input);
+	await vi.runAllTimersAsync();
+	const result = await pending;
 	expect(fetch).toHaveBeenCalledTimes(3);
 	expect(queries).toEqual([
 		"SELECT name, sql FROM sqlite_schema WHERE type = 'table' AND name IN ('d1_migrations', 'tedix_drizzle_migrations')",
