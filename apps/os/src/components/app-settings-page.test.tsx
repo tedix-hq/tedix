@@ -339,7 +339,7 @@ it("retries a failed settings read without writing app values", async () => {
 	expect(api.update).not.toHaveBeenCalled();
 });
 
-it("opens the Config versions tab, lists draft and published versions and refreshes after publishing", async () => {
+it("lists and publishes config versions without discarding General edits", async () => {
 	const draft = {
 		id: "33333333-3333-4333-8333-333333333333",
 		version: 2,
@@ -363,15 +363,17 @@ it("opens the Config versions tab, lists draft and published versions and refres
 
 	const { host } = await mount();
 	const table = () => host.querySelector('table[aria-label="Config versions"]');
-	const tab = () =>
+	const tab = (name: string) =>
 		[...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(
-			(element) => element.textContent === "Config versions",
-		);
-	await settles(() => expect(tab()).toBeDefined());
+			(element) => element.textContent === name,
+		)!;
+	await changeName(host);
 	expect(table()).toBeNull();
-	await act(async () => tab()!.click());
-	expect(host.textContent).not.toContain("App details");
+	await act(async () => tab("Config versions").click());
 	await settles(() => {
+		expect(
+			host.querySelector('[role="tabpanel"]:not([hidden])')?.textContent,
+		).not.toContain("App details");
 		expect(table()?.textContent).toContain("Version 2Draft");
 		expect(table()?.textContent).toContain("Version 1PublishedActive");
 	});
@@ -386,6 +388,10 @@ it("opens the Config versions tab, lists draft and published versions and refres
 	await settles(() =>
 		expect(table()?.textContent).toContain("Version 2Published"),
 	);
+	await act(async () => tab("General").click());
+	expect(input(host, "Name").value).toBe("Updated app");
+	expect(save(host).disabled).toBe(false);
+	expect(api.update).not.toHaveBeenCalled();
 });
 
 it("renders secrets as a labeled table with the shared date display", async () => {

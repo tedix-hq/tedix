@@ -196,7 +196,7 @@ function AppSettings({ appId }: { appId: string }) {
 					<TabsTrigger value="general">General</TabsTrigger>
 					<TabsTrigger value="config-versions">Config versions</TabsTrigger>
 				</TabsList>
-				<TabsContent value="general" className="pt-4">
+				<TabsContent key={appId} value="general" className="pt-4" keepMounted>
 					<SettingsSectionLayout
 						ariaLabel="App settings sections"
 						items={APP_SETTINGS_SECTION_ITEMS}
