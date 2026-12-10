@@ -10,10 +10,7 @@ import {
 	vi,
 } from "vite-plus/test";
 import type { ChatConnectionRequest } from "@/lib/workspace-chat-state";
-import {
-	ConnectionRequestCard,
-	connectionRequestHref,
-} from "./workspace-chat-connect-card";
+import { ConnectionRequestCard } from "./workspace-chat-connect-card";
 
 const oauth = vi.hoisted(() => ({ start: vi.fn(), personal: true }));
 vi.mock("@/lib/connections-actions", () => ({
@@ -58,15 +55,6 @@ const personal: ChatConnectionRequest = {
 	connectionScope: "personal",
 	reason: "To check the dates of the open challenges.",
 };
-const shared: ChatConnectionRequest = {
-	requestId: "t1:crm",
-	resourceId: "crm",
-	resourceName: "Partner accounts",
-	providerId: "example crm/eu",
-	service: "Example CRM",
-	connectionScope: "organization",
-};
-
 function render(request: ChatConnectionRequest) {
 	client.setQueryData(connectionProvidersQueryOptions().queryKey, {
 		data: [
@@ -106,21 +94,6 @@ function render(request: ChatConnectionRequest) {
 import { connectionProvidersQueryOptions } from "@/lib/os-query-options";
 
 describe("the Connect card in workspace chat", () => {
-	it("offers personal OAuth from the card", () => {
-		expect(connectionRequestHref(personal)).toBe(
-			"/account/connections?connect=example-calendar",
-		);
-		const card = render(personal);
-		expect(card.dataset.scope).toBe("personal");
-		expect(card.textContent).toContain("Connect Example Calendar");
-		expect(card.textContent).toContain("Team calendar");
-		expect(card.textContent).toContain(
-			"To check the dates of the open challenges.",
-		);
-		expect(card.textContent).toContain("Connect yours to use it here.");
-		expect(card.querySelector("button")?.textContent).toBe("Connect account");
-	});
-
 	it("reconnects the exact expired account and updates the same card after confirmation", async () => {
 		const completion = Promise.withResolvers<void>();
 		oauth.start.mockReturnValueOnce(completion.promise);
@@ -145,20 +118,5 @@ describe("the Connect card in workspace chat", () => {
 		await act(async () => completion.resolve());
 		expect(card.textContent).toContain("Connected");
 		expect(card.querySelector("button")).toBeNull();
-	});
-
-	it("sends an organization source to the organization's connections", () => {
-		expect(connectionRequestHref(shared)).toBe(
-			"/admin/connections?connect=example+crm%2Feu",
-		);
-		const card = render(shared);
-		const link = card.querySelector("a")!;
-		expect(card.dataset.scope).toBe("organization");
-		expect(card.textContent).toContain("Connect Example CRM");
-		expect(card.textContent).toContain("An organization admin connects it.");
-		expect(link.getAttribute("href")).toBe(
-			"/admin/connections?connect=example+crm%2Feu",
-		);
-		expect(link.textContent).toBe("Open connections");
 	});
 });

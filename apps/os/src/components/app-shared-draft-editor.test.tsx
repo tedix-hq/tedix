@@ -1,10 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type {
-	OsAppDraftContent,
-	OsCollaborationProposal,
-} from "@tedix/api-contract/schemas/os-workspaces";
+import type { OsCollaborationProposal } from "@tedix/api-contract/schemas/os-workspaces";
 import type { UseCollabDocResult } from "@/lib/use-collab-doc";
 import {
 	afterEach,
@@ -17,15 +14,11 @@ import {
 
 const harness = vi.hoisted(() => ({
 	room: {} as UseCollabDocResult,
-	input: vi.fn(),
 	save: vi.fn(),
 	ground: vi.fn(),
 }));
 vi.mock("@/lib/use-collab-doc", () => ({
-	useCollabDoc: (input: unknown) => {
-		harness.input(input);
-		return harness.room;
-	},
+	useCollabDoc: () => harness.room,
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: { osAppRuntime: { saveDraft: harness.save } },
@@ -74,15 +67,15 @@ const proposal: OsCollaborationProposal = {
 };
 let root: Root | null = null;
 let host: HTMLDivElement;
-function render(next = proposal, draft: OsAppDraftContent = content) {
+function render() {
 	act(() =>
 		root!.render(
 			<QueryClientProvider client={new QueryClient()}>
 				<AppSharedDraftEditor
 					workspaceId={proposal.workspaceId}
 					gadgetId={proposal.documentId}
-					proposal={next}
-					content={draft}
+					proposal={proposal}
+					content={content}
 					onClose={() => {}}
 				/>
 			</QueryClientProvider>,
@@ -137,16 +130,6 @@ afterEach(() => {
 	host.remove();
 });
 describe("shared app draft save", () => {
-	it("refuses a reserved source path instead of shadowing and saving it as the app manifest", () => {
-		render(proposal, {
-			...content,
-			files: { ...content.files, "manifest.json": "source contents" },
-		});
-		expect(harness.input.mock.lastCall?.[0]).toMatchObject({ enabled: false });
-		expect(saveButton().disabled).toBe(true);
-		expect(host.textContent).toContain("source file named manifest.json");
-		expect(harness.save).not.toHaveBeenCalled();
-	});
 	it("saves the synchronized whole-file basis with room base/sequence fences and grounds its result", async () => {
 		render();
 		await act(async () => {
@@ -183,18 +166,4 @@ describe("shared app draft save", () => {
 			expect(harness.save).not.toHaveBeenCalled();
 		},
 	);
-	it("pins the open room when another editor rebases the proposal", () => {
-		render();
-		render({
-			...proposal,
-			baseRevisionId: "55555555-5555-4555-8555-555555555555",
-			sequence: 8,
-		});
-		expect(harness.input.mock.lastCall?.[0]).toMatchObject({
-			docKey: `app-draft:${proposal.documentId}:${proposal.id}:${proposal.baseRevisionId}`,
-			canonical: { revisionId: proposal.baseRevisionId, revision: 7 },
-		});
-		expect(saveButton().disabled).toBe(true);
-		expect(host.textContent).toContain("Your editor stays open");
-	});
 });

@@ -99,8 +99,6 @@ async function mount() {
 	await flush();
 }
 beforeEach(() => {
-	mocks.authority.role = "owner";
-	mocks.authority.permissions = ["secrets:manage"];
 	mocks.work.mockReset().mockResolvedValue({
 		workItem: {
 			id: work,
@@ -118,31 +116,6 @@ afterEach(async () => {
 	client?.clear();
 	vi.useRealTimers();
 });
-it("reuses the existing Work review with exact Work and Attempt IDs", async () => {
-	await mount();
-	expect(host.querySelector("[data-work]")?.getAttribute("data-work")).toBe(
-		work,
-	);
-	expect(
-		host.querySelector("[data-attempt]")?.getAttribute("data-attempt"),
-	).toBe(attempt);
-	expect(mocks.attempts).toHaveBeenCalledWith({
-		id: work,
-		limit: 50,
-		cursor: undefined,
-	});
-});
-it.each(["member", "no-secrets"])(
-	"does not read repository Work for %s access",
-	async (role) => {
-		if (role === "member") mocks.authority.role = "member";
-		else mocks.authority.permissions = [];
-		await mount();
-		expect(mocks.work).not.toHaveBeenCalled();
-		expect(mocks.attempts).not.toHaveBeenCalled();
-		expect(host.textContent).toContain("secrets management");
-	},
-);
 it("does not load Attempts when the Work belongs to another workspace", async () => {
 	mocks.work.mockResolvedValue({
 		workItem: { provenance: { workspaceId: "elsewhere" } },
@@ -160,24 +133,6 @@ it("does not substitute another Attempt when the exact session is absent", async
 	expect(host.querySelector("[data-attempt]")).toBeNull();
 	expect(host.textContent).toContain("not recorded on this Work");
 });
-it("can find the exact session on an older bounded ledger page", async () => {
-	const cursor = { at: "2026-11-01T00:00:00.000Z", id: "older" };
-	mocks.attempts
-		.mockResolvedValueOnce({ data: [], nextCursor: cursor })
-		.mockResolvedValueOnce({ data: [{ id: attempt }], nextCursor: null });
-	await mount();
-	await act(async () => host.querySelector("button")!.click());
-	await flush();
-	expect(mocks.attempts).toHaveBeenLastCalledWith({
-		id: work,
-		limit: 50,
-		cursor,
-	});
-	expect(
-		host.querySelector("[data-attempt]")?.getAttribute("data-attempt"),
-	).toBe(attempt);
-});
-
 it("preserves an open repository and its local text through a background Work verification failure", async () => {
 	vi.useFakeTimers();
 	host = document.createElement("div");

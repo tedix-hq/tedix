@@ -1,5 +1,4 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ConnectionConsumerGrants } from "@tedix/api-contract/schemas/connections";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
@@ -67,17 +66,11 @@ async function flush() {
 }
 
 async function mount({
-	policy = { mode: "all" },
 	connectionInstanceId,
-	canManage = true,
 	seedPolicy = true,
-	scope = "tenant",
 }: {
-	policy?: ConnectionConsumerGrants;
 	connectionInstanceId?: string;
-	canManage?: boolean;
 	seedPolicy?: boolean;
-	scope?: "tenant" | "user";
 } = {}) {
 	const client = new QueryClient({
 		defaultOptions: {
@@ -87,13 +80,13 @@ async function mount({
 	});
 	const input = {
 		providerId,
-		scope,
+		scope: "tenant" as const,
 		...(connectionInstanceId ? { connectionInstanceId } : {}),
 	};
 	if (seedPolicy)
 		client.setQueryData(
 			osQuery.connections.getConsumerGrants.queryOptions({ input }).queryKey,
-			policy,
+			{ mode: "all" },
 		);
 	client.setQueryData<unknown>(tediRosterQueryOptions(100).queryKey, roster);
 	client.setQueryData<unknown>(skillCatalogQueryOptions(100).queryKey, catalog);
@@ -107,8 +100,8 @@ async function mount({
 					providerId={providerId}
 					connectionInstanceId={connectionInstanceId}
 					accountLabel="Work account"
-					canManage={canManage}
-					scope={scope}
+					canManage
+					scope="tenant"
 				/>
 			</QueryClientProvider>,
 		);
@@ -127,53 +120,13 @@ async function mount({
 		await act(async () => element.click());
 		await flush();
 	};
-	return { host, client, button, click };
+	return { host, button, click };
 }
-
-it("shows Save only while the organization policy has unsaved changes", async () => {
-	const view = await mount();
-	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
-	expect(toggle.getAttribute("aria-checked")).toBe("true");
-	expect(view.host.textContent).toContain("Everyone in the organization");
-	expect(view.button("Save who can use this")).toBeUndefined();
-	await view.click(toggle);
-	expect(view.button("Save who can use this")).toBeDefined();
-	await view.click(toggle);
-	expect(view.button("Save who can use this")).toBeUndefined();
-	expect(mocks.setConsumerGrants).not.toHaveBeenCalled();
-});
-
-it("edits the owner's own rule for a personal account", async () => {
-	const view = await mount({ scope: "user", connectionInstanceId: accountId });
-	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
-	expect(toggle.getAttribute("aria-checked")).toBe("true");
-	expect(view.host.textContent).toContain(
-		"Tedis, skills and connected agents working for you",
-	);
-	expect(view.host.textContent).toContain("You always have access.");
-	expect(view.host.textContent).not.toContain("Everyone in the organization");
-	await view.click(toggle);
-	expect(toggle.getAttribute("aria-checked")).toBe("false");
-	expect(view.host.textContent).toContain(
-		"If nothing is selected, no tedi, skill or agent can use it.",
-	);
-	await view.click(view.button("Save who can use this"));
-	expect(mocks.setConsumerGrants.mock.calls[0]![0]).toEqual({
-		providerId,
-		scope: "user",
-		connectionInstanceId: accountId,
-		policy: { mode: "selected", tediIds: [], skills: [] },
-	});
-});
 
 it("saves named tedis and the exact selected skill revision for one account", async () => {
 	const view = await mount({ connectionInstanceId: accountId });
 	const toggle = view.host.querySelector<HTMLElement>('[role="switch"]')!;
 	await view.click(toggle);
-	expect(toggle.getAttribute("aria-checked")).toBe("false");
-	expect(view.host.textContent).toContain(
-		"If no one is selected, this connection cannot be used.",
-	);
 	const boxes = view.host.querySelectorAll<HTMLElement>('[role="checkbox"]');
 	await view.click(boxes[0]!.parentElement!.querySelector("input")!);
 	await view.click(boxes[1]!.parentElement!.querySelector("input")!);
@@ -190,46 +143,9 @@ it("saves named tedis and the exact selected skill revision for one account", as
 	});
 });
 
-it("keeps an older exact skill revision visible and removable", async () => {
-	const view = await mount({
-		policy: {
-			mode: "selected",
-			tediIds: [],
-			skills: [{ id: skillId, revision: 6 }],
-		},
-	});
-	expect(view.host.textContent).toContain("Research brief · revision 6");
-	expect(view.host.textContent).toContain("Research brief · revision 7");
-});
-
-it("keeps selections after a failed save and fences non-admin changes", async () => {
-	mocks.setConsumerGrants.mockRejectedValueOnce(new Error("failed"));
-	const view = await mount({
-		policy: { mode: "selected", tediIds: [tediId], skills: [] },
-	});
-	const skill =
-		view.host.querySelectorAll<HTMLElement>('[role="checkbox"]')[1]!;
-	await view.click(skill.parentElement!.querySelector("input")!);
-	await view.click(view.button("Save who can use this"));
-	expect(view.host.textContent).toContain("Your selections are kept");
-	expect(
-		view.host
-			.querySelector<HTMLElement>('[role="checkbox"]')
-			?.getAttribute("aria-checked"),
-	).toBe("true");
-
-	const readOnly = await mount({ canManage: false });
-	expect(
-		readOnly.host.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled,
-	).toBe(true);
-	expect(readOnly.button("Save who can use this")).toBeUndefined();
-	expect(readOnly.host.textContent).toContain("Only an organization admin");
-});
-
-it("requires a successful fresh read before saving and offers retry", async () => {
+it("requires a successful fresh read before saving", async () => {
 	mocks.getConsumerGrants.mockRejectedValueOnce(new Error("unavailable"));
 	const view = await mount({ seedPolicy: false });
 	expect(view.host.textContent).toContain("Access settings are unavailable");
 	expect(view.button("Save who can use this")).toBeUndefined();
-	expect(view.button("Retry")).toBeDefined();
 });

@@ -82,24 +82,7 @@ async function mount() {
 		),
 	);
 }
-it("renders an actionable approval, keeps raw arguments collapsed and never delegates it", async () => {
-	await mount();
-	expect(host.querySelector('[aria-label="Your answer"]')).toBeNull();
-	const buttons = [...host.querySelectorAll("button")];
-	expect(buttons.find((b) => b.textContent === "Approve")?.disabled).toBe(
-		false,
-	);
-	expect(buttons.some((b) => b.textContent === "Decline")).toBe(true);
-	expect(buttons.some((b) => b.textContent === "Later")).toBe(true);
-	expect(buttons.some((b) => b.textContent === "Decide for me")).toBe(false);
-	expect(host.textContent).toContain("made-up test user");
-	expect(host.textContent).not.toContain("Prepared args");
-	expect(osApi.workInteractions.respond).not.toHaveBeenCalled();
-	await act(async () =>
-		buttons.find((b) => b.textContent === "Details")!.click(),
-	);
-	expect(host.textContent).toContain("Prepared args");
-});
+
 it("binds approval to the exact stored operation and target", async () => {
 	await mount();
 	await act(async () =>

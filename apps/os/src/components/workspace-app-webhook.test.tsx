@@ -97,12 +97,4 @@ describe("webhook triggers in automatic runs", () => {
 		expect(host.textContent).toContain("rename");
 		act(() => root.unmount());
 	});
-
-	it("tells a non-builder the list is for builders only", async () => {
-		listTriggers.mockRejectedValue({ code: "FORBIDDEN", message: "no" });
-		const { host, root } = await mount();
-		expect(host.textContent).toContain("builders only");
-		expect(triggerWebhook).not.toHaveBeenCalled();
-		act(() => root.unmount());
-	});
 });

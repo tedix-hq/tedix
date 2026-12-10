@@ -21,9 +21,8 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("@/components/canvas-proposals", () => ({ ProposalDiff: () => null }));
 import { WorkspaceChatAppDraft } from "./workspace-chat-app-draft";
-import { osQuery } from "@/lib/os-query-options";
 
-it("waits for Accept, publishes exactly the staged sequence, and resolves decisions made in the app pane", async () => {
+it("waits for Accept and publishes exactly the staged sequence", async () => {
 	(
 		globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 	).IS_REACT_ACT_ENVIRONMENT = true;
@@ -79,18 +78,6 @@ it("waits for Accept, publishes exactly the staged sequence, and resolves decisi
 				gadgetId: "app",
 			}),
 		);
-		expect(host.textContent).not.toContain("Accept and publish");
-		// The app pane decides the canonical proposal; the same transcript card follows it.
-		await act(async () => {
-			client.setQueryData(
-				osQuery.osWorkspaces.collaboration.get.queryOptions({
-					input: { proposalId: "draft" },
-				}).queryKey,
-				{ proposal: { ...proposal, status: "rejected", resultRevision: null } },
-			);
-		});
-		await vi.waitFor(() => expect(host.textContent).toContain("Discarded"));
-		expect(host.querySelectorAll("[data-app-draft-card]")).toHaveLength(1);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();

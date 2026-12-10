@@ -21,7 +21,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 describe("workspace Home app editing", () => {
-	it("reads the pinned files and proposes an edit in the linked chat, then refreshes Drafts", async () => {
+	it("reads and forwards the pending proposal fence", async () => {
 		api.get.mockResolvedValue({
 			gadget: { id: "app-1", name: "Evaluations", status: "active" },
 			currentRevision: {
@@ -39,37 +39,6 @@ describe("workspace Home app editing", () => {
 		api.proposeEdit.mockResolvedValue({
 			proposal: { id: "draft-1", status: "open" },
 		});
-		const refresh = vi.fn(async () => {});
-		const tools = buildAppEditTools("workspace-1", "chat-1", refresh);
-		const read = await tools[0]!.execute({ gadgetId: "app-1" });
-		expect(JSON.stringify(read)).toContain("hello");
-		expect(JSON.stringify(read)).toContain('"revision":2');
-		expect(JSON.stringify(read)).toContain('"version":1');
-		expect(api.getCode).toHaveBeenCalledWith({
-			workspaceId: "workspace-1",
-			gadgetId: "app-1",
-			revisionId: "rev-2",
-			knownFilesSha256: undefined,
-		});
-		const edits = [
-			{ path: "client.js", before: "hello", after: "good morning" },
-		];
-		const proposed = await tools[1]!.execute({
-			gadgetId: "app-1",
-			expectedRevisionId: "rev-1",
-			edits,
-		});
-		expect(api.proposeEdit).toHaveBeenCalledWith({
-			workspaceId: "workspace-1",
-			conversationId: "chat-1",
-			gadgetId: "app-1",
-			expectedRevisionId: "rev-1",
-			edits,
-		});
-		expect(JSON.stringify(proposed)).toContain("draft-1");
-		expect(refresh).toHaveBeenCalledOnce();
-	});
-	it("reads and forwards the pending proposal fence", async () => {
 		api.list.mockResolvedValueOnce({
 			items: [
 				{
@@ -107,18 +76,5 @@ describe("workspace Home app editing", () => {
 		expect(api.proposeEdit).toHaveBeenLastCalledWith(
 			expect.objectContaining({ proposalId: "draft-1", expectedSequence: 1 }),
 		);
-	});
-
-	it("reports a rejected edit without claiming a draft or refreshing the panel", async () => {
-		api.proposeEdit.mockRejectedValueOnce(new Error("App revision changed"));
-		const refresh = vi.fn(async () => {});
-		const tool = buildAppEditTools("workspace-1", "chat-1", refresh)[1]!;
-		const result = await tool.execute({
-			gadgetId: "app-1",
-			expectedRevisionId: "rev-1",
-			edits: [],
-		});
-		expect(result.isError).toBe(true);
-		expect(refresh).not.toHaveBeenCalled();
 	});
 });

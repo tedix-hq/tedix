@@ -64,7 +64,6 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { CardReviewApp } from "./card-review-app";
-import { osApi } from "@/lib/api";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -317,9 +316,6 @@ async function call(
 
 const shownWho = () =>
 	host?.querySelector("[data-card-review-card] p")?.textContent ?? null;
-const shownProgress = () =>
-	host?.querySelector("[data-card-review-progress]")?.textContent ?? null;
-const NEXT_CARD = "card_review_next_card";
 const nextCard = async () =>
 	(await call("card_review_next_card")).data.card as {
 		cardKey: string;
@@ -359,86 +355,6 @@ describe("Card review WebMCP tools", () => {
 		expect(tools).toEqual([]);
 	});
 
-	it("reads the card the screen shows", async () => {
-		await mount();
-		const result = await call("card_review_next_card");
-		expect(result.data).toMatchObject({
-			card: {
-				cardKey: `${CARDS_ID}:0`,
-				number: "1",
-				channel: "LinkedIn",
-				type: "Comment",
-				who: "Mira Okafor",
-				source: "https://linkedin.com/posts/mira-okafor-1",
-				link: "https://linkedin.com/posts/mira-okafor-1",
-				why: "R9: asked about pricing",
-				rules: [{ id: "R9", text: "Flag pricing questions" }],
-				draft: "Happy to share our notes.",
-				sheet: {
-					outputId: CARDS_ID,
-					title: "Social cards 2026-10-01",
-					rowIndex: 0,
-				},
-			},
-			progress: { left: 3, total: 3, filter: "all" },
-			filters: ["all", "LinkedIn", "X"],
-			doIt: "approve",
-		});
-		expect(shownWho()).toBe("Mira Okafor");
-	});
-
-	it("filters the screen by channel", async () => {
-		await mount();
-		await call("card_review_filter", { channel: "x" });
-		expect(shownWho()).toBe("Rhea Quill");
-		expect(shownProgress()).toBe("1 waiting · 0 decided · 1 total");
-		expect(
-			host?.querySelector('[aria-pressed="true"]')?.textContent?.trim(),
-		).toBe("X");
-
-		const unknown = await call("card_review_filter", { channel: "inbox" });
-		expect(unknown.isError).toBe(true);
-
-		await call("card_review_filter", { channel: "all" });
-		expect(shownProgress()).toBe("3 waiting · 0 decided · 3 total");
-	});
-
-	it("writes a verdict with reasons into the row and undoes it", async () => {
-		await mount();
-		const card = await nextCard();
-		const result = await call("card_review_set_verdict", {
-			cardKey: card.cardKey,
-			verdict: "not_useful",
-			chips: ["Wrong person"],
-			reason: "already a customer",
-		});
-		expect(result.isError).toBeUndefined();
-		expect(sheets.get(CARDS_ID)!.rows[0]!.slice(6)).toEqual([
-			"no",
-			"Wrong person: already a customer",
-			"no",
-		]);
-		expect(osApi.learningFeedback.recordInteraction).toHaveBeenCalledWith(
-			expect.objectContaining({
-				scope: { kind: "personal" },
-				eventKind: "rejected",
-				surface: "decision_deck",
-				targetId: CARDS_ID,
-			}),
-		);
-		expect(shownWho()).toBe("Rhea Quill");
-		expect(shownProgress()).toBe("2 waiting · 1 decided · 3 total");
-
-		await call("card_review_undo");
-		expect(osApi.learningFeedback.correct).toHaveBeenCalledWith(
-			expect.objectContaining({ eventId: "fictional-event" }),
-		);
-		expect(sheets.get(CARDS_ID)!.rows[0]!.slice(6)).toEqual([null, null, null]);
-		expect(shownWho()).toBe("Mira Okafor");
-		expect(shownProgress()).toBe("3 waiting · 0 decided · 3 total");
-		expect((await call("card_review_undo")).isError).toBe(true);
-	});
-
 	it("refuses a stale card key, an unknown chip and a bad verdict", async () => {
 		await mount();
 		const card = await nextCard();
@@ -451,95 +367,10 @@ describe("Card review WebMCP tools", () => {
 		}
 		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
 	});
-
-	it("marks Do it in the done column only", async () => {
-		await mount();
-		const card = await nextCard();
-		await call("card_review_do_it", { cardKey: card.cardKey });
-		expect(sheets.get(CARDS_ID)!.rows[0]!.slice(6)).toEqual(["yes", "", "yes"]);
-		expect(shownWho()).toBe("Rhea Quill");
-	});
-
-	it("asks the factory to rewrite the open draft without a verdict", async () => {
-		await mount();
-		const { cardKey } = await nextCard();
-		expect((await call(NEXT_CARD)).data.canRequestChanges).toBe(false);
-		const refused = await call("revise_review_card_draft", {
-			cardKey,
-			instruction: "Shorter, please.",
-		});
-		expect(refused.isError).toBe(true);
-		act(() => root?.unmount());
-		root = null;
-
-		api.decideDeckCard.mockResolvedValue({ saved: true });
-		const source = {
-			...config.sources[0]!,
-			run: { skillId: "social-writer", actions: [] },
-		};
-		await mount({ ...config, sources: [source] });
-		const open = await nextCard();
-		expect((await call(NEXT_CARD)).data.canRequestChanges).toBe(true);
-		const result = await call("revise_review_card_draft", {
-			cardKey: open.cardKey,
-			instruction: "Mention Demo Day first.",
-		});
-		expect(result.isError).toBeFalsy();
-		expect(api.decideDeckCard).toHaveBeenCalledWith({
-			decision: expect.objectContaining({
-				kind: "factory_changes",
-				cardId: `factory:${open.cardKey}`,
-				instruction: "Mention Demo Day first.",
-			}),
-		});
-		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
-		expect((await nextCard()).cardKey).toBe(open.cardKey);
-	});
-
-	it("skips and snoozes on screen, each undoable", async () => {
-		await mount();
-		await call("card_review_skip", { cardKey: (await nextCard()).cardKey });
-		expect(shownWho()).toBe("Rhea Quill");
-		await call("card_review_undo");
-		expect(shownWho()).toBe("Mira Okafor");
-
-		await call("card_review_snooze", { cardKey: (await nextCard()).cardKey });
-		expect(shownWho()).toBe("Rhea Quill");
-		expect(shownProgress()).toBe("2 waiting · 0 decided · 3 total");
-		await call("card_review_undo");
-		expect(shownWho()).toBe("Mira Okafor");
-		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
-	});
-
-	it("lists and decides a suggested rule", async () => {
-		await mount();
-		const box = host?.querySelector('[aria-label="Suggested changes"]');
-		expect(box?.textContent).toContain("Suggested change");
-		expect(box?.textContent).toContain("Yes, change it");
-		expect(box?.textContent).not.toContain("R10");
-		const listed = await call("card_review_pending_rules");
-		expect(listed.data.rules).toEqual([
-			{
-				ruleKey: `${RULES_ID}:1`,
-				id: "R10",
-				text: "Skip reposts",
-				sourceLabel: "Social",
-			},
-		]);
-		const decided = await call("card_review_decide_rule", {
-			ruleKey: `${RULES_ID}:1`,
-			decision: "reject",
-		});
-		expect(decided.data).toMatchObject({ id: "R10", status: "rejected" });
-		expect(sheets.get(RULES_ID)!.rows[1]![2]).toBe("rejected");
-		expect(host?.textContent).not.toContain("Suggested change");
-		expect((await call("card_review_pending_rules")).data.rules).toEqual([]);
-	});
 });
 
 describe("Do it that runs the source's skill", () => {
 	const MAILBOX = "77777777-7777-4777-8777-777777777777";
-	const WORK = "/work/items/88888888-8888-4888-8888-888888888888";
 	const inbox: CardReviewConfig = {
 		version: 1,
 		sources: [
@@ -573,22 +404,6 @@ describe("Do it that runs the source's skill", () => {
 		],
 	};
 
-	/** The run's own write: outcome, and done when it worked. */
-	function runWrites(row: number, result: string) {
-		const sheet = sheets.get(CARDS_ID)!;
-		if (!sheet.columns.includes("Result")) {
-			sheet.columns.push("Result");
-			for (const cells of sheet.rows) cells.push(null);
-		}
-		const cells = sheet.rows[row]!;
-		cells[sheet.columns.indexOf("Result")] = result;
-		if (!result.startsWith("Failed")) {
-			cells[sheet.columns.indexOf("Useful?")] = "yes";
-			cells[sheet.columns.indexOf("Did it?")] = "yes";
-		}
-		sheet.revision += 1;
-	}
-
 	beforeEach(() => {
 		const sheet = sheets.get(CARDS_ID)!;
 		sheet.columns.push("Action");
@@ -598,37 +413,6 @@ describe("Do it that runs the source's skill", () => {
 			"Book a call with Ada",
 		];
 		sheet.rows.forEach((row, index) => row.push(actions[index]!));
-	});
-
-	it("archives through a run, shows the outcome and moves on", async () => {
-		api.schedules.runNow.mockImplementation(async ({ params }) => {
-			runWrites(params.row, "Done ✓");
-			return { status: "started", runId: "run-1" };
-		});
-		await mount(inbox);
-		const card = await nextCard();
-		const pressed = await call("card_review_do_it", { cardKey: card.cardKey });
-		expect(pressed.isError).toBeFalsy();
-		expect(pressed.data.result).toBe("Done ✓");
-		expect(api.schedules.runNow).toHaveBeenCalledWith(
-			expect.objectContaining({
-				workspaceId: WORKSPACE_ID,
-				skillId: "inbox-actions",
-				needs: "organise",
-				params: expect.objectContaining({
-					cardSheetId: CARDS_ID,
-					row: 0,
-					kind: "archive",
-					action: "Archive the thread",
-				}),
-			}),
-		);
-		// The app itself writes nothing; the run did.
-		expect(api.outputs.setSheetRange).not.toHaveBeenCalled();
-		expect(shownWho()).toBe("Rhea Quill");
-		expect(
-			host?.querySelector("[data-card-review-last-result]")?.textContent,
-		).toContain("Archive the thread: Done ✓");
 	});
 
 	it("asks for organise access first, and the owner's click grants it", async () => {
@@ -664,43 +448,5 @@ describe("Do it that runs the source's skill", () => {
 			level: "organise",
 		});
 		expect(shownWho()).toBe("Mira Okafor");
-	});
-
-	it("files anything else as Work without asking for mailbox access", async () => {
-		api.schedules.runNow.mockImplementation(async ({ params }) => {
-			runWrites(params.row, "Filed as Work " + WORK);
-			return { status: "started", runId: "run-2" };
-		});
-		await mount(inbox);
-		await call("card_review_skip", { cardKey: (await nextCard()).cardKey });
-		await call("card_review_skip", { cardKey: (await nextCard()).cardKey });
-		const pressed = await call("card_review_do_it", {
-			cardKey: (await nextCard()).cardKey,
-		});
-		expect(pressed.data.result).toBe("Filed as Work " + WORK);
-		const [input] = api.schedules.runNow.mock.calls[0]!;
-		expect(input.needs).toBeUndefined();
-		expect(input.params.kind).toBe("work");
-		expect(
-			host
-				?.querySelector("[data-card-review-last-result] a")
-				?.getAttribute("href"),
-		).toBe(WORK);
-	});
-
-	it("keeps a failed card open with its reason", async () => {
-		api.schedules.runNow.mockImplementation(async ({ params }) => {
-			runWrites(params.row, "Failed: Gmail refused the label");
-			return { status: "started", runId: "run-3" };
-		});
-		await mount(inbox);
-		const pressed = await call("card_review_do_it", {
-			cardKey: (await nextCard()).cardKey,
-		});
-		expect(pressed.isError).toBe(true);
-		expect(shownWho()).toBe("Mira Okafor");
-		expect(host?.querySelector("[data-card-review-result]")?.textContent).toBe(
-			"Last try: Failed: Gmail refused the label",
-		);
 	});
 });

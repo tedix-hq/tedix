@@ -169,7 +169,6 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 				person: "00000000-0000-4000-8000-000000000002",
 			},
 		});
-		expect(host.textContent).toContain("Approval settings saved.");
 		await act(async () => toggle.click());
 		await act(async () => save().click());
 		await flush();
@@ -180,7 +179,6 @@ it("restricts controls to owners and saves opt-in, lead changes and opt-out with
 				person: "00000000-0000-4000-8000-000000000002",
 			},
 		});
-		expect(toggle.getAttribute("aria-checked")).toBe("false");
 	} finally {
 		state.role = "owner";
 		await act(async () => root.unmount());

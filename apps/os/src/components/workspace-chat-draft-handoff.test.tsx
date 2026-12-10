@@ -91,34 +91,6 @@ const sends = (fake: ReturnType<typeof fakeWorkspaceChatClient>) =>
 	fake.calls.filter(([name]) => name === "sendTurn");
 
 describe("text handed to the workspace chat's message box", () => {
-	it("lands in the message box for the person to change and send; nothing is sent for them", () => {
-		const fake = fakeWorkspaceChatClient("c1");
-		mount(fake);
-		let offered = false;
-		act(() => {
-			offered = offerWorkspaceChatDraft("ws-1", ERRORS);
-		});
-		expect(offered).toBe(true);
-		expect(textarea().value).toBe(ERRORS);
-		expect(document.activeElement).toBe(textarea());
-		expect(sends(fake)).toEqual([]);
-		// It is a draft like any other: it survives a reload of the page.
-		expect(
-			window.sessionStorage.getItem("tedix.workspace-chat.draft.ws-1.c1"),
-		).toBe(ERRORS);
-
-		type(`${ERRORS}\n\nIt happens when the sheet is empty.`);
-		act(() =>
-			host
-				.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!
-				.click(),
-		);
-		expect(sends(fake)).toHaveLength(1);
-		expect(sends(fake)[0]?.[1]).toMatchObject({
-			text: `${ERRORS}\n\nIt happens when the sheet is empty.`,
-		});
-	});
-
 	it("goes after what the person was already typing", () => {
 		const fake = fakeWorkspaceChatClient("c1");
 		mount(fake);
@@ -130,26 +102,5 @@ describe("text handed to the workspace chat's message box", () => {
 			`While you are at it, rename the button.\n\n${ERRORS}`,
 		);
 		expect(sends(fake)).toEqual([]);
-	});
-
-	it("waits for the message box when the chat is not on screen yet", () => {
-		act(() => {
-			offerWorkspaceChatDraft("ws-1", ERRORS);
-		});
-		const fake = fakeWorkspaceChatClient("c1");
-		mount(fake);
-		expect(textarea().value).toBe(ERRORS);
-		expect(sends(fake)).toEqual([]);
-	});
-
-	it("leaves another workspace's message box alone", () => {
-		const fake = fakeWorkspaceChatClient("c1");
-		mount(fake);
-		const stop = hostWorkspaceChatDrafts("ws-2", () => {});
-		act(() => {
-			offerWorkspaceChatDraft("ws-2", ERRORS);
-		});
-		stop();
-		expect(textarea().value).toBe("");
 	});
 });

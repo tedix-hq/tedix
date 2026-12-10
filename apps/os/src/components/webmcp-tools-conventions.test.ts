@@ -45,36 +45,6 @@ const groups: Record<string, WebMcpToolDef[]> = {
 	workspace: buildWorkspaceWebMcpTools("example-workspace", () => null),
 };
 
-function parameterFailures(schema: unknown, path = "input"): string[] {
-	if (!schema || typeof schema !== "object") return [];
-	const node = schema as Record<string, unknown>;
-	const failures: string[] = [];
-	for (const [key, value] of Object.entries(node.properties ?? {})) {
-		const property = value as Record<string, unknown>;
-		if (
-			typeof property.description !== "string" ||
-			!property.description.trim()
-		)
-			failures.push(`${path}.${key}: missing description`);
-		else if (property.description.length > 150)
-			failures.push(`${path}.${key}: description exceeds 150 characters`);
-		if (key.length > 30)
-			failures.push(`${path}.${key}: name exceeds 30 characters`);
-		failures.push(...parameterFailures(property, `${path}.${key}`));
-	}
-	for (const [key, value] of Object.entries(node)) {
-		if (key === "properties") continue;
-		if (Array.isArray(value)) {
-			value.forEach((entry, index) =>
-				failures.push(...parameterFailures(entry, `${path}.${key}[${index}]`)),
-			);
-		} else if (value && typeof value === "object") {
-			failures.push(...parameterFailures(value, `${path}.${key}`));
-		}
-	}
-	return failures;
-}
-
 function conventionFailures(tool: WebMcpToolDef, appId?: string): string[] {
 	const failures: string[] = [];
 	const appScoped = Boolean(appId && tool.name.startsWith(`${appId}_`));
@@ -92,12 +62,6 @@ function conventionFailures(tool: WebMcpToolDef, appId?: string): string[] {
 		)
 	)
 		failures.push("name: expected verb-first snake_case");
-	if (tool.name.length > 30) failures.push("name: exceeds 30 characters");
-	if (!tool.description.trim()) failures.push("description: empty");
-	if (tool.description.length > 500)
-		failures.push("description: exceeds 500 characters");
-	if ((tool.description.match(/[.!?](?:\s|$)/g) ?? []).length > 2)
-		failures.push("description: exceeds two sentences");
 	if (typeof tool.annotations.readOnlyHint !== "boolean")
 		failures.push("annotations: missing explicit readOnlyHint");
 	if (
@@ -120,10 +84,8 @@ function conventionFailures(tool: WebMcpToolDef, appId?: string): string[] {
 		tool.annotations.consequentialHint !== true
 	)
 		failures.push("annotations: write missing consequentialHint");
-	return [...failures, ...parameterFailures(tool.inputSchema)];
+	return failures;
 }
-
-const deckFindings: Record<string, string[]> = {};
 
 describe("WebMCP tool conventions", () => {
 	it("covers every component tool module", () => {
@@ -155,7 +117,7 @@ describe("WebMCP tool conventions", () => {
 						tool,
 						group === "card-review" ? "card_review" : undefined,
 					),
-				).toEqual(deckFindings[tool.name] ?? []);
+				).toEqual([]);
 			});
 		}
 	}

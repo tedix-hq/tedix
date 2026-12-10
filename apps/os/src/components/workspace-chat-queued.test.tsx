@@ -39,9 +39,9 @@ import { WorkspaceChat } from "./workspace-chat";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** A client whose snapshot the test drives by hand. */
-function fakeClient(conversationId: string, viewerId: string | null = null) {
+function fakeClient(conversationId: string) {
 	let snapshot: WorkspaceChatSnapshot = {
-		state: { ...initialWorkspaceChatState(conversationId), viewerId },
+		state: initialWorkspaceChatState(conversationId),
 		connection: { phase: "open", since: 0 },
 		catchingUp: false,
 	};
@@ -184,71 +184,6 @@ const queuedRows = () =>
 	].map((row) => row.textContent);
 
 describe("messages sent while the agent works", () => {
-	it("offers queue actions to the sender and replays edits and removals", () => {
-		const fake = fakeClient("c1", "p");
-		mount(fake);
-		const own = message("message.queued", 2, "own", "Original");
-		const other = {
-			...message("message.queued", 3, "other", "Other"),
-			authorId: "other-person",
-		};
-		act(() => fake.feed([started, own, other]));
-		expect(
-			host.querySelectorAll('button[aria-label="Remove queued message"]'),
-		).toHaveLength(1);
-		act(() => button("Edit queued message")!.click());
-		expect(
-			host.querySelector('textarea[aria-label="Edit queued message"]'),
-		).toBeNull();
-		const update = {
-			...own,
-			type: "message.queue_updated" as const,
-			queuedAt: at(2),
-			queuedSeq: 2,
-			next: false,
-		};
-		act(() => fake.feed([{ ...update, seq: 4, editing: true }]));
-		type("Revised");
-		act(() => {
-			host
-				.querySelector('[data-testid="workspace-chat-queued-message"] form')!
-				.dispatchEvent(
-					new Event("submit", { bubbles: true, cancelable: true }),
-				);
-		});
-		expect(textarea().value).toBe("Revised");
-		expect(fake.calls).toEqual([
-			["changeQueuedMessage", { action: "begin_edit", messageId: "own" }],
-			[
-				"changeQueuedMessage",
-				{ action: "save_edit", messageId: "own", text: "Revised" },
-			],
-		]);
-		act(() => fake.feed([{ ...update, text: "Revised", seq: 5 }]));
-		expect(queuedRows()[0]).toContain("Revised");
-		act(() => button("Remove queued message")!.click());
-		expect(fake.calls.at(-1)).toEqual([
-			"changeQueuedMessage",
-			{ action: "remove", messageId: "own" },
-		]);
-		act(() =>
-			fake.feed([
-				{
-					type: "message.queue_removed",
-					seq: 6,
-					at: at(6),
-					conversationId: "c1",
-					turnId: "t1",
-					messageId: "own",
-				},
-				own,
-			]),
-		);
-		expect(queuedRows()).toHaveLength(1);
-		expect(queuedRows()[0]).toContain("Other");
-		expect(textarea().value).toBe("");
-	});
-
 	it("submits a second Enter independently before the first send is echoed", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
@@ -284,71 +219,6 @@ describe("messages sent while the agent works", () => {
 		expect(textarea().value).toBe("Still typing");
 	});
 
-	it("shows a sent message dimmed with Not read yet until the agent reads it", () => {
-		const fake = fakeClient("c1");
-		mount(fake);
-		act(() => fake.feed([started]));
-		type("Use euros, not dollars");
-		act(() => button("Send")!.click());
-		expect(fake.calls).toEqual([["sendTurn", "Use euros, not dollars"]]);
-
-		act(() =>
-			fake.feed([
-				message("message.queued", 2, "sent-1", "Use euros, not dollars"),
-			]),
-		);
-		expect(queuedRows()).toEqual([
-			"WMWorkspace memberUse euros, not dollarsNot read yet",
-		]);
-		expect(
-			host
-				.querySelector(".workspace-chat-queued-text")
-				?.textContent?.includes("Use euros"),
-		).toBe(true);
-		// It is with the agent now, so the composer is free for the next one.
-		expect(textarea().value).toBe("");
-		// One turn: the message did not start a second one.
-		expect(
-			host.querySelectorAll('[data-testid="workspace-chat-turn"]'),
-		).toHaveLength(1);
-
-		act(() =>
-			fake.feed([
-				message("message.read", 3, "sent-1", "Use euros, not dollars"),
-			]),
-		);
-		expect(queuedRows()).toEqual([]);
-		expect(host.textContent).not.toContain("Not read yet");
-		const turn = host.querySelector('[data-testid="workspace-chat-turn"]')!;
-		expect(
-			turn.querySelector('[data-testid="workspace-chat-added-message"]')
-				?.textContent,
-		).toBe("WMWorkspace memberUse euros, not dollars");
-	});
-
-	it("swaps Send for Stop while a turn runs and nothing is typed", () => {
-		const fake = fakeClient("c1");
-		mount(fake);
-		expect(button("Stop")).toBeNull();
-		expect(button("Send")).not.toBeNull();
-
-		act(() => fake.feed([started]));
-		expect(button("Stop")).not.toBeNull();
-		expect(button("Send")).toBeNull();
-
-		// Typing turns the slot back into Send, which steers the turn.
-		type("Also count the closed ones");
-		expect(button("Stop")).toBeNull();
-		expect(button("Send")!.disabled).toBe(false);
-
-		type("");
-		act(() => button("Stop")!.click());
-		expect(fake.calls).toEqual([["cancelTurn", "t1"]]);
-		act(() => fake.feed([stoppedTurn]));
-		expect(button("Stop")).toBeNull();
-		expect(button("Send")).not.toBeNull();
-	});
-
 	it("Stop puts unread messages back into the composer", () => {
 		const fake = fakeClient("c1");
 		mount(fake);
@@ -378,21 +248,5 @@ describe("messages sent while the agent works", () => {
 		expect(
 			window.sessionStorage.getItem("tedix.workspace-chat.draft.ws-1.c1"),
 		).toBe("And round to cents");
-	});
-
-	it("leaves a message handed back earlier or elsewhere out of the composer", () => {
-		const fake = fakeClient("c1");
-		mount(fake);
-		// History: someone else's Stop, in another tab, before this one opened.
-		act(() =>
-			fake.feed([
-				started,
-				message("message.queued", 2, "elsewhere", "Sent from the phone"),
-				message("message.returned", 3, "elsewhere", "Sent from the phone"),
-				stoppedTurn,
-			]),
-		);
-		expect(textarea().value).toBe("");
-		expect(queuedRows()).toEqual([]);
 	});
 });

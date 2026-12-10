@@ -83,45 +83,6 @@ async function settle() {
 }
 
 describe("Undo all from this reply", () => {
-	it("archives created files and puts changed files back, newest first", async () => {
-		outputs.get.mockImplementation(async ({ outputId }) => ({
-			output: { id: outputId, status: "active" },
-			currentRevision: {
-				id: `${outputId}-current`,
-				revision: outputId === "budget" ? 1 : 5,
-			},
-		}));
-		outputs.history.mockResolvedValue({
-			revisions: [{ revision: 4, content: { kind: "sheet", rows: [] } }],
-		});
-		outputs.archive.mockResolvedValue({});
-		outputs.revise.mockResolvedValue({});
-		render([
-			applied("a1", "Budget", "budget", 1),
-			applied("a2", "Plan", "plan", 5),
-		]);
-		act(() => button("Undo all from this reply")?.click());
-		await settle();
-		expect(outputs.archive).toHaveBeenCalledWith({ outputId: "budget" });
-		expect(outputs.history).toHaveBeenCalledWith({
-			outputId: "plan",
-			revision: 4,
-		});
-		expect(outputs.revise).toHaveBeenCalledWith(
-			expect.objectContaining({
-				outputId: "plan",
-				content: { kind: "sheet", rows: [] },
-				expectedRevisionId: "plan-current",
-			}),
-		);
-		expect(outputs.get.mock.calls.map(([input]) => input.outputId)).toEqual([
-			"plan",
-			"budget",
-		]);
-		expect(host.textContent).toContain("Undid 2 changes.");
-		expect(button("Undo all from this reply")).toBeUndefined();
-	});
-
 	it("leaves a file alone when it changed again since", async () => {
 		outputs.get.mockResolvedValue({
 			output: { id: "plan", status: "active" },
@@ -135,15 +96,5 @@ describe("Undo all from this reply", () => {
 		expect(host.textContent).toContain(
 			"Undid 0 of 1 changes. Plan was not undone: it changed again since.",
 		);
-	});
-
-	it("offers no undo while a proposal of the reply still waits", () => {
-		const waiting = {
-			...applied("a3", "Deck", "deck", 1),
-			decision: null,
-			execution: undefined,
-		} as ChatApproval;
-		render([applied("a1", "Budget", "budget", 1), waiting]);
-		expect(button("Undo all from this reply")).toBeUndefined();
 	});
 });

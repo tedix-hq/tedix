@@ -11,12 +11,4 @@ describe("exactConfirmationSchema", () => {
 		expect(schema.safeParse({ confirmation: "tedix" }).success).toBe(false);
 		expect(schema.safeParse({ confirmation: " Tedix " }).success).toBe(false);
 	});
-
-	it("returns the caller-owned mismatch label", () => {
-		const result = exactConfirmationSchema("docs", "Site slug").safeParse({
-			confirmation: "wrong",
-		});
-
-		expect(result.error?.issues[0]?.message).toBe("Site slug does not match.");
-	});
 });

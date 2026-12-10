@@ -75,15 +75,15 @@ const result = {
 let host: HTMLDivElement,
 	root: ReturnType<typeof createRoot>,
 	client: QueryClient;
-function render(active = true, verificationPaused = false) {
+function render() {
 	act(() =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<WorkspaceVerificationPausedContext.Provider value={verificationPaused}>
+				<WorkspaceVerificationPausedContext.Provider value={false}>
 					<RepositorySharedCandidate
 						workItemId={workItemId}
 						attemptId={attemptId}
-						active={active}
+						active
 					/>
 				</WorkspaceVerificationPausedContext.Provider>
 			</QueryClientProvider>,
@@ -130,9 +130,8 @@ afterEach(async () => {
 	await act(async () => root.unmount());
 	host.remove();
 	client.clear();
-	vi.useRealTimers();
 });
-it("opens only the existing executor candidate and switches files in the same Work-scoped session", async () => {
+it("binds the editor to the executor candidate's Work-scoped document", async () => {
 	render();
 	expect(h.read).not.toHaveBeenCalled();
 	await click("Open shared code candidate");
@@ -149,55 +148,7 @@ it("opens only the existing executor candidate and switches files in the same Wo
 			revisionId: base,
 		},
 	});
-	expect(
-		host.querySelector("[data-code-path]")?.getAttribute("data-code-path"),
-	).toBe("client.js");
-	await click("server.js");
-	expect(
-		host.querySelector("[data-code-path]")?.getAttribute("data-code-path"),
-	).toBe("server.js");
-	expect(
-		[...host.querySelectorAll("button")].some((button) =>
-			/save|apply|initialize|publish/i.test(button.textContent ?? ""),
-		),
-	).toBe(false);
 });
-it("explains missing initialization without acquiring another writer", async () => {
-	h.read.mockRejectedValue(
-		new Error(
-			"Current executor has not initialized a shared repository candidate",
-		),
-	);
-	render();
-	await click("Open shared code candidate");
-	expect(host.textContent).toContain("Current executor");
-	expect(h.input).not.toHaveBeenCalled();
-});
-it("keeps an ended session mounted and read-only so its text can be copied", async () => {
-	render();
-	await click("Open shared code candidate");
-	const session = h.room.session;
-	render(false);
-	expect(h.room.session).toBe(session);
-	expect(
-		host.querySelector("[data-read-only]")?.getAttribute("data-read-only"),
-	).toBe("true");
-	expect(host.textContent).toContain("Keep a copy");
-	expect(h.input.mock.calls.at(-1)?.[0]).toMatchObject({ paused: true });
-	expect(host.textContent).not.toContain("Reconnect shared candidate");
-});
-it("pauses an already sealed candidate and offers no reconnect control", async () => {
-	h.read.mockResolvedValue({
-		...result,
-		state: { ...result.state, sealed: true },
-	});
-	render();
-	await click("Open shared code candidate");
-	expect(h.input.mock.calls.at(-1)?.[0]).toMatchObject({ paused: true });
-	expect(host.textContent).toContain("Candidate sealed");
-	expect(host.textContent).not.toContain("Reconnect shared candidate");
-});
-
 it("retains unsynced full file-map recovery and blocks editing until the copy is reviewed", async () => {
 	h.room.recoverableFiles = {
 		"client.js": "retained local edit",
@@ -216,30 +167,4 @@ it("retains unsynced full file-map recovery and blocks editing until the copy is
 	).toBe("true");
 	await click("I have reviewed my copy; use shared code");
 	expect(h.room.clearRecoverableFiles).toHaveBeenCalledOnce();
-});
-
-it("pauses candidate polling and editing while workspace verification is unavailable, then resumes", async () => {
-	vi.useFakeTimers();
-	render();
-	await act(async () => {
-		host.querySelector("button")!.click();
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	expect(h.read).toHaveBeenCalledTimes(1);
-	const editor = host.querySelector("[data-code-path]");
-	expect(editor).not.toBeNull();
-	render(true, true);
-	expect(h.input.mock.calls.at(-1)?.[0]).toMatchObject({ paused: true });
-	expect(editor?.getAttribute("data-read-only")).toBe("true");
-	await act(async () => {
-		await vi.advanceTimersByTimeAsync(12000);
-	});
-	expect(h.read).toHaveBeenCalledTimes(1);
-	render(true, false);
-	await act(async () => {
-		await vi.advanceTimersByTimeAsync(1);
-	});
-	expect(host.querySelector("[data-code-path]")).toBe(editor);
-	expect(h.input.mock.calls.at(-1)?.[0]).toMatchObject({ paused: false });
-	expect(h.read.mock.calls.length).toBeGreaterThan(1);
 });

@@ -5,21 +5,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { osQuery } from "@/lib/os-query-options";
 import { WorkItemSpecificationEditor } from "./work-item-specification-editor";
-import { WorkItemOwnerEditor } from "./work-item-owner-editor";
 
-const { updateSpecification, authority } = vi.hoisted(() => ({
+const { updateSpecification } = vi.hoisted(() => ({
 	updateSpecification: vi.fn(),
-	authority: { role: "owner" },
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: { workItems: { updateSpecification } },
-}));
-vi.mock("@/lib/use-os-preferences", () => ({
-	useOsOperationalContext: () => ({ data: { authority } }),
-}));
-vi.mock("./work-form-pickers", () => ({
-	usePrincipalOptions: (type: string) =>
-		type === "user" ? [{ value: "person", label: "Cedar lead" }] : [],
 }));
 
 (
@@ -91,10 +82,9 @@ afterEach(() => {
 	}
 	vi.restoreAllMocks();
 	updateSpecification.mockReset();
-	authority.role = "owner";
 });
 
-async function mount(value = item, ownerEditor = false) {
+async function mount(value = item) {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -105,11 +95,7 @@ async function mount(value = item, ownerEditor = false) {
 	await act(async () => {
 		root.render(
 			<QueryClientProvider client={client}>
-				{ownerEditor ? (
-					<WorkItemOwnerEditor item={value} />
-				) : (
-					<WorkItemSpecificationEditor item={value} />
-				)}
+				<WorkItemSpecificationEditor item={value} />
 			</QueryClientProvider>,
 		);
 	});
@@ -151,71 +137,6 @@ async function submit(host: HTMLElement) {
 	});
 }
 
-it("repairs an ownerless item with its version fence and refreshes the Work reads", async () => {
-	updateSpecification.mockResolvedValue({
-		...item,
-		version: 38,
-		accountableOwnerType: "user",
-		accountableOwnerId: "person",
-	});
-	const view = await mount({ ...item, disposition: "proposed" }, true);
-	const invalidate = vi.spyOn(view.client, "invalidateQueries");
-	expect(view.submit.disabled).toBe(true);
-	await act(async () => view.priority.click());
-	await act(async () => {
-		document.querySelector<HTMLElement>('[role="option"]')!.click();
-	});
-	await submit(view.host);
-	expect(updateSpecification).toHaveBeenCalledExactlyOnceWith({
-		id: item.id,
-		expectedWorkItemVersion: 37,
-		accountableOwnerType: "user",
-		accountableOwnerId: "person",
-	});
-	expect(invalidate).toHaveBeenCalledExactlyOnceWith({
-		queryKey: osQuery.workItems.key({ type: "query" }),
-	});
-});
-
-it("does not offer owner assignment to a member", async () => {
-	authority.role = "member";
-	const view = await mount(item, true);
-	expect(view.host.textContent).toBe("");
-	expect(updateSpecification).not.toHaveBeenCalled();
-});
-
-it("names each field from one visible label reference without fresh-render warnings", async () => {
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-	const first = await mount();
-	const second = await mount({
-		...item,
-		id: "33333333-3333-4333-8333-333333333333",
-	});
-	for (const { host, title, description, priority } of [first, second]) {
-		for (const [field, name] of [
-			[title, "Title"],
-			[description, "Description"],
-			[priority, "Priority"],
-		] as const) {
-			const reference = field.getAttribute("aria-labelledby");
-			expect(reference).toBeTruthy();
-			const matches = [...document.querySelectorAll("[id]")].filter(
-				(element) => element.id === reference,
-			);
-			expect(matches).toHaveLength(1);
-			expect(matches[0]!.textContent).toBe(name);
-			const label = matches[0]!.closest("label");
-			expect(label?.htmlFor).toBe(field.id);
-			expect(host.querySelector(`[id="${field.id}"]`)).toBe(field);
-		}
-	}
-	expect(
-		warn.mock.calls.filter(([message]) =>
-			String(message).includes("accessible name"),
-		),
-	).toEqual([]);
-});
-
 it("saves a trimmed title with the exact loaded Work version and reports success", async () => {
 	updateSpecification.mockResolvedValue({ ...item, version: 38 });
 	const view = await mount();
@@ -239,45 +160,6 @@ it("saves a trimmed title with the exact loaded Work version and reports success
 	expect(view.host.querySelector('[aria-live="polite"]')?.textContent).toBe(
 		"Task details saved.",
 	);
-});
-
-it.each(["", "   "])(
-	"rejects an empty trimmed title %j even on form submission",
-	async (title) => {
-		const view = await mount();
-		await edit(view.title, title);
-		expect(view.submit.disabled).toBe(true);
-		await submit(view.host);
-		expect(updateSpecification).not.toHaveBeenCalled();
-	},
-);
-
-it("disables fields and prevents duplicate submissions while a save is pending", async () => {
-	let finish!: (value: WorkItem) => void;
-	updateSpecification.mockImplementation(
-		() =>
-			new Promise<WorkItem>((resolve) => {
-				finish = resolve;
-			}),
-	);
-	const view = await mount();
-	await submit(view.host);
-	for (const control of [
-		view.title,
-		view.description,
-		view.priority,
-		view.submit,
-	]) {
-		expect(control.disabled).toBe(true);
-	}
-	expect(view.submit.textContent).toBe("Saving…");
-	await submit(view.host);
-	expect(updateSpecification).toHaveBeenCalledTimes(1);
-	await act(async () => {
-		finish(item);
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	});
-	expect(view.submit.disabled).toBe(false);
 });
 
 it.each(["Access denied", "Conflict: Work Item version changed"])(

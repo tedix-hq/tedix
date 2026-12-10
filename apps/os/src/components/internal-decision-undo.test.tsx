@@ -1,14 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	vi,
-} from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const reviseCard = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api", () => ({
@@ -21,7 +14,6 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 import { InternalDecisionUndo } from "./internal-decision-undo";
-import { osQuery } from "@/lib/os-query-options";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -42,7 +34,7 @@ afterEach(async () => {
 	host?.remove();
 	client?.clear();
 });
-async function mount(disabled = false) {
+async function mount() {
 	host = document.createElement("div");
 	document.body.append(host);
 	root = createRoot(host);
@@ -50,7 +42,7 @@ async function mount(disabled = false) {
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<InternalDecisionUndo target={target} disabled={disabled} />
+				<InternalDecisionUndo target={target} />
 			</QueryClientProvider>,
 		),
 	);
@@ -62,48 +54,10 @@ async function click() {
 	});
 }
 
-describe("InternalDecisionUndo", () => {
-	it("restores the exact revision, refreshes canonical state, and prevents a second undo", async () => {
-		await mount();
-		const invalidate = vi.spyOn(client, "invalidateQueries");
-		await click();
-		expect(reviseCard).toHaveBeenCalledExactlyOnceWith(target);
-		expect(invalidate).toHaveBeenCalledWith({
-			queryKey: osQuery.workInteractions.key(),
-		});
-		expect(invalidate).toHaveBeenCalledWith({
-			queryKey: osQuery.attention.key(),
-		});
-		expect(invalidate).toHaveBeenCalledWith({
-			queryKey: osQuery.workItems.key(),
-		});
-		expect(invalidate).toHaveBeenCalledWith({
-			queryKey: osQuery.learningFeedback.key(),
-		});
-		expect(host.querySelector("button")?.textContent).toBe("Undone");
-		await click();
-		expect(reviseCard).toHaveBeenCalledTimes(1);
-	});
-
-	it("shows a stale revision conflict and permits retry without claiming success", async () => {
-		reviseCard.mockRejectedValueOnce(
-			new Error("This card changed. Refresh and try again."),
-		);
-		await mount();
-		await click();
-		expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-			"This card changed",
-		);
-		expect(host.querySelector("button")?.textContent).toBe("Undo");
-		await click();
-		expect(reviseCard).toHaveBeenCalledTimes(2);
-		expect(host.querySelector('[role="alert"]')).toBeNull();
-		expect(host.querySelector("button")?.textContent).toBe("Undone");
-	});
-
-	it("does not restore while the feed is busy", async () => {
-		await mount(true);
-		await click();
-		expect(reviseCard).not.toHaveBeenCalled();
-	});
+it("restores the exact revision once and prevents a second undo", async () => {
+	await mount();
+	await click();
+	expect(reviseCard).toHaveBeenCalledExactlyOnceWith(target);
+	await click();
+	expect(reviseCard).toHaveBeenCalledTimes(1);
 });

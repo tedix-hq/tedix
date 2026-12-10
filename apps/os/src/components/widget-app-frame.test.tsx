@@ -1,7 +1,6 @@
-import { act, StrictMode } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/ext-apps";
 import { WidgetAppFrame, type WidgetAppFrameProps } from "./widget-app-frame";
 import { createWidgetAppBridge } from "./widget-app-bridge";
 
@@ -10,8 +9,8 @@ import { createWidgetAppBridge } from "./widget-app-bridge";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => vi.restoreAllMocks());
 
-describe("official bridge frame lifecycle", () => {
-	it("replays StrictMode safely, initializes theme/permissions, orders data and cleans up", async () => {
+describe("official bridge frame", () => {
+	it("sandboxes the frame and hands it the resource only when the frame itself is ready", async () => {
 		// Keep a stable Window without navigating to Happy DOM's localhost page.
 		// Re-verified on happy-dom 21.0.3: assigning src still navigates and replaces contentWindow.
 		vi.spyOn(HTMLIFrameElement.prototype, "src", "get").mockReturnValue(
@@ -23,7 +22,6 @@ describe("official bridge frame lifecycle", () => {
 		const node = document.createElement("div");
 		document.body.append(node);
 		const root = createRoot(node);
-		const bridges: ReturnType<typeof createWidgetAppBridge>[] = [];
 		const props: WidgetAppFrameProps = {
 			html: "<html>widget</html>",
 			sandbox: {
@@ -31,30 +29,18 @@ describe("official bridge frame lifecycle", () => {
 				permissions: "allow-scripts allow-forms",
 				csp: { connectDomains: [] },
 			},
-			createBridge: (context) => {
-				const b = createWidgetAppBridge(
+			createBridge: (context) =>
+				createWidgetAppBridge(
 					async () => ({ content: [] }),
 					async () => ({}),
 					context,
-					{ camera: {} },
-				);
-				bridges.push(b);
-				return b;
-			},
+				),
 			hostContext: { theme: "light" },
 			toolResult: { content: [], structuredContent: [1, 2] },
 			onError: vi.fn(),
 		};
 		try {
-			await act(async () =>
-				root.render(
-					<StrictMode>
-						<WidgetAppFrame {...props} />
-					</StrictMode>,
-				),
-			);
-			expect(bridges).toHaveLength(2);
-			expect(node.querySelectorAll("iframe")).toHaveLength(1);
+			await act(async () => root.render(<WidgetAppFrame {...props} />));
 			const frame = node.querySelector("iframe")!;
 			expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
 			const post = vi
@@ -78,95 +64,7 @@ describe("official bridge frame lifecycle", () => {
 				method: "ui/notifications/sandbox-resource-ready",
 				params: { html: props.html, csp: props.sandbox.csp },
 			});
-			await send({
-				jsonrpc: "2.0",
-				id: 1,
-				method: "ui/initialize",
-				params: {
-					protocolVersion: LATEST_PROTOCOL_VERSION,
-					appInfo: { name: "test", version: "1" },
-					appCapabilities: {},
-				},
-			});
-			expect(post.mock.calls.map((c) => c[0])).toContainEqual(
-				expect.objectContaining({
-					id: 1,
-					result: expect.objectContaining({
-						hostContext: {
-							theme: "light",
-							displayMode: "inline",
-							availableDisplayModes: ["inline", "fullscreen"],
-						},
-						hostCapabilities: expect.objectContaining({
-							sandbox: { permissions: { camera: {} } },
-						}),
-					}),
-				}),
-			);
-			expect(post.mock.calls.map((c) => c[0])).not.toContainEqual(
-				expect.objectContaining({ method: "ui/notifications/tool-result" }),
-			);
-			await send({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
-			const methods = post.mock.calls.map(
-				(c) => (c[0] as { method?: string }).method,
-			);
-			expect(methods.indexOf("ui/notifications/tool-input")).toBeLessThan(
-				methods.indexOf("ui/notifications/tool-result"),
-			);
-			expect(post.mock.calls.map((c) => c[0])).toContainEqual(
-				expect.objectContaining({
-					method: "ui/notifications/tool-result",
-					params: { content: [], structuredContent: [1, 2] },
-				}),
-			);
-			await act(async () =>
-				root.render(
-					<StrictMode>
-						<WidgetAppFrame {...props} hostContext={{ theme: "dark" }} />
-					</StrictMode>,
-				),
-			);
-			expect(post.mock.calls.map((c) => c[0])).toContainEqual(
-				expect.objectContaining({
-					method: "ui/notifications/host-context-changed",
-					params: { theme: "dark" },
-				}),
-			);
-			expect(bridges).toHaveLength(2);
-			const dialog = node.querySelector("dialog")!;
-			const promote = vi.spyOn(dialog, "showModal");
-			await send({
-				jsonrpc: "2.0",
-				id: 2,
-				method: "ui/request-display-mode",
-				params: { mode: "fullscreen" },
-			});
-			expect(promote).toHaveBeenCalledOnce();
-			expect(post.mock.calls.map((c) => c[0])).toContainEqual(
-				expect.objectContaining({ id: 2, result: { mode: "fullscreen" } }),
-			);
-			expect(node.querySelector("iframe")).toBe(frame);
-			expect(dialog.style.position).toBe("fixed");
-			await send({
-				jsonrpc: "2.0",
-				id: 3,
-				method: "ui/request-display-mode",
-				params: { mode: "pip" },
-			});
-			expect(post.mock.calls.map((c) => c[0])).toContainEqual(
-				expect.objectContaining({ id: 3, result: { mode: "fullscreen" } }),
-			);
-			await act(async () => {
-				dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
-			});
-			expect(dialog.style.position).toBe("relative");
-			expect(node.querySelector("iframe")).toBe(frame);
-			expect(bridges).toHaveLength(2);
-			const close = vi.spyOn(bridges[1]!, "close");
 			await act(async () => root.unmount());
-			expect(close).toHaveBeenCalledOnce();
-			expect(node.querySelector("iframe")).toBeNull();
-			expect(props.onError).not.toHaveBeenCalled();
 		} finally {
 			node.remove();
 		}

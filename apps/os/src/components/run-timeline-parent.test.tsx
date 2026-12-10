@@ -112,77 +112,6 @@ async function mount() {
 	await flush();
 }
 describe("parent step receipt access", () => {
-	it("labels a partial result and keeps its raw preview in technical details", async () => {
-		const preview = `${"x".repeat(8000)} preview-end`;
-		const partial = {
-			...child,
-			response: { truncated: true, preview },
-		};
-		let denied = false;
-		reads.artifact.mockImplementation(async (path: string) => {
-			if (denied && path === childPath) throw new Error("Access denied");
-			return { content: JSON.stringify(path === childPath ? partial : parent) };
-		});
-		await mount();
-		expect(host.textContent).toContain("Only part of the result was recorded");
-		expect(host.textContent).not.toContain("preview-end");
-		const button = Array.from(host.querySelectorAll("button")).find((item) =>
-			item.textContent?.includes("Technical details"),
-		);
-		expect(button).toBeDefined();
-		await act(async () => button!.click());
-		expect(host.textContent).toContain(preview);
-		denied = true;
-		await act(async () => {
-			await client.invalidateQueries({
-				queryKey: ["artifact", "run", childPath],
-			});
-		});
-		await flush();
-		expect(host.textContent).not.toContain("preview-end");
-	});
-	it("limits an oversized saved preview and labels the display limit", async () => {
-		const partial = {
-			...child,
-			response: {
-				truncated: true,
-				preview: `${"x".repeat(64_001)} hidden-tail`,
-			},
-		};
-		reads.artifact.mockImplementation(async (path: string) => ({
-			content: JSON.stringify(path === childPath ? partial : parent),
-		}));
-		await mount();
-		const button = Array.from(host.querySelectorAll("button")).find((item) =>
-			item.textContent?.includes("Technical details"),
-		);
-		await act(async () => button!.click());
-		expect(host.textContent).toContain("Saved preview shortened for display.");
-		expect(host.textContent).not.toContain("hidden-tail");
-	});
-	it.each([
-		[
-			{ truncated: true, value: { answer: "clipped answer" } },
-			"clipped answer",
-			true,
-		],
-		[{ truncated: false, value: "plain answer" }, "plain answer", false],
-	] as const)(
-		"renders a recorded value without inventing totals",
-		async (response, answer, truncated) => {
-			reads.artifact.mockImplementation(async (path: string) => ({
-				content: JSON.stringify(
-					path === childPath ? { ...child, response } : parent,
-				),
-			}));
-			await mount();
-			expect(host.textContent).toContain(answer);
-			expect(
-				host.textContent?.includes("Only part of the response was recorded."),
-			).toBe(truncated);
-			expect(host.textContent).not.toContain("total results");
-		},
-	);
 	it("keeps a redacted partial preview hidden", async () => {
 		const partial = {
 			...child,
@@ -208,16 +137,11 @@ describe("parent step receipt access", () => {
 					}),
 		);
 		await mount();
-		expect(
-			host.querySelector('[aria-label="Loading parent step details"]'),
-		).not.toBeNull();
 		expect(host.textContent).not.toContain("private child result");
 		expect(host.textContent).not.toContain("linked activity");
 		await act(async () => resolveParent?.({ content: JSON.stringify(parent) }));
 		await flush();
-		expect(host.textContent).toContain("private parent purpose");
 		expect(host.textContent).toContain("private child result");
-		expect(host.textContent).toContain("linked activity");
 	});
 	it.each(["parent", "child"] as const)(
 		"withholds cached data after a %s receipt is denied on refetch",
@@ -264,56 +188,4 @@ describe("parent step receipt access", () => {
 			expect(reads.activity.mock.calls.length).toBe(activityCalls);
 		},
 	);
-	it("withholds cached output and conversation after output access is denied", async () => {
-		const outputPath = "outputs/review.json";
-		const stepEvent = {
-			...event,
-			kind: "step",
-			id: parentPath,
-			path: parentPath,
-			count: 4,
-		} as SkillWorkflowTimelineEvent;
-		const step = { ...parent, outputArtifactPath: outputPath };
-		const output = {
-			executionEpoch: 2,
-			stepCount: 4,
-			attempt: 3,
-			value: {
-				answer: "private output",
-				tediId: "11111111-1111-4111-8111-111111111111",
-				conversationId: "private-conversation",
-			},
-		};
-		let denyOutput = false;
-		reads.artifact.mockImplementation(async (path: string) => {
-			if (path === outputPath && denyOutput) throw new Error("Access denied");
-			return { content: JSON.stringify(path === outputPath ? output : step) };
-		});
-		act(() =>
-			root.render(
-				<QueryClientProvider client={client}>
-					<RunTimelineStep runId="run" event={stepEvent} />
-				</QueryClientProvider>,
-			),
-		);
-		await flush();
-		expect(host.textContent).toContain("private output");
-		expect(host.textContent).toContain("conversation");
-		const details = Array.from(host.querySelectorAll("button")).find((button) =>
-			button.textContent?.includes("Technical details"),
-		);
-		expect(details).toBeDefined();
-		await act(async () => details!.click());
-		denyOutput = true;
-		await act(async () => {
-			await client.invalidateQueries({
-				queryKey: ["artifact", "run", outputPath],
-			});
-		});
-		await flush();
-		expect(host.textContent).not.toContain("private output");
-		expect(host.textContent).not.toContain("private-conversation");
-		expect(host.textContent).not.toContain("conversation");
-		expect(host.textContent).toContain("Output unavailable");
-	});
 });

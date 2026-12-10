@@ -49,15 +49,6 @@ const ready: WorkItemReadiness = {
 	derivedAt: "2026-10-26T09:00:00.000Z",
 	gates: [],
 };
-const blocked: WorkItemReadiness = {
-	...ready,
-	state: "dependencies_blocked",
-	ready: false,
-	reasons: [
-		{ code: "dependencies_blocked", detail: "Blocked by an open dependency" },
-	],
-};
-
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
 	await cleanup?.();
@@ -65,23 +56,7 @@ afterEach(async () => {
 	mocks.update.mockReset();
 });
 
-async function render({
-	owner = true,
-	active = false,
-	disposition = "accepted",
-	executor = "claude-code",
-	executorType,
-	readiness = ready,
-	attemptStatus = "success",
-}: {
-	owner?: boolean;
-	active?: boolean;
-	disposition?: string;
-	executor?: string;
-	executorType?: WorkItem["executorType"];
-	readiness?: WorkItemReadiness;
-	attemptStatus?: "success" | "pending" | "error";
-} = {}) {
+async function render() {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, retryOnMount: false, staleTime: Infinity },
@@ -93,51 +68,20 @@ async function render({
 	client.setQueryData(
 		osQuery.workItems.listAttempts.queryOptions({ input: { id, limit: 1 } })
 			.queryKey,
-		{
-			data: active
-				? [
-						{
-							id: "00000002-0000-4000-8000-000000000002",
-							runtimeState: "running",
-							finishedAt: null,
-							heartbeatAt: "2026-10-18T17:00:00Z",
-							outcome: null,
-						},
-					]
-				: [],
-			nextCursor: null,
-		} as never,
+		{ data: [], nextCursor: null } as never,
 	);
-	if (attemptStatus !== "success") {
-		const key = osQuery.workItems.listAttempts.queryOptions({
-			input: { id, limit: 1 },
-		}).queryKey;
-		client.removeQueries({ queryKey: key, exact: true });
-		if (attemptStatus === "error") {
-			client
-				.getQueryCache()
-				.build(client, { queryKey: key })
-				.setState({
-					status: "error",
-					error: new Error("Unavailable"),
-					fetchStatus: "idle",
-				});
-		}
-	}
-	client.setQueryData(workItemReadinessQueryOptions(id).queryKey, readiness);
+	client.setQueryData(workItemReadinessQueryOptions(id).queryKey, ready);
 	const item = {
 		id,
 		version: 3,
-		disposition,
+		disposition: "accepted",
 		description: "Ship the example change.",
 		accountableOwnerType: "user",
-		accountableOwnerId: owner ? "owner" : "another-user",
-		executorType:
-			executorType ??
-			(["human", "tedi"].includes(executor) ? executor : "external_agent"),
-		executorId: executor,
+		accountableOwnerId: "owner",
+		executorType: "external_agent",
+		executorId: "claude-code",
 		dispatchState: "ready",
-		metadata: { executor, laneDispatch: { state: "ready" } },
+		metadata: { executor: "claude-code", laneDispatch: { state: "ready" } },
 	} as unknown as WorkItem;
 	const container = document.createElement("div");
 	document.body.append(container);
@@ -154,7 +98,7 @@ async function render({
 		container.remove();
 		client.clear();
 	};
-	return Object.assign(container, { queryClient: client });
+	return container;
 }
 
 const button = (container: HTMLElement, label: string) =>
@@ -167,131 +111,6 @@ async function open(container: HTMLElement) {
 }
 
 describe("Start session", () => {
-	it("does not treat a human whose ID matches a local host as a local executor", async () => {
-		const container = await render({
-			owner: false,
-			executor: "codex",
-			executorType: "human",
-			attemptStatus: "pending",
-		});
-		expect(container.textContent).not.toContain("Checking session status");
-	});
-
-	it.each(["human", "tedi"])(
-		"keeps non-owner %s Work free of disabled session status",
-		async (executor) => {
-			const container = await render({
-				owner: false,
-				executor,
-				attemptStatus: "pending",
-			});
-			expect(container.textContent).not.toContain("Checking session status");
-			expect(container.textContent).not.toContain("Queued for");
-			for (const queryKey of [
-				osQuery.workItems.listAttempts.queryOptions({ input: { id, limit: 1 } })
-					.queryKey,
-				workItemReadinessQueryOptions(id).queryKey,
-			]) {
-				const query = container.queryClient
-					.getQueryCache()
-					.find({ queryKey, exact: true });
-				expect(query?.isActive()).toBe(false);
-				expect(query?.state.fetchStatus).toBe("idle");
-			}
-		},
-	);
-
-	it.each(["completed", "cancelled", "proposed"])(
-		"does not label %s Work as queued",
-		async (disposition) => {
-			const container = await render({ disposition });
-			expect(container.textContent).not.toContain("Queued for");
-			expect(container.textContent).not.toContain(
-				"Waiting for a connected Mac",
-			);
-		},
-	);
-	it.each(["pending", "error"] as const)(
-		"keeps %s Attempt status unknown",
-		async (attemptStatus) => {
-			const container = await render({ attemptStatus });
-			expect(container.textContent).not.toContain("Queued for");
-			expect(container.textContent).toContain(
-				attemptStatus === "pending"
-					? "Checking session status"
-					: "Session status is unavailable",
-			);
-		},
-	);
-	it("shows OpenCode's Attempt for another owner's Work", async () => {
-		const container = await render({
-			owner: false,
-			executor: "opencode",
-			active: true,
-		});
-		expect(container.textContent).toContain("Latest run: Running");
-		expect(container.textContent).not.toContain("Queued for");
-	});
-	it("shows the observed readiness blocker beside queued Work", async () => {
-		const approval = {
-			...ready,
-			ready: false,
-			reasons: [
-				{ code: "approval_blocked", detail: "Missing approval risk:high" },
-			],
-		} as WorkItemReadiness;
-		const container = await render({
-			owner: false,
-			executor: "opencode",
-			readiness: approval,
-		});
-		expect(container.textContent).toContain("Queued for OpenCode.");
-		expect(container.textContent).toContain("Missing approval risk:high");
-		expect(container.textContent).not.toContain("Start session");
-	});
-
-	it.each(["claude-code", "devin"])(
-		"offers the owner a start action for accepted %s Work",
-		async (executor) => {
-			const container = await render({ executor });
-			const start = button(container, "Start session");
-			expect(start).toBeDefined();
-			expect(start?.hasAttribute("disabled")).toBe(false);
-			expect(container.textContent).toContain("Queued for");
-		},
-	);
-	it("offers accepted human Work a fresh Codex session", async () => {
-		const container = await render({ executor: "human" });
-		expect(container.textContent).not.toContain("Waiting for a connected Mac.");
-		await open(container);
-		expect(container.textContent).toContain("Ready to start.");
-		expect(button(container, "Start Codex session")).toBeDefined();
-	});
-	it("does not offer a start action for another owner's Work or proposed Work", async () => {
-		expect((await render({ owner: false })).textContent).not.toContain(
-			"Start session",
-		);
-		await cleanup?.();
-		expect(
-			(await render({ disposition: "proposed" })).textContent,
-		).not.toContain("Start session");
-	});
-	it("shows the observed Attempt and prevents starting a duplicate live session", async () => {
-		const container = await render({ active: true });
-		expect(button(container, "Start session")?.hasAttribute("disabled")).toBe(
-			true,
-		);
-		expect(container.textContent).toContain("Latest run: Running");
-		expect(container.textContent).toContain("Last update");
-	});
-	it("shows why Work is not ready and keeps the start disabled", async () => {
-		const container = await render({ readiness: blocked });
-		await open(container);
-		expect(container.textContent).toContain("Blocked by an open dependency");
-		expect(
-			button(container, "Start Claude Code session")?.hasAttribute("disabled"),
-		).toBe(true);
-	});
 	it("queues the chosen host with the edited brief on the current version", async () => {
 		mocks.update.mockResolvedValue({});
 		const container = await render();

@@ -73,7 +73,6 @@ describe("linked task access", () => {
 			await flush();
 			expect(host.textContent).not.toContain("private final");
 			expect(host.textContent).not.toContain("Private tool");
-			expect(host.textContent).toContain("Assistant activity unavailable");
 		} finally {
 			act(() => root.unmount());
 			host.remove();

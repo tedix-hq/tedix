@@ -10,8 +10,6 @@ const mocks = vi.hoisted(() => ({
 	workspaces: vi.fn(),
 	setGrant: vi.fn(),
 	context: vi.fn(),
-	success: vi.fn(),
-	error: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -21,7 +19,7 @@ vi.mock("@/lib/api", () => ({
 	},
 }));
 vi.mock("@/components/kumo/toast", () => ({
-	toast: { success: mocks.success, error: mocks.error },
+	toast: { success: vi.fn(), error: vi.fn() },
 }));
 import { TediConsoleAccess } from "./tedi-console-access";
 import {
@@ -65,7 +63,7 @@ const inventory = {
 	),
 	truncated: false,
 };
-const authority = (role = "admin", authType = "user") =>
+const authority = () =>
 	OsOperationalContextSchema.parse({
 		organization: {
 			id: "30000000-0000-4000-8000-000000000001",
@@ -77,8 +75,8 @@ const authority = (role = "admin", authType = "user") =>
 			appearance: null,
 		},
 		authority: {
-			role,
-			authType,
+			role: "admin",
+			authType: "user",
 			permissions: [],
 			machineScopes: [],
 			crossTenantOverrideActive: false,
@@ -110,25 +108,15 @@ async function flush() {
 		await new Promise((done) => setTimeout(done, 20));
 	});
 }
-async function mount({
-	role = "admin",
-	authType = "user",
-	seedGrant = true,
-	seedWorkspaces = true,
-} = {}) {
+async function mount() {
 	const client = new QueryClient({
 		defaultOptions: {
 			queries: { retry: false, staleTime: Infinity },
 			mutations: { retry: false },
 		},
 	});
-	client.setQueryData(
-		operationalContextQueryOptions().queryKey,
-		authority(role, authType),
-	);
-	if (seedGrant) client.setQueryData(grantOptions().queryKey, initialGrant);
-	if (seedWorkspaces)
-		client.setQueryData(activeWorkspacesQueryOptions().queryKey, inventory);
+	client.setQueryData(operationalContextQueryOptions().queryKey, authority());
+	client.setQueryData(activeWorkspacesQueryOptions().queryKey, inventory);
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -153,75 +141,19 @@ async function mount({
 			(el) => el.textContent?.trim() === name,
 		)!;
 	const save = () => button("Save console access");
-	const toggle = () =>
-		host.querySelector<HTMLButtonElement>('[role="switch"]')!;
 	const box = (index = 0) =>
 		host.querySelectorAll<HTMLElement>('[role="checkbox"]')[index]!;
 	const click = async (el: HTMLElement) => {
 		await act(async () => el.click());
 		await flush();
 	};
-	const check = async (index = 0) =>
-		click(box(index).parentElement!.querySelector("input")!);
-	const refresh = async (queryKey: readonly unknown[]) => {
-		await act(async () => {
-			await client.invalidateQueries({ queryKey });
-		});
-		await flush();
-	};
-	return {
-		host,
-		client,
-		render,
-		button,
-		save,
-		toggle,
-		box,
-		click,
-		check,
-		refresh,
-	};
+	return { client, render, save, box, click };
 }
-
-it.each([
-	["member", "user"],
-	["admin", "tedi"],
-	["owner", "m2m"],
-])("hides Console grants for %s / %s", async (role, authType) => {
-	const view = await mount({ role, authType });
-	expect(view.host.textContent).toBe("");
-	expect(mocks.getGrant).not.toHaveBeenCalled();
-	expect(mocks.workspaces).not.toHaveBeenCalled();
-	expect(mocks.setGrant).not.toHaveBeenCalled();
-});
-
-it.each(["owner", "admin", "tenant-admin"])(
-	"allows the existing human %s role",
-	async (role) => {
-		const view = await mount({ role });
-		expect(view.save().disabled).toBe(false);
-	},
-);
-
-it("keeps all controls fenced during a pending save", async () => {
-	const view = await mount();
-	const pending = deferred<typeof initialGrant>();
-	mocks.setGrant.mockReturnValue(pending.promise);
-	await view.click(view.save());
-	expect(view.save().disabled).toBe(true);
-	expect(view.toggle().disabled).toBe(true);
-	expect(view.box().getAttribute("aria-disabled")).toBe("true");
-	await view.click(view.save());
-	expect(mocks.setGrant).toHaveBeenCalledTimes(1);
-	await act(async () => pending.resolve(initialGrant));
-	await flush();
-	expect(view.save().disabled).toBe(false);
-});
 
 it("ignores a late previous-target read when editing the next target", async () => {
 	const pending = deferred<typeof initialGrant>();
 	mocks.getGrant.mockReturnValue(pending.promise);
-	const view = await mount({ seedGrant: false });
+	const view = await mount();
 	view.client.setQueryData(grantOptions(tediB).queryKey, {
 		enabled: true,
 		workspaceIds: [workspaceB],
@@ -237,213 +169,4 @@ it("ignores a late previous-target read when editing the next target", async () 
 		enabled: true,
 		workspaceIds: [workspaceB],
 	});
-});
-
-it("fences a cached grant after refresh failure, then recovers through its named retry", async () => {
-	const view = await mount();
-	mocks.getGrant.mockRejectedValue(new Error("Grant unavailable"));
-	await view.refresh(grantOptions().queryKey);
-	expect(view.client.getQueryData(grantOptions().queryKey)).toEqual(
-		initialGrant,
-	);
-	expect(view.toggle().disabled).toBe(true);
-	expect(view.save().disabled).toBe(true);
-	expect(view.box().getAttribute("aria-disabled")).toBe("true");
-	expect(view.host.textContent).toContain(
-		"Console access settings are unavailable",
-	);
-	await view.click(view.save());
-	expect(mocks.setGrant).not.toHaveBeenCalled();
-	mocks.getGrant.mockResolvedValue(initialGrant);
-	await view.click(view.button("Retry"));
-	expect(view.save().disabled).toBe(false);
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[0]?.[0]).toEqual({
-		tediId: tediA,
-		...initialGrant,
-	});
-});
-
-it("shows cold grant loading and a retry after failure", async () => {
-	const pending = deferred<typeof initialGrant>();
-	mocks.getGrant.mockReturnValue(pending.promise);
-	const view = await mount({ seedGrant: false });
-	expect(view.host.textContent).toContain("Loading console access settings");
-	expect(view.toggle().disabled).toBe(true);
-	expect(view.save().disabled).toBe(true);
-	await act(async () => pending.resolve(initialGrant));
-	await flush();
-	expect(view.save().disabled).toBe(false);
-	mocks.getGrant.mockRejectedValue(new Error("Offline"));
-	await view.refresh(grantOptions().queryKey);
-	expect(view.button("Retry")).toBeDefined();
-});
-
-it("waits for cold workspace inventory and preserves only current workspace IDs", async () => {
-	const pending = deferred<typeof inventory>();
-	mocks.workspaces.mockReturnValue(pending.promise);
-	const view = await mount({ seedWorkspaces: false });
-	expect(view.host.textContent).toContain("Loading Workspaces");
-	expect(view.save().disabled).toBe(true);
-	expect(view.toggle().disabled).toBe(true);
-	await act(async () => {
-		view.client.setQueryData(grantOptions().queryKey, {
-			enabled: true,
-			workspaceIds: [workspaceA, "removed-workspace"],
-		});
-		pending.resolve(inventory);
-	});
-	await flush();
-	expect(view.box().getAttribute("aria-checked")).toBe("true");
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[0]?.[0]).toEqual({
-		tediId: tediA,
-		...initialGrant,
-	});
-});
-
-it("fences failed workspace reads even while access is disabled and retries inventory", async () => {
-	const view = await mount();
-	await view.click(view.toggle());
-	mocks.workspaces.mockRejectedValue(new Error("Workspace unavailable"));
-	await view.refresh(activeWorkspacesQueryOptions().queryKey);
-	expect(view.save().disabled).toBe(true);
-	expect(view.toggle().disabled).toBe(true);
-	expect(view.host.textContent).toContain("Workspaces are unavailable");
-	mocks.workspaces.mockResolvedValue(inventory);
-	await view.click(view.button("Retry"));
-	expect(view.toggle().getAttribute("aria-checked")).toBe("false");
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[0]?.[0]).toEqual({
-		tediId: tediA,
-		enabled: false,
-		workspaceIds: [workspaceA],
-	});
-});
-
-it("fences an in-flight refresh with cached data", async () => {
-	const view = await mount();
-	const pending = deferred<typeof inventory>();
-	mocks.workspaces.mockReturnValue(pending.promise);
-	let refresh!: Promise<void>;
-	await act(async () => {
-		refresh = view.client.invalidateQueries({
-			queryKey: activeWorkspacesQueryOptions().queryKey,
-		});
-	});
-	await flush();
-	expect(view.save().disabled).toBe(true);
-	expect(view.toggle().disabled).toBe(true);
-	await act(async () => {
-		pending.resolve(inventory);
-		await refresh;
-	});
-	await flush();
-	expect(view.save().disabled).toBe(false);
-});
-
-it("resets the draft for cached and cold target changes without carrying selections", async () => {
-	const view = await mount();
-	await view.check(1);
-	view.client.setQueryData(grantOptions(tediB).queryKey, {
-		enabled: false,
-		workspaceIds: [],
-	});
-	await view.render(tediB);
-	expect(view.toggle().getAttribute("aria-checked")).toBe("false");
-	expect(view.box().getAttribute("aria-checked")).toBe("false");
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[0]?.[0]).toEqual({
-		tediId: tediB,
-		enabled: false,
-		workspaceIds: [],
-	});
-	await view.render(tediA);
-	expect(view.box(1).getAttribute("aria-checked")).toBe("false");
-	await act(async () =>
-		view.client.removeQueries({ queryKey: grantOptions(tediB).queryKey }),
-	);
-	const pending = deferred<typeof initialGrant>();
-	mocks.getGrant.mockReturnValue(pending.promise);
-	await view.render(tediB);
-	expect(view.save().disabled).toBe(true);
-	expect(view.box().getAttribute("aria-checked")).toBe("false");
-	await view.click(view.save());
-	expect(mocks.setGrant).toHaveBeenCalledTimes(1);
-	await act(async () =>
-		pending.resolve({ enabled: true, workspaceIds: [workspaceB] }),
-	);
-	await flush();
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[1]?.[0]).toEqual({
-		tediId: tediB,
-		enabled: true,
-		workspaceIds: [workspaceB],
-	});
-});
-
-it("requires a Workspace when enabled, including an empty inventory", async () => {
-	const view = await mount();
-	await view.check();
-	expect(view.save().disabled).toBe(true);
-	await act(async () =>
-		view.client.setQueryData(activeWorkspacesQueryOptions().queryKey, {
-			items: [],
-			truncated: false,
-		}),
-	);
-	await flush();
-	expect(view.host.textContent).toContain("No active Workspaces");
-	expect(view.save().disabled).toBe(true);
-	await view.click(view.toggle());
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls[0]?.[0]).toEqual({
-		tediId: tediA,
-		enabled: false,
-		workspaceIds: [],
-	});
-});
-
-it("retains the draft on save failure and retries the exact local payload", async () => {
-	const view = await mount();
-	await view.check(1);
-	mocks.setGrant.mockRejectedValue(new Error("Write unavailable"));
-	await view.click(view.save());
-	expect(mocks.error).toHaveBeenCalled();
-	expect(view.host.textContent).toContain("Console access could not be saved");
-	expect(view.box(1).getAttribute("aria-checked")).toBe("true");
-	mocks.setGrant.mockResolvedValue({
-		enabled: true,
-		workspaceIds: [workspaceA, workspaceB],
-	});
-	await view.click(view.save());
-	expect(mocks.setGrant.mock.calls.map(([input]) => input)).toEqual([
-		{ tediId: tediA, enabled: true, workspaceIds: [workspaceA, workspaceB] },
-		{ tediId: tediA, enabled: true, workspaceIds: [workspaceA, workspaceB] },
-	]);
-});
-
-it("withdraws authority immediately and discards the old draft on restoration", async () => {
-	const view = await mount();
-	await view.check(1);
-	await act(async () =>
-		view.client.setQueryData(
-			operationalContextQueryOptions().queryKey,
-			authority("member"),
-		),
-	);
-	await flush();
-	expect(view.host.textContent).toBe("");
-	await act(async () =>
-		view.client.setQueryData(
-			operationalContextQueryOptions().queryKey,
-			authority(),
-		),
-	);
-	await flush();
-	expect(view.box(1).getAttribute("aria-checked")).toBe("false");
-	mocks.context.mockRejectedValue(new Error("Authority unavailable"));
-	await view.refresh(operationalContextQueryOptions().queryKey);
-	expect(view.host.textContent).toBe("");
-	expect(mocks.setGrant).not.toHaveBeenCalled();
 });

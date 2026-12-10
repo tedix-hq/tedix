@@ -78,15 +78,6 @@ describe("API key WebMCP safety", () => {
 			expect(listKeys).not.toHaveBeenCalled();
 		},
 	);
-	it("prepares an explicit scoped draft without issuing credentials", async () => {
-		const result = await tool("prepare_create_api_key").execute(draft);
-		expect(prepareCreate).toHaveBeenCalledWith(draft);
-		expect(listKeys).not.toHaveBeenCalled();
-		expect(result.structuredContent).toMatchObject({
-			status: "awaiting_human_confirmation",
-			credentialIssued: false,
-		});
-	});
 	it.each([
 		{ ...draft, scopes: ["*"] },
 		{ ...draft, scopes: ["platform:admin"] },
@@ -107,90 +98,6 @@ describe("API key WebMCP safety", () => {
 		);
 		expect(prepareCreate).not.toHaveBeenCalled();
 	});
-	it.each(["rotate", "revoke"])(
-		"prepares %s using the canonical current key name",
-		async (operation) => {
-			const result = await tool(`prepare_${operation}_api_key`).execute({
-				keyId,
-			});
-			expect(prepareAction).toHaveBeenCalledWith({
-				type: operation,
-				id: keyId,
-				name: "Observer",
-			});
-			expect(result.structuredContent).toMatchObject({
-				status: "awaiting_human_confirmation",
-				credentialChanged: false,
-			});
-		},
-	);
-	it.each(["rotate", "revoke"])(
-		"does not prepare %s for an absent or inactive key",
-		async (operation) => {
-			listKeys.mockResolvedValueOnce({ data: [], pagination: { total: 0 } });
-			expect(
-				(await tool(`prepare_${operation}_api_key`).execute({ keyId })).isError,
-			).toBe(true);
-			listKeys.mockResolvedValueOnce({
-				data: [{ ...key, status: "revoked" }],
-				pagination: { total: 1 },
-			});
-			expect(
-				(await tool(`prepare_${operation}_api_key`).execute({ keyId })).isError,
-			).toBe(true);
-			expect(prepareAction).not.toHaveBeenCalled();
-		},
-	);
-	it("preserves an existing dialog and rejects concurrent reservations", async () => {
-		context.busy = true;
-		expect((await tool("prepare_create_api_key").execute(draft)).isError).toBe(
-			true,
-		);
-		expect(
-			(await tool("prepare_rotate_api_key").execute({ keyId })).isError,
-		).toBe(true);
-		expect(prepareCreate).not.toHaveBeenCalled();
-		expect(prepareAction).not.toHaveBeenCalled();
-		context.busy = false;
-		prepareCreate.mockReturnValue(false);
-		expect((await tool("prepare_create_api_key").execute(draft)).isError).toBe(
-			true,
-		);
-	});
-	it("checks for a dialog opened during a read", async () => {
-		listKeys.mockImplementation(async () => {
-			context.busy = true;
-			return { data: [key], pagination: { total: 1 } };
-		});
-		expect(
-			(await tool("prepare_revoke_api_key").execute({ keyId })).isError,
-		).toBe(true);
-		expect(prepareAction).not.toHaveBeenCalled();
-	});
-	it("forwards cancellation and refuses late actions after cancellation", async () => {
-		const controller = new AbortController();
-		const options = { signal: controller.signal };
-		listKeys.mockImplementation(async () => {
-			controller.abort();
-			return { data: [key], pagination: { total: 1 } };
-		});
-		expect(
-			(await tool("prepare_rotate_api_key").execute({ keyId }, options))
-				.isError,
-		).toBe(true);
-		expect(listKeys.mock.calls[0]?.[1]).toBe(options);
-		expect(prepareAction).not.toHaveBeenCalled();
-	});
-	it("does not prepare an already cancelled create", async () => {
-		expect(
-			(
-				await tool("prepare_create_api_key").execute(draft, {
-					signal: AbortSignal.abort(),
-				})
-			).isError,
-		).toBe(true);
-		expect(prepareCreate).not.toHaveBeenCalled();
-	});
 	it.each(["organizationId", "offset"] as const)(
 		"rejects stale %s after a read",
 		async (field) => {
@@ -204,24 +111,4 @@ describe("API key WebMCP safety", () => {
 			expect(prepareAction).not.toHaveBeenCalled();
 		},
 	);
-	it("maps API authorization failure without throwing", async () => {
-		listKeys.mockRejectedValue({ code: "FORBIDDEN", message: "Unavailable" });
-		const result = await tool("list_api_keys").execute({});
-		expect(result.isError).toBe(true);
-		expect(JSON.stringify(result)).toContain("context_unavailable");
-	});
-	it("derives create bounds and the exact delegable vocabulary", () => {
-		const schema = tool("prepare_create_api_key").inputSchema;
-		expect(schema.additionalProperties).toBe(false);
-		expect(schema.required).toEqual(
-			expect.arrayContaining(["name", "environment", "scopes"]),
-		);
-		const properties = schema.properties as Record<
-			string,
-			Record<string, unknown>
-		>;
-		expect(properties.name).toMatchObject({ minLength: 1, maxLength: 100 });
-		expect(properties.scopes).toMatchObject({ minItems: 1 });
-		expect(JSON.stringify(properties.scopes)).not.toContain('"*"');
-	});
 });

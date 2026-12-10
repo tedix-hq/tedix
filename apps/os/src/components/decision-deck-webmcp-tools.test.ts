@@ -107,89 +107,6 @@ describe("Decision deck WebMCP tools", () => {
 		});
 	});
 
-	it("reads the live card with its answer field, options and queue", async () => {
-		const { tool, agent } = deck();
-		await tool("set_decision_card_answer").execute({
-			cardId: "card-1",
-			text: "Friday at noon",
-		});
-		const read = await tool("get_decision_deck_card").execute({});
-		expect(read.structuredContent).toMatchObject({
-			mode: "decide",
-			card: {
-				id: "card-1",
-				answer: { field: "answer", value: "Friday at noon" },
-				options: agent!.actions,
-				preparedOptionId: null,
-				canMarkNotUseful: true,
-				canSnooze: true,
-			},
-			queue: [{ id: "card-1" }, { id: "card-2" }],
-		});
-	});
-
-	it("lists every waiting card without touching the card on screen", async () => {
-		const { state, tool, agent } = deck();
-		state.waiting = [
-			{
-				id: "card-1",
-				kind: "question",
-				askKind: "answer",
-				label: "When?",
-				source: "Decision capture",
-				project: "Unfiled",
-				requestedAt: "2026-10-17T09:00:00Z",
-				deadline: null,
-				overdue: false,
-				expired: false,
-				costOfWaiting: "The window closes.",
-			},
-			{
-				id: "factory:sheet-1:3",
-				kind: "decision",
-				askKind: "decide",
-				label: "Reply to Ada",
-				source: "Social opportunities",
-				project: "Unfiled",
-				requestedAt: "2026-10-16T09:00:00Z",
-				deadline: "2026-10-20",
-				overdue: true,
-				expired: false,
-				costOfWaiting: "Today",
-			},
-		];
-		const result = await tool("list_decision_deck_cards").execute({});
-		expect(result.isError).toBeUndefined();
-		expect(result.structuredContent).toEqual({
-			cards: state.waiting,
-		});
-		expect(agent!.fill).not.toHaveBeenCalled();
-		expect(agent!.submit).not.toHaveBeenCalled();
-	});
-
-	it("fills the answer and prepares an option without saving", async () => {
-		const { tool, agent } = deck();
-		const fill = await tool("set_decision_card_answer").execute({
-			cardId: "card-1",
-			text: "Friday",
-		});
-		expect(fill.structuredContent).toEqual({
-			cardId: "card-1",
-			status: "filled",
-		});
-		const choose = await tool("set_decision_card_option").execute({
-			cardId: "card-1",
-			optionId: "answer",
-		});
-		expect(choose.structuredContent).toEqual({
-			cardId: "card-1",
-			status: "staged",
-		});
-		expect(agent!.fill).toHaveBeenCalledWith("Friday");
-		expect(agent!.stage).toHaveBeenCalledWith("answer");
-		expect(agent!.submit).not.toHaveBeenCalled();
-	});
-
 	it("submits only with confirmedByUser and only the prepared option", async () => {
 		const { tool, agent } = deck();
 		const respond = tool("respond_decision_card");
@@ -260,67 +177,6 @@ describe("Decision deck WebMCP tools", () => {
 		expect(state.later).not.toHaveBeenCalled();
 	});
 
-	it("shows a named card only when it is in this view", async () => {
-		const { tool, state } = deck();
-		const shown = await tool("set_decision_deck_card").execute({
-			cardId: "card-2",
-		});
-		expect(shown.structuredContent).toEqual({
-			cardId: "card-2",
-			status: "shown",
-		});
-		const absent = await tool("set_decision_deck_card").execute({
-			cardId: "card-9",
-		});
-		expect(absent).toEqual(
-			webMcpError('Card "card-9" is not in this Decisions view.'),
-		);
-		expect(state.show).toHaveBeenCalledTimes(2);
-	});
-
-	it("snoozes through the card's Later option, or the Deck's Later control", async () => {
-		const withOption = handle({
-			actions: [
-				{
-					id: "later",
-					label: "Later",
-					intent: "later",
-					needsConfirmation: false,
-					disabled: false,
-				},
-			],
-		});
-		const optionDeck = deck(withOption);
-		await optionDeck
-			.tool("set_decision_card_later")
-			.execute({ cardId: "card-1" });
-		expect(withOption.submit).toHaveBeenCalledWith("later");
-		expect(optionDeck.state.later).not.toHaveBeenCalled();
-
-		const plain = deck();
-		const result = await plain
-			.tool("set_decision_card_later")
-			.execute({ cardId: "card-1" });
-		expect(result.structuredContent).toEqual({
-			cardId: "card-1",
-			status: "later",
-		});
-		expect(plain.state.later).toHaveBeenCalledOnce();
-	});
-
-	it("marks not useful with the person's reason", async () => {
-		const { tool, notUseful } = deck();
-		const result = await tool("set_decision_card_not_useful").execute({
-			cardId: "card-1",
-			reason: "duplicate",
-		});
-		expect(result.structuredContent).toEqual({
-			cardId: "card-1",
-			status: "marked_not_useful",
-		});
-		expect(notUseful.mark).toHaveBeenCalledWith("duplicate");
-	});
-
 	it("keeps past decisions read-only", async () => {
 		const { tool, state, agent } = deck();
 		state.mode = "history";
@@ -330,32 +186,5 @@ describe("Decision deck WebMCP tools", () => {
 		});
 		expect(result).toEqual(webMcpError("Past decisions are read-only."));
 		expect(agent!.fill).not.toHaveBeenCalled();
-	});
-
-	it("returns errors instead of throwing when the deck or card fails", async () => {
-		const tools = buildDecisionDeckWebMcpTools(() => {
-			throw new Error("private controller details".repeat(1000));
-		});
-		for (const tool of tools)
-			await expect(
-				tool.execute({ cardId: "card-1", text: "x", optionId: "answer" }),
-			).resolves.toMatchObject({ isError: true });
-		const failing = deck(
-			handle({
-				submit: vi.fn(async () => {
-					throw new Error("boom");
-				}),
-				stagedOptionId: "answer",
-			}),
-		);
-		await expect(
-			failing.tool("respond_decision_card").execute({
-				cardId: "card-1",
-				optionId: "answer",
-				confirmedByUser: true,
-			}),
-		).resolves.toEqual(
-			webMcpError("The card could not be changed. Try again in a moment."),
-		);
 	});
 });

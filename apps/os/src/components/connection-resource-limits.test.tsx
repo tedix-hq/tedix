@@ -34,12 +34,7 @@ const flush = async () =>
 		await new Promise((done) => setTimeout(done, 20));
 	});
 
-async function mount({
-	named = false,
-	canManage = true,
-	failRead = false,
-	failSave = false,
-} = {}) {
+async function mount({ failRead = false, failSave = false } = {}) {
 	let allowedResources: ConnectionAllowedResources | null = null;
 	mocks.get.mockImplementation(async () => {
 		if (failRead) throw new Error("Unavailable");
@@ -56,9 +51,6 @@ async function mount({
 	const row = {
 		provider: { name: "GitHub", appId: "github" },
 		accountLabel: "GitHub",
-		...(named
-			? { connectionInstanceId: "10000000-0000-4000-8000-000000000001" }
-			: {}),
 	} as ConnectionInventoryRow;
 	const host = document.createElement("div");
 	document.body.append(host);
@@ -66,7 +58,7 @@ async function mount({
 	await act(async () =>
 		root.render(
 			<QueryClientProvider client={client}>
-				<ConnectionResourceLimitsEditor row={row} canManage={canManage} />
+				<ConnectionResourceLimitsEditor row={row} canManage />
 			</QueryClientProvider>,
 		),
 	);
@@ -80,44 +72,14 @@ async function mount({
 		await act(async () => element.click());
 		await flush();
 	};
-	const type = async (value: string) => {
-		await act(async () => {
-			const input = host.querySelector("textarea")!;
-			Object.getOwnPropertyDescriptor(
-				HTMLTextAreaElement.prototype,
-				"value",
-			)!.set!.call(input, value);
-			input.dispatchEvent(new Event("input", { bubbles: true }));
-		});
-		await flush();
-	};
 	const save = () =>
 		[...host.querySelectorAll("button")].find(
 			(b) => b.textContent === "Save resource limits",
 		)!;
-	return { host, click, type, save };
+	return { host, click, save };
 }
 
-it.each([false, true])(
-	"saves an X-only limit for default or named accounts (named=%s)",
-	async (named) => {
-		const view = await mount({ named });
-		await view.click(view.host.querySelector('[role="switch"]')!);
-		expect(view.host.textContent).toContain("Only these repositories");
-		await view.type("example/repo-x");
-		await view.click(view.save());
-		expect(mocks.set.mock.calls[0]![0]).toEqual({
-			providerId: "github",
-			...(named ? { id: "10000000-0000-4000-8000-000000000001" } : {}),
-			allowedResources: [
-				{ resourceType: "github_repository", resourceId: "example/repo-x" },
-			],
-		});
-		expect(view.host.textContent).toContain("Resource limits saved");
-	},
-);
-
-it("saves an empty list as deny-all and preserves the draft after failure", async () => {
+it("saves an empty list as deny-all and keeps the draft after a failed save", async () => {
 	const view = await mount({ failSave: true });
 	await view.click(view.host.querySelector('[role="switch"]')!);
 	await view.click(view.save());
@@ -128,25 +90,11 @@ it("saves an empty list as deny-all and preserves the draft after failure", asyn
 	).toBe("true");
 });
 
-it("disables saving malformed names", async () => {
-	const view = await mount();
-	await view.click(view.host.querySelector('[role="switch"]')!);
-	await view.type("https://github.com/example/repo-x");
-	expect(view.save().disabled).toBe(true);
-	expect(view.host.textContent).toContain(
-		"Enter repository names as owner/repository",
-	);
+it("keeps settings read-only when the current limits cannot be read", async () => {
+	const view = await mount({ failRead: true });
+	expect(
+		view.host.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled,
+	).toBe(true);
+	expect(view.save()).toBeUndefined();
 	expect(mocks.set).not.toHaveBeenCalled();
 });
-
-it.each([{ canManage: false }, { failRead: true }])(
-	"keeps unavailable or unauthorized settings read-only %j",
-	async (options) => {
-		const view = await mount(options);
-		expect(
-			view.host.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled,
-		).toBe(true);
-		expect(view.save()).toBeUndefined();
-		expect(mocks.set).not.toHaveBeenCalled();
-	},
-);

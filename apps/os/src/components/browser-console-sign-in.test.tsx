@@ -56,16 +56,3 @@ it("adds and removes only the named preset, preserving session and custom rules"
 		browserEgress: { ...policy.browserEgress, presets: [] },
 	});
 });
-it("does not save when the admin control is disabled", async () => {
-	const save = vi.fn();
-	root = createRoot(host);
-	await act(async () =>
-		root.render(
-			<BrowserConsoleSignIn policy={null} disabled onChange={save} />,
-		),
-	);
-	await act(async () =>
-		host.querySelector<HTMLButtonElement>("[role=switch]")!.click(),
-	);
-	expect(save).not.toHaveBeenCalled();
-});

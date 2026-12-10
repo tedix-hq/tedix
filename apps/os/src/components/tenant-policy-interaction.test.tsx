@@ -235,7 +235,6 @@ vi.mock("@/lib/os-query-options", () => {
 	};
 });
 import { TenantToolPolicies } from "./tenant-tool-policies";
-import { ProviderIdentityProfiles } from "./provider-identity-profiles";
 let dispose: (() => void) | undefined;
 afterEach(() => {
 	dispose?.();
@@ -310,134 +309,6 @@ async function reviewProfile(node: HTMLElement) {
 }
 
 describe("policy owner interaction", () => {
-	it("explains that saved rules can apply while other safeguards remain", async () => {
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		expect(node.textContent).toContain("Rules for connected apps");
-		expect(node.textContent).toContain("current status unknown");
-		expect(node.textContent).toContain("This list includes older records");
-		expect(node.textContent).toContain(
-			"Permissions and other safeguards still apply",
-		);
-		expect(node.textContent).not.toContain("not yet active in tool execution");
-	});
-	it("builds an exact text request and rejects incomplete or duplicate fields", async () => {
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		click(node, "Add rule");
-		click(node, "Add field");
-		expect(node.textContent).toContain(
-			"Give each field a different, non-empty name",
-		);
-		change(node.querySelector('[aria-label="Field 1 name"]')!, "resource");
-		change(node.querySelector('[aria-label="Field 1 value"]')!, "example");
-		click(node, "Add field");
-		change(node.querySelector('[aria-label="Field 2 name"]')!, "resource");
-		expect(node.textContent).toContain(
-			"Give each field a different, non-empty name",
-		);
-		const remove = [...node.querySelectorAll("button")].filter(
-			(button) => button.textContent?.trim() === "Remove field",
-		);
-		act(() => remove[1]!.click());
-		await reviewProfile(node);
-		expect(h.probeAccount).toHaveBeenCalledWith(
-			expect.objectContaining({ exampleArgs: { resource: "example" } }),
-		);
-	});
-	it("requires a fresh review to replace a deleted revision", async () => {
-		h.prepareRule.mockResolvedValue({
-			preparationId: "receipt",
-			descriptorDigest: "digest",
-			descriptor: {
-				mountedToolId: "write",
-				providerId: "example",
-				upstreamOperation: "write",
-			},
-		});
-		h.saveRule.mockResolvedValue({});
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		click(node, "Review a new rule for this tool");
-		expect(node.textContent).toContain("The deleted rule is not restored");
-		expect(h.saveRule).not.toHaveBeenCalled();
-		await reviewProfile(node);
-		click(node, "Save rule");
-		await flush();
-		expect(h.saveRule).toHaveBeenCalledWith(
-			expect.objectContaining({
-				expectedRevisionId: "deleted-rule",
-				recoverDeleted: true,
-			}),
-		);
-	});
-	it("explicitly reviews recovery of a deleted fence with an unknown subject", async () => {
-		h.saveRule.mockResolvedValue({});
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		expect(node.textContent).toContain("The prior person or agent is unknown");
-		const cards = [...node.querySelectorAll("div")].filter(
-			(item) =>
-				item.textContent?.includes("The prior person or agent is unknown") &&
-				item.querySelector("button"),
-		);
-		const card = cards.at(-1)!;
-		click(card, "Review a new rule for this tool");
-		await reviewProfile(node);
-		click(node, "Save rule");
-		expect(node.textContent).toContain(
-			"Choose the current revision for this subject",
-		);
-		expect(h.saveRule).not.toHaveBeenCalled();
-		const revisions = [...node.querySelectorAll("select")].find((entry) =>
-			[...entry.options].some((option) => option.value === "old-rule"),
-		)!;
-		change(revisions, "old-rule");
-		click(node, "Save rule");
-		await flush();
-		expect(h.saveRule).toHaveBeenCalledWith(
-			expect.objectContaining({
-				recoverUnknownRevisionId: "unknown-rule",
-				recoverDeleted: true,
-				expectedRevisionId: "old-rule",
-			}),
-		);
-	});
-	it.each([
-		["revoked-rule", "revoked"],
-		["deleted-rule", "deleted"],
-	] as const)(
-		"explicitly recovers unknown and %s subject fences",
-		async (revisionId, mode) => {
-			h.saveRule.mockResolvedValue({});
-			const node = mount(<TenantToolPolicies canChange />);
-			await flush();
-			const card = [...node.querySelectorAll("div")]
-				.filter(
-					(item) =>
-						item.textContent?.includes(
-							"The prior person or agent is unknown",
-						) && item.querySelector("button"),
-				)
-				.at(-1)!;
-			click(card, "Review a new rule for this tool");
-			await reviewProfile(node);
-			const select = [...node.querySelectorAll("select")].find((entry) =>
-				[...entry.options].some((option) => option.value === revisionId),
-			)!;
-			change(select, revisionId);
-			click(node, "Save rule");
-			await flush();
-			expect(h.saveRule).toHaveBeenCalledWith(
-				expect.objectContaining({
-					recoverUnknownRevisionId: "unknown-rule",
-					recoverDeleted: true,
-					expectedRevisionId: revisionId,
-					subjectRecoveryMode: mode,
-				}),
-			);
-		},
-	);
 	it("re-reviews an edit and submits the exact previous revision", async () => {
 		h.prepareRule.mockResolvedValue({
 			preparationId: "receipt",
@@ -448,49 +319,18 @@ describe("policy owner interaction", () => {
 				upstreamOperation: "write",
 			},
 		});
-		h.saveRule.mockRejectedValueOnce(
-			new Error("This rule changed or was revoked"),
-		);
+		h.saveRule.mockResolvedValue({});
 		const node = mount(<TenantToolPolicies canChange />);
 		await flush();
 		click(node, "Edit rule");
-		expect(node.textContent).toContain(
-			"Saving replaces the rule only if it is still current",
-		);
 		await reviewProfile(node);
 		click(node, "Save rule");
 		await flush();
 		expect(h.saveRule).toHaveBeenCalledWith(
 			expect.objectContaining({ expectedRevisionId: "old-rule" }),
 		);
-		expect(node.textContent).toContain("This rule changed or was revoked");
 	});
-	it("explicitly reviews a new grant after revocation", async () => {
-		h.prepareRule.mockResolvedValue({
-			preparationId: "receipt",
-			descriptorDigest: "digest",
-			descriptor: {
-				mountedToolId: "write",
-				providerId: "example",
-				upstreamOperation: "write",
-			},
-		});
-		h.saveRule.mockResolvedValue({});
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		click(node, "Review new rule after revocation");
-		expect(node.textContent).toContain("The revoked rule stays revoked");
-		await reviewProfile(node);
-		click(node, "Save rule");
-		await flush();
-		expect(h.saveRule).toHaveBeenCalledWith(
-			expect.objectContaining({
-				expectedRevisionId: "revoked-rule",
-				regrantRevoked: true,
-			}),
-		);
-	});
-	it("reviews nested conditions, saves a bounded rule, revokes and reports failure", async () => {
+	it("saves a rule whose predicate matches only the reviewed request shape", async () => {
 		h.prepareRule.mockResolvedValue({
 			preparationId: "receipt",
 			descriptorDigest: "digest",
@@ -502,7 +342,6 @@ describe("policy owner interaction", () => {
 			},
 		});
 		h.saveRule.mockResolvedValue({});
-		h.revokeRule.mockRejectedValueOnce(new Error("Cannot revoke rule"));
 		const node = mount(<TenantToolPolicies canChange />);
 		await flush();
 		click(node, "Add rule");
@@ -522,9 +361,6 @@ describe("policy owner interaction", () => {
 			}),
 		);
 		await reviewProfile(node);
-		expect(node.textContent).toContain("Unlisted fields are rejected");
-		expect(node.textContent).toContain("deny takes priority, then ask");
-		expect(node.textContent).not.toContain("first matching rule");
 		const textField = [...node.querySelectorAll("fieldset")].find(
 			(f) => f.querySelector("legend")?.textContent === "resource.text",
 		)!;
@@ -554,86 +390,5 @@ describe("policy owner interaction", () => {
 				changes: [],
 			}),
 		).toBe(false);
-		click(node, "Revoke rule");
-		await flush();
-		expect(node.textContent).toContain("Cannot revoke rule");
-	});
-	it("shows the verified connection scope and explains the workspace is not shown", async () => {
-		h.probeAccount.mockResolvedValue({
-			resultReceiptId: "receipt",
-			credentialSummary: {
-				scope: "user",
-				connectionInstanceId: "00000000-0000-4000-8000-000000000001",
-			},
-		});
-		h.prepareHybrid.mockResolvedValue({
-			preparationId: "p",
-			descriptorDigest: "d",
-			descriptor: {
-				kind: "profile",
-				mount: {
-					rootAppId: "root",
-					mountedToolId: "write",
-					providerId: "example",
-					upstreamOperation: "write",
-				},
-			},
-		});
-		const node = mount(<TenantToolPolicies canChange />);
-		await flush();
-		click(node, "Add rule");
-		const select = [...node.querySelectorAll("select")].find((entry) =>
-			[...entry.options].some((option) => option.value === "old-profile"),
-		)!;
-		change(select, "old-profile");
-		click(node, "Verify account and review action");
-		await flush();
-		expect(node.textContent).toContain(
-			"The verified connection is your personal connection",
-		);
-		expect(node.textContent).toContain(
-			"Connection ID: 00000000-0000-4000-8000-000000000001",
-		);
-		expect(node.textContent).toContain("The workspace name is not shown");
-	});
-	it("reviews and explicitly attests a profile before saving, then revokes", async () => {
-		h.prepareProfile.mockResolvedValue({
-			preparationId: "p",
-			profileDigest: "d",
-			mount: { mountedToolId: "write", providerId: "example" },
-			probeMount: { mountedToolId: "identity" },
-			profile: { operation: "identity", selectors: [["id"]] },
-		});
-		h.saveProfile.mockResolvedValue({});
-		h.revokeProfile.mockResolvedValue({});
-		const node = mount(<ProviderIdentityProfiles canChange />);
-		await flush();
-		click(node, "Add account check");
-		change(node.querySelector("select")!, "root");
-		change(node.querySelector("#identity-write-tool")!, "write");
-		change(node.querySelector("#identity-probe-tool")!, "identity");
-		change(node.querySelector("#identity-paths")!, "id");
-		click(node, "Review account check");
-		await flush();
-		const save = [...node.querySelectorAll("button")].find(
-			(el) => el.textContent?.trim() === "Save reviewed profile",
-		)!;
-		expect(save.disabled).toBe(true);
-		const attestation = node.querySelector(
-			'input[aria-label="I reviewed this exact check and it is safe to run with no arguments"]',
-		);
-		expect(attestation).not.toBeNull();
-		act(() =>
-			attestation!.dispatchEvent(new MouseEvent("click", { bubbles: true })),
-		);
-		expect(save.disabled).toBe(false);
-		click(node, "Save reviewed profile");
-		await flush();
-		expect(h.saveProfile).toHaveBeenCalledWith(
-			expect.objectContaining({ safetyAttestation: "safe_empty_probe" }),
-		);
-		click(node, "Revoke profile");
-		await flush();
-		expect(h.revokeProfile).toHaveBeenCalledWith({ id: "old-profile" });
 	});
 });

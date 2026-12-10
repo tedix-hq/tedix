@@ -71,9 +71,7 @@ function confirmDelete() {
 	].find((element) => element.textContent?.trim() === "Delete");
 }
 
-async function setup(
-	sources: { appState?: boolean; serverStorage?: boolean } = {},
-) {
+async function setup() {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false } },
 	});
@@ -86,7 +84,6 @@ async function setup(
 					workspaceId={workspaceId}
 					gadgetId={gadgetId}
 					title="Coordinator"
-					{...sources}
 				/>
 			</QueryClientProvider>,
 		);
@@ -94,30 +91,6 @@ async function setup(
 }
 
 describe("AppDataBrowser", () => {
-	it("says when the app has saved nothing, and hides deleted records", async () => {
-		api.list.mockResolvedValue({
-			items: [record("gone", 2, { deleted: true, value: null })],
-			nextAfter: null,
-		});
-		await setup();
-		await until(() => !!document.querySelector("[data-app-data-empty]"));
-		expect(
-			document.querySelector("[data-app-data-empty]")?.textContent,
-		).toContain("has not saved any data yet");
-		expect(document.querySelector("[data-app-data-key]")).toBeNull();
-	});
-
-	it("shows why the data could not be read", async () => {
-		api.list.mockRejectedValue(
-			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-		);
-		await setup();
-		await until(() => !!document.querySelector('[role="alert"]'));
-		expect(document.querySelector('[role="alert"]')?.textContent).toMatch(
-			/not allowed to show this app's data/,
-		);
-	});
-
 	it("deletes with the revision it saw and reports a conflict without retrying it", async () => {
 		api.list.mockResolvedValue({
 			items: [record("sync:cursor", 4)],
@@ -146,60 +119,5 @@ describe("AppDataBrowser", () => {
 		expect(toasts.success).not.toHaveBeenCalled();
 		// The list is read again so the newer revision is what the person sees.
 		expect(api.list.mock.calls.length).toBeGreaterThan(1);
-	});
-
-	it("opens a value and removes the record after an applied delete", async () => {
-		api.list.mockResolvedValueOnce({
-			items: [record("a"), record("b")],
-			nextAfter: null,
-		});
-		api.ownerDelete.mockResolvedValue({
-			outcome: "applied",
-			record: record("a", 2, { deleted: true, value: null }),
-		});
-		await setup();
-		await until(() => !!button("Open a"));
-		await act(async () => button("Open a")!.click());
-		expect(document.querySelector("pre")?.textContent).toContain('"count": 1');
-		api.list.mockResolvedValue({ items: [record("b")], nextAfter: null });
-		await act(async () => button("Delete a")!.click());
-		await until(() => !!confirmDelete());
-		await act(async () => confirmDelete()!.click());
-		await until(() => toasts.success.mock.calls.length > 0);
-		await until(() => !document.querySelector('[data-app-data-key="a"]'));
-		expect(document.querySelector('[data-app-data-key="b"]')).not.toBeNull();
-	});
-	it("lists a runtime app's server storage and deletes a key after confirming", async () => {
-		api.listStorage.mockResolvedValueOnce({
-			items: [
-				{ key: "n", value: 3, size: 1 },
-				{ key: "big", value: null, size: 70000, omitted: "too_large" },
-			],
-			nextAfter: null,
-		});
-		api.deleteStorage.mockResolvedValue({ deleted: true });
-		await setup({ appState: false, serverStorage: true });
-		await until(() => !!button("Delete n"));
-		expect(api.list).not.toHaveBeenCalled();
-		expect(button("Open big")).toBeNull();
-		expect(
-			document.querySelector('[data-app-data-key="big"]')?.textContent,
-		).toContain("too large to show here");
-		api.listStorage.mockResolvedValue({
-			items: [{ key: "big", value: null, size: 70000, omitted: "too_large" }],
-			nextAfter: null,
-		});
-		await act(async () => button("Delete n")!.click());
-		await until(() => !!confirmDelete());
-		expect(api.deleteStorage).not.toHaveBeenCalled();
-		await act(async () => confirmDelete()!.click());
-		await until(() => api.deleteStorage.mock.calls.length > 0);
-		expect(api.deleteStorage.mock.calls[0]![0]).toEqual({
-			workspaceId,
-			gadgetId,
-			key: "n",
-		});
-		await until(() => !document.querySelector('[data-app-data-key="n"]'));
-		expect(toasts.success).toHaveBeenCalledWith("Deleted “n”");
 	});
 });

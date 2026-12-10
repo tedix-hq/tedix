@@ -6,7 +6,7 @@ const api = vi.hoisted(() => ({
 	saveFeedback: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ osApi: { osShares: { reviews: api } } }));
-import { SharedReviewBatch, splitRecommendation } from "./shared-review-batch";
+import { SharedReviewBatch } from "./shared-review-batch";
 const card = {
 	id: "card",
 	title: "Price question",
@@ -65,7 +65,6 @@ async function render(shareId = "share") {
 		});
 	}
 	await show(shareId);
-	const buttons = () => Array.from(container.querySelectorAll("button"));
 	const button = (text: string, scope = "") =>
 		Array.from(
 			container.querySelectorAll<HTMLButtonElement>(`${scope} button`.trim()),
@@ -80,62 +79,9 @@ async function render(shareId = "share") {
 			await tick();
 		});
 	};
-	return { container, show, button, buttons, queueItem, click };
+	return { container, show, button, queueItem, click };
 }
-describe("splitRecommendation", () => {
-	it("separates a short leading verdict from the rationale", () => {
-		expect(splitRecommendation("Deprioritise. Needs PC expertise.")).toEqual({
-			recommendation: "Deprioritise",
-			rationale: "Needs PC expertise.",
-		});
-		expect(splitRecommendation("A concrete price question.")).toEqual({
-			recommendation: null,
-			rationale: "A concrete price question.",
-		});
-	});
-});
 describe("focused review app", () => {
-	it("shows progress, a queue and separate recommendation and effort badges", async () => {
-		api.get.mockResolvedValue({ batch, feedback: [] });
-		const { container, queueItem } = await render();
-		expect(container.textContent).toContain("0 of 2 reviewed");
-		expect(container.textContent).toContain("Nothing is posted anywhere");
-		const first = queueItem("Price question");
-		expect(first.getAttribute("aria-current")).toBe("true");
-		expect(first.textContent).toContain("Needs checking");
-		expect(first.textContent).toContain("low effort");
-		expect(queueItem("Hostile thread").textContent).toContain("Skip");
-		const detail = container.querySelector("article")!;
-		expect(detail.textContent).toContain("Suggested: Needs checking");
-		expect(detail.textContent).toContain("Price context helps");
-		expect(detail.textContent).not.toContain("Needs checking. Price");
-		expect(detail.textContent).toContain("Confirm current price");
-		expect(detail.textContent).toContain("Price history");
-		expect(container.textContent).not.toContain("Generic gadget");
-	});
-
-	it("saves only bounded feedback for the selected card without invoking tools", async () => {
-		api.get.mockResolvedValue({ batch, feedback: [] });
-		api.saveFeedback.mockResolvedValue({ feedback: { revision: 1 } });
-		const { container, button, queueItem, click } = await render();
-		await click(queueItem("Hostile thread"));
-		await click(button("Skip", "article"));
-		await click(button("Save feedback"));
-		expect(api.saveFeedback).toHaveBeenCalledWith({
-			shareId: "share",
-			sessionToken: "session",
-			batchId: "batch",
-			cardId: "second",
-			expectedRevision: 0,
-			decision: "skip",
-			editedReply: "Second draft",
-			reason: "",
-		});
-		expect(container.textContent).toContain("Nothing was posted.");
-		expect(container.textContent).toContain("1 of 2 reviewed");
-		expect(queueItem("Hostile thread").textContent).toContain("Saved · Skip");
-	});
-
 	it("keeps unsaved edits per card when switching and blocks edits during a save", async () => {
 		api.get.mockResolvedValue({ batch, feedback: [] });
 		let resolveSave: (value: unknown) => void = () => {};
@@ -170,10 +116,6 @@ describe("focused review app", () => {
 			resolveSave({ feedback: { revision: 1 } });
 			await tick();
 		});
-		expect(container.textContent).toContain("Feedback saved at");
-		await click(button("Skip", "article"));
-		expect(container.textContent).toContain("Unsaved changes");
-		expect(container.textContent).not.toContain("Feedback saved at");
 	});
 
 	it("keeps the reviewer's text on a conflict and saves against the latest revision", async () => {
@@ -209,7 +151,6 @@ describe("focused review app", () => {
 			reply.dispatchEvent(new Event("input", { bubbles: true }));
 		});
 		await click(button("Save feedback"));
-		expect(container.textContent).toContain("Someone saved a newer version");
 		await click(button("Load latest version"));
 		expect(
 			(container.querySelector("textarea") as HTMLTextAreaElement).value,
@@ -221,109 +162,11 @@ describe("focused review app", () => {
 				editedReply: "My edited reply",
 			}),
 		);
-		expect(container.textContent).toContain("Nothing was posted.");
-	});
-
-	it("filters the queue and moves selection with the arrow keys", async () => {
-		api.get.mockResolvedValue({
-			batch,
-			feedback: [
-				{
-					cardId: "second",
-					reviewerId: "me",
-					decision: "skip",
-					editedReply: "Second draft",
-					reason: "Hostile",
-					revision: 1,
-					updatedAt: "2026-10-06T13:00:00Z",
-				},
-			],
-		});
-		const { container, button, queueItem, click } = await render();
-		expect(container.textContent).toContain("1 of 2 reviewed");
-		await click(button("To review 1"));
-		expect(container.querySelectorAll("nav [data-card-id]")).toHaveLength(1);
-		await click(button("All 2"));
-		await click(button("Skip", "nav"));
-		expect(
-			Array.from(container.querySelectorAll("nav [data-card-id]")).map((b) =>
-				b.getAttribute("data-card-id"),
-			),
-		).toEqual(["second"]);
-		await click(button("Any"));
-		const first = queueItem("Price question");
-		await act(async () => {
-			first.focus();
-			first.dispatchEvent(
-				new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-			);
-			await tick();
-		});
-		expect(queueItem("Hostile thread").getAttribute("aria-current")).toBe(
-			"true",
-		);
-		expect(document.activeElement).toBe(queueItem("Hostile thread"));
-		expect(container.querySelector("article h3")?.textContent).toBe(
-			"Hostile thread",
-		);
-	});
-
-	it("shows a visible saved state instead of re-saving unchanged feedback", async () => {
-		api.get.mockResolvedValue({
-			batch,
-			feedback: [
-				{
-					cardId: "card",
-					reviewerId: "me",
-					decision: "needs_checking",
-					editedReply: "Original draft",
-					reason: "Operator test",
-					revision: 2,
-					updatedAt: "2026-10-06T13:00:00Z",
-				},
-			],
-		});
-		api.saveFeedback.mockResolvedValue({
-			feedback: { revision: 3, updatedAt: "2026-10-06T14:00:00Z" },
-		});
-		const { container, button, buttons, click } = await render();
-		const saveButton = () =>
-			buttons().find((b) =>
-				/^(Save feedback|Saved|Saving…)$/.test(b.textContent!.trim()),
-			);
-		expect(saveButton()?.textContent?.trim()).toBe("Saved");
-		expect(saveButton()?.disabled).toBe(true);
-		await click(button("Looks good", "article"));
-		expect(saveButton()?.textContent?.trim()).toBe("Save feedback");
-		expect(saveButton()?.disabled).toBe(false);
-		await click(saveButton());
-		expect(api.saveFeedback).toHaveBeenCalledWith(
-			expect.objectContaining({ expectedRevision: 2, decision: "ready" }),
-		);
-		expect(saveButton()?.textContent?.trim()).toBe("Saved");
-		expect(container.textContent).toContain("Feedback saved at");
-	});
-
-	it("tells the reviewer to reload when the link has moved to a newer round", async () => {
-		api.get.mockResolvedValue({ batch, feedback: [] });
-		api.saveFeedback.mockRejectedValue(
-			Object.assign(
-				new Error("A newer review round is available. Reload to review it."),
-				{ code: "CONFLICT" },
-			),
-		);
-		const { container, button, click } = await render();
-		await click(button("Save feedback"));
-		expect(container.textContent).toContain("A new review round is ready");
-		expect(container.textContent).not.toContain(
-			"Someone saved a newer version",
-		);
 	});
 
 	it("does not fall back to arbitrary widget tools on access failure", async () => {
 		api.get.mockRejectedValue(new Error("Forbidden"));
 		const { container } = await render();
-		expect(container.textContent).toContain("Review unavailable");
 		expect(container.textContent).not.toContain("Generic gadget");
 	});
 

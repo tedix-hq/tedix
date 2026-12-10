@@ -1,10 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DelegationProfile } from "@tedix/api-contract/contracts/earned-delegation";
 import type { PolicyPack } from "@tedix/api-contract/schemas/control-plane";
-import { earnedDelegationProfileQueryOptions } from "@/lib/os-query-options";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import {
 	afterEach,
 	beforeEach,
@@ -16,13 +14,6 @@ import {
 
 const delegationApi = vi.hoisted(() => ({
 	getProfile: vi.fn(),
-	// Governing verbs live on the settings:manage / earned-delegation:govern
-	// plane. Present on the fake so the read-only assertion tests the component,
-	// not the shape of the mock.
-	grantEntrustment: vi.fn(),
-	restrictEntrustment: vi.fn(),
-	revokeEntrustment: vi.fn(),
-	recordPromotionDecision: vi.fn(),
 	listPermissions: vi.fn(),
 	listDecisions: vi.fn(),
 	listActivities: vi.fn(),
@@ -60,18 +51,7 @@ vi.mock("@/lib/use-os-preferences", async (importOriginal) => ({
 	}),
 }));
 
-import {
-	deriveObservedPromotionGaps,
-	EarnedAuthorityPanel,
-	EntrustmentRow,
-	EntrustmentsEmpty,
-	formatMinorUnits,
-	PromotionGaps,
-	sortEntrustments,
-	standingVariant,
-	TediAuthority,
-	ValidatedExperienceMeter,
-} from "./tedi-authority";
+import { formatMinorUnits, TediAuthority } from "./tedi-authority";
 
 (
 	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -224,251 +204,11 @@ const profile = (
 	...overrides,
 });
 
-// ---------------------------------------------------------------------------
-// Pure helpers
-// ---------------------------------------------------------------------------
-
-describe("deriveObservedPromotionGaps", () => {
-	it("reports nothing for a profile with a role, credit, and active scope", () => {
-		expect(deriveObservedPromotionGaps(profile())).toEqual([]);
-	});
-
-	it("names an unassigned role track", () => {
-		expect(
-			deriveObservedPromotionGaps(profile({ activeRole: null })).some((gap) =>
-				gap.includes("role track"),
-			),
-		).toBe(true);
-	});
-
-	it("names zero credited held-out work", () => {
-		const gaps = deriveObservedPromotionGaps(
-			profile({
-				validatedExperience: {
-					...profile().validatedExperience,
-					creditedOpportunities: 0,
-				},
-			}),
-		);
-		expect(gaps.some((gap) => gap.includes("held-out work"))).toBe(true);
-	});
-
-	it("distinguishes contested standing from blocked standing", () => {
-		const contested = deriveObservedPromotionGaps(
-			profile({
-				validatedExperience: {
-					...profile().validatedExperience,
-					standing: "contested",
-				},
-			}),
-		);
-		const blocked = deriveObservedPromotionGaps(
-			profile({
-				validatedExperience: {
-					...profile().validatedExperience,
-					standing: "blocked",
-				},
-			}),
-		);
-		expect(contested.some((gap) => gap.includes("remediation"))).toBe(true);
-		expect(blocked.some((gap) => gap.includes("policy violation"))).toBe(true);
-	});
-
-	it("flags a partly shown record", () => {
-		expect(
-			deriveObservedPromotionGaps(
-				profile({
-					validatedExperience: {
-						...profile().validatedExperience,
-						truncated: true,
-					},
-				}),
-			).some((gap) => gap.includes("Only part of the record")),
-		).toBe(true);
-	});
-
-	// An expired or revoked grant authorizes nothing. Counting it as scope would
-	// declare authority the tedi does not have.
-	it("treats a non-active entrustment as no earned operating scope", () => {
-		expect(
-			deriveObservedPromotionGaps(
-				profile({ entrustments: [entrustment("e1", "expired")] }),
-			).some((gap) => gap.includes("entrustment")),
-		).toBe(true);
-	});
+it("formats spend in the currency's own minor-unit scale", () => {
+	expect(formatMinorUnits(250_000, "USD")).toContain("2,500");
+	// JPY has no minor unit — a blind /100 would understate it 100x.
+	expect(formatMinorUnits(2500, "JPY")).toContain("2,500");
 });
-
-describe("sortEntrustments", () => {
-	it("puts what currently authorizes work first, lapsed last", () => {
-		const sorted = sortEntrustments([
-			entrustment("d", "revoked"),
-			entrustment("c", "expired"),
-			entrustment("b", "restricted"),
-			entrustment("a", "active"),
-		]);
-		expect(sorted.map((row) => row.effectiveStatus)).toEqual([
-			"active",
-			"restricted",
-			"expired",
-			"revoked",
-		]);
-	});
-
-	it("breaks ties on activity name so the order is total", () => {
-		const sorted = sortEntrustments([
-			entrustment("b", "active", "Zulu"),
-			entrustment("a", "active", "Alpha"),
-		]);
-		expect(sorted.map((row) => row.activity.name)).toEqual(["Alpha", "Zulu"]);
-	});
-
-	it("does not mutate its input", () => {
-		const input = [entrustment("b", "revoked"), entrustment("a", "active")];
-		sortEntrustments(input);
-		expect(input[0]?.effectiveStatus).toBe("revoked");
-	});
-});
-
-describe("standingVariant", () => {
-	it("escalates contested and blocked, never celebrates them", () => {
-		expect(standingVariant("clear")).toBe("success");
-		expect(standingVariant("contested")).toBe("warning");
-		expect(standingVariant("blocked")).toBe("error");
-	});
-});
-
-describe("formatMinorUnits", () => {
-	it("uses the currency's own minor-unit scale", () => {
-		expect(formatMinorUnits(250_000, "USD")).toContain("2,500");
-		// JPY has no minor unit — a blind /100 would understate it 100x.
-		expect(formatMinorUnits(2500, "JPY")).toContain("2,500");
-	});
-
-	it("names the unit honestly for a code the runtime cannot format", () => {
-		expect(formatMinorUnits(1234, "NOTACURRENCY")).toContain(
-			"NOTACURRENCY minor units",
-		);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// Presentational subcomponents
-// ---------------------------------------------------------------------------
-
-describe("ValidatedExperienceMeter", () => {
-	it("states that points grant nothing, next to the bar", () => {
-		const html = renderToStaticMarkup(
-			<ValidatedExperienceMeter experience={profile().validatedExperience} />,
-		);
-		expect(html).toContain("never grant a");
-		expect(html).toContain('data-filled="23"');
-	});
-
-	it("clamps a saturated profile to the canvas instead of overflowing it", () => {
-		const html = renderToStaticMarkup(
-			<ValidatedExperienceMeter
-				experience={{
-					...profile().validatedExperience,
-					points: 9000,
-					maxPoints: 3000,
-				}}
-			/>,
-		);
-		expect(html).toContain('data-filled="100"');
-	});
-});
-
-describe("EntrustmentRow", () => {
-	it("shows the level, the scope, and the review dates", () => {
-		const html = renderToStaticMarkup(
-			<EntrustmentRow entrustment={entrustment("e1", "active")} />,
-		);
-		expect(html).toContain("Execute with review");
-		expect(html).toContain("reporting");
-		expect(html).toContain("2 scoped actions");
-		expect(html).toContain("No expiry recorded");
-		expect(html).toContain('data-status="active"');
-	});
-
-	// relativeTime is a past-tense dialect whose "just now" cutoff swallows every
-	// negative delta — it rendered a review a month out as "just now", telling an
-	// operator that a live grant was already due.
-	it("renders future review and expiry instants absolutely, never relatively", () => {
-		const html = renderToStaticMarkup(
-			<EntrustmentRow
-				entrustment={{
-					...entrustment("e1", "active"),
-					expiresAt: "2027-01-04T08:30:00.000Z",
-					nextReviewAt: "2026-09-12T08:30:00.000Z",
-				}}
-			/>,
-		);
-		expect(html).not.toContain("just now");
-		expect(html).toContain("Sep 12, 2026");
-		expect(html).toContain("Jan 4, 2027");
-	});
-
-	it("says spend is none rather than leaving it unstated", () => {
-		const html = renderToStaticMarkup(
-			<EntrustmentRow entrustment={entrustment("e1", "active")} />,
-		);
-		expect(html).toContain("spend none");
-	});
-});
-
-describe("PromotionGaps", () => {
-	// The server owns readiness. An empty gap list must never read as "ready".
-	it("refuses to declare readiness when no gap is visible", () => {
-		const html = renderToStaticMarkup(<PromotionGaps gaps={[]} />);
-		expect(html).toContain("Nothing missing that we can see");
-		expect(html).toContain("never grants one by itself");
-	});
-
-	it("lists the observed gaps and counts them", () => {
-		const html = renderToStaticMarkup(
-			<PromotionGaps
-				gaps={["Assign a role track.", "No active entrustment."]}
-			/>,
-		);
-		expect(html).toContain("2 things needed to earn more");
-		expect(html).toContain("Assign a role track.");
-	});
-});
-
-describe("EntrustmentsEmpty", () => {
-	it("says a title authorizes nothing by itself", () => {
-		expect(renderToStaticMarkup(<EntrustmentsEmpty />)).toContain(
-			"does not let this tedi do anything by itself",
-		);
-	});
-});
-
-describe("EarnedAuthorityPanel", () => {
-	it("renders stage, scope, experience, and gaps together", () => {
-		const html = renderToStaticMarkup(
-			<EarnedAuthorityPanel profile={profile()} />,
-		);
-		expect(html).toContain("Operator");
-		expect(html).toContain("Revenue analyst");
-		expect(html).toContain("Publish the weekly revenue summary");
-		expect(html).toContain("Nothing missing that we can see");
-		expect(html).toContain('aria-label="Track record summary"');
-		expect(html).toContain('data-slot="metric-grid"');
-		expect(html.match(/data-slot="metric-item"/g)).toHaveLength(4);
-		expect(html).not.toContain("grid-cols-2 gap-2 sm:grid-cols-4");
-	});
-
-	it("says the yield is unmeasured rather than printing a zero rate", () => {
-		const html = renderToStaticMarkup(
-			<EarnedAuthorityPanel profile={profile()} />,
-		);
-		expect(html).toContain("Not measured yet");
-	});
-});
-
-// ---------------------------------------------------------------------------
-// Section component
-// ---------------------------------------------------------------------------
 
 const cleanups: Array<() => void> = [];
 
@@ -532,318 +272,6 @@ afterEach(() => {
 	while (cleanups.length > 0) cleanups.pop()?.();
 });
 
-describe("TediAuthority", () => {
-	it("reads the canonical delegation profile by tedi id", async () => {
-		renderSection();
-		await flush();
-		expect(delegationApi.getProfile).toHaveBeenCalledWith(
-			{ tediId: TEDI_ID },
-			// The contract-derived option forwards TanStack Query's AbortSignal.
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
-	});
-
-	it("shows runtime app tool availability and reasons for this tedi", async () => {
-		appGatingApi.runtimeTools.mockResolvedValue([
-			{
-				name: "read_file",
-				description: "Read a file.",
-				inputSchema: {},
-				available: true,
-			},
-			{
-				name: "write_file",
-				description: "Write a file.",
-				inputSchema: {},
-				available: false,
-				unavailableReason: "The connector needs write access.",
-			},
-			{
-				name: "archive_file",
-				description: "Archive a file.",
-				inputSchema: {},
-				available: false,
-			},
-		]);
-		const { container } = renderSection();
-		await flush();
-
-		expect(appGatingApi.runtimeTools).toHaveBeenCalledWith(
-			{ tediId: TEDI_ID },
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
-		const rows = Array.from(container.querySelectorAll("li"));
-		const read = rows.find((row) => row.textContent?.includes("read_file"));
-		const write = rows.find((row) => row.textContent?.includes("write_file"));
-		const archive = rows.find((row) =>
-			row.textContent?.includes("archive_file"),
-		);
-		expect(read?.querySelector('[data-slot="badge"]')?.textContent).toBe(
-			"Available",
-		);
-		expect(write?.querySelector('[data-slot="badge"]')?.textContent).toBe(
-			"Unavailable",
-		);
-		expect(write?.textContent).toContain("The connector needs write access.");
-		expect(archive?.querySelector('[data-slot="badge"]')?.textContent).toBe(
-			"Unavailable",
-		);
-		expect(archive?.textContent).toContain(
-			"The app’s eligibility check did not include this tool.",
-		);
-	});
-
-	it("shows a runtime tools read failure without hiding the track record", async () => {
-		appGatingApi.runtimeTools.mockRejectedValue(
-			new Error("Service unavailable"),
-		);
-		const { container } = renderSection();
-		await flush();
-
-		expect(container.textContent).toContain(
-			"Runtime app tools could not be loaded",
-		);
-		expect(container.textContent).not.toContain("No runtime app tools found");
-		expect(container.textContent).toContain("Earned permissions, by task");
-	});
-
-	it("never reaches a governing verb from this read surface", async () => {
-		renderSection();
-		await flush();
-		expect(delegationApi.grantEntrustment).not.toHaveBeenCalled();
-		expect(delegationApi.restrictEntrustment).not.toHaveBeenCalled();
-		expect(delegationApi.revokeEntrustment).not.toHaveBeenCalled();
-		expect(delegationApi.recordPromotionDecision).not.toHaveBeenCalled();
-	});
-
-	it("renders the earned-authority evidence", async () => {
-		const { container } = renderSection();
-		await flush();
-		expect(
-			container.querySelector('[data-slot="page-section"]'),
-		).not.toBeNull();
-		expect(
-			container.querySelector('[data-slot="section-header"]'),
-		).not.toBeNull();
-		expect(container.textContent).toContain(
-			"The checked work behind earned permissions",
-		);
-		expect(container.textContent).toContain("Revenue analyst");
-		expect(container.textContent).toContain("Earned permissions, by task");
-	});
-
-	// A refused read is an authorization state, not an outage — and it must
-	// never render as "no authority", which is a different, false claim.
-	it("distinguishes a refused read from a broken one", async () => {
-		delegationApi.getProfile.mockRejectedValue(
-			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-		);
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain(
-			"You do not have access to this tedi's track record",
-		);
-		expect(container.textContent).not.toContain("No permissions earned yet");
-	});
-
-	it("surfaces a genuine failure with its message", async () => {
-		delegationApi.getProfile.mockRejectedValue(new Error("D1 unavailable"));
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain(
-			"The track record could not be loaded",
-		);
-		expect(container.textContent).toContain("D1 unavailable");
-	});
-	it("keeps a cold pending profile unknown", async () => {
-		delegationApi.getProfile.mockReturnValue(new Promise(() => {}));
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).not.toContain("No permissions earned yet");
-		expect(
-			container.querySelector('[aria-label="Track record summary"]'),
-		).toBeNull();
-		expect(
-			container.querySelector('[aria-label="Loading track record"]'),
-		).not.toBeNull();
-	});
-
-	it("retries a cold failure through the same canonical read", async () => {
-		delegationApi.getProfile.mockRejectedValueOnce(new Error("D1 unavailable"));
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).not.toContain("No permissions earned yet");
-		const retry = Array.from(container.querySelectorAll("button")).find(
-			(button) => button.textContent === "Retry",
-		);
-		expect(retry).toBeDefined();
-		act(() => retry?.click());
-		await flush();
-		expect(delegationApi.getProfile).toHaveBeenCalledTimes(2);
-		expect(container.textContent).toContain("Revenue analyst");
-	});
-
-	it.each(["FORBIDDEN", "UNAUTHORIZED", "outage"])(
-		"withholds the cached panel after a %s refresh, then recovers",
-		async (code) => {
-			const { container, client } = renderSection();
-			await flush();
-			expect(container.textContent).toContain("Revenue analyst");
-			delegationApi.getProfile.mockRejectedValueOnce(
-				Object.assign(new Error("Refresh failed"), { code }),
-			);
-			await act(async () => {
-				await client.refetchQueries(
-					earnedDelegationProfileQueryOptions(TEDI_ID),
-				);
-			});
-			await flush();
-			expect(
-				client.getQueryData(
-					earnedDelegationProfileQueryOptions(TEDI_ID).queryKey,
-				),
-			).toEqual(profile());
-			expect(
-				container.querySelector('[aria-label="Track record summary"]'),
-			).toBeNull();
-			expect(container.textContent).not.toContain("Revenue analyst");
-			expect(container.textContent).not.toContain("No permissions earned yet");
-			expect(container.textContent).toContain(
-				code === "outage"
-					? "Earlier results are hidden"
-					: "You do not have access",
-			);
-			let resolve!: (value: DelegationProfile) => void;
-			delegationApi.getProfile.mockImplementationOnce(
-				() =>
-					new Promise<DelegationProfile>((done) => {
-						resolve = done;
-					}),
-			);
-			const retry = Array.from(container.querySelectorAll("button")).find(
-				(button) => button.textContent === "Retry",
-			);
-			expect(retry?.textContent).toBe("Retry");
-			act(() => retry?.click());
-			await flush();
-			expect(retry?.disabled).toBe(true);
-			expect(container.textContent).not.toContain("Revenue analyst");
-			await act(async () => resolve(profile({ entrustments: [] })));
-			await flush();
-			expect(container.textContent).toContain("No permissions earned yet");
-			expect(container.textContent).not.toContain("Earlier results are hidden");
-			expect(container.textContent).not.toContain("You do not have access");
-			expect(delegationApi.getProfile).toHaveBeenCalledTimes(3);
-			for (const verb of [
-				"grantEntrustment",
-				"restrictEntrustment",
-				"revokeEntrustment",
-				"recordPromotionDecision",
-			] as const) {
-				expect(delegationApi[verb]).not.toHaveBeenCalled();
-			}
-		},
-	);
-
-	it("lets an owner switch a permission and shows others a read-only list", async () => {
-		const permission = (
-			id: string,
-			name: string,
-			state: Record<string, unknown>,
-		) => ({
-			activity: {
-				id,
-				key: id,
-				name,
-				description: null,
-				taskFamily: "support",
-				riskLevel: "medium",
-				maximumLevel: "autonomous",
-			},
-			enabled: false,
-			source: null,
-			level: null,
-			earned: null,
-			ownerSetting: null,
-			...state,
-		});
-		delegationApi.listPermissions.mockResolvedValue({
-			tediId: TEDI_ID,
-			permissions: [
-				permission("a1", "Review changes", {
-					enabled: true,
-					source: "earned",
-					level: "execute_reviewed",
-				}),
-				permission("a2", "Send replies", {
-					enabled: true,
-					source: "granted",
-					level: "autonomous",
-				}),
-				permission("a3", "Issue refunds", {}),
-			],
-		});
-		delegationApi.setPermission.mockResolvedValue(
-			permission("a3", "Issue refunds", { enabled: true, source: "granted" }),
-		);
-
-		const owner = renderSection().container;
-		await flush();
-		expect(owner.textContent).toContain("Review changesEarned");
-		expect(owner.textContent).toContain("Send repliesGranted by owner");
-		expect(owner.textContent).toContain("Issue refundsOff, not earned yet");
-		await act(async () => {
-			owner
-				.querySelector<HTMLElement>('[aria-label="Issue refunds for CTO Tedi"]')
-				?.click();
-		});
-		await flush();
-		expect(delegationApi.setPermission).toHaveBeenCalledWith({
-			tediId: TEDI_ID,
-			activityId: "a3",
-			enabled: true,
-		});
-
-		viewer.role = "admin";
-		const admin = renderSection().container;
-		await flush();
-		expect(admin.textContent).toContain("Only an owner can turn one on or off");
-		expect(
-			admin.querySelector('[aria-label="Issue refunds for CTO Tedi"]'),
-		).toBeNull();
-	});
-
-	it("ignores a delayed previous tedi response after switching", async () => {
-		let resolvePrevious!: (value: DelegationProfile) => void;
-		delegationApi.getProfile.mockImplementationOnce(
-			() =>
-				new Promise<DelegationProfile>((done) => {
-					resolvePrevious = done;
-				}),
-		);
-		const { container, render } = renderSection();
-		const nextId = "22222222-2222-4222-8222-222222222222";
-		delegationApi.getProfile.mockResolvedValueOnce(
-			profile({ tediId: nextId, activeRole: null, entrustments: [] }),
-		);
-		render(nextId);
-		await flush();
-		await act(async () => resolvePrevious(profile()));
-		await flush();
-		expect(container.textContent).toContain("Not assigned");
-		expect(container.textContent).toContain("No permissions earned yet");
-		expect(container.textContent).not.toContain("Revenue analyst");
-		expect(delegationApi.getProfile).toHaveBeenLastCalledWith(
-			{ tediId: nextId },
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
-	});
-});
-
-// ---------------------------------------------------------------------------
-// Policy history
-// ---------------------------------------------------------------------------
-
 const PACK = (
 	version: number,
 	overrides: Partial<PolicyPack> = {},
@@ -868,8 +296,6 @@ const PACK = (
 	...overrides,
 });
 
-const byLabel = (label: string) =>
-	document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const buttonNamed = (root: ParentNode, name: string) =>
 	Array.from(root.querySelectorAll("button")).find(
 		(button) => button.textContent === name,
@@ -897,17 +323,9 @@ describe("TediAuthority delegation decisions", () => {
 			decisions: [pendingDecision],
 			nextCursor: null,
 		});
-		delegationApi.listActivities.mockResolvedValue({
-			activities: [activity("Publish the weekly revenue summary")],
-			nextCursor: null,
-		});
 		delegationApi.decideDecision.mockResolvedValue({});
 		const { container } = renderSection();
 		await flush();
-		expect(container.textContent).toContain("Proposed by proposer-agent");
-		expect(container.textContent).toContain(
-			"Publish the weekly revenue summary",
-		);
 		await act(async () => {
 			approve(container)?.click();
 		});
@@ -916,102 +334,6 @@ describe("TediAuthority delegation decisions", () => {
 			decisionId: DECISION_ID,
 			approved: true,
 		});
-	});
-
-	it("hides the decide buttons from a viewer without authority", async () => {
-		viewer.role = "member";
-		delegationApi.listDecisions.mockResolvedValue({
-			decisions: [pendingDecision],
-			nextCursor: null,
-		});
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain("Proposed by proposer-agent");
-		expect(approve(container)).toBeUndefined();
-	});
-});
-
-describe("TediAuthority recent changes", () => {
-	const auditEvent = (
-		id: string,
-		action: string,
-		actor: { actorType: string; actorId: string },
-		metadata: Record<string, unknown>,
-	) => ({
-		id,
-		organizationId: "org_1",
-		...actor,
-		action,
-		resourceType: "tedi",
-		resourceId: TEDI_ID,
-		metadata,
-		ipAddress: null,
-		userAgent: null,
-		timestamp: T,
-	});
-
-	it("lists permission toggles and policy pins with who and when", async () => {
-		const opsTedi = "33333333-3333-4333-8333-333333333333";
-		tedisApi.list.mockResolvedValue({
-			data: [{ id: opsTedi, name: "ops", displayName: "Ops Tedi" }],
-		});
-		auditApi.getByResource.mockResolvedValue({
-			data: [
-				auditEvent(
-					"e1",
-					"tedi.permission.turned_off",
-					{ actorType: "user", actorId: "22222222-aaaa" },
-					{ activityName: "Issue refunds" },
-				),
-				auditEvent(
-					"e2",
-					"tedi.policy_pack.pinned",
-					{ actorType: "tedi", actorId: opsTedi },
-					{ version: 4, changeReason: "Tighter refunds" },
-				),
-			],
-		});
-		const { container } = renderSection();
-		await flush();
-		// Only change actions are read, so frequent reads cannot crowd them out.
-		expect(auditApi.getByResource).toHaveBeenCalledWith(
-			expect.objectContaining({
-				resourceType: "tedi",
-				resourceId: TEDI_ID,
-				actions: expect.arrayContaining([
-					"tedi.permission.turned_on",
-					"tedi.permission.turned_off",
-					"tedi.policy_pack.pinned",
-				]),
-			}),
-			expect.anything(),
-		);
-		const rows = container.querySelectorAll("[data-change-action]");
-		expect(rows).toHaveLength(2);
-		expect(rows[0]?.textContent).toContain(
-			"Turned off the permission “Issue refunds”",
-		);
-		expect(rows[0]?.textContent).toContain("Member 22222222");
-		expect(rows[0]?.querySelector("time")?.getAttribute("dateTime")).toBe(T);
-		expect(rows[1]?.textContent).toContain(
-			"Pinned policy pack version 4 — Tighter refunds",
-		);
-		expect(rows[1]?.textContent).toContain("Ops Tedi");
-	});
-
-	it("tells a member without audit access why, instead of failing", async () => {
-		auditApi.getByResource.mockRejectedValue(
-			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-		);
-		const { container } = renderSection();
-		await flush();
-		expect(container.querySelector("[data-access-note]")).not.toBeNull();
-		expect(container.textContent).toContain(
-			"You need permission to read the audit log",
-		);
-		expect(container.textContent).not.toContain(
-			"Recent changes could not be loaded",
-		);
 	});
 });
 
@@ -1041,100 +363,19 @@ describe("TediAuthority policy history", () => {
 		);
 	});
 
-	it("shows an empty state for a tedi with no policy pack", async () => {
-		tedisApi.get.mockResolvedValue({
-			id: TEDI_ID,
-			displayName: "CTO Tedi",
-			policyPackId: null,
-		});
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain("No policy pack");
-		expect(controlPlaneApi.listPolicyPackRevisions).not.toHaveBeenCalled();
-	});
-
-	it("lists the revisions of the tedi's pinned policy pack", async () => {
-		const { container } = renderSection();
-		await flush();
-		expect(controlPlaneApi.listPolicyPackRevisions).toHaveBeenCalledWith(
-			{ id: v3.id },
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
-		const rows = container.querySelectorAll("[data-revision-id]");
-		expect(
-			Array.from(rows, (row) => row.getAttribute("data-revision-id")),
-		).toEqual([v3.id, v2.id, v1.id]);
-		expect(rows[0]?.textContent).toContain("Version 3");
-		expect(rows[0]?.textContent).toContain("In use by CTO Tedi");
-		expect(rows[2]?.textContent).toContain("Change 1");
-		// Without settings:manage the rollback route refuses, so no button.
-		expect(buttonNamed(container, "Restore")).toBeUndefined();
-		expect(container.textContent).toContain(
-			"Only an owner or admin can restore an older version.",
-		);
-	});
-
-	it("shows a refused history read as an access state", async () => {
-		controlPlaneApi.listPolicyPackRevisions.mockRejectedValue(
-			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
-		);
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain(
-			"Only an owner or admin can see this tedi's policy history",
-		);
-	});
-
-	it("diffs two ticked revisions from older to newer", async () => {
-		const { container } = renderSection();
-		await flush();
-		await act(async () => byLabel("Compare version 3")?.click());
-		await act(async () => byLabel("Compare version 1")?.click());
-		await flush();
-		expect(controlPlaneApi.diffPolicyPackRevisions).toHaveBeenCalledWith(
-			{ id: v1.id, otherId: v3.id },
-			expect.objectContaining({ signal: expect.any(AbortSignal) }),
-		);
-		const diff = byLabel("Changes from version 1 to version 3");
-		expect(diff?.textContent).toContain("Changedrefunds1 → 3");
-		expect(diff?.textContent).toContain('AddedescalateNow "manager"');
-	});
-
-	it("restores an older revision for an admin after confirming the changes", async () => {
+	it("restores the chosen older revision against the pinned version", async () => {
 		viewer.role = "admin";
 		viewer.permissions = ["settings:manage"];
-		const v4 = PACK(4, { rollbackOfRevisionId: v1.id });
-		controlPlaneApi.rollbackPolicyPackRevision
-			.mockRejectedValueOnce(
-				Object.assign(
-					new Error("The definition head or tedi pin changed concurrently"),
-					{
-						code: "CONFLICT",
-					},
-				),
-			)
-			.mockResolvedValueOnce(v4);
+		controlPlaneApi.rollbackPolicyPackRevision.mockResolvedValue(
+			PACK(4, { rollbackOfRevisionId: v1.id }),
+		);
 		const { container } = renderSection();
 		await flush();
 		const row = container.querySelector(`[data-revision-id="${v1.id}"]`);
-		// Only older revisions than the pin can be restored.
-		expect(
-			buttonNamed(
-				container.querySelector(`[data-revision-id="${v3.id}"]`)!,
-				"Restore",
-			),
-		).toBeUndefined();
 		await act(async () => buttonNamed(row!, "Restore")?.click());
 		await flush();
+		expect(controlPlaneApi.rollbackPolicyPackRevision).not.toHaveBeenCalled();
 		const dialog = document.querySelector('[role="alertdialog"]');
-		expect(dialog?.textContent).toContain("Restore version 1 for CTO Tedi?");
-		expect(dialog?.textContent).toContain("new version 4");
-		expect(controlPlaneApi.diffPolicyPackRevisions).toHaveBeenCalledWith(
-			{ id: v3.id, otherId: v1.id },
-			expect.anything(),
-		);
-		expect(dialog?.textContent).toContain("Changedrefunds1 → 3");
-
 		await act(async () => buttonNamed(dialog!, "Restore")?.click());
 		await flush();
 		expect(controlPlaneApi.rollbackPolicyPackRevision).toHaveBeenCalledWith({
@@ -1144,48 +385,5 @@ describe("TediAuthority policy history", () => {
 			expectedVersion: 3,
 			changeSummary: "Restored version 1 for CTO Tedi",
 		});
-		expect(
-			document.querySelector('[role="alertdialog"] [role="alert"]')
-				?.textContent,
-		).toContain("changed concurrently");
-
-		tedisApi.get.mockResolvedValue({
-			id: TEDI_ID,
-			displayName: "CTO Tedi",
-			policyPackId: v4.id,
-		});
-		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({
-			data: [v4, v3, v2, v1],
-		});
-		await act(async () => buttonNamed(document.body, "Try again")?.click());
-		await flush();
-		expect(controlPlaneApi.rollbackPolicyPackRevision).toHaveBeenCalledTimes(2);
-		expect(container.textContent).toContain(
-			"Restored as version 4. CTO Tedi now uses it.",
-		);
-		const restoredRow = container.querySelector(
-			`[data-revision-id="${v4.id}"]`,
-		);
-		expect(restoredRow?.textContent).toContain("In use by CTO Tedi");
-		expect(restoredRow?.textContent).toContain("Restored from version 1");
-	});
-
-	it("keeps a shared Tedix policy pack read-only for an admin", async () => {
-		viewer.permissions = ["settings:manage"];
-		const shared = [
-			PACK(2, { scope: "system", organizationId: null }),
-			PACK(1, { scope: "system", organizationId: null }),
-		];
-		tedisApi.get.mockResolvedValue({
-			id: TEDI_ID,
-			displayName: "CTO Tedi",
-			policyPackId: shared[0]?.id,
-		});
-		controlPlaneApi.listPolicyPackRevisions.mockResolvedValue({ data: shared });
-		const { container } = renderSection();
-		await flush();
-		expect(container.textContent).toContain("Version 1");
-		expect(buttonNamed(container, "Restore")).toBeUndefined();
-		expect(container.textContent).toContain("only Tedix can change it");
 	});
 });

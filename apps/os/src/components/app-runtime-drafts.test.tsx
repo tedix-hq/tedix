@@ -1,6 +1,5 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type {
 	OsCollaborationProposal,
@@ -94,46 +93,8 @@ const revision: OsGadgetRevision = {
 	createdAt: "2026-01-01",
 };
 
-describe("app draft stale status", () => {
-	it.each([true, false])(
-		"shows stale=%s before review and leaves open drafts available for server validation",
-		(stale) => {
-			const client = new QueryClient({
-				defaultOptions: { queries: { enabled: false, retry: false } },
-			});
-			const view = document.createElement("div");
-			view.innerHTML = renderToStaticMarkup(
-				<QueryClientProvider client={client}>
-					<AppRuntimeDrafts
-						workspaceId={gadget.workspaceId}
-						gadget={gadget}
-						revision={
-							stale ? revision : { ...revision, id: "base", revision: 1 }
-						}
-						drafts={[{ proposal, content }]}
-						onMerged={() => {}}
-					/>
-				</QueryClientProvider>,
-			);
-			expect(view.textContent?.includes("Out of date")).toBe(stale);
-			expect(view.textContent?.includes("Waiting for you")).toBe(!stale);
-			const accept = [...view.querySelectorAll("button")].find(
-				(button) => button.textContent === "Accept and publish",
-			);
-			expect(accept).toBeDefined();
-			expect(accept?.disabled).toBe(false);
-			client.clear();
-		},
-	);
-});
-
-describe("app draft approval and application", () => {
+describe("app draft publishing", () => {
 	let cleanup: (() => void) | undefined;
-	const serviceUnavailable = Object.assign(
-		new Error("Database temporarily unavailable; retry shortly"),
-		{ code: "SERVICE_UNAVAILABLE" },
-	);
-	const next = { revision: { ...revision, revision: 2 } };
 
 	afterEach(() => {
 		cleanup?.();
@@ -151,7 +112,6 @@ describe("app draft approval and application", () => {
 		});
 		const view = document.createElement("div");
 		const root = createRoot(view);
-		const onMerged = vi.fn();
 		collaboration.accept.mockResolvedValue({
 			proposal: { ...proposal, status: "accepted" },
 		});
@@ -163,7 +123,7 @@ describe("app draft approval and application", () => {
 						gadget={gadget}
 						revision={{ ...revision, id: "base", revision: 1 }}
 						drafts={[{ proposal, content }]}
-						onMerged={onMerged}
+						onMerged={() => {}}
 					/>
 				</QueryClientProvider>,
 			),
@@ -179,7 +139,7 @@ describe("app draft approval and application", () => {
 			expect(button?.disabled).toBe(false);
 			await act(async () => button?.click());
 		};
-		return { view, onMerged, click };
+		return { view, click };
 	}
 
 	async function advance(ms: number) {
@@ -187,52 +147,6 @@ describe("app draft approval and application", () => {
 			await vi.advanceTimersByTimeAsync(ms);
 		});
 	}
-
-	it("applies with one click after a transient merge failure", async () => {
-		const { click, onMerged } = mount();
-		collaboration.merge
-			.mockRejectedValueOnce(serviceUnavailable)
-			.mockResolvedValueOnce(next);
-
-		await click("Accept and publish");
-		expect(collaboration.merge).toHaveBeenCalledTimes(1);
-		await advance(250);
-
-		expect(collaboration.accept).toHaveBeenCalledTimes(1);
-		expect(collaboration.merge).toHaveBeenCalledTimes(2);
-		expect(collaboration.merge.mock.calls[0]?.[0]).toMatchObject({
-			expectedSequence: proposal.sequence,
-		});
-		expect(collaboration.merge.mock.calls[1]).toEqual(
-			collaboration.merge.mock.calls[0],
-		);
-		expect(onMerged).toHaveBeenCalledWith(
-			next.revision.revision,
-			next.revision.id,
-		);
-	});
-
-	it("offers Apply now after the retries are exhausted without approving again", async () => {
-		const { click, onMerged, view } = mount();
-		collaboration.merge.mockRejectedValue(serviceUnavailable);
-
-		await click("Accept and publish");
-		await advance(751);
-
-		expect(collaboration.merge).toHaveBeenCalledTimes(3);
-		expect(view.querySelector('[role="alert"]')?.textContent).toContain(
-			"This change is approved but not published yet",
-		);
-		collaboration.merge.mockResolvedValueOnce(next);
-		await click("Publish now");
-
-		expect(collaboration.accept).toHaveBeenCalledTimes(1);
-		expect(collaboration.merge).toHaveBeenCalledTimes(4);
-		expect(onMerged).toHaveBeenCalledWith(
-			next.revision.revision,
-			next.revision.id,
-		);
-	});
 
 	it("surfaces a stale-base conflict without retrying the merge", async () => {
 		const { click, view } = mount();

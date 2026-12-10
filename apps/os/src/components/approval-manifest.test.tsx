@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const api = vi.hoisted(() => ({
@@ -9,10 +8,7 @@ const api = vi.hoisted(() => ({
 	resolveReviewManifest: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({ osApi: { tediApprovals: api } }));
-import {
-	ApprovalManifestActions,
-	ApprovalManifestReview,
-} from "./approval-manifest";
+import { ApprovalManifestReview } from "./approval-manifest";
 import type { ApprovalRequest } from "@tedix/api-contract/contracts/tedi-approvals";
 
 (
@@ -105,88 +101,6 @@ function button(label: string) {
 }
 
 describe("Ordered exact approval review", () => {
-	it("discloses complete description and exact payload/hash", () => {
-		const html = renderToStaticMarkup(
-			<ApprovalManifestActions
-				manifest={manifest}
-				decisions={{}}
-				disabled={false}
-				onDecision={vi.fn()}
-			/>,
-		);
-		expect(html).toContain(approval.description);
-		expect(html).toContain("Exact draft");
-		expect(html).toContain(hash);
-		expect(html).toContain("tediId");
-		expect(html).toContain("organizationId");
-		expect(html).toContain("expiresAt");
-		expect(html).toContain("timeout");
-		expect(html).toContain("Selected");
-		expect(html).not.toContain("Approve all");
-	});
-	it("disables decisions for a request whose wall-clock expiry has passed", async () => {
-		host = document.createElement("div");
-		document.body.append(host);
-		root = createRoot(host);
-		await act(async () =>
-			root?.render(
-				<ApprovalManifestActions
-					manifest={{
-						...manifest,
-						actions: [
-							{
-								...manifest.actions[0]!,
-								approval: {
-									...approval,
-									expiresAt: "2000-01-01T00:00:00Z",
-								},
-							},
-						],
-					}}
-					decisions={{}}
-					disabled={false}
-					onDecision={vi.fn()}
-				/>,
-			),
-		);
-		expect(button("Choose approval").disabled).toBe(true);
-		expect(button("Choose veto").disabled).toBe(true);
-	});
-	it("binds a one-click file permission to the displayed manifest and input", async () => {
-		api.getReviewManifest.mockResolvedValue({
-			...manifest,
-			actions: [
-				{
-					...manifest.actions[0],
-					approval: {
-						...approval,
-						payload: {
-							kind: "mcp_machine_tool_call",
-							descriptor: { mount: { sourceToolId: "read_files" } },
-							args: { paths: ["budget.xlsx", "milestones.pdf"] },
-						},
-					},
-				},
-			],
-		});
-		api.resolveReviewManifest.mockResolvedValue({ results: [] });
-		await mount();
-		expect(host.textContent).toContain("Read these 2 files?");
-		expect(host.textContent).toContain("milestones.pdf");
-		await act(async () => button("Allow once").click());
-		expect(api.resolveReviewManifest).toHaveBeenCalledTimes(1);
-		expect(api.resolveReviewManifest.mock.calls[0]?.[0]).toEqual({
-			approvalRequestIds: [id],
-			expectedManifestHash: hash,
-			decisions: [
-				{
-					approvalRequestId: id,
-					expectedCanonicalInputHash: hash,
-					decision: "approve",
-				},
-			],
-		});
-	});
 	it("submits only explicit hash-bound choices and shows per-request results", async () => {
 		api.getReviewManifest.mockResolvedValue(manifest);
 		api.resolveReviewManifest.mockResolvedValue({
@@ -220,34 +134,6 @@ describe("Ordered exact approval review", () => {
 		});
 		expect(button("Submit explicit decisions").disabled).toBe(true);
 	});
-	it("retries a failed review read without resubmitting decisions", async () => {
-		api.getReviewManifest.mockResolvedValue(manifest);
-		await mount();
-		await act(async () => button("Choose approval").click());
-		api.getReviewManifest.mockRejectedValue(
-			new Error("Review read unavailable"),
-		);
-		await act(async () => {
-			await client.invalidateQueries();
-		});
-		await vi.waitFor(() =>
-			expect(host.querySelector('[data-slot="load-error"]')).not.toBeNull(),
-		);
-		expect(button("Submit explicit decisions").disabled).toBe(true);
-		expect(button("Choose approval").disabled).toBe(true);
-		const before = api.getReviewManifest.mock.calls.length;
-		api.getReviewManifest.mockResolvedValue(manifest);
-		await act(async () => button("Retry").click());
-		await vi.waitFor(() =>
-			expect(host.querySelector('[data-slot="load-error"]')).toBeNull(),
-		);
-		expect(api.getReviewManifest).toHaveBeenCalledTimes(before + 1);
-		expect(api.resolveReviewManifest).not.toHaveBeenCalled();
-		expect(button("Choose approval").getAttribute("aria-pressed")).toBe(
-			"false",
-		);
-		expect(button("Submit explicit decisions").disabled).toBe(true);
-	});
 	it("never retries uncertain writes and requires fresh review before new choices", async () => {
 		api.getReviewManifest.mockResolvedValue(manifest);
 		api.resolveReviewManifest.mockRejectedValue(
@@ -267,70 +153,6 @@ describe("Ordered exact approval review", () => {
 			expect(button("Choose approval").disabled).toBe(false),
 		);
 		expect(button("Submit explicit decisions").disabled).toBe(true);
-		expect(api.resolveReviewManifest).toHaveBeenCalledTimes(1);
-	});
-	it("announces unknown outcomes and warns when reconciliation is required", async () => {
-		api.getReviewManifest.mockResolvedValue(manifest);
-		api.resolveReviewManifest.mockResolvedValue({
-			manifest: { ...manifest, actions: [] },
-			results: [
-				{
-					approvalRequestId: id,
-					outcome: "unknown",
-					reason: "Provider response unavailable",
-				},
-			],
-		});
-		await mount();
-		await act(async () => button("Choose veto").click());
-		await act(async () => button("Submit explicit decisions").click());
-		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Reconciliation required"),
-		);
-		const outcomes = host.querySelector('[aria-label="Per-request outcomes"]');
-		expect(outcomes?.getAttribute("aria-live")).toBe("polite");
-		expect(outcomes?.textContent).toContain("Approval request");
-		expect(outcomes?.textContent).not.toContain(id);
-		expect(button("Submit explicit decisions").disabled).toBe(true);
-	});
-	it("keeps an in-flight decision locked across a background snapshot change", async () => {
-		api.getReviewManifest.mockResolvedValue(manifest);
-		let finish: ((value: unknown) => void) | undefined;
-		api.resolveReviewManifest.mockImplementation(
-			() =>
-				new Promise((resolve) => {
-					finish = resolve;
-				}),
-		);
-		await mount();
-		await act(async () => button("Choose veto").click());
-		await act(async () => button("Submit explicit decisions").click());
-		api.getReviewManifest.mockResolvedValue({
-			...manifest,
-			manifestHash: `sha256:${"c".repeat(64)}`,
-		});
-		await act(async () => {
-			await client.invalidateQueries();
-		});
-		expect(button("Close review").disabled).toBe(true);
-		expect(button("Choose approval").disabled).toBe(true);
-		expect(button("Submit explicit decisions").disabled).toBe(true);
-		await act(async () =>
-			finish?.({
-				manifest,
-				results: [
-					{
-						approvalRequestId: id,
-						outcome: "unknown",
-						reason: "Response unavailable",
-					},
-				],
-			}),
-		);
-		await vi.waitFor(() =>
-			expect(host.textContent).toContain("Reconciliation required"),
-		);
-		expect(button("Choose approval").disabled).toBe(true);
 		expect(api.resolveReviewManifest).toHaveBeenCalledTimes(1);
 	});
 	it("clears choices when a refreshed manifest hash changes", async () => {

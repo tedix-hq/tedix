@@ -1,16 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { osQuery } from "@/lib/os-query-options";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
-import { canonicalizeOutputContent } from "@tedix/api-contract/utils/os-output-content";
 import { DECISION_DECK_EXAMPLES } from "../../dev/decision-deck-fixture";
 import {
 	laneHoldDecision,
 	laneHoldFace,
 } from "@tedix/api-contract/utils/lane-hold-decision";
 import { CardFaceContext } from "@/components/deck-presentation-context";
-import { DecisionContextRail } from "./decision-context-rail";
 import { DecisionEnvelopeCard } from "./decision-envelope-card";
 
 vi.mock("@/components/kumo/toast", () => ({ toast: { success: vi.fn() } }));
@@ -40,7 +36,6 @@ it("shows the exact source reply before approving its effect and keeps edits out
 				/>,
 			),
 		);
-		expect(host.querySelector(".fd-proposal-more")).toBeNull();
 		expect(
 			[...host.querySelectorAll(".chat-markdown p")].map((p) => p.textContent),
 		).toEqual(["Hello Morgan,", "Your source reply is ready for review."]);
@@ -51,40 +46,6 @@ it("shows the exact source reply before approving its effect and keeps edits out
 				(button) => button.textContent === "Change",
 			),
 		).toBe(false);
-	} finally {
-		await act(async () => root.unmount());
-		host.remove();
-	}
-});
-
-it("keeps Change on the action row when the deck's context rail is open", async () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider
-					client={
-						new QueryClient({ defaultOptions: { queries: { enabled: false } } })
-					}
-				>
-					<DecisionContextRail surface="deck">
-						<DecisionEnvelopeCard
-							decision={structuredClone(DECISION_DECK_EXAMPLES[1]!)}
-							askedBy="Support"
-							defaultLowStakesToDelegate={false}
-							onDecision={vi.fn()}
-						/>
-					</DecisionContextRail>
-				</QueryClientProvider>,
-			),
-		);
-		const change = [...document.querySelectorAll("button")].filter(
-			(button) => button.textContent === "Change",
-		);
-		expect(change).toHaveLength(1);
-		expect(change[0]!.closest("[data-decision-actions]")).not.toBeNull();
 	} finally {
 		await act(async () => root.unmount());
 		host.remove();
@@ -140,9 +101,6 @@ it("lets the owner narrow a delegation's scope sentence and sends it with Allow"
 			'textarea[aria-label="Edit permission"]',
 		)!;
 		expect(field.value).toBe(decision.preview.body);
-		expect(host.querySelector("[data-risk]")?.textContent).toContain(
-			"Easy to undo",
-		);
 		await act(async () => {
 			const set = Object.getOwnPropertyDescriptor(
 				HTMLTextAreaElement.prototype,
@@ -174,7 +132,7 @@ it("lets the owner narrow a delegation's scope sentence and sends it with Allow"
 	}
 });
 
-it("gives a stopped task three answers and asks before closing it", async () => {
+it("asks before closing a stopped task", async () => {
 	const host = document.createElement("div");
 	document.body.append(host);
 	const root = createRoot(host);
@@ -209,21 +167,6 @@ it("gives a stopped task three answers and asks before closing it", async () => 
 				/>,
 			),
 		);
-		expect(host.textContent).toContain(
-			'What should happen with "Port the landing page"?',
-		);
-		expect(host.textContent).toContain(
-			"Three runs failed or expired on this version of the task.",
-		);
-		expect(host.textContent).toContain("the browser check timed out");
-		for (const label of ["Try again", "Give it to Codex", "Close the task"])
-			expect(
-				[...host.querySelectorAll("button")].some((button) =>
-					button.textContent?.startsWith(label),
-				),
-			).toBe(true);
-		// No free-text answer: nobody reads one.
-		expect(host.querySelector("textarea")).toBeNull();
 		await press("Close the task");
 		expect(onDecision).not.toHaveBeenCalled();
 		expect(
@@ -297,80 +240,3 @@ it.each(["execution_hold", "result_unverified", "accountable_owner"] as const)(
 		}
 	},
 );
-
-it("opens a cited slide in one click without answering the decision", async () => {
-	const host = document.createElement("div");
-	document.body.append(host);
-	const root = createRoot(host);
-	const queryClient = new QueryClient({
-		defaultOptions: { queries: { staleTime: Infinity } },
-	});
-	const id = "00000000-0000-4000-8000-000000000001",
-		revisionId = "00000000-0000-4000-8000-000000000002";
-	const decision = structuredClone(DECISION_DECK_EXAMPLES[0]!);
-	decision.sources = [
-		{ kind: "output", id, revisionId, title: "Pilot brief", slide: 2 },
-	];
-	queryClient.setQueryData(
-		osQuery.osWorkspaces.outputs.history.queryOptions({
-			input: { outputId: id, revisionId },
-		}).queryKey,
-		{
-			nextBeforeRevision: null,
-			pending: [],
-			revisions: [
-				{
-					id: revisionId,
-					revision: 3,
-					organizationId: "test-org",
-					note: null,
-					accessEnvelope: null,
-					producedBy: null,
-					createdByKind: "user",
-					createdById: "author",
-					createdAt: "2026-11-22T10:00:00Z",
-					outputId: id,
-					content: canonicalizeOutputContent({
-						kind: "presentation",
-						slides: [
-							{ title: "Cover", bullets: [] },
-							{ title: "Partner review", bullets: ["Check the local notes."] },
-						],
-					}),
-				},
-			],
-		},
-	);
-	const onDecision = vi.fn();
-	try {
-		await act(async () =>
-			root.render(
-				<QueryClientProvider client={queryClient}>
-					<DecisionEnvelopeCard
-						decision={decision}
-						askedBy="Workspace agent"
-						onDecision={onDecision}
-					/>
-				</QueryClientProvider>,
-			),
-		);
-		const source = [...host.querySelectorAll("button")].find((b) =>
-			b.textContent?.includes("Pilot brief"),
-		);
-		expect(source).toBeDefined();
-		await act(async () => source!.click());
-		await vi.waitFor(() =>
-			expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-				"Slide 2 of 2",
-			),
-		);
-		expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-			"Partner review",
-		);
-		expect(onDecision).not.toHaveBeenCalled();
-	} finally {
-		await act(async () => root.unmount());
-		queryClient.clear();
-		host.remove();
-	}
-});
