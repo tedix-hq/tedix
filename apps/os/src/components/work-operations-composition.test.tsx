@@ -961,6 +961,9 @@ describe("Computer limits", () => {
 
 describe("Work case detail", () => {
 	const TASK = "11111111-1111-4111-8111-111111111111";
+	const PROJECT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+	const PROJECT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+	const PROJECT_C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 	const OTHER_STREAM = "22222222-2222-4222-8222-222222222222";
 	const workStream = (stage: string) => ({
 		workCase: {
@@ -1074,6 +1077,78 @@ describe("Work case detail", () => {
 			targetResolutionAt: null,
 			proofRef: null,
 		});
+	});
+
+	it("moves an epic to another project and recovers from a version conflict", async () => {
+		viewport(false);
+		api.reads["workItems.getCase"] = workStream("planning");
+		api.reads["projects.getPortfolio"] = {
+			data: [
+				{ project: { id: PROJECT_A, name: "Alpha", archivedAt: null } },
+				{ project: { id: PROJECT_B, name: "Beta", archivedAt: null } },
+				{ project: { id: PROJECT_C, name: "Old", archivedAt: "2030-01-01" } },
+			],
+		};
+		api.reads["userSettings.getContext"] = {
+			authority: { role: "member", permissions: [] },
+		};
+		const hidden = await mount(<WorkCasePage caseId="case-1" />);
+		expect(hidden.host.textContent).not.toContain("Move to project");
+		document.body.replaceChildren();
+
+		api.reads["userSettings.getContext"] = {
+			authority: { role: "admin", permissions: [] },
+		};
+		const page = await mount(<WorkCasePage caseId="case-1" />);
+		await page.submit("Move to project");
+		const dialog = document.querySelector('[role="alertdialog"]')!;
+		const move = () =>
+			[...dialog.querySelectorAll("button")].find(
+				(button) => button.textContent?.trim() === "Move",
+			)!;
+		expect(move().disabled).toBe(true);
+		const options = () => [
+			...document.querySelectorAll<HTMLElement>('[role="option"]'),
+		];
+		await act(async () =>
+			dialog
+				.querySelector<HTMLElement>('[aria-label="Choose a project"]')!
+				.click(),
+		);
+		await settle();
+		expect(options().map((option) => option.textContent?.trim())).toEqual([
+			"Alpha",
+			"Beta",
+		]);
+		await act(async () =>
+			options()
+				.find((option) => option.textContent?.trim() === "Beta")!
+				.click(),
+		);
+		await settle();
+
+		api.reads["workItems.moveCase"] = Promise.reject(
+			Object.assign(new Error("Version conflict"), { code: "CONFLICT" }),
+		);
+		const reads = () => mutations("workItems.getCase").length;
+		const before = reads();
+		await act(async () => move().click());
+		await settle();
+		expect(mutations("workItems.moveCase")).toEqual([
+			{ caseId: "case-1", projectId: PROJECT_B, expectedVersion: 2 },
+		]);
+		expect(dialog.textContent).toContain("This epic changed");
+		expect(reads()).toBeGreaterThan(before);
+
+		api.reads["workItems.moveCase"] = {
+			...workStream("planning").workCase,
+			projectId: PROJECT_B,
+			version: 3,
+		};
+		await act(async () => move().click());
+		await settle();
+		expect(mutations("workItems.moveCase")).toHaveLength(2);
+		expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 	});
 
 	it("labels a stage change while it is pending", async () => {

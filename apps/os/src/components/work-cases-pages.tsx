@@ -51,7 +51,9 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { Text } from "@/components/kumo/text";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { osApi } from "@/lib/api";
+import { orpcErrorCode } from "@/lib/orpc-error";
 import { useOsFormattingPreferences } from "@/lib/format";
 import { absoluteDate, absoluteTime } from "@/lib/time";
 import {
@@ -294,6 +296,65 @@ function useProjectNames() {
 				]),
 			),
 		[portfolio.data],
+	);
+}
+
+/** Owner/admin action: move the epic to another non-archived project. */
+function MoveEpicToProject({
+	currentProjectId,
+	projectOptions,
+	isPending,
+	error,
+	onMove,
+}: {
+	currentProjectId: string | null;
+	projectOptions: { value: string; label: string }[];
+	isPending: boolean;
+	error: unknown;
+	onMove: (projectId: string, onDone: () => void) => void;
+}) {
+	const [open, setOpen] = useState(false);
+	const [projectId, setProjectId] = useState("");
+	const options = projectOptions.filter(
+		(option) => option.value !== currentProjectId,
+	);
+	const conflict = orpcErrorCode(error) === "CONFLICT";
+	return (
+		<>
+			<Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+				Move to project
+			</Button>
+			<ConfirmDialog
+				open={open}
+				onOpenChange={setOpen}
+				title="Move to project"
+				description="Linked Work Items keep their own projects and history. The epic takes the new project's objective."
+				confirmLabel="Move"
+				pendingLabel="Moving…"
+				isPending={isPending}
+				confirmDisabled={!projectId}
+				error={
+					conflict
+						? new Error(
+								"This epic changed since you opened it. It has been reloaded; pick the project again.",
+							)
+						: error
+				}
+				onConfirm={() =>
+					onMove(projectId, () => {
+						setOpen(false);
+						setProjectId("");
+					})
+				}
+			>
+				<OperationPicker
+					label="Choose a project"
+					options={options}
+					value={projectId}
+					onSelect={setProjectId}
+				/>
+			</ConfirmDialog>
+		</>
 	);
 }
 
@@ -678,6 +739,27 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 			await refresh();
 		},
 	});
+	const authority = useOsOperationalContext().data?.authority;
+	const canMove = authority?.role === "owner" || authority?.role === "admin";
+	const portfolio = useQuery(projectPortfolioQueryOptions());
+	const projectOptions = (portfolio.data?.data ?? [])
+		.filter((row) => !row.project.archivedAt)
+		.map((row) => ({ value: row.project.id, label: row.project.name }));
+	const move = useMutation({
+		mutationFn: (projectId: string) => {
+			if (!query.data) throw new Error("Work group is not loaded");
+			return osApi.workItems.moveCase({
+				caseId,
+				projectId,
+				expectedVersion: query.data.workCase.version,
+			});
+		},
+		onSuccess: refresh,
+		// A stale version means someone else changed the epic: show the latest.
+		onError: (error) => {
+			if (orpcErrorCode(error) === "CONFLICT") void refresh();
+		},
+	});
 	if (query.isPending)
 		return (
 			<Page width="lg">
@@ -717,6 +799,21 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 				]
 					.filter(Boolean)
 					.join(" · ")}
+				{...(canMove
+					? {
+							action: (
+								<MoveEpicToProject
+									currentProjectId={record.projectId}
+									projectOptions={projectOptions}
+									isPending={move.isPending}
+									error={move.error}
+									onMove={(projectId, onDone) =>
+										move.mutate(projectId, { onSuccess: onDone })
+									}
+								/>
+							),
+						}
+					: {})}
 			/>
 			<EpicDelivery
 				key={`${record.targetResolutionAt}|${record.proofRef}`}
