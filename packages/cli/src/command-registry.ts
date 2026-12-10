@@ -36,6 +36,7 @@ import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
 import { auditUsage } from "./audit";
 import { growthUsage } from "./growth";
+import { harnessUsage } from "./harness";
 import { orgUsageHelp } from "./org-usage";
 import { poppyUsage } from "./poppy";
 
@@ -334,6 +335,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: auditUsage,
+	},
+	{
+		name: "harness",
+		argHint: "<traces|evals>",
+		surface: "gateway-recipe",
+		summary: "List a tedi's trace bundles and eval runs",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: harnessUsage,
 	},
 	{
 		name: "growth",

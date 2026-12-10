@@ -139,6 +139,7 @@ import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
 import { runAuditCommand } from "./audit";
 import { runGrowthCommand } from "./growth";
+import { runHarnessCommand } from "./harness";
 import { runOrgUsageCommand } from "./org-usage";
 import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
@@ -1635,6 +1636,15 @@ export async function main() {
 				limit: options.limit,
 				cursor: options.cursor,
 				audit: options.audit,
+			});
+			return;
+		}
+		if (command === "harness") {
+			process.exitCode = await runHarnessCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				limit: options.limit,
 			});
 			return;
 		}
