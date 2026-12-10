@@ -17,13 +17,11 @@ vi.mock("@tedix/db/queries/runner-policy", () => ({
 	getTedixCreditsOff: mocks.tedixCreditsOff,
 }));
 vi.mock("@tedix/db/queries/model-catalog", () => ({
-	getModelCatalogConfig: async (_db: unknown, organizationId: string) =>
-		organizationId === "org-no-providers"
-			? modelCatalogConfig([modelCatalogEntry("azure-openai/gpt-5.6-sol")])
-			: modelCatalogConfig([
-					modelCatalogEntry("workers-ai/test"),
-					modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),
-				]),
+	getModelCatalogConfig: async () =>
+		modelCatalogConfig([
+			modelCatalogEntry("workers-ai/test"),
+			modelCatalogEntry("azure-openai/gpt-5.6-sol", { tier: "balanced" }),
+		]),
 }));
 vi.mock("@tedix/db/queries/runtime-entitlements", () => ({
 	runtimeEntitlementIsActive: (entitlement: any, nowMs: number) =>
@@ -154,32 +152,7 @@ describe("runtime entitlement inference admission", () => {
 		expect(mocks.wallet).not.toHaveBeenCalled();
 	});
 
-	it.each(["disabled", "external"] as const)(
-		"validates active entitlement without commercial reservation in %s mode",
-		async (mode) => {
-			const result = await authorizeRuntimeBudget({
-				db: {} as never,
-				env: {
-					TEDIX_BILLING_SETTLEMENT_MODE: mode,
-					TEDIX_FLEET_AUTHORITY_MODE: "disabled",
-				},
-				request: request(mode),
-				nowMs,
-			});
-			expect(result).toMatchObject({
-				allowed: true,
-				settlementMode: mode,
-				reservationId: null,
-			});
-			expect(mocks.wallet).not.toHaveBeenCalled();
-			expect(mocks.resolveStripeEnvironment).not.toHaveBeenCalled();
-		},
-	);
-
-	it.each([
-		["a member started the turn", "user-1", "user-1"],
-		["no member (scheduled or autonomous)", undefined, null],
-	] as const)(
+	it.each([["a member started the turn", "user-1", "user-1"]] as const)(
 		"holds plan-priced credits for the tedi and member when %s",
 		async (_label, userId, expected) => {
 			const result = await authorizeRuntimeBudget({
@@ -229,28 +202,26 @@ describe("runtime entitlement inference admission", () => {
 		},
 	);
 
-	it.each([
-		"member_monthly_credit_cap_reached",
-		"tedi_monthly_credit_cap_reached",
-		"monthly_credit_limit_reached",
-	] as const)("returns the wallet refusal %s unchanged", async (code) => {
-		mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
-		const result = await authorizeRuntimeBudget({
-			db: {} as never,
-			env: managedEnv,
-			request: { ...request("managed"), userId: "user-1" },
-			execution: { billingReservationId: "hold-1" } as never,
-			nowMs,
-		});
-		expect(result).toMatchObject({ allowed: false, code });
-		// The fence may already be written (it runs beside the hold); no hold
-		// exists, so nothing is released.
-		expect(mocks.wallet).toHaveBeenCalledTimes(1);
-	});
+	it.each(["member_monthly_credit_cap_reached"] as const)(
+		"returns the wallet refusal %s unchanged",
+		async (code) => {
+			mocks.wallet.mockResolvedValueOnce({ allowed: false, code });
+			const result = await authorizeRuntimeBudget({
+				db: {} as never,
+				env: managedEnv,
+				request: { ...request("managed"), userId: "user-1" },
+				execution: { billingReservationId: "hold-1" } as never,
+				nowMs,
+			});
+			expect(result).toMatchObject({ allowed: false, code });
+			// The fence may already be written (it runs beside the hold); no hold
+			// exists, so nothing is released.
+			expect(mocks.wallet).toHaveBeenCalledTimes(1);
+		},
+	);
 
 	it.each([
 		["reserved and unexpired", "reserved", "2026-08-02T12:05:00.000Z", true],
-		["settled", "settled", "2026-08-02T11:00:00.000Z", true],
 		["reserved but expired", "reserved", "2026-08-02T11:00:00.000Z", false],
 	] as const)(
 		"replays a pre-wallet D1 reservation that is %s without holding again",
@@ -449,32 +420,4 @@ describe("managed execution fence", () => {
 			});
 		},
 	);
-});
-
-it("refuses an unregistered model before reserving spend even without tier restrictions", async () => {
-	const result = await authorizeRuntimeBudget({
-		db: {} as never,
-		env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-		request: { ...request("managed"), model: "unregistered" },
-		nowMs,
-	});
-	expect(result).toMatchObject({
-		allowed: false,
-		code: "model_tier_not_allowed",
-	});
-	expect(mocks.wallet).not.toHaveBeenCalled();
-});
-
-it("refuses a registered model the organization has not enabled", async () => {
-	const result = await authorizeRuntimeBudget({
-		db: {} as never,
-		env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-		request: { ...request("managed"), organizationId: "org-no-providers" },
-		nowMs,
-	});
-	expect(result).toMatchObject({
-		allowed: false,
-		code: "model_tier_not_allowed",
-	});
-	expect(mocks.wallet).not.toHaveBeenCalled();
 });

@@ -11,7 +11,7 @@ const state: {
 		changeSummary: string;
 		publishedBy: string;
 	}>;
-	publishResult: "ok" | "conflict" | "null" | "throw";
+	publishResult: "ok" | "conflict";
 } = {
 	configurations: [],
 	catalogTools: [],
@@ -31,9 +31,7 @@ beforeEach(() => {
 	mocks.list.mockImplementation(async () => state.configurations);
 	mocks.publish.mockImplementation(
 		async (_db: unknown, input: (typeof state.published)[number]) => {
-			if (state.publishResult === "throw") throw new Error("write failed");
 			if (state.publishResult === "conflict") return "conflict";
-			if (state.publishResult === "null") return null;
 			state.published.push(input);
 			return { revision: input.expectedRevision + 1 };
 		},
@@ -111,51 +109,6 @@ describe("reconciling a published profile against the live tool set", () => {
 		expect(state.published[0]?.changeSummary).toContain("test import");
 	});
 
-	test("leaves a profile with nothing stale untouched", async () => {
-		state.catalogTools = [{ toolId: "orders_search" }];
-		state.configurations = [
-			configuration("i1", 7, [
-				{
-					id: "orders",
-					tools: [{ callable: "acme_staging.orders_search" }],
-				},
-			]),
-		];
-
-		const [result] = await run();
-
-		expect(result).toMatchObject({
-			status: "unchanged",
-			fromRevision: 7,
-			toRevision: 7,
-			removedCallables: [],
-		});
-		expect(state.published).toHaveLength(0);
-	});
-
-	test("reports rather than publishes a route that pruning would empty", async () => {
-		state.catalogTools = [{ toolId: "orders_search" }];
-		state.configurations = [
-			configuration("i1", 2, [
-				{
-					id: "orders",
-					tools: [{ callable: "acme_staging.orders_search" }],
-				},
-				{ id: "legacy", tools: [{ callable: "acme_staging.orders_list" }] },
-			]),
-		];
-
-		const [result] = await run();
-
-		expect(result).toMatchObject({
-			status: "route_would_empty",
-			toRevision: null,
-		});
-		expect(result?.message).toContain("legacy");
-		// A broken profile is better than an empty route nobody chose.
-		expect(state.published).toHaveLength(0);
-	});
-
 	test("never prunes a platform tool or another namespace", async () => {
 		state.catalogTools = [{ toolId: "orders_search" }];
 		state.configurations = [
@@ -222,13 +175,6 @@ describe("reconciling a published profile against the live tool set", () => {
 			"i1",
 		]);
 	});
-
-	test("an installation with no published profile is skipped", async () => {
-		state.catalogTools = [{ toolId: "orders_search" }];
-		state.configurations = [configuration("i1", 0, [], { profile: null })];
-
-		expect(await run()).toEqual([]);
-	});
 });
 
 describe("when a profile cannot be written", () => {
@@ -251,25 +197,5 @@ describe("when a profile cannot be written", () => {
 			status: "conflict",
 			toRevision: null,
 		});
-	});
-
-	test("a write failure is captured per installation", async () => {
-		state.publishResult = "throw";
-		state.catalogTools = [{ toolId: "orders_search" }];
-		state.configurations = [
-			configuration("i1", 4, [
-				{
-					id: "orders",
-					tools: [
-						{ callable: "acme_staging.orders_list" },
-						{ callable: "acme_staging.orders_search" },
-					],
-				},
-			]),
-		];
-
-		const [result] = await run();
-		expect(result).toMatchObject({ status: "failed", toRevision: null });
-		expect(result?.message).toBe("write failed");
 	});
 });

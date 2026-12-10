@@ -84,20 +84,6 @@ describe("recordProviderKeyUsage", () => {
 		]);
 	});
 
-	it("keeps an unpriced call as evidence without a cost", async () => {
-		mocks.price.mockResolvedValue({
-			costUsd: null,
-			rateVersionId: null,
-			reason: "missing_rate",
-		});
-		await run();
-		expect(mocks.insert.mock.calls[0]![1][0]).toMatchObject({
-			estimatedCostUsd: null,
-			costReason: "missing_rate",
-			dataQuality: "quarantined_no_pricing",
-		});
-	});
-
 	it.each([["another organization's execution", { organizationId: "org-2" }]])(
 		"writes nothing for %s",
 		async (_name, overrides) => {

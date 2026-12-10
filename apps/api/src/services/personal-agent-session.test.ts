@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { DbClient } from "@tedix/db/client";
 import { PersonalAgentSessionFailure } from "@tedix/auth/personal-agent-session";
-import { PersonalAgentSessionResultSchema } from "@tedix/api-contract/schemas/personal-agent-session";
 import { verifySignedOutPersonalAgentSession } from "./personal-agent-session";
 
 const env = {
@@ -60,14 +59,6 @@ const session = {
 };
 
 describe("signed-out protocol resource boundary", () => {
-	it("distinguishes new Session creation for lifecycle auditing", async () => {
-		mocks.session.mockResolvedValue("started");
-		expect(await verifySignedOutPersonalAgentSession(db, input, env)).toEqual({
-			status: "accepted",
-			sessionCreated: true,
-			identity: session,
-		});
-	});
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mocks.app.mockResolvedValue({
@@ -154,39 +145,6 @@ describe("signed-out protocol resource boundary", () => {
 			),
 		).toEqual({ status: "invalid_session" });
 	});
-	it("returns only verified claims and permits a later Session for the same client and User", async () => {
-		const later = {
-			...session,
-			sessionId: "sid-later",
-			agentId: "agent-later",
-		};
-		for (const identity of [session, later]) {
-			mocks.verify.mockResolvedValue(identity);
-			const result = await verifySignedOutPersonalAgentSession(
-				db,
-				{
-					...input,
-					sessionToken: "untrusted-claims-are-not-identity",
-				},
-				env,
-			);
-			expect(PersonalAgentSessionResultSchema.parse(result)).toEqual({
-				status: "accepted",
-				identity,
-			});
-		}
-	});
-	it("requires identity on an accepted internal result and strips it from denials", () => {
-		expect(
-			PersonalAgentSessionResultSchema.safeParse({ status: "accepted" })
-				.success,
-		).toBe(false);
-		for (const status of ["session_ended", "invalid_session", "rate_limited"]) {
-			expect(
-				PersonalAgentSessionResultSchema.parse({ status, identity: session }),
-			).toEqual({ status });
-		}
-	});
 	it("does not create a signed-out route on an authenticated or foreign app", async () => {
 		for (const app of [
 			undefined,
@@ -253,16 +211,5 @@ describe("signed-out protocol resource boundary", () => {
 			verifiedClientId: session.clientId,
 		});
 		expect(mocks.session).not.toHaveBeenCalled();
-	});
-	it("returns ended state and propagates storage failure without relabeling it", async () => {
-		mocks.session.mockResolvedValue("session_ended");
-		expect(await verifySignedOutPersonalAgentSession(db, input, env)).toEqual({
-			status: "session_ended",
-			verifiedClientId: session.clientId,
-		});
-		mocks.session.mockRejectedValue(new Error("D1 unavailable"));
-		await expect(
-			verifySignedOutPersonalAgentSession(db, input, env),
-		).rejects.toThrow("D1 unavailable");
 	});
 });

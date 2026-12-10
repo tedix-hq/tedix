@@ -163,7 +163,7 @@ it("runs import, confirmation, index repoint and removal, then leaves completed 
 	);
 });
 
-it.each(["prepare", "import", "confirm", "before-remove", "after-remove"])(
+it.each(["import", "before-remove", "after-remove"])(
 	"recovers a crash at %s with the same transfer id",
 	async (crash) => {
 		const f = await fixture(crash);

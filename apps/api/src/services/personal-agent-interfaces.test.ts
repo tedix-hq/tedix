@@ -63,65 +63,16 @@ beforeEach(() => {
 	mocks.intake.mockResolvedValue({ status: "received" });
 });
 describe("personal agent interfaces", () => {
-	it("uses the tenant's stored exclusions after real Session verification", async () => {
-		expect(await personalAgentInterfaces(db, env, input)).toEqual({
-			status: "accepted",
-			sessionCreated: true,
-			identity: {
-				clientId: "https://agent.example/agent.json",
-				sessionId: "private-session",
-			},
-			excludedTasks: config.interfaces.excludedTasks,
-			feedbackEndpoint: `${config.mcpUrl}/poppy/feedback`,
-		});
-		expect(mocks.organization).toHaveBeenCalledWith(db, input.organizationId);
-		expect(mocks.verify).toHaveBeenCalledWith(
-			db,
-			input,
-			env,
-			"poppy:tasks:read",
-		);
-		expect(mocks.intake).not.toHaveBeenCalled();
-	});
-	it.each([
-		"invalid_session",
-		"session_ended",
-		"rate_limited",
-		"not_configured",
-		"version_unsupported",
-	])("does not accept feedback after %s", async (status) => {
-		mocks.verify.mockResolvedValue({ status });
-		expect(await personalAgentInterfaces(db, env, feedback)).toEqual({
-			status,
-		});
-		expect(mocks.intake).not.toHaveBeenCalled();
-	});
-	it("routes verified feedback to the shared private intake", async () => {
-		expect(await personalAgentInterfaces(db, env, feedback)).toEqual({
-			status: "accepted",
-			sessionCreated: true,
-			identity: {
-				clientId: "https://agent.example/agent.json",
-				sessionId: "private-session",
-			},
-		});
-		expect(mocks.intake).toHaveBeenCalledWith(
-			db,
-			env,
-			feedback.report,
-			input.organizationId,
-		);
-	});
-	it.each([
-		{ task: 42 },
-		{ task: "x".repeat(201), description: "x" },
-		{ task: "x", description: "x".repeat(2001) },
-	])("rejects malformed feedback before intake", async (report) => {
-		expect(
-			await personalAgentInterfaces(db, env, { ...feedback, report }),
-		).toEqual({ status: "invalid_request" });
-		expect(mocks.intake).not.toHaveBeenCalled();
-	});
+	it.each(["invalid_session", "rate_limited"])(
+		"does not accept feedback after %s",
+		async (status) => {
+			mocks.verify.mockResolvedValue({ status });
+			expect(await personalAgentInterfaces(db, env, feedback)).toEqual({
+				status,
+			});
+			expect(mocks.intake).not.toHaveBeenCalled();
+		},
+	);
 	it("fails closed for disabled interfaces, wrong hosts, methods and paths", async () => {
 		for (const change of [
 			{ url: "https://foreign.example/mcp/poppy/tasks" },

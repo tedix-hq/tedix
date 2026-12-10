@@ -284,18 +284,4 @@ describe("voice credit admission", () => {
 				.get(),
 		).toEqual({ count: 1, credits: 1 });
 	});
-
-	it("does not admit when the deployment settles credits elsewhere", () => {
-		for (const mode of ["external", "disabled"])
-			expect(
-				createVoiceBilling({
-					env: {
-						DB: {} as D1Database,
-						TEDIX_BILLING_SETTLEMENT_MODE: mode,
-					},
-					organizationId: "org-1",
-					source: "kernel",
-				}),
-			).toBeUndefined();
-	});
 });

@@ -19,7 +19,7 @@ import {
 import type { TediHostEnv } from "../lib/platform-hosts";
 
 /** A conversation is looked back on once it has been quiet this long. */
-export const REFLECTION_QUIET_MS = 30 * 60_000;
+const REFLECTION_QUIET_MS = 30 * 60_000;
 /** Conversations quiet for longer than this are not picked up any more. */
 export const REFLECTION_LOOKBACK_MS = 90 * 60_000;
 const MESSAGES_SHOWN = 12;

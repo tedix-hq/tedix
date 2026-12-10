@@ -35,7 +35,7 @@ export interface WebSearchEnv {
 }
 
 /** The gateway and binding, or null when this deployment cannot search. */
-export function resolveWebSearchGateway(env: WebSearchEnv): {
+function resolveWebSearchGateway(env: WebSearchEnv): {
 	binding: Required<Pick<WebSearchBinding, "websearch">> & WebSearchBinding;
 	gatewayId: string;
 } | null {

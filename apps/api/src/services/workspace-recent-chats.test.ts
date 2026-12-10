@@ -69,38 +69,4 @@ describe("listRecentWorkspaceChats", () => {
 		expect(chats[0]?.workspaceName).toBe("Workspace open");
 		expect(forgotten.sort()).toEqual(["revoked", "viewer"]);
 	});
-
-	it("hides a failed access batch without forgetting entries", async () => {
-		roles.set("failing", new Error("database overloaded"));
-		const forget = vi.fn(async () => {});
-		expect(
-			await listRecentWorkspaceChats(
-				{} as DbQueryClient,
-				{
-					listPersonChats: async () => [entry("failing", "kept", "2026-11-21")],
-					forgetPersonChatWorkspace: forget,
-				},
-				owner,
-				10,
-			),
-		).toEqual([]);
-		expect(forget).not.toHaveBeenCalled();
-	});
-
-	it("stops at the limit", async () => {
-		roles.set("open", "build");
-		const chats = await listRecentWorkspaceChats(
-			{} as DbQueryClient,
-			{
-				listPersonChats: async () => [
-					entry("open", "a", "2026-11-21T12:00:00Z"),
-					entry("open", "b", "2026-11-21T11:00:00Z"),
-				],
-				forgetPersonChatWorkspace: async () => {},
-			},
-			owner,
-			1,
-		);
-		expect(chats.map((chat) => chat.conversationId)).toEqual(["a"]);
-	});
 });

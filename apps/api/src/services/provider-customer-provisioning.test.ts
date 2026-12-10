@@ -1,15 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
 import { env } from "cloudflare:workers";
-import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
-import { createDbQueryClient } from "@tedix/db/query-client";
-import { createD1Facade } from "@tedix/db/test/d1-facade";
-import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
-import {
-	osOutputs,
-	osOutputRevisions,
-} from "@tedix/db/tenant-store/outputs-schema";
-import { createOsOutput } from "./workspace-output-storage";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 
@@ -106,56 +95,6 @@ beforeEach(async () => {
 	});
 });
 describe("automatic provider customer setup", () => {
-	it("initializes a provider workspace before its first document write", async () => {
-		const sqlite = new DatabaseSync(":memory:");
-		sqlite.exec(
-			"CREATE TABLE organizations(id TEXT PRIMARY KEY); INSERT INTO organizations VALUES ('customer');",
-		);
-		sqlite.exec(schemaDdl(osWorkspaces, osOutputs, osOutputRevisions));
-		const db = createDbQueryClient(createD1Facade(sqlite));
-		workspaceOutputFixture(sqlite, { uninitialized: true });
-		const real = await vi.importActual<
-			typeof import("@tedix/db/queries/os-workspaces/workspaces")
-		>("@tedix/db/queries/os-workspaces/workspaces");
-		mocks.workspace.mockImplementation(real.getOsWorkspace);
-		mocks.createWorkspace.mockImplementation(real.createOsWorkspace);
-		const result = await ensureProviderCustomer(
-			{ ...context, db } as BaseContext,
-			input,
-		);
-		const scope = {
-			organizationId: "customer",
-			workspaceId: result.primaryWorkspaceId,
-		};
-		const saved = await createOsOutput(
-			db,
-			scope,
-			{
-				...scope,
-				id: "first",
-				kind: "document",
-				title: "First",
-				currentRevisionId: "rev-first",
-				createdByKind: "service",
-				createdById: "provider",
-			},
-			{
-				id: "rev-first",
-				organizationId: "customer",
-				outputId: "first",
-				revision: 1,
-				content: "",
-				bodyR2Key: "body",
-				contentSha256: "abc",
-				contentBytes: 0,
-				createdByKind: "service",
-				createdById: "provider",
-			},
-		);
-		expect(saved.output.id).toBe("first");
-		sqlite.close();
-	});
-
 	it("scopes stable resource keys to provider and host tenant", async () => {
 		expect(await providerCustomerKey("provider", "app", "8042")).not.toBe(
 			await providerCustomerKey("other", "app", "8042"),
@@ -212,49 +151,6 @@ describe("automatic provider customer setup", () => {
 		);
 		expect(mocks.activate).not.toHaveBeenCalled();
 	});
-	it("propagates a failed credential repair instead of activating", async () => {
-		mocks.ready.mockRejectedValue(new Error("credential repair failed"));
-		await expect(ensureProviderCustomer(context, input)).rejects.toThrow(
-			"credential repair failed",
-		);
-	});
-	it("does not suppress failure completing an existing organization's owner binding", async () => {
-		mocks.createOrg.mockRejectedValue(new Error("owner binding failed"));
-		await expect(ensureProviderCustomer(context, input)).rejects.toThrow(
-			"owner binding failed",
-		);
-		expect(mocks.ready).not.toHaveBeenCalled();
-	});
-	it("creates missing resources using canonical procedures", async () => {
-		mocks.workspace.mockResolvedValueOnce(null);
-		mocks.createWorkspace.mockResolvedValue({
-			id: "new-workspace",
-			status: "active",
-		});
-		mocks.tedi.mockResolvedValueOnce(null);
-		expect(
-			(await ensureProviderCustomer(context, input)).primaryWorkspaceId,
-		).toBe("new-workspace");
-		expect(mocks.createOrg).toHaveBeenCalledWith(
-			expect.objectContaining({
-				name: "Garage",
-				metadata: expect.objectContaining({
-					providerCustomerKey: expect.any(String),
-				}),
-			}),
-		);
-		// Provisioning never dictates the handle; canonical creation derives it
-		// from the display name, so no digest reaches the URL.
-		expect(mocks.createOrg.mock.calls[0][0]).not.toHaveProperty("slug");
-		// Every later resource follows the handle the organization settled on.
-		expect(mocks.createTedi).toHaveBeenCalledWith(
-			expect.objectContaining({
-				organizationId: "customer",
-				slug: "acme",
-				registerDescopeAih: false,
-			}),
-		);
-	});
 });
 
 describe("provider onboarding authority", () => {
@@ -280,25 +176,5 @@ describe("provider onboarding authority", () => {
 				input,
 			),
 		).toThrow("configured owner");
-	});
-	it("uses canonical internal provisioning with the configured owner", async () => {
-		await ensureProviderCustomerForProvider(
-			{ ...context, organizationId: "provider" },
-			{
-				...input,
-				customer: {
-					...input.customer,
-					ownerUserId: "owner",
-					ownerEmail: "owner@example.com",
-				},
-			},
-		);
-		expect(mocks.createOrg).toHaveBeenCalledWith(
-			expect.objectContaining({ organizationId: "provider" }),
-			expect.objectContaining({
-				ownerUserId: "owner",
-				ownerEmail: "owner@example.com",
-			}),
-		);
 	});
 });

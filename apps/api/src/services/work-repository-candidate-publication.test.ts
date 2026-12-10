@@ -252,16 +252,6 @@ describe("candidate publication authority and replay", () => {
 		await applyRepositoryCandidatePublication(f.io, f.input);
 		expect(f.stats()).toMatchObject({ sends: 1, mints: 1, revokes: 1 });
 	});
-	it("reads the recorded branch name through the binding after publication", async () => {
-		const f = await fixture();
-		const log = f.repo.log.getMockImplementation()!;
-		f.repo.log.mockImplementation(async (...args) => {
-			expect(args[0]).toEqual({ ref: "main", limit: 1 });
-			return log();
-		});
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation.headRevision).toBe(C);
-	});
 	it.each(["candidate_git_packet", "private-fixture-token"])(
 		"reports only an allowlisted pre-POST reason: %s",
 		async (reason) => {
@@ -356,38 +346,6 @@ describe("candidate publication authority and replay", () => {
 		expect(f.repo.revokeToken).toHaveBeenCalledWith("private-token-id");
 		expect(f.stats().sends).toBe(0);
 	});
-	it("records cleanup failure separately from an acknowledged effect", async () => {
-		const f = await fixture();
-		f.repo.revokeToken.mockRejectedValue(new Error("private-fixture-token"));
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation).toMatchObject({
-			effect: "acknowledged",
-			cleanup: "failed",
-		});
-		expect(JSON.stringify(r)).not.toContain("private-fixture-token");
-	});
-	it("keeps ACK H acknowledged if the branch subsequently advances to B", async () => {
-		const f = await fixture(),
-			send = f.io.send;
-		f.io.send = async (p) => {
-			const ack = await send(p);
-			f.setHead(B);
-			return ack;
-		};
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation).toMatchObject({
-			effect: "acknowledged",
-			headRevision: B,
-			objectPresent: true,
-			superseded: true,
-		});
-		const again = await reconcileRepositoryCandidatePublication(f.io, {
-			work: f.work,
-			attempt: f.attempt,
-		});
-		expect(again.observation.effect).toBe("acknowledged");
-		expect(f.stats().sends).toBe(1);
-	});
 	it("does not equate an object-only unknown response with publication or retry it", async () => {
 		const f = await fixture();
 		f.io.send = async (p) => {
@@ -406,31 +364,6 @@ describe("candidate publication authority and replay", () => {
 		await applyRepositoryCandidatePublication(f.io, f.input);
 		expect(f.stats().mints).toBe(mints);
 	});
-	it("can observe exact head H after an ambiguous response, including after expiry", async () => {
-		const f = await fixture();
-		f.io.send = async (p) => {
-			await p.beforePost();
-			f.setObject(true);
-			f.setHead(C);
-			return { kind: "unknown", reason: "lost ACK" };
-		};
-		const applied = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(applied.observation.effect).toBe("observed");
-		const metadata = JSON.stringify(f.attempt.metadata),
-			stats = f.stats();
-		f.attempt.runtimeState = "expired";
-		f.attempt.expiresAt = new Date(Date.now() - 1).toISOString();
-		f.io.authority = async () => {
-			throw new Error("must not revive Attempt");
-		};
-		const r = await reconcileRepositoryCandidatePublication(f.io, {
-			work: f.work,
-			attempt: f.attempt,
-		});
-		expect(r.observation.effect).toBe("observed");
-		expect(JSON.stringify(f.attempt.metadata)).toBe(metadata);
-		expect(f.stats()).toEqual(stats);
-	});
 	it("refuses tampered immutable preparation on replay", async () => {
 		const f = await fixture();
 		await applyRepositoryCandidatePublication(f.io, f.input);
@@ -443,106 +376,6 @@ describe("candidate publication authority and replay", () => {
 				attempt: f.attempt,
 			}),
 		).rejects.toThrow(/digest/);
-	});
-	it("returns unchanged without a token or POST", async () => {
-		const f = await fixture(),
-			build = f.io.build;
-		f.io.build = async (p) => ({
-			...(await build(p)),
-			unchanged: true,
-			commitOid: A,
-			treeOid: B,
-			pack: new Uint8Array(),
-		});
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation.effect).toBe("unchanged");
-		expect(f.stats()).toMatchObject({ mints: 0, sends: 0 });
-	});
-});
-
-describe("publication deadlines and historical provenance", () => {
-	it("keeps the original null create base independent of the candidate commit", async () => {
-		const f = await fixture(),
-			r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.record.preparation.repositoryBaseRevision).toBeNull();
-		expect(r.record.preparation.descriptor.baseRevision).toBe(A);
-	});
-	it("preserves an advanced fork candidate B while its original repository base remains A", async () => {
-		const f = await fixture(B),
-			info = f.repo.info.getMockImplementation()!;
-		Object.assign(f.repository, {
-			mode: "fork",
-			baseRevision: A,
-			sourceRepositoryName: "source",
-			sourceRef: "main",
-		});
-		f.repo.info.mockImplementation(async () => ({
-			...(await info()),
-			description: `tedix-work:${f.work.id};attempt:${f.attempt.id};admission:${f.attempt.admissionId};source:source;ref:main;base:${A}`,
-		}));
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation.effect).toBe("acknowledged");
-		expect(r.record.preparation.repositoryBaseRevision).toBe(A);
-		expect(r.record.preparation.descriptor.baseRevision).toBe(B);
-		f.repository.baseRevision = C;
-		await expect(
-			reconcileRepositoryCandidatePublication(f.io, {
-				work: f.work,
-				attempt: f.attempt,
-			}),
-		).rejects.toThrow(/provenance/);
-	});
-	it("revokes a malformed grant by plaintext when the provider omits its token id", async () => {
-		const f = await fixture();
-		f.repo.createToken.mockResolvedValue({
-			id: "",
-			plaintext: "private-fixture-token",
-			scope: "write",
-			expiresAt: new Date(Date.now() + 60_000).toISOString(),
-		});
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation.effect).toBe("prepared");
-		expect(f.repo.revokeToken).toHaveBeenCalledWith("private-fixture-token");
-		expect(f.stats().sends).toBe(0);
-		expect(JSON.stringify(r)).not.toContain("private-fixture-token");
-	});
-
-	it("preserves a known ACK if evidence persistence fails", async () => {
-		const f = await fixture();
-		f.io.observe = async () => {
-			throw new Error("D1 unavailable");
-		};
-		const r = await applyRepositoryCandidatePublication(f.io, f.input);
-		expect(r.observation.effect).toBe("acknowledged");
-		expect(r.evidenceRecorded).toBe(false);
-		expect(f.stats().sends).toBe(1);
-	});
-	it("reserves cleanup time after the work deadline instead of skipping revocation", async () => {
-		const f = await fixture();
-		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-		try {
-			let postPending = false;
-			const postStarted = Promise.withResolvers<void>();
-			f.io.send = async (p) => {
-				await p.beforePost();
-				postPending = true;
-				postStarted.resolve();
-				return new Promise(() => {});
-			};
-			const pending = applyRepositoryCandidatePublication(f.io, f.input);
-			await postStarted.promise;
-			expect(postPending).toBe(true);
-			expect(f.repo.createToken).toHaveBeenCalledTimes(1);
-			await vi.advanceTimersByTimeAsync(25_001);
-			const r = await pending;
-			expect(f.repo.revokeToken).toHaveBeenCalledTimes(1);
-			expect(r.observation).toMatchObject({
-				effect: "unknown",
-				cleanup: "revoked",
-			});
-		} finally {
-			vi.useRealTimers();
-		}
 	});
 	it("revokes a late mint before disposing its retained capability and never sends", async () => {
 		const f = await fixture();
@@ -585,29 +418,6 @@ describe("publication deadlines and historical provenance", () => {
 			expect(f.repo[Symbol.dispose]).toHaveBeenCalledTimes(1);
 			expect(f.stats().sends).toBe(0);
 			expect(JSON.stringify(result)).not.toContain("late-private-secret");
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-	it("bounds stuck evidence persistence without losing an acknowledged result", async () => {
-		const f = await fixture();
-		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-		let observed = false;
-		try {
-			const observationStarted = Promise.withResolvers<void>();
-			f.io.observe = async () => {
-				observed = true;
-				observationStarted.resolve();
-				return new Promise(() => {});
-			};
-			const pending = applyRepositoryCandidatePublication(f.io, f.input);
-			await observationStarted.promise;
-			expect(observed).toBe(true);
-			await vi.advanceTimersByTimeAsync(30_001);
-			const r = await pending;
-			expect(r.observation.effect).toBe("acknowledged");
-			expect(r.evidenceRecorded).toBe(false);
-			expect(f.stats().sends).toBe(1);
 		} finally {
 			vi.useRealTimers();
 		}

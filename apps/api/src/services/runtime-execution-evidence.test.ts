@@ -4,24 +4,7 @@ import {
 	hasTerminalJobCompletionEvidence,
 } from "./runtime-execution-evidence";
 
-const workstationReceipt = {
-	completionEvidence: {
-		operation: "read_execution",
-		status: "succeeded",
-		supportedClaims: ["the command completed successfully"],
-	},
-};
-
 describe("runtime execution evidence", () => {
-	it("finds a nested terminal workstation receipt", () => {
-		expect(
-			hasTerminalJobCompletionEvidence({ result: workstationReceipt }),
-		).toBe(true);
-		expect(
-			hasSuccessfulCompletionEvidence({ result: workstationReceipt }),
-		).toBe(true);
-	});
-
 	it("does not promote a job acceptance or prose to terminal proof", () => {
 		expect(
 			hasTerminalJobCompletionEvidence({

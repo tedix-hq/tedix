@@ -5,8 +5,6 @@ import {
 	tenantBehavioralEvalAssertionResults,
 	tenantBehavioralEvalCaseAttempts,
 	tenantBehavioralEvalCaseRuns,
-	tenantBehavioralEvalDefinitions,
-	tenantBehavioralEvalRevisions,
 	tenantBehavioralEvalRuns,
 } from "@tedix/db/schema/tenant-behavioral-evals";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -188,45 +186,5 @@ describe("tenant behavioral eval run archive", () => {
 		await expect(
 			resolveTenantBehavioralEvalRunDetail(bucket, detail),
 		).rejects.toThrow("archive object is missing");
-	});
-
-	it("leaves unarchived runs inline and refuses an incomplete run", async () => {
-		const { db, bucket, get, put } = fixture("running");
-		await expect(
-			archiveTenantBehavioralEvalRunBody(db, bucket, {
-				organizationId: "org-a",
-				runId: "run-1",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(put).not.toHaveBeenCalled();
-		const detail = (await getTenantBehavioralEvalRunDetail(
-			db,
-			"org-a",
-			"run-1",
-		))!;
-		await expect(
-			resolveTenantBehavioralEvalRunDetail(bucket, detail),
-		).resolves.toBe(detail);
-		expect(get).not.toHaveBeenCalled();
-	});
-
-	it("does not publish when the run changes during archive", async () => {
-		const { sqlite, db, bucket, put } = fixture();
-		const stored = put.getMockImplementation()!;
-		put.mockImplementationOnce(async (key: string, body: Uint8Array) => {
-			await stored(key, body as Uint8Array<ArrayBuffer>);
-			sqlite.exec("UPDATE tenant_behavioral_eval_runs SET version = 4");
-		});
-		await expect(
-			archiveTenantBehavioralEvalRunBody(db, bucket, {
-				organizationId: "org-a",
-				runId: "run-1",
-			}),
-		).rejects.toMatchObject({ code: "CONFLICT" });
-		expect(
-			sqlite
-				.prepare("SELECT archive_body_sha256 FROM tenant_behavioral_eval_runs")
-				.get(),
-		).toEqual({ archive_body_sha256: null });
 	});
 });

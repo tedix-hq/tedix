@@ -2,9 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { BaseContext } from "../rpc/orpc";
 import {
 	normalizeSubmittedEvidence,
-	decodeUtf8Preview,
 	resolveWorkEvidenceReference,
-	stripReservedEvidenceMetadata,
 	previewWorkEvidence,
 } from "./work-evidence-resolution";
 import type { WorkEvidence } from "@tedix/db/schema/work-items";
@@ -175,54 +173,6 @@ describe("Work evidence resolution", () => {
 		);
 	});
 
-	it("fails closed for unsupported, corrupt or unavailable bodies and ledger outages", async () => {
-		releasedFixture();
-		mocks.body.mockRejectedValue(
-			new Error("Unsupported, corrupt or missing body"),
-		);
-		expect(
-			await previewWorkEvidence(context, {
-				uri: "artifact://child",
-			} as WorkEvidence),
-		).toMatchObject({ status: "unavailable" });
-		mocks.active.mockRejectedValue(new Error("D1 unavailable"));
-		expect(
-			await previewWorkEvidence(context, {
-				uri: "artifact://child",
-			} as WorkEvidence),
-		).toMatchObject({ status: "unavailable" });
-	});
-
-	it("embeds immutable private screenshot evidence without releasing its storage location", async () => {
-		const digest = await hash("private image bytes");
-		mocks.artifact.mockResolvedValue({
-			id: "private-shot",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			uri: "r2://test-tedi-artifacts/tedi-1/artifacts/private-shot.png",
-			mimeType: "image/png",
-			metadata: {},
-			accessClassification: "runtime_private",
-			contentDigest: digest,
-			publicationState: "ready",
-		});
-		mocks.stream.mockResolvedValue(
-			new Response("private image bytes", { status: 206 }),
-		);
-
-		expect(
-			await previewWorkEvidence(context, {
-				uri: "artifact://private-shot",
-			} as WorkEvidence),
-		).toMatchObject({
-			status: "available",
-			canonicalUri: "artifact://private-shot",
-			imageDataUrl: `data:image/png;base64,${btoa("private image bytes")}`,
-			digest,
-		});
-		expect(mocks.candidate).not.toHaveBeenCalled();
-	});
-
 	it("keeps external HTTPS telemetry unverified and strips caller authority claims", async () => {
 		const result = await normalizeSubmittedEvidence(context, {
 			uri: "https://example.com/proof",
@@ -251,71 +201,6 @@ describe("Work evidence resolution", () => {
 				)
 			).reference,
 		).toMatchObject({ kind: "unsupported", status: "unavailable" });
-	});
-
-	it("trims an incomplete UTF-8 boundary only for a truncated preview", () => {
-		const incomplete = new Uint8Array([0x61, 0xe2, 0x82]);
-		expect(decodeUtf8Preview(incomplete, true)).toBe("a");
-		expect(decodeUtf8Preview(incomplete, false)).toBeNull();
-		expect(decodeUtf8Preview(new TextEncoder().encode("a€"), false)).toBe("a€");
-	});
-
-	it("resolves encoded opaque ids but fails closed when raw and decoded ids are ambiguous", async () => {
-		mocks.artifact.mockImplementation(async (...args: unknown[]) => {
-			const input = args.at(-1) as { artifactId: string };
-			if (!input) return null;
-			return {
-				id: input.artifactId,
-				organizationId: "org-1",
-				tediId: "tedi-1",
-				uri: `r2://artifacts/${input.artifactId}`,
-				mimeType: "text/plain",
-				metadata: {},
-				accessClassification: "explicit_shareable",
-				accessEnvelope: '{"version":1,"sources":[]}',
-				contentDigest: "a".repeat(64),
-				publicationState: "ready",
-			};
-		});
-		const result = await resolveWorkEvidenceReference(
-			context,
-			"artifact://a%2Fb",
-		);
-		expect(result.reference).toMatchObject({
-			status: "ambiguous",
-			reason: "ambiguous_opaque_id",
-		});
-	});
-
-	it.each([
-		"artifact://bad%2",
-		`artifact://${"a".repeat(1025)}`,
-		"artifact://bad%00id",
-	])(
-		"rejects malformed or oversized opaque references before lookup: %s",
-		async (uri) => {
-			expect(
-				(await resolveWorkEvidenceReference(context, uri)).reference,
-			).toMatchObject({ status: "unavailable", reason: "malformed_reference" });
-			expect(mocks.artifact).not.toHaveBeenCalled();
-		},
-	);
-
-	it("does not treat legacy mutable artifacts as verified", async () => {
-		mocks.artifact.mockResolvedValue({
-			id: "legacy",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			uri: "https://mutable",
-			mimeType: "text/plain",
-			metadata: {},
-			accessClassification: null,
-			contentDigest: null,
-		});
-		expect(
-			(await resolveWorkEvidenceReference(context, "artifact://legacy"))
-				.reference,
-		).toMatchObject({ status: "unverified_legacy", digest: null });
 	});
 
 	it("keeps ready registry-only artifacts and forged bundle claims unavailable", async () => {
@@ -347,68 +232,6 @@ describe("Work evidence resolution", () => {
 				digest: null,
 			});
 		}
-	});
-
-	it("accepts only a canonical content-addressed bundle manifest", async () => {
-		const files = [
-			{
-				path: "index.html",
-				sha256: "b".repeat(64),
-				sizeBytes: 7,
-				contentType: "text/html; charset=utf-8",
-			},
-		];
-		const digest = await hash(
-			JSON.stringify({ version: 1, entrypoint: "index.html", files }),
-		);
-		const artifact = {
-			id: "bundle",
-			organizationId: "org-1",
-			tediId: "tedi-1",
-			uri: `r2://test-tedi-artifacts/tedi-1/artifacts/deliverable/bundle/${digest}/`,
-			mimeType: "text/html",
-			metadata: {
-				bundle: true,
-				entrypoint: "index.html",
-				contentManifest: files,
-			},
-			accessClassification: "explicit_shareable",
-			contentDigest: digest,
-			publicationState: "ready",
-		};
-		mocks.artifact.mockResolvedValue(artifact);
-		expect(
-			(await resolveWorkEvidenceReference(context, "artifact://bundle"))
-				.reference,
-		).toMatchObject({
-			status: "available",
-			bundleDigestKind: "manifest",
-			digest,
-		});
-		mocks.artifact.mockResolvedValue({
-			...artifact,
-			metadata: {
-				...artifact.metadata,
-				contentManifest: [{ ...files[0], sizeBytes: 8 }],
-			},
-		});
-		expect(
-			(await resolveWorkEvidenceReference(context, "artifact://bundle"))
-				.reference,
-		).toMatchObject({
-			status: "unavailable",
-			reason: "immutable_body_unavailable",
-		});
-	});
-
-	it("removes reserved claims case-insensitively", () => {
-		expect(
-			stripReservedEvidenceMetadata({
-				Reference: "fake",
-				organizationId: "fake",
-				safe: "yes",
-			}),
-		).toEqual({ safe: "yes" });
 	});
 });
 

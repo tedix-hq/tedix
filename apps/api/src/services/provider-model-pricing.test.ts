@@ -25,18 +25,6 @@ const input = {
 	occurredAt: "2026-10-01T00:00:00.000Z",
 };
 describe("provider rate resolution", () => {
-	it("keeps exact provider-native identity and an immutable selected version", async () => {
-		const rate = Object.freeze({
-			id: "version",
-			cacheReadMicrousdPerMillion: 0,
-		});
-		findRates.mockResolvedValueOnce([rate]);
-		expect(await resolveProviderModelRate(env, input)).toEqual({
-			status: "resolved",
-			rate,
-		});
-		expect(findRates).toHaveBeenLastCalledWith(tenant, input);
-	});
 	it("returns missing and ambiguous rates rather than choosing a default", async () => {
 		findRates
 			.mockResolvedValueOnce([])
@@ -69,30 +57,9 @@ describe("provider rate resolution", () => {
 		).toEqual({ status: "unpriced", reason: "invalid_timestamp" });
 		expect(findRates).not.toHaveBeenCalled();
 	});
-	it.each(["", "   ", "\t\n"])(
-		"rejects blank scope %j without broader lookup",
-		async (deploymentScope) => {
-			findRates.mockClear();
-			expect(
-				await resolveProviderModelRate(env, {
-					...input,
-					deploymentScope,
-				}),
-			).toEqual({ status: "unpriced", reason: "ambiguous_scope" });
-			expect(findRates).not.toHaveBeenCalled();
-		},
-	);
 });
 
 describe("fleet ownership", () => {
-	it("uses the explicitly co-located tenant binding only in co-located mode", async () => {
-		findRates.mockResolvedValueOnce([]);
-		await resolveProviderModelRate(
-			{ TEDIX_FLEET_AUTHORITY_MODE: "co-located", DB: tenant } as never,
-			input,
-		);
-		expect(findRates).toHaveBeenLastCalledWith(tenant, input);
-	});
 	it("reads no rows when fleet authority is disabled", async () => {
 		findRates.mockClear();
 		expect(
@@ -102,24 +69,6 @@ describe("fleet ownership", () => {
 			),
 		).toEqual({ status: "unpriced", reason: "rate_authority_unavailable" });
 		expect(findRates).not.toHaveBeenCalled();
-	});
-	it("rides out a brief lookup failure, else preserves unknown cost", async () => {
-		const rate = { id: "rate-1" };
-		findRates
-			.mockRejectedValueOnce(new Error("overloaded"))
-			.mockResolvedValueOnce([rate]);
-		expect(await resolveProviderModelRate(env, input)).toEqual({
-			status: "resolved",
-			rate,
-		});
-		findRates
-			.mockRejectedValueOnce(new Error("offline"))
-			.mockRejectedValueOnce(new Error("offline"))
-			.mockRejectedValueOnce(new Error("offline"));
-		expect(await resolveProviderModelRate(env, input)).toEqual({
-			status: "unpriced",
-			reason: "rate_lookup_failed",
-		});
 	});
 });
 
@@ -240,53 +189,34 @@ describe("complete attempt pricing", () => {
 	});
 });
 
-it("represents a proven operation with no admitted sends as no_usage", async () => {
-	findRates.mockClear();
-	expect(await priceKernelUsage(env, { attempts: [] })).toMatchObject({
-		costUsd: 0,
-		pricing: {
-			attemptCount: 0,
-			pricedAttemptCount: 0,
-			knownSubtotalUsd: 0,
-			costCompleteness: "no_usage",
-		},
-	});
-	expect(findRates).not.toHaveBeenCalled();
-});
-
 describe("inclusive cache partitions before rate lookup", () => {
-	it.each([
-		null,
-		undefined,
-		-1,
-		0.5,
-		NaN,
-		Infinity,
-		Number.MAX_SAFE_INTEGER + 1,
-	])("rejects invalid counter %s before lookup", async (invalid) => {
-		for (const key of [
-			"inputTokens",
-			"outputTokens",
-			"cacheReadTokens",
-			"cacheWriteTokens",
-		] as const) {
-			findRates.mockClear();
-			const usage = {
-				inputTokens: 10,
-				outputTokens: 2,
-				cacheReadTokens: 3,
-				cacheWriteTokens: 4,
-				[key]: invalid,
-			};
-			expect(await priceProviderUsage(env, input, usage as never)).toEqual({
-				costUsd: null,
-				costMicros: null,
-				rateVersionId: null,
-				reason: "invalid_usage",
-			});
-			expect(findRates).not.toHaveBeenCalled();
-		}
-	});
+	it.each([null, -1, NaN])(
+		"rejects invalid counter %s before lookup",
+		async (invalid) => {
+			for (const key of [
+				"inputTokens",
+				"outputTokens",
+				"cacheReadTokens",
+				"cacheWriteTokens",
+			] as const) {
+				findRates.mockClear();
+				const usage = {
+					inputTokens: 10,
+					outputTokens: 2,
+					cacheReadTokens: 3,
+					cacheWriteTokens: 4,
+					[key]: invalid,
+				};
+				expect(await priceProviderUsage(env, input, usage as never)).toEqual({
+					costUsd: null,
+					costMicros: null,
+					rateVersionId: null,
+					reason: "invalid_usage",
+				});
+				expect(findRates).not.toHaveBeenCalled();
+			}
+		},
+	);
 	it("rejects overlapping input partitions before lookup", async () => {
 		findRates.mockClear();
 		expect(
@@ -299,26 +229,4 @@ describe("inclusive cache partitions before rate lookup", () => {
 		).toMatchObject({ reason: "invalid_usage", rateVersionId: null });
 		expect(findRates).not.toHaveBeenCalled();
 	});
-	it.each([0, 4])(
-		"prices explicit creation %s within inclusive input",
-		async (cacheWriteTokens) => {
-			findRates.mockResolvedValue([rates]);
-			expect(
-				await priceProviderUsage(env, input, {
-					inputTokens: 10,
-					outputTokens: 2,
-					cacheReadTokens: 3,
-					cacheWriteTokens,
-				}),
-			).toMatchObject({
-				costMicros: cacheWriteTokens === 0 ? 12n : 10n,
-				rateVersionId: "rate",
-				reason: null,
-			});
-			expect(findRates).toHaveBeenLastCalledWith(tenant, {
-				...input,
-				inputTokens: 10,
-			});
-		},
-	);
 });

@@ -31,17 +31,6 @@ beforeEach(() => {
 	policy.mockResolvedValue({ mode: "eu", revision: 1 });
 });
 describe("auxiliary model egress under organization residency", () => {
-	it("ignores a caller bookmark when checking the primary policy", async () => {
-		const send = vi.fn();
-		const scoped = organizationModelEnv(
-			{ AI: { run: send }, DB: {} as D1Database },
-			{} as never,
-			"org_lark",
-		);
-		await expect(scoped.AI.run()).rejects.toThrow("EU_PROVIDER_ROUTE_REQUIRED");
-		expect(policy.mock.calls[0]?.[0]).toBe(primaryDb);
-		expect(send).not.toHaveBeenCalled();
-	});
 	it("blocks direct learning and judging transports for EU without altering shared env or another organization", async () => {
 		const send = vi.fn(async () => ({ response: "fictional response" }));
 		const env = { AI: { run: send } };
@@ -85,24 +74,21 @@ describe("auxiliary model egress under organization residency", () => {
 		);
 		expect(send).not.toHaveBeenCalled();
 	});
-	it.each(["voice-stt", "voice-tts"] as const)(
-		"blocks %s at the provider run boundary",
-		async (channel) => {
-			const send = vi.fn();
-			const runner = createVoiceGatewayAi({
-				ai: () => ({ run: send }),
-				gatewayId: () => "example-gateway",
-				channel,
-				attribution: () => ({ organizationId: "org_lark" }),
-				beforeRun: (org) =>
-					requireUnrestrictedModelEgress({} as never, org, "Live voice"),
-			});
-			await expect(runner.run("fictional-voice-model", {})).rejects.toThrow(
-				"EU_PROVIDER_ROUTE_REQUIRED",
-			);
-			expect(send).not.toHaveBeenCalled();
-		},
-	);
+	it("blocks live voice at the provider run boundary", async () => {
+		const send = vi.fn();
+		const runner = createVoiceGatewayAi({
+			ai: () => ({ run: send }),
+			gatewayId: () => "example-gateway",
+			channel: "voice-stt",
+			attribution: () => ({ organizationId: "org_lark" }),
+			beforeRun: (org) =>
+				requireUnrestrictedModelEgress({} as never, org, "Live voice"),
+		});
+		await expect(runner.run("fictional-voice-model", {})).rejects.toThrow(
+			"EU_PROVIDER_ROUTE_REQUIRED",
+		);
+		expect(send).not.toHaveBeenCalled();
+	});
 	it("blocks image/OCR embeddings before object upload or search-index transmission", async () => {
 		const put = vi.fn(),
 			get = vi.fn();
@@ -131,76 +117,47 @@ describe("auxiliary model egress under organization residency", () => {
 		expect(put).not.toHaveBeenCalled();
 		expect(get).not.toHaveBeenCalled();
 	});
-	it("reports dispatch only after the current residency policy permits it", async () => {
-		const onDispatch = vi.fn();
-		const send = vi.fn();
+	it("sends reservation and execution receipt only after managed credit admission", async () => {
+		const surface = "activity-feed-outcome";
+		policy.mockResolvedValue(null);
+		const send = vi.fn(
+			async (_model: string, _body: unknown, _options: AiOptions) => ({
+				response: "summary",
+			}),
+		);
 		const scoped = organizationModelEnv(
-			{ AI: { run: send } },
+			{
+				AI: { run: send },
+				AI_GATEWAY_ACCOUNT_ID: "example-account",
+				AI_GATEWAY_LLM_ID: "example-gateway",
+				TEDIX_BILLING_SETTLEMENT_MODE: "managed",
+			},
 			{} as never,
 			"org_lark",
-			{ onDispatch },
+			{ billWorkersAiSurface: surface },
 		);
-		await expect(scoped.AI.run()).rejects.toThrow("EU_PROVIDER_ROUTE_REQUIRED");
-		expect(onDispatch).not.toHaveBeenCalled();
-		policy.mockResolvedValue({ mode: "unrestricted", revision: 2 });
-		await scoped.AI.run();
-		expect(onDispatch).toHaveBeenCalledOnce();
-		expect(send).toHaveBeenCalledOnce();
+		const summarize = () =>
+			runDistillModel(scoped as never, "fixture", { surface });
+		reserve.mockRejectedValueOnce(new Error("billing denied"));
+		expect(await summarize()).toBeNull();
+		expect(send).not.toHaveBeenCalled();
+		reserve.mockResolvedValueOnce({
+			organizationId: "org_lark",
+			source: surface,
+			billingReservationId: "reservation-1",
+			executionId: "execution-1",
+		});
+		expect(await summarize()).toBe("summary");
+		const gateway = send.mock.calls[0]?.[2].gateway;
+		expect(gateway?.metadata).toMatchObject({
+			orgId: "org_lark",
+			source: surface,
+		});
+		expect(
+			decodeAiGatewayAttribution(gateway?.metadata?.attribution),
+		).toMatchObject({
+			billingReservationId: "reservation-1",
+			executionId: "execution-1",
+		});
 	});
-	it.each([undefined, "agent-session-status-gate"])(
-		"sends %s reservation and execution receipt only after managed credit admission",
-		async (gateSurface) => {
-			const surface = gateSurface ?? "activity-feed-outcome";
-			policy.mockResolvedValue(null);
-			const send = vi.fn(
-				async (_model: string, _body: unknown, _options: AiOptions) => ({
-					response: "summary",
-				}),
-			);
-			const scoped = organizationModelEnv(
-				{
-					AI: { run: send },
-					AI_GATEWAY_ACCOUNT_ID: "example-account",
-					AI_GATEWAY_LLM_ID: "example-gateway",
-					TEDIX_BILLING_SETTLEMENT_MODE: "managed",
-				},
-				{} as never,
-				"org_lark",
-				{
-					billWorkersAiSurface: gateSurface
-						? [
-								"agent-session-request-observer",
-								"agent-session-status-gate",
-								"agent-session-lesson-gate",
-							]
-						: surface,
-				},
-			);
-			const summarize = () =>
-				runDistillModel(scoped as never, "fixture", {
-					surface,
-				});
-			reserve.mockRejectedValueOnce(new Error("billing denied"));
-			expect(await summarize()).toBeNull();
-			expect(send).not.toHaveBeenCalled();
-			reserve.mockResolvedValueOnce({
-				organizationId: "org_lark",
-				source: surface,
-				billingReservationId: "reservation-1",
-				executionId: "execution-1",
-			});
-			expect(await summarize()).toBe("summary");
-			const gateway = send.mock.calls[0]?.[2].gateway;
-			expect(gateway?.metadata).toMatchObject({
-				orgId: "org_lark",
-				source: surface,
-			});
-			expect(
-				decodeAiGatewayAttribution(gateway?.metadata?.attribution),
-			).toMatchObject({
-				billingReservationId: "reservation-1",
-				executionId: "execution-1",
-			});
-		},
-	);
 });

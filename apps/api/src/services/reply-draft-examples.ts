@@ -31,7 +31,7 @@ const AssetSchema = z.object({
 const ASSET = AssetSchema.parse(asset);
 
 /** Upper bound on the whole rendered block. */
-export const REPLY_EXAMPLES_BLOCK_LIMIT = 2_500;
+const REPLY_EXAMPLES_BLOCK_LIMIT = 2_500;
 /** Characters of the agent message tail shown per example. */
 const AGENT_CHARS = 160;
 /** Characters of the user's reply shown per example. */
@@ -46,7 +46,7 @@ const STOPWORDS = new Set(
 );
 
 /** Lowercase word tokens of at least three characters, minus stopwords. */
-export function tokenize(text: string): string[] {
+function tokenize(text: string): string[] {
 	return (text.toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) ?? []).filter(
 		(token) => !STOPWORDS.has(token),
 	);
@@ -92,7 +92,7 @@ export interface ReplyExampleQuery {
  * cosine similarity of the agent tails plus the draft-outcome bonus, then
  * newest first.
  */
-export function rankReplyExamples(
+function rankReplyExamples(
 	query: ReplyExampleQuery,
 	candidates: readonly ReplyExampleResult[],
 	count: number,
@@ -172,7 +172,7 @@ function renderItem(example: ReplyExampleResult, index: number): string {
  * than {@link REPLY_EXAMPLES_BLOCK_LIMIT}: the least relevant examples are
  * dropped first.
  */
-export function renderReplyExamplesBlock(
+function renderReplyExamplesBlock(
 	examples: readonly ReplyExampleResult[],
 ): string {
 	const items = examples.map(renderItem);

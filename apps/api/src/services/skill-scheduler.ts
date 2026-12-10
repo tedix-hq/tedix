@@ -31,7 +31,7 @@ import { tediHost } from "../lib/platform-hosts";
 import { readRunsAt } from "./workspace-schedules";
 import { personalDelegationSource } from "./personal-resource-delegation-authority";
 
-export function scheduledSkillWorkflowIdempotencyKey(
+function scheduledSkillWorkflowIdempotencyKey(
 	skillId: string,
 	scheduledFireAt: string,
 ): string {
@@ -91,7 +91,7 @@ export type TediBudgetProbeResult = {
 	resetAt: string | null;
 };
 
-export function scheduledBudgetClassForSkillSlug(
+function scheduledBudgetClassForSkillSlug(
 	slug: string | null | undefined,
 ): ScheduledBudgetClass {
 	return isGovernedLearningSkillSlug(slug) ? "governed_learning" : "background";
@@ -216,7 +216,7 @@ function parseRunTime(value: string | null): number | null {
 }
 
 /** When to try a failed scheduled run again, or null when it should stay failed. */
-export function nextOutageRetry(input: {
+function nextOutageRetry(input: {
 	scheduledFireAt: string;
 	failedRunStartedAt: string | null;
 	error: string | null;

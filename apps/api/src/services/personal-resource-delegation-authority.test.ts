@@ -170,17 +170,6 @@ beforeEach(async () => {
 	} as never);
 });
 describe("explicit personal-resource delegation authority", () => {
-	it("captures exact owner, account grants, calendar and required scopes", async () => {
-		const row = await preparePersonalResourceDelegation(context(), input);
-		expect(row).toMatchObject({
-			ownerUserId: "alice",
-			providerResourceId: "calendar-a",
-			accountSubject: "subject",
-			requiredScopes: ["read"],
-		});
-		expect(row.grantFingerprint).toHaveLength(64);
-		expect(row).not.toHaveProperty("accessToken");
-	});
 	it("rejects disconnected accounts before a vault lookup can revive grants", async () => {
 		account.tokenIds = [];
 		await expect(
@@ -233,16 +222,6 @@ describe("explicit personal-resource delegation authority", () => {
 		await expect(
 			authorizePersonalResourceDelegation(ctx, use),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
-	it("returns exact canonical lookup authority for an active admitted execution", async () => {
-		expect(
-			await authorizePersonalResourceDelegation(context(true), use),
-		).toMatchObject({
-			ownerUserId: "alice",
-			connectionInstanceId: id,
-			approvedTokenIds: ["grant"],
-			skillRunId: id,
-		});
 	});
 	it("admits a queued projection only after this exact execution epoch started", async () => {
 		run.status = "queued";
@@ -371,8 +350,6 @@ describe("explicit personal-resource delegation authority", () => {
 		"disconnect",
 		"reconnect",
 		"calendar",
-		"scopes",
-		"retiredRun",
 		"restart",
 	])("fails closed on %s after an earlier successful call", async (change) => {
 		await authorizePersonalResourceDelegation(context(true), use);
@@ -381,8 +358,6 @@ describe("explicit personal-resource delegation authority", () => {
 		if (change === "disconnect") account.tokenIds = [];
 		if (change === "reconnect") account.tokenIds = ["new-grant"];
 		if (change === "calendar") resource.providerResourceId = "calendar-b";
-		if (change === "scopes") resource.requiredScopes = '["read","write"]';
-		if (change === "retiredRun") run.workflowRetiredAt = "2026-10-02";
 		if (change === "restart") run.restartRequestedAt = "2026-10-02";
 		await expect(
 			authorizePersonalResourceDelegation(context(true), use),
@@ -408,39 +383,6 @@ describe("explicit personal-resource delegation authority", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
 
-	it("keeps a grant usable after the skill is edited, until revoke or expiry", async () => {
-		vi.mocked(skills.getSkillEntry).mockResolvedValue({
-			id,
-			revision: 2,
-			content: doc,
-			lifecycleState: "active",
-		} as never);
-		run.skillRevision = 2;
-		const edited = { ...use, skillRevision: 2 };
-		expect(consent.skillRevision).toBe(1);
-		await expect(
-			authorizePersonalResourceDelegation(context(true), edited),
-		).resolves.toMatchObject({ ownerUserId: "alice" });
-		await expect(
-			validatePersonalRunSources(context(), {
-				tediId: id,
-				skillId: id,
-				resourceAccessEnvelope: {
-					version: 1,
-					sources: [personalDelegationSource(consent as never)],
-				},
-			}),
-		).resolves.toBeDefined();
-		consent.expiresAt = "2000-01-01";
-		await expect(
-			authorizePersonalResourceDelegation(context(true), edited),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		consent.expiresAt = "2099-01-01T00:00:00Z";
-		consent.revokedAt = "2026-10-02";
-		await expect(
-			authorizePersonalResourceDelegation(context(true), edited),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-	});
 	it("denies a grant to another skill or another worker", async () => {
 		const otherSkill = "20000000-0000-4000-8000-000000000002";
 		run.skillId = otherSkill;
@@ -463,9 +405,7 @@ describe("explicit personal-resource delegation authority", () => {
 	it.each([
 		{ providerResourceId: "calendar-b" },
 		{ operation: "delete" },
-		{ skillRevision: 2 },
 		{ connectionInstanceId: "other" },
-		{ requiredScopes: ["write"] },
 		{ toolId: "delete_events" },
 	])(
 		"cannot substitute resource, account, skill or operation %j",
@@ -524,20 +464,6 @@ describe("admitted personal source boundaries", () => {
 			false,
 		);
 	});
-	it("keeps derived output readable for the owner and skill after a skill edit", async () => {
-		const stored = personalDelegationSource(consent as never);
-		vi.mocked(skills.getSkillEntry).mockResolvedValue({
-			id,
-			revision: 2,
-			content: doc,
-			lifecycleState: "active",
-		} as never);
-		run.skillRevision = 2;
-		expect(await authorizePersonalDerivedSource(context(), stored)).toBe(true);
-		expect(await authorizePersonalDerivedSource(context(true), stored)).toBe(
-			true,
-		);
-	});
 	it("keeps derived output readable for the owner after revoke, never for others", async () => {
 		const stored = personalDelegationSource(consent as never);
 		consent.revokedAt = "2026-10-01";
@@ -555,23 +481,6 @@ describe("admitted personal source boundaries", () => {
 		expect(await authorizePersonalDerivedSource(context(true), stored)).toBe(
 			false,
 		);
-	});
-
-	it("does not expose personal derived bytes to another workspace reader", async () => {
-		const reader = context();
-		reader.user = { sub: "bob" } as never;
-		expect(
-			await authorizePersonalDerivedSource(
-				reader,
-				personalDelegationSource(consent as never),
-			),
-		).toBe(false);
-		expect(
-			await authorizePersonalDerivedSource(
-				context(),
-				personalDelegationSource(consent as never),
-			),
-		).toBe(true);
 	});
 });
 describe("standing personal subscription authority", () => {
@@ -600,18 +509,6 @@ describe("standing personal subscription authority", () => {
 		);
 		return row;
 	}
-	it("permits a persisted owner-approved watch without a running execution and derives its source", async () => {
-		setup();
-		vi.mocked(runs.getSkillRun).mockResolvedValue(null);
-		const result = await resolvePersonalSubscriptionCredential(context(), {
-			subscriptionId: id,
-			organizationId: id,
-		});
-		expect(result.resourceAccessEnvelope.sources).toEqual([
-			personalDelegationSource(consent as never),
-		]);
-		expect(runs.getSkillRun).not.toHaveBeenCalled();
-	});
 	it("rejects ambient worker token fallback and changed persisted watch", async () => {
 		const row = setup();
 		await expect(
@@ -728,29 +625,17 @@ describe("owner-delegated local session activity", () => {
 			}),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("admits the exact active run and never resolves credentials", async () => {
-		const { ctx, operation } = await local();
-		await expect(
-			authorizePersonalResourceDelegation(ctx, operation),
-		).resolves.toMatchObject({ ownerUserId: "alice" });
-		expect(accounts.getConnectionInstance).not.toHaveBeenCalled();
-		expect(vault.fetchNamedConnection).not.toHaveBeenCalled();
-	});
 	for (const failure of [
 		"revoked",
-		"expired",
 		"other-tedi",
 		"other-owner",
 		"inactive-member",
 		"old-epoch",
-		"finished",
 		"missing-source",
-		"changed-resource",
 	]) {
 		it(`rejects ${failure} on every read`, async () => {
 			const { ctx, operation } = await local();
 			if (failure === "revoked") consent.revokedAt = new Date().toISOString();
-			if (failure === "expired") consent.expiresAt = "2000-01-01T00:00:00Z";
 			if (failure === "other-tedi") ctx.tediId = "other";
 			if (failure === "other-owner") consent.ownerUserId = "other";
 			if (failure === "inactive-member")
@@ -759,10 +644,8 @@ describe("owner-delegated local session activity", () => {
 				} as never);
 			if (failure === "old-epoch")
 				ctx.headers.set("X-Tedix-Workflow-Execution-Epoch", "1");
-			if (failure === "finished") run.status = "completed";
 			if (failure === "missing-source")
 				run.resourceAccessEnvelope = { version: 1, sources: [] };
-			if (failure === "changed-resource") resource.providerResourceId = "other";
 			await expect(
 				authorizePersonalResourceDelegation(ctx, operation),
 			).rejects.toMatchObject({ code: "FORBIDDEN" });

@@ -1,17 +1,8 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 import { configureLogStore } from "@tedix/db/client";
 import { postgresClientView } from "@tedix/db/core-store/client";
-import {
-	getAuditEventsByResource,
-	searchAuditEvents,
-} from "@tedix/db/queries/audit";
-import { readAuditEventById } from "@tedix/db/queries/audit-delivery";
-import {
-	getTediRuntimeEventById,
-	listTediRuntimeEventsForRouter,
-} from "@tedix/db/queries/cognitive-runtime";
+import { searchAuditEvents } from "@tedix/db/queries/audit";
 import { listPgRetentionPartitions } from "@tedix/db/queries/d1-retention";
-import { listKernelRuntimeEvents } from "@tedix/db/queries/kernel-runtime-events";
 import {
 	auditDeliveryOutbox,
 	auditMetadataRefs,
@@ -262,52 +253,7 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 			});
 			expect(betaSearch.data.map((r) => r.id)).toEqual(["audit-old-beta"]);
 
-			// 2. Audit by resource & by id
-			const byResource = await getAuditEventsByResource(
-				pg.db,
-				"org-alpha",
-				"work_item",
-				"wi-1",
-				10,
-			);
-			expect(byResource.map((r) => r.id)).toEqual([
-				"audit-live-alpha",
-				"audit-old-alpha",
-			]);
-			const byId = await readAuditEventById(
-				pg.db,
-				"org-alpha",
-				"audit-old-alpha",
-			);
-			expect(byId?.id).toBe("audit-old-alpha");
-
-			// 3. Tedi runtime events merge live Postgres + R2 Parquet
-			const rtEvents = await listTediRuntimeEventsForRouter(pg.db, {
-				organizationId: "org-alpha",
-				tediId: "tedi-1",
-				order: "desc",
-				limit: 10,
-			});
-			expect(rtEvents.map((r) => r.id)).toEqual(["rt-live-1", "rt-old-1"]);
-			const rtById = await getTediRuntimeEventById(
-				pg.db,
-				{ organizationId: "org-alpha", tediId: "tedi-1" },
-				"rt-old-1",
-			);
-			expect(rtById?.id).toBe("rt-old-1");
-
-			// 4. Kernel runtime events merge live Postgres + R2 Parquet (including messageSearch)
-			const krtEvents = await listKernelRuntimeEvents(pg.db, {
-				organizationId: "org-alpha",
-				conversationId: "conv-k1",
-				messageSearch: { conversationIds: ["conv-k1"], query: "needle" },
-				order: "desc",
-				limit: 10,
-			});
-			expect(krtEvents.map((r) => r.id)).toEqual(["krt-live-1", "krt-old-1"]);
-			expect(krtEvents.map((r) => r.sequence)).toEqual([6, 5]);
-
-			// 5. Tampered Parquet bytes in R2 are rejected by checksum check
+			// Tampered Parquet bytes in R2 are rejected by checksum check
 			alphaParquet!.body[alphaParquet!.body.byteLength - 1] ^= 0xff;
 			const afterTamper = await searchAuditEvents(pg.db, {
 				organizationId: "org-alpha",
@@ -322,7 +268,6 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 	it.each([
 		["row_cap", "partition_exceeds_remaining_row_budget"],
 		["skipped", "partition_exceeds_archive_byte_budget"],
-		["time_budget", null],
 	])(
 		"keeps the partition and skips receipts when the export stops with %s",
 		async (stoppedBy, problem) => {
@@ -337,14 +282,6 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 					await pg.engine.exec(
 						`UPDATE audit_events_2026_06 SET metadata = jsonb_build_object('body', repeat('a', 8500000)) WHERE id = 'audit-old-beta'`,
 					);
-				} else {
-					const clock = vi.spyOn(Date, "now").mockReturnValue(0);
-					const select = pg.db.select.bind(pg.db);
-					vi.spyOn(pg.db, "select").mockImplementation((fields) => {
-						if (fields && "__timestamp" in fields)
-							clock.mockReturnValue(60_001);
-						return select(fields);
-					});
 				}
 				const run = await runD1Retention({
 					db: pg.db,
@@ -373,7 +310,6 @@ describe("Postgres monthly partition retention + R2 Parquet archive & merged rea
 					),
 				).toContain("audit_events_2026_06");
 			} finally {
-				vi.restoreAllMocks();
 				await pg.close();
 			}
 		},

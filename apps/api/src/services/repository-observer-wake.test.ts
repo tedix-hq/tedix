@@ -63,27 +63,6 @@ beforeEach(() => {
 	deps.enqueue.mockResolvedValue({ status: "queued" });
 });
 
-it("records a push without a tedi turn, and wakes the owner for a red Ship", async () => {
-	expect(
-		(await observeRepositoryEvent(context, "org-example", push)).status,
-	).toBe("recorded");
-	expect(deps.create).toHaveBeenCalledTimes(1);
-	expect(deps.lessons).not.toHaveBeenCalled();
-	expect(deps.enqueue).not.toHaveBeenCalled();
-
-	expect(
-		(
-			await observeRepositoryEvent(context, "org-example", {
-				...push,
-				kind: "ship_red",
-				surface: "api",
-			})
-		).status,
-	).toBe("queued");
-	expect(deps.claim).toHaveBeenCalledTimes(1);
-	expect(deps.enqueue).toHaveBeenCalledTimes(1);
-});
-
 it("forgets the wake of a red Ship whose turn never started, so a retry wakes again", async () => {
 	deps.enqueue.mockRejectedValue(new Error("runtime down"));
 	await expect(

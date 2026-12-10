@@ -28,13 +28,12 @@ export interface WorkflowInspectionContentLimits {
 	r2Concurrency: number;
 }
 
-export const WORKFLOW_INSPECTION_CONTENT_LIMITS: WorkflowInspectionContentLimits =
-	{
-		maxAggregateBytes: 8 * 1024 * 1024,
-		maxArtifactBytes: 1024 * 1024,
-		maxR2Reads: 128,
-		r2Concurrency: 8,
-	};
+const WORKFLOW_INSPECTION_CONTENT_LIMITS: WorkflowInspectionContentLimits = {
+	maxAggregateBytes: 8 * 1024 * 1024,
+	maxArtifactBytes: 1024 * 1024,
+	maxR2Reads: 128,
+	r2Concurrency: 8,
+};
 
 interface ArtifactBody {
 	size: number;

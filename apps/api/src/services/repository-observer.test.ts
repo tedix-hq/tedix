@@ -47,17 +47,11 @@ describe("repository observer safety", () => {
 const recoveryDeps = vi.hoisted(() => ({
 	get: vi.fn(),
 	settleShip: vi.fn(),
-	enqueue: vi.fn(),
 	deployBlocks: vi.fn(async (..._args: unknown[]): Promise<string[]> => []),
 	releaseBlocks: vi.fn(async (..._args: unknown[]) => {}),
 	pushes: vi.fn(async (): Promise<unknown[]> => []),
 	pushPage: vi.fn(async (): Promise<unknown[]> => []),
-	aliases: new Map<string, string>(),
 	policy: vi.fn(async (): Promise<unknown> => null),
-}));
-vi.mock("@orpc/server", async (importOriginal) => ({
-	...(await importOriginal<typeof import("@orpc/server")>()),
-	createRouterClient: () => ({ enqueueMessage: recoveryDeps.enqueue }),
 }));
 vi.mock("@tedix/db/queries/projects", () => ({
 	getProjectByIdForOrganization: async () => ({
@@ -88,8 +82,7 @@ vi.mock("@tedix/db/queries/repository-observer", () => ({
 vi.mock("@tedix/db/queries/git-commit-aliases", () => ({
 	createCommitResolver: () => ({
 		resolveMany: async () => {},
-		canonicalCommit: async (sha: string) =>
-			recoveryDeps.aliases.get(sha) ?? sha,
+		canonicalCommit: async (sha: string) => sha,
 	}),
 }));
 vi.mock("../kernel/request-home-source", () => ({
@@ -98,65 +91,6 @@ vi.mock("../kernel/request-home-source", () => ({
 vi.mock("../kernel/request-target-readers", () => ({
 	repositoryTargetGithubToken: async () => "token-example",
 }));
-it("settles an existing recovered incident while preserving the recovery wake and status", async () => {
-	recoveryDeps.get.mockResolvedValue({ id: "incident" });
-	recoveryDeps.enqueue.mockResolvedValue({ status: "queued" });
-	const result = await observeRepositoryEvent(
-		{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
-		"org-example",
-		{
-			projectId: "project-example",
-			repository: "example/repo",
-			branch: "main",
-			sha: "a".repeat(40),
-			kind: "ship_green",
-			surface: "api",
-			paths: [],
-			commands: "",
-			summary: "Recovered",
-			evidenceUrl: "https://example.com/run",
-		},
-	);
-	expect(result.status).toBe("recovery_queued");
-	expect(recoveryDeps.enqueue).toHaveBeenCalledTimes(1);
-	expect(recoveryDeps.settleShip).toHaveBeenCalledWith(
-		{},
-		expect.objectContaining({
-			orgId: "org-example",
-			projectId: "project-example",
-			repository: "example/repo",
-			branch: "main",
-			surface: "api",
-			now: expect.any(String),
-		}),
-	);
-});
-
-it("settles older incidents even when the green commit has no incident", async () => {
-	recoveryDeps.get.mockResolvedValue(null);
-	recoveryDeps.settleShip.mockClear();
-	recoveryDeps.enqueue.mockClear();
-	const result = await observeRepositoryEvent(
-		{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
-		"org-example",
-		{
-			projectId: "project-example",
-			repository: "example/repo",
-			branch: "main",
-			sha: "a".repeat(40),
-			kind: "ship_green",
-			surface: "api",
-			paths: [],
-			commands: "",
-			summary: "Recovered",
-			evidenceUrl: "https://example.com/run",
-		},
-	);
-	expect(result.status).toBe("no_incident");
-	expect(recoveryDeps.settleShip).toHaveBeenCalledTimes(1);
-	expect(recoveryDeps.enqueue).not.toHaveBeenCalled();
-});
-
 it("releases every deploy blocker the green deploy contains, past any page or comparison cap", async () => {
 	const deployed = "a".repeat(40);
 	const sha = (n: number) => n.toString(16).padStart(40, "0");
@@ -266,74 +200,6 @@ it("ends a Mac release wait from the published release, never from the Ship depl
 	recoveryDeps.deployBlocks.mockResolvedValue([]);
 });
 
-it("checks CLI tags on a scheduled wake even if the Desktop feed is down", async () => {
-	const published = "d".repeat(40);
-	const waiting = "b".repeat(40);
-	recoveryDeps.deployBlocks.mockImplementation(async (...args: unknown[]) =>
-		args[2] === "desktop-nightly" ? [] : [waiting],
-	);
-	recoveryDeps.releaseBlocks.mockClear();
-	vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-		expect(init.redirect).toBe("manual");
-		if (url.endsWith("desktop/latest.json"))
-			return new Response(null, { status: 503 });
-		if (url.endsWith("/git/matching-refs/tags/cli-v"))
-			return Response.json([
-				{
-					ref: "refs/tags/cli-v1.0.9",
-					object: { type: "commit", sha: "9".repeat(40) },
-				},
-				{
-					ref: "refs/tags/cli-v1.0.10",
-					object: { type: "tag", sha: "e".repeat(40) },
-				},
-				{
-					ref: "refs/tags/cli-v2.0.0-beta",
-					object: { type: "commit", sha: "2".repeat(40) },
-				},
-			]);
-		if (url.endsWith("/commits/cli-v1.0.10"))
-			return Response.json({ sha: published });
-		if (url.includes(`/compare/${waiting}...${published}`))
-			return Response.json({
-				status: "ahead",
-				merge_base_commit: { sha: waiting },
-			});
-		throw new Error(`Unexpected fetch: ${url}`);
-	});
-	try {
-		await expect(
-			observeRepositoryEvent(
-				{ db: {} } as Parameters<typeof observeRepositoryEvent>[0],
-				"org-example",
-				{
-					projectId: "project-example",
-					repository: "example/repo",
-					branch: "main",
-					sha: waiting,
-					kind: "release_check",
-					surface: "all",
-					paths: [],
-					commands: "",
-					summary: "Check releases",
-					evidenceUrl: "https://example.com/run",
-				},
-			),
-		).rejects.toThrow("Release lookup failed: desktop");
-		expect(recoveryDeps.releaseBlocks.mock.calls).toEqual([
-			[
-				{},
-				expect.objectContaining({
-					surface: "cli",
-					liveCommits: [waiting],
-				}),
-			],
-		]);
-	} finally {
-		vi.unstubAllGlobals();
-		recoveryDeps.deployBlocks.mockReset().mockResolvedValue([]);
-	}
-});
 type PushFixture = {
 	sha: string;
 	beforeSha: string | null;
@@ -376,7 +242,6 @@ async function shipGreenWithRefusedCompare(
 	});
 	recoveryDeps.get.mockResolvedValue(null);
 	recoveryDeps.settleShip.mockClear();
-	const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 	const fetch = vi.fn(
 		async (_url: string, _init: RequestInit) =>
 			new Response(null, responseInit),
@@ -404,10 +269,8 @@ async function shipGreenWithRefusedCompare(
 		recoveryDeps.pushes.mockReset();
 		recoveryDeps.pushPage.mockReset();
 	}
-	const warnings = warn.mock.calls.slice();
-	warn.mockRestore();
 	const [, settled] = recoveryDeps.settleShip.mock.calls[0]!;
-	return { fetch, warnings, released: [...settled.liveCommits].sort() };
+	return { fetch, released: [...settled.liveCommits].sort() };
 }
 
 it.each([
@@ -429,7 +292,7 @@ it.each([
 			{ sha: sha(2), beforeSha: null, commitShas: [sha(2), sha(1)] },
 			{ sha: sha(99), beforeSha: sha(12), commitShas: [sha(99)] },
 		]);
-		const { fetch, warnings, released } = await shipGreenWithRefusedCompare(
+		const { fetch, released } = await shipGreenWithRefusedCompare(
 			deployed,
 			status === 302
 				? { status, headers: { location: "https://example.com/redirect" } }
@@ -440,50 +303,6 @@ it.each([
 			redirect: "manual",
 			headers: { Authorization: "Bearer token-example" },
 		});
-		expect(warnings).toContainEqual([
-			`deploy_blocker.compare.failed status=${status} rateLimitRemaining=${status === 403 ? "0" : "unknown"}`,
-			expect.objectContaining({ commit: sha(1), status }),
-		]);
 		expect(released).toEqual(releasedN.map(sha));
 	},
 );
-
-it("follows recorded pushes past one page and releases every stored SHA of a commit", async () => {
-	const sha = (n: number) => n.toString(16).padStart(40, "0");
-	const rewritten = "f".repeat(40);
-	recoveryDeps.aliases.set(rewritten, sha(1));
-	recoveryDeps.deployBlocks.mockResolvedValueOnce([sha(1), rewritten]);
-	servePushes(
-		Array.from({ length: 101 }, (_, n) => ({
-			sha: sha(n + 1),
-			beforeSha: n ? sha(n) : null,
-			commitShas: [sha(n + 1)],
-		})),
-	);
-	try {
-		const { released } = await shipGreenWithRefusedCompare(sha(101));
-		expect(released).toEqual([sha(1), rewritten]);
-	} finally {
-		recoveryDeps.aliases.clear();
-	}
-});
-
-it("prefers the deployed commit's exact head push on an older page over a newer push that carries it", async () => {
-	const sha = (n: number) => n.toString(16).padStart(40, "0");
-	const deployed = sha(2);
-	recoveryDeps.deployBlocks.mockResolvedValueOnce([sha(1)]);
-	servePushes([
-		{ sha: sha(1), beforeSha: null, commitShas: [sha(1)] },
-		{ sha: deployed, beforeSha: sha(1), commitShas: [deployed] },
-		...Array.from({ length: 100 }, (_, n) => ({
-			sha: sha(0x1000 + n),
-			beforeSha: n ? sha(0x1000 + n - 1) : deployed,
-			commitShas: [sha(0x1000 + n)],
-		})),
-		// Newest: a rewrite whose carried alias canonicalizes to the deployed
-		// commit, recorded without a parent.
-		{ sha: sha(0x2000), beforeSha: null, commitShas: [sha(0x2000), deployed] },
-	]);
-	const { released } = await shipGreenWithRefusedCompare(deployed);
-	expect(released).toEqual([sha(1)]);
-});

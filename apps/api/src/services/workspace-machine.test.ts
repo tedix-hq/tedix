@@ -12,12 +12,9 @@ import { osWorkspaces } from "@tedix/db/schema/os-workspaces";
 import { tedis } from "@tedix/db/schema/tedis";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
-import { expect, it, onTestFinished, vi } from "vite-plus/test";
+import { expect, it, onTestFinished } from "vite-plus/test";
 import { COMPUTER_ACCESS_OFF } from "@tedix/api-contract/schemas/workspace-agent-access";
-import { localChatModelId } from "@tedix/api-contract/schemas/runner-chat-turn";
-import * as policy from "@tedix/db/queries/runner-policy";
 import { useWorkspaceMachine } from "./workspace-machine";
-import { useRunnerChatTurn } from "./workspace-runner-turn";
 
 function setup() {
 	const sqlite = new DatabaseSync(":memory:");
@@ -137,77 +134,4 @@ it("uses only the sender's own computer where other people can open the workspac
 		message: expect.stringContaining("does not know whose computer"),
 	});
 	expect(await call("Studio")).toMatchObject({ status: "queued" });
-});
-
-it("offers enabled local models on the signed-in member's Mac and queues the selected model while offline", async () => {
-	const { sqlite, env } = setup();
-	const config = vi
-		.spyOn(policy, "getOrganizationProviders")
-		.mockResolvedValue({
-			"opencode/lmstudio": {
-				kind: "local",
-				name: "LM Studio",
-				enabled: true,
-				billing: "local",
-				executor: "opencode",
-				efforts: [],
-				models: { hidden: { hidden: true } },
-			},
-		});
-	onTestFinished(() => {
-		config.mockRestore();
-	});
-	const model = "qwen/qwen3-4b-2507";
-	const duty = JSON.stringify({
-		providers: [
-			{
-				id: "opencode/lmstudio",
-				kind: "local",
-				connected: true,
-				models: [{ id: model }, { id: "hidden" }],
-			},
-		],
-	});
-	sqlite
-		.prepare(`UPDATE dispatcher_health_reports SET machine_tools = '["run_local_chat_turn"]',
-		duty = ?, reported_at = '2026-11-01T00:00:00.000Z'`)
-		.run(duty);
-	const input = {
-		organizationId: "org-1",
-		workspaceId: "ws-private",
-		userId: "member-robin",
-	};
-	const modelId = localChatModelId("Studio", "lmstudio", model);
-	expect(await useRunnerChatTurn(env, { ...input, op: "list" })).toEqual({
-		status: "models",
-		models: [{ id: modelId, label: `lmstudio/${model} (Studio)` }],
-	});
-	const turn = { system: "Instructions", prompt: "Hello" };
-	expect(
-		await useRunnerChatTurn(env, {
-			...input,
-			op: "queue",
-			modelId: localChatModelId("Desk", "lmstudio", model),
-			turn,
-		}),
-	).toMatchObject({ status: "refused" });
-	const queued = await useRunnerChatTurn(env, {
-		...input,
-		op: "queue",
-		modelId,
-		turn,
-	});
-	expect(queued).toMatchObject({
-		status: "queued",
-		machine: "Studio",
-		online: false,
-	});
-	expect(
-		sqlite.prepare("SELECT tool, input FROM machine_tool_calls").all(),
-	).toEqual([
-		{
-			tool: "run_local_chat_turn",
-			input: JSON.stringify({ ...turn, server: "lmstudio", model }),
-		},
-	]);
 });

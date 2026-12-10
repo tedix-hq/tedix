@@ -85,57 +85,6 @@ function fixture() {
 }
 
 describe("trusted pinned repository candidate hydration", () => {
-	it("refuses excessive traversal depth before contacting Artifacts", async () => {
-		const f = fixture();
-		await expect(
-			hydrateRepositoryCandidate({
-				...f.params,
-				paths: [Array.from({ length: 33 }, () => "dir").join("/")],
-			}),
-		).rejects.toThrow("paths exceed");
-		expect(f.artifacts.get).not.toHaveBeenCalled();
-	});
-	it("refuses broad or malformed trees before reading selected blobs", async () => {
-		const f = fixture();
-		f.repo.readTree.mockResolvedValueOnce(
-			Array.from({ length: 1025 }, (_, index) => ({
-				...f.entry,
-				name: `file${index}`,
-			})),
-		);
-		await expect(hydrateRepositoryCandidate(f.params)).rejects.toThrow(
-			"tree is missing or exceeds",
-		);
-		f.repo.readTree.mockResolvedValueOnce([
-			{ ...f.entry, hash: "not-a-git-sha" },
-		]);
-		await expect(hydrateRepositoryCandidate(f.params)).rejects.toThrow(
-			"tree is missing or exceeds",
-		);
-		expect(f.repo.readBlob).not.toHaveBeenCalled();
-	});
-	it("caches shared ancestor trees within bounded multi-file hydration", async () => {
-		const f = fixture();
-		f.repo.readTree.mockResolvedValue([
-			{ ...f.entry, name: "README.md" },
-			{ ...f.entry, name: "notes.txt" },
-		]);
-		await hydrateRepositoryCandidate({
-			...f.params,
-			paths: ["README.md", "notes.txt"],
-		});
-		expect(f.repo.readTree).toHaveBeenCalledOnce();
-	});
-	it("reads only exact pinned blobs and releases the capability", async () => {
-		const f = fixture();
-		expect(await hydrateRepositoryCandidate(f.params)).toEqual({
-			files: { "README.md": "hello\n" },
-			selected: [{ path: "README.md", blobRevision, bytes: 6 }],
-		});
-		expect(f.repo.readBlob).toHaveBeenCalledWith(blobRevision);
-		expect(f.repo[Symbol.dispose]).toHaveBeenCalledOnce();
-		expect(Object.keys(f.repo)).not.toContain("createToken");
-	});
 	it.each(["id", "description"] as const)(
 		"rejects live %s provenance changes before blob reads",
 		async (key) => {

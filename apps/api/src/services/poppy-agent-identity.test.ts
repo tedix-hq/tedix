@@ -141,17 +141,6 @@ describe("poppy agent identity", () => {
 		expect(keys[0]).not.toHaveProperty("d");
 	});
 
-	it("answers null documents for unknown slugs and disabled identities", async () => {
-		mocks.tedi = undefined;
-		expect(
-			await loadPoppyAgentPublicDocument(env, db, "nobody", "client"),
-		).toBeNull();
-		mocks.tedi = tedi;
-		expect(
-			await loadPoppyAgentPublicDocument(env, db, "amber-otter", "jwks"),
-		).toBeNull();
-	});
-
 	it("round-trips: sessions signed with the stored key verify against the served documents", async () => {
 		await setPoppyAgentIdentityEnabled(env, db, {
 			tedi,

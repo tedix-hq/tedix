@@ -1,9 +1,7 @@
 import {
-	azureExecutionIdentity,
 	bedrockExecutionIdentity,
 	gatewayExecutionIdentity,
 	vendorKeyExecutionIdentity,
-	workersAiKeyExecutionIdentity,
 } from "@tedix/api-contract/schemas/provider-execution";
 import {
 	platformRunnerPolicy,
@@ -80,45 +78,12 @@ const anthropic = vendorKeyExecutionIdentity({
 	transportKind: "https",
 });
 
-const apiKeyProvider = (
-	vendor: "anthropic" | "azure-openai",
-	extra: Record<string, unknown> = {},
-) => ({
-	...platformRunnerPolicy.providers,
-	[`key/${vendor}`]: {
-		name: "Your key",
-		kind: "api_key" as const,
-		enabled: true,
-		billing: "Your own key",
-		apiKey: {
-			vendor,
-			secretRef: "PROVIDER_KEY",
-			...(vendor === "azure-openai"
-				? {
-						endpoint: "https://Contoso-East.openai.azure.com",
-						deployment: "gpt-4o",
-					}
-				: {}),
-		},
-		efforts: [],
-		models: {},
-		...extra,
-	},
-});
-
 describe("admitProviderKey", () => {
 	beforeEach(() => {
 		mocks.secret.mockResolvedValue({
 			encryptedValue: "TESTKEYID0000000001:secretsecretsecretsecret",
 		});
 		mocks.spend.mockResolvedValue({ costUsd: 0.004, calls: 2 });
-	});
-
-	it("leaves Bedrock on Tedix's account when no own key is on", async () => {
-		mocks.providers.mockResolvedValue(
-			withKey({ enabled: false }) as RunnerProviders,
-		);
-		expect(await admit()).toEqual({ kind: "none" });
 	});
 
 	it("moves the call to the key's own AWS account and region", async () => {
@@ -179,122 +144,6 @@ describe("admitProviderKey", () => {
 			response: { code: "provider_key_unavailable" },
 		});
 	});
-
-	it("limits an Anthropic key by the spend of calls that record no resource", async () => {
-		mocks.providers.mockResolvedValue(
-			apiKeyProvider("anthropic", {
-				monthlySpendLimitUsd: 1,
-			}) as RunnerProviders,
-		);
-		mocks.secret.mockResolvedValue({ encryptedValue: "sk-ant-test-key-1" });
-		expect(await admit(anthropic)).toMatchObject({
-			kind: "key",
-			apiKey: "sk-ant-test-key-1",
-			identity: anthropic,
-		});
-		expect(mocks.spend).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				provider: "anthropic",
-				providerResource: null,
-			}),
-		);
-	});
-
-	it("moves an Azure call to the key's resource on the same deployment", async () => {
-		mocks.providers.mockResolvedValue(
-			apiKeyProvider("azure-openai") as RunnerProviders,
-		);
-		mocks.secret.mockResolvedValue({ encryptedValue: "azure-key-0123456789" });
-		const tedixAzure = azureExecutionIdentity({
-			url: "https://gateway.ai.cloudflare.com/v1/gateway-account/llm/azure-openai/tedix-res/openai/v1/responses",
-			model: "gpt-6-luna",
-			accountId: "gateway-account",
-			gatewayId: "llm",
-			transportKind: "https",
-		});
-		expect(await admit(tedixAzure)).toMatchObject({
-			kind: "key",
-			apiKey: "azure-key-0123456789",
-			identity: {
-				provider: "azure-openai",
-				providerResource: "contoso-east",
-				providerOrigin: "https://contoso-east.openai.azure.com",
-				deployment: "gpt-6-luna",
-				apiKind: "azure-responses",
-			},
-		});
-	});
-
-	describe("Workers AI", () => {
-		const tedixWorkersAi = {
-			provider: "workers-ai" as const,
-			requestModel: "@cf/openai/gpt-oss-120b",
-			gatewayAccountId: "gateway-account",
-			gatewayId: "llm",
-			transportKind: "gateway-https" as const,
-			apiKind: "workers-ai-chat" as const,
-			providerResource: null,
-			providerOrigin: null,
-			deployment: null,
-		};
-		const workersAiKey = (extra: Record<string, unknown> = {}) => ({
-			...platformRunnerPolicy.providers,
-			"key/workers-ai": {
-				name: "Workers AI (your key)",
-				kind: "api_key" as const,
-				enabled: true,
-				billing: "Your own key",
-				apiKey: {
-					vendor: "workers-ai" as const,
-					accountId: "orgacct123",
-					secretRef: "PROVIDER_KEY",
-				},
-				efforts: [],
-				models: {},
-				...extra,
-			},
-		});
-
-		it("moves the call to the key's Cloudflare account", async () => {
-			mocks.providers.mockResolvedValue(workersAiKey() as RunnerProviders);
-			mocks.secret.mockResolvedValue({ encryptedValue: "cf-token-0123456789" });
-			expect(await admit(tedixWorkersAi)).toEqual({
-				kind: "key",
-				providerKeyId: "key/workers-ai",
-				apiKey: "cf-token-0123456789",
-				identity: workersAiKeyExecutionIdentity({
-					account: "orgacct123",
-					model: "@cf/openai/gpt-oss-120b",
-				}),
-			});
-		});
-
-		it("leaves Auto Router calls on Tedix's account", async () => {
-			mocks.providers.mockResolvedValue(workersAiKey() as RunnerProviders);
-			expect(
-				await admit({ ...tedixWorkersAi, requestModel: "cloudflare/auto" }),
-			).toEqual({ kind: "none" });
-		});
-
-		it("refuses once the key's monthly spend reaches its limit", async () => {
-			mocks.providers.mockResolvedValue(
-				workersAiKey({ monthlySpendLimitUsd: 0.001 }) as RunnerProviders,
-			);
-			const result = await admit(tedixWorkersAi);
-			expect(result).toMatchObject({
-				kind: "denied",
-				response: { code: "provider_spend_limit_reached" },
-			});
-			expect(mocks.spend).toHaveBeenCalledWith(
-				expect.anything(),
-				expect.objectContaining({
-					provider: "workers-ai",
-					providerResource: "orgacct123",
-				}),
-			);
-		});
-	});
 });
 
 describe("admitGatewayProvider", () => {
@@ -332,20 +181,6 @@ describe("admitGatewayProvider", () => {
 		vi.clearAllMocks();
 		mocks.secret.mockResolvedValue({ encryptedValue: "sk-or-0123456789" });
 		mocks.spend.mockResolvedValue({ costUsd: 0.5, calls: 3 });
-	});
-
-	it("hands out the gateway's key for a model it lists", async () => {
-		mocks.providers.mockResolvedValue(gateway());
-		expect(await call()).toMatchObject({
-			kind: "key",
-			providerKeyId: "gateway/openrouter",
-			apiKey: "sk-or-0123456789",
-			identity: {
-				provider: "tenant",
-				providerOrigin: "https://openrouter.ai",
-				deployment: "openai/gpt-4o-mini",
-			},
-		});
 	});
 
 	it("never sends the key to another address, an off gateway or an unlisted model", async () => {

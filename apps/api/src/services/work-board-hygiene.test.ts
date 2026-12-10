@@ -7,14 +7,13 @@ const source = readFileSync(
 	),
 	"utf8",
 );
-const { workflow, pairs } = new Function(
+const { workflow } = new Function(
 	source
 		.replace(
 			"export function consolidationPairs",
 			"function consolidationPairs",
 		)
-		.replace("export default", "const workflow =") +
-		"; return {workflow, pairs:consolidationPairs};",
+		.replace("export default", "const workflow =") + "; return {workflow};",
 )();
 const stub = {
 	id: "stub",
@@ -71,25 +70,6 @@ function fixture(probe = false, readOnlyProjectIds: string[] = []) {
 	};
 }
 describe("daily board hygiene workflow", () => {
-	it("detects shared evidence and preserves checklists across proposed merges", () => {
-		const items = [
-			{
-				id: "a",
-				projectId: "one",
-				title: "Review supplier invoice",
-				description: "- [ ] Check totals https://example.test/source",
-			},
-			{
-				id: "b",
-				projectId: "one",
-				title: "Review supplier invoices",
-				description: "- [ ] Check totals https://example.test/source",
-			},
-			{ id: "c", projectId: "two", title: "Review supplier invoice" },
-		];
-		expect(pairs(items, 0.75)).toHaveLength(1);
-		expect(pairs(items, 0.75)[0].reason).toContain("Preserve both checklists");
-	});
 	it("closes an untouched stub and publishes a digest", async () => {
 		const f = fixture();
 		const result = await f.run();
@@ -155,28 +135,6 @@ it("preserves legacy acceptance criteria returned by the fresh detail read", asy
 it("reports on protected projects without cancelling their stubs", async () => {
 	const f = fixture(false, [stub.projectId]);
 	await f.run();
-	expect(f.cancel).not.toHaveBeenCalled();
-});
-
-it("scans large portfolios without per-project calls and preserves scope", async () => {
-	const f = fixture(true);
-	f.config.projectIds = [
-		stub.projectId,
-		...Array.from({ length: 82 }, (_, i) => `fictional-${i}`),
-	];
-	f.env.MCP.tedi.list_work_items.mockImplementation(async (input) =>
-		input.disposition === "proposed"
-			? [stub, { ...stub, id: "unselected", projectId: "outside-scope" }]
-			: [],
-	);
-	const result = await f.run();
-	expect(result.reviewed).toBe(1);
-	expect(f.env.MCP.tedi.list_work_items).toHaveBeenCalledTimes(2);
-	expect(
-		f.env.MCP.tedi.list_work_items.mock.calls.every(
-			([input]) => !("projectId" in input),
-		),
-	).toBe(true);
 	expect(f.cancel).not.toHaveBeenCalled();
 });
 

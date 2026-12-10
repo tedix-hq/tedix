@@ -26,7 +26,7 @@ import { assertKernelExecutionPolicyClaim } from "../kernel/runtime-submission-b
 
 const PAGE = 100;
 const MAX_CASE_ATTEMPTS = 3;
-export function tenantBehavioralEvalConversationId(
+function tenantBehavioralEvalConversationId(
 	runId: string,
 	caseId: string,
 	attemptNumber: number,
@@ -36,9 +36,7 @@ export function tenantBehavioralEvalConversationId(
 }
 const EFFECT_EVENT =
 	/^(tool\.|approval\.|delegation\.|subagent\.|workstation\.|workflow\.|work_item\.)/;
-export function tenantBehavioralEvalEventObservations(
-	events: RuntimeStreamEvent[],
-) {
+function tenantBehavioralEvalEventObservations(events: RuntimeStreamEvent[]) {
 	let terminalStatus: string | null = null,
 		effectObserved = false;
 	for (const event of events) {
@@ -48,7 +46,7 @@ export function tenantBehavioralEvalEventObservations(
 	}
 	return { terminalStatus, effectObserved };
 }
-export function tenantBehavioralEvalMetadataObservation(
+function tenantBehavioralEvalMetadataObservation(
 	metadata: Record<string, unknown> | undefined,
 ) {
 	const observation =
@@ -71,7 +69,7 @@ export function tenantBehavioralEvalMetadataObservation(
 				: null,
 	};
 }
-export function tenantBehavioralEvalExecutionReceipt(
+function tenantBehavioralEvalExecutionReceipt(
 	metadata: Record<string, unknown> | undefined,
 ): TenantBehavioralEvalExecutionReceipt {
 	const object = (value: unknown): Record<string, unknown> =>
@@ -106,7 +104,7 @@ export function tenantBehavioralEvalExecutionReceipt(
 				: null,
 	};
 }
-export function isTenantBehavioralEvalStreamDrained(input: {
+function isTenantBehavioralEvalStreamDrained(input: {
 	previouslyClosed: boolean;
 	currentClosed: boolean;
 	eventCount: number;
@@ -120,7 +118,7 @@ export function isTenantBehavioralEvalStreamDrained(input: {
 		input.nextOffset === input.storedCursor
 	);
 }
-export function mergeTenantBehavioralEvalEffectsSuppressed(input: {
+function mergeTenantBehavioralEvalEffectsSuppressed(input: {
 	previous: boolean | null;
 	effectObserved: boolean;
 	terminalMetadata: boolean | null | undefined;
@@ -144,7 +142,7 @@ async function bounded<T>(operation: Promise<T>): Promise<T> {
 		clearTimeout(timer!);
 	}
 }
-export async function ensureTenantBehavioralEvalHomeRun(input: {
+async function ensureTenantBehavioralEvalHomeRun(input: {
 	db: DbClient;
 	runId: string;
 	organizationId: string;
@@ -188,7 +186,7 @@ type TenantBehavioralEvalHomeRun = {
 	metadata?: Record<string, unknown>;
 };
 
-export function isTenantBehavioralEvalStalledHomeRun(
+function isTenantBehavioralEvalStalledHomeRun(
 	run: TenantBehavioralEvalHomeRun,
 ): boolean {
 	const marker = run.metadata?.kernelReconciliation;
@@ -200,7 +198,7 @@ export function isTenantBehavioralEvalStalledHomeRun(
 		(marker as Record<string, unknown>).action === "mark_stalled"
 	);
 }
-export function tenantBehavioralEvalRetryableHomeFailure(
+function tenantBehavioralEvalRetryableHomeFailure(
 	run: TenantBehavioralEvalHomeRun,
 ): "mark_stalled" | "model_unavailable" | null {
 	if (run.status !== "failed") return null;
@@ -270,7 +268,7 @@ async function assertTenantBehavioralEvalHomeRun(
 		throw new Error("Evaluation Home input evidence is missing or conflicting");
 }
 
-export function assertTenantBehavioralEvalStreamPage(input: {
+function assertTenantBehavioralEvalStreamPage(input: {
 	runId: string;
 	conversationId: string;
 	offset: number;
@@ -291,7 +289,7 @@ export function assertTenantBehavioralEvalStreamPage(input: {
 	)
 		throw new Error("Evaluation Home event stream is missing or conflicting");
 }
-export function gradeTenantBehavioralEvalCase(
+function gradeTenantBehavioralEvalCase(
 	spec: TenantBehavioralEvalRevisionSpec["cases"][number],
 	state: {
 		selectedRoute: string | null;

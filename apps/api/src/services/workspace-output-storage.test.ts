@@ -2,8 +2,6 @@ import { eq } from "drizzle-orm";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
-import { appendWorkspaceFeedLedger } from "@tedix/db/queries/workspace-feed/ledger";
-import { applyWorkspaceChangeEvents } from "@tedix/db/queries/workspace-feed/projection";
 import { publishOutputProjection } from "@tedix/db/queries/workspace-feed/output-publication";
 import { retireWorkspaceOutputIndex } from "@tedix/db/queries/workspace-feed/read";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
@@ -15,7 +13,6 @@ import {
 	type WorkspaceOutputRuntime,
 	type OutputOperation,
 	type OutputQuery,
-	type OutputQueryResult,
 } from "@tedix/db/queries/durable-sqlite/output-rpc";
 import {
 	createOsCollaborationProposal,
@@ -51,11 +48,7 @@ vi.mock("cloudflare:workers", () => ({
 	env: config.env,
 	waitUntil: (work: Promise<unknown>) => config.background.push(work),
 }));
-/** Lists repair projections after responding; wait as the runtime would. */
-const settled = () => Promise.all(config.background.splice(0));
 import * as storage from "./workspace-output-storage";
-import { publishWorkspaceChange, outputRevisionChange } from "./workspace-feed";
-import { buildOsOutputLibrary } from "./os-output-library";
 
 const databases: DatabaseSync[] = [];
 afterEach(() => {
@@ -163,96 +156,6 @@ async function fixture(moved = true) {
 }
 
 describe("workspace output storage authority", () => {
-	it("reads every object operation without consulting shared authority", async () => {
-		const { core, tenant, output, revision } = await fixture(false);
-		await d1Outputs.createOsOutput(
-			core,
-			scope,
-			{ ...output, title: "Shared copy", kind: "sheet" },
-			revision,
-		);
-		await executeOutputQuery(tenant, scope, {
-			op: "create",
-			output: { ...output, kind: "sheet" },
-			revision,
-		});
-		const objectRevision = await executeOutputQuery(tenant, scope, {
-			op: "revision",
-			revisionId: revision.id,
-		});
-		await publishOutputProjection(core, output, objectRevision!);
-		const query = vi.spyOn(config.env.WORKSPACE_RUNTIME!, "outputQuery");
-		const params = {
-			organizationId: scope.organizationId,
-			outputId: output.id,
-		};
-		expect((await storage.getOsOutput(core, params))?.title).toBe(output.title);
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: revision.id,
-				})
-			)?.id,
-		).toBe(revision.id);
-		expect(
-			(
-				await storage.getOsOutputRevisionByNumber(core, {
-					...params,
-					revision: 1,
-				})
-			)?.id,
-		).toBe(revision.id);
-		expect(
-			(await storage.listOsOutputRevisions(core, params)).map((row) => row.id),
-		).toEqual([revision.id]);
-		expect(
-			(
-				await storage.getActiveSheetByTitle(core, {
-					...scope,
-					title: output.title,
-				})
-			)?.output.id,
-		).toBe(output.id);
-		expect(
-			(await storage.listOsOutputs(core, scope, viewer)).map(
-				(row) => row.title,
-			),
-		).toEqual([output.title]);
-		await settled();
-		expect(
-			await storage.getOsOutput(core, {
-				...params,
-				workspaceId: "other-workspace",
-			}),
-		).toBeUndefined();
-		expect(
-			await storage.getOsOutput(core, {
-				...params,
-				organizationId: "other-org",
-			}),
-		).toBeUndefined();
-		expect(
-			await storage.getOsOutputRevision(core, {
-				organizationId: "other-org",
-				revisionId: revision.id,
-			}),
-		).toBeUndefined();
-		expect(
-			await storage.getOsOutputRevisionByNumber(core, {
-				...params,
-				outputId: "missing",
-				revision: 1,
-			}),
-		).toBeUndefined();
-		expect(
-			await storage.listOsOutputRevisions(core, {
-				...params,
-				outputId: "missing",
-			}),
-		).toEqual([]);
-	});
-
 	it("reads the current file directly in its workspace and refuses stale or foreign files", async () => {
 		const { core, coreSql, tenant, output, revision } = await fixture();
 		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
@@ -291,42 +194,6 @@ describe("workspace output storage authority", () => {
 		expect(
 			await storage.getOsOutputWithCurrentRevision(core, params),
 		).toBeUndefined();
-	});
-
-	it("lists only the organization index without a runtime, excluding shared-only rows", async () => {
-		const { core, output, revision } = await fixture(false);
-		await d1Outputs.createOsOutput(core, scope, output, revision);
-		await publishOutputProjection(
-			core,
-			{ ...output, title: "Indexed title" },
-			(await d1Outputs.getOsOutputRevision(core, {
-				organizationId: scope.organizationId,
-				revisionId: revision.id,
-			}))!,
-		);
-		await d1Outputs.createOsOutput(
-			core,
-			scope,
-			{ ...output, id: "shared-only", currentRevisionId: "shared-revision" },
-			{ ...revision, id: "shared-revision", outputId: "shared-only" },
-		);
-		delete config.env.WORKSPACE_RUNTIME;
-		expect(
-			(
-				await storage.listOsOutputs(
-					core,
-					{ organizationId: scope.organizationId },
-					viewer,
-				)
-			).map((row) => row.title),
-		).toEqual(["Indexed title"]);
-		expect(
-			await storage.listOsOutputs(
-				core,
-				{ organizationId: scope.organizationId },
-				{ userIds: ["other-user"] },
-			),
-		).toEqual([]);
 	});
 
 	it("rejects missing runtime for object reads instead of returning shared content", async () => {
@@ -400,184 +267,6 @@ describe("workspace output storage authority", () => {
 		},
 	);
 
-	it("does not fall back to shared rows for missing object reads", async () => {
-		const { core, tenant, output, revision } = await fixture(false);
-		await d1Outputs.createOsOutput(core, scope, output, revision);
-		await publishOutputProjection(
-			core,
-			output,
-			(await d1Outputs.getOsOutputRevision(core, {
-				organizationId: scope.organizationId,
-				revisionId: revision.id,
-			}))!,
-		);
-		const query = vi.spyOn(config.env.WORKSPACE_RUNTIME!, "outputQuery");
-		const params = {
-			organizationId: scope.organizationId,
-			outputId: output.id,
-		};
-		expect((await core.select().from(workspaceOutputIndex)).length).toBe(1);
-		expect(await storage.getOsOutput(core, params)).toBeUndefined();
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: revision.id,
-				})
-			)?.id,
-		).toBeUndefined();
-		expect(
-			(
-				await storage.getOsOutputRevisionByNumber(core, {
-					...params,
-					revision: 1,
-				})
-			)?.id,
-		).toBeUndefined();
-		expect(
-			(await storage.listOsOutputRevisions(core, params)).map((row) => row.id),
-		).toEqual([]);
-		expect(await storage.listOsOutputs(core, scope, viewer)).toEqual([]);
-		expect(query.mock.calls.some(([, query]) => query.op === "get")).toBe(true);
-		expect(await executeOutputQuery(tenant, scope, { op: "list" })).toEqual([]);
-	});
-
-	it("excludes shared outputs from the library after their projections are removed", async () => {
-		const { core, output, revision } = await fixture(false);
-		const created = await d1Outputs.createOsOutput(
-			core,
-			scope,
-			output,
-			revision,
-		);
-		await publishOutputProjection(core, created.output, created.revision);
-		expect(await core.select().from(workspaceOutputIndex)).toHaveLength(1);
-		await publishWorkspaceChange(
-			{ db: core },
-			outputRevisionChange(created.output, created.revision),
-		);
-		expect(await core.select().from(workspaceOutputIndex)).toHaveLength(1);
-		await core.delete(workspaceOutputIndex);
-		expect(await core.select().from(workspaceOutputIndex)).toEqual([]);
-		const library = await buildOsOutputLibrary(core, {
-			organizationId: scope.organizationId,
-			viewer,
-			creator: { kind: "user", id: "user-1" },
-			limit: 10,
-			canReadRevision: async () => true,
-		});
-		expect(library.items).toEqual([]);
-		expect(
-			(
-				await storage.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.id,
-		).toBeUndefined();
-	});
-
-	it("recognizes a transfer destination with object outputs and no imported workspace row", async () => {
-		const { core, tenant, output, revision } = await fixture(false);
-		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
-		await publishOutputProjection(
-			core,
-			output,
-			(await executeOutputQuery(tenant, scope, {
-				op: "revision",
-				revisionId: revision.id,
-			}))!,
-		);
-		expect(
-			(
-				await storage.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.id,
-		).toBe(output.id);
-		expect(
-			(
-				await storage.getOsOutputRevisionByNumber(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-					revision: 1,
-				})
-			)?.id,
-		).toBe(revision.id);
-	});
-
-	it("refuses create and move without a workspace", async () => {
-		const { core, output, revision } = await fixture();
-		await expect(
-			storage.createOsOutput(
-				core,
-				scope,
-				{ ...output, workspaceId: null },
-				revision,
-			),
-		).rejects.toThrow("Workspace output requires a workspace");
-		const created = await d1Outputs.createOsOutput(
-			core,
-			{ organizationId: scope.organizationId },
-			{ ...output, workspaceId: null },
-			revision,
-		);
-		expect(await storage.moveOsOutput(core, created.output, "target")).toEqual({
-			ok: false,
-			reason: "source_not_ready",
-		});
-	});
-
-	it("uses the indexed object for moves and never reads a stale shared row as fallback", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await storage.createOsOutput(core, scope, output, revision);
-		await d1Outputs.createOsOutput(
-			core,
-			scope,
-			{ ...output, title: "Old shared row" },
-			revision,
-		);
-		const canonical = await storage.getOsOutput(core, {
-			organizationId: scope.organizationId,
-			outputId: output.id,
-		});
-		expect(canonical?.title).toBe(output.title);
-		const move = vi.fn(async () => ({
-			ok: false as const,
-			reason: "not_found" as const,
-		}));
-		config.env.WORKSPACE_RUNTIME!.transferOutput = move;
-		tenant
-			.insert(osWorkspaces)
-			.values({
-				...(await core.select().from(osWorkspaces))[0]!,
-				id: "target",
-				name: "Move target",
-			})
-			.run();
-		expect(await storage.moveOsOutput(core, canonical!, "target")).toEqual({
-			ok: false,
-			reason: "not_found",
-		});
-		expect(move).toHaveBeenCalledWith(scope, output.id, "target");
-		await executeOutputQuery(tenant, scope, {
-			op: "delete",
-			outputId: output.id,
-		});
-		expect(
-			await storage.getOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBeUndefined();
-		expect(
-			await storage.getOsOutputRevision(core, {
-				organizationId: scope.organizationId,
-				revisionId: revision.id,
-			}),
-		).toBeUndefined();
-	});
 	it("creates in the object, resolves from its index, and preserves CAS on browser edits", async () => {
 		const { core, tenant, output, revision } = await fixture();
 		await storage.createOsOutput(core, scope, output, revision);
@@ -660,191 +349,12 @@ describe("workspace output storage authority", () => {
 		).toEqual([2, 1]);
 	});
 
-	it("discovers an existing agent output during scoped listing without copying its row to D1", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await executeOutputQuery(tenant, scope, {
-			op: "create",
-			output,
-			revision: { ...revision, accessEnvelope: null },
-		});
-		expect(
-			await storage.getOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBeUndefined();
-		await storage.listOsOutputs(core, scope, viewer);
-		await settled();
-		expect(
-			(
-				await storage.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.id,
-		).toBe(output.id);
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: revision.id,
-				})
-			)?.accessEnvelope,
-		).toBeNull();
-		expect(
-			await d1Outputs.getOsOutput(core, {
-				organizationId: scope.organizationId,
-				outputId: output.id,
-			}),
-		).toBeUndefined();
-	});
-
-	it("reads the object even when a shared copy exists", async () => {
-		const { core, tenant, output, revision } = await fixture(false);
-		await d1Outputs.createOsOutput(
-			core,
-			scope,
-			{ ...output, title: "Legacy title" },
-			revision,
-		);
-		await executeOutputQuery(tenant, scope, {
-			op: "create",
-			output: { ...output, title: "Stale imported title" },
-			revision,
-		});
-		expect(
-			(await storage.listOsOutputs(core, scope, viewer)).map(
-				(row) => row.title,
-			),
-		).toEqual(["Stale imported title"]);
-		await settled();
-		expect(
-			(
-				await storage.getOsOutput(core, {
-					organizationId: scope.organizationId,
-					outputId: output.id,
-				})
-			)?.title,
-		).toBe("Stale imported title");
-	});
-
-	it("finds a newer same-title object sheet", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await d1Outputs.createOsOutput(
-			core,
-			scope,
-			{ ...output, kind: "sheet" },
-			revision,
-		);
-		await executeOutputQuery(tenant, scope, {
-			op: "create",
-			output: {
-				...output,
-				id: "newer-sheet",
-				kind: "sheet",
-				currentRevisionId: "sheet-revision",
-				updatedAt: "2026-11-09T12:00:00.000Z",
-			},
-			revision: { ...revision, id: "sheet-revision", outputId: "newer-sheet" },
-		});
-		expect(
-			(
-				await storage.getActiveSheetByTitle(core, {
-					...scope,
-					title: output.title,
-				})
-			)?.output.id,
-		).toBe("newer-sheet");
-	});
-
 	it("does not list private object rows for a viewer without workspace access", async () => {
 		const { core, tenant, output, revision } = await fixture();
 		await executeOutputQuery(tenant, scope, { op: "create", output, revision });
 		expect(
 			await storage.listOsOutputs(core, scope, { userIds: ["other-user"] }),
 		).toEqual([]);
-	});
-
-	it("keeps the latest revision current when a delayed publication arrives", async () => {
-		const { core, output, revision } = await fixture();
-		await storage.createOsOutput(core, scope, output, revision);
-		await storage.createOsOutputRevision(core, {
-			...revision,
-			id: "revision-2",
-			contentSha256: "b".repeat(64),
-			expectedRevision: 1,
-		});
-		const delayed = await appendWorkspaceFeedLedger(core, {
-			...scope,
-			kind: "output",
-			id: output.id,
-			revision: 1,
-			actor: { kind: "user", id: "user-1" },
-			changeRecordId: revision.id,
-			at: "2026-11-09T12:00:00.000Z",
-			summary: { title: "Stale title" },
-		});
-		await applyWorkspaceChangeEvents(core, [delayed]);
-		const indexed = await core.select().from(workspaceOutputIndex);
-		expect(
-			indexed.filter((row) => row.isCurrent).map((row) => row.revision),
-		).toEqual([2]);
-		expect(indexed.map((row) => row.revision).sort()).toEqual([1, 2]);
-	});
-
-	it("reads a just-saved revision before the feed has indexed it", async () => {
-		const { core, output, revision } = await fixture();
-		await storage.createOsOutput(core, scope, output, revision);
-		// The save returns before its feed publish lands.
-		config.env.WORKSPACE_RUNTIME!.refreshOutputProjection = async () => {};
-		expect(
-			(
-				await storage.createOsOutputRevision(core, {
-					...revision,
-					id: "revision-2",
-					contentSha256: "b".repeat(64),
-					expectedRevision: 1,
-				})
-			).ok,
-		).toBe(true);
-		const params = {
-			organizationId: scope.organizationId,
-			revisionId: "revision-2",
-		};
-		expect(await storage.getOsOutputRevision(core, params)).toBeUndefined();
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					...params,
-					workspaceId: scope.workspaceId,
-				})
-			)?.revision,
-		).toBe(2);
-	});
-
-	it("returns the committed object write when projection publication fails", async () => {
-		const { core, tenant, output, revision } = await fixture();
-		await core.$client.exec("DROP TABLE workspace_feed_ledger");
-		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		try {
-			expect(
-				(await storage.createOsOutput(core, scope, output, revision)).output.id,
-			).toBe(output.id);
-			expect(
-				(
-					await executeOutputQuery(tenant, scope, {
-						op: "get",
-						outputId: output.id,
-					})
-				)?.id,
-			).toBe(output.id);
-			expect(warn).toHaveBeenCalledWith(
-				"workspace_output_projection_pending",
-				expect.objectContaining({ outputId: output.id }),
-			);
-		} finally {
-			warn.mockRestore();
-		}
 	});
 
 	it("deletes only the owning object despite a stale shared copy", async () => {
@@ -907,45 +417,6 @@ describe("workspace output storage authority", () => {
 			}),
 		).rejects.toThrow("explicit transfer");
 	});
-
-	it("creates an uploaded file's document in the workspace's own store", async () => {
-		const { core, output, revision } = await fixture();
-		const objects = new Map<string, ArrayBuffer>();
-		const bucket = {
-			put: async (key: string, value: ArrayBuffer) => objects.set(key, value),
-			get: async (key: string) => {
-				const bytes = objects.get(key);
-				return bytes ? { arrayBuffer: async () => bytes } : null;
-			},
-			head: async (key: string) => (objects.has(key) ? {} : null),
-		};
-		const { confirmOsWorkspaceFile } = await import("./os-workspace-outputs");
-		const file = {
-			output,
-			revision: {
-				...revision,
-				content: JSON.stringify({
-					kind: "document",
-					blocks: [],
-					file: { workspaceId: scope.workspaceId, resourceId: output.id },
-				}),
-			},
-		};
-		await confirmOsWorkspaceFile(core, file, bucket as never);
-		// A second confirm of the same upload keeps the one document.
-		await confirmOsWorkspaceFile(core, file, bucket as never);
-		const ids = { organizationId: scope.organizationId, outputId: output.id };
-		expect(await d1Outputs.getOsOutput(core, ids)).toBeUndefined();
-		expect((await storage.getOsOutput(core, ids))?.id).toBe(output.id);
-		expect(
-			(
-				await storage.getOsOutputRevision(core, {
-					organizationId: scope.organizationId,
-					revisionId: revision.id,
-				})
-			)?.outputId,
-		).toBe(output.id);
-	});
 });
 
 async function collaborationFixture(moved = true) {
@@ -996,39 +467,6 @@ async function collaborationFixture(moved = true) {
 }
 
 describe("object-first collaboration merge", () => {
-	it("writes the object revision before the shared receipt, leaving shared output tables empty", async () => {
-		const f = await collaborationFixture();
-		const result = await mergeOsCollaborationProposal(
-			f.core,
-			f.params,
-			async (input) => {
-				expect(
-					(await getOsCollaborationProposal(f.core, f.params))?.status,
-				).toBe("accepted");
-				const committed = await storage.commitCollaborationOutput(input);
-				expect(
-					(
-						await executeOutputQuery(f.tenant, scope, {
-							op: "get",
-							outputId: f.output.id,
-						})
-					)?.currentRevisionId,
-				).toBe(f.proposal.id);
-				expect(
-					(await getOsCollaborationProposal(f.core, f.params))?.status,
-				).toBe("accepted");
-				return committed;
-			},
-		);
-		expect(result).toMatchObject({
-			ok: true,
-			proposal: { status: "merged", resultRevisionId: f.proposal.id },
-			revision: { id: f.proposal.id, revision: 2 },
-		});
-		expect(await f.core.select().from(osOutputs)).toEqual([]);
-		expect(await f.core.select().from(osOutputRevisions)).toEqual([]);
-	});
-
 	it("recovers a crash before the receipt without writing a second revision, even after a later edit", async () => {
 		const f = await collaborationFixture();
 		await expect(

@@ -49,7 +49,7 @@ export async function pushEndpointKey(endpoint: string) {
 	);
 	return `subscription:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
-export function pushKind(
+function pushKind(
 	event: Pick<KernelRuntimeEvent, "kind" | "payload">,
 ): WebPushKind | null {
 	if (event.kind === "approval.requested") return "approval";
@@ -62,7 +62,7 @@ export function pushKind(
 		return "needs_input";
 	return event.payload?.status === "completed" ? "finished" : null;
 }
-export function shouldPush(input: {
+function shouldPush(input: {
 	kind: WebPushKind;
 	personStarted: boolean;
 	visible: boolean;

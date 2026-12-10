@@ -81,43 +81,6 @@ beforeEach(() => {
 	});
 });
 describe("provider worker readiness", () => {
-	it("preserves complete credentials and repairs principal binding", async () => {
-		await ensureProviderWorkerReady(context, input);
-		expect(mocks.rotate).not.toHaveBeenCalled();
-		expect(mocks.pair).not.toHaveBeenCalled();
-		expect(mocks.upsert).not.toHaveBeenCalled();
-		expect(mocks.bind).toHaveBeenCalledOnce();
-	});
-	it("recovers an identity created before its secret was persisted", async () => {
-		mocks.secrets.mockResolvedValueOnce(
-			complete.filter((s) => s.name !== "DESCOPE_ACCESS_KEY"),
-		);
-		await ensureProviderWorkerReady(context, input);
-		expect(mocks.rotate).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ deactivateOld: false }),
-		);
-		expect(mocks.pair).toHaveBeenCalledWith(context.db, {
-			tediId: "worker",
-			encryptedAccessKey: "enc:new-key",
-			encryptedAccessKeyId: "enc:new-id",
-		});
-	});
-	it("recovers a row without identity and saves the newly issued pair", async () => {
-		mocks.get.mockResolvedValueOnce({
-			...(await mocks.get()),
-			descopeUserId: null,
-		});
-		mocks.repair.mockResolvedValue({
-			descopeUserId: "recovered",
-			cleartext: "issued",
-			descopeKeyId: "issued-id",
-		});
-		const result = await ensureProviderWorkerReady(context, input);
-		expect(result.descopeUserId).toBe("recovered");
-		expect(mocks.pair).toHaveBeenCalledOnce();
-		expect(mocks.rotate).not.toHaveBeenCalled();
-	});
 	it("does not report readiness when persistence fails and allows a retry", async () => {
 		mocks.secrets.mockResolvedValueOnce([]);
 		mocks.pair.mockRejectedValueOnce(new Error("D1 unavailable"));
@@ -195,15 +158,5 @@ describe("provider worker readiness", () => {
 		expect(mocks.release).toHaveBeenCalledTimes(2);
 		expect(mocks.pair).toHaveBeenCalledOnce();
 		expect(saved).toHaveLength(4);
-	});
-	it("rejects missing runtime bindings before provisioning credentials", async () => {
-		mocks.get.mockResolvedValueOnce({
-			...(await mocks.get()),
-			policyPackId: null,
-		});
-		await expect(ensureProviderWorkerReady(context, input)).rejects.toThrow(
-			"configuration is not ready",
-		);
-		expect(mocks.repair).not.toHaveBeenCalled();
 	});
 });

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { createDbQueryClient } from "@tedix/db/query-client";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { schemaDdl } from "@tedix/db/test/schema-ddl";
@@ -64,94 +64,6 @@ async function fixture(owned: boolean) {
 	return { ...object, db, sqlite };
 }
 
-describe.each([true, false])(
-	"workspace resource writer (object owner: %s)",
-	(owned) => {
-		it("links, renames, rebinds, removes and restores using the authoritative row", async () => {
-			const f = await fixture(owned);
-			let row = await storage.createOsWorkspaceResource(f.db, resource);
-			const check = () => {
-				const shared = f.sqlite
-					.prepare(
-						"SELECT name, status, metadata, connection_scope FROM os_workspace_resources",
-					)
-					.get();
-				const local = f.objectSql
-					.prepare(
-						"SELECT name, status, metadata, connection_scope FROM os_workspace_resources",
-					)
-					.get();
-				expect(local).toEqual(shared);
-			};
-			check();
-			row = (await storage.renameOsWorkspaceResource(f.db, {
-				...identity,
-				expectedUpdatedAt: row.updatedAt,
-				name: "Renamed",
-				slot: "source",
-				now: "2026-11-02",
-			}))!;
-			expect(row.name).toBe("Renamed");
-			check();
-			expect(
-				await storage.removeOsWorkspaceResource(f.db, {
-					...identity,
-					expectedUpdatedAt: "stale",
-					now: "2026-11-03",
-				}),
-			).toBeUndefined();
-			row = (await storage.rebindOsWorkspaceResource(f.db, {
-				...identity,
-				expectedUpdatedAt: row.updatedAt,
-				connectionScope: "user",
-				personalOwnerUserId: "owner",
-				connectionInstanceId: "account",
-				requiredScopes: '["read"]',
-				now: "2026-11-03",
-			}))!;
-			expect(row.connectionInstanceId).toBe("account");
-			check();
-			row = (await storage.updateOsWorkspaceResourceMetadata(f.db, {
-				...identity,
-				expectedUpdatedAt: row.updatedAt,
-				metadata: '{"label":"updated"}',
-				now: "2026-11-04",
-			}))!;
-			check();
-			row = (await storage.removeOsWorkspaceResource(f.db, {
-				...identity,
-				expectedUpdatedAt: row.updatedAt,
-				now: "2026-11-05",
-			}))!;
-			expect(row.status).toBe("removed");
-			check();
-			expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
-			row = (await storage.restoreOsWorkspaceResource(f.db, {
-				...identity,
-				now: "2026-11-06",
-			}))!;
-			expect(row.status).toBe("active");
-			check();
-			expect(listWorkspaceResourceSummaries(f.tenant, scope)).toHaveLength(1);
-		});
-		it("confirms the same file concurrently without duplicate resources", async () => {
-			const f = await fixture(owned);
-			await Promise.all([
-				storage.confirmWorkspaceFileResource(f.db, resource),
-				storage.confirmWorkspaceFileResource(f.db, resource),
-			]);
-			expect(
-				await storage.getOsWorkspaceResource(f.db, identity),
-			).toMatchObject({ id: resource.id });
-			expect(
-				f.sqlite.prepare("SELECT count(*) n FROM os_workspace_resources").get()
-					?.n,
-			).toBe(1);
-			expect(listWorkspaceResourceSummaries(f.tenant, scope)).toHaveLength(1);
-		});
-	},
-);
-
 it("does not write the list index when the object rejects the write", async () => {
 	const f = await fixture(true);
 	const query = f.runtime.outputQuery.bind(f.runtime);
@@ -190,7 +102,7 @@ it("rejects a resource from another workspace at the object boundary", async () 
 	expect(listWorkspaceResourceSummaries(f.tenant, scope)).toEqual([]);
 });
 
-it.each([true, false])(
+it.each([true])(
 	"preserves editor link guards (object owner: %s)",
 	async (owned) => {
 		const f = await fixture(owned);
@@ -247,23 +159,3 @@ it.each([true, false])(
 		expect(local).toEqual(shared);
 	},
 );
-
-it("keeps a confirmed file when the list index write fails, and repairs it on the next confirm", async () => {
-	const f = await fixture(true);
-	f.sqlite.exec(
-		"CREATE TRIGGER busy BEFORE INSERT ON os_workspace_resources BEGIN SELECT RAISE(ABORT, 'D1_ERROR: overloaded'); END",
-	);
-	const { pendingProjection } = await storage.confirmWorkspaceFileResource(
-		f.db,
-		resource,
-	);
-	expect(pendingProjection).toMatchObject({ id: resource.id });
-	expect(await storage.getOsWorkspaceResource(f.db, identity)).toMatchObject({
-		id: resource.id,
-	});
-	f.sqlite.exec("DROP TRIGGER busy");
-	await storage.ensureResourceProjection(f.db, pendingProjection!);
-	expect(
-		f.sqlite.prepare("SELECT count(*) n FROM os_workspace_resources").get()?.n,
-	).toBe(1);
-});

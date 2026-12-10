@@ -20,7 +20,7 @@ export function toolNameWords(value: string): string[] {
  * guess the gates fall back on today; it is recorded, never stored on the
  * row, because a wrong guess written down would read as a declaration.
  */
-export function guessToolClassFromName(
+function guessToolClassFromName(
 	toolId: string,
 ): "destructive" | "write" | "no_write_verb" {
 	const words = toolNameWords(toolId);
@@ -29,7 +29,7 @@ export function guessToolClassFromName(
 	return "no_write_verb";
 }
 
-export type UndeclaredToolClassSummary = {
+type UndeclaredToolClassSummary = {
 	total: number;
 	/** Annotations state the answer; a re-sync writes it. */
 	fromAnnotations: { read: number; write: number; destructive: number };

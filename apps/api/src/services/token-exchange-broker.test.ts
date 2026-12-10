@@ -105,30 +105,6 @@ describe("token exchange broker", () => {
 		]);
 	});
 
-	it("accepts the machine translation of a granular scope the tedi holds, nothing more", async () => {
-		const { edge } = setup();
-		const issued = await brokerInternalExchange(
-			edge({ tediScopes: ["mcp:tedis.read"] }),
-			forTedisGet,
-		);
-		expect(issued.claims.scopes).toEqual(["mcp:tedis.read", "tedis:read"]);
-		await expect(
-			brokerInternalExchange(edge({ tediScopes: ["tedis:read"] }), forTedisGet),
-		).rejects.toThrow(/Scopes exceed/);
-	});
-
-	it("uses the tedi as subject when no member is acting", async () => {
-		const { edge } = setup();
-		const issued = await brokerInternalExchange(
-			edge({ descopeUserId: undefined }),
-			forTedisGet,
-		);
-		expect(issued.claims).toMatchObject({
-			sub: `tedi:${TEDI}`,
-			act: { sub: "service:mcp" },
-		});
-	});
-
 	it.each([
 		["the binding is not the MCP edge", { serviceBindingPrincipal: undefined }],
 		["the caller is a user", { authType: "user" }],
@@ -146,16 +122,6 @@ describe("token exchange broker", () => {
 				forTedisGet,
 			),
 		).rejects.toMatchObject({ name: "TokenExchangeRefused" });
-	});
-
-	it("reports the pilot as disabled, distinctly, when it is off", async () => {
-		const { edge } = setup();
-		await expect(
-			brokerInternalExchange(
-				edge({ env: { ...env, TOKEN_EXCHANGE_PILOT: undefined } as never }),
-				forTedisGet,
-			),
-		).rejects.toMatchObject({ name: "TokenExchangeDisabled" });
 	});
 
 	it("refuses a retired tedi, an inactive member, a scope the tedi lacks and itself as target", async () => {

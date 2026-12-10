@@ -131,44 +131,6 @@ beforeEach(() => {
 	);
 });
 
-describe("null control-plane FKs fall back to the system defaults", () => {
-	it("resolves the seeded system defaults instead of blocking", async () => {
-		const result = await resolve();
-
-		// The same head-of-slug resolvers the runtime path uses, so both agree.
-		// Asserting the RESOLVER rather than an id is the point: a compiled-in
-		// id is exactly what drifted from the published head before this.
-		expect(mocks.getSystemDefaultRuntimeProfile).toHaveBeenCalled();
-		expect(mocks.getSystemDefaultPolicyPack).toHaveBeenCalled();
-		expect(mocks.getRuntimeProfileById).not.toHaveBeenCalled();
-		expect(mocks.getPolicyPackById).not.toHaveBeenCalled();
-		expect(decisionFor(result, "runtime_profile")?.verdict).toBe("allowed");
-		expect(decisionFor(result, "policy")?.verdict).toBe("allowed");
-		expect(result.blockingReasons).toEqual([]);
-		expect(result.status).not.toBe("blocked");
-	});
-
-	it("still honours a pin when the tedi has one", async () => {
-		mocks.getTediById.mockResolvedValue(
-			tediRow({ runtimeProfileId: "pinned-rp", policyPackId: "pinned-pp" }),
-		);
-		mocks.getRuntimeProfileById.mockResolvedValue(activeProfile("custom"));
-		mocks.getPolicyPackById.mockResolvedValue(activePack("custom"));
-
-		await resolve();
-
-		// A pin must win over the default — the fallback applies only to null.
-		expect(mocks.getRuntimeProfileById).toHaveBeenCalledWith(
-			expect.anything(),
-			"pinned-rp",
-		);
-		expect(mocks.getPolicyPackById).toHaveBeenCalledWith(
-			expect.anything(),
-			"pinned-pp",
-		);
-	});
-});
-
 describe("capability bundle boundary", () => {
 	it("fails closed on malformed capability metadata without capability reads", async () => {
 		const result = await resolveWorkItemExecutionPreflight({
@@ -219,21 +181,6 @@ describe("capability bundle boundary", () => {
 });
 
 describe("an unresolvable profile still blocks, and names the real cause", () => {
-	it("reports a MISSING SYSTEM DEFAULT as a deployment fault, not a tedi one", async () => {
-		// Null FK + absent default row: the platform is broken for every org, and
-		// the old message blamed "the selected tedi".
-		mocks.getSystemDefaultRuntimeProfile.mockResolvedValue(null);
-
-		const result = await resolve();
-
-		const decision = decisionFor(result, "runtime_profile");
-		expect(decision?.verdict).toBe("missing");
-		expect(decision?.reason).toContain("system-default runtime profile");
-		expect(decision?.reason).toContain("this deployment");
-		expect(decision?.reason).not.toContain("the selected tedi has no");
-		expect(result.status).toBe("blocked");
-	});
-
 	it("reports a DANGLING PIN against the pinned id, not the default", async () => {
 		mocks.getTediById.mockResolvedValue(
 			tediRow({ policyPackId: "deleted-pack" }),

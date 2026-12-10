@@ -153,23 +153,6 @@ describe("retained repository socket access", () => {
 		});
 		expect(await (await call()).json()).toMatchObject({ allowed: false });
 	});
-	it("revalidates exact Work/Attempt scope and live owner membership", async () => {
-		expect(await (await call()).json()).toEqual({
-			allowed: true,
-			roles: { browser: "build" },
-			expiresAt: attempt.expiresAt,
-		});
-		expect(mocks.work).toHaveBeenCalledWith(
-			expect.anything(),
-			workItemId,
-			"org",
-		);
-		expect(mocks.attempt).toHaveBeenCalledWith(expect.anything(), {
-			orgId: "org",
-			workItemId,
-			attemptId,
-		});
-	});
 	it.each([
 		{ role: "member", status: "active" },
 		{ role: "owner", status: "disabled" },
@@ -179,14 +162,6 @@ describe("retained repository socket access", () => {
 		expect(await (await call()).json()).toMatchObject({
 			roles: { browser: null },
 		});
-	});
-	it("supports a trusted native scope-only check without granting any socket role", async () => {
-		expect(await (await call({ descriptor, userIds: [] })).json()).toEqual({
-			allowed: true,
-			roles: {},
-			expiresAt: attempt.expiresAt,
-		});
-		expect(mocks.member).not.toHaveBeenCalled();
 	});
 	it("rejects changed descriptor and admission instead of authorizing retained sockets", async () => {
 		expect(

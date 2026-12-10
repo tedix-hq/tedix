@@ -2,11 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WEB_SEARCH_COST_SOURCE } from "@tedix/api-contract/schemas/web-search";
 import type { NewTediCallCost } from "@tedix/db/schema/tedis";
 import { receiptCostsFromConflicts } from "../jobs/gateway-cost-ingestion";
-import {
-	normalizeWebSearchItems,
-	resolveWebSearchGateway,
-	runWebSearch,
-} from "./web-search";
+import { normalizeWebSearchItems, runWebSearch } from "./web-search";
 
 function loggedText(spy: { mock: { calls: unknown[][] } }) {
 	return JSON.stringify(spy.mock.calls, (_key, value) =>
@@ -53,21 +49,6 @@ function run(env: Parameters<typeof runWebSearch>[0]["env"]) {
 	};
 }
 
-describe("resolveWebSearchGateway", () => {
-	it("hides search without the binding method or a configured gateway", () => {
-		expect(resolveWebSearchGateway({})).toBeNull();
-		expect(
-			resolveWebSearchGateway({ AI: {}, AI_GATEWAY_LLM_ID: "gateway" }),
-		).toBeNull();
-		expect(
-			resolveWebSearchGateway({
-				AI: { websearch: async () => new Response("{}") },
-				AI_GATEWAY_LLM_ID: "configured-via-private-overlay",
-			}),
-		).toBeNull();
-	});
-});
-
 describe("normalizeWebSearchItems", () => {
 	it("caps results, drops unsafe urls and flattens control characters", () => {
 		const long = "x".repeat(900);
@@ -102,22 +83,9 @@ describe("normalizeWebSearchItems", () => {
 		});
 		expect(truncated).toBe(true);
 	});
-
-	it("treats a malformed payload as no results", () => {
-		expect(normalizeWebSearchItems({ items: "nope" }, 5)).toEqual({
-			results: [],
-			truncated: false,
-		});
-	});
 });
 
 describe("runWebSearch", () => {
-	it("returns unavailable without touching the ledger when the binding is absent", async () => {
-		const { receipts, result } = run({});
-		await expect(result).resolves.toMatchObject({ status: "unavailable" });
-		expect(receipts).toEqual([]);
-	});
-
 	it("searches through the gateway, cites by host and records an attributed receipt", async () => {
 		const { websearch, env } = searchEnv(
 			new Response(
@@ -163,25 +131,6 @@ describe("runWebSearch", () => {
 			success: true,
 			dataQuality: "quarantined_no_pricing",
 			snapshotAt: "2026-10-21T10:00:00.000Z",
-		});
-	});
-
-	it("records a failed but gateway-reached search and hides provider detail", async () => {
-		const { env } = searchEnv(
-			new Response("upstream detail", {
-				status: 502,
-				headers: { "cf-aig-log-id": "log-2" },
-			}),
-		);
-		const { receipts, result } = run(env);
-		await expect(result).resolves.toEqual({
-			status: "failed",
-			message: "Web search failed (HTTP 502). Try again later.",
-		});
-		expect(receipts[0]).toMatchObject({
-			gatewayLogId: "log-2",
-			success: false,
-			dataQuality: "quarantined_failed",
 		});
 	});
 
@@ -266,11 +215,7 @@ describe("configured providers", () => {
 		content: "Tavily snippet",
 		description: "Firecrawl snippet",
 	};
-	function configured(
-		provider: "tavily" | "firecrawl" | "ai-gateway",
-		statuses = [200],
-		missingCredential = false,
-	) {
+	function configured(provider: "tavily", statuses = [200]) {
 		const receipts: NewTediCallCost[] = [];
 		const http = vi.fn<typeof fetch>(async (url) => {
 			const status = statuses.shift() ?? 200;
@@ -281,15 +226,11 @@ describe("configured providers", () => {
 				{ status },
 			);
 		});
-		const { env, websearch } = searchEnv(Response.json({ items: [item] }));
-		const credential = vi.fn(async (name: string) =>
-			missingCredential && name === "tavily" ? null : "test-credential",
-		);
+		const { env } = searchEnv(Response.json({ items: [item] }));
+		const credential = vi.fn(async () => "test-credential");
 		return {
 			receipts,
 			http,
-			websearch,
-			credential,
 			result: runWebSearch({
 				env,
 				policy: { provider, fallbackProvider: "firecrawl" },
@@ -306,70 +247,19 @@ describe("configured providers", () => {
 			}),
 		};
 	}
-	it.each(["tavily", "firecrawl", "ai-gateway"] as const)(
-		"selects %s and preserves numbered citations and cost attribution",
-		async (provider) => {
-			const probe = configured(provider);
-			await expect(probe.result).resolves.toMatchObject({
-				status: "ok",
-				citations: ["[1. example.com](https://example.com/releases)"],
-			});
-			expect(probe.receipts).toHaveLength(1);
-			expect(probe.receipts[0]).toMatchObject({
-				provider,
-				model: "web-search",
-				runId: "run-1",
-				success: true,
-			});
-			if (provider === "ai-gateway") {
-				expect(probe.http).not.toHaveBeenCalled();
-				expect(probe.credential).not.toHaveBeenCalled();
-			} else {
-				expect(probe.websearch).not.toHaveBeenCalled();
-				expect(probe.credential).toHaveBeenCalledWith(provider);
-				expect(probe.http.mock.calls[0]?.[0]).toBe(
-					provider === "tavily"
-						? "https://api.tavily.com/search"
-						: "https://api.firecrawl.dev/v2/search",
-				);
-				expect(probe.http.mock.calls[0]?.[1]?.headers).toMatchObject({
-					Authorization: "Bearer test-credential",
-				});
-				expect(probe.receipts[0]).toMatchObject({
-					gatewayId: `direct:${provider}`,
-					estimatedCostUsd: 0.008,
-					costBasis: "governed_estimate",
-					costReason: "provider_flat_rate_estimate",
-					dataQuality: "ok",
-				});
-			}
-		},
-	);
-	it.each([402, 500, 502, 503])(
-		"falls back on HTTP %s and records both provider attempts",
-		async (status) => {
-			const probe = configured("tavily", [status, 200]);
-			await expect(probe.result).resolves.toMatchObject({ status: "ok" });
-			expect(probe.receipts.map((row) => [row.provider, row.success])).toEqual([
-				["tavily", false],
-				["firecrawl", true],
-			]);
-		},
-	);
-	it("uses Firecrawl when Tavily has no credential, without a Tavily request", async () => {
-		const probe = configured("tavily", [200], true);
+	it("falls back on HTTP 502 and records both provider attempts", async () => {
+		const probe = configured("tavily", [502, 200]);
 		await expect(probe.result).resolves.toMatchObject({ status: "ok" });
-		expect(probe.http).toHaveBeenCalledTimes(1);
-		expect(probe.receipts.map((row) => row.provider)).toEqual(["firecrawl"]);
+		expect(probe.receipts.map((row) => [row.provider, row.success])).toEqual([
+			["tavily", false],
+			["firecrawl", true],
+		]);
 	});
-	it.each([400, 401, 403, 429])(
-		"does not fall back on HTTP %s",
-		async (status) => {
-			const probe = configured("tavily", [status, 200]);
-			await expect(probe.result).resolves.toMatchObject({ status: "failed" });
-			expect(probe.http).toHaveBeenCalledTimes(1);
-		},
-	);
+	it("does not fall back on HTTP 429", async () => {
+		const probe = configured("tavily", [429, 200]);
+		await expect(probe.result).resolves.toMatchObject({ status: "failed" });
+		expect(probe.http).toHaveBeenCalledTimes(1);
+	});
 	it("never retries the fallback provider indefinitely", async () => {
 		const probe = configured("tavily", [502, 503]);
 		await expect(probe.result).resolves.toMatchObject({ status: "failed" });

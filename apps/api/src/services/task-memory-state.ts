@@ -20,7 +20,7 @@ import type { MemoryFact } from "@tedix/db/schema/memory-graph";
 import { isMemorySearchFactEligible } from "./memory-search-filter";
 
 /** Resolve exact references, including terminal rows; absence never means done. */
-export async function readTaskMemoryState(
+async function readTaskMemoryState(
 	db: DbClient,
 	orgId: string,
 	references: string[],

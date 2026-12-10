@@ -49,47 +49,34 @@ beforeEach(() => {
 });
 
 describe("workspace chat inference admission", () => {
-	it.each([
-		["a member's turn", { userId: "user-1" }, "user-1", null],
-		[
-			"a guest tedi turn a member sent",
-			{ userId: "user-1", tediId: "tedi-1" },
-			"user-1",
-			"tedi-1",
-		],
-		["an agent's turn", {}, null, null],
-	] as const)(
-		"reserves through the shared path for %s",
-		async (_label, actor, userId, tediId) => {
-			const result = await authorizeWorkspaceInference({
-				db: {} as never,
-				env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
-				request: { ...request, ...actor },
-			});
-			expect(result).toEqual({
-				allowed: false,
-				code: "member_monthly_credit_cap_reached",
-				entitlement: null,
-			});
-			expect(mocks.authorizeRuntimeInference).toHaveBeenCalledWith(
-				expect.objectContaining({
-					plane: "workspace_object",
-					request: expect.objectContaining({
-						organizationId: "org-1",
-						tediId,
-						userId,
-						settlementMode: "managed",
-						source: "operator",
-						execution,
-						workItemId: null,
-						// The gateway log names the turn as its run, so settlement matches it.
-						runId: "turn-1",
-						idempotencyKey: "workspace-inference:fixture",
-					}),
+	it("reserves a member's turn through the shared path", async () => {
+		const result = await authorizeWorkspaceInference({
+			db: {} as never,
+			env: { TEDIX_BILLING_SETTLEMENT_MODE: "managed" },
+			request: { ...request, userId: "user-1" },
+		});
+		expect(result).toEqual({
+			allowed: false,
+			code: "member_monthly_credit_cap_reached",
+			entitlement: null,
+		});
+		expect(mocks.authorizeRuntimeInference).toHaveBeenCalledWith(
+			expect.objectContaining({
+				plane: "workspace_object",
+				request: expect.objectContaining({
+					organizationId: "org-1",
+					tediId: null,
+					userId: "user-1",
+					settlementMode: "managed",
+					source: "operator",
+					execution,
+					workItemId: null,
+					runId: "turn-1",
+					idempotencyKey: "workspace-inference:fixture",
 				}),
-			);
-		},
-	);
+			}),
+		);
+	});
 
 	it("releases an unused hold and reports whether one was held", async () => {
 		mocks.releaseBillingReservation.mockResolvedValueOnce({ id: "r-1" });

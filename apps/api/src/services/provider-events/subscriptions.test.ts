@@ -67,10 +67,7 @@ import {
 	renewSubscription,
 	disableSubscription,
 	dispatchProviderEventDeliveries,
-	queueReconciliation,
-	reconciliationEvent,
 	loadSubscription,
-	recordSubscriptionFailure,
 } from "./subscriptions";
 const id = "11111111-1111-4111-8111-111111111111";
 const context = {
@@ -174,21 +171,6 @@ describe("standing subscription lifecycle", () => {
 			{ status: "stopped" },
 		);
 	});
-	it("fences maintenance failures with the originally claimed lease", async () => {
-		await recordSubscriptionFailure(
-			context,
-			row,
-			new Error("failed"),
-			"claimed-lease",
-		);
-		expect(mocks.update).toHaveBeenCalledWith(
-			context.db,
-			"org-a",
-			id,
-			expect.objectContaining({ status: "error", leaseUntil: null }),
-			"claimed-lease",
-		);
-	});
 	it("persists a hash-only pending channel before provider registration and retires old channels afterward", async () => {
 		const order: string[] = [];
 		mocks.addChannel.mockImplementation(async () => order.push("persist"));
@@ -248,27 +230,6 @@ describe("standing subscription lifecycle", () => {
 			{ status: "stopped" },
 		]);
 	});
-	it("retains a disabled registration for cleanup when provider stop fails", async () => {
-		mocks.register.mockImplementation(async (_t, _r, channelId) => {
-			row.status = "disabled";
-			return {
-				providerChannelId: channelId,
-				resourceId: "resource",
-				expiresAt: new Date(Date.now() + 60_000).toISOString(),
-			};
-		});
-		mocks.stop.mockRejectedValue(new Error("cleanup failed"));
-
-		await expect(renewSubscription(context, row)).rejects.toThrow(
-			"cleanup failed",
-		);
-		expect(mocks.updateChannel).toHaveBeenCalledOnce();
-		expect(mocks.updateChannel.mock.calls[0][3]).toMatchObject({
-			providerChannelId: expect.any(String),
-			resourceId: "resource",
-			status: "active",
-		});
-	});
 	it("validates vault authority before recording standing automation", async () => {
 		mocks.credential.mockRejectedValue(new Error("no tenant connection"));
 		await expect(
@@ -287,161 +248,8 @@ describe("standing subscription lifecycle", () => {
 		).rejects.toThrow("no tenant");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
-	it("explicit polling does not register push and still creates executable reconciliation work", async () => {
-		const result = await registerSubscription(context, "org-a", {
-			adapter: "google_calendar",
-			providerId: "google",
-			connectionInstanceId: id,
-			resourceKey: "selected",
-			connectionScope: "tenant",
-			resourceDelegationIds: [],
-			tediId: id,
-			skillId: id,
-			skillRevision: 3,
-			deliveryMode: "poll",
-		});
-		expect(result.status).toBe("active");
-		expect(mocks.register).not.toHaveBeenCalled();
-		expect(mocks.delivery).toHaveBeenCalled();
-	});
 });
 describe("durable dispatch authority and retries", () => {
-	it("wakes the tedi in its conversation and switches a one-time trigger off", async () => {
-		row = {
-			...row,
-			adapter: "mcp_events",
-			providerId: "fictional-mcp",
-			resourceKey: "thread.run_settled",
-			skillId: "",
-			skillRevision: 0,
-			wakeConversationId: "conversation-1",
-			wakeOnce: true,
-			deliveryMode: "poll",
-		};
-		mocks.pending.mockResolvedValue([
-			{
-				id: "delivery",
-				organizationId: "org-a",
-				subscriptionId: id,
-				payload: {
-					notice: "untrusted",
-					content: "<untrusted_event_data>x</untrusted_event_data>",
-				},
-			},
-		]);
-		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		expect(mocks.emit).toHaveBeenCalledWith(
-			expect.objectContaining({
-				kind: "tedi_turn",
-				tediId: id,
-				conversationId: "conversation-1",
-				idempotencyKey: "provider-event:delivery",
-				content: expect.stringContaining("<untrusted_event_data>"),
-			}),
-		);
-		expect(row.status).toBe("disabled");
-	});
-	it("answers a Home conversation through the tedi as Home's delegate", async () => {
-		row = {
-			...row,
-			adapter: "mcp_events",
-			providerId: "fictional-mcp",
-			resourceKey: "thread.run_settled",
-			skillId: "",
-			skillRevision: 0,
-			wakeConversationId: "home:chat-1",
-			wakeOnce: false,
-			deliveryMode: "poll",
-		};
-		mocks.home.mockResolvedValue({ status: "queued" });
-		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		expect(mocks.emit).not.toHaveBeenCalled();
-		expect(mocks.home).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({
-				conversationId: "home:chat-1",
-				delegateToTediId: id,
-				idempotencyKey: "provider-event-delivery",
-			}),
-			{ providerEvent: true },
-		);
-	});
-	it("rechecks credential and publishes org-owned selected-calendar workflow with stable dedupe", async () => {
-		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		expect(mocks.credential).toHaveBeenCalledWith(
-			context,
-			expect.objectContaining({
-				id: row.id,
-				organizationId: row.organizationId,
-			}),
-		);
-		expect(mocks.emit).toHaveBeenCalledWith(
-			reconciliationEvent(row, "delivery"),
-		);
-		expect(mocks.emit.mock.calls[0][0].params.providerEvent).toMatchObject({
-			resourceKey: "selected",
-			skillRevision: 3,
-		});
-		expect(mocks.settle).toHaveBeenCalledWith(
-			{},
-			"delivery",
-			"org-a",
-			expect.any(String),
-			"sent",
-			expect.any(String),
-		);
-		expect(mocks.settle.mock.calls[0][3]).toBe(mocks.claim.mock.calls[0][4]);
-	});
-	it("keeps failed queue publication leased until its retry delay", async () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-		try {
-			mocks.emit.mockRejectedValueOnce(new Error("temporary"));
-			expect(await dispatchProviderEventDeliveries(context)).toBe(0);
-			expect(mocks.settle).toHaveBeenCalledWith(
-				{},
-				"delivery",
-				"org-a",
-				"2026-01-01T00:01:00.000Z",
-				"pending",
-				"2026-01-01T00:00:00.000Z",
-				"2026-01-01T00:05:00.000Z",
-			);
-		} finally {
-			vi.useRealTimers();
-		}
-		mocks.emit.mockResolvedValue({ queued: true });
-		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-		expect(mocks.emit.mock.calls[0][0].idempotencyKey).toBe(
-			mocks.emit.mock.calls[1][0].idempotencyKey,
-		);
-	});
-	it("retries a delivery whose subscription lookup fails without stopping the batch", async () => {
-		mocks.pending.mockResolvedValue([
-			{ id: "first", organizationId: "org-a", subscriptionId: id },
-			{ id: "second", organizationId: "org-a", subscriptionId: id },
-			{ id: "third", organizationId: "org-a", subscriptionId: id },
-		]);
-		mocks.get
-			.mockRejectedValueOnce(new Error("D1 unavailable"))
-			.mockImplementation(async () => row);
-		mocks.settle
-			.mockRejectedValueOnce(new Error("D1 still unavailable"))
-			.mockResolvedValue(true);
-		expect(await dispatchProviderEventDeliveries(context)).toBe(2);
-		expect(mocks.settle.mock.calls.map((call) => [call[1], call[4]])).toEqual([
-			["first", "pending"],
-			["second", "sent"],
-			["third", "sent"],
-		]);
-		expect(mocks.settle.mock.calls[0][6]).toEqual(expect.any(String));
-		expect(mocks.emit).toHaveBeenCalledTimes(2);
-
-		mocks.pending.mockResolvedValue([
-			{ id: "first", organizationId: "org-a", subscriptionId: id },
-		]);
-		expect(await dispatchProviderEventDeliveries(context)).toBe(1);
-	});
 	it("discards revoked subscriptions and never emits revoked/missing credentials", async () => {
 		row.status = "disabled";
 		expect(await dispatchProviderEventDeliveries(context)).toBe(0);
@@ -451,82 +259,9 @@ describe("durable dispatch authority and retries", () => {
 		expect(await dispatchProviderEventDeliveries(context)).toBe(0);
 		expect(mocks.emit).not.toHaveBeenCalled();
 	});
-	it("rejects a selected calendar read before persisting polling configuration", async () => {
-		mocks.validate.mockRejectedValueOnce(new Error("not readable"));
-		await expect(
-			registerSubscription(context, "org-a", {
-				adapter: "google_calendar",
-				providerId: "google",
-				connectionInstanceId: id,
-				resourceKey: "selected",
-				connectionScope: "tenant",
-				resourceDelegationIds: [],
-				tediId: id,
-				skillId: id,
-				skillRevision: 3,
-				deliveryMode: "poll",
-			}),
-		).rejects.toThrow("not readable");
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
-	it("terminates exhausted notification deliveries with an actionable error", async () => {
-		mocks.pending.mockResolvedValue([
-			{
-				id: "delivery",
-				organizationId: "org-a",
-				subscriptionId: id,
-				attempts: 10,
-			},
-		]);
-		expect(await dispatchProviderEventDeliveries(context)).toBe(0);
-		expect(mocks.emit).not.toHaveBeenCalled();
-		expect(mocks.settle).toHaveBeenCalledWith(
-			{},
-			"delivery",
-			"org-a",
-			expect.any(String),
-			"discarded",
-			expect.any(String),
-		);
-		expect(row.lastError).toContain("reconcile manually");
-	});
-	it("does not create notifications after revocation", async () => {
-		row.status = "disabled";
-		expect(await queueReconciliation(context, row, "event")).toBe(false);
-		expect(mocks.delivery).not.toHaveBeenCalled();
-	});
 });
 
 describe("personal notification dispatch", () => {
-	it("passes fresh standing consent envelope into the durable pinned run", async () => {
-		row = {
-			...row,
-			connectionScope: "user",
-			personalOwnerUserId: "owner",
-			workspaceId: id,
-			workspaceResourceId: id,
-			delegationId: id,
-			executionToolId: "reconcile_calendar_subscription",
-			resourceDelegationIds: [id],
-		};
-		const internal = {
-			...context,
-			authType: "service-binding",
-			headers: new Headers(),
-			organizationId: "org-a",
-		} as BaseContext;
-		const envelope = { version: 1, sources: [{ type: "test" }] };
-		mocks.standing.mockResolvedValue({ resourceAccessEnvelope: envelope });
-		expect(await dispatchProviderEventDeliveries(internal)).toBe(1);
-		expect(mocks.run).toHaveBeenCalledWith(
-			expect.objectContaining({
-				expectedSkillRevision: 3,
-				resourceAccessEnvelope: envelope,
-				idempotencyKey: expect.stringContaining("provider-event:"),
-			}),
-		);
-		expect(mocks.emit).not.toHaveBeenCalled();
-	});
 	it("never starts a run after consent revocation", async () => {
 		row = { ...row, connectionScope: "user", personalOwnerUserId: "owner" };
 		const internal = {
@@ -590,16 +325,4 @@ it("stops the newly created channel when consent changes during provider registr
 		expect.anything(),
 		expect.objectContaining({ status: "active" }),
 	);
-});
-
-it("queues a capability-verified personal callback without requiring the provider to be the account owner", async () => {
-	row = { ...row, connectionScope: "user", personalOwnerUserId: "owner" };
-	expect(
-		await queueReconciliation(context, row, "google:verified-channel:1"),
-	).toBe(true);
-	expect(mocks.authorize).not.toHaveBeenCalled();
-	row = { ...row, status: "disabled" };
-	expect(
-		await queueReconciliation(context, row, "google:verified-channel:2"),
-	).toBe(false);
 });

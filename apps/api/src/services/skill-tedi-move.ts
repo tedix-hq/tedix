@@ -61,7 +61,7 @@ export function skillRunGateway<T extends Pick<App, "slug" | "metadata">>(
 }
 
 /** The gateway's `aggregateTedis` entry for a tedi, when it has a full one. */
-export function gatewayTediBridge(
+function gatewayTediBridge(
 	gateway: Pick<App, "metadata">,
 	tediSlug: string,
 ): { namespace: string } | null {

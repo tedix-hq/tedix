@@ -54,7 +54,7 @@ function principal(
 }
 
 /** Lanes: the supervisor first, then its runners; silence is never shown as quiet. */
-export function buildWorkMapLanes(
+function buildWorkMapLanes(
 	heartbeats: readonly Heartbeat[],
 	now: number,
 ): WorkMapLane[] {

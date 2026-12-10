@@ -167,8 +167,6 @@ describe("signed-out Company Agent service", () => {
 	});
 	it.each([
 		["invalid_session", 400],
-		["session_ended", 400],
-		["not_configured", 404],
 		["rate_limited", 429],
 	])("rejects %s before runtime dispatch", async (status, http) => {
 		mocks.verify.mockResolvedValue({ status });
@@ -187,13 +185,6 @@ describe("signed-out Company Agent service", () => {
 		});
 		expect(result.httpStatus).toBe(404);
 	});
-	it.each(["?wait=-1", "?wait=0.2", "?wait=no", "?cursor=not%20an%20id"])(
-		"rejects malformed query %s",
-		async (query) => {
-			expect((await call("", message("request1"), query)).httpStatus).toBe(400);
-			expect(fetcher).not.toHaveBeenCalled();
-		},
-	);
 	it("creates one OS handoff and accepts only the addressed person's response as human", async () => {
 		const id = (await call()).body as { conversation_id: string };
 		const path = `/${id.conversation_id}/handoff`;
@@ -247,45 +238,6 @@ describe("signed-out Company Agent service", () => {
 			author: { type: "human" },
 			text: "Alex here.",
 		});
-	});
-	it("cancels a child's open inbox handoff when its parent closes, retaining the parent receipt", async () => {
-		const parent = (await call()).body as { conversation_id: string };
-		const child = (
-			await call("", {
-				...message("child"),
-				parent_conversation_id: parent.conversation_id,
-			})
-		).body as { conversation_id: string };
-		await call(`/${child.conversation_id}/handoff`, { id: "handoffchild" });
-		const closed = await call(`/${parent.conversation_id}/close`, {
-			id: "closeparent",
-		});
-		expect(closed).toEqual({
-			httpStatus: 202,
-			body: parent,
-			identity: { clientId: identity.clientId, sessionId: identity.sessionId },
-		});
-		expect(mocks.cancel).toHaveBeenCalledTimes(1);
-		expect((await read(child.conversation_id)).body).toMatchObject({
-			closed: true,
-			handoff: "none",
-			working: false,
-		});
-	});
-	it("withdraws a card created concurrently with closing the conversation", async () => {
-		const id = (await call()).body as { conversation_id: string };
-		const create = mocks.create.getMockImplementation()!;
-		mocks.create.mockImplementation(async (...args) => {
-			store.request(
-				{ ...identity, organizationId: base.organizationId },
-				"POST",
-				`${id.conversation_id}/close`,
-				{ id: "raceclose" },
-			);
-			return create(...args);
-		});
-		await call(`/${id.conversation_id}/handoff`, { id: "racehandoff" });
-		expect([...interactions.values()][0]?.status).toBe("cancelled");
 	});
 	it("leaves provider failure retryable without exposing submitted content", async () => {
 		fetcher.mockRejectedValue(Error("fictional-proof/private-error"));

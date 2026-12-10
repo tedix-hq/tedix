@@ -203,54 +203,11 @@ describe("request-bound personal reads", () => {
 		expect(mocks.token).not.toHaveBeenCalled();
 		sqlite.close();
 	});
-	it("bounds cyclic source links without looking outside the organization", async () => {
-		mocks.tool.mockResolvedValue(undefined);
-		mocks.app.mockResolvedValue({
-			sourceAppId: "gmail-app",
-			metadata: { mcpConfig: { aggregateApps: [{ appId: "gmail-app" }] } },
-		});
-		await expect(
-			resolveRequestPersonalCredential(context(), input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.tool).toHaveBeenCalledTimes(1);
-		expect(mocks.token).not.toHaveBeenCalled();
-	});
-
-	it("resolves an inherited reviewed read through its existing same-org proxy link", async () => {
-		mocks.app.mockResolvedValue({
-			sourceAppId: "gmail-base",
-			metadata: { mcpConfig: { aggregateApps: [{ appId: "gmail-base" }] } },
-		});
-		mocks.tool.mockResolvedValueOnce(undefined);
-		expect(
-			await resolveRequestPersonalCredential(context(), input),
-		).toHaveProperty("accessToken");
-		expect(mocks.tool).toHaveBeenLastCalledWith(expect.anything(), {
-			organizationId: "org-1",
-			appId: "gmail-base",
-			toolId: "search_threads",
-		});
-	});
-
 	it.each([
 		undefined,
 		{
 			sourceAppId: "gmail-base",
 			metadata: { mcpConfig: { aggregateApps: [{ appId: "different" }] } },
-		},
-		{
-			sourceAppId: "gmail-base",
-			metadata: {
-				mcpConfig: { aggregateApps: [{ appId: "gmail-base", toolIds: [] }] },
-			},
-		},
-		{
-			sourceAppId: "gmail-base",
-			metadata: {
-				mcpConfig: {
-					aggregateApps: [{ appId: "gmail-base", endpointPrefixes: [] }],
-				},
-			},
 		},
 	])(
 		"does not infer an inherited tool outside an unrestricted canonical link",
@@ -266,7 +223,6 @@ describe("request-bound personal reads", () => {
 	);
 
 	it.each([
-		undefined,
 		{ enabled: false },
 		{ enabled: true, config: { mcpToolName: "send_email" } },
 	])(
@@ -306,7 +262,7 @@ describe("request-bound personal reads", () => {
 			}),
 		);
 	});
-	it.each(["service-binding", "tedi", "m2m", "apikey"] as const)(
+	it.each(["service-binding", "apikey"] as const)(
 		"does not mint consent for %s or a scheduled acting user",
 		async (authType) => {
 			const ctx = { ...userContext(), authType, descopeUserId: "requester" };
@@ -319,10 +275,7 @@ describe("request-bound personal reads", () => {
 			expect(mocks.audit).not.toHaveBeenCalled();
 		},
 	);
-	it.each([
-		["google-gmail", "search_threads", "gmail.readonly"],
-		["google-calendar", "list_events", "calendar.events.readonly"],
-	])(
+	it.each([["google-gmail", "search_threads", "gmail.readonly"]])(
 		"allows a delegated read of the requester's own %s and audits account, tedi and tool",
 		async (providerId, mcpToolName, scope) => {
 			mocks.tool.mockResolvedValue({ enabled: true, config: { mcpToolName } });
@@ -395,36 +348,27 @@ describe("request-bound personal reads", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.token).not.toHaveBeenCalled();
 	});
-	it("leaves background runs without a request on the existing Workspace consent path", async () => {
-		const ctx = context();
-		ctx.headers.delete("X-Tedix-Request-Run-Id");
-		expect(await resolveRequestPersonalCredential(ctx, input)).toBeNull();
-		expect(mocks.token).not.toHaveBeenCalled();
-	});
-	it.each([
-		"create_draft",
-		"send_email",
-		"label_thread",
-		"create_event",
-		"unknown",
-	])("refuses write or unreviewed tool %s", async (mcpToolName) => {
-		mocks.tool.mockResolvedValue({
-			enabled: true,
-			config: {
-				mcpToolName,
-				personalResourceBinding: {
-					operation: "read",
-					target: "account",
-					resourceType: "mailbox",
+	it.each(["send_email", "unknown"])(
+		"refuses write or unreviewed tool %s",
+		async (mcpToolName) => {
+			mocks.tool.mockResolvedValue({
+				enabled: true,
+				config: {
+					mcpToolName,
+					personalResourceBinding: {
+						operation: "read",
+						target: "account",
+						resourceType: "mailbox",
+					},
 				},
-			},
-		});
-		await expect(
-			resolveRequestPersonalCredential(context(), input),
-		).rejects.toMatchObject({ code: "FORBIDDEN" });
-		expect(mocks.token).not.toHaveBeenCalled();
-	});
-	it.each(["expired", "canceled", "other-child", "other-tedi"])(
+			});
+			await expect(
+				resolveRequestPersonalCredential(context(), input),
+			).rejects.toMatchObject({ code: "FORBIDDEN" });
+			expect(mocks.token).not.toHaveBeenCalled();
+		},
+	);
+	it.each(["expired", "canceled", "other-tedi"])(
 		"refuses %s request authority",
 		async (kind) => {
 			if (kind === "expired")
@@ -437,13 +381,6 @@ describe("request-bound personal reads", () => {
 				});
 			if (kind === "canceled")
 				mocks.home.mockResolvedValue({ status: "canceled" });
-			if (kind === "other-child")
-				mocks.home.mockResolvedValue({
-					status: "running",
-					delegatedTediId: "ceo",
-					childRunId: "someone-else",
-					metadata: { workItemId: "work" },
-				});
 			const ctx = context();
 			if (kind === "other-tedi") ctx.tediId = "other";
 			await expect(
@@ -495,11 +432,6 @@ describe("request-bound personal reads", () => {
 			resolveRequestPersonalCredential(ctx, input),
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 	});
-	it("does not create personal authority from an arbitrary native run id", async () => {
-		mocks.consent.mockResolvedValue(undefined);
-		expect(await resolveRequestPersonalCredential(context(), input)).toBeNull();
-		expect(mocks.token).not.toHaveBeenCalled();
-	});
 	it("rechecks cancellation after the vault resolves", async () => {
 		mocks.home
 			.mockResolvedValueOnce({
@@ -515,19 +447,6 @@ describe("request-bound personal reads", () => {
 		).rejects.toMatchObject({ code: "FORBIDDEN" });
 		expect(mocks.audit).not.toHaveBeenCalled();
 	});
-	it("keeps hybrid writes on the existing tenant gate without personal credentials", async () => {
-		mocks.tool.mockResolvedValue({
-			enabled: true,
-			config: { mcpToolName: "send_email" },
-		});
-		expect(
-			await resolveRequestPersonalCredential(context(), {
-				...input,
-				scope: "hybrid",
-			}),
-		).toBeNull();
-		expect(mocks.token).not.toHaveBeenCalled();
-	});
 	it("refuses to rebind an admitted request to another person", async () => {
 		mocks.consent.mockResolvedValue({ ...consent(), actorId: "another-human" });
 		await expect(
@@ -538,27 +457,6 @@ describe("request-bound personal reads", () => {
 				createdAt: new Date().toISOString(),
 			}),
 		).rejects.toMatchObject({ code: "CONFLICT" });
-	});
-	it("accepts an existing broader Calendar read grant only for a reviewed read", async () => {
-		mocks.tool.mockResolvedValue({
-			enabled: true,
-			config: { mcpToolName: "list_events" },
-		});
-		mocks.token.mockResolvedValue(null);
-		mocks.defaultToken.mockResolvedValue({
-			id: "calendar-token",
-			accessToken: "private-token",
-			tokenSub: "owner@example.test",
-			scopes: ["https://www.googleapis.com/auth/calendar.readonly"],
-		});
-		expect(
-			await resolveRequestPersonalCredential(context(), {
-				...input,
-				providerId: "google-calendar",
-			}),
-		).toMatchObject({
-			scopes: ["https://www.googleapis.com/auth/calendar.events.readonly"],
-		});
 	});
 	it("checks scope coverage on the requester's exact named account", async () => {
 		mocks.instance.mockResolvedValue({

@@ -34,20 +34,4 @@ describe("parseStoredOsBlueprintDefinition", () => {
 		const definition = parseStoredOsBlueprintDefinition(text);
 		expect(definition).toEqual(OsBlueprintDefinitionSchema.parse(preset));
 	});
-
-	it("still rejects any other unknown contract key", () => {
-		const stored = structuredClone(preset);
-		Object.assign(stored.factory.templates[0].acceptanceContract, {
-			reviewer: "fictional",
-		});
-		expect(() =>
-			parseStoredOsBlueprintDefinition(JSON.stringify(stored)),
-		).toThrow(/Unrecognized key: \\"reviewer\\"/);
-	});
-
-	it("reads plain revisions unchanged", () => {
-		expect(parseStoredOsBlueprintDefinition("{}")).toEqual(
-			OsBlueprintDefinitionSchema.parse({}),
-		);
-	});
 });

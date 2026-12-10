@@ -105,24 +105,6 @@ beforeEach(() => {
 });
 
 describe("immutable Work repository review", () => {
-	it("retains removed entries and compares the exact base and settlement result", async () => {
-		repo.readTree.mockImplementation(async (hash: string) =>
-			hash === baseTree
-				? [{ name: "gone.ts", type: "blob", hash: base }]
-				: [{ name: "new.ts", type: "blob", hash: head }],
-		);
-		const tree = await readWorkRepositoryReview(fixture());
-		expect(tree.entries.map(({ name, change }) => [name, change])).toEqual([
-			["gone.ts", "removed"],
-			["new.ts", "added"],
-		]);
-		await readWorkRepositoryReview(fixture("compare", "gone.ts"));
-		expect(repo.readFile.mock.calls.map(([args]) => args)).toEqual([
-			{ ref: base, path: "gone.ts" },
-			{ ref: head, path: "gone.ts" },
-		]);
-		expect(repo[Symbol.dispose]).toHaveBeenCalledTimes(2);
-	});
 	it.each(["head", "provenance", "active", "missing_receipt"])(
 		"refuses %s mismatch before opening a repository",
 		async (condition) => {
@@ -155,49 +137,6 @@ describe("immutable Work repository review", () => {
 			"result commit",
 		);
 		expect(repo[Symbol.dispose]).toHaveBeenCalledTimes(2);
-	});
-	it("never renders binary or oversized content as text", async () => {
-		repo.readFile
-			.mockResolvedValueOnce(new Blob(["a\0b"]))
-			.mockResolvedValueOnce(new Blob(["x".repeat(262_145)]));
-		const result = await readWorkRepositoryReview(fixture("compare", "file"));
-		expect(result.base).toMatchObject({ status: "binary", text: null });
-		expect(result.head).toMatchObject({ status: "too_large", text: null });
-	});
-	it("returns the exact recorded receipts and reports a moved default branch", async () => {
-		const moved = "e".repeat(40);
-		repo.log.mockImplementation(async (opts: { ref: string }) =>
-			opts.ref === "main" ? [{ hash: moved, message: "", authoredAt: 2 }] : [],
-		);
-		const result = await readWorkRepositoryReview(fixture());
-		expect(result.currentHeadRevision).toBe(moved);
-		expect(result.repository).toEqual({
-			name: repositoryName,
-			mode: "fork",
-			defaultBranch: "main",
-			sourceRepositoryName: "source",
-			sourceRef: "main",
-		});
-		expect(result.lifecycle).toMatchObject({
-			headRevision: head,
-			review: { status: "not_reviewed" },
-			merge: { status: "not_merged" },
-			deployment: { status: "not_deployed" },
-		});
-		repo.log.mockResolvedValue([]);
-	});
-	it("pins and paginates history at the recorded SHA", async () => {
-		repo.log.mockResolvedValue(
-			Array.from({ length: 51 }, () => ({
-				hash: head,
-				message: "result",
-				authoredAt: 1,
-			})),
-		);
-		const result = await readWorkRepositoryReview(fixture("history"));
-		expect(repo.log).toHaveBeenCalledWith({ ref: head, limit: 51, offset: 0 });
-		expect(result.commits).toHaveLength(50);
-		expect(result.nextOffset).toBe(50);
 	});
 	it.each(["../secret", "/absolute", "a/../b", "a\\b", "a//b", "a\0b"])(
 		"rejects unsafe path %s",

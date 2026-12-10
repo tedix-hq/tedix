@@ -27,10 +27,7 @@ import {
 	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,
 } from "@tedix/db/queries/work-items/purpose";
 
-export function isVersionBehind(
-	installed: string,
-	latest: string,
-): boolean | null {
+function isVersionBehind(installed: string, latest: string): boolean | null {
 	const pattern =
 		/^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 	const current = pattern.exec(installed);
@@ -44,7 +41,7 @@ export function isVersionBehind(
 	return Boolean(current[4]);
 }
 
-export function productPackageVersions(manifest: string, dockerfile: string) {
+function productPackageVersions(manifest: string, dockerfile: string) {
 	const catalog = JSON.parse(manifest).catalog as Record<string, string>;
 	const runtime = Object.fromEntries(
 		["emdash", "@emdash-cms/cloudflare"].map((name) => {

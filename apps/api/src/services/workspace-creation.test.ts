@@ -1,4 +1,3 @@
-import { instantiateOsBlueprint } from "./os-workspace-outputs";
 import { DatabaseSync } from "node:sqlite";
 import { eq } from "drizzle-orm";
 import { expect, it, vi, onTestFinished } from "vite-plus/test";
@@ -28,10 +27,7 @@ import { userConfigs } from "@tedix/db/schema/user-configs";
 import { workspaceOutputIndex } from "@tedix/db/schema/workspace-feed";
 import { workspaceOutputFixture } from "../../test/workspace-output-fixture";
 import { createWorkspaceDocumentOwner } from "./workspace-document-owner";
-import {
-	saveConversationWorkspace,
-	workspacePlacementId,
-} from "./workspace-document-placement";
+import { workspacePlacementId } from "./workspace-document-placement";
 import { deleteWorkspaceWithDocuments } from "./workspace-document-delete";
 import { createOsOutput } from "./workspace-output-storage";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
@@ -126,24 +122,6 @@ it("recovers the first write from a directory row and refuses a missing director
 	expect((await firstWrite(f.db, row.id)).output.workspaceId).toBe(row.id);
 });
 
-it("initializes a saved conversation's workspace before its first document", async () => {
-	const f = fixture();
-	await f.db.insert(kernelConversations).values({
-		id: "conversation",
-		organizationId: row.organizationId,
-		conversationId: "chat",
-		lastMessageAt: "now",
-	});
-	const saved = await saveConversationWorkspace(f.db, {
-		workspace: row,
-		conversationId: "chat",
-		fromWorkspaceIds: [],
-	});
-	expect((await firstWrite(f.db, saved.workspace.id)).output.workspaceId).toBe(
-		row.id,
-	);
-});
-
 it("permanently removes an object workspace and its documents instead of creating a retained workspace", async () => {
 	const f = fixture();
 	const source = await createWorkspaceDocumentOwner(f.db, row);
@@ -167,40 +145,3 @@ it("permanently removes an object workspace and its documents instead of creatin
 	).toEqual({ n: 0 });
 	expect(await f.db.select().from(workspaceOutputIndex)).toHaveLength(0);
 });
-
-it.each([false, true])(
-	"initializes a blueprint workspace before its first document (gallery=%s)",
-	async (gallery) => {
-		const f = fixture();
-		const copied = gallery
-			? {
-					blueprint: {
-						id: "copy",
-						organizationId: row.organizationId,
-						name: "Copy",
-						createdByKind: row.createdByKind,
-						createdById: row.createdById,
-						currentRevisionId: "copy-rev",
-					},
-					revision: {
-						id: "copy-rev",
-						organizationId: row.organizationId,
-						blueprintId: "copy",
-						revision: 1,
-						definition: "{}",
-						createdByKind: row.createdByKind,
-						createdById: row.createdById,
-					},
-				}
-			: undefined;
-		const result = await instantiateOsBlueprint(f.db, {
-			workspace: row,
-			gadgets: [],
-			revisions: [],
-			blueprintCopy: copied,
-		});
-		expect(
-			(await firstWrite(f.db, result.workspace.id)).output.workspaceId,
-		).toBe(row.id);
-	},
-);

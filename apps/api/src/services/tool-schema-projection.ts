@@ -87,7 +87,7 @@ function snakeCase(value: string): string {
 		.toLowerCase();
 }
 
-export function titleFromToolId(toolId: string): string {
+function titleFromToolId(toolId: string): string {
 	return toolId
 		.split("_")
 		.filter(Boolean)
@@ -363,7 +363,7 @@ function withLivenessDeclaration(
 	};
 }
 
-export function mergeGeneratedConfig(
+function mergeGeneratedConfig(
 	existing: AppTool | undefined,
 	endpoint: ResolvedContractEndpoint,
 	inputSchema: AppTool["inputSchema"],

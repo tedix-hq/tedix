@@ -163,7 +163,7 @@ async function validateImmutableArtifactBody(artifact: {
 		: null;
 }
 
-export function decodeUtf8Preview(
+function decodeUtf8Preview(
 	bytes: Uint8Array,
 	truncated: boolean,
 ): string | null {
@@ -178,7 +178,7 @@ export function decodeUtf8Preview(
 	return null;
 }
 
-export function stripReservedEvidenceMetadata(
+function stripReservedEvidenceMetadata(
 	metadata: Record<string, JsonValue> | undefined,
 ): Record<string, JsonValue> {
 	return Object.fromEntries(

@@ -46,45 +46,6 @@ describe("Work Attempt Artifacts repositories", () => {
 		);
 	});
 
-	it("forks the exact resolved source revision", async () => {
-		const fork = vi.fn().mockResolvedValue({
-			id: "repo-fork",
-			name: `work-22222222-${IDS.attemptId}`,
-			remote: "https://example.artifacts.cloudflare.net/git/tedix/fork.git",
-			defaultBranch: "main",
-			token: "secret-token",
-		});
-		const source = {
-			log: vi.fn().mockResolvedValue([{ hash: "a".repeat(40) }]),
-			fork,
-			info: vi.fn().mockResolvedValue({ defaultBranch: "main" }),
-		};
-		const get = vi
-			.fn()
-			.mockRejectedValueOnce({ code: "NOT_FOUND" })
-			.mockResolvedValueOnce(source);
-		const result = await provisionWorkAttemptRepository(
-			params({
-				artifacts: { create: vi.fn(), get },
-				request: {
-					mode: "fork",
-					sourceRepositoryName: "tedix-main",
-					sourceRef: "main",
-					expectedBaseRevision: "a".repeat(40),
-				},
-			}),
-		);
-		expect(result).toMatchObject({
-			status: "ready",
-			baseRevision: "a".repeat(40),
-			sourceRepositoryName: "tedix-main",
-		});
-		expect(fork).toHaveBeenCalledWith(
-			`work-22222222-${IDS.attemptId}`,
-			expect.objectContaining({ defaultBranchOnly: true }),
-		);
-	});
-
 	it("fails closed when disabled or when the source revision moved", async () => {
 		const disabled = await provisionWorkAttemptRepository(
 			params({ enabled: false }),

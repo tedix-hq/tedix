@@ -95,7 +95,7 @@ export function githubWebhookAdapter(
 }
 
 /** GitHub signs the raw UTF-8 body with HMAC-SHA256, not its delivery headers. */
-export async function verifyWebhookSignature(
+async function verifyWebhookSignature(
 	secret: string,
 	body: string,
 	signature: string,

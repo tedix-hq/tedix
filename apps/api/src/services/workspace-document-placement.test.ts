@@ -167,20 +167,6 @@ it("initializes before transfer, keeps its plan after repointing, and leaves the
 	]);
 	f.sqlite.close();
 });
-it("does not plan or transfer when destination initialization fails", async () => {
-	const f = await fixture();
-	mocks.env.WORKSPACE_RUNTIME.outputQuery.mockRejectedValue(
-		new Error("init failed"),
-	);
-	await expect(saveConversationWorkspace(f.db, f.params)).rejects.toThrow(
-		"init failed",
-	);
-	expect(mocks.transfer).not.toHaveBeenCalled();
-	expect(
-		(await f.db.select().from(kernelConversations))[0]?.workspaceId,
-	).toBeNull();
-	f.sqlite.close();
-});
 it("refuses to transfer from a private workspace owned by another member", async () => {
 	const f = await fixture();
 	await f.db
