@@ -118,6 +118,10 @@ export interface CliOptions {
 	/** Explicit call-local operator approval for a destructive Code Mode call. */
 	codeDestructiveApprovalReason?: string;
 	limit?: number;
+	usagePeriod?: string;
+	usageTedi?: string;
+	usageSource?: string;
+	usageModel?: string;
 	noColor: boolean;
 	poll: boolean;
 	pollIntervalMs: number;

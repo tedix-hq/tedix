@@ -82,6 +82,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 ];
 
 const commandOptions: Record<string, string[]> = {
+	usage: ["--period", "--tedi", "--source", "--model"],
 	events: ["--yes"],
 	open: ["--print"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
@@ -196,6 +197,18 @@ export function parseOptions(argv: string[]): {
 			continue;
 		}
 		switch (arg) {
+			case "--period":
+				options.usagePeriod = requireValue(arg, args[++index]);
+				break;
+			case "--tedi":
+				options.usageTedi = requireValue(arg, args[++index]);
+				break;
+			case "--source":
+				options.usageSource = requireValue(arg, args[++index]);
+				break;
+			case "--model":
+				options.usageModel = requireValue(arg, args[++index]);
+				break;
 			case "--body":
 			case "--message":
 			case "--text": {
@@ -459,6 +472,19 @@ export function parseOptions(argv: string[]): {
 		options.positionals = positional;
 	}
 	const parsedCommand = command ?? "chat";
+	if (
+		parsedCommand !== "usage" &&
+		[
+			options.usagePeriod,
+			options.usageTedi,
+			options.usageSource,
+			options.usageModel,
+		].some((value) => value !== undefined)
+	) {
+		throw new Error(
+			"--period, --tedi, --source and --model are only valid with usage",
+		);
+	}
 	options.commandExplicit = Boolean(command);
 	if (
 		parsedCommand !== "code" &&

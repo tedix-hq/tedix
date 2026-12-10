@@ -32,6 +32,7 @@ import { laneUsage } from "./lane";
 import { workflowUsage } from "./workflow";
 import { factoryUsage } from "./factory";
 import { growthUsage } from "./growth";
+import { orgUsageHelp } from "./org-usage";
 import { poppyUsage } from "./poppy";
 
 export type CliCommandSurface =
@@ -311,6 +312,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: growthUsage,
+	},
+	{
+		name: "usage",
+		argHint: "[summary|cost|ledger]",
+		surface: "gateway-recipe",
+		summary: "Show organization usage, cost and billing ledger",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: orgUsageHelp,
 	},
 	{
 		name: "observer",
@@ -706,6 +716,7 @@ export function rootHelp(): string {
 		"  tedix skill <verb>                   Find or run a reusable organization skill",
 		"  tedix workflow <verb>                Inspect the execution engine behind automations",
 		"  tedix factory <verb>                 Build a factory from a goal; check its health",
+		"  tedix usage                          Show organization usage and cost",
 		"",
 		"Follow up:",
 		"  tedix run <id>                       Read a run result",

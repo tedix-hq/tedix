@@ -130,6 +130,7 @@ import {
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
 import { runGrowthCommand } from "./growth";
+import { runOrgUsageCommand } from "./org-usage";
 import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
@@ -1539,6 +1540,19 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				limit: options.limit,
 			});
+			return;
+		}
+		if (command === "usage") {
+			console.log(
+				await runOrgUsageCommand(client, options.positionals ?? [], {
+					json: options.json,
+					period: options.usagePeriod,
+					tediId: options.usageTedi,
+					source: options.usageSource,
+					model: options.usageModel,
+					limit: options.limit,
+				}),
+			);
 			return;
 		}
 		if (command === "factory") {
