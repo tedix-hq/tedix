@@ -3598,14 +3598,20 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		let turn = this.#turn(turnId);
 		if (!turn && this.#store.get(deletedKey))
 			return operation.type === "delete" ? "deleted" : null;
+		const modelKey = `agent-browser-chat-model:${actorId}:${turnId}`;
 		if (!turn && operation.type === "send") {
+			// The same check a person's pick passes: only a model the
+			// organization offers in chat is accepted.
 			await this.sendTurn(scope, {
 				turnId,
 				actorId,
 				actorKind: "external_agent",
 				text: operation.text,
+				...(operation.modelId ? { modelId: operation.modelId } : {}),
 			});
 			turn = this.#turn(turnId);
+			if (operation.modelId && turn)
+				this.#store.put(modelKey, operation.modelId);
 		}
 		if (!owned(turn)) return null;
 		if (operation.type === "delete") {
@@ -3626,6 +3632,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			conversationId: turn.conversation_id,
 			status: turn.status,
 			reply: turn.text?.slice(0, 4000) ?? null,
+			model: this.#store.get<string>(modelKey) ?? null,
 		};
 	}
 

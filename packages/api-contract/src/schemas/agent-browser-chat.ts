@@ -20,6 +20,12 @@ export const AgentBrowserChatTurnSchema = z.object({
 	turnId: z.uuid(),
 	status: z.enum(["running", "finished", "failed", "cancelled", "waiting"]),
 	reply: z.string().nullable(),
+	model: z
+		.string()
+		.nullable()
+		.describe(
+			"The model the sender chose for this turn; null when none was chosen.",
+		),
 });
 
 export const AgentBrowserChatReadResultSchema =
@@ -35,6 +41,15 @@ export const AgentBrowserChatDeleteInputSchema = z.strictObject({
 export const AgentBrowserChatSendInputSchema =
 	AgentBrowserChatDeleteInputSchema.extend({
 		text: z.string().trim().min(1).max(2000),
+		modelId: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Optional chat model for this turn, as the chat model list names it, for example aws-bedrock/us.amazon.nova-micro-v1:0. Limited to models the organization allows in chat; omit it to use the default.",
+			),
 	});
 
 export const AgentBrowserChatDeleteResultSchema = z.object({
@@ -62,7 +77,7 @@ export type AgentBrowserChatTurn = z.infer<typeof AgentBrowserChatTurnSchema>;
 
 export type AgentBrowserChatOperation =
 	| { type: "read" | "delete"; turnId: string }
-	| { type: "send"; turnId: string; text: string };
+	| { type: "send"; turnId: string; text: string; modelId?: string };
 
 export interface AgentBrowserChatRuntime {
 	agentBrowserChat(

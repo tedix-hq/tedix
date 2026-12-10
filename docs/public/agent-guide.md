@@ -566,6 +566,10 @@ Without a browser, the same session can call `send_agent_browser_message`,
 read the reply with `read_agent_browser_chat` and remove the chat with
 `delete_agent_browser_chat`. Use these, not a Home turn, to check that Chat
 answers after a deploy.
+`send_agent_browser_message` takes an optional `modelId`, such as
+`aws-bedrock/us.amazon.nova-micro-v1:0`, to run that test chat on a model your
+organization allows in Chat; a model it does not allow is refused. The read
+result names the chosen model in `model`.
 
 ### Check Inbox and Decisions with a test account
 

@@ -117,6 +117,7 @@ export const osAgentBrowserChatProcedures = {
 				type: "send",
 				turnId: input.turnId,
 				text: input.text,
+				...(input.modelId ? { modelId: input.modelId } : {}),
 			});
 			if (!turn || typeof turn !== "object")
 				throw createError(
