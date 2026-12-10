@@ -2310,6 +2310,14 @@ function trayMenu(): Menu {
 			? [{ label: runnersLine(), enabled: false }]
 			: []),
 		runnersItem(),
+		...(status?.servingIndex === undefined
+			? []
+			: [
+					{
+						label: `Machine edits: ${status.machineWrite ? "on" : "off"}`,
+						click: () => openSettings("this-mac"),
+					},
+				]),
 		{ type: "separator" },
 		...updateItems(false),
 		{ label: "Check this Mac…", click: checkThisMac },
