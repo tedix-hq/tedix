@@ -23,6 +23,23 @@ import {
 } from "@/lib/workspace-chat-state";
 const notifyChatPosted = vi.hoisted(() => vi.fn());
 const uploadWorkspaceChatFile = vi.hoisted(() => vi.fn());
+const listSkills = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api", async (original) => {
+	const real = await original<typeof import("@/lib/api")>();
+	// Only the skill catalog is answered here; every other call keeps the real
+	// client, which the network guard rejects if a test reaches it.
+	const skills = new Proxy(real.osApi.skills, {
+		get: (target, key) =>
+			key === "listByOrg" ? listSkills : Reflect.get(target, key),
+	});
+	return {
+		...real,
+		osApi: new Proxy(real.osApi, {
+			get: (target, key) =>
+				key === "skills" ? skills : Reflect.get(target, key),
+		}),
+	};
+});
 vi.mock("@/lib/workspace-file-upload", async (original) => ({
 	...(await original<typeof import("@/lib/workspace-file-upload")>()),
 	uploadWorkspaceChatFile,
@@ -569,13 +586,9 @@ describe("WorkspaceChat", () => {
 	);
 
 	it("offers organization skills for a slash and sends the picked reference", async () => {
-		queryClient.setQueryData<unknown>(
-			skillCatalogQueryOptions({
-				limit: SKILL_CATALOG_LIMIT,
-				excludeArchived: true,
-				excludeImprovements: true,
-			}).queryKey,
-			{
+		// The picker refetches on open (staleTime 0); answer it here so the
+		// test makes no real request.
+		const catalog = {
 				entries: [
 					{
 						id: "s1",
@@ -588,7 +601,15 @@ describe("WorkspaceChat", () => {
 						lifecycleState: "active",
 					},
 				],
-			},
+			};
+		listSkills.mockResolvedValue(catalog);
+		queryClient.setQueryData<unknown>(
+			skillCatalogQueryOptions({
+				limit: SKILL_CATALOG_LIMIT,
+				excludeArchived: true,
+				excludeImprovements: true,
+			}).queryKey,
+			catalog,
 		);
 		const fake = fakeClient("c1");
 		mount(fake);
