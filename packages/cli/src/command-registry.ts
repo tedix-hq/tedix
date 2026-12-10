@@ -10,6 +10,7 @@ import { skillUsage } from "./skill";
 import { superviseUsage } from "./supervise";
 import { storageUsage } from "./storage";
 import { localInstallationUsage } from "./local-installation";
+import { observerUsage } from "./repository-observer";
 import { mcpUsage } from "./mcp-call";
 import { channelUsage } from "./event-channel";
 import { captureCheckUsage } from "./capture-check";
@@ -299,6 +300,16 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: growthUsage,
+	},
+	{
+		name: "observer",
+		argHint: "<verb>",
+		surface: "gateway-recipe",
+		summary: "Show pending repository observations and send a repair",
+		mutability: "mixed",
+		approval: "explicit",
+		output: HUMAN_JSON,
+		help: observerUsage,
 	},
 	{
 		name: "workflow",

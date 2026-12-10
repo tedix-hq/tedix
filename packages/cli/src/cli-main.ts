@@ -129,6 +129,7 @@ import {
 import { runWorkflowCommand } from "./workflow";
 import { runFactoryCommand } from "./factory";
 import { runGrowthCommand } from "./growth";
+import { runObserverCommand } from "./repository-observer";
 import { resolvePublicCliWorkspace } from "./workspace-resolver";
 
 import {
@@ -1537,6 +1538,16 @@ export async function main() {
 					dryRun: options.factoryDryRun,
 					runs: options.limit,
 				},
+			});
+			return;
+		}
+		if (command === "observer") {
+			process.exitCode = await runObserverCommand(options.positionals ?? [], {
+				client,
+				color,
+				json: options.json,
+				project: options.workProject,
+				paths: options.workPaths,
 			});
 			return;
 		}
