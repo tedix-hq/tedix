@@ -484,13 +484,12 @@ export function resolveAiGatewayTransport(
 		kind: "https",
 		providerRoot: `https://gateway.ai.cloudflare.com/v1/${accountId}/${gateway}/${provider}`,
 		authorization: token,
-		fetch:
-			beforeDispatch === undefined
-				? fetch
-				: ((async (input: RequestInfo | URL, init?: RequestInit) => {
-						assertProviderDispatchReady(beforeDispatch);
-						return fetch(input, init);
-					}) as typeof fetch),
+		// Workers rejects the global fetch called with another `this`
+		// (`transport.fetch(...)`), so it is always wrapped.
+		fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+			assertProviderDispatchReady(beforeDispatch);
+			return fetch(input, init);
+		}) as typeof fetch,
 	};
 }
 

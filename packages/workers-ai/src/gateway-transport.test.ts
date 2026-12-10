@@ -592,10 +592,27 @@ it.each([
 	},
 );
 
-it("preserves the original HTTPS fetch reference for an unguarded client", () => {
-	const transport = resolveAiGatewayTransport(HTTPS_ENV, "gw", "azure-openai")!;
-	expect(transport.kind).toBe("https");
-	expect(transport.fetch).toBe(globalThis.fetch);
+it("calls the global fetch unbound, as Workers rejects any other `this`", async () => {
+	const realFetch = globalThis.fetch;
+	const send = vi.fn(function (this: unknown) {
+		if (this !== undefined && this !== globalThis)
+			throw new TypeError("Illegal invocation");
+		return Promise.resolve(new Response("ok"));
+	});
+	globalThis.fetch = send as unknown as typeof fetch;
+	try {
+		const transport = resolveAiGatewayTransport(
+			HTTPS_ENV,
+			"gw",
+			"azure-openai",
+		)!;
+		expect(transport.kind).toBe("https");
+		const response = await transport.fetch(transport.providerRoot);
+		expect(await response.text()).toBe("ok");
+		expect(send).toHaveBeenCalledTimes(1);
+	} finally {
+		globalThis.fetch = realFetch;
+	}
 });
 
 it("refuses omitted original snapshot even when current deployment would allow Auto", async () => {
