@@ -1,6 +1,7 @@
 import {
 	BaseWindow,
 	type Menu,
+	type MenuItemConstructorOptions,
 	type Rectangle,
 	screen,
 	type Tray,
@@ -17,6 +18,17 @@ export function trayStatus(needsSignIn: boolean, waiting: unknown) {
 		tooltip: `Tedix · ${menuLabel}`,
 		menuLabel,
 	};
+}
+
+/** Diagnostics entries for the menu bar menu. */
+export function diagnosticItems(
+	openLogs: () => void,
+	copyDiagnostics: () => void,
+): MenuItemConstructorOptions[] {
+	return [
+		{ label: "Open logs", click: openLogs },
+		{ label: "Copy diagnostics", click: copyDiagnostics },
+	];
 }
 
 export function bindTrayMenu(

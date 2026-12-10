@@ -34,7 +34,8 @@ mock.module("electron", () => ({
 		},
 	},
 }));
-const { bindTrayMenu, trayStatus } = await import("./tray-menu");
+const { bindTrayMenu, diagnosticItems, trayStatus } =
+	await import("./tray-menu");
 
 test("tray title, tooltip and menu agree on what is waiting", () => {
 	assert.deepEqual(trayStatus(false, "3"), {
@@ -103,4 +104,18 @@ test("tray clicks anchor fresh menus below the clicked icon and leave left-click
 	assert.equal(inputs, 1);
 	assert.equal(popups.length, 6);
 	assert.equal(windows.length, 6);
+});
+
+test("tray menu offers Open logs and Copy diagnostics", () => {
+	const calls: string[] = [];
+	const items = diagnosticItems(
+		() => calls.push("logs"),
+		() => calls.push("copy"),
+	);
+	assert.deepEqual(
+		items.map((item) => item.label),
+		["Open logs", "Copy diagnostics"],
+	);
+	for (const item of items) (item.click as () => void)();
+	assert.deepEqual(calls, ["logs", "copy"]);
 });

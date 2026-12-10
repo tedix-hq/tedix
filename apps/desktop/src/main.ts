@@ -99,7 +99,7 @@ import {
 	TaskNotifier,
 	taskNoticeText,
 } from "./task-notifications";
-import { bindTrayMenu, trayStatus } from "./tray-menu";
+import { bindTrayMenu, diagnosticItems, trayStatus } from "./tray-menu";
 import {
 	isDesktopOauthHandoff,
 	isOsHost,
@@ -2275,6 +2275,10 @@ function trayMenu(): Menu {
 		...updateItems(false),
 		{ label: "Check this Mac…", click: checkThisMac },
 		{ label: "Settings…", click: () => openSettings() },
+		...diagnosticItems(
+			() => void shell.openPath(configDir()),
+			() => clipboard.writeText(setupState().report.slice(0, 20_000)),
+		),
 		{ type: "separator" },
 		{ label: "Quit Tedix", click: () => quitFrom("the menu bar icon") },
 	]);
