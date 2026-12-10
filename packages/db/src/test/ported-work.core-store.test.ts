@@ -45,6 +45,12 @@ import { workAttempts, workItems } from "../schema/work-items";
 import { workAdmissions } from "../schema/work-factory";
 import type { DbClient } from "../client";
 import { createMigratedStore } from "./migrated-stores";
+import { organizationMembers } from "../schema/organization-members";
+import { externalAgentPrincipals } from "../schema/external-agent-identity";
+import {
+	createWorkInteraction,
+	respondToWorkInteraction,
+} from "../queries/work-items/interactions";
 
 const now = "2026-11-28T00:00:00.000Z";
 
@@ -563,6 +569,76 @@ for (const store of ["d1", "postgres"] as const)
 					.where(eq(kernelRequests.id, "ca2-kr"));
 				expect(request?.snapshot).toEqual({ commit: snapNew });
 				expect(request?.version).toBe(2);
+			});
+		});
+
+		it("lets the owner, not another member, answer a question routed to their lead agent", async () => {
+			const lead = "2592da7a-0000-4000-8000-000000000002";
+			await db.insert(coreTable(db, organizations)).values({
+				id: "lead-org",
+				name: "lead-org",
+				slug: "lead-org",
+				metadata: {
+					delegatedApprovals: { enabled: false, leadAgents: { owner: lead } },
+				},
+			});
+			await db.insert(coreTable(db, organizationMembers)).values(
+				["owner", "other"].map((userId) => ({
+					id: `lead-org-${userId}`,
+					organizationId: "lead-org",
+					userId,
+					descopeUserId: userId,
+					email: `${userId}@example.test`,
+					status: "active" as const,
+				})),
+			);
+			await db.insert(coreTable(db, externalAgentPrincipals)).values({
+				id: lead,
+				organizationId: "lead-org",
+				key: "lead",
+				displayName: "Lead",
+				credentialBindingType: "api_key",
+				credentialBindingId: "lead-key",
+				createdByType: "user",
+				createdById: "owner",
+			});
+			await db.insert(coreTable(db, workItems)).values({
+				id: "lead-wi",
+				orgId: "lead-org",
+				title: "lane",
+				admissionSpecRevision: "rev-lead",
+				createdAt: now,
+			});
+			const request = await createWorkInteraction(db, {
+				id: "lead-ask",
+				orgId: "lead-org",
+				workItemId: "lead-wi",
+				kind: "question",
+				subject: "Cancel or re-scope?",
+				prompt: "?",
+				creator: { type: "system", id: "tedix" },
+				targetType: "external_agent",
+				targetId: lead,
+				now,
+			});
+			const answer = (id: string, userId: string) =>
+				respondToWorkInteraction(db, {
+					id,
+					orgId: "lead-org",
+					interactionId: request.id,
+					expectedVersion: request.version,
+					responder: { type: "user", id: userId },
+					responseKind: "answer",
+					body: "Cancel it",
+					resolvesRequest: true,
+					now,
+				});
+			await expect(answer("lead-not-owner", "other")).rejects.toThrow(
+				"Responder is not the request target",
+			);
+			expect(await answer("lead-owner", "owner")).toMatchObject({
+				responderType: "user",
+				responderId: "owner",
 			});
 		});
 	});

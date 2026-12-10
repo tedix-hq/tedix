@@ -379,6 +379,29 @@ describe("question delegation", () => {
 		tediId: "worker",
 		now: NOW,
 	};
+	it("lists a question routed to the lead agent for its owner and refuses another member at the trigger", async () => {
+		const { db, sqlite } = question();
+		const LEAD = "2592da7a-0000-4000-8000-000000000001";
+		sqlite.exec(`INSERT INTO organization_members (id,organization_id,user_id,descope_user_id,email,status) VALUES ('member-2','org','other','other','other@example.test','active');
+			INSERT INTO external_agent_principals (id,organization_id,key,display_name,status,credential_binding_type,credential_binding_id,created_by_type,created_by_id) VALUES ('${LEAD}','org','lead','Lead','active','api_key','key','user','human');
+			UPDATE organizations SET metadata='{"delegatedApprovals":{"enabled":false,"leadAgents":{"human":"${LEAD}"}}}' WHERE id='org';
+			UPDATE work_interactions SET target_type='external_agent',target_id='${LEAD}' WHERE id='mine';`);
+		// The trigger is the boundary, not only the query owner's check;
+		// ported-work.core-store.test.ts covers the answer on both stores.
+		expect(() =>
+			sqlite.exec(
+				`INSERT INTO work_interaction_responses (id,org_id,interaction_id,resolved_request_version,resolution_fence,responder_type,responder_id,body,response_kind,resolves_request,metadata,responded_at) VALUES ('raw','org','mine',2,'f','user','other','x','answer',1,'{}','${NOW}')`,
+			),
+		).toThrow("interaction response is stale or unauthorized");
+		const page = await listWorkInteractionInbox(db, {
+			orgId: "org",
+			targetType: "user",
+			targetId: "human",
+			alsoTarget: { type: "external_agent", id: LEAD },
+			observedAt: NOW,
+		});
+		expect(page.data.map((row) => row.request.id)).toEqual(["mine"]);
+	});
 	it("hands an ownerless proposal to an active human admin on the original open request", async () => {
 		const { db, sqlite } = question();
 		sqlite.exec(`UPDATE work_items SET steward_type='tedi',steward_id='worker' WHERE id='work';

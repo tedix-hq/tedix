@@ -4,7 +4,9 @@ import {
 	organizationInteractionPilotEnabled,
 } from "../../services/organization-interactions";
 import {
+	answersAsTarget,
 	claimDelegatedApproval,
+	ownerLeadAgentId,
 	preferredApprovalDelegate,
 	preferredVerificationDelegate,
 	listDecidedForYou,
@@ -987,11 +989,10 @@ async function saveInteractionResponse(
 					);
 				}
 			}
-			if (
-				initialRequest?.status === "open" &&
-				initialRequest.targetType === responder.type &&
-				initialRequest.targetId === responder.id
-			) {
+			const asTarget =
+				!!initialRequest &&
+				(await answersAsTarget(context.db, orgId, initialRequest, responder));
+			if (initialRequest?.status === "open" && asTarget) {
 				const changed = await recheckDecisionAction(
 					context.db,
 					initialRequest,
@@ -1000,11 +1001,7 @@ async function saveInteractionResponse(
 				);
 				if (changed) throw staleDecisionError(changed);
 			}
-			if (
-				initialRequest &&
-				initialRequest.targetType === responder.type &&
-				initialRequest.targetId === responder.id
-			) {
+			if (initialRequest && asTarget) {
 				const sources = await decisionSourcesReview(
 					context.db,
 					orgId,
@@ -1512,8 +1509,7 @@ export const getProcedure = readOs.get.handler(async ({ input, context }) => {
 		if (!request)
 			throw createError(ErrorCodes.NOT_FOUND, "Work interaction not found");
 		const actor = await verifiedActiveWorkActor(context, orgId);
-		const isTarget =
-			request.targetType === actor.type && request.targetId === actor.id;
+		const isTarget = await answersAsTarget(context.db, orgId, request, actor);
 		const isCreator =
 			request.creatorType === actor.type && request.creatorId === actor.id;
 		const delegatedOwner = DelegatedApprovalReceiptSchema.safeParse(
@@ -1985,6 +1981,12 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 		const orgId = requireOrgId(context);
 		const caller = await verifiedActiveWorkActor(context, orgId);
 		const observedAt = new Date().toISOString();
+		// The owner may answer what routing sent to their lead agent, so their
+		// CLI list shows it. The OS deck keeps it off their Needs-you list.
+		const lead =
+			caller.type === "user"
+				? await ownerLeadAgentId(context.db, orgId, caller.id)
+				: null;
 		const page = await listWorkInteractionInbox(context.db, {
 			orgId,
 			subjectSearch: input.subjectSearch,
@@ -1995,6 +1997,7 @@ const listCliInboxProjectionProcedure = readOs.listCliInboxProjection.handler(
 			projectId: input.projectId,
 			targetType: caller.type,
 			targetId: caller.id,
+			alsoTarget: lead ? { type: "external_agent", id: lead } : undefined,
 			cursor: input.cursor,
 			limit: input.limit,
 			observedAt,

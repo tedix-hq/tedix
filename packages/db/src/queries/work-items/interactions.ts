@@ -1,4 +1,5 @@
 import { buildExpiredRunQuestionReview } from "./run-block";
+import { answersAsTarget } from "./delegated-approvals";
 import { isFactsChangedReview } from "@tedix/api-contract/utils/deck-action-boundary";
 import {
 	auditWriteTable,
@@ -979,10 +980,7 @@ export async function respondToWorkInteraction(
 			"Interaction is no longer respondable",
 		);
 	noteWorkItemChange(p.orgId, request.workItemId);
-	if (
-		request.targetType !== p.responder.type ||
-		request.targetId !== p.responder.id
-	)
+	if (!(await answersAsTarget(db, p.orgId, request, p.responder)))
 		throw new WorkControlError(
 			"INVALID_PRINCIPAL",
 			"Responder is not the request target",
@@ -1139,9 +1137,11 @@ export async function respondToWorkInteraction(
 									eq(workInteractions.status, "open"),
 									sql`(${workInteractions.expiresAt} IS NULL OR ${workInteractions.expiresAt}>${p.now})`,
 								),
+						// The target checked above (never null), fenced by the version;
+						// the trigger re-checks the responder against it.
 						and(
-							eq(workInteractions.targetType, p.responder.type),
-							eq(workInteractions.targetId, p.responder.id),
+							eq(workInteractions.targetType, request.targetType!),
+							eq(workInteractions.targetId, request.targetId!),
 						),
 					),
 				),
@@ -2806,6 +2806,8 @@ export async function listWorkInteractionInbox(
 		creatorId?: string;
 		targetType?: WorkInteractionTargetType | null;
 		targetId?: string | null;
+		/** Also list requests addressed to this principal (the target user's lead agent). */
+		alsoTarget?: { type: WorkInteractionTargetType; id: string };
 		/**
 		 * Triage urgency recorded at create time in `metadata.triage.urgency`.
 		 * "later" also covers every interaction without triage, and every one
@@ -2911,22 +2913,32 @@ export async function listWorkInteractionInbox(
 						? eq(workInteractions.creatorType, p.creatorType)
 						: undefined,
 					p.creatorId ? eq(workInteractions.creatorId, p.creatorId) : undefined,
-					p.targetType
-						? eq(workInteractions.targetType, p.targetType)
-						: p.targetType === null
-							? isNull(workInteractions.targetType)
+					or(
+						p.alsoTarget
+							? and(
+									eq(workInteractions.targetType, p.alsoTarget.type),
+									eq(workInteractions.targetId, p.alsoTarget.id),
+								)
 							: undefined,
-					p.targetId
-						? eq(workInteractions.targetId, p.targetId)
-						: p.targetId === null
-							? isNull(workInteractions.targetId)
-							: undefined,
-					p.targetType === "user"
-						? sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`
-						: undefined,
-					p.targetType === "user"
-						? sql`(${workInteractions.status}<>'open' OR coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${p.observedAt})`
-						: undefined,
+						and(
+							p.targetType
+								? eq(workInteractions.targetType, p.targetType)
+								: p.targetType === null
+									? isNull(workInteractions.targetType)
+									: undefined,
+							p.targetId
+								? eq(workInteractions.targetId, p.targetId)
+								: p.targetId === null
+									? isNull(workInteractions.targetId)
+									: undefined,
+							p.targetType === "user"
+								? sql`coalesce(${jsonRead(db, workInteractions.metadata, ["notification", "state"])},'immediate') NOT IN ('deferred','bundled','suppressed')`
+								: undefined,
+							p.targetType === "user"
+								? sql`(${workInteractions.status}<>'open' OR coalesce(${jsonRead(db, workInteractions.metadata, ["followThrough", "snoozedUntil"])},'')<=${p.observedAt})`
+								: undefined,
+						),
+					),
 					p.urgency === "now"
 						? sql`${urgency}='now'`
 						: p.urgency === "later"

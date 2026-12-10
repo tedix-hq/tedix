@@ -96,4 +96,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261209165051_provider-event-conversation-wake",
 	"20261209172409_models-dev-snapshots",
 	"20261210034758_apps-upstream-health",
+	"20261210042031_owner_answers_for_lead",
 ];

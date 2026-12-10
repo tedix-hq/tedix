@@ -266,6 +266,11 @@ child does not complete its parent; the lead assesses the parent's outcome.
 question without delivering it to the asking session, for closures such as
 "status update, not an ask". The question page shows "Closed (no delivery)".
 
+Agent questions that do not need the owner go to the owner's lead agent.
+Signed in as that owner, `tedix work interaction-list` also shows them, and
+`interaction-respond` answers them in the owner's name. A refused answer
+prints the error and exits non-zero.
+
 `tedix agent rename` names a profile's agent after this machine and user (or
 `--display-name`), so sessions on this machine no longer appear as whichever
 agent first set the profile up.

@@ -229,6 +229,60 @@ export async function preferredApprovalDelegate(
 		: null;
 }
 
+/**
+ * The owner's designated lead agent (`delegatedApprovals.leadAgents`) when its
+ * principal is active. Routing does not need approval opt-in, so neither does this.
+ */
+export async function ownerLeadAgentId(
+	db: DbQueryClient,
+	orgId: string,
+	ownerId: string,
+): Promise<string | null> {
+	const organizations = coreTable(db, d1Organizations);
+	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
+	const [organization] = await db
+		.select({ metadata: organizations.metadata })
+		.from(organizations)
+		.where(eq(organizations.id, orgId))
+		.limit(1);
+	const lead = DelegatedApprovalsPolicySchema.safeParse(
+		organization?.metadata?.delegatedApprovals,
+	).data?.leadAgents[ownerId];
+	if (!lead) return null;
+	const [agent] = await db
+		.select({ id: externalAgentPrincipals.id })
+		.from(externalAgentPrincipals)
+		.where(
+			and(
+				eq(externalAgentPrincipals.organizationId, orgId),
+				eq(externalAgentPrincipals.id, lead),
+				eq(externalAgentPrincipals.status, "active"),
+			),
+		)
+		.limit(1);
+	return agent?.id ?? null;
+}
+
+/**
+ * The asked principal answers a request; so does the owner of the lead agent
+ * it is addressed to, since routing sends the owner's questions to that lead.
+ */
+export async function answersAsTarget(
+	db: DbQueryClient,
+	orgId: string,
+	request: Pick<WorkInteraction, "targetType" | "targetId">,
+	actor: Pick<InteractionActor, "type" | "id">,
+): Promise<boolean> {
+	if (request.targetType === actor.type && request.targetId === actor.id)
+		return true;
+	return (
+		actor.type === "user" &&
+		request.targetType === "external_agent" &&
+		!!request.targetId &&
+		request.targetId === (await ownerLeadAgentId(db, orgId, actor.id))
+	);
+}
+
 /** Investigation grants no approval authority, so it does not need approval opt-in. */
 export async function preferredVerificationDelegate(
 	db: DbQueryClient,
@@ -236,32 +290,9 @@ export async function preferredVerificationDelegate(
 	ownerId: string,
 	stewardId?: string,
 ) {
-	const organizations = coreTable(db, d1Organizations);
-	const externalAgentPrincipals = coreTable(db, d1ExternalAgentPrincipals);
 	const tedis = coreTable(db, d1Tedis);
-	const [organization] = await db
-		.select({ metadata: organizations.metadata })
-		.from(organizations)
-		.where(eq(organizations.id, orgId))
-		.limit(1);
-	const policy = DelegatedApprovalsPolicySchema.safeParse(
-		organization?.metadata?.delegatedApprovals,
-	).data;
-	const lead = policy?.leadAgents[ownerId];
-	if (lead) {
-		const [agent] = await db
-			.select({ id: externalAgentPrincipals.id })
-			.from(externalAgentPrincipals)
-			.where(
-				and(
-					eq(externalAgentPrincipals.organizationId, orgId),
-					eq(externalAgentPrincipals.id, lead),
-					eq(externalAgentPrincipals.status, "active"),
-				),
-			)
-			.limit(1);
-		if (agent) return { type: "external_agent" as const, id: agent.id };
-	}
+	const lead = await ownerLeadAgentId(db, orgId, ownerId);
+	if (lead) return { type: "external_agent" as const, id: lead };
 	const [tedi] = await db
 		.select({ id: tedis.id })
 		.from(tedis)
