@@ -1889,6 +1889,22 @@ export const catalogHealthSummaryQueryOptions = () =>
 export const catalogAppDetailQueryOptions = (slug: string) =>
 	osQuery.catalog.getBySlug.queryOptions({ input: { slug } });
 
+export const catalogToolTestsQueryOptions = (catalogAppId: string) =>
+	osQuery.catalog.getToolTests.queryOptions({
+		input: { catalogAppId, limit: 20, offset: 0 },
+	});
+
+export const catalogToolTestStatsQueryOptions = () =>
+	osQuery.catalog.getToolTestStats.queryOptions({ input: {} });
+
+export const catalogDriftReportsQueryOptions = (catalogAppId: string) =>
+	osQuery.catalog.getDriftReports.queryOptions({ input: { catalogAppId } });
+
+export const catalogAppChangelogQueryOptions = (catalogAppId: string) =>
+	osQuery.catalog.getAppChangelog.queryOptions({
+		input: { id: catalogAppId, limit: 10 },
+	});
+
 /**
  * The app detail read shared by the /apps/$appId layout loader, the Overview
  * tab (widget previews), Content (sync interval on metadata), and Settings

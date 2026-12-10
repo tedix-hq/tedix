@@ -20,7 +20,15 @@ const catalog = vi.hoisted(() => ({
 	installFromCatalog: vi.fn(async () => ({ ok: true })),
 	getBySlug: vi.fn(),
 }));
-vi.mock("@/lib/api", () => ({ osApi: { catalog, apps: {} } }));
+vi.mock("@/lib/api", () => ({
+	osApi: {
+		catalog,
+		apps: {},
+		userSettings: {
+			getContext: async () => ({ authority: { permissions: [] } }),
+		},
+	},
+}));
 import { AppStorePage } from "./app-store-page";
 import * as localInference from "@/lib/local-inference";
 import { AppStoreDetailPage, InstallButton } from "./app-store-detail-page";

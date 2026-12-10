@@ -20,6 +20,7 @@ import {
 import { toast } from "@/components/kumo/toast";
 import { AppLogo } from "@/components/app-logo";
 import { CatalogHealthBadge } from "@/components/app-store-shared";
+import { CatalogQualityPanel } from "@/components/catalog-quality-panel";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { Link as KumoLink } from "@/components/kumo/link";
@@ -610,8 +611,9 @@ export function AppStoreDetailPage({ slug }: { slug: string }) {
 						</PageSection>
 					) : null}
 				</div>
-				<div className="min-w-0">
+				<div className="min-w-0 space-y-6">
 					<CatalogAppMetadata app={app} />
+					<CatalogQualityPanel catalogAppId={app.id} />
 				</div>
 			</div>
 		</Page>
