@@ -2312,7 +2312,7 @@ export const osQueryKeys = {
 	apps: () => osQuery.apps.key({ type: "query" }),
 	/** The Work app list and each sidebar page's app. */
 	workApps: () => osQuery.osWorkspaces.gadgets.workApps.key({ type: "query" }),
-	appAdapters: () => osQuery.appAdapters.key({ type: "query" }),
+	appAdapters: () => osQuery.appAdapters.key(),
 	appContentSources: () => osQuery.content.listSources.key({ type: "query" }),
 	appSecrets: () => osQuery.appSecrets.key({ type: "query" }),
 	appTediAssignments: () => osQuery.tediAppAssignments.key({ type: "query" }),

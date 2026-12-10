@@ -64,7 +64,7 @@ async function render(node: ReactNode) {
 }
 
 describe("secret and adapter usage", () => {
-	it("names each bound adapter once, including adapters beyond the first page", async () => {
+	it("names each bound adapter once using only paginated adapter metadata", async () => {
 		const first = {
 			id: "44444444-4444-4444-8444-444444444444",
 			name: "stripe",
@@ -78,10 +78,19 @@ describe("secret and adapter usage", () => {
 		api.usingSecret.mockResolvedValue({
 			adapterIds: [first.id, later.id, first.id],
 		});
-		api.adapters.mockResolvedValue({ data: [first] });
-		api.adapter.mockImplementation(async ({ adapterId }) =>
-			adapterId === first.id ? first : later,
-		);
+		api.adapters
+			.mockResolvedValueOnce({
+				data: [first],
+				pagination: { limit: 1, offset: 0, total: 4, hasMore: true },
+			})
+			.mockResolvedValueOnce({
+				data: [{ id: "unbound", name: "unbound", displayName: null }],
+				pagination: { limit: 1, offset: 1, total: 4, hasMore: true },
+			})
+			.mockResolvedValueOnce({
+				data: [later],
+				pagination: { limit: 1, offset: 2, total: 4, hasMore: true },
+			});
 		const view = await render(
 			<SecretAdapterUsage appId={APP_ID} secretId={SECRET_ID} />,
 		);
@@ -92,19 +101,21 @@ describe("secret and adapter usage", () => {
 		await vi.waitFor(() => {
 			expect(view.textContent).toBe("Used by Stripe API, webhooks");
 		});
-		expect(api.adapter.mock.calls.map(([input]) => input)).toEqual([
-			{ appId: APP_ID, adapterId: first.id },
-			{ appId: APP_ID, adapterId: later.id },
+		expect(api.adapters.mock.calls.map(([input]) => input)).toEqual([
+			{ appId: APP_ID, offset: 0 },
+			{ appId: APP_ID, offset: 1 },
+			{ appId: APP_ID, offset: 2 },
 		]);
+		expect(api.adapter).not.toHaveBeenCalled();
 	});
 
 	it("says when no adapter uses a secret", async () => {
 		api.usingSecret.mockResolvedValue({ adapterIds: [] });
-		api.adapters.mockResolvedValue({ data: [] });
 		const view = await render(
 			<SecretAdapterUsage appId={APP_ID} secretId={SECRET_ID} />,
 		);
 		expect(view.textContent).toBe("Not used by any adapter.");
+		expect(api.adapters).not.toHaveBeenCalled();
 	});
 
 	it("lists an adapter's bound secrets by path and name, or none", async () => {

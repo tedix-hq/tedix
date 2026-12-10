@@ -1,12 +1,5 @@
-/**
- * Which adapters use which secrets, read from the adapter-bindings endpoints.
- *
- * Both lines show safe metadata only (secret names and config paths); the
- * endpoints never return secret values.
- */
-
-import { useQueries, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { type ReactNode, useEffect } from "react";
 import { Text } from "@/components/kumo/text";
 import { osQuery } from "@/lib/os-query-options";
 
@@ -27,30 +20,49 @@ export function SecretAdapterUsage({
 		staleTime: STALE_MS,
 	});
 	const adapterIds = [...new Set(usage.data?.adapterIds)];
-	const adapters = useQueries({
-		queries: adapterIds.map((adapterId) =>
-			osQuery.appAdapters.get.queryOptions({
-				input: { appId, adapterId },
-				select: (adapter) => adapter.displayName || adapter.name,
-				staleTime: STALE_MS,
-			}),
-		),
+	const adapters = useInfiniteQuery({
+		...osQuery.appAdapters.list.infiniteOptions({
+			input: (offset: number) => ({ appId, offset }),
+			initialPageParam: 0,
+			getNextPageParam: ({ pagination }) =>
+				pagination.hasMore ? pagination.offset + pagination.limit : undefined,
+		}),
+		enabled: adapterIds.length > 0,
+		staleTime: STALE_MS,
 	});
+	const { data, fetchNextPage, hasNextPage, isFetching, isError } = adapters;
+	const namesById = new Map(
+		data?.pages.flatMap((page) =>
+			page.data.map((adapter) => [
+				adapter.id,
+				adapter.displayName || adapter.name,
+			]),
+		),
+	);
+	const names = adapterIds.map((id) => namesById.get(id));
+	const hasMissingNames = names.includes(undefined);
+	useEffect(() => {
+		if (data && hasMissingNames && hasNextPage && !isFetching && !isError) {
+			void fetchNextPage({ cancelRefetch: false });
+		}
+	}, [data, fetchNextPage, hasMissingNames, hasNextPage, isFetching, isError]);
 
-	if (usage.isError || adapters.some((adapter) => adapter.isError)) {
+	if (usage.isError || (hasMissingNames && isError)) {
 		return <UsageLine>Adapter use could not be read.</UsageLine>;
 	}
-	if (usage.isPending || adapters.some((adapter) => adapter.isPending)) {
+	if (
+		usage.isPending ||
+		(hasMissingNames && (adapters.isPending || hasNextPage || isFetching))
+	) {
 		return <UsageLine>Checking which adapters use it…</UsageLine>;
 	}
 	if (adapterIds.length === 0) {
 		return <UsageLine>Not used by any adapter.</UsageLine>;
 	}
-	return (
-		<UsageLine>
-			Used by {adapters.map((adapter) => adapter.data).join(", ")}
-		</UsageLine>
-	);
+	if (hasMissingNames) {
+		return <UsageLine>Adapter use could not be read.</UsageLine>;
+	}
+	return <UsageLine>Used by {names.join(", ")}</UsageLine>;
 }
 
 /** Under an adapter: the secrets bound to its config paths. */
