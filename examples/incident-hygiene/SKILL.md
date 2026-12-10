@@ -9,7 +9,7 @@ capabilities:
       [
         list_work_items,
         get_work_items_by_id,
-        list_work_attempts,
+        list_work_item_attempts,
         cancel_work_item,
         add_work_item_comment,
         list_skill_workflow_history,

@@ -625,9 +625,11 @@ const TEDI_WORK_BOARD_TOOL_NAMES = new Set([
 	"get_provider_key_spend",
 	"heartbeat_work_attempt",
 	"list_dispatcher_health",
-	"list_work_attempts",
+	"list_work_item_attempts",
+	"list_work_attempts", // retired alias, kept until no caller uses it
 	"list_work_attempt_steps",
-	"list_work_events",
+	"list_work_item_events",
+	"list_work_events", // retired alias, kept until no caller uses it
 	"list_work_evidence",
 	"report_dispatcher_health",
 	"run_work_graph_steward",

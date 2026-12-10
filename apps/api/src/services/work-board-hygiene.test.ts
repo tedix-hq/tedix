@@ -35,7 +35,7 @@ function fixture(probe = false, readOnlyProjectIds: string[] = []) {
 				get_work_items_by_id: vi
 					.fn()
 					.mockResolvedValue({ workItem: stub, comments: [], evidence: [] }),
-				list_work_attempts: vi.fn().mockResolvedValue({ data: [] }),
+				list_work_item_attempts: vi.fn().mockResolvedValue({ data: [] }),
 				cancel_work_item: cancel,
 				add_work_item_comment: vi.fn(),
 			},
@@ -109,7 +109,7 @@ describe("daily board hygiene workflow", () => {
 		for (const field of ["attempt", "comment", "evidence", "dependency"]) {
 			const f = fixture();
 			if (field === "attempt")
-				f.env.MCP.tedi.list_work_attempts.mockResolvedValue({
+				f.env.MCP.tedi.list_work_item_attempts.mockResolvedValue({
 					data: [{ id: "expired-proof" }],
 				});
 			if (field === "comment")

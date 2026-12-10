@@ -2,7 +2,7 @@
 
 Install `workflow.js` as `scripts/workflow.ts` on an existing scheduled Work
 Factory skill. Keep the factory's owner, daily cron and Output binding. Declare
-`tedi` tools `list_work_items`, `get_work_items_by_id`, `list_work_attempts`,
+`tedi` tools `list_work_items`, `get_work_items_by_id`, `list_work_item_attempts`,
 `cancel_work_item`, `add_work_item_comment`; `work.list_relations`; and OS tools
 `get_os_output`, `patch_os_document` in its capability manifest.
 

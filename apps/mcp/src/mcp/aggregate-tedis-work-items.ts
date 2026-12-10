@@ -338,8 +338,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		credentialDerivedTediActor: true,
 	},
 	{
-		name: "list_work_attempts",
-		remoteName: "list_work_attempts",
+		name: "list_work_item_attempts",
+		remoteName: "list_work_item_attempts",
 		description: "List immutable execution attempts for one Work Item.",
 		inputSchema: LIST_ATTEMPTS_SCHEMA,
 		annotations: READ_ONLY,
@@ -420,8 +420,8 @@ export const WORK_ITEM_TOOLS: TediToolSpec[] = [
 		includeTediIdParam: false,
 	},
 	{
-		name: "list_work_events",
-		remoteName: "list_work_events",
+		name: "list_work_item_events",
+		remoteName: "list_work_item_events",
 		description: "Read the append-only Work Item lifecycle event stream.",
 		inputSchema: LIST_EVENTS_SCHEMA,
 		annotations: READ_ONLY,

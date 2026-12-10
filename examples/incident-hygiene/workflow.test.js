@@ -65,7 +65,7 @@ function fixture(title = "Investigate ship deploy:api failure") {
 			pagination: { hasMore: false },
 		})),
 		get_work_items_by_id: mock(async () => detail),
-		list_work_attempts: mock(async () => attempts),
+		list_work_item_attempts: mock(async () => attempts),
 		list_skill_workflow_history: mock(async () => ({ runs })),
 		cancel_work_item: mock(async () => {
 			item.disposition = "cancelled";

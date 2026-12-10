@@ -153,7 +153,7 @@ export default {
 					);
 					const item = detail.workItem;
 					const attempts = rows(
-						await env.MCP.tedi.list_work_attempts({
+						await env.MCP.tedi.list_work_item_attempts({
 							id: candidate.id,
 							limit: 1,
 						}),

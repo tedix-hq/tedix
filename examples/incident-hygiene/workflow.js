@@ -243,7 +243,7 @@ export default {
 					await api.get_work_items_by_id({ id: candidate.id }),
 				);
 				const attempts = checked(
-					await api.list_work_attempts({ id: candidate.id, limit: 100 }),
+					await api.list_work_item_attempts({ id: candidate.id, limit: 100 }),
 				);
 				const match = eligible(detail, attempts, c, now);
 				if (!match) return null;
@@ -268,7 +268,7 @@ export default {
 					await api.get_work_items_by_id({ id: candidate.id }),
 				);
 				const attempts = checked(
-					await api.list_work_attempts({ id: candidate.id, limit: 100 }),
+					await api.list_work_item_attempts({ id: candidate.id, limit: 100 }),
 				);
 				if (
 					detail.workItem.version !== result.version ||
