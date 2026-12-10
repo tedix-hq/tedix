@@ -442,7 +442,13 @@ export function WorkDashboardApp({
 									className="grid gap-1 p-3"
 								>
 									<div className="flex flex-wrap items-center justify-between gap-2">
-										<Text weight="medium">{epic.title}</Text>
+										<Link
+											variant="record"
+											href={`/work/cases/${epic.id}`}
+											className="min-w-0"
+										>
+											{epic.title}
+										</Link>
 										{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
 									</div>
 									<Meter
