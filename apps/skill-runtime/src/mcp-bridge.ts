@@ -1025,10 +1025,12 @@ async function executeMcpTool(
 			isRecord(envelope) &&
 			envelope.jsonrpc === "2.0" &&
 			isRecord(envelope.error) &&
-			envelope.error.code === -32601
+			(envelope.error.code === -32601 ||
+				(envelope.error.code === -32602 &&
+					envelope.error.message === "Tool code not found"))
 		) {
 			throw new McpCodeModeMethodNotFoundError(
-				`MCP tool error -32601: ${envelope.error.message ?? "unknown"}`,
+				`MCP tool error ${envelope.error.code}: ${envelope.error.message ?? "unknown"}`,
 			);
 		}
 		const codeModeResult = stripCodeModeExecutionEnvelope(

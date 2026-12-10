@@ -371,7 +371,7 @@ test("prefixed recovery rejects matches that are ambiguous across pages", async 
 	]);
 });
 
-test("a mapped Code Mode app with no prefixed match still falls back to the aggregate", async () => {
+test("a proxy that rejects code with -32602 falls back to the aggregate", async () => {
 	const calls: string[] = [];
 	const codeModeEnv = {
 		MCP_SERVICE: {
@@ -388,7 +388,7 @@ test("a mapped Code Mode app with no prefixed match still falls back to the aggr
 					return Response.json({
 						jsonrpc: "2.0",
 						id: body.id,
-						result: { tools: [{ name: "code" }] },
+						result: { tools: [] },
 					});
 				}
 				if (host.startsWith("tedix-unified.") && body.params?.name === "code") {
@@ -408,7 +408,10 @@ test("a mapped Code Mode app with no prefixed match still falls back to the aggr
 				return Response.json({
 					jsonrpc: "2.0",
 					id: body.id,
-					error: { code: -32601, message: "Method not found" },
+					error:
+						body.params?.name === "code"
+							? { code: -32602, message: "Tool code not found" }
+							: { code: -32601, message: "Method not found" },
 				});
 			},
 		},
@@ -1143,7 +1146,7 @@ for (const failure of [
 							jsonrpc: "2.0",
 							id: body.id,
 							error: {
-								code: -32603,
+								code: -32602,
 								message: "Method not found after provider write",
 							},
 						});
