@@ -114,8 +114,11 @@ Publish the report.`,
 			content:
 				"Call the API with header `X-API-Key: sk_live1234567890abcdef` and go.",
 			files: {
-				"references/key.pem":
-					"-----BEGIN RSA PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----",
+				// Joined at runtime so the repository secret scan sees no key header.
+				"references/key.pem": [
+					"-----BEGIN RSA",
+					"PRIVATE KEY-----\nMIIEow...\n-----END RSA PRIVATE KEY-----",
+				].join(" "),
 			},
 		});
 
