@@ -1,4 +1,5 @@
 import { attentionUsage } from "./attention";
+import { providerEventsUsage } from "./provider-events";
 import { decideUsage } from "./decide";
 import { COMMANDS, interactiveSlashCommands } from "./commands";
 import { agentContextUsage } from "./agent-context";
@@ -93,6 +94,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: decideUsage,
+	},
+	{
+		name: "events",
+		argHint: "<list|show|disable|reconcile>",
+		surface: "gateway-direct",
+		summary: "List, inspect and disable provider event subscriptions",
+		mutability: "mixed",
+		output: HUMAN_JSON,
+		help: providerEventsUsage,
 	},
 	{
 		name: "feed",

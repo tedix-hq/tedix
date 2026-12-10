@@ -82,6 +82,7 @@ export const GLOBAL_OPTIONS: readonly string[] = [
 ];
 
 const commandOptions: Record<string, string[]> = {
+	events: ["--yes"],
 	flow: ["--file", "--skill", "--params", "--title", "--watch", "--param"],
 	factory: [
 		"--goal",
@@ -329,6 +330,15 @@ export function parseOptions(argv: string[]): {
 				break;
 			case "--check":
 				options.updateCheck = true;
+				break;
+			case "--yes":
+				if (command !== "events") {
+					throw unknownOptionError(command ?? "chat", arg, [
+						...GLOBAL_OPTIONS,
+						...commandOptionNames(command ?? "chat"),
+					]);
+				}
+				options.yes = true;
 				break;
 			case "--force":
 				options.updateForce = true;

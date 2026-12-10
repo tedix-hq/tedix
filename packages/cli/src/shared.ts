@@ -102,6 +102,8 @@ export interface CliOptions {
 	includeArchived: boolean;
 	updateCheck?: boolean;
 	updateForce?: boolean;
+	/** Skip the confirmation question of commands that ask one. */
+	yes?: boolean;
 	inspectView?: InspectViewOptions;
 	help?: boolean;
 	/** True when argv named a command instead of defaulting to interactive chat. */

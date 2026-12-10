@@ -1,6 +1,7 @@
 import { runStatusWatch } from "./status-watch";
 import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
+import { runProviderEventsCommand } from "./provider-events";
 import { runDecideCommand } from "./decide";
 import {
 	recordSessionScope,
@@ -1478,6 +1479,23 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				projectId: options.workProject,
 				limit: options.limit,
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			});
+			return;
+		}
+		if (command === "events") {
+			process.exitCode = await runProviderEventsCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				yes: options.yes,
 				workspace: organizationContext.workspace,
 				mcpUrl: options.url,
 				bootstrapCache: fileNativeBootstrapCache(),
