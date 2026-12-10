@@ -14,7 +14,7 @@ import { WorkFactoryError } from "./factory-state";
 export const STALE_FAILED_DELEGATION_REASON = "stale_failed_delegation";
 
 /** A failed delegation nobody retried within this window is abandoned. */
-export const STALE_FAILED_DELEGATION_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const STALE_FAILED_DELEGATION_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SweepStaleFailedDelegationsResult {
 	/** Abandoned delegation items observed in this bounded pass. */

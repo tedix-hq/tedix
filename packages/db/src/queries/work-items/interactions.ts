@@ -3060,7 +3060,7 @@ export async function listWorkInteractionInbox(
 	};
 }
 
-export function buildLastRelatedDecisionsStatement(
+function buildLastRelatedDecisionsStatement(
 	db: DbQueryClient,
 	orgId: string,
 	interactionIds: readonly string[],

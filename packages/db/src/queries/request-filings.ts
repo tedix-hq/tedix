@@ -33,7 +33,7 @@ import {
 } from "../schema/work-items";
 import type { AgentSessionRequestOwner } from "./agent-session-requests";
 
-export const FILING_SURFACE = "request_filing";
+const FILING_SURFACE = "request_filing";
 
 function filingTables(db: DbQueryClient) {
 	return {

@@ -141,7 +141,7 @@ function eligible(db: DbQueryClient, scope: RecallScope): SQL {
 }
 
 /** A search keeps at most this many of its least common terms. */
-export const LEXICAL_RECALL_MAX_TERMS = 8;
+const LEXICAL_RECALL_MAX_TERMS = 8;
 
 /**
  * Postgres recall bounds each candidate arm before the full-vector ranking.

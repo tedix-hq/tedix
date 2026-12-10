@@ -552,7 +552,7 @@ type CatalogToolSourcePolicy = {
 	generatedSnapshotRequiresMetadata: boolean;
 };
 
-export function catalogToolSourcePolicy(app: {
+function catalogToolSourcePolicy(app: {
 	toolSource: CatalogToolSource;
 	healthStatus: HealthStatus | null;
 	connectorType: ConnectorType;

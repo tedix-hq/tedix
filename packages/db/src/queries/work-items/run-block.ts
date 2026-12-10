@@ -107,29 +107,6 @@ export async function getWorkRunBlockWait(
 	return row?.wait ?? null;
 }
 
-/**
- * A run blocker holds only on the Work version it names. A maintenance write
- * that bumps the version without changing what the Work asks for must carry
- * the blocker along, or the Work runs early and Ship no longer finds it. A
- * deploy, dependency or owner answer does not depend on the executor; an
- * approval is tied to its revision and a capability block is answered by the
- * new executor, so those are not carried.
- */
-export function carryWorkRunBlock(
-	db: DbQueryClient,
-	metadata: SQL,
-	item: Pick<WorkItem, "metadata" | "version">,
-): SQL {
-	const block = item.metadata?.runBlock;
-	return isRecord(block) &&
-		block.version === item.version &&
-		(block.kind === "deploy" ||
-			block.kind === "work" ||
-			block.kind === "person")
-		? jsonWrite(db, metadata, ["runBlock", "version"], item.version + 1)
-		: metadata;
-}
-
 export async function workVerificationTarget(
 	db: DbQueryClient,
 	item: Pick<
@@ -157,7 +134,7 @@ export async function workVerificationTarget(
  * Who answers a Work question that is not owner-only: the verification
  * delegate, with the Work's human steward as the named backup.
  */
-export async function workAnswerer(
+async function workAnswerer(
 	db: DbQueryClient,
 	item: Parameters<typeof workVerificationTarget>[1],
 ) {
@@ -175,7 +152,7 @@ export async function workAnswerer(
  * The person who may settle an owner-only ask on this Work: the accountable
  * user, or for tedi-owned Work its human steward or the tedi's owner.
  */
-export async function workAccountableHuman(
+async function workAccountableHuman(
 	db: DbQueryClient,
 	item: Pick<
 		WorkItem,

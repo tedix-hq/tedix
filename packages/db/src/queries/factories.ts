@@ -51,13 +51,13 @@ import { chunkForBoundParams } from "../utils/batch";
 import { readLogStores } from "../utils/log-store";
 
 /** Project metadata key that binds a project to its factory lane. */
-export const FACTORY_METADATA_KEY = "factory";
+const FACTORY_METADATA_KEY = "factory";
 /** How far back verdicts look for activity and delivered results. */
-export const FACTORY_HEALTH_LOOKBACK_DAYS = 14;
+const FACTORY_HEALTH_LOOKBACK_DAYS = 14;
 /** Silence limit when the schedule's cron cannot be read. */
-export const FACTORY_MAX_SILENCE_MS = 26 * 60 * 60 * 1000;
+const FACTORY_MAX_SILENCE_MS = 26 * 60 * 60 * 1000;
 /** A schedule this far past its due time did not fire. */
-export const FACTORY_OVERDUE_GRACE_MS = 60 * 60 * 1000;
+const FACTORY_OVERDUE_GRACE_MS = 60 * 60 * 1000;
 /** Row caps for the windowed Work and comment reads. */
 const FACTORY_DELIVERY_ROW_CAP = 2000;
 

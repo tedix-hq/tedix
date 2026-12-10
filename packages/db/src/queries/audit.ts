@@ -305,7 +305,7 @@ function compactAuditMetadata(
 }
 
 /** The metadata as it was written, before `compactAuditMetadata`. */
-export function expandAuditMetadata<
+function expandAuditMetadata<
 	T extends { actorId: string; metadata: Record<string, JsonValue> | null },
 >(row: T): T {
 	const metadata = row.metadata;

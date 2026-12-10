@@ -24,9 +24,9 @@ import { workspaceOutputIndex } from "../schema/workspace-feed";
 import { tedis } from "../schema/tedis";
 import { workItems } from "../schema/work-items";
 
-export const FACTORY_WINDOW_DAYS = 7;
+const FACTORY_WINDOW_DAYS = 7;
 /** How far back "last real result" looks; it also bounds the run scan. */
-export const FACTORY_LAST_RESULT_DAYS = 30;
+const FACTORY_LAST_RESULT_DAYS = 30;
 
 export interface FactoryScoreboardEntry {
 	kind: "skill_loop" | "blueprint";

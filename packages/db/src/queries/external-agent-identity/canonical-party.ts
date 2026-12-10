@@ -21,7 +21,7 @@ export interface WorkPartyRef {
 	id: string;
 }
 
-export function workPartyKey(party: WorkPartyRef): string {
+function workPartyKey(party: WorkPartyRef): string {
 	return `${party.type}:${party.id}`;
 }
 

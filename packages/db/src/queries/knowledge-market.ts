@@ -60,19 +60,19 @@ import { evidenceReferencesFactsSql } from "./flywheel/evidence-references-facts
 // Constants — thresholds are part of the published method, not tunables
 // ============================================================================
 
-export const KNOWLEDGE_MARKET_DEFAULT_WINDOW_DAYS = 14;
+const KNOWLEDGE_MARKET_DEFAULT_WINDOW_DAYS = 14;
 
 /** Self-share floor for the localness flag (Davenport's localness pathology). */
-export const LOCALNESS_SELF_SHARE_THRESHOLD = 0.8;
+const LOCALNESS_SELF_SHARE_THRESHOLD = 0.8;
 
 /** Minimum executions before a localness flag is issued (noise floor). */
 export const LOCALNESS_MIN_EXECUTIONS = 5;
 
 /** Minimum total pair volume before a one-way reciprocity flag is issued. */
-export const RECIPROCITY_ONE_WAY_MIN_FLOW = 5;
+const RECIPROCITY_ONE_WAY_MIN_FLOW = 5;
 
 /** |balance| floor for an all-buy/all-sell reciprocity flag. */
-export const RECIPROCITY_ONE_WAY_BALANCE = 0.8;
+const RECIPROCITY_ONE_WAY_BALANCE = 0.8;
 
 /** Minimum directional pair executions for a pair-level one-way flag. */
 export const PAIR_ONE_WAY_MIN_FLOW = 3;
@@ -81,10 +81,10 @@ export const PAIR_ONE_WAY_MIN_FLOW = 3;
 export const KNOWLEDGE_MARKET_FLOW_GROUP_CAP = 500;
 
 /** Cap on fact-citing decisions scanned for fact-level repute. */
-export const KNOWLEDGE_MARKET_FACT_DECISION_CAP = 500;
+const KNOWLEDGE_MARKET_FACT_DECISION_CAP = 500;
 
 /** Cap on distinct cited fact ids resolved to producers. */
-export const KNOWLEDGE_MARKET_FACT_ID_CAP = 1000;
+const KNOWLEDGE_MARKET_FACT_ID_CAP = 1000;
 
 /**
  * Fact ids per producer-resolution query. D1 allows AT MOST 100 bound
@@ -97,7 +97,7 @@ export const KNOWLEDGE_MARKET_FACT_ID_CAP = 1000;
 export const KNOWLEDGE_MARKET_FACT_ID_CHUNK = 50;
 
 /** Cap on roster/repute group rows (org tedi fleet bound). */
-export const KNOWLEDGE_MARKET_TEDI_GROUP_CAP = 200;
+const KNOWLEDGE_MARKET_TEDI_GROUP_CAP = 200;
 
 // ============================================================================
 // Raw row types (query results / synthetic test fixtures)

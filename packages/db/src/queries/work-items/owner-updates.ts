@@ -25,7 +25,7 @@ import { ACTIVE_ATTEMPT_STATES } from "./factory-state";
  * The run message carries this prompt, so it must fit the run message limit:
  * a longer one fails every step report of the run and its turn-end read.
  */
-export function ownerUpdatePrompt(commentId: string, body: string) {
+function ownerUpdatePrompt(commentId: string, body: string) {
 	const head = "Owner update on this Work:\n";
 	const tail = `\n\nRead the current Work context before closeout. Acknowledge this update through Work Interaction ${commentId} with responseKind coordination_update; describe any continued execution separately. This update changes no admission, budget or provider permission.`;
 	const room = WORK_ATTEMPT_MESSAGE_BODY_MAX - head.length - tail.length;

@@ -23,11 +23,11 @@ import {
 import { LANE_ATTEMPT_GRANTED } from "./lane-attempt-grants";
 
 /** Source written on the grant and on the question, so each can be told apart. */
-export const LANE_REROUTE_SOURCE = "lane-failure-reroute";
-export const LANE_FAILURE_QUESTION_SOURCE = "lane-failure-limit";
+const LANE_REROUTE_SOURCE = "lane-failure-reroute";
+const LANE_FAILURE_QUESTION_SOURCE = "lane-failure-limit";
 
 /** A plan hold with no reason and no activity for this long releases itself. */
-export const REASONLESS_PLAN_HOLD_MS = 24 * 3_600_000;
+const REASONLESS_PLAN_HOLD_MS = 24 * 3_600_000;
 
 const PER_TICK = 25;
 

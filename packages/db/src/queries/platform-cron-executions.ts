@@ -32,7 +32,7 @@ function rowField(
 }
 
 // Leave a generous margin for slow cron jobs before treating a lost finish as abandoned.
-export const PLATFORM_CRON_RUNNING_ABANDONED_HOURS = 6;
+const PLATFORM_CRON_RUNNING_ABANDONED_HOURS = 6;
 
 export interface PlatformCronExecutionStart {
 	id: string;

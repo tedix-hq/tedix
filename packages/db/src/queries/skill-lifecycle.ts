@@ -88,18 +88,18 @@ export class SkillPaceLayerOverrideError extends Error {
 }
 
 /** Ledger successes required for draft → active. */
-export const SKILL_ACTIVE_MIN_SUCCESSES = 1;
+const SKILL_ACTIVE_MIN_SUCCESSES = 1;
 /** Ledger successes required for active → proven. */
 export const SKILL_PROVEN_MIN_SUCCESSES = 5;
 /** Recent-event window inspected for unrecovered failures. */
 export const SKILL_PROVEN_RECENT_WINDOW = 10;
 /** Consecutive successes after a failure that mark it recovered. */
-export const SKILL_FAILURE_RECOVERY_SUCCESSES = 2;
+const SKILL_FAILURE_RECOVERY_SUCCESSES = 2;
 /** Consecutive failures that demote a skill one state. */
 export const SKILL_DEMOTION_CONSECUTIVE_FAILURES = 3;
 /** Days an eligible draft survives before the TTL sweep archives it. */
-export const SKILL_DRAFT_TTL_DAYS = 14;
-export const FLOW_EPHEMERAL_SKILL_TAG = "flow-ephemeral";
+const SKILL_DRAFT_TTL_DAYS = 14;
+const FLOW_EPHEMERAL_SKILL_TAG = "flow-ephemeral";
 
 /**
  * Promotion ordering. `stale`/`archived` rank with `draft` so reviving one
@@ -578,7 +578,7 @@ export type ForcedSkillPromotionAuthority =
  * require an operator, ledger-proven execution evidence, or the muscle
  * crystallization path (which verifies the proven muscle bar itself).
  */
-export const TEDI_FORCE_PROMOTION_CEILING: SkillLifecycleState = "active";
+const TEDI_FORCE_PROMOTION_CEILING: SkillLifecycleState = "active";
 
 /** True when `target` sits above the tedi force-promotion ceiling. */
 export function exceedsTediForcePromotionCeiling(

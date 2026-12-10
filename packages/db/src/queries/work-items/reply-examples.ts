@@ -29,7 +29,7 @@ export const REPLY_EXAMPLE_CANDIDATE_LIMIT = 200;
 /** Characters kept from the end of the agent message. */
 export const REPLY_EXAMPLE_AGENT_TAIL_CHARS = 600;
 /** Characters kept from the start of the user's answer. */
-export const REPLY_EXAMPLE_REPLY_CHARS = 400;
+const REPLY_EXAMPLE_REPLY_CHARS = 400;
 
 export interface ListReplyExamplesParams {
 	orgId: string;

@@ -9,7 +9,7 @@ import { workItems } from "../../schema/work-items";
 import { attestCompetencyObservation } from "./attestations";
 import { EarnedDelegationError } from "./authority-policy";
 
-export const EARNED_DELEGATION_PROOF_CERTIFIER_ID =
+const EARNED_DELEGATION_PROOF_CERTIFIER_ID =
 	"earned-delegation-proof-certifier:v1";
 
 /**

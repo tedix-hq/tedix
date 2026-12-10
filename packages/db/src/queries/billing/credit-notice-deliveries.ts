@@ -60,11 +60,11 @@ import {
 export const CREDIT_NOTICE_CARD_SCHEMA = "tedix.credit-notice.v1";
 
 /** Ten tries with backoff capped at six hours span about two days. */
-export const CREDIT_NOTICE_DELIVERY_MAX_ATTEMPTS = 10;
+const CREDIT_NOTICE_DELIVERY_MAX_ATTEMPTS = 10;
 
 const ADMIN_ROLES = ["owner", "admin"] as const;
 
-export function creditNoticeDeliveryId(input: {
+function creditNoticeDeliveryId(input: {
 	organizationId: string;
 	periodStart: string;
 	threshold: number;

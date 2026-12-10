@@ -101,7 +101,7 @@ export const URGENCY_PEAK = 50;
 /** Residual urgency a long-lapsed deadline keeps forever. */
 export const URGENCY_LAPSED_FLOOR = 5;
 /** Days over which the lapsed-deadline surplus above the floor halves. */
-export const URGENCY_LAPSED_HALF_LIFE_DAYS = 14;
+const URGENCY_LAPSED_HALF_LIFE_DAYS = 14;
 /** Aging-fairness ceiling; reached after 210 days of waiting. */
 export const AGING_CEILING = 30;
 

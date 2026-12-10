@@ -55,7 +55,7 @@ export interface TediPermissionResult {
  * else does. Total over every combination, so a toggle racing an evidence
  * decision still lands in a defined state.
  */
-export function resolveTediPermission(input: {
+function resolveTediPermission(input: {
 	activity: EntrustableActivityRow;
 	grant: TediEntrustmentRow | null;
 	setting: TediOwnerPermissionRow | null;

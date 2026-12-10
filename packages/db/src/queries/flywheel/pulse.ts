@@ -110,7 +110,7 @@ export async function getFlywheelPulse(
 /**
  * Get the most recent rationale record for a tedi.
  */
-export async function getLastRationale(
+async function getLastRationale(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<LastRationale[]> {
@@ -137,7 +137,7 @@ export async function getLastRationale(
 /**
  * Get the most recently learned fact for a tedi (or org-wide).
  */
-export async function getLastFact(
+async function getLastFact(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<LastFact[]> {
@@ -176,7 +176,7 @@ export async function getLastFact(
 /**
  * Get the most recently updated skill entry for a tedi (or org-wide).
  */
-export async function getLastSkill(
+async function getLastSkill(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<LastSkill[]> {
@@ -201,7 +201,7 @@ export async function getLastSkill(
 /**
  * Get the most recently updated muscle memory entry for a tedi.
  */
-export async function getLastMuscle(
+async function getLastMuscle(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<LastMuscle[]> {
@@ -231,7 +231,7 @@ export async function getLastMuscle(
  * `success` maps completed→1 / failed→0 to preserve the integer contract
  * downstream reads (`success === 1`). Uses idx_tedi_runtime_events_kind_created.
  */
-export async function getLastToolCall(
+async function getLastToolCall(
 	db: DbClient,
 	access: FlywheelAccess,
 ): Promise<LastToolCall[]> {
@@ -262,7 +262,7 @@ export async function getLastToolCall(
 /**
  * Count rationale records created in the last 24h.
  */
-export async function countDecisionsLast24h(
+async function countDecisionsLast24h(
 	db: DbClient,
 	access: FlywheelAccess,
 	since: string,
@@ -282,7 +282,7 @@ export async function countDecisionsLast24h(
 /**
  * Count non-archived facts created in the last 24h.
  */
-export async function countFactsLast24h(
+async function countFactsLast24h(
 	db: DbClient,
 	access: FlywheelAccess,
 	since: string,

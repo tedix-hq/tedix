@@ -19,7 +19,7 @@ import {
 } from "../../schema/earned-delegation";
 import { chunkForBoundParams } from "../../utils/batch";
 
-export const REPLY_DRAFTING_ACTIVITY_KEY = "reply_drafting";
+const REPLY_DRAFTING_ACTIVITY_KEY = "reply_drafting";
 /** How far back progress and streaks are read. */
 const HISTORY_DAYS = 180;
 

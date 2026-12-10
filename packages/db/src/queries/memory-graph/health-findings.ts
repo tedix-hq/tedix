@@ -20,10 +20,10 @@ import {
 import { freshReadMarkExists, unusedReportNote } from "../read-marks";
 
 /** Counts stop here; callers show "N+" when `capped`. */
-export const FINDING_COUNT_CAP = 500;
-export const FINDING_SAMPLE_LIMIT = 5;
+const FINDING_COUNT_CAP = 500;
+const FINDING_SAMPLE_LIMIT = 5;
 /** Orphans are measured over this many most recently updated active facts. */
-export const ORPHAN_WINDOW = 2000;
+const ORPHAN_WINDOW = 2000;
 const TEXT_LIMIT = 160;
 const DAY_MS = 24 * 60 * 60 * 1000;
 

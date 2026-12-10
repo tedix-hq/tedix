@@ -55,10 +55,10 @@ export interface ReplaceMcpConsentSelectionParams extends McpConsentSelectionKey
  * Sign-ins unused this long expire. Replaces the old silent per-client cap:
  * an active sign-in refreshes `last_used_at`, so only abandoned ones lapse.
  */
-export const MCP_CONSENT_GRANT_IDLE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+const MCP_CONSENT_GRANT_IDLE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 /** `last_used_at` is refreshed at most this often; writes stay off the hot path. */
-export const MCP_CONSENT_GRANT_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
+const MCP_CONSENT_GRANT_TOUCH_INTERVAL_MS = 60 * 60 * 1000;
 
 /** Active grants kept per user, server and client before Connect warns. */
 export const MAX_MCP_CONSENT_GRANTS_PER_CLIENT = 20;
@@ -970,7 +970,7 @@ export async function promoteMcpConsentPending(
 }
 
 /** Rows an admin inventory returns at most, newest first. */
-export const MAX_MCP_INBOUND_CLIENT_INVENTORY = 200;
+const MAX_MCP_INBOUND_CLIENT_INVENTORY = 200;
 
 export interface RecordMcpInboundClientAttemptParams {
 	organizationId: string;

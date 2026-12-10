@@ -469,7 +469,7 @@ export async function updateOsWorkspace(
 	return row;
 }
 
-export async function listWorkspaceDocuments(
+async function listWorkspaceDocuments(
 	db: DbQueryClient,
 	params: OsWorkspaceScopeParams,
 ) {

@@ -68,17 +68,6 @@ export interface OsWorkspaceSummaryScopeParams {
 	workspaceId: string;
 }
 
-/**
- * The snapshot a queue message carries, before JSON encoding.
- * `revision` is the publisher-minted ordering key (epoch ms); `publishedAt`
- * is the publisher wall clock so applied lag is measurable.
- */
-export interface OsWorkspaceSummarySnapshot extends OsWorkspaceSummaryScopeParams {
-	revision: number;
-	publishedAt: string;
-	payload: OsWorkspaceSummaryPayload;
-}
-
 export function parseOsWorkspaceSummaryPayload(
 	row: OsWorkspaceSummaryRow,
 ): OsWorkspaceSummaryPayload {

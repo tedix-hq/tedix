@@ -36,7 +36,7 @@ import {
 	workItems as d1WorkItems,
 } from "../../schema/work-items";
 
-export const WORK_MAP_ITEM_LIMIT = 500;
+const WORK_MAP_ITEM_LIMIT = 500;
 
 export async function readWorkMapSnapshot(
 	db: DbQueryClient,

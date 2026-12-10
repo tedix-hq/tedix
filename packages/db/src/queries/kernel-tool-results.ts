@@ -19,8 +19,8 @@ import {
 	type NewKernelToolResult,
 } from "../schema/cognitive-runtime";
 
-export const KERNEL_TOOL_RESULT_MAX_COUNT = 20;
-export const KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES = 2 * 1024 * 1024;
+const KERNEL_TOOL_RESULT_MAX_COUNT = 20;
+const KERNEL_TOOL_RESULT_MAX_CONVERSATION_BYTES = 2 * 1024 * 1024;
 export const KERNEL_TOOL_RESULT_MAX_BYTES = 1024 * 1024;
 
 export type EvictedKernelToolResult = Pick<

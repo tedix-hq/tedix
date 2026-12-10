@@ -13,17 +13,6 @@ import { prefixedColumns } from "../../utils/select";
 import type { NormalizedTediEmailMessage } from "./recipients";
 import { normalizeStoredMessage } from "./storage-normalization";
 
-export async function getTediEmailAttachmentsForMessage(
-	db: DbClient,
-	messageId: string,
-): Promise<TediEmailAttachment[]> {
-	return db
-		.select()
-		.from(tediEmailAttachments)
-		.where(eq(tediEmailAttachments.messageId, messageId))
-		.orderBy(tediEmailAttachments.createdAt);
-}
-
 export async function getTediEmailAttachment(
 	db: DbClient,
 	input: { attachmentId: string; tediId: string; organizationId: string },

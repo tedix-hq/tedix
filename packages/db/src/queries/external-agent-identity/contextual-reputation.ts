@@ -28,7 +28,7 @@ function wilsonFromRate(rate: number, effectiveN: number): number {
 	return Math.max(0, (centre - margin) / denominator);
 }
 
-export function evaluateExternalAgentContextualReputation(input: {
+function evaluateExternalAgentContextualReputation(input: {
 	subjectPrincipalId: string;
 	context: ExternalReviewContext & {
 		harness: string;

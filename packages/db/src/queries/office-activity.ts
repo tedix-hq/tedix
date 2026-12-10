@@ -17,8 +17,8 @@ import {
 } from "../schema/work-items";
 
 /** Supervisor reply rows keep their own share, so busy hooks cannot evict them. */
-export const OFFICE_HOOK_LIMIT = 150;
-export const OFFICE_SUPERVISOR_LIMIT = 50;
+const OFFICE_HOOK_LIMIT = 150;
+const OFFICE_SUPERVISOR_LIMIT = 50;
 export const OFFICE_HISTORY_MS = 24 * 60 * 60 * 1000;
 
 function identity(owner: { organizationId: string; userId: string }) {

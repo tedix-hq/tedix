@@ -20,7 +20,7 @@ export interface WorkListReadiness {
 export type WorkListReadinessFilter = "ready" | "not_ready";
 
 /** Accepted Work a readiness count or filter evaluates before it says it is partial. */
-export const WORK_LIST_READINESS_LIMIT = 500;
+const WORK_LIST_READINESS_LIMIT = 500;
 const PROJECTION_PAGE = 50;
 const LIST_PAGE = 100;
 

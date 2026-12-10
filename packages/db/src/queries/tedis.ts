@@ -962,7 +962,7 @@ export async function updateTediLastHeartbeat(
  * activity younger than 90 s as fresh; a clock at most 30 s behind keeps that
  * verdict right and leaves the hour-scale idle and sleep checks unaffected.
  */
-export const TEDI_ACTIVITY_WRITE_WINDOW_MS = 30_000;
+const TEDI_ACTIVITY_WRITE_WINDOW_MS = 30_000;
 
 /**
  * Promote a newly ingested cognitive-runtime event into the tedi's canonical

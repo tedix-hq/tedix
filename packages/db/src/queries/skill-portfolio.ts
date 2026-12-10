@@ -21,12 +21,11 @@ import {
 } from "../schema/cognitive";
 
 /** Healthy pace-layer share envelope (record/differentiation/innovation). */
-export const SKILL_PORTFOLIO_HEALTHY_ENVELOPE: Record<SkillPaceLayer, number> =
-	{
-		record: 0.75,
-		differentiation: 0.2,
-		innovation: 0.05,
-	};
+const SKILL_PORTFOLIO_HEALTHY_ENVELOPE: Record<SkillPaceLayer, number> = {
+	record: 0.75,
+	differentiation: 0.2,
+	innovation: 0.05,
+};
 
 export type SkillPortfolioStagnationKind = "all_innovation" | "all_record";
 

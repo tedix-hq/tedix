@@ -29,7 +29,7 @@ const PHASE_RANK: Record<RuntimeSubmissionPhase, number> =
 		{} as Record<RuntimeSubmissionPhase, number>,
 	);
 
-export function submissionPhaseRank(
+function submissionPhaseRank(
 	phase: RuntimeSubmissionPhase | null | undefined,
 ): number {
 	// NULL/unknown ranks as the lowest real phase ("admitted").

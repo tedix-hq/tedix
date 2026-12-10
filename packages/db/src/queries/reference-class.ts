@@ -34,15 +34,15 @@ import {
 // ============================================================================
 
 /** Episodes required before the estimate counts as a usable reference class. */
-export const REFERENCE_CLASS_MIN_EPISODES = 3;
+const REFERENCE_CLASS_MIN_EPISODES = 3;
 
 /** Episodes required (2 per half) before a trend verdict is issued. */
-export const REFERENCE_CLASS_MIN_TREND_EPISODES = 4;
+const REFERENCE_CLASS_MIN_TREND_EPISODES = 4;
 
 /** Hard cap on episodes pulled into one estimate. */
-export const REFERENCE_CLASS_MAX_EPISODES = 500;
+const REFERENCE_CLASS_MAX_EPISODES = 500;
 
-export const REFERENCE_CLASS_DEFAULT_WINDOW_DAYS = 30;
+const REFERENCE_CLASS_DEFAULT_WINDOW_DAYS = 30;
 
 // ============================================================================
 // Types

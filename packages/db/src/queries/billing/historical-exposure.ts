@@ -751,7 +751,7 @@ export async function getFiniteExecutionAuthorization(
 }
 
 /** Sticky selection follows canonical NAME; physical identity is asserted or retained, never SQL-derived. */
-export function nativeExecutionRequiresFinitePermitSql(
+function nativeExecutionRequiresFinitePermitSql(
 	origin: import("@tedix/api-contract/schemas/provider-execution").ProviderExecutionOrigin,
 	verifiedCurrentRoot = false,
 	db?: object,

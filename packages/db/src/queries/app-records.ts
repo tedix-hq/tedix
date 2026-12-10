@@ -25,7 +25,6 @@ import {
 } from "./connection-providers";
 import type { InstallationTrustPolicy } from "@tedix/api-contract/schemas/installation-trust";
 import { getInstallationTrustPolicy } from "./installation-trust";
-import type { WidgetConfig } from "@tedix/api-contract/schemas/widget";
 import {
 	and,
 	asc,
@@ -1320,20 +1319,6 @@ export function getAppMetadataJson(app: {
 	} catch {
 		return null;
 	}
-}
-
-/**
- * Get widget config from app metadata
- */
-export async function getWidgetConfig(
-	db: DbClient,
-	appId: string,
-): Promise<WidgetConfig | null> {
-	const app = await getAppById(db, appId);
-	if (!app?.metadata) return null;
-
-	const metadata = getAppMetadataJson(app);
-	return metadata?.widgetConfig || null;
 }
 
 /**

@@ -20,9 +20,9 @@ import type { WorkspaceUnreadScope } from "./workspace-unread";
 export type WorkspaceChatFollowState = "joined" | "on" | "off";
 
 /** Most chats per workspace one read looks at, newest first. */
-export const WORKSPACE_CHAT_FOLLOW_LIMIT = 500;
+const WORKSPACE_CHAT_FOLLOW_LIMIT = 500;
 /** Most people one chat's followers are read for. */
-export const WORKSPACE_CHAT_FOLLOWER_LIMIT = 200;
+const WORKSPACE_CHAT_FOLLOWER_LIMIT = 200;
 
 const followNamespace = (organizationId: string, workspaceId: string) =>
 	`os.chat-follow:${organizationId}:${workspaceId}`;

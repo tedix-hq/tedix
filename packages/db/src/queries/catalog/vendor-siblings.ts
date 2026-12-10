@@ -121,7 +121,7 @@ export type ClassifyCatalogInstallability = (
  * by `rankVendorSiblings`. Different companies that share a name have
  * different domains and never appear together.
  */
-export async function rankCatalogVendorSiblings(
+async function rankCatalogVendorSiblings(
 	db: Database,
 	params: {
 		website: string | null | undefined;

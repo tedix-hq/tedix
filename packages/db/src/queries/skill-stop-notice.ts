@@ -65,7 +65,7 @@ export function plainSkillStopReason(error: string | null | undefined): string {
 	return reason.length > 300 ? `${reason.slice(0, 299)}…` : reason;
 }
 
-export function skillStoppedNoticeText(input: {
+function skillStoppedNoticeText(input: {
 	skillId: string;
 	title: string;
 	cause: SkillStopCause;

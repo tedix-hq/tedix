@@ -51,7 +51,7 @@ export interface MemoryEntityActor {
 	id: string;
 }
 
-export function normalizeMemoryEntitySurface(value: string): string {
+function normalizeMemoryEntitySurface(value: string): string {
 	return value
 		.normalize("NFKC")
 		.trim()

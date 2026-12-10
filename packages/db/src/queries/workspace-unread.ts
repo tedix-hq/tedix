@@ -36,11 +36,11 @@ export interface WorkspaceUnreadScope {
 }
 
 /** Most workspaces one person's unread summary looks at. */
-export const WORKSPACE_READ_MARKER_LIMIT = 200;
+const WORKSPACE_READ_MARKER_LIMIT = 200;
 /** Most files, and most conversations, a marker remembers above its floor. */
-export const WORKSPACE_READ_MARKER_ENTRY_LIMIT = 200;
+const WORKSPACE_READ_MARKER_ENTRY_LIMIT = 200;
 /** Most feed rows one unread read looks at per workspace. */
-export const WORKSPACE_UNREAD_ROW_LIMIT = 300;
+const WORKSPACE_UNREAD_ROW_LIMIT = 300;
 
 const markerNamespace = (organizationId: string) =>
 	`os.unread:${organizationId}`;
@@ -174,29 +174,6 @@ export async function listWorkspaceFeedPositions(
 		for (const row of rows) positions.set(row.workspaceId, row.lastSeq);
 	}
 	return positions;
-}
-
-/**
- * Workspaces whose feed took a new row after `appliedAfter`, most recent
- * first. Reads the position table, which holds one small row per workspace,
- * never the feed itself.
- */
-export async function listWorkspaceFeedsMovedSince(
-	db: DbQueryClient,
-	params: { appliedAfter: string; limit: number },
-): Promise<
-	Array<{ organizationId: string; workspaceId: string; lastSeq: number }>
-> {
-	return db
-		.select({
-			organizationId: workspaceFeedCursors.organizationId,
-			workspaceId: workspaceFeedCursors.workspaceId,
-			lastSeq: workspaceFeedCursors.lastSeq,
-		})
-		.from(workspaceFeedCursors)
-		.where(gt(workspaceFeedCursors.appliedAt, params.appliedAfter))
-		.orderBy(desc(workspaceFeedCursors.appliedAt))
-		.limit(Math.min(Math.max(params.limit, 1), 100));
 }
 
 export interface WorkspaceUnreadFeedRow {

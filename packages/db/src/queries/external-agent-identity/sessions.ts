@@ -2,7 +2,7 @@ import { anyIds, jsonParameter, booleanValue } from "../../core-store/dialect";
 import { coreTable } from "../../core-store/client";
 import { withTransientD1ReadRetry } from "../../utils/d1-retry";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
-import { and, desc, eq, exists, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, lt, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { DbClient } from "../../client";
 import type { DbQueryClient } from "../../query-client";
@@ -268,36 +268,6 @@ export async function hasExternalAgentSessionWorkAttempt(
 				eq(workAttempts.executorType, "external_agent"),
 				eq(workAttempts.executorId, params.principalId),
 				eq(workAttempts.executorSessionId, params.sessionId),
-			),
-		)
-		.limit(1);
-	return rows[0] !== undefined;
-}
-
-export async function hasActiveExternalAgentSessionWorkAttempt(
-	db: DbClient,
-	params: {
-		organizationId: string;
-		principalId: string;
-		sessionId: string;
-	},
-): Promise<boolean> {
-	const workAttempts = coreTable(db, d1WorkAttempts);
-	const rows = await db
-		.select({ id: workAttempts.id })
-		.from(workAttempts)
-		.where(
-			and(
-				eq(workAttempts.orgId, params.organizationId),
-				eq(workAttempts.executorType, "external_agent"),
-				eq(workAttempts.executorId, params.principalId),
-				eq(workAttempts.executorSessionId, params.sessionId),
-				inArray(workAttempts.runtimeState, [
-					"queued",
-					"running",
-					"waiting",
-					"retrying",
-				]),
 			),
 		)
 		.limit(1);

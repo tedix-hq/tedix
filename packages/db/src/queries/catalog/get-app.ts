@@ -148,7 +148,7 @@ export function generateSlug(
  * a domain is unknown) — then the rows are siblings, not namesakes, and a
  * domain suffix would not distinguish them.
  */
-export async function domainQualifiedCatalogSlug(
+async function domainQualifiedCatalogSlug(
 	db: Database,
 	baseSlug: string,
 	website: string | null | undefined,

@@ -52,8 +52,8 @@ export const STRATEGY_MAP_MIN_PAIRED_BUCKETS = 14;
 /** Effect-size floor for a `supported` verdict (moderate positive Pearson r). */
 export const STRATEGY_MAP_SUPPORT_THRESHOLD = 0.3;
 
-export const STRATEGY_MAP_DEFAULT_WINDOW_DAYS = 28;
-export const STRATEGY_MAP_DEFAULT_MAX_LAG_DAYS = 7;
+const STRATEGY_MAP_DEFAULT_WINDOW_DAYS = 28;
+const STRATEGY_MAP_DEFAULT_MAX_LAG_DAYS = 7;
 
 /**
  * Selection-aware white-noise floor for the `supported` verdict.

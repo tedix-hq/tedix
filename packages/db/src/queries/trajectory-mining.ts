@@ -59,17 +59,17 @@ export const TRAJECTORY_PATTERN_TAG_PREFIX = "trajectory:";
 export const DEFAULT_MIN_SUPPORT = 3;
 
 /** Minimum tool-call sequence length worth crystallizing. */
-export const DEFAULT_MIN_SEQUENCE_LENGTH = 2;
+const DEFAULT_MIN_SEQUENCE_LENGTH = 2;
 
 /** Contiguous window ceiling — longer routines belong in skill workflows. */
-export const DEFAULT_MAX_SEQUENCE_LENGTH = 8;
+const DEFAULT_MAX_SEQUENCE_LENGTH = 8;
 
 /**
  * A sequence must involve at least this many DISTINCT tools. Blocks the
  * degenerate `code, code` / `bash, bash` repetition patterns that carry no
  * routine structure.
  */
-export const DEFAULT_MIN_DISTINCT_TOOLS = 2;
+const DEFAULT_MIN_DISTINCT_TOOLS = 2;
 
 /** Delimiter for the human-readable pattern key. */
 const KEY_DELIMITER = " > ";

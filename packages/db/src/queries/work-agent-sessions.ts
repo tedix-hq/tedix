@@ -37,7 +37,7 @@ import { workAttempts, workItems } from "../schema/work-items";
 /** Hard ceiling on rows the board returns for one user. */
 export const WORK_AGENT_SESSION_LIST_LIMIT = 200;
 /** Ended sessions older than this never reach the board. */
-export const WORK_AGENT_SESSION_ENDED_RETENTION_MS = 24 * 60 * 60 * 1000;
+const WORK_AGENT_SESSION_ENDED_RETENTION_MS = 24 * 60 * 60 * 1000;
 
 export interface ReportWorkAgentSessionStatusParams {
 	organizationId: string;
@@ -242,7 +242,7 @@ export async function listWorkAgentSessions(
 }
 
 /** Hard ceiling on session reports and Attempts read for one project. */
-export const WORK_PROJECT_CONTRIBUTOR_SOURCE_LIMIT = 500;
+const WORK_PROJECT_CONTRIBUTOR_SOURCE_LIMIT = 500;
 /** Session keys per `IN (...)` lookup, under D1's bound-parameter limit. */
 const SESSION_KEY_CHUNK = 80;
 

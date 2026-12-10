@@ -283,11 +283,11 @@ export async function listAgentSessionRequestProjects(
 }
 
 /** Most events one upload may carry. */
-export const AGENT_SESSION_EVENT_BATCH_LIMIT = 20;
+const AGENT_SESSION_EVENT_BATCH_LIMIT = 20;
 /** A processing lease older than this may be taken over. */
 const EVENT_LEASE_MS = 2 * 60_000;
 /** Attempts before an event is left as failed. */
-export const AGENT_SESSION_EVENT_MAX_ATTEMPTS = 3;
+const AGENT_SESSION_EVENT_MAX_ATTEMPTS = 3;
 /** A failed event rests this long before the schedule retries it. */
 const FAILED_EVENT_RETRY_REST_MS = 60 * 60_000;
 /** The schedule stops retrying a failed event this long after it happened. */

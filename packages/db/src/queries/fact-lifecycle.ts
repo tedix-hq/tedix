@@ -38,7 +38,7 @@ export const FACT_UNLINKED_PROBATION_TTL_DAYS = 7;
 /** Confidence ceiling applied to unlinked facts from gated producers. */
 export const FACT_UNLINKED_CONFIDENCE_CEILING = 0.5;
 /** Rows read+archived per BATCH per org (each batch is UPDATEd in 50-row chunks). */
-export const FACT_TTL_SWEEP_PER_ORG_LIMIT = 200;
+const FACT_TTL_SWEEP_PER_ORG_LIMIT = 200;
 /**
  * Drain budget guaranteed per sweep: up to this many bounded batches per org.
  * Admission runs every turn, so a single-batch cap lets the probation backlog
@@ -49,12 +49,12 @@ export const FACT_TTL_SWEEP_HOMEOSTAT_MAX_BATCHES_PER_ORG = 10;
 /** Ids per UPDATE statement (a similar sweep 500'd on 500-row batches). */
 const SWEEP_UPDATE_CHUNK = 50;
 /** Same-domain candidates inspected by the cheap linkage lookup. */
-export const FACT_LINKAGE_CANDIDATE_LIMIT = 40;
+const FACT_LINKAGE_CANDIDATE_LIMIT = 40;
 /**
  * Token-overlap ratio that counts as a linkage match — mirrors the
  * `related_to` threshold in `autoLinkFacts()` (queries/memory-graph/auto-linking.ts).
  */
-export const FACT_LINKAGE_OVERLAP_THRESHOLD = 0.3;
+const FACT_LINKAGE_OVERLAP_THRESHOLD = 0.3;
 
 // ============================================================================
 // Admission gate

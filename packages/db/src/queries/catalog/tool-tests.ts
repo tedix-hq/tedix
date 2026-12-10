@@ -48,7 +48,7 @@ export interface InsertToolTestInput {
 
 const TOOL_TEST_OUTPUT_PREVIEW_LIMIT = 10_000;
 
-export function createToolTestOutputPreview(
+function createToolTestOutputPreview(
 	outputReceived: Record<string, JsonValue> | undefined,
 ): Record<string, JsonValue> | undefined {
 	if (!outputReceived) return undefined;

@@ -49,7 +49,7 @@ export async function updateHarnessVersionMetadata(
 
 /** Set a version's promotion status (the single-active invariant is owned by
  * `recordHarnessVersion`'s active-pointer logic; this is for ladder transitions). */
-export async function updateHarnessPromotionStatus(
+async function updateHarnessPromotionStatus(
 	db: DbClient,
 	harnessVersionId: string,
 	status: HarnessPromotionStatus,

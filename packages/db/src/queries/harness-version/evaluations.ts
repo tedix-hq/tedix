@@ -520,8 +520,3 @@ export async function listSubjectEvalResults(
 		? effectiveKernelEvalRows(rows, limit)
 		: rows;
 }
-
-export interface ListSubjectEvalRunsOptions extends HarnessSubjectRef {
-	harnessVersionId?: string;
-	limit?: number;
-}

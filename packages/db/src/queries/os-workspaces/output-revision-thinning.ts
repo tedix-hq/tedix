@@ -41,13 +41,13 @@ import {
  * existing one plus one, and the newest revision is never removed.
  */
 
-export const OUTPUT_THINNING_MAX_WINDOW = 5_000;
+const OUTPUT_THINNING_MAX_WINDOW = 5_000;
 /** Ids travel as bound parameters, which D1 caps at 100 per statement. */
 export const OUTPUT_THINNING_MAX_LIMIT = 40;
 /** Seconds in one window that keeps one auto-save per file and person. */
 export const OUTPUT_THINNING_WINDOW_SECONDS = 600;
 /** Workspace stores inventoried per body-collection pass; larger orgs skip bodies. */
-export const OUTPUT_THINNING_MAX_REFERENCE_WORKSPACES = 500;
+const OUTPUT_THINNING_MAX_REFERENCE_WORKSPACES = 500;
 
 export interface OutputThinningCandidate {
 	rowid: number;

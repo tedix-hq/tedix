@@ -40,7 +40,7 @@ export class WorkItemSourceError extends Error {
 }
 
 /** Grace period before a source observed missing is eligible for tombstoning. */
-export const DEFAULT_TOMBSTONE_GRACE_HOURS = 72;
+const DEFAULT_TOMBSTONE_GRACE_HOURS = 72;
 
 /** Kept well under D1's per-statement bound-parameter ceiling. */
 const SEEN_ID_CHUNK = 50;

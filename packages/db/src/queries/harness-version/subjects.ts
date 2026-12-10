@@ -174,7 +174,7 @@ export async function summarizeTediSelectionPriors(
  * non-tedi path used by the Home Kernel; tedi body callers continue to use
  * `getActiveHarnessVersion` until the fleet migrates onto subject-keyed rows.
  */
-export async function getActiveHarnessSubjectVersion(
+async function getActiveHarnessSubjectVersion(
 	db: DbClient,
 	subject: HarnessSubjectRef,
 ): Promise<HarnessSubjectVersionRow | null> {
@@ -194,7 +194,7 @@ export async function getActiveHarnessSubjectVersion(
 }
 
 /** Fetch one harness version by id (used for promotion + access control). */
-export async function recordHarnessSubjectVersion(
+async function recordHarnessSubjectVersion(
 	db: DbClient,
 	version: HarnessSubjectVersion | HarnessSubjectVersionRow,
 ): Promise<void> {
@@ -234,7 +234,7 @@ export interface EnsureActiveHarnessSubjectVersionInput extends HarnessSubjectRe
 	createdAt?: string;
 }
 
-export async function ensureActiveHarnessSubjectVersion(
+async function ensureActiveHarnessSubjectVersion(
 	db: DbClient,
 	input: EnsureActiveHarnessSubjectVersionInput,
 ): Promise<{ version: HarnessSubjectVersionRow; bumped: boolean }> {

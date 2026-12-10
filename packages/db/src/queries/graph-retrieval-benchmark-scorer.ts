@@ -55,19 +55,18 @@ export interface GraphRetrievalCaseThresholds {
 	minAnswerScore: number;
 }
 
-export const DEFAULT_GRAPH_RETRIEVAL_CASE_THRESHOLDS: GraphRetrievalCaseThresholds =
-	{
-		minFactRecall: 0.8,
-		minFactPrecision: 0.8,
-		minEdgeRecall: 0.8,
-		minEdgePrecision: 0.8,
-		minPathValidity: 1,
-		minExpectedPathCoverage: 0.8,
-		minTemporalAccuracy: 1,
-		maxForbiddenFactRate: 0,
-		maxUnsupportedInferenceRate: 0,
-		minAnswerScore: 0.8,
-	};
+const DEFAULT_GRAPH_RETRIEVAL_CASE_THRESHOLDS: GraphRetrievalCaseThresholds = {
+	minFactRecall: 0.8,
+	minFactPrecision: 0.8,
+	minEdgeRecall: 0.8,
+	minEdgePrecision: 0.8,
+	minPathValidity: 1,
+	minExpectedPathCoverage: 0.8,
+	minTemporalAccuracy: 1,
+	maxForbiddenFactRate: 0,
+	maxUnsupportedInferenceRate: 0,
+	minAnswerScore: 0.8,
+};
 
 export const EXACT_RETRIEVAL_ONLY_CASE_THRESHOLDS: GraphRetrievalCaseThresholds =
 	{
@@ -135,7 +134,7 @@ function parsedTime(value: string | null): number | null {
 	return Number.isFinite(parsed) ? parsed : null;
 }
 
-export function isCanonicalFactValidAt(
+function isCanonicalFactValidAt(
 	fact: CanonicalBenchmarkFact,
 	organizationId: string,
 	validAt: string,
@@ -493,7 +492,7 @@ export interface GraphRetrievalGraduationPolicy {
 	maxMeanCostRatio: number;
 }
 
-export const DEFAULT_GRAPH_RETRIEVAL_GRADUATION_POLICY: GraphRetrievalGraduationPolicy =
+const DEFAULT_GRAPH_RETRIEVAL_GRADUATION_POLICY: GraphRetrievalGraduationPolicy =
 	{
 		mode: "answer_quality",
 		minPairedCases: 20,
@@ -521,7 +520,7 @@ export const DEFAULT_GRAPH_RETRIEVAL_GRADUATION_POLICY: GraphRetrievalGraduation
  * baselines are rounded/noisy at ledger precision, so they use a bounded
  * absolute graph latency instead.
  */
-export const RETRIEVAL_ONLY_GRAPH_RETRIEVAL_GRADUATION_POLICY: GraphRetrievalGraduationPolicy =
+const RETRIEVAL_ONLY_GRAPH_RETRIEVAL_GRADUATION_POLICY: GraphRetrievalGraduationPolicy =
 	{
 		...DEFAULT_GRAPH_RETRIEVAL_GRADUATION_POLICY,
 		mode: "retrieval_only",

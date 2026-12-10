@@ -299,7 +299,7 @@ function buildDeckSourceWorkFactsStatement(
  * how many accepted Work items wait on it through a `blocks` relation, and
  * whether one of those has a live Attempt.
  */
-export async function listDeckSourceWorkFacts(
+async function listDeckSourceWorkFacts(
 	db: DbQueryClient,
 	orgId: string,
 	ids: readonly string[],

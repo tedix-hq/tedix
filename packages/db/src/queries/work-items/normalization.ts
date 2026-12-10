@@ -3,7 +3,7 @@ import type {
 	WorkItemAcceptanceContract,
 } from "../../schema/work-items";
 
-export function normalizeWorkItemAcceptanceContract(
+function normalizeWorkItemAcceptanceContract(
 	value: unknown,
 ): WorkItemAcceptanceContract | null {
 	if (value === null || value === undefined) return null;

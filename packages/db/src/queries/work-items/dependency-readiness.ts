@@ -140,7 +140,7 @@ function latestMainLanding(
 	)`;
 }
 
-export function mainSettlement(db: DbQueryClient, metadata: SQLWrapper) {
+function mainSettlement(db: DbQueryClient, metadata: SQLWrapper) {
 	return sql`${jsonRead(db, metadata, ["settlement", "mode"])}
 		IN ('commit', 'existing_commits', 'repository_commit', 'verified_existing')`;
 }

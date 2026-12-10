@@ -102,7 +102,7 @@ export async function listUnsettledBillableGatewayCalls(
 
 export const CALL_COST_RETENTION_SAMPLE_LIMIT = 64;
 /** Maximum expired rows one retention sample page may scan. */
-export const CALL_COST_RETENTION_SCAN_LIMIT = 500;
+const CALL_COST_RETENTION_SCAN_LIMIT = 500;
 
 export interface CallCostSettlementSampleRow {
 	id: string;
@@ -286,9 +286,9 @@ function readSettlementSample(db: DbClient, filter: SQL) {
 const UNSETTLED_GATEWAY_CURSOR = "unsettled_gateway_calls";
 const UNRESERVED_GATEWAY_CURSOR = "legacy_unreserved_gateway_calls";
 /** Most rowids one incremental tick may walk past the watermark. */
-export const UNSETTLED_GATEWAY_SCAN_WINDOW = 20_000;
+const UNSETTLED_GATEWAY_SCAN_WINDOW = 20_000;
 /** Time between completed historical recovery passes. */
-export const UNSETTLED_GATEWAY_FULL_SWEEP_MS = 24 * 60 * 60 * 1_000;
+const UNSETTLED_GATEWAY_FULL_SWEEP_MS = 24 * 60 * 60 * 1_000;
 
 export interface UnsettledGatewayCallScan {
 	/** Omitted by older callers for the reserved-token settlement queue. */

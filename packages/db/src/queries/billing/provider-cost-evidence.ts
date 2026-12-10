@@ -29,7 +29,6 @@ import {
 	workAttempts,
 } from "../../schema/work-items";
 
-export type ProviderCostEvidenceRow = typeof evidence.$inferSelect;
 export type NewProviderCostEvidenceRow = typeof evidence.$inferInsert;
 
 /** Cast target for a JSON-extracted value, matching the physical column type. */
@@ -118,10 +117,6 @@ function snapshotValue(
 	}
 	return sql`json_extract(${document}, ${sql.raw(`'$.${key}'`)})`;
 }
-export type EffectiveTediCallCost = typeof tediCallCosts.$inferSelect & {
-	providerCostEvidence: ProviderCostEvidenceProjection | null;
-	sourceRetired: boolean;
-};
 export function normalizeEffectiveCallCost<
 	T extends typeof tediCallCosts.$inferSelect,
 >(

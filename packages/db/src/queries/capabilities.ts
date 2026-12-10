@@ -649,7 +649,7 @@ export type LinkEntityResolution =
  * Kind-specific existence + org check for a link target. Every kind (skill,
  * app, tedi, objective) must exist and belong to the capability's org.
  */
-export async function resolveLinkEntity(
+async function resolveLinkEntity(
 	db: DbQueryClient,
 	organizationId: string,
 	entityKind: CapabilityLinkKind,

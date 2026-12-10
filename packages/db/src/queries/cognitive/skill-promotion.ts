@@ -107,7 +107,7 @@ export function computeSkillPromotion(
 	return { changes, patch };
 }
 
-export async function findBaselineSkillEntryBySlug(
+async function findBaselineSkillEntryBySlug(
 	db: DbClient,
 	orgId: string,
 	slug: string,

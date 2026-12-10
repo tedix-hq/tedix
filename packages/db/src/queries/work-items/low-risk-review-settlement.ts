@@ -20,7 +20,7 @@ import {
 } from "./hand-in";
 
 /** Low and medium Work completes on landing; only high, critical or irreversible Work waits on a Check. */
-export function skipsCheckGate(item: WorkItem) {
+function skipsCheckGate(item: WorkItem) {
 	return (
 		(item.riskLevel === "low" || item.riskLevel === "medium") &&
 		item.metadata?.destructive !== true &&

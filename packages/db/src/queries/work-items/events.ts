@@ -167,7 +167,7 @@ const CHANGE_BY_EVENT_TYPE = {
 	"work.review_queued": { change: "check_queued", disposition: null },
 } as const;
 
-export const WORK_STATE_CHANGE_EVENT_TYPES = Object.keys(CHANGE_BY_EVENT_TYPE);
+const WORK_STATE_CHANGE_EVENT_TYPES = Object.keys(CHANGE_BY_EVENT_TYPE);
 
 export type WorkStateChangeEventRow = Pick<
 	WorkEvent,

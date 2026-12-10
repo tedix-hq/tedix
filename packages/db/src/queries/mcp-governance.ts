@@ -288,7 +288,7 @@ export async function resolveToolApprovalGrant(
  * an app slug (slugs use hyphens), so these rows never satisfy the per-subject
  * tool lookup above, and per-subject rows never satisfy this one.
  */
-export const ACTION_TYPE_OPT_IN_SUBJECT = "*" as const;
+const ACTION_TYPE_OPT_IN_SUBJECT = "*" as const;
 const ACTION_TYPE_SCOPE_PREFIX = "action_type:";
 
 function actionTypeScope(actionType: string): string {
@@ -438,7 +438,7 @@ export async function setActionTypeOptIn(
  * `auto_approval:tool_off:<tool>`. The subject `*` never equals a caller id,
  * so these rows can never satisfy a per-caller tool grant lookup.
  */
-export const AUTO_APPROVAL_ENTRY_KINDS = [
+const AUTO_APPROVAL_ENTRY_KINDS = [
 	"group_off",
 	"tool_on",
 	"tool_off",
@@ -667,7 +667,7 @@ export const OWNED_CHANNEL_MAX_AUTHORIZATION_MS = 30 * 24 * 60 * 60 * 1000;
  * notice, so an unattended loop that goes wrong stops on its own rather than
  * running for a month.
  */
-export const OWNED_CHANNEL_AGENT_MAX_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000;
+const OWNED_CHANNEL_AGENT_MAX_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * Principal types that may author an owned-channel authorization receipt.
  * `user` is the human owner/admin path. `external_agent` and `tedi` are the
@@ -678,7 +678,7 @@ export const OWNED_CHANNEL_AGENT_MAX_AUTHORIZATION_MS = 7 * 24 * 60 * 60 * 1000;
  * Separation of duties is enforced separately, at the point of use: a `tedi`
  * receipt authored by the tedi that is publishing does not count.
  */
-export const OWNED_CHANNEL_AUTHORIZATION_AUTHOR_TYPES = [
+const OWNED_CHANNEL_AUTHORIZATION_AUTHOR_TYPES = [
 	"user",
 	"external_agent",
 	"tedi",

@@ -333,7 +333,7 @@ const futureTime = (value: unknown) => {
 };
 
 /** How a check verifies live, with the same tools as the session that did the Work. */
-export const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
+const CHECK_PLAYBOOK = `How to verify (you have the same tools, access and approvals as the session that did the Work):
 - Logs: from the repository root run \`bun run logs -- --service <worker> --needle <text> --since 20m\` (\`--gateway\` for grants, sessions, approvals and audit; \`--trace <id>\` for a Cloudflare trace).
 - Production data: read-only queries through the Tedix CLI or MCP Code Mode with \`-w connect\`; read Work, comments and evidence the same way.
 - Tedix OS pages: from the repository root, \`bun apps/os/scripts/check-workspace-view.ts --computers <dir>\` opens Computers, Limits and Usage read-only under your own agent session, with no sign-in, and saves screenshots; \`--work <id>\` opens All work and one Work Item (docs/public/agent-guide.md lists every page it can open). Compare them with the before screenshots the original run recorded as \`ui_baseline\` evidence: \`--baselines <original Work id> <dir>\` saves those.

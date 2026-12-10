@@ -62,12 +62,9 @@ import { tedis } from "../../schema/tedis";
 import { noteWorkItemChange } from "../../core-store/work-change";
 
 /** Response `metadata.source` of an auto draft answering in the tedi's name. */
-export const AUTO_REPLY_SOURCE = "auto-reply";
+const AUTO_REPLY_SOURCE = "auto-reply";
 
-export const REPLY_DRAFT_OUTCOMES = ["accepted", "edited", "replaced"] as const;
-export type ReplyDraftOutcome = (typeof REPLY_DRAFT_OUTCOMES)[number];
-
-export const REPLY_DRAFT_DELIVERIES = ["review", "auto"] as const;
+const REPLY_DRAFT_DELIVERIES = ["review", "auto"] as const;
 export type ReplyDraftDelivery = (typeof REPLY_DRAFT_DELIVERIES)[number];
 
 const DECISION_CAPTURE_SCHEMA = "tedix.decision-capture.v1";

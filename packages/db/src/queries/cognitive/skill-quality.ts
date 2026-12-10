@@ -4,7 +4,7 @@ import { type SkillEntry, skillEntries } from "../../schema/cognitive";
 import { getReadMarkDates } from "../read-marks";
 import type { SkillLifecycleState } from "../skill-lifecycle";
 
-export const LOW_QUALITY_SKILL_REASON_CODES = [
+const LOW_QUALITY_SKILL_REASON_CODES = [
 	"LONG_SENTENCE_SLUG",
 	"ORPHANED_UNUSED",
 	"UNPROVEN_ACTIVE",

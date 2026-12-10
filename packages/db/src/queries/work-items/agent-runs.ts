@@ -99,7 +99,7 @@ export interface AgentRunRow {
  * a runner: no Attempt yet, or one whose lease ran out without a settlement,
  * which a runner may still resume.
  */
-export function agentRunState(
+function agentRunState(
 	workItem: Pick<WorkItem, "disposition">,
 	attempt: Pick<WorkAttempt, "runtimeState" | "outcome" | "expiresAt"> | null,
 	at: string,

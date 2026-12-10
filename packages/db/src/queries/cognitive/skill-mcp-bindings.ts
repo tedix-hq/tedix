@@ -135,7 +135,7 @@ function matchBySlug(
  * choice as `getOrganizationAggregatorGateways`): an app that itself wraps a
  * base app (`github-tedix` over `github`) is not the gateway.
  */
-export async function listOrganizationGatewayAppIds(
+async function listOrganizationGatewayAppIds(
 	db: DbClient,
 	organizationId: string,
 ): Promise<Set<string>> {

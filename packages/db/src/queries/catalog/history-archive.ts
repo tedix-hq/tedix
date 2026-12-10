@@ -21,10 +21,10 @@ import {
 import { chunkForBoundParams } from "../../utils/batch";
 
 /** Rows one copy call reads, verifies and reports. */
-export const CATALOG_HISTORY_COPY_PAGE_ROWS = 100;
+const CATALOG_HISTORY_COPY_PAGE_ROWS = 100;
 
 /** Historical partitions: every bound logs database except the active writer. */
-export function historicalCatalogPartitions(db: object): DbQueryClient[] {
+function historicalCatalogPartitions(db: object): DbQueryClient[] {
 	const stores = getLogStores(db);
 	return (stores?.partitions ?? [])
 		.filter(({ db: partition }) => partition !== stores?.logs)

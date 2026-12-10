@@ -24,7 +24,7 @@ import {
 export type FactType = MemoryFactType;
 
 /** Largest page any caller reads; keeps every search a bounded index walk. */
-export const FACT_SEARCH_MAX_LIMIT = 500;
+const FACT_SEARCH_MAX_LIMIT = 500;
 
 function boundedLimit(limit: number | undefined): number {
 	return Math.max(1, Math.min(FACT_SEARCH_MAX_LIMIT, limit ?? 50));

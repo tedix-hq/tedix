@@ -628,7 +628,7 @@ export interface CreditConsumptionInput {
 	admit?: boolean;
 }
 
-export const CREDIT_METER_EVENT = "tedix_credits";
+const CREDIT_METER_EVENT = "tedix_credits";
 
 /**
  * The D1 batch statements that record one consumption and apply it: insert
@@ -1056,7 +1056,7 @@ export function buildCreditConsumptionStatements(
 }
 
 /** Has this consumption id been recorded? One read after the batch. */
-export async function creditConsumptionRecorded(
+async function creditConsumptionRecorded(
 	db: DbClient,
 	id: string,
 ): Promise<boolean> {

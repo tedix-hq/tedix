@@ -181,7 +181,7 @@ export function freshReadMarkExists(args: {
  * shipped, or through an uninstrumented path, can still look unused. The
  * caller states the window it checked; this states what "unused" means.
  */
-export const READ_TRACKING_CAVEAT =
+const READ_TRACKING_CAVEAT =
 	"Reads are not counted as usage events; only the latest read date per row is kept (read_marks, one entry per row per day, tracked from when read tracking shipped — earlier reads left no trace), so a row can look unused while still being read.";
 
 /** Caveat plus the concrete window a report examined. */

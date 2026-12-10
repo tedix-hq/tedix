@@ -487,34 +487,6 @@ function compareArtifactOrder(a: SkillRunArtifact, b: SkillRunArtifact) {
 	);
 }
 
-/**
- * Bounded batch read used by reliability inspection across recent, already
- * organization-scoped run rows. Callers must establish run ownership first.
- */
-export async function listRunArtifactsForRuns(
-	db: DbClient,
-	tenantScope: TenantScope,
-	runIds: string[],
-	limit = 5_000,
-): Promise<SkillRunArtifact[]> {
-	const skillRunArtifacts = coreTable(db, d1SkillRunArtifacts);
-	tenantScope = normalizeTenantScope(tenantScope);
-	if (runIds.length === 0) return [];
-	const boundedLimit = Math.min(Math.max(limit, 1), 10_000);
-	const rows: SkillRunArtifact[] = [];
-	for (const chunk of chunkForBoundParams([...new Set(runIds)], RUN_ID_CHUNK)) {
-		rows.push(
-			...(await db
-				.select()
-				.from(skillRunArtifacts)
-				.where(inArray(skillRunArtifacts.runId, chunk))
-				.orderBy(asc(skillRunArtifacts.createdAt))
-				.limit(boundedLimit)),
-		);
-	}
-	return mergeChunkedArtifacts(rows, boundedLimit);
-}
-
 /** Bounded batch variant of listRunOperationalArtifacts. */
 export async function listRunOperationalArtifactsForRuns(
 	db: DbClient,

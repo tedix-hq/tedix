@@ -106,7 +106,7 @@ export function catalogVendorKeySql(
  * `listing_only`, `service_connector` and `needs_mcp_endpoint` states.
  */
 /** Discovered MCP tools + resources + prompts. */
-export function catalogInventorySql(table: CatalogVendorColumns): SQL {
+function catalogInventorySql(table: CatalogVendorColumns): SQL {
 	return sql`(coalesce(${table.mcpToolCount}, 0) + coalesce(${table.mcpResourceCount}, 0) + coalesce(${table.mcpPromptCount}, 0))`;
 }
 

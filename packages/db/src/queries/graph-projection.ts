@@ -53,20 +53,20 @@ import { orgCapabilities, capabilityLinks } from "../schema/capabilities";
 import { tediExpertise } from "../schema/memory-graph";
 
 export const GRAPH_PROJECTION_BATCH_SIZE = 100;
-export const GRAPH_PROJECTION_MAX_BATCH_SIZE = 500;
-export const GRAPH_PROJECTION_MAX_ATTEMPTS = 8;
+const GRAPH_PROJECTION_MAX_BATCH_SIZE = 500;
+const GRAPH_PROJECTION_MAX_ATTEMPTS = 8;
 export const GRAPH_PROJECTION_LEASE_MS = 15 * 60 * 1000;
 /**
  * Ceiling on how many organizations one discovery tick probes. Rotation is
  * oldest-serviced-first, so a platform larger than this never starves anyone --
  * it just takes more than one tick to sweep the whole fleet.
  */
-export const GRAPH_PROJECTION_MAX_DISCOVERY_PROBES = 500;
+const GRAPH_PROJECTION_MAX_DISCOVERY_PROBES = 500;
 const GRAPH_PROJECTION_DISCOVERY_PROBE_CHUNK = 100;
 
-export const GRAPH_PROJECTION_RETENTION_DAYS = 7;
+const GRAPH_PROJECTION_RETENTION_DAYS = 7;
 /** Small delete batches keep each D1 write short; see the retention job. */
-export const GRAPH_PROJECTION_PRUNE_BATCH_SIZE = 250;
+const GRAPH_PROJECTION_PRUNE_BATCH_SIZE = 250;
 
 function boundedLimit(limit: number): number {
 	if (!Number.isFinite(limit)) return GRAPH_PROJECTION_BATCH_SIZE;

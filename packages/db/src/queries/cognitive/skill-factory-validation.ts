@@ -22,7 +22,7 @@ export interface FactoryConstants {
 }
 
 /** Above this a run_tedi_turn call is cut by the dispatch shim (BRIDGE_CALL_TIMEOUT_MS). */
-export const TEDI_TURN_STEP_CAP_MS = 240_000;
+const TEDI_TURN_STEP_CAP_MS = 240_000;
 /** The MCP bridge's own abort for one call (apps/skill-runtime MCP_BRIDGE_TIMEOUT_MS). */
 const MCP_BRIDGE_CALL_TIMEOUT_MS = 180_000;
 const WORKFLOW_PATH = 'files["scripts/workflow.ts"]';

@@ -203,7 +203,7 @@ function billingAccountUpdateValues(
  * Miniflare's in-memory SQLite. `db.batch()` is the only atomic multi-write
  * primitive on D1, and it needs statements it can execute itself. Callers that
  * must write a billing account atomically alongside other rows compose this
- * builder into their batch; `provisionBillingAccount` executes it standalone.
+ * builder into their batch.
  */
 export function buildProvisionBillingAccountStatement(
 	db: DbClient,
@@ -266,32 +266,6 @@ export async function requireActiveBillingPlan(
 		throw new Error(`Active billing plan not found: ${planKey}`);
 	}
 	return plan;
-}
-
-export async function provisionBillingAccount(
-	db: DbClient,
-	input: {
-		organizationId: string;
-		planKey: BillingPlanVersion["planKey"];
-		status: BillingAccountStatus;
-		billingMode: BillingAccount["billingMode"];
-		stripeEnvironment?: "test" | "live" | null;
-		stripeCustomerId?: string | null;
-		stripeSubscriptionId?: string | null;
-		stripeCancelAtPeriodEnd?: boolean | null;
-		periodStart: string;
-		periodEnd: string;
-		now: string;
-		metadata?: Record<string, JsonValue>;
-	},
-): Promise<BillingAccount> {
-	const plan = await requireActiveBillingPlan(db, input.planKey, input.now);
-	const [account] = await buildProvisionBillingAccountStatement(db, {
-		...input,
-		planVersionId: plan.id,
-	});
-	if (!account) throw new Error("Failed to provision billing account");
-	return account;
 }
 
 /**

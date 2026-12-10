@@ -198,7 +198,7 @@ const NEGATIVE_INTERACTION_KINDS = new Set<LearningInteractionKind>([
 	"completed_elsewhere",
 ]);
 
-export function promotionRouteForSubject(
+function promotionRouteForSubject(
 	subjectKind: LearningSubjectKind,
 ): LearningPromotionRoute {
 	switch (subjectKind) {

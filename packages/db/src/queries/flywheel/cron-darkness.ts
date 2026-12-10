@@ -21,7 +21,7 @@ import {
 } from "./cron-executions";
 
 /** Provenance source tag for cron-darkness alert work items. */
-export const CRON_DARKNESS_ALERT_SOURCE = "flywheel.cronDarknessCheck";
+const CRON_DARKNESS_ALERT_SOURCE = "flywheel.cronDarknessCheck";
 
 /**
  * Deterministic dedupe key: one alert work item per tedi, ever —

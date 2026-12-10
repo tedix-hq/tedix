@@ -85,7 +85,7 @@ export async function appendWorkspaceFeedLedger(
 	);
 }
 
-export async function lastWorkspaceFeedLedgerSeq(
+async function lastWorkspaceFeedLedgerSeq(
 	db: DbQueryClient,
 	workspaceId: string,
 ): Promise<number> {
