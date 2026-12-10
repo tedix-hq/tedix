@@ -55,7 +55,7 @@ import {
 	inventoryTediDeletion,
 } from "./tedis/decommission";
 import { deleteTediProcedure } from "./tedis/delete";
-import { getLogsProcedure, getTedi, listTedis } from "./tedis/crud";
+import { getTedi, listTedis } from "./tedis/crud";
 import { rebindProcedure } from "./tedis/rebind";
 import { repairTediProcedure } from "./tedis/repair";
 import { rotateAccessKeyProcedure } from "./tedis/access-key";
@@ -145,7 +145,6 @@ export const tedisContractRouter = tedisOs.router({
 	create: createTediProcedure,
 	update: updateTediProcedure,
 	delete: deleteTediProcedure,
-	getLogs: getLogsProcedure,
 	listCustomDomains,
 	addCustomDomain: addCustomDomainProcedure,
 	removeCustomDomain: removeCustomDomainProcedure,

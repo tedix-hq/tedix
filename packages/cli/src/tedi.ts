@@ -198,14 +198,12 @@ export async function runTediCommand(
 export function tedisUsage(): string {
 	return `Tedix tedis commands
 
-  tedix tedis logs <slug|id> [--json]      Read a tedi's process logs
   tedix tedis sessions <slug|id> [--json]  List a tedi's session state
 
-Both read with Tedis read scope in the selected organization.
+Requires Tedis read scope in the selected organization.
 `;
 }
 
-/** `tedix tedis logs|sessions <tedi>`: read-only views of existing endpoints. */
 export async function runTedisCommand(
 	args: string | undefined,
 	ctx: CommandContext,
@@ -213,16 +211,21 @@ export async function runTedisCommand(
 ): Promise<number> {
 	const [subcommand, rest] = firstWord(args ?? "");
 	const [target, extra] = firstWord(rest);
-	const tools: Record<string, string> = {
-		logs: "get_tedi_logs",
-		sessions: "list_tedi_session_states",
-	};
-	const tool = tools[subcommand];
-	if (!tool || !target || extra.trim()) throw new Error(tedisUsage());
+	if (subcommand !== "sessions" || !target || extra.trim()) {
+		throw new Error(tedisUsage());
+	}
 	const tediId = await resolveDelegationTediId(target, ctx.client);
 	const result = normalizeCodeResult(
 		await ctx.client.runCode(
-			`async () => await tedis.${tool}(${JSON.stringify({ tediId })})`,
+			`async () => {
+  const input = ${JSON.stringify({ tediId })};
+  try {
+    return await tedis.list_tedi_session_states(input);
+  } catch (error) {
+    if (error?.message !== 'Tool "list_tedi_session_states" not found') throw error;
+    return await tedis.list_session_states(input);
+  }
+}`,
 		),
 	);
 	if (result.truncated) throw new Error("Result was truncated");

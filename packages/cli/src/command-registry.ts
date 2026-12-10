@@ -270,9 +270,9 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "tedis",
-		argHint: "<logs|sessions> <tedi>",
+		argHint: "sessions <tedi>",
 		surface: "gateway-direct",
-		summary: "Read a tedi's process logs and session state",
+		summary: "List a tedi's session state",
 		mutability: "read",
 		approval: "none",
 		output: HUMAN_JSON,

@@ -88,7 +88,6 @@ describe("OpenAPI spec generation", () => {
 			"/submissions",
 			"/tedis/{tediId}/auth/rotate-access-key",
 			"/tedis/{tediId}/domains",
-			"/tedis/{tediId}/logs",
 			"/tedis/{tediId}/secrets",
 			"/tedis/{tediId}/sessions/state",
 			"/tedis/{tediId}/storage/file",

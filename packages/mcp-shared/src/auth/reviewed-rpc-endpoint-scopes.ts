@@ -957,7 +957,6 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"tedis/detachEmbeddedConversationArtifactPin": "mcp:tedis.admin",
 	"tedis/detachEmbeddedConversationCapability": "mcp:tedis.admin",
 	"tedis/getEmbeddedProviderAvailability": "platform:admin",
-	"tedis/getLogs": "mcp:tedis.read",
 	"tedis/getModelPolicy": "mcp:tedis.read",
 	"tedis/getProviderInstallation": "platform:admin",
 	"tedis/getProviderOnboardingStatus": "mcp:tedis.read",

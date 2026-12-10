@@ -688,14 +688,6 @@ export type ChannelTokenValidation = z.infer<
 	typeof ChannelTokenValidationSchema
 >;
 
-export const TediProcessLogsSchema = z.object({
-	processId: z.string(),
-	status: z.string(),
-	stdout: z.string(),
-	stderr: z.string(),
-});
-export type TediProcessLogs = z.infer<typeof TediProcessLogsSchema>;
-
 export const TediRuntimeStatusSchema = z.object({
 	runtimeStatus: z.string(),
 	lastSeenAt: z.string().nullable(),

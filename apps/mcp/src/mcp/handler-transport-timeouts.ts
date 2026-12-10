@@ -29,7 +29,6 @@ const INTERNAL_TIMEOUT_FLOORS_MS: Record<string, number> = {
 	// A synchronous filing pass allows 24s for classification, then fit scoring
 	// and persistence. The generic deadline can lose its mutation receipt.
 	"workAgentSessions/classifyRequests": 45_000,
-	"tedis/getLogs": 45_000,
 	"tedis/wake": 120_000,
 	"tedis/triggerCronSync": 180_000,
 	"tedis/getStatus": 30_000,

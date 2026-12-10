@@ -1529,7 +1529,6 @@ export const PLATFORM_OPERATOR_TOOL_DEFINITIONS = [
 		kind: "write",
 	},
 	{ toolId: "get_tedi", endpoint: "tedis/get", kind: "read" },
-	{ toolId: "get_tedi_logs", endpoint: "tedis/getLogs", kind: "read" },
 	{
 		toolId: "list_tedi_session_states",
 		endpoint: "tedis/listSessionStates",

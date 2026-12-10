@@ -158,7 +158,6 @@ export const OS_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"providerEvents/disable": "disable_provider_event_subscription",
 	"providerEvents/reconcile": "reconcile_provider_event_subscription",
 	"tedis/listSchedules": "list_tedi_schedules",
-	"tedis/getLogs": "get_tedi_logs",
 	"tedis/listSessionStates": "list_tedi_session_states",
 	"tedis/createEventTrigger": "create_tedi_event_trigger",
 

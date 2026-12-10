@@ -72,7 +72,6 @@ import {
 	TediIngestProjectionResponseSchema,
 	TediInitiateConnectionResponseSchema,
 	TediModelPolicyResponseSchema,
-	TediProcessLogsSchema,
 	TediRepairResponseSchema,
 	TediRotateAccessKeyResponseSchema,
 	TediRuntimeProjectionResponseSchema,
@@ -476,19 +475,6 @@ export const tedisContract = oc
 				}),
 			)
 			.output(SuccessResponseSchema),
-
-		/**
-		 * Get process logs for a tedi
-		 * GET /tedis/{tediId}/logs
-		 */
-		getLogs: oc
-			.route({
-				method: "GET",
-				path: "/{tediId}/logs",
-				summary: "Get tedi process logs",
-			})
-			.input(TediIdParamSchema)
-			.output(TediProcessLogsSchema),
 
 		// =====================================================================
 		// CUSTOM DOMAINS

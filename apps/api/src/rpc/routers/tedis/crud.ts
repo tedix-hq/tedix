@@ -7,8 +7,6 @@ import { tediPrimaryModel } from "../../../lib/tedi-model-overrides";
 import {
 	AUTHZ,
 	authedTedisOs,
-	createError,
-	ErrorCodes,
 	fetchLiveTediRuntime,
 	requireOrganizationId,
 	requireTediAccess,
@@ -115,18 +113,4 @@ export const getTedi = authedTedisOs.get
 					}
 				: undefined,
 		});
-	});
-
-// =============================================================================
-// process logs
-// =============================================================================
-
-export const getLogsProcedure = authedTedisOs.getLogs
-	.use(AUTHZ.tedisAppsRead)
-	.handler(async ({ input, context }) => {
-		await requireTediAccess(context, input.tediId);
-		throw createError(
-			ErrorCodes.BAD_REQUEST,
-			"Container process logs have been removed. Use Agent-runtime status, runtime events, or workstation diagnostics instead.",
-		);
 	});

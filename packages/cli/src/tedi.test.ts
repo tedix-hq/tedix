@@ -408,38 +408,41 @@ test.each([true, false])(
 	},
 );
 
-describe("tedis logs and sessions", () => {
-	test.each([
-		["logs", "get_tedi_logs"],
-		["sessions", "list_tedi_session_states"],
-	])("%s calls %s for the resolved tedi", async (verb, tool) => {
-		let calls = 0;
-		const printed: string[] = [];
-		const log = spyOn(console, "log").mockImplementation((m) => {
-			printed.push(String(m));
-		});
-		try {
-			const ctx = makeContext({
-				onRunCode: async (source) => {
-					if (calls++ === 0) return CRO_ID;
-					const tedis = {
-						[tool]: async (args: unknown) => {
-							expect(args).toEqual({ tediId: CRO_ID });
-							return { data: [{ line: "ok" }] };
-						},
-					};
-					return await new Function("tedis", `return (${source})();`)(tedis);
-				},
-				onSend: async () => {
-					throw new Error("unexpected send");
-				},
+describe("tedis sessions", () => {
+	test.each(["list_tedi_session_states", "list_session_states"])(
+		"lists session state through %s for the resolved tedi",
+		async (tool) => {
+			let calls = 0;
+			const printed: string[] = [];
+			const log = spyOn(console, "log").mockImplementation((m) => {
+				printed.push(String(m));
 			});
-			expect(
-				await runTedisCommand(`${verb} ${CRO_ID}`, ctx, makeOptions()),
-			).toBe(0);
-			expect(printed.join("")).toContain('"line"');
-		} finally {
-			log.mockRestore();
-		}
-	});
+			try {
+				const ctx = makeContext({
+					onRunCode: async (source) => {
+						if (calls++ === 0) return CRO_ID;
+						const tedis = {
+							list_tedi_session_states: async () => {
+								throw new Error('Tool "list_tedi_session_states" not found');
+							},
+							[tool]: async (args: unknown) => {
+								expect(args).toEqual({ tediId: CRO_ID });
+								return { states: [] };
+							},
+						};
+						return await new Function("tedis", `return (${source})();`)(tedis);
+					},
+					onSend: async () => {
+						throw new Error("unexpected send");
+					},
+				});
+				expect(
+					await runTedisCommand(`sessions ${CRO_ID}`, ctx, makeOptions()),
+				).toBe(0);
+				expect(JSON.parse(printed.join(""))).toEqual({ states: [] });
+			} finally {
+				log.mockRestore();
+			}
+		},
+	);
 });
