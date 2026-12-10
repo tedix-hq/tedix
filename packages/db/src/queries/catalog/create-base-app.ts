@@ -81,6 +81,12 @@ export interface CreateBaseAppFromCatalogOptions {
 	connectionScope?: ConnectionScope;
 	connectionScopes?: string[];
 	firstPartyRelease?: FirstPartyRelease;
+	/**
+	 * Link this existing base app of `organizationId` instead of creating one,
+	 * when no base app is linked to the catalog entry yet. Use it when an
+	 * official listing replaces the row a hand-built base app was linked to.
+	 */
+	adoptBaseAppId?: string;
 	dryRun?: boolean;
 }
 
@@ -140,6 +146,45 @@ export async function createBaseAppFromCatalog(
 	let created = false;
 	let plannedNewBaseApp = false;
 	let adoptedOrphan = false;
+	let previousCatalogAppId: string | null = null;
+
+	if (!baseApp && options.adoptBaseAppId) {
+		const candidate = (
+			await db
+				.select()
+				.from(apps)
+				.where(eq(apps.id, options.adoptBaseAppId))
+				.limit(1)
+		)[0];
+		if (!candidate)
+			throw new Error(`Base app not found: ${options.adoptBaseAppId}`);
+		if (
+			candidate.organizationId !== organizationId ||
+			candidate.sourceAppId !== null ||
+			hasAggregateApps(candidate)
+		)
+			throw new Error(
+				`App ${candidate.slug} is not a base app of organization ${organizationId}`,
+			);
+		if (tenantMcpEndpointRequired)
+			throw new Error("An endpoint-free catalog base cannot adopt an app");
+		previousCatalogAppId = candidate.catalogAppId;
+		if (previousCatalogAppId) {
+			const previous = await getCatalogAppById(db, previousCatalogAppId);
+			if (previous?.status === "ENABLED" && previous.isDiscoverable)
+				throw new Error(
+					`Base app ${candidate.slug} still serves catalog app ${previous.slug} (${previous.id}); merge that entry into ${catalogAppId} instead`,
+				);
+		}
+		adoptedOrphan = true;
+		if (!dryRun) {
+			await db
+				.update(apps)
+				.set({ catalogAppId, updatedAt: new Date().toISOString() })
+				.where(eq(apps.id, candidate.id));
+		}
+		baseApp = { ...candidate, catalogAppId };
+	}
 
 	// Orphan adoption: a base app can exist at the target slug with no
 	// catalogAppId (e.g. hand-created before the catalog row existed, or a
@@ -339,6 +384,12 @@ export async function createBaseAppFromCatalog(
 		app: baseApp,
 		created,
 		adoptedOrphan,
+		previousCatalogAppId,
 		sync,
 	};
+}
+
+function hasAggregateApps(app: { metadata?: unknown }): boolean {
+	const { aggregateApps } = readAppMcpConfig(app);
+	return Array.isArray(aggregateApps) && aggregateApps.length > 0;
 }

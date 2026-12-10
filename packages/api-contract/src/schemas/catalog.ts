@@ -2235,6 +2235,13 @@ export const CreateBaseAppFromCatalogInputSchema = z.object({
 	connectionProviderId: z.string().optional(),
 	connectionScope: z.enum(["tenant", "user", "hybrid"]).optional(),
 	connectionScopes: z.array(z.string()).optional(),
+	adoptBaseAppId: z
+		.string()
+		.uuid()
+		.optional()
+		.describe(
+			"Link this existing base app of organizationId when no base app is linked to the entry yet, instead of creating one. Refused for proxies, forks and apps that still serve another enabled, discoverable entry (merge that entry instead).",
+		),
 	dryRun: z.boolean().default(true),
 });
 export type CreateBaseAppFromCatalogInput = z.infer<
@@ -2253,6 +2260,15 @@ export const CreateBaseAppFromCatalogOutputSchema = z.object({
 		.describe(
 			"true if the base app was newly created; false if it already existed",
 		),
+	adopted: z
+		.boolean()
+		.optional()
+		.describe("true if an existing unlinked or adopted base app was linked"),
+	previousCatalogAppId: z
+		.string()
+		.nullable()
+		.optional()
+		.describe("Catalog entry the adopted base app was linked to before"),
 	sync: SyncCatalogToolsToAppOutputSchema,
 });
 export type CreateBaseAppFromCatalogOutput = z.infer<

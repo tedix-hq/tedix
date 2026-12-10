@@ -9,6 +9,7 @@ import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import { batchNonEmpty } from "../../utils/batch";
 import { getEnabledToolIdsForApp } from "../app-gating";
+import { createBaseAppFromCatalog } from "./create-base-app";
 import {
 	buildCatalogMcpConnectionAuth,
 	syncCatalogToolsToApp,
@@ -426,6 +427,67 @@ describe("buildCatalogMcpConnectionAuth", () => {
 		expect(pendingOwners).toEqual({
 			list_sites: "catalog-new",
 			get_site: undefined,
+		});
+	});
+
+	it("adopts a named base app only when no live entry still uses it", async () => {
+		const { db } = setup();
+		for (const [id, isDiscoverable] of [
+			["catalog-official", true],
+			["catalog-hidden", false],
+			["catalog-live", true],
+		] as const) {
+			await db.insert(appCatalog).values({
+				id,
+				name: id,
+				slug: id,
+				toolSource: "upstream_mcp",
+				connectorType: "MCP",
+				mcpEndpointNormalized: "https://mcp.vendor.example/mcp",
+				status: "ENABLED",
+				isDiscoverable,
+				lastSyncedAt: "2026-12-10T00:00:00.000Z",
+			});
+		}
+		for (const [id, catalogAppId] of [
+			["app-hidden", "catalog-hidden"],
+			["app-live", "catalog-live"],
+		] as const) {
+			await db.insert(apps).values({
+				id,
+				organizationId: "platform-org",
+				name: id,
+				slug: id,
+				catalogAppId,
+			});
+		}
+		const adopt = (adoptBaseAppId: string, organizationId = "platform-org") =>
+			createBaseAppFromCatalog(db, {
+				catalogAppId: "catalog-official",
+				organizationId,
+				adoptBaseAppId,
+				dryRun: false,
+			});
+
+		await expect(adopt("app-live")).rejects.toThrow(/still serves/);
+		await expect(adopt("app-hidden", "tenant-org")).rejects.toThrow(
+			/not a base app/,
+		);
+		const result = await adopt("app-hidden");
+		expect(result).toMatchObject({
+			app: { id: "app-hidden" },
+			created: false,
+			adoptedOrphan: true,
+			previousCatalogAppId: "catalog-hidden",
+		});
+		const links = await db
+			.select({ id: apps.id, catalogAppId: apps.catalogAppId })
+			.from(apps);
+		expect(
+			Object.fromEntries(links.map((row) => [row.id, row.catalogAppId])),
+		).toEqual({
+			"app-hidden": "catalog-official",
+			"app-live": "catalog-live",
 		});
 	});
 });

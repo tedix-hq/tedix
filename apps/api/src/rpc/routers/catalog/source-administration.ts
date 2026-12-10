@@ -529,6 +529,8 @@ export const createBaseAppFromCatalogProcedure =
 					organizationId: result.app.organizationId,
 				},
 				created: result.created,
+				adopted: result.adoptedOrphan,
+				previousCatalogAppId: result.previousCatalogAppId,
 				sync: result.sync,
 			};
 		});
