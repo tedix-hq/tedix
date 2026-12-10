@@ -84,4 +84,35 @@ describe("AgentRunCardView", () => {
 		expect(host.querySelector("textarea")).toBeNull();
 		unmount();
 	});
+
+	it("lists the commits a finished run landed, linked to the repository", async () => {
+		const sha = "a".repeat(40);
+		const { host, unmount } = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(1, { live: false })}
+				attempt={{
+					id: "44444444-4444-4444-8444-444444444444",
+					executorType: "external_agent",
+					executorId: "x",
+					outcome: "succeeded",
+					metadata: {
+						settlement: {
+							mode: "existing_commits",
+							commitShas: [sha],
+							repository: "acme/app",
+						},
+					},
+				}}
+				LinkComponent={TaskLink}
+			/>,
+		);
+		const link = host.querySelector<HTMLAnchorElement>(
+			"[data-slot=agent-run-commits] a",
+		);
+		expect(link?.textContent).toBe("aaaaaaa");
+		expect(link?.href).toBe(`https://github.com/acme/app/commit/${sha}`);
+		expect(host.querySelector('a[href^="/work/items/"]')).not.toBeNull();
+		unmount();
+	});
 });

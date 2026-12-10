@@ -1,5 +1,9 @@
 import { CaretRight, Check, Robot, Warning } from "@phosphor-icons/react";
 import type { ListWorkAttemptStepsResult } from "@tedix/api-contract/schemas/work-attempt-steps";
+import {
+	WorkAttemptSettlementSchema,
+	workSettlementCommits,
+} from "@tedix/api-contract/schemas/work-items";
 import { useQuery } from "@tanstack/react-query";
 import {
 	type ComponentType,
@@ -76,6 +80,23 @@ export type AgentRunTaskLinkProps = {
 	children?: ReactNode;
 };
 const DefaultTaskLink: ComponentType<AgentRunTaskLinkProps> = OsRouterLink;
+
+/** The commits a settled Attempt recorded, and the GitHub repository when it named one. */
+export function attemptCommits(attempt: WorkRunAttempt | undefined): {
+	shas: string[];
+	repository: string | null;
+} {
+	const settlement = WorkAttemptSettlementSchema.safeParse(
+		attempt?.metadata?.settlement,
+	).data;
+	const repository =
+		settlement && "repository" in settlement ? settlement.repository : null;
+	return {
+		shas: workSettlementCommits(settlement),
+		repository:
+			repository && /^[\w.-]+\/[\w.-]+$/.test(repository) ? repository : null,
+	};
+}
 
 function executorLabel(executor: string): string | null {
 	const labels: Record<string, string> = OS_COPY.feed.actors;
@@ -165,6 +186,9 @@ export function AgentRunCardView({
 	const visible = hidden ? entries.slice(hidden) : entries;
 	const title = agentRun.title || "Agent run";
 	const outcome = attempt?.outcome;
+	const commits = live
+		? { shas: [], repository: null }
+		: attemptCommits(attempt);
 	const canInterrupt = live && !stopRequested && run?.attemptId;
 	const composingInterrupt =
 		canInterrupt && canInterrupt === interruptAttemptId;
@@ -246,6 +270,32 @@ export function AgentRunCardView({
 							/>
 						))}
 					</ul>
+				) : null}
+				{commits.shas.length ? (
+					<Text
+						as="p"
+						data-slot="agent-run-commits"
+						className="m-0 [overflow-wrap:anywhere]"
+					>
+						Landed:{" "}
+						{commits.shas.slice(0, 10).map((sha, index) => (
+							<span key={sha}>
+								{index ? ", " : ""}
+								{commits.repository ? (
+									<a
+										href={`https://github.com/${commits.repository}/commit/${sha}`}
+										target="_blank"
+										rel="noreferrer"
+										className="font-mono underline"
+									>
+										{sha.slice(0, 7)}
+									</a>
+								) : (
+									<code>{sha.slice(0, 7)}</code>
+								)}
+							</span>
+						))}
+					</Text>
 				) : null}
 				<div className="flex min-w-0 flex-wrap items-center gap-2">
 					{/* Link-styled, but a real link: Button would announce it as a
