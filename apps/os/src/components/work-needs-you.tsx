@@ -256,21 +256,24 @@ function NeedsYouTable({ list }: { list: ReturnType<typeof useNeedsYouList> }) {
 				{rows.map((row) => (
 					<TableRow key={row.key}>
 						<TableCell className="whitespace-normal">
-							<Link variant="record" href={row.href}>
-								{row.title}
-							</Link>
-							{row.detail ? (
-								<Text as="p" role="caption" tone="secondary">
-									{row.detail}
-								</Text>
-							) : null}
+							{/* One block child: a stacked cell is a flex row. */}
+							<div className="min-w-0">
+								<Link variant="record" href={row.href}>
+									{row.title}
+								</Link>
+								{row.detail ? (
+									<Text as="p" role="caption" tone="secondary">
+										{row.detail}
+									</Text>
+								) : null}
+							</div>
 						</TableCell>
-						<TableCell>
+						<TableCell label="Type">
 							<Badge variant={TYPE_BADGE[row.type]}>
 								{TYPE_LABELS[row.type]}
 							</Badge>
 						</TableCell>
-						<TableCell className="tabular-nums">
+						<TableCell className="tabular-nums" label="Waiting since">
 							{row.at ? (
 								<time dateTime={row.at}>{relativeTime(row.at)}</time>
 							) : null}

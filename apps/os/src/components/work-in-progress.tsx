@@ -312,11 +312,16 @@ function GroupTable({
 					{rows.map((row) => (
 						<TableRow key={row.id}>
 							<TableCell className="whitespace-normal">
-								<Link variant="record" href={`/work/items/${row.id}`}>
-									{row.title}
-								</Link>
+								<div className="min-w-0">
+									<Link variant="record" href={`/work/items/${row.id}`}>
+										{row.title}
+									</Link>
+								</div>
 							</TableCell>
-							<TableCell className="whitespace-normal">
+							<TableCell
+								className="whitespace-normal"
+								label={group.id === "working" ? "Agent" : "Why"}
+							>
 								{group.id === "working" ? (
 									(agentName(row.executor) ?? "An agent")
 								) : (
@@ -338,7 +343,10 @@ function GroupTable({
 									</>
 								)}
 							</TableCell>
-							<TableCell className="tabular-nums">
+							<TableCell
+								className="tabular-nums"
+								label={group.id === "working" ? "Last update" : "Since"}
+							>
 								{row.since ? (
 									<time dateTime={row.since}>{relativeTime(row.since)}</time>
 								) : null}
