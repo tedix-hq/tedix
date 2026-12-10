@@ -32,10 +32,14 @@ const api = vi.hoisted(() => ({
 	update: vi.fn(),
 	list: vi.fn(),
 	delete: vi.fn(),
+	adapterList: vi.fn(),
+	adapterUpdate: vi.fn(),
+	adapterDelete: vi.fn(),
 }));
 
-// The oRPC client is a proxy: replace the four app-tool procedures the
-// safety dialog reaches; every other call stays pending, never on the network.
+// The oRPC client is a proxy: replace the four app-tool procedures the safety
+// dialog reaches and the adapter procedures the row actions reach; every other
+// call stays pending, never on the network.
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
 	const pending = (): unknown =>
@@ -49,10 +53,25 @@ vi.mock("@/lib/api", async (original) => {
 				? api[key]
 				: () => new Promise(() => {}),
 	});
+	const appAdapters = new Proxy(actual.osApi.appAdapters, {
+		get: (_target, key) =>
+			key === "list"
+				? api.adapterList
+				: key === "update"
+					? api.adapterUpdate
+					: key === "delete"
+						? api.adapterDelete
+						: () => new Promise(() => {}),
+	});
 	return {
 		...actual,
 		osApi: new Proxy(actual.osApi, {
-			get: (_target, key) => (key === "appTools" ? appTools : pending()),
+			get: (_target, key) =>
+				key === "appTools"
+					? appTools
+					: key === "appAdapters"
+						? appAdapters
+						: pending(),
 		}),
 	};
 });
@@ -64,6 +83,7 @@ import {
 	osQuery,
 } from "@/lib/os-query-options";
 import { APPS_MANAGE_DENIED_REASON } from "@/lib/app-permissions";
+import type { osApi } from "@/lib/api";
 import { AppToolsPage } from "./app-tools-page";
 
 const APP_ID = "11111111-1111-4111-8111-111111111111";
@@ -123,6 +143,25 @@ function makeTools(count: number, offset = 0): AppTool[] {
 	);
 }
 
+type AdapterListResponse = Awaited<ReturnType<typeof osApi.appAdapters.list>>;
+
+function makeAdapter(
+	overrides: Partial<AdapterListResponse["data"][number]> = {},
+): AdapterListResponse["data"][number] {
+	return {
+		id: "adapter-1",
+		appId: APP_ID,
+		name: "klarna-de",
+		displayName: "Klarna DE",
+		adapterType: "klarna",
+		enabled: true,
+		priority: 2,
+		createdAt: null,
+		updatedAt: null,
+		...overrides,
+	};
+}
+
 interface ToolsResponse {
 	data: AppTool[];
 	pagination: {
@@ -164,6 +203,7 @@ function renderTools(
 		reviews: [],
 		hasMore: false,
 	},
+	adapters: AdapterListResponse["data"] = [],
 ) {
 	const client = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -191,8 +231,13 @@ function renderTools(
 		pendingReviews,
 	);
 	client.setQueryData(appAdaptersListQueryOptions(APP_ID).queryKey, {
-		data: [],
-		pagination: { limit: 50, offset: 0, total: 0, hasMore: false },
+		data: adapters,
+		pagination: {
+			limit: 50,
+			offset: 0,
+			total: adapters.length,
+			hasMore: false,
+		},
 	});
 
 	const container = document.createElement("div");
@@ -790,5 +835,108 @@ describe("delete a tool", () => {
 		const again = renderTools(pageResponse([synced], { total: 1 }));
 		expect(deleteButton(again, "List invoices").disabled).toBe(true);
 		expect(api.delete).not.toHaveBeenCalled();
+	});
+});
+
+describe("adapter row actions", () => {
+	function adapterRow(container: HTMLElement): HTMLElement {
+		const section = container.querySelector<HTMLElement>(
+			'[aria-labelledby="app-adapters-title"]',
+		);
+		const row = section?.querySelector<HTMLElement>("tbody tr");
+		if (!row) throw new Error("adapter row not rendered");
+		return row;
+	}
+
+	function adapterPage(data: AdapterListResponse["data"]): AdapterListResponse {
+		return {
+			data,
+			pagination: { limit: 50, offset: 0, total: data.length, hasMore: false },
+		};
+	}
+
+	it("sets the priority and removes after confirming, refreshing the list each time, and is disabled without apps write", async () => {
+		const denied = renderTools(
+			pageResponse(makeTools(1), { total: 1 }),
+			[],
+			gatewayPreview,
+			undefined,
+			[makeAdapter()],
+		);
+		const row = adapterRow(denied);
+
+		expect(
+			row.querySelector<HTMLInputElement>(
+				'[aria-label="Priority for Klarna DE"]',
+			)?.disabled,
+		).toBe(true);
+		const remove = [...row.querySelectorAll("button")].find(
+			(button) => button.textContent === "Remove",
+		);
+		expect(remove?.disabled).toBe(true);
+		expect(remove?.getAttribute("aria-label")).toBe(APPS_MANAGE_DENIED_REASON);
+		expect(api.adapterUpdate).not.toHaveBeenCalled();
+		expect(api.adapterDelete).not.toHaveBeenCalled();
+		permissions.canManage = true;
+		api.adapterUpdate.mockResolvedValue(makeAdapter({ priority: 5 }));
+		api.adapterDelete.mockResolvedValue({ success: true, message: "ok" });
+		api.adapterList
+			.mockResolvedValueOnce(adapterPage([makeAdapter({ priority: 5 })]))
+			.mockResolvedValueOnce(adapterPage([]));
+		const container = renderTools(
+			pageResponse(makeTools(1), { total: 1 }),
+			[],
+			gatewayPreview,
+			undefined,
+			[makeAdapter()],
+		);
+
+		const input = container.querySelector<HTMLInputElement>(
+			'[aria-label="Priority for Klarna DE"]',
+		)!;
+		const save = container.querySelector<HTMLButtonElement>(
+			'[aria-label="Save priority for Klarna DE"]',
+		)!;
+		expect(save.disabled).toBe(true);
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLInputElement.prototype,
+			"value",
+		)?.set;
+		act(() => {
+			setter?.call(input, "5");
+			input.dispatchEvent(new Event("input", { bubbles: true }));
+		});
+		expect(save.disabled).toBe(false);
+		await act(async () => save.click());
+
+		expect(api.adapterUpdate).toHaveBeenCalledWith({
+			appId: APP_ID,
+			adapterId: "adapter-1",
+			priority: 5,
+		});
+		await act(async () => {
+			await vi.waitFor(() =>
+				expect(adapterRow(container).textContent).toContain("P5"),
+			);
+		});
+
+		click(
+			container.querySelector<HTMLElement>('[aria-label="Remove Klarna DE"]')!,
+		);
+		expect(api.adapterDelete).not.toHaveBeenCalled();
+		const confirm = [...document.querySelectorAll("button")].find(
+			(button) => button.textContent === "Remove adapter",
+		);
+		await act(async () => confirm!.click());
+
+		expect(api.adapterDelete).toHaveBeenCalledWith({
+			appId: APP_ID,
+			adapterId: "adapter-1",
+		});
+		await act(async () => {
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain("No adapters configured"),
+			);
+		});
 	});
 });

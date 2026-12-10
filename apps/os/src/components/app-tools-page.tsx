@@ -15,6 +15,8 @@
  * server, an OpenAPI spec or a discovery document is created again by the next
  * sync, so those rows offer "Enabled" instead.
  *
+ * Adapter rows also set fallback priority and remove the adapter (confirmed).
+ *
  * Write affordances render disabled without `apps:update` — mirroring the
  * server's `AUTHZ.toolsWrite`/`appsWrite` gates, never replacing them.
  *
@@ -63,6 +65,10 @@ import {
 } from "./app-detail-tab-shared";
 import { ToolSafetyDialog } from "./app-tool-safety-dialog";
 import { AdapterBoundSecrets } from "./app-adapter-secret-usage";
+import {
+	AdapterPriorityControl,
+	AdapterRemoveButton,
+} from "./app-adapter-actions";
 import { osApi } from "@/lib/api";
 import { relativeTime } from "@/lib/time";
 import {
@@ -584,6 +590,15 @@ function AdapterRow({
 				</div>
 				<AdapterBoundSecrets adapterId={adapter.id} />
 			</TableCell>
+			<TableCell className="w-48 text-right">
+				<AdapterPriorityControl
+					appId={appId}
+					adapterId={adapter.id}
+					adapterLabel={adapterLabel}
+					canManage={canManage}
+					priority={adapter.priority}
+				/>
+			</TableCell>
 			<TableCell className="w-16 text-right">
 				<Switch
 					className="shrink-0"
@@ -592,6 +607,14 @@ function AdapterRow({
 					onCheckedChange={(checked) => toggleMutation.mutate(checked)}
 					disabled={!canManage || toggleMutation.isPending}
 					title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+				/>
+			</TableCell>
+			<TableCell className="w-28 text-right">
+				<AdapterRemoveButton
+					appId={appId}
+					adapterId={adapter.id}
+					adapterLabel={adapterLabel}
+					canManage={canManage}
 				/>
 			</TableCell>
 		</TableRow>
@@ -1078,7 +1101,11 @@ export function AppToolsPage() {
 						headings={
 							<>
 								<TableHead>Adapter</TableHead>
+								<TableHead className="text-right">Priority</TableHead>
 								<TableHead className="text-right">Enabled</TableHead>
+								<TableHead className="text-right">
+									<span className="sr-only">Remove</span>
+								</TableHead>
 							</>
 						}
 					>
