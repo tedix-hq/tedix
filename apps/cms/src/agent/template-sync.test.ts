@@ -104,8 +104,12 @@ describe("template-aware snapshot sync", () => {
 		expect(tedixResult.copied).not.toContain(
 			"src/components/blocks/Hero.astro",
 		);
-		expect(tedixResult.copied).toContain("patches/emdash@1.6.0.patch");
-		expect(tedixResult.copied).not.toContain("patches/emdash@1.7.1.patch");
+		expect(tedixResult.copied).toContain("patches/emdash@1.7.1.patch");
+		expect(
+			await tedix.sandbox.readFile("/workspace/patches/emdash@1.7.1.patch"),
+		).toMatchObject({
+			content: TEMPLATE_SNAPSHOTS.tedix!["patches/emdash@1.7.1.patch"],
+		});
 	});
 
 	it.each(["locked", "all", "files"] as const)(

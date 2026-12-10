@@ -1,7 +1,7 @@
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { COMMON_ERROR_STATUS_MAP, ORPCError } from "@orpc/server";
+import { COMMON_ERROR_STATUSES, ORPCError } from "@orpc/server";
 import { verifyGithubActionsWorkloadToken } from "@tedix/auth/workload-identity";
 import { decodeTokenUnsafe } from "@tedix/auth/jwt";
 import {
@@ -149,11 +149,11 @@ export async function handleRepositoryObserverWebhook(
 		} catch (error) {
 			if (
 				error instanceof ORPCError &&
-				Object.hasOwn(COMMON_ERROR_STATUS_MAP, error.code)
+				Object.hasOwn(COMMON_ERROR_STATUSES, error.code)
 			) {
 				const status =
-					COMMON_ERROR_STATUS_MAP[
-						error.code as keyof typeof COMMON_ERROR_STATUS_MAP
+					COMMON_ERROR_STATUSES[
+						error.code as keyof typeof COMMON_ERROR_STATUSES
 					];
 				if (status >= 400 && status < 500) {
 					throw new HTTPException(status as ContentfulStatusCode, {

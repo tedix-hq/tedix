@@ -14,6 +14,7 @@ describe.each([
 			{} as never,
 			' import { CheckIcon, Image as ImageIcon, type Icon, IconContext } from "@phosphor-icons/react";',
 			"example.tsx",
+			{ ssr: false, moduleType: "tsx", rawId: "example.tsx", attributes: {} },
 		);
 		expect(typeof result === "string" ? result : result?.code).toBe(
 			' import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";\n' +

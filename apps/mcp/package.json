@@ -26,7 +26,7 @@
 	"dependencies": {
 		"@cloudflare/codemode": "catalog:",
 		"@json-render/core": "catalog:",
-		"@json-render/yaml": "^0.23.2",
+		"@json-render/yaml": "^0.24.0",
 		"@modelcontextprotocol/client": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"@tedix/agent-governance": "workspace:*",
@@ -55,7 +55,7 @@
 		"@orpc/server": "catalog:",
 		"@tedix/tsconfig": "workspace:*",
 		"cf": "catalog:",
-		"jose": "^6.3.0",
+		"jose": "^6.3.1",
 		"typescript": "catalog:",
 		"vite": "catalog:",
 		"vite-plus": "catalog:",

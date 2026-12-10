@@ -1,5 +1,5 @@
 diff --git a/package.json b/package.json
-index a1d5cfb..cb2f4c4 100644
+index d548803..f7aa305 100644
 --- a/package.json
 +++ b/package.json
 @@ -26,7 +26,7 @@
@@ -63,10 +63,10 @@ index 6217dc8..c12f250 100644
  						<Input
  							label="Redirect URL (optional)"
 diff --git a/src/astro/FormEmbed.astro b/src/astro/FormEmbed.astro
-index 72b7540..f4a56a6 100644
+index 0342ca0..9ca31e0 100644
 --- a/src/astro/FormEmbed.astro
 +++ b/src/astro/FormEmbed.astro
-@@ -182,7 +182,7 @@ function fieldId(name: string): string {
+@@ -190,7 +190,7 @@ function fieldId(name: string): string {
  									type="checkbox"
  									id={fieldId(field.name)}
  									name={field.name}
@@ -76,7 +76,7 @@ index 72b7540..f4a56a6 100644
  								/>{" "}
  								{field.label}
 diff --git a/src/handlers/cron.ts b/src/handlers/cron.ts
-index bc9cd59..f47775b 100644
+index 89dc9c5..0da1823 100644
 --- a/src/handlers/cron.ts
 +++ b/src/handlers/cron.ts
 @@ -24,6 +24,13 @@ function submissions(ctx: PluginContext): StorageCollection<Submission> {
@@ -93,7 +93,7 @@ index bc9cd59..f47775b 100644
  	let formsCursor: string | undefined;
  
  	do {
-@@ -122,6 +129,7 @@ export async function handleDigest(formId: string, ctx: PluginContext) {
+@@ -119,6 +126,7 @@ export async function handleDigest(formId: string, ctx: PluginContext) {
  	const recent = await submissions(ctx).query({
  		where: {
  			formId,
@@ -102,7 +102,7 @@ index bc9cd59..f47775b 100644
  		},
  		orderBy: { createdAt: "desc" },
 diff --git a/src/handlers/forms.ts b/src/handlers/forms.ts
-index bb0045b..9f9c3fa 100644
+index b8d7094..f91bad6 100644
 --- a/src/handlers/forms.ts
 +++ b/src/handlers/forms.ts
 @@ -39,10 +39,11 @@ function withoutWebhookUrl(form: FormDefinition): FormDefinition {
@@ -131,10 +131,10 @@ index bb0045b..9f9c3fa 100644
  			nextLabel: input.settings.nextLabel,
  			prevLabel: input.settings.prevLabel,
 diff --git a/src/handlers/submit.ts b/src/handlers/submit.ts
-index 3ceb14f..e5eeac2 100644
+index e4c34b9..7d52366 100644
 --- a/src/handlers/submit.ts
 +++ b/src/handlers/submit.ts
-@@ -123,6 +123,29 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
+@@ -148,6 +148,29 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
  		return { success: false, errors: result.errors };
  	}
  
@@ -164,7 +164,7 @@ index 3ceb14f..e5eeac2 100644
  	// 4. Upload files
  	const files: SubmissionFile[] = [];
  	const pending = allFields.flatMap((field) => {
-@@ -199,11 +222,11 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
+@@ -216,11 +239,11 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
  		formId,
  		data: result.data,
  		files: files.length > 0 ? files : undefined,
@@ -178,7 +178,7 @@ index 3ceb14f..e5eeac2 100644
  			userAgent: ctx.requestMeta.userAgent,
  			referer: ctx.requestMeta.referer,
  			country: ctx.requestMeta.geo?.country ?? null,
-@@ -240,7 +263,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
+@@ -257,7 +280,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
  		submitterEmail && z.email().safeParse(submitterEmail).success ? submitterEmail : undefined;
  
  	// 7. Immediate email notifications (not digest)
@@ -187,7 +187,7 @@ index 3ceb14f..e5eeac2 100644
  		const text = formatSubmissionText(form, result.data, files);
  		for (const email of settings.notifyEmails) {
  			await ctx.email
-@@ -261,7 +284,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
+@@ -278,7 +301,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
  	}
  
  	// 8. Autoresponder
@@ -196,7 +196,7 @@ index 3ceb14f..e5eeac2 100644
  		await ctx.email
  			.send({
  				to: submitterEmail,
-@@ -286,7 +309,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
+@@ -303,7 +326,7 @@ export async function submitHandler(ctx: RouteContext<SubmitInput>) {
  	// Redirects are detected by comparing the final URL, NOT by `response.redirected`: plugin HTTP access
  	// follows redirects itself with `redirect: "manual"` so it can strip credentials on a cross-origin hop,
  	// so the response it hands back always reports `redirected: false` however many hops it took.

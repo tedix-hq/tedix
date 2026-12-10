@@ -1,5 +1,5 @@
---- a/dist/agent-routing-DrLXXXTh.d.ts
-+++ b/dist/agent-routing-DrLXXXTh.d.ts
+--- a/dist/agent-routing-D7LcxDfT.d.ts
++++ b/dist/agent-routing-D7LcxDfT.d.ts
 @@ -4614,6 +4614,8 @@
      target: LifecycleRouteAddress | undefined,
      envelope: LifecycleRouteEnvelope
@@ -46,8 +46,8 @@
 -//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
 \ No newline at end of file
 +//# sourceMappingURL=durable-object-lifecycle-C_rPJ07l.js.map
---- a/dist/src-ImPaND7h.js
-+++ b/dist/src-ImPaND7h.js
+--- a/dist/src-DSadBy1w.js
++++ b/dist/src-DSadBy1w.js
 @@ -3395,7 +3395,8 @@
  	_routeLifecycleToRoot(envelope) {
  		return this._dynamicAgents.routeLifecycleToRoot(envelope);
@@ -74,9 +74,9 @@
  //#endregion
  export { getCurrentAgent as n, Agent as t };
  
--//# sourceMappingURL=src-ImPaND7h.js.map
+-//# sourceMappingURL=src-DSadBy1w.js.map
 \ No newline at end of file
-+//# sourceMappingURL=src-ImPaND7h.js.map
++//# sourceMappingURL=src-DSadBy1w.js.map
 --- a/dist/stub-renewal.js
 +++ b/dist/stub-renewal.js
 @@ -101,5 +101,8 @@

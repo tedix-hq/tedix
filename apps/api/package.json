@@ -32,7 +32,7 @@
 	},
 	"dependencies": {
 		"@ai-sdk/azure": "catalog:",
-		"@ai-sdk/openai-compatible": "3.0.101",
+		"@ai-sdk/openai-compatible": "3.0.103",
 		"@block65/webcrypto-web-push": "2",
 		"@cloudflare/ai-chat": "catalog:",
 		"@cloudflare/puppeteer": "catalog:",
@@ -68,7 +68,7 @@
 		"hono": "catalog:",
 		"isomorphic-git": "catalog:",
 		"jsonc-parser": "3.3.1",
-		"stripe": "^23.2.0",
+		"stripe": "^23.3.0",
 		"yaml": "^2.9.1",
 		"zod": "catalog:"
 	},

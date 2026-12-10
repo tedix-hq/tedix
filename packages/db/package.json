@@ -666,26 +666,26 @@
 		"db:migrate:collision-check": "drizzle-kit check"
 	},
 	"dependencies": {
-		"@babel/parser": "^8.1.5",
+		"@babel/parser": "^8.1.6",
 		"@tedix/agent-governance": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/context-core": "workspace:*",
 		"@tedix/tenant-directory": "workspace:*",
 		"@tedix/worker-kit": "workspace:*",
 		"drizzle-orm": "catalog:",
-		"pg": "^8.16.0",
-		"postgres": "^4.2.0",
+		"pg": "^8.23.1",
+		"postgres": "^4.3.0",
 		"yaml": "^2.9.1",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "catalog:",
 		"@cloudflare/workers-types": "catalog:",
-		"@electric-sql/pglite": "^0.6.1",
+		"@electric-sql/pglite": "^0.6.3",
 		"@tedix/tsconfig": "workspace:*",
 		"@types/pg": "^8.23.1",
 		"dotenv": "^18.0.10",
-		"drizzle-kit": "1.0.0-rc.5",
+		"drizzle-kit": "1.0.0-rc.6",
 		"fast-check": "4.11.0",
 		"jiti": "catalog:",
 		"vite-plus": "catalog:"

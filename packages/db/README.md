@@ -6,8 +6,8 @@
 
 This package is the **database layer** for Tedix. It provides Drizzle schemas,
 query functions, and database types. It is certified against the exactly pinned
-Drizzle v1 prerelease `drizzle-orm@1.0.0-rc.5` and matching
-`drizzle-kit@1.0.0-rc.5`; upgrade them together and rerun the D1, relation,
+Drizzle v1 prerelease `drizzle-orm@1.0.0-rc.6` and matching
+`drizzle-kit@1.0.0-rc.6`; upgrade them together and rerun the D1, relation,
 migration, and package gates.
 
 ```

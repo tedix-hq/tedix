@@ -23,7 +23,7 @@
 	},
 	"dependencies": {
 		"@cloudflare/dynamic-workflows": "^0.1.1",
-		"@noble/hashes": "2.4.0",
+		"@noble/hashes": "2.5.0",
 		"@tedix/api-client": "workspace:*",
 		"@tedix/api-contract": "workspace:*",
 		"@tedix/db": "workspace:*",

@@ -28,7 +28,7 @@
 	"dependencies": {
 		"@ai-sdk/azure": "catalog:",
 		"@ai-sdk/provider": "catalog:",
-		"@chat-adapter/telegram": "4.45.0",
+		"@chat-adapter/telegram": "4.47.0",
 		"@cloudflare/codemode": "catalog:",
 		"@cloudflare/computer": "catalog:",
 		"@earendil-works/chord": "catalog:",
@@ -52,12 +52,12 @@
 		"agents": "catalog:",
 		"ai": "catalog:",
 		"chat": "catalog:",
-		"croner": "11.0.1",
+		"croner": "11.1.0",
 		"diff": "9.0.0",
 		"drizzle-orm": "catalog:",
 		"fast-xml-parser": "catalog:",
 		"isomorphic-git": "catalog:",
-		"just-bash": "^3.6.2",
+		"just-bash": "^3.6.4",
 		"postal-mime": "^4.2.1",
 		"zod": "catalog:"
 	},

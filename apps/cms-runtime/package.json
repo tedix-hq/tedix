@@ -52,6 +52,6 @@
 		"vite": "catalog:",
 		"vite-plus": "catalog:",
 		"vitest": "catalog:",
-		"webmcp-evals": "0.1.1"
+		"webmcp-evals": "0.2.0"
 	}
 }

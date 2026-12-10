@@ -75,12 +75,7 @@ const NATIVE_THEME_LOCKED_FILES = [
 	"src/components/ThemeInit.astro",
 	"src/components/ThemeControls.astro",
 ] as const;
-const DEFAULT_EMDASH_PATCHES = [
-	"patches/@emdash-cms/cloudflare@1.6.0.patch",
-	"patches/@emdash-cms/plugin-forms@0.2.14.patch",
-	"patches/emdash@1.6.0.patch",
-] as const;
-const MARKETING_EMDASH_PATCHES = [
+const EMDASH_PATCHES = [
 	"patches/@emdash-cms/cloudflare@1.7.1.patch",
 	"patches/@emdash-cms/plugin-forms@0.2.16.patch",
 	"patches/emdash@1.7.1.patch",
@@ -160,9 +155,7 @@ export function lockedFilesForTemplate(
 	templateSlug?: string | null,
 ): readonly string[] {
 	const slug = normalizeCmsTemplateSlug(templateSlug);
-	const patches =
-		slug === "marketing" ? MARKETING_EMDASH_PATCHES : DEFAULT_EMDASH_PATCHES;
-	const locked = [...LOCKED_FILES, ...patches];
+	const locked = [...LOCKED_FILES, ...EMDASH_PATCHES];
 	if (slug === "tedix") return [...locked, ...TEDIX_LOCKED_FILES];
 	return [...locked, "cms.config.mjs"];
 }
