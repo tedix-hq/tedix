@@ -1,7 +1,4 @@
 {
-	"packages/cli/src/external-agent.ts": [
-		"resolveSessionTuple > harnessVersion > harness === \"codex\" @ /Program.body[resolveSessionTuple]/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[harnessVersion]/VariableDeclarator.init/LogicalExpression.right(input.harnessVersion?.trim() || process.env.TEDIX_AGENT_HARNESS_VERSION?.trim() ||)/ParenthesizedExpression.expression/ConditionalExpression.test"
-	],
 	"packages/cli/src/lane-agent.ts": [
 		"laneAgentExecutable > switch (executor) > case \"claude-code\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
 		"laneAgentExecutable > switch (executor) > case \"codex\" @ /Program.body[laneAgentExecutable]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/SwitchStatement.cases",
@@ -12,20 +9,9 @@
 		"prepareLaneAgent > adapter > executor === \"cursor\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.alternate(executor === \"opencode\")/ConditionalExpression.test",
 		"prepareLaneAgent > adapter > executor === \"opencode\" @ /Program.body[prepareLaneAgent]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[adapter]/VariableDeclarator.init/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.alternate(executor === \"claude-code\")/ConditionalExpression.test"
 	],
-	"packages/cli/src/lane-executor-preflight.ts": [
-		"cachedExecutorPreflight > executor !== \"claude-code\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.right(executor !== \"codex\" &&)",
-		"cachedExecutorPreflight > executor !== \"codex\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left",
-		"cachedExecutorPreflight > executor !== \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/IfStatement.test/LogicalExpression.right(executor !== \"codex\" && executor !== \"claude-code\" &&)",
-		"cachedExecutorPreflight > executor === \"codex\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.params[2]/AssignmentPattern.right/ArrowFunctionExpression.body/ConditionalExpression.test",
-		"cachedExecutorPreflight > executor === \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.params[2]/AssignmentPattern.right/ArrowFunctionExpression.body/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
-		"cachedExecutorPreflight > key > executor === \"opencode\" @ /Program.body[cachedExecutorPreflight]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ReturnStatement.argument/ArrowFunctionExpression.body/BlockStatement.body/VariableDeclaration.declarations[key]/VariableDeclarator.init/ConditionalExpression.test"
-	],
 	"packages/cli/src/lane-executor-probe.ts": [
 		"executorBinary > executor === \"antigravity\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
 		"executorBinary > executor === \"cursor\" @ /Program.body[executorBinary]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test"
-	],
-	"packages/cli/src/lane-machine-tools.ts": [
-		"machineToolsIdentity > duty > entry.executor === \"codex\" @ /Program.body[machineToolsIdentity]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[duty]/VariableDeclarator.init/LogicalExpression.left/CallExpression.arguments[0]/ArrowFunctionExpression.body"
 	],
 	"packages/cli/src/lane-steps.ts": [
 		"laneAgentSteps > executor === \"antigravity\" @ /Program.body[laneAgentSteps]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",
@@ -49,9 +35,6 @@
 		"parseLaneTranscript > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/ForOfStatement.body/BlockStatement.body/IfStatement.test/LogicalExpression.left/LogicalExpression.left/LogicalExpression.left",
 		"parseLaneTranscript > telemetry > executor === \"antigravity\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[telemetry]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.alternate(executor === \"codex\")/ConditionalExpression.test",
 		"parseLaneTranscript > telemetry > executor === \"codex\" @ /Program.body[parseLaneTranscript]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/VariableDeclaration.declarations[telemetry]/VariableDeclarator.init/ObjectExpression.properties[2]/Property.value/ConditionalExpression.test"
-	],
-	"packages/cli/src/lane.ts": [
-		"runLane > result > host === \"claude\" @ /Program.body[runLane]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.consequent(positional[0] === \"brief\")/BlockStatement.body/VariableDeclaration.declarations[result]/VariableDeclarator.init/AwaitExpression.argument/CallExpression.arguments[2]/ConditionalExpression.test"
 	],
 	"packages/cli/src/supervise-questions.ts": [
 		"answerAction > input.host === \"codex\" @ /Program.body[answerAction]/ExportNamedDeclaration.declaration/FunctionDeclaration.body/BlockStatement.body/IfStatement.test",

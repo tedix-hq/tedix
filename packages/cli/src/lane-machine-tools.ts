@@ -1,3 +1,4 @@
+import { agentTraits } from "./agent-traits";
 import { readFileSync } from "node:fs";
 import {
 	lstat,
@@ -155,7 +156,8 @@ export function machineToolsIdentity(
 		}
 	const enabled = saved.filter((duty) => duty.enabled);
 	const duty =
-		enabled.find((entry) => entry.executor === "codex") ?? enabled[0];
+		enabled.find((entry) => agentTraits(entry.executor).prefersMachineTools) ??
+		enabled[0];
 	const name =
 		duty?.machineName ??
 		enabled.find(

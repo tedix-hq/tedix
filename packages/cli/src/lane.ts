@@ -1,3 +1,4 @@
+import { executorForHost } from "./agent-traits";
 import { runLaneProcess, laneRunUsage } from "./lane-run";
 import { createHash } from "node:crypto";
 import { briefRepository } from "@tedix/context-core/situational-recall";
@@ -232,11 +233,7 @@ export async function runLane(
 			throw new Error("lane brief requires one brief file");
 		const brief = readFileSync(file, "utf8");
 		if (brief.length > 1_048_576) throw new Error("Lane brief exceeds 1 MB");
-		const result = await prefixLaneBrief(
-			brief,
-			scope,
-			host === "claude" ? "claude-code" : "codex",
-		);
+		const result = await prefixLaneBrief(brief, scope, executorForHost(host));
 		console.log(options.json ? JSON.stringify(result.brief) : result.brief);
 		return 0;
 	}

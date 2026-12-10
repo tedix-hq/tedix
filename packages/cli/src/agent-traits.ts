@@ -61,6 +61,14 @@ export interface AgentTraits {
 	 * configured model through every provider the harness serves it from.
 	 */
 	modelCatalog?: "opencode-models" | "devin-models";
+	/** Cached sign-in and health check run before a lane starts on this machine. */
+	localPreflight?: "codex-doctor" | "claude-init" | "opencode-config";
+	/** Runner that serves machine tools when several are enabled. */
+	prefersMachineTools?: boolean;
+	/** Environment variable in which the agent publishes its own version. */
+	versionEnv?: string;
+	/** Value of `lane brief --host` that selects this agent. */
+	hostFlag?: string;
 	/** Clean stop for the local command; omit when none is confirmed. */
 	interruptSignal?: NodeJS.Signals;
 	/** Where per-run execution flags go in the command line. */
@@ -336,6 +344,9 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			backupCredits: true,
 		},
 		provider: "openai",
+		localPreflight: "codex-doctor",
+		prefersMachineTools: true,
+		versionEnv: "CODEX_VERSION",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 2,
 		executionFlags: ({ effort, permission }) => [
@@ -365,6 +376,8 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		},
 		planLimits: { driver: "claudeAgent", transcript: "projects" },
 		provider: "anthropic",
+		localPreflight: "claude-init",
+		hostFlag: "claude",
 		interruptSignal: "SIGINT",
 		flagInsertIndex: 1,
 		executionFlags: ({ effort, permission }) => [
@@ -505,6 +518,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			],
 		},
 		planLimits: { driver: "opencode", probe: "opencode-server" },
+		localPreflight: "opencode-config",
 		executionFlags: ({ permission }) =>
 			permission!.mode === "auto" ? ["--auto"] : [],
 		modelCatalog: "opencode-models",
@@ -594,4 +608,13 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 
 export function agentTraits(executor: string): AgentTraits {
 	return { ...DEFAULTS, ...TRAITS[currentExecutorName(executor)] };
+}
+
+/** The executor a `--host` value names; Codex when it names none. */
+export function executorForHost(host: string | undefined): string {
+	return (
+		Object.entries(TRAITS).find(
+			([, traits]) => traits.hostFlag === host,
+		)?.[0] ?? "codex"
+	);
 }

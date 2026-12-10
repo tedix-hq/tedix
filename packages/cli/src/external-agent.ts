@@ -1,3 +1,4 @@
+import { agentTraits } from "./agent-traits";
 import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { hostname, userInfo } from "node:os";
 import {
@@ -404,11 +405,12 @@ function resolveSessionTuple(input: {
 			`TEDIX_AGENT_SESSION belongs to harness "${sessionHarness}", not "${requestedHarness}". Set it to your own immutable ${requestedHarness}:<session-id>; the existing session is unchanged.`,
 		);
 	}
+	const versionEnv = agentTraits(harness).versionEnv;
 	const harnessVersion =
 		input.harnessVersion?.trim() ||
 		process.env.TEDIX_AGENT_HARNESS_VERSION?.trim() ||
-		// Codex publishes its own version to every command it runs.
-		(harness === "codex" ? process.env.CODEX_VERSION?.trim() : undefined);
+		// Some agents publish their own version to every command they run.
+		(versionEnv ? process.env[versionEnv]?.trim() : undefined);
 	const modelProvider =
 		input.modelProvider?.trim() ||
 		process.env.TEDIX_AGENT_MODEL_PROVIDER?.trim();

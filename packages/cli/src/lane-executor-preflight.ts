@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { parse } from "jsonc-parser";
+import { agentTraits } from "./agent-traits";
 import { opencodeConfigFile } from "./opencode-config";
 import { laneChildEnv } from "./lane-child-env";
 import { laneCommand } from "./lane-command";
@@ -13,10 +14,7 @@ const PREFLIGHT_TIMEOUT_MS = 35_000;
 const PREFLIGHT_CACHE_MS = 5 * 60_000;
 const PREFLIGHT_RETRY_MS = 30_000;
 
-type PreflightExecutor = Extract<
-	LocalExecutor,
-	"codex" | "claude-code" | "opencode"
->;
+type PreflightExecutor = LocalExecutor;
 type Probe = (
 	executor: PreflightExecutor,
 	cwd: string,
@@ -230,16 +228,18 @@ export function openCodePreflight(
 export function cachedExecutorPreflight(
 	cwd: string,
 	onFailure: (executor: PreflightExecutor, reason: string) => void,
-	probe: Probe = (executor, cwd, model) =>
-		executor === "codex"
+	probe: Probe = (executor, cwd, model) => {
+		const kind = agentTraits(executor).localPreflight;
+		return kind === "codex-doctor"
 			? codexPreflight(cwd)
-			: executor === "opencode"
+			: kind === "opencode-config"
 				? Promise.resolve(
 						openCodePreflight(process.env, openCodeLaneEnv, model),
 					)
 				: claudeSignedIn(cwd).then(
 						async (signedOut) => signedOut ?? (await claudePreflight(cwd)),
-					),
+					);
+	},
 ) {
 	const cache = new Map<
 		string,
@@ -251,14 +251,11 @@ export function cachedExecutorPreflight(
 	>();
 	const pending = new Map<string, Promise<string | undefined>>();
 	return async (executor: LocalExecutor, model?: string) => {
-		if (
-			executor !== "codex" &&
-			executor !== "claude-code" &&
-			executor !== "opencode"
-		)
-			return;
-		const key =
-			executor === "opencode" ? executor + "/" + (model ?? "") : executor;
+		const traits = agentTraits(executor);
+		if (!traits.localPreflight) return;
+		const key = traits.preflightPerModel
+			? executor + "/" + (model ?? "")
+			: executor;
 		const prior = cache.get(key);
 		if (prior && Date.now() < prior.nextAt) return prior.reason;
 		const running = pending.get(key);
