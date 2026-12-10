@@ -488,7 +488,7 @@ export const gadgetExecutionsQueryOptions = (
 	limit: number,
 	options: Pick<
 		ClientInput<typeof osApi.osWorkspaces.executions.list>,
-		"callId" | "includeTraces"
+		"callId" | "includeTraces" | "status"
 	> = {},
 ) =>
 	osQuery.osWorkspaces.executions.list.queryOptions({

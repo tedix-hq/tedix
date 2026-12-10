@@ -6,7 +6,12 @@ import {
 	X,
 } from "@phosphor-icons/react";
 import { AppCallLogs } from "@/components/app-call-logs";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type { JsonValue } from "@tedix/api-contract/schemas/common";
 import type {
 	OsGadgetExecution,
@@ -50,6 +55,7 @@ import { osApi } from "@/lib/api";
 import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
 import {
 	gadgetExecutionsQueryOptions,
+	osQuery,
 	tediRosterQueryOptions,
 } from "@/lib/os-query-options";
 import { absoluteTime, formatDurationBetween, relativeTime } from "@/lib/time";
@@ -61,6 +67,40 @@ import {
 import type { ActorDirectory } from "@/lib/work-actor";
 
 const GADGET_EXECUTION_LIMIT = 20;
+// The contract accepts at most 200 receipts per request.
+const GADGET_EXECUTION_MAX_LIMIT = 200;
+
+type RunFilter =
+	| "all"
+	| "awaiting_approval"
+	| "running"
+	| "completed"
+	| "failed_or_denied";
+
+const RUN_FILTERS: { value: RunFilter; label: string }[] = [
+	{ value: "all", label: "All" },
+	{ value: "awaiting_approval", label: "Needs approval" },
+	{ value: "running", label: "Running" },
+	{ value: "completed", label: "Completed" },
+	{ value: "failed_or_denied", label: "Failed or denied" },
+];
+
+// The API filters on one status. "Failed or denied" spans two, so it loads
+// every status and keeps the matching rows here.
+function matchesRunFilter(
+	execution: OsGadgetExecution,
+	filter: RunFilter,
+): boolean {
+	if (filter === "all") return true;
+	if (filter === "failed_or_denied") {
+		return execution.status === "failed" || execution.status === "denied";
+	}
+	return execution.status === filter;
+}
+
+function serverStatus(filter: RunFilter) {
+	return filter === "all" || filter === "failed_or_denied" ? undefined : filter;
+}
 const TEDI_LIST_LIMIT = 50;
 
 const TERMINAL_EXECUTION_STATUSES = new Set([
@@ -750,12 +790,9 @@ function RunManuallyForm({
 			idempotencyKeyRef.current = null;
 			onStarted(execution);
 			void queryClient.invalidateQueries({
-				queryKey: gadgetExecutionsQueryOptions(
-					workspaceId,
-					gadgetId,
-					GADGET_EXECUTION_LIMIT,
-					{ includeTraces: false },
-				).queryKey,
+				queryKey: osQuery.osWorkspaces.executions.list.key({
+					input: { workspaceId, gadgetId },
+				}),
 			});
 		},
 	});
@@ -988,15 +1025,18 @@ export function CanvasGadgetExecutions({
 	const [openId, setOpenId] = useState<string | null>(null);
 	const [started, setStarted] = useState<OsGadgetExecution | null>(null);
 	const [formOpen, setFormOpen] = useState(false);
+	const [filter, setFilter] = useState<RunFilter>("all");
+	const [limit, setLimit] = useState(GADGET_EXECUTION_LIMIT);
+	const status = serverStatus(filter);
 
 	const streamOpen = useWorkspaceEventStreamOpen();
 	const executions = useQuery({
-		...gadgetExecutionsQueryOptions(
-			workspaceId,
-			gadgetId,
-			GADGET_EXECUTION_LIMIT,
-			{ includeTraces: false },
-		),
+		...gadgetExecutionsQueryOptions(workspaceId, gadgetId, limit, {
+			includeTraces: false,
+			...(status ? { status } : {}),
+		}),
+		// Keep the rows on screen while a bigger page or another filter loads.
+		placeholderData: keepPreviousData,
 		refetchInterval: (query) =>
 			query.state.data?.items.some(
 				(execution) =>
@@ -1009,13 +1049,15 @@ export function CanvasGadgetExecutions({
 	});
 	const runs = useMemo(() => {
 		const listed = (executions.data?.items ?? []).filter(
-			(execution) => !isTrace(execution),
+			(execution) => !isTrace(execution) && matchesRunFilter(execution, filter),
 		);
 		// A manual run shows at once, before the list catches up with it.
-		return started && !listed.some((execution) => execution.id === started.id)
+		return started &&
+			matchesRunFilter(started, filter) &&
+			!listed.some((execution) => execution.id === started.id)
 			? [started, ...listed]
 			: listed;
-	}, [executions.data, started]);
+	}, [executions.data, started, filter]);
 
 	// The app preview follows the open run, else the newest one.
 	const selectedExecution =
@@ -1029,9 +1071,24 @@ export function CanvasGadgetExecutions({
 			<div className="canvas-history-header">
 				<Text as="h2" role="label" tone="secondary" className="m-0">
 					{runs.length > 0
-						? `${runs.length} recent ${runs.length === 1 ? "run" : "runs"}`
+						? `${runs.length} ${filter === "all" ? "recent " : ""}${runs.length === 1 ? "run" : "runs"}`
 						: "Runs"}
 				</Text>
+				<select
+					aria-label="Filter runs by status"
+					className="ml-auto rounded border border-kumo-line bg-kumo-base px-2 py-1 text-sm"
+					value={filter}
+					onChange={(event) => {
+						setFilter(event.target.value as RunFilter);
+						setLimit(GADGET_EXECUTION_LIMIT);
+					}}
+				>
+					{RUN_FILTERS.map((option) => (
+						<option key={option.value} value={option.value}>
+							{option.label}
+						</option>
+					))}
+				</select>
 				{!formOpen && (
 					<Button size="xs" variant="outline" onClick={() => setFormOpen(true)}>
 						<Play size={12} /> Run manually
@@ -1070,11 +1127,23 @@ export function CanvasGadgetExecutions({
 				)}
 				{executions.data && runs.length === 0 && (
 					<div className="p-4">
-						<Empty
-							appearance="quiet"
-							title="No runs yet"
-							description="Runs appear here when someone uses the app, a schedule runs, or you run it manually."
-						/>
+						{filter === "all" ? (
+							<Empty
+								appearance="quiet"
+								title="No runs yet"
+								description="Runs appear here when someone uses the app, a schedule runs, or you run it manually."
+							/>
+						) : (
+							<Empty
+								appearance="quiet"
+								title="No matching runs"
+								description={
+									executions.data.truncated
+										? "None of the latest runs match this status. Show more to look further back."
+										: "No runs have this status."
+								}
+							/>
+						)}
 					</div>
 				)}
 				{runs.length > 0 && (
@@ -1103,6 +1172,28 @@ export function CanvasGadgetExecutions({
 						))}
 					</ul>
 				)}
+				{executions.data?.truncated &&
+					(limit < GADGET_EXECUTION_MAX_LIMIT ? (
+						<div className="p-3">
+							<Button
+								size="xs"
+								variant="outline"
+								loading={executions.isFetching}
+								onClick={() =>
+									setLimit((current) =>
+										Math.min(current * 2, GADGET_EXECUTION_MAX_LIMIT),
+									)
+								}
+							>
+								Show more
+							</Button>
+						</div>
+					) : (
+						<Text as="p" tone="secondary" className="m-0 p-3">
+							Showing the latest {GADGET_EXECUTION_MAX_LIMIT} receipts; older
+							runs are not listed here.
+						</Text>
+					))}
 			</div>
 		</section>
 	);

@@ -87,7 +87,7 @@ let root: Root;
 
 async function flush() {
 	await act(async () => {
-		for (let tick = 0; tick < 5; tick += 1) {
+		for (let tick = 0; tick < 20; tick += 1) {
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		}
 	});
@@ -349,6 +349,53 @@ describe("CanvasGadgetExecutions", () => {
 		expect(container.textContent).toContain(
 			"Runs appear here when someone uses the app, a schedule runs, or you run it manually.",
 		);
+	});
+
+	it("shows more runs when the list is truncated and stops at the contract maximum", async () => {
+		api.osWorkspaces.executions.list.mockImplementation(async (input) => ({
+			items: Array.from({ length: Math.min(input.limit, 25) }, (_, index) =>
+				executionFixture({
+					id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+				}),
+			),
+			truncated: input.limit < 200,
+		}));
+		renderPanel();
+		await flush();
+		expect(container.textContent).toContain("20 recent runs");
+		act(() => button("Show more").click());
+		await flush();
+		expect(api.osWorkspaces.executions.list).toHaveBeenLastCalledWith(
+			expect.objectContaining({ limit: 40 }),
+			expect.anything(),
+		);
+		expect(container.textContent).toContain("25 recent runs");
+	});
+
+	it("filters by status through the query and explains an empty result", async () => {
+		renderPanel();
+		await flush();
+		const select = container.querySelector<HTMLSelectElement>(
+			'select[aria-label="Filter runs by status"]',
+		)!;
+		api.osWorkspaces.executions.list.mockResolvedValue({
+			items: [],
+			truncated: false,
+		});
+		const setter = Object.getOwnPropertyDescriptor(
+			HTMLSelectElement.prototype,
+			"value",
+		)!.set!;
+		act(() => {
+			setter.call(select, "awaiting_approval");
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await flush();
+		expect(api.osWorkspaces.executions.list).toHaveBeenLastCalledWith(
+			expect.objectContaining({ status: "awaiting_approval", limit: 20 }),
+			expect.anything(),
+		);
+		expect(container.textContent).toContain("No matching runs");
 	});
 
 	it("dispatches through the selected active tedi with parsed JSON", async () => {
