@@ -220,7 +220,7 @@ function stringValue(value: unknown): string | undefined {
 		: undefined;
 }
 
-export function manifestUrlCandidates(endpoint: string): string[] {
+function manifestUrlCandidates(endpoint: string): string[] {
 	const candidates = new Set<string>();
 	const endpointUrl = new URL(endpoint);
 	candidates.add(new URL("/.well-known/mcp.json", endpointUrl.origin).href);
@@ -236,7 +236,7 @@ export function manifestUrlCandidates(endpoint: string): string[] {
 	return Array.from(candidates);
 }
 
-export function parsePublicMcpManifest(
+function parsePublicMcpManifest(
 	url: string,
 	payload: unknown,
 ): PublicMcpManifest | null {
@@ -329,7 +329,7 @@ export function parsePublicMcpManifest(
 	};
 }
 
-export async function fetchPublicMcpManifest(
+async function fetchPublicMcpManifest(
 	endpoint: string,
 	timeoutMs: number,
 ): Promise<PublicMcpManifest | null> {
@@ -359,7 +359,7 @@ export async function fetchPublicMcpManifest(
 	return null;
 }
 
-export function scanResultFromPublicManifest(
+function scanResultFromPublicManifest(
 	base: Omit<McpScanResult, "capabilities" | "instructions">,
 	manifest: PublicMcpManifest,
 ): McpScanResult {

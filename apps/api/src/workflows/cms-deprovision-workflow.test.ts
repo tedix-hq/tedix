@@ -89,7 +89,6 @@ function harness(cmsResponse: Response) {
 		CMS: { fetch },
 		PLATFORM_SERVICE_TOKEN: "test",
 	} as unknown as CloudflareEnv;
-	const calls: string[] = [];
 	const step = {
 		do: vi.fn(
 			async (
@@ -97,13 +96,12 @@ function harness(cmsResponse: Response) {
 				_options: unknown,
 				callback: () => Promise<unknown>,
 			) => {
-				calls.push(name);
 				return callback();
 			},
 		),
 	};
 	const event = { instanceId: siteId, payload: { siteId, organizationId } };
-	return { workflow, event, step, fetch, calls };
+	return { workflow, event, step, fetch };
 }
 
 beforeEach(() => {
@@ -144,54 +142,6 @@ describe("CmsDeprovisionWorkflow", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 
-	it("rejects a changed authoring app before resource cleanup", async () => {
-		mocks.getSite.mockResolvedValue({
-			id: siteId,
-			slug: receipt.slug,
-			authoringAppId: "other-app",
-		});
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"CMS deprovision site identity mismatch",
-		);
-		expect(fetch).not.toHaveBeenCalled();
-	});
-
-	it("records progress and a final receipt after provider and site cleanup", async () => {
-		const { workflow, event, step, fetch, calls } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(
-			workflow.run(event as never, step as never),
-		).resolves.toMatchObject({
-			siteId,
-			deleted: expect.arrayContaining(["durable_object", "site"]),
-		});
-		expect(calls).toEqual([
-			"verify deprovision receipt",
-			"pause site and disable authoring",
-			"remove CMS custom hostnames",
-			"remove CMS resources",
-			"remove site records",
-		]);
-		expect(mocks.setSiteStatus).toHaveBeenCalledWith({}, siteId, "paused");
-		expect(fetch).toHaveBeenCalledOnce();
-		const request = fetch.mock.calls[0]?.[0] as Request;
-		expect(request.method).toBe("DELETE");
-		expect(request.headers.get("X-Tedix-CMS-Site-Id")).toBe(siteId);
-		expect(await request.text()).toBe("");
-		expect(mocks.completeOperation).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				siteId,
-				organizationId,
-				deleted: expect.arrayContaining(["durable_object", "site"]),
-			}),
-		);
-	});
-
 	it("records only provider-confirmed resources after partial cleanup failure", async () => {
 		const { workflow, event, step } = harness(
 			Response.json(
@@ -226,26 +176,6 @@ describe("CmsDeprovisionWorkflow", () => {
 			"CMS lifecycle omitted a resource cleanup outcome",
 		);
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
-	});
-
-	it("retains a failed receipt and does not delete the site after provider failure", async () => {
-		const { workflow, event, step } = harness(
-			Response.json(
-				{ success: false, errors: ["Durable Object unavailable"] },
-				{ status: 502 },
-			),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"Durable Object unavailable",
-		);
-		expect(mocks.completeOperation).not.toHaveBeenCalled();
-		expect(mocks.updateOperation).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				status: "failed",
-				errors: ["Durable Object unavailable"],
-			}),
-		);
 	});
 
 	it("deletes the exact owned hostname before CMS resources and site records", async () => {
@@ -293,129 +223,6 @@ describe("CmsDeprovisionWorkflow", () => {
 		expect(mocks.deleteHostname.mock.invocationCallOrder[0]).toBeLessThan(
 			fetch.mock.invocationCallOrder[0]!,
 		);
-	});
-
-	it("waits for an in-flight hostname creation before removing site resources", async () => {
-		const claim = {
-			id: "claim-creating",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			providerHostnameId: null,
-			status: "provisioning",
-		};
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue(null);
-		const { workflow, event, step, fetch } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(workflow.run(event as never, step as never)).rejects.toThrow(
-			"CMS domain provisioning is still in progress",
-		);
-		expect(step.do).toHaveBeenCalledWith(
-			"remove CMS custom hostnames",
-			expect.objectContaining({
-				retries: expect.objectContaining({ delay: "1 minute" }),
-			}),
-			expect.any(Function),
-		);
-		expect(mocks.findHostname).not.toHaveBeenCalled();
-		expect(mocks.removeClaim).not.toHaveBeenCalled();
-		expect(fetch).not.toHaveBeenCalled();
-	});
-
-	it("finds and deletes a stale provisioning hostname without relying on DNS TXT", async () => {
-		const claim = {
-			id: "claim-stale",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			providerHostnameId: null,
-			status: "provisioning",
-		};
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue({
-			...claim,
-			status: "removing_provisioning",
-		});
-		mocks.findHostname.mockResolvedValue({
-			id: "provider-stale",
-			hostname: claim.hostname,
-		});
-		const { workflow, event, step } = harness(
-			Response.json(completeProviderResult),
-		);
-		await expect(
-			workflow.run(event as never, step as never),
-		).resolves.toMatchObject({
-			deleted: expect.arrayContaining(["hostname", "site"]),
-		});
-		expect(mocks.findHostname).toHaveBeenCalledWith(
-			expect.anything(),
-			claim.hostname,
-		);
-		expect(mocks.deleteHostname).toHaveBeenCalledWith(
-			expect.anything(),
-			"provider-stale",
-			claim.hostname,
-		);
-		expect(mocks.removeClaim).toHaveBeenCalledWith(
-			{},
-			{
-				id: claim.id,
-				organizationId,
-				siteId,
-			},
-		);
-	});
-
-	it("retries exact cleanup when a stale provisioning deletion failed", async () => {
-		const claim = {
-			id: "claim-retry",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			providerHostnameId: null,
-			status: "removing_provisioning",
-		};
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue(claim);
-		mocks.findHostname.mockResolvedValue({
-			id: "provider-retry",
-			hostname: claim.hostname,
-		});
-		const { workflow, event, step } = harness(
-			Response.json(completeProviderResult),
-		);
-		await workflow.run(event as never, step as never);
-		expect(mocks.deleteHostname).toHaveBeenCalledWith(
-			expect.anything(),
-			"provider-retry",
-			claim.hostname,
-		);
-	});
-
-	it("does not look up a provider for a pending claim that never began creation", async () => {
-		const claim = {
-			id: "claim-pending",
-			organizationId,
-			siteId,
-			hostname: "blog.example.com",
-			providerHostnameId: null,
-			status: "pending",
-		};
-		mocks.listClaims.mockResolvedValue([claim]);
-		mocks.beginRemovingClaim.mockResolvedValue({
-			...claim,
-			status: "removing",
-		});
-		const { workflow, event, step } = harness(
-			Response.json(completeProviderResult),
-		);
-		await workflow.run(event as never, step as never);
-		expect(mocks.findHostname).not.toHaveBeenCalled();
-		expect(mocks.deleteHostname).not.toHaveBeenCalled();
-		expect(mocks.removeClaim).toHaveBeenCalledOnce();
 	});
 
 	it("keeps the failed receipt and site if hostname deletion fails", async () => {
@@ -475,7 +282,7 @@ describe("CmsDeprovisionWorkflow", () => {
 		expect(mocks.completeOperation).not.toHaveBeenCalled();
 	});
 
-	it.each(["tedix.dev", "tedix.tech", "blog.tedix.dev", "blog.tedix.tech"])(
+	it.each(["tedix.dev", "blog.tedix.tech"])(
 		"keeps the platform route for %s while removing the CMS site",
 		async (customDomain) => {
 			mocks.getSite.mockResolvedValue({

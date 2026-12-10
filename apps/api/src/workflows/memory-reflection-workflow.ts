@@ -134,7 +134,7 @@ export interface ConsolidationTransitions {
 }
 
 /** Pure transitions rollup — exported for unit tests. */
-export function summarizeConsolidationTransitions(input: {
+function summarizeConsolidationTransitions(input: {
 	probationPromoted: number;
 	duplicatesMerged: number;
 	factsArchived: number;
@@ -172,7 +172,7 @@ export function reflectionAutoLinkScope(
 }
 
 /** Optional graph enrichment must not abort lifecycle maintenance or replay paid judgments. */
-export async function runOptionalGraphLinking(
+async function runOptionalGraphLinking(
 	run: () => ReturnType<typeof autoLinkFactsWithJev>,
 ) {
 	try {
@@ -223,20 +223,20 @@ export async function runOptionalGraphLinking(
 const CAPABILITY_DISTILL_LOOKBACK_DAYS = 30;
 
 /** Minimum graded outcomes before a tedi gets a distilled profile (noise floor). */
-export const CAPABILITY_DISTILL_MIN_EVIDENCE = 3;
+const CAPABILITY_DISTILL_MIN_EVIDENCE = 3;
 
 /** Max evidence rows fed to the model per tedi (newest-first sample). */
-export const CAPABILITY_DISTILL_EVIDENCE_ROW_CAP = 20;
+const CAPABILITY_DISTILL_EVIDENCE_ROW_CAP = 20;
 
 /** Objective excerpt length in the prompt — keeps per-row token cost tiny. */
-export const CAPABILITY_DISTILL_OBJECTIVE_CHARS = 120;
+const CAPABILITY_DISTILL_OBJECTIVE_CHARS = 120;
 
 /**
  * Refresh gate: a profile updated within this window is skipped, so the
  * 8-hourly reflection cron distills each tedi at most once per night
  * (idempotent per night) and a retried step re-runs cheaply.
  */
-export const CAPABILITY_DISTILL_REFRESH_HOURS = 20;
+const CAPABILITY_DISTILL_REFRESH_HOURS = 20;
 
 /** Max tedis distilled per workflow run — bounds LLM calls per cycle. */
 const CAPABILITY_DISTILL_MAX_TEDIS_PER_RUN = 8;
@@ -251,7 +251,7 @@ const CAPABILITY_DISTILL_QUERY_CHUNK = 80;
 const CAPABILITY_DISTILL_TIMEOUT_MS = 20_000;
 
 /** Stored description length cap — the router prompt renders this verbatim. */
-export const CAPABILITY_DESCRIPTION_MAX_CHARS = 600;
+const CAPABILITY_DESCRIPTION_MAX_CHARS = 600;
 
 const CAPABILITY_DISTILL_SYSTEM_PROMPT =
 	"You summarize a tedi's delegation track record. From the graded PASS/FAIL outcomes and their objectives, write a 2-3 sentence capability description grounded ONLY in this evidence: what kinds of objectives this worker reliably succeeds at, and where it fails or is unproven. Plain text only — no preamble, no bullets, no markdown.";
@@ -978,7 +978,7 @@ export interface TediCapabilityEvidence {
  * Rows with no resolvable tedi (neither `metadata.delegatedTediId` nor the
  * row's own `tediId`) are dropped — mirrors `summarizeTediSelectionPriors`.
  */
-export function groupCapabilityEvidence(
+function groupCapabilityEvidence(
 	rowsNewestFirst: CapabilityEvidenceEvalRow[],
 ): Map<string, TediCapabilityEvidence> {
 	const out = new Map<string, TediCapabilityEvidence>();
@@ -1011,7 +1011,7 @@ export function groupCapabilityEvidence(
  * Pure distill/skip decision: enough evidence AND no fresh profile. `null`
  * or unparsable `existingUpdatedAt` counts as "never distilled" → distill.
  */
-export function shouldDistillTediCapability(input: {
+function shouldDistillTediCapability(input: {
 	total: number;
 	existingUpdatedAt: string | null;
 	nowMs: number;
@@ -1030,7 +1030,7 @@ export function shouldDistillTediCapability(input: {
  * order stamp `homeDelegation.workOrder.objective` (same nesting
  * `resolveDelegatedTediId` reads for the target tedi).
  */
-export function extractDelegationObjective(
+function extractDelegationObjective(
 	metadata: Record<string, unknown> | null | undefined,
 ): string | null {
 	const workOrder = asRecord(asRecord(metadata?.homeDelegation)?.workOrder);
@@ -1041,7 +1041,7 @@ export function extractDelegationObjective(
 }
 
 /** Collapse whitespace + cap an objective excerpt for the prompt. */
-export function truncateObjective(objective: string): string {
+function truncateObjective(objective: string): string {
 	const collapsed = objective.replace(/\s+/g, " ").trim();
 	return collapsed.length > CAPABILITY_DISTILL_OBJECTIVE_CHARS
 		? `${collapsed.slice(0, CAPABILITY_DISTILL_OBJECTIVE_CHARS - 1).trimEnd()}…`
@@ -1053,7 +1053,7 @@ export function truncateObjective(objective: string): string {
  * could not be resolved are skipped — a bare PASS/FAIL with no objective
  * teaches the model nothing about WHAT kind of work it was.
  */
-export function buildCapabilityEvidenceLines(
+function buildCapabilityEvidenceLines(
 	entries: Array<{ objective: string | null; passed: boolean }>,
 ): string[] {
 	const lines: string[] = [];
@@ -1087,7 +1087,7 @@ function buildCapabilityDistillationPrompt(input: {
  * Returns `null` for empty output so the caller stores nothing rather than
  * junk (the router prompt renders this verbatim).
  */
-export function sanitizeLearnedDescription(
+function sanitizeLearnedDescription(
 	raw: string | null | undefined,
 ): string | null {
 	if (typeof raw !== "string") return null;

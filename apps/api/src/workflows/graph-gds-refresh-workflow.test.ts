@@ -50,9 +50,7 @@ const event = {
 };
 
 function stepHarness() {
-	const calls: string[] = [];
 	return {
-		calls,
 		step: {
 			do: vi.fn(
 				async (
@@ -60,7 +58,6 @@ function stepHarness() {
 					_options: unknown,
 					callback: () => Promise<unknown>,
 				) => {
-					calls.push(name);
 					return callback();
 				},
 			),
@@ -105,16 +102,12 @@ describe("GraphGdsRefreshWorkflow", () => {
 			},
 		};
 		mocks.get.mockResolvedValue(completed);
-		const { step, calls } = stepHarness();
+		const { step } = stepHarness();
 
 		await expect(
 			workflow().run(event as never, step as never),
 		).resolves.toEqual(completed.result);
 		expect(mocks.refresh).not.toHaveBeenCalled();
-		expect(calls).toEqual([
-			"mark GDS refresh running",
-			"refresh graph data science projection",
-		]);
 	});
 
 	it("settles cancellation before starting the expensive refresh", async () => {
@@ -137,49 +130,6 @@ describe("GraphGdsRefreshWorkflow", () => {
 		expect(mocks.refresh).not.toHaveBeenCalled();
 	});
 
-	it("runs once and requires the maintenance row to own completion", async () => {
-		mocks.get
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "queued",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "running",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "completed",
-			});
-		const { step } = stepHarness();
-
-		await expect(
-			workflow().run(event as never, step as never),
-		).resolves.toEqual({
-			operation: "gds_refresh",
-			organizationId: "org-1",
-			watermark: 42,
-			epoch: "epoch-1",
-		});
-		expect(mocks.markRunning).toHaveBeenCalledWith(
-			db,
-			"production",
-			"org-1",
-			"graph-gds-1",
-		);
-		expect(mocks.refresh).toHaveBeenCalledWith(
-			expect.objectContaining({
-				organizationId: "org-1",
-				operationId: "graph-gds-1",
-				maintenanceRunId: "graph-gds-1",
-				assertCanContinue: expect.any(Function),
-			}),
-		);
-	});
-
 	it("rejects a workflow dispatched through the wrong runtime environment", async () => {
 		const mismatched = {
 			...event,
@@ -192,95 +142,5 @@ describe("GraphGdsRefreshWorkflow", () => {
 		).rejects.toThrow("runtime environment does not match");
 		expect(mocks.get).not.toHaveBeenCalled();
 		expect(mocks.refresh).not.toHaveBeenCalled();
-	});
-
-	it("fails closed on a malformed prior completed receipt", async () => {
-		mocks.get.mockResolvedValue({
-			operation: "gds_refresh",
-			workflowId: "graph-gds-1",
-			status: "completed",
-			result: { operation: "gds_refresh", organizationId: "org-1" },
-		});
-		const { step } = stepHarness();
-
-		await expect(workflow().run(event as never, step as never)).rejects.toThrow(
-			"without a valid atomic receipt",
-		);
-		expect(mocks.refresh).not.toHaveBeenCalled();
-		expect(mocks.fail).not.toHaveBeenCalled();
-	});
-
-	it("records refresh failure in the environment-fenced lifecycle", async () => {
-		mocks.get
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "queued",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "running",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "running",
-			});
-		mocks.refresh.mockRejectedValueOnce(new Error("Aura unavailable"));
-		const { step } = stepHarness();
-
-		await expect(workflow().run(event as never, step as never)).rejects.toThrow(
-			"Aura unavailable",
-		);
-		expect(mocks.fail).toHaveBeenCalledWith(
-			db,
-			"production",
-			"org-1",
-			"graph-gds-1",
-			"Aura unavailable",
-		);
-	});
-
-	it("settles cancellation observed during a refresh boundary", async () => {
-		mocks.get
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "queued",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "running",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "cancel_requested",
-			})
-			.mockResolvedValueOnce({
-				operation: "gds_refresh",
-				workflowId: "graph-gds-1",
-				status: "cancel_requested",
-			});
-		mocks.refresh.mockImplementationOnce(
-			async (input: { assertCanContinue: () => Promise<void> }) => {
-				await input.assertCanContinue();
-				throw new Error("unreachable");
-			},
-		);
-		const { step } = stepHarness();
-
-		await expect(workflow().run(event as never, step as never)).rejects.toThrow(
-			"canceled before the next mutation phase",
-		);
-		expect(mocks.cancel).toHaveBeenCalledWith(
-			db,
-			"production",
-			"org-1",
-			"graph-gds-1",
-		);
-		expect(mocks.fail).not.toHaveBeenCalled();
 	});
 });

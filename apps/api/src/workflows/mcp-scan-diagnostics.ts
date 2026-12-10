@@ -75,7 +75,7 @@ export interface SuccessfulMcpScanDiagnostics {
 const EMPTY_INVENTORY_MESSAGE =
 	"Endpoint initialized but did not report MCP tools, resources, resource templates, prompts, or skills.";
 
-export function isAuthLikeMcpListError(message: string): boolean {
+function isAuthLikeMcpListError(message: string): boolean {
 	const lower = message.toLowerCase();
 	return (
 		lower.includes("oauth") ||
@@ -89,7 +89,7 @@ export function isAuthLikeMcpListError(message: string): boolean {
 	);
 }
 
-export function compactMcpListError(message: string): string {
+function compactMcpListError(message: string): string {
 	const compact = message
 		.replace(/\s+/g, " ")
 		.replace(

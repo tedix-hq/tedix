@@ -8,7 +8,7 @@ import type { CatalogSnapshotItem } from "@tedix/api-contract/schemas/catalog-sn
  */
 
 /** Raise this to make the next import write every listing again. */
-export const FINGERPRINT_VERSION = 1;
+const FINGERPRINT_VERSION = 1;
 
 /** Unchanged listings are marked as seen this many at a time. */
 export const SEEN_PART_SIZE = 2000;

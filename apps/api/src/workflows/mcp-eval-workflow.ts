@@ -126,7 +126,7 @@ function generateAutoTests(tools: McpTool[]): EvalTestCase[] {
 	}));
 }
 
-export function buildMcpEvalTestSuite(
+function buildMcpEvalTestSuite(
 	tools: McpTool[],
 	customTests?: McpEvalWorkflowParams["customTests"],
 ): { suite: EvalTestCase[]; source: "custom" | "auto-generated" } {
