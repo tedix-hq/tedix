@@ -936,3 +936,27 @@ function buildHomeSurfaceTool(spec: HomeSurfaceToolSpec): AppTool {
 export function buildHomeSurfaceTools(): AppTool[] {
 	return HOME_SURFACE_TOOL_SPECS.map(buildHomeSurfaceTool);
 }
+
+let generatedHomeTools: Map<string, AppTool> | undefined;
+
+/**
+ * Whether a tool is one Tedix generated for Home, not a stored row claiming
+ * `meta.source: "homeSurface"`. Stored rows can set any meta; they cannot
+ * take a generated id together with its tool name and route.
+ */
+export function isGeneratedHomeTool(
+	tool: Pick<AppTool, "toolId"> &
+		Partial<Pick<AppTool, "id" | "config" | "meta">>,
+): boolean {
+	generatedHomeTools ??= new Map(
+		buildHomeSurfaceTools().map((home) => [home.id, home]),
+	);
+	const home = tool.id ? generatedHomeTools.get(tool.id) : undefined;
+	return (
+		home !== undefined &&
+		tool.meta?.source === "homeSurface" &&
+		home.toolId === tool.toolId &&
+		home.config?.transport === tool.config?.transport &&
+		home.config?.endpoint === tool.config?.endpoint
+	);
+}

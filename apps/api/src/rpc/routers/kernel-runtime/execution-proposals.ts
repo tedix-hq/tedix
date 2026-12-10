@@ -21,7 +21,10 @@ import {
 	withServiceAuth,
 	userHoldsPermission,
 } from "../../orpc";
-import { decideAutonomousAction } from "@tedix/api-contract/utils/approval-policy";
+import {
+	decideAutonomousAction,
+	PLATFORM_DEFAULT_AUTONOMY,
+} from "@tedix/api-contract/utils/approval-policy";
 import { directDelegationRisk } from "./direct-delegation-risk";
 import {
 	authorizeVerifiedAgentBrief,
@@ -488,20 +491,29 @@ export const enqueueMessageRoute = authed.enqueueMessage
 		// caller (an agent, a job) is rated by its linked Work; without one,
 		// standing consent up to medium risk lets it run, while human-reserved
 		// actions and classes the organization asks for still stop here.
+		// Without an explicit policy the platform default applies; an
+		// organization that opted out has none, so the brief needs a person.
+		const delegationAutonomy =
+			governancePolicy?.autonomy ??
+			(governancePolicy?.platformAutonomy === false
+				? undefined
+				: PLATFORM_DEFAULT_AUTONOMY);
 		if (
 			input.delegateToTediId &&
 			!pickedByPerson &&
 			!workstationAttach &&
-			governancePolicy?.autonomy &&
-			!decideAutonomousAction({
-				policy: governancePolicy.autonomy,
-				risk: directDelegationRisk(
-					requestedDelegationWorkItemId,
-					requestedWorkItem?.riskLevel,
-				),
-				content: turnContent,
-				classId: "delegation:embodied",
-			}).autoApprove
+			!(
+				delegationAutonomy &&
+				decideAutonomousAction({
+					policy: delegationAutonomy,
+					risk: directDelegationRisk(
+						requestedDelegationWorkItemId,
+						requestedWorkItem?.riskLevel,
+					),
+					content: turnContent,
+					classId: "delegation:embodied",
+				}).autoApprove
+			)
 		) {
 			// An organization can let its owner's verified agent session brief its
 			// own tedis directly (off by default). The brief is audited; the tedi's

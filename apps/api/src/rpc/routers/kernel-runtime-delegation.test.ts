@@ -491,6 +491,20 @@ describe("kernel runtime router: delegation", () => {
 		).toBe("delegation_status_only");
 	});
 
+	it("stops a machine caller's reserved brief under the platform default policy", async () => {
+		const client = createKernelRuntimeClient(
+			createContext(createKernelRuntimeDb()),
+		);
+		await expect(
+			client.enqueueMessage({
+				conversationId: "home:test",
+				content: "Ask CPO to publish the launch post on LinkedIn",
+				delegateToTediId: "tedi-cpo",
+				idempotencyKey: "home-delegate-reserved-1",
+			}),
+		).rejects.toThrow(/requires a human approval/);
+	});
+
 	it("reconciles stale delegated isolate dispatch rows into terminal Home failures", async () => {
 		const db = createKernelRuntimeDb();
 		const context = createContext(db) as BaseContext & {
@@ -505,7 +519,7 @@ describe("kernel runtime router: delegation", () => {
 
 		const result = await client.enqueueMessage({
 			conversationId: "home:test",
-			content: "Ask CPO and reconcile if child dispatch never publishes",
+			content: "Ask CPO and reconcile if child dispatch never reports back",
 			delegateToTediId: "tedi-cpo",
 			idempotencyKey: "home-delegate-stale-1",
 		});

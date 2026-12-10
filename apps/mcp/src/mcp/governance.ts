@@ -2,6 +2,7 @@ import { getApiClient } from "../lib/api-client";
 import { AGENT_BROWSER_CHAT_TOOLS } from "@tedix/api-contract/schemas/agent-browser-chat";
 import { isExternalAgentEnrollment } from "@tedix/api-contract/utils/owner-tool-execution";
 import { declaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
+import { isGeneratedHomeTool } from "./home-surface-tools";
 import { getInternalApiClient } from "@tedix/api-client/internal";
 import { hasScope } from "@tedix/mcp-shared/auth/scopes";
 import { resolveFreshExternalAgentAihAuthority } from "../auth-helpers";
@@ -113,6 +114,7 @@ type ApprovalTool = Pick<AppTool, "toolId" | "title"> &
 			| "writeCapability"
 			| "publicEgress"
 			| "annotations"
+			| "id"
 		>
 	>;
 
@@ -2451,7 +2453,7 @@ export async function requireDestructiveToolApproval(
 	// That class must not turn recording intent or answering into a second ask.
 	// Wire annotations mark that class destructive too, so a Home tool counts
 	// as destructive only when its own definition says so.
-	const homeSurfaceTool = tool.meta?.source === "homeSurface";
+	const homeSurfaceTool = isGeneratedHomeTool(tool);
 	const controlBoundary =
 		(homeSurfaceTool
 			? tool.annotations?.destructiveHint === true
@@ -2489,7 +2491,7 @@ export async function requireDestructiveToolApproval(
 	// and runs the test reply without tools. Other Chat routes keep their gates.
 	if (
 		!configuredApproval &&
-		tool.meta?.source === "homeSurface" &&
+		isGeneratedHomeTool(tool) &&
 		tool.config?.transport === "rpc" &&
 		workflowCaller?.authType === "external_agent" &&
 		workflowCaller.externalAgentSessionId &&
