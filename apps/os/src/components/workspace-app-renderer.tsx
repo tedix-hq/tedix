@@ -84,6 +84,12 @@ const DelegatedApprovalSettingsApp = lazy(() =>
 	})),
 );
 
+const WorkspaceTemplateSettingsApp = lazy(() =>
+	import("./workspace-template-settings-app").then((m) => ({
+		default: m.WorkspaceTemplateSettingsApp,
+	})),
+);
+
 const WorkProposalTriageSettingsApp = lazy(() =>
 	import("./work-proposal-triage-settings-app").then((m) => ({
 		default: m.WorkProposalTriageSettingsApp,
@@ -293,6 +299,16 @@ function InstalledApp({
 	)
 		return (
 			<DelegatedApprovalSettingsApp
+				organizationId={manifest.config.organizationId}
+			/>
+		);
+	if (
+		entry === "tedix:app/workspace-template-settings" &&
+		typeof manifest.config?.organizationId === "string"
+	)
+		return (
+			<WorkspaceTemplateSettingsApp
+				key={manifest.config.organizationId}
 				organizationId={manifest.config.organizationId}
 			/>
 		);

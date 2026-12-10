@@ -96,6 +96,7 @@ const ORGANIZATION_SECTION_ITEMS = [
 	["Appearance", "organization-appearance"],
 	["Plan", "organization-billing"],
 	["Sign-in", "organization-authentication"],
+	["Workspace template sets", "organization-workspace-template-sets"],
 ] as const;
 
 const ORGANIZATION_OWNER_SECTION_ITEMS = [
@@ -294,6 +295,16 @@ function AdminOrganizationBody({
 				<Suspense fallback={<LoadingArea className="h-24" />}>
 					<OrganizationSignInsSection organizationId={organization.id} />
 				</Suspense>
+			</div>
+
+			<div id="organization-workspace-template-sets" className="scroll-mt-24">
+				<WorkspaceAppRenderer
+					manifest={{
+						entry: "tedix:app/workspace-template-settings",
+						capabilities: [],
+						config: { organizationId },
+					}}
+				/>
 			</div>
 
 			{isOwner && (

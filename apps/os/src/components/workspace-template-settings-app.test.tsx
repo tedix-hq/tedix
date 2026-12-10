@@ -1,0 +1,144 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { WorkspaceTemplateSet } from "@tedix/api-contract/schemas/control-plane";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vite-plus/test";
+
+const controlPlane = vi.hoisted(() => ({
+	listWorkspaceTemplateSets: vi.fn(),
+	listWorkspaceTemplateSetRevisions: vi.fn(),
+	rollbackWorkspaceTemplateSetRevision: vi.fn(),
+}));
+const tedis = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock("@/lib/api", () => ({ osApi: { controlPlane, tedis } }));
+
+import { WorkspaceTemplateSettingsApp } from "./workspace-template-settings-app";
+
+(
+	globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+function revision(version: number): WorkspaceTemplateSet {
+	return {
+		id: `template-${version}`,
+		organizationId: "org",
+		name: "Project defaults",
+		slug: "project-defaults",
+		description: null,
+		scope: "organization",
+		status: "active",
+		version,
+		supersedesRevisionId: version > 1 ? `template-${version - 1}` : null,
+		rollbackOfRevisionId: null,
+		changeSummary: null,
+		publishedAt: null,
+		publishedBy: null,
+		templates: {},
+		createdAt: null,
+		updatedAt: null,
+	};
+}
+
+async function flush() {
+	await act(async () => {
+		for (let tick = 0; tick < 5; tick++) {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		}
+	});
+}
+
+function button(root: ParentNode, label: string) {
+	const match = Array.from(root.querySelectorAll("button")).find(
+		(node) => (node.getAttribute("aria-label") ?? node.textContent) === label,
+	);
+	if (!match) throw new Error(`Button "${label}" is missing`);
+	return match;
+}
+
+it("lists template sets and restores an older revision only after confirmation", async () => {
+	const [v1, v2, v3, v4] = [revision(1), revision(2), revision(3), revision(4)];
+	const tedi = {
+		id: "tedi-1",
+		displayName: "Project tedi",
+		workspaceTemplateSetId: v3.id,
+	};
+	const olderPin = {
+		id: "tedi-2",
+		displayName: "Research tedi",
+		workspaceTemplateSetId: v2.id,
+	};
+	controlPlane.listWorkspaceTemplateSets
+		.mockResolvedValueOnce({ data: [v3] })
+		.mockResolvedValue({ data: [v4] });
+	controlPlane.listWorkspaceTemplateSetRevisions
+		.mockResolvedValueOnce({ data: [v3, v2, v1] })
+		.mockResolvedValue({ data: [v4, v3, v2, v1] });
+	controlPlane.rollbackWorkspaceTemplateSetRevision.mockResolvedValue(v4);
+	tedis.list
+		.mockResolvedValueOnce({ data: [olderPin, tedi] })
+		.mockResolvedValue({
+			data: [olderPin, { ...tedi, workspaceTemplateSetId: v4.id }],
+		});
+
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const container = document.body.appendChild(document.createElement("div"));
+	const root = createRoot(container);
+	try {
+		act(() =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<WorkspaceTemplateSettingsApp organizationId="org" />
+				</QueryClientProvider>,
+			),
+		);
+		await flush();
+		expect(container.textContent).toContain("Project defaults");
+		await act(async () => button(container, "Revisions").click());
+		await flush();
+		expect(controlPlane.listWorkspaceTemplateSetRevisions).toHaveBeenCalledWith(
+			{ id: v3.id },
+			expect.anything(),
+		);
+		const history = container.querySelector('[aria-label="Revisions"]');
+		expect(history?.textContent).toContain("Version 1");
+		expect(history?.textContent).toContain("Version 2");
+		expect(history?.textContent).toContain("Version 3");
+
+		await act(async () => button(container, "Restore version 1").click());
+		const dialog = () => document.querySelector('[role="alertdialog"]')!;
+		expect(dialog().textContent).toContain("moves Project tedi from version 3");
+		await act(async () => button(dialog(), "Cancel").click());
+		expect(
+			controlPlane.rollbackWorkspaceTemplateSetRevision,
+		).not.toHaveBeenCalled();
+
+		await act(async () => button(container, "Restore version 1").click());
+		expect(
+			controlPlane.rollbackWorkspaceTemplateSetRevision,
+		).not.toHaveBeenCalled();
+		await act(async () => button(dialog(), "Restore").click());
+		await flush();
+		expect(
+			controlPlane.rollbackWorkspaceTemplateSetRevision,
+		).toHaveBeenCalledExactlyOnceWith(
+			{
+				id: v3.id,
+				targetRevisionId: v1.id,
+				tediId: tedi.id,
+				expectedVersion: 3,
+			},
+			expect.anything(),
+		);
+		expect(history?.textContent).toContain("Version 4");
+		expect(button(container, "Restore version 3")).toBeTruthy();
+		expect(container.querySelector('[role="status"]')?.textContent).toContain(
+			"Restored as version 4.",
+		);
+	} finally {
+		act(() => root.unmount());
+		client.clear();
+		container.remove();
+	}
+});

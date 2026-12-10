@@ -600,7 +600,14 @@ export const controlPlaneContract = oc
 				summary:
 					"Restore an older workspace template set revision and rebind one tedi",
 			})
-			.input(RevisionRollbackInputSchema)
+			.input(
+				RevisionRollbackInputSchema.extend({
+					expectedVersion:
+						RevisionPublicationMetadataSchema.shape.expectedVersion.describe(
+							"Expected current head version, which the selected tedi must also be pinned to.",
+						),
+				}),
+			)
 			.output(WorkspaceTemplateSetSchema),
 
 		deleteWorkspaceTemplateSet: oc
