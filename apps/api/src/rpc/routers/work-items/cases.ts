@@ -8,6 +8,7 @@ import {
 	getWorkCase,
 	linkWorkItemToCase,
 	listWorkCaseItems,
+	countOpenWorkCaseItems,
 	listWorkCases,
 	updateWorkCase,
 } from "@tedix/db/queries/work-items/cases";
@@ -127,8 +128,16 @@ export const listCasesProcedure = caseReadOs.listCases.handler(
 				? { createdAt: input.cursor.at, id: input.cursor.id }
 				: undefined,
 		});
+		const orgId = requireOrgId(context);
+		const openCounts = await countOpenWorkCaseItems(context.db, {
+			orgId,
+			caseIds: result.data.map((row) => row.id),
+		});
 		return {
-			data: result.data.map(caseOutput),
+			data: result.data.map((row) => ({
+				...caseOutput(row),
+				openItemCount: openCounts.get(row.id) ?? 0,
+			})),
 			nextCursor: result.nextCursor
 				? { at: result.nextCursor.createdAt, id: result.nextCursor.id }
 				: null,

@@ -1508,56 +1508,27 @@ describe("factory control verbs", () => {
 		expect(sources).toEqual([]);
 	});
 
-	test("lists epics with open counts across attachment pages", async () => {
+	test("lists epics with server-computed open counts in one call", async () => {
 		for (const all of [false, true]) {
-			const { ctx, sources } = makeContext({ all }, undefined, (source) => {
-				if (source.includes("list_work_cases"))
-					return {
-						data: [
-							{
-								id: ITEM,
-								title: "Release",
-								kind: "delivery",
-								stage: "executing",
-							},
-						],
-						nextCursor: null,
-					};
-				if (source.includes("get_work_case"))
-					return {
-						items: source.includes("itemCursor")
-							? {
-									data: [{ workItemId: "closed" }, { workItemId: "cancelled" }],
-									nextCursor: null,
-								}
-							: { data: [{ workItemId: "open" }], nextCursor: ATTEMPT },
-					};
-				return {
-					workItem: {
-						disposition: source.includes('"open"')
-							? "accepted"
-							: source.includes('"cancelled"')
-								? "cancelled"
-								: "completed",
-					},
-				};
-			});
-			const result = await capture("epics", ctx);
-			expect(result.code).toBe(0);
-			expect(JSON.parse(result.out[0]!)).toMatchObject({
+			const { ctx, sources } = makeContext({ all }, undefined, () => ({
 				data: [
 					{
+						id: ITEM,
 						title: "Release",
 						kind: "delivery",
 						stage: "executing",
 						openItemCount: 1,
 					},
 				],
+				nextCursor: null,
+			}));
+			const result = await capture("epics", ctx);
+			expect(result.code).toBe(0);
+			expect(JSON.parse(result.out[0]!)).toMatchObject({
+				data: [{ title: "Release", openItemCount: 1 }],
 			});
+			expect(sources).toHaveLength(1);
 			expect(sources[0]!.includes('"stages"')).toBe(!all);
-			expect(
-				sources.filter((source) => source.includes("get_work_case")),
-			).toHaveLength(2);
 		}
 	});
 

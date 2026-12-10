@@ -578,7 +578,15 @@ export const workItemsContract = oc
 			.output(
 				z
 					.object({
-						data: z.array(WorkCaseSchema),
+						data: z.array(
+							WorkCaseSchema.extend({
+								openItemCount: z
+									.number()
+									.int()
+									.min(0)
+									.describe("Linked Work Items not completed or cancelled."),
+							}),
+						),
 						nextCursor: WorkFactoryProjectionCursorSchema.nullable().describe(
 							"Null when the bounded epic list has no further page.",
 						),

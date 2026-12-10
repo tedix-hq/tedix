@@ -394,38 +394,9 @@ export async function workEpics(ctx: WorkContext): Promise<number> {
 	};
 	const call = await boardCall(ctx, "work.list_work_cases", input);
 	if (call.error) return fail(ctx, call.error, call.error.message);
-	const rows: (Record<string, unknown> & { openItemCount: number })[] = [];
-	for (const epic of itemsFromList(call.value)) {
-		let openItemCount = 0;
-		let cursor: string | undefined;
-		do {
-			const detail = await boardCall(ctx, "work.get_work_case", {
-				caseId: epic.id,
-				itemLimit: 100,
-				...(cursor ? { itemCursor: cursor } : {}),
-			});
-			if (detail.error) return fail(ctx, detail.error, detail.error.message);
-			if (!isRecord(detail.value) || !isRecord(detail.value.items))
-				throw new Error("Malformed epic item page");
-			for (const link of itemsFromList(detail.value.items)) {
-				const item = await getWorkItem(ctx, String(link.workItemId));
-				if (item.error) return fail(ctx, item.error, item.error.message);
-				if (!isRecord(item.value) || !isRecord(item.value.workItem))
-					throw new Error("Malformed epic Work Item");
-				if (
-					!["completed", "cancelled"].includes(
-						String(item.value.workItem.disposition),
-					)
-				)
-					openItemCount++;
-			}
-			cursor =
-				typeof detail.value.items.nextCursor === "string"
-					? detail.value.items.nextCursor
-					: undefined;
-		} while (cursor);
-		rows.push({ ...epic, openItemCount });
-	}
+	const rows = itemsFromList(call.value) as (Record<string, unknown> & {
+		openItemCount: number;
+	})[];
 	const nextCursor = isRecord(call.value) ? call.value.nextCursor : null;
 	return ok(ctx, { data: rows, nextCursor }, () => {
 		console.log("ID\tTITLE\tKIND\tSTAGE\tOPEN ITEMS");

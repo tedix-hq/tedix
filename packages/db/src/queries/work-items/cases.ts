@@ -354,6 +354,35 @@ export async function listWorkCases(
 	};
 }
 
+/** Open (not completed/cancelled) linked Work Item count per epic, in one grouped query. */
+export async function countOpenWorkCaseItems(
+	db: DbQueryClient,
+	p: { orgId: string; caseIds: string[] },
+): Promise<Map<string, number>> {
+	const counts = new Map<string, number>(p.caseIds.map((id) => [id, 0]));
+	if (!p.caseIds.length) return counts;
+	const workCaseItems = coreTable(db, d1WorkCaseItems);
+	const workItems = coreTable(db, d1WorkItems);
+	const rows = await db
+		.select({
+			caseId: workCaseItems.caseId,
+			openItemCount: sql<number>`count(*)`,
+		})
+		.from(workCaseItems)
+		.innerJoin(workItems, eq(workItems.id, workCaseItems.workItemId))
+		.where(
+			and(
+				eq(workCaseItems.orgId, p.orgId),
+				// bound-params: listWorkCases returns at most 100 epics
+				inArray(workCaseItems.caseId, p.caseIds),
+				inArray(workItems.disposition, ["proposed", "accepted"]),
+			),
+		)
+		.groupBy(workCaseItems.caseId);
+	for (const row of rows) counts.set(row.caseId, Number(row.openItemCount));
+	return counts;
+}
+
 export async function listWorkCasesForWorkItem(
 	db: DbQueryClient,
 	p: { orgId: string; workItemId: string },
