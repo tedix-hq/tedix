@@ -10,6 +10,11 @@
  * app-tool-safety-dialog.tsx); it is the only way to classify a tool whose
  * upstream server sends no annotations without calling the API directly.
  *
+ * "Delete" removes a tool after a confirmation that names it. Only tools the
+ * person added by hand can be deleted: a tool synced from an upstream MCP
+ * server, an OpenAPI spec or a discovery document is created again by the next
+ * sync, so those rows offer "Enabled" instead.
+ *
  * Write affordances render disabled without `apps:update` — mirroring the
  * server's `AUTHZ.toolsWrite`/`appsWrite` gates, never replacing them.
  *
@@ -30,10 +35,18 @@ import {
 } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { CAPABILITY_SCOPE_METADATA } from "@tedix/mcp-shared/auth/scopes";
-import { CaretDown, CaretRight, Plugs, Wrench } from "@phosphor-icons/react";
+import {
+	CaretDown,
+	CaretRight,
+	Plugs,
+	TrashSimple,
+	Wrench,
+} from "@phosphor-icons/react";
 import { toast } from "@/components/kumo/toast";
 import { Alert, AlertDescription, AlertTitle } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Link } from "@/components/kumo/link";
 import { PageSection } from "@/components/kumo/page";
 import { Pagination } from "@/components/kumo/pagination";
@@ -234,6 +247,16 @@ function ToolSafetyBadges({ tool }: { tool: ToolRowData }) {
 /** Fields listed per tool before the rest are summarised; schemas can be huge. */
 const MAX_DETAIL_FIELDS = 50;
 
+/** Synced rows come back on the next sync, so only hand-made ones can go. */
+export function isToolDeletable(tool: {
+	schemaSource?: string | null;
+}): boolean {
+	return !tool.schemaSource || tool.schemaSource === "manual";
+}
+
+const SYNCED_TOOL_DELETE_REASON =
+	"This tool is synced from its source and would come back on the next sync. Turn it off instead.";
+
 /** "Schema synced 3 hours ago" or "Never synced". */
 export function schemaFreshness(syncedAt: string | null | undefined): string {
 	if (!syncedAt) return "Never synced";
@@ -301,7 +324,9 @@ function ToolRow({
 	const queryClient = useQueryClient();
 	const [expanded, setExpanded] = useState(false);
 	const detailId = useId();
+	const [confirmingDelete, setConfirmingDelete] = useState(false);
 	const isEnabled = tool.enabled !== false;
+	const deletable = isToolDeletable(tool);
 	const toggleMutation = useMutation({
 		mutationFn: (checked: boolean) =>
 			checked
@@ -338,6 +363,34 @@ function ToolRow({
 		},
 		onSuccess: (_data, checked) => {
 			toast.success(`${tool.title} ${checked ? "enabled" : "disabled"}`);
+		},
+	});
+
+	const deleteMutation = useMutation({
+		mutationFn: () => osApi.appTools.delete({ appId, toolId: tool.id }),
+		onSuccess: () => {
+			queryClient.setQueryData<AppToolsListResponse>(listKey, (old) =>
+				old
+					? {
+							...old,
+							data: old.data.filter((row) => row.id !== tool.id),
+							pagination: {
+								...old.pagination,
+								total: Math.max(0, old.pagination.total - 1),
+							},
+							inventoryTotal: Math.max(0, old.inventoryTotal - 1),
+						}
+					: old,
+			);
+			setConfirmingDelete(false);
+			toast.success(`${tool.title} deleted`);
+		},
+		onSettled: () => {
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.appTools() });
+			queryClient.invalidateQueries({
+				queryKey: osQuery.mcpServer.previewToolScopes.key({ type: "query" }),
+			});
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() });
 		},
 	});
 
@@ -408,14 +461,48 @@ function ToolRow({
 				<TableCell className="w-32 text-right">
 					<ToolSafetyDialog tool={tool} appId={appId} canManage={canManage} />
 				</TableCell>
-				<TableCell className="w-16 text-right">
-					<Switch
-						className="shrink-0"
-						aria-label={`${isEnabled ? "Disable" : "Enable"} ${tool.title}`}
-						checked={isEnabled}
-						onCheckedChange={(checked) => toggleMutation.mutate(checked)}
-						disabled={!canManage || toggleMutation.isPending}
-						title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+				<TableCell className="w-32 text-right">
+					<div className="flex items-center justify-end gap-2">
+						<Button
+							type="button"
+							variant="outline"
+							size="icon-sm"
+							aria-label={`Delete ${tool.title}`}
+							title={
+								!canManage
+									? APPS_MANAGE_DENIED_REASON
+									: deletable
+										? undefined
+										: SYNCED_TOOL_DELETE_REASON
+							}
+							disabled={!canManage || !deletable}
+							icon={<TrashSimple size={14} />}
+							onClick={() => setConfirmingDelete(true)}
+						/>
+						<Switch
+							className="shrink-0"
+							aria-label={`${isEnabled ? "Disable" : "Enable"} ${tool.title}`}
+							checked={isEnabled}
+							onCheckedChange={(checked) => toggleMutation.mutate(checked)}
+							disabled={!canManage || toggleMutation.isPending}
+							title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+						/>
+					</div>
+					<ConfirmDialog
+						open={confirmingDelete}
+						onOpenChange={(open) => {
+							setConfirmingDelete(open);
+							if (!open) deleteMutation.reset();
+						}}
+						title={`Delete ${tool.title}?`}
+						description="Agents and apps can no longer call this tool. This cannot be undone."
+						confirmLabel="Delete tool"
+						pendingLabel="Deleting…"
+						retryLabel="Try again"
+						destructive
+						isPending={deleteMutation.isPending}
+						error={deleteMutation.error}
+						onConfirm={() => deleteMutation.mutate()}
 					/>
 				</TableCell>
 			</TableRow>
@@ -816,7 +903,7 @@ export function AppToolsPage() {
 							<>
 								<TableHead>Tool</TableHead>
 								<TableHead className="text-right">Safety</TableHead>
-								<TableHead className="text-right">Enabled</TableHead>
+								<TableHead className="text-right">Actions</TableHead>
 							</>
 						}
 					>

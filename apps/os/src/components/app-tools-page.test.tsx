@@ -31,9 +31,10 @@ const api = vi.hoisted(() => ({
 	preflight: vi.fn(),
 	update: vi.fn(),
 	list: vi.fn(),
+	delete: vi.fn(),
 }));
 
-// The oRPC client is a proxy: replace the three app-tool procedures the
+// The oRPC client is a proxy: replace the four app-tool procedures the
 // safety dialog reaches; every other call stays pending, never on the network.
 vi.mock("@/lib/api", async (original) => {
 	const actual = await original<typeof import("@/lib/api")>();
@@ -41,7 +42,10 @@ vi.mock("@/lib/api", async (original) => {
 		new Proxy(() => new Promise(() => {}), { get: () => pending() });
 	const appTools = new Proxy(actual.osApi.appTools, {
 		get: (_target, key) =>
-			key === "preflight" || key === "update" || key === "list"
+			key === "preflight" ||
+			key === "update" ||
+			key === "list" ||
+			key === "delete"
 				? api[key]
 				: () => new Promise(() => {}),
 	});
@@ -735,5 +739,56 @@ describe("edit safety", () => {
 		expect(trigger?.disabled).toBe(true);
 		expect(trigger?.getAttribute("aria-label")).toBe(APPS_MANAGE_DENIED_REASON);
 		expect(api.preflight).not.toHaveBeenCalled();
+	});
+});
+
+describe("delete a tool", () => {
+	function deleteButton(container: HTMLElement, title: string) {
+		const button = container.querySelector<HTMLButtonElement>(
+			`[aria-label="Delete ${title}"]`,
+		);
+		if (!button) throw new Error("delete control not rendered");
+		return button;
+	}
+
+	it("confirms by name, calls appTools.delete and drops the row", async () => {
+		permissions.canManage = true;
+		const keep = makeTool({ id: "row-2", toolId: "keep", title: "Keep me" });
+		const doomed = makeTool({ schemaSource: "manual" });
+		api.delete.mockResolvedValue({ success: true, message: "deleted" });
+		api.list.mockResolvedValue(pageResponse([keep], { total: 1 }));
+		const container = renderTools(pageResponse([doomed, keep], { total: 2 }));
+		expect(rowTitles(container)).toEqual(["List invoices", "Keep me"]);
+
+		click(deleteButton(container, "List invoices"));
+		expect(api.delete).not.toHaveBeenCalled();
+		expect(document.body.textContent).toContain("Delete List invoices?");
+		const confirm = [...document.querySelectorAll("button")].find(
+			(button) => button.textContent === "Delete tool",
+		);
+		await act(async () => confirm!.click());
+
+		expect(api.delete).toHaveBeenCalledWith({
+			appId: APP_ID,
+			toolId: "row-1",
+		});
+		await act(async () => {
+			await vi.waitFor(() => {
+				expect(rowTitles(container)).toEqual(["Keep me"]);
+				expect(headerCount(container)).toBe("1");
+			});
+		});
+	});
+
+	it("is disabled without tools write and for a tool its source would re-create", () => {
+		const synced = makeTool({ schemaSource: "mcp" });
+		const container = renderTools(pageResponse([synced], { total: 1 }));
+		expect(deleteButton(container, "List invoices").disabled).toBe(true);
+		cleanups.pop()?.();
+
+		permissions.canManage = true;
+		const again = renderTools(pageResponse([synced], { total: 1 }));
+		expect(deleteButton(again, "List invoices").disabled).toBe(true);
+		expect(api.delete).not.toHaveBeenCalled();
 	});
 });
