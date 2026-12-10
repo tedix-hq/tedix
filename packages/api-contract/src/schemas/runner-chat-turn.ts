@@ -1,15 +1,20 @@
-/**
- * A workspace chat turn answered on the sender's own computer while the
- * organization has Tedix credits off. The workspace store names who sent the
- * turn; the API checks the switch, their membership and the machine again on
- * every call.
- */
-
 import * as z from "zod";
 import {
 	MACHINE_TOOL_INPUT_SCHEMAS,
 	type MachineToolCallStatus,
 } from "./machines";
+
+const LOCAL_MODEL_PREFIX = "local-machine/";
+export function localChatModelId(
+	machine: string,
+	server: string,
+	model: string,
+) {
+	return `${LOCAL_MODEL_PREFIX}${encodeURIComponent(machine.toLowerCase())}/${server}/${model}`;
+}
+export function isLocalChatModelId(id: string | undefined) {
+	return id?.startsWith(LOCAL_MODEL_PREFIX) === true;
+}
 
 const RunnerChatTurnBase = {
 	organizationId: z.string().min(1),
@@ -19,9 +24,11 @@ const RunnerChatTurnBase = {
 };
 
 export const RunnerChatTurnInputSchema = z.discriminatedUnion("op", [
+	z.strictObject({ ...RunnerChatTurnBase, op: z.literal("list") }),
 	z.strictObject({
 		...RunnerChatTurnBase,
 		op: z.literal("queue"),
+		modelId: z.string().max(1300).optional(),
 		turn: MACHINE_TOOL_INPUT_SCHEMAS.run_chat_turn,
 	}),
 	z.strictObject({
@@ -32,7 +39,10 @@ export const RunnerChatTurnInputSchema = z.discriminatedUnion("op", [
 ]);
 export type RunnerChatTurnInput = z.input<typeof RunnerChatTurnInputSchema>;
 
+export type RunnerChatModelChoice = { id: string; label: string };
+
 export type RunnerChatTurnResult =
+	| { status: "models"; models: RunnerChatModelChoice[] }
 	| {
 			status: "queued";
 			callId: string;

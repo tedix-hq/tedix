@@ -48,6 +48,7 @@ type WriteToolName = (typeof MACHINE_WRITE_TOOL_NAMES)[number];
 export type MachineCommandContext = {
 	callId: string;
 	signal?: AbortSignal;
+	onChatText?: (text: string) => void;
 	commandSession?: string;
 };
 type Handler = (

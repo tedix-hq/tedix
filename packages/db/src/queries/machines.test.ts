@@ -133,6 +133,71 @@ describe("machines", () => {
 });
 
 describe("machine tool calls", () => {
+	it("keeps local chat claims and partial replies private to the sender's runner", async () => {
+		const db = fixture();
+		const queued = await queue(db, {
+			tool: "run_local_chat_turn",
+			requestedBy: { type: "user", id: "owner" },
+		});
+		const unrelated = await queue(db, { machineName: "laptop" });
+		const callId = queued!.id;
+		const round = {
+			orgId: "org",
+			machineName: "studio",
+			reporterId: "runner",
+			limit: 5,
+			at: T0,
+		};
+		const read = (id: string) =>
+			readMachineToolCall(db, { orgId: "org", id, at: T0 });
+		const claim = (
+			account: string,
+			results?: Parameters<typeof claimMachineToolCalls>[1]["results"],
+		) =>
+			claimMachineToolCalls(db, {
+				...round,
+				reporterAccount: `user:${account}`,
+				results,
+			});
+		expect((await claim("other")).calls).toEqual([]);
+		expect((await claim("owner")).calls.map(({ id }) => id)).toEqual([callId]);
+
+		const result = {
+			callId,
+			ok: true,
+			partial: true as const,
+			result: "Hello",
+		};
+		await claim("other", [result]);
+		await claim("other", [{ callId, ok: true, result: "Wrong account" }]);
+		expect(await read(callId)).toMatchObject({
+			status: "claimed",
+			result: null,
+		});
+		const partial = await claim("owner", [result]);
+		expect(partial.storedCalls).toEqual([]);
+		expect(await read(callId)).toMatchObject({
+			status: "claimed",
+			result: "Hello",
+		});
+		await claim("owner", [{ ...result, result: "He" }]);
+		expect(await read(callId)).toMatchObject({
+			status: "claimed",
+			result: "Hello",
+		});
+		expect(await read(unrelated!.id)).toMatchObject({
+			status: "pending",
+			result: null,
+		});
+
+		await claim("owner", [{ callId, ok: true, result: "Hello there" }]);
+		await claim("owner", [result]);
+		expect(await read(callId)).toMatchObject({
+			status: "done",
+			result: "Hello there",
+		});
+	});
+
 	it("refuses the replaced socket's result and next claim in the shared store", async () => {
 		const db = fixture();
 		const machine = {

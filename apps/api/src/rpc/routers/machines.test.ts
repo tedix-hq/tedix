@@ -243,6 +243,7 @@ describe("machines", () => {
 			orgId: ORG,
 			machineName: "Studio",
 			reporterId: "reporter-1",
+			reporterAccount: "user:member",
 		});
 		let attachment = { ...identity, openedAt: Date.now() - 180_000 };
 		const socket = {

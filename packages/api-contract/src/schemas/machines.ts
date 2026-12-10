@@ -114,10 +114,17 @@ export type MachineToolName = z.infer<typeof MachineToolNameSchema>;
  * it is not one of {@link MACHINE_TOOL_NAMES}.
  */
 export const MACHINE_CHAT_TURN_TOOL = "run_chat_turn" as const;
+export const MACHINE_LOCAL_CHAT_TURN_TOOL = "run_local_chat_turn" as const;
+export function isMachineChatTurn(tool: string): boolean {
+	return (
+		tool === MACHINE_CHAT_TURN_TOOL || tool === MACHINE_LOCAL_CHAT_TURN_TOOL
+	);
+}
 /** Every tool a queued call may name: the agent tools and the chat turn. */
 export const MACHINE_STORED_TOOL_NAMES = [
 	...MACHINE_TOOL_NAMES,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
 ] as const;
 export const StoredMachineToolNameSchema = z.enum(MACHINE_STORED_TOOL_NAMES);
 export type StoredMachineToolName = z.infer<typeof StoredMachineToolNameSchema>;
@@ -130,7 +137,7 @@ export const MACHINE_CHAT_TURN_PROMPT_MAX_CHARS = 200_000;
 
 /** How long a queued call waits for a runner to claim it. */
 export function machineCallClaimWindowMs(tool: StoredMachineToolName) {
-	return tool === MACHINE_CHAT_TURN_TOOL
+	return isMachineChatTurn(tool)
 		? MACHINE_CHAT_TURN_CLAIM_WINDOW_MS
 		: MACHINE_TOOL_CALL_CLAIM_WINDOW_MS;
 }
@@ -280,6 +287,12 @@ const writeLocationMessage =
 	"Give either a workspace id or an approved folder name";
 
 export const MACHINE_READ_FILE_MAX_LINES = 400;
+
+const MachineChatTurnSchema = z.strictObject({
+	system: z.string().max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+	prompt: z.string().min(1).max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+});
+export const LocalChatServerSchema = z.enum(["lmstudio", "ollama"]);
 
 export const MACHINE_TOOL_INPUT_SCHEMAS = {
 	read_file: z
@@ -439,11 +452,10 @@ export const MACHINE_TOOL_INPUT_SCHEMAS = {
 		),
 	read_command_output: z.strictObject({ callId: z.uuid() }),
 	stop_command: z.strictObject({ callId: z.uuid() }),
-	run_chat_turn: z.strictObject({
-		/** The instructions the agent answers under. */
-		system: z.string().max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
-		/** The conversation so far and the new message, as plain text. */
-		prompt: z.string().min(1).max(MACHINE_CHAT_TURN_PROMPT_MAX_CHARS),
+	run_chat_turn: MachineChatTurnSchema,
+	run_local_chat_turn: MachineChatTurnSchema.extend({
+		server: LocalChatServerSchema,
+		model: z.string().min(1).max(300),
 	}),
 } as const satisfies Record<StoredMachineToolName, z.ZodType>;
 
@@ -553,6 +565,8 @@ export type MachineToolCall = z.infer<typeof MachineToolCallSchema>;
 export const MachineToolCallOutcomeSchema = z.object({
 	callId: MachineToolCallIdSchema,
 	ok: z.boolean(),
+	/** Full text so far, for a claimed local chat call. */
+	partial: z.literal(true).optional(),
 	result: z
 		.string()
 		.max(MACHINE_TOOL_RESULT_MAX_CHARS + 1_000)

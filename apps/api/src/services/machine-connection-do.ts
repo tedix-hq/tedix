@@ -52,7 +52,13 @@ const LEASE_KEY = "connection-lease";
 const RECEIPTS_KEY = "answer-receipts";
 const RECEIPT_TTL_MS = 3_600_000;
 const RECEIPT_MAX = 200;
-type Outcome = { callId: string; ok: boolean; result?: string; error?: string };
+type Outcome = {
+	callId: string;
+	ok: boolean;
+	partial?: true;
+	result?: string;
+	error?: string;
+};
 
 export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 	readonly #state: DurableObjectState;
@@ -324,6 +330,7 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 					orgId: identity.orgId,
 					machineName: identity.machineName,
 					reporterId: identity.reporterId,
+					reporterAccount: identity.reporterAccount,
 					limit: 10,
 					results,
 				},
@@ -393,6 +400,10 @@ export class MachineConnectionDO extends DurableObject<CloudflareEnv> {
 		try {
 			outcome = MachineToolCallOutcomeSchema.parse(JSON.parse(message));
 		} catch {
+			return;
+		}
+		if (outcome.partial) {
+			await this.#round(socket, identity, [outcome]);
 			return;
 		}
 		// The same reporter resending an answer already stored gets the same

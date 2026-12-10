@@ -40,6 +40,44 @@ const call = (id: string) => ({
 	requestedById: "person",
 });
 
+test("a local chat streams only from the runner signed in as its sender", async () => {
+	const owner = store(orgId);
+	const callId = "local-chat";
+	await owner.pilotMachineCallCreate({
+		orgId,
+		call: { ...call(callId), tool: "run_local_chat_turn" },
+		maxWaiting: 20,
+		at,
+	});
+	const round = (
+		reporterAccount: string,
+		results?: Parameters<typeof owner.pilotMachineClaim>[0]["results"],
+	) =>
+		owner.pilotMachineClaim({
+			orgId,
+			machineName: "mac",
+			reporterId: "runner",
+			reporterAccount,
+			limit: 10,
+			results,
+			at: later,
+		});
+	expect(await round("user:other")).toMatchObject({ calls: [] });
+	expect(await round("user:person")).toMatchObject({ calls: [{ id: callId }] });
+	const partial = { callId, ok: true, partial: true as const, result: "Hello" };
+	await round("user:other", [partial]);
+	const read = () =>
+		owner.pilotMachineCallRead({ orgId, id: callId, at: later });
+	expect(await read()).toMatchObject({ status: "claimed", result: null });
+	expect(await round("user:person", [partial])).toMatchObject({
+		storedCalls: [],
+	});
+	expect(await read()).toMatchObject({ status: "claimed", result: "Hello" });
+	await round("user:person", [{ callId, ok: true, result: "Hello there" }]);
+	await round("user:person", [partial]);
+	expect(await read()).toMatchObject({ status: "done", result: "Hello there" });
+});
+
 test("a superseded lease epoch claims and stores nothing; the answer is acknowledged only when stored", async () => {
 	const owner = store(orgId);
 	const lease = (epoch: number, reporterId: string) => ({

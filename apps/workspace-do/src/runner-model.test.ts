@@ -9,10 +9,11 @@ const context: Context = {
 	messages: [{ role: "user", content: "Hello?", timestamp: 0 }],
 };
 
-function scripted(reads: RunnerChatTurnResult[]) {
+function scripted(reads: RunnerChatTurnResult[], localModelId?: string) {
 	const states: string[] = [];
 	const queued: Array<{ system: string; prompt: string }> = [];
 	const model = runnerTurnModel({
+		localModelId,
 		pollMs: () => 1,
 		onState: (machine, state) => states.push(`${machine}:${state}`),
 		port: {
@@ -44,6 +45,32 @@ describe("runner turn model", () => {
 		expect(message.stopReason).toBe("stop");
 		expect(message.content).toEqual([{ type: "text", text: "Hi there" }]);
 		expect(model.responseMetadata?.().usageReported).toBe(false);
+	});
+
+	test("streams new local text once and reports the picker id with no usage", async () => {
+		const id = "local-machine/mac/lmstudio/qwen/qwen3-4b-2507";
+		const { model, states } = scripted(
+			[
+				{ status: "call", callStatus: "pending" },
+				{ status: "call", callStatus: "claimed", result: "Hello" },
+				{ status: "call", callStatus: "claimed", result: "Hello" },
+				{ status: "call", callStatus: "done", result: "Hello there" },
+			],
+			id,
+		);
+		const stream = model.stream(context);
+		const deltas: string[] = [];
+		for await (const event of stream)
+			if (event.type === "text_delta") deltas.push(event.delta);
+		expect(deltas).toEqual(["Hello", " there"]);
+		expect(states).toEqual(["mac:waiting", "mac:answering"]);
+		expect((await stream.result()).content).toEqual([
+			{ type: "text", text: "Hello there" },
+		]);
+		expect(model.responseMetadata?.()).toEqual({
+			model: id,
+			usageReported: false,
+		});
 	});
 
 	test("fails in plain words when the computer never came online", async () => {

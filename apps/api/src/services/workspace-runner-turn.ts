@@ -1,19 +1,28 @@
 import { ORPCError } from "@orpc/server";
 import {
+	isMachineChatTurn,
+	LocalChatServerSchema,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	parseMachineToolInput,
 } from "@tedix/api-contract/schemas/machines";
 import {
+	isLocalChatModelId,
+	localChatModelId,
 	RUNNER_CHAT_TURN_BUSY,
 	RunnerChatTurnInputSchema,
 	type RunnerChatTurnResult,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import { coreDb } from "@tedix/db/core-store/scope";
-import { listMachineOwners } from "@tedix/db/queries/machines";
+import { listMachines, listMachineOwners } from "@tedix/db/queries/machines";
 import { getMemberByUserId } from "@tedix/db/queries/organization-members";
 import { readWorkspaceSessionRole } from "@tedix/db/queries/os-workspace-access";
 import { getOsWorkspace } from "@tedix/db/queries/os-workspaces/workspaces";
-import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
+import {
+	getOrganizationProviders,
+	getTedixCreditsOff,
+} from "@tedix/db/queries/runner-policy";
+import { listDispatcherHealthReports } from "@tedix/db/queries/work-items/dispatcher-health";
 import { pushMachineToolCalls } from "./machine-connections";
 import { listOrganizationMachines } from "./machine-tool-calls";
 import {
@@ -29,14 +38,75 @@ const refused = (message: string): RunnerChatTurnResult => ({
 export const NO_RUNNER_FOR_CHAT =
 	"Tedix credits are off, so chat answers through Claude Code signed in on your own computer, and none of your computers offers that yet. Start the Tedix runner on your Mac with Claude Code signed in (tedix supervise), or switch Tedix credits back on under Providers.";
 
-/**
- * Queue a workspace chat turn for the sender's own computer, or read its
- * answer. Called only by the workspace store's entrypoint, which asserts who
- * sent the turn. Used only while the organization has Tedix credits off:
- * the turn then runs on the signed-in coding agent there, never on Tedix's
- * model accounts. Only a computer whose runners all sign in as the sender
- * answers, so nobody's turn runs on another person's subscription.
- */
+async function localChatModels(
+	db: ReturnType<typeof coreDb>,
+	orgId: string,
+	userId: string,
+) {
+	const policy = await getOrganizationProviders(db, orgId);
+	const enabled = LocalChatServerSchema.options.filter((server) => {
+		const provider = policy[`opencode/${server}`];
+		return provider?.kind === "local" && provider.enabled;
+	});
+	if (!enabled.length) return [];
+
+	const [machines, owners, reports] = await Promise.all([
+		listMachines(db, { orgId }),
+		listMachineOwners(db, { orgId }),
+		listDispatcherHealthReports(db, orgId),
+	]);
+	const choices = new Map<
+		string,
+		{
+			id: string;
+			label: string;
+			machine: string;
+			server: "lmstudio" | "ollama";
+			model: string;
+			online: boolean;
+		}
+	>();
+	const account = `user:${userId}`;
+	for (const machine of machines) {
+		const key = machine.machineName.toLowerCase();
+		if (
+			owners.get(key) !== account ||
+			!machine.machineTools.includes(MACHINE_LOCAL_CHAT_TURN_TOOL)
+		)
+			continue;
+		// An offline runner still has a last reported inventory and can claim a queued turn.
+		const newest = reports
+			.filter(
+				(report) =>
+					report.machineName?.toLowerCase() === key &&
+					report.reportedBy === account &&
+					report.duty?.providers !== undefined,
+			)
+			.sort((a, b) => b.reportedAt.localeCompare(a.reportedAt))[0];
+		for (const server of enabled) {
+			const providerId = `opencode/${server}`;
+			const provider = newest?.duty?.providers?.find(
+				({ id, kind }) => id === providerId && kind === "local",
+			);
+			if (!provider?.connected) continue;
+			for (const { id: model } of provider.models ?? []) {
+				if (policy[providerId]?.models[model]?.hidden) continue;
+				const id = localChatModelId(machine.machineName, server, model);
+				choices.set(id, {
+					id,
+					label: `${server}/${model} (${machine.machineName})`,
+					machine: machine.machineName,
+					server,
+					model,
+					online: machine.online,
+				});
+			}
+		}
+	}
+	return [...choices.values()];
+}
+
+/** List, queue, and read chat turns for a signed-in member's own computer. */
 export async function useRunnerChatTurn(
 	env: CloudflareEnv,
 	input: unknown,
@@ -58,7 +128,7 @@ export async function useRunnerChatTurn(
 			// One answer for "no such call" and "not yours": a call id tells nothing.
 			if (
 				!call ||
-				call.tool !== MACHINE_CHAT_TURN_TOOL ||
+				!isMachineChatTurn(call.tool) ||
 				call.requestedByType !== "user" ||
 				call.requestedById !== member.userId
 			)
@@ -70,10 +140,6 @@ export async function useRunnerChatTurn(
 				...(call.error === null ? {} : { error: call.error }),
 			};
 		}
-		if (!(await getTedixCreditsOff(deps.db, orgId)))
-			return refused(
-				"Tedix credits are on for this organization, so chat does not use your computer.",
-			);
 		const workspace = await getOsWorkspace(deps.db, request);
 		if (!workspace || workspace.status !== "active")
 			return refused("This workspace is unavailable.");
@@ -81,34 +147,69 @@ export async function useRunnerChatTurn(
 			!(await readWorkspaceSessionRole(
 				deps.db,
 				request.workspaceId,
-				member.userId,
+				request.userId,
 			))
 		)
 			return refused("You do not have access to this workspace.");
-		const checked = parseMachineToolInput(MACHINE_CHAT_TURN_TOOL, request.turn);
+		if (request.op === "list") {
+			const choices = await localChatModels(deps.db, orgId, member.userId);
+			return {
+				status: "models",
+				models: choices.map(({ id, label }) => ({ id, label })),
+			};
+		}
+		const local = isLocalChatModelId(request.modelId);
+		let machine: { machineName: string; online: boolean };
+		let tool:
+			| typeof MACHINE_CHAT_TURN_TOOL
+			| typeof MACHINE_LOCAL_CHAT_TURN_TOOL;
+		let turn: unknown;
+		if (local) {
+			const selected = (
+				await localChatModels(deps.db, orgId, member.userId)
+			).find((choice) => choice.id === request.modelId);
+			if (!selected)
+				return refused("This local model is no longer available on your Mac.");
+			machine = { machineName: selected.machine, online: selected.online };
+			tool = MACHINE_LOCAL_CHAT_TURN_TOOL;
+			turn = {
+				...request.turn,
+				server: selected.server,
+				model: selected.model,
+			};
+		} else {
+			if (!(await getTedixCreditsOff(deps.db, orgId)))
+				return refused(
+					"Tedix credits are on for this organization, so chat does not use Claude Code on your computer.",
+				);
+			const [machines, owners] = await Promise.all([
+				listOrganizationMachines(deps, orgId),
+				listMachineOwners(deps.db, { orgId }),
+			]);
+			const selected = machines
+				.filter(
+					(candidate) =>
+						owners.get(candidate.machineName.toLowerCase()) ===
+							`user:${member.userId}` &&
+						candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL),
+				)
+				.sort(
+					(a, b) =>
+						Number(b.online) - Number(a.online) ||
+						b.lastSeenAt.localeCompare(a.lastSeenAt),
+				)[0];
+			if (!selected) return refused(NO_RUNNER_FOR_CHAT);
+			machine = selected;
+			tool = MACHINE_CHAT_TURN_TOOL;
+			turn = request.turn;
+		}
+		const checked = parseMachineToolInput(tool, turn);
 		if (!checked.ok) return refused(`The chat turn: ${checked.message}`);
-		const [machines, owners] = await Promise.all([
-			listOrganizationMachines(deps, orgId),
-			listMachineOwners(deps.db, { orgId }),
-		]);
-		const own = `user:${member.userId}`;
-		const machine = machines
-			.filter(
-				(candidate) =>
-					owners.get(candidate.machineName.toLowerCase()) === own &&
-					candidate.machineTools.includes(MACHINE_CHAT_TURN_TOOL),
-			)
-			.sort(
-				(a, b) =>
-					Number(b.online) - Number(a.online) ||
-					b.lastSeenAt.localeCompare(a.lastSeenAt),
-			)[0];
-		if (!machine) return refused(NO_RUNNER_FOR_CHAT);
 		const call = await createQueuedMachineCall(deps, {
 			id: crypto.randomUUID(),
 			orgId,
 			machineName: machine.machineName,
-			tool: MACHINE_CHAT_TURN_TOOL,
+			tool,
 			input: JSON.stringify(checked.input),
 			requestedBy: { type: "user", id: member.userId },
 		});

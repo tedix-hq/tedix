@@ -182,9 +182,10 @@ import {
 	getOrganizationChatModelPreferences,
 } from "@tedix/db/queries/model-catalog";
 import { getTedixCreditsOff } from "@tedix/db/queries/runner-policy";
-import type {
-	RunnerChatTurnInput,
-	RunnerChatTurnResult,
+import {
+	isLocalChatModelId,
+	type RunnerChatTurnInput,
+	type RunnerChatTurnResult,
 } from "@tedix/api-contract/schemas/runner-chat-turn";
 import {
 	applyChatModelPreferences,
@@ -857,6 +858,7 @@ type TediObject = TediGuestService & {
 		sessionKey: string;
 		userText: string;
 		trust: "trusted" | "untrusted";
+		personaOnly?: true;
 	}): Promise<GuestProfile>;
 };
 
@@ -2137,7 +2139,14 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				);
 			if (!modelId)
 				throw new Error("No model is configured for workspace chat");
-			if (!models.some((model) => model.id === modelId))
+			const offered = isLocalChatModelId(modelId)
+				? input.actorKind === "user" &&
+					!input.fromAppId &&
+					(await this.#localChatModels(scope, input.actorId)).some(
+						(model) => model.id === modelId,
+					)
+				: models.some((model) => model.id === modelId);
+			if (!offered)
 				throw new Error("This model is not configured for workspace chat");
 			const text = input.text.trim();
 			if (!text) throw new Error("A turn needs text");
@@ -2243,6 +2252,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					scope,
 					defaultTedi.tediId,
 					text,
+					isLocalChatModelId(modelId),
 				);
 				if (profile) this.#guestProfiles.set(turnId, profile);
 				else {
@@ -4259,6 +4269,8 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		const taken: AddedMessage[] = [];
 		for (const message of this.#queuedMessages(turn.conversation_id)) {
 			const request = JSON.parse(message.request) as QueuedRequest;
+			// Keep an explicitly local message out of another model's context.
+			if (isLocalChatModelId(request.input.modelId)) break;
 			// A message addressed to someone else needs their own turn: another
 			// tedi, or the workspace agent while a picked tedi answers.
 			const addressed = request.input.tediId ?? null;
@@ -7118,10 +7130,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		ws.serializeAttachment({ ...session, conversationId });
 		const viewerId = session.actorKind === "user" ? session.actorId : null;
 		// Read before the cursor below, so nothing lands in between.
-		const [approvalDefaults] = await Promise.all([
+		const [approvalDefaults, localModels] = await Promise.all([
 			viewerId && conversationId
 				? this.#approvalDefaults(scope, viewerId).catch(() => null)
 				: null,
+			viewerId ? this.#localChatModels(scope, viewerId) : [],
 			this.refreshModelCatalog(scope.organizationId),
 		]);
 		const latest = this.#events.latestSeq();
@@ -7134,7 +7147,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			conversations: this.#listConversations(usage),
 			archived: this.#listConversations(usage, true),
 			waiting: this.#waitingApprovals(),
-			models: this.configuredModels(),
+			models: [...this.configuredModels(), ...localModels],
 			...(workspaceUsage ? { usage: workspaceUsage } : {}),
 			...(approvalDefaults && viewerId && conversationId
 				? {
@@ -8878,11 +8891,12 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		scope: WorkspaceScope,
 		tediId: string,
 		text: string,
+		personaOnly: boolean,
 	): Promise<GuestProfile | null> {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		try {
 			return await Promise.race([
-				this.#guestProfile(scope, tediId, text, "user"),
+				this.#guestProfile(scope, tediId, text, "user", personaOnly),
 				new Promise<null>((resolve) => {
 					timer = setTimeout(
 						() => resolve(null),
@@ -8913,6 +8927,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		tediId: string,
 		userText: string,
 		actorKind: ActorKind,
+		personaOnly: boolean,
 	): Promise<GuestProfile> {
 		const tedi = await getTediById(coreDb(this.env), tediId);
 		if (
@@ -8923,25 +8938,29 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			throw new Error("Guest tedi is not in this organization");
 		// A personal tedi's memory stays out of a workspace others can read.
 		const core = coreDb(this.env);
-		const [workspace, permissions] = await Promise.all([
-			getOsWorkspace(core, scope),
-			loadOsWorkspacePermissionRows(core, { ...scope, collaborators: false }),
-		]);
-		const withMemory =
-			!!workspace &&
-			guestMayUseMemory({
-				tedi,
-				workspace,
-				edges: permissions.edges,
-				links: permissions.links,
-			});
+		let withMemory = false;
+		if (!personaOnly) {
+			const [workspace, permissions] = await Promise.all([
+				getOsWorkspace(core, scope),
+				loadOsWorkspacePermissionRows(core, { ...scope, collaborators: false }),
+			]);
+			withMemory =
+				!!workspace &&
+				guestMayUseMemory({
+					tedi,
+					workspace,
+					edges: permissions.edges,
+					links: permissions.links,
+				});
+		}
 		const profile = await this.#tediService(tedi.isolateAgentId)
 			.guestProfile({
 				tediId,
 				organizationId: scope.organizationId,
 				sessionKey: `workspace:${scope.workspaceId}`,
-				userText,
+				userText: personaOnly ? "" : userText,
 				trust: actorKind === "user" && withMemory ? "trusted" : "untrusted",
+				...(personaOnly ? { personaOnly: true } : {}),
 			})
 			.catch((error: unknown) => {
 				throw new GuestProfileError(
@@ -9396,6 +9415,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 				if (this.#workspaceRead === workspaceRead) this.#workspaceRead = null;
 			},
 		);
+		const local = isLocalChatModelId(input.modelId);
 		const [
 			workspace,
 			guest,
@@ -9408,50 +9428,68 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 			workspaceRead,
 			input.tediId
 				? (this.#takeGuestProfile(turnId) ??
-					this.#guestProfile(scope, input.tediId, input.text, input.actorKind))
+					this.#guestProfile(
+						scope,
+						input.tediId,
+						input.text,
+						input.actorKind,
+						local,
+					))
 				: null,
-			input.actorKind === "user"
+			!local && input.actorKind === "user"
 				? this.#referencedSkills(scope, input.text)
 				: [],
-			this.#pendingApprovals(scope, conversationId, input.actorKind),
-			input.actorKind === "user"
+			local
+				? []
+				: this.#pendingApprovals(scope, conversationId, input.actorKind),
+			!local && input.actorKind === "user"
 				? listLinkedAccounts(data).catch(() => [])
 				: null,
-			input.tediId && input.actorKind === "user"
+			!local && input.tediId && input.actorKind === "user"
 				? this.#guestCatalog(scope, turnId)
 				: null,
-			this.#memory.list().catch(() => []),
+			local ? [] : this.#memory.list().catch(() => []),
 		]);
 		const { history, otherReplyAuthors } = await this.#attributedHistory(
 			conversationId,
 			input.tediId ?? (input.actorKind === "tedi" ? input.actorId : null),
 		);
 		const policy = await this.#turnPolicy(scope, turnId);
-		const systemPrompt = buildSystemPrompt({
-			workspaceName: workspace.name,
-			workspaceDescription: workspace.description,
-			tediPrompt: guest
-				? `${guest.systemPrompt}\n\n${guest.addenda}`.trim()
-				: null,
-			nowIso: new Date().toISOString(),
-			referencedSkills,
-			pendingApprovals,
-			linkedAccounts,
-			otherReplyAuthors,
-			tediCatalog,
-			// Said up front, so the agent does not first claim it has no computer.
-			machineUnavailable:
-				policy.personSent && !policy.machineAccess ? COMPUTER_ACCESS_OFF : null,
-			readOnly: policy.mode === "read_only",
-			capabilities: {
-				mode: policy.mode,
-				organizationWork: !policy.shared,
-				computer: policy.personSent && policy.machineAccess,
-				tedi: Boolean(tediCatalog),
-			},
-			workspaceMemory,
-			workspaceMemoryQuery: input.text,
-		});
+		const systemPrompt = local
+			? [
+					`You are answering a chat in ${workspace.name}.`,
+					workspace.description,
+					guest?.systemPrompt,
+				]
+					.filter(Boolean)
+					.join("\n\n")
+			: buildSystemPrompt({
+					workspaceName: workspace.name,
+					workspaceDescription: workspace.description,
+					tediPrompt: guest
+						? `${guest.systemPrompt}\n\n${guest.addenda}`.trim()
+						: null,
+					nowIso: new Date().toISOString(),
+					referencedSkills,
+					pendingApprovals,
+					linkedAccounts,
+					otherReplyAuthors,
+					tediCatalog,
+					// Said up front, so the agent does not first claim it has no computer.
+					machineUnavailable:
+						policy.personSent && !policy.machineAccess
+							? COMPUTER_ACCESS_OFF
+							: null,
+					readOnly: policy.mode === "read_only",
+					capabilities: {
+						mode: policy.mode,
+						organizationWork: !policy.shared,
+						computer: policy.personSent && policy.machineAccess,
+						tedi: Boolean(tediCatalog),
+					},
+					workspaceMemory,
+					workspaceMemoryQuery: input.text,
+				});
 		const actorKind: ActorKind = input.tediId ? "tedi" : input.actorKind;
 		return {
 			scope,
@@ -9712,14 +9750,32 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return this.#tedixCreditsOff;
 	}
 
+	#runnerChatApi() {
+		return this.env.API_SERVICE as unknown as
+			| {
+					useRunnerChatTurn(
+						input: RunnerChatTurnInput,
+					): Promise<RunnerChatTurnResult>;
+			  }
+			| undefined;
+	}
+
+	async #localChatModels(scope: WorkspaceScope, userId: string) {
+		const result = await this.#runnerChatApi()
+			?.useRunnerChatTurn({
+				organizationId: scope.organizationId,
+				workspaceId: scope.workspaceId,
+				userId,
+				op: "list",
+			})
+			.catch(() => undefined);
+		return result?.status === "models" ? result.models : [];
+	}
+
 	/** Asks the sender's own computer to answer; a test subclass returns a scripted one. */
 	protected runnerTurnPort(plan: TurnPlan): RunnerTurnPort {
 		const userId = plan.memberId;
-		const api = this.env.API_SERVICE as unknown as {
-			useRunnerChatTurn(
-				input: RunnerChatTurnInput,
-			): Promise<RunnerChatTurnResult>;
-		};
+		const api = this.#runnerChatApi();
 		const base = {
 			organizationId: plan.scope.organizationId,
 			workspaceId: plan.scope.workspaceId,
@@ -9732,7 +9788,15 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		return {
 			queue: async (turn) =>
 				userId && api
-					? api.useRunnerChatTurn({ ...base, userId, op: "queue", turn })
+					? api.useRunnerChatTurn({
+							...base,
+							userId,
+							op: "queue",
+							turn,
+							...(isLocalChatModelId(plan.modelId)
+								? { modelId: plan.modelId }
+								: {}),
+						})
 					: refused,
 			read: async (callId) =>
 				userId && api
@@ -9741,10 +9805,11 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 		};
 	}
 
-	/** The turn's model while Tedix credits are off: Claude Code on the sender's computer. */
+	/** The selected local model or Claude Code answers on the sender's computer. */
 	#runnerModelFor(plan: TurnPlan, conversationId: string): ModelPort {
 		return runnerTurnModel({
 			port: this.runnerTurnPort(plan),
+			localModelId: isLocalChatModelId(plan.modelId) ? plan.modelId : undefined,
 			onState: (machine, state) => {
 				if (this.#turn(plan.turnId)?.status !== "running") return;
 				this.#events.append(conversationId, {
@@ -9789,8 +9854,9 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						controller.signal.throwIfAborted();
 					}
 					const plan = await this.#plan(scope, turnId, conversationId, input);
-					// With Tedix credits off, the sender's own computer answers.
-					const onRunner = await this.#creditsOff(scope.organizationId);
+					const local = isLocalChatModelId(plan.modelId);
+					const onRunner =
+						local || (await this.#creditsOff(scope.organizationId));
 					// A run's report stays here, where its code is refused, and leaves
 					// what the person writes meanwhile to a turn of its own.
 					const isolate =
@@ -9798,6 +9864,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 						!report &&
 						(input.isolate ?? plan.history.length > ISOLATE_AFTER_MESSAGES);
 					const canCheckpoint =
+						!onRunner &&
 						resumeStep === undefined &&
 						!report &&
 						!isolate &&
@@ -9850,7 +9917,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 										this.#saveProgress(conversationId, turnId, progress);
 								},
 								takeAdded: () =>
-									report ? [] : this.takeQueuedMessages(scope, turnId),
+									report || local ? [] : this.takeQueuedMessages(scope, turnId),
 								beforeModel: canCheckpoint
 									? (step) =>
 											this.#store.put(`turn-checkpoint:${turnId}`, {

@@ -522,10 +522,7 @@ export class WorkspaceConnectionsEntrypoint extends WorkerEntrypoint<CloudflareE
 		});
 	}
 
-	/**
-	 * Queue a chat turn for the sender's own computer, or read its answer,
-	 * while the organization has Tedix credits off.
-	 */
+	/** Offer local models, queue a turn on the sender's computer, or read its answer. */
 	async useRunnerChatTurn(
 		input: import("@tedix/api-contract/schemas/runner-chat-turn").RunnerChatTurnInput,
 	): Promise<

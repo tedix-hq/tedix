@@ -31,6 +31,7 @@ import {
 	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_ONLINE_WINDOW_MS,
 	MACHINE_STORED_TOOL_NAMES,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
@@ -312,7 +313,7 @@ function buildSettleOverdueStatement(
 		Date.parse(params.at) - MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	).toISOString();
 	const unclaimed = sql`${machineToolCalls.status} = 'pending' AND ${machineToolCalls.expiresAt} <= ${params.at}`;
-	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} IN ('read_file', 'read_image') THEN ${fileDeadline} WHEN ${machineToolCalls.tool} = 'run_chat_turn' THEN ${chatTurnDeadline} ELSE ${answerDeadline} END`;
+	const unanswered = sql`${machineToolCalls.status} = 'claimed' AND ${machineToolCalls.claimedAt} <= CASE WHEN ${machineToolCalls.tool} = 'run_command' THEN ${commandDeadline} WHEN ${machineToolCalls.tool} IN ('read_file', 'read_image') THEN ${fileDeadline} WHEN ${machineToolCalls.tool} IN ('run_chat_turn', 'run_local_chat_turn') THEN ${chatTurnDeadline} ELSE ${answerDeadline} END`;
 	return db
 		.update(machineToolCalls)
 		.set({
@@ -423,12 +424,14 @@ export interface ClaimMachineToolCallsParams {
 	orgId: string;
 	machineName: string;
 	reporterId: string;
+	reporterAccount?: string;
 	/** Absent on HTTP polls, zero on sockets opened before lease fencing. */
 	epoch?: number;
 	limit: number;
 	results?: {
 		callId: string;
 		ok: boolean;
+		partial?: true;
 		result?: string;
 		error?: string;
 	}[];
@@ -519,23 +522,58 @@ export async function claimMachineToolCalls(
 		eq(machineToolCalls.orgId, params.orgId),
 		eq(machineToolCalls.machineName, params.machineName),
 	);
-	const outcomes = new Map(
-		(params.results ?? []).map((outcome) => [
-			outcome.callId,
-			{
-				status: outcome.ok ? ("done" as const) : ("failed" as const),
-				result:
-					outcome.result === undefined
-						? null
-						: outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS),
-				error: outcome.ok
-					? null
-					: (outcome.error || "The machine could not run the tool").slice(
-							0,
-							MACHINE_TOOL_ERROR_MAX_CHARS,
+	const localChatOwner = params.reporterAccount?.startsWith("user:")
+		? params.reporterAccount.slice("user:".length)
+		: undefined;
+	const reporterMayUse = (row: {
+		tool: SQLWrapper;
+		requestedByType: SQLWrapper;
+		requestedById: SQLWrapper;
+	}) =>
+		sql`(${row.tool} <> ${MACHINE_LOCAL_CHAT_TURN_TOOL} OR (${row.requestedByType} = 'user' AND ${row.requestedById} = ${localChatOwner ?? null}))`;
+	const partials = (params.results ?? []).flatMap((outcome) => {
+		if (!outcome.partial || !outcome.ok || !outcome.result || !localChatOwner)
+			return [];
+		const text = outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS);
+		return [
+			db
+				.update(machineToolCalls)
+				.set({ result: text })
+				.where(
+					and(
+						machine,
+						eq(machineToolCalls.id, outcome.callId),
+						eq(machineToolCalls.tool, MACHINE_LOCAL_CHAT_TURN_TOOL),
+						eq(machineToolCalls.status, "claimed"),
+						eq(machineToolCalls.claimedByReporterId, params.reporterId),
+						reporterMayUse(machineToolCalls),
+						or(
+							isNull(machineToolCalls.result),
+							sql`length(${machineToolCalls.result}) < length(${text})`,
 						),
-			},
-		]),
+					),
+				),
+		];
+	});
+	const outcomes = new Map(
+		(params.results ?? [])
+			.filter((outcome) => !outcome.partial)
+			.map((outcome) => [
+				outcome.callId,
+				{
+					status: outcome.ok ? ("done" as const) : ("failed" as const),
+					result:
+						outcome.result === undefined
+							? null
+							: outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS),
+					error: outcome.ok
+						? null
+						: (outcome.error || "The machine could not run the tool").slice(
+								0,
+								MACHINE_TOOL_ERROR_MAX_CHARS,
+							),
+				},
+			]),
 	);
 	const stores = [...outcomes].map(([id, answer]) =>
 		db
@@ -545,6 +583,7 @@ export async function claimMachineToolCalls(
 				and(
 					machine,
 					eq(machineToolCalls.id, id),
+					reporterMayUse(machineToolCalls),
 					eq(machineToolCalls.status, "claimed"),
 					eq(machineToolCalls.claimedByReporterId, params.reporterId),
 				),
@@ -623,6 +662,7 @@ export async function claimMachineToolCalls(
 								eq(next.machineName, params.machineName),
 								eq(next.status, "pending"),
 								gt(next.expiresAt, at),
+								reporterMayUse(next),
 								or(notInArray(next.tool, fileMutations), not(blockedMutation)),
 							),
 						)
@@ -642,6 +682,7 @@ export async function claimMachineToolCalls(
 						and(
 							machine,
 							eq(machineToolCalls.id, id),
+							reporterMayUse(machineToolCalls),
 							eq(machineToolCalls.claimedByReporterId, params.reporterId),
 							eq(machineToolCalls.status, answer.status),
 							answer.result === null
@@ -656,8 +697,9 @@ export async function claimMachineToolCalls(
 		: [];
 	// Results are stored before overdue calls are settled, so an answer that
 	// arrives late still beats a timeout nobody has seen yet.
-	const [, ...rest] = await db.batch([
+	const round = await db.batch([
 		recordPoll,
+		...partials,
 		...stores,
 		buildSettleOverdueStatement(db, {
 			orgId: params.orgId,
@@ -681,6 +723,7 @@ export async function claimMachineToolCalls(
 				]
 			: []),
 	]);
+	const rest = round.slice(1 + partials.length);
 	if (
 		connectionFence &&
 		(rest.at(-1) as { epoch: number }[])[0]?.epoch !== params.epoch

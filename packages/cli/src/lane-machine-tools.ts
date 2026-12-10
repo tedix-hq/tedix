@@ -18,6 +18,7 @@ import {
 	MACHINE_CLAIM_CALLS_MESSAGE,
 	MACHINE_HOME_TOOL_NAMES,
 	MACHINE_CHAT_TURN_TOOL,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_READ_TOOL_NAMES,
 	MACHINE_STORED_TOOL_NAMES,
 	MACHINE_TOOL_RESULT_MAX_CHARS,
@@ -33,7 +34,11 @@ import { fileDiscoveryCache } from "./discovery-cache";
 import { dispatcherReporterId } from "./dispatcher-health";
 import { TedixHomeClient } from "./home-client";
 import { laneChildEnv } from "./lane-child-env";
-import { answerChatTurnWithClaude, claudeInstalled } from "./machine-chat-turn";
+import {
+	answerChatTurnWithClaude,
+	answerChatTurnWithLocalModel,
+	claudeInstalled,
+} from "./machine-chat-turn";
 import { laneCommand } from "./lane-command";
 import { requestLocalDispatch } from "./lane-dispatch-wake";
 import { runStepToolMissing } from "./lane-heartbeat";
@@ -163,6 +168,7 @@ export function machineToolsIdentity(
 		machineTools: duty
 			? [
 					...MACHINE_READ_TOOL_NAMES,
+					MACHINE_LOCAL_CHAT_TURN_TOOL,
 					// Chat turns of the owner's organization while it has Tedix credits off.
 					...(claudeInstalled(env) ? [MACHINE_CHAT_TURN_TOOL] : []),
 					...(duty.machineWriteMode === "allow"
@@ -854,6 +860,22 @@ export function machineToolHandlers(options: {
 			return sections.filter(Boolean).join("\n\n") || "No runners here";
 		},
 
+		async run_local_chat_turn(input, context) {
+			return answerChatTurnWithLocalModel(
+				{
+					system: String(input.system),
+					prompt: String(input.prompt),
+					server: String(input.server),
+					model: String(input.model),
+				},
+				{
+					env: options.env,
+					signal: context?.signal,
+					onText: context?.onChatText,
+				},
+			);
+		},
+
 		async run_chat_turn(input, context) {
 			return answerChatTurnWithClaude(
 				{ system: String(input.system), prompt: String(input.prompt) },
@@ -1005,6 +1027,7 @@ export function createMachineToolsLoop(options: {
 	const commands = new Map<string, Promise<void>>();
 	const shutdown = new AbortController();
 	let finished: MachineToolOutcome[] = [];
+	const pendingChatText = new Map<string, MachineToolOutcome>();
 	let lastCallAt = Number.NEGATIVE_INFINITY;
 	let failures = 0;
 	let failureLoggedAt = Number.NEGATIVE_INFINITY;
@@ -1022,6 +1045,23 @@ export function createMachineToolsLoop(options: {
 
 	function answer(call: Record<string, unknown>, callId: string) {
 		if (commands.has(callId) || shutdown.signal.aborted) return;
+		const localChat = call.tool === MACHINE_LOCAL_CHAT_TURN_TOOL;
+		let lastUpdate = 0;
+		const onChatText = (text: string) => {
+			const now = Date.now();
+			if (now - lastUpdate < 2_000) return;
+			lastUpdate = now;
+			const update = { callId, ok: true, partial: true as const, result: text };
+			if (connected && socket) {
+				try {
+					socket.send(JSON.stringify(update));
+					return;
+				} catch {
+					// The next poll can carry an absolute snapshot of the reply.
+				}
+			}
+			pendingChatText.set(callId, update);
+		};
 		lastCallAt = Date.now();
 		const work = answerMachineToolCall(
 			options.handlers,
@@ -1030,12 +1070,14 @@ export function createMachineToolsLoop(options: {
 			{
 				callId,
 				signal: shutdown.signal,
+				onChatText: localChat ? onChatText : undefined,
 				commandSession:
 					typeof call.commandSession === "string"
 						? call.commandSession
 						: undefined,
 			},
 		).then((outcome) => {
+			pendingChatText.delete(callId);
 			const result = { callId, ...outcome };
 			if (connected && socket) {
 				unconfirmed.set(callId, result);
@@ -1053,7 +1095,7 @@ export function createMachineToolsLoop(options: {
 			commands.delete(callId);
 		});
 		running.add(work);
-		if (call.tool === "run_command") {
+		if (call.tool === "run_command" || localChat) {
 			commands.set(callId, work);
 			options.onCommandStarted?.();
 		}
@@ -1169,7 +1211,7 @@ export function createMachineToolsLoop(options: {
 	}
 
 	async function cycle(): Promise<number> {
-		const sending = finished.slice(0, 20);
+		const sending = [...finished, ...pendingChatText.values()].slice(0, 20);
 		let value: unknown;
 		try {
 			value = await options.claim({
@@ -1244,6 +1286,9 @@ export function createMachineToolsLoop(options: {
 		claimCauses.clear();
 		failureLoggedAt = Number.NEGATIVE_INFINITY;
 		finished = finished.filter((result) => !sending.includes(result));
+		for (const result of sending)
+			if (pendingChatText.get(result.callId) === result)
+				pendingChatText.delete(result.callId);
 		for (const call of isRecord(value) && Array.isArray(value.calls)
 			? value.calls
 			: []) {

@@ -61,7 +61,10 @@ export function configuredLocalServers(
 	return servers;
 }
 
-function modelIds(api: LocalServer["api"], body: unknown): string[] {
+export function localServerModels(
+	api: LocalServer["api"],
+	body: unknown,
+): string[] {
 	const list =
 		api === "ollama"
 			? (body as { models?: unknown })?.models
@@ -73,8 +76,17 @@ function modelIds(api: LocalServer["api"], body: unknown): string[] {
 				? ((item as { model?: unknown; name?: unknown })?.model ??
 					(item as { name?: unknown })?.name)
 				: (item as { id?: unknown })?.id;
-		// Embedding models cannot take a coding task.
-		return typeof id === "string" && id && !/embed/i.test(id) ? [id] : [];
+		if (typeof id !== "string" || !id || /embed/i.test(id)) return [];
+		if (api === "ollama") {
+			const model = item as { remote_host?: unknown; remote_model?: unknown };
+			if (
+				model.remote_host ||
+				model.remote_model ||
+				/(?:[:-]cloud)(?::|$)/i.test(id)
+			)
+				return [];
+		}
+		return [id];
 	});
 	return [...new Set(ids)].slice(0, 100);
 }
@@ -151,7 +163,7 @@ export async function discoverLocalModelServers(
 					signal: AbortSignal.timeout(1500),
 				});
 				if (!response.ok) return [];
-				const models = modelIds(server.api, await response.json());
+				const models = localServerModels(server.api, await response.json());
 				const contexts = await loadedContexts(server, fetchImpl);
 				return [
 					{

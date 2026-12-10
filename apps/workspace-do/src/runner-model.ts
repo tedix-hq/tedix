@@ -1,9 +1,4 @@
-/**
- * The model port for an organization with Tedix credits off: the turn is
- * answered by Claude Code signed in on the sender's own computer, through the
- * machine queue. Nothing is sent to Tedix's model accounts and no usage is
- * reported, so the turn is never priced against Tedix credits.
- */
+/** Chat on the member's machine reports no billable model usage. */
 import type { AssistantMessage, Context, Message } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
@@ -19,8 +14,8 @@ export const RUNNER_MODEL_ID = "claude-code";
 const INPUT_BUDGET_CHARS = MACHINE_WRITE_INPUT_MAX_CHARS - 10_000;
 const SYSTEM_MAX_CHARS = 40_000;
 
-const RUNNER_NOTE =
-	"\n\nThis reply is written by Claude Code on the person's own computer, because the organization switched Tedix credits off. You have no tools in this reply: answer in text only, and never say you ran code, read files or took an action.";
+const TEXT_ONLY_NOTE =
+	" You have no tools in this reply: answer in text only, and never say you ran code, read files or took an action.";
 
 export interface RunnerTurnPort {
 	queue(turn: {
@@ -43,11 +38,22 @@ function messageText(message: Message): string {
  * The conversation as plain text, newest last, cut from the front to fit.
  * Tool calls and their results are left out: the computer has no tools.
  */
-export function runnerTurnInput(context: Context): {
+export function runnerTurnInput(
+	context: Context,
+	local = false,
+): {
 	system: string;
 	prompt: string;
 } {
-	const system = `${(context.systemPrompt ?? "").slice(0, SYSTEM_MAX_CHARS)}${RUNNER_NOTE}`;
+	const budget = local ? 16_000 : INPUT_BUDGET_CHARS;
+	const instructions = (context.systemPrompt ?? "").slice(
+		0,
+		local ? 3_000 : SYSTEM_MAX_CHARS,
+	);
+	const source = local
+		? ""
+		: "This reply is written by Claude Code on the person's own computer, because the organization switched Tedix credits off.";
+	const system = `${instructions}\n\n${source}${TEXT_ONLY_NOTE}`;
 	const lines = context.messages.flatMap((message) => {
 		const text = messageText(message).trim();
 		if (!text) return [];
@@ -57,7 +63,7 @@ export function runnerTurnInput(context: Context): {
 		'\n\nReply to the person\'s last message above as "You". Write only the reply.';
 	const fits = (prompt: string) =>
 		prompt.length <= MACHINE_CHAT_TURN_PROMPT_MAX_CHARS &&
-		JSON.stringify({ system, prompt }).length <= INPUT_BUDGET_CHARS;
+		JSON.stringify({ system, prompt }).length <= budget;
 	let start = 0;
 	let prompt = lines.join("\n\n") + ask;
 	while (!fits(prompt) && start < lines.length - 1) {
@@ -67,12 +73,13 @@ export function runnerTurnInput(context: Context): {
 	if (!fits(prompt)) {
 		// One message larger than the bound: keep its end.
 		const last = lines.at(-1) ?? "";
-		prompt = `(The message is cut to its end.)\n\n${last.slice(-(INPUT_BUDGET_CHARS / 2 - system.length))}${ask}`;
+		prompt = `(The message is cut to its end.)\n\n${last.slice(-(budget / 2 - system.length))}${ask}`;
 	}
 	return { system, prompt };
 }
 
 function assistantMessage(
+	id: string,
 	text: string,
 	stop: { reason: "stop" } | { reason: "error"; message: string },
 ): AssistantMessage {
@@ -81,7 +88,7 @@ function assistantMessage(
 		content: text ? [{ type: "text", text }] : [],
 		api: "openai-completions",
 		provider: "tedix-runner",
-		model: RUNNER_MODEL_ID,
+		model: id,
 		usage: {
 			input: 0,
 			output: 0,
@@ -116,14 +123,22 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  */
 export function runnerTurnModel(deps: {
 	port: RunnerTurnPort;
+	localModelId?: string;
 	onState(machine: string, state: "waiting" | "answering"): void;
 	/** Poll interval; a test passes a short one. */
 	pollMs?: (elapsedMs: number) => number;
 }): ModelPort {
 	const pollMs =
 		deps.pollMs ?? ((elapsed: number) => (elapsed < 60_000 ? 2_000 : 5_000));
-	async function answer(context: Context, signal?: AbortSignal) {
-		const queued = await deps.port.queue(runnerTurnInput(context));
+	const id = deps.localModelId ?? RUNNER_MODEL_ID;
+	const local = deps.localModelId !== undefined;
+	async function answer(
+		context: Context,
+		onText: (text: string) => void,
+		signal?: AbortSignal,
+	) {
+		signal?.throwIfAborted();
+		const queued = await deps.port.queue(runnerTurnInput(context, local));
 		if (queued.status === "refused") throw new Error(queued.message);
 		if (queued.status !== "queued")
 			throw new Error("Your computer could not be asked to answer.");
@@ -140,53 +155,65 @@ export function runnerTurnModel(deps: {
 				answering = true;
 				deps.onState(machine, "answering");
 			}
-			if (read.callStatus === "done") return read.result ?? "";
+			if (read.callStatus === "claimed" && local && read.result)
+				onText(read.result);
+			if (read.callStatus === "done") {
+				const text = read.result ?? "";
+				onText(text);
+				return text;
+			}
 			if (read.callStatus === "expired")
 				throw new Error(
-					`Your Mac (${machine}) did not come online in time, so nothing answered this message. Tedix credits are off, so Tedix did not answer it either. Start the Tedix runner on it and send the message again.`,
+					`Your Mac (${machine}) did not come online in time to answer. Start the Tedix runner on it and send the message again.`,
 				);
 			if (read.callStatus === "failed")
 				throw new Error(
-					`Claude Code on ${machine} could not answer: ${read.error ?? "no reason was given"}`,
+					`${local ? "The local model" : "Claude Code"} on ${machine} could not answer: ${read.error ?? "no reason was given"}`,
 				);
 		}
 	}
 	return {
-		id: RUNNER_MODEL_ID,
+		id,
 		supportsImages: false,
 		// The queue bounds the prompt; compaction keeps the transcript within it.
 		contextWindow: 48_000,
 		maxOutputTokens: 8_000,
-		responseMetadata: () => ({ model: RUNNER_MODEL_ID, usageReported: false }),
+		responseMetadata: () => ({ model: id, usageReported: false }),
 		stream(context, options) {
 			const stream = new AssistantMessageEventStream();
-			void answer(context, options?.signal).then(
+			let textSoFar = "";
+			const onText = (text: string) => {
+				if (!text.startsWith(textSoFar) || text.length === textSoFar.length)
+					return;
+				const partial = assistantMessage(id, text, { reason: "stop" });
+				if (!textSoFar) {
+					stream.push({ type: "start", partial });
+					stream.push({ type: "text_start", contentIndex: 0, partial });
+				}
+				stream.push({
+					type: "text_delta",
+					contentIndex: 0,
+					delta: text.slice(textSoFar.length),
+					partial,
+				});
+				textSoFar = text;
+			};
+			void answer(context, onText, options?.signal).then(
 				(text) => {
-					const message = assistantMessage(text, { reason: "stop" });
-					stream.push({ type: "start", partial: message });
-					stream.push({
-						type: "text_start",
-						contentIndex: 0,
-						partial: message,
-					});
-					stream.push({
-						type: "text_delta",
-						contentIndex: 0,
-						delta: text,
-						partial: message,
-					});
-					stream.push({
-						type: "text_end",
-						contentIndex: 0,
-						content: text,
-						partial: message,
-					});
+					const message = assistantMessage(id, text, { reason: "stop" });
+					if (text)
+						stream.push({
+							type: "text_end",
+							contentIndex: 0,
+							content: text,
+							partial: message,
+						});
 					stream.push({ type: "done", reason: "stop", message });
 					stream.end(message);
 				},
 				(error: unknown) => {
 					const aborted = options?.signal?.aborted === true;
-					const message = assistantMessage("", {
+					const message = assistantMessage(id, "", {
 						reason: "error",
 						message: aborted
 							? "cancelled by user"

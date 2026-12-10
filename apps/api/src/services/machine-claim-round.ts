@@ -56,6 +56,7 @@ export async function runMachineClaimRoundChecked(
 			orgId: params.orgId,
 			machineName: params.machineName,
 			reporterId: params.reporterId,
+			reporterAccount: params.reporterAccount,
 			limit: params.limit,
 			results: params.results,
 			epoch,

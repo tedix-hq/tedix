@@ -2,6 +2,7 @@ import {
 	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
 	MACHINE_COMMAND_ANSWER_WINDOW_MS,
 	MACHINE_FILE_ANSWER_WINDOW_MS,
+	MACHINE_LOCAL_CHAT_TURN_TOOL,
 	MACHINE_TOOL_CALL_ANSWER_WINDOW_MS,
 	MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 	MACHINE_TOOL_ERROR_MAX_CHARS,
@@ -190,7 +191,7 @@ export function settleOverdue(
 			OR (status = 'claimed' AND claimed_at <= CASE
 				WHEN tool = 'run_command' THEN ?
 				WHEN tool IN ('read_file', 'read_image') THEN ?
-				WHEN tool = 'run_chat_turn' THEN ?
+				WHEN tool IN ('run_chat_turn', 'run_local_chat_turn') THEN ?
 				ELSE ? END))`,
 		MACHINE_TOOL_CALL_TIMEOUT_ERROR,
 		at,
@@ -346,6 +347,9 @@ export function claimRound(
 			return { fenced: true };
 	}
 	const { at, machineName, reporterId } = input;
+	const localChatOwner = input.reporterAccount?.startsWith("user:")
+		? input.reporterAccount.slice("user:".length)
+		: undefined;
 	const limit = Math.min(Math.max(1, Math.trunc(input.limit)), 10);
 	const answered = new Set<string>();
 	const storedCalls: OrganizationMachineStoredCall[] = [];
@@ -353,6 +357,25 @@ export function claimRound(
 		(input.results ?? []).map((outcome) => [outcome.callId, outcome]),
 	);
 	for (const outcome of outcomes.values()) {
+		if (outcome.partial) {
+			if (!outcome.ok || !outcome.result || !localChatOwner) continue;
+			const text = outcome.result.slice(0, MACHINE_TOOL_RESULT_MAX_CHARS);
+			sql.exec(
+				`UPDATE machine_tool_calls SET result = ?
+				WHERE id = ? AND machine_name = ? AND status = 'claimed'
+					AND claimed_by_reporter_id = ? AND tool = ?
+					AND requested_by_type = 'user' AND requested_by_id = ?
+					AND (result IS NULL OR length(result) < length(?))`,
+				text,
+				outcome.callId,
+				machineName,
+				reporterId,
+				MACHINE_LOCAL_CHAT_TURN_TOOL,
+				localChatOwner,
+				text,
+			);
+			continue;
+		}
 		const answer = {
 			status: outcome.ok ? "done" : "failed",
 			result:
@@ -370,6 +393,7 @@ export function claimRound(
 			`UPDATE machine_tool_calls SET status = ?, result = ?, error = ?, finished_at = ?
 			WHERE id = ? AND machine_name = ? AND status = 'claimed'
 				AND claimed_by_reporter_id = ?
+				AND (tool <> ? OR (requested_by_type = 'user' AND requested_by_id = ?))
 			RETURNING *`,
 			answer.status,
 			answer.result,
@@ -378,6 +402,8 @@ export function claimRound(
 			outcome.callId,
 			machineName,
 			reporterId,
+			MACHINE_LOCAL_CHAT_TURN_TOOL,
+			localChatOwner ?? null,
 		);
 		const stored = updated.toArray()[0];
 		if (stored) {
@@ -403,6 +429,9 @@ export function claimRound(
 			existing &&
 			existing.machine_name === machineName &&
 			existing.claimed_by_reporter_id === reporterId &&
+			(existing.tool !== MACHINE_LOCAL_CHAT_TURN_TOOL ||
+				(existing.requested_by_type === "user" &&
+					existing.requested_by_id === localChatOwner)) &&
 			existing.status === answer.status &&
 			existing.result === answer.result &&
 			existing.error === answer.error
@@ -431,6 +460,12 @@ export function claimRound(
 	const picked: CallRow[] = [];
 	for (const row of open) {
 		if (row.status !== "pending") continue;
+		if (
+			row.tool === MACHINE_LOCAL_CHAT_TURN_TOOL &&
+			(row.requested_by_type !== "user" ||
+				row.requested_by_id !== localChatOwner)
+		)
+			continue;
 		if (FILE_MUTATIONS.includes(row.tool)) {
 			const workspace = workspaceOf(row.input);
 			if (workspace !== null) {

@@ -27,6 +27,7 @@ export type OrganizationMachineCall = {
 export type OrganizationMachineAnswer = {
 	callId: string;
 	ok: boolean;
+	partial?: true;
 	result?: string;
 	error?: string;
 };
@@ -47,6 +48,7 @@ export type OrganizationMachineClaimInput = {
 	orgId: string;
 	machineName: string;
 	reporterId: string;
+	reporterAccount?: string;
 	limit: number;
 	results?: OrganizationMachineAnswer[];
 	/**

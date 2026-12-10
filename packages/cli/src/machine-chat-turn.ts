@@ -3,9 +3,17 @@ import { accessSync, constants } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { createInterface } from "node:readline";
-import { MACHINE_CHAT_TURN_ANSWER_WINDOW_MS } from "@tedix/api-contract/schemas/machines";
+import {
+	LocalChatServerSchema,
+	MACHINE_CHAT_TURN_ANSWER_WINDOW_MS,
+	MACHINE_TOOL_RESULT_MAX_CHARS,
+} from "@tedix/api-contract/schemas/machines";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { laneChildEnv } from "./lane-child-env";
+import {
+	configuredLocalServers,
+	localServerModels,
+} from "./local-model-servers";
 
 /** Settings that would send the turn through an API key or another cloud instead of the subscription. */
 const NON_SUBSCRIPTION_ENV = [
@@ -136,4 +144,116 @@ export function answerChatTurnWithClaude(
 			else finish(null, text);
 		});
 	});
+}
+
+/** Only the two loopback endpoints can receive a chat transcript. */
+export async function answerChatTurnWithLocalModel(
+	turn: { system: string; prompt: string; server: string; model: string },
+	options: {
+		env?: NodeJS.ProcessEnv;
+		signal?: AbortSignal;
+		onText?: (text: string) => void;
+		fetch?: typeof fetch;
+	} = {},
+): Promise<string> {
+	const name = LocalChatServerSchema.parse(turn.server);
+	const server = configuredLocalServers(options.env).find(
+		({ id }) => id === name,
+	);
+	if (!server) throw new Error("This local model server is unavailable");
+	const endpoint = new URL(server.url);
+	endpoint.pathname =
+		server.api === "ollama"
+			? "/v1/chat/completions"
+			: endpoint.pathname.replace(/\/models$/, "/chat/completions");
+	const fetchLocal = options.fetch ?? fetch;
+	const deadline = AbortSignal.timeout(
+		MACHINE_CHAT_TURN_ANSWER_WINDOW_MS - 60_000,
+	);
+	const signal = options.signal
+		? AbortSignal.any([options.signal, deadline])
+		: deadline;
+	if (name === "ollama") {
+		const tags = new URL("/api/tags", endpoint);
+		const listing = await fetchLocal(tags, { signal, redirect: "error" });
+		if (
+			!listing.ok ||
+			!localServerModels("ollama", await listing.json()).includes(turn.model)
+		)
+			throw new Error("This model is not installed locally in Ollama");
+	}
+	const response = await fetchLocal(endpoint, {
+		method: "POST",
+		redirect: "error",
+		headers: { "Content-Type": "application/json" },
+		signal,
+		body: JSON.stringify({
+			model: turn.model,
+			messages: [
+				{ role: "system", content: turn.system },
+				{ role: "user", content: turn.prompt },
+			],
+			stream: true,
+		}),
+	}).catch(() => {
+		signal.throwIfAborted();
+		throw new Error(
+			`Start ${name === "lmstudio" ? "LM Studio" : "Ollama"} on this Mac and try again`,
+		);
+	});
+	if (!response.ok || !response.body) {
+		await response.body?.cancel();
+		throw new Error(
+			`The local model server could not answer (HTTP ${response.status})`,
+		);
+	}
+
+	const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+	let text = "";
+	let buffer = "";
+	let finished = false;
+	try {
+		while (!finished) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			buffer += value;
+			const lines = buffer.split("\n");
+			buffer = lines.pop() ?? "";
+			for (const line of lines) {
+				if (!line.startsWith("data:")) continue;
+				const data = line.slice(5).trim();
+				if (data === "[DONE]") {
+					finished = true;
+					break;
+				}
+				const event: unknown = JSON.parse(data);
+				if (!isRecord(event) || event.error)
+					throw new Error(
+						"The local model server stopped before finishing its reply",
+					);
+				if (!Array.isArray(event.choices)) continue;
+				const choice: unknown = event.choices[0];
+				if (!isRecord(choice)) continue;
+				if (typeof choice.finish_reason === "string") finished = true;
+				const delta = choice.delta;
+				if (
+					!isRecord(delta) ||
+					typeof delta.content !== "string" ||
+					!delta.content
+				)
+					continue;
+				text = (text + delta.content).slice(0, MACHINE_TOOL_RESULT_MAX_CHARS);
+				options.onText?.(text);
+				if (text.length >= MACHINE_TOOL_RESULT_MAX_CHARS) return text;
+			}
+			if (buffer.length > 1_000_000)
+				throw new Error("The local model server sent an oversized event");
+		}
+		if (!finished || !text.trim())
+			throw new Error("The local model server stopped without a reply");
+		return text;
+	} finally {
+		await reader.cancel().catch(() => {});
+		reader.releaseLock();
+	}
 }

@@ -7,6 +7,7 @@
  */
 
 import {
+	isMachineChatTurn,
 	isMachineCommandControl,
 	machineCallNeedsPerson,
 	type MachineToolCall,
@@ -263,7 +264,10 @@ export async function readMachineToolCallFor(
 		call?.requestedByType === params.requester.type &&
 		call.requestedById === params.requester.id;
 	// One answer for "no such call" and "not yours": a call id tells nothing.
-	if (!call || (!own && !params.requester.admin))
+	if (
+		!call ||
+		(!own && (isMachineChatTurn(call.tool) || !params.requester.admin))
+	)
 		throw createError(ErrorCodes.NOT_FOUND, "Machine tool call not found");
 	return toMachineToolCall(call);
 }

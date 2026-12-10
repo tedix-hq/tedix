@@ -30,6 +30,7 @@ export interface MachineConnectionIdentity {
 	orgId: string;
 	machineName: string;
 	reporterId: string;
+	reporterAccount?: string;
 }
 
 /** What the connection carries to the machine for one call. */
@@ -142,5 +143,8 @@ export async function verifyMachineConnectionTicket(
 		orgId: payload.orgId,
 		machineName: payload.machineName,
 		reporterId: payload.reporterId,
+		...(typeof payload.reporterAccount === "string"
+			? { reporterAccount: payload.reporterAccount }
+			: {}),
 	};
 }
