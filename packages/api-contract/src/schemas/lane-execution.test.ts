@@ -3,6 +3,7 @@ import {
 	LaneExecutorSchema,
 	LaneExecutionPolicySchema,
 	laneResourceKeys,
+	laneRouteUnpriced,
 } from "./lane-execution";
 
 const executor = {
@@ -103,5 +104,14 @@ describe("lane policy boundary", () => {
 				"executor:codex",
 			]);
 		}
+	});
+	it("treats a route as unpriced only when no executor of that kind has a cost", () => {
+		const unpriced = { ...executor, costMicros: null };
+		const priced = { ...executor, id: "codex-2", principalId: "local-2" };
+		expect(laneRouteUnpriced({ executors: [unpriced] }, "codex")).toBe(true);
+		expect(laneRouteUnpriced({ executors: [unpriced, priced] }, "codex")).toBe(
+			false,
+		);
+		expect(laneRouteUnpriced({ executors: [unpriced] }, "claude")).toBe(false);
 	});
 });

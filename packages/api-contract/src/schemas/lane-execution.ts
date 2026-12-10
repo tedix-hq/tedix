@@ -89,6 +89,19 @@ export const LaneExecutionPolicySchema = z
 	});
 export type LaneExecutionPolicy = z.infer<typeof LaneExecutionPolicySchema>;
 
+/**
+ * True when admission would refuse a route to this executor kind for pricing:
+ * every lane executor of that kind has no cost. A priced executor of the same
+ * kind keeps the route, since admission can still match that one.
+ */
+export function laneRouteUnpriced(
+	policy: Pick<LaneExecutionPolicy, "executors">,
+	executorKind: string,
+) {
+	const ofKind = policy.executors.filter((e) => e.kind === executorKind);
+	return ofKind.length > 0 && ofKind.every((e) => e.costMicros === null);
+}
+
 export function laneResourceKeys(
 	policy: LaneExecutionPolicy,
 	executor: LaneExecutor,

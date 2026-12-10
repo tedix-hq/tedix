@@ -38,6 +38,7 @@ import { routingDecisions } from "@tedix/db/schema/routing-mode";
 import { createD1Facade } from "@tedix/db/test/d1-facade";
 import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { eq } from "drizzle-orm";
 import type { BaseContext } from "../orpc";
 import { executeJevJudgment } from "../../services/jev-judgment";
 import { JevOffMenuError } from "@tedix/workers-ai/jev";
@@ -1039,4 +1040,49 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	});
 	for (const { reason } of decisions)
 		expect(reason).not.toMatch(/\bbar\b|rung|explor/i);
+	// An unpriced lane executor is never offered: admission would refuse its route.
+	await context.db
+		.update(workItems)
+		.set({
+			metadata: {
+				laneExecution: {
+					version: 1,
+					role: "maker",
+					sharedResourceKeys: ["org:lanes", "project:lanes"],
+					makerResourceKey: "org:makers",
+					reservedSlots: 2,
+					budgetEnvelopeIds: ["execution-budget"],
+					executors: [
+						{
+							id: "thread-host",
+							kind: "thread-host",
+							principalType: "external_agent",
+							principalId: "thread-host",
+							resourceKey: "executor:thread-host",
+							costMicros: null,
+							capabilities: [],
+						},
+					],
+					maxAttempts: 3,
+					maxDelegationDepth: 2,
+					delegationDepth: 0,
+				},
+			},
+		})
+		.where(eq(workItems.id, "scorecard-work"));
+	const unpriced = await choose();
+	expect(unpriced.status).toBe("unavailable");
+	expect(unpriced.decisionId).toEqual(expect.any(String));
+	const [unpricedDecision] = await context.db
+		.select()
+		.from(routingDecisions)
+		.where(eq(routingDecisions.id, unpriced.decisionId!));
+	expect(
+		unpricedDecision?.detail?.laneDropped?.map(({ model }) => model),
+	).toEqual([
+		"codex/example",
+		"claudeAgent/frontier",
+		"claudeAgent/alternate",
+		"claudeAgent/baseline",
+	]);
 });

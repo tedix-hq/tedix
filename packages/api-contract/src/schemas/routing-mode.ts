@@ -264,6 +264,17 @@ export const RoutingDecisionDetailSchema = z.object({
 				.max(64),
 		})
 		.optional(),
+	/** Offers dropped because admission would refuse their unpriced lane executor. Older receipts omit it. */
+	laneDropped: z
+		.array(
+			z.object({
+				executor: z.string(),
+				model: z.string().nullable(),
+				reason: z.string(),
+			}),
+		)
+		.max(64)
+		.optional(),
 	menu: z.array(
 		z.object({
 			executor: z.string(),

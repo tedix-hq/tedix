@@ -113,6 +113,11 @@ import { insertRoutingDecision } from "@tedix/db/queries/routing-mode";
 import type { RoutingProfile } from "@tedix/api-contract/schemas/routing-profile";
 import type { RoutingDecisionDetail } from "@tedix/api-contract/schemas/routing-mode";
 import {
+	LaneExecutionPolicySchema,
+	laneRouteUnpriced,
+	type LaneExecutionPolicy,
+} from "@tedix/api-contract/schemas/lane-execution";
+import {
 	describeRouteResults,
 	pickRoute,
 	routeLabel,
@@ -719,6 +724,15 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		defaultOnSettingsError: true,
 	});
 	const workItemId = storedVersion === null ? null : (input.workItemId ?? null);
+	// The Work's own lane policy: admission refuses a route whose lane executor is unpriced.
+	const lanePolicyParse = workItemId
+		? LaneExecutionPolicySchema.safeParse(
+				(await getWorkItemById(context.db, workItemId, organizationId))
+					?.metadata?.laneExecution,
+			)
+		: null;
+	const lanePolicy = lanePolicyParse?.success ? lanePolicyParse.data : null;
+	const laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]> = [];
 	const [profile, history] = await Promise.all([
 		resolveRoutingProfileFor(
 			context.db,
@@ -739,7 +753,14 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		context,
 		organizationId,
 		now,
-		{ profile, workIsCheck, workItemId, previous: history?.data[0] },
+		{
+			profile,
+			workIsCheck,
+			workItemId,
+			previous: history?.data[0],
+			lanePolicy,
+			laneDropped,
+		},
 	);
 	if (input.shadow && !workItemId) return { ...answer, routingMode };
 	const workVersion = workItemId ? (input.workVersion ?? storedVersion) : null;
@@ -754,6 +775,7 @@ const chooseTool = readOs.chooseTool.handler(async ({ input, context }) => {
 		shadow: input.shadow === true,
 		probabilities: answer.probabilities,
 		...(jev && { jev }),
+		...(laneDropped.length > 0 && { laneDropped }),
 		menu: input.tools.flatMap(({ executor }) => {
 			const offered = answer.scoring?.choices.filter(
 				(choice) => choice.tool === executor,
@@ -829,11 +851,15 @@ async function decideTool(
 		workIsCheck,
 		workItemId,
 		previous,
+		lanePolicy,
+		laneDropped,
 	}: {
 		profile: RoutingProfile;
 		workIsCheck: boolean | null;
 		workItemId: string | null;
 		previous?: WorkAttempt;
+		lanePolicy: LaneExecutionPolicy | null;
+		laneDropped: NonNullable<RoutingDecisionDetail["laneDropped"]>;
 	},
 ): Promise<ChooseWorkToolResult & { jev?: RoutingDecisionDetail["jev"] }> {
 	const started = Date.now();
@@ -855,6 +881,15 @@ async function decideTool(
 		await Promise.all(
 			input.tools.flatMap((tool) =>
 				(tool.menu ?? [undefined]).flatMap((settings, index) => {
+					// Admission refuses an unpriced lane executor, so never offer its route.
+					if (lanePolicy && laneRouteUnpriced(lanePolicy, tool.executor)) {
+						laneDropped.push({
+							executor: tool.executor,
+							model: settings?.model ?? null,
+							reason: `lane executor ${tool.executor} has no price; admission refuses it`,
+						});
+						return [];
+					}
 					// A disabled provider or hidden model is never offered.
 					if (
 						!routeOffered(providers, {
