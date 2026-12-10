@@ -13,6 +13,7 @@ import {
 
 const graphApi = vi.hoisted(() => ({ visualization: vi.fn() }));
 const rationaleApi = vi.hoisted(() => ({ list: vi.fn() }));
+vi.mock("@/components/core-memory", () => ({ CoreMemory: () => null }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		memoryGraph: { graph: graphApi },

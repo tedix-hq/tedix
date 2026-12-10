@@ -83,6 +83,7 @@ import {
 	tediEmailAddressesQueryOptions,
 	tediEmailInboxQueryOptions,
 	tediExpertiseQueryOptions,
+	tediCoreMemoryQueryOptions,
 	tediKnowledgeMapQueryOptions,
 	tediRationaleQueryOptions,
 	tediRosterQueryOptions,
@@ -420,6 +421,7 @@ export async function prefetchTediMemoryRoute(
 	tediId: string,
 ) {
 	await Promise.allSettled([
+		queryClient.ensureQueryData(tediCoreMemoryQueryOptions(tediId)),
 		queryClient.ensureQueryData(tediKnowledgeMapQueryOptions(tediId, 2, 60)),
 		queryClient.ensureQueryData(tediRationaleQueryOptions(tediId, 25)),
 	]);

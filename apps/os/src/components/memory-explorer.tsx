@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { LoadError } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
+import { CoreMemory } from "@/components/core-memory";
 
 import {
 	Collapsible,
@@ -475,8 +476,9 @@ export function KnowledgeMapEmpty() {
 }
 
 /**
- * Memory exploration for one tedi: the knowledge map, and the decision journal
- * with its linked execution evidence.
+ * Memory exploration for one tedi: its core memory with history and review,
+ * the knowledge map, and the decision journal with its linked execution
+ * evidence.
  */
 export function MemoryExplorer({ tediId }: { tediId: string }) {
 	useOsFormattingPreferences();
@@ -508,6 +510,8 @@ export function MemoryExplorer({ tediId }: { tediId: string }) {
 
 	return (
 		<>
+			<CoreMemory tediId={tediId} />
+
 			<PageSection>
 				<SectionHeader>
 					<SectionHeading>

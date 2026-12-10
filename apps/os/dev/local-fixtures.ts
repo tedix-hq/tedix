@@ -107,6 +107,10 @@ import { runtimeHandlers } from "./local-fixtures/runtime-handlers";
 import { sharingHandlers } from "./local-fixtures/sharing-handlers";
 import { skillHandlers } from "./local-fixtures/skills-handlers";
 import {
+	localTediMemories,
+	tediMemoryHandlers,
+} from "./local-fixtures/tedi-memory";
+import {
 	workHandlers,
 	localExternalAgentPrincipal,
 	sendLocalRunMessage,
@@ -122,6 +126,7 @@ const handlers: Record<string, (input: never) => unknown> = {
 	...sharingHandlers,
 	...workHandlers,
 	...skillHandlers,
+	...tediMemoryHandlers,
 	...runtimeHandlers,
 	...appHandlers,
 	...organizationHandlers,
@@ -169,6 +174,7 @@ export function resetLocalFixtures(): void {
 	setLocalCustomDomain(null);
 	setLocalApiKeys([...API_KEYS]);
 	localSuspendedAgentSeats.clear();
+	localTediMemories.clear();
 	if (demoPackBuiltAt !== null) demoPackBuiltAt = installDemoPack();
 	else installWorkViewFixtures();
 }

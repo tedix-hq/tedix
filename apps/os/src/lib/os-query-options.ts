@@ -1325,6 +1325,26 @@ export const tediKnowledgeMapQueryOptions = (
 		input: { view: "knowledge_map", tediId, depth, maxNodes },
 	});
 
+/** A tedi's core memory sections and the names of its notes. */
+export const tediCoreMemoryQueryOptions = (tediId: string) =>
+	osQuery.tediMemory.readCore.queryOptions({ input: { tediId } });
+
+/** Earlier core memory versions, newest first. Needs Update tedis. */
+export const tediCoreMemoryVersionsQueryOptions = (
+	tediId: string,
+	limit: number,
+) =>
+	osQuery.tediMemory.listCoreVersions.queryOptions({
+		input: { tediId, limit },
+	});
+
+/** Review receipts of core memory versions, newest first. Needs Update tedis. */
+export const tediCoreMemoryRevisionsQueryOptions = (tediId: string) =>
+	osQuery.tediMemory.listRevisions.queryOptions({ input: { tediId } });
+
+export const tediMemoryNoteQueryOptions = (tediId: string, name: string) =>
+	osQuery.tediMemory.readNote.queryOptions({ input: { tediId, name } });
+
 export const tediExpertiseQueryOptions = (tediId: string) =>
 	osQuery.memoryGraph.expertise.queryOptions({ input: { tediId } });
 
