@@ -81,9 +81,7 @@ requires no Tedix owner login and grants no authority to impersonate the person.
 
 The source test `apps/api/src/personal-agent-inbound-routes.test.ts` exercises
 enrollment, ten fictional browser/webhook deliveries, duplicate receipts,
-revocation and isolation against the D1 facade. Activity projection test is
-`apps/os/src/lib/personal-agent-feed.test.ts`. These prove local behavior;
-they do not prove a deployed Cloud path or another product's consent flow.
+revocation and isolation against the D1 facade.
 
 ## Decisions, evidence and acknowledgments
 

@@ -89,8 +89,7 @@
 				"src/worker.ts!",
 				"src/gadgets/*-client-entry.ts!",
 				"src/runtime-apps/work-progress/client.tsx!",
-				"cloudflare.config.ts!",
-				"src/components/kumo/popover.test.browser.tsx"
+				"cloudflare.config.ts!"
 			],
 			"vitest": {
 				"config": ["vitest*.config.ts"]
