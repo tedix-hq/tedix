@@ -389,13 +389,23 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 		};
 	const stored = new Map<string, Uint8Array>();
 	let interruptCommit = false;
+	let activeChunkReads = 0;
+	let peakChunkReads = 0;
 	const bucket = {
 		list: async ({ prefix }: { prefix: string }) => ({
 			contents: [...stored.keys()]
 				.filter((key) => key.startsWith(prefix))
 				.map((key) => ({ key })),
 		}),
-		get: async (key: string) => stored.get(key)!,
+		get: async (key: string) => {
+			if (key.startsWith("d1-export/v1/tedi_usage_events/")) {
+				activeChunkReads++;
+				peakChunkReads = Math.max(peakChunkReads, activeChunkReads);
+				await Promise.resolve();
+				activeChunkReads--;
+			}
+			return stored.get(key)!;
+		},
 		put: async (key: string, value: Uint8Array) => {
 			if (
 				interruptCommit &&
@@ -450,7 +460,9 @@ test("paced D1 export resumes from its cursor and its chunks convert with per-st
 		list: async () => ({ contents: [] }),
 		get: async () => new Uint8Array(),
 	};
+	peakChunkReads = 0;
 	const totals = await exportArchiveLake(archive, bucket);
+	expect(peakChunkReads).toBe(2);
 	expect(totals.find((t) => t.table === "work_events")?.days).toEqual([
 		{ day: "2026-11-01", store: "DB", archiveRows: 300, parquetRows: 300 },
 		{ day: "2026-11-02", store: "DB", archiveRows: 202, parquetRows: 202 },

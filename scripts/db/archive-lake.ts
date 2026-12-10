@@ -26,6 +26,7 @@ import {
 	EXPORT_PREFIX,
 	exportD1ToLake,
 	type ExportStore,
+	mapLakeObjects,
 } from "./archive-lake-export";
 import {
 	createLakeReplayReader,
@@ -362,13 +363,16 @@ export async function exportArchiveLake(
 				days.set(id, day);
 			}
 		};
-		const pending = [];
-		// Check already published chunks before writing any new Parquet files.
-		for (const { key, source } of keys) {
+		const entries = await mapLakeObjects(keys, async ({ key, source }) => {
 			const paced = key.startsWith(`${EXPORT_PREFIX}/`);
 			const store = paced ? key.split("/")[3]! : "d1-archive";
 			const receiptKey = `${LAKE}/_sources/${table}/${sha256(utf8.encode(key))}.json`;
 			const receipt = await destination.readJson<ChunkReceipt>(receiptKey);
+			return { key, source, paced, store, receiptKey, receipt };
+		});
+		const pending = [];
+		// Check already published chunks before writing any new Parquet files.
+		for (const { key, source, paced, store, receiptKey, receipt } of entries) {
 			if (!receipt || (paced && !receipt.rowidRanges)) {
 				pending.push({ key, source, store, receiptKey });
 				continue;
@@ -395,17 +399,21 @@ export async function exportArchiveLake(
 				);
 			countReceipt(store, receipt);
 		}
-		for (const { key, source, store, receiptKey } of pending) {
-			const receipt = await convertChunk(
-				source,
-				destination,
-				table,
-				key,
-				(ranges, rows) => checkRanges(store, key, ranges, rows),
-			);
-			await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
-			countReceipt(store, receipt);
-		}
+		const converted = await mapLakeObjects(
+			pending,
+			async ({ key, source, store, receiptKey }) => {
+				const receipt = await convertChunk(
+					source,
+					destination,
+					table,
+					key,
+					(ranges, rows) => checkRanges(store, key, ranges, rows),
+				);
+				await destination.put(receiptKey, utf8.encode(JSON.stringify(receipt)));
+				return { store, receipt };
+			},
+		);
+		for (const { store, receipt } of converted) countReceipt(store, receipt);
 		totals.push({
 			table,
 			sourceObjects,
@@ -569,6 +577,7 @@ async function main() {
 		const maxPages = Number(process.env.LAKE_EXPORT_MAX_PAGES ?? 2000);
 		if (!Number.isSafeInteger(maxPages) || maxPages < 1)
 			throw new Error("LAKE_EXPORT_MAX_PAGES must be a positive integer");
+		console.error("[archive-lake] Starting paced D1 export");
 		exports = await exportD1ToLake({
 			main: store("DB"),
 			logs: Object.keys(targets)
@@ -579,10 +588,14 @@ async function main() {
 			maxPages,
 		});
 	}
+	console.error(
+		"[archive-lake] Reconciling archive chunks and Parquet receipts",
+	);
 	const tables = await exportArchiveLake(
 		createHistoryBucket(source),
 		lakeBucket,
 	);
+	console.error("[archive-lake] Parquet reconciliation finished");
 	const workCompletions = postgresUrl
 		? await resend(() => exportPostgresWorkCompletions(postgresUrl, lakeBucket))
 		: null;
@@ -603,6 +616,7 @@ async function main() {
 			`Lake run manifest read-back digest mismatch: ${manifestKey}`,
 		);
 	if (replayReader && expectedBindings && sourceCommit) {
+		console.error("[archive-lake] Starting read-only replay");
 		console.log(
 			JSON.stringify(
 				await replayArchiveLake(

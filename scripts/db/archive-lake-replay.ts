@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { S3Client } from "bun";
 import { z } from "zod";
-import { LOGS_EXPORT_TABLES, MAIN_EXPORT_TABLES } from "./archive-lake-export";
+import {
+	LOGS_EXPORT_TABLES,
+	MAIN_EXPORT_TABLES,
+	mapLakeObjects,
+} from "./archive-lake-export";
 import { resend, sha256 } from "./history-export";
 
 const tableNames = [...LOGS_EXPORT_TABLES, ...MAIN_EXPORT_TABLES] as const;
@@ -154,11 +158,11 @@ export async function replayArchiveLake(
 		await mkdir(dirname(manifestPath), { recursive: true });
 		// DuckDB uses the same parsed paths the replay checked and downloaded.
 		await Bun.write(manifestPath, JSON.stringify(manifest));
-		for (const file of files) {
+		await mapLakeObjects(files, async (file) => {
 			const path = join(mirror, file.key);
 			await mkdir(dirname(path), { recursive: true });
 			await resend(() => Bun.write(path, read(file.key).stream()));
-		}
+		});
 		const sql = await Bun.file(
 			join(import.meta.dir, "archive-lake-analytics.sql"),
 		).bytes();

@@ -36,6 +36,10 @@ chunk receipts with the input digest, output digests, counts and rowid
 bounds. Rowids can have gaps and can appear out of order. Use the actual
 count, rather than subtracting the bounds.
 
+The job processes up to 16 objects at once when writing export chunks,
+reading receipts, converting chunks or downloading Parquet for replay.
+D1 page reads remain paced. The job reports phase transitions in the run log.
+
 The job resends a D1 read, an R2 request or the standby read that fails,
 for example on a dropped connection, a few times before it ends the run.
 Reruns reuse verified chunk receipts. A failed chunk write has no receipt

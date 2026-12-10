@@ -33,6 +33,25 @@ const PLATFORM_OWNER = "_platform";
 const UNATTRIBUTED_OWNER = "_unattributed";
 const utf8 = new TextEncoder();
 
+// Drain in-flight requests on failure before replay removes its temporary files.
+export async function mapLakeObjects<T, R>(
+	items: readonly T[],
+	handle: (item: T) => Promise<R>,
+): Promise<R[]> {
+	const results: R[] = [];
+	const batchSize = 16;
+	for (let i = 0; i < items.length; i += batchSize) {
+		const batch = await Promise.allSettled(
+			items.slice(i, i + batchSize).map(handle),
+		);
+		for (const result of batch) {
+			if (result.status === "rejected") throw result.reason;
+			results.push(result.value);
+		}
+	}
+	return results;
+}
+
 export interface ExportStore {
 	binding: string;
 	read: HistoryRead;
@@ -235,12 +254,12 @@ export async function exportD1ToLake(params: {
 				);
 				await saveCursor(result.after, pending);
 			}
-			for (const { key, base64 } of pending.chunks) {
+			await mapLakeObjects(pending.chunks, async ({ key, base64 }) => {
 				const bytes = Buffer.from(base64, "base64");
 				if (!key.endsWith(`-${sha256(bytes)}.ndjson.gz`))
 					throw new Error(`Invalid pending export chunk: ${key}`);
 				await putVerified(bucket, key, bytes);
-			}
+			});
 			await saveCursor(pending.after);
 			result.after = pending.after;
 			result.rows += pending.rows;
