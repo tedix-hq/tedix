@@ -1,4 +1,7 @@
-import { storedExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
+import {
+	LEGACY_T3_EXECUTOR,
+	storedExecutorName,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import { storedWorkExecutorReference } from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
@@ -566,6 +569,8 @@ export const updateSpecificationProcedure =
 					ErrorCodes.CONFLICT,
 					`Work is not startable: ${readiness.reasons[0]?.detail ?? readiness.state}`,
 				);
+			const { fromExecutor, routingPick, ...reassignment } =
+				input.idleReassignment;
 			try {
 				return await reassignIdleWork(context.db, {
 					orgId: workItem.orgId,
@@ -573,7 +578,12 @@ export const updateSpecificationProcedure =
 					expectedVersion: input.expectedWorkItemVersion,
 					executor,
 					availableCapabilities,
-					...input.idleReassignment,
+					...reassignment,
+					fromExecutor: storedExecutorName(fromExecutor),
+					routingPick:
+						routingPick?.executor === "t3"
+							? { ...routingPick, executor: LEGACY_T3_EXECUTOR }
+							: routingPick,
 				});
 			} catch (error) {
 				rethrowWorkItemWriteError(error);

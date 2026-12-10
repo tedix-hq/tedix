@@ -31,7 +31,11 @@ const input = {
 		reason: "unreachable" as const,
 	},
 };
-const invoke = (value = input) =>
+const invoke = (
+	value: Parameters<
+		NonNullable<(typeof updateSpecificationProcedure)["~orpc"]["handler"]>
+	>[0]["input"] = input,
+) =>
 	updateSpecificationProcedure["~orpc"].handler!({
 		input: value,
 		context: { db: {} } as BaseContext,
@@ -77,6 +81,34 @@ it("requires owner authority and startable Work before the atomic reassignment",
 			expectedVersion: 3,
 			executor: "opencode",
 			fromExecutor: "codex",
+		}),
+	);
+});
+it("uses the stored executor name for a Clef pick from any-local", async () => {
+	const routingPick = {
+		executor: "t3",
+		model: "provider/model",
+		effort: "high",
+		decider: "Clef",
+		reason: "Fits a routine edit",
+	} as const;
+	await invoke({
+		...input,
+		executorReference: { type: "external_agent", id: "t3" },
+		idleReassignment: {
+			...input.idleReassignment,
+			fromExecutor: "any-local",
+			reason: "chosen",
+			routingPick,
+		},
+	});
+
+	expect(mocks.reassign).toHaveBeenCalledWith(
+		{},
+		expect.objectContaining({
+			executor: "thread-host",
+			fromExecutor: "any-local",
+			routingPick: { ...routingPick, executor: "thread-host" },
 		}),
 	);
 });
