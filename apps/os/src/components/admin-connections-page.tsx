@@ -100,6 +100,7 @@ import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
 import { buildConnectionsWebMcpTools } from "@/components/connections-webmcp-tools";
 import { ConnectionToolSummary } from "@/components/connection-tool-summary";
 import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
+import { CustomProvidersDialog } from "@/components/connections-custom-providers-dialog";
 
 export function connectionInventoryCountLabel(
 	shown: number,
@@ -197,6 +198,7 @@ export function AdminConnectionsPage({
 			: canManageConnections;
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [addMcpOpen, setAddMcpOpen] = useState(false);
+	const [manageCustomOpen, setManageCustomOpen] = useState(false);
 	const [accountEditor, setAccountEditor] = useState<{
 		providerId: string;
 		id: string;
@@ -591,6 +593,16 @@ export function AdminConnectionsPage({
 							Add MCP server
 						</Button>
 					)}
+					{scope === "organization" &&
+						canManageConnections &&
+						providers.some((provider) => provider.ownedByOrg) && (
+							<Button
+								variant="outline"
+								onClick={() => setManageCustomOpen(true)}
+							>
+								Manage custom servers
+							</Button>
+						)}
 					<CapabilityViewNavigation active={scope} />
 				</>
 			}
@@ -960,6 +972,12 @@ export function AdminConnectionsPage({
 
 			{addMcpOpen && (
 				<AddMcpServerDialog onClose={() => setAddMcpOpen(false)} />
+			)}
+			{manageCustomOpen && (
+				<CustomProvidersDialog
+					providers={providers}
+					onClose={() => setManageCustomOpen(false)}
+				/>
 			)}
 			<DisconnectConnectionDialog
 				target={disconnectTarget}

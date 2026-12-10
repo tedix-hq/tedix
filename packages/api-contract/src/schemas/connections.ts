@@ -221,6 +221,8 @@ export const ConnectionProviderSchema = z.object({
 	 * set of providers the org actually uses ahead of the full project-wide list.
 	 */
 	referencedByOrg: z.boolean().default(false),
+	/** True for a custom provider this organization created; only these can be edited or deleted here. */
+	ownedByOrg: z.boolean().optional(),
 });
 
 export type ConnectionProvider = z.infer<typeof ConnectionProviderSchema>;

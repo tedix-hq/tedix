@@ -397,6 +397,17 @@ export async function getConnectionProviderOwnershipForOrganization(
 	return rows[0];
 }
 
+export async function listConnectionProviderOwnershipAppIds(
+	db: DbQueryClient,
+	organizationId: string,
+): Promise<string[]> {
+	const rows = await db
+		.select({ ownedAppId: connectionProviderOwnership.appId })
+		.from(connectionProviderOwnership)
+		.where(eq(connectionProviderOwnership.organizationId, organizationId));
+	return rows.map((row) => row.ownedAppId);
+}
+
 export async function deleteConnectionProviderOwnership(
 	db: DbQueryClient,
 	appId: string,

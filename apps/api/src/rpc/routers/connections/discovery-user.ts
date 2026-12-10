@@ -30,6 +30,7 @@ import {
 	getConnectionProviderByDescopeAppId,
 	getConnectionProviderById,
 	listConnectionProviders,
+	listConnectionProviderOwnershipAppIds,
 	listConnectionProviderSettings,
 	recordConnectionProviderRegistration,
 	setConnectionProviderAccountMode,
@@ -436,13 +437,15 @@ export async function readConnectionProviders(context: BaseContext) {
 	// and fetch every known provider template — both cheap to do in
 	// parallel with the Descope outbound apps fetch below.
 	try {
-		const [response, referencedProviders, providers, settings] =
+		const [response, referencedProviders, providers, settings, ownedAppIds] =
 			await Promise.all([
 				client.management.outboundApplication.loadAllApplications(),
 				collectReferencedProviders(context.db, orgId),
 				listConnectionProviders(context.db),
 				listConnectionProviderSettings(context.db, orgId),
+				listConnectionProviderOwnershipAppIds(context.db, orgId),
 			]);
+		const ownedApps = new Set(ownedAppIds);
 		const { byDescopeAppId: providerMap } =
 			buildConnectionProviderMaps(providers);
 		const accountModeByProvider = new Map(
@@ -522,6 +525,7 @@ export async function readConnectionProviders(context: BaseContext) {
 					...accountPolicy,
 					credentialProfile,
 					referencedByOrg: referencedProviders.ids.has(app.id),
+					ownedByOrg: ownedApps.has(app.id),
 				};
 			}),
 		};
