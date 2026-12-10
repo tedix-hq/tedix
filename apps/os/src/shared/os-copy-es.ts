@@ -303,6 +303,12 @@ export const SPANISH_FEED_DECK_COPY = {
 			metrics: (cards: number, notUseful: string) =>
 				`${cards} tarjetas a las 08:30 · ${notUseful} no útiles`,
 		},
+		curationInbox: {
+			title: "Tarjetas ordenadas por tu curador",
+			empty: "No hay tarjetas abiertas en tu bandeja de curación.",
+			rankedLower: "Prioridad baja",
+			incomplete: "Solo se muestran las primeras tarjetas.",
+		},
 		projects: {
 			Examples: "Ejemplos",
 			Unfiled: "Sin proyecto",

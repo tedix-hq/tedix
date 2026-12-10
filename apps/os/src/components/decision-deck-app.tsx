@@ -13,6 +13,7 @@ import { DeckStewardHandoff } from "@/components/deck-steward-handoff";
 import type { DeckBandFilter } from "@/components/deck-priority-bands";
 import { DeckAskStrip } from "@/components/deck-ask-strip";
 import { DeckCurationFooter } from "@/components/deck-curation-footer";
+import { DeckCurationInbox } from "@/components/deck-curation-inbox";
 import { DeckNotUseful } from "@/components/deck-not-useful";
 import { DecisionCardSettings } from "@/components/decision-card-settings";
 import { OptimisticDeckDecisionContext } from "@/lib/optimistic-deck-decision";
@@ -982,6 +983,12 @@ function DecisionDeckContent({
 							{decisionText("Stats and learned rules")}
 						</CollapsibleDefaultTrigger>
 						<CollapsibleDefaultContent className="grid gap-3">
+							{!practiceMode && (
+								<DeckCurationInbox
+									recipientId={profile.data?.id}
+									curators={learningModel.data?.config.deckCurators}
+								/>
+							)}
 							{!practiceMode && <DeckCurationFooter />}
 							<DeckAttentionMetrics />
 							<LearnedToday />

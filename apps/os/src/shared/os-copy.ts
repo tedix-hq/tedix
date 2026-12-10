@@ -333,6 +333,12 @@ const ENGLISH_COPY = {
 			metrics: (cards: number, notUseful: string) =>
 				`${cards} cards at 08:30 · ${notUseful} not useful`,
 		},
+		curationInbox: {
+			title: "Cards your curator ranks",
+			empty: "No open cards are waiting in your curation inbox.",
+			rankedLower: "Ranked lower",
+			incomplete: "Showing the first cards only.",
+		},
 		projects: {
 			Examples: "Examples",
 			Unfiled: "Unfiled",
