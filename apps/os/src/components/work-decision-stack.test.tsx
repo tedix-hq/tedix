@@ -82,6 +82,7 @@ describe("Deck standing approval", () => {
 			actionKind: "home.tool_write",
 			toolSlug: "notes.update_note",
 			verb: "update",
+			expiresInDays: 30,
 		});
 		expect(state.resolve).toHaveBeenCalledWith(
 			expect.objectContaining({ id: "approval-1", status: "approved" }),

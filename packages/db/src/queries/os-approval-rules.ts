@@ -4,6 +4,8 @@ import {
 	eq,
 	getColumns,
 	isNull,
+	lt,
+	or,
 	sql,
 	type SQLWrapper,
 } from "drizzle-orm";
@@ -129,6 +131,7 @@ export function evaluateRuntimeApprovalPolicy(
 		actionType: string;
 		payload: Record<string, unknown>;
 	},
+	now?: string,
 ) {
 	const { payload } = approval;
 	const tool = typeof payload.toolName === "string" ? payload.toolName : null;
@@ -148,6 +151,7 @@ export function evaluateRuntimeApprovalPolicy(
 		riskLevel: organizationApprovalRisk(payload.riskTier),
 		toolSlug: app && tool ? `${app}.${tool}` : null,
 		verb,
+		now,
 	});
 }
 
@@ -248,12 +252,14 @@ export async function getOsApprovalRule(
 
 /**
  * Enable or disable a rule inside its organization. Disabling stamps
- * `disabled_at`; re-enabling clears it.
+ * `disabled_at`; re-enabling clears it. A given `expiresAt` replaces the
+ * rule's expiry, which is how an expired standing approval is renewed.
  */
 export async function setOsApprovalRuleEnabled(
 	db: DbQueryClient,
 	params: OsApprovalRuleScopeParams,
 	enabled: boolean,
+	expiresAt?: string | null,
 ): Promise<OsApprovalRuleRow | undefined> {
 	const osApprovalRules = coreTable(db, d1OsApprovalRules);
 	const update = db
@@ -261,6 +267,7 @@ export async function setOsApprovalRuleEnabled(
 		.set({
 			enabled,
 			disabledAt: enabled ? null : new Date().toISOString(),
+			...(expiresAt === undefined ? {} : { expiresAt }),
 		})
 		.where(
 			and(
@@ -274,6 +281,30 @@ export async function setOsApprovalRuleEnabled(
 		bumpPolicyRevision(db, params.organizationId),
 	]);
 	return rows[0];
+}
+
+/**
+ * Record that a standing approval just approved a request. Not a policy
+ * change, so the policy revision stays put; an older time never overwrites a newer one.
+ */
+export async function recordOsApprovalRuleUse(
+	db: DbQueryClient,
+	params: OsApprovalRuleScopeParams & { usedAt: string },
+): Promise<void> {
+	const osApprovalRules = coreTable(db, d1OsApprovalRules);
+	await db
+		.update(osApprovalRules)
+		.set({ lastUsedAt: params.usedAt })
+		.where(
+			and(
+				eq(osApprovalRules.organizationId, params.organizationId),
+				eq(osApprovalRules.id, params.ruleId),
+				or(
+					isNull(osApprovalRules.lastUsedAt),
+					lt(osApprovalRules.lastUsedAt, params.usedAt),
+				),
+			),
+		);
 }
 
 export async function deleteOsApprovalRule(

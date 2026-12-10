@@ -38,9 +38,19 @@ export const OsApprovalRuleSchema = z.object({
 		.describe(
 			"Lifecycle marker: set when the rule was disabled; null while the rule is enabled or was never disabled",
 		),
+	/** After this instant a standing approval stops approving; null never expires. */
+	expiresAt: z.string().nullable(),
+	/** When the rule last auto-approved a request; null if it never has. */
+	lastUsedAt: z.string().nullable(),
 });
 
 export type OsApprovalRule = z.infer<typeof OsApprovalRuleSchema>;
+
+/** How long a standing approval lasts: 1, 7 or 30 days, or null for no end. */
+export const OsApprovalRuleDurationSchema = z
+	.union([z.literal(1), z.literal(7), z.literal(30)])
+	.nullable()
+	.describe("Days until the standing approval expires; null never expires");
 
 export const OsApprovalRuleMatchSchema = z.object({
 	approvalId: z.string(),
@@ -59,7 +69,7 @@ export const osApprovalRulesContract = oc
 				path: "" as `/${string}`,
 				summary: "Create an auto-approval rule",
 				description:
-					"Create an enabled standing approval for an action kind and optional exact tool and verb. Repeated creation of the same scope returns its enabled rule. Rules apply at creation and through the manual sweep; destructive actions never match.",
+					"Create an enabled standing approval for an action kind and optional exact tool and verb, lasting expiresInDays (1, 7 or 30) or with no end. Repeated creation of the same scope returns its rule, renewed when expired or when a duration is given. Rules apply at creation and through the manual sweep; destructive actions never match; an expired rule stops approving.",
 				successStatus: 201,
 			})
 			.input(
@@ -80,8 +90,13 @@ export const osApprovalRulesContract = oc
 							OrganizationApprovalRuleSchema.shape.approverId.default(null),
 						toolSlug: z.string().trim().min(1).max(500).optional(),
 						verb: z.string().trim().min(1).max(100).optional(),
+						expiresInDays: OsApprovalRuleDurationSchema.optional(),
 					})
 					.strict()
+					.refine(
+						(input) => !input.expiresInDays || input.decision === "approve",
+						"Only a standing approval can expire",
+					)
 					.refine(
 						(input) =>
 							OrganizationApprovalRuleSchema.safeParse({
@@ -112,12 +127,20 @@ export const osApprovalRulesContract = oc
 				method: "POST",
 				path: "/{ruleId}/enabled",
 				summary: "Enable or disable an auto-approval rule",
+				description:
+					"Turning a standing approval on with expiresInDays (1, 7, 30 or null for no end) sets how long it lasts from now; this renews an expired rule.",
 			})
 			.input(
-				z.object({
-					ruleId: z.uuid(),
-					enabled: z.boolean(),
-				}),
+				z
+					.object({
+						ruleId: z.uuid(),
+						enabled: z.boolean(),
+						expiresInDays: OsApprovalRuleDurationSchema.optional(),
+					})
+					.refine(
+						(input) => input.enabled || input.expiresInDays === undefined,
+						"Only turning a rule on can set how long it lasts",
+					),
 			)
 			.output(z.object({ rule: OsApprovalRuleSchema })),
 

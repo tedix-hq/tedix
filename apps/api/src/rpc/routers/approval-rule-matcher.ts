@@ -3,6 +3,7 @@ import type { DbQueryClient } from "@tedix/db/query-client";
 import {
 	getOrganizationApprovalPolicy,
 	evaluateRuntimeApprovalPolicy,
+	recordOsApprovalRuleUse,
 } from "@tedix/db/queries/os-approval-rules";
 import type { OsApprovalRuleRow } from "@tedix/db/schema/os-approval-rules";
 import { parseDeclaredToolClass } from "@tedix/api-contract/utils/tool-declared-class";
@@ -21,14 +22,17 @@ interface RuleApproval {
  * payload that carries the tool's declared class never reaches this list.
  */
 const forbidden = new Set<string>([...DESTRUCTIVE_VERBS, "deploy", "takeover"]);
+/** An expired rule never matches at or after its `expiresAt`. */
 export function matchingApprovalRule(
 	approval: RuleApproval,
 	rules: readonly OsApprovalRuleRow[],
+	now = new Date().toISOString(),
 ): ApprovalRuleMatch | undefined {
 	const payload = approval.payload;
 	const evaluation = evaluateRuntimeApprovalPolicy(
 		{ organizationId: approval.orgId, revision: 0, rules },
 		approval,
+		now,
 	);
 	if (!evaluation.automaticApprovalAllowed) return undefined;
 	rules = rules.filter((rule) => evaluation.matchedRuleIds.includes(rule.id));
@@ -72,10 +76,29 @@ export async function findApprovalRule(
 	if (approval.orgId !== organizationId) return undefined;
 	try {
 		const policy = await getOrganizationApprovalPolicy(db, organizationId);
-		return matchingApprovalRule(approval, policy.rules);
+		const match = matchingApprovalRule(approval, policy.rules);
+		if (match) await recordRuleUse(db, organizationId, match.id);
+		return match;
 	} catch {
 		// An unavailable rule store never releases an approval or discards its card.
 		console.warn("[approval.rules] standing rule lookup unavailable");
 		return undefined;
+	}
+}
+
+/** Last use is display data: failing to record it never fails the approval. */
+export async function recordRuleUse(
+	db: DbQueryClient,
+	organizationId: string,
+	ruleId: string,
+) {
+	try {
+		await recordOsApprovalRuleUse(db, {
+			organizationId,
+			ruleId,
+			usedAt: new Date().toISOString(),
+		});
+	} catch {
+		console.warn("[approval.rules] last use not recorded");
 	}
 }

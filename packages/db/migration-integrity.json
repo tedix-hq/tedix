@@ -2404,6 +2404,10 @@
 		{
 			"name": "20261210042029_owner_answers_for_lead/migration.sql",
 			"sha256": "41d22a58e9332741ebb5241b3207c05ad7952509bdf91a644dae216dcfa168d6"
+		},
+		{
+			"name": "20261210050219_approval_rule_expiry/migration.sql",
+			"sha256": "3ca54add439e8648fa1032531b782ab35985cc09ba2eadff810a1bbdc251fdda"
 		}
 	]
 }

@@ -23,6 +23,7 @@ import {
 	getOrganizationApprovalPolicy,
 	setOsApprovalRuleEnabled,
 } from "@tedix/db/queries/os-approval-rules";
+import { approvalRuleInForce } from "@tedix/api-contract/utils/organization-approval-policy";
 
 import type { OsApprovalRuleRow } from "@tedix/db/schema/os-approval-rules";
 import { withOrg } from "../org-scope";
@@ -36,7 +37,7 @@ import {
 	hasRequiredScope,
 } from "../orpc";
 import { OS_APPROVAL_RULES_AUDIT, osAudit } from "../os-audit";
-import { matchingApprovalRule } from "./approval-rule-matcher";
+import { matchingApprovalRule, recordRuleUse } from "./approval-rule-matcher";
 import { resolveCreator } from "./os-workspaces-shared";
 import { verifiedActiveUserMembership } from "./work-items-principal";
 import { requireActivePrincipal } from "@tedix/db/queries/work-items/factory-validation";
@@ -84,7 +85,18 @@ function mapRule(row: OsApprovalRuleRow): OsApprovalRule {
 		createdById: row.createdById,
 		createdAt: row.createdAt,
 		disabledAt: row.disabledAt,
+		expiresAt: row.expiresAt,
+		lastUsedAt: row.lastUsedAt,
 	};
+}
+
+/** The expiry for a chosen duration from now; undefined keeps the stored one. */
+function expiryFor(
+	days: 1 | 7 | 30 | null | undefined,
+	now: number,
+): string | null | undefined {
+	if (days === undefined) return undefined;
+	return days === null ? null : new Date(now + days * 86_400_000).toISOString();
 }
 
 async function assertWorkPolicyAuthority(
@@ -139,8 +151,23 @@ const createProcedure = manageRules.create
 							rule.toolSlug === (input.toolSlug ?? null) &&
 							rule.verb === (input.verb ?? null),
 					);
+		const expiresAt = expiryFor(input.expiresInDays, Date.now());
 		if (existing) {
-			return { rule: mapRule(existing) };
+			// Saving the same scope again renews an expired rule or applies a
+			// newly chosen duration; otherwise it returns the rule unchanged.
+			const expired = !approvalRuleInForce(existing, new Date().toISOString());
+			if (
+				existing.decision !== "approve" ||
+				(!expired && expiresAt === undefined)
+			)
+				return { rule: mapRule(existing) };
+			const renewed = await setOsApprovalRuleEnabled(
+				db,
+				{ organizationId, ruleId: existing.id },
+				true,
+				expiresAt ?? null,
+			);
+			return { rule: mapRule(renewed ?? existing) };
 		}
 		const creator = resolveCreator(context);
 		const row = await createOsApprovalRule(db, {
@@ -156,6 +183,7 @@ const createProcedure = manageRules.create
 			approverType: input.approverType,
 			approverId: input.approverId,
 			enabled: true,
+			expiresAt: expiresAt ?? null,
 			createdByKind: creator.kind,
 			createdById: creator.id,
 			createdAt: new Date().toISOString(),
@@ -182,6 +210,11 @@ const setEnabledProcedure = manageRules.setEnabled
 		if (!existing)
 			throw createError(ErrorCodes.NOT_FOUND, "Approval rule not found");
 		await assertWorkPolicyAuthority(context, organizationId, existing.subject);
+		if (input.expiresInDays !== undefined && existing.decision !== "approve")
+			throw createError(
+				ErrorCodes.BAD_REQUEST,
+				"Only a standing approval can expire",
+			);
 		if (input.enabled && existing.decision === "require_approval")
 			await requireActivePrincipal(queryDb(context), {
 				orgId: organizationId,
@@ -192,6 +225,7 @@ const setEnabledProcedure = manageRules.setEnabled
 			queryDb(context),
 			{ organizationId, ruleId: input.ruleId },
 			input.enabled,
+			expiryFor(input.expiresInDays, Date.now()),
 		);
 		if (!row) {
 			throw createError(ErrorCodes.NOT_FOUND, "Approval rule not found");
@@ -280,6 +314,7 @@ const applyProcedure = manageRules.apply
 				throw error;
 			}
 			ruleMatches.push({ approvalId: approval.id, ruleId: rule.id });
+			await recordRuleUse(queryDb(context), organizationId, rule.id);
 		}
 
 		return { resolved: ruleMatches.length, ruleMatches };

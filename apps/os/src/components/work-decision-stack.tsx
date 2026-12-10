@@ -12,7 +12,11 @@ import {
 	MachineApprovalReview,
 	machineApprovalData,
 } from "@/components/machine-approval-review";
-import { useContext } from "react";
+import { useContext, useState } from "react";
+import {
+	RuleDurationPicker,
+	type RuleDuration,
+} from "@/components/rule-duration-picker";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@/components/kumo/link";
 import {
@@ -35,6 +39,7 @@ export function ApprovalDecisionCard({
 }) {
 	const client = useQueryClient();
 	const optimistic = useContext(OptimisticDeckDecisionContext);
+	const [ruleDuration, setRuleDuration] = useState<RuleDuration>(30);
 	const query = useQuery({
 		...osQuery.tediApprovals.getById.queryOptions({ input: { id } }),
 		...workRefreshOptions,
@@ -87,6 +92,7 @@ export function ApprovalDecisionCard({
 				actionKind: approval.actionType,
 				toolSlug,
 				verb,
+				expiresInDays: ruleDuration,
 			});
 			if (!optimistic)
 				await client.invalidateQueries({
@@ -161,7 +167,18 @@ export function ApprovalDecisionCard({
 											{
 												id: "always",
 												label: "Always allow this",
-												confirm: `Automatically approve future ${verb} requests${appLabel(appSlug) ? ` in ${appLabel(appSlug)}` : ""} across this organization? Other tools and destructive actions still require review. You can disable the rule in Approvals.`,
+												confirm: `Automatically approve future ${verb} requests${appLabel(appSlug) ? ` in ${appLabel(appSlug)}` : ""} across this organization? Other tools and destructive actions still require review. When the rule ends, requests go back to a person; you can renew or turn it off in Approvals.`,
+												confirmContent: (
+													<div className="grid gap-1.5">
+														<Text as="span" role="label" tone="secondary">
+															How long it lasts
+														</Text>
+														<RuleDurationPicker
+															value={ruleDuration}
+															onChange={setRuleDuration}
+														/>
+													</div>
+												),
 											},
 										]
 									: []),

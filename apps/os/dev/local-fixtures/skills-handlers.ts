@@ -946,11 +946,16 @@ export const skillHandlers: Record<string, (input: never) => unknown> = {
 	"osApprovalRules/setEnabled": (input: {
 		ruleId: string;
 		enabled: boolean;
+		expiresInDays?: 1 | 7 | 30 | null;
 	}) => {
 		const rule = state.approvalRules.find((row) => row.id === input.ruleId);
 		if (!rule) throw new RpcError("NOT_FOUND", "Approval rule not found");
 		rule.enabled = input.enabled;
 		rule.disabledAt = input.enabled ? null : now();
+		if (input.expiresInDays !== undefined)
+			rule.expiresAt = input.expiresInDays
+				? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
+				: null;
 		return { rule };
 	},
 	"osApprovalRules/delete": (input: { ruleId: string }) => {

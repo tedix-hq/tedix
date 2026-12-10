@@ -7049,6 +7049,8 @@ export const osApprovalRules = pgTable(
 				),
 			),
 		disabledAt: text("disabled_at"),
+		expiresAt: text("expires_at"),
+		lastUsedAt: text("last_used_at"),
 	},
 	(t) => [
 		index("os_approval_rules_org_kind_idx").on(

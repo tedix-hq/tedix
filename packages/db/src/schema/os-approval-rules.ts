@@ -50,6 +50,13 @@ export const osApprovalRules = sqliteTable(
 			.default(sql`(datetime('now'))`),
 		/** When the rule was last disabled (ISO 8601); null while enabled. */
 		disabledAt: text("disabled_at"),
+		/**
+		 * ISO 8601 instant after which a standing approval stops approving;
+		 * null never expires. Only `approve` rules carry one.
+		 */
+		expiresAt: text("expires_at"),
+		/** When this rule last auto-approved a request (ISO 8601). */
+		lastUsedAt: text("last_used_at"),
 	},
 	(table) => [
 		index("os_approval_rules_org_kind_idx").on(

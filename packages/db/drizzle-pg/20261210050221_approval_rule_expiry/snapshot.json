@@ -1,0 +1,73 @@
+{
+	"type": "diff",
+	"version": "9",
+	"dialect": "postgres",
+	"id": "dbfbf7d9-5839-40bd-aa6a-92c1fce00811",
+	"prevIds": ["05f1b69c-7115-40be-99c5-7d89aea957f2"],
+	"footprints": [
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_approval_rules",
+				"expires_at"
+			],
+			"writes": [
+				"s|col|public.os_approval_rules.expires_at",
+				"n|col|public.os_approval_rules.expires_at",
+				"e|col|public.os_approval_rules.expires_at"
+			],
+			"reads": ["n|tbl|public.os_approval_rules", "n|sch|public"]
+		},
+		{
+			"statementType": "add_column",
+			"statementTarget": [
+				"column",
+				"public",
+				"os_approval_rules",
+				"last_used_at"
+			],
+			"writes": [
+				"s|col|public.os_approval_rules.last_used_at",
+				"n|col|public.os_approval_rules.last_used_at",
+				"e|col|public.os_approval_rules.last_used_at"
+			],
+			"reads": ["n|tbl|public.os_approval_rules", "n|sch|public"]
+		}
+	],
+	"deltas": [
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_approval_rules",
+				"name": "expires_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		},
+		{
+			"op": "create",
+			"row": {
+				"schema": "public",
+				"table": "os_approval_rules",
+				"name": "last_used_at",
+				"type": "text",
+				"typeSchema": null,
+				"notNull": false,
+				"dimensions": 0,
+				"default": null,
+				"generated": null,
+				"identity": null,
+				"entityType": "columns"
+			}
+		}
+	]
+}

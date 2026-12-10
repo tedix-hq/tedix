@@ -16,6 +16,20 @@ export function organizationApprovalRisk(value: unknown): unknown {
 		return "high";
 	return value;
 }
+/**
+ * Whether a rule still applies at `now`. An expired standing approval stops
+ * approving and its requests go back to a person; requirements never expire.
+ */
+export function approvalRuleInForce(
+	rule: Pick<OrganizationApprovalRule, "enabled" | "decision" | "expiresAt">,
+	now: string,
+): boolean {
+	return (
+		rule.enabled &&
+		!(rule.decision === "approve" && rule.expiresAt && rule.expiresAt <= now)
+	);
+}
+
 export interface OrganizationApprovalRequirement {
 	key: string;
 	authorityKey: string;
@@ -34,6 +48,8 @@ export function evaluateOrganizationApprovalPolicy(input: {
 	toolSlug?: string | null;
 	verb?: string | null;
 	explicitAuthorities?: readonly string[];
+	/** ISO 8601 evaluation instant; defaults to the current time. */
+	now?: string;
 }) {
 	const { policy } = input;
 	const requirements: OrganizationApprovalRequirement[] = [];
@@ -58,6 +74,7 @@ export function evaluateOrganizationApprovalPolicy(input: {
 		Number.isSafeInteger(policy.revision) &&
 		policy.revision >= 0;
 	const matchedRuleIds: string[] = [];
+	const now = input.now ?? new Date().toISOString();
 	for (const candidate of policy.rules) {
 		const parsed = OrganizationApprovalRuleSchema.safeParse(candidate);
 		if (!parsed.success) {
@@ -65,7 +82,11 @@ export function evaluateOrganizationApprovalPolicy(input: {
 			continue;
 		}
 		const rule = parsed.data;
-		if (!rule.enabled || rule.organizationId !== input.organizationId) continue;
+		if (
+			!approvalRuleInForce(rule, now) ||
+			rule.organizationId !== input.organizationId
+		)
+			continue;
 		if (rule.subject !== "both" && rule.subject !== input.subject) continue;
 		if (
 			rule.actionKind !== input.actionKind &&

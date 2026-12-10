@@ -14,6 +14,8 @@ export const OrganizationApprovalRuleSchema = z
 		approverType: z.enum(["user", "tedi"]).nullable(),
 		approverId: z.string().min(1).nullable(),
 		enabled: z.boolean(),
+		/** A standing approval stops approving at this instant; null never expires. */
+		expiresAt: z.iso.datetime().nullable().optional(),
 	})
 	.superRefine((rule, ctx) => {
 		const invalid = (message: string) =>
@@ -30,6 +32,8 @@ export const OrganizationApprovalRuleSchema = z
 				invalid(
 					"Standing approval is runtime-only and cannot name an approver",
 				);
+		} else if (rule.expiresAt) {
+			invalid("Only a standing approval can expire");
 		} else if (!rule.authorityKey || !rule.approverId || !rule.approverType) {
 			invalid("An approval requirement needs an authority and named approver");
 		}

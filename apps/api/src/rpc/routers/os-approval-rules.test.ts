@@ -353,6 +353,61 @@ describe("apply sweep", () => {
 		await expect(c.org1.apply()).resolves.toMatchObject({ resolved: 1 });
 	});
 
+	it("stops approving at the rule's expiry, records last use, and resumes when renewed", async () => {
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			const fixture = createFixture();
+			const c = clients(fixture);
+			vi.setSystemTime(new Date("2026-12-10T12:00:00.000Z"));
+			const { rule } = await c.org1.create({
+				actionKind: "cron_job",
+				expiresInDays: 1,
+			});
+			expect(rule).toMatchObject({
+				expiresAt: "2026-12-11T12:00:00.000Z",
+				lastUsedAt: null,
+			});
+
+			await seedApproval(fixture, {
+				id: "11111111-1111-4111-8111-111111111111",
+			});
+			vi.setSystemTime(new Date("2026-12-11T11:59:59.999Z"));
+			await expect(c.org1.apply()).resolves.toMatchObject({ resolved: 1 });
+			expect((await c.org1.list()).items[0]?.lastUsedAt).toBe(
+				"2026-12-11T11:59:59.999Z",
+			);
+
+			// At the expiry instant the rule no longer approves; a person decides.
+			await seedApproval(fixture, {
+				id: "22222222-2222-4222-8222-222222222222",
+			});
+			vi.setSystemTime(new Date("2026-12-11T12:00:00.000Z"));
+			await expect(c.org1.apply()).resolves.toMatchObject({ resolved: 0 });
+			expect(
+				(await approvalRow(fixture, "22222222-2222-4222-8222-222222222222"))
+					?.status,
+			).toBe("pending");
+
+			// Saving the same scope again renews it instead of adding a duplicate.
+			const again = await c.org1.create({ actionKind: "cron_job" });
+			expect(again.rule).toMatchObject({ id: rule.id, expiresAt: null });
+			await c.org1.setEnabled({
+				ruleId: rule.id,
+				enabled: true,
+				expiresInDays: 7,
+			});
+			expect((await c.org1.list()).items).toEqual([
+				expect.objectContaining({
+					id: rule.id,
+					expiresAt: "2026-12-18T12:00:00.000Z",
+				}),
+			]);
+			await expect(c.org1.apply()).resolves.toMatchObject({ resolved: 1 });
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("skips expired-but-still-pending approvals cleanly", async () => {
 		const fixture = createFixture();
 		const c = clients(fixture);

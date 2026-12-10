@@ -2439,7 +2439,9 @@ export const CORE_COPY_PLAN: CoreCopyPlanEntry[] = [
 			"created_by_kind": "value",
 			"created_by_id": "value",
 			"created_at": "value",
-			"disabled_at": "value"
+			"disabled_at": "value",
+			"expires_at": "value",
+			"last_used_at": "value"
 		}
 	},
 	{
