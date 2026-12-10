@@ -35,6 +35,9 @@ const blueprintsApi = vi.hoisted(() => ({
 	instantiateFromGallery: vi.fn(),
 	export: vi.fn(),
 	import: vi.fn(),
+	archive: vi.fn(),
+	restore: vi.fn(),
+	delete: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -1417,6 +1420,94 @@ describe("gallery visibility toggle", () => {
 		await flush();
 
 		expect(container.textContent).not.toContain("Publish to gallery");
+	});
+});
+
+describe("archive, restore and delete", () => {
+	function openTemplate(status: "draft" | "archived") {
+		blueprintsApi.list.mockResolvedValue({
+			items: [blueprintFixture({ status })],
+			truncated: false,
+		});
+		blueprintsApi.get.mockResolvedValue({
+			blueprint: blueprintFixture({ status }),
+			currentRevision: revisionFixture(),
+		});
+		const container = renderPage();
+		return container;
+	}
+
+	it("archives after confirmation and never offers permanent delete on a live template", async () => {
+		const container = openTemplate("draft");
+		blueprintsApi.archive.mockResolvedValue({
+			blueprint: blueprintFixture({ status: "archived" }),
+		});
+		await flush();
+		click(findButton(container, "Reporting workspace"));
+		await flush();
+
+		expect(container.textContent).not.toContain("Delete permanently");
+		click(findButton(container, "Archive"));
+		await flush();
+		expect(blueprintsApi.archive).not.toHaveBeenCalled();
+		const confirm = [...document.body.querySelectorAll("button")].find(
+			(b) => b.textContent === "Archive" && b.closest("[role=alertdialog]"),
+		);
+		click(confirm as HTMLButtonElement);
+		await flush();
+
+		expect(blueprintsApi.archive).toHaveBeenCalledWith({
+			blueprintId: BLUEPRINT_ID,
+		});
+	});
+
+	it("restores an archived template", async () => {
+		const container = openTemplate("archived");
+		blueprintsApi.restore.mockResolvedValue({
+			blueprint: blueprintFixture({ status: "draft" }),
+		});
+		await flush();
+		click(container.querySelector<HTMLElement>('[role="switch"]')!);
+		await flush();
+		click(findButton(container, "Reporting workspace"));
+		await flush();
+
+		click(findButton(container, "Restore"));
+		await flush();
+
+		expect(blueprintsApi.restore).toHaveBeenCalledWith({
+			blueprintId: BLUEPRINT_ID,
+		});
+	});
+
+	it("shows the refusal when permanent delete is not allowed", async () => {
+		const container = openTemplate("archived");
+		blueprintsApi.delete.mockRejectedValue(
+			Object.assign(new Error("Forbidden"), { code: "FORBIDDEN" }),
+		);
+		await flush();
+		click(container.querySelector<HTMLElement>('[role="switch"]')!);
+		await flush();
+		click(findButton(container, "Reporting workspace"));
+		await flush();
+
+		click(findButton(container, "Delete permanently"));
+		await flush();
+		expect(document.body.textContent).toContain(
+			"All of its versions are deleted",
+		);
+		const confirm = [...document.body.querySelectorAll("button")].find(
+			(b) =>
+				b.textContent === "Delete permanently" &&
+				b.closest("[role=alertdialog]"),
+		);
+		click(confirm as HTMLButtonElement);
+		await flush();
+
+		expect(blueprintsApi.delete).toHaveBeenCalledWith({
+			blueprintId: BLUEPRINT_ID,
+		});
+		expect(document.body.textContent).toContain("os:admin");
 	});
 });
 

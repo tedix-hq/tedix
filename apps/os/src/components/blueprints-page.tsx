@@ -42,6 +42,8 @@ import {
 import { Badge, type BadgeVariant } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
 import { ClipboardText } from "@/components/kumo/clipboard-text";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { errorMessage, isAuthorizationError } from "@/lib/orpc-error";
 import { blueprintShareUrl } from "@/components/blueprint-landing-page";
 import { IconFrame } from "@/components/kumo/icon-frame";
 import { Link } from "@/components/kumo/link";
@@ -105,6 +107,19 @@ export function blueprintStatusVariant(
 	status: OsBlueprintStatus,
 ): BadgeVariant {
 	return STATUS_VARIANTS[status];
+}
+
+/** Why a template archive, restore or delete was refused, in plain words. */
+export function templateActionRefusal(
+	error: unknown,
+	action: "archive" | "restore" | "delete",
+): string {
+	if (isAuthorizationError(error))
+		return `You are not allowed to ${action} this template. Ask an organization admin (permission os:admin) to do it.`;
+	return errorMessage(
+		error,
+		`Something went wrong and we could not ${action} this template.`,
+	);
 }
 
 export function revisionIndicator(currentRevisionId: string | null): string {
@@ -1134,6 +1149,40 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 		},
 	});
 
+	const [confirming, setConfirming] = useState<"archive" | "delete" | null>(
+		null,
+	);
+	const refreshAfterChange = () => {
+		queryClient.invalidateQueries({
+			queryKey: blueprintDetailQueryOptions(blueprintId).queryKey,
+		});
+		queryClient.invalidateQueries({ queryKey: osQueryKeys.blueprints() });
+		queryClient.invalidateQueries({
+			queryKey: blueprintGalleryQueryOptions(BLUEPRINT_GALLERY_LIMIT).queryKey,
+		});
+	};
+	const archive = useMutation({
+		mutationFn: () => osApi.osWorkspaces.blueprints.archive({ blueprintId }),
+		onSuccess: () => {
+			setConfirming(null);
+			refreshAfterChange();
+		},
+	});
+	const restore = useMutation({
+		mutationFn: () => osApi.osWorkspaces.blueprints.restore({ blueprintId }),
+		onSuccess: refreshAfterChange,
+	});
+	const deletePermanently = useMutation({
+		mutationFn: () => osApi.osWorkspaces.blueprints.delete({ blueprintId }),
+		onSuccess: () => {
+			setConfirming(null);
+			queryClient.removeQueries({
+				queryKey: blueprintDetailQueryOptions(blueprintId).queryKey,
+			});
+			refreshAfterChange();
+		},
+	});
+
 	const exportPackage = useMutation({
 		mutationFn: (revisionId?: string) =>
 			osApi.osWorkspaces.blueprints.export({ blueprintId, revisionId }),
@@ -1351,6 +1400,87 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 					</div>
 				</>
 			)}
+
+			<div className="grid gap-2">
+				<EditorLabel>Archive</EditorLabel>
+				<div className="flex flex-wrap items-center gap-2">
+					{blueprint.status === "archived" ? (
+						<>
+							<Button
+								size="sm"
+								variant="outline"
+								loading={restore.isPending}
+								disabled={restore.isPending}
+								onClick={() => restore.mutate()}
+							>
+								{restore.isPending ? "Restoring…" : "Restore"}
+							</Button>
+							<Button
+								size="sm"
+								variant="destructive"
+								onClick={() => {
+									deletePermanently.reset();
+									setConfirming("delete");
+								}}
+							>
+								<Trash size={14} /> Delete permanently
+							</Button>
+						</>
+					) : (
+						<Button
+							size="sm"
+							variant="outline"
+							onClick={() => {
+								archive.reset();
+								setConfirming("archive");
+							}}
+						>
+							Archive
+						</Button>
+					)}
+				</div>
+				{restore.isError && (
+					<Alert variant="destructive">
+						<AlertTitle>Restoring failed</AlertTitle>
+						<AlertDescription>
+							{templateActionRefusal(restore.error, "restore")}
+						</AlertDescription>
+					</Alert>
+				)}
+			</div>
+			<ConfirmDialog
+				open={confirming === "archive"}
+				onOpenChange={(open) => !open && setConfirming(null)}
+				title="Archive this template?"
+				description="It can no longer be used to create workspaces and leaves the gallery. Its versions are kept, and you can restore it later."
+				confirmLabel="Archive"
+				pendingLabel="Archiving…"
+				retryLabel="Try again"
+				isPending={archive.isPending}
+				error={
+					archive.isError
+						? templateActionRefusal(archive.error, "archive")
+						: undefined
+				}
+				onConfirm={() => archive.mutate()}
+			/>
+			<ConfirmDialog
+				open={confirming === "delete"}
+				onOpenChange={(open) => !open && setConfirming(null)}
+				title="Delete this template permanently?"
+				description="All of its versions are deleted and this cannot be undone. Workspaces already created from it keep their record of where they came from."
+				confirmLabel="Delete permanently"
+				pendingLabel="Deleting…"
+				retryLabel="Try again"
+				destructive
+				isPending={deletePermanently.isPending}
+				error={
+					deletePermanently.isError
+						? templateActionRefusal(deletePermanently.error, "delete")
+						: undefined
+				}
+				onConfirm={() => deletePermanently.mutate()}
+			/>
 		</Surface>
 	);
 }
