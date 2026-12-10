@@ -89,7 +89,16 @@ function callCostLedgerConditions(filters: UsageLedgerFilters): SQL[] {
 	if (filters.to) conditions.push(lte(tediCallCosts.snapshotAt, filters.to));
 	if (filters.tediId) conditions.push(eq(tediCallCosts.tediId, filters.tediId));
 	if (filters.source) conditions.push(eq(tediCallCosts.source, filters.source));
-	if (filters.model) conditions.push(eq(tediCallCosts.model, filters.model));
+	if (filters.model) {
+		// People see provider deployment ids (us.amazon.nova-micro-v1:0) in the
+		// chat picker and on provider cards; rows store the normalized model.
+		conditions.push(
+			or(
+				eq(tediCallCosts.model, filters.model),
+				eq(tediCallCosts.deployment, filters.model),
+			)!,
+		);
+	}
 	if (filters.includeUnattributed === false) {
 		// "unattributed" is now a sessionType value (no tedi/kernel metadata on the
 		// source gateway log row), not a sentinel `source` string.

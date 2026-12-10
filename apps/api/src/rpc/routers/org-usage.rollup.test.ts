@@ -510,6 +510,30 @@ describe("organization usage from daily rollups", () => {
 		expectSameMoney(fromRollups.result.totals, raw.result.totals);
 		expect(fromRollups.rawRows).toBeLessThan(raw.rawRows / 5);
 	});
+
+	it("filters by the provider deployment id as well as the model", async () => {
+		const { db, call } = await fixture();
+		await seedLedger(call);
+		const ledger = () =>
+			createRouterClient(orgUsageContractRouter, {
+				context: context(db),
+			}).getBillingLedger({
+				organizationId: ORG,
+				period: "30d",
+				model: "deployment-x",
+				limit: 1000,
+			});
+		const raw = await ledger();
+		expect(raw.rows.length).toBeGreaterThan(0);
+		expect(raw.rows.every((row) => row.deployment === "deployment-x")).toBe(
+			true,
+		);
+		expect(raw.pagination.totalRows).toBe(raw.rows.length);
+		await rebuildClosedCostRollups(db, NOW);
+		const fromRollups = await ledger();
+		expect(fromRollups.pagination).toEqual(raw.pagination);
+		expectSameMoney(fromRollups.totals, raw.totals);
+	});
 });
 
 function evidenceRow(

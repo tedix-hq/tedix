@@ -658,7 +658,7 @@ async function loadCostDrilldownParts(
 					(row) =>
 						(!tediId || row.tediId === tediId) &&
 						(!source || row.source === source) &&
-						(!model || row.model === model) &&
+						(!model || row.model === model || row.deployment === model) &&
 						(includeUnattributed || row.sessionType !== "unattributed"),
 				)
 				.flatMap((row) => {
