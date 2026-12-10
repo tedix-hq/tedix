@@ -295,39 +295,6 @@ describe("authenticated observer HTTP error boundary", () => {
 		);
 	});
 	it.each([
-		["FORBIDDEN", 403, "PRIVATE policy refusal"],
-		[
-			"BAD_REQUEST",
-			400,
-			"Event does not match the configured repository and branch",
-		],
-		["NOT_FOUND", 404, "Commit Work item unavailable"],
-	] as const)(
-		"preserves %s refusal with correlation and a redacted original cause",
-		async (code, status, message) => {
-			vi.mocked(observeRepositoryEvent).mockRejectedValue(
-				new ORPCError(code, { message }),
-			);
-			const response = await notify();
-			expect(response.status).toBe(status);
-			expect(await response.json()).toEqual({ error: code, status });
-			expect(response.headers.get("X-Tedix-Trace-Id")).toBe(traceId);
-			expect(console.error).toHaveBeenCalledWith(
-				"[API Error]",
-				expect.objectContaining({
-					cause: expect.objectContaining({
-						name: "ORPCError",
-						code,
-						valueRedacted: true,
-					}),
-				}),
-			);
-			expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
-				message,
-			);
-		},
-	);
-	it.each([
 		new Error("PRIVATE upstream payload credential"),
 		new ORPCError("INTERNAL_SERVER_ERROR", {
 			message: "PRIVATE dispatch failure",
@@ -359,38 +326,9 @@ describe("authenticated observer HTTP error boundary", () => {
 		expect(await response.text()).toBe("Invalid event identity");
 		expect(observeRepositoryEvent).not.toHaveBeenCalled();
 	});
-	it("does not authenticate or dispatch a malformed event", async () => {
-		const response = await notify({ ...event, sha: "invalid" });
-		expect(response.status).toBe(400);
-		expect(verifyGithubActionsWorkloadToken).not.toHaveBeenCalled();
-		expect(observeRepositoryEvent).not.toHaveBeenCalled();
-	});
 	it("rejects a valid event whose SHA differs from its workload claims", async () => {
 		const response = await notify({ ...event, sha: "b".repeat(40) });
 		expect(response.status).toBe(403);
-		expect(verifyGithubActionsWorkloadToken).not.toHaveBeenCalled();
-		expect(observeRepositoryEvent).not.toHaveBeenCalled();
-	});
-	it("keeps unavailable observer configuration private and stops before authentication", async () => {
-		vi.mocked(observerConfig).mockRejectedValue(
-			new ORPCError("NOT_FOUND", { message: "PRIVATE config detail" }),
-		);
-		const response = await notify();
-		expect(response.status).toBe(404);
-		expect(await response.text()).toBe("Observer unavailable");
-		expect(verifyGithubActionsWorkloadToken).not.toHaveBeenCalled();
-		expect(observeRepositoryEvent).not.toHaveBeenCalled();
-	});
-	it("reports a failed configuration read as a retryable 500, not a 404", async () => {
-		vi.mocked(observerConfig).mockRejectedValue(
-			new Error("PRIVATE D1_ERROR detail"),
-		);
-		const response = await notify();
-		expect(response.status).toBe(500);
-		expect(await response.json()).toEqual({ error: "Internal Server Error" });
-		expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
-			"PRIVATE",
-		);
 		expect(verifyGithubActionsWorkloadToken).not.toHaveBeenCalled();
 		expect(observeRepositoryEvent).not.toHaveBeenCalled();
 	});

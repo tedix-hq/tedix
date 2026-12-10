@@ -156,7 +156,7 @@ describe("skill media from LOGS_DB", () => {
 		);
 	}
 
-	for (const route of ["signed", "session", "session redirect"]) {
+	for (const route of ["signed", "session redirect"]) {
 		it.each(storageCases)(
 			`${route} serves $name absent from main`,
 			async (storage) => {

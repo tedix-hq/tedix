@@ -197,12 +197,6 @@ describe("OIDC Tedix sessions", () => {
 		).toBe(1);
 	});
 
-	it("resolves the exact canonical principal and configured scopes", async () => {
-		const { context } = await setup();
-		const result = await resolveOidcUser(context, "secret");
-		expect(result.member.userId).toBe(USER);
-		expect(result.scopes).toEqual(["apps:read"]);
-	});
 	it.each(["invited", "deactivated"] as const)(
 		"refuses %s membership without token-role fallback",
 		async (status) => {

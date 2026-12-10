@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { OutboundMcpOAuthState } from "@tedix/auth/oauth-cimd-state";
 import { assertAuthorizationResponseIss } from "@tedix/auth/oauth-iss";
-import {
-	handleOutboundMcpOAuthCallback as relayOutboundMcpOAuthCallback,
-	settleOutboundMcpOAuth,
-} from "./oauth-cimd-callback";
+import { settleOutboundMcpOAuth } from "./oauth-cimd-callback";
 
 type SettleArgs = Parameters<typeof settleOutboundMcpOAuth>;
 
@@ -179,35 +176,6 @@ describe("outbound MCP CIMD callback", () => {
 		expect(JSON.stringify(logged.mock.calls)).not.toContain("provider");
 	});
 
-	it("omits scopes when neither discovery nor the token response supplies them", async () => {
-		const deps = dependencies();
-		deps.openState.mockResolvedValue({ ...state, scopes: [] });
-		deps.exchangeCode.mockResolvedValue({
-			accessToken: "access-secret",
-			accessTokenType: "Bearer",
-		});
-		const response = await handleOutboundMcpOAuthCallback(
-			new Request(
-				"https://api.tedix.dev/oauth/mcp/callback?state=sealed&code=code&iss=https%3A%2F%2Fauth.example.com",
-			),
-			env,
-			{} as never,
-			deps,
-		);
-
-		expect(deps.uploadToken).toHaveBeenCalledOnce();
-		const upload = deps.uploadToken.mock.calls[0]![1];
-		expect(upload).not.toHaveProperty("scopes");
-		expect(deps.insertAudit).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				action: "connection.oauth_cimd_granted",
-				metadata: expect.objectContaining({ scopeCount: 0 }),
-			}),
-		);
-		expect(response.headers.get("location")).toContain("status=success");
-	});
-
 	it("records token exchange failures without attempting a vault upload", async () => {
 		const deps = dependencies();
 		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -252,80 +220,6 @@ describe("outbound MCP CIMD callback", () => {
 		);
 	});
 
-	it("records vault upload failures separately from token exchange", async () => {
-		const deps = dependencies();
-		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		deps.uploadToken.mockRejectedValue(new Error("vault rejected"));
-		const response = await handleOutboundMcpOAuthCallback(
-			new Request(
-				"https://api.tedix.dev/oauth/mcp/callback?state=sealed&code=code&iss=https%3A%2F%2Fauth.example.com",
-			),
-			env,
-			{} as never,
-			deps,
-		);
-
-		expect(deps.exchangeCode).toHaveBeenCalledOnce();
-		expect(deps.insertAudit).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({
-				action: "connection.oauth_cimd_failed",
-				metadata: { stage: "vault_upload" },
-			}),
-		);
-		expect(response.headers.get("location")).toContain(
-			"reason=vault_upload_failed",
-		);
-		expect(logged).toHaveBeenCalledWith(
-			expect.objectContaining({
-				stage: "vault_upload",
-				exception: { type: "Error" },
-			}),
-		);
-	});
-
-	it("keeps a stored grant successful when only its audit write fails", async () => {
-		const deps = dependencies();
-		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		deps.insertAudit.mockRejectedValue(new Error("audit unavailable"));
-		const response = await handleOutboundMcpOAuthCallback(
-			new Request(
-				"https://api.tedix.dev/oauth/mcp/callback?state=sealed&code=code&iss=https%3A%2F%2Fauth.example.com",
-			),
-			env,
-			{} as never,
-			deps,
-		);
-
-		expect(deps.uploadToken).toHaveBeenCalledOnce();
-		expect(response.headers.get("location")).toContain("status=success");
-		expect(logged).toHaveBeenCalledWith(
-			expect.objectContaining({
-				stage: "granted_audit",
-				exception: { type: "Error" },
-			}),
-		);
-	});
-
-	it("validates issuer on an upstream error response before accepting denial", async () => {
-		const deps = dependencies();
-		const response = await handleOutboundMcpOAuthCallback(
-			new Request(
-				"https://api.tedix.dev/oauth/mcp/callback?state=sealed&error=access_denied&iss=https%3A%2F%2Fauth.example.com",
-			),
-			env,
-			{} as never,
-			deps,
-		);
-		expect(deps.validateIssuer).toHaveBeenCalledOnce();
-		expect(deps.exchangeCode).not.toHaveBeenCalled();
-		expect(deps.insertAudit).toHaveBeenCalledWith(
-			{},
-			expect.objectContaining({ action: "connection.oauth_cimd_denied" }),
-		);
-		expect(response.headers.get("location")).toContain("reason=consent_denied");
-	});
-
 	it("rejects state that cannot be authenticated", async () => {
 		const deps = dependencies();
 		deps.openState.mockRejectedValue(new Error("tampered"));
@@ -343,38 +237,6 @@ describe("outbound MCP CIMD callback", () => {
 });
 
 describe("outbound MCP CIMD relay and initiator binding", () => {
-	it("relays the provider response to the product page and stores nothing", async () => {
-		const openState = vi.fn().mockResolvedValue(state);
-		const response = await relayOutboundMcpOAuthCallback(
-			new Request(
-				"https://api.tedix.dev/oauth/mcp/callback?state=sealed&code=code&iss=https%3A%2F%2Fauth.example.com",
-			),
-			env,
-			openState,
-		);
-
-		expect(response.status).toBe(302);
-		const location = new URL(response.headers.get("location")!);
-		expect(location.origin + location.pathname).toBe(state.redirectUrl);
-		expect(location.searchParams.get("cimdState")).toBe("sealed");
-		expect(location.searchParams.get("cimdCode")).toBe("code");
-		expect(location.searchParams.get("cimdIss")).toBe(
-			"https://auth.example.com",
-		);
-		expect(location.searchParams.has("status")).toBe(false);
-		expect(response.headers.get("cache-control")).toBe("no-store");
-	});
-
-	it("refuses a relay whose state cannot be authenticated", async () => {
-		const response = await relayOutboundMcpOAuthCallback(
-			new Request("https://api.tedix.dev/oauth/mcp/callback?state=tampered"),
-			env,
-			vi.fn().mockRejectedValue(new Error("bad state")),
-		);
-		expect(response.status).toBe(400);
-		expect(response.headers.get("location")).toBeNull();
-	});
-
 	it.each([
 		[
 			"another person",

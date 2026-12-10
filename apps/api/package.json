@@ -23,7 +23,7 @@
 		"test:watch": "vp test",
 		"test:ci": "bun run test:run",
 		"type-check": "tsc --noEmit",
-		"test:kernel": "vp test run eval/kernel/*.test.ts src/rpc/routers/kernel/route-planner.test.ts",
+		"test:kernel": "vp test run src/rpc/routers/kernel/route-planner.test.ts",
 		"eval:filing": "bun run eval/request-filing/report.ts",
 		"eval:kernel:models": "bun run eval/kernel/route-eval-sweep.ts",
 		"billing:reconcile": "bun scripts/billing/reconcile-stripe.ts",

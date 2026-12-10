@@ -89,10 +89,7 @@ export function agentMemoryOrgProfileName(orgId: string): string {
 	return `org-${orgId}`.slice(0, 100);
 }
 
-export function agentMemoryTediProfileName(
-	orgId: string,
-	tediId: string,
-): string {
+function agentMemoryTediProfileName(orgId: string, tediId: string): string {
 	return `org-${orgId}-tedi-${tediId}`.slice(0, 100);
 }
 
@@ -107,13 +104,11 @@ export function agentMemoryProjectionProfileNames(params: {
 	return [agentMemoryOrgProfileName(params.orgId)];
 }
 
-export function agentMemoryFactSessionId(factId: string): string {
+function agentMemoryFactSessionId(factId: string): string {
 	return `${FACT_SESSION_PREFIX}${factId}`.slice(0, 64);
 }
 
-export function factIdFromAgentMemorySession(
-	sessionId: string | null,
-): string | null {
+function factIdFromAgentMemorySession(sessionId: string | null): string | null {
 	if (!sessionId?.startsWith(FACT_SESSION_PREFIX)) return null;
 	const factId = sessionId.slice(FACT_SESSION_PREFIX.length);
 	return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(

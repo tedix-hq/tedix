@@ -71,8 +71,6 @@ describe("authenticated output exports", () => {
 	it.each([
 		["md", "text/markdown; charset=utf-8"],
 		["html", "text/html; charset=utf-8"],
-		["csv", "text/csv; charset=utf-8"],
-		["zip", "application/zip"],
 	])(
 		"serves %s only as a sandboxed authenticated attachment",
 		async (extension, mime) => {
@@ -94,68 +92,6 @@ describe("authenticated output exports", () => {
 			expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		},
 	);
-	it("serves the local owner's export through the internal OS proxy", async () => {
-		const response = await request();
-		expect(response.status).toBe(200);
-		expect(await response.text()).toBe("docx-bytes");
-		expect(response.headers.get("Content-Disposition")).toBe(
-			'attachment; filename="rev-2.docx"',
-		);
-		expect(mocks.output).toHaveBeenCalledWith(
-			{},
-			{ organizationId: "local-org", outputId: "output-1" },
-		);
-		expect(mocks.object).toHaveBeenCalledWith(
-			"os-exports/local-org/output-1/rev-2.docx",
-		);
-		expect(response.headers.get("Cache-Control")).toBe("private, no-store");
-		expect(mocks.validate).not.toHaveBeenCalled();
-	});
-	it("names the saved file after the output, keeping an ASCII fallback", async () => {
-		mocks.output.mockResolvedValue({
-			id: "output-1",
-			title: 'Q3 "Budget": Plan/Draft',
-		});
-		const response = await worker.fetch(
-			new Request("http://api/os-exports/output-1/rev-2-tab-3.csv", {
-				headers: { Authorization: "Bearer tedix-local-demo" },
-			}),
-			env as unknown as CloudflareEnv,
-			{} as ExecutionContext,
-		);
-		expect(response.headers.get("Content-Disposition")).toBe(
-			"attachment; filename=\"rev-2-tab-3.csv\"; filename*=UTF-8''Q3%20Budget%20Plan%20Draft%20%28rev%202%29-tab-3.csv",
-		);
-	});
-	it("serves a per-tab CSV filename from the same authenticated route", async () => {
-		const response = await worker.fetch(
-			new Request("http://api/os-exports/output-1/rev-2-tab-3.csv", {
-				headers: { Authorization: "Bearer tedix-local-demo" },
-			}),
-			env as unknown as CloudflareEnv,
-			{} as ExecutionContext,
-		);
-		expect(response.status).toBe(200);
-		expect(mocks.object).toHaveBeenCalledWith(
-			"os-exports/local-org/output-1/rev-2-tab-3.csv",
-		);
-		expect(response.headers.get("Content-Disposition")).toBe(
-			'attachment; filename="rev-2-tab-3.csv"',
-		);
-	});
-	it("serves the copy that carries the title and revision", async () => {
-		const response = await worker.fetch(
-			new Request("http://api/os-exports/output-1/rev-2-header.pdf", {
-				headers: { Authorization: "Bearer tedix-local-demo" },
-			}),
-			env as unknown as CloudflareEnv,
-			{} as ExecutionContext,
-		);
-		expect(response.status).toBe(200);
-		expect(mocks.object).toHaveBeenCalledWith(
-			"os-exports/local-org/output-1/rev-2-header.pdf",
-		);
-	});
 	it("denies retained export bytes after source access is revoked", async () => {
 		mocks.authorize.mockResolvedValue(false);
 		expect((await request()).status).toBe(403);

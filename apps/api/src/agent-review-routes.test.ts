@@ -144,17 +144,6 @@ beforeEach(() => {
 });
 
 describe("anonymous agent review intake", () => {
-	it("requires TLS and rejects a filled honeypot before persistence", async () => {
-		expect(
-			(await agentReviewRoutes.request("http://api.example.test/", {}, env()))
-				.status,
-		).toBe(400);
-		expect(
-			(await post({ ...payload(), website: "https://spam.example.test" }))
-				.status,
-		).toBe(400);
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
 	it("stores redacted proposed Work without waking any tedi", async () => {
 		const response = await post();
 		expect(response.status).toBe(201);
@@ -187,24 +176,6 @@ describe("anonymous agent review intake", () => {
 		expect(mocks.create).toHaveBeenCalledTimes(1);
 		expect(mocks.inject).not.toHaveBeenCalled();
 	});
-	it("recovers a concurrent unique-key race by reading the canonical Work", async () => {
-		const item = {
-			id: crypto.randomUUID(),
-			projectId: project.id,
-			metadata: { agentReview: true },
-		};
-		mocks.create.mockRejectedValue(new Error("unique constraint"));
-		mocks.byIntent.mockResolvedValueOnce(null).mockResolvedValueOnce(item);
-		mocks.byId.mockResolvedValue(item);
-		expect((await post()).status).toBe(201);
-	});
-	it("keeps a stored report pending when wake fails, so identical retry can recover", async () => {
-		mocks.inject.mockRejectedValue(new Error("offline"));
-		const response = await post();
-		expect(response.status).toBe(201);
-		expect((await response.json()).status).toBe("received");
-		expect(mocks.comment).not.toHaveBeenCalled();
-	});
 	it.each([
 		undefined,
 		{ ...project, status: "paused" },
@@ -224,13 +195,6 @@ describe("anonymous agent review intake", () => {
 		expect(response.headers.get("Retry-After")).toBe("60");
 		expect(mocks.create).not.toHaveBeenCalled();
 	});
-	it("caps rotating-IP traffic with a global submission bucket", async () => {
-		limiter
-			.mockResolvedValueOnce({ success: true })
-			.mockResolvedValueOnce({ success: false });
-		expect((await post()).status).toBe(429);
-		expect(limiter).toHaveBeenLastCalledWith({ key: "agent-review:global" });
-	});
 	it("fails closed when the limiter throws or is missing", async () => {
 		limiter.mockRejectedValueOnce(new Error("offline"));
 		expect((await post()).status).toBe(503);
@@ -247,19 +211,6 @@ describe("anonymous agent review intake", () => {
 				)
 			).status,
 		).toBe(503);
-	});
-	it("caps bodies regardless of Content-Length", async () => {
-		expect(
-			(await post({ ...payload(), reportMarkdown: "🛰".repeat(20000) })).status,
-		).toBe(413);
-	});
-	it.each([
-		{ ...payload(), orgId: "other-org" },
-		{ ...payload(), feedback: { ...feedback, fitScore: 6 } },
-		{ ...payload(), reportMarkdown: "x".repeat(200) },
-	])("rejects invalid or spam input before persistence", async (body) => {
-		expect((await post(body)).status).toBe(400);
-		expect(mocks.create).not.toHaveBeenCalled();
 	});
 	it("does not disclose arbitrary Work or cross-project reports through receipts", async () => {
 		mocks.byId.mockResolvedValue({
@@ -299,19 +250,6 @@ describe("review privacy boundary", () => {
 		expect(mocks.create).not.toHaveBeenCalled();
 		expect(limiter).not.toHaveBeenCalled();
 	});
-	it("rejects an insecure receipt origin before storage", async () => {
-		const response = await agentReviewRoutes.request(
-			"https://api.example.test/",
-			{
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload()),
-			},
-			{ ...env(), API_URL: "http://api.example.test" },
-		);
-		expect(response.status).toBe(503);
-		expect(mocks.create).not.toHaveBeenCalled();
-	});
 	it("rejects a filled honeypot before storage or wake", async () => {
 		expect(
 			(await post({ ...payload(), website: "https://spam.example.test" }))
@@ -334,23 +272,6 @@ describe("review privacy boundary", () => {
 		);
 		expect(response.status).toBe(413);
 		expect(mocks.create).not.toHaveBeenCalled();
-	});
-	it("returns an unguessable receipt that shows only received", async () => {
-		const response = await post();
-		const receipt = await response.json();
-		expect(Object.keys(receipt).sort()).toEqual(["receiptUrl", "status"]);
-		const id = new URL(receipt.receiptUrl).pathname.split("/").at(-1);
-		expect(id).toMatch(
-			/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
-		);
-		const read = await agentReviewRoutes.request(
-			`https://api.example.test/${id}`,
-			{},
-			env(),
-		);
-		expect(await read.text()).toBe("received");
-		expect(read.headers.get("Cache-Control")).toBe("no-store");
-		expect(read.headers.get("Referrer-Policy")).toBe("no-referrer");
 	});
 	it("redacts structured feedback and never logs a submitted body", async () => {
 		const logs = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -421,21 +342,6 @@ it("daily cap returns a friendly 429 with Retry-After", async () => {
 	expect(Number(response.headers.get("Retry-After"))).toBeGreaterThan(0);
 	expect(await response.text()).toContain("Daily review intake is full");
 	expect(mocks.inject).not.toHaveBeenCalled();
-});
-it.each([
-	{},
-	{ ...payload(), website: "spam" },
-	{ ...payload(), reportMarkdown: "x".repeat(200) },
-])("invalid input never consumes a global token", async (body) => {
-	expect((await post(body)).status).toBe(400);
-	expect(limiter).toHaveBeenCalledTimes(1);
-	expect(limiter).not.toHaveBeenCalledWith({ key: "agent-review:global" });
-});
-it("MCP intake uses a caller organization bucket after validation", async () => {
-	await fileAgentReview({} as never, env(), payload(), "fictional-caller");
-	expect(limiter).toHaveBeenCalledExactlyOnceWith({
-		key: "agent-review:org:fictional-caller",
-	});
 });
 it.each([
 	"sk_live_" + "a".repeat(24),

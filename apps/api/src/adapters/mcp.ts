@@ -37,7 +37,7 @@ export type McpToolCallResult = {
 	_meta?: unknown;
 };
 
-export function normalizeMcpAdapterResult(
+function normalizeMcpAdapterResult(
 	result: McpToolCallResult,
 	itemsPath?: string,
 ): unknown {

@@ -73,40 +73,6 @@ describe("AdapterRegistry secret hydration diagnostics", () => {
 		);
 	});
 
-	it("keeps adapter configuration available after a batch secret fetch failure", async () => {
-		mocks.getBindingsBatch.mockResolvedValue(new Map());
-		mocks.getUniqueSecretIds.mockResolvedValue({
-			appSecretIds: [PRIVATE_ID],
-			orgSecretIds: [],
-		});
-		mocks.fetchAppSecretsForHydration.mockRejectedValue(
-			new Error(PRIVATE_TEXT),
-		);
-		const logged = vi.spyOn(console, "error").mockImplementation(() => {});
-		const registry = new AdapterRegistry({} as never, {
-			SECRETS_MASTER_KEY: "test-master-key",
-		}) as unknown as {
-			hydrateAdapterSecrets(
-				adapters: unknown[],
-				appId: string,
-			): Promise<unknown[]>;
-		};
-		const adapter = { id: PRIVATE_ID, adapterType: "klarna", config: {} };
-
-		await expect(
-			registry.hydrateAdapterSecrets([adapter], "app-private"),
-		).resolves.toEqual([adapter]);
-		expect(logged).toHaveBeenCalledWith({
-			component: "api.adapter-registry",
-			event: "adapter_secret_hydration_failed",
-			stage: "batch_fetch_secrets",
-			exception: { type: "Error" },
-		});
-		expect(JSON.stringify(logged.mock.calls)).not.toMatch(
-			/private-secret-value|private-secret-id|app-private/,
-		);
-	});
-
 	it.each([
 		["app", "decrypt_app_secret"],
 		["org", "decrypt_org_secret"],

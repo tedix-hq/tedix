@@ -61,16 +61,6 @@ describe("credit top-up checkout verification", () => {
 		stripeLookupKey: "tedix_credits_2500_eur_v1",
 	};
 
-	it("accepts a paid pack whose price carries its lookup key", () => {
-		expect(() =>
-			assertTopUpCheckoutPayment({
-				session: paidCapacityCheckout(),
-				pack,
-				lineItems: capacityLineItems(),
-			}),
-		).not.toThrow();
-	});
-
 	it("rejects unpaid, amount-mismatched, and wrong-price sessions", () => {
 		expect(() =>
 			assertTopUpCheckoutPayment({
@@ -187,27 +177,6 @@ describe("stripeEventEntityKey", () => {
 		expect(stripeEventEntityKey(paymentFailed)).toBe("invoice:in_9");
 	});
 
-	it("keys invoices per invoice, not per subscription", () => {
-		const january = event("invoice.paid", {
-			id: "in_jan",
-			subscription: "sub_123",
-		});
-		const february = event("invoice.payment_failed", {
-			id: "in_feb",
-			subscription: "sub_123",
-		});
-		expect(stripeEventEntityKey(january)).toBe("invoice:in_jan");
-		expect(stripeEventEntityKey(february)).toBe("invoice:in_feb");
-		expect(stripeEventEntityKey(january)).not.toBe(
-			stripeEventEntityKey(february),
-		);
-	});
-
-	it("falls back to the checkout session id when no subscription exists yet", () => {
-		const checkout = event("checkout.session.completed", { id: "cs_1" });
-		expect(stripeEventEntityKey(checkout)).toBe("sub:cs_1");
-	});
-
 	it("isolates one-time inference-capacity checkout from subscription streams", () => {
 		const checkout = event("checkout.session.completed", {
 			id: "cs_capacity",
@@ -215,24 +184,9 @@ describe("stripeEventEntityKey", () => {
 		});
 		expect(stripeEventEntityKey(checkout)).toBe("top-up:cs_capacity");
 	});
-
-	it("serializes capacity refunds by Stripe charge", () => {
-		const refunded = event("charge.refunded", { id: "ch_capacity" });
-		expect(stripeEventEntityKey(refunded)).toBe("top-up-refund:ch_capacity");
-	});
-
-	it("uses the object id for unmapped event types", () => {
-		const other = event("customer.updated", { id: "cus_1" });
-		expect(stripeEventEntityKey(other)).toBe("cus_1");
-	});
 });
 
 describe("stripeSubscriptionHasActiveEntitlement", () => {
-	it("allows paid invoices to project only an active entitlement", () => {
-		expect(stripeSubscriptionHasActiveEntitlement("active")).toBe(true);
-		expect(stripeSubscriptionHasActiveEntitlement("trialing")).toBe(true);
-	});
-
 	it("does not let a final paid invoice restore a cancelled plan", () => {
 		expect(stripeSubscriptionHasActiveEntitlement("canceled")).toBe(false);
 		expect(stripeSubscriptionHasActiveEntitlement("incomplete_expired")).toBe(

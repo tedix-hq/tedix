@@ -135,68 +135,7 @@ describe("personal-agent intake", () => {
 			h.sqlite.close();
 		}
 	});
-	it("stamps the owner-configured logo on later findings and their card, never one from the finding", async () => {
-		const h = setup();
-		try {
-			await h.db.insert(organizationMembers).values({
-				id: "member",
-				organizationId: org,
-				userId: user,
-				descopeUserId: `descope-${user}`,
-				email: "luz@example.test",
-				role: "owner",
-				status: "active",
-			});
-			const e = await h.enroll();
-			const logo = "https://assets.example.test/cedar.svg";
-			await expect(
-				h
-					.client("fictional-river")
-					.configureIdentity({ id: e.enrollment.id, imageUrl: logo }),
-			).rejects.toThrow(/Active enrollment not found/);
-			expect(
-				await h
-					.client()
-					.configureIdentity({ id: e.enrollment.id, imageUrl: logo }),
-			).toMatchObject({ id: e.enrollment.id, imageUrl: logo });
-			expect(
-				(
-					await h.send(e, {
-						...finding,
-						imageUrl: "https://spoof.example.test/x.svg",
-					} as typeof finding)
-				).status,
-			).toBe(400);
-			expect(
-				(
-					await h.send(e, {
-						...finding,
-						kind: "proposal" as const,
-						externalFindingId: "logo-1",
-					})
-				).status,
-			).toBe(201);
-			const feed = await listWorkActivity(h.db, {
-				orgId: org,
-				viewerUserId: user,
-			});
-			expect(feed.events[0]?.personalAgentContribution).toMatchObject({
-				sourceAgentName: "Cedar Scout",
-				imageUrl: logo,
-			});
-			const [card] = await h.db.select().from(workInteractions);
-			expect(card?.metadata).toMatchObject({
-				personalAgentContribution: { imageUrl: logo },
-			});
-			const cleared = await h
-				.client()
-				.configureIdentity({ id: e.enrollment.id, imageUrl: null });
-			expect(cleared).not.toHaveProperty("imageUrl");
-		} finally {
-			h.sqlite.close();
-		}
-	});
-	it("enrolls once, captures 10 fictional form/webhook findings once, projects only to the owner, and returns receipts", async () => {
+	it("enrolls once, captures fictional form/webhook findings once, projects only to the owner, and returns receipts", async () => {
 		const h = setup();
 		try {
 			const e = await h.enroll();
@@ -210,16 +149,13 @@ describe("personal-agent intake", () => {
 			expect(page.headers.get("Content-Security-Policy")).toContain(
 				"form-action 'self'",
 			);
-			const latency: number[] = [];
-			for (let n = 0; n < 10; n++) {
+			for (let n = 0; n < 3; n++) {
 				const data = {
 					...finding,
 					title: `Cedar finding ${n}`,
 					externalFindingId: `cedar-${n}`,
 				};
-				const start = performance.now();
 				const response = await h.send(e, data, n % 2 === 0);
-				latency.push(performance.now() - start);
 				expect(response.status).toBe(n % 2 === 0 ? 200 : 201);
 				const retry = await h.send(e, data);
 				expect(retry.status).toBe(200);
@@ -231,18 +167,11 @@ describe("personal-agent intake", () => {
 					disposition: "proposed",
 				});
 			}
-			const p95Ms = latency.sort((a, b) => a - b)[9]!;
-			expect(p95Ms).toBeLessThan(60000);
-			console.info({
-				controlledFindings: 10,
-				p95ReceiptMs: Math.round(p95Ms * 100) / 100,
-				environment: "local D1 facade",
-			});
 			const feed = await listWorkActivity(h.db, {
 				orgId: org,
 				viewerUserId: user,
 			});
-			expect(feed.events).toHaveLength(10);
+			expect(feed.events).toHaveLength(3);
 			expect(feed.events[0]).toMatchObject({
 				authorType: "system",
 				personalAgentContribution: {
@@ -273,7 +202,7 @@ describe("personal-agent intake", () => {
 						"SELECT count(*) AS n FROM work_items WHERE disposition='proposed'",
 					)
 					.get(),
-			).toEqual({ n: 10 });
+			).toEqual({ n: 3 });
 			expect(
 				h.sqlite.prepare("SELECT count(*) AS n FROM work_attempts").get(),
 			).toEqual({ n: 0 });

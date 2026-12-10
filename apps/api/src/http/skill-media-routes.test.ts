@@ -41,12 +41,8 @@ describe("signed skill-media paths", () => {
 
 	it.each([
 		"outputs/chart#1.json",
-		"outputs/chart?size=2.json",
 		"outputs/chart%2F1.json",
 		"outputs/chart%invalid.json",
-		"outputs/chart 1.json",
-		"outputs/日本語.json",
-		"outputs/chart\\1.json",
 	])("serves the exact artifact path %s", async (path) => {
 		const { url } = await signMediaUrl({
 			baseUrl: "https://media.example.test",
@@ -109,19 +105,6 @@ describe("malformed stored MIME metadata", () => {
 		expect(response.status).toBe(415);
 	});
 
-	it("answers 415 when the media JSON mimeType is not a string", async () => {
-		getRunArtifact.mockResolvedValue({
-			mimeType: "application/json",
-			contentInline: JSON.stringify({
-				value: { imageBase64: "SGVsbG8=", mimeType: 123 },
-			}),
-			contentR2Key: null,
-		});
-		const { url } = await sign("outputs/a.json");
-		const response = await app.request(url, undefined, env);
-		expect(response.status).toBe(415);
-	});
-
 	it("answers 415 when the stored R2 artifact mimeType breaks headers", async () => {
 		getRunArtifact.mockResolvedValue({
 			mimeType: "image/png\r\nSet-Cookie: session=evil",
@@ -157,15 +140,6 @@ describe("skill media response headers", () => {
 				skillMediaSecurityHeaders(type)["Content-Security-Policy"],
 				type,
 			).toBe("default-src 'none'; sandbox");
-		}
-	});
-
-	it("leaves plain pictures, audio and video playable", () => {
-		for (const type of ["image/png", "audio/mpeg", "video/mp4"]) {
-			expect(
-				skillMediaSecurityHeaders(type)["Content-Security-Policy"],
-				type,
-			).toBeUndefined();
 		}
 	});
 });

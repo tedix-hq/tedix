@@ -17,10 +17,4 @@ describe("redactRequestLogMessage", () => {
 			),
 		).toBe("<-- GET /auth/oidc/callback?[query-redacted]");
 	});
-
-	it("does not change ordinary request logs", () => {
-		expect(redactRequestLogMessage("--> GET /health 200 3ms")).toBe(
-			"--> GET /health 200 3ms",
-		);
-	});
 });

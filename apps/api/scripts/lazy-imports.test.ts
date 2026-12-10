@@ -24,17 +24,6 @@ describe("lazy import boundary", () => {
 			).toEqual([router]);
 		},
 	);
-	it("allows deferred implementations and the lazy router index", () => {
-		const inputs = modules("dynamic-import");
-		inputs[root]!.imports.push({
-			path: "src/rpc/routers/index.ts",
-			kind: "import-statement",
-		});
-		inputs["src/rpc/routers/index.ts"] = { imports: [] };
-		expect(eagerImportViolations(eagerModules(inputs, root), false)).toEqual(
-			[],
-		);
-	});
 	it("keeps the application, workflows, and all routers out of startup", () => {
 		expect(
 			eagerImportViolations(

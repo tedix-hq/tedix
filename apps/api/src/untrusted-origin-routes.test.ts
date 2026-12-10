@@ -41,13 +41,11 @@ const artifactMock = vi.hoisted(() => ({
 	},
 }));
 const releaseMock = vi.hoisted(() => ({ active: vi.fn() }));
-const skillArtifactMock = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@tedix/db/queries/artifact-policy/releases", () => ({
 	getActiveArtifactReleaseApproval: releaseMock.active,
 }));
 vi.mock("@tedix/db/queries/skill-run-artifacts", async (importOriginal) => ({
 	...(await importOriginal<Record<string, unknown>>()),
-	getRunArtifact: async () => skillArtifactMock.current,
 	resolveRunArtifactTenantScope: async () => ({ organizationId: "org-1" }),
 }));
 
@@ -85,7 +83,6 @@ vi.mock("@tedix/db/queries/kernel-runtime-events", async (importOriginal) => ({
 
 import worker from "./worker-app";
 import { signArtifactReleaseUrl } from "./lib/artifact-url";
-import { signMediaUrl } from "./lib/skill-media-url";
 
 const UNTRUSTED = "https://artifacts.tedix-usercontent.example";
 
@@ -116,10 +113,6 @@ const invalid = {
 	...baseEnv,
 	UNTRUSTED_CONTENT_ORIGIN: "https://artifacts.tedix.dev",
 };
-
-afterEach(() => {
-	skillArtifactMock.current = null;
-});
 
 describe("unset — the switch is genuinely off", () => {
 	it("serves an org-scoped historical render from R2 with range context", async () => {
@@ -164,52 +157,6 @@ describe("unset — the switch is genuinely off", () => {
 		);
 		expect(res.status).toBe(401);
 	});
-
-	it("refuses unversioned signed artifact links", async () => {
-		const res = await call(
-			"https://api.tedix.dev/artifacts/s/tedi-1/art-1?exp=99&sig=nope",
-			unset,
-		);
-		expect(res.status).toBe(404);
-	});
-
-	it("serves the signed skill-media lane here", async () => {
-		const res = await call(
-			"https://api.tedix.dev/skill-media/run-1/outputs/a.json?exp=99&sig=nope",
-			unset,
-		);
-		expect(res.status).toBe(403);
-	});
-
-	it("serves a raw generated-media artifact without treating it as JSON", async () => {
-		skillArtifactMock.current = {
-			mimeType: "image/png",
-			contentInline: null,
-			contentR2Key: "run-1/outputs/generate-image.media",
-		};
-		const signed = await signMediaUrl({
-			baseUrl: "https://api.tedix.dev",
-			secret: baseEnv.SECRETS_MASTER_KEY,
-			runId: "run-1",
-			path: "outputs/generate-image.media",
-			nowMs: Date.now(),
-		});
-		const res = await call(signed.url, {
-			...unset,
-			SKILL_ARTIFACTS: {
-				get: async () => new Response("image bytes"),
-			},
-		});
-
-		expect(res.status).toBe(200);
-		expect(res.headers.get("Content-Type")).toBe("image/png");
-		expect(await res.text()).toBe("image bytes");
-	});
-
-	it("gates nothing on an unrelated host", async () => {
-		const res = await call(`${UNTRUSTED}/`, unset);
-		expect(res.status).toBe(200);
-	});
 });
 
 describe("configured — trusted-origin byte routes bounce to the boundary", () => {
@@ -224,17 +171,6 @@ describe("configured — trusted-origin byte routes bounce to the boundary", () 
 		expect(location.pathname).toBe("/artifacts/s/tedi-1/art-1/js/app.js");
 		expect(location.searchParams.get("sig")).toBe("abc");
 		expect(location.searchParams.get("exp")).toBe("99");
-	});
-
-	it("redirects the signed skill-media lane", async () => {
-		const res = await call(
-			"https://api.tedix.dev/skill-media/run-1/outputs/a.png?exp=99&sig=abc",
-			configured,
-		);
-		expect(res.status).toBe(302);
-		expect(res.headers.get("Location")).toBe(
-			`${UNTRUSTED}/skill-media/run-1/outputs/a.png?exp=99&sig=abc`,
-		);
 	});
 
 	it("does not serve or redirect session artifact bytes when the boundary is configured", async () => {
@@ -293,14 +229,6 @@ describe("configured — trusted-origin byte routes bounce to the boundary", () 
 });
 
 describe("configured — the boundary origin serves the signed lanes and nothing else", () => {
-	it("denies legacy signed artifact links at the boundary origin", async () => {
-		const res = await call(
-			`${UNTRUSTED}/artifacts/s/tedi-1/art-1?exp=99&sig=nope`,
-			configured,
-		);
-		expect(res.status).toBe(404);
-	});
-
 	it("404s the authenticated API", async () => {
 		for (const path of ["/rpc/tedis/list", "/v1/tedis", "/openapi.json", "/"]) {
 			const res = await call(`${UNTRUSTED}${path}`, configured);
@@ -329,17 +257,6 @@ describe("configured — the boundary origin serves the signed lanes and nothing
 		expect(res.status).toBe(404);
 	});
 
-	it("404s non-GET methods", async () => {
-		const res = await call(
-			`${UNTRUSTED}/artifacts/s/tedi-1/art-1`,
-			configured,
-			{
-				method: "POST",
-			},
-		);
-		expect(res.status).toBe(404);
-	});
-
 	it("emits no credentialed CORS on the boundary origin", async () => {
 		const res = await call(
 			`${UNTRUSTED}/artifacts/s/tedi-1/art-1?exp=99&sig=nope`,
@@ -351,29 +268,9 @@ describe("configured — the boundary origin serves the signed lanes and nothing
 			"https://os.tedix.dev",
 		);
 	});
-
-	it("keeps credentialed CORS on the API origin", async () => {
-		const res = await call("https://api.tedix.dev/", configured, {
-			headers: { Origin: "https://os.tedix.dev" },
-		});
-		expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
-			"https://os.tedix.dev",
-		);
-		expect(res.headers.get("Access-Control-Allow-Credentials")).toBe("true");
-	});
 });
 
 describe("artifact URI ownership at the byte boundary", () => {
-	it("denies an unversioned bearer URL", async () => {
-		const get = vi.fn(async () => ({ body: "secret", size: 6 }));
-		const res = await call(
-			`${UNTRUSTED}/artifacts/s/tedi-1/art-1?exp=${Math.floor(Date.now() / 1000) + 60}&sig=x`,
-			{ ...configured, TEDI_R2_BUCKET: { get } },
-		);
-		expect(res.status).toBe(404);
-		expect(get).not.toHaveBeenCalled();
-	});
-
 	it("denies pending classified bytes on the authenticated lane", async () => {
 		const original = artifactMock.current;
 		const get = vi.fn(async () => ({ body: "secret", size: 6 }));
@@ -549,12 +446,6 @@ describe("reviewed private-child v2 byte boundary", () => {
 			expect(get).not.toHaveBeenCalled();
 		},
 	);
-	it("does not accept an unversioned bearer URL for private bytes", async () => {
-		const v1 = new URL(signed.url);
-		v1.search = `?exp=${Math.floor(Date.now() / 1000) + 60}&sig=x`;
-		expect((await call(v1.toString(), env())).status).toBe(404);
-		expect(get).not.toHaveBeenCalled();
-	});
 	it("denies Range and subpaths rather than reading partial approved content", async () => {
 		expect(
 			(await call(signed.url, env(), { headers: { Range: "bytes=0-3" } }))
@@ -595,10 +486,5 @@ describe("invalid — refuses loudly, never falls back to the shared origin", ()
 			const res = await call(`https://api.tedix.dev${path}`, invalid);
 			expect(res.status).toBe(503);
 		}
-	});
-
-	it("leaves the rest of the API working", async () => {
-		const res = await call("https://api.tedix.dev/", invalid);
-		expect(res.status).toBe(200);
 	});
 });

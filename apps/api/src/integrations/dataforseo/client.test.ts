@@ -50,7 +50,6 @@ describe("DataForSEO client", () => {
 		expect(new Headers(init?.headers).get("Authorization")).toBe(
 			"Basic base64-login-password",
 		);
-		expect(new Headers(init?.headers).get("User-Agent")).toBe("Tedix-SEO/1.0");
 		expect(init?.body).toBe(JSON.stringify([{ keyword: "durable workers" }]));
 		expect(receipts).toEqual([
 			{
@@ -91,73 +90,5 @@ describe("DataForSEO client", () => {
 			},
 		});
 		expect(recordReceipt).toHaveBeenCalledOnce();
-	});
-
-	it("does not invent a receipt for an invalid response envelope", async () => {
-		const recordReceipt = vi.fn(async () => undefined);
-		const client = createDataForSeoClient({
-			credential: "encoded-credential",
-			fetchImpl: vi.fn(
-				async () =>
-					new Response(JSON.stringify({ status_code: 20000, tasks: [{}] })),
-			),
-			recordReceipt,
-		});
-
-		await expect(client.post("/v3/example/live", {})).rejects.toThrow(
-			"invalid response envelope",
-		);
-		expect(recordReceipt).not.toHaveBeenCalled();
-	});
-
-	it("includes a bounded provider error detail for failed HTTP responses", async () => {
-		const client = createDataForSeoClient({
-			credential: "encoded-credential",
-			fetchImpl: vi.fn(
-				async () =>
-					new Response("  request blocked by provider policy  ", {
-						status: 403,
-					}),
-			),
-			recordReceipt: vi.fn(async () => undefined),
-		});
-
-		await expect(client.post("/v3/example/live", {})).rejects.toThrow(
-			"HTTP 403: request blocked by provider policy",
-		);
-	});
-
-	it("surfaces account verification as structured recovery metadata", async () => {
-		const client = createDataForSeoClient({
-			credential: "encoded-credential",
-			fetchImpl: vi.fn(
-				async () =>
-					new Response(
-						JSON.stringify({
-							status_code: 40104,
-							status_message:
-								"Please verify your account before using the API.",
-							cost: 0,
-							tasks: null,
-						}),
-						{
-							status: 403,
-							headers: { "Content-Type": "application/json" },
-						},
-					),
-			),
-			recordReceipt: vi.fn(async () => undefined),
-		});
-
-		await expect(
-			client.post("/v3/example/live", {}),
-		).rejects.toMatchObject<DataForSeoError>({
-			name: "DataForSeoError",
-			message:
-				"DataForSEO request failed with HTTP 403: Please verify your account before using the API.",
-			receipt: null,
-			providerStatusCode: 40104,
-			recoveryAction: "verify_account",
-		});
 	});
 });

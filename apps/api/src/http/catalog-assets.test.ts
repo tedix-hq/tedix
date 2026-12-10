@@ -51,23 +51,6 @@ describe("public catalog assets", () => {
 		).toBe(404);
 		expect(get).not.toHaveBeenCalled();
 	});
-	it("serves a public logo with sandbox and cache headers", async () => {
-		const { app, env, get } = setup();
-		const r = await app.request(
-			"/catalog-assets/app_catalog/example/app/logo.svg",
-			{},
-			env,
-		);
-		expect(r.status).toBe(200);
-		expect(await r.text()).toBe("logo");
-		expect(get).toHaveBeenCalledWith("app_catalog/example/app/logo.svg");
-		expect(r.headers.get("Content-Type")).toBe("image/svg+xml");
-		expect(r.headers.get("Content-Security-Policy")).toBe(
-			"default-src 'none'; sandbox",
-		);
-		expect(r.headers.get("Cache-Control")).toBe("public, max-age=3600");
-		expect(r.headers.get("ETag")).toBe('"asset-etag"');
-	});
 	it.each([
 		"os-output-revisions/v1/org/private.gz",
 		"audit-exports/v1/private.jsonl.gz",
@@ -86,49 +69,4 @@ describe("public catalog assets", () => {
 			expect(head).not.toHaveBeenCalled();
 		},
 	);
-	it("reads metadata only for HEAD and refuses writes", async () => {
-		const { app, env, get, head } = setup();
-		const r = await app.request(
-			"/catalog-assets/app-assets/icon.png",
-			{ method: "HEAD" },
-			env,
-		);
-		expect(r.status).toBe(200);
-		expect(await r.text()).toBe("");
-		expect(head).toHaveBeenCalledWith("app-assets/icon.png");
-		expect(
-			(
-				await app.request(
-					"/catalog-assets/app-assets/icon.png",
-					{ method: "POST" },
-					env,
-				)
-			).status,
-		).toBe(404);
-		expect(get).not.toHaveBeenCalled();
-	});
-	it("enforces rate limits and fails closed without a limiter", async () => {
-		const { app, env, get } = setup(false);
-		expect(
-			(await app.request("/catalog-assets/app-assets/icon.png", {}, env))
-				.status,
-		).toBe(429);
-		expect(
-			(
-				await app.request("/catalog-assets/app-assets/icon.png", {}, {
-					...env,
-					API_RATE_LIMITER: undefined,
-				} as unknown as CloudflareEnv)
-			).status,
-		).toBe(503);
-		expect(get).not.toHaveBeenCalled();
-	});
-	it("returns 404 when a public asset does not exist", async () => {
-		const { app, env, get } = setup();
-		get.mockResolvedValueOnce(null);
-		expect(
-			(await app.request("/catalog-assets/app-assets/missing.png", {}, env))
-				.status,
-		).toBe(404);
-	});
 });

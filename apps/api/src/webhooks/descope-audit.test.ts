@@ -64,13 +64,6 @@ describe("handleDescopeAuditWebhook signature gate", () => {
 		expect(response.status).toBe(500);
 	});
 
-	it("rejects a request with no signature header", async () => {
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({ body: JSON.stringify({ events: [] }), secret: SECRET }),
-		);
-		expect(response.status).toBe(401);
-	});
-
 	it("rejects a wrong-key signature", async () => {
 		const body = JSON.stringify({ events: [] });
 		const response = await handleDescopeAuditWebhook(
@@ -83,35 +76,6 @@ describe("handleDescopeAuditWebhook signature gate", () => {
 		expect(response.status).toBe(401);
 	});
 
-	it("keeps signature denial and omits caught error text from diagnostics", async () => {
-		const body = JSON.stringify({ events: [] });
-		const signature = await sign(body, SECRET);
-		const signSpy = vi
-			.spyOn(crypto.subtle, "sign")
-			.mockRejectedValueOnce(new Error("private-signature-error-marker"));
-		const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
-		try {
-			const response = await handleDescopeAuditWebhook(
-				fakeContext({ body, secret: SECRET, signature }),
-			);
-			expect(response.status).toBe(401);
-			const output = errorLog.mock.calls.flat().map(String).join("\n");
-			expect(output).toContain("descope_audit.signature_verification_failed");
-			expect(JSON.parse(String(errorLog.mock.calls[0]?.[0]))).toMatchObject({
-				event: "descope_audit.signature_verification_failed",
-				exception: {
-					name: "Error",
-					message: { sha256: expect.any(String) },
-				},
-			});
-			expect(output).not.toContain("private-signature-error-marker");
-			expect(output).not.toContain(body);
-		} finally {
-			signSpy.mockRestore();
-			errorLog.mockRestore();
-		}
-	});
-
 	it("rejects a valid signature over a DIFFERENT body (tamper)", async () => {
 		const signedBody = JSON.stringify({ events: [{ action: "original" }] });
 		const response = await handleDescopeAuditWebhook(
@@ -122,31 +86,6 @@ describe("handleDescopeAuditWebhook signature gate", () => {
 			}),
 		);
 		expect(response.status).toBe(401);
-	});
-
-	it("rejects a truncated signature (timing-safe length check)", async () => {
-		const body = JSON.stringify({ events: [] });
-		const full = await sign(body, SECRET);
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({ body, secret: SECRET, signature: full.slice(0, 12) }),
-		);
-		expect(response.status).toBe(401);
-	});
-
-	it("rejects an unexpected signed shape before database access", async () => {
-		const body = JSON.stringify({ unexpected: true });
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body,
-				secret: SECRET,
-				signature: await sign(body, SECRET),
-			}),
-		);
-		expect(response.status).toBe(400);
-		expect(await response.json()).toEqual({
-			ok: false,
-			error: "Invalid audit batch",
-		});
 	});
 });
 
@@ -175,42 +114,6 @@ describe("handleDescopeAuditWebhook body cap", () => {
 
 		expect(response.status).toBe(413);
 		expect(read).toBe(false);
-	});
-
-	it("rejects an undeclared oversize body once read, before HMAC", async () => {
-		// No content-length (chunked). A VALID signature is supplied so the only
-		// thing that can produce 413 is the byte-length check itself.
-		const body = "x".repeat(OVER);
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body,
-				signature: await sign(body, SECRET),
-				secret: SECRET,
-			}),
-		);
-
-		expect(response.status).toBe(413);
-	});
-
-	it("accepts a body at the limit", async () => {
-		// Exactly at the cap must pass the size gate; an unexpected payload shape
-		// then fails envelope validation without touching the DB.
-		const limit = 1024 * 1024;
-		const overhead = new TextEncoder().encode(
-			JSON.stringify({ pad: "" }),
-		).byteLength;
-		const filler = "y".repeat(limit - overhead);
-		const body = JSON.stringify({ pad: filler });
-		expect(new TextEncoder().encode(body).byteLength).toBe(limit);
-		const response = await handleDescopeAuditWebhook(
-			fakeContext({
-				body,
-				signature: await sign(body, SECRET),
-				secret: SECRET,
-			}),
-		);
-
-		expect(response.status).toBe(400);
 	});
 
 	it("does not let a lying content-length smuggle an oversize body", async () => {

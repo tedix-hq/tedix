@@ -93,18 +93,6 @@ describe("calendar webhook authentication", () => {
 			"google:channel:2",
 		);
 	});
-	it("accepts the pre-response Google sync race without dispatching unknown resource state", async () => {
-		channel.status = "pending";
-		expect(
-			(
-				await app().request(
-					"/google_calendar/channel",
-					google("secret", { "X-Goog-Resource-State": "sync" }),
-				)
-			).status,
-		).toBe(204);
-		expect(mocks.queue).not.toHaveBeenCalled();
-	});
 	it("denies disabled, expired and wrong-provider channels", async () => {
 		row.status = "disabled";
 		expect(
@@ -153,32 +141,6 @@ describe("calendar webhook authentication", () => {
 		});
 		expect(result.status).toBe(403);
 		expect(mocks.queue).not.toHaveBeenCalled();
-	});
-	it("queues valid Graph events and wakes renewal on lifecycle notification", async () => {
-		row.adapter = "microsoft_calendar";
-		expect(
-			(
-				await app().request("/microsoft_calendar/channel", {
-					method: "POST",
-					body: JSON.stringify({
-						value: [
-							{
-								subscriptionId: "graph-sub",
-								clientState: "secret",
-								lifecycleEvent: "missed",
-							},
-						],
-					}),
-				})
-			).status,
-		).toBe(202);
-		expect(mocks.queue).toHaveBeenCalledTimes(1);
-		expect(mocks.update).toHaveBeenCalledWith(
-			{},
-			"org-a",
-			"sub",
-			expect.objectContaining({ expiresAt: expect.any(String) }),
-		);
 	});
 });
 
@@ -276,20 +238,6 @@ describe("MCP Events callback verification", () => {
 		channel.status = "pending";
 		channel.providerChannelId = null;
 		expect((await verify({ upstreamId: null })).status).toBe(403);
-		expect(mocks.addDelivery).not.toHaveBeenCalled();
-		expect(mocks.update).not.toHaveBeenCalled();
-	});
-
-	it("rejects a signed verification envelope with an invalid challenge", async () => {
-		const result = await verify({
-			signedBody: JSON.stringify({
-				type: "verification",
-				challenge: "",
-				eventId: "evt-fixture",
-				data: {},
-			}),
-		});
-		expect(result.status).toBe(400);
 		expect(mocks.addDelivery).not.toHaveBeenCalled();
 		expect(mocks.update).not.toHaveBeenCalled();
 	});

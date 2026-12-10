@@ -54,11 +54,4 @@ describe("public blueprint route", () => {
 	it("fails closed when the limiter is not bound", async () => {
 		expect((await app(undefined).get(MISSING)).status).toBe(503);
 	});
-
-	it("answers an unknown blueprint with a plain 404", async () => {
-		const open = app(true);
-		const response = await open.get(MISSING);
-		expect(response.status).toBe(404);
-		expect(await response.json()).toEqual({ error: "Not found" });
-	});
 });

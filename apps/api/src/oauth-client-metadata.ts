@@ -3,7 +3,7 @@ import {
 	TEDIX_OUTBOUND_MCP_OAUTH_REDIRECT_URI,
 } from "@tedix/auth/oauth-client-registration";
 
-export const TEDIX_OUTBOUND_MCP_CLIENT_METADATA = Object.freeze({
+const TEDIX_OUTBOUND_MCP_CLIENT_METADATA = Object.freeze({
 	client_id: TEDIX_OUTBOUND_MCP_OAUTH_CLIENT_ID,
 	client_name: "Tedix MCP Connections",
 	client_uri: "https://tedix.dev",

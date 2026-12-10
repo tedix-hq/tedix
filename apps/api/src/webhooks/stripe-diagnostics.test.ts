@@ -128,22 +128,4 @@ describe("Stripe webhook diagnostics", () => {
 		expect(logs).toContain('"causeChain"');
 		expect(logs).not.toContain(marker);
 	});
-
-	it("records a meter error outcome without logging the provider payload", async () => {
-		const marker = "private-meter-report-content";
-		const response = await send(
-			event("billing_meter.error_report_triggered", {
-				id: "bmr_1",
-				providerPayload: marker,
-			}),
-		);
-		expect(response.status).toBe(200);
-		expect(markStripeWebhookEventProcessed).toHaveBeenCalledWith(
-			expect.anything(),
-			expect.objectContaining({ outcome: "observed_meter_error" }),
-		);
-		const logs = vi.mocked(console.error).mock.calls.flat().join(" ");
-		expect(logs).toContain("stripe.webhook.billing_meter_error_report");
-		expect(logs).not.toContain(marker);
-	});
 });

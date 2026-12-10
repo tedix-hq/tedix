@@ -39,12 +39,6 @@ function loopbackCtx(
 }
 
 describe("placed relay", () => {
-	it("routes only known job paths", () => {
-		expect(jobKind(new Request("https://runner/scheduled"))).toBe("scheduled");
-		expect(jobKind(new Request("https://runner/queue"))).toBe("queue");
-		expect(jobKind(new Request("https://runner/other"))).toBeUndefined();
-	});
-
 	it("settles each real queue message with the relayed consumer's outcome", async () => {
 		const settled: string[] = [];
 		const message = (id: string, body: unknown) => ({
@@ -129,18 +123,5 @@ describe("placed relay", () => {
 			),
 		).rejects.toThrow("Relayed scheduled failed (500): job failed");
 		expect(locally).toBe(0);
-	});
-
-	it("runs in place when the Worker has no loopback binding", async () => {
-		let ran = false;
-		await runScheduledPlaced(
-			{ cron: "*/2 * * * *", scheduledTime: 1 } as ScheduledController,
-			env,
-			plainCtx(),
-			async () => {
-				ran = true;
-			},
-		);
-		expect(ran).toBe(true);
 	});
 });

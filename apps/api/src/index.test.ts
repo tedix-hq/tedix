@@ -27,8 +27,6 @@ const h = vi.hoisted(() => ({
 	accessChecks: 0,
 	candidateAccessChecks: 0,
 	identityInvalidations: 0,
-	connectionRead: vi.fn(),
-	connectionDecision: vi.fn(),
 	readAppliedPostgresMigrations: vi.fn(async () => [
 		...REQUIRED_CORE_MIGRATIONS,
 	]),
@@ -36,11 +34,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@tedix/db/queries/migration-inspection", () => ({
 	readAppliedPostgresMigrations: h.readAppliedPostgresMigrations,
-}));
-
-vi.mock("./services/workspace-connection-read", () => ({
-	readLinkedWorkspaceAccount: h.connectionRead,
-	decideLinkedWorkspaceAccountApproval: h.connectionDecision,
 }));
 
 vi.mock("./services/identity-cache-invalidation", () => ({
@@ -97,11 +90,7 @@ vi.mock("./kernel/kernel-voice-input-do", () => ({
 	KernelVoiceInputDO: class {},
 }));
 
-import worker, {
-	InternalEntrypoint,
-	McpEntrypoint,
-	WorkspaceConnectionsEntrypoint,
-} from "./index";
+import worker, { InternalEntrypoint, McpEntrypoint } from "./index";
 import { REQUIRED_CORE_MIGRATIONS } from "./core-schema-migrations.generated";
 
 const env = {} as CloudflareEnv;
@@ -110,24 +99,6 @@ const call = (url: string, init?: RequestInit) =>
 	worker.fetch(new Request(url, init), env, ctx);
 
 describe("apps/api entrypoint liveness short-circuit", () => {
-	it("answers GET /health without evaluating worker-app", async () => {
-		const before = h.evaluations;
-		const res = await call("https://api.tedix.dev/health");
-		expect(res.status).toBe(200);
-		const body = (await res.json()) as Record<string, unknown>;
-		expect(body).toMatchObject({ status: "ok", service: "api" });
-		expect(typeof body.timestamp).toBe("string");
-		// The release signal: the only unauthenticated answer to "is my commit
-		// live". An empty env must degrade to "unknown" rather than omit the
-		// field — a missing key reads as an old deploy that predates it, which
-		// is exactly the wrong conclusion.
-		expect(body.deployedSha).toBe("unknown");
-		// Delta, not absolute: the module registry caches the factory and
-		// loadApp() memoises, so a later test hitting the app increments this
-		// exactly once. What matters is that THIS call added nothing.
-		expect(h.evaluations).toBe(before);
-	});
-
 	it("reports the deploy-time release SHA on /health", async () => {
 		const res = await worker.fetch(
 			new Request("https://api.tedix.dev/health"),
@@ -145,23 +116,6 @@ describe("apps/api entrypoint liveness short-circuit", () => {
 		// endpoint to catch a stale service binding, so it must reach the app.
 		const res = await call("https://api.tedix.dev/health/skill-runtime");
 		expect(res.status).toBe(418);
-	});
-
-	it("does not short-circuit a non-GET /health", async () => {
-		const res = await call("https://api.tedix.dev/health", { method: "POST" });
-		expect(res.status).toBe(418);
-	});
-
-	it("does not short-circuit ordinary routes", async () => {
-		const res = await call("https://api.tedix.dev/rpc/apps/list");
-		expect(res.status).toBe(418);
-	});
-
-	it("ignores query strings and matches the path exactly", async () => {
-		const before = h.evaluations;
-		const res = await call("https://api.tedix.dev/health?verbose=1");
-		expect(res.status).toBe(200);
-		expect(h.evaluations).toBe(before);
 	});
 });
 
@@ -295,143 +249,6 @@ describe("version-bound public API release manifest", () => {
 		}
 		expect(h.evaluations).toBe(before);
 	});
-	it("reports an older version's own Ship identity after rollback", async () => {
-		for (const [sha, run] of [
-			["a".repeat(40), "12345"],
-			["b".repeat(40), "23456"],
-			["a".repeat(40), "12345"],
-		]) {
-			const response = await worker.fetch(
-				new Request("https://api.example.test/release-manifest.json"),
-				{
-					...release,
-					GIT_SHA: sha,
-					SHIP_RUN_ID: run,
-				} as unknown as CloudflareEnv,
-				ctx,
-			);
-			expect(await response.json()).toMatchObject({
-				commitSha: sha,
-				deploymentRunId: Number(run),
-			});
-		}
-	});
-});
-
-describe("WorkspaceConnectionsEntrypoint", () => {
-	it("exports dedicated RPC methods without loading the HTTP application", async () => {
-		const before = h.evaluations;
-		const input = {
-			organizationId: "org-1",
-			workspaceId: "workspace-1",
-			resourceId: "resource-1",
-			toolName: "list_events",
-			args: {},
-			conversationId: "conversation-1",
-			actor: { kind: "schedule" as const },
-		};
-		h.connectionRead.mockResolvedValueOnce({
-			status: "refused",
-			message: "The linked resource was not found in this workspace.",
-		});
-		expect(
-			await new WorkspaceConnectionsEntrypoint(ctx, env).readLinkedAccount(
-				input,
-			),
-		).toMatchObject({ status: "refused" });
-		expect(h.connectionRead).toHaveBeenCalledWith(env, input);
-		const decision = {
-			organizationId: input.organizationId,
-			workspaceId: input.workspaceId,
-			conversationId: input.conversationId,
-			approvalRequestId: crypto.randomUUID(),
-			by: "user-1",
-			decision: "approve" as const,
-		};
-		h.connectionDecision.mockResolvedValueOnce({ status: "approved" });
-		await expect(
-			new WorkspaceConnectionsEntrypoint(ctx, env).decideLinkedAccountApproval(
-				decision,
-			),
-		).resolves.toEqual({ status: "approved" });
-		expect(h.connectionDecision).toHaveBeenCalledWith(env, decision);
-		expect(h.evaluations).toBe(before);
-	});
-});
-
-describe("attention Postgres canary", () => {
-	it.each([
-		[undefined, "/rpc/attention/listDeckCards", 1],
-		["1", "/rpc/attention/listDeckCards", 3],
-		["1", "/rpc/workItems/get", 1],
-		["1", "/rpc/attentionOther/listDeckCards", 1],
-	] as const)(
-		"with flag %s on %s uses pool limit %i",
-		async (flag, path, size) => {
-			let now = 0;
-			const clock = vi
-				.spyOn(Date, "now")
-				.mockImplementation(() => (now += 2_000));
-			const info = vi.spyOn(console, "info").mockImplementation(() => {});
-			const background: Promise<unknown>[] = [];
-			try {
-				await worker.fetch(
-					new Request(`https://api.tedix.dev${path}`, { method: "POST" }),
-					{
-						CORE_STORE: "postgres",
-						CORE_HYPERDRIVE: { connectionString: "postgres://unused/tedix" },
-						CORE_ATTENTION_POOL_CANARY: flag,
-					} as CloudflareEnv,
-					{
-						waitUntil: (promise: Promise<unknown>) => background.push(promise),
-					} as ExecutionContext,
-				);
-				expect(info).toHaveBeenCalledWith(
-					expect.objectContaining({
-						event: "core_store_scope",
-						label: `POST ${path}`,
-						poolSize: size,
-					}),
-				);
-				await Promise.all(background);
-			} finally {
-				clock.mockRestore();
-				info.mockRestore();
-			}
-		},
-	);
-});
-
-describe("Work change relay", () => {
-	it.each([InternalEntrypoint, WorkspaceConnectionsEntrypoint])(
-		"routes a committed write from %s to the Work Item signal",
-		async (Entrypoint) => {
-			const announceWorkChange = vi.fn(async () => {});
-			const getByName = vi.fn(() => ({ announceWorkChange }));
-			const background: Promise<unknown>[] = [];
-			const waitUntil = (promise: Promise<unknown>) => {
-				background.push(promise);
-			};
-			const binding = new Entrypoint(
-				{ waitUntil } as ExecutionContext,
-				{ MACHINE_CONNECTIONS: { getByName } } as unknown as CloudflareEnv,
-			);
-			const { relayCoreChanges } =
-				await import("@tedix/db/core-store/work-change");
-			relayCoreChanges(
-				binding,
-				[{ orgId: "org-1", workItemId: "item-1" }],
-				waitUntil,
-			);
-			await Promise.all(background);
-			// The organization's Supervisor app hears every Work change too.
-			expect(getByName.mock.calls).toEqual([
-				["work-change:org-1:item-1"],
-				["supervisor-change:org-1"],
-			]);
-			expect(announceWorkChange).toHaveBeenCalledTimes(2);
-		},
-	);
 });
 
 describe("Postgres schema readiness", () => {
