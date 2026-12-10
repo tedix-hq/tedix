@@ -18,7 +18,7 @@ import { mcpUsage } from "./mcp-call";
 import { channelUsage } from "./event-channel";
 import { captureCheckUsage } from "./capture-check";
 import { CLI_VERSION } from "./shared";
-import { tediUsage } from "./tedi";
+import { tediUsage, tedisUsage } from "./tedi";
 import { openUsage } from "./open";
 import {
 	agentUsage,
@@ -247,6 +247,16 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		approval: "explicit",
 		output: HUMAN_JSON,
 		help: tediUsage,
+	},
+	{
+		name: "tedis",
+		argHint: "<logs|sessions> <tedi>",
+		surface: "gateway-direct",
+		summary: "Read a tedi's process logs and session state",
+		mutability: "read",
+		approval: "none",
+		output: HUMAN_JSON,
+		help: tedisUsage,
 	},
 	{
 		name: "code",
@@ -573,7 +583,7 @@ function commandDetails(
 			? "account"
 			: name === "code" || name === "mcp"
 				? "aggregate-or-organization"
-				: name === "tedi"
+				: name === "tedi" || name === "tedis"
 					? "worker"
 					: name === "threads" || surface !== "local"
 						? "organization"

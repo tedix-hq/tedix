@@ -2,7 +2,7 @@ import { describe, expect, test, spyOn, afterEach } from "bun:test";
 import type { CommandContext } from "./commands";
 import type { TedixHomeClient } from "./home-client";
 import type { AuthResolution, CliOptions } from "./shared";
-import { runTediCommand } from "./tedi";
+import { runTediCommand, runTedisCommand } from "./tedi";
 
 afterEach(() => {
 	timeoutSpy?.mockRestore();
@@ -407,3 +407,39 @@ test.each([true, false])(
 		).toBe(recovered ? 0 : 2);
 	},
 );
+
+describe("tedis logs and sessions", () => {
+	test.each([
+		["logs", "get_tedi_logs"],
+		["sessions", "list_tedi_session_states"],
+	])("%s calls %s for the resolved tedi", async (verb, tool) => {
+		let calls = 0;
+		const printed: string[] = [];
+		const log = spyOn(console, "log").mockImplementation((m) => {
+			printed.push(String(m));
+		});
+		try {
+			const ctx = makeContext({
+				onRunCode: async (source) => {
+					if (calls++ === 0) return CRO_ID;
+					const tedis = {
+						[tool]: async (args: unknown) => {
+							expect(args).toEqual({ tediId: CRO_ID });
+							return { data: [{ line: "ok" }] };
+						},
+					};
+					return await new Function("tedis", `return (${source})();`)(tedis);
+				},
+				onSend: async () => {
+					throw new Error("unexpected send");
+				},
+			});
+			expect(
+				await runTedisCommand(`${verb} ${CRO_ID}`, ctx, makeOptions()),
+			).toBe(0);
+			expect(printed.join("")).toContain('"line"');
+		} finally {
+			log.mockRestore();
+		}
+	});
+});

@@ -116,7 +116,7 @@ import {
 	type SupervisorDutyStatus,
 } from "./supervise-duty-status";
 import { resolveThreadOrganizationId } from "./thread-organization";
-import { runTediCommand } from "./tedi";
+import { runTediCommand, runTedisCommand } from "./tedi";
 import {
 	listThreads,
 	removeThread,
@@ -1871,6 +1871,10 @@ export async function main() {
 					organization: options.organization,
 					...(options.workProject ? { projectId: options.workProject } : {}),
 				});
+			return;
+		}
+		if (command === "tedis") {
+			process.exitCode = await runTedisCommand(options.prompt, ctx, options);
 			return;
 		}
 		if (command === "tedi") {
