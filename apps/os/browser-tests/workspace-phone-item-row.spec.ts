@@ -117,7 +117,7 @@ try {
 			path: join(evidence, `${width}-${theme}-doc.png`),
 		});
 
-		const views = ["Doc", "Code", "Connections"];
+		const views = ["Doc", "Code", "Operations", "Connections"];
 		for (const view of views.toReversed()) {
 			await menuButton.click();
 			const menu = page.getByRole("menu");

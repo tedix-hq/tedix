@@ -34,6 +34,9 @@ vi.mock("@/components/organization-auto-approval", () => ({
 vi.mock("@/components/tenant-tool-policies", () => ({
 	TenantToolPolicies: () => null,
 }));
+vi.mock("@/components/governance-overview", () => ({
+	GovernanceOverview: () => null,
+}));
 vi.mock("@/components/provider-identity-profiles", () => ({
 	ProviderIdentityProfiles: () => null,
 }));
