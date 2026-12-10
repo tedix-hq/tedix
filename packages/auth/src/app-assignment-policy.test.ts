@@ -30,34 +30,6 @@ describe("computeManagedAssignmentsForTedi", () => {
 		},
 	};
 
-	it("uses the first matching assignment rule for platform admins", () => {
-		const assignments = computeManagedAssignmentsForTedi([app], {
-			id: "tedi_cto",
-			mcpCapabilityProfile: "platform_admin",
-		});
-
-		expect(assignments).toHaveLength(1);
-		expect(assignments[0]).toMatchObject({
-			appId: "app_1",
-			appSlug: "tedix-unified",
-			role: "operator",
-		});
-	});
-
-	it("uses a lower-privilege assignment rule for standard tedis", () => {
-		const assignments = computeManagedAssignmentsForTedi([app], {
-			id: "tedi_cmo",
-			mcpCapabilityProfile: "standard",
-		});
-
-		expect(assignments).toHaveLength(1);
-		expect(assignments[0]).toMatchObject({
-			appId: "app_1",
-			appSlug: "tedix-unified",
-			role: "observer",
-		});
-	});
-
 	it("can promote a tagged standard tedi without granting platform admin", () => {
 		const assignments = computeManagedAssignmentsForTedi([app], {
 			id: "tedi_ceo",

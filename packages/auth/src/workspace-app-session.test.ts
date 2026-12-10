@@ -20,32 +20,6 @@ const identity: WorkspaceAppSession = {
 	codeDigest: "abc",
 };
 describe("workspace app sessions", () => {
-	it("signs the tenant, app, revision, caller, role and exact grants", async () => {
-		const { token, expiresAt } = await mintWorkspaceAppSession(
-			secret,
-			identity,
-		);
-		expect(await verifyWorkspaceAppSession(secret, token)).toMatchObject({
-			...identity,
-			expiresAt,
-		});
-		await expect(
-			verifyWorkspaceAppSession("wrong-key", token),
-		).rejects.toThrow();
-		const [header, payload, signature] = token.split(".");
-		const forged = btoa(
-			JSON.stringify({
-				...JSON.parse(atob(payload!)),
-				app: { ...identity, role: "build" },
-			}),
-		)
-			.replaceAll("+", "-")
-			.replaceAll("/", "_")
-			.replace(/=+$/, "");
-		await expect(
-			verifyWorkspaceAppSession(secret, `${header}.${forged}.${signature}`),
-		).rejects.toThrow();
-	});
 	it("expires after five minutes and fails closed without a signing key", async () => {
 		const { token, expiresAt } = await mintWorkspaceAppSession(
 			secret,

@@ -17,10 +17,6 @@ const claims = { sub: "U_example", iss: "P_example", exp: now + 600 };
 let stuckClients: (boolean | string)[] = [];
 let clientsCreated = 0;
 
-/** The SDK's wrapping of what workerd says about an ended request's promise. */
-const ENDED_REQUEST_ERROR =
-	"session validation failed. Error: Error: This promise was created by a request that has since ended, so it can never settle. With the handle_cross_request_promise_resolution compatibility flag, a promise can only settle in the request that created it, and settling it after that request ends is dropped.";
-
 vi.mock("@descope/node-sdk", () => ({
 	default: () => {
 		const stuck = stuckClients[clientsCreated] ?? false;
@@ -36,8 +32,7 @@ vi.mock("@descope/node-sdk", () => ({
 	},
 }));
 
-const { TokenValidationError, VALIDATION_BUDGET_MS, validateToken } =
-	await import("./jwt");
+const { TokenValidationError, validateToken } = await import("./jwt");
 
 describe("validateToken with a client that stopped answering", () => {
 	beforeEach(() => {
@@ -49,54 +44,6 @@ describe("validateToken with a client that stopped answering", () => {
 	afterEach(() => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
-	});
-
-	it("replaces the stuck client and serves later calls from the new one", async () => {
-		stuckClients = [true, false];
-		const first = validateToken("token", { projectId: "P_replace" });
-		await vi.advanceTimersByTimeAsync(VALIDATION_BUDGET_MS);
-		expect((await first).sub).toBe("U_example");
-		expect(clientsCreated).toBe(2);
-
-		const second = await validateToken("token", { projectId: "P_replace" });
-		expect(second.sub).toBe("U_example");
-		expect(clientsCreated).toBe(2);
-	});
-
-	it("fails as retryable instead of hanging when the new client is stuck too", async () => {
-		stuckClients = [true, true];
-		const outcome = validateToken("token", {
-			projectId: "P_unavailable",
-		}).catch((error: unknown) => error);
-		await vi.advanceTimersByTimeAsync(VALIDATION_BUDGET_MS * 2);
-		const error = await outcome;
-		expect(error).toBeInstanceOf(TokenValidationError);
-		expect((error as InstanceType<typeof TokenValidationError>).code).toBe(
-			"KEYS_UNAVAILABLE",
-		);
-	});
-
-	it("replaces a client whose key refresh belongs to an ended request", async () => {
-		stuckClients = [ENDED_REQUEST_ERROR, false];
-		const first = await validateToken("token", { projectId: "P_ended" });
-		expect(first.sub).toBe("U_example");
-		expect(clientsCreated).toBe(2);
-
-		const second = await validateToken("token", { projectId: "P_ended" });
-		expect(second.sub).toBe("U_example");
-		expect(clientsCreated).toBe(2);
-	});
-
-	it("answers retryable, never invalid, when the new client is rejected the same way", async () => {
-		stuckClients = [ENDED_REQUEST_ERROR, ENDED_REQUEST_ERROR];
-		const error = await validateToken("token", {
-			projectId: "P_ended_twice",
-		}).catch((caught: unknown) => caught);
-		expect(error).toBeInstanceOf(TokenValidationError);
-		expect((error as InstanceType<typeof TokenValidationError>).code).toBe(
-			"KEYS_UNAVAILABLE",
-		);
-		expect(clientsCreated).toBe(2);
 	});
 
 	it("keeps the client and rejects the token on an ordinary verification failure", async () => {

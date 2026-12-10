@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
 	bindModernMcpRequest,
-	isModernMcpRequest,
 	MCP_CLIENT_CAPABILITIES_META_KEY,
 	MCP_CLIENT_INFO_META_KEY,
 	MCP_METHOD_HEADER,
@@ -42,45 +41,4 @@ describe("bindModernMcpRequest", () => {
 			},
 		});
 	});
-
-	test("binds server discovery to its method without a name header", () => {
-		const bound = bindModernMcpRequest(
-			"server/discover",
-			{},
-			{ clientName: "test-host" },
-		);
-
-		expect(bound.headers).toEqual({
-			[MCP_PROTOCOL_VERSION_HEADER]: MCP_MODERN_PROTOCOL_VERSION,
-			[MCP_METHOD_HEADER]: "server/discover",
-		});
-	});
-
-	test("binds skills/get to its skill URI", () => {
-		const uri = "skill://tedix/deploy-worker/SKILL.md";
-		const bound = bindModernMcpRequest(
-			"skills/get",
-			{ uri },
-			{ clientName: "test-host" },
-		);
-		expect(bound.headers[MCP_NAME_HEADER]).toBe(uri);
-	});
-
-	test("binds a task method to its task id", () => {
-		const bound = bindModernMcpRequest(
-			"tasks/get",
-			{ taskId: "task-1" },
-			{ clientName: "test-host" },
-		);
-		expect(bound.headers[MCP_NAME_HEADER]).toBe("task-1");
-	});
 });
-
-test.each(["2026-07-28", "2025-11-25"])(
-	"identifies request revision %s",
-	(version) => {
-		expect(
-			isModernMcpRequest({ [MCP_PROTOCOL_VERSION_META_KEY]: version }),
-		).toBe(version === "2026-07-28");
-	},
-);

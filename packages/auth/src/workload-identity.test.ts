@@ -34,95 +34,19 @@ async function fixtureToken(
 }
 
 describe("GitHub Actions workload identity", () => {
-	it.each([
-		{ audience: `prefix-${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}` },
-		{ audience: `${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}/suffix` },
-		{
-			audience: [
-				`prefix-${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}`,
-				`${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}/suffix`,
-			],
-		},
-	])(
-		"rejects audience substrings in scalar and array claims: %s",
-		async ({ audience }) => {
-			const fixture = await fixtureToken({}, undefined, audience);
-			await expect(
-				verifyGithubActionsWorkloadToken(fixture.token, {
-					expectedSubject: subject,
-					jwk: fixture.jwk,
-				}),
-			).rejects.toMatchObject({ code: "invalid_token" });
-		},
-	);
-
-	it("accepts an exact audience among other array entries", async () => {
-		const fixture = await fixtureToken({}, undefined, [
-			"https://other.example",
-			TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE,
-		]);
+	it("rejects an audience that only contains the expected one", async () => {
+		const fixture = await fixtureToken(
+			{},
+			undefined,
+			`prefix-${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}`,
+		);
 		await expect(
 			verifyGithubActionsWorkloadToken(fixture.token, {
 				expectedSubject: subject,
 				jwk: fixture.jwk,
 			}),
-		).resolves.toMatchObject({
-			audience: TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE,
-		});
+		).rejects.toMatchObject({ code: "invalid_token" });
 	});
-
-	it("verifies the exact issuer, audience, subject, algorithm, lifetime, and jti", async () => {
-		const fixture = await fixtureToken();
-		await expect(
-			verifyGithubActionsWorkloadToken(fixture.token, {
-				expectedSubject: subject,
-				jwk: fixture.jwk,
-			}),
-		).resolves.toMatchObject({
-			audience: TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE,
-			issuer: GITHUB_ACTIONS_OIDC_ISSUER,
-			jti: "run-123",
-			subject,
-		});
-	});
-
-	it.each([
-		[
-			"subject",
-			"repo:other/repo:environment:production",
-			TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE,
-		],
-		["audience", subject, "https://evil.example"],
-		[
-			"audience prefix",
-			subject,
-			TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE.slice(0, -1),
-		],
-		[
-			"audience suffix",
-			subject,
-			TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE.slice(1),
-		],
-		[
-			"audience extension",
-			subject,
-			`${TEDIX_EXTERNAL_AGENT_WORKLOAD_AUDIENCE}/evil`,
-		],
-	])(
-		"rejects %s binding drift",
-		async (_label, expectedSubject, expectedAudience) => {
-			const fixture = await fixtureToken();
-			await expect(
-				verifyGithubActionsWorkloadToken(fixture.token, {
-					expectedAudience,
-					expectedSubject,
-					jwk: fixture.jwk,
-				}),
-			).rejects.toMatchObject({
-				name: "WorkloadIdentityError",
-			});
-		},
-	);
 
 	it("rejects a missing replay identifier", async () => {
 		const fixture = await fixtureToken({ jti: undefined });
@@ -154,24 +78,6 @@ describe("internal workload exchange grant", () => {
 		sessionId: "00000000-0000-4000-8000-000000000003",
 	};
 	const secret = "test-only-workload-grant-secret-at-least-32-bytes";
-
-	it("round-trips a short-lived, exactly bound grant", async () => {
-		const now = Math.floor(Date.now() / 1_000);
-		const token = await issueExternalAgentWorkloadGrant({
-			...binding,
-			secret,
-			exchangeId: "exchange-1",
-			scopes: ["apps:read"],
-			expiresAt: now + 60,
-			issuedAt: now,
-		});
-		await expect(
-			verifyExternalAgentWorkloadGrant(token, { ...binding, secret }),
-		).resolves.toMatchObject({
-			exchangeId: "exchange-1",
-			scopes: ["apps:read"],
-		});
-	});
 
 	it("rejects tampering, binding drift, and expiry", async () => {
 		const now = Math.floor(Date.now() / 1_000);

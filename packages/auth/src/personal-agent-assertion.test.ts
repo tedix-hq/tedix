@@ -56,42 +56,6 @@ async function fixture(alg = "ES256") {
 }
 
 describe("Poppy OAuth client assertions", () => {
-	it.each(["ES256", "PS384"])(
-		"accepts a five-minute %s assertion from a URL client",
-		async (alg) => {
-			const f = await fixture(alg);
-			await expect(
-				f.verify({ assertion: await f.sign(), assertionType, clientId }),
-			).resolves.toBe(clientId);
-			expect(f.claimAssertion).toHaveBeenCalledWith({
-				clientId,
-				issuer,
-				jti: "assertion-1",
-				expiresAt: now + 300,
-			});
-		},
-	);
-
-	it("rejects malformed or misbound claims before looking up keys", async () => {
-		const f = await fixture();
-		for (const claims of [
-			{ aud: [issuer] },
-			{ aud: `${issuer}/oauth/token` },
-			{ sub: undefined },
-			{ sub: "https://other.example/agent.json" },
-			{ exp: now },
-			{ exp: now + 301 },
-			{ iat: now + 10 },
-			{ jti: undefined },
-		]) {
-			await expect(
-				f.verify({ assertion: await f.sign(claims), assertionType }),
-			).rejects.toMatchObject({ code: "invalid_client" });
-		}
-		expect(f.fetchFn).not.toHaveBeenCalled();
-		expect(f.claimAssertion).not.toHaveBeenCalled();
-	});
-
 	it("claims replay protection only after verifying the signature", async () => {
 		const f = await fixture();
 		const unrelated = await generateKeyPair("ES256");

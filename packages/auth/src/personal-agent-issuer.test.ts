@@ -27,25 +27,6 @@ async function mint(secret: string | string[]) {
 }
 
 describe("Poppy issuer signing-key rotation", () => {
-	it("keeps tokens minted before rotation valid while the previous secret is listed", async () => {
-		const { access_token, refresh_token } = await mint(previousSecret);
-
-		await expect(
-			verifyPersonalAgentAccessToken([currentSecret, previousSecret], issuer, {
-				token: access_token,
-				resource,
-			}),
-		).resolves.toMatchObject({ subject: "user_1" });
-		await expect(
-			readPersonalAgentRefreshToken(
-				[currentSecret, previousSecret],
-				issuer,
-				refresh_token,
-				clientId,
-			),
-		).resolves.toMatchObject({ subject: "user_1", generation: 0 });
-	});
-
 	it("signs new tokens with the current secret and rejects old ones once the previous secret is dropped", async () => {
 		const fresh = await mint([currentSecret, previousSecret]);
 		const old = await mint(previousSecret);

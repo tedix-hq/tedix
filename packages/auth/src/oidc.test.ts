@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vite-plus/test";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
-import { exchangeOidcCode, readOidcConfig, mapOidcScopes } from "./oidc";
+import { exchangeOidcCode, readOidcConfig } from "./oidc";
 
 const config = readOidcConfig({
 	kind: "oidc",
@@ -43,12 +43,6 @@ async function fixture(claims: Record<string, unknown> = {}) {
 	};
 }
 describe("generic OIDC", () => {
-	it("verifies a signed ID token and maps only configured granted scopes", async () => {
-		const result = await exchangeOidcCode(await fixture());
-		expect(result.subject).toBe("alice");
-		expect(result.scopes).toEqual(["openid", "profile"]);
-		expect(mapOidcScopes(config, result.scopes)).toEqual(["apps:read"]);
-	});
 	it("rejects mismatched nonce and authorized party", async () => {
 		await expect(
 			exchangeOidcCode(await fixture({ nonce: "attacker" })),

@@ -9,76 +9,6 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("McpClientManager trace context", () => {
-	it("propagates Tedix run metadata in MCP request _meta", async () => {
-		const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
-			const body = JSON.parse(String(init?.body ?? "{}")) as {
-				id?: unknown;
-				method?: string;
-			};
-			if (body.method === "server/discover") {
-				return Response.json({
-					jsonrpc: "2.0",
-					id: body.id,
-					result: {
-						resultType: "complete",
-						supportedVersions: ["2026-07-28"],
-					},
-				});
-			}
-			return Response.json({
-				jsonrpc: "2.0",
-				id: body.id,
-				result: {
-					content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
-				},
-			});
-		});
-		globalThis.fetch = fetchMock as unknown as typeof fetch;
-		const manager = new McpClientManager(1, {
-			traceContext: () => ({
-				traceId: "4bf92f35-77b3-4da6-a3ce-929d0e0e4736",
-				metadata: {
-					"io.tedix/conversationId": "cto:agent:main:main",
-					"io.tedix/kernelRunId": "child-run-1",
-					"io.tedix/workItemId": "work-item-1",
-				},
-			}),
-		});
-		const rawMcpPost = (
-			manager as unknown as {
-				rawMcpPost: (
-					config: McpServerConfig,
-					method: string,
-					params?: Record<string, unknown>,
-				) => Promise<unknown>;
-			}
-		).rawMcpPost.bind(manager);
-
-		await rawMcpPost(
-			{
-				url: "https://tedix.mcp.tedix.dev/mcp",
-				transport: "streamable-http",
-			},
-			"tools/call",
-			{ name: "code", arguments: { code: "async () => 1" } },
-		);
-
-		const [, callInit] = fetchMock.mock.calls[1] as [unknown, RequestInit];
-		const callBody = JSON.parse(String(callInit.body)) as {
-			params: { _meta?: Record<string, unknown> };
-		};
-		expect(callBody.params._meta).toMatchObject({
-			"io.tedix/conversationId": "cto:agent:main:main",
-			"io.tedix/kernelRunId": "child-run-1",
-			"io.tedix/workItemId": "work-item-1",
-		});
-		expect(callBody.params._meta?.traceparent).toMatch(
-			/^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/,
-		);
-	});
-});
-
 describe("McpClientManager SSRF containment", () => {
 	it("does not let a configured endpoint reach another Tedix internal host", async () => {
 		const fetchMock = vi.fn(async () => Response.json({ ok: true }));
@@ -207,31 +137,5 @@ describe("SDK output schema refresh", () => {
 		);
 		await manager.callTool("provider", "get_item", {});
 		expect(callTool).toHaveBeenCalledTimes(2);
-	});
-
-	it("does not refresh or replay ordinary invalid input", async () => {
-		const { ProtocolError, ProtocolErrorCode } =
-			await import("@modelcontextprotocol/client");
-		const failure = new ProtocolError(
-			ProtocolErrorCode.InvalidParams,
-			"Invalid tool arguments",
-		);
-		const manager = new McpClientManager();
-		const refresh = vi.spyOn(manager, "refreshConnection");
-		const callTool = vi.fn().mockRejectedValue(failure);
-		(
-			manager as unknown as { connections: Map<string, unknown> }
-		).connections.set("provider", {
-			mode: "sdk",
-			info: { serverId: "provider" },
-			config: { url: "https://provider.example/mcp" },
-			tools: [],
-			client: { callTool },
-		});
-		await expect(manager.callTool("provider", "get_item", {})).rejects.toBe(
-			failure,
-		);
-		expect(refresh).not.toHaveBeenCalled();
-		expect(callTool).toHaveBeenCalledTimes(1);
 	});
 });

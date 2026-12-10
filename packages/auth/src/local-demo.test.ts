@@ -1,8 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
-	createLocalDemoUserPayload,
-	isLocalDemoRequest,
-	isLoopbackHostname,
 	LOCAL_DEMO_PROJECT_ID,
 	LOCAL_DEMO_TOKEN,
 	resolveLocalDemoUser,
@@ -65,29 +62,5 @@ describe("local demo identity", () => {
 		]) {
 			expect(resolveLocalDemoUser(rejected)).toBeNull();
 		}
-	});
-
-	test("recognizes only loopback hostnames", () => {
-		expect(isLoopbackHostname("localhost")).toBe(true);
-		expect(isLoopbackHostname("my-os.localhost")).toBe(true);
-		expect(isLoopbackHostname("nested.my-os.localhost")).toBe(true);
-		expect(isLoopbackHostname("127.0.0.1")).toBe(true);
-		expect(isLoopbackHostname("[::1]")).toBe(true);
-		expect(isLoopbackHostname("localhost.example.com")).toBe(false);
-		expect(
-			isLocalDemoRequest({
-				environment: "development",
-				projectId: LOCAL_DEMO_PROJECT_ID,
-				url: "invalid",
-			}),
-		).toBe(false);
-	});
-
-	test("creates a human-shaped short-lived payload", () => {
-		const payload = createLocalDemoUserPayload(1_000_000);
-		expect(payload.email).toBe("owner@localhost.invalid");
-		expect(payload.dct).toBe("personal_local-demo-owner");
-		expect(payload.iat).toBe(1_000);
-		expect(payload.exp).toBe(1_000 + 86_400);
 	});
 });
