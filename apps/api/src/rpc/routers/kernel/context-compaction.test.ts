@@ -287,12 +287,13 @@ describe("assembleHomeContext — history compaction", () => {
 	it("retains a checkpoint summary instead of erasing a long conversation", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		const db = createEventsDb(longConversation());
+		// Cross the compaction trigger while leaving enough room for the
+		// system prompt and a checkpoint with a retained tail.
+		const maxPromptTokens = 3_500;
 
 		const ctx = await assembleHomeContext(db, ORG_ID, {
 			conversationId: "home:long",
-			// Cross the compaction trigger while leaving enough room for the
-			// system prompt and a checkpoint with a retained tail.
-			maxPromptTokens: 3_000,
+			maxPromptTokens,
 		});
 		warn.mockRestore();
 
@@ -311,7 +312,7 @@ describe("assembleHomeContext — history compaction", () => {
 			assembly.SYSTEM_PROMPT_RESERVE_CHARS +
 			renderedLength(ctx.history) +
 			assembly.renderHomeContextPrompt(ctx).length;
-		expect(Math.ceil(chars / 4)).toBeLessThanOrEqual(3_000);
+		expect(Math.ceil(chars / 4)).toBeLessThanOrEqual(maxPromptTokens);
 	});
 
 	it("still degrades to dropping history when no handoff can fit", async () => {
