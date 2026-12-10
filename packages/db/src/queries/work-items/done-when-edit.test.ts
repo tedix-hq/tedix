@@ -8,6 +8,7 @@ import {
 	getWorkItemById,
 	updateWorkItemSpecification,
 } from "./crud";
+import { taskContractRefusal } from "./task-contract";
 
 const actor = { type: "user" as const, id: "owner" };
 
@@ -56,6 +57,66 @@ it("a done-when edit on accepted Work reaches the next read and bumps the versio
 			)
 			.get(),
 	).toMatchObject({ payload: expect.stringContaining('"to":"new"') });
+});
+
+it("an owner's deadline renewal frees a delegated child whose parent run ended", async () => {
+	const sqlite = createMigratedSqlite({ foreignKeys: false });
+	const terms = {
+		version: 2,
+		goal: "Do it",
+		successCriterion: [{ path: ["ok"], equals: true }],
+		budget: { maxTokens: 0, maxCostUsd: 0 },
+		remainingDepth: 0,
+		errorAllowance: 0,
+		returnFormat: {
+			type: "object",
+			properties: { ok: { type: "boolean" } },
+			required: ["ok"],
+			additionalProperties: false,
+		},
+		deadline: "2026-12-01T00:00:00.000Z",
+	};
+	sqlite
+		.prepare(
+			"INSERT INTO work_items(id,org_id,title,disposition,created_at,acceptance_contract,metadata,parent_work_item_id,admission_spec_revision) VALUES(?,?,?,?,?,?,?,?,'test')",
+		)
+		.run(
+			"child",
+			"org",
+			"Child",
+			"accepted",
+			"2026-11-30T00:00:00.000Z",
+			JSON.stringify({
+				version: 1,
+				doneLooksLike: "Do it",
+				taskContract: terms,
+			}),
+			JSON.stringify({ childDelegation: { parentAttemptId: "gone" } }),
+			"parent",
+		);
+	const db = createDbQueryClient(createD1Facade(sqlite));
+	const now = "2026-12-10T00:00:00.000Z";
+	expect(
+		await taskContractRefusal(db, (await getWorkItemById(db, "child"))!, now),
+	).toBe("Task deadline elapsed");
+
+	await updateWorkItemSpecification(db, {
+		orgId: "org",
+		workItemId: "child",
+		actor,
+		taskContractDeadline: "2026-12-17T00:00:00.000Z",
+		adoptChildDelegation: true,
+		updatedAt: now,
+	});
+	const renewed = (await getWorkItemById(db, "child"))!;
+	expect(await taskContractRefusal(db, renewed, now)).toBeUndefined();
+	expect(renewed.acceptanceContract?.taskContract?.deadline).toBe(
+		"2026-12-17T00:00:00.000Z",
+	);
+	expect(renewed.metadata).toMatchObject({
+		ownerAdoptedDelegation: { parentAttemptId: "gone", adoptedBy: "owner" },
+	});
+	expect(renewed.metadata?.childDelegation).toBeUndefined();
 });
 
 it("an epic keeps its own comments, oldest first", async () => {

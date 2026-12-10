@@ -27,6 +27,7 @@ const valueOptions = {
 	"--title": "workTitle",
 	"--risk": "workRisk",
 	"--description-file": "workDescriptionFile",
+	"--task-deadline": "workTaskDeadline",
 	"--desc": "workDesc",
 	"--description": "workDesc",
 	"--kind": "workKind",
@@ -69,6 +70,7 @@ export function workOptionNames(): string[] {
 		"--operator-override",
 		"--launch",
 		"--contradicts",
+		"--renew-purpose",
 	];
 }
 
@@ -121,6 +123,10 @@ export function parseWorkOption(
 		// An explicit comment observation may contradict the settled claim.
 		case "--contradicts":
 			options.workContradicts = true;
+			break;
+		// `work edit`: owner renewal of a lapsed purpose window.
+		case "--renew-purpose":
+			options.workRenewPurpose = true;
 			break;
 
 		default:

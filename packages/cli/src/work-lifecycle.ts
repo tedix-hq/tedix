@@ -33,6 +33,7 @@ import { createLeaseRenewer } from "./lease-renewer";
 import { boardCall } from "./work-native";
 import { fail, ok } from "./work-render";
 import {
+	expiresToIso,
 	resolveWorkItemId,
 	parseObjectArgument,
 	workTaskContract,
@@ -916,6 +917,9 @@ export async function workPriority(
 export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 	if (!id) throw new Error("work edit requires a work item id");
 	const { title, desc, descriptionFile, doneWhen, risk, priority } = ctx.work;
+	const { taskDeadline, renewPurpose, expires } = ctx.work;
+	if (expires !== undefined && !renewPurpose)
+		throw new Error("work edit takes --expires only with --renew-purpose");
 	const executor = workExecutorArg(ctx.work.executor);
 	if (desc !== undefined && descriptionFile !== undefined)
 		throw new Error(
@@ -938,10 +942,22 @@ export async function workEdit(ctx: WorkContext, id: string): Promise<number> {
 		...(priority === undefined
 			? {}
 			: { priority: WorkItemPrioritySchema.parse(priority) }),
+		...(taskDeadline === undefined
+			? {}
+			: {
+					taskContractDeadline: expiresToIso(
+						taskDeadline,
+						Date.now(),
+						"--task-deadline",
+					),
+				}),
+		...(renewPurpose
+			? { purposeExceptionExpiresAt: expiresToIso(expires ?? "7d") }
+			: {}),
 	};
 	if (Object.keys(changes).length === 0)
 		throw new Error(
-			"work edit needs at least one of --title, --description, --description-file, --done-when, --executor, --risk, --priority",
+			"work edit needs at least one of --title, --description, --description-file, --done-when, --executor, --risk, --priority, --task-deadline, --renew-purpose",
 		);
 	mutationCallable(ctx.work.as?.trim(), "work.update_work_item_specification");
 	id = await resolveWorkItemId(ctx, id);

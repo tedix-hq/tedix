@@ -1856,6 +1856,30 @@ function hasLandedUnverifiedResult(row: Receipt) {
 }
 
 /**
+ * Readiness gates that only an owner or admin can reopen. An elapsed task
+ * deadline or a lapsed purpose window never clears by waiting, so a runner
+ * that keeps asking spends a refused admission on every wake.
+ */
+const OWNER_RENEWAL_GATES: Record<string, string> = {
+	task_contract:
+		"Its task deadline or delegation terms no longer allow a run. An owner or admin can renew it with: tedix work edit <id> --task-deadline 7d",
+	purpose:
+		"Its purpose window has lapsed. An owner or admin can renew it with: tedix work edit <id> --renew-purpose",
+};
+const OWNER_RENEWAL_NOTE = "Owner renewal needed";
+
+function ownerRenewalNote(
+	gates:
+		| Array<{ gate: string; evaluation: string; detail: string }>
+		| undefined,
+): string | undefined {
+	const gate = gates?.find(
+		(row) => row.evaluation === "failed" && row.gate in OWNER_RENEWAL_GATES,
+	);
+	return gate && `${OWNER_RENEWAL_NOTE} (${gate.gate}): ${gate.detail}`;
+}
+
+/**
  * Why a receipt's Work revision stays parked until a person changes the
  * Work, in one plain line. Undefined while the run is in flight and for a
  * wait that ends on its own, such as a timed admission retry.
@@ -1877,6 +1901,9 @@ function laneHoldReason(row: Receipt): string | undefined {
 		return "Someone stopped this run, so no agent starts this version of the task again.";
 	if (row.note?.startsWith("Admission held:"))
 		return "An earlier run already recorded a result for this version of the task, so no agent starts it again.";
+	const renewal = row.note?.match(/^Owner renewal needed \((\w+)\)/)?.[1];
+	if (renewal && OWNER_RENEWAL_GATES[renewal])
+		return OWNER_RENEWAL_GATES[renewal].replace("<id>", row.itemId.slice(0, 8));
 }
 
 function readReceipt(path: string): Receipt {
@@ -10323,6 +10350,17 @@ export class LaneDispatcher {
 					reasons?: Array<{ code?: string; detail: string }>;
 					gates?: Array<{ gate: string; evaluation: string; detail: string }>;
 				}>(["work", "readiness", item.id]);
+				const renewal = ownerRenewalNote(readiness.gates);
+				if (renewal) {
+					// Held until the Work changes: the owner's renewal is a new revision.
+					receipt.phase = "deferred";
+					receipt.held = true;
+					receipt.note = renewal.slice(0, 1800);
+					this.save(path, receipt);
+					this.log("owner-renewal-held", item.id, receipt.note);
+					preflightPaused = true;
+					return;
+				}
 				const dependency = readiness.gates?.find(
 					(gate) =>
 						gate.gate === "dependencies" && gate.evaluation === "failed",

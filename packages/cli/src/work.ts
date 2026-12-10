@@ -111,6 +111,9 @@ export interface WorkOptions {
 	title?: string;
 	risk?: string;
 	descriptionFile?: string;
+	/** `edit`: owner renewal; --task-deadline <duration|iso>, --renew-purpose [--expires]. */
+	taskDeadline?: string;
+	renewPurpose?: boolean;
 	/** `create` / `accept`: --owner <user|tedi|team|system>:<id>. */
 	owner?: string;
 	/** `create`: adapter-neutral work kind. */
@@ -317,9 +320,15 @@ Wait: wait <id> [--input '{"timeoutMs":20000,"cursor":{…}}'] [--json]
 Checkpoint: checkpoint (read selected chat Work and bounded open requests addressed to you; no writes)
 Edit:         edit <id> [--title <t>] [--description <text>|--description-file <path>]
                 [--done-when <text>] [--executor <exec|local:tedi>] [--risk low|medium|high|critical] [--priority <p>]
+                [--task-deadline <duration|iso>] [--renew-purpose [--expires <duration|iso>]]
               Changes accepted or proposed Work; --done-when is owner/admin only and a
               running Attempt reads the new text. accept cannot change a done-when.
               Assign an executor to accepted Work with edit <id> --executor <exec>.
+              Owner/admin renewal of accepted Work that readiness reports as
+              task_contract_blocked or purpose_blocked: --task-deadline 7d moves an
+              elapsed task deadline (at most 30 days ahead; delegated child Work whose
+              parent run ended becomes yours), --renew-purpose reopens a lapsed
+              maintenance, incident or hygiene window for 7 days (--expires to choose).
 Collaboration: comment <id> [text] [--body|--message|--text <text>]
                comment <id> <text> --evidence <ref> [--contradicts]
                comment <id> <text> --idempotency-key <key>  (one comment per key on the item)

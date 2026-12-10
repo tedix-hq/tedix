@@ -1047,6 +1047,12 @@ export const workItemsContract = oc
 						.describe(
 							"Owner/admin only. Replaces the done-when (acceptance contract doneLooksLike) of accepted Work. The next context read, brief and verification use the new text; the change rotates the admission revision like any specification edit.",
 						),
+					taskContractDeadline: z.iso
+						.datetime({ precision: 3 })
+						.optional()
+						.describe(
+							"Owner/admin renewal of an accepted Work's task contract deadline, in the future and at most 30 days ahead. Child Work whose parent run can no longer admit it becomes ordinary Work answered for by its owner.",
+						),
 					workKind: WorkItemKindSchema.optional(),
 					workClass: WorkItemClassSchema.optional().describe(
 						"Owner/admin purpose repair. Choose objective to use the project's objective and clear the exception expiry; other existing classes cannot change.",

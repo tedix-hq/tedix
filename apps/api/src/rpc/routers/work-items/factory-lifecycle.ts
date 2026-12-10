@@ -20,11 +20,15 @@ import {
 import { recordObservedLearningInteraction } from "../../../services/learning-interaction-recorder";
 import {
 	assertValidWorkItemProject,
+	purposeBoundingParent,
 	requireOrgObjective,
 	resolveWorkItemPurpose,
 	WorkItemProjectError,
 	WorkItemPurposeError,
+	WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS,
 } from "@tedix/db/queries/work-items/purpose";
+import { taskContractRefusal } from "@tedix/db/queries/work-items/task-contract";
+import { inheritedChildAuthority } from "@tedix/db/queries/work-items/child-delegation";
 import {
 	WorkAttemptCliRowSchema,
 	WorkAttemptSettlementSchema,
@@ -338,6 +342,51 @@ async function workItemProjectMovePurpose(
 	return { objectiveId: project.objectiveId };
 }
 
+/**
+ * Checks an owner's renewed task deadline and says whether the owner must
+ * take over a delegated child: once its parent run has ended or its parent's
+ * terms no longer cover the new deadline, no delegation can admit it again.
+ */
+async function renewedDeadlineAdoptsChild(
+	db: Parameters<typeof taskContractRefusal>[0],
+	workItem: Parameters<typeof taskContractRefusal>[1],
+	deadline: string,
+) {
+	const now = new Date();
+	const deadlineMs = Date.parse(deadline);
+	if (
+		deadlineMs <= now.getTime() ||
+		deadlineMs > now.getTime() + WORK_ITEM_PURPOSE_EXCEPTION_MAX_MS
+	)
+		throw createError(
+			ErrorCodes.BAD_REQUEST,
+			"A renewed task deadline must be in the future and no more than 30 days ahead",
+		);
+	const terms = workItem.acceptanceContract?.taskContract;
+	if (!terms || !workItem.metadata?.childDelegation) return false;
+	const renewed = {
+		...workItem,
+		acceptanceContract: {
+			...workItem.acceptanceContract!,
+			taskContract: { ...terms, deadline },
+		},
+	};
+	if (await taskContractRefusal(db, renewed, now.toISOString())) return true;
+	return inheritedChildAuthority(
+		db,
+		renewed,
+		undefined,
+		now.toISOString(),
+	).then(
+		() => false,
+		(error: unknown) => {
+			if (error instanceof Error && error.name === "WorkControlError")
+				return true;
+			throw error;
+		},
+	);
+}
+
 export const updateSpecificationProcedure =
 	factoryOs.updateSpecification.handler(async ({ input, context }) => {
 		const workItem = await assertWorkItemAccess(context, input.id);
@@ -578,6 +627,24 @@ export const updateSpecificationProcedure =
 				"Changing the done-when",
 			);
 		}
+		let adoptChildDelegation = false;
+		if (input.taskContractDeadline !== undefined) {
+			if (actor.type !== "user")
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Only an owner or admin can renew the task deadline",
+				);
+			await requireOwnerAdminWorkItemAuthor(
+				context,
+				workItem.orgId,
+				"Renewing the task deadline",
+			);
+			adoptChildDelegation = await renewedDeadlineAdoptsChild(
+				context.db,
+				workItem,
+				input.taskContractDeadline,
+			);
+		}
 		if (
 			actor.type !== "user" &&
 			[
@@ -707,7 +774,9 @@ export const updateSpecificationProcedure =
 						: (input.purposeExceptionExpiresAt ??
 							workItem.purposeExceptionExpiresAt),
 					parent: workItem.parentWorkItemId
-						? await assertWorkItemAccess(context, workItem.parentWorkItemId)
+						? purposeBoundingParent(
+								await assertWorkItemAccess(context, workItem.parentWorkItemId),
+							)
 						: null,
 					project,
 				});
@@ -756,6 +825,8 @@ export const updateSpecificationProcedure =
 				title: input.title,
 				description: input.description,
 				doneLooksLike: input.doneLooksLike,
+				taskContractDeadline: input.taskContractDeadline,
+				adoptChildDelegation,
 				workKind: input.workKind,
 				objectiveId: purpose.objectiveId,
 				workClass: purpose.workClass ?? undefined,

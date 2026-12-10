@@ -563,7 +563,11 @@ const CREATE_PRIORITIES = new Set(["urgent", "high", "normal", "low"]);
  * `--expires` accepts a relative duration (`45m`, `72h`, `7d`, `2w`) or an
  * absolute ISO datetime, normalized to the ISO instant the purpose gate stores.
  */
-export function expiresToIso(raw: string, now = Date.now()): string {
+export function expiresToIso(
+	raw: string,
+	now = Date.now(),
+	flag = "--expires",
+): string {
 	const t = raw.trim();
 	const duration = t.match(/^(\d+)\s*([mhdw])$/i);
 	let parsed: number;
@@ -577,7 +581,7 @@ export function expiresToIso(raw: string, now = Date.now()): string {
 	}
 	if (!Number.isFinite(parsed)) {
 		throw new Error(
-			`--expires must be a duration (45m, 72h, 7d) or an ISO datetime, got "${raw}"`,
+			`${flag} must be a duration (45m, 72h, 7d) or an ISO datetime, got "${raw}"`,
 		);
 	}
 	return new Date(parsed).toISOString();

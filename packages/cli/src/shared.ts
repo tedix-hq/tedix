@@ -177,6 +177,9 @@ export interface CliOptions {
 	workTitle?: string;
 	workRisk?: string;
 	workDescriptionFile?: string;
+	/** `work edit`: owner renewal of a task deadline and of operational purpose. */
+	workTaskDeadline?: string;
+	workRenewPurpose?: boolean;
 	/** `work create --owner <type>:<id>` (parsed as the shared `--owner`). */
 	workOwner?: string;
 	workKind?: string;

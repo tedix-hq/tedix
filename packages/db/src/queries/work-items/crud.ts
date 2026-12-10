@@ -87,7 +87,12 @@ import {
 	ownerWorkApprovalStatements,
 	planningApprovalVersion,
 } from "./planning-approval";
-import { acceptanceRenewedPurposeExpiry } from "./purpose";
+import {
+	acceptanceRenewedPurposeExpiry,
+	purposeBoundingParent,
+} from "./purpose";
+import { TaskContractTermsSchema } from "@tedix/api-contract/schemas/task-contract-terms";
+import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
 	defaultWorkReviewPolicy,
 	assertWorkReviewPolicyChange,
@@ -1165,7 +1170,7 @@ export async function acceptWorkItem(
 			: null;
 	const purposeExceptionExpiresAt = acceptanceRenewedPurposeExpiry(
 		prior,
-		parent,
+		purposeBoundingParent(parent),
 		acceptedAt,
 	);
 	const inbox = defaultToInbox
@@ -1894,6 +1899,13 @@ export async function updateWorkItemSpecification(
 		description?: string | null;
 		/** Replaces acceptanceContract.doneLooksLike; accepted Work only. */
 		doneLooksLike?: string;
+		/** Renews acceptanceContract.taskContract.deadline; accepted Work only. */
+		taskContractDeadline?: string;
+		/**
+		 * With a deadline renewal: the parent run can no longer admit this child,
+		 * so the owner takes it over as ordinary Work. Decided by the caller.
+		 */
+		adoptChildDelegation?: boolean;
 		workKind?: WorkItemKind;
 		objectiveId?: string | null;
 		workClass?: WorkItemClass;
@@ -1933,11 +1945,49 @@ export async function updateWorkItemSpecification(
 			"NOT_READY",
 			"Done-when can be changed only on accepted Work",
 		);
+	const priorTaskContract = TaskContractTermsSchema.safeParse(
+		prior.acceptanceContract?.taskContract,
+	);
+	if (
+		params.taskContractDeadline !== undefined &&
+		(prior.disposition !== "accepted" || !priorTaskContract.success)
+	)
+		throw new WorkFactoryError(
+			"NOT_READY",
+			"Only accepted Work with a task contract has a deadline to renew",
+		);
+	const adoptedDelegation =
+		params.taskContractDeadline !== undefined &&
+		params.adoptChildDelegation &&
+		isRecord(prior.metadata?.childDelegation)
+			? prior.metadata.childDelegation
+			: undefined;
+	const acceptanceContract =
+		prior.acceptanceContract &&
+		(params.doneLooksLike !== undefined ||
+			params.taskContractDeadline !== undefined)
+			? {
+					...prior.acceptanceContract,
+					...(params.doneLooksLike !== undefined
+						? { doneLooksLike: params.doneLooksLike }
+						: {}),
+					...(params.taskContractDeadline !== undefined &&
+					priorTaskContract.success
+						? {
+								taskContract: {
+									...priorTaskContract.data,
+									deadline: params.taskContractDeadline,
+								},
+							}
+						: {}),
+				}
+			: undefined;
 	// Priority and planning labels order the queue; they are not a new
 	// specification, so they keep the admission revision and any runner hold.
 	const priorityOnly =
 		(params.priority !== undefined || params.planning !== undefined) &&
 		params.doneLooksLike === undefined &&
+		params.taskContractDeadline === undefined &&
 		params.executorReference === undefined &&
 		params.laneDispatch === undefined &&
 		APPROVED_SPECIFICATION_FIELDS.every(
@@ -1992,7 +2042,10 @@ export async function updateWorkItemSpecification(
 			: null;
 	const receiptId = crypto.randomUUID();
 
-	const planningOnly = priorityOnly || isPlanningOnlyUpdate(prior, params);
+	const planningOnly =
+		priorityOnly ||
+		(params.taskContractDeadline === undefined &&
+			isPlanningOnlyUpdate(prior, params));
 	const [approvalScope] = planningOnly
 		? await db
 				.select({
@@ -2012,6 +2065,9 @@ export async function updateWorkItemSpecification(
 	// answers that, so the mark goes with it.
 	const { needsProject, ...sortedMetadata } = prior.metadata ?? {};
 	const clearNeedsProject = Boolean(projectMove?.to) && needsProject === true;
+	const baseMetadata = clearNeedsProject ? sortedMetadata : prior.metadata;
+	// An adopted child keeps its grant only as history.
+	const { childDelegation: _adopted, ...adoptedMetadata } = baseMetadata ?? {};
 	const planningLabels = Object.fromEntries(
 		Object.entries(params.planning ?? {}).filter(
 			([, value]) => value !== undefined,
@@ -2033,7 +2089,16 @@ export async function updateWorkItemSpecification(
 		.update(storeWorkItems)
 		.set({
 			metadata: {
-				...(clearNeedsProject ? sortedMetadata : prior.metadata),
+				...(adoptedDelegation
+					? {
+							...adoptedMetadata,
+							ownerAdoptedDelegation: {
+								...adoptedDelegation,
+								adoptedAt: updatedAt,
+								adoptedBy: params.actor.id,
+							},
+						}
+					: baseMetadata),
 				...(params.actor.type === "user" &&
 				params.reviewPolicy !== undefined &&
 				!prior.handedInAt &&
@@ -2095,13 +2160,7 @@ export async function updateWorkItemSpecification(
 			projectId: projectMove?.to,
 			title: params.title,
 			description: params.description,
-			acceptanceContract:
-				params.doneLooksLike !== undefined && prior.acceptanceContract
-					? {
-							...prior.acceptanceContract,
-							doneLooksLike: params.doneLooksLike,
-						}
-					: undefined,
+			acceptanceContract,
 			workKind: params.workKind,
 			objectiveId: params.objectiveId,
 			workClass: params.workClass,
@@ -2174,6 +2233,15 @@ export async function updateWorkItemSpecification(
 							from: prior.acceptanceContract?.doneLooksLike ?? null,
 							to: params.doneLooksLike,
 						},
+					}
+				: {}),
+			...(params.taskContractDeadline !== undefined && priorTaskContract.success
+				? {
+						taskContractDeadline: {
+							from: priorTaskContract.data.deadline,
+							to: params.taskContractDeadline,
+						},
+						...(adoptedDelegation ? { adoptedChildDelegation: true } : {}),
 					}
 				: {}),
 			...(planningOnly

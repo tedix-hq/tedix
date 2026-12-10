@@ -171,6 +171,21 @@ export function hasActivePurposeContext(
 	);
 }
 /**
+ * The parent whose operational window bounds a child's renewal. A completed or
+ * cancelled parent no longer runs, and its lapsed window must not strand the
+ * child it left behind: only the owner's own bounds then apply.
+ */
+export function purposeBoundingParent<T extends Pick<WorkItem, "disposition">>(
+	parent: T | null | undefined,
+): T | null {
+	return parent &&
+		parent.disposition !== "completed" &&
+		parent.disposition !== "cancelled"
+		? parent
+		: null;
+}
+
+/**
  * The operational purpose window an acceptance leaves behind. Acceptance is a
  * fresh owner decision that the work is wanted now, so it re-asserts the
  * default window from the acceptance instant. Without this, work filed into a

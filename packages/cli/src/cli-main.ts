@@ -1589,6 +1589,10 @@ export async function main() {
 					...(options.workDesc ? { desc: options.workDesc } : {}),
 					...(options.workTitle ? { title: options.workTitle } : {}),
 					...(options.workRisk ? { risk: options.workRisk } : {}),
+					...(options.workTaskDeadline
+						? { taskDeadline: options.workTaskDeadline }
+						: {}),
+					...(options.workRenewPurpose ? { renewPurpose: true } : {}),
 					...(options.workDescriptionFile
 						? { descriptionFile: options.workDescriptionFile }
 						: {}),
