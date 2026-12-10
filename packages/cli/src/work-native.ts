@@ -155,6 +155,10 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	get_deck_card: "attention/getDeckCard",
 	decide_deck_card: "attention/decideDeckCard",
 	list_feed_for_you: "attention/listFeedForYou",
+	list_members: "members/listMembers",
+	get_member: "members/getMember",
+	list_roles: "members/listRoles",
+	list_capability_scopes: "members/listCapabilityScopes",
 	list_provider_event_subscriptions: "providerEvents/list",
 	get_provider_event_subscription: "providerEvents/get",
 	disable_provider_event_subscription: "providerEvents/disable",
@@ -795,12 +799,24 @@ export async function callConfiguredNativeTool(
 	ctx: NativeToolContext,
 	callable: string,
 	input: Record<string, unknown>,
+	options: { withOrganization?: boolean } = {},
 ): Promise<unknown> {
 	nativeCommands.set(ctx, {
 		protocolSequence: {},
 		deadlineAt: Date.now() + ctx.client.getTimeoutMs(),
 	});
-	const result = await boardCall(ctx, callable, input);
+	// The gateway answers for one organization; tools that take an
+	// organizationId get that ID instead of one the caller guessed.
+	const organizationId = options.withOrganization
+		? (await nativeBootstrap(ctx)).nativeContext?.organizationId
+		: undefined;
+	if (options.withOrganization && !organizationId)
+		throw new Error("The gateway did not report which organization it serves");
+	const result = await boardCall(
+		ctx,
+		callable,
+		organizationId ? { organizationId, ...input } : input,
+	);
 	if (result.error)
 		throw Object.assign(new Error(result.error.message), result.error);
 	return result.value;

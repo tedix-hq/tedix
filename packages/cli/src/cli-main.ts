@@ -1,6 +1,7 @@
 import { runStatusWatch } from "./status-watch";
 import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
+import { runMembersCommand } from "./members";
 import { runProviderEventsCommand } from "./provider-events";
 import { runDecideCommand } from "./decide";
 import {
@@ -1541,6 +1542,24 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				projectId: options.workProject,
 				limit: options.limit,
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			});
+			return;
+		}
+		if (command === "members") {
+			process.exitCode = await runMembersCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
+				limit: options.limit,
+				offset: options.offset,
 				workspace: organizationContext.workspace,
 				mcpUrl: options.url,
 				bootstrapCache: fileNativeBootstrapCache(),

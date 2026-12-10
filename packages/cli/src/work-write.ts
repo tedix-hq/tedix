@@ -10,6 +10,7 @@ import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-tur
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
 import { workFleetContract } from "@tedix/api-contract/contracts/work-fleet";
 import { workSchedulerContract } from "@tedix/api-contract/contracts/work-scheduler";
+import { membersContract } from "@tedix/api-contract/contracts/members";
 import { providerEventsContract } from "@tedix/api-contract/contracts/provider-events";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import * as z from "zod";
@@ -28,6 +29,7 @@ const contracts = {
 	workFleet: workFleetContract,
 	workScheduler: workSchedulerContract,
 	providerEvents: providerEventsContract,
+	members: membersContract,
 };
 
 export class WorkWriteClientBug extends Error {

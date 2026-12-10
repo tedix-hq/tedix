@@ -1,4 +1,5 @@
 import { attentionUsage } from "./attention";
+import { membersUsage } from "./members";
 import { providerEventsUsage } from "./provider-events";
 import { decideUsage } from "./decide";
 import { COMMANDS, interactiveSlashCommands } from "./commands";
@@ -106,6 +107,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: providerEventsUsage,
+	},
+	{
+		name: "members",
+		argHint: "<list|get|roles|scopes>",
+		surface: "gateway-direct",
+		summary: "List organization members, roles and MCP scopes",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: membersUsage,
 	},
 	{
 		name: "feed",
