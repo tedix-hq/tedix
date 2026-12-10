@@ -89,6 +89,9 @@ export interface CliOptions {
 	/** `--verify <cmd>`: the delegated tedi must run it and quote its output before reporting. */
 	verifyCommand?: string;
 	follow: boolean;
+	/** `status --watch [seconds]`: refresh interval in ms. */
+	watchIntervalMs?: number;
+	followExplicit?: boolean;
 	goalBudgetUsd?: number;
 	goalCondition?: string;
 	goalEvaluator?: import("./commands").GoalLoopEvaluator;
