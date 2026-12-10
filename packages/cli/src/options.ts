@@ -19,7 +19,6 @@ import { parsePoppyOption } from "./poppy-options";
 
 // The local apps/mcp Worker (see docs/engineering/development.md). TedixHomeClient adds
 // the app-resolution header for loopback targets; a tunnel is an explicit opt-in.
-export const DEFAULT_WATCH_INTERVAL_MS = 5_000;
 export const LOCAL_TEDIX_MCP_URL = "http://localhost:3000/mcp";
 
 const globalOptions = [
@@ -47,7 +46,6 @@ const globalOptions = [
 	"--follow",
 	"--no-follow",
 	"--once",
-	"--watch",
 	"--no-color",
 	"--meta",
 	"--approve-destructive",
@@ -285,17 +283,6 @@ export function parseOptions(argv: string[]): {
 				options.follow = false;
 				options.followExplicit = true;
 				break;
-			case "--watch": {
-				// Optional seconds value; a bare --watch uses the default.
-				const next = args[index + 1];
-				if (next !== undefined && /^\d+$/.test(next.trim())) {
-					options.watchIntervalMs = readNumberOption(arg, next) * 1000;
-					index++;
-				} else {
-					options.watchIntervalMs = DEFAULT_WATCH_INTERVAL_MS;
-				}
-				break;
-			}
 			case "--no-color":
 				options.noColor = true;
 				break;
@@ -477,9 +464,14 @@ export function parseOptions(argv: string[]): {
 	) {
 		throw new Error("--check and --force are only valid with update");
 	}
-	if (options.watchIntervalMs !== undefined) {
-		if (parsedCommand !== "status")
-			throw new Error("--watch is only valid with status");
+	// The shared flow parser reads `--watch [seconds]`; for status it is the
+	// refresh interval.
+	if (parsedCommand === "status" && options.flowWatch !== undefined) {
+		const at = argv.indexOf("--watch");
+		const bare =
+			at >= 0 && (argv[at + 1] === undefined || argv[at + 1]?.startsWith("-"));
+		options.watchIntervalMs = bare ? 5_000 : options.flowWatch * 1000;
+		delete options.flowWatch;
 		if (options.followExplicit)
 			throw new Error(
 				"--watch cannot be combined with --follow, --no-follow or --once; status --watch already refreshes until Ctrl-C",
