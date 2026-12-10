@@ -5,6 +5,7 @@ import type { NativeToolContext } from "./work";
 const ORG = "22222222-2222-4222-8222-222222222222";
 const CALL = "11111111-1111-4111-8111-111111111111";
 const ENDPOINTS: Record<string, string> = {
+	list_machines: "machines/list",
 	list_machine_tool_calls: "machines/listToolCalls",
 	read_machine_tool_call: "machines/readToolCall",
 };
@@ -25,6 +26,26 @@ const listed = {
 		},
 	],
 	nextCursor: { at: "2026-12-10T11:00:00.000Z", id: CALL },
+};
+const machines = {
+	machines: [
+		{
+			machineName: "Aaron's MacBook",
+			executors: ["codex", "claude"],
+			lastSeenAt: "2026-12-10T11:59:00.000Z",
+			cliVersion: "0.9.1",
+			machineTools: ["read_file", "run_command"],
+			online: true,
+		},
+		{
+			machineName: "Old Mac",
+			executors: [],
+			lastSeenAt: "2026-12-01T08:00:00.000Z",
+			cliVersion: null,
+			machineTools: [],
+			online: false,
+		},
+	],
 };
 const read = {
 	callId: CALL,
@@ -101,6 +122,7 @@ function fixture(positionals: string[], opts: { json?: boolean } = {}) {
 					parameters: { type: "object", properties: {} },
 					outputSchema: { type: "object" },
 				};
+			if (name === "tedix__machines/list") return machines;
 			if (name === "tedix__machines/listToolCalls") return listed;
 			if (name === "tedix__machines/readToolCall") return read;
 			throw new Error(`Unexpected tool ${name}`);
@@ -168,4 +190,31 @@ test("calls lists recent calls one per line, call prints one in full, --json pri
 		runMachinesCommand(fixture(["call", CALL], { json: true }).ctx),
 	);
 	expect(JSON.parse(json.out.join("\n"))).toEqual(read);
+});
+
+test("list prints each machine's state, agents, tools, version and last seen; --json prints the response", async () => {
+	const list = fixture(["list"]);
+	const listing = await capture(() => runMachinesCommand(list.ctx));
+	expect(listing.code).toBe(0);
+	expect(list.calls.at(-1)).toEqual({
+		name: "tedix__machines/list",
+		input: {},
+	});
+	expect(listing.out).toEqual([
+		"Aaron's MacBook  online",
+		"  agents: codex, claude",
+		"  machine tools: read_file, run_command",
+		"  CLI version: 0.9.1",
+		"  last seen: 2026-12-10T11:59:00.000Z",
+		"Old Mac  offline",
+		"  agents: none",
+		"  machine tools: none",
+		"  CLI version: unknown",
+		"  last seen: 2026-12-01T08:00:00.000Z",
+	]);
+
+	const json = await capture(() =>
+		runMachinesCommand(fixture(["list"], { json: true }).ctx),
+	);
+	expect(JSON.parse(json.out.join("\n"))).toEqual(machines);
 });

@@ -1,9 +1,11 @@
 import * as z from "zod";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import {
+	ListMachinesResultSchema,
 	ListMachineToolCallsResultSchema,
 	MachineToolCallSchema,
 	type ListedMachineToolCall,
+	type Machine,
 	type MachineToolCall,
 } from "@tedix/api-contract/schemas/machines";
 import { normalizeCodeResult, truncationErrorMessage } from "./code-result";
@@ -14,10 +16,13 @@ import { callConfiguredNativeTool } from "./work-native";
 import type { NativeToolContext } from "./work";
 
 export function machinesUsage(): string {
-	return `tedix machines calls [machine] [--limit <n>] [--cursor <at>,<id>] [--json]
+	return `tedix machines list [--json]
+tedix machines calls [machine] [--limit <n>] [--cursor <at>,<id>] [--json]
 tedix machines call <call-id> [--json]
 
-Read the tool calls that members and agents asked this organization's machines to make.
+See the organization's machines and the tool calls members and agents asked them to make.
+list prints each machine's name, whether it is online, the agents its runners start, the
+machine tools it accepts, its CLI version and when it last reported in.
 calls lists the most recent calls first (the last 24 hours, reads included), with each call's
 status and the command, file path or text it carried; --limit takes 1 to 100 and
 --cursor continues from the value a full page prints.
@@ -70,6 +75,26 @@ function inputPreview(input: ListedMachineToolCall["input"]): string {
 		Object.values(input).find((value) => typeof value === "string") ??
 		"";
 	return oneLine(String(text), PREVIEW_CHARS);
+}
+
+export function formatMachine(machine: Machine): string[] {
+	const list = (items: string[]) =>
+		items.length ? items.map(clean).join(", ") : "none";
+	return [
+		`${clean(machine.machineName)}  ${machine.online ? "online" : "offline"}`,
+		`  agents: ${list(machine.executors)}`,
+		`  machine tools: ${list(machine.machineTools)}`,
+		`  CLI version: ${machine.cliVersion ? clean(machine.cliVersion) : "unknown"}`,
+		`  last seen: ${machine.lastSeenAt}`,
+	];
+}
+
+export function formatMachineList(
+	result: z.infer<typeof ListMachinesResultSchema>,
+): string[] {
+	if (!result.machines.length)
+		return ["No machines report to this organization"];
+	return result.machines.flatMap(formatMachine);
 }
 
 export function formatCallLine(call: ListedMachineToolCall): string {
@@ -132,6 +157,18 @@ export async function runMachinesCommand(
 	const args = [...ctx.positionals];
 	const verb = args.shift();
 	try {
+		if (verb === "list") {
+			if (args.length) throw new Error(machinesUsage());
+			const result = await call(
+				ctx,
+				"list_machines",
+				{},
+				ListMachinesResultSchema,
+			);
+			if (ctx.json) console.log(JSON.stringify(result, null, 2));
+			else for (const line of formatMachineList(result)) console.log(line);
+			return 0;
+		}
 		if (verb === "calls") {
 			const machine = args.shift();
 			if (args.length) throw new Error(machinesUsage());
@@ -173,7 +210,7 @@ export async function runMachinesCommand(
 		const detail = errorText(error);
 		console.error(
 			isScopeDenied(error)
-				? `Permission denied: tedix machines ${verb} needs a login the organization allows to read machine calls (calls: owner or admin). Sign in with one: tedix login --workspace ${ctx.workspace}\nDetail: ${detail}`
+				? `Permission denied: tedix machines ${verb} needs a login the organization allows to use machines (calls: owner or admin). Sign in with one: tedix login --workspace ${ctx.workspace}\nDetail: ${detail}`
 				: detail,
 		);
 		return 2;

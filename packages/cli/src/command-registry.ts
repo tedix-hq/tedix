@@ -125,10 +125,10 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "machines",
-		argHint: "<calls|call>",
+		argHint: "<list|calls|call>",
 		surface: "gateway-direct",
 		summary:
-			"List and read the tool calls queued for this organization's machines",
+			"List this organization's machines and read the tool calls queued for them",
 		mutability: "read",
 		output: HUMAN_JSON,
 		help: machinesUsage,

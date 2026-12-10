@@ -540,6 +540,10 @@ See [Build a factory](../../docs/public/factory-agent-guide.md#build-a-factory).
 
 ## Machine tool calls
 
+`tedix machines list [--json]` shows the machines whose runners report to this
+organization: name, whether it is online, the agents it runs, the machine tools it
+accepts, its CLI version and when it last reported in.
+
 `tedix machines calls [machine] [--limit <n>] [--cursor <at>,<id>] [--json]` lists
 the tool calls that members and agents asked this organization's machines to make,
 most recent first and reads included. Each line shows the call ID, time, status,
