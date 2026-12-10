@@ -98,6 +98,7 @@ import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import { useWebMcpTools } from "@/lib/webmcp/use-webmcp-tools";
 import { buildConnectionsWebMcpTools } from "@/components/connections-webmcp-tools";
 import { ConnectionToolSummary } from "@/components/connection-tool-summary";
+import { AddMcpServerDialog } from "@/components/connections-add-mcp-dialog";
 
 export function connectionInventoryCountLabel(
 	shown: number,
@@ -194,6 +195,7 @@ export function AdminConnectionsPage({
 			? canManagePersonalOauthConnections
 			: canManageConnections;
 	const [actionError, setActionError] = useState<string | null>(null);
+	const [addMcpOpen, setAddMcpOpen] = useState(false);
 	const [accountEditor, setAccountEditor] = useState<{
 		providerId: string;
 		id: string;
@@ -583,7 +585,16 @@ export function AdminConnectionsPage({
 					? "Manage accounts shared by your organization."
 					: "Manage accounts connected just for you."
 			}
-			actions={<CapabilityViewNavigation active={scope} />}
+			actions={
+				<>
+					{scope === "organization" && canManageConnections && (
+						<Button variant="outline" onClick={() => setAddMcpOpen(true)}>
+							Add MCP server
+						</Button>
+					)}
+					<CapabilityViewNavigation active={scope} />
+				</>
+			}
 		>
 			{inventory.some((row) => !canManageRow(row)) && (
 				<Alert>
@@ -920,6 +931,9 @@ export function AdminConnectionsPage({
 				/>
 			) : null}
 
+			{addMcpOpen && (
+				<AddMcpServerDialog onClose={() => setAddMcpOpen(false)} />
+			)}
 			<DisconnectConnectionDialog
 				target={disconnectTarget}
 				isPending={disconnectMutation.isPending}
