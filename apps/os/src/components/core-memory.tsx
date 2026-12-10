@@ -76,7 +76,7 @@ export function sectionChanges(
 	return changes;
 }
 
-function usePersonNames(enabled: boolean): ReadonlyMap<string, string> {
+export function usePersonNames(enabled: boolean): ReadonlyMap<string, string> {
 	const context = useOsOperationalContext();
 	const organizationId = context.data?.organization?.id;
 	const members = useQuery({
@@ -106,7 +106,7 @@ function authorName(author: Author, people: ReadonlyMap<string, string>) {
 	return people.get(author.id) ?? "A teammate";
 }
 
-function When({ iso }: { iso: string }) {
+export function When({ iso }: { iso: string }) {
 	return (
 		<time dateTime={iso} title={absoluteTime(iso)}>
 			{relativeTime(iso)}
@@ -114,7 +114,11 @@ function When({ iso }: { iso: string }) {
 	);
 }
 
-function ReviewBadge({ review }: { review: Revision["review"] | undefined }) {
+export function ReviewBadge({
+	review,
+}: {
+	review: Revision["review"] | undefined;
+}) {
 	if (review === "approved") return <Badge variant="success">Approved</Badge>;
 	if (review === "rejected") return <Badge variant="error">Rejected</Badge>;
 	if (review === "pending") return <Badge variant="info">To review</Badge>;

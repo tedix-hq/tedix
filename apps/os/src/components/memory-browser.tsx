@@ -57,6 +57,7 @@ import {
 	collapseWhitespace,
 	MemoryHealthFindingsSection,
 } from "./memory-health-findings";
+import { MemoryFactRevisions } from "./memory-fact-revisions";
 import { ObservationEvidence } from "./memory-observations";
 
 type Row = MemoryTableRow & { details: ReactNode };
@@ -140,6 +141,7 @@ function FactDetails({ fact }: { fact: Fact }) {
 					? absoluteTime(fact.lastVerifiedAt)
 					: "Not recorded"}
 			</Text>
+			<MemoryFactRevisions factId={fact.id} />
 			{fact.metadata && !consolidated && (
 				<Collapsible>
 					<CollapsibleDefaultTrigger>
