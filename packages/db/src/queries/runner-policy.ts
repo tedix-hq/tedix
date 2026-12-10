@@ -8,6 +8,7 @@ import {
 import {
 	effectiveProviders,
 	tedixCreditsOff,
+	withExplicitSourceOrder,
 } from "@tedix/api-contract/utils/runner-providers";
 import { coreStore } from "../core-store/dialect";
 import type { DbQueryClient } from "../query-client";
@@ -115,7 +116,7 @@ export async function appendRunnerPolicyRevision(
 		.values({
 			organizationId,
 			revision: expectedRevision + 1,
-			policy,
+			policy: withExplicitSourceOrder(policy),
 			updatedAt,
 			updatedBy,
 			reason: reason ?? null,

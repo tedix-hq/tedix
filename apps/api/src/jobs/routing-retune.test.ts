@@ -1,4 +1,7 @@
-import type { OrganizationRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	type OrganizationRunnerPolicy,
+	platformRunnerPolicy,
+} from "@tedix/api-contract/schemas/runner-policy";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { createPGliteFacade } from "@tedix/db/test/pglite-facade";
@@ -133,15 +136,19 @@ describe("routing retune", () => {
 			await appendRunnerPolicyRevision(db, {
 				organizationId: "org",
 				expectedRevision: 0,
-				policy: policy(
-					[{ executor: "devin" }, { executor: "codex" }],
-					{
-						devin: { strengths: "cloud" },
-						codex: { strengths: "local" },
-						tedi: { strengths: "reviews" },
-					},
-					["devin", "codex", "tedi"],
-				),
+				policy: {
+					...policy(
+						[{ executor: "devin" }, { executor: "codex" }],
+						{
+							devin: { strengths: "cloud" },
+							codex: { strengths: "local" },
+							tedi: { strengths: "reviews" },
+						},
+						["devin", "codex", "tedi"],
+					),
+					providers: platformRunnerPolicy.providers,
+					tedixCredits: "off",
+				},
 				updatedAt: "2026-11-01T00:00:00.000Z",
 				updatedBy: "owner",
 			});
@@ -165,6 +172,31 @@ describe("routing retune", () => {
 			expect(next.runners).toEqual(["devin", "codex", "tedi"]);
 			expect(revision!.reason).toContain("rules.default");
 			expect(revision!.reason).toContain("removed devin");
+			// Owner settings outside routing survive the retune.
+			expect(next.providers).toEqual(platformRunnerPolicy.providers);
+			expect(next.tedixCredits).toBe("off");
+		} finally {
+			await close();
+		}
+	});
+
+	it("writes no revision when nothing measured calls for a change", async () => {
+		const { db, close } = await fixture();
+		try {
+			await appendRunnerPolicyRevision(db, {
+				organizationId: "org",
+				expectedRevision: 0,
+				policy: {
+					...policy([{ executor: "codex" }], {}, ["codex"]),
+					providers: platformRunnerPolicy.providers,
+				},
+				updatedAt: "2026-11-01T00:00:00.000Z",
+				updatedBy: "owner",
+			});
+			expect(await retuneOrgRouting(db, env, NOW)).toMatchObject({
+				unchanged: 1,
+			});
+			expect(await listRunnerPolicyRevisions(db, "org", 5)).toHaveLength(1);
 		} finally {
 			await close();
 		}

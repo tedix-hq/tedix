@@ -511,7 +511,10 @@ async function retuneOrganization(
 		changes,
 	);
 
+	// The retune touches only routing and runners; providers, credits, source
+	// order and every other setting stay as the owner saved them.
 	const next: OrganizationRunnerPolicy = {
+		...policy,
 		runners: nextRunners,
 		routing: {
 			...routing,
@@ -520,7 +523,8 @@ async function retuneOrganization(
 			nearLimitPercent,
 		},
 	};
-	if (JSON.stringify(next) === JSON.stringify(policy)) return "unchanged";
+	if (!changes.length || JSON.stringify(next) === JSON.stringify(policy))
+		return "unchanged";
 	const parsed = organizationRunnerPolicySchema.safeParse(next);
 	if (!parsed.success) {
 		console.warn(

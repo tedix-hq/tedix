@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vite-plus/test";
+import { platformRunnerPolicy } from "@tedix/api-contract/schemas/runner-policy";
+import { orderedProviders } from "@tedix/api-contract/utils/runner-providers";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
 	appendRunnerPolicyRevision,
@@ -83,6 +85,26 @@ it("keeps runner policy revisions per organization and fences a stale edit", asy
 				policy: { routing: { explorationShare: 0.4 } },
 			},
 		]);
+
+		// jsonb sorts object keys, so the saved source order must be explicit.
+		const providers = platformRunnerPolicy.providers!;
+		const shown = Object.keys(providers).reverse();
+		await appendRunnerPolicyRevision(db, {
+			organizationId: "second",
+			expectedRevision: 1,
+			updatedAt,
+			updatedBy: "second-owner",
+			policy: {
+				...platformRunnerPolicy,
+				providers: Object.fromEntries(shown.map((id) => [id, providers[id]!])),
+			},
+		});
+		const [saved] = await listRunnerPolicyRevisions(db, "second", 1);
+		expect(
+			orderedProviders(saved!.policy.providers!, saved!.policy.sourceOrder).map(
+				([id]) => id,
+			),
+		).toEqual(shown);
 	} finally {
 		await close();
 	}

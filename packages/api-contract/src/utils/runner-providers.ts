@@ -40,6 +40,21 @@ export function orderedProviders(
 	];
 }
 
+/**
+ * The policy with every listed provider named in `sourceOrder`, in the order
+ * `orderedProviders` gives. Stored policy JSON does not keep key order
+ * (Postgres jsonb sorts keys), so a save writes the order out explicitly.
+ */
+export function withExplicitSourceOrder<
+	T extends Pick<OrganizationRunnerPolicy, "providers" | "sourceOrder">,
+>(policy: T): T {
+	if (!policy.providers) return policy;
+	const sourceOrder = orderedProviders(policy.providers, policy.sourceOrder)
+		.map(([id]) => id)
+		.slice(0, 64);
+	return { ...policy, sourceOrder };
+}
+
 /** The policy's providers; a policy that lists none inherits the platform's. */
 export function effectiveProviders(
 	policy: Pick<OrganizationRunnerPolicy, "providers"> | null | undefined,
