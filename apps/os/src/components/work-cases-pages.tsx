@@ -30,6 +30,8 @@ import { FormField } from "@/components/kumo/forms/form-field";
 import { Input } from "@/components/kumo/input";
 import { useZodForm } from "@/components/kumo/forms/use-zod-form";
 import { Link } from "@/components/kumo/link";
+import { Meter } from "@/components/kumo/meter";
+import { paceLabel } from "@/components/work-dashboard-app";
 import {
 	Collection,
 	Page,
@@ -66,6 +68,7 @@ import {
 	workItemListQueryOptions,
 	workItemsReadinessQueryOptions,
 	workMapQueryOptions,
+	osQuery,
 	osQueryKeys,
 } from "@/lib/os-query-options";
 import {
@@ -755,6 +758,46 @@ function useTaskStates(
 	);
 }
 
+/** Finished of total (cancelled apart) and pace, computed like the Engineering dashboard. */
+function EpicProgress({
+	caseId,
+	openedAt,
+	target,
+}: {
+	caseId: string;
+	openedAt: string;
+	target: string | null;
+}) {
+	const list = useQuery(
+		osQuery.workItems.getCase.queryOptions({
+			input: { caseId, itemLimit: 100 },
+		}),
+	);
+	const ids = (list.data?.items.data ?? []).map((row) => row.workItemId);
+	const reads = useQueries({
+		queries: ids.map((id) => workItemDetailQueryOptions(id)),
+	});
+	if (list.isPending || reads.some((read) => read.isPending)) return null;
+	const dispositions = reads.map((read) => read.data?.workItem?.disposition);
+	const cancelled = dispositions.filter((d) => d === "cancelled").length;
+	const finished = dispositions.filter((d) => d === "completed").length;
+	const total = ids.length - cancelled;
+	const percent = total ? Math.round((finished / total) * 100) : 0;
+	const pace = target ? paceLabel(openedAt, target, percent, Date.now()) : null;
+	return (
+		<PageSection aria-label="Progress" data-epic-progress>
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<Text role="body">
+					{total ? `${finished} of ${total} finished` : "No Work linked yet"}
+					{cancelled ? ` · ${cancelled} cancelled` : ""}
+				</Text>
+				{pace && <Badge variant={pace.variant}>{pace.label}</Badge>}
+			</div>
+			<Meter label="Group progress" hideLabel value={percent} />
+		</PageSection>
+	);
+}
+
 export function WorkCasePage({ caseId }: { caseId: string }) {
 	const client = useQueryClient();
 	const itemPaging = useCursorPaging<string>();
@@ -932,6 +975,11 @@ export function WorkCasePage({ caseId }: { caseId: string }) {
 							),
 						}
 					: {})}
+			/>
+			<EpicProgress
+				caseId={caseId}
+				openedAt={record.openedAt}
+				target={record.targetResolutionAt}
 			/>
 			<EpicDelivery
 				key={`${record.targetResolutionAt}|${record.proofRef}`}
