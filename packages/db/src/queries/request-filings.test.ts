@@ -2,6 +2,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbQueryClient } from "../query-client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
+import { projects } from "../schema/projects";
+import { osWorkspaces, osWorkspaceProjects } from "../schema/os-workspaces";
 import { workspaceOutputIndex } from "../schema/workspace-feed";
 import {
 	recordAgentSessionRequests,
@@ -10,11 +12,9 @@ import {
 import {
 	emptyAutoCreatedProjects,
 	emptyAutoCreatedWorkspaces,
-	ensureFilingWorkspace,
 	listSharedFilingExamples,
 	recordRequestFiling,
 	listRequestFilings,
-	ensureFilingProject,
 } from "./request-filings";
 const owner = { organizationId: "org-example", userId: "user-ada" };
 const now = "2026-10-10T10:00:00.000Z";
@@ -31,15 +31,46 @@ async function fixture() {
 		now,
 		requests: [{ kind: "request", text: "Improve installation guides" }],
 	});
-	const project = await ensureFilingProject(db, {
+	const project = {
+		id: "project-docs",
 		orgId: owner.organizationId,
 		key: "AUTO-DOCS",
 		name: "Installation guides",
-		brief: "Make installation reliable",
-		now,
-	});
+		metadata: { autoCreated: true },
+		createdAt: now,
+	};
+	await db.insert(projects).values(project);
 	return { db, row: row!, project };
 }
+async function seedFilingWorkspace(
+	db: Awaited<ReturnType<typeof fixture>>["db"],
+	project: Awaited<ReturnType<typeof fixture>>["project"],
+) {
+	const workspaceId = "workspace-docs";
+	await db.insert(osWorkspaces).values({
+		id: workspaceId,
+		organizationId: owner.organizationId,
+		name: project.name,
+		visibility: "private",
+		ownerUserId: owner.userId,
+		createdByKind: "service",
+		createdById: "request-auto-filer",
+		createdAt: now,
+		updatedAt: now,
+	});
+	await db.insert(osWorkspaceProjects).values({
+		id: "workspace-project-docs",
+		organizationId: owner.organizationId,
+		workspaceId,
+		projectId: project.id,
+		createdByKind: "service",
+		createdById: "request-auto-filer",
+		createdAt: now,
+		updatedAt: now,
+	});
+	return workspaceId;
+}
+
 describe("request filing atomic audit", () => {
 	it("records reversible attribution and rejects a stale classification after correction", async () => {
 		const { db, row, project } = await fixture();
@@ -104,23 +135,6 @@ describe("request filing atomic audit", () => {
 		}
 		expect(await listRequestFilings(db, owner)).toEqual([]);
 	});
-	it("reuses auto-created containers within a tenant and isolates equal keys across tenants", async () => {
-		const { db, project } = await fixture();
-		const input = {
-			orgId: owner.organizationId,
-			key: "AUTO-DOCS",
-			name: "Installation guides",
-			brief: "Make installation reliable",
-			now,
-		};
-		expect((await ensureFilingProject(db, input)).id).toBe(project.id);
-		const other = await ensureFilingProject(db, {
-			...input,
-			orgId: "org-other",
-		});
-		expect(other.id).not.toBe(project.id);
-		expect(other.metadata?.autoCreated).toBe(true);
-	});
 });
 
 it("shares only explicitly chosen correction examples inside the same organization", async () => {
@@ -166,7 +180,7 @@ it("lists empty auto-created containers only after 14 days and preserves populat
 			"2026-10-24T10:00:00.000Z",
 		),
 	).toEqual([{ id: project.id, name: project.name }]);
-	const workspaceId = await ensureFilingWorkspace(db, owner, project, now);
+	const workspaceId = await seedFilingWorkspace(db, project);
 	expect(
 		await emptyAutoCreatedWorkspaces(db, owner, "2026-10-24T10:00:00.000Z"),
 	).toEqual([{ id: workspaceId, name: project.name }]);
@@ -199,7 +213,7 @@ it.each([
 	"preserves containers with indexed output current=%s status=%s",
 	async (isCurrent, status) => {
 		const { db, project } = await fixture();
-		const workspaceId = await ensureFilingWorkspace(db, owner, project, now);
+		const workspaceId = await seedFilingWorkspace(db, project);
 		const output = {
 			id: "output:1",
 			organizationId: "other-org",

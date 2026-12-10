@@ -16,11 +16,7 @@ import {
 } from "../../schema/workspace-feed";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
-import {
-	appendWorkspaceFeedLedger,
-	listWorkspaceFeedLedger,
-	snapshotWorkspaceFeedLedger,
-} from "./ledger";
+import { appendWorkspaceFeedLedger, listWorkspaceFeedLedger } from "./ledger";
 import {
 	applyWorkspaceChangeEvents,
 	getWorkspaceFeedCursor,
@@ -221,7 +217,7 @@ for (const store of ["d1", "postgres"] as const) {
 			expect(activity).toHaveLength(5);
 		});
 
-		it("matches the ledger snapshot after every event is applied", async () => {
+		it("replays ordered ledger events and summarizes their projected revisions", async () => {
 			const db = await fixture();
 			const inputs = [
 				{ kind: "output" as const, id: OUTPUT, revision: 1 },
@@ -251,10 +247,7 @@ for (const store of ["d1", "postgres"] as const) {
 				).map((row) => row.seq),
 			).toEqual([3, 4]);
 			await applyWorkspaceChangeEvents(db, events);
-			const ledger = await snapshotWorkspaceFeedLedger(db, WS);
-			const projection = await snapshotWorkspaceProjection(db, WS);
-			expect(projection).toEqual(ledger);
-			expect(ledger).toEqual({
+			expect(await snapshotWorkspaceProjection(db, WS)).toEqual({
 				workspaceId: WS,
 				lastSeq: 4,
 				kinds: {
@@ -351,9 +344,18 @@ for (const store of ["d1", "postgres"] as const) {
 			});
 			await publishWorkspaceAction(db, action);
 			await publishWorkspaceAction(db, action);
-			const ledger = await snapshotWorkspaceFeedLedger(db, WS);
-			expect(ledger.lastSeq).toBe(2);
-			expect(await snapshotWorkspaceProjection(db, WS)).toEqual(ledger);
+			expect(
+				(
+					await listWorkspaceFeedLedger(db, { workspaceId: WS, fromSeq: 1 })
+				).map((row) => row.seq),
+			).toEqual([1, 2]);
+			expect(await snapshotWorkspaceProjection(db, WS)).toMatchObject({
+				lastSeq: 2,
+				kinds: {
+					output: { records: 1, events: 1, latest: { [OUTPUT]: 1 } },
+					run: { records: 1, events: 1, latest: { "action-1": 1 } },
+				},
+			});
 			const rows = await listWorkspaceActivity(db, {
 				organizationId: ORG,
 				viewer,

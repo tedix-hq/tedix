@@ -330,41 +330,6 @@ export async function recordRequestFiling(
 	return rows[0] ? { row: rows[0], event: events[0]! } : null;
 }
 
-/** Stable per-organization key makes concurrent proposals and retries reuse one container. */
-export async function ensureFilingProject(
-	db: DbQueryClient,
-	input: {
-		orgId: string;
-		key: string;
-		name: string;
-		brief: string;
-		objectiveId?: string;
-		now: string;
-	},
-) {
-	const { projects } = filingTables(db);
-	await db
-		.insert(projects)
-		.values({
-			id: crypto.randomUUID(),
-			orgId: input.orgId,
-			key: input.key,
-			name: input.name,
-			description: input.brief,
-			objectiveId: input.objectiveId,
-			metadata: { autoCreated: true, source: FILING_SURFACE },
-			createdAt: input.now,
-		})
-		.onConflictDoNothing({ target: [projects.orgId, projects.key] });
-	const [project] = await db
-		.select()
-		.from(projects)
-		.where(and(eq(projects.orgId, input.orgId), eq(projects.key, input.key)))
-		.limit(1);
-	if (!project) throw new Error("Auto-created project unavailable");
-	return project;
-}
-
 export async function emptyAutoCreatedProjects(
 	db: DbQueryClient,
 	orgId: string,
@@ -477,62 +442,6 @@ export async function weeklyFilingDigest(
 		corrected,
 		correctionRate: total ? corrected / total : null,
 	};
-}
-
-export async function ensureFilingWorkspace(
-	db: DbQueryClient,
-	owner: AgentSessionRequestOwner & { learningOwnerId?: string },
-	project: { id: string; name: string; description: string | null },
-	now: string,
-) {
-	const { osWorkspaces, osWorkspaceProjects } = filingTables(db);
-	const id = crypto.randomUUID();
-	await db
-		.insert(osWorkspaces)
-		.values({
-			id,
-			organizationId: owner.organizationId,
-			name: project.name,
-			description: project.description,
-			visibility: "private",
-			ownerUserId: owner.learningOwnerId ?? owner.userId,
-			createdByKind: "service",
-			createdById: "request-auto-filer",
-			createdAt: now,
-			updatedAt: now,
-		})
-		.onConflictDoNothing({
-			target: [osWorkspaces.organizationId, osWorkspaces.name],
-		});
-	const [workspace] = await db
-		.select({ id: osWorkspaces.id })
-		.from(osWorkspaces)
-		.where(
-			and(
-				eq(osWorkspaces.organizationId, owner.organizationId),
-				eq(osWorkspaces.name, project.name),
-				eq(osWorkspaces.ownerUserId, owner.learningOwnerId ?? owner.userId),
-			),
-		)
-		.limit(1);
-	if (!workspace)
-		throw new Error("Auto-filing workspace name belongs to another owner");
-	await db
-		.insert(osWorkspaceProjects)
-		.values({
-			id: crypto.randomUUID(),
-			organizationId: owner.organizationId,
-			workspaceId: workspace.id,
-			projectId: project.id,
-			createdByKind: "service",
-			createdById: "request-auto-filer",
-			createdAt: now,
-			updatedAt: now,
-		})
-		.onConflictDoNothing({
-			target: [osWorkspaceProjects.workspaceId, osWorkspaceProjects.projectId],
-		});
-	return workspace.id;
 }
 
 /** Durable repair after a filing committed but proposed Work creation was interrupted. */

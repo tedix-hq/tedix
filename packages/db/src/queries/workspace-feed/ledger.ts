@@ -4,15 +4,12 @@
  * The core API still writes outputs today, so it is the "workspace object"
  * for those writes: it appends here, allocating the next per-workspace `seq`,
  * and sends the event through the queue. A workspace object with its own
- * SQLite uses `@tedix/workspace-feed/ledger` instead; both expose the same
- * append / list / snapshot shape so `replayFrom` and the reconciler do not
- * care which side holds the history.
+ * SQLite uses `@tedix/workspace-feed/ledger` for its own change history.
  */
 
 import type {
 	WorkspaceChangeEvent,
 	WorkspaceChangeInput,
-	WorkspaceFeedSnapshot,
 } from "@tedix/api-contract/schemas/workspace-feed";
 import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { coreTable } from "../../core-store/client";
@@ -21,7 +18,6 @@ import {
 	type WorkspaceFeedLedgerRow,
 	workspaceFeedLedger as d1WorkspaceFeedLedger,
 } from "../../schema/workspace-feed";
-import { emptyWorkspaceFeedSnapshot, foldSnapshotEvent } from "./snapshot";
 
 const APPEND_ATTEMPTS = 5;
 
@@ -116,25 +112,4 @@ export async function listWorkspaceFeedLedger(
 		.orderBy(asc(workspaceFeedLedger.seq))
 		.limit(Math.min(Math.max(params.limit ?? 500, 1), 5_000));
 	return rows.map(toEvent);
-}
-
-/** Per-kind counts and latest revisions as the ledger records them. */
-export async function snapshotWorkspaceFeedLedger(
-	db: DbQueryClient,
-	workspaceId: string,
-): Promise<WorkspaceFeedSnapshot> {
-	const snapshot = emptyWorkspaceFeedSnapshot(workspaceId);
-	const pageSize = 2_000;
-	let fromSeq = 1;
-	for (;;) {
-		const page = await listWorkspaceFeedLedger(db, {
-			workspaceId,
-			fromSeq,
-			limit: pageSize,
-		});
-		for (const event of page) foldSnapshotEvent(snapshot, event);
-		if (page.length < pageSize) break;
-		fromSeq = (page[page.length - 1]?.seq ?? fromSeq) + 1;
-	}
-	return snapshot;
 }

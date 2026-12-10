@@ -7,6 +7,8 @@ import { auditEvents } from "../../schema/audit-events";
 import { parseKernelGovernancePolicy } from "@tedix/api-contract/utils/approval-policy";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vite-plus/test";
+import { createDbClient } from "../../client";
+import { searchAuditEvents } from "../audit";
 import { createDbQueryClient } from "../../query-client";
 import { coreDb } from "../../core-store/scope";
 import { drainAuditDeliveryOutbox } from "../audit-delivery";
@@ -22,15 +24,25 @@ import {
 	refreshRepositoryCiAlerts,
 	reconcileWorkInteractionConditions,
 	delegateWorkInteraction,
-	listLastRelatedDecisions,
+	listWorkInteractionInboxEnrichment,
 	listWorkInteractionInbox,
 	respondToWorkInteraction,
 	sweepObsoleteWorkInteractions,
-	listInteractionExpiryReceipts,
 	restoreExpiredWorkInteraction,
 } from "./interactions";
 
 const NOW = "2026-08-21T12:00:00.000Z";
+
+async function expiryReceipts(sqlite: DatabaseSync, organizationId = "org") {
+	const { data } = await searchAuditEvents(
+		createDbClient(createD1Facade(sqlite)),
+		{
+			organizationId,
+			action: "interaction.expiry.run",
+		},
+	);
+	return data;
+}
 
 const armed = new WeakSet<DatabaseSync>();
 /** Install the deployed update guards once, after a test's setup writes. */
@@ -959,7 +971,7 @@ describe("obsolete Work interactions", () => {
 				dryRun: 1,
 				writes: 3,
 			});
-			let receipts = await listInteractionExpiryReceipts(f.db, "org");
+			let receipts = await expiryReceipts(f.sqlite);
 			expect(receipts[0]?.metadata).toMatchObject({
 				mode: "dry_run",
 				expiredIds: [],
@@ -975,7 +987,7 @@ describe("obsolete Work interactions", () => {
 				dryRun: 0,
 				writes: 11,
 			});
-			receipts = await listInteractionExpiryReceipts(f.db, "org");
+			receipts = await expiryReceipts(f.sqlite);
 			expect(receipts[0]?.metadata).toMatchObject({
 				mode: "enforce",
 				expiredIds: expect.arrayContaining([
@@ -986,8 +998,8 @@ describe("obsolete Work interactions", () => {
 				]),
 			});
 			expect(await tick(f, 1)).toMatchObject({ expired: 0, writes: 0 });
-			expect(await listInteractionExpiryReceipts(f.db, "org")).toHaveLength(2);
-			expect(await listInteractionExpiryReceipts(f.db, "other")).toEqual([]);
+			expect(await expiryReceipts(f.sqlite)).toHaveLength(2);
+			expect(await expiryReceipts(f.sqlite, "other")).toEqual([]);
 		},
 	);
 	it.each([
@@ -1185,7 +1197,7 @@ describe("obsolete Work interactions", () => {
 					})
 				).expired,
 			).toBe(3);
-			const receipt = (await listInteractionExpiryReceipts(db, "org"))[0]!;
+			const receipt = (await expiryReceipts(f.sqlite))[0]!;
 			expect(receipt.metadata?.expiredIds).not.toContain("mine");
 		},
 	);
@@ -1206,7 +1218,7 @@ describe("obsolete Work interactions", () => {
 			7,
 		);
 		expect(results.reduce((sum, r) => sum + r.expired, 0)).toBe(2);
-		expect(await listInteractionExpiryReceipts(f.db, "org")).toHaveLength(1);
+		expect(await expiryReceipts(f.sqlite)).toHaveLength(1);
 	});
 
 	it("rolls back expiration and cursors if durable receipt insertion fails", async () => {
@@ -1253,8 +1265,7 @@ describe("obsolete Work interactions", () => {
 				)
 				.get(),
 		).toEqual({ n: 0 });
-		expect(await listInteractionExpiryReceipts(f.db, "org-other")).toEqual([]);
-		const receipt = (await listInteractionExpiryReceipts(f.db, "org"))[0]!;
+		const receipt = (await expiryReceipts(logs))[0]!;
 		const input = {
 			orgId: "org",
 			interactionId: "mine",
@@ -1311,7 +1322,7 @@ describe("obsolete Work interactions", () => {
 				);
 			await tick(f);
 			await tick(f, 1);
-			const receipt = (await listInteractionExpiryReceipts(f.db, "org"))[0]!;
+			const receipt = (await expiryReceipts(f.sqlite))[0]!;
 			for (const guard of deployedWorkInteractionGuards("insert"))
 				f.sqlite.exec(guard);
 			const restored = await createWorkInteraction(f.db, {
@@ -1352,7 +1363,7 @@ describe("obsolete Work interactions", () => {
 		);
 		await tick(f);
 		await tick(f, 1);
-		const receipt = (await listInteractionExpiryReceipts(f.db, "org"))[0]!;
+		const receipt = (await expiryReceipts(f.sqlite))[0]!;
 		f.sqlite.exec("UPDATE work_items SET disposition='completed'");
 		await expect(
 			restoreExpiredWorkInteraction(f.db, {
@@ -1717,7 +1728,7 @@ it("returns the latest resolved related answer only within the same tenant and r
  INSERT INTO work_interaction_responses(id,org_id,interaction_id,response_kind,body,responder_type,responder_id,resolves_request,responded_at,resolved_request_version,resolution_fence)
  VALUES ('answer','org','previous','answer','Use the existing service','tedi','cto',1,'2026-08-21T10:00:00.000Z',1,'a'),
  ('secret','org','private','answer','Private answer','tedi','cfo',1,'2026-08-21T11:00:00.000Z',1,'b');`);
-	const read = async () => {
+	const readDecision = async () => {
 		const page = await listWorkInteractionInbox(db, {
 			orgId: "org",
 			targetType: "tedi",
@@ -1725,15 +1736,17 @@ it("returns the latest resolved related answer only within the same tenant and r
 			observedAt: NOW,
 			states: ["open"],
 		});
-		const [row] = await listLastRelatedDecisions(
-			db,
-			"org",
-			page.data.map((r) => r.request.id),
-		);
-		return row?.decision?.requestId ?? null;
+		const { decisions } = await listWorkInteractionInboxEnrichment(db, {
+			orgId: "org",
+			personId: null,
+			requests: page.data.map((r) => r.request),
+			shortIds: [],
+		});
+		return decisions.find((row) => row.interactionId === "mine")?.decision;
 	};
-	const [first] = await listLastRelatedDecisions(db, "org", ["mine"]);
-	expect(first!.decision).toEqual({
+	const read = async () => (await readDecision())?.requestId ?? null;
+	const first = await readDecision();
+	expect(first).toEqual({
 		requestId: "previous",
 		subject: "Previous choice",
 		body: "Use the existing service",
@@ -1867,8 +1880,22 @@ it("finds older related requests by answer time beyond 500 newer unrelated reque
 		(id,org_id,interaction_id,response_kind,body,responder_type,responder_id,resolves_request,responded_at,resolved_request_version,resolution_fence)
 		VALUES ('answer-a','org','new-request','answer','Earlier answer','tedi','cto',1,'2026-08-01',1,'a'),
 		('answer-z','org','old-request','answer','Latest answer','tedi','cto',1,'2026-08-20',1,'z')`);
-	const [row] = await listLastRelatedDecisions(db, "org", ["mine"]);
-	expect(row?.decision).toEqual({
+	const page = await listWorkInteractionInbox(db, {
+		orgId: "org",
+		targetType: "tedi",
+		targetId: "cto",
+		observedAt: NOW,
+		states: ["open"],
+	});
+	const { decisions } = await listWorkInteractionInboxEnrichment(db, {
+		orgId: "org",
+		personId: null,
+		requests: page.data.map((r) => r.request),
+		shortIds: [],
+	});
+	expect(
+		decisions.find((row) => row.interactionId === "mine")?.decision,
+	).toEqual({
 		requestId: "old-request",
 		subject: "Previous choice",
 		body: "Latest answer",

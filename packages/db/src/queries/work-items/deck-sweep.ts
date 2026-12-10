@@ -17,7 +17,6 @@ import { organizations as d1Organizations } from "../../schema/organizations";
 import { organizationMembers as d1OrganizationMembers } from "../../schema/organization-members";
 import { projects as d1Projects } from "../../schema/projects";
 import { tediObjectives as d1TediObjectives } from "../../schema/tedi-objectives";
-import { listCardSourceWork } from "../decision-graph";
 import type { ServedObjective } from "@tedix/api-contract/schemas/organization-purpose";
 import type { DeckSourceWorkFacts } from "@tedix/api-contract/schemas/deck-priority";
 import { workInteractions as d1WorkInteractions } from "../../schema/work-factory";
@@ -236,36 +235,6 @@ export async function listDeckSourceObjectives(
 	return result;
 }
 
-/**
- * The objective each card serves through its Work: the card's own Work item
- * when it names one, else the Work it was made from in the decision graph.
- */
-export async function listCardObjectives(
-	db: DbQueryClient,
-	orgId: string,
-	cards: readonly { id: string; workItemId?: string | null }[],
-) {
-	const edges = await listCardSourceWork(
-		db,
-		orgId,
-		cards.filter((card) => !card.workItemId).map((card) => card.id),
-	);
-	const work = new Map(
-		cards.map((card) => [card.id, card.workItemId ?? edges.get(card.id)]),
-	);
-	const objectives = await listDeckSourceObjectives(
-		db,
-		orgId,
-		[...work.values()].filter((id): id is string => Boolean(id)),
-	);
-	const result = new Map<string, ServedObjective>();
-	for (const [cardId, workId] of work) {
-		const objective = workId && objectives.get(workId);
-		if (objective) result.set(cardId, objective);
-	}
-	return result;
-}
-
 function buildDeckSourceWorkFactsStatement(
 	db: DbQueryClient,
 	orgId: string,
@@ -292,32 +261,6 @@ function buildDeckSourceWorkFactsStatement(
 		})
 		.from(workItems)
 		.where(and(eq(workItems.orgId, orgId), anyIds(db, workItems.id, unique)));
-}
-
-/**
- * The Work facts that rank each Work item: its due date, deadline and risk,
- * how many accepted Work items wait on it through a `blocks` relation, and
- * whether one of those has a live Attempt.
- */
-async function listDeckSourceWorkFacts(
-	db: DbQueryClient,
-	orgId: string,
-	ids: readonly string[],
-) {
-	const unique = [...new Set(ids)];
-	const facts = new Map<string, DeckSourceWorkFacts>();
-	if (unique.length) {
-		const rows = await buildDeckSourceWorkFactsStatement(db, orgId, unique);
-		for (const row of rows)
-			facts.set(row.id, {
-				dueDate: row.dueDate,
-				deadline: row.deadline,
-				riskLevel: row.riskLevel,
-				blocksCount: Number(row.blocksCount ?? 0),
-				blocksRunning: Boolean(row.blocksRunning),
-			});
-	}
-	return facts;
 }
 
 /** Read served objectives and ranking facts for a set of Work items in one batch. */
@@ -350,37 +293,6 @@ export async function listDeckSourceObjectivesAndWorkFacts(
 			blocksRunning: Boolean(row.blocksRunning),
 		});
 	return { objectives, facts };
-}
-
-/**
- * The Work facts that rank each card: its Work's due date, deadline and risk,
- * how many accepted Work items wait on it through a `blocks` relation, and
- * whether one of those has a live Attempt. Cards without Work are absent.
- */
-export async function listCardSourceWorkFacts(
-	db: DbQueryClient,
-	orgId: string,
-	cards: readonly { id: string; workItemId?: string | null }[],
-) {
-	const edges = await listCardSourceWork(
-		db,
-		orgId,
-		cards.filter((card) => !card.workItemId).map((card) => card.id),
-	);
-	const work = new Map(
-		cards.map((card) => [card.id, card.workItemId ?? edges.get(card.id)]),
-	);
-	const facts = await listDeckSourceWorkFacts(
-		db,
-		orgId,
-		[...work.values()].filter((id): id is string => Boolean(id)),
-	);
-	const result = new Map<string, DeckSourceWorkFacts>();
-	for (const [cardId, workId] of work) {
-		const fact = workId && facts.get(workId);
-		if (fact) result.set(cardId, fact);
-	}
-	return result;
 }
 
 /** Current status of a bounded list of cards (undo detection). */

@@ -3,8 +3,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	listCardObjectives,
-	listCardSourceWorkFacts,
+	listDeckSourceObjectivesAndWorkFacts,
 	listDeckSourceObjectives,
 	listDeckSourceStates,
 } from "./deck-sweep";
@@ -259,47 +258,9 @@ it("resolves the objective each Work item serves, own before project", async () 
 		(await listDeckSourceObjectives(db, "fictional-maple", ["own"])).get("own")
 			?.top,
 	).toBe(false);
-	sqlite.exec("UPDATE tedi_objectives SET status='paused' WHERE id='north'");
-	sqlite
-		.prepare(
-			"INSERT INTO decision_edges(id,org_id,kind,from_kind,from_id,to_kind,to_id,source,confidence,occurred_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-		)
-		.run(
-			"edge",
-			"fictional-maple",
-			"card_from_work",
-			"deck_card",
-			"card-edge",
-			"work_item",
-			"own",
-			"backfill",
-			1,
-			now.toISOString(),
-			now.toISOString(),
-			now.toISOString(),
-		);
-	const cards = await listCardObjectives(db, "fictional-maple", [
-		{ id: "card-edge", workItemId: null },
-		{ id: "card-own", workItemId: "inherits" },
-		{ id: "card-none" },
-	]);
-	expect(Object.fromEntries(cards)).toEqual({
-		"card-edge": {
-			id: "grow",
-			title: "Grow orchard sales",
-			priority: 1,
-			top: true,
-		},
-		"card-own": {
-			id: "keep",
-			title: "Keep the cellar dry",
-			priority: 2,
-			top: false,
-		},
-	});
 });
 
-it("reads each card's Work deadline, risk and accepted Work waiting on it", async () => {
+it("reads each Work item's deadline, risk and accepted Work waiting on it", async () => {
 	const sqlite = createMigratedSqlite({ foreignKeys: false });
 	// Seed Attempt history directly; admission is outside this suite.
 	sqlite.exec("DROP TRIGGER work_attempt_admission_insert_guard");
@@ -379,21 +340,20 @@ it("reads each card's Work deadline, risk and accepted Work waiting on it", asyn
 			now.toISOString(),
 			"2026-10-23T12:00:00Z",
 		);
-	const facts = await listCardSourceWorkFacts(db, "fictional-maple", [
-		{ id: "card-demo", workItemId: "demo" },
-		{ id: "card-waiting", workItemId: "wait-a" },
-		{ id: "card-river", workItemId: "river" },
-		{ id: "card-none" },
-	]);
+	const { facts } = await listDeckSourceObjectivesAndWorkFacts(
+		db,
+		"fictional-maple",
+		["demo", "wait-a", "river", "missing"],
+	);
 	expect(Object.fromEntries(facts)).toEqual({
-		"card-demo": {
+		demo: {
 			dueDate: "2026-11-17",
 			deadline: null,
 			riskLevel: "high",
 			blocksCount: 2,
 			blocksRunning: true,
 		},
-		"card-waiting": {
+		"wait-a": {
 			dueDate: null,
 			deadline: null,
 			riskLevel: "low",

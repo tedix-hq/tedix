@@ -1921,19 +1921,6 @@ function protectedExpiryRequest(row: WorkInteraction) {
 const EXPIRY_SCAN = "interaction-expiry:v1";
 const EXPIRY_RECEIPT = "interaction.expiry.run";
 
-/** Receipts are tenant scoped audit records (30-day retention); restore is bounded to seven days. */
-export async function listInteractionExpiryReceipts(
-	db: DbQueryClient,
-	orgId: string,
-	limit = 10,
-) {
-	return readInteractionExpiryReceipts(
-		db,
-		orgId,
-		Math.min(100, Math.max(1, limit)),
-	);
-}
-
 async function readInteractionExpiryReceipts(
 	db: DbQueryClient,
 	orgId: string,
@@ -3177,18 +3164,6 @@ function formatLastRelatedDecisionRows(
 						decidedAt: row.decidedAt!,
 					},
 	}));
-}
-
-/** Latest answer for the same recipient and Work or decision source. */
-export async function listLastRelatedDecisions(
-	db: DbQueryClient,
-	orgId: string,
-	interactionIds: string[],
-) {
-	if (!interactionIds.length) return [];
-	return formatLastRelatedDecisionRows(
-		await buildLastRelatedDecisionsStatement(db, orgId, interactionIds),
-	);
 }
 
 /**

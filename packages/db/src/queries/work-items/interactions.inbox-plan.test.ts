@@ -3,7 +3,7 @@ import { createDbQueryClient } from "../../query-client";
 import { createD1Facade } from "../../test/d1-facade";
 import { createMigratedSqlite } from "../../test/migrated-sqlite";
 import {
-	listLastRelatedDecisions,
+	listWorkInteractionInboxEnrichment,
 	listWorkInteractionInbox,
 } from "./interactions";
 
@@ -59,6 +59,26 @@ it("pages the inbox without related history and evaluates history only for reque
 			exec: (query) => sqlite.exec(query),
 		}),
 	);
+	const readDecisions = () =>
+		listWorkInteractionInboxEnrichment(db, {
+			orgId: "org",
+			personId: null,
+			shortIds: [],
+			requests: Array.from({ length: 50 }, (_, i) => ({
+				id: `request-${String(i).padStart(4, "0")}`,
+				version: 1,
+				targetType: "tedi",
+				targetId: "cto",
+				workItemId: "work",
+				creatorType: "system",
+				creatorId: "example",
+				creatorSessionId: null,
+			})),
+		});
+	const historyRowCounts = () =>
+		returned.filter((_, i) =>
+			statements[i]?.includes("work_interaction_decision_history"),
+		);
 	const first = await listWorkInteractionInbox(db, {
 		orgId: "org",
 		targetType: "tedi",
@@ -73,20 +93,12 @@ it("pages the inbox without related history and evaluates history only for reque
 	expect(statements.some((query) => query.includes("json_each"))).toBe(false);
 	statements.length = 0;
 	returned.length = 0;
-	const decisions = await listLastRelatedDecisions(
-		db,
-		"org",
-		Array.from(
-			{ length: 50 },
-			(_, i) => `request-${String(i).padStart(4, "0")}`,
-		),
-	);
+	const { decisions } = await readDecisions();
 	expect(decisions).toHaveLength(50);
 	expect(
 		decisions.every((row) => row.decision?.body === "Keep the service"),
 	).toBe(true);
-	expect(statements).toHaveLength(1);
-	expect(returned).toEqual([50]);
+	expect(historyRowCounts()).toEqual([50]);
 	expect(plans).toContainEqual(
 		expect.stringMatching(
 			/SEARCH work_interaction_decision_history USING COVERING INDEX idx_work_interaction_decision_history_latest \(org_id=\? AND target_type=\? AND target_id=\? AND relation_key=\?\)/,
@@ -123,20 +135,12 @@ it("pages the inbox without related history and evaluates history only for reque
 		FROM work_interactions WHERE id LIKE 'history-%'`);
 	statements.length = 0;
 	returned.length = 0;
-	const olderDecisions = await listLastRelatedDecisions(
-		db,
-		"org",
-		Array.from(
-			{ length: 50 },
-			(_, i) => `request-${String(i).padStart(4, "0")}`,
-		),
-	);
+	const { decisions: olderDecisions } = await readDecisions();
 	expect(olderDecisions).toHaveLength(50);
 	expect(
 		olderDecisions.every((row) => row.decision?.requestId === "previous"),
 	).toBe(true);
-	expect(statements).toHaveLength(1);
-	expect(returned).toEqual([50]);
+	expect(historyRowCounts()).toEqual([50]);
 	insert.run("old-slide", "expired", "2025-12-01");
 	sqlite.exec(
 		"UPDATE work_interactions SET subject='Keep the slide preview?' WHERE id='old-slide'",

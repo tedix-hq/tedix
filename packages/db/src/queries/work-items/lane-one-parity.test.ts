@@ -28,14 +28,13 @@ import {
 } from "../../schema/work-factory";
 import {
 	listWorkInteractionInbox,
-	listLastRelatedDecisions,
+	listWorkInteractionInboxEnrichment,
 	setWorkInteractionAttention,
 	getWorkInteractionAttention,
 	getWorkInteraction,
 } from "./interactions";
 import {
-	listCardObjectives,
-	listCardSourceWorkFacts,
+	listDeckSourceObjectivesAndWorkFacts,
 	listCardStatuses,
 	listDeckSourceStates,
 	listDeckSweepOrganizations,
@@ -773,20 +772,17 @@ for (const store of ["d1", "postgres"] as const)
 			expect(await listCardStatuses(db, "orchard", [...ids, "card"])).toEqual(
 				new Map([["card", "resolved"]]),
 			);
-			expect(
-				(
-					await listCardObjectives(db, "orchard", [
-						{ id: "card", workItemId: "source" },
-					])
-				).get("card"),
-			).toMatchObject({ id: "grow", top: true });
-			expect(
-				(
-					await listCardSourceWorkFacts(db, "orchard", [
-						{ id: "card", workItemId: "source" },
-					])
-				).get("card"),
-			).toMatchObject({ blocksCount: 1, blocksRunning: true });
+			const { objectives, facts } = await listDeckSourceObjectivesAndWorkFacts(
+				db,
+				"orchard",
+				ids,
+			);
+			expect(objectives.get("source")).toMatchObject({ id: "grow", top: true });
+			expect(facts.get("source")).toMatchObject({
+				blocksCount: 1,
+				blocksRunning: true,
+			});
+			expect(facts.has("foreign")).toBe(false);
 			expect(await listDeckSweepOrganizations(db)).toEqual(["orchard"]);
 			expect(
 				(await listDeckSweepRecipients(db, "orchard", 10))
@@ -1037,12 +1033,25 @@ for (const store of ["d1", "postgres"] as const)
 				createdAt: at,
 				metadata: { decisionSources: [source] },
 			});
-			expect(
-				await listLastRelatedDecisions(db, "orchard", [
+			const { decisions } = await listWorkInteractionInboxEnrichment(db, {
+				orgId: "orchard",
+				personId: null,
+				shortIds: [],
+				requests: [
 					...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
 					"related",
-				]),
-			).toMatchObject([
+				].map((id) => ({
+					id,
+					version: 1,
+					targetType: "user",
+					targetId: "reader",
+					workItemId: "source",
+					creatorType: "user",
+					creatorId: "reader",
+					creatorSessionId: null,
+				})),
+			});
+			expect(decisions).toMatchObject([
 				{
 					interactionId: "related",
 					decision: { requestId: "guarded", body: "Yes" },
