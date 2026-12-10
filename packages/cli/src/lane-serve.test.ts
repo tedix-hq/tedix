@@ -917,9 +917,11 @@ it("runs a route on the organization's own Bedrock key with the Attempt's tempor
 		return cli<T>(args, env);
 	};
 	const prepared: Array<string | undefined> = [];
+	const setupEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
 	const prepare = f.deps.thread!;
 	f.deps.thread = async (repo, executor, model, ...rest) => {
 		prepared.push(model);
+		setupEnvs.push(rest[1]);
 		return {
 			...(await prepare(repo, executor, model, ...rest)),
 			model: "us.amazon.nova-micro-v1:0",
@@ -942,6 +944,13 @@ it("runs a route on the organization's own Bedrock key with the Attempt's tempor
 	await dispatcher.drain();
 	// OpenCode runs its own Bedrock provider; the session and Attempt name the key.
 	expect(prepared).toEqual(["amazon-bedrock/us.amazon.nova-micro-v1:0"]);
+	// Setup runs before the credential exists, yet must see Bedrock turned on:
+	// on a Mac with no AWS profile OpenCode otherwise refuses the model.
+	const setupBedrock = JSON.parse(setupEnvs[0]!.OPENCODE_CONFIG_CONTENT!)
+		.providers["amazon-bedrock"].settings;
+	expect(setupBedrock.region).toBe("us-east-1");
+	expect(setupBedrock.credentials.accessKeyId).toBeTruthy();
+	expect(JSON.stringify(setupBedrock)).not.toContain("temporary-secret");
 	const agent = f.events.find(
 		(event) => event.args[4] === "agent" && event.verb === "start",
 	)!;
@@ -985,7 +994,6 @@ it("runs a route on the organization's own Bedrock key with the Attempt's tempor
 		);
 	expect(written(f.dir).join("\n")).not.toContain("temporary-secret");
 });
-
 
 function requestsCompletion(event: {
 	verb: string;

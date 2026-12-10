@@ -10915,6 +10915,7 @@ export class LaneDispatcher {
 									: {}),
 								TEDIX_LANE_LABEL: item.title,
 								TEDIX_LANE_LOG: "1",
+								...(ownKey && executorTraits.ownKeys!.setupEnv(ownKey.region)),
 							},
 							selection,
 							this.deps.prepareRetryWait,

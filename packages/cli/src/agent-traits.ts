@@ -176,6 +176,33 @@ export interface OwnKeyHarness {
 	providers: Partial<Record<string, string>>;
 	/** Environment that makes the turn use only this credential; held in memory. */
 	env(credential: OwnKeyCredential): NodeJS.ProcessEnv;
+	/**
+	 * Environment that turns the provider on for session setup, which runs
+	 * before admission and so before the Attempt's credential exists. It holds
+	 * no usable credential; setup sends no model request.
+	 */
+	setupEnv(region: string): NodeJS.ProcessEnv;
+}
+
+/** Static credentials outrank any AWS profile in the user's OpenCode config. */
+function openCodeBedrockEnv(credential: OwnKeyCredential): NodeJS.ProcessEnv {
+	return {
+		OPENCODE_CONFIG_CONTENT: JSON.stringify({
+			providers: {
+				"amazon-bedrock": {
+					settings: {
+						region: credential.region,
+						credentials: {
+							accessKeyId: credential.accessKeyId,
+							secretAccessKey: credential.secretAccessKey,
+							sessionToken: credential.sessionToken,
+							region: credential.region,
+						},
+					},
+				},
+			},
+		}),
+	};
 }
 
 const DEFAULTS: AgentTraits = {
@@ -337,24 +364,17 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		retriesImmutableSessionConflict: true,
 		ownKeys: {
 			providers: { "aws-bedrock": "amazon-bedrock" },
-			// Static credentials outrank any AWS profile in the user's OpenCode config.
-			env: (credential) => ({
-				OPENCODE_CONFIG_CONTENT: JSON.stringify({
-					providers: {
-						"amazon-bedrock": {
-							settings: {
-								region: credential.region,
-								credentials: {
-									accessKeyId: credential.accessKeyId,
-									secretAccessKey: credential.secretAccessKey,
-									sessionToken: credential.sessionToken,
-									region: credential.region,
-								},
-							},
-						},
-					},
+			env: openCodeBedrockEnv,
+			// OpenCode lists Bedrock models only when it sees an AWS credential, so
+			// on a Mac with no AWS profile setup could not select the key's model.
+			setupEnv: (region) =>
+				openCodeBedrockEnv({
+					vendor: "aws-bedrock",
+					region,
+					accessKeyId: "tedix-session-setup",
+					secretAccessKey: "tedix-session-setup",
+					sessionToken: "tedix-session-setup",
 				}),
-			}),
 		},
 	},
 	tedi: {
