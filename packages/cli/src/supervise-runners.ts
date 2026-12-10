@@ -261,7 +261,7 @@ export function runnerKey(
  * The key a lane kept before the workspace joined it. `moveDispatcherLane`
  * moves a lane's saved state from this folder name to `runnerKey`'s.
  */
-export function legacyRunnerKey(
+export function workspacelessRunnerKey(
 	runner: Pick<RunnerDuty, "organization" | "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {

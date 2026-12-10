@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrateStorage } from "./storage-migrate";
 import { DUTY_STATUS_FILE } from "./supervise-duty-status";
-import { legacyRunnerKey, runnerKey } from "./supervise-runners";
+import { workspacelessRunnerKey, runnerKey } from "./supervise-runners";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -182,7 +182,7 @@ describe("migrateStorage", () => {
 				runners: [duty, { ...duty, workspace: "ops" }],
 			}),
 		);
-		const before = legacyRunnerKey(duty);
+		const before = workspacelessRunnerKey(duty);
 		const after = runnerKey(duty);
 		expect(before).not.toBe(after);
 		mkdirSync(join(root, "dispatchers", before, "runs"), { recursive: true });

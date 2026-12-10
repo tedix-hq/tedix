@@ -251,7 +251,7 @@ import { detachedGitEnv } from "../../../scripts/oss/git-env";
 import { kernelProcessCwd, kernelProcessTable } from "./process-facts";
 import { beginFileLock } from "./local-file-lock";
 import {
-	legacyRunnerKey,
+	workspacelessRunnerKey,
 	readRunnerDuties,
 	runnersForWork,
 	RUNNER_STOP_DRAIN_MS,
@@ -380,12 +380,12 @@ export type DispatchItem = Pick<
 };
 
 function dispatchPlan(item: DispatchItem) {
-	const legacy = (item.metadata?.laneDispatch as
+	const stored = (item.metadata?.laneDispatch as
 		| { state?: WorkItem["dispatchState"] }
 		| undefined) ?? { state: undefined };
 	return LaneDispatchPlanSchema.safeParse({
-		...legacy,
-		state: item.dispatchState ?? legacy.state,
+		...stored,
+		state: item.dispatchState ?? stored.state,
 	});
 }
 
@@ -4569,7 +4569,7 @@ const defaultDeps: DispatcherDeps = {
 				settings,
 				{ wait, setupTimeoutMs: agentSetup?.timeoutMs },
 			);
-		const launch = agentTraits(executor).legacyLaunch;
+		const launch = agentTraits(executor).launch;
 		if (!launch)
 			throw new Error(`No native session preparation for ${executor}`);
 		return launch.openThread({
@@ -12182,7 +12182,7 @@ ${message.body}`,
 				if (!executorTraits.remoteTurn)
 					return launchTurn(
 						turnBrief,
-						executorTraits.legacyLaunch?.turnCommand(thread.thread.id) ?? [],
+						executorTraits.launch?.turnCommand(thread.thread.id) ?? [],
 					);
 				const status = this.tediStatus();
 				if (!status.available) throw new Error(status.reason);
@@ -15406,8 +15406,11 @@ export async function runLaneServe(
 	// receipts and lock by moving them to the new folder name.
 	const moved: string[] = [];
 	try {
-		moveDispatcherLane(configDirectory, legacyRunnerKey(lane), key, (line) =>
-			moved.push(line),
+		moveDispatcherLane(
+			configDirectory,
+			workspacelessRunnerKey(lane),
+			key,
+			(line) => moved.push(line),
 		);
 	} catch {
 		// A lane that cannot move its old folder starts beside it.

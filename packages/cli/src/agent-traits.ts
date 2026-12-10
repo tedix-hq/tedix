@@ -13,7 +13,7 @@ import { CLI_VERSION } from "./shared";
  */
 
 /** Session and turn launch for an agent that is not behind an AgentAdapter. */
-export interface LegacyLaneLaunch {
+export interface AgentLaunchHooks {
 	openThread(input: {
 		cwd: string;
 		model?: string;
@@ -155,7 +155,7 @@ export interface AgentTraits {
 	/** Ignores transport-disconnect patterns in finalMessage text. */
 	ignoresTransportDisconnectText: boolean;
 	/** Non-adapter session and turn launch used by lane-serve.ts. */
-	legacyLaunch?: LegacyLaneLaunch;
+	launch?: AgentLaunchHooks;
 }
 
 const DEFAULTS: AgentTraits = {
@@ -253,7 +253,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		commitAttributionNote:
 			"Disable automatic Devin attribution and add Co-Authored-By: Devin <noreply@devin.ai> to that trailer paragraph. Return every resulting full commit SHA.",
 		ignoresTransportDisconnectText: true,
-		legacyLaunch: {
+		launch: {
 			openThread: (i) =>
 				createDevinLaneThread(
 					i.cwd,
@@ -274,7 +274,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		transcriptMatchesNativeId: true,
 		requiresAcpResult: true,
 		streamsStepJson: true,
-		legacyLaunch: {
+		launch: {
 			openThread: (i) =>
 				createAntigravityLaneThread(
 					i.cwd,
@@ -332,7 +332,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 		retriesImmutableSessionConflict: true,
 		waitsForTurnBeforeFollowUp: true,
 		machineWorkspace: true,
-		legacyLaunch: {
+		launch: {
 			openThread: async (i) => ({
 				thread: { id: i.resume ?? randomUUID(), cliVersion: CLI_VERSION },
 				model: i.model!,

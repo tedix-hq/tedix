@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { configDir } from "./supervise-drivers";
 import { DUTY_STATUS_FILE } from "./supervise-duty-status";
 import {
-	legacyRunnerKey,
+	workspacelessRunnerKey,
 	RUNNER_RECORDS_DIR,
 	RUNNERS_FILE,
 	type RunnerDuty,
@@ -218,7 +218,12 @@ export function migrateDispatcherLanes(
 	say: (line: string) => void,
 ): void {
 	for (const runner of readRunners(join(root, RUNNERS_FILE)))
-		moveDispatcherLane(root, legacyRunnerKey(runner), runnerKey(runner), say);
+		moveDispatcherLane(
+			root,
+			workspacelessRunnerKey(runner),
+			runnerKey(runner),
+			say,
+		);
 }
 
 /** Same base file: `x.json.bak-1`, `x.json.before-y`, `x.before-z.json`. */

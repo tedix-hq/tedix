@@ -38,7 +38,7 @@ import {
 	type RunnerChild,
 	RunnerDuties,
 	type RunnerDuty,
-	legacyRunnerKey,
+	workspacelessRunnerKey,
 	runnerKey,
 	runnerLogPath,
 	readRunnerDuties,
@@ -100,7 +100,7 @@ describe("the runners file", () => {
 		expect(runnerKey(runner({ workspace: "ops" }))).not.toBe(
 			runnerKey(runner()),
 		);
-		expect(runnerKey(runner())).not.toBe(legacyRunnerKey(runner()));
+		expect(runnerKey(runner())).not.toBe(workspacelessRunnerKey(runner()));
 		expect(writeRunnerDuty(env, runner()).replaced).toBe(false);
 		expect(writeRunnerDuty(env, runner({ workspace: "ops" })).replaced).toBe(
 			false,
