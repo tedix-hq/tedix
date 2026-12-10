@@ -29,6 +29,13 @@ export function SharedDeckInboxProvider({ children }: { children: ReactNode }) {
 				config.success ? { key: JSON.stringify(config.data), inbox } : null
 			}
 		>
+			{config.success && !inbox.pending && !inbox.failed && inbox.count > 0 && (
+				<data
+					hidden
+					data-tedix-waiting
+					value={`${inbox.count}${inbox.more ? "+" : ""}`}
+				/>
+			)}
 			{children}
 		</SharedDeckInboxContext.Provider>
 	);

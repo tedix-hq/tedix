@@ -34,7 +34,31 @@ mock.module("electron", () => ({
 		},
 	},
 }));
-const { bindTrayMenu } = await import("./tray-menu");
+const { bindTrayMenu, trayStatus } = await import("./tray-menu");
+
+test("tray title, tooltip and menu agree on what is waiting", () => {
+	assert.deepEqual(trayStatus(false, "3"), {
+		title: "3",
+		tooltip: "Tedix · 3 waiting for you",
+		menuLabel: "3 waiting for you",
+	});
+	for (const count of ["0", undefined, "unavailable"])
+		assert.deepEqual(trayStatus(false, count), {
+			title: "",
+			tooltip: "Tedix",
+			menuLabel: "",
+		});
+	assert.deepEqual(trayStatus(true, "3"), {
+		title: "!",
+		tooltip: "Tedix needs sign-in",
+		menuLabel: "",
+	});
+	assert.deepEqual(trayStatus(false, "120+"), {
+		title: "99+",
+		tooltip: "Tedix · 120+ waiting for you",
+		menuLabel: "120+ waiting for you",
+	});
+});
 
 test("tray clicks anchor fresh menus below the clicked icon and leave left-click for input", () => {
 	const tray = new EventEmitter();

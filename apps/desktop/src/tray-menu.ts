@@ -6,6 +6,19 @@ import {
 	type Tray,
 } from "electron";
 
+export function trayStatus(needsSignIn: boolean, waiting: unknown) {
+	if (needsSignIn)
+		return { title: "!", tooltip: "Tedix needs sign-in", menuLabel: "" };
+	if (typeof waiting !== "string" || !/^[1-9]\d{0,14}\+?$/.test(waiting))
+		return { title: "", tooltip: "Tedix", menuLabel: "" };
+	const menuLabel = `${waiting} waiting for you`;
+	return {
+		title: parseInt(waiting, 10) > 99 ? "99+" : waiting,
+		tooltip: `Tedix · ${menuLabel}`,
+		menuLabel,
+	};
+}
+
 export function bindTrayMenu(
 	tray: Tray,
 	openInput: () => void,

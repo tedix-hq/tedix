@@ -93,7 +93,7 @@ import {
 import { lastLine, run } from "./shell";
 import { loadStatus, type Status, summary } from "./status";
 import { TaskNotifier, taskNoticeText } from "./task-notifications";
-import { bindTrayMenu } from "./tray-menu";
+import { bindTrayMenu, trayStatus } from "./tray-menu";
 import {
 	isDesktopOauthHandoff,
 	isOsHost,
@@ -301,8 +301,7 @@ async function publish(): Promise<void> {
 	const { needsSignIn } = loginRecoveryState();
 	if (needsSignIn !== loginBadge) {
 		loginBadge = needsSignIn;
-		tray?.setTitle(needsSignIn ? "!" : "");
-		tray?.setToolTip(needsSignIn ? "Tedix needs sign-in" : "Tedix");
+		clearTrayCount();
 		if (needsSignIn && Notification.isSupported()) {
 			const notification = new Notification({
 				title: "Sign in again to Tedix",
@@ -969,6 +968,8 @@ async function readAppSignIn(): Promise<void> {
 		);
 	const menuChanged =
 		next.state !== appSignIn.state || next.name !== appSignIn.name;
+	if (next.state !== appSignIn.state || next.email !== appSignIn.email)
+		clearTrayCount();
 	appSignIn = next;
 	setAppSignIn(next);
 	if (menuChanged) setMenu();
@@ -1579,6 +1580,7 @@ function createMainWindow(): void {
 	});
 	// Page addresses without anything after `?` or `#`, to trace a sign-in.
 	view.webContents.on("did-navigate", (_event, url, status) => {
+		clearTrayCount();
 		const page = URL.parse(url);
 		log(`page: ${page?.host}${page?.pathname} (${status})`);
 		// A new page has lost the room made for the update entry.
@@ -2172,6 +2174,44 @@ let quitAsking = false;
 let installingOnQuit = false;
 
 let tray: Tray | undefined;
+let waitingCount: unknown;
+let trayRead = 0;
+
+function updateTrayStatus(): void {
+	const { title, tooltip } = trayStatus(loginBadge, waitingCount);
+	tray?.setTitle(title);
+	tray?.setToolTip(tooltip);
+}
+
+function clearTrayCount(): void {
+	trayRead++;
+	waitingCount = undefined;
+	updateTrayStatus();
+}
+
+async function refreshTrayCount(): Promise<void> {
+	const contents = os?.webContents;
+	if (
+		!contents ||
+		contents.isDestroyed() ||
+		!isOsPage(contents.getURL()) ||
+		appSignIn.state !== "in" ||
+		loginBadge ||
+		settings().taskNotifications === false
+	) {
+		if (waitingCount !== undefined) clearTrayCount();
+		return;
+	}
+	const read = ++trayRead;
+	const count: unknown = await contents
+		.executeJavaScript(
+			`document.querySelector("data[data-tedix-waiting]")?.value`,
+		)
+		.catch(() => undefined);
+	if (read !== trayRead || count === waitingCount) return;
+	waitingCount = count;
+	updateTrayStatus();
+}
 
 /**
  * Check this Mac: opens Settings where the result shows and runs every setup
@@ -2185,8 +2225,17 @@ function checkThisMac(): void {
 
 /** Right click on the menu bar icon. */
 function trayMenu(): Menu {
+	const { menuLabel } = trayStatus(loginBadge, waitingCount);
 	return Menu.buildFromTemplate([
 		{ label: "Open Tedix", click: showMain },
+		...(menuLabel
+			? [
+					{
+						label: menuLabel,
+						click: () => void openOsPage("/work?tab=needs-you&type=decisions"),
+					},
+				]
+			: []),
 		newChatItem(),
 		{ type: "separator" },
 		// One line only when tasks are paused or stopped.
@@ -2205,8 +2254,7 @@ function trayMenu(): Menu {
 
 function createTray(): void {
 	tray = new Tray(trayImage());
-	tray.setTitle(loginBadge ? "!" : "");
-	tray.setToolTip(loginBadge ? "Tedix needs sign-in" : "Tedix");
+	updateTrayStatus();
 	bindTrayMenu(tray, openInputBar, trayMenu);
 	openInputBar(true);
 }
@@ -2945,6 +2993,7 @@ else if (process.argv.includes("--local-model")) {
 		ipcMain.handle("task-notifications", (event, on: unknown) => {
 			fromLocalPage(event);
 			saveSettings({ taskNotifications: on === true });
+			if (on !== true) clearTrayCount();
 			return publish();
 		});
 
@@ -3055,6 +3104,7 @@ else if (process.argv.includes("--local-model")) {
 		onRunnersChange(() => void refresh());
 		setInterval(() => {
 			void refresh();
+			void refreshTrayCount();
 			// While a browser sign-in is waiting, notice when it ends.
 			if (appSignIn.waiting) void readAppSignIn();
 		}, 5000);
