@@ -1,7 +1,14 @@
 import { implement } from "@orpc/server";
 import { memoryEntitiesContract } from "@tedix/api-contract/contracts/memory-entities";
+import {
+	decodeAuditCursor,
+	encodeAuditCursor,
+} from "@tedix/api-contract/schemas/audit-cursor";
 import { isPlatformPrincipal } from "@tedix/auth/types";
-import type { MemoryEntityActor } from "@tedix/db/queries/memory-entities";
+import type {
+	MemoryEntityActor,
+	MemoryEntityPageCursor,
+} from "@tedix/db/queries/memory-entities";
 import { toJsonRecord } from "@tedix/db/utils/json";
 import { requireOrgId } from "../org-scope";
 import {
@@ -169,6 +176,51 @@ function rethrowMemoryEntityError(error: unknown): never {
 	throw error;
 }
 
+function encodeCursor(cursor: MemoryEntityPageCursor | null): string | null {
+	return cursor
+		? encodeAuditCursor({ timestamp: cursor.at, id: cursor.id })
+		: null;
+}
+
+function decodeCursor(
+	value: string | undefined,
+): MemoryEntityPageCursor | undefined {
+	if (value === undefined) return undefined;
+	const cursor = decodeAuditCursor(value);
+	if (!cursor) throw createError(ErrorCodes.BAD_REQUEST, "cursor is not valid");
+	return { at: cursor.timestamp, id: cursor.id };
+}
+
+const listEntities = authed.listEntities
+	.use(AUTHZ.memoryRead)
+	.handler(async ({ input, context }) => {
+		const { listMemoryEntities } =
+			await import("@tedix/db/queries/memory-entities");
+		const page = await listMemoryEntities(context.db, {
+			organizationId: requireOrgId(context),
+			entityType: input.entityType,
+			status: input.status,
+			limit: input.limit,
+			afterId: input.cursor,
+		});
+		return { entities: page.entities, nextCursor: page.nextAfterId };
+	});
+
+const getEntity = authed.getEntity
+	.use(AUTHZ.memoryRead)
+	.handler(async ({ input, context }) => {
+		const { getMemoryEntity } =
+			await import("@tedix/db/queries/memory-entities");
+		const entity = await getMemoryEntity(context.db, {
+			organizationId: requireOrgId(context),
+			entityId: input.entityId,
+		});
+		if (!entity) {
+			throw createError(ErrorCodes.NOT_FOUND, "Entity was not found");
+		}
+		return entity;
+	});
+
 const createEntity = authed.createEntity
 	.use(AUTHZ.memoryWrite)
 	.handler(async ({ input, context }) => {
@@ -295,6 +347,24 @@ const proposeResolutionRollback = authed.proposeResolutionRollback
 		}
 	});
 
+const listResolutionProposals = authed.listResolutionProposals
+	.use(AUTHZ.memoryRead)
+	.handler(async ({ input, context }) => {
+		// The review queue is for the same governors who may decide it.
+		requireMemoryEntityGovernor(context);
+		const { listMemoryEntityResolutionProposals } =
+			await import("@tedix/db/queries/memory-entities");
+		const page = await listMemoryEntityResolutionProposals(context.db, {
+			organizationId: requireOrgId(context),
+			limit: input.limit,
+			before: decodeCursor(input.cursor),
+		});
+		return {
+			proposals: page.proposals,
+			nextCursor: encodeCursor(page.next),
+		};
+	});
+
 const reviewResolution = authed.reviewResolution
 	.use(AUTHZ.memoryWrite)
 	.handler(async ({ input, context }) => {
@@ -347,11 +417,14 @@ const getMentionResolution = authed.getMentionResolution
 	});
 
 export const memoryEntitiesContractRouter = memoryEntitiesOs.router({
+	listEntities,
+	getEntity,
 	createEntity,
 	recordMention,
 	listCandidates,
 	proposeResolution,
 	proposeResolutionRollback,
+	listResolutionProposals,
 	reviewResolution,
 	getMentionResolution,
 });

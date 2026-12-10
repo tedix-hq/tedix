@@ -14,6 +14,8 @@ import type { ToolInputJsonSchema } from "@tedix/api-contract/schemas/tools";
 import { procedureInputSchema } from "@tedix/api-contract/utils/procedure-schemas";
 import { zodToToolInputJsonSchema } from "@tedix/api-contract/utils/tool-json-schema";
 import {
+	LIST_ENTITY_RESOLUTION_PROPOSALS_SCHEMA,
+	LIST_MEMORY_ENTITIES_SCHEMA,
 	MEMORY_SEARCH_SCHEMA,
 	RECORD_ENTITY_MENTION_SCHEMA,
 	RATIONALE_CHAIN_LAYOUT_SPEC,
@@ -349,6 +351,29 @@ export const COLLABORATION_TOOLS: TediToolSpec[] = [
 		inputSchema: RECORD_ENTITY_MENTION_SCHEMA,
 		annotations: MUTATING,
 		rpcEndpoint: "memoryEntities/recordMention",
+		includeTediIdParam: false,
+	},
+	{
+		name: "list_memory_entities",
+		remoteName: "list_memory_entities",
+		description:
+			"List this organization's governed memory entities in stable id order. Filter by entityType or status; pass nextCursor back as cursor for the next page.",
+		inputSchema: LIST_MEMORY_ENTITIES_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "memoryEntities/listEntities",
+		includeTediIdParam: false,
+	},
+	{
+		// Review queue for entity resolution. The API admits only the same
+		// governors who may call review_entity_resolution; proposer and
+		// reviewer must still differ when a proposal is decided.
+		name: "list_entity_resolution_proposals",
+		remoteName: "list_entity_resolution_proposals",
+		description:
+			"List entity resolution proposals waiting for review, newest first, with each proposal's mention, candidate entity, current entity and proposer. Owner/admin or memory-admin tedis only. Review one with review_entity_resolution using decision.id and decision.version.",
+		inputSchema: LIST_ENTITY_RESOLUTION_PROPOSALS_SCHEMA,
+		annotations: READ_ONLY,
+		rpcEndpoint: "memoryEntities/listResolutionProposals",
 		includeTediIdParam: false,
 	},
 	{

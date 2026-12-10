@@ -923,6 +923,86 @@
 			"includeTediIdParam": false
 		},
 		{
+			"name": "list_memory_entities",
+			"remoteName": "list_memory_entities",
+			"description": "List this organization's governed memory entities in stable id order. Filter by entityType or status; pass nextCursor back as cursor for the next page.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"default": 25,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 500
+					},
+					"entityType": {
+						"type": "string",
+						"enum": [
+							"person",
+							"organization",
+							"product",
+							"service",
+							"tool",
+							"api",
+							"repository",
+							"document",
+							"domain",
+							"location",
+							"event",
+							"concept",
+							"other"
+						]
+					},
+					"status": {
+						"type": "string",
+						"enum": [
+							"active",
+							"merged",
+							"deprecated"
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "memoryEntities/listEntities",
+			"includeTediIdParam": false
+		},
+		{
+			"name": "list_entity_resolution_proposals",
+			"remoteName": "list_entity_resolution_proposals",
+			"description": "List entity resolution proposals waiting for review, newest first, with each proposal's mention, candidate entity, current entity and proposer. Owner/admin or memory-admin tedis only. Review one with review_entity_resolution using decision.id and decision.version.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"default": 25,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 500
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "memoryEntities/listResolutionProposals",
+			"includeTediIdParam": false
+		},
+		{
 			"name": "search_memory",
 			"remoteName": "search_memory",
 			"description": "Search this tedi's memory facts.",
@@ -15753,6 +15833,86 @@
 				"readOnlyHint": false
 			},
 			"rpcEndpoint": "memoryEntities/recordMention",
+			"includeTediIdParam": false
+		},
+		{
+			"name": "list_memory_entities",
+			"remoteName": "list_memory_entities",
+			"description": "List this organization's governed memory entities in stable id order. Filter by entityType or status; pass nextCursor back as cursor for the next page.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"default": 25,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 500
+					},
+					"entityType": {
+						"type": "string",
+						"enum": [
+							"person",
+							"organization",
+							"product",
+							"service",
+							"tool",
+							"api",
+							"repository",
+							"document",
+							"domain",
+							"location",
+							"event",
+							"concept",
+							"other"
+						]
+					},
+					"status": {
+						"type": "string",
+						"enum": [
+							"active",
+							"merged",
+							"deprecated"
+						]
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "memoryEntities/listEntities",
+			"includeTediIdParam": false
+		},
+		{
+			"name": "list_entity_resolution_proposals",
+			"remoteName": "list_entity_resolution_proposals",
+			"description": "List entity resolution proposals waiting for review, newest first, with each proposal's mention, candidate entity, current entity and proposer. Owner/admin or memory-admin tedis only. Review one with review_entity_resolution using decision.id and decision.version.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"limit": {
+						"default": 25,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 100
+					},
+					"cursor": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 500
+					}
+				},
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true
+			},
+			"rpcEndpoint": "memoryEntities/listResolutionProposals",
 			"includeTediIdParam": false
 		},
 		{

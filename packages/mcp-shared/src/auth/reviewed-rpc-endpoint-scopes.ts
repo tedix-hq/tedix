@@ -493,8 +493,12 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"members/suspendAgentSeat": "mcp:settings.admin",
 	"members/setMemberPermissions": "mcp:settings.admin",
 	"memoryEntities/createEntity": "mcp:memory.admin",
+	"memoryEntities/getEntity": "mcp:memory.read",
 	"memoryEntities/getMentionResolution": "mcp:memory.read",
 	"memoryEntities/listCandidates": "mcp:memory.read",
+	"memoryEntities/listEntities": "mcp:memory.read",
+	// Review queue: same governors as reviewResolution.
+	"memoryEntities/listResolutionProposals": "mcp:memory.admin",
 	"memoryEntities/proposeResolution": "mcp:memory.write",
 	"memoryEntities/proposeResolutionRollback": "mcp:memory.write",
 	"memoryEntities/recordMention": "mcp:memory.write",

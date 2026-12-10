@@ -1675,6 +1675,9 @@ describe("oRPC tool projection sync", () => {
 			"memoryEntities/proposeResolutionRollback",
 			"memoryEntities/reviewResolution",
 			"memoryEntities/getMentionResolution",
+			"memoryEntities/listEntities",
+			"memoryEntities/getEntity",
+			"memoryEntities/listResolutionProposals",
 			"graphRetrievalBenchmarks/createSuite",
 			"graphRetrievalBenchmarks/addCase",
 			"graphRetrievalBenchmarks/lockSuite",
@@ -1713,6 +1716,9 @@ describe("oRPC tool projection sync", () => {
 			readOnlyHint: true,
 			destructiveHint: false,
 		});
+		expect(
+			byToolId.get("list_entity_resolution_proposals")?.annotations,
+		).toMatchObject({ readOnlyHint: true, destructiveHint: false });
 		expect(byToolId.get("review_entity_resolution")?.annotations).toMatchObject(
 			{
 				readOnlyHint: false,

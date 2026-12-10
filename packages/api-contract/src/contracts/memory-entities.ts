@@ -159,6 +159,18 @@ const ProposalInputSchema = z.object({
 	sourceRunId: z.string().trim().min(1).max(240).optional(),
 });
 
+export const MemoryEntityResolutionProposalSchema = z.object({
+	decision: MemoryEntityResolutionDecisionSchema,
+	mention: MemoryEntityMentionSchema.nullable(),
+	candidateEntity: MemoryEntitySchema.nullable(),
+	currentEntity: MemoryEntitySchema.nullable(),
+});
+
+const PageInputSchema = z.object({
+	limit: z.number().int().min(1).max(100).default(25),
+	cursor: z.string().trim().min(1).max(500).optional(),
+});
+
 export const RecordMemoryEntityMentionInputSchema = z
 	.object({
 		mentionId: z.uuid(),
@@ -213,6 +225,36 @@ export const memoryEntitiesContract = oc
 	.route({ tags: ["memory-entities"], prefix: "/memory/entities" })
 	.errors(baseErrors)
 	.router({
+		listEntities: oc
+			.route({
+				method: "GET",
+				path: "" as `/${string}`,
+				summary: "List governed memory entities",
+				description:
+					"Organization scoped, in stable id order. Pass nextCursor back as cursor to read the next page.",
+			})
+			.input(
+				PageInputSchema.extend({
+					entityType: MemoryEntityTypeSchema.optional(),
+					status: z.enum(["active", "merged", "deprecated"]).optional(),
+				}).strict(),
+			)
+			.output(
+				z.object({
+					entities: z.array(MemoryEntitySchema),
+					nextCursor: z.string().nullable(),
+				}),
+			),
+
+		getEntity: oc
+			.route({
+				method: "GET",
+				path: "/{entityId}",
+				summary: "Get one governed memory entity",
+			})
+			.input(z.object({ entityId: z.uuid() }))
+			.output(MemoryEntitySchema),
+
 		createEntity: oc
 			.route({
 				method: "POST",
@@ -291,6 +333,22 @@ export const memoryEntitiesContract = oc
 				}),
 			)
 			.output(MemoryEntityResolutionDecisionSchema),
+
+		listResolutionProposals: oc
+			.route({
+				method: "GET",
+				path: "/resolutions/proposals",
+				summary: "List resolution proposals waiting for review, newest first",
+				description:
+					"Owner/admin or an explicitly admin-scoped accountable tedi only. Each item carries the decision (id, version, proposer), its mention, the candidate entity and the mention's current entity. Review one with reviewResolution using decision.id and decision.version.",
+			})
+			.input(PageInputSchema.strict())
+			.output(
+				z.object({
+					proposals: z.array(MemoryEntityResolutionProposalSchema),
+					nextCursor: z.string().nullable(),
+				}),
+			),
 
 		reviewResolution: oc
 			.route({

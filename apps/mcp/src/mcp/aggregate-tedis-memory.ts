@@ -169,3 +169,14 @@ export const RECORD_ENTITY_MENTION_SCHEMA: ToolInputJsonSchema =
 	zodToToolInputJsonSchema(
 		procedureInputSchema(memoryEntitiesContract.recordMention),
 	);
+
+/** Governed entity reads, derived from the contract like the mention writer. */
+export const LIST_MEMORY_ENTITIES_SCHEMA: ToolInputJsonSchema =
+	zodToToolInputJsonSchema(
+		procedureInputSchema(memoryEntitiesContract.listEntities),
+	);
+
+export const LIST_ENTITY_RESOLUTION_PROPOSALS_SCHEMA: ToolInputJsonSchema =
+	zodToToolInputJsonSchema(
+		procedureInputSchema(memoryEntitiesContract.listResolutionProposals),
+	);

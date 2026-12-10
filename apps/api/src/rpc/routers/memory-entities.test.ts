@@ -1,6 +1,18 @@
+import { createRouterClient } from "@orpc/server";
+import { createDbClient } from "@tedix/db/client";
+import {
+	createMemoryEntity,
+	proposeMemoryEntityResolution,
+	recordMemoryEntityMention,
+} from "@tedix/db/queries/memory-entities";
+import { createD1Facade } from "@tedix/db/test/d1-facade";
+import { createMigratedSqlite } from "@tedix/db/test/migrated-sqlite";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
+import type { BaseContext } from "../orpc";
 import {
 	hasMemoryEntityGovernanceAuthority,
+	memoryEntitiesContractRouter,
 	resolveMemoryEntityActor,
 } from "./memory-entities";
 
@@ -86,5 +98,105 @@ describe("memory entity governance access", () => {
 				},
 			}),
 		).toBe(true);
+	});
+});
+
+describe("memory entity review queue", () => {
+	const ORG_1 = "00000000-0000-4000-8000-000000000001";
+	const ORG_2 = "00000000-0000-4000-8000-000000000002";
+	const ENTITY = "00000000-0000-4000-8000-0000000000e1";
+	const MENTION = "00000000-0000-4000-8000-0000000000a1";
+	const DECISION = "00000000-0000-4000-8000-0000000000d1";
+
+	async function seed() {
+		const db = createDbClient(createD1Facade(createMigratedSqlite()));
+		for (const id of [ORG_1, ORG_2]) {
+			await db.run(
+				sql`INSERT INTO organizations(id, name, slug) VALUES (${id}, 'Org', ${id})`,
+			);
+		}
+		const now = "2026-12-10T12:00:00.000Z";
+		await createMemoryEntity(db, {
+			id: ENTITY,
+			organizationId: ORG_1,
+			entityType: "organization",
+			displayName: "Acme",
+			now,
+		});
+		await recordMemoryEntityMention(db, {
+			id: MENTION,
+			organizationId: ORG_1,
+			occurrenceKey: "doc:1:acme",
+			surfaceForm: "Acme",
+			proposedType: "organization",
+			extractor: "fixture",
+			extractorVersion: "1",
+			confidence: 1,
+			createdAt: now,
+		});
+		await proposeMemoryEntityResolution(db, {
+			id: DECISION,
+			organizationId: ORG_1,
+			clientProposalKey: "acme",
+			mentionId: MENTION,
+			targetEntityId: ENTITY,
+			confidence: 0.9,
+			rationale: "Exact name",
+			proposedBy: { type: "external_agent", id: "codex-1" },
+			proposedAt: now,
+		});
+		return db;
+	}
+
+	const client = (
+		db: BaseContext["db"],
+		organizationId: string,
+		scopes: string[],
+	) =>
+		createRouterClient(memoryEntitiesContractRouter, {
+			context: {
+				apiKey: { id: "key-1", name: "test", organizationId, scopes },
+				authType: "apikey",
+				organizationId,
+				db,
+				env: { ENVIRONMENT: "test" } as unknown as CloudflareEnv,
+				headers: new Headers(),
+				url: new URL("https://api.tedix.test/rpc/memoryEntities"),
+			} as BaseContext,
+		});
+
+	it("lets a governor list its tenant's proposals and review the returned id", async () => {
+		const db = (await seed()) as BaseContext["db"];
+		const admin = ["platform:admin", "mcp:memory.read", "mcp:memory.write"];
+
+		await expect(
+			client(db, ORG_1, ["mcp:memory.read"]).listResolutionProposals({}),
+		).rejects.toMatchObject({ code: "FORBIDDEN" });
+		expect(await client(db, ORG_2, admin).listResolutionProposals({})).toEqual({
+			proposals: [],
+			nextCursor: null,
+		});
+
+		const page = await client(db, ORG_1, admin).listResolutionProposals({});
+		expect(page.nextCursor).toBeNull();
+		expect(page.proposals).toHaveLength(1);
+		const [item] = page.proposals;
+		expect(item).toMatchObject({
+			decision: { id: DECISION, proposedById: "codex-1" },
+			mention: { id: MENTION },
+			candidateEntity: { id: ENTITY },
+		});
+		const reviewed = await client(db, ORG_1, admin).reviewResolution({
+			decisionId: item!.decision.id,
+			expectedDecisionVersion: item!.decision.version,
+			outcome: "accept",
+			reviewRationale: "Exact name in source",
+			resolutionId: "00000000-0000-4000-8000-0000000000f1",
+		});
+		expect(reviewed.decision.status).toBe("accepted");
+		expect(await client(db, ORG_1, admin).listResolutionProposals({})).toEqual({
+			proposals: [],
+			nextCursor: null,
+		});
 	});
 });
