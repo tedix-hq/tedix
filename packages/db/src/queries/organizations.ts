@@ -714,31 +714,6 @@ export async function retireOrganization(
 // Plan Feature Management
 // ============================================================================
 
-/**
- * Apply a billing plan's default organization features.
- *
- * @param db - Database client
- * @param id - Organization ID
- * @param tier - Canonical billing plan key
- */
-export async function applyOrganizationPlanFeatures(
-	db: DbClient,
-	id: string,
-	tier: OrganizationFeaturePlanKey,
-): Promise<Organization> {
-	await buildApplyOrganizationPlanFeaturesStatement(
-		db,
-		id,
-		tier,
-		new Date().toISOString(),
-	);
-	const updated = await getOrganizationById(db, id);
-	if (!updated) {
-		throw new Error(`Organization not found: ${id}`);
-	}
-	return updated;
-}
-
 export function buildApplyOrganizationPlanFeaturesStatement(
 	db: DbClient,
 	id: string,
@@ -788,32 +763,6 @@ export async function getOrganizationFeatures(
 		...tierDefaults,
 		...org.features,
 	};
-}
-
-/**
- * Update organization features
- * Merges with existing features (partial update)
- *
- * @param db - Database client
- * @param id - Organization ID
- * @param features - Features to update
- */
-export async function updateOrganizationFeatures(
-	db: DbClient,
-	id: string,
-	features: Partial<OrganizationFeatures>,
-): Promise<Organization> {
-	const existing = await getOrganizationById(db, id);
-	if (!existing) {
-		throw new Error(`Organization not found: ${id}`);
-	}
-
-	const mergedFeatures = {
-		...existing.features,
-		...features,
-	};
-
-	return updateOrganization(db, id, { features: mergedFeatures });
 }
 
 /**

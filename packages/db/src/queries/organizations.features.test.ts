@@ -14,11 +14,10 @@ import {
 import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
-	applyOrganizationPlanFeatures,
+	buildApplyOrganizationPlanFeaturesStatement,
 	getOrganizationById,
 	getOrganizationFeatures,
 	listOrganizationWidgetQuotaStatus,
-	updateOrganizationFeatures,
 } from "./organizations";
 
 const NOW = "2026-10-20T12:00:00.000Z";
@@ -97,16 +96,18 @@ async function seedStarterAccount(db: DbClient, organizationId: string) {
 	});
 }
 
-describe("applyOrganizationPlanFeatures", () => {
+describe("buildApplyOrganizationPlanFeaturesStatement", () => {
 	it("replaces features with the plan defaults and leaves every other column alone", async () => {
 		const db = setup();
 		await seedOrganization(db, "org-plan");
 
-		const updated = await applyOrganizationPlanFeatures(
+		await buildApplyOrganizationPlanFeaturesStatement(
 			db,
 			"org-plan",
 			"growth",
+			FUTURE,
 		);
+		const updated = (await getOrganizationById(db, "org-plan"))!;
 
 		expect(updated.features).toEqual({
 			...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.growth,
@@ -119,7 +120,7 @@ describe("applyOrganizationPlanFeatures", () => {
 			descopeTenantId: "T_org-plan",
 			createdAt: NOW,
 		});
-		expect(updated.updatedAt).not.toBe(NOW);
+		expect(updated.updatedAt).toBe(FUTURE);
 	});
 
 	it("preserves disabled and legacy absent OS provisioning through plan changes", async () => {
@@ -127,16 +128,20 @@ describe("applyOrganizationPlanFeatures", () => {
 		await seedOrganization(db, "org-disabled", { os: false });
 		await seedOrganization(db, "org-legacy", {});
 		for (const tier of ["business", "starter"] as const) {
-			const disabled = await applyOrganizationPlanFeatures(
+			await buildApplyOrganizationPlanFeaturesStatement(
 				db,
 				"org-disabled",
 				tier,
+				NOW,
 			);
-			const legacy = await applyOrganizationPlanFeatures(
+			await buildApplyOrganizationPlanFeaturesStatement(
 				db,
 				"org-legacy",
 				tier,
+				NOW,
 			);
+			const disabled = (await getOrganizationById(db, "org-disabled"))!;
+			const legacy = (await getOrganizationById(db, "org-legacy"))!;
 			expect(disabled.features).toEqual({
 				...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN[tier],
 				os: false,
@@ -144,62 +149,28 @@ describe("applyOrganizationPlanFeatures", () => {
 			expect(legacy.features?.os).toBeUndefined();
 		}
 	});
-
-	it("throws for an unknown organization", async () => {
-		const db = setup();
-		await expect(
-			applyOrganizationPlanFeatures(db, "org-missing", "starter"),
-		).rejects.toThrow("Organization not found: org-missing");
-	});
 });
 
-describe("updateOrganizationFeatures / getOrganizationFeatures", () => {
-	it("round-trips a partial update merged over the plan defaults", async () => {
+describe("getOrganizationFeatures", () => {
+	it("merges stored overrides over the plan defaults", async () => {
 		const db = setup();
 		await seedOrganization(db, "org-features");
 		await seedStarterAccount(db, "org-features");
 
-		const updated = await updateOrganizationFeatures(db, "org-features", {
-			maxApps: 7,
-			sso: true,
-		});
-		expect(updated.features).toEqual({
-			os: true,
-			maxApps: 7,
-			customDomain: true,
-			sso: true,
-		});
-		expect(updated.metadata).toEqual(METADATA);
-
 		expect(await getOrganizationFeatures(db, "org-features")).toEqual({
 			...DEFAULT_ORGANIZATION_FEATURES_BY_PLAN.starter,
 			os: true,
-			maxApps: 7,
+			maxApps: 999,
 			customDomain: true,
-			sso: true,
-		});
-
-		await updateOrganizationFeatures(db, "org-features", { maxApps: 2 });
-		const features = await getOrganizationFeatures(db, "org-features");
-		expect(features?.maxApps).toBe(2);
-		expect(features?.sso).toBe(true);
-		expect((await getOrganizationById(db, "org-features"))?.features).toEqual({
-			os: true,
-			maxApps: 2,
-			customDomain: true,
-			sso: true,
 		});
 	});
 
-	it("returns null without a billing entitlement and throws on an unknown organization", async () => {
+	it("returns null without a billing entitlement or organization", async () => {
 		const db = setup();
 		await seedOrganization(db, "org-unbilled");
 
 		expect(await getOrganizationFeatures(db, "org-unbilled")).toBeNull();
 		expect(await getOrganizationFeatures(db, "org-missing")).toBeNull();
-		await expect(
-			updateOrganizationFeatures(db, "org-missing", { maxApps: 1 }),
-		).rejects.toThrow("Organization not found: org-missing");
 	});
 });
 

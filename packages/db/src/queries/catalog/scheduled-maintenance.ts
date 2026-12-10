@@ -174,16 +174,6 @@ export async function autoDisableDeadMcpCatalogApps(
 	};
 }
 
-/** Preserve the numeric API used by existing catalog maintenance callers. */
-export async function autoDelistStaleCatalogApps(
-	db: Database,
-	days = 21,
-	options: { keepManual?: boolean; keepAuthGated?: boolean } = {},
-): Promise<number> {
-	return (await autoDelistStaleCatalogAppsWithStats(db, days, options))
-		.delisted;
-}
-
 /**
  * Keep manual store listings and apps the scanner cannot authenticate to enabled.
  * Return skipped counts for the retention cron alongside the number delisted.

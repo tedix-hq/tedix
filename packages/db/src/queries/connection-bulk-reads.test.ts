@@ -7,7 +7,10 @@ import { createDbQueryClient, type DbQueryClient } from "../query-client";
 import { createCoreStore } from "../core-store/client";
 import { createD1Facade } from "../test/d1-facade";
 import { createPGliteFacade } from "../test/pglite-facade";
-import { listOrganizationConnectionAllowedResources } from "./connection-providers";
+import {
+	buildOrganizationConnectionLimitsStatement,
+	organizationConnectionAllowedResources,
+} from "./connection-providers";
 import { listOrganizationConnectionInstances } from "./connection-instances";
 
 const nativeUrl = process.env.TEST_POSTGRES_URL;
@@ -88,11 +91,10 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 					...Array.from({ length: 150 }, (_, i) => `missing-${i}`),
 					"git/hub",
 				];
-				const policies = await listOrganizationConnectionAllowedResources(
-					db,
+				const [org] = await buildOrganizationConnectionLimitsStatement(db, [
 					"org",
-					ids,
-				);
+				]);
+				const policies = organizationConnectionAllowedResources(org, ids);
 				expect(reads).toHaveBeenCalledTimes(1);
 				expect(policies).toHaveLength(152);
 				expect(policies.slice(0, 3)).toEqual([
@@ -127,13 +129,11 @@ for (const store of ["d1", "pglite", "postgres"] as const) {
 						{ id: "slot", providerId: "wrong" },
 					]),
 				).toEqual([]);
-				await expect(
-					listOrganizationConnectionAllowedResources(db, "absent", ids),
-				).rejects.toThrow("Organization not found");
+				expect(() =>
+					organizationConnectionAllowedResources(undefined, ids),
+				).toThrow("Organization not found");
 				reads.mockClear();
-				expect(
-					await listOrganizationConnectionAllowedResources(db, "org", []),
-				).toEqual([]);
+				expect(organizationConnectionAllowedResources(org, [])).toEqual([]);
 				expect(
 					await listOrganizationConnectionInstances(db, "org", []),
 				).toEqual([]);

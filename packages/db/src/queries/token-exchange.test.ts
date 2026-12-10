@@ -6,7 +6,7 @@ import { createD1Facade } from "../test/d1-facade";
 import { schemaDdl } from "../test/schema-ddl";
 import {
 	consumeTokenExchangeGrant,
-	insertTokenExchangeGrant,
+	buildInsertTokenExchangeGrantStatement,
 	revokeTokenExchangeLineage,
 } from "./token-exchange";
 
@@ -37,7 +37,7 @@ const row = (
 describe("token exchange lineage", () => {
 	it("consumes a token once, only in its organization and before expiry", async () => {
 		const db = fixture();
-		await insertTokenExchangeGrant(db, row("a", null));
+		await buildInsertTokenExchangeGrantStatement(db, row("a", null));
 		const at = "2026-10-26T10:00:00.000Z";
 		expect(
 			await consumeTokenExchangeGrant(db, {
@@ -79,7 +79,7 @@ describe("token exchange lineage", () => {
 
 	it("leaves a token unused when another procedure presents it", async () => {
 		const db = fixture();
-		await insertTokenExchangeGrant(db, row("a", null));
+		await buildInsertTokenExchangeGrantStatement(db, row("a", null));
 		const params = {
 			jti: "a",
 			organizationId: "org-a",
@@ -99,11 +99,17 @@ describe("token exchange lineage", () => {
 
 	it("revokes a token and its descendants, never another organization's", async () => {
 		const db = fixture();
-		await insertTokenExchangeGrant(db, row("root", null));
-		await insertTokenExchangeGrant(db, row("child", "root"));
-		await insertTokenExchangeGrant(db, row("grandchild", "child"));
-		await insertTokenExchangeGrant(db, row("sibling", null));
-		await insertTokenExchangeGrant(db, row("foreign", "root", "org-b"));
+		await buildInsertTokenExchangeGrantStatement(db, row("root", null));
+		await buildInsertTokenExchangeGrantStatement(db, row("child", "root"));
+		await buildInsertTokenExchangeGrantStatement(
+			db,
+			row("grandchild", "child"),
+		);
+		await buildInsertTokenExchangeGrantStatement(db, row("sibling", null));
+		await buildInsertTokenExchangeGrantStatement(
+			db,
+			row("foreign", "root", "org-b"),
+		);
 		const params = {
 			organizationId: "org-a",
 			revokedBy: "admin-1",

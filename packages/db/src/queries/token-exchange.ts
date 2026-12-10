@@ -6,13 +6,6 @@ import {
 	type TokenExchangeGrantRow,
 } from "../schema/token-exchange";
 
-export async function insertTokenExchangeGrant(
-	db: DbQueryClient,
-	row: NewTokenExchangeGrantRow,
-): Promise<void> {
-	await buildInsertTokenExchangeGrantStatement(db, row);
-}
-
 /** Unexecuted lineage insert, for `db.batch()` with its audit row. */
 export function buildInsertTokenExchangeGrantStatement(
 	db: DbQueryClient,

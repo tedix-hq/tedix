@@ -7,7 +7,7 @@ import { schemaDdl } from "../test/schema-ddl";
 import {
 	listToolContractHashesForSchemaSync,
 	listToolIdsForSchemaSync,
-	listToolsForScopePreview,
+	listToolsForScopePreviewByAppIds,
 	listToolsForSchemaSync,
 	listToolsForSchemaSyncScoped,
 	recordToolContractHashes,
@@ -144,11 +144,11 @@ describe("listToolIdsForSchemaSync", () => {
 	});
 });
 
-describe("listToolsForScopePreview", () => {
+describe("listToolsForScopePreviewByAppIds", () => {
 	it("returns only the bounded authorization projection", async () => {
 		const { db } = await setup([{ id: "scope-tool", toolId: "list_alpha" }]);
 
-		const [tool] = await listToolsForScopePreview(db, APP_ID);
+		const [tool] = await listToolsForScopePreviewByAppIds(db, [APP_ID]);
 
 		expect(tool).toEqual({
 			id: "scope-tool",

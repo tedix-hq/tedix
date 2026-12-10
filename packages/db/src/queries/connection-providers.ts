@@ -25,19 +25,6 @@ import {
 	connectionProviderSettings,
 } from "../schema/connection-providers";
 
-/** One tenant read for the requested providers; absent policies remain unrestricted. */
-export async function listOrganizationConnectionAllowedResources(
-	db: DbQueryClient,
-	organizationId: string,
-	providerIds: readonly string[],
-): Promise<OrganizationConnectionAllowedResources> {
-	if (!providerIds.length) return [];
-	const [row] = await buildOrganizationConnectionLimitsStatement(db, [
-		organizationId,
-	]);
-	return organizationConnectionAllowedResources(row, providerIds);
-}
-
 type OrganizationConnectionAllowedResources = Array<{
 	providerId: string;
 	allowedResources: ConnectionAllowedResources | null;

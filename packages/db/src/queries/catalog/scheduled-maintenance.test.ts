@@ -5,7 +5,6 @@ import { appCatalog, appCatalogStoreListings } from "../../schema/catalog";
 import { createD1Facade } from "../../test/d1-facade";
 import { schemaDdl } from "../../test/schema-ddl";
 import {
-	autoDelistStaleCatalogApps,
 	autoDelistStaleCatalogAppsWithStats,
 	autoHideUnhealthyCatalogApps,
 	getStaleUnhealthyAppCount,
@@ -188,7 +187,7 @@ describe("markCatalogListingsSeen", () => {
 	});
 });
 
-describe("autoDelistStaleCatalogApps", () => {
+describe("autoDelistStaleCatalogAppsWithStats", () => {
 	const STALE = "2000-01-01T00:00:00.000Z";
 
 	function insertApp(
@@ -293,7 +292,7 @@ describe("autoDelistStaleCatalogApps", () => {
 		expect(statusOf(sqlite, "fresh-manual")).toBe("ENABLED");
 	});
 
-	it("keeps the numeric result and delists an unprotected row with unknown health", async () => {
+	it("delists an unprotected row with unknown health", async () => {
 		const { db, sqlite } = realDb();
 		insertApp(sqlite, { id: "unknown-health", lastSyncedAt: STALE });
 		sqlite
@@ -301,7 +300,10 @@ describe("autoDelistStaleCatalogApps", () => {
 				"UPDATE app_catalog SET health_status = NULL WHERE id = 'unknown-health'",
 			)
 			.run();
-		expect(await autoDelistStaleCatalogApps(db, 21)).toBe(1);
+		expect(await autoDelistStaleCatalogAppsWithStats(db, 21)).toEqual({
+			delisted: 1,
+			skippedProtected: 0,
+		});
 		expect(statusOf(sqlite, "unknown-health")).toBe("DELISTED");
 	});
 

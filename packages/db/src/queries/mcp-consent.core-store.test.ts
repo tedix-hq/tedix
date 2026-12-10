@@ -11,7 +11,6 @@ import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
 import { createPGliteFacade } from "../test/pglite-facade";
 import {
-	countLiveMcpConsentGrants,
 	disableMcpConsentSelection,
 	finalizeMcpConsentGrant,
 	getMcpConsentGrant,
@@ -325,7 +324,6 @@ describe.each(["d1", "postgres"] as const)("MCP consent (%s)", (store) => {
 				createdAt: "2020-01-01 00:00:00",
 			},
 		]);
-		expect(await countLiveMcpConsentGrants(db, key)).toBe(1);
 		expect(
 			(await listMcpConsentSignIns(db, "person", { limit: 10, offset: 0 })).map(
 				(grant) => grant.revision,

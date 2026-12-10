@@ -544,19 +544,6 @@ export async function isMcpConsentAppInUse(
 	return grants.length > 0 || pending.length > 0;
 }
 
-/** Sign-ins unused past the idle TTL no longer count toward the cap warning. */
-export async function countLiveMcpConsentGrants(
-	db: DbQueryClient,
-	key: McpConsentSelectionKey,
-): Promise<number> {
-	const mcpConsentGrants = coreTable(db, d1McpConsentGrants);
-	const [row] = await db
-		.select({ count: sql<number>`COUNT(*)` })
-		.from(mcpConsentGrants)
-		.where(and(grantKeyCondition(db, key), grantLiveCondition(db)));
-	return Number(row?.count ?? 0);
-}
-
 /** Every live sign-in one person holds, newest first. */
 export async function listMcpConsentSignIns(
 	db: DbQueryClient,

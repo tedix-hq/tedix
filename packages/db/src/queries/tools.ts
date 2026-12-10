@@ -296,19 +296,6 @@ function scopePreviewColumns(db: DbClient) {
  * Tedix app currently has hundreds of tools, so selecting those unused columns
  * can exceed D1's response boundary before the preview evaluates one scope.
  */
-export async function listToolsForScopePreview(
-	db: DbClient,
-	appId: string,
-): Promise<ToolScopePreviewResult[]> {
-	const appTools = coreTable(db, schemaAppTools);
-	return db
-		.select(scopePreviewColumns(db))
-		.from(appTools)
-		.where(eq(appTools.appId, appId))
-		.orderBy(asc(appTools.sortOrder), asc(appTools.createdAt));
-}
-
-/** Narrow scope-preview projection for many aggregate sources at once. */
 export async function listToolsForScopePreviewByAppIds(
 	db: DbClient,
 	appIds: string[],
