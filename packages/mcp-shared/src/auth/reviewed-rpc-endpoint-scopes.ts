@@ -591,6 +591,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"osAppRuntime/invokeOperation": "mcp:apps.write",
 	"osAppRuntime/client": "mcp:apps.read",
 	"osAppRuntime/readOutput": "mcp:apps.read",
+	"osAppRuntime/reportClientErrors": "mcp:apps.write",
+	"osAppRuntime/clientErrorStatus": "mcp:apps.read",
 	// apps:read guard, but the app's server code it runs can write through its granted slots.
 	"osAppRuntime/call": "mcp:apps.write",
 	"osAppRuntime/preview": "mcp:apps.write",
