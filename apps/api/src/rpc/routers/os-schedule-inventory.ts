@@ -7,6 +7,7 @@ import { coreQueryDb } from "@tedix/db/core-store/scope";
 import { getMemberAccessByUserId } from "@tedix/db/queries/organization-members";
 import { listTriggeredRuntimeApps } from "@tedix/db/queries/os-workspaces/gadgets";
 import { listOsWorkspaces } from "@tedix/db/queries/os-workspaces/workspaces";
+import { listProviderEventSubscriptions } from "@tedix/db/queries/provider-events";
 import { listSkillSchedulesPage } from "@tedix/db/queries/skill-schedules";
 import {
 	getTediByIdForOrganization,
@@ -136,6 +137,41 @@ export function projectTediSchedule(
 	};
 }
 
+const EVENT_NAMES: Record<string, string> = {
+	github_webhook: "New pull request",
+	gmail_inbox: "New email",
+	slack_channel: "New channel message",
+	mcp_events: "App event",
+};
+
+/** Active provider event triggers of one tedi, shown with what they watch. */
+async function readTediEventTriggers(
+	context: BaseContext,
+	tedi: Tedi,
+	actor: Awaited<ReturnType<typeof signedInActor>>,
+): Promise<OsScheduleRow[]> {
+	if (!ownsTedi(actor, tedi) && context.tediId !== tedi.id) return [];
+	const rows = await listProviderEventSubscriptions(
+		context.db,
+		tedi.organizationId,
+		{ tediId: tedi.id },
+	);
+	return rows
+		.filter((row) => row.status !== "disabled")
+		.map((row) => ({
+			kind: "event",
+			id: row.id,
+			tediId: tedi.id,
+			name: EVENT_NAMES[row.adapter] ?? row.adapter,
+			source: tedi.displayName ?? tedi.name,
+			filter: row.resourceKey,
+			enabled: row.status === "active",
+			cron: null,
+			nextRunAt: null,
+			canManage: false,
+		}));
+}
+
 async function readTediSchedules(
 	context: BaseContext,
 	tedi: Tedi,
@@ -162,17 +198,22 @@ async function readTediSchedules(
 		)
 			? await getLegacyTargets()
 			: undefined;
+	const events = await readTediEventTriggers(context, tedi, actor).catch(
+		(): OsScheduleRow[] => [],
+	);
 	return {
 		unavailable: !schedules || Boolean(body?.error),
-		items: (schedules ?? []).flatMap((raw) => {
-			const row = projectTediSchedule(
-				raw,
-				tedi,
-				actor && { userId: actor.userId, ownsTedi: owner, legacyTargets },
-				context.tediId === tedi.id,
-			);
-			return row ? [row] : [];
-		}),
+		items: events.concat(
+			(schedules ?? []).flatMap((raw) => {
+				const row = projectTediSchedule(
+					raw,
+					tedi,
+					actor && { userId: actor.userId, ownsTedi: owner, legacyTargets },
+					context.tediId === tedi.id,
+				);
+				return row ? [row] : [];
+			}),
+		),
 	};
 }
 

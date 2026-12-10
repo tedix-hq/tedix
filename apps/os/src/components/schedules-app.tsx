@@ -1,6 +1,7 @@
 import {
 	useInfiniteQuery,
 	useMutation,
+	useQuery,
 	useQueryClient,
 } from "@tanstack/react-query";
 import type { OsScheduleRow } from "@tedix/api-contract/schemas/os-workspace-schedules";
@@ -24,6 +25,8 @@ import {
 	TableRow,
 } from "@/components/kumo/table";
 import { SegmentedControl } from "@/components/kumo/segmented-control";
+import { Input } from "@/components/kumo/input";
+import { Label } from "@/components/kumo/label";
 import { Text } from "@/components/kumo/text";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { osApi } from "@/lib/api";
@@ -36,7 +39,30 @@ const kinds = {
 	skill: "Skill",
 	app: "App",
 	chat: "Workspace chat",
+	event: "Event trigger",
 };
+
+const events = {
+	pull_request_opened: {
+		label: "New pull request",
+		providerIds: ["github", "github-pat-key"],
+		field: "Repository (owner/name)",
+		placeholder: "acme/website",
+	},
+	new_email: {
+		label: "New email in Gmail Inbox",
+		providerIds: ["google-gmail"],
+		field: null,
+		placeholder: "",
+	},
+	new_channel_message: {
+		label: "New Slack channel message",
+		providerIds: ["slack"],
+		field: "Slack channel ID",
+		placeholder: "C0123456789",
+	},
+} as const;
+type EventKind = keyof typeof events;
 
 type KindFilter = "all" | keyof typeof kinds;
 type StatusFilter = "all" | "scheduled" | "paused";
@@ -45,6 +71,7 @@ function rowKey(row: OsScheduleRow) {
 	if (row.kind === "app") return `${row.kind}:${row.gadgetId}:${row.id}`;
 	if (row.kind === "tedi") return `${row.kind}:${row.tediId}:${row.id}`;
 	if (row.kind === "chat") return `${row.kind}:${row.workspaceId}:${row.id}`;
+	if (row.kind === "event") return `${row.kind}:${row.tediId}:${row.id}`;
 	return `${row.kind}:${row.id}`;
 }
 
@@ -53,6 +80,7 @@ export function SchedulesApp() {
 	const [kindFilter, setKindFilter] = useState<KindFilter>("all");
 	const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
 	const [confirm, setConfirm] = useState<OsScheduleRow | null>(null);
+	const [creating, setCreating] = useState(false);
 	const list = useInfiniteQuery(
 		osQuery.osWorkspaces.schedules.listAll.infiniteOptions({
 			input: (page: number) => ({ page }),
@@ -97,6 +125,8 @@ export function SchedulesApp() {
 						enabled: !row.enabled,
 					});
 					break;
+				case "event":
+					throw new Error("Event triggers cannot be changed here yet.");
 				case "app":
 					await osApi.osAppRuntime.setTriggerEnabled({
 						workspaceId: row.workspaceId,
@@ -147,14 +177,29 @@ export function SchedulesApp() {
 						Reminders and automatic runs you can access.
 					</Text>
 				</div>
-				<Button
-					variant="secondary"
-					disabled={list.isFetching || change.isPending}
-					onClick={() => void list.refetch()}
-				>
-					Reload
-				</Button>
+				<div className="flex gap-2">
+					<Button variant="default" onClick={() => setCreating(true)}>
+						New trigger
+					</Button>
+					<Button
+						variant="secondary"
+						disabled={list.isFetching || change.isPending}
+						onClick={() => void list.refetch()}
+					>
+						Reload
+					</Button>
+				</div>
 			</div>
+			{creating ? (
+				<NewTriggerDialog
+					onClose={() => setCreating(false)}
+					onCreated={() =>
+						queryClient.invalidateQueries({
+							queryKey: osQuery.osWorkspaces.schedules.key(),
+						})
+					}
+				/>
+			) : null}
 			{loaded.length || list.isPending ? (
 				<div className="flex flex-wrap gap-3">
 					<SegmentedControl
@@ -225,12 +270,18 @@ export function SchedulesApp() {
 										</Text>
 										{row.kind !== "skill" ? (
 											<Text as="p" tone="secondary">
-												{row.source}
+												{row.kind === "event"
+													? `${row.source} · ${row.filter}`
+													: row.source}
 											</Text>
 										) : null}
 									</TableCell>
 									<TableCell>{kinds[row.kind]}</TableCell>
-									<TableCell>{scheduleCadence(row.cron)}</TableCell>
+									<TableCell>
+										{row.kind === "event"
+											? "When it happens"
+											: scheduleCadence(row.cron)}
+									</TableCell>
 									<TableCell>
 										{row.nextRunAt
 											? formatDateTime(new Date(row.nextRunAt), {
@@ -333,5 +384,210 @@ export function SchedulesApp() {
 				</DialogContent>
 			</Dialog>
 		</section>
+	);
+}
+
+function NewTriggerDialog({
+	onClose,
+	onCreated,
+}: {
+	onClose: () => void;
+	onCreated: () => Promise<unknown>;
+}) {
+	const [tediId, setTediId] = useState("");
+	const [event, setEvent] = useState<EventKind>("pull_request_opened");
+	const [accountId, setAccountId] = useState("");
+	const [skillKey, setSkillKey] = useState("");
+	const [target, setTarget] = useState("");
+	const spec = events[event];
+	const tedis = useQuery(
+		osQuery.tedis.list.queryOptions({ input: { limit: 100 } }),
+	);
+	const skills = useQuery({
+		...osQuery.skills.listByOrg.queryOptions({
+			input: { tediId, limit: 100, summary: true, excludeDrafts: true },
+		}),
+		enabled: Boolean(tediId),
+	});
+	const accounts = useQuery(
+		osQuery.connections.getConnectionsOverview.queryOptions({
+			input: { scope: "organization" },
+		}),
+	);
+	const choices = (accounts.data?.rows ?? []).filter(
+		(row) =>
+			row.connectionInstanceId &&
+			(spec.providerIds as readonly string[]).includes(row.provider.appId),
+	);
+	const workflows = skills.data?.entries ?? [];
+	const create = useMutation({
+		mutationFn: async () => {
+			const account = choices.find(
+				(row) => row.connectionInstanceId === accountId,
+			);
+			const skill = workflows.find((entry) => entry.id === skillKey);
+			if (!account?.connectionInstanceId || !skill)
+				throw new Error("Choose a tedi, an account and a workflow.");
+			const base = {
+				tediId,
+				skillId: skill.id,
+				skillRevision: skill.revision,
+				connectionInstanceId: account.connectionInstanceId,
+			};
+			if (event === "pull_request_opened")
+				return osApi.tedis.createEventTrigger({
+					...base,
+					event,
+					providerId:
+						account.provider.appId === "github-pat-key"
+							? "github-pat-key"
+							: "github",
+					repository: target.trim(),
+				});
+			if (event === "new_channel_message")
+				return osApi.tedis.createEventTrigger({
+					...base,
+					event,
+					channelId: target.trim(),
+				});
+			return osApi.tedis.createEventTrigger({ ...base, event });
+		},
+		onSuccess: async () => {
+			await onCreated();
+			onClose();
+		},
+	});
+	const ready =
+		tediId &&
+		accountId &&
+		skillKey &&
+		(spec.field === null || target.trim() !== "");
+	return (
+		<Dialog
+			open
+			onOpenChange={(open) => {
+				if (!open && !create.isPending) onClose();
+			}}
+		>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>New trigger</DialogTitle>
+					<DialogDescription>
+						Run a tedi workflow when something new arrives.
+					</DialogDescription>
+				</DialogHeader>
+				<form
+					className="grid gap-3"
+					onSubmit={(submit) => {
+						submit.preventDefault();
+						if (ready) create.mutate();
+					}}
+				>
+					<Label>
+						Tedi
+						<select
+							className="w-full rounded border p-2"
+							value={tediId}
+							onChange={(change) => {
+								setTediId(change.target.value);
+								setSkillKey("");
+							}}
+						>
+							<option value="">Choose a tedi</option>
+							{(tedis.data?.data ?? []).map((tedi) => (
+								<option key={tedi.id} value={tedi.id}>
+									{tedi.displayName ?? tedi.name}
+								</option>
+							))}
+						</select>
+					</Label>
+					<Label>
+						Event
+						<select
+							className="w-full rounded border p-2"
+							value={event}
+							onChange={(change) => {
+								setEvent(change.target.value as EventKind);
+								setAccountId("");
+								setTarget("");
+							}}
+						>
+							{(Object.keys(events) as EventKind[]).map((key) => (
+								<option key={key} value={key}>
+									{events[key].label}
+								</option>
+							))}
+						</select>
+					</Label>
+					<Label>
+						Account
+						<select
+							className="w-full rounded border p-2"
+							value={accountId}
+							onChange={(change) => setAccountId(change.target.value)}
+						>
+							<option value="">Choose an account</option>
+							{choices.map((row) => (
+								<option
+									key={row.connectionInstanceId}
+									value={row.connectionInstanceId}
+								>
+									{row.provider.name} ·{" "}
+									{row.instanceLabel ?? row.accountLabel ?? "Account"}
+								</option>
+							))}
+						</select>
+					</Label>
+					{spec.field ? (
+						<Label>
+							{spec.field}
+							<Input
+								value={target}
+								placeholder={spec.placeholder}
+								onChange={(change) => setTarget(change.target.value)}
+							/>
+						</Label>
+					) : null}
+					<Label>
+						Workflow
+						<select
+							className="w-full rounded border p-2"
+							value={skillKey}
+							disabled={!tediId}
+							onChange={(change) => setSkillKey(change.target.value)}
+						>
+							<option value="">Choose a workflow</option>
+							{workflows.map((entry) => (
+								<option key={entry.id} value={entry.id}>
+									{entry.title}
+								</option>
+							))}
+						</select>
+					</Label>
+					{create.isError ? (
+						<Alert variant="warning">
+							<AlertDescription>{create.error.message}</AlertDescription>
+						</Alert>
+					) : null}
+					<DialogFooter>
+						<Button
+							type="button"
+							variant="secondary"
+							disabled={create.isPending}
+							onClick={onClose}
+						>
+							Cancel
+						</Button>
+						<Button
+							type="submit"
+							variant="default"
+							disabled={!ready || create.isPending}
+						>
+							Create trigger
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
 	);
 }

@@ -23,6 +23,14 @@ const scheduleRow = {
 export const OsScheduleRowSchema = z.discriminatedUnion("kind", [
 	z.strictObject({ ...scheduleRow, kind: z.literal("tedi"), tediId: z.uuid() }),
 	z.strictObject({ ...scheduleRow, kind: z.literal("skill") }),
+	// A provider event trigger: runs when the event arrives, not on a clock.
+	// `filter` is what it watches (a repository, INBOX or a channel ID).
+	z.strictObject({
+		...scheduleRow,
+		kind: z.literal("event"),
+		tediId: z.uuid(),
+		filter: z.string(),
+	}),
 	z.strictObject({
 		...scheduleRow,
 		kind: z.literal("chat"),

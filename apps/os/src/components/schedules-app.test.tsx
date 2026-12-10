@@ -10,6 +10,10 @@ const api = vi.hoisted(() => ({
 	pauseApp: vi.fn(),
 	pauseSkill: vi.fn(),
 	removeSkill: vi.fn(),
+	tedis: vi.fn(),
+	skills: vi.fn(),
+	overview: vi.fn(),
+	createTrigger: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
@@ -19,8 +23,14 @@ vi.mock("@/lib/api", () => ({
 			updateSchedule: api.pauseSkill,
 			removeSchedule: api.removeSkill,
 			listWorkflowSchedules: vi.fn(),
+			listByOrg: api.skills,
 		},
-		tedis: { listSchedules: vi.fn() },
+		tedis: {
+			listSchedules: vi.fn(),
+			list: api.tedis,
+			createEventTrigger: api.createTrigger,
+		},
+		connections: { getConnectionsOverview: api.overview },
 	},
 }));
 
@@ -200,6 +210,114 @@ it("narrows loaded rows by type and status and offers Load more", async () => {
 		expect(node.textContent).not.toContain("Alpha");
 		expect(node.textContent).not.toContain("Gamma");
 		expect(node.textContent).toContain("Load more");
+	} finally {
+		await act(async () => root.unmount());
+		client.clear();
+		node.remove();
+	}
+});
+
+it("creates a pull request trigger from the form and shows the server message when it is refused", async () => {
+	const tediId = "11111111-1111-4111-8111-111111111111";
+	const accountId = "22222222-2222-4222-8222-222222222222";
+	api.list.mockResolvedValue({ items: [], nextPage: null, warnings: [] });
+	api.tedis.mockResolvedValue({
+		data: [{ id: tediId, name: "reviewer", displayName: "Reviewer" }],
+		pagination: {},
+	});
+	api.skills.mockResolvedValue({
+		entries: [{ id: "skill-1", title: "Review PR", revision: 3 }],
+		total: 1,
+	});
+	api.overview.mockResolvedValue({
+		rows: [
+			{
+				provider: { appId: "github", name: "GitHub" },
+				connectionInstanceId: accountId,
+				instanceLabel: "acme",
+			},
+			{
+				provider: { appId: "slack", name: "Slack" },
+				connectionInstanceId: "x",
+			},
+		],
+	});
+	api.createTrigger
+		.mockRejectedValueOnce(new Error("Repository is not reachable"))
+		.mockResolvedValueOnce({ id: "trigger" });
+	const node = document.createElement("div");
+	document.body.appendChild(node);
+	const root = createRoot(node);
+	const client = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const press = async (label: string) =>
+		act(async () =>
+			[...document.querySelectorAll<HTMLElement>("button")]
+				.find((b) => b.textContent === label)!
+				.click(),
+		);
+	const fill = async (control: string, value: string) =>
+		act(async () => {
+			const el = [...document.querySelectorAll("label")]
+				.find((l) => l.textContent?.startsWith(control))!
+				.querySelector<HTMLInputElement | HTMLSelectElement>("select,input")!;
+			const proto =
+				el instanceof HTMLSelectElement
+					? HTMLSelectElement.prototype
+					: HTMLInputElement.prototype;
+			Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+			el.dispatchEvent(
+				new Event(el instanceof HTMLSelectElement ? "change" : "input", {
+					bubbles: true,
+				}),
+			);
+		});
+	try {
+		await act(async () =>
+			root.render(
+				<QueryClientProvider client={client}>
+					<SchedulesApp />
+				</QueryClientProvider>,
+			),
+		);
+		await press("New trigger");
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Reviewer"),
+		);
+		await fill("Tedi", tediId);
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("Review PR"),
+		);
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain("GitHub · acme"),
+		);
+		expect(document.body.textContent).not.toContain("Slack ·");
+		await vi.waitFor(() =>
+			expect(document.querySelectorAll("option").length).toBeGreaterThan(5),
+		);
+		await fill("Account", accountId);
+		await fill("Repository", "acme/website");
+		await fill("Workflow", "skill-1");
+		await press("Create trigger");
+		expect(api.createTrigger).toHaveBeenCalledWith({
+			tediId,
+			skillId: "skill-1",
+			skillRevision: 3,
+			connectionInstanceId: accountId,
+			event: "pull_request_opened",
+			providerId: "github",
+			repository: "acme/website",
+		});
+		await vi.waitFor(() =>
+			expect(document.body.textContent).toContain(
+				"Repository is not reachable",
+			),
+		);
+		await press("Create trigger");
+		await vi.waitFor(() =>
+			expect(document.body.textContent).not.toContain("Create trigger"),
+		);
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
