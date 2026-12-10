@@ -391,6 +391,7 @@ Factory controls (--input accepts inline JSON or @path):
     (the API calls epics cases).
     epic-create kind: delivery (a feature or other result due by a date) · investigation · incident
     · customer · opportunity · legal · operations · other
+  epic-detach <caseId> --input '{"workItemId":"<id>"}' (remove a Work Item from an epic)
   dispatcher-health-list · dispatcher-health-record · runner-rules · runner-rules-skill
   provider-credential <id> --input '{"attemptId":…,"provider":"key/aws-bedrock"|"gateway/<name>"}'
     (the runner holding the Attempt: temporary credentials of the own key or gateway its route names)

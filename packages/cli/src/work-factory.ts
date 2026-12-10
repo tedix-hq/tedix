@@ -150,6 +150,11 @@ export const STRUCTURED_FACTORY_VERBS: Record<string, StructuredFactoryVerb> = {
 		write: true,
 		pathField: "caseId",
 	},
+	"epic-detach": {
+		tool: "detach_work_case_item",
+		write: true,
+		pathField: "caseId",
+	},
 	"approval-list": {
 		tool: "list_work_approvals",
 		write: false,

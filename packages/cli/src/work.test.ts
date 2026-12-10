@@ -386,6 +386,17 @@ function modernContext(
 }
 
 describe("native Work transport", () => {
+	test("epic-detach sends the epic and Work Item IDs to the detach tool", async () => {
+		const caseId = "44444444-4444-4444-8444-444444444444";
+		const { ctx, sources } = makeContext({
+			input: JSON.stringify({ workItemId: ITEM }),
+		});
+		expect((await capture(`epic-detach ${caseId}`, ctx)).code).toBe(0);
+		expect(sources).toEqual([
+			`work.detach_work_case_item(${JSON.stringify({ workItemId: ITEM, caseId })})`,
+		]);
+	});
+
 	test("fails closed for absent bootstrap, force-CodeMode, wrong org and anonymous actor", async () => {
 		for (const scenario of [
 			"null",
