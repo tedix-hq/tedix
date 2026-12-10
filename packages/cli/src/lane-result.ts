@@ -29,7 +29,7 @@ const repositoryProof = {
 				.regex(/^[\w.-]+\/[\w.-]+$/)
 				.max(300),
 			commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-			runId: z.coerce.number().int().positive(),
+			runId: z.number().int().positive(),
 			workflowName: z.string().min(1).max(300),
 		})
 		.optional(),
@@ -134,7 +134,7 @@ const laneResultDeclarationSchema = z.discriminatedUnion("outcome", [
 		// Retain older receipts so one missing approval cannot stop the whole dispatcher.
 		ciApprovalId: z.uuid().optional(),
 		commitSha: z.string().regex(/^[a-f0-9]{40}$/),
-		runId: z.coerce.number().int().positive(),
+		runId: z.number().int().positive(),
 		workflowName: z.string().min(1).max(300),
 		minimumCommit: z.string().regex(/^[a-f0-9]{7,40}$/),
 		rootCause: z.string().min(10).max(1000),
@@ -235,6 +235,42 @@ type AdmittedFence = Pick<
 	"workItemId" | "workVersion" | "outcomeText"
 >;
 
+function normalizeResultField(
+	value: unknown,
+	schema: z.core.JSONSchema.BaseSchema | boolean | undefined,
+	path: string,
+	ignored: string[],
+): unknown {
+	if (!schema || typeof schema === "boolean") return value;
+	if (
+		schema.type === "integer" &&
+		typeof value === "string" &&
+		/^\d+$/.test(value.trim())
+	)
+		return Number(value);
+	if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+	const kind = (value as { kind?: unknown }).kind;
+	const shape =
+		schema.properties ??
+		schema.anyOf?.find((option) => {
+			const discriminator =
+				typeof option === "object" && option.properties?.kind;
+			return typeof discriminator === "object" && discriminator.const === kind;
+		})?.properties;
+	if (!shape) return value;
+	const fields = Object.entries(value).filter(([key]) => {
+		if (Object.hasOwn(shape, key)) return true;
+		ignored.push(`${path}.${key}`);
+		return false;
+	});
+	return Object.fromEntries(
+		fields.map(([key, field]) => [
+			key,
+			normalizeResultField(field, shape[key], `${path}.${key}`, ignored),
+		]),
+	);
+}
+
 function parseResult(
 	value: unknown,
 	flat: boolean,
@@ -277,7 +313,15 @@ function parseResult(
 			ignored.push(key);
 			return false;
 		})
-		.map(([key, field]) => [key, flat ? dropNestedNulls(field) : field]);
+		.map(([key, field]) => [
+			key,
+			normalizeResultField(
+				flat ? dropNestedNulls(field) : field,
+				own[key],
+				key,
+				ignored,
+			),
+		]);
 	const result = laneResultDeclarationSchema.parse(Object.fromEntries(fields));
 	if (ignored.length)
 		warn(

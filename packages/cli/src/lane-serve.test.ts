@@ -5932,6 +5932,10 @@ describe("dispatcher admission", () => {
 			await f.dispatcher.tick();
 			await until(() => f.releases.length === 1);
 			f.releases[0]!();
+			if (content !== null) {
+				await until(() => f.releases.length === 2);
+				f.releases[1]!();
+			}
 			await f.dispatcher.drain();
 			const saved = JSON.parse(
 				readFileSync(join(f.dir, `${item().id}-2.json`), "utf8"),
@@ -5942,6 +5946,39 @@ describe("dispatcher admission", () => {
 				"landed_unverified",
 			);
 			expect(f.events.some(requestsCompletion)).toBe(false);
+		},
+	);
+	it.each(["corrected", "still malformed"])(
+		"asks the same session for one corrected result: %s",
+		async (reply) => {
+			const f = fixture({ executor: "claude-code" });
+			f.items.splice(1);
+			const sessions: string[] = [];
+			f.control.duringTurn = async ({ sessionKey }) => {
+				sessions.push(sessionKey);
+			};
+			const line = (commitSha: string) =>
+				`TEDIX_LANE_RESULT ${JSON.stringify({ ...completedResult(), commitSha })}`;
+			f.control.finalMessage = line("abc");
+			await f.dispatcher.tick();
+			await until(() => f.releases.length === 1);
+			f.releases[0]!();
+			await until(() => f.releases.length === 2);
+			expect(f.briefs[1]).toContain('Field "commitSha"');
+			if (reply === "corrected") f.control.finalMessage = line("a".repeat(40));
+			f.releases[1]!();
+			await f.dispatcher.drain();
+			expect(sessions).toEqual([sessions[0]!, sessions[0]!]);
+			const settlements = f.events.filter((event) => event.verb === "settle");
+			expect(settlements).toHaveLength(1);
+			expect(settlements[0]!.args).toContain(
+				reply === "corrected" ? "succeeded" : "failed",
+			);
+			if (reply !== "corrected")
+				expect(settlements[0]!.input?.metadata).toMatchObject({
+					failureClass: "environment",
+					failureStep: "result_validation",
+				});
 		},
 	);
 	it("reads Codex's result file instead of a conflicting telemetry declaration", async () => {
@@ -6340,6 +6377,10 @@ describe("dispatcher admission", () => {
 				},
 			];
 			f.releases[0]!();
+			if (declaration) {
+				await until(() => f.releases.length === 2);
+				f.releases[1]!();
+			}
 			await f.dispatcher.drain();
 			const settle = f.events.find((event) => event.verb === "settle")!;
 			expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(
@@ -15143,6 +15184,8 @@ describe("structured dispatcher outcomes", () => {
 		await until(() => f.releases.length === 1);
 		liveFence(f);
 		f.releases[0]!();
+		await until(() => f.releases.length === 2);
+		f.releases[1]!();
 		await f.dispatcher.drain();
 		expect(f.events.filter(requestsCompletion)).toHaveLength(0);
 		expect(f.events.some((event) => event.verb === "interaction-create")).toBe(
@@ -17727,8 +17770,12 @@ describe("watching and steering a run", () => {
 				expect(f.events.some((event) => event.verb === "settle")).toBe(false);
 
 				await dispatcher.tick();
+				if (kind === "unreadable") {
+					await until(() => f.releases.length === 2);
+					f.releases[1]!();
+				}
 				await dispatcher.drain();
-				expect(f.releases).toHaveLength(1);
+				expect(f.releases).toHaveLength(kind === "unreadable" ? 2 : 1);
 				const settle = f.events.find((event) => event.verb === "settle")!;
 				expect(settle.args[settle.args.indexOf("--outcome") + 1]).toBe(outcome);
 				if (diagnosis) {
