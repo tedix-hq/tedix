@@ -1827,7 +1827,7 @@ async function replyDraftSkill(
 }
 
 /** Seconds until the owner timeout, counted from the request; at least 1. */
-export function replyDraftFallbackDelaySeconds(
+function replyDraftFallbackDelaySeconds(
 	requestedAtMs: number,
 	nowMs: number,
 ): number {

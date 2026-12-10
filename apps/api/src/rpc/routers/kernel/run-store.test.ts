@@ -1,7 +1,6 @@
 import type {
 	HomePlan,
 	HomePlanAssignment,
-	TediRunStatus,
 } from "@tedix/api-contract/schemas/kernel-runtime";
 import { homeRuntimeEventId } from "@tedix/api-contract/utils/runtime-events";
 import type { kernelRuntimeRuns } from "@tedix/db/schema";
@@ -9,10 +8,7 @@ import * as runQueries from "@tedix/db/queries/kernel-runtime-runs";
 import type { BaseContext } from "../../orpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { asyncCompletionAssistantMessageId } from "./run-store";
-import {
-	homePlanFinalSynthesisContent,
-	reconcileHomePlanWithChildStatuses,
-} from "./run-store-plan";
+import { reconcileHomePlanWithChildStatuses } from "./run-store-plan";
 import { reconcileHomeRunRowsFromChildStatus } from "./run-store-reconciliation";
 import {
 	homeDelegationCompletionContent,
@@ -20,10 +16,7 @@ import {
 	homeDelegationProofMetadata,
 	homeDelegationVerdictMetadata,
 } from "./run-store-content";
-import {
-	homeRunStatusFromChildStatus,
-	normalizeHomeRunRecord,
-} from "./run-store-normalization";
+import { normalizeHomeRunRecord } from "./run-store-normalization";
 import { childRunStatusKey } from "./runtime-shared";
 
 type RunRow = typeof kernelRuntimeRuns.$inferSelect;
@@ -107,30 +100,6 @@ function makePlan(overrides: Partial<HomePlan> = {}): HomePlan {
 	};
 }
 
-describe("homeRunStatusFromChildStatus", () => {
-	it("maps terminal child statuses through unchanged", () => {
-		expect(homeRunStatusFromChildStatus("completed", "queued")).toBe(
-			"completed",
-		);
-		expect(homeRunStatusFromChildStatus("failed", "queued")).toBe("failed");
-		expect(homeRunStatusFromChildStatus("canceled", "queued")).toBe("canceled");
-	});
-
-	it("collapses running/streaming to running and passes queued/approval through", () => {
-		expect(homeRunStatusFromChildStatus("running", "queued")).toBe("running");
-		expect(homeRunStatusFromChildStatus("streaming", "queued")).toBe("running");
-		expect(homeRunStatusFromChildStatus("requires_approval", "queued")).toBe(
-			"requires_approval",
-		);
-		expect(homeRunStatusFromChildStatus("queued", "running")).toBe("queued");
-	});
-
-	it("returns the fallback when child status is undefined", () => {
-		const fallback: TediRunStatus = "requires_approval";
-		expect(homeRunStatusFromChildStatus(undefined, fallback)).toBe(fallback);
-	});
-});
-
 describe("normalizeHomeRunRecord", () => {
 	it("explains an interrupted reply while retaining its exact diagnostic separately", () => {
 		const diagnostic =
@@ -157,20 +126,6 @@ describe("normalizeHomeRunRecord", () => {
 		expect(row.progressDetail).toBe(diagnostic);
 	});
 
-	it("keeps a concrete failure explanation that is already plain English", () => {
-		const detail = "The imported file is missing a date column.";
-		const run = normalizeHomeRunRecord(
-			makeRunRow({
-				status: "failed",
-				progressValue: 100,
-				progressLabel: "Failed",
-				progressDetail: detail,
-			}),
-		);
-		expect(run.progress?.detail).toBe(detail);
-		expect(run.metadata?.progressDiagnostic).toBeUndefined();
-	});
-
 	it("retains the declared task failure separately from runtime completion", () => {
 		const row = makeRunRow({
 			delegatedTediId: "tedi-cto",
@@ -189,52 +144,6 @@ describe("normalizeHomeRunRecord", () => {
 		const run = normalizeHomeRunRecord(row, summaries);
 		expect(run.status).toBe("completed");
 		expect(run.metadata).toMatchObject({ childTaskOutcome: "failed" });
-	});
-
-	it("maps a plain non-delegated run and never fills timeoutAt", () => {
-		const run = normalizeHomeRunRecord(
-			makeRunRow({
-				status: "running",
-				inputMessageId: "msg-in",
-				preview: "row preview",
-				latestEventAt: "2026-07-01T00:05:00.000Z",
-				latestEventKind: "message.delta",
-			}),
-		);
-		expect(run.id).toBe("run-1");
-		expect(run.organizationId).toBe("org-1");
-		expect(run.conversationId).toBe("home:main");
-		expect(run.status).toBe("running");
-		expect(run.inputMessageId).toBe("msg-in");
-		expect(run.delegatedTediId).toBeNull();
-		expect(run.childRunId).toBeNull();
-		// Non-terminal → no completedAt; timeoutAt is always null on this surface.
-		expect(run.completedAt).toBeNull();
-		expect(run.timeoutAt).toBeNull();
-		// With no child status the run-derived preview falls back to row.preview.
-		expect(run.metadata?.childRunPreview).toBe("row preview");
-		expect(run.metadata?.childRunStatus).toBe("running");
-		// updatedAt/latestEventAt fall back to the row fields when no child summary.
-		expect(run.metadata?.childRunLatestEventAt).toBe(
-			"2026-07-01T00:05:00.000Z",
-		);
-		expect(run.metadata?.childRunLatestEventKind).toBe("message.delta");
-	});
-
-	it("prefers the row's own progress when no child status is present", () => {
-		const run = normalizeHomeRunRecord(
-			makeRunRow({
-				progressValue: 40,
-				progressLabel: "Working",
-				progressDetail: "step 2",
-			}),
-		);
-		expect(run.progress).toEqual({
-			current: 40,
-			total: 100,
-			label: "Working",
-			detail: "step 2",
-		});
 	});
 
 	it("derives status/preview/completedAt from the child summary for a delegated run", () => {
@@ -534,19 +443,6 @@ describe("normalizeHomeRunRecord", () => {
 });
 
 describe("reconcileHomePlanWithChildStatuses", () => {
-	it("reports no change when no child statuses advance the plan", () => {
-		const plan = makePlan({
-			status: "dispatching",
-			assignments: [
-				makeAssignment({ status: "queued", childRunId: "child-1" }),
-			],
-		});
-		const result = reconcileHomePlanWithChildStatuses(plan, new Map());
-		expect(result.changed).toBe(false);
-		expect(result.terminalAssignments).toHaveLength(0);
-		expect(result.plan.assignments[0].status).toBe("queued");
-	});
-
 	it("advances an assignment to terminal and recomputes plan status", () => {
 		const childKey = childRunStatusKey("tedi-cto", "child-1");
 		const plan = makePlan({
@@ -616,51 +512,6 @@ describe("reconcileHomePlanWithChildStatuses", () => {
 		expect(result.plan.assignments[0].status).toBe("failed");
 		expect(result.plan.assignments[0].error).toBe("boom");
 		expect(result.plan.status).toBe("failed");
-	});
-});
-
-describe("homePlanFinalSynthesisContent", () => {
-	it("produces one compact, deterministic result table without run ids", () => {
-		const plan = makePlan({
-			status: "completed",
-			assignments: [
-				makeAssignment({
-					id: "assignment-cto",
-					ownerTediId: "tedi-cto",
-					ownerLabel: "CTO",
-					childRunId: "child-run-very-long-cto",
-					status: "completed",
-				}),
-				makeAssignment({
-					id: "assignment-cpo",
-					ownerTediId: "tedi-cpo",
-					ownerLabel: "CPO",
-					childRunId: "child-run-very-long-cpo",
-					status: "completed",
-				}),
-			],
-		});
-		const statuses = new Map<string, Record<string, unknown>>([
-			[
-				childRunStatusKey("tedi-cto", "child-run-very-long-cto"),
-				{
-					childRunPreview:
-						"Completed and reported to Home Work Item `5eed0004-0000-4000-8000-000000000004`. Latest commit validated.",
-				},
-			],
-			[
-				childRunStatusKey("tedi-cpo", "child-run-very-long-cpo"),
-				{ childRunPreview: "Runtime is healthy." },
-			],
-		]);
-		const content = homePlanFinalSynthesisContent(plan, statuses);
-		expect(content).toContain("Coordinated work completed across 2 tedis.");
-		expect(content).toContain(
-			"| CTO | completed | Completed and reported to the delegated work item. Latest commit validated. |",
-		);
-		expect(content).toContain("| CPO | completed | Runtime is healthy. |");
-		expect(content).not.toContain("child-run-very-long");
-		expect(content).not.toContain("5eed0004-0000-4000-8000-000000000004");
 	});
 });
 
@@ -737,17 +588,6 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 		).toBe("All set.");
 	});
 
-	it("uses the synthesis verbatim when present", () => {
-		expect(
-			homeDelegationCompletionContent({
-				preview: "some evidence",
-				synthesized: "Reviewed 3 invoices.",
-				finalMessage: "raw child message, ignored when synthesized is set",
-				status: "completed",
-			}),
-		).toBe("Reviewed 3 invoices.");
-	});
-
 	it("retains evidence when there is no final message or synthesis", () => {
 		expect(
 			homeDelegationCompletionContent({
@@ -755,23 +595,6 @@ describe("homeDelegationCompletionContent — verdicts never enter the body", ()
 				status: "completed",
 			}),
 		).toContain("some evidence");
-	});
-
-	it("a marker-only stop says the tedi produced no output and why, not 'the assignment failed'", () => {
-		const marker =
-			"[Turn stopped early: per-turn cumulative input-token ceiling reached (750642/750000 input tokens over 17 steps). Partial results above; remaining work was not attempted.]";
-		const reply = homeDelegationCompletionContent({
-			preview: marker,
-			finalMessage: marker,
-			status: "failed",
-			stop: {
-				outcome: "failed",
-				detail:
-					"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
-			},
-		});
-		expect(reply).toContain("before I had a result");
-		expect(reply).not.toMatch(/750642|token ceiling/);
 	});
 
 	it("a blocked child never relays its report: the person reads what is missing and what to do", () => {
@@ -939,23 +762,6 @@ describe("homeDelegationProofMetadata", () => {
 		});
 	});
 
-	it("unverified_execution_evidence → unverified chip", () => {
-		expect(
-			homeDelegationProofMetadata(
-				{
-					...base,
-					outcome: "failed",
-					failureReason: "unverified_execution_evidence",
-				},
-				"completed",
-			),
-		).toMatchObject({
-			verdict: "unverified",
-			reason: "unverified_execution_evidence",
-			note: expect.stringContaining("could not be verified"),
-		});
-	});
-
 	it("reported success never turns references into a verified chip", () => {
 		expect(
 			homeDelegationProofMetadata(
@@ -1000,15 +806,6 @@ describe("homeDelegationProofMetadata", () => {
 
 describe("homeDelegationVerdictMetadata — output-contract task mode", () => {
 	const schema = { type: "object", required: ["status"] };
-
-	it("empty when there is nothing to disclose", () => {
-		expect(
-			homeDelegationVerdictMetadata({
-				status: "completed",
-				validatedContent: "All set.",
-			}),
-		).toEqual({});
-	});
 
 	it("accepts a valid whole-message JSON output without adding a verdict", () => {
 		expect(

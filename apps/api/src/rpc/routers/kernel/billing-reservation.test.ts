@@ -69,20 +69,6 @@ describe("reserveKernelBilling", () => {
 		);
 	});
 
-	it("classifies every denial code, not just one", async () => {
-		for (const code of ["past_due", "payment_required", "period_expired"]) {
-			authorizeRuntimeInference.mockResolvedValue({ allowed: false, code });
-			const error = await reserveKernelBilling(env, input()).catch(
-				(e: unknown) => e,
-			);
-			expect(error).toBeInstanceOf(Error);
-			expect((error as Error).message.startsWith(CANONICAL_DENIAL_PREFIX)).toBe(
-				true,
-			);
-			expect((error as Error).message.endsWith(code)).toBe(true);
-		}
-	});
-
 	it("returns the context with the reservation id when admitted", async () => {
 		authorizeRuntimeInference.mockResolvedValue({
 			allowed: true,

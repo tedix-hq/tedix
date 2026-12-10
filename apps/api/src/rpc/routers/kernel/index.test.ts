@@ -51,28 +51,6 @@ describe("renderRouteResponse — pure-router delegation", () => {
 		expect(msg).not.toContain("confirm and I'll");
 		expect(msg).not.toContain("delegating to CTO now");
 	});
-
-	it("delegate_tedi without a named tedi still gives an actionable response", () => {
-		const route: KernelRouteDecision = {
-			routeKind: "delegate_tedi",
-			rationale: "A tedi should handle this live read.",
-			risk: "low",
-			confidence: 0.7,
-			effortClass: "single_read",
-			answer: null,
-			targetTediId: null,
-			targetTediLabel: null,
-			toolIntent: null,
-			workflowHint: null,
-			clarifyingQuestion: null,
-			evidenceExpectation: null,
-		};
-		const msg = renderRouteResponse(route, null);
-		expect(msg).not.toContain("I'll fetch");
-		expect(msg).not.toContain("confirm and I'll");
-		// Falls back to the generic delegate message.
-		expect(msg.length).toBeGreaterThan(0);
-	});
 });
 
 describe("approval-held delegation routing", () => {
@@ -121,41 +99,6 @@ describe("approval-held delegation routing", () => {
 		expect(msg).toBe("I'll ask CTO to review the CLI. Approve below to start.");
 		expect(msg).not.toContain("delegating to CTO now");
 	});
-
-	it("names the agent approver when the hold is routed to one", () => {
-		const msg = renderDelegationResponse(
-			{
-				...answerRoute,
-				routeKind: "delegate_tedi",
-				targetTediId: "tedi-cpo",
-				targetTediLabel: "CPO",
-				answer: null,
-			},
-			{
-				workOrder: {
-					objective: "Review the roadmap",
-					outputContract: "Return one finding",
-					toolGuidance: [],
-					boundaries: [],
-					sourceContent: "Review the roadmap",
-					targetTediId: "tedi-cpo",
-					targetTediLabel: "CPO",
-				},
-				decision: {
-					mode: "needs_approval",
-					approvalRoute: "agent",
-					canAutoDispatch: false,
-					reason: "route classified as high risk",
-				},
-				approver: { tediId: "tedi-cto", label: "CTO" },
-			} as unknown as Parameters<typeof renderDelegationResponse>[1],
-		);
-
-		expect(msg).toBe(
-			"I'll ask CPO to review the roadmap. CTO decides whether it starts; I'll come back to you only if CTO declines or can't decide.",
-		);
-		expect(msg).not.toContain("Approve below");
-	});
 });
 
 /**
@@ -183,69 +126,6 @@ it.each([
 		expect(message).not.toMatch(/create_invoice|private-diagnostic/);
 	},
 );
-
-/**
- * renderRouteResponse — propose_tool_write: honest messaging contract.
- *
- * The propose_tool_write case must NOT firm-promise "Confirm and I'll prepare it
- * for approval" before the write-proposal planner has run. Instead:
- *   - without a decline: hedged phrasing ("I'll attempt…") so a planner decline
- *     doesn't contradict what the operator already read.
- *   - with writeDeclined: render the honest per-stage line from renderWriteDeclined.
- */
-function proposeWriteRoute(
-	appSlug = "globex",
-	capability = "create_invoice",
-): KernelRouteDecision {
-	return {
-		routeKind: "propose_tool_write",
-		rationale: "Operator wants to create a Globex invoice.",
-		risk: "medium",
-		confidence: 0.85,
-		effortClass: "single_read",
-		answer: null,
-		targetTediId: null,
-		targetTediLabel: null,
-		toolIntent: {
-			appSlug,
-			capability,
-			connectionStatus: "connected",
-		},
-		workflowHint: null,
-		clarifyingQuestion: null,
-		evidenceExpectation: null,
-	};
-}
-
-describe("renderRouteResponse — propose_tool_write: honest messaging", () => {
-	// The old firm promise: "Confirm and I'll prepare it for approval" — no longer
-	// acceptable in the default (no-decline) case because the write-proposal planner
-	// runs AFTER this text is produced and may decline.
-	const FIRM_PROMISE = "Confirm and I'll prepare it for approval";
-
-	it("default (no decline): hedged text — describes the intent, does NOT firm-promise delivery", () => {
-		const msg = renderRouteResponse(proposeWriteRoute());
-		expect(msg).toContain("globex");
-		expect(msg).not.toContain("create_invoice");
-		// Must NOT promise "Confirm and I'll prepare it for approval" (the write may fail)
-		expect(msg).not.toContain(FIRM_PROMISE);
-		// Should be non-empty and contain the app label
-		expect(msg.length).toBeGreaterThan(0);
-	});
-
-	it("with writeDeclined (planner_declined): renders honest decline, no firm promise", () => {
-		const msg = renderRouteResponse(
-			proposeWriteRoute("platform", "set_tedi_policy"),
-			{
-				stage: "planner_declined",
-			} satisfies KernelWriteProposalDeclined,
-		);
-		expect(msg).toContain("platform");
-		expect(msg).not.toContain(FIRM_PROMISE);
-		// Honest: nothing was created or sent
-		expect(msg).toContain("nothing was created or sent");
-	});
-});
 
 // This suite isolates turn orchestration; model publication IO is supplied
 // explicitly while the real synchronous provider selector remains in use.

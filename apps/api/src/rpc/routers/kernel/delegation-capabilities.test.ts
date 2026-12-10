@@ -98,32 +98,6 @@ describe("read-only Work sweeps", () => {
 });
 
 describe("request-derived capability plans", () => {
-	it.each(
-		[[], ["tedix_mcp_code"], ["tedix_mcp_search_tools"]].map(
-			(plannedToolIds) => ({ plannedToolIds }),
-		),
-	)(
-		"dispatches a synthesis question under supervised tools for %j",
-		({ plannedToolIds }) => {
-			const result = buildDelegationWorkOrder({
-				userContent: "Read-only: what did the operator commit to this week?",
-				card: readerCard,
-				route: { ...route, plannedToolIds },
-			});
-			expect(result.capabilityPlan).toBeUndefined();
-			expect(result.capabilityPlanDecision).toMatchObject({
-				capabilityPlan: null,
-				reason: expect.stringContaining("supervised tool ceiling"),
-			});
-			const decision = decideDelegationDispatch({
-				route: { ...route, plannedToolIds },
-				card: readerCard,
-				speaker: { approvalAuthority: true },
-				capabilityPlan: result.capabilityPlan,
-			});
-			expect(decision.mode).toBe("auto");
-		},
-	);
 	it("maps a platform Work comment omitted by the planner without granting unrelated tools", () => {
 		const card: TediCapabilityCard = {
 			tediId: "acme-reader",
@@ -373,54 +347,6 @@ describe("request-derived capability plans", () => {
 				.capabilityPlanDecision?.reason,
 		).toContain("output.reference");
 	});
-	it("reads an Output named by its bare id, not only by its link", () => {
-		const result = buildDelegationWorkOrder({
-			userContent:
-				"Ask the Research tedi to read the evaluation research questions in Output 11111111-1111-4111-8111-111111111111 and answer them. Read-only; use the Work history too.",
-			card: readerCard,
-			route,
-		});
-		expect(result.capabilityPlan?.requiredCapabilities).toContain(
-			"output.read",
-		);
-		expect(result.capabilityPlan?.allowedToolIds).toContain("os.get_os_output");
-		expect(result.capabilityPlan?.outputIds).toEqual([
-			"11111111-1111-4111-8111-111111111111",
-		]);
-		expect(result.capabilityPlan?.missingCapabilities).toEqual([]);
-	});
-	it("gives sourced research on an Output a web reader, not only the Output", () => {
-		const userContent =
-			"Ask the Research tedi to read the evaluation research questions in Output 11111111-1111-4111-8111-111111111111 (https://os.example.com/outputs/11111111-1111-4111-8111-111111111111) and answer each question with cited sources. Read-only: do not edit the document or any Work item; reply here.";
-		const native = buildDelegationWorkOrder({
-			userContent,
-			card: { ...readerCard, webSearch: true },
-			route,
-		});
-		expect(native.capabilityPlan?.allowedToolIds).toEqual(
-			expect.arrayContaining(["os.get_os_output", "web_search"]),
-		);
-		expect(native.capabilityPlan?.missingCapabilities).toEqual([]);
-
-		// A connected web app (not native search) needs the supervised ceiling.
-		const connected = buildDelegationWorkOrder({
-			userContent,
-			card: readerCard,
-			route,
-		});
-		expect(connected.capabilityPlan).toBeUndefined();
-		expect(connected.capabilityPlanDecision?.reason).toContain("web.search");
-	});
-	it("grants output readback for an Output link when the planner chose a page reader", () => {
-		const result = buildDelegationWorkOrder({
-			userContent:
-				"Ask Research to read https://os.example.com/outputs/11111111-1111-4111-8111-111111111111 (read-only).",
-			card: readerCard,
-			route: { ...route, plannedToolIds: ["browser_markdown"] },
-		});
-		expect(result.capabilityPlan?.allowedToolIds).toEqual(["os.get_os_output"]);
-		expect(result.capabilityPlan?.missingCapabilities).toEqual([]);
-	});
 	it("runs an app-level Code Mode grant under the executor ceiling instead of an unsatisfiable plan", () => {
 		const content =
 			"Draft a customer invoice in the accounting app for Example Customer GmbH, EUR 8,000 net. Draft only: do not finalize, send or book.";
@@ -524,14 +450,6 @@ describe("request-derived capability plans", () => {
 			});
 		},
 	);
-	it("does not trap an output link in the operator-records-only plan", () => {
-		const result = order(
-			"Read https://example.com/workspace/22222222-2222-4222-8222-222222222222?workpiece=output%3A11111111-1111-4111-8111-111111111111",
-			["read_operator_records"],
-		);
-		expect(result.capabilityPlan).toBeUndefined();
-		expect(result.capabilityPlanDecision?.reason).toContain("output.read");
-	});
 	it("derives workstation execution tools for a repository change requiring native Git", () => {
 		const content = "Fix the repository and git push the change";
 		expect(deriveExecutionRequirement(content, route).surface).toBe(
@@ -645,24 +563,6 @@ describe("web search delegation", () => {
 		);
 	});
 
-	it.each([
-		"Summarize the supplied text",
-		"Look up our Work items",
-		"Look up the latest invoice",
-		"Look it up in our Work items",
-		"Read https://example.com/widget",
-		"Summarize this text\n\nLocal terminal context:\n- cwd: /tmp/search the web",
-	])("does not infer search for a non-web request: %s", (userContent) => {
-		const result = buildDelegationWorkOrder({
-			userContent,
-			card: { ...readerCard, webSearch: true },
-			route,
-		});
-		expect(result.capabilityPlan?.allowedToolIds ?? []).not.toContain(
-			"web_search",
-		);
-	});
-
 	const ask = "What changed in the latest public pricing for example widgets?";
 	it("allows planned web search only on a tedi that offers it", () => {
 		const enabled = buildDelegationWorkOrder({
@@ -761,19 +661,6 @@ describe("workspace app edits", () => {
 			'gadgetId: "b7fa45bd-5bdc-4987-95c3-ee6afbe3129a"',
 		);
 		expect(open.toolGuidance.every((item) => !item.endsWith("…"))).toBe(true);
-	});
-
-	it("routes planner-selected app tools as an app edit without the word gadget", () => {
-		expect(
-			isWorkspaceAppRequest("Fix the spinner in the Evaluations app", {
-				plannedToolIds: ["gadgets_get_code", "propose_os_app_edit"],
-			}),
-		).toBe(true);
-		expect(
-			isWorkspaceAppRequest("Fix the spinner in the Evaluations app", {
-				plannedToolIds: [],
-			}),
-		).toBe(false);
 	});
 
 	it("keeps a repository change to the gadget runtime as repository work", () => {

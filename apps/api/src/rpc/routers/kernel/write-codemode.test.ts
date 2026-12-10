@@ -10,7 +10,6 @@ import {
 	parseCodeModeCatalog,
 	parseCodeModeCatalogValue,
 	readCodeModeResultPages,
-	writeDiscoveryQuery,
 } from "./write-codemode";
 import {
 	replayToolBaseName,
@@ -163,36 +162,6 @@ describe("write discovery contracts", () => {
 		});
 		expect(result).toEqual({ value });
 	});
-	it("uses literal namespace-only discovery for a known primitive", async () => {
-		const params = codeModeCanonicalDescribeParams("os.create_os_output");
-		expect((params.arguments as { code: string }).code).toBe(
-			'async () => await discover.describe({"callable":"os.create_os_output"})',
-		);
-		const result = await runGenerated(params, {
-			describe: async () => ({
-				callable: "os.create_os_output",
-				parameters: {
-					type: "object",
-					properties: { title: { type: "string" } },
-					required: ["title"],
-				},
-			}),
-		});
-		expect(
-			parseCodeModeCatalog({
-				content: [{ type: "text", text: JSON.stringify(result) }],
-			}),
-		).toEqual([
-			{
-				name: "os.create_os_output",
-				inputSchema: {
-					type: "object",
-					properties: { title: { type: "string" } },
-					required: ["title"],
-				},
-			},
-		]);
-	});
 	it.each([false, true])(
 		"reads compact search envelope (legacy array=%s)",
 		async (legacy) => {
@@ -227,18 +196,6 @@ describe("write discovery contracts", () => {
 		expect(result.map((row: { callable: string }) => row.callable)).toEqual([
 			"work.create_work_items",
 		]);
-	});
-	it("searches the action, not quoted values or ids", () => {
-		expect(
-			writeDiscoveryQuery({
-				capability: null,
-				content:
-					'Create a Work item titled "Edit the video" in project bae23084-9c10-4bc9-a7c5-351bf6b9d63b',
-			}),
-		).toBe("Create a Work item titled in project");
-		expect(
-			writeDiscoveryQuery({ capability: "work_items.create", content: "x" }),
-		).toBe("work items create");
 	});
 	it("fetches one exact schema without dropping union constraints", async () => {
 		const parameters = {

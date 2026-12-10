@@ -846,7 +846,7 @@ export type DelegationRequiredProofKind = "code" | "terminal_execution" | null;
 
 const DELEGATION_PROOF_TRANSCRIPT_PREVIEW_CHARS = 1600;
 
-export function delegationProofTranscriptPreview(
+function delegationProofTranscriptPreview(
 	transcript: string | null,
 ): string | null {
 	if (!transcript) return null;

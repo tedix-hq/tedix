@@ -65,7 +65,7 @@ const ANY = "general";
 const ANSWER_TOPIC = "communication";
 
 /** `git@github.com:a/b.git`, `https://github.com/a/b` → `github.com/a/b`. */
-export function normalizeRepo(value: string): string {
+function normalizeRepo(value: string): string {
 	return value
 		.trim()
 		.toLowerCase()

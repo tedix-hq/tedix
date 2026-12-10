@@ -11,7 +11,6 @@ import {
 	assertCanAssignRole,
 	assertCanManageTarget,
 	effectiveMemberRole,
-	memberRoleRank,
 } from "./members";
 import type { BaseContext } from "../orpc";
 
@@ -161,11 +160,5 @@ describe("member RBAC caps for an org_admin tedi", () => {
 		const plain = ctx({ tediId: "t2", tediScopes: ["mcp:apps"] });
 		// effectiveMemberRole=null → rank -1 → even viewer (rank 0) outranks it.
 		expect(() => assertCanAssignRole(plain, "viewer")).toThrow(/outranks/);
-	});
-
-	it("memberRoleRank orders roles owner>admin>member>viewer>unknown", () => {
-		expect(memberRoleRank("owner")).toBeGreaterThan(memberRoleRank("admin"));
-		expect(memberRoleRank("admin")).toBeGreaterThan(memberRoleRank("member"));
-		expect(memberRoleRank("viewer")).toBeGreaterThan(memberRoleRank(null));
 	});
 });

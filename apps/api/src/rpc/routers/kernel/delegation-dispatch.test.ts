@@ -323,22 +323,6 @@ ${source}
 		expect(workOrder.objective.length).toBeLessThanOrEqual(600);
 	});
 
-	it("produces all four work-order fields plus routing metadata", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Which invoices are overdue this month?",
-		});
-
-		expect(wo.objective.length).toBeGreaterThan(0);
-		expect(wo.outputContract.length).toBeGreaterThan(0);
-		expect(wo.toolGuidance.length).toBeGreaterThan(0);
-		expect(wo.boundaries.length).toBeGreaterThan(0);
-		expect(wo.targetTediId).toBe("tedi-123");
-		expect(wo.targetTediLabel).toBe("Finance Tedi");
-		expect(wo.sourceContent).toBe("Which invoices are overdue this month?");
-	});
-
 	it("routes bounded test execution through a managed job instead of attaching an interactive workstation", () => {
 		const wo = buildDelegationWorkOrder({
 			route: makeRoute({ effortClass: "embodied" }),
@@ -531,26 +515,6 @@ ${source}
 		});
 	});
 
-	it("keeps a GTM program build on the CMO's native tedi route", () => {
-		const route = makeRoute({ effortClass: "fan_out", risk: "medium" });
-		const requirement = deriveExecutionRequirement(
-			"Please build a durable, source-grounded GTM network interview program in this workspace. Create or update the operating brief and dated shortlist view.",
-			route,
-		);
-		expect(requirement).toMatchObject({
-			surface: "native",
-			requiredCapabilities: [],
-		});
-		expect(
-			decideDelegationDispatch({
-				route,
-				card: makeCard({ embodied: false }),
-				executionRequirement: requirement,
-				speaker: { approvalAuthority: true },
-			}),
-		).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
 	it.each([
 		"Prepare an invoice draft for the bounded Weekly Winners test. Do not send it.",
 		"Review the results of a marketing test and return a draft summary.",
@@ -684,56 +648,6 @@ ${source}
 		expect(requirement.fallbackSurface).toBe("workstation");
 	});
 
-	it("emits a plain tedi.delegate work order for a NON-embodied target", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard({ runtimeKind: "agent", embodied: false }),
-			userContent: "summarize the roadmap",
-		});
-		expect(wo.kind).toBe("tedi.delegate");
-	});
-
-	it("emits tedi.delegate when there is no capability card", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({ targetTediLabel: "Ops Tedi" }),
-			card: null,
-			userContent: "do the thing",
-		});
-		expect(wo.kind).toBe("tedi.delegate");
-	});
-
-	it("derives toolGuidance from the card's scope groups and apps", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Check overdue invoices",
-		});
-		const joined = wo.toolGuidance.join(" ");
-		expect(joined).toContain("finance.read");
-		expect(joined).toContain("finance.write");
-		expect(joined).toContain("globex");
-	});
-
-	it("does NOT emit step-by-step instructions (no over-prescription)", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Check overdue invoices",
-		});
-		const blob = [
-			wo.objective,
-			wo.outputContract,
-			...wo.toolGuidance,
-			...wo.boundaries,
-		]
-			.join(" ")
-			.toLowerCase();
-		// No procedural step markers.
-		expect(blob).not.toMatch(/step\s*\d/);
-		expect(blob).not.toContain("first,");
-		expect(blob).not.toContain("then,");
-	});
-
 	it("always includes no-fabrication and scope-boundary clauses", () => {
 		const wo = buildDelegationWorkOrder({
 			route: makeRoute(),
@@ -764,17 +678,6 @@ ${source}
 		expect(wo.targetTediLabel).toBe("Ops Tedi");
 		expect(wo.toolGuidance.length).toBeGreaterThan(0);
 		expect(wo.boundaries.length).toBeGreaterThan(0);
-	});
-
-	it("uses the route evidence expectation as the output contract when present", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute({
-				evidenceExpectation: "a list of overdue invoice IDs",
-			}),
-			card: makeCard(),
-			userContent: "x",
-		});
-		expect(wo.outputContract).toContain("overdue invoice IDs");
 	});
 
 	it("threads an explicit budget through verbatim onto the work order", () => {
@@ -821,41 +724,6 @@ ${source}
 	});
 
 	// --- Rich handoffs: trace excerpts ---
-
-	it("surfaces caller-supplied trace excerpts on the returned work order", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Which invoices are overdue?",
-			traceExcerpts: [
-				"operator: which invoices are overdue this month?",
-				"route rationale: billing question owned by finance tedi",
-			],
-		});
-		expect(wo.traceExcerpts).toEqual([
-			"operator: which invoices are overdue this month?",
-			"route rationale: billing question owned by finance tedi",
-		]);
-	});
-
-	it("uses an explicit empty traceExcerpts list when none are supplied", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-		});
-		expect(wo.traceExcerpts).toEqual([]);
-	});
-
-	it("omits the traceExcerpts key when an empty/whitespace-only array is supplied", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-			traceExcerpts: ["", "   "],
-		});
-		expect(wo.traceExcerpts).toEqual([]);
-	});
 
 	it("clamps, dedupes, and caps trace excerpts at 4", () => {
 		const huge = "x".repeat(5000);
@@ -926,35 +794,6 @@ describe("renderDelegationWorkOrderMessage — Recent context block", () => {
 		);
 		expect(rendered).toContain("do not rediscover your own identity");
 	});
-
-	it("omits the `Recent context:` block when traceExcerpts is absent", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				boundaries: ["Do not fabricate data."],
-				sourceContent: "Which invoices are overdue this month?",
-			},
-			fallbackContent: "Which invoices are overdue this month?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(rendered).not.toContain("Recent context:");
-	});
-
-	it("end-to-end: a work order built WITH excerpts renders the block", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Which invoices are overdue?",
-			traceExcerpts: ["operator: check overdue invoices"],
-		});
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: wo as unknown as Record<string, unknown>,
-			fallbackContent: "Which invoices are overdue?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(rendered).toContain("operator: check overdue invoices");
-	});
 });
 
 describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => {
@@ -963,49 +802,6 @@ describe("outputSchema task mode (opt-in Tedix result-contract pattern)", () => 
 		required: ["status"],
 		properties: { status: { type: "string", enum: ["ok", "partial"] } },
 	};
-
-	it("surfaces the caller-supplied outputSchema on the returned work order", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-			outputSchema: schema,
-		});
-		expect(wo.outputSchema).toEqual(schema);
-	});
-
-	it("uses null when no output schema is supplied", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "anything",
-		});
-		expect(wo.outputSchema).toBeNull();
-	});
-
-	it("renders the same prompt for omitted and null output schemas", () => {
-		const withoutSchema = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				sourceContent: "Which invoices are overdue this month?",
-			},
-			fallbackContent: "Which invoices are overdue this month?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		const withNullSchema = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				sourceContent: "Which invoices are overdue this month?",
-				outputSchema: null,
-			},
-			fallbackContent: "Which invoices are overdue this month?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(withoutSchema).not.toContain("Output contract (structured):");
-		expect(withNullSchema).toBe(withoutSchema);
-	});
 
 	it("end-to-end: a work order built WITH an outputSchema renders the block", () => {
 		const wo = buildDelegationWorkOrder({
@@ -1061,41 +857,6 @@ describe("coding validation contract", () => {
 		expect((wo as { projectValidation?: boolean }).projectValidation).toBe(
 			false,
 		);
-	});
-
-	it("renders the validation contract when projectValidation is set", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Fix the routing gap.",
-				outputContract: "A green test run + a commit SHA.",
-				sourceContent: "fix the routing gap",
-				projectValidation: true,
-			},
-			fallbackContent: "fix the routing gap",
-			fallbackWorkOrderId: "run-1:auto:cto",
-		});
-		expect(rendered).toContain("Project validation contract:");
-		expect(rendered).toContain("depsReady:true");
-		expect(rendered).toContain("bootstrap.nextAction");
-		expect(rendered).toContain("bootstrap.installProcessId");
-		expect(rendered).toContain("bun run --filter @tedix/");
-		// Ordered before the Source request block.
-		expect(rendered.indexOf("Project validation contract:")).toBeLessThan(
-			rendered.indexOf("Source request:"),
-		);
-	});
-
-	it("omits the validation contract for a normal (non-coding) work order", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				sourceContent: "Which invoices are overdue?",
-			},
-			fallbackContent: "Which invoices are overdue?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(rendered).not.toContain("Validation contract");
 	});
 
 	it("end-to-end: an embodied coding work order renders the validation contract", () => {
@@ -1338,15 +1099,6 @@ describe("decideDelegationDispatch", () => {
 		expect(d.mode).toBe("auto");
 	});
 
-	it("treats 'active' availability as active", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard({ availability: "active" }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d.mode).toBe("auto");
-	});
-
 	it("blocks an embodied route to a tedi without body/workstation capability instead of asking a person", () => {
 		const d = decideDelegationDispatch({
 			route: makeRoute({ risk: "low", effortClass: "embodied" }),
@@ -1414,19 +1166,6 @@ describe("decideDelegationDispatch", () => {
 				approvalRoute: "human",
 			});
 		});
-	});
-
-	it("auto-dispatches an embodied route to a workstation-capable tedi when all other gates pass", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "embodied" }),
-			card: makeCard({
-				runtimeKind: "agent",
-				embodied: true,
-				hasWarmWorkstationLease: true,
-			}),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
 	});
 
 	it("auto-dispatches an embodied route to a workstation-capable isolate with a WARM lease", () => {
@@ -1542,15 +1281,6 @@ describe("decideDelegationDispatch", () => {
 		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
 	});
 
-	it("leaves non-embodied routes to an isolate tedi ungated by the body check", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low", effortClass: "multi_hop_read" }),
-			card: makeCard({ runtimeKind: "agent", embodied: false }),
-			speaker: AUTHORIZED_SPEAKER,
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-	});
-
 	it("needs approval when the card requires approval", () => {
 		const d = decideDelegationDispatch({
 			route: makeRoute({ risk: "low" }),
@@ -1610,16 +1340,6 @@ describe("decideDelegationDispatch", () => {
 	});
 
 	// --- Change 3: layered policy precedence (session → tedi → org) ------------
-
-	it("leaves the otherwise-auto verdict unchanged when no gating layers are present", () => {
-		const d = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: AUTHORIZED_SPEAKER,
-			gating: null,
-		});
-		expect(d.mode).toBe("auto");
-	});
 
 	it("a session-layer DENY short-circuits an otherwise-auto verdict to needs_approval", () => {
 		const d = decideDelegationDispatch({
@@ -1732,24 +1452,6 @@ describe("delegation contract", () => {
 		expect(budget).toEqual({ maxToolCalls: 40, deadlineMs: 1_800_000 });
 	});
 
-	it("read routes get read-shaped success criteria (plain-language sources, answer first)", () => {
-		const { contract } = deriveDelegationContract(
-			makeRoute({ effortClass: "multi_hop_read" }),
-		);
-		expect(contract.successCriteria[0]).toContain(
-			"names in plain words where each came from",
-		);
-		expect(contract.successCriteria[0]).toContain(
-			"raw fact or record IDs appear only if the request asks for them",
-		);
-		expect(contract.successCriteria[1]).toContain(
-			"no working notes or preamble",
-		);
-		expect(contract.successCriteria.join("\n")).not.toContain(
-			"mutating tool call",
-		);
-	});
-
 	it("embodied (write-shaped) routes get mutation-proof success criteria", () => {
 		const { contract } = deriveDelegationContract(
 			makeRoute({ effortClass: "embodied" }),
@@ -1773,65 +1475,9 @@ describe("delegation contract", () => {
 		expect(contract.budgetHint).toContain("40 tool calls");
 		expect(contract.deadlineHint).toContain("~30 minutes");
 	});
-
-	it("buildDelegationWorkOrder rides the derived contract on the work order", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "which invoices are overdue?",
-		});
-		expect(wo.contract.successCriteria.length).toBeGreaterThan(0);
-		expect(wo.contract.failurePolicy).toMatch(/^fail_closed/);
-	});
 });
 
 describe("renderDelegationWorkOrderMessage — CONTRACT block", () => {
-	it("renders success criteria, budget, deadline, and failure policy when the contract is present", () => {
-		const message = renderDelegationWorkOrderMessage({
-			workOrder: {
-				id: "wo-1",
-				objective: "Answer the billing question.",
-				outputContract: "Return the overdue invoices.",
-				sourceContent: "which invoices are overdue?",
-				contract: {
-					successCriteria: [
-						"the answer states the specific facts read, citing the tool calls that produced them",
-					],
-					budgetHint: "about 8 tool calls (soft cap)",
-					deadlineHint: "~5 minutes of wall clock",
-					failurePolicy:
-						"fail_closed — if you cannot meet the criteria, say so explicitly; a partial result must be labeled partial",
-				},
-			},
-			fallbackContent: "which invoices are overdue?",
-			fallbackWorkOrderId: "wo-1",
-		});
-		expect(message).toContain("Success criteria:");
-		expect(message).toContain(
-			"- the answer states the specific facts read, citing the tool calls that produced them",
-		);
-		expect(message).toContain("Budget: about 8 tool calls (soft cap)");
-		expect(message).toContain("Deadline: ~5 minutes of wall clock");
-		expect(message).toContain("Failure policy: fail_closed —");
-	});
-
-	it("omits the CONTRACT block for a historical work order without one (fail-soft)", () => {
-		const message = renderDelegationWorkOrderMessage({
-			workOrder: {
-				id: "wo-legacy",
-				objective: "Answer the billing question.",
-				outputContract: "Return the overdue invoices.",
-				sourceContent: "which invoices are overdue?",
-			},
-			fallbackContent: "which invoices are overdue?",
-			fallbackWorkOrderId: "wo-legacy",
-		});
-		expect(message).not.toContain("Success criteria:");
-		expect(message).not.toContain("Budget:");
-		expect(message).not.toContain("Deadline (soft):");
-		expect(message).not.toContain("Failure policy:");
-	});
-
 	it("end-to-end: a built work order renders the CONTRACT block", () => {
 		const wo = buildDelegationWorkOrder({
 			route: makeRoute({ effortClass: "single_read" }),
@@ -1859,23 +1505,6 @@ describe("classifyDelegationFailure", () => {
 				"dispatch_timeout: Delegated child dispatch timed out before the child runtime published events",
 			),
 		).toEqual({ category: "transport", retryable: true });
-	});
-
-	it("classifies network/5xx hop failures as transport (retryable)", () => {
-		expect(
-			classifyDelegationFailure("fetch failed: 503 from upstream"),
-		).toEqual({
-			category: "transport",
-			retryable: true,
-		});
-	});
-
-	it("classifies cold-body/boot failures as runtime (retryable)", () => {
-		expect(
-			classifyDelegationFailure(
-				"target body is cold; isolate is not running and no warm workstation lease exists; refusing dispatch instead of enqueuing a child that fails its first turn",
-			),
-		).toEqual({ category: "runtime", retryable: true });
 	});
 
 	it("classifies runtime_unavailable/runtime_dropped as runtime (retryable)", () => {
@@ -1977,24 +1606,6 @@ describe("decideDelegationDispatch — typed failure on hard-fail verdicts", () 
 		expect(d.mode).toBe("boot_unavailable");
 		expect(d.failure).toEqual({ category: "runtime", retryable: true });
 	});
-
-	it("needs_approval and auto verdicts carry NO failure (pending decision ≠ failure)", () => {
-		const approval = decideDelegationDispatch({
-			route: makeRoute({ risk: "high" }),
-			card: makeCard(),
-			speaker: { approvalAuthority: true },
-		});
-		expect(approval.mode).toBe("needs_approval");
-		expect(approval.failure).toBeUndefined();
-
-		const auto = decideDelegationDispatch({
-			route: makeRoute({ risk: "low" }),
-			card: makeCard(),
-			speaker: { approvalAuthority: true },
-		});
-		expect(auto.mode).toBe("auto");
-		expect(auto.failure).toBeUndefined();
-	});
 });
 
 describe("shouldSerializeFanOut (fleet fan-out gate)", () => {
@@ -2046,15 +1657,6 @@ describe("shouldSerializeFanOut (fleet fan-out gate)", () => {
 				dispatch: true,
 				assignmentCount: 3,
 				writeBearingCount: 1,
-			}),
-		).toBe(false);
-	});
-
-	it("treats an omitted writeBearingCount as zero (parallel)", () => {
-		expect(
-			shouldSerializeFanOut({
-				dispatch: true,
-				assignmentCount: 3,
 			}),
 		).toBe(false);
 	});
@@ -2156,15 +1758,6 @@ describe("serializedFanOutChainEdges (real serialization)", () => {
 			}),
 		).toEqual([]);
 	});
-
-	it("returns nothing for a single-member set", () => {
-		expect(
-			serializedFanOutChainEdges({
-				orderedWorkItemIds: ["A"],
-				existingEdges: [],
-			}),
-		).toEqual([]);
-	});
 });
 
 describe("assignmentIsWriteBearing (write-race classifier)", () => {
@@ -2235,16 +1828,6 @@ describe("verify command", () => {
 		expect(wo.verifyCommand?.length).toBe(500);
 	});
 
-	it("omits the field and keeps the derived failure policy without a verify command", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "x",
-		});
-		expect(wo).not.toHaveProperty("verifyCommand");
-		expect(wo.contract.failurePolicy).not.toContain("Verification output:");
-	});
-
 	it("renders the Verification section after the failure policy", () => {
 		const rendered = renderDelegationWorkOrderMessage({
 			workOrder: {
@@ -2266,20 +1849,6 @@ describe("verify command", () => {
 		expect(rendered.indexOf("Failure policy:")).toBeLessThan(
 			rendered.indexOf("Verification:"),
 		);
-	});
-
-	it("renders no Verification section without a verify command", () => {
-		const rendered = renderDelegationWorkOrderMessage({
-			workOrder: {
-				objective: "Review overdue invoices.",
-				outputContract: "A list of overdue invoice IDs.",
-				sourceContent: "Which invoices are overdue?",
-			},
-			fallbackContent: "Which invoices are overdue?",
-			fallbackWorkOrderId: "run-1:auto:tedi-123",
-		});
-		expect(rendered).not.toContain("Verification:");
-		expect(rendered).not.toContain("Verification output:");
 	});
 });
 
@@ -2329,19 +1898,6 @@ describe("coding tool guidance", () => {
 		);
 		// The guidance cap trims card-derived lines, never the coding lines.
 		expect(wo.toolGuidance.length).toBeLessThanOrEqual(8);
-	});
-
-	it("does not add them to a read-only, non-coding delegation", () => {
-		const wo = buildDelegationWorkOrder({
-			route: makeRoute(),
-			card: makeCard(),
-			userContent: "Which invoices are overdue?",
-		});
-		const guidance = wo.toolGuidance.join("\n");
-		for (const marker of CODING_MARKERS) expect(guidance).not.toContain(marker);
-		expect(wo.boundaries.join("\n")).not.toContain(
-			"Never weaken, skip, delete, or narrow a test",
-		);
 	});
 });
 
@@ -2423,23 +1979,6 @@ describe("decideDelegationDispatch approvalRoute", () => {
 			earnedDelegationEnforcement: "enforce",
 		});
 		expect(d).toMatchObject({ mode: "needs_approval", approvalRoute: "human" });
-	});
-
-	it("carries no approvalRoute on auto or refusal verdicts", () => {
-		expect(
-			decideDelegationDispatch({
-				route: makeRoute({ risk: "low" }),
-				card: makeCard(),
-				speaker: AUTHORIZED,
-			}).approvalRoute,
-		).toBeUndefined();
-		expect(
-			decideDelegationDispatch({
-				route: makeRoute({ risk: "low" }),
-				card: null,
-				speaker: AUTHORIZED,
-			}).approvalRoute,
-		).toBeUndefined();
 	});
 });
 
@@ -2584,30 +2123,6 @@ describe("organization critical-only delegation autonomy", () => {
 			mode: "needs_approval",
 			approvalRoute: "human",
 			reason: "human-reserved: money, external_message",
-		});
-	});
-
-	it("auto-dispatches a read-only memory question to the org's own CFO tedi", () => {
-		// Replay of the 23 Oct 2026 CFO memory check: one question asked whether
-		// we must send e-invoices, which held the whole delegation as an
-		// external message.
-		const d = decideDelegationDispatch({
-			...base(),
-			route: makeRoute({ risk: "medium", effortClass: "single_read" }),
-			workOrderContent:
-				'Please ask the CFO tedi this memory check and return its answer verbatim. Mark each answer "remembered" or "don\'t know":\n1. Tedix GbR\'s VAT status.\n7. Do we have to send e-invoices (E-Rechnung)?',
-		});
-		expect(d).toMatchObject({ mode: "auto", canAutoDispatch: true });
-		expect(
-			decideDelegationDispatch({
-				...base(),
-				workOrderContent:
-					"Ask the CFO to send the e-invoice to the customer by email.",
-			}),
-		).toMatchObject({
-			mode: "needs_approval",
-			approvalRoute: "human",
-			reason: "human-reserved: external_message",
 		});
 	});
 

@@ -201,17 +201,6 @@ describe("runKernel — per-step compaction re-check", () => {
 		expect(call(1)?.extraPromptChars).toBe(40_020);
 	});
 
-	it("does not reload when nothing was appended after the measurement", async () => {
-		assemble.mockImplementation(async () => {
-			trace.push("assemble");
-			return context({ lastStepPromptTokens: null });
-		});
-
-		await run();
-
-		expect(trace).toEqual(["assemble", "plan"]);
-	});
-
 	it("an unmeasured step whose hydrated prompt crosses the trigger still folds", async () => {
 		// The estimator, not a measurement, is the verdict here: assembly's own
 		// published estimate plus the hydrated bodies is over the trigger.

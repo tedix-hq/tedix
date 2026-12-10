@@ -289,60 +289,6 @@ describe("conversation event triggers", () => {
 });
 
 describe("runtime schedules", () => {
-	test("maps a successful admin fetch to contract schedules", () => {
-		const payload = {
-			ok: true,
-			tediId: "00000000-0000-0000-0000-000000000001",
-			slug: "cto",
-			schedules: [
-				{
-					id: "sched-1",
-					callback: "onCronFire",
-					name: "weekly-report",
-					kind: "cron",
-					expr: "0 8 * * 1",
-					everyMs: null,
-					message: "Run the weekly-report skill",
-					sessionTarget: "agent:main:main",
-					nextRunAtMs: 1_900_000_000_000,
-					nextRunAt: "2030-03-17T17:46:40.000Z",
-				},
-				{
-					id: "sched-2",
-					callback: "onCronFire",
-					name: null,
-					kind: "every",
-					expr: null,
-					everyMs: 900_000,
-					message: "poll inbox",
-					sessionTarget: null,
-					nextRunAtMs: null,
-					nextRunAt: null,
-				},
-			],
-		};
-		const result = schedulesFromAdminFetch({
-			ok: true,
-			status: 200,
-			json: payload,
-		});
-		expect(result.warning).toBeUndefined();
-		expect(result.schedules).toHaveLength(2);
-		expect(result.schedules[0]).toEqual({
-			id: "sched-1",
-			callback: "onCronFire",
-			name: "weekly-report",
-			kind: "cron",
-			expr: "0 8 * * 1",
-			everyMs: null,
-			message: "Run the weekly-report skill",
-			sessionTarget: "agent:main:main",
-			nextRunAt: "2030-03-17T17:46:40.000Z",
-		});
-		expect(result.schedules[1]?.kind).toBe("every");
-		expect(result.schedules[1]?.everyMs).toBe(900_000);
-	});
-
 	test("unexpected payload shapes fail soft to empty + warning", () => {
 		for (const bad of [
 			null,

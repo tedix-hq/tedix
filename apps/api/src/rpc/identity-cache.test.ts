@@ -40,6 +40,7 @@ describe("session identity cache", () => {
 	it("changes roles immediately even when another colo retains the old response", async () => {
 		const { input, load, advance, entries } = fixture();
 		await readCachedIdentity(input);
+		expect([...entries.keys()][0]).not.toContain(input.credential);
 		advance("viewer");
 		expect(await readCachedIdentity(input)).toEqual({
 			hit: false,

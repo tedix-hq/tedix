@@ -563,6 +563,6 @@ export async function assembleHomeRunTrace(
 	};
 }
 
-export function expectedHomeTraceBundleId(homeRunId: string): string {
+function expectedHomeTraceBundleId(homeRunId: string): string {
 	return traceBundleId(homeRunId);
 }

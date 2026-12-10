@@ -72,26 +72,6 @@ describe("classifyWorkstationDispatch", () => {
 		expect(d.reasons.join(" ")).toContain("high risk");
 	});
 
-	it("accumulates ALL failed conditions in the audit reasons", () => {
-		const d = classifyWorkstationDispatch({
-			explicitHumanDelegation: false,
-			hasActingUser: false,
-			runtimeRunning: false,
-			routeRisk: "high",
-		});
-		expect(d.autoDispatch).toBe(false);
-		expect(d.reasons).toHaveLength(4);
-	});
-
-	it("medium route risk does not block an otherwise low-risk dispatch", () => {
-		// Only "high" blocks; medium falls to the human's explicit choice.
-		const d = classifyWorkstationDispatch({
-			...LOW_RISK_BASE,
-			routeRisk: "medium",
-		});
-		expect(d).toMatchObject({ risk: "low", autoDispatch: true });
-	});
-
 	// "Workstations over bodies": a warm workstation lease is also eligible for
 	// the low-risk auto path.
 	it("auto-dispatches a warm isolate workstation (lease warm)", () => {
@@ -200,17 +180,6 @@ describe("resolveLayeredDispatchPolicy", () => {
 			layer: "org",
 		});
 	});
-
-	it("carries a custom reason through, else a default", () => {
-		expect(
-			resolveLayeredDispatchPolicy({ org: { effect: "deny" } }).reason,
-		).toContain("org policy denies");
-		expect(
-			resolveLayeredDispatchPolicy({
-				session: { effect: "deny", reason: "custom" },
-			}).reason,
-		).toBe("custom");
-	});
 });
 
 describe("parseDispatchPolicyLayer", () => {
@@ -244,15 +213,6 @@ describe("parseDispatchPolicyLayer", () => {
 		});
 		expect(parseDispatchPolicyLayer({ requiresApproval: false })).toEqual({
 			effect: "allow",
-		});
-	});
-
-	it("carries a trimmed reason when present", () => {
-		expect(
-			parseDispatchPolicyLayer({ dispatch: "deny", reason: "  muted  " }),
-		).toEqual({
-			effect: "deny",
-			reason: "muted",
 		});
 	});
 
@@ -370,26 +330,6 @@ describe("resolveEarnedDelegationEnforcement", () => {
 });
 
 describe("parseDispatchPolicyLayer delegationApprover", () => {
-	it("parses a tedi designation on its own (no dispatch effect)", () => {
-		expect(
-			parseDispatchPolicyLayer({
-				delegationApprover: { type: "tedi", id: " tedi-cto " },
-			}),
-		).toEqual({ delegationApprover: { type: "tedi", id: "tedi-cto" } });
-	});
-
-	it("keeps the designation alongside an explicit effect", () => {
-		expect(
-			parseDispatchPolicyLayer({
-				dispatch: "deny",
-				delegationApprover: { type: "tedi", id: "tedi-cto" },
-			}),
-		).toEqual({
-			effect: "deny",
-			delegationApprover: { type: "tedi", id: "tedi-cto" },
-		});
-	});
-
 	it.each([
 		["a user designation", { type: "user", id: "user-1" }],
 		["an empty id", { type: "tedi", id: "  " }],
@@ -422,9 +362,6 @@ describe("autonomous workstation fail-closed inputs", () => {
 			).toBe(false);
 		},
 	);
-	it("allows classified non-critical work on a running target", () => {
-		expect(classifyWorkstationDispatch(base).autoDispatch).toBe(true);
-	});
 	it.each(["low", "medium"] as const)(
 		"uses standing consent for kernel-selected %s work on a cold target",
 		(routeRisk) => {

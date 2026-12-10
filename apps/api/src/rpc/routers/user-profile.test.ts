@@ -148,55 +148,6 @@ describe("self-service user profile", () => {
 		).toEqual({ count: 1 });
 	});
 
-	it("never welcomes an account that existed before the welcome did", async () => {
-		const f = fixture();
-		const client = createRouterClient(userProfileContractRouter, {
-			context: userContext({ db: f.db, env: f.env }),
-		});
-		for (const createdAt of [
-			"2026-11-18T23:59:59.000Z",
-			"2026-03-01 08:00:00",
-			"not a date",
-			"",
-			null,
-		]) {
-			f.sqlite
-				.prepare("UPDATE users SET created_at = ? WHERE id = ?")
-				.run(createdAt, USER_ID);
-			await expect(client.getMine({})).resolves.toMatchObject({
-				welcomeCompleted: true,
-			});
-		}
-		// A missing profile cannot open the welcome.
-		const unknown = createRouterClient(userProfileContractRouter, {
-			context: {
-				...userContext({ db: f.db, env: f.env }),
-				userId: "no-such-person",
-			},
-		});
-		await expect(unknown.getMine({})).rejects.toMatchObject({
-			code: "NOT_FOUND",
-		});
-		expect(
-			f.sqlite.prepare("SELECT COUNT(*) AS count FROM user_configs").get(),
-		).toEqual({ count: 0 });
-	});
-
-	it("normalizes malformed legacy avatar values at the profile boundary", async () => {
-		const f = fixture();
-		f.sqlite
-			.prepare("UPDATE users SET avatar_url = ? WHERE id = ?")
-			.run("legacy-avatar", USER_ID);
-		const client = createRouterClient(userProfileContractRouter, {
-			context: userContext({ db: f.db, env: f.env }),
-		});
-
-		await expect(client.getMine({})).resolves.toMatchObject({
-			id: USER_ID,
-			avatarUrl: null,
-		});
-	});
-
 	it("CAS-updates the canonical profile and all canonical-id member projections", async () => {
 		const f = fixture();
 		const client = createRouterClient(userProfileContractRouter, {

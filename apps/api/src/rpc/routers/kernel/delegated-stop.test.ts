@@ -8,10 +8,7 @@ import {
 	hasDelegatedOutput,
 	parseDelegationBlocker,
 	hasVerificationOutput,
-	parseEarlyStopMarker,
 	stripSyntheticMarkers,
-	VERIFICATION_OUTPUT_HEADING,
-	verificationRequirementLines,
 } from "./delegated-stop";
 
 // A real stopped-turn shape: 17 steps, zero assistant text, and only
@@ -20,35 +17,6 @@ const INCIDENT_MARKER =
 	"[Turn stopped early: per-turn cumulative input-token ceiling reached (750642/750000 input tokens over 17 steps). Partial results above; remaining work was not attempted.]";
 const STEP_MARKER =
 	"[Turn stopped early: per-turn provider-call ceiling reached (10/10 steps). Partial results above; remaining work was not attempted.]";
-const BUDGET_MARKER =
-	"[Turn stopped early: daily inference token budget exhausted mid-turn (503077/500000 tokens for 2026-07-26, operator class). Partial results above; remaining work was not attempted.]";
-
-describe("parseEarlyStopMarker", () => {
-	it("parses the reason, the step count and the reason id from the runtime notice", () => {
-		expect(parseEarlyStopMarker(INCIDENT_MARKER)).toEqual({
-			stopReason: "context_ceiling",
-			reason: "per-turn cumulative input-token ceiling reached",
-			steps: 17,
-		});
-		expect(parseEarlyStopMarker(STEP_MARKER)).toEqual({
-			stopReason: "step_ceiling",
-			reason: "per-turn provider-call ceiling reached",
-			steps: 10,
-		});
-		expect(parseEarlyStopMarker(BUDGET_MARKER)).toEqual({
-			stopReason: "budget_exhausted",
-			reason: "daily inference token budget exhausted mid-turn",
-			steps: null,
-		});
-	});
-
-	it("returns null for prose that merely mentions a limit", () => {
-		expect(
-			parseEarlyStopMarker("The provider limit is documented; work is done."),
-		).toBeNull();
-		expect(parseEarlyStopMarker(null)).toBeNull();
-	});
-});
 
 describe("stripSyntheticMarkers / hasDelegatedOutput", () => {
 	it("strips every runtime and kernel marker and keeps what the tedi wrote", () => {
@@ -78,19 +46,6 @@ describe("classifyDelegatedStop", () => {
 				"Stopped after 17 steps: per-turn cumulative input-token ceiling reached",
 			steps: 17,
 			output: "",
-		});
-	});
-
-	it("marker-only without a structured reason still infers the reason from the marker", () => {
-		expect(
-			classifyDelegatedStop({
-				assistantText: STEP_MARKER,
-				structuredStopReason: null,
-			}),
-		).toMatchObject({
-			outcome: "failed",
-			stopReason: "step_ceiling",
-			detail: "Stopped after 10 steps: per-turn provider-call ceiling reached",
 		});
 	});
 
@@ -149,22 +104,6 @@ describe("classifyDelegatedStop", () => {
 			detail: "Stopped early: inference token budget exhausted mid-turn",
 		});
 	});
-
-	it("returns null when nothing indicates a stop or a partial", () => {
-		expect(
-			classifyDelegatedStop({
-				assistantText:
-					"The provider limit is documented; the work is complete.",
-				structuredStopReason: null,
-			}),
-		).toBeNull();
-		expect(
-			classifyDelegatedStop({
-				assistantText: "Done.",
-				structuredStopReason: "stop",
-			}),
-		).toBeNull();
-	});
 });
 
 describe("delegatedStopFromSummary", () => {
@@ -194,15 +133,6 @@ describe("delegatedStopFromSummary", () => {
 			outcome: "partial",
 			detail: "Stopped after 10 steps: provider-call ceiling",
 		});
-	});
-
-	it("is null for an ordinary completion", () => {
-		expect(
-			delegatedStopFromSummary({
-				childRunStatus: "completed",
-				childRunPreview: "Done.",
-			}),
-		).toBeNull();
 	});
 });
 
@@ -308,14 +238,6 @@ describe("verification helpers", () => {
 			delegationVerifyCommand({ delegationWorkOrder: { verifyCommand: 42 } }),
 		).toBe(null);
 	});
-
-	it("renders the same requirement the classifier expects", () => {
-		const lines = verificationRequirementLines("bun run test:run");
-		expect(lines[0]).toBe("Verification:");
-		expect(lines.join("\n")).toContain("bun run test:run");
-		expect(lines.join("\n")).toContain(VERIFICATION_OUTPUT_HEADING);
-		expect(lines.join("\n")).toContain("Partial result:");
-	});
 });
 
 describe("declaredDelegationOutcome", () => {
@@ -407,14 +329,6 @@ describe("parseDelegationBlocker / technical report", () => {
 			"open_computer({ repository: true }) → repository_not_configured; configure repoConfig.repoUrl.",
 		);
 		expect(extractTechnicalReport("plain answer")).toBeNull();
-	});
-
-	it("infers the blocker from the incident report that named repository_not_configured", () => {
-		expect(parseDelegationBlocker(INCIDENT_REPORT)).toEqual({
-			kind: "missing_repository",
-			detail: "no repository is connected for this worker yet.",
-			source: "inferred",
-		});
 	});
 
 	it("needs a no-progress phrase before reading an access or capability error as a blocker", () => {

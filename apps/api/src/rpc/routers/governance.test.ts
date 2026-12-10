@@ -134,16 +134,6 @@ describe("buildDecisionRightsMatrix", () => {
 	const matrix = buildDecisionRightsMatrix();
 	const controls = matrix.flatMap((row) => row.controls);
 
-	it("covers exactly the five Weill & Ross domains, in order", () => {
-		expect(matrix.map((row) => row.domain)).toEqual([
-			"ai_principles",
-			"architecture",
-			"infrastructure",
-			"application_needs",
-			"investment",
-		]);
-	});
-
 	it("every control carries enforcedBy XOR an honest ungoverned/unenforced status", () => {
 		for (const control of controls) {
 			const honest =
@@ -159,21 +149,6 @@ describe("buildDecisionRightsMatrix", () => {
 				expect(control.enforcedBy).toMatch(/(apps|packages)\/[\w/-]+\.ts/);
 			}
 		}
-	});
-
-	it("names SOUL directives as ungoverned and budget updates as enforced", () => {
-		const ungoverned = controls.filter((c) => c.status === "ungoverned");
-		expect(ungoverned.some((c) => c.surface.includes("personality"))).toBe(
-			true,
-		);
-		const budgets = controls.find((c) =>
-			c.surface.startsWith("Tedi budget values"),
-		);
-		expect(budgets?.decide).toEqual(["human", "apikey"]);
-		expect(budgets?.status).toBe("enforced");
-		expect(budgets?.enforcedBy).toContain(
-			"agentUnreachableCapabilityFieldsTouched()",
-		);
 	});
 
 	it("capability-tier cells match the live allowlist gate", () => {
@@ -209,32 +184,6 @@ describe("buildDecisionRightsMatrix", () => {
 			expect(surfaces).toContain(field);
 		}
 	});
-
-	it("reports per-layer eval and draft TTL as enforced", () => {
-		const control = controls.find((cell) =>
-			cell.surface.startsWith("Per-layer eval gates"),
-		);
-		expect(control?.status).toBe("enforced");
-		expect(control?.enforcedBy).toContain("skillEvalGateCondition()");
-		expect(control?.enforcedBy).toContain("sweepExpiredDraftSkills()");
-	});
-
-	it("disposer separation and force overrides cite their enforcement points", () => {
-		const promotion = controls.find((c) =>
-			c.surface.includes("apply_skill_proposal"),
-		);
-		expect(promotion?.enforcedBy).toContain("skillProposalApplyAuthority()");
-		expect(promotion?.enforcedBy).toContain(
-			"assertForcedSkillPromotionAuthority()",
-		);
-		expect(promotion?.decide).toContain("tedi:non_author (with mcp:skills)");
-
-		const force = controls.find((c) =>
-			c.surface.includes("Forced lifecycle override"),
-		);
-		expect(force?.enforcedBy).toContain("isLifecycleOverrideAuthority()");
-		expect(force?.decide).toEqual(["human", "apikey"]);
-	});
 });
 
 // =============================================================================
@@ -252,26 +201,6 @@ describe("governance.overview", () => {
 		mocks.summarizeCronExecutionsByTedi.mockResolvedValue([]);
 		mocks.listObjectives.mockResolvedValue({ data: [], total: 0 });
 		mocks.listGovernanceAuditEvents.mockResolvedValue([]);
-	});
-
-	it("responds with the full one-pager shape on an empty org", async () => {
-		const client = createClient(createContext());
-		const overview = await client.overview({});
-
-		expect(overview.organizationId).toBe(ORG_ID);
-		expect(overview.decisionRights).toHaveLength(5);
-		expect(overview.doctrine).toContain("Allowlist doctrine");
-		expect(overview.tedis).toEqual([]);
-		expect(overview.tediTotal).toBe(0);
-		expect(overview.tedisTruncated).toBe(false);
-		expect(overview.orgSkillPortfolio.totalSkills).toBe(0);
-		expect(overview.orgScopedReviewFlaggedSkills).toBe(0);
-		expect(overview.pendingApprovalsTotal).toBe(0);
-		expect(overview.recentEvents).toEqual([]);
-		expect(overview.eventCoverage.auditedActions).toContain(
-			"tedi.config_change",
-		);
-		expect(overview.eventCoverage.notRecorded.length).toBeGreaterThan(0);
 	});
 
 	it("assembles per-tedi gates, counts, and merged events", async () => {

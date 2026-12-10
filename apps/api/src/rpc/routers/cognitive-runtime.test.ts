@@ -620,6 +620,62 @@ describe("cognitive runtime router invariants", () => {
 		expect(RuntimeEventCursorSchema.safeParse("abcd=").success).toBe(false);
 	});
 
+	it("binds workstation egress evidence to its tenant, run and source event", async () => {
+		const db = createRuntimeDb();
+		const context = createContext(db) as BaseContext & {
+			waitUntilPromises: Promise<unknown>[];
+		};
+		const client = createRuntimeClient(context);
+
+		const result = await client.recordEvent({
+			tediId: TEDI_ID,
+			kind: "workstation.egress.deny",
+			conversationId: "agent:main:qa",
+			runId: "kernel-run-egress",
+			payload: {
+				decision: "deny",
+				host: "app.tedix.dev",
+				kernelRunId: "kernel-run-egress",
+				leaseId: "lease-1",
+				profileId: "general",
+				reason: "internal_service",
+				traceBundleId: "trace-bundle-live",
+				traceId: "trace-live",
+				workItemId: "work-item-1",
+				workstationId: "workstation-1",
+			},
+			runtime: {
+				backend: "custom",
+				externalId: "workstation-1",
+				metadata: {
+					adapter: "cloudflare-sandbox-workstation",
+					kernelRunId: "kernel-run-egress",
+					profileId: "general",
+					traceBundleId: "trace-bundle-live",
+					traceId: "trace-live",
+					workstationId: "workstation-1",
+				},
+			},
+			createdAt: "2026-05-25T08:02:00.000Z",
+		});
+		await Promise.all(context.waitUntilPromises);
+
+		expect(mocks.recordHarnessSubjectTraceBundle).toHaveBeenCalledOnce();
+		expect(
+			mocks.recordHarnessSubjectTraceBundle.mock.calls[0]?.[1],
+		).toMatchObject({
+			orgId: ORG_ID,
+			subjectId: `kernel:${ORG_ID}`,
+			runId: "kernel-run-egress",
+			eventIds: [result.event.id],
+			metadata: {
+				delegatedTediId: TEDI_ID,
+				decision: "deny",
+				egressEventIds: [result.event.id],
+			},
+		});
+	});
+
 	it("promotes runtime health events into the heartbeat clock only", async () => {
 		const db = createRuntimeDb();
 		const client = createRuntimeClient(createContext(db));

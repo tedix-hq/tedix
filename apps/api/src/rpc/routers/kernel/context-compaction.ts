@@ -45,7 +45,7 @@ import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
  * Compact once the assembled prompt reaches this share of the input budget,
  * leaving room for the response instead of waiting for the hard boundary.
  */
-export const COMPACTION_TRIGGER_RATIO = 0.85;
+const COMPACTION_TRIGGER_RATIO = 0.85;
 
 /**
  * Target this share of the budget still available to history for the retained

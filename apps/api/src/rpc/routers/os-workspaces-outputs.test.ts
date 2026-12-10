@@ -2759,6 +2759,29 @@ describe("output export", () => {
 		]);
 	});
 
+	it("keeps speaker notes out of the exported presentation", async () => {
+		const { env, calls } = exportEnv({});
+		const client = createRouterClient(osWorkspacesContractRouter, {
+			context: userContext({ env, organizationId: "org-1" }),
+		});
+		const { output } = await client.outputs.create({
+			workspaceId: await homeWorkspaceId(env),
+			kind: "presentation",
+			title: "Conference",
+			content: {
+				kind: "presentation",
+				slides: [{ title: "Opening", bullets: [], notes: "Private cue" }],
+			},
+		});
+		await client.outputs.export({ outputId: output.id, format: "pdf" });
+		await client.outputs.export({ outputId: output.id, format: "png" });
+		expect(calls.map(({ action }) => action)).toEqual(["pdf", "screenshot"]);
+		for (const { payload } of calls) {
+			expect(payload.html).toContain("Opening");
+			expect(payload.html).not.toContain("Private cue");
+		}
+	});
+
 	it("exports a PNG through the screenshot action with image validation", async () => {
 		const { env, calls, puts } = exportEnv({});
 		const client = createRouterClient(osWorkspacesContractRouter, {

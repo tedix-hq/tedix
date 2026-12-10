@@ -357,7 +357,7 @@ export const KERNEL_ROUTE_HEDGE_AFTER_MS_DEFAULT = 5_000;
  * identical hedge request starts. Unset → the default; `0` disables; anything
  * unparsable keeps the default.
  */
-export function resolveRouteHedgeAfterMs(
+function resolveRouteHedgeAfterMs(
 	env: Pick<KernelEnv, "KERNEL_ROUTE_HEDGE_AFTER_MS"> | null | undefined,
 ): number {
 	const raw = env?.KERNEL_ROUTE_HEDGE_AFTER_MS?.trim();

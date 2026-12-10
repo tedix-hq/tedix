@@ -500,9 +500,10 @@ type CatalogInstallCandidate = {
  * canonical Microsoft entry declares it as a discovery keyword and must win
  * even when the lexical SQL rank places a generic prose hit first.
  */
-export function selectCatalogInstallCandidate<
-	T extends CatalogInstallCandidate,
->(query: string, candidates: readonly T[]): T | null {
+function selectCatalogInstallCandidate<T extends CatalogInstallCandidate>(
+	query: string,
+	candidates: readonly T[],
+): T | null {
 	const normalizedQuery = query.trim().toLowerCase();
 	const exactAlias = candidates.find((candidate) =>
 		[

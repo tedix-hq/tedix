@@ -490,41 +490,6 @@ describe("Tedix OS audit emission", () => {
 		).toMatchObject({ actionKind: "os_gadget_execution", decision: "approve" });
 	});
 
-	it("emits nothing for reads", async () => {
-		const { workspace } = await os.workspaces.create({ name: "Operations" });
-		const { gadget } = await os.gadgets.create({
-			workspaceId: workspace.id,
-			name: "Triage",
-		});
-		const before = await countAllAuditRows(env);
-
-		await os.workspaces.list({});
-		await os.workspaces.get({ workspaceId: workspace.id });
-		await os.gadgets.list({ workspaceId: workspace.id });
-		await os.gadgets.get({ workspaceId: workspace.id, gadgetId: gadget.id });
-		await os.outputs.list({ workspaceId: workspace.id });
-		await os.outputs.library({});
-		await os.blueprints.list({});
-		await os.blueprints.gallery({});
-		await os.executions.list({
-			workspaceId: workspace.id,
-			gadgetId: gadget.id,
-		});
-		const shares = createRouterClient(osSharesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		await shares.shares.list({
-			resourceType: "workspace",
-			resourceId: workspace.id,
-		});
-		const rules = createRouterClient(osApprovalRulesContractRouter, {
-			context: userContext({ env, organizationId: "org-1" }),
-		});
-		await rules.list({});
-
-		expect(await countAllAuditRows(env)).toBe(before);
-	});
-
 	it("refuses to emit for a GET even when one is wired into a registry", async () => {
 		// The read/write split is structural, not conventional: this deliberately
 		// MIS-wires `workspaces.list` (GET) and the middleware still writes

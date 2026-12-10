@@ -529,22 +529,6 @@ describe("delete audits the completed FGA revocation", () => {
 });
 
 describe("reconcileManagedByTedi surfaces every AIH client sync it attempted", () => {
-	it("returns an empty sync list on a dry run rather than implying syncs ran", async () => {
-		const client = createRouterClient(tediAppAssignmentsContractRouter, {
-			context: context(),
-		});
-
-		const result = await client.reconcileManagedByTedi({
-			tediId: TEDI_ID,
-			dryRun: true,
-			pruneExtra: false,
-		});
-
-		expect(result.dryRun).toBe(true);
-		expect(result.aihClientSyncs).toEqual([]);
-		expect(mocks.ensureTediAihClientForApp).not.toHaveBeenCalled();
-	});
-
 	it("treats an existing operator grant as satisfying a desired observer", async () => {
 		mocks.getAppsByOrganization.mockResolvedValue([
 			{

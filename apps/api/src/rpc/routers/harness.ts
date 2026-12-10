@@ -236,14 +236,12 @@ function requireKernelHarnessSubject(context: BaseContext): {
  * Two component sets are equal iff this string is equal. Sorting the keys makes
  * the comparison insensitive to record insertion order.
  */
-export function serializeComponents(
-	components: Record<string, string>,
-): string {
+function serializeComponents(components: Record<string, string>): string {
 	const keys = Object.keys(components).sort();
 	return JSON.stringify(keys.map((k) => [k, components[k]]));
 }
 
-export function componentsEqual(
+function componentsEqual(
 	a: Record<string, string>,
 	b: Record<string, string>,
 ): boolean {
@@ -257,7 +255,7 @@ export interface HarnessComponentDiff {
 	status: "added" | "removed" | "changed";
 }
 
-export function diffHarnessComponents(
+function diffHarnessComponents(
 	base: Record<string, string>,
 	candidate: Record<string, string>,
 ): HarnessComponentDiff[] {
@@ -289,7 +287,7 @@ export function diffHarnessComponents(
  * as an int when possible; otherwise we fall back to counting from 1. Kept as
  * a string in the schema so semver callers are unaffected.
  */
-export function nextVersionString(current: string | null | undefined): string {
+function nextVersionString(current: string | null | undefined): string {
 	if (!current) return "1";
 	const n = Number.parseInt(current, 10);
 	return Number.isFinite(n) ? String(n + 1) : "1";

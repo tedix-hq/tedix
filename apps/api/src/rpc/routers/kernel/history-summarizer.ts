@@ -60,7 +60,7 @@ export const HISTORY_SUMMARY_TIMEOUT_MS = 8_000;
  * from generating far past it. Chars/4 is the same estimator the budget
  * arithmetic uses, plus headroom for the section scaffolding.
  */
-export function historySummaryOutputTokens(maxChars: number): number {
+function historySummaryOutputTokens(maxChars: number): number {
 	return Math.max(256, Math.ceil(maxChars / 4) + 128);
 }
 

@@ -14,7 +14,7 @@ import { type BaseContext, createError, ErrorCodes } from "../../orpc";
 import { serviceAuthed } from "./events-policy";
 
 /** The MCP edge has already applied all caller scopes. This service can only reorder its set. */
-export function interpretDiscoveryJudgment(
+function interpretDiscoveryJudgment(
 	ids: string[],
 	answers: Record<string, JevAnswer>,
 ): string[] | null {

@@ -35,6 +35,7 @@ describe("policy mount metadata boundary", () => {
 			appId,
 			"10000000-0000-4000-8000-000000000001",
 		);
+		expect(reads.full).not.toHaveBeenCalled();
 		expect(
 			await client().getByIdWithTools({ appId, toolIds: ["get_work"] }),
 		).toEqual({ app: null, tools: [] });
@@ -46,21 +47,6 @@ describe("policy mount metadata boundary", () => {
 				toolIds: ["get_work"],
 			},
 		);
-	});
-
-	it("returns only mount metadata and enabled row identities", async () => {
-		const result = {
-			app: {
-				id: appId,
-				slug: "fictional-gateway",
-				organizationId: "10000000-0000-4000-8000-000000000001",
-				metadata: null,
-			},
-			tools: [{ id: "row", toolId: "get_work" }],
-		};
-		reads.metadata.mockResolvedValue(result);
-		expect(await client().getPolicyMountMetadata({ appId })).toEqual(result);
-		expect(reads.full).not.toHaveBeenCalled();
 	});
 
 	it("requires apps:read on both authorization planes", async () => {

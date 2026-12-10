@@ -186,7 +186,7 @@ export function attributionGap(groups: readonly OrgCallCostProvenanceGroup[]): {
  * report a reason — reusing the catalog's own vocabulary for the selected side
  * rather than inventing a second one.
  */
-export function fallbackDetail(
+function fallbackDetail(
 	selectedRef: string | null,
 	observedProviders: readonly string[],
 ): string | null {
