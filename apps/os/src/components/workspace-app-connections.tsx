@@ -7,7 +7,10 @@ import type {
 import { Alert } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Button } from "@/components/kumo/button";
+import { ClipboardText } from "@/components/kumo/clipboard-text";
 import { Input } from "@/components/kumo/input";
+import { SensitiveInput } from "@/components/kumo/sensitive-input";
+import { isAuthorizationError } from "@/lib/orpc-error";
 import { Collection } from "@/components/kumo/page";
 import { Text } from "@/components/kumo/text";
 import { Switch } from "@/components/kumo/switch";
@@ -409,6 +412,16 @@ export function WorkspaceAppTriggers({
 	const items = query.data?.items.filter(
 		(item) => !triggerId || item.trigger.id === triggerId,
 	);
+	if (!triggerId && isAuthorizationError(query.error))
+		return (
+			<section aria-label="Automatic runs" className="grid gap-3">
+				<SectionEyebrow title="Automatic runs" />
+				<Text as="p" role="body" tone="secondary" className="m-0">
+					Automatic runs and webhook addresses are for builders only. Ask a
+					builder of this workspace if you need one.
+				</Text>
+			</section>
+		);
 	if (!items?.length) return null;
 	return (
 		<section aria-label="Automatic runs" className="grid gap-3">
@@ -432,6 +445,13 @@ export function WorkspaceAppTriggers({
 									"Has not run yet"
 								)}
 							</Text>
+							{trigger.kind === "webhook" ? (
+								<WebhookAddress
+									workspaceId={workspaceId}
+									gadgetId={gadgetId}
+									triggerId={trigger.id}
+								/>
+							) : null}
 							{trigger.kind === "schedule" && !enabled ? (
 								<Text as="p" role="label" tone="secondary" className="m-0">
 									Off until you turn it on.
@@ -456,5 +476,69 @@ export function WorkspaceAppTriggers({
 				/>
 			) : null}
 		</section>
+	);
+}
+
+/** The address a webhook sender posts to, and the secret that signs the request. */
+export function WebhookAddress({
+	workspaceId,
+	gadgetId,
+	triggerId,
+}: {
+	workspaceId: string;
+	gadgetId: string;
+	triggerId: string;
+}) {
+	const [revealed, setRevealed] = useState(false);
+	const webhook = useQuery({
+		...osQuery.osAppRuntime.triggerWebhook.queryOptions({
+			input: { workspaceId, gadgetId, triggerId },
+		}),
+		retry: false,
+		staleTime: Number.POSITIVE_INFINITY,
+	});
+	if (webhook.isError)
+		return (
+			<Text as="p" role="label" tone="error" className="m-0">
+				{isAuthorizationError(webhook.error)
+					? "The webhook address is for builders only."
+					: "The webhook address could not be loaded."}
+			</Text>
+		);
+	if (!webhook.data) return null;
+	return (
+		<div className="mt-2 grid gap-2" data-webhook-address={triggerId}>
+			<Text as="p" role="label" className="m-0">
+				Webhook address
+			</Text>
+			<ClipboardText
+				text={webhook.data.url}
+				size="sm"
+				aria-label="Webhook address"
+			/>
+			{revealed ? (
+				<>
+					<SensitiveInput
+						size="sm"
+						readOnly
+						aria-label="Signing secret"
+						value={webhook.data.secret}
+					/>
+					<Text as="p" role="label" tone="secondary" className="m-0">
+						Sign <code>{"<timestamp>.<raw body>"}</code> with HMAC-SHA256 and
+						this secret, as hex. Send the Unix-seconds timestamp in{" "}
+						<code>X-Tedix-Timestamp</code> and the result in{" "}
+						<code>X-Tedix-Signature: sha256=&lt;hex&gt;</code>. Renaming the
+						trigger changes the secret, so update the sender after a rename.
+					</Text>
+				</>
+			) : (
+				<div>
+					<Button size="sm" variant="outline" onClick={() => setRevealed(true)}>
+						Reveal signing secret
+					</Button>
+				</div>
+			)}
+		</div>
 	);
 }
