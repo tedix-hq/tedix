@@ -1026,6 +1026,45 @@ it("admits and settles a repo-free task without Git, retaining its output in the
 	).toBe("A short answer.");
 });
 
+it("corrects a missing local research result once and retains the original answer", async () => {
+	const f = fixture({ executor: "opencode" });
+	f.items.splice(1);
+	f.items[0]!.metadata = { executor: "opencode", requiresRepository: false };
+	const prepare = f.deps.thread!;
+	f.deps.thread = async (...args) => ({
+		...(await prepare(...args)),
+		model: "qwen/qwen3-4b-2507",
+		modelProvider: "lmstudio",
+	});
+	const answer = "I ran on Qwen3 4B through LM Studio.";
+	f.control.declareCompleted = false;
+	f.control.finalMessage = answer;
+	const dispatcher = f.restart();
+	await dispatcher.tick();
+	await until(() => f.releases.length === 1);
+	expect(f.briefs[0]).toContain('TEDIX_LANE_RESULT {"outcome":"completed"}');
+	expect(f.briefs[0]).not.toContain("If your change is on main");
+	f.releases[0]!();
+	await until(() => f.releases.length === 2);
+	expect(f.briefs[1]).toContain("Missing result line");
+	f.control.finalMessage = 'TEDIX_LANE_RESULT {"outcome":"completed"}';
+	f.releases[1]!();
+	await dispatcher.drain();
+	expect(
+		f.events.filter(
+			(event) => event.verb === "start" && event.args[4] === "work",
+		),
+	).toHaveLength(1);
+	const settlement = f.events.find((event) => event.verb === "settle")!;
+	expect(settlement.args[settlement.args.indexOf("--outcome") + 1]).toBe(
+		"succeeded",
+	);
+	expect(settlement.args[settlement.args.indexOf("--note") + 1]).toContain(
+		answer,
+	);
+	expect(f.events.filter(requestsCompletion)).toHaveLength(1);
+});
+
 it.each(["research", "coding"])(
 	"keeps repository provisioning for %s when repository access is required",
 	async (kind) => {

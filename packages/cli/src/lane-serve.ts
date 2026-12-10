@@ -1757,6 +1757,7 @@ interface Receipt {
 	pendingCommitProof?: string;
 	laneResult?: LaneResult;
 	resultCorrectionRequested?: boolean;
+	answerBeforeResultCorrection?: string;
 	resultFormatError?: boolean;
 	decisionResponseId?: string;
 	waitResponseId?: string;
@@ -9983,6 +9984,7 @@ export class LaneDispatcher {
 						model: adopted.model,
 						nativeAgentTurn: adopted.nativeAgentTurn,
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
+						answerBeforeResultCorrection: adopted.answerBeforeResultCorrection,
 						tediTurn: adopted.tediTurn,
 						...(adopted.session?.startsWith("t3:")
 							? {
@@ -11825,7 +11827,24 @@ ${message.body}`,
 				: undefined;
 			const verificationInstruction =
 				"Agents own testing and verification. Do console and dashboard proof steps yourself with authorized browser or computer use, or route them to an agent that has that access. This includes clicking controls, submitting test answers on test accounts, and collecting proof. Never ask the owner to run a test, supply a test answer, or collect evidence. Only sign-in, consent and MFA go to the person in a verification flow; never act as them. Use test identities or a scoped verification tool for owner-only surfaces. If no authorized verification path is available, report the missing capability rather than turning the test into an owner question.";
-			const resultInstruction = `${verificationInstruction}\n\n${checkResultInstruction ?? standardResultInstruction}`;
+			const localResearch =
+				item.workKind === "research" &&
+				!isCheck &&
+				!executorTraits.schemaResult &&
+				this.localModelRoutes().has(
+					hosted
+						? t3ProviderKey(thread.modelProvider, thread.model)
+						: `${executor}/${thread.modelProvider}`,
+				);
+			const localResultInstruction = `Write your answer first. End your final answer with exactly one TEDIX_LANE_RESULT JSON line without backticks. A successful reply has this layout:
+
+[Your actual answer to the task]
+TEDIX_LANE_RESULT {"outcome":"completed"}
+
+Use "completed" only when you met the accepted outcome.
+If work remains, use "incomplete" and add "remaining" with what still needs doing. You can include "evidenceRefs" with links to saved evidence.
+If waiting on an existing canonical user request, use "waiting_on_user" and include its interactionId, requestVersion, orgId and userId. For a known blocker, use "blocked" and include the blocker object. For an explicit future start use "deferred" with reason and notBefore (UTC). Follow the standing rules for requests and approvals.`;
+			const resultInstruction = `${verificationInstruction}\n\n${localResearch ? localResultInstruction : (checkResultInstruction ?? standardResultInstruction)}`;
 			// A continued session already has the task; it only learns why it stopped.
 			let firstBrief = adopted
 				? `The Tedix app restarted while you were working on Work ${item.id}, so your last turn was cut off. Continue where you stopped in ${repo}: ${receipt.repoFree ? "check your earlier output and working files" : "check Git and what you already did"} before repeating anything. You still hold Attempt ${receipt.attemptId}; do not start, settle or complete it.\n\n${isCheck && item.description ? `${item.description}\n\n` : ""}${resultInstruction}`
@@ -11878,6 +11897,7 @@ ${message.body}`,
 					);
 				}
 				if (run.launching) {
+					if (run.launching.length) delete receipt.answerBeforeResultCorrection;
 					steps.applied(run.launching);
 					run.launching = undefined;
 					void steps.flush();
@@ -12495,11 +12515,17 @@ ${message.body}`,
 					)
 						break;
 					try {
-						readDeclaration(turnMessage(), () => {});
+						const declaration = readDeclaration(turnMessage(), () => {});
+						if (localResearch && !declaration)
+							throw new Error("Missing result line.");
 						break;
 					} catch (error) {
 						correction = `Resend only your corrected result for this Work. Do not repeat the work or change its outcome. Validation error: ${formatLaneResultValidationError(error).slice(0, 900)}`;
 						receipt.resultCorrectionRequested = true;
+						if (localResearch)
+							receipt.answerBeforeResultCorrection = activityOutcomeText(
+								turnMessage(),
+							).slice(0, 1800);
 						this.save(path, receipt);
 					}
 				}
@@ -12689,7 +12715,9 @@ ${message.body}`,
 						finalMessage,
 					));
 			if (!lostContact)
-				receipt.note = activityOutcomeText(finalMessage).slice(0, 1800);
+				receipt.note =
+					receipt.answerBeforeResultCorrection ??
+					activityOutcomeText(finalMessage).slice(0, 1800);
 			if (providerFault && providerFailure) {
 				receipt.note = `${providerFailure}. Work can retry after backoff.`;
 			}
@@ -13962,7 +13990,9 @@ ${message.body}`,
 		const isCheck = item.metadata?.reviewStep === "check";
 		const admitted = admittedLaneFence({ ...item, version: receipt.version });
 		receipt.outcome = "succeeded";
-		receipt.note = activityOutcomeText(evidence.finalMessage).slice(0, 1800);
+		receipt.note =
+			receipt.answerBeforeResultCorrection ??
+			activityOutcomeText(evidence.finalMessage).slice(0, 1800);
 		receipt.pendingCommitProof = evidence.finalMessage;
 		let declaration: LaneResultDeclaration | undefined;
 		try {
