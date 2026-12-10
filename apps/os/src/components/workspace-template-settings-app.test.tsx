@@ -7,6 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 const controlPlane = vi.hoisted(() => ({
 	listWorkspaceTemplateSets: vi.fn(),
 	listWorkspaceTemplateSetRevisions: vi.fn(),
+	diffWorkspaceTemplateSetRevisions: vi.fn(),
 	rollbackWorkspaceTemplateSetRevision: vi.fn(),
 	createWorkspaceTemplateSet: vi.fn(),
 	publishWorkspaceTemplateSetRevision: vi.fn(),
@@ -102,6 +103,93 @@ function button(root: ParentNode, label: string) {
 	if (!match) throw new Error(`Button "${label}" is missing`);
 	return match;
 }
+
+it("compares a shared set revision with its latest version and shows a refused comparison", async () => {
+	vi.clearAllMocks();
+	const older = { ...revision(1), scope: "system", organizationId: null };
+	const latest = { ...revision(3), scope: "system", organizationId: null };
+	const other = { ...latest, id: "other-3", slug: "other", name: "Other set" };
+	const refusal = "Revisions do not belong to the same workspace template set";
+	controlPlane.listWorkspaceTemplateSets.mockResolvedValue({
+		data: [latest, other],
+	});
+	controlPlane.listWorkspaceTemplateSetRevisions
+		.mockResolvedValueOnce({ data: [latest, older] })
+		.mockResolvedValueOnce({ data: [other, older] });
+	controlPlane.diffWorkspaceTemplateSetRevisions
+		.mockResolvedValueOnce({
+			fromRevisionId: older.id,
+			toRevisionId: latest.id,
+			changes: [
+				{
+					path: "$.project.name",
+					kind: "changed",
+					before: "Old",
+					after: "New",
+				},
+				{ path: "$.project.apps", kind: "added", after: ["notes"] },
+				{ path: "$.project.description", kind: "removed", before: "Retired" },
+			],
+		})
+		.mockRejectedValueOnce({ code: "BAD_REQUEST", message: refusal });
+
+	const { container, cleanup } = render();
+	try {
+		await flush();
+		const [firstSet, secondSet] = container.querySelectorAll(
+			'[aria-label="Workspace template sets"] > li',
+		);
+		if (!firstSet || !secondSet) throw new Error("Expected two template sets");
+		await act(async () => button(firstSet, "Revisions").click());
+		await flush();
+		expect(
+			controlPlane.diffWorkspaceTemplateSetRevisions,
+		).not.toHaveBeenCalled();
+		const compare = "Compare version 1 with the latest";
+		await act(async () => button(firstSet, compare).click());
+		await flush();
+		expect(
+			controlPlane.diffWorkspaceTemplateSetRevisions,
+		).toHaveBeenLastCalledWith(
+			{ id: older.id, otherId: latest.id },
+			expect.anything(),
+		);
+		const panel = firstSet.querySelector(
+			'[aria-label="Changes from version 1 to version 3"]',
+		);
+		const paths = Array.from(
+			panel?.querySelectorAll('[aria-label="Template changes"] li') ?? [],
+			(row) => row.textContent,
+		);
+		expect(paths).toEqual([
+			expect.stringContaining('project.name"Old" → "New"'),
+			expect.stringContaining('project.appsNow ["notes"]'),
+			expect.stringContaining('project.descriptionWas "Retired"'),
+		]);
+
+		await act(async () => button(secondSet, "Revisions").click());
+		await flush();
+		expect(
+			container.querySelector('[aria-label="Template changes"]'),
+		).toBeNull();
+		await act(async () => button(secondSet, compare).click());
+		await flush();
+		expect(
+			controlPlane.diffWorkspaceTemplateSetRevisions,
+		).toHaveBeenLastCalledWith(
+			{ id: older.id, otherId: other.id },
+			expect.anything(),
+		);
+		expect(
+			secondSet.querySelector('[data-slot="load-error-help"]')?.textContent,
+		).toBe(refusal);
+		expect(
+			secondSet.querySelector('[aria-label="Template changes"]'),
+		).toBeNull();
+	} finally {
+		cleanup();
+	}
+});
 
 it("lists template sets and restores an older revision only after confirmation", async () => {
 	const [v1, v2, v3, v4] = [revision(1), revision(2), revision(3), revision(4)];

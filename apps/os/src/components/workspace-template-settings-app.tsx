@@ -22,11 +22,13 @@ import { KumoSelect } from "@/components/kumo/select";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
 import { ListSkeleton } from "@/components/list-skeleton";
+import { PolicyDiffList } from "@/components/tedi-policy-history";
 import { errorMessage, orpcErrorCode } from "@/lib/orpc-error";
 import {
 	osQuery,
 	osQueryKeys,
 	tediRosterQueryOptions,
+	workspaceTemplateSetDiffQueryOptions,
 } from "@/lib/os-query-options";
 
 const ROSTER_LIMIT = 100;
@@ -472,6 +474,44 @@ function PublishRevisionEditor({
 	);
 }
 
+function TemplateSetDiff({
+	from,
+	to,
+}: {
+	from: WorkspaceTemplateSet;
+	to: WorkspaceTemplateSet;
+}) {
+	const diff = useQuery(workspaceTemplateSetDiffQueryOptions(from.id, to.id));
+	const label = `Changes from version ${from.version} to version ${to.version}`;
+	const refused = orpcErrorCode(diff.error) === "BAD_REQUEST";
+	return (
+		<section aria-label={label} className="grid min-w-0 gap-1.5">
+			<Text as="span" role="label" tone="secondary">
+				{label}
+			</Text>
+			{diff.isPending ? (
+				<div role="status" aria-label="Loading changes">
+					<ListSkeleton rows={1} />
+				</div>
+			) : diff.isError ? (
+				<LoadError
+					title="The changes could not be loaded"
+					help={refused ? errorMessage(diff.error) : undefined}
+					error={refused ? undefined : diff.error}
+					onRetry={refused ? undefined : () => void diff.refetch()}
+					retrying={diff.isFetching}
+				/>
+			) : (
+				<PolicyDiffList
+					changes={diff.data.changes}
+					label="Template changes"
+					emptyLabel="These versions have the same templates."
+				/>
+			)}
+		</section>
+	);
+}
+
 function TemplateSetRevisions({
 	revisionId,
 	canRestore,
@@ -482,6 +522,7 @@ function TemplateSetRevisions({
 	const queryClient = useQueryClient();
 	const [offset, setOffset] = useState(0);
 	const [tediId, setTediId] = useState<string | null>(null);
+	const [comparedId, setComparedId] = useState<string | null>(null);
 	const [confirmation, setConfirmation] = useState<{
 		tediId: string;
 		tediName: string;
@@ -594,35 +635,54 @@ function TemplateSetRevisions({
 			)}
 			<Collection aria-label="Revisions">
 				{list.map((revision) => (
-					<li
-						className="flex items-start justify-between gap-3 px-3 py-2"
-						key={revision.id}
-					>
-						<div className="min-w-0">
-							<Text weight="medium">Version {revision.version}</Text>
-							{revision.changeSummary && (
-								<Text role="label" tone="secondary">
-									{revision.changeSummary}
-								</Text>
+					<li className="grid min-w-0 gap-2 px-3 py-2" key={revision.id}>
+						<div className="flex flex-wrap items-start justify-between gap-3">
+							<div className="min-w-0">
+								<Text weight="medium">Version {revision.version}</Text>
+								{revision.changeSummary && (
+									<Text role="label" tone="secondary">
+										{revision.changeSummary}
+									</Text>
+								)}
+							</div>
+							{head && revision.id !== head.id && (
+								<div className="flex gap-2">
+									<Button
+										size="sm"
+										variant="outline"
+										aria-label={`Compare version ${revision.version} with the latest`}
+										aria-expanded={comparedId === revision.id}
+										onClick={() =>
+											setComparedId((id) =>
+												id === revision.id ? null : revision.id,
+											)
+										}
+									>
+										Compare
+									</Button>
+									{selected && revision.version < selected.current.version && (
+										<Button
+											size="sm"
+											variant="outline"
+											aria-label={`Restore version ${revision.version}`}
+											onClick={() => {
+												restore.reset();
+												setConfirmation({
+													tediId: selected.id,
+													tediName: selected.name,
+													current: selected.current,
+													target: revision,
+												});
+											}}
+										>
+											Restore
+										</Button>
+									)}
+								</div>
 							)}
 						</div>
-						{selected && revision.version < selected.current.version && (
-							<Button
-								size="sm"
-								variant="outline"
-								aria-label={`Restore version ${revision.version}`}
-								onClick={() => {
-									restore.reset();
-									setConfirmation({
-										tediId: selected.id,
-										tediName: selected.name,
-										current: selected.current,
-										target: revision,
-									});
-								}}
-							>
-								Restore
-							</Button>
+						{head && revision.id !== head.id && comparedId === revision.id && (
+							<TemplateSetDiff from={revision} to={head} />
 						)}
 					</li>
 				))}

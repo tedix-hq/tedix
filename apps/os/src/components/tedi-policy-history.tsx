@@ -83,18 +83,22 @@ export function toggleComparedRevision(
 
 export function PolicyDiffList({
 	changes,
+	label = "Policy changes",
+	emptyLabel = "These versions have the same policy rules.",
 }: {
 	changes: readonly ControlPlaneDiffEntry[];
+	label?: string;
+	emptyLabel?: string;
 }) {
 	if (changes.length === 0) {
 		return (
 			<Text as="span" role="label" tone="secondary">
-				These versions have the same policy rules.
+				{emptyLabel}
 			</Text>
 		);
 	}
 	return (
-		<ul className="m-0 grid list-none gap-1.5 p-0" aria-label="Policy changes">
+		<ul className="m-0 grid list-none gap-1.5 p-0" aria-label={label}>
 			{changes.map((change) => (
 				<li key={change.path} className="grid min-w-0 gap-0.5">
 					<span className="flex min-w-0 flex-wrap items-center gap-1.5">

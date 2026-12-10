@@ -1937,6 +1937,14 @@ export const runtimeProfileDiffQueryOptions = (id: string, otherId: string) =>
 		input: { id, otherId },
 	});
 
+export const workspaceTemplateSetDiffQueryOptions = (
+	id: string,
+	otherId: string,
+) =>
+	osQuery.controlPlane.diffWorkspaceTemplateSetRevisions.queryOptions({
+		input: { id, otherId },
+	});
+
 export const runtimeEventsQueryOptions = (
 	input: ClientInput<typeof osApi.cognitiveRuntime.listEvents>,
 ) => osQuery.cognitiveRuntime.listEvents.queryOptions({ input });
