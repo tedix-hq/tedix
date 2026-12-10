@@ -9840,11 +9840,11 @@ describe("stopped, failed and interrupted turns", () => {
 		]);
 		const ws = workspace();
 		await ws.scriptModel(scope, [
+			{ code: "export default async () => 'saved result'" },
 			{
-				code: "export default async () => 'saved result'",
-				tokensPerSecond: 16,
+				code: "export default async () => 'unfinished result'",
+				pauseAfterToolStart: true,
 			},
-			{ code: `export default async () => '${"word ".repeat(100)}'` },
 		]);
 		const turn = await ws.sendTurn(scope, {
 			actorId: "u1",
@@ -9863,6 +9863,7 @@ describe("stopped, failed and interrupted turns", () => {
 							event.type === "step.started" &&
 							event.label === "Planning the next step",
 					).length,
+				{ timeout: 10_000 },
 			)
 			.toBe(2);
 		await runInDurableObject(ws, (_instance, state) =>

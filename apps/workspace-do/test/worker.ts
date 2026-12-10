@@ -20,6 +20,7 @@ import {
 	fauxText,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
+import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import type { Message } from "@earendil-works/pi-ai";
 import {
@@ -55,7 +56,7 @@ export { OrganizationLogStore } from "../src/organization-log";
 export { OrganizationInteractionStore } from "../src/organization-interaction-store";
 
 export type ScriptStep =
-	| { code: string; tokensPerSecond?: number }
+	| { code: string; tokensPerSecond?: number; pauseAfterToolStart?: boolean }
 	| { waitForApprovalId: string; reply: string; tokensPerSecond?: number }
 	| {
 			text: string;
@@ -562,6 +563,17 @@ function scriptedModel(script: ScriptStep[], modelId?: string): ModelPort {
 			maxOutputTokens: 4_000,
 			stream: (context, options) => {
 				const step = script[stepIndex++];
+				if (step && "code" in step && step.pauseAfterToolStart) {
+					const stream = new AssistantMessageEventStream();
+					const partial = fauxAssistantMessage(fauxToolCall(RUN_CODE_TOOL, {}));
+					stream.push({ type: "toolcall_start", contentIndex: 0, partial });
+					options?.signal?.addEventListener(
+						"abort",
+						() => stream.end({ ...partial, stopReason: "aborted" }),
+						{ once: true },
+					);
+					return stream;
+				}
 				if (
 					step &&
 					"text" in step &&
