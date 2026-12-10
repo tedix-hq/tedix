@@ -5,6 +5,7 @@ import {
 	BillingCreditUsage,
 } from "@/components/billing-credit-usage";
 import { BillingCard, BillingCardSkeleton } from "@/components/billing-card";
+import { BillingDailyUsage } from "@/components/billing-daily-usage";
 import { BillingMetersCard } from "@/components/billing-meters";
 import { RestrictedNotice } from "@/components/restricted-notice";
 import { OS_COPY } from "@/shared/os-copy";
@@ -228,6 +229,7 @@ function AdminBillingBody({
 				</TabsList>
 				<TabsContent value="overview" className="space-y-4 pt-4">
 					<BillingCreditBalance credits={overview.data.credits} />
+					<BillingDailyUsage />
 					<BillingMetersCard meters={overview.data.credits.meters} />
 					<CostDrilldownPanel />
 					<CloudflarePlatformCosts />

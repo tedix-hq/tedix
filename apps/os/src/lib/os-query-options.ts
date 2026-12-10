@@ -12,6 +12,7 @@ import {
 	loadAppRuntimeCode,
 	type AppRuntimeLoadedCode,
 } from "@/lib/app-runtime-code-store";
+import type { BillingUsageWindow } from "@tedix/api-contract/schemas/billing";
 import type { AppRuntimeCode } from "@tedix/api-contract/schemas/os-app-runtime";
 import type { ListCatalogAppsInput } from "@tedix/api-contract/schemas/catalog";
 import type { OsSidebarPage } from "@tedix/api-contract/schemas/os-workspaces";
@@ -1770,6 +1771,10 @@ export const billingPlansQueryOptions = () =>
 /** Entitlement, balance, period totals, and plan limits — no `.input()`. */
 export const billingOverviewQueryOptions = () =>
 	osQuery.billing.getOverview.queryOptions({});
+
+/** Each UTC day's share of the monthly credit allowance, by credit kind. */
+export const billingDailyUsageQueryOptions = (window: BillingUsageWindow) =>
+	osQuery.billing.getDailyUsage.queryOptions({ input: { window } });
 
 /** One-time credit packs an owner can buy; no `.input()`. */
 export const billingTopUpPacksQueryOptions = () =>

@@ -310,6 +310,7 @@ export const BillingCatalogPlanSchema = BillingPlanSchema.extend({
 export type BillingCatalogPlan = z.infer<typeof BillingCatalogPlanSchema>;
 
 export const BillingUsageWindowSchema = z.enum(["month", "30d", "7d"]);
+export type BillingUsageWindow = z.infer<typeof BillingUsageWindowSchema>;
 
 export const BillingDailyUsageSchema = z.array(
 	z.object({
@@ -319,6 +320,7 @@ export const BillingDailyUsageSchema = z.array(
 		toolPercent: z.number().nonnegative(),
 	}),
 );
+export type BillingDailyUsage = z.infer<typeof BillingDailyUsageSchema>;
 
 export const AGENT_USAGE_ENTRY = "tedix:app/usage";
 export const AgentUsagePeriodSchema = z.enum(["24h", "7d", "30d", "90d"]);
