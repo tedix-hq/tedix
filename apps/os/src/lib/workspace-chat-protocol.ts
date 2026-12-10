@@ -442,6 +442,15 @@ export type WorkspaceChatLedgerEvent =
 			name: string;
 	  })
 	| (Stamped & {
+			/** A picture an app step returned, shown under the answer. */
+			type: "image.shown";
+			turnId: string;
+			imageId: string;
+			mimeType: string;
+			/** Base64 bytes. */
+			data: string;
+	  })
+	| (Stamped & {
 			/** A live view for the answer, rendered in the sandboxed widget frame. */
 			type: "view.shown";
 			turnId: string;
@@ -653,6 +662,7 @@ const LEDGER_TYPES = new Set<WorkspaceChatLedgerEvent["type"]>([
 	"approval.decided",
 	"approval.executed",
 	"view.shown",
+	"image.shown",
 	"schedule.registered",
 	"connection.requested",
 	"connections.proposed",

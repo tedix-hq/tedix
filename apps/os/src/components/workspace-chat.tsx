@@ -200,6 +200,7 @@ import {
 	activeTurn,
 	type ChatApproval,
 	type ChatStep,
+	type ChatToolImage,
 	type ChatTurn,
 	type WorkspaceChatState,
 	elapsedLabel,
@@ -2168,6 +2169,9 @@ function TurnView({
 						</Suspense>
 					</div>
 				))}
+				{turn.images?.map((image) => (
+					<ToolImage image={image} key={image.imageId} />
+				))}
 				{stopped ? (
 					<TurnStopped
 						turn={turn}
@@ -4044,5 +4048,29 @@ function Composer({
 				</div>
 			</div>
 		</form>
+	);
+}
+
+const TOOL_IMAGE_TYPES = new Set([
+	"image/png",
+	"image/jpeg",
+	"image/webp",
+	"image/gif",
+]);
+
+/** A picture an app step returned. Only checked base64 pictures reach the chat. */
+function ToolImage({ image }: { image: ChatToolImage }) {
+	if (
+		!TOOL_IMAGE_TYPES.has(image.mimeType) ||
+		!/^[A-Za-z0-9+/]+={0,2}$/.test(image.data)
+	)
+		return null;
+	return (
+		<img
+			alt="Picture returned by an app"
+			className="workspace-chat-image-preview workspace-chat-tool-image"
+			data-testid="workspace-chat-tool-image"
+			src={`data:${image.mimeType};base64,${image.data}`}
+		/>
 	);
 }

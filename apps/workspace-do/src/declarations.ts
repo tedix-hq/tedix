@@ -241,6 +241,7 @@ interface Apps {
    * Run one declared app step as the person who sent this message, with input matching that step's input shape.
    * When a person asks for something an app's steps do, use the step; never edit the app's files or Outputs by hand to imitate it.
    * A read step runs at once. A write step runs at once in Auto and asks the person in the other modes. Read only refuses it.
+   * PNG, JPEG, WebP or GIF pictures in the result ({ type: "image", data, mimeType } or a data:image base64 URL, 512 KB each, four per answer) are shown to the person under your answer; do not repeat their data.
    */
   run(input: { appId: string; name: string; input?: Record<string, unknown> }): Promise<{ result: unknown }>;
   /**

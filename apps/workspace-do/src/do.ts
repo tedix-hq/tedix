@@ -298,6 +298,7 @@ import { SqlMemoryAdapter } from "./memory-adapter";
 import { callFailureText, unsavableTextError } from "./call-failure";
 import type { CreatedApp, WorkspaceSnapshot } from "./data-port";
 import { MAX_VIEWS_PER_TURN } from "./views";
+import { MAX_TOOL_IMAGES_PER_TURN } from "./tool-images";
 import {
 	createWebPort,
 	type FetchFn,
@@ -977,6 +978,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 	>();
 	/** Views each running turn has put in its answer. */
 	readonly #viewsShown = new Map<string, number>();
+	readonly #toolImagesShown = new Map<string, number>();
 	/** Live preview links are sender-only and never enter the event ledger. */
 	readonly #browserViews = new Map<
 		string,
@@ -7966,6 +7968,21 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					...view,
 				});
 			},
+			showToolImages: (images) => {
+				const shown = this.#toolImagesShown.get(turn.turnId) ?? 0;
+				const room = Math.max(0, MAX_TOOL_IMAGES_PER_TURN - shown);
+				this.#toolImagesShown.set(
+					turn.turnId,
+					shown + Math.min(room, images.length),
+				);
+				for (const image of images.slice(0, room))
+					this.#events.append(turn.conversationId, {
+						type: "image.shown",
+						turnId: turn.turnId,
+						imageId: crypto.randomUUID(),
+						...image,
+					});
+			},
 			viewAppSlug: () => this.#viewAppSlug(scope.organizationId),
 			requestConnection,
 		});
@@ -9762,6 +9779,7 @@ export class WorkspaceDO extends TenantStore<WorkspaceEnv> {
 					this.#codeRuns.delete(turnId);
 					this.#forgetTurnConnections(turnId);
 					this.#viewsShown.delete(turnId);
+					this.#toolImagesShown.delete(turnId);
 					this.#turnPolicies.delete(turnId);
 					this.#store.delete(`turn-checkpoint:${turnId}`);
 					this.#store.delete(`approve-all:${turnId}`);

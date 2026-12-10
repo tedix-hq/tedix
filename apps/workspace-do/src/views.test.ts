@@ -3,6 +3,7 @@ import { createInMemoryAdapters } from "@tedix/agent-governance/in-memory";
 import { buildWorkspaceBindings } from "./bindings";
 import type { WorkspaceDataPort } from "./data-port";
 import { buildView, MAX_VIEW_BYTES, type ShownView } from "./views";
+import type { ToolImage } from "./tool-images";
 
 describe("workspace views", () => {
 	test("a record list becomes a table the widget frame can render", () => {
@@ -102,5 +103,43 @@ describe("workspace views", () => {
 		};
 		expect(result.shown).toBe(true);
 		expect(shown.map((view) => view.viewId)).toEqual([result.viewId]);
+	});
+
+	test("pictures an app step returns are shown, JPEG as well as PNG", async () => {
+		const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2w==";
+		const png = "iVBORw0KGgoAAAANSUhEUg==";
+		const shown: ToolImage[][] = [];
+		const result = {
+			content: [
+				{ type: "image", mimeType: "image/jpg", data: jpeg },
+				// A label that does not match the bytes is not shown.
+				{ type: "image", mimeType: "image/jpeg", data: png },
+			],
+			thumbnail: `data:image/png;base64,${png}`,
+		};
+		const env = buildWorkspaceBindings({
+			data: {
+				listAppOperations: async () => ({
+					appId: "app",
+					revisionId: "r",
+					operations: [{ name: "photo", input: {}, effect: "read" }],
+				}),
+				runAppOperation: async () => ({ result }),
+			} as unknown as WorkspaceDataPort,
+			...createInMemoryAdapters(),
+			actor: { id: "agent", kind: "tedi", organizationId: "o" },
+			source: { surface: "workspace_object", traceId: "t" },
+			showToolImages: (images) => shown.push(images),
+		});
+		const apps = env.apps as { run(input: unknown): Promise<unknown> };
+		expect(await apps.run({ appId: "app", name: "photo" })).toEqual({
+			result,
+		});
+		expect(shown).toEqual([
+			[
+				{ mimeType: "image/jpeg", data: jpeg },
+				{ mimeType: "image/png", data: png },
+			],
+		]);
 	});
 });

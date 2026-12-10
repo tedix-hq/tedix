@@ -661,6 +661,11 @@
 	object-fit: contain;
 }
 
+/* A picture an app step returned, under the answer. */
+.workspace-chat-tool-image {
+	margin-top: 8px;
+}
+
 /* A sent picture opens larger when tapped. */
 .workspace-chat-image-open {
 	display: block;

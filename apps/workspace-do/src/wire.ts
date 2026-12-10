@@ -252,6 +252,15 @@ export type WireEventBody =
 			name: string;
 	  }
 	| {
+			/** A picture an app step returned, shown under the turn's answer. */
+			type: "image.shown";
+			turnId: string;
+			imageId: string;
+			mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+			/** Base64 bytes, checked against the type's file signature. */
+			data: string;
+	  }
+	| {
 			/** A live view for the turn's answer, rendered in the widget frame. */
 			type: "view.shown";
 			turnId: string;

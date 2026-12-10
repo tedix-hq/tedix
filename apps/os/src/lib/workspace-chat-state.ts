@@ -88,6 +88,9 @@ export type ChatApproval = {
 	};
 };
 
+/** A picture an app step returned during the turn. */
+export type ChatToolImage = { imageId: string; mimeType: string; data: string };
+
 export type ChatView = {
 	viewId: string;
 	appSlug: string;
@@ -182,6 +185,8 @@ export type ChatTurn = {
 	added?: ChatQueuedMessage[];
 	/** Live views the agent put in its answer, in the order shown. */
 	views?: ChatView[];
+	/** Pictures app steps returned in this turn, in the order they came. */
+	images?: ChatToolImage[];
 	schedules?: Array<{ gadgetId: string; triggerId: string; name: string }>;
 	/** Accounts the agent asked for in this turn, one per source. */
 	connectionRequests?: ChatConnectionRequest[];
@@ -809,6 +814,23 @@ export function applyWorkspaceChatEvent(
 									resourceUri: event.resourceUri,
 									title: event.title,
 									toolResult: event.toolResult,
+								},
+							],
+						},
+			);
+			break;
+		case "image.shown":
+			turns = place(event.turnId)((turn) =>
+				turn.images?.some((image) => image.imageId === event.imageId)
+					? turn
+					: {
+							...turn,
+							images: [
+								...(turn.images ?? []),
+								{
+									imageId: event.imageId,
+									mimeType: event.mimeType,
+									data: event.data,
 								},
 							],
 						},

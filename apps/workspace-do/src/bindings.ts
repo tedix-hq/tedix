@@ -7,6 +7,7 @@ import {
 	GUEST_CRON_TOOL,
 } from "@tedix/api-contract/schemas/tedi-guest-turn";
 import { fileActionWrite, parseWorkspaceFileAction } from "./file-actions";
+import { findToolImages, type ToolImage } from "./tool-images";
 import type { AvailableWorkspaceConnection } from "@tedix/api-contract/schemas/workspace-available-connections";
 /**
  * The objects the sandbox `env` exposes. Each is a plain object over the
@@ -115,6 +116,8 @@ export interface BindingDeps {
 	onRecorded?: (record: ChangeRecord) => void;
 	/** Puts a view in the running turn's answer; throws past the turn's limit. */
 	showView?: (view: ShownView) => void;
+	/** Shows pictures an app step returned in the running turn's answer; absent outside a chat turn. */
+	showToolImages?: (images: ToolImage[]) => void;
 	/** The workspace organization's gateway app, which serves its views. */
 	viewAppSlug?: () => Promise<string>;
 	/** Web page reads for the running conversation; absent outside a chat turn. */
@@ -365,10 +368,17 @@ export function buildWorkspaceBindings(
 	);
 	// An app step's effect is known only once its declaration is read, so a
 	// step that only reads runs, and any other follows the approval mode.
+	// Pictures a step returns are shown under the answer; the model still gets the result.
+	const runAppStep = async (input: RunAppOperation) => {
+		const run = await data.runAppOperation(input);
+		const images = findToolImages(run?.result);
+		if (images.length) deps.showToolImages?.(images);
+		return run;
+	};
 	const appStepGate = wrapBinding(
 		{
-			read: (input: RunAppOperation) => data.runAppOperation(input),
-			write: (input: RunAppOperation) => data.runAppOperation(input),
+			read: runAppStep,
+			write: runAppStep,
 		},
 		{
 			...common,
