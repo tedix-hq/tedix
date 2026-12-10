@@ -19,10 +19,12 @@ vi.mock("@/lib/api", () => ({
 			readCore: vi.fn(),
 			editCore: vi.fn(),
 			readNote: vi.fn(),
+			writeNote: vi.fn(),
 			listCoreVersions: vi.fn(),
 			restoreCoreVersion: vi.fn(),
 			listRevisions: vi.fn(),
 			reviewRevision: vi.fn(),
+			rollbackRevision: vi.fn(),
 		},
 		members: { listMembers: vi.fn() },
 	},
@@ -215,18 +217,98 @@ async function type(textarea: HTMLTextAreaElement, text: string) {
 describe("CoreMemory", () => {
 	it("shows a member without update rights the memory read-only", async () => {
 		vi.mocked(useCanManageTedis).mockReturnValue(false);
+		api.readNote.mockResolvedValueOnce({
+			name: "deploy-steps",
+			description: "How we ship",
+			content: "Check the deployment.",
+			version: 2,
+			updatedAt: "2026-12-09T10:00:00.000Z",
+		});
 		await mount();
+		await click(buttons("deploy-steps · How we ship")[0]);
 
 		expect(host.textContent).toContain("Ada prefers short updates.");
 		expect(host.textContent).toContain("deploy-steps · How we ship");
+		expect(host.textContent).toContain("Check the deployment.");
 		expect(host.textContent).toContain(
 			"Changing it needs the Update tedis permission.",
 		);
-		for (const label of ["Edit", "Approve", "Reject", "Restore this version"])
+		for (const label of [
+			"Add note",
+			"Edit",
+			"Approve",
+			"Reject",
+			"Restore this version",
+		])
 			expect(buttons(label)).toHaveLength(0);
 		expect(host.textContent).not.toContain("Memory history");
 		expect(api.listCoreVersions).not.toHaveBeenCalled();
 		expect(api.listRevisions).not.toHaveBeenCalled();
+	});
+
+	it("adds a note and restores an earlier note revision, refreshing after both actions", async () => {
+		let core = memory("Ada prefers short updates.", "Quarterly ledger close.");
+		const added = { name: "audit-steps", description: "How we audit" };
+		let existing = {
+			...core.notes[0]!,
+			content: "Ship on Friday.",
+			version: 2,
+			updatedAt: core.updatedAt,
+		};
+		let noteRevisions = [receipt(2, "approved"), receipt(1, "approved")];
+		api.readCore.mockImplementation(async () => core);
+		api.readNote.mockImplementationOnce(async () => existing);
+		api.listRevisions.mockImplementation(async ({ name }) => ({
+			revisions: name ? noteRevisions : [receipt(3, "pending")],
+		}));
+		api.writeNote.mockImplementationOnce(async () => {
+			core = { ...core, notes: [...core.notes, added] };
+			return { status: "saved" };
+		});
+		api.rollbackRevision.mockImplementationOnce(async () => {
+			existing = { ...existing, content: "Ship on Tuesday.", version: 3 };
+			api.readNote.mockResolvedValueOnce(existing);
+			const restored = { ...receipt(3, "approved"), rolledBackFrom: "rev-1" };
+			noteRevisions = [restored, ...noteRevisions];
+			return restored;
+		});
+		await mount();
+
+		await click(buttons("Add note")[0]);
+		host.querySelector<HTMLInputElement>('input[name="name"]')!.value =
+			added.name;
+		host.querySelector<HTMLInputElement>('input[name="description"]')!.value =
+			added.description;
+		await type(
+			host.querySelector('textarea[name="content"]')!,
+			"Check the ledger.",
+		);
+		await click(buttons("Save note")[0]);
+
+		expect(api.writeNote).toHaveBeenCalledWith({
+			tediId: TEDI_ID,
+			...added,
+			content: "Check the ledger.",
+		});
+		expect(buttons("audit-steps · How we audit")).toHaveLength(1);
+
+		await click(buttons("deploy-steps · How we ship")[0]);
+		expect(host.textContent).toContain("Ship on Friday.");
+		expect(buttons("Restore revision 2")).toHaveLength(0);
+		await click(buttons("Restore revision 1")[0]);
+
+		expect(api.rollbackRevision).toHaveBeenCalledWith({
+			tediId: TEDI_ID,
+			name: "deploy-steps",
+			revisionId: "rev-1",
+		});
+		expect(host.textContent).toContain("Ship on Tuesday.");
+		expect(buttons("Restore revision 2")).toHaveLength(1);
+		expect(
+			api.listRevisions.mock.calls.filter(
+				([input]) => input.tediId === TEDI_ID && input.name === "deploy-steps",
+			),
+		).toHaveLength(2);
 	});
 
 	it("names who last changed each section", async () => {

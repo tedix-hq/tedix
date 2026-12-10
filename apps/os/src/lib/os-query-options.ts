@@ -1516,6 +1516,11 @@ export const tediCoreMemoryRevisionsQueryOptions = (tediId: string) =>
 export const tediMemoryNoteQueryOptions = (tediId: string, name: string) =>
 	osQuery.tediMemory.readNote.queryOptions({ input: { tediId, name } });
 
+export const tediMemoryNoteRevisionsQueryOptions = (
+	tediId: string,
+	name: string,
+) => osQuery.tediMemory.listRevisions.queryOptions({ input: { tediId, name } });
+
 export const tediExpertiseQueryOptions = (tediId: string) =>
 	osQuery.memoryGraph.expertise.queryOptions({ input: { tediId } });
 
