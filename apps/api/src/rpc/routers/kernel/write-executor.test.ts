@@ -2091,11 +2091,17 @@ describe("approved owner tool call replay", () => {
 		});
 	});
 
-	it("aborts a tool re-published as read-only", async () => {
+	it("runs an approved read, such as listing secret names", async () => {
+		let called = false;
 		const service = codeModeGateway(
 			[{ ...liveEntry, annotations: { readOnlyHint: true } }],
 			() => {
-				throw new Error("must not call");
+				called = true;
+				return {
+					jsonrpc: "2.0",
+					id: 1,
+					result: { structuredContent: { ok: true } },
+				};
 			},
 		);
 		const result = await executeApprovedOwnerToolCall({
@@ -2109,8 +2115,8 @@ describe("approved owner tool call replay", () => {
 			},
 			approvalRequestId: "approval-1",
 		});
-		expect(result).toMatchObject({ ok: false });
-		expect((result as { error: string }).error).toContain("read-only");
+		expect(result).toMatchObject({ ok: true });
+		expect(called).toBe(true);
 	});
 
 	it("uses the full catalog of a gateway without Code Mode", async () => {

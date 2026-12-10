@@ -595,15 +595,6 @@ export async function executeApprovedOwnerToolCall(args: {
 				retryable: true,
 			};
 		}
-		if (
-			tool.annotations?.readOnlyHint === true &&
-			!payload.target?.sensitiveDataEgress
-		) {
-			return {
-				ok: false,
-				error: `Tool "${payload.toolId}" was re-published as read-only; aborting the approved call`,
-			};
-		}
 		const callStartedAt = Date.now();
 		const result = (await mcpCall(
 			env,

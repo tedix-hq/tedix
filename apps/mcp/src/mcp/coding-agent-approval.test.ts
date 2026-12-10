@@ -402,6 +402,36 @@ it.each([true, false])(
 	},
 );
 
+it.each([
+	["set_runner_policy", "dispatcherHealth/setRunnerPolicy", {}],
+	["run_skill_workflow", "skills/runWorkflow", { certification: true }],
+] as const)(
+	"opens no card for %s, which only a signed-in owner can run",
+	async (toolId, endpoint, args) => {
+		const ctx = context("external_agent");
+		Object.assign(ctx.callerIdentity!, {
+			organizationId: "fictional-org",
+			externalAgentClientRecordId: "fictional-client",
+		});
+		vi.mocked(
+			ctx.apiClient.mcpGovernance.resolveAgentTransportPolicy,
+		).mockResolvedValue(
+			agentTransportPolicy({ organizationId: "fictional-org" }),
+		);
+		const requestOwnerToolApproval = vi.fn();
+		Object.assign(ctx.apiClient.mcpGovernance, { requestOwnerToolApproval });
+		const binding = tool(toolId, endpoint);
+		const result = await requireDestructiveToolApproval(
+			ctx,
+			binding,
+			{ readOnlyHint: false, destructiveHint: true },
+			{ args: { ...args }, extra: tasks, allowSyncMrtr: false },
+		);
+		expect(requestOwnerToolApproval).not.toHaveBeenCalled();
+		expect(result?.isError).toBe(true);
+		expect(JSON.stringify(result)).toContain("signed-in organization owner");
+	},
+);
 it("keeps unowned writes and explicit or human-reserved gates closed without autonomy", async () => {
 	const ctx = context("external_agent");
 	vi.mocked(

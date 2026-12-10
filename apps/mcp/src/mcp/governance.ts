@@ -900,6 +900,29 @@ function ownerApprovalRefusal(error: unknown): string | null {
 }
 
 /**
+ * API routes that accept only a signed-in owner or admin. The kernel replay of
+ * an approved card is not one, so a card for them can never run.
+ */
+const SIGNED_IN_PERSON_ENDPOINTS = new Set([
+	"dispatcherHealth/setRunnerPolicy",
+	"dispatcherHealth/testRunnerGateway",
+	"dispatcherHealth/testProviderKey",
+]);
+
+function onlyASignedInPersonCanRun(
+	tool: ApprovalTool,
+	args: Record<string, unknown> | undefined,
+): boolean {
+	if (tool.config?.transport !== "rpc") return false;
+	const endpoint = tool.config.endpoint;
+	return (
+		(typeof endpoint === "string" &&
+			SIGNED_IN_PERSON_ENDPOINTS.has(endpoint)) ||
+		(endpoint === "skills/runWorkflow" && args?.certification === true)
+	);
+}
+
+/**
  * Park a user call in the canonical OS queue. Approval runs the stored call
  * once (the API replays it as the kernel), or the requester may retry the
  * identical call with the request id before that replay happens; either way
@@ -910,6 +933,13 @@ async function ownerToolApproval(
 	tool: ApprovalTool,
 	options?: DestructiveApprovalOptions,
 ): Promise<CallToolResult | null | undefined> {
+	if (
+		!isOwnerApprovalReplayCall(agent, options) &&
+		onlyASignedInPersonCanRun(tool, options?.args)
+	)
+		return approvalFailure(
+			`Only a signed-in organization owner or admin can do "${tool.toolId}", in Tedix OS. An approval card could not run it, so none was created. Ask the owner to do it there; for a draft skill test, that is the Test run button on the draft skill's page.`,
+		);
 	const identity = agent.callerIdentity;
 	const requestingAgent =
 		identity?.authType === "external_agent" &&
