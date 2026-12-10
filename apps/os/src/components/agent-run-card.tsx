@@ -18,6 +18,10 @@ import { OsRouterLink } from "@/components/kumo/link-provider";
 import { Loader } from "@/components/kumo/loader";
 import { Text } from "@/components/kumo/text";
 import { Textarea } from "@/components/kumo/textarea";
+import {
+	attemptModel,
+	attemptUsageSoFar,
+} from "@/components/work-dashboard-app";
 import { ChatCard } from "@/components/workspace-chat-card";
 import {
 	useWorkItemRun,
@@ -32,6 +36,7 @@ import { useOsFormattingPreferences } from "@/lib/format";
 import { errorMessage } from "@/lib/orpc-error";
 import { osQuery } from "@/lib/os-query-options";
 import { pollingBackoff } from "@/lib/polling-backoff";
+import { formatDurationBetween } from "@/lib/time";
 import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { OS_COPY } from "@/shared/os-copy";
@@ -71,6 +76,18 @@ function stoppedResponding(
 	if (!attempt || attempt.outcome || !heard || now - heard <= SILENT_MS)
 		return null;
 	return `The runner stopped responding ${forHowLong(now - heard)} ago`;
+}
+
+/** Model, time taken, tokens and estimated cost of a finished run. */
+function finishedRunFacts(attempt: WorkRunAttempt | undefined): string | null {
+	if (!attempt?.finishedAt) return null;
+	const metadata = attempt.metadata ?? {};
+	const parts = [
+		attemptModel(metadata),
+		formatDurationBetween(attempt.startedAt, attempt.finishedAt),
+		attemptUsageSoFar(metadata),
+	].filter(Boolean);
+	return parts.length ? parts.join(" · ") : null;
 }
 
 export type AgentRunTaskLinkProps = {
@@ -189,6 +206,7 @@ export function AgentRunCardView({
 	const commits = live
 		? { shas: [], repository: null }
 		: attemptCommits(attempt);
+	const facts = live ? null : finishedRunFacts(attempt);
 	const canInterrupt = live && !stopRequested && run?.attemptId;
 	const composingInterrupt =
 		canInterrupt && canInterrupt === interruptAttemptId;
@@ -222,6 +240,11 @@ export function AgentRunCardView({
 						<span role="status" data-slot="agent-run-status">
 							{status}
 						</span>
+						{facts ? (
+							<span className="block" data-slot="agent-run-facts">
+								{facts}
+							</span>
+						) : null}
 						{launch ? (
 							<span className="block [overflow-wrap:anywhere]">
 								{launch.text}

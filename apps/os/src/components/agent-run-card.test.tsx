@@ -43,6 +43,37 @@ async function mount(element: React.ReactElement) {
 }
 
 describe("AgentRunCardView", () => {
+	it("shows model, duration, tokens and cost once the run finished", async () => {
+		const { host, unmount } = await mount(
+			<AgentRunCardView
+				agentRun={agentRun}
+				run={run(1, { live: false })}
+				LinkComponent={TaskLink}
+				attempt={{
+					id: "44444444-4444-4444-8444-444444444444",
+					executorType: "agent",
+					executorId: "a",
+					outcome: "succeeded",
+					startedAt: "2026-12-11T10:00:00.000Z",
+					finishedAt: "2026-12-11T10:03:04.000Z",
+					metadata: {
+						runnerTelemetry: {
+							model: "claude-sonnet-5-5",
+							usage: { input: 1000, output: 234 },
+							estimatedCostUsd: 0.42,
+						},
+					},
+				}}
+			/>,
+		);
+		const facts = host.querySelector(
+			"[data-slot=agent-run-facts]",
+		)?.textContent;
+		expect(facts).toContain("claude-sonnet-5-5");
+		expect(facts).toContain("3m 04s");
+		unmount();
+	});
+
 	it("sends an interrupt to the active attempt without stopping the run", async () => {
 		const active = run(1);
 		const onInterrupt = vi.fn(async () => ({}));
