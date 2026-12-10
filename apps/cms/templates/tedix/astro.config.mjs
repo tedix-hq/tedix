@@ -181,6 +181,40 @@ export default defineConfig({
 				embedsPlugin(),
 				formsPlugin(),
 				aiSearch(),
+				// tedix.dev moved here from the retired Tedix marketing starter, which
+				// ran these two plugins for it. Its pages keep their search text and
+				// homepage publish checks.
+				...(cmsDatabaseName === "tedix-landing"
+					? [
+							{
+								id: "tedix-page-search",
+								version: "0.1.0",
+								format: "standard",
+								entrypoint: new URL(
+									"./src/plugins/tedix-page-search/index.ts",
+									import.meta.url,
+								).href,
+								capabilities: ["content:write"],
+								settingsSchema: {
+									collections: {
+										type: "string",
+										label: "Native block search collections",
+										default: "pages",
+									},
+								},
+							},
+							{
+								id: "tedix-homepage-policy",
+								version: "0.1.0",
+								format: "standard",
+								entrypoint: new URL(
+									"./src/plugins/tedix-homepage-policy/index.ts",
+									import.meta.url,
+								).href,
+								capabilities: ["hooks.content-policy:register"],
+							},
+						]
+					: []),
 				{
 					...editorActionsMetadata,
 					entrypoint: new URL(

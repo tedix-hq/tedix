@@ -85,9 +85,10 @@ blog posts (with FAQ items) through the CMS REST proxy.
 
 ## Cloudflare Workflows
 
-Marketing themes may export an Astro `onRequest` handler from
-`src/utils/request-middleware.ts` to own redirects and rewrites. Without it,
-the template keeps its default canonical URL policy. Platform organization
+Every starter's locked `src/middleware.ts` runs the theme's own Astro
+`onRequest` handler from `src/utils/request-middleware.ts` when the theme has
+one, so the theme owns its redirects and rewrites. Without it, the template
+keeps its default canonical URL policy. Platform organization
 context, authentication and response buffering remain outside that handler.
 
 - **`DeployWorkflow`** (`DEPLOY_WORKFLOW`) — durable, retryable theme deploy:
