@@ -39,6 +39,8 @@ import {
 import { useParams } from "@tanstack/react-router";
 import { CAPABILITY_SCOPE_METADATA } from "@tedix/mcp-shared/auth/scopes";
 import {
+	ArrowDown,
+	ArrowUp,
 	CaretDown,
 	CaretRight,
 	Plugs,
@@ -66,6 +68,7 @@ import {
 	AppTabLoading,
 } from "./app-detail-tab-shared";
 import { ToolSafetyDialog } from "./app-tool-safety-dialog";
+import { ToolCreateDialog } from "./app-tool-create-dialog";
 import { AdapterCreateDialog } from "./app-adapter-create-dialog";
 import { AdapterBoundSecrets } from "./app-adapter-secret-usage";
 import { AdapterSecretsDialog } from "./app-adapter-secret-bindings";
@@ -74,6 +77,7 @@ import {
 	AdapterRemoveButton,
 } from "./app-adapter-actions";
 import { osApi } from "@/lib/api";
+import { errorMessage } from "@/lib/orpc-error";
 import { OsIdentityContext } from "@/lib/os-identity-context";
 import { relativeTime } from "@/lib/time";
 import {
@@ -326,11 +330,19 @@ function ToolRow({
 	appId,
 	canManage,
 	listKey,
+	reorder,
 }: {
 	tool: ToolRowData;
 	appId: string;
 	canManage: boolean;
 	listKey: QueryKey;
+	/** Absent when the list cannot be reordered (search or more than one page). */
+	reorder?: {
+		canMoveUp: boolean;
+		canMoveDown: boolean;
+		pending: boolean;
+		onMove: (direction: -1 | 1) => void;
+	};
 }) {
 	const queryClient = useQueryClient();
 	const [expanded, setExpanded] = useState(false);
@@ -474,6 +486,30 @@ function ToolRow({
 				</TableCell>
 				<TableCell className="w-32 text-right">
 					<div className="flex items-center justify-end gap-2">
+						{reorder && (
+							<>
+								<Button
+									type="button"
+									variant="outline"
+									size="icon-sm"
+									aria-label={`Move ${tool.title} up`}
+									disabled={!canManage || !reorder.canMoveUp || reorder.pending}
+									icon={<ArrowUp size={14} />}
+									onClick={() => reorder.onMove(-1)}
+								/>
+								<Button
+									type="button"
+									variant="outline"
+									size="icon-sm"
+									aria-label={`Move ${tool.title} down`}
+									disabled={
+										!canManage || !reorder.canMoveDown || reorder.pending
+									}
+									icon={<ArrowDown size={14} />}
+									onClick={() => reorder.onMove(1)}
+								/>
+							</>
+						)}
 						<Button
 							type="button"
 							variant="outline"
@@ -824,6 +860,8 @@ function AppToolInventory({
 	appId: string;
 	canManage: boolean;
 }) {
+	const queryClient = useQueryClient();
+	const [addingTool, setAddingTool] = useState(false);
 	const [gatewayQuery, setGatewayQuery] = useState("");
 	const [gatewayPage, setGatewayPage] = useState(1);
 	const [toolQuery, setToolQuery] = useState("");
@@ -865,6 +903,34 @@ function AppToolInventory({
 	// cannot strand the collection on a page that no longer exists.
 	const currentToolPage = Math.min(toolPage, toolPageCount);
 
+	// The server stores each tool's position as its index in the list it is
+	// sent, so an order is only well defined when this list is the whole
+	// inventory: one page, no search.
+	const canReorder =
+		canManage &&
+		!deferredToolQuery &&
+		inventoryTotal > 1 &&
+		inventoryTotal <= APP_TOOLS_PAGE_SIZE &&
+		toolRows.length === inventoryTotal;
+	const reorderMutation = useMutation({
+		mutationFn: (toolIds: string[]) =>
+			osApi.appTools.reorder({ appId, toolIds }),
+		onError: (error) => toast.error(errorMessage(error)),
+		onSettled: () => {
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.appTools() });
+			queryClient.invalidateQueries({ queryKey: osQueryKeys.apps() });
+		},
+	});
+	const moveTool = (index: number, direction: -1 | 1) => {
+		const ids = toolRows.map((row) => row.id);
+		const target = index + direction;
+		if (target < 0 || target >= ids.length) return;
+		const moved = ids.splice(index, 1)[0];
+		if (moved === undefined) return;
+		ids.splice(target, 0, moved);
+		reorderMutation.mutate(ids);
+	};
+
 	return (
 		<>
 			{canManage && <PendingToolReviews appId={appId} />}
@@ -900,6 +966,16 @@ function AppToolInventory({
 							 * badge used to report the smaller number as if it were the
 							 * whole app.
 							 */}
+							<Button
+								size="sm"
+								variant="outline"
+								icon={<Plus size={14} />}
+								title={canManage ? undefined : APPS_MANAGE_DENIED_REASON}
+								disabled={!canManage}
+								onClick={() => setAddingTool(true)}
+							>
+								Add tool
+							</Button>
 							<Badge variant="secondary">
 								{tools.data
 									? deferredToolQuery
@@ -909,6 +985,11 @@ function AppToolInventory({
 							</Badge>
 						</div>
 					}
+				/>
+				<ToolCreateDialog
+					appId={appId}
+					open={addingTool}
+					onOpenChange={setAddingTool}
 				/>
 				{tools.isPending && <AppTabLoading label="Loading tools" />}
 				{tools.isError && (
@@ -955,13 +1036,23 @@ function AppToolInventory({
 							</>
 						}
 					>
-						{toolRows.map((tool) => (
+						{toolRows.map((tool, index) => (
 							<ToolRow
 								key={tool.id}
 								tool={tool}
 								appId={appId}
 								canManage={canManage}
 								listKey={toolsQueryOptions.queryKey}
+								reorder={
+									canReorder
+										? {
+												canMoveUp: index > 0,
+												canMoveDown: index < toolRows.length - 1,
+												pending: reorderMutation.isPending,
+												onMove: (direction) => moveTool(index, direction),
+											}
+										: undefined
+								}
 							/>
 						))}
 					</AppTabTable>

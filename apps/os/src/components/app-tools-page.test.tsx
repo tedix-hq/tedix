@@ -29,6 +29,7 @@ vi.mock("@/lib/app-permissions", async (importOriginal) => ({
 
 const api = vi.hoisted(() => ({
 	preflight: vi.fn(),
+	reorder: vi.fn(),
 	update: vi.fn(),
 	list: vi.fn(),
 	delete: vi.fn(),
@@ -49,7 +50,8 @@ vi.mock("@/lib/api", async (original) => {
 			key === "preflight" ||
 			key === "update" ||
 			key === "list" ||
-			key === "delete"
+			key === "delete" ||
+			key === "reorder"
 				? api[key]
 				: () => new Promise(() => {}),
 	});
@@ -962,5 +964,46 @@ describe("add adapter", () => {
 		expect(addButton(container).disabled).toBe(false);
 		await act(async () => addButton(container).click());
 		expect(document.body.textContent).toContain("Check the config first.");
+	});
+});
+
+describe("add tool and reorder", () => {
+	const button = (container: HTMLElement, label: string) =>
+		container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+	it("opens the add-tool dialog with Save off until a check passes", async () => {
+		permissions.canManage = true;
+		const container = renderTools(pageResponse(makeTools(1), { total: 1 }));
+		const add = [...toolsSection(container).querySelectorAll("button")].find(
+			(candidate) => candidate.textContent?.trim() === "Add tool",
+		);
+		await act(async () => add!.click());
+		expect(document.body.textContent).toContain("Check the tool first.");
+		const save = [...document.querySelectorAll("button")].find(
+			(candidate) => candidate.textContent?.trim() === "Save",
+		);
+		expect(save!.disabled).toBe(true);
+	});
+
+	it("sends the whole list in its new order when a tool moves down", async () => {
+		permissions.canManage = true;
+		api.reorder.mockResolvedValue({ success: true, updated: 3 });
+		const container = renderTools(pageResponse(makeTools(3), { total: 3 }));
+		expect(button(container, "Move Tool 1 up")!.disabled).toBe(true);
+		await act(async () => button(container, "Move Tool 1 down")!.click());
+		expect(api.reorder).toHaveBeenCalledWith({
+			appId: APP_ID,
+			toolIds: ["row-2", "row-1", "row-3"],
+		});
+	});
+
+	it("offers no order control when the list is more than one page", () => {
+		permissions.canManage = true;
+		const container = renderTools(
+			pageResponse(makeTools(APP_TOOLS_PAGE_SIZE), {
+				total: APP_TOOLS_PAGE_SIZE + 5,
+			}),
+		);
+		expect(button(container, "Move Tool 1 down")).toBeNull();
 	});
 });

@@ -54,7 +54,7 @@ import { osQuery, osQueryKeys } from "@/lib/os-query-options";
 // Choices
 // ---------------------------------------------------------------------------
 
-const WRITE_CAPABILITY_CHOICES: ReadonlyArray<{
+export const WRITE_CAPABILITY_CHOICES: ReadonlyArray<{
 	value: ToolWriteCapability;
 	label: string;
 	description: string;
@@ -82,7 +82,7 @@ const WRITE_CAPABILITY_CHOICES: ReadonlyArray<{
  * How far one call reaches. Each value pairs a risk tier with a reach the
  * server accepts for it (`ToolPolicyMetadataSchema`).
  */
-const IMPACT_CHOICES: ReadonlyArray<{
+export const IMPACT_CHOICES: ReadonlyArray<{
 	value: `${ToolOperationalRiskTier}:${ToolBlastRadius}`;
 	label: string;
 	description: string;
@@ -125,9 +125,9 @@ const IMPACT_CHOICES: ReadonlyArray<{
 	},
 ];
 
-type ImpactValue = (typeof IMPACT_CHOICES)[number]["value"];
+export type ImpactValue = (typeof IMPACT_CHOICES)[number]["value"];
 
-function impactFor(
+export function impactFor(
 	writeCapability: ToolWriteCapability | null,
 	impact: ImpactValue | null,
 ): ImpactValue | null {
@@ -147,7 +147,7 @@ function storedImpact(tool: AppTool): ImpactValue | null {
 		: null;
 }
 
-interface SafetyDraft {
+export interface SafetyDraft {
 	writeCapability: ToolWriteCapability | null;
 	impact: ImpactValue | null;
 	actionType: string;
@@ -167,7 +167,7 @@ function draftFromTool(tool: AppTool): SafetyDraft {
 }
 
 /** Why the draft cannot be saved yet, or null when it can. */
-function draftProblem(draft: SafetyDraft): string | null {
+export function draftProblem(draft: SafetyDraft): string | null {
 	if (!draft.writeCapability) return "Choose what the tool does.";
 	if (draft.writeCapability !== "read" && !draft.impact)
 		return "Choose how far one call can reach.";
@@ -183,7 +183,10 @@ function draftProblem(draft: SafetyDraft): string | null {
  * states both is what marks the row declared. Other `_meta` keys and other
  * policy fields are kept; `declared` is left for the server to decide.
  */
-function safetyUpdateInput(tool: AppTool, draft: SafetyDraft) {
+export function safetyUpdateInput(
+	tool: Pick<AppTool, "meta">,
+	draft: SafetyDraft,
+) {
 	const writeCapability = draft.writeCapability ?? "read";
 	const [riskTier, blastRadius] =
 		writeCapability === "read" || !draft.impact
