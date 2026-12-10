@@ -27,6 +27,7 @@ import {
 	DialogTrigger,
 } from "./kumo/dialog";
 import { Kbd } from "@/components/kumo/kbd";
+import { Button } from "@/components/kumo/button";
 import {
 	Tooltip,
 	TooltipContent,
@@ -290,9 +291,11 @@ export function RichPreview({
 				<Dialog>
 					<DialogTrigger
 						render={
-							<button
+							<Button
 								type="button"
-								className="w-full cursor-zoom-in"
+								variant="ghost"
+								multiline
+								className="w-full cursor-zoom-in !p-0"
 								aria-label={`Enlarge ${title}`}
 							/>
 						}

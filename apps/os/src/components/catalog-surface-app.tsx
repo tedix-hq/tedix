@@ -828,9 +828,11 @@ function CatalogDataTable({
 												}
 											>
 												{canSort ? (
-													<button
+													<Button
 														type="button"
-														className="inline-flex cursor-pointer items-center gap-1 bg-transparent p-0 font-medium text-inherit"
+														variant="ghost"
+														size="sm"
+														className="inline-flex !h-auto items-center gap-1 !p-0 text-inherit"
 														onClick={() => {
 															if (sortKey === col.key) {
 																setSortDir((d) =>
@@ -851,7 +853,7 @@ function CatalogDataTable({
 																{sortDir === "asc" ? "↑" : "↓"}
 															</span>
 														) : null}
-													</button>
+													</Button>
 												) : (
 													col.label
 												)}

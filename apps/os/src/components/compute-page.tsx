@@ -542,16 +542,18 @@ function UsageMetrics({
 									onClick={() => setDetail({ model: row.model })}
 								>
 									<th scope="row" className="py-2 text-left font-medium">
-										<button
+										<Button
 											type="button"
-											className="min-h-11 cursor-pointer break-all text-left hover:underline"
+											variant="link"
+											multiline
+											className="break-all !font-medium text-left text-inherit"
 											onClick={(event) => {
 												event.stopPropagation();
 												setDetail({ model: row.model });
 											}}
 										>
 											{row.model ?? "Unknown model"}
-										</button>
+										</Button>
 									</th>
 									<td className="px-2 text-right">{formatCount(row.runs)}</td>
 									<td className="px-2 text-right">

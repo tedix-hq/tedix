@@ -240,8 +240,10 @@ export function CanvasPresence({
 							<Popover.Close
 								key={participant.key}
 								render={
-									<button
+									<Button
 										type="button"
+										variant="ghost"
+										multiline
 										className="canvas-presence-open flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2"
 										onClick={() => onOpenDoc(doc)}
 										title={fileLabel ? `Open ${fileLabel}` : "Open this file"}

@@ -814,12 +814,14 @@ function TierProviderGridSection({
 										: null;
 									return (
 										<TableCell key={tier} className="align-top p-1.5">
-											<button
+											<Button
 												type="button"
+												variant="ghost"
+												multiline
 												disabled={!canEdit || busy}
 												onClick={() => onEditCell(provider, tier)}
 												aria-label={`Edit ${provider.name} ${TIER_LABELS[tier]} model`}
-												className="group flex w-full flex-col items-start gap-1 rounded-md border border-transparent px-2.5 py-2 text-left enabled:cursor-pointer enabled:hover:border-kumo-line enabled:hover:bg-kumo-tint disabled:cursor-default"
+												className="group flex w-full !flex-col !items-start !justify-start gap-1 rounded-md border border-transparent px-2.5 py-2 text-left enabled:hover:border-kumo-line enabled:hover:bg-kumo-tint"
 											>
 												{cell.enabled && cell.modelSlug ? (
 													<>
@@ -869,7 +871,7 @@ function TierProviderGridSection({
 														)}
 													</div>
 												)}
-											</button>
+											</Button>
 										</TableCell>
 									);
 								})}

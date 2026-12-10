@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/kumo/button";
 import { imageRenditionUrl } from "@tedix/api-contract/utils/image-renditions";
 import { osQuery } from "@/lib/os-query-options";
 import { IMAGE_MIME_TYPES } from "@/components/workspace-file-preview";
@@ -84,13 +85,15 @@ export function ChatImageOpen({
 	children: ReactNode;
 }) {
 	return (
-		<button
+		<Button
 			type="button"
+			variant="ghost"
+			multiline
 			className="workspace-chat-image-open"
 			aria-label={`Open ${title}`}
 			onClick={onOpen}
 		>
 			{children}
-		</button>
+		</Button>
 	);
 }

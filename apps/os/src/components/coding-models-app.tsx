@@ -602,9 +602,11 @@ function ProviderCard({
 	return (
 		<Surface className="grid gap-3 p-4">
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<button
+				<Button
 					type="button"
-					className="flex items-center gap-2 text-start"
+					variant="ghost"
+					multiline
+					className="flex items-center gap-2 !justify-start text-start"
 					aria-expanded={open}
 					onClick={() => setOpen(!open)}
 				>
@@ -625,7 +627,7 @@ function ProviderCard({
 								: ""}
 						</Text>
 					</span>
-				</button>
+				</Button>
 				<div className="flex items-center gap-3">
 					{onMove && (
 						<span className="flex items-center gap-1">

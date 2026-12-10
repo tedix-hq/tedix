@@ -1,6 +1,7 @@
 import { ListDashes } from "@phosphor-icons/react";
 import type { Editor } from "@tiptap/core";
 import { TableOfContents } from "@/components/kumo/table-of-contents";
+import { Button } from "@/components/kumo/button";
 import { Text } from "@/components/kumo/text";
 
 export interface DocumentOutlineItem {
@@ -120,8 +121,10 @@ export function DocumentOutline({
 							className="document-outline-link"
 							title={item.text}
 							render={
-								<button
+								<Button
 									type="button"
+									variant="ghost"
+									multiline
 									data-level={Math.min(3, item.level - minLevel + 1)}
 									disabled={disabled}
 									onClick={() => onSelect(item)}
