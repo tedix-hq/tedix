@@ -2,7 +2,7 @@ import type {
 	EntrustmentLevel,
 	EvidencePolicy,
 } from "@tedix/api-contract/schemas/earned-delegation";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	entrustableActivities,
@@ -137,4 +137,59 @@ export async function createEntrustableActivity(
 		.where(eq(entrustableActivities.id, activityId))
 		.limit(1);
 	return created[0]!;
+}
+
+/**
+ * One page of the activities an organization can entrust: its own plus the
+ * shared (organization-less) ones, newest first. Cursor is `createdAt|id`.
+ */
+export async function listEntrustableActivities(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		status?: "active" | "retired" | null;
+		limit: number;
+		cursor?: string | null;
+	},
+) {
+	const conditions = [
+		or(
+			eq(entrustableActivities.organizationId, input.organizationId),
+			isNull(entrustableActivities.organizationId),
+		)!,
+	];
+	if (input.status)
+		conditions.push(eq(entrustableActivities.status, input.status));
+	if (input.cursor) {
+		const split = input.cursor.indexOf("|");
+		const createdAt = input.cursor.slice(0, split);
+		const id = input.cursor.slice(split + 1);
+		if (split < 1 || !id)
+			throw new EarnedDelegationError("ineligible", "Invalid page cursor");
+		conditions.push(
+			or(
+				lt(entrustableActivities.createdAt, createdAt),
+				and(
+					eq(entrustableActivities.createdAt, createdAt),
+					lt(entrustableActivities.id, id),
+				),
+			)!,
+		);
+	}
+	const rows = await db
+		.select()
+		.from(entrustableActivities)
+		.where(and(...conditions))
+		.orderBy(
+			desc(entrustableActivities.createdAt),
+			desc(entrustableActivities.id),
+		)
+		.limit(input.limit + 1);
+	const page = rows.slice(0, input.limit);
+	const last = page.at(-1);
+	return {
+		activities: page,
+		nextCursor:
+			rows.length > input.limit && last ? `${last.createdAt}|${last.id}` : null,
+	};
 }

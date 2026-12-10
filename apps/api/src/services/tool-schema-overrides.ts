@@ -1269,6 +1269,8 @@ export const EARNED_DELEGATION_TOOL_ID_OVERRIDES: Record<string, string> = {
 	"earnedDelegation/attestObservation": "attest_competency_observation",
 	"earnedDelegation/certifyObservation": "certify_competency_observation",
 	"earnedDelegation/proposeDecision": "propose_entrustment_decision",
+	"earnedDelegation/listDecisions": "list_entrustment_decisions",
+	"earnedDelegation/listActivities": "list_entrustable_activities",
 	"earnedDelegation/decideDecision": "decide_entrustment_decision",
 };
 
@@ -1282,6 +1284,8 @@ export const EARNED_DELEGATION_KIND_OVERRIDES: Record<
 	"earnedDelegation/attestObservation": "write",
 	"earnedDelegation/certifyObservation": "write",
 	"earnedDelegation/proposeDecision": "write",
+	"earnedDelegation/listDecisions": "read",
+	"earnedDelegation/listActivities": "read",
 	"earnedDelegation/decideDecision": "destructive",
 };
 

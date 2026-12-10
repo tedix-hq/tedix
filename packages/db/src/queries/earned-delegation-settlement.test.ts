@@ -4,7 +4,10 @@ import { describe, expect, it } from "vite-plus/test";
 import { createDbClient } from "../client";
 import { createD1Facade } from "../test/d1-facade";
 import { createMigratedSqlite } from "../test/migrated-sqlite";
-import { createEntrustableActivity } from "./earned-delegation/activities";
+import {
+	createEntrustableActivity,
+	listEntrustableActivities,
+} from "./earned-delegation/activities";
 import { attestCompetencyObservation } from "./earned-delegation/attestations";
 import { EarnedDelegationError } from "./earned-delegation/authority-policy";
 import { certifyCompetencyObservation } from "./earned-delegation/certification";
@@ -18,7 +21,10 @@ import {
 	listTediPermissions,
 	setTediOwnerPermission,
 } from "./earned-delegation/owner-permissions";
-import { createPromotionProposal } from "./earned-delegation/promotion-proposals";
+import {
+	createPromotionProposal,
+	listPromotionDecisions,
+} from "./earned-delegation/promotion-proposals";
 import { assignInitialRoleTrack } from "./earned-delegation/role-assignments";
 
 const ORG = "00000000-0000-4000-8000-000000000001";
@@ -1744,6 +1750,74 @@ describe("earned delegation D1 settlement", () => {
 			career_stage: "apprentice",
 			last_decision_id: proposal.id,
 		});
+	});
+
+	it("lists only this org's proposals, pending by default, with ids decideDecision accepts", async () => {
+		const { db } = await fixture();
+		const propose = (id: string, now: string) =>
+			createPromotionProposal(db, {
+				organizationId: ORG,
+				clientProposalId: id,
+				tediId: TEDI,
+				kind: "promote",
+				targetCareerStage: "apprentice",
+				evidenceRefs: [`artifact://promotion/${id}`],
+				proposedByType: "tedi",
+				proposedById: TEDI,
+				now,
+				proposalExpiresAt: LATER,
+			});
+		const first = await propose("list-1", NOW);
+		const second = await propose("list-2", "2026-07-20T00:30:00.000Z");
+
+		const other = await listPromotionDecisions(db, {
+			organizationId: "00000000-0000-4000-8000-0000000000ff",
+			status: "proposed",
+			limit: 10,
+		});
+		expect(other.decisions).toEqual([]);
+
+		const page1 = await listPromotionDecisions(db, {
+			organizationId: ORG,
+			status: "proposed",
+			limit: 1,
+		});
+		expect(page1.decisions.map((d) => d.id)).toEqual([second.id]);
+		expect(page1.nextCursor).not.toBeNull();
+		const page2 = await listPromotionDecisions(db, {
+			organizationId: ORG,
+			status: "proposed",
+			limit: 1,
+			cursor: page1.nextCursor,
+		});
+		expect(page2.decisions.map((d) => d.id)).toEqual([first.id]);
+		expect(page2.nextCursor).toBeNull();
+
+		const applied = await decidePromotionProposal(db, {
+			organizationId: ORG,
+			decisionId: page2.decisions[0]!.id,
+			approved: true,
+			decidedByType: "user",
+			decidedById: "owner-1",
+			now: "2026-07-20T01:00:00.000Z",
+		});
+		expect(applied.status).toBe("applied");
+		const pending = await listPromotionDecisions(db, {
+			organizationId: ORG,
+			status: "proposed",
+			limit: 10,
+		});
+		expect(pending.decisions.map((d) => d.id)).toEqual([second.id]);
+
+		const activities = await listEntrustableActivities(db, {
+			organizationId: ORG,
+			status: "active",
+			limit: 10,
+		});
+		expect(activities.activities.map((a) => a.key).sort()).toEqual([
+			"engineering.delivery",
+			"engineering.review",
+		]);
 	});
 
 	it("cancels safely when the role revision changes after proposal", async () => {

@@ -357,6 +357,8 @@ export const REVIEWED_RPC_ENDPOINT_SCOPES: Record<string, string> = {
 	"earnedDelegation/createActivity": "platform:admin",
 	"earnedDelegation/decideDecision": "platform:admin",
 	"earnedDelegation/getProfile": "platform:admin",
+	"earnedDelegation/listActivities": "platform:admin",
+	"earnedDelegation/listDecisions": "platform:admin",
 	"earnedDelegation/listPermissions": "platform:admin",
 	"earnedDelegation/proposeDecision": "platform:admin",
 	"earnedDelegation/recordObservation": "platform:admin",

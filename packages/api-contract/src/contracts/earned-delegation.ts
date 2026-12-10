@@ -12,6 +12,7 @@ import {
 	EvidencePolicySchema,
 	PromotionDecisionKindSchema,
 	PromotionDecisionSchema,
+	PromotionDecisionStatusSchema,
 	TediCareerStageSchema,
 	TediEntrustmentSchema,
 	TediPermissionSchema,
@@ -268,6 +269,57 @@ export const earnedDelegationContract = oc
 				}),
 			)
 			.output(PromotionDecisionSchema),
+
+		listDecisions: oc
+			.route({
+				method: "GET",
+				path: "/decisions",
+				summary: "List promotion and entrustment proposals",
+				description:
+					"Lists the organization's proposals, newest first. Pending (proposed) by default; filter by status or tedi. Each row has the kind, target, evidence references, proposer and expiry, and its id works with decideDecision.",
+			})
+			.input(
+				z
+					.object({
+						organizationId: OrganizationIdInputSchema,
+						status: PromotionDecisionStatusSchema.default("proposed"),
+						tediId: z.uuid().optional(),
+						limit: z.number().int().min(1).max(100).default(25),
+						cursor: z.string().min(1).max(300).optional(),
+					})
+					.strict(),
+			)
+			.output(
+				z.object({
+					decisions: z.array(PromotionDecisionSchema),
+					nextCursor: z.string().nullable(),
+				}),
+			),
+
+		listActivities: oc
+			.route({
+				method: "GET",
+				path: "/activities",
+				summary: "List entrustable activities",
+				description:
+					"Lists the activities the organization can entrust (its own and shared ones), newest first. Active by default.",
+			})
+			.input(
+				z
+					.object({
+						organizationId: OrganizationIdInputSchema,
+						status: z.enum(["active", "retired"]).default("active"),
+						limit: z.number().int().min(1).max(100).default(25),
+						cursor: z.string().min(1).max(300).optional(),
+					})
+					.strict(),
+			)
+			.output(
+				z.object({
+					activities: z.array(EntrustableActivitySchema),
+					nextCursor: z.string().nullable(),
+				}),
+			),
 
 		decideDecision: oc
 			.route({

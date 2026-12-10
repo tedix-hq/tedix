@@ -3,7 +3,7 @@ import type {
 	EntrustmentScope,
 	TediCareerStage,
 } from "@tedix/api-contract/schemas/earned-delegation";
-import { and, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, isNull, lt, or } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import {
 	entrustableActivities,
@@ -26,6 +26,62 @@ import {
 	requireScopedTedi,
 } from "./authority-policy";
 import { loadPromotionReadiness } from "./promotion-readiness-store";
+
+export type PromotionDecisionStatus =
+	(typeof promotionDecisions.$inferSelect)["status"];
+
+/**
+ * One page of the organization's promotion proposals, newest first. The cursor
+ * is the last row's `createdAt|id`, so paging stays stable while proposals are
+ * added. Always scoped to the organization; another org's ids never appear.
+ */
+export async function listPromotionDecisions(
+	db: DbClient,
+	input: {
+		organizationId: string;
+		status?: PromotionDecisionStatus | null;
+		tediId?: string | null;
+		limit: number;
+		cursor?: string | null;
+	},
+) {
+	const conditions = [
+		eq(promotionDecisions.organizationId, input.organizationId),
+	];
+	if (input.status)
+		conditions.push(eq(promotionDecisions.status, input.status));
+	if (input.tediId)
+		conditions.push(eq(promotionDecisions.tediId, input.tediId));
+	if (input.cursor) {
+		const split = input.cursor.indexOf("|");
+		const createdAt = input.cursor.slice(0, split);
+		const id = input.cursor.slice(split + 1);
+		if (split < 1 || !id)
+			throw new EarnedDelegationError("ineligible", "Invalid page cursor");
+		conditions.push(
+			or(
+				lt(promotionDecisions.createdAt, createdAt),
+				and(
+					eq(promotionDecisions.createdAt, createdAt),
+					lt(promotionDecisions.id, id),
+				),
+			)!,
+		);
+	}
+	const rows = await db
+		.select()
+		.from(promotionDecisions)
+		.where(and(...conditions))
+		.orderBy(desc(promotionDecisions.createdAt), desc(promotionDecisions.id))
+		.limit(input.limit + 1);
+	const page = rows.slice(0, input.limit);
+	const last = page.at(-1);
+	return {
+		decisions: page,
+		nextCursor:
+			rows.length > input.limit && last ? `${last.createdAt}|${last.id}` : null,
+	};
+}
 
 function isPositiveDecision(kind: DecisionKind): boolean {
 	return ["promote", "grant", "raise", "recertify", "reinstate"].includes(kind);

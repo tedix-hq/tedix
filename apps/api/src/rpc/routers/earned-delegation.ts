@@ -4,7 +4,10 @@ import {
 	type JsonValue,
 	JsonValueSchema,
 } from "@tedix/api-contract/schemas/common";
-import { createEntrustableActivity } from "@tedix/db/queries/earned-delegation/activities";
+import {
+	createEntrustableActivity,
+	listEntrustableActivities,
+} from "@tedix/db/queries/earned-delegation/activities";
 import { attestCompetencyObservation } from "@tedix/db/queries/earned-delegation/attestations";
 import { EarnedDelegationError } from "@tedix/db/queries/earned-delegation/authority-policy";
 import { certifyCompetencyObservation } from "@tedix/db/queries/earned-delegation/certification";
@@ -15,7 +18,10 @@ import {
 	listTediPermissions,
 	setTediOwnerPermission,
 } from "@tedix/db/queries/earned-delegation/owner-permissions";
-import { createPromotionProposal } from "@tedix/db/queries/earned-delegation/promotion-proposals";
+import {
+	createPromotionProposal,
+	listPromotionDecisions,
+} from "@tedix/db/queries/earned-delegation/promotion-proposals";
 import { invalidateKernelContextCache } from "../../kernel/context-cache";
 import { requireOrgIdOrInput } from "../org-scope";
 import {
@@ -289,6 +295,37 @@ const proposeDecision = authed.proposeDecision
 		}
 	});
 
+const listDecisions = authed.listDecisions
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		try {
+			return await listPromotionDecisions(context.db, {
+				organizationId: requireOrgIdOrInput(context, input.organizationId),
+				status: input.status,
+				tediId: input.tediId,
+				limit: input.limit,
+				cursor: input.cursor,
+			});
+		} catch (error) {
+			rethrowEarnedDelegationError(error);
+		}
+	});
+
+const listActivities = authed.listActivities
+	.use(AUTHZ.delegationGovern)
+	.handler(async ({ input, context }) => {
+		try {
+			return await listEntrustableActivities(context.db, {
+				organizationId: requireOrgIdOrInput(context, input.organizationId),
+				status: input.status,
+				limit: input.limit,
+				cursor: input.cursor,
+			});
+		} catch (error) {
+			rethrowEarnedDelegationError(error);
+		}
+	});
+
 const decideDecision = authed.decideDecision
 	.use(AUTHZ.delegationGovern)
 	.handler(async ({ input, context }) => {
@@ -317,5 +354,7 @@ export const earnedDelegationContractRouter = earnedDelegationOs.router({
 	attestObservation,
 	certifyObservation,
 	proposeDecision,
+	listDecisions,
+	listActivities,
 	decideDecision,
 });
