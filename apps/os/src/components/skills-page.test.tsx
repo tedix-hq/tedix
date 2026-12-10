@@ -28,6 +28,8 @@ const skillsApi = vi.hoisted(() => ({
 	validate: vi.fn(),
 	record: vi.fn(),
 	restore: vi.fn(),
+	listPromotionCandidates: vi.fn(),
+	promote: vi.fn(),
 }));
 const navigate = vi.hoisted(() => vi.fn());
 const workflowsApi = vi.hoisted(() => ({
@@ -634,6 +636,7 @@ beforeEach(() => {
 	workflowsApi.listDefinitionHealth.mockResolvedValue({ health: [] });
 	tedisApi.list.mockResolvedValue({ data: [] });
 	approvalsApi.list.mockResolvedValue({ data: [] });
+	skillsApi.listPromotionCandidates.mockResolvedValue({ entries: [] });
 });
 
 afterEach(() => {
@@ -643,6 +646,111 @@ afterEach(() => {
 });
 
 describe("SkillsPage", () => {
+	describe("Ready to share", () => {
+		const candidate = {
+			...baseSkill,
+			tediId: TEDI_ID,
+			lifecycleState: "proven",
+			successCount: 4,
+		};
+		const clickButton = async (container: HTMLElement, label: string) => {
+			const button = [...document.body.querySelectorAll("button")].find(
+				(node) =>
+					node.textContent === label ||
+					node.getAttribute("aria-label") === label,
+			);
+			expect(button, label).toBeDefined();
+			await act(async () => button!.click());
+			await flush();
+		};
+
+		it("previews with a dry run and promotes only after confirmation", async () => {
+			permissions.role = "admin";
+			tedisApi.list.mockResolvedValue({
+				data: [{ id: TEDI_ID, name: "sana", displayName: "Sana" }],
+			});
+			skillsApi.listPromotionCandidates.mockResolvedValue({
+				entries: [candidate],
+			});
+			skillsApi.promote.mockImplementation(async (input) => ({
+				id: SKILL_ID,
+				applied: input.dryRun === false,
+				changes: [
+					{
+						code: "PROMOTE_TO_BASELINE",
+						field: "tediId",
+						before: TEDI_ID,
+						after: null,
+					},
+				],
+				entry: null,
+			}));
+			const container = renderSkillsPage();
+			await flush();
+			expect(container.textContent).toContain("Ready to share");
+			expect(container.textContent).toContain("Used by Sana · 4 successes");
+
+			await clickButton(container, "Preview sharing Weekly digest");
+			expect(skillsApi.promote).toHaveBeenCalledTimes(1);
+			expect(skillsApi.promote.mock.calls[0]![0]).toEqual({
+				id: SKILL_ID,
+				dryRun: true,
+			});
+			expect(document.body.textContent).toContain(
+				"Moves the skill from Sana to the organization library.",
+			);
+
+			await clickButton(container, "Promote to library");
+			expect(skillsApi.promote).toHaveBeenCalledTimes(2);
+			expect(skillsApi.promote.mock.calls[1]![0]).toEqual({
+				id: SKILL_ID,
+				dryRun: false,
+			});
+			expect(document.body.textContent).toContain(
+				"Promoted. The skill is now in the organization library.",
+			);
+		});
+
+		it("cannot confirm while the preview reports a blocker", async () => {
+			permissions.role = "owner";
+			skillsApi.listPromotionCandidates.mockResolvedValue({
+				entries: [candidate],
+			});
+			skillsApi.promote.mockResolvedValue({
+				id: SKILL_ID,
+				applied: false,
+				changes: [
+					{
+						code: "BASELINE_SLUG_EXISTS",
+						field: "slug",
+						note: 'baseline skill b-1 already uses slug "weekly-digest"',
+					},
+				],
+				entry: null,
+			});
+			const container = renderSkillsPage();
+			await flush();
+			await clickButton(container, "Preview sharing Weekly digest");
+			expect(document.body.textContent).toContain(
+				'Blocked: baseline skill b-1 already uses slug "weekly-digest"',
+			);
+			const confirm = [...document.body.querySelectorAll("button")].find(
+				(node) => node.textContent === "Promote to library",
+			);
+			expect(confirm?.hasAttribute("disabled")).toBe(true);
+		});
+
+		it("shows nothing to members and does not ask for candidates", async () => {
+			permissions.role = "member";
+			skillsApi.listPromotionCandidates.mockResolvedValue({
+				entries: [candidate],
+			});
+			const container = renderSkillsPage();
+			await flush();
+			expect(container.textContent).not.toContain("Ready to share");
+			expect(skillsApi.listPromotionCandidates).not.toHaveBeenCalled();
+		});
+	});
 	it("shows owners a pending request to keep a flow draft and links to its approval", async () => {
 		approvalsApi.list.mockResolvedValue({
 			data: [

@@ -882,6 +882,12 @@ export const skillPromotionRequestsQueryOptions = () =>
 		},
 	});
 
+/** Active or proven tedi skills an owner or admin can promote to the org library. */
+export const skillPromotionCandidatesQueryOptions = () =>
+	osQuery.skills.listPromotionCandidates.queryOptions({
+		input: { limit: 20 },
+	});
+
 /** Drafts and proposals a tedi recorded without changing anything yet. */
 export const provisionalOutcomesQueryOptions = () =>
 	osQuery.tediApprovals.listProvisionalOutcomes.queryOptions({

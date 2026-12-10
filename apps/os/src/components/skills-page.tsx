@@ -33,6 +33,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { SkillBundleImportDialog } from "@/components/skill-bundle-import-dialog";
+import { SkillPromotionCandidates } from "@/components/skill-promotion-candidates";
 import { SkillDuplicateDialog } from "@/components/skill-duplicate-dialog";
 import { osApi } from "@/lib/api";
 import { useCanManageTedis } from "@/lib/tedi-permissions";
@@ -1004,6 +1005,7 @@ export function SkillsPage({
 								{(restore.error as Error).message}
 							</Text>
 						) : null}
+						<SkillPromotionCandidates />
 						<ListState
 							query={skills}
 							label="skills"
