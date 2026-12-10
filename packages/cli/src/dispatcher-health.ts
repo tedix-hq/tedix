@@ -735,9 +735,13 @@ function logHealth(
 	};
 }
 
+// File times come from a coarser kernel clock than Date.now() and can read
+// a few milliseconds early, so a receipt written right after start still counts.
+const FILE_CLOCK_SLACK_MS = 1_000;
+
 function receiptWrittenSince(path: string, since: number): boolean {
 	try {
-		return !(statSync(path).mtimeMs < since);
+		return !(statSync(path).mtimeMs < since - FILE_CLOCK_SLACK_MS);
 	} catch {
 		return false;
 	}

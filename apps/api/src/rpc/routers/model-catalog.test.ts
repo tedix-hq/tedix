@@ -609,9 +609,13 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 		seedOrganization(ORG);
 		seedPlanAndAccount(ORG);
 		const result = await client(ORG).list({ includeDenied: true });
+		// Anthropic and OpenAI need only the gateway: they run on the
+		// organization's own key from its providers config.
 		expect(result.wiredProviders).toEqual([
+			"anthropic",
 			"azure-openai",
 			"cloudflare",
+			"openai",
 			"workers-ai",
 		]);
 		const serialized = JSON.stringify(result);
@@ -661,7 +665,12 @@ describe("modelCatalog.list — provider wiring is presence-only", () => {
 		const result = await client(ORG, {
 			env: noAi as unknown as CloudflareEnv,
 		}).list({ includeDenied: true });
-		expect(result.wiredProviders).toEqual(["azure-openai", "cloudflare"]);
+		expect(result.wiredProviders).toEqual([
+			"anthropic",
+			"azure-openai",
+			"cloudflare",
+			"openai",
+		]);
 		const workersAi = result.models.filter(
 			(model) => model.provider === "workers-ai",
 		);

@@ -792,11 +792,19 @@ try {
 			.click();
 		const context = preferred.locator("[data-decision-context]:visible");
 		await context.getByRole("button", { name: /Decide for me/ }).waitFor();
-		await context
-			.getByRole("button", { name: "Change", exact: true })
-			.waitFor();
+		// Change stays on the card's action row, never in the rail.
+		if (
+			(await context
+				.getByRole("button", { name: "Change", exact: true })
+				.count()) > 0
+		)
+			throw new Error("Change moved into the details rail");
 		await preferred.keyboard.press("Escape");
 		await context.waitFor({ state: "hidden" });
+		await preferred
+			.locator(".fd-decision")
+			.getByRole("button", { name: "Change", exact: true })
+			.waitFor();
 		await preferred.locator(".fd-decision").focus();
 		await preferred.keyboard.press("d");
 		await preferred

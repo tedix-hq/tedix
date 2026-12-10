@@ -587,11 +587,14 @@ describe("workspace object outputs", () => {
 
 it("adds pin and folder columns to a store that predates them", () => {
 	const migrations = Object.entries(tenantStoreMigrations);
-	const [name, sql] = migrations.at(-1)!;
-	expect(name).toContain("spicy_dreaming_celestial");
+	const index = migrations.findIndex(([name]) =>
+		name.endsWith("_spicy_dreaming_celestial"),
+	);
+	expect(index).toBeGreaterThan(0);
+	const [, sql] = migrations[index]!;
 	const sqlite = new DatabaseSync(":memory:");
 	try {
-		for (const [, migration] of migrations.slice(0, -1)) {
+		for (const [, migration] of migrations.slice(0, index)) {
 			sqlite.exec(migration);
 		}
 		sqlite.exec(
