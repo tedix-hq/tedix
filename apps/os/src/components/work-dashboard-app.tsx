@@ -16,6 +16,7 @@ import { workPrincipalTooltip, workStatusDetail } from "@/lib/work-display";
 import {
 	osQuery,
 	projectListQueryOptions,
+	workItemsReadinessQueryOptions,
 	workMapQueryOptions,
 } from "@/lib/os-query-options";
 import { formatCount } from "@/lib/format";
@@ -368,6 +369,22 @@ export function WorkDashboardApp({
 		(a.since ?? "9999").localeCompare(b.since ?? "9999"),
 	);
 
+	const shownLanded = landedRows.slice(0, LIST_LIMIT);
+	const shownLandedIds = shownLanded.map((row) => row.workItem.id);
+	const landedReadiness = useQuery({
+		...workItemsReadinessQueryOptions(shownLandedIds),
+		enabled: shownLandedIds.length > 0,
+		...poll,
+	});
+	const checkWait = new Map(
+		(landedReadiness.data?.data ?? []).map((row) => [
+			row.workItem.id,
+			row.readiness.state === "landed_verifying"
+				? row.readiness.reasons[0]?.detail
+				: undefined,
+		]),
+	);
+
 	const queries = [map, cases, running, recent, landed, recovery];
 	const failed = queries.find((query) => query.isError);
 	if (queries.some((query) => query.isPending))
@@ -594,13 +611,20 @@ export function WorkDashboardApp({
 					<Text tone="secondary">Nothing is waiting for a check.</Text>
 				) : (
 					<ul className="grid gap-1">
-						{landedRows.slice(0, LIST_LIMIT).map(({ attempt, workItem }) => (
-							<li key={attempt.id} className="flex flex-wrap gap-2">
-								<WorkLink id={workItem.id} title={workItem.title} />
-								<Text role="caption" tone="secondary">
-									landed{" "}
-									{ageLabel(attempt.finishedAt ?? attempt.startedAt, now)} ago
-								</Text>
+						{shownLanded.map(({ attempt, workItem }) => (
+							<li key={attempt.id} className="grid gap-0.5">
+								<div className="flex flex-wrap gap-2">
+									<WorkLink id={workItem.id} title={workItem.title} />
+									<Text role="caption" tone="secondary">
+										landed{" "}
+										{ageLabel(attempt.finishedAt ?? attempt.startedAt, now)} ago
+									</Text>
+								</div>
+								{checkWait.get(workItem.id) && (
+									<Text role="caption" tone="secondary">
+										{workStatusDetail(checkWait.get(workItem.id)!)}
+									</Text>
+								)}
 							</li>
 						))}
 					</ul>
