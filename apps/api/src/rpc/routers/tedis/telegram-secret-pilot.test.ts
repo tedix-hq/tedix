@@ -13,11 +13,11 @@ describe("owner-local Telegram token pilot transport", () => {
 			json: {
 				ok: true,
 				revision: 3,
-				legacyCiphertext: "CIPHERTEXT",
+				sharedCiphertext: "CIPHERTEXT",
 				token: "PLAINTEXT",
 			},
 		});
-		expect(step.legacyCiphertext).toBe("CIPHERTEXT");
+		expect(step.sharedCiphertext).toBe("CIPHERTEXT");
 		const receipt = operatorReceipt(step, "rollback", true);
 		expect(receipt).toEqual({
 			ok: true,

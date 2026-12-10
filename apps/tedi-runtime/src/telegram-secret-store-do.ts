@@ -164,7 +164,7 @@ export class DoTelegramSecretStore {
 	}
 
 	/** Seed from the canonical TELEGRAM_BOT_TOKEN row selected by guarded migration. */
-	async importLegacy(
+	async importShared(
 		access: SessionObjectiveAccess,
 		ciphertext: string,
 	): Promise<number> {

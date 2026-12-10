@@ -150,7 +150,7 @@ const requestBody = z.discriminatedUnion("phase", [
 	}),
 	z.strictObject({
 		phase: z.enum(["import", "write"]),
-		legacyCiphertext: ciphertext,
+		sharedCiphertext: ciphertext,
 	}),
 ]);
 
@@ -230,9 +230,9 @@ export async function handleTelegramSecretPilot(
 			if (current) return refuse("already_imported");
 			return Response.json({
 				...receipt,
-				revision: await store.importLegacy(
+				revision: await store.importShared(
 					access(owner),
-					body.legacyCiphertext,
+					body.sharedCiphertext,
 				),
 			});
 		}
@@ -243,7 +243,7 @@ export async function handleTelegramSecretPilot(
 				value = await decryptTediSecret(
 					masterKeys,
 					tediId,
-					body.legacyCiphertext,
+					body.sharedCiphertext,
 				);
 			} catch {
 				return refuse("invalid_ciphertext", 400);
@@ -274,7 +274,7 @@ export async function handleTelegramSecretPilot(
 			return Response.json({
 				...receipt,
 				revision,
-				legacyCiphertext: await encryptTediSecret(masterKeys, tediId, value),
+				sharedCiphertext: await encryptTediSecret(masterKeys, tediId, value),
 			});
 
 		// verify: each denial leaves the stored row unchanged.

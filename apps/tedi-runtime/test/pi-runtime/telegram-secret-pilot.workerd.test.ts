@@ -39,7 +39,7 @@ it("keeps the imported token in the object's own storage across a restart", asyn
 
 	const imported = await step(PI_TEST.get(id), {
 		phase: "import",
-		legacyCiphertext: await encryptTediSecret(masterKey, "fixture-tedi", token),
+		sharedCiphertext: await encryptTediSecret(masterKey, "fixture-tedi", token),
 	});
 	expect(imported).toMatchObject({ status: 200, json: { revision: 1 } });
 
@@ -62,7 +62,7 @@ it("keeps the imported token in the object's own storage across a restart", asyn
 		await decryptTediSecret(
 			masterKey,
 			"fixture-tedi",
-			exported.json.legacyCiphertext,
+			exported.json.sharedCiphertext,
 		),
 	).toBe(token);
 });

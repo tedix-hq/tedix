@@ -922,7 +922,10 @@ export const TelegramSecretPilotPhaseSchema = z.enum([
 	"rollback",
 ]);
 const TelegramSecretPilotCodeSchema = z.string().regex(/^[a-z_]{1,64}$/);
-/** What the runtime reports for one step. `legacyCiphertext` stays inside the API. */
+/**
+ * What the runtime reports for one step. `sharedCiphertext` is the token
+ * encrypted the way `tedi_secrets` stores it; it stays inside the API.
+ */
 export const TelegramSecretPilotRuntimeReceiptSchema = z.object({
 	ok: z.literal(true),
 	objectId: z.string().min(1).max(128).optional(),
@@ -938,12 +941,12 @@ export const TelegramSecretPilotRuntimeReceiptSchema = z.object({
 			staleCheckpoint: TelegramSecretPilotCodeSchema,
 		})
 		.optional(),
-	legacyCiphertext: z.string().min(1).max(20_000).optional(),
+	sharedCiphertext: z.string().min(1).max(20_000).optional(),
 });
 /** Counters and denial codes only: never the token, its ciphertext or a hint. */
 export const TelegramSecretPilotReceiptSchema =
 	TelegramSecretPilotRuntimeReceiptSchema.omit({
-		legacyCiphertext: true,
+		sharedCiphertext: true,
 	}).extend({
 		phase: TelegramSecretPilotPhaseSchema,
 		/** Whether the shared secret store still holds a copy of the token. */

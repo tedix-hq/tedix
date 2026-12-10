@@ -43,7 +43,7 @@ interface PilotTedi {
 }
 type RuntimeStep =
 	| { phase: "status" | "rotate" | "verify" | "export" }
-	| { phase: "import" | "write"; legacyCiphertext: string };
+	| { phase: "import" | "write"; sharedCiphertext: string };
 
 const RuntimeRefusalSchema = z.object({
 	error: z.enum([
@@ -93,7 +93,7 @@ export function pilotReceiptFromAdminFetch(
 /** What the operator sees: the runtime's ciphertext never leaves the API. */
 export function operatorReceipt(
 	{
-		legacyCiphertext: _internal,
+		sharedCiphertext: _internal,
 		...step
 	}: ReturnType<typeof pilotReceiptFromAdminFetch>,
 	phase: TelegramSecretPilotReceipt["phase"],
@@ -154,7 +154,7 @@ export async function writePilotTelegramToken(
 ): Promise<{ revision: number }> {
 	const { revision } = await runtimeStep(context, tedi, {
 		phase: "write",
-		legacyCiphertext: await encryptTediSecret(
+		sharedCiphertext: await encryptTediSecret(
 			masterKey(context),
 			tedi.id,
 			value,
@@ -212,7 +212,7 @@ export const runTelegramSecretPilotProcedure =
 					return receipt(
 						await runtimeStep(context, tedi, {
 							phase: "import",
-							legacyCiphertext: shared.encryptedValue,
+							sharedCiphertext: shared.encryptedValue,
 						}),
 						true,
 					);
@@ -237,7 +237,7 @@ export const runTelegramSecretPilotProcedure =
 				}
 
 				const exported = await runtimeStep(context, tedi, { phase: "export" });
-				if (!exported.legacyCiphertext)
+				if (!exported.sharedCiphertext)
 					throw createError(
 						ErrorCodes.BAD_GATEWAY,
 						"Telegram secret pilot returned an unexpected payload",
@@ -253,7 +253,7 @@ export const runTelegramSecretPilotProcedure =
 					context.db,
 					tedi.id,
 					TELEGRAM_SECRET_NAME,
-					exported.legacyCiphertext,
+					exported.sharedCiphertext,
 					null,
 					null,
 				);

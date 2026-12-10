@@ -118,13 +118,13 @@ assert.equal(
 assert.equal(await select(oldKey), null);
 assert.deepEqual((await call({ phase: "verify" })).json.error, "no_secret");
 
-const legacy = await encryptTediSecret(oldKey, owner.tediId, originalToken);
+const shared = await encryptTediSecret(oldKey, owner.tediId, originalToken);
 assert.equal(
-	(await call({ phase: "import", legacyCiphertext: legacy })).json.revision,
+	(await call({ phase: "import", sharedCiphertext: shared })).json.revision,
 	1,
 );
 assert.equal(
-	(await call({ phase: "import", legacyCiphertext: legacy })).json.error,
+	(await call({ phase: "import", sharedCiphertext: shared })).json.error,
 	"already_imported",
 );
 assert.equal((await select(oldKey))?.token, originalToken);
@@ -134,7 +134,7 @@ assert.equal(
 	(
 		await call({
 			phase: "write",
-			legacyCiphertext: await encryptTediSecret(
+			sharedCiphertext: await encryptTediSecret(
 				oldKey,
 				owner.tediId,
 				replacementToken,
@@ -147,7 +147,7 @@ assert.equal(
 	(
 		await call({
 			phase: "write",
-			legacyCiphertext: await encryptTediSecret(
+			sharedCiphertext: await encryptTediSecret(
 				oldKey,
 				"other-tedi",
 				replacementToken,
@@ -203,7 +203,7 @@ assert.equal(
 	await decryptTediSecret(
 		newKey,
 		owner.tediId,
-		exported.legacyCiphertext as string,
+		exported.sharedCiphertext as string,
 	),
 	replacementToken,
 );

@@ -39,20 +39,20 @@ const recoveryDb = new Database(":memory:");
 const otherDb = new Database(":memory:");
 const storage = sqliteStorage(db);
 const original = new DoTelegramSecretStore(storage, owner, oldKey);
-const legacyCiphertext = await encryptTediSecret(
+const sharedCiphertext = await encryptTediSecret(
 	oldKey,
 	owner.tediId,
 	originalToken,
 );
 
-assert.equal(await original.importLegacy(access, legacyCiphertext), 1);
+assert.equal(await original.importShared(access, sharedCiphertext), 1);
 assert.ok((await original.read(access)) === originalToken);
 await assert.rejects(
-	original.importLegacy(access, legacyCiphertext),
+	original.importShared(access, sharedCiphertext),
 	/revision_conflict/,
 );
 const oldCheckpoint = original.checkpoint(access)!;
-assert.ok(oldCheckpoint.ciphertext !== legacyCiphertext);
+assert.ok(oldCheckpoint.ciphertext !== sharedCiphertext);
 
 const rotating = new DoTelegramSecretStore(storage, owner, rotationWindow);
 assert.ok((await rotating.read(access)) === originalToken);
