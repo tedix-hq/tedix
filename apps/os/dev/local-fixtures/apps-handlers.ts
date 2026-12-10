@@ -28,6 +28,33 @@ import {
 	localConnectTickets,
 } from "./state";
 
+type LocalConfigVersion = {
+	id: string;
+	appId: string;
+	version: number;
+	status: "draft" | "published" | "archived";
+	config: Record<string, unknown>;
+	changeSummary: string | null;
+	publishedAt: string | null;
+	publishedBy: string | null;
+	activatedAt: string | null;
+	activatedBy: string | null;
+	createdBy: string | null;
+	createdAt: string;
+	updatedAt: string;
+};
+
+// Config versions start empty and live for the dev server's lifetime.
+const CONFIG_VERSIONS = new Map<string, LocalConfigVersion[]>();
+const ACTIVE_CONFIG_VERSION = new Map<string, string>();
+let nextConfigVersion = 1;
+
+function configVersion(appId: string, versionId: string) {
+	const row = CONFIG_VERSIONS.get(appId)?.find((item) => item.id === versionId);
+	if (!row) throw new RpcError("NOT_FOUND", "Config version not found");
+	return row;
+}
+
 export const appHandlers: Record<string, (input: never) => unknown> = {
 	"catalog/list": (input: ListCatalogAppsInput) => {
 		const rows = LOCAL_CATALOG.filter(
@@ -223,11 +250,67 @@ export const appHandlers: Record<string, (input: never) => unknown> = {
 	"apps/getByIdWithTools": (input: { appId: string }) => {
 		const item = APPS.find((row) => row.id === input.appId);
 		if (!item) throw new RpcError("NOT_FOUND", "App not found");
+		const versions = CONFIG_VERSIONS.get(item.id) ?? [];
 		return {
-			app: fullApp(item),
+			app: {
+				...fullApp(item),
+				activeConfigVersionId: ACTIVE_CONFIG_VERSION.get(item.id) ?? null,
+				latestConfigVersion: versions[0]?.version ?? null,
+			},
 			tools: APP_TOOLS[item.id] ?? [],
 			catalogMcp: null,
 		};
+	},
+	"apps/listConfigVersions": (input: { appId: string }) =>
+		CONFIG_VERSIONS.get(input.appId) ?? [],
+	"apps/createConfigVersion": (input: {
+		appId: string;
+		config: Record<string, unknown>;
+	}) => {
+		const versions = CONFIG_VERSIONS.get(input.appId) ?? [];
+		const version = (versions[0]?.version ?? 0) + 1;
+		const row: LocalConfigVersion = {
+			id: fid("c7", nextConfigVersion++),
+			appId: input.appId,
+			version,
+			status: "draft",
+			config: input.config,
+			changeSummary: null,
+			publishedAt: null,
+			publishedBy: null,
+			activatedAt: null,
+			activatedBy: null,
+			createdBy: null,
+			createdAt: T5,
+			updatedAt: T5,
+		};
+		CONFIG_VERSIONS.set(input.appId, [row, ...versions]);
+		return row;
+	},
+	"apps/publishConfigVersion": (input: {
+		appId: string;
+		versionId: string;
+	}) => {
+		const row = configVersion(input.appId, input.versionId);
+		if (row.status !== "draft")
+			throw new RpcError("CONFLICT", "Only a draft can be published");
+		row.status = "published";
+		row.publishedAt = T5;
+		return row;
+	},
+	"apps/activateConfigVersion": (input: {
+		appId: string;
+		versionId: string;
+	}) => {
+		const row = configVersion(input.appId, input.versionId);
+		if (row.status !== "published")
+			throw new RpcError(
+				"CONFLICT",
+				"Only a published version can be activated",
+			);
+		row.activatedAt = T5;
+		ACTIVE_CONFIG_VERSION.set(input.appId, row.id);
+		return row;
 	},
 	"apps/update": (input: {
 		appId: string;
