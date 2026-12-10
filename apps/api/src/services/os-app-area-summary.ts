@@ -2,6 +2,10 @@ import {
 	listWorkItemReadinessProjection,
 	type WorkItemReadinessProjectionCursor,
 } from "@tedix/db/queries/work-items/readiness";
+import {
+	countContinuityResults,
+	countProjectLandedAndOpen,
+} from "@tedix/db/queries/work-items/stall-recovery";
 import { requireOrgId } from "../rpc/org-scope";
 import { type BaseContext, createError, ErrorCodes } from "../rpc/orpc";
 import { excludedAgentReviewProjectId } from "./agent-review-access";
@@ -40,6 +44,43 @@ async function readAreaCounts(
 	return { counts, moreWork: cursor !== null };
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Completed, landed and open Work over the last 7 days, with last week's counts. */
+export async function readAreaWeekProgress(
+	context: BaseContext,
+	orgId: string,
+	projectId: string,
+	readAt: string,
+) {
+	const end = new Date(readAt).getTime();
+	const weekStart = new Date(end - WEEK_MS).toISOString();
+	const priorStart = new Date(end - 2 * WEEK_MS).toISOString();
+	const scope = { kind: "project" as const, orgId, id: projectId };
+	const [completed, priorCompleted, thisWeek, priorWeek] = await Promise.all([
+		countContinuityResults(context.db, scope, weekStart, readAt),
+		countContinuityResults(context.db, scope, priorStart, weekStart),
+		countProjectLandedAndOpen(context.db, {
+			orgId,
+			projectId,
+			start: weekStart,
+			end: readAt,
+		}),
+		countProjectLandedAndOpen(context.db, {
+			orgId,
+			projectId,
+			start: priorStart,
+			end: weekStart,
+		}),
+	]);
+	return {
+		completed,
+		landed: thisWeek.landed,
+		open: thisWeek.open,
+		previous: { completed: priorCompleted, landed: priorWeek.landed },
+	};
+}
+
 export async function readWorkspaceAreaSummary(
 	context: BaseContext,
 	projectId: string,
@@ -60,7 +101,7 @@ export async function readWorkspaceAreaSummary(
 			import("../rpc/routers/work-items-principal"),
 		]);
 	const { userId } = await verifiedActiveUserMembership(context, orgId);
-	const [work, inbox] = await Promise.all([
+	const [work, inbox, week] = await Promise.all([
 		readAreaCounts(context, orgId, projectId, readAt),
 		readInteractionInbox(
 			context,
@@ -68,9 +109,11 @@ export async function readWorkspaceAreaSummary(
 			{ type: "user", id: userId },
 			readAt,
 		),
+		readAreaWeekProgress(context, orgId, projectId, readAt),
 	]);
 	return {
 		...work,
+		week,
 		readAt,
 		decisions: inbox.data.map(({ request }) => ({
 			id: request.id,

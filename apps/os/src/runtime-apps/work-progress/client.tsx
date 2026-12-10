@@ -42,6 +42,12 @@ type AreaMetric = (typeof areaMetrics)[number];
 type AreaSummary = {
 	counts: Record<AreaMetric, number>;
 	moreWork: boolean;
+	week?: {
+		completed: number;
+		landed: number;
+		open: number;
+		previous: { completed: number; landed: number };
+	};
 	decisions: { id: string; subject: string }[];
 	moreDecisions: boolean;
 };
@@ -55,6 +61,11 @@ type Labels = Record<
 	| Metric
 	| AreaMetric
 	| "decisions"
+	| "week"
+	| "completed"
+	| "landed"
+	| "stillOpen"
+	| "noChange"
 	| "noDecisions"
 	| "moreDecisions"
 	| "moreWork"
@@ -333,6 +344,34 @@ function Dashboard({ settings }: { settings: Settings }) {
 										))}
 									</dl>
 									{summary.moreWork && <p>{labels.moreWork}</p>}
+									{summary.week && (
+										<>
+											<h3>{labels.week}</h3>
+											<dl className="tiles" data-week-progress>
+												{(["completed", "landed"] as const).map((key) => {
+													const change =
+														summary.week![key] - summary.week!.previous[key];
+													return (
+														<div key={key}>
+															<dt>{labels[key]}</dt>
+															<dd>
+																{number(summary.week![key])}{" "}
+																<small>
+																	{change === 0
+																		? labels.noChange
+																		: `${change > 0 ? "+" : "−"}${number(Math.abs(change))}`}
+																</small>
+															</dd>
+														</div>
+													);
+												})}
+												<div>
+													<dt>{labels.stillOpen}</dt>
+													<dd>{number(summary.week.open)}</dd>
+												</div>
+											</dl>
+										</>
+									)}
 									<h3>{labels.decisions}</h3>
 									{summary.decisions.length > 0 && (
 										<ul>

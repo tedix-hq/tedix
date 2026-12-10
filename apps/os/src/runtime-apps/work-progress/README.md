@@ -45,6 +45,8 @@ slot used by the copy.
   most the latest 250 accepted items in each area and are marked when partial.
   Decisions show the first page of the viewer's open Work requests in that area,
   with links to the original requests; other recipients' requests stay private.
+  Each area also shows Work completed and landed in the last 7 days with the
+  change from the week before, and how much Work is still open now.
 
 Open counts include proposed and accepted Work. Moving uses the live Attempt
 holders from the Work CLI projection. Stuck, moving, waiting and landed

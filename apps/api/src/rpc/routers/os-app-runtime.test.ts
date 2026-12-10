@@ -3212,6 +3212,44 @@ describe("workspace app live Work board reads", () => {
 			decisions: [{ id: decisionId, subject: "Choose the rollout date" }],
 			moreWork: false,
 			moreDecisions: false,
+			// A quiet week: nothing finished or landed, trend is flat at zero.
+			week: {
+				completed: 0,
+				landed: 0,
+				open: 3,
+				previous: { completed: 0, landed: 0 },
+			},
+		});
+		const daysAgo = (days: number) =>
+			new Date(Date.now() - days * 86_400_000).toISOString();
+		for (const [completedAt, landedAt] of [
+			[daysAgo(1), daysAgo(1)],
+			[daysAgo(2), null],
+			[daysAgo(9), daysAgo(9)],
+		] as const)
+			await f.db.insert(workItems).values({
+				id: crypto.randomUUID(),
+				orgId,
+				projectId,
+				title: "Finished area task",
+				disposition: "completed",
+				workKind: "coding",
+				workClass: "maintenance",
+				purposeExceptionExpiresAt: future,
+				admissionSpecRevision: "test",
+				createdAt: daysAgo(20),
+				completedAt,
+				landedAt,
+			});
+		expect(
+			await f.internal.capability(request(session, "board", args)),
+		).toMatchObject({
+			week: {
+				completed: 2,
+				landed: 1,
+				open: 3,
+				previous: { completed: 1, landed: 1 },
+			},
 		});
 		await expect(
 			f.internal.capability(

@@ -765,7 +765,7 @@ export async function advanceStallRecoveryCheckpoint(
 /** Count canonical completed Work, not model turns or heartbeat traffic. */
 export async function countContinuityResults(
 	db: DbQueryClient,
-	scope: ContinuityScope,
+	scope: Pick<ContinuityScope, "orgId" | "kind" | "id">,
 	start: string,
 	end: string,
 ): Promise<number> {
@@ -792,6 +792,29 @@ export async function countContinuityResults(
 			),
 		);
 	return Number(row?.count ?? 0);
+}
+
+/** One project's Work landed in [start, end) and Work still open now. */
+export async function countProjectLandedAndOpen(
+	db: DbQueryClient,
+	p: { orgId: string; projectId: string; start: string; end: string },
+): Promise<{ landed: number; open: number }> {
+	const workItems = coreTable(db, d1WorkItems);
+	const [row] = await db
+		.select({
+			landed:
+				sql<number>`coalesce(sum(CASE WHEN ${workItems.landedAt} >= ${p.start} AND ${workItems.landedAt} < ${p.end} THEN 1 ELSE 0 END), 0)`.as(
+					"landed_count",
+				),
+			open: sql<number>`coalesce(sum(CASE WHEN ${workItems.disposition} IN ('proposed', 'accepted') THEN 1 ELSE 0 END), 0)`.as(
+				"open_count",
+			),
+		})
+		.from(workItems)
+		.where(
+			and(eq(workItems.orgId, p.orgId), eq(workItems.projectId, p.projectId)),
+		);
+	return { landed: Number(row?.landed ?? 0), open: Number(row?.open ?? 0) };
 }
 
 export async function getStallReceipt(
