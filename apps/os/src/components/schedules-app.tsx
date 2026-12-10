@@ -61,7 +61,17 @@ export function SchedulesApp() {
 		}),
 	);
 	const change = useMutation({
-		mutationFn: async (row: OsScheduleRow) => {
+		mutationFn: async ({
+			row,
+			remove,
+		}: {
+			row: OsScheduleRow;
+			remove?: boolean;
+		}) => {
+			if (row.kind === "skill" && remove) {
+				await osApi.skills.removeSchedule({ id: row.id });
+				return;
+			}
 			switch (row.kind) {
 				case "tedi": {
 					const result = await osApi.osWorkspaces.schedules.cancelTedi({
@@ -97,8 +107,8 @@ export function SchedulesApp() {
 					break;
 			}
 		},
-		onSuccess: (_, row) => {
-			if (row.kind === "tedi" || row.kind === "chat") setConfirm(null);
+		onSuccess: (_, { remove }) => {
+			if (remove) setConfirm(null);
 		},
 		onSettled: () =>
 			Promise.all([
@@ -232,22 +242,29 @@ export function SchedulesApp() {
 									<TableCell>{row.enabled ? "Scheduled" : "Paused"}</TableCell>
 									<TableCell>
 										{row.canManage ? (
-											<Button
-												variant="secondary"
-												disabled={change.isPending}
-												onClick={() => {
-													if (row.kind === "tedi" || row.kind === "chat") {
-														change.reset();
-														setConfirm(row);
-													} else change.mutate(row);
-												}}
-											>
-												{row.kind === "tedi" || row.kind === "chat"
-													? "Delete"
-													: row.enabled
-														? "Pause"
-														: "Resume"}
-											</Button>
+											<div className="flex flex-wrap gap-2">
+												{row.kind === "tedi" || row.kind === "chat" ? null : (
+													<Button
+														variant="secondary"
+														disabled={change.isPending}
+														onClick={() => change.mutate({ row })}
+													>
+														{row.enabled ? "Pause" : "Resume"}
+													</Button>
+												)}
+												{row.kind === "app" ? null : (
+													<Button
+														variant="secondary"
+														disabled={change.isPending}
+														onClick={() => {
+															change.reset();
+															setConfirm(row);
+														}}
+													>
+														Delete
+													</Button>
+												)}
+											</div>
 										) : (
 											"—"
 										)}
@@ -307,7 +324,7 @@ export function SchedulesApp() {
 							variant="destructive"
 							disabled={change.isPending}
 							onClick={() => {
-								if (confirm) change.mutate(confirm);
+								if (confirm) change.mutate({ row: confirm, remove: true });
 							}}
 						>
 							Delete schedule

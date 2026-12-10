@@ -9,12 +9,17 @@ const api = vi.hoisted(() => ({
 	cancel: vi.fn(),
 	pauseApp: vi.fn(),
 	pauseSkill: vi.fn(),
+	removeSkill: vi.fn(),
 }));
 vi.mock("@/lib/api", () => ({
 	osApi: {
 		osWorkspaces: { schedules: { listAll: api.list, cancelTedi: api.cancel } },
 		osAppRuntime: { setTriggerEnabled: api.pauseApp, listTriggers: vi.fn() },
-		skills: { updateSchedule: api.pauseSkill, listWorkflowSchedules: vi.fn() },
+		skills: {
+			updateSchedule: api.pauseSkill,
+			removeSchedule: api.removeSkill,
+			listWorkflowSchedules: vi.fn(),
+		},
 		tedis: { listSchedules: vi.fn() },
 	},
 }));
@@ -64,6 +69,10 @@ it("lists the three schedule types together and refreshes after pausing an app a
 		rows = rows.filter((row) => row.kind !== "tedi");
 		return { removed: true };
 	});
+	api.removeSkill.mockImplementation(async () => {
+		rows = rows.filter((row) => row.kind !== "skill");
+		return { skillId: "skill-id", removed: true };
+	});
 	const node = document.createElement("div");
 	document.body.appendChild(node);
 	const root = createRoot(node);
@@ -111,6 +120,18 @@ it("lists the three schedule types together and refreshes after pausing an app a
 			id: "reminder",
 		});
 		await vi.waitFor(() => expect(row("Check the agenda")).toBeUndefined());
+		const deleteButton = [
+			...(row("Weekly summary")?.querySelectorAll("button") ?? []),
+		].find((button) => button.textContent === "Delete");
+		await click(deleteButton);
+		expect(api.removeSkill).not.toHaveBeenCalled();
+		await click(
+			[...document.querySelectorAll("button")].find(
+				(button) => button.textContent === "Delete schedule",
+			),
+		);
+		expect(api.removeSkill).toHaveBeenCalledWith({ id: "skill-id" });
+		await vi.waitFor(() => expect(row("Weekly summary")).toBeUndefined());
 	} finally {
 		await act(async () => root.unmount());
 		client.clear();
