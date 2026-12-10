@@ -173,7 +173,7 @@ async function run(
 		// Shell background reads pass; any template or generic write is blocked.
 		if (
 			url.pathname.startsWith("/api/") &&
-			(/\/blueprints\/(?!list$|get$|gallery$|preflight$)[^/]+$/.test(
+			(/\/blueprints\/(?!list$|get$|gallery$|preflight$|revisions$)[^/]+$/.test(
 				url.pathname,
 			) ||
 				/\/(create|import|instantiate|publish|export|revise|archive|delete|remove|update|send|share|apply|setVisibility)[A-Za-z]*$/.test(
@@ -202,6 +202,12 @@ async function run(
 			}
 			await route.fulfill({
 				json: { json: { items: inventory, truncated: true } },
+			});
+			return;
+		}
+		if (url.pathname === "/api/rpc/osWorkspaces/blueprints/revisions") {
+			await route.fulfill({
+				json: { json: { currentRevisionId: null, revisions: [] } },
 			});
 			return;
 		}
