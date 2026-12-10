@@ -90,6 +90,9 @@ export async function workComment(
 		withSession(ctx, {
 			id,
 			body: text.trim(),
+			...(process.env.TEDIX_CLI_COMPONENT === "dispatcher"
+				? { metadata: { source: "tedix-dispatcher" } }
+				: {}),
 			...(ctx.work.idempotencyKey?.trim()
 				? { idempotencyKey: ctx.work.idempotencyKey.trim() }
 				: {}),

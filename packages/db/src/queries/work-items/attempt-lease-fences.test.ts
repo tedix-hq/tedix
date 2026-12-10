@@ -278,6 +278,26 @@ it("keeps owner-update saving, native delivery and explicit current-session ackn
 		createdAt: at,
 	});
 	expect(await db.select().from(workInteractions)).toHaveLength(0);
+	const dispatcherNote = await addWorkItemComment(db, {
+		id: "routing-note",
+		orgId: "org",
+		workItemId: "work",
+		authorType: "user",
+		authorId: "owner",
+		body: "Clef chose a runner",
+		createdAt: at,
+		metadata: { source: "tedix-dispatcher" },
+		recordActivity: true,
+	});
+	expect(dispatcherNote.authorId).toBe("owner");
+	expect(
+		await db
+			.select()
+			.from(workEvents)
+			.where(eq(workEvents.id, dispatcherNote.id)),
+	).toHaveLength(1);
+	expect(await db.select().from(workInteractions)).toHaveLength(0);
+	expect(await db.select().from(workAttemptMessages)).toHaveLength(0);
 	await addWorkItemComment(db, {
 		id: "owner-update",
 		orgId: "org",

@@ -181,7 +181,8 @@ export async function addWorkItemComment(
 	const ownerUpdate =
 		params.authorType === "user" &&
 		item.ownerType === "user" &&
-		params.authorId === item.ownerId;
+		params.authorId === item.ownerId &&
+		params.metadata?.source !== "tedix-dispatcher";
 	if (!recordActivity && !ownerUpdate) return (await insert)[0]!;
 	if (recordActivity && !params.authorId)
 		throw new Error("Comment activity requires an authenticated author");

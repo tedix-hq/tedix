@@ -5711,6 +5711,29 @@ describe("work run command lifecycle", () => {
 });
 
 describe("bounded Work writes", () => {
+	test("marks dispatcher comments but leaves ordinary CLI comments unmarked", async () => {
+		const previous = process.env.TEDIX_CLI_COMPONENT;
+		try {
+			for (const dispatcher of [true, false]) {
+				if (dispatcher) process.env.TEDIX_CLI_COMPONENT = "dispatcher";
+				else delete process.env.TEDIX_CLI_COMPONENT;
+				const fixture = makeContext();
+				expect(
+					(await capture(`comment ${ITEM} Clef chose a runner`, fixture.ctx))
+						.code,
+				).toBe(0);
+				const comment = fixture.nativeCalls.find(
+					(call) => call.name === "configured_work__add_comment",
+				)!;
+				expect(
+					(comment.args.metadata as { source?: string } | undefined)?.source,
+				).toBe(dispatcher ? "tedix-dispatcher" : undefined);
+			}
+		} finally {
+			if (previous === undefined) delete process.env.TEDIX_CLI_COMPONENT;
+			else process.env.TEDIX_CLI_COMPONENT = previous;
+		}
+	});
 	test("accepts a 20k comment, 1000-character routing note and 500-character decision label", async () => {
 		const original = "c".repeat(20_000);
 		const fixture = makeContext({}, ATTEMPT);
