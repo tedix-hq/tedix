@@ -557,6 +557,17 @@ prints one rule with its reason, source and earlier revisions. Both are read-onl
 need the `mcp:memory` scope, and personal rules are visible only to their owner.
 Approving a pending rule stays with people in Tedix OS.
 
+## Capability map
+
+- `tedix capabilities coverage` shows linked skill, tedi, objective, and app
+  counts for each capability, plus organization totals.
+- `tedix capabilities unmapped` lists up to 100 unlinked skills and 100 unlinked
+  active objectives, with counts for the listed rows and totals for each kind.
+  The report covers non-archived organization skills outside individual apps.
+- `tedix capabilities tree` prints the capability hierarchy.
+
+Add `--json` to any of these commands to print the structured report.
+
 ## Native Work commands
 
 `tedix work` resolves typed operations through the authenticated gateway's native

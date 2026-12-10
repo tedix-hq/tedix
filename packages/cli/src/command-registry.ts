@@ -1,4 +1,5 @@
 import { attentionUsage } from "./attention";
+import { capabilitiesUsage } from "./capabilities";
 import { machinesUsage } from "./machines";
 import { membersUsage } from "./members";
 import { rulesUsage } from "./rules";
@@ -111,6 +112,15 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: providerEventsUsage,
+	},
+	{
+		name: "capabilities",
+		argHint: "<coverage|unmapped|tree>",
+		surface: "gateway-direct",
+		summary: "Read the organization's capability map and linked entities",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: capabilitiesUsage,
 	},
 	{
 		name: "machines",

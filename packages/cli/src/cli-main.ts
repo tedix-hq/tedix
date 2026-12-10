@@ -1,6 +1,7 @@
 import { runStatusWatch } from "./status-watch";
 import { migrateExternalAgentStore } from "./external-agent-store";
 import { runAttentionCommand } from "./attention";
+import { runCapabilitiesCommand } from "./capabilities";
 import { runMachinesCommand } from "./machines";
 import { runMembersCommand } from "./members";
 import { runRulesCommand } from "./rules";
@@ -1582,6 +1583,22 @@ export async function main() {
 				positionals: options.positionals ?? [],
 				limit: options.limit,
 				offset: options.offset,
+				workspace: organizationContext.workspace,
+				mcpUrl: options.url,
+				bootstrapCache: fileNativeBootstrapCache(),
+				nativeCacheScope: JSON.stringify([
+					organizationContext.workspace,
+					auth.source,
+				]),
+				signal: commandAbort.signal,
+			});
+			return;
+		}
+		if (command === "capabilities") {
+			process.exitCode = await runCapabilitiesCommand({
+				client,
+				json: options.json,
+				positionals: options.positionals ?? [],
 				workspace: organizationContext.workspace,
 				mcpUrl: options.url,
 				bootstrapCache: fileNativeBootstrapCache(),

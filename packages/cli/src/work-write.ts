@@ -8,6 +8,7 @@ import { decisionGraphContract } from "@tedix/api-contract/contracts/decision-gr
 import { attentionContract } from "@tedix/api-contract/contracts/attention";
 import { agentTurnTriageContract } from "@tedix/api-contract/contracts/agent-turn-triage";
 import { machinesContract } from "@tedix/api-contract/contracts/machines";
+import { capabilitiesContract } from "@tedix/api-contract/contracts/capabilities";
 import { workFleetContract } from "@tedix/api-contract/contracts/work-fleet";
 import { workSchedulerContract } from "@tedix/api-contract/contracts/work-scheduler";
 import { membersContract } from "@tedix/api-contract/contracts/members";
@@ -27,6 +28,7 @@ const contracts = {
 	attention: attentionContract,
 	agentTurnTriage: agentTurnTriageContract,
 	machines: machinesContract,
+	capabilities: capabilitiesContract,
 	workFleet: workFleetContract,
 	workScheduler: workSchedulerContract,
 	providerEvents: providerEventsContract,

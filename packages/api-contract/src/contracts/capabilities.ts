@@ -125,6 +125,32 @@ const UnmappedObjectiveSchema = z.object({
 	status: z.string(),
 });
 
+export const CapabilityTreeResultSchema = z.object({
+	roots: z.array(CapabilityTreeNodeSchema),
+});
+
+export const CapabilityCoverageResultSchema = z.object({
+	capabilities: z.array(CapabilityCoverageEntrySchema),
+	totals: z.object({
+		capabilityCount: z.number(),
+		mappedSkillCount: z.number(),
+		mappedTediCount: z.number(),
+		mappedObjectiveCount: z.number(),
+		mappedAppCount: z.number(),
+	}),
+});
+
+export const UnmappedCapabilityEntitiesResultSchema = z.object({
+	skills: z.array(UnmappedSkillSchema),
+	objectives: z.array(UnmappedObjectiveSchema),
+	totals: z.object({
+		unmappedSkillCount: z.number(),
+		unmappedObjectiveCount: z.number(),
+		skillTotal: z.number(),
+		objectiveTotal: z.number(),
+	}),
+});
+
 /**
  * Optional explicit org target. Ignored whenever the caller's auth context
  * already carries an organization scope (user JWT, API key, forwarded MCP
@@ -246,7 +272,7 @@ export const capabilitiesContract = oc
 					})
 					.optional(),
 			)
-			.output(z.object({ roots: z.array(CapabilityTreeNodeSchema) })),
+			.output(CapabilityTreeResultSchema),
 
 		coverage: oc
 			.route({
@@ -255,18 +281,7 @@ export const capabilitiesContract = oc
 				summary: "Get capability coverage",
 			})
 			.input(z.object({ organizationId: OrganizationIdInputSchema }).optional())
-			.output(
-				z.object({
-					capabilities: z.array(CapabilityCoverageEntrySchema),
-					totals: z.object({
-						capabilityCount: z.number(),
-						mappedSkillCount: z.number(),
-						mappedTediCount: z.number(),
-						mappedObjectiveCount: z.number(),
-						mappedAppCount: z.number(),
-					}),
-				}),
-			),
+			.output(CapabilityCoverageResultSchema),
 
 		unmapped: oc
 			.route({
@@ -283,18 +298,7 @@ export const capabilitiesContract = oc
 					})
 					.optional(),
 			)
-			.output(
-				z.object({
-					skills: z.array(UnmappedSkillSchema),
-					objectives: z.array(UnmappedObjectiveSchema),
-					totals: z.object({
-						unmappedSkillCount: z.number(),
-						unmappedObjectiveCount: z.number(),
-						skillTotal: z.number(),
-						objectiveTotal: z.number(),
-					}),
-				}),
-			),
+			.output(UnmappedCapabilityEntitiesResultSchema),
 
 		link: oc
 			.route({
