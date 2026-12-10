@@ -1,3 +1,5 @@
+import { ownKeyCodingRoute } from "@tedix/api-contract/utils/runner-providers";
+import { getOrganizationProviders } from "@tedix/db/queries/runner-policy";
 import { createChildWorkItem } from "@tedix/db/queries/work-items/child-delegation";
 import {
 	verifiedActiveWorkActor,
@@ -207,6 +209,30 @@ export const createProcedure = authOs.create.handler(
 				const { maxAttempts: _attempts, ...cycle } = factoryCycle;
 				metadata.factoryCycle = cycle;
 			}
+			let modelPin: { executor: string; model: string } | undefined;
+			if (input.executorModel) {
+				if (!executor || executorReference?.type !== "external_agent")
+					throw createError(
+						ErrorCodes.BAD_REQUEST,
+						"A model needs a local executor to run it; pass the executor too",
+					);
+				if (input.executorModel.startsWith("key/")) {
+					const route = ownKeyCodingRoute(
+						await getOrganizationProviders(context.db, orgId),
+						input.executorModel,
+					);
+					if (!route || "problem" in route)
+						throw createError(
+							ErrorCodes.BAD_REQUEST,
+							route?.problem ??
+								`${input.executorModel} is not one of the organization's own-key models`,
+						);
+				}
+				modelPin = {
+					executor: String(executor),
+					model: input.executorModel,
+				};
+			}
 			const laneProject =
 				executorReference?.type === "external_agent" &&
 				["codex", "claude-code"].includes(String(executor)) &&
@@ -339,17 +365,19 @@ export const createProcedure = authOs.create.handler(
 						: {}),
 					...(laneDispatch?.score === undefined &&
 					!laneDispatch?.reason &&
-					!laneDispatch?.note
+					!laneDispatch?.note &&
+					!modelPin
 						? {}
 						: {
 								laneDispatch: {
-									...(laneDispatch.score === undefined
+									...(modelPin ?? {}),
+									...(laneDispatch?.score === undefined
 										? {}
 										: { score: laneDispatch.score }),
-									...(laneDispatch.reason
+									...(laneDispatch?.reason
 										? { reason: laneDispatch.reason }
 										: {}),
-									...(laneDispatch.note ? { note: laneDispatch.note } : {}),
+									...(laneDispatch?.note ? { note: laneDispatch.note } : {}),
 								},
 							}),
 				}),

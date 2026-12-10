@@ -41,6 +41,7 @@ const valueOptions = {
 	"--class": "workClass",
 	"--expires": "workExpires",
 	"--executor": "workExecutor",
+	"--model": "workModel",
 	"--executor-tedi": "workExecutorTedi",
 	"--worktree-root": "workWorktreeRoot",
 	"--session": "workSession",

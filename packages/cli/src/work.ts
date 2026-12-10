@@ -134,6 +134,8 @@ export interface WorkOptions {
 	expires?: string;
 	/** `create`/`accept`: assign executor; `list`: server-side executor filter. */
 	executor?: string;
+	/** `create`: exact model the executor must run, e.g. key/aws-bedrock/<model>. */
+	model?: string;
 	/** `list`: zero-based page start; raw string validated by the verb. */
 	offset?: string;
 	/** `clusters`: explicit active tedi executor selected by an operator. */
@@ -270,7 +272,7 @@ Usage: tedix work <verb> [args] [options]
 
 Lifecycle:
   create "<title>" --kind <kind> (--parent <id> | --project <id> | --objective <id> | --class <class> --expires <duration>)
-              [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec|local:tedi>]
+              [--project <id>] [--desc|--description <text>] [--owner tedi:<id>] [--executor <exec|local:tedi>] [--model <provider/model>]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]
   accept <id> --done-when "<what done looks like>" [--executor <exec>] [--owner <type>:<id>] [--priority low|normal|high|urgent]
               [--review-policy none|check|review|approval] [--approval-reviewer <user-id>]

@@ -662,6 +662,7 @@ export async function workCreate(
 		...(executor
 			? { executorReference: workExecutorReferenceArg(executor) }
 			: {}),
+		...(ctx.work.model?.trim() ? { executorModel: ctx.work.model.trim() } : {}),
 		...(desc?.trim() ? { description: desc.trim() } : {}),
 		...owner,
 		...(kind ? { workKind: kind } : {}),

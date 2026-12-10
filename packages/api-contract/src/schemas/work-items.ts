@@ -2227,6 +2227,15 @@ export const CreateWorkItemInputSchema = z
 	.object({
 		taskContract: TaskContractTermsSchema.optional(),
 		executorReference: WorkExecutorReferenceSchema.optional(),
+		executorModel: z
+			.string()
+			.trim()
+			.min(1)
+			.max(200)
+			.optional()
+			.describe(
+				"Exact model the executor must run, e.g. key/aws-bedrock/us.amazon.nova-micro-v1:0 for the organization's own Amazon Bedrock key. Needs executorReference; own-key routes are checked against the organization's enabled providers and models.",
+			),
 		delegationDepth: z.number().int().min(0).max(10).optional(),
 		maxAttempts: z.number().int().min(1).max(20).optional(),
 		rootWorkItemId: z.uuid().optional(),

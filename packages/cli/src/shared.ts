@@ -204,6 +204,8 @@ export interface CliOptions {
 	workExpires?: string;
 	/** `work list`: server-side executor filter (human|tedi|codex|claude-code|devin). */
 	workExecutor?: string;
+	/** `work create`/`edit`: exact model the executor must run (`key/aws-bedrock/<model>`). */
+	workModel?: string;
 	/** `work list`: keep items created or changed at or after this instant. */
 	workChangedSince?: string;
 	/** `work list`: keep items created or changed at or before this instant. */

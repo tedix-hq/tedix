@@ -1882,6 +1882,7 @@ export async function main() {
 					...(options.workClass ? { workClass: options.workClass } : {}),
 					...(options.workExpires ? { expires: options.workExpires } : {}),
 					...(options.workExecutor ? { executor: options.workExecutor } : {}),
+					...(options.workModel ? { model: options.workModel } : {}),
 					...(options.workExecutorTedi
 						? { executorTedi: options.workExecutorTedi }
 						: {}),
