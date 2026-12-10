@@ -25,6 +25,7 @@ import {
 	codeUsage,
 	completionUsage,
 	loginUsage,
+	threadsUsage,
 	updateUsage,
 } from "./usage";
 import { workUsage, workVerbNames } from "./work";
@@ -375,10 +376,12 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 	},
 	{
 		name: "threads",
+		argHint: "[list|show|rm|rename]",
 		surface: "local",
-		summary: "List saved conversation threads",
-		mutability: "read",
+		summary: "List, show, rename or remove saved conversation threads",
+		mutability: "mixed",
 		output: HUMAN_JSON,
+		help: threadsUsage,
 	},
 	{
 		name: "workspaces",

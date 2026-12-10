@@ -71,6 +71,12 @@ describe("top-level command registry", () => {
 	});
 
 	test("machine help distinguishes JSON and NDJSON output", () => {
+		expect(machineHelp("threads").commands[0]?.invocations).toEqual([
+			"tedix threads list",
+			"tedix threads show <name>",
+			"tedix threads rm <name>",
+			"tedix threads rename <old> <new> [--force]",
+		]);
 		expect(machineHelp("threads").commands[0]?.output).toEqual([
 			"human",
 			"json",
@@ -124,7 +130,14 @@ test("shell completion lists every registered command, alias, summary and verb",
 			}
 			expect(script).toContain(row.summary.split("'")[0] ?? "");
 		}
-		for (const verb of [...workVerbNames(), "install", "runners", "find"]) {
+		for (const verb of [
+			...workVerbNames(),
+			"install",
+			"runners",
+			"find",
+			"rm",
+			"rename",
+		]) {
 			expect(script).toContain(` ${verb}`);
 		}
 		expect(script).toMatch(/--workspace|-l workspace/);

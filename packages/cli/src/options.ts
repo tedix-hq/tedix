@@ -509,9 +509,13 @@ export function parseOptions(argv: string[]): {
 	}
 	if (
 		parsedCommand !== "update" &&
+		parsedCommand !== "threads" &&
 		(options.updateCheck || options.updateForce)
 	) {
 		throw new Error("--check and --force are only valid with update");
+	}
+	if (parsedCommand === "threads" && options.updateCheck) {
+		throw new Error("--check is only valid with update");
 	}
 	// The shared flow parser reads `--watch [seconds]`; for status it is the
 	// refresh interval.

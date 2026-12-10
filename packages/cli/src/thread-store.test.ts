@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listThreads, resolveThread, setThread } from "./thread-store";
+import {
+	listThreads,
+	removeThread,
+	renameThread,
+	resolveThread,
+	setThread,
+} from "./thread-store";
 
 function makeTmpDir(): string {
 	const dir = join(
@@ -165,6 +171,61 @@ describe("thread-store", () => {
 		const dirMode = statSync(dir).mode & 0o777;
 		expect(fileMode).toBe(0o600);
 		expect(dirMode).toBe(0o700);
+	});
+});
+
+test("removeThread forgets only the named alias in the exact organization", () => {
+	const configDir = makeTmpDir();
+	const a = { configDir, organizationId: "org-a" };
+	const b = { configDir, organizationId: "org-b" };
+	setThread("review", "conv-a", a);
+	setThread("review", "conv-b", b);
+	setThread("other", "conv-o", a);
+	expect(removeThread("review", a)).toBe(true);
+	expect(resolveThread("review", a)).toBeNull();
+	expect(resolveThread("review", b)).toBe("conv-b");
+	expect(resolveThread("other", a)).toBe("conv-o");
+	expect(removeThread("review", a)).toBe(false);
+	expect(removeThread("missing", { configDir })).toBe(false);
+});
+
+describe("renameThread", () => {
+	test("keeps the conversation id and drops the old name", () => {
+		const configDir = makeTmpDir();
+		const opts = { configDir, organizationId: "org-a" };
+		setThread("old", "conv-1", opts);
+		expect(renameThread("old", "new", opts)).toBe("renamed");
+		expect(resolveThread("new", opts)).toBe("conv-1");
+		expect(resolveThread("old", opts)).toBeNull();
+	});
+
+	test("reports an unknown name without writing", () => {
+		const configDir = makeTmpDir();
+		expect(renameThread("old", "new", { configDir })).toBe("missing");
+		expect(listThreads({ configDir })).toEqual([]);
+	});
+
+	test("refuses to overwrite unless forced", () => {
+		const configDir = makeTmpDir();
+		setThread("old", "conv-1", { configDir });
+		setThread("taken", "conv-2", { configDir });
+		expect(renameThread("old", "taken", { configDir })).toBe("exists");
+		expect(resolveThread("old", { configDir })).toBe("conv-1");
+		expect(resolveThread("taken", { configDir })).toBe("conv-2");
+		expect(renameThread("old", "taken", { configDir, force: true })).toBe(
+			"renamed",
+		);
+		expect(listThreads({ configDir })).toEqual([
+			{ name: "taken", conversationId: "conv-1" },
+		]);
+	});
+
+	test("does not reach another organization's alias", () => {
+		const configDir = makeTmpDir();
+		setThread("old", "conv-1", { configDir, organizationId: "org-a" });
+		expect(
+			renameThread("old", "new", { configDir, organizationId: "org-b" }),
+		).toBe("missing");
 	});
 });
 

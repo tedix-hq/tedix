@@ -184,6 +184,28 @@ Source checkouts may check releases but cannot mutate a standalone installation.
 `;
 }
 
+export function threadsUsage(): string {
+	return `Tedix saved conversations
+
+Conversation names saved with \`tedix chat --thread <name>\`, kept per organization.
+
+Usage:
+  tedix threads list
+  tedix threads show <name>
+  tedix threads rm <name>
+  tedix threads rename <old> <new> [--force]
+
+Options:
+  --json                        Print machine-readable output (list, show)
+  --force                       Replace <new> when rename finds it already saved
+  -h, --help                    Show this help
+
+show prints the conversation id. rm only forgets the saved name. rename keeps the
+conversation id and refuses to replace an existing name without --force.
+An unknown name exits with an error. Plain \`tedix threads\` lists.
+`;
+}
+
 export function completionUsage(): string {
 	return `Tedix CLI shell completion
 

@@ -113,6 +113,40 @@ export function setThread(
 	saveStore(store, opts);
 }
 
+/** Forget a saved name. Returns false when the name was not saved. */
+export function removeThread(name: string, opts?: ThreadStoreOpts): boolean {
+	const store = loadStore(opts);
+	const key = threadKey(name, opts);
+	if (!(key in store.threads)) return false;
+	delete store.threads[key];
+	saveStore(store, opts);
+	return true;
+}
+
+export type RenameThreadResult = "renamed" | "missing" | "exists";
+
+/**
+ * Move a saved name to a new one, keeping its conversation id. An existing
+ * target is only replaced with `force`.
+ */
+export function renameThread(
+	oldName: string,
+	newName: string,
+	opts?: ThreadStoreOpts & { force?: boolean },
+): RenameThreadResult {
+	const store = loadStore(opts);
+	const oldKey = threadKey(oldName, opts);
+	const newKey = threadKey(newName, opts);
+	const conversationId = store.threads[oldKey];
+	if (conversationId === undefined) return "missing";
+	if (oldKey === newKey) return "renamed";
+	if (newKey in store.threads && !opts?.force) return "exists";
+	delete store.threads[oldKey];
+	store.threads[newKey] = conversationId;
+	saveStore(store, opts);
+	return "renamed";
+}
+
 export function listThreads(
 	opts?: ThreadStoreOpts,
 ): Array<{ name: string; conversationId: string }> {
