@@ -1149,6 +1149,10 @@ export const projectActiveAttemptsQueryOptions = (projectId: string) =>
 		refetchInterval: 30_000,
 	});
 
+/** The routing mode a run of this Work Item uses, and where it is set. */
+export const workItemRoutingModeQueryOptions = (workItemId: string) =>
+	osQuery.routingMode.resolve.queryOptions({ input: { workItemId } });
+
 export const workItemEventsQueryOptions = (id: string) =>
 	osQuery.workItems.listEvents.queryOptions({ input: { id, limit: 100 } });
 

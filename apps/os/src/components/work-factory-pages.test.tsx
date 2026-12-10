@@ -11,6 +11,7 @@ import {
 	workItemEvidenceQueryOptions,
 	workItemEventsQueryOptions,
 	workItemReadinessQueryOptions,
+	workItemRoutingModeQueryOptions,
 	workItemRunStepsQueryOptions,
 	membersListQueryOptions,
 	tediRosterQueryOptions,
@@ -602,6 +603,61 @@ describe("Work item status summary", () => {
 		expect(html).not.toContain("Business disposition");
 		expect(html).not.toContain('data-slot="card"');
 	});
+});
+
+describe("Work item routing mode", () => {
+	it.each([
+		{
+			source: "work_item",
+			mode: "economy",
+			text: "Routing mode: Economy, pinned on this Work Item",
+			action: "Change or remove the pin",
+		},
+		{
+			source: "organization",
+			mode: "adaptive",
+			text: "Routing mode: Adaptive, set for the organization",
+			action: "Change routing mode",
+		},
+	] as const)(
+		"shows the mode and its $source source",
+		({ source, mode, text, action }) => {
+			const client = new QueryClient({
+				defaultOptions: { queries: { staleTime: Infinity, retry: false } },
+			});
+			seedPrincipalNames(client, item.orgId);
+			client.setQueryData<unknown>(
+				workItemDetailQueryOptions(item.id).queryKey,
+				{
+					workItem: item,
+					project: null,
+					comments: [],
+				},
+			);
+			client.setQueryData(workItemRoutingModeQueryOptions(item.id).queryKey, {
+				mode,
+				source,
+				economySuccessFloor: 0.8,
+			});
+			const html = renderToStaticMarkup(
+				<QueryClientProvider client={client}>
+					<WorkItemPage itemId={item.id} />
+				</QueryClientProvider>,
+			);
+			const section = new DOMParser()
+				.parseFromString(html, "text/html")
+				.querySelector('section[aria-label="Routing mode"]');
+			expect(section?.textContent).toContain(text);
+			expect(section?.textContent).toContain(action);
+			expect(section?.textContent?.includes("ignores its project's pin")).toBe(
+				source === "work_item",
+			);
+			expect(
+				section?.querySelector('a[href="/account/settings/routing"]'),
+			).not.toBeNull();
+			client.clear();
+		},
+	);
 });
 
 describe("Work item running status", () => {

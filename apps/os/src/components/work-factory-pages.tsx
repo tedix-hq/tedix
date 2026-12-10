@@ -112,7 +112,14 @@ import {
 } from "@/components/work-proposal-verdict";
 import { WorkRepositoryReview } from "@/components/work-repository-review";
 import { usePushConversation } from "@/lib/use-push-conversation";
-import { useOsFormattingPreferences, sentenceCase } from "@/lib/format";
+import {
+	formatPercent,
+	useOsFormattingPreferences,
+	sentenceCase,
+} from "@/lib/format";
+import { settingsPagePath } from "@/lib/os-settings-pages";
+import { ROUTING_MODE_LABELS } from "@tedix/api-contract/utils/routing-mode";
+import type { RoutingModeSource } from "@tedix/api-contract/schemas/routing-mode";
 import { useOsOperationalContext } from "@/lib/use-os-preferences";
 import {
 	osQuery,
@@ -120,6 +127,7 @@ import {
 	workItemDetailQueryOptions,
 	workItemEventsQueryOptions,
 	workItemEvidenceQueryOptions,
+	workItemRoutingModeQueryOptions,
 	workEvidencePreviewQueryOptions,
 	workItemPendingApprovalsQueryOptions,
 	workItemReadinessQueryOptions,
@@ -1484,6 +1492,47 @@ export function WorkRecordedOutcome({
 	);
 }
 
+const ROUTING_MODE_SOURCE_COPY: Record<RoutingModeSource, string> = {
+	work_item: "pinned on this Work Item",
+	project: "pinned on this Work Item's project",
+	organization: "set for the organization",
+	default: "the default, because nothing is set",
+};
+
+/** Which routing mode the next run of this Work Item uses, and where it comes from. */
+function WorkItemRoutingMode({ itemId }: { itemId: string }) {
+	const resolved = useQuery(workItemRoutingModeQueryOptions(itemId));
+	if (resolved.isPending) return null;
+	if (resolved.isError)
+		return (
+			<Text as="p" tone="secondary">
+				The routing mode for this Work Item could not be loaded.
+			</Text>
+		);
+	const { mode, source, economySuccessFloor } = resolved.data;
+	const pinned = source === "work_item";
+	return (
+		<section aria-label="Routing mode" className="grid gap-1">
+			<Text as="p">
+				Routing mode: <strong>{ROUTING_MODE_LABELS[mode]}</strong>,{" "}
+				{ROUTING_MODE_SOURCE_COPY[source]}
+				{mode === "economy"
+					? `. Lowest success rate: ${formatPercent(economySuccessFloor)}`
+					: ""}
+				.{" "}
+				<Link href={settingsPagePath("routing")}>
+					{pinned ? "Change or remove the pin" : "Change routing mode"}
+				</Link>
+			</Text>
+			{pinned ? (
+				<Text as="p" tone="secondary">
+					This Work Item ignores its project's pin and the organization's mode.
+				</Text>
+			) : null}
+		</section>
+	);
+}
+
 function evidenceDispositionVariant(disposition: string) {
 	if (disposition === "accepted") return "success" as const;
 	if (disposition === "rejected") return "error" as const;
@@ -1656,6 +1705,7 @@ export function WorkItemPage({
 				focusAttemptId={focusAttemptId}
 				focusFilePath={focusFilePath}
 			/>
+			<WorkItemRoutingMode key={`mode:${item.id}`} itemId={item.id} />
 			<WorkExecutorChoice item={item} />
 			<WorkRoutingHistory key={`routing:${item.id}`} workItemId={item.id} />
 			<WorkItemSpecificationEditor
