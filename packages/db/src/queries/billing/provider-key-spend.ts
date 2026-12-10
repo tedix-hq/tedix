@@ -1,4 +1,4 @@
-import { and, eq, gte, isNull, like, sql } from "drizzle-orm";
+import { and, desc, eq, gte, isNull, like, sql } from "drizzle-orm";
 import type { DbClient } from "../../client";
 import { coreTable } from "../../core-store/client";
 import { providerExecutionAttempts as schemaProviderExecutionAttempts } from "../../schema/provider-executions";
@@ -29,6 +29,30 @@ type ProviderKeySpendParams = {
 	since: string;
 };
 
+function keyCallsWhere(
+	cost: ReturnType<typeof coreTable<typeof schemaTediCallCosts>>,
+	execution: ReturnType<
+		typeof coreTable<typeof schemaProviderExecutionAttempts>
+	>,
+	params: ProviderKeySpendParams,
+	since: string | null,
+) {
+	return and(
+		eq(cost.orgId, params.organizationId),
+		since ? gte(cost.snapshotAt, since) : undefined,
+		eq(cost.provider, params.provider),
+		eq(execution.organizationId, params.organizationId),
+		eq(execution.provider, params.provider),
+		eq(execution.settlementMode, "external"),
+		params.providerResource === null
+			? isNull(execution.providerResource)
+			: eq(execution.providerResource, params.providerResource),
+		params.gatewayProviderId
+			? like(execution.requestModel, `${params.gatewayProviderId}/%`)
+			: undefined,
+	);
+}
+
 /**
  * Estimated US dollars the organization's own provider key spent since a
  * time: the priced call costs of executions the organization paid itself
@@ -50,22 +74,7 @@ export async function sumProviderKeySpend(
 		})
 		.from(cost)
 		.innerJoin(execution, eq(execution.id, cost.executionId))
-		.where(
-			and(
-				eq(cost.orgId, params.organizationId),
-				gte(cost.snapshotAt, params.since),
-				eq(cost.provider, params.provider),
-				eq(execution.organizationId, params.organizationId),
-				eq(execution.provider, params.provider),
-				eq(execution.settlementMode, "external"),
-				params.providerResource === null
-					? isNull(execution.providerResource)
-					: eq(execution.providerResource, params.providerResource),
-				params.gatewayProviderId
-					? like(execution.requestModel, `${params.gatewayProviderId}/%`)
-					: undefined,
-			),
-		);
+		.where(keyCallsWhere(cost, execution, params, params.since));
 	return {
 		costUsd: Number(row?.costUsd ?? 0) || 0,
 		calls: Number(row?.calls ?? 0) || 0,
@@ -77,4 +86,43 @@ export function providerKeySpendMonthStart(now = new Date()) {
 	return new Date(
 		Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
 	).toISOString();
+}
+
+const LAST_CALL_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * When the provider key last had a call succeed and last had one fail, from
+ * the same call ledger as the spend, over the last 30 days. The ledger keeps no error text, so a
+ * failure is its time and the model asked for. Null when no call is recorded.
+ */
+export async function lastProviderKeyCalls(
+	db: DbClient,
+	params: Omit<ProviderKeySpendParams, "since">,
+): Promise<{
+	lastSuccessAt: string | null;
+	lastErrorAt: string | null;
+	lastErrorModel: string | null;
+}> {
+	const cost = coreTable(db, schemaTediCallCosts);
+	const execution = coreTable(db, schemaProviderExecutionAttempts);
+	// Bounded to recent calls so the read stays a range scan of the org index.
+	const since = new Date(Date.now() - LAST_CALL_LOOKBACK_MS).toISOString();
+	const where = keyCallsWhere(cost, execution, { ...params, since }, since);
+	const [success] = await db
+		.select({ at: sql<string | null>`MAX(${cost.snapshotAt})` })
+		.from(cost)
+		.innerJoin(execution, eq(execution.id, cost.executionId))
+		.where(and(where, eq(cost.success, true)));
+	const [failure] = await db
+		.select({ at: cost.snapshotAt, model: cost.model })
+		.from(cost)
+		.innerJoin(execution, eq(execution.id, cost.executionId))
+		.where(and(where, eq(cost.success, false)))
+		.orderBy(desc(cost.snapshotAt))
+		.limit(1);
+	return {
+		lastSuccessAt: success?.at ?? null,
+		lastErrorAt: failure?.at ?? null,
+		lastErrorModel: failure?.model ?? null,
+	};
 }

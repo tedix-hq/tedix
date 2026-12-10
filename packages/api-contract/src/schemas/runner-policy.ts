@@ -1293,6 +1293,11 @@ export const providerKeySpendResultSchema = z.strictObject({
 			providerId: z.string(),
 			costUsd: z.number().nonnegative(),
 			calls: z.number().int().nonnegative(),
+			/** Newest recorded successful call; null when none is recorded. */
+			lastSuccessAt: z.string().nullable(),
+			/** Newest recorded failed call, with the model it asked for. */
+			lastErrorAt: z.string().nullable(),
+			lastErrorModel: z.string().nullable(),
 		}),
 	),
 });

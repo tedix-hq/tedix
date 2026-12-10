@@ -51,6 +51,7 @@ import { Text } from "@/components/kumo/text";
 import { LoadingArea } from "@/components/loading-area";
 import { osApi } from "@/lib/api";
 import { formatUsd } from "@/lib/format";
+import { absoluteTime } from "@/lib/time";
 import {
 	dispatcherHealthQueryOptions,
 	operationalContextQueryOptions,
@@ -776,7 +777,15 @@ function ProviderKeyPanel({
 }: {
 	provider: RunnerProvider;
 	hint: string | null;
-	spend: { costUsd: number; calls: number } | undefined;
+	spend:
+		| {
+				costUsd: number;
+				calls: number;
+				lastSuccessAt: string | null;
+				lastErrorAt: string | null;
+				lastErrorModel: string | null;
+		  }
+		| undefined;
 	canEdit: boolean;
 	busy: boolean;
 	onReplace: () => void;
@@ -813,6 +822,18 @@ function ProviderKeyPanel({
 				{saved !== undefined ? ` · limit ${formatUsd(saved)} a month` : ""}
 				{gateway ? "" : " · updates about every 15 minutes"}
 			</Text>
+			{spend && (
+				<Text role="caption" tone="secondary">
+					Last successful call:{" "}
+					{spend.lastSuccessAt
+						? absoluteTime(spend.lastSuccessAt)
+						: "none recorded"}
+					{" · "}Last error:{" "}
+					{spend.lastErrorAt
+						? `${absoluteTime(spend.lastErrorAt)} (${spend.lastErrorModel ?? "unknown model"})`
+						: "none recorded"}
+				</Text>
+			)}
 			{canEdit && (
 				<div className="flex flex-wrap items-center gap-2">
 					<Input

@@ -5,6 +5,7 @@ import { decryptSecret } from "@tedix/db/utils/secrets-encryption";
 import { probeGateway } from "../../services/gateway-probe";
 import { testProviderKey as runProviderKeyTest } from "../../services/provider-key-test";
 import {
+	lastProviderKeyCalls,
 	providerKeySpendMonthStart,
 	sumProviderKeySpend,
 } from "@tedix/db/queries/billing/provider-key-spend";
@@ -319,6 +320,10 @@ const getProviderKeySpend = os.getProviderKeySpend
 						organizationId,
 						...attribution,
 						since,
+					})),
+					...(await lastProviderKeyCalls(context.db, {
+						organizationId,
+						...attribution,
 					})),
 				})),
 			),
