@@ -440,7 +440,7 @@ function skillRunErrorClass(errorPreview: string | null): string {
  * are actionable and attributable to the run's tedi.
  *
  * Idempotency/no-spam: the sourceIntentId is deterministic per
- * (skill, error-class), and
+ * skill, and
  * `uniq_work_items_org_source_intent` makes (orgId, sourceIntentId) unique —
  * `createWorkItem` upserts on that key, so even racing reconciles that both
  * observe the failed transition converge on ONE row, ever. A repeat
@@ -468,15 +468,16 @@ async function createSkillRunFailedWorkItem(
 		return;
 	}
 
-	// Dedup key is per (skill, error-class), not per run: a skill that fails on a
-	// cron cadence would otherwise mint one high-severity item per run.
+	// Dedup key is per skill, not per run or error class: a skill that fails on a
+	// cron cadence (or with shifting error text) would otherwise mint many
+	// high-severity items. The latest error class lives in metadata.
 	// createWorkItem upserts on (orgId, sourceIntentId) — the conflict-set refreshes
 	// metadata + updatedAt on recurrence but never touches `status`, so all
-	// same-class failures of one skill converge on ONE row and an operator's triage
+	// all failures of one skill converge on ONE row and an operator's triage
 	// survives. Precedent: upsertCronDarknessWorkItems (flywheel.ts). Dropping the
 	// prior existence pre-check is what lets a recurrence refresh (not skip) the row.
 	const errorClass = skillRunErrorClass(input.errorPreview);
-	const sourceIntentId = `skill-run-failed:${input.run.skillId}:${errorClass}`;
+	const sourceIntentId = `skill-run-failed:${input.run.skillId}`;
 
 	// Tedix OS is tenant-origin addressed while reconcile scope only has the org
 	// UUID. Fail-soft on the slug lookup — the alert remains useful without the
@@ -507,7 +508,7 @@ async function createSkillRunFailedWorkItem(
 	await createWorkItem(context.db, {
 		id: crypto.randomUUID(),
 		orgId: input.orgId,
-		title: `Skill run failed: ${skillLabel} (${errorClass})`,
+		title: `Skill run failed: ${skillLabel}`,
 		description: [
 			`Skill workflow run ${input.run.id} failed unattended.`,
 			...(input.errorPreview ? [`Error: ${input.errorPreview}`] : []),
@@ -700,7 +701,7 @@ export async function reconcileSkillRunWithEngine(
 			// The runtime may omit an error from a later status observation after
 			// persisting it to the shared run row. Classify from that durable value
 			// before falling back to the observation so competing readers retain the
-			// same per-(skill, error-class) source intent.
+			// same per-skill source intent.
 			const errorText = run.error ?? remoteErrorText;
 			const alert = createSkillRunFailedWorkItem(context, {
 				orgId,

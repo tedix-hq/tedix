@@ -1051,7 +1051,7 @@ describe("skill workflow inspection reconciliation", () => {
 describe("skill run failure alert work item", () => {
 	// Dedup key is per (skill, error-class), not per run — "step" is the first
 	// alpha token of the error preview below (no `*Error` type name present).
-	const FAILED_SOURCE_INTENT_ID = `skill-run-failed:${RUN.skillId}:step`;
+	const FAILED_SOURCE_INTENT_ID = `skill-run-failed:${RUN.skillId}`;
 
 	function failedStatusFetch() {
 		return vi.fn(async () =>
@@ -1099,7 +1099,7 @@ describe("skill run failure alert work item", () => {
 		];
 		expect(params).toMatchObject({
 			orgId: "org-1",
-			title: "Skill run failed: fixture (step)",
+			title: "Skill run failed: fixture",
 			workKind: "incident",
 			priority: "high",
 			accountableOwnerType: "tedi",
@@ -1188,13 +1188,10 @@ describe("skill run failure alert work item", () => {
 			mocks.createWorkItem.mock.calls.map(
 				([, params]) => (params as Record<string, unknown>).sourceIntentId,
 			),
-		).toEqual([
-			`skill-run-failed:${RUN.skillId}:networkerror`,
-			`skill-run-failed:${RUN.skillId}:networkerror`,
-		]);
+		).toEqual([FAILED_SOURCE_INTENT_ID, FAILED_SOURCE_INTENT_ID]);
 	});
 
-	it("keeps different failure classes and refusals distinct", async () => {
+	it("folds different failure classes and refusals of one skill into one item", async () => {
 		const waitUntilPromises: Promise<unknown>[] = [];
 		const fetch = vi
 			.fn()
@@ -1235,9 +1232,9 @@ describe("skill run failure alert work item", () => {
 				([, params]) => (params as Record<string, unknown>).sourceIntentId,
 			),
 		).toEqual([
-			`skill-run-failed:${RUN.skillId}:networkerror`,
-			`skill-run-failed:${RUN.skillId}:validationerror`,
-			`skill-run-failed:${RUN.skillId}:refusal`,
+			FAILED_SOURCE_INTENT_ID,
+			FAILED_SOURCE_INTENT_ID,
+			FAILED_SOURCE_INTENT_ID,
 		]);
 	});
 
@@ -1265,7 +1262,7 @@ describe("skill run failure alert work item", () => {
 			mocks.createWorkItem.mock.calls.map(
 				([, params]) => (params as Record<string, unknown>).sourceIntentId,
 			),
-		).toEqual([`skill-run-failed:${RUN.skillId}:fetcherror`]);
+		).toEqual([FAILED_SOURCE_INTENT_ID]);
 	});
 
 	it("creates the alert when D1 already contains the runtime's failed status", async () => {
