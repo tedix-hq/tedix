@@ -261,8 +261,9 @@ export function requestBudgetOverrideForTedi(
 }
 
 /**
- * The person asking needs billing:manage; the request still belongs to the
+ * The person asking needs billing:read; the request still belongs to the
  * tedi whose payment was refused, so its approval follows the same review.
+ * Raising a budget still requires billing:manage.
  */
 export function requestBudgetOverrideForAdmin(
 	context: BaseContext,
@@ -374,7 +375,7 @@ const requestBudgetOverrideProcedure = authedOs.requestBudgetOverride
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"A person needs billing:manage; a tedi may only request review of its own rejected event in the same organization.",
+					"A person needs billing:read; a tedi may only request review of its own rejected event in the same organization.",
 			},
 			"mcp:messaging.write",
 		),
@@ -382,10 +383,10 @@ const requestBudgetOverrideProcedure = authedOs.requestBudgetOverride
 	.handler(async ({ input, context }) => {
 		if (context.authType === "user") {
 			const userId = context.user?.sub;
-			if (!userId || !userHoldsPermission(context, "billing:manage")) {
+			if (!userId || !userHoldsPermission(context, "billing:read")) {
 				throw createError(
 					ErrorCodes.FORBIDDEN,
-					"Insufficient permissions. Required: billing:manage",
+					"Insufficient permissions. Required: billing:read",
 				);
 			}
 			const organizationId = await resolveOrganizationId(context);

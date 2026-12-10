@@ -152,7 +152,7 @@ describe("payment budget override request", () => {
 		);
 	});
 
-	it("lets a billing manager request review for the refused agent and denies an admin without it", async () => {
+	it("lets an organization admin request review for the refused agent and denies a member", async () => {
 		const { db, context } = fixture();
 		await db.insert(mcpPaymentEvents).values({
 			id: EVENT,
@@ -177,19 +177,19 @@ describe("payment budget override request", () => {
 					tediId: undefined,
 					headers: new Headers(),
 					userRole,
-					user: { sub: "owner-user", permissions: [], roles: [] },
+					user: { sub: "admin-user", permissions: [], roles: [] },
 				} as BaseContext,
 			});
-		await expect(human("admin").requestBudgetOverride(input)).rejects.toThrow(
-			"billing:manage",
+		await expect(human("member").requestBudgetOverride(input)).rejects.toThrow(
+			"billing:read",
 		);
-		expect(await human("owner").requestBudgetOverride(input)).toMatchObject({
+		expect(await human("admin").requestBudgetOverride(input)).toMatchObject({
 			status: "pending",
 			created: true,
 		});
 		const [request] = await db.select().from(tediApprovalRequests);
 		expect(request?.tediId).toBe(TEDI);
 		const [audit] = await db.select().from(auditEvents);
-		expect(audit).toMatchObject({ actorId: "owner-user", actorType: "user" });
+		expect(audit).toMatchObject({ actorId: "admin-user", actorType: "user" });
 	});
 });

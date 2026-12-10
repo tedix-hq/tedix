@@ -53,7 +53,7 @@ export const mcpPaymentsContract = oc
 				path: "/budget-override-requests",
 				summary: "Request a human increase to a rejected MCP payment budget",
 				description:
-					"A tedi requests human review of its own recorded budget_exceeded event, or a person with billing:manage requests it for the tedi whose payment was refused. Approval does not alter payment policy; an authorized operator must raise the matching limit before the tedi retries.",
+					"A tedi requests human review of its own recorded budget_exceeded event, or a person with billing:read requests it for the tedi whose payment was refused. Approval does not alter payment policy; an authorized operator must raise the matching limit before the tedi retries.",
 			})
 			.input(McpPaymentRequestBudgetOverrideInputSchema)
 			.output(McpPaymentRequestBudgetOverrideOutputSchema),

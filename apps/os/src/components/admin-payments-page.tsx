@@ -7,9 +7,10 @@ import { formatNumber } from "@/lib/format";
  * builders as the page. The organization-wide accounts and reservations
  * are fetched when their tabs open.
  *
- * The spend ledger, budget controls, effective-budget lookup, budget increase
- * requests and registration require billing:manage.
- * The accounts and reservations lists use the API's billing:read permission.
+ * Everything on the page is readable with billing:read: the ledger, the
+ * effective-budget lookup and budget increase requests for refused payments.
+ * Setting or disabling a budget and registering an account require
+ * billing:manage.
  */
 
 import { LoadingArea } from "@/components/loading-area";
@@ -169,16 +170,14 @@ export function AdminPaymentsPage({
 }) {
 	const context = useOsOperationalContext();
 	const permissions = context.data?.authority.permissions;
-	const canManageBilling = permissions?.includes("billing:manage");
+	const canManageBilling = permissions?.includes("billing:manage") ?? false;
+	const canReadBilling =
+		canManageBilling || (permissions?.includes("billing:read") ?? false);
 
 	return (
 		<PageShell
 			title="Agent payments"
-			description={
-				canManageBilling
-					? "Review paid tool spending, budgets, and receipts."
-					: "Review TedixPay accounts and reservations."
-			}
+			description={"Review paid tool spending, budgets, and receipts."}
 			actions={
 				<Badge variant="outline" className="w-fit">
 					Test data
@@ -196,10 +195,12 @@ export function AdminPaymentsPage({
 					}}
 					retrying={context.isFetching}
 				/>
-			) : canManageBilling ? (
-				<AdminPaymentsBody search={search} onSearchChange={onSearchChange} />
-			) : permissions?.includes("billing:read") ? (
-				<PaymentManagementTabs />
+			) : canReadBilling ? (
+				<AdminPaymentsBody
+					search={search}
+					onSearchChange={onSearchChange}
+					canManageBilling={canManageBilling}
+				/>
 			) : (
 				<PaymentsRestricted />
 			)}
@@ -210,9 +211,11 @@ export function AdminPaymentsPage({
 function AdminPaymentsBody({
 	search,
 	onSearchChange,
+	canManageBilling,
 }: {
 	search: AdminPaymentsSearch;
 	onSearchChange: (next: Partial<AdminPaymentsSearch>) => void;
+	canManageBilling: boolean;
 }) {
 	const eventsQuery = useQuery({
 		...mcpPaymentsEventsQueryOptions(paymentsEventsInput(search)),
@@ -337,11 +340,13 @@ function AdminPaymentsBody({
 				<div className="space-y-4">
 					<ToolSpendBreakdown rows={spendData.summary} topTool={topTool} />
 					<PaymentManagementTabs
+						canManage={canManageBilling}
 						budgetPanel={
 							<div className="space-y-4">
 								<BudgetPoliciesPanel
 									policies={policies}
 									latestSettlement={latestSettlement}
+									canManage={canManageBilling}
 								/>
 								<EffectiveBudgetLookup
 									key={`${search.app ?? ""}:${search.tool ?? ""}:${search.tedi ?? ""}`}
@@ -611,7 +616,13 @@ function DraftFilterField({
 	);
 }
 
-function PaymentManagementTabs({ budgetPanel }: { budgetPanel?: ReactNode }) {
+function PaymentManagementTabs({
+	budgetPanel,
+	canManage,
+}: {
+	budgetPanel?: ReactNode;
+	canManage: boolean;
+}) {
 	return (
 		<Tabs defaultValue={budgetPanel ? "budgets" : "accounts"}>
 			<TabsList aria-label="Payment management" variant="line">
@@ -621,7 +632,7 @@ function PaymentManagementTabs({ budgetPanel }: { budgetPanel?: ReactNode }) {
 			</TabsList>
 			{budgetPanel && <TabsContent value="budgets">{budgetPanel}</TabsContent>}
 			<TabsContent value="accounts">
-				<PaymentAccountsPanel canRegister={Boolean(budgetPanel)} />
+				<PaymentAccountsPanel canRegister={canManage} />
 			</TabsContent>
 			<TabsContent value="reservations">
 				<PaymentReservationsPanel />
@@ -895,9 +906,11 @@ function PaymentReservationsPanel() {
 export function BudgetPoliciesPanel({
 	policies,
 	latestSettlement,
+	canManage = true,
 }: {
 	policies: McpPaymentPolicy[];
 	latestSettlement: McpPaymentEvent | undefined;
+	canManage?: boolean;
 }) {
 	const queryClient = useQueryClient();
 	const [dialogOpen, setDialogOpen] = useState(false);
@@ -920,16 +933,18 @@ export function BudgetPoliciesPanel({
 				<CardDescription>
 					Spending limits enforced before a paid tool runs.
 				</CardDescription>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					className="mt-2 w-fit"
-					onClick={() => setDialogOpen(true)}
-				>
-					<Plus className="mr-1.5 h-3.5 w-3.5" />
-					Set budget
-				</Button>
+				{canManage ? (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						className="mt-2 w-fit"
+						onClick={() => setDialogOpen(true)}
+					>
+						<Plus className="mr-1.5 h-3.5 w-3.5" />
+						Set budget
+					</Button>
+				) : null}
 			</CardHeader>
 			<CardContent>
 				{disablePolicy.isError ? (
@@ -978,7 +993,7 @@ export function BudgetPoliciesPanel({
 									/>
 									<PolicyStat label="Network" value={policy.network} />
 								</div>
-								{policy.enabled ? (
+								{canManage && policy.enabled ? (
 									<Button
 										type="button"
 										variant="outline"

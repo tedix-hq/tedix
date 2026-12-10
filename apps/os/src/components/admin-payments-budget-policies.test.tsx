@@ -292,7 +292,9 @@ it("loads both Payments tabs and refreshes accounts after public-address registr
 	});
 	await settle();
 	expect(button("Register account")).toBeUndefined();
-	expect(button("Budgets")).toBeUndefined();
+	await click(button("Budgets"));
+	expect(button("Set budget")).toBeUndefined();
+	await click(button("Accounts"));
 	expect(document.body.textContent).toContain("Test wallet");
 
 	await click(button("Reservations"));
@@ -323,10 +325,10 @@ it("loads both Payments tabs and refreshes accounts after public-address registr
 	expect(document.body.textContent).toContain("reserved");
 });
 
-it("shows the effective budget and sends an increase request for a refused payment", async () => {
+it("shows an admin the effective budget and sends an increase request for a refused payment", async () => {
 	const tediId = "00000000-0000-4000-8000-000000000002";
 	const eventId = "00000000-0000-4000-8000-000000000003";
-	h.permissions = ["billing:read", "billing:manage"];
+	h.permissions = ["billing:read"];
 	h.policies = [];
 	h.effectivePolicy = policyRow("agent-budget", {
 		tediId,
@@ -408,6 +410,7 @@ it("shows the effective budget and sends an increase request for a refused payme
 		},
 	});
 	expect(dialog.textContent).toContain("Request sent.");
+	expect(button("Set budget")).toBeUndefined();
 	h.events = [];
 	h.effectivePolicy = null;
 });
