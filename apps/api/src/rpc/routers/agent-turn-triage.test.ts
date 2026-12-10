@@ -655,8 +655,8 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		workKind: "coding" as const,
 		riskLevel: "low" as const,
 		executorType: "external_agent" as const,
-		executorId: "thread-host",
-		tool: "thread-host",
+		executorId: "t3",
+		tool: "t3",
 		model,
 		effort,
 		costMicros: model.includes("frontier") ? 2_000_000 : 100_000,
@@ -680,7 +680,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	}
 	const tools = [
 		{
-			executor: "thread-host" as const,
+			executor: "t3" as const,
 			strengths: "Native threads",
 			examples: [],
 			menu: [
@@ -695,8 +695,8 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			],
 		},
 	];
-	const cheapKey = `thread-host.${await sha256Hex(JSON.stringify(["codex/example", "low"]))}`;
-	const frontierKey = `thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/frontier", "high"]))}`;
+	const cheapKey = `t3.${await sha256Hex(JSON.stringify(["codex/example", "low"]))}`;
+	const frontierKey = `t3.${await sha256Hex(JSON.stringify(["claudeAgent/frontier", "high"]))}`;
 	const judge = vi.mocked(executeJevJudgment);
 	judge.mockClear();
 	judge.mockResolvedValue(null);
@@ -754,14 +754,14 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		selectedModel: "codex/example",
 		effort: "low",
 		reason:
-			"Clef: Codex for focused TypeScript changes fits (0.30); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef: Codex for focused TypeScript changes fits (0.30); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
 		scoring: { basis: "best_measured", chosen: frontierKey },
 	});
 	expect(selected.probabilities).toEqual({
 		[cheapKey]: 0.3,
 		[frontierKey]: 0.25,
-		[`thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/alternate", "high"]))}`]: 0.25,
-		[`thread-host.${await sha256Hex(JSON.stringify(["claudeAgent/baseline", "high"]))}`]: 0.2,
+		[`t3.${await sha256Hex(JSON.stringify(["claudeAgent/alternate", "high"]))}`]: 0.25,
+		[`t3.${await sha256Hex(JSON.stringify(["claudeAgent/baseline", "high"]))}`]: 0.2,
 	});
 	expect(judge).toHaveBeenCalledTimes(1);
 	const request = judge.mock.calls[0]![0];
@@ -783,12 +783,9 @@ it("routes with Clef, records the full distribution and falls back to measured r
 			instructions: "Which offered route fits this Work best?",
 			criteria: {
 				"codex-example-low": "Codex for focused TypeScript changes",
-				"claudeagent-frontier-high":
-					"thread-host frontier high, general coding",
-				"claudeagent-alternate-high":
-					"thread-host alternate high, general coding",
-				"claudeagent-baseline-high":
-					"thread-host baseline high, general coding",
+				"claudeagent-frontier-high": "t3 frontier high, general coding",
+				"claudeagent-alternate-high": "t3 alternate high, general coding",
+				"claudeagent-baseline-high": "t3 baseline high, general coding",
 			},
 		},
 	});
@@ -798,7 +795,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		selectedModel: "claudeAgent/frontier",
 		probabilities: { [cheapKey]: 0.29, [frontierKey]: 0.25 },
 		reason:
-			"Clef unsure (0.29); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef unsure (0.29); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
 	});
 	judge.mockImplementationOnce(async (input) => {
 		input.onUnavailable?.("rate_missing_rate");
@@ -809,7 +806,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		model: "@cf/cloudflare/clef-flash",
 		probabilities: null,
 		reason:
-			"Clef unavailable (no price for clef-flash); best measured: thread-host claudeAgent/frontier high, 100% of 6 similar results.",
+			"Clef unavailable (no price for clef-flash); best measured: t3 claudeAgent/frontier high, 100% of 6 similar results.",
 	});
 	// A provider in back-off cannot run now, so it is not offered.
 	const backedOff = await client(context).chooseTool({
@@ -843,8 +840,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	expect(backedOff).toMatchObject({
 		model: "tedix/measured-v1",
 		selectedModel: "codex/example",
-		reason:
-			"best measured: thread-host codex/example low, 67% of 6 similar results",
+		reason: "best measured: t3 codex/example low, 67% of 6 similar results",
 	});
 	// A check is measured on checks only, so the coding results do not count.
 	await saveRoutingProfile(
@@ -853,7 +849,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		{ scope: "organization", scopeId: ORG_1 },
 		{
 			defaultRoute: {
-				tool: "thread-host",
+				tool: "t3",
 				model: "codex/example",
 				effort: null,
 			},
@@ -871,7 +867,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		status: "ok",
 		selectedModel: "codex/example",
 		reason:
-			"Clef unavailable (no route answer returned); default route: thread-host codex/example low, fewer than 5 results on every route.",
+			"Clef unavailable (no route answer returned); default route: t3 codex/example low, fewer than 5 results on every route.",
 		scoring: { basis: "default_route" },
 	});
 	// The owner switches the frontier route off; an unmeasured kind of Work
@@ -883,7 +879,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		{
 			routes: [
 				{
-					tool: "thread-host",
+					tool: "t3",
 					model: "claudeAgent/frontier",
 					effort: null,
 					enabled: false,
@@ -919,7 +915,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		finishedAt: finished,
 		metadata: {
 			routing: {
-				executor: "thread-host",
+				executor: "t3",
 				configuredModel: "claudeAgent/frontier",
 				effort: "high",
 			},
@@ -935,7 +931,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 	).toMatchObject({
 		selectedModel: "claudeAgent/frontier",
 		model: "tedix/measured-v1",
-		reason: "Keeping thread-host claudeAgent/frontier high for this retry.",
+		reason: "Keeping t3 claudeAgent/frontier high for this retry.",
 	});
 	expect(judge).toHaveBeenCalledTimes(4);
 	const retryWithoutPreviousRoute = (menu: (typeof tools)[number]["menu"]) =>
@@ -1023,7 +1019,7 @@ it("routes with Clef, records the full distribution and falls back to measured r
 		decider: "Jev",
 		selectedModel: "claudeAgent/frontier",
 		reason:
-			"Jev picked thread-host claudeAgent/frontier high on request; no similar results yet",
+			"Jev picked t3 claudeAgent/frontier high on request; no similar results yet",
 	});
 	expect(env.AI.run).not.toHaveBeenCalled();
 	const decisions = await context.db.select().from(routingDecisions);

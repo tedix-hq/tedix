@@ -22,7 +22,7 @@ Using it with Tedix Cloud needs an invitation; see
 Set `tools.<executor>.menu` in the runner routing policy to let Clef pick a
 model and effort for Work without an executor or model pin. Each entry names a
 `model` and can include `effort`, `unitCost` (use a consistent estimate across
-the menu), and `context`. For `thread-host`, give the provider instance and
+the menu), and `context`. For `t3`, give the provider instance and
 model together as `provider/model`. Each combination is offered separately,
 and the runner checks provider health and quota before offering it.
 
@@ -32,8 +32,8 @@ and the runner checks provider health and quota before offering it.
 		"strengths": "Direct coding and review",
 		"menu": [{ "model": "gpt-6.2-sol", "effort": "medium" }]
 	},
-	"thread-host": {
-		"strengths": "Coding through the thread host",
+	"t3": {
+		"strengths": "T3 runner for coding",
 		"menu": [
 			{ "model": "codex/gpt-6.2-sol", "options": { "reasoningEffort": "low" } },
 			{
@@ -80,8 +80,8 @@ example:
 
 ```json
 {
-	"thread-host/azure-example": { "balanceUsd": 100, "expiresAt": "2027-01-15" },
-	"thread-host/vertex-example": { "balanceUsd": 200, "expiresAt": "2027-02-01" }
+	"t3/azure-example": { "balanceUsd": 100, "expiresAt": "2027-01-15" },
+	"t3/vertex-example": { "balanceUsd": 200, "expiresAt": "2027-02-01" }
 }
 ```
 
@@ -103,7 +103,7 @@ SWE-2.1 Max plus Devin-hosted frontier models for hard tasks. Include current
 prices in `unitCost` and explain when to use a paid option in `context`.
 Check each variant's price: an ultrafast variant can cost money even when the
 standard variant is free. Devin encodes its thinking tier in the model ID;
-leave `effort` unset. Thread-host choices use the same IDs with their provider
+leave `effort` unset. T3 choices use the same IDs with their provider
 instance prefix, as above.
 
 Save these menus and explicit fallback models with `tedix work runner-policy-set`
@@ -749,7 +749,7 @@ print full titles when output is piped or redirected (`--json` is unchanged).
 
 `tedix lane serve --executor codex --rules <skill-uuid> --project <project-uuid> --repo <checkout>`
 finds accepted Work with `metadata.executor: "codex"`. Named executors are
-`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `thread-host`, and `tedi`. An idle named runner can take
+`codex`, `claude-code`, `cursor`, `opencode`, `devin`, `t3`, and `tedi`. An idle named runner can take
 startable Work after no local runner for its assigned executor has run for 15
 minutes. `--idle-takeover-minutes` changes that interval.
 The owner/admin dispatcher records a reassignment comment and preserves the Work
@@ -864,18 +864,18 @@ as the lane.
 
 Weekly pacing starts with a 10 percentage point lead. It adds that lead to
 the elapsed share of the week's usable allowance and caps the result at
-the budget left after the reserve. Codex, Claude Code, and the thread host's
+the budget left after the reserve. Codex, Claude Code, and the T3 runner's
 `claudeAgent` provider start at a 15% reserve. Over the final 30 hours
 the reserve tapers toward 10%, subject to the provider's near-limit floor.
 
-- `paceReservePercent` sets the starting reserve by executor or thread host
+- `paceReservePercent` sets the starting reserve by executor or T3 runner
   provider ID. Use `0` to disable weekly pacing for that ID.
 - `paceLeadPercent` sets the opening allowance in percentage points.
 - `paceTaperHours` sets the duration of the final taper. Use `0` to keep the
   configured reserve until reset.
 - `nearLimitPercentByExecutor` overrides the global `nearLimitPercent` floor.
-  For thread host routes, a provider ID setting takes precedence over the
-  thread host executor setting.
+  For T3 routes, a provider ID setting takes precedence over the
+  T3 executor setting.
 
 When same-window readings show the provider is likely to reach its floor
 before reset, or a recent model’s typical settled Attempt would use up its
@@ -1047,9 +1047,9 @@ reported model is checked again before admission and on resume, so a
 retained session on a different model is not continued. Work with no pin is
 unchanged, and duplicate `workItemId`+`executor` entries are rejected.
 
-#### Thread hosts
+#### T3 runner
 
-The `thread-host` executor runs Work through a bundled local integration.
+The `t3` executor runs Work through a bundled local integration.
 The dispatcher associates each admitted Attempt with its own provider thread
 and uses that thread for follow-ups and recovery. The desktop runner status
 reports host and compatibility problems.
@@ -1057,13 +1057,13 @@ reports host and compatibility problems.
 Configure routes with a `provider-instance/model`, optional model `options`,
 and capabilities. Work can use `metadata.complexity`, Priority, and a
 deadline to select rules with `complexities`, `priorities`, and
-`dueWithinMinutes`. Thread hosts can report quota per provider instance and
+`dueWithinMinutes`. The T3 runner can report quota per provider instance and
 model. Tedix skips exhausted providers and displays unknown headroom when a
 provider has no reading.
 
 Use `metadata.runnerCapabilities` to request capabilities such as
 `browser-use`, `computer-use`, `machine:<name>`, or
-`thread-host-environment:<id>`. Use `work claim-files` to let disjoint edits
+`t3-environment:<id>`. Use `work claim-files` to let disjoint edits
 run in parallel and keep overlapping edits waiting. Split work that needs
 several independent runs into child Work Items with an outcome and file
 claims for each thread. See the bundled integration's README for setup.

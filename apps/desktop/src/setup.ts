@@ -52,7 +52,7 @@ import {
 	run,
 	toolPath,
 } from "./shell";
-import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
+import { T3_DESKTOP_SPEC } from "./t3-target";
 import {
 	agentGrant,
 	checkedTedixAccount,
@@ -209,15 +209,15 @@ const TOOLS: Tool[] = [
 				.ok,
 	},
 	{
-		id: "thread-host",
-		name: THREAD_HOST_DESKTOP_SPEC.name,
-		binary: THREAD_HOST_DESKTOP_SPEC.binary,
-		folder: THREAD_HOST_DESKTOP_SPEC.folder,
-		executor: "thread-host",
-		status: "thread-host",
-		add: "--thread-host",
-		say: THREAD_HOST_DESKTOP_SPEC.say,
-		signInSay: THREAD_HOST_DESKTOP_SPEC.signInSay,
+		id: "t3",
+		name: T3_DESKTOP_SPEC.name,
+		binary: T3_DESKTOP_SPEC.binary,
+		folder: T3_DESKTOP_SPEC.folder,
+		executor: "t3",
+		status: "t3",
+		add: "--t3",
+		say: T3_DESKTOP_SPEC.say,
+		signInSay: T3_DESKTOP_SPEC.signInSay,
 	},
 	{
 		id: "antigravity",
@@ -481,7 +481,7 @@ export interface SetupState {
 	organizationProfiles: { id: string; name: string }[];
 	tools: ToolRow[];
 	vaults: VaultRow[];
-	threadHostName: string;
+	t3Name: string;
 	/** What setup found on this Mac, in plain text, for "Copy setup details". */
 	report: string;
 	/** Tedix projects; `on` says, per coding tool, whether its sessions show there. */
@@ -1590,7 +1590,7 @@ function toolRows(): ToolRow[] {
 		row.canAdd = Boolean(tool.add) && row.tedix === "missing";
 		row.canSignIn =
 			tool.id === "antigravity" ||
-			tool.id === "thread-host" ||
+			tool.id === "t3" ||
 			(Boolean(tool.signIn) && facts.signInWorks);
 		row.note = row.canSignIn ? (tool.say ?? "") : (tool.signInSay ?? "");
 		if (row.tedix !== "added") return row;
@@ -1755,7 +1755,7 @@ export function setupState(): SetupState {
 		})),
 		tools,
 		vaults: agentStatus && "vaults" in agentStatus ? agentStatus.vaults : [],
-		threadHostName: THREAD_HOST_DESKTOP_SPEC.name,
+		t3Name: T3_DESKTOP_SPEC.name,
 		report: setupReport(tools),
 		sessionProjects,
 		sessionsChosen,
@@ -1771,7 +1771,7 @@ export function setupState(): SetupState {
 		desktopApps: {
 			claude: Boolean(desktopAppPath("claude")),
 			chatgpt: Boolean(desktopAppPath("chatgpt")),
-			"thread-host": Boolean(desktopAppPath("thread-host")),
+			t3: Boolean(desktopAppPath("t3")),
 			cursor: Boolean(desktopAppPath("cursor")),
 			antigravity: Boolean(desktopAppPath("antigravity")),
 			devin: Boolean(desktopAppPath("devin")),
@@ -1790,7 +1790,7 @@ async function readAppIcons(): Promise<void> {
 	for (const name of [
 		"claude",
 		"chatgpt",
-		"thread-host",
+		"t3",
 		"cursor",
 		"antigravity",
 		"devin",
@@ -2550,10 +2550,10 @@ export async function setupAction(
 		void readAgentStatus();
 		return;
 	}
-	if (action === DESKTOP_LINK_TOOL && tool.id === "thread-host") {
+	if (action === DESKTOP_LINK_TOOL && tool.id === "t3") {
 		await step(`${DESKTOP_LINK_TOOL}:${tool.id}`, async (say) => {
 			await must(
-				tedix([...scopeArgs(), "setup", "agents", "--thread-host", "--yes"], {
+				tedix([...scopeArgs(), "setup", "agents", "--t3", "--yes"], {
 					env: probeEnv,
 					onLine: say,
 					timeoutMs: 120_000,
@@ -2561,15 +2561,15 @@ export async function setupAction(
 			);
 			const host =
 				agentStatus && "hosts" in agentStatus
-					? agentStatus.hosts["thread-host"]
+					? agentStatus.hosts["t3"]
 					: undefined;
-			const path = desktopAppPath("thread-host");
+			const path = desktopAppPath("t3");
 			if (path && host?.serverRunning !== true) {
-				say(`Opening ${THREAD_HOST_DESKTOP_SPEC.name}…`);
+				say(`Opening ${T3_DESKTOP_SPEC.name}…`);
 				await run("/usr/bin/open", ["-a", path]);
 				await new Promise((resolve) => setTimeout(resolve, 3_000));
 			}
-			return `Tedix is added to ${THREAD_HOST_DESKTOP_SPEC.name}.`;
+			return `Tedix is added to ${T3_DESKTOP_SPEC.name}.`;
 		});
 		if (steps[`${DESKTOP_LINK_TOOL}:${tool.id}`]?.done) await verify();
 		return refreshSetup(true);

@@ -1,3 +1,7 @@
+import {
+	currentExecutorName,
+	mapRunnerExecutorNames,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import localExecutorModels from "./local-executor-models.json";
 import * as z from "zod";
 import { LANE_PROMPT_CONTEXT_TOKENS } from "./local-model-servers";
@@ -10,9 +14,9 @@ import {
 import {
 	routeModelName,
 	vendorModelName,
-	threadHostProviderKey,
+	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
-import type { ThreadHostStatus } from "./thread-host";
+import type { T3Status } from "./t3";
 import type { ProviderRecent } from "./lane-tool-load";
 import { agentTraits } from "./agent-traits";
 import {
@@ -25,7 +29,7 @@ import {
 	executionSettings,
 	effortSchema,
 	localExecutors,
-	parseThreadHostModel,
+	parseT3Model,
 	RUNNER_MENU_MAX_CHOICES,
 	routingPolicySchema,
 	routingTierSchema,
@@ -46,7 +50,7 @@ export const builtInExecutors = {
 	antigravity: { name: "Antigravity", command: "agy" },
 	opencode: { name: "OpenCode", command: "opencode" },
 	devin: { name: "Devin", command: "devin" },
-	"thread-host": { name: "Thread host", command: undefined },
+	t3: { name: "T3", command: undefined },
 	tedi: { name: "Tedi", command: undefined },
 } satisfies Record<
 	z.infer<typeof BuiltInLocalExecutorSchema>,
@@ -78,7 +82,10 @@ export const defaultRoutingPolicy: RoutingPolicy = {
 	budgetFiles: {},
 };
 export function parseRoutingPolicy(raw: string): RoutingPolicy {
-	return routingPolicySchema.parse(JSON.parse(raw));
+	return mapRunnerExecutorNames(
+		routingPolicySchema.parse(JSON.parse(raw)),
+		currentExecutorName,
+	);
 }
 export function readRoutingPolicy(path?: string): RoutingPolicy {
 	return path
@@ -155,7 +162,7 @@ export function describeRoutingPolicy(policy: RoutingPolicy): string[] {
 			);
 		}
 	}
-	// Pacing applies to the agents and thread-host providers the rules use.
+	// Pacing applies to the agents and t3 providers the rules use.
 	const routed = new Set(
 		policy.rules.flatMap((rule) =>
 			rule.routes.flatMap((route) => [
@@ -633,7 +640,7 @@ export function allowanceForRouting(
 			.filter((window) => !paced.has(window))
 			.map((window) => 100 - window.usedPercent),
 		summary ?? Infinity,
-		// Thread-host headroom below all active windows can reflect a hard cap.
+		// T3 headroom below all active windows can reflect a hard cap.
 		headroom !== undefined && headroom < activeLeft ? headroom : Infinity,
 	);
 	return {
@@ -1064,7 +1071,7 @@ export interface ExecutorAvailability {
 	transient?: boolean;
 	/** Set when the probe passed only on its longer second try. */
 	slow?: string;
-	threadHost?: ThreadHostStatus;
+	t3?: T3Status;
 }
 
 interface RoutingWork {
@@ -1300,7 +1307,7 @@ export function routePool(
 }
 
 /**
- * Add the routes a thread host can run now for each configured model
+ * Add the routes the T3 runner can serve now for each configured model
  * through another provider, read from its own provider instances: the same
  * model name served by another provider inside an instance (OpenCode
  * "azure/gpt-6.2" and "openrouter/gpt-6.2") or by another instance of the
@@ -1308,9 +1315,9 @@ export function routePool(
  * Work it may take is unchanged; Clef then weighs each provider's quota and
  * record. A configured unit cost belongs to its provider and is not copied.
  */
-export function withDiscoveredThreadHostRoutes(
+export function withDiscoveredT3Routes(
 	policy: RoutingPolicy,
-	providers: ThreadHostStatus["providers"],
+	providers: T3Status["providers"],
 ): RoutingPolicy {
 	const ready = providers.filter(
 		(provider) => provider.available && provider.models?.length,
@@ -1320,9 +1327,9 @@ export function withDiscoveredThreadHostRoutes(
 		providers.map((provider) => [provider.id, provider.driver ?? provider.id]),
 	);
 	const alternatives = (model: string | undefined): string[] => {
-		let selected: ReturnType<typeof parseThreadHostModel>;
+		let selected: ReturnType<typeof parseT3Model>;
 		try {
-			selected = parseThreadHostModel(model);
+			selected = parseT3Model(model);
 		} catch {
 			return [];
 		}
@@ -1358,7 +1365,7 @@ export function withDiscoveredThreadHostRoutes(
 		changed = true;
 		return { ...rule, routes };
 	});
-	const tool = policy.tools?.["thread-host"];
+	const tool = policy.tools?.["t3"];
 	let menu = tool?.menu;
 	if (menu) {
 		const choiceKey = (choice: RunnerModelChoice) =>
@@ -1391,7 +1398,7 @@ export function withDiscoveredThreadHostRoutes(
 		...policy,
 		rules,
 		...(tool && menu !== tool.menu
-			? { tools: { ...policy.tools, "thread-host": { ...tool, menu } } }
+			? { tools: { ...policy.tools, t3: { ...tool, menu } } }
 			: {}),
 	};
 }
@@ -1561,10 +1568,10 @@ function nextRoutingTier(tier: RoutingTier): RoutingTier {
 	return routingTiers[routingTiers.indexOf(tier) + 1] ?? "hard";
 }
 
-/** The provider key of a thread-host route, such as "opencode/azure". */
-export function threadHostRouteProvider(model: string | undefined) {
-	const selected = parseThreadHostModel(model);
-	return threadHostProviderKey(selected.provider, selected.model);
+/** The provider key of a t3 route, such as "opencode/azure". */
+export function t3RouteProvider(model: string | undefined) {
+	const selected = parseT3Model(model);
+	return t3ProviderKey(selected.provider, selected.model);
 }
 
 /**
@@ -1620,7 +1627,7 @@ export function localModelGap(
 }
 
 /**
- * The thread-host model for a pin naming a local model server's model, with
+ * The T3 route for a pin naming a local model server's model, with
  * or without its OpenCode instance ("lmstudio/qwen3" is
  * "opencode/lmstudio/qwen3"), or undefined for any other model.
  */
@@ -1643,9 +1650,9 @@ function routeMatchesModel(
 ) {
 	return (
 		route.model === model ||
-		(route.executor === "thread-host" &&
+		(route.executor === "t3" &&
 			route.model &&
-			parseThreadHostModel(route.model).model === model)
+			parseT3Model(route.model).model === model)
 	);
 }
 
@@ -1725,8 +1732,7 @@ export function routeLocalWork(
 	const executorKind = work.required?.executor ?? work.executor;
 	const configuredTiers = rule.routes.some((route) => route.tier);
 	const tiered =
-		configuredTiers &&
-		(executorKind === "thread-host" || executorKind === "any-local");
+		configuredTiers && (executorKind === "t3" || executorKind === "any-local");
 	const startAt = Math.max(
 		routingTiers.indexOf(difficulty),
 		options?.retry
@@ -1761,7 +1767,7 @@ export function routeLocalWork(
 		if (model && !assigned.some((route) => routeMatchesModel(route, pin.model)))
 			assigned.push({ executor: executorSchema.parse(executorKind), model });
 	}
-	// A thread-host pin names the exact model its session must report, whatever
+	// A T3 model pin names the exact model its session must report, whatever
 	// harness serves it (for example opencode/lmstudio/...). No configured route
 	// for it still routes to it; admission refuses any other model.
 	if (
@@ -1771,7 +1777,7 @@ export function routeLocalWork(
 		!assigned.some((route) => routeMatchesModel(route, work.required!.model))
 	)
 		try {
-			parseThreadHostModel(work.required.model);
+			parseT3Model(work.required.model);
 			assigned.push({
 				executor: executorSchema.parse(executorKind),
 				model: work.required.model,
@@ -1785,7 +1791,7 @@ export function routeLocalWork(
 	let primary =
 		executorKind === "any-local"
 			? rule.routes
-			: executorKind === "thread-host" && assigned.length
+			: executorKind === "t3" && assigned.length
 				? assigned
 				: [
 						assigned[0] ??
@@ -1810,7 +1816,7 @@ export function routeLocalWork(
 		primary.find(
 			(route) =>
 				route.executor === executorKind &&
-				route.executor === "thread-host" &&
+				route.executor === "t3" &&
 				route.model?.split("/", 1)[0] === modelChoice.model.split("/", 1)[0],
 		);
 	if (modelChoice && primary[0] && !tiered) {
@@ -1914,9 +1920,7 @@ export function routeLocalWork(
 		const model =
 			modelChoice?.model ??
 			tier?.model ??
-			(route.executor === "thread-host" && route.model
-				? route.model
-				: pinned) ??
+			(route.executor === "t3" && route.model ? route.model : pinned) ??
 			(route.executor === "tedi"
 				? policy.tedi
 				: route.executor === "opencode"
@@ -1988,22 +1992,20 @@ export function routeLocalWork(
 			);
 			return;
 		}
-		// Thread-host providers are paced below, from their own quota.
+		// T3 providers are paced below, from their own quota.
 		let pace = executorAllowance.pace;
 		const capabilities = new Set(route.capabilities ?? []);
 		if (work.machine) capabilities.add(`machine:${work.machine}`);
-		if (route.executor === "thread-host" && probe.threadHost) {
-			capabilities.add(
-				`thread-host-environment:${probe.threadHost.environmentId}`,
-			);
-			if (!probe.threadHost.capabilities.includes("browser-use"))
+		if (route.executor === "t3" && probe.t3) {
+			capabilities.add(`t3-environment:${probe.t3.environmentId}`);
+			if (!probe.t3.capabilities.includes("browser-use"))
 				capabilities.delete("browser-use");
 		}
 		if (
 			work.requiresBrowser &&
 			!capabilities.has("browser-use") &&
 			!capabilities.has("computer-use") &&
-			!probe.threadHost?.capabilities.includes("browser-use")
+			!probe.t3?.capabilities.includes("browser-use")
 		) {
 			rejected.push(
 				`${route.executor}: has no browser or computer use capability`,
@@ -2039,14 +2041,14 @@ export function routeLocalWork(
 			fresh && (budget?.resetAt ?? Infinity) > now ? budget : undefined;
 		let allowanceLeft = quota?.remainingPercent;
 		let backoffUntil = budget?.backoffUntil ?? 0;
-		if (route.executor === "thread-host") {
+		if (route.executor === "t3") {
 			if (work.requiresRepository === false) {
-				rejected.push("thread-host: needs a registered Git project");
+				rejected.push("t3: needs a registered Git project");
 				return;
 			}
-			let selected: ReturnType<typeof parseThreadHostModel>;
+			let selected: ReturnType<typeof parseT3Model>;
 			try {
-				selected = parseThreadHostModel(model);
+				selected = parseT3Model(model);
 			} catch (error) {
 				if (isPrimary) stayOnTool = true;
 				rejected.push(String(error));
@@ -2058,24 +2060,19 @@ export function routeLocalWork(
 				pinned !== `${selected.provider}/${selected.model}`
 			) {
 				if (isPrimary) stayOnTool = true;
-				rejected.push(`thread-host: Work requires model ${pinned}`);
+				rejected.push(`t3: Work requires model ${pinned}`);
 				return;
 			}
 			// Inside one instance, each model namespace is its own provider
 			// with its own backoff and failure record ("opencode/azure").
-			const providerKey = threadHostProviderKey(
-				selected.provider,
-				selected.model,
-			);
+			const providerKey = t3ProviderKey(selected.provider, selected.model);
 			providerId = providerKey;
-			const provider = probe.threadHost?.providers.find(
+			const provider = probe.t3?.providers.find(
 				(row) => row.id === selected.provider,
 			);
 			if (!provider?.available) {
 				capacityPaused = true;
-				rejected.push(
-					`thread-host/${selected.provider}: provider is unavailable`,
-				);
+				rejected.push(`t3/${selected.provider}: provider is unavailable`);
 				return;
 			}
 			// An instance-wide backoff (sign-in, setup) holds every provider in it.
@@ -2093,7 +2090,7 @@ export function routeLocalWork(
 			if (backoffUntil > now) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${providerKey}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
+					`t3/${providerKey}: ${backoff?.backoffKind === "auth" ? "provider sign-in" : backoff?.backoffKind === "preparation" ? "native setup" : "budget"} backoff until ${new Date(backoffUntil).toISOString()}`,
 				);
 				return;
 			}
@@ -2120,7 +2117,7 @@ export function routeLocalWork(
 			) {
 				capacityPaused = true;
 				rejected.push(
-					`thread-host/${selected.provider}: ${headroom === 0 ? 0 : nearLimitLeft}% remaining is at or below the near-limit`,
+					`t3/${selected.provider}: ${headroom === 0 ? 0 : nearLimitLeft}% remaining is at or below the near-limit`,
 				);
 				return;
 			}
@@ -2223,7 +2220,7 @@ export function routeLocalWork(
 							? "ahead of weekly pace"
 							: "forecast to hit the weekly floor before reset";
 				rejected.push(
-					`${providerId ? `thread-host/${providerId}` : route.executor}: ${reason}; ${describePace(pace)}`,
+					`${providerId ? `t3/${providerId}` : route.executor}: ${reason}; ${describePace(pace)}`,
 				);
 				return;
 			}
@@ -2267,7 +2264,7 @@ export function routeLocalWork(
 			// failure recorded for a whole instance skips all of it.
 			if (!retryProvider || !agentTraits(route.executor).hostedMultiProvider)
 				return true;
-			const key = threadHostRouteProvider(route.model);
+			const key = t3RouteProvider(route.model);
 			return key !== retryProvider && key.split("/", 1)[0] !== retryProvider;
 		});
 		// A menu choice's own tier wins over the label tier.
@@ -2349,7 +2346,7 @@ export function routeLocalWork(
 						if (
 							route.tier !== tier ||
 							!agentTraits(route.executor).hostedMultiProvider ||
-							!paceBlockedProviders.has(threadHostRouteProvider(route.model))
+							!paceBlockedProviders.has(t3RouteProvider(route.model))
 						)
 							continue;
 						const fallbackChoice = paceFallbackMenu
@@ -2483,7 +2480,7 @@ export function routeLocalWork(
 		/** Earlier tools in the rule that could not take it, and why. */
 		skipped: tiered ? rejected : skipped,
 		model,
-		...(route.executor === "thread-host" ? { headroom: headroom ?? null } : {}),
+		...(route.executor === "t3" ? { headroom: headroom ?? null } : {}),
 		providerCapacity: pick.providerCapacity,
 		pace,
 		...(creditPace ? { creditPace } : {}),

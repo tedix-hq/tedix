@@ -7,7 +7,7 @@ an entry in a rule's `routes` can be:
 
 ```json
 {
-	"executor": "thread-host",
+	"executor": "t3",
 	"model": "codex/gpt-5.4",
 	"options": { "reasoningEffort": "medium" },
 	"capabilities": ["browser-use"]
@@ -15,7 +15,7 @@ an entry in a rule's `routes` can be:
 ```
 
 Install a named dispatcher with `tedix -w acme --organization <org> lane serve
---executor thread-host --repo <checkout> --routing-config <file> --install`, or include
+--executor t3 --repo <checkout> --routing-config <file> --install`, or include
 T3 routes in an `any-local` dispatcher's policy. On the Desktop app, Settings
 → This Mac shows missing, unreachable, or incompatible T3 runner problems.
 
@@ -39,7 +39,7 @@ put that instance in backoff.
 Use `metadata.runnerCapabilities` to name requirements. Declare
 `browser-use` or `computer-use` on the routes that can provide them.
 `machine:<name>` matches a Tedix runner's machine, and
-`thread-host-environment:<id>` matches the local T3 environment reported by
+`t3-environment:<id>` matches the local T3 environment reported by
 `tedix lane routing --json`. Run a Tedix dispatcher on each eligible host.
 To run disjoint edits in parallel, declare the paths with `work claim-files`
 before admission. Work with overlapping file claims waits for their release.
@@ -49,8 +49,8 @@ thread. A routing rule with an empty route list can leave oversized Work
 waiting for this breakdown.
 
 To try a disposable brief from a registered T3 project, run
-`tedix -w acme lane run --executor thread-host --project <project-id> --brief brief.txt
+`tedix -w acme lane run --executor t3 --project <project-id> --brief brief.txt
 --model codex/gpt-5.4`. This opens a T3-owned worktree. Use the dispatcher
 for accepted Work and its managed checkout. The optional supervisor Lead
-duty also accepts `{"executor":"thread-host","session":"<existing-thread-id>"}` for a
+duty also accepts `{"executor":"t3","session":"<existing-thread-id>"}` for a
 thread registered as a verified Tedix Agent-Session.

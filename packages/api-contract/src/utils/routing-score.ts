@@ -1,9 +1,10 @@
+import { isT3Executor, currentExecutorName } from "./legacy-executor-name";
 import type * as z from "zod";
 import {
 	offeredRouteIdentity,
 	type RouteIdentity,
 	routeIdentity,
-	threadHostRouteRecorded,
+	t3RouteRecorded,
 } from "./routing-route";
 import type { RunnerProviders } from "../schemas/runner-policy";
 import type {
@@ -89,7 +90,7 @@ export function describeRouteResults(
  * A route's results are its organization-wide outcomes on the same harness,
  * provider, model and effort, from every runner. An outcome whose provider
  * is unknown (older Attempts) counts for every provider of that model. A
- * recorded thread-host prefix is matched against the shapes the offered
+ * recorded t3 prefix is matched against the shapes the offered
  * route is recorded in, never guessed as an instance or a provider.
  */
 export function pickRoute(input: {
@@ -117,11 +118,13 @@ export function pickRoute(input: {
 		return identity;
 	};
 	const same = (row: RouteSettings, choice: ScoringChoice) => {
-		if (choice.model === null) return row.tool === choice.tool;
-		if (row.tool !== choice.tool || effortOf(row) !== effortOf(choice))
-			return false;
-		if (choice.tool === "thread-host" && row.model)
-			return threadHostRouteRecorded(
+		const sameTool =
+			row.tool !== null &&
+			currentExecutorName(row.tool) === currentExecutorName(choice.tool);
+		if (choice.model === null) return sameTool;
+		if (!sameTool || effortOf(row) !== effortOf(choice)) return false;
+		if (isT3Executor(choice.tool) && row.model)
+			return t3RouteRecorded(
 				{ model: choice.model, provider: choice.provider },
 				row.model,
 				row.provider,

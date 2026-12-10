@@ -1,3 +1,4 @@
+import { LEGACY_T3_EXECUTOR } from "@tedix/api-contract/utils/legacy-executor-name";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -37,7 +38,8 @@ export const WORK_EXECUTOR_LABELS: Record<WorkExecutor, string> = {
 	cursor: "Cursor",
 	antigravity: "Antigravity",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	t3: "T3",
+	[LEGACY_T3_EXECUTOR]: "T3",
 	"any-local": "Any local agent",
 	devin: "Devin",
 	"claude-code": "Claude Code",
@@ -69,7 +71,9 @@ function ExecutorChoice({
 	);
 	const choices: WorkExecutor[] = configured
 		? configured.map(({ executor }) => executor)
-		: [...BuiltInWorkExecutorSchema.options];
+		: BuiltInWorkExecutorSchema.options.filter(
+				(name) => name !== LEGACY_T3_EXECUTOR,
+			);
 	if (value && !choices.includes(value)) choices.push(value);
 	const items = Object.fromEntries(
 		choices.map((executor) => [

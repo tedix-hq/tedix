@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { recordDutyStatus } from "./supervise-duty-status";
 import {
 	collectDispatcherHealth,
-	recordThreadHostName,
+	recordT3Name,
 	observeDispatcherSkip,
 	recordDispatcherSkips,
 	recordDispatcherAdmission,
@@ -274,7 +274,7 @@ describe("local dispatcher health", () => {
 			kind: "service" as const,
 			workspace: "fixture",
 			organization: "org_fixture",
-			executor: "thread-host",
+			executor: "t3",
 		};
 		writeDispatcherHealthSource(directory, {
 			scope: [
@@ -289,7 +289,7 @@ describe("local dispatcher health", () => {
 		expect(collectDispatcherHealth(env)[0]?.duty).not.toHaveProperty(
 			"hostAppName",
 		);
-		recordThreadHostName(directory, "Desk Host");
+		recordT3Name(directory, "Desk Host");
 		expect(collectDispatcherHealth(env)[0]?.duty?.hostAppName).toBe(
 			"Desk Host",
 		);
@@ -651,8 +651,8 @@ describe("generic task activity", () => {
 				...(index === 4
 					? { outcome: "succeeded", completionPending: true }
 					: {}),
-				session: "thread-host:session",
-				threadHostTurn: { marker: "active" },
+				session: "t3:session",
+				t3Turn: { marker: "active" },
 				routing: { modelProvider: provider },
 			});
 		}

@@ -225,7 +225,7 @@ export function readToolLoad(
 	for (const pick of picks.values()) {
 		const tool = load[pick.executor]!;
 		tool.picks++;
-		if (pick.executor === "thread-host" && typeof pick.provider === "string") {
+		if (pick.executor === "t3" && typeof pick.provider === "string") {
 			tool.providerPicks ??= Object.create(null) as Record<string, number>;
 			tool.providerPicks[pick.provider] =
 				(tool.providerPicks[pick.provider] ?? 0) + 1;

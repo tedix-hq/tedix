@@ -114,7 +114,7 @@ export const AGENT_BOARD_SECTIONS: readonly {
 export const AGENT_HARNESS_LABEL: Record<string, string> = {
 	"claude-code": ATTENTION_COPY.local_claude,
 	codex: ATTENTION_COPY.local_codex,
-	"thread-host": "Local · Thread host",
+	t3: "Local · T3",
 	cursor: "Local · Cursor",
 	antigravity: "Local · Antigravity",
 	opencode: "Local · OpenCode",
@@ -753,7 +753,7 @@ export function AgentsApp({
 					sessions: query.data.sessions.filter(
 						(session) =>
 							session.workItemId &&
-							(session.harness === "thread-host" || session.harness === "tedi"),
+							(session.harness === "t3" || session.harness === "tedi"),
 					),
 				}
 			: query.data;

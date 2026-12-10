@@ -96,6 +96,24 @@ describe("the runners file", () => {
 		expect(() => readRunnerDuties(env)).toThrow("absolute");
 	});
 
+	test("reads runners written before the T3 rename as T3 runner duties without rewriting the file", () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		const path = join(config, RUNNERS_FILE);
+		writeFileSync(
+			path,
+			JSON.stringify({
+				version: 1,
+				runners: [runner({ executor: "thread-host" as "t3" }), runner()],
+			}),
+		);
+		expect(readRunnerDuties(env).map((l) => l.executor)).toEqual([
+			"t3",
+			"codex",
+		]);
+		// A CLI released before the rename still reads this file.
+		expect(readFileSync(path, "utf8")).toContain("thread-host");
+	});
+
 	test("the same executor in two workspaces keeps separate lanes", () => {
 		const env = { TEDIX_CONFIG_DIR: config };
 		expect(runnerKey(runner({ workspace: "ops" }))).not.toBe(
@@ -505,7 +523,7 @@ describe("running the dispatchers", () => {
 		expect(f.lines.join("\n")).not.toContain("any-local missed");
 	});
 
-	test("starts both installed thread-host projects in one supervisor pass", () => {
+	test("starts both installed T3 projects in one supervisor pass", () => {
 		const f = setup();
 		const projects = [PROJECT, "77777777-7777-4777-8777-777777777777"];
 		const log = console.log;
@@ -516,7 +534,7 @@ describe("running the dispatchers", () => {
 					parseServeOptions(
 						[
 							"--executor",
-							"thread-host",
+							"t3",
 							"--project",
 							project,
 							"--repo",

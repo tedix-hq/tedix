@@ -163,9 +163,9 @@ const back = () => {
 const appIcon = () =>
 	Object.assign(el("img"), { src: "assets/icon.png", alt: "" });
 
-function threadHostRows(now: PanelState, name: string): HTMLElement[] {
-	const tool = foundTools(now).find((entry) => entry.id === "thread-host");
-	const desktop = now.setup.desktopApps["thread-host"];
+function t3Rows(now: PanelState, name: string): HTMLElement[] {
+	const tool = foundTools(now).find((entry) => entry.id === "t3");
+	const desktop = now.setup.desktopApps["t3"];
 	const installed = desktop || tool?.found === "found";
 	const found = tool?.found === "found" ? tool : undefined;
 	const connection = found && toolView(now, found, "connection");
@@ -174,8 +174,8 @@ function threadHostRows(now: PanelState, name: string): HTMLElement[] {
 	const enrollment = found && now.setup.steps[`run:${found.executor}`];
 	const busy = Boolean(enrollment?.working || enrollment?.approval);
 	const ready = Boolean(tasks?.ready && !now.app.paused && !busy);
-	const enable = () => act("run-tasks", "thread-host");
-	const open = () => void tedixShell.open("thread-host-app");
+	const enable = () => act("run-tasks", "t3");
+	const open = () => void tedixShell.open("t3-app");
 	const taskAction = busy
 		? tasks?.action
 		: connection?.ready && !runner?.enabled && !enrollment?.error
@@ -195,9 +195,9 @@ function threadHostRows(now: PanelState, name: string): HTMLElement[] {
 
 	return [
 		row({
-			key: "thread-host-install",
+			key: "t3-install",
 			icon: "window",
-			image: now.setup.appIcons?.["thread-host"],
+			image: now.setup.appIcons?.["t3"],
 			title: `Get ${name}`,
 			sub: installed
 				? ""
@@ -215,12 +215,12 @@ function threadHostRows(now: PanelState, name: string): HTMLElement[] {
 							button(
 								`Download ${name}`,
 								"primary",
-								() => void tedixShell.open("install-thread-host"),
+								() => void tedixShell.open("install-t3"),
 							),
 						),
 		}),
 		row({
-			key: "thread-host-connect",
+			key: "t3-connect",
 			icon: "bubble",
 			title: `Connect ${name} to Tedix`,
 			sub: connection?.ready
@@ -241,7 +241,7 @@ function threadHostRows(now: PanelState, name: string): HTMLElement[] {
 			cancel: connection?.cancel,
 		}),
 		row({
-			key: "thread-host-tasks",
+			key: "t3-tasks",
 			icon: "laptop",
 			title: "Run tasks on this Mac",
 			sub: taskSummary,
@@ -273,7 +273,7 @@ function localScreen(now: PanelState): Screen {
 		}),
 	);
 	const agents = foundTools(now).filter(
-		(tool) => tool.found === "found" && tool.id !== "thread-host",
+		(tool) => tool.found === "found" && tool.id !== "t3",
 	);
 	const apps = agents.length
 		? agents.map((tool) => {
@@ -418,7 +418,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 	}
 
 	const rows = foundTools(now)
-		.filter((tool) => tool.id !== "thread-host" && tool.found === "found")
+		.filter((tool) => tool.id !== "t3" && tool.found === "found")
 		.map((tool) => {
 			const named = namedAgentTool(tool);
 			const view = toolView(now, named, "connection");
@@ -488,7 +488,7 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			}),
 		);
 	}
-	const threadHostTitle = now.setup.threadHostName || "Thread host";
+	const t3Title = now.setup.t3Name || "T3";
 	for (const [app, id, name] of [
 		["claude", "claude", "Claude Code"],
 		["chatgpt", "codex", "ChatGPT"],
@@ -623,12 +623,9 @@ function screenFor(id: StepId, now: PanelState): Screen {
 			"span",
 			"",
 			firstName ? `Welcome, ${firstName}. ` : "",
-			`Use ${threadHostTitle} to connect your agents in one place. You can connect individual apps later.`,
+			`Use ${t3Title} to connect your agents in one place. You can connect individual apps later.`,
 		),
-		rows: [
-			...threadHostRows(now, threadHostTitle),
-			rows.length > 0 && optional,
-		],
+		rows: [...t3Rows(now, t3Title), rows.length > 0 && optional],
 		primary: openTedix,
 	};
 }

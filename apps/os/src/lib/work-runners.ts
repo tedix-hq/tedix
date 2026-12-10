@@ -96,30 +96,30 @@ export type RunnerQuotaSummary = {
 };
 
 /**
- * The native agent-host integration names the `thread-host` executor, the way
+ * The native agent-host integration names the `t3` executor, the way
  * people know the app. It is found like the desktop app finds its target.
  * A lane's report names its own host app and takes precedence.
  */
-const THREAD_HOST_NAME =
+const T3_NAME =
 	Object.values(
 		import.meta.glob<string>("../integrations/*/host-name.ts", {
 			eager: true,
-			import: "THREAD_HOST_NAME",
+			import: "T3_NAME",
 		}),
-	)[0] ?? "Thread host";
+	)[0] ?? "T3";
 
 /** The agent host app's name, as the runner's integration reports it. */
-function threadHostName(lanes: readonly DispatcherHealthReport[]): string {
+function t3Name(lanes: readonly DispatcherHealthReport[]): string {
 	for (const lane of lanes)
 		if (lane.duty?.hostAppName) return lane.duty.hostAppName;
-	return THREAD_HOST_NAME;
+	return T3_NAME;
 }
 
 const EXECUTOR_LABELS: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude Code",
 	opencode: "OpenCode",
-	"thread-host": THREAD_HOST_NAME,
+	t3: T3_NAME,
 	devin: "Devin",
 	cursor: "Cursor",
 	antigravity: "Antigravity",
@@ -136,9 +136,7 @@ export function runnerExecutorName(executor: string): string {
 
 export function runnerDisplayName(lane: DispatcherHealthReport): string {
 	const base =
-		lane.executor === "thread-host"
-			? threadHostName([lane])
-			: runnerExecutorName(lane.executor);
+		lane.executor === "t3" ? t3Name([lane]) : runnerExecutorName(lane.executor);
 	const isScheduledTask =
 		lane.duty?.kind === "task" ||
 		(!lane.duty && lane.lane === "supervisor-lead");
@@ -1269,7 +1267,7 @@ const TOOL_NAMES: Record<string, string> = {
 };
 
 /** Agents that host whichever tool Tedix picks for each task. */
-const HOSTING_EXECUTORS = new Set(["thread-host", "any-local"]);
+const HOSTING_EXECUTORS = new Set(["t3", "any-local"]);
 
 /** One running task of an agent host, run by its own tool. */
 export type HostedSession = {
@@ -1429,14 +1427,14 @@ export function computerAgentRows(
 		  }
 		| { kind: "session"; session: HostedSession; base: string };
 	const entries: Entry[] = [];
-	const hostName = threadHostName(group.runners);
+	const hostName = t3Name(group.runners);
 	const pushSessions = (list: readonly HostedSession[]) => {
 		for (const session of list)
 			entries.push({
 				kind: "session",
 				session,
 				base:
-					session.host === "thread-host"
+					session.host === "t3"
 						? `${hostName} · ${session.tool}`
 						: session.tool,
 			});

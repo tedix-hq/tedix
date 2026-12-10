@@ -418,7 +418,7 @@ describe("owner gateway approvals", () => {
 		mocks.machines.mockResolvedValue([
 			{
 				machineName: "Dev Mac",
-				executors: ["thread-host"],
+				executors: ["t3"],
 				lastSeenAt: new Date().toISOString(),
 				cliVersion: null,
 				machineTools: [],
@@ -499,7 +499,7 @@ describe("owner gateway approvals", () => {
 				mocks.machines.mockResolvedValue([
 					{
 						machineName: "Dev Mac",
-						executors: ["thread-host"],
+						executors: ["t3"],
 						lastSeenAt: "2026-01-01T00:00:00.000Z",
 						cliVersion: null,
 						machineTools: [],

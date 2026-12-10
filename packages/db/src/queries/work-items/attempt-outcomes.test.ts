@@ -213,24 +213,10 @@ describe("attempt outcome records", () => {
 		});
 		for (const [id, harness, provider, end, tokens, subscription] of [
 			["native", "codex", "openai", 2, 100, null],
-			["hosted-first", "thread-host", "codex", 3, 200, observation(4, 12)],
-			["hosted-overlap", "thread-host", "codex", 4, 300, observation(5, 12)],
-			[
-				"hosted-next-step",
-				"thread-host",
-				"codex",
-				66,
-				400,
-				observation(67, 26),
-			],
-			[
-				"hosted-flat-tail",
-				"thread-host",
-				"codex",
-				68,
-				900,
-				observation(69, 26),
-			],
+			["hosted-first", "t3", "codex", 3, 200, observation(4, 12)],
+			["hosted-overlap", "t3", "codex", 4, 300, observation(5, 12)],
+			["hosted-next-step", "t3", "codex", 66, 400, observation(67, 26)],
+			["hosted-flat-tail", "t3", "codex", 68, 900, observation(69, 26)],
 			["claude", "claude-code", "anthropic", 2, 500, observation(3, 18)],
 		] as const) {
 			seed(sqlite, id, id === "claude" ? {} : { projectId: "alpha" });
@@ -280,7 +266,7 @@ describe("attempt outcome records", () => {
 				(group) => group.basis === "subscription_share",
 			);
 			const native = priced.find((group) => group.harness === "codex")!;
-			const hosted = priced.filter((group) => group.harness === "thread-host");
+			const hosted = priced.filter((group) => group.harness === "t3");
 			const hostedCost = hosted.reduce((sum, group) => sum + group.costUsd!, 0);
 			const hostedTokens = hosted.reduce((sum, group) => sum + group.input!, 0);
 			expect(native.costUsd! + hostedCost).toBeCloseTo(7);
@@ -400,7 +386,7 @@ describe("attempt outcome records", () => {
 			],
 			[
 				"hosted",
-				"thread-host",
+				"t3",
 				"claudeAgent",
 				"2026-12-04T16:00:00.000Z",
 				"2026-12-04T21:59:00.000Z",
@@ -410,7 +396,7 @@ describe("attempt outcome records", () => {
 			],
 			[
 				"observer",
-				"thread-host",
+				"t3",
 				"claudeAgent",
 				"2026-12-04T22:10:00.000Z",
 				"2026-12-04T22:11:00.000Z",
@@ -467,7 +453,7 @@ describe("attempt outcome records", () => {
 			hourly: false,
 			attemptPricing: {
 				"claude-code": weekly,
-				"thread-host/claudeAgent": weekly,
+				"t3/claudeAgent": weekly,
 			},
 		});
 		const priced = groups.filter(
@@ -507,9 +493,9 @@ describe("attempt outcome records", () => {
 			for (const [harness, begin, end, reading] of [
 				["previous", -15, -6, beforeMidnight],
 				["codex", -2, 1, afterMidnight],
-				["thread-host", 0, 2, afterMidnight],
+				["t3", 0, 2, afterMidnight],
 			] as const) {
-				if (harness === "thread-host" && !includeHosted) continue;
+				if (harness === "t3" && !includeHosted) continue;
 				seed(sqlite, harness);
 				const { attempt } = await start(db, harness, "a1", iso(begin));
 				await settleWorkItemAttempt(db, {
@@ -521,7 +507,7 @@ describe("attempt outcome records", () => {
 					settledAt: iso(reading.afterAt + 1),
 					metadata: {
 						routing: {
-							modelProvider: harness === "thread-host" ? "codex" : "openai",
+							modelProvider: harness === "t3" ? "codex" : "openai",
 						},
 						runnerTelemetry: { finishedAt: iso(end) },
 						runnerMetrics: {
@@ -548,7 +534,7 @@ describe("attempt outcome records", () => {
 				to: iso(60),
 				hourly: false,
 			});
-			const harnesses = includeHosted ? ["codex", "thread-host"] : ["codex"];
+			const harnesses = includeHosted ? ["codex", "t3"] : ["codex"];
 			expect(groups.map(({ harness }) => harness).sort()).toEqual(harnesses);
 			for (const group of groups) {
 				expect(group).toMatchObject({

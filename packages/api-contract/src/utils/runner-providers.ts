@@ -1,3 +1,4 @@
+import { isT3Executor } from "./legacy-executor-name";
 import {
 	buildModelRef,
 	findCatalogEntry,
@@ -83,7 +84,7 @@ export function providerFor(
 
 /**
  * The provider that serves a route's model, with the model slug the provider
- * lists it under. A thread-host model starts with its provider instance
+ * lists it under. A T3 model starts with its provider instance
  * ("opencode/azure/gpt-6.2-sol"); the longest listed instance wins. A direct
  * runner's model is already the slug.
  */
@@ -91,7 +92,7 @@ export function routeProvider(
 	providers: RunnerProviders,
 	route: { tool: string; model: string | null },
 ): { id: string; provider: RunnerProvider; slug: string | null } | null {
-	if (route.tool !== "thread-host") {
+	if (!isT3Executor(route.tool)) {
 		const found = providerFor(providers, route.tool);
 		return found && { ...found, slug: route.model };
 	}
@@ -141,7 +142,7 @@ export function routeOffered(
 	return !(match.slug && match.provider.models[match.slug]?.hidden);
 }
 
-/** The good-at line for a thread-host route, or undefined for an unlisted model. */
+/** The good-at line for a T3 route, or undefined for an unlisted model. */
 export function routeGoodAt(
 	providers: RunnerProviders,
 	route: { tool: string; model: string | null },

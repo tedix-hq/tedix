@@ -14,7 +14,7 @@ import { z } from "zod";
 import { McpNativeContextSchema } from "@tedix/api-contract/schemas/mcp-native-transport";
 import { cliRead, ORGANIZATION_PROBE, type ReadJson } from "./hooks/hook-io";
 import { unwrapToolResult } from "./home-payload";
-import { hostedAgentAdapters } from "./thread-host";
+import { hostedAgentAdapters } from "./t3";
 import { AgentRuntime } from "./agent-runtime";
 import { AgentTurnUnconfirmedError, runSessionTurn } from "./lane-session";
 import { laneChildEnv } from "./lane-child-env";
@@ -49,7 +49,7 @@ const executorSchema = z.object({
 		"cursor",
 		"antigravity",
 		"opencode",
-		"thread-host",
+		"t3",
 	]),
 	session: text.regex(/^[a-zA-Z0-9_-]+$/),
 });
@@ -123,8 +123,8 @@ export function leadCommand(
 				command: "opencode",
 				args: ["run", "--session", session, "--format", "json"],
 			};
-		case "thread-host":
-			throw new Error("Thread host Lead runs use the local server");
+		case "t3":
+			throw new Error("T3 Lead runs use the local server");
 		case "antigravity":
 			return {
 				command: antigravityCommand() ?? "agy",

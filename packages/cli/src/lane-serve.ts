@@ -1,3 +1,7 @@
+import {
+	currentExecutorName,
+	storedExecutorName,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import { agentTraits } from "./agent-traits";
 import {
 	configuredExecutor,
@@ -6,7 +10,7 @@ import {
 	effortSchema,
 	type LaneExecutionSettings,
 	tediSlugSchema,
-	threadHostOptionsSchema,
+	t3OptionsSchema,
 	laneLimitsSchema,
 	type LaneLimits,
 	type RunnerModelChoice,
@@ -14,7 +18,7 @@ import {
 	runnerChoiceEffort,
 	runnerRoutingPickSchema,
 	routingTierSchema,
-	parseThreadHostModel,
+	parseT3Model,
 	resolveAttemptPricing,
 } from "@tedix/api-contract/schemas/runner-policy";
 import {
@@ -45,7 +49,7 @@ import {
 	type RouteIdentity,
 	routeIdentity,
 	routeModelName,
-	threadHostProviderKey,
+	t3ProviderKey,
 } from "@tedix/api-contract/utils/routing-route";
 import { sharedRunnerProblem } from "@tedix/api-contract/utils/runner-problem";
 import { effectiveProviders } from "@tedix/api-contract/utils/runner-providers";
@@ -158,7 +162,7 @@ import {
 	routeLocalWork,
 	type LocalModelServers,
 	withDiscoveredDirectRoutes,
-	withDiscoveredThreadHostRoutes,
+	withDiscoveredT3Routes,
 	type NativeModelCatalog,
 	routeOffer,
 	routePool,
@@ -190,10 +194,10 @@ import {
 } from "./lane-routing";
 import {
 	hostedAgentAdapters,
-	loadThreadHost,
-	type ThreadHostStatus,
-	type ThreadHostTurnReceipt,
-} from "./thread-host";
+	loadT3,
+	type T3Status,
+	type T3TurnReceipt,
+} from "./t3";
 import {
 	BOOTSTRAP_AWAITING_APPROVAL,
 	writeLaneExternalAgentCredential,
@@ -328,8 +332,8 @@ import {
 	readDispatcherIdentityApprovals,
 	recordDispatcherIdentityApprovals,
 	recordDispatcherProviders,
-	recordThreadHostName,
-	recordThreadHostProblem,
+	recordT3Name,
+	recordT3Problem,
 	observeDispatcherSkip,
 	recordDispatcherSkips,
 	type DispatcherSkipObservation,
@@ -518,7 +522,10 @@ function assignedExecutor(item: {
 	executorType?: WorkItem["executorType"];
 	metadata?: WorkItem["metadata"];
 }) {
-	return item.executorId ?? item.metadata?.executor;
+	const executor = item.executorId ?? item.metadata?.executor;
+	return typeof executor === "string"
+		? currentExecutorName(executor)
+		: executor;
 }
 
 function isLocalAssignment(
@@ -1062,7 +1069,9 @@ export function parseServeOptions(
 			throw new Error(`${key} needs a value`);
 		if (key === "--executor")
 			result.executor =
-				value === "any-local" ? value : LocalExecutorSchema.parse(value);
+				value === "any-local"
+					? value
+					: LocalExecutorSchema.parse(currentExecutorName(value));
 		if (key === "--idle-takeover-minutes")
 			result.idleTakeoverMinutes = Number(value);
 		if (key === "--checkout-cap-gb")
@@ -1676,7 +1685,7 @@ interface Receipt {
 	machineReservation?: string;
 	pid?: number;
 	processIdentity?: string;
-	threadHostTurn?: ThreadHostTurnReceipt;
+	t3Turn?: T3TurnReceipt;
 	tediTurn?: z.infer<typeof tediLaneTurnReceiptSchema>;
 	/**
 	 * The native turn in flight, or the one that just ended. A restart recovers
@@ -4445,7 +4454,7 @@ interface DispatcherDeps {
 		executor: LocalExecutor,
 	) => Promise<NativeModelCatalog | undefined>;
 	preflight?: Parameters<typeof cachedExecutorPreflight>[2];
-	threadHostProbe: () => Promise<ThreadHostStatus>;
+	t3Probe: () => Promise<T3Status>;
 	prepareHostedSession: (
 		executor: LocalExecutor,
 		options: AgentOpenSession,
@@ -4555,8 +4564,8 @@ const defaultDeps: DispatcherDeps = {
 				? devinModelCatalog()
 				: undefined;
 	},
-	threadHostProbe: async () => {
-		const host = await loadThreadHost();
+	t3Probe: async () => {
+		const host = await loadT3();
 		const status = await new AgentRuntime(host).probe();
 		return host.productName
 			? { ...status, productName: host.productName }
@@ -4587,7 +4596,7 @@ const defaultDeps: DispatcherDeps = {
 	available: cachedExecutorProbe(),
 	readBudgets: readExecutorBudgets,
 	budgets: cachedExecutorBudgets((policy, env) =>
-		readExecutorBudgets(policy, env, undefined, defaultDeps.threadHostProbe),
+		readExecutorBudgets(policy, env, undefined, defaultDeps.t3Probe),
 	),
 	thread: (cwd, executor, model, resume, env, settings, wait, agentSetup) => {
 		const binary = laneAgentExecutable(executor);
@@ -5470,11 +5479,16 @@ export class LaneDispatcher {
 							detail: "full",
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
-								? { executor: [...policyExecutors(this.policy), "any-local"] }
+								? {
+										executor: [
+											...policyExecutors(this.policy).map(storedExecutorName),
+											"any-local",
+										],
+									}
 								: {
 										executor: this.isCoordinated
-											? [this.options.executor, "any-local"]
-											: this.options.executor,
+											? [storedExecutorName(this.options.executor), "any-local"]
+											: storedExecutorName(this.options.executor),
 									}),
 							dispatchReadyOnly,
 							...(this.options.project
@@ -5709,7 +5723,7 @@ export class LaneDispatcher {
 				const traits = agentTraits(executor);
 				let probe =
 					traits.probeKind === "hosted"
-						? await this.threadHostAvailability(executor)
+						? await this.t3Availability(executor)
 						: traits.probeKind === "remote-workspace"
 							? this.tediStatus()
 							: definition
@@ -5885,7 +5899,7 @@ export class LaneDispatcher {
 				row.session &&
 				row.attemptId &&
 				(row.pid ||
-					((row.threadHostTurn || row.nativeAgentTurn) &&
+					((row.t3Turn || row.nativeAgentTurn) &&
 						!this.running.has(row.itemId)) ||
 					(!this.running.has(row.itemId) &&
 						!this.preparing.has(row.itemId) &&
@@ -5942,7 +5956,7 @@ export class LaneDispatcher {
 					attempt.expiresAt &&
 					Date.parse(attempt.expiresAt) > Date.now() &&
 					processDead &&
-					!row.threadHostTurn &&
+					!row.t3Turn &&
 					!row.nativeAgentTurn &&
 					!this.running.has(row.itemId) &&
 					!this.preparing.has(row.itemId) &&
@@ -6042,11 +6056,11 @@ export class LaneDispatcher {
 					(attempt.outcome ||
 						(attempt.expiresAt && Date.parse(attempt.expiresAt) <= Date.now()))
 				) {
-					if (row.threadHostTurn && !(await this.stopExpiredThreadHost(row))) {
+					if (row.t3Turn && !(await this.stopExpiredT3(row))) {
 						this.log(
 							"orphan-unverified",
 							row.itemId,
-							"Thread host run could not be confirmed stopped; retaining the checkout and Attempt receipt",
+							"T3 run could not be confirmed stopped; retaining the checkout and Attempt receipt",
 						);
 						continue;
 					}
@@ -6113,11 +6127,16 @@ export class LaneDispatcher {
 							detail: "full",
 							disposition: "accepted",
 							...(this.options.executor === "any-local"
-								? { executor: [...policyExecutors(this.policy), "any-local"] }
+								? {
+										executor: [
+											...policyExecutors(this.policy).map(storedExecutorName),
+											"any-local",
+										],
+									}
 								: {
 										executor: this.isCoordinated
-											? [this.options.executor, "any-local"]
-											: this.options.executor,
+											? [storedExecutorName(this.options.executor), "any-local"]
+											: storedExecutorName(this.options.executor),
 									}),
 							dispatchReadyOnly: true,
 							...(this.options.project
@@ -6888,8 +6907,11 @@ export class LaneDispatcher {
 							disposition: "accepted",
 							executor:
 								this.options.executor === "any-local"
-									? [...policyExecutors(this.policy), "any-local"]
-									: this.options.executor,
+									? [
+											...policyExecutors(this.policy).map(storedExecutorName),
+											"any-local",
+										]
+									: storedExecutorName(this.options.executor),
 							...(this.options.project
 								? { projectId: this.options.project }
 								: {}),
@@ -6988,7 +7010,7 @@ export class LaneDispatcher {
 					// metadata (the dispatch plan pin, tags, run block).
 					detail: "full",
 					disposition: "accepted",
-					executor: donor,
+					executor: storedExecutorName(donor),
 					dispatchReadyOnly: true,
 					...(this.options.project ? { projectId: this.options.project } : {}),
 					limit: 25,
@@ -7906,8 +7928,8 @@ export class LaneDispatcher {
 				detail: "full",
 				disposition: "proposed",
 				...(this.options.executor === "any-local"
-					? { executor: policyExecutors(this.policy) }
-					: { executor: this.options.executor }),
+					? { executor: policyExecutors(this.policy).map(storedExecutorName) }
+					: { executor: storedExecutorName(this.options.executor) }),
 				projectId: this.options.project,
 				limit: 25,
 				offset: 0,
@@ -8335,7 +8357,7 @@ export class LaneDispatcher {
 					this.attemptQuota.get(JSON.stringify([executor, model])) ?? [],
 				creditDailySpendUsd: this.creditDailySpendUsd,
 				localModels: this.localModelRoutes(),
-				providerPicks: load["thread-host"]?.providerPicks,
+				providerPicks: load["t3"]?.providerPicks,
 				providerRecent: (executor, provider) =>
 					load[executor]?.providerRecent?.[provider],
 				picks:
@@ -8349,7 +8371,7 @@ export class LaneDispatcher {
 	}
 	/**
 	 * Offer each configured model through every provider a harness can run
-	 * it on now: the thread host's provider instances and each direct
+	 * it on now: the T3 runner’s provider instances and each direct
 	 * harness's own model list. Recomputed from the configured policy on each
 	 * probe, so a provider that disappears stops being offered.
 	 */
@@ -8358,8 +8380,8 @@ export class LaneDispatcher {
 			this.discoveredRoutes && this.policy === this.discoveredRoutes.to
 				? this.discoveredRoutes.from
 				: this.policy;
-		let to = this.threadHostProviders
-			? withDiscoveredThreadHostRoutes(base, this.threadHostProviders)
+		let to = this.t3Providers
+			? withDiscoveredT3Routes(base, this.t3Providers)
 			: base;
 		for (const [executor, { catalog }] of this.modelCatalogs)
 			if (catalog) to = withDiscoveredDirectRoutes(to, executor, catalog);
@@ -8394,7 +8416,7 @@ export class LaneDispatcher {
 		to: RoutingPolicy;
 		added: string;
 	};
-	private threadHostProviders?: ThreadHostStatus["providers"];
+	private t3Providers?: T3Status["providers"];
 	private modelCatalogs = new Map<
 		LocalExecutor,
 		{ at: number; catalog?: NativeModelCatalog }
@@ -8413,7 +8435,7 @@ export class LaneDispatcher {
 		});
 		this.addDiscoveredRoutes();
 	}
-	private async threadHostAvailability(
+	private async t3Availability(
 		executor: LocalExecutor,
 	): Promise<ExecutorAvailability> {
 		if (
@@ -8423,14 +8445,14 @@ export class LaneDispatcher {
 				rule.routes.some((route) => route.executor === executor),
 			)
 		) {
-			recordThreadHostProblem(this.directory);
-			return { available: false, reason: "No thread host routes configured" };
+			recordT3Problem(this.directory);
+			return { available: false, reason: "No T3 routes configured" };
 		}
 		try {
-			const threadHost = await this.deps.threadHostProbe();
-			recordThreadHostProblem(this.directory);
-			recordThreadHostName(this.directory, threadHost.productName);
-			this.threadHostProviders = threadHost.providers;
+			const t3Status = await this.deps.t3Probe();
+			recordT3Problem(this.directory);
+			recordT3Name(this.directory, t3Status.productName);
+			this.t3Providers = t3Status.providers;
 			this.addDiscoveredRoutes();
 			const ledgers = new Map(
 				policyExecutors(this.policy).flatMap((id) => {
@@ -8447,16 +8469,16 @@ export class LaneDispatcher {
 			);
 			return {
 				available: true,
-				threadHost: {
-					...threadHost,
-					providers: threadHost.providers.map((provider) => {
+				t3: {
+					...t3Status,
+					providers: t3Status.providers.map((provider) => {
 						const driver = provider.driver ?? provider.id;
 						const ledger = ledgers.get(driver);
 						if (
 							!ledger ||
 							!provider.available ||
 							!provider.quota ||
-							threadHost.providers.some(
+							t3Status.providers.some(
 								(other) =>
 									other !== provider && (other.driver ?? other.id) === driver,
 							)
@@ -8484,7 +8506,7 @@ export class LaneDispatcher {
 				this.options.executor === executor ||
 				this.options.executor === "any-local"
 			)
-				recordThreadHostProblem(this.directory, reason.slice(0, 500));
+				recordT3Problem(this.directory, reason.slice(0, 500));
 			return { available: false, preflightFailed: true, reason };
 		}
 	}
@@ -8624,9 +8646,7 @@ export class LaneDispatcher {
 			(executor) => agentTraits(executor).hostedMultiProvider,
 		);
 		const backoffs = host ? this.budgets[host]?.providerBackoffs : undefined;
-		const hosted = host
-			? (this.availability[host]?.threadHost?.providers ?? [])
-			: [];
+		const hosted = host ? (this.availability[host]?.t3?.providers ?? []) : [];
 		const direct = policyExecutors(this.policy).flatMap((executor) => {
 			const availability = this.availability[executor];
 			if (!availability || executor === host) return [];
@@ -8716,17 +8736,17 @@ export class LaneDispatcher {
 		]);
 	}
 
-	private async stopExpiredThreadHost(row: Receipt): Promise<boolean> {
-		const threadId = row.session?.startsWith("thread-host:")
-			? row.session.slice("thread-host:".length)
+	private async stopExpiredT3(row: Receipt): Promise<boolean> {
+		const threadId = row.session?.startsWith("t3:")
+			? row.session.slice("t3:".length)
 			: undefined;
-		if (!threadId || !row.threadHostTurn) return false;
+		if (!threadId || !row.t3Turn) return false;
 		try {
-			const runtime = new AgentRuntime(await loadThreadHost());
+			const runtime = new AgentRuntime(await loadT3());
 			const session = await runtime.attachSession(threadId);
 			try {
 				if (await session.isIdle?.()) return true;
-				const { marker, runId } = row.threadHostTurn;
+				const { marker, runId } = row.t3Turn;
 				if (
 					(await runtime.read(() => session.recover(marker, runId))) ===
 					"delivered"
@@ -8945,11 +8965,15 @@ export class LaneDispatcher {
 				  isRecord(reassignment) &&
 				  reassignment.version === item.version &&
 				  reassignment.reason === "chosen" &&
-				  reassignment.to === assignedExecutor(item)
+				  typeof reassignment.to === "string" &&
+				  currentExecutorName(reassignment.to) === assignedExecutor(item)
 				? reassignment.routingPick
 				: undefined;
 		const parsed = runnerRoutingPickSchema.safeParse(saved);
-		if (!parsed.success || parsed.data.executor !== assignedExecutor(item))
+		if (
+			!parsed.success ||
+			currentExecutorName(parsed.data.executor) !== assignedExecutor(item)
+		)
 			return {};
 		const pick = parsed.data;
 		const menu = this.clefMenu(item, policy, pick.executor);
@@ -9394,10 +9418,12 @@ export class LaneDispatcher {
 					item.id,
 					"--input",
 					JSON.stringify({
-						executorReference: localWorkExecutorReference(executor),
+						executorReference: localWorkExecutorReference(
+							storedExecutorName(executor),
+						),
 						expectedWorkItemVersion: item.version,
 						idleReassignment: {
-							fromExecutor: from,
+							fromExecutor: item.executorId ?? storedExecutorName(from),
 							unavailableSince: new Date(now).toISOString(),
 							minimumIdleMinutes: 1,
 							reason: "chosen",
@@ -9641,10 +9667,12 @@ export class LaneDispatcher {
 			item.id,
 			"--input",
 			JSON.stringify({
-				executorReference: localWorkExecutorReference(target),
+				executorReference: localWorkExecutorReference(
+					storedExecutorName(target),
+				),
 				expectedWorkItemVersion: item.version,
 				idleReassignment: {
-					fromExecutor: from,
+					fromExecutor: item.executorId ?? storedExecutorName(from),
 					unavailableSince: new Date(since).toISOString(),
 					minimumIdleMinutes:
 						reason === "chosen" ? 1 : FAILOVER_WAIT_MS / 60_000,
@@ -9659,7 +9687,7 @@ export class LaneDispatcher {
 	/**
 	 * Tells the target tool's runner on this machine to check the Work now. It
 	 * otherwise found reassigned Work only on its own next pass: on 8 Dec 2026
-	 * thread-host admitted 57c5fcbb 8 minutes after any-local reassigned it.
+	 * the T3 runner admitted Work 8 minutes after any-local reassigned it.
 	 */
 	private async wakeRunner(item: DispatchItem, executor: LocalExecutor) {
 		if (executor === this.options.executor || !item.projectId) return;
@@ -9956,9 +9984,9 @@ export class LaneDispatcher {
 						nativeAgentTurn: adopted.nativeAgentTurn,
 						resultCorrectionRequested: adopted.resultCorrectionRequested,
 						tediTurn: adopted.tediTurn,
-						...(adopted.session?.startsWith("thread-host:")
+						...(adopted.session?.startsWith("t3:")
 							? {
-									threadHostTurn: adopted.threadHostTurn,
+									t3Turn: adopted.t3Turn,
 									limitState: adopted.limitState,
 									limits: adopted.limits,
 								}
@@ -10039,8 +10067,7 @@ export class LaneDispatcher {
 				await Promise.all(
 					policyExecutors(policy).map(async (executor) => {
 						if (agentTraits(executor).probeKind === "hosted") {
-							this.availability[executor] =
-								await this.threadHostAvailability(executor);
+							this.availability[executor] = await this.t3Availability(executor);
 							return;
 						}
 						const definition = configuredExecutor(policy, executor);
@@ -10172,9 +10199,8 @@ export class LaneDispatcher {
 							(retainsChoice || adoptedSupportsModelOptions) &&
 							(adoptedSupportsModelOptions
 								? {
-										options: threadHostOptionsSchema.safeParse(
-											retainedRouting.options,
-										).data,
+										options: t3OptionsSchema.safeParse(retainedRouting.options)
+											.data,
 									}
 								: {
 										effort: effortSchema.safeParse(retainedRouting.effort).data,
@@ -10311,7 +10337,7 @@ export class LaneDispatcher {
 			// The provider key keeps each provider inside an instance apart
 			// ("opencode/azure") for backoff and pick balancing.
 			const selectedProvider = selectedRoute
-				? threadHostProviderKey(selectedRoute.provider, selectedRoute.model)
+				? t3ProviderKey(selectedRoute.provider, selectedRoute.model)
 				: undefined;
 			if (executorTraits.requiresSandboxStatusCheck) {
 				const status = await this.devinStatus();
@@ -10578,11 +10604,11 @@ export class LaneDispatcher {
 			const retainedLane = replaced.length ? undefined : foundLane;
 			if (
 				!adopted &&
-				retainedLane?.threadHostTurn &&
-				!(await this.stopExpiredThreadHost(retainedLane))
+				retainedLane?.t3Turn &&
+				!(await this.stopExpiredT3(retainedLane))
 			)
 				throw new AgentTurnUnconfirmedError(
-					"Prior thread host turn could still be using the retained checkout",
+					"Prior T3 turn could still be using the retained checkout",
 				);
 			const wantsRepoFree =
 				!this.deps.hasRepository(this.options.repo) ||
@@ -10590,7 +10616,7 @@ export class LaneDispatcher {
 					item.metadata?.requiresRepository === false);
 			if (executorTraits.requiresRepository && wantsRepoFree)
 				throw new LocalExecutorCapacityError(
-					"Thread host Work requires a registered repository",
+					"T3 Work requires a registered repository",
 				);
 			const previousLane =
 				retainedLane?.repoFree && !wantsRepoFree ? undefined : retainedLane;
@@ -10729,7 +10755,7 @@ export class LaneDispatcher {
 					? interrupted
 					: undefined;
 			const retainedSession = sessionLane?.session;
-			// A thread-host preparation that failed after its thread was allocated
+			// A T3 session preparation that failed after its thread was allocated
 			// — an enrollment parked on approval, a pin mismatch — left that idle
 			// thread on this same receipt. It never ran a turn, so the retry
 			// reuses it instead of allocating another one each time.
@@ -10739,7 +10765,7 @@ export class LaneDispatcher {
 				previous?.itemId === candidate.id &&
 				previous.version === candidate.version &&
 				!previous.attemptId &&
-				!previous.threadHostTurn &&
+				!previous.t3Turn &&
 				previous.session?.startsWith(`${executor}:`)
 					? previous.session.slice(`${executor}:`.length)
 					: undefined;
@@ -10916,7 +10942,7 @@ export class LaneDispatcher {
 												sessionRecovery = `Retained ${executor} session ${previousSession} does not run the pinned model ${pinnedModel}; started a fresh session before admission.`;
 												return fresh();
 											}
-											// A held thread-host thread never ran a turn, so one
+											// A held t3 thread never ran a turn, so one
 											// that can no longer be reused costs nothing to replace.
 											if (executorTraits.reusesUnstartedSession) {
 												sessionRecovery = `Retained ${executor} thread ${previousSession} could not be reused (${String(error).slice(0, 200)}); allocated a fresh thread before admission.`;
@@ -10965,10 +10991,7 @@ export class LaneDispatcher {
 			receipt.routing.model = thread.model;
 			receipt.routing.modelProvider = thread.modelProvider;
 			if (hosted) {
-				const providerKey = threadHostProviderKey(
-					thread.modelProvider,
-					thread.model,
-				);
+				const providerKey = t3ProviderKey(thread.modelProvider, thread.model);
 				receipt.routing.providerKey = providerKey;
 				receipt.routing.route = routeIdentity(
 					{
@@ -10980,7 +11003,7 @@ export class LaneDispatcher {
 				);
 			} else {
 				// A direct harness that serves many providers ("azure/gpt-6.2")
-				// keeps each provider's record apart, as the thread host does.
+				// keeps each provider's record apart, as the T3 runner does.
 				if (executorTraits.providerFromModelPrefix && thread.modelProvider)
 					receipt.routing.providerKey = thread.modelProvider;
 				receipt.routing.route = {
@@ -11008,7 +11031,7 @@ export class LaneDispatcher {
 			const readQuota = async (refresh = false, accountWide = false) => {
 				try {
 					if (hosted) {
-						const host = await this.deps.threadHostProbe();
+						const host = await this.deps.t3Probe();
 						const provider = host.providers.find(
 							(provider) => provider.id === thread.modelProvider,
 						);
@@ -11022,9 +11045,7 @@ export class LaneDispatcher {
 							policy,
 							this.ownerEnv,
 							[executor],
-							executorTraits.planLimits?.probe
-								? undefined
-								: this.deps.threadHostProbe,
+							executorTraits.planLimits?.probe ? undefined : this.deps.t3Probe,
 							refresh,
 						)
 					)[executor];
@@ -11241,7 +11262,7 @@ export class LaneDispatcher {
 								dispatchVersion: item.version,
 								routing: receipt.routing,
 								...(executorTraits.recordsHostThreadId
-									? { threadHostThreadId: thread.thread.id }
+									? { t3ThreadId: thread.thread.id }
 									: {}),
 								machineName: machineToolsIdentity(process.env).machineName,
 								machineReporterId: dispatcherReporterId(this.ownerEnv),
@@ -11917,7 +11938,7 @@ ${message.body}`,
 			// read succeeds, a restart must still replay it until settlement or a
 			// new follow-up checkpoint durably replaces it.
 			this.save(path, receipt);
-			let resumeThreadHostTurn = adopted?.threadHostTurn;
+			let resumeT3Turn = adopted?.t3Turn;
 			let resumeNativeTurn = pendingTurnEnd
 				? undefined
 				: adopted?.nativeAgentTurn;
@@ -12008,13 +12029,13 @@ ${message.body}`,
 						managedSession: thread.openSession
 							? {
 									open: thread.openSession,
-									pending: resumeThreadHostTurn && {
-										marker: resumeThreadHostTurn.marker,
-										turnId: resumeThreadHostTurn.runId,
+									pending: resumeT3Turn && {
+										marker: resumeT3Turn.marker,
+										turnId: resumeT3Turn.runId,
 									},
 									beforeSend: renewAttemptCredential,
 									checkpoint: (turn) => {
-										receipt.threadHostTurn = {
+										receipt.t3Turn = {
 											marker: turn.marker,
 											runId: turn.turnId,
 										};
@@ -12022,7 +12043,7 @@ ${message.body}`,
 										this.save(path, receipt);
 									},
 									onTurnStarted: () => {
-										resumeThreadHostTurn = undefined;
+										resumeT3Turn = undefined;
 										run.turnRunning = true;
 										lease?.update({ spawned: true });
 										onTurnStarted();
@@ -12204,7 +12225,7 @@ ${message.body}`,
 							if (hosted && !attemptCredentialRenewal)
 								void renewAttemptCredential().catch((error) =>
 									this.log(
-										"thread-host-credential-renewal-failed",
+										"t3-credential-renewal-failed",
 										item.id,
 										String(error),
 									),
@@ -12637,7 +12658,7 @@ ${message.body}`,
 					runMessage,
 					providerFault ? providerFailure : undefined,
 					executorTraits.perProviderBackoff
-						? threadHostProviderKey(thread.modelProvider, thread.model)
+						? t3ProviderKey(thread.modelProvider, thread.model)
 						: undefined,
 					definition?.limitMessages,
 				);
@@ -12783,8 +12804,8 @@ ${message.body}`,
 			) {
 				preflightPaused = true;
 				receipt.note = error.message;
-				this.log("thread-host-turn-unconfirmed", candidate.id, error.message);
-				if (admitted && receipt.threadHostTurn) this.save(path, receipt);
+				this.log("t3-turn-unconfirmed", candidate.id, error.message);
+				if (admitted && receipt.t3Turn) this.save(path, receipt);
 				return;
 			}
 			if (error instanceof LocalExecutorPreflightError) {
@@ -15514,7 +15535,7 @@ export async function runLaneServe(
 ): Promise<number> {
 	if (args.includes("--help")) {
 		console.log(
-			"tedix lane serve --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|local-<name>|any-local [--routing-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]\n  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the supervisor starts one per machine",
+			"tedix lane serve --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|local-<name>|any-local [--routing-config <file>] [--tedi <slug>] [--project UUID] [--coordinated] [--accept-proposed] [--rules <OS skill UUID|slug>] [--repo path] [--idle-takeover-minutes N] [--checkout-cap-gb N] [--install] [--once]\n  --machine-tools-only   answer a tedi's machine tool calls and run no Work; the supervisor starts one per machine",
 		);
 		return 0;
 	}

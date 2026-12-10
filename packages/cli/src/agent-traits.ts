@@ -1,3 +1,4 @@
+import { currentExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
 import { randomUUID } from "node:crypto";
 import { createAntigravityLaneThread } from "./antigravity-lane-thread";
 import { antigravityCommand } from "./antigravity-config";
@@ -32,7 +33,7 @@ export interface AgentLaunchHooks {
 export interface AgentTraits {
 	/** Model provider recorded in telemetry when the route names none. */
 	provider?: string;
-	/** Corresponding thread host driver and standalone read-only plan-usage protocol. */
+	/** Corresponding T3 driver and standalone read-only plan-usage protocol. */
 	planLimits?: {
 		driver: string;
 		probe?: "app-server" | "agy" | "opencode-server";
@@ -142,7 +143,7 @@ export interface AgentTraits {
 	skipsInterruptedWorkResume: boolean;
 	/** Allocates a fresh session on immutable_session_conflict before admission. */
 	retriesImmutableSessionConflict: boolean;
-	/** Records threadHostThreadId in Attempt admission metadata. */
+	/** Records t3ThreadId in Attempt admission metadata. */
 	recordsHostThreadId: boolean;
 	/** Follow-ups wait for the current turn to end before starting another turn. */
 	waitsForTurnBeforeFollowUp: boolean;
@@ -341,7 +342,7 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 			turnCommand: () => [],
 		},
 	},
-	"thread-host": {
+	t3: {
 		probeKind: "hosted",
 		tracksProviderLoad: true,
 		skipsLocalPreflight: true,
@@ -358,5 +359,5 @@ const TRAITS: Record<string, Partial<AgentTraits>> = {
 };
 
 export function agentTraits(executor: string): AgentTraits {
-	return { ...DEFAULTS, ...TRAITS[executor] };
+	return { ...DEFAULTS, ...TRAITS[currentExecutorName(executor)] };
 }

@@ -1,12 +1,12 @@
 import {
 	configuredExecutor,
 	executionSettings,
-	parseThreadHostModel,
+	parseT3Model,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadThreadHost } from "./thread-host";
+import { loadT3 } from "./t3";
 import { probeExecutorVersion, probeTediLane } from "./lane-executor-probe";
 import { readRunnerDuties } from "./supervise-runners";
 import {
@@ -167,7 +167,7 @@ export async function runLaneRouting(
 				...(configuredExecutor(policy, route.executor)
 					? { effort: route.effort }
 					: executionSettings(route.executor, route)),
-				...(route.executor === "thread-host" && {
+				...(route.executor === "t3" && {
 					effort:
 						route.options?.reasoningEffort ??
 						route.options?.effort ??
@@ -187,18 +187,15 @@ export async function runLaneRouting(
 						description: `${definition.name}: ${probe.reason}`,
 					};
 			}
-			if (tool.executor === "thread-host") {
+			if (tool.executor === "t3") {
 				try {
-					const { environmentId, providers } = await (
-						await loadThreadHost()
-					).probe();
+					const { environmentId, providers } = await (await loadT3()).probe();
 					const selections = new Map(
 						policy.rules.flatMap((rule) =>
 							rule.routes
-								.filter((route) => route.executor === "thread-host")
+								.filter((route) => route.executor === "t3")
 								.map(
-									(route) =>
-										[route.model!, parseThreadHostModel(route.model)] as const,
+									(route) => [route.model!, parseT3Model(route.model)] as const,
 								),
 						),
 					);
@@ -216,12 +213,12 @@ export async function runLaneRouting(
 									return `${model}: ${left === undefined ? "headroom unknown" : `${left}% remaining`}`;
 								})
 								.join("; ")
-						: "No thread host routes are configured.";
+						: "No T3 routes are configured.";
 					return {
 						...tool,
 						usage,
 						environmentId,
-						description: "Thread host: local server reachable",
+						description: "T3: local server reachable",
 					};
 				} catch (error) {
 					return { ...tool, available: false, description: String(error) };

@@ -1,3 +1,4 @@
+import { LEGACY_T3_EXECUTOR } from "../utils/legacy-executor-name";
 import * as z from "zod";
 import policy from "../config/work-specification-policy.v1.json";
 
@@ -53,7 +54,8 @@ export const WorkTriageGrantSchema = z.strictObject({
 				"antigravity",
 				"opencode",
 				"devin",
-				"thread-host",
+				"t3",
+				LEGACY_T3_EXECUTOR,
 			]),
 		)
 		.min(1)

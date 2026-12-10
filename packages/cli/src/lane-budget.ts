@@ -1,7 +1,7 @@
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
 import { agentTraits } from "./agent-traits";
 import { readNativePlanLimits } from "./native-plan-limits";
-import type { ThreadHostStatus } from "./thread-host";
+import type { T3Status } from "./t3";
 import { laneCommand } from "./lane-command";
 import {
 	closeSync,
@@ -77,8 +77,8 @@ const USAGE_EXPOSURE: Partial<
 		"Codex plan usage is unavailable from app-server and session records.",
 	"claude-code": () =>
 		"Claude Code plan usage is unavailable from recent session records.",
-	"thread-host": () =>
-		"thread-host reports quota per provider instance through its local server.",
+	t3: () =>
+		"The T3 runner reports quota per provider instance through its local server.",
 	opencode: (policy) => {
 		const provider = policy.opencodeModel?.split("/")[0];
 		return `OpenCode plan usage is unavailable${provider ? `; the configured model runs on ${provider}` : ""} — cost comes from opencode stats.`;
@@ -169,7 +169,7 @@ export async function readExecutorBudgets(
 	policy: RoutingPolicy,
 	env = process.env,
 	executors = policyExecutors(policy),
-	probeHost?: () => Promise<ThreadHostStatus>,
+	probeHost?: () => Promise<T3Status>,
 	refreshHostQuota = false,
 ): Promise<ExecutorBudgets> {
 	const host = executors.some((executor) => agentTraits(executor).planLimits)
@@ -189,7 +189,7 @@ export async function readExecutorBudgets(
 						provider.available &&
 						(provider.driver ?? provider.id) === reader.driver,
 				);
-				// Several thread host profiles can use the same driver. A standalone lane cannot
+				// Several T3 profiles can use the same driver. A standalone lane cannot
 				// infer which of those accounts pays for its turns.
 				const provider = providers?.length === 1 ? providers[0] : undefined;
 				const fresh = (reading: BudgetSnapshot | undefined) => {

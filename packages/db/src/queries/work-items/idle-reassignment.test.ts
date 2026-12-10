@@ -161,7 +161,7 @@ it("lets a runner reporting its tool unavailable move Work past a cancelled Atte
 	expect(moved.executorId).toBe("opencode");
 });
 
-it.each(["opencode", "thread-host", "local-review"] as const)(
+it.each(["opencode", "t3", "local-review"] as const)(
 	"moves Work to the decision model pick %s without waiting, from any-local too",
 	async (executor) => {
 		const { sqlite, db, input } = fixture();

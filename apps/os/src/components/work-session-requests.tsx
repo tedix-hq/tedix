@@ -1,3 +1,4 @@
+import { LEGACY_T3_EXECUTOR } from "@tedix/api-contract/utils/legacy-executor-name";
 import type { AgentSessionRequestSchema } from "@tedix/api-contract/schemas/agent-session-requests";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -58,7 +59,8 @@ const HARNESS: Record<SessionRequest["harness"], string> = {
 	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	t3: "T3",
+	[LEGACY_T3_EXECUTOR]: "T3",
 	tedi: "Tedi",
 	skill: "Skill",
 };

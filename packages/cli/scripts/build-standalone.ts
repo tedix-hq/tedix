@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { threadHostModulePath } from "../src/thread-host";
+import { t3ModulePath } from "../src/t3";
 import { buildVersion } from "./build-version";
 
 const root = join(import.meta.dir, "..");
@@ -54,7 +54,7 @@ const result = await Bun.build({
 	},
 	define: {
 		__TEDIX_CLI_VERSION__: JSON.stringify(version),
-		__TEDIX_THREAD_HOST_MODULE__: JSON.stringify(threadHostModulePath()),
+		__TEDIX_T3_MODULE__: JSON.stringify(t3ModulePath()),
 	},
 	minify: true,
 });

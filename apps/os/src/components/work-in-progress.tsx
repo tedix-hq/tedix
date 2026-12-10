@@ -126,8 +126,7 @@ function isViewer(actor: WorkMapActor, viewerId: string | undefined) {
 
 function agentName(executor: string | null) {
 	if (!executor || executor === "human") return null;
-	if (executor === "thread-host" || executor === "any-local")
-		return "Local agent";
+	if (executor === "t3" || executor === "any-local") return "Local agent";
 	return workExecutorLabel(executor as WorkExecutor);
 }
 

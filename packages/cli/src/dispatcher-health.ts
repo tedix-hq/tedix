@@ -93,9 +93,9 @@ export interface DispatcherHealthSource {
 	rulesSkillId?: string;
 	/** Why the rules skill admits no Work now; absent while it is active. */
 	rulesProblem?: string;
-	threadHostProblem?: string;
-	/** The thread host app's own name, from its native integration. */
-	threadHostName?: string;
+	t3Problem?: string;
+	/** The T3 app's own name, from its native integration. */
+	t3Name?: string;
 	identityApprovals?: Record<string, string>;
 	providers?: ReportedProviderStatus[];
 	providerPauses?: ReportedProviderPause[];
@@ -318,20 +318,14 @@ export function peerDispatcherIdentityApprovals(
 	return blocked;
 }
 
-export function recordThreadHostProblem(
-	directory: string,
-	threadHostProblem?: string,
-) {
-	updateSource(directory, { threadHostProblem }, process.pid);
+export function recordT3Problem(directory: string, t3Problem?: string) {
+	updateSource(directory, { t3Problem }, process.pid);
 }
 
-export function recordThreadHostName(
-	directory: string,
-	threadHostName?: string,
-) {
+export function recordT3Name(directory: string, t3Name?: string) {
 	const source = readSource(join(directory, SOURCE_FILE));
-	if (source?.threadHostName === threadHostName) return;
-	updateSource(directory, { threadHostName }, process.pid);
+	if (source?.t3Name === t3Name) return;
+	updateSource(directory, { t3Name }, process.pid);
 }
 
 export function recordDispatcherProviders(
@@ -780,11 +774,11 @@ function receiptActivity(
 	const startedAt = Date.parse(source.startedAt);
 	for (const [id, { row, name }] of latest) {
 		const phase = String(row.phase);
-		const threadHostRun =
+		const t3Run =
 			typeof row.session === "string" &&
-			row.session.startsWith("thread-host:") &&
-			row.threadHostTurn &&
-			typeof row.threadHostTurn === "object";
+			row.session.startsWith("t3:") &&
+			row.t3Turn &&
+			typeof row.t3Turn === "object";
 		// Preparation happens inside the runner, which rewrites the receipt;
 		// one left from before this runner started is not being prepared.
 		const live =
@@ -804,7 +798,7 @@ function receiptActivity(
 		if (
 			(((phase === "running" || phase === "settling") && live) ||
 				(row.completionPending === true && row.outcome === "succeeded")) &&
-			threadHostRun &&
+			t3Run &&
 			hostedSessions.length < MAX_REPORTED_HOSTED_SESSIONS
 		) {
 			const routing = row.routing as { modelProvider?: unknown } | undefined;
@@ -820,9 +814,7 @@ function receiptActivity(
 		}
 		if (
 			(["preparing", "admitted"].includes(phase) && live) ||
-			(phase === "running" &&
-				(typeof row.pid === "number" || threadHostRun) &&
-				live) ||
+			(phase === "running" && (typeof row.pid === "number" || t3Run) && live) ||
 			phase === "settling"
 		) {
 			current.push({
@@ -1031,7 +1023,7 @@ export function collectDispatcherHealth(
 				if (parsed.success && parsed.data.length > 0)
 					providersByLane.set(name, parsed.data);
 			}
-			const hostAppName = HostAppNameSchema.safeParse(source.threadHostName);
+			const hostAppName = HostAppNameSchema.safeParse(source.t3Name);
 			if (running && hostAppName.success)
 				hostAppNames.set(name, hostAppName.data);
 			const identityReason = Object.values(source.identityApprovals ?? {})[0];

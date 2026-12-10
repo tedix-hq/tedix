@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-export interface ThreadHostDesktopConfig {
+export interface T3DesktopConfig {
 	name: string;
 	file: string;
 	altFiles: readonly string[];
@@ -17,18 +17,16 @@ export interface ThreadHostDesktopConfig {
 	signInSay: string;
 }
 
-export interface ThreadHostDesktopSpec extends ThreadHostDesktopConfig {
+export interface T3DesktopSpec extends T3DesktopConfig {
 	folder: string;
 	commands: readonly string[];
 }
 
-declare const __TEDIX_DESKTOP_THREAD_HOST_CONFIG__:
-	| ThreadHostDesktopConfig
-	| undefined;
+declare const __TEDIX_DESKTOP_T3_CONFIG__: T3DesktopConfig | undefined;
 
-function loadConfig(): ThreadHostDesktopConfig {
-	if (typeof __TEDIX_DESKTOP_THREAD_HOST_CONFIG__ !== "undefined") {
-		return __TEDIX_DESKTOP_THREAD_HOST_CONFIG__;
+function loadConfig(): T3DesktopConfig {
+	if (typeof __TEDIX_DESKTOP_T3_CONFIG__ !== "undefined") {
+		return __TEDIX_DESKTOP_T3_CONFIG__;
 	}
 	const root = join(import.meta.dirname, "integrations");
 	if (existsSync(root)) {
@@ -38,30 +36,28 @@ function loadConfig(): ThreadHostDesktopConfig {
 			if (!existsSync(candidate)) continue;
 			// eslint-disable-next-line @typescript-eslint/no-require-imports
 			const mod = require(candidate) as {
-				threadHostDesktopConfig?: ThreadHostDesktopConfig;
+				t3DesktopConfig?: T3DesktopConfig;
 			};
-			if (mod.threadHostDesktopConfig) return mod.threadHostDesktopConfig;
+			if (mod.t3DesktopConfig) return mod.t3DesktopConfig;
 		}
 	}
 	return {
-		name: "Thread host",
-		file: "ThreadHost.app",
+		name: "T3",
+		file: "T3 Code.app",
 		altFiles: [],
-		bundle: "dev.tedix.thread-host",
-		binary: "thread-host",
-		homeFolder: ".thread-host",
+		bundle: "com.t3tools.t3code",
+		binary: "t3",
+		homeFolder: ".t3",
 		homeCommands: [],
 		pathCommands: [],
 		downloadUrl: "",
-		say: "Open the thread host app and check that an agent is ready, then choose Check connection.",
+		say: "Open the T3 app and check that an agent is ready, then choose Check connection.",
 		signInSay:
-			"Open the thread host app, set up an agent, then choose Check connection.",
+			"Open the T3 app, set up an agent, then choose Check connection.",
 	};
 }
 
-export function resolveThreadHostDesktopSpec(
-	home = homedir(),
-): ThreadHostDesktopSpec {
+export function resolveT3DesktopSpec(home = homedir()): T3DesktopSpec {
 	const config = loadConfig();
 	return {
 		...config,
@@ -73,12 +69,11 @@ export function resolveThreadHostDesktopSpec(
 	};
 }
 
-export const THREAD_HOST_DESKTOP_SPEC: ThreadHostDesktopSpec =
-	resolveThreadHostDesktopSpec();
+export const T3_DESKTOP_SPEC: T3DesktopSpec = resolveT3DesktopSpec();
 
 /** Resolve the official stable installer without asking the user to find an asset. */
-export async function threadHostDownloadUrl(chip: string): Promise<string> {
-	const { downloadUrl, installerReleaseRepo } = THREAD_HOST_DESKTOP_SPEC;
+export async function t3DownloadUrl(chip: string): Promise<string> {
+	const { downloadUrl, installerReleaseRepo } = T3_DESKTOP_SPEC;
 	if (!installerReleaseRepo || (chip !== "arm64" && chip !== "x64"))
 		return downloadUrl;
 	try {

@@ -5908,6 +5908,7 @@
 												"antigravity",
 												"opencode",
 												"devin",
+												"t3",
 												"thread-host"
 											]
 										}
@@ -9409,9 +9410,13 @@
 																			"antigravity",
 																			"opencode",
 																			"devin",
-																			"thread-host",
+																			"t3",
 																			"tedi"
 																		]
+																	},
+																	{
+																		"type": "string",
+																		"const": "thread-host"
 																	},
 																	{
 																		"type": "string",
@@ -9626,9 +9631,13 @@
 														"antigravity",
 														"opencode",
 														"devin",
-														"thread-host",
+														"t3",
 														"tedi"
 													]
+												},
+												{
+													"type": "string",
+													"const": "thread-host"
 												},
 												{
 													"type": "string",
@@ -9796,9 +9805,13 @@
 																"antigravity",
 																"opencode",
 																"devin",
-																"thread-host",
+																"t3",
 																"tedi"
 															]
+														},
+														{
+															"type": "string",
+															"const": "thread-host"
 														},
 														{
 															"type": "string",
@@ -9844,9 +9857,13 @@
 														"antigravity",
 														"opencode",
 														"devin",
-														"thread-host",
+														"t3",
 														"tedi"
 													]
+												},
+												{
+													"type": "string",
+													"const": "thread-host"
 												},
 												{
 													"type": "string",
@@ -10256,9 +10273,13 @@
 														"antigravity",
 														"opencode",
 														"devin",
-														"thread-host",
+														"t3",
 														"tedi"
 													]
+												},
+												{
+													"type": "string",
+													"const": "thread-host"
 												},
 												{
 													"type": "string",
@@ -10456,6 +10477,7 @@
 											"antigravity",
 											"opencode",
 											"devin",
+											"t3",
 											"thread-host",
 											"any-local"
 										]
@@ -10483,6 +10505,7 @@
 												"antigravity",
 												"opencode",
 												"devin",
+												"t3",
 												"thread-host",
 												"any-local"
 											]
@@ -14141,6 +14164,7 @@
 											"antigravity",
 											"opencode",
 											"devin",
+											"t3",
 											"thread-host",
 											"any-local"
 										]
@@ -14181,9 +14205,13 @@
 													"antigravity",
 													"opencode",
 													"devin",
-													"thread-host",
+													"t3",
 													"tedi"
 												]
+											},
+											{
+												"type": "string",
+												"const": "thread-host"
 											},
 											{
 												"type": "string",
@@ -14339,8 +14367,12 @@
 											"antigravity",
 											"opencode",
 											"devin",
-											"thread-host"
+											"t3"
 										]
+									},
+									{
+										"type": "string",
+										"const": "thread-host"
 									},
 									{
 										"type": "string",

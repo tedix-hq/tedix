@@ -15,6 +15,7 @@ import {
 	WorkCheckpointProjectionSchema,
 	WorkCaseSchema,
 	isLaneReadyExecutorReference,
+	storedWorkExecutorReference,
 } from "@tedix/api-contract/schemas/work-items";
 import { AUTHZ, withAuthorization } from "../../orpc";
 import { isWorkReminder } from "../../../services/work-reminders";
@@ -157,7 +158,9 @@ export const createProcedure = authOs.create.handler(
 			const existing = await replayFactoryCycle(context.db, orgId, input);
 			if (existing) return existing;
 			attemptedCreate = true;
-			const executorReference = input.executorReference;
+			const executorReference = storedWorkExecutorReference(
+				input.executorReference,
+			);
 			if (
 				parent &&
 				(context.externalAgentPrincipalId ||

@@ -16,7 +16,7 @@ import {
 	balanceTools,
 	routePool,
 	withDiscoveredDirectRoutes,
-	withDiscoveredThreadHostRoutes,
+	withDiscoveredT3Routes,
 } from "./lane-routing";
 import { testRoutingPolicy } from "./lane-routing.fixture";
 
@@ -1465,7 +1465,7 @@ describe("each tool's stated reset time", () => {
 	});
 });
 
-it("ignores expired thread-host windows without hiding a zero-spend cap", () => {
+it("ignores expired t3 windows without hiding a zero-spend cap", () => {
 	const now = 1_800_000_000_000;
 	const policy = structuredClone(testRoutingPolicy);
 	policy.rules = [
@@ -1474,7 +1474,7 @@ it("ignores expired thread-host windows without hiding a zero-spend cap", () => 
 			tags: [],
 			sizes: [],
 			risks: [],
-			routes: [{ executor: "thread-host", model: "claudeAgent/frontier" }],
+			routes: [{ executor: "t3", model: "claudeAgent/frontier" }],
 		},
 	];
 	const route = (expiredName: string, headroom: number) => {
@@ -1483,12 +1483,12 @@ it("ignores expired thread-host windows without hiding a zero-spend cap", () => 
 			{ name: "Weekly", usedPercent: 50, resetAt: now + 3_600_000 },
 		];
 		return routeLocalWork(
-			{ executor: "thread-host", keepsTool: true },
+			{ executor: "t3", keepsTool: true },
 			policy,
 			{
-				"thread-host": {
+				t3: {
 					available: true,
-					threadHost: {
+					t3: {
 						environmentId: "build-mac",
 						capabilities: [],
 						providers: [
@@ -1518,7 +1518,7 @@ it("ignores expired thread-host windows without hiding a zero-spend cap", () => 
 	expect(() => route("Weekly Opus", 0)).toThrow("0% remaining");
 });
 
-it("routes around exhausted thread-host providers while honoring model-specific quota and machine needs", () => {
+it("routes around exhausted t3 providers while honoring model-specific quota and machine needs", () => {
 	const now = Date.parse("2026-01-01T12:00:00Z");
 	const policy = routingPolicySchema.parse({
 		version: 1,
@@ -1536,12 +1536,12 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 				dueWithinMinutes: 60,
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "primary/frontier",
 						capabilities: ["browser-use"],
 					},
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "backup/frontier",
 						capabilities: ["browser-use"],
 						options: { effort: "high" },
@@ -1553,14 +1553,14 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 				tags: [],
 				sizes: [],
 				risks: [],
-				routes: [{ executor: "thread-host", model: "primary/light" }],
+				routes: [{ executor: "t3", model: "primary/light" }],
 			},
 		],
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "build-mac",
 				capabilities: ["browser-use"],
 				providers: [
@@ -1575,11 +1575,11 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 		},
 	};
 	const work = {
-		executor: "thread-host",
+		executor: "t3",
 		complexity: "high",
 		priority: "urgent",
 		deadline: new Date(now + 30 * 60_000).toISOString(),
-		capabilities: ["browser-use", "thread-host-environment:build-mac"],
+		capabilities: ["browser-use", "t3-environment:build-mac"],
 		requiresBrowser: true,
 	};
 	expect(routeLocalWork(work, policy, probes, {}, now)).toMatchObject({
@@ -1600,7 +1600,7 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 		options: { reasoningEffort: "low" },
 	});
 	expect(
-		routeLocalWork({ executor: "thread-host" }, policy, probes, {}, now),
+		routeLocalWork({ executor: "t3" }, policy, probes, {}, now),
 	).toMatchObject({
 		model: "primary/light",
 		headroom: 70,
@@ -1616,7 +1616,7 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 			policy,
 			probes,
 			{
-				"thread-host": {
+				t3: {
 					...backoff,
 					backoffUntil: undefined,
 					providerBackoffs: { backup: backoff },
@@ -1627,7 +1627,7 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 	).toThrow(LocalExecutorCapacityError);
 	expect(() =>
 		routeLocalWork(
-			{ ...work, capabilities: ["thread-host-environment:other"] },
+			{ ...work, capabilities: ["t3-environment:other"] },
 			policy,
 			probes,
 			{},
@@ -1636,7 +1636,7 @@ it("routes around exhausted thread-host providers while honoring model-specific 
 	).toThrow("required runner capability");
 });
 
-describe("discovered thread-host providers", () => {
+describe("discovered t3 providers", () => {
 	const now = Date.parse("2026-01-01T00:00:00Z");
 	const configured = routingPolicySchema.parse({
 		...testRoutingPolicy,
@@ -1648,7 +1648,7 @@ describe("discovered thread-host providers", () => {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						tier: "general",
 						model: "opencode/azure/fictional-6",
 					},
@@ -1656,7 +1656,7 @@ describe("discovered thread-host providers", () => {
 			},
 		],
 		tools: {
-			"thread-host": {
+			t3: {
 				strengths: "Fictional hosted coding",
 				menu: [
 					{
@@ -1687,11 +1687,11 @@ describe("discovered thread-host providers", () => {
 			headroom: () => undefined,
 		},
 	];
-	const policy = withDiscoveredThreadHostRoutes(configured, providers);
+	const policy = withDiscoveredT3Routes(configured, providers);
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: { environmentId: "test", capabilities: [], providers },
+			t3: { environmentId: "test", capabilities: [], providers },
 		},
 	};
 
@@ -1701,11 +1701,11 @@ describe("discovered thread-host providers", () => {
 			"opencode/openrouter/fictional-6",
 		]);
 		// The copy keeps the tier but not the other provider's price.
-		expect(policy.tools?.["thread-host"]?.menu?.[1]).toEqual({
+		expect(policy.tools?.["t3"]?.menu?.[1]).toEqual({
 			difficulty: "general",
 			model: "opencode/openrouter/fictional-6",
 		});
-		expect(withDiscoveredThreadHostRoutes(policy, providers)).toEqual(policy);
+		expect(withDiscoveredT3Routes(policy, providers)).toEqual(policy);
 	});
 
 	it("moves Work to the other provider while one provider is backed off", () => {
@@ -1715,11 +1715,11 @@ describe("discovered thread-host providers", () => {
 			backoffUntil: now + 60_000,
 		};
 		const route = routeLocalWork(
-			{ executor: "thread-host" },
+			{ executor: "t3" },
 			policy,
 			probes,
 			{
-				"thread-host": {
+				t3: {
 					observedAt: now,
 					source: "native",
 					providerBackoffs: { "opencode/azure": backoff },
@@ -1732,16 +1732,16 @@ describe("discovered thread-host providers", () => {
 			providerCapacity: { provider: "opencode/openrouter" },
 		});
 		expect(route.skipped.join("; ")).toContain(
-			"thread-host/opencode/azure: budget backoff",
+			"t3/opencode/azure: budget backoff",
 		);
 		// A sign-in backoff on the whole instance holds both providers.
 		expect(() =>
 			routeLocalWork(
-				{ executor: "thread-host" },
+				{ executor: "t3" },
 				policy,
 				probes,
 				{
-					"thread-host": {
+					t3: {
 						observedAt: now,
 						source: "native",
 						providerBackoffs: {
@@ -1766,7 +1766,7 @@ describe("discovered direct harness models", () => {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						tier: "hard",
 						model: "codex/fictional-6",
 						options: { reasoningEffort: "high" },
@@ -1785,7 +1785,7 @@ describe("discovered direct harness models", () => {
 				tags: ["hosted-only"],
 				sizes: [],
 				risks: [],
-				routes: [{ executor: "thread-host", model: "codex/fictional-6" }],
+				routes: [{ executor: "t3", model: "codex/fictional-6" }],
 			},
 		],
 	});
@@ -1867,8 +1867,8 @@ describe("startup-credit routing", () => {
 	const policy = routingPolicySchema.parse({
 		...testRoutingPolicy,
 		startupCredits: {
-			"thread-host/azure": { balanceUsd: 100, expiresAt: "2026-01-11" },
-			"thread-host/vertex": { balanceUsd: 100, expiresAt: "2026-01-06" },
+			"t3/azure": { balanceUsd: 100, expiresAt: "2026-01-11" },
+			"t3/vertex": { balanceUsd: 100, expiresAt: "2026-01-06" },
 		},
 		rules: [
 			{
@@ -1877,9 +1877,9 @@ describe("startup-credit routing", () => {
 				sizes: [],
 				risks: [],
 				routes: [
-					{ executor: "thread-host", tier: "general", model: "azure/frontier" },
+					{ executor: "t3", tier: "general", model: "azure/frontier" },
 					{
-						executor: "thread-host",
+						executor: "t3",
 						tier: "general",
 						model: "vertex/frontier",
 					},
@@ -1888,9 +1888,9 @@ describe("startup-credit routing", () => {
 		],
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "test",
 				capabilities: [],
 				providers: ["azure", "vertex"].map((id) => ({
@@ -1902,10 +1902,10 @@ describe("startup-credit routing", () => {
 		},
 	};
 	const creditDailySpendUsd = new Map([
-		["thread-host/azure", 15],
-		["thread-host/vertex", 15],
+		["t3/azure", 15],
+		["t3/vertex", 15],
 	]);
-	const work = { executor: "thread-host", complexity: "medium" };
+	const work = { executor: "t3", complexity: "medium" };
 
 	it("prefers the provider whose daily spend fits its expiry, independent of weekly quotas", () => {
 		expect(
@@ -1917,7 +1917,7 @@ describe("startup-credit routing", () => {
 			reason: expect.stringContaining("within its startup-credit pace"),
 		});
 		const updated = structuredClone(policy);
-		updated.startupCredits!["thread-host/vertex"]!.balanceUsd = 50;
+		updated.startupCredits!["t3/vertex"]!.balanceUsd = 50;
 		expect(
 			routeLocalWork(work, updated, probes, {}, now, { creditDailySpendUsd }),
 		).toMatchObject({ model: "azure/frontier", creditPace: { ahead: true } });
@@ -1926,7 +1926,7 @@ describe("startup-credit routing", () => {
 	it("keeps exact model requirements when spend runs ahead, but skips expired or exhausted credits", () => {
 		const required = {
 			...work,
-			required: { executor: "thread-host", model: "azure/frontier" },
+			required: { executor: "t3", model: "azure/frontier" },
 		};
 		expect(
 			routeLocalWork(required, policy, probes, {}, now, {
@@ -1934,14 +1934,14 @@ describe("startup-credit routing", () => {
 			}),
 		).toMatchObject({ model: "azure/frontier" });
 		const expired = structuredClone(policy);
-		expired.startupCredits!["thread-host/azure"]!.expiresAt = "2026-01-01";
+		expired.startupCredits!["t3/azure"]!.expiresAt = "2026-01-01";
 		expect(routeLocalWork(work, expired, probes, {}, now)).toMatchObject({
 			model: "vertex/frontier",
 			skipped: [expect.stringContaining("startup credits expired")],
 		});
-		expired.startupCredits!["thread-host/vertex"]!.balanceUsd = 0;
+		expired.startupCredits!["t3/vertex"]!.balanceUsd = 0;
 		expect(() => routeLocalWork(work, expired, probes, {}, now)).toThrow(
-			"thread-host/vertex: startup credits are exhausted",
+			"t3/vertex: startup credits are exhausted",
 		);
 	});
 });
@@ -1949,7 +1949,7 @@ describe("startup-credit routing", () => {
 it("uses the exact tier and effort chosen for unlabeled multi-provider Work", () => {
 	const now = Date.parse("2026-01-01T12:00:00Z");
 	const route = (tier: string, model: string, effort: string) => ({
-		executor: "thread-host",
+		executor: "t3",
 		tier,
 		model,
 		options: { reasoningEffort: effort },
@@ -1974,16 +1974,16 @@ it("uses the exact tier and effort chosen for unlabeled multi-provider Work", ()
 		],
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "build-mac",
 				capabilities: [],
 				providers: [{ id: "primary", available: true, headroom: () => 80 }],
 			},
 		},
 	};
-	const unlabeled = { executor: "thread-host", id: "work-1" };
+	const unlabeled = { executor: "t3", id: "work-1" };
 	const pick = (
 		difficulty: "mechanical" | "hard",
 		model: string,
@@ -2022,7 +2022,7 @@ it("routes a menu's Bedrock choice for a model the rule lists through another pr
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						tier: "hard",
 						model: "claudeAgent/claude-opus-5-5",
 						options: { effort: "high" },
@@ -2031,7 +2031,7 @@ it("routes a menu's Bedrock choice for a model the rule lists through another pr
 			},
 		],
 		tools: {
-			"thread-host": {
+			t3: {
 				strengths: "Picks a model per task",
 				examples: [],
 				menu: [
@@ -2042,16 +2042,16 @@ it("routes a menu's Bedrock choice for a model the rule lists through another pr
 		},
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "build-mac",
 				capabilities: [],
 				providers: [{ id: "opencode", available: true, headroom: () => 80 }],
 			},
 		},
 	};
-	const work = { executor: "thread-host", id: "work-1", tags: ["security"] };
+	const work = { executor: "t3", id: "work-1", tags: ["security"] };
 	const pick = (difficulty: "mechanical" | "hard", model: string) =>
 		routeLocalWork(work, policy, probes, {}, now, {
 			modelChoice: { difficulty, model },
@@ -2082,7 +2082,7 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						tier: "general",
 						model: "opencode/azure/a",
 					},
@@ -2091,9 +2091,9 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 		],
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "mac",
 				capabilities: [],
 				providers: [
@@ -2103,9 +2103,9 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 		},
 	};
 	const work = {
-		executor: "thread-host",
+		executor: "t3",
 		id: "work-1",
-		required: { executor: "thread-host", model: "lmstudio/smollm2" },
+		required: { executor: "t3", model: "lmstudio/smollm2" },
 	};
 	const servers = (enabled: boolean, models: string[]) => ({
 		localModels: new Map([["opencode/lmstudio", { enabled, models }]]),
@@ -2113,7 +2113,7 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 	expect(
 		routeLocalWork(work, policy, probes, {}, 0, servers(true, ["smollm2"])),
 	).toMatchObject({
-		executor: "thread-host",
+		executor: "t3",
 		model: "opencode/lmstudio/smollm2",
 	});
 	for (const [enabled, models, reason] of [
@@ -2149,7 +2149,7 @@ it("runs Work pinned to a local model only on a machine serving it", () => {
 	expect(small).toThrow("loaded context of 8,192 tokens is too small");
 });
 
-it("routes a thread-host pin to another harness's model instead of the rule's own route", () => {
+it("routes a T3 model pin to another harness's model instead of the rule's own route", () => {
 	const policy = routingPolicySchema.parse({
 		version: 1,
 		nearLimitPercent: 10,
@@ -2161,16 +2161,14 @@ it("routes a thread-host pin to another harness's model instead of the rule's ow
 				tags: [],
 				sizes: [],
 				risks: [],
-				routes: [
-					{ executor: "thread-host", model: "claudeAgent/claude-sonnet-5-5" },
-				],
+				routes: [{ executor: "t3", model: "claudeAgent/claude-sonnet-5-5" }],
 			},
 		],
 	});
 	const probes = {
-		"thread-host": {
+		t3: {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "mac",
 				capabilities: [],
 				providers: [
@@ -2182,10 +2180,10 @@ it("routes a thread-host pin to another harness's model instead of the rule's ow
 	expect(
 		routeLocalWork(
 			{
-				executor: "thread-host",
+				executor: "t3",
 				id: "work-1",
 				required: {
-					executor: "thread-host",
+					executor: "t3",
 					model: "opencode/lmstudio/qwen/qwen3-4b-2507",
 				},
 			},
@@ -2195,7 +2193,7 @@ it("routes a thread-host pin to another harness's model instead of the rule's ow
 			0,
 		),
 	).toMatchObject({
-		executor: "thread-host",
+		executor: "t3",
 		model: "opencode/lmstudio/qwen/qwen3-4b-2507",
 	});
 });

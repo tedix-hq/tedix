@@ -163,7 +163,7 @@ describe("DesktopSettingsSections", () => {
 		const tools = render("coding-tools");
 		await flush();
 		expect(mac.textContent).toContain("Check for updates");
-		expect(tools.textContent).toContain("Set up Thread host on this Mac");
+		expect(tools.textContent).toContain("Set up T3 on this Mac");
 		expect(tools.textContent).not.toContain("Advanced");
 		expect(mac.textContent).not.toContain("Choose agents and models");
 		expect(mac.textContent).not.toContain("Try a sample organization");
@@ -209,9 +209,9 @@ describe("DesktopSettingsSections", () => {
 		);
 	});
 
-	it("advances the thread-host checklist from download through approval to ready", async () => {
+	it("advances the T3 checklist from download through approval to ready", async () => {
 		const state = panelState();
-		state.setup.threadHostName = "Example Host";
+		state.setup.t3Name = "Example Host";
 		const shell = fakeShell(state);
 		let publish!: (state: PanelState) => void;
 		shell.onState = (listener) => {
@@ -226,13 +226,13 @@ describe("DesktopSettingsSections", () => {
 			);
 		expect(button("Download Example Host")).toBeDefined();
 		await act(async () => button("Download Example Host")?.click());
-		expect(shell.open).toHaveBeenCalledWith("install-thread-host");
+		expect(shell.open).toHaveBeenCalledWith("install-t3");
 
-		state.setup.desktopApps["thread-host"] = true;
+		state.setup.desktopApps["t3"] = true;
 		state.setup.tools.push({
-			id: "thread-host",
+			id: "t3",
 			name: "Example Host",
-			executor: "thread-host",
+			executor: "t3",
 			found: "found",
 			tedix: "added",
 			version: "0.1.13",
@@ -251,9 +251,9 @@ describe("DesktopSettingsSections", () => {
 		act(() => publish({ ...state }));
 		expect(button("Enable tasks")).toBeDefined();
 		await act(async () => button("Enable tasks")?.click());
-		expect(shell.setup).toHaveBeenCalledWith("run-tasks", "thread-host");
+		expect(shell.setup).toHaveBeenCalledWith("run-tasks", "t3");
 
-		state.setup.steps["run:thread-host"] = {
+		state.setup.steps["run:t3"] = {
 			approval: true,
 			address: "https://example.com/approval",
 		};
@@ -262,10 +262,10 @@ describe("DesktopSettingsSections", () => {
 		expect(container.textContent).not.toContain("Ready to receive tasks.");
 		expect(button("Open approval")).toBeDefined();
 
-		delete state.setup.steps["run:thread-host"];
+		delete state.setup.steps["run:t3"];
 		state.status.runners.push({
 			index: 0,
-			executor: "thread-host",
+			executor: "t3",
 			organization: state.setup.organization,
 			enabled: true,
 			running: true,

@@ -97,7 +97,7 @@ describe("pickRoute", () => {
 	it("keeps provider routes apart and pools results whose provider is unknown", () => {
 		const azure: ScoringChoice = {
 			key: "azure",
-			tool: "thread-host",
+			tool: "t3",
 			model: "opencode/azure/gpt-6",
 			effort: "high",
 			provider: "opencode/azure",

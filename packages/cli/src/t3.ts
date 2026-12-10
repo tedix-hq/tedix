@@ -1,17 +1,17 @@
 import { join } from "node:path";
 import {
-	parseThreadHostModel,
-	threadHostOptionsSchema,
+	parseT3Model,
+	t3OptionsSchema,
 } from "@tedix/api-contract/schemas/runner-policy";
 import type { BudgetSnapshot } from "./lane-routing";
 import type { AgentAdapter, AgentProbe } from "./agent-adapter";
 
-export interface ThreadHostTurnReceipt {
+export interface T3TurnReceipt {
 	marker: string;
 	runId?: string;
 }
 
-export interface ThreadHostStatus {
+export interface T3Status {
 	environmentId: string;
 	/** The host app's own name, supplied by its native integration. */
 	productName?: string;
@@ -30,8 +30,8 @@ export interface ThreadHostStatus {
 	}>;
 }
 
-export interface ThreadHostSetupStatus {
-	host: "thread-host";
+export interface T3SetupStatus {
+	host: "t3";
 	name: string;
 	found: boolean;
 	installed: boolean;
@@ -42,47 +42,47 @@ export interface ThreadHostSetupStatus {
 	problem?: string;
 }
 
-export interface ThreadHostAdapter extends AgentAdapter {
-	probe(): Promise<ThreadHostStatus & AgentProbe>;
+export interface T3Adapter extends AgentAdapter {
+	probe(): Promise<T3Status & AgentProbe>;
 	productName?: string;
 	settingsPath?(env?: NodeJS.ProcessEnv): string;
 	setup?(env?: NodeJS.ProcessEnv): { settingsPath: string; backup?: string };
 	remove?(env?: NodeJS.ProcessEnv): string[];
-	setupStatus?(env?: NodeJS.ProcessEnv): ThreadHostSetupStatus;
+	setupStatus?(env?: NodeJS.ProcessEnv): T3SetupStatus;
 	verifySetup?(): Promise<void>;
 }
 
-declare const __TEDIX_THREAD_HOST_MODULE__: string;
+declare const __TEDIX_T3_MODULE__: string;
 
 // Both the source CLI and the standalone build resolve one bundled integration.
-export function threadHostModulePath() {
+export function t3ModulePath() {
 	const adapters = [
-		...new Bun.Glob("*/thread-host-adapter.ts").scanSync({
+		...new Bun.Glob("*/t3-adapter.ts").scanSync({
 			cwd: join(import.meta.dir, "integrations"),
 		}),
 	];
 	if (adapters.length !== 1)
-		throw new Error("Expected one bundled thread host integration");
+		throw new Error("Expected one native T3 integration");
 	return `./integrations/${adapters[0]}`;
 }
 
-let adapter: Promise<ThreadHostAdapter> | undefined;
+let adapter: Promise<T3Adapter> | undefined;
 
-export function loadThreadHost(): Promise<ThreadHostAdapter> {
+export function loadT3(): Promise<T3Adapter> {
 	return (adapter ??= (
-		typeof __TEDIX_THREAD_HOST_MODULE__ === "string"
-			? import(__TEDIX_THREAD_HOST_MODULE__)
-			: import(threadHostModulePath())
+		typeof __TEDIX_T3_MODULE__ === "string"
+			? import(__TEDIX_T3_MODULE__)
+			: import(t3ModulePath())
 	).then((integration) => integration.default));
 }
 
 export const hostedAgentAdapters = new Map([
 	[
-		"thread-host",
+		"t3",
 		{
-			load: loadThreadHost,
-			parseRoute: parseThreadHostModel,
-			parseSettings: (value: unknown) => threadHostOptionsSchema.parse(value),
+			load: loadT3,
+			parseRoute: parseT3Model,
+			parseSettings: (value: unknown) => t3OptionsSchema.parse(value),
 		},
 	],
 ]);

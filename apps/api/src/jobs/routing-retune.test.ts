@@ -202,7 +202,7 @@ describe("routing retune", () => {
 		}
 	});
 
-	it("keeps thread-host after runner crashes and preserves pinned runners", async () => {
+	it("keeps the T3 runner after crashes and preserves pinned runners", async () => {
 		const { db, engine, close } = await fixture();
 		try {
 			await appendRunnerPolicyRevision(db, {
@@ -211,7 +211,7 @@ describe("routing retune", () => {
 				policy: policy(
 					[{ executor: "codex" }],
 					{},
-					["any-local", "thread-host", "codex", "claude-code", "cursor"],
+					["any-local", "t3", "codex", "claude-code", "cursor"],
 					{
 						workModels: [
 							{
@@ -227,25 +227,25 @@ describe("routing retune", () => {
 			});
 			await outcomes(engine, [
 				{
-					tool: "thread-host",
+					tool: "t3",
 					succeeded: 1,
 					failed: 10,
 					failureSource: "runner",
 				},
 				{
-					tool: "thread-host",
+					tool: "t3",
 					succeeded: 0,
 					failed: 1,
 					failureSource: "tedix",
 				},
 				{
-					tool: "thread-host",
+					tool: "t3",
 					succeeded: 0,
 					failed: 1,
 					agentTurnStarted: false,
 				},
 				{
-					tool: "thread-host",
+					tool: "t3",
 					succeeded: 0,
 					failed: 10,
 					failureOutcome: "expired",
@@ -263,7 +263,7 @@ describe("routing retune", () => {
 			const [revision] = await listRunnerPolicyRevisions(db, "org", 1);
 			expect(revision!.policy.runners).toEqual([
 				"any-local",
-				"thread-host",
+				"t3",
 				"codex",
 				"claude-code",
 			]);

@@ -1,4 +1,4 @@
-export const threadHostDesktopConfig = {
+export const t3DesktopConfig = {
 	name: "T3 Code",
 	file: "T3 Code.app",
 	altFiles: ["T3 Code (Beta).app"] as readonly string[],

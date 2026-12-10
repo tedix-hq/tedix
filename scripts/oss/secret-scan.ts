@@ -220,9 +220,43 @@ const NATIVE_INTEGRATION =
 const INTEGRATION_PATH =
 	/(?:^|\/)integrations\/[t]3(?:-?code)?(?:\/|\.[a-z]+$)/i;
 
+// Permit executor names in the syntax and wording used to identify a runner.
+const EXECUTOR_SUBJECT =
+	"(?:executor|runner|routes?|routing|model|provider|session|attempt|dispatcher|harness|menu|runs?|thread|options?|choices?|lane|adapter|host|settings|row|server|instance|account|windows?|headroom|driver|app|work|project|rename|checklist|turn|effort|quota|prefix|profiles?|tokens?|budget|lead)s?";
+const EXECUTOR_LABEL = new RegExp(
+	String.raw`\b(?:[t]3(?!\s*code\b)\s+${EXECUTOR_SUBJECT}\b|${EXECUTOR_SUBJECT}\s+[\x60"']?\b[t]3\b(?!\s*code\b)|--executor(?:=|\s+)[t]3\b|set up [t]3 on this Mac)`,
+	"gi",
+);
+const EXECUTOR_SOURCE =
+	/^(?:apps\/(?:api|desktop|mcp|os)\/(?:dev|scripts|src)\/|packages\/(?:api-contract|cli|db)\/(?:scripts|src)\/|scripts\/(?:agent-names-baseline\.json|lint-agent-names\.ts)$)/;
+const EXECUTOR_IDENTIFIER =
+	/(?<=[.|/:"'`$\\-])[t]3\b(?!\s*code\b)(?=[-.:|/?$"'`\\,\]){}])|\b[t]3(?=\??\s*[:=]|\/[\w-])|--[t]3\b|(?<=\})[t]3(?=`)|(?<=Local · )[t]3(?=")/gi;
+const EXECUTOR_ROUTE_SUMMARY =
+	/\b[t]3(?=\s+\S+\s+(?:none|minimal|low|medium|high|xhigh|max|model-default|quick)\b)/gi;
+
+const NATIVE_DESKTOP_TARGET = /^apps\/desktop\/src\/[t]3-target\.ts$/;
+
 function hasProductReference(line: string, path?: string): boolean {
 	if (path && INTEGRATION_PATH.test(path)) return false;
-	let text = line.replace(NATIVE_INTEGRATION, "");
+	let text = line
+		.replace(NATIVE_INTEGRATION, "")
+		.replace(EXECUTOR_LABEL, "")
+		.replace(/^Agent-Session:\s*[t]3(?=:)/i, "");
+	if (path && NATIVE_DESKTOP_TARGET.test(path))
+		text = text.replace(
+			/(?<=")(?:[t]3 Code\.app|com\.[t]3tools\.[t]3code)(?=")/gi,
+			"",
+		);
+	if (
+		path &&
+		(EXECUTOR_SOURCE.test(path) ||
+			/^(?:docs\/public\/(?:agent-guide|desktop-app)\.md|packages\/cli\/README\.md|\.changeset\/[^/]+\.md)$/.test(
+				path,
+			))
+	)
+		text = text
+			.replace(EXECUTOR_IDENTIFIER, "")
+			.replace(EXECUTOR_ROUTE_SUMMARY, "");
 	if (path?.endsWith(".lock")) {
 		text = text.replace(/sha(?:256|384|512)-[A-Za-z0-9+/=]+/g, "");
 	}

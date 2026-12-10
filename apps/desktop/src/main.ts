@@ -94,7 +94,7 @@ import {
 	setupState,
 } from "./setup";
 import { desktopAppPath } from "./harness-target";
-import { threadHostDownloadUrl } from "./thread-host-target";
+import { t3DownloadUrl } from "./t3-target";
 import {
 	pluginAccounts,
 	preferredAccount,
@@ -162,14 +162,14 @@ function osOrigin(): string {
 const APP_LINKS = {
 	"claude-app": "claude",
 	"chatgpt-app": "chatgpt",
-	"thread-host-app": "thread-host",
+	"t3-app": "t3",
 	"cursor-app": "cursor",
 	"antigravity-app": "antigravity",
 	"devin-app": "devin",
 	"opencode-app": "opencode",
 } as const;
 const PANEL_LINKS: Record<
-	Exclude<PanelLink, keyof typeof APP_LINKS | "install-thread-host">,
+	Exclude<PanelLink, keyof typeof APP_LINKS | "install-t3">,
 	string
 > = {
 	"chatgpt-plugins": "https://chatgpt.com/plugins",
@@ -3000,9 +3000,9 @@ else if (process.argv.includes("--local-model")) {
 					});
 				return;
 			}
-			if (link === "install-thread-host") {
+			if (link === "install-t3") {
 				const chip = app.runningUnderARM64Translation ? "arm64" : process.arch;
-				const url = await threadHostDownloadUrl(chip);
+				const url = await t3DownloadUrl(chip);
 				if (url) await shell.openExternal(url);
 				return;
 			}

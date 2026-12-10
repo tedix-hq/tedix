@@ -143,7 +143,7 @@ export function plainDecisionSource(text: string): string {
 
 /** Host ids older inbox rows send as the asker, by the tool people know. */
 const HOST_NAMES: Record<string, string> = {
-	"thread-host": "Thread host",
+	t3: "T3",
 	cli: "Tedix CLI",
 	"claude-code": "Claude Code",
 	codex: "Codex",

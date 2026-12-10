@@ -493,7 +493,7 @@ for (const store of ["d1", "postgres"] as const)
 			).toBeUndefined();
 		});
 
-		it("refuses a mismatched lane harness and fences reassignment before start", async () => {
+		it("fences reassignment and admits a T3 session on a stored legacy model pin", async () => {
 			const principalId = "assignment-runner";
 			const workItemId = "assigned-lane";
 			await db.insert(coreTable(db, externalAgentPrincipals)).values({
@@ -507,7 +507,7 @@ for (const store of ["d1", "postgres"] as const)
 				createdById: "person",
 			});
 			await db.insert(coreTable(db, externalAgentSessions)).values(
-				["claude-code", "codex"].map((harness) => ({
+				["claude-code", "codex", "t3"].map((harness) => ({
 					id: `${harness}-assignment`,
 					organizationId: "orchard",
 					principalId,
@@ -576,17 +576,21 @@ for (const store of ["d1", "postgres"] as const)
 			await db
 				.update(items)
 				.set({
-					executorId: "claude-code",
-					admissionSpecRevision: "assigned-to-claude-code",
+					executorId: "thread-host",
+					metadata: {
+						laneDispatch: {
+							state: "ready",
+							executor: "thread-host",
+							model: "fixture",
+						},
+					},
+					admissionSpecRevision: "reassigned-spec",
 				})
 				.where(eq(items.id, workItemId));
 			await expect(start("codex", stale)).rejects.toThrow();
-			const started = await start(
-				"claude-code",
-				await prepare("claude-code", "assigned-to-claude-code"),
-			);
+			const started = await start("t3", await prepare("t3", "reassigned-spec"));
 			expect(started.attempt.attemptNumber).toBe(1);
-			expect(started.attempt.executorSessionId).toBe("claude-code-assignment");
+			expect(started.attempt.executorSessionId).toBe("t3-assignment");
 		});
 
 		it("holds dispatch when queuing a stop but lets the runner renew its lease", async () => {

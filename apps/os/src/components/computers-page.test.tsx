@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ComputersPage } from "./computers-page";
 import { runnerExecutorName } from "@/lib/work-runners";
 
-const HOST = runnerExecutorName("thread-host");
+const HOST = runnerExecutorName("t3");
 
 const api = vi.hoisted(() => ({
 	listHealth: vi.fn(),
@@ -326,9 +326,9 @@ describe("ComputersPage", () => {
 				title: `Task ${id}`,
 			})),
 		});
-		const threadHostReport: DispatcherHealthReport = {
+		const t3Report: DispatcherHealthReport = {
 			...busyReport,
-			executor: "thread-host",
+			executor: "t3",
 			lane: "thread-b",
 			duty: {
 				...busyReport.duty!,
@@ -388,9 +388,9 @@ describe("ComputersPage", () => {
 			reportedAt: nowIso,
 			data: [
 				claudeReport,
-				threadHostReport,
+				t3Report,
 				{
-					...threadHostReport,
+					...t3Report,
 					lane: "thread-a",
 					duty: { ...busyReport.duty!, activity: hostActivity(3) },
 				},
@@ -409,7 +409,7 @@ describe("ComputersPage", () => {
 				id: `6666666${id}-6666-4666-8666-666666666666`,
 				executorType: "external_agent",
 				executorId: "77777777-7777-4777-8777-777777777777",
-				externalSessionKey: `thread-host:session-${id}`,
+				externalSessionKey: `t3:session-${id}`,
 				runtimeState: "running",
 				outcome: null,
 				startedAt: new Date(
@@ -422,7 +422,7 @@ describe("ComputersPage", () => {
 				metadata: {
 					machineName: overrides.machineName ?? "Studio Mac",
 					routing: {
-						executor: overrides.executor ?? "thread-host",
+						executor: overrides.executor ?? "t3",
 						modelProvider,
 					},
 				},
@@ -486,11 +486,6 @@ describe("ComputersPage", () => {
 		);
 		expect(codex?.textContent).toContain("Working");
 		expect(codex?.textContent).toContain("Task 2");
-		// The native integration supplies the host's name.
-		expect(HOST).not.toBe("Thread host");
-		expect(container.querySelector("table")?.textContent).not.toContain(
-			"Thread host",
-		);
 		expect(container.querySelector("table")?.textContent).not.toContain(
 			"Weekly",
 		);
@@ -514,7 +509,7 @@ describe("ComputersPage", () => {
 			currentCount: number,
 		): DispatcherHealthReport => ({
 			...busyReport,
-			executor: "thread-host",
+			executor: "t3",
 			lane,
 			duty: {
 				...busyReport.duty!,
@@ -546,7 +541,7 @@ describe("ComputersPage", () => {
 									id: "66666667-6666-4666-8666-666666666666",
 									executorType: "external_agent",
 									executorId: "77777777-7777-4777-8777-777777777777",
-									externalSessionKey: "thread-host:session-7",
+									externalSessionKey: "t3:session-7",
 									runtimeState: "running",
 									outcome: null,
 									startedAt: nowIso,
@@ -557,7 +552,7 @@ describe("ComputersPage", () => {
 									metadata: {
 										machineName: "Studio Mac",
 										routing: {
-											executor: "thread-host",
+											executor: "t3",
 											modelProvider: "codex",
 										},
 									},

@@ -1329,7 +1329,7 @@ describe("dispatcher lock handoff", () => {
 			await f.cleanup();
 		}
 	});
-	it("lets another thread-host project pass while its own project lock stays exclusive", async () => {
+	it("lets another t3 project pass while its own project lock stays exclusive", async () => {
 		const otherProject = "33333333-3333-4333-8333-333333333333";
 		const projectLock = (directory: string, project: string) =>
 			beginFileLock(
@@ -1339,7 +1339,7 @@ describe("dispatcher lock handoff", () => {
 					runnerKey({
 						organization: "org_acme",
 						workspace: "acme",
-						executor: "thread-host",
+						executor: "t3",
 						project,
 						repo: "/fictional/peer-checkout",
 					}),
@@ -1348,7 +1348,7 @@ describe("dispatcher lock handoff", () => {
 			);
 		let own!: ReturnType<typeof beginFileLock>;
 		let peer!: ReturnType<typeof beginFileLock>;
-		const f = handoff("thread-host", ["--project", projectId], (directory) => {
+		const f = handoff("t3", ["--project", projectId], (directory) => {
 			own = projectLock(directory, projectId);
 			peer = projectLock(directory, otherProject);
 		});
@@ -1617,7 +1617,7 @@ describe("dispatcher admission", () => {
 		await f.dispatcher.drain();
 	});
 
-	it.each(["direct", "thread-host"] as const)(
+	it.each(["direct", "t3"] as const)(
 		"reports fresh %s subscription use with a zero weekly reserve",
 		(kind) => {
 			const f = fixture();
@@ -1640,9 +1640,9 @@ describe("dispatcher admission", () => {
 				f.dispatcher["availability"].codex = { available: true };
 				f.dispatcher["budgets"].codex = budget;
 			} else {
-				f.dispatcher["availability"]["thread-host"] = {
+				f.dispatcher["availability"]["t3"] = {
 					available: true,
-					threadHost: {
+					t3: {
 						environmentId: "example",
 						capabilities: [],
 						providers: [
@@ -1671,17 +1671,17 @@ describe("dispatcher admission", () => {
 		},
 	);
 
-	it("retains the configured thread-host model when a check is assigned its previous lane", () => {
+	it("retains the configured t3 model when a check is assigned its previous lane", () => {
 		const f = fixture();
 		const policy = structuredClone(testRoutingPolicy);
 		for (const rule of policy.rules)
 			rule.routes.unshift({
-				executor: "thread-host",
+				executor: "t3",
 				model: "primary/example",
 			});
-		f.dispatcher["availability"]["thread-host"] = {
+		f.dispatcher["availability"]["t3"] = {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "example",
 				capabilities: [],
 				providers: [{ id: "primary", available: true, headroom: () => 90 }],
@@ -1689,18 +1689,18 @@ describe("dispatcher admission", () => {
 		};
 		const work = {
 			...item(),
-			metadata: { executor: "thread-host", reviewExcludedLane: "thread-host" },
+			metadata: { executor: "t3", reviewExcludedLane: "t3" },
 		};
-		expect(f.dispatcher["route"](work, "thread-host", policy)).toMatchObject({
-			executor: "thread-host",
+		expect(f.dispatcher["route"](work, "t3", policy)).toMatchObject({
+			executor: "t3",
 			model: "primary/example",
 		});
 	});
 
 	it.each(["quota", "probe", "timeout"] as const)(
-		"routes thread-host Work in one pass after a %s failure",
+		"routes t3 Work in one pass after a %s failure",
 		async (failure) => {
-			const f = fixture({ executor: "thread-host" });
+			const f = fixture({ executor: "t3" });
 			f.items.splice(1);
 			const work = f.items[0]!;
 			work.metadata = { ...work.metadata, size: "small" };
@@ -1708,22 +1708,22 @@ describe("dispatcher admission", () => {
 			for (const rule of policy.rules)
 				rule.routes = [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "primary/light",
 						tier: "mechanical",
 					},
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "backup/light",
 						tier: "mechanical",
 					},
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "primary/standard",
 						tier: "general",
 					},
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "backup/standard",
 						tier: "general",
 					},
@@ -1731,11 +1731,11 @@ describe("dispatcher admission", () => {
 			policy.workModels = [
 				{
 					workItemId: work.id,
-					executor: "thread-host",
+					executor: "t3",
 					model: "primary/light",
 				},
 			];
-			f.deps.threadHostProbe = async () => ({
+			f.deps.t3Probe = async () => ({
 				environmentId: "example",
 				capabilities: [],
 				providers: [
@@ -1773,9 +1773,7 @@ describe("dispatcher admission", () => {
 				);
 			} else {
 				expect(log).toContain("routing-failover");
-				expect(log).toContain(
-					"backup/light (mechanical); skipped thread-host/primary:",
-				);
+				expect(log).toContain("backup/light (mechanical); skipped t3/primary:");
 				expect(log).toContain(
 					failure === "quota" ? "0% remaining" : "provider is unavailable",
 				);
@@ -7197,7 +7195,7 @@ describe("dispatcher admission", () => {
 		await dispatcher.drain();
 	});
 	it("offers and revalidates the lower Clef tier when a provider will hit its weekly floor", async () => {
-		const f = fixture({ executor: "thread-host" });
+		const f = fixture({ executor: "t3" });
 		const work = f.items[0]!;
 		const pinned = f.items[1]!;
 		const highPriority = f.items[2]!;
@@ -7217,10 +7215,10 @@ describe("dispatcher admission", () => {
 		} as const;
 		const menu = [general, mechanical, backup];
 		const policy = structuredClone(testRoutingPolicy);
-		policy.tools = { "thread-host": { strengths: "Coding", menu } };
+		policy.tools = { t3: { strengths: "Coding", menu } };
 		for (const rule of policy.rules)
 			rule.routes = menu.map(({ model, difficulty }) => ({
-				executor: "thread-host",
+				executor: "t3",
 				model,
 				tier: difficulty,
 			}));
@@ -7231,7 +7229,7 @@ describe("dispatcher admission", () => {
 			offered.push(JSON.parse(args.at(-1)!).tools[0].menu);
 			return {
 				status: "ok",
-				executor: "thread-host",
+				executor: "t3",
 				model: "clef",
 				selectedModel:
 					JSON.parse(args.at(-1)!).priority === "high"
@@ -7253,9 +7251,9 @@ describe("dispatcher admission", () => {
 			windows: [{ name: "Weekly", usedPercent, resetAt }],
 		});
 		let used = 35;
-		dispatcher["availability"]["thread-host"] = {
+		dispatcher["availability"]["t3"] = {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "example",
 				capabilities: [],
 				providers: [
@@ -7291,7 +7289,7 @@ describe("dispatcher admission", () => {
 
 			pinned.metadata = {
 				...pinned.metadata,
-				laneDispatch: { executor: "thread-host", model: general.model },
+				laneDispatch: { executor: "t3", model: general.model },
 			};
 			await dispatcher["chooseTool"](pinned);
 			expect(() => dispatcher["route"](pinned)).toThrow(
@@ -7316,10 +7314,10 @@ describe("dispatcher admission", () => {
 	it.each(["shadow", "all"] as const)(
 		"offers Clef routes from every rule in %s mode",
 		async (mode) => {
-			const f = fixture({ executor: "thread-host" });
+			const f = fixture({ executor: "t3" });
 			const [routine, important] = f.items;
 			const route = (model: string) => ({
-				executor: "thread-host" as const,
+				executor: "t3" as const,
 				model: `claudeAgent/${model}`,
 			});
 			const policy = structuredClone(testRoutingPolicy);
@@ -7362,7 +7360,7 @@ describe("dispatcher admission", () => {
 				asked.push({ shadow: input.shadow === true, models });
 				return {
 					status: "ok",
-					executor: "thread-host",
+					executor: "t3",
 					model: "clef/score-v1",
 					selectedModel: models.includes("claudeAgent/light")
 						? "claudeAgent/light"
@@ -7374,9 +7372,9 @@ describe("dispatcher admission", () => {
 			};
 			const dispatcher = f.restart();
 			dispatcher["policy"] = policy;
-			dispatcher["availability"]["thread-host"] = {
+			dispatcher["availability"]["t3"] = {
 				available: true,
-				threadHost: {
+				t3: {
 					environmentId: "example",
 					capabilities: [],
 					providers: [
@@ -7415,7 +7413,7 @@ describe("dispatcher admission", () => {
 						choices: 3,
 						agrees: false,
 						selected: {
-							executor: "thread-host",
+							executor: "t3",
 							model: "claudeAgent/light",
 							effort: null,
 						},
@@ -7432,7 +7430,7 @@ describe("dispatcher admission", () => {
 	);
 
 	it("reconsiders a quota-refused pick, skipping fast failures until their cooldown ends", async () => {
-		const f = fixture({ executor: "thread-host" });
+		const f = fixture({ executor: "t3" });
 		const [work, next] = f.items;
 		work!.priority = "high";
 		next!.priority = "high";
@@ -7442,10 +7440,10 @@ describe("dispatcher admission", () => {
 			frontier: true,
 		}));
 		const policy = structuredClone(testRoutingPolicy);
-		policy.tools = { "thread-host": { strengths: "Coding", menu } };
+		policy.tools = { t3: { strengths: "Coding", menu } };
 		for (const rule of policy.rules)
 			rule.routes = menu.map(({ model, difficulty }) => ({
-				executor: "thread-host",
+				executor: "t3",
 				model,
 				tier: difficulty,
 			}));
@@ -7459,7 +7457,7 @@ describe("dispatcher admission", () => {
 			offered.push(tool);
 			return {
 				status: "ok",
-				executor: "thread-host",
+				executor: "t3",
 				model: "jev",
 				selectedModel: tool.menu[0].model,
 				effort: null,
@@ -7469,9 +7467,9 @@ describe("dispatcher admission", () => {
 		};
 		const dispatcher = f.restart();
 		dispatcher["policy"] = policy;
-		dispatcher["availability"]["thread-host"] = {
+		dispatcher["availability"]["t3"] = {
 			available: true,
-			threadHost: {
+			t3: {
 				environmentId: "example",
 				capabilities: [],
 				providers: [
@@ -7495,7 +7493,7 @@ describe("dispatcher admission", () => {
 					attemptId: `older-attempt-${n}`,
 					outcome: "failed",
 					routing: {
-						executor: "thread-host",
+						executor: "t3",
 						modelProvider: "flaky",
 						at: new Date(finishedAt - 5_000).toISOString(),
 					},
@@ -7517,7 +7515,7 @@ describe("dispatcher admission", () => {
 			expect(dispatcher["routeWithPick"](work!, policy).pick?.model).toBe(
 				menu[0]!.model,
 			);
-			dispatcher["budgets"]["thread-host"] = {
+			dispatcher["budgets"]["t3"] = {
 				source: "native",
 				observedAt: now,
 				providerBackoffs: {
@@ -7802,22 +7800,22 @@ describe("dispatcher admission", () => {
 	});
 
 	it.each(["refused", "held", "pinned"] as const)(
-		"routes assigned thread-host Work when reassignment is %s",
+		"routes assigned t3 Work when reassignment is %s",
 		async (scenario) => {
-			const f = fixture({ executor: "thread-host" });
+			const f = fixture({ executor: "t3" });
 			f.items.splice(1);
 			const work = f.items[0]!;
 			work.executorType = "external_agent";
-			work.executorId = "thread-host";
+			work.executorId = "t3";
 			if (scenario === "pinned") work.metadata!.onlyExecutor = true;
 			const policy = structuredClone(testRoutingPolicy);
 			policy.routeOffer = "all";
 			for (const rule of policy.rules)
 				rule.routes = [
 					{ executor: "codex", model: "review-example" },
-					{ executor: "thread-host", model: "claudeAgent/standard" },
+					{ executor: "t3", model: "claudeAgent/standard" },
 				];
-			f.deps.threadHostProbe = async () => ({
+			f.deps.t3Probe = async () => ({
 				environmentId: "example",
 				capabilities: [],
 				providers: [{ id: "claudeAgent", available: true, headroom: () => 90 }],
@@ -7872,7 +7870,7 @@ describe("dispatcher admission", () => {
 			const asks = f.events.filter((event) => event.verb === "choose-tool");
 			expect(asks).toHaveLength(scenario === "pinned" ? 1 : 2);
 			expect(asks.at(-1)?.input?.tools).toEqual([
-				expect.objectContaining({ executor: "thread-host" }),
+				expect.objectContaining({ executor: "t3" }),
 			]);
 			expect(asks.at(-1)?.input?.model).toBeUndefined();
 			expect(f.events.filter((event) => event.verb === "edit")).toHaveLength(
@@ -7897,7 +7895,7 @@ describe("dispatcher admission", () => {
 				).toHaveLength(2);
 			} else {
 				expect(starts).toHaveLength(1);
-				expect(starts[0]?.env.TEDIX_AGENT_SESSION).toStartWith("thread-host:");
+				expect(starts[0]?.env.TEDIX_AGENT_SESSION).toStartWith("t3:");
 				expect(note?.length).toBeLessThanOrEqual(10_000);
 				expect(note).toContain("Clef chose");
 				if (scenario === "refused") expect(note).toContain(refusal);
@@ -16008,7 +16006,7 @@ describe("structured dispatcher outcomes", () => {
 			const f = fixture();
 			f.items.splice(2);
 			const [retained, next] = f.items as [DispatchItem, DispatchItem];
-			const session = "thread-host:fictional-missing-retained-session";
+			const session = "t3:fictional-missing-retained-session";
 			const executorKey = "session:fictional-retained";
 			const path = join(f.dir, `${retained.id}-${retained.version}.json`);
 			const receipt = JSON.stringify({

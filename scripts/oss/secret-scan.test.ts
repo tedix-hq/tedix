@@ -644,6 +644,12 @@ describe("public secret scan", () => {
 			"src/app.ts": `// Ported from ${product} Code\nconst label = "native ${product} integration";`,
 			[`src/integrations/${product.toLowerCase()}/adapter.ts`]: `const name = "${product}";`,
 			"src/ui.test.ts": `const ${product} = 3;\nconst label = "${product}";`,
+			"packages/cli/src/runner.ts": [
+				`const executor = "${product.toLowerCase()}";`,
+				`const label = "${product}";`,
+				`const reason = "Ported from ${product} Code";`,
+				`const blurb = "Works like ${product}";`,
+			].join("\n"),
 			"README.md": [
 				`native integration with ${product} and parity with ${product}`,
 				`Ported ${product} integration ideas`,
@@ -657,13 +663,19 @@ describe("public secret scan", () => {
 			["README.md", 1],
 			["README.md", 2],
 			["package.json", 1],
+			["packages/cli/src/runner.ts", 3],
+			["packages/cli/src/runner.ts", 4],
 			["src/app.ts", 1],
 			["src/ui.test.ts", 2],
 		]);
 		const who = "Ada|ada@acme.dev";
 		const base = commitFixture(root, who, "base");
 		setOriginMain(root, base);
-		commitFixture(root, who, `Fix native integration with ${product}`);
+		commitFixture(
+			root,
+			who,
+			`Fix native integration with ${product}\n\nUse the ${product} executor for local Work.`,
+		);
 		const head = commitFixture(
 			root,
 			who,

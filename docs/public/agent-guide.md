@@ -815,7 +815,7 @@ Attempt. Event content carries identifiers, never instructions or credentials.
 
 ### Local dispatcher
 
-`tedix lane serve --executor <codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|any-local>` runs on a
+`tedix lane serve --executor <codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|any-local>` runs on a
 person's machine and picks up Work assigned to that executor. A tedi runner
 (`--executor tedi --tedi <slug>`) has a tedi do the task in the run checkout
 through the Mac's machine tools and needs the machine's write tools switched on.
@@ -831,10 +831,10 @@ workspaces of an organization runs as two dispatchers, each with its own
 folder, lock and run state under `~/.tedix/dispatchers/`. On upgrade the
 supervisor renames a lane's folder to the new name itself.
 
-To run thread-host lanes for several projects in one organization, install one
-supervisor duty per project with `tedix lane serve --executor thread-host --project <UUID>
+To run T3 lanes for several projects in one organization, install one
+supervisor duty per project with `tedix lane serve --executor t3 --project <UUID>
 --repo <checkout> --workspace <profile> --organization <org> --install`.
-Each project has its own dispatcher lock. When replacing an older thread-host
+Each project has its own dispatcher lock. When replacing an older T3 runner
 dispatcher that used the organization-wide lock, let its in-flight Attempts
 settle before stopping it and switching that project to the new duty.
 

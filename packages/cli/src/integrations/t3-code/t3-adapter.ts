@@ -1,6 +1,6 @@
 import {
-	threadHostOptionsSchema,
-	parseThreadHostModel,
+	t3OptionsSchema,
+	parseT3Model,
 } from "@tedix/api-contract/schemas/runner-policy";
 import { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import { randomUUID } from "node:crypto";
@@ -22,16 +22,13 @@ import type {
 } from "../../agent-adapter";
 import { laneCommand } from "../../lane-command";
 import { T3Connection, T3Unavailable } from "./t3-connection";
-import {
-	type ThreadHostAdapter,
-	type ThreadHostTurnReceipt,
-} from "../../thread-host";
+import { type T3Adapter, type T3TurnReceipt } from "../../t3";
 import {
 	removeT3,
 	setupT3,
 	t3SettingsFile,
 	t3Status,
-	THREAD_HOST_PRODUCT_NAME,
+	T3_PRODUCT_NAME,
 } from "./host-setup";
 
 const minimumT3Version = "0.1.13";
@@ -78,10 +75,10 @@ const runIdSchema = z
 	.regex(/^(?:[\w:-]|%[\da-fA-F]{2})+$/)
 	.max(200);
 
-type Options = z.infer<typeof threadHostOptionsSchema>;
+type Options = z.infer<typeof t3OptionsSchema>;
 
 function t3Selection(value: string | undefined, options?: Options) {
-	const { provider, model } = parseThreadHostModel(value);
+	const { provider, model } = parseT3Model(value);
 	return {
 		instanceId: provider,
 		model,
@@ -994,7 +991,7 @@ function watchT3Turn(
 	);
 }
 
-async function recoverT3Run(threadId: string, pending: ThreadHostTurnReceipt) {
+async function recoverT3Run(threadId: string, pending: T3TurnReceipt) {
 	if (pending.runId) return pending.runId;
 	const state = await readT3Thread(threadId, 12);
 	const matches = state.messages.filter(
@@ -1079,7 +1076,7 @@ export function t3Quota(
 	return snapshot;
 }
 
-const adapter: ThreadHostAdapter = {
+const adapter: T3Adapter = {
 	capabilities: () => ({
 		resume: "native",
 		interrupt: true,
@@ -1203,7 +1200,7 @@ const adapter: ThreadHostAdapter = {
 			settings: {},
 		});
 	},
-	productName: THREAD_HOST_PRODUCT_NAME,
+	productName: T3_PRODUCT_NAME,
 	settingsPath: t3SettingsFile,
 	setup: setupT3,
 	remove: removeT3,
@@ -1246,7 +1243,7 @@ function t3Idle(thread: T3ThreadState["thread"]) {
 export default adapter;
 
 async function openT3Session(options: AgentOpenSession): Promise<AgentSession> {
-	const settings = threadHostOptionsSchema.parse(options.settings);
+	const settings = t3OptionsSchema.parse(options.settings);
 	const thread = await createT3LaneThread(
 		options.cwd,
 		options.model,
@@ -1294,9 +1291,7 @@ function t3Session(
 					state.thread.providerInstanceId !== thread.providerInstanceId ||
 					state.thread.model !== thread.model
 				)
-					throw new Error(
-						"Thread host thread model changed during this Attempt",
-					);
+					throw new Error("T3 thread model changed during this Attempt");
 				terminal = state.thread.status;
 				liveness = t3Liveness(state, turnId);
 				events.push({

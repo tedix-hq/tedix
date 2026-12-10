@@ -96,7 +96,7 @@ export interface SessionProject {
 export type DesktopApp =
 	| "chatgpt"
 	| "claude"
-	| "thread-host"
+	| "t3"
 	| "cursor"
 	| "antigravity"
 	| "devin"
@@ -133,15 +133,15 @@ export interface SetupState {
 	organizationProfiles?: { id: string; name: string }[];
 	tools: ToolRow[];
 	vaults?: VaultRow[];
-	threadHostName?: string;
+	t3Name?: string;
 	report: string;
 	sessionProjects: SessionProject[];
 	sessionsChosen: boolean;
 	repo: string;
 	steps: Record<string, StepRun>;
 	open: boolean;
-	desktopApps: Partial<Record<"thread-host", boolean>> &
-		Record<Exclude<DesktopApp, "thread-host">, boolean>;
+	desktopApps: Partial<Record<"t3", boolean>> &
+		Record<Exclude<DesktopApp, "t3">, boolean>;
 	/**
 	 * Tedix in Claude chat and Cowork: the Claude account's connector, as the
 	 * last `claude mcp list` reported it. `absent`: the account has no Tedix
@@ -272,12 +272,12 @@ export type PanelLink =
 	| "chatgpt-plugins"
 	| "install-chatgpt"
 	| "install-claude"
-	| "install-thread-host"
+	| "install-t3"
 	| "install-opencode"
 	| "claude-connectors"
 	| "connect-claude"
 	| "claude-app"
-	| "thread-host-app"
+	| "t3-app"
 	| "cursor-app"
 	| "antigravity-app"
 	| "devin-app"

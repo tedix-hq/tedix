@@ -1,3 +1,7 @@
+import {
+	currentExecutorName,
+	mapRunnerExecutorNames,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import type {
 	DispatcherHealthReport,
 	ReportedProviderModel,
@@ -46,7 +50,7 @@ export type EffortLevel = NonNullable<RunnerModelChoice["effort"]>;
 export interface ProviderDescriptor {
 	id: string;
 	name: string;
-	kind: "thread-host" | "direct";
+	kind: "t3" | "direct";
 	directExecutor?: LocalExecutor;
 	effortOptionKey?: "reasoningEffort" | "effort";
 	supportedEfforts: readonly EffortLevel[];
@@ -63,7 +67,7 @@ export function providerDescriptor(
 		return {
 			id,
 			name: listed.name,
-			kind: listed.executor === "tedi" ? "direct" : "thread-host",
+			kind: listed.executor === "tedi" ? "direct" : "t3",
 			directExecutor: listed.executor,
 			effortOptionKey: listed.effortOption,
 			supportedEfforts: listed.efforts,
@@ -72,7 +76,7 @@ export function providerDescriptor(
 	return {
 		id,
 		name: formatProviderName(id),
-		kind: id === "tedi" ? "direct" : "thread-host",
+		kind: id === "tedi" ? "direct" : "t3",
 		supportedEfforts: ["low", "medium", "high"],
 		defaultBilling: "Configured provider",
 	};
@@ -86,7 +90,7 @@ export function formatProviderName(
 	const listed = providers?.[id]?.name;
 	if (listed) return listed;
 	if (id === "claude-code") return "Claude Code";
-	if (id === "thread-host") return "Thread host";
+	if (id === "t3") return "T3";
 	if (id.startsWith("acpRegistry_")) {
 		const slug = id.slice("acpRegistry_".length);
 		return slug.charAt(0).toUpperCase() + slug.slice(1);
@@ -94,7 +98,7 @@ export function formatProviderName(
 	return id.charAt(0).toUpperCase() + id.slice(1);
 }
 
-export function splitThreadHostModel(fullModel: string): {
+export function splitT3Model(fullModel: string): {
 	providerId: string;
 	modelSlug: string;
 } | null {
@@ -132,7 +136,7 @@ export function readTierProviderCell(
 	providerId: string,
 	tier: RoutingTier,
 ): TierProviderCell {
-	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
+	const menu = policy.routing.tools?.["t3"]?.menu ?? [];
 	const prefix = `${providerId}/`;
 	const menuChoice = menu.find(
 		(choice) => choice.difficulty === tier && choice.model.startsWith(prefix),
@@ -155,7 +159,7 @@ export function readTierProviderCell(
 	const matchingRule = policy.routing.rules.find((rule) => rule.name === tier);
 	const route = matchingRule?.routes.find(
 		(r) =>
-			r.executor === "thread-host" &&
+			r.executor === "t3" &&
 			r.model?.startsWith(prefix) &&
 			(r.tier === tier || r.tier === undefined),
 	);
@@ -194,7 +198,7 @@ export function readTierProviderCell(
 export interface ProviderSummary {
 	id: string;
 	name: string;
-	kind: "thread-host" | "direct";
+	kind: "t3" | "direct";
 	directExecutor?: LocalExecutor;
 	connected: boolean | null;
 	statusLabel: string;
@@ -258,7 +262,7 @@ function collectPolicyModelsByProvider(
 	const result = new Map<string, Set<string>>();
 	const add = (fullModel: string | undefined) => {
 		if (!fullModel) return;
-		const parsed = splitThreadHostModel(fullModel);
+		const parsed = splitT3Model(fullModel);
 		if (!parsed) return;
 		let set = result.get(parsed.providerId);
 		if (!set) {
@@ -267,12 +271,12 @@ function collectPolicyModelsByProvider(
 		}
 		set.add(parsed.modelSlug);
 	};
-	for (const choice of policy.routing.tools?.["thread-host"]?.menu ?? []) {
+	for (const choice of policy.routing.tools?.["t3"]?.menu ?? []) {
 		add(choice.model);
 	}
 	for (const rule of policy.routing.rules) {
 		for (const route of rule.routes) {
-			if (route.executor === "thread-host") add(route.model);
+			if (route.executor === "t3") add(route.model);
 		}
 	}
 	return result;
@@ -285,7 +289,7 @@ export function resolveProviderSummaries(
 ): ProviderSummary[] {
 	const liveMap = collectLiveProvidersFromHealth(healthReports);
 	const policyModels = collectPolicyModelsByProvider(policy);
-	const menu = policy.routing.tools?.["thread-host"]?.menu ?? [];
+	const menu = policy.routing.tools?.["t3"]?.menu ?? [];
 
 	const providers = effectiveProviders(policy);
 	// A provider that only serves chat has no coding routes to summarize.
@@ -302,11 +306,11 @@ export function resolveProviderSummaries(
 	const freshRunnerCount = healthReports.filter(
 		(r) => r.running && !r.stale,
 	).length;
-	const freshThreadHost = healthReports.some(
+	const freshT3 = healthReports.some(
 		(r) =>
 			r.running &&
 			!r.stale &&
-			(r.executor === "thread-host" || r.executor === "any-local"),
+			(r.executor === "t3" || r.executor === "any-local"),
 	);
 
 	return providerIds.map((id) => {
@@ -350,7 +354,7 @@ export function resolveProviderSummaries(
 		const enabledInRunners =
 			desc.kind === "direct"
 				? policy.runners.includes(desc.directExecutor ?? "tedi")
-				: policy.runners.includes("thread-host") ||
+				: policy.runners.includes("t3") ||
 					policy.runners.includes("any-local") ||
 					(desc.directExecutor
 						? policy.runners.includes(desc.directExecutor)
@@ -399,7 +403,7 @@ export function resolveProviderSummaries(
 			connected = true;
 			statusLabel = "Connected";
 			statusTone = "success";
-		} else if (freshThreadHost && activeTierCount > 0) {
+		} else if (freshT3 && activeTierCount > 0) {
 			connected = null;
 			statusLabel = "Configured";
 			statusTone = "secondary";
@@ -453,7 +457,7 @@ export function resolveProviderSummaries(
 	});
 }
 
-function buildThreadHostOptions(
+function buildT3Options(
 	providers: RunnerProviders,
 	providerId: string,
 	effort: EffortLevel | null,
@@ -498,7 +502,7 @@ function buildMenuChoice(
 
 /**
  * Updates one (provider, tier) cell in the runner policy, keeping both
- * `tools["thread-host"].menu` and `rules` synchronized.
+ * `tools["t3"].menu` and `rules` synchronized.
  */
 export function updateTierProviderCell(
 	policy: OrganizationRunnerPolicy,
@@ -515,9 +519,8 @@ export function updateTierProviderCell(
 	const prefix = `${providerId}/`;
 
 	const existingTools = cloned.routing.tools ?? {};
-	const existingHost = existingTools["thread-host"] ?? {
-		strengths:
-			"Default for most coding across connected thread-host providers.",
+	const existingHost = existingTools["t3"] ?? {
+		strengths: "Default for most coding across connected T3 providers.",
 	};
 	const existingMenu = [...(existingHost.menu ?? [])];
 
@@ -527,7 +530,7 @@ export function updateTierProviderCell(
 			?.context ??
 		providerDescriptor(providers, providerId).defaultBilling;
 
-	// 1. Update thread-host menu
+	// 1. Update T3 menu
 	const firstMatchIndex = existingMenu.findIndex(
 		(c) => c.difficulty === tier && c.model.startsWith(prefix),
 	);
@@ -552,22 +555,22 @@ export function updateTierProviderCell(
 
 	cloned.routing.tools = {
 		...existingTools,
-		"thread-host": {
+		t3: {
 			...existingHost,
 			...(filteredMenu.length > 0 ? { menu: filteredMenu } : {}),
 		},
 	};
 	if (filteredMenu.length === 0) {
-		delete cloned.routing.tools["thread-host"]!.menu;
+		delete cloned.routing.tools["t3"]!.menu;
 	}
 
 	// 2. Synchronize rules that carry this tier's routes
 	const newOptions = next
-		? buildThreadHostOptions(providers, providerId, next.effort)
+		? buildT3Options(providers, providerId, next.effort)
 		: undefined;
 	const newRoute = next
 		? {
-				executor: "thread-host" as const,
+				executor: "t3" as const,
 				model: `${providerId}/${next.modelSlug.trim()}`,
 				tier,
 				...(newOptions ? { options: newOptions } : {}),
@@ -585,7 +588,7 @@ export function updateTierProviderCell(
 		const routes = [...rule.routes];
 		const matchIdx = routes.findIndex(
 			(r) =>
-				r.executor === "thread-host" &&
+				r.executor === "t3" &&
 				r.model?.startsWith(prefix) &&
 				(r.tier === tier || (r.tier === undefined && rule.name === tier)),
 		);
@@ -607,7 +610,7 @@ export function updateTierProviderCell(
 			const remaining = routes.filter(
 				(r) =>
 					!(
-						r.executor === "thread-host" &&
+						r.executor === "t3" &&
 						r.model?.startsWith(prefix) &&
 						(r.tier === tier || (r.tier === undefined && rule.name === tier))
 					),
@@ -707,8 +710,8 @@ export function readTierFallbackRoutes(
 	const routes: TierFallbackRoute[] = [];
 	for (const [index, route] of rule.routes.entries()) {
 		if (route.tier && route.tier !== tier) continue;
-		if (route.executor === "thread-host" && route.model) {
-			const parsed = splitThreadHostModel(route.model);
+		if (route.executor === "t3" && route.model) {
+			const parsed = splitT3Model(route.model);
 			const effort =
 				typeof route.options?.reasoningEffort === "string"
 					? route.options.reasoningEffort
@@ -808,6 +811,14 @@ export function diffRunnerPolicies(
 	if (!previous) {
 		return ["Created initial organization runner policy."];
 	}
+	previous = {
+		...previous,
+		routing: mapRunnerExecutorNames(previous.routing, currentExecutorName),
+	};
+	next = {
+		...next,
+		routing: mapRunnerExecutorNames(next.routing, currentExecutorName),
+	};
 	const lines: string[] = [];
 
 	// 1. Compare tier x provider cells
@@ -821,8 +832,8 @@ export function diffRunnerPolicies(
 			.map(([id]) => id),
 	);
 	for (const p of [previous, next]) {
-		for (const choice of p.routing.tools?.["thread-host"]?.menu ?? []) {
-			const parsed = splitThreadHostModel(choice.model);
+		for (const choice of p.routing.tools?.["t3"]?.menu ?? []) {
+			const parsed = splitT3Model(choice.model);
 			if (parsed) allProviders.add(parsed.providerId);
 		}
 	}

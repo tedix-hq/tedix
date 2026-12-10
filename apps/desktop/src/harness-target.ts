@@ -11,16 +11,16 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { findCommand, run, toolPath } from "./shell";
-import { THREAD_HOST_DESKTOP_SPEC } from "./thread-host-target";
+import { T3_DESKTOP_SPEC } from "./t3-target";
 
 /** Each Mac app's usual file name and the identifier it keeps when renamed or moved. */
 const APPS = {
 	chatgpt: { file: "ChatGPT.app", bundle: "com.openai.codex" },
 	claude: { file: "Claude.app", bundle: "com.anthropic.claudefordesktop" },
-	"thread-host": {
-		file: THREAD_HOST_DESKTOP_SPEC.file,
-		altFiles: THREAD_HOST_DESKTOP_SPEC.altFiles,
-		bundle: THREAD_HOST_DESKTOP_SPEC.bundle,
+	t3: {
+		file: T3_DESKTOP_SPEC.file,
+		altFiles: T3_DESKTOP_SPEC.altFiles,
+		bundle: T3_DESKTOP_SPEC.bundle,
 	},
 	antigravity: { file: "Antigravity.app", bundle: "com.google.antigravity" },
 	cursor: { file: "Cursor.app", bundle: "com.todesktop.230313mzl4w4u92" },
@@ -37,10 +37,10 @@ const HOSTS = {
 		executable: "codex-cli/bin/codex",
 	},
 	claude: { app: "claude", name: "Claude Code in Claude Desktop" },
-	"thread-host": {
-		app: "thread-host",
-		name: THREAD_HOST_DESKTOP_SPEC.name,
-		commands: THREAD_HOST_DESKTOP_SPEC.commands,
+	t3: {
+		app: "t3",
+		name: T3_DESKTOP_SPEC.name,
+		commands: T3_DESKTOP_SPEC.commands,
 	},
 	antigravity: {
 		app: "antigravity",

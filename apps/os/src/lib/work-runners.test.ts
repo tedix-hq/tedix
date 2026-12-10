@@ -607,7 +607,7 @@ describe("runnerQuotaSummary", () => {
 });
 
 it("keeps a running Codex session on a fresh idle host report", () => {
-	const host = makeReport({ executor: "thread-host", lane: "lane-host" });
+	const host = makeReport({ executor: "t3", lane: "lane-host" });
 	const group = groupRunnersByMachine([host], NOW).active[0]!;
 	const running = [
 		{
@@ -618,7 +618,7 @@ it("keeps a running Codex session on a fresh idle host report", () => {
 				expiresAt: "2026-11-28T17:30:00.000Z",
 				metadata: {
 					machineName: "Dev MacBook",
-					routing: { executor: "thread-host", modelProvider: "codex" },
+					routing: { executor: "t3", modelProvider: "codex" },
 				},
 			},
 			workItem: { id: "work-1", title: "Fix it" },

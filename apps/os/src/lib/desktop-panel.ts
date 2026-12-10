@@ -32,24 +32,18 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	t3: "T3",
 	"any-local": "Any agent",
 };
 
 /** The Mac app each coding tool comes with, for its icon and app links. */
 export const TOOL_APPS: Record<
 	string,
-	| "chatgpt"
-	| "claude"
-	| "thread-host"
-	| "cursor"
-	| "antigravity"
-	| "devin"
-	| "opencode"
+	"chatgpt" | "claude" | "t3" | "cursor" | "antigravity" | "devin" | "opencode"
 > = {
 	codex: "chatgpt",
 	claude: "claude",
-	"thread-host": "thread-host",
+	t3: "t3",
 	cursor: "cursor",
 	antigravity: "antigravity",
 	devin: "devin",
@@ -115,7 +109,7 @@ export const connected = (tool: ToolRow) =>
 	tool.enabled &&
 	(tool.account === "signed-in" ||
 		(tool.account === "unknown" &&
-			(tool.id === "thread-host" ||
+			(tool.id === "t3" ||
 				tool.id === "cursor" ||
 				tool.id === "antigravity" ||
 				tool.id === "devin" ||
@@ -242,7 +236,7 @@ export function agentConnectionProblem(input: {
 const APP_LINK_FOR_TOOL: Record<string, PanelLink> = {
 	claude: "claude-app",
 	chatgpt: "chatgpt-app",
-	"thread-host": "thread-host-app",
+	t3: "t3-app",
 	cursor: "cursor-app",
 	antigravity: "antigravity-app",
 	devin: "devin-app",

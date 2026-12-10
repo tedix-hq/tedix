@@ -14,7 +14,7 @@ import {
 	adapterConformance,
 	type AdapterFixture,
 } from "../../agent-conformance.test-support";
-import { loadThreadHost } from "../../thread-host";
+import { loadT3 } from "../../t3";
 import { agentProcess } from "../../agent-process";
 
 type HostRow = {
@@ -188,7 +188,7 @@ if (args[0] === '--version') {
 		process.env.T3CODE_HOME = directory;
 		process.env.T3CODE_CLI_PATH = cli;
 		fixture = {
-			adapter: await loadThreadHost(),
+			adapter: await loadT3(),
 			cwd: directory,
 			model: "test/test",
 			timeoutSetup: () => writeFileSync(join(directory, "timeout"), ""),
@@ -230,9 +230,9 @@ if (args[0] === '--version') {
 		if (directory) rmSync(directory, { recursive: true, force: true });
 	});
 
-	adapterConformance("thread-host", () => fixture);
+	adapterConformance("t3", () => fixture);
 } else {
-	it("runs thread-host conformance in its own host process", async () => {
+	it("runs T3 conformance in its own host process", async () => {
 		// Second guard in case only the marker is lost: a spawned file never spawns.
 		const depth = Number(process.env[SPAWN_DEPTH] ?? 0);
 		if (depth > 0)

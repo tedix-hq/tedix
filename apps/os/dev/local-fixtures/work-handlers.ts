@@ -87,14 +87,7 @@ type LocalRunMessage = {
 };
 const localRunMessages: LocalRunMessage[] = [];
 const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
-	runners: [
-		"any-local",
-		"codex",
-		"claude-code",
-		"opencode",
-		"tedi",
-		"thread-host",
-	],
+	runners: ["any-local", "codex", "claude-code", "opencode", "tedi", "t3"],
 	routing: {
 		version: 1,
 		nearLimitPercent: 10,
@@ -102,7 +95,7 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 		decide: "clef",
 		explorationShare: 0.15,
 		tools: {
-			"thread-host": {
+			t3: {
 				strengths:
 					"Default for most coding across Codex, Claude, OpenCode, Antigravity and Devin.",
 				menu: [
@@ -138,7 +131,7 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 				risks: ["high", "critical"],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "claudeAgent/claude-opus-5-5",
 						tier: "hard",
 						options: { effort: "high" },
@@ -152,7 +145,7 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "codex/gpt-6.1-terra",
 						tier: "mechanical",
 						options: { reasoningEffort: "medium" },
@@ -166,7 +159,7 @@ const SAMPLE_RUNNER_POLICY: OrganizationRunnerPolicy = {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: "t3",
 						model: "codex/gpt-6.2-sol",
 						tier: "general",
 						options: { reasoningEffort: "medium" },

@@ -54,7 +54,7 @@ const providerNames: Record<string, string> = {
 	codex: "Codex",
 	"claude-code": "Claude",
 	claude: "Claude",
-	"thread-host": "Thread host",
+	t3: "T3",
 	opencode: "OpenCode",
 	antigravity: "Antigravity",
 	tedi: "Tedis",

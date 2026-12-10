@@ -65,7 +65,7 @@ const HOST_BOUNDARIES = new Set([
 	"opencode-config.ts",
 	"opencode-lane-env.ts",
 	"tedi-lane-turn.ts",
-	"thread-host.ts",
+	"t3.ts",
 ]);
 
 function unwrapExpression(node: AstNode): AstNode {

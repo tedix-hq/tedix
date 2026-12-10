@@ -1,3 +1,4 @@
+import { LEGACY_T3_EXECUTOR } from "../utils/legacy-executor-name";
 import * as z from "zod";
 
 export const BuiltInLocalExecutorSchema = z.enum([
@@ -7,7 +8,7 @@ export const BuiltInLocalExecutorSchema = z.enum([
 	"antigravity",
 	"opencode",
 	"devin",
-	"thread-host",
+	"t3",
 	"tedi",
 ]);
 
@@ -18,5 +19,6 @@ export const ConfiguredLocalExecutorSchema = z
 
 export const LocalExecutorSchema = z.union([
 	BuiltInLocalExecutorSchema,
+	z.literal(LEGACY_T3_EXECUTOR),
 	ConfiguredLocalExecutorSchema,
 ]);

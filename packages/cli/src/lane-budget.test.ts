@@ -166,7 +166,7 @@ it("prices Codex usage from window tokens without a quota change", async () => {
 	expect(await estimate(Date.parse("2026-11-29T23:59:00Z"))).toBeUndefined();
 });
 
-it("prices thread host tokens against the account-wide weekly allowance", async () => {
+it("prices T3 tokens against the account-wide weekly allowance", async () => {
 	const startedAt = Date.parse("2026-12-03T22:00:00Z");
 	const finishedAt = startedAt + 60_000;
 	const resetAt = Date.parse("2026-12-07T04:00:00Z");
@@ -215,7 +215,7 @@ it("prices thread host tokens against the account-wide weekly allowance", async 
 	);
 	const terms = resolveAttemptPricing(
 		{ attemptPricing: { "claude-code": pricing } },
-		"thread-host",
+		"t3",
 		"claudeAgent",
 		"claude-sonnet-5-5",
 	);
@@ -685,7 +685,7 @@ it("shares budget probes until the cache expires and retries rejected reads", as
 	expect(calls).toBe(3);
 });
 
-it("prefers an eligible thread host account and falls back when its sample is stale", async () => {
+it("prefers an eligible T3 account and falls back when its sample is stale", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "lane-codex-usage-test-"));
 	dirs.push(dir);
 	const now = Date.now();

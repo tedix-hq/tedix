@@ -57,7 +57,7 @@ const AGENTS: Record<string, string> = {
 	cursor: "Cursor",
 	opencode: "OpenCode",
 	devin: "Devin",
-	"thread-host": "Thread host",
+	t3: "T3",
 	tedi: "Tedi",
 };
 const COST_TRENDS: Record<string, string> = {

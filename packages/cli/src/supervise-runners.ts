@@ -3,6 +3,11 @@ import {
 	runnerExecutorSchema,
 	tediSlugSchema,
 } from "@tedix/api-contract/schemas/runner-policy";
+import {
+	isT3Executor,
+	LEGACY_T3_EXECUTOR,
+	storedExecutorName,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -232,11 +237,12 @@ function laneScope(
 	runner: Pick<RunnerDuty, "executor"> &
 		Partial<Pick<RunnerDuty, "project" | "repo">>,
 ) {
-	if (runner.executor === "thread-host" && runner.project)
-		return `${runner.executor}:${runner.project}`;
+	const stored = storedExecutorName(runner.executor);
+	if (isT3Executor(runner.executor) && runner.project)
+		return `${stored}:${runner.project}`;
 	if (runner.executor === "any-local" && (runner.project ?? runner.repo))
 		return `${runner.executor}:${runner.project ?? "-"}:${runner.repo ?? "-"}`;
-	return runner.executor;
+	return stored;
 }
 
 function laneHash(input: string) {
@@ -245,7 +251,7 @@ function laneHash(input: string) {
 
 /**
  * The dispatcher directory name: one lane per workspace, organization and
- * executor. Thread-host duties use one dispatcher per project. Scoped
+ * executor. T3 runner duties use one dispatcher per project. Scoped
  * any-local duties carry both the project and the repo in their key.
  */
 export function runnerKey(
@@ -393,7 +399,13 @@ function runnersPath(env: NodeJS.ProcessEnv): string {
 export function readRunnerDuties(env: NodeJS.ProcessEnv): RunnerDuty[] {
 	const path = runnersPath(env);
 	if (!existsSync(path)) return [];
-	return fileSchema.parse(JSON.parse(readFileSync(path, "utf8"))).runners;
+	const { runners } = fileSchema.parse(JSON.parse(readFileSync(path, "utf8")));
+	// Keep the installed configuration readable by the previous CLI during rollout.
+	return runners.map((runner) =>
+		runner.executor === LEGACY_T3_EXECUTOR
+			? { ...runner, executor: "t3" }
+			: runner,
+	);
 }
 
 function writeRunnerDuties(
@@ -404,7 +416,17 @@ function writeRunnerDuties(
 	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
 	writeFileSync(
 		`${path}.tmp`,
-		`${JSON.stringify({ version: 1, runners }, null, "\t")}\n`,
+		`${JSON.stringify(
+			{
+				version: 1,
+				runners: runners.map((runner) => ({
+					...runner,
+					executor: storedExecutorName(runner.executor),
+				})),
+			},
+			null,
+			"\t",
+		)}\n`,
 		{ mode: 0o600 },
 	);
 	renameSync(`${path}.tmp`, path);

@@ -90,7 +90,7 @@ export function readWorkAttemptTelemetry(
 	const routing = isRecord(metadata.routing) ? metadata.routing : {};
 	const executor = nonEmptyText(routing.executor);
 	const provider =
-		executor === "thread-host" ? nonEmptyText(routing.modelProvider) : null;
+		executor === "t3" ? nonEmptyText(routing.modelProvider) : null;
 	const runner = executor ? runnerExecutorName(executor) : null;
 	const exploration = isRecord(routing.exploration) ? routing.exploration : {};
 	const usualRunner = nonEmptyText(exploration.topPick);

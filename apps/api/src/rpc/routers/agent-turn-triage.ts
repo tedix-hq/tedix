@@ -1,3 +1,4 @@
+import { isT3Executor } from "@tedix/api-contract/utils/legacy-executor-name";
 import { clefWorkTriageChoice } from "../../services/work-triage-choice";
 import { announceCommittedSupervisorChange } from "@tedix/db/core-store/work-change";
 import { baseErrorConstructors } from "@tedix/api-contract/errors";
@@ -967,7 +968,7 @@ async function decideTool(
 					}
 					const provider =
 						capacity?.provider ??
-						(tool.executor === "thread-host" && settings
+						(isT3Executor(tool.executor) && settings
 							? settings.model.split("/", 1)[0]
 							: undefined);
 					// A route keeps its key when the runner filters or reorders the menu.
@@ -1000,11 +1001,11 @@ async function decideTool(
 		Array.from(choices, async ([key, { tool, settings, provider }]) => {
 			let unitCost: number | null | undefined = settings?.unitCost;
 			if (unitCost === undefined) {
-				// Pricing is configured per thread-host provider instance, so
+				// Pricing is configured per t3 provider instance, so
 				// "opencode/azure" prices as "opencode".
 				const inferredProvider =
 					provider?.split("/", 1)[0] ??
-					(tool.executor === "tedi" || tool.executor === "thread-host"
+					(tool.executor === "tedi" || isT3Executor(tool.executor)
 						? undefined
 						: tool.executor);
 				const orgPricing = await resolveOrganizationAttemptPricing(
@@ -1021,7 +1022,7 @@ async function decideTool(
 				} else if (inferredProvider) {
 					const choiceModel = settings?.model ?? null;
 					const bareChoiceModel =
-						tool.executor === "thread-host" && choiceModel?.includes("/")
+						isT3Executor(tool.executor) && choiceModel?.includes("/")
 							? choiceModel.slice(choiceModel.indexOf("/") + 1)
 							: choiceModel;
 					const choiceEffort = settings
@@ -1218,9 +1219,9 @@ async function decideTool(
 			const routeBySlug = new Map<string, (typeof scoring.choices)[number]>();
 			const criteria = Object.fromEntries(
 				scoring.choices.map((choice) => {
-					// A thread-host model path already starts with the runner name.
+					// A t3 model path already starts with the runner name.
 					const name =
-						choice.tool === "thread-host" && choice.model?.includes("/")
+						isT3Executor(choice.tool) && choice.model?.includes("/")
 							? choice.model
 							: [choice.tool, choice.model].filter(Boolean).join("-");
 					const base =

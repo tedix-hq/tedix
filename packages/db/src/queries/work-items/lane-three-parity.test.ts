@@ -1092,7 +1092,7 @@ for (const store of ["d1", "postgres"] as const)
 			const orgId = "orchard";
 			const workItemId = "prune-landed-lane";
 			const attemptId = `${workItemId}-attempt-1`;
-			const executor = { type: "external_agent", id: "thread-host" } as const;
+			const executor = { type: "external_agent", id: "t3" } as const;
 			const runner = { type: "tedi", id: "gardener" } as const;
 			// A landing on version 1 that is no longer handed in for a Check, as
 			// older landings are; owner edits since then moved the Work to version 3.

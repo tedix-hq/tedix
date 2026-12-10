@@ -257,7 +257,7 @@ describe("WorkItemRunView", () => {
 					outcome: null,
 					metadata: {
 						routing: {
-							executor: "thread-host",
+							executor: "t3",
 							modelProvider: "codex",
 							rule: "important",
 							configuredModel: "configured-model",
@@ -276,7 +276,7 @@ describe("WorkItemRunView", () => {
 			]),
 		);
 		expect(facts).toMatchObject({
-			Runner: `${runnerExecutorName("thread-host")} (Codex)`,
+			Runner: `${runnerExecutorName("t3")} (Codex)`,
 			Model: "actual-model",
 			"Routing rule": "important",
 			"Why it was chosen":

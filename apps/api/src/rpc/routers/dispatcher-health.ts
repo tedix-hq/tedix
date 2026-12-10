@@ -1,3 +1,7 @@
+import {
+	mapRunnerExecutorNames,
+	storedExecutorName,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import { gatewayEndpoint } from "@tedix/api-contract/utils/gateway-endpoint";
 import { azureKeyResource } from "@tedix/api-contract/utils/runner-providers";
 import { getOrgSecret } from "@tedix/db/queries/organization-secrets";
@@ -183,6 +187,17 @@ const setRunnerPolicy = os.setRunnerPolicy
 		const revision = await appendRunnerPolicyRevision(context.db, {
 			organizationId,
 			...input,
+			policy: {
+				...input.policy,
+				routing: mapRunnerExecutorNames(
+					input.policy.routing,
+					storedExecutorName,
+				),
+				runners: mapRunnerExecutorNames(
+					input.policy.runners,
+					storedExecutorName,
+				),
+			},
 			updatedAt: new Date().toISOString(),
 			updatedBy,
 		});

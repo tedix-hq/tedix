@@ -15,7 +15,7 @@ import { withFileLockSync } from "../../local-file-lock";
 
 const T3_TEDIX_CONNECT_URL = "https://connect.mcp.tedix.dev/mcp";
 
-export const THREAD_HOST_PRODUCT_NAME = "T3 Code";
+export const T3_PRODUCT_NAME = "T3 Code";
 
 export function t3DataDirectory(env: NodeJS.ProcessEnv = process.env): string {
 	return env.T3CODE_HOME || join(homedir(), ".t3");
@@ -174,8 +174,8 @@ export function removeT3(env: NodeJS.ProcessEnv = process.env): string[] {
 	});
 }
 
-export interface ThreadHostSetupStatus {
-	host: "thread-host";
+export interface T3SetupStatus {
+	host: "t3";
 	name: string;
 	found: boolean;
 	installed: boolean;
@@ -186,9 +186,7 @@ export interface ThreadHostSetupStatus {
 	problem?: string;
 }
 
-export function t3Status(
-	env: NodeJS.ProcessEnv = process.env,
-): ThreadHostSetupStatus {
+export function t3Status(env: NodeJS.ProcessEnv = process.env): T3SetupStatus {
 	const command = findT3Command(env);
 	const dataDir = t3DataDirectory(env);
 	const found = Boolean(command) || existsSync(dataDir);
@@ -216,7 +214,7 @@ export function t3Status(
 	} catch {
 		serverRunning = false;
 	}
-	let account: ThreadHostSetupStatus["account"] = "unknown";
+	let account: T3SetupStatus["account"] = "unknown";
 	try {
 		const settingsPath = t3SettingsFile(env);
 		if (existsSync(settingsPath)) {
@@ -234,8 +232,8 @@ export function t3Status(
 		account = "unknown";
 	}
 	return {
-		host: "thread-host",
-		name: THREAD_HOST_PRODUCT_NAME,
+		host: "t3",
+		name: T3_PRODUCT_NAME,
 		found,
 		installed,
 		enabled,

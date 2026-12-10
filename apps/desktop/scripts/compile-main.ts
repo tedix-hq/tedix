@@ -10,10 +10,10 @@ if (existsSync(integrationsRoot)) {
 		const candidate = join(integrationsRoot, entry.name, "desktop-target.ts");
 		if (!existsSync(candidate)) continue;
 		const mod = (await import(candidate)) as {
-			threadHostDesktopConfig?: unknown;
+			t3DesktopConfig?: unknown;
 		};
-		if (mod.threadHostDesktopConfig) {
-			configExpr = JSON.stringify(mod.threadHostDesktopConfig);
+		if (mod.t3DesktopConfig) {
+			configExpr = JSON.stringify(mod.t3DesktopConfig);
 			break;
 		}
 	}
@@ -27,7 +27,7 @@ const proc = Bun.spawnSync(
 		"--define",
 		`DESKTOP_CHANNEL=${JSON.stringify(channel)}`,
 		"--define",
-		`__TEDIX_DESKTOP_THREAD_HOST_CONFIG__=${configExpr}`,
+		`__TEDIX_DESKTOP_T3_CONFIG__=${configExpr}`,
 		"src/main.ts",
 		"src/preload.ts",
 		"src/local-model-preload.ts",

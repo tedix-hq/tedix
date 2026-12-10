@@ -1,4 +1,8 @@
 import {
+	LEGACY_T3_EXECUTOR,
+	storedExecutorName,
+} from "@tedix/api-contract/utils/legacy-executor-name";
+import {
 	organizationRunnerPolicySchema,
 	platformRunnerPolicy,
 	type LaneExecutionSettings,
@@ -121,10 +125,10 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 			| undefined,
 		launches: [] as string[][],
 		events: [] as string[],
-		threadHostProviders: ["example"],
-		threadHostAdmissions: [] as Array<{
+		t3Providers: ["example"],
+		t3Admissions: [] as Array<{
 			session?: string;
-			threadHostThreadId?: string;
+			t3ThreadId?: string;
 		}>,
 		items: undefined as DispatchItem[] | undefined,
 		onLaunch: undefined as
@@ -181,17 +185,17 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 				mkdirSync(destination, { recursive: true });
 				return destination;
 			},
-			threadHostProbe: async () => ({
+			t3Probe: async () => ({
 				environmentId: "build-mac",
 				capabilities: [],
-				providers: control.threadHostProviders.map((id) => ({
+				providers: control.t3Providers.map((id) => ({
 					id,
 					available: true,
 					headroom: () => undefined,
 				})),
 			}),
 			prepareHostedSession: async (_executor, { model }) => {
-				control.events.push("native-thread-host");
+				control.events.push("native-t3");
 				return {
 					thread: {
 						id: "33333333-3333-4333-8333-000000000001",
@@ -254,7 +258,11 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						: [query.executor];
 					const matches = allItems().filter(
 						(row) =>
-							executors.includes(row.executorId ?? row.metadata?.executor) &&
+							executors.includes(
+								storedExecutorName(
+									String(row.executorId ?? row.metadata?.executor),
+								),
+							) &&
 							(!query.idPrefix || row.id.startsWith(query.idPrefix)),
 					);
 					const offset = query.offset ?? 0;
@@ -358,12 +366,12 @@ function fixture(configured = true, settings: LaneExecutionSettings = {}) {
 						control.admittedSession = env.TEDIX_AGENT_SESSION;
 					if (
 						args[4] === "work" &&
-						env.TEDIX_AGENT_SESSION?.startsWith("thread-host:")
+						env.TEDIX_AGENT_SESSION?.startsWith("t3:")
 					) {
 						const input = JSON.parse(args[args.indexOf("--input") + 1]!);
-						control.threadHostAdmissions.push({
+						control.t3Admissions.push({
 							session: env.TEDIX_AGENT_SESSION,
-							threadHostThreadId: input.metadata.threadHostThreadId,
+							t3ThreadId: input.metadata.t3ThreadId,
 						});
 					}
 					const target = itemById(args[6]);
@@ -1115,9 +1123,9 @@ printf '%s\n' 'TEDIX_LANE_RESULT ${JSON.stringify(result)}'
 	const previousConfig = process.env.TEDIX_CONFIG_DIR;
 	const previousT3 = process.env.T3CODE_CLI_PATH;
 	try {
-		// The listing reads machine state and probes the thread host without a route to it.
+		// The listing reads machine state and probes the T3 runner without a route to it.
 		process.env.TEDIX_CONFIG_DIR = f.dir;
-		process.env.T3CODE_CLI_PATH = join(f.dir, "missing-thread-host-cli");
+		process.env.T3CODE_CLI_PATH = join(f.dir, "missing-t3-cli");
 		expect(
 			await runLaneRouting(["--routing-config", routingConfig, "--json"]),
 		).toBe(0);
@@ -1304,22 +1312,22 @@ it("runs dispatch-plan pinned Work on its declared executor and model and skips 
 
 it("routes credit-backed Work using recent metered receipts for each provider", async () => {
 	const { control, create, dir, item, options } = fixture();
-	item.metadata = { executor: "thread-host" };
-	control.threadHostProviders = ["azure", "vertex"];
+	item.metadata = { executor: "t3" };
+	control.t3Providers = ["azure", "vertex"];
 	const policy = structuredClone(testRoutingPolicy);
 	const now = Date.now();
 	const day = 86_400_000;
 	const expiresAt = new Date(now + 5 * day).toISOString();
 	policy.startupCredits = {
-		"thread-host/azure": { balanceUsd: 50, expiresAt },
-		"thread-host/vertex": { balanceUsd: 100, expiresAt },
+		"t3/azure": { balanceUsd: 50, expiresAt },
+		"t3/vertex": { balanceUsd: 100, expiresAt },
 	};
-	policy.rules[2]!.routes = control.threadHostProviders.map((provider) => ({
-		executor: "thread-host",
+	policy.rules[2]!.routes = control.t3Providers.map((provider) => ({
+		executor: "t3",
 		model: `${provider}/test-model`,
 	}));
 	writeFileSync(options.routingConfig!, JSON.stringify(policy));
-	const dispatcher = create({ executor: "thread-host" });
+	const dispatcher = create({ executor: "t3" });
 	const receipts = [
 		{ provider: "azure", cost: 15, age: day / 2 },
 		{ provider: "vertex", cost: 15, age: day / 2 },
@@ -1332,7 +1340,7 @@ it("routes credit-backed Work using recent metered receipts for each provider", 
 	] of receipts.entries()) {
 		const itemId = `22222222-2222-4222-8222-22222222222${index}`;
 		writeFileSync(
-			join(dir, "thread-host", `${itemId}-1.json`),
+			join(dir, "t3", `${itemId}-1.json`),
 			JSON.stringify({
 				itemId,
 				version: 1,
@@ -1340,7 +1348,7 @@ it("routes credit-backed Work using recent metered receipts for each provider", 
 				outcome: "succeeded",
 				attemptId: `33333333-3333-4333-8333-33333333333${index}`,
 				routing: {
-					executor: "thread-host",
+					executor: "t3",
 					configuredModel: `${provider}/other-model`,
 				},
 				telemetry: { finishedAt: new Date(now - age).toISOString() },
@@ -1351,7 +1359,7 @@ it("routes credit-backed Work using recent metered receipts for each provider", 
 	}
 	await pass(dispatcher);
 	const receipt = JSON.parse(
-		readFileSync(join(dir, "thread-host", `${item.id}-1.json`), "utf8"),
+		readFileSync(join(dir, "t3", `${item.id}-1.json`), "utf8"),
 	);
 	expect(receipt.routing).toMatchObject({
 		configuredModel: "vertex/test-model",
@@ -1663,50 +1671,48 @@ it("starts a fresh pinned session when a retained session reports another model"
 	expect(args[args.indexOf("--model") + 1]).toBe("claude-opus-5-5-medium");
 });
 
-it("runs tiered thread-host Work on its routed model when routing passes over its model pin", async () => {
+it("runs tiered t3 Work on its routed model when routing passes over its model pin", async () => {
 	// Work 23f392ac: a pin to a model no route lists refused every session.
 	const { control, create, dir, item, options } = fixture();
-	item.metadata = { executor: "thread-host" };
+	item.metadata = { executor: "t3" };
 	const policy = structuredClone(testRoutingPolicy);
 	policy.rules[2]!.routes = (["mechanical", "general", "hard"] as const).map(
-		(tier) => ({ executor: "thread-host", model: "example/test-model", tier }),
+		(tier) => ({ executor: "t3", model: "example/test-model", tier }),
 	);
 	policy.workModels = [
 		{
 			workItemId: item.id,
-			executor: "thread-host",
+			executor: "t3",
 			model: "opencode/amazon-bedrock/us.anthropic.claude-opus-5-5",
 		},
 	];
 	writeFileSync(options.routingConfig!, JSON.stringify(policy));
-	const dispatcher = create({ executor: "thread-host" });
+	const dispatcher = create({ executor: "t3" });
 	await pass(dispatcher);
-	expect(control.events.filter((e) => e === "native-thread-host")).toHaveLength(
-		1,
-	);
+	expect(control.events.filter((e) => e === "native-t3")).toHaveLength(1);
 	expect(control.launches).toHaveLength(1);
-	const log = readFileSync(join(dir, "thread-host", "dispatcher.log"), "utf8");
+	const log = readFileSync(join(dir, "t3", "dispatcher.log"), "utf8");
 	expect(log).toContain("model-pin-passed-over");
 	expect(log).not.toContain("not the pinned");
 });
 
-it("allocates an idle thread-host thread before admission and launches only the admitted native identity", async () => {
+it("allocates an idle t3 thread before admission and launches only the admitted native identity", async () => {
 	const { control, create, item, options } = fixture();
-	item.metadata = { executor: "thread-host" };
+	item.metadata = { executor: LEGACY_T3_EXECUTOR };
 	const policy = structuredClone(testRoutingPolicy);
 	policy.rules[2]!.routes = [
-		{ executor: "thread-host", model: "example/test-model" },
+		{ executor: LEGACY_T3_EXECUTOR, model: "example/test-model" },
 	];
 	writeFileSync(options.routingConfig!, JSON.stringify(policy));
-	const dispatcher = create({ executor: "thread-host" });
+	const dispatcher = create({ executor: "t3" });
 	await pass(dispatcher);
-	expect(control.threadHostAdmissions).toEqual([
+	expect(control.t3Admissions).toEqual([
 		{
-			session: "thread-host:33333333-3333-4333-8333-000000000001",
-			threadHostThreadId: "33333333-3333-4333-8333-000000000001",
+			session: "t3:33333333-3333-4333-8333-000000000001",
+			t3ThreadId: "33333333-3333-4333-8333-000000000001",
 		},
 	]);
-	expect(control.events.indexOf("native-thread-host")).toBeLessThan(
+	expect(control.events.indexOf("native-t3")).toBeLessThan(
 		control.events.indexOf("start"),
 	);
 	expect(control.events.lastIndexOf("start")).toBeLessThan(
@@ -1715,20 +1721,18 @@ it("allocates an idle thread-host thread before admission and launches only the 
 	expect(control.launches).toHaveLength(1);
 });
 
-it("holds a requested thread-host run on another dispatcher until maxRunning has room", async () => {
+it("holds a requested t3 run on another dispatcher until maxRunning has room", async () => {
 	const { control, create, dir, item, options } = fixture();
 	control.completeOnSettle = true;
-	item.metadata = { executor: "thread-host" };
+	item.metadata = { executor: "t3" };
 	const next = { ...item, id: "11111111-1111-4111-8111-111111111112" };
 	const policy = structuredClone(testRoutingPolicy);
-	policy.rules[2]!.routes = [
-		{ executor: "thread-host", model: "example/test-model" },
-	];
-	policy.tools = { "thread-host": { strengths: "Coding", maxRunning: 1 } };
+	policy.rules[2]!.routes = [{ executor: "t3", model: "example/test-model" }];
+	policy.tools = { t3: { strengths: "Coding", maxRunning: 1 } };
 	writeFileSync(options.routingConfig!, JSON.stringify(policy));
-	const first = create({ executor: "thread-host" });
+	const first = create({ executor: "t3" });
 	const otherDir = join(dir, "other");
-	const second = create({ executor: "thread-host" }, otherDir);
+	const second = create({ executor: "t3" }, otherDir);
 	control.items = [];
 	await second.tick();
 	control.items = [item];
@@ -1746,9 +1750,9 @@ it("holds a requested thread-host run on another dispatcher until maxRunning has
 		control.items = [next, item];
 		await second.startRequested(next.id);
 		await second.drain();
-		expect(control.threadHostAdmissions).toHaveLength(1);
+		expect(control.t3Admissions).toHaveLength(1);
 		expect(readFileSync(join(otherDir, "dispatcher.log"), "utf8")).toContain(
-			"thread-host run cap reached (1/1)",
+			"t3 run cap reached (1/1)",
 		);
 	} finally {
 		finish.resolve();
@@ -1756,5 +1760,5 @@ it("holds a requested thread-host run on another dispatcher until maxRunning has
 	}
 	await second.startRequested(next.id);
 	await second.drain();
-	expect(control.threadHostAdmissions).toHaveLength(2);
+	expect(control.t3Admissions).toHaveLength(2);
 });

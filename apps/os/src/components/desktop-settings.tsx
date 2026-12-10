@@ -423,7 +423,7 @@ function ReadyMark({ label = "Ready" }: { label?: string }) {
 const TOOL_ICON: Record<string, React.ComponentType<{ size?: number }>> = {
 	claude: ChatCircle,
 	codex: BracketsCurly,
-	"thread-host": Terminal,
+	t3: Terminal,
 	cursor: Cursor,
 	antigravity: Cursor,
 	devin: Cube,
@@ -1270,7 +1270,7 @@ function ThisMacBody({
 /* Agents                                                              */
 
 const AGENT_APPS = [
-	["thread-host", "Thread host"],
+	["t3", "T3"],
 	["chatgpt", "ChatGPT"],
 	["claude", "Claude"],
 	["cursor", "Cursor"],
@@ -1598,15 +1598,13 @@ function AgentsBody({
 					</SettingsRow>
 				</PanelGroup>
 			)}
-			<ThreadHostSetupChecklist api={api} state={state} />
+			<T3SetupChecklist api={api} state={state} />
 			<SettingsDisclosure label="Connect more apps">
 				{AGENT_APPS.map(([app, title]) => {
 					const items = groups.get(app) ?? [];
 					if (!items.length) return null;
 					const groupTitle =
-						app === "thread-host"
-							? (state.setup.threadHostName ?? title)
-							: title;
+						app === "t3" ? (state.setup.t3Name ?? title) : title;
 					return (
 						<PanelGroup key={app} title={groupTitle}>
 							{items.map((row) => (
@@ -1804,17 +1802,17 @@ function AgentsBody({
 /* ------------------------------------------------------------------ */
 /* The sections Settings shows only inside the Tedix desktop app.       */
 
-function ThreadHostSetupChecklist({
+function T3SetupChecklist({
 	api,
 	state,
 }: {
 	api: DesktopShellApi;
 	state: PanelState;
 }) {
-	const name = state.setup.threadHostName ?? "Thread host";
-	const tool = state.setup.tools.find((entry) => entry.id === "thread-host");
+	const name = state.setup.t3Name ?? "T3";
+	const tool = state.setup.tools.find((entry) => entry.id === "t3");
 	const installed = Boolean(
-		state.setup.desktopApps["thread-host"] || tool?.found === "found",
+		state.setup.desktopApps["t3"] || tool?.found === "found",
 	);
 	const connection =
 		tool?.found === "found" ? toolView(state, tool, "connection") : undefined;
@@ -1842,7 +1840,7 @@ function ThreadHostSetupChecklist({
 					action: "open-sign-in",
 					id: `run:${tool.executor}`,
 				},
-				key: "approve-thread-host",
+				key: "approve-t3",
 			};
 		}
 	} else if (enrollment?.working) {
@@ -1861,7 +1859,7 @@ function ThreadHostSetupChecklist({
 			kind: "plain",
 			command: enableTasks,
 			pending: "Enabling tasks…",
-			key: "enable-thread-host",
+			key: "enable-t3",
 		};
 	}
 	return (
@@ -1888,8 +1886,8 @@ function ThreadHostSetupChecklist({
 							desc={{
 								label: `Download ${name}`,
 								kind: "primary",
-								command: { type: "open", link: "install-thread-host" },
-								key: "download-thread-host",
+								command: { type: "open", link: "install-t3" },
+								key: "download-t3",
 							}}
 						/>
 					</span>
@@ -1921,14 +1919,14 @@ function ThreadHostSetupChecklist({
 					<PanelButton api={api} desc={connection.action} />
 				) : installed &&
 				  !connection?.working &&
-				  state.setup.desktopApps["thread-host"] ? (
+				  state.setup.desktopApps["t3"] ? (
 					<PanelButton
 						api={api}
 						desc={{
 							label: `Open ${name}`,
 							kind: "plain",
-							command: { type: "open", link: "thread-host-app" },
-							key: "open-thread-host",
+							command: { type: "open", link: "t3-app" },
+							key: "open-t3",
 						}}
 					/>
 				) : null}

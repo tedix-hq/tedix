@@ -58,9 +58,9 @@ function LocalSessionAttempt({
 }) {
 	const attempts = useQuery(workItemAttemptsQueryOptions(workItemId));
 	const [pinnedAttemptId, setPinnedAttemptId] = useState<string>();
-	const exactSessionKey = sessionKey.startsWith("thread-host:")
+	const exactSessionKey = sessionKey.startsWith("t3:")
 		? sessionKey
-		: `thread-host:${sessionKey}`;
+		: `t3:${sessionKey}`;
 	const match = attempts.data?.data.find(
 		(row) =>
 			row.externalSessionKey === exactSessionKey &&

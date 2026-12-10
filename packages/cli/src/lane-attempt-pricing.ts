@@ -68,7 +68,7 @@ function pricingWindows(
 		(window) => window.durationMinutes === price.windowMinutes,
 	);
 	if (exact.length === 1) return exact;
-	// The thread host reports the account-wide allowance alongside model-specific windows.
+	// The T3 runner reports the account-wide allowance alongside model-specific windows.
 	if (price.windowMinutes === 10_080) {
 		const weekly = exact.filter((window) => window.name === "Weekly");
 		if (

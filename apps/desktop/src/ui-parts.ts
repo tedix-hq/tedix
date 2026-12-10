@@ -132,23 +132,17 @@ export const EXECUTOR_NAMES: Record<string, string> = {
 	antigravity: "Antigravity",
 	devin: "Devin",
 	opencode: "OpenCode",
-	"thread-host": "Thread host",
+	t3: "T3",
 	"any-local": "Any agent",
 };
 /** The Mac app each coding tool comes with, for its icon. */
 export const TOOL_APPS: Record<
 	string,
-	| "chatgpt"
-	| "claude"
-	| "thread-host"
-	| "cursor"
-	| "antigravity"
-	| "devin"
-	| "opencode"
+	"chatgpt" | "claude" | "t3" | "cursor" | "antigravity" | "devin" | "opencode"
 > = {
 	codex: "chatgpt",
 	claude: "claude",
-	"thread-host": "thread-host",
+	t3: "t3",
 	cursor: "cursor",
 	antigravity: "antigravity",
 	devin: "devin",
@@ -158,7 +152,7 @@ export const TOOL_APPS: Record<
 export const TOOL_ICONS: Record<string, IconName> = {
 	claude: "prompt",
 	codex: "brackets",
-	"thread-host": "window",
+	t3: "window",
 	cursor: "arrow",
 	antigravity: "arrow",
 	devin: "cube",
@@ -276,7 +270,7 @@ export function openAgentApp(state: PanelState, tool: ToolRow) {
 	if (
 		app !== "claude" &&
 		app !== "chatgpt" &&
-		app !== "thread-host" &&
+		app !== "t3" &&
 		app !== "cursor" &&
 		app !== "antigravity" &&
 		app !== "devin" &&
@@ -307,7 +301,7 @@ export const connected = (tool: ToolRow) =>
 	tool.enabled &&
 	(tool.account === "signed-in" ||
 		(tool.account === "unknown" &&
-			(tool.id === "thread-host" ||
+			(tool.id === "t3" ||
 				tool.id === "cursor" ||
 				tool.id === "antigravity" ||
 				tool.id === "devin" ||

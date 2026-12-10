@@ -1,4 +1,8 @@
 import {
+	currentExecutorName,
+	mapRunnerExecutorNames,
+} from "@tedix/api-contract/utils/legacy-executor-name";
+import {
 	ArrowDown,
 	ArrowUp,
 	CaretDown,
@@ -119,7 +123,12 @@ export function CodingModelsApp() {
 	const routing = useQuery(osQuery.routingMode.get.queryOptions({ input: {} }));
 	const canEdit = routing.data?.canEdit ?? false;
 	const current = policyQuery.data?.current;
-	const policy = current?.policy ?? policyQuery.data?.inherited;
+	const storedPolicy = current?.policy ?? policyQuery.data?.inherited;
+	const policy = storedPolicy && {
+		...storedPolicy,
+		routing: mapRunnerExecutorNames(storedPolicy.routing, currentExecutorName),
+		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
+	};
 	const [message, setMessage] = useState<string | null>(null);
 	const [adding, setAdding] = useState(false);
 	const [keyDialog, setKeyDialog] = useState<{

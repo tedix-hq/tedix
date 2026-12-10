@@ -1677,7 +1677,7 @@ const AGENT_HOSTS: Record<string, string> = {
 	antigravity: "Antigravity session",
 	opencode: "OpenCode session",
 	devin: "Devin session",
-	"thread-host": "Thread host session",
+	t3: "T3 session",
 	cli: "Tedix CLI",
 };
 

@@ -1,3 +1,5 @@
+import { storedExecutorName } from "@tedix/api-contract/utils/legacy-executor-name";
+import { storedWorkExecutorReference } from "@tedix/api-contract/schemas/work-items";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
 import { safeExceptionTopology } from "../../../lib/safe-log-metadata";
 import {
@@ -544,7 +546,7 @@ export const updateSpecificationProcedure =
 				);
 			const { idleTargetCapabilities, reassignIdleWork } =
 				await import("@tedix/db/queries/work-items/idle-reassignment");
-			const executor = input.executorReference.id;
+			const executor = storedExecutorName(input.executorReference.id);
 			const availableCapabilities = await idleTargetCapabilities(context.db, {
 				orgId: workItem.orgId,
 				executor,
@@ -796,7 +798,9 @@ export const updateSpecificationProcedure =
 					workItem,
 					input.projectId,
 				);
-			const executorReference = input.executorReference;
+			const executorReference = storedWorkExecutorReference(
+				input.executorReference,
+			);
 			const laneProject =
 				actor.type === "user" &&
 				executorReference?.type === "external_agent" &&

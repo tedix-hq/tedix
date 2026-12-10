@@ -1,3 +1,7 @@
+import {
+	currentExecutorName,
+	mapRunnerExecutorNames,
+} from "@tedix/api-contract/utils/legacy-executor-name";
 import { formatNumber, formatPercentPoints } from "@/lib/format";
 import { ListLayout } from "@/components/kumo/page-shell";
 import {
@@ -132,7 +136,12 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	);
 	const healthQuery = useQuery(dispatcherHealthQueryOptions());
 	const currentRevision = policyQuery.data?.current;
-	const activePolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
+	const storedPolicy = currentRevision?.policy ?? policyQuery.data?.inherited;
+	const activePolicy = storedPolicy && {
+		...storedPolicy,
+		routing: mapRunnerExecutorNames(storedPolicy.routing, currentExecutorName),
+		runners: mapRunnerExecutorNames(storedPolicy.runners, currentExecutorName),
+	};
 	const revisions = historyQuery.data?.revisions ?? [];
 	const pinnedWorkIds = new Set(
 		[
@@ -243,7 +252,7 @@ export function RunnerPolicyPanel({ canEdit }: { canEdit: boolean }) {
 	const expectedRevision = currentRevision?.revision ?? 0;
 	const reports = healthQuery.data?.data ?? [];
 	const providers = resolveProviderSummaries(activePolicy, reports);
-	const gridProviders = providers.filter((p) => p.kind === "thread-host");
+	const gridProviders = providers.filter((p) => p.kind === "t3");
 	const commitPolicy = (
 		nextPolicy: OrganizationRunnerPolicy,
 		options?: { reason?: string; summary?: string },
@@ -1300,7 +1309,7 @@ function WorkModelPinsSection({
 }) {
 	const pins = policy.routing.workModels ?? [];
 	const [workItemId, setWorkItemId] = useState("");
-	const [executor, setExecutor] = useState<LocalExecutor>("thread-host");
+	const [executor, setExecutor] = useState<LocalExecutor>("t3");
 	const [model, setModel] = useState("");
 
 	return (

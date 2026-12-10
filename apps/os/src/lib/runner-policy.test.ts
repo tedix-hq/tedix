@@ -168,7 +168,7 @@ describe("runner-policy helpers", () => {
 				lastRunAt: null,
 				lastExitAt: null,
 				lastExitCode: null,
-				lastExecutor: "thread-host",
+				lastExecutor: "t3",
 				restartsLastHour: 0,
 				retryAt: null,
 				lastProblem: null,

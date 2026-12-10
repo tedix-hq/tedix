@@ -13,7 +13,7 @@ import { codeModeLiteral } from "@tedix/api-contract/utils/code-mode-literal";
 import { runLaneProcess } from "../../lane-run";
 import { AgentRuntime } from "../../agent-runtime";
 import type { AgentSessionSnapshot } from "../../agent-adapter";
-import { loadThreadHost } from "../../thread-host";
+import { loadT3 } from "../../t3";
 import {
 	extractT3RunTelemetry,
 	isCompatibleT3Version,
@@ -21,7 +21,7 @@ import {
 	t3Quota,
 	t3TurnResult,
 	type T3ThreadState,
-} from "./thread-host-adapter";
+} from "./t3-adapter";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -125,7 +125,7 @@ it("uses exhausted model-specific quota only for the matching model before reset
 });
 
 it("watches a percent-encoded run ID through slow and busy reads to lane settlement", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "thread-host-lane-test-"));
+	const dir = mkdtempSync(join(tmpdir(), "t3-lane-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
 	writeFileSync(brief, "Fix a fictional widget");
@@ -134,7 +134,7 @@ it("watches a percent-encoded run ID through slow and busy reads to lane settlem
 	const args = [
 		"run",
 		"--executor",
-		"thread-host",
+		"t3",
 		"--project",
 		"00000000-0000-4000-8000-000000000001",
 		"--work-item",
@@ -201,7 +201,7 @@ console.log(JSON.stringify({
 	process.env.T3CODE_HOME = dir;
 	const report = spyOn({ send: async (_receipt: unknown) => ({}) }, "send");
 	try {
-		const runtime = new AgentRuntime(await loadThreadHost());
+		const runtime = new AgentRuntime(await loadT3());
 		const resume: AgentSessionSnapshot = {
 			version: 1,
 			sessionId: threadId,
@@ -327,11 +327,11 @@ it("extracts per-turn token usage, samples and tools for the active run while ig
 	});
 });
 
-it("recovers a long-title thread-host receipt without resending and applies the same telemetry and cost limit", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "thread-host-cost-test-"));
+it("recovers a long-title T3 receipt without resending and applies the same telemetry and cost limit", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "t3-cost-test-"));
 	dirs.push(dir);
 	const brief = join(dir, "brief.txt");
-	writeFileSync(brief, "Run bounded thread-host turn");
+	writeFileSync(brief, "Run bounded T3 turn");
 	const script = join(dir, "host.js");
 	const runtimeDir = join(dir, "userdata");
 	mkdirSync(runtimeDir);
@@ -388,7 +388,7 @@ else if (action === "show") {
 	const args = [
 		"run",
 		"--executor",
-		"thread-host",
+		"t3",
 		"--project",
 		"00000000-0000-4000-8000-000000000001",
 		"--brief",
@@ -398,7 +398,7 @@ else if (action === "show") {
 		"--work-item",
 		"00000000-0000-4000-8000-000000000002",
 	];
-	const title = `Keep thread-host Work running ${"with a very long title ".repeat(6)}`;
+	const title = `Keep the T3 Work running ${"with a very long title ".repeat(6)}`;
 	const limitState = {
 		startedAt: Date.now(),
 		turns: 0,
@@ -419,7 +419,7 @@ else if (action === "show") {
 				managedSession: {
 					pending,
 					open: async () => {
-						const runtime = new AgentRuntime(await loadThreadHost());
+						const runtime = new AgentRuntime(await loadT3());
 						const resume: AgentSessionSnapshot = {
 							version: 1,
 							sessionId: threadId,

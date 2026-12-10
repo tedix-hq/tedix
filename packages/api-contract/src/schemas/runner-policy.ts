@@ -1,3 +1,9 @@
+import {
+	isT3Executor,
+	LEGACY_T3_EXECUTOR,
+	currentExecutorName,
+	storedExecutorName,
+} from "../utils/legacy-executor-name";
 import * as z from "zod";
 import { DecisionModelSchema } from "./jev";
 import {
@@ -127,12 +133,12 @@ export function executionSettings(
 	return {};
 }
 
-export const threadHostOptionsSchema = z.record(
+export const t3OptionsSchema = z.record(
 	z.string().min(1),
 	z.union([z.string().min(1), z.boolean()]),
 );
 
-export function parseThreadHostModel(value: string | undefined) {
+export function parseT3Model(value: string | undefined) {
 	const separator = value?.indexOf("/") ?? -1;
 	const provider = value?.slice(0, separator);
 	const model = value?.slice(separator + 1);
@@ -143,7 +149,7 @@ export function parseThreadHostModel(value: string | undefined) {
 		!model ||
 		/\s/.test(model)
 	)
-		throw new Error('Thread host routes need model "provider-instance/model"');
+		throw new Error('T3 routes need model "provider-instance/model"');
 	return { provider, model };
 }
 
@@ -318,7 +324,7 @@ const routingPolicyFields = z.strictObject({
 							effort: effortSchema.optional(),
 							permission: permissionSchema.optional(),
 							capabilities: z.array(z.string().min(1)).optional(),
-							options: threadHostOptionsSchema.optional(),
+							options: t3OptionsSchema.optional(),
 						})
 						.superRefine((route, context) => {
 							try {
@@ -327,11 +333,10 @@ const routingPolicyFields = z.strictObject({
 										.success
 								)
 									executionSettings(route.executor, route);
-								if (route.executor === "thread-host")
-									parseThreadHostModel(route.model);
+								if (isT3Executor(route.executor)) parseT3Model(route.model);
 								else if (route.options)
 									throw new Error(
-										"Model options are supported only by thread hosts",
+										"Model options are supported only by the T3 runner",
 									);
 							} catch (error) {
 								context.addIssue({ code: "custom", message: String(error) });
@@ -457,16 +462,15 @@ function validateRoutingPolicy(
 				const key = JSON.stringify([choice.model, runnerChoiceEffort(choice)]);
 				if (seen.has(key)) throw new Error("Duplicate model and effort");
 				seen.add(key);
-				if (executor === "thread-host") {
-					parseThreadHostModel(choice.model);
+				if (isT3Executor(executor)) {
+					parseT3Model(choice.model);
 					if (
 						choice.effort ||
 						(choice.options?.effort && choice.options.reasoningEffort)
 					)
-						throw new Error("Use one thread-host effort option");
+						throw new Error("Use one T3 effort option");
 				} else {
-					if (choice.options)
-						throw new Error("Options belong to thread-host choices");
+					if (choice.options) throw new Error("Options belong to T3 choices");
 					if (definition) {
 						if (!configuredModelAllowed(definition, choice.model))
 							throw new Error("The executor cannot select this model");
@@ -549,12 +553,12 @@ export type AttemptPricing = NonNullable<
 	RoutingPolicy["attemptPricing"]
 >[string];
 
-export function isMeteredThreadHostProvider(
+export function isMeteredT3Provider(
 	executor: string | null | undefined,
 	provider: string | null | undefined,
 ): boolean {
 	return (
-		executor === "thread-host" &&
+		isT3Executor(executor) &&
 		(provider === "opencode" ||
 			provider === "azure" ||
 			provider === "azure-openai")
@@ -569,18 +573,24 @@ export function resolveAttemptPricing(
 ): AttemptPricing | undefined {
 	if (!policy?.attemptPricing || !executor) return undefined;
 	const terms = policy.attemptPricing;
-	const providerTerms = provider ? terms[`${executor}/${provider}`] : undefined;
+	const lookup = (key: string) =>
+		terms[key] ??
+		terms[storedExecutorName(key)] ??
+		terms[currentExecutorName(key)];
+	const providerTerms = provider
+		? lookup(`${executor}/${provider}`)
+		: undefined;
 	const modelTerms =
-		provider && model ? terms[`${executor}/${provider}/${model}`] : undefined;
-	if (isMeteredThreadHostProvider(executor, provider)) {
-		const pricing = modelTerms ?? providerTerms ?? terms[executor];
+		provider && model ? lookup(`${executor}/${provider}/${model}`) : undefined;
+	if (isMeteredT3Provider(executor, provider)) {
+		const pricing = modelTerms ?? providerTerms ?? lookup(executor);
 		return pricing?.basis === "metered_rate" ? pricing : undefined;
 	}
-	if (executor === "thread-host" && provider === "claudeAgent")
+	if (isT3Executor(executor) && provider === "claudeAgent")
 		return (
-			modelTerms ?? providerTerms ?? terms["claude-code"] ?? terms[executor]
+			modelTerms ?? providerTerms ?? terms["claude-code"] ?? lookup(executor)
 		);
-	return modelTerms ?? providerTerms ?? terms[executor];
+	return modelTerms ?? providerTerms ?? lookup(executor);
 }
 
 export const vaultSecretReferenceSchema = z
@@ -831,7 +841,7 @@ export const runnerProviderSchema = z
 		efforts: z.array(providerEffortSchema).max(5),
 		/** The direct runner that drives this provider, when it has one. */
 		executor: executorSchema.optional(),
-		/** The option that carries this provider's effort in a thread-host route. */
+		/** The option that carries this provider's effort in a T3 route. */
 		effortOption: z.enum(["reasoningEffort", "effort"]).optional(),
 		/** Name its routes report ("openai"). Omit when models carry the provider ("azure/gpt-6.2"). */
 		vendor: z.string().trim().min(1).max(80).optional(),
@@ -986,12 +996,12 @@ export type OrganizationRunnerPolicy = z.infer<
 const frontierRoutes: OrganizationRunnerPolicy["routing"]["rules"][number]["routes"] =
 	[
 		{
-			executor: "thread-host",
+			executor: LEGACY_T3_EXECUTOR,
 			model: "codex/gpt-6.2-sol",
 			options: { reasoningEffort: "high" },
 		},
 		{
-			executor: "thread-host",
+			executor: LEGACY_T3_EXECUTOR,
 			model: "claudeAgent/claude-opus-5-5",
 			options: { effort: "high" },
 		},
@@ -1157,14 +1167,19 @@ const platformProviders: RunnerProviders = {
 
 export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 	providers: platformProviders,
-	runners: ["any-local", ...localExecutors],
+	runners: [
+		"any-local",
+		...localExecutors.map((name) =>
+			name === "t3" ? LEGACY_T3_EXECUTOR : name,
+		),
+	],
 	routing: {
 		version: 1,
 		nearLimitPercent: 10,
 		signalMaxAgeMs: 300_000,
 		decide: "clef",
 		tools: {
-			"thread-host": {
+			[LEGACY_T3_EXECUTOR]: {
 				strengths:
 					"Can choose a model for quick routine tasks or for work that needs deep analysis and careful judgment.",
 			},
@@ -1199,9 +1214,12 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 				sizes: ["small"],
 				risks: [],
 				routes: [
-					{ executor: "thread-host", model: "claudeAgent/claude-haiku-5-5" },
 					{
-						executor: "thread-host",
+						executor: LEGACY_T3_EXECUTOR,
+						model: "claudeAgent/claude-haiku-5-5",
+					},
+					{
+						executor: LEGACY_T3_EXECUTOR,
 						model: "codex/gpt-6.2-sol",
 						options: { reasoningEffort: "low" },
 					},
@@ -1216,12 +1234,12 @@ export const platformRunnerPolicy: OrganizationRunnerPolicy = {
 				risks: [],
 				routes: [
 					{
-						executor: "thread-host",
+						executor: LEGACY_T3_EXECUTOR,
 						model: "codex/gpt-6.2-sol",
 						options: { reasoningEffort: "medium" },
 					},
 					{
-						executor: "thread-host",
+						executor: LEGACY_T3_EXECUTOR,
 						model: "claudeAgent/claude-sonnet-5-5",
 						options: { effort: "medium" },
 					},

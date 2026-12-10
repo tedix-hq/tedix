@@ -13,6 +13,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { CLI_VERSION, IS_STANDALONE_BUILD } from "./shared";
 import { isRecord } from "@tedix/api-contract/utils/is-record";
+import { LEGACY_T3_EXECUTOR } from "@tedix/api-contract/utils/legacy-executor-name";
 import { credentialDirectory } from "./credential-store";
 import { resolveCliSelectors } from "./organization-target";
 import { beginFileLock, withFileLockSync } from "./local-file-lock";
@@ -409,6 +410,12 @@ function readStore(options?: ExternalAgentStoreOptions): ExternalAgentStore {
 			for (const [alias, target] of Object.entries(parsed.profileAliases))
 				if (typeof target === "string" && workspaces[target])
 					profileAliases[alias] = target;
+		// One-release shim: T3 sessions keep the principal a CLI from before the
+		// T3 rename saved under the earlier harness name.
+		for (const [alias, target] of Object.entries(profileAliases))
+			if (alias.endsWith(`#${LEGACY_T3_EXECUTOR}`))
+				profileAliases[`${alias.slice(0, -LEGACY_T3_EXECUTOR.length)}t3`] ??=
+					target;
 		if (typeof parsed.minimumCliVersion === "string")
 			requireSessionStoreVersion(parsed.minimumCliVersion);
 		return {
@@ -573,9 +580,12 @@ function assertProfileIdentity(
 
 /** Harness family a principal key or harness names: `codex-gtm-1` and `codex-desktop` are both codex. */
 export function harnessFamily(name: string): string | undefined {
-	return /^(codex|claude|devin|opencode|cursor|thread-host)(?:[-_:]|$)/i
-		.exec(name)?.[1]
-		?.toLowerCase();
+	const family =
+		/^(codex|claude|devin|opencode|cursor|t3|thread-host)(?:[-_:]|$)/i
+			.exec(name)?.[1]
+			?.toLowerCase();
+	// One-release shim: sessions and principals named before the T3 rename.
+	return family === LEGACY_T3_EXECUTOR ? "t3" : family;
 }
 
 /** Whether a principal key may act for a session key: never across harness families. */

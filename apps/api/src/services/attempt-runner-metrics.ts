@@ -1,4 +1,4 @@
-import { isMeteredThreadHostProvider } from "@tedix/api-contract/schemas/runner-policy";
+import { isMeteredT3Provider } from "@tedix/api-contract/schemas/runner-policy";
 import { RunnerPlanUsageSchema } from "@tedix/api-contract/schemas/runner-plan-usage";
 import {
 	LaneTelemetryInputSchema,
@@ -25,9 +25,10 @@ export async function attemptRunnerMetrics(
 		? parsed.data
 		: // A missing key (e.g. provider) rejects the strict schema; keep the
 			// fields that did validate so pricing can still recover them.
-			(z.object(LaneTelemetryInputSchema.shape).partial().safeParse(
-				metadata.runnerTelemetry,
-			).data ?? null);
+			(z
+				.object(LaneTelemetryInputSchema.shape)
+				.partial()
+				.safeParse(metadata.runnerTelemetry).data ?? null);
 	const rawTelemetry = record(metadata.runnerTelemetry);
 	const routing = record(metadata.routing);
 	const usage =
@@ -63,7 +64,7 @@ export async function attemptRunnerMetrics(
 		metadata.runnerSubscription,
 	).data;
 	const meteredHost = executors.some((executor) =>
-		isMeteredThreadHostProvider(executor, provider),
+		isMeteredT3Provider(executor, provider),
 	);
 	let costBasisHint: "metered_rate" | "subscription_share" | undefined;
 	if (meteredHost || metadata.runnerCostBasis === "metered_rate")

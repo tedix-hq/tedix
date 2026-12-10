@@ -82,7 +82,7 @@ provider, Tedix uses the Mac app when its coding tool is ready.
 - **Devin and OpenCode.** Choose **Connect** and finish browser sign-in.
   Tedix checks the connection after sign-in. Choose **Check connection** to
   check an app you already connected.
-- **Thread host.** Choose **Connect** on the thread host row. Tedix adds its
+- **T3 runner.** Choose **Connect** on the T3 row. Tedix adds its
   MCP server to the app's settings, opens the app when needed, and checks that
   at least one agent inside it is ready.
 - **Shared team credentials.** When a supported password manager command-line

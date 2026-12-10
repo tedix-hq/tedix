@@ -6,7 +6,7 @@ import {
 import { organizationModelEnv } from "./unrouted-model-egress";
 import type { LaneTelemetryInputSchema } from "@tedix/api-contract/schemas/work-agent-sessions";
 import {
-	isMeteredThreadHostProvider,
+	isMeteredT3Provider,
 	platformRunnerPolicy,
 	resolveAttemptPricing,
 	type AttemptPricing,
@@ -281,7 +281,7 @@ export async function priceLaneTelemetryUsage(
 		effectiveBasis === "subscription_share" &&
 		!explicitScope &&
 		!params.executors?.some((executor) =>
-			isMeteredThreadHostProvider(executor, telemetry.provider),
+			isMeteredT3Provider(executor, telemetry.provider),
 		)
 	)
 		return unknown;

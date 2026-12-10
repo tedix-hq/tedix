@@ -55,7 +55,7 @@ import { openCodeLaneEnv } from "./opencode-lane-env";
 import { recordExecutorUsageSignal } from "./lane-budget";
 import { laneLimitReason, type LaneLimitState } from "./lane-limits";
 import { laneTranscriptReader, type LaneObservation } from "./lane-telemetry";
-import { hostedAgentAdapters } from "./thread-host";
+import { hostedAgentAdapters } from "./t3";
 import {
 	runSessionTurn,
 	type LaneSessionDelivery,
@@ -96,11 +96,11 @@ export function toolUsageLabel(name: string, kind?: string): string {
 	return (label || "tool").slice(0, 100);
 }
 
-export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|thread-host|tedi|skill --brief <file> --project <id>
+export const laneRunUsage = `tedix lane run --executor codex|claude-code|cursor|antigravity|opencode|devin|t3|tedi|skill --brief <file> --project <id>
   [--model <id>] [--reasoning <effort>] [--permission <json>] [--rate-scope <scope>] [--work-item <id>]
   [--transcript <file>] [--telemetry <file>] [-- <command> [args...]]
 tedix lane import --executor codex|claude-code|antigravity --transcript <file> --project <id> [--apply]
-Thread hosts use --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
+The T3 executor uses --model <provider-instance/model> and optional --model-options <json>. Omit the command after --.
 Devin needs no command after --; its runner supplies prompt-file, resume and permission arguments.
 
 Registers observations using the owner's selected organization. A report grants no

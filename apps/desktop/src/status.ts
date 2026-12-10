@@ -1,3 +1,4 @@
+import { isT3Executor } from "@tedix/api-contract/utils/legacy-executor-name";
 import { createHash } from "node:crypto";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
@@ -169,9 +170,7 @@ export async function readRunnerHealth(
 		startedAt: parseTimestamp(health.startedAt),
 		problem:
 			rulesProblem ||
-			(typeof health.threadHostProblem === "string"
-				? health.threadHostProblem
-				: "") ||
+			(typeof health.t3Problem === "string" ? health.t3Problem : "") ||
 			admissionProblem ||
 			undefined,
 	};
@@ -179,8 +178,8 @@ export async function readRunnerHealth(
 
 /**
  * Run records in a runner's folder, counted while their agent process is
- * alive and their phase is one of a run in progress. thread-host runs are observed by
- * the dispatcher, which does not own the thread-host server process.
+ * alive and their phase is one of a run in progress. T3 runs are observed by
+ * the dispatcher, which does not own the T3 server process.
  */
 export async function readActiveRuns(
 	folder: string,
@@ -193,28 +192,31 @@ export async function readActiveRuns(
 		if (!name.endsWith(".json") || name === "health-source.json") continue;
 		const filePath = join(folder, name);
 		const text = await readFile(filePath, "utf8").catch(() => "");
-		if (!text.includes('"pid"') && !text.includes('"threadHostTurn"')) continue;
+		if (
+			!text.includes('"pid"') &&
+			!text.includes('"t3Turn"') &&
+			!text.includes('"threadHostTurn"')
+		)
+			continue;
 		try {
 			const record = JSON.parse(text) as {
 				phase?: unknown;
 				pid?: unknown;
 				itemId?: unknown;
 				session?: unknown;
+				t3Turn?: { runId?: unknown };
 				threadHostTurn?: { runId?: unknown };
 				title?: unknown;
 				limitState?: { startedAt?: unknown };
 				telemetry?: { startedAt?: unknown };
 				routing?: { at?: unknown };
 			};
-			const observedThreadHost =
+			const observedT3 =
 				typeof record.session === "string" &&
-				record.session.startsWith("thread-host:") &&
-				typeof record.threadHostTurn?.runId === "string" &&
+				isT3Executor(record.session.split(":", 1)[0]) &&
+				typeof (record.t3Turn ?? record.threadHostTurn)?.runId === "string" &&
 				isAlive(dispatcher?.pid);
-			if (
-				isLivePhase(record.phase) &&
-				(isAlive(record.pid) || observedThreadHost)
-			) {
+			if (isLivePhase(record.phase) && (isAlive(record.pid) || observedT3)) {
 				const startedAt =
 					parseTimestamp(record.limitState?.startedAt) ??
 					parseTimestamp(record.telemetry?.startedAt) ??
@@ -225,7 +227,7 @@ export async function readActiveRuns(
 					title: typeof record.title === "string" ? record.title : undefined,
 					phase: record.phase,
 					receipt: name,
-					...(observedThreadHost ? { executor: "thread-host" } : {}),
+					...(observedT3 ? { executor: "t3" } : {}),
 					startedAt,
 				});
 			}
@@ -337,7 +339,12 @@ export function resolveRunnerOnlineStatus(
 		if (
 			report.reporterId !== options.reporterId ||
 			report.lane !== runner.key ||
-			report.executor !== runner.executor
+			(report.executor !== runner.executor &&
+				!(
+					typeof report.executor === "string" &&
+					isT3Executor(report.executor) &&
+					isT3Executor(runner.executor)
+				))
 		)
 			continue;
 		const observedAt = parseTimestamp(report.observedAt);

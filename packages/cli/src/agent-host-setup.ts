@@ -42,7 +42,7 @@ import {
 } from "./opencode-config";
 import { resolveStoredCliTarget } from "./organization-target";
 import { readRunnerPolicy } from "./runner-policy-client";
-import { loadThreadHost } from "./thread-host";
+import { loadT3 } from "./t3";
 import { vaultCliStatuses } from "./vault-cli";
 
 type AgentHost = "codex" | "claude";
@@ -89,7 +89,7 @@ Usage:
   tedix setup agents --claude        Set up Claude Code only
   tedix setup agents --devin --yes   Merge Devin hooks and MCP config (no login)
   tedix setup agents --opencode --yes Add the Tedix plugin to OpenCode (no login)
-  tedix setup agents --thread-host --yes Add the Tedix MCP server to the thread host settings
+  tedix setup agents --t3 --yes Add the Tedix MCP server to the T3 settings
   tedix setup agents --antigravity --yes Add Tedix MCP and hooks to Antigravity (no login)
   tedix setup agents --cursor --yes  Add the Tedix MCP server and hooks to Cursor (no login)
   tedix setup agents --all --yes     Require both hosts; skip Tedix's prompt
@@ -1016,7 +1016,7 @@ export async function runAgentHostSetup(
 			args.length !== 2 + Number(args.includes("--yes"))
 		)
 			throw new Error(
-				"Use --remove with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --thread-host.",
+				"Use --remove with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --t3.",
 			);
 		const host = hosts[0]!;
 		if (
@@ -1030,8 +1030,8 @@ export async function runAgentHostSetup(
 		}
 		const revoked = await revokeAgentHostGrants(host);
 		const done =
-			host === "thread-host"
-				? ((await loadThreadHost()).remove?.() ?? []).map(
+			host === "t3"
+				? ((await loadT3()).remove?.() ?? []).map(
 						(path) => `removed Tedix from ${path}`,
 					)
 				: removeTedix(host, (command, rest) => run(command, rest));
@@ -1054,7 +1054,7 @@ export async function runAgentHostSetup(
 			"--antigravity",
 			"--devin",
 			"--opencode",
-			"--thread-host",
+			"--t3",
 		]);
 		if (
 			args.some((arg) => !allowed.has(arg)) ||
@@ -1082,7 +1082,7 @@ export async function runAgentHostSetup(
 		const hosts = REMOVABLE_HOSTS.filter((host) => args.includes(`--${host}`));
 		if (hosts.length !== 1 || args.length !== 2 || new Set(args).size !== 2)
 			throw new Error(
-				"Use --verify with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --thread-host.",
+				"Use --verify with exactly one of --codex, --claude, --cursor, --antigravity, --devin, --opencode or --t3.",
 			);
 		const host = hosts[0]!;
 		let account: string | undefined;
@@ -1096,9 +1096,9 @@ export async function runAgentHostSetup(
 				throw new Error(
 					`Could not read the Tedix profile for ${host}. Check its Tedix sign-in inside the agent.`,
 				);
-		} else if (host === "thread-host") {
-			const threadHost = await loadThreadHost();
-			await threadHost.verifySetup?.();
+		} else if (host === "t3") {
+			const t3Adapter = await loadT3();
+			await t3Adapter.verifySetup?.();
 		} else if (host === "cursor") account = verifyCursor();
 		else if (host === "antigravity") account = verifyAntigravity();
 		else account = await verifyHost(host, run);
@@ -1113,7 +1113,7 @@ export async function runAgentHostSetup(
 		!args.includes("--cursor") &&
 		!args.includes("--antigravity") &&
 		!args.includes("--opencode") &&
-		!args.includes("--thread-host")
+		!args.includes("--t3")
 	) {
 		const json = args.includes("--json");
 		const options = parseAgentHostSetupArgs(
@@ -1126,10 +1126,10 @@ export async function runAgentHostSetup(
 		)
 			throw new Error("Use --status with optional host selectors and --json.");
 		const selected = options.hosts.length ? options.hosts : [...HOSTS];
-		const [hosts, threadHost] = await Promise.all([
+		const [hosts, t3Status] = await Promise.all([
 			Promise.all(selected.map((host) => hostStatus(host, run))),
 			!options.hosts.length
-				? loadThreadHost()
+				? loadT3()
 						.then((adapter) => adapter.setupStatus?.())
 						.catch(() => undefined)
 				: Promise.resolve(undefined),
@@ -1146,7 +1146,7 @@ export async function runAgentHostSetup(
 										cursorStatus(),
 										antigravityStatus(),
 										opencodeStatus(),
-										...(threadHost ? [threadHost] : []),
+										...(t3Status ? [t3Status] : []),
 									]
 								: []),
 						],
@@ -1227,28 +1227,25 @@ export async function runAgentHostSetup(
 		);
 		return 0;
 	}
-	if (args.includes("--thread-host")) {
+	if (args.includes("--t3")) {
 		if (
 			new Set(args).size !== args.length ||
 			args.some(
-				(arg) =>
-					!["--thread-host", "--yes", "--dry-run", "--status"].includes(arg),
+				(arg) => !["--t3", "--yes", "--dry-run", "--status"].includes(arg),
 			) ||
 			(args.includes("--status") && args.includes("--yes"))
 		)
-			throw new Error(
-				"Use --thread-host with --yes, --dry-run or --status only",
-			);
-		const threadHost = await loadThreadHost();
-		const label = threadHost.productName ?? "Thread host";
+			throw new Error("Use --t3 with --yes, --dry-run or --status only");
+		const t3Adapter = await loadT3();
+		const label = t3Adapter.productName ?? "T3";
 		if (args.includes("--status")) {
-			const status = threadHost.setupStatus?.();
+			const status = t3Adapter.setupStatus?.();
 			console.log(
-				`thread-host: ${status?.found ? "found" : "not found"}; Tedix MCP ${status?.installed ? (status.enabled === false ? "disabled" : "configured") : "absent"}${status?.version ? `; version ${status.version}` : ""}; local server ${status?.serverRunning ? "running" : "stopped"}.`,
+				`t3: ${status?.found ? "found" : "not found"}; Tedix MCP ${status?.installed ? (status.enabled === false ? "disabled" : "configured") : "absent"}${status?.version ? `; version ${status.version}` : ""}; local server ${status?.serverRunning ? "running" : "stopped"}.`,
 			);
 			return 0;
 		}
-		const targetFile = threadHost.settingsPath?.() ?? "settings.json";
+		const targetFile = t3Adapter.settingsPath?.() ?? "settings.json";
 		console.log(
 			`${label}: add the Tedix MCP server to ${targetFile}; the previous settings file is backed up first.`,
 		);
@@ -1258,7 +1255,7 @@ export async function runAgentHostSetup(
 			!(await (confirm ?? promptForConsent)(`Add Tedix to ${label}? [Y/n] `))
 		)
 			return 0;
-		const result = threadHost.setup?.();
+		const result = t3Adapter.setup?.();
 		console.log(
 			`${label} configured${result?.settingsPath ? ` in ${result.settingsPath}` : ""}${result?.backup ? `; previous settings saved as ${result.backup}` : ""}. Open ${label} to start a new session with Tedix.`,
 		);

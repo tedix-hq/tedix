@@ -7,15 +7,15 @@ const providers = platformRunnerPolicy.providers!;
 
 describe("describeOfferedRoute", () => {
 	const route = {
-		tool: "thread-host",
+		tool: "t3",
 		model: "claudeAgent/claude-sonnet-5-5",
 		effort: "medium",
 	};
 	const toolStrengths = "Picks a model per task.";
 
-	it("describes thread-host routes by their own model, not the tool", () => {
+	it("describes t3 routes by their own model, not the tool", () => {
 		expect(describeOfferedRoute(route, toolStrengths, providers)).toBe(
-			"thread-host claude-sonnet-5-5 medium, general coding in one or two areas, tests, API handlers and screens",
+			"t3 claude-sonnet-5-5 medium, general coding in one or two areas, tests, API handlers and screens",
 		);
 		const withAzure = structuredClone(providers);
 		withAzure["opencode/azure"]!.models["gpt-6-luna"] = {
@@ -24,7 +24,7 @@ describe("describeOfferedRoute", () => {
 		expect(
 			describeOfferedRoute(
 				{
-					tool: "thread-host",
+					tool: "t3",
 					model: "opencode/azure/gpt-6-luna",
 					effort: null,
 				},
@@ -32,15 +32,15 @@ describe("describeOfferedRoute", () => {
 				withAzure,
 			),
 		).toBe(
-			"thread-host gpt-6-luna, quick, small, low-risk edits and checks on Azure credits",
+			"t3 gpt-6-luna, quick, small, low-risk edits and checks on Azure credits",
 		);
 		expect(
 			describeOfferedRoute(
-				{ tool: "thread-host", model: "codex/gpt-6.2-sol", effort: "low" },
+				{ tool: "t3", model: "codex/gpt-6.2-sol", effort: "low" },
 				toolStrengths,
 				providers,
 			),
-		).toBe("thread-host gpt-6.2-sol low, general coding");
+		).toBe("t3 gpt-6.2-sol low, general coding");
 	});
 
 	it("reads the Claude family through a Bedrock region prefix", () => {
@@ -90,12 +90,12 @@ describe("describeOfferedRoute", () => {
 			goodAt: "migrations and schema changes",
 		};
 		expect(describeOfferedRoute(route, toolStrengths, edited)).toBe(
-			"thread-host claude-sonnet-5-5 medium, migrations and schema changes",
+			"t3 claude-sonnet-5-5 medium, migrations and schema changes",
 		);
 		edited.claudeAgent!.families = { sonnet: "family line" };
 		delete edited.claudeAgent!.models["claude-sonnet-5-5"];
 		expect(describeOfferedRoute(route, toolStrengths, edited)).toBe(
-			"thread-host claude-sonnet-5-5 medium, family line",
+			"t3 claude-sonnet-5-5 medium, family line",
 		);
 	});
 });

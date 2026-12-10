@@ -63,7 +63,7 @@ it("preserves quota movement for allocation across runs", async () => {
 		runnerCostBasis: "subscription_share",
 		runnerSubscription: subscription,
 		routing: {
-			executor: "thread-host",
+			executor: "t3",
 			model: "example-model",
 			effort: "medium",
 		},
@@ -71,7 +71,7 @@ it("preserves quota movement for allocation across runs", async () => {
 	expect(metrics).toMatchObject({
 		costBasis: "subscription_share",
 		subscription,
-		tool: "thread-host",
+		tool: "t3",
 		modelId: "example-model",
 		effort: "medium",
 	});
@@ -299,12 +299,12 @@ describe("lane list-price estimates", () => {
 						nearLimitPercent: 10,
 						signalMaxAgeMs: 300_000,
 						attemptPricing: {
-							"thread-host": {
+							t3: {
 								basis: "subscription_share",
 								monthlyPriceUsd: 200,
 								windowMinutes: 10_080,
 							},
-							"thread-host/opencode/azure/fictional-model": {
+							"t3/opencode/azure/fictional-model": {
 								basis: "metered_rate",
 								rateScope: "fictional-azure-deployment",
 							},
@@ -396,13 +396,13 @@ describe("lane list-price estimates", () => {
 			// 120 uncached * $2/M + 80 cached * $0.10/M + 20 output * $10/M = 448 microUSD
 			expect(platformFallback.estimatedCostUsd).toBe(0.000448);
 
-			const threadHostAlias = await attemptRunnerMetrics(
+			const t3Alias = await attemptRunnerMetrics(
 				context,
 				null,
 				{
 					runnerTelemetry: {
 						...runnerTelemetry,
-						executor: "thread-host",
+						executor: "t3",
 						provider: "codex",
 						model: "codex/fictional-model",
 						usageSamples: undefined,
@@ -410,7 +410,7 @@ describe("lane list-price estimates", () => {
 				},
 				"org-platform",
 			);
-			expect(threadHostAlias).toMatchObject({
+			expect(t3Alias).toMatchObject({
 				costBasis: "metered_rate",
 				rateVersionIds: ["rate-platform"],
 				estimatedCostUsd: 0.000448,
@@ -450,7 +450,7 @@ describe("lane list-price estimates", () => {
 			});
 			const hostedAzure = {
 				...runnerTelemetry,
-				executor: "thread-host",
+				executor: "t3",
 				provider: "opencode",
 				model: "azure/fictional-model",
 				usageSamples: runnerTelemetry.usageSamples.map((sample) => ({
@@ -503,7 +503,7 @@ describe("lane list-price estimates", () => {
 				{
 					runnerTelemetry: {
 						...noProviderTelemetry,
-						executor: "thread-host",
+						executor: "t3",
 						model: "azure/deployment-only-model",
 						usageSamples: undefined,
 					},

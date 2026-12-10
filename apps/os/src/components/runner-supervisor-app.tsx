@@ -401,7 +401,7 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 		const activePause =
 			provider.backoffUntil && Date.parse(provider.backoffUntil) > now;
 		const failure = provider.recentFailures;
-		const hosted = provider.executor === "thread-host";
+		const hosted = provider.executor === "t3";
 		if (!report.duty?.providerPauses && provider.backoffStartedAt)
 			events.push({
 				id: `pause:${id}:${provider.backoffStartedAt}`,
