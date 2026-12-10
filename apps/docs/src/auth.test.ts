@@ -1,3 +1,4 @@
+import { DOCS_TOOL_SCOPES } from "@tedix/api-contract/contracts/docs-tool-scopes";
 import { validateToken } from "@tedix/auth/jwt";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -60,6 +61,15 @@ describe("delegatedDocsScope", () => {
 		expect(() =>
 			delegatedDocsScope(serviceRequest({ "X-Tedix-Delegated-Scope": scope })),
 		).toThrow("Invalid delegated Docs scope");
+	});
+
+	it("keeps committing, publishing and rolling back public docs on the admin tier", () => {
+		expect(DOCS_TOOL_SCOPES).toMatchObject({
+			propose_docs_change: "mcp:content.write",
+			commit_docs_change: "mcp:content.admin",
+			publish_docs_build: "mcp:content.admin",
+			rollback_docs_build: "mcp:content.admin",
+		});
 	});
 });
 
