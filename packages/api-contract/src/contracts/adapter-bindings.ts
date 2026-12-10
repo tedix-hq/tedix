@@ -13,8 +13,6 @@ import { baseErrors } from "../errors";
 import * as z from "zod";
 import { SecretScopeSchema } from "../schemas/adapter-bindings";
 
-export { SecretScopeSchema } from "../schemas/adapter-bindings";
-
 // =============================================================================
 // SCHEMAS
 // =============================================================================

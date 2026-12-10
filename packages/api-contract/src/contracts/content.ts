@@ -349,15 +349,3 @@ export const contentContract = oc
 	});
 
 export type ContentContract = typeof contentContract;
-
-// Re-export schemas for convenience
-export {
-	type ContentCategory,
-	ContentCategorySchema,
-	type ContentDocumentSummary,
-	ContentDocumentSummarySchema,
-	type ContentSearchResult,
-	ContentSearchResultSchema,
-	type ContentSyncResult,
-	ContentSyncResultSchema,
-} from "../schemas/content";

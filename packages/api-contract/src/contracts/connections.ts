@@ -1027,24 +1027,3 @@ export const connectionsContract = oc
 	});
 
 export type ConnectionsContract = typeof connectionsContract;
-
-export {
-	type AuditConnectionProviderSettingsInput,
-	AuditConnectionProviderSettingsInputSchema,
-	type AuditConnectionProviderSettingsOutput,
-	AuditConnectionProviderSettingsOutputSchema,
-	type ConnectionCredentialField,
-	ConnectionCredentialFieldSchema,
-	type ConnectionCredentialProfile,
-	ConnectionCredentialProfileSchema,
-	type ConnectionProvider,
-	type ConnectionProviderConfig,
-	ConnectionProviderConfigSchema,
-	ConnectionProviderSchema,
-	type CreateProviderFromMcpInput,
-	CreateProviderFromMcpInputSchema,
-	type CreateProviderFromMcpOutput,
-	CreateProviderFromMcpOutputSchema,
-	type UserConnection,
-	UserConnectionSchema,
-} from "../schemas/connections";

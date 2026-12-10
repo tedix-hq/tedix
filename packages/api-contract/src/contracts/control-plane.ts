@@ -86,31 +86,6 @@ export const PlatformCronHealthResponseSchema = z.object({
 		.optional(),
 });
 
-export type {
-	ControlPlaneDiffEntry,
-	ControlPlaneScope,
-	ControlPlaneStatus,
-	EffectiveAppConfig,
-	EvolutionStrategy,
-	PolicyPack,
-	PolicyPackTarget,
-	RuntimeProfile,
-	TediControlPlaneBindingHistory,
-	WorkspaceTemplateSet,
-} from "../schemas/control-plane";
-export {
-	ControlPlaneDiffEntrySchema,
-	ControlPlaneScopeSchema,
-	ControlPlaneStatusSchema,
-	EffectiveAppConfigSchema,
-	EvolutionStrategySchema,
-	PolicyPackSchema,
-	PolicyPackTargetSchema,
-	RuntimeProfileSchema,
-	TediControlPlaneBindingHistorySchema,
-	WorkspaceTemplateSetSchema,
-} from "../schemas/control-plane";
-
 const RevisionPublicationMetadataSchema = z.object({
 	expectedVersion: z
 		.number()

@@ -350,20 +350,3 @@ export const descopeAihContract = oc
 	});
 
 export type DescopeAihContract = typeof descopeAihContract;
-
-export {
-	type ApprovedScopes,
-	ApprovedScopesSchema,
-	type DescopeAihClientAudit,
-	DescopeAihClientAuditSchema,
-	type DescopeAihClientRepairAction,
-	DescopeAihClientRepairActionSchema,
-	type DescopeAihDriftIssue,
-	DescopeAihDriftIssueSchema,
-	type DescopeAihDriftReport,
-	DescopeAihDriftReportSchema,
-	type McpServerRecord,
-	McpServerRecordSchema,
-	type McpServerScope,
-	McpServerScopeSchema,
-} from "../schemas/descope-aih";
