@@ -3,6 +3,7 @@ import { Alert, AlertDescription } from "@/components/kumo/alert";
 import { Badge } from "@/components/kumo/badge";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
+import { AppOperationRunPanel } from "@/components/app-operation-run-panel";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { appOperationsQueryOptions } from "@/lib/os-query-options";
 
@@ -59,7 +60,11 @@ export function AppOperationsList({
 		);
 	const operations = query.data.operations;
 	if (operations.length === 0)
-		return <Text as="p" role="body" tone="secondary">This app declares no operations.</Text>;
+		return (
+			<Text as="p" role="body" tone="secondary">
+				This app declares no operations.
+			</Text>
+		);
 	return (
 		<ul className="flex flex-col gap-3">
 			{operations.map((operation) => {
@@ -68,7 +73,9 @@ export function AppOperationsList({
 					<li key={operation.name}>
 						<Surface className="flex flex-col gap-2 p-4">
 							<div className="flex flex-wrap items-center gap-2">
-								<Text as="span" role="label">{operation.name}</Text>
+								<Text as="span" role="label">
+									{operation.name}
+								</Text>
 								<Badge variant={EFFECT_VARIANT[operation.effect]}>
 									{EFFECT_LABEL[operation.effect]}
 								</Badge>
@@ -78,7 +85,9 @@ export function AppOperationsList({
 									</Badge>
 								) : null}
 							</div>
-							<Text as="p" role="body" tone="secondary">{operation.description}</Text>
+							<Text as="p" role="body" tone="secondary">
+								{operation.description}
+							</Text>
 							<Text as="p" role="body" tone="secondary">
 								{fields.length === 0
 									? "No input"
@@ -89,6 +98,12 @@ export function AppOperationsList({
 											)
 											.join(", ")}`}
 							</Text>
+							<AppOperationRunPanel
+								workspaceId={workspaceId}
+								gadgetId={gadgetId}
+								revisionId={query.data.revisionId}
+								operation={operation}
+							/>
 						</Surface>
 					</li>
 				);
