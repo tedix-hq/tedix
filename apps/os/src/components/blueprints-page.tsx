@@ -764,6 +764,57 @@ function BlueprintSetupCheck({
 	);
 }
 
+/** What installing a Template puts in the new workspace, by plain names. */
+export interface BlueprintAdditions {
+	apps: string[];
+	documents: string[];
+	skills: string[];
+	steward?: string;
+}
+
+export function blueprintAdditionsFromDefinition(
+	definition: OsBlueprintDefinition,
+): BlueprintAdditions {
+	const requirements = definition.requirements;
+	const carried = (definition.skills ?? []).map((skill) => skill.title);
+	const pinned = (requirements?.skills ?? []).map((skill) => skill.slug);
+	return {
+		apps: definition.gadgets.map((gadget) => gadget.name),
+		documents: (requirements?.outputs ?? []).map((output) => output.title),
+		skills: [...new Set([...carried, ...pinned])],
+		steward: requirements?.steward?.tediSlug,
+	};
+}
+
+function BlueprintWillAdd({ additions }: { additions: BlueprintAdditions }) {
+	const groups: Array<[string, string[]]> = [
+		["Apps", additions.apps],
+		["Documents", additions.documents],
+		["Skills", additions.skills],
+		["Maintained by", additions.steward ? [additions.steward] : []],
+	];
+	const shown = groups.filter(([, names]) => names.length > 0);
+	return (
+		<div className="grid gap-2" data-testid="blueprint-will-add">
+			<EditorLabel>What will be added</EditorLabel>
+			{shown.length === 0 ? (
+				<Text role="label" tone="secondary" className="m-0">
+					An empty workspace. Nothing else is added.
+				</Text>
+			) : (
+				<Surface className="grid gap-1 p-3">
+					{shown.map(([label, names]) => (
+						<Text key={label} role="label" tone="secondary" className="m-0">
+							<strong className="text-kumo-strong">{label}:</strong>{" "}
+							{names.join(", ")}
+						</Text>
+					))}
+				</Surface>
+			)}
+		</div>
+	);
+}
+
 /**
  * Workspace-name input plus instantiate button, shared by the own-blueprint
  * detail panel (`blueprints.instantiate`) and the Explore gallery cards
@@ -776,6 +827,7 @@ function InstantiateForm({
 	resourceRequirements = [],
 	nameFieldLabel = "Workspace name",
 	successNote,
+	additions,
 }: {
 	request: (
 		workspaceName: string,
@@ -788,6 +840,7 @@ function InstantiateForm({
 	>["resources"];
 	nameFieldLabel?: string;
 	successNote?: string;
+	additions?: BlueprintAdditions;
 }) {
 	useOsFormattingPreferences();
 	const [success, setSuccess] = useState<InstantiateSuccess | null>(null);
@@ -911,6 +964,7 @@ function InstantiateForm({
 				void form.handleSubmit();
 			}}
 		>
+			{additions && <BlueprintWillAdd additions={additions} />}
 			{blueprintId && (
 				<div className="grid gap-2" aria-live="polite">
 					<EditorLabel>Setup check</EditorLabel>
@@ -1295,6 +1349,11 @@ function BlueprintDetail({ blueprintId }: { blueprintId: string }) {
 							resourceRequirements={
 								currentRevision?.definition.requirements?.resources
 							}
+							additions={
+								currentRevision
+									? blueprintAdditionsFromDefinition(currentRevision.definition)
+									: undefined
+							}
 							request={(workspaceName, resourceBindings) =>
 								osApi.osWorkspaces.blueprints.instantiate({
 									blueprintId,
@@ -1477,6 +1536,43 @@ export function galleryView(
 	};
 }
 
+function GalleryInstallForm({ item }: { item: OsBlueprintGalleryItem }) {
+	const queryClient = useQueryClient();
+	const page = useQuery({
+		...osQuery.osWorkspaces.blueprints.galleryPage.queryOptions({
+			input: { blueprintId: item.id },
+		}),
+		retry: false,
+	});
+	const blueprint = page.data?.blueprint;
+	return (
+		<InstantiateForm
+			additions={
+				blueprint
+					? {
+							apps: blueprint.apps.map((app) => app.name),
+							documents: blueprint.needs.outputs.map((output) => output.title),
+							skills: blueprint.needs.skills.map((skill) => skill.slug),
+						}
+					: undefined
+			}
+			nameFieldLabel={`Workspace name for ${item.name}`}
+			successNote="The template was copied into your organization."
+			request={async (workspaceName) => {
+				const result =
+					await osApi.osWorkspaces.blueprints.instantiateFromGallery({
+						blueprintId: item.id,
+						workspaceName,
+					});
+				queryClient.invalidateQueries({
+					queryKey: osQueryKeys.blueprints(),
+				});
+				return result;
+			}}
+		/>
+	);
+}
+
 function GalleryExplore({
 	focusId,
 	onClearFocus,
@@ -1485,7 +1581,6 @@ function GalleryExplore({
 	onClearFocus: () => void;
 }) {
 	useOsFormattingPreferences();
-	const queryClient = useQueryClient();
 	const [query, setQuery] = useState("");
 	const gallery = useQuery({
 		...blueprintGalleryQueryOptions(BLUEPRINT_GALLERY_LIMIT),
@@ -1498,21 +1593,7 @@ function GalleryExplore({
 	);
 	const renderCard = (item: OsBlueprintGalleryItem) => (
 		<GalleryCard key={item.id} item={item}>
-			<InstantiateForm
-				nameFieldLabel={`Workspace name for ${item.name}`}
-				successNote="The template was copied into your organization."
-				request={async (workspaceName) => {
-					const result =
-						await osApi.osWorkspaces.blueprints.instantiateFromGallery({
-							blueprintId: item.id,
-							workspaceName,
-						});
-					queryClient.invalidateQueries({
-						queryKey: osQueryKeys.blueprints(),
-					});
-					return result;
-				}}
-			/>
+			<GalleryInstallForm item={item} />
 		</GalleryCard>
 	);
 

@@ -31,6 +31,7 @@ const blueprintsApi = vi.hoisted(() => ({
 	preflight: vi.fn(),
 	setVisibility: vi.fn(),
 	gallery: vi.fn(),
+	galleryPage: vi.fn().mockRejectedValue(new Error("not loaded")),
 	instantiateFromGallery: vi.fn(),
 	export: vi.fn(),
 	import: vi.fn(),
@@ -87,6 +88,7 @@ import {
 	BlueprintsPage,
 	BLUEPRINTS_VISIBLE_PAGE_SIZE,
 	blueprintPackageFilename,
+	blueprintAdditionsFromDefinition,
 	blueprintStatusVariant,
 	definitionToDraft,
 	draftToDefinition,
@@ -352,6 +354,26 @@ afterEach(() => {
 // ---------------------------------------------------------------------------
 // Pure helpers
 // ---------------------------------------------------------------------------
+
+describe("blueprintAdditionsFromDefinition", () => {
+	it("names the apps, documents, skills and steward an install adds", () => {
+		const definition = {
+			gadgets: [{ name: "Board" }, { name: "Notes" }],
+			skills: [{ title: "Weekly digest" }],
+			requirements: {
+				skills: [{ slug: "triage" }],
+				outputs: [{ title: "Weekly report" }],
+				steward: { tediSlug: "ops-steward" },
+			},
+		} as unknown as OsBlueprintDefinition;
+		expect(blueprintAdditionsFromDefinition(definition)).toEqual({
+			apps: ["Board", "Notes"],
+			documents: ["Weekly report"],
+			skills: ["Weekly digest", "triage"],
+			steward: "ops-steward",
+		});
+	});
+});
 
 describe("parseListInput", () => {
 	it("splits on commas and newlines, trims, and drops empties", () => {
