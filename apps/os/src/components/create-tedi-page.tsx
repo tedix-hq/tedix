@@ -53,7 +53,9 @@ import {
 	modelCatalogQueryOptions,
 	osQuery,
 	osQueryKeys,
+	tediDetailQueryOptions,
 } from "@/lib/os-query-options";
+import type { TediType } from "@tedix/api-contract/schemas/tedi";
 import { initialModelRef, modelsForNewSelection } from "@/lib/model-selection";
 import {
 	TEDIS_CREATE_DENIED_REASON,
@@ -230,6 +232,23 @@ function buildChannelMetadata(state: LaunchState, validation: ValidationState) {
 	}
 }
 
+/** Safe fields a duplicate starts from: no memory, secrets, mailbox or channels. */
+export function tediDuplicateDefaults(source: TediType) {
+	const runtime = source.runtimeOverrides as {
+		agents?: { defaults?: { model?: { primary?: unknown } } };
+	} | null;
+	const primary = runtime?.agents?.defaults?.model?.primary;
+	return {
+		name: `${source.name} copy`,
+		displayName: source.displayName ? `${source.displayName} copy` : "",
+		personality: source.personality ?? "",
+		language: source.language ?? INITIAL_STATE.language,
+		timezone: source.timezone ?? INITIAL_STATE.timezone,
+		model: typeof primary === "string" ? primary : "",
+		toolPolicy: source.toolPolicy ?? undefined,
+	};
+}
+
 export function modelDenialText(model: {
 	deniedBy: { detail: string } | null;
 }): string | null {
@@ -241,7 +260,10 @@ export function CreateTediPage({
 	advanced,
 	onChannelChange,
 	onAdvancedChange,
+	duplicateFrom,
 }: {
+	/** Source tedi id: prefill the form from it (see tediDuplicateDefaults). */
+	duplicateFrom?: string;
 	channel: CreateTediChannel;
 	advanced: boolean;
 	onChannelChange: (channel: CreateTediChannel) => void;
@@ -256,6 +278,23 @@ export function CreateTediPage({
 		onSubmit: () => handleLaunch(),
 	});
 	const state = useStore(form.store, (snapshot) => snapshot.values);
+	const source = useQuery({
+		...tediDetailQueryOptions(duplicateFrom ?? ""),
+		enabled: Boolean(duplicateFrom),
+	});
+	const [copiedToolPolicy, setCopiedToolPolicy] = useState<
+		TediType["toolPolicy"]
+	>(undefined);
+	const [prefilled, setPrefilled] = useState(false);
+	useEffect(() => {
+		if (!source.data || prefilled) return;
+		const { toolPolicy, ...values } = tediDuplicateDefaults(source.data);
+		for (const [key, value] of Object.entries(values)) {
+			if (value) form.setFieldValue(key as keyof LaunchState, value as never);
+		}
+		setCopiedToolPolicy(toolPolicy);
+		setPrefilled(true);
+	}, [source.data, prefilled]);
 	const [error, setError] = useState("");
 	const [validationResults, setValidationResults] = useState<ValidationState>(
 		{},
@@ -361,6 +400,14 @@ export function CreateTediPage({
 				postLaunchIssues.push(
 					`${secretFailures.length} secret${secretFailures.length === 1 ? "" : "s"} failed to save`,
 				);
+			}
+
+			if (copiedToolPolicy) {
+				try {
+					await osApi.tedis.update({ tediId, toolPolicy: copiedToolPolicy });
+				} catch {
+					postLaunchIssues.push("tool policy did not copy");
+				}
 			}
 
 			const channelMetadata = buildChannelMetadata(state, validationResults);

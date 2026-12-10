@@ -11,6 +11,7 @@ import { DetailPending } from "@/routes/-pending";
 const searchSchema = z.object({
 	channel: z.enum(["none", "telegram", "webchat"]).catch("telegram"),
 	mode: z.enum(["basic", "advanced"]).catch("basic"),
+	from: z.string().optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/_session/_tenant/team_/new")({
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/_session/_tenant/team_/new")({
 });
 
 function CreateTediRoute() {
-	const { channel, mode } = Route.useSearch();
+	const { channel, mode, from } = Route.useSearch();
 	const navigate = Route.useNavigate();
 	const update = (patch: {
 		channel?: CreateTediChannel;
@@ -33,6 +34,7 @@ function CreateTediRoute() {
 	return (
 		<CreateTediPage
 			channel={channel}
+			duplicateFrom={from}
 			advanced={mode === "advanced"}
 			onChannelChange={(next) => update({ channel: next })}
 			onAdvancedChange={(open) => update({ mode: open ? "advanced" : "basic" })}

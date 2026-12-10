@@ -57,10 +57,12 @@ import {
 } from "@/lib/os-query-options";
 import { useStepUpAuth } from "@/lib/step-up-auth";
 import {
+	TEDIS_CREATE_DENIED_REASON,
 	TEDIS_DELETE_DENIED_REASON,
 	TEDIS_MANAGE_DENIED_REASON,
 	TEDI_SECRETS_MANAGE_DENIED_REASON,
 	TEDI_SECRETS_UNKNOWN_REASON,
+	useCanCreateTedis,
 	useCanManageTediSecrets,
 	useCanReadTediSecrets,
 	useCanDeleteTedis,
@@ -101,6 +103,7 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 		authority?.role,
 	);
 	const canDelete = useCanDeleteTedis();
+	const canCreateTedis = useCanCreateTedis();
 	const canReadSecrets = useCanReadTediSecrets();
 	const canManageSecrets = useCanManageTediSecrets();
 	const tedi = useQuery(tediDetailQueryOptions(tediId));
@@ -641,6 +644,19 @@ export function TediSettingsPage({ tediId }: { tediId: string }) {
 					}
 				>
 					Rotate identity access key
+				</Button>
+				<Button
+					variant="outline"
+					disabled={!canCreateTedis}
+					title={!canCreateTedis ? TEDIS_CREATE_DENIED_REASON : undefined}
+					onClick={() =>
+						void navigate({
+							to: "/team/new",
+							search: { channel: "none", mode: "basic", from: tediId },
+						})
+					}
+				>
+					Duplicate
 				</Button>
 				<Button
 					variant="destructive"
