@@ -83,8 +83,10 @@ describe("ArchivedCleanupPreview", () => {
 		);
 		expect(input).not.toHaveProperty("dryRun");
 
+		await vi.waitFor(() =>
+			expect(container.textContent).toContain("6 eligible"),
+		);
 		const text = container.textContent ?? "";
-		expect(text).toContain("6 eligible");
 		expect(text).toContain("4 skipped");
 		expect(text).toContain("active share links: 3");
 		expect(text).toContain("pinned: 1");
