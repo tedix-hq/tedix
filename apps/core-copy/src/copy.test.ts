@@ -209,18 +209,17 @@ describe("core-copy worker", () => {
 	const REVIEW_BACKLOG_MIGRATION =
 		"20261130200619_work_review_default_none_backlog";
 	const WAVE_1C_DROP_MIGRATION = "20261209140358_drop-wave-1c-leftover-tables";
+	const CATALOG_SEARCH_DROP_MIGRATION =
+		"20261210200213_drop-superseded-catalog-search-indexes";
 
-	test("only the Wave 1C drop releases ahead of its deferred migration", () => {
+	test("Ship releases ahead of the deferred Wave 1C and catalog search drops", () => {
 		// Ship's schema gate releases core-store Workers past a pending deferred
 		// migration only when it says afterRelease; every other one holds them.
-		expect(DEFERRED_BUNDLED_MIGRATIONS[WAVE_1C_DROP_MIGRATION]?.afterRelease).toBe(
-			true,
-		);
 		expect(
 			Object.values(DEFERRED_BUNDLED_MIGRATIONS)
 				.filter((migration) => migration.afterRelease)
 				.map((migration) => migration.name),
-		).toEqual([WAVE_1C_DROP_MIGRATION]);
+		).toEqual([WAVE_1C_DROP_MIGRATION, CATALOG_SEARCH_DROP_MIGRATION]);
 	});
 
 	test("POST /schema request parser fails closed on malformed JSON, null, and invalid shapes", () => {
@@ -358,7 +357,7 @@ describe("core-copy worker", () => {
 			await expect(
 				applySchema(query, { allowDeferred: [MIXED_MIGRATION] }),
 			).rejects.toThrow(
-				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}, ${WAVE_1C_DROP_MIGRATION}`,
+				`are pending: ${DROP_TABLES_MIGRATION}, ${MEMORY_RECALL_VECTOR_MIGRATION}, ${KERNEL_ARCHIVE_PILOT_MIGRATION}, ${REVIEW_HAND_IN_MIGRATION}, ${REVIEW_SESSION_MIGRATION}, ${REVIEW_BACKLOG_MIGRATION}, ${API_KEY_JSONB_GUARDS_MIGRATION}, ${LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION}, ${RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION}, ${WAVE_1C_DROP_MIGRATION}, ${CATALOG_SEARCH_DROP_MIGRATION}`,
 			);
 			// Zero DDL ran from migrations: ledger exists only for inspection and has 0 rows.
 			const emptyLedger = await engine.query(
@@ -379,9 +378,25 @@ describe("core-copy worker", () => {
 					LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 					RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 					WAVE_1C_DROP_MIGRATION,
+					CATALOG_SEARCH_DROP_MIGRATION,
 				],
 			});
 			expect(first.applied).toHaveLength(CORE_COPY_MIGRATIONS.length);
+			const searchIndexes = await engine.query<{ indexname: string }>(`
+				SELECT indexname FROM pg_indexes
+				WHERE schemaname = 'catalog'
+				  AND indexname IN (
+					'app_catalog_search_trgm_idx', 'app_catalog_search_lower_trgm_idx',
+					'mcp_tools_description_trgm_idx', 'mcp_tools_description_lower_trgm_idx',
+					'mcp_tools_name_title_trgm_idx', 'mcp_tools_name_title_lower_trgm_idx'
+				  )
+				ORDER BY indexname
+			`);
+			expect(searchIndexes.rows.map(({ indexname }) => indexname)).toEqual([
+				"app_catalog_search_lower_trgm_idx",
+				"mcp_tools_description_lower_trgm_idx",
+				"mcp_tools_name_title_lower_trgm_idx",
+			]);
 			// The lake's standby reader sees completions only, in three columns.
 			// Replica role skips the foreign keys this two-row fixture lacks.
 			await engine.exec(`
@@ -510,6 +525,7 @@ describe("core-copy worker", () => {
 				LEARNING_INTERACTION_ORG_SUMMARIES_MIGRATION,
 				RESTORE_TASK_AND_CATALOG_UNIQUES_MIGRATION,
 				WAVE_1C_DROP_MIGRATION,
+				CATALOG_SEARCH_DROP_MIGRATION,
 			]);
 			await applySchema(query, {
 				migrations: CORE_COPY_MIGRATIONS.filter((m) => !held.has(m.name)),

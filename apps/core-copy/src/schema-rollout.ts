@@ -514,10 +514,10 @@ export interface DeferredBundledMigration {
 	sha256: string;
 	reason: string;
 	/**
-	 * The migration changes what the previous release still reads (a drop of
-	 * tables the new code stopped using), so it runs only after the new code is
-	 * live. Ship releases the Workers ahead of it and files an owner decision to
-	 * apply it; without the flag a pending deferred migration holds the release.
+	 * The migration removes database objects the previous release still uses,
+	 * so it runs only after the replacement code is live. Ship releases the
+	 * Workers first and files an owner decision. Without this flag, a pending
+	 * deferred migration holds the release.
 	 */
 	afterRelease?: true;
 }
@@ -606,6 +606,13 @@ export const DEFERRED_BUNDLED_MIGRATIONS: Readonly<
 		sha256: "9e344035bc168a209286dfa5641c78e2f1689f29ba6addbe3e533ecafa501177",
 		reason:
 			"Drops items, jobs, app_templates and the citation checkpoint; apply after the Workers that stop reading them are live",
+		afterRelease: true,
+	}),
+	"20261210200213_drop-superseded-catalog-search-indexes": Object.freeze({
+		name: "20261210200213_drop-superseded-catalog-search-indexes",
+		sha256: "a842d79136ee33aa50ecd1107db8d06664fcab0c53bf1fa060fffe6038cf6375",
+		reason:
+			"Drops the translate() catalog search indexes; apply after a60213cbac or a descendant serves catalog search",
 		afterRelease: true,
 	}),
 });
