@@ -225,6 +225,22 @@ for (const store of stores) {
 			expect(
 				await listCatalogApps(db, { search: "quokka", offset: 5 }),
 			).toEqual({ apps: [], total: 5 });
+			// AI Search candidates join the matches and add to their rank.
+			const blended = await listCatalogApps(db, {
+				search: "quokka",
+				semanticMatches: [
+					{ id: "find-tool-desc", score: 1 },
+					{ id: "find-split", score: 0.5 },
+				],
+			});
+			expect(blended.apps.map((app) => app.id)).toEqual([
+				"find-name",
+				"find-tool-desc",
+				"find-tool",
+				"find-keywords",
+				"find-desc",
+				"find-split",
+			]);
 
 			if (!engine) return;
 			// The three trigram indexes must serve the generated expressions;
@@ -239,9 +255,9 @@ for (const store of stores) {
 				);
 				const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
 				for (const index of [
-					"app_catalog_search_trgm_idx",
-					"mcp_tools_name_title_trgm_idx",
-					"mcp_tools_description_trgm_idx",
+					"app_catalog_search_lower_trgm_idx",
+					"mcp_tools_name_title_lower_trgm_idx",
+					"mcp_tools_description_lower_trgm_idx",
 				])
 					expect(text).toContain(index);
 			} finally {

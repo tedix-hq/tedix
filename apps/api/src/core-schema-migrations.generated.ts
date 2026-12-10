@@ -99,4 +99,5 @@ export const REQUIRED_CORE_MIGRATIONS: readonly string[] = [
 	"20261210042031_owner_answers_for_lead",
 	"20261210050221_approval_rule_expiry",
 	"20261210190302_catalog-search-trgm",
+	"20261210193917_catalog-search-ascii-lower",
 ];

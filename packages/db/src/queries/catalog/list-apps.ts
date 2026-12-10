@@ -89,25 +89,31 @@ function catalogCategoryFilterValues(category: string): Category[] {
 	return getCatalogCategoryAliases(category) as Category[];
 }
 
-/** SQLite LOWER() + LIKE folded ASCII only; translate() matches that on Postgres. */
+/**
+ * SQLite LOWER() folds ASCII only. On Postgres, lower() under the "C" collation
+ * folds the same letters; translate() did too, but cost about 40 times as much
+ * on long descriptions (Work d73a062b).
+ */
 function lowerLike(db: Database, expr: SQLWrapper, pattern: string): SQL {
 	return coreStore(db) === "postgres"
-		? sql`translate(${expr}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') LIKE ${pattern}`
+		? sql`lower((${expr}) COLLATE "C") LIKE ${pattern}`
 		: sql`LOWER(${expr}) LIKE ${pattern}`;
 }
 
 /**
  * Postgres search text, one folded string per row, each served by a trigram
- * GIN index in drizzle-pg/20261210190302_catalog-search-trgm. Matching every column
- * separately cannot use an index, so a search read every app and every tool
- * description twice and hit the statement timeout once the catalog passed
- * 30,000 apps (Work 01139de6). The unit separator keeps a term from matching
- * across two fields. These expressions must stay identical to the indexes.
+ * GIN index in drizzle-pg/20261210193917_catalog-search-ascii-lower. Matching
+ * every column separately cannot use an index, so a search read every app and
+ * every tool description twice and hit the statement timeout once the catalog
+ * passed 30,000 apps (Work 01139de6). The index still leaves each candidate
+ * row to be rechecked, so a term found in thousands of apps folds each of
+ * their texts once (Work d73a062b). The unit separator keeps a term from
+ * matching across two fields. These expressions must stay identical to the
+ * indexes.
  */
-const FOLD = `'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'`;
 const joinFolded = (columns: string[]) =>
 	sql.raw(
-		`translate(${columns.map((column) => `coalesce(${column}, '')`).join(` || E'\\x1f' || `)}, ${FOLD})`,
+		`lower((${columns.map((column) => `coalesce(${column}, '')`).join(` || E'\\x1f' || `)}) COLLATE "C")`,
 	);
 const APP_SEARCH_TEXT = joinFolded([
 	"name",
@@ -132,7 +138,7 @@ function postgresToolMatches(text: SQL, pattern: string): SQL {
 
 function lowerEq(db: Database, expr: SQLWrapper, value: string): SQL {
 	return coreStore(db) === "postgres"
-		? sql`translate(${expr}, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') = ${value}`
+		? sql`lower((${expr}) COLLATE "C") = ${value}`
 		: sql`LOWER(${expr}) = ${value}`;
 }
 
@@ -210,12 +216,12 @@ export async function listCatalogApps(
 		normalizedSemanticMatches.length > 0
 			? JSON.stringify(normalizedSemanticMatches)
 			: null;
-	// A trigram index needs three characters to narrow anything; a shorter
-	// term matches per column, stopping at the first column that matches.
-	const trigramSearch = postgres && normalizedSearch.length >= 3;
 	if (normalizedSearch) {
 		const searchPattern = `%${normalizedSearch}%`;
-		const lexicalCondition = trigramSearch
+		// Postgres matches the folded texts. A trigram index narrows a term of
+		// three or more characters; a shorter one reads every text once, which
+		// still costs less than matching each column (Work d73a062b).
+		const lexicalCondition = postgres
 			? sql`${appCatalog.id} IN (
 					SELECT "id" FROM catalog.app_catalog AS search_app
 					WHERE ${APP_SEARCH_TEXT} LIKE ${searchPattern}
@@ -344,7 +350,7 @@ export async function listCatalogApps(
 			const exact = normalizedSearch;
 			const prefix = `${normalizedSearch}%`;
 			const contains = `%${normalizedSearch}%`;
-			const toolNameMatch = trigramSearch
+			const toolNameMatch = postgres
 				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_NAME_TEXT, contains)})`
 				: sql`EXISTS (
 						SELECT 1 FROM ${mcpToolsTable}
@@ -355,7 +361,7 @@ export async function listCatalogApps(
 								OR ${lowerLike(db, appCatalogMcpTools.title, contains)}
 							)
 					)`;
-			const toolDescriptionMatch = trigramSearch
+			const toolDescriptionMatch = postgres
 				? sql`${appCatalog.id} IN (${postgresToolMatches(TOOL_DESCRIPTION_TEXT, contains)})`
 				: sql`EXISTS (
 						SELECT 1 FROM ${mcpToolsTable}
@@ -386,13 +392,18 @@ export async function listCatalogApps(
 				+ CASE WHEN ${appCatalog.healthStatus} IN ('healthy', 'degraded', 'requires_auth') THEN 30 ELSE 0 END
 				+ CASE WHEN COALESCE(${appCatalog.mcpToolCount}, 0) > 0 THEN 20 ELSE 0 END
 			)`;
+			// Postgres looks each id up in one object instead of scanning the
+			// candidate array once per matching app.
 			const semanticRank = semanticMatchesJson
 				? postgres
-					? sql`COALESCE((
-						SELECT (match.value->>'score')::double precision * 500
-						FROM jsonb_array_elements(${semanticMatchesJson}::text::jsonb) AS match(value)
-						WHERE match.value->>'id' = ${appCatalog.id}
-					), 0)`
+					? sql`COALESCE((${JSON.stringify(
+							Object.fromEntries(
+								normalizedSemanticMatches.map((match) => [
+									match.id,
+									match.score,
+								]),
+							),
+						)}::text::jsonb ->> ${appCatalog.id})::double precision * 500, 0)`
 					: sql`COALESCE((
 						SELECT CAST(json_extract(value, '$.score') AS REAL) * 500
 						FROM json_each(${semanticMatchesJson})
@@ -523,25 +534,40 @@ export async function listCatalogApps(
 	}
 
 	// A Postgres search matches each row once: the page carries the total
-	// instead of a second statement repeating the text match.
+	// instead of a second statement repeating the text match. It ranks ids
+	// only: a window over the matches otherwise carries every text column
+	// the sort reads, which spilled tens of MB to disk for a term found in
+	// most apps (Work d73a062b). Sorting inside the window keeps just the id
+	// and its sort keys; the page's rows are then read by id.
 	if (postgres && normalizedSearch) {
-		const rows = await db
+		const position = sql<number>`row_number() OVER (ORDER BY ${sql.join(orderBy, sql`, `)})`;
+		const ranked = await db
 			.select({
-				...prefixedColumns(appCatalog, "catalog"),
+				id: sql<string>`${appCatalog.id}`.as("search_id"),
 				searchTotal: sql<number>`count(*) OVER ()`
 					.mapWith(Number)
 					.as("search_total"),
+				position: position.as("search_position"),
 			})
 			.from(appCatalog)
 			.where(whereClause)
-			.orderBy(...orderBy)
+			.orderBy(sql`"search_position"`)
 			.limit(limit)
 			.offset(offset);
-		if (rows.length > 0 || offset === 0)
+		if (ranked.length > 0) {
+			const ids = ranked.map((row) => row.id);
+			const rows = await db
+				.select(prefixedColumns(appCatalog, "catalog"))
+				.from(appCatalog)
+				// bound-params: one page of ids, at most the list limit (200)
+				.where(inArray(appCatalog.id, ids));
+			const byId = new Map(rows.map((app) => [app.id, app]));
 			return {
-				apps: rows.map(({ searchTotal: _total, ...app }) => app),
-				total: rows[0]?.searchTotal ?? 0,
+				apps: ids.flatMap((id) => byId.get(id) ?? []),
+				total: ranked[0]!.searchTotal,
 			};
+		}
+		if (offset === 0) return { apps: [], total: 0 };
 		// Past the last match: only the total is left to read.
 		const [counted] = await db
 			.select({ total: count() })
