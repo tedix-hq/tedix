@@ -1,0 +1,130 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import type { z } from "zod";
+import type { MemoryEntityResolutionProposalSchema } from "@tedix/api-contract/contracts/memory-entities";
+import { LoadError } from "@/components/kumo/alert";
+import { Badge } from "@/components/kumo/badge";
+import { Button } from "@/components/kumo/button";
+import { Input } from "@/components/kumo/input";
+import { toast } from "@/components/kumo/toast";
+import { Text } from "@/components/kumo/text";
+import { ListSkeleton } from "@/components/list-skeleton";
+import { formatPercent } from "@/lib/format";
+import { osQuery } from "@/lib/os-query-options";
+
+type Proposal = z.infer<typeof MemoryEntityResolutionProposalSchema>;
+
+function ProposalCard({ proposal }: { proposal: Proposal }) {
+	const queryClient = useQueryClient();
+	const [note, setNote] = useState("");
+	const { decision, mention, candidateEntity, currentEntity } = proposal;
+	const review = useMutation({
+		...osQuery.memoryEntities.reviewResolution.mutationOptions(),
+		onError: () =>
+			toast.error("Could not save the review", {
+				description:
+					"You need to be an owner or admin, and a different person than the proposer.",
+			}),
+		onSuccess: async (_result, input) => {
+			toast.success(
+				input.outcome === "accept" ? "Proposal accepted" : "Proposal rejected",
+			);
+			await queryClient.invalidateQueries({
+				queryKey: osQuery.memoryEntities.listResolutionProposals.key(),
+			});
+		},
+	});
+	const submit = (outcome: "accept" | "reject") =>
+		review.mutate(
+			outcome === "accept"
+				? {
+						decisionId: decision.id,
+						expectedDecisionVersion: decision.version,
+						outcome,
+						reviewRationale: note.trim(),
+						resolutionId: crypto.randomUUID(),
+					}
+				: {
+						decisionId: decision.id,
+						expectedDecisionVersion: decision.version,
+						outcome,
+						reviewRationale: note.trim(),
+					},
+		);
+	const blocked = note.trim() === "" || review.isPending;
+	return (
+		<li className="grid gap-2 border-b border-kumo-line pb-4">
+			<div className="flex flex-wrap items-center gap-2">
+				<Badge>{decision.operation.replaceAll("_", " ")}</Badge>
+				<Text role="caption">
+					{formatPercent(decision.confidence)} confidence · proposed by{" "}
+					{decision.proposedByType} {decision.proposedById}
+				</Text>
+			</div>
+			<Text className="wrap-anywhere">
+				{mention ? `“${mention.surfaceForm}”` : "A mention"} →{" "}
+				{candidateEntity?.displayName ?? "an unknown entity"}
+				{currentEntity ? ` (now linked to ${currentEntity.displayName})` : ""}
+			</Text>
+			<Text tone="secondary" className="wrap-anywhere">
+				{decision.rationale}
+			</Text>
+			<Input
+				aria-label={`Review note for ${decision.id}`}
+				placeholder="Why accept or reject this?"
+				value={note}
+				onChange={(event) => setNote(event.target.value)}
+			/>
+			<div className="flex gap-2">
+				<Button disabled={blocked} onClick={() => submit("accept")}>
+					Accept
+				</Button>
+				<Button
+					variant="secondary"
+					disabled={blocked}
+					onClick={() => submit("reject")}
+				>
+					Reject
+				</Button>
+			</div>
+		</li>
+	);
+}
+
+/** Pending entity-resolution proposals, for an owner or admin to accept or reject. */
+export function MemoryEntityProposals() {
+	const proposals = useQuery(
+		osQuery.memoryEntities.listResolutionProposals.queryOptions({
+			input: { limit: 25 },
+		}),
+	);
+	if (proposals.isPending)
+		return (
+			<div role="status" aria-label="Loading resolution proposals">
+				<ListSkeleton rows={2} />
+			</div>
+		);
+	if (proposals.isError)
+		return (
+			<LoadError
+				title="Resolution proposals are unavailable"
+				error={proposals.error}
+				onRetry={() => void proposals.refetch()}
+				retrying={proposals.isFetching}
+			/>
+		);
+	return (
+		<section aria-label="Entity resolution proposals" className="grid gap-3">
+			<Text weight="medium">Entity links waiting for review</Text>
+			{proposals.data.proposals.length === 0 ? (
+				<Text tone="secondary">No proposals are waiting for review.</Text>
+			) : (
+				<ul className="m-0 grid list-none gap-4 p-0">
+					{proposals.data.proposals.map((proposal) => (
+						<ProposalCard key={proposal.decision.id} proposal={proposal} />
+					))}
+				</ul>
+			)}
+		</section>
+	);
+}
