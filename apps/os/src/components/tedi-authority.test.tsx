@@ -35,6 +35,7 @@ const controlPlaneApi = vi.hoisted(() => ({
 	listPolicyPackRevisions: vi.fn(),
 	diffPolicyPackRevisions: vi.fn(),
 	rollbackPolicyPackRevision: vi.fn(),
+	listTediControlPlaneBindingHistory: vi.fn(async () => ({ data: [] })),
 }));
 const viewer = vi.hoisted(() => ({
 	role: "owner",
@@ -844,9 +845,10 @@ describe("TediAuthority delegation decisions", () => {
 			approve(container)?.click();
 		});
 		await flush();
-		expect(delegationApi.decideDecision).toHaveBeenCalledWith(
-			{ decisionId: DECISION_ID, approved: true },
-		);
+		expect(delegationApi.decideDecision).toHaveBeenCalledWith({
+			decisionId: DECISION_ID,
+			approved: true,
+		});
 	});
 
 	it("hides the decide buttons from a viewer without authority", async () => {

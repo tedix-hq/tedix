@@ -57,6 +57,7 @@ import {
 import { TediPermissionToggles } from "@/components/tedi-permission-toggles";
 import { TediPolicyHistory } from "@/components/tedi-policy-history";
 import { TediChangeTrail } from "@/components/tedi-change-trail";
+import { TediPinHistory } from "@/components/tedi-pin-history";
 import { absoluteTime, relativeTime } from "@/lib/time";
 
 type Decision = z.infer<typeof PromotionDecisionSchema>;
@@ -817,6 +818,7 @@ export function TediAuthority({ tediId }: { tediId: string }) {
 				tediId={tediId}
 				tediName={tedi.data?.displayName ?? tedi.data?.name ?? "this tedi"}
 			/>
+			<TediPinHistory tediId={tediId} />
 			<TediChangeTrail tediId={tediId} />
 		</>
 	);

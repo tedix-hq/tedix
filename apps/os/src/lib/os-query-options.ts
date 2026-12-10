@@ -1754,6 +1754,13 @@ export const policyPackRevisionsQueryOptions = (policyPackId: string) =>
 		input: { id: policyPackId },
 	});
 
+/** Immutable control-plane pin history of one tedi, newest first. */
+export const tediPinHistoryQueryOptions = (tediId: string) =>
+	osQuery.controlPlane.listTediControlPlaneBindingHistory.queryOptions({
+		input: { tediId },
+		staleTime: 30_000,
+	});
+
 /** Definition changes going from revision `id` to revision `otherId`. */
 export const policyPackDiffQueryOptions = (id: string, otherId: string) =>
 	osQuery.controlPlane.diffPolicyPackRevisions.queryOptions({
