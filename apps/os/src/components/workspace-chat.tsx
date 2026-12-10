@@ -1626,7 +1626,7 @@ function LinkedWorkPickup({ workItemId }: { workItemId: string }) {
 				: problem === "sign_in"
 					? "Queued · a runner reported a sign-in problem"
 					: "Queued for a runner";
-	} else if (item && !item.executorId) status = "Needs an executor";
+	} else if (item && !item.executorId) status = "Needs someone to run it";
 	else if (isError) status = "Could not check why this task is waiting";
 
 	return status ? (

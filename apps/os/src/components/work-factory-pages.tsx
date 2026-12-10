@@ -242,16 +242,16 @@ export function WorkItemReadOnlyLedgers({
 			</SectionCollection>
 			<PageGrid className="items-start">
 				<SectionCollection
-					title={`Attempts on this page (${attempts.length})`}
-					description="See who worked on this task and how each Attempt ended."
-					empty="No attempts on this page."
+					title={`Runs on this page (${attempts.length})`}
+					description="See who worked on this task and how each run ended."
+					empty="No runs on this page."
 					footer={attemptControls}
 				>
 					{attemptsError ? (
 						<li>
 							<WorkReadFailure
 								fallback={PROJECTION_FAILURE_FALLBACK}
-								title="Attempts unavailable"
+								title="Runs unavailable"
 								error={attemptsError}
 								onRetry={attemptsRetry}
 								retrying={attemptsRetrying}
@@ -265,7 +265,7 @@ export function WorkItemReadOnlyLedgers({
 								id={`attempt-${attempt.id}`}
 							>
 								<div className="min-w-0">
-									<Text weight="medium">Attempt {attempt.attemptNumber}</Text>
+									<Text weight="medium">Run {attempt.attemptNumber}</Text>
 									<Text role="label" tone="mono-secondary">
 										{workPrincipalTooltip(
 											attempt.executorType,
@@ -296,16 +296,16 @@ export function WorkItemReadOnlyLedgers({
 					) : undefined}
 				</SectionCollection>
 				<SectionCollection
-					title={`Evidence on this page (${evidence.length})`}
-					description="Saved evidence may still need to be reviewed."
-					empty="No evidence submitted on this page."
+					title={`Supporting records on this page (${evidence.length})`}
+					description="Saved records may still need to be reviewed."
+					empty="No supporting records submitted on this page."
 					footer={evidenceControls}
 				>
 					{evidenceError ? (
 						<li>
 							<WorkReadFailure
 								fallback={PROJECTION_FAILURE_FALLBACK}
-								title="Evidence unavailable"
+								title="Supporting records unavailable"
 								error={evidenceError}
 								onRetry={evidenceRetry}
 								retrying={evidenceRetrying}
@@ -436,7 +436,7 @@ function EvidencePreview({
 				onClick={() => void preview.refetch()}
 				disabled={preview.isFetching}
 			>
-				{preview.isFetching ? "Loading preview…" : "Preview evidence"}
+				{preview.isFetching ? "Loading preview…" : "Preview record"}
 			</Button>
 			<EvidencePreviewResult
 				failed={preview.isError}
@@ -476,7 +476,7 @@ export function EvidencePreviewResult({
 			<LoadError
 				title="Preview request failed"
 				error={error}
-				help="Tedix could not load this preview. Retry without changing the evidence record."
+				help="Tedix could not load this preview. Retry without changing the record."
 				onRetry={onRetry}
 				retrying={retrying}
 			/>
@@ -503,14 +503,13 @@ export function EvidencePreviewResult({
 			</Surface>
 			{preview.truncated ? (
 				<Text role="label" tone="secondary">
-					Preview truncated at 50 KiB. Open the source for the complete
-					evidence.
+					Preview truncated at 50 KiB. Open the source for the complete record.
 				</Text>
 			) : null}
 		</>
 	) : preview?.status === "external" ? (
 		<Alert>
-			<AlertTitle>Unverified external evidence</AlertTitle>
+			<AlertTitle>Unverified external record</AlertTitle>
 			<AlertDescription>
 				Open the external source to inspect it. Tedix has not verified its
 				bytes.
@@ -520,7 +519,7 @@ export function EvidencePreviewResult({
 		<Alert variant="destructive">
 			<AlertTitle>Preview unavailable</AlertTitle>
 			<AlertDescription>
-				Source access is unavailable or the evidence is not immutable.
+				Source access is unavailable or the record can still change.
 			</AlertDescription>
 		</Alert>
 	) : null;

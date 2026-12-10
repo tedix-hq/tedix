@@ -351,8 +351,8 @@ export function RunnerSupervisorApp({ dailyGoal }: { dailyGoal: number }) {
 			cells: [
 				name,
 				lanes.length
-					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} lanes running`
-					: "No lane status",
+					? `${lanes.filter((lane) => lane.running).length}/${lanes.length} runners running`
+					: "No runner status",
 				memory(machine?.availableMemoryBytes),
 				memory(machine?.minAvailableMemoryBytes),
 				machine?.holdReason || laneHolds.length ? (

@@ -129,7 +129,7 @@ function FactDetails({ fact }: { fact: Fact }) {
 					{fact.content}
 				</Text>
 			)}
-			<Text weight="medium">Evidence and history</Text>
+			<Text weight="medium">Supporting records and history</Text>
 			<Text tone="secondary">
 				Created:{" "}
 				{fact.createdAt ? absoluteTime(fact.createdAt) : "Not recorded"}
@@ -297,7 +297,7 @@ export function MemoryBrowser({
 					<Text className="whitespace-pre-wrap wrap-anywhere">
 						{entry.content}
 					</Text>
-					<Text weight="medium">Evidence and history</Text>
+					<Text weight="medium">Supporting records and history</Text>
 					<Text>
 						{entry.sourceCount} source facts · Revision {entry.revision}
 					</Text>
@@ -404,10 +404,10 @@ export function MemoryBrowser({
 			: search.tab === "contradictions"
 				? "Memories that disagree with another memory. One memory can conflict with several others."
 				: search.tab === "gaps"
-					? "Questions Tedix could not answer yet because evidence is missing. Only memories you can access are listed."
+					? "Questions Tedix could not answer yet because supporting records are missing. Only memories you can access are listed."
 					: factView
 						? "Facts you can access. The counts above include every fact in the organization."
-						: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and evidence.`;
+						: `Search and sort the latest ${MEMORY_RECENT_LIMIT} records. Open a memory for full text and supporting records.`;
 	return (
 		<section className="grid min-w-0 gap-4" aria-label="Memory browser">
 			<KumoTabs
@@ -644,7 +644,7 @@ export function MemoryBrowser({
 								<SheetDescription className="pr-8 wrap-anywhere">
 									{selected
 										? (memoryText(selected.title, selected.body).title ??
-											"Full text, evidence and history")
+											"Full text, supporting records and history")
 										: ""}
 								</SheetDescription>
 							</SheetHeader>

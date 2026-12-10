@@ -78,7 +78,7 @@ export function deriveObservedPromotionGaps(
 	}
 	if (profile.validatedExperience.standing === "contested") {
 		blockers.push(
-			"Resolve negative evidence through independently verified remediation.",
+			"Resolve the negative records through independently verified remediation.",
 		);
 	}
 	if (profile.validatedExperience.standing === "blocked") {
@@ -88,7 +88,7 @@ export function deriveObservedPromotionGaps(
 	}
 	if (profile.validatedExperience.truncated) {
 		blockers.push(
-			"The evidence window is truncated; review the full ledger before promotion.",
+			"Only part of the record is shown; review all of it before promotion.",
 		);
 	}
 	if (
@@ -380,7 +380,7 @@ export function DelegationYieldPanel({
 				value-certified · {formatCount(delegationYield.reviewedOpportunities)}{" "}
 				reviewed · {formatCount(delegationYield.observedOpportunities)}{" "}
 				canonical eval runs · provisional
-				{delegationYield.truncated ? " · evidence window truncated" : ""}
+				{delegationYield.truncated ? " · only part of the record shown" : ""}
 			</Text>
 			{delegationYield.limitations.length > 0 && (
 				<Collapsible>

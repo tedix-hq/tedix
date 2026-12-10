@@ -251,7 +251,7 @@ describe("deriveObservedPromotionGaps", () => {
 		expect(blocked.some((gap) => gap.includes("policy violation"))).toBe(true);
 	});
 
-	it("flags a truncated evidence window", () => {
+	it("flags a partly shown record", () => {
 		expect(
 			deriveObservedPromotionGaps(
 				profile({
@@ -260,7 +260,7 @@ describe("deriveObservedPromotionGaps", () => {
 						truncated: true,
 					},
 				}),
-			).some((gap) => gap.includes("truncated")),
+			).some((gap) => gap.includes("Only part of the record")),
 		).toBe(true);
 	});
 

@@ -630,7 +630,7 @@ describe("Work item read-only ledgers", () => {
 			<EvidencePreviewResult failed preview={undefined} />,
 		);
 		expect(html).toContain("Preview request failed");
-		expect(html).toContain("Retry without changing the evidence record");
+		expect(html).toContain("Retry without changing the record");
 		expect(html).not.toContain("stack");
 	});
 
@@ -672,7 +672,7 @@ describe("Work item read-only ledgers", () => {
 				/>
 			</QueryClientProvider>,
 		);
-		expect(html).toContain("Preview evidence");
+		expect(html).toContain("Preview record");
 		expect(html).toContain("Saved artifact");
 		expect(html).not.toContain("<script");
 	});
@@ -717,9 +717,9 @@ describe("Work item read-only ledgers", () => {
 
 		expect(html.match(/data-slot="section-collection"/g)).toHaveLength(4);
 		expect(html).toContain("See who worked on this task");
-		expect(html).toContain("Saved evidence may still need to be reviewed");
+		expect(html).toContain("Saved records may still need to be reviewed");
 		expect(html).toContain("lifecycle state is recorded here");
-		expect(html).toContain("Attempt 1");
+		expect(html).toContain("Run 1");
 		expect(html).toContain("Finished");
 		expect(html).toContain("Browser proof");
 		expect(html).toContain(compactEvidenceUri(machineEvidence));
@@ -744,7 +744,7 @@ describe("Work item read-only ledgers", () => {
 		);
 
 		expect(html).toContain("The expected result has not been described yet.");
-		expect(html).toContain("No attempts on this page.");
+		expect(html).toContain("No runs on this page.");
 		expect(html).toContain("No lifecycle events recorded.");
 	});
 });
@@ -1028,7 +1028,7 @@ describe("Recorded Work outcomes and activity", () => {
 			const earlierAttempt = host.querySelector(
 				'[id="attempt-66666666-6666-4666-8666-666666666666"]',
 			);
-			expect(earlierAttempt?.textContent).toContain("Attempt 1");
+			expect(earlierAttempt?.textContent).toContain("Run 1");
 			expect(earlierAttempt?.textContent).toContain("Runner Codex");
 			expect(earlierAttempt?.textContent).toContain("Model gpt-6.1-sol");
 			expect(earlierAttempt?.textContent).toContain("Routing rule general");
