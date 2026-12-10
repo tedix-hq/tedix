@@ -1,4 +1,5 @@
 import {
+	buildModelRef,
 	findCatalogEntry,
 	offeredInChat,
 	type ModelCatalogEntry,
@@ -216,7 +217,8 @@ export function enabledChatProviders(
  * whose provider no enabled provider serves is removed, so it can neither be
  * offered nor run. A model a serving provider lists as hidden stays runnable
  * for tedis already pinned to it but is not offered for a new choice.
- * Fallback steps and defaults that name a removed model are dropped.
+ * Models the organization's own keys and gateways list are added after the
+ * platform's. Fallback steps and defaults that name a removed model are dropped.
  */
 export function organizationModelCatalog(
 	catalog: ModelCatalogConfig,
@@ -237,6 +239,7 @@ export function organizationModelCatalog(
 		}),
 		...gatewayCatalogEntries(providers),
 	];
+	entries.push(...keyCatalogEntries(providers, entries));
 	const kept = (ref: string) => Boolean(findCatalogEntry(ref, entries));
 	const ladder = Object.fromEntries(
 		Object.entries(catalog.fallback.ladder)
@@ -272,8 +275,57 @@ export function gatewayProviderId(name: string): string | null {
 	return slug ? `gateway/${slug}` : null;
 }
 
-/** Most models one gateway may offer in chat; the catalog holds 256 in all. */
-export const GATEWAY_CHAT_MODELS_MAX = 40;
+/** Most models one key or gateway may add to chat; the catalog holds 256 in all. */
+const PROVIDER_CHAT_MODELS_MAX = 40;
+
+/**
+ * Chat catalog entries for models an enabled own key lists that the catalog
+ * does not have yet, as `<vendor>/<model id>`: for example
+ * `aws-bedrock/us.amazon.nova-micro-v1:0` on an Amazon Bedrock key. Calls to
+ * them run on the key like any other model of its vendor. A hidden model stays
+ * runnable for tedis pinned to it.
+ */
+function keyCatalogEntries(
+	providers: RunnerProviders,
+	existing: readonly ModelCatalogEntry[],
+): ModelCatalogEntry[] {
+	const refs = new Set(existing.map((entry) => entry.ref));
+	return Object.values(providers).flatMap((provider) => {
+		const vendor = provider.chatProviders?.[0];
+		if (
+			!provider.enabled ||
+			provider.kind !== "api_key" ||
+			provider.chatProviders?.length !== 1 ||
+			!vendor ||
+			vendor === "gateway" ||
+			vendor === "cloudflare"
+		)
+			return [];
+		return Object.entries(provider.models)
+			.filter(([model]) => !refs.has(buildModelRef(vendor, model)))
+			.slice(0, PROVIDER_CHAT_MODELS_MAX)
+			.map(([model, settings]): ModelCatalogEntry => {
+				const ref = buildModelRef(vendor, model);
+				refs.add(ref);
+				return {
+					ref,
+					provider: vendor,
+					modelId: model,
+					label: (settings.name ?? `${model} (${provider.name})`).slice(0, 200),
+					reasoning: false,
+					tier: "balanced",
+					imageInput: "unknown",
+					governance: {
+						weightAccess: "mixed",
+						residencyControl: "customer-provider",
+						routingMode: "fixed",
+					},
+					lifecycle: "active",
+					...(settings.hidden ? { hidden: true } : {}),
+				};
+			});
+	});
+}
 
 /**
  * Chat catalog entries for the organization's enabled gateways: one per
@@ -293,7 +345,7 @@ export function gatewayCatalogEntries(
 			return [];
 		const { baseUrl } = gatewayEndpoint(provider.gateway);
 		return Object.entries(provider.models)
-			.slice(0, GATEWAY_CHAT_MODELS_MAX)
+			.slice(0, PROVIDER_CHAT_MODELS_MAX)
 			.map(([model, settings]): ModelCatalogEntry => ({
 				ref: `${id}/${model}`,
 				provider: "gateway",

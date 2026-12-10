@@ -147,6 +147,17 @@ your key, so they show in the gateway's own logs. Tedix adds no fee and no
 credits move. A monthly spend limit on the gateway's card stops calls once
 Tedix's estimate of their cost reaches it.
 
+## Add chat models to your own key
+
+An organization's own Amazon Bedrock, Azure OpenAI, Anthropic, OpenAI or
+Workers AI key can also offer models that Tedix's chat model list does not
+have. On the key's card in **Settings > Providers**, add the model by its id,
+for example `us.amazon.nova-micro-v1:0` on a Bedrock key. It then appears in
+the chat model picker, and its calls run on your key. On a Bedrock,
+Anthropic, OpenAI or Azure OpenAI key, a model Tedix has no published price
+for is estimated in the billing ledger from the public
+[models.dev](https://models.dev) price list.
+
 ## Pay-as-you-go with a monthly cap
 
 Pay-as-you-go is off by default. When it is on, your tedis keep working after

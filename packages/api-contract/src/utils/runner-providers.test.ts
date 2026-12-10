@@ -118,6 +118,44 @@ describe("runner providers in the policy", () => {
 		expect(gatewayForModelRef(withGateway, entry!.ref)).toBeNull();
 	});
 
+	it("adds the models an enabled own key lists to chat, once each", () => {
+		const catalog = modelCatalogConfig([
+			modelCatalogEntry("aws-bedrock/us.anthropic.claude-sonnet-4-6"),
+		]);
+		const withKey = {
+			...providers,
+			"key/aws-bedrock": {
+				name: "Amazon Bedrock key",
+				kind: "api_key" as const,
+				enabled: true,
+				billing: "Your own AWS account",
+				apiKey: {
+					vendor: "aws-bedrock" as const,
+					secretRef: "PROVIDER_AWS_BEDROCK_KEY",
+					accountId: "123456789012",
+					region: "us-east-1",
+				},
+				chatProviders: ["aws-bedrock" as const],
+				efforts: [],
+				models: {
+					"us.anthropic.claude-sonnet-4-6": {},
+					"us.amazon.nova-micro-v1:0": {},
+				},
+			},
+		};
+		const refs = organizationModelCatalog(catalog, withKey).entries.map(
+			(entry) => ModelCatalogEntrySchema.parse(entry).ref,
+		);
+		expect(refs).toEqual([
+			"aws-bedrock/us.anthropic.claude-sonnet-4-6",
+			"aws-bedrock/us.amazon.nova-micro-v1:0",
+		]);
+		withKey["key/aws-bedrock"].enabled = false;
+		expect(
+			organizationModelCatalog(catalog, withKey).entries.map((e) => e.ref),
+		).toEqual(["aws-bedrock/us.anthropic.claude-sonnet-4-6"]);
+	});
+
 	it("prices from the provider's price list", () => {
 		expect(priceListCandidates(providers, "codex")).toEqual([
 			"codex",
