@@ -294,6 +294,36 @@ describe("validateInboundMcpParamHeaders", () => {
 		).toBeUndefined();
 	});
 
+	it("applies SDK 2.5 header rules when a value has no header form", () => {
+		const headers = H({ "Mcp-Param-Api-Key": "Hello" });
+		const largeInteger = {
+			api_key: "Hello",
+			count: Number.MAX_SAFE_INTEGER + 1,
+		};
+		expect(
+			validateInboundMcpParamHeaders(schema, largeInteger, headers),
+		).toBeUndefined();
+		expect(
+			validateInboundMcpParamHeaders(
+				schema,
+				{ api_key: "Hello", count: [] },
+				headers,
+			),
+		).toMatchObject({ code: -32020 });
+
+		headers.set("Mcp-Param-Count", "42");
+		expect(
+			validateInboundMcpParamHeaders(schema, largeInteger, headers),
+		).toMatchObject({ code: -32020 });
+		expect(
+			validateInboundMcpParamHeaders(
+				schema,
+				{ api_key: "Hello", count: {} },
+				headers,
+			),
+		).toMatchObject({ code: -32020 });
+	});
+
 	it("treats a non-sentinel value as a literal (no accidental decode)", () => {
 		// A literal that merely resembles Base64 must compare as-is.
 		expect(

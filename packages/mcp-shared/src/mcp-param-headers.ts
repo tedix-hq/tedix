@@ -180,8 +180,8 @@ export function decodeMcpHeaderValue(value: string): string | undefined {
 
 /**
  * SEP-2243 inbound: primitive → decimal/lowercase-boolean string, mirroring
- * the SDK's `mcpParamPrimitiveToString`. `undefined` means "not comparable —
- * skip this declaration" (non-finite numbers, unsafe integers, non-primitives).
+ * the SDK's `mcpParamPrimitiveToString`. `undefined` means the value has no
+ * comparable header form.
  */
 function mcpParamPrimitiveToString(value: unknown): string | undefined {
 	if (typeof value === "string") return value;
@@ -220,8 +220,10 @@ function paramHeaderViolation(
  * counterpart to {@link buildMcpParamHeaders}. For each `x-mcp-header`
  * declaration on the called tool: when the body `arguments` carries a
  * non-null value, the matching `Mcp-Param-{Name}` header MUST be present and
- * decode ({@link decodeMcpHeaderValue}) to an equal value; a body-absent
- * declaration ignores any present header. An invalid Base64 sentinel payload
+ * decode ({@link decodeMcpHeaderValue}) to an equal value if it can be
+ * represented as a header. Objects and arrays are rejected outright. An
+ * integer outside the safe range is allowed only without a header. An absent
+ * or null body value ignores any present header. An invalid Base64 sentinel payload
  * is a rejection. Integer-typed declarations compare numerically (`42.0` ==
  * `42`); everything else compares as decoded strings. Mirrors the SDK v2
  * serving entry's `validateMcpParamHeaders` (`-32020` + HTTP 400).
@@ -243,8 +245,20 @@ export function validateInboundMcpParamHeaders(
 		const headerValue = headers.get(headerKey);
 		const bodyRaw = args ? valueAtPath(args, binding.path) : undefined;
 		if (bodyRaw === undefined || bodyRaw === null) continue;
+		if (typeof bodyRaw === "object") {
+			return paramHeaderViolation(
+				headerKey,
+				`the body carries a non-primitive ${binding.path.join(".")}`,
+			);
+		}
 		const bodyString = mcpParamPrimitiveToString(bodyRaw);
-		if (bodyString === undefined) continue;
+		if (bodyString === undefined) {
+			if (headerValue === null) continue;
+			return paramHeaderViolation(
+				headerKey,
+				`the ${headerKey} header cannot be compared with ${binding.path.join(".")}, which has no header form`,
+			);
+		}
 
 		if (headerValue === null) {
 			return paramHeaderViolation(
