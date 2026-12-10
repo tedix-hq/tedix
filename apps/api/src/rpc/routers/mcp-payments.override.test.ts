@@ -151,4 +151,45 @@ describe("payment budget override request", () => {
 			"A tedi identity is required",
 		);
 	});
+
+	it("lets a billing manager request review for the refused agent and denies an admin without it", async () => {
+		const { db, context } = fixture();
+		await db.insert(mcpPaymentEvents).values({
+			id: EVENT,
+			requirementId: "tedix-x402-test",
+			eventType: "payment_rejected",
+			status: "rejected",
+			network: "eip155:84532",
+			amount: "0.05",
+			recipient: "0xrecipient",
+			appSlug: "paymesh-demo",
+			organizationId: ORG,
+			toolId: "premium_research_brief",
+			tediId: TEDI,
+			budgetDecision: { allowed: false, reason: "budget_exceeded" },
+		});
+		const input = { rejectedEventId: EVENT, reason: "Raise for research" };
+		const human = (userRole: string) =>
+			createRouterClient(mcpPaymentsContractRouter, {
+				context: {
+					...context,
+					authType: "user",
+					tediId: undefined,
+					headers: new Headers(),
+					userRole,
+					user: { sub: "owner-user", permissions: [], roles: [] },
+				} as BaseContext,
+			});
+		await expect(human("admin").requestBudgetOverride(input)).rejects.toThrow(
+			"billing:manage",
+		);
+		expect(await human("owner").requestBudgetOverride(input)).toMatchObject({
+			status: "pending",
+			created: true,
+		});
+		const [request] = await db.select().from(tediApprovalRequests);
+		expect(request?.tediId).toBe(TEDI);
+		const [audit] = await db.select().from(auditEvents);
+		expect(audit).toMatchObject({ actorId: "owner-user", actorType: "user" });
+	});
 });

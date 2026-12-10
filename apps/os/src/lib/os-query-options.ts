@@ -1701,6 +1701,14 @@ export const mcpPaymentsSetBudgetPolicyMutationOptions = () =>
 export const mcpPaymentsDisablePolicyMutationOptions = () =>
 	osQuery.mcpPayments.disablePolicy.mutationOptions();
 
+/** The most specific active budget for one app, tool and optional agent. */
+export const mcpPaymentsEffectivePolicyQueryOptions = (
+	input: ClientInput<typeof osApi.mcpPayments.getEffectivePolicy>,
+) => osQuery.mcpPayments.getEffectivePolicy.queryOptions({ input });
+
+export const mcpPaymentsRequestBudgetOverrideMutationOptions = () =>
+	osQuery.mcpPayments.requestBudgetOverride.mutationOptions();
+
 /** The roster read shared by Team, a tedi's detail route, and gadget runs. */
 export const tediRosterQueryOptions = (
 	limit: number,

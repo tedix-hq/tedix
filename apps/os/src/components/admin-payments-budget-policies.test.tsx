@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
 	policies: [] as unknown[],
 	accounts: [] as unknown[],
 	reservations: [] as unknown[],
+	events: [] as unknown[],
+	effectivePolicy: null as unknown,
 	permissions: ["billing:read", "billing:manage"],
 	calls: [] as Array<{ path: string; input: unknown }>,
 }));
@@ -31,10 +33,20 @@ vi.mock("@/lib/api", () => {
 					});
 				}
 				if (key === "mcpPayments.listEvents") {
-					return Promise.resolve({ events: [] });
+					return Promise.resolve({ events: h.events });
 				}
 				if (key === "mcpPayments.spendSummary") {
 					return Promise.resolve({ summary: [], totals: [] });
+				}
+				if (key === "mcpPayments.getEffectivePolicy") {
+					return Promise.resolve({ policy: h.effectivePolicy });
+				}
+				if (key === "mcpPayments.requestBudgetOverride") {
+					return Promise.resolve({
+						approvalRequestId: "00000000-0000-4000-8000-0000000000aa",
+						status: "pending",
+						created: true,
+					});
 				}
 				if (key === "mcpPayments.listAccounts") {
 					return Promise.resolve({ accounts: h.accounts });
@@ -309,4 +321,93 @@ it("loads both Payments tabs and refreshes accounts after public-address registr
 	expect(document.body.textContent).toContain("paid-search");
 	expect(document.body.textContent).toContain("0.001 USDC");
 	expect(document.body.textContent).toContain("reserved");
+});
+
+it("shows the effective budget and sends an increase request for a refused payment", async () => {
+	const tediId = "00000000-0000-4000-8000-000000000002";
+	const eventId = "00000000-0000-4000-8000-000000000003";
+	h.permissions = ["billing:read", "billing:manage"];
+	h.policies = [];
+	h.effectivePolicy = policyRow("agent-budget", {
+		tediId,
+		appSlug: "paymesh-demo",
+		toolId: "premium_research_brief",
+		maxAmount: "0.10",
+	});
+	h.events = [
+		{
+			id: eventId,
+			requirementId: "req-1",
+			eventType: "payment_rejected",
+			status: "rejected",
+			settled: false,
+			network: "solana-devnet",
+			currency: "USDC",
+			amount: "0.05",
+			appSlug: "paymesh-demo",
+			toolId: "premium_research_brief",
+			tediId,
+			budgetDecision: {
+				allowed: false,
+				reason: "budget_exceeded",
+				maxAmount: "0.10",
+				projected: "0.15",
+			},
+			budgetPolicy: null,
+			createdAt: "2026-12-10 09:00:00",
+		},
+	];
+	await mount(
+		<AdminPaymentsPage
+			search={{
+				hours: 24,
+				status: "all",
+				app: "paymesh-demo",
+				tool: "premium_research_brief",
+				tedi: tediId,
+			}}
+			onSearchChange={() => {}}
+		/>,
+	);
+
+	expect(h.calls).toContainEqual({
+		path: "mcpPayments.getEffectivePolicy",
+		input: {
+			appSlug: "paymesh-demo",
+			toolId: "premium_research_brief",
+			tediId,
+			network: "solana-devnet",
+		},
+	});
+	expect(
+		document.querySelector('[aria-label="Effective budget result"]')
+			?.textContent,
+	).toContain("0.10 USDC every 1d");
+
+	await click(button("Request increase"));
+	const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+	expect(dialog.textContent).toContain("This agent");
+	expect(dialog.textContent).toContain("0.15 / 0.10");
+	const reason = dialog.querySelector<HTMLTextAreaElement>(
+		"#budget-override-reason",
+	)!;
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(
+			HTMLTextAreaElement.prototype,
+			"value",
+		)!.set!.call(reason, "Needed for the research brief");
+		reason.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await click(button("Send request"));
+
+	expect(h.calls).toContainEqual({
+		path: "mcpPayments.requestBudgetOverride",
+		input: {
+			rejectedEventId: eventId,
+			reason: "Needed for the research brief",
+		},
+	});
+	expect(dialog.textContent).toContain("Request sent.");
+	h.events = [];
+	h.effectivePolicy = null;
 });

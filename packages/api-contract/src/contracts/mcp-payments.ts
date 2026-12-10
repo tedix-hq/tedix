@@ -53,7 +53,7 @@ export const mcpPaymentsContract = oc
 				path: "/budget-override-requests",
 				summary: "Request a human increase to a rejected MCP payment budget",
 				description:
-					"A tedi requests human review of its own recorded budget_exceeded event. Approval does not alter payment policy; an authorized operator must raise the matching limit before the tedi retries.",
+					"A tedi requests human review of its own recorded budget_exceeded event, or a person with billing:manage requests it for the tedi whose payment was refused. Approval does not alter payment policy; an authorized operator must raise the matching limit before the tedi retries.",
 			})
 			.input(McpPaymentRequestBudgetOverrideInputSchema)
 			.output(McpPaymentRequestBudgetOverrideOutputSchema),
@@ -108,7 +108,7 @@ export const mcpPaymentsContract = oc
 				path: "/policies/effective",
 				summary: "Get effective MCP payment policy",
 				description:
-					"Returns the most specific active TedixPay/x402 budget policy for an app/tool/tedi target.",
+					"Returns the most specific active TedixPay/x402 budget policy for an app/tool/tedi target in the caller's organization, or null when none applies.",
 			})
 			.input(McpPaymentGetEffectivePolicyInputSchema)
 			.output(McpPaymentGetEffectivePolicyOutputSchema),

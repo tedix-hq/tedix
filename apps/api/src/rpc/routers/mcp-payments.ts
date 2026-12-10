@@ -37,6 +37,7 @@ import {
 	type BaseContext,
 	createError,
 	ErrorCodes,
+	userHoldsPermission,
 	withAuth,
 	withFleetAuthority,
 } from "../orpc";
@@ -246,19 +247,55 @@ const listEventsProcedure = authedOs.listEvents
 		return { events: events.map(normalizePaymentEvent) };
 	});
 
-export async function requestBudgetOverrideForTedi(
+export function requestBudgetOverrideForTedi(
 	context: BaseContext,
 	organizationId: string,
 	tediId: string,
 	input: { rejectedEventId: string; reason: string },
 ) {
+	return requestBudgetOverride(context, organizationId, input, {
+		tediId,
+		actorId: tediId,
+		actorType: "tedi",
+	});
+}
+
+/**
+ * The person asking needs billing:manage; the request still belongs to the
+ * tedi whose payment was refused, so its approval follows the same review.
+ */
+export function requestBudgetOverrideForAdmin(
+	context: BaseContext,
+	organizationId: string,
+	actorUserId: string,
+	input: { rejectedEventId: string; reason: string },
+) {
+	return requestBudgetOverride(context, organizationId, input, {
+		tediId: null,
+		actorId: actorUserId,
+		actorType: "user",
+	});
+}
+
+async function requestBudgetOverride(
+	context: BaseContext,
+	organizationId: string,
+	input: { rejectedEventId: string; reason: string },
+	requester: {
+		tediId: string | null;
+		actorId: string;
+		actorType: "tedi" | "user";
+	},
+) {
 	const event = await getMcpPaymentEventByIdForOrg(context.db, {
 		id: input.rejectedEventId,
 		organizationId,
 	});
+	const tediId = event?.tediId;
 	if (
 		!event ||
-		event.tediId !== tediId ||
+		!tediId ||
+		(requester.tediId !== null && tediId !== requester.tediId) ||
 		event.eventType !== "payment_rejected" ||
 		event.budgetDecision?.reason !== "budget_exceeded"
 	) {
@@ -318,8 +355,8 @@ export async function requestBudgetOverrideForTedi(
 		id: `payment-budget-override:${requestId}`,
 		ignoreDuplicates: true,
 		organizationId,
-		actorId: tediId,
-		actorType: "tedi",
+		actorId: requester.actorId,
+		actorType: requester.actorType,
 		action: "approval.requested",
 		resourceType: "approval_request",
 		resourceId: requestId,
@@ -337,12 +374,28 @@ const requestBudgetOverrideProcedure = authedOs.requestBudgetOverride
 		withAuthorization(
 			{
 				handlerOwnedUserAuthorization:
-					"The handler requires a tedi identity and binds the rejected event to that same tedi and organization.",
+					"A person needs billing:manage; a tedi may only request review of its own rejected event in the same organization.",
 			},
 			"mcp:messaging.write",
 		),
 	)
 	.handler(async ({ input, context }) => {
+		if (context.authType === "user") {
+			const userId = context.user?.sub;
+			if (!userId || !userHoldsPermission(context, "billing:manage")) {
+				throw createError(
+					ErrorCodes.FORBIDDEN,
+					"Insufficient permissions. Required: billing:manage",
+				);
+			}
+			const organizationId = await resolveOrganizationId(context);
+			return requestBudgetOverrideForAdmin(
+				context,
+				organizationId,
+				userId,
+				input,
+			);
+		}
 		const tediId = context.tediId;
 		const forwardedTediId =
 			context.headers.get("X-Tedix-Tedi-Id") ??

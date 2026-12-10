@@ -7,7 +7,8 @@ import { formatNumber } from "@/lib/format";
  * builders as the page. The organization-wide accounts and reservations
  * are fetched when their tabs open.
  *
- * The spend ledger, budget controls and registration require billing:manage.
+ * The spend ledger, budget controls, effective-budget lookup, budget increase
+ * requests and registration require billing:manage.
  * The accounts and reservations lists use the API's billing:read permission.
  */
 
@@ -56,6 +57,7 @@ import {
 import { Empty, EmptyDescription } from "@/components/kumo/empty";
 import { Input } from "@/components/kumo/input";
 import { Label } from "@/components/kumo/label";
+import { Textarea } from "@/components/kumo/textarea";
 import { MetricGrid, MetricItem } from "@/components/kumo/metric-grid";
 import {
 	Collection,
@@ -111,10 +113,12 @@ import {
 import {
 	mcpPaymentsAccountsQueryOptions,
 	mcpPaymentsDisablePolicyMutationOptions,
+	mcpPaymentsEffectivePolicyQueryOptions,
 	mcpPaymentsEventsQueryOptions,
 	mcpPaymentsPoliciesQueryOptions,
 	mcpPaymentsReceiptQueryOptions,
 	mcpPaymentsRegisterAccountMutationOptions,
+	mcpPaymentsRequestBudgetOverrideMutationOptions,
 	mcpPaymentsReservationsQueryOptions,
 	mcpPaymentsSpendSummaryQueryOptions,
 	osQueryKeys,
@@ -222,6 +226,9 @@ function AdminPaymentsBody({
 		...mcpPaymentsPoliciesQueryOptions(paymentsPoliciesInput(search)),
 		refetchInterval: 30_000,
 	});
+	const [overrideEvent, setOverrideEvent] = useState<McpPaymentEvent | null>(
+		null,
+	);
 	const selectedReceiptId = search.receipt ?? null;
 	const receiptQuery = useQuery({
 		...mcpPaymentsReceiptQueryOptions(selectedReceiptId ?? ""),
@@ -325,15 +332,22 @@ function AdminPaymentsBody({
 				<PaymentEventsTable
 					events={events}
 					onSelectReceipt={(id) => onSearchChange({ receipt: id })}
+					onRequestIncrease={setOverrideEvent}
 				/>
 				<div className="space-y-4">
 					<ToolSpendBreakdown rows={spendData.summary} topTool={topTool} />
 					<PaymentManagementTabs
 						budgetPanel={
-							<BudgetPoliciesPanel
-								policies={policies}
-								latestSettlement={latestSettlement}
-							/>
+							<div className="space-y-4">
+								<BudgetPoliciesPanel
+									policies={policies}
+									latestSettlement={latestSettlement}
+								/>
+								<EffectiveBudgetLookup
+									key={`${search.app ?? ""}:${search.tool ?? ""}:${search.tedi ?? ""}`}
+									search={search}
+								/>
+							</div>
 						}
 					/>
 				</div>
@@ -372,6 +386,11 @@ function AdminPaymentsBody({
 					</div>
 				</SheetContent>
 			</Sheet>
+
+			<BudgetOverrideDialog
+				event={overrideEvent}
+				onClose={() => setOverrideEvent(null)}
+			/>
 		</>
 	);
 }
@@ -1005,9 +1024,11 @@ function PolicyStat({ label, value }: { label: string; value: string }) {
 function PaymentEventsTable({
 	events,
 	onSelectReceipt,
+	onRequestIncrease,
 }: {
 	events: McpPaymentEvent[];
 	onSelectReceipt: (id: string) => void;
+	onRequestIncrease: (event: McpPaymentEvent) => void;
 }) {
 	const [visibleCount, setVisibleCount] = useState(PAYMENT_EVENTS_PAGE_SIZE);
 	const visibleEvents = events.slice(0, visibleCount);
@@ -1087,6 +1108,15 @@ function PaymentEventsTable({
 											<Receipt className="mr-1.5 h-3.5 w-3.5" />
 											View receipt
 										</Button>
+									) : isBudgetRejection(event) ? (
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											onClick={() => onRequestIncrease(event)}
+										>
+											Request increase
+										</Button>
 									) : null}
 								</footer>
 							</article>
@@ -1103,7 +1133,7 @@ function PaymentEventsTable({
 							<TableHead>Tool</TableHead>
 							<TableHead>Amount</TableHead>
 							<TableHead>Budget</TableHead>
-							<TableHead className="text-right">Receipt</TableHead>
+							<TableHead className="text-right">Action</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -1152,6 +1182,15 @@ function PaymentEventsTable({
 												<Receipt className="mr-1.5 h-3.5 w-3.5" />
 												View
 											</Button>
+										) : isBudgetRejection(event) ? (
+											<Button
+												type="button"
+												variant="outline"
+												size="sm"
+												onClick={() => onRequestIncrease(event)}
+											>
+												Request increase
+											</Button>
 										) : (
 											<Text as="span" role="label" tone="secondary">
 												-
@@ -1184,6 +1223,319 @@ function PaymentEventsTable({
 				</div>
 			) : null}
 		</ListLayout>
+	);
+}
+
+/** Only a budget refusal tied to an agent can become an increase request. */
+function isBudgetRejection(event: McpPaymentEvent) {
+	return (
+		event.status === "rejected" &&
+		Boolean(event.tediId) &&
+		asRecord(event.budgetDecision)?.reason === "budget_exceeded"
+	);
+}
+
+const UUID_TEXT =
+	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type EffectiveTarget = {
+	appSlug: string;
+	toolId: string;
+	tediId?: string;
+	network: string;
+};
+
+/**
+ * Shows which active budget applies to one paid tool: the agent-specific
+ * budget wins over the app or tool budget, which wins over the
+ * organization-wide one. Starts from the page filters.
+ */
+function EffectiveBudgetLookup({ search }: { search: AdminPaymentsSearch }) {
+	const [form, setForm] = useState({
+		appSlug: search.app ?? "",
+		toolId: search.tool ?? "",
+		tediId: paymentsTediFilter(search) ?? "",
+		network: "solana-devnet",
+	});
+	const draft = {
+		appSlug: form.appSlug.trim(),
+		toolId: form.toolId.trim(),
+		tediId: form.tediId.trim(),
+		network: form.network.trim(),
+	};
+	const tediInvalid = draft.tediId !== "" && !UUID_TEXT.test(draft.tediId);
+	const valid =
+		Boolean(draft.appSlug && draft.toolId && draft.network) && !tediInvalid;
+	const [target, setTarget] = useState<EffectiveTarget | null>(() =>
+		valid ? toTarget(draft) : null,
+	);
+
+	return (
+		<Card>
+			<CardHeader>
+				<CardTitle>Effective budget</CardTitle>
+				<CardDescription>
+					Check which active budget applies when an agent uses a paid tool.
+				</CardDescription>
+			</CardHeader>
+			<CardContent className="space-y-3">
+				<form
+					className="grid gap-3"
+					aria-label="Effective budget lookup"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (valid) setTarget(toTarget(draft));
+					}}
+				>
+					{(
+						[
+							["appSlug", "App", "App name"],
+							["toolId", "Tool", "Tool name"],
+							["tediId", "Agent (optional)", "Agent ID"],
+							["network", "Network", "Network"],
+						] as const
+					).map(([name, label, placeholder]) => (
+						<div key={name} className="grid gap-1.5">
+							<Label htmlFor={`effective-budget-${name}`}>{label}</Label>
+							<Input
+								id={`effective-budget-${name}`}
+								value={form[name]}
+								placeholder={placeholder}
+								maxLength={200}
+								onChange={(event) =>
+									setForm({ ...form, [name]: event.target.value })
+								}
+							/>
+						</div>
+					))}
+					{tediInvalid && (
+						<Text role="label" tone="warning">
+							Enter a full agent ID or leave it empty.
+						</Text>
+					)}
+					<Button
+						type="submit"
+						variant="outline"
+						size="sm"
+						className="w-fit"
+						disabled={!valid}
+					>
+						Check budget
+					</Button>
+				</form>
+				{target && <EffectivePolicyResult target={target} />}
+			</CardContent>
+		</Card>
+	);
+}
+
+function toTarget(draft: {
+	appSlug: string;
+	toolId: string;
+	tediId: string;
+	network: string;
+}): EffectiveTarget {
+	return {
+		appSlug: draft.appSlug,
+		toolId: draft.toolId,
+		network: draft.network,
+		...(draft.tediId ? { tediId: draft.tediId } : {}),
+	};
+}
+
+function EffectivePolicyResult({
+	target,
+	currency,
+}: {
+	target: EffectiveTarget;
+	currency?: string;
+}) {
+	const query = useQuery(
+		mcpPaymentsEffectivePolicyQueryOptions({
+			...target,
+			...(currency ? { currency } : {}),
+		}),
+	);
+	if (query.isPending) {
+		return (
+			<LoadingArea
+				className="h-16"
+				label="Loading effective budget"
+				size="sm"
+			/>
+		);
+	}
+	if (query.isError) {
+		return (
+			<LoadError
+				title="Could not load the effective budget"
+				error={query.error}
+				onRetry={() => void query.refetch()}
+				retrying={query.isFetching}
+			/>
+		);
+	}
+	const policy = query.data.policy;
+	if (!policy) {
+		return (
+			<Surface className="p-3" aria-label="Effective budget result">
+				<Text weight="medium">No active budget applies</Text>
+				<Text role="label" tone="secondary">
+					No budget matches {target.toolId} in {target.appSlug} on{" "}
+					{target.network}.
+				</Text>
+			</Surface>
+		);
+	}
+	return (
+		<Surface className="space-y-2 p-3" aria-label="Effective budget result">
+			<div className="flex items-start justify-between gap-3">
+				<Text weight="medium">
+					{formatMoney(policy.maxAmount, policy.currency)} every{" "}
+					{formatDuration(policy.windowSeconds)}
+				</Text>
+				<Badge variant="outline">{policyScopeLabel(policy)}</Badge>
+			</div>
+			<div className="grid grid-cols-2 gap-2">
+				<PolicyStat label="Mode" value={policy.mode} />
+				<PolicyStat
+					label="Per payment"
+					value={
+						policy.maxTransactionAmount
+							? formatMoney(policy.maxTransactionAmount, policy.currency)
+							: "No limit"
+					}
+				/>
+			</div>
+		</Surface>
+	);
+}
+
+function policyScopeLabel(policy: McpPaymentPolicy) {
+	if (policy.tediId) return "This agent";
+	if (policy.toolId) return "This tool";
+	if (policy.appSlug) return "This app";
+	return "Organization";
+}
+
+function BudgetOverrideDialog({
+	event,
+	onClose,
+}: {
+	event: McpPaymentEvent | null;
+	onClose: () => void;
+}) {
+	const [reason, setReason] = useState("");
+	const request = useMutation(
+		mcpPaymentsRequestBudgetOverrideMutationOptions(),
+	);
+	const decision = asRecord(event?.budgetDecision);
+	const trimmed = reason.trim();
+	const close = () => {
+		if (request.isPending) return;
+		request.reset();
+		setReason("");
+		onClose();
+	};
+
+	return (
+		<Dialog
+			open={event !== null}
+			onOpenChange={(open) => {
+				if (!open) close();
+			}}
+		>
+			<DialogContent showCloseButton={!request.isPending}>
+				<DialogHeader>
+					<DialogTitle>Request a budget increase</DialogTitle>
+					<DialogDescription>
+						Ask for review of this refused payment. Approving the request does
+						not change the budget: raise the matching budget before the agent
+						tries again.
+					</DialogDescription>
+				</DialogHeader>
+				{event && (
+					<div className="grid gap-4">
+						<div className="grid grid-cols-2 gap-2">
+							<PolicyStat label="Tool" value={event.toolId} />
+							<PolicyStat label="App" value={event.appSlug} />
+							<PolicyStat
+								label="Amount"
+								value={formatMoney(event.amount, event.currency)}
+							/>
+							<PolicyStat
+								label="Spent with this payment / budget"
+								value={`${asText(decision?.projected) || "-"} / ${asText(decision?.maxAmount) || "-"}`}
+							/>
+						</div>
+						<div className="grid gap-1.5">
+							<Text role="label" tone="secondary">
+								Budget that applies now
+							</Text>
+							<EffectivePolicyResult
+								target={{
+									appSlug: event.appSlug,
+									toolId: event.toolId,
+									network: event.network,
+									...(event.tediId ? { tediId: event.tediId } : {}),
+								}}
+								currency={event.currency ?? undefined}
+							/>
+						</div>
+						{request.isSuccess ? (
+							<Alert>
+								<AlertDescription>
+									{request.data.created
+										? "Request sent. It is waiting for review."
+										: `A request for this payment already exists (${request.data.status}).`}
+								</AlertDescription>
+							</Alert>
+						) : (
+							<form
+								className="grid gap-3"
+								onSubmit={(submitEvent) => {
+									submitEvent.preventDefault();
+									if (trimmed && !request.isPending)
+										request.mutate({
+											rejectedEventId: event.id,
+											reason: trimmed,
+										});
+								}}
+							>
+								<div className="grid gap-1.5">
+									<Label htmlFor="budget-override-reason">
+										Why is more budget needed?
+									</Label>
+									<Textarea
+										id="budget-override-reason"
+										value={reason}
+										maxLength={1000}
+										disabled={request.isPending}
+										onChange={(changeEvent) =>
+											setReason(changeEvent.target.value)
+										}
+									/>
+								</div>
+								{request.isError && (
+									<Alert variant="destructive">
+										<AlertDescription>{request.error.message}</AlertDescription>
+									</Alert>
+								)}
+								<DialogFooter>
+									<Button
+										type="submit"
+										loading={request.isPending}
+										disabled={!trimmed}
+									>
+										Send request
+									</Button>
+								</DialogFooter>
+							</form>
+						)}
+					</div>
+				)}
+			</DialogContent>
+		</Dialog>
 	);
 }
 
