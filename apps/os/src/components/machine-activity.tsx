@@ -28,6 +28,7 @@ import {
 	CollapsibleTrigger,
 } from "@/components/kumo/collapsible";
 import { Loader } from "@/components/kumo/loader";
+import { SegmentedControl } from "@/components/kumo/segmented-control";
 import { Surface } from "@/components/kumo/surface";
 import { Text } from "@/components/kumo/text";
 import {
@@ -36,6 +37,15 @@ import {
 	machineDiffLines,
 	summarizeMachineActions,
 } from "@/lib/machine-activity";
+import {
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+} from "@/components/kumo/select";
+import type { MachineCallsSearch } from "@/lib/machine-calls-search";
+import { useTediNames } from "@/lib/use-tedi-names";
 import { sanitizeUntrustedText } from "@/lib/untrusted-text";
 import { cn } from "@/lib/utils";
 
@@ -545,11 +555,21 @@ function MachineToolCallHistory({
 	);
 }
 
+const ALL_CALLERS = "__all__";
+
 /** Loads the last day of machine tool calls; owners and admins only. */
-export function MachineToolCallHistoryPanel() {
+export function MachineToolCallHistoryPanel({
+	search,
+	onSearchChange,
+}: {
+	search: MachineCallsSearch;
+	onSearchChange: (search: MachineCallsSearch) => void;
+}) {
+	const names = useTediNames();
+	const writesOnly = search.kind === "writes";
 	const query = useQuery(
 		osQuery.machines.listToolCalls.queryOptions({
-			input: { order: "newest", writesOnly: false, limit: 50 },
+			input: { order: "newest", writesOnly, limit: 50 },
 		}),
 	);
 	if (query.isPending) return <Text role="label">Loading machine calls…</Text>;
@@ -557,5 +577,62 @@ export function MachineToolCallHistoryPanel() {
 		return (
 			<LoadError title="Machine calls are unavailable" error={query.error} />
 		);
-	return <MachineToolCallHistory calls={query.data.calls} />;
+	const callerIds = [
+		...new Set(
+			query.data.calls
+				.filter((call) => call.requestedBy.type === "tedi")
+				.map((call) => call.requestedBy.id),
+		),
+	];
+	if (search.caller && !callerIds.includes(search.caller))
+		callerIds.push(search.caller);
+	const calls = search.caller
+		? query.data.calls.filter(
+				(call) =>
+					call.requestedBy.type === "tedi" &&
+					call.requestedBy.id === search.caller,
+			)
+		: query.data.calls;
+	return (
+		<div className="grid min-w-0 gap-2">
+			<div className="flex min-w-0 flex-wrap items-center gap-2">
+				<Select
+					value={search.caller || ALL_CALLERS}
+					onValueChange={(value) =>
+						onSearchChange({
+							...search,
+							caller: !value || value === ALL_CALLERS ? "" : value,
+						})
+					}
+				>
+					<SelectTrigger aria-label="Tedi" size="sm">
+						<SelectValue>
+							{search.caller
+								? (names[search.caller] ?? search.caller)
+								: "All tedis"}
+						</SelectValue>
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value={ALL_CALLERS}>All tedis</SelectItem>
+						{callerIds.map((id) => (
+							<SelectItem key={id} value={id}>
+								{names[id] ?? id}
+							</SelectItem>
+						))}
+					</SelectContent>
+				</Select>
+				<SegmentedControl
+					ariaLabel="Tool kind"
+					compact
+					value={search.kind}
+					onValueChange={(kind) => onSearchChange({ ...search, kind })}
+					options={[
+						{ value: "all", label: "All" },
+						{ value: "writes", label: "Writes" },
+					]}
+				/>
+			</div>
+			<MachineToolCallHistory calls={calls} />
+		</div>
+	);
 }

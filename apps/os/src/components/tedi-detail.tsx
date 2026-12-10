@@ -4,6 +4,7 @@ import {
 	CollapsibleDefaultContent,
 } from "@/components/kumo/collapsible";
 import { TediSetupChecklist } from "@/components/tedi-setup";
+import type { MachineCallsSearch } from "@/lib/machine-calls-search";
 import { MachineToolCallHistoryPanel } from "@/components/machine-activity";
 import { TediCodeExecutions } from "@/components/tedi-code-executions";
 import { TediOperations } from "@/components/tedi-operations";
@@ -216,7 +217,15 @@ function TediWiringView({
 	);
 }
 
-export function TediOverview({ tediId }: { tediId: string }) {
+export function TediOverview({
+	tediId,
+	machineCalls,
+	onMachineCallsChange,
+}: {
+	tediId: string;
+	machineCalls: MachineCallsSearch;
+	onMachineCallsChange: (search: MachineCallsSearch) => void;
+}) {
 	const tediQuery = useQuery(tediDetailQueryOptions(tediId));
 	const setupQuery = useQuery(tediSetupQueryOptions(tediId));
 	return (
@@ -228,7 +237,10 @@ export function TediOverview({ tediId }: { tediId: string }) {
 			<TediOperations tediId={tediId} />
 			<TediSessions tediId={tediId} />
 			<TediCodeExecutions tediId={tediId} />
-			<MachineToolCallHistoryPanel />
+			<MachineToolCallHistoryPanel
+				search={machineCalls}
+				onSearchChange={onMachineCallsChange}
+			/>
 			<Collapsible>
 				<CollapsibleDefaultTrigger>Technical details</CollapsibleDefaultTrigger>
 				<CollapsibleDefaultContent>
