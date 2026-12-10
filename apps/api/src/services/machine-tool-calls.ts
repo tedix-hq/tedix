@@ -222,12 +222,23 @@ export async function queueMachineToolCall(
 					]),
 				)
 			: undefined;
+	// A tedi's background command wakes it once, where it asked, when it ends.
+	const replyConversationId =
+		input.tool === "run_command" &&
+		checked.input.background === true &&
+		requester.type === "tedi"
+			? input.replyConversationId
+			: undefined;
 	const call = await createQueuedMachineCall(deps, {
 		id: callId,
 		orgId,
 		machineName: machine.machineName,
 		tool: input.tool,
-		input: JSON.stringify({ ...checked.input, commandSession }),
+		input: JSON.stringify({
+			...checked.input,
+			commandSession,
+			replyConversationId,
+		}),
 		requestedBy: { type: requester.type, id: requester.id },
 	});
 	if (!call)

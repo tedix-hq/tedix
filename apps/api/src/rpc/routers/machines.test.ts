@@ -718,6 +718,46 @@ describe("machine change records", () => {
 		expect(f.records()).toHaveLength(2);
 	});
 
+	it("wakes the tedi once when its background command ends, never for a foreground one", async () => {
+		const f = fixture();
+		const sent: Record<string, unknown>[] = [];
+		Object.assign(f.env, {
+			AUTOMATION_EVENTS: { send: async (event: never) => sent.push(event) },
+		});
+		const runner = f.person("member-subject");
+		await f.report(runner, {
+			machineTools: ["run_command", "read_command_output", "stop_command"],
+		});
+		const start = (background: boolean) =>
+			f.runtime("tedi-1").machines.requestToolCall({
+				...command,
+				replyConversationId: "agent:main:chat-7",
+				input: { ...command.input, ...(background ? { background } : {}) },
+			});
+		const [{ callId: backgroundId }, { callId: foregroundId }] = [
+			await start(true),
+			await start(false),
+		];
+		await runner.machines.claimToolCalls(claim);
+		const results = [
+			{ callId: backgroundId, ok: true, result: `Exit code 2\n${SECRET}` },
+			{ callId: foregroundId, ok: true, result: "Exit code 0\n" },
+		];
+		await runner.machines.claimToolCalls({ ...claim, results });
+		await runner.machines.claimToolCalls({ ...claim, results });
+		expect(sent).toEqual([
+			expect.objectContaining({
+				kind: "tedi_turn",
+				organizationId: ORG,
+				tediId: "tedi-1",
+				conversationId: "agent:main:chat-7",
+				idempotencyKey: `machine-command-ended:${backgroundId}`,
+				content: expect.stringContaining("(exit code 2)"),
+			}),
+		]);
+		expect(JSON.stringify(sent)).not.toContain(SECRET);
+	});
+
 	it("records a refusal once the requester is known, for read tools too", async () => {
 		const f = fixture();
 		const member = f.person("member-subject");

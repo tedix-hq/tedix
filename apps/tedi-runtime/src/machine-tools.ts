@@ -56,6 +56,8 @@ export function machineTools(input: {
 	getPlatform: () => Promise<PlatformClient | null>;
 	write?: boolean | "commands";
 	commandChat?: string;
+	/** Where the tedi is woken when one of its background commands ends. */
+	replyConversationId?: string;
 	wait?: (ms: number) => Promise<void>;
 	now?: () => number;
 	waitUntil?: (promise: Promise<unknown>) => void;
@@ -77,7 +79,7 @@ export function machineTools(input: {
 	const fenced = (text: string | undefined) =>
 		text === undefined ? undefined : wrapUntrustedInput(text, "machine_tool");
 	/** What the model sees for a call: its result once it ended, else its id. */
-	function shown(call: MachineToolCall) {
+	function shown(call: MachineToolCall, offline?: string) {
 		if (call.status === "pending" || call.status === "claimed")
 			return {
 				kind: "machine_tool_pending" as const,
@@ -116,11 +118,32 @@ export function machineTools(input: {
 			queueWaitMs: call.queueWaitMs,
 			...(call.result === undefined ? {} : { result: fenced(call.result) }),
 			...(call.status === "expired"
-				? { error: "No runner on the machine picked the call up in time" }
+				? {
+						error:
+							offline ?? "No runner on the machine picked the call up in time",
+					}
 				: call.error === undefined
 					? {}
 					: { error: fenced(call.error) }),
 		};
+	}
+	/** Why an expired call never ran, in plain words, with the cloud fallback. */
+	async function offlineNote(platform: PlatformClient, call: MachineToolCall) {
+		if (call.status !== "expired") return undefined;
+		const known = await platform.listMachines().then(
+			(listed) =>
+				listed.machines.find(
+					(candidate) =>
+						candidate.machineName.toLowerCase() === call.machine.toLowerCase(),
+				),
+			() => undefined,
+		);
+		const fallback =
+			"Tell the person, and offer to do the task on a cloud computer instead with open_computer or start_agent_run, if you have them.";
+		if (known?.online)
+			return `${call.machine} is online but did not take the call in time, so nothing ran. ${fallback}`;
+		const seen = known ? ` It was last seen at ${known.lastSeenAt}.` : "";
+		return `${call.machine} is offline or asleep, so nothing ran.${seen} ${fallback}`;
 	}
 	async function call(
 		machineName: string,
@@ -137,6 +160,11 @@ export function machineTools(input: {
 					tool: name,
 					...(name === "run_command" && input.commandChat
 						? { commandChat: input.commandChat }
+						: {}),
+					...(name === "run_command" &&
+					toolInput.background === true &&
+					input.replyConversationId
+						? { replyConversationId: input.replyConversationId }
 						: {}),
 					input: Object.fromEntries(
 						Object.entries(toolInput).filter(
@@ -174,15 +202,24 @@ export function machineTools(input: {
 			if (signal?.aborted) stop();
 			else signal?.addEventListener("abort", stop, { once: true });
 			signal?.throwIfAborted();
-			if (name === "run_command" && toolInput.background === true)
-				return {
-					kind: "machine_tool_pending" as const,
-					callId: queued.callId,
-					machine: machineName,
-					tool: name,
-					status: queued.status,
-					next: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
-				};
+			// A background command returns as soon as the machine has taken it,
+			// never with its final result: the wake when it ends is the one
+			// report. An offline machine is reported now, as no wake would come.
+			const background =
+				name === "run_command" && toolInput.background === true;
+			const running = () => ({
+				kind: "machine_tool_pending" as const,
+				callId: queued.callId,
+				machine: machineName,
+				tool: name,
+				status: "claimed" as const,
+				next: input.replyConversationId
+					? "You are woken in this chat when it ends, so end your turn instead of polling. Use read_machine_command_output to check on it or stop_machine_command to stop it."
+					: "Use read_machine_command_output while it runs or stop_machine_command to stop it.",
+			});
+			const taken = (status: MachineToolCall["status"]) =>
+				status !== "pending" && status !== "expired";
+			if (background && taken(queued.status)) return running();
 			const started = now();
 			for (;;) {
 				await wait(POLL_MS);
@@ -190,9 +227,10 @@ export function machineTools(input: {
 				const current = await platform.readMachineToolCall({
 					callId: queued.callId,
 				});
+				if (background && taken(current.status)) return running();
 				if (current.status !== "pending" && current.status !== "claimed") {
 					signal?.removeEventListener("abort", stop);
-					return shown(current);
+					return shown(current, await offlineNote(platform, current));
 				}
 				const waitMs =
 					current.status === "pending"
@@ -266,7 +304,7 @@ export function machineTools(input: {
 			execute: ({ machine, path }) => call(machine, "read_image", { path }),
 		}),
 		run_machine_command: tool({
-			description: `Run a shell command on a machine. Each chat remembers the working folder for the home shell and for each workspace. Oversized output includes a local log path. Read it on the machine with bounded commands such as tail -c +1 and head -c 8000 in a pipeline. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
+			description: `Run a shell command on a machine. Each chat remembers the working folder for the home shell and for each workspace. Oversized output includes a local log path. Read it on the machine with bounded commands such as tail -c +1 and head -c 8000 in a pipeline. For a dev server or other long-lived command, set background: true and run it without shell '&'. The callId lets you read its live output or stop it. When a background command ends you are woken in this chat to report it, so end your turn instead of polling; then read its result with read_machine_tool_result. A foreground command waits up to 30 seconds for the exit code and output. All commands stop at timeoutSeconds (default 120, maximum 1800).${about}`,
 			inputSchema: z.strictObject({
 				machine,
 				workspace: workspace.optional(),
@@ -387,9 +425,9 @@ export function machineTools(input: {
 			inputSchema: z.strictObject({ callId: z.uuid() }),
 			execute: async ({ callId }) => {
 				try {
-					return shown(
-						await (await platformClient()).readMachineToolCall({ callId }),
-					);
+					const platform = await platformClient();
+					const current = await platform.readMachineToolCall({ callId });
+					return shown(current, await offlineNote(platform, current));
 				} catch (error) {
 					return refused(
 						`The result was not read. ${safeFailureReason(error)}`,

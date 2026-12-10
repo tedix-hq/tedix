@@ -187,6 +187,38 @@ assert.deepEqual(Object.keys(build({ write: "commands" }).tools).sort(), [
 	assert.equal(still.kind, "machine_tool_pending");
 }
 
+// A background command waits until the machine takes it, so a machine that
+// never does is reported as offline instead of leaving a wake that never comes.
+{
+	const asleep = await build({
+		write: "commands",
+		answerAfter: 2,
+		answer: { tool: "run_command", status: "expired" },
+	}).run("run_machine_command", {
+		machine: "Studio",
+		command: "bun test",
+		background: true,
+	});
+	assert.match(
+		(asleep as { error: string }).error,
+		/^Studio is online but did not take the call in time.*cloud computer/,
+	);
+
+	// One that already finished still returns only its call id: the wake when
+	// it ends is the single report of its result.
+	const quick = (await build({
+		write: "commands",
+		answer: { tool: "run_command", status: "done", result: "Exit code 0\nok" },
+	}).run("run_machine_command", {
+		machine: "Studio",
+		command: "true",
+		background: true,
+	})) as Record<string, unknown>;
+	assert.equal(quick.kind, "machine_tool_pending");
+	assert.equal(quick.callId, callId);
+	assert.equal("result" in quick, false);
+}
+
 // The turn itself: a tedi's own trusted turn and a tedi the person picked in
 // the chat are offered the tools; an untrusted turn, a delegated child and an
 // enforced delegation are not.

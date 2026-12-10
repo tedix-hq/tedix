@@ -171,14 +171,14 @@ export const MACHINE_AND_AGENT_TOOLS_NOTE =
 	"For a small change in a few files with a quick check, use the machine tools to read, edit and run commands yourself. Start a Codex or Claude run with start_agent_run for work needing many steps or a long test run. Reuse the machine list; do not list machines repeatedly unless availability needs checking. For a pending machine call, wait by reading its callId with read_machine_tool_result instead of requesting the operation again. When finished, close each workspace once; if closing is pending, read that call rather than closing again.";
 
 export const MACHINE_COMMAND_TOOLS_NOTE =
-	"The machine tools reach the organization's own computers, such as the person's Mac: \"on my Mac\" means one of those in list_machines, never a cloud computer. Run commands there with run_machine_command. A coding app on the machine may have its own command-line tool; check its --help instead of guessing.";
+	"The machine tools reach the organization's own computers, such as the person's Mac: \"on my Mac\" means one of those in list_machines, never a cloud computer. Run commands there with run_machine_command. For a long command, set background: true and end your turn; you are woken here when it ends. A coding app on the machine may have its own command-line tool; check its --help instead of guessing.";
 
 /**
  * Where an event trigger should wake this tedi. A conversation id names a reply
  * target; the API still checks who may install the trigger.
  */
 export function eventTriggerReplyNote(conversationId: string): string {
-	return `To report back when something finishes later, such as a run on a machine, do not sleep or poll. Create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event. A run that finished before the trigger existed never wakes you, so then read the run once: if it already finished, answer now; otherwise end your turn and answer when it wakes you.`;
+	return `To report back when something finishes later, such as an agent run, do not sleep or poll. A background run_machine_command needs no trigger: it wakes you when it ends. Otherwise create a one-time event trigger with create_tedi_event_trigger (event "mcp_event", once: true, conversationId: ${JSON.stringify(conversationId)}) on the run's finished event. A run that finished before the trigger existed never wakes you, so then read the run once: if it already finished, answer now; otherwise end your turn and answer when it wakes you.`;
 }
 
 /** Tool selection guidance only; the credential gateway supplies all authority. */

@@ -1290,6 +1290,7 @@ export const runtimeFacetTurns = {
 			? machineTools({
 					getPlatform: () => this.getPlatformClient(),
 					commandChat: input.sessionKey,
+					replyConversationId: input.homeConversationId,
 					waitUntil: (promise) => this.ctx.waitUntil(promise),
 					write: "commands",
 				})
@@ -1306,6 +1307,10 @@ export const runtimeFacetTurns = {
 					...machineTools({
 						getPlatform: () => this.getPlatformClient(),
 						commandChat: input.personChatConversationId ?? input.sessionKey,
+						replyConversationId:
+							input.homeConversationId ??
+							input.personChatConversationId ??
+							input.conversationId,
 						waitUntil: (promise) => this.ctx.waitUntil(promise),
 						// Changing files and running commands on a machine is for a
 						// chat with a person: never a scheduled turn, a turn the

@@ -523,6 +523,14 @@ export const RequestMachineToolCallInputSchema = z.object({
 		.describe(
 			"A name for this chat or session. run_command calls that share it start in the folder the previous command ended in",
 		),
+	replyConversationId: z
+		.string()
+		.min(1)
+		.max(500)
+		.optional()
+		.describe(
+			"For a tedi's background run_command: the conversation where the tedi is woken once when the command ends",
+		),
 	machine: MachineNameSchema.describe(
 		"The machine's name, as `list_machines` returns it",
 	),

@@ -484,6 +484,7 @@ export interface PlatformClient {
 		machine: string;
 		tool: MachineToolName;
 		commandChat?: string;
+		replyConversationId?: string;
 		input: Record<string, string | number | boolean>;
 	}): Promise<{ callId: string; status: MachineToolCall["status"] }>;
 	readMachineToolCall(params: { callId: string }): Promise<MachineToolCall>;
@@ -1169,6 +1170,7 @@ export class HttpPlatformClient implements PlatformClient {
 		machine: string;
 		tool: MachineToolName;
 		commandChat?: string;
+		replyConversationId?: string;
 		input: Record<string, string | number | boolean>;
 	}): Promise<{ callId: string; status: MachineToolCall["status"] }> {
 		return this.rpc("machines", "requestToolCall", params);

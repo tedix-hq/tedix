@@ -84,6 +84,19 @@ export async function runMachineClaimRoundChecked(
 		reporterId: params.reporterId,
 		calls: storedCalls,
 	});
+	if (
+		options.bindings &&
+		storedCalls.some((call) => call.tool === "run_command")
+	) {
+		const { wakeMachineCommandRequesters } =
+			await import("./machine-command-wake");
+		await wakeMachineCommandRequesters(
+			db,
+			options.bindings,
+			params.orgId,
+			storedCalls,
+		);
+	}
 	// A connection replaced during the shared store's round hands nothing out;
 	// what it claimed expires unanswered and is queued again by its caller.
 	if (options.stillCurrent && !options.stillCurrent())
@@ -114,15 +127,20 @@ export async function runMachineClaimRound(
 }
 
 /**
- * A stored call keeps the command session next to its arguments. The session
- * is routing data for the machine, never one of the tool's arguments.
+ * A stored call keeps the command session and the wake conversation next to
+ * its arguments. They are routing data, never one of the tool's arguments.
  */
 export function readStoredMachineToolInput(stored: string): {
 	input: MachineToolInput;
 	commandSession?: string;
+	replyConversationId?: string;
 } {
-	const { commandSession, ...input } = JSON.parse(stored) as MachineToolInput;
-	return typeof commandSession === "string"
-		? { input, commandSession }
-		: { input };
+	const { commandSession, replyConversationId, ...input } = JSON.parse(
+		stored,
+	) as MachineToolInput;
+	return {
+		input,
+		...(typeof commandSession === "string" ? { commandSession } : {}),
+		...(typeof replyConversationId === "string" ? { replyConversationId } : {}),
+	};
 }

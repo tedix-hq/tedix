@@ -610,7 +610,9 @@ export const enqueueMessageRoute = authed.enqueueMessage
 		// from this. Auto-created tracking is fail-soft; an explicit canonical
 		// item request is checked below and fails closed before dispatch.
 		const isAgentRunEndedNotice =
-			context.authType === "service-binding" && metadata.agentRunEnded === true;
+			context.authType === "service-binding" &&
+			(metadata.agentRunEnded === true ||
+				metadata.machineCommandEnded === true);
 		const delegationWorkItemId =
 			input.delegateToTediId &&
 			!isAgentRunEndedNotice &&
