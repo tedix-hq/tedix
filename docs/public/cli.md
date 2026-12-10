@@ -162,7 +162,12 @@ file, and leaves a runner alone that is still running from before a
 supervisor restart. One `tedix supervise install` is the only background
 service you need on a machine; it also takes over runners that were installed
 as their own services earlier and removes those. `tedix supervise runners`
-lists the runners with their state, process id and log file. Each runner
+lists the runners with their project, state, process id and log file as a
+table in a terminal, or as JSON when piped or with `--json`.
+`tedix supervise runners disable|enable|remove|restart <key>` changes one
+runner (the key, or a unique start of it, from the list); the running
+supervisor stops or starts it at its next check, and an unknown key is an
+error. Each runner
 keeps its own log at `~/.tedix/dev.tedix.lane-serve.<id>.log`. The supervisor
 keeps that log bounded: once it passes 8 MB it keeps the newest lines and
 marks where older ones were dropped. An unchanged skip or wait reason is

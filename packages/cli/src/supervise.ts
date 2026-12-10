@@ -113,6 +113,9 @@ import {
 	hasRetainedRunners,
 	runnerKey,
 	readRunnerDuties,
+	findRunnerDuty,
+	removeRunnerDuty,
+	setRunnerEnabled,
 } from "./supervise-runners";
 import { machineToolsIdentity } from "./lane-machine-tools";
 import { MachineToolsDuty } from "./supervise-machine-tools";
@@ -1268,7 +1271,10 @@ export const superviseUsage = `Deliver late tedi auto replies and your undeliver
 
 On a Mac with the Tedix app, the app runs tedix supervise itself while it is
 open and removes the LaunchAgent; install is for Macs without the app.
-  tedix supervise runners     List the runners it keeps running
+  tedix supervise runners [--json]
+                              List the runners it keeps running (table in a terminal)
+  tedix supervise runners disable|enable|remove|restart <key>
+                              Change one runner; the supervisor applies it at its next check
 
 A Codex session's await-input hook waits 90 seconds for a tedi auto reply. When
 one arrives later for a Codex chat still waiting on its question, the
@@ -1306,7 +1312,23 @@ export async function runSuperviseCommand(args: string[]): Promise<number> {
 		return runLaunchAgentReload(args.slice(1), env);
 	if (first === "install" && args.length === 1) return install(env);
 	if (first === "uninstall" && args.length === 1) return uninstall();
-	if (first === "runners" && args.length === 1) return listRunners(env);
+	if (first === "runners") {
+		const rest = args.slice(1);
+		const json = rest.includes("--json");
+		const operands = rest.filter((arg) => arg !== "--json");
+		if (!operands.length) return listRunners(env, { json });
+		const [verb, key, ...extra] = operands;
+		if (
+			["disable", "enable", "remove", "restart"].includes(verb!) &&
+			key &&
+			!extra.length
+		)
+			return changeRunner(env, verb as RunnerVerb, key);
+		console.error(
+			"Usage: tedix supervise runners [--json] | disable|enable|remove|restart <key>",
+		);
+		return 1;
+	}
 	const once = first === "--once" && args.length === 1;
 	if (args.length && !once) {
 		console.error(
@@ -1523,8 +1545,55 @@ function startCliUpdates(
 	return () => clearInterval(timer);
 }
 
+export type RunnerVerb = "disable" | "enable" | "remove" | "restart";
+
+function runnerChildPid(
+	env: NodeJS.ProcessEnv,
+	runner: ReturnType<typeof readRunnerDuties>[number],
+): number | null {
+	try {
+		const child = JSON.parse(
+			readFileSync(
+				join(
+					configDir(env),
+					...RUNNER_RECORDS_DIR,
+					`${runnerKey(runner)}.json`,
+				),
+				"utf8",
+			),
+		);
+		if (
+			Number.isSafeInteger(child.pid) &&
+			typeof child.identity === "string" &&
+			laneProcessIdentity(child.pid, runner.organization, homedir()) ===
+				child.identity
+		)
+			return child.pid;
+	} catch {
+		/* Not running under the supervisor. */
+	}
+	return null;
+}
+
+function renderTable(rows: string[][]): string {
+	const widths = rows[0]!.map((_, column) =>
+		Math.max(...rows.map((row) => row[column]!.length)),
+	);
+	return rows
+		.map((row) =>
+			row
+				.map((cell, column) => cell.padEnd(widths[column]!))
+				.join("  ")
+				.trimEnd(),
+		)
+		.join("\n");
+}
+
 /** `tedix supervise runners`: the configured runners and whether each runs. */
-export function listRunners(env: NodeJS.ProcessEnv): number {
+export function listRunners(
+	env: NodeJS.ProcessEnv,
+	options: { json?: boolean; tty?: boolean } = {},
+): number {
 	let runners;
 	try {
 		runners = readRunnerDuties(env);
@@ -1535,28 +1604,7 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 		return 1;
 	}
 	const rows = runners.map((runner) => {
-		let pid: number | null = null;
-		try {
-			const child = JSON.parse(
-				readFileSync(
-					join(
-						configDir(env),
-						...RUNNER_RECORDS_DIR,
-						`${runnerKey(runner)}.json`,
-					),
-					"utf8",
-				),
-			);
-			if (
-				Number.isSafeInteger(child.pid) &&
-				typeof child.identity === "string" &&
-				laneProcessIdentity(child.pid, runner.organization, homedir()) ===
-					child.identity
-			)
-				pid = child.pid;
-		} catch {
-			/* Not running under the supervisor. */
-		}
+		const pid = runnerChildPid(env, runner);
 		return {
 			runner: runnerKey(runner),
 			executor: runner.executor,
@@ -1575,6 +1623,27 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 			),
 		};
 	});
+	const tty = options.tty ?? process.stdout.isTTY === true;
+	if (tty && !options.json) {
+		if (!rows.length) {
+			console.log(`No runners in ${join(configDir(env), RUNNERS_FILE)}.`);
+			return 0;
+		}
+		console.log(
+			renderTable([
+				["RUNNER", "EXECUTOR", "PROJECT", "STATE", "PID", "LOG"],
+				...rows.map((row) => [
+					row.runner,
+					row.executor,
+					row.project ?? "-",
+					row.running ? "running" : row.enabled ? "stopped" : "disabled",
+					row.pid === null ? "-" : String(row.pid),
+					row.log,
+				]),
+			]),
+		);
+		return 0;
+	}
 	console.log(
 		JSON.stringify(
 			{
@@ -1587,4 +1656,56 @@ export function listRunners(env: NodeJS.ProcessEnv): number {
 		),
 	);
 	return 0;
+}
+
+/**
+ * `tedix supervise runners disable|enable|remove|restart <key>`. The file is
+ * edited under its lock; the running supervisor reads it at each check and
+ * starts or stops that runner. Restart ends the runner process, and the
+ * supervisor starts it again.
+ */
+export function changeRunner(
+	env: NodeJS.ProcessEnv,
+	verb: RunnerVerb,
+	key: string,
+): number {
+	try {
+		const target = findRunnerDuty(readRunnerDuties(env), key);
+		if (!target) {
+			console.error(
+				`No runner "${key}" in ${join(configDir(env), RUNNERS_FILE)}. Run tedix supervise runners for the keys.`,
+			);
+			return 1;
+		}
+		const full = runnerKey(target);
+		if (verb === "restart") {
+			if (!target.enabled) {
+				console.error(
+					`Runner ${full} is disabled; run tedix supervise runners enable ${full} first.`,
+				);
+				return 1;
+			}
+			const pid = runnerChildPid(env, target);
+			if (pid === null) {
+				console.log(
+					`Runner ${full} is not running; the supervisor starts it at its next check.`,
+				);
+				return 0;
+			}
+			process.kill(pid, "SIGTERM");
+			console.log(
+				`Stopped runner ${full} (pid ${pid}); the supervisor starts it again at its next check.`,
+			);
+			return 0;
+		}
+		if (verb === "remove") removeRunnerDuty(env, full);
+		else setRunnerEnabled(env, full, verb === "enable");
+		console.log(
+			`Runner ${full} ${verb === "remove" ? "removed" : `${verb}d`}; the running supervisor applies it at its next check.`,
+		);
+		return 0;
+	} catch (error) {
+		console.error(`Runner ${verb} failed: ${(error as Error).message}`);
+		return 1;
+	}
 }

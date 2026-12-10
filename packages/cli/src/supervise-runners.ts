@@ -410,34 +410,107 @@ function writeRunnerDuties(
 	renameSync(`${path}.tmp`, path);
 }
 
+const LOCK_STALE_MS = 30_000;
+
+/**
+ * Runs `edit` while holding a lock beside the runners file, so two `tedix`
+ * commands (or an install and a verb) never overwrite each other's change.
+ * A lock older than 30 seconds belongs to a crashed command and is taken over.
+ */
+export function withRunnersLock<T>(env: NodeJS.ProcessEnv, edit: () => T): T {
+	const lock = `${runnersPath(env)}.lock`;
+	mkdirSync(configDir(env), { recursive: true, mode: 0o700 });
+	const deadline = Date.now() + 10_000;
+	for (;;) {
+		try {
+			mkdirSync(lock);
+			break;
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+			try {
+				if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS)
+					rmSync(lock, { recursive: true, force: true });
+			} catch {
+				/* Released meanwhile. */
+			}
+			if (Date.now() > deadline)
+				throw new Error(`${lock} is held by another tedix command`);
+			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+		}
+	}
+	try {
+		return edit();
+	} finally {
+		rmSync(lock, { recursive: true, force: true });
+	}
+}
+
 /** Adds or replaces the duty with the same dispatcher key. */
 export function writeRunnerDuty(
 	env: NodeJS.ProcessEnv,
 	runner: RunnerDuty,
 ): { replaced: boolean } {
-	const runners = readRunnerDuties(env);
-	const key = runnerKey(runner);
-	const index = runners.findIndex((entry) => runnerKey(entry) === key);
-	// Keep machine settings that are edited in this file across a reinstall.
-	if (index >= 0)
-		runners[index] = {
-			machineName: runners[index]!.machineName,
-			runnerMenuOverride: runners[index]!.runnerMenuOverride,
-			machineWriteMode: runners[index]!.machineWriteMode,
-			machineFolders: runners[index]!.machineFolders,
-			...runner,
-		};
-	else runners.push(runner);
-	writeRunnerDuties(env, runners);
-	return { replaced: index >= 0 };
+	return withRunnersLock(env, () => {
+		const runners = readRunnerDuties(env);
+		const key = runnerKey(runner);
+		const index = runners.findIndex((entry) => runnerKey(entry) === key);
+		// Keep machine settings that are edited in this file across a reinstall.
+		if (index >= 0)
+			runners[index] = {
+				machineName: runners[index]!.machineName,
+				runnerMenuOverride: runners[index]!.runnerMenuOverride,
+				machineWriteMode: runners[index]!.machineWriteMode,
+				machineFolders: runners[index]!.machineFolders,
+				...runner,
+			};
+		else runners.push(runner);
+		writeRunnerDuties(env, runners);
+		return { replaced: index >= 0 };
+	});
+}
+
+/** The enrolled runner a key names: the full key or a unique prefix of it. */
+export function findRunnerDuty(
+	runners: RunnerDuty[],
+	key: string,
+): RunnerDuty | undefined {
+	const exact = runners.find((entry) => runnerKey(entry) === key);
+	if (exact) return exact;
+	const matches = key
+		? runners.filter((entry) => runnerKey(entry).startsWith(key))
+		: [];
+	return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function removeRunnerDuty(env: NodeJS.ProcessEnv, key: string): boolean {
-	const runners = readRunnerDuties(env);
-	const kept = runners.filter((entry) => runnerKey(entry) !== key);
-	if (kept.length === runners.length) return false;
-	writeRunnerDuties(env, kept);
-	return true;
+	return withRunnersLock(env, () => {
+		const runners = readRunnerDuties(env);
+		const target = findRunnerDuty(runners, key);
+		if (!target) return false;
+		writeRunnerDuties(
+			env,
+			runners.filter((entry) => entry !== target),
+		);
+		return true;
+	});
+}
+
+/** Turns an enrolled runner on or off; false when no runner has that key. */
+export function setRunnerEnabled(
+	env: NodeJS.ProcessEnv,
+	key: string,
+	enabled: boolean,
+): boolean {
+	return withRunnersLock(env, () => {
+		const runners = readRunnerDuties(env);
+		const target = findRunnerDuty(runners, key);
+		if (!target) return false;
+		if (target.enabled !== enabled) {
+			target.enabled = enabled;
+			writeRunnerDuties(env, runners);
+		}
+		return true;
+	});
 }
 
 export interface RunnerChild {

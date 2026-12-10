@@ -22,6 +22,7 @@ import {
 } from "./dispatcher-health";
 import { installLaneService } from "./lane-service";
 import { parseServeOptions } from "./lane-serve";
+import { changeRunner, listRunners } from "./supervise";
 import { readDutyStatuses } from "./supervise-duty-status";
 import {
 	capRunnerLog,
@@ -811,5 +812,72 @@ describe("running the dispatchers", () => {
 		f.duties.tick();
 		expect(f.lines.filter((l) => l.includes("not read"))).toHaveLength(1);
 		expect(f.duties.status()).toHaveLength(1);
+	});
+});
+
+describe("tedix supervise runners verbs", () => {
+	const capture = (run: () => number) => {
+		const out: string[] = [];
+		const err: string[] = [];
+		const log = console.log;
+		const error = console.error;
+		console.log = (...a) => void out.push(a.join(" "));
+		console.error = (...a) => void err.push(a.join(" "));
+		try {
+			return { code: run(), out: out.join("\n"), err: err.join("\n") };
+		} finally {
+			console.log = log;
+			console.error = error;
+		}
+	};
+
+	test("disable, enable and remove edit the file; unknown keys are an error", () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		writeRunnerDuty(env, runner());
+		writeRunnerDuty(env, runner({ executor: "devin" }));
+		const key = runnerKey(runner());
+		expect(capture(() => changeRunner(env, "disable", key)).code).toBe(0);
+		expect(readRunnerDuties(env).map((l) => l.enabled)).toEqual([false, true]);
+		// A unique start of the key names the runner too.
+		expect(
+			capture(() => changeRunner(env, "enable", key.slice(0, 6))).code,
+		).toBe(0);
+		expect(readRunnerDuties(env).map((l) => l.enabled)).toEqual([true, true]);
+		expect(capture(() => changeRunner(env, "remove", key)).code).toBe(0);
+		expect(readRunnerDuties(env).map((l) => l.executor)).toEqual(["devin"]);
+		const unknown = capture(() => changeRunner(env, "disable", "nope"));
+		expect(unknown.code).toBe(1);
+		expect(unknown.err).toContain('No runner "nope"');
+		expect(capture(() => changeRunner(env, "restart", "")).code).toBe(1);
+		expect(existsSync(`${join(config, RUNNERS_FILE)}.lock`)).toBe(false);
+	});
+
+	test("restart refuses a disabled runner and tolerates one that is not running", () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		writeRunnerDuty(env, runner({ enabled: false }));
+		const key = runnerKey(runner());
+		const disabled = capture(() => changeRunner(env, "restart", key));
+		expect(disabled.code).toBe(1);
+		expect(disabled.err).toContain("disabled");
+		changeRunner(env, "enable", key);
+		const idle = capture(() => changeRunner(env, "restart", key));
+		expect(idle.code).toBe(0);
+		expect(idle.out).toContain("not running");
+	});
+
+	test("lists a table in a terminal and JSON otherwise", () => {
+		const env = { TEDIX_CONFIG_DIR: config };
+		writeRunnerDuty(env, runner({ project: PROJECT }));
+		const table = capture(() => listRunners(env, { tty: true }));
+		expect(table.out.split("\n")[0]).toMatch(
+			/^RUNNER\s+EXECUTOR\s+PROJECT\s+STATE\s+PID\s+LOG$/,
+		);
+		expect(table.out).toContain(PROJECT);
+		expect(table.out).toContain("stopped");
+		const json = capture(() => listRunners(env, { tty: true, json: true }));
+		expect(JSON.parse(json.out).runners).toHaveLength(1);
+		expect(
+			JSON.parse(capture(() => listRunners(env, { tty: false })).out).runners,
+		).toHaveLength(1);
 	});
 });
