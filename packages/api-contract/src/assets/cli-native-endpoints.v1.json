@@ -20,6 +20,8 @@
 		"dispatcherHealth/listRunnerPolicyRevisions",
 		"dispatcherHealth/setRunnerPolicy",
 		"machines/claimToolCalls",
+		"machines/listToolCalls",
+		"machines/readToolCall",
 		"members/getMember",
 		"members/listCapabilityScopes",
 		"members/listMembers",

@@ -1,4 +1,5 @@
 import { attentionUsage } from "./attention";
+import { machinesUsage } from "./machines";
 import { membersUsage } from "./members";
 import { providerEventsUsage } from "./provider-events";
 import { decideUsage } from "./decide";
@@ -108,6 +109,16 @@ export const TOP_LEVEL_COMMANDS: readonly TopLevelCommandSpec[] = [
 		mutability: "mixed",
 		output: HUMAN_JSON,
 		help: providerEventsUsage,
+	},
+	{
+		name: "machines",
+		argHint: "<calls|call>",
+		surface: "gateway-direct",
+		summary:
+			"List and read the tool calls queued for this organization's machines",
+		mutability: "read",
+		output: HUMAN_JSON,
+		help: machinesUsage,
 	},
 	{
 		name: "members",

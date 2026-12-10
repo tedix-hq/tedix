@@ -538,6 +538,15 @@ See [Build a factory](../../docs/public/factory-agent-guide.md#build-a-factory).
   [MCP app platform](../../docs/public/mcp-app-platform.md) — public context
   for the kernel/Home and MCP surfaces this CLI drives.
 
+## Machine tool calls
+
+`tedix machines calls [machine] [--limit <n>] [--cursor <at>,<id>] [--json]` lists
+the tool calls that members and agents asked this organization's machines to make,
+most recent first and reads included. Each line shows the call ID, time, status,
+machine, tool and the command or path it carried. `tedix machines call <call-id>
+[--json]` prints one call with its result and error. Listing needs an owner or
+admin login; reading a call is limited to the one who queued it or an admin.
+
 ## Native Work commands
 
 `tedix work` resolves typed operations through the authenticated gateway's native

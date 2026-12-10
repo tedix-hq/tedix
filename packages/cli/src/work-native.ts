@@ -180,6 +180,8 @@ export const WORK_NATIVE_ENDPOINTS: Record<string, string> = {
 	list_runner_policy_revisions: "dispatcherHealth/listRunnerPolicyRevisions",
 	set_runner_policy: "dispatcherHealth/setRunnerPolicy",
 	claim_machine_tool_calls: "machines/claimToolCalls",
+	list_machine_tool_calls: "machines/listToolCalls",
+	read_machine_tool_call: "machines/readToolCall",
 	list_work_item_cli_rows: "workItems/listCliProjection",
 	accept_work_item: "workItems/accept",
 	add_comment: "workItems/addComment",
